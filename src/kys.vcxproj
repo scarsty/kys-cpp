@@ -265,6 +265,7 @@
     <ClInclude Include="BattleStatsView.h" />
     <ClInclude Include="BattleSceneMapState.h" />
     <ClInclude Include="BattleScenePauseControl.h" />
+    <ClInclude Include="BattlePlaybackPacing.h" />
     <ClInclude Include="BattleSceneRenderMath.h" />
     <ClInclude Include="BattleSceneUnitStore.h" />
     <ClInclude Include="BattlePostBattleSummary.h" />

@@ -418,6 +418,9 @@
     <ClInclude Include="BattleScenePauseControl.h">
       <Filter>battle</Filter>
     </ClInclude>
+    <ClInclude Include="BattlePlaybackPacing.h">
+      <Filter>battle</Filter>
+    </ClInclude>
     <ClInclude Include="BattleSceneRenderMath.h">
       <Filter>battle</Filter>
     </ClInclude>

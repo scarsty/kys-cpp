@@ -11,6 +11,14 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <vector>
+
+struct BattleAreaEffectSnapshot
+{
+    // 與區域壽命使用相同的模擬幀；不隨死亡停格或慢動作的場景更新前進。
+    int frame{};
+    std::vector<KysChess::Battle::BattleAreaPresentation> areas;
+};
 
 struct BattleAttackEffect
 {

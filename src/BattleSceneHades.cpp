@@ -47,7 +47,6 @@ namespace
 {
 constexpr float CAMERA_DEATH_ZOOM_SCALE = 0.5f;        // 0.5 == original half-screen zoom; 1.0 disables zoom
 constexpr int CAMERA_ZOOM_EASE_FRAMES = 0;             // 0 restores the old hard snap zoom; higher = softer zoom edges
-constexpr int CAMERA_SLOW_STEP_INTERVAL = 4;           // lower = less slow-motion, higher = slower motion
 constexpr double CORPSE_SHADOW_Y_OFFSET_RATIO = 0.1;
 constexpr double CORPSE_BODY_SCALE_X = 0.5;
 constexpr double CORPSE_BODY_SCALE_Y = 1.0;
@@ -240,7 +239,7 @@ void renderProjectedQuad(Camera& camera, Texture* texture, const std::vector<Poi
 }
 
 void renderProjectedPlaneMesh(Camera& camera, Texture* texture, const std::vector<Pointf>& world,
-    const std::vector<FPoint>& source, int columns, int rows)
+    const std::vector<FPoint>& source, int columns, int rows, Color color = {255, 255, 255, 255})
 {
     if (!texture || world.size() != 4 || source.size() != 4 || !pointsInCameraFront(camera, world))
     {
@@ -293,7 +292,8 @@ void renderProjectedPlaneMesh(Camera& camera, Texture* texture, const std::vecto
             indices.insert(indices.end(), { topLeft, topRight, bottomRight, bottomRight, bottomLeft, topLeft });
         }
     }
-    Engine::getInstance()->renderTextureMesh(texture, destination, meshSource, {}, indices);
+    Engine::getInstance()->renderTextureMesh(texture, destination, meshSource,
+        std::vector<Color>(destination.size(), color), indices);
 }
 
 Texture* ensurePaperCursorFloorTexture(Engine& engine)
@@ -358,17 +358,6 @@ float cameraZoomBlend(int closeUp, int closeUpTotal)
         return smoothStep(static_cast<float>(closeUp) / easeFrames);
     }
     return 1.0f;
-}
-
-float shakeJitter(int battleFrame, int roleId)
-{
-    uint32_t state = static_cast<uint32_t>(battleFrame) ^ (static_cast<uint32_t>(roleId) * 0x9e3779b9u);
-    state ^= state >> 16;
-    state *= 0x7feb352du;
-    state ^= state >> 15;
-    state *= 0x846ca68bu;
-    state ^= state >> 16;
-    return -2.5f + static_cast<float>(state & 0xffffu) * (5.0f / 65535.0f);
 }
 
 double renderGroundY(const Pointf& position)
@@ -499,9 +488,8 @@ BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
         rand_,
         pos_,
         result_,
-        frozen_,
-        slow_,
-        shake_,
+        playback_pacing_,
+        camera_shake_updates_remaining_,
         x_,
         y_,
         camera_,
@@ -611,7 +599,10 @@ void BattleSceneHades::initializeSceneRuntime(
     const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
     man_x_ = cameraCell.x;
     man_y_ = cameraCell.y;
-    battle_frame_ = 0;
+    playback_pacing_ = {};
+    camera_shake_updates_remaining_ = 0;
+    x_ = 0;
+    y_ = 0;
     half_speed_step_on_next_render_ = true;
     battle_paused_ = false;
     camera_.reset(pos_);
@@ -697,6 +688,9 @@ void BattleSceneHades::draw()
         drawPaperView();
     }
     else drawClassicView();
+    Font::getInstance()->draw(std::to_string(activeRuntimeSession()->runtime().movement.frame),
+        20, 10, 10, { 255, 255, 255, 255 }, 200);
+    drawBattleControls();
     drawPieceInspector();
 }
 
@@ -956,7 +950,7 @@ void BattleSceneHades::drawClassicView()
         }
     }
 
-    for (const auto& area : area_effects_)
+    for (const auto& area : area_effects_.areas)
     {
         const auto path = std::format("eft/eft{:03}", KysChess::Battle::battleAreaEffectId(area.style));
         const int frameCount = TextureManager::getInstance()->getTextureGroupCount(path);
@@ -964,7 +958,7 @@ void BattleSceneHades::drawClassicView()
         {
             continue;
         }
-        const int frame = std::max(0, battle_frame_ - area.createdFrame) % frameCount;
+        const int frame = std::max(0, area_effects_.frame - area.createdFrame) % frameCount;
         auto* texture = TextureManager::getInstance()->getTexture(path, frame);
         if (!texture)
         {
@@ -982,7 +976,7 @@ void BattleSceneHades::drawClassicView()
             top,
             TextureManager::RenderInfo{
                 { 255, 255, 255, 255 },
-                KysChess::Battle::battleAreaVisualAlpha(area, battle_frame_),
+                KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame),
             },
             std::max(1, right - left),
             std::max(1, bottom - top));
@@ -1082,7 +1076,7 @@ void BattleSceneHades::drawClassicView()
         info.p = unit.motion.position;
         if (result_ == -1 && presentation.shake)
         {
-            info.p.x += shakeJitter(battle_frame_, unit.id);
+            info.p.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
         }
         const int renderActType = unit.alive ? unit.animation.actType : -1;
         const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
@@ -1397,10 +1391,6 @@ void BattleSceneHades::drawClassicView()
         }
     }
 
-    // Draw total frames elapsed on top left
-    Font::getInstance()->draw(std::to_string(battle_frame_), 20, 10, 10, { 255, 255, 255, 255 }, 200);
-    drawBattleControls();
-
     //if (result_ >= 0)
     //{
     //    Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
@@ -1434,7 +1424,7 @@ void BattleSceneHades::drawPaperView()
         paper_camera_height_
     };
 
-    if (shake_ > 0)
+    if (camera_shake_updates_remaining_ > 0)
     {
         Pointf viewDir = paper_camera_.center - paper_camera_.pos;
         viewDir.z = 0;
@@ -1619,7 +1609,7 @@ void BattleSceneHades::drawPaperView()
         engine->renderTextureMesh(earthTexture, destination, source, colors, indices);
     }
 
-    for (const auto& area : area_effects_)
+    for (const auto& area : area_effects_.areas)
     {
         const auto path = std::format("eft/eft{:03}", KysChess::Battle::battleAreaEffectId(area.style));
         const int frameCount = TextureManager::getInstance()->getTextureGroupCount(path);
@@ -1627,7 +1617,7 @@ void BattleSceneHades::drawPaperView()
         {
             continue;
         }
-        const int frame = std::max(0, battle_frame_ - area.createdFrame) % frameCount;
+        const int frame = std::max(0, area_effects_.frame - area.createdFrame) % frameCount;
         auto* texture = TextureManager::getInstance()->getTexture(path, frame);
         if (!texture)
         {
@@ -1653,10 +1643,8 @@ void BattleSceneHades::drawPaperView()
             { static_cast<float>(texture->w), static_cast<float>(texture->h) },
             { 0, static_cast<float>(texture->h) },
         };
-        Engine::setColor(
-            rawTexture,
-            { 255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, battle_frame_) });
-        renderProjectedPlaneMesh(paper_camera_, rawTexture, world, source, 6, 6);
+        renderProjectedPlaneMesh(paper_camera_, rawTexture, world, source, 6, 6,
+            {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
     }
 
     const bool cursorFloorActive = battle_cursor_->isRunning() && !acting_role_->isAuto();
@@ -1908,7 +1896,7 @@ void BattleSceneHades::drawPaperView()
         roleInfoAnchorZByUnitId[unit.id] = BattleSceneRenderMath::paperRoleInfoAnchorZ(tex->dy);
         if (result_ == -1 && presentation.shake)
         {
-            sprite.anchor.x += shakeJitter(battle_frame_, unit.id);
+            sprite.anchor.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
         }
         if (!unit.alive && unit.feignedDeathFrames == 0)
         {
@@ -2274,8 +2262,6 @@ void BattleSceneHades::drawPaperView()
         }
     }
 
-    Font::getInstance()->draw(std::to_string(battle_frame_), 20, 10, 10, { 255, 255, 255, 255 }, 200);
-    drawBattleControls();
 }
 
 void BattleSceneHades::dealEvent(EngineEvent& e)
@@ -2337,7 +2323,7 @@ void BattleSceneHades::dealEvent(EngineEvent& e)
             PAPER_CAMERA_MAX_HEIGHT);
     }
     refreshInBattleLog();
-    if (result_ >= 0 && slow_ == 0)
+    if (result_ >= 0 && !playback_pacing_.active())
     {
         finishBattleIfReady();
         return;
@@ -2347,10 +2333,10 @@ void BattleSceneHades::dealEvent(EngineEvent& e)
         return;
     }
 
-    int steps = getBattleStepsThisRender();
+    int steps = getPlaybackUpdatesThisRender();
     for (int step = 0; step < steps && !exit_; ++step)
     {
-        advanceBattleFrame();
+        advanceBattlePlayback();
     }
 }
 
@@ -2642,9 +2628,8 @@ void BattleSceneHades::confirmBattleSurrender()
     }
 
     applyBattleAdvance(session_transition_source_->surrenderBattle());
-    frozen_ = 0;
-    slow_ = 0;
-    shake_ = 0;
+    playback_pacing_ = {};
+    camera_shake_updates_remaining_ = 0;
     x_ = 0;
     y_ = 0;
     camera_.reset(pos_);
@@ -2759,7 +2744,7 @@ void BattleSceneHades::drawBattleControls()
     drawControl(BattleControlId::Surrender, "投降", Icon::Flag, result_ < 0);
 }
 
-int BattleSceneHades::getBattleStepsThisRender()
+int BattleSceneHades::getPlaybackUpdatesThisRender()
 {
     switch (SystemSettings::getInstance()->data().battleSpeed)
     {
@@ -2778,20 +2763,24 @@ int BattleSceneHades::getBattleStepsThisRender()
     }
 }
 
-void BattleSceneHades::advanceBattleFrame()
+void BattleSceneHades::advanceBattlePlayback()
 {
     auto* engine = Engine::getInstance();
-    if (shake_ > 0)
+    if (camera_shake_updates_remaining_ > 0)
     {
         x_ = rand_.rand_int(3) - rand_.rand_int(3);
         y_ = rand_.rand_int(3) - rand_.rand_int(3);
-        shake_--;
+        --camera_shake_updates_remaining_;
     }
-    if (frozen_ > 0)
+    else
     {
-        frozen_--;
+        x_ = 0;
+        y_ = 0;
+    }
+    const auto step = playback_pacing_.advance();
+    if (step == BattlePlaybackStep::HitStop)
+    {
         engine->gameControllerRumble(100, 100, 50);
-        battle_frame_++;
         return;
     }
     camera_.decreaseCloseUp();
@@ -2807,8 +2796,11 @@ void BattleSceneHades::advanceBattleFrame()
         }
     }
 
-    backRun1();
-    battle_frame_++;
+    ageHurtFlashTimers();
+    if (step == BattlePlaybackStep::AdvanceCombat)
+    {
+        advanceBattleSimulation();
+    }
 }
 
 void BattleSceneHades::onEntrance()
@@ -3109,13 +3101,8 @@ void BattleSceneHades::runListBasedSwap()
     swapSelectedUnitId_ = -1;
 }
 
-void BattleSceneHades::backRun1()
+void BattleSceneHades::advanceBattleSimulation()
 {
-    if (!shouldAdvanceBattleSimulation())
-    {
-        return;
-    }
-
     advanceBattlePresentationEffects(attack_effects_, true);
     advanceBattleRoleEchoEffects(role_echo_effects_, true);
     applyBattleAdvance(session_transition_source_->advanceAutomatic(1));
@@ -3144,7 +3131,7 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
         {
             if (event.type == KysChess::Battle::BattleGameplayEventType::UnitDied)
             {
-                shake_ = std::max(shake_, PAPER_DEATH_SHAKE_FRAMES);
+                camera_shake_updates_remaining_ = std::max(camera_shake_updates_remaining_, PAPER_DEATH_SHAKE_FRAMES);
                 break;
             }
         }
@@ -3154,23 +3141,6 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
         advance.completedAction,
         session_transition_source_->state().lastBattleOutcome,
         result_);
-}
-
-bool BattleSceneHades::shouldAdvanceBattleSimulation()
-{
-    ageHurtFlashTimers();
-
-    if (slow_ > 0)
-    {
-        if (battle_frame_ % CAMERA_SLOW_STEP_INTERVAL)
-        {
-            return false;
-        }
-        //x_ = rand_.rand_int(2) - rand_.rand_int(2);
-        //y_ = rand_.rand_int(2) - rand_.rand_int(2);
-        slow_--;
-    }
-    return true;
 }
 
 void BattleSceneHades::ageHurtFlashTimers()
@@ -3217,7 +3187,7 @@ void BattleSceneHades::advanceScenePresentationFrame()
 
 void BattleSceneHades::finishBattleIfReady()
 {
-    if (slow_ == 0 && (result_ == 0 || result_ == 1))
+    if (!playback_pacing_.active() && (result_ == 0 || result_ == 1))
     {
         if (Engine::getInstance()->isBattleLogOverlayOpen())
         {

@@ -20,7 +20,7 @@ struct ApplierFixture
     std::deque<BattleAttackEffect> attackEffects;
     std::deque<BattleRoleEchoEffect> roleEchoEffects;
     std::deque<BattleTextEffect> textEffects;
-    std::vector<BattleAreaPresentation> areaEffects;
+    BattleAreaEffectSnapshot areaEffects;
     std::unordered_map<int, int> hurtFlashTimers;
     RandomDouble random;
     BattleSceneCamera camera;
@@ -28,9 +28,8 @@ struct ApplierFixture
     bool manualCameraEnabled = false;
     Pointf cameraPosition{ 900.0f, 900.0f, 0.0f };
     int battleResult = -1;
-    int frozen = 0;
-    int slow = 0;
-    int shake = 0;
+    BattlePlaybackPacing playbackPacing;
+    int cameraShakeUpdatesRemaining{};
     int jitterX = 0;
     int jitterY = 0;
     BattleSceneFrameApplier applier;
@@ -98,9 +97,8 @@ struct ApplierFixture
             random,
             cameraPosition,
             battleResult,
-            frozen,
-            slow,
-            shake,
+            playbackPacing,
+            cameraShakeUpdatesRemaining,
             jitterX,
             jitterY,
             camera,
@@ -110,6 +108,60 @@ struct ApplierFixture
     }
 };
 }  // namespace
+
+TEST_CASE("BattlePlaybackPacing_HitStopAndSlowMotionStartRelativeToTheEffect", "[battle][playback_pacing]")
+{
+    for (const int precedingUpdates : {0, 1, 2, 3, 99})
+    {
+        CAPTURE(precedingUpdates);
+        BattlePlaybackPacing pacing;
+        for (int update = 0; update < precedingUpdates; ++update)
+            REQUIRE(pacing.advance() == BattlePlaybackStep::AdvanceCombat);
+
+        pacing.startHitStop(3, 2);
+        for (int update = 0; update < 3; ++update)
+            CHECK(pacing.advance() == BattlePlaybackStep::HitStop);
+        CHECK_FALSE(pacing.frozen());
+        REQUIRE(pacing.slowMotionActive());
+        for (int update = 1; update <= 8; ++update)
+            CHECK(pacing.advance() == (update % 4 == 0
+                ? BattlePlaybackStep::AdvanceCombat : BattlePlaybackStep::SlowMotionWait));
+        CHECK_FALSE(pacing.active());
+        CHECK(pacing.advance() == BattlePlaybackStep::AdvanceCombat);
+    }
+}
+
+TEST_CASE("BattlePlaybackPacing_ASecondHitStopRestartsItsOwnSlowMotionInterval", "[battle][playback_pacing]")
+{
+    BattlePlaybackPacing pacing;
+    pacing.startHitStop(0, 10);
+    CHECK(pacing.advance() == BattlePlaybackStep::SlowMotionWait);
+    CHECK(pacing.advance() == BattlePlaybackStep::SlowMotionWait);
+
+    pacing.startHitStop(2, 1);
+    CHECK(pacing.advance() == BattlePlaybackStep::HitStop);
+    CHECK(pacing.advance() == BattlePlaybackStep::HitStop);
+    for (int update = 0; update < 3; ++update)
+        CHECK(pacing.advance() == BattlePlaybackStep::SlowMotionWait);
+    CHECK(pacing.advance() == BattlePlaybackStep::AdvanceCombat);
+    CHECK_FALSE(pacing.active());
+    CHECK(pacing.advance() == BattlePlaybackStep::AdvanceCombat);
+}
+
+TEST_CASE("BattlePlaybackPacing_ClearingForSurrenderOrANewBattleResumesImmediately", "[battle][playback_pacing]")
+{
+    BattlePlaybackPacing pacing;
+    pacing.startHitStop(60, 30);
+    pacing = {};
+    CHECK_FALSE(pacing.active());
+    CHECK(pacing.advance() == BattlePlaybackStep::AdvanceCombat);
+
+    pacing.startHitStop(2, 0);
+    CHECK(pacing.advance() == BattlePlaybackStep::HitStop);
+    CHECK(pacing.advance() == BattlePlaybackStep::HitStop);
+    CHECK_FALSE(pacing.active());
+    CHECK(pacing.advance() == BattlePlaybackStep::AdvanceCombat);
+}
 
 TEST_CASE("BattleSceneFrameApplier_DoesNotOwnBattleReportMutation", "[battle][scene_frame_applier]")
 {
@@ -167,10 +219,17 @@ TEST_CASE("BattleSceneFrameApplier_AppliesUnitDeathCameraFreezeSlowShakeAndBattl
     fixture.applier.apply(frame, fixture.effects);
 
     CHECK(fixture.battleResult == 0);
-    CHECK(fixture.frozen == 60);
-    CHECK(fixture.slow == 30);
-    CHECK(fixture.shake == 60);
+    CHECK(fixture.playbackPacing.frozen());
+    CHECK(fixture.playbackPacing.slowMotionActive());
+    CHECK(fixture.cameraShakeUpdatesRemaining == 60);
     CHECK(fixture.camera.closeUpFrames() == 30);
+
+    for (int update = 0; update < 60; ++update)
+        CHECK(fixture.playbackPacing.advance() == BattlePlaybackStep::HitStop);
+    for (int update = 1; update <= 120; ++update)
+        CHECK(fixture.playbackPacing.advance() == (update % 4 == 0
+            ? BattlePlaybackStep::AdvanceCombat : BattlePlaybackStep::SlowMotionWait));
+    CHECK_FALSE(fixture.playbackPacing.active());
 }
 
 TEST_CASE("switching to free camera clears an active death zoom and suppresses later death focus",
@@ -188,7 +247,7 @@ TEST_CASE("switching to free camera clears an active death zoom and suppresses l
     CHECK(fixture.camera.closeUpTotalFrames() == 0);
     fixture.applier.apply(frame, fixture.effects);
     CHECK_FALSE(fixture.camera.closeUpActive());
-    CHECK(fixture.slow > 0);
+    CHECK(fixture.playbackPacing.slowMotionActive());
 }
 
 TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEffects", "[battle][scene_frame_applier]")
@@ -297,6 +356,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesSemanticCuePathTintAndAreaSnapshot", "
 {
     ApplierFixture fixture;
     BattlePresentationFrame frame;
+    frame.frame = 10;
     BattleVisualEvent cue;
     cue.type = BattleVisualEventType::RoleEffect;
     cue.targetUnitId = 1;
@@ -327,11 +387,69 @@ TEST_CASE("BattleSceneFrameApplier_AppliesSemanticCuePathTintAndAreaSnapshot", "
     CHECK(effect.Tint.g == 224);
     CHECK(effect.Tint.b == 255);
     CHECK(effect.Tint.a == 235);
-    REQUIRE(fixture.areaEffects.size() == 1);
-    CHECK(fixture.areaEffects.front().areaId == 7);
+    CHECK(fixture.areaEffects.frame == 10);
+    REQUIRE(fixture.areaEffects.areas.size() == 1);
+    CHECK(fixture.areaEffects.areas.front().areaId == 7);
 
     fixture.applier.apply(BattlePresentationFrame{}, fixture.effects);
-    CHECK(fixture.areaEffects.empty());
+    CHECK(fixture.areaEffects.areas.empty());
+}
+
+TEST_CASE("BattleSceneFrameApplier_KeepsLaterFireAreasOnSimulationTimeAfterDeathFreeze", "[battle][scene_frame_applier][area]")
+{
+    ApplierFixture fixture;
+    BattlePresentationFrame frame;
+    frame.frame = 46;
+    frame.areas.push_back({
+        .areaId = 1,
+        .sourceUnitId = 0,
+        .style = BattleAreaVisualStyle::Fire,
+        .createdFrame = 40,
+        .expiresFrameExclusive = 100,
+        .pulseIntervalFrames = 20,
+    });
+    frame.gameplayEvents.push_back({.type = BattleGameplayEventType::UnitDied, .targetUnitId = 1});
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.playbackPacing.frozen());
+    REQUIRE(fixture.playbackPacing.slowMotionActive());
+
+    // 死亡停格與慢動作期間，場景繼續更新，但區域快照仍停在最後的模擬幀。
+    for (int update = 0; update < 5; ++update)
+    {
+        CHECK(fixture.playbackPacing.advance() == BattlePlaybackStep::HitStop);
+        CHECK(fixture.areaEffects.frame == 46);
+        CHECK(battleAreaVisualAlpha(fixture.areaEffects.areas.front(), fixture.areaEffects.frame) == 110);
+    }
+    frame.gameplayEvents.clear();
+    for (int update = 0; update < 40; ++update)
+    {
+        if (fixture.playbackPacing.advance() == BattlePlaybackStep::AdvanceCombat)
+        {
+            ++frame.frame;
+            fixture.applier.apply(frame, fixture.effects);
+        }
+        CHECK(fixture.areaEffects.frame == frame.frame);
+        CHECK(battleAreaVisualAlpha(fixture.areaEffects.areas.front(), fixture.areaEffects.frame) > 0);
+    }
+    CHECK(fixture.areaEffects.frame == 56);
+    CHECK_FALSE(fixture.playbackPacing.active());
+
+    frame.frame = 306;
+    frame.gameplayEvents.clear();
+    frame.areas.front().areaId = 2;
+    frame.areas.front().createdFrame = 300;
+    frame.areas.front().expiresFrameExclusive = 360;
+    fixture.applier.apply(frame, fixture.effects);
+
+    REQUIRE(fixture.areaEffects.areas.size() == 1);
+    CHECK(fixture.areaEffects.areas.front().areaId == 2);
+    CHECK(fixture.areaEffects.frame == 306);
+    CHECK(battleAreaVisualAlpha(fixture.areaEffects.areas.front(), fixture.areaEffects.frame) == 110);
+
+    frame.frame = 360;
+    frame.areas.clear();
+    fixture.applier.apply(frame, fixture.effects);
+    CHECK(fixture.areaEffects.areas.empty());
 }
 
 TEST_CASE("BattleSceneFrameApplier_StoresRoleAttackEchoWithoutChangingRuntimeAnimation", "[battle][scene_frame_applier]")
@@ -379,7 +497,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesVisualImpactShakeSoundAndRumble", "[ba
     fixture.applier.apply(frame, fixture.effects);
 
     CHECK(fixture.fixture.store.requirePresentation(1).shake == 7);
-    CHECK(fixture.shake == 9);
+    CHECK(fixture.cameraShakeUpdatesRemaining == 9);
     REQUIRE(fixture.effects.effectSounds.size() == 1);
     CHECK(fixture.effects.effectSounds[0] == 33);
     REQUIRE(fixture.effects.rumbles.size() == 1);

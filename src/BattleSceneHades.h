@@ -4,6 +4,7 @@
 #include "battle/BattlePresentation.h"
 #include "battle/BattleRuntimeSession.h"
 #include "BattlePostBattleSummary.h"
+#include "BattlePlaybackPacing.h"
 #include "BattlePresentationEffects.h"
 #include "BattleReportCollector.h"
 #include "BattleScenePauseControl.h"
@@ -57,7 +58,6 @@ public:
 
     virtual void backRun() override {}
 
-    virtual void backRun1();
     virtual void onPressedCancel() override;
 
 protected:
@@ -68,7 +68,7 @@ protected:
         double statusBarY);
     virtual int checkResult() override;
     void updateFrameApplierContext();
-    bool shouldAdvanceBattleSimulation();
+    void advanceBattleSimulation();
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
     void finishBattleIfReady();
@@ -104,8 +104,8 @@ protected:
     std::optional<Pointf> defaultPaperCameraCenterFromRuntimeUnits() const;
     void updatePaperCameraAutoCenter(bool snap);
     void switchBattleViewMode(bool paperView);
-    int getBattleStepsThisRender();
-    void advanceBattleFrame();
+    int getPlaybackUpdatesThisRender();
+    void advanceBattlePlayback();
     BattleSceneCameraBounds makeCameraBounds() const;
     Pointf clampPaperCameraCenter(Pointf center) const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
@@ -136,16 +136,14 @@ protected:
     std::deque<BattleAttackEffect> attack_effects_;
     std::deque<BattleRoleEchoEffect> role_echo_effects_;
     std::deque<BattleTextEffect> text_effects_;
-    std::vector<KysChess::Battle::BattleAreaPresentation> area_effects_;
+    BattleAreaEffectSnapshot area_effects_;
     BattleSceneMapState battle_map_;
     Pointf pos_;
     float gravity_ = -4.0f;
     float friction_ = 0.1f;
-    int frozen_ = 0;
-    int slow_ = 0;
-    int shake_ = 0;
+    BattlePlaybackPacing playback_pacing_;
+    int camera_shake_updates_remaining_{};
     double previous_refresh_interval_ = 0.0;
-    int battle_frame_ = 0;
     bool completed_scene_run_{};
     bool half_speed_step_on_next_render_ = true;
     bool battle_paused_ = false;

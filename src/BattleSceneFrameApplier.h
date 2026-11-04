@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BattlePresentationEffects.h"
+#include "BattlePlaybackPacing.h"
 #include "BattleSceneCamera.h"
 #include "BattleScenePresentationConstants.h"
 #include "BattleSceneUnitStore.h"
@@ -30,14 +31,13 @@ public:
         std::deque<BattleAttackEffect>& attackEffects;
         std::deque<BattleRoleEchoEffect>& roleEchoEffects;
         std::deque<BattleTextEffect>& textEffects;
-        std::vector<KysChess::Battle::BattleAreaPresentation>& areaEffects;
+        BattleAreaEffectSnapshot& areaEffects;
         std::unordered_map<int, int>& hurtFlashTimers;
         RandomDouble& random;
         Pointf& cameraPosition;
         int& battleResult;
-        int& frozen;
-        int& slow;
-        int& shake;
+        BattlePlaybackPacing& playbackPacing;
+        int& cameraShakeUpdatesRemaining;
         int& jitterX;
         int& jitterY;
         BattleSceneCamera& camera;
@@ -217,7 +217,7 @@ void BattleSceneFrameApplier::apply(
     const KysChess::Battle::BattlePresentationFrame& frame,
     Effects& effects) const
 {
-    bindings_.areaEffects = frame.areas;
+    bindings_.areaEffects = {frame.frame, frame.areas};
     applyDamageAndLifecycleEffects(frame, effects);
     for (const auto& event : frame.visualEvents)
     {
@@ -263,9 +263,8 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
             bindings_.cameraPosition = BattleSceneCamera::clampCenter(cameraFocus, bindings_.cameraBounds);
             bindings_.camera.focusOn(bindings_.cameraPosition, CAMERA_DEATH_ZOOM_FRAMES);
         }
-        bindings_.frozen = 5;
-        bindings_.shake = 10;
-        bindings_.slow = CAMERA_DEATH_SLOW_FRAMES;
+        bindings_.playbackPacing.startHitStop(5, CAMERA_DEATH_SLOW_FRAMES);
+        bindings_.cameraShakeUpdatesRemaining = 10;
     }
 
     for (const auto& event : frame.gameplayEvents)
@@ -280,9 +279,8 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
         {
             bindings_.camera.focusOn(bindings_.cameraPosition, CAMERA_BATTLE_END_ZOOM_FRAMES);
         }
-        bindings_.frozen = 60;
-        bindings_.slow = CAMERA_BATTLE_END_SLOW_FRAMES;
-        bindings_.shake = 60;
+        bindings_.playbackPacing.startHitStop(60, CAMERA_BATTLE_END_SLOW_FRAMES);
+        bindings_.cameraShakeUpdatesRemaining = 60;
     }
 }
 
@@ -347,7 +345,7 @@ void BattleSceneFrameApplier::applyImpactEvent(
     }
     if (event.impactSceneShake > 0)
     {
-        bindings_.shake = event.impactSceneShake;
+        bindings_.cameraShakeUpdatesRemaining = event.impactSceneShake;
     }
     if (event.impactRumble)
     {

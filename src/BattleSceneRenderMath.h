@@ -8,11 +8,25 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstdint>
 
 namespace BattleSceneRenderMath
 {
 inline constexpr int FightStyleCount = 5;
 inline constexpr int HurtFlashPeriod = 3;
+
+inline float unitShakeOffset(int remainingShakeFrames, int unitId)
+{
+    // 抖動跟隨受擊效果自己的剩餘幀，停格與慢動作時也會同步停留。
+    uint32_t state = static_cast<uint32_t>(remainingShakeFrames)
+        ^ (static_cast<uint32_t>(unitId) * 0x9e3779b9u);
+    state ^= state >> 16;
+    state *= 0x7feb352du;
+    state ^= state >> 15;
+    state *= 0x846ca68bu;
+    state ^= state >> 16;
+    return -2.5f + static_cast<float>(state & 0xffffu) * (5.0f / 65535.0f);
+}
 
 inline constexpr int FightStyleFallbacks[FightStyleCount][FightStyleCount - 1] = {
     { 1, 2, 3, 4 },
