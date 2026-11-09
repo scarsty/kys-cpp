@@ -1,56 +1,23 @@
-﻿#pragma once
-
+#pragma once
+#include "UiFlow.h"
 #ifdef WITH_NETWORK
-#include "asio.hpp"
+#include <asio.hpp>
 #endif
-
 #include "BattleMenu.h"
 #include "GameUtil.h"
 #include <array>
 #include <memory>
 #include <system_error>
-#include <thread>
 
-// 使用方法
-// 1. 选择人物
-// 2. 创建BattleNetwork
-// 3. 设置最终回调，和seed等数据
-// 4. 在某非阻塞ui中调用handshake
-// 5. handshake结束后回调，关闭ui组件
-
-#ifdef WITH_NETWORK
 class BattleNetwork
 {
 public:
-    static const std::size_t VALSIZE = 32;
-
-    // , strand_(io_context_)
-    BattleNetwork(const std::string& strID, const std::string& port) : socket_(io_context_), resolver_(io_context_), work_(io_context_), strID_(strID), port_(port), query_(GameUtil::getInstance()->getString("network", "server", "138.197.200.52"), port_) {};
-
-    virtual ~BattleNetwork()
-    {
-        io_context_.stop();
-        if (worker_.joinable())
-        {
-            worker_.join();
-        }
-    }
-
-    void asyncRun()
-    {
-        worker_ = std::thread([this]
-        {
-            LOG("spawning thread\n");
-            io_context_.run();
-            LOG("threading is done\n");
-        });
-    }
-
+    static constexpr std::size_t VALSIZE = 32;
     struct SerializableBattleAction
     {
-        int Action;
-        int MoveX, MoveY;
-        int ActionX, ActionY;
+        int Action{ };
+        int MoveX{ }, MoveY{ };
+        int ActionX{ }, ActionY{ };
         int magicID = 0;
         int itemID = -1;
         void print()
@@ -60,116 +27,107 @@ public:
     };
     static_assert(sizeof(SerializableBattleAction) == 28, "introduced extra struct padding");
 
-    // 每次行动结束 传输Action出去 并且接收
-    bool sendMyAction(const BattleNetwork::SerializableBattleAction& action);
-
-    // async，成功后
-    bool getOpponentAction(BattleNetwork::SerializableBattleAction& action, std::function<void(std::error_code err, std::size_t bytes)> f);
-
-    bool isHost();
-
-    void addValidation(std::array<unsigned char, VALSIZE>&& bytes);
-    void handshake(std::vector<RoleSave>&& my_roles, std::function<void(std::error_code err)> f);
-    virtual void getResults(unsigned int& seed, int& friends, std::vector<RoleSave>& final_roles);
+    virtual ~BattleNetwork() = default;
+    bool isHost() const
+    {
+        return is_host_;
+    }
+    void getResults(unsigned int& seed, int& friends, std::vector<RoleSave>& finalRoles)
+    {
+        seed = seed_;
+        friends = static_cast<int>(friends_.size());
+        finalRoles = std::move(role_result_);
+    }
+#ifdef WITH_NETWORK
+    [[nodiscard]] UiTask<void> sendMyAction(SerializableBattleAction action);
+    [[nodiscard]] UiTask<SerializableBattleAction> getOpponentAction();
+    [[nodiscard]] UiTask<void> handshake(std::vector<RoleSave> myRoles);
+    void addValidation(std::array<unsigned char, VALSIZE> bytes)
+    {
+        validations_.push_back(std::move(bytes));
+    }
 
 protected:
-    void nameSetup();
-    virtual void getRandSeed() = 0;
-    virtual void waitConnection() = 0;
+    BattleNetwork(asio::any_io_executor executor, const std::string& id, const std::string& port, bool host) : resolver_(executor), socket_(executor), strID_(id), port_(port), is_host_(host)
+    {
+    }
+    virtual UiTask<void> waitConnection() = 0;
+    virtual UiTask<void> exchangeSeed() = 0;
+    virtual UiTask<void> exchangeRoles() = 0;
+    UiTask<void> sendRoles();
+    UiTask<void> receiveRoles();
+    UiTask<void> validate();
 
-    // 己方参战id，最终roles结果
-    virtual void rDataHandshake() = 0;
-    virtual void validate();
-
-    asio::io_context io_context_;
     asio::ip::tcp::resolver resolver_;
     asio::ip::tcp::socket socket_;
-    asio::io_service::work work_;
-    // asio::io_context::strand strand_;
-
-    bool is_host_;
-
-    std::thread worker_;
     std::string strID_;
     std::string port_;
-    asio::ip::tcp::resolver::query query_;
-
-    std::vector<asio::const_buffer> const_bufs_;
-    std::vector<asio::mutable_buffer> mut_bufs_;
-    int int_buf_;
-    int int_buf2_;
-
+    std::vector<std::array<unsigned char, VALSIZE>> validations_;
+#else
+    [[nodiscard]] UiTask<void> sendMyAction(SerializableBattleAction)
+    {
+        throw asio::system_error(asio::error::operation_not_supported);
+        co_return;
+    }
+    [[nodiscard]] UiTask<SerializableBattleAction> getOpponentAction()
+    {
+        throw asio::system_error(asio::error::operation_not_supported);
+        co_return SerializableBattleAction{ };
+    }
+#endif
+protected:
+    bool is_host_{ };
     std::vector<RoleSave> friends_;
     std::vector<RoleSave> role_result_;
-    std::function<void(std::error_code err)> final_callback_;
-    unsigned int seed_;
-
-    std::vector<std::array<unsigned char, VALSIZE>> validations_;
-    std::vector<std::array<unsigned char, VALSIZE>> op_validations_;
+    unsigned int seed_{ };
 };
 
+#ifdef WITH_NETWORK
 class BattleHost : public BattleNetwork
 {
 public:
-    BattleHost(const std::string& strID, const std::string& port);
+    BattleHost(asio::any_io_executor executor, const std::string& id, const std::string& port) : BattleNetwork(executor, id, port, true)
+    {
+    }
 
 protected:
-    void waitConnection() override;
-    void getRandSeed() override;
-    void rDataHandshake() override;
+    UiTask<void> waitConnection() override;
+    UiTask<void> exchangeSeed() override;
+    UiTask<void> exchangeRoles() override;
 };
 
 class BattleClient : public BattleNetwork
 {
 public:
-    static const int GO = 42;
-    BattleClient(const std::string& strID, const std::string& port);
+    static constexpr int GO = 42;
+    BattleClient(asio::any_io_executor executor, const std::string& id, const std::string& port) : BattleNetwork(executor, id, port, false)
+    {
+    }
 
 protected:
-    void waitConnection() override;
-    void getRandSeed() override;
-    void rDataHandshake() override;
-
-    int go_ = GO;
-};
-
-class BattleNetworkFactory
-{
-public:
-    // 等待连接
-    static std::unique_ptr<BattleNetwork> MakeHost(const std::string& id);
-    static std::unique_ptr<BattleNetwork> MakeClient(const std::string& id);
-
-private:
-    static bool UI(BattleNetwork* net);
-};
-#else
-//假的Network
-class BattleNetwork
-{
-public:
-    static const std::size_t VALSIZE = 32;
-    struct SerializableBattleAction
-    {
-        int Action;
-        int MoveX, MoveY;
-        int ActionX, ActionY;
-        int magicID = 0;
-        int itemID = -1;
-        void print() {}
-    };
-    bool sendMyAction(const BattleNetwork::SerializableBattleAction& action) { return false; }
-    bool getOpponentAction(BattleNetwork::SerializableBattleAction& action, std::function<void(std::error_code err, std::size_t bytes)> f) { return false; }
-    bool isHost() { return false; }
-    void addValidation(std::array<unsigned char, VALSIZE>&& bytes) {}
-    void handshake(std::vector<RoleSave>&& my_roles, std::function<void(std::error_code err)> f) {}
-    virtual void getResults(unsigned int& seed, int& friends, std::vector<RoleSave>& final_roles) {}
-};
-class BattleNetworkFactory
-{
-public:
-    // 等待连接
-    static std::unique_ptr<BattleNetwork> MakeHost(const std::string& id) { return nullptr; }
-    static std::unique_ptr<BattleNetwork> MakeClient(const std::string& id) { return nullptr; }
+    UiTask<void> waitConnection() override;
+    UiTask<void> exchangeSeed() override;
+    UiTask<void> exchangeRoles() override;
 };
 #endif
+
+class BattleNetworkFactory
+{
+public:
+#ifdef WITH_NETWORK
+    [[nodiscard]] static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(UiFlow& ui, const std::string& id);
+    [[nodiscard]] static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(UiFlow& ui, const std::string& id);
+
+private:
+    [[nodiscard]] static UiTask<bool> UI(UiFlow& ui, BattleNetwork& net);
+#else
+    [[nodiscard]] static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(UiFlow&, const std::string&)
+    {
+        co_return nullptr;
+    }
+    [[nodiscard]] static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(UiFlow&, const std::string&)
+    {
+        co_return nullptr;
+    }
+#endif
+};

@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 
 #include "ChessGameSession.h"
 #include "ChessContextMenu.h"
@@ -16,36 +17,42 @@ public:
         std::array<std::optional<ChessTalentId>, 2> teamTalents = {})
         : session_(session), teamTalents_(teamTalents) {}
 
-    ChessActionResult submitAction(const ChessAction& action) { return session_.submitAndDrain(action); }
-    ChessGuiFlowResult runPreparedBattle() { return drainPreparedBattle(); }
-    void showContextMenu();
-    void showSystemMenu();
+    ChessActionResult submitAction(const ChessAction& action)
+    {
+        return session_.beginAction(action);
+    }
+    [[nodiscard]] UiTask<void> runPreparedBattle(UiFlow& ui)
+    {
+        co_await drainPreparedBattle(ui);
+    }
+    [[nodiscard]] UiTask<void> showContextMenu(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showSystemMenu(UiFlow& ui);
 
 private:
-    bool openPreparationCommand(ChessContextMenuAction command);
-    ChessActionResult submitGuiAction(const ChessAction& action);
-    void showBanManagement();
-    bool chooseForcedBans();
-    void showEquipmentMenu();
-    void showEquipmentInventory();
-    void chooseEquipment(const ChessLegalActionDescriptor& descriptor);
-    void chooseLegendary(const ChessLegalActionDescriptor& descriptor);
-    void showOverviewMenu();
-    void showOfflineBattle();
-    bool runSystemMenu();
-    void showEnemyReroll();
-    void viewCombos();
-    void viewChessPool();
-    void viewNeigong();
-    void viewEffects();
-    void showGameGuide();
-    void showSystemSettings();
-    ChessGuiFlowResult chooseChallenge(const ChessLegalActionDescriptor& descriptor);
-    ChessGuiFlowResult chooseReward(const ChessLegalActionDescriptor& descriptor);
-    void chooseMap(const ChessLegalActionDescriptor& descriptor);
-    ChessGuiFlowResult drainPreparedBattle();
-    ChessGuiFlowResult drainRewards(bool stopBeforeForcedBan = false);
-    void showBattlePreview() const;
+    [[nodiscard]] UiTask<bool> openPreparationCommand(UiFlow& ui, ChessContextMenuAction command);
+    ChessActionResult submitGuiAction(UiFlow& ui, const ChessAction& action);
+    [[nodiscard]] UiTask<void> showBanManagement(UiFlow& ui);
+    [[nodiscard]] UiTask<bool> chooseForcedBans(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showEquipmentMenu(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showEquipmentInventory(UiFlow& ui);
+    [[nodiscard]] UiTask<void> chooseEquipment(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
+    [[nodiscard]] UiTask<void> chooseLegendary(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
+    [[nodiscard]] UiTask<void> showOverviewMenu(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showOfflineBattle(UiFlow& ui);
+    [[nodiscard]] UiTask<bool> runSystemMenu(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showEnemyReroll(UiFlow& ui);
+    [[nodiscard]] UiTask<void> viewCombos(UiFlow& ui);
+    [[nodiscard]] UiTask<void> viewChessPool(UiFlow& ui);
+    [[nodiscard]] UiTask<void> viewNeigong(UiFlow& ui);
+    [[nodiscard]] UiTask<void> viewEffects(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showGameGuide(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showSystemSettings(UiFlow& ui);
+    [[nodiscard]] UiTask<void> chooseChallenge(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
+    [[nodiscard]] UiTask<void> chooseReward(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
+    [[nodiscard]] UiTask<void> chooseMap(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
+    [[nodiscard]] UiTask<void> drainPreparedBattle(UiFlow& ui);
+    [[nodiscard]] UiTask<void> drainRewards(UiFlow& ui, bool stopBeforeForcedBan = false);
+    [[nodiscard]] UiTask<void> showBattlePreview(UiFlow& ui) const;
 
     ChessGameSession& session_;
     std::array<std::optional<ChessTalentId>, 2> teamTalents_;

@@ -1,10 +1,11 @@
 #pragma once
+#include "UiFlow.h"
 #include "TextBox.h"
 #include <map>
 
-constexpr RunNode::PointerResult menuContainerPointerResult(const PointerEvent&)
+constexpr Widget::PointerResult menuContainerPointerResult(const PointerEvent&)
 {
-    return RunNode::PointerResult::Ignored;
+    return Widget::PointerResult::Ignored;
 }
 
 template <class HitTest>
@@ -24,27 +25,54 @@ int menuPointerPressedChild(const PointerEvent& event, int childCount, HitTest h
     return -1;
 }
 
-constexpr RunNode::State menuChildStateAfterPointerReset(int child, int activeChild)
+constexpr Widget::State menuChildStateAfterPointerReset(int child, int activeChild)
 {
-    return child == activeChild ? RunNode::NodePass : RunNode::NodeNormal;
+    return child == activeChild ? Widget::NodePass : Widget::NodeNormal;
 }
 
 class Menu : public TextBox
 {
 public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
+    int getResult() const
+    {
+        return result_;
+    }
+    void setResult(int value)
+    {
+        result_ = value;
+    }
+    bool completeWithResult(int value)
+    {
+        result_ = value;
+        return decisions_.publish(value) == UiPublishResult::Accepted;
+    }
+    bool setComplete(bool complete)
+    {
+        return complete && decisions_.publish(result_) == UiPublishResult::Accepted;
+    }
+
+protected:
+    int result_ = -1;
+
+public:
     Menu();
     virtual ~Menu();
 
 public:
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual void onEvent(EngineEvent& e) override;
+    void onInputStateTick() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void arrange(int x, int y, int inc_x, int inc_y);
-    virtual void onPressedOK() override;
-    virtual void onPressedCancel() override;
-    virtual void onEntrance() override;
-    virtual void onExit() override;
+    virtual bool onConfirm() override;
+    virtual bool onCancel() override;
+
     void onPointerInputReset() override;
 
+    void onPresentation() override;
+    void checkActiveToResult();
     void setStartItem(int s) { start_ = s; }
 
     bool checkAllNormal();
@@ -56,6 +84,7 @@ public:
     bool checkAllMouseNotIn();
 
 protected:
+    void navigate(Direct direction);
     int start_ = 0;
     int lr_style_ = 0;    //左右切换的方式，十字键或肩键
     int ud_style_ = 0;    //上下切换的方式，若为1，只接受翻页键
@@ -75,7 +104,7 @@ public:
     //void draw() override;
 
     std::vector<std::string> strings_;
-    std::map<std::string, std::shared_ptr<RunNode>> childs_text_;
+    std::map<std::string, std::shared_ptr<Widget>> childs_text_;
     std::string getStringFromResult(int i);
 
     std::string getResultString() { return getStringFromResult(result_); }

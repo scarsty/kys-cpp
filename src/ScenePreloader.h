@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 
 #include <cassert>
 #include <cstddef>
@@ -88,7 +89,21 @@ private:
 
 void preloadSubSceneAssets(int submapId);
 std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId);
-void showPromptAndPreload(const std::string& message, LoadQueue loads);
-void showPromptAndPreload(const std::string& message, const std::function<void()>& preload);
+[[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads);
+// 載入提示的生命週期由呼叫端的區域變數持有，資料操作直接順序執行。
+class Loading
+{
+public:
+    Loading(UiFlow& ui, std::string message);
+    Loading(Loading&&) noexcept = default;
+    UiTask<void> presented()
+    {
+        return presentation_.presented();
+    }
 
+private:
+    UiPresentation presentation_;
+    UiInputBlock inputBlock_;
+};
+[[nodiscard]] UiTask<Loading> showLoading(UiFlow& ui, std::string message);
 }

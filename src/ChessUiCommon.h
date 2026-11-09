@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 
 #include "ChessEffectDescription.h"
 #include "ChessCatalogQueries.h"
@@ -17,10 +18,9 @@
 
 namespace KysChess
 {
-void showChessComboOverview(const ChessGameContent& content, const ChessSessionState& state, int comboId = -1);
-void showChessComboOverview(const ChessGameContent& content, std::span<const ChessComboMetadata> combos,
-    std::span<const int> deployedRoles, int comboId, const std::string& title);
-
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId = -1);
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, std::span<const ChessComboMetadata> combos,
+                                                  std::span<const int> deployedRoles, int comboId, const std::string& title);
 
 inline const EquipmentDef* equipmentDefinition(const ChessGameContent& content, int itemId)
 {
@@ -203,12 +203,12 @@ inline PanelTextLayout layoutPanelText(
     int pixelWidth,
     int baseFontSize);
 
-void showChessMessage(const std::string& text, int fontSize = 32, bool highlightValues = false);
+[[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32, bool highlightValues = false);
 enum class ChessChoiceStyle { Options, Confirmation, DestructiveConfirmation };
 struct ChessSelectionPosition;
-int runChessChoiceMenu(const std::string& title, const std::vector<std::string>& choices,
-    ChessChoiceStyle style = ChessChoiceStyle::Options, ChessSelectionPosition* position = nullptr,
-    const std::string& description = {});
+[[nodiscard]] UiTask<int> runChessChoiceMenu(UiFlow& ui, const std::string& title, const std::vector<std::string>& choices,
+                                             ChessChoiceStyle style = ChessChoiceStyle::Options, ChessSelectionPosition* position = nullptr,
+                                             const std::string& description = { });
 void playChessUpgradeSound();
 int getRandomChessMusic();
 int getRandomBattleMusic();

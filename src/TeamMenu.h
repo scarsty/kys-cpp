@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 #include "Button.h"
 #include "Head.h"
 #include "Menu.h"
@@ -6,6 +7,9 @@
 //用于选择队伍中的角色，可以传入一个item作为过滤，为空会显示所有人
 class TeamMenu : public Menu
 {
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
 public:
     TeamMenu();
     ~TeamMenu();
@@ -25,11 +29,10 @@ public:
     void setMode(int m) { mode_ = m; }
     void setForceMainRole(bool f) { force_main_ = f; }
 
-    virtual void onEntrance() override;
     virtual void draw() override;
-    virtual void onPressedOK() override;
-    virtual void onPressedCancel() override;
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual bool onConfirm() override;
+    virtual bool onCancel() override;
+    virtual void onEvent(EngineEvent& e) override;
 
     Role* getRole();
     std::vector<Role*> getRoles();

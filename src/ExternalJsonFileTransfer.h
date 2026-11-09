@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 
 #include <string>
 #include <string_view>
@@ -22,9 +23,9 @@ struct ExternalJsonTransferResult
 class ExternalJsonFileTransfer
 {
 public:
-    static ExternalJsonTransferResult importJson(std::string_view title);
-    static ExternalJsonTransferResult exportJson(
-        std::string_view title,
-        std::string_view suggestedFilename,
-        std::string_view text);
+    [[nodiscard]] static UiTask<ExternalJsonTransferResult> importJson(UiFlow& ui, std::string_view title);
+    [[nodiscard]] static UiTask<ExternalJsonTransferResult> exportJson(UiFlow& ui,
+                                                                       std::string_view title,
+                                                                       std::string_view suggestedFilename,
+                                                                       std::string_view text);
 };

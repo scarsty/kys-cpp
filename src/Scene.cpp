@@ -1,4 +1,5 @@
-﻿#include "Scene.h"
+﻿#include "UiFlow.h"
+#include "Scene.h"
 #include "GameUtil.h"
 #include "TextureManager.h"
 #include <map>
@@ -284,37 +285,37 @@ void Scene::FindWay(int Mx, int My, int Fx, int Fy)
     //LOG("Found a way in {} times, {} steps\n", s_num, way_que_.size());
 }
 
-void Scene::lightScene()
+UiTask<void> Scene::lightScene(UiFlow& ui)
 {
     for (int i = 10; i >= 0; i--)
     {
-        if (exit_)
+        if (completed_)
         {
             break;
         }
-        auto fill = [&](void*) -> void
+        auto fill = [&]() -> void
         {
             uint8_t alpha = GameUtil::limit(i * 25, 0, 255);
             Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
         };
-        drawAndPresent(1, fill);
+        co_await ui.frames(1, fill);
     }
 }
 
-void Scene::darkScene()
+UiTask<void> Scene::darkScene(UiFlow& ui)
 {
     for (int i = 0; i <= 10; i++)
     {
-        if (exit_)
+        if (completed_)
         {
             break;
         }
-        auto fill = [&](void*) -> void
+        auto fill = [&]() -> void
         {
             uint8_t alpha = GameUtil::limit(i * 25, 0, 255);
             Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
         };
-        drawAndPresent(1, fill);
+        co_await ui.frames(1, fill);
     }
 }
 

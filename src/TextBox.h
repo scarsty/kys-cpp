@@ -1,9 +1,20 @@
 #pragma once
+#include "UiOutput.h"
 #include "Font.h"
-#include "RunNode.h"
+#include "Widget.h"
 
-class TextBox : public RunNode
+class TextBox : public Widget
 {
+public:
+    using Decision = int;
+    UiOutput<Decision>& decisions()
+    {
+        return decisions_;
+    }
+
+protected:
+    UiOutput<Decision> decisions_;
+
 public:
     static constexpr PointerActivationScope kPointerActivationScope = PointerActivationScope::HitTargetOnly;
 
@@ -47,17 +58,23 @@ public:
     void setTextColor(Color c1) { color_normal_ = c1; }
 
     virtual void draw() override;
+    void backRun() override
+    {
+        if (stay_frame_ > 0 && current_frame_ >= stay_frame_)
+        {
+            decisions_.publish(0);
+        }
+    }
     void setHaveBox(bool h) { have_box_ = h; }
 
-    int runCentered(int y)
+    bool onConfirm() override
     {
-        int textW = font_size_ * Font::getTextDrawSize(text_) / 2;
-        int x = Engine::getInstance()->getUIWidth() / 2 - textW / 2;
-        return runAtPosition(x, y);
+        return decisions_.publish(0) == UiPublishResult::Accepted;
     }
-
-    virtual void onPressedOK() override { exitWithResult(0); }
-    virtual void onPressedCancel() override { exitWithResult(-1); }
+    bool onCancel() override
+    {
+        return decisions_.publish(-1) == UiPublishResult::Accepted;
+    }
 };
 
 class DismissibleTextBox : public TextBox

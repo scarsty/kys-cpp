@@ -7,6 +7,7 @@
 class Head : public TextBox
 {
 protected:
+    int selected_ = -1;
     Role* role_ = nullptr;
     int style_ = 0;    //0-普通，1-血条
     int width_ = 800;
@@ -16,6 +17,14 @@ protected:
     int PhysicalPower_;
 
 public:
+    int getResult() const
+    {
+        return selected_;
+    }
+    void setResult(int value)
+    {
+        selected_ = value;
+    }
     Head(Role* r = nullptr);
     virtual ~Head();
 
@@ -25,8 +34,13 @@ public:
     void setStyle(int i) { style_ = i; }
     void setAlwaysLight(int i) { always_light_ = i; }
     int getWidth() { return width_; }
-    virtual void onPressedOK() override {}
-    virtual void onPressedCancel() override {}
+    virtual bool onConfirm() override
+    {
+        return false;
+    }
+    virtual bool onCancel() override
+    {
+        return false;
+    }
     virtual void backRun() override;
 };
-

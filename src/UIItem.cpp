@@ -1,4 +1,5 @@
-﻿#include "UIItem.h"
+﻿#include "UiFlow.h"
+#include "UIItem.h"
 #include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -204,224 +205,149 @@ Item* UIItem::getAvailableItem(int i)
     return nullptr;
 }
 
-void UIItem::dealEvent(EngineEvent& e)
+void UIItem::onEvent(EngineEvent& event)
 {
-    auto* engine = Engine::getInstance();
     checkCurrentItem();
-
-    //此处处理键盘响应
-    if (focus_ == 1)
+    if (event.type != EVENT_KEY_DOWN)
     {
-        if (e.type == EVENT_KEY_DOWN)
-        {
-            switch (e.key.key)
-            {
-            case K_LEFT:
-            case K_A:
-                if (active_child_ > 0)
-                {
-                    active_child_--;
-                }
-                else
-                {
-                    if (leftup_index_ > 0)
-                    {
-                        leftup_index_ -= item_each_line_;
-                        active_child_ = item_each_line_ - 1;
-                    }
-                }
-                break;
-            case K_RIGHT:
-            case K_D:
-                if (active_child_ < item_each_line_ * line_count_ - 1)
-                {
-                    active_child_++;
-                }
-                else
-                {
-                    leftup_index_ += item_each_line_;
-                    if (leftup_index_ <= max_leftup_)
-                    {
-                        active_child_ = item_each_line_ * (line_count_ - 1);
-                    }
-                }
-                break;
-            case K_UP:
-            case K_W:
-                if (active_child_ < item_each_line_ && leftup_index_ == 0)
-                {
-                    focus_ = 0;
-                }
-                else if (active_child_ < item_each_line_)
-                {
-                    leftup_index_ -= item_each_line_;
-                }
-                else
-                {
-                    active_child_ -= item_each_line_;
-                }
-                break;
-            case K_DOWN:
-            case K_S:
-                if (active_child_ < item_each_line_ * (line_count_ - 1))
-                {
-                    active_child_ += item_each_line_;
-                }
-                else
-                {
-                    leftup_index_ += item_each_line_;
-                }
-                break;
-            default:
-                break;
-            }
-            forceActiveChild();
-        }
-        title_->setDealEvent(0);
-        title_->setAllChildState(NodeNormal);
+        return;
     }
     if (focus_ == 0)
     {
         title_->setDealEvent(1);
-        if (e.type == EVENT_KEY_UP && e.key.key == K_DOWN)
+        title_->onEvent(event);
+        if (event.key.key == K_DOWN || event.key.key == K_S)
         {
             focus_ = 1;
         }
     }
-    if (false && e.type == EVENT_GAMEPAD_BUTTON_UP)
+    else
     {
-        //LOG("button: {}\n", e.gbutton.button);
-        title_->setDealEvent(1);
-        switch (e.gbutton.button)
+        switch (event.key.key)
         {
-        case GAMEPAD_BUTTON_DPAD_LEFT:
-            if (active_child_ > 0)
-            {
-                active_child_--;
-            }
-            else
-            {
-                if (leftup_index_ > 0)
-                {
-                    leftup_index_ -= item_each_line_;
-                    active_child_ = item_each_line_ - 1;
-                }
-            }
+        case K_LEFT:
+        case K_A:
+            moveSelection(DirectLeft);
             break;
-        case GAMEPAD_BUTTON_DPAD_RIGHT:
-            if (active_child_ < item_each_line_ * line_count_ - 1)
-            {
-                active_child_++;
-            }
-            else
-            {
-                leftup_index_ += item_each_line_;
-                if (leftup_index_ <= max_leftup_)
-                {
-                    active_child_ = item_each_line_ * (line_count_ - 1);
-                }
-            }
+        case K_UP:
+        case K_W:
+            moveSelection(DirectUp);
             break;
-        case GAMEPAD_BUTTON_DPAD_UP:
-            if (active_child_ < item_each_line_ && leftup_index_ == 0)
-            {
-            }
-            else if (active_child_ < item_each_line_)
-            {
-                leftup_index_ -= item_each_line_;
-            }
-            else
-            {
-                active_child_ -= item_each_line_;
-            }
+        case K_RIGHT:
+        case K_D:
+            moveSelection(DirectRight);
             break;
-        case GAMEPAD_BUTTON_DPAD_DOWN:
-            if (active_child_ < item_each_line_ * (line_count_ - 1))
-            {
-                active_child_ += item_each_line_;
-            }
-            else
-            {
-                leftup_index_ += item_each_line_;
-            }
+        case K_DOWN:
+        case K_S:
+            moveSelection(DirectDown);
             break;
         default:
             break;
         }
-        forceActiveChild();
     }
-    if (true)
-    {
-        title_->setDealEvent(1);
-
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-        {
-            if (active_child_ > 0)
-            {
-                active_child_--;
-            }
-            else
-            {
-                if (leftup_index_ > 0)
-                {
-                    leftup_index_ -= item_each_line_;
-                    active_child_ = item_each_line_ - 1;
-                }
-            }
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-        {
-            if (active_child_ < item_each_line_ * line_count_ - 1)
-            {
-                active_child_++;
-            }
-            else
-            {
-                leftup_index_ += item_each_line_;
-                if (leftup_index_ <= max_leftup_)
-                {
-                    active_child_ = item_each_line_ * (line_count_ - 1);
-                }
-            }
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-        {
-            if (active_child_ < item_each_line_ && leftup_index_ == 0)
-            {
-            }
-            else if (active_child_ < item_each_line_)
-            {
-                leftup_index_ -= item_each_line_;
-            }
-            else
-            {
-                active_child_ -= item_each_line_;
-            }
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-        {
-            if (active_child_ < item_each_line_ * (line_count_ - 1))
-            {
-                active_child_ += item_each_line_;
-            }
-            else
-            {
-                leftup_index_ += item_each_line_;
-            }
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-    }
+    checkCurrentItem();
 }
 
-RunNode::PointerResult UIItem::onPointerEvent(const PointerEvent& event)
+void UIItem::moveSelection(Direct direction)
 {
+    switch (direction)
+    {
+    case DirectLeft:
+        if (active_child_ > 0)
+        {
+            --active_child_;
+        }
+        else if (leftup_index_ > 0)
+        {
+            leftup_index_ -= item_each_line_;
+            active_child_ = item_each_line_ - 1;
+        }
+        break;
+    case DirectRight:
+        if (active_child_ < item_each_line_ * line_count_ - 1)
+        {
+            ++active_child_;
+        }
+        else if (leftup_index_ < max_leftup_)
+        {
+            leftup_index_ += item_each_line_;
+            active_child_ = item_each_line_ * (line_count_ - 1);
+        }
+        break;
+    case DirectUp:
+        if (active_child_ < item_each_line_ && leftup_index_ == 0)
+        {
+            focus_ = 0;
+        }
+        else if (active_child_ < item_each_line_)
+        {
+            leftup_index_ -= item_each_line_;
+        }
+        else
+        {
+            active_child_ -= item_each_line_;
+        }
+        break;
+    case DirectDown:
+        if (active_child_ < item_each_line_ * (line_count_ - 1))
+        {
+            active_child_ += item_each_line_;
+        }
+        else
+        {
+            leftup_index_ += item_each_line_;
+        }
+        break;
+    default:
+        break;
+    }
+    forceActiveChild();
+}
+
+void UIItem::onInputStateTick()
+{
+    auto* engine = Engine::getInstance();
+    title_->setDealEvent(1);
+    title_->onInputStateTick();
+    Direct direction = DIrectNone;
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+    {
+        direction = DirectLeft;
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
+    {
+        direction = DirectRight;
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
+    {
+        direction = DirectUp;
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
+    {
+        direction = DirectDown;
+    }
+    if (direction != DIrectNone)
+    {
+        engine->setInterValControllerPress(100);
+        if (focus_ == 0 && direction == DirectDown)
+        {
+            focus_ = 1;
+        }
+        else if (focus_ == 1)
+        {
+            moveSelection(direction);
+        }
+    }
+    checkCurrentItem();
+}
+
+Widget::PointerResult UIItem::onPointerEvent(const PointerEvent& event)
+{
+    checkCurrentItem();
+    if (event.phase == PointerPhase::ButtonDown)
+    {
+        focus_ = title_->inSideUi(event.uiPosition.x, event.uiPosition.y) ? 0 : 1;
+    }
     if (event.phase == PointerPhase::Wheel)
     {
         leftup_index_ += event.wheel.y > 0 ? -item_each_line_ : item_each_line_;
@@ -642,89 +568,134 @@ int UIItem::showAddedProperty(int size, Color c, int x, int y)
     return line;
 }
 
-void UIItem::onPressedOK()
+bool UIItem::onConfirm()
 {
-    /*current_item_ = nullptr;
-    for (int i = 0; i < item_buttons_.size(); i++)
+    checkCurrentItem();
+    if (focus_ == 0)
     {
-        auto button = item_buttons_[i];
-        if (button->getState() == NodePress)
-        {
-            auto item = getAvailableItem(i + leftup_index_);
-            current_item_ = item;
-        }
-    }*/
-
-    if (current_item_ == nullptr)
-    {
-        return;
+        return true;
     }
-
-    //在使用剧情物品的时候，返回一个结果，主UI判断此时可以退出
-    if (current_item_->ItemType == 0)
-    {
-        result_ = current_item_->ID;
-    }
-    //如果已经指定了使用者，则不再询问
-    if (role_)
-    {
-        select_user_ = false;
-    }
-    if (select_user_)
-    {
-        UI::getInstance()->setVisible(false);
-        Role* role = try_role_;
-        if (current_item_->ItemType == 3)
-        {
-            if (!role)
-            {
-                auto team_menu = std::make_shared<TeamMenu>();
-                team_menu->setItem(current_item_);
-                team_menu->setText(std::format("誰要使用{}", current_item_->Name));
-                team_menu->run();
-                role = team_menu->getRole();
-            }
-            if (role && role->canUseItem(current_item_))
-            {
-                Role r = *role;
-                role->useItem(current_item_);
-                auto df = std::make_shared<ShowRoleDifference>(&r, role);
-                df->setText(std::format("{}服用{}", role->Name, current_item_->Name));
-                df->run();
-                Event::getInstance()->addItemWithoutHint(current_item_->ID, -1);
-            }
-        }
-        else if (current_item_->ItemType == 1 || current_item_->ItemType == 2)
-        {
-            if (!role)
-            {
-                auto team_menu = std::make_shared<TeamMenu>();
-                team_menu->setItem(current_item_);
-                auto format_str = "誰要修煉{}";
-                if (current_item_->ItemType == 1)
-                {
-                    format_str = "誰要裝備{}";
-                }
-                team_menu->setText(std::format(std::runtime_format(format_str), current_item_->Name));
-                team_menu->run();
-                role = team_menu->getRole();
-            }
-            if (role && role->canUseItem(current_item_))
-            {
-                role->equip(current_item_);
-            }
-        }
-        else if (current_item_->ItemType == 4)
-        {
-            //似乎不需要特殊处理
-        }
-        UI::getInstance()->setVisible(true);
-    }
-    setExit(true);    //用于战斗时。平时物品栏不是以根节点运行，设置这个没有作用
+    return commands_.publish({ UiCommand::Kind::Confirm, current_item_ ? current_item_->ID : -1 }) == UiPublishResult::Accepted;
 }
 
-void UIItem::onPressedCancel()
+bool UIItem::onCancel()
 {
-    current_item_ = nullptr;
-    exitWithResult(-1);
+    return commands_.publish({ UiCommand::Kind::Cancel }) == UiPublishResult::Accepted;
+}
+
+UiTask<void> UIItem::handleAction(UiFlow& ui, UiCommand action)
+{
+    auto& view = *this;
+    if (action.kind == UiCommand::Kind::Cancel)
+    {
+        view.completed_ = true;
+        view.result_ = -1;
+        co_return;
+    }
+    switch (action.kind)
+    {
+    case UiCommand::Kind::Confirm:
+    {
+        view.current_item_ = action.value >= 0 ? Save::getInstance()->getItem(action.value) : nullptr;
+        /*current_item_ = nullptr;
+        for (int i = 0; i < item_buttons_.size(); i++)
+        {
+            auto button = item_buttons_[i];
+            if (button->getState() == NodePress)
+            {
+                auto item = getAvailableItem(i + leftup_index_);
+                current_item_ = item;
+            }
+        }*/
+
+        if (view.current_item_ == nullptr)
+        {
+            co_return;
+        }
+
+        //在使用剧情物品的时候，返回一个结果，主UI判断此时可以退出
+        if (view.current_item_->ItemType == 0)
+        {
+            view.result_ = view.current_item_->ID;
+        }
+        //如果已经指定了使用者，则不再询问
+        if (view.role_)
+        {
+            view.select_user_ = false;
+        }
+        if (view.select_user_)
+        {
+            auto& mainUi = *UI::getInstance();
+            const bool wasVisible = mainUi.getVisible();
+            mainUi.setVisible(false);
+            UiScopeExit restoreUi([&]
+                                  {
+                                      mainUi.setVisible(wasVisible);
+                                  });
+            Role* role = view.try_role_;
+            if (view.current_item_->ItemType == 3)
+            {
+                if (!role)
+                {
+                    auto team_menu = std::make_shared<TeamMenu>();
+                    team_menu->setItem(view.current_item_);
+                    team_menu->setText(std::format("誰要使用{}", view.current_item_->Name));
+                    co_await team_menu->run(ui);
+                    role = team_menu->getRole();
+                }
+                if (role && role->canUseItem(view.current_item_))
+                {
+                    Role r = *role;
+                    role->useItem(view.current_item_);
+                    auto df = std::make_shared<ShowRoleDifference>(&r, role);
+                    df->setText(std::format("{}服用{}", role->Name, view.current_item_->Name));
+                    co_await ui.choose(df);
+                    Event::getInstance()->addItemWithoutHint(view.current_item_->ID, -1);
+                }
+            }
+            else if (view.current_item_->ItemType == 1 || view.current_item_->ItemType == 2)
+            {
+                if (!role)
+                {
+                    auto team_menu = std::make_shared<TeamMenu>();
+                    team_menu->setItem(view.current_item_);
+                    auto format_str = "誰要修煉{}";
+                    if (view.current_item_->ItemType == 1)
+                    {
+                        format_str = "誰要裝備{}";
+                    }
+                    team_menu->setText(std::format(std::runtime_format(format_str), view.current_item_->Name));
+                    co_await team_menu->run(ui);
+                    role = team_menu->getRole();
+                }
+                if (role && role->canUseItem(view.current_item_))
+                {
+                    role->equip(view.current_item_);
+                }
+            }
+            else if (view.current_item_->ItemType == 4)
+            {
+                //似乎不需要特殊处理
+            }
+        }
+        if (ui.ownsInput(view))
+        {
+            view.setComplete(true);
+        }
+        co_return;
+    }
+    default:
+        break;
+    }
+}
+
+UiTask<int> UIItem::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    while (!view.isComplete())
+    {
+        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+    }
+    co_return view.getResult();
 }

@@ -1,5 +1,6 @@
 #pragma once
-#include "RunNode.h"
+#include "UiFlow.h"
+#include "Widget.h"
 #include "Head.h"
 #include "Types.h"
 #include "UIStatus.h"
@@ -47,8 +48,21 @@ private:
 
 //因为战斗场景的操作分为多种情况，写在原处比较麻烦，故单独列出一类用以操作光标
 //注意，AI选择目标的行为也在这里面
-class BattleCursor : public RunNode
+class BattleCursor : public Widget
 {
+public:
+    using Decision = int;
+    UiOutput<Decision>& decisions()
+    {
+        return decisions_;
+    }
+
+protected:
+    UiOutput<Decision> decisions_;
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
 public:
     BattleCursor(BattleScene* b);
     ~BattleCursor();
@@ -80,16 +94,22 @@ public:
 
     BattleScene* battle_scene_ = nullptr;
 
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual void onEvent(EngineEvent& e) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
     void setCursor(int x, int y);
     void updateCursorFromPointer(SDL_FPoint position);
 
-    virtual void onEntrance() override;
-
-    virtual void onPressedOK() override { exitWithResult(0); }
-    virtual void onPressedCancel() override { exitWithResult(-1); }
+    virtual bool onConfirm() override
+    {
+        decisions_.publish(0);
+        return true;
+    }
+    virtual bool onCancel() override
+    {
+        decisions_.publish(-1);
+        return true;
+    }
 
 private:
     BattleCursorPointerState pointer_state_;

@@ -1,8 +1,8 @@
 #pragma once
-#include "RunNode.h"
+#include "Widget.h"
 #include "Point.h"
 
-class Cloud : public RunNode
+class Cloud : public Widget
 {
 public:
     Cloud()
@@ -31,7 +31,7 @@ public:
     void flow();
 };
 
-class CloudGroup : public RunNode
+class CloudGroup : public Widget
 {
     std::vector<Cloud> cloud_vector_;
 
@@ -77,4 +77,3 @@ public:
         }
     }
 };
-

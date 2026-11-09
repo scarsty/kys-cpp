@@ -1,4 +1,7 @@
+#include "UiFlow.h"
 #include "BattleSceneHades.h"
+#include "BattleInbox.h"
+#include "BattleLogView.h"
 #include "Audio.h"
 #include "Button.h"
 #include "BattleLogPresenter.h"
@@ -17,7 +20,7 @@
 #include "ChessPvp.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "ChessSelectionScreen.h"
+#include "ChessSelectionFlow.h"
 #include "Engine.h"
 #include "Event.h"
 #include "Find.h"
@@ -654,11 +657,11 @@ void BattleSceneHades::initializeSessionBattleRuntime()
 
 }
 
-void BattleSceneHades::runPreBattlePositionSwapIfEnabled()
+UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
 {
     if (!session_transition_source_->state().options.positionSwapEnabled)
     {
-        return;
+        co_return;
     }
 
     using namespace KysChess;
@@ -672,11 +675,19 @@ void BattleSceneHades::runPreBattlePositionSwapIfEnabled()
     menu->setExitable(false);
     for (;;)
     {
-        const int choice = menu->run();
-        if (RunNode::runOwnerExitRequested() || choice == 2) return;
-        if (choice == 0) runPositionSwapLoop();
-        else if (choice == 1) runListBasedSwap();
-        if (RunNode::runOwnerExitRequested()) return;
+        const int choice = co_await runChessSelection(ui, menu);
+        if (choice == 2)
+        {
+            co_return;
+        }
+        if (choice == 0)
+        {
+            co_await runPositionSwapLoop(ui);
+        }
+        else if (choice == 1)
+        {
+            co_await runListBasedSwap(ui);
+        }
     }
 }
 
@@ -892,7 +903,7 @@ void BattleSceneHades::drawClassicView()
         }
         return int(rect1.y + (world_y - rect0.y) * viewScaleY);
     };
-    const bool cursorFloorActive = battle_cursor_->isRunning() && !acting_role_->isAuto();
+    const bool cursorFloorActive = battle_cursor_->isInputOwner() && !acting_role_->isAuto();
     const bool cursorFloorActionMode = cursorFloorActive && battle_cursor_->getMode() == BattleCursor::Action;
     std::optional<Point> swapSelectedCell;
     if (swapSelectedUnitId_ >= 0)
@@ -1647,7 +1658,7 @@ void BattleSceneHades::drawPaperView()
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
     }
 
-    const bool cursorFloorActive = battle_cursor_->isRunning() && !acting_role_->isAuto();
+    const bool cursorFloorActive = battle_cursor_->isInputOwner() && !acting_role_->isAuto();
     if (cursorFloorActive && canSelect(select_x_, select_y_))
     {
         const auto floorDraw = BattleSceneRenderMath::battleCursorFloorDraw(
@@ -2264,83 +2275,7 @@ void BattleSceneHades::drawPaperView()
 
 }
 
-void BattleSceneHades::dealEvent(EngineEvent& e)
-{
-    if (e.type == EVENT_KEY_UP && e.key.key == K_O)
-    {
-        toggleCameraMode();
-        return;
-    }
-    if (active_paper_battle_view_ && !Engine::getInstance()->isBattleLogOverlayOpen())
-    {
-        auto engine = Engine::getInstance();
-        float targetDistance = paper_camera_distance_;
-        if (engine->checkKeyPress(K_Z))
-        {
-            targetDistance += PAPER_CAMERA_ZOOM_STEP;
-        }
-        if (engine->checkKeyPress(K_X))
-        {
-            targetDistance -= PAPER_CAMERA_ZOOM_STEP;
-        }
-        zoomPaperCameraKeepingPitch(paper_camera_distance_, paper_camera_height_, targetDistance);
-
-        float cameraRotate = 0.0f;
-        float cameraHeightDelta = 0.0f;
-        Pointf cameraPan;
-        if (engine->checkKeyPress(K_LEFT))
-        {
-            cameraRotate += 1.0f;
-        }
-        if (engine->checkKeyPress(K_RIGHT))
-        {
-            cameraRotate -= 1.0f;
-        }
-        if (engine->checkKeyPress(K_UP))
-        {
-            cameraHeightDelta -= 1.0f;
-        }
-        if (engine->checkKeyPress(K_DOWN))
-        {
-            cameraHeightDelta += 1.0f;
-        }
-        cameraPan = paperKeyboardPanVector(
-            paper_camera_angle_,
-            engine->checkKeyPress(K_W),
-            engine->checkKeyPress(K_S),
-            engine->checkKeyPress(K_A),
-            engine->checkKeyPress(K_D));
-        if (cameraPan.norm() != 0)
-        {
-            camera_auto_center_ = false;
-            cameraPan.normTo(PAPER_FREE_CAMERA_PAN_SPEED);
-            pos_ = clampPaperCameraCenter(pos_ + cameraPan);
-        }
-        paper_camera_angle_ += cameraRotate * PAPER_FREE_CAMERA_ROTATE_SPEED;
-        paper_camera_height_ = std::clamp(
-            paper_camera_height_ + cameraHeightDelta * PAPER_FREE_CAMERA_HEIGHT_SPEED,
-            PAPER_CAMERA_MIN_HEIGHT,
-            PAPER_CAMERA_MAX_HEIGHT);
-    }
-    refreshInBattleLog();
-    if (result_ >= 0 && !playback_pacing_.active())
-    {
-        finishBattleIfReady();
-        return;
-    }
-    if (battle_paused_)
-    {
-        return;
-    }
-
-    int steps = getPlaybackUpdatesThisRender();
-    for (int step = 0; step < steps && !exit_; ++step)
-    {
-        advanceBattlePlayback();
-    }
-}
-
-RunNode::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event)
 {
     const PointerIdentity pointer{event.source, event.pointerId,
         event.phase == PointerPhase::Motion ? std::uint8_t{SDL_BUTTON_LEFT} : event.button};
@@ -2360,7 +2295,8 @@ RunNode::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& even
     {
         if (event.phase == PointerPhase::ButtonUp)
         {
-            activateBattleControl(battle_control_capture_.onUp(pointer, event.uiPosition, controls));
+            const auto control = battle_control_capture_.onUp(pointer, event.uiPosition, controls);
+            commands_.publish(control);
         }
         else if (event.phase == PointerPhase::Cancel)
         {
@@ -2469,7 +2405,7 @@ RunNode::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& even
             return PointerResult::Handled;
         }
     }
-    return RunNode::onPointerEvent(event);
+    return Widget::onPointerEvent(event);
 }
 
 TouchPolicy BattleSceneHades::touchPolicy() const
@@ -2479,7 +2415,7 @@ TouchPolicy BattleSceneHades::touchPolicy() const
 
 void BattleSceneHades::onTouchSample(const TouchSample& sample)
 {
-    if (!active_paper_battle_view_ || Engine::getInstance()->isBattleLogOverlayOpen())
+    if (!active_paper_battle_view_)
     {
         paper_camera_touch_.reset();
         return;
@@ -2497,7 +2433,7 @@ void BattleSceneHades::onTouchSample(const TouchSample& sample)
             selectPieceAtPoint(action.delta);
             break;
         case PaperCameraTouchActionType::ControlActivated:
-            activateBattleControl(action.control);
+            commands_.publish(action.control);
             break;
         case PaperCameraTouchActionType::PanActivated:
             camera_auto_center_ = false;
@@ -2541,16 +2477,18 @@ void BattleSceneHades::onPointerInputReset()
     battle_control_capture_.reset();
 }
 
-void BattleSceneHades::dealEvent2(EngineEvent& e)
+void BattleSceneHades::onPassiveEvent(EngineEvent& e)
 {
+    return;
 }
 
-void BattleSceneHades::onPressedContextMenu()
+bool BattleSceneHades::onContextMenu()
 {
     if (!active_paper_battle_view_)
     {
-        BattleScene::onPressedContextMenu();
+        BattleScene::onContextMenu();
     }
+    return true;
 }
 
 bool BattleSceneHades::canToggleBattlePause() const
@@ -2589,42 +2527,24 @@ BattleLogViewModel BattleSceneHades::makeInBattleLogModel() const
     return model;
 }
 
-void BattleSceneHades::refreshInBattleLog(bool force)
+UiTask<void> BattleSceneHades::confirmBattleSurrender(UiFlow& ui)
 {
-    auto* engine = Engine::getInstance();
-    const auto now = SDL_GetTicks();
-    if (!engine->isBattleLogOverlayOpen() || (!force && now - last_log_refresh_ < 150)) return;
-    engine->updateBattleLogOverlay(makeInBattleLogModel());
-    last_log_refresh_ = now;
-}
-
-void BattleSceneHades::showInBattleLog()
-{
-    Engine::getInstance()->showBattleLogOverlay(makeInBattleLogModel(), false, [this] {
-        toggleBattlePause();
-        refreshInBattleLog(true);
-    });
-    last_log_refresh_ = SDL_GetTicks();
-    paper_camera_touch_.reset();
-    battle_control_capture_.reset();
-    invalidatePointerOwnership();
-}
-
-void BattleSceneHades::confirmBattleSurrender()
-{
-    if (result_ >= 0) return;
+    if (result_ >= 0)
+    {
+        co_return;
+    }
 
     const bool wasPaused = battle_paused_;
     setBattlePaused(true);
     onPointerInputReset();
     invalidatePointerOwnership();
-    const int choice = KysChess::runChessChoiceMenu("是否結束本場戰鬥？", {"繼續戰鬥", "確認投降（本場判負）"});
+    const int choice = co_await KysChess::runChessChoiceMenu(ui, "是否結束本場戰鬥？", { "繼續戰鬥", "確認投降（本場判負）" });
     onPointerInputReset();
     invalidatePointerOwnership();
-    if (choice != 1 || RunNode::runOwnerExitRequested())
+    if (choice != 1)
     {
         setBattlePaused(wasPaused);
-        return;
+        co_return;
     }
 
     applyBattleAdvance(session_transition_source_->surrenderBattle());
@@ -2634,7 +2554,6 @@ void BattleSceneHades::confirmBattleSurrender()
     y_ = 0;
     camera_.reset(pos_);
     setBattlePaused(false);
-    finishBattleIfReady();
 }
 
 void BattleSceneHades::cycleBattleSpeed()
@@ -2674,7 +2593,7 @@ void BattleSceneHades::toggleCameraMode()
     updateFrameApplierContext();
 }
 
-void BattleSceneHades::activateBattleControl(BattleControlId control)
+UiTask<void> BattleSceneHades::activateBattleControl(UiFlow& ui, BattleControlId control)
 {
     switch (control)
     {
@@ -2701,10 +2620,10 @@ void BattleSceneHades::activateBattleControl(BattleControlId control)
         toggleCameraMode();
         break;
     case BattleControlId::Log:
-        showInBattleLog();
+        assert(false && "Log is handled by the battle controller");
         break;
     case BattleControlId::Surrender:
-        confirmBattleSurrender();
+        co_await confirmBattleSurrender(ui);
         break;
     case BattleControlId::None:
         break;
@@ -2763,7 +2682,7 @@ int BattleSceneHades::getPlaybackUpdatesThisRender()
     }
 }
 
-void BattleSceneHades::advanceBattlePlayback()
+UiTask<void> BattleSceneHades::advanceBattlePlayback(UiFlow& ui)
 {
     auto* engine = Engine::getInstance();
     if (camera_shake_updates_remaining_ > 0)
@@ -2781,7 +2700,7 @@ void BattleSceneHades::advanceBattlePlayback()
     if (step == BattlePlaybackStep::HitStop)
     {
         engine->gameControllerRumble(100, 100, 50);
-        return;
+        co_return;
     }
     camera_.decreaseCloseUp();
     if (!camera_.closeUpActive())
@@ -2799,110 +2718,13 @@ void BattleSceneHades::advanceBattlePlayback()
     ageHurtFlashTimers();
     if (step == BattlePlaybackStep::AdvanceCombat)
     {
-        advanceBattleSimulation();
+        co_await advanceBattleSimulation(ui);
     }
 }
 
-void BattleSceneHades::onEntrance()
+UiTask<void> BattleSceneHades::calExpGot(UiFlow& ui)
 {
-    assert(session_transition_source_);
-    previous_refresh_interval_ = RunNode::getRefreshInterval();
-    battle_paused_ = false;
-    active_paper_battle_view_ = battleSceneInitialPaperView(
-        SystemSettings::getInstance()->data().paperBattleView,
-        session_transition_source_->state().options.positionSwapEnabled);
-    camera_auto_center_ = !SystemSettings::getInstance()->data().manualCamera;
-    Engine::getInstance()->hideBattleLogOverlay();
-    paper_sky_.reset();
-    paper_sky_.generateClouds();
-
-    calViewRegion();
-    addChild(Weather::getInstance());
-    battle_map_.makeEarthTexture(render_center_x_, render_center_y_);
-
-    auto* engine = Engine::getInstance();
-    const int wholeSceneWidth = COORD_COUNT * TILE_W * 2;
-    const int wholeSceneHeight = COORD_COUNT * TILE_H * 2;
-    const int maximumTextureSize = engine->getMaxTextureSize();
-    const bool browserNeedsFallback = GameUtil::isLegacyBrowser();
-    use_whole_scene_ = BattleSceneRenderMath::shouldUseWholeSceneTexture(
-        browserNeedsFallback,
-        maximumTextureSize,
-        wholeSceneWidth,
-        wholeSceneHeight);
-    if (use_whole_scene_)
-    {
-        engine->createRenderedTexture("whole_scene", wholeSceneWidth, wholeSceneHeight);
-    }
-    else
-    {
-        LOG("whole_scene disabled: browser_fallback={}, required={}x{}, renderer max={}\n",
-            browserNeedsFallback,
-            wholeSceneWidth,
-            wholeSceneHeight,
-            maximumTextureSize);
-    }
-
-    if (session_transition_source_->state().phase == KysChess::ChessSessionPhase::BattlePreparation)
-    {
-        initializeFormationPreviewRuntime();
-        runPreBattlePositionSwapIfEnabled();
-        if (RunNode::runOwnerExitRequested())
-        {
-            setExit(true);
-            return;
-        }
-
-        KysChess::ChessAction start;
-        start.type = KysChess::ChessActionType::StartBattle;
-        const auto started = session_transition_source_->beginAction(start);
-        assert(started.accepted && started.transitionPending);
-    }
-    initializeSessionBattleRuntime();
-    formation_preview_runtime_.reset();
-    if (SystemSettings::getInstance()->data().paperBattleView && !active_paper_battle_view_)
-    {
-        switchBattleViewMode(true);
-    }
-    else if (auto angle = defaultPaperCameraAngleFromRuntimeUnits())
-    {
-        paper_camera_angle_ = *angle;
-    }
-    if (active_paper_battle_view_)
-    {
-        // Preserve the classic-view center selected during runtime initialization.
-        camera_auto_center_ = battlePaperCameraAutoCenterAfterEntry();
-    }
-    const auto& prepared = *session_transition_source_->lastBattlePrepared();
-    if (prepared.kind == KysChess::PreparedChessBattleKind::Standalone)
-    {
-        const auto map = session_transition_source_->content().battleMaps().find(battle_id_);
-        assert(map != session_transition_source_->content().battleMaps().end());
-        Audio::getInstance()->playMusic(map->second.musicId);
-    }
-    else
-    {
-        Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
-    }
-}
-void BattleSceneHades::onExit()
-{
-    if (previous_refresh_interval_ > 0.0)
-    {
-        RunNode::setRefreshInterval(previous_refresh_interval_);
-        previous_refresh_interval_ = 0.0;
-    }
-
-    Engine::getInstance()->destroyTexture("whole_scene");
-    Engine::getInstance()->hideBattleLogOverlay();
-    use_whole_scene_ = false;
-
-    // hurt_flash_timers_.clear();
-    // Engine::getInstance()->hideBattleLogOverlay();
-}
-
-void BattleSceneHades::calExpGot()
-{
+    co_return;
 }
 
 BattlePostBattleSummary BattleSceneHades::makePostBattleSummary() const
@@ -2910,8 +2732,22 @@ BattlePostBattleSummary BattleSceneHades::makePostBattleSummary() const
     return scene_units_.makePostBattleSummary(battle_report_.report(), result_);
 }
 
-class PositionSwapNode : public RunNode
+class PositionSwapNode : public Widget
 {
+public:
+    struct Decision
+    {
+        int first = -1;
+        int second = -1;
+    };
+    UiOutput<Decision>& decisions()
+    {
+        return decisions_;
+    }
+
+private:
+    UiOutput<Decision> decisions_;
+
 public:
     explicit PositionSwapNode(BattleSceneHades* battle) : battle_(battle)
     {
@@ -2929,13 +2765,18 @@ public:
         KysChess::ChessUiStyle::label("地圖佈陣 · 點選兩枚友軍交換位置", 20, 32, 30, KysChess::ChessUiStyle::ink, 620);
     }
 
-    void onPressedOK() override
+    bool onConfirm() override
     {
-        if (getChild(0)->getResult() == 0) onPressedCancel();
+        if (getChild(0)->getState() == NodePress)
+        {
+            onCancel();
+        }
+        return true;
     }
 
-    void dealEvent(EngineEvent&) override
+    void onEvent(EngineEvent&) override
     {
+        return;
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override
@@ -2947,7 +2788,7 @@ public:
         }
         if (event.button != SDL_BUTTON_LEFT)
         {
-            return RunNode::onPointerEvent(event);
+            return Widget::onPointerEvent(event);
         }
         if (event.phase == PointerPhase::ButtonDown)
         {
@@ -2985,24 +2826,15 @@ public:
         }
         else if (clickedUnitId != battle_->swapSelectedUnitId_)
         {
-            KysChess::ChessAction action;
-            action.type = KysChess::ChessActionType::SwapPositions;
-            action.chessInstanceId = battle_->swapSelectedUnitId_;
-            action.targetChessInstanceId = clickedUnitId;
-            const auto result = battle_->session_transition_source_->beginAction(action);
-            assert(result.accepted);
-            battle_->formation_preview_runtime_->swapSetupUnitPositions(
-                battle_->swapSelectedUnitId_,
-                clickedUnitId);
-            battle_->swapSelectedUnitId_ = -1;
+            decisions_.publish({ battle_->swapSelectedUnitId_, clickedUnitId });
         }
         return PointerResult::Handled;
     }
 
-    void onPressedCancel() override
+    bool onCancel() override
     {
-        battle_->swapSelectedUnitId_ = -1;
-        setExit(true);
+        decisions_.publish({ });
+        return true;
     }
 
 private:
@@ -3029,7 +2861,7 @@ private:
     BattleSceneHades* battle_{};
 };
 
-void BattleSceneHades::runPositionSwapLoop()
+UiTask<void> BattleSceneHades::runPositionSwapLoop(UiFlow& ui)
 {
     swapSelectedUnitId_ = -1;
     swapHoverCell_ = getMousePosition(man_x_, man_y_);
@@ -3038,16 +2870,33 @@ void BattleSceneHades::runPositionSwapLoop()
         swapHoverCell_.reset();
     }
     auto node = std::make_shared<PositionSwapNode>(this);
-    node->run();
+    auto screen = ui.show(node);
+    for (;;)
+    {
+        const auto command = co_await screen.next(node->decisions());
+        if (command.first < 0)
+        {
+            break;
+        }
+        KysChess::ChessAction action;
+        action.type = KysChess::ChessActionType::SwapPositions;
+        action.chessInstanceId = command.first;
+        action.targetChessInstanceId = command.second;
+        const auto result = session_transition_source_->beginAction(action);
+        assert(result.accepted);
+        formation_preview_runtime_->swapSetupUnitPositions(command.first, command.second);
+        swapSelectedUnitId_ = -1;
+    }
+    swapSelectedUnitId_ = -1;
     swapHoverCell_.reset();
 }
 
-void BattleSceneHades::runListBasedSwap()
+UiTask<void> BattleSceneHades::runListBasedSwap(UiFlow& ui)
 {
     const auto allies = scene_units_.allyUnitIds();
     if (allies.size() < 2)
     {
-        return;
+        co_return;
     }
 
     const auto buildNames = [&](int highlight = -1) {
@@ -3079,12 +2928,12 @@ void BattleSceneHades::runListBasedSwap()
     KysChess::ChessSelectionPosition firstPosition, secondPosition;
     for (;;)
     {
-        const int first = KysChess::runChessChoiceMenu("列表佈陣 · 選擇第一個陣位", buildNames(),
-            KysChess::ChessChoiceStyle::Options, &firstPosition);
+        const int first = co_await KysChess::runChessChoiceMenu(ui, "列表佈陣 · 選擇第一個陣位", buildNames(),
+                                                                KysChess::ChessChoiceStyle::Options, &firstPosition);
         if (first < 0) break;
 
-        const int second = KysChess::runChessChoiceMenu("選擇要交換的陣位", buildNames(first),
-            KysChess::ChessChoiceStyle::Options, &secondPosition);
+        const int second = co_await KysChess::runChessChoiceMenu(ui, "選擇要交換的陣位", buildNames(first),
+                                                                 KysChess::ChessChoiceStyle::Options, &secondPosition);
         if (second < 0 || second == first)
         {
             continue;
@@ -3101,13 +2950,13 @@ void BattleSceneHades::runListBasedSwap()
     swapSelectedUnitId_ = -1;
 }
 
-void BattleSceneHades::advanceBattleSimulation()
+UiTask<void> BattleSceneHades::advanceBattleSimulation(UiFlow& ui)
 {
     advanceBattlePresentationEffects(attack_effects_, true);
     advanceBattleRoleEchoEffects(role_echo_effects_, true);
     applyBattleAdvance(session_transition_source_->advanceAutomatic(1));
     advanceScenePresentationFrame();
-    finishBattleIfReady();
+    co_return;
 }
 
 void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult advance)
@@ -3185,24 +3034,10 @@ void BattleSceneHades::advanceScenePresentationFrame()
     }
 }
 
-void BattleSceneHades::finishBattleIfReady()
-{
-    if (!playback_pacing_.active() && (result_ == 0 || result_ == 1))
-    {
-        if (Engine::getInstance()->isBattleLogOverlayOpen())
-        {
-            refreshInBattleLog();
-            return;
-        }
-        calExpGot();
-        completed_scene_run_ = true;
-        setExit(true);
-    }
-}
-
-void BattleSceneHades::onPressedCancel()
+bool BattleSceneHades::onCancel()
 {
     dismissPieceInspector();
+    return true;
 }
 
 void BattleSceneHades::renderExtraRoleInfo(
@@ -3372,4 +3207,226 @@ void BattleSceneHades::renderExtraRoleInfo(
 int BattleSceneHades::checkResult()
 {
     return result_;
+}
+
+void BattleSceneHades::onEvent(EngineEvent& event)
+{
+    if (event.type == EVENT_KEY_UP && event.key.key == K_O)
+    {
+        toggleCameraMode();
+    }
+}
+
+void BattleSceneHades::updateCameraControls()
+{
+    if (active_paper_battle_view_)
+    {
+        auto engine = Engine::getInstance();
+        float targetDistance = paper_camera_distance_;
+        if (engine->checkKeyPress(K_Z))
+        {
+            targetDistance += PAPER_CAMERA_ZOOM_STEP;
+        }
+        if (engine->checkKeyPress(K_X))
+        {
+            targetDistance -= PAPER_CAMERA_ZOOM_STEP;
+        }
+        zoomPaperCameraKeepingPitch(paper_camera_distance_, paper_camera_height_, targetDistance);
+
+        float cameraRotate = 0.0f;
+        float cameraHeightDelta = 0.0f;
+        Pointf cameraPan;
+        if (engine->checkKeyPress(K_LEFT))
+        {
+            cameraRotate += 1.0f;
+        }
+        if (engine->checkKeyPress(K_RIGHT))
+        {
+            cameraRotate -= 1.0f;
+        }
+        if (engine->checkKeyPress(K_UP))
+        {
+            cameraHeightDelta -= 1.0f;
+        }
+        if (engine->checkKeyPress(K_DOWN))
+        {
+            cameraHeightDelta += 1.0f;
+        }
+        cameraPan = paperKeyboardPanVector(
+            paper_camera_angle_,
+            engine->checkKeyPress(K_W),
+            engine->checkKeyPress(K_S),
+            engine->checkKeyPress(K_A),
+            engine->checkKeyPress(K_D));
+        if (cameraPan.norm() != 0)
+        {
+            camera_auto_center_ = false;
+            cameraPan.normTo(PAPER_FREE_CAMERA_PAN_SPEED);
+            pos_ = clampPaperCameraCenter(pos_ + cameraPan);
+        }
+        paper_camera_angle_ += cameraRotate * PAPER_FREE_CAMERA_ROTATE_SPEED;
+        paper_camera_height_ = std::clamp(
+            paper_camera_height_ + cameraHeightDelta * PAPER_FREE_CAMERA_HEIGHT_SPEED,
+            PAPER_CAMERA_MIN_HEIGHT,
+            PAPER_CAMERA_MAX_HEIGHT);
+    }
+}
+
+UiTask<int> BattleSceneHades::run(UiFlow& ui)
+{
+    auto& view = *this;
+    UiScopeExit cleanup([&]
+                        {
+                            if (view.previous_refresh_interval_ > 0.0)
+                            {
+                                Widget::setRefreshInterval(view.previous_refresh_interval_);
+                                view.previous_refresh_interval_ = 0.0;
+                            }
+
+                            Engine::getInstance()->destroyTexture("whole_scene");
+                            view.use_whole_scene_ = false;
+
+                            // hurt_flash_timers_.clear();
+                        });
+
+    assert(view.session_transition_source_);
+    view.previous_refresh_interval_ = Widget::getRefreshInterval();
+    view.battle_paused_ = false;
+    view.active_paper_battle_view_ = battleSceneInitialPaperView(
+        SystemSettings::getInstance()->data().paperBattleView,
+        view.session_transition_source_->state().options.positionSwapEnabled);
+    view.camera_auto_center_ = !SystemSettings::getInstance()->data().manualCamera;
+    view.paper_sky_.reset();
+    view.paper_sky_.generateClouds();
+
+    view.calViewRegion();
+    view.battle_map_.makeEarthTexture(view.render_center_x_, view.render_center_y_);
+
+    auto* engine = Engine::getInstance();
+    const int wholeSceneWidth = view.COORD_COUNT * view.TILE_W * 2;
+    const int wholeSceneHeight = view.COORD_COUNT * view.TILE_H * 2;
+    const int maximumTextureSize = engine->getMaxTextureSize();
+    const bool browserNeedsFallback = GameUtil::isLegacyBrowser();
+    view.use_whole_scene_ = BattleSceneRenderMath::shouldUseWholeSceneTexture(
+        browserNeedsFallback,
+        maximumTextureSize,
+        wholeSceneWidth,
+        wholeSceneHeight);
+    if (view.use_whole_scene_)
+    {
+        engine->createRenderedTexture("whole_scene", wholeSceneWidth, wholeSceneHeight);
+    }
+    else
+    {
+        LOG("whole_scene disabled: browser_fallback={}, required={}x{}, renderer max={}\n",
+            browserNeedsFallback,
+            wholeSceneWidth,
+            wholeSceneHeight,
+            maximumTextureSize);
+    }
+
+    if (view.session_transition_source_->state().phase == KysChess::ChessSessionPhase::BattlePreparation)
+    {
+        view.initializeFormationPreviewRuntime();
+        {
+            auto formation = ui.layer(view);
+            auto weather = ui.layer(*Weather::getInstance());
+            co_await view.runPreBattlePositionSwapIfEnabled(ui);
+        }
+
+        KysChess::ChessAction start;
+        start.type = KysChess::ChessActionType::StartBattle;
+        const auto started = view.session_transition_source_->beginAction(start);
+        assert(started.accepted && started.transitionPending);
+    }
+    view.initializeSessionBattleRuntime();
+    view.formation_preview_runtime_.reset();
+    if (SystemSettings::getInstance()->data().paperBattleView && !view.active_paper_battle_view_)
+    {
+        view.switchBattleViewMode(true);
+    }
+    else if (auto angle = view.defaultPaperCameraAngleFromRuntimeUnits())
+    {
+        view.paper_camera_angle_ = *angle;
+    }
+    if (view.active_paper_battle_view_)
+    {
+        // Preserve the classic-view center selected during runtime initialization.
+        view.camera_auto_center_ = battlePaperCameraAutoCenterAfterEntry();
+    }
+    const auto& prepared = *view.session_transition_source_->lastBattlePrepared();
+    if (prepared.kind == KysChess::PreparedChessBattleKind::Standalone)
+    {
+        const auto map = view.session_transition_source_->content().battleMaps().find(view.battle_id_);
+        assert(map != view.session_transition_source_->content().battleMaps().end());
+        Audio::getInstance()->playMusic(map->second.musicId);
+    }
+    else
+    {
+        Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
+    }
+    auto battlefield = ui.show(view);
+    auto weather = ui.layer(*Weather::getInstance());
+    std::unique_ptr<BattleLogView> log;
+    std::unique_ptr<UiPresentation> logScreen;
+    using Command = std::variant<BattleControlId, BattleLogCommand>;
+    BattleInbox<Command> inbox([&]
+                               {
+                                   return !log || (!battle_paused_ && (result_ < 0 || playback_pacing_.active()));
+                               });
+    for (;;)
+    {
+        if (result_ >= 0 && !playback_pacing_.active() && !log)
+        {
+            completed_scene_run_ = true;
+            co_return result_;
+        }
+        const auto event = log ? co_await inbox.next(*logScreen, log->commands()) : co_await inbox.next(battlefield, commands_);
+        if (std::holds_alternative<BattleFrameTick>(event))
+        {
+            const int steps = battle_paused_ ? 0 : getPlaybackUpdatesThisRender();
+            for (int step = 0; step < steps && (result_ < 0 || playback_pacing_.active()); ++step)
+            {
+                co_await advanceBattlePlayback(ui);
+            }
+            if (log)
+            {
+                log->update(makeInBattleLogModel());
+            }
+            continue;
+        }
+        const auto& command = std::get<Command>(event);
+        if (const auto* action = std::get_if<BattleControlId>(&command))
+        {
+            if (*action == BattleControlId::Log)
+            {
+                log = std::make_unique<BattleLogView>(makeInBattleLogModel());
+                logScreen = std::make_unique<UiPresentation>(ui.show(*log));
+            }
+            else
+            {
+                co_await activateBattleControl(ui, *action);
+            }
+        }
+        else
+        {
+            switch (std::get<BattleLogCommand>(command))
+            {
+            case BattleLogCommand::Close:
+                logScreen.reset();
+                log.reset();
+                break;
+            case BattleLogCommand::Pause:
+                setBattlePaused(true);
+                break;
+            case BattleLogCommand::Resume:
+                setBattlePaused(false);
+                break;
+            }
+            if (log)
+            {
+                log->update(makeInBattleLogModel());
+            }
+        }
+    }
 }

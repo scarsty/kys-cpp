@@ -82,7 +82,7 @@ void UIShop::draw()
     font->draw(str, 24, 300 + x, y + 25 + 7 * 25, c);
 }
 
-void UIShop::dealEvent(EngineEvent& e)
+void UIShop::onEvent(EngineEvent& e)
 {
     static int first_press = 0;
     if (e.type == EVENT_KEY_DOWN && (e.key.key == K_LEFT || e.key.key == K_RIGHT) && active_child_ < SHOP_ITEM_COUNT)
@@ -109,16 +109,17 @@ void UIShop::dealEvent(EngineEvent& e)
     }
     else
     {
-        Menu::dealEvent(e);
+        Menu::onEvent(e);
     }
     if (e.type == EVENT_KEY_UP)
     {
         first_press = 0;
     }
     //LOG("%d ", first_press);
+    return;
 }
 
-void UIShop::onPressedOK()
+bool UIShop::onConfirm()
 {
     for (int i = 0; i < SHOP_ITEM_COUNT * 2; i++)
     {
@@ -146,18 +147,12 @@ void UIShop::onPressedOK()
     {
         if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
         {
-            for (int i = 0; i < SHOP_ITEM_COUNT; i++)
-            {
-                Event::getInstance()->addItemWithoutHint(shop_->ItemID[i], plan_buy_[i]);
-                shop_->Total[i] -= plan_buy_[i];
-            }
-            Event::getInstance()->addItemWithoutHint(Item::MoneyItemID, -calNeedMoney());
-            exitWithResult(0);
+            completeWithResult(0);
         }
     }
     if (button_cancel_->getState() == NodePress)
     {
-        exitWithResult(-1);
+        completeWithResult(-1);
     }
     if (button_clear_->getState() == NodePress)
     {
@@ -166,6 +161,7 @@ void UIShop::onPressedOK()
             plan_buy_[i] = 0;
         }
     }
+    return true;
 }
 
 int UIShop::calNeedMoney()

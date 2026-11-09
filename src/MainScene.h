@@ -1,4 +1,6 @@
 ﻿#pragma once
+#include "UiFlow.h"
+#include "UiCommand.h"
 #include "Cloud.h"
 #include "Object.h"
 #include "Scene.h"
@@ -6,6 +8,25 @@
 
 class MainScene : public Scene
 {
+public:
+    UiOutput<UiCommand>& commands()
+    {
+        return commands_;
+    }
+
+private:
+    UiOutput<UiCommand> commands_;
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+    void onEvent(EngineEvent& event) override;
+
+public:
+    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+
+public:
+    [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
+
 public:
     MainScene();
     ~MainScene();
@@ -44,12 +65,11 @@ public:
 
     virtual void draw() override;
     virtual void backRun() override;
-    virtual void dealEvent(EngineEvent& e) override;
+
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    virtual void onEntrance() override;
-    virtual void onExit() override;
-    virtual void onPressedCancel() override;
-    virtual void onPressedContextMenu() override;
+
+    virtual bool onCancel() override;
+    virtual bool onContextMenu() override;
 
     void tryWalk(int x, int y);
     void setEntrance();
@@ -60,7 +80,8 @@ public:
     virtual bool isOutScreen(int x, int y) override;
     virtual bool canWalk(int x, int y) override;
 
-    bool checkEntrance(int x, int y, bool only_check = false);    //主地图主要是检测入口
+    bool isEntrance(int x, int y);
+    [[nodiscard]] UiTask<bool> checkEntrance(UiFlow& ui, int x, int y);    //主地图主要是检测入口
 
     void forceEnterSubScene(int submap_id, int x, int y, int event = -1);    //在下一个事件循环会强制进入某场景，用于开始和读取存档
 

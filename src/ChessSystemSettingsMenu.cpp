@@ -231,11 +231,11 @@ void ChessSystemSettingsMenu::activateSelectedRow()
         break;
 #endif
     case Row::Done:
-        exitWithResult(0);
+        completeWithResult(0);
         break;
     case Row::Cancel:
         restorePreview();
-        exitWithResult(-1);
+        completeWithResult(-1);
         break;
     case Row::Count:
         assert(false);
@@ -285,7 +285,7 @@ void ChessSystemSettingsMenu::restorePreview()
     SystemSettings::getInstance()->update(original_, false);
 }
 
-void ChessSystemSettingsMenu::dealEvent(EngineEvent& e)
+void ChessSystemSettingsMenu::onEvent(EngineEvent& e)
 {
     if (inputGuardFrames_ > 0)
     {
@@ -349,9 +349,10 @@ void ChessSystemSettingsMenu::dealEvent(EngineEvent& e)
             break;
         }
     }
+    return;
 }
 
-RunNode::PointerResult ChessSystemSettingsMenu::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult ChessSystemSettingsMenu::onPointerEvent(const PointerEvent& event)
 {
     if (inputGuardFrames_ > 0)
     {
@@ -416,25 +417,27 @@ RunNode::PointerResult ChessSystemSettingsMenu::onPointerEvent(const PointerEven
     return PointerResult::Ignored;
 }
 
-void ChessSystemSettingsMenu::onPressedOK()
+bool ChessSystemSettingsMenu::onConfirm()
 {
     if (suppressNextOk_)
     {
         suppressNextOk_ = false;
-        return;
+        return true;
     }
     activateSelectedRow();
+    return true;
 }
 
-void ChessSystemSettingsMenu::onPressedCancel()
+bool ChessSystemSettingsMenu::onCancel()
 {
     if (suppressNextCancel_)
     {
         suppressNextCancel_ = false;
-        return;
+        return true;
     }
     restorePreview();
-    exitWithResult(-1);
+    completeWithResult(-1);
+    return true;
 }
 
 void ChessSystemSettingsMenu::draw()

@@ -14,13 +14,13 @@ RandomRole::~RandomRole()
 {
 }
 
-void RandomRole::onPressedOK()
+bool RandomRole::onConfirm()
 {
     if (button_ok_->getState() == NodePress)
     {
         result_ = 0;
-        setExit(true);
-        return;
+        setComplete(true);
+        return true;
     }
     RandomDouble r;
     role_->MaxHP = 25 + r.rand_int(26);
@@ -46,6 +46,7 @@ void RandomRole::onPressedOK()
         e = role_->MagicID[0];
     }
     LOG("IQ is {}\n", role_->IQ);
+    return true;
 }
 
 void RandomRole::draw()

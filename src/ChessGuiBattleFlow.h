@@ -11,19 +11,6 @@
 namespace KysChess
 {
 
-enum class ChessGuiFlowResult : std::uint8_t
-{
-    Continue,
-    Aborted,
-};
-
-inline ChessGuiFlowResult chessGuiFlowResult(bool runOwnerExitRequested)
-{
-    return runOwnerExitRequested
-        ? ChessGuiFlowResult::Aborted
-        : ChessGuiFlowResult::Continue;
-}
-
 struct ChessGuiInitialBattleCameraCenter
 {
     Point grid;
@@ -52,32 +39,6 @@ ChessGuiInitialBattleCameraCenter chessGuiInitialBattleCameraCenter(
         std::forward<GridToWorld>(gridToWorld)(grid.x, grid.y),
     };
 }
-
-// 載入期間不開放操作；最後一批完成後還需呈現一幀，避免累積輸入穿透。
-class ChessGuiPreBattleFlow
-{
-public:
-    void markFramePresented()
-    {
-        if (phase_ == Phase::AwaitingFirstFrame) phase_ = Phase::Loading;
-        else if (phase_ == Phase::AwaitingReadyFrame) phase_ = Phase::Ready;
-    }
-
-    template <class LoadBatch>
-    bool runLoadBatch(LoadBatch&& batch)
-    {
-        if (phase_ != Phase::Loading) return false;
-        if (std::forward<LoadBatch>(batch)()) phase_ = Phase::AwaitingReadyFrame;
-        return true;
-    }
-
-    bool assetsLoaded() const { return phase_ == Phase::AwaitingReadyFrame || phase_ == Phase::Ready; }
-    bool interactive() const { return phase_ == Phase::Ready; }
-
-private:
-    enum class Phase { AwaitingFirstFrame, Loading, AwaitingReadyFrame, Ready };
-    Phase phase_ = Phase::AwaitingFirstFrame;
-};
 
 inline bool captureChessGuiBattleCompletion(
     std::optional<ChessActionResult>& destination,

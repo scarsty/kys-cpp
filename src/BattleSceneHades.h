@@ -1,9 +1,11 @@
 #pragma once
+#include "UiFlow.h"
 #include "battle/BattleCore.h"
 #include "battle/BattleMovement.h"
 #include "battle/BattlePresentation.h"
 #include "battle/BattleRuntimeSession.h"
 #include "BattlePostBattleSummary.h"
+#include "BattleLogViewModel.h"
 #include "BattlePlaybackPacing.h"
 #include "BattlePresentationEffects.h"
 #include "BattleReportCollector.h"
@@ -41,24 +43,29 @@ public:
     explicit BattleSceneHades(KysChess::ChessGameSession& session);
     virtual ~BattleSceneHades();
     void setID(int id);
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+    void onEvent(EngineEvent& event) override;
+    void onInputStateTick() override
+    {
+        updateCameraControls();
+    }
 
     //继承自基类的函数
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;     //战场主循环
-    virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
+
+    virtual void onPassiveEvent(EngineEvent& e) override;    //用于停止自动
     virtual PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void onTouchSample(const TouchSample& sample) override;
     virtual void onPointerInputReset() override;
     virtual TouchPolicy touchPolicy() const override;
     virtual uint64_t controlLayoutRevision() const override { return battle_control_layout_revision_; }
-    virtual void onEntrance() override;
-    virtual void onExit() override;
-    virtual void calExpGot() override;
-    virtual void onPressedContextMenu() override;
+
+    [[nodiscard]] virtual UiTask<void> calExpGot(UiFlow& ui) override;
+    virtual bool onContextMenu() override;
 
     virtual void backRun() override {}
 
-    virtual void onPressedCancel() override;
+    virtual bool onCancel() override;
 
 protected:
     struct MovementRuntime;
@@ -68,11 +75,10 @@ protected:
         double statusBarY);
     virtual int checkResult() override;
     void updateFrameApplierContext();
-    void advanceBattleSimulation();
+    [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui);
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
-    void finishBattleIfReady();
-    void activateBattleControl(BattleControlId control);
+    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow& ui, BattleControlId control);
     void drawBattleControls();
     void drawPieceInspector();
     BattleControlLayout battleControlLayout() const;
@@ -82,10 +88,9 @@ protected:
     bool canToggleBattlePause() const;
     void toggleBattlePause();
     void setBattlePaused(bool paused);
-    void showInBattleLog();
-    void refreshInBattleLog(bool force = false);
+    void updateCameraControls();
     BattleLogViewModel makeInBattleLogModel() const;
-    void confirmBattleSurrender();
+    [[nodiscard]] UiTask<void> confirmBattleSurrender(UiFlow& ui);
     void applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult advance);
     void cycleBattleSpeed();
     void togglePaperBattleView();
@@ -95,9 +100,9 @@ protected:
     void initializeScenePresentationUnits(const std::vector<int>& unitIds);
     void initializeFormationPreviewRuntime();
     void initializeSessionBattleRuntime();
-    void runPreBattlePositionSwapIfEnabled();
-    void runPositionSwapLoop();
-    void runListBasedSwap();
+    [[nodiscard]] UiTask<void> runPreBattlePositionSwapIfEnabled(UiFlow& ui);
+    [[nodiscard]] UiTask<void> runPositionSwapLoop(UiFlow& ui);
+    [[nodiscard]] UiTask<void> runListBasedSwap(UiFlow& ui);
     const KysChess::Battle::BattleRuntimeSession* activeRuntimeSession() const;
     bool isManualCameraEnabled() const;
     std::optional<float> defaultPaperCameraAngleFromRuntimeUnits() const;
@@ -105,7 +110,7 @@ protected:
     void updatePaperCameraAutoCenter(bool snap);
     void switchBattleViewMode(bool paperView);
     int getPlaybackUpdatesThisRender();
-    void advanceBattlePlayback();
+    [[nodiscard]] UiTask<void> advanceBattlePlayback(UiFlow& ui);
     BattleSceneCameraBounds makeCameraBounds() const;
     Pointf clampPaperCameraCenter(Pointf center) const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
@@ -147,7 +152,7 @@ protected:
     bool completed_scene_run_{};
     bool half_speed_step_on_next_render_ = true;
     bool battle_paused_ = false;
-    uint64_t last_log_refresh_{};
+    UiOutput<BattleControlId> commands_;
     bool active_paper_battle_view_ = false;
     bool camera_auto_center_{};
     BattleSceneCamera camera_;

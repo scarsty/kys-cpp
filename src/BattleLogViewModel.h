@@ -2,6 +2,7 @@
 
 #include "battle/BattlePresentation.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ enum class BattleLogEntryCategory
 
 struct BattleLogEntryView
 {
+    std::uint64_t sequence{ };
     BattleLogEntryTone tone = BattleLogEntryTone::Neutral;
     BattleLogEntryCategory category = BattleLogEntryCategory::Status;
     int sourceId = -1;
@@ -54,7 +56,6 @@ struct BattleLogRoleFilterRow
 
 struct BattleLogViewModel
 {
-    bool open = false;
     bool live{};
     bool paused{};
     bool finished{};

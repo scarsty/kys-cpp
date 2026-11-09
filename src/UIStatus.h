@@ -1,10 +1,65 @@
 ﻿#pragma once
+#include "UiFlow.h"
+#include "UiCommand.h"
 #include "Button.h"
 #include "Menu.h"
 #include "Types.h"
 
-class UIStatus : public RunNode
+class UIStatus : public Widget
 {
+public:
+    UiOutput<UiCommand>& commands()
+    {
+        return commands_;
+    }
+
+private:
+    UiOutput<UiCommand> commands_;
+
+public:
+    using Decision = int;
+    UiOutput<Decision>& decisions()
+    {
+        return decisions_;
+    }
+    void onPresentation() override
+    {
+        completed_ = false;
+        result_ = -1;
+    }
+    int getResult() const
+    {
+        return result_;
+    }
+    void completeWithResult(int value)
+    {
+        result_ = value;
+        setComplete(true);
+    }
+    void setComplete(bool complete)
+    {
+        completed_ = complete;
+        if (complete)
+        {
+            decisions_.publish(result_);
+        }
+    }
+    bool isComplete() const
+    {
+        return completed_;
+    }
+
+protected:
+    UiOutput<Decision> decisions_;
+    int result_ = -1;
+    bool completed_{ };
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
+    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+
 public:
     UIStatus();
     ~UIStatus();
@@ -21,8 +76,12 @@ protected:
 
 public:
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;
-    virtual void onPressedOK() override;
+    virtual void onEvent(EngineEvent& e) override;
+    virtual bool onConfirm() override;
+    bool onCancel() override
+    {
+        return commands_.publish({ UiCommand::Kind::Cancel }) == UiPublishResult::Accepted;
+    }
 
     void setShowButton(bool b) { show_button_ = b; }
 

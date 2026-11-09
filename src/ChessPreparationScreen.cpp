@@ -81,22 +81,10 @@ PanelTextLayout layoutProse(const std::vector<PanelTextSourceRow>& rows, int wid
 }
 }
 
-ChessPreparationScreen::ChessPreparationScreen(ChessGameSession& session, ChessPreparationCallbacks callbacks)
-    : session_(session), callbacks_(std::move(callbacks))
+ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession& session) : session_(session)
 {
     // 保留擂鼓山及天氣的繪製與 backRun；此節點獨佔輸入。
     full_window_ = 0;
-}
-
-void ChessPreparationScreen::onEntrance()
-{
-    onPointerInputReset();
-    touchInput_ = GameUtil::isMobileDevice();
-    confirmation_.reset();
-    touchHint_.clear();
-    singleClickMovement_ = SystemSettings::getInstance()->data().preparationSingleClick;
-    guideStep_ = SystemSettings::getInstance()->data().preparationGuideSeen ? -1 : 0;
-    rebuild();
 }
 
 void ChessPreparationScreen::panel(PanelFrame frame)
@@ -259,8 +247,11 @@ void ChessPreparationScreen::header()
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
     iconButton("bans", {x + 316, 20, 142, 44}, Icon::Ban, std::format("禁({})", remainingBans),
         [this] { open(ChessContextMenuAction::ManageBans); }, "管理已見角色的永久封禁；括號內為剩餘名額");
-    iconButton("collapse", {x + 466, 20, 100, 44}, Icon::Collapse, "",
-        [this] { setExit(true); }, "收起整備，欣賞擂鼓山；Q 再次開啟");
+    iconButton("collapse", { x + 466, 20, 100, 44 }, Icon::Collapse, "", [this]
+               {
+                   commands_.publish(PreparationClose{ });
+               },
+               "收起整備，欣賞擂鼓山；Q 再次開啟");
     iconButton("system", {x + 574, 20, 92, 44}, Icon::Sliders, "",
         [this] { open(ChessContextMenuAction::OpenSystemMenu); }, "系統選單");
 }
@@ -446,8 +437,11 @@ void ChessPreparationScreen::roster()
         const PanelFrame chip{team_.x + 174 + (i % columns) * (chipWidth + 4), team_.y + 4 + (i / columns) * 40, chipWidth, 40};
         if (i == capacity - 1 && static_cast<int>(combos.size()) > capacity)
         {
-            iconButton("combo-overflow", chip, Icon::More, std::format("+{}", combos.size() - i),
-                [this] { showChessComboOverview(session_.content(), session_.state()); rebuild(); }, "查看其餘已啟動羈絆");
+            iconButton("combo-overflow", chip, Icon::More, std::format("+{}", combos.size() - i), [this]
+                       {
+                           commands_.publish(PreparationCombo{ -1 });
+                       },
+                       "查看其餘已啟動羈絆");
             break;
         }
         const auto& [definition, progress] = combos[i];
@@ -457,9 +451,11 @@ void ChessPreparationScreen::roster()
             progress.activeThresholdIndex, progress.nextThresholdIndex, progress.contributions,
             EffectDescriptionStyle::Compact, progress.requiredCounts);
         const auto& threshold = metadata.thresholds[metadata.activeThresholdIndex];
-        button(std::format("combo-chip:{}", combo.id), chip, {},
-            [this, id = combo.id] { showChessComboOverview(session_.content(), session_.state(), id); rebuild(); }, {},
-            true, false, Treatment::Quiet);
+        button(std::format("combo-chip:{}", combo.id), chip, { }, [this, id = combo.id]
+               {
+                   commands_.publish(PreparationCombo{ id });
+               },
+               { }, true, false, Treatment::Quiet);
         controls_.back().tooltipBelow = true;
         auto& tooltipRows = controls_.back().tooltipRows;
         tooltipRows.push_back({.text = combo.name + " · " + threshold.name,
@@ -472,9 +468,11 @@ void ChessPreparationScreen::roster()
         const int countSize = std::min(22, (chip.w - 38) * 2 / Font::getTextDrawSize(count));
         text(count, chip.x + 38, chip.y + (chip.h - countSize) / 2, countSize, grantsCapacity ? positive : ink);
     }
-    iconButton("all-combos", {team_.x + 8, team_.y + 44, 150, 40}, Icon::Link,
-        std::format("啟動 {} ›", combos.size()),
-        [this] { showChessComboOverview(session_.content(), session_.state()); rebuild(); }, "查看全部羈絆與門檻，包含尚未啟動的羈絆");
+    iconButton("all-combos", { team_.x + 8, team_.y + 44, 150, 40 }, Icon::Link, std::format("啟動 {} ›", combos.size()), [this]
+               {
+                   commands_.publish(PreparationCombo{ -1 });
+               },
+               "查看全部羈絆與門檻，包含尚未啟動的羈絆");
     if (combos.empty()) text("尚無羈絆啟動", team_.x + 186, team_.y + 18, 18, muted);
     const int gap = 8;
     const int cardColumns = std::max(deployed, observation_.maximumDeployment) == 11 ? 6 : 5;
@@ -531,10 +529,11 @@ void ChessPreparationScreen::shop()
 {
     panel(shop_);
     text("商店", shop_.x + 12, shop_.y + 16, 24, gold);
-    iconButton("refresh", {shop_.x + shop_.w - 228, shop_.y + 6, 140, 44}, Icon::Refresh,
-        observation_.freeShopRefreshAvailable ? "免費" : std::format("${}", session_.content().balance().refreshCost),
-        [this] { const auto result = submit(simpleAction(ChessActionType::RefreshShop), "商店已刷新");
-            if (result.accepted && selection_.shopSlot >= 0) { selection_ = {}; rebuild(); } }, "刷新商店");
+    iconButton("refresh", { shop_.x + shop_.w - 228, shop_.y + 6, 140, 44 }, Icon::Refresh, observation_.freeShopRefreshAvailable ? "免費" : std::format("${}", session_.content().balance().refreshCost), [this]
+               {
+                   requestAction(simpleAction(ChessActionType::RefreshShop), "商店已刷新");
+               },
+               "刷新商店");
     controls_.back().touchConfirmation = true;
     if (observation_.freeShopRefreshAvailable)
     {
@@ -544,9 +543,13 @@ void ChessPreparationScreen::shop()
                 chessShopRowOutlineStyle(ChessShopRowEmphasis::Merge).color);
         });
     }
-    iconButton("lock", {shop_.x + shop_.w - 76, shop_.y + 6, 64, 44}, Icon::Lock, "",
-        [this] { auto action = simpleAction(ChessActionType::SetShopLocked); action.value = !session_.state().shopLocked;
-            submit(action, action.value ? "商店已鎖定" : "商店已解鎖"); }, "鎖定商店", true, observation_.shopLocked);
+    iconButton("lock", { shop_.x + shop_.w - 76, shop_.y + 6, 64, 44 }, Icon::Lock, "", [this]
+               {
+                   auto action = simpleAction(ChessActionType::SetShopLocked);
+                   action.value = !session_.state().shopLocked;
+                   requestAction(action, action.value ? "商店已鎖定" : "商店已解鎖");
+               },
+               "鎖定商店", true, observation_.shopLocked);
     const int pages = std::max(1, (static_cast<int>(observation_.shop.size()) + 5) / 6);
     shopPage_ = std::clamp(shopPage_, 0, pages - 1);
     if (pages > 1)
@@ -658,7 +661,7 @@ void ChessPreparationScreen::pieceInspector()
         button("replace-confirm", {x, bottom, width / 2 - 6, 44}, "確認替換", [this] {
             const auto action = chessPreparationReplacement(session_.state(), replacementIncomingId_, replacementTargetId_);
             replacementIncomingId_ = replacementTargetId_ = replacementPreviewId_ = -1;
-            submit(action, "已替換出戰，戰場位置保留");
+            requestAction(action, "已替換出戰，戰場位置保留");
         }, {}, replacementTargetId_ >= 0, false, Treatment::Action);
         button("replace-cancel", {x + width / 2 + 6, bottom, width / 2 - 6, 44}, "取消", [this] { back(); });
         return;
@@ -672,7 +675,10 @@ void ChessPreparationScreen::pieceInspector()
         text("檢視器", x, y + 4, 24, gold);
         prose(paragraph("選擇出戰、候補或商店的棋子，查看屬性、武學與羈絆"), {x, y + 64, width, 160});
         iconButton("empty-equipment", {x, y + 250, width, 52}, Icon::Bag, "裝備行囊", [this] { navigate(View::Equipment); });
-        iconButton("empty-combos", {x, y + 314, width, 52}, Icon::Link, "羈絆一覽", [this] { showChessComboOverview(session_.content(), session_.state()); rebuild(); });
+        iconButton("empty-combos", { x, y + 314, width, 52 }, Icon::Link, "羈絆一覽", [this]
+                   {
+                       commands_.publish(PreparationCombo{ -1 });
+                   });
         return;
     }
     const auto character = buildChessCharacterPresentation(
@@ -689,7 +695,8 @@ void ChessPreparationScreen::pieceInspector()
     {
         const auto control = content.controls[i];
         const PanelFrame area{control.frame.x, control.frame.y, control.frame.w, control.frame.h};
-        const auto activate = [this, control] {
+        const auto activate = [this, control]
+        {
             if (control.equipmentSlot)
             {
                 pickEquipment(*control.equipmentSlot);
@@ -697,8 +704,7 @@ void ChessPreparationScreen::pieceInspector()
             }
             if (control.comboId)
             {
-                showChessComboOverview(session_.content(), session_.state(), *control.comboId);
-                rebuild();
+                commands_.publish(PreparationCombo{ *control.comboId });
                 return;
             }
             applyChessInspectorControl(characterInspector_, control);
@@ -719,10 +725,11 @@ void ChessPreparationScreen::pieceInspector()
             const auto label = !piece->lateBloomerChosen ? std::string("晚成培養")
                 : piece->star == 4 ? std::string("已突破四星")
                 : std::format("培養 {}/{}", std::min(piece->fightsWon, wins), wins);
-            button("late-bloomer", {x + detailWidth + 12, bottom - 56, width - detailWidth - 12, 44}, label,
-                [this, id = piece->instanceId] { chooseLateBloomer(id); },
-                chessLateBloomerSelectionDescription(session_.content(), *piece),
-                !piece->lateBloomerChosen, false, Treatment::Action);
+            button("late-bloomer", { x + detailWidth + 12, bottom - 56, width - detailWidth - 12, 44 }, label, [this, id = piece->instanceId]
+                   {
+                       commands_.publish(PreparationTraining{ id });
+                   },
+                   chessLateBloomerSelectionDescription(session_.content(), *piece), !piece->lateBloomerChosen, false, Treatment::Action);
         }
         const int price = ChessManagementRules::pieceValue(session_.content(), piece->roleId, piece->star);
         const int actionWidth = piece->deployed ? width - 136 : (width - 16) / 3;
@@ -738,7 +745,7 @@ void ChessPreparationScreen::pieceInspector()
             [this, id = piece->instanceId] {
                 auto action = simpleAction(ChessActionType::SellChess);
                 action.chessInstanceId = id;
-                submit(action, "棋子已出售，裝備已回到行囊");
+                requestAction(action, "棋子已出售，裝備已回到行囊");
             }, "再點一次出售，裝備回到行囊", true, false, Treatment::Action);
         controls_.back().confirmationLabel = std::format("確認 {}金", price);
     }
@@ -882,11 +889,18 @@ void ChessPreparationScreen::equipmentInspector()
                     x, detailY + 64, 17, muted, width);
         }
         const bool equipped = wearer && target && wearer->instanceId == target->instanceId;
-        button("equip", {x, bottom, width, 52}, equipped ? "已裝備" : target
-                ? std::format("{}給{}", wearer ? "轉交" : "裝備", session_.content().role(target->roleId)->Name) : "先選擇持有人",
-            [this] { auto action = simpleAction(ChessActionType::Equip); action.equipmentInstanceId = equipmentId_;
-                action.targetChessInstanceId = selection_.instanceId; submit(action, "已裝備"); },
-            equipped ? "" : wearer ? "轉交給所選棋子" : "裝備給所選棋子", target && !equipped, false, Treatment::Action);
+        button("equip", { x, bottom, width, 52 }, equipped ? "已裝備" : target ? std::format("{}給{}", wearer ? "轉交" : "裝備", session_.content().role(target->roleId)->Name) :
+                                                                                 "先選擇持有人",
+               [this]
+               {
+                   auto action = simpleAction(ChessActionType::Equip);
+                   action.equipmentInstanceId = equipmentId_;
+                   action.targetChessInstanceId = selection_.instanceId;
+                   requestAction(action, "已裝備");
+               },
+               equipped ? "" : wearer ? "轉交給所選棋子" :
+                                        "裝備給所選棋子",
+               target && !equipped, false, Treatment::Action);
     }
 }
 
@@ -955,9 +969,11 @@ void ChessPreparationScreen::informationInspector()
         }
         if (canLevel)
         {
-            iconButton("experience", {x, inspector_.y + inspector_.h - 64, width, 52}, Icon::Cultivation,
-                std::format("{} 金 → +{} 經驗", cfg.buyExpCost, cfg.buyExpAmount),
-                [this] { submit(simpleAction(ChessActionType::BuyExp), "已購買經驗"); }, "購買經驗");
+            iconButton("experience", { x, inspector_.y + inspector_.h - 64, width, 52 }, Icon::Cultivation, std::format("{} 金 → +{} 經驗", cfg.buyExpCost, cfg.buyExpAmount), [this]
+                       {
+                           requestAction(simpleAction(ChessActionType::BuyExp), "已購買經驗");
+                       },
+                       "購買經驗");
             controls_.back().touchConfirmation = true;
         }
         return;
@@ -1209,40 +1225,24 @@ void ChessPreparationScreen::ban(int roleId)
 {
     auto action = simpleAction(ChessActionType::AddBan);
     action.roleId = roleId;
-    submit(action, {});
-}
-
-void ChessPreparationScreen::chooseLateBloomer(int instanceId)
-{
-    const auto& piece = session_.state().roster.at(instanceId);
-    const auto& name = session_.content().role(piece.roleId)->Name;
-    if (runChessChoiceMenu(std::format("確認培養「{}」", name), {"確定培養", "取消"},
-        ChessChoiceStyle::Confirmation, nullptr, chessLateBloomerSelectionDescription(session_.content(), piece)) == 0)
-    {
-        auto action = simpleAction(ChessActionType::ChooseLateBloomer);
-        action.chessInstanceId = instanceId;
-        submit(action, std::format("已選定{}，出戰勝場會累積培養進度", name));
-    }
-    else rebuild();
+    requestAction(action, { });
 }
 
 void ChessPreparationScreen::open(ChessContextMenuAction command)
 {
-    // 先離開整備的輸入派送，再由 adapter 執行戰鬥／獎勵等既有流程。
-    // WebAssembly 不必把整個戰鬥疊在按鈕回呼與整備 run 迴圈之下。
-    pendingCommand_ = command;
-    setExit(true);
+    commands_.publish(command);
 }
 
-std::optional<ChessContextMenuAction> ChessPreparationScreen::takeCommand()
+void ChessPreparationScreen::requestAction(ChessAction action, std::string message)
 {
-    return std::exchange(pendingCommand_, std::nullopt);
+    commands_.publish(PreparationAction{ std::move(action), std::move(message) });
 }
 
-ChessActionResult ChessPreparationScreen::submit(const ChessAction& action, const std::string& message)
+void ChessPreparationScreen::applyActionResult(const PreparationAction& command, const ChessActionResult& result)
 {
     const auto previous = cardFrames();
-    auto result = callbacks_.submit(action);
+    const auto& action = command.action;
+    const auto& message = command.message;
     notice_ = result.accepted ? message : result.description;
     if (action.type == ChessActionType::SetDeployment)
     {
@@ -1279,7 +1279,32 @@ ChessActionResult ChessPreparationScreen::submit(const ChessAction& action, cons
     rebuild();
     if (result.accepted && (action.type == ChessActionType::SetDeployment || action.type == ChessActionType::SellChess))
         animateCardsFrom(previous);
-    return result;
+    if (result.accepted && action.type == ChessActionType::RefreshShop && selection_.shopSlot >= 0)
+    {
+        selection_ = { };
+        rebuild();
+    }
+    if (result.accepted && action.type == ChessActionType::BuyShopSlot)
+    {
+        assert(purchaseOrigin_);
+        const auto [name, shopFrame] = *purchaseOrigin_;
+        const auto destination = chessPreparationPurchaseDestination(session_.state(), result);
+        assert(destination);
+        selection_.selectPiece(*destination);
+        view_ = View::Piece;
+        history_.clear();
+        const auto& actual = session_.state().roster.at(*destination);
+        notice_ = std::format("{} {} {} · {}", arrivalMerged_ ? "合成完成" : "已招募", name, chessStars(actual.star), actual.deployed ? "出戰" : "候補");
+        benchPage_ = actual.deployed ? 0 : static_cast<int>(rosterOrder_.bench.size() - 1) / 10;
+        rebuild();
+        auto origins = previous;
+        if (!arrivalMerged_)
+        {
+            origins.emplace(*destination, shopFrame);
+        }
+        animateCardsFrom(origins);
+    }
+    purchaseOrigin_.reset();
 }
 
 void ChessPreparationScreen::buy(int slot)
@@ -1293,36 +1318,21 @@ void ChessPreparationScreen::buy(int slot)
     const auto name = role->Name;
     auto action = simpleAction(ChessActionType::BuyShopSlot);
     action.shopSlot = slot;
-    const auto result = submit(action, "已招募 " + name);
-    if (!result.accepted) return;
-    const auto destination = chessPreparationPurchaseDestination(session_.state(), result);
-    assert(destination);
-    selection_.selectPiece(*destination);
-    const bool merged = arrivalMerged_;
-    const auto arrivals = arrivalIds_;
-    view_ = View::Piece;
-    history_.clear();
-    const auto& actual = session_.state().roster.at(*destination);
-    notice_ = std::format("{} {} {} · {}", merged ? "合成完成" : "已招募", name, chessStars(actual.star), actual.deployed ? "出戰" : "候補");
-    arrivalIds_ = arrivals;
-    arrivalMerged_ = merged;
-    benchPage_ = actual.deployed ? 0 : static_cast<int>(rosterOrder_.bench.size() - 1) / 10;
-    rebuild();
-    if (!merged) previous.emplace(*destination, shopFrame);
-    animateCardsFrom(previous);
+    if (commands_.publish(PreparationAction{ action, "已招募 " + name }) == UiPublishResult::Accepted)
+    {
+        purchaseOrigin_ = std::pair{ name, shopFrame };
+    }
 }
 
 void ChessPreparationScreen::deploy()
 {
     const auto& piece = session_.state().roster.at(selection_.instanceId);
     const auto action = chessPreparationDeployment(session_.state(), piece.instanceId);
-    submit(action, piece.deployed ? "棋子已撤回候補" : "棋子已上陣");
+    requestAction(action, piece.deployed ? "棋子已撤回候補" : "棋子已上陣");
 }
 
 void ChessPreparationScreen::draw()
 {
-    // Talk／獎勵／戰前面板執行時，只顯示底下的場景與天氣。
-    if (!isCurrentRunOwner()) return;
     for (std::size_t i = 0; i < guideDrawingStart_; ++i) drawings_[i]();
     const auto now = Engine::getTicks();
     // 靜止卡片先畫，移動卡片置頂；導覽遮罩與按鈕仍在最上層。
@@ -1377,7 +1387,7 @@ void ChessPreparationScreen::activate(std::string key, bool touch)
     action();
 }
 
-RunNode::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::ButtonDown)
     {
@@ -1479,7 +1489,7 @@ RunNode::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent
             else { portraitClicks_.reset(); activate(key, touch); }
         }
         else portraitClicks_.reset();
-        // 已自行完成命中與啟動；框架仍會解除擷取，不再轉送 onPressedOK。
+        // 已自行完成命中與啟動；框架仍會解除擷取，不再轉送 onConfirm。
         return PointerResult::Handled;
     }
     return PointerResult::Handled;
@@ -1525,11 +1535,25 @@ void ChessPreparationScreen::moveFocus(int dx, int dy)
     }
 }
 
-void ChessPreparationScreen::dealEvent(EngineEvent& event)
+void ChessPreparationScreen::onEvent(EngineEvent& event)
 {
     // 與場景的 Q 快捷鍵同樣在放開時處理，避免收起的 key-up 又把整備打開。
     if (event.type == EVENT_KEY_UP && event.key.key == SDLK_Q)
-    { if (replacementIncomingId_ >= 0) back(); else if (guideStep_ >= 0) finishGuide(); else setExit(true); return; }
+    {
+        if (replacementIncomingId_ >= 0)
+        {
+            back();
+        }
+        else if (guideStep_ >= 0)
+        {
+            finishGuide();
+        }
+        else
+        {
+            commands_.publish(PreparationClose{ });
+        }
+        return;
+    }
     if (event.type == EVENT_GAMEPAD_BUTTON_UP)
     {
         keyboardFocus_ = true;
@@ -1590,29 +1614,58 @@ void ChessPreparationScreen::dealEvent(EngineEvent& event)
     case SDLK_DOWN: moveFocus(0, 1); break;
     default: break;
     }
+    return;
 }
 
-void ChessPreparationScreen::onPressedCancel()
+bool ChessPreparationScreen::onCancel()
 {
-    if (replacementIncomingId_ >= 0) { back(); return; }
-    if (guideStep_ >= 0) { finishGuide(); return; }
-    if (equipmentPopover_.equipmentId >= 0) { dismissEquipmentPopover(); return; }
+    if (replacementIncomingId_ >= 0)
+    {
+        back();
+        return true;
+    }
+    if (guideStep_ >= 0)
+    {
+        finishGuide();
+        return true;
+    }
+    if (equipmentPopover_.equipmentId >= 0)
+    {
+        dismissEquipmentPopover();
+        return true;
+    }
     if (!confirmation_.armedKey.empty())
     {
-        confirmation_.reset(); touchHint_.clear(); rebuild(); return;
+        confirmation_.reset();
+        touchHint_.clear();
+        rebuild();
+        return true;
     }
     if (view_ == View::Piece && characterInspector_.expanded) back();
-    else if (view_ == View::Piece) setExit(true);
+    else if (view_ == View::Piece)
+    {
+        commands_.publish(PreparationClose{ });
+    }
     else back();
+    return true;
 }
 
-void ChessPreparationScreen::onPressedContextMenu() { onPressedCancel(); }
+bool ChessPreparationScreen::onContextMenu()
+{
+    onCancel();
+    return true;
+}
 
-void ChessPreparationScreen::onPressedOK()
+bool ChessPreparationScreen::onConfirm()
 {
     keyboardFocus_ = true;
-    if (equipmentPopover_.pinned) { dismissEquipmentPopover(); return; }
+    if (equipmentPopover_.pinned)
+    {
+        dismissEquipmentPopover();
+        return true;
+    }
     activate(focusKey_);
+    return true;
 }
 
 void ChessPreparationScreen::dismissEquipmentPopover()
@@ -1698,7 +1751,10 @@ void ChessPreparationScreen::drawActionFeedback()
 
 void ChessPreparationScreen::drawTopmostOverlay()
 {
-    if (!isCurrentRunOwner() || !visible_) return;
+    if (!isInputOwner() || !visible_)
+    {
+        return;
+    }
     drawActionFeedback();
     if (guideStep_ >= 0) return;
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
@@ -1772,6 +1828,17 @@ void ChessPreparationScreen::drawTopmostOverlay()
     outline({x, y, width, height}, line, 6);
     for (const auto& row : layout.lines)
         drawText(row.text, row.fontSize, x + 12 + row.indentPixels, y + 10 + row.y, panelTextColor(row.tone));
+}
+
+void ChessPreparationScreen::prepare()
+{
+    onPointerInputReset();
+    touchInput_ = GameUtil::isMobileDevice();
+    confirmation_.reset();
+    touchHint_.clear();
+    singleClickMovement_ = SystemSettings::getInstance()->data().preparationSingleClick;
+    guideStep_ = SystemSettings::getInstance()->data().preparationGuideSeen ? -1 : 0;
+    rebuild();
 }
 
 } // namespace KysChess

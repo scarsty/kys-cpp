@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "BattleCursor.h"
 #include "BattleScene.h"
 #include "Save.h"
@@ -25,7 +26,7 @@ void BattleCursor::setRoleAndMagic(Role* r, Magic* m /*= nullptr*/, int l /*= 0*
     head_selected_->setRole(r);
 }
 
-void BattleCursor::dealEvent(EngineEvent& e)
+void BattleCursor::onEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     if (battle_scene_ == nullptr)
@@ -66,13 +67,14 @@ void BattleCursor::dealEvent(EngineEvent& e)
         }
         setCursor(x, y);
     }
+    return;
 }
 
-RunNode::PointerResult BattleCursor::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult BattleCursor::onPointerEvent(const PointerEvent& event)
 {
     if (!battle_scene_ || !role_ || role_->isAuto())
     {
-        return RunNode::onPointerEvent(event);
+        return Widget::onPointerEvent(event);
     }
     switch (pointer_state_.process(event))
     {
@@ -81,7 +83,7 @@ RunNode::PointerResult BattleCursor::onPointerEvent(const PointerEvent& event)
         return PointerResult::Captured;
     case BattleCursorPointerAction::UpdateAndConfirm:
         updateCursorFromPointer(event.uiPosition);
-        onPressedOK();
+        onConfirm();
         return PointerResult::Handled;
     case BattleCursorPointerAction::Update:
         updateCursorFromPointer(event.uiPosition);
@@ -141,54 +143,53 @@ void BattleCursor::setCursor(int x, int y)
     }
 }
 
-void BattleCursor::onEntrance()
+UiTask<int> BattleCursor::run(UiFlow& ui)
 {
-    if (battle_scene_ == nullptr)
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    if (view.battle_scene_ == nullptr)
     {
-        setExit(true);
-        setVisible(!exit_);
-        return;
+        co_return -1;
     }
 
     int w, h;
     Engine::getInstance()->getWindowSize(w, h);
-    head_selected_->setPosition(w - 400, h - 150);
-    battle_scene_->towards_ = role_->FaceTowards;
+    view.head_selected_->setPosition(w - 400, h - 150);
+    view.battle_scene_->towards_ = view.role_->FaceTowards;
 
-    if (role_->isAuto() || role_->Networked)
+    if (view.role_->isAuto() || view.role_->Networked)
     {
         int x = -1, y = -1;
 
-        if (mode_ == Move)
+        if (view.mode_ == BattleCursor::Move)
         {
-            if (role_->Networked)
+            if (view.role_->Networked)
             {
-                x = role_->Network_MoveX;
-                y = role_->Network_MoveY;
+                x = view.role_->Network_MoveX;
+                y = view.role_->Network_MoveY;
             }
             else
             {
-                x = role_->AI_MoveX;
-                y = role_->AI_MoveY;
+                x = view.role_->AI_MoveX;
+                y = view.role_->AI_MoveY;
             }
         }
-        else if (mode_ == Action)
+        else if (view.mode_ == BattleCursor::Action)
         {
-            if (role_->Networked)
+            if (view.role_->Networked)
             {
-                x = role_->Network_ActionX;
-                y = role_->Network_ActionY;
+                x = view.role_->Network_ActionX;
+                y = view.role_->Network_ActionY;
             }
             else
             {
-                x = role_->AI_ActionX;
-                y = role_->AI_ActionY;
+                x = view.role_->AI_ActionX;
+                y = view.role_->AI_ActionY;
             }
         }
 
-        setResult(0);
-        setExit(true);
-        setVisible(!exit_);
-        setCursor(x, y);
+        view.setCursor(x, y);
+        co_return 0;
     }
+    co_return co_await presentation.next(view.decisions());
 }

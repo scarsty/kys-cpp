@@ -5,7 +5,6 @@
 #   cd $VCPKG_ROOT
 #   vcpkg install --overlay-triplets=<project>/wasm/triplets \
 #                 --overlay-ports=<project>/wasm/ports \
-#     imgui[sdl3-binding,sdl3-renderer-binding]:wasm32-emscripten \
 #     sqlite3:wasm32-emscripten unordered-dense:wasm32-emscripten \
 #     yaml-cpp:wasm32-emscripten \
 #     libzip[bzip2]:wasm32-emscripten marisa-trie:wasm32-emscripten \

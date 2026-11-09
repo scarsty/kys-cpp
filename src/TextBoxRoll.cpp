@@ -36,20 +36,21 @@ void TextBoxRoll::draw()
     }
 }
 
-void TextBoxRoll::dealEvent(EngineEvent& e)
+void TextBoxRoll::onEvent(EngineEvent& e)
 {
     if (roll_line_ <= 0)
     {
         return;
     }
     begin_line_ = GameUtil::limit(begin_line_, 0, int(texts_.size() - roll_line_));
+    return;
 }
 
-RunNode::PointerResult TextBoxRoll::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult TextBoxRoll::onPointerEvent(const PointerEvent& event)
 {
     if (roll_line_ <= 0 || event.phase != PointerPhase::Wheel)
     {
-        return RunNode::onPointerEvent(event);
+        return Widget::onPointerEvent(event);
     }
     begin_line_ += event.wheel.y < 0 ? 1 : -1;
     begin_line_ = GameUtil::limit(begin_line_, 0, int(texts_.size() - roll_line_));

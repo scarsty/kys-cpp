@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "SuperMenuText.h"
 #include "../others/Hanz2Piny.h"
 #include "Font.h"
@@ -91,6 +92,7 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
     selections_ = std::make_shared<MenuText>();
     selections_->setFontSize(fontSize_);
     addChild(selections_);
+    active_child_ = selections_->getTag();
 
     setAllChildState(NodeNormal);
     isDefaultPage_ = false;
@@ -240,100 +242,11 @@ void SuperMenuText::updateNavigationButtons()
     }
 }
 
-void SuperMenuText::dealEvent(EngineEvent& e)
+UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow& ui, int itemIdx)
 {
-    bool research = false;
-    std::string searchText;
-    if (inputBox_)
-    {
-        searchText = Font::getInstance()->T2S(inputBox_->getText());
-    }
-
-    // Only handle search if inputBox_ is present
-    if (inputBox_)
-    {
-        switch (e.type)
-        {
-        case EVENT_TEXT_INPUT:
-        case EVENT_KEY_DOWN:
-            research = true;
-            break;
-        default:
-            break;
-        }
-    }
-
-    if (extraOpts_.exitable_)
-    {
-        switch (e.type)
-        {
-        case EVENT_KEY_UP:
-        {
-            if (e.key.key == K_ESCAPE)
-            {
-                result_ = -1;
-                setExit(true);
-            }
-        }
-        }
-    }
-
-    switch (e.type)
-    {
-    case EVENT_KEY_UP:
-        switch (e.key.key)
-        {
-        case K_PAGEUP:
-            flipPage(-1);
-            break;
-        case K_PAGEDOWN:
-            flipPage(1);
-            break;
-        }
-        break;
-    default:
-        break;
-    }
-
-    if (inputBox_ && searchText.empty())
-    {
-        defaultPage();
-    }
-
-    if (research && inputBox_)
-    {
-        search(searchText);
-    }
-
-    int selectionIdx = selections_->getActiveChildIndex();
-    if (selectionIdx >= 0 && selectionIdx < activeIndices_.size())
-    {
-        int idx = activeIndices_[selectionIdx];
-        for (auto& doc : drawableDocs_)
-        {
-            DrawableItemContext context;
-            context.itemIndex = idx;
-            doc->updateScreenWithContext(context);
-        }
-    }
-    else
-    {
-        for (auto& doc : drawableDocs_)
-        {
-            doc->updateScreenWithContext({});
-        }
-    }
-
-    consumeSelectionResult();
-}
-
-void SuperMenuText::consumeSelectionResult()
-{
-    if (selections_->getResult() < 0) return;
-
-    const int selectionIdx = selections_->getResult();
-    assert(selectionIdx >= 0 && selectionIdx < activeIndices_.size());
-    const int itemIdx = activeIndices_[selectionIdx];
+    const auto selected = std::ranges::find(activeIndices_, itemIdx);
+    assert(selected != activeIndices_.end());
+    const int selectionIdx = static_cast<int>(selected - activeIndices_.begin());
 
     if (superMenuTapAction(doubleTapMode_, itemIdx, lastTappedIdx_) == SuperMenuTapAction::Lock)
     {
@@ -357,35 +270,42 @@ void SuperMenuText::consumeSelectionResult()
         }
         selections_->forceActiveChild(selectionIdx);
         selections_->setResult(-1);
-        return;
+        co_return;
     }
 
     auto button = std::dynamic_pointer_cast<Button>(selections_->getChild(selectionIdx));
     if (button) button->clearSelectionOverlay();
-    if (!confirmSelection(selectionIdx)) return;
+    if (!co_await confirmSelection(ui, selectionIdx))
+    {
+        co_return;
+    }
     result_ = itemIdx;
-    setExit(true);
+    setComplete(true);
 }
 
-bool SuperMenuText::confirmSelection(int selectionIdx)
+UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
 {
-    if (!extraOpts_.confirmation_) return true;
+    if (!extraOpts_.confirmation_)
+    {
+        co_return true;
+    }
 
     auto confirm = std::make_shared<MenuText>();
     confirm->setStrings({ "確認", "取消" });
     confirm->setFontSize(fontSize_);
     confirm->setHaveBox(true);
     confirm->arrange(150, 350, 150, 0);
-    confirm->run();
-    confirm->setExit(true);
-    if (confirm->getResult() == 0) return true;
+    if (co_await ui.choose(confirm) == 0)
+    {
+        co_return true;
+    }
 
     selections_->forceActiveChild(selectionIdx);
     selections_->setResult(-1);
-    return false;
+    co_return false;
 }
 
-RunNode::PointerResult SuperMenuText::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult SuperMenuText::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::Wheel)
     {
@@ -393,50 +313,35 @@ RunNode::PointerResult SuperMenuText::onPointerEvent(const PointerEvent& event)
         else if (event.wheel.y < 0) flipPage(1);
         return PointerResult::Handled;
     }
-    return RunNode::onPointerEvent(event);
+    return Widget::onPointerEvent(event);
 }
 
-void SuperMenuText::onPressedOK()
+bool SuperMenuText::onConfirm()
 {
     if (previousButton_->getState() == NodePress)
     {
         flipPage(-1);
         previousButton_->setState(NodeNormal);
-        previousButton_->setResult(-1);
+        return true;
     }
-    else if (nextButton_->getState() == NodePress)
+    if (nextButton_->getState() == NodePress)
     {
         flipPage(1);
         nextButton_->setState(NodeNormal);
-        nextButton_->setResult(-1);
+        return true;
     }
-    consumeSelectionResult();
+    if (selections_->getResult() >= 0)
+    {
+        commands_.publish({ UiCommand::Kind::Confirm, activeIndices_.at(selections_->getResult()) });
+    }
+
+    return true;
 }
 
-void SuperMenuText::onPressedCancel()
+bool SuperMenuText::onCancel()
 {
-    if (extraOpts_.exitable_ && (!exitConfirmation_ || exitConfirmation_()))
-    {
-        exitWithResult(-1);
-    }
-}
-
-void SuperMenuText::onEntrance()
-{
-    if (inputBox_)
-    {
-        inputBox_->onEntrance();
-    }
-    RunNode::onEntrance();
-}
-
-void SuperMenuText::onExit()
-{
-    if (inputBox_)
-    {
-        inputBox_->onExit();
-    }
-    RunNode::onExit();
+    commands_.publish({ UiCommand::Kind::Cancel });
+    return true;
 }
 
 void SuperMenuText::setActiveItems(const std::vector<int>& itemIndices, bool forceFirstActive)
@@ -470,4 +375,92 @@ void SuperMenuText::setSelectedItem(int index)
     currentPage_ = index / itemsPerPage_;
     applyCurrentPage(false);
     selections_->forceActiveChild(index % itemsPerPage_);
+}
+
+UiTask<void> SuperMenuText::handleAction(UiFlow& ui, UiCommand action)
+{
+    auto& view = *this;
+    switch (action.kind)
+    {
+    case UiCommand::Kind::Confirm:
+    {
+        co_await view.consumeSelectionResult(ui, action.value);
+        co_return;
+    }
+    case UiCommand::Kind::Cancel:
+    {
+        if (view.extraOpts_.exitable_)
+        {
+            view.completeWithResult(-1);
+        }
+        co_return;
+    }
+    default:
+        break;
+    }
+}
+
+void SuperMenuText::onEvent(EngineEvent& event)
+{
+    auto& view = *this;
+    if (view.inputBox_ && event.type == EVENT_KEY_DOWN && event.key.key == K_BACKSPACE)
+    {
+        view.inputBox_->onEvent(event);
+        view.onTextEdited();
+    }
+    if (event.type == EVENT_KEY_UP)
+    {
+        if (event.key.key == K_PAGEUP)
+        {
+            view.flipPage(-1);
+        }
+        if (event.key.key == K_PAGEDOWN)
+        {
+            view.flipPage(1);
+        }
+    }
+    int selectionIdx = view.selections_->getActiveChildIndex();
+    if (selectionIdx >= 0 && selectionIdx < view.activeIndices_.size())
+    {
+        int idx = view.activeIndices_[selectionIdx];
+        for (auto& doc : view.drawableDocs_)
+        {
+            DrawableItemContext context;
+            context.itemIndex = idx;
+            doc->updateScreenWithContext(context);
+        }
+    }
+    else
+    {
+        for (auto& doc : view.drawableDocs_)
+        {
+            doc->updateScreenWithContext({ });
+        }
+    }
+
+    return;
+}
+
+UiTask<int> SuperMenuText::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    while (!view.isComplete())
+    {
+        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+    }
+    co_return view.getResult();
+}
+
+void SuperMenuText::onTextEdited()
+{
+    const auto query = Font::getInstance()->T2S(inputBox_->getText());
+    if (query.empty())
+    {
+        defaultPage();
+    }
+    else
+    {
+        search(query);
+    }
 }

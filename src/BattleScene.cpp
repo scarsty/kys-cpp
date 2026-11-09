@@ -1,4 +1,5 @@
-﻿#include "BattleScene.h"
+﻿#include "UiFlow.h"
+#include "BattleScene.h"
 #include "Audio.h"
 #include "BattleNetwork.h"    //必须在Audio之前
 #include "BattleSceneRenderMath.h"
@@ -119,7 +120,7 @@ void BattleScene::draw()
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, render_center_x_ * 2, render_center_y_ * 2);
 
     //地面是否需要亮度的变化，自动人物或者选择位置部分没有运行
-    bool need_change_earth_color_ = battle_cursor_->isRunning() && !acting_role_->isAuto();
+    bool need_change_earth_color_ = battle_cursor_->isInputOwner() && !acting_role_->isAuto();
 
     //一整块地面
     auto earth_texture = Engine::getInstance()->getTexture("earth");
@@ -207,7 +208,7 @@ void BattleScene::draw()
                     std::string path = std::format("fight/fight{:03}", r->HeadID);
                     Color color = { 255, 255, 255, 255 };
                     uint8_t alpha = 255;
-                    if (battle_cursor_->isRunning() && !acting_role_->isAuto())
+                    if (battle_cursor_->isInputOwner() && !acting_role_->isAuto())
                     {
                         color = { 128, 128, 128, 255 };
                         if (inEffect(acting_role_, r))
@@ -259,97 +260,7 @@ void BattleScene::draw()
     //LOG("Battle scene drawn\n");
 }
 
-void BattleScene::dealEvent(EngineEvent& e)
-{
-    if (battle_roles_.empty())
-    {
-        exitWithResult(0);
-    }
-
-    Role* role = nullptr;
-    if (semi_real_ == 0)
-    {
-        //选择位于人物数组中的第一个人
-        role = battle_roles_[0];
-
-        //若第一个人已经行动过，说明所有人都行动了，则清除行动状态，重排人物
-        if (role->Acted != 0)
-        {
-            resetRolesAct();
-            sortRoles();
-            role = battle_roles_[0];
-        }
-    }
-    else
-    {
-        //首先试图选出一人
-        for (auto r : battle_roles_)
-        {
-            if (r->Progress > 1000)
-            {
-                role = r;
-                break;
-            }
-        }
-        //无法选出人，增加所有人进度条，继续
-        if (role == nullptr)
-        {
-            for (auto r : battle_roles_)
-            {
-                r->Progress += r->Speed / 4;
-            }
-            return;
-        }
-    }
-
-    acting_role_ = role;
-
-    //定位
-    man_x_ = role->X();
-    man_y_ = role->Y();
-    select_x_ = role->X();
-    select_y_ = role->Y();
-    head_self_->setRole(role);
-    head_self_->setState(RunNode::NodePass);
-
-    //行动
-    action(role);
-
-    //如果此人成功行动过，则放到队尾
-    if (role->Acted)
-    {
-        if (semi_real_ == 0)
-        {
-            battle_roles_.erase(battle_roles_.begin());
-            battle_roles_.push_back(role);
-        }
-        else
-        {
-            role->Progress -= 1000;
-            resetRolesAct();
-        }
-        poisonEffect(role);
-    }
-
-    //清除被击退的人物
-    clearDead();
-
-    //检测战斗结果
-    int battle_result = checkResult();
-
-    //我方胜
-    if (battle_result >= 0)
-    {
-        result_ = battle_result;
-        if (result_ == 0 || result_ == 1 && fail_exp_)
-        {
-            calExpGot();
-        }
-        setExit(true);
-    }
-}
-
-void BattleScene::dealEvent2(EngineEvent& e)
+void BattleScene::onPassiveEvent(EngineEvent& e)
 {
     if (isPressCancel(e))
     {
@@ -361,41 +272,7 @@ void BattleScene::dealEvent2(EngineEvent& e)
             }
         }
     }
-}
-
-void BattleScene::onEntrance()
-{
-    calViewRegion();
-
-    Audio::getInstance()->playMusic(info_->Music);
-    //注意此时才能得到窗口的大小，用来设置头像的位置
-    head_self_->setPosition(80, 100);
-
-    //RunElement::addOnRootTop(MainScene::getInstance()->getWeather());
-    addChild(Weather::getInstance());
-
-    //makeEarthTexture();    //先生成地面，可以减少一些画图次数，不使用
-
-    readBattleInfo();
-    //初始状态
-    for (auto r : battle_roles_)
-    {
-        setRoleInitState(r);
-        r->Progress = 0;
-    }
-    //排序
-    sortRoles();
-    acting_role_ = battle_roles_[0];
-}
-
-void BattleScene::onExit()
-{
-    //清空全部角色的位置层
-    for (auto r : Save::getInstance()->getRoles())
-    {
-        r->setRolePositionLayer(nullptr);
-    }
-    //RunElement::removeFromRoot(MainScene::getInstance()->getWeather());
+    return;
 }
 
 void BattleScene::backRun()
@@ -403,7 +280,7 @@ void BattleScene::backRun()
 }
 
 //读取战斗信息，确定是选人物还是自动人物
-void BattleScene::readBattleInfo()
+UiTask<void> BattleScene::readBattleInfo(UiFlow& ui)
 {
     man_x_ = COORD_COUNT / 2;
     man_y_ = COORD_COUNT / 2;
@@ -520,7 +397,7 @@ void BattleScene::readBattleInfo()
         {
             auto team_menu = std::make_shared<TeamMenu>();
             team_menu->setMode(1);
-            team_menu->run();
+            co_await team_menu->run(ui);
             friends_ = team_menu->getRoles();
         }
         //队友
@@ -1044,21 +921,24 @@ Role* BattleScene::getSelectedRole()
     return role_layer_.data(select_x_, select_y_);
 }
 
-void BattleScene::action(Role* r)
+UiTask<void> BattleScene::action(UiFlow& ui, Role* r)
 {
-    actionAnimation_ = nullptr;
-
     if (network_ && r->Team == 1)
     {
         // 网络连接，并且是对方行动
         // 获取对方行动
-        receiveAction(r);
+        co_await receiveAction(ui, r);
+        if (completed_)
+        {
+            co_return;
+        }
         battle_menu_->setResult(r->Network_Action);
     }
     else
     {
         // 己方行动
-        battle_menu_->runAsRole(r);
+        battle_menu_->setRole(r);
+        co_await battle_menu_->run(ui);
     }
 
     r->Network_Action = battle_menu_->getResult();
@@ -1067,67 +947,52 @@ void BattleScene::action(Role* r)
     //这里如果用整型表示返回，添加新项就太复杂了
     if (str == "移動")
     {
-        actMove(r);
+        co_await actMove(ui, r);
     }
     else if (str == "武學")
     {
-        actUseMagic(r);
+        co_await actUseMagic(ui, r);
     }
     else if (str == "用毒")
     {
-        actUsePoison(r);
+        co_await actUsePoison(ui, r);
     }
     else if (str == "解毒")
     {
-        actDetoxification(r);
+        co_await actDetoxification(ui, r);
     }
     else if (str == "醫療")
     {
-        actMedicine(r);
+        co_await actMedicine(ui, r);
     }
     else if (str == "暗器")
     {
-        actUseHiddenWeapon(r);
+        co_await actUseHiddenWeapon(ui, r);
     }
     else if (str == "藥品")
     {
-        actUseDrug(r);
+        co_await actUseDrug(ui, r);
     }
-    else if (str == "等待")
+    else
     {
-        actWait(r);
-    }
-    else if (str == "狀態")
-    {
-        actStatus(r);
-    }
-    else if (str == "自動")
-    {
-        actAuto(r);
-        // 定为废操作 不然对面也自动了
-        r->Network_Action = -1;
-    }
-    else if (str == "結束")
-    {
-        actRest(r);
-    }
-
-    //下一个行动的，菜单项从第一个开始
-    if (r->Acted)
-    {
-        battle_menu_->setStartItem(0);
-    }
-
-    // 己方行动，传输
-    if (network_ && r->Team == 0)
-    {
-        sendAction(r);
-    }
-
-    // 跑动画
-    if (actionAnimation_)
-    {
-        actionAnimation_();
+        if (str == "等待")
+        {
+            actWait(r);
+        }
+        else if (str == "狀態")
+        {
+            co_await actStatus(ui, r);
+        }
+        else if (str == "自動")
+        {
+            actAuto(r);
+            r->Network_Action = -1;
+        }
+        else if (str == "結束")
+        {
+            actRest(r);
+        }
+        co_await commitAction(r);
     }
 
     // 播放完动画，清空显示
@@ -1138,13 +1003,26 @@ void BattleScene::action(Role* r)
     }
 }
 
-void BattleScene::actMove(Role* r)
+// 選擇並套用行動後，先同步對手，再播放畫面；每次行動只提交一次。
+UiTask<void> BattleScene::commitAction(Role* r)
+{
+    if (r->Acted)
+    {
+        battle_menu_->setStartItem(0);
+    }
+    if (network_ && r->Team == 0)
+    {
+        co_await sendAction(r);
+    }
+}
+
+UiTask<void> BattleScene::actMove(UiFlow& ui, Role* r)
 {
     int step = calMoveStep(r);
     calSelectLayer(r, 0, step);
     battle_cursor_->setRoleAndMagic(r);
     battle_cursor_->setMode(BattleCursor::Move);
-    if (battle_cursor_->run() == 0)
+    if (co_await battle_cursor_->run(ui) == 0)
     {
         r->PhysicalPower = GameUtil::limit(r->PhysicalPower - 2, 0, Role::getMaxValue()->PhysicalPower);
         r->setPrevPosition(r->X(), r->Y());
@@ -1152,14 +1030,16 @@ void BattleScene::actMove(Role* r)
         r->Network_MoveY = select_y_;
         r->ExpGot += 1;
         r->Moved = 1;
-        actionAnimation_ = [this, r]()
-        {
-            moveAnimation(r, select_x_, select_y_);
-        };
+        co_await commitAction(r);
+        co_await moveAnimation(ui, r, select_x_, select_y_);
+    }
+    else
+    {
+        co_await commitAction(r);
     }
 }
 
-void BattleScene::actUseMagic(Role* r)
+UiTask<void> BattleScene::actUseMagic(UiFlow& ui, Role* r)
 {
     auto magic_menu = std::make_shared<BattleMagicMenu>();
     while (true)
@@ -1179,7 +1059,7 @@ void BattleScene::actUseMagic(Role* r)
             }
             else
             {
-                magic_menu->runAsRole(r);
+                co_await ui.chooseAs(magic_menu, r);
                 magic = magic_menu->getMagic();
                 r->SelectedMagic = magic_menu->getResult();
             }
@@ -1195,7 +1075,7 @@ void BattleScene::actUseMagic(Role* r)
         //选择目标
         battle_cursor_->setMode(BattleCursor::Action);
         battle_cursor_->setRoleAndMagic(r, magic, level_index);
-        int selected = battle_cursor_->run();
+        int selected = co_await battle_cursor_->run(ui);
         //取消选择目标则重新进入选武功
         if (selected < 0)
         {
@@ -1206,13 +1086,14 @@ void BattleScene::actUseMagic(Role* r)
             r->Network_ActionX = select_x_;
             r->Network_ActionY = select_y_;
             r->Network_Magic = magic;
-            actUseMagicSub(r, magic);
-            break;
+            co_await actUseMagicSub(ui, r, magic);
+            co_return;
         }
     }
+    co_await commitAction(r);
 }
 
-void BattleScene::actUseMagicSub(Role* r, Magic* magic)
+UiTask<void> BattleScene::actUseMagicSub(UiFlow& ui, Role* r, Magic* magic)
 {
     // 每次攻击，每个人的文字动画数据
     std::vector<std::vector<Role::ActionShowInfo>> multi_shows;
@@ -1252,37 +1133,29 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
     }
     r->Acted = 1;
 
-    // multi_shows需要复制，因为已经离开此栈
-    actionAnimation_ = [this, r, magic, multi_shows]() mutable
+    co_await commitAction(r);
+    for (const auto& shows : multi_shows)
     {
-        for (int i = 0; i < multi_shows.size(); i++)
+        co_await showMagicName(ui, magic->Name);
+        co_await useMagicAnimation(ui, r, magic);
+        std::vector<std::pair<int&, int>> animated_changes;
+        for (int j = 0; j < shows.size(); ++j)
         {
-            // 播放攻击画面
-            showMagicName(magic->Name);
-            useMagicAnimation(r, magic);
-
-            // 渐变效果
-            std::vector<std::pair<int&, int>> animated_changes;
-            for (int j = 0; j < multi_shows[i].size(); j++)
-            {
-                // 读取保存的文字动画数据
-                battle_roles_[j]->Show = multi_shows[i][j];
-                // 绑定，生命值和伤害值
-                animated_changes.emplace_back(battle_roles_[j]->HP, -battle_roles_[j]->Show.BattleHurt);
-                animated_changes.emplace_back(battle_roles_[j]->Progress, battle_roles_[j]->Show.ProgressChange);
-            }
-            showNumberAnimation(2, true, animated_changes);
+            battle_roles_[j]->Show = shows[j];
+            animated_changes.emplace_back(battle_roles_[j]->HP, -battle_roles_[j]->Show.BattleHurt);
+            animated_changes.emplace_back(battle_roles_[j]->Progress, battle_roles_[j]->Show.ProgressChange);
         }
-    };
+        co_await showNumberAnimation(ui, 2, true, animated_changes);
+    }
 }
 
-void BattleScene::actUsePoison(Role* r)
+UiTask<void> BattleScene::actUsePoison(UiFlow& ui, Role* r)
 {
     calSelectLayer(r, 1, calActionStep(r->UsePoison));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 1;
-    int selected = battle_cursor_->run();
+    int selected = co_await battle_cursor_->run(ui);
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1296,21 +1169,23 @@ void BattleScene::actUsePoison(Role* r)
         }
         r->PhysicalPower = GameUtil::limit(r->PhysicalPower - 3, 0, Role::getMaxValue()->PhysicalPower);
         r->Acted = 1;
-        actionAnimation_ = [this, r]()
-        {
-            actionAnimation(r, 0, 30);
-            showNumberAnimation();
-        };
+        co_await commitAction(r);
+        co_await actionAnimation(ui, r, 0, 30);
+        co_await showNumberAnimation(ui);
+    }
+    else
+    {
+        co_await commitAction(r);
     }
 }
 
-void BattleScene::actDetoxification(Role* r)
+UiTask<void> BattleScene::actDetoxification(UiFlow& ui, Role* r)
 {
     calSelectLayer(r, 1, calActionStep(r->Detoxification));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 0;
-    int selected = battle_cursor_->run();
+    int selected = co_await battle_cursor_->run(ui);
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1324,21 +1199,23 @@ void BattleScene::actDetoxification(Role* r)
         }
         r->PhysicalPower = GameUtil::limit(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
         r->Acted = 1;
-        actionAnimation_ = [this, r]()
-        {
-            actionAnimation(r, 0, 36);
-            showNumberAnimation();
-        };
+        co_await commitAction(r);
+        co_await actionAnimation(ui, r, 0, 36);
+        co_await showNumberAnimation(ui);
+    }
+    else
+    {
+        co_await commitAction(r);
     }
 }
 
-void BattleScene::actMedicine(Role* r)
+UiTask<void> BattleScene::actMedicine(UiFlow& ui, Role* r)
 {
     calSelectLayer(r, 1, calActionStep(r->Medicine));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 0;
-    int selected = battle_cursor_->run();
+    int selected = co_await battle_cursor_->run(ui);
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1352,21 +1229,24 @@ void BattleScene::actMedicine(Role* r)
         }
         r->PhysicalPower = GameUtil::limit(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
         r->Acted = 1;
-        actionAnimation_ = [this, r]()
-        {
-            actionAnimation(r, 0, 0);
-            showNumberAnimation();
-        };
+        co_await commitAction(r);
+        co_await actionAnimation(ui, r, 0, 0);
+        co_await showNumberAnimation(ui);
+    }
+    else
+    {
+        co_await commitAction(r);
     }
 }
 
-void BattleScene::actUseHiddenWeapon(Role* r)
+UiTask<void> BattleScene::actUseHiddenWeapon(UiFlow& ui, Role* r)
 {
     // 网络交流，不管物品
     auto item_menu = std::make_shared<BattleItemMenu>();
     item_menu->setRole(r);
     item_menu->setForceItemType({ 4 });
-    item_menu->runAtPosition(300, 0);
+    item_menu->setPosition(300, 0);
+    co_await item_menu->run(ui);
     auto item = item_menu->getCurrentItem();
     if (item)
     {
@@ -1374,7 +1254,7 @@ void BattleScene::actUseHiddenWeapon(Role* r)
         battle_cursor_->setMode(BattleCursor::Action);
         battle_cursor_->setRoleAndMagic(r);
         r->ActTeam = 1;
-        int selected = battle_cursor_->run();
+        int selected = co_await battle_cursor_->run(ui);
         if (selected >= 0)
         {
             auto r2 = getSelectedRole();
@@ -1389,28 +1269,35 @@ void BattleScene::actUseHiddenWeapon(Role* r)
             item_menu->addItem(item, -1);
             r->ExpGot += v;
             r->Acted = 1;
-            actionAnimation_ = [this, item, r, r2]()
+            co_await commitAction(r);
+            co_await showMagicName(ui, item->Name);
+            co_await actionAnimation(ui, r, 0, item->HiddenWeaponEffectID);
+            std::vector<std::pair<int&, int>> animated_changes;
+            if (r2)
             {
-                showMagicName(item->Name);
-                actionAnimation(r, 0, item->HiddenWeaponEffectID);
-                std::vector<std::pair<int&, int>> animated_changes;
-                if (r2)
-                {
-                    animated_changes.emplace_back(r2->HP, -r2->Show.BattleHurt);
-                }
-                showNumberAnimation(2, true, animated_changes);
-            };
+                animated_changes.emplace_back(r2->HP, -r2->Show.BattleHurt);
+            }
+            co_await showNumberAnimation(ui, 2, true, animated_changes);
         }
+        else
+        {
+            co_await commitAction(r);
+        }
+    }
+    else
+    {
+        co_await commitAction(r);
     }
 }
 
-void BattleScene::actUseDrug(Role* r)
+UiTask<void> BattleScene::actUseDrug(UiFlow& ui, Role* r)
 {
     // 网络交流，不管物品
     auto item_menu = std::make_shared<BattleItemMenu>();
     item_menu->setForceItemType({ 3 });
     item_menu->setRole(r);
-    item_menu->runAtPosition(300, 0);
+    item_menu->setPosition(300, 0);
+    co_await item_menu->run(ui);
     auto item = item_menu->getCurrentItem();
     if (item)
     {
@@ -1418,15 +1305,17 @@ void BattleScene::actUseDrug(Role* r)
         r->useItem(item);
         item_menu->addItem(item, -1);
         r->Acted = 1;
-        actionAnimation_ = [this, r, r0, item]() mutable
-        {
-            auto df = std::make_shared<ShowRoleDifference>(&r0, r);
-            df->setText(std::format("{}服用{}", r->Name, item->Name));
-            df->setShowHead(false);
-            df->setPosition(250, 220);
-            df->setStayFrame(40);
-            df->run();
-        };
+        co_await commitAction(r);
+        auto df = std::make_shared<ShowRoleDifference>(&r0, r);
+        df->setText(std::format("{}服用{}", r->Name, item->Name));
+        df->setShowHead(false);
+        df->setPosition(250, 220);
+        df->setStayFrame(40);
+        co_await ui.choose(df);
+    }
+    else
+    {
+        co_await commitAction(r);
     }
 }
 
@@ -1443,7 +1332,7 @@ void BattleScene::actWait(Role* r)
     }
 }
 
-void BattleScene::actStatus(Role* r)
+UiTask<void> BattleScene::actStatus(UiFlow& ui, Role* r)
 {
     head_self_->setVisible(false);
     battle_cursor_->getHead()->setVisible(false);
@@ -1452,7 +1341,7 @@ void BattleScene::actStatus(Role* r)
     calSelectLayer(r, 2, 0);
     battle_cursor_->setRoleAndMagic(r);
     battle_cursor_->setMode(BattleCursor::Check);
-    battle_cursor_->run();
+    co_await battle_cursor_->run(ui);
 
     head_self_->setVisible(true);
     battle_cursor_->getHead()->setVisible(true);
@@ -1475,7 +1364,7 @@ void BattleScene::actRest(Role* r)
     r->Acted = 1;
 }
 
-void BattleScene::moveAnimation(Role* r, int x, int y)
+UiTask<void> BattleScene::moveAnimation(UiFlow& ui, Role* r, int x, int y)
 {
     //从目标往回找确定路线
     std::vector<Point> way;
@@ -1513,14 +1402,14 @@ void BattleScene::moveAnimation(Role* r, int x, int y)
 
     for (int i = way.size() - 2; i >= 0; i--)
     {
-        if (exit_)
+        if (completed_)
         {
             break;
         }
         r->FaceTowards = calTowards(r->X(), r->Y(), way[i].x, way[i].y);
         r->setPosition(way[i].x, way[i].y);
         //setPosition(r->X(), r->Y());
-        drawAndPresent(2);
+        co_await ui.frames(2);
     }
     r->setPosition(x, y);
     r->Moved = 1;
@@ -1528,16 +1417,16 @@ void BattleScene::moveAnimation(Role* r, int x, int y)
 }
 
 //使用武学动画
-void BattleScene::useMagicAnimation(Role* r, Magic* m)
+UiTask<void> BattleScene::useMagicAnimation(UiFlow& ui, Role* r, Magic* m)
 {
     if (r && m)
     {
         Audio::getInstance()->playASound(m->SoundID);    //这里播放音效严格说不正确，不管了
-        actionAnimation(r, m->MagicType, m->EffectID, r->Attack / 20);
+        co_await actionAnimation(ui, r, m->MagicType, m->EffectID, r->Attack / 20);
     }
 }
 
-void BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /*= 0*/)
+UiTask<void> BattleScene::actionAnimation(UiFlow& ui, Role* r, int style, int effect_id, int shake /*= 0*/)
 {
     if (r->X() != select_x_ || r->Y() != select_y_)
     {
@@ -1592,7 +1481,7 @@ void BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
             Audio::getInstance()->playASound(r->ActType);
             if (r->Show.Effect != -1 || !r->Show.ShowStrings.empty())
             {
-                showNumberAnimation(2, false);
+                co_await showNumberAnimation(ui, 2, false);
                 r->Show.clear();
                 //r->ActFrame = 0;
                 continue;
@@ -1614,11 +1503,11 @@ void BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
             }
             effect_frame_++;
         }
-        if (exit_)
+        if (completed_)
         {
             break;
         }
-        drawAndPresent(animation_delay_);
+        co_await ui.frames(animation_delay_);
     }
 
     //r->ActFrame = 0;
@@ -1771,7 +1660,7 @@ int BattleScene::calHiddenWeaponHurt(Role* r1, Role* r2, Item* item, int dis)
     return v;
 }
 
-void BattleScene::showMagicName(std::string name)
+UiTask<void> BattleScene::showMagicName(UiFlow& ui, std::string name)
 {
     auto magic_name = std::make_shared<DismissibleTextBox>();
     magic_name->setText(name);
@@ -1779,7 +1668,7 @@ void BattleScene::showMagicName(std::string name)
     magic_name->setPosition(x, 150);
     magic_name->setFontSize(20);
     magic_name->setStayFrame(40);
-    magic_name->run();
+    co_await ui.choose(magic_name);
 }
 
 //显示数字，同时显示打退进度条
@@ -1787,7 +1676,7 @@ void BattleScene::showMagicName(std::string name)
 // floating: 数字是否漂浮
 // std::vector<std::pair<int&, int>> 渐变
 // first为渐变对象，second为渐变数值
-void BattleScene::showNumberAnimation(int delay, bool floating, const std::vector<std::pair<int&, int>>& animated_changes)
+UiTask<void> BattleScene::showNumberAnimation(UiFlow& ui, int delay, bool floating, const std::vector<std::pair<int&, int>>& animated_changes)
 {
     //判断是否有需要显示的数字
     bool need_show = false;
@@ -1808,16 +1697,16 @@ void BattleScene::showNumberAnimation(int delay, bool floating, const std::vecto
     }
     if (!need_show)
     {
-        return;
+        co_return;
     }
     int total_frames = single_loop_frames * delay;
     for (int i_frame = 0; i_frame < single_loop_frames; i_frame++)
     {
-        if (exit_)
+        if (completed_)
         {
             break;
         }
-        auto drawNumber = [&](void*) -> void
+        auto drawNumber = [&]() -> void
         {
             for (auto r : battle_roles_)
             {
@@ -1852,7 +1741,7 @@ void BattleScene::showNumberAnimation(int delay, bool floating, const std::vecto
                 change.first += change.second / total_frames;
             }
         };
-        drawAndPresent(delay, drawNumber);
+        co_await ui.frames(delay, drawNumber);
     }
 
     // 渐变不能被整除，所以加回来，再重新算
@@ -1915,7 +1804,7 @@ void BattleScene::renderExtraRoleInfo(Role* r, int x, int y)
     //Engine::getInstance()->fillColor(outline_color, hp_x + hp_max_w, hp_y, 1, hp_h);
 }
 
-void BattleScene::clearDead()
+UiTask<void> BattleScene::clearDead(UiFlow& ui)
 {
     //判断是否有人应退场
     bool found_dead = false;
@@ -1929,7 +1818,7 @@ void BattleScene::clearDead()
     }
     if (!found_dead)
     {
-        return;
+        co_return;
     }
 
     //退场动画，清理人物
@@ -1940,7 +1829,7 @@ void BattleScene::clearDead()
         {
             dead_alpha_ = 0;
         }
-        drawAndPresent(animation_delay_);
+        co_await ui.frames(animation_delay_);
     }
     dead_alpha_ = 255;
 
@@ -2009,10 +1898,10 @@ int BattleScene::checkResult()
     return -1;
 }
 
-void BattleScene::calExpGot()
+UiTask<void> BattleScene::calExpGot(UiFlow& ui)
 {
     if (no_exp_) {
-        return;
+        co_return;
     }
 
     head_self_->setVisible(false);
@@ -2054,13 +1943,13 @@ void BattleScene::calExpGot()
         show_exp->setText("失敗也有經驗");
     }
     show_exp->setRoles(alive_teammate);
-    show_exp->run();
+    co_await ui.choose(show_exp);
 
     //升级，修炼物品
     auto diff = std::make_shared<ShowRoleDifference>();
     for (auto r : alive_teammate)
     {
-        if (exit_)
+        if (completed_)
         {
             break;
         }
@@ -2108,7 +1997,7 @@ void BattleScene::calExpGot()
         {
             diff->setTwinRole(&r0, r);
             diff->setText("升級");
-            diff->run();
+            co_await ui.choose(diff);
         }
 
         //修炼秘笈
@@ -2125,7 +2014,7 @@ void BattleScene::calExpGot()
             {
                 diff->setTwinRole(&r0, r);
                 diff->setText(std::format("修煉{}成功", item->Name));
-                diff->run();
+                co_await ui.choose(diff);
             }
             if (item->MakeItem[0] >= 0 && r->ExpForMakeItem >= item->NeedExpForMakeItem && Event::getInstance()->haveItemBool(item->NeedMaterial))
             {
@@ -2142,7 +2031,7 @@ void BattleScene::calExpGot()
                 text->setText(std::format("{}修煉{}製藥成功", r->Name, item->Name));
                 text->setPosition(300, 160);
                 addChild(text);
-                Event::getInstance()->addItem(make_item[index].item_id, make_item[index].count);
+                co_await Event::getInstance()->addItem(ui, make_item[index].item_id, make_item[index].count);
                 Event::getInstance()->addItemWithoutHint(item->NeedMaterial, -1);
                 removeChild(text);
                 r->ExpForMakeItem = 0;
@@ -2170,33 +2059,28 @@ void BattleScene::setupRolePosition(Role* r, int team, int x, int y)
     battle_roles_.push_back(r);
 }
 
-void BattleScene::receiveAction(Role* r)
+UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
 {
-    // 如果是敌人，则获取敌人行动，假装敌人是个AI
-    // 己方行动的时候也要同时记录AI
+    auto waitThis = std::make_shared<DrawableOnCall>([](DrawableOnCall*)
+                                                     {
+                                                         Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, { 200, 200, 50, 255 });
+                                                     });
+    auto waiting = ui.show(waitThis);
+    auto inputBlock = waiting.blockInput();
     BattleNetwork::SerializableBattleAction action;
-    auto f = [](DrawableOnCall* d)
+    try
     {
-        Font::getInstance()->draw("等待对方玩家行动...", 40, 30, 30, { 200, 200, 50, 255 });
-    };
-    auto waitThis = std::make_shared<DrawableOnCall>(f);
-    // getOpponentAction读取完毕会调用此函数关闭显示
-    auto exit = [&waitThis, this](std::error_code err, std::size_t bytes)
+        action = co_await network_->getOpponentAction();
+    } catch (const asio::system_error& error)
     {
-        LOG("recv {}\n", err.message());
-        waitThis->setExit(true);
-        if (err)
+        if (error.code() == asio::error::operation_aborted)
         {
-            this->setExit(true);
+            throw;
         }
-    };
-    // 打开后既开始获取数据
-    waitThis->setEntrance([this, &action, exit]()
-        {
-            network_->getOpponentAction(action, exit);
-        });
-    waitThis->run();
-    // 这里返回后，就已经获得action
+        LOG("receive action {}\n", error.what());
+        setComplete(true);
+        co_return;
+    }
     action.print();
     r->Network_Action = action.Action;
     r->Network_ActionX = action.ActionX;
@@ -2208,11 +2092,11 @@ void BattleScene::receiveAction(Role* r)
     r->Networked = true;
 }
 
-void BattleScene::sendAction(Role* r)
+UiTask<void> BattleScene::sendAction(Role* r)
 {
     if (r->Network_Action == -1)
     {
-        return;
+        co_return;
     }
     BattleNetwork::SerializableBattleAction action;
     action.Action = r->Network_Action;
@@ -2237,9 +2121,8 @@ void BattleScene::sendAction(Role* r)
     action.MoveX = r->Network_MoveX;
     action.MoveY = r->Network_MoveY;
     action.print();
-    network_->sendMyAction(action);
+    co_await network_->sendMyAction(action);
 }
-
 
 void BattleScene::makeEarthTexture()
 {
@@ -2273,6 +2156,138 @@ void BattleScene::makeEarthTexture()
         TextureManager::getInstance()->renderTexture("battle-earth", info_->BattleFieldID, 0, 0);
     }
 
-
     Engine::getInstance()->resetRenderTarget();
+}
+
+UiTask<void> BattleScene::advance(UiFlow& ui, EngineEvent& event)
+{
+    auto& view = *this;
+    if (view.battle_roles_.empty())
+    {
+        view.completeWithResult(0);
+        co_return;
+    }
+
+    Role* role = nullptr;
+    if (view.semi_real_ == 0)
+    {
+        //选择位于人物数组中的第一个人
+        role = view.battle_roles_[0];
+
+        //若第一个人已经行动过，说明所有人都行动了，则清除行动状态，重排人物
+        if (role->Acted != 0)
+        {
+            view.resetRolesAct();
+            view.sortRoles();
+            role = view.battle_roles_[0];
+        }
+    }
+    else
+    {
+        //首先试图选出一人
+        for (auto r : view.battle_roles_)
+        {
+            if (r->Progress > 1000)
+            {
+                role = r;
+                break;
+            }
+        }
+        //无法选出人，增加所有人进度条，继续
+        if (role == nullptr)
+        {
+            for (auto r : view.battle_roles_)
+            {
+                r->Progress += r->Speed / 4;
+            }
+            co_return;
+        }
+    }
+
+    view.acting_role_ = role;
+
+    //定位
+    view.man_x_ = role->X();
+    view.man_y_ = role->Y();
+    view.select_x_ = role->X();
+    view.select_y_ = role->Y();
+    view.head_self_->setRole(role);
+    view.head_self_->setState(Widget::NodePass);
+
+    //行动
+    co_await view.action(ui, role);
+
+    //如果此人成功行动过，则放到队尾
+    if (role->Acted)
+    {
+        if (view.semi_real_ == 0)
+        {
+            view.battle_roles_.erase(view.battle_roles_.begin());
+            view.battle_roles_.push_back(role);
+        }
+        else
+        {
+            role->Progress -= 1000;
+            view.resetRolesAct();
+        }
+        view.poisonEffect(role);
+    }
+
+    //清除被击退的人物
+    co_await view.clearDead(ui);
+
+    //检测战斗结果
+    int battle_result = view.checkResult();
+
+    //我方胜
+    if (battle_result >= 0)
+    {
+        view.result_ = battle_result;
+        if (view.result_ == 0 || view.result_ == 1 && view.fail_exp_)
+        {
+            co_await view.calExpGot(ui);
+        }
+        view.setComplete(true);
+    }
+}
+
+UiTask<int> BattleScene::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    auto weather = ui.layer(*Weather::getInstance());
+    UiScopeExit cleanup([&]
+                        {
+                            //清空全部角色的位置层
+                            for (auto r : Save::getInstance()->getRoles())
+                            {
+                                r->setRolePositionLayer(nullptr);
+                            }
+                        });
+
+    view.calViewRegion();
+
+    Audio::getInstance()->playMusic(view.info_->Music);
+    //注意此时才能得到窗口的大小，用来设置头像的位置
+    view.head_self_->setPosition(80, 100);
+
+    //makeEarthTexture();    //先生成地面，可以减少一些画图次数，不使用
+
+    co_await view.readBattleInfo(ui);
+    //初始状态
+    for (auto r : view.battle_roles_)
+    {
+        view.setRoleInitState(r);
+        r->Progress = 0;
+    }
+    //排序
+    view.sortRoles();
+    view.acting_role_ = view.battle_roles_[0];
+    while (!view.isComplete())
+    {
+        co_await ui.nextFrame();
+        EngineEvent tick{ };
+        co_await view.advance(ui, tick);
+    }
+    co_return view.result_;
 }

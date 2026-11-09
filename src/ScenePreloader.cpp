@@ -1,10 +1,11 @@
+#include "UiFlow.h"
 #include "ScenePreloader.h"
 
 #include "BattleMap.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
-#include "RunNode.h"
+#include "Widget.h"
 #include "Save.h"
 #include "TextureManager.h"
 
@@ -30,11 +31,10 @@ void preloadTexture(const std::string& group, int id)
     }
 }
 
-class DeferredPreloadPrompt : public RunNode
+class PreloadPrompt : public Widget
 {
 public:
-    DeferredPreloadPrompt(std::string message, ScenePreloader::LoadQueue loads)
-        : message_(std::move(message)), loads_(std::move(loads))
+    PreloadPrompt(std::string message, const ScenePreloader::LoadQueue* loads = nullptr) : message_(std::move(message)), loads_(loads)
     {
         // 固定已呈現的背景，避免底層畫面在提示出現前觸發另一筆延遲載入。
         full_window_ = 1;
@@ -49,7 +49,10 @@ public:
         engine->setRenderTarget(target);
     }
 
-    ~DeferredPreloadPrompt() override { Engine::getInstance()->destroyTexture(background_); }
+    ~PreloadPrompt() override
+    {
+        Engine::getInstance()->destroyTexture(background_);
+    }
 
     void draw() override
     {
@@ -60,48 +63,26 @@ public:
         panel(360, 264, 560, 192);
         // 提示本身只用文字與幾何圖形，不依賴尚未下載的圖示。
         label(message_, Type::pageTitle, 384, 288, context, 512);
-        label(loads_.complete() ? "資源已就緒" : loads_.currentLabel(), Type::body, 384, 330, ink, 440);
-        label(std::format("{}%", static_cast<int>(loads_.fraction() * 100)), Type::metadata, 844, 332, context, 60);
-        engine->fillColor(activeFill, 384, 366, 512, 4);
-        engine->fillColor(context, 384, 366, static_cast<int>(512 * loads_.fraction()), 4);
+        if (loads_)
+        {
+            label(loads_->complete() ? "資源已就緒" : loads_->currentLabel(), Type::body, 384, 330, ink, 440);
+            label(std::format("{}%", static_cast<int>(loads_->fraction() * 100)), Type::metadata, 844, 332, context, 60);
+            engine->fillColor(activeFill, 384, 366, 512, 4);
+            engine->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
+        }
+        else
+        {
+            label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
+        }
         label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
-        promptRendered_ = true;
     }
 
     PointerResult onPointerEvent(const PointerEvent&) override { return PointerResult::Handled; }
 
-    void dealEvent(EngineEvent& event) override
-    {
-        event = {};
-        if (!promptRendered_) return;
-        if (loads_.complete()) { setExit(true); return; }
-        // 每批之前都要先呈現進度；一個事件迴圈可能處理多筆輸入。
-        promptRendered_ = false;
-
-#ifdef __EMSCRIPTEN__
-        // 即使上一幀繪製超時，也先讓瀏覽器呈現提示再開始同步載入。
-        emscripten_sleep(0);
-#endif
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
-        do
-        {
-            loads_.advance();
-        } while (!loads_.complete() && std::chrono::steady_clock::now() < deadline);
-#ifdef __EMSCRIPTEN__
-        // 先接收同步載入期間累積的瀏覽器輸入，再一併丟棄。
-        emscripten_sleep(0);
-#endif
-        auto& input = PointerInput::instance();
-        input.pumpSdlEvents();
-        input.discardPendingUserInput();
-        invalidatePointerOwnership();
-    }
-
 private:
     std::string message_;
-    ScenePreloader::LoadQueue loads_;
+    const ScenePreloader::LoadQueue* loads_{ };
     std::string background_;
-    bool promptRendered_{};
 };
 
 void collectBattleLayerTextures(MapSquareInt& layer, std::unordered_set<int>& smapIds)
@@ -267,21 +248,37 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId)
     return assets;
 }
 
-void showPromptAndPreload(const std::string& message, LoadQueue loads)
+[[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads)
 {
-    if (loads.complete()) return;
-    auto prompt = std::make_shared<DeferredPreloadPrompt>(message, std::move(loads));
-    prompt->run();
+    if (loads.complete())
+    {
+        co_return;
+    }
+    PreloadPrompt prompt(message, &loads);
+    auto presentation = ui.show(prompt);
+    auto inputBlock = presentation.blockInput();
+    co_await presentation.presented();
+    while (!loads.complete())
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
+        do
+        {
+            loads.advance();
+        } while (!loads.complete() && std::chrono::steady_clock::now() < deadline);
+        co_await ui.frames();
+    }
 }
 
-void showPromptAndPreload(const std::string& message, const std::function<void()>& preload)
+Loading::Loading(UiFlow& ui, std::string message) : presentation_(ui.show(std::make_shared<PreloadPrompt>(std::move(message)))),
+                                                    inputBlock_(presentation_.blockInput())
 {
-    LoadQueue loads;
-    loads.add("正在準備資料與場景", [preload] {
-        preload();
-        return LoadProgress{1, 1};
-    });
-    showPromptAndPreload(message, std::move(loads));
+}
+
+UiTask<Loading> showLoading(UiFlow& ui, std::string message)
+{
+    Loading loading(ui, std::move(message));
+    co_await loading.presented();
+    co_return std::move(loading);
 }
 
 }

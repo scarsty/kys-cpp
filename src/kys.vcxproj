@@ -80,7 +80,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>imguid.lib;sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;smallpot.lib;lua.lib;sqlite3.lib;yaml-cppd.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;smallpot.lib;lua.lib;sqlite3.lib;yaml-cppd.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
       <Profile>true</Profile>
     </Link>
@@ -110,7 +110,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>imgui.lib;sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;smallpot.lib;lua.lib;sqlite3.lib;yaml-cpp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;smallpot.lib;lua.lib;sqlite3.lib;yaml-cpp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
     </Link>
     <PreBuildEvent>
@@ -122,6 +122,12 @@
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="UiLoop.cpp" />
+    <ClCompile Include="UiFlow.cpp" />
+    <ClCompile Include="UiSession.cpp" />
+    <ClCompile Include="WidgetTree.cpp" />
+    <ClCompile Include="UiSessionSdl.cpp" />
+    <ClCompile Include="UiLua.cpp" />
     <ClCompile Include="AtlasManager.cpp" />
     <ClCompile Include="..\mlcc\ZipFile.cpp" />
     <ClCompile Include="BattleSceneAct.cpp" />
@@ -155,7 +161,8 @@
     <ClCompile Include="BattleSceneMapState.cpp" />
     <ClCompile Include="BattleScenePauseControl.cpp" />
     <ClCompile Include="BattleSceneUnitStore.cpp" />
-    <ClCompile Include="BattleLogImGuiView.cpp" />
+    <ClCompile Include="BattleLogView.cpp" />
+    <ClCompile Include="ChangelogView.cpp" />
     <ClCompile Include="BattleLogPresenter.cpp" />
     <ClCompile Include="BattleMenu.cpp" />
     <ClCompile Include="BattleSceneHades.cpp" />
@@ -168,7 +175,6 @@
     <ClCompile Include="DrawNode.cpp" />
     <ClCompile Include="Event.cpp" />
     <ClCompile Include="ExternalJsonFileTransfer.cpp" />
-    <ClCompile Include="ImGuiLayer.cpp" />
     <ClCompile Include="InputBox.cpp" />
     <ClCompile Include="NewSave.cpp" />
     <ClCompile Include="Object.cpp" />
@@ -177,10 +183,10 @@
     <ClCompile Include="ParticleSystem.cpp" />
     <ClCompile Include="Cloud.cpp" />
     <ClCompile Include="ChessModHook.cpp" />
-    <ClCompile Include="RunNode.cpp" />
+    <ClCompile Include="Widget.cpp" />
     <ClCompile Include="GameUtil.cpp" />
     <ClCompile Include="RandomRole.cpp" />
-    <ClCompile Include="RunNodeFromJson.cpp" />
+    <ClCompile Include="WidgetFromJson.cpp" />
     <ClCompile Include="Script.cpp" />
     <ClCompile Include="ShowExp.cpp" />
     <ClCompile Include="ShowRoleDifference.cpp" />
@@ -331,19 +337,33 @@
     <ClInclude Include="Console.h" />
     <ClInclude Include="DrawableOnCall.h" />
     <ClInclude Include="FunctionTrait.h" />
-    <ClInclude Include="ImGuiLayer.h" />
     <ClInclude Include="InputBox.h" />
     <ClInclude Include="NewSave.h" />
     <ClInclude Include="Object.h" />
     <ClInclude Include="ParticleExample.h" />
     <ClInclude Include="ParticleSystem.h" />
     <ClInclude Include="Cloud.h" />
-    <ClInclude Include="RunNode.h" />
+    <ClInclude Include="Widget.h" />
+    <ClInclude Include="UiLoop.h" />
+    <ClInclude Include="UiSession.h" />
+    <ClInclude Include="UiLua.h" />
+    <ClInclude Include="UiTask.h" />
+    <ClInclude Include="UiFlow.h" />
+    <ClInclude Include="UiOutput.h" />
+    <ClInclude Include="UiWait.h" />
+    <ClInclude Include="UiCommand.h" />
+    <ClInclude Include="UiActivationGate.h" />
+    <ClInclude Include="BattleInbox.h" />
+    <ClInclude Include="UiScrollState.h" />
+    <ClInclude Include="UiScrollBar.h" />
+    <ClInclude Include="BattleLogView.h" />
+    <ClInclude Include="ChangelogView.h" />
+    <ClInclude Include="ChessSelectionFlow.h" />
     <ClInclude Include="GameUtil.h" />
     <ClInclude Include="GrpIdxFile.h" />
     <ClInclude Include="InMemZipReader.h" />
     <ClInclude Include="RandomRole.h" />
-    <ClInclude Include="RunNodeFromJson.h" />
+    <ClInclude Include="WidgetFromJson.h" />
     <ClInclude Include="Script.h" />
     <ClInclude Include="ShowExp.h" />
     <ClInclude Include="ShowRoleDifference.h" />

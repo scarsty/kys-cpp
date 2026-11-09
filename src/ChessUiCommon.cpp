@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "ChessUiCommon.h"
 
 #include "Audio.h"
@@ -5,7 +6,7 @@
 #include "Font.h"
 #include "TextBox.h"
 #include "ChessUiStyle.h"
-#include "ChessSelectionScreen.h"
+#include "ChessSelectionFlow.h"
 #include "GameUtil.h"
 #include "ChessPreparationModel.h"
 
@@ -51,7 +52,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
 
 }    // namespace
 
-void showChessMessage(const std::string& text, int fontSize, bool highlightValues)
+[[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize, bool highlightValues)
 {
     class Message : public DismissibleTextBox
     {
@@ -116,11 +117,13 @@ void showChessMessage(const std::string& text, int fontSize, bool highlightValue
     box->highlightValues = highlightValues;
     box->setText(text);
     box->setFontSize(fontSize);
-    box->runCentered(Engine::getInstance()->getUIHeight() / 2);
+    co_await ui.chooseAt(box,
+                         (Engine::getInstance()->getUIWidth() - fontSize * Font::getTextDrawSize(text) / 2) / 2,
+                         Engine::getInstance()->getUIHeight() / 2);
 }
 
-int runChessChoiceMenu(const std::string& title, const std::vector<std::string>& choices,
-    ChessChoiceStyle style, ChessSelectionPosition* position, const std::string& description)
+[[nodiscard]] UiTask<int> runChessChoiceMenu(UiFlow& ui, const std::string& title, const std::vector<std::string>& choices,
+                                             ChessChoiceStyle style, ChessSelectionPosition* position, const std::string& description)
 {
     std::vector<ChessSelectionItem> items;
     for (const auto& choice : choices)
@@ -133,9 +136,9 @@ int runChessChoiceMenu(const std::string& title, const std::vector<std::string>&
     menu->setActionLabel("確認");
     menu->setHeaderNote(description);
     if (position) menu->restorePosition(*position);
-    const int result = menu->run();
+    const int result = co_await runChessSelection(ui, menu);
     if (position) *position = menu->position();
-    return result;
+    co_return result;
 }
 
 namespace
@@ -152,8 +155,9 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
         .badge = metadata.progressCount,
         .image = {"chess-synergies", combo.iconId}, .accent = metadata.active ? positive : muted,
     };
-    item.openCombo = [&content, state](int id) {
-        showChessComboOverview(content, state ? *state : ChessSessionState{}, id);
+    item.comboSource = [&content, state]
+    {
+        return ChessComboBrowseData{ &content, state };
     };
     ChessOverviewColumn members{.width = 256};
     members.rows.push_back({"成員 · 出戰標記 ✓", gold, true});
@@ -184,17 +188,17 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
     return item;
 }
 
-void runComboOverview(std::vector<ChessSelectionItem> items, int selected, const std::string& title)
+[[nodiscard]] UiTask<void> runComboOverview(UiFlow& ui, std::vector<ChessSelectionItem> items, int selected, const std::string& title)
 {
     auto screen = std::make_shared<ChessSelectionScreen>(title, std::move(items));
     screen->setOverviewMode();
     screen->setBrowseOnly(true);
     screen->setSelectedItem(selected);
-    screen->run();
+    co_await runChessSelection(ui, screen);
 }
 }
 
-void showChessComboOverview(const ChessGameContent& content, const ChessSessionState& state, int comboId)
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId)
 {
     std::vector<ChessSelectionItem> items;
     std::vector<int> deployedRoles;
@@ -213,11 +217,11 @@ void showChessComboOverview(const ChessGameContent& content, const ChessSessionS
         auto item = comboOverviewItem(content, metadata, deployedRoles, bonusNote, &state);
         items.push_back(std::move(item));
     }
-    runComboOverview(std::move(items), selected, "羈絆一覽");
+    co_await runComboOverview(ui, std::move(items), selected, "羈絆一覽");
 }
 
-void showChessComboOverview(const ChessGameContent& content, std::span<const ChessComboMetadata> combos,
-    std::span<const int> deployedRoles, int comboId, const std::string& title)
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, std::span<const ChessComboMetadata> combos,
+                                                  std::span<const int> deployedRoles, int comboId, const std::string& title)
 {
     std::vector<ChessSelectionItem> items;
     int selected{};
@@ -227,7 +231,7 @@ void showChessComboOverview(const ChessGameContent& content, std::span<const Che
         auto item = comboOverviewItem(content, combo, deployedRoles);
         items.push_back(std::move(item));
     }
-    runComboOverview(std::move(items), selected, title);
+    co_await runComboOverview(ui, std::move(items), selected, title);
 }
 
 void playChessUpgradeSound()

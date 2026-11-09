@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 
 #include "ChessBalance.h"
 
@@ -22,11 +23,11 @@ public:
     explicit ChessMod(ChessGameSession& session);
     ~ChessMod();
 
-    bool onSubSceneEntrance(int submapId);
-    bool interceptEvent(int submapId, int eventId);
+    [[nodiscard]] UiTask<bool> onSubSceneEntrance(UiFlow& ui, int submapId);
+    [[nodiscard]] UiTask<bool> interceptEvent(UiFlow& ui, int submapId, int eventId);
     bool blockExit(int submapId) const;
-    void showContextMenu();
-    void showSystemMenu();
+    [[nodiscard]] UiTask<void> showContextMenu(UiFlow& ui);
+    [[nodiscard]] UiTask<void> showSystemMenu(UiFlow& ui);
 
 private:
     ChessGameSession& session_;

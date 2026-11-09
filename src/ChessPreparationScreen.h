@@ -1,4 +1,6 @@
 #pragma once
+#include "UiOutput.h"
+#include <variant>
 
 #include "ChessContextMenu.h"
 #include "ChessCharacterPresentation.h"
@@ -6,7 +8,7 @@
 #include "ChessPreparationModel.h"
 #include "ChessScreenLayout.h"
 #include "ChessUiCommon.h"
-#include "RunNode.h"
+#include "Widget.h"
 
 #include <functional>
 #include <string>
@@ -16,25 +18,48 @@ namespace KysChess
 
 struct ChessCharacterEntry;
 
-struct ChessPreparationCallbacks
+struct PreparationAction
 {
-    std::function<ChessActionResult(const ChessAction&)> submit;
+    ChessAction action;
+    std::string message;
 };
+struct PreparationCombo
+{
+    int comboId = -1;
+};
+struct PreparationTraining
+{
+    int instanceId{ };
+};
+struct PreparationClose
+{
+};
+using PreparationCommand = std::variant<PreparationAction, PreparationCombo,
+                                        PreparationTraining, ChessContextMenuAction, PreparationClose>;
 
-class ChessPreparationScreen : public RunNode
+class ChessPreparationScreen : public Widget
 {
 public:
-    ChessPreparationScreen(ChessGameSession& session, ChessPreparationCallbacks callbacks);
-    std::optional<ChessContextMenuAction> takeCommand();
-    void onEntrance() override;
+    explicit ChessPreparationScreen(const ChessGameSession& session);
+    UiOutput<PreparationCommand>& commands()
+    {
+        return commands_;
+    }
+    void prepare();
+    void refresh()
+    {
+        rebuild();
+    }
+    void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
+
     void draw() override;
     void drawTopmostOverlay() override;
-    void dealEvent(EngineEvent& event) override;
+    void onEvent(EngineEvent& event) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onPointerInputReset() override;
-    void onPressedOK() override;
-    void onPressedCancel() override;
-    void onPressedContextMenu() override;
+    bool onConfirm() override;
+    bool onCancel() override;
+    bool onContextMenu() override;
     uint64_t controlLayoutRevision() const override { return layoutRevision_; }
 
 private:
@@ -56,9 +81,9 @@ private:
         std::vector<PanelTextSourceRow> tooltipRows;
         std::string confirmationLabel;
     };
-    ChessGameSession& session_;
-    ChessPreparationCallbacks callbacks_;
-    std::optional<ChessContextMenuAction> pendingCommand_;
+    const ChessGameSession& session_;
+    UiOutput<PreparationCommand> commands_;
+    std::optional<std::pair<std::string, PanelFrame>> purchaseOrigin_;
     ChessGameplayObservation observation_;
     ChessPreparationSelection selection_;
     ChessCharacterInspectorState characterInspector_;
@@ -145,12 +170,11 @@ private:
     void selectPiece(int id);
     void selectShop(int slot);
     void open(ChessContextMenuAction command);
-    ChessActionResult submit(const ChessAction& action, const std::string& message);
+    void requestAction(ChessAction action, std::string message);
     void buy(int slot);
     void pickEquipment(int type);
     void ban(int roleId);
     void deploy();
-    void chooseLateBloomer(int instanceId);
     void activate(std::string key, bool touch = false);
     int hit(SDL_FPoint point) const;
     int focusIndex() const;

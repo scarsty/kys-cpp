@@ -1,7 +1,8 @@
 #pragma once
+#include "UiFlow.h"
 
-class Console 
+class Console
 {
 public:
-    Console();
+    [[nodiscard]] UiTask<void> run(UiFlow& ui);
 };

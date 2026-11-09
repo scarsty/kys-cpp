@@ -1,8 +1,10 @@
+#include "UiFlow.h"
 #include "ExternalJsonFileTransfer.h"
 
 #include "Engine.h"
 #include "Font.h"
-#include "RunNode.h"
+#include "Widget.h"
+#include "UiLoop.h"
 
 #include <SDL3/SDL.h>
 
@@ -20,8 +22,6 @@ namespace
 {
 
 #ifdef __EMSCRIPTEN__
-
-constexpr int kDialogPollMs = 16;
 
 void openWebDialog(
     const std::string& title,
@@ -72,19 +72,26 @@ void closeWebDialog()
     });
 }
 
-ExternalJsonTransferResult runWebDialog(
-    std::string title,
-    std::string text,
-    bool importMode,
-    std::string filename)
+UiTask<ExternalJsonTransferResult> runWebDialog(UiFlow& ui,
+                                                std::string title,
+                                                std::string text,
+                                                bool importMode,
+                                                std::string filename)
 {
+    Widget blocker;
+    auto screen = ui.show(blocker);
+    auto inputBlock = screen.blockInput();
     openWebDialog(title, text, importMode, filename);
+    UiScopeExit close([]
+                      {
+                          closeWebDialog();
+                      });
     for (;;)
     {
         const int state = pollWebDialog();
         if (state == 0)
         {
-            emscripten_sleep(kDialogPollMs);
+            co_await ui.nextFrame();
             continue;
         }
         if (state == 1)
@@ -92,11 +99,9 @@ ExternalJsonTransferResult runWebDialog(
             ExternalJsonTransferResult result;
             result.status = ExternalJsonTransferStatus::Completed;
             result.text = takeWebDialogText();
-            closeWebDialog();
-            return result;
+            co_return result;
         }
-        closeWebDialog();
-        return {};
+        co_return ExternalJsonTransferResult{ };
     }
 }
 
@@ -191,7 +196,7 @@ void SDLCALL nativeDialogCallback(
     finishNativeDialog(context->state, std::move(result));
 }
 
-class NativeDialogWaitNode : public RunNode
+class NativeDialogWaitNode : public Widget
 {
 public:
     NativeDialogWaitNode(
@@ -225,27 +230,21 @@ public:
         Font::getInstance()->drawWithBoxCentered("等待系統檔案選擇器...", 24, height / 2 + 8);
     }
 
-    void backRun() override
+    bool onCancel() override
     {
-        std::scoped_lock lock(state_->mutex);
-        if (state_->finished)
-        {
-            setExit(true);
-        }
+        return true;
     }
-
-    void onPressedCancel() override {}
 
 private:
     std::shared_ptr<NativeDialogState> state_;
     std::string title_;
 };
 
-ExternalJsonTransferResult runNativeDialog(
-    std::string title,
-    std::string filename,
-    std::string text,
-    bool importMode)
+[[nodiscard]] UiTask<ExternalJsonTransferResult> runNativeDialog(UiFlow& ui,
+                                                                 std::string title,
+                                                                 std::string filename,
+                                                                 std::string text,
+                                                                 bool importMode)
 {
     auto state = std::make_shared<NativeDialogState>();
     auto* context = new NativeDialogContext{
@@ -279,40 +278,52 @@ ExternalJsonTransferResult runNativeDialog(
     }
 
     auto wait = std::make_shared<NativeDialogWaitNode>(state, std::move(title));
-    wait->run();
+    auto screen = ui.show(wait);
+    auto inputBlock = screen.blockInput();
+    for (;;)
+    {
+        {
+            std::scoped_lock lock(state->mutex);
+            if (state->finished)
+            {
+                break;
+            }
+        }
+        co_await ui.nextFrame();
+    }
     std::scoped_lock lock(state->mutex);
-    return std::move(state->result);
+    co_return std::move(state->result);
 }
 
 #endif
 
 }
 
-ExternalJsonTransferResult ExternalJsonFileTransfer::importJson(std::string_view title)
+UiTask<ExternalJsonTransferResult> ExternalJsonFileTransfer::importJson(UiFlow& ui, std::string_view title)
 {
 #ifdef __EMSCRIPTEN__
-    return runWebDialog(std::string(title), {}, true, {});
+    co_return co_await runWebDialog(ui, std::string(title), { }, true, { });
 #else
-    return runNativeDialog(std::string(title), {}, {}, true);
+    co_return co_await runNativeDialog(ui, std::string(title), { }, { }, true);
 #endif
 }
 
-ExternalJsonTransferResult ExternalJsonFileTransfer::exportJson(
-    std::string_view title,
-    std::string_view suggestedFilename,
-    std::string_view text)
+UiTask<ExternalJsonTransferResult> ExternalJsonFileTransfer::exportJson(UiFlow& ui,
+                                                                        std::string_view title,
+                                                                        std::string_view suggestedFilename,
+                                                                        std::string_view text)
 {
 #ifdef __EMSCRIPTEN__
-    return runWebDialog(
-        std::string(title),
-        std::string(text),
-        false,
-        std::string(suggestedFilename));
+    co_return co_await runWebDialog(ui,
+                                    std::string(title),
+                                    std::string(text),
+                                    false,
+                                    std::string(suggestedFilename));
 #else
-    return runNativeDialog(
-        std::string(title),
-        std::string(suggestedFilename),
-        std::string(text),
-        false);
+    co_return co_await runNativeDialog(ui,
+                                       std::string(title),
+                                       std::string(suggestedFilename),
+                                       std::string(text),
+                                       false);
 #endif
 }

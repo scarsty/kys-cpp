@@ -1,4 +1,6 @@
 ﻿#pragma once
+#include "UiFlow.h"
+#include "UiLua.h"
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 // WASM/Android stub: no Lua scripting
 #include <string>
@@ -15,8 +17,14 @@ public:
         return &s;
     }
 
-    int runScript(const std::string& filename) { return 0; }
-    int runScriptString(const std::string& content) { return 0; }
+    [[nodiscard]] UiTask<int> runScript(UiFlow& ui, std::string filename)
+    {
+        co_return 0;
+    }
+    [[nodiscard]] UiTask<int> runScriptString(UiFlow& ui, std::string content)
+    {
+        co_return 0;
+    }
     int registerEventFunctions() { return 0; }
 };
 #else // !__EMSCRIPTEN__ && !__ANDROID__
@@ -44,32 +52,54 @@ public:
         return &s;
     }
 
-    int runScript(const std::string& filename);
+    [[nodiscard]] UiTask<int> runScript(UiFlow& ui, std::string filename);
 
-    int runScriptString(const std::string& content);
+    [[nodiscard]] UiTask<int> runScriptString(UiFlow& ui, std::string content);
 
     int registerEventFunctions();
 
     template <typename F, typename C, std::size_t... I, std::size_t N>
-    static auto runner_impl(F f, C* c, const std::array<int, N>& e, std::index_sequence<I...>)
+    static auto runner_impl(UiFlow& ui, F f, C* c, const std::array<int, N>& e, std::index_sequence<I...>)
     {
-        return (c->*f)(e[I]...);
+        return invokeUiInstruction(ui, f, c, e[I]...);
     }
 
     template <typename F, typename C, std::size_t N>
-        requires check_return_type<F, C, void>::value
-    static int runner(F f, C* c, const std::array<int, N>& e, lua_State* L)
+    [[nodiscard]] static UiTask<int> awaitInstruction(UiFlow& ui, F f, C* c, std::array<int, N> args, lua_State* L)
     {
-        runner_impl(f, c, e, std::make_index_sequence<arg_counter<F, C>::value>{});
-        return 0;
+        using Result = decltype(runner_impl(ui, f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{ }));
+        if constexpr (std::is_same_v<Result, UiTask<bool>>)
+        {
+            lua_pushboolean(L, co_await runner_impl(ui, f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{ }));
+            co_return 1;
+        }
+        else
+        {
+            co_await runner_impl(ui, f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{ });
+            co_return 0;
+        }
     }
 
     template <typename F, typename C, std::size_t N>
-        requires check_return_type<F, C, bool>::value
-    static int runner(F f, C* c, const std::array<int, N>& e, lua_State* L)
+    static int runner(F f, C* c, const std::array<int, N>& args, lua_State* L)
     {
-        lua_pushboolean(L, runner_impl(f, c, e, std::make_index_sequence<arg_counter<F, C>::value>{}));
-        return 1;
+        auto& ui = UiLua::flow(L);
+        using Result = decltype(runner_impl(ui, f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{ }));
+        if constexpr (std::is_same_v<Result, void>)
+        {
+            runner_impl(ui, f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{ });
+            return 0;
+        }
+        else if constexpr (std::is_same_v<Result, bool>)
+        {
+            lua_pushboolean(L, runner_impl(ui, f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{ }));
+            return 1;
+        }
+        else
+        {
+            UiLua::queue(L, awaitInstruction(ui, f, c, args, L));
+            return UiLua::yield(L);
+        }
     }
 };
-#endif // !__EMSCRIPTEN__
+#endif

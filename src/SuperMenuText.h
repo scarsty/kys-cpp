@@ -1,9 +1,11 @@
 #pragma once
+#include "UiFlow.h"
+#include "UiCommand.h"
 #include "Button.h"
 #include "DrawableOnCall.h"
 #include "InputBox.h"
 #include "Menu.h"
-#include "RunNode.h"
+#include "Widget.h"
 
 #include <unordered_map>
 #include <unordered_set>
@@ -33,17 +35,78 @@ constexpr SuperMenuTapAction superMenuTapAction(bool doubleTapMode, int item, in
         : SuperMenuTapAction::Commit;
 }
 
-class SuperMenuText : public RunNode
+class SuperMenuText : public Widget
 {
 public:
+    UiOutput<UiCommand>& commands()
+    {
+        return commands_;
+    }
+
+private:
+    UiOutput<UiCommand> commands_;
+
+public:
+    using Decision = int;
+    UiOutput<Decision>& decisions()
+    {
+        return decisions_;
+    }
+    void onPresentation() override
+    {
+        completed_ = false;
+        result_ = -1;
+    }
+    int getResult() const
+    {
+        return result_;
+    }
+    void completeWithResult(int value)
+    {
+        result_ = value;
+        setComplete(true);
+    }
+    void setComplete(bool complete)
+    {
+        completed_ = complete;
+        if (complete)
+        {
+            decisions_.publish(result_);
+        }
+    }
+    bool isComplete() const
+    {
+        return completed_;
+    }
+
+protected:
+    UiOutput<Decision> decisions_;
+    int result_ = -1;
+    bool completed_{ };
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
+    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+
+public:
+    void onEvent(EngineEvent& event) override;
+    void onTextEdited() override;
+
+public:
+    Widget* textInputTarget() override
+    {
+        return inputBox_.get();
+    }
     SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage);
     SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage, SuperMenuTextExtraOptions extraOpts);
 
     virtual ~SuperMenuText() = default;
-    void dealEvent(EngineEvent& e) override;
+
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    void onPressedOK() override;
-    void onPressedCancel() override;
+    bool onConfirm() override;
+    bool onCancel() override;
     virtual void setInputPosition(int x, int y);
     void addDrawableOnCall(std::shared_ptr<DrawableOnCall> doc);
     void setMatchFunction(std::function<bool(const std::string&, const std::string&)> match);
@@ -76,13 +139,6 @@ public:
 
     void setSelectedItem(int index);
     void setDoubleTapMode(bool v) { doubleTapMode_ = v; }
-    void setExitConfirmation(std::function<bool()> confirmation)
-    {
-        exitConfirmation_ = std::move(confirmation);
-    }
-
-    void onEntrance() override;
-    void onExit() override;
 
 protected:
     void setConfirmation(bool confirmation) { extraOpts_.confirmation_ = confirmation; }
@@ -95,8 +151,8 @@ private:
     void updateNavigationButtons();
     void setActiveItems(const std::vector<int>& itemIndices, bool forceFirstActive);
     void applyCurrentPage(bool forceFirstActive);
-    void consumeSelectionResult();
-    bool confirmSelection(int selectionIdx);
+    [[nodiscard]] UiTask<void> consumeSelectionResult(UiFlow& ui, int itemIdx);
+    [[nodiscard]] UiTask<bool> confirmSelection(UiFlow& ui, int selectionIdx);
 
     std::shared_ptr<InputBox> inputBox_;    // Only present if needed, always added as child if present
     std::shared_ptr<TextBox> titleBox_;
@@ -115,7 +171,6 @@ private:
     std::vector<int> searchResultIndices_;
     std::vector<std::shared_ptr<DrawableOnCall>> drawableDocs_;
     std::function<bool(const std::string&, const std::string&)> matchFunction_;
-    std::function<bool()> exitConfirmation_;
     bool showNavButtons_ = true;
     bool inputPosSet_ = false;
     int inputX_ = 0, inputY_ = 0;

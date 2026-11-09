@@ -3,16 +3,10 @@
   "version-string": "0.1.0",
   "builtin-baseline": "d90a9b159c08169f39adcd1b0f1ac0ca12c4b96c",
   "dependencies": [
+    "asio",
     "sdl3",
     "glaze",
     "picosha2",
-    {
-      "name": "imgui",
-      "features": [
-        "sdl3-binding",
-        "sdl3-renderer-binding"
-      ]
-    },
     "sqlite3",
     "unordered-dense",
     "yaml-cpp",

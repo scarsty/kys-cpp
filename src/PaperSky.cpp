@@ -2,7 +2,7 @@
 
 #include "GameUtil.h"
 #include "Random.h"
-#include "RunNode.h"
+#include "Widget.h"
 #include "TextureManager.h"
 
 #include <algorithm>
@@ -318,7 +318,7 @@ void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportH
 
     const float focal = viewportHeight * 0.5f / std::tan(CameraFov * Pi / 180.0f * 0.5f);
     const float margin = horizontalFov * 0.55f;
-    const float time = static_cast<float>(RunNode::getShowTimes()) / 60.0f;
+    const float time = static_cast<float>(Widget::getShowTimes()) / 60.0f;
     auto textureManager = TextureManager::getInstance();
 
     for (const auto& cloud : clouds_)

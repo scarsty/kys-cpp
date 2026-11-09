@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "TitleScene.h"
 #include "Audio.h"
 #include "BattleScene.h"
@@ -19,7 +20,7 @@
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "ChessTalentUi.h"
-#include "ChessSelectionScreen.h"
+#include "ChessSelectionFlow.h"
 #include "ChessScreenLayout.h"
 #include "Video.h"
 #include "Weather.h"
@@ -29,7 +30,7 @@
 #include "ChessModHook.h"
 #include "TextureManager.h"
 #include "filefunc.h"
-#include "ImGuiLayer.h"
+#include "ChangelogView.h"
 #include "strfunc.h"
 
 #include <algorithm>
@@ -154,18 +155,6 @@ std::shared_ptr<DrawableOnCall> makeModalBackdrop()
     });
 }
 
-class ChangelogWindowWaitNode : public RunNode
-{
-public:
-    void backRun() override
-    {
-        if (!Engine::getInstance()->isChangelogWindowOpen())
-        {
-            exitWithResult(0);
-        }
-    }
-};
-
 ChangelogData loadChangelogData()
 {
     ChangelogData data;
@@ -251,30 +240,33 @@ ChangelogData loadChangelogData()
     return data;
 }
 
-int runModalNode(const std::shared_ptr<RunNode>& node, const std::shared_ptr<TextBox>& label = nullptr,
-    const std::vector<std::shared_ptr<RunNode>>& overlays = {})
+template <class View>
+[[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, const std::shared_ptr<View>& node, const std::shared_ptr<TextBox>& label = nullptr,
+                                       const std::vector<std::shared_ptr<Widget>>& overlays = { })
 {
     auto bg = makeModalBackdrop();
-    RunNode::addIntoDrawTop(bg);
+    auto backdrop = ui.layer(bg);
+    std::vector<std::unique_ptr<UiPresentation>> decorations;
     if (label)
     {
-        RunNode::addIntoDrawTop(label);
+        decorations.push_back(std::make_unique<UiPresentation>(ui.layer(label)));
     }
     for (const auto& overlay : overlays)
+        decorations.push_back(std::make_unique<UiPresentation>(ui.layer(overlay)));
+    int result{ };
+    if constexpr (std::is_same_v<View, KysChess::ChessSelectionScreen>)
     {
-        RunNode::addIntoDrawTop(overlay);
+        result = co_await KysChess::runChessSelection(ui, node);
     }
-    int result = node->run();
-    for (auto it = overlays.rbegin(); it != overlays.rend(); ++it)
+    else if constexpr (std::is_same_v<View, RandomRole>)
     {
-        RunNode::removeFromDraw(*it);
+        result = co_await ui.choose(node);
     }
-    if (label)
+    else
     {
-        RunNode::removeFromDraw(label);
+        result = co_await node->run(ui);
     }
-    RunNode::removeFromDraw(bg);
-    return result;
+    co_return result;
 }
 
 struct ScopedTitleArtHide
@@ -293,10 +285,10 @@ struct ScopedTitleArtHide
     }
 };
 
-void showMessageBox(const std::string& title, const std::string& message, SDL_MessageBoxFlags flags = SDL_MESSAGEBOX_INFORMATION)
+[[nodiscard]] UiTask<void> showMessageBox(UiFlow& ui, const std::string& title, const std::string& message, SDL_MessageBoxFlags flags = SDL_MESSAGEBOX_INFORMATION)
 {
     (void)flags;
-    KysChess::showChessMessage(title + "\n\n" + message);
+    co_await KysChess::showChessMessage(ui, title + "\n\n" + message);
 }
 
 std::string getSlotTitle(int slot)
@@ -385,7 +377,7 @@ TitleScene::TitleScene()
     k = 1;
     //Event::getInstance()->tryBattle(k, 0);
 
-    //auto  p=std::make_shared<RunNodeFromJson>("../game/Scene.json");
+    //auto  p=std::make_shared<WidgetFromJson>("../game/Scene.json");
     //addChild(p);
 }
 
@@ -426,43 +418,164 @@ void TitleScene::draw()
 #endif
 }
 
-void TitleScene::dealEvent(EngineEvent& e)
+UiTask<void> TitleScene::runExternalSaveFlow(UiFlow& ui)
 {
-    int r = menu_->run();
+    ScopedTitleArtHide hideTitleArt(hide_title_art_for_external_save_);
+    const int slot = co_await promptExternalSaveSlot(ui);
+    if (slot < 0)
+    {
+        co_return;
+    }
+
+    const int action = co_await promptExternalSaveAction(ui, slot);
+    if (action == 0)
+    {
+        co_await exportExternalSaveSlot(ui, slot);
+    }
+    else if (action == 1)
+    {
+        co_await importExternalSaveSlot(ui, slot);
+    }
+}
+
+UiTask<int> TitleScene::promptExternalSaveSlot(UiFlow& ui)
+{
+    const int result = co_await KysChess::runChessChoiceMenu(ui, "選擇要處理的存檔", { getSlotSummary(1), getSlotSummary(2), getSlotSummary(3), getSlotSummary(static_cast<int>(UISave::Slot::Auto)) });
+    switch (result)
+    {
+    case 0:
+        co_return 1;
+    case 1:
+        co_return 2;
+    case 2:
+        co_return 3;
+    case 3:
+        co_return static_cast<int>(UISave::Slot::Auto);
+    default:
+        co_return -1;
+    }
+}
+
+UiTask<int> TitleScene::promptExternalSaveAction(UiFlow& ui, int slot)
+{
+    const int result = co_await KysChess::runChessChoiceMenu(ui, std::format("{} 外部存檔", getSlotTitle(slot)),
+                                                             { "匯出完整存檔 JSON", "匯入存檔／對戰 JSON", "取消" });
+    if (result == 2)
+    {
+        co_return -1;
+    }
+    co_return result;
+}
+
+UiTask<void> TitleScene::exportExternalSaveSlot(UiFlow& ui, int slot)
+{
+    std::string payload;
+    if (!Save::getInstance()->exportSlotJson(slot, payload))
+    {
+        co_await showMessageBox(ui, "外部存檔", std::format("{} 目前沒有可匯出的 JSON 存檔。", getSlotTitle(slot)), SDL_MESSAGEBOX_WARNING);
+        co_return;
+    }
+
+    const auto result = co_await ExternalJsonFileTransfer::exportJson(ui,
+                                                                      std::format("{} 匯出 JSON", getSlotTitle(slot)),
+                                                                      std::format("kys-save-{}.json", slot),
+                                                                      payload);
+    if (result.status == ExternalJsonTransferStatus::Error)
+    {
+        co_await showMessageBox(ui,
+                                "外部存檔",
+                                std::format("{} 匯出失敗。\n{}", getSlotTitle(slot), result.error),
+                                SDL_MESSAGEBOX_ERROR);
+    }
+}
+
+UiTask<void> TitleScene::importExternalSaveSlot(UiFlow& ui, int slot)
+{
+    auto transfer = co_await ExternalJsonFileTransfer::importJson(ui,
+                                                                  std::format("{} 匯入 JSON", getSlotTitle(slot)));
+    if (transfer.status == ExternalJsonTransferStatus::Cancelled)
+    {
+        co_return;
+    }
+    if (transfer.status == ExternalJsonTransferStatus::Error)
+    {
+        co_await showMessageBox(ui,
+                                "外部存檔",
+                                std::format("{} 匯入失敗。\n{}", getSlotTitle(slot), transfer.error),
+                                SDL_MESSAGEBOX_ERROR);
+        co_return;
+    }
+
+    if (!Save::getInstance()->importSlotJson(slot, transfer.text))
+    {
+        co_await showMessageBox(ui,
+                                "外部存檔",
+                                std::format(
+                                    "{} 匯入失敗，請確認內容是完整存檔或離線對戰 JSON。",
+                                    getSlotTitle(slot)),
+                                SDL_MESSAGEBOX_ERROR);
+        co_return;
+    }
+    menu_load_->refreshEntries();
+}
+
+namespace
+{
+UiTask<void> playGame(UiFlow& ui)
+{
+    auto world = MainScene::getInstance();
+    UiFlow::GameContext game{ *world };
+    auto gameUi = ui.gameFlow(game);
+    co_await gameUi.runGame(world->run(gameUi));
+}
+}    //namespace
+
+UiTask<void> TitleScene::act(UiFlow& ui, int r)
+{
+    auto& view = *this;
     if (r == 0)
     {
         // Difficulty selection before entering the game
-        ScopedTitleArtHide hideTitleArt(hide_title_art_for_external_save_);
+        ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
         auto diffMenu = std::make_shared<KysChess::ChessSelectionScreen>("選擇難度", std::vector<KysChess::ChessSelectionItem>{
-            {.title = "簡單", .subtitle = "初入江湖", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book), .accent = KysChess::ChessUiStyle::positive, .summary = "固定棋池，熟悉招募與羈絆"},
-            {.title = "標準", .subtitle = "行走江湖", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation), .summary = "透過禁棋調整棋池，打造自己的陣容"},
-            {.title = "困難", .subtitle = "問鼎武林", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain), .accent = KysChess::ChessUiStyle::negative, .summary = "更長的征途，更緊湊的金幣預算"},
-        });
+                                                                                         { .title = "簡單", .subtitle = "初入江湖", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book), .accent = KysChess::ChessUiStyle::positive, .summary = "固定棋池，熟悉招募與羈絆" },
+                                                                                         { .title = "標準", .subtitle = "行走江湖", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation), .summary = "透過禁棋調整棋池，打造自己的陣容" },
+                                                                                         { .title = "困難", .subtitle = "問鼎武林", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain), .accent = KysChess::ChessUiStyle::negative, .summary = "更長的征途，更緊湊的金幣預算" },
+                                                                                     });
         diffMenu->setActionLabel("下一步");
         diffMenu->setShortChoiceMode();
-        KysChess::Difficulty difficulty{};
-        KysChess::ChessTalentId talent{};
+        KysChess::Difficulty difficulty{ };
+        KysChess::ChessTalentId talent{ };
         for (;;)
         {
-            const int diff = runModalNode(diffMenu);
-            if (diff < 0) return;
+            const int diff = co_await runModalNode(ui, diffMenu);
+            if (diff < 0)
+            {
+                co_return;
+            }
             difficulty = static_cast<KysChess::Difficulty>(diff);
             std::shared_ptr<const KysChess::ChessGameContent> content;
-            ScenePreloader::showPromptAndPreload("正在載入棋手天賦…", [&] {
+            {
+                auto loading = co_await ScenePreloader::showLoading(ui, "正在載入棋手天賦…");
                 content = KysChess::ChessApplicationSessionHost::instance().contentFor(difficulty);
                 for (const auto id : content->balance().availableTalents)
+                {
                     TextureManager::getInstance()->getTexture("chess-talents", static_cast<int>(id))->load();
-            });
+                }
+            }
             const auto& balance = content->balance();
             talent = balance.defaultTalent;
-            if (balance.availableTalents.size() == 1) break;
+            if (balance.availableTalents.size() == 1)
+            {
+                break;
+            }
             std::vector<KysChess::ChessSelectionItem> talents;
             for (const auto id : balance.availableTalents)
             {
                 const auto presentation = KysChess::buildChessTalentPresentation(balance, id);
                 KysChess::ChessSelectionItem card{
                     .title = KysChess::chessTalentName(id),
-                    .image = {"chess-talents", static_cast<int>(id)},
+                    .image = { "chess-talents", static_cast<int>(id) },
                     .talent = presentation,
                 };
                 talents.push_back(std::move(card));
@@ -471,172 +584,72 @@ void TitleScene::dealEvent(EngineEvent& e)
             talentMenu->setActionLabel("開始棋局");
             talentMenu->setTalentMode();
             talentMenu->setSelectedItem(static_cast<int>(std::ranges::find(balance.availableTalents, talent) - balance.availableTalents.begin()));
-            const int selected = runModalNode(talentMenu);
-            if (selected < 0) continue;
+            const int selected = co_await runModalNode(ui, talentMenu);
+            if (selected < 0)
+            {
+                continue;
+            }
             talent = balance.availableTalents[selected];
             break;
         }
 
         Engine::getInstance()->gameControllerRumble(50, 50, 500);
-        bool prepared{};
-        ScenePreloader::showPromptAndPreload("正在建立棋局與載入場景…", [&] {
+        bool prepared{ };
+        {
+            auto loading = co_await ScenePreloader::showLoading(ui, "正在建立棋局與載入場景…");
             prepared = Save::getInstance()->prepareChessMode();
-            if (!prepared) return;
-            MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
-            MainScene::getInstance()->setTowards(1);
-            int s{}, x{}, y{}, ev = -1;
-            KysChess::ChessModHook::overrideNewGame(s, x, y, ev, difficulty, talent);
-            MainScene::getInstance()->forceEnterSubScene(s, x, y, ev);
-            ScenePreloader::preloadSubSceneAssets(53);
-        });
+            if (prepared)
+            {
+                MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
+                MainScene::getInstance()->setTowards(1);
+                int s{ }, x{ }, y{ }, ev = -1;
+                KysChess::ChessModHook::overrideNewGame(s, x, y, ev, difficulty, talent);
+                MainScene::getInstance()->forceEnterSubScene(s, x, y, ev);
+                ScenePreloader::preloadSubSceneAssets(53);
+            }
+        }
         if (!prepared)
         {
-            showMessageBox("錯誤", "初始化棋局資料失敗");
-            return;
+            co_await showMessageBox(ui, "錯誤", "初始化棋局資料失敗");
+            co_return;
         }
-        MainScene::getInstance()->run();
+        co_await playGame(ui);
     }
     if (r == 1)
     {
-        if (runModalNode(menu_load_) >= 0)
+        if (co_await runModalNode(ui, view.menu_load_) >= 0)
         {
             //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
-            //Script::getInstance()->runScript(GameUtil::PATH()+"script/0.lua");
-            MainScene::getInstance()->run();
+            //Script::getInstance()->runScript(ui, GameUtil::PATH()+"script/0.lua");
+            co_await playGame(ui);
         }
     }
     if (r == 2)
     {
-        runExternalSaveFlow();
+        co_await view.runExternalSaveFlow(ui);
     }
     if (r == 3)
     {
-        Engine::getInstance()->showChangelogWindow(loadChangelogData());
-        auto waitNode = std::make_shared<ChangelogWindowWaitNode>();
-        waitNode->run();
+        ChangelogView changelog(loadChangelogData());
+        co_await ui.choose(changelog);
     }
     if (r == 4)
     {
-        setExit(true);
-        exit(0);    //强制退出，否则在Android下可能退不完全
+        ui.requestShutdown();
+        co_return;    // 由應用程式邊界統一關閉工作階段。
+        // exit(0);    //强制退出，否则在Android下可能退不完全
     }
 }
 
-void TitleScene::runExternalSaveFlow()
+UiTask<int> TitleScene::run(UiFlow& ui)
 {
-    hide_title_art_for_external_save_ = true;
-    const int slot = promptExternalSaveSlot();
-    if (slot < 0)
-    {
-        hide_title_art_for_external_save_ = false;
-        return;
-    }
-
-    const int action = promptExternalSaveAction(slot);
-    if (action == 0)
-    {
-        exportExternalSaveSlot(slot);
-    }
-    else if (action == 1)
-    {
-        importExternalSaveSlot(slot);
-    }
-    hide_title_art_for_external_save_ = false;
-}
-
-int TitleScene::promptExternalSaveSlot()
-{
-    const int result = KysChess::runChessChoiceMenu("選擇要處理的存檔", {
-        getSlotSummary(1),
-        getSlotSummary(2),
-        getSlotSummary(3),
-        getSlotSummary(static_cast<int>(UISave::Slot::Auto))
-    });
-    switch (result)
-    {
-    case 0:
-        return 1;
-    case 1:
-        return 2;
-    case 2:
-        return 3;
-    case 3:
-        return static_cast<int>(UISave::Slot::Auto);
-    default:
-        return -1;
-    }
-}
-
-int TitleScene::promptExternalSaveAction(int slot)
-{
-    const int result = KysChess::runChessChoiceMenu(std::format("{} 外部存檔", getSlotTitle(slot)),
-        {"匯出完整存檔 JSON", "匯入存檔／對戰 JSON", "取消"});
-    if (result == 2)
-    {
-        return -1;
-    }
-    return result;
-}
-
-void TitleScene::exportExternalSaveSlot(int slot)
-{
-    std::string payload;
-    if (!Save::getInstance()->exportSlotJson(slot, payload))
-    {
-        showMessageBox("外部存檔", std::format("{} 目前沒有可匯出的 JSON 存檔。", getSlotTitle(slot)), SDL_MESSAGEBOX_WARNING);
-        return;
-    }
-
-    const auto result = ExternalJsonFileTransfer::exportJson(
-        std::format("{} 匯出 JSON", getSlotTitle(slot)),
-        std::format("kys-save-{}.json", slot),
-        payload);
-    if (result.status == ExternalJsonTransferStatus::Error)
-    {
-        showMessageBox(
-            "外部存檔",
-            std::format("{} 匯出失敗。\n{}", getSlotTitle(slot), result.error),
-            SDL_MESSAGEBOX_ERROR);
-    }
-}
-
-void TitleScene::importExternalSaveSlot(int slot)
-{
-    auto transfer = ExternalJsonFileTransfer::importJson(
-        std::format("{} 匯入 JSON", getSlotTitle(slot)));
-    if (transfer.status == ExternalJsonTransferStatus::Cancelled)
-    {
-        return;
-    }
-    if (transfer.status == ExternalJsonTransferStatus::Error)
-    {
-        showMessageBox(
-            "外部存檔",
-            std::format("{} 匯入失敗。\n{}", getSlotTitle(slot), transfer.error),
-            SDL_MESSAGEBOX_ERROR);
-        return;
-    }
-
-    if (!Save::getInstance()->importSlotJson(slot, transfer.text))
-    {
-        showMessageBox(
-            "外部存檔",
-            std::format(
-                "{} 匯入失敗，請確認內容是完整存檔或離線對戰 JSON。",
-                getSlotTitle(slot)),
-            SDL_MESSAGEBOX_ERROR);
-        return;
-    }
-    menu_load_->refreshEntries();
-}
-
-void TitleScene::onEntrance()
-{
+    auto& view = *this;
+    auto presentation = ui.show(view);
 #ifdef __EMSCRIPTEN__
     // 字型已可用，讓不依賴圖片的載入介面接手開機遮罩。
-    if (!overlay_dismissed_)
+    if (!view.overlay_dismissed_)
     {
-        overlay_dismissed_ = true;
+        view.overlay_dismissed_ = true;
         notify_fonts_loaded();
     }
 #endif
@@ -644,7 +657,7 @@ void TitleScene::onEntrance()
     uiLoads.addTextureGroup("操作圖示", "chess-preparation");
     uiLoads.addTextureGroup("羈絆圖示", "chess-synergies");
     uiLoads.addTextureGroup("狀態圖示", "chess-status");
-    ScenePreloader::showPromptAndPreload("正在載入介面…", std::move(uiLoads));
+    co_await ScenePreloader::showPromptAndPreload(ui, "正在載入介面…", std::move(uiLoads));
 
     Video v(Engine::getInstance()->getWindow());
     v.playVideo(GameUtil::PATH() + "movie/1.mp4");
@@ -654,16 +667,21 @@ void TitleScene::onEntrance()
     bool hasAutoSave = Save::getInstance()->checkSaveFileExist(static_cast<int>(UISave::Slot::Auto));
     if (hasAutoSave)
     {
-        const int r = KysChess::runChessChoiceMenu("檢測到自動存檔，是否繼續？",
-            {"繼續棋局", "返回開頭"}, KysChess::ChessChoiceStyle::Confirmation);
+        const int r = co_await KysChess::runChessChoiceMenu(ui, "檢測到自動存檔，是否繼續？",
+                                                            { "繼續棋局", "返回開頭" }, KysChess::ChessChoiceStyle::Confirmation);
         if (r == 0)
         {
-            if (UISave::loadAuto())
+            if (co_await UISave::loadAuto(ui))
             {
-                MainScene::getInstance()->run();
-                return;
+                co_await playGame(ui);
             }
         }
     }
 #endif
+    for (;;)
+    {
+        const int choice = co_await ui.choose(view.menu_);
+        co_await view.act(ui, choice);
+    }
+    co_return 0;
 }

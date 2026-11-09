@@ -1,14 +1,14 @@
-﻿#include "RunNodeFromJson.h"
+#include "WidgetFromJson.h"
 #include "GameUtil.h"
 #include "TextBox.h"
 #include "filefunc.h"
 
-RunNodeFromJson::RunNodeFromJson(const std::string json_str)
+WidgetFromJson::WidgetFromJson(const std::string json_str)
 {
     init(json_str);
 }
 
-void RunNodeFromJson::init(const std::string json_str)
+void WidgetFromJson::init(const std::string json_str)
 {
     YAML::Node node;
     if (filefunc::fileExist(json_str))
@@ -23,9 +23,9 @@ void RunNodeFromJson::init(const std::string json_str)
     create(n, this);
 }
 
-void RunNodeFromJson::create(YAML::Node& n, RunNode* run_node)
+void WidgetFromJson::create(YAML::Node& n, Widget* run_node)
 {
-    std::shared_ptr<RunNode> new_node;
+    std::shared_ptr<Widget> new_node;
 
     auto type = n["ctype"].as<std::string>();
     if (type == "TextObjectData")
@@ -41,11 +41,11 @@ void RunNodeFromJson::create(YAML::Node& n, RunNode* run_node)
     }
     else if (type == "ImageViewObjectData")
     {
-        new_node = std::make_shared<RunNode>();
+        new_node = std::make_shared<Widget>();
     }
     else
     {
-        new_node = std::make_shared<RunNode>();
+        new_node = std::make_shared<Widget>();
     }
     run_node->addChild(new_node);
 

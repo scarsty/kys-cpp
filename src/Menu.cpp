@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "Menu.h"
 #include "Button.h"
 #include "ChessUiStyle.h"
@@ -11,160 +12,123 @@ Menu::~Menu()
 {
 }
 
-void Menu::dealEvent(EngineEvent& e)
+void Menu::onEvent(EngineEvent& event)
 {
-    if (deal_event_ == 0) { return; }
-    Direct direct = DIrectNone;
+    if (!deal_event_ || event.type != EVENT_KEY_DOWN)
+    {
+        return;
+    }
+    Direct direction = DIrectNone;
     if (ud_style_ == 0)
     {
-        //此处处理键盘响应
-        if (e.type == EVENT_KEY_DOWN)
+        switch (event.key.key)
         {
-            switch (e.key.key)
-            {
-            case K_LEFT:
-            case K_A:
-                direct = DirectLeft;
-                break;
-            case K_UP:
-            case K_W:
-                direct = DirectUp;
-                break;
-            case K_RIGHT:
-            case K_D:
-                direct = DirectRight;
-                break;
-            case K_DOWN:
-            case K_S:
-                direct = DirectDown;
-                break;
-            default:
-                break;
-            }
+        case K_LEFT:
+        case K_A:
+            direction = DirectLeft;
+            break;
+        case K_UP:
+        case K_W:
+            direction = DirectUp;
+            break;
+        case K_RIGHT:
+        case K_D:
+            direction = DirectRight;
+            break;
+        case K_DOWN:
+        case K_S:
+            direction = DirectDown;
+            break;
+        default:
+            break;
         }
     }
-    else if (ud_style_ == 1)
+    else
     {
-        if (e.type == EVENT_KEY_DOWN)
+        if (event.key.key == K_PAGEUP)
         {
-            switch (e.key.key)
-            {
-            case K_PAGEUP:
-                direct = DirectUp;
-                break;
-            case K_PAGEDOWN:
-                direct = DirectDown;
-                break;
-            default:
-                break;
-            }
+            direction = DirectUp;
+        }
+        if (event.key.key == K_PAGEDOWN)
+        {
+            direction = DirectDown;
         }
     }
-    //if (ud_style_ == 0)    //检查这个事件的反应比较慢
-    //{
-    //    if (e.type == EVENT_GAMEPAD_BUTTON_UP)
-    //    {
-    //        auto engine = Engine::getInstance();
-    //        if (lr_style_ == 0)
-    //        {
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_UP)
-    //            {
-    //                direct = DirectUp;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_DOWN)
-    //            {
-    //                direct = DirectDown;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_LEFT)
-    //            {
-    //                direct = DirectLeft;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_RIGHT)
-    //            {
-    //                direct = DirectRight;
-    //            }
-    //        }
-    //        if (lr_style_ == 1)
-    //        {
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_RIGHT_SHOULDER)
-    //            {
-    //                direct = DirectRight;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_LEFT_SHOULDER)
-    //            {
-    //                direct = DirectLeft;
-    //            }
-    //        }
-    //    }
-    //}
-    if (ud_style_ == 0)
+    navigate(direction);
+}
+
+void Menu::onInputStateTick()
+{
+    if (!deal_event_ || ud_style_ != 0)
     {
-        //if (e.type == EVENT_GAMEPAD_BUTTON_DOWN)
+        return;
+    }
+    auto* engine = Engine::getInstance();
+    Direct direction = DIrectNone;
+    if (lr_style_ == 0)
+    {
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
         {
-            auto engine = Engine::getInstance();
-            if (lr_style_ == 0)
-            {
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-                {
-                    direct = DirectUp;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-                {
-                    direct = DirectDown;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-                {
-                    direct = DirectLeft;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-                {
-                    direct = DirectRight;
-                    engine->setInterValControllerPress(200);
-                }
-            }
-            if (lr_style_ == 1)
-            {
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_RIGHT_SHOULDER))
-                {
-                    direct = DirectRight;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_LEFT_SHOULDER))
-                {
-                    direct = DirectLeft;
-                    engine->setInterValControllerPress(200);
-                }
-            }
+            direction = DirectUp;
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
+        {
+            direction = DirectDown;
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+        {
+            direction = DirectLeft;
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
+        {
+            direction = DirectRight;
         }
     }
-    if (direct != DIrectNone)
+    else
     {
-        //如果全都没被选中，一般是鼠标漂到外边，则先选中上次的
-        bool all_normal = checkAllNormal();
-        setAllChildState(NodeNormal);
-        if (all_normal)
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_RIGHT_SHOULDER))
         {
-            //当前的如果不显示，则找第一个
-            if (active_child_ < childs_.size() && !childs_[active_child_]->getVisible())
-            {
-                active_child_ = findFristVisibleChild();
-            }
+            direction = DirectRight;
         }
-        else
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_LEFT_SHOULDER))
         {
-            active_child_ = findNextVisibleChild(active_child_, direct);
+            direction = DirectLeft;
         }
-        forceActiveChild();
-        for (int i = 0; i < static_cast<int>(childs_.size()); ++i)
-            if (auto button = std::dynamic_pointer_cast<Button>(childs_[i]))
-                button->setFlatFocused(i == active_child_);
+    }
+    if (direction == DIrectNone)
+    {
+        return;
+    }
+    engine->setInterValControllerPress(200);
+    navigate(direction);
+}
+
+void Menu::navigate(Direct direction)
+{
+    if (direction == DIrectNone || childs_.empty())
+    {
+        return;
+    }
+    const bool restore = checkAllNormal();
+    if (active_child_ < 0 || active_child_ >= childs_.size() || !childs_[active_child_]->getVisible())
+    {
+        active_child_ = findFristVisibleChild();
+    }
+    else if (!restore)
+    {
+        active_child_ = findNextVisibleChild(active_child_, direction);
+    }
+    forceActiveChild();
+    for (int i = 0; i < static_cast<int>(childs_.size()); ++i)
+    {
+        if (auto button = std::dynamic_pointer_cast<Button>(childs_[i]))
+        {
+            button->setFlatFocused(i == active_child_);
+        }
     }
 }
 
-RunNode::PointerResult Menu::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult Menu::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::Motion || event.phase == PointerPhase::ButtonDown)
         for (const auto& child : childs_)
@@ -216,37 +180,16 @@ void Menu::arrange(int x, int y, int inc_x, int inc_y)
     }
 }
 
-void Menu::onPressedOK()
+bool Menu::onConfirm()
 {
-    if (checkAllNormal())
-    {
-        result_ = -1;
-        return;
-    }
     checkActiveToResult();
-    if (result_ >= 0)
-    {
-        setExit(true);
-    }
-}
-
-void Menu::onPressedCancel()
-{
-    exitWithResult(-1);
-}
-
-void Menu::onEntrance()
-{
-    if (!checkAllNormal())
-    {
-        active_child_ = start_;
-    }
-    forceActiveChild();
-}
-
-void Menu::onExit()
-{
     start_ = active_child_;
+    return result_ >= 0 && decisions_.publish(result_) == UiPublishResult::Accepted;
+}
+
+bool Menu::onCancel()
+{
+    return completeWithResult(-1);
 }
 
 bool Menu::checkAllNormal()
@@ -277,15 +220,6 @@ bool Menu::checkAllMouseNotIn()
     return all_not_in;
 }
 
-//void Menu::onPressedOK()
-//{
-//    pressToResult();
-//    if (result_ >= 0)
-//    {
-//        setExit(true);
-//    }
-//}
-
 MenuText::MenuText(std::vector<std::string> items) :
     MenuText()
 {
@@ -296,7 +230,9 @@ void MenuText::setStrings(std::vector<std::string> strings, std::vector<Color> c
     std::vector<Color> outlineColors, std::vector<bool> animateOutlines,
     std::vector<int> outlineThicknesses)
 {
+    const int previous = active_child_;
     strings_ = std::move(strings);
+    result_ = -1;
 
     clearChilds();
     int len = 0;
@@ -342,6 +278,7 @@ void MenuText::setStrings(std::vector<std::string> strings, std::vector<Color> c
     {
         childs_text_[strings_[i]] = childs_[i];
     }
+    forceActiveChild(strings_.empty() ? -1 : std::clamp(previous, 0, static_cast<int>(strings_.size()) - 1));
 }
 
 void MenuText::setFlatStyle(int width, int rowHeight)
@@ -377,4 +314,33 @@ int MenuText::getResultFromString(std::string str)
         }
     }
     return -1;
+}
+
+void Menu::onPresentation()
+{
+    result_ = -1;
+    active_child_ = start_;
+    if (active_child_ < 0 || active_child_ >= childs_.size() || !childs_[active_child_]->getVisible())
+    {
+        active_child_ = findFristVisibleChild();
+    }
+    forceActiveChild();
+}
+
+void Menu::checkActiveToResult()
+{
+    result_ = -1;
+    if (active_child_ >= 0 && active_child_ < childs_.size() && getChild(active_child_)->getState() == NodePress)
+    {
+        result_ = active_child_;
+    }
+}
+
+UiTask<int> Menu::run(UiFlow& ui)
+{
+    UiScopeExit remember([this]
+                         {
+                             start_ = active_child_;
+                         });
+    co_return co_await ui.choose(*this);
 }

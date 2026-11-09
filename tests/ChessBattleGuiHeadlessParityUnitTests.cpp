@@ -74,31 +74,6 @@ TEST_CASE("initial battle camera converts the integer allied grid average to wor
     CHECK(center.world.y != averagedWorld.y);
 }
 
-TEST_CASE("prebattle overview yields between load batches and enables input after a ready frame",
-          "[chess][battle][gui][preview][lifecycle]")
-{
-    ChessGuiPreBattleFlow flow;
-    int batches{};
-    const auto load = [&] { return ++batches == 3; };
-    CHECK_FALSE(flow.runLoadBatch(load));
-    CHECK_FALSE(flow.interactive());
-    flow.markFramePresented();
-    REQUIRE(flow.runLoadBatch(load));
-    CHECK_FALSE(flow.assetsLoaded());
-    CHECK_FALSE(flow.interactive());
-    flow.markFramePresented();
-    REQUIRE(flow.runLoadBatch(load));
-    CHECK_FALSE(flow.interactive());
-    REQUIRE(flow.runLoadBatch(load));
-    CHECK(flow.assetsLoaded());
-    CHECK_FALSE(flow.interactive());
-    CHECK_FALSE(flow.runLoadBatch(load));
-    flow.markFramePresented();
-    CHECK(flow.interactive());
-    CHECK_FALSE(flow.runLoadBatch(load));
-    CHECK(batches == 3);
-}
-
 TEST_CASE("prebattle overview fits 13 pieces per side without overlapping synergies or inspector",
           "[chess][battle][gui][preview][layout]")
 {
@@ -196,26 +171,6 @@ TEST_CASE("prebattle loading discovers uncached groups incrementally without red
     CHECK(queue.fraction() == 1.0);
 }
 
-TEST_CASE("an entirely cached preload still waits for the ready frame before accepting input",
-          "[chess][battle][gui][preview][loading][lifecycle]")
-{
-    ScenePreloader::LoadQueue queue;
-    CHECK(queue.complete());
-    CHECK(queue.fraction() == 1.0);
-    queue.add("cached resources", [] { FAIL("Cached resources must not be loaded again"); return ScenePreloader::LoadProgress{}; }, {1, 1});
-    CHECK(queue.complete());
-
-    ChessGuiPreBattleFlow flow;
-    const auto load = [&] { return queue.complete(); };
-    CHECK_FALSE(flow.runLoadBatch(load));
-    flow.markFramePresented();
-    REQUIRE(flow.runLoadBatch(load));
-    CHECK(flow.assetsLoaded());
-    CHECK_FALSE(flow.interactive());
-    flow.markFramePresented();
-    CHECK(flow.interactive());
-}
-
 TEST_CASE("GUI battle captures completion after terminal presentation sets its result",
           "[chess][battle][gui][completion][lifecycle]")
 {
@@ -277,13 +232,6 @@ TEST_CASE("GUI battle captures completion after terminal presentation sets its r
         completed.accepted = true;
         CHECK(chessGuiBattleReadyForPostBattle(true, completed));
     }
-}
-
-TEST_CASE("GUI flow maps an enclosing run-owner exit to an abort",
-          "[chess][battle][gui][lifecycle][exit]")
-{
-    CHECK(chessGuiFlowResult(false) == ChessGuiFlowResult::Continue);
-    CHECK(chessGuiFlowResult(true) == ChessGuiFlowResult::Aborted);
 }
 
 TEST_CASE("prebattle presentation facts come from the shared initialized battle setup", "[chess][battle][gui][preview][parity]")

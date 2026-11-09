@@ -206,7 +206,7 @@ def prepare_fonts(project_dir, game_dir):
     characters = include_translations(collect_characters(project_dir, game_dir), conversion_rules(game_dir))
     print(f'WASM text alphabet: {len(characters):,} characters including both Chinese translations')
     for name in ('chinese.ttf', 'english.ttf'):
-        # ImGui uses chinese.ttf for ASCII too; SDL's English font only draws ASCII.
+        # Include ASCII in the Chinese font subset as well.
         wanted = characters | CJK_AUTOHINT if name == 'chinese.ttf' else ASCII
         subset_font(game_dir / 'font' / name, game_dir / 'font/wasm' / name, wanted)
 

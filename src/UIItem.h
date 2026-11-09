@@ -1,4 +1,6 @@
 ﻿#pragma once
+#include "UiFlow.h"
+#include "UiCommand.h"
 #include "Button.h"
 #include "Menu.h"
 #include "Types.h"
@@ -6,6 +8,44 @@
 
 class UIItem : public Menu
 {
+public:
+    void onPresentation() override
+    {
+        Menu::onPresentation();
+        completed_ = false;
+    }
+    bool isComplete() const
+    {
+        return completed_;
+    }
+    void setComplete(bool value)
+    {
+        completed_ = value;
+    }
+    void completeWithResult(int value)
+    {
+        result_ = value;
+        completed_ = true;
+    }
+
+private:
+    bool completed_{ };
+
+public:
+    UiOutput<UiCommand>& commands()
+    {
+        return commands_;
+    }
+
+private:
+    UiOutput<UiCommand> commands_;
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
+    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+
 public:
     UIItem();
     ~UIItem();
@@ -41,7 +81,9 @@ public:
 
     void checkCurrentItem();
     virtual void draw() override { showItemProperty(current_item_); }
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual void onEvent(EngineEvent& e) override;
+    void onInputStateTick() override;
+    void moveSelection(Direct direction);
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
     void showItemProperty(Item* item);
@@ -57,8 +99,8 @@ public:
 
     Item* getCurrentItem() { return current_item_; }
 
-    virtual void onPressedOK() override;
-    virtual void onPressedCancel() override;
+    virtual bool onConfirm() override;
+    virtual bool onCancel() override;
 
     Role* role_ = nullptr;
     void setRole(Role* r) { role_ = r; }    //只处理适合的物品

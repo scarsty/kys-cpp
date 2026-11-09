@@ -19,7 +19,7 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(SDL3_image CONFIG REQUIRED)
 find_package(SDL3_mixer CONFIG REQUIRED)
 find_package(SDL3_ttf CONFIG REQUIRED)
-find_package(imgui CONFIG REQUIRED)
+find_package(asio CONFIG REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(unofficial-sqlite3 CONFIG QUIET)
@@ -52,7 +52,7 @@ target_link_libraries(main
     SDL3_mixer::SDL3_mixer
     SDL3_image::SDL3_image
     SDL3_ttf::SDL3_ttf
-    imgui::imgui
+    asio::asio
     unordered_dense::unordered_dense
     yaml-cpp::yaml-cpp
 )

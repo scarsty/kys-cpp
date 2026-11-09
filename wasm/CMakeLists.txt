@@ -11,12 +11,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(WASM_DEPS_DIR)
     list(PREPEND CMAKE_PREFIX_PATH "${WASM_DEPS_DIR}")
     list(PREPEND CMAKE_FIND_ROOT_PATH "${WASM_DEPS_DIR}")
-    set(imgui_DIR "${WASM_DEPS_DIR}/share/imgui")
     set(SDL3_DIR "${WASM_DEPS_DIR}/share/sdl3")
     set(unordered_dense_DIR "${WASM_DEPS_DIR}/share/unordered_dense")
 endif()
 
-find_package(imgui CONFIG REQUIRED)
+find_package(asio CONFIG REQUIRED)
 find_package(unordered_dense CONFIG REQUIRED)
 find_package(SndFile CONFIG REQUIRED)
 
@@ -38,14 +37,17 @@ link_directories(${WASM_DEPS_DIR}/lib)
 add_compile_options(
     -O3
     -DNDEBUG
+    # Coroutine cancellation must unwind presentation and workflow scopes.
+    -fexceptions
 )
 
 add_executable(kyschess ${SRC_LIST})
+target_compile_definitions(kyschess PRIVATE ASIO_DISABLE_THREADS)
 kys_enable_deterministic_floating_point(kyschess)
 
 # Link libraries: all from vcpkg wasm32-emscripten
 target_link_libraries(kyschess
-    imgui::imgui
+    asio::asio
     unordered_dense::unordered_dense
     SDL3_mixer
     fluidsynth
@@ -84,7 +86,7 @@ set(EM_LINK_FLAGS
     "-lidbfs.js"
     "-sASYNCIFY_IMPORTS=__syscall_openat"
     "-sASSERTIONS=1"
-    "-sNO_DISABLE_EXCEPTION_CATCHING"
+    "-fexceptions"
     "-sEXCEPTION_STACK_TRACES=1"
     "--profiling-funcs"
     "--shell-file ${CMAKE_SOURCE_DIR}/shell.html"

@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 #include "Scene.h"
 #include "Menu.h"
 #include "UISave.h"
@@ -6,20 +7,23 @@
 class TitleScene : public Scene
 {
 public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
+    [[nodiscard]] UiTask<void> act(UiFlow& ui, int r);
+
+public:
     TitleScene();
     ~TitleScene();
 
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;
-
-    virtual void onEntrance() override;
 
 private:
-    void runExternalSaveFlow();
-    int promptExternalSaveSlot();
-    int promptExternalSaveAction(int slot);
-    void exportExternalSaveSlot(int slot);
-    void importExternalSaveSlot(int slot);
+    [[nodiscard]] UiTask<void> runExternalSaveFlow(UiFlow& ui);
+    [[nodiscard]] UiTask<int> promptExternalSaveSlot(UiFlow& ui);
+    [[nodiscard]] UiTask<int> promptExternalSaveAction(UiFlow& ui, int slot);
+    [[nodiscard]] UiTask<void> exportExternalSaveSlot(UiFlow& ui, int slot);
+    [[nodiscard]] UiTask<void> importExternalSaveSlot(UiFlow& ui, int slot);
 
 public:
     std::shared_ptr<Menu> menu_;

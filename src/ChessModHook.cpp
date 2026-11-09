@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "ChessModHook.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGuiSavePolicy.h"
@@ -122,17 +123,17 @@ bool ChessModHook::overrideNewGame(int& scene, int& x, int& y, int& event, Diffi
     return true;
 }
 
-bool ChessMod::interceptEvent(int submap_id, int event_id)
+UiTask<bool> ChessMod::interceptEvent(UiFlow& ui, int submap_id, int event_id)
 {
     if (submap_id == MOD_SCENE_ID && event_id > 0)
     {
-        showContextMenu();
-        return true;
+        co_await showContextMenu(ui);
+        co_return true;
     }
-    return false;
+    co_return false;
 }
 
-bool ChessMod::onSubSceneEntrance(int submap_id)
+UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
 {
     if (submap_id == MOD_SCENE_ID && needIntro_)
     {
@@ -143,7 +144,7 @@ bool ChessMod::onSubSceneEntrance(int submap_id)
             "這珍瓏棋局，非尋常棋局。棋盤之上，江湖群俠化為棋子，各展所長，自行廝殺。"
             "弈者不執棋，而在於選將、佈陣、運籌帷幄。"
             "你若有意一試，便來與老夫說話罷。", 115);
-        talk->run();
+        co_await talk->run(ui);
 
         // Difficulty was already chosen at the title screen; show explanation if non-Easy.
         auto difficulty = session_.content().difficulty();
@@ -163,11 +164,11 @@ bool ChessMod::onSubSceneEntrance(int submap_id)
                     cfg.banCountPerLevel,
                     cfg.totalFights),
                 115);
-            advancedModeTalk->run();
+            co_await advancedModeTalk->run(ui);
         }
-        return true;
+        co_return true;
     }
-    return false;
+    co_return false;
 }
 
 bool ChessMod::blockExit(int submap_id) const
@@ -175,14 +176,14 @@ bool ChessMod::blockExit(int submap_id) const
     return submap_id == MOD_SCENE_ID;
 }
 
-void ChessMod::showContextMenu()
+UiTask<void> ChessMod::showContextMenu(UiFlow& ui)
 {
-    gui_->showContextMenu();
+    co_await gui_->showContextMenu(ui);
 }
 
-void ChessMod::showSystemMenu()
+UiTask<void> ChessMod::showSystemMenu(UiFlow& ui)
 {
-    gui_->showSystemMenu();
+    co_await gui_->showSystemMenu(ui);
 }
 
 bool ChessModHook::canSaveCheckpoint()

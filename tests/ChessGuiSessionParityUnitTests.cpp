@@ -85,6 +85,14 @@ TEST_CASE("GUI adapter and JSONL playthrough export identical replays", "[chess]
 
         CAPTURE(chessActionTypeId(action.type), response);
         REQUIRE(guiResult.accepted);
+        if (guiResult.transitionPending)
+        {
+            REQUIRE(guiSession.state().phase == ChessSessionPhase::BattleResolution);
+            while (guiSession.transitionPending())
+            {
+                guiSession.advanceAutomatic(64);
+            }
+        }
         REQUIRE(response.contains(R"("ok":true)"));
         REQUIRE(response.contains(R"("accepted":true)"));
         REQUIRE(jsonl.session());

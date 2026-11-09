@@ -261,8 +261,6 @@ public:
     SDL_FPoint logicalPointerUiPosition() const { return logicalPointerUiPosition_; }
     void resetTouchState();
     void rejectActiveTouchContacts();
-    bool imguiOwnsTouchSequence() const { return imguiOwnsTouchSequence_; }
-    void setImGuiOwnsTouchSequence(bool owns) { imguiOwnsTouchSequence_ = owns; }
 
     static bool isPointerEventType(std::uint32_t type);
 
@@ -279,7 +277,6 @@ private:
     std::set<TouchFingerKey> rejectedPhysicalContacts_;
     SDL_FPoint mouseWindowPosition_{};
     SDL_FPoint logicalPointerUiPosition_{};
-    bool imguiOwnsTouchSequence_{};
     bool primaryGameSequenceActive_{};
     std::uint32_t applicationContextMenuEventType_{};
 };

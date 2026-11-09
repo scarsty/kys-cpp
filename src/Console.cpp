@@ -1,4 +1,5 @@
-﻿#include "Console.h"
+﻿#include "UiFlow.h"
+#include "Console.h"
 #include "BattleNetwork.h"
 #include "BattleScene.h"
 #include "ChessApplicationSessionHost.h"
@@ -82,7 +83,7 @@ bool loadStandaloneTeam(
     return true;
 }
 
-void runConfiguredChessBattle()
+[[nodiscard]] UiTask<void> runConfiguredChessBattle(UiFlow& ui)
 {
     const std::string path = GameUtil::PATH() + "config/chess_test.yaml";
     YAML::Node config;
@@ -93,7 +94,7 @@ void runConfiguredChessBattle()
     catch (const YAML::Exception& error)
     {
         std::print("【測試】無法讀取 {}：{}\n", path, error.what());
-        return;
+        co_return;
     }
 
     KysChess::ChessStandaloneBattleRequest request;
@@ -102,7 +103,7 @@ void runConfiguredChessBattle()
     if (!loadStandaloneTeam(firstNode(config, {"我方"}), "我方", request.teams[0].pieces)
         || !loadStandaloneTeam(firstNode(config, {"敵方", "敌方"}), "敵方", request.teams[1].pieces))
     {
-        return;
+        co_return;
     }
 
     const auto mapNode = firstNode(config, {"戰場ID", "战场ID"});
@@ -140,11 +141,11 @@ void runConfiguredChessBattle()
     if (!standalone)
     {
         std::print("【測試】無法準備戰鬥：{}\n", error);
-        return;
+        co_return;
     }
 
     auto session = std::move(*standalone).createSession();
-    KysChess::ChessGuiSessionAdapter(*session).runPreparedBattle();
+    co_await KysChess::ChessGuiSessionAdapter(*session).runPreparedBattle(ui);
     const bool victory = session->state().lastBattleOutcome
         == KysChess::Battle::BattleOutcome::PlayerVictory;
     std::print("【測試】戰鬥結束，結果：{}\n", victory ? "勝利" : "失敗");
@@ -152,20 +153,20 @@ void runConfiguredChessBattle()
 
 }
 
-Console::Console()
+UiTask<void> Console::run(UiFlow& ui)
 {
     std::string code;
     {
         auto input = std::make_shared<InputBox>("神秘代碼：", 30);
         input->setInputPosition(350, 300);
-        input->run();
-        if (input->getResult() >= 0)
+        const int inputResult = co_await ui.choose(input);
+        if (inputResult >= 0)
         {
             code = input->getText();
         }
         else
         {
-            return;
+            co_return;
         }
     }
     // 捂脸
@@ -186,7 +187,7 @@ Console::Console()
     }
     else if (code == "test")
     {
-        runConfiguredChessBattle();
+        co_await runConfiguredChessBattle(ui);
     }
     else
     {

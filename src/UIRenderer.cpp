@@ -2,6 +2,24 @@
 #include "Font.h"
 #include <algorithm>
 #include <type_traits>
+#include <cassert>
+
+UIRenderer::Drawing UIRenderer::compose(const std::function<void()>& layout)
+{
+    assert(!executing_);
+    auto saved = std::move(commands_);
+    commands_.clear();
+    layout();
+    Drawing drawing;
+    drawing.commands_ = std::move(commands_);
+    commands_ = std::move(saved);
+    return drawing;
+}
+
+void UIRenderer::draw(const Drawing& drawing)
+{
+    commands_.insert(commands_.end(), drawing.commands_.begin(), drawing.commands_.end());
+}
 
 namespace
 {
@@ -72,6 +90,15 @@ void UIRenderer::drawTexture(Texture* texture, const Rect& rect, Color color)
     commands_.emplace_back(RawTextureCommand{ texture, rect, color });
 }
 
+void UIRenderer::pushClip(SDL_Rect frame)
+{
+    commands_.emplace_back(ClipCommand{ frame });
+}
+void UIRenderer::popClip()
+{
+    commands_.emplace_back(ClipCommand{ });
+}
+
 void UIRenderer::execute()
 {
     executing_ = true;
@@ -90,6 +117,10 @@ void UIRenderer::execute()
 
     const float sx = float(presentW) / uiW;
     const float sy = float(presentH) / uiH;
+    const bool originallyClipped = SDL_RenderClipEnabled(engine->getRenderer());
+    SDL_Rect originalClip{ };
+    SDL_GetRenderClipRect(engine->getRenderer(), &originalClip);
+    std::vector<SDL_Rect> clips;
 
     for (auto& command : commands_)
     {
@@ -151,7 +182,7 @@ void UIRenderer::execute()
                 const int y = presentY + int((draw.y - draw.texture->dy) * sy) + draw.texture->dy;
                 TextureManager::getInstance()->renderTexture(draw.texture, x, y, info, w, h);
             }
-            else
+            else if constexpr (std::is_same_v<T, RawTextureCommand>)
             {
                 Rect rect = {
                     scalePosition(presentX, draw.rect.x, sx),
@@ -162,9 +193,37 @@ void UIRenderer::execute()
                 engine->setColor(draw.texture, draw.color);
                 engine->renderTexture(draw.texture, nullptr, &rect);
             }
+            else
+            {
+                if (draw.frame)
+                {
+                    SDL_Rect frame{
+                        scalePosition(presentX, draw.frame->x, sx),
+                        scalePosition(presentY, draw.frame->y, sy),
+                        scaleSize(draw.frame->w, sx), scaleSize(draw.frame->h, sy)
+                    };
+                    if (!clips.empty())
+                    {
+                        SDL_GetRectIntersection(&clips.back(), &frame, &frame);
+                    }
+                    else if (originallyClipped)
+                    {
+                        SDL_GetRectIntersection(&originalClip, &frame, &frame);
+                    }
+                    clips.push_back(frame);
+                }
+                else
+                {
+                    assert(!clips.empty());
+                    clips.pop_back();
+                }
+                SDL_SetRenderClipRect(engine->getRenderer(), !clips.empty() ? &clips.back() : originallyClipped ? &originalClip :
+                                                                                                                  nullptr);
+            }
         }, command);
     }
 
+    assert(clips.empty());
     commands_.clear();
     executing_ = false;
 }

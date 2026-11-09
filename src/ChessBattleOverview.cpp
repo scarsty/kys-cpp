@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "ChessBattleOverview.h"
 
 #include "Audio.h"
@@ -10,7 +11,7 @@
 #include "ChessPvp.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "RunNode.h"
+#include "Widget.h"
 #include "ScenePreloader.h"
 #include "SystemSettings.h"
 #include "battle/BattleCombatIntent.h"
@@ -43,8 +44,20 @@ bool loadedAsset(const std::string& group, int id, SDL_Rect frame)
     return true;
 }
 
-class BattleOverview : public RunNode
+class BattleOverview : public Widget
 {
+public:
+    struct Command
+    {
+        int side = -1;
+        int comboId = -1;
+    };
+    UiOutput<Command>& commands()
+    {
+        return commands_;
+    }
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
 public:
     explicit BattleOverview(const ChessGameSession& session)
         : session_(session), analysis_(analyzePreparedChessBattle(*session.state().preparedBattle,
@@ -59,8 +72,6 @@ public:
 
     void draw() override
     {
-        if (!isCurrentRunOwner()) return;
-        controls_.clear();
         Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
         panel(16, 16, 1248, 52);
         label("戰前總覽", 24, 32, 29, gold, 180);
@@ -73,7 +84,7 @@ public:
         // 左下角留給網頁與手機的平台按鈕。
         constexpr int statusX = 96;
         constexpr int statusWidth = 876;
-        if (!flow_.assetsLoaded())
+        if (!ready_)
         {
             label("正在載入戰鬥 · 請稍候", Type::pageTitle, statusX, 657, context, statusWidth);
             label(std::format("{} · 載入進度 {}%", loads_.complete() ? "資源已就緒" : loads_.currentLabel(),
@@ -87,39 +98,83 @@ public:
             ? (session_.state().options.positionSwapEnabled ? "載入完成 · 點擊任意處進入佈陣 · Enter 繼續"
                                                           : "載入完成 · 點擊任意處開始戰鬥 · Enter 繼續")
             : "懸停預覽 · 點擊棋子固定／羈絆展開 · Enter 繼續", 17, statusX, 675, muted, statusWidth);
-        controlSurface(Layout::proceed, {.disabled = !flow_.assetsLoaded(), .primary = flow_.assetsLoaded()});
+        controlSurface(Layout::proceed, { .disabled = !ready_, .primary = ready_ });
         controlLabel(Layout::proceed,
-            flow_.assetsLoaded() ? (session_.state().options.positionSwapEnabled ? "進入佈陣" : "開始戰鬥") : "準備中…",
-            Type::sectionTitle, flow_.assetsLoaded() ? darkLabel : context);
-        controls_.push_back({Layout::proceed, {}, [this] { setExit(true); }});
-        flow_.markFramePresented();
+                     ready_ ? (session_.state().options.positionSwapEnabled ? "進入佈陣" : "開始戰鬥") : "準備中…",
+                     Type::sectionTitle, ready_ ? darkLabel : context);
     }
 
-    void dealEvent(EngineEvent& event) override
+    void layout() override
     {
-        if (flow_.runLoadBatch([this] {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
-            while (!loads_.complete())
-            {
-                loads_.advance();
-                if (std::chrono::steady_clock::now() >= deadline) break;
-            }
-            return loads_.complete();
-        }))
+        controls_.clear();
+        if (!ready_)
         {
-#ifdef __EMSCRIPTEN__
-            // 讓瀏覽器呈現上一幀，並收集同步 I/O 期間累積的輸入。
-            emscripten_sleep(0);
-#endif
-            auto& input = PointerInput::instance();
-            input.pumpSdlEvents();
-            input.discardPendingUserInput();
-            onPointerInputReset();
-            invalidatePointerOwnership();
-            event = {};
             return;
         }
-        if (!flow_.interactive()) { event = {}; return; }
+        for (int side = 0; side < 2; ++side)
+        {
+            for (int row = 0; row < teams_[side].size(); ++row)
+            {
+                controls_.push_back({ Layout::row(side, row), Target{ Kind::Unit, side, row }, { } });
+                for (int slot = 0; slot < 2; ++slot)
+                {
+                    const auto& unit = *teams_[side][row];
+                    if ((slot == 0 ? unit.weaponItemId : unit.armorItemId) >= 0)
+                    {
+                        controls_.push_back({ Layout::equipment(side, row, slot), Target{ Kind::Equipment, side, row, slot }, { } });
+                    }
+                }
+            }
+            const auto& combos = synergies(side);
+            const int start = synergyPage_[side] * Layout::synergiesPerPage;
+            for (int i = 0; i < Layout::synergiesPerPage && start + i < combos.size(); ++i)
+            {
+                controls_.push_back({ Layout::synergy(side, i), Target{ Kind::Combo, side, start + i }, { } });
+            }
+            if (combos.size() > Layout::synergiesPerPage)
+            {
+                controls_.push_back({ { Layout::team(side).x + 574, Layout::synergyTop, 30, 48 }, { }, [this, side, count = combos.size()]
+                                      {
+                                          synergyPage_[side] = (synergyPage_[side] + 1) % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
+                                          ++revision_;
+                                      } });
+            }
+        }
+        if (pinned_)
+        {
+            controls_.push_back({ { 28, 611, 150, 30 }, { }, [this]
+                                  {
+                                      pinned_.reset();
+                                      ++revision_;
+                                  } });
+        }
+        if (detailLines_.size() > 3)
+        {
+            controls_.push_back({ { 1196, 547, 40, 36 }, { }, [this]
+                                  {
+                                      changeDetailPage(-1);
+                                  } });
+            controls_.push_back({ { 1196, 607, 40, 36 }, { }, [this]
+                                  {
+                                      changeDetailPage(1);
+                                  } });
+        }
+        controls_.push_back({ Layout::proceed, { }, [this]
+                              {
+                                  commands_.publish({ });
+                              } });
+    }
+    std::uint64_t controlLayoutRevision() const override
+    {
+        return revision_;
+    }
+
+    void onEvent(EngineEvent& event) override
+    {
+        if (!ready_)
+        {
+            return;
+        }
         if (event.type != EVENT_KEY_UP) return;
         if (event.key.key == SDLK_PAGEUP) changeDetailPage(-1);
         if (event.key.key == SDLK_PAGEDOWN) changeDetailPage(1);
@@ -133,12 +188,16 @@ public:
             if (event.key.key == K_DOWN) ++index;
             if (!teams_[side].empty()) pin({Kind::Unit, side, std::clamp(index, 0, static_cast<int>(teams_[side].size()) - 1)});
         }
+        return;
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override
     {
-        if (!flow_.interactive()) return PointerResult::Handled;
-        // 交由 RunNode 的共用按下／放開序列處理滑鼠與主觸控，避免放開舊觸控就繼續。
+        if (!ready_)
+        {
+            return PointerResult::Handled;
+        }
+        // 交由 Widget 的共用按下／放開序列處理滑鼠與主觸控，避免放開舊觸控就繼續。
         if (tapAnywhereEnabled()) return PointerResult::Ignored;
         const int target = hit(event.uiPosition);
         if (event.phase == PointerPhase::Motion)
@@ -162,10 +221,7 @@ public:
                     if (control.target->kind == Kind::Combo)
                     {
                         const auto target = *control.target;
-                        std::vector<int> roles;
-                        for (const auto* unit : teams_[target.side]) roles.push_back(unit->roleId);
-                        showChessComboOverview(session_.content(), synergies(target.side), roles,
-                            synergies(target.side)[target.index].comboId, target.side == 0 ? "我方羈絆" : "敵方羈絆");
+                        commands_.publish({ target.side, synergies(target.side).at(target.index).comboId });
                     }
                     else pin(*control.target);
                 }
@@ -180,11 +236,22 @@ public:
     void onPointerInputReset() override { pressed_ = -1; }
     PointerActivationScope pointerActivationScope() const override
     {
-        return flow_.interactive() && tapAnywhereEnabled()
-            ? PointerActivationScope::Anywhere : PointerActivationScope::HitTargetOnly;
+        return ready_ && tapAnywhereEnabled() ? PointerActivationScope::Anywhere : PointerActivationScope::HitTargetOnly;
     }
-    void onPressedOK() override { if (flow_.interactive()) setExit(true); }
-    void onPressedCancel() override { pinned_.reset(); select({}); }
+    bool onConfirm() override
+    {
+        if (ready_)
+        {
+            commands_.publish({ });
+        }
+        return true;
+    }
+    bool onCancel() override
+    {
+        pinned_.reset();
+        select({ });
+        return true;
+    }
 
 private:
     enum class Kind { Unit, Equipment, Combo };
@@ -207,7 +274,9 @@ private:
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
     std::array<int, 2> synergyPage_{};
     ScenePreloader::LoadQueue loads_;
-    ChessGuiPreBattleFlow flow_;
+    bool ready_{ };
+    std::uint64_t revision_{ };
+    UiOutput<Command> commands_;
     std::vector<Control> controls_;
     int pressed_ = -1;
     std::optional<Target> selected_;
@@ -304,9 +373,11 @@ private:
             const auto& stats = *unit.initializedCombatStats;
             const auto row = Layout::row(side, i);
             const bool selected = selected_ && selected_->kind != Kind::Combo && selected_->side == side && selected_->index == i;
-            if (selected || (flow_.interactive() && !tapAnywhereEnabled() && contains(row, pointer))) panel(row.x, row.y, row.w, row.h, activeFill);
+            if (selected || (ready_ && !tapAnywhereEnabled() && contains(row, pointer)))
+            {
+                panel(row.x, row.y, row.w, row.h, activeFill);
+            }
             else if (i % 2 == 0) panel(row.x, row.y, row.w, row.h, quietFill);
-            controls_.push_back({row, Target{Kind::Unit, side, i}, {}});
             loadedAsset("head", unit.headId, {x, row.y + 1, 24, 24});
             const auto* role = session_.content().role(unit.roleId);
             label(unit.name, 18, x + 32, row.y + 3, chessPieceTierColor(role->Cost), 132);
@@ -322,7 +393,6 @@ private:
                 if (item >= 0)
                 {
                     if (!loadedAsset("item", item, rect)) label("◇", 16, rect.x + 4, rect.y + 2, gold, 24);
-                    controls_.push_back({rect, Target{Kind::Equipment, side, i, slot}, {}});
                 }
                 else label("—", 14, rect.x + 4, rect.y + 4, muted, 24);
             }
@@ -338,17 +408,12 @@ private:
             const int threshold = combo.nextThresholdIndex >= 0 ? combo.nextThresholdIndex : static_cast<int>(combo.thresholds.size()) - 1;
             label(std::format("{}/{}", combo.effectiveCount, combo.thresholds[threshold].requiredCount), 15,
                 rect.x + 26, rect.y + 4, positive, 42);
-            controls_.push_back({rect, Target{Kind::Combo, side, start + i}, {}});
         }
         if (combos.empty()) label("尚無羈絆啟動", 16, x, Layout::synergyTop + 7, muted, 300);
         if (combos.size() > Layout::synergiesPerPage)
         {
             const SDL_Rect next{x + 562, Layout::synergyTop, 30, 48};
             label("›", 22, next.x + 5, next.y + 12, gold, 24);
-            controls_.push_back({next, {}, [this, side, count = combos.size()] {
-                synergyPage_[side] = (synergyPage_[side] + 1) % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
-                pressed_ = -1;
-            }});
         }
     }
 
@@ -357,6 +422,7 @@ private:
     {
         if (selected_ == target) return;
         selected_ = target;
+        ++revision_;
         detailPage_ = 0;
         detailLines_.clear();
         if (!target) return;
@@ -420,14 +486,11 @@ private:
     {
         const auto frame = Layout::details;
         panel(frame.x, frame.y, frame.w, frame.h);
-        if (!flow_.assetsLoaded() || !selected_)
+        if (!ready_ || !selected_)
         {
-            label(flow_.assetsLoaded() ? (tapAnywhereEnabled() ? "快速繼續已開啟" : "檢視器") : "正在準備戰鬥資源", 22, 32, 563, gold, 280);
-            label(flow_.assetsLoaded() ? (tapAnywhereEnabled()
-                ? "點擊任意處即可繼續；若要點選棋子、裝備或羈絆查看詳情，請關閉系統設定中的「戰前點擊任意處繼續」"
-                : "選取棋子查看武學；選取裝備或羈絆圖示查看效果；雙方陣容始終保留在上方")
-                : "正在載入地圖、棋子與武學特效，完成後即可檢視陣容並繼續", 18, 32, 604,
-                flow_.assetsLoaded() ? muted : ink, 1190);
+            label(ready_ ? (tapAnywhereEnabled() ? "快速繼續已開啟" : "檢視器") : "正在準備戰鬥資源", 22, 32, 563, gold, 280);
+            label(ready_ ? (tapAnywhereEnabled() ? "點擊任意處即可繼續；若要點選棋子、裝備或羈絆查看詳情，請關閉系統設定中的「戰前點擊任意處繼續」" : "選取棋子查看武學；選取裝備或羈絆圖示查看效果；雙方陣容始終保留在上方") : "正在載入地圖、棋子與武學特效，完成後即可檢視陣容並繼續", 18, 32, 604,
+                  ready_ ? muted : ink, 1190);
             return;
         }
         label(detailTitle_, 20, 32, 560, gold, 250);
@@ -435,7 +498,6 @@ private:
         if (pinned_)
         {
             label("取消固定", 15, 32, 617, context, 120);
-            controls_.push_back({{28, 611, 150, 30}, {}, [this] { pinned_.reset(); }});
         }
         for (int i = 0; i < 3 && detailPage_ * 3 + i < static_cast<int>(detailLines_.size()); ++i)
             label(detailLines_[detailPage_ * 3 + i], 18, 292, 560 + i * 26, ink, 900);
@@ -445,8 +507,6 @@ private:
             label(std::format("{}/{}", detailPage_ + 1, pages), 14, 1196, 588, muted, 54);
             asset("chess-preparation", iconId(Icon::Up), {1202, 553, 28, 24});
             asset("chess-preparation", iconId(Icon::Down), {1202, 613, 28, 24});
-            controls_.push_back({{1194, 551, 58, 30}, {}, [this] { changeDetailPage(-1); }});
-            controls_.push_back({{1194, 611, 58, 32}, {}, [this] { changeDetailPage(1); }});
         }
     }
 
@@ -457,10 +517,46 @@ private:
         return -1;
     }
 };
+
+UiTask<int> BattleOverview::run(UiFlow& ui)
+{
+    auto screen = ui.show(*this);
+    {
+        auto block = screen.blockInput();
+        co_await screen.presented();
+        while (!loads_.complete())
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
+            do
+            {
+                loads_.advance();
+            } while (!loads_.complete() && std::chrono::steady_clock::now() < deadline);
+            co_await ui.nextFrame();
+        }
+        ready_ = true;
+        co_await ui.nextFrame();
+    }
+    for (;;)
+    {
+        const auto command = co_await screen.next(commands_);
+        if (command.side < 0)
+        {
+            co_return 0;
+        }
+        std::vector<int> roles;
+        for (const auto* unit : teams_[command.side])
+        {
+            roles.push_back(unit->roleId);
+        }
+        co_await showChessComboOverview(ui, session_.content(), synergies(command.side), roles,
+                                        command.comboId, command.side == 0 ? "我方羈絆" : "敵方羈絆");
+    }
+}
 }
 
-void showChessBattleOverview(const ChessGameSession& session)
+[[nodiscard]] UiTask<void> showChessBattleOverview(UiFlow& ui, const ChessGameSession& session)
 {
-    std::make_shared<BattleOverview>(session)->run();
+    BattleOverview view(session);
+    co_await view.run(ui);
 }
 }

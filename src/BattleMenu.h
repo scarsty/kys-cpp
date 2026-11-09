@@ -1,4 +1,5 @@
 #pragma once
+#include "UiFlow.h"
 #include "Head.h"
 #include "Menu.h"
 #include "UIItem.h"
@@ -9,6 +10,7 @@ class BattleScene;
 class BattleActionMenu : public MenuText
 {
 public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
     BattleActionMenu(BattleScene* b);
     virtual ~BattleActionMenu();
 
@@ -16,13 +18,8 @@ public:
 
     Role* role_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
-    {
-        setRole(r);
-        return run();    //据说这里有潜在问题
-    }
 
-    void dealEvent(EngineEvent& e) override;
+    void onEvent(EngineEvent& e) override;
 
     BattleScene* battle_scene_ = nullptr;
 
@@ -63,31 +60,32 @@ public:
 class BattleMagicMenu : public MenuText
 {
 public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
     BattleMagicMenu() { setPosition(160, 200); }
     virtual ~BattleMagicMenu() {}
 
     Role* role_ = nullptr;
     Magic* magic_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
-    {
-        setRole(r);
-        return run();
-    }
 
     Magic* getMagic() { return magic_; }
-    void onEntrance() override;
 
-    virtual void onPressedOK() override;
-    virtual void onPressedCancel() override
+    virtual bool onConfirm() override;
+    virtual bool onCancel() override
     {
         magic_ = nullptr;
-        exitWithResult(-1);
+        completeWithResult(-1);
+        return true;
     }
 };
 
 class BattleEquipItemMenu : public MenuText
 {
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
 public:
     BattleEquipItemMenu() { setPosition(20, 20); }
     virtual ~BattleEquipItemMenu() {}
@@ -95,25 +93,23 @@ public:
     Role* role_ = nullptr;
     Item* item_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
-    {
-        setRole(r);
-        return run();
-    }
 
     Item* getItem() { return item_; }
-    void onEntrance() override;
 
-    virtual void onPressedOK() override;
-    virtual void onPressedCancel() override
+    virtual bool onConfirm() override;
+    virtual bool onCancel() override
     {
         item_ = nullptr;
-        exitWithResult(-1);
+        completeWithResult(-1);
+        return true;
     }
 };
 
 class BattleItemMenu : public UIItem
 {
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
 public:
     BattleItemMenu();
     virtual ~BattleItemMenu() {}
@@ -127,7 +123,6 @@ public:
 
     void addItem(Item* item, int count);
 
-    void onEntrance() override;
 
     std::vector<Item*> getAvaliableItems();
     static std::vector<Item*> getAvaliableItems(Role* role, int type);

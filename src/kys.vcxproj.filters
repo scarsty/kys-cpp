@@ -166,9 +166,6 @@
     <ClCompile Include="BattleSceneUnitStore.cpp">
       <Filter>battle</Filter>
     </ClCompile>
-    <ClCompile Include="BattleLogImGuiView.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
     <ClCompile Include="BattleLogPresenter.cpp">
       <Filter>battle</Filter>
     </ClCompile>
@@ -181,7 +178,7 @@
     <ClCompile Include="Types.cpp">
       <Filter>types</Filter>
     </ClCompile>
-    <ClCompile Include="RunNode.cpp">
+    <ClCompile Include="Widget.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
     <ClCompile Include="UIKeyConfig.cpp">
@@ -193,7 +190,7 @@
     <ClCompile Include="..\mlcc\strfunc.cpp">
       <Filter>mlcc</Filter>
     </ClCompile>
-    <ClCompile Include="RunNodeFromJson.cpp">
+    <ClCompile Include="WidgetFromJson.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
     <ClCompile Include="Engine.cpp">
@@ -228,9 +225,6 @@
     </ClCompile>
     <ClCompile Include="Weather.cpp">
       <Filter>weather</Filter>
-    </ClCompile>
-    <ClCompile Include="ImGuiLayer.cpp">
-      <Filter>engine</Filter>
     </ClCompile>
     <ClCompile Include="Video.cpp">
       <Filter>video</Filter>
@@ -291,9 +285,6 @@
     </ClInclude>
     <ClInclude Include="Head.h">
       <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="ImGuiLayer.h">
-      <Filter>engine</Filter>
     </ClInclude>
     <ClInclude Include="Menu.h">
       <Filter>ui</Filter>
@@ -469,7 +460,7 @@
     <ClInclude Include="Types.h">
       <Filter>types</Filter>
     </ClInclude>
-    <ClInclude Include="RunNode.h">
+    <ClInclude Include="Widget.h">
       <Filter>runnode</Filter>
     </ClInclude>
     <ClInclude Include="UIKeyConfig.h">
@@ -481,7 +472,7 @@
     <ClInclude Include="..\mlcc\fmt1.h">
       <Filter>mlcc</Filter>
     </ClInclude>
-    <ClInclude Include="RunNodeFromJson.h">
+    <ClInclude Include="WidgetFromJson.h">
       <Filter>runnode</Filter>
     </ClInclude>
     <ClInclude Include="..\mlcc\filefunc.h">

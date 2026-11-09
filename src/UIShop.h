@@ -19,10 +19,12 @@ public:
     std::shared_ptr<Button> button_ok_, button_cancel_, button_clear_;
 
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;
-    virtual void onPressedOK() override;
+    virtual void onEvent(EngineEvent& e) override;
+    virtual bool onConfirm() override;
     int calNeedMoney();
 
-    DEFAULT_CANCEL_EXIT;
+    bool onCancel() override
+    {
+        return decisions().publish(-1) == UiPublishResult::Accepted;
+    }
 };
-

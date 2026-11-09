@@ -8,8 +8,12 @@ public:
     RandomRole();
     virtual ~RandomRole();
 
-    virtual void onPressedOK() override;
-    virtual void onPressedCancel() override { exitWithResult(-1); }
+    virtual bool onConfirm() override;
+    virtual bool onCancel() override
+    {
+        completeWithResult(-1);
+        return true;
+    }
     virtual void draw() override;
 
     std::shared_ptr<Button> button_ok_;

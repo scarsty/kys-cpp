@@ -1,6 +1,9 @@
+#include "UiFlow.h"
 #include "GameUtil.h"
 #include "ChessTalentUi.h"
 #include "ChessSelectionScreen.h"
+#include "ChessSelectionFlow.h"
+#include "ChessUiCommon.h"
 #include "../others/Hanz2Piny.h"
 #include "DisplayText.h"
 #include "InputBox.h"
@@ -39,12 +42,6 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
         if (!item.category.empty() && std::ranges::find(categories_, item.category) == categories_.end())
             categories_.push_back(item.category);
     filter();
-}
-
-void ChessSelectionScreen::onEntrance()
-{
-    onPointerInputReset();
-    ++revision_;
 }
 
 ChessSelectionPosition ChessSelectionScreen::position() const
@@ -152,7 +149,7 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
         button(itemControl.frame, itemControl.label, [this, itemControl] {
             if (itemControl.comboId)
             {
-                items_[selected_].openCombo(*itemControl.comboId);
+                commands_.publish(SelectionCombo{ selected_, *itemControl.comboId });
                 return;
             }
             applyChessInspectorControl(characterInspector_, itemControl);
@@ -273,14 +270,20 @@ void ChessSelectionScreen::inspector()
     {
         const SDL_Rect action = SDL_Rect{920, 588, 328, 52};
         panel(frame.x, action.y - 4, frame.w, action.h + 12);
-        button(action, confirmationLabel(), [this] { exitWithResult(selected_); },
-            true, std::nullopt, false, false, item.actionEnabled);
+        button(action, confirmationLabel(), [this]
+               {
+                   commands_.publish(SelectionPick{ selected_ });
+               },
+               true, std::nullopt, false, false, item.actionEnabled);
     }
 }
 
 void ChessSelectionScreen::drawTopmostOverlay()
 {
-    if (!isCurrentRunOwner() || GameUtil::isMobileDevice()) return;
+    if (!isInputOwner() || GameUtil::isMobileDevice())
+    {
+        return;
+    }
     const int index = keyboard_ ? focused_ : hit(PointerInput::instance().logicalPointerUiPosition());
     if (index < 0 || index >= static_cast<int>(controls_.size()) || controls_[index].tooltip.empty()) return;
     const auto& item = controls_[index];
@@ -294,9 +297,21 @@ void ChessSelectionScreen::drawTopmostOverlay()
         label(lines[i], size, x + 12, y + 12 + i * (size + 4), ink, width - 24);
 }
 
+void ChessSelectionScreen::layout()
+{
+    drawing_ = UIRenderer::getInstance()->compose([this]
+                                                  {
+                                                      compose();
+                                                  });
+}
+
 void ChessSelectionScreen::draw()
 {
-    if (!isCurrentRunOwner()) return;
+    UIRenderer::getInstance()->draw(drawing_);
+}
+
+void ChessSelectionScreen::compose()
+{
     controls_.clear();
     // 與整備共用場景底圖及一層半透明表面，避免重複疊加遮罩。
     if (layout_ == ChessSelectionLayout::Dialog)
@@ -310,8 +325,12 @@ void ChessSelectionScreen::draw()
         const int height = 120 + noteHeight + rows * (rowHeight + 12);
         const int top = (720 - height) / 2;
         modalShell({240, top, 800, height}, title_);
-        if (exitable_) button({984, top + 12, 44, 44},
-            {}, [this] { onPressedCancel(); }, false, Icon::Close);
+        if (exitable_)
+            button({ 984, top + 12, 44, 44 }, { }, [this]
+                   {
+                       onCancel();
+                   },
+                   false, Icon::Close);
         for (int i = 0; i < static_cast<int>(noteRows.size()); ++i)
             label(noteRows[i], noteSize, 272, top + 84 + i * (noteSize + 6), muted, 736);
         for (int visual = 0; visual < static_cast<int>(items_.size()); ++visual)
@@ -327,17 +346,22 @@ void ChessSelectionScreen::draw()
             label(items_[i].title, 18, frame.x + 16,
                 frame.y + (frame.h - 18) / 2,
                 controlText(state), frame.w - 32, 2);
-            control(frame, [this, i] { select(i); exitWithResult(i); });
+            control(frame, [this, i]
+                    {
+                        select(i);
+                        commands_.publish(SelectionPick{ i });
+                    });
         }
         return;
     }
     ChessUiStyle::page(title_, {}, Type::sectionTitle);
     if (!headerNote_.empty()) label(headerNote_, Type::metadata, 220, 34, muted, 844);
-    if (exitable_) button(SDL_Rect{1080, 20, 168, 44},
-        "返回", [this] {
-            if (browseOnly_ && inspection_) { closeInspection(); return; }
-            if (!exitConfirmation_ || exitConfirmation_()) exitWithResult(-1);
-        }, false, Icon::Left);
+    if (exitable_)
+        button(SDL_Rect{ 1080, 20, 168, 44 }, "返回", [this]
+               {
+                   onCancel();
+               },
+               false, Icon::Left);
     if (layout_ == ChessSelectionLayout::Overview)
     {
         drawOverview();
@@ -378,7 +402,11 @@ void ChessSelectionScreen::draw()
             const int iconSize = 24;
             image(item.image, {frame.x + 20, frame.y + (frame.h - iconSize) / 2, iconSize, iconSize});
             label(item.title, 22, frame.x + 76, frame.y + (frame.h - 22) / 2, ink, frame.w - 104, 2);
-            control(frame, [this, i] { select(i); exitWithResult(i); });
+            control(frame, [this, i]
+                    {
+                        select(i);
+                        commands_.publish(SelectionPick{ i });
+                    });
         }
         const int pages = std::max(1, (static_cast<int>(items_.size()) + pageSize() - 1) / pageSize());
         if (pages > 1)
@@ -408,7 +436,14 @@ void ChessSelectionScreen::draw()
         for (const auto& category : categories_) tab(category, category);
     }
     else label(std::format("{} 項", visible_.size()), 16, 40, 106, muted, 560);
-    if (searchEnabled_) button({760, 92, 104, 44}, query_.empty() ? "搜尋" : "搜尋中", [this] { search(); }, false, Icon::Search);
+    if (searchEnabled_)
+    {
+        button({ 760, 92, 104, 44 }, query_.empty() ? "搜尋" : "搜尋中", [this]
+               {
+                   commands_.publish(SelectionSearch{ });
+               },
+               false, Icon::Search);
+    }
     const int first = page_ * pageSize();
     const int count = std::min(pageSize(), static_cast<int>(visible_.size()) - first);
     for (int i = 0; i < count; ++i)
@@ -493,7 +528,11 @@ void ChessSelectionScreen::drawOverview()
             button({864, 584, 188, 44}, "返回獎勵", [this] { closeInspection(); }, false, Icon::Left);
             characterInspector(*inspection_, {852, 80, 412, 496}, SDL_Rect{1064, 584, 188, 44});
         }
-        button({864, 648, 388, 44}, confirmationLabel(), [this] { exitWithResult(selected_); }, true);
+        button({ 864, 648, 388, 44 }, confirmationLabel(), [this]
+               {
+                   commands_.publish(SelectionPick{ selected_ });
+               },
+               true);
     }
 }
 
@@ -582,7 +621,10 @@ void ChessSelectionScreen::drawOverviewBody(SDL_Rect frame, int fontSize)
                     controlSurface(area, {.hovered = contains(area, PointerInput::instance().logicalPointerUiPosition()),
                         .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())});
                     drawChessCharacterSynergyIcon(entry, area);
-                    control(area, [this, id = entry.id] { items_[selected_].openCombo(id); });
+                    control(area, [this, id = entry.id]
+                            {
+                                commands_.publish(SelectionCombo{ selected_, id });
+                            });
                     controls_.back().tooltip = entry.tooltip;
                 }
                 start = end;
@@ -665,7 +707,11 @@ void ChessSelectionScreen::drawTalent()
 
     panel(16, 648, 1248, 64);
     label("上下切換天賦 · 確認開始棋局 · 返回選擇難度", 18, 112, 674, muted, 740);
-    button({936, 652, 312, 52}, confirmationLabel(), [this] { exitWithResult(selected_); }, true);
+    button({ 936, 652, 312, 52 }, confirmationLabel(), [this]
+           {
+               commands_.publish(SelectionPick{ selected_ });
+           },
+           true);
 }
 
 void ChessSelectionScreen::drawChoice()
@@ -702,7 +748,7 @@ int ChessSelectionScreen::hit(SDL_FPoint point) const
     return -1;
 }
 
-RunNode::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::Wheel)
     {
@@ -745,7 +791,7 @@ RunNode::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& 
                     event.source == PointerSource::Touch || GameUtil::isMobileDevice()))
                 {
                     select(item);
-                    exitWithResult(item);
+                    commands_.publish(SelectionPick{ item });
                     return PointerResult::Handled;
                 }
             }
@@ -758,7 +804,7 @@ RunNode::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& 
     return PointerResult::Handled;
 }
 
-void ChessSelectionScreen::dealEvent(EngineEvent& event)
+void ChessSelectionScreen::onEvent(EngineEvent& event)
 {
     if (event.type == EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_TAB)
     {
@@ -824,21 +870,29 @@ void ChessSelectionScreen::dealEvent(EngineEvent& event)
         page_ = next / pageSize();
         ++revision_;
     }
+    return;
 }
 
-void ChessSelectionScreen::onPressedOK()
+bool ChessSelectionScreen::onConfirm()
 {
     if (keyboard_ && focused_ < static_cast<int>(controls_.size()))
     {
         const auto activate = controls_[focused_].activate;
         activate();
     }
-    else if (expanded_ || inspection_.has_value() || layout_ == ChessSelectionLayout::Tabbed) return;
+    else if (expanded_ || inspection_.has_value() || layout_ == ChessSelectionLayout::Tabbed)
+    {
+        return true;
+    }
     else if (!visible_.empty())
     {
         if (browseOnly_) { if (items_[selected_].character || detailRenderer_ || !items_[selected_].description.empty()) expand(true); }
-        else if (items_[selected_].actionEnabled) exitWithResult(selected_);
+        else if (items_[selected_].actionEnabled)
+        {
+            commands_.publish(SelectionPick{ selected_ });
+        }
     }
+    return true;
 }
 
 void ChessSelectionScreen::closeInspection()
@@ -850,24 +904,33 @@ void ChessSelectionScreen::closeInspection()
     ++revision_;
 }
 
-void ChessSelectionScreen::onPressedCancel()
+bool ChessSelectionScreen::onCancel()
 {
     if (inspection_)
     {
         if (characterInspector_.expanded)
         {
-            characterInspector_ = {};
+            characterInspector_ = { };
             ++revision_;
-            return;
         }
-        closeInspection();
-        return;
+        else
+        {
+            closeInspection();
+        }
     }
-    if (expanded_) { expand(false); return; }
-    if (exitable_ && (!exitConfirmation_ || exitConfirmation_())) exitWithResult(-1);
+    else if (expanded_)
+    {
+        expand(false);
+    }
+    else if (exitable_)
+    {
+        commands_.publish(SelectionBack{ });
+    }
+
+    return true;
 }
 
-void ChessSelectionScreen::search()
+static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std::string& query)
 {
     class SearchBox : public InputBox
     {
@@ -892,14 +955,26 @@ void ChessSelectionScreen::search()
             const int y = frame_.y + 84;
             controlSurface({frame_.x + 24, y - 12, frame_.w - 48, 56}, {.focused = true});
             label(text_ + "|", size, frame_.x + 40, y, ink, frame_.w - 80);
-            Engine::getInstance()->setTextInputArea(frame_.x + 40, y, frame_.w - 80, size);
         }
 
-        void onPressedOK() override
+        std::optional<SDL_Rect> textInputArea() const override
         {
-            if (confirm_->getResult() >= 0) exitWithResult(0);
-            else if (cancel_->getResult() >= 0) exitWithResult(-1);
+            return SDL_Rect{ frame_.x + 40, frame_.y + 84, frame_.w - 80, 24 };
         }
+
+        bool onConfirm() override
+        {
+            if (confirm_->getState() == NodePress)
+            {
+                decisions_.publish(0);
+            }
+            else if (cancel_->getState() == NodePress)
+            {
+                decisions_.publish(-1);
+            }
+            return true;
+        }
+
     private:
         void arrangeControls()
         {
@@ -920,8 +995,64 @@ void ChessSelectionScreen::search()
         SDL_Rect frame_{};
     };
     auto box = std::make_shared<SearchBox>();
-    box->setText(query_);
-    if (box->run() == 0) { query_ = box->getText(); filter(); }
+    box->setText(query);
+    if (co_await ui.choose(box) == 0)
+    {
+        co_return box->getText();
+    }
+    co_return std::nullopt;
+}
+
+UiTask<int> runChessSelection(UiFlow& ui, ChessSelectionScreen& view)
+{
+    ChessSelection selection(ui, view);
+    co_return co_await selection.choose();
+}
+
+UiTask<int> ChessSelection::choose()
+{
+    auto& ui = ui_;
+    auto& view = view_;
+    auto& screen = screen_;
+    for (;;)
+    {
+        const auto command = co_await screen.next(view.commands());
+        if (const auto* pick = std::get_if<SelectionPick>(&command))
+        {
+            co_return pick->itemIndex;
+        }
+        if (std::holds_alternative<SelectionBack>(command))
+        {
+            if (view.exitable())
+            {
+                co_return -1;
+            }
+        }
+        else if (std::holds_alternative<SelectionSearch>(command))
+        {
+            if (auto query = co_await searchSelection(ui, view.query()))
+            {
+                view.setQuery(std::move(*query));
+            }
+        }
+        else if (const auto* combo = std::get_if<SelectionCombo>(&command))
+        {
+            const auto source = view.comboSource(combo->itemIndex);
+            assert(source.content);
+            if (source.state)
+            {
+                co_await showChessComboOverview(ui, *source.content, *source.state, combo->comboId);
+            }
+            else if (source.combos.empty())
+            {
+                co_await showChessMessage(ui, "敵方尚無羈絆啟動");
+            }
+            else
+            {
+                co_await showChessComboOverview(ui, *source.content, source.combos, source.roles, combo->comboId, source.title);
+            }
+        }
+    }
 }
 
 } // namespace KysChess

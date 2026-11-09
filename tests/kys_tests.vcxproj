@@ -111,6 +111,13 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\UiLoop.cpp" />
+    <ClCompile Include="..\src\UiSession.cpp" />
+    <ClCompile Include="..\src\UiFlow.cpp" />
+    <ClCompile Include="..\src\WidgetTree.cpp" />
+    <ClCompile Include="..\src\UiLua.cpp" />
+    <ClCompile Include="UiLoopUnitTests.cpp" />
+    <ClCompile Include="UiSessionUnitTests.cpp" />
     <ClCompile Include="TestMain.cpp" />
     <ClCompile Include="TextureUploadUnitTests.cpp" />
     <ClCompile Include="..\src\TextureUpload.cpp" />
@@ -183,7 +190,6 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
     <ClCompile Include="BattleMovementRealStatsTests.cpp" />
     <ClCompile Include="BattlePresentationEffectsUnitTests.cpp" />
     <ClCompile Include="BattleReportUnitTests.cpp" />
-    <ClCompile Include="BattleLogImGuiViewUnitTests.cpp" />
     <ClCompile Include="BattleLogPresenterUnitTests.cpp" />
     <ClCompile Include="BattleRuntimeScenarioUnitTests.cpp" />
     <ClCompile Include="BattleSceneFrameApplierUnitTests.cpp" />

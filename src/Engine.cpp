@@ -1,6 +1,5 @@
 ﻿#include "Engine.h"
 #include "GameUtil.h"
-#include "ImGuiLayer.h"
 #include "SystemSettings.h"
 #include "UIRenderer.h"
 #include "TextureUpload.h"
@@ -188,11 +187,6 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     std::print("maximum width and height are: {}, {}\n", max_x_, max_y_);
 
     createMainTexture(ui_w_, ui_h_);
-    if (!imgui_)
-    {
-        imgui_ = std::make_unique<ImGuiLayer>();
-    }
-    imgui_->init(window_, renderer_);
     if (supportsDesktopFullscreen())
     {
         auto* settings = SystemSettings::getInstance();
@@ -766,10 +760,6 @@ void Engine::renderTextureMesh(Texture* t, const std::vector<FPoint>& v, const s
 
 void Engine::destroy()
 {
-    if (imgui_)
-    {
-        imgui_->shutdown();
-    }
     for (auto& [key, font] : font_cache_)
     {
         TTF_CloseFont(font);
@@ -1436,109 +1426,6 @@ void Engine::renderMainTextureToWindow()
     //v.push_back({ wf, hf });
     //v.push_back({ 0, hf });
     //renderTexture(tex_, v);
-}
-
-bool Engine::processImGuiEvent(const EngineEvent& e) const
-{
-    if (!imgui_)
-    {
-        return false;
-    }
-    return imgui_->processEvent(e);
-}
-
-bool Engine::processImGuiPrimaryTouch(const TouchSample& sample) const
-{
-    return imgui_ && imgui_->processPrimaryTouch(sample);
-}
-
-void Engine::cancelImGuiPrimaryTouch() const
-{
-    if (imgui_)
-    {
-        imgui_->cancelPrimaryTouch();
-    }
-}
-
-bool Engine::processImGuiApplicationContextMenu() const
-{
-    return imgui_ && imgui_->processApplicationContextMenu();
-}
-
-void Engine::renderImGuiOverlay() const
-{
-    if (!imgui_)
-    {
-        return;
-    }
-
-    int main_texture_w = 0;
-    int main_texture_h = 0;
-    getTextureSize(tex_, main_texture_w, main_texture_h);
-    imgui_->render(window_, renderer_, main_texture_w, main_texture_h, SDL_GetRendererName(renderer_));
-}
-
-void Engine::showBattleLogOverlay(const BattleLogViewModel& model, bool respectUserSetting, std::function<void()> togglePause) const
-{
-    if (!imgui_)
-    {
-        return;
-    }
-    if (respectUserSetting && !SystemSettings::getInstance()->data().showBattleLog)
-    {
-        return;
-    }
-    imgui_->showBattleLog(model, std::move(togglePause));
-}
-
-void Engine::updateBattleLogOverlay(BattleLogViewModel model) const
-{
-    if (imgui_) imgui_->updateBattleLog(std::move(model));
-}
-
-void Engine::hideBattleLogOverlay() const
-{
-    if (!imgui_)
-    {
-        return;
-    }
-    imgui_->hideBattleLog();
-}
-
-bool Engine::isBattleLogOverlayOpen() const
-{
-    if (!imgui_)
-    {
-        return false;
-    }
-    return imgui_->isBattleLogOpen();
-}
-
-void Engine::showChangelogWindow(const ChangelogData& data) const
-{
-    if (!imgui_)
-    {
-        return;
-    }
-    imgui_->showChangelog(data);
-}
-
-void Engine::hideChangelogWindow() const
-{
-    if (!imgui_)
-    {
-        return;
-    }
-    imgui_->hideChangelog();
-}
-
-bool Engine::isChangelogWindowOpen() const
-{
-    if (!imgui_)
-    {
-        return false;
-    }
-    return imgui_->isChangelogOpen();
 }
 
 void Engine::createRenderedTexture(const std::string& name, int w, int h)

@@ -1,6 +1,6 @@
 ﻿#include "TextureManager.h"
 #include "GameUtil.h"
-#include "RunNode.h"
+#include "Widget.h"
 #include "UIRenderer.h"
 #include "filefunc.h"
 #include "strfunc.h"
@@ -493,7 +493,7 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
     int i = 0;
     if (tex->count > 1)
     {
-        int now = RunNode::getShowTimes();
+        int now = Widget::getShowTimes();
         if (now == tex->prev_show)
         {
             i = rand() % tex->count;

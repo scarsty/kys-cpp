@@ -1,4 +1,5 @@
-﻿#include "UISystem.h"
+﻿#include "UiFlow.h"
+#include "UISystem.h"
 #include "Engine.h"
 #include "Event.h"
 #include "GameUtil.h"
@@ -14,73 +15,29 @@ UISystem::UISystem()
     title_->arrange(100, 50, 120, 0);
     title_->setLRStyle(1);
     addChild(title_);
+    active_child_ = title_->getTag();
 }
 
 UISystem::~UISystem()
 {
 }
 
-void UISystem::onPressedOK()
+bool UISystem::onConfirm()
 {
-    result_ = -1;
-    int x = 400 + 120 * title_->getResult();
-    if (title_->getResult() == 0)
-    {
-        //读档
-        auto ui_load = std::make_shared<UISave>();
-        ui_load->setMode(0);
-        ui_load->setFontSize(22);
-        result_ = ui_load->runAtPosition(x, 100);
-    }
-    else if (title_->getResult() == 1)
-    {
-        //存档
-        auto ui_save = std::make_shared<UISave>();
-        ui_save->setMode(1);
-        ui_save->setFontSize(22);
-        result_ = ui_save->runAtPosition(x, 100);
-    }
-    else if (title_->getResult() == 2)
-    {
-        Script::getInstance()->runScript(GameUtil::PATH() + "script/1.lua");
-    }
-    else if (title_->getResult() == 3)
-    {
-        std::vector<std::string> modes = { "回合制", "半即時回合制", "黑帝斯", "隻狼" };
-        int mode = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
-        if (mode >= 0 && mode < modes.size())
-        {
-            modes[mode] += "（當前）";
-        }
-        auto menu = std::make_shared<MenuText>();
-        menu->setStrings(modes);
-        menu->setFontSize(24);
-        menu->arrange(0, 0, 0, 40);
-        result_ = menu->runAtPosition(x, 100);
-        if (result_ >= 0)
-        {
-            GameUtil::getInstance()->setKey("game", "battle_mode", std::to_string(result_));
-            auto text = std::make_shared<DismissibleTextBox>();
-            mode = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
-            text->setText("戰鬥模式已設置為：" + modes[mode]);
-            text->setFontSize(24);
-            text->runAtPosition(x, 100);
-        }
-    }
-    else if (title_->getResult() == title_->getChildCount() - 1)
-    {
-        result_ = askExit();
-    }
-    title_->setResult(-1);
+    return commands_.publish({ UiCommand::Kind::Confirm, title_->getResult() }) == UiPublishResult::Accepted;
 }
 
-int UISystem::askExit(int mode)
+UiTask<int> UISystem::askExit(UiFlow& ui, int mode)
 {
     static bool asking = false;
     int ret = -1;
     if (!asking)
     {
         asking = true;
+        UiScopeExit resetAsking([&]
+                                {
+                                    asking = false;
+                                });
         auto menu = std::make_shared<MenuText>();
         menu->setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
         menu->setFontSize(24);
@@ -92,23 +49,105 @@ int UISystem::askExit(int mode)
             y = 20;
             menu->setIsDark(1);
         }
+        if (!ui.inGame())
+        {
+            menu->getChild(2)->setVisible(false);
+        }
         menu->arrange(0, 0, 0, 40);
-        int r = menu->runAtPosition(x, y);
+        int r = co_await ui.chooseAt(menu, x, y);
         if (r == 1)
         {
-            //exitAll();
-            //Event::getInstance()->forceExit();
-            //ret = 0;
-            //Engine::getInstance()->destroy();
-            exit(0);    //爱咋咋地
+            ui.requestShutdown();
         }
         else if (r == 2)
         {
-            exitAll(1);
-            Event::getInstance()->forceExit();
-            ret = 0;
+            ui.returnToTitle();
         }
-        asking = false;
     }
-    return ret;
+    co_return ret;
+}
+
+UiTask<void> UISystem::handleAction(UiFlow& ui, UiCommand action)
+{
+    auto& view = *this;
+    if (action.kind == UiCommand::Kind::Cancel)
+    {
+        view.completed_ = true;
+        view.result_ = -1;
+        co_return;
+    }
+    switch (action.kind)
+    {
+    case UiCommand::Kind::Confirm:
+    {
+        view.result_ = -1;
+        int x = 400 + 120 * action.value;
+        if (action.value == 0)
+        {
+            //读档
+            auto ui_load = std::make_shared<UISave>();
+            ui_load->setMode(0);
+            ui_load->setFontSize(22);
+            view.result_ = co_await ui.chooseAt(ui_load, x, 100);
+        }
+        else if (action.value == 1)
+        {
+            //存档
+            auto ui_save = std::make_shared<UISave>();
+            ui_save->setMode(1);
+            ui_save->setFontSize(22);
+            view.result_ = co_await ui.chooseAt(ui_save, x, 100);
+        }
+        else if (action.value == 2)
+        {
+            co_await Script::getInstance()->runScript(ui, GameUtil::PATH() + "script/1.lua");
+        }
+        else if (action.value == 3)
+        {
+            std::vector<std::string> modes = { "回合制", "半即時回合制", "黑帝斯", "隻狼" };
+            int mode = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
+            if (mode >= 0 && mode < modes.size())
+            {
+                modes[mode] += "（當前）";
+            }
+            auto menu = std::make_shared<MenuText>();
+            menu->setStrings(modes);
+            menu->setFontSize(24);
+            if (!ui.inGame())
+            {
+                menu->getChild(2)->setVisible(false);
+            }
+            menu->arrange(0, 0, 0, 40);
+            view.result_ = co_await ui.chooseAt(menu, x, 100);
+            if (view.result_ >= 0)
+            {
+                GameUtil::getInstance()->setKey("game", "battle_mode", std::to_string(view.result_));
+                auto text = std::make_shared<DismissibleTextBox>();
+                mode = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
+                text->setText("戰鬥模式已設置為：" + modes[mode]);
+                text->setFontSize(24);
+                co_await ui.chooseAt(text, x, 100);
+            }
+        }
+        else if (action.value == view.title_->getChildCount() - 1)
+        {
+            view.result_ = co_await view.askExit(ui);
+        }
+        view.title_->setResult(-1);
+        co_return;
+    }
+    default:
+        break;
+    }
+}
+
+UiTask<int> UISystem::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    while (!view.isComplete())
+    {
+        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+    }
+    co_return view.getResult();
 }

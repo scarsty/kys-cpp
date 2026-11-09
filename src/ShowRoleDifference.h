@@ -23,9 +23,17 @@ public:
         role2_ = r2;
     }
 
-    virtual void onPressedOK() override { exitWithResult(0); }
+    virtual bool onConfirm() override
+    {
+        decisions_.publish(0);
+        return true;
+    }
 
-    virtual void onPressedCancel() override { exitWithResult(-1); }
+    virtual bool onCancel() override
+    {
+        decisions_.publish(-1);
+        return true;
+    }
 
     virtual void draw() override;
 

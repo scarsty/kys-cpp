@@ -1,0 +1,885 @@
+#include "Widget.h"
+#include <cassert>
+
+double Widget::global_prev_present_ticks_ = 0;
+double Widget::refresh_interval_ = 16.666666;
+int Widget::render_message_ = 0;
+uint64_t Widget::ownership_epoch_ = 0;
+unsigned Widget::traversal_depth_{ };
+std::vector<std::shared_ptr<Widget>> Widget::retired_widgets_;
+
+Widget::Traversal::Traversal()
+{
+    ++traversal_depth_;
+}
+Widget::Traversal::~Traversal()
+{
+    if (--traversal_depth_)
+    {
+        return;
+    }
+    auto retired = std::move(retired_widgets_);
+    retired_widgets_.clear();
+}
+
+void Widget::treeChanged()
+{
+    ++ownership_epoch_;
+    for (auto* view = this; view; view = view->parent_)
+    {
+        ++view->tree_revision_;
+    }
+}
+
+void Widget::dispatchInput(EngineEvent& event)
+{
+    Traversal traversal;
+    checkStateSelfChilds(event, true);
+}
+
+Widget* Widget::pointer_capture_{ };
+PointerIdentity Widget::pointer_capture_identity_{ };
+Widget* Widget::pointer_activation_owner_{ };
+PointerActivationSequence Widget::pointer_activation_sequence_;
+
+Widget::~Widget()
+{
+    cancelPointerCaptureForSubtree(this);
+    clearChilds();
+}
+
+//添加子节点
+void Widget::addChild(std::shared_ptr<Widget> element)
+{
+    treeChanged();
+    assert(element.get() != this && !element->parent_);
+    for (auto* ancestor = parent_; ancestor; ancestor = ancestor->parent_)
+    {
+        assert(ancestor != element.get());
+    }
+    element->parent_ = this;
+    element->setTag(childs_.size());
+    childs_.push_back(element);
+}
+
+//添加节点并同时设置子节点的位置
+void Widget::addChild(std::shared_ptr<Widget> element, int x, int y)
+{
+    addChild(element);
+    element->setPosition(x_ + x, y_ + y);
+}
+
+//移除某个节点
+void Widget::removeChild(std::shared_ptr<Widget> element)
+{
+    Traversal traversal;
+    treeChanged();
+    for (int i = 0; i < childs_.size(); i++)
+    {
+        if (childs_[i] == element)
+        {
+            element->parent_ = nullptr;
+            retired_widgets_.push_back(element);
+            childs_.erase(childs_.begin() + i);
+            if (active_child_ == i)
+            {
+                active_child_ = -1;
+            }
+            else if (active_child_ > i)
+            {
+                --active_child_;
+            }
+            for (std::size_t index = i; index < childs_.size(); ++index)
+            {
+                childs_[index]->setTag(index);
+            }
+            cancelPointerCaptureForSubtree(element.get());
+            break;
+        }
+    }
+}
+
+//清除子节点
+void Widget::clearChilds()
+{
+    Traversal traversal;
+    treeChanged();
+    auto children = std::move(childs_);
+    childs_.clear();
+    active_child_ = -1;
+    for (const auto& child : children)
+    {
+        child->parent_ = nullptr;
+        retired_widgets_.push_back(child);
+    }
+    for (const auto& child : children)
+    {
+        cancelPointerCaptureForSubtree(child.get());
+    }
+}
+
+void Widget::replaceChild(std::size_t index, std::shared_ptr<Widget> child)
+{
+    Traversal traversal;
+    treeChanged();
+    const auto previous = childs_.at(index);
+    if (previous == child)
+    {
+        return;
+    }
+    assert(child.get() != this && !child->parent_);
+    for (auto* ancestor = parent_; ancestor; ancestor = ancestor->parent_)
+    {
+        assert(ancestor != child.get());
+    }
+    previous->parent_ = nullptr;
+    retired_widgets_.push_back(previous);
+    child->parent_ = this;
+    child->setTag(index);
+    childs_[index] = std::move(child);
+    cancelPointerCaptureForSubtree(previous.get());
+}
+
+void Widget::resetInteraction()
+{
+    Traversal traversal;
+    current_frame_ = 0;
+    onPresentation();
+    const auto children = childs_;
+    for (const auto& child : children)
+    {
+        if (child->parent_ == this)
+        {
+            child->resetInteraction();
+        }
+    }
+}
+
+void Widget::resetPointerState()
+{
+    Traversal traversal;
+    onPointerInputReset();
+    const auto children = childs_;
+    for (const auto& child : children)
+    {
+        if (child->parent_ == this)
+        {
+            child->resetPointerState();
+        }
+    }
+}
+
+//设置位置，会改变子节点的位置
+void Widget::setPosition(int x, int y)
+{
+    for (auto c : childs_)
+    {
+        c->setPosition(c->x_ + x - x_, c->y_ + y - y_);
+    }
+    x_ = x;
+    y_ = y;
+}
+
+void Widget::setAllChildState(int s)
+{
+    for (auto c : childs_)
+    {
+        c->state_ = s;
+    }
+}
+
+void Widget::setAllChildVisible(bool v)
+{
+    for (auto c : childs_)
+    {
+        c->setVisible(v);
+    }
+}
+
+int Widget::findNextVisibleChild(int i0, Direct direct)
+{
+    if (direct == DIrectNone || childs_.size() == 0)
+    {
+        return i0;
+    }
+    auto current = getChild(i0);
+
+    double min1 = 9999, min2 = 9999 * 10;
+    int i1 = i0, i2 = i0;
+    //1表示平行于按键方向上的距离，2表示垂直于按键方向上的距离
+    for (int i = 0; i < childs_.size(); i++)
+    {
+        if (i == i0 || childs_[i]->visible_ == false)
+        {
+            continue;
+        }
+        auto c = childs_[i];
+        int dis1, dis2;
+        double deg;
+        switch (direct)
+        {
+        case DirectLeft:
+            dis1 = current->x_ - c->x_;
+            dis2 = abs(c->y_ - current->y_);
+            break;
+        case DirectUp:
+            dis1 = current->y_ - c->y_;
+            dis2 = abs(c->x_ - current->x_);
+            break;
+        case DirectRight:
+            dis1 = c->x_ - current->x_;
+            dis2 = abs(c->y_ - current->y_);
+            break;
+        case DirectDown:
+            dis1 = c->y_ - current->y_;
+            dis2 = abs(c->x_ - current->x_);
+            break;
+        default:
+            break;
+        }
+        if (dis1 <= 0)
+        {
+            continue;
+        }
+        deg = atan2(dis2, dis1) * 180 / 3.14159265;
+        //LOG("{} {} {} \n", dis1, dis2, deg);
+        if (dis1 < min1 && deg < 15)
+        {
+            min1 = dis1;
+            i1 = i;
+        }
+        if (dis1 + deg * 20 < min2)
+        {
+            min2 = dis1 + deg * 20;
+            i1 = i;
+        }
+    }
+    if (i1 != i0)
+    {
+        return i1;
+    }
+    return i2;
+}
+
+int Widget::findFristVisibleChild()
+{
+    for (int i = 0; i < childs_.size(); i++)
+    {
+        if (childs_[i]->visible_)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void Widget::forceActiveChild()
+{
+    for (int i = 0; i < childs_.size(); i++)
+    {
+        childs_[i]->setState(NodeNormal);
+        if (i == active_child_)
+        {
+            childs_[i]->setState(NodePass);
+        }
+    }
+}
+
+//检测
+
+bool Widget::isPressOK(EngineEvent& e)
+{
+    bool ret = (e.type == EVENT_KEY_UP && (e.key.key == K_RETURN || e.key.key == K_SPACE))
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH);
+    return ret;
+}
+
+bool Widget::isPressCancel(EngineEvent& e)
+{
+    bool ret = (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_EAST);
+    return ret;
+}
+
+bool Widget::isPressContextMenu(EngineEvent& e)
+{
+    return PointerInput::instance().isApplicationContextMenuEvent(e);
+}
+
+void Widget::setVisible(bool visible)
+{
+    if (!visible && visible_)
+    {
+        cancelPointerCaptureForSubtree(this);
+    }
+    visible_ = visible;
+}
+
+void Widget::invalidatePointerOwnership()
+{
+    PointerInput::instance().rejectActiveTouchContacts();
+    cancelPointerCapture();
+    if (auto* owner = input_root_)
+    {
+        owner->onPointerInputReset();
+    }
+    ++ownership_epoch_;
+}
+
+void Widget::cancelPointerCapture()
+{
+    Traversal traversal;
+    cancelPointerActivationCapture();
+    auto captured = pointer_capture_;
+    if (!captured)
+    {
+        pointer_capture_ = nullptr;
+        return;
+    }
+    pointer_capture_ = nullptr;
+    PointerEvent cancel;
+    cancel.phase = PointerPhase::Cancel;
+    cancel.source = pointer_capture_identity_.source;
+    cancel.pointerId = pointer_capture_identity_.pointerId;
+    cancel.button = pointer_capture_identity_.button;
+    cancel.uiPosition = PointerInput::instance().logicalPointerUiPosition();
+    const auto epoch = ownership_epoch_;
+    captured->onPointerEvent(cancel);
+    if (auto* owner = input_root_; owner && epoch == ownership_epoch_)
+    {
+        owner->bubblePointerEventPath(captured, cancel);
+    }
+}
+
+void Widget::cancelPointerActivationCapture()
+{
+    pointer_activation_owner_ = nullptr;
+    pointer_activation_sequence_.reset();
+}
+
+void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
+{
+    auto captured = pointer_capture_;
+    const bool targetCaptureInvalidated = pointerCaptureInvalidationNeeded(
+        static_cast<bool>(captured),
+        captured && subtree->containsPointerTarget(captured));
+    auto activationOwner = pointer_activation_owner_;
+    const bool activationCaptureInvalidated = activationOwner
+        && subtree->containsPointerTarget(activationOwner);
+    if (targetCaptureInvalidated || activationCaptureInvalidated)
+    {
+        const auto activationIdentity = pointer_activation_sequence_.identity();
+        const bool rejectContacts = (targetCaptureInvalidated
+                                     && pointerCaptureContactRejectionNeeded(pointer_capture_identity_.source))
+            || (activationCaptureInvalidated && activationIdentity
+                && pointerCaptureContactRejectionNeeded(activationIdentity->source));
+        cancelPointerCapture();
+        if (rejectContacts)
+        {
+            PointerInput::instance().rejectActiveTouchContacts();
+        }
+    }
+}
+
+Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
+{
+    if (event.phase == PointerPhase::Motion)
+    {
+        state_ = inSideUi(event.uiPosition.x, event.uiPosition.y) ? NodePass : NodeNormal;
+        return state_ == NodePass ? PointerResult::Handled : PointerResult::Ignored;
+    }
+    if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonDown
+        && inSideUi(event.uiPosition.x, event.uiPosition.y))
+    {
+        state_ = NodePress;
+        return PointerResult::Captured;
+    }
+    if (event.button == SDL_BUTTON_LEFT
+        && (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel))
+    {
+        state_ = event.phase == PointerPhase::ButtonUp
+                && inSideUi(event.uiPosition.x, event.uiPosition.y) ?
+            NodePress :
+            NodeNormal;
+        return PointerResult::Released;
+    }
+    return PointerResult::Ignored;
+}
+
+Widget* Widget::findPointerTarget(SDL_FPoint uiPoint)
+{
+    if (!visible_ && !full_window_)
+    {
+        return nullptr;
+    }
+    for (int i = static_cast<int>(childs_.size()) - 1; i >= 0; --i)
+    {
+        if (auto target = childs_[i]->findPointerTarget(uiPoint))
+        {
+            return target;
+        }
+    }
+    if (inSideUi(uiPoint.x, uiPoint.y))
+    {
+        return this;
+    }
+    return nullptr;
+}
+
+bool Widget::collectPointerTargetPath(
+    Widget* target,
+    std::vector<Widget*>& path)
+{
+    if (this == target)
+    {
+        path.push_back(this);
+        return true;
+    }
+    for (auto& child : childs_)
+    {
+        if (child->collectPointerTargetPath(target, path))
+        {
+            path.push_back(this);
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<Widget::RoutedPointerEvent> Widget::routePointerEventToAncestors(
+    Widget* target,
+    const PointerEvent& event)
+{
+    std::vector<Widget*> path;
+    const bool found = collectPointerTargetPath(target, path);
+    assert(found);
+    const auto epoch = ownership_epoch_;
+    const auto routed = routePointerEventPath(path.size(), [&](std::size_t index)
+                                              {
+                                                  const auto result = path[index]->onPointerEvent(event);
+                                                  return epoch != ownership_epoch_ ? PointerResult::Handled : result;
+                                              });
+    if (!routed)
+    {
+        return std::nullopt;
+    }
+    return RoutedPointerEvent{ path[routed->first], routed->second };
+}
+
+bool Widget::notifyPointerActivationPath(Widget* target)
+{
+    std::vector<Widget*> path;
+    const bool found = collectPointerTargetPath(target, path);
+    assert(found);
+    const auto epoch = ownership_epoch_;
+    for (auto* control : path)
+    {
+        if (control->onConfirm() || epoch != ownership_epoch_)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Widget::bubblePointerEventPath(Widget* target, const PointerEvent& event)
+{
+    std::vector<Widget*> path;
+    if (!collectPointerTargetPath(target, path))
+    {
+        return false;
+    }
+    const auto epoch = ownership_epoch_;
+    for (std::size_t index = 1; index < path.size(); ++index)
+    {
+        path[index]->onPointerEvent(event);
+        if (epoch != ownership_epoch_)
+        {
+            break;
+        }
+    }
+    return true;
+}
+
+bool Widget::containsPointerTarget(Widget* target) const
+{
+    if (target == this)
+    {
+        return true;
+    }
+    for (const auto& child : childs_)
+    {
+        if (child->containsPointerTarget(target))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Widget::clearPointerHoverSelfChilds()
+{
+    for (auto& child : childs_)
+    {
+        child->clearPointerHoverSelfChilds();
+    }
+    if (state_ == NodePass)
+    {
+        state_ = NodeNormal;
+    }
+}
+
+void Widget::dispatchPointerEvent(PointerEvent event)
+{
+    Traversal traversal;
+    const PointerIdentity identity{ event.source, event.pointerId, event.button };
+    if (event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT
+        && event.phase == PointerPhase::ButtonUp)
+    {
+        onContextMenu();
+        return;
+    }
+
+    if (event.phase == PointerPhase::Motion
+        && !pointer_capture_
+        && !pointer_activation_sequence_.active())
+    {
+        clearPointerHoverSelfChilds();
+    }
+
+    if (pointer_activation_sequence_.active())
+    {
+        auto activationOwner = pointer_activation_owner_;
+        if (!activationOwner
+            || activationOwner != this
+            || !activationOwner->visible_
+            || !containsPointerTarget(activationOwner))
+        {
+            cancelPointerActivationCapture();
+        }
+        else
+        {
+            const auto action = pointer_activation_sequence_.process(event);
+            if (action == PointerActivationAction::Hold)
+            {
+                return;
+            }
+            if (action == PointerActivationAction::Activate)
+            {
+                pointer_activation_owner_ = nullptr;
+                activationOwner->onConfirm();
+                return;
+            }
+            if (action == PointerActivationAction::Cancel)
+            {
+                pointer_activation_owner_ = nullptr;
+                return;
+            }
+        }
+    }
+
+    if (event.phase == PointerPhase::ButtonDown)
+    {
+        auto target = findPointerTarget(event.uiPosition);
+        if (!target)
+        {
+            target = this;
+        }
+        const auto routed = routePointerEventToAncestors(target, event);
+        if (routed && routed->result == PointerResult::Captured)
+        {
+            pointer_capture_ = routed->target;
+            pointer_capture_identity_ = identity;
+            bubblePointerEventPath(routed->target, event);
+            if (!routed->target->visible_
+                || !containsPointerTarget(routed->target))
+            {
+                cancelPointerCapture();
+            }
+        }
+        else if (pointerActivationSequenceShouldStart(
+                     pointerActivationScope(),
+                     event,
+                     routed.has_value()))
+        {
+            const bool started = pointer_activation_sequence_.start(event);
+            assert(started);
+            pointer_activation_owner_ = this;
+        }
+        return;
+    }
+
+    if (auto captured = pointer_capture_)
+    {
+        if (!captured->visible_ || !containsPointerTarget(captured))
+        {
+            cancelPointerCapture();
+            return;
+        }
+        if (pointer_capture_identity_.source == identity.source
+            && pointer_capture_identity_.pointerId == identity.pointerId
+            && (event.phase == PointerPhase::Motion || pointer_capture_identity_.button == identity.button))
+        {
+            const auto epoch = ownership_epoch_;
+            const auto result = captured->onPointerEvent(event);
+            if (epoch == ownership_epoch_)
+            {
+                bubblePointerEventPath(captured, event);
+            }
+            if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
+            {
+                pointer_capture_ = nullptr;
+                if (epoch == ownership_epoch_ && result == PointerResult::Released
+                    && event.phase == PointerPhase::ButtonUp
+                    && captured->inSideUi(event.uiPosition.x, event.uiPosition.y))
+                {
+                    notifyPointerActivationPath(captured);
+                }
+            }
+            return;
+        }
+    }
+
+    if (event.phase == PointerPhase::Wheel)
+    {
+        auto target = findPointerTarget(event.uiPosition);
+        if (!target)
+        {
+            target = this;
+        }
+        routePointerEventToAncestors(target, event);
+        return;
+    }
+
+    auto target = findPointerTarget(event.uiPosition);
+    if (!target)
+    {
+        target = this;
+    }
+    const auto epoch = ownership_epoch_;
+    target->onPointerEvent(event);
+    if (epoch == ownership_epoch_)
+    {
+        bubblePointerEventPath(target, event);
+    }
+    return;
+}
+
+void Widget::onToggleFullscreen()
+{
+}
+
+void Widget::resetPointerInputForSystemTransition()
+{
+    cancelPointerCapture();
+    PointerInput::instance().resetTouchState();
+    if (auto* owner = input_root_)
+    {
+        owner->onPointerInputReset();
+    }
+    ++ownership_epoch_;
+}
+
+void Widget::layoutSelfChilds()
+{
+    Traversal traversal;
+    if (!visible_)
+    {
+        return;
+    }
+    layout();
+    const auto children = childs_;
+    for (const auto& child : children)
+    {
+        if (child->parent_ == this)
+        {
+            child->layoutSelfChilds();
+        }
+    }
+}
+
+//画出自身和子节点
+void Widget::drawSelfChilds(const std::function<void()>& scrim)
+{
+    Traversal traversal;
+    if (visible_)
+    {
+        if (dark_)
+        {
+            //画上一层半透明黑，用于某些UI
+            scrim();
+        }
+        draw();
+        const auto children = childs_;
+        for (const auto& c : children)
+        {
+            if (c->parent_ == this && c->visible_)
+            {
+                c->drawSelfChilds(scrim);
+            }
+        }
+    }
+}
+
+//处理自身的事件响应
+//只处理当前的节点和当前节点的子节点，检测鼠标是否在范围内
+//注意全屏类的节点要一直接受事件
+bool Widget::checkStateSelfChilds(EngineEvent& event, bool checkEvent)
+{
+    if (!visible_ && !full_window_)
+    {
+        state_ = NodeNormal;
+        return false;
+    }
+    const auto epoch = ownership_epoch_;
+    bool handled{ };
+    if (active_child_ >= 0 && active_child_ < childs_.size())
+    {
+        const auto child = childs_[active_child_];
+        handled = child->checkStateSelfChilds(event, checkEvent);
+    }
+    if (epoch != ownership_epoch_)
+    {
+        return true;
+    }
+    if (checkEvent && deal_event_)
+    {
+        checkSelfState(event);
+        onEvent(event);
+        if (epoch != ownership_epoch_)
+        {
+            return true;
+        }
+        if (!handled)
+        {
+            if (isPressOK(event))
+            {
+                handled = onConfirm();
+            }
+            else if (isPressCancel(event))
+            {
+                handled = onCancel();
+            }
+            else if (isPressContextMenu(event))
+            {
+                handled = onContextMenu();
+            }
+        }
+    }
+    if (epoch == ownership_epoch_)
+    {
+        onPassiveEvent(event);
+    }
+    return handled;
+}
+
+void Widget::tickInputState()
+{
+    Traversal traversal;
+    if (!visible_)
+    {
+        return;
+    }
+    const auto epoch = ownership_epoch_;
+    if (active_child_ >= 0 && active_child_ < childs_.size())
+    {
+        const auto child = childs_[active_child_];
+        child->tickInputState();
+    }
+    if (epoch == ownership_epoch_)
+    {
+        onInputStateTick();
+    }
+}
+
+void Widget::dispatchTextEvent(EngineEvent& event)
+{
+    Traversal traversal;
+    auto* target = textInputTarget();
+    if (!target)
+    {
+        return;
+    }
+    const auto epoch = ownership_epoch_;
+    target->onEvent(event);
+    if (epoch != ownership_epoch_)
+    {
+        return;
+    }
+    for (auto* owner = target->parent_; owner; owner = owner->parent_)
+    {
+        owner->onTextEdited();
+        if (owner == this || epoch != ownership_epoch_)
+        {
+            break;
+        }
+    }
+}
+
+Widget* Widget::textInputTarget()
+{
+    if (textInputArea())
+    {
+        return this;
+    }
+    if (active_child_ >= 0 && active_child_ < childs_.size() && childs_[active_child_]->visible_)
+    {
+        return childs_[active_child_]->textInputTarget();
+    }
+    return nullptr;
+}
+
+void Widget::backRunSelfChilds()
+{
+    Traversal traversal;
+    const auto children = childs_;
+    for (const auto& child : children)
+    {
+        if (child->parent_ != this)
+        {
+            continue;
+        }
+        child->backRunSelfChilds();
+        if (child->stay_frame_ > 0 && child->current_frame_ > child->stay_frame_)
+        {
+            removeChild(child);
+        }
+    }
+    backRun();
+    current_frame_++;    //此处统计帧数
+}
+
+//检测事件
+
+//获取子节点的状态
+int Widget::checkChildState()
+{
+    int r = -1;
+    for (int i = 0; i < getChildCount(); i++)
+    {
+        if (getChild(i)->getState() != NodeNormal)
+        {
+            r = i;
+        }
+    }
+    return r;
+}
+
+void Widget::checkSelfState(EngineEvent& e)
+{
+    if ((e.type == EVENT_KEY_DOWN || e.type == EVENT_KEY_UP) && (e.key.key == K_RETURN || e.key.key == K_SPACE))
+    {
+        //按下键盘的空格或者回车时，将pass的按键改为press
+        if (state_ == NodePass)
+        {
+            state_ = NodePress;
+        }
+    }
+    if ((e.type == EVENT_GAMEPAD_BUTTON_DOWN || e.type == EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == GAMEPAD_BUTTON_SOUTH)
+    {
+        if (state_ == NodePass)
+        {
+            state_ = NodePress;
+        }
+    }
+}

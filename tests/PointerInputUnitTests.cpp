@@ -5,7 +5,6 @@
 #include "ShowExp.h"
 #include "SuperMenuText.h"
 #include "TextBox.h"
-#include "ImGuiLayer.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -18,7 +17,7 @@ using Catch::Approx;
 
 namespace
 {
-class PointerRouteProbe : public RunNode
+class PointerRouteProbe : public Widget
 {
 public:
     template <class Handler>
@@ -397,15 +396,15 @@ TEST_CASE("Pointer route offers an ignored wheel to its ancestor exactly once", 
         if (index == 0)
         {
             ++childCalls;
-            return RunNode::PointerResult::Ignored;
+            return Widget::PointerResult::Ignored;
         }
         ++parentCalls;
-        return RunNode::PointerResult::Handled;
+        return Widget::PointerResult::Handled;
     });
 
     REQUIRE(routed.has_value());
     CHECK(routed->first == 1);
-    CHECK(routed->second == RunNode::PointerResult::Handled);
+    CHECK(routed->second == Widget::PointerResult::Handled);
     CHECK(childCalls == 1);
     CHECK(parentCalls == 1);
 }
@@ -417,15 +416,15 @@ TEST_CASE("Pointer route keeps a capturing child ahead of its ancestor", "[point
     {
         if (index == 0)
         {
-            return RunNode::PointerResult::Captured;
+            return Widget::PointerResult::Captured;
         }
         ++parentCalls;
-        return RunNode::PointerResult::Captured;
+        return Widget::PointerResult::Captured;
     });
 
     REQUIRE(routed.has_value());
     CHECK(routed->first == 0);
-    CHECK(routed->second == RunNode::PointerResult::Captured);
+    CHECK(routed->second == Widget::PointerResult::Captured);
     CHECK(parentCalls == 0);
 }
 
@@ -448,12 +447,10 @@ TEST_CASE("Ignored child lets the 2D camera ancestor capture and drag", "[pointe
     {
         if (index == 0)
         {
-            return RunNode::PointerResult::Ignored;
+            return Widget::PointerResult::Ignored;
         }
         camera.handleManualInput(event, center, bounds, true);
-        return camera.manualDragging()
-            ? RunNode::PointerResult::Captured
-            : RunNode::PointerResult::Ignored;
+        return camera.manualDragging() ? Widget::PointerResult::Captured : Widget::PointerResult::Ignored;
     });
 
     REQUIRE(routed.has_value());
@@ -592,9 +589,9 @@ TEST_CASE("Menu pointer presses replace the previously active child", "[pointer_
 
 TEST_CASE("Menu pointer reset clears activation while preserving selection", "[pointer_routing][menu]")
 {
-    CHECK(menuChildStateAfterPointerReset(0, 1) == RunNode::NodeNormal);
-    CHECK(menuChildStateAfterPointerReset(1, 1) == RunNode::NodePass);
-    CHECK(menuChildStateAfterPointerReset(2, 1) == RunNode::NodeNormal);
+    CHECK(menuChildStateAfterPointerReset(0, 1) == Widget::NodeNormal);
+    CHECK(menuChildStateAfterPointerReset(1, 1) == Widget::NodePass);
+    CHECK(menuChildStateAfterPointerReset(2, 1) == Widget::NodeNormal);
 }
 
 TEST_CASE("Battle cursor updates the target for short press sequences", "[pointer_migration]")
@@ -632,25 +629,6 @@ TEST_CASE("Pointer capture is canceled when its target subtree is invalidated", 
     CHECK_FALSE(pointerCaptureContactRejectionNeeded(PointerSource::Mouse));
 }
 
-TEST_CASE("ImGui primary touch keeps a guarded sequence suppressed after the guard expires", "[pointer_input]")
-{
-    ImGuiPrimaryTouchRouting routing;
-
-    const auto down = routing.route(TouchPhase::Down, true);
-    CHECK_FALSE(down.forwardToBackend);
-    CHECK(down.consumed);
-
-    const auto motion = routing.route(TouchPhase::Motion, false);
-    CHECK_FALSE(motion.forwardToBackend);
-    CHECK(motion.consumed);
-
-    const auto up = routing.route(TouchPhase::Up, false);
-    CHECK_FALSE(up.forwardToBackend);
-    CHECK(up.consumed);
-
-    CHECK(routing.route(TouchPhase::Down, false).forwardToBackend);
-    CHECK(routing.cancelNeedsBackendRelease());
-}
 
 TEST_CASE("Loading discards queued user actions but preserves window events", "[pointer_input][loading]")
 {

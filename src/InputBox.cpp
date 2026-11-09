@@ -1,4 +1,5 @@
-﻿#include "InputBox.h"
+﻿#include "UiFlow.h"
+#include "InputBox.h"
 #include "Engine.h"
 #include "Font.h"
 
@@ -16,7 +17,7 @@ InputBox::~InputBox()
 {
 }
 
-void InputBox::dealEvent(EngineEvent& e)
+void InputBox::onEvent(EngineEvent& e)
 {
     switch (e.type)
     {
@@ -54,12 +55,12 @@ void InputBox::dealEvent(EngineEvent& e)
         {
             //if (!text_.empty())
             //{
-            result_ = 0;
-            setExit(true);
+            decisions_.publish(0);
             //}
         }
         break;
     }
+    return;
 }
 
 void InputBox::draw()
@@ -71,7 +72,6 @@ void InputBox::draw()
     }
     Font::getInstance()->drawWithBox(title_, font_size_, x_, y_, draw_color, 255);
     Font::getInstance()->drawWithBox(text_ + "_", font_size_, text_x_, text_y_, draw_color, 255);
-    Engine::getInstance()->setTextInputArea(text_x_, text_y_, font_size_ * 15, font_size_);
 }
 
 void InputBox::setInputPosition(int x, int y)
@@ -82,12 +82,9 @@ void InputBox::setInputPosition(int x, int y)
     text_y_ = y + font_size_ * 1.5;
 }
 
-void InputBox::onEntrance()
+UiTask<int> InputBox::run(UiFlow& ui)
 {
-    Engine::getInstance()->startTextInput();
-}
-
-void InputBox::onExit()
-{
-    Engine::getInstance()->stopTextInput();
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    co_return co_await presentation.next(view.decisions());
 }

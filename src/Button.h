@@ -35,6 +35,7 @@ public:
 
 class Button : public TextBox
 {
+    int value_ = -1;
     uint8_t alpha_ = 192;
     bool text_only_ = false;
     ButtonVisualLayers visual_layers_;
@@ -46,6 +47,14 @@ class Button : public TextBox
     std::optional<KysChess::ChessUiStyle::Icon> flat_icon_;
 
 public:
+    int getResult() const
+    {
+        return value_;
+    }
+    void setResult(int value)
+    {
+        value_ = value;
+    }
     Button() { resize_with_text_ = true; }
 
     Button(const std::string& path, int normal_id, int pass_id = -1, int press_id = -1);
@@ -53,13 +62,17 @@ public:
     virtual ~Button();
 
     //void InitMumber();
-    void dealEvent(EngineEvent& e) override;
+    void onEvent(EngineEvent& e) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void draw() override;
 
     int getTexutreID() { return texture_normal_id_; }
 
-    void onPressedOK() override { result_ = 0; }
+    bool onConfirm() override
+    {
+        value_ = 0;
+        return false;
+    }
 
     void setAlpha(uint8_t alpha) { alpha_ = alpha; }
     void setTextOnly(bool t) { text_only_ = t; }
@@ -93,9 +106,15 @@ class ButtonGetKey : public Button
 {
 public:
     virtual ~ButtonGetKey();
-    void dealEvent(EngineEvent& e) override;
+    void onEvent(EngineEvent& e) override;
 
-    virtual void onPressedOK() override {}
+    virtual bool onConfirm() override
+    {
+        return false;
+    }
 
-    virtual void onPressedCancel() override {}
+    virtual bool onCancel() override
+    {
+        return false;
+    }
 };

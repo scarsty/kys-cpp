@@ -2,7 +2,7 @@
 
 //移植自Cocos2dx，版权声明请查看licenses文件夹
 
-#include "RunNode.h"
+#include "Widget.h"
 #include <string>
 #include <vector>
 
@@ -112,7 +112,7 @@ emitter.startSpin = 0;
 
 */
 
-class ParticleSystem : public RunNode
+class ParticleSystem : public Widget
 {
 public:
     enum class Mode

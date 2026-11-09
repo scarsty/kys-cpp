@@ -368,7 +368,9 @@ BattleLogViewModel BattleLogPresenter::present(
             event.segments.insert(event.segments.begin(), {
                 std::format("【{}】", effectSourceName), BattleLogTextTone::SkillName });
         }
-        model.entries.push_back(buildBattleLogEntry(event, summary.outcome));
+        auto entry = buildBattleLogEntry(event, summary.outcome);
+        entry.sequence = static_cast<std::uint64_t>(i) + 1;
+        model.entries.push_back(std::move(entry));
     }
 
     if (model.entries.empty())

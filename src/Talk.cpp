@@ -1,4 +1,5 @@
-﻿#include "Talk.h"
+﻿#include "UiFlow.h"
+#include "Talk.h"
 #include "Engine.h"
 #include "Font.h"
 #include "TextureManager.h"
@@ -38,22 +39,29 @@ void Talk::draw()
     }
 }
 
-void Talk::onPressedOK()
+bool Talk::onConfirm()
 {
     Engine::getInstance()->setInterValControllerPress(200);
     if (current_line_ + height_ >= content_lines_.size())
     {
-        setExit(true);
+        decisions_.publish(0);
     }
     else
     {
         current_line_ += height_;
     }
     //e.type = BP_FIRSTEVENT;
-    result_ = 0;
+    return true;
 }
 
-void Talk::onEntrance()
+UiTask<int> Talk::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    co_return co_await presentation.next(view.decisions());
+}
+
+void Talk::onPresentation()
 {
     int w = Engine::getInstance()->getUIWidth();
     //width_ = (w - 400) / 12;    // 每行宽度

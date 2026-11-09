@@ -519,13 +519,11 @@ void PointerInput::resetTouchState()
     primaryTracker_.reset();
     physicalContacts_.clear();
     rejectedPhysicalContacts_.clear();
-    imguiOwnsTouchSequence_ = false;
     primaryGameSequenceActive_ = false;
 }
 
 void PointerInput::rejectActiveTouchContacts()
 {
     rejectedPhysicalContacts_.insert(physicalContacts_.begin(), physicalContacts_.end());
-    imguiOwnsTouchSequence_ = false;
     primaryGameSequenceActive_ = false;
 }

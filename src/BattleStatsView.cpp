@@ -65,8 +65,6 @@ void BattleStatsView::setupPostBattle(
     teams_ = buildChessBattleResultTeams(summary, report, prepared, content, talents);
     if (background_) Engine::destroyTexture(background_);
     background_ = Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture());
-    battleLogShown_ = false;
-    battleLogOpenFrame_ = -1;
     focused_ = 0;
     onPointerInputReset();
 }
@@ -94,9 +92,7 @@ int BattleStatsView::hit(SDL_FPoint position) const
 
 void BattleStatsView::activate(int action)
 {
-    if (battleLogShown_ || battleLogOpenFrame_ >= 0) return;
-    if (action == 0) battleLogOpenFrame_ = current_frame_ + 1;
-    else if (action == 1) setExit(true);
+    commands_.publish(action == 0 ? Command::OpenLog : Command::Continue);
 }
 
 void BattleStatsView::drawTeam(int side, SDL_Rect frame)
@@ -279,9 +275,8 @@ void BattleStatsView::draw()
     }
 }
 
-void BattleStatsView::dealEvent(EngineEvent& event)
+void BattleStatsView::onEvent(EngineEvent& event)
 {
-    if (battleLogShown_ || battleLogOpenFrame_ >= 0) return;
     if (event.type == EVENT_KEY_DOWN)
     {
         if (event.key.key == K_LEFT) focused_ = 0;
@@ -305,11 +300,11 @@ void BattleStatsView::dealEvent(EngineEvent& event)
         if (gamepadReleaseArmed_) activate(focused_);
         gamepadReleaseArmed_ = false;
     }
+    return;
 }
 
-RunNode::PointerResult BattleStatsView::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult BattleStatsView::onPointerEvent(const PointerEvent& event)
 {
-    if (battleLogShown_ || battleLogOpenFrame_ >= 0) return PointerResult::Handled;
     if (event.button != SDL_BUTTON_LEFT) return PointerResult::Handled;
     const int target = event.insidePresent ? hit(event.uiPosition) : -1;
     if (event.phase == PointerPhase::ButtonDown)
@@ -332,21 +327,4 @@ void BattleStatsView::onPointerInputReset()
     pressed_ = -1;
     keyboardReleaseArmed_ = false;
     gamepadReleaseArmed_ = false;
-}
-
-void BattleStatsView::backRun()
-{
-    auto* engine = Engine::getInstance();
-    if (!battleLogShown_ && battleLogOpenFrame_ >= 0 && current_frame_ >= battleLogOpenFrame_)
-    {
-        battleLogShown_ = true;
-        battleLogOpenFrame_ = -1;
-        onPointerInputReset();
-        engine->showBattleLogOverlay(BattleLogPresenter().present(summary_, *report_));
-    }
-    if (battleLogShown_ && !engine->isBattleLogOverlayOpen())
-    {
-        battleLogShown_ = false;
-        onPointerInputReset();
-    }
 }

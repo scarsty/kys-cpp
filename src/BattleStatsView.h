@@ -1,11 +1,21 @@
 #pragma once
+#include "UiOutput.h"
 
 #include "ChessBattleResultModel.h"
-#include "RunNode.h"
+#include "Widget.h"
 
-class BattleStatsView : public RunNode
+class BattleStatsView : public Widget
 {
 public:
+    enum class Command
+    {
+        OpenLog,
+        Continue
+    };
+    UiOutput<Command>& commands()
+    {
+        return commands_;
+    }
     ~BattleStatsView() override;
     void setupPostBattle(
         const BattlePostBattleSummary& summary,
@@ -16,10 +26,9 @@ public:
         std::string context);
 
     void draw() override;
-    void dealEvent(EngineEvent& event) override;
+    void onEvent(EngineEvent& event) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onPointerInputReset() override;
-    void backRun() override;
 
 private:
     void activate(int action);
@@ -34,8 +43,7 @@ private:
     std::array<KysChess::ChessBattleResultTeam, 2> teams_;
     std::string context_;
     Texture* background_{};
-    int battleLogOpenFrame_ = -1;
-    bool battleLogShown_ = false;
+    UiOutput<Command> commands_;
     int pressed_ = -1;
     int focused_{};
     bool keyboardReleaseArmed_ = false;

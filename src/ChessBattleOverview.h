@@ -1,7 +1,8 @@
 #pragma once
+#include "UiFlow.h"
 
 namespace KysChess
 {
 class ChessGameSession;
-void showChessBattleOverview(const ChessGameSession& session);
+[[nodiscard]] UiTask<void> showChessBattleOverview(UiFlow& ui, const ChessGameSession& session);
 }

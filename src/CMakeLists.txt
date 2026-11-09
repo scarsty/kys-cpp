@@ -22,7 +22,6 @@ if(KYS_BUILD_GAME OR BUILD_TESTING)
     find_package(SDL3_image CONFIG REQUIRED)
     find_package(SDL3_mixer CONFIG REQUIRED)
     find_package(SDL3_ttf CONFIG REQUIRED)
-    find_package(imgui CONFIG REQUIRED)
     find_package(unofficial-lua CONFIG REQUIRED)
     find_package(FluidSynth CONFIG REQUIRED)
 endif()
@@ -140,7 +139,6 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
         SDL3_image::SDL3_image
         SDL3_mixer::SDL3_mixer
         SDL3_ttf::SDL3_ttf
-        imgui::imgui
         unofficial::lua::lua
         unofficial::sqlite3::sqlite3
         yaml-cpp::yaml-cpp
@@ -235,6 +233,8 @@ endif()
 if(BUILD_TESTING)
     set(KYS_TEST_SOURCES
     "${KYS_ROOT}/tests/TestMain.cpp"
+    "${KYS_ROOT}/tests/UiLoopUnitTests.cpp"
+    "${KYS_ROOT}/tests/UiSessionUnitTests.cpp"
     "${KYS_ROOT}/tests/TextureUploadUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleActionCommitUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleAttackSystemUnitTests.cpp"
@@ -298,7 +298,6 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/BattleFrameRunnerRuntimeUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleHitResolverUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleInitializationUnitTests.cpp"
-    "${KYS_ROOT}/tests/BattleLogImGuiViewUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleLogPresenterUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleMovementRealStatsTests.cpp"
     "${KYS_ROOT}/tests/BattlePresentationEffectsUnitTests.cpp"

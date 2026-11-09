@@ -1,19 +1,35 @@
 ﻿#pragma once
-#include "RunNode.h"
+#include "UiFlow.h"
+#include "Widget.h"
 #include <string>
 #include <vector>
 
-class Talk : public RunNode
+class Talk : public Widget
 {
 public:
+    using Decision = int;
+    UiOutput<Decision>& decisions()
+    {
+        return decisions_;
+    }
+
+protected:
+    UiOutput<Decision> decisions_;
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
+    void onPresentation() override;
     Talk() {}
     Talk(std::string c, int h = -1) : Talk() { setContent(c); setHeadID(h); }
     virtual ~Talk() {}
 
     virtual void draw() override;
     PointerActivationScope pointerActivationScope() const override { return PointerActivationScope::Anywhere; }
-    //virtual void dealEvent(BP_Event& e) override;
-    virtual void onPressedOK() override;
+    //virtual void onEvent(BP_Event& e) override;
+    virtual bool onConfirm() override;
+
 private:
     std::string content_;
     int head_id_ = -1;
@@ -26,7 +42,9 @@ public:
     void setContent(std::string c) { content_ = c; }
     void setHeadID(int h) { head_id_ = h; }
     void setHeadStyle(int s) { head_style_ = s; }
-    virtual void onEntrance() override;
 
-    DEFAULT_CANCEL_EXIT;
+    bool onCancel() override
+    {
+        return decisions().publish(-1) == UiPublishResult::Accepted;
+    }
 };

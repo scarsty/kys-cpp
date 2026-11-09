@@ -5,6 +5,8 @@
 #include <string>
 #include <variant>
 #include <vector>
+#include <optional>
+#include <functional>
 
 class UIRenderer
 {
@@ -28,6 +30,8 @@ public:
         const TextureManager::RenderInfo& info = {}, int w = -1, int h = -1);
     void drawTexture(Texture* texture, const Rect& rect, Color color);
     void execute();
+    void pushClip(SDL_Rect frame);
+    void popClip();
     bool isExecuting() const { return executing_; }
 
 private:
@@ -102,8 +106,23 @@ private:
         Color color;
     };
 
+    struct ClipCommand
+    {
+        std::optional<SDL_Rect> frame;
+    };
     using Command = std::variant<TextCommand, FillCommand, LineCommand, RoundedRectCommand,
-        AnimatedRoundedRectCommand, TextureCommand, RawTextureCommand>;
+                                 AnimatedRoundedRectCommand, TextureCommand, RawTextureCommand, ClipCommand>;
+
+public:
+    class Drawing
+    {
+        friend class UIRenderer;
+        std::vector<Command> commands_;
+    };
+    Drawing compose(const std::function<void()>& layout);
+    void draw(const Drawing& drawing);
+
+private:
     std::vector<Command> commands_;
     bool executing_ = false;
 };

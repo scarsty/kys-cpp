@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "UISave.h"
 #include "Event.h"
 #include "MainScene.h"
@@ -59,16 +60,6 @@ void UISave::refreshEntries()
     back->setPosition(Engine::getInstance()->getUIWidth() - 152, 16);
 }
 
-void UISave::onEntrance()
-{
-    refreshEntries();
-    //存档时屏蔽自动档
-    if (mode_ == 1)
-    {
-        childs_[static_cast<int>(Slot::Auto)]->setVisible(false);
-    }
-}
-
 void UISave::draw()
 {
     KysChess::ChessUiStyle::page(mode_ == 1 ? "儲存進度" : "載入進度", "選擇存檔",
@@ -87,46 +78,27 @@ void UISave::draw()
     }
 }
 
-void UISave::onPressedOK()
+bool UISave::onConfirm()
 {
-    checkActiveToResult();
-    if (result_ == static_cast<int>(Slot::Auto) + 1)
-    {
-        exitWithResult(-1);
-        return;
-    }
-    if (result_ >= 0)
-    {
-        if (mode_ == 0)
-        {
-            setExit(load(result_));
-        }
-        if (mode_ == 1)
-        {
-            Event::getInstance()->arrangeBag();    //存档时会整理物品背包
-            save(result_);
-            setExit(true);
-        }
-    }
+    return commands_.publish({ UiCommand::Kind::Confirm, active_child_ }) == UiPublishResult::Accepted;
 }
 
-bool UISave::load(int r)
+UiTask<bool> UISave::load(UiFlow& ui, int r)
 {
-    auto sub_scene = getPointerFromRoot<SubScene>();    //可以知道在不在子场景中
+    auto* sub_scene = ui.inGame() ? ui.game().location : nullptr;
     auto save = Save::getInstance();
     auto main_scene = MainScene::getInstance();
-    bool loadSucceeded = false;
-    ScenePreloader::showPromptAndPreload("讀取中...", [save, r, &loadSucceeded]() {
+    bool loadSucceeded{ };
+    {
+        auto loading = co_await ScenePreloader::showLoading(ui, "讀取中...");
         loadSucceeded = save->load(r);
         if (loadSucceeded)
         {
             ScenePreloader::preloadSubSceneAssets(53);
             if (save->InSubMap >= 0 && save->InSubMap != 53)
-            {
                 ScenePreloader::preloadSubSceneAssets(save->InSubMap);
-            }
         }
-    });
+    }
     if (loadSucceeded)
     {
         main_scene->setManPosition(save->MainMapX, save->MainMapY);
@@ -150,19 +122,18 @@ bool UISave::load(int r)
                 sub_scene->forceExit();
             }
         }
-        UI::getInstance()->setExit(true);
-        return true;
+        co_return true;
     }
     else
     {
-        KysChess::showChessMessage("存檔讀取失敗！");
+        co_await KysChess::showChessMessage(ui, "存檔讀取失敗！");
     }
-    return false;
+    co_return false;
 }
 
-void UISave::save(int r)
+void UISave::save(UiFlow& ui, int r)
 {
-    auto sub_scene = getPointerFromRoot<SubScene>();    //可以知道在不在子场景中
+    auto* sub_scene = ui.inGame() ? ui.game().location : nullptr;
     auto save = Save::getInstance();
     auto main_scene = MainScene::getInstance();
     main_scene->getManPosition(save->MainMapX, save->MainMapY);
@@ -178,4 +149,60 @@ void UISave::save(int r)
         save->FaceTowards = main_scene->towards_;
     }
     save->save(r);
+}
+
+UiTask<void> UISave::handleAction(UiFlow& ui, UiCommand action)
+{
+    auto& view = *this;
+    if (action.kind == UiCommand::Kind::Cancel)
+    {
+        view.completed_ = true;
+        view.result_ = -1;
+        co_return;
+    }
+    switch (action.kind)
+    {
+    case UiCommand::Kind::Confirm:
+    {
+        view.result_ = action.value;
+        if (view.result_ == static_cast<int>(UISave::Slot::Auto) + 1)
+        {
+            view.completeWithResult(-1);
+            co_return;
+        }
+        if (view.result_ >= 0)
+        {
+            if (view.mode_ == 0)
+            {
+                view.setComplete(co_await view.load(ui, view.result_));
+            }
+            if (view.mode_ == 1)
+            {
+                Event::getInstance()->arrangeBag();    //存档时会整理物品背包
+                view.save(ui, view.result_);
+                view.setComplete(true);
+            }
+        }
+        co_return;
+    }
+    default:
+        break;
+    }
+}
+
+UiTask<int> UISave::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    view.refreshEntries();
+    //存档时屏蔽自动档
+    if (view.mode_ == 1)
+    {
+        view.childs_[static_cast<int>(UISave::Slot::Auto)]->setVisible(false);
+    }
+    while (!view.isComplete())
+    {
+        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+    }
+    co_return view.getResult();
 }

@@ -1,18 +1,44 @@
 ﻿#pragma once
+#include "UiFlow.h"
 #include "Camera.h"
 #include "Point.h"
-#include "RunNode.h"
+#include "Widget.h"
 
 //主地图，子场景，战斗场景均继承此类
-class Scene : public RunNode
+class Scene : public Widget
 {
+protected:
+    int result_ = -1;
+    bool completed_{ };
+    void setComplete(bool value)
+    {
+        completed_ = value;
+    }
+    void completeWithResult(int value)
+    {
+        result_ = value;
+        completed_ = true;
+    }
+    bool isComplete() const
+    {
+        return completed_;
+    }
+
 public:
+    void onPresentation() override
+    {
+        completed_ = false;
+        result_ = -1;
+    }
     Scene();
     virtual ~Scene();
 
     virtual void draw() override {}
 
-    virtual void dealEvent(EngineEvent& e) override {}
+    virtual void onEvent(EngineEvent& e) override
+    {
+        return;
+    }
 
     //BP_Texture* earth_texture = nullptr;
 
@@ -100,8 +126,8 @@ public:
 
     void FindWay(int Mx, int My, int Fx, int Fy);
 
-    void lightScene();
-    void darkScene();
+    [[nodiscard]] UiTask<void> lightScene(UiFlow& ui);
+    [[nodiscard]] UiTask<void> darkScene(UiFlow& ui);
 
     bool isOutLine(int x, int y);
 

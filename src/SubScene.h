@@ -1,4 +1,6 @@
 ﻿#pragma once
+#include "UiFlow.h"
+#include "UiCommand.h"
 #include "Cloud.h"
 #include "Scene.h"
 #include "Save.h"
@@ -14,6 +16,30 @@ class ChessMod;
 
 class SubScene : public Scene
 {
+public:
+    UiOutput<UiCommand>& commands()
+    {
+        return commands_;
+    }
+
+private:
+    UiOutput<UiCommand> commands_;
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+    void onEvent(EngineEvent& event) override;
+    bool onConfirm() override
+    {
+        commands_.publish({ UiCommand::Kind::Interact });
+        return true;
+    }
+
+public:
+    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+
+public:
+    [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
+
 private:
     SubScene();
 
@@ -52,25 +78,33 @@ public:
     void setManViewPosition(int x, int y) { setManPosition(x, y); setViewPosition(x, y); }
 
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;
+
     PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void backRun() override;
-    virtual void onEntrance() override;
-    virtual void onExit() override;
-    virtual void onPressedCancel() override;
-    virtual void onPressedContextMenu() override;
+
+    virtual bool onCancel() override;
+    virtual bool onContextMenu() override;
 
     void tryWalk(int x, int y);
 
     //第三个参数为朝向
-    bool checkEvent(int x, int y, int tw = Towards_None, int item_id = -1);
+    [[nodiscard]] UiTask<bool> checkEvent(UiFlow& ui, int x, int y, int tw = Towards_None, int item_id = -1);
 
     //第一类事件，主动触发
-    bool checkEvent1(int x, int y, int tw) { return checkEvent(x, y, tw, -1); }
+    [[nodiscard]] UiTask<bool> checkEvent1(UiFlow& ui, int x, int y, int tw)
+    {
+        co_return co_await checkEvent(ui, x, y, tw, -1);
+    }
     //第二类事件，物品触发
-    bool checkEvent2(int x, int y, int tw, int item_id) { return checkEvent(x, y, tw, item_id); }
+    [[nodiscard]] UiTask<bool> checkEvent2(UiFlow& ui, int x, int y, int tw, int item_id)
+    {
+        co_return co_await checkEvent(ui, x, y, tw, item_id);
+    }
     //第三类事件，经过触发
-    bool checkEvent3(int x, int y) { return checkEvent(x, y, Towards_None, -1); }
+    [[nodiscard]] UiTask<bool> checkEvent3(UiFlow& ui, int x, int y)
+    {
+        co_return co_await checkEvent(ui, x, y, Towards_None, -1);
+    }
 
     virtual bool isBuilding(int x, int y);
     bool isWater(int x, int y);
@@ -89,7 +123,7 @@ public:
     void forceExit();
     void forceJumpSubScene(int submap_id, int x, int y);
 
-    void openQuickChessMenu();
+    [[nodiscard]] UiTask<void> openQuickChessMenu(UiFlow& ui);
 
     void setForceBeginEvent(int e) { force_begin_event_ = e; }
 

@@ -1,8 +1,48 @@
 #pragma once
+#include "UiFlow.h"
+#include "UiCommand.h"
 #include "Menu.h"
 
 class UIKeyConfig : public MenuText
 {
+public:
+    void onPresentation() override
+    {
+        Menu::onPresentation();
+        completed_ = false;
+    }
+    bool isComplete() const
+    {
+        return completed_;
+    }
+    void setComplete(bool value)
+    {
+        completed_ = value;
+    }
+    void completeWithResult(int value)
+    {
+        result_ = value;
+        completed_ = true;
+    }
+
+private:
+    bool completed_{ };
+
+public:
+    UiOutput<UiCommand>& commands()
+    {
+        return commands_;
+    }
+
+private:
+    UiOutput<UiCommand> commands_;
+
+public:
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+
+public:
+    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+
 public:
     struct Keys
     {
@@ -13,8 +53,8 @@ public:
 
     UIKeyConfig();
     virtual ~UIKeyConfig() {};
-    virtual void onPressedOK() override;
-    virtual void onPressedCancel() override;
+    virtual bool onConfirm() override;
+    virtual bool onCancel() override;
 
     static Keys* getKeyConfig()
     {
@@ -28,5 +68,3 @@ private:
     Keys key_;
     std::string keyToString(int k);
 };
-
-

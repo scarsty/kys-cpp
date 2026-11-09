@@ -1,8 +1,8 @@
 ﻿#pragma once
 #include "ParticleExample.h"
-#include "RunNode.h"
+#include "Widget.h"
 
-class Weather : public RunNode
+class Weather : public Widget
 {
 private:
     ParticleExample particle_;

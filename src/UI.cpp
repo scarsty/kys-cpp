@@ -1,7 +1,10 @@
-﻿#include "UI.h"
+﻿#include "UiFlow.h"
+#include "UI.h"
 #include "GameUtil.h"
 #include "Head.h"
 #include "Save.h"
+#include <algorithm>
+#include <array>
 
 UI::UI()
 {
@@ -37,6 +40,7 @@ UI::UI()
     ui_item_->setPosition(300, 0);
     ui_system_->setPosition(300, 0);
     addChild(ui_status_);
+    active_child_ = ui_index_;
 
     //addChild(heads_);
     setIsDark(1);
@@ -47,45 +51,55 @@ UI::~UI()
 {
 }
 
-void UI::onEntrance()
-{
-}
-
 void UI::draw()
 {
     //Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
 }
 
-void UI::dealEvent(EngineEvent& e)
+void UI::onPresentation()
 {
-    auto engine = Engine::getInstance();
-    for (int i = 0; i < TEAMMATE_COUNT; i++)
+    completed_ = false;
+    result_ = -1;
+    active_child_ = ui_index_;
+    refreshHeads();
+}
+
+void UI::selectPage(int page)
+{
+    assert(page >= 0 && page < 3);
+    current_button_ = page;
+    const std::array<std::shared_ptr<Widget>, 3> pages{ ui_status_, ui_item_, ui_system_ };
+    replaceChild(ui_index_, pages[page]);
+    active_child_ = ui_index_;
+    button_status_->setState(page == 0 ? NodePass : NodeNormal);
+    button_item_->setState(page == 1 ? NodePass : NodeNormal);
+    button_system_->setState(page == 2 ? NodePass : NodeNormal);
+    refreshHeads();
+}
+
+void UI::refreshHeads()
+{
+    for (int i = 0; i < TEAMMATE_COUNT; ++i)
     {
-        std::shared_ptr<Head> head = std::dynamic_pointer_cast<Head>(heads_->getChild(i));
-        auto role = Save::getInstance()->getTeamMate(i);
+        auto& head = heads_ptrs_[i];
+        auto* role = Save::getInstance()->getTeamMate(i);
         head->setRole(role);
         head->setVisible(role != nullptr);
-        if (role == nullptr)
+        if (!role)
         {
             continue;
         }
-        if (head->getState() == NodePass)
+        if (current_button_ == 0 && head->getState() == NodePass)
         {
-            ui_status_->setRole(role);
             current_head_ = i;
         }
         head->setText("");
-        //如在物品栏则判断是否在使用，或者可以使用，设置对应的头像状态
-        if (childs_[ui_index_] == ui_item_)
+        if (current_button_ == 1)
         {
-            Item* item = ui_item_->getCurrentItem();
-            if (item)
+            if (auto* item = ui_item_->getCurrentItem())
             {
                 if (role->Equip0 == item->ID || role->Equip1 == item->ID || role->PracticeItem == item->ID)
-                {
                     head->setText("使用中");
-                    //Font::getInstance()->draw("使用中", 25, x + 5, y + 60, { 255,255,255,255 });
-                }
                 if (role->canUseItem(item))
                 {
                     head->setState(NodePass);
@@ -93,152 +107,147 @@ void UI::dealEvent(EngineEvent& e)
             }
         }
     }
+    ui_status_->setRole(Save::getInstance()->getTeamMate(current_head_));
+    heads_->setDealEvent(current_button_ == 0);
+    heads_->setUDStyle(1);
+}
 
-    //这里设定当前头像为Pass，令其不变暗，因为检测事件是先检测子节点，所以这里可以生效
-    if (childs_[ui_index_] == ui_status_)
+void UI::onEvent(EngineEvent& event)
+{
+    if (event.type == EVENT_KEY_UP && event.key.key >= K_1 && event.key.key <= K_3)
     {
-        //heads_->getChild(current_head_)->setState(NodePass);
+        selectPage(event.key.key - K_1);
     }
-    childs_[current_button_]->setState(NodePass);
-
-    //快捷键切换
+    if (current_button_ == 0)
     {
-        int cb = current_button_;
-        if (e.type == EVENT_KEY_UP)
+        heads_->onEvent(event);
+    }
+    refreshHeads();
+}
+
+void UI::onInputStateTick()
+{
+    auto* engine = Engine::getInstance();
+    int page = current_button_;
+    if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
+    {
+        --page;
+    }
+    if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
+    {
+        ++page;
+    }
+    page = std::clamp(page, 0, 2);
+    if (page != current_button_)
+    {
+        engine->setInterValControllerPress(200);
+        selectPage(page);
+    }
+    refreshHeads();
+}
+
+Widget::PointerResult UI::onPointerEvent(const PointerEvent& event)
+{
+    refreshHeads();
+    if (current_button_ == 1)
+    {
+        Role* role{ };
+        for (const auto& head : heads_ptrs_)
         {
-            switch (e.key.key)
+            if (head->inSideUi(event.uiPosition.x, event.uiPosition.y))
             {
-            case K_1:
-                cb = 0;
-                break;
-            case K_2:
-                cb = 1;
-                break;
-            case K_3:
-                cb = 2;
-                break;
-            default:
-                break;
+                role = head->getRole();
             }
         }
-
-        if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
-        {
-            cb = GameUtil::limit(cb - 1, 0, 3);
-            engine->setInterValControllerPress(200);
-        }
-        if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
-        {
-            cb = GameUtil::limit(cb + 1, 0, 3);
-            engine->setInterValControllerPress(200);
-        }
-        if (cb != current_button_)
-        {
-            current_button_ = cb;
-            switch (current_button_)
-            {
-            case 0:
-                childs_[ui_index_] = ui_status_;
-                setAllChildState(NodeNormal);
-                button_status_->setState(NodePress);
-                break;
-            case 1:
-                childs_[ui_index_] = ui_item_;
-                setAllChildState(NodeNormal);
-                button_item_->setState(NodePress);
-                break;
-            case 2:
-                childs_[ui_index_] = ui_system_;
-                setAllChildState(NodeNormal);
-                button_system_->setState(NodePress);
-                break;
-            default:
-                break;
-            }
-        }
+        ui_item_->setTryRole(role);
     }
-
-    heads_->setDealEvent(0);
-    //仅在状态部分，左侧头像才接收事件
-    if (childs_[ui_index_] == ui_status_)
-    {
-        heads_->setDealEvent(1);
-        heads_->setUDStyle(1);
-    }
-    else if (childs_[ui_index_] == ui_item_)
-    {
-        Role* r = nullptr;
-        for (auto& h : heads_->getChilds())
-        {
-            if (h->mouseIn())
-            {
-                r = std::dynamic_pointer_cast<Head>(h)->getRole();
-                break;
-            }
-        }
-        ui_item_->setTryRole(r);
-    }
+    return PointerResult::Ignored;
 }
 
 void UI::backRun()
 {
-    if (childs_[ui_index_] == ui_status_)
+    refreshHeads();
+    for (const auto& head : heads_ptrs_)
     {
-        for (auto& h : heads_ptrs_)
+        if (current_button_ == 2 || (current_button_ == 0 && head->getRole() == ui_status_->getRole()))
         {
-            if (h->getRole() == ui_status_->getRole())
-            {
-                h->setState(NodePress);    //当前人物常亮
-            }
-        }
-    }
-
-    if (childs_[ui_index_] == ui_system_)
-    {
-        for (auto& h : heads_->getChilds())
-        {
-            h->setState(NodePress);    //系统菜单不需要头像变暗
+            head->setState(NodePress);
         }
     }
 }
 
-void UI::onPressedOK()
+bool UI::onConfirm()
 {
-    //这里检测是否使用了物品，返回物品的id
-    if (childs_[ui_index_] == ui_item_)
+    for (const auto& button : { button_status_, button_item_, button_system_ })
     {
-        auto item = ui_item_->getCurrentItem();
-        if (item && item->ItemType == 0)
+        if (button->getState() == NodePress)
         {
-            setExit(true);
-            return;
+            selectPage(button->getTag());
+            return true;
         }
     }
-
-    if (childs_[ui_index_] == ui_system_)
+    if (heads_->getResult() >= 0)
     {
-        if (ui_system_->getResult() == 0)
+        current_head_ = heads_->getResult();
+        heads_->setResult(-1);
+        refreshHeads();
+        return true;
+    }
+    if (current_button_ == 1 && ui_item_->getCurrentItem())
+    {
+        return commands_.publish({ Command::Page::Item, { UiCommand::Kind::Confirm, ui_item_->getCurrentItem()->ID } }) == UiPublishResult::Accepted;
+    }
+    if (current_button_ == 0 && ui_status_->getMenu()->getResult() >= 0)
+    {
+        const int choice = ui_status_->getMenu()->getResult();
+        ui_status_->getMenu()->setResult(-1);
+        return commands_.publish({ Command::Page::Status, { UiCommand::Kind::Confirm, choice } }) == UiPublishResult::Accepted;
+    }
+    if (current_button_ == 2 && ui_system_->title_->getResult() >= 0)
+    {
+        const int choice = ui_system_->title_->getResult();
+        ui_system_->title_->setResult(-1);
+        return commands_.publish({ Command::Page::System, { UiCommand::Kind::Confirm, choice } }) == UiPublishResult::Accepted;
+    }
+    return false;
+}
+
+UiTask<int> UI::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    while (!view.isComplete())
+    {
+        const auto action = co_await presentation.next(view.commands());
+        if (action.command.kind == UiCommand::Kind::Cancel)
         {
-            setExit(true);
-            return;
+            co_return -1;
+        }
+        if (action.page == Command::Page::Item)
+        {
+            co_await view.ui_item_->handleAction(ui, action.command);
+            const auto* item = view.ui_item_->getCurrentItem();
+            if (item && item->ItemType == 0)
+            {
+                view.completeWithResult(view.ui_item_->getResult());
+            }
+        }
+        else if (action.page == Command::Page::Status)
+        {
+            co_await view.ui_status_->handleAction(ui, action.command);
+        }
+        else if (action.page == Command::Page::System)
+        {
+            co_await view.ui_system_->handleAction(ui, action.command);
+            if (view.ui_system_->getResult() == 0)
+            {
+                view.setComplete(true);
+            }
+        }
+        else
+        {
+            assert(false && "Unhandled UI action");
         }
     }
-
-    //按钮的响应
-    if (button_status_->getState() == NodePress)
-    {
-        childs_[ui_index_] = ui_status_;
-        current_button_ = button_status_->getTag();
-    }
-    if (button_item_->getState() == NodePress)
-    {
-        childs_[ui_index_] = ui_item_;
-        current_button_ = button_item_->getTag();
-    }
-    if (button_system_->getState() == NodePress)
-    {
-        childs_[ui_index_] = ui_system_;
-        current_button_ = button_system_->getTag();
-    }
-    //current_button_ = childs_[0]->getTag();
+    co_return view.getResult();
 }

@@ -15,14 +15,15 @@ Button::~Button()
 {
 }
 
-void Button::dealEvent(EngineEvent& e)
+void Button::onEvent(EngineEvent& e)
 {
-    result_ = -1;
+    value_ = -1;
+    return;
 }
 
-RunNode::PointerResult Button::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult Button::onPointerEvent(const PointerEvent& event)
 {
-    return RunNode::onPointerEvent(event);
+    return Widget::onPointerEvent(event);
 }
 
 void Button::draw()
@@ -251,11 +252,11 @@ ButtonGetKey::~ButtonGetKey()
 {
 }
 
-void ButtonGetKey::dealEvent(EngineEvent& e)
+void ButtonGetKey::onEvent(EngineEvent& e)
 {
     if (e.type == EVENT_KEY_UP)
     {
-        result_ = e.key.key;
-        setExit(true);
+        decisions_.publish(e.key.key);
     }
+    return;
 }

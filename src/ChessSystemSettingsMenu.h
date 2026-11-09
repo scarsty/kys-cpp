@@ -1,6 +1,7 @@
 #pragma once
+#include "UiOutput.h"
 
-#include "RunNode.h"
+#include "Widget.h"
 #include "SystemSettings.h"
 #include "ChessUiStyle.h"
 
@@ -40,18 +41,39 @@ inline int settingsRowHeight(int panelH, int settingRows, int rowGap, int bottom
     return std::min(44, (panelH - firstRowY - bottomPadding - dividerGap - (settingRows - 1) * rowGap) / (settingRows + 1));
 }
 
-class ChessSystemSettingsMenu : public RunNode
+class ChessSystemSettingsMenu : public Widget
 {
+public:
+    using Decision = int;
+    UiOutput<Decision>& decisions()
+    {
+        return decisions_;
+    }
+    void completeWithResult(int value)
+    {
+        decisions_.publish(value);
+    }
+    void setComplete(bool complete)
+    {
+        if (complete)
+        {
+            decisions_.publish(0);
+        }
+    }
+
+private:
+    UiOutput<Decision> decisions_;
+
 public:
     explicit ChessSystemSettingsMenu(SystemSettingsData settings);
 
     const SystemSettingsData& settings() const { return settings_; }
 
     void draw() override;
-    void dealEvent(EngineEvent& e) override;
+    void onEvent(EngineEvent& e) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    void onPressedOK() override;
-    void onPressedCancel() override;
+    bool onConfirm() override;
+    bool onCancel() override;
 
 private:
     void onToggleFullscreen() override;

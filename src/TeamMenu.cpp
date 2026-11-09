@@ -1,4 +1,5 @@
-﻿#include "TeamMenu.h"
+﻿#include "UiFlow.h"
+#include "TeamMenu.h"
 #include "Button.h"
 #include "Save.h"
 
@@ -31,38 +32,6 @@ TeamMenu::~TeamMenu()
 {
 }
 
-void TeamMenu::onEntrance()
-{
-    for (int i = 0; i < TEAMMATE_COUNT; i++)
-    {
-        auto r = Save::getInstance()->getTeamMate(i);
-        if (r)
-        {
-            heads_[i]->setRole(r);
-            if (mode_ == 0 && item_)
-            {
-                if (!r->canUseItem(item_))
-                {
-                    heads_[i]->setText("不適合");
-                }
-                if (r->PracticeItem == item_->ID || r->Equip0 == item_->ID || r->Equip1 == item_->ID)
-                {
-                    heads_[i]->setText("使用中");
-                }
-            }
-        }
-    }
-    if (mode_ == 0)
-    {
-        button_all_->setVisible(false);
-        button_ok_->setVisible(false);
-    }
-    for (auto h : heads_)
-    {
-        h->setVisible(h->getRole());
-    }
-}
-
 Role* TeamMenu::getRole()
 {
     return role_;
@@ -87,7 +56,7 @@ void TeamMenu::draw()
     TextBox::draw();
 }
 
-void TeamMenu::onPressedOK()
+bool TeamMenu::onConfirm()
 {
     if (mode_ == 0)
     {
@@ -102,7 +71,7 @@ void TeamMenu::onPressedOK()
         if (role_ && (item_ == nullptr || role_->canUseItem(item_)))
         {
             result_ = 0;
-            setExit(true);
+            setComplete(true);
         }
     }
     if (mode_ == 1)
@@ -145,26 +114,28 @@ void TeamMenu::onPressedOK()
             {
                 if (h->getResult() == 0)
                 {
-                    setExit(true);
+                    setComplete(true);
                 }
             }
         }
     }
+    return true;
 }
 
-void TeamMenu::onPressedCancel()
+bool TeamMenu::onCancel()
 {
     if (mode_ == 0)
     {
         role_ = nullptr;
         result_ = -1;
-        setExit(true);
+        setComplete(true);
     }
+    return true;
 }
 
-void TeamMenu::dealEvent(EngineEvent& e)
+void TeamMenu::onEvent(EngineEvent& e)
 {
-    Menu::dealEvent(e);
+    Menu::onEvent(e);
     if (mode_ == 0)
     {
         if (item_)
@@ -218,4 +189,40 @@ void TeamMenu::dealEvent(EngineEvent& e)
             e.key.key = K_RETURN;
         }
     }
+    return;
+}
+
+UiTask<int> TeamMenu::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    for (int i = 0; i < TEAMMATE_COUNT; i++)
+    {
+        auto r = Save::getInstance()->getTeamMate(i);
+        if (r)
+        {
+            view.heads_[i]->setRole(r);
+            if (view.mode_ == 0 && view.item_)
+            {
+                if (!r->canUseItem(view.item_))
+                {
+                    view.heads_[i]->setText("不適合");
+                }
+                if (r->PracticeItem == view.item_->ID || r->Equip0 == view.item_->ID || r->Equip1 == view.item_->ID)
+                {
+                    view.heads_[i]->setText("使用中");
+                }
+            }
+        }
+    }
+    if (view.mode_ == 0)
+    {
+        view.button_all_->setVisible(false);
+        view.button_ok_->setVisible(false);
+    }
+    for (auto h : view.heads_)
+    {
+        h->setVisible(h->getRole());
+    }
+    co_return co_await presentation.next(view.decisions());
 }

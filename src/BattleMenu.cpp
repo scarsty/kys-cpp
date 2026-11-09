@@ -1,4 +1,5 @@
-﻿#include "BattleMenu.h"
+﻿#include "UiFlow.h"
+#include "BattleMenu.h"
 #include "BattleScene.h"
 #include "Event.h"
 #include "Font.h"
@@ -74,7 +75,7 @@ void BattleActionMenu::setRole(Role* r)
     }    //设置为未计算过ai的行动
 }
 
-void BattleActionMenu::dealEvent(EngineEvent& e)
+void BattleActionMenu::onEvent(EngineEvent& e)
 {
     if (battle_scene_ == nullptr)
     {
@@ -87,11 +88,12 @@ void BattleActionMenu::dealEvent(EngineEvent& e)
         setResult(act);
         setAllChildState(NodeNormal);
         childs_[act]->setState(NodePress);
-        setExit(true);
+        setComplete(true);
         setVisible(false);    //AI不画菜单了，太乱
         return;
     }
-    Menu::dealEvent(e);
+    Menu::onEvent(e);
+    return;
 }
 
 //"0移動", "1武學", "2用毒", "3解毒", "4醫療", "5暗器", "6藥品", "7等待", "8狀態", "9自動", "10結束"
@@ -476,32 +478,15 @@ void BattleMagicMenu::setRole(Role* r)
     arrange(0, 0, 0, 30);
 }
 
-void BattleMagicMenu::onEntrance()
-{
-    if (role_ == nullptr)
-    {
-        return;
-    }
-    //if (role_->isAuto())
-    //{
-    //    magic_ = role_->AI_Magic;
-    //    setAllChildState(NodeNormal);
-    //    setResult(0);
-    //    setExit(true);
-    //    setVisible(false);
-    //    return;
-    //}
-    forceActiveChild();
-}
-
-void BattleMagicMenu::onPressedOK()
+bool BattleMagicMenu::onConfirm()
 {
     checkActiveToResult();
     magic_ = Save::getInstance()->getRoleLearnedMagic(role_, result_);
     if (magic_)
     {
-        setExit(true);
+        setComplete(true);
     }
+    return true;
 }
 
 void BattleEquipItemMenu::setRole(Role* r)
@@ -537,11 +522,7 @@ void BattleEquipItemMenu::setRole(Role* r)
     arrange(0, 0, 0, 30);
 }
 
-void BattleEquipItemMenu::onEntrance()
-{
-}
-
-void BattleEquipItemMenu::onPressedOK()
+bool BattleEquipItemMenu::onConfirm()
 {
     checkActiveToResult();
     if (result_ >= 0)
@@ -553,8 +534,9 @@ void BattleEquipItemMenu::onPressedOK()
 
     if (item_)
     {
-        setExit(true);
+        setComplete(true);
     }
+    return true;
 }
 
 BattleItemMenu::BattleItemMenu()
@@ -571,23 +553,6 @@ void BattleItemMenu::addItem(Item* item, int count)
     else
     {
         Event::getInstance()->roleAddItem(role_->ID, item->ID, count);
-    }
-}
-
-void BattleItemMenu::onEntrance()
-{
-    if (role_ == nullptr)
-    {
-        return;
-    }
-    if (role_->isAuto())
-    {
-        if (role_->AI_Item)
-        {
-            current_item_ = role_->AI_Item;
-            setExit(true);
-            setVisible(false);
-        }
     }
 }
 
@@ -619,4 +584,56 @@ std::vector<Item*> BattleItemMenu::getAvaliableItems(Role* role, int type)
     item_menu.setRole(role);
     item_menu.setForceItemType({type});
     return item_menu.getAvaliableItems();
+}
+
+UiTask<int> BattleEquipItemMenu::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    co_return co_await presentation.next(view.decisions());
+}
+
+UiTask<int> BattleItemMenu::run(UiFlow& ui)
+{
+    if (!role_)
+    {
+        co_return -1;
+    }
+    if (role_->isAuto() && role_->AI_Item)
+    {
+        current_item_ = role_->AI_Item;
+        co_return 0;
+    }
+    co_return co_await UIItem::run(ui);
+}
+
+UiTask<int> BattleMagicMenu::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    if (view.role_ == nullptr)
+    {
+        co_return view.getResult();
+    }
+    //if (role_->isAuto())
+    //{
+    //    magic_ = role_->AI_Magic;
+    //    setAllChildState(NodeNormal);
+    //    setResult(0);
+    //    setComplete(true);
+    //    setVisible(false);
+    //    return;
+    //}
+    view.forceActiveChild();
+    co_return co_await presentation.next(view.decisions());
+}
+
+UiTask<int> BattleActionMenu::run(UiFlow& ui)
+{
+    if (role_->isAuto())
+    {
+        result_ = autoSelect(role_);
+        co_return result_;
+    }
+    co_return co_await Menu::run(ui);
 }

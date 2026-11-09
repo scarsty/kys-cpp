@@ -1,3 +1,5 @@
+#include "UiFlow.h"
+#include "BattleInbox.h"
 #include "SubScene.h"
 #include "Audio.h"
 #include "BattleScene.h"
@@ -43,7 +45,7 @@ void SubScene::setID(int id)
     submap_info_ = Save::getInstance()->getSubMapInfo(submap_id_);
     if (submap_info_ == nullptr)
     {
-        setExit(true);
+        setComplete(true);
     }
     //submap_info_->ID = submap_id_;    //这句是修正存档中可能存在的错误
     exit_music_ = submap_info_->ExitMusic;
@@ -203,7 +205,7 @@ void SubScene::draw()
     }
     Engine::getInstance()->renderTextureToMain("scene");
 
-    if (submap_id_ == 53 && isCurrentRunOwner())
+    if (submap_id_ == 53 && isInputOwner())
     {
         using namespace KysChess::ChessUiStyle;
         const auto pointer = PointerInput::instance().logicalPointerUiPosition();
@@ -217,151 +219,7 @@ void SubScene::draw()
     }
 }
 
-void SubScene::dealEvent(EngineEvent& e)
-{
-    auto engine = Engine::getInstance();
-    //实际上很大部分与大地图类似，这里暂时不合并了，就这样
-    int x = man_x_, y = man_y_;
-
-    if (checkEvent3(x, y))
-    {
-        //way_que_.clear();
-    }
-    if (isExit(x, y) || isJumpSubScene(x, y))
-    {
-        way_que_.clear();
-        //clearEvent(e);
-        total_step_ = 0;
-    }
-    // Tab激活控制台
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        //Event::getInstance()->tryBattle(1, 0);
-        Console c;
-    }
-    // Quick-access chess shortcut (Q key or click on HUD button)
-    if (submap_id_ == 53)
-    {
-        bool chessTriggered = false;
-        if (e.type == EVENT_KEY_UP && e.key.key == K_Q)
-        {
-            chessTriggered = true;
-        }
-        if (chessTriggered)
-        {
-            openQuickChessMenu();
-            return;
-        }
-    }
-    if (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START)
-    {
-        onPressedCancel();
-        return;
-    }
-
-    //键盘走路部分，检测4个方向键
-    if (engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_)
-    {
-        int64_t pressed = 0;
-        pre_pressed_ticks_ = engine->getTicks();
-        auto axis_x = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
-        auto axis_y = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
-        if (abs(axis_x) < 10000) { axis_x = 0; }
-        if (abs(axis_y) < 10000) { axis_y = 0; }
-        if (axis_x != 0 || axis_y != 0)
-        {
-            Pointf axis{ float(axis_x), float(axis_y) };
-            auto to = realTowardsToFaceTowards(axis);
-            if (to == Towards_LeftUp) { pressed = K_LEFT; }
-            if (to == Towards_LeftDown) { pressed = K_DOWN; }
-            if (to == Towards_RightDown) { pressed = K_RIGHT; }
-            if (to == Towards_RightUp) { pressed = K_UP; }
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT)) { pressed = K_LEFT; }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN)) { pressed = K_DOWN; }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT)) { pressed = K_RIGHT; }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP)) { pressed = K_UP; }
-        if (engine->checkKeyPress(K_A)) { pressed = K_LEFT; }
-        if (engine->checkKeyPress(K_S)) { pressed = K_DOWN; }
-        if (engine->checkKeyPress(K_D)) { pressed = K_RIGHT; }
-        if (engine->checkKeyPress(K_W)) { pressed = K_UP; }
-
-        for (auto i = int(K_RIGHT); i <= int(K_UP); i++)
-        {
-            if (i != pre_pressed_ && Engine::getInstance()->checkKeyPress(i))
-            {
-                pressed = i;
-            }
-        }
-        if (pressed == 0 && Engine::getInstance()->checkKeyPress(pre_pressed_))
-        {
-            pressed = pre_pressed_;
-        }
-        pre_pressed_ = pressed;
-
-        if (pressed)
-        {
-            if (total_step_ < 1 || total_step_ >= first_step_delay_)
-            {
-                changeTowardsByKey(pressed);
-                getTowardsPosition(man_x_, man_y_, towards_, &x, &y);
-                tryWalk(x, y);
-            }
-            total_step_++;
-        }
-        else
-        {
-            if (rest_time_ > 2) { total_step_ = 0; }
-        }
-        if (!way_que_.empty())
-        {
-            Point p = way_que_.back();
-            x = p.x;
-            y = p.y;
-            if (calDistance(man_x_, man_y_, x, y) <= 1)
-            {
-                auto tw = calTowards(man_x_, man_y_, x, y);
-                if (tw != Towards_None)
-                {
-                    towards_ = tw;
-                }
-                tryWalk(x, y);
-                way_que_.pop_back();
-                if (way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
-                {
-                    auto tw = calTowards(man_x_, man_y_, mouse_event_x_, mouse_event_y_);
-                    if (tw != Towards_None)
-                    {
-                        towards_ = tw;
-                    }
-                    checkEvent1(man_x_, man_y_, towards_);
-                    setMouseEventPoint(-1, -1);
-                }
-            }
-            else
-            {
-                way_que_.clear();
-            }
-            //if (isExit(x, y)) { way_que_.clear(); }
-        }
-    }
-    //检查触发剧情事件
-    if ((e.type == EVENT_KEY_UP && (e.key.key == K_RETURN || e.key.key == K_SPACE))
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH))
-    {
-        if (checkEvent1(x, y, towards_))
-        {
-            //clearEvent(e);
-            step_ = 0;
-        }
-    }
-
-    calCursorPosition(view_x_, view_y_);
-
-}
-
-RunNode::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
 {
     if (event.button != SDL_BUTTON_LEFT)
     {
@@ -381,11 +239,11 @@ RunNode::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
         return PointerResult::Handled;
     }
 
-    if (submap_id_ == 53 && isCurrentRunOwner()
+    if (submap_id_ == 53 && isInputOwner()
         && event.uiPosition.x >= preparation_button_.x && event.uiPosition.x < preparation_button_.x + preparation_button_.w
         && event.uiPosition.y >= preparation_button_.y && event.uiPosition.y < preparation_button_.y + preparation_button_.h)
     {
-        openQuickChessMenu();
+        onCancel();
         return PointerResult::Handled;
     }
 
@@ -415,12 +273,12 @@ RunNode::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
     return PointerResult::Handled;
 }
 
-void SubScene::openQuickChessMenu()
+UiTask<void> SubScene::openQuickChessMenu(UiFlow& ui)
 {
     // 整備是操作層，重新開啟時保留人物、相機與場景動畫。
     way_que_.clear();
     setMouseEventPoint(-1, -1);
-    chess_mod_->showContextMenu();
+    co_await chess_mod_->showContextMenu(ui);
 }
 
 void SubScene::backRun()
@@ -431,7 +289,7 @@ void SubScene::backRun()
     {
         step_ = 0;
     }
-    if (current_frame_ % int(200 / RunNode::getRefreshInterval()) == 0)
+    if (current_frame_ % int(200 / Widget::getRefreshInterval()) == 0)
     {
         for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
         {
@@ -450,82 +308,16 @@ void SubScene::backRun()
     cloud_group_->setPositionOnScreen(man_x_, man_y_, render_center_x_, render_center_y_);
 }
 
-void SubScene::onEntrance()
+bool SubScene::onCancel()
 {
-    calViewRegion();
-    towards_ = MainScene::getInstance()->towards_;
-
-    for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
-    {
-        auto e = submap_info_->Event(i);
-        if (e->BeginPic < e->EndPic)
-        {
-            e->CurrentPic = e->BeginPic + e->PicDelay * 2 % (e->EndPic - e->BeginPic);
-        }
-    }
-
-    if (force_begin_event_ >= 0)
-    {
-        Event::getInstance()->callEvent(force_begin_event_, this);
-    }
-    //setManViewPosition(submap_info_->EntranceX, submap_info_->EntranceY);
-    //RunElement::addOnRootTop(MainScene::getInstance()->getWeather());
-    addChild(Weather::getInstance());
-    //fillEarth();
-
-    //一大块地面的纹理，预先拼好地面，可以减少绘制的次数
-    //暂时不使用这种方法，地面的动态效果会消失
-    if (GameUtil::isLegacyBrowser())
-    {
-        Engine::getInstance()->destroyTexture("searth");
-    }
-    else
-    {
-        Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-        reDrawEarthTexture();
-    }
-    //Engine::getInstance()->saveTexture(earth_texture, std::format("{}.bmp", submap_id_).c_str());
-
-    // auto scene_name = std::make_shared<TextBox>();
-    // scene_name->setFontSize(24);
-    // scene_name->setText(submap_info_->Name);
-    // scene_name->setPosition(Engine::getInstance()->getUIWidth() / 2 - Font::getTextDrawSize(submap_info_->Name) / 2 * 12, 100);
-    // scene_name->setStayFrame(40);
-    // addChild(scene_name);
-
-    const bool newChessGame = chess_mod_->onSubSceneEntrance(submap_id_);
-    if (submap_id_ == 53)
-    {
-        if (newChessGame)
-        {
-            // 擂鼓山第零號事件是蘇星河；沿既有尋路動畫走到身旁，再觸發整備。
-            const auto* host = submap_info_->Event(0);
-            assert(host && host->Event1 > 0);
-            const int hostX = submap_info_->Event(0)->X(), hostY = submap_info_->Event(0)->Y();
-            FindWay(man_x_, man_y_, hostX, hostY);
-            std::erase_if(way_que_, [=](const Point& point) { return point.x == hostX && point.y == hostY; });
-            assert(!way_que_.empty());
-            setMouseEventPoint(hostX, hostY);
-        }
-        else openQuickChessMenu();
-    }
+    commands_.publish({ UiCommand::Kind::Cancel });
+    return true;
 }
 
-void SubScene::onExit()
+bool SubScene::onContextMenu()
 {
-    Audio::getInstance()->playMusic(exit_music_);
-}
-
-void SubScene::onPressedCancel()
-{
-    openQuickChessMenu();
-}
-
-void SubScene::onPressedContextMenu()
-{
-    // 觸控裝置只有一個返回鍵；收起後可直接重開整備，系統選單仍在整備標題列。
-    if (submap_id_ == 53) openQuickChessMenu();
-    else chess_mod_->showSystemMenu();
+    commands_.publish({ UiCommand::Kind::ContextMenu });
+    return true;
 }
 
 //冗余过多待清理
@@ -546,7 +338,7 @@ void SubScene::tryWalk(int x, int y)
     rest_time_ = 0;
 }
 
-bool SubScene::checkEvent(int x, int y, int tw /*= None*/, int item_id /*= -1*/)
+UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw /*= None*/, int item_id /*= -1*/)
 {
     getTowardsPosition(man_x_, man_y_, tw, &x, &y);
     int event_index_submap = submap_info_->EventIndex(x, y);
@@ -574,12 +366,15 @@ bool SubScene::checkEvent(int x, int y, int tw /*= None*/, int item_id /*= -1*/)
         }
         if (id > 0)
         {
-            bool intercepted = chess_mod_->interceptEvent(submap_info_->ID, id);
-            if (intercepted) { return true; }
-            return Event::getInstance()->callEvent(id, this, submap_info_->ID, item_id, event_index_submap, x, y);
+            bool intercepted = co_await chess_mod_->interceptEvent(ui, submap_info_->ID, id);
+            if (intercepted)
+            {
+                co_return true;
+            }
+            co_return co_await Event::getInstance()->callEvent(ui, id, this, submap_info_->ID, item_id, event_index_submap, x, y);
         }
     }
-    return false;
+    co_return false;
 }
 
 bool SubScene::isBuilding(int x, int y)
@@ -642,7 +437,7 @@ bool SubScene::isExit(int x, int y)
     if (chess_mod_->blockExit(submap_info_->ID)) { return false; }
     if (submap_info_->ExitX[0] == x && submap_info_->ExitY[0] == y || submap_info_->ExitX[1] == x && submap_info_->ExitY[1] == y || submap_info_->ExitX[2] == x && submap_info_->ExitY[2] == y)
     {
-        setExit(true);
+        setComplete(true);
         //Save::getInstance()->InSubMap = 1;
         return true;
     }
@@ -695,7 +490,7 @@ bool SubScene::canWalk(int x, int y)
 void SubScene::forceExit()
 {
     setVisible(false);
-    setExit(true);
+    setComplete(true);
 }
 
 void SubScene::forceJumpSubScene(int submap_id, int x, int y)
@@ -752,4 +547,308 @@ void SubScene::reDrawEarthTexture()
         }
     }
     Engine::getInstance()->resetRenderTarget();
+}
+
+UiTask<void> SubScene::handleAction(UiFlow& ui, UiCommand action)
+{
+    auto& view = *this;
+    if (action.kind == UiCommand::Kind::Console)
+    {
+        Console console;
+        co_await console.run(ui);
+        co_return;
+    }
+    if (action.kind == UiCommand::Kind::QuickChess)
+    {
+        co_await view.openQuickChessMenu(ui);
+        co_return;
+    }
+    if (action.kind == UiCommand::Kind::Interact)
+    {
+        co_await view.checkEvent1(ui, view.man_x_, view.man_y_, view.towards_);
+        co_return;
+    }
+    switch (action.kind)
+    {
+    case UiCommand::Kind::Cancel:
+    {
+        co_await view.openQuickChessMenu(ui);
+        co_return;
+    }
+    case UiCommand::Kind::ContextMenu:
+    {
+        // 觸控裝置只有一個返回鍵；收起後可直接重開整備，系統選單仍在整備標題列。
+        if (view.submap_id_ == 53)
+        {
+            co_await view.openQuickChessMenu(ui);
+        }
+        else
+        {
+            co_await view.chess_mod_->showSystemMenu(ui);
+        }
+        co_return;
+    }
+    default:
+        break;
+    }
+}
+
+UiTask<void> SubScene::advance(UiFlow& ui, EngineEvent& event)
+{
+    auto& view = *this;
+    auto engine = Engine::getInstance();
+    //实际上很大部分与大地图类似，这里暂时不合并了，就这样
+    int x = view.man_x_, y = view.man_y_;
+
+    if (co_await view.checkEvent3(ui, x, y))
+    {
+        //way_que_.clear();
+    }
+    if (view.isExit(x, y) || view.isJumpSubScene(x, y))
+    {
+        view.way_que_.clear();
+        //clearEvent(event);
+        view.total_step_ = 0;
+    }
+    //键盘走路部分，检测4个方向键
+    if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
+    {
+        int64_t pressed = 0;
+        view.pre_pressed_ticks_ = engine->getTicks();
+        auto axis_x = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
+        auto axis_y = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
+        if (abs(axis_x) < 10000)
+        {
+            axis_x = 0;
+        }
+        if (abs(axis_y) < 10000)
+        {
+            axis_y = 0;
+        }
+        if (axis_x != 0 || axis_y != 0)
+        {
+            Pointf axis{ float(axis_x), float(axis_y) };
+            auto to = realTowardsToFaceTowards(axis);
+            if (to == Towards_LeftUp)
+            {
+                pressed = K_LEFT;
+            }
+            if (to == Towards_LeftDown)
+            {
+                pressed = K_DOWN;
+            }
+            if (to == Towards_RightDown)
+            {
+                pressed = K_RIGHT;
+            }
+            if (to == Towards_RightUp)
+            {
+                pressed = K_UP;
+            }
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+        {
+            pressed = K_LEFT;
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
+        {
+            pressed = K_DOWN;
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
+        {
+            pressed = K_RIGHT;
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
+        {
+            pressed = K_UP;
+        }
+        if (engine->checkKeyPress(K_A))
+        {
+            pressed = K_LEFT;
+        }
+        if (engine->checkKeyPress(K_S))
+        {
+            pressed = K_DOWN;
+        }
+        if (engine->checkKeyPress(K_D))
+        {
+            pressed = K_RIGHT;
+        }
+        if (engine->checkKeyPress(K_W))
+        {
+            pressed = K_UP;
+        }
+
+        for (auto i = int(K_RIGHT); i <= int(K_UP); i++)
+        {
+            if (i != view.pre_pressed_ && Engine::getInstance()->checkKeyPress(i))
+            {
+                pressed = i;
+            }
+        }
+        if (pressed == 0 && Engine::getInstance()->checkKeyPress(view.pre_pressed_))
+        {
+            pressed = view.pre_pressed_;
+        }
+        view.pre_pressed_ = pressed;
+
+        if (pressed)
+        {
+            if (view.total_step_ < 1 || view.total_step_ >= view.first_step_delay_)
+            {
+                view.changeTowardsByKey(pressed);
+                view.getTowardsPosition(view.man_x_, view.man_y_, view.towards_, &x, &y);
+                view.tryWalk(x, y);
+            }
+            view.total_step_++;
+        }
+        else
+        {
+            if (view.rest_time_ > 2)
+            {
+                view.total_step_ = 0;
+            }
+        }
+        if (!view.way_que_.empty())
+        {
+            Point p = view.way_que_.back();
+            x = p.x;
+            y = p.y;
+            if (view.calDistance(view.man_x_, view.man_y_, x, y) <= 1)
+            {
+                auto tw = view.calTowards(view.man_x_, view.man_y_, x, y);
+                if (tw != Towards_None)
+                {
+                    view.towards_ = tw;
+                }
+                view.tryWalk(x, y);
+                view.way_que_.pop_back();
+                if (view.way_que_.empty() && view.mouse_event_x_ >= 0 && view.mouse_event_y_ >= 0)
+                {
+                    auto tw = view.calTowards(view.man_x_, view.man_y_, view.mouse_event_x_, view.mouse_event_y_);
+                    if (tw != Towards_None)
+                    {
+                        view.towards_ = tw;
+                    }
+                    co_await view.checkEvent1(ui, view.man_x_, view.man_y_, view.towards_);
+                    view.setMouseEventPoint(-1, -1);
+                }
+            }
+            else
+            {
+                view.way_que_.clear();
+            }
+            //if (isExit(x, y)) { way_que_.clear(); }
+        }
+    }
+    view.calCursorPosition(view.view_x_, view.view_y_);
+}
+
+UiTask<int> SubScene::run(UiFlow& ui)
+{
+    auto& view = *this;
+    auto presentation = ui.show(view);
+    auto weather = ui.layer(*Weather::getInstance());
+    UiFlow::LocationScope location(ui, view);
+    UiScopeExit cleanup([&]
+                        {
+                            Audio::getInstance()->playMusic(view.exit_music_);
+                        });
+
+    view.calViewRegion();
+    view.towards_ = MainScene::getInstance()->towards_;
+
+    for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
+    {
+        auto e = view.submap_info_->Event(i);
+        if (e->BeginPic < e->EndPic)
+        {
+            e->CurrentPic = e->BeginPic + e->PicDelay * 2 % (e->EndPic - e->BeginPic);
+        }
+    }
+
+    if (view.force_begin_event_ >= 0)
+    {
+        co_await Event::getInstance()->callEvent(ui, view.force_begin_event_, &view);
+    }
+    //setManViewPosition(submap_info_->EntranceX, submap_info_->EntranceY);
+    //fillEarth();
+
+    //一大块地面的纹理，预先拼好地面，可以减少绘制的次数
+    //暂时不使用这种方法，地面的动态效果会消失
+    if (GameUtil::isLegacyBrowser())
+    {
+        Engine::getInstance()->destroyTexture("searth");
+    }
+    else
+    {
+        Engine::getInstance()->createRenderedTexture("searth", view.COORD_COUNT * view.TILE_W * 2, view.COORD_COUNT * view.TILE_H * 2);
+        view.reDrawEarthTexture();
+    }
+    //Engine::getInstance()->saveTexture(earth_texture, std::format("{}.bmp", submap_id_).c_str());
+
+    // auto scene_name = std::make_shared<TextBox>();
+    // scene_name->setFontSize(24);
+    // scene_name->setText(submap_info_->Name);
+    // scene_name->setPosition(Engine::getInstance()->getUIWidth() / 2 - Font::getTextDrawSize(submap_info_->Name) / 2 * 12, 100);
+    // scene_name->setStayFrame(40);
+    // addChild(scene_name);
+
+    const bool newChessGame = co_await view.chess_mod_->onSubSceneEntrance(ui, view.submap_id_);
+    if (view.submap_id_ == 53)
+    {
+        if (newChessGame)
+        {
+            // 擂鼓山第零號事件是蘇星河；沿既有尋路動畫走到身旁，再觸發整備。
+            const auto* host = view.submap_info_->Event(0);
+            assert(host && host->Event1 > 0);
+            const int hostX = view.submap_info_->Event(0)->X(), hostY = view.submap_info_->Event(0)->Y();
+            view.FindWay(view.man_x_, view.man_y_, hostX, hostY);
+            std::erase_if(view.way_que_, [=](const Point& point)
+                          {
+                              return point.x == hostX && point.y == hostY;
+                          });
+            assert(!view.way_que_.empty());
+            view.setMouseEventPoint(hostX, hostY);
+        }
+        else
+        {
+            co_await view.openQuickChessMenu(ui);
+        }
+    }
+    BattleInbox<UiCommand> inbox([]
+                                 {
+                                     return true;
+                                 });
+    while (!view.isComplete())
+    {
+        const auto event = co_await inbox.next(presentation, view.commands());
+        if (const auto* command = std::get_if<UiCommand>(&event))
+        {
+            co_await view.handleAction(ui, *command);
+        }
+        else
+        {
+            EngineEvent tick{ };
+            co_await view.advance(ui, tick);
+        }
+    }
+    co_return view.result_;
+}
+
+void SubScene::onEvent(EngineEvent& event)
+{
+    if ((event.type == EVENT_KEY_UP && event.key.key == K_TAB)
+        || (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        commands_.publish({ UiCommand::Kind::Console });
+    }
+    else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
+    {
+        onCancel();
+    }
+    else if (submap_id_ == 53 && event.type == EVENT_KEY_UP && event.key.key == K_Q)
+    {
+        commands_.publish({ UiCommand::Kind::QuickChess });
+    }
 }

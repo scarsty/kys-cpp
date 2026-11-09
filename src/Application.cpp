@@ -1,4 +1,5 @@
-﻿#include "Application.h"
+﻿#include "UiFlow.h"
+#include "Application.h"
 #include "Audio.h"
 #include "Engine.h"
 #include "Event.h"
@@ -10,6 +11,7 @@
 #include "Types.h"
 #include "SystemSettings.h"
 #include "UIKeyConfig.h"
+#include "UiLoop.h"
 
 Application::Application()
 {
@@ -58,7 +60,9 @@ int Application::run()
     engine->createAssistTexture("scene", 1280, 720);
 
     auto s = std::make_shared<TitleScene>();    //开始界面
-    s->run();
+    UiSession ui;
+    UiFlow flow(ui);
+    ui.run(s->run(flow));
 
     return 0;
 }
@@ -67,14 +71,14 @@ void Application::config()
 {
     auto game = GameUtil::getInstance();
     SystemSettings::getInstance()->load();
-    //RunNode::setRefreshInterval(game->getReal("game", "refresh_interval", 16));
+    //Widget::setRefreshInterval(game->getReal("game", "refresh_interval", 16));
     Event::getInstance()->setUseScript(game->getInt("game", "use_script", 1));
     Font::getInstance()->setStatMessage(game->getInt("game", "stat_font", 0));
     TextureManager::getInstance()->setLoadFromPath(game->getInt("game", "png_from_path", 0));
     TextureManager::getInstance()->setLoadAll(game->getInt("game", "load_all_png", 0));
     UIKeyConfig::readFromString(game->getString("game", "key", ""));
     Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
-    RunNode ::setRenderMessage(game->getInt("game", "render_message", 0));
+    Widget ::setRenderMessage(game->getInt("game", "render_message", 0));
     Engine::initUIStyle();
 
     renderer_ = game->getString("game", "renderer", "");

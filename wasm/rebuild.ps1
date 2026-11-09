@@ -14,10 +14,8 @@ $ErrorActionPreference = 'Stop'
 $paths = Get-WasmPaths -WasmDir $PSScriptRoot -VcpkgRoot $VcpkgRoot -EmsdkRoot $EmsdkRoot -VcpkgWasm $VcpkgWasm
 Set-EmscriptenEnvironment -Paths $paths
 
-$imguiLibrary = Join-Path $paths.VcpkgWasm 'lib\libimgui.a'
 
 Install-WasmDependencies -Paths $paths
-Ensure-PathExists -Path $imguiLibrary -Message "WASM dependency install did not produce $imguiLibrary"
 
 $gameTarget = $GameDir
 if ([string]::IsNullOrWhiteSpace($gameTarget))
