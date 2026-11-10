@@ -9,7 +9,7 @@ using MAP_INT = int16_t;
 template <typename T>
 struct MapSquare
 {
-    MapSquare() {}
+    MapSquare() { }
 
     MapSquare(int size) :
         MapSquare() { resize(size); }
@@ -92,11 +92,11 @@ enum
 
 enum
 {
-    ROLE_MAGIC_COUNT = 6,           // 2 per star tier (1★: 0-1, 2★: 2-3, 3★: 4-5)
+    ROLE_MAGIC_COUNT = 6,    // 2 per star tier (1★: 0-1, 2★: 2-3, 3★: 4-5)
     SLOTS_PER_STAR = 2,
     ROLE_TAKING_ITEM_COUNT = 4,
 
-    MAX_MAGIC_LEVEL_INDEX = 9,     // kept for old UI compile stubs
+    MAX_MAGIC_LEVEL_INDEX = 9,    // kept for old UI compile stubs
 };
 
 enum
@@ -136,7 +136,7 @@ public:
     int ID = 0;
     int HeadID = 0;
     int Cost = -1;
-    int Sexual = 0;                //性别 0-男 1-女 2-其他
+    int Sexual = 0;    //性别 0-男 1-女 2-其他
     int MaxHP = 0;
     int MPType = 0, MaxMP = 0;
     int Attack = 0, Speed = 0, Defence = 0;
@@ -146,8 +146,8 @@ public:
     int AttackWithPoison = 0, AttackTwice = 0;
     int Fame = 0, IQ = 0;
     // 6 magic slots, 2 per star tier: [0-1]=1★, [2-3]=2★, [4-5]=3★
-    int MagicID[ROLE_MAGIC_COUNT] = {};
-    int MagicPower[ROLE_MAGIC_COUNT] = {};     // direct power value per slot
+    int MagicID[ROLE_MAGIC_COUNT] = { };
+    int MagicPower[ROLE_MAGIC_COUNT] = { };    // direct power value per slot
     std::string Name, Nick;
 
     static int normalizeMagicStar(int stars)
@@ -195,13 +195,13 @@ public:
     int Level = 0, Exp = 0;
     int ExpForMakeItem = 0;
     int Equip0 = -1, Equip1 = -1;
-    int EquipMagic[4] = {};
-    int EquipMagic2[4] = {};
+    int EquipMagic[4] = { };
+    int EquipMagic2[4] = { };
     int EquipItem = -1;
     int PracticeItem = -1;
     int ExpForItem = 0;
-    int TakingItem[ROLE_TAKING_ITEM_COUNT] = {};
-    int TakingItemCount[ROLE_TAKING_ITEM_COUNT] = {};
+    int TakingItem[ROLE_TAKING_ITEM_COUNT] = { };
+    int TakingItemCount[ROLE_TAKING_ITEM_COUNT] = { };
 
     // === Battle state ===
     int Team = 0;
@@ -254,11 +254,6 @@ public:
 
     ActionShowInfo Show;
 
-private:
-    int X_ = 0, Y_ = 0;
-    int prevX_ = 0, prevY_ = 0;
-
-public:
     MapSquare<Role*>* position_layer_ = nullptr;
 
     void setRolePositionLayer(MapSquare<Role*>* l) { position_layer_ = l; }
@@ -284,19 +279,19 @@ public:
     int Y() const { return Y_; }
 
     //带role的，表示后面的参数是人物武功栏
-    int getRoleShowLearnedMagicLevel(int i);   // deprecated, returns 0
-    int getRoleMagicLevelIndex(int i);         // deprecated, returns 0
+    int getRoleShowLearnedMagicLevel(int i);    // deprecated, returns 0
+    int getRoleMagicLevelIndex(int i);          // deprecated, returns 0
 
     int getLearnedMagicCount();
-    int getMagicLevelIndex(Magic* magic);       // deprecated compat: returns 0
-    int getMagicLevelIndex(int magic_id);       // deprecated compat: returns 0
-    int getMagicPower(Magic* magic, int star = 0) const;   // star=0 means use this->Star
+    int getMagicLevelIndex(Magic* magic);                   // deprecated compat: returns 0
+    int getMagicLevelIndex(int magic_id);                   // deprecated compat: returns 0
+    int getMagicPower(Magic* magic, int star = 0) const;    // star=0 means use this->Star
     int getMagicPower(int magic_id, int star = 0) const;
     int getMagicOfRoleIndex(Magic* magic);
     int getEquipMagicOfRoleIndex(Magic* magic);
 
     std::vector<Magic*> getLearnedMagics();
-    std::vector<Magic*> getLearnedMagics(int star);  // star-gated: only magic within star range
+    std::vector<Magic*> getLearnedMagics(int star);    // star-gated: only magic within star range
 
     void limit();
 
@@ -323,7 +318,8 @@ public:
         case 5:
         case 6:
         case 7:
-            return Unusual; break;
+            return Unusual;
+            break;
         }
         return 0;
     }
@@ -343,14 +339,12 @@ public:
     int detoxification(Role* r2);
     int usePoison(Role* r2);
 
-public:
     int AI_Action = 0;
     int AI_MoveX = 0, AI_MoveY = 0;
     int AI_ActionX = 0, AI_ActionY = 0;
     Magic* AI_Magic = nullptr;
     Item* AI_Item = nullptr;
 
-public:
     int Network_Action = 0;
     int Network_MoveX = 0;
     int Network_MoveY = 0;
@@ -359,12 +353,10 @@ public:
     Magic* Network_Magic = nullptr;
     Item* Network_Item = nullptr;
 
-public:
     int RealID = -1;
     bool Networked = false;
     bool Competing = false;
 
-public:
     Pointf Pos;            //亚像素的直角坐标
     Pointf RealTowards;    //面对的方向，计算攻击位置，击退方向等
     //以下用于一些被动移动的计算，例如闪身，击退等，主动移动可以直接修改坐标
@@ -393,7 +385,6 @@ public:
 
     int WalkingStep = 0;    //行走步数，在不行动且有位移时会增加
 
-public:
     static Role* getMaxValue()
     {
         static Role max_role_value;
@@ -409,12 +400,16 @@ public:
     static void setMaxValue();
     static void setLevelUpList();
     void resetBattleInfo();
+
+private:
+    int X_ = 0, Y_ = 0;
+    int prevX_ = 0, prevY_ = 0;
 };
 
 //存档中的物品数据
 struct ItemSave
 {
-    int ID;    
+    int ID;
     char Name_hold[80];
     char Introduction_hold[60];
     int MagicID, HiddenWeaponEffectID, User, EquipType, ShowIntroduction;
@@ -438,7 +433,6 @@ public:
     static int MoneyItemID;
     static int CompassItemID;
 
-public:
     bool isCompass();
     static void setSpecialItems();
 };
@@ -464,7 +458,7 @@ struct Magic : MagicSave
 {
     int calNeedMP(int level_index) { return NeedMP; }    // simplified: no level scaling
 
-    int calMaxLevelIndexByMP(int mp, int max_level);     // deprecated compat
+    int calMaxLevelIndexByMP(int mp, int max_level);    // deprecated compat
 };
 
 //存档中的子场景数据
@@ -488,9 +482,6 @@ struct SubMapEvent
     //event1为主动触发，event2为物品触发，event3为经过触发
     MAP_INT CannotWalk, Index, Event1, Event2, Event3, CurrentPic, EndPic, BeginPic, PicDelay;
 
-private:
-    MAP_INT X_, Y_;
-
 public:
     MAP_INT X() { return X_; }
 
@@ -504,6 +495,9 @@ public:
         CurrentPic = pic;
         EndPic = pic;
     }
+
+private:
+    MAP_INT X_, Y_;
 };
 
 //实际的场景数据

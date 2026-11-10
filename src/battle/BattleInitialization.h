@@ -1,10 +1,10 @@
 #pragma once
 
+#include "../BattleStarStats.h"
 #include "../ChessBattleEffectTypes.h"
 #include "../ChessNonBattleRules.h"
-#include "../BattleStarStats.h"
-#include "ChessComboResolver.h"
 #include "BattleRuntimeUnitSpawn.h"
+#include "ChessComboResolver.h"
 
 #include <array>
 #include <string>
@@ -88,7 +88,7 @@ struct BattleSetupNeigongDefinition
 {
     int magicId = -1;
     std::vector<EffectRule> rules;
-    int tier{};
+    int tier{ };
     std::vector<EffectRule> doubledRules;
 };
 
@@ -104,17 +104,17 @@ struct BattleSetupRosterUnit
     int chessInstanceId = -1;
     int fightsWon = 0;
     int sourceOrder = 0;
-    int amplifiedGrowthPercent{};
-    int openingMp{};
-    BattleStrengthening openingStrengthening{};
+    int amplifiedGrowthPercent{ };
+    int openingMp{ };
+    BattleStrengthening openingStrengthening{ };
     std::optional<BattleLethalRecovery> lethalRecovery;
-    int openingStatusShield{};
+    int openingStatusShield{ };
 };
 
 struct BattleRuntimeSetupSeed
 {
     BattleStarGrowthConfig starGrowth;
-    std::uint32_t talentBattleSeed{};
+    std::uint32_t talentBattleSeed{ };
     std::vector<BattleInitializationUnitSeed> units;
     std::vector<BattleSetupRosterUnit> allyRoster;
     std::vector<BattleSetupRosterUnit> enemyRoster;
@@ -135,15 +135,15 @@ std::vector<ResolvedChessCombo> resolveBattleSetupCombos(
 
 struct BattleInitializationRoleDelta
 {
-    int unitId{};
-    int star{};
+    int unitId{ };
+    int star{ };
     BattleUnitVitals vitals;
     BattleUnitStats stats;
-    int fist{};
-    int sword{};
-    int knife{};
-    int unusual{};
-    int hiddenWeapon{};
+    int fist{ };
+    int sword{ };
+    int knife{ };
+    int unusual{ };
+    int hiddenWeapon{ };
 };
 
 struct BattleInitializationResult
@@ -164,15 +164,15 @@ struct BattleInitializationOutput
 struct BattleInitializationContext
 {
     BattleGridTransform gridTransform;
-    int frame{};
+    int frame{ };
 };
 
 class BattleStartInitializer
 {
 public:
     BattleStartInitializer(std::vector<BattleRuntimeUnitSpawn> spawns,
-                           const BattleRuntimeSetupSeed& setup,
-                           BattleInitializationContext context);
+        const BattleRuntimeSetupSeed& setup,
+        BattleInitializationContext context);
     BattleStartInitializer(const BattleStartInitializer&) = delete;
     BattleStartInitializer& operator=(const BattleStartInitializer&) = delete;
     BattleStartInitializer(BattleStartInitializer&&) = default;
@@ -186,4 +186,4 @@ private:
     BattleInitializationContext context_;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

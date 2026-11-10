@@ -1,36 +1,12 @@
 ﻿#pragma once
 #include "GameUtil.h"
-#include "Save.h"
 #include "SQLite3Wrapper.h"
+#include "Save.h"
 #include <cstring>
 
 class NewSave
 {
-private:
-    struct FieldInfo
-    {
-        std::string name;
-        int type;    //0-int, 1-char, 2-string
-        int offset;
-        size_t length;
-        int col = -1;
-        std::string name0;
-        FieldInfo() {}
-
-        FieldInfo(const std::string& n, int t, int o, size_t l, int c = -1, const std::string& n0 = "") :
-            name(n), type(t), offset(o), length(l), col(c), name0(n0)
-        {
-            std::transform(name0.begin(), name0.end(), name0.begin(), ::tolower);
-        }
-    };
-
-    std::vector<FieldInfo> base_, item_list_, role_, item_, submapinfo_, magic_, shop_;
-
-    static NewSave* getInstance()
-    {
-        static NewSave ns;
-        return &ns;
-    }
+    struct FieldInfo;
 
 public:
     NewSave() { initDBFieldInfo(); }
@@ -59,10 +35,35 @@ public:
     static void SaveDBShopSave(SQLite3Wrapper& db, const std::vector<Shop>& data);
     static void LoadDBShopSave(SQLite3Wrapper& db, std::vector<Shop>& data);
 
-public:
     static int runSql(SQLite3Wrapper& db, const std::string& cmd);
 
 private:
+    struct FieldInfo
+    {
+        std::string name;
+        int type;    //0-int, 1-char, 2-string
+        int offset;
+        size_t length;
+        int col = -1;
+        std::string name0;
+
+        FieldInfo() { }
+
+        FieldInfo(const std::string& n, int t, int o, size_t l, int c = -1, const std::string& n0 = "") :
+            name(n), type(t), offset(o), length(l), col(c), name0(n0)
+        {
+            std::transform(name0.begin(), name0.end(), name0.begin(), ::tolower);
+        }
+    };
+
+    std::vector<FieldInfo> base_, item_list_, role_, item_, submapinfo_, magic_, shop_;
+
+    static NewSave* getInstance()
+    {
+        static NewSave ns;
+        return &ns;
+    }
+
     template <class T>
     static void writeValues(SQLite3Wrapper& db, const std::string& table_name, std::vector<FieldInfo>& infos, const std::vector<T>& data)
     {

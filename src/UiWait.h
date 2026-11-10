@@ -45,7 +45,7 @@ UiTask<T> uiAwaitValue(Subscribe subscribe)
     asio::error_code error;
     auto token = asio::redirect_error(asio::use_awaitable, error);
     auto value = co_await asio::async_initiate<decltype(token),
-                                               void(asio::error_code, std::optional<T>)>(
+        void(asio::error_code, std::optional<T>)>(
         [executor, subscribe = std::move(subscribe)](auto handler) mutable
         {
             using Handler = decltype(handler);
@@ -54,28 +54,28 @@ UiTask<T> uiAwaitValue(Subscribe subscribe)
             auto slot = asio::get_associated_cancellation_slot(*receiver);
             const auto destination = asio::get_associated_executor(*receiver, executor);
             pending->complete = [receiver, destination, slot](asio::error_code failure,
-                                                              std::optional<T> result) mutable
+                                    std::optional<T> result) mutable
             {
                 if (slot.is_connected())
                 {
                     slot.clear();
                 }
                 asio::post(destination,
-                           [receiver, failure, result = std::move(result)]() mutable
-                           {
-                               (*receiver)(failure, std::move(result));
-                           });
+                    [receiver, failure, result = std::move(result)]() mutable
+                    {
+                        (*receiver)(failure, std::move(result));
+                    });
             };
             subscribe(pending);
             if (slot.is_connected() && !pending->finished)
             {
                 slot.assign([pending](asio::cancellation_type type)
-                            {
-                                if (type != asio::cancellation_type::none)
-                                {
-                                    pending->finish(asio::error::operation_aborted);
-                                }
-                            });
+                    {
+                        if (type != asio::cancellation_type::none)
+                        {
+                            pending->finish(asio::error::operation_aborted);
+                        }
+                    });
             }
         },
         token);
@@ -96,16 +96,16 @@ template <class T>
 UiTask<T> uiAwaitOutput(UiOutput<T>& output)
 {
     co_return co_await uiAwaitValue<T>([binding = output.binding()](auto pending)
-                                       {
-                                           assert(!binding->accept);
-                                           pending->disconnect = [binding]
-                                           {
-                                               binding->accept = { };
-                                           };
-                                           binding->accept = [pending](T value)
-                                           {
-                                               pending->finish({ }, std::move(value));
-                                               return true;
-                                           };
-                                       });
+        {
+            assert(!binding->accept);
+            pending->disconnect = [binding]
+            {
+                binding->accept = { };
+            };
+            binding->accept = [pending](T value)
+            {
+                pending->finish({ }, std::move(value));
+                return true;
+            };
+        });
 }

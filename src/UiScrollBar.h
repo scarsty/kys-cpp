@@ -1,7 +1,7 @@
 #pragma once
 
-#include "UiScrollState.h"
 #include "ChessUiStyle.h"
+#include "UiScrollState.h"
 
 inline void drawUiScrollbars(const UiScrollState& scroll)
 {
@@ -19,7 +19,7 @@ inline void drawUiScrollbars(const UiScrollState& scroll)
         const bool hovered = SDL_PointInRectFloat(&pointer, &track);
         panel(int(track.x), int(track.y), int(track.w), int(track.h), quietFill);
         panel(int(thumb.x), int(thumb.y), int(thumb.w), int(thumb.h),
-              scroll.draggingScrollbar(axis) ? gold : hovered ? context :
-                                                                muted);
+            scroll.draggingScrollbar(axis) ? gold : hovered ? context :
+                                                              muted);
     }
 }

@@ -22,19 +22,19 @@ struct ChessPvpPiece
     int star = 1;
     int weaponItemId = -1;
     int armorItemId = -1;
-    int fightsWon{};
-    int amplifiedGrowthPercent{};
-    int openingMp{};
-    Battle::BattleStrengthening openingStrengthening{};
+    int fightsWon{ };
+    int amplifiedGrowthPercent{ };
+    int openingMp{ };
+    Battle::BattleStrengthening openingStrengthening{ };
     std::optional<Battle::BattleLethalRecovery> lethalRecovery;
-    int openingStatusShield{};
+    int openingStatusShield{ };
 
     auto operator<=>(const ChessPvpPiece&) const = default;
 };
 
 struct ChessPvpComposition
 {
-    ChessTalentId talent{};
+    ChessTalentId talent{ };
     std::vector<ChessPvpPiece> pieces;
     std::vector<int> formationSlots;
     std::set<int> obtainedNeigongIds;
@@ -79,7 +79,7 @@ struct ChessPvpSaveVerificationResult
 {
     bool valid = false;
     ChessPvpSaveError error = ChessPvpSaveError::None;
-    std::uint64_t sequence{};
+    std::uint64_t sequence{ };
     std::string message;
     std::string gameVersion;
     ChessPvpComposition composition;
@@ -91,10 +91,12 @@ public:
     ChessPvpSaveVerifier(
         std::shared_ptr<const ChessGameContent> content,
         std::string_view payload,
-        ChessReplayObserver observer = {});
+        ChessReplayObserver observer = { });
 
     void step(std::size_t decisionBudget, int battleFrameBudget);
+
     bool finished() const { return finished_; }
+
     std::size_t completedActionCount() const;
     std::size_t totalActionCount() const;
     ChessPvpSaveVerificationResult takeResult();
@@ -117,4 +119,4 @@ private:
     bool finished_ = false;
 };
 
-}
+}    //namespace KysChess

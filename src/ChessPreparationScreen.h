@@ -2,8 +2,8 @@
 #include "UiOutput.h"
 #include <variant>
 
-#include "ChessContextMenu.h"
 #include "ChessCharacterPresentation.h"
+#include "ChessContextMenu.h"
 #include "ChessGameSession.h"
 #include "ChessPreparationModel.h"
 #include "ChessScreenLayout.h"
@@ -23,33 +23,41 @@ struct PreparationAction
     ChessAction action;
     std::string message;
 };
+
 struct PreparationCombo
 {
     int comboId = -1;
 };
+
 struct PreparationTraining
 {
     int instanceId{ };
 };
+
 struct PreparationClose
 {
 };
+
 using PreparationCommand = std::variant<PreparationAction, PreparationCombo,
-                                        PreparationTraining, ChessContextMenuAction, PreparationClose>;
+    PreparationTraining, ChessContextMenuAction, PreparationClose>;
 
 class ChessPreparationScreen : public Widget
 {
 public:
     explicit ChessPreparationScreen(const ChessGameSession& session);
+
     UiOutput<PreparationCommand>& commands()
     {
         return commands_;
     }
+
     void prepare();
+
     void refresh()
     {
         rebuild();
     }
+
     void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
 
     void draw() override;
@@ -60,16 +68,24 @@ public:
     bool onConfirm() override;
     bool onCancel() override;
     bool onContextMenu() override;
+
     uint64_t controlLayoutRevision() const override { return layoutRevision_; }
 
 private:
     using View = ChessPreparationView;
     using Icon = ChessUiStyle::Icon;
-    enum class Treatment { Quiet, Surface, Action, Primary };
+    enum class Treatment
+    {
+        Quiet,
+        Surface,
+        Action,
+        Primary
+    };
+
     struct Control
     {
         std::string key;
-        PanelFrame frame{};
+        PanelFrame frame{ };
         std::string tooltip;
         std::function<void()> activate;
         bool enabled = true;
@@ -77,10 +93,11 @@ private:
         std::function<void()> preview;
         std::function<void()> shortcut;
         int equipmentId = -1;
-        bool tooltipBelow{};
+        bool tooltipBelow{ };
         std::vector<PanelTextSourceRow> tooltipRows;
         std::string confirmationLabel;
     };
+
     const ChessGameSession& session_;
     UiOutput<PreparationCommand> commands_;
     std::optional<std::pair<std::string, PanelFrame>> purchaseOrigin_;
@@ -91,66 +108,70 @@ private:
     ChessPreparationHistory history_;
     std::vector<Control> controls_;
     std::vector<std::function<void()>> drawings_;
-    std::size_t guideDrawingStart_{};
+    std::size_t guideDrawingStart_{ };
+
     struct PieceCard
     {
         ChessSessionPiece piece;
-        PanelFrame frame{};
-        bool compact{};
+        PanelFrame frame{ };
+        bool compact{ };
     };
+
     ChessPreparationRosterOrder rosterOrder_;
     std::vector<PieceCard> pieceCards_;
     std::map<int, ChessPreparationCardMotion> cardMotions_;
     ChessPreparationEquipmentPopover equipmentPopover_;
-    PanelFrame popoverFrame_{};
-    PanelFrame popoverClose_{};
-    int popoverScrollMax_{};
-    double popoverLeaveSince_{};
-    bool popoverDragging_{};
+    PanelFrame popoverFrame_{ };
+    PanelFrame popoverClose_{ };
+    int popoverScrollMax_{ };
+    double popoverLeaveSince_{ };
+    bool popoverDragging_{ };
     int dismissedPopoverId_ = -1;
-    PanelFrame team_{};
-    PanelFrame bench_{};
-    PanelFrame shop_{};
-    PanelFrame inspector_{};
-    PanelFrame footer_{};
+    PanelFrame team_{ };
+    PanelFrame bench_{ };
+    PanelFrame shop_{ };
+    PanelFrame inspector_{ };
+    PanelFrame footer_{ };
     std::string focusKey_;
     std::string pressedKey_;
     std::string hoverKey_;
-    double hoverSince_{};
+    double hoverSince_{ };
     bool keyboardFocus_ = false;
-    bool touchInput_{};
+    bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
     ChessPortraitClicks portraitClicks_;
     ChessPressPreview pressPreview_;
     std::string touchHint_;
     std::string notice_;
-    PanelFrame noticeAnchor_{};
-    double noticeUntil_{};
+    PanelFrame noticeAnchor_{ };
+    double noticeUntil_{ };
     std::vector<int> arrivalIds_;
-    double arrivalUntil_{};
-    bool arrivalMerged_{};
+    double arrivalUntil_{ };
+    bool arrivalMerged_{ };
+
     struct LuckFeedback
     {
-        int instanceId{};
-        int stacks{};
-        double until{};
+        int instanceId{ };
+        int stacks{ };
+        double until{ };
     };
+
     std::vector<LuckFeedback> luckFeedback_;
-    bool singleClickMovement_{};
+    bool singleClickMovement_{ };
     int guideStep_ = -1;
     bool benchNames_ = false;
-    int benchPage_{};
+    int benchPage_{ };
     int replacementIncomingId_ = -1;
     int replacementTargetId_ = -1;
     int replacementPreviewId_ = -1;
-    int shopPage_{};
-    int listPage_{};
-    int textPage_{};
+    int shopPage_{ };
+    int listPage_{ };
+    int textPage_{ };
     int equipmentId_ = -1;
-    int equipmentType_{};
+    int equipmentType_{ };
     int neigongId_ = -1;
     std::string information_;
-    uint64_t layoutRevision_{};
+    uint64_t layoutRevision_{ };
 
     void rebuild();
     void header();
@@ -165,7 +186,7 @@ private:
     void guide();
     void finishGuide();
     bool guideAllows(const std::string& key) const;
-    void navigate(View view, int detailId = -1, std::string information = {});
+    void navigate(View view, int detailId = -1, std::string information = { });
     void back();
     void selectPiece(int id);
     void selectShop(int slot);
@@ -181,18 +202,18 @@ private:
     void moveFocus(int dx, int dy);
 
     int button(std::string key, PanelFrame frame, std::string text,
-        std::function<void()> action, std::string tooltip = {}, bool enabled = true,
-        bool selected = false, Treatment treatment = Treatment::Quiet, Color color = {236, 232, 214, 255},
-        bool touchConfirmation = false, std::function<void()> preview = {});
+        std::function<void()> action, std::string tooltip = { }, bool enabled = true,
+        bool selected = false, Treatment treatment = Treatment::Quiet, Color color = { 236, 232, 214, 255 },
+        bool touchConfirmation = false, std::function<void()> preview = { });
     void panel(PanelFrame frame);
     void text(std::string value, int x, int y, int size = 18,
-        Color color = {236, 232, 214, 255}, int width = 0, int lines = 1);
+        Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
     void image(std::string group, int id, PanelFrame frame);
-    void icon(Icon icon, PanelFrame frame, Color color = {221, 200, 141, 255});
+    void icon(Icon icon, PanelFrame frame, Color color = { 221, 200, 141, 255 });
     void drawIcon(Icon icon, PanelFrame frame, Color color);
     void synergyIcon(int iconId, PanelFrame frame, Color color);
     int iconButton(std::string key, PanelFrame frame, Icon icon, std::string label,
-        std::function<void()> action, std::string tooltip = {}, bool enabled = true, bool selected = false,
+        std::function<void()> action, std::string tooltip = { }, bool enabled = true, bool selected = false,
         Color color = ChessUiStyle::ink, Treatment treatment = Treatment::Quiet);
     void pieceCard(const ChessSessionPiece& piece, PanelFrame frame, bool compact);
     void drawPieceCard(const PieceCard& card, PanelFrame frame);
@@ -205,4 +226,4 @@ private:
     void dismissEquipmentPopover();
 };
 
-} // namespace KysChess
+}    // namespace KysChess

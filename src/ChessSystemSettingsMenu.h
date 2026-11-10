@@ -1,9 +1,9 @@
 #pragma once
 #include "UiOutput.h"
 
-#include "Widget.h"
-#include "SystemSettings.h"
 #include "ChessUiStyle.h"
+#include "SystemSettings.h"
+#include "Widget.h"
 
 #include <algorithm>
 #include <cassert>
@@ -45,14 +45,17 @@ class ChessSystemSettingsMenu : public Widget
 {
 public:
     using Decision = int;
+
     UiOutput<Decision>& decisions()
     {
         return decisions_;
     }
+
     void completeWithResult(int value)
     {
         decisions_.publish(value);
     }
+
     void setComplete(bool complete)
     {
         if (complete)
@@ -61,10 +64,6 @@ public:
         }
     }
 
-private:
-    UiOutput<Decision> decisions_;
-
-public:
     explicit ChessSystemSettingsMenu(SystemSettingsData settings);
 
     const SystemSettingsData& settings() const { return settings_; }
@@ -76,6 +75,8 @@ public:
     bool onCancel() override;
 
 private:
+    UiOutput<Decision> decisions_;
+
     void onToggleFullscreen() override;
 
     enum class Row
@@ -98,30 +99,30 @@ private:
 
     struct PointerPosition
     {
-        int x{};
-        int y{};
+        int x{ };
+        int y{ };
     };
 
     struct Layout
     {
-        int panelX{};
-        int panelY{};
-        int panelW{};
-        int panelH{};
-        int rowX{};
-        int rowY{};
-        int rowW{};
-        int rowH{};
-        int rowGap{};
-        int labelX{};
-        int valueX{};
-        int sliderX{};
-        int sliderW{};
-        int actionY{};
-        int actionButtonW{};
-        int actionButtonGap{};
-        int actionDoneX{};
-        int actionCancelX{};
+        int panelX{ };
+        int panelY{ };
+        int panelW{ };
+        int panelH{ };
+        int rowX{ };
+        int rowY{ };
+        int rowW{ };
+        int rowH{ };
+        int rowGap{ };
+        int labelX{ };
+        int valueX{ };
+        int sliderX{ };
+        int sliderW{ };
+        int actionY{ };
+        int actionButtonW{ };
+        int actionButtonGap{ };
+        int actionDoneX{ };
+        int actionCancelX{ };
     };
 
     Layout layout() const;
@@ -149,7 +150,7 @@ private:
     Row selectedRow_ = Row::ManualCamera;
     std::optional<Row> draggingSlider_;
     int inputGuardFrames_ = 8;
-    bool keyboardFocus_{};
+    bool keyboardFocus_{ };
     bool suppressNextOk_ = false;
     bool suppressNextCancel_ = false;
     std::optional<Row> pointerDownRow_;

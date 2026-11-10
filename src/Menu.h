@@ -1,6 +1,6 @@
 #pragma once
-#include "UiFlow.h"
 #include "TextBox.h"
+#include "UiFlow.h"
 #include <map>
 
 constexpr Widget::PointerResult menuContainerPointerResult(const PointerEvent&)
@@ -35,33 +35,30 @@ class Menu : public TextBox
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     int getResult() const
     {
         return result_;
     }
+
     void setResult(int value)
     {
         result_ = value;
     }
+
     bool completeWithResult(int value)
     {
         result_ = value;
         return decisions_.publish(value) == UiPublishResult::Accepted;
     }
+
     bool setComplete(bool complete)
     {
         return complete && decisions_.publish(result_) == UiPublishResult::Accepted;
     }
 
-protected:
-    int result_ = -1;
-
-public:
     Menu();
     virtual ~Menu();
 
-public:
     virtual void onEvent(EngineEvent& e) override;
     void onInputStateTick() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
@@ -73,6 +70,7 @@ public:
 
     void onPresentation() override;
     void checkActiveToResult();
+
     void setStartItem(int s) { start_ = s; }
 
     bool checkAllNormal();
@@ -84,6 +82,8 @@ public:
     bool checkAllMouseNotIn();
 
 protected:
+    int result_ = -1;
+
     void navigate(Direct direction);
     int start_ = 0;
     int lr_style_ = 0;    //左右切换的方式，十字键或肩键
@@ -93,14 +93,14 @@ protected:
 class MenuText : public Menu
 {
 public:
-    MenuText() {}
+    MenuText() { }
 
-    virtual ~MenuText() {}
+    virtual ~MenuText() { }
 
     MenuText(std::vector<std::string> items);
-    void setStrings(std::vector<std::string> items, std::vector<Color> colors = {},
-        std::vector<Color> outlineColors = {}, std::vector<bool> animateOutlines = {},
-        std::vector<int> outlineThicknesses = {});
+    void setStrings(std::vector<std::string> items, std::vector<Color> colors = { },
+        std::vector<Color> outlineColors = { }, std::vector<bool> animateOutlines = { },
+        std::vector<int> outlineThicknesses = { });
     //void draw() override;
 
     std::vector<std::string> strings_;

@@ -29,6 +29,7 @@ public:
     }
 
     const SystemSettingsData& data() const { return data_; }
+
     SystemSettingsData snapshot() const { return data_; }
 
     void load();
@@ -36,6 +37,7 @@ public:
     void update(const SystemSettingsData& data, bool persist = true);
 
     bool positionSwapEnabled() const { return data_.positionSwapEnabled; }
+
     void setPositionSwapEnabled(bool value);
     void setBorderlessFullscreen(bool value, bool persist = true);
 

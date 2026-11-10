@@ -19,8 +19,11 @@ public:
     Point pos90To45(double x, double y) const;
 
     MapSquareInt& earthLayer() { return earthLayer_; }
+
     MapSquareInt& buildingLayer() { return buildingLayer_; }
+
     const MapSquareInt& earthLayer() const { return earthLayer_; }
+
     const MapSquareInt& buildingLayer() const { return buildingLayer_; }
 
 private:

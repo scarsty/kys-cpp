@@ -1,5 +1,4 @@
 ﻿#pragma once
-#include "UiFlow.h"
 #include "DrawNode.h"
 #include "FunctionTrait.h"
 #include "GameUtil.h"
@@ -7,15 +6,12 @@
 #include "Random.h"
 #include "SubScene.h"
 #include "Talk.h"
+#include "UiFlow.h"
 
 //event_id表示在kdef中的编号，event_index表示在场景中的编号
 
 class Event
 {
-private:
-    Event();
-    virtual ~Event();
-
 public:
     static Event* getInstance()
     {
@@ -23,49 +19,10 @@ public:
         return &e;
     }
 
-private:
-    std::vector<int> offset, length;
-    std::vector<std::string> talk_contents_;
-    std::vector<std::vector<int>> kdef_;
-
-    std::unordered_map<std::string, int> talk_to_num_;
-
-    int leave_event_0_;
-    std::vector<int> leave_event_id_;
-
-    //两个对话，用于上面和下面，两个可以同时显示
-    //视需要可增加更多
-    std::shared_ptr<Widget> talk_box_;
-    std::shared_ptr<Talk> talk_box_up_, talk_box_down_;
-
-    //专用于显示确认和取消选项
-    std::shared_ptr<MenuText> menu2_;
-    //专用于显示一个文本框
-    std::shared_ptr<TextBox> text_box_;
-    int event_id_ = -1;
-
-    RandomDouble rand_;
-
-public:
     bool loadEventData();    //加载事件数据
     //这里再设计
     [[nodiscard]] UiTask<bool> callEvent(UiFlow& ui, int event_id, Widget* subscene = nullptr, int supmap_id = -1, int item_id = -1, int event_index = -1, int x = -1, int y = -1);    //调用指令的内容写这里
 
-private:
-    SubScene* subscene_;
-    int submap_id_;
-    int x_, y_;
-    int event_index_;
-    int item_id_;
-    Item* item_;
-    //Save* save_;
-    bool exit_ = false;
-    int use_script_ = 1;
-
-private:
-    SubMapInfo* getSubMapRecordFromID(int submap_id);
-
-public:
     int getLeaveEvent(Role* role);
     [[nodiscard]] UiTask<void> callLeaveEvent(UiFlow& ui, Role* role);
     void forceExit();
@@ -73,7 +30,6 @@ public:
 
     bool isExiting() { return exit_; }
 
-public:
     //以下大部分参数为int，请注意游戏数据中使用的是int16_t，有降低效率的可能
     //void clear() {}
     [[nodiscard]] UiTask<void> oldTalk(UiFlow& ui, int talk_id, int head_id, int style);
@@ -147,7 +103,7 @@ public:
     void arrangeBag();
     void clearTalkBox();
 
-    void blank() {}
+    void blank() { }
 
     const std::string& getTalkContent(int talk_id)
     {
@@ -159,10 +115,6 @@ public:
         return talk_contents_[talk_id];
     }
 
-private:
-    int x50[0x10000];
-
-public:
     int e_GetValue(int bit, int t, int x)
     {
         int i = t & (1 << bit);
@@ -182,7 +134,6 @@ public:
     //某些指令需要绘图
     std::shared_ptr<DrawNode> event_node_;
 
-public:
     void print_e(const std::vector<int>& e, int i, int size)
     {
         auto v = std::vector<int>(e.begin() + i, e.begin() + i + size);
@@ -228,4 +179,44 @@ public:
     {
         co_await runner_impl(ui, f, c, e, i, std::make_index_sequence<arg_counter<F, C>::value>{ });
     }
+
+private:
+    Event();
+    virtual ~Event();
+
+    std::vector<int> offset, length;
+    std::vector<std::string> talk_contents_;
+    std::vector<std::vector<int>> kdef_;
+
+    std::unordered_map<std::string, int> talk_to_num_;
+
+    int leave_event_0_;
+    std::vector<int> leave_event_id_;
+
+    //两个对话，用于上面和下面，两个可以同时显示
+    //视需要可增加更多
+    std::shared_ptr<Widget> talk_box_;
+    std::shared_ptr<Talk> talk_box_up_, talk_box_down_;
+
+    //专用于显示确认和取消选项
+    std::shared_ptr<MenuText> menu2_;
+    //专用于显示一个文本框
+    std::shared_ptr<TextBox> text_box_;
+    int event_id_ = -1;
+
+    RandomDouble rand_;
+
+    SubScene* subscene_;
+    int submap_id_;
+    int x_, y_;
+    int event_index_;
+    int item_id_;
+    Item* item_;
+    //Save* save_;
+    bool exit_ = false;
+    int use_script_ = 1;
+
+    SubMapInfo* getSubMapRecordFromID(int submap_id);
+
+    int x50[0x10000];
 };

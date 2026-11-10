@@ -1,8 +1,8 @@
 #pragma once
-#include "UiFlow.h"
 #include "Head.h"
 #include "Menu.h"
 #include "UIItem.h"
+#include "UiFlow.h"
 
 class BattleScene;
 
@@ -62,9 +62,9 @@ class BattleMagicMenu : public MenuText
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     BattleMagicMenu() { setPosition(160, 200); }
-    virtual ~BattleMagicMenu() {}
+
+    virtual ~BattleMagicMenu() { }
 
     Role* role_ = nullptr;
     Magic* magic_ = nullptr;
@@ -73,6 +73,7 @@ public:
     Magic* getMagic() { return magic_; }
 
     virtual bool onConfirm() override;
+
     virtual bool onCancel() override
     {
         magic_ = nullptr;
@@ -86,9 +87,9 @@ class BattleEquipItemMenu : public MenuText
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     BattleEquipItemMenu() { setPosition(20, 20); }
-    virtual ~BattleEquipItemMenu() {}
+
+    virtual ~BattleEquipItemMenu() { }
 
     Role* role_ = nullptr;
     Item* item_ = nullptr;
@@ -97,6 +98,7 @@ public:
     Item* getItem() { return item_; }
 
     virtual bool onConfirm() override;
+
     virtual bool onCancel() override
     {
         item_ = nullptr;
@@ -110,20 +112,19 @@ class BattleItemMenu : public UIItem
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     BattleItemMenu();
-    virtual ~BattleItemMenu() {}
 
-private:
-    Role* role_ = nullptr;
+    virtual ~BattleItemMenu() { }
 
-public:
     void setRole(Role* r) { role_ = r; }
+
     Role* getRole() { return role_; }
 
     void addItem(Item* item, int count);
 
-
     std::vector<Item*> getAvaliableItems();
     static std::vector<Item*> getAvaliableItems(Role* role, int type);
+
+private:
+    Role* role_ = nullptr;
 };

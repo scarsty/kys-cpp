@@ -13,11 +13,12 @@ namespace KysChess::Battle::Test
 inline void appendRuntimeRecord(
     BattleRuntimeUnits& records,
     BattleRuntimeUnit unit,
-    BattleComboRuntimeFacts comboFacts = {})
+    BattleComboRuntimeFacts comboFacts = { })
 {
     auto record = makeRuntimeUnitSpawn(
         std::move(unit),
-        std::move(comboFacts)).makeRecord();
+        std::move(comboFacts))
+                      .makeRecord();
     records.append(std::move(record));
 }
 
@@ -63,4 +64,4 @@ inline void appendDeathBlastRule(
     store.append(binding, rule);
 }
 
-}  // namespace KysChess::Battle::Test
+}    // namespace KysChess::Battle::Test

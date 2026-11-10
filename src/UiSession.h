@@ -1,9 +1,9 @@
 #pragma once
 
-#include "UiLoop.h"
 #include "PointerInput.h"
-#include "UiWait.h"
 #include "UiActivationGate.h"
+#include "UiLoop.h"
+#include "UiWait.h"
 #include <asio/steady_timer.hpp>
 #include <memory>
 #include <vector>
@@ -43,8 +43,10 @@ public:
         ++state_->blocks;
         state_->armed = false;
     }
+
     UiInputBlock(UiInputBlock&&) noexcept = default;
     UiInputBlock(const UiInputBlock&) = delete;
+
     ~UiInputBlock()
     {
         if (!state_)
@@ -78,41 +80,42 @@ public:
     {
         auto state = state_;
         co_return co_await uiAwaitValue<T>([state, binding = output.binding()](auto pending)
-                                           {
-                                               assert(state->live && !state->waiting && !binding->accept);
-                                               state->waiting = true;
-                                               state->rearm = true;
-                                               state->presented = false;
-                                               state->armed = false;
-                                               state->acquiring = false;
-                                               state->cancelWait = [pending]
-                                               {
-                                                   pending->finish(asio::error::operation_aborted);
-                                               };
-                                               pending->disconnect = [state, binding]
-                                               {
-                                                   binding->accept = { };
-                                                   state->waiting = false;
-                                                   state->armed = false;
-                                                   state->cancelWait = { };
-                                               };
-                                               binding->accept = [state, pending](T value)
-                                               {
-                                                   if (!state->live || !state->active || !state->armed || state->blocks)
-                                                   {
-                                                       return false;
-                                                   }
-                                                   state->accepted();
-                                                   pending->finish({ }, std::move(value));
-                                                   return true;
-                                               };
-                                           });
+            {
+                assert(state->live && !state->waiting && !binding->accept);
+                state->waiting = true;
+                state->rearm = true;
+                state->presented = false;
+                state->armed = false;
+                state->acquiring = false;
+                state->cancelWait = [pending]
+                {
+                    pending->finish(asio::error::operation_aborted);
+                };
+                pending->disconnect = [state, binding]
+                {
+                    binding->accept = { };
+                    state->waiting = false;
+                    state->armed = false;
+                    state->cancelWait = { };
+                };
+                binding->accept = [state, pending](T value)
+                {
+                    if (!state->live || !state->active || !state->armed || state->blocks)
+                    {
+                        return false;
+                    }
+                    state->accepted();
+                    pending->finish({ }, std::move(value));
+                    return true;
+                };
+            });
     }
 
     [[nodiscard]] UiInputBlock blockInput()
     {
         return UiInputBlock(state_);
     }
+
     [[nodiscard]] UiTask<void> presented();
 
 private:
@@ -121,7 +124,7 @@ private:
     template <class Command>
     friend class BattleInbox;
     UiPresentation(UiSession& ui, Widget& view, bool draw, bool input,
-                   std::shared_ptr<Widget> owner = { }, bool system = false);
+        std::shared_ptr<Widget> owner = { }, bool system = false);
     UiSession& ui_;
     Widget* view_{ };
     std::shared_ptr<Widget> owner_;
@@ -163,7 +166,7 @@ public:
 
     UiSession();
     explicit UiSession(Driver driver,
-                       std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
+        std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
     ~UiSession();
     UiSession(const UiSession&) = delete;
     UiSession& operator=(const UiSession&) = delete;
@@ -184,20 +187,25 @@ public:
     [[nodiscard]] UiTask<void> frames(int count = 1, std::function<void()> overlay = { });
     [[nodiscard]] UiTask<void> delay(std::chrono::steady_clock::duration duration);
     void requestShutdown();
+
     void requestClose()
     {
         systemRequests_.publish({ gameNavigation_ });
     }
+
     bool ownsInput(const Widget& view) const;
     Widget* inputOwner() const;
+
     void resetPrimaryPointer()
     {
         driver_.resetPrimaryPointer();
     }
+
     void toggleFullscreen()
     {
         driver_.toggleFullscreen();
     }
+
     void drawScrim()
     {
         driver_.drawScrim();
@@ -215,17 +223,21 @@ private:
     Driver driver_;
     UiLoop loop_;
     std::vector<UiPresentation*> presentations_;
+
     struct Overlay
     {
         Widget* owner{ };
         std::function<void()> draw;
     };
+
     std::vector<Overlay> overlays_;
     std::weak_ptr<NavigationScope> gameNavigation_;
+
     struct SystemRequest
     {
         std::weak_ptr<NavigationScope> game;
     };
+
     UiOutput<SystemRequest> systemRequests_;
     bool shutdown_{ };
     UiActivationGate activationGate_;
@@ -233,6 +245,7 @@ private:
     std::optional<SDL_Rect> textInputArea_;
     bool windowInteractive_ = true;
     void updateTextInput();
+
     struct ServiceCompletion
     {
         bool done{ };
@@ -258,24 +271,24 @@ private:
         asio::cancellation_signal serviceCancellation;
         auto service = std::make_shared<ServiceCompletion>();
         asio::co_spawn(executor, serveSystemRequests(),
-                       asio::bind_cancellation_slot(serviceCancellation.slot(),
-                                                    [this, service](std::exception_ptr error)
-                                                    {
-                                                        if (!service->stopping)
-                                                        {
-                                                            service->error = error;
-                                                        }
-                                                        service->done = true;
-                                                        service->closed.publish(true);
-                                                        if (!service->stopping)
-                                                        {
-                                                            if (!service->error)
-                                                            {
-                                                                service->error = std::make_exception_ptr(std::logic_error("System service exited"));
-                                                            }
-                                                            requestShutdown();
-                                                        }
-                                                    }));
+            asio::bind_cancellation_slot(serviceCancellation.slot(),
+                [this, service](std::exception_ptr error)
+                {
+                    if (!service->stopping)
+                    {
+                        service->error = error;
+                    }
+                    service->done = true;
+                    service->closed.publish(true);
+                    if (!service->stopping)
+                    {
+                        if (!service->error)
+                        {
+                            service->error = std::make_exception_ptr(std::logic_error("System service exited"));
+                        }
+                        requestShutdown();
+                    }
+                }));
         std::exception_ptr error;
         std::optional<std::conditional_t<std::is_void_v<T>, bool, T>> result;
         try

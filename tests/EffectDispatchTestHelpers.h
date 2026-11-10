@@ -11,7 +11,7 @@ namespace KysChess::Battle::Test
 struct StatusBehaviorFixture
 {
     ActiveStatusBehaviorView view;
-    const BattleStatusEffectState* effects{};
+    const BattleStatusEffectState* effects{ };
 };
 
 inline StatusBehaviorFixture statusBehaviorFixture(
@@ -45,15 +45,25 @@ inline BattleRuntimeState dispatchRuntimeFixture(
     for (const auto& fixture : behaviors)
     {
         auto& effects = state.units.require(fixture.view.holderUnitId).status.effects;
-        if (fixture.effects) effects = *fixture.effects;
+        if (fixture.effects)
+        {
+            effects = *fixture.effects;
+        }
     }
     for (const auto& fixture : behaviors)
     {
         const auto& view = fixture.view;
-        if (fixture.effects) continue;
+        if (fixture.effects)
+        {
+            continue;
+        }
         auto& effects = state.units.require(view.holderUnitId).status.effects;
         if (std::ranges::find(effects.statuses, view.appliedSequence,
-                &BattleStatusContribution::appliedSequence) != effects.statuses.end()) continue;
+                &BattleStatusContribution::appliedSequence)
+            != effects.statuses.end())
+        {
+            continue;
+        }
         EffectCommandMetadata producer{
             .binding = view.binding,
             .ruleId = view.producerRuleId,
@@ -90,7 +100,10 @@ inline BattleEffectDispatchResult dispatchMergedFixture(
     state.effectRules = store;
     BattleEffectDispatchPrediction prediction(state);
     std::vector<ActiveStatusBehaviorView> views;
-    for (const auto& fixture : fixtures) views.push_back(fixture.view);
+    for (const auto& fixture : fixtures)
+    {
+        views.push_back(fixture.view);
+    }
     return BattleEffectSystem().dispatchMerged(
         store, event, random, views, filter, includeAllFrameOwners, &prediction.hooks());
 }
@@ -104,4 +117,4 @@ inline BattleEffectDispatchResult dispatchStatusFixture(
     return dispatchMergedFixture(store, event, random, fixtures, filter);
 }
 
-}  // namespace KysChess::Battle::Test
+}    // namespace KysChess::Battle::Test

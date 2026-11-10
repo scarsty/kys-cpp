@@ -25,7 +25,7 @@ class ExternalJsonFileTransfer
 public:
     [[nodiscard]] static UiTask<ExternalJsonTransferResult> importJson(UiFlow& ui, std::string_view title);
     [[nodiscard]] static UiTask<ExternalJsonTransferResult> exportJson(UiFlow& ui,
-                                                                       std::string_view title,
-                                                                       std::string_view suggestedFilename,
-                                                                       std::string_view text);
+        std::string_view title,
+        std::string_view suggestedFilename,
+        std::string_view text);
 };

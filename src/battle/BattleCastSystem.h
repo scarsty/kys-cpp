@@ -31,8 +31,8 @@ struct BattleCastUnitState
     int speed = 0;
     int cooldownReductionPct = 0;
     int operationCount = 0;
-    double meleeAttackReach{};
-    double dashAttackReach{};
+    double meleeAttackReach{ };
+    double dashAttackReach{ };
     bool hasEquippedSkill = false;
     bool movementDashActive = false;
     bool dashAttackEnabled = false;
@@ -59,54 +59,54 @@ struct BattleCastSkillState
     int meleeSplashCount = 0;
     int extraProjectileCount = 0;
     bool strengthenedMelee = false;
-    double reach{};
+    double reach{ };
     double blinkReach = 0.0;
     bool forceRanged = false;
     bool rangedStyle = false;
 };
 
 int advanceOperationCountAfterCommittedCast(int operationCount,
-                                            bool ultimate,
-                                            BattleOperationType operationType,
-                                            int strengthenedMeleeOperationCountThreshold);
+    bool ultimate,
+    BattleOperationType operationType,
+    int strengthenedMeleeOperationCountThreshold);
 
 struct BattleCastGeometry
 {
-    double meleeAttackEffectOffset{};
-    double projectileSpeed{};
-    double projectileSpawnOffset{};
-    double projectileBaseTravel{};
-    double projectileTravelPerSelectDistance{};
-    double meleeSplashProjectileSpeed{};
-    double dashHitPositionSpacing{};
-    double dashVelocityMagnitude{};
-    int dashHitFrameStep{};
+    double meleeAttackEffectOffset{ };
+    double projectileSpeed{ };
+    double projectileSpawnOffset{ };
+    double projectileBaseTravel{ };
+    double projectileTravelPerSelectDistance{ };
+    double meleeSplashProjectileSpeed{ };
+    double dashHitPositionSpacing{ };
+    double dashVelocityMagnitude{ };
+    int dashHitFrameStep{ };
 };
 
 double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance);
 
 struct BattleCastConfig
 {
-    std::array<int, 4> castFrames{};
-    std::array<int, 4> baseCooldownFrames{};
-    std::array<int, 4> minimumCooldownFrames{};
-    std::array<int, 4> cooldownActPropertyDivisors{};
-    std::array<int, 4> recoveryFrames{};
-    int maxCooldownSpeed{};
-    int maximumSpeedCooldownReductionPct{};
-    int minimumCooldownAfterCastPadding{};
-    int normalCastMpDelta{};
-    double minimumFacingNorm{};
-    int meleeHitTotalFrame{};
-    int strengthenedMeleeTotalFrame{};
-    double strengthenedMeleeSelectDistanceDivisor{};
-    int strengthenedMeleeStrengthPct{};
-    int meleeSplashTotalFrame{};
-    int meleeSplashInitialFrame{};
-    int meleeSplashStrengthPct{};
-    int trackingProjectileTotalFrame{};
-    int dashHitTotalFrame{};
-    int strengthenedMeleeOperationCountThreshold{};
+    std::array<int, 4> castFrames{ };
+    std::array<int, 4> baseCooldownFrames{ };
+    std::array<int, 4> minimumCooldownFrames{ };
+    std::array<int, 4> cooldownActPropertyDivisors{ };
+    std::array<int, 4> recoveryFrames{ };
+    int maxCooldownSpeed{ };
+    int maximumSpeedCooldownReductionPct{ };
+    int minimumCooldownAfterCastPadding{ };
+    int normalCastMpDelta{ };
+    double minimumFacingNorm{ };
+    int meleeHitTotalFrame{ };
+    int strengthenedMeleeTotalFrame{ };
+    double strengthenedMeleeSelectDistanceDivisor{ };
+    int strengthenedMeleeStrengthPct{ };
+    int meleeSplashTotalFrame{ };
+    int meleeSplashInitialFrame{ };
+    int meleeSplashStrengthPct{ };
+    int trackingProjectileTotalFrame{ };
+    int dashHitTotalFrame{ };
+    int strengthenedMeleeOperationCountThreshold{ };
 };
 
 struct BattleCastProjectileTarget
@@ -118,8 +118,7 @@ struct BattleCastProjectileTarget
 struct BattleCastInput
 {
     explicit BattleCastInput(
-        std::pmr::memory_resource* memoryResource = std::pmr::get_default_resource())
-        : projectileSpreadTargets(memoryResource)
+        std::pmr::memory_resource* memoryResource = std::pmr::get_default_resource()) : projectileSpreadTargets(memoryResource)
     {
     }
 
@@ -130,7 +129,7 @@ struct BattleCastInput
     BattleCastSkillState ultimateSkill;
     int targetUnitId = -1;
     Pointf targetPosition;
-    double targetDistance{};
+    double targetDistance{ };
     std::pmr::vector<BattleCastProjectileTarget> projectileSpreadTargets;
 };
 
@@ -206,11 +205,11 @@ struct BattleBlinkGeometryInput
 
 struct BattleBlinkTeleportDelta
 {
-    int unitId{};
-    int targetUnitId{};
-    bool selectedWeakest{};
-    int gridX{};
-    int gridY{};
+    int unitId{ };
+    int targetUnitId{ };
+    bool selectedWeakest{ };
+    int gridX{ };
+    int gridY{ };
     Pointf position;
     Pointf facing;
 };
@@ -224,7 +223,7 @@ struct BattleActionCommitInput
     int blinkRandomRoll = 0;
     int blinkCellRandomRoll = 0;
     CastMobilityPolicy mobility = CastMobilityPolicy::Preserve;
-    bool blinkUseWeakestTarget{};
+    bool blinkUseWeakestTarget{ };
     double blinkReach = 0.0;
     double blinkWeakTargetDefWeight = 0.0;
     BattleBlinkGeometryInput blinkGeometry;
@@ -236,10 +235,10 @@ struct BattleActionCommitInput
 
 struct BattleActionCommitResult
 {
-    int operationCount{};
+    int operationCount{ };
     std::vector<BattleAttackSpawnRequest> attackSpawnRequests;
     std::vector<BattleBlinkTeleportDelta> blinkTeleports;
-    bool advanceBlinkTargetMode{};
+    bool advanceBlinkTargetMode{ };
     std::vector<BattleLogEvent> logEvents;
     std::vector<BattleVisualEvent> visualEvents;
 };
@@ -250,23 +249,23 @@ public:
     BattleCastResult plan(const BattleCastInput& input) const;
     BattleCastResult commitSelectedCast(const BattleCastInput& input, bool ultimate, BattleOperationType operationType) const;
     BattleCastResult commitSelectedCast(const BattleCastInput& input,
-                                        const BattleCastSkillState& selectedSkill,
-                                        bool ultimate,
-                                        BattleOperationType operationType) const;
+        const BattleCastSkillState& selectedSkill,
+        bool ultimate,
+        BattleOperationType operationType) const;
 
 private:
     const BattleCastSkillState& selectSkill(const BattleCastInput& input, bool& ultimate) const;
     BattleCastBlockReason blockedReason(const BattleCastInput& input) const;
     void appendCommittedCastOutput(BattleCastResult& result,
-                                   const BattleCastInput& input,
-                                   const BattleCastSkillState& selectedSkill) const;
+        const BattleCastInput& input,
+        const BattleCastSkillState& selectedSkill) const;
 };
 
 class BattleActionCommitSystem
 {
 public:
     BattleActionCommitResult commit(const BattleActionCommitInput& input,
-                                    const BattleRuntimeUnits& units) const;
+        const BattleRuntimeUnits& units) const;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

@@ -101,7 +101,7 @@ struct McpCallToolResultDto
 
 struct McpJsonRpcErrorDto
 {
-    int code{};
+    int code{ };
     std::string message;
 };
 
@@ -116,7 +116,7 @@ struct McpResponseDto
 struct NativeDiagnosticsDto
 {
     std::string runtime = "native";
-    bool active_session{};
+    bool active_session{ };
     std::string autosave_file;
     std::optional<std::string> autosave_error;
 };
@@ -146,7 +146,12 @@ struct ActionsParams
     std::vector<glz::raw_json> actions;
     std::string detail = "summary";
 };
-struct PlanParams { std::vector<int> role_ids; };
+
+struct PlanParams
+{
+    std::vector<int> role_ids;
+};
+
 struct CatalogParams
 {
     std::vector<int> role_ids;
@@ -155,8 +160,17 @@ struct CatalogParams
     std::string detail = "compact";
 };
 
-struct ObserveParams { std::string detail = "compact"; };
-struct InspectPreparedBattleParams { std::string detail = "summary"; bool include_board{}; };
+struct ObserveParams
+{
+    std::string detail = "compact";
+};
+
+struct InspectPreparedBattleParams
+{
+    std::string detail = "summary";
+    bool include_board{ };
+};
+
 struct InspectLastBattleParams
 {
     std::string detail = "summary";
@@ -165,14 +179,49 @@ struct InspectLastBattleParams
     std::vector<std::string> effect_types;
     std::optional<std::vector<std::string>> metrics;
 };
-struct RoleParams { int role_id = -1; std::string detail = "compact"; };
-struct ComboParams { std::string combo_name; std::string detail = "summary"; };
-struct EquipmentParams { int item_id = -1; };
-struct ChallengeParams { std::string challenge_name; };
-struct ShopSlotParams { int slot = -1; };
-struct ChessInstanceParams { int chess_instance_id = -1; };
-struct ShopOddsParams { std::optional<int> level; };
-struct LegalActionsParams { std::optional<std::string> action_type; };
+
+struct RoleParams
+{
+    int role_id = -1;
+    std::string detail = "compact";
+};
+
+struct ComboParams
+{
+    std::string combo_name;
+    std::string detail = "summary";
+};
+
+struct EquipmentParams
+{
+    int item_id = -1;
+};
+
+struct ChallengeParams
+{
+    std::string challenge_name;
+};
+
+struct ShopSlotParams
+{
+    int slot = -1;
+};
+
+struct ChessInstanceParams
+{
+    int chess_instance_id = -1;
+};
+
+struct ShopOddsParams
+{
+    std::optional<int> level;
+};
+
+struct LegalActionsParams
+{
+    std::optional<std::string> action_type;
+};
+
 struct BattleEventsParams
 {
     struct FrameRange
@@ -180,7 +229,8 @@ struct BattleEventsParams
         std::optional<int> start;
         std::optional<int> end;
     };
-    int cursor{};
+
+    int cursor{ };
     int limit = 50;
     std::vector<int> unit_ids;
     std::vector<std::string> effect_types;
@@ -193,83 +243,121 @@ struct VerifyParams
     std::string replay_jsonl;
 };
 
-struct SlotParams { std::string slot; };
-struct SaveParams { std::string slot; std::string label; };
-struct ImportSaveParams { std::string slot; ChessSessionCheckpointData checkpoint; };
-struct SaveFileParams { std::string slot; std::string path; };
+struct SlotParams
+{
+    std::string slot;
+};
+
+struct SaveParams
+{
+    std::string slot;
+    std::string label;
+};
+
+struct ImportSaveParams
+{
+    std::string slot;
+    ChessSessionCheckpointData checkpoint;
+};
+
+struct SaveFileParams
+{
+    std::string slot;
+    std::string path;
+};
 
 struct RoleStatsDto
 {
-    int max_hp{};
-    int max_mp{};
-    int attack{};
-    int defence{};
-    int speed{};
-    int fist{};
-    int sword{};
-    int knife{};
-    int unusual{};
-    int hidden_weapon{};
+    int max_hp{ };
+    int max_mp{ };
+    int attack{ };
+    int defence{ };
+    int speed{ };
+    int fist{ };
+    int sword{ };
+    int knife{ };
+    int unusual{ };
+    int hidden_weapon{ };
 };
+
 struct EffectDescriptionRowDto
 {
     std::string kind;
     std::string text;
-    int indent{};
+    int indent{ };
     std::string break_before;
 };
+
 struct EffectDescriptionBlockDto
 {
     std::vector<EffectDescriptionRowDto> rows;
 };
+
 struct EffectDescriptionSectionDto
 {
     std::optional<std::string> heading;
     std::vector<EffectDescriptionBlockDto> blocks;
 };
+
 struct EffectDescriptionDto
 {
     std::vector<EffectDescriptionSectionDto> sections;
 };
+
 struct AbilityDto
 {
-    struct StarPower { int star{}; int power{}; };
-    int magic_id{};
+    struct StarPower
+    {
+        int star{ };
+        int power{ };
+    };
+
+    int magic_id{ };
     std::string name;
     std::optional<int> power;
     std::optional<std::vector<StarPower>> power_by_star;
-    int mp_cost{};
+    int mp_cost{ };
     std::string shape;
-    int select_distance{};
+    int select_distance{ };
     std::optional<int> area_radius;
     std::optional<std::string> geometry;
     std::optional<EffectDescriptionDto> effects;
     std::optional<std::string> effect_note;
 };
+
 struct RoleDto
 {
-    int role_id{};
+    int role_id{ };
     std::string name;
-    int cost{};
+    int cost{ };
     RoleStatsDto base_stats;
     std::vector<AbilityDto> abilities;
     std::vector<std::string> combos;
 };
-struct ShopSlotDto { int slot{}; int role_id = -1; std::string name; int cost{}; };
+
+struct ShopSlotDto
+{
+    int slot{ };
+    int role_id = -1;
+    std::string name;
+    int cost{ };
+};
+
 struct PieceDto
 {
-    int instance_id{};
-    int role_id{};
+    int instance_id{ };
+    int role_id{ };
     std::string name;
-    int star{};
-    bool deployed{};
-    int fights_won{};
-    bool late_bloomer_chosen{};
+    int star{ };
+    bool deployed{ };
+    int fights_won{ };
+    bool late_bloomer_chosen{ };
     std::optional<int> luck_stacks;
     std::optional<int> luck_chance_percent;
     std::optional<RoleStatsDto> current_stats;
     std::optional<std::string> current_stats_note;
 };
+
 struct EquipmentInfoDto
 {
     struct CharacterBonus
@@ -278,40 +366,54 @@ struct EquipmentInfoDto
         std::optional<EffectDescriptionDto> effects;
         std::optional<std::vector<std::string>> counts_as_combos;
     };
+
     int item_id = -1;
     std::string name;
-    int tier{};
+    int tier{ };
     std::string type;
     std::optional<EffectDescriptionDto> special_effects;
     std::optional<std::vector<std::string>> counts_as_combos;
     std::optional<std::vector<CharacterBonus>> character_bonuses;
 };
+
 struct EquipmentDto
 {
-    int instance_id{};
+    int instance_id{ };
     EquipmentInfoDto equipment;
     int assigned_chess_instance_id = -1;
 };
-struct NamedIdDto { int id{}; std::string name; };
+
+struct NamedIdDto
+{
+    int id{ };
+    std::string name;
+};
+
 struct PreparedUnitDto
 {
-    int unit_id{};
+    int unit_id{ };
     std::optional<int> chess_instance_id;
     std::optional<int> role_id;
     std::string name;
     std::string team;
-    int star{};
+    int star{ };
     std::optional<std::string> weapon;
     std::optional<std::string> armor;
-    int x{};
-    int y{};
+    int x{ };
+    int y{ };
     std::optional<RoleStatsDto> preview_stats;
     std::optional<RoleStatsDto> stat_delta;
     std::optional<std::string> stats_note;
     std::optional<std::vector<AbilityDto>> abilities;
 };
-struct MapDto { int map_id{}; std::string name; };
+
+struct MapDto
+{
+    int map_id{ };
+    std::string name;
+};
 struct ComboDto;
+
 struct PreparedBattleDto
 {
     std::optional<std::string> battle_id;
@@ -326,12 +428,14 @@ struct PreparedBattleDto
     std::optional<std::vector<ComboDto>> enemy_synergies;
     std::optional<std::uint32_t> battle_seed;
 };
+
 struct SkillDamageDto
 {
     int skill_id = -1;
     std::string name;
-    int damage{};
+    int damage{ };
 };
+
 struct BattleSurvivorDto
 {
     int unit_id = -1;
@@ -339,10 +443,11 @@ struct BattleSurvivorDto
     int role_id = -1;
     std::string name;
     std::string team;
-    int hp{};
-    int mp{};
-    bool summoned{};
+    int hp{ };
+    int mp{ };
+    bool summoned{ };
 };
+
 struct BattleUnitStatsDto
 {
     struct DamageBreakdown
@@ -354,14 +459,15 @@ struct BattleUnitStatsDto
         std::optional<int> equipment;
         std::optional<int> other;
     };
+
     int unit_id = -1;
     int role_id = -1;
     std::string name;
     std::string team;
-    int star{};
-    int damage_dealt{};
-    int damage_taken{};
-    int kills{};
+    int star{ };
+    int damage_dealt{ };
+    int damage_taken{ };
+    int kills{ };
     std::optional<int> healing_done;
     std::optional<int> magic_points_restored;
     std::optional<int> magic_points_drained;
@@ -397,11 +503,12 @@ struct BattleUnitStatsDto
     std::optional<std::vector<SkillDamageDto>> skill_damage;
     std::optional<std::vector<SkillDamageDto>> non_skill_damage_sources;
 };
+
 struct BattleEffectActivationDto
 {
     std::string type;
     std::optional<std::string> description;
-    int frame{};
+    int frame{ };
     std::optional<int> source_unit_id;
     std::optional<std::string> source_name;
     std::optional<std::string> source_team;
@@ -427,6 +534,7 @@ struct BattleEffectActivationDto
     std::optional<int> opposing_value_after;
     std::optional<int> stack_count;
 };
+
 struct BattleImportantEffectDto
 {
     std::string type;
@@ -443,26 +551,29 @@ struct BattleImportantEffectDto
     std::optional<int> defence_delta;
     std::string description;
 };
+
 struct BattleKeyEventDto
 {
-    int frame{};
+    int frame{ };
     std::string description;
 };
+
 struct BattleDeathDto
 {
-    int frame{};
-    int unit_id{};
+    int frame{ };
+    int unit_id{ };
     std::string name;
     std::string team;
-    int killer_unit_id{};
+    int killer_unit_id{ };
 };
+
 struct BattleResultDto
 {
     std::string detail;
     std::optional<PreparedBattleDto> initial_board;
     std::string outcome;
     std::string outcome_description;
-    int end_frame{};
+    int end_frame{ };
     std::optional<std::vector<BattleSurvivorDto>> survivors;
     std::optional<std::vector<glz::raw_json>> unit_stats;
     std::optional<std::vector<BattleDeathDto>> death_order;
@@ -472,142 +583,164 @@ struct BattleResultDto
     std::string summary;
     std::string digest;
 };
+
 struct BattleEventPageDto
 {
     std::string detail;
-    int cursor{};
-    int returned_count{};
-    int total_matching_count{};
+    int cursor{ };
+    int returned_count{ };
+    int total_matching_count{ };
     std::optional<int> next_cursor;
     std::vector<BattleEffectActivationDto> events;
     std::string digest;
 };
+
 struct RewardOptionDto
 {
     std::string id;
     std::string kind;
     std::string label;
     std::string description;
-    int gold_cost{};
+    int gold_cost{ };
     int role_id = -1;
     int chess_instance_id = -1;
     std::optional<EquipmentInfoDto> equipment;
 };
+
 struct ChallengeEnemyDto
 {
-    int role_id{};
+    int role_id{ };
     std::string name;
-    int star{};
+    int star{ };
     std::optional<EquipmentInfoDto> weapon;
     std::optional<EquipmentInfoDto> armor;
 };
+
 struct ChallengeRewardDto
 {
     std::string description;
 };
+
 struct ChallengeDto
 {
     std::string name;
     std::string description;
-    int enemy_count{};
+    int enemy_count{ };
     std::vector<ChallengeEnemyDto> enemies;
     std::vector<ChallengeRewardDto> rewards;
 };
+
 struct ShopTierOddsDto
 {
-    int tier{};
-    int configured_weight{};
-    double probability{};
-    int available_role_count{};
+    int tier{ };
+    int configured_weight{ };
+    double probability{ };
+    int available_role_count{ };
     std::vector<NamedIdDto> available_roles;
 };
+
 struct ShopOddsDto
 {
-    int level{};
-    int total_effective_weight{};
+    int level{ };
+    int total_effective_weight{ };
     std::vector<ShopTierOddsDto> tiers;
     std::string pool_note;
 };
+
 struct ShopTierOddsSummaryDto
 {
-    int tier{};
-    double probability{};
-    int available_role_count{};
+    int tier{ };
+    double probability{ };
+    int available_role_count{ };
 };
+
 struct ShopOddsSummaryDto
 {
-    int level{};
+    int level{ };
     std::vector<ShopTierOddsSummaryDto> tiers;
 };
+
 struct ShopPurchaseSynergyDto
 {
     std::string name;
-    int current{};
-    int after_purchase{};
+    int current{ };
+    int after_purchase{ };
 };
+
 struct ShopSlotInspectionDto
 {
-    struct CopiesByStar { int star{}; int count{}; };
-    int slot{};
-    bool occupied{};
+    struct CopiesByStar
+    {
+        int star{ };
+        int count{ };
+    };
+
+    int slot{ };
+    bool occupied{ };
     int role_id = -1;
     std::string name;
-    int cost{};
-    int shop_tier{};
-    int owned_copies{};
+    int cost{ };
+    int shop_tier{ };
+    int owned_copies{ };
     std::vector<CopiesByStar> copies_by_star;
-    bool purchase_legal{};
+    bool purchase_legal{ };
     std::string purchase_error;
-    int gold_cost{};
-    int projected_gold_after{};
+    int gold_cost{ };
+    int projected_gold_after{ };
     std::string purchase_result;
     std::vector<ShopPurchaseSynergyDto> synergies;
-    double level_tier_probability{};
+    double level_tier_probability{ };
 };
+
 struct ShopInspectionDto
 {
-    int money{};
-    int level{};
+    int money{ };
+    int level{ };
     std::vector<ShopSlotInspectionDto> slots;
     ShopOddsSummaryDto odds;
 };
+
 struct ChessInstanceInspectionDto
 {
     PieceDto chess;
-    int one_star_equivalent_copies{};
-    int same_star_copies{};
-    int copies_required_for_next_star{};
+    int one_star_equivalent_copies{ };
+    int same_star_copies{ };
+    int copies_required_for_next_star{ };
     std::vector<EquipmentDto> equipment;
     std::vector<ComboDto> synergy_contributions;
 };
+
 struct BanInspectionDto
 {
     struct TierGroup
     {
-        int cost{};
+        int cost{ };
         std::vector<NamedIdDto> roles;
     };
-    int current_ban_count{};
-    int maximum_ban_count{};
-    int remaining_ban_capacity{};
+
+    int current_ban_count{ };
+    int maximum_ban_count{ };
+    int remaining_ban_capacity{ };
     std::vector<TierGroup> current_bans_by_cost;
     std::vector<TierGroup> eligible_bans_by_cost;
     std::string effect_timing;
     std::string forced_phase_note;
 };
+
 struct PendingRewardDto
 {
     struct OptionGroup
     {
         std::string label;
-        int count{};
+        int count{ };
     };
+
     std::string id;
     std::string kind;
-    int option_count{};
+    int option_count{ };
     std::optional<std::string> option_count_description;
     std::optional<std::vector<RewardOptionDto>> options;
-    int additional_option_cost{};
+    int additional_option_cost{ };
     std::vector<int> eligible_tiers;
     std::vector<OptionGroup> option_groups;
     std::optional<int> maximum_selections;
@@ -617,46 +750,51 @@ struct PendingRewardDto
     std::optional<bool> selection_optional;
     std::optional<std::string> decision_requirement;
 };
+
 struct ComboThresholdDto
 {
-    int required_count{};
+    int required_count{ };
     std::string name;
     EffectDescriptionDto effects;
-    bool active{};
+    bool active{ };
 };
+
 struct ComboContributionDto
 {
-    int role_id{};
+    int role_id{ };
     std::string role_name;
     std::vector<int> unit_ids;
-    int counted_star{};
-    int physical_points{};
-    int star_bonus_points{};
-    int effective_points{};
-    bool natural_member{};
+    int counted_star{ };
+    int physical_points{ };
+    int star_bonus_points{ };
+    int effective_points{ };
+    bool natural_member{ };
     std::vector<NamedIdDto> equipment_sources;
     std::string explanation;
 };
+
 struct ComboDto
 {
     struct NextThreshold
     {
-        int required_count{};
+        int required_count{ };
         std::string name;
         EffectDescriptionDto effects;
-        int missing_count{};
+        int missing_count{ };
     };
+
     struct ContributionSource
     {
-        int role_id{};
+        int role_id{ };
         std::string role_name;
-        int effective_points{};
-        bool natural_member{};
+        int effective_points{ };
+        bool natural_member{ };
         std::vector<NamedIdDto> equipment_sources;
     };
+
     std::string name;
-    int physical_count{};
-    int effective_count{};
+    int physical_count{ };
+    int effective_count{ };
     std::optional<int> active_threshold;
     std::optional<int> next_required_count;
     std::optional<int> count_to_next_threshold;
@@ -668,6 +806,7 @@ struct ComboDto
     std::optional<std::vector<ComboContributionDto>> contributions;
     std::optional<std::string> count_explanation;
 };
+
 struct ObservationDto
 {
     std::string talent;
@@ -675,12 +814,12 @@ struct ObservationDto
     std::optional<NamedIdDto> talent_synergy;
     std::optional<std::string> talent_description;
     std::string content_fingerprint;
-    bool talent_has_legendary_shop{};
-    bool legendary_shop_unlocked{};
+    bool talent_has_legendary_shop{ };
+    bool legendary_shop_unlocked{ };
     std::vector<int> shop_guarantees;
-    bool late_bloomer_selection_used{};
-    int evolution_wins{};
-    int remaining_victory_battles{};
+    bool late_bloomer_selection_used{ };
+    int evolution_wins{ };
+    int remaining_victory_battles{ };
     std::string late_bloomer_reminder;
     std::optional<BalanceConfig::PlayerEquipmentReward> next_basic_equipment_reward;
     std::optional<BalanceConfig::PlayerEquipmentReward> next_talent_equipment_reward;
@@ -688,32 +827,32 @@ struct ObservationDto
     std::string phase;
     std::optional<std::string> difficulty;
     std::optional<bool> position_swap_enabled;
-    int money{};
+    int money{ };
     std::optional<int> interest_gold;
     std::optional<int> next_interest_threshold;
     std::optional<int> maximum_interest_gold;
-    int total_campaign_rounds{};
+    int total_campaign_rounds{ };
     std::optional<int> boss_interval;
     std::optional<bool> forced_bans_enabled;
     std::optional<int> projected_base_victory_gold;
     std::optional<int> projected_victory_income;
     std::optional<bool> projected_victory_income_excludes_conditional_bonuses;
-    int experience{};
-    int experience_for_next_level{};
-    int level{};
-    int maximum_deployment{};
-    int base_deployment{};
-    int deployment_bonus{};
-    int deployed_count{};
-    int deployment_overflow{};
+    int experience{ };
+    int experience_for_next_level{ };
+    int level{ };
+    int maximum_deployment{ };
+    int base_deployment{ };
+    int deployment_bonus{ };
+    int deployed_count{ };
+    int deployment_overflow{ };
     std::vector<std::string> deployment_bonus_sources;
     std::string deployment_readiness_reason;
     std::optional<int> current_ban_count;
     std::optional<int> maximum_ban_count;
     std::optional<int> remaining_ban_capacity;
     std::optional<std::string> ban_effect_timing;
-    int fight{};
-    bool campaign_complete{};
+    int fight{ };
+    bool campaign_complete{ };
     std::optional<bool> shop_locked;
     std::optional<bool> free_shop_refresh_available;
     std::optional<int> free_shop_refresh_granted_fight;
@@ -742,9 +881,9 @@ struct LegalActionDto
 {
     struct EconomicPreview
     {
-        int current_gold{};
-        int gold_cost{};
-        int projected_gold_after{};
+        int current_gold{ };
+        int gold_cost{ };
+        int projected_gold_after{ };
         std::optional<int> experience_gained;
         std::optional<int> projected_experience_after;
         std::optional<int> projected_level_after;
@@ -752,12 +891,14 @@ struct LegalActionDto
         std::optional<bool> consumes_free_shop_refresh;
         std::string result;
     };
+
     std::string type;
     std::string description;
     glz::raw_json action_schema = "{}";
     glz::raw_json example = "{}";
     std::optional<std::string> example_note;
     std::optional<EconomicPreview> economic_preview;
+
     struct Candidate
     {
         std::optional<int> id;
@@ -771,27 +912,29 @@ struct LegalActionDto
         std::optional<int> gold_gain;
         std::optional<int> projected_gold_after;
     };
+
     struct FieldCandidates
     {
         std::string field;
-        bool multiple{};
+        bool multiple{ };
         std::vector<Candidate> candidates;
     };
+
     std::vector<FieldCandidates> candidates_by_field;
-    int minimum_selection{};
-    int maximum_selection{};
+    int minimum_selection{ };
+    int maximum_selection{ };
 };
 
 struct SaveSlotDto
 {
     std::string slot;
-    std::uint64_t revision{};
+    std::uint64_t revision{ };
     std::string label;
-    int fight{};
-    int level{};
-    int money{};
-    int roster_count{};
-    std::uint64_t replay_sequence{};
+    int fight{ };
+    int level{ };
+    int money{ };
+    int roster_count{ };
+    std::uint64_t replay_sequence{ };
     std::string state_hash;
     std::string talent;
 };
@@ -833,37 +976,39 @@ struct SemanticEventDto
 
 struct ActionResultDto
 {
-    bool accepted{};
+    bool accepted{ };
     std::string error_code;
     std::string description;
     std::vector<SemanticEventDto> events;
     ObservationDto next_observation;
     std::optional<BattleResultDto> battle;
-    std::uint64_t replay_sequence{};
+    std::uint64_t replay_sequence{ };
     std::optional<std::string> evidence_hash;
 };
 
 struct RoleUpgradeDto;
+
 struct SummaryActionChangesDto
 {
     struct Merge
     {
-        int role_id{};
+        int role_id{ };
         std::string role_name;
-        int new_instance_id{};
-        int result_star{};
+        int new_instance_id{ };
+        int result_star{ };
     };
+
     std::optional<int> money;
     std::optional<int> experience;
     std::optional<int> level;
     std::optional<int> fight;
-    bool shop_changed{};
-    bool roster_changed{};
-    bool deployment_changed{};
-    bool equipment_changed{};
-    bool bans_changed{};
-    bool reward_changed{};
-    bool prepared_battle_changed{};
+    bool shop_changed{ };
+    bool roster_changed{ };
+    bool deployment_changed{ };
+    bool equipment_changed{ };
+    bool bans_changed{ };
+    bool reward_changed{ };
+    bool prepared_battle_changed{ };
     std::vector<Merge> merged_units;
     std::optional<std::vector<ShopSlotDto>> shop;
     std::optional<std::vector<PieceDto>> roster_upserts;
@@ -881,23 +1026,23 @@ struct SummaryBattleDto
 {
     std::string outcome;
     std::string outcome_description;
-    int end_frame{};
+    int end_frame{ };
 };
 
 struct SummaryActionResultDto
 {
-    bool accepted{};
+    bool accepted{ };
     std::string error_code;
     std::string description;
     std::vector<std::string> events;
     SummaryActionChangesDto changes;
     std::string phase;
-    int money{};
-    int experience{};
-    int level{};
-    int fight{};
-    bool shop_locked{};
-    bool free_shop_refresh_available{};
+    int money{ };
+    int experience{ };
+    int level{ };
+    int fight{ };
+    bool shop_locked{ };
+    bool free_shop_refresh_available{ };
     std::vector<std::string> legal_action_types;
     std::string state_hash;
     std::optional<SummaryBattleDto> battle;
@@ -905,18 +1050,19 @@ struct SummaryActionResultDto
 
 struct BatchActionStatusDto
 {
-    int index{};
+    int index{ };
     std::string type;
-    bool accepted{};
+    bool accepted{ };
     std::optional<std::string> error_code;
     std::string description;
 };
+
 struct BatchActionResultDto
 {
-    int requested_count{};
-    int accepted_count{};
+    int requested_count{ };
+    int accepted_count{ };
     std::optional<int> failed_index;
-    bool preview{};
+    bool preview{ };
     std::vector<BatchActionStatusDto> actions;
     SummaryActionResultDto changes;
     std::optional<ObservationDto> next_observation;
@@ -924,38 +1070,42 @@ struct BatchActionResultDto
     std::optional<std::string> projected_stats_context;
     std::optional<std::string> live_state_hash;
 };
+
 struct RoleUpgradeDto
 {
-    int role_id{};
+    int role_id{ };
     std::string name;
-    int cost{};
-    int owned_copies{};
-    int highest_star{};
+    int cost{ };
+    int owned_copies{ };
+    int highest_star{ };
     std::optional<int> next_star;
     std::optional<int> copies_to_next_star;
-    int copies_to_three_star{};
-    int pool_role_count{};
-    double probability_per_slot{};
+    int copies_to_three_star{ };
+    int pool_role_count{ };
+    double probability_per_slot{ };
 };
+
 struct PlanDto
 {
     std::string content_fingerprint;
-    int money{};
-    int bench_used{};
-    int bench_capacity{};
-    int remaining_ban_capacity{};
-    int experience_to_max_level{};
-    int remaining_campaign_experience{};
-    int paid_experience_needed{};
+    int money{ };
+    int bench_used{ };
+    int bench_capacity{ };
+    int remaining_ban_capacity{ };
+    int experience_to_max_level{ };
+    int remaining_campaign_experience{ };
+    int paid_experience_needed{ };
     std::vector<RoleUpgradeDto> roles;
     ShopOddsSummaryDto odds;
 };
+
 struct CatalogComboDto
 {
     std::string name;
     std::vector<std::string> members;
     std::vector<ComboThresholdDto> thresholds;
 };
+
 struct CatalogDto
 {
     std::string content_fingerprint;
@@ -975,39 +1125,57 @@ struct CompactRejectedObservationDto
 
 struct CompactRejectedActionResultDto
 {
-    bool accepted{};
+    bool accepted{ };
     std::string error_code;
     std::string description;
     CompactRejectedObservationDto next_observation;
 };
 
-struct ReplayExportDto { std::string replay_jsonl; };
+struct ReplayExportDto
+{
+    std::string replay_jsonl;
+};
+
 struct ReplayVerificationDto
 {
-    bool valid{};
-    int mismatch{};
-    std::uint64_t sequence{};
+    bool valid{ };
+    int mismatch{ };
+    std::uint64_t sequence{ };
     std::string message;
 };
 
-struct SaveResultDto { std::string slot; std::uint64_t revision{}; };
+struct SaveResultDto
+{
+    std::string slot;
+    std::uint64_t revision{ };
+};
+
 struct SaveFileResultDto
 {
     std::string slot;
     std::string path;
     std::string snapshot_hash;
-    std::uint64_t revision{};
+    std::uint64_t revision{ };
 };
-struct InspectSaveDto { SaveSlotDto summary; ChessSessionCheckpointData checkpoint; };
-struct ExportSaveDto { ChessSessionCheckpointData checkpoint; };
+
+struct InspectSaveDto
+{
+    SaveSlotDto summary;
+    ChessSessionCheckpointData checkpoint;
+};
+
+struct ExportSaveDto
+{
+    ChessSessionCheckpointData checkpoint;
+};
+
 struct TimelineReplacementDto
 {
     std::string loaded_slot;
-    std::uint64_t previous_sequence{};
-    std::uint64_t restored_sequence{};
-    std::uint64_t discarded_active_actions{};
+    std::uint64_t previous_sequence{ };
+    std::uint64_t restored_sequence{ };
+    std::uint64_t discarded_active_actions{ };
     std::string current_state_hash;
 };
 
-
-}  // namespace KysChess::ProtocolDetail
+}    // namespace KysChess::ProtocolDetail

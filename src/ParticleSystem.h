@@ -9,17 +9,22 @@
 struct Vec2
 {
 public:
-    Vec2() {}
+    Vec2() { }
+
     Vec2(float _x, float _y) : x(_x), y(_y)
     {
     }
-    ~Vec2() {}
+
+    ~Vec2() { }
+
     float x = 0, y = 0;
+
     Vec2 operator*(float f)
     {
         Vec2 p{ x * f, y * f };
         return p;
     }
+
     float getAngle()
     {
         return atan2f(y, x);
@@ -130,7 +135,6 @@ public:
     /** The starting radius of the particle is equal to the ending radius. */
     static constexpr float START_RADIUS_EQUAL_TO_END_RADIUS = -1.0f;
 
-public:
     void addParticles(int count);
 
     void stopSystem();
@@ -314,6 +318,7 @@ public:
      * @return The index of system in batch node array.
      */
     int getAtlasIndex() const { return _atlasIndex; }
+
     /** Sets the index of system in batch node array.
      *
      * @param index The index of system in batch node array.
@@ -331,6 +336,7 @@ public:
      * @return The seconds that the emitter will run. -1 means 'forever'.
      */
     float getDuration() const { return _duration; }
+
     /** Sets how many seconds the emitter will run. -1 means 'forever'.
      *
      * @param duration The seconds that the emitter will run. -1 means 'forever'.
@@ -342,6 +348,7 @@ public:
      * @return The source position of the emitter.
      */
     const Vec2& getSourcePosition() const { return _sourcePosition; }
+
     /** Sets the source position of the emitter.
      *
      * @param pos The source position of the emitter.
@@ -353,6 +360,7 @@ public:
      * @return The position variance of the emitter.
      */
     const Vec2& getPosVar() const { return _posVar; }
+
     /** Sets the position variance of the emitter.
      *
      * @param pos The position variance of the emitter.
@@ -364,6 +372,7 @@ public:
      * @return The life of each particle.
      */
     float getLife() const { return _life; }
+
     /** Sets the life of each particle.
      *
      * @param life The life of each particle.
@@ -375,6 +384,7 @@ public:
      * @return The life variance of each particle.
      */
     float getLifeVar() const { return _lifeVar; }
+
     /** Sets the life variance of each particle.
      *
      * @param lifeVar The life variance of each particle.
@@ -386,6 +396,7 @@ public:
      * @return The angle of each particle.
      */
     float getAngle() const { return _angle; }
+
     /** Sets the angle of each particle.
      *
      * @param angle The angle of each particle.
@@ -397,6 +408,7 @@ public:
      * @return The angle variance of each particle.
      */
     float getAngleVar() const { return _angleVar; }
+
     /** Sets the angle variance of each particle.
      *
      * @param angleVar The angle variance of each particle.
@@ -410,6 +422,7 @@ public:
      * @return The mode of the emitter.
      */
     Mode getEmitterMode() const { return _emitterMode; }
+
     /** Sets the mode of the emitter.
      *
      * @param mode The mode of the emitter.
@@ -421,6 +434,7 @@ public:
      * @return The start size in pixels of each particle.
      */
     float getStartSize() const { return _startSize; }
+
     /** Sets the start size in pixels of each particle.
      *
      * @param startSize The start size in pixels of each particle.
@@ -432,6 +446,7 @@ public:
      * @return The start size variance in pixels of each particle.
      */
     float getStartSizeVar() const { return _startSizeVar; }
+
     /** Sets the start size variance in pixels of each particle.
      *
      * @param sizeVar The start size variance in pixels of each particle.
@@ -443,6 +458,7 @@ public:
      * @return The end size in pixels of each particle.
      */
     float getEndSize() const { return _endSize; }
+
     /** Sets the end size in pixels of each particle.
      *
      * @param endSize The end size in pixels of each particle.
@@ -454,6 +470,7 @@ public:
      * @return The end size variance in pixels of each particle.
      */
     float getEndSizeVar() const { return _endSizeVar; }
+
     /** Sets the end size variance in pixels of each particle.
      *
      * @param sizeVar The end size variance in pixels of each particle.
@@ -465,6 +482,7 @@ public:
      * @return The start color of each particle.
      */
     const Color4F& getStartColor() const { return _startColor; }
+
     /** Sets the start color of each particle.
      *
      * @param color The start color of each particle.
@@ -476,6 +494,7 @@ public:
      * @return The start color variance of each particle.
      */
     const Color4F& getStartColorVar() const { return _startColorVar; }
+
     /** Sets the start color variance of each particle.
      *
      * @param color The start color variance of each particle.
@@ -487,6 +506,7 @@ public:
      * @return The end color and end color variation of each particle.
      */
     const Color4F& getEndColor() const { return _endColor; }
+
     /** Sets the end color and end color variation of each particle.
      *
      * @param color The end color and end color variation of each particle.
@@ -498,6 +518,7 @@ public:
      * @return The end color variance of each particle.
      */
     const Color4F& getEndColorVar() const { return _endColorVar; }
+
     /** Sets the end color variance of each particle.
      *
      * @param color The end color variance of each particle.
@@ -509,6 +530,7 @@ public:
      * @return The start spin of each particle.
      */
     float getStartSpin() const { return _startSpin; }
+
     /** Sets the start spin of each particle.
      *
      * @param spin The start spin of each particle.
@@ -520,6 +542,7 @@ public:
      * @return The start spin variance of each particle.
      */
     float getStartSpinVar() const { return _startSpinVar; }
+
     /** Sets the start spin variance of each particle.
      *
      * @param pinVar The start spin variance of each particle.
@@ -531,6 +554,7 @@ public:
      * @return The end spin of each particle.
      */
     float getEndSpin() const { return _endSpin; }
+
     /** Sets the end spin of each particle.
      *
      * @param endSpin The end spin of each particle.
@@ -542,6 +566,7 @@ public:
      * @return The end spin variance of each particle.
      */
     float getEndSpinVar() const { return _endSpinVar; }
+
     /** Sets the end spin variance of each particle.
      *
      * @param endSpinVar The end spin variance of each particle.
@@ -553,6 +578,7 @@ public:
      * @return The emission rate of the particles.
      */
     float getEmissionRate() const { return _emissionRate; }
+
     /** Sets the emission rate of the particles.
      *
      * @param rate The emission rate of the particles.
@@ -572,6 +598,7 @@ public:
 
     /** does the alpha value modify color */
     void setOpacityModifyRGB(bool opacityModifyRGB) { _opacityModifyRGB = opacityModifyRGB; }
+
     bool isOpacityModifyRGB() const { return _opacityModifyRGB; }
 
     void draw();
@@ -587,10 +614,17 @@ public:
     virtual void pauseEmissions();
     virtual void resumeEmissions();
 
+    //void setRenderer(SDL_Renderer* ren) { _renderer = ren; }
+    void setTexture(const std::string& path, int num);
+    //void setPosition(int x, int y)
+    //{
+    //    x_ = x;
+    //    y_ = y;
+    //}
+
 protected:
     //virtual void updateBlendFunc();
 
-protected:
     /** whether or not the particles are using blend additive.
      If enabled, the following blending function will be used.
      @code
@@ -756,13 +790,4 @@ protected:
 
     std::string path_;
     int num_ = 0;
-
-public:
-    //void setRenderer(SDL_Renderer* ren) { _renderer = ren; }
-    void setTexture(const std::string& path, int num);
-    //void setPosition(int x, int y)
-    //{
-    //    x_ = x;
-    //    y_ = y;
-    //}
 };

@@ -3,15 +3,20 @@
 #include <vector>
 
 class Camera
-{public:
+{
+public:
     Pointf pos, center;
 
     void setViewport(float w, float h);
+
     void setFov(float fov) { fov_ = fov; }
+
     void setNearPlane(float near_plane) { near_plane_ = near_plane; }
 
     float getDepth(const Pointf& p);
+
     float getNearPlane() const { return near_plane_; }
+
     std::vector<Pointf> getProj(const std::vector<Pointf>& v);
 
 private:

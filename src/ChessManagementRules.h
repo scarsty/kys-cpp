@@ -84,4 +84,4 @@ public:
         std::vector<ChessSemanticEvent>& events);
 };
 
-}
+}    //namespace KysChess

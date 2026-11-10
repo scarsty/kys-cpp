@@ -8,27 +8,46 @@ class Talk : public Widget
 {
 public:
     using Decision = int;
+
     UiOutput<Decision>& decisions()
     {
         return decisions_;
     }
 
-protected:
-    UiOutput<Decision> decisions_;
-
-public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     void onPresentation() override;
-    Talk() {}
-    Talk(std::string c, int h = -1) : Talk() { setContent(c); setHeadID(h); }
-    virtual ~Talk() {}
+
+    Talk() { }
+
+    Talk(std::string c, int h = -1) : Talk()
+    {
+        setContent(c);
+        setHeadID(h);
+    }
+
+    virtual ~Talk() { }
 
     virtual void draw() override;
+
     PointerActivationScope pointerActivationScope() const override { return PointerActivationScope::Anywhere; }
+
     //virtual void onEvent(BP_Event& e) override;
     virtual bool onConfirm() override;
+
+    void setContent(std::string c) { content_ = c; }
+
+    void setHeadID(int h) { head_id_ = h; }
+
+    void setHeadStyle(int s) { head_style_ = s; }
+
+    bool onCancel() override
+    {
+        return decisions().publish(-1) == UiPublishResult::Accepted;
+    }
+
+protected:
+    UiOutput<Decision> decisions_;
 
 private:
     std::string content_;
@@ -38,13 +57,4 @@ private:
     int width_ = 40;
     const int height_ = 4;    //每页行数
     std::vector<std::string> content_lines_;
-public:
-    void setContent(std::string c) { content_ = c; }
-    void setHeadID(int h) { head_id_ = h; }
-    void setHeadStyle(int s) { head_style_ = s; }
-
-    bool onCancel() override
-    {
-        return decisions().publish(-1) == UiPublishResult::Accepted;
-    }
 };

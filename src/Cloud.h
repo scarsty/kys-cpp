@@ -1,6 +1,6 @@
 #pragma once
-#include "Widget.h"
 #include "Point.h"
+#include "Widget.h"
 
 class Cloud : public Widget
 {
@@ -10,7 +10,8 @@ public:
         x_ = -1000;
         y_ = -1000;
     }
-    virtual ~Cloud() {}
+
+    virtual ~Cloud() { }
 
     const int num_style_ = 10;
 

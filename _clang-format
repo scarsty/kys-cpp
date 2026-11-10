@@ -49,7 +49,7 @@ NamespaceIndentation: None
 PointerAlignment: Left
 ReferenceAlignment: Left
 RemoveSemicolon: true
-SeparateDefinitionBlocks: Leave
+SeparateDefinitionBlocks: Always
 SpaceBeforeCpp11BracedList: false
 SpaceInEmptyBlock: false
 SpacesBeforeTrailingComments: 4

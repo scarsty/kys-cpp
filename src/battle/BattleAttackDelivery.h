@@ -61,11 +61,11 @@ public:
     }
 
     constexpr BattleAttackDeliveryKind kind() const { return kind_; }
+
     auto operator<=>(const BattleAttackDelivery&) const = default;
 
 private:
-    constexpr explicit BattleAttackDelivery(BattleAttackDeliveryKind kind)
-        : kind_(kind)
+    constexpr explicit BattleAttackDelivery(BattleAttackDeliveryKind kind) : kind_(kind)
     {
     }
 
@@ -93,11 +93,11 @@ public:
     }
 
     constexpr BattleProjectilePayloadKind kind() const { return kind_; }
+
     auto operator<=>(const BattleProjectilePayloadClass&) const = default;
 
 private:
-    constexpr explicit BattleProjectilePayloadClass(BattleProjectilePayloadKind kind)
-        : kind_(kind)
+    constexpr explicit BattleProjectilePayloadClass(BattleProjectilePayloadKind kind) : kind_(kind)
     {
     }
 
@@ -119,15 +119,14 @@ struct BattleProjectileReflectionDescriptor
         BattleOperationType operationType,
         BattleAttackCastSubrequestKind subrequestKind,
         BattleAttackOriginKind origin,
-        BattleAttackReflectionLineageKind reflectionLineage)
-        : delivery(delivery)
-        , payloadClass(payloadClass)
-        , operationType(operationType)
-        , subrequestKind(subrequestKind)
-        , origin(origin)
-        , reflectionLineage(reflectionLineage)
+        BattleAttackReflectionLineageKind reflectionLineage) : delivery(delivery),
+                                                               payloadClass(payloadClass),
+                                                               operationType(operationType),
+                                                               subrequestKind(subrequestKind),
+                                                               origin(origin),
+                                                               reflectionLineage(reflectionLineage)
     {
     }
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

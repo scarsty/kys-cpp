@@ -3,8 +3,8 @@
 #include "ChessBattleEffectSemantics.h"
 #include "ChessGameplayEffect.h"
 
-#include <array>
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <format>
 #include <limits>
@@ -32,7 +32,8 @@ inline std::string compactAttributeDescription(BattleAttribute attribute, int am
 }
 
 // 欄位只描述數值與有限的玩法選項，不暴露執行期觸發、條件或狀態機。
-template <class T> struct Parameter
+template <class T>
+struct Parameter
 {
     GameplayEffectParameter info;
     int T::* member;
@@ -40,74 +41,64 @@ template <class T> struct Parameter
     bool doubled = false;
 };
 
-template <class T> GameplayEffectRegistration registration()
+template <class T>
+GameplayEffectRegistration registration()
 {
     // 每個效果型別只有一份登錄資料。
     static constexpr auto parameters = []
     {
-        std::array<GameplayEffectParameter, T::Parameters.size()> result{};
+        std::array<GameplayEffectParameter, T::Parameters.size()> result{ };
         for (std::size_t i = 0; i < result.size(); ++i) { result[i] = T::Parameters[i].info; }
         return result;
     }();
-    return {T::Name,
-            parameters,
-            [](std::span<const int> values) -> GameplayEffect
+    return { T::Name,
+        parameters,
+        [](std::span<const int> values) -> GameplayEffect
+        {
+            assert(values.size() == T::Parameters.size());
+            auto effect = std::make_shared<T>();
+            for (std::size_t i = 0; i < T::Parameters.size(); ++i) { effect.get()->*T::Parameters[i].member = values[i]; }
+            return effect;
+        },
+        [](const GameplayEffectDefinition& original) -> GameplayEffect
+        {
+            auto effect = std::make_shared<T>(static_cast<const T&>(original));
+            for (const auto& parameter : T::Parameters)
             {
-                assert(values.size() == T::Parameters.size());
-                auto effect = std::make_shared<T>();
-                for (std::size_t i = 0; i < T::Parameters.size(); ++i) { effect.get()->*T::Parameters[i].member = values[i]; }
-                return effect;
-            },
-            [](const GameplayEffectDefinition& original) -> GameplayEffect
-            {
-                auto effect = std::make_shared<T>(static_cast<const T&>(original));
-                for (const auto& parameter : T::Parameters)
+                if (parameter.doubled)
                 {
-                    if (parameter.doubled)
-                    {
-                        auto& value = effect.get()->*parameter.member;
-                        value = std::clamp(value * 2, parameter.info.minimum, parameter.info.maximum);
-                    }
+                    auto& value = effect.get()->*parameter.member;
+                    value = std::clamp(value * 2, parameter.info.minimum, parameter.info.maximum);
                 }
-                return effect;
-            }};
+            }
+            return effect;
+        } };
 }
 
 inline std::vector<EffectAction> berserkActions(
     int criticalPercent, int cooldownPercent, int lifestealPercent, int frames, bool appliedBeforeStatusTick = false)
 {
     auto behavior = std::make_shared<StatusBehaviorDefinition>();
-    behavior->rules = {EffectRule{
-        .id = EffectRuleId{1},
+    behavior->rules = { EffectRule{
+        .id = EffectRuleId{ 1 },
         .event = EffectEvent::DamageResolved,
         .observation = EffectObservationScope::StatusHolderEventSource,
-        .selector = EffectSelector{.kind = EffectSelectorKind::StatusHolder},
-        .conditions = {DamagePerspectiveCondition{}, DamageOriginIsAttackCondition{}},
-        .actions = {EffectAction{.value = ChangeResourceAction{
-            .amount = EffectNumber{.base = EffectNumberBase::FinalHpDamage, .percent = lifestealPercent},
-            .healKind = EffectHealKind::Lifesteal}}}}};
+        .selector = EffectSelector{ .kind = EffectSelectorKind::StatusHolder },
+        .conditions = { DamagePerspectiveCondition{ }, DamageOriginIsAttackCondition{ } },
+        .actions = { EffectAction{ .value = ChangeResourceAction{
+                                       .amount = EffectNumber{ .base = EffectNumberBase::FinalHpDamage, .percent = lifestealPercent },
+                                       .healKind = EffectHealKind::Lifesteal } } } } };
     return {
-        EffectAction{.value = ChangeResourceAction{
-            .resource = BattleResource::ActiveCooldown,
-            .amount = EffectNumber{.base = EffectNumberBase::TargetCurrentCooldown, .percent = 100},
-            .kind = ResourceChangeKind::Remove}},
-        EffectAction{.value = RemoveStatusAction{.statuses = {BattleStatusKind::Stun}}},
-        EffectAction{.value = ModifyAttributeAction{
-            .attribute = BattleAttribute::CriticalChance,
-            .amount = EffectNumber{.flat = criticalPercent},
-            .operation = AttributeOperation::PercentagePointAdd,
-            .durationFrames = frames}},
-        EffectAction{.value = ModifyAttributeAction{
-            .attribute = BattleAttribute::CooldownReduction,
-            .amount = EffectNumber{.flat = cooldownPercent},
-            .operation = AttributeOperation::PercentagePointAdd,
-            .durationFrames = frames}},
-        EffectAction{.value = ApplyStatusAction{
-            .status = BattleStatusKind::Berserk,
-            // 每幀開始的效果會在同幀遞減狀態計時，補回該次 tick，與屬性到期幀一致。
-            .durationFrames = frames + (appliedBeforeStatusTick ? 1 : 0),
-            .reapplication = StatusReapplicationPolicy::RefreshDuration,
-            .behavior = std::move(behavior)}}};
+        EffectAction{ .value = ChangeResourceAction{
+                          .resource = BattleResource::ActiveCooldown,
+                          .amount = EffectNumber{ .base = EffectNumberBase::TargetCurrentCooldown, .percent = 100 },
+                          .kind = ResourceChangeKind::Remove } },
+        EffectAction{ .value = RemoveStatusAction{ .statuses = { BattleStatusKind::Stun } } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CriticalChance, .amount = EffectNumber{ .flat = criticalPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CooldownReduction, .amount = EffectNumber{ .flat = cooldownPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ApplyStatusAction{ .status = BattleStatusKind::Berserk,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        // 每幀開始的效果會在同幀遞減狀態計時，補回該次 tick，與屬性到期幀一致。
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        .durationFrames = frames + (appliedBeforeStatusTick ? 1 : 0),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        .reapplication = StatusReapplicationPolicy::RefreshDuration,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        .behavior = std::move(behavior) } }
+    };
 }
 
 inline std::string berserkDescription(int criticalPercent, int cooldownPercent, int lifestealPercent, int frames)

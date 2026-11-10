@@ -18,7 +18,9 @@ public:
     explicit ChessReplayJournal(const ChessReplay& replay);
 
     const ChessReplayHeader& header() const { return header_; }
+
     const std::vector<ChessReplayDecisionRecord>& decisions() const { return decisions_; }
+
     const ChessEvidenceHash& evidenceHash() const { return evidenceHash_; }
 
     const ChessReplayDecisionRecord& append(
@@ -34,7 +36,7 @@ public:
 private:
     ChessReplayHeader header_;
     std::vector<ChessReplayDecisionRecord> decisions_;
-    ChessEvidenceHash evidenceHash_{};
+    ChessEvidenceHash evidenceHash_{ };
 };
 
-}
+}    //namespace KysChess

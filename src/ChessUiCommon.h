@@ -1,8 +1,8 @@
 #pragma once
 #include "UiFlow.h"
 
-#include "ChessEffectDescription.h"
 #include "ChessCatalogQueries.h"
+#include "ChessEffectDescription.h"
 #include "ChessUiStyle.h"
 #include "DisplayText.h"
 #include "Font.h"
@@ -20,7 +20,7 @@ namespace KysChess
 {
 [[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId = -1);
 [[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, std::span<const ChessComboMetadata> combos,
-                                                  std::span<const int> deployedRoles, int comboId, const std::string& title);
+    std::span<const int> deployedRoles, int comboId, const std::string& title);
 
 inline const EquipmentDef* equipmentDefinition(const ChessGameContent& content, int itemId)
 {
@@ -58,7 +58,16 @@ struct PanelTextCursor
     }
 };
 
-enum class PanelTextTone { Body, Heading, Effect, Exclusive, Inactive, Combo, Context };
+enum class PanelTextTone
+{
+    Body,
+    Heading,
+    Effect,
+    Exclusive,
+    Inactive,
+    Combo,
+    Context
+};
 
 inline Color panelTextColor(PanelTextTone tone)
 {
@@ -78,28 +87,28 @@ inline Color panelTextColor(PanelTextTone tone)
 struct PanelTextSourceRow
 {
     std::string text;
-    int fontSizeDelta{};
-    int indentUnits{};
-    int spacingBefore{};
-    int spacingAfter{};
-    DisplayTextWrapping wrapping{};
-    PanelTextTone tone{};
+    int fontSizeDelta{ };
+    int indentUnits{ };
+    int spacingBefore{ };
+    int spacingAfter{ };
+    DisplayTextWrapping wrapping{ };
+    PanelTextTone tone{ };
 };
 
 struct PanelTextPhysicalLine
 {
-    std::size_t sourceRow{};
+    std::size_t sourceRow{ };
     std::string text;
-    int fontSize{};
-    int indentPixels{};
-    int y{};
-    PanelTextTone tone{};
+    int fontSize{ };
+    int indentPixels{ };
+    int y{ };
+    PanelTextTone tone{ };
 };
 
 struct PanelTextLayout
 {
-    int baseFontSize{};
-    int height{};
+    int baseFontSize{ };
+    int height{ };
     std::vector<PanelTextPhysicalLine> lines;
 };
 
@@ -133,9 +142,9 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
                     .fontSizeDelta = fontSizeDelta,
                     .indentUnits = baseIndentUnits + row.indent * 2,
                     .spacingBefore = !firstRow
-                            && row.breakBefore != EffectDescriptionSemanticBreak::None
-                        ? extraSpacing
-                        : 0,
+                            && row.breakBefore != EffectDescriptionSemanticBreak::None ?
+                        extraSpacing :
+                        0,
                     .spacingAfter = extraSpacing,
                     .wrapping = row.wrapping,
                 });
@@ -150,7 +159,8 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
     const ChessEquipmentMetadata& equipment, std::optional<int> recipientRoleId = std::nullopt)
 {
     std::vector<PanelTextSourceRow> rows;
-    const auto appendText = [&](std::string text, PanelTextTone tone, bool heading = false) {
+    const auto appendText = [&](std::string text, PanelTextTone tone, bool heading = false)
+    {
         rows.push_back({
             .text = std::move(text),
             .fontSizeDelta = heading ? 2 : 0,
@@ -159,14 +169,19 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
             .tone = tone,
         });
     };
-    const auto appendEffects = [&](const RenderedEffectDescription& effects, PanelTextTone tone, int indent = 0) {
+    const auto appendEffects = [&](const RenderedEffectDescription& effects, PanelTextTone tone, int indent = 0)
+    {
         auto effectRows = panelTextRowsForEffectDescription(effects, 0, 2, indent);
-        for (auto& row : effectRows) row.tone = tone;
+        for (auto& row : effectRows)
+        {
+            row.tone = tone;
+        }
         rows.insert(rows.end(),
             std::make_move_iterator(effectRows.begin()),
             std::make_move_iterator(effectRows.end()));
     };
-    const auto appendCombos = [&](const std::vector<std::string>& names, PanelTextTone tone, int indent = 0) {
+    const auto appendCombos = [&](const std::vector<std::string>& names, PanelTextTone tone, int indent = 0)
+    {
         for (const auto& name : names)
         {
             appendText(chessNonBattleRuleDescription(CountsAsComboRule{ name }, true), tone);
@@ -184,12 +199,18 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
         std::string heading;
         for (const auto& role : bonus.roles)
         {
-            if (!heading.empty()) heading += "、";
+            if (!heading.empty())
+            {
+                heading += "、";
+            }
             heading += role;
         }
         heading += "專屬";
         const bool applicable = !recipientRoleId || std::ranges::contains(bonus.roleIds, *recipientRoleId);
-        if (recipientRoleId) heading += applicable ? "（適用）" : "（不適用）";
+        if (recipientRoleId)
+        {
+            heading += applicable ? "（適用）" : "（不適用）";
+        }
         const auto tone = applicable ? PanelTextTone::Exclusive : PanelTextTone::Inactive;
         appendText(heading + "：", tone, true);
         appendCombos(bonus.countsAsCombos, applicable ? PanelTextTone::Combo : tone, 2);
@@ -204,15 +225,21 @@ inline PanelTextLayout layoutPanelText(
     int baseFontSize);
 
 [[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32, bool highlightValues = false);
-enum class ChessChoiceStyle { Options, Confirmation, DestructiveConfirmation };
+enum class ChessChoiceStyle
+{
+    Options,
+    Confirmation,
+    DestructiveConfirmation
+};
 struct ChessSelectionPosition;
 [[nodiscard]] UiTask<int> runChessChoiceMenu(UiFlow& ui, const std::string& title, const std::vector<std::string>& choices,
-                                             ChessChoiceStyle style = ChessChoiceStyle::Options, ChessSelectionPosition* position = nullptr,
-                                             const std::string& description = { });
+    ChessChoiceStyle style = ChessChoiceStyle::Options, ChessSelectionPosition* position = nullptr,
+    const std::string& description = { });
 void playChessUpgradeSound();
 int getRandomChessMusic();
 int getRandomBattleMusic();
 bool isChessSceneMusic(int musicId);
+
 inline int displayTextUnitsForPixelWidth(int fontSize, int pixelWidth, int indent = 0)
 {
     assert(fontSize > 0);
@@ -256,7 +283,9 @@ inline PanelTextLayout layoutPanelText(
             });
             result.height += fontSize;
             if (rowIndex + 1 < rows.size() || lineIndex + 1 < wrapped.size())
+            {
                 result.height += row.spacingAfter;
+            }
         }
     }
     return result;
@@ -267,7 +296,7 @@ inline std::vector<std::vector<PanelTextPhysicalLine>> paginatePanelText(
 {
     assert(pageHeight >= layout.baseFontSize);
     std::vector<std::vector<PanelTextPhysicalLine>> pages(1);
-    int origin{};
+    int origin{ };
     for (auto line : layout.lines)
     {
         if (!pages.back().empty() && line.y + line.fontSize - origin > pageHeight)

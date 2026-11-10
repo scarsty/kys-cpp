@@ -1,31 +1,21 @@
 #pragma once
-#include "UiFlow.h"
-#include "Scene.h"
 #include "Menu.h"
+#include "Scene.h"
 #include "UISave.h"
+#include "UiFlow.h"
 
 class TitleScene : public Scene
 {
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     [[nodiscard]] UiTask<void> act(UiFlow& ui, int r);
 
-public:
     TitleScene();
     ~TitleScene();
 
     virtual void draw() override;
 
-private:
-    [[nodiscard]] UiTask<void> runExternalSaveFlow(UiFlow& ui);
-    [[nodiscard]] UiTask<int> promptExternalSaveSlot(UiFlow& ui);
-    [[nodiscard]] UiTask<int> promptExternalSaveAction(UiFlow& ui, int slot);
-    [[nodiscard]] UiTask<void> exportExternalSaveSlot(UiFlow& ui, int slot);
-    [[nodiscard]] UiTask<void> importExternalSaveSlot(UiFlow& ui, int slot);
-
-public:
     std::shared_ptr<Menu> menu_;
     std::shared_ptr<UISave> menu_load_;
 
@@ -39,4 +29,11 @@ public:
 #ifdef __EMSCRIPTEN__
     bool overlay_dismissed_ = false;
 #endif
+
+private:
+    [[nodiscard]] UiTask<void> runExternalSaveFlow(UiFlow& ui);
+    [[nodiscard]] UiTask<int> promptExternalSaveSlot(UiFlow& ui);
+    [[nodiscard]] UiTask<int> promptExternalSaveAction(UiFlow& ui, int slot);
+    [[nodiscard]] UiTask<void> exportExternalSaveSlot(UiFlow& ui, int slot);
+    [[nodiscard]] UiTask<void> importExternalSaveSlot(UiFlow& ui, int slot);
 };

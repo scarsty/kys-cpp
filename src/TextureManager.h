@@ -32,8 +32,8 @@ struct RenderInfo
     double zoom_y = 1;
     double angle = 0;
     uint8_t white = 0;
-    std::vector<Color> color_v{};
-    std::vector<float> brightness_v{};
+    std::vector<Color> color_v{ };
+    std::vector<float> brightness_v{ };
 };
 
 struct TextureWarpper
@@ -50,6 +50,7 @@ struct TextureWarpper
     int count = 1;
     int prev_show = -1;
     void setTex(Texture* t);
+
     Texture* getTexture(int i = 0) { return tex[i]; }
 
     GroupInfo* group_info_ = nullptr;
@@ -75,6 +76,7 @@ public:
     //std::string path_;
     //const std::string& getPath() { return path_; }
     std::string getFileContent(const std::string& filename);
+
     int getTextureCount() const { return group_.size(); }
 
 protected:
@@ -85,17 +87,14 @@ protected:
 
 class TextureManager
 {
-private:
-    TextureManager();
-    virtual ~TextureManager();
-    std::string path_;
-    int load_from_path_ = 0;    //0 - 先尝试读取zip/atlas，如没有则读取目录；1 - 不尝试读取zip或atlas，直接读取目录
-    int load_all_ = 0;
-    std::map<const std::string, TextureGroup> map_;
-
 public:
     using RenderInfo = RenderInfo;
-    enum class Availability { Failed = -1, Loading, Ready };
+    enum class Availability
+    {
+        Failed = -1,
+        Loading,
+        Ready
+    };
 
     // 瀏覽器在背景下載資料；就緒前不初始化群組或解碼圖片。
     Availability prepareTexture(const std::string& group, int id) const;
@@ -106,9 +105,8 @@ public:
         return &tm;
     }
 
-public:
-    void renderTexture(TextureWarpper* tex, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1);
-    void renderTexture(const std::string& path, int num, int x, int y, const RenderInfo& info = {}, int w = -1, int h = -1);
+    void renderTexture(TextureWarpper* tex, int x, int y, const RenderInfo& info = { }, int w = -1, int h = -1);
+    void renderTexture(const std::string& path, int num, int x, int y, const RenderInfo& info = { }, int w = -1, int h = -1);
 
     TextureWarpper* getTexture(const std::string& path, int num);
     // 僅查閱快取，不初始化群組或載入貼圖。
@@ -116,6 +114,16 @@ public:
     const TextureGroup* findTextureGroup(const std::string& path) const;
     int getTextureGroupCount(const std::string& path);
     TextureGroup* getTextureGroup(const std::string& path);
+
     void setLoadFromPath(int l) { load_from_path_ = l; }
+
     void setLoadAll(int l) { load_all_ = l; }
+
+private:
+    TextureManager();
+    virtual ~TextureManager();
+    std::string path_;
+    int load_from_path_ = 0;    //0 - 先尝试读取zip/atlas，如没有则读取目录；1 - 不尝试读取zip或atlas，直接读取目录
+    int load_all_ = 0;
+    std::map<const std::string, TextureGroup> map_;
 };

@@ -5,11 +5,12 @@
 #include "Types.h"
 
 #include <array>
+#include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
-#include <functional>
-#include <span>
+
 namespace KysChess
 {
 

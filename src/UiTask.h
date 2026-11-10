@@ -13,10 +13,12 @@ public:
     explicit UiScopeExit(Cleanup cleanup) : cleanup_(std::move(cleanup))
     {
     }
+
     ~UiScopeExit()
     {
         cleanup_();
     }
+
     UiScopeExit(const UiScopeExit&) = delete;
     UiScopeExit& operator=(const UiScopeExit&) = delete;
 

@@ -1,9 +1,9 @@
 #pragma once
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <compare>
 
 namespace KysChess
 {
@@ -22,7 +22,7 @@ enum class ChessRngStream : std::uint64_t
 
 struct ChessRngStreamState
 {
-    std::array<std::uint64_t, 4> words{};
+    std::array<std::uint64_t, 4> words{ };
     std::uint64_t rawDrawCount = 0;
 
     auto operator<=>(const ChessRngStreamState&) const = default;
@@ -31,16 +31,16 @@ struct ChessRngStreamState
 struct ChessRunRandomCheckpoint
 {
     std::uint64_t enemyPlanKey = 0;
-    std::array<ChessRngStreamState, 4> preparationStreams{};
+    std::array<ChessRngStreamState, 4> preparationStreams{ };
 
     auto operator<=>(const ChessRunRandomCheckpoint&) const = default;
 };
 
 struct ChessRunRandomState
 {
-    std::uint64_t rootSeed{};
-    std::uint64_t enemyPlanKey{};
-    std::array<ChessRngStreamState, 8> streams{};
+    std::uint64_t rootSeed{ };
+    std::uint64_t enemyPlanKey{ };
+    std::array<ChessRngStreamState, 8> streams{ };
 
     auto operator<=>(const ChessRunRandomState&) const = default;
 };
@@ -51,7 +51,9 @@ public:
     explicit ChessRunRandom(std::uint64_t rootSeed);
 
     std::uint64_t rootSeed() const { return rootSeed_; }
+
     std::uint64_t enemyPlanKey() const { return enemyPlanKey_; }
+
     std::uint64_t enemyPlanIdentity() const;
     const ChessRngStreamState& streamState(ChessRngStream stream) const;
 
@@ -70,9 +72,9 @@ private:
     ChessRngStreamState makeInitialState(ChessRngStream stream) const;
     void resetStream(ChessRngStream stream);
 
-    std::uint64_t rootSeed_{};
+    std::uint64_t rootSeed_{ };
     std::uint64_t enemyPlanKey_ = 0;
-    std::array<ChessRngStreamState, 8> streams_{};
+    std::array<ChessRngStreamState, 8> streams_{ };
 };
 
-}
+}    //namespace KysChess

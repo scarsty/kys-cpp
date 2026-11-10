@@ -24,13 +24,13 @@ public:
 
     BattleTickResult tick();
     MoveProbe probeMove(const BattleUnitState& unit,
-                        Pointf nextPosition,
-                        bool ignoreUnits,
-                        const std::map<int, Pointf>& reservations = {}) const;
+        Pointf nextPosition,
+        bool ignoreUnits,
+        const std::map<int, Pointf>& reservations = { }) const;
 
 private:
     BattleMovementPathState localPathState_;
     BattleMovementPlanInput world_;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

@@ -1,10 +1,10 @@
 ﻿#pragma once
-#include "UiFlow.h"
-#include "UiCommand.h"
 #include "Cloud.h"
 #include "Object.h"
 #include "Scene.h"
 #include "Types.h"
+#include "UiCommand.h"
+#include "UiFlow.h"
 
 class MainScene : public Scene
 {
@@ -14,24 +14,16 @@ public:
         return commands_;
     }
 
-private:
-    UiOutput<UiCommand> commands_;
-
-public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
     void onEvent(EngineEvent& event) override;
 
-public:
     [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
 
-public:
     [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
 
-public:
     MainScene();
     ~MainScene();
 
-public:
     static std::shared_ptr<MainScene> getInstance()
     {
         static std::shared_ptr<MainScene> ms = std::make_shared<MainScene>();
@@ -86,7 +78,11 @@ public:
     void forceEnterSubScene(int submap_id, int x, int y, int event = -1);    //在下一个事件循环会强制进入某场景，用于开始和读取存档
 
     bool inNorth() { return man_x_ + man_y_ <= 220; }
+
     int view_cloud_ = 0;
+
     int getViewCloud() { return view_cloud_; }
 
+private:
+    UiOutput<UiCommand> commands_;
 };

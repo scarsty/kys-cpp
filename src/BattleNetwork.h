@@ -13,6 +13,7 @@ class BattleNetwork
 {
 public:
     static constexpr std::size_t VALSIZE = 32;
+
     struct SerializableBattleAction
     {
         int Action{ };
@@ -20,18 +21,22 @@ public:
         int ActionX{ }, ActionY{ };
         int magicID = 0;
         int itemID = -1;
+
         void print()
         {
             LOG("action {}, movex {}, movey {}, actionx {}, actiony {} magic {}, item {}\n", Action, MoveX, MoveY, ActionX, ActionY, magicID, itemID);
         }
     };
+
     static_assert(sizeof(SerializableBattleAction) == 28, "introduced extra struct padding");
 
     virtual ~BattleNetwork() = default;
+
     bool isHost() const
     {
         return is_host_;
     }
+
     void getResults(unsigned int& seed, int& friends, std::vector<RoleSave>& finalRoles)
     {
         seed = seed_;
@@ -42,15 +47,32 @@ public:
     [[nodiscard]] UiTask<void> sendMyAction(SerializableBattleAction action);
     [[nodiscard]] UiTask<SerializableBattleAction> getOpponentAction();
     [[nodiscard]] UiTask<void> handshake(std::vector<RoleSave> myRoles);
+
     void addValidation(std::array<unsigned char, VALSIZE> bytes)
     {
         validations_.push_back(std::move(bytes));
     }
 
+#else
+    [[nodiscard]] UiTask<void> sendMyAction(SerializableBattleAction)
+    {
+        throw asio::system_error(asio::error::operation_not_supported);
+        co_return;
+    }
+
+    [[nodiscard]] UiTask<SerializableBattleAction> getOpponentAction()
+    {
+        throw asio::system_error(asio::error::operation_not_supported);
+        co_return SerializableBattleAction{ };
+    }
+#endif
+
 protected:
+#ifdef WITH_NETWORK
     BattleNetwork(asio::any_io_executor executor, const std::string& id, const std::string& port, bool host) : resolver_(executor), socket_(executor), strID_(id), port_(port), is_host_(host)
     {
     }
+
     virtual UiTask<void> waitConnection() = 0;
     virtual UiTask<void> exchangeSeed() = 0;
     virtual UiTask<void> exchangeRoles() = 0;
@@ -63,19 +85,7 @@ protected:
     std::string strID_;
     std::string port_;
     std::vector<std::array<unsigned char, VALSIZE>> validations_;
-#else
-    [[nodiscard]] UiTask<void> sendMyAction(SerializableBattleAction)
-    {
-        throw asio::system_error(asio::error::operation_not_supported);
-        co_return;
-    }
-    [[nodiscard]] UiTask<SerializableBattleAction> getOpponentAction()
-    {
-        throw asio::system_error(asio::error::operation_not_supported);
-        co_return SerializableBattleAction{ };
-    }
 #endif
-protected:
     bool is_host_{ };
     std::vector<RoleSave> friends_;
     std::vector<RoleSave> role_result_;
@@ -100,6 +110,7 @@ class BattleClient : public BattleNetwork
 {
 public:
     static constexpr int GO = 42;
+
     BattleClient(asio::any_io_executor executor, const std::string& id, const std::string& port) : BattleNetwork(executor, id, port, false)
     {
     }
@@ -125,6 +136,7 @@ private:
     {
         co_return nullptr;
     }
+
     [[nodiscard]] static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(UiFlow&, const std::string&)
     {
         co_return nullptr;

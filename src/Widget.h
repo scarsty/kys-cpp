@@ -23,87 +23,21 @@ public:
         Released,
     };
 
-protected:
-    template <class Handler>
-    static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(
-        std::size_t count,
-        Handler&& handler)
-    {
-        for (std::size_t index = 0; index < count; ++index)
-        {
-            const auto result = handler(index);
-            if (result != PointerResult::Ignored)
-            {
-                return std::pair{ index, result };
-            }
-        }
-        return std::nullopt;
-    }
-
-private:
-    static double global_prev_present_ticks_;
-    static double refresh_interval_;
-    static uint64_t ownership_epoch_;
-    static unsigned traversal_depth_;
-    static std::vector<std::shared_ptr<Widget>> retired_widgets_;
-    struct Traversal
-    {
-        Traversal();
-        ~Traversal();
-    };
-    std::uint64_t tree_revision_{ };
-    void treeChanged();
-    static inline Widget* input_root_{ };
-    static Widget* pointer_capture_;
-    static PointerIdentity pointer_capture_identity_;
-    static Widget* pointer_activation_owner_;
-    static PointerActivationSequence pointer_activation_sequence_;
-    Widget* parent_{ };
-    void resetInteraction();
-    void resetPointerState();
-
-private:
-    double prev_present_ticks_ = 0;
-
-protected:
-    std::vector<std::shared_ptr<Widget>> childs_;
-    bool visible_ = true;
-    int full_window_ = 0;    //不为0时表示当前画面为起始层，此时低于本层的将不予显示，节省资源
-
-    int stay_frame_ = -1;
-    int current_frame_ = 0;
-
-    int dark_ = 0;    //不为0时表示画上一层半透明黑
-
-protected:
-    int x_ = 0;
-    int y_ = 0;
-    int w_ = 0;
-    int h_ = 0;
-
-    int active_child_ = -1;
-
-    int tag_{ };
-
-    static int render_message_;
-
-    int deal_event_ = 1;
-
-    static void invalidatePointerOwnership();
-    virtual void onToggleFullscreen();
-
-public:
     void dispatchInput(EngineEvent& event);
     void dispatchPointerEvent(PointerEvent event);
     void dispatchTextEvent(EngineEvent& event);
+
     virtual void onTextEdited()
     {
     }
+
     void tickInputState();
+
     virtual std::optional<SDL_Rect> textInputArea() const
     {
         return { };
     }
+
     virtual Widget* textInputTarget();
 
     Widget()
@@ -169,6 +103,7 @@ public:
     void removeChild(std::shared_ptr<Widget> element);
     void clearChilds();
     void replaceChild(std::size_t index, std::shared_ptr<Widget> child);
+
     Widget* parent() const
     {
         return parent_;
@@ -320,9 +255,11 @@ public:
     virtual void onPresentation()
     {
     }
+
     virtual void layout()
     {
     }
+
     virtual void draw()
     {
     }    //如何画本节点
@@ -370,6 +307,7 @@ public:
     {
         return 0;
     }
+
     auto interactionRevision() const
     {
         return std::pair{ tree_revision_, controlLayoutRevision() };
@@ -401,7 +339,85 @@ public:
 
     bool isPressContextMenu(EngineEvent& e);
 
+    bool checkPrevTimeElapsed(int64_t ms)
+    {
+        auto t = Engine::getTicks();
+        if (t - prev_present_ticks_ >= ms)
+        {
+            prev_present_ticks_ = t;
+            return true;
+        }
+        return false;
+    }
+
+protected:
+    template <class Handler>
+    static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(
+        std::size_t count,
+        Handler&& handler)
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto result = handler(index);
+            if (result != PointerResult::Ignored)
+            {
+                return std::pair{ index, result };
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::vector<std::shared_ptr<Widget>> childs_;
+    bool visible_ = true;
+    int full_window_ = 0;    //不为0时表示当前画面为起始层，此时低于本层的将不予显示，节省资源
+
+    int stay_frame_ = -1;
+    int current_frame_ = 0;
+
+    int dark_ = 0;    //不为0时表示画上一层半透明黑
+
+    int x_ = 0;
+    int y_ = 0;
+    int w_ = 0;
+    int h_ = 0;
+
+    int active_child_ = -1;
+
+    int tag_{ };
+
+    static int render_message_;
+
+    int deal_event_ = 1;
+
+    static void invalidatePointerOwnership();
+    virtual void onToggleFullscreen();
+
 private:
+    static double global_prev_present_ticks_;
+    static double refresh_interval_;
+    static uint64_t ownership_epoch_;
+    static unsigned traversal_depth_;
+    static std::vector<std::shared_ptr<Widget>> retired_widgets_;
+
+    struct Traversal
+    {
+        Traversal();
+        ~Traversal();
+    };
+
+    std::uint64_t tree_revision_{ };
+    void treeChanged();
+    static inline Widget* input_root_{ };
+    static Widget* pointer_capture_;
+    static PointerIdentity pointer_capture_identity_;
+    static Widget* pointer_activation_owner_;
+    static PointerActivationSequence pointer_activation_sequence_;
+    Widget* parent_{ };
+    void resetInteraction();
+    void resetPointerState();
+
+    double prev_present_ticks_ = 0;
+
     struct RoutedPointerEvent
     {
         Widget* target{ };
@@ -430,16 +446,4 @@ private:
     int checkChildState();
     void checkSelfState(EngineEvent& e);
     static void present();
-
-public:
-    bool checkPrevTimeElapsed(int64_t ms)
-    {
-        auto t = Engine::getTicks();
-        if (t - prev_present_ticks_ >= ms)
-        {
-            prev_present_ticks_ = t;
-            return true;
-        }
-        return false;
-    }
 };

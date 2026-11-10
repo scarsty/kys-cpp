@@ -49,22 +49,26 @@ struct BattleReportEvent
     int skillId = -1;
     KysChess::Battle::BattleStatusSemanticId statusId = KysChess::Battle::BattleStatusSemanticId::None;
     KysChess::Battle::BattleResourceSemanticId resourceId = KysChess::Battle::BattleResourceSemanticId::None;
-    int secondaryValue{};
-    int previousValue{};
-    int newValue{};
+    int secondaryValue{ };
+    int previousValue{ };
+    int newValue{ };
     int effectId = -1;
     int secondaryEffectId = -1;
     std::vector<KysChess::Battle::BattleLogTextSegment> segments;
-    int stackCount{};
+    int stackCount{ };
 };
 
 class BattleReport
 {
 public:
     const std::map<int, BattleReportUnitStats>& stats() const { return stats_; }
+
     const std::vector<BattleReportEvent>& events() const { return events_; }
+
     int battleEndFrame() const { return battleEndFrame_; }
+
     int battleResult() const { return battleResult_; }
+
     int projectilePotentialDamageCancelledForUnit(int unitId) const;
     int projectileCancellationCountForUnit(int unitId) const;
 
@@ -82,8 +86,7 @@ private:
 class BattleReportBuilder
 {
 public:
-    explicit BattleReportBuilder(bool retainEvents = true)
-        : retainEvents_(retainEvents)
+    explicit BattleReportBuilder(bool retainEvents = true) : retainEvents_(retainEvents)
     {
     }
 
@@ -93,11 +96,11 @@ public:
         int damage,
         const std::string& skillName,
         int frame,
-        std::vector<KysChess::Battle::BattleLogTextSegment> segments = {},
+        std::vector<KysChess::Battle::BattleLogTextSegment> segments = { },
         int skillId = -1,
         int semanticSourceTeam = -1,
-        std::string semanticSourceKind = {},
-        std::string semanticSourceName = {});
+        std::string semanticSourceKind = { },
+        std::string semanticSourceName = { });
     void recordHeal(
         const KysChess::Battle::BattleRuntimeUnit* source,
         const KysChess::Battle::BattleRuntimeUnit* target,
@@ -106,8 +109,8 @@ public:
         int frame,
         KysChess::Battle::BattleResourceSemanticId resourceId = KysChess::Battle::BattleResourceSemanticId::HitPoints,
         int semanticSourceTeam = -1,
-        std::string semanticSourceKind = {},
-        std::string semanticSourceName = {});
+        std::string semanticSourceKind = { },
+        std::string semanticSourceName = { });
     void recordStatus(
         const KysChess::Battle::BattleRuntimeUnit* source,
         const KysChess::Battle::BattleRuntimeUnit* target,
@@ -124,9 +127,9 @@ public:
         int effectId = -1,
         int secondaryEffectId = -1,
         int semanticSourceTeam = -1,
-        std::string semanticSourceKind = {},
-        std::string semanticSourceName = {},
-        std::string skillName = {},
+        std::string semanticSourceKind = { },
+        std::string semanticSourceName = { },
+        std::string skillName = { },
         int skillId = -1,
         int stackCount = 0);
     void recordKill(const KysChess::Battle::BattleRuntimeUnit* killer, const KysChess::Battle::BattleRuntimeUnit* victim, int frame);
@@ -138,5 +141,5 @@ public:
 
 private:
     BattleReport report_;
-    bool retainEvents_{};
+    bool retainEvents_{ };
 };

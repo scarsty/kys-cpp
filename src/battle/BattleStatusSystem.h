@@ -22,7 +22,7 @@ struct BattleStatusEffectOrigin
 {
     EffectSourceBinding binding;
     EffectRuleId ruleId;
-    std::uint32_t ruleOrder{};
+    std::uint32_t ruleOrder{ };
 
     bool operator==(const BattleStatusEffectOrigin&) const = default;
 };
@@ -31,22 +31,22 @@ struct StatusProducerKey
 {
     EffectSourceBinding binding;
     EffectRuleId ruleId;
-    std::uint32_t actionOrder{};
-    std::uint32_t behaviorRuleOrder{};
-    std::uint32_t behaviorActionOrder{};
+    std::uint32_t actionOrder{ };
+    std::uint32_t behaviorRuleOrder{ };
+    std::uint32_t behaviorActionOrder{ };
 
     bool operator==(const StatusProducerKey&) const = default;
 };
 
 struct StatusProducerFamilyKey
 {
-    EffectSourceKind sourceKind{};
-    int sourceId{};
+    EffectSourceKind sourceKind{ };
+    int sourceId{ };
     int logicalOwnerUnitId = -1;
     EffectRuleId ruleId;
-    std::uint32_t actionOrder{};
-    std::uint32_t behaviorRuleOrder{};
-    std::uint32_t behaviorActionOrder{};
+    std::uint32_t actionOrder{ };
+    std::uint32_t behaviorRuleOrder{ };
+    std::uint32_t behaviorActionOrder{ };
 
     bool operator==(const StatusProducerFamilyKey&) const = default;
 };
@@ -71,7 +71,7 @@ BattleStatusProducerProvenance makeBattleStatusProducerProvenance(
 
 struct BattleStatusContribution
 {
-    BattleStatusKind kind{};
+    BattleStatusKind kind{ };
     std::optional<StatusProducerKey> producer;
     std::optional<StatusProducerFamilyKey> producerFamily;
     std::optional<int> familyLocalLimit;
@@ -83,8 +83,8 @@ struct BattleStatusContribution
     int maximumFrames = 0;
     int stacks = 1;
     std::optional<BattleStatusEffectOrigin> origin;
-    std::uint64_t appliedSequence{};
-    std::uint64_t negativeEffectSequence{};
+    std::uint64_t appliedSequence{ };
+    std::uint64_t negativeEffectSequence{ };
 
     bool operator==(const BattleStatusContribution&) const = default;
 };
@@ -101,21 +101,21 @@ struct ProducerOwnedContributions
 
 struct SharedLayerDebuff
 {
-    std::size_t contributionIndex{};
+    std::size_t contributionIndex{ };
 
     bool operator==(const SharedLayerDebuff&) const = default;
 };
 
 struct SelectedDebuffInstance
 {
-    std::size_t contributionIndex{};
+    std::size_t contributionIndex{ };
 
     bool operator==(const SelectedDebuffInstance&) const = default;
 };
 
 struct SharedDurationControl
 {
-    std::size_t contributionIndex{};
+    std::size_t contributionIndex{ };
 
     bool operator==(const SharedDurationControl&) const = default;
 };
@@ -128,7 +128,7 @@ using BattleStatusGroupState = std::variant<
 
 struct BattleStatusGroupEntry
 {
-    BattleStatusKind kind{};
+    BattleStatusKind kind{ };
     BattleStatusGroupState state;
 
     bool operator==(const BattleStatusGroupEntry&) const = default;
@@ -157,15 +157,23 @@ public:
     bool operator==(const BattleStatusGroupStorage&) const = default;
 
     iterator begin() { return values_.begin(); }
+
     const_iterator begin() const { return values_.begin(); }
+
     const_iterator cbegin() const { return values_.cbegin(); }
+
     iterator end() { return values_.end(); }
+
     const_iterator end() const { return values_.end(); }
+
     const_iterator cend() const { return values_.cend(); }
 
     bool empty() const { return values_.empty(); }
+
     std::size_t size() const { return values_.size(); }
+
     void reserve(std::size_t count) { values_.reserve(count); }
+
     void clear()
     {
         values_.clear();
@@ -174,10 +182,15 @@ public:
     }
 
     value_type& front() { return values_.front(); }
+
     const value_type& front() const { return values_.front(); }
+
     value_type& back() { return values_.back(); }
+
     const value_type& back() const { return values_.back(); }
+
     value_type& operator[](std::size_t index) { return values_[index]; }
+
     const value_type& operator[](std::size_t index) const { return values_[index]; }
 
     void push_back(const value_type& value);
@@ -194,6 +207,7 @@ public:
         ensureGroupsFresh();
         return groups_.size();
     }
+
     const BattleStatusGroupState* groupState(BattleStatusKind kind) const;
 
     template <typename Predicate>
@@ -236,9 +250,9 @@ struct BattleStatusEffectState
     int remainingFrames(BattleStatusKind kind) const;
     int maximumFrames(BattleStatusKind kind) const;
     void setFrames(BattleStatusKind kind,
-                   int frames,
-                   int maximumFrames = 0,
-                   int sourceUnitId = -1);
+        int frames,
+        int maximumFrames = 0,
+        int sourceUnitId = -1);
     void clear(BattleStatusKind kind);
 };
 
@@ -268,12 +282,12 @@ enum class BattleStatusEventType
 
 struct BattleStatusEvent
 {
-    BattleStatusEventType type{};
-    int unitId{};
-    int sourceUnitId{};
-    int value{};
+    BattleStatusEventType type{ };
+    int unitId{ };
+    int sourceUnitId{ };
+    int value{ };
     std::string reason;
-    BattleStatusKind statusKind{};
+    BattleStatusKind statusKind{ };
 };
 
 struct BattleStatusTickResult
@@ -290,12 +304,12 @@ struct BattleStatusSystemConfig
 
 struct BattleRemainingPoisonDamageInput
 {
-    int framesUntilNextTick{};
-    int remainingFrames{};
-    int remainingStacks{};
-    int intervalFrames{};
-    int currentHp{};
-    int damagePct{};
+    int framesUntilNextTick{ };
+    int remainingFrames{ };
+    int remainingStacks{ };
+    int intervalFrames{ };
+    int currentHp{ };
+    int damagePct{ };
 };
 
 int projectRemainingPoisonDamage(
@@ -325,7 +339,7 @@ enum class BattleStatusApplyOutcome
 
 struct BattleStatusApplyRequest
 {
-    BattleStatusKind kind{};
+    BattleStatusKind kind{ };
     std::optional<StatusProducerKey> producer;
     std::optional<StatusProducerFamilyKey> producerFamily;
     std::shared_ptr<const StatusBehaviorDefinition> behavior;
@@ -344,8 +358,8 @@ struct BattleStatusApplyRequest
 struct BattleStatusApplyResult
 {
     BattleStatusUnitState target;
-    std::optional<std::uint64_t> appliedContributionSequence{};
-    BattleStatusApplyOutcome outcome{};
+    std::optional<std::uint64_t> appliedContributionSequence{ };
+    BattleStatusApplyOutcome outcome{ };
     bool applied = false;
     int value = 0;
     int requestedDurationFrames = 0;
@@ -368,9 +382,9 @@ struct BattleStatusRemoveRequest
 
 struct BattleStatusRemovalCandidate
 {
-    BattleStatusKind kind{};
-    int remainingFrames{};
-    std::uint64_t sequence{};
+    BattleStatusKind kind{ };
+    int remainingFrames{ };
+    std::uint64_t sequence{ };
 };
 
 struct BattleStatusRemoveResult
@@ -383,9 +397,9 @@ struct BattleStatusRemoveResult
 
 struct BattleStatusConsumptionReceipt
 {
-    int targetUnitId{};
+    int targetUnitId{ };
     BattleStatusContribution contribution;
-    int remainingStacks{};
+    int remainingStacks{ };
 };
 
 struct BattleStatusConsumeResult
@@ -398,7 +412,7 @@ struct BattleStatusConsumeResult
 
 struct BattleStatusConsumeRequest
 {
-    BattleStatusKind kind{};
+    BattleStatusKind kind{ };
     int stacks = 1;
     StatusContributionFilter filter;
 };
@@ -406,7 +420,7 @@ struct BattleStatusConsumeRequest
 struct BattleStatusProtectionResult
 {
     BattleStatusUnitState target;
-    BattleResource resource{};
+    BattleResource resource{ };
     int before = 0;
     int after = 0;
 };
@@ -414,9 +428,9 @@ struct BattleStatusProtectionResult
 struct BattleNegativeEffectProtectionResult
 {
     BattleStatusUnitState target;
-    int requestedDurationFrames{};
-    int remainingDurationFrames{};
-    int statusShieldAbsorbed{};
+    int requestedDurationFrames{ };
+    int remainingDurationFrames{ };
+    int statusShieldAbsorbed{ };
     bool blocked = false;
 };
 
@@ -441,30 +455,30 @@ struct BattleStatusQuerySnapshot : BattleStatusPersistentModifiers
     bool has(BattleStatusKind kind) const;
     int stacks(
         BattleStatusKind kind,
-        const StatusContributionFilter& filter = {}) const;
+        const StatusContributionFilter& filter = { }) const;
     std::optional<int> familyCapacity(BattleStatusKind kind) const;
     std::optional<int> targetTotalCapacity(BattleStatusKind kind) const;
 };
 
 struct BattleStatusGenerationPresentation
 {
-    int quantity{};
-    std::uint64_t appliedSequence{};
+    int quantity{ };
+    std::uint64_t appliedSequence{ };
     std::shared_ptr<const StatusBehaviorDefinition> behavior;
 };
 
 struct BattleStatusFamilyPresentation
 {
     std::optional<StatusProducerFamilyKey> producerFamily;
-    int quantity{};
+    int quantity{ };
     std::optional<int> capacity;
     std::vector<BattleStatusGenerationPresentation> generations;
 };
 
 struct BattleStatusGroupPresentation
 {
-    BattleStatusKind kind{};
-    int quantity{};
+    BattleStatusKind kind{ };
+    int quantity{ };
     std::optional<int> targetTotalCapacity;
     std::vector<BattleStatusFamilyPresentation> families;
 };
@@ -519,4 +533,4 @@ void rewriteBattleStatusSourceUnitId(
     int sourceUnitId,
     int replacementUnitId);
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

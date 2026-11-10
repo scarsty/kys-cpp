@@ -33,7 +33,7 @@ inline void emitChessDiagnostic(
 {
     if (sink)
     {
-        sink({severity, std::string(source), std::string(message)});
+        sink({ severity, std::string(source), std::string(message) });
     }
 }
 
@@ -42,14 +42,18 @@ class ChessDiagnosticCollector
 public:
     ChessDiagnosticSink sink()
     {
-        return [this](const ChessDiagnostic& diagnostic) { diagnostics_.push_back(diagnostic); };
+        return [this](const ChessDiagnostic& diagnostic)
+        {
+            diagnostics_.push_back(diagnostic);
+        };
     }
 
     const std::vector<ChessDiagnostic>& diagnostics() const { return diagnostics_; }
+
     bool hasErrors() const;
 
 private:
     std::vector<ChessDiagnostic> diagnostics_;
 };
 
-}
+}    //namespace KysChess

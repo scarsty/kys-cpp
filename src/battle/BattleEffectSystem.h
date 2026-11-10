@@ -3,10 +3,10 @@
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessBattleEffectValidation.h"
 #include "../Point.h"
-#include "BattleCastLifecycle.h"
-#include "BattleStatusSystem.h"
-#include "BattleHealSystem.h"
 #include "BattleAreaEffectSystem.h"
+#include "BattleCastLifecycle.h"
+#include "BattleHealSystem.h"
+#include "BattleStatusSystem.h"
 
 #include <array>
 #include <cassert>
@@ -43,30 +43,30 @@ bool effectHealKindMatchesLabels(
 
 struct EffectStatusSnapshot
 {
-    BattleStatusKind state{};
+    BattleStatusKind state{ };
     int sourceUnitId = -1;
     std::optional<EffectSourceBinding> producerBinding;
-    std::uint64_t appliedSequence{};
+    std::uint64_t appliedSequence{ };
     int stacks = 1;
 };
 
 struct EffectUnitSnapshot
 {
     int id = -1;
-    int team{};
+    int team{ };
     int star = 1;
-    int cost{};
+    int cost{ };
     bool alive = true;
-    int hp{};
-    int maxHp{};
-    int mp{};
-    int maxMp{};
-    int shield{};
-    int activeCooldown{};
+    int hp{ };
+    int maxHp{ };
+    int mp{ };
+    int maxMp{ };
+    int shield{ };
+    int activeCooldown{ };
     bool invincible = false;
-    int statusShield{};
-    int staggerShield{};
-    int attack{};
+    int statusShield{ };
+    int staggerShield{ };
+    int attack{ };
     Pointf position;
     EffectMartialCategory martialCategory = EffectMartialCategory::None;
     int ultimateMagicId = -1;
@@ -79,7 +79,7 @@ struct EffectUnitSnapshot
     bool hasStateFromSource(BattleStatusKind state, int sourceUnitId) const;
     int stackCount(
         BattleStatusKind stack,
-        const StatusContributionFilter& filter = {}) const;
+        const StatusContributionFilter& filter = { }) const;
     bool usesMagic(int magicId) const;
 };
 
@@ -88,7 +88,7 @@ class BattleEffectReadView
 public:
     BattleEffectReadView() = default;
     explicit BattleEffectReadView(std::span<const EffectUnitSnapshot> units,
-                                  float tileWidth = 1.0f);
+        float tileWidth = 1.0f);
 
     std::span<const EffectUnitSnapshot> units() const;
     const EffectUnitSnapshot* findUnit(int unitId) const;
@@ -102,8 +102,8 @@ private:
 struct EffectUnitResourceBeforeCast
 {
     int unitId = -1;
-    int mp{};
-    int maxMp{};
+    int mp{ };
+    int maxMp{ };
 };
 
 class EffectResourcesBeforeCastSnapshot
@@ -112,26 +112,22 @@ public:
     EffectResourcesBeforeCastSnapshot() = default;
 
     explicit EffectResourcesBeforeCastSnapshot(
-        std::vector<EffectUnitResourceBeforeCast> resources)
-        : resources_(std::make_shared<const std::vector<EffectUnitResourceBeforeCast>>(
-            std::move(resources)))
+        std::vector<EffectUnitResourceBeforeCast> resources) : resources_(std::make_shared<const std::vector<EffectUnitResourceBeforeCast>>(std::move(resources)))
     {
     }
 
     EffectResourcesBeforeCastSnapshot(
-        std::initializer_list<EffectUnitResourceBeforeCast> resources)
-        : EffectResourcesBeforeCastSnapshot(
-            std::vector<EffectUnitResourceBeforeCast>(resources))
+        std::initializer_list<EffectUnitResourceBeforeCast> resources) : EffectResourcesBeforeCastSnapshot(std::vector<EffectUnitResourceBeforeCast>(resources))
     {
     }
 
     std::span<const EffectUnitResourceBeforeCast> values() const
     {
-        return resources_ ? std::span<const EffectUnitResourceBeforeCast>(*resources_)
-                          : std::span<const EffectUnitResourceBeforeCast>{};
+        return resources_ ? std::span<const EffectUnitResourceBeforeCast>(*resources_) : std::span<const EffectUnitResourceBeforeCast>{ };
     }
 
     std::size_t size() const { return values().size(); }
+
     bool empty() const { return values().empty(); }
 
 private:
@@ -147,13 +143,13 @@ struct EffectStatusContributionContext
 {
     int holderUnitId = -1;
     int sourceUnitId = -1;
-    BattleStatusKind kind{};
-    int quantity{};
-    std::uint64_t appliedSequence{};
+    BattleStatusKind kind{ };
+    int quantity{ };
+    std::uint64_t appliedSequence{ };
     EffectRuleId producerRuleId;
-    std::uint32_t producerRuleOrder{};
-    std::uint32_t producerActionOrder{};
-    std::uint32_t behaviorRuleOrder{};
+    std::uint32_t producerRuleOrder{ };
+    std::uint32_t producerActionOrder{ };
+    std::uint32_t behaviorRuleOrder{ };
 
     bool operator==(const EffectStatusContributionContext&) const = default;
 };
@@ -165,13 +161,13 @@ StatusContributionFilter resolveStatusContributionFilter(
 
 struct InitializationEventData
 {
-    int battleRuleId{};
+    int battleRuleId{ };
 };
 
 struct FrameTickEventData
 {
     int deltaFrames = 1;
-    std::uint64_t periodOrdinal{};
+    std::uint64_t periodOrdinal{ };
 };
 
 struct UltimateCooldownFinishedEventData
@@ -183,8 +179,8 @@ struct CastPlanEventData
 {
     BattleCastProvenance provenance;
     int preferredTargetUnitId = -1;
-    int mpBefore{};
-    int baseMpCost{};
+    int mpBefore{ };
+    int baseMpCost{ };
     CastRangeMode baseRangeMode = CastRangeMode::Preserve;
     AttackPattern baseAttackPattern;
     EffectResourcesBeforeCastSnapshot resourcesBeforeCast;
@@ -194,8 +190,8 @@ struct CastCommitEventData
 {
     BattleCastProvenance provenance;
     int targetUnitId = -1;
-    int mpBefore{};
-    int mpPaid{};
+    int mpBefore{ };
+    int mpPaid{ };
     CastRangeMode rangeMode = CastRangeMode::Preserve;
     AttackPattern attackPattern;
     EffectResourcesBeforeCastSnapshot resourcesBeforeCast;
@@ -208,7 +204,7 @@ struct AttackEventData
     Pointf spawnPosition;
     Pointf velocity;
     int skillId = -1;
-    int baseDamage{};
+    int baseDamage{ };
     BattleDamageKind damageKind = BattleDamageKind::Physical;
 };
 
@@ -219,7 +215,7 @@ struct HitEventData
     int originalTargetUnitId = -1;
     Pointf contactPosition;
     bool acceptedHit = true;
-    int preDefenseDamage{};
+    int preDefenseDamage{ };
     BattleDamageKind damageKind = BattleDamageKind::Physical;
 };
 
@@ -232,7 +228,7 @@ struct EffectStatusDamageOrigin
 {
     EffectSourceBinding binding;
     EffectStatusContributionContext contribution;
-    std::uint32_t behaviorActionOrder{};
+    std::uint32_t behaviorActionOrder{ };
     std::optional<BattleCastProvenance> triggeringCast;
     std::optional<BattleAttackProvenance> triggeringAttack;
 };
@@ -241,12 +237,14 @@ struct EffectRuleDamageOrigin
 {
     EffectRuleId ruleId;
     EffectSourceBinding binding;
-    std::uint32_t actionOrder{};
+    std::uint32_t actionOrder{ };
     std::optional<BattleCastProvenance> triggeringCast;
     std::optional<BattleAttackProvenance> triggeringAttack;
 };
 
-struct EffectEnvironmentDamageOrigin {};
+struct EffectEnvironmentDamageOrigin
+{
+};
 
 using EffectDamageOrigin = std::variant<
     EffectAttackDamageOrigin,
@@ -268,16 +266,16 @@ const BattleAttackProvenance* effectDamageAttackProvenance(
 
 struct DamageResultEventData
 {
-    std::uint64_t transactionId{};
+    std::uint64_t transactionId{ };
     EffectDamageOrigin origin;
     std::optional<EffectUnitSnapshot> attackerBefore;
     EffectUnitSnapshot defenderBefore;
     EffectUnitSnapshot defenderAfter;
-    int rawDamage{};
-    int resolvedDamage{};
-    int shieldAbsorbed{};
-    int finalHpDamage{};
-    int finalMpDamage{};
+    int rawDamage{ };
+    int resolvedDamage{ };
+    int shieldAbsorbed{ };
+    int finalHpDamage{ };
+    int finalMpDamage{ };
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     bool blocked = false;
     bool executed = false;
@@ -290,7 +288,7 @@ struct HealRequestEventData
     BattleHealKind kind = BattleHealKind::Direct;
     EffectUnitSnapshot sourceBefore;
     EffectUnitSnapshot targetBefore;
-    int calculatedAmount{};
+    int calculatedAmount{ };
     std::optional<BattleCastProvenance> cast;
 };
 
@@ -298,8 +296,8 @@ struct HealResultEventData
 {
     HealRequestEventData request;
     EffectUnitSnapshot targetAfter;
-    int modifiedAmount{};
-    int appliedAmount{};
+    int modifiedAmount{ };
+    int appliedAmount{ };
 };
 
 struct CastAggregateEventData
@@ -314,7 +312,7 @@ struct ShieldBreakEventData
 {
     EffectUnitSnapshot targetBefore;
     EffectUnitSnapshot targetAfter;
-    int brokenAmount{};
+    int brokenAmount{ };
     EffectDamageOrigin cause;
 };
 
@@ -324,7 +322,7 @@ struct DeathEventData
     EffectUnitSnapshot deadAfter;
     std::optional<EffectUnitSnapshot> killer;
     EffectDamageOrigin cause;
-    std::uint64_t deathOrdinal{};
+    std::uint64_t deathOrdinal{ };
     bool allyOfOwner = false;
 };
 
@@ -345,8 +343,8 @@ using EffectEventPayload = std::variant<
 
 struct EffectEventHeader
 {
-    int frame{};
-    std::uint64_t eventOrdinal{};
+    int frame{ };
+    std::uint64_t eventOrdinal{ };
     EffectSourceBinding binding;
     const EffectUnitSnapshot* owner = nullptr;
     BattleEffectReadView battle;
@@ -365,7 +363,7 @@ enum class EffectExecutionLane
 
 struct EffectEventData
 {
-    EffectEvent event{};
+    EffectEvent event{ };
     EffectEventHeader header;
     EffectEventPayload payload;
 };
@@ -373,7 +371,7 @@ struct EffectEventData
 struct EffectEvaluationScope
 {
     EffectSourceBinding binding;
-    const EffectUnitSnapshot* owner{};
+    const EffectUnitSnapshot* owner{ };
     EffectFormulaInputs formulaInputs;
     std::optional<EffectStatusContributionContext> statusContribution;
     std::optional<BattleCastProvenance> cast;
@@ -383,12 +381,10 @@ struct EffectEvaluationScope
 // 借用不可變事件；只有規則的觀察者、公式輸入與有效來源可被覆寫。
 struct EffectEventContext
 {
-    EffectEventContext(const EffectEventData& data)
-        : event(data.event), header(data.header), payload(data.payload)
-        , scope{ data.header.binding, data.header.owner,
-                 data.header.formulaInputs, data.header.statusContribution }
+    EffectEventContext(const EffectEventData& data) : event(data.event), header(data.header), payload(data.payload), scope{ data.header.binding, data.header.owner, data.header.formulaInputs, data.header.statusContribution }
     {
     }
+
     const EffectEvent& event;
     const EffectEventHeader& header;
     const EffectEventPayload& payload;
@@ -404,13 +400,13 @@ const BattleAttackProvenance* effectAttackProvenance(const EffectEventContext& c
 struct EffectHitDamageCredit
 {
     BattleAttackProvenance provenance;
-    int targetUnitId{};
+    int targetUnitId{ };
 };
 
 // 求值後由命令持有；來源事件的 lineage 與規則 binding 各自保留原本語義。
 struct EffectExecutionInputs
 {
-    int frame{};
+    int frame{ };
     std::optional<BattleCastProvenance> cast;
     std::optional<BattleAttackProvenance> attack;
     std::optional<EffectHitDamageCredit> hitDamageCredit;
@@ -425,19 +421,19 @@ struct EffectCommandMetadata
     EffectSourceBinding binding;
     EffectRuleId ruleId;
     std::optional<EffectRuleId> statusProducerFamilyRuleId;
-    EffectEvent event{};
-    std::uint32_t ruleOrder{};
+    EffectEvent event{ };
+    std::uint32_t ruleOrder{ };
     // Stable identity of the authored action within the rule. Unlike
     // actionOrder, this value does not expand when the rule repeats.
-    std::uint32_t authoredActionOrder{};
-    std::uint32_t actionOrder{};
-    std::uint32_t targetOrder{};
-    std::uint64_t commandOrdinal{};
+    std::uint32_t authoredActionOrder{ };
+    std::uint32_t actionOrder{ };
+    std::uint32_t targetOrder{ };
+    std::uint64_t commandOrdinal{ };
     int targetUnitId = -1;
     int eventSourceUnitId = -1;
     EffectExecutionLane executionLane = EffectExecutionLane::Configured;
-    std::uint32_t producerActionOrder{};
-    std::uint32_t behaviorRuleOrder{};
+    std::uint32_t producerActionOrder{ };
+    std::uint32_t behaviorRuleOrder{ };
     std::optional<EffectStatusContributionContext> statusContribution;
 };
 
@@ -446,16 +442,16 @@ struct EffectCommandMetadata
 // deliberately does not depend on EffectSourceKind's enum ordinal.
 struct EffectExecutionOrderKey
 {
-    int sourcePrecedence{};
-    std::uint32_t producerRuleOrder{};
+    int sourcePrecedence{ };
+    std::uint32_t producerRuleOrder{ };
     EffectExecutionLane lane = EffectExecutionLane::Configured;
-    std::uint32_t producerActionOrder{};
-    std::uint32_t behaviorRuleOrder{};
+    std::uint32_t producerActionOrder{ };
+    std::uint32_t behaviorRuleOrder{ };
     int holderUnitId = -1;
-    std::uint64_t contributionSequence{};
-    std::uint32_t actionOrder{};
-    std::uint32_t targetOrder{};
-    std::uint64_t commandOrdinal{};
+    std::uint64_t contributionSequence{ };
+    std::uint32_t actionOrder{ };
+    std::uint32_t targetOrder{ };
+    std::uint64_t commandOrdinal{ };
 
     auto operator<=>(const EffectExecutionOrderKey&) const = default;
 };
@@ -473,9 +469,9 @@ EffectExecutionOrderKey statusBehaviorExecutionOrderKey(
 
 struct ModifyAttributeEffectCommand
 {
-    BattleAttribute attribute{};
-    int amount{};
-    AttributeOperation operation{};
+    BattleAttribute attribute{ };
+    int amount{ };
+    AttributeOperation operation{ };
     int durationFrames = 0;
     EffectStackPolicy stack = EffectStackPolicy::Independent;
     std::optional<int> stackLimit;
@@ -488,10 +484,10 @@ ModifyAttributeEffectCommand prepareModifyAttribute(
 struct ModifyDamageEffectCommand
 {
     DamageModifierPerspective perspective = DamageModifierPerspective::Outgoing;
-    DamageModifierStage stage{};
-    DamageChannel channel{};
-    int amount{};
-    DamageModifierOperation operation{};
+    DamageModifierStage stage{ };
+    DamageChannel channel{ };
+    int amount{ };
+    DamageModifierOperation operation{ };
     int durationFrames = 0;
     EffectStackPolicy stack = EffectStackPolicy::Independent;
     std::optional<int> stackLimit;
@@ -512,9 +508,9 @@ using ResourceEffectAmount = std::variant<int, InitializationResourceAmount>;
 
 struct ChangeResourceEffectCommand
 {
-    BattleResource resource{};
-    ResourceEffectAmount amount{};
-    ResourceChangeKind kind{};
+    BattleResource resource{ };
+    ResourceEffectAmount amount{ };
+    ResourceChangeKind kind{ };
     EffectHealKind healKind = EffectHealKind::Direct;
     EffectHealSourcePolicy healSourcePolicy = EffectHealSourcePolicy::RequireAlive;
     bool healRequiresFullMp = false;
@@ -527,7 +523,7 @@ struct ChangeResourceEffectCommand
 
 ChangeResourceEffectCommand prepareChangeResource(
     const ChangeResourceAction& action, ResourceEffectAmount amount,
-    std::vector<int> destinations = {});
+    std::vector<int> destinations = { });
 
 struct ModifyHealTransactionEffectCommand
 {
@@ -536,14 +532,14 @@ struct ModifyHealTransactionEffectCommand
 
 struct ApplyStatusEffectCommand
 {
-    BattleStatusKind status{};
-    int durationFrames{};
-    int stacks{};
-    EffectStackPolicy stack{};
+    BattleStatusKind status{ };
+    int durationFrames{ };
+    int stacks{ };
+    EffectStackPolicy stack{ };
     std::optional<int> stackLimit;
     std::optional<int> targetTotalLimit;
     std::shared_ptr<const StatusBehaviorDefinition> behavior;
-    PoisonSameEventMerge poisonSameEventMerge{};
+    PoisonSameEventMerge poisonSameEventMerge{ };
 };
 
 ApplyStatusEffectCommand prepareStatusApplication(
@@ -576,7 +572,7 @@ struct EffectDamageDelivery
     DamageArea area;
     PerCastHitPolicy perCast;
     std::optional<AreaProjectileDamageDelivery> areaProjectiles;
-    int projectileSourceMaxHpPercent{};
+    int projectileSourceMaxHpPercent{ };
     std::optional<int> displayedSourceMaxHpPercent;
     bool statusTickPresentation = true;
     std::optional<std::vector<int>> targetUnitIds;
@@ -584,13 +580,13 @@ struct EffectDamageDelivery
 
 struct DealDamageEffectCommand
 {
-    int amount{};
+    int amount{ };
     int transactionCount = 1;
-    BattleDamageKind kind{};
+    BattleDamageKind kind{ };
     bool appliesDamageModifiers = true;
     bool triggersHurtInvincibility = true;
-    bool canExecute{};
-    bool applyDefenderTypedStatuses{};
+    bool canExecute{ };
+    bool applyDefenderTypedStatuses{ };
     EffectDamageDelivery delivery;
 };
 
@@ -599,16 +595,18 @@ DealDamageEffectCommand prepareDealDamage(
 
 struct SuppressCurrentCastContactsEffectCommand
 {
-    int originalTargetShield{};
+    int originalTargetShield{ };
 };
 
-struct MakeIncomingAttackMissEffectCommand {};
+struct MakeIncomingAttackMissEffectCommand
+{
+};
 
 struct ResolvedEffectAttackSource
 {
     int unitId = -1;
     Pointf position;
-    int attack{};
+    int attack{ };
 };
 
 struct ModifyAttackEffectCommand
@@ -632,8 +630,8 @@ struct ModifyAttackEffectCommand
 };
 
 ModifyAttackEffectCommand prepareModifyAttack(
-    const ModifyAttackAction& action, std::optional<int> damageOverride = {},
-    std::optional<ResolvedEffectAttackSource> source = {});
+    const ModifyAttackAction& action, std::optional<int> damageOverride = { },
+    std::optional<ResolvedEffectAttackSource> source = { });
 
 struct ForceMoveEffectCommand
 {
@@ -660,15 +658,17 @@ struct ModifyCastEffectCommand
 };
 
 ModifyCastEffectCommand prepareModifyCast(
-    const ModifyCastAction& action, std::optional<int> mpCost = {});
+    const ModifyCastAction& action, std::optional<int> mpCost = { });
 
 // 保留已完成求值的命令位置，維持排序、借用規則及 reduction 回執的邊界。
-struct EvaluatedStateEffectCommand {};
+struct EvaluatedStateEffectCommand
+{
+};
 
 struct StateDamageEffectCommand
 {
-    int amount{};
-    BattleDamageKind kind{};
+    int amount{ };
+    BattleDamageKind kind{ };
     std::vector<int> targetUnitIds;
 };
 
@@ -676,13 +676,13 @@ struct BorrowEffectRulesCommand
 {
     std::vector<int> sourceUnitIds;
     BorrowedRuleFilter filter;
-    CastPropagationPolicy propagation{};
+    CastPropagationPolicy propagation{ };
 };
 
 struct CopyAttackDefinitionCommand
 {
     std::vector<int> sourceUnitIds;
-    CastPropagationPolicy propagation{};
+    CastPropagationPolicy propagation{ };
 };
 
 using StateMachineExecution = std::variant<
@@ -736,10 +736,10 @@ struct BoundEffectRule
     EffectSourceBinding binding;
     // 定義在綁定後不再改動；預測分支只需複製各自的執行狀態。
     std::shared_ptr<const EffectRule> definition;
-    std::uint32_t order{};
+    std::uint32_t order{ };
     std::optional<BattleCastId> castScope;
     CastPropagationPolicy scopedPropagation = CastPropagationPolicy::SourceRules;
-    EffectRuleRuntimeState runtime{};
+    EffectRuleRuntimeState runtime{ };
 
     const EffectRule& rule() const { return *definition; }
 };
@@ -747,9 +747,9 @@ struct BoundEffectRule
 struct EffectRuleRuntimeKey
 {
     int ownerUnitId = -1;
-    EffectSourceKind sourceKind{};
-    int sourceId{};
-    std::uint64_t sourceInstanceId{};
+    EffectSourceKind sourceKind{ };
+    int sourceId{ };
+    std::uint64_t sourceInstanceId{ };
     EffectRuleId ruleId;
 
     auto operator<=>(const EffectRuleRuntimeKey&) const = default;
@@ -758,11 +758,11 @@ struct EffectRuleRuntimeKey
 struct EffectStateKey
 {
     int ownerUnitId = -1;
-    EffectSourceKind sourceKind{};
-    int sourceId{};
-    std::uint64_t sourceInstanceId{};
-    EffectStateSlot slot{};
-    std::uint64_t scopeId{};
+    EffectSourceKind sourceKind{ };
+    int sourceId{ };
+    std::uint64_t sourceInstanceId{ };
+    EffectStateSlot slot{ };
+    std::uint64_t scopeId{ };
 
     auto operator<=>(const EffectStateKey&) const = default;
 };
@@ -771,11 +771,8 @@ class BattleEffectRuleStore
 {
 public:
     BattleEffectRuleStore() = default;
-    explicit BattleEffectRuleStore(std::pmr::memory_resource* memoryResource)
-        : rules_(memoryResource)
-        , ruleIndexByKey_(memoryResource)
-        , stateValues_(memoryResource)
-        , blinkAttackWeakestTargetByOwner_(memoryResource)
+
+    explicit BattleEffectRuleStore(std::pmr::memory_resource* memoryResource) : rules_(memoryResource), ruleIndexByKey_(memoryResource), stateValues_(memoryResource), blinkAttackWeakestTargetByOwner_(memoryResource)
     {
     }
 
@@ -786,12 +783,12 @@ public:
         EffectRuleAuthoringContext context = EffectRuleAuthoringContext::Configured);
     void append(EffectSourceBinding binding, std::span<const EffectRule> rules);
     void appendClonedOwnerRules(int sourceOwnerUnitId,
-                                int cloneOwnerUnitId,
-                                int cloneTeam);
+        int cloneOwnerUnitId,
+        int cloneTeam);
     void appendAntiComboTransferredRules(int sourceOwnerUnitId,
-                                         int targetOwnerUnitId,
-                                         int targetTeam,
-                                         int comboId);
+        int targetOwnerUnitId,
+        int targetTeam,
+        int comboId);
 
     std::span<const BoundEffectRule> rules() const;
     std::vector<std::size_t> bindBorrowedUltimateRules(
@@ -804,36 +801,35 @@ public:
     void removeCastScopedRules(BattleCastId castId);
     std::size_t castScopedRuleCount(BattleCastId castId) const;
     const EffectRuleRuntimeState& runtime(const EffectSourceBinding& binding,
-                                          EffectRuleId ruleId) const;
+        EffectRuleId ruleId) const;
     int activationCount(const EffectSourceBinding& binding, EffectRuleId ruleId) const;
     int activationEvaluationCount(const EffectSourceBinding& binding,
-                                  EffectRuleId ruleId,
-                                  BattleCastId castId,
-                                  int targetUnitId) const;
+        EffectRuleId ruleId,
+        BattleCastId castId,
+        int targetUnitId) const;
     bool canActivateRuntimeRule(const EffectSourceBinding& binding,
-                                EffectRuleId ruleId,
-                                int frame) const;
+        EffectRuleId ruleId,
+        int frame) const;
     bool tryActivateRuntimeRule(const EffectSourceBinding& binding,
-                                EffectRuleId ruleId,
-                                int frame,
-                                BattleRuntimeRandom& random);
+        EffectRuleId ruleId,
+        int frame,
+        BattleRuntimeRandom& random);
     void recordRuntimeRuleActivation(const EffectSourceBinding& binding,
-                                     EffectRuleId ruleId,
-                                     int frame);
+        EffectRuleId ruleId,
+        int frame);
     void resetOwnerBattleActivationCounts(int ownerUnitId);
     bool blinkAttackUsesWeakestTarget(int ownerUnitId) const;
     void advanceBlinkAttackTargetMode(int ownerUnitId);
     std::int64_t stateValue(const EffectSourceBinding& binding,
-                            EffectStateSlot slot,
-                            std::uint64_t scopeId = 0) const;
+        EffectStateSlot slot,
+        std::uint64_t scopeId = 0) const;
     void setStateValue(const EffectSourceBinding& binding,
-                       EffectStateSlot slot,
-                       std::int64_t value,
-                       std::uint64_t scopeId = 0);
+        EffectStateSlot slot,
+        std::int64_t value,
+        std::uint64_t scopeId = 0);
 
 private:
-    static constexpr std::size_t EventCount =
-        static_cast<std::size_t>(EffectEvent::StatusPersistent) + 1;
+    static constexpr std::size_t EventCount = static_cast<std::size_t>(EffectEvent::StatusPersistent) + 1;
 
     std::pmr::vector<BoundEffectRule> rules_;
     std::array<std::vector<std::size_t>, EventCount> ruleIndicesByEvent_;
@@ -841,7 +837,7 @@ private:
     std::pmr::map<EffectStateKey, std::int64_t> stateValues_;
     std::pmr::map<int, bool> blinkAttackWeakestTargetByOwner_;
     std::uint64_t nextRuntimeInstanceId_ = 1;
-    std::uint32_t nextRuleOrder_{};
+    std::uint32_t nextRuleOrder_{ };
 
     std::uint32_t allocateRuleOrder();
     void rebuildEventIndices();
@@ -860,13 +856,13 @@ struct ActiveStatusBehaviorView
 {
     EffectSourceBinding binding;
     EffectRuleId producerRuleId;
-    std::uint32_t producerRuleOrder{};
-    std::uint32_t producerActionOrder{};
+    std::uint32_t producerRuleOrder{ };
+    std::uint32_t producerActionOrder{ };
     int holderUnitId = -1;
     int sourceUnitId = -1;
-    BattleStatusKind kind{};
-    int quantity{};
-    std::uint64_t appliedSequence{};
+    BattleStatusKind kind{ };
+    int quantity{ };
+    std::uint64_t appliedSequence{ };
     std::shared_ptr<const StatusBehaviorDefinition> behavior;
     std::vector<EffectRuleRuntimeState>* runtime = nullptr;
 };
@@ -886,7 +882,8 @@ struct StatusBehaviorDispatchLiveness
     std::function<std::optional<int>(
         int holderUnitId,
         std::uint64_t appliedSequence,
-        BattleStatusKind kind)> contributionQuantity;
+        BattleStatusKind kind)>
+        contributionQuantity;
     std::function<void(std::span<const EffectCommand>)> reduceRuleCommands;
 };
 
@@ -896,7 +893,7 @@ struct StatusBehaviorDispatchLiveness
 // The bound pointer remains valid until the rule store is mutated.
 struct EffectExactRuntimeRuleMatch
 {
-    const BoundEffectRule* bound{};
+    const BoundEffectRule* bound{ };
     std::pmr::vector<int> targetUnitIds;
 };
 
@@ -928,8 +925,8 @@ public:
         BattleRuntimeRandom& random,
         std::pmr::memory_resource* memoryResource = std::pmr::get_default_resource()) const;
     BattleEffectDispatchResult dispatch(BattleEffectRuleStore& store,
-                                        const EffectEventContext& context,
-                                        BattleRuntimeRandom& random) const;
+        const EffectEventContext& context,
+        BattleRuntimeRandom& random) const;
     BattleEffectDispatchResult dispatchRuleIndices(
         BattleEffectRuleStore& store,
         const EffectEventContext& context,
@@ -963,13 +960,13 @@ public:
         EffectEvent event,
         StatusBehaviorDispatchFilter filter);
     static int evaluateNumber(const EffectNumber& number,
-                              const EffectEventContext& context,
-                              const EffectUnitSnapshot& target);
+        const EffectEventContext& context,
+        const EffectUnitSnapshot& target);
     static std::vector<int> selectTargets(const EffectSelector& selector,
-                                          const EffectEventContext& context,
-                                          BattleRuntimeRandom& random,
-                                          const std::function<bool(
-                                              const EffectUnitSnapshot&)>& candidateFilter = {});
+        const EffectEventContext& context,
+        BattleRuntimeRandom& random,
+        const std::function<bool(
+            const EffectUnitSnapshot&)>& candidateFilter = { });
 
 private:
     void finalizeEventDispatch(
@@ -978,4 +975,4 @@ private:
         BattleEffectDispatchResult& result) const;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

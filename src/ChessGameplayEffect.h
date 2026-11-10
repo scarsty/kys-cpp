@@ -35,9 +35,9 @@ public:
 struct GameplayEffectParameter
 {
     std::string_view name;
-    int minimum{};
-    int maximum{};
-    std::span<const std::string_view> choices{};
+    int minimum{ };
+    int maximum{ };
+    std::span<const std::string_view> choices{ };
     std::optional<int> defaultValue;
 };
 
@@ -55,7 +55,7 @@ std::vector<EffectRule> doubledGameplayEffectRules(
     std::span<const GameplayEffect> effects, std::span<const EffectRule> originalRules);
 
 bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& effects, std::vector<EffectRule>& rules,
-                          std::uint64_t& nextRuleId, const std::string& context,
-                          const ChessDiagnosticSink& diagnostics = {});
+    std::uint64_t& nextRuleId, const std::string& context,
+    const ChessDiagnosticSink& diagnostics = { });
 
 }    // namespace KysChess

@@ -1,39 +1,23 @@
 ﻿#pragma once
-#include "UiFlow.h"
 #include "Camera.h"
 #include "Point.h"
+#include "UiFlow.h"
 #include "Widget.h"
 
 //主地图，子场景，战斗场景均继承此类
 class Scene : public Widget
 {
-protected:
-    int result_ = -1;
-    bool completed_{ };
-    void setComplete(bool value)
-    {
-        completed_ = value;
-    }
-    void completeWithResult(int value)
-    {
-        result_ = value;
-        completed_ = true;
-    }
-    bool isComplete() const
-    {
-        return completed_;
-    }
-
 public:
     void onPresentation() override
     {
         completed_ = false;
         result_ = -1;
     }
+
     Scene();
     virtual ~Scene();
 
-    virtual void draw() override {}
+    virtual void draw() override { }
 
     virtual void onEvent(EngineEvent& e) override
     {
@@ -46,7 +30,7 @@ public:
     int render_center_y_ = 0;
 
     const static inline int TILE_W = 36;    //小图块大小X
-    const static inline int TILE_H = 18;     //小图块大小Y
+    const static inline int TILE_H = 18;    //小图块大小Y
 
     //确定视野使用
     int view_width_region_ = 0;
@@ -145,4 +129,24 @@ public:
     }
 
     Camera camera_;    //镜头位置
+
+protected:
+    int result_ = -1;
+    bool completed_{ };
+
+    void setComplete(bool value)
+    {
+        completed_ = value;
+    }
+
+    void completeWithResult(int value)
+    {
+        result_ = value;
+        completed_ = true;
+    }
+
+    bool isComplete() const
+    {
+        return completed_;
+    }
 };

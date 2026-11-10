@@ -11,6 +11,37 @@ class Font
 {
     friend class UIRenderer;
 
+public:
+    static Font* getInstance()
+    {
+        static Font f;
+        return &f;
+    }
+
+    static int utf8CharLength(unsigned char c);
+    static int utf8DisplayWidth(unsigned char c);
+    static Rect getBoxSize(int textLen, int size, int x, int y);
+
+    void setStatMessage(int s) { stat_message_ = s; }
+
+    int draw(const std::string& text, int size, int x, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255);
+    void drawWithBox(const std::string& text, int size, int x, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255, uint8_t alpha_box = 255);
+    void drawWithBoxCentered(const std::string& text, int size, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255, uint8_t alpha_box = 255);
+    void executeDrawCalls();
+    void clearBuffer();
+    int getBufferSize();
+    static int getTextDrawSize(const std::string& text);
+
+    bool isSimplified() const { return simplified_ != 0; }
+
+    void setSimplified(int s) { simplified_ = s; }
+
+    std::string localize(const std::string& str);
+
+    std::string T2S(const std::string& str) { return cct2s_.conv(str); }
+
+    std::string S2T(const std::string& str) { return ccs2t_.conv(str); }
+
 private:
     Font();
 
@@ -29,27 +60,4 @@ private:
     SimpleCC ccs2t_;
 
     int renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha);
-
-public:
-    static Font* getInstance()
-    {
-        static Font f;
-        return &f;
-    }
-    static int utf8CharLength(unsigned char c);
-    static int utf8DisplayWidth(unsigned char c);
-    static Rect getBoxSize(int textLen, int size, int x, int y);
-    void setStatMessage(int s) { stat_message_ = s; }
-    int draw(const std::string& text, int size, int x, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255);
-    void drawWithBox(const std::string& text, int size, int x, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255, uint8_t alpha_box = 255);
-    void drawWithBoxCentered(const std::string& text, int size, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255, uint8_t alpha_box = 255);
-    void executeDrawCalls();
-    void clearBuffer();
-    int getBufferSize();
-    static int getTextDrawSize(const std::string& text);
-    bool isSimplified() const { return simplified_ != 0; }
-    void setSimplified(int s) { simplified_ = s; }
-    std::string localize(const std::string& str);
-    std::string T2S(const std::string& str) { return cct2s_.conv(str); }
-    std::string S2T(const std::string& str) { return ccs2t_.conv(str); }
 };

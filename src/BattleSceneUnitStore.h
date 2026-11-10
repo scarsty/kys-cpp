@@ -15,7 +15,7 @@ struct BattleSceneUnitPresentationState
     int unitId = -1;
     int shake = 0;
     int attention = 0;
-    std::array<int, 5> fightFrames{};
+    std::array<int, 5> fightFrames{ };
 };
 
 class BattleSceneUnitStore
@@ -33,6 +33,7 @@ public:
         assert(runtime_session_ != nullptr);
         return runtime_session_->runtimeUnits();
     }
+
     std::vector<int> allyUnitIds() const;
 
     void setUnitShake(int unitId, int shake);

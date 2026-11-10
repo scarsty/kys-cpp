@@ -8,6 +8,7 @@ public:
     WidgetFromJson()
     {
     }
+
     WidgetFromJson(const std::string json_str);
     void init(const std::string json_str);
     virtual ~WidgetFromJson() = default;

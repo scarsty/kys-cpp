@@ -1,32 +1,24 @@
 ﻿#pragma once
 #include "INIReader.h"
+#include "filefunc.h"
 #include "runtime_format.h"    //支持std::format的运行时格式化，c++26前暂时凑合用
 #include <cmath>
 #include <cstdint>
 #include <print>
-#include "filefunc.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
 
 #ifdef __ANDROID__
-#include <android/log.h>
 #include <SDL3/SDL_system.h>
+#include <android/log.h>
 #endif
 
 //此类中是一些游戏中的公式，例如使用物品的效果，伤害公式等
 //通常来说应该全部是静态函数
 class GameUtil : public INIReaderNormal
 {
-private:
-    GameUtil();
-    ~GameUtil();
-    static std::string& versionStorage()
-    {
-        static std::string v;
-        return v;
-    }
 public:
     static GameUtil* getInstance()
     {
@@ -151,10 +143,11 @@ public:
     {
 #ifdef __EMSCRIPTEN__
         EM_ASM({
-            if (typeof FS !== 'undefined' && FS.syncfs) {
+            if (typeof FS != = 'undefined' && FS.syncfs)
+            {
                 FS.syncfs(false, function(err) {
-                    if (err) console.error('[kys] IDBFS flush error:', err);
-                });
+                    if (err){ console.error('[kys] IDBFS flush error:', err);
+} });
             }
         });
 #endif
@@ -181,6 +174,16 @@ public:
     {
         static double t = -1000.0;
         return t;
+    }
+
+private:
+    GameUtil();
+    ~GameUtil();
+
+    static std::string& versionStorage()
+    {
+        static std::string v;
+        return v;
     }
 };
 

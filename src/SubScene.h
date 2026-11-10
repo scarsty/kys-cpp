@@ -1,9 +1,9 @@
 ﻿#pragma once
-#include "UiFlow.h"
-#include "UiCommand.h"
 #include "Cloud.h"
-#include "Scene.h"
 #include "Save.h"
+#include "Scene.h"
+#include "UiCommand.h"
+#include "UiFlow.h"
 
 #include <memory>
 #include <string>
@@ -22,36 +22,27 @@ public:
         return commands_;
     }
 
-private:
-    UiOutput<UiCommand> commands_;
-
-public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
     void onEvent(EngineEvent& event) override;
+
     bool onConfirm() override
     {
         commands_.publish({ UiCommand::Kind::Interact });
         return true;
     }
 
-public:
     [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
 
-public:
     [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
 
-private:
-    SubScene();
-
-public:
     SubScene(int id);
     virtual ~SubScene();
 
     int view_x_ = 0, view_y_ = 0;
 
-    int const MAN_PIC_0 = 2501;            //初始场景主角图偏移量
-    int const MAN_PIC_COUNT = 7;           //单向主角图张数
-    int submap_id_;   //场景号
+    int const MAN_PIC_0 = 2501;     //初始场景主角图偏移量
+    int const MAN_PIC_COUNT = 7;    //单向主角图张数
+    int submap_id_;                 //场景号
 
     SubMapInfo* submap_info_;
 
@@ -64,9 +55,8 @@ public:
     std::unique_ptr<KysChess::ChessMod> chess_mod_;
     std::shared_ptr<CloudGroup> cloud_group_;
 
-    SDL_Rect preparation_button_{1032, 20, 216, 60};
+    SDL_Rect preparation_button_{ 1032, 20, 216, 60 };
 
-public:
     SubMapInfo* getMapInfo() { return submap_info_; }
 
     void changeExitMusic(int m) { exit_music_ = m; }
@@ -74,8 +64,17 @@ public:
     void setID(int id);
 
     //注意视角和主角的位置可能不一样
-    void setViewPosition(int x, int y) { view_x_ = x; view_y_ = y; }
-    void setManViewPosition(int x, int y) { setManPosition(x, y); setViewPosition(x, y); }
+    void setViewPosition(int x, int y)
+    {
+        view_x_ = x;
+        view_y_ = y;
+    }
+
+    void setManViewPosition(int x, int y)
+    {
+        setManPosition(x, y);
+        setViewPosition(x, y);
+    }
 
     virtual void draw() override;
 
@@ -95,11 +94,13 @@ public:
     {
         co_return co_await checkEvent(ui, x, y, tw, -1);
     }
+
     //第二类事件，物品触发
     [[nodiscard]] UiTask<bool> checkEvent2(UiFlow& ui, int x, int y, int tw, int item_id)
     {
         co_return co_await checkEvent(ui, x, y, tw, item_id);
     }
+
     //第三类事件，经过触发
     [[nodiscard]] UiTask<bool> checkEvent3(UiFlow& ui, int x, int y)
     {
@@ -117,7 +118,8 @@ public:
     virtual bool isOutScreen(int x, int y) override;
     virtual bool canWalk(int x, int y) override;
 
-    int calManPic() { return MAN_PIC_0 + towards_ * MAN_PIC_COUNT + step_; }  //每个方向的第一张是静止图
+    int calManPic() { return MAN_PIC_0 + towards_ * MAN_PIC_COUNT + step_; }    //每个方向的第一张是静止图
+
     void forceManPic(int pic) { force_man_pic_ = pic; }
 
     void forceExit();
@@ -130,4 +132,9 @@ public:
     void fillEarth();
 
     void reDrawEarthTexture();
+
+private:
+    UiOutput<UiCommand> commands_;
+
+    SubScene();
 };

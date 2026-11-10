@@ -29,4 +29,4 @@ public:
         const BalanceConfig::ChallengeDef& challenge);
 };
 
-}
+}    //namespace KysChess

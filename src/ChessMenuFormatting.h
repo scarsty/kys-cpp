@@ -1,10 +1,10 @@
 #pragma once
 
-#include "Color.h"
 #include "ChessCatalogQueries.h"
 #include "ChessGameContent.h"
 #include "ChessManagementRules.h"
 #include "ChessRewardRules.h"
+#include "Color.h"
 
 #include <algorithm>
 #include <cassert>
@@ -27,18 +27,19 @@ inline std::string chessStarUpgradeRewardTitle(
     assert(firstPiece != state.roster.end());
     const int sourceStar = firstPiece->second.star;
     const int targetStar = pending.options.front().value2;
-    assert(std::ranges::all_of(pending.options, [&](const ChessRewardOption& option) {
-        const auto piece = state.roster.find(option.value);
-        return piece != state.roster.end()
-            && piece->second.star == sourceStar
-            && option.value2 == targetStar;
-    }));
+    assert(std::ranges::all_of(pending.options, [&](const ChessRewardOption& option)
+        {
+            const auto piece = state.roster.find(option.value);
+            return piece != state.roster.end()
+                && piece->second.star == sourceStar
+                && option.value2 == targetStar;
+        }));
     return std::format("選擇升星 {}★→{}★", sourceStar, targetStar);
 }
 
 struct ChessMenuOutlineStyle
 {
-    Color color{};
+    Color color{ };
     bool animated = false;
     int thickness = 1;
 };
@@ -80,18 +81,18 @@ inline ChessMenuOutlineStyle chessShopRowOutlineStyle(ChessShopRowEmphasis empha
     switch (emphasis)
     {
     case ChessShopRowEmphasis::None:
-        return {};
+        return { };
     case ChessShopRowEmphasis::Owned:
-        return {{100, 200, 255, 220}, true, 1};
+        return { { 100, 200, 255, 220 }, true, 1 };
     case ChessShopRowEmphasis::Merge:
-        return {{255, 215, 0, 255}, true, 3};
+        return { { 255, 215, 0, 255 }, true, 3 };
     }
     std::unreachable();
 }
 
 struct ChessBuyExpDeploymentPreview
 {
-    int current{};
+    int current{ };
     std::optional<int> next;
 };
 
@@ -115,18 +116,19 @@ inline ChessBuyExpDeploymentPreview buildChessBuyExpDeploymentPreview(
 inline std::vector<int> buildChessPoolBrowseOrder(const ChessGameContent& content)
 {
     std::vector<int> roleIds = content.poolRoleIds();
-    std::stable_sort(roleIds.begin(), roleIds.end(), [&](int leftId, int rightId) {
-        const auto* left = content.role(leftId);
-        const auto* right = content.role(rightId);
-        assert(left && right);
-        return left->Cost < right->Cost;
-    });
+    std::stable_sort(roleIds.begin(), roleIds.end(), [&](int leftId, int rightId)
+        {
+            const auto* left = content.role(leftId);
+            const auto* right = content.role(rightId);
+            assert(left && right);
+            return left->Cost < right->Cost;
+        });
     return roleIds;
 }
 
 struct ChessBanManagementRow
 {
-    int roleId{};
+    int roleId{ };
     bool banned = false;
 };
 
@@ -136,12 +138,13 @@ inline std::vector<ChessBanManagementRow> buildChessBanManagementRows(
 {
     std::vector<int> roleIds = observation.seenRoles;
     roleIds.insert(roleIds.end(), observation.bans.begin(), observation.bans.end());
-    std::ranges::sort(roleIds, [&](int leftId, int rightId) {
-        const auto* left = content.role(leftId);
-        const auto* right = content.role(rightId);
-        assert(left && right);
-        return left->Cost != right->Cost ? left->Cost < right->Cost : leftId < rightId;
-    });
+    std::ranges::sort(roleIds, [&](int leftId, int rightId)
+        {
+            const auto* left = content.role(leftId);
+            const auto* right = content.role(rightId);
+            assert(left && right);
+            return left->Cost != right->Cost ? left->Cost < right->Cost : leftId < rightId;
+        });
 
     roleIds.erase(std::unique(roleIds.begin(), roleIds.end()), roleIds.end());
 
@@ -149,16 +152,16 @@ inline std::vector<ChessBanManagementRow> buildChessBanManagementRows(
     rows.reserve(roleIds.size());
     for (const int roleId : roleIds)
     {
-        rows.push_back({roleId, std::ranges::contains(observation.bans, roleId)});
+        rows.push_back({ roleId, std::ranges::contains(observation.bans, roleId) });
     }
     return rows;
 }
 
 struct ChessEquipmentMenuOrder
 {
-    bool owned{};
-    int tier{};
-    int itemId{};
+    bool owned{ };
+    int tier{ };
+    int itemId{ };
 
     bool operator==(const ChessEquipmentMenuOrder&) const = default;
 };

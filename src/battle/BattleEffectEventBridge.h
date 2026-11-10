@@ -16,8 +16,8 @@ struct BattleRuntimeState;
 // inferred from the frame or from an unrelated transaction identifier.
 struct BattleEffectEventHeaderInput
 {
-    int frame{};
-    std::uint64_t eventOrdinal{};
+    int frame{ };
+    std::uint64_t eventOrdinal{ };
     int ownerUnitId = -1;
     EffectFormulaInputs formulaInputs;
     std::optional<int> executionFrame;
@@ -38,11 +38,11 @@ struct BattleCastLifecycleEffectInput
 // mistaken for transaction snapshots.
 struct BattleDamageResolvedEffectInput
 {
-    std::uint64_t transactionId{};
+    std::uint64_t transactionId{ };
     std::optional<EffectUnitSnapshot> attackerBefore;
     EffectUnitSnapshot defenderBefore;
-    int rawDamage{};
-    int resolvedDamage{};
+    int rawDamage{ };
+    int resolvedDamage{ };
 };
 
 // Owns every unit snapshot referenced by the context's read view.  context()
@@ -61,9 +61,9 @@ public:
 
     EffectEvent event() const;
     const EffectEventPayload& payload() const;
-    EffectEventContext context() const &;
+    EffectEventContext context() const&;
     EffectEventContext context() && = delete;
-    EffectEventContext context() const && = delete;
+    EffectEventContext context() const&& = delete;
 
 private:
     BattleEffectRuntimeSnapshot battle_;
@@ -78,6 +78,7 @@ public:
     ~BattleEffectDispatchPrediction();
     BattleEffectDispatchPrediction(const BattleEffectDispatchPrediction&) = delete;
     BattleEffectDispatchPrediction& operator=(const BattleEffectDispatchPrediction&) = delete;
+
     const StatusBehaviorDispatchLiveness& hooks() const { return hooks_; }
 
 private:
@@ -153,4 +154,4 @@ public:
         BattleCastId castId) const;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

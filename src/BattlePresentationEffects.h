@@ -16,7 +16,7 @@
 struct BattleAreaEffectSnapshot
 {
     // 與區域壽命使用相同的模擬幀；不隨死亡停格或慢動作的場景更新前進。
-    int frame{};
+    int frame{ };
     std::vector<KysChess::Battle::BattleAreaPresentation> areas;
 };
 
@@ -72,7 +72,7 @@ struct BattleTextEffect
     int PaperFollowUnitId = -1;
     Color color;
     int Type = 0;
-    float PaperScreenOffsetX{};
+    float PaperScreenOffsetX{ };
 };
 
 inline constexpr int BattleRoleEchoInitialAlpha = 255;
@@ -89,7 +89,7 @@ struct BattleRoleEchoEffect
     int SourceUnitId = -1;
     int TargetUnitId = -1;
     int ActType = -1;
-    int Frame{};
+    int Frame{ };
     int TotalFrame = 1;
     int Alpha = BattleRoleEchoInitialAlpha;
     float Offset = BattleRoleEchoOffset;

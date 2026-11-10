@@ -22,7 +22,9 @@ public:
         const Pointf& center,
         BattleSceneCameraBounds bounds,
         bool enabled);
+
     bool manualDragging() const { return manualDragging_; }
+
     Pointf updateAuto(
         const Pointf& center,
         const BattleSceneUnitStore& units,

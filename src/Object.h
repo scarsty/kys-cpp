@@ -16,8 +16,7 @@ public:
     int can_walk_ = 0;
     ObjectMaterial material_ = ObjectMaterial::Stone;
 
-public:
     TextureWarpper* getTexture() { return tex_; }
+
     void calPropertyByTexture();
 };
-

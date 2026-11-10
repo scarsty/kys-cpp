@@ -26,13 +26,15 @@ inline std::string chessLateBloomerSelectionDescription(const ChessGameContent& 
         role->Name, piece.star, piece.fightsWon, talent.evolutionWins);
     const int shield = talent.evolutionStatusShields.at(role->Cost - 1);
     if (shield > 0)
+    {
         text += std::format("\n突破後每次開戰獲得{}幀狀態護盾，可抵銷負面狀態的持續時間", shield);
+    }
     return text;
 }
 
 struct ChessPreparationCombo
 {
-    const ComboDef* definition{};
+    const ComboDef* definition{ };
     ChessComboProgress progress;
 };
 
@@ -43,12 +45,20 @@ inline std::vector<ChessPreparationCombo> chessPreparationCombos(
     auto progresses = evaluateChessComboProgresses(state, content);
     std::vector<ChessPreparationCombo> result;
     for (std::size_t i = 0; i < progresses.size(); ++i)
+    {
         if (!content.combos()[i].isNpcOnly)
-            result.push_back({&content.combos()[i], std::move(progresses[i])});
-    std::stable_sort(result.begin(), result.end(), [](const auto& left, const auto& right) {
-        if (left.progress.active != right.progress.active) return left.progress.active;
-        return left.progress.effectiveCount > right.progress.effectiveCount;
-    });
+        {
+            result.push_back({ &content.combos()[i], std::move(progresses[i]) });
+        }
+    }
+    std::stable_sort(result.begin(), result.end(), [](const auto& left, const auto& right)
+        {
+            if (left.progress.active != right.progress.active)
+            {
+                return left.progress.active;
+            }
+            return left.progress.effectiveCount > right.progress.effectiveCount;
+        });
     return result;
 }
 
@@ -59,13 +69,20 @@ struct ChessPreparationSelection
     int shopSlot = -1;
     int shopRoleId = -1;
 
-    void selectPiece(int id) { *this = {id, -1, -1}; }
-    void selectShop(int slot, int roleId) { *this = {-1, slot, roleId}; }
+    void selectPiece(int id) { *this = { id, -1, -1 }; }
+
+    void selectShop(int slot, int roleId) { *this = { -1, slot, roleId }; }
+
     void reconcile(const ChessSessionState& state)
     {
-        if (instanceId >= 0 && !state.roster.contains(instanceId)) *this = {};
-        if (shopSlot >= 0 && (shopSlot >= static_cast<int>(state.shop.size())
-            || state.shop[shopSlot].roleId != shopRoleId)) *this = {};
+        if (instanceId >= 0 && !state.roster.contains(instanceId))
+        {
+            *this = { };
+        }
+        if (shopSlot >= 0 && (shopSlot >= static_cast<int>(state.shop.size()) || state.shop[shopSlot].roleId != shopRoleId))
+        {
+            *this = { };
+        }
     }
 };
 
@@ -77,15 +94,34 @@ struct ChessPreparationConfirmation
 
     bool confirm(const std::string& key)
     {
-        if (armedKey == key) { armedKey.clear(); return true; }
+        if (armedKey == key)
+        {
+            armedKey.clear();
+            return true;
+        }
         armedKey = key;
         return false;
     }
+
     void reset() { armedKey.clear(); }
-    void cancelUnless(const std::string& key) { if (armedKey != key) reset(); }
+
+    void cancelUnless(const std::string& key)
+    {
+        if (armedKey != key)
+        {
+            reset();
+        }
+    }
 };
 
-enum class ChessPreparationView { Piece, Equipment, Information, Neigongs, Neigong };
+enum class ChessPreparationView
+{
+    Piece,
+    Equipment,
+    Information,
+    Neigongs,
+    Neigong
+};
 
 // 整備的顯示順序保留原有位置，新上／下陣的棋子排在目的地末尾。
 // 戰場站位仍由 formationSlots 管理，不因整備動畫而改動。
@@ -96,38 +132,52 @@ struct ChessPreparationRosterOrder
 
     void reconcile(const ChessSessionState& state)
     {
-        const auto keep = [&](std::vector<int>& ids, bool isDeployed) {
-            std::erase_if(ids, [&](int id) {
-                const auto found = state.roster.find(id);
-                return found == state.roster.end() || found->second.deployed != isDeployed;
-            });
+        const auto keep = [&](std::vector<int>& ids, bool isDeployed)
+        {
+            std::erase_if(ids, [&](int id)
+                {
+                    const auto found = state.roster.find(id);
+                    return found == state.roster.end() || found->second.deployed != isDeployed;
+                });
         };
         keep(deployed, true);
         keep(bench, false);
         for (int id : state.formationSlots)
-            if (id >= 0 && !std::ranges::contains(deployed, id)) deployed.push_back(id);
+        {
+            if (id >= 0 && !std::ranges::contains(deployed, id))
+            {
+                deployed.push_back(id);
+            }
+        }
         for (const auto& [id, piece] : state.roster)
-            if (!piece.deployed && !std::ranges::contains(bench, id)) bench.push_back(id);
+        {
+            if (!piece.deployed && !std::ranges::contains(bench, id))
+            {
+                bench.push_back(id);
+            }
+        }
     }
 };
 
 struct ChessPreparationCardMotion
 {
-    PanelFrame from{};
-    PanelFrame to{};
-    double startedAt{};
+    PanelFrame from{ };
+    PanelFrame to{ };
+    double startedAt{ };
     static constexpr double duration = 220;
 
     bool active(double now) const { return now < startedAt + duration; }
+
     PanelFrame frame(double now) const
     {
         const double t = std::clamp((now - startedAt) / duration, 0.0, 1.0);
         const double eased = 1 - (1 - t) * (1 - t) * (1 - t);
-        const auto interpolate = [eased](int start, int end) {
+        const auto interpolate = [eased](int start, int end)
+        {
             return static_cast<int>(start + (end - start) * eased + 0.5);
         };
-        return {interpolate(from.x, to.x), interpolate(from.y, to.y),
-            interpolate(from.w, to.w), interpolate(from.h, to.h)};
+        return { interpolate(from.x, to.x), interpolate(from.y, to.y),
+            interpolate(from.w, to.w), interpolate(from.h, to.h) };
     }
 };
 
@@ -135,27 +185,39 @@ struct ChessPreparationCardMotion
 struct ChessPreparationEquipmentPopover
 {
     int equipmentId = -1;
-    bool pinned{};
-    int scroll{};
+    bool pinned{ };
+    int scroll{ };
 
     void preview(int id)
     {
-        if (!pinned && equipmentId != id) { equipmentId = id; scroll = 0; }
+        if (!pinned && equipmentId != id)
+        {
+            equipmentId = id;
+            scroll = 0;
+        }
     }
-    void pin(int id) { equipmentId = id; pinned = true; scroll = 0; }
-    void dismiss() { *this = {}; }
+
+    void pin(int id)
+    {
+        equipmentId = id;
+        pinned = true;
+        scroll = 0;
+    }
+
+    void dismiss() { *this = { }; }
+
     void scrollBy(int delta, int maximum) { scroll = std::clamp(scroll + delta, 0, maximum); }
 };
 
 struct ChessPreparationNavigationContext
 {
-    ChessPreparationView view{};
-    int listPage{};
-    int textPage{};
+    ChessPreparationView view{ };
+    int listPage{ };
+    int textPage{ };
     std::string focusKey;
     ChessPreparationSelection selection;
     int equipmentId = -1;
-    int equipmentType{};
+    int equipmentType{ };
     int neigongId = -1;
     std::string information;
 };
@@ -164,14 +226,20 @@ class ChessPreparationHistory
 {
 public:
     void push(ChessPreparationNavigationContext context) { entries_.push_back(std::move(context)); }
+
     void clear() { entries_.clear(); }
+
     std::optional<ChessPreparationNavigationContext> pop()
     {
-        if (entries_.empty()) return std::nullopt;
+        if (entries_.empty())
+        {
+            return std::nullopt;
+        }
         auto context = std::move(entries_.back());
         entries_.pop_back();
         return context;
     }
+
 private:
     std::vector<ChessPreparationNavigationContext> entries_;
 };
@@ -184,7 +252,9 @@ inline std::optional<int> chessPreparationPurchaseDestination(
         if ((event->type == ChessSemanticEventType::ChessPurchased
                 || event->type == ChessSemanticEventType::ChessMerged)
             && state.roster.contains(event->primaryId))
+        {
             return event->primaryId;
+        }
     }
     return std::nullopt;
 }
@@ -194,8 +264,16 @@ inline ChessAction chessPreparationDeployment(const ChessSessionState& state, in
     ChessAction action;
     action.type = ChessActionType::SetDeployment;
     for (const auto& [id, piece] : state.roster)
-        if (piece.deployed && id != instanceId) action.chessInstanceIds.push_back(id);
-    if (!state.roster.at(instanceId).deployed) action.chessInstanceIds.push_back(instanceId);
+    {
+        if (piece.deployed && id != instanceId)
+        {
+            action.chessInstanceIds.push_back(id);
+        }
+    }
+    if (!state.roster.at(instanceId).deployed)
+    {
+        action.chessInstanceIds.push_back(instanceId);
+    }
     return action;
 }
 
@@ -204,9 +282,14 @@ inline ChessAction chessPreparationReplacement(const ChessSessionState& state, i
     ChessAction action;
     action.type = ChessActionType::SetDeployment;
     for (const auto& [id, piece] : state.roster)
-        if (piece.deployed && id != outgoingId) action.chessInstanceIds.push_back(id);
+    {
+        if (piece.deployed && id != outgoingId)
+        {
+            action.chessInstanceIds.push_back(id);
+        }
+    }
     action.chessInstanceIds.push_back(incomingId);
     return action;
 }
 
-} // namespace KysChess
+}    // namespace KysChess

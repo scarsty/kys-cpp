@@ -2,7 +2,8 @@
 #include "Widget.h"
 #include <functional>
 
-struct DrawableItemContext {
+struct DrawableItemContext
+{
     int itemIndex = -1;
 };
 
@@ -14,11 +15,14 @@ public:
     virtual ~DrawableOnCall() = default;
 
     virtual void updateScreenWithContext(const DrawableItemContext& context);
+
     int getItemIndex() const { return context_.itemIndex; }
+
     void draw() override;
 
 protected:
     DrawableItemContext context_;
+
 private:
     std::function<void(DrawableOnCall*)> draw_;
 };

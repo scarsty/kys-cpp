@@ -169,12 +169,12 @@ enum class EffectNumberEvaluationKind
 
 struct EffectNumberBaseCatalogEntry
 {
-    EffectNumberBase base{};
+    EffectNumberBase base{ };
     std::string_view authorLabel;
-    StatusNumberBindingPhase bindingPhase{};
-    ApplicationBaseBindingKind applicationBinding{};
-    EffectNumberEvaluationKind evaluation{};
-    EffectEventCapabilities requiredEventCapabilities{};
+    StatusNumberBindingPhase bindingPhase{ };
+    ApplicationBaseBindingKind applicationBinding{ };
+    EffectNumberEvaluationKind evaluation{ };
+    EffectEventCapabilities requiredEventCapabilities{ };
     EffectNumberAuthoringScope authoringScope = EffectNumberAuthoringScope::Any;
 };
 
@@ -191,11 +191,11 @@ inline constexpr std::array effectNumberBaseCatalog{
     EffectNumberBaseCatalogEntry{ EffectNumberBase::TargetCurrentCooldown, "目標目前冷卻", StatusNumberBindingPhase::EventLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::TargetCurrentCooldown, effectCapability(EffectEventCapability::CurrentCooldown) },
     EffectNumberBaseCatalogEntry{ EffectNumberBase::FinalHpDamage, "實際生命傷害", StatusNumberBindingPhase::EventLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::FinalHpDamage, effectCapability(EffectEventCapability::Damage) },
     // 來源狀態數量有自己的「來源狀態數量」作者欄位；已綁定比例只存在於 runtime。
-    EffectNumberBaseCatalogEntry{ EffectNumberBase::SourceStatusQuantity, {}, StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::SourceStatusQuantity, EffectNumberEvaluationKind::SourceStatusQuantity },
-    EffectNumberBaseCatalogEntry{ EffectNumberBase::CurrentContributionQuantity, "此狀態貢獻數量", StatusNumberBindingPhase::ContributionLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::CurrentContributionQuantity, {}, EffectNumberAuthoringScope::StatusBehaviorOnly },
+    EffectNumberBaseCatalogEntry{ EffectNumberBase::SourceStatusQuantity, { }, StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::SourceStatusQuantity, EffectNumberEvaluationKind::SourceStatusQuantity },
+    EffectNumberBaseCatalogEntry{ EffectNumberBase::CurrentContributionQuantity, "此狀態貢獻數量", StatusNumberBindingPhase::ContributionLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::CurrentContributionQuantity, { }, EffectNumberAuthoringScope::StatusBehaviorOnly },
     EffectNumberBaseCatalogEntry{ EffectNumberBase::StoredStateValue, "狀態槽值", StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::StoredStateValue, EffectNumberEvaluationKind::StoredStateValue },
-    EffectNumberBaseCatalogEntry{ EffectNumberBase::ApplicationTargetMaxHp, "套用目標最大生命", StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::ApplicationTargetMaxHp, EffectNumberEvaluationKind::ApplicationTargetMaxHp, {}, EffectNumberAuthoringScope::StatusBehaviorOnly },
-    EffectNumberBaseCatalogEntry{ EffectNumberBase::BoundRatio, {}, StatusNumberBindingPhase::Literal, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::BoundRatio },
+    EffectNumberBaseCatalogEntry{ EffectNumberBase::ApplicationTargetMaxHp, "套用目標最大生命", StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::ApplicationTargetMaxHp, EffectNumberEvaluationKind::ApplicationTargetMaxHp, { }, EffectNumberAuthoringScope::StatusBehaviorOnly },
+    EffectNumberBaseCatalogEntry{ EffectNumberBase::BoundRatio, { }, StatusNumberBindingPhase::Literal, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::BoundRatio },
     EffectNumberBaseCatalogEntry{ EffectNumberBase::SourceComboPoints, "來源羈絆值", StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::SourceComboPoints, EffectNumberEvaluationKind::SourceComboPoints },
 };
 
@@ -204,24 +204,36 @@ static_assert(effectNumberBaseCatalog.size()
 static_assert(effectNumberBaseCatalog.size()
     == static_cast<std::size_t>(EffectNumberEvaluationKind::Count));
 static_assert([]
-{
-    std::array<bool, static_cast<std::size_t>(EffectNumberEvaluationKind::Count)> evaluations{};
-    for (std::size_t index = 0; index < effectNumberBaseCatalog.size(); ++index)
     {
-        const auto& entry = effectNumberBaseCatalog[index];
-        if (static_cast<std::size_t>(entry.base) != index)
-            return false;
-        if ((entry.bindingPhase == StatusNumberBindingPhase::ApplicationBound)
+        std::array<bool, static_cast<std::size_t>(EffectNumberEvaluationKind::Count)> evaluations{ };
+        for (std::size_t index = 0; index < effectNumberBaseCatalog.size(); ++index)
+        {
+            const auto& entry = effectNumberBaseCatalog[index];
+            if (static_cast<std::size_t>(entry.base) != index)
+            {
+                return false;
+            }
+            if ((entry.bindingPhase == StatusNumberBindingPhase::ApplicationBound)
                 != (entry.applicationBinding != ApplicationBaseBindingKind::None))
-            return false;
-        const auto evaluation = static_cast<std::size_t>(entry.evaluation);
-        if (evaluation >= evaluations.size() || evaluations[evaluation]) return false;
-        evaluations[evaluation] = true;
-    }
-    for (const bool present : evaluations)
-        if (!present) return false;
-    return true;
-}());
+            {
+                return false;
+            }
+            const auto evaluation = static_cast<std::size_t>(entry.evaluation);
+            if (evaluation >= evaluations.size() || evaluations[evaluation])
+            {
+                return false;
+            }
+            evaluations[evaluation] = true;
+        }
+        for (const bool present : evaluations)
+        {
+            if (!present)
+            {
+                return false;
+            }
+        }
+        return true;
+    }());
 
 constexpr ApplicationBaseBindingKind applicationBaseBindingKind(
     EffectNumberBase base)
@@ -263,15 +275,20 @@ constexpr bool effectNumberBaseAllowedInAuthoringContext(
     bool statusBehavior)
 {
     return effectNumberBaseCatalogEntry(base).authoringScope
-            == EffectNumberAuthoringScope::Any
+        == EffectNumberAuthoringScope::Any
         || statusBehavior;
 }
 
 constexpr std::size_t effectNumberAuthorableBaseCount()
 {
-    std::size_t result{};
+    std::size_t result{ };
     for (const auto& entry : effectNumberBaseCatalog)
-        if (!entry.authorLabel.empty()) ++result;
+    {
+        if (!entry.authorLabel.empty())
+        {
+            ++result;
+        }
+    }
     return result;
 }
 
@@ -304,14 +321,18 @@ constexpr bool effectObservationScopeAllowedAtEvent(
     bool statusBehavior)
 {
     if (effectObservationScopeUsesStatusContext(scope) != statusBehavior)
+    {
         return false;
+    }
     if (event == EffectEvent::StatusPersistent)
+    {
         return statusBehavior
             && scope == EffectObservationScope::StatusHolderEventSource;
+    }
     if (event == EffectEvent::FrameAdvanced)
-        return statusBehavior
-            ? scope == EffectObservationScope::StatusHolderEventSource
-            : scope == EffectObservationScope::Owner;
+    {
+        return statusBehavior ? scope == EffectObservationScope::StatusHolderEventSource : scope == EffectObservationScope::Owner;
+    }
 
     switch (scope)
     {
@@ -336,8 +357,8 @@ constexpr bool effectObservationScopeAllowedAtEvent(
 
 struct EffectEventConstraint
 {
-    EffectEventCapabilities allOf{};
-    EffectEventCapabilities anyOf{};
+    EffectEventCapabilities allOf{ };
+    EffectEventCapabilities anyOf{ };
 
     constexpr bool allows(EffectEvent event) const
     {
@@ -359,8 +380,11 @@ constexpr EffectEventMask effectEventBit(EffectEvent event)
 
 constexpr EffectEventMask effectEventMask(std::initializer_list<EffectEvent> events)
 {
-    EffectEventMask result{};
-    for (const auto event : events) result |= effectEventBit(event);
+    EffectEventMask result{ };
+    for (const auto event : events)
+    {
+        result |= effectEventBit(event);
+    }
     return result;
 }
 
@@ -383,9 +407,9 @@ constexpr EffectEventMask effectActionEventMask(std::size_t variantIndex)
 {
     switch (variantIndex)
     {
-    case 0: // ModifyAttributeAction
+    case 0:    // ModifyAttributeAction
         return allEffectEventsMask() & ~effectEventBit(EffectEvent::HealAttempted);
-    case 1: // ModifyDamageAction
+    case 1:    // ModifyDamageAction
         return effectEventMask({
             EffectEvent::BattleInitialized,
             EffectEvent::UltimateCommitted,
@@ -394,12 +418,12 @@ constexpr EffectEventMask effectActionEventMask(std::size_t variantIndex)
             EffectEvent::DamageResolved,
             EffectEvent::StatusPersistent,
         });
-    case 3: // ModifyHealTransactionAction
+    case 3:    // ModifyHealTransactionAction
         return effectEventMask({
             EffectEvent::HealAttempted,
             EffectEvent::StatusPersistent,
         });
-    case 7: // DealDamageAction
+    case 7:    // DealDamageAction
         return allEffectEventsMask()
             & ~effectEventMask({
                 EffectEvent::CastPlanned,
@@ -407,7 +431,7 @@ constexpr EffectEventMask effectActionEventMask(std::size_t variantIndex)
                 EffectEvent::HealAttempted,
                 EffectEvent::StatusPersistent,
             });
-    case 8: // ModifyAttackAction
+    case 8:    // ModifyAttackAction
         return effectEventMask({
             EffectEvent::CastPlanned,
             EffectEvent::AttackCommitted,
@@ -416,12 +440,12 @@ constexpr EffectEventMask effectActionEventMask(std::size_t variantIndex)
             EffectEvent::MainProjectileBeforeDamage,
             EffectEvent::CastContinuation,
         });
-    case 9: // ForceMoveAction
+    case 9:    // ForceMoveAction
         return effectEventMask({
             EffectEvent::MainProjectileBeforeDamage,
             EffectEvent::HitBeforeDamage,
         });
-    case 10: // CreateAreaAction
+    case 10:    // CreateAreaAction
         return effectEventMask({
             EffectEvent::AttackCommitted,
             EffectEvent::UltimateCommitted,
@@ -429,22 +453,22 @@ constexpr EffectEventMask effectActionEventMask(std::size_t variantIndex)
             EffectEvent::HitBeforeDamage,
             EffectEvent::UnitDied,
         });
-    case 11: // ModifyCastAction
+    case 11:    // ModifyCastAction
         return effectEventMask({
             EffectEvent::FrameAdvanced,
             EffectEvent::CastPlanned,
             EffectEvent::CastContinuation,
             EffectEvent::ShieldBroken,
         });
-    case 13: // ConsumeThisStatusAction
+    case 13:    // ConsumeThisStatusAction
         return allEffectEventsMask() & ~effectEventBit(EffectEvent::StatusPersistent);
-    case 14: // SuppressCurrentCastContactsAction
+    case 14:    // SuppressCurrentCastContactsAction
         return effectEventBit(EffectEvent::HitBeforeDamage);
-    case 15: // MakeIncomingAttackMissAction
+    case 15:    // MakeIncomingAttackMissAction
         return effectEventBit(EffectEvent::HitBeforeDamage);
-    case 16: // BlockPositiveDamageAction
+    case 16:    // BlockPositiveDamageAction
         return effectEventBit(EffectEvent::StatusPersistent);
-    case 17: // ConditionalEffectAction
+    case 17:    // ConditionalEffectAction
         return allEffectEventsMask() & ~effectEventBit(EffectEvent::StatusPersistent);
     default:
         return allEffectEventsMask()
@@ -465,24 +489,24 @@ constexpr EffectEventMask effectStateMachineActionEventMask(std::size_t variantI
 {
     switch (variantIndex)
     {
-    case 17: // OpeningRangedRepositionAction
+    case 17:    // OpeningRangedRepositionAction
         return effectEventBit(EffectEvent::FrameAdvanced);
-    case 15: // HealAttackerByMissingMpAction
+    case 15:    // HealAttackerByMissingMpAction
         return effectEventBit(EffectEvent::DamageResolved);
-    case 14: // SpreadPoisonAction
+    case 14:    // SpreadPoisonAction
         return effectEventBit(EffectEvent::HitBeforeDamage);
-    case 2: // RecordMaximumDamageAction
+    case 2:    // RecordMaximumDamageAction
         return effectEventBit(EffectEvent::DamageResolved);
-    case 6: // BorrowEffectRulesAction
+    case 6:    // BorrowEffectRulesAction
         return effectEventBit(EffectEvent::CastPlanned);
-    case 7: // CopyAttackDefinitionAction
+    case 7:    // CopyAttackDefinitionAction
         return effectEventBit(EffectEvent::UltimateCommitted);
-    case 9:  // GenerateClonesAction
-    case 10: // PreventDeathAction
-    case 16: // FeignDeathAction
-    case 12: // ConfigureGuardChargesAction
-    case 13: // ConfigurePoisonConversionAction
-    case 11: // ConfigureRescueRepositionAction
+    case 9:     // GenerateClonesAction
+    case 10:    // PreventDeathAction
+    case 16:    // FeignDeathAction
+    case 12:    // ConfigureGuardChargesAction
+    case 13:    // ConfigurePoisonConversionAction
+    case 11:    // ConfigureRescueRepositionAction
         return effectEventBit(EffectEvent::BattleInitialized);
     default:
         return effectActionEventMask(12);
@@ -552,35 +576,35 @@ constexpr EffectEventConstraint effectConditionConstraint(
     using C = EffectEventCapability;
     switch (variantIndex)
     {
-    case 0:  // IsUltimateCondition
-    case 1:  // CastUsesEffectSourceMagicCondition
-        return { effectCapability(C::CastProvenance), {} };
-    case 2:  // IsMainProjectileCondition
-    case 3:  // IsRootAttackCondition
-    case 15: // AttackOrdinalEqualsCondition
-        return { effectCapability(C::AttackContext), {} };
-    case 7:  // TargetHpRatioAtMostCondition
-        return { {}, C::Hit | C::Damage | C::Heal };
-    case 14: // CastDistinctTargetCountAtLeastCondition
-        return { effectCapability(C::CastAggregate), {} };
-    case 16: // HealKindInCondition
-        return { effectCapability(C::Heal), {} };
-    case 17: // DamageOriginIsAttackCondition
-        return { effectCapability(C::DamageOrigin), {} };
-    case 18: // DamageKilledTargetCondition
-    case 19: // AcceptedHitCondition
-    case 21: // DamagePerspectiveCondition
-    case 28: // PoisonTickCondition
-    case 27: // EventTargetHasNegativeStatusCondition
-        return { effectCapability(C::Damage), {} };
-    case 20: // EventTargetBelongsToBoundSourceCondition
-        return { effectCapability(C::Death), {} };
-    case 22: // DamageKindInCondition
-        return { {}, C::Hit | C::Damage };
-    case 23: // TargetMpWasFullBeforeCastCondition
-        return { effectCapability(C::PreCastResources), {} };
+    case 0:    // IsUltimateCondition
+    case 1:    // CastUsesEffectSourceMagicCondition
+        return { effectCapability(C::CastProvenance), { } };
+    case 2:     // IsMainProjectileCondition
+    case 3:     // IsRootAttackCondition
+    case 15:    // AttackOrdinalEqualsCondition
+        return { effectCapability(C::AttackContext), { } };
+    case 7:    // TargetHpRatioAtMostCondition
+        return { { }, C::Hit | C::Damage | C::Heal };
+    case 14:    // CastDistinctTargetCountAtLeastCondition
+        return { effectCapability(C::CastAggregate), { } };
+    case 16:    // HealKindInCondition
+        return { effectCapability(C::Heal), { } };
+    case 17:    // DamageOriginIsAttackCondition
+        return { effectCapability(C::DamageOrigin), { } };
+    case 18:    // DamageKilledTargetCondition
+    case 19:    // AcceptedHitCondition
+    case 21:    // DamagePerspectiveCondition
+    case 28:    // PoisonTickCondition
+    case 27:    // EventTargetHasNegativeStatusCondition
+        return { effectCapability(C::Damage), { } };
+    case 20:    // EventTargetBelongsToBoundSourceCondition
+        return { effectCapability(C::Death), { } };
+    case 22:    // DamageKindInCondition
+        return { { }, C::Hit | C::Damage };
+    case 23:    // TargetMpWasFullBeforeCastCondition
+        return { effectCapability(C::PreCastResources), { } };
     default:
-        return {};
+        return { };
     }
 }
 
@@ -591,4 +615,4 @@ constexpr bool effectConditionAllowedAtEvent(
     return effectConditionConstraint(variantIndex).allows(event);
 }
 
-}
+}    //namespace KysChess

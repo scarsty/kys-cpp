@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 namespace KysChess
@@ -78,7 +79,8 @@ inline StarBoostedStats computeStarBoostedStats(
     const double speedMultiplier = 1.0 + config.speedMultiplierPerStar * starLevel;
     const int actionFlat = 15 * starLevel;
 
-    const auto scaled = [&](int base, int growth, double multiplier, int flat) {
+    const auto scaled = [&](int base, int growth, double multiplier, int flat)
+    {
         const int amplified = static_cast<int>(static_cast<long long>(growth) * amplifiedGrowthPercent / 100);
         return static_cast<int>(std::floor((base + amplified) * multiplier)) + flat + growth - amplified;
     };
@@ -95,4 +97,4 @@ inline StarBoostedStats computeStarBoostedStats(
     };
 }
 
-}  // namespace KysChess
+}    // namespace KysChess

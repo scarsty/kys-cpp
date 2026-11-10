@@ -32,4 +32,4 @@ public:
         int maximumFrames);
 };
 
-}
+}    //namespace KysChess

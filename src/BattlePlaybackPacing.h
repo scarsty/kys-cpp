@@ -46,12 +46,13 @@ public:
     }
 
     bool frozen() const { return freezeUpdatesRemaining_ > 0; }
+
     bool slowMotionActive() const { return slowCombatFramesRemaining_ > 0; }
 
 private:
     // 停格結束後，每四次播放更新推進一個戰鬥幀；節奏從效果開始時計算。
     static constexpr int SlowMotionInterval = 4;
-    int freezeUpdatesRemaining_{};
-    int slowCombatFramesRemaining_{};
-    int updatesUntilCombat_{};
+    int freezeUpdatesRemaining_{ };
+    int slowCombatFramesRemaining_{ };
+    int updatesUntilCombat_{ };
 };

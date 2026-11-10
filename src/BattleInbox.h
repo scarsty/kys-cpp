@@ -16,6 +16,7 @@ class BattleInbox
 {
 public:
     using Event = std::variant<BattleFrameTick, Command>;
+
     explicit BattleInbox(std::function<bool()> canAdvance) : canAdvance_(std::move(canAdvance))
     {
     }

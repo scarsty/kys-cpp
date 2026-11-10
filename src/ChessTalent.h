@@ -12,10 +12,18 @@ namespace KysChess
 {
 inline constexpr int kChessMaximumGrowthAmplificationPercent = 1000;
 
-enum class ChessTalentId : std::uint8_t { DivineArms, LateBloomer, Gambler, Backbone, Alliance };
+enum class ChessTalentId : std::uint8_t
+{
+    DivineArms,
+    LateBloomer,
+    Gambler,
+    Backbone,
+    Alliance
+};
 inline constexpr std::array kChessTalentIds{
     ChessTalentId::DivineArms, ChessTalentId::LateBloomer,
-    ChessTalentId::Gambler, ChessTalentId::Backbone, ChessTalentId::Alliance};
+    ChessTalentId::Gambler, ChessTalentId::Backbone, ChessTalentId::Alliance
+};
 
 inline const char* chessTalentName(ChessTalentId id)
 {
@@ -29,6 +37,7 @@ inline const char* chessTalentName(ChessTalentId id)
     }
     std::unreachable();
 }
+
 inline const char* chessTalentId(ChessTalentId id)
 {
     switch (id)
@@ -41,10 +50,16 @@ inline const char* chessTalentId(ChessTalentId id)
     }
     std::unreachable();
 }
+
 inline std::optional<ChessTalentId> parseChessTalent(std::string_view text)
 {
     for (const auto id : kChessTalentIds)
-        if (text == chessTalentId(id) || text == chessTalentName(id)) return id;
+    {
+        if (text == chessTalentId(id) || text == chessTalentName(id))
+        {
+            return id;
+        }
+    }
     return std::nullopt;
 }
 
@@ -52,35 +67,35 @@ struct ChessTalentDefinition
 {
     std::string description;
     bool legendaryShop = false;
-    int evolutionWins{};
-    int evolutionWarningBattles{};
-    std::array<int, 5> evolutionStatusShields{};
-    int openingBans{};
-    int banMinTier{};
-    int banMaxTier{};
-    int luckLastFight{};
-    int luckMinTier{};
-    int luckMaxTier{};
-    int luckPerRefresh{};
-    int luckChancePerStack{};
-    int luckStackCap{};
-    int luckSurvivalHp{};
-    int luckInvincibleFrames{};
-    int targetTier{};
-    int mpPerExtraStar{};
-    int strengtheningChargesPerExtraStar{};
-    int strengtheningDamagePercent{};
-    int extraStarCap{};
-    int guaranteeStar{};
-    int guaranteeCount{};
-    int selectedComboBonus{};
-    int reducedThresholdMinimum{};
-    int thresholdReduction{};
+    int evolutionWins{ };
+    int evolutionWarningBattles{ };
+    std::array<int, 5> evolutionStatusShields{ };
+    int openingBans{ };
+    int banMinTier{ };
+    int banMaxTier{ };
+    int luckLastFight{ };
+    int luckMinTier{ };
+    int luckMaxTier{ };
+    int luckPerRefresh{ };
+    int luckChancePerStack{ };
+    int luckStackCap{ };
+    int luckSurvivalHp{ };
+    int luckInvincibleFrames{ };
+    int targetTier{ };
+    int mpPerExtraStar{ };
+    int strengtheningChargesPerExtraStar{ };
+    int strengtheningDamagePercent{ };
+    int extraStarCap{ };
+    int guaranteeStar{ };
+    int guaranteeCount{ };
+    int selectedComboBonus{ };
+    int reducedThresholdMinimum{ };
+    int thresholdReduction{ };
 
     int luckChance(int stacks) const
     {
         return static_cast<int>((std::min)(static_cast<std::int64_t>((std::min)(stacks, luckStackCap)) * luckChancePerStack,
-            std::int64_t{100}));
+            std::int64_t{ 100 }));
     }
 };
-}
+}    //namespace KysChess

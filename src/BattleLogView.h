@@ -1,9 +1,9 @@
 #pragma once
 
 #include "BattleLogViewModel.h"
-#include "Widget.h"
 #include "UiOutput.h"
 #include "UiScrollState.h"
+#include "Widget.h"
 #include <utility>
 
 enum class BattleLogCommand
@@ -18,29 +18,38 @@ class BattleLogView final : public Widget
 public:
     using Decision = BattleLogCommand;
     explicit BattleLogView(BattleLogViewModel model);
+
     UiOutput<BattleLogCommand>& commands()
     {
         return commands_;
     }
+
     UiOutput<Decision>& decisions()
     {
         return commands_;
     }
+
     void update(BattleLogViewModel model);
+
     const BattleLogFilter& filter() const
     {
         return filter_;
     }
+
     void setFilter(BattleLogFilter filter);
+
     bool followingLatest() const
     {
         return followLatest_;
     }
+
     void setFollowLatest(bool follow);
+
     std::size_t visibleEntryCount() const
     {
         return visible_.size();
     }
+
     SDL_FPoint scrollOffset() const
     {
         return scroll_.offset();
@@ -52,6 +61,7 @@ public:
     void onPointerInputReset() override;
     bool onConfirm() override;
     bool onCancel() override;
+
     std::uint64_t controlLayoutRevision() const override
     {
         return revision_;

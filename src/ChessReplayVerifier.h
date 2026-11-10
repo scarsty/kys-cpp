@@ -22,7 +22,7 @@ struct ChessReplayVerificationResult
 {
     bool valid = false;
     ChessReplayMismatch mismatch = ChessReplayMismatch::None;
-    std::uint64_t sequence{};
+    std::uint64_t sequence{ };
     std::string message;
 };
 
@@ -42,12 +42,16 @@ public:
     ChessReplayAudit(
         std::shared_ptr<const ChessGameContent> content,
         ChessReplay replay,
-        ChessReplayObserver observer = {});
+        ChessReplayObserver observer = { });
 
     void step(std::size_t decisionBudget, int battleFrameBudget);
+
     bool finished() const { return finished_; }
+
     std::size_t completedDecisionCount() const { return nextDecision_; }
+
     std::size_t totalDecisionCount() const { return replay_.decisions.size(); }
+
     ChessReplayAuditResult takeResult();
 
 private:
@@ -64,8 +68,8 @@ private:
     ChessReplayObserver observer_;
     std::unique_ptr<ChessGameSession> session_;
     ChessReplayVerificationResult verification_;
-    std::size_t nextDecision_{};
-    std::string currentActionDescription_{};
+    std::size_t nextDecision_{ };
+    std::string currentActionDescription_{ };
     bool finished_ = false;
 };
 
@@ -84,4 +88,4 @@ public:
         const ChessReplay& replay);
 };
 
-}
+}    //namespace KysChess

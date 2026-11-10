@@ -8,9 +8,9 @@
 #include "ChessReplayHash.h"
 #include "Types.h"
 
+#include <cstdint>
 #include <map>
 #include <memory>
-#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -97,21 +97,37 @@ public:
     explicit ChessGameContent(ChessGameContentData data, std::string gameVersion = "dev");
 
     Difficulty difficulty() const { return data_->difficulty; }
+
     const BalanceConfig& balance() const { return data_->balance; }
+
     const std::map<int, ChessRoleDefinition>& roles() const { return data_->roles; }
+
     const std::map<int, ChessMagicDefinition>& magics() const { return data_->magics; }
+
     const std::map<int, ChessItemDefinition>& items() const { return data_->items; }
+
     const std::vector<int>& poolRoleIds() const { return data_->poolRoleIds; }
+
     const std::vector<ComboDef>& combos() const { return data_->combos; }
+
     const std::vector<EquipmentDef>& equipment() const { return data_->equipment; }
+
     const std::vector<EquipmentSynergyDef>& equipmentSynergies() const { return data_->equipmentSynergies; }
+
     const NeigongConfig& neigongConfig() const { return data_->neigongConfig; }
+
     const std::vector<NeigongDef>& neigong() const { return data_->neigong; }
+
     const std::vector<ChessMagicEffectDefinition>& magicEffects() const { return data_->magicEffects; }
+
     const std::map<int, ChessBattleMapDefinition>& battleMaps() const { return data_->battleMaps; }
+
     const std::map<int, ChessBattlefieldDefinition>& battlefields() const { return data_->battlefields; }
+
     const std::string& gameVersion() const { return gameVersion_; }
+
     const ChessSha256& contentFingerprint() const { return contentFingerprint_; }
+
     std::shared_ptr<const ChessGameContent> withGameVersion(std::string gameVersion) const;
 
     const ChessRoleDefinition* role(int roleId) const;
@@ -120,7 +136,7 @@ public:
 
 private:
     std::shared_ptr<const ChessGameContentData> data_;
-    ChessSha256 contentFingerprint_{};
+    ChessSha256 contentFingerprint_{ };
     std::string gameVersion_;
 };
 
@@ -129,4 +145,4 @@ std::vector<std::pair<const ChessMagicDefinition*, int>> chessRoleMagicsForStar(
     const ChessRoleDefinition& role,
     int star);
 
-}
+}    //namespace KysChess

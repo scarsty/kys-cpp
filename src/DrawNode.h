@@ -8,11 +8,14 @@ public:
     virtual ~DrawNode()
     {
     }
+
     virtual void draw() override;
+
     void clear()
     {
         Infos.clear();
     }
+
     struct Info
     {
         int type = 0;
@@ -20,5 +23,6 @@ public:
         std::string text;
         int num = 0;
     };
+
     std::vector<Info> Infos;
 };

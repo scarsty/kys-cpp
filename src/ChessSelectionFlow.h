@@ -1,6 +1,6 @@
 #pragma once
-#include "UiFlow.h"
 #include "ChessSelectionScreen.h"
+#include "UiFlow.h"
 
 namespace KysChess
 {
@@ -12,6 +12,7 @@ public:
     {
         view.prepare();
     }
+
     [[nodiscard]] UiTask<int> choose();
 
 private:
@@ -21,6 +22,7 @@ private:
 };
 
 UiTask<int> runChessSelection(UiFlow& ui, ChessSelectionScreen& view);
+
 inline UiTask<int> runChessSelection(UiFlow& ui, std::shared_ptr<ChessSelectionScreen> view)
 {
     co_return co_await runChessSelection(ui, *view);

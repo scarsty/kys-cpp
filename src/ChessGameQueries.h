@@ -3,8 +3,8 @@
 #include "ChessCatalogQueries.h"
 #include "ChessGameContent.h"
 
-#include <optional>
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,24 +13,25 @@ namespace KysChess
 
 struct ChessRoleCopiesAnalysis
 {
-    std::array<int, 4> copiesByStar{};
-    int ownedCopies{};
-    int highestStar{};
+    std::array<int, 4> copiesByStar{ };
+    int ownedCopies{ };
+    int highestStar{ };
 };
+
 ChessRoleCopiesAnalysis queryChessRoleCopies(const ChessSessionState& state, int roleId);
 
 struct ChessShopTierOddsAnalysis
 {
-    int tier{};
-    int configuredWeight{};
-    double probability{};
+    int tier{ };
+    int configuredWeight{ };
+    double probability{ };
     std::vector<int> availableRoleIds;
 };
 
 struct ChessShopOddsAnalysis
 {
-    int level{};
-    int totalEffectiveWeight{};
+    int level{ };
+    int totalEffectiveWeight{ };
     std::vector<ChessShopTierOddsAnalysis> tiers;
     std::string poolNote;
 };
@@ -39,8 +40,8 @@ struct ChessShopPurchaseSynergyAnalysis
 {
     int comboId = -1;
     std::string name;
-    int current{};
-    int afterPurchase{};
+    int current{ };
+    int afterPurchase{ };
 };
 
 enum class ChessProjectedPurchaseResult
@@ -54,30 +55,30 @@ struct ChessShopSlotAnalysis
 {
     struct CopiesByStar
     {
-        int star{};
-        int count{};
+        int star{ };
+        int count{ };
     };
 
-    int slot{};
-    bool occupied{};
+    int slot{ };
+    bool occupied{ };
     int roleId = -1;
-    int cost{};
-    int shopTier{};
-    int ownedCopies{};
+    int cost{ };
+    int shopTier{ };
+    int ownedCopies{ };
     std::vector<CopiesByStar> copiesByStar;
     ChessRuleErrorCode purchaseError = ChessRuleErrorCode::None;
-    int goldCost{};
-    int projectedGoldAfter{};
+    int goldCost{ };
+    int projectedGoldAfter{ };
     ChessProjectedPurchaseResult projectedResult = ChessProjectedPurchaseResult::BenchFull;
     int projectedResultStar = 1;
     std::vector<ChessShopPurchaseSynergyAnalysis> synergies;
-    double levelTierProbability{};
+    double levelTierProbability{ };
 };
 
 struct ChessShopAnalysis
 {
-    int money{};
-    int level{};
+    int money{ };
+    int level{ };
     std::vector<ChessShopSlotAnalysis> slots;
     ChessShopOddsAnalysis odds;
 };
@@ -85,26 +86,26 @@ struct ChessShopAnalysis
 struct ChessInstanceAnalysis
 {
     ChessSessionPiece piece;
-    int luckChancePercent{};
+    int luckChancePercent{ };
     ChessCalculatedStats currentStats;
-    int oneStarEquivalentCopies{};
-    int sameStarCopies{};
-    int copiesRequiredForNextStar{};
+    int oneStarEquivalentCopies{ };
+    int sameStarCopies{ };
+    int copiesRequiredForNextStar{ };
     std::vector<ChessEquipmentInstance> equipment;
     std::vector<ChessComboMetadata> synergyContributions;
 };
 
 struct ChessBanTierGroup
 {
-    int cost{};
+    int cost{ };
     std::vector<int> roleIds;
 };
 
 struct ChessBanAnalysis
 {
-    int currentBanCount{};
-    int maximumBanCount{};
-    int remainingBanCapacity{};
+    int currentBanCount{ };
+    int maximumBanCount{ };
+    int remainingBanCapacity{ };
     std::vector<ChessBanTierGroup> currentBansByCost;
     std::vector<ChessBanTierGroup> eligibleBansByCost;
     std::string effectTiming;
@@ -131,4 +132,4 @@ ChessBanAnalysis queryChessBans(
     const ChessGameContent& content,
     const std::vector<ChessLegalActionDescriptor>& legalActions);
 
-}  // namespace KysChess
+}    // namespace KysChess

@@ -77,20 +77,20 @@ struct BattleAttackPayload
     Pointf velocity;
 
     BattleAttackPayload() = delete;
+
     BattleAttackPayload(
         BattleAttackDelivery delivery,
         BattleProjectilePayloadClass payloadClass,
-        BattleAttackReflectionLineageKind reflectionLineage)
-        : delivery(delivery)
-        , payloadClass(payloadClass)
-        , reflectionLineage(reflectionLineage)
+        BattleAttackReflectionLineageKind reflectionLineage) : delivery(delivery),
+                                                               payloadClass(payloadClass),
+                                                               reflectionLineage(reflectionLineage)
     {
     }
 };
 
 struct BattlePendingAttackContact
 {
-    int targetUnitId{};
+    int targetUnitId{ };
 };
 
 struct BattleAttackInstance
@@ -101,7 +101,7 @@ struct BattleAttackInstance
     CastWorkToken castWork;
     int frame = 0;
     bool noHurt = false;
-    bool contactsSuppressed{};
+    bool contactsSuppressed{ };
     std::vector<int> hitUnitIds;
     std::vector<int> invincibleBlockedUnitIds;
     Pointf previousPosition;
@@ -117,8 +117,8 @@ struct BattleAttackInstance
     std::optional<BattlePendingAttackContact> pendingContact;
 
     BattleAttackInstance() = delete;
-    explicit BattleAttackInstance(BattleAttackPayload state)
-        : state(std::move(state))
+
+    explicit BattleAttackInstance(BattleAttackPayload state) : state(std::move(state))
     {
     }
 };
@@ -131,26 +131,26 @@ enum class BattleHitContinuation
 
 struct BattleHitSettlement
 {
-    int attackId{};
-    int targetUnitId{};
-    bool accepted{};
-    BattleHitContinuation continuation{};
+    int attackId{ };
+    int targetUnitId{ };
+    bool accepted{ };
+    BattleHitContinuation continuation{ };
 };
 
 struct BattleProjectilePropertiesSnapshot
 {
     BattleAttackPayload payload;
     Pointf acceleration;
-    bool spiralMotion{};
+    bool spiralMotion{ };
     Pointf spiralCenter;
-    float spiralRadius{};
-    float spiralRadiusGrowth{};
-    float spiralAngle{};
-    float spiralAngularVelocity{};
+    float spiralRadius{ };
+    float spiralRadiusGrowth{ };
+    float spiralAngle{ };
+    float spiralAngularVelocity{ };
 
     BattleProjectilePropertiesSnapshot() = delete;
-    explicit BattleProjectilePropertiesSnapshot(BattleAttackPayload payload)
-        : payload(std::move(payload))
+
+    explicit BattleProjectilePropertiesSnapshot(BattleAttackPayload payload) : payload(std::move(payload))
     {
     }
 };
@@ -172,8 +172,8 @@ struct BattleAttackSpawnRequest
     float spiralAngularVelocity = 0.0f;
 
     BattleAttackSpawnRequest() = delete;
-    explicit BattleAttackSpawnRequest(BattleAttackPayload initial)
-        : initial(std::move(initial))
+
+    explicit BattleAttackSpawnRequest(BattleAttackPayload initial) : initial(std::move(initial))
     {
     }
 };
@@ -259,12 +259,12 @@ struct BattleHitSettlementResult
 struct BattleAttackState
 {
     int frame = 0;
-    double hitRadius{};
-    double minimumVectorNorm{};
+    double hitRadius{ };
+    double minimumVectorNorm{ };
     int projectileGraceFrames = 5;
     int nextAttackId = 0;
-    double bounceSpawnDistance{};
-    double defaultProjectileSpeed{};
+    double bounceSpawnDistance{ };
+    double defaultProjectileSpeed{ };
     int minimumBounceTotalFrame = 20;
     bool spendNonThroughOnHit = true;
     std::vector<BattleAttackInstance> attacks;
@@ -344,4 +344,4 @@ private:
 
 int scaleProjectileCancelDamage(int damage, BattleOperationType operationType);
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

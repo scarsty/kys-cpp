@@ -10,18 +10,53 @@
 #include <set>
 #include <vector>
 
-enum class PointerPhase { Motion, ButtonDown, ButtonUp, Cancel, Wheel };
-enum class PointerSource { Mouse, Touch };
-enum class PointerActivationScope { HitTargetOnly, Anywhere };
-enum class PointerActivationAction { Ignore, Hold, Activate, Cancel };
-enum class TouchPhase { Down, Motion, Up, Canceled };
-enum class TouchCancelScope { Contact, All };
-enum class TouchPolicy { PrimaryPointer, DirectTouch };
+enum class PointerPhase
+{
+    Motion,
+    ButtonDown,
+    ButtonUp,
+    Cancel,
+    Wheel
+};
+enum class PointerSource
+{
+    Mouse,
+    Touch
+};
+enum class PointerActivationScope
+{
+    HitTargetOnly,
+    Anywhere
+};
+enum class PointerActivationAction
+{
+    Ignore,
+    Hold,
+    Activate,
+    Cancel
+};
+enum class TouchPhase
+{
+    Down,
+    Motion,
+    Up,
+    Canceled
+};
+enum class TouchCancelScope
+{
+    Contact,
+    All
+};
+enum class TouchPolicy
+{
+    PrimaryPointer,
+    DirectTouch
+};
 
 struct PointerDispatchRevision
 {
-    std::uint64_t ownershipEpoch{};
-    std::uint64_t controlLayoutRevision{};
+    std::uint64_t ownershipEpoch{ };
+    std::uint64_t controlLayoutRevision{ };
     auto operator<=>(const PointerDispatchRevision&) const = default;
 };
 
@@ -44,35 +79,35 @@ constexpr bool pointerCaptureContactRejectionNeeded(PointerSource source)
 
 struct TouchFingerKey
 {
-    SDL_TouchID touchId{};
-    SDL_FingerID fingerId{};
+    SDL_TouchID touchId{ };
+    SDL_FingerID fingerId{ };
     auto operator<=>(const TouchFingerKey&) const = default;
 };
 
 struct PointerIdentity
 {
-    PointerSource source{};
-    std::uint64_t pointerId{};
-    std::uint8_t button{};
+    PointerSource source{ };
+    std::uint64_t pointerId{ };
+    std::uint8_t button{ };
     auto operator<=>(const PointerIdentity&) const = default;
 };
 
 struct PointerEvent
 {
-    uint8_t clicks{};
-    PointerPhase phase{};
-    PointerSource source{};
-    std::uint64_t pointerId{};
-    std::uint8_t button{};
-    bool buttonDown{};
-    SDL_FPoint windowPosition{};
-    SDL_FPoint windowDelta{};
-    SDL_FPoint uiPosition{};
-    SDL_FPoint uiDelta{};
-    bool insidePresent{};
-    SDL_FPoint wheel{};
-    std::uint64_t timestamp{};
-    SDL_WindowID windowId{};
+    uint8_t clicks{ };
+    PointerPhase phase{ };
+    PointerSource source{ };
+    std::uint64_t pointerId{ };
+    std::uint8_t button{ };
+    bool buttonDown{ };
+    SDL_FPoint windowPosition{ };
+    SDL_FPoint windowDelta{ };
+    SDL_FPoint uiPosition{ };
+    SDL_FPoint uiDelta{ };
+    bool insidePresent{ };
+    SDL_FPoint wheel{ };
+    std::uint64_t timestamp{ };
+    SDL_WindowID windowId{ };
 };
 
 constexpr bool pointerActivationSequenceShouldStart(
@@ -99,7 +134,7 @@ public:
         {
             return false;
         }
-        identity_ = PointerIdentity{event.source, event.pointerId, event.button};
+        identity_ = PointerIdentity{ event.source, event.pointerId, event.button };
         return true;
     }
 
@@ -129,7 +164,9 @@ public:
     }
 
     bool active() const { return identity_.has_value(); }
+
     const std::optional<PointerIdentity>& identity() const { return identity_; }
+
     void reset() { identity_.reset(); }
 
 private:
@@ -138,14 +175,14 @@ private:
 
 struct PresentLayoutInput
 {
-    int windowWidth{};
-    int windowHeight{};
-    int textureWidth{};
-    int textureHeight{};
-    int uiWidth{};
-    int uiHeight{};
+    int windowWidth{ };
+    int windowHeight{ };
+    int textureWidth{ };
+    int textureHeight{ };
+    int uiWidth{ };
+    int uiHeight{ };
     bool keepRatio = true;
-    double rotation{};
+    double rotation{ };
     double ratioX = 1.0;
     double ratioY = 1.0;
     auto operator<=>(const PresentLayoutInput&) const = default;
@@ -153,29 +190,29 @@ struct PresentLayoutInput
 
 struct PresentGeometrySnapshot
 {
-    std::uint64_t revision{};
-    int windowWidth{};
-    int windowHeight{};
-    SDL_Rect presentRect{};
-    int uiWidth{};
-    int uiHeight{};
+    std::uint64_t revision{ };
+    int windowWidth{ };
+    int windowHeight{ };
+    SDL_Rect presentRect{ };
+    int uiWidth{ };
+    int uiHeight{ };
 };
 
 struct TouchSample
 {
-    TouchPhase phase{};
-    TouchFingerKey key{};
-    SDL_FPoint normalizedPosition{};
-    SDL_FPoint normalizedDelta{};
-    SDL_FPoint windowPosition{};
-    SDL_FPoint windowDelta{};
-    SDL_FPoint uiPosition{};
-    SDL_FPoint uiDelta{};
-    bool insidePresent{};
-    float pressure{};
+    TouchPhase phase{ };
+    TouchFingerKey key{ };
+    SDL_FPoint normalizedPosition{ };
+    SDL_FPoint normalizedDelta{ };
+    SDL_FPoint windowPosition{ };
+    SDL_FPoint windowDelta{ };
+    SDL_FPoint uiPosition{ };
+    SDL_FPoint uiDelta{ };
+    bool insidePresent{ };
+    float pressure{ };
     TouchCancelScope cancelScope = TouchCancelScope::Contact;
-    SDL_WindowID windowId{};
-    std::uint64_t timestamp{};
+    SDL_WindowID windowId{ };
+    std::uint64_t timestamp{ };
 };
 
 PresentGeometrySnapshot computePresentLayout(const PresentLayoutInput& input, std::uint64_t revision);
@@ -208,8 +245,7 @@ private:
     const char* copyString(const char* source);
     const char** copyStringList(const char* const* source, int count);
 
-private:
-    SDL_Event event_{};
+    SDL_Event event_{ };
     std::vector<std::unique_ptr<char[]>> strings_;
     std::unique_ptr<const char*[]> stringList_;
 };
@@ -220,21 +256,23 @@ public:
     bool onDown(TouchFingerKey key);
     void onTerminal(TouchFingerKey key);
     bool isPrimary(TouchFingerKey key) const;
+
     bool hasPrimary() const { return hasPrimary_; }
+
     void reset();
 
 private:
     std::set<TouchFingerKey> contacts_;
-    TouchFingerKey primary_{};
-    bool hasPrimary_{};
+    TouchFingerKey primary_{ };
+    bool hasPrimary_{ };
 };
 
 struct FingerEventDispatch
 {
-    TouchSample sample{};
-    bool primary{};
-    bool primaryGameEligible{};
-    bool physicalSequenceEnded{};
+    TouchSample sample{ };
+    bool primary{ };
+    bool primaryGameEligible{ };
+    bool physicalSequenceEnded{ };
 };
 
 class PointerInput
@@ -245,20 +283,29 @@ public:
     bool initializeActions();
     bool enqueueApplicationContextMenuAction() const;
     bool isApplicationContextMenuEvent(const SDL_Event& event) const;
+
     void commitPresentGeometry(PresentGeometrySnapshot geometry) { geometry_ = geometry; }
+
     void pumpSdlEvents();
     void discardPendingUserInput();
+
     void enqueueForTest(const SDL_Event& event) { pending_.emplace_back(event); }
+
     std::size_t pendingCount() const { return pending_.size(); }
+
     bool empty() const { return pending_.empty(); }
+
     bool frontIsPointer() const;
     QueuedSdlEvent popPending();
 
     const PresentGeometrySnapshot& presentGeometry() const { return geometry_; }
+
     PointerEvent makeMousePointerEvent(const SDL_Event& event);
     PointerEvent makeTouchPointerEvent(const TouchSample& sample) const;
     std::optional<FingerEventDispatch> processFingerEvent(const SDL_Event& event);
+
     SDL_FPoint logicalPointerUiPosition() const { return logicalPointerUiPosition_; }
+
     void resetTouchState();
     void rejectActiveTouchContacts();
 
@@ -269,14 +316,13 @@ private:
     SDL_FPoint toUiDelta(SDL_FPoint windowDelta) const;
     bool insidePresent(SDL_FPoint windowPosition) const;
 
-private:
     std::deque<QueuedSdlEvent> pending_;
-    PresentGeometrySnapshot geometry_{};
+    PresentGeometrySnapshot geometry_{ };
     PrimaryPointerTracker primaryTracker_;
     std::set<TouchFingerKey> physicalContacts_;
     std::set<TouchFingerKey> rejectedPhysicalContacts_;
-    SDL_FPoint mouseWindowPosition_{};
-    SDL_FPoint logicalPointerUiPosition_{};
-    bool primaryGameSequenceActive_{};
-    std::uint32_t applicationContextMenuEventType_{};
+    SDL_FPoint mouseWindowPosition_{ };
+    SDL_FPoint logicalPointerUiPosition_{ };
+    bool primaryGameSequenceActive_{ };
+    std::uint32_t applicationContextMenuEventType_{ };
 };

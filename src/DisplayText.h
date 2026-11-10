@@ -17,10 +17,22 @@ enum class DisplayTextWrapping
 
 inline int utf8DisplayTextCharacterLength(unsigned char value)
 {
-    if (value < 0x80) return 1;
-    if ((value & 0xE0) == 0xC0) return 2;
-    if ((value & 0xF0) == 0xE0) return 3;
-    if ((value & 0xF8) == 0xF0) return 4;
+    if (value < 0x80)
+    {
+        return 1;
+    }
+    if ((value & 0xE0) == 0xC0)
+    {
+        return 2;
+    }
+    if ((value & 0xF0) == 0xE0)
+    {
+        return 3;
+    }
+    if ((value & 0xF8) == 0xF0)
+    {
+        return 4;
+    }
     return 1;
 }
 
@@ -50,11 +62,15 @@ inline int displayTextWidth(std::string_view text)
 
 inline void alignDisplayTextRows(std::vector<std::string>& rows)
 {
-    int maximumWidth{};
+    int maximumWidth{ };
     for (const auto& row : rows)
+    {
         maximumWidth = std::max(maximumWidth, displayTextWidth(row));
+    }
     for (auto& row : rows)
+    {
         row.append(maximumWidth - displayTextWidth(row), ' ');
+    }
 }
 
 inline std::vector<std::string> wrapDisplayText(
@@ -65,16 +81,17 @@ inline std::vector<std::string> wrapDisplayText(
 {
     if (text.empty() || maximumWidth <= 0)
     {
-        return {};
+        return { };
     }
 
     struct Glyph
     {
         std::string text;
-        int width{};
+        int width{ };
         bool preferredBreakAfter = false;
-        bool cannotStartLine{};
+        bool cannotStartLine{ };
     };
+
     std::vector<Glyph> glyphs;
     for (std::size_t index = 0; index < text.size();)
     {
@@ -106,7 +123,7 @@ inline std::vector<std::string> wrapDisplayText(
         int width = 0;
         std::size_t end = start;
         std::size_t preferredBreak = start;
-        int preferredWidth{};
+        int preferredWidth{ };
         while (end < glyphs.size() && width + glyphs[end].width <= maximumWidth)
         {
             width += glyphs[end].width;
@@ -127,29 +144,40 @@ inline std::vector<std::string> wrapDisplayText(
         }
         else if (end < glyphs.size() && !allowGlyphBreaks)
         {
-            return {};
+            return { };
         }
         if (lineEnd == start)
         {
-            if (!allowGlyphBreaks) return {};
+            if (!allowGlyphBreaks)
+            {
+                return { };
+            }
             lineEnd = std::min(start + 1, glyphs.size());
         }
         if (wrapping == DisplayTextWrapping::Prose && lineEnd < glyphs.size())
         {
             // 換行只處理排版：標點與前字同行，不把短引句拆成標題。
             while (lineEnd > start + 1 && glyphs[lineEnd].cannotStartLine)
+            {
                 --lineEnd;
+            }
             const auto numeric = [&](std::size_t index)
             {
                 return glyphs[index].text.size() == 1
                     && std::string_view("0123456789.+-%").find(glyphs[index].text[0])
-                        != std::string_view::npos;
+                    != std::string_view::npos;
             };
             if (numeric(lineEnd) && numeric(lineEnd - 1))
             {
                 auto numberStart = lineEnd;
-                while (numberStart > start && numeric(numberStart - 1)) --numberStart;
-                if (numberStart > start) lineEnd = numberStart;
+                while (numberStart > start && numeric(numberStart - 1))
+                {
+                    --numberStart;
+                }
+                if (numberStart > start)
+                {
+                    lineEnd = numberStart;
+                }
             }
         }
 
@@ -173,4 +201,4 @@ inline std::vector<std::string> wrapDisplayText(
     return lines;
 }
 
-}  // namespace KysChess
+}    // namespace KysChess

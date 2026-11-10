@@ -19,12 +19,13 @@ struct BattleAreaId
     int value = -1;
 
     bool isValid() const { return value >= 0; }
+
     auto operator<=>(const BattleAreaId&) const = default;
 };
 
 struct BattleAreaGeometry
 {
-    AreaShape shape{};
+    AreaShape shape{ };
     int radiusTiles = 0;
     int squareSideTiles = 0;
 };
@@ -37,7 +38,7 @@ enum class BattleAreaAnchorKind
 
 struct BattleAreaAnchor
 {
-    BattleAreaAnchorKind kind{};
+    BattleAreaAnchorKind kind{ };
     Pointf fixedPosition;
     int sourceUnitId = -1;
 };
@@ -53,20 +54,20 @@ struct BattleAreaEffect
 {
     BattleAreaId id;
     EffectSourceBinding source;
-    int sourceTeam{};
+    int sourceTeam{ };
     BattleAreaGeometry geometry;
     BattleAreaAnchor anchor;
-    int createdFrame{};
-    int expiresFrameExclusive{};
-    AreaSourceDeathPolicy sourceDeath{};
+    int createdFrame{ };
+    int expiresFrameExclusive{ };
+    AreaSourceDeathPolicy sourceDeath{ };
     BattleAreaMergeKey mergeKey;
-    AreaMergePolicy merge{};
+    AreaMergePolicy merge{ };
     std::vector<AreaModifier> modifiers;
 };
 
 struct BattleAreaEffectState
 {
-    int nextAreaId{};
+    int nextAreaId{ };
     std::vector<BattleAreaEffect> areas;
 };
 
@@ -77,10 +78,10 @@ struct BattleAreaCreateRequest
     int targetTeamDomain = -1;
     BattleAreaGeometry geometry;
     BattleAreaAnchor anchor;
-    int currentFrame{};
-    int durationFrames{};
-    AreaSourceDeathPolicy sourceDeath{};
-    AreaMergePolicy merge{};
+    int currentFrame{ };
+    int durationFrames{ };
+    AreaSourceDeathPolicy sourceDeath{ };
+    AreaMergePolicy merge{ };
     std::vector<AreaModifier> modifiers;
 };
 
@@ -101,11 +102,11 @@ enum class BattleAreaRemovalReason
 
 struct BattleAreaLifecycleEvent
 {
-    BattleAreaLifecycleEventType type{};
+    BattleAreaLifecycleEventType type{ };
     BattleAreaId areaId;
     BattleAreaRemovalReason removalReason = BattleAreaRemovalReason::Explicit;
     EffectSourceBinding source;
-    int expiresFrameExclusive{};
+    int expiresFrameExclusive{ };
 };
 
 struct BattleAreaCreateResult
@@ -149,8 +150,8 @@ struct BattleAreaAttackSpawnModifiers
 
 struct BattleAreaDamageRedirect
 {
-    int guardianUnitId{};
-    int reductionPct{};
+    int guardianUnitId{ };
+    int reductionPct{ };
 };
 
 class BattleAreaEffectSystem
@@ -233,4 +234,4 @@ public:
         ForceMoveDirection direction);
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

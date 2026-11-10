@@ -15,7 +15,7 @@ namespace ScenePreloader
 
 struct LoadProgress
 {
-    std::size_t completed{};
+    std::size_t completed{ };
     std::size_t total = 1;
 
     double fraction() const
@@ -32,9 +32,9 @@ public:
     void addTexture(const std::string& label, const std::string& group, int id);
     void addTextureGroup(const std::string& label, const std::string& group);
 
-    void add(std::string label, std::function<LoadProgress()> advance, LoadProgress progress = {})
+    void add(std::string label, std::function<LoadProgress()> advance, LoadProgress progress = { })
     {
-        steps_.push_back({std::move(label), std::move(advance), progress});
+        steps_.push_back({ std::move(label), std::move(advance), progress });
         skipCompleted();
     }
 
@@ -49,13 +49,24 @@ public:
     }
 
     bool complete() const { return index_ == steps_.size(); }
-    const std::string& currentLabel() const { assert(!complete()); return steps_[index_].label; }
+
+    const std::string& currentLabel() const
+    {
+        assert(!complete());
+        return steps_[index_].label;
+    }
 
     double fraction() const
     {
-        if (complete()) return 1.0;
-        double completed{};
-        for (const auto& step : steps_) completed += step.progress.fraction();
+        if (complete())
+        {
+            return 1.0;
+        }
+        double completed{ };
+        for (const auto& step : steps_)
+        {
+            completed += step.progress.fraction();
+        }
         return completed / steps_.size();
     }
 
@@ -66,12 +77,16 @@ private:
         std::function<LoadProgress()> advance;
         LoadProgress progress;
     };
+
     std::vector<Step> steps_;
-    std::size_t index_{};
+    std::size_t index_{ };
 
     void skipCompleted()
     {
-        while (!complete() && steps_[index_].progress.completed == steps_[index_].progress.total) ++index_;
+        while (!complete() && steps_[index_].progress.completed == steps_[index_].progress.total)
+        {
+            ++index_;
+        }
     }
 };
 
@@ -83,19 +98,21 @@ struct TextureLoadBatch
 
 private:
     std::vector<TextureWarpper*> pending_;
-    std::size_t total_{};
-    std::size_t index_{};
+    std::size_t total_{ };
+    std::size_t index_{ };
 };
 
 void preloadSubSceneAssets(int submapId);
 std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId);
 [[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads);
+
 // 載入提示的生命週期由呼叫端的區域變數持有，資料操作直接順序執行。
 class Loading
 {
 public:
     Loading(UiFlow& ui, std::string message);
     Loading(Loading&&) noexcept = default;
+
     UiTask<void> presented()
     {
         return presentation_.presented();
@@ -105,5 +122,6 @@ private:
     UiPresentation presentation_;
     UiInputBlock inputBlock_;
 };
+
 [[nodiscard]] UiTask<Loading> showLoading(UiFlow& ui, std::string message);
-}
+}    //namespace ScenePreloader

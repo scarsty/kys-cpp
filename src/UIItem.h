@@ -1,9 +1,9 @@
 ﻿#pragma once
-#include "UiFlow.h"
-#include "UiCommand.h"
 #include "Button.h"
 #include "Menu.h"
 #include "Types.h"
+#include "UiCommand.h"
+#include "UiFlow.h"
 #include <set>
 
 class UIItem : public Menu
@@ -14,39 +14,32 @@ public:
         Menu::onPresentation();
         completed_ = false;
     }
+
     bool isComplete() const
     {
         return completed_;
     }
+
     void setComplete(bool value)
     {
         completed_ = value;
     }
+
     void completeWithResult(int value)
     {
         result_ = value;
         completed_ = true;
     }
 
-private:
-    bool completed_{ };
-
-public:
     UiOutput<UiCommand>& commands()
     {
         return commands_;
     }
 
-private:
-    UiOutput<UiCommand> commands_;
-
-public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
 
-public:
     UIItem();
     ~UIItem();
 
@@ -62,7 +55,7 @@ public:
 
     std::shared_ptr<MenuText> title_;
 
-    std::set<int> force_item_type_{};
+    std::set<int> force_item_type_{ };
 
     bool select_user_ = true;
 
@@ -80,7 +73,9 @@ public:
     void geItemsByType(int item_type);
 
     void checkCurrentItem();
+
     virtual void draw() override { showItemProperty(current_item_); }
+
     virtual void onEvent(EngineEvent& e) override;
     void onInputStateTick() override;
     void moveSelection(Direct direction);
@@ -103,7 +98,15 @@ public:
     virtual bool onCancel() override;
 
     Role* role_ = nullptr;
+
     void setRole(Role* r) { role_ = r; }    //只处理适合的物品
+
     Role* try_role_ = nullptr;
+
     void setTryRole(Role* r) { try_role_ = r; }    //只处理适合的物品
+
+private:
+    bool completed_{ };
+
+    UiOutput<UiCommand> commands_;
 };

@@ -1,14 +1,14 @@
 #pragma once
 
+#include "../Point.h"
 #include "BattleFixed.h"
-#include "BattleLethalRecovery.h"
-#include "BattleRuntimeRandom.h"
 #include "BattleHealSystem.h"
+#include "BattleLethalRecovery.h"
 #include "BattleOperation.h"
+#include "BattleRuntimeRandom.h"
 #include "BattleStatusSystem.h"
 #include "BattleStrengthening.h"
 #include "BattleUnitValues.h"
-#include "../Point.h"
 
 #include <cstdint>
 #include <functional>
@@ -44,7 +44,7 @@ struct BattleDamageUnitState
 
     int shield = 0;
     int dualWieldBlocksRemaining = 0;
-    BattleStrengthening strengthening{};
+    BattleStrengthening strengthening{ };
 
     int feignedDeathFrames = 0;
     bool deathPrevention = false;
@@ -61,7 +61,7 @@ struct BattleDamageRuntimeUnit
 {
     int hurtInvincFrames = 0;
     int dualWieldBlocksRemaining = 0;
-    BattleStrengthening strengthening{};
+    BattleStrengthening strengthening{ };
     bool deathPrevention = false;
     bool deathPreventionUsed = false;
     int deathPreventionFrames = 0;
@@ -75,7 +75,7 @@ BattleDamageRuntimeUnit makeBattleDamageRuntimeUnit(const BattleDamageUnitState&
 
 struct BattleDamageMultiplier
 {
-    int percent{};
+    int percent{ };
     int stacks = 1;
 };
 
@@ -126,9 +126,8 @@ struct BattleAttackPotencySnapshot
     int magicPower;
 
     BattleAttackPotencySnapshot() = delete;
-    BattleAttackPotencySnapshot(int effectiveAttack, int magicPower)
-        : effectiveAttack(effectiveAttack)
-        , magicPower(magicPower)
+
+    BattleAttackPotencySnapshot(int effectiveAttack, int magicPower) : effectiveAttack(effectiveAttack), magicPower(magicPower)
     {
     }
 
@@ -171,14 +170,14 @@ struct BattleScriptedHitRequestInput
 
 struct BattleDamageAbsorptionLayer
 {
-    std::uint64_t sequence{};
-    int absorbedPct{};
+    std::uint64_t sequence{ };
+    int absorbedPct{ };
 };
 
 struct BattleDamageAbsorptionReceipt
 {
-    std::uint64_t sequence{};
-    int absorbedDamage{};
+    std::uint64_t sequence{ };
+    int absorbedDamage{ };
 };
 
 struct BattleDamageDefenseInput
@@ -191,13 +190,13 @@ struct BattleDamageDefenseInput
     int singleHitCap = 0;
     int remainingDamageBasisPoints = 10'000;
     std::vector<BattleDamageAbsorptionLayer> absorptionLayers;
-    int guardReductionPct{};
+    int guardReductionPct{ };
 };
 
 struct BattleDamageDefenseResult
 {
-    bool guardChargeConsumed{};
-    int guardPreventedDamage{};
+    bool guardChargeConsumed{ };
+    int guardPreventedDamage{ };
     int damage = 0;
     BattleDamageUnitState defender;
     int shieldAbsorbed = 0;
@@ -318,12 +317,12 @@ enum class BattlePreResolvedModifierPolicy
 
 struct BattleDamageEvent
 {
-    BattleDamageEventType type{};
-    BattleDamageStatusType statusType{};
-    int sourceUnitId{};
-    int targetUnitId{};
-    int value{};
-    int maxValue{};
+    BattleDamageEventType type{ };
+    BattleDamageStatusType statusType{ };
+    int sourceUnitId{ };
+    int targetUnitId{ };
+    int value{ };
+    int maxValue{ };
     BattleDamageKind damageKind = BattleDamageKind::Physical;
 };
 
@@ -337,7 +336,7 @@ struct BattleDamageRequest
     bool acceptedHit = false;
     bool preResolvedDamage = false;
     int preResolvedDamageReductionBasisPoints = 0;
-    BattlePreResolvedModifierPolicy preResolvedModifierPolicy{};
+    BattlePreResolvedModifierPolicy preResolvedModifierPolicy{ };
     bool usingSkill = false;
     bool ignoreDefense = false;
     bool canExecute = false;
@@ -361,19 +360,19 @@ struct BattleDamageRequest
 
 struct BattleUnitDelta
 {
-    int unitId{};
-    int hpDelta{};
-    int mpDelta{};
-    int shieldDelta{};
-    int invincibleDelta{};
-    int attackDelta{};
-    bool aliveChanged{};
-    bool alive{};
+    int unitId{ };
+    int hpDelta{ };
+    int mpDelta{ };
+    int shieldDelta{ };
+    int invincibleDelta{ };
+    int attackDelta{ };
+    bool aliveChanged{ };
+    bool alive{ };
 };
 
 struct BattleDamageTransactionInput
 {
-    int guardReductionPct{};
+    int guardReductionPct{ };
     // 防禦與護盾結算後，以實際可能扣除的生命傷害進行毒傷轉化。
     std::function<BattleHealResult(int)> convertPoisonDamage;
     bool redirectHpDamage = false;
@@ -394,8 +393,8 @@ struct BattleDamageTransactionInput
 
 struct BattleDamageTransactionResult
 {
-    bool guardChargeConsumed{};
-    int guardPreventedDamage{};
+    bool guardChargeConsumed{ };
+    int guardPreventedDamage{ };
     BattleDamageUnitState attacker;
     BattleDamageUnitState defender;
     BattleUnitDelta attackerDelta;
@@ -406,7 +405,7 @@ struct BattleDamageTransactionResult
     std::vector<BattleResolvedHealTransaction> resolvedHeals;
     int resolvedDamageBeforeDefense = 0;
     int finalHpDamage = 0;
-    int redirectedHpDamage{};
+    int redirectedHpDamage{ };
     int finalMpDamage = 0;
     int cooldownDelta = 0;
     int shieldAbsorbed = 0;
@@ -465,4 +464,4 @@ BattleDamageUnitState makeBattleDamageUnitState(const BattleRuntimeUnit& unit, c
 void writeBattleDamageRuntimeUnit(BattleDamageRuntimeUnit& runtime, const BattleDamageUnitState& unit);
 BattleCooldownState makeBattleFrameCooldownState(const BattleRuntimeUnit& unit);
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

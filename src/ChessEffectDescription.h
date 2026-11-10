@@ -28,11 +28,11 @@ enum class EffectDescriptionSemanticBreak
 
 struct RenderedEffectDescriptionRow
 {
-    EffectDescriptionRowKind kind{};
+    EffectDescriptionRowKind kind{ };
     std::string text;
-    int indent{};
-    EffectDescriptionSemanticBreak breakBefore{};
-    DisplayTextWrapping wrapping{};
+    int indent{ };
+    EffectDescriptionSemanticBreak breakBefore{ };
+    DisplayTextWrapping wrapping{ };
 };
 
 struct RenderedEffectDescriptionBlock
@@ -52,7 +52,7 @@ struct RenderedEffectDescription
 };
 
 RenderedEffectDescription describeGameplayEffects(std::span<const GameplayEffect> effects,
-                                                  EffectDescriptionStyle style);
+    EffectDescriptionStyle style);
 
 RenderedEffectDescription describeGameplayEffectsAndManagementRules(
     std::span<const GameplayEffect> effects,

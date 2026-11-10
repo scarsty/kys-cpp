@@ -13,6 +13,7 @@ public:
         Horizontal,
         Vertical
     };
+
     struct Scrollbar
     {
         SDL_FRect track;
@@ -54,6 +55,7 @@ public:
     {
         offset_.y = maximum_.y;
     }
+
     std::optional<Scrollbar> scrollbar(Axis axis) const
     {
         const bool vertical = axis == Axis::Vertical;
@@ -100,6 +102,7 @@ public:
         dragging_ = true;
         previous_ = position;
     }
+
     bool drag(SDL_FPoint position)
     {
         if (scrollbarDrag_)
@@ -135,27 +138,33 @@ public:
         previous_ = position;
         return true;
     }
+
     void cancelDrag()
     {
         dragging_ = false;
         scrollbarDrag_.reset();
     }
+
     bool dragging() const
     {
         return dragging_ || scrollbarDrag_.has_value();
     }
+
     bool draggingScrollbar(Axis axis) const
     {
         return scrollbarDrag_ == axis;
     }
+
     SDL_FPoint offset() const
     {
         return offset_;
     }
+
     SDL_FPoint maximum() const
     {
         return maximum_;
     }
+
     SDL_Rect viewport() const
     {
         return viewport_;

@@ -10,24 +10,6 @@ using WAV = MIX_Audio*;
 
 class Audio
 {
-private:
-    Audio();
-    virtual ~Audio();
-
-    std::unordered_map<int, MUSIC> music_;
-    std::unordered_map<int, WAV> asound_, esound_;
-    std::unordered_map<int, WAV> voice_;
-    MUSIC current_music_{};
-    WAV current_sound_{};
-
-    int volume_ = 20;
-    int volume_wav_ = 50;
-    int current_music_index_ = -1;
-    MIX_Track* track_music_{};
-    std::vector<MIX_Track*> track_wav_;
-    MIX_Mixer* mixer_{};
-    int current_track_num_ = 0;
-
 public:
     static Audio* getInstance()
     {
@@ -56,6 +38,23 @@ public:
     bool isBattleAudioPreloaded(int music_id, const std::vector<int>& atk_ids, const std::vector<int>& eff_ids) const;
 
 private:
+    Audio();
+    virtual ~Audio();
+
+    std::unordered_map<int, MUSIC> music_;
+    std::unordered_map<int, WAV> asound_, esound_;
+    std::unordered_map<int, WAV> voice_;
+    MUSIC current_music_{ };
+    WAV current_sound_{ };
+
+    int volume_ = 20;
+    int volume_wav_ = 50;
+    int current_music_index_ = -1;
+    MIX_Track* track_music_{ };
+    std::vector<MIX_Track*> track_wav_;
+    MIX_Mixer* mixer_{ };
+    int current_track_num_ = 0;
+
     MUSIC loadMusic(const std::string& file);
     static WAV loadWav(const std::string& file);
     void playMusic(MUSIC m);

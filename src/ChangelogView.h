@@ -1,8 +1,8 @@
 #pragma once
 
-#include "Widget.h"
 #include "UiOutput.h"
 #include "UiScrollState.h"
+#include "Widget.h"
 #include <string>
 #include <vector>
 
@@ -26,19 +26,23 @@ class ChangelogView final : public Widget
 public:
     using Decision = int;
     explicit ChangelogView(ChangelogData data);
+
     UiOutput<Decision>& decisions()
     {
         return decisions_;
     }
+
     void draw() override;
     void onEvent(EngineEvent& event) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onPointerInputReset() override;
+
     bool onConfirm() override
     {
         decisions_.publish(0);
         return true;
     }
+
     bool onCancel() override
     {
         decisions_.publish(0);
@@ -54,6 +58,7 @@ private:
         int y{ };
         bool heading{ };
     };
+
     ChangelogData data_;
     std::vector<Row> rows_;
     UiScrollState scroll_;

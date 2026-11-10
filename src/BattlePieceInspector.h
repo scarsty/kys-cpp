@@ -1,8 +1,8 @@
 #pragma once
 
 #include "ChessBattleEffectSemantics.h"
-#include "battle/BattleRuntimeSession.h"
 #include "battle/BattleRuntimeEffects.h"
+#include "battle/BattleRuntimeSession.h"
 
 #include <algorithm>
 #include <format>
@@ -12,14 +12,39 @@ namespace KysChess
 // 與 chess-status 圖示包的固定編號一致。
 enum class BattleEffectIcon
 {
-    Poison, Bleed, Stun, MpBlocked, ColdPoison, WitheredBone,
-    SevenStarMark, NeutralizeForce, Blinded, NextAttackMiss, DamageBlock, SingleHitCap,
-    BattleSpirit, TrueQi, PoisonExplosion, Shadowless, SwordGuard, Critical,
-    Berserk, Shield, Health, Attack, Defence, Speed,
+    Poison,
+    Bleed,
+    Stun,
+    MpBlocked,
+    ColdPoison,
+    WitheredBone,
+    SevenStarMark,
+    NeutralizeForce,
+    Blinded,
+    NextAttackMiss,
+    DamageBlock,
+    SingleHitCap,
+    BattleSpirit,
+    TrueQi,
+    PoisonExplosion,
+    Shadowless,
+    SwordGuard,
+    Critical,
+    Berserk,
+    Shield,
+    Health,
+    Attack,
+    Defence,
+    Speed,
 };
 
 // 顯示優先序：有時限的效果、可消耗的護盾／次數、持續修正。
-enum class BattleEffectLifetime { Timed, Consumable, Ongoing };
+enum class BattleEffectLifetime
+{
+    Timed,
+    Consumable,
+    Ongoing
+};
 
 struct BattlePieceEffectRow
 {
@@ -29,9 +54,9 @@ struct BattlePieceEffectRow
     std::string duration;
     std::string source;
     std::string detail;
-    BattleEffectIcon icon{};
-    bool negative{};
-    BattleEffectLifetime lifetime{};
+    BattleEffectIcon icon{ };
+    bool negative{ };
+    BattleEffectLifetime lifetime{ };
 };
 
 inline BattleEffectIcon battleInspectorStatusIcon(BattleStatusKind status)
@@ -156,15 +181,22 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     std::vector<BattlePieceEffectRow> rows;
     const auto source = [&](int id) -> std::string
     {
-        if (id < 0) return {};
+        if (id < 0)
+        {
+            return { };
+        }
         return runtime.units.requireCore(id).name;
     };
     const auto protection = [&](std::string_view name, int amount, bool timed, BattleEffectIcon icon)
     {
-        if (amount > 0) rows.push_back({.name = std::string(name),
-            .value = timed ? "" : std::to_string(amount),
-            .duration = timed ? battleInspectorDuration(amount) : "", .icon = icon,
-            .lifetime = timed ? BattleEffectLifetime::Timed : BattleEffectLifetime::Consumable});
+        if (amount > 0)
+        {
+            rows.push_back({ .name = std::string(name),
+                .value = timed ? "" : std::to_string(amount),
+                .duration = timed ? battleInspectorDuration(amount) : "",
+                .icon = icon,
+                .lifetime = timed ? BattleEffectLifetime::Timed : BattleEffectLifetime::Consumable });
+        }
     };
     protection("護盾", unit.shield, false, BattleEffectIcon::Shield);
     protection("無敵", unit.invincible, true, BattleEffectIcon::DamageBlock);
@@ -178,21 +210,13 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         const auto& catalog = statusCatalogEntry(status.kind);
         const bool charges = catalog.quantity == StatusQuantityModel::TriggerCharges
             || catalog.quantity == StatusQuantityModel::DamageBlockCharges;
-        const auto quantity = catalog.quantity == StatusQuantityModel::None || catalog.quantity == StatusQuantityModel::Internal
-            ? std::string{} : std::format("{}{}", status.stacks, charges ? "次" : "層");
-        rows.push_back({.name = std::string(catalog.label), .quantity = quantity,
-            .duration = battleInspectorDuration(status.remainingFrames > 0
-                ? std::optional<std::int64_t>(status.remainingFrames) : std::nullopt),
-            .source = source(status.sourceUnitId), .icon = battleInspectorStatusIcon(status.kind),
-            .negative = catalog.negative,
-            .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed
-                : charges ? BattleEffectLifetime::Consumable : BattleEffectLifetime::Ongoing});
+        const auto quantity = catalog.quantity == StatusQuantityModel::None || catalog.quantity == StatusQuantityModel::Internal ? std::string{ } : std::format("{}{}", status.stacks, charges ? "次" : "層");
+        rows.push_back({ .name = std::string(catalog.label), .quantity = quantity, .duration = battleInspectorDuration(status.remainingFrames > 0 ? std::optional<std::int64_t>(status.remainingFrames) : std::nullopt), .source = source(status.sourceUnitId), .icon = battleInspectorStatusIcon(status.kind), .negative = catalog.negative, .lifetime = status.remainingFrames > 0 ? BattleEffectLifetime::Timed : charges ? BattleEffectLifetime::Consumable :
+                                                                                                                                                                                                                                                                                                                                                                                                                               BattleEffectLifetime::Ongoing });
     }
     const auto remaining = [&](const auto& modifier) -> std::optional<std::int64_t>
     {
-        return modifier.expiresFrameExclusive
-            ? std::optional<std::int64_t>(*modifier.expiresFrameExclusive - runtime.movement.frame)
-            : std::nullopt;
+        return modifier.expiresFrameExclusive ? std::optional<std::int64_t>(*modifier.expiresFrameExclusive - runtime.movement.frame) : std::nullopt;
     };
     const auto active = [&](const auto& modifier)
     {
@@ -201,18 +225,26 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     };
     for (const auto& modifier : runtime.effectCommands.attributeModifiers)
     {
-        if (!active(modifier)) continue;
-        rows.push_back({.name = std::string(battleInspectorAttributeLabel(modifier.attribute)),
+        if (!active(modifier))
+        {
+            continue;
+        }
+        rows.push_back({ .name = std::string(battleInspectorAttributeLabel(modifier.attribute)),
             .value = battleInspectorAttributeAmount(modifier.attribute, modifier.operation, modifier.amount),
             .quantity = std::format("{}層", modifier.stackCount),
-            .duration = battleInspectorDuration(remaining(modifier)), .source = source(modifier.binding.ownerUnitId),
+            .duration = battleInspectorDuration(remaining(modifier)),
+            .source = source(modifier.binding.ownerUnitId),
             .detail = modifier.eventSourceUnitId >= 0 ? "限定對象：" + runtime.units.requireCore(modifier.eventSourceUnitId).name : "",
-            .icon = battleInspectorAttributeIcon(modifier.attribute), .negative = modifier.negative,
-            .lifetime = modifier.expiresFrameExclusive ? BattleEffectLifetime::Timed : BattleEffectLifetime::Ongoing});
+            .icon = battleInspectorAttributeIcon(modifier.attribute),
+            .negative = modifier.negative,
+            .lifetime = modifier.expiresFrameExclusive ? BattleEffectLifetime::Timed : BattleEffectLifetime::Ongoing });
     }
     for (const auto& modifier : runtime.effectCommands.damageModifiers)
     {
-        if (!active(modifier)) continue;
+        if (!active(modifier))
+        {
+            continue;
+        }
         std::string amount;
         switch (modifier.operation)
         {
@@ -224,31 +256,39 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         case DamageModifierOperation::CapSingleHitAtValue: amount = std::format("單次上限 {}", modifier.amount); break;
         case DamageModifierOperation::ExecuteBelowMaxHpPercent: amount = std::format("斬殺線 {}%", modifier.amount); break;
         }
-        const auto channel = modifier.channel == DamageChannel::Skill ? "武功"
-            : modifier.channel == DamageChannel::Dot ? "持續"
-            : modifier.channel == DamageChannel::Effect ? "效果" : "全部";
-        const auto stage = modifier.stage == DamageModifierStage::BeforeDefense ? "防禦前"
-            : modifier.stage == DamageModifierStage::AfterDefense ? "防禦後" : "最終";
-        rows.push_back({.name = std::format("{}{}傷害",
-            modifier.perspective == DamageModifierPerspective::Outgoing ? "造成" : "承受",
-            channel), .value = amount, .quantity = std::format("{}層", modifier.stackCount),
-            .duration = battleInspectorDuration(remaining(modifier)), .source = source(modifier.binding.ownerUnitId),
-            .detail = stage, .icon = modifier.perspective == DamageModifierPerspective::Outgoing
-                ? BattleEffectIcon::Attack : BattleEffectIcon::Defence, .negative = modifier.negative,
-            .lifetime = modifier.expiresFrameExclusive ? BattleEffectLifetime::Timed : BattleEffectLifetime::Ongoing});
+        const auto channel = modifier.channel == DamageChannel::Skill ? "武功" : modifier.channel == DamageChannel::Dot ? "持續" :
+            modifier.channel == DamageChannel::Effect                                                                   ? "效果" :
+                                                                                                                          "全部";
+        const auto stage = modifier.stage == DamageModifierStage::BeforeDefense ? "防禦前" : modifier.stage == DamageModifierStage::AfterDefense ? "防禦後" :
+                                                                                                                                                   "最終";
+        rows.push_back({ .name = std::format("{}{}傷害",
+                             modifier.perspective == DamageModifierPerspective::Outgoing ? "造成" : "承受",
+                             channel),
+            .value = amount,
+            .quantity = std::format("{}層", modifier.stackCount),
+            .duration = battleInspectorDuration(remaining(modifier)),
+            .source = source(modifier.binding.ownerUnitId),
+            .detail = stage,
+            .icon = modifier.perspective == DamageModifierPerspective::Outgoing ? BattleEffectIcon::Attack : BattleEffectIcon::Defence,
+            .negative = modifier.negative,
+            .lifetime = modifier.expiresFrameExclusive ? BattleEffectLifetime::Timed : BattleEffectLifetime::Ongoing });
     }
     for (const auto& absorption : runtime.effectCommands.damageAbsorptions)
     {
-        if (absorption.targetUnitId != unitId || absorption.expiresFrameExclusive <= runtime.movement.frame) continue;
-        rows.push_back({.name = "傷害吸收", .value = std::format("{}%", absorption.absorbedPct),
-            .duration = battleInspectorDuration(absorption.expiresFrameExclusive - runtime.movement.frame),
-            .source = source(absorption.binding.ownerUnitId), .detail = std::format("已吸收 {}", absorption.accumulatedDamage),
-            .icon = BattleEffectIcon::Shield, .lifetime = BattleEffectLifetime::Timed});
+        if (absorption.targetUnitId != unitId || absorption.expiresFrameExclusive <= runtime.movement.frame)
+        {
+            continue;
+        }
+        rows.push_back({ .name = "傷害吸收", .value = std::format("{}%", absorption.absorbedPct), .duration = battleInspectorDuration(absorption.expiresFrameExclusive - runtime.movement.frame), .source = source(absorption.binding.ownerUnitId), .detail = std::format("已吸收 {}", absorption.accumulatedDamage), .icon = BattleEffectIcon::Shield, .lifetime = BattleEffectLifetime::Timed });
     }
-    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
-        if (a.lifetime != b.lifetime) return a.lifetime < b.lifetime;
-        return a.negative < b.negative;
-    });
+    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b)
+        {
+            if (a.lifetime != b.lifetime)
+            {
+                return a.lifetime < b.lifetime;
+            }
+            return a.negative < b.negative;
+        });
     return rows;
 }
-}
+}    //namespace KysChess

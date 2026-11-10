@@ -22,6 +22,7 @@ public:
     explicit BattleGeometry(BattleMovementGeometry geometry);
 
     const BattleMovementGeometry& source() const { return source_; }
+
     const BattleMovementConfig& movementConfig() const { return movementConfig_; }
 
 private:
@@ -29,4 +30,4 @@ private:
     BattleMovementConfig movementConfig_;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

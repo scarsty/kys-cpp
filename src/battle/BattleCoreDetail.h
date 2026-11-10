@@ -40,7 +40,7 @@ EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCast(
 BattleEffectEventHeaderInput nextEffectEventHeader(
     BattleRuntimeState& state,
     int ownerUnitId,
-    EffectFormulaInputs formulaInputs = {});
+    EffectFormulaInputs formulaInputs = { });
 BattleCastProvenance plannedEffectCastProvenance(
     int sourceUnitId,
     int magicId,
@@ -86,9 +86,9 @@ void appendFramePendingDamage(
     std::optional<BattleDamagePresentationInput> presentation = std::nullopt,
     int executeThresholdPct = 0,
     bool canTriggerDefenderBlock = false,
-    BattleAttackProvenance provenance = {},
+    BattleAttackProvenance provenance = { },
     std::optional<EffectDamageOrigin> effectOrigin = std::nullopt,
-    CastWorkToken delayedCastWork = {});
+    CastWorkToken delayedCastWork = { });
 void reduceCommandsBeforeMovement(
     BattleRuntimeState& state,
     BattleFrameContext& frame);
@@ -104,6 +104,7 @@ void appendAreaLifecycleLogs(
     std::vector<BattleLogEvent>& logs,
     std::span<const BattleAreaLifecycleEvent> events,
     int frame);
+
 // 消耗紀錄的視角覆寫。狀態被消耗往往是持有者自身行為的結果（例如刺目攔下出招），
 // 預設紀錄歸因於效果來源；需要以實際行為者呈現時覆寫來源、承受者與動作說明。
 struct StatusConsumptionLogOverride
@@ -112,18 +113,19 @@ struct StatusConsumptionLogOverride
     std::optional<int> targetUnitId;
     std::string actionPrefix;
 };
+
 void appendStatusConsumptionLog(
     const BattleRuntimeState& state,
     std::vector<BattleLogEvent>& logs,
     const BattleStatusConsumeResult& result,
     int frame,
-    const StatusConsumptionLogOverride& logOverride = {});
+    const StatusConsumptionLogOverride& logOverride = { });
 void appendStatusConsumptionLog(
     const BattleRuntimeState& state,
     std::vector<BattleLogEvent>& logs,
     const BattleStatusConsumptionReceipt& receipt,
     int frame,
-    const StatusConsumptionLogOverride& logOverride = {});
+    const StatusConsumptionLogOverride& logOverride = { });
 void appendHitDamageModifierLog(
     const BattleRuntimeState& state,
     std::vector<BattleLogEvent>& logs,
@@ -216,7 +218,6 @@ void cancelDeadRuntimeActions(BattleRuntimeState& state);
 
 bool runtimeDashAttackEnabled(BattleRuntimeState& state, int ownerUnitId);
 
-
 BattleVisualEvent roleEffectEvent(int targetUnitId, int effectId, int durationFrames);
 void appendStatusEventLog(
     std::vector<BattleLogEvent>& logEvents,
@@ -279,7 +280,6 @@ void appendEffectDamageOutput(
     const BattleEffectDamageRequestOutput& output,
     const EffectExecutionInputs& context);
 
-
 void updateFrameBattleResultAfterDamage(BattleRuntimeState& state, BattleFrameContext& frame);
 
 BattleDamageUnitState makeBattleDamageUnitStateFromRuntime(
@@ -296,5 +296,4 @@ void applyStatusTickDamagePresentation(
     int targetUnitId,
     BattleDamagePresentationInput& presentation);
 
-
-}  // namespace KysChess::Battle::CoreDetail
+}    // namespace KysChess::Battle::CoreDetail

@@ -4,11 +4,6 @@
 
 class Weather : public Widget
 {
-private:
-    ParticleExample particle_;
-
-    int slash_ = 0;
-
 public:
     void draw() override;
 
@@ -23,4 +18,9 @@ public:
     void setWeather(bool north, int rain_count);
 
     void setSlash(int s) { slash_ = s; }
+
+private:
+    ParticleExample particle_;
+
+    int slash_ = 0;
 };

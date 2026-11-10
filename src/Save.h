@@ -17,14 +17,6 @@ public:
     int Team[TEAMMATE_COUNT];
     ItemList Items[ITEM_IN_BAG_COUNT];
 
-private:
-    //缓冲区，无他用
-    int buffer_[100];
-
-    int sdata_length_ = sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
-    int ddata_length_ = sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT;
-
-public:
     Save();
     ~Save();
 
@@ -46,7 +38,137 @@ public:
     std::string getFilename(int i, char c);
     bool checkSaveFileExist(int num);
 
+    void updateAllPtrVector();
+
+    Role* getRole(int i)
+    {
+        if (i < 0 || i >= roles_.size())
+        {
+            return nullptr;
+        }
+        return roles_[i];
+    }
+
+    Magic* getMagic(int i)
+    {
+        if (i <= 0 || i >= magics_.size())
+        {
+            return nullptr;
+        }
+        return magics_[i];
+    }    //0号武功无效
+
+    Item* getItem(int i)
+    {
+        if (i < 0 || i >= items_.size())
+        {
+            return nullptr;
+        }
+        return items_[i];
+    }
+
+    SubMapInfo* getSubMapInfo(int i)
+    {
+        if (i < 0 || i >= submap_infos_.size())
+        {
+            return nullptr;
+        }
+        return submap_infos_[i];
+    }
+
+    Shop* getShop(int i)
+    {
+        if (i < 0 || i >= shops_.size())
+        {
+            return nullptr;
+        }
+        return shops_[i];
+    }
+
+    Role* getTeamMate(int i);
+
+    int getTeamMateID(int i) { return Team[i]; }
+
+    Item* getItemByBagIndex(int i);
+    int getItemCountByBagIndex(int i);
+    int getItemCountInBag(Item* item);
+    std::vector<std::tuple<Item*, int>> getAvailableEquipItems();
+
+    int getItemCountInBag(int item_id);
+    int getMoneyCountInBag();
+
+    void makeMapsAndRepairID();
+
+    Role* getRoleByName(std::string name) { return roles_by_name_[name]; }
+
+    Magic* getMagicByName(std::string name) { return magics_by_name_[name]; }
+
+    Item* getItemByName(std::string name) { return items_by_name_[name]; }
+
+    SubMapInfo* getSubMapRecordByName(std::string name) { return submap_infos_by_name_[name]; }
+
+    Magic* getRoleLearnedMagic(Role* r, int i);
+    int getRoleLearnedMagicLevelIndex(Role* r, Magic* m);
+
+    const std::vector<Role*>& getRoles() { return roles_; }
+
+    const std::vector<Magic*>& getMagics() { return magics_; }
+
+    const std::vector<Item*>& getItems() { return items_; }
+
+    const std::vector<SubMapInfo*>& getSubMapInfos() { return submap_infos_; }
+
+    const std::vector<Shop*>& getShops() { return shops_; }
+
+    int MaxLevel = 30;
+    int MaxHP = 999;
+    int MaxMP = 999;
+    int MaxPhysicalPower = 100;
+
+    int MaxPosion = 100;
+
+    int MaxAttack = 100;
+    int MaxDefence = 100;
+    int MaxSpeed = 100;
+
+    int MaxMedicine = 100;
+    int MaxUsePoison = 100;
+    int MaxDetoxification = 100;
+    int MaxAntiPoison = 100;
+
+    int MaxFist = 100;
+    int MaxSword = 100;
+    int MaxKnife = 100;
+    int MaxUnusual = 100;
+    int MaxHiddenWeapon = 100;
+
+    int MaxKnowledge = 100;
+    int MaxMorality = 100;
+    int MaxAttackWithPoison = 100;
+    int MaxFame = 999;
+    int MaxIQ = 100;
+
+    int MaxExp = 99999;
+
+    void loadSaveValues() { }
+
+    int DB_SD = 0;    //使用数据库保存SD数据，0-不使用，1-使用，这个功能看起来不是很有必要
+
+    struct BaseInfo
+    {
+        int InShip, InSubMap, MainMapX, MainMapY, SubMapX, SubMapY, FaceTowards, ShipX, ShipY, ShipX1, ShipY1, Encode;
+        int Team[TEAMMATE_COUNT];
+    };
+
+    void runSql(const std::string& cmd);
+
 private:
+    //缓冲区，无他用
+    int buffer_[100];
+
+    int sdata_length_ = sizeof(MAP_INT) * SUBMAP_LAYER_COUNT * SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT;
+    int ddata_length_ = sizeof(SubMapEvent) * SUBMAP_EVENT_COUNT;
+
     //注意在读取之后，offset比length尾部会多一个元素，该值即总长度
     std::vector<int> offset_, length_;
 
@@ -88,124 +210,6 @@ private:
         }
     }
 
-public:
-    void updateAllPtrVector();
-
-public:
-    Role* getRole(int i)
-    {
-        if (i < 0 || i >= roles_.size())
-        {
-            return nullptr;
-        }
-        return roles_[i];
-    }
-    Magic* getMagic(int i)
-    {
-        if (i <= 0 || i >= magics_.size())
-        {
-            return nullptr;
-        }
-        return magics_[i];
-    }    //0号武功无效
-    Item* getItem(int i)
-    {
-        if (i < 0 || i >= items_.size())
-        {
-            return nullptr;
-        }
-        return items_[i];
-    }
-    SubMapInfo* getSubMapInfo(int i)
-    {
-        if (i < 0 || i >= submap_infos_.size())
-        {
-            return nullptr;
-        }
-        return submap_infos_[i];
-    }
-    Shop* getShop(int i)
-    {
-        if (i < 0 || i >= shops_.size())
-        {
-            return nullptr;
-        }
-        return shops_[i];
-    }
-
-    Role* getTeamMate(int i);
-    int getTeamMateID(int i) { return Team[i]; }
-
-    Item* getItemByBagIndex(int i);
-    int getItemCountByBagIndex(int i);
-    int getItemCountInBag(Item* item);
-    std::vector<std::tuple<Item*, int>> getAvailableEquipItems();
-
-    int getItemCountInBag(int item_id);
-    int getMoneyCountInBag();
-
-    void makeMapsAndRepairID();
-
-    Role* getRoleByName(std::string name) { return roles_by_name_[name]; }
-    Magic* getMagicByName(std::string name) { return magics_by_name_[name]; }
-    Item* getItemByName(std::string name) { return items_by_name_[name]; }
-    SubMapInfo* getSubMapRecordByName(std::string name) { return submap_infos_by_name_[name]; }
-
-    Magic* getRoleLearnedMagic(Role* r, int i);
-    int getRoleLearnedMagicLevelIndex(Role* r, Magic* m);
-
-    const std::vector<Role*>& getRoles() { return roles_; }
-    const std::vector<Magic*>& getMagics() { return magics_; }
-    const std::vector<Item*>& getItems() { return items_; }
-    const std::vector<SubMapInfo*>& getSubMapInfos() { return submap_infos_; }
-    const std::vector<Shop*>& getShops() { return shops_; }
-
-public:
-    int MaxLevel = 30;
-    int MaxHP = 999;
-    int MaxMP = 999;
-    int MaxPhysicalPower = 100;
-
-    int MaxPosion = 100;
-
-    int MaxAttack = 100;
-    int MaxDefence = 100;
-    int MaxSpeed = 100;
-
-    int MaxMedicine = 100;
-    int MaxUsePoison = 100;
-    int MaxDetoxification = 100;
-    int MaxAntiPoison = 100;
-
-    int MaxFist = 100;
-    int MaxSword = 100;
-    int MaxKnife = 100;
-    int MaxUnusual = 100;
-    int MaxHiddenWeapon = 100;
-
-    int MaxKnowledge = 100;
-    int MaxMorality = 100;
-    int MaxAttackWithPoison = 100;
-    int MaxFame = 999;
-    int MaxIQ = 100;
-
-    int MaxExp = 99999;
-
-    void loadSaveValues() {}
-
-    int DB_SD = 0;    //使用数据库保存SD数据，0-不使用，1-使用，这个功能看起来不是很有必要
-
-public:
-    struct BaseInfo
-    {
-        int InShip, InSubMap, MainMapX, MainMapY, SubMapX, SubMapY, FaceTowards, ShipX, ShipY, ShipX1, ShipY1, Encode;
-        int Team[TEAMMATE_COUNT];
-    };
-
-private:
     void loadStaticDataFromDb(SQLite3Wrapper& db);
     bool loadSharedGameData();
-
-public:
-    void runSql(const std::string& cmd);
 };

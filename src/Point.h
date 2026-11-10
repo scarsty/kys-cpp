@@ -14,13 +14,17 @@ template <typename T>
 struct Point_
 {
 public:
-    Point_() {}
-    Point_(T x1, T y1, T z1 = 0) : x(x1), y(y1), z(z1) {}
+    Point_() { }
+
+    Point_(T x1, T y1, T z1 = 0) : x(x1), y(y1), z(z1) { }
+
     T x{ 0 }, y{ 0 }, z{ 0 };
+
     T norm() const
     {
         return sqrt(x * x + y * y + z * z);
     }
+
     Point_<T>& normTo(T n)
     {
         T n1 = sqrt(x * x + y * y + z * z);
@@ -32,6 +36,7 @@ public:
         }
         return *this;
     }
+
     Point_<T>& normXYTo(T n)
     {
         T n1 = sqrt(x * x + y * y);
@@ -42,6 +47,7 @@ public:
         }
         return *this;
     }
+
     Point_<T>& operator*=(double f)
     {
         x *= f;
@@ -49,6 +55,7 @@ public:
         z *= f;
         return *this;
     }
+
     Point_<T>& operator+=(const Point_<T>& p)
     {
         x += p.x;
@@ -56,6 +63,7 @@ public:
         z += p.z;
         return *this;
     }
+
     Point_<T>& rotate(double angle)
     {
         double angle0 = getAngle();
@@ -65,6 +73,7 @@ public:
         y = n * sin(angle);
         return *this;
     }
+
     double getAngle()
     {
         return atan2f(y, x);

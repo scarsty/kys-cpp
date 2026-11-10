@@ -2,11 +2,11 @@
 
 #include "Engine.h"
 #include "TextureManager.h"
+#include <functional>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
-#include <optional>
-#include <functional>
 
 class UIRenderer
 {
@@ -27,12 +27,17 @@ public:
     void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius,
         double phase, int dotCount, double dotLength, BlendMode blend = BLENDMODE_BLEND);
     void drawTexture(TextureWarpper* texture, int x, int y,
-        const TextureManager::RenderInfo& info = {}, int w = -1, int h = -1);
+        const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
     void drawTexture(Texture* texture, const Rect& rect, Color color);
     void execute();
     void pushClip(SDL_Rect frame);
     void popClip();
+
     bool isExecuting() const { return executing_; }
+
+    class Drawing;
+    Drawing compose(const std::function<void()>& layout);
+    void draw(const Drawing& drawing);
 
 private:
     struct TextCommand
@@ -110,19 +115,16 @@ private:
     {
         std::optional<SDL_Rect> frame;
     };
+
     using Command = std::variant<TextCommand, FillCommand, LineCommand, RoundedRectCommand,
-                                 AnimatedRoundedRectCommand, TextureCommand, RawTextureCommand, ClipCommand>;
+        AnimatedRoundedRectCommand, TextureCommand, RawTextureCommand, ClipCommand>;
 
-public:
-    class Drawing
-    {
-        friend class UIRenderer;
-        std::vector<Command> commands_;
-    };
-    Drawing compose(const std::function<void()>& layout);
-    void draw(const Drawing& drawing);
-
-private:
     std::vector<Command> commands_;
     bool executing_ = false;
+};
+
+class UIRenderer::Drawing
+{
+    friend class UIRenderer;
+    std::vector<Command> commands_;
 };

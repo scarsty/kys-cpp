@@ -25,13 +25,13 @@ public:
     ChessGameSession(
         std::shared_ptr<const ChessGameContent> content,
         std::uint64_t rootSeed,
-        ChessSessionOptions options = {},
+        ChessSessionOptions options = { },
         ChessSessionExecutionMode executionMode = ChessSessionExecutionMode::Full);
     static std::unique_ptr<ChessGameSession> createStandaloneBattle(
         std::shared_ptr<const ChessGameContent> content,
         std::uint64_t rootSeed,
         PreparedChessBattle preparedBattle,
-        ChessSessionOptions options = {});
+        ChessSessionOptions options = { });
     ~ChessGameSession();
 
     ChessGameplayObservation observe() const;
@@ -47,13 +47,21 @@ public:
     std::optional<ChessReplay> exportReplay() const;
 
     const ChessSessionState& state() const { return state_; }
+
     const ChessRunRandom& random() const { return random_; }
+
     const ChessReplayJournal& journal() const { return journal_; }
+
     const ChessGameContent& content() const { return *content_; }
+
     std::shared_ptr<const ChessGameContent> sharedContent() const { return content_; }
+
     const HeadlessBattleResult* lastBattleResult() const { return lastBattleResult_.get(); }
+
     const std::optional<PreparedChessBattle>& lastBattlePrepared() const { return lastBattlePrepared_; }
+
     bool transitionPending() const { return pendingTransition_ != nullptr; }
+
     bool isStableDecisionBoundary() const;
     bool isPostBattleAutosavePoint(ChessSessionPhase previousPhase) const;
     const Battle::BattleInitializationResult* pendingBattleInitialization() const;
@@ -86,8 +94,8 @@ private:
     std::shared_ptr<Battle::BattleRuntimeSession> lastBattleRuntime_;
     std::optional<PreparedChessBattle> lastBattlePrepared_;
     std::unique_ptr<PendingTransition> pendingTransition_;
-    ChessSessionExecutionMode executionMode_{};
+    ChessSessionExecutionMode executionMode_{ };
     bool replayExportEnabled_ = true;
 };
 
-}
+}    //namespace KysChess

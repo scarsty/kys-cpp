@@ -19,12 +19,12 @@ namespace KysChess
 
 struct ChessTalentFactTableMetrics
 {
-    int fontSize{};
-    int height{};
-    int headerHeight{};
-    int categoryWidth{};
-    int labelWidth{};
-    int valueWidth{};
+    int fontSize{ };
+    int height{ };
+    int headerHeight{ };
+    int categoryWidth{ };
+    int labelWidth{ };
+    int valueWidth{ };
 };
 
 inline Color chessTalentFactAccent(ChessTalentFactKind kind)
@@ -34,7 +34,7 @@ inline Color chessTalentFactAccent(ChessTalentFactKind kind)
     case ChessTalentFactKind::Equipment:
         return ChessUiStyle::gold;
     case ChessTalentFactKind::TalentEquipment:
-        return {210, 182, 229, 255};
+        return { 210, 182, 229, 255 };
     case ChessTalentFactKind::Shop:
         return ChessUiStyle::context;
     case ChessTalentFactKind::Mechanic:
@@ -49,7 +49,10 @@ inline bool chessTalentPresentationUsesEquipmentTable(
     return std::any_of(
         presentation.facts.begin(),
         presentation.facts.end(),
-        [](const auto& fact) { return fact.kind != ChessTalentFactKind::Mechanic; });
+        [](const auto& fact)
+        {
+            return fact.kind != ChessTalentFactKind::Mechanic;
+        });
 }
 
 inline int chessTalentFactColumnWidth(int pixelWidth, int column)
@@ -141,11 +144,12 @@ inline ChessTalentFactTableMetrics measureChessTalentFactTable(
     for (const auto& fact : presentation.facts)
     {
         height += chessTalentFactRowHeight(
-            fact,
-            fontSize,
-            categoryWidth,
-            labelWidth,
-            valueWidth) + 1;
+                      fact,
+                      fontSize,
+                      categoryWidth,
+                      labelWidth,
+                      valueWidth)
+            + 1;
     }
     return {
         fontSize,
@@ -166,10 +170,10 @@ inline std::vector<ChessTalentPresentation> paginateChessTalentFacts(
     const int maxLines = std::max(1, (available - 9) / (fontSize + 4));
     std::vector<ChessTalentPresentation> pages(1, presentation);
     pages.back().facts.clear();
-    int used{};
+    int used{ };
     for (const auto& fact : presentation.facts)
     {
-        const std::array cells{fact.category, fact.label, fact.value};
+        const std::array cells{ fact.category, fact.label, fact.value };
         std::array<std::vector<std::string>, 3> lines;
         int count = 1;
         for (int c = 0; c < 3; ++c)
@@ -180,15 +184,18 @@ inline std::vector<ChessTalentPresentation> paginateChessTalentFacts(
         for (int start = 0; start < count; start += maxLines)
         {
             auto part = fact;
-            std::array<std::string*, 3> values{&part.category, &part.label, &part.value};
+            std::array<std::string*, 3> values{ &part.category, &part.label, &part.value };
             for (int c = 0; c < 3; ++c)
             {
                 values[c]->clear();
                 for (int i = start; i < std::min(start + maxLines, static_cast<int>(lines[c].size())); ++i)
+                {
                     *values[c] += lines[c][i];
+                }
             }
             const int rowHeight = chessTalentFactRowHeight(part, fontSize,
-                chessTalentFactColumnWidth(width, 0), chessTalentFactColumnWidth(width, 1), chessTalentFactColumnWidth(width, 2)) + 1;
+                                      chessTalentFactColumnWidth(width, 0), chessTalentFactColumnWidth(width, 1), chessTalentFactColumnWidth(width, 2))
+                + 1;
             if (used + rowHeight > available && !pages.back().facts.empty())
             {
                 pages.push_back(presentation);
@@ -227,35 +234,35 @@ inline void drawChessTalentFactTable(
     constexpr int padding = 8;
     if (equipmentTable)
     {
-        font->draw("來源", metrics.fontSize, x + padding, y + 5, {175, 215, 235, 255});
+        font->draw("來源", metrics.fontSize, x + padding, y + 5, { 175, 215, 235, 255 });
         font->draw(
             "關卡",
             metrics.fontSize,
             x + metrics.categoryWidth + padding,
             y + 5,
-            {225, 215, 175, 255});
+            { 225, 215, 175, 255 });
         font->draw(
             "獎勵內容",
             metrics.fontSize,
             x + metrics.categoryWidth + metrics.labelWidth + padding,
             y + 5,
-            {215, 190, 245, 255});
+            { 215, 190, 245, 255 });
     }
     else
     {
-        font->draw("機制", metrics.fontSize, x + padding, y + 5, {175, 235, 215, 255});
+        font->draw("機制", metrics.fontSize, x + padding, y + 5, { 175, 235, 215, 255 });
         font->draw(
             "條件",
             metrics.fontSize,
             x + metrics.categoryWidth + padding,
             y + 5,
-            {225, 215, 175, 255});
+            { 225, 215, 175, 255 });
         font->draw(
             "效果",
             metrics.fontSize,
             x + metrics.categoryWidth + metrics.labelWidth + padding,
             y + 5,
-            {175, 215, 245, 255});
+            { 175, 215, 245, 255 });
     }
 
     int rowY = y + metrics.headerHeight + 2;
@@ -269,9 +276,7 @@ inline void drawChessTalentFactTable(
             metrics.labelWidth,
             metrics.valueWidth);
         const auto accent = chessTalentFactAccent(fact.kind);
-        const Color rowFill = index % 2 == 0
-            ? Color{115, 98, 67, 24}
-            : Color{115, 98, 67, 8};
+        const Color rowFill = index % 2 == 0 ? Color{ 115, 98, 67, 24 } : Color{ 115, 98, 67, 8 };
         engine->fillColor(rowFill, x + 1, rowY, pixelWidth - 2, rowHeight);
         engine->fillColor(accent, x + 1, rowY, 5, rowHeight);
 
@@ -285,9 +290,10 @@ inline void drawChessTalentFactTable(
             fact.value,
             displayTextUnitsForPixelWidth(metrics.fontSize, metrics.valueWidth - 16));
         const auto drawCell = [&](
-            const std::vector<std::string>& lines,
-            int cellX,
-            Color color) {
+                                  const std::vector<std::string>& lines,
+                                  int cellX,
+                                  Color color)
+        {
             int lineY = rowY + 4;
             for (const auto& line : lines)
             {
@@ -299,7 +305,7 @@ inline void drawChessTalentFactTable(
         drawCell(
             labelLines,
             x + metrics.categoryWidth,
-            {225, 225, 215, 255});
+            { 225, 225, 215, 255 });
         drawCell(
             valueLines,
             x + metrics.categoryWidth + metrics.labelWidth,

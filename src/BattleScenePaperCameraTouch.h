@@ -6,15 +6,22 @@
 #include <optional>
 #include <vector>
 
-enum class PaperCameraTouchActionType { ControlActivated, PanActivated, Pan, Pair, Tap };
+enum class PaperCameraTouchActionType
+{
+    ControlActivated,
+    PanActivated,
+    Pan,
+    Pair,
+    Tap
+};
 
 struct PaperCameraTouchAction
 {
-    PaperCameraTouchActionType type{};
+    PaperCameraTouchActionType type{ };
     BattleControlId control = BattleControlId::None;
-    SDL_FPoint delta{};
-    float previousSpan{};
-    float currentSpan{};
+    SDL_FPoint delta{ };
+    float previousSpan{ };
+    float currentSpan{ };
 };
 
 class BattleScenePaperCameraTouch
@@ -22,22 +29,30 @@ class BattleScenePaperCameraTouch
 public:
     std::vector<PaperCameraTouchAction> process(const TouchSample& sample, const BattleControlLayout& controls);
     void reset();
+
     std::size_t activeContactCount() const { return contacts_.size(); }
 
 private:
-    enum class Ownership { Ignored, Control, Camera };
+    enum class Ownership
+    {
+        Ignored,
+        Control,
+        Camera
+    };
+
     struct Contact
     {
-        Ownership ownership{};
-        SDL_FPoint position{};
+        Ownership ownership{ };
+        SDL_FPoint position{ };
         BattleControlId control = BattleControlId::None;
         bool tapEligible = true;
-        SDL_FPoint downPosition{};
+        SDL_FPoint downPosition{ };
     };
+
     struct PairGeometry
     {
-        SDL_FPoint centroid{};
-        float span{};
+        SDL_FPoint centroid{ };
+        float span{ };
     };
 
     std::vector<TouchFingerKey> cameraKeys() const;
@@ -48,14 +63,13 @@ private:
     std::vector<PaperCameraTouchAction> handleUp(const TouchSample& sample, const BattleControlLayout& controls);
     void handleContactCanceled(const TouchSample& sample);
 
-private:
     std::map<TouchFingerKey, Contact> contacts_;
     std::optional<TouchFingerKey> armedControlKey_;
     BattleControlId armedControl_ = BattleControlId::None;
-    int controlContactCount_{};
-    SDL_FPoint singleBaseline_{};
-    SDL_FPoint singlePrevious_{};
-    bool singlePanActive_{};
-    PairGeometry pairPrevious_{};
-    bool pairBaselineValid_{};
+    int controlContactCount_{ };
+    SDL_FPoint singleBaseline_{ };
+    SDL_FPoint singlePrevious_{ };
+    bool singlePanActive_{ };
+    PairGeometry pairPrevious_{ };
+    bool pairBaselineValid_{ };
 };

@@ -48,8 +48,8 @@ inline constexpr double BattlePi = 0x1.921fb54442d18p+1;
 
 struct BattleSinCos
 {
-    double sine{};
-    double cosine{};
+    double sine{ };
+    double cosine{ };
 };
 
 enum class BattleFacingArc
@@ -69,6 +69,7 @@ Point battleCartesianGridPosition(Pointf position, Pointf origin, double tileWid
 int battleTravelFrames2d(Pointf start, Pointf end, double speed);
 int battleTravelFrames3d(Pointf start, Pointf end, double speed);
 std::uint64_t battleDistanceSquared2d(Pointf lhs, Pointf rhs);
+
 inline double battleDistance2d(Pointf a, Pointf b)
 {
     return EuclidDis(a.x - b.x, a.y - b.y);
@@ -103,7 +104,7 @@ inline Pointf normalizedTo(Pointf point, double length, double minimumNorm)
     const double current = point.norm();
     if (current <= minimumNorm)
     {
-        return {};
+        return { };
     }
     point.x = static_cast<float>(point.x * length / current);
     point.y = static_cast<float>(point.y * length / current);
@@ -119,4 +120,4 @@ inline Pointf scaled(Pointf point, double length)
     return point;
 }
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

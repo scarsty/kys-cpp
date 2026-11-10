@@ -32,7 +32,7 @@ bool statusBehaviorsEquivalent(
 
 struct EffectHealKindCatalogEntry
 {
-    EffectHealKind kind{};
+    EffectHealKind kind{ };
     std::string_view authorLabel;
 };
 
@@ -51,14 +51,17 @@ inline constexpr std::array effectHealKindCatalog{
 static_assert(effectHealKindCatalog.size()
     == static_cast<std::size_t>(EffectHealKind::Count));
 static_assert([]
-{
-    for (std::size_t index = 0; index < effectHealKindCatalog.size(); ++index)
     {
-        if (static_cast<std::size_t>(effectHealKindCatalog[index].kind) != index
-            || effectHealKindCatalog[index].authorLabel.empty()) return false;
-    }
-    return true;
-}());
+        for (std::size_t index = 0; index < effectHealKindCatalog.size(); ++index)
+        {
+            if (static_cast<std::size_t>(effectHealKindCatalog[index].kind) != index
+                || effectHealKindCatalog[index].authorLabel.empty())
+            {
+                return false;
+            }
+        }
+        return true;
+    }());
 
 inline constexpr std::string_view effectHealKindAuthorLabel(EffectHealKind kind)
 {
@@ -104,17 +107,17 @@ enum class StatusQuantityOperationId
 
 struct StatusQuantityFieldCatalogEntry
 {
-    StatusQuantityFieldId id{};
+    StatusQuantityFieldId id{ };
     std::string_view label;
     std::string_view probeValue;
 };
 
 struct StatusQuantityOperationCatalogEntry
 {
-    StatusQuantityOperationId id{};
-    StatusQuantityModel model{};
-    std::array<StatusQuantityFieldId, 2> fields{};
-    std::size_t fieldCount{};
+    StatusQuantityOperationId id{ };
+    StatusQuantityModel model{ };
+    std::array<StatusQuantityFieldId, 2> fields{ };
+    std::size_t fieldCount{ };
 };
 
 inline constexpr std::array statusQuantityFieldCatalog{
@@ -147,7 +150,7 @@ inline constexpr std::array statusQuantityOperationCatalog{
         StatusQuantityOperationId::AddSharedLayers,
         StatusQuantityModel::SharedLayers,
         { StatusQuantityFieldId::AddedLayers,
-          StatusQuantityFieldId::TargetTotalLayerLimit },
+            StatusQuantityFieldId::TargetTotalLayerLimit },
         2,
     },
     StatusQuantityOperationCatalogEntry{
@@ -166,7 +169,7 @@ inline constexpr std::array statusQuantityOperationCatalog{
         StatusQuantityOperationId::AddDamageBlocks,
         StatusQuantityModel::DamageBlockCharges,
         { StatusQuantityFieldId::AddedDamageBlocks,
-          StatusQuantityFieldId::DamageBlockLimit },
+            StatusQuantityFieldId::DamageBlockLimit },
         2,
     },
     StatusQuantityOperationCatalogEntry{
@@ -182,36 +185,48 @@ static_assert(statusQuantityFieldCatalog.size()
 static_assert(statusQuantityOperationCatalog.size()
     == static_cast<std::size_t>(StatusQuantityOperationId::Count));
 static_assert([]
-{
-    std::array<bool, static_cast<std::size_t>(StatusQuantityFieldId::Count)> seen{};
-    for (std::size_t index = 0; index < statusQuantityFieldCatalog.size(); ++index)
     {
-        const auto& field = statusQuantityFieldCatalog[index];
-        if (static_cast<std::size_t>(field.id) != index
-            || field.label.empty()
-            || field.probeValue.empty())
-            return false;
-    }
-    for (std::size_t index = 0; index < statusQuantityOperationCatalog.size(); ++index)
-    {
-        const auto& operation = statusQuantityOperationCatalog[index];
-        if (static_cast<std::size_t>(operation.id) != index
-            || operation.model == StatusQuantityModel::None
-            || operation.model == StatusQuantityModel::Internal
-            || operation.fieldCount == 0
-            || operation.fieldCount > operation.fields.size())
-            return false;
-        for (std::size_t fieldIndex = 0; fieldIndex < operation.fieldCount; ++fieldIndex)
+        std::array<bool, static_cast<std::size_t>(StatusQuantityFieldId::Count)> seen{ };
+        for (std::size_t index = 0; index < statusQuantityFieldCatalog.size(); ++index)
         {
-            const auto id = static_cast<std::size_t>(operation.fields[fieldIndex]);
-            if (id >= seen.size()) return false;
-            seen[id] = true;
+            const auto& field = statusQuantityFieldCatalog[index];
+            if (static_cast<std::size_t>(field.id) != index
+                || field.label.empty()
+                || field.probeValue.empty())
+            {
+                return false;
+            }
         }
-    }
-    for (const bool present : seen)
-        if (!present) return false;
-    return true;
-}());
+        for (std::size_t index = 0; index < statusQuantityOperationCatalog.size(); ++index)
+        {
+            const auto& operation = statusQuantityOperationCatalog[index];
+            if (static_cast<std::size_t>(operation.id) != index
+                || operation.model == StatusQuantityModel::None
+                || operation.model == StatusQuantityModel::Internal
+                || operation.fieldCount == 0
+                || operation.fieldCount > operation.fields.size())
+            {
+                return false;
+            }
+            for (std::size_t fieldIndex = 0; fieldIndex < operation.fieldCount; ++fieldIndex)
+            {
+                const auto id = static_cast<std::size_t>(operation.fields[fieldIndex]);
+                if (id >= seen.size())
+                {
+                    return false;
+                }
+                seen[id] = true;
+            }
+        }
+        for (const bool present : seen)
+        {
+            if (!present)
+            {
+                return false;
+            }
+        }
+        return true;
+    }());
 
 inline constexpr const StatusQuantityFieldCatalogEntry& statusQuantityFieldCatalogEntry(
     StatusQuantityFieldId id)
@@ -240,12 +255,14 @@ inline constexpr std::span<const StatusQuantityFieldId> statusQuantityOperationF
 inline constexpr std::span<const StatusQuantityOperationId> statusQuantityOperations(
     StatusQuantityModel model)
 {
-    static constexpr std::array<StatusQuantityOperationId, 0> none{};
+    static constexpr std::array<StatusQuantityOperationId, 0> none{ };
     static constexpr std::array layers{ StatusQuantityOperationId::AddLayers };
     static constexpr std::array sharedLayers{
-        StatusQuantityOperationId::AddSharedLayers };
+        StatusQuantityOperationId::AddSharedLayers
+    };
     static constexpr std::array triggerCharges{
-        StatusQuantityOperationId::SetTriggerCharges };
+        StatusQuantityOperationId::SetTriggerCharges
+    };
     static constexpr std::array marks{ StatusQuantityOperationId::SetMarks };
     static constexpr std::array damageBlocks{
         StatusQuantityOperationId::AddDamageBlocks,
@@ -270,32 +287,38 @@ inline constexpr std::span<const StatusQuantityOperationId> statusQuantityOperat
 // catalog authoritative: every catalog entry must occur in exactly one view,
 // and adding an operation without updating that view is a compile-time error.
 static_assert([]
-{
-    for (const auto& operation : statusQuantityOperationCatalog)
     {
-        int occurrences{};
-        for (const auto model : {
-                 StatusQuantityModel::None,
-                 StatusQuantityModel::Layers,
-                 StatusQuantityModel::SharedLayers,
-                 StatusQuantityModel::TriggerCharges,
-                 StatusQuantityModel::Marks,
-                 StatusQuantityModel::DamageBlockCharges,
-                 StatusQuantityModel::Internal })
+        for (const auto& operation : statusQuantityOperationCatalog)
         {
-            for (const auto candidate : statusQuantityOperations(model))
+            int occurrences{ };
+            for (const auto model : {
+                     StatusQuantityModel::None,
+                     StatusQuantityModel::Layers,
+                     StatusQuantityModel::SharedLayers,
+                     StatusQuantityModel::TriggerCharges,
+                     StatusQuantityModel::Marks,
+                     StatusQuantityModel::DamageBlockCharges,
+                     StatusQuantityModel::Internal })
             {
-                if (candidate == operation.id)
+                for (const auto candidate : statusQuantityOperations(model))
                 {
-                    if (operation.model != model) return false;
-                    ++occurrences;
+                    if (candidate == operation.id)
+                    {
+                        if (operation.model != model)
+                        {
+                            return false;
+                        }
+                        ++occurrences;
+                    }
                 }
             }
+            if (occurrences != 1)
+            {
+                return false;
+            }
         }
-        if (occurrences != 1) return false;
-    }
-    return true;
-}());
+        return true;
+    }());
 
 enum class StatusDurationModel
 {
@@ -306,13 +329,13 @@ enum class StatusDurationModel
 
 struct StatusReapplicationPolicyCatalogEntry
 {
-    StatusReapplicationPolicy policy{};
+    StatusReapplicationPolicy policy{ };
     std::string_view authorLabel;
 };
 
 inline constexpr std::array statusReapplicationPolicyCatalog{
     StatusReapplicationPolicyCatalogEntry{
-        StatusReapplicationPolicy::Implicit, {} },
+        StatusReapplicationPolicy::Implicit, { } },
     StatusReapplicationPolicyCatalogEntry{
         StatusReapplicationPolicy::ExtendDuration, "延長持續時間" },
     StatusReapplicationPolicyCatalogEntry{
@@ -328,21 +351,30 @@ inline constexpr std::array statusReapplicationPolicyCatalog{
 static_assert(statusReapplicationPolicyCatalog.size()
     == static_cast<std::size_t>(StatusReapplicationPolicy::Count));
 static_assert([]
-{
-    for (std::size_t index = 0;
-         index < statusReapplicationPolicyCatalog.size();
-         ++index)
     {
-        const auto& entry = statusReapplicationPolicyCatalog[index];
-        if (static_cast<std::size_t>(entry.policy) != index) return false;
-        if (entry.policy == StatusReapplicationPolicy::Implicit)
+        for (std::size_t index = 0;
+            index < statusReapplicationPolicyCatalog.size();
+            ++index)
         {
-            if (!entry.authorLabel.empty()) return false;
+            const auto& entry = statusReapplicationPolicyCatalog[index];
+            if (static_cast<std::size_t>(entry.policy) != index)
+            {
+                return false;
+            }
+            if (entry.policy == StatusReapplicationPolicy::Implicit)
+            {
+                if (!entry.authorLabel.empty())
+                {
+                    return false;
+                }
+            }
+            else if (entry.authorLabel.empty())
+            {
+                return false;
+            }
         }
-        else if (entry.authorLabel.empty()) return false;
-    }
-    return true;
-}());
+        return true;
+    }());
 
 inline constexpr std::string_view statusReapplicationPolicyLabel(
     StatusReapplicationPolicy policy)
@@ -416,13 +448,13 @@ enum class StatusNamedNumberDescriptionRole
 
 struct StatusNamedNumberFieldCatalogEntry
 {
-    StatusNamedNumberFieldId id{};
-    BattleStatusKind status{};
+    StatusNamedNumberFieldId id{ };
+    BattleStatusKind status{ };
     std::string_view label;
     std::string_view probeValue;
-    bool required{};
-    StatusNamedNumberConstraint constraint{};
-    StatusNamedNumberDescriptionRole descriptionRole{};
+    bool required{ };
+    StatusNamedNumberConstraint constraint{ };
+    StatusNamedNumberDescriptionRole descriptionRole{ };
 };
 
 inline constexpr std::array statusNamedNumberFieldCatalog{
@@ -439,19 +471,20 @@ inline constexpr std::array statusNamedNumberFieldCatalog{
 
 struct StatusCatalogEntry
 {
-    BattleStatusKind status{};
+    BattleStatusKind status{ };
     std::string_view label;
-    bool negative{};
-    bool control{};
-    StatusStorageModel storage{};
-    StatusQuantityModel quantity{};
-    StatusDurationModel duration{};
-    StatusReapplicationModel reapplication{};
-    StatusBehaviorClassification behaviorClassification{};
-    StatusBehaviorProfile behaviorProfile{};
+    bool negative{ };
+    bool control{ };
+    StatusStorageModel storage{ };
+    StatusQuantityModel quantity{ };
+    StatusDurationModel duration{ };
+    StatusReapplicationModel reapplication{ };
+    StatusBehaviorClassification behaviorClassification{ };
+    StatusBehaviorProfile behaviorProfile{ };
     std::array<StatusNamedNumberFieldId,
-        statusNamedNumberFieldCatalog.size()> namedNumberFields{};
-    std::size_t namedNumberFieldCount{};
+        statusNamedNumberFieldCatalog.size()>
+        namedNumberFields{ };
+    std::size_t namedNumberFieldCount{ };
     bool authorable = true;
 };
 
@@ -667,55 +700,73 @@ static_assert(statusCatalog.size()
 static_assert(statusNamedNumberFieldCatalog.size()
     == static_cast<std::size_t>(StatusNamedNumberFieldId::Count));
 static_assert([]
-{
-    std::array<int, static_cast<std::size_t>(StatusNamedNumberFieldId::Count)>
-        namedFieldOccurrences{};
-    for (std::size_t index = 0; index < statusCatalog.size(); ++index)
     {
-        const auto& status = statusCatalog[index];
-        if (static_cast<std::size_t>(status.status) != index
-            || status.label.empty()
-            || (status.control && !status.negative))
+        std::array<int, static_cast<std::size_t>(StatusNamedNumberFieldId::Count)>
+            namedFieldOccurrences{ };
+        for (std::size_t index = 0; index < statusCatalog.size(); ++index)
         {
-            return false;
-        }
-        const auto quantityOperations = statusQuantityOperations(status.quantity);
-        const bool expectsQuantityOperations = status.quantity != StatusQuantityModel::None
-            && status.quantity != StatusQuantityModel::Internal;
-        if (quantityOperations.empty() == expectsQuantityOperations) return false;
-        const bool classifiedBehaviorProfile =
-            status.behaviorClassification == StatusBehaviorClassification::Profiled
-            || status.behaviorClassification == StatusBehaviorClassification::CatalogOwned;
-        if (classifiedBehaviorProfile
-            != (status.behaviorProfile != StatusBehaviorProfile::None)) return false;
-        if (status.negative
-            && status.storage == StatusStorageModel::ProducerOwnedContributions)
-            return false;
-        if (status.namedNumberFieldCount > status.namedNumberFields.size())
-            return false;
-        for (std::size_t fieldIndex = 0;
-             fieldIndex < status.namedNumberFieldCount;
-             ++fieldIndex)
-        {
-            const auto id = static_cast<std::size_t>(
-                status.namedNumberFields[fieldIndex]);
-            if (id >= namedFieldOccurrences.size()
-                || statusNamedNumberFieldCatalog[id].id
-                    != status.namedNumberFields[fieldIndex]
-                || statusNamedNumberFieldCatalog[id].status != status.status)
+            const auto& status = statusCatalog[index];
+            if (static_cast<std::size_t>(status.status) != index
+                || status.label.empty()
+                || (status.control && !status.negative))
+            {
                 return false;
-            ++namedFieldOccurrences[id];
-        }
-        for (const auto operation : quantityOperations)
-        {
-            if (statusQuantityOperationCatalogEntry(operation).model != status.quantity)
+            }
+            const auto quantityOperations = statusQuantityOperations(status.quantity);
+            const bool expectsQuantityOperations = status.quantity != StatusQuantityModel::None
+                && status.quantity != StatusQuantityModel::Internal;
+            if (quantityOperations.empty() == expectsQuantityOperations)
+            {
                 return false;
+            }
+            const bool classifiedBehaviorProfile = status.behaviorClassification == StatusBehaviorClassification::Profiled
+                || status.behaviorClassification == StatusBehaviorClassification::CatalogOwned;
+            if (classifiedBehaviorProfile
+                != (status.behaviorProfile != StatusBehaviorProfile::None))
+            {
+                return false;
+            }
+            if (status.negative
+                && status.storage == StatusStorageModel::ProducerOwnedContributions)
+            {
+                return false;
+            }
+            if (status.namedNumberFieldCount > status.namedNumberFields.size())
+            {
+                return false;
+            }
+            for (std::size_t fieldIndex = 0;
+                fieldIndex < status.namedNumberFieldCount;
+                ++fieldIndex)
+            {
+                const auto id = static_cast<std::size_t>(
+                    status.namedNumberFields[fieldIndex]);
+                if (id >= namedFieldOccurrences.size()
+                    || statusNamedNumberFieldCatalog[id].id
+                        != status.namedNumberFields[fieldIndex]
+                    || statusNamedNumberFieldCatalog[id].status != status.status)
+                {
+                    return false;
+                }
+                ++namedFieldOccurrences[id];
+            }
+            for (const auto operation : quantityOperations)
+            {
+                if (statusQuantityOperationCatalogEntry(operation).model != status.quantity)
+                {
+                    return false;
+                }
+            }
         }
-    }
-    for (const auto occurrences : namedFieldOccurrences)
-        if (occurrences != 1) return false;
-    return true;
-}());
+        for (const auto occurrences : namedFieldOccurrences)
+        {
+            if (occurrences != 1)
+            {
+                return false;
+            }
+        }
+        return true;
+    }());
 
 inline constexpr std::span<const StatusCatalogEntry> statusCatalogEntries()
 {
@@ -795,9 +846,9 @@ inline constexpr std::string_view statusQuantityCounter(StatusQuantityModel quan
     case StatusQuantityModel::DamageBlockCharges: return "次";
     case StatusQuantityModel::None:
     case StatusQuantityModel::Internal:
-        return {};
+        return { };
     }
-    return {};
+    return { };
 }
 
 inline constexpr std::string_view statusQuantityObjectSuffix(StatusQuantityModel quantity)
@@ -811,9 +862,9 @@ inline constexpr std::string_view statusQuantityObjectSuffix(StatusQuantityModel
     case StatusQuantityModel::SharedLayers:
     case StatusQuantityModel::DamageBlockCharges:
     case StatusQuantityModel::Internal:
-        return {};
+        return { };
     }
-    return {};
+    return { };
 }
 
 inline constexpr std::string_view statusQuantityMeasure(StatusQuantityModel quantity)
@@ -827,15 +878,15 @@ inline constexpr std::string_view statusQuantityMeasure(StatusQuantityModel quan
     case StatusQuantityModel::DamageBlockCharges: return "抵擋次數";
     case StatusQuantityModel::None:
     case StatusQuantityModel::Internal:
-        return {};
+        return { };
     }
-    return {};
+    return { };
 }
 
 struct LoweredStatusQuantity
 {
-    int stacks{};
-    EffectStackPolicy stack{};
+    int stacks{ };
+    EffectStackPolicy stack{ };
     std::optional<int> stackLimit;
 };
 
@@ -870,4 +921,4 @@ bool battleAttributeUsesPercentagePoints(BattleAttribute attribute);
 bool attributeModifierIsNegative(AttributeOperation operation, int amount);
 bool hasOrdinaryAttackModification(const ModifyAttackAction& action);
 
-}  // namespace KysChess
+}    // namespace KysChess

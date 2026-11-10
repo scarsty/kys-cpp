@@ -1,71 +1,81 @@
 #pragma once
-#include "UiFlow.h"
-#include "UiCommand.h"
 #include "Button.h"
 #include "DrawableOnCall.h"
 #include "InputBox.h"
 #include "Menu.h"
+#include "UiCommand.h"
+#include "UiFlow.h"
 #include "Widget.h"
 
-#include <unordered_map>
-#include <unordered_set>
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 struct SuperMenuTextExtraOptions
 {
     std::vector<Color> itemColors_;
-    std::vector<Color> outlineColors_;     // Per-item custom outline color (empty = default)
-    std::vector<bool> animateOutlines_;    // Per-item animated outline flag (empty = no animation)
-    std::vector<int> outlineThicknesses_;  // Per-item outline thickness (empty = default 1)
+    std::vector<Color> outlineColors_;       // Per-item custom outline color (empty = default)
+    std::vector<bool> animateOutlines_;      // Per-item animated outline flag (empty = no animation)
+    std::vector<int> outlineThicknesses_;    // Per-item outline thickness (empty = default 1)
     bool needInputBox_ = true;
     bool confirmation_ = false;
     bool exitable_ = false;
 };
 
-enum class SuperMenuTapAction { Lock, Commit };
+enum class SuperMenuTapAction
+{
+    Lock,
+    Commit
+};
 
 constexpr SuperMenuTapAction superMenuTapAction(bool doubleTapMode, int item, int lockedItem)
 {
-    return doubleTapMode && lockedItem != item
-        ? SuperMenuTapAction::Lock
-        : SuperMenuTapAction::Commit;
+    return doubleTapMode && lockedItem != item ? SuperMenuTapAction::Lock : SuperMenuTapAction::Commit;
 }
 
 class SuperMenuText : public Widget
 {
 public:
+    using Decision = int;
+
+    SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage);
+    SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage, SuperMenuTextExtraOptions extraOpts);
+    virtual ~SuperMenuText() = default;
+
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+
     UiOutput<UiCommand>& commands()
     {
         return commands_;
     }
 
-private:
-    UiOutput<UiCommand> commands_;
-
-public:
-    using Decision = int;
     UiOutput<Decision>& decisions()
     {
         return decisions_;
     }
+
     void onPresentation() override
     {
         completed_ = false;
         result_ = -1;
     }
+
     int getResult() const
     {
         return result_;
     }
+
     void completeWithResult(int value)
     {
         result_ = value;
         setComplete(true);
     }
+
     void setComplete(bool complete)
     {
         completed_ = complete;
@@ -74,35 +84,19 @@ public:
             decisions_.publish(result_);
         }
     }
+
     bool isComplete() const
     {
         return completed_;
     }
 
-protected:
-    UiOutput<Decision> decisions_;
-    int result_ = -1;
-    bool completed_{ };
-
-public:
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
-
-public:
-    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
-
-public:
     void onEvent(EngineEvent& event) override;
     void onTextEdited() override;
 
-public:
     Widget* textInputTarget() override
     {
         return inputBox_.get();
     }
-    SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage);
-    SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage, SuperMenuTextExtraOptions extraOpts);
-
-    virtual ~SuperMenuText() = default;
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
     bool onConfirm() override;
@@ -118,6 +112,7 @@ public:
             inputBox_->setVisible(v);
         }
     }
+
     void setShowNavigationButtons(bool v)
     {
         showNavButtons_ = v;
@@ -125,7 +120,9 @@ public:
         nextButton_->setVisible(v);
         // Re-layout if position was already set
         if (inputPosSet_)
+        {
             setInputPosition(inputX_, inputY_);
+        }
     }
 
     void setInputText(const std::string& text)
@@ -135,13 +132,19 @@ public:
             inputBox_->setText(text);
         }
     }
+
     std::string getInputText() const { return inputBox_ ? inputBox_->getText() : std::string(); }
 
     void setSelectedItem(int index);
+
     void setDoubleTapMode(bool v) { doubleTapMode_ = v; }
 
 protected:
     void setConfirmation(bool confirmation) { extraOpts_.confirmation_ = confirmation; }
+
+    UiOutput<Decision> decisions_;
+    int result_ = -1;
+    bool completed_{ };
 
 private:
     void defaultPage();
@@ -154,6 +157,7 @@ private:
     [[nodiscard]] UiTask<void> consumeSelectionResult(UiFlow& ui, int itemIdx);
     [[nodiscard]] UiTask<bool> confirmSelection(UiFlow& ui, int selectionIdx);
 
+    UiOutput<UiCommand> commands_;
     std::shared_ptr<InputBox> inputBox_;    // Only present if needed, always added as child if present
     std::shared_ptr<TextBox> titleBox_;
     std::shared_ptr<Button> previousButton_, nextButton_;

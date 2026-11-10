@@ -6,8 +6,8 @@
 #include <array>
 #include <cstdint>
 #include <format>
-#include <map>
 #include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -19,7 +19,12 @@ class Node;
 namespace KysChess
 {
 
-enum class Difficulty : std::uint8_t { Easy, Normal, Hard };
+enum class Difficulty : std::uint8_t
+{
+    Easy,
+    Normal,
+    Hard
+};
 
 struct BattlePieceDef
 {
@@ -32,9 +37,10 @@ struct BattlePieceDef
 struct BalanceConfig
 {
     ChessTalentId defaultTalent = ChessTalentId::DivineArms;
-    std::vector<ChessTalentId> availableTalents = {ChessTalentId::DivineArms};
+    std::vector<ChessTalentId> availableTalents = { ChessTalentId::DivineArms };
     std::map<ChessTalentId, ChessTalentDefinition> talents = {
-        {ChessTalentId::DivineArms, {.legendaryShop = true}}};
+        { ChessTalentId::DivineArms, { .legendaryShop = true } }
+    };
 
     // Star scaling
     double starHPMult = 0.80;
@@ -68,11 +74,11 @@ struct BalanceConfig
     int interestMax = 3;
 
     // Chess cost
-    std::array<int, 5> tierPrices = {1, 2, 3, 4, 5};
+    std::array<int, 5> tierPrices = { 1, 2, 3, 4, 5 };
     int starCostMult = 3;
 
     // Progression
-    std::vector<int> expTable = {4, 6, 10, 14, 18, 22, 26, 32, 38};
+    std::vector<int> expTable = { 4, 6, 10, 14, 18, 22, 26, 32, 38 };
     int maxLevel = 9;
     int benchSize = 10;
     int minBattleSize = 2;
@@ -81,28 +87,39 @@ struct BalanceConfig
     int banCountPerLevel = 0;
 
     // Forced ban reward: after winning fight N (1-indexed), offer X immediate bans for tiers up to Y
-    struct BanUnlock { int afterFight; int slots; int maxTier; };
+    struct BanUnlock
+    {
+        int afterFight;
+        int slots;
+        int maxTier;
+    };
+
     std::vector<BanUnlock> banUnlocks;
 
     // Fights where enemies should have no synergy (1-indexed fight numbers)
     std::vector<int> noSynergyFights;
 
     // Shop weights [level][tier]
-    std::array<std::array<int, 5>, 10> shopWeights = {{
-        {100, 0, 0, 0, 0},
-        {70, 30, 0, 0, 0},
-        {60, 35, 5, 0, 0},
-        {50, 35, 15, 0, 0},
-        {40, 35, 23, 2, 0},
-        {33, 30, 30, 7, 0},
-        {30, 30, 30, 10, 0},
-        {24, 30, 30, 15, 1},
-        {22, 30, 25, 20, 3},
-        {19, 25, 25, 25, 6},
-    }};
+    std::array<std::array<int, 5>, 10> shopWeights = { {
+        { 100, 0, 0, 0, 0 },
+        { 70, 30, 0, 0, 0 },
+        { 60, 35, 5, 0, 0 },
+        { 50, 35, 15, 0, 0 },
+        { 40, 35, 23, 2, 0 },
+        { 33, 30, 30, 7, 0 },
+        { 30, 30, 30, 10, 0 },
+        { 24, 30, 30, 15, 1 },
+        { 22, 30, 25, 20, 3 },
+        { 19, 25, 25, 25, 6 },
+    } };
 
     // Enemy table: per-round list of {tier, star} pairs
-    struct EnemySlot { int tier = 1; int star = 1; };
+    struct EnemySlot
+    {
+        int tier = 1;
+        int star = 1;
+    };
+
     std::vector<std::vector<EnemySlot>> enemyTable;
 
     // Stage progress
@@ -110,28 +127,63 @@ struct BalanceConfig
     int bossInterval = 4;
 
     // Legendary equipment shop
-    struct LegendaryShopConfig {
+    struct LegendaryShopConfig
+    {
         int unlockFight = 0;
         int price = 40;
     };
+
     LegendaryShopConfig legendaryShop;
 
     // Enemy equipment progression
-    struct EnemyEquipmentLevel { int fight; int maxTier; int count; bool equipBoth = false; };
+    struct EnemyEquipmentLevel
+    {
+        int fight;
+        int maxTier;
+        int count;
+        bool equipBoth = false;
+    };
+
     std::vector<EnemyEquipmentLevel> enemyEquipmentLevels;
 
     // Player equipment rewards
-    struct PlayerEquipmentReward { int fight{}; int maxTier{}; int choices{}; int additionalOptionCost{}; int minTier = 1; };
+    struct PlayerEquipmentReward
+    {
+        int fight{ };
+        int maxTier{ };
+        int choices{ };
+        int additionalOptionCost{ };
+        int minTier = 1;
+    };
+
     std::vector<PlayerEquipmentReward> playerEquipmentRewards;
     std::map<ChessTalentId, std::vector<PlayerEquipmentReward>> talentEquipmentRewards;
 
     const ChessTalentDefinition& talent(ChessTalentId id) const { return talents.at(id); }
+
     bool allowsTalent(ChessTalentId id) const { return std::ranges::contains(availableTalents, id); }
 
     // Expedition challenges
-    enum class ChallengeRewardType { Gold, GetPiece, GetNeigong, StarUp1to2, StarUp2to3, GetEquipment, GetSpecificEquipment };
-    struct ChallengeReward { ChallengeRewardType type{}; int value = 0; int value2 = 0; };
+    enum class ChallengeRewardType
+    {
+        Gold,
+        GetPiece,
+        GetNeigong,
+        StarUp1to2,
+        StarUp2to3,
+        GetEquipment,
+        GetSpecificEquipment
+    };
+
+    struct ChallengeReward
+    {
+        ChallengeRewardType type{ };
+        int value = 0;
+        int value2 = 0;
+    };
+
     using ChallengeEnemy = BattlePieceDef;
+
     struct ChallengeDef
     {
         std::string name;
@@ -139,6 +191,7 @@ struct BalanceConfig
         std::vector<ChallengeEnemy> enemies;
         std::vector<ChallengeReward> rewards;
     };
+
     std::vector<ChallengeDef> challenges;
 };
 
@@ -155,8 +208,8 @@ struct ChessTalentFactRow
     std::string category;
     std::string label;
     std::string value;
-    ChessTalentFactKind kind{};
-    int fight{};
+    ChessTalentFactKind kind{ };
+    int fight{ };
 };
 
 struct ChessTalentPresentation
@@ -222,7 +275,8 @@ inline ChessTalentPresentation buildChessTalentPresentation(
     ChessTalentPresentation result{
         .description = talent.description,
     };
-    const auto appendDescriptionLine = [&result](std::string text) {
+    const auto appendDescriptionLine = [&result](std::string text)
+    {
         if (!result.description.empty())
         {
             result.description += '\n';
@@ -230,9 +284,10 @@ inline ChessTalentPresentation buildChessTalentPresentation(
         result.description += std::move(text);
     };
     const auto appendMechanic = [&result](
-        std::string category,
-        std::string label,
-        std::string value) {
+                                    std::string category,
+                                    std::string label,
+                                    std::string value)
+    {
         result.facts.push_back({
             std::move(category),
             std::move(label),
@@ -254,7 +309,7 @@ inline ChessTalentPresentation buildChessTalentPresentation(
             appendChessTalentEquipmentFacts(
                 result.facts,
                 "天賦額外",
-                std::vector<BalanceConfig::PlayerEquipmentReward>{},
+                std::vector<BalanceConfig::PlayerEquipmentReward>{ },
                 ChessTalentFactKind::TalentEquipment);
         }
         else
@@ -267,29 +322,26 @@ inline ChessTalentPresentation buildChessTalentPresentation(
         }
         if (talent.legendaryShop)
         {
-            const auto shopUnlock = balance.legendaryShop.unlockFight > 0
-                ? std::format("第{}關後開放", balance.legendaryShop.unlockFight)
-                : "目前未開放";
+            const auto shopUnlock = balance.legendaryShop.unlockFight > 0 ? std::format("第{}關後開放", balance.legendaryShop.unlockFight) : "目前未開放";
             appendDescriptionLine(std::format(
                 "神兵商店：{}，每件{}金",
                 shopUnlock,
                 balance.legendaryShop.price));
             result.facts.push_back({
                 "神兵商店",
-                balance.legendaryShop.unlockFight > 0
-                    ? std::format("第{}關後", balance.legendaryShop.unlockFight)
-                    : "—",
+                balance.legendaryShop.unlockFight > 0 ? std::format("第{}關後", balance.legendaryShop.unlockFight) : "—",
                 std::format("每件{}金", balance.legendaryShop.price),
                 ChessTalentFactKind::Shop,
-                balance.legendaryShop.unlockFight > 0
-                    ? balance.legendaryShop.unlockFight
-                    : std::numeric_limits<int>::max(),
+                balance.legendaryShop.unlockFight > 0 ? balance.legendaryShop.unlockFight : std::numeric_limits<int>::max(),
             });
         }
         std::stable_sort(
             result.facts.begin(),
             result.facts.end(),
-            [](const auto& left, const auto& right) { return left.fight < right.fight; });
+            [](const auto& left, const auto& right)
+            {
+                return left.fight < right.fight;
+            });
     }
 
     switch (id)
@@ -302,9 +354,13 @@ inline ChessTalentPresentation buildChessTalentPresentation(
         appendMechanic("勝場", "正常累積", "計入已有勝場、主線勝利與遠征首次通關；須出戰，合成取最高勝場");
         appendMechanic("合成", "繼承選擇", "培養資格隨合成保留；第二枚同名棋子不會獲得資格，出售不退還選擇機會");
         for (int tier = 0; tier < 5; ++tier)
+        {
             if (talent.evolutionStatusShields[tier] > 0)
+            {
                 appendMechanic("四星開場", std::format("{}費棋子", tier + 1),
                     std::format("狀態護盾{}幀，可抵銷負面狀態的持續時間", talent.evolutionStatusShields[tier]));
+            }
+        }
         break;
     case ChessTalentId::Gambler:
         appendMechanic(
@@ -436,7 +492,7 @@ bool parseBattlePieceNode(
     const YAML::Node& node,
     BattlePieceDef& out,
     const std::string& context,
-    const ChessDiagnosticSink& diagnostics = {});
+    const ChessDiagnosticSink& diagnostics = { });
 bool loadBalanceConfig(
     const std::string& balancePath,
     const std::string& challengePath,

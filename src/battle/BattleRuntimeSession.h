@@ -46,8 +46,8 @@ struct BattleSetupUnitInput
     int invincible = 0;
     int frozen = 0;
     int frozenMax = 0;
-    std::array<int, 5> fightFrames{};
-    std::array<int, 5> actPropertiesByMagicType{};
+    std::array<int, 5> fightFrames{ };
+    std::array<int, 5> actPropertiesByMagicType{ };
     std::string skillNames;
     std::optional<BattleActionPlanSeed> actionPlan;
 };
@@ -81,6 +81,7 @@ public:
 
     const BattleRuntimeState& runtime() const;
     const BattleRuntimeUnit& requireRuntimeUnit(int unitId) const;
+
     auto runtimeUnits() const
     {
         return runtime_.units.cores();
@@ -99,4 +100,4 @@ struct BattleRuntimeSessionCreationResult
     BattleInitializationResult initialization;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

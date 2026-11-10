@@ -1,25 +1,25 @@
 #pragma once
+#include "BattleLogViewModel.h"
+#include "BattlePlaybackPacing.h"
+#include "BattlePostBattleSummary.h"
+#include "BattlePresentationEffects.h"
+#include "BattleReportCollector.h"
+#include "BattleScene.h"
+#include "BattleSceneCamera.h"
+#include "BattleSceneControls.h"
+#include "BattleSceneFrameApplier.h"
+#include "BattleSceneMapState.h"
+#include "BattleScenePaperCameraTouch.h"
+#include "BattleScenePauseControl.h"
+#include "BattleSceneRenderMath.h"
+#include "BattleSceneUnitStore.h"
+#include "ChessSessionTypes.h"
+#include "PaperSky.h"
 #include "UiFlow.h"
 #include "battle/BattleCore.h"
 #include "battle/BattleMovement.h"
 #include "battle/BattlePresentation.h"
 #include "battle/BattleRuntimeSession.h"
-#include "BattlePostBattleSummary.h"
-#include "BattleLogViewModel.h"
-#include "BattlePlaybackPacing.h"
-#include "BattlePresentationEffects.h"
-#include "BattleReportCollector.h"
-#include "BattleScenePauseControl.h"
-#include "BattleSceneRenderMath.h"
-#include "BattleScene.h"
-#include "BattleSceneCamera.h"
-#include "BattleSceneControls.h"
-#include "BattleScenePaperCameraTouch.h"
-#include "BattleSceneFrameApplier.h"
-#include "BattleSceneMapState.h"
-#include "BattleSceneUnitStore.h"
-#include "ChessSessionTypes.h"
-#include "PaperSky.h"
 #include <array>
 #include <cstddef>
 #include <deque>
@@ -39,12 +39,14 @@ class PositionSwapNode;
 class BattleSceneHades : public BattleScene
 {
     friend class PositionSwapNode;
+
 public:
     explicit BattleSceneHades(KysChess::ChessGameSession& session);
     virtual ~BattleSceneHades();
     void setID(int id);
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
     void onEvent(EngineEvent& event) override;
+
     void onInputStateTick() override
     {
         updateCameraControls();
@@ -58,14 +60,28 @@ public:
     virtual void onTouchSample(const TouchSample& sample) override;
     virtual void onPointerInputReset() override;
     virtual TouchPolicy touchPolicy() const override;
+
     virtual uint64_t controlLayoutRevision() const override { return battle_control_layout_revision_; }
 
     [[nodiscard]] virtual UiTask<void> calExpGot(UiFlow& ui) override;
     virtual bool onContextMenu() override;
 
-    virtual void backRun() override {}
+    virtual void backRun() override { }
 
     virtual bool onCancel() override;
+
+    const BattleReport& getBattleReport() const { return battle_report_.report(); }
+
+    bool completedSceneRun() const { return completed_scene_run_; }
+
+    const std::optional<KysChess::ChessActionResult>& completedActionResult() const
+    {
+        return completed_action_result_;
+    }
+
+    BattlePostBattleSummary makePostBattleSummary() const;
+    static int getOperationType(int attackAreaType);
+    static const char* getOperationTypeName(int operationType);
 
 protected:
     struct MovementRuntime;
@@ -117,18 +133,7 @@ protected:
     Color calculateHurtFlashColor(int unitId, const Color& baseColor) const;
     void drawClassicView();
     void drawPaperView();
-public:
-    const BattleReport& getBattleReport() const { return battle_report_.report(); }
-    bool completedSceneRun() const { return completed_scene_run_; }
-    const std::optional<KysChess::ChessActionResult>& completedActionResult() const
-    {
-        return completed_action_result_;
-    }
-    BattlePostBattleSummary makePostBattleSummary() const;
-    static int getOperationType(int attackAreaType);
-    static const char* getOperationTypeName(int operationType);
 
-protected:
     bool use_whole_scene_ = false;
     BattleReportCollector battle_report_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;
@@ -147,17 +152,17 @@ protected:
     float gravity_ = -4.0f;
     float friction_ = 0.1f;
     BattlePlaybackPacing playback_pacing_;
-    int camera_shake_updates_remaining_{};
+    int camera_shake_updates_remaining_{ };
     double previous_refresh_interval_ = 0.0;
-    bool completed_scene_run_{};
+    bool completed_scene_run_{ };
     bool half_speed_step_on_next_render_ = true;
     bool battle_paused_ = false;
     UiOutput<BattleControlId> commands_;
     bool active_paper_battle_view_ = false;
-    bool camera_auto_center_{};
+    bool camera_auto_center_{ };
     BattleSceneCamera camera_;
-    BattleSceneCameraBounds frame_applier_camera_bounds_{};
-    bool manual_camera_enabled_{};
+    BattleSceneCameraBounds frame_applier_camera_bounds_{ };
+    bool manual_camera_enabled_{ };
     BattleSceneFrameApplier frame_applier_;
     Camera paper_camera_;
     PaperSky paper_sky_;
@@ -166,17 +171,19 @@ protected:
     float paper_camera_height_ = battleScenePaperCameraDefaults().height;
     BattleControlCapture battle_control_capture_;
     BattleScenePaperCameraTouch paper_camera_touch_;
-    uint64_t battle_control_layout_revision_{};
+    uint64_t battle_control_layout_revision_{ };
+
     struct PieceHitTarget
     {
-        int unitId{};
-        SDL_FRect frame{};
+        int unitId{ };
+        SDL_FRect frame{ };
     };
+
     std::vector<PieceHitTarget> piece_hit_targets_;
     int inspected_unit_id_ = -1;
-    bool inspector_pinned_{};
-    BattleInspectorLayout inspector_layout_{};
+    bool inspector_pinned_{ };
+    BattleInspectorLayout inspector_layout_{ };
     std::optional<PointerIdentity> piece_pointer_;
-    SDL_FPoint piece_press_position_{};
+    SDL_FPoint piece_press_position_{ };
     int pressed_unit_id_ = -1;
 };

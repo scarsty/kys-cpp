@@ -1,7 +1,7 @@
 #pragma once
 
-#include "BattlePresentationEffects.h"
 #include "BattlePlaybackPacing.h"
+#include "BattlePresentationEffects.h"
 #include "BattleSceneCamera.h"
 #include "BattleScenePresentationConstants.h"
 #include "BattleSceneUnitStore.h"
@@ -210,14 +210,14 @@ inline int projectileRelatedAttackIdFor(const KysChess::Battle::BattleVisualEven
         return -1;
     }
 }
-}  // namespace BattleSceneFrameApplierDetail
+}    // namespace BattleSceneFrameApplierDetail
 
 template <class Effects>
 void BattleSceneFrameApplier::apply(
     const KysChess::Battle::BattlePresentationFrame& frame,
     Effects& effects) const
 {
-    bindings_.areaEffects = {frame.frame, frame.areas};
+    bindings_.areaEffects = { frame.frame, frame.areas };
     applyDamageAndLifecycleEffects(frame, effects);
     for (const auto& event : frame.visualEvents)
     {
@@ -395,18 +395,16 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     const bool isCue = event.roleEffectType != KysChess::Battle::BattleRoleEffectType::Standard;
     // 僅合併新增的語意提示；原有治療等 EFT 保留獨立播放。
     if (isCue && std::ranges::any_of(bindings_.attackEffects, [&](const BattleAttackEffect& active)
-        {
-            return active.VisualOnly && active.FollowUnitId == event.targetUnitId
-                && active.RoleEffectType == effect.RoleEffectType && active.Frame < active.TotalFrame;
-        }))
+            {
+                return active.VisualOnly && active.FollowUnitId == event.targetUnitId
+                    && active.RoleEffectType == effect.RoleEffectType && active.Frame < active.TotalFrame;
+            }))
     {
         return;
     }
     effect.Tint = BattleSceneFrameApplierDetail::toSceneColor(event.color);
     effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
-    effect.TotalFrame = !isCue && event.durationFrames > 0
-        ? std::max(event.durationFrames, effect.TotalEffectFrame)
-        : std::max(1, effect.TotalEffectFrame);
+    effect.TotalFrame = !isCue && event.durationFrames > 0 ? std::max(event.durationFrames, effect.TotalEffectFrame) : std::max(1, effect.TotalEffectFrame);
     effect.Frame = 0;
     effect.VisualOnly = 1;
     effect.VisualTeam = unit->team;

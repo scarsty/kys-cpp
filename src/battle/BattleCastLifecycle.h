@@ -21,19 +21,21 @@ class StrongId
 {
 public:
     constexpr StrongId() = default;
-    constexpr explicit StrongId(std::uint64_t value)
-        : value_(value)
+
+    constexpr explicit StrongId(std::uint64_t value) : value_(value)
     {
     }
 
     constexpr bool valid() const { return value_ != 0; }
+
     constexpr explicit operator bool() const { return valid(); }
+
     constexpr std::uint64_t value() const { return value_; }
 
     auto operator<=>(const StrongId&) const = default;
 
 private:
-    std::uint64_t value_{};
+    std::uint64_t value_{ };
 };
 
 using BattleCastId = StrongId<struct BattleCastIdTag>;
@@ -88,10 +90,10 @@ struct BattlePendingAttackProvenance
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
     BattleAttackOriginKind origin = BattleAttackOriginKind::CastDerived;
     std::optional<BattleAttackId> parentAttackId;
-    int attackOrdinal{};
+    int attackOrdinal{ };
     bool rootAttack = false;
     bool mainProjectile = true;
-    SharedHitGroupId sharedHitGroupId{};
+    SharedHitGroupId sharedHitGroupId{ };
 
     bool valid() const { return cast.valid(); }
 };
@@ -104,10 +106,10 @@ struct BattleAttackProvenance
     BattleAttackOriginKind origin = BattleAttackOriginKind::CastDerived;
     BattleAttackId attackId;
     std::optional<BattleAttackId> parentAttackId;
-    int attackOrdinal{};
+    int attackOrdinal{ };
     bool rootAttack = false;
     bool mainProjectile = true;
-    SharedHitGroupId sharedHitGroupId{};
+    SharedHitGroupId sharedHitGroupId{ };
 
     bool valid() const { return cast.valid() && attackId.valid(); }
 };
@@ -160,18 +162,18 @@ struct CastWorkResult
 struct CastAttackAggregate
 {
     BattleAttackId attackId;
-    int attackOrdinal{};
+    int attackOrdinal{ };
     std::set<int> hitUnitIds;
-    int highestActualHpDamage{};
-    std::int64_t totalActualHpDamage{};
+    int highestActualHpDamage{ };
+    std::int64_t totalActualHpDamage{ };
     std::optional<AttackFinishReason> finishReason;
 };
 
 struct CastAggregate
 {
     std::set<int> distinctHitUnitIds;
-    int highestActualHpDamage{};
-    std::int64_t totalActualHpDamage{};
+    int highestActualHpDamage{ };
+    std::int64_t totalActualHpDamage{ };
     std::map<int, CastAttackAggregate> attacksByOrdinal;
 };
 
@@ -185,7 +187,7 @@ enum class BattleCastTerminalReason
 struct BattleCastRuntime
 {
     BattleCastProvenance provenance;
-    int outstandingWork{};
+    int outstandingWork{ };
     CastAggregate aggregate;
     bool cancelledBeforeCommit = false;
     bool continuationDispatched = false;
@@ -227,7 +229,7 @@ struct BattleAttackReservationRequest
     std::optional<BattleAttackOriginKind> origin;
     bool rootAttack = false;
     bool mainProjectile = true;
-    SharedHitGroupId sharedHitGroupId{};
+    SharedHitGroupId sharedHitGroupId{ };
     std::optional<CastPropagationPolicy> propagation;
 };
 
@@ -248,7 +250,7 @@ struct BattleCastLifecycleEvent
     BattleCastLifecycleEventType type = BattleCastLifecycleEventType::CastContinuation;
     BattleCastProvenance provenance;
     CastAggregate aggregate;
-    int dispatchFrame{};
+    int dispatchFrame{ };
 };
 
 struct BattleCastWorkSnapshot
@@ -262,7 +264,7 @@ struct BattleCastWorkSnapshot
 struct BattleCastSnapshot
 {
     BattleCastRuntime runtime;
-    int nextAttackOrdinal{};
+    int nextAttackOrdinal{ };
     bool rootAttackReserved = false;
     std::optional<CastWorkToken> parentChildWork;
     bool continuationWindowOpen = false;
@@ -290,15 +292,15 @@ class BattleCastExecutionState
 {
 public:
     BattleCastExecutionState() = default;
+
     BattleCastExecutionState(
         const BattleCastExecutionState& source,
-        std::pmr::memory_resource* memoryResource)
-        : nextCastId_(source.nextCastId_)
-        , nextWorkId_(source.nextWorkId_)
-        , casts_(source.casts_, memoryResource)
-        , work_(source.work_, memoryResource)
-        , liveAttackWork_(source.liveAttackWork_, memoryResource)
-        , battleEndedFrame_(source.battleEndedFrame_)
+        std::pmr::memory_resource* memoryResource) : nextCastId_(source.nextCastId_),
+                                                     nextWorkId_(source.nextWorkId_),
+                                                     casts_(source.casts_, memoryResource),
+                                                     work_(source.work_, memoryResource),
+                                                     liveAttackWork_(source.liveAttackWork_, memoryResource),
+                                                     battleEndedFrame_(source.battleEndedFrame_)
     {
     }
 
@@ -316,7 +318,7 @@ private:
     struct RuntimeRecord
     {
         BattleCastRuntime runtime;
-        int nextAttackOrdinal{};
+        int nextAttackOrdinal{ };
         bool rootAttackReserved = false;
         std::optional<CastWorkToken> parentChildWork;
         bool continuationWindowOpen = false;
@@ -334,10 +336,11 @@ class BattleCastLifecycle
 {
 public:
     BattleCastLifecycle() = default;
-    explicit BattleCastLifecycle(BattleCastExecutionState execution)
-        : execution_(std::move(execution))
+
+    explicit BattleCastLifecycle(BattleCastExecutionState execution) : execution_(std::move(execution))
     {
     }
+
     const BattleCastExecutionState& executionState() const { return execution_; }
 
     BattleCastStart beginRootCast(const BattleRootCastRequest& request);
@@ -350,10 +353,10 @@ public:
 
     BattleAttackReservation reserveAttack(
         BattleCastId castId,
-        const BattleAttackReservationRequest& request = {});
+        const BattleAttackReservationRequest& request = { });
     CastWorkToken reserveDelayedEffectCommand(BattleCastId castId);
     void transferToLiveAttack(CastWorkToken token, BattleAttackId attackId);
-    void completeWork(CastWorkToken token, CastWorkResult result = {});
+    void completeWork(CastWorkToken token, CastWorkResult result = { });
 
     void recordHit(const BattleAttackProvenance& provenance, int targetUnitId);
     void recordActualHpDamage(
@@ -393,4 +396,4 @@ private:
     std::vector<BattleCastRuntime> retiredCasts_;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

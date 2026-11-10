@@ -6,11 +6,11 @@
 
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <functional>
 
 namespace KysChess
 {
@@ -27,13 +27,14 @@ public:
 
     explicit ChessJsonProtocol(
         ContentProvider contentProvider,
-        ChessJsonProtocolOptions options = {});
+        ChessJsonProtocolOptions options = { });
     explicit ChessJsonProtocol(
         std::shared_ptr<const ChessGameContent> fixedContent,
-        ChessJsonProtocolOptions options = {});
+        ChessJsonProtocolOptions options = { });
 
     std::string handleLine(std::string_view requestJson);
     std::string handleMcpLine(std::string_view requestJson);
+
     const ChessGameSession* session() const { return session_.get(); }
 
 private:
@@ -50,4 +51,4 @@ private:
     std::string lastAutosaveError_;
 };
 
-}
+}    //namespace KysChess

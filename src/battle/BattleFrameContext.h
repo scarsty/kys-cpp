@@ -30,15 +30,15 @@ namespace KysChess::Battle
 
 struct BattleFrameMpRestore
 {
-    int unitId{};
-    int amount{};
+    int unitId{ };
+    int amount{ };
     std::string reason;
 };
 
 struct BattleFrameEffectCommandBatch
 {
     std::vector<EffectCommand> commands;
-    std::uint64_t reductionReceiptId{};
+    std::uint64_t reductionReceiptId{ };
 };
 
 template <typename T>
@@ -80,7 +80,7 @@ enum class BattleSemanticCueFamily : std::uint8_t
 struct BattleSemanticCueRequest
 {
     int targetUnitId = -1;
-    BattleSemanticCueFamily family{};
+    BattleSemanticCueFamily family{ };
 };
 
 inline int semanticCuePriority(BattleSemanticCueFamily family)
@@ -100,11 +100,56 @@ inline int semanticCuePriority(BattleSemanticCueFamily family)
     return 0;
 }
 
-
-
-
 class BattleFrameContext
 {
+private:
+    explicit BattleFrameContext(
+        BattleRuntimeState& state,
+        BattlePresentationFrame recycledPresentation,
+        std::byte* frameMemoryStorage,
+        std::size_t frameMemoryBytes) : frameMemoryResource_(frameMemoryStorage, frameMemoryBytes),
+                                        frameCommands_(&frameMemoryResource_),
+                                        areaProjectileFollowUps_(&frameMemoryResource_),
+                                        lateMpRestores_(&frameMemoryResource_),
+                                        attackSpawns_(state.nextFrame.drainAttacks()),
+                                        pendingDamage_(state.nextFrame.drainDamage()),
+                                        castCommitBarriers_(&frameMemoryResource_),
+                                        effectCommandBatches_(&frameMemoryResource_),
+                                        semanticCues_(&frameMemoryResource_),
+                                        frameStartMotion_(makeUnitMotionSnapshot(state.units, &frameMemoryResource_)),
+                                        gameplayEvents(std::move(recycledPresentation.gameplayEvents)),
+                                        logEvents(std::move(recycledPresentation.logEvents)),
+                                        visualEvents(std::move(recycledPresentation.visualEvents)),
+                                        attackSoundIds(std::move(recycledPresentation.attackSoundIds)),
+                                        rumbles(std::move(recycledPresentation.rumbles)),
+                                        attackEvents(&frameMemoryResource_)
+    {
+        gameplayEvents.clear();
+        logEvents.clear();
+        visualEvents.clear();
+        attackSoundIds.clear();
+        rumbles.clear();
+    }
+
+    template <typename T>
+    BattleFrameVector<T> drainFrameVector(BattleFrameVector<T>& source)
+    {
+        BattleFrameVector<T> drained(&frameMemoryResource_);
+        drained.swap(source);
+        return drained;
+    }
+
+    std::pmr::monotonic_buffer_resource frameMemoryResource_;
+    BattleFrameVector<BattleGameplayCommand> frameCommands_;
+    BattleFrameVector<BattleAreaProjectileFollowUp> areaProjectileFollowUps_;
+    BattleFrameVector<BattleFrameMpRestore> lateMpRestores_;
+    std::vector<BattleAttackSpawnRequest> attackSpawns_;
+    std::vector<BattlePendingDamageIntent> pendingDamage_;
+    BattleFrameVector<CastWorkToken> castCommitBarriers_;
+    BattleFrameVector<BattleFrameEffectCommandBatch> effectCommandBatches_;
+    BattleFrameVector<BattleSemanticCueRequest> semanticCues_;
+    UnitMotionSnapshotList frameStartMotion_;
+
 public:
     static BattleFrameContext begin(
         BattleRuntimeState& state,
@@ -120,6 +165,7 @@ public:
     }
 
     std::vector<BattleAttackSpawnRequest>& currentFrameAttacks() { return attackSpawns_; }
+
     std::vector<BattlePendingDamageIntent>& currentFrameDamage() { return pendingDamage_; }
 
     void queueCommand(BattleGameplayCommand command)
@@ -153,12 +199,12 @@ public:
 
     std::vector<BattleAttackSpawnRequest> drainCurrentFrameAttacks()
     {
-        return std::exchange(attackSpawns_, {});
+        return std::exchange(attackSpawns_, { });
     }
 
     std::vector<BattlePendingDamageIntent> drainCurrentFrameDamage()
     {
-        return std::exchange(pendingDamage_, {});
+        return std::exchange(pendingDamage_, { });
     }
 
     BattleFrameVector<BattleAreaProjectileFollowUp> drainAreaProjectileFollowUps()
@@ -183,10 +229,13 @@ public:
     }
 
     const UnitMotionSnapshotList& frameStartMotion() const { return frameStartMotion_; }
+
     std::pmr::memory_resource* frameMemoryResource() { return &frameMemoryResource_; }
 
     BattleFrameVector<BattleGameplayCommand>& mutableCommandsForReducer() { return frameCommands_; }
+
     BattleFrameVector<BattleAreaProjectileFollowUp>& mutableAreaProjectileFollowUps() { return areaProjectileFollowUps_; }
+
     BattleFrameVector<BattleFrameMpRestore>& mutableLateMpRestores() { return lateMpRestores_; }
 
     void queueSemanticCue(int targetUnitId, BattleSemanticCueFamily family)
@@ -225,66 +274,16 @@ public:
         return drainFrameVector(semanticCues_);
     }
 
-private:
-    explicit BattleFrameContext(
-        BattleRuntimeState& state,
-        BattlePresentationFrame recycledPresentation,
-        std::byte* frameMemoryStorage,
-        std::size_t frameMemoryBytes)
-        : frameMemoryResource_(frameMemoryStorage, frameMemoryBytes)
-        , frameCommands_(&frameMemoryResource_)
-        , areaProjectileFollowUps_(&frameMemoryResource_)
-        , lateMpRestores_(&frameMemoryResource_)
-        , attackSpawns_(state.nextFrame.drainAttacks())
-        , pendingDamage_(state.nextFrame.drainDamage())
-        , castCommitBarriers_(&frameMemoryResource_)
-        , effectCommandBatches_(&frameMemoryResource_)
-        , semanticCues_(&frameMemoryResource_)
-        , frameStartMotion_(makeUnitMotionSnapshot(state.units, &frameMemoryResource_))
-        , gameplayEvents(std::move(recycledPresentation.gameplayEvents))
-        , logEvents(std::move(recycledPresentation.logEvents))
-        , visualEvents(std::move(recycledPresentation.visualEvents))
-        , attackSoundIds(std::move(recycledPresentation.attackSoundIds))
-        , rumbles(std::move(recycledPresentation.rumbles))
-        , attackEvents(&frameMemoryResource_)
-    {
-        gameplayEvents.clear();
-        logEvents.clear();
-        visualEvents.clear();
-        attackSoundIds.clear();
-        rumbles.clear();
-    }
-
-    template <typename T>
-    BattleFrameVector<T> drainFrameVector(BattleFrameVector<T>& source)
-    {
-        BattleFrameVector<T> drained(&frameMemoryResource_);
-        drained.swap(source);
-        return drained;
-    }
-
-    std::pmr::monotonic_buffer_resource frameMemoryResource_;
-    BattleFrameVector<BattleGameplayCommand> frameCommands_;
-    BattleFrameVector<BattleAreaProjectileFollowUp> areaProjectileFollowUps_;
-    BattleFrameVector<BattleFrameMpRestore> lateMpRestores_;
-    std::vector<BattleAttackSpawnRequest> attackSpawns_;
-    std::vector<BattlePendingDamageIntent> pendingDamage_;
-    BattleFrameVector<CastWorkToken> castCommitBarriers_;
-    BattleFrameVector<BattleFrameEffectCommandBatch> effectCommandBatches_;
-    BattleFrameVector<BattleSemanticCueRequest> semanticCues_;
-    UnitMotionSnapshotList frameStartMotion_;
-
-public:
     BattlePresentationFrame result;
     std::vector<BattleGameplayEvent> gameplayEvents;
     std::vector<BattleLogEvent> logEvents;
     std::vector<BattleVisualEvent> visualEvents;
     std::vector<int> attackSoundIds;
     std::vector<BattleFrameRumbleEvent> rumbles;
-    int blinkSoundCount{};
+    int blinkSoundCount{ };
     BattleFrameVector<BattleAttackEvent> attackEvents;
 };
 
 BattlePresentationFrame consumeBattleFrameContext(BattleFrameContext&& frame);
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

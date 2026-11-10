@@ -1,8 +1,8 @@
 #pragma once
 #include "UiFlow.h"
 
-#include "ChessGameSession.h"
 #include "ChessContextMenu.h"
+#include "ChessGameSession.h"
 #include "ChessGuiBattleFlow.h"
 
 namespace KysChess
@@ -14,17 +14,19 @@ class ChessGuiSessionAdapter
 {
 public:
     explicit ChessGuiSessionAdapter(ChessGameSession& session,
-        std::array<std::optional<ChessTalentId>, 2> teamTalents = {})
-        : session_(session), teamTalents_(teamTalents) {}
+        std::array<std::optional<ChessTalentId>, 2> teamTalents = { }) : session_(session),
+                                                                         teamTalents_(teamTalents) { }
 
     ChessActionResult submitAction(const ChessAction& action)
     {
         return session_.beginAction(action);
     }
+
     [[nodiscard]] UiTask<void> runPreparedBattle(UiFlow& ui)
     {
         co_await drainPreparedBattle(ui);
     }
+
     [[nodiscard]] UiTask<void> showContextMenu(UiFlow& ui);
     [[nodiscard]] UiTask<void> showSystemMenu(UiFlow& ui);
 
@@ -59,4 +61,4 @@ private:
     std::shared_ptr<ChessPreparationScreen> preparation_;
 };
 
-}
+}    //namespace KysChess

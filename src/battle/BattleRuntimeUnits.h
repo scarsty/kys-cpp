@@ -3,6 +3,7 @@
 #include "BattleLimits.h"
 #include "BattleOutcome.h"
 
+#include "../ChessBattleEffectTypes.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleAttackSystem.h"
 #include "BattleDamageQueue.h"
@@ -19,7 +20,6 @@
 #include "BattleStatusSystem.h"
 #include "BattleTypes.h"
 #include "BattleUnitStore.h"
-#include "../ChessBattleEffectTypes.h"
 
 #include <algorithm>
 #include <cassert>
@@ -42,15 +42,15 @@ struct BattleRuntimeState;
 
 struct BattleRuntimeUnitFrameTickConfig
 {
-    int frame{};
+    int frame{ };
     int mpRegenIntervalFrames = 3;
     int physicalPowerRegenIntervalFrames = 3;
-    int mpRecoveryBonusPct{};
+    int mpRecoveryBonusPct{ };
 };
 
 struct BattleRuntimeUnitFrameTickResult
 {
-    bool skillFinished{};
+    bool skillFinished{ };
 };
 
 struct BattleRuntimeUnitActionState
@@ -77,7 +77,10 @@ class BattleComboRuntimeFacts
     static void insertId(std::vector<int>& ids, int comboId)
     {
         const auto position = std::ranges::lower_bound(ids, comboId);
-        if (position == ids.end() || *position != comboId) ids.insert(position, comboId);
+        if (position == ids.end() || *position != comboId)
+        {
+            ids.insert(position, comboId);
+        }
     }
 
 public:
@@ -86,10 +89,15 @@ public:
         memberComboIds_.reserve(memberCount);
         appliedComboIds_.reserve(appliedCount);
     }
+
     void addMember(int comboId) { insertId(memberComboIds_, comboId); }
+
     void addApplied(int comboId) { insertId(appliedComboIds_, comboId); }
+
     void clearMembership() { memberComboIds_.clear(); }
+
     std::span<const int> memberComboIds() const { return memberComboIds_; }
+
     std::span<const int> appliedComboIds() const { return appliedComboIds_; }
 
     bool isMember(int comboId) const
@@ -107,7 +115,7 @@ struct BattleSourceShield
 {
     EffectSourceBinding binding;
     EffectRuleId ruleId;
-    int amount{};
+    int amount{ };
 };
 
 struct BattleRuntimeUnitRecord
@@ -122,6 +130,7 @@ struct BattleRuntimeUnitRecord
     std::vector<BattleSourceShield> sourceShields;
 
     int id() const { return core.id; }
+
     bool alive() const { return core.alive; }
 
     void setShield(int amount)
@@ -134,9 +143,15 @@ struct BattleRuntimeUnitRecord
             const int absorbed = std::min(consumed, shield.amount);
             shield.amount -= absorbed;
             consumed -= absorbed;
-            if (consumed == 0) break;
+            if (consumed == 0)
+            {
+                break;
+            }
         }
-        std::erase_if(sourceShields, [](const auto& shield) { return shield.amount == 0; });
+        std::erase_if(sourceShields, [](const auto& shield)
+            {
+                return shield.amount == 0;
+            });
         core.shield = amount;
     }
 
@@ -144,17 +159,24 @@ struct BattleRuntimeUnitRecord
     {
         assert(amount >= 0 && limit >= 0);
         auto found = std::ranges::find_if(sourceShields, [&](const auto& shield)
-        {
-            return shield.binding == binding && shield.ruleId == ruleId;
-        });
+            {
+                return shield.binding == binding && shield.ruleId == ruleId;
+            });
         const int existing = found == sourceShields.end() ? 0 : found->amount;
-        const int granted = std::min({amount, std::max(0, limit - existing),
-            std::numeric_limits<int>::max() - core.shield});
-        if (granted == 0) return 0;
+        const int granted = std::min({ amount, std::max(0, limit - existing),
+            std::numeric_limits<int>::max() - core.shield });
+        if (granted == 0)
+        {
+            return 0;
+        }
         if (found == sourceShields.end())
-            sourceShields.push_back({binding, ruleId, granted});
+        {
+            sourceShields.push_back({ binding, ruleId, granted });
+        }
         else
+        {
             found->amount += granted;
+        }
         core.shield += granted;
         return granted;
     }
@@ -236,8 +258,11 @@ struct BattleRuntimeUnitRecord
     }
 
     const BattleStatusEffectState& statusEffects() const { return status.effects; }
+
     bool frozen() const { return status.effects.has(BattleStatusKind::Stun); }
+
     int frozenFrames() const { return status.effects.remainingFrames(BattleStatusKind::Stun); }
+
     bool mpBlocked() const { return status.effects.has(BattleStatusKind::MpBlocked); }
 
     void clearFrozen()
@@ -326,12 +351,12 @@ class BattleRuntimeUnits
         using RecordPointer = decltype(self.records_.data());
         if (unitId < 0 || static_cast<std::size_t>(unitId) >= self.recordIndexById_.size())
         {
-            return RecordPointer{};
+            return RecordPointer{ };
         }
         const auto index = self.recordIndexById_[unitId];
         if (index == MissingRecordIndex)
         {
-            return RecordPointer{};
+            return RecordPointer{ };
         }
         assert(index < self.records_.size());
         assert(self.records_[index].id() == unitId);
@@ -390,6 +415,7 @@ public:
     }
 
     std::size_t size() const { return records_.size(); }
+
     bool empty() const { return records_.empty(); }
 
     std::size_t pendingCastCount() const
@@ -430,13 +456,19 @@ public:
     auto live(this auto& self)
     {
         return self.records_
-            | std::views::filter([](const BattleRuntimeUnitRecord& record) { return record.core.alive; });
+            | std::views::filter([](const BattleRuntimeUnitRecord& record)
+                {
+                    return record.core.alive;
+                });
     }
 
     auto dead(this auto& self)
     {
         return self.records_
-            | std::views::filter([](const BattleRuntimeUnitRecord& record) { return !record.core.alive; });
+            | std::views::filter([](const BattleRuntimeUnitRecord& record)
+                {
+                    return !record.core.alive;
+                });
     }
 };
 
@@ -467,9 +499,9 @@ struct BattleEffectCastRuntimeContext
 struct BattleEffectPerCastDamageKey
 {
     BattleCastId castId;
-    EffectSourceKind sourceKind{};
-    int sourceId{};
-    std::uint64_t sourceInstanceId{};
+    EffectSourceKind sourceKind{ };
+    int sourceId{ };
+    std::uint64_t sourceInstanceId{ };
     EffectRuleId ruleId;
     int targetUnitId = -1;
 
@@ -483,13 +515,13 @@ struct BattleQueuedEffectCommandBatch
 
 struct BattleEffectDamageContinuationRuntime
 {
-    int remainingDamageTransactions{};
+    int remainingDamageTransactions{ };
     BattleQueuedEffectCommandBatch commandBatch;
 };
 
 struct BattleEnemyTopDebuffReportState
 {
-    int value{};
+    int value{ };
     int sourceTeam = -1;
 };
 
@@ -568,4 +600,4 @@ struct BattleRuntimeState
     BattleNextFrameQueues nextFrame;
 };
 
-}  // namespace KysChess::Battle
+}    // namespace KysChess::Battle

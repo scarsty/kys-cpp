@@ -11,15 +11,18 @@ public:
     {
         rejected_.insert(held_.begin(), held_.end());
     }
+
     bool released() const
     {
         return rejected_.empty();
     }
+
     void reset()
     {
         held_.clear();
         rejected_.clear();
     }
+
     void removeGamepad(SDL_JoystickID device)
     {
         const auto matches = [device](std::uint64_t key)
@@ -29,6 +32,7 @@ public:
         std::erase_if(held_, matches);
         std::erase_if(rejected_, matches);
     }
+
     bool observe(const SDL_Event& event, bool eligible)
     {
         std::uint64_t key{ };

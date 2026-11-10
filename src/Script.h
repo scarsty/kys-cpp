@@ -8,8 +8,9 @@
 class Script
 {
 public:
-    Script() {}
-    ~Script() {}
+    Script() { }
+
+    ~Script() { }
 
     static Script* getInstance()
     {
@@ -21,13 +22,15 @@ public:
     {
         co_return 0;
     }
+
     [[nodiscard]] UiTask<int> runScriptString(UiFlow& ui, std::string content)
     {
         co_return 0;
     }
+
     int registerEventFunctions() { return 0; }
 };
-#else // !__EMSCRIPTEN__ && !__ANDROID__
+#else    // !__EMSCRIPTEN__ && !__ANDROID__
 #include "FunctionTrait.h"
 #ifdef _WIN32
 #include "lua.hpp"

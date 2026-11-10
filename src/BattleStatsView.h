@@ -12,10 +12,12 @@ public:
         OpenLog,
         Continue
     };
+
     UiOutput<Command>& commands()
     {
         return commands_;
     }
+
     ~BattleStatsView() override;
     void setupPostBattle(
         const BattlePostBattleSummary& summary,
@@ -38,14 +40,14 @@ private:
     void drawTeamSummary(int side, SDL_Rect frame);
 
     BattlePostBattleSummary summary_;
-    const BattleReport* report_{};
-    const KysChess::ChessGameContent* content_{};
+    const BattleReport* report_{ };
+    const KysChess::ChessGameContent* content_{ };
     std::array<KysChess::ChessBattleResultTeam, 2> teams_;
     std::string context_;
-    Texture* background_{};
+    Texture* background_{ };
     UiOutput<Command> commands_;
     int pressed_ = -1;
-    int focused_{};
+    int focused_{ };
     bool keyboardReleaseArmed_ = false;
     bool gamepadReleaseArmed_ = false;
 };

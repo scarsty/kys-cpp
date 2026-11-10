@@ -5,8 +5,8 @@
 #include <asio/bind_cancellation_slot.hpp>
 #include <asio/cancellation_signal.hpp>
 #include <asio/co_spawn.hpp>
-#include <asio/io_context.hpp>
 #include <asio/executor_work_guard.hpp>
+#include <asio/io_context.hpp>
 #include <chrono>
 #include <exception>
 #include <functional>
@@ -21,7 +21,7 @@ class UiLoop
 {
 public:
     explicit UiLoop(std::function<void()> frame, std::function<void()> poll = { },
-                    std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
+        std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
     UiLoop(const UiLoop&) = delete;
     UiLoop& operator=(const UiLoop&) = delete;
 
@@ -29,6 +29,7 @@ public:
     [[nodiscard]] UiTask<void> nextFrame();
     [[nodiscard]] UiTask<void> delay(std::chrono::steady_clock::duration duration);
     void cancel();
+
     asio::any_io_executor executor()
     {
         return context_.get_executor();
@@ -43,9 +44,9 @@ public:
         }
         active_ = this;
         UiScopeExit reset([this]
-                          {
-                              active_ = nullptr;
-                          });
+            {
+                active_ = nullptr;
+            });
         context_.restart();
         const auto work = asio::make_work_guard(context_);
         nextFrame_ = std::chrono::steady_clock::now();
@@ -55,26 +56,26 @@ public:
         if constexpr (std::is_void_v<T>)
         {
             asio::co_spawn(context_, std::move(task),
-                           asio::bind_cancellation_slot(cancellation_.slot(),
-                                                        [&](std::exception_ptr failure)
-                                                        {
-                                                            error = failure;
-                                                            done = true;
-                                                        }));
+                asio::bind_cancellation_slot(cancellation_.slot(),
+                    [&](std::exception_ptr failure)
+                    {
+                        error = failure;
+                        done = true;
+                    }));
         }
         else
         {
             asio::co_spawn(context_, std::move(task),
-                           asio::bind_cancellation_slot(cancellation_.slot(),
-                                                        [&](std::exception_ptr failure, T value)
-                                                        {
-                                                            error = failure;
-                                                            if (!failure)
-                                                            {
-                                                                result.emplace(std::move(value));
-                                                            }
-                                                            done = true;
-                                                        }));
+                asio::bind_cancellation_slot(cancellation_.slot(),
+                    [&](std::exception_ptr failure, T value)
+                    {
+                        error = failure;
+                        if (!failure)
+                        {
+                            result.emplace(std::move(value));
+                        }
+                        done = true;
+                    }));
         }
         try
         {

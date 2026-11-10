@@ -10,11 +10,11 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <print>
 #include <string>
 #include <thread>
-#include <map>
 #include <unordered_map>
 
 #ifdef __EMSCRIPTEN__
@@ -263,10 +263,6 @@ enum BlendMode
 
 class Engine
 {
-private:
-    Engine();
-    virtual ~Engine();
-
 public:
     static Engine* getInstance()
     {
@@ -274,37 +270,7 @@ public:
         return &e;
     }
 
-    //图形相关
-private:
-    bool inited_ = false;
-    Window* window_ = nullptr;
-    Renderer* renderer_ = nullptr;
-    Texture* tex_ = nullptr;
-    //Texture* tex2_ = nullptr;
-    //Texture* logo_ = nullptr;
-    Rect rect_;
-    uint64_t present_geometry_revision_{};
-    PresentGeometrySnapshot committed_present_geometry_{};
-    bool keep_ratio_ = true;
-
-    int ui_w_ = 1280, ui_h_ = 720;
-    int win_w_, win_h_, min_x_, min_y_, max_x_, max_y_;
-    double rotation_ = 0;
-    double ratio_x_ = 1, ratio_y_ = 1;
-
-    int render_times_ = 0;
-
-    int window_mode_ = 0;    //0-窗口和渲染器自行创建，1-窗口和渲染器由外部创建
-    bool renderer_self_ = false;
-
-    std::unordered_map<std::string, Texture*> tex_map_;
-    std::map<std::pair<std::string, int>, TTF_Font*> font_cache_;
-
-    static std::unordered_map<Texture*, Color> color_cache_;
-
-    static inline int ui_style_ = 0;    // 0 = classic, 1 = dark translucent
-
-public:
+    // 圖形相關
     int init(void* handle = nullptr, int handle_type = 0, int maximized = 0, const std::string& str = "");
 
     Window* getWindow() const { return window_; }
@@ -360,7 +326,10 @@ public:
 
     float getDisplayScale() const
     {
-        if (ui_w_ == 0) return 1.0f;
+        if (ui_w_ == 0)
+        {
+            return 1.0f;
+        }
         return (std::max)(1.0f, float(rect_.w) / ui_w_);
     }
 
@@ -376,24 +345,8 @@ public:
 
     void getAssistTextureSize(const std::string& name, int& w, int& h) { getTextureSize(tex_map_[name], w, h); }
 
-private:
-    std::optional<PresentLayoutInput> makePresentLayoutInput(Texture* tex) const;
-    void commitCurrentPresentPosition(Texture* tex);
-    void commitPresentLayout(PresentLayoutInput input);
-
-    Texture* createTexture(PixelFormat pix_fmt, TextureAccess a, int w, int h) const;
-    Texture* createYUVTexture(int w, int h) const;
-    static void updateYUVTexture(Texture* t, uint8_t* data0, int size0, uint8_t* data1, int size1, uint8_t* data2, int size2);
-    Texture* createTexture(int w, int h);
-    Texture* createRenderedTexture(int w, int h) const;
-    static void updateTexture(Texture* t, uint8_t* buffer, int pitch);
-    static int lockTexture(Texture* t, Rect* r, void** pixel, int* pitch);
-    static void unlockTexture(Texture* t);
-
-public:
     static void destroyTexture(Texture* t);
 
-public:
     //void showLogo() { renderTexture(logo_, nullptr, nullptr); }
 
     void renderPresent() const;
@@ -404,8 +357,8 @@ public:
 
     static void getTextureSize(Texture* t, int& w, int& h)
     {
-        float wf{};
-        float hf{};
+        float wf{ };
+        float hf{ };
         if (!t || !SDL_GetTextureSize(t, &wf, &hf))
         {
             w = 0;
@@ -422,9 +375,9 @@ public:
 
     void resetRenderTarget() const { setRenderTarget(nullptr); }
 
-    static void createWindow() {}
+    static void createWindow() { }
 
-    static void createRenderer() {}
+    static void createRenderer() { }
 
     void renderTexture(Texture* t = nullptr, double angle = 0);
     void renderTexture(Texture* t, int x, int y, int w = 0, int h = 0, double angle = 0, int inPresent = 0);
@@ -433,8 +386,9 @@ public:
     void renderTextureMesh(Texture* t, const std::vector<FPoint>& v, const std::vector<FPoint>& v2,
         const std::vector<Color>& colors, const std::vector<int>& indices);
     void renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, const std::vector<Color>& colors,
-        const std::vector<float>& brightness_v = {}, double angle = 0);
+        const std::vector<float>& brightness_v = { }, double angle = 0);
     void destroy();
+
     static constexpr bool supportsDesktopFullscreen()
     {
 #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
@@ -476,6 +430,7 @@ public:
 
     // UI style: 0 = classic texture boxes, 1 = dark translucent rounded boxes
     static int uiStyle() { return ui_style_; }
+
     static void initUIStyle();
 
     void setRenderMainTexture() const { setRenderTarget(tex_); }
@@ -492,18 +447,12 @@ public:
     void createRenderedTexture(const std::string& name, int w, int h);
     void destroyTexture(const std::string& name);
     void renderTextureToMain(const std::string& name);
+
     Texture* getTexture(const std::string& name) { return tex_map_[name]; }
+
     void setRenderTarget(const std::string& name) { setRenderTarget(tex_map_[name]); }
 
-    //声音相关
-private:
-    SDL_AudioDeviceID audio_device_;
-    AudioCallback audio_callback_ = nullptr;
-    SDL_AudioFormat audio_format_ = SDL_AUDIO_F32LE;
-    AudioSpec audio_spec_;
-    SDL_AudioStream* stream_ = nullptr;
-
-public:
+    // 聲音相關
     void pauseAudio(int pause) const
     {
         if (pause)
@@ -538,11 +487,7 @@ public:
 
     static void putAudioStreamCallback(void* userdata, SDL_AudioStream* stream, int additional_amount, int total_amount);
 
-    //事件相关
-private:
-    uint64_t time_;
-
-public:
+    // 事件相關
     static void delay(double t)
     {
 #ifdef __EMSCRIPTEN__
@@ -593,14 +538,6 @@ public:
         SDL_AddEventWatch(filter, userdata);
     }
 
-private:
-    std::vector<Gamepad*> game_controllers_;
-    std::vector<int> nintendo_switch_;
-    Gamepad* cur_game_controller_ = nullptr;
-    double prev_controller_press_ = 0;
-    double interval_controller_press_ = 0;
-
-public:
     bool gameControllerGetButton(int key);
     int16_t gameControllerGetAxis(int axis);
     void gameControllerRumble(int l, int h, uint32_t time) const;
@@ -609,22 +546,14 @@ public:
 
     void checkGameControllers();
 
-    //UI相关
-private:
-    Texture* square_ = nullptr;
-
-    Texture* createRectTexture(int w, int h, int style) const;
-
-public:
+    // UI 相關
     Texture* createTextTexture(const std::string& fontname, const std::string& text, int size, Color c);
     int showMessage(const std::string& content) const;
     void renderSquareTexture(Rect* rect, Color color, uint8_t alpha);
 
-public:
     //标题;
     std::string title_;
 
-public:
     int saveScreen(const char* filename) const;
     int saveTexture(Texture* tex, const char* filename) const;
 
@@ -638,6 +567,69 @@ public:
         Rect r = { x, y, w, h };
         SDL_SetTextInputArea(window_, &r, 0);
     }
+
+private:
+    Engine();
+    virtual ~Engine();
+
+    bool inited_ = false;
+    Window* window_ = nullptr;
+    Renderer* renderer_ = nullptr;
+    Texture* tex_ = nullptr;
+    //Texture* tex2_ = nullptr;
+    //Texture* logo_ = nullptr;
+    Rect rect_;
+    uint64_t present_geometry_revision_{ };
+    PresentGeometrySnapshot committed_present_geometry_{ };
+    bool keep_ratio_ = true;
+
+    int ui_w_ = 1280, ui_h_ = 720;
+    int win_w_, win_h_, min_x_, min_y_, max_x_, max_y_;
+    double rotation_ = 0;
+    double ratio_x_ = 1, ratio_y_ = 1;
+
+    int render_times_ = 0;
+
+    int window_mode_ = 0;    //0-窗口和渲染器自行创建，1-窗口和渲染器由外部创建
+    bool renderer_self_ = false;
+
+    std::unordered_map<std::string, Texture*> tex_map_;
+    std::map<std::pair<std::string, int>, TTF_Font*> font_cache_;
+
+    static std::unordered_map<Texture*, Color> color_cache_;
+
+    static inline int ui_style_ = 0;    // 0 = classic, 1 = dark translucent
+
+    std::optional<PresentLayoutInput> makePresentLayoutInput(Texture* tex) const;
+    void commitCurrentPresentPosition(Texture* tex);
+    void commitPresentLayout(PresentLayoutInput input);
+
+    Texture* createTexture(PixelFormat pix_fmt, TextureAccess a, int w, int h) const;
+    Texture* createYUVTexture(int w, int h) const;
+    static void updateYUVTexture(Texture* t, uint8_t* data0, int size0, uint8_t* data1, int size1, uint8_t* data2, int size2);
+    Texture* createTexture(int w, int h);
+    Texture* createRenderedTexture(int w, int h) const;
+    static void updateTexture(Texture* t, uint8_t* buffer, int pitch);
+    static int lockTexture(Texture* t, Rect* r, void** pixel, int* pitch);
+    static void unlockTexture(Texture* t);
+
+    SDL_AudioDeviceID audio_device_;
+    AudioCallback audio_callback_ = nullptr;
+    SDL_AudioFormat audio_format_ = SDL_AUDIO_F32LE;
+    AudioSpec audio_spec_;
+    SDL_AudioStream* stream_ = nullptr;
+
+    uint64_t time_;
+
+    std::vector<Gamepad*> game_controllers_;
+    std::vector<int> nintendo_switch_;
+    Gamepad* cur_game_controller_ = nullptr;
+    double prev_controller_press_ = 0;
+    double interval_controller_press_ = 0;
+
+    Texture* square_ = nullptr;
+
+    Texture* createRectTexture(int w, int h, int style) const;
 };
 
 struct Prop

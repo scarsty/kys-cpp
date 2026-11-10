@@ -1,11 +1,11 @@
 ﻿#pragma once
-#include "UiFlow.h"
 #include "BattleCursor.h"
 #include "BattleMap.h"
 #include "BattleMenu.h"
 #include "Point.h"
 #include "Random.h"
 #include "Scene.h"
+#include "UiFlow.h"
 
 // WinSock.h(Event.cpp, SubScene.cpp, TitleScene.cpp) 和asio有冲突
 // 仅在BattleScene.cpp中include BattleNetwork
@@ -28,10 +28,8 @@ class BattleScene : public Scene
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-public:
     [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
 
-public:
     RandomDouble rand_;
 
     BattleScene();
@@ -45,6 +43,146 @@ public:
     virtual void onPassiveEvent(EngineEvent& e) override;    //用于停止自动
 
     virtual void backRun() override;
+
+    BattleInfo& modifiableInfo();                                                      // 动态敌人设置, setID之后调用
+    void setExtendedBattleInfo(const std::vector<ExtendedTeammateInfo>& teammates);    // Set extended teammate info before run()
+
+    void setSelectPosition(int x, int y)    //设置选择的坐标
+    {
+        select_x_ = x;
+        select_y_ = y;
+    }
+
+    const std::vector<Role*>& getBattleRoles() { return battle_roles_; }
+
+    MapSquare<Role*>* getRoleLayer() { return &role_layer_; }
+
+    int selectX() { return select_x_; }
+
+    int selectY() { return select_y_; }
+
+    virtual void setHaveFailExp(bool b) { fail_exp_ = b; }    //是否输了也有经验
+
+    virtual void setNoExp() { no_exp_ = true; }
+
+    [[nodiscard]] virtual UiTask<void> readBattleInfo(UiFlow& ui);          //读取战场人物的数据
+    virtual void setRoleInitState(Role* r);                                 //初始化人物的属性
+    virtual void setFaceTowardsNearest(Role* r, bool in_effect = false);    //以离得最近的敌人设置面向，参数为是否敌人在自己行动效果中
+    virtual void readFightFrame(Role* r);                                   //读取人物行动帧数
+    int resolveFightStyle(Role* r, int style) const;
+    virtual void sortRoles();            //角色排序
+    virtual void resetRolesAct();        //设置所有人未行动过
+    virtual int calMoveStep(Role* r);    //计算可移动步数(考虑装备)
+
+    virtual int calActionStep(int ability) { return ability / 15 + 1; }    //依据能力值计算行动的范围步数
+
+    virtual int calRolePic(Role* r, int style = -1, int frame = 0);    //依据动作帧数计算角色的贴图编号
+
+    //计算可以被选择的范围，会改写选择层
+    //mode含义：0-移动，受步数和障碍影响；1攻击用毒医疗等仅受步数影响；2查看状态，全都能选；3仅能选直线的格子；4仅能选自己
+    virtual void calSelectLayer(Role* r, int mode, int step = 0);
+    virtual void calSelectLayer(int x, int y, int team, int mode, int step = 0);
+
+    //计算武学可选择的范围
+    virtual void calSelectLayerByMagic(int x, int y, int team, Magic* magic, int level_index);
+
+    //计算效果层，x，y，或者r为选择的中心点，即人所在的位置
+    virtual void calEffectLayer(Role* r, int select_x, int select_y, Magic* m = nullptr, int level_index = 0) { calEffectLayer(r->X(), r->Y(), select_x, select_y, m, level_index); }
+
+    virtual void calEffectLayer(int x, int y, int select_x, int select_y, Magic* m = nullptr, int level_index = 0);
+
+    //所在坐标是否有效果
+    virtual bool haveEffect(int x, int y) { return effect_layer_.data(x, y) >= 0; }
+
+    //r2是不是在效果层里面，且会被r1的效果打中
+    virtual bool inEffect(Role* r1, Role* r2);
+
+    virtual bool canSelect(int x, int y);
+
+    virtual void walk(Role* r, int x, int y, Towards t);
+
+    virtual bool canWalk(int x, int y) override;
+    virtual bool isBuilding(int x, int y);
+    virtual bool isWater(int x, int y);
+    virtual bool isRole(int x, int y);
+    virtual bool isOutScreen(int x, int y) override;
+    virtual bool isNearEnemy(int team, int x, int y);    //是否x，y上的人物与team不一致
+
+    virtual int calRoleDistance(Role* r1, Role* r2) { return calDistance(r1->X(), r1->Y(), r2->X(), r2->Y()); }    //计算距离
+
+    virtual int calDistanceRound(int x1, int x2, int y1, int y2) { return sqrt((x1 - y1) * (x1 - y1) + (x2 - y2) * (x2 - y2)); }    //计算欧氏距离
+
+    void calDistanceLayer(int x, int y, MapSquareInt& distance_layer, int max_step);
+
+    virtual Role* getSelectedRole();    //获取恰好在选择点的角色
+
+    [[nodiscard]] virtual UiTask<void> action(UiFlow& ui, Role* r);    //行动主控
+
+    [[nodiscard]] virtual UiTask<void> actMove(UiFlow& ui, Role* r);                         //移动
+    [[nodiscard]] virtual UiTask<void> actUseMagic(UiFlow& ui, Role* r);                     //武学
+    [[nodiscard]] virtual UiTask<void> actUseMagicSub(UiFlow& ui, Role* r, Magic* magic);    //选择武功后，使用
+    [[nodiscard]] virtual UiTask<void> actUsePoison(UiFlow& ui, Role* r);                    //用毒
+    [[nodiscard]] virtual UiTask<void> actDetoxification(UiFlow& ui, Role* r);               //解毒
+    [[nodiscard]] virtual UiTask<void> actMedicine(UiFlow& ui, Role* r);                     //医疗
+    [[nodiscard]] virtual UiTask<void> actUseHiddenWeapon(UiFlow& ui, Role* r);              //暗器
+    [[nodiscard]] virtual UiTask<void> actUseDrug(UiFlow& ui, Role* r);                      //吃药
+    virtual void actWait(Role* r);                                                           //等待
+    [[nodiscard]] virtual UiTask<void> actStatus(UiFlow& ui, Role* r);                       //状态
+    virtual void actAuto(Role* r);                                                           //自动
+    virtual void actRest(Role* r);                                                           //休息
+
+    [[nodiscard]] virtual UiTask<void> moveAnimation(UiFlow& ui, Role* r, int x, int y);                                 //移动动画
+    [[nodiscard]] virtual UiTask<void> useMagicAnimation(UiFlow& ui, Role* r, Magic* m);                                 //使用武学动画
+    [[nodiscard]] virtual UiTask<void> actionAnimation(UiFlow& ui, Role* r, int style, int effect_id, int shake = 0);    //行动动画
+
+    virtual int calMagicHurt(Role* r1, Role* r2, Magic* magic, int dis = -1);           //计算武学对单人的伤害
+    virtual int calMagiclHurtAllEnemies(Role* r, Magic* m, bool simulation = false);    //计算全部人物的伤害
+
+    virtual int calHiddenWeaponHurt(Role* r1, Role* r2, Item* item, int dis = -1);    //计算暗器伤害
+
+    [[nodiscard]] virtual UiTask<void> showMagicName(UiFlow& ui, std::string name);    //显示武学名
+
+    //显示数字
+    [[nodiscard]] virtual UiTask<void> showNumberAnimation(UiFlow& ui,
+        int delay = animation_delay_,                                        // 跑几次
+        bool floating = true,                                                // 文字是否悬浮
+        const std::vector<std::pair<int&, int>>& animated_changes = { });    // 是否渐变某些变量
+
+    virtual void renderExtraRoleInfo(Role* r, int x, int y);    // 在人物上，显示血条等
+
+    [[nodiscard]] virtual UiTask<void> clearDead(UiFlow& ui);    //清除被击退的角色
+    virtual void poisonEffect(Role* r);                          //中毒效果
+
+    virtual int getTeamMateCount(int team);                      //获取队员数目
+    virtual int checkResult();                                   //检查结果
+    [[nodiscard]] virtual UiTask<void> calExpGot(UiFlow& ui);    //计算经验
+
+    //设置网络连接
+    virtual void setupNetwork(std::unique_ptr<BattleNetwork> net, int battle_id = 67);
+    virtual void setupRolePosition(Role* r, int team, int x, int y);
+    [[nodiscard]] virtual UiTask<void> receiveAction(UiFlow& ui, Role* r);
+    [[nodiscard]] virtual UiTask<void> sendAction(Role* r);
+    [[nodiscard]] UiTask<void> commitAction(Role* r);
+
+    //以下是45度和90度坐标转换相关
+    Pointf pos45To90(int x, int y)    //45度坐标转为直角
+    {
+        Pointf p;
+        p.x = -y * TILE_W + x * TILE_W + COORD_COUNT * TILE_W;
+        p.y = y * TILE_W + x * TILE_W;
+        return p;
+    }
+
+    Point pos90To45(double x, double y)    //直角坐标转为45度
+    {
+        x -= COORD_COUNT * TILE_W;
+        Point p;
+        p.x = round(((x) / TILE_W + (y) / TILE_W) / 2);
+        p.y = round(((-x) / TILE_W + (y) / TILE_W) / 2);
+        return p;
+    }
+
+    void makeEarthTexture();
 
 protected:
     int battle_id_ = 0;
@@ -89,136 +227,5 @@ protected:
 
     int prev_music_ = 0;
 
-    std::vector<ExtendedTeammateInfo> extended_teammates_;  // Dynamic battle teammate info for real deployed pieces
-
-public:
-    BattleInfo& modifiableInfo();           // 动态敌人设置, setID之后调用
-    void setExtendedBattleInfo(const std::vector<ExtendedTeammateInfo>& teammates);  // Set extended teammate info before run()
-
-    void setSelectPosition(int x, int y)    //设置选择的坐标
-    {
-        select_x_ = x;
-        select_y_ = y;
-    }
-
-    const std::vector<Role*>& getBattleRoles() { return battle_roles_; }
-    MapSquare<Role*>* getRoleLayer() { return &role_layer_; }
-    int selectX() { return select_x_; }
-    int selectY() { return select_y_; }
-
-    virtual void setHaveFailExp(bool b) { fail_exp_ = b; }    //是否输了也有经验
-    virtual void setNoExp() { no_exp_ = true; }
-
-    [[nodiscard]] virtual UiTask<void> readBattleInfo(UiFlow& ui);          //读取战场人物的数据
-    virtual void setRoleInitState(Role* r);                                 //初始化人物的属性
-    virtual void setFaceTowardsNearest(Role* r, bool in_effect = false);    //以离得最近的敌人设置面向，参数为是否敌人在自己行动效果中
-    virtual void readFightFrame(Role* r);                                   //读取人物行动帧数
-    int resolveFightStyle(Role* r, int style) const;
-    virtual void sortRoles();                                               //角色排序
-    virtual void resetRolesAct();                                           //设置所有人未行动过
-    virtual int calMoveStep(Role* r);                                       //计算可移动步数(考虑装备)
-    virtual int calActionStep(int ability) { return ability / 15 + 1; }     //依据能力值计算行动的范围步数
-    virtual int calRolePic(Role* r, int style = -1, int frame = 0);         //依据动作帧数计算角色的贴图编号
-
-    //计算可以被选择的范围，会改写选择层
-    //mode含义：0-移动，受步数和障碍影响；1攻击用毒医疗等仅受步数影响；2查看状态，全都能选；3仅能选直线的格子；4仅能选自己
-    virtual void calSelectLayer(Role* r, int mode, int step = 0);
-    virtual void calSelectLayer(int x, int y, int team, int mode, int step = 0);
-
-    //计算武学可选择的范围
-    virtual void calSelectLayerByMagic(int x, int y, int team, Magic* magic, int level_index);
-
-    //计算效果层，x，y，或者r为选择的中心点，即人所在的位置
-    virtual void calEffectLayer(Role* r, int select_x, int select_y, Magic* m = nullptr, int level_index = 0) { calEffectLayer(r->X(), r->Y(), select_x, select_y, m, level_index); }
-    virtual void calEffectLayer(int x, int y, int select_x, int select_y, Magic* m = nullptr, int level_index = 0);
-
-    //所在坐标是否有效果
-    virtual bool haveEffect(int x, int y) { return effect_layer_.data(x, y) >= 0; }
-
-    //r2是不是在效果层里面，且会被r1的效果打中
-    virtual bool inEffect(Role* r1, Role* r2);
-
-    virtual bool canSelect(int x, int y);
-
-    virtual void walk(Role* r, int x, int y, Towards t);
-
-    virtual bool canWalk(int x, int y) override;
-    virtual bool isBuilding(int x, int y);
-    virtual bool isWater(int x, int y);
-    virtual bool isRole(int x, int y);
-    virtual bool isOutScreen(int x, int y) override;
-    virtual bool isNearEnemy(int team, int x, int y);    //是否x，y上的人物与team不一致
-
-    virtual int calRoleDistance(Role* r1, Role* r2) { return calDistance(r1->X(), r1->Y(), r2->X(), r2->Y()); }                     //计算距离
-    virtual int calDistanceRound(int x1, int x2, int y1, int y2) { return sqrt((x1 - y1) * (x1 - y1) + (x2 - y2) * (x2 - y2)); }    //计算欧氏距离
-    void calDistanceLayer(int x, int y, MapSquareInt& distance_layer, int max_step);
-
-    virtual Role* getSelectedRole();    //获取恰好在选择点的角色
-
-    [[nodiscard]] virtual UiTask<void> action(UiFlow& ui, Role* r);    //行动主控
-
-    [[nodiscard]] virtual UiTask<void> actMove(UiFlow& ui, Role* r);                         //移动
-    [[nodiscard]] virtual UiTask<void> actUseMagic(UiFlow& ui, Role* r);                     //武学
-    [[nodiscard]] virtual UiTask<void> actUseMagicSub(UiFlow& ui, Role* r, Magic* magic);    //选择武功后，使用
-    [[nodiscard]] virtual UiTask<void> actUsePoison(UiFlow& ui, Role* r);                    //用毒
-    [[nodiscard]] virtual UiTask<void> actDetoxification(UiFlow& ui, Role* r);               //解毒
-    [[nodiscard]] virtual UiTask<void> actMedicine(UiFlow& ui, Role* r);                     //医疗
-    [[nodiscard]] virtual UiTask<void> actUseHiddenWeapon(UiFlow& ui, Role* r);              //暗器
-    [[nodiscard]] virtual UiTask<void> actUseDrug(UiFlow& ui, Role* r);                      //吃药
-    virtual void actWait(Role* r);                         //等待
-    [[nodiscard]] virtual UiTask<void> actStatus(UiFlow& ui, Role* r);    //状态
-    virtual void actAuto(Role* r);                         //自动
-    virtual void actRest(Role* r);                         //休息
-
-    [[nodiscard]] virtual UiTask<void> moveAnimation(UiFlow& ui, Role* r, int x, int y);                                 //移动动画
-    [[nodiscard]] virtual UiTask<void> useMagicAnimation(UiFlow& ui, Role* r, Magic* m);                                 //使用武学动画
-    [[nodiscard]] virtual UiTask<void> actionAnimation(UiFlow& ui, Role* r, int style, int effect_id, int shake = 0);    //行动动画
-
-    virtual int calMagicHurt(Role* r1, Role* r2, Magic* magic, int dis = -1);           //计算武学对单人的伤害
-    virtual int calMagiclHurtAllEnemies(Role* r, Magic* m, bool simulation = false);    //计算全部人物的伤害
-
-    virtual int calHiddenWeaponHurt(Role* r1, Role* r2, Item* item, int dis = -1);    //计算暗器伤害
-
-    [[nodiscard]] virtual UiTask<void> showMagicName(UiFlow& ui, std::string name);    //显示武学名
-
-    //显示数字
-    [[nodiscard]] virtual UiTask<void> showNumberAnimation(UiFlow& ui,
-                                                           int delay = animation_delay_,                                        // 跑几次
-                                                           bool floating = true,                                                // 文字是否悬浮
-                                                           const std::vector<std::pair<int&, int>>& animated_changes = { });    // 是否渐变某些变量
-
-    virtual void renderExtraRoleInfo(Role* r, int x, int y);    // 在人物上，显示血条等
-
-    [[nodiscard]] virtual UiTask<void> clearDead(UiFlow& ui);    //清除被击退的角色
-    virtual void poisonEffect(Role* r);    //中毒效果
-
-    virtual int getTeamMateCount(int team);    //获取队员数目
-    virtual int checkResult();                 //检查结果
-    [[nodiscard]] virtual UiTask<void> calExpGot(UiFlow& ui);    //计算经验
-
-    //设置网络连接
-    virtual void setupNetwork(std::unique_ptr<BattleNetwork> net, int battle_id = 67);
-    virtual void setupRolePosition(Role* r, int team, int x, int y);
-    [[nodiscard]] virtual UiTask<void> receiveAction(UiFlow& ui, Role* r);
-    [[nodiscard]] virtual UiTask<void> sendAction(Role* r);
-    [[nodiscard]] UiTask<void> commitAction(Role* r);
-
-    //以下是45度和90度坐标转换相关
-    Pointf pos45To90(int x, int y)    //45度坐标转为直角
-    {
-        Pointf p;
-        p.x = -y * TILE_W + x * TILE_W + COORD_COUNT * TILE_W;
-        p.y = y * TILE_W + x * TILE_W;
-        return p;
-    }
-
-    Point pos90To45(double x, double y)    //直角坐标转为45度
-    {
-        x -= COORD_COUNT * TILE_W;
-        Point p;
-        p.x = round(((x) / TILE_W + (y) / TILE_W) / 2);
-        p.y = round(((-x) / TILE_W + (y) / TILE_W) / 2);
-        return p;
-    }
-    void makeEarthTexture();
+    std::vector<ExtendedTeammateInfo> extended_teammates_;    // Dynamic battle teammate info for real deployed pieces
 };

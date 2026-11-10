@@ -4,8 +4,9 @@
 class ParticleExample : public ParticleSystem
 {
 public:
-    ParticleExample() {}
-    virtual ~ParticleExample() {}
+    ParticleExample() { }
+
+    virtual ~ParticleExample() { }
 
     enum PatticleStyle
     {
