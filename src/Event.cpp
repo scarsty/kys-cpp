@@ -230,10 +230,10 @@ UiTask<bool> Event::callEvent(UiFlow& ui, int event_id, Widget* subscene, int su
                         });
 
     //将节点加载到绘图栈的最上
-    auto eventLayer = ui.layer(event_node_);
+    auto eventLayer = ui.showWithoutInput(*event_node_);
 
     talk_box_->setVisible(true);
-    auto talkLayer = ui.layer(talk_box_);
+    auto talkLayer = ui.showWithoutInput(*talk_box_);
     int p = 0;
     exit_ = false;
     int i = 0;
@@ -487,7 +487,7 @@ UiTask<void> Event::addItem(UiFlow& ui, int item_id, int count)
     addItemWithoutHint(item_id, count);
     text_box_->setText(std::format("獲得{}  {}", Save::getInstance()->getItem(item_id)->Name, count));
     text_box_->setTexture("item", item_id);
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
     text_box_->setTexture("item", -1);
 }
 
@@ -523,7 +523,7 @@ bool Event::isUsingItem(int item_id)
 UiTask<bool> Event::askBattle(UiFlow& ui)
 {
     menu2_->setText("是否與之過招？");
-    co_return co_await ui.choose(menu2_) == 0;
+    co_return co_await ui.choose(*menu2_) == 0;
 }
 
 UiTask<bool> Event::tryBattle(UiFlow& ui, int battle_id, int get_exp)
@@ -592,7 +592,7 @@ void Event::changeMainMapMusic(int music_id)
 UiTask<bool> Event::askJoin(UiFlow& ui)
 {
     menu2_->setText("是否要求加入？");
-    co_return co_await ui.choose(menu2_) == 0;
+    co_return co_await ui.choose(*menu2_) == 0;
 }
 
 //角色加入，同时获得对方身上的物品
@@ -622,7 +622,7 @@ UiTask<void> Event::join(UiFlow& ui, int role_id)
 UiTask<bool> Event::askRest(UiFlow& ui)
 {
     menu2_->setText("請選擇是或否？");
-    co_return co_await ui.choose(menu2_) == 0;
+    co_return co_await ui.choose(*menu2_) == 0;
 }
 
 void Event::rest()
@@ -752,7 +752,7 @@ UiTask<void> Event::subMapViewFromTo(UiFlow& ui, int x0, int y0, int x1, int y1)
         for (int i = x0; i != x1; i += incx)
         {
             subscene_->setViewPosition(i, y0);
-            co_await ui.frames();
+            co_await ui.nextFrame();
         }
     }
     if (incy)
@@ -760,7 +760,7 @@ UiTask<void> Event::subMapViewFromTo(UiFlow& ui, int x0, int y0, int x1, int y1)
         for (int i = y0; i != y1; i += incy)
         {
             subscene_->setViewPosition(x1, i);
-            co_await ui.frames();
+            co_await ui.nextFrame();
         }
     }
     subscene_->setViewPosition(x1, y1);
@@ -790,10 +790,10 @@ UiTask<void> Event::playAnimation(UiFlow& ui, int event_index, int begin_pic, in
         for (int i = begin_pic / 2; i != end_pic / 2; i += inc)
         {
             subscene_->forceManPic(i);
-            co_await ui.frames();
+            co_await ui.nextFrame();
         }
         subscene_->forceManPic(end_pic / 2);
-        co_await ui.frames();
+        co_await ui.nextFrame();
         //subscene_->forceManPic(-1);
     }
     else
@@ -805,7 +805,7 @@ UiTask<void> Event::playAnimation(UiFlow& ui, int event_index, int begin_pic, in
             for (int i = begin_pic; i != end_pic; i += inc)
             {
                 e->setPic(i);
-                co_await ui.frames();
+                co_await ui.nextFrame();
             }
             e->setPic(end_pic);
         }
@@ -838,7 +838,7 @@ UiTask<void> Event::walkFromTo(UiFlow& ui, int x0, int y0, int x1, int y1)
         {
             subscene_->tryWalk(i, y0);
             subscene_->setTowards(subscene_->calTowards(x0, y0, i, y0));
-            co_await ui.frames();
+            co_await ui.nextFrame();
         }
     }
     if (incy)
@@ -847,7 +847,7 @@ UiTask<void> Event::walkFromTo(UiFlow& ui, int x0, int y0, int x1, int y1)
         {
             subscene_->tryWalk(x1, i);
             subscene_->setTowards(subscene_->calTowards(x1, y0, x1, i));
-            co_await ui.frames();
+            co_await ui.nextFrame();
         }
     }
     subscene_->setManViewPosition(x1, y1);
@@ -908,7 +908,7 @@ UiTask<void> Event::oldLearnMagic(UiFlow& ui, int role_id, int magic_id, int no_
         co_return;
     }
     text_box_->setText(std::format("{}習得武學{}", r->Name, m->Name));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 UiTask<void> Event::addIQ(UiFlow& ui, int role_id, int value)
@@ -917,7 +917,7 @@ UiTask<void> Event::addIQ(UiFlow& ui, int role_id, int value)
     auto v0 = r->IQ;
     r->IQ = GameUtil::limit(v0 + value, 0, Role::getMaxValue()->IQ);
     text_box_->setText(std::format("{}資質增加{}", r->Name, r->IQ - v0));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 void Event::setRoleMagic(int role_id, int magic_index_role, int magic_id, int level)
@@ -1053,7 +1053,7 @@ UiTask<void> Event::play2Amination(UiFlow& ui, int event_index1, int begin_pic1,
         {
             e1->setPic(begin_pic1 + i);
             e2->setPic(begin_pic2 + i);
-            co_await ui.frames();
+            co_await ui.nextFrame();
         }
         e1->setPic(end_pic1);
         e2->setPic(begin_pic2 + end_pic1 - begin_pic1);
@@ -1073,7 +1073,7 @@ UiTask<void> Event::play3Amination(UiFlow& ui, int event_index1, int begin_pic1,
             e1->setPic(begin_pic1 + i);
             e2->setPic(begin_pic2 + i);
             e3->setPic(begin_pic3 + i);
-            co_await ui.frames();
+            co_await ui.nextFrame();
         }
         e1->setPic(end_pic1);
         e2->setPic(begin_pic2 + end_pic1 - begin_pic1);
@@ -1087,7 +1087,7 @@ UiTask<void> Event::addSpeed(UiFlow& ui, int role_id, int value)
     auto v0 = r->Speed;
     r->Speed = GameUtil::limit(v0 + value, 0, Role::getMaxValue()->Speed);
     text_box_->setText(std::format("{}輕功增加{}", r->Name, r->Speed - v0));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 UiTask<void> Event::addMaxMP(UiFlow& ui, int role_id, int value)
@@ -1097,7 +1097,7 @@ UiTask<void> Event::addMaxMP(UiFlow& ui, int role_id, int value)
     r->MaxMP = GameUtil::limit(v0 + value, 0, Role::getMaxValue()->MP);
     r->MP = GameUtil::limit(r->MP + value, 0, r->MaxMP);
     text_box_->setText(std::format("{}內力增加{}", r->Name, r->MaxMP - v0));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 UiTask<void> Event::addAttack(UiFlow& ui, int role_id, int value)
@@ -1106,7 +1106,7 @@ UiTask<void> Event::addAttack(UiFlow& ui, int role_id, int value)
     auto v0 = r->Attack;
     r->Attack = GameUtil::limit(v0 + value, 0, Role::getMaxValue()->Attack);
     text_box_->setText(std::format("{}武力增加{}", r->Name, r->Attack - v0));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 UiTask<void> Event::addMaxHP(UiFlow& ui, int role_id, int value)
@@ -1116,7 +1116,7 @@ UiTask<void> Event::addMaxHP(UiFlow& ui, int role_id, int value)
     r->MaxHP = GameUtil::limit(v0 + value, 0, Role::getMaxValue()->HP);
     r->HP = GameUtil::limit(r->HP + value, 0, r->MaxHP);
     text_box_->setText(std::format("{}生命增加{}", r->Name, r->MaxHP - v0));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 void Event::setMPType(int role_id, int value)
@@ -1138,13 +1138,13 @@ UiTask<void> Event::askSoftStar(UiFlow& ui)
 UiTask<void> Event::showMorality(UiFlow& ui)
 {
     text_box_->setText(std::format("你的道德指數為{}", Save::getInstance()->getRole(0)->Morality));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 UiTask<void> Event::showFame(UiFlow& ui)
 {
     text_box_->setText(std::format("你的聲望指數為{}", Save::getInstance()->getRole(0)->Fame));
-    co_await ui.choose(text_box_);
+    co_await ui.choose(*text_box_);
 }
 
 void Event::openAllSubMap()
@@ -1272,7 +1272,7 @@ UiTask<void> Event::shop(UiFlow& ui)
     co_await oldTalk(ui, 0xB9E, 0x6F, 0);
     auto shop = std::make_shared<UIShop>();
     shop->setShopID(rand_.rand_int(5));
-    int result = co_await ui.choose(shop);
+    int result = co_await ui.choose(*shop);
     if (result == 0)
     {
         const int price = shop->calNeedMoney();
@@ -1574,7 +1574,7 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
     case 35:    //暂停等待按键
         text_box_->setText("");
         text_box_->setTexture("", 0);
-        x50[e1] = co_await ui.choose(text_box_);
+        x50[e1] = co_await ui.choose(*text_box_);
         event_node_->clear();
         switch (x50[e1])
         {
@@ -1595,7 +1595,7 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
         x50[0x7000] = co_await talk_box_up_->run(ui);
         break;
     case 37:    //延时
-        co_await UiLoop::current().delay(std::chrono::milliseconds(e2 = e_GetValue(0, e1, e2)));
+        co_await ui.delay(std::chrono::milliseconds(e2 = e_GetValue(0, e1, e2)));
         break;
     case 38:    //随机数
         e2 = e_GetValue(0, e1, e2);
@@ -1615,7 +1615,7 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
         auto menu = std::make_shared<MenuText>();
         menu->setStrings(strs);
         menu->setPosition(e5, e6);
-        x50[e4] = co_await ui.choose(menu) + 1;
+        x50[e4] = co_await ui.choose(*menu) + 1;
     }
     break;
     case 41:    //画一张图

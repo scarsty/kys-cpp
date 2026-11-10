@@ -675,7 +675,7 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
     menu->setExitable(false);
     for (;;)
     {
-        const int choice = co_await runChessSelection(ui, menu);
+        const int choice = co_await runChessSelection(ui, *menu);
         if (choice == 2)
         {
             co_return;
@@ -2870,10 +2870,10 @@ UiTask<void> BattleSceneHades::runPositionSwapLoop(UiFlow& ui)
         swapHoverCell_.reset();
     }
     auto node = std::make_shared<PositionSwapNode>(this);
-    auto screen = ui.show(node);
+    auto screen = ui.show(*node);
     for (;;)
     {
-        const auto command = co_await screen.next(node->decisions());
+        const auto command = co_await screen.waitFor(node->decisions());
         if (command.first < 0)
         {
             break;
@@ -3329,8 +3329,8 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
     {
         view.initializeFormationPreviewRuntime();
         {
-            auto formation = ui.layer(view);
-            auto weather = ui.layer(*Weather::getInstance());
+            auto formation = ui.showWithoutInput(view);
+            auto weather = ui.showWithoutInput(*Weather::getInstance());
             co_await view.runPreBattlePositionSwapIfEnabled(ui);
         }
 
@@ -3366,7 +3366,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
         Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
     }
     auto battlefield = ui.show(view);
-    auto weather = ui.layer(*Weather::getInstance());
+    auto weather = ui.showWithoutInput(*Weather::getInstance());
     std::unique_ptr<BattleLogView> log;
     std::unique_ptr<UiPresentation> logScreen;
     using Command = std::variant<BattleControlId, BattleLogCommand>;
@@ -3381,7 +3381,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
             completed_scene_run_ = true;
             co_return result_;
         }
-        const auto event = log ? co_await inbox.next(*logScreen, log->commands()) : co_await inbox.next(battlefield, commands_);
+        const auto event = log ? co_await inbox.waitFor(*logScreen, log->commands()) : co_await inbox.waitFor(battlefield, commands_);
         if (std::holds_alternative<BattleFrameTick>(event))
         {
             const int steps = battle_paused_ ? 0 : getPlaybackUpdatesThisRender();

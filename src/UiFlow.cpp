@@ -1,13 +1,8 @@
 #include "UiFlow.h"
 
-UiPresentation UiFlow::present(Widget& view, bool draw, bool input, std::shared_ptr<Widget> owner)
-{
-    return UiPresentation(session_, view, draw, input, std::move(owner), system_);
-}
-
 UiTask<UiFlow::GameExit> UiFlow::runGame(UiTask<int> workflow)
 {
-    assert(!system_ && game_ && navigation_ && session_.gameNavigation_.expired());
+    assert(priority_ == UiPriority::Content && game_ && navigation_ && session_.gameNavigation_.expired());
     auto scope = navigation_;
     session_.gameNavigation_ = scope;
     const auto parent = co_await asio::this_coro::cancellation_state;
@@ -43,7 +38,7 @@ UiTask<UiFlow::GameExit> UiFlow::runGame(UiTask<int> workflow)
 
 void UiFlow::returnToTitle()
 {
-    assert(navigation_ && !system_);
+    assert(navigation_ && priority_ == UiPriority::Content);
     navigation_->returnToTitle = true;
     navigation_->cancellation.emit(asio::cancellation_type::all);
     throw asio::system_error(asio::error::operation_aborted);

@@ -59,10 +59,6 @@ UiSession::UiSession() : UiSession(Driver{
                                                engine->startTextInput();
                                            }
                                        },
-                                       .systemPrompt = [this](UiFlow& ui, bool inGame)
-                                       {
-                                           return showSystemExit(ui, inGame);
-                                       },
                                    },
                                    std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(Widget::getRefreshInterval())))
 {
@@ -120,6 +116,33 @@ bool UiSession::handleGlobalEvent(EngineEvent event)
         return true;
     default:
         return false;
+    }
+}
+
+void UiSession::run(UiTask<void> application)
+{
+    run(std::move(application), serveSystemRequests());
+}
+
+UiTask<void> UiSession::serveSystemRequests()
+{
+    UiFlow system(*this, UiPriority::System);
+    for (;;)
+    {
+        const auto request = co_await uiAwaitOutput(systemRequests_);
+        const int choice = co_await showSystemExit(system, !request.game.expired());
+        if (choice == 1)
+        {
+            requestShutdown();
+        }
+        else if (choice == 2)
+        {
+            if (auto scope = request.game.lock())
+            {
+                scope->returnToTitle = true;
+                scope->cancellation.emit(asio::cancellation_type::all);
+            }
+        }
     }
 }
 

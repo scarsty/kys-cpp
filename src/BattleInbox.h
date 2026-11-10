@@ -21,8 +21,7 @@ public:
     {
     }
 
-    template <class T>
-    UiTask<Event> next(UiPresentation& screen, UiOutput<T>& output)
+    template <class T> UiTask<Event> waitFor(UiPresentation& screen, UiOutput<T>& output)
     {
         const auto state = screen.state_;
         const auto revision = screen.view_->interactionRevision();
@@ -69,7 +68,7 @@ public:
                         }
                         state->tickOnly = false;
                         state->armed = false;
-                        state->accepted();
+                        UiPresentation::decisionAccepted();
                         pending->finish({ }, Event{ std::in_place_type<Command>, std::move(value) });
                         return true;
                     };

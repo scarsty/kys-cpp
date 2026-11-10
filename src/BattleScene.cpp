@@ -24,6 +24,14 @@
 namespace
 {
 
+UiTask<void> waitAnimationFrames(UiFlow& ui, int count)
+{
+    for (int frame = 0; frame < count; ++frame)
+    {
+        co_await ui.nextFrame();
+    }
+}
+
 constexpr int kFightStyleCount = 5;
 constexpr int kFightStyleFallbacks[kFightStyleCount][kFightStyleCount - 1] = {
     {1, 2, 3, 4},
@@ -1059,7 +1067,8 @@ UiTask<void> BattleScene::actUseMagic(UiFlow& ui, Role* r)
             }
             else
             {
-                co_await ui.chooseAs(magic_menu, r);
+                magic_menu->setRole(r);
+                co_await ui.choose(*magic_menu);
                 magic = magic_menu->getMagic();
                 r->SelectedMagic = magic_menu->getResult();
             }
@@ -1311,7 +1320,7 @@ UiTask<void> BattleScene::actUseDrug(UiFlow& ui, Role* r)
         df->setShowHead(false);
         df->setPosition(250, 220);
         df->setStayFrame(40);
-        co_await ui.choose(df);
+        co_await ui.choose(*df);
     }
     else
     {
@@ -1409,7 +1418,7 @@ UiTask<void> BattleScene::moveAnimation(UiFlow& ui, Role* r, int x, int y)
         r->FaceTowards = calTowards(r->X(), r->Y(), way[i].x, way[i].y);
         r->setPosition(way[i].x, way[i].y);
         //setPosition(r->X(), r->Y());
-        co_await ui.frames(2);
+        co_await waitAnimationFrames(ui, 2);
     }
     r->setPosition(x, y);
     r->Moved = 1;
@@ -1507,7 +1516,7 @@ UiTask<void> BattleScene::actionAnimation(UiFlow& ui, Role* r, int style, int ef
         {
             break;
         }
-        co_await ui.frames(animation_delay_);
+        co_await waitAnimationFrames(ui, animation_delay_);
     }
 
     //r->ActFrame = 0;
@@ -1668,7 +1677,7 @@ UiTask<void> BattleScene::showMagicName(UiFlow& ui, std::string name)
     magic_name->setPosition(x, 150);
     magic_name->setFontSize(20);
     magic_name->setStayFrame(40);
-    co_await ui.choose(magic_name);
+    co_await ui.choose(*magic_name);
 }
 
 //显示数字，同时显示打退进度条
@@ -1700,22 +1709,32 @@ UiTask<void> BattleScene::showNumberAnimation(UiFlow& ui, int delay, bool floati
         co_return;
     }
     int total_frames = single_loop_frames * delay;
-    for (int i_frame = 0; i_frame < single_loop_frames; i_frame++)
+
+    class BattleNumbers : public Widget
     {
-        if (completed_)
+    public:
+        BattleNumbers(UiFlow& ui, BattleScene& scene, int totalFrames, bool floating,
+                      const std::vector<std::pair<int&, int>>& changes) : ui_(ui),
+                                                                          scene_(scene),
+                                                                          totalFrames_(totalFrames),
+                                                                          floating_(floating),
+                                                                          changes_(changes)
         {
-            break;
         }
-        auto drawNumber = [&]() -> void
+
+        void drawTopmostOverlay() override
         {
-            for (auto r : battle_roles_)
+            if (!ui_.ownsInput(scene_))
             {
-                auto p = getPositionOnWindow(r->X(), r->Y(), man_x_, man_y_);
-                // 有越界保护，直接显示就好了
+                return;
+            }
+            for (auto r : scene_.battle_roles_)
+            {
+                auto p = scene_.getPositionOnWindow(r->X(), r->Y(), scene_.man_x_, scene_.man_y_);
                 if (r->Show.Effect != -1)
                 {
                     auto path = std::format("eft/eft{:03}", r->Show.Effect);
-                    TextureManager::getInstance()->renderTexture(path, i_frame, p.x, p.y, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 224 });
+                    TextureManager::getInstance()->renderTexture(path, frame, p.x, p.y, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 224 });
                 }
                 if (!r->Show.ShowStrings.empty())
                 {
@@ -1724,24 +1743,38 @@ UiTask<void> BattleScene::showNumberAnimation(UiFlow& ui, int delay, bool floati
                     {
                         auto& show_string = r->Show.ShowStrings[i_show];
                         int x = p.x - show_string.Size * show_string.Text.size() / 4;
-                        int y = p.y - i_frame * 2 + y_pos;
-                        if (!floating)
+                        int y = p.y - frame * 2 + y_pos;
+                        if (!floating_)
                         {
-                            // 调整一下
-                            y = p.y - total_frames + y_pos;
+                            y = p.y - totalFrames_ + y_pos;
                         }
-                        Font::getInstance()->draw(show_string.Text, show_string.Size, x, y, *(Color*)&show_string.Color, 255 - 255 / total_frames * i_frame);
+                        Font::getInstance()->draw(show_string.Text, show_string.Size, x, y, *(Color*)&show_string.Color, 255 - 255 / totalFrames_ * frame);
                         y_pos += show_string.Size + 2;
                     }
                 }
             }
-            // 渐变
-            for (auto& change : animated_changes)
+            for (auto& change : changes_)
             {
-                change.first += change.second / total_frames;
+                change.first += change.second / totalFrames_;
             }
-        };
-        co_await ui.frames(delay, drawNumber);
+        }
+
+        int frame{ };
+
+    private:
+        UiFlow& ui_;
+        BattleScene& scene_;
+        int totalFrames_;
+        bool floating_;
+        const std::vector<std::pair<int&, int>>& changes_;
+    };
+
+    BattleNumbers numbers(ui, *this, total_frames, floating, animated_changes);
+    auto screen = ui.showWithoutInput(numbers);
+    for (int i_frame = 0; i_frame < single_loop_frames && !completed_; ++i_frame)
+    {
+        numbers.frame = i_frame;
+        co_await waitAnimationFrames(ui, delay);
     }
 
     // 渐变不能被整除，所以加回来，再重新算
@@ -1829,7 +1862,7 @@ UiTask<void> BattleScene::clearDead(UiFlow& ui)
         {
             dead_alpha_ = 0;
         }
-        co_await ui.frames(animation_delay_);
+        co_await waitAnimationFrames(ui, animation_delay_);
     }
     dead_alpha_ = 255;
 
@@ -1943,7 +1976,7 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
         show_exp->setText("失敗也有經驗");
     }
     show_exp->setRoles(alive_teammate);
-    co_await ui.choose(show_exp);
+    co_await ui.choose(*show_exp);
 
     //升级，修炼物品
     auto diff = std::make_shared<ShowRoleDifference>();
@@ -1997,7 +2030,7 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
         {
             diff->setTwinRole(&r0, r);
             diff->setText("升級");
-            co_await ui.choose(diff);
+            co_await ui.choose(*diff);
         }
 
         //修炼秘笈
@@ -2014,7 +2047,7 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
             {
                 diff->setTwinRole(&r0, r);
                 diff->setText(std::format("修煉{}成功", item->Name));
-                co_await ui.choose(diff);
+                co_await ui.choose(*diff);
             }
             if (item->MakeItem[0] >= 0 && r->ExpForMakeItem >= item->NeedExpForMakeItem && Event::getInstance()->haveItemBool(item->NeedMaterial))
             {
@@ -2065,7 +2098,7 @@ UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
                                                      {
                                                          Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, { 200, 200, 50, 255 });
                                                      });
-    auto waiting = ui.show(waitThis);
+    auto waiting = ui.show(*waitThis);
     auto inputBlock = waiting.blockInput();
     BattleNetwork::SerializableBattleAction action;
     try
@@ -2255,7 +2288,7 @@ UiTask<int> BattleScene::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.show(view);
-    auto weather = ui.layer(*Weather::getInstance());
+    auto weather = ui.showWithoutInput(*Weather::getInstance());
     UiScopeExit cleanup([&]
                         {
                             //清空全部角色的位置层

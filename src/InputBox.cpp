@@ -86,5 +86,5 @@ UiTask<int> InputBox::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.show(view);
-    co_return co_await presentation.next(view.decisions());
+    co_return co_await presentation.waitFor(view.decisions());
 }

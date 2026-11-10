@@ -16,6 +16,18 @@ class UiFlow;
 template <class Command>
 class BattleInbox;
 
+enum class UiInputOwnership
+{
+    None,
+    Modal
+};
+
+enum class UiPriority
+{
+    Content,
+    System
+};
+
 struct UiPresentationState
 {
     bool live = true;
@@ -27,7 +39,6 @@ struct UiPresentationState
     std::uint64_t generation{ };
     std::uint64_t ingressCutoff{ };
     std::function<void()> cancelWait;
-    std::function<void()> accepted;
     bool active{ };
     bool tickOnly{ };
     bool acquiring{ };
@@ -75,8 +86,7 @@ public:
     UiPresentation& operator=(const UiPresentation&) = delete;
     ~UiPresentation();
 
-    template <class T>
-    [[nodiscard]] UiTask<T> next(UiOutput<T>& output)
+    template <class T> [[nodiscard]] UiTask<T> waitFor(UiOutput<T>& output)
     {
         auto state = state_;
         co_return co_await uiAwaitValue<T>([state, binding = output.binding()](auto pending)
@@ -104,7 +114,7 @@ public:
                     {
                         return false;
                     }
-                    state->accepted();
+                    UiPresentation::decisionAccepted();
                     pending->finish({ }, std::move(value));
                     return true;
                 };
@@ -123,14 +133,12 @@ private:
     friend class UiFlow;
     template <class Command>
     friend class BattleInbox;
-    UiPresentation(UiSession& ui, Widget& view, bool draw, bool input,
-        std::shared_ptr<Widget> owner = { }, bool system = false);
+    UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input);
+    static void decisionAccepted();
     UiSession& ui_;
     Widget* view_{ };
-    std::shared_ptr<Widget> owner_;
-    bool draw_{ };
-    bool input_{ };
-    bool system_{ };
+    UiInputOwnership inputOwnership_;
+    UiPriority priority_;
     bool attached_ = true;
     std::shared_ptr<UiPresentationState> state_ = std::make_shared<UiPresentationState>();
 };
@@ -161,7 +169,6 @@ public:
         std::function<void(std::optional<SDL_Rect>)> textInput = [](auto)
         {
         };
-        std::function<UiTask<int>(UiFlow&, bool)> systemPrompt;
     };
 
     UiSession();
@@ -171,21 +178,10 @@ public:
     UiSession(const UiSession&) = delete;
     UiSession& operator=(const UiSession&) = delete;
 
-    template <class T>
-    T run(UiTask<T> task)
-    {
-        return loop_.run(supervise(std::move(task)));
-    }
+    void run(UiTask<void> application);
+    // 僅限應用程式入口；兩個流程共用執行器，任一結束後取消並等待另一個。
+    void run(UiTask<void> application, UiTask<void> system);
 
-    [[nodiscard]] UiPresentation show(std::shared_ptr<Widget> view);
-    [[nodiscard]] UiPresentation layer(std::shared_ptr<Widget> view);
-    [[nodiscard]] UiPresentation capture(std::shared_ptr<Widget> view);
-    [[nodiscard]] UiPresentation show(Widget& view);
-    [[nodiscard]] UiPresentation layer(Widget& view);
-    [[nodiscard]] UiPresentation capture(Widget& view);
-
-    [[nodiscard]] UiTask<void> frames(int count = 1, std::function<void()> overlay = { });
-    [[nodiscard]] UiTask<void> delay(std::chrono::steady_clock::duration duration);
     void requestShutdown();
 
     void requestClose()
@@ -224,13 +220,6 @@ private:
     UiLoop loop_;
     std::vector<UiPresentation*> presentations_;
 
-    struct Overlay
-    {
-        Widget* owner{ };
-        std::function<void()> draw;
-    };
-
-    std::vector<Overlay> overlays_;
     std::weak_ptr<NavigationScope> gameNavigation_;
 
     struct SystemRequest
@@ -246,14 +235,6 @@ private:
     bool windowInteractive_ = true;
     void updateTextInput();
 
-    struct ServiceCompletion
-    {
-        bool done{ };
-        bool stopping{ };
-        std::exception_ptr error;
-        UiOutput<bool> closed;
-    };
-
     void attach(UiPresentation& presentation);
     void detach(UiPresentation& presentation);
     void renderFrame();
@@ -264,75 +245,5 @@ private:
     UiTask<int> showSystemExit(UiFlow& ui, bool inGame);
     void inputTransition();
 
-    template <class T>
-    UiTask<T> supervise(UiTask<T> task)
-    {
-        const auto executor = co_await asio::this_coro::executor;
-        asio::cancellation_signal serviceCancellation;
-        auto service = std::make_shared<ServiceCompletion>();
-        asio::co_spawn(executor, serveSystemRequests(),
-            asio::bind_cancellation_slot(serviceCancellation.slot(),
-                [this, service](std::exception_ptr error)
-                {
-                    if (!service->stopping)
-                    {
-                        service->error = error;
-                    }
-                    service->done = true;
-                    service->closed.publish(true);
-                    if (!service->stopping)
-                    {
-                        if (!service->error)
-                        {
-                            service->error = std::make_exception_ptr(std::logic_error("System service exited"));
-                        }
-                        requestShutdown();
-                    }
-                }));
-        std::exception_ptr error;
-        std::optional<std::conditional_t<std::is_void_v<T>, bool, T>> result;
-        try
-        {
-            if constexpr (std::is_void_v<T>)
-            {
-                co_await std::move(task);
-                result = true;
-            }
-            else
-            {
-                result = co_await std::move(task);
-            }
-        } catch (...)
-        {
-            error = std::current_exception();
-        }
-        service->stopping = true;
-        serviceCancellation.emit(asio::cancellation_type::all);
-        co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
-        if (!service->done)
-        {
-            co_await uiAwaitOutput(service->closed);
-        }
-        if (service->error)
-        {
-            std::rethrow_exception(service->error);
-        }
-        if (error)
-        {
-            try
-            {
-                std::rethrow_exception(error);
-            } catch (const asio::system_error& failure)
-            {
-                if (!shutdown_ || failure.code() != asio::error::operation_aborted)
-                {
-                    throw;
-                }
-            }
-        }
-        if constexpr (!std::is_void_v<T>)
-        {
-            co_return result ? std::move(*result) : T{ };
-        }
-    }
+    UiTask<void> supervise(UiTask<void> application, UiTask<void> system);
 };

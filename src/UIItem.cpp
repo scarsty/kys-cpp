@@ -649,7 +649,7 @@ UiTask<void> UIItem::handleAction(UiFlow& ui, UiCommand action)
                     role->useItem(view.current_item_);
                     auto df = std::make_shared<ShowRoleDifference>(&r, role);
                     df->setText(std::format("{}服用{}", role->Name, view.current_item_->Name));
-                    co_await ui.choose(df);
+                    co_await ui.choose(*df);
                     Event::getInstance()->addItemWithoutHint(view.current_item_->ID, -1);
                 }
             }
@@ -695,7 +695,7 @@ UiTask<int> UIItem::run(UiFlow& ui)
     auto presentation = ui.show(view);
     while (!view.isComplete())
     {
-        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
     }
     co_return view.getResult();
 }

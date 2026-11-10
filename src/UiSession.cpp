@@ -2,7 +2,10 @@
 #include "UiFlow.h"
 #include "Widget.h"
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <asio/deferred.hpp>
+#include <asio/experimental/parallel_group.hpp>
 
 UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration interval) : driver_(std::move(driver)), loop_([this]
                                                                                                                       {
@@ -16,28 +19,69 @@ UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration interval
 {
 }
 
+void UiSession::run(UiTask<void> application, UiTask<void> system)
+{
+    loop_.run(supervise(std::move(application), std::move(system)));
+}
+
+UiTask<void> UiSession::supervise(UiTask<void> application, UiTask<void> system)
+{
+    const auto executor = co_await asio::this_coro::executor;
+    // 任一流程結束便取消另一個；群組等待兩者完成解構後才恢復此協程。
+    const auto [order, systemError, applicationError]
+        = co_await asio::experimental::make_parallel_group(
+              asio::co_spawn(executor, std::move(system), asio::deferred),
+              asio::co_spawn(executor, std::move(application), asio::deferred))
+              .async_wait(asio::experimental::wait_for_one(), asio::use_awaitable);
+
+    const std::array errors{ systemError, applicationError };
+    for (const auto index : order)
+    {
+        if (!errors[index])
+        {
+            continue;
+        }
+        try
+        {
+            std::rethrow_exception(errors[index]);
+        } catch (const asio::system_error& error)
+        {
+            const bool expectedCancellation
+                = error.code() == asio::error::operation_aborted && (shutdown_ || index != order.front());
+            if (!expectedCancellation)
+            {
+                throw;
+            }
+        }
+    }
+    if (order.front() == 0 && !shutdown_)
+    {
+        throw std::logic_error("System service exited");
+    }
+}
+
 UiSession::~UiSession()
 {
     assert(presentations_.empty());
 }
 
-UiPresentation::UiPresentation(UiSession& ui, Widget& view, bool draw, bool input, std::shared_ptr<Widget> owner, bool system) : ui_(ui), view_(&view), owner_(std::move(owner)), draw_(draw), input_(input), system_(system)
+UiPresentation::UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input) :
+    ui_(flow.session_), view_(&view), inputOwnership_(input), priority_(flow.priority_)
 {
-    state_->accepted = []
-    {
-        ++Widget::ownership_epoch_;
-    };
     ui_.attach(*this);
 }
 
-UiPresentation::UiPresentation(UiPresentation&& other) noexcept
-    : ui_(other.ui_),
-      view_(other.view_),
-      owner_(std::move(other.owner_)),
-      draw_(other.draw_),
-      input_(other.input_),
-      system_(other.system_),
-      state_(std::move(other.state_))
+void UiPresentation::decisionAccepted()
+{
+    ++Widget::ownership_epoch_;
+}
+
+UiPresentation::UiPresentation(UiPresentation&& other) noexcept :
+    ui_(other.ui_),
+    view_(other.view_),
+    inputOwnership_(other.inputOwnership_),
+    priority_(other.priority_),
+    state_(std::move(other.state_))
 {
     const auto found = std::ranges::find(ui_.presentations_, &other);
     assert(found != ui_.presentations_.end());
@@ -53,44 +97,18 @@ UiPresentation::~UiPresentation()
     }
 }
 
-UiPresentation UiSession::show(std::shared_ptr<Widget> view)
-{
-    return { *this, *view, true, true, view };
-}
-UiPresentation UiSession::layer(std::shared_ptr<Widget> view)
-{
-    return { *this, *view, true, false, view };
-}
-UiPresentation UiSession::capture(std::shared_ptr<Widget> view)
-{
-    return { *this, *view, false, true, view };
-}
-
-UiPresentation UiSession::show(Widget& view)
-{
-    return { *this, view, true, true };
-}
-UiPresentation UiSession::layer(Widget& view)
-{
-    return { *this, view, true, false };
-}
-UiPresentation UiSession::capture(Widget& view)
-{
-    return { *this, view, false, true };
-}
-
 Widget* UiSession::inputOwner() const
 {
     for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
     {
-        if ((*it)->input_ && (*it)->system_)
+        if ((*it)->inputOwnership_ == UiInputOwnership::Modal && (*it)->priority_ == UiPriority::System)
         {
             return (*it)->view_;
         }
     }
     for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
     {
-        if ((*it)->input_)
+        if ((*it)->inputOwnership_ == UiInputOwnership::Modal)
         {
             return (*it)->view_;
         }
@@ -129,17 +147,14 @@ void UiSession::inputTransition()
 
 void UiSession::attach(UiPresentation& presentation)
 {
-    if (presentation.draw_)
-    {
-        assert(!presentation.view_->parent());
-    }
-    if (presentation.input_)
+    assert(!presentation.view_->parent());
+    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
     {
         presentation.view_->resetInteraction();
     }
     presentation.view_->visible_ = true;
     presentations_.push_back(&presentation);
-    if (presentation.input_)
+    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
     {
         inputTransition();
     }
@@ -156,11 +171,11 @@ void UiSession::detach(UiPresentation& presentation)
     const auto found = std::ranges::find(presentations_, &presentation);
     assert(found != presentations_.end());
     presentations_.erase(found);
-    if (presentation.input_)
+    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
     {
         inputTransition();
     }
-    if (presentation.input_)
+    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
     {
         if (auto* owner = inputOwner())
         {
@@ -175,7 +190,8 @@ void UiSession::renderFrame()
     auto* input = inputOwner();
     for (auto* screen : presentations_)
     {
-        if (windowInteractive_ && screen->view_ == input && screen->input_ && screen->state_->armed && !screen->state_->blocks)
+        if (windowInteractive_ && screen->view_ == input && screen->inputOwnership_ == UiInputOwnership::Modal
+            && screen->state_->armed && !screen->state_->blocks)
         {
             const auto revision = input->interactionRevision();
             input->tickInputState();
@@ -192,11 +208,11 @@ void UiSession::renderFrame()
         }
     }
     std::vector<UiPresentation*> drawing;
-    for (const bool system : { false, true })
+    for (const auto priority : { UiPriority::Content, UiPriority::System })
     {
         for (auto* screen : presentations_)
         {
-            if (screen->draw_ && screen->system_ == system)
+            if (screen->priority_ == priority)
             {
                 const auto previous = std::ranges::find(drawing, screen->view_, &UiPresentation::view_);
                 if (previous != drawing.end())
@@ -217,30 +233,20 @@ void UiSession::renderFrame()
             begin = index;
         }
     }
-    for (const bool system : { false, true })
+    for (const auto priority : { UiPriority::Content, UiPriority::System })
     {
         for (std::size_t index = begin; index < drawing.size(); ++index)
         {
-            if (drawing[index]->system_ == system)
+            if (drawing[index]->priority_ == priority)
             {
                 drawing[index]->view_->drawSelfChilds(driver_.drawScrim);
             }
         }
         for (std::size_t index = begin; index < drawing.size(); ++index)
         {
-            if (drawing[index]->system_ == system)
+            if (drawing[index]->priority_ == priority)
             {
                 drawing[index]->view_->drawTopmostOverlay();
-            }
-        }
-        for (const auto& overlay : overlays_)
-        {
-            if (overlay.owner == input && std::ranges::any_of(presentations_, [&](const auto* screen)
-                                                              {
-                                                                  return screen->view_ == input && screen->system_ == system;
-                                                              }))
-            {
-                overlay.draw();
             }
         }
     }
@@ -250,7 +256,7 @@ void UiSession::renderFrame()
     for (auto* screen : presentations_)
     {
         screen->state_->presented = true;
-        screen->state_->active = screen->input_ && screen->view_ == input;
+        screen->state_->active = screen->inputOwnership_ == UiInputOwnership::Modal && screen->view_ == input;
         if (screen->state_->frameWait)
         {
             frameWaits.push_back(screen->state_->frameWait);
@@ -282,7 +288,7 @@ void UiSession::dispatchInput()
     UiPresentation* current{ };
     for (auto* presentation : presentations_)
     {
-        if (presentation->input_ && presentation->view_ == owner)
+        if (presentation->inputOwnership_ == UiInputOwnership::Modal && presentation->view_ == owner)
         {
             current = presentation;
         }
@@ -322,28 +328,6 @@ void UiSession::dispatchInput()
     }
 }
 
-UiTask<void> UiSession::frames(int count, std::function<void()> overlay)
-{
-    const auto overlayCount = overlays_.size();
-    if (overlay)
-    {
-        overlays_.push_back({ inputOwner(), std::move(overlay) });
-    }
-    UiScopeExit cleanup([&]
-                        {
-                            overlays_.resize(overlayCount);
-                        });
-    for (int i = 0; i < count; ++i)
-    {
-        co_await loop_.nextFrame();
-    }
-}
-
-UiTask<void> UiSession::delay(std::chrono::steady_clock::duration duration)
-{
-    co_await loop_.delay(duration);
-}
-
 void UiSession::requestShutdown()
 {
     shutdown_ = true;
@@ -354,38 +338,14 @@ void UiSession::requestShutdown()
     loop_.cancel();
 }
 
-UiTask<void> UiSession::serveSystemRequests()
-{
-    UiFlow system(*this);
-    system.system_ = true;
-    for (;;)
-    {
-        const auto request = co_await uiAwaitOutput(systemRequests_);
-        assert(driver_.systemPrompt);
-        const int choice = co_await driver_.systemPrompt(system, !request.game.expired());
-        if (choice == 1)
-        {
-            requestShutdown();
-        }
-        else if (choice == 2)
-        {
-            if (auto scope = request.game.lock())
-            {
-                scope->returnToTitle = true;
-                scope->cancellation.emit(asio::cancellation_type::all);
-            }
-        }
-    }
-}
-
 void UiSession::updateTextInput()
 {
     Widget* target{ };
     const auto* owner = inputOwner();
     for (const auto* screen : presentations_)
     {
-        if (screen->view_ == owner && screen->input_ && windowInteractive_ && !screen->state_->blocks
-            && screen->state_->armed)
+        if (screen->view_ == owner && screen->inputOwnership_ == UiInputOwnership::Modal && windowInteractive_
+            && !screen->state_->blocks && screen->state_->armed)
         {
             target = screen->view_->textInputTarget();
         }

@@ -590,7 +590,7 @@ UiTask<int> BattleEquipItemMenu::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.show(view);
-    co_return co_await presentation.next(view.decisions());
+    co_return co_await presentation.waitFor(view.decisions());
 }
 
 UiTask<int> BattleItemMenu::run(UiFlow& ui)
@@ -625,7 +625,7 @@ UiTask<int> BattleMagicMenu::run(UiFlow& ui)
     //    return;
     //}
     view.forceActiveChild();
-    co_return co_await presentation.next(view.decisions());
+    co_return co_await presentation.waitFor(view.decisions());
 }
 
 UiTask<int> BattleActionMenu::run(UiFlow& ui)

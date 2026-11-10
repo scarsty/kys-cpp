@@ -202,7 +202,7 @@ UiTask<int> UISave::run(UiFlow& ui)
     }
     while (!view.isComplete())
     {
-        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
     }
     co_return view.getResult();
 }

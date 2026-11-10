@@ -14,7 +14,9 @@ Status: implemented. This is the contract used by the current runtime; practical
 
 The visual tree has no execution parent, run root, coroutine queue or generic completion result. Some concrete legacy controllers remain member `run(UiFlow&)` functions; their local completion state does not participate in tree traversal or runtime scheduling. Simple decision views expose `UiOutput<Decision>` and are awaited directly with `ui.choose(view)`.
 
-`show`, `layer` and `capture` return move-only presentation guards. A borrowed view outlives its guard. Shared ownership overloads retain existing shared views without defining execution ancestry. Each visual child has one parent, and drawing roots cannot also be visual children. Capturing an already drawn view does not draw it twice.
+`UiFlow::show(view)` registers drawing and modal input ownership for the lifetime of its move-only presentation handle. `showWithoutInput(view)` registers drawing without taking input ownership. Both return immediately. The interfaces accept references only; the caller owns each view and keeps it alive through its presentation and any task that uses it. Declare stack views before their presentation handles, and pass existing smart-pointer-owned views as `*view`. Presentations never own views. Each visual child has one parent, and drawing roots cannot also be visual children.
+
+`screen.waitFor(output)` awaits one typed output while keeping the screen mounted. `choose(view)` combines `show(view)` with one wait for `view.decisions()`, then releases the presentation. Position and role setup remain ordinary synchronous calls. Concrete `run(UiFlow&)` functions compose interactions rather than define another runtime operation. Normal screen code receives `UiFlow`; `UiSession` is constructed at application startup and `UiLoop` stays inside the runtime.
 
 ## Dispatch and readiness
 
@@ -30,7 +32,7 @@ Input-state ticks support held controls without fabricated frame events. Busy, c
 
 ## Time and battle
 
-`nextFrame()` and `frames()` await presentation, while `delay()` awaits a timer. Neither operation pumps input. Loading mounts an input-blocked progress view, awaits first presentation, executes bounded work batches between frames, and presents the ready state before accepting a decision.
+`nextFrame()` awaits the next frame presentation, while `delay()` awaits a timer. Neither operation pumps input, and neither is needed to keep drawing while awaiting a screen decision. Animation code owns any repeated frame waits and temporary visual objects; timing operations do not install drawing callbacks. Loading mounts an input-blocked progress view, awaits first presentation, executes bounded work batches between frames, and presents the ready state before accepting a decision.
 
 `BattleInbox<T>` arbitrates the active command source and frame ticks without detached competing tasks. It carries an ownership/layout generation and retries stale ticks. The controller advances the synchronous deterministic battle core and projects its state into the view.
 
@@ -38,7 +40,7 @@ The live battle log becomes the battle controller's active command source. An un
 
 ## Structured cancellation
 
-The application supervises one system-request coroutine and joins it during teardown. System presentations form a priority band above all content, including content mounted after a prompt opens.
+The application entry is `UiTask<void>`; child workflows retain typed results. `session.run(application)` composes it with the named system-request coroutine, which directly awaits the exit dialog. The platform driver contains only synchronous operations. The underlying `run(application, system)` coordinates two tasks on the same executor with Asio's parallel group: the first completion cancels its sibling, and both finish cleanup before the group returns. Real failures propagate in completion order; cancellation caused by the sibling or requested shutdown is expected. The system task must remain alive until cancellation or shutdown. There is no separate shared completion record or completion notification output. Presentations always draw and use the named `UiInputOwnership::None` or `Modal` policy. Flows carry `UiPriority::Content` by default; the system service constructs its flow with `System` priority. Every presentation created through that flow inherits its priority, including child dialogs and drawing-only decorations. System presentations remain above all content, including content mounted after a prompt opens.
 
 `gameFlow(context)` creates an explicit game context; `gameUi.runGame(world.run(gameUi))` owns the supplied task and navigation scope until child cleanup completes. Return-to-title cancels only that scope and returns `GameExit::ReturnToTitle`. Shutdown propagates to the application boundary. An unrelated exception is not converted into a navigation result. Presentations, pending waits, text-input ownership, Lua threads and scoped overlays unwind before control returns to the owner.
 

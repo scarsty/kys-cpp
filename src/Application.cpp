@@ -60,9 +60,9 @@ int Application::run()
     engine->createAssistTexture("scene", 1280, 720);
 
     auto s = std::make_shared<TitleScene>();    //开始界面
-    UiSession ui;
-    UiFlow flow(ui);
-    ui.run(s->run(flow));
+    UiSession session;
+    UiFlow ui(session);
+    session.run(s->run(ui));
 
     return 0;
 }

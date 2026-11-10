@@ -11,7 +11,9 @@
 - `UiFlow` 是明確傳入的流程上下文；它使用同一個 session，並保留遊戲與地點的導航範圍。
 - 控制器協程管理畫面生命週期、等待選擇、執行遊戲操作及組合子流程。部分具體控制器保留為畫面類別的 `run(UiFlow&)`；它們不啟動事件迴圈。
 
-視覺子項只能有一個父項。`show(view)` 同時呈現並取得模態輸入，`layer(view)` 只呈現，`capture(view)` 只取得輸入。三者回傳可移動的 RAII `UiPresentation`。借用的 view 必須比 guard 活得久；既有共用畫面也可使用 `shared_ptr` overload。
+視覺子項只能有一個父項。`show(view)` 在區域 handle 存活期間呈現畫面並取得模態輸入；`showWithoutInput(view)` 只呈現，不接管輸入。兩者立即回傳可移動的 RAII `UiPresentation`，不等待使用者操作。介面只接受 view 參考；呼叫端持有畫面，且畫面必須比 handle 及使用它的協程活得久。堆疊畫面先宣告，再宣告呈現 handle；既有 `shared_ptr` 擁有者以 `*view` 傳入。
+
+`screen.waitFor(output)` 等待該畫面的一個具型別輸出，取得結果後畫面仍保留。`choose(view)` 是建立 `show(view)`、等待一次 `view.decisions()`，再離開呈現作用域的便利函數。位置、角色等資料在呼叫前以一般同步程式碼設定。應用程式入口使用 `UiTask<void>`；子流程仍可回傳具型別的結果。`session.run(application)` 搭配內建系統請求流程，底層 `run(application, system)` 直接組合兩個 task。任一流程結束便取消另一個，兩者完成清理後才返回；預期的取消不掩蓋真正的例外。只有應用程式入口建立 `UiSession`；一般畫面使用傳入的 `UiFlow`，不直接存取 `UiLoop`。
 
 ```cpp
 UiTask<int> pickPiece(UiFlow& ui, PiecePicker& view)
@@ -26,7 +28,7 @@ UiTask<void> prepare(UiFlow& ui, ChessGameSession& game)
     auto screen = ui.show(view);
     for (;;)
     {
-        const auto command = co_await screen.next(view.commands());
+        const auto command = co_await screen.waitFor(view.commands());
         if (std::holds_alternative<PreparationClose>(command)) co_return;
         co_await applyPreparationCommand(ui, game, view, command);
         view.refresh();
@@ -42,17 +44,17 @@ UiTask<void> prepare(UiFlow& ui, ChessGameSession& game)
 
 同步載入使用 `auto loading = co_await ScenePreloader::showLoading(ui, message)`，接著直接執行資料操作；區域物件離開作用域便關閉提示。逐批資源載入仍以 `LoadQueue` 的同步進度提供器推進，每一批之間讓出執行器。傳統戰鬥的行動協程依序套用數據、提交網路行動、等待動畫，動畫資料保留在協程的區域變數。
 
-保留的 `std::function` 用於同步繪圖、局部控制項操作、唯讀資料提供器、載入批次及執行器／平台橋接。這些函數不接收後續業務流程；控制項只更新局部狀態或發布具型別的命令。`UiSession::Driver::systemPrompt` 是可替換的平台提示邊界，正式驅動器使用內建提示，記憶體驅動器提供測試介面。
+保留的 `std::function` 用於同步繪圖、局部控制項操作、唯讀資料提供器、載入批次及執行器／平台橋接。這些函數不接收後續業務流程；控制項只更新局部狀態或發布具型別的命令。`UiSession::Driver` 只保留同步平台操作。系統請求協程直接等待具名的退出提示協程，不透過流程 callback 注入。
 
 ## 輸入與等待
 
 控制項以 `UiOutput<T>::publish(value)` 同步提交資料。綁定接受第一個值後立刻關閉輸入閘門，continuation 一律 post 回執行器，不能在指標或鍵盤 callback 中重入控制器。未綁定及忙碌期間的輸出會被忽略，沒有稍後重播的佇列。
 
-每次 `screen.next(output)` 都在新模型完成 layout、呈現一幀並跨過平台輸入取得邊界後重新開放。舊時間戳、仍按住的啟動按鍵與舊觸控不能啟動下一個操作。系統提示永遠高於一般內容；忙碌、被覆蓋與失焦的畫面不取得控制項重複輸入。
+每次 `screen.waitFor(output)` 都在新模型完成 layout、呈現一幀並跨過平台輸入取得邊界後重新開放。舊時間戳、仍按住的啟動按鍵與舊觸控不能啟動下一個操作。呈現一律繪製，`show` 與 `showWithoutInput` 分別使用 `UiInputOwnership::Modal` 與 `None`。一般流程使用 `UiPriority::Content`；系統服務在建立流程時指定 `System`，該流程的子對話框及無輸入裝飾自動繼承優先權。系統呈現永遠高於之後新增的一般內容；忙碌、被覆蓋與失焦的畫面不取得控制項重複輸入。
 
 Confirm／Cancel 沿焦點路徑或指標目標向上傳遞，已處理的啟動不再交給祖先。視覺樹修改立即可見；移除的子項保留到最外層同步 callback 返回後才銷毀。遍歷使用子項快照，樹或輸入擁有權改變後停止舊路徑。
 
-`nextFrame()`／`frames()` 等待已呈現的幀；`delay()` 等待計時器。它們不讀取或清空 SDL 事件。載入流程先持有 `screen.blockInput()`，等待首次呈現，逐批工作並等待下一幀，最後將就緒狀態呈現一幀才開放操作。
+`nextFrame()` 等待下一幀完成呈現；`delay()` 等待計時器。它們不讀取或清空 SDL 事件；等待畫面輸出時也不需要靠它們維持繪製。需要多幀的動畫由自己的迴圈等待 `nextFrame()`，臨時的數字及淡入淡出由動畫持有的視覺物件繪製，計時介面不接受繪圖 callback。載入流程先持有 `screen.blockInput()`，等待首次呈現，逐批工作並等待下一幀，最後將就緒狀態呈現一幀才開放操作。
 
 `BattleInbox<T>` 在目前畫面的命令與模擬節拍之間提供單一等待點。同步戰鬥核心由控制器推進；日誌開啟時仍可更新，暫停時保留 Resume／Close，結束後可繼續閱讀。原生日誌與更新日誌共用捲動狀態與可拖曳的捲軸。
 

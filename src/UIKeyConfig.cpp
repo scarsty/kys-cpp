@@ -84,7 +84,8 @@ UiTask<void> UIKeyConfig::handleAction(UiFlow& ui, UiCommand action)
             int x, y;
             view.childs_[view.result_]->getPosition(x, y);
             button->setText("按下一個鍵");
-            int r = co_await ui.chooseAt(button, x + 20, y + 20);
+            button->setPosition(x + 20, y + 20);
+            int r = co_await ui.choose(*button);
 
             auto b = (Button*)view.childs_[view.result_].get();
             b->setText(b->getText().substr(0, 3) + view.keyToString(r));
@@ -142,7 +143,7 @@ UiTask<int> UIKeyConfig::run(UiFlow& ui)
     auto presentation = ui.show(view);
     while (!view.isComplete())
     {
-        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
     }
     co_return view.getResult();
 }

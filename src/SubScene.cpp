@@ -748,7 +748,7 @@ UiTask<int> SubScene::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.show(view);
-    auto weather = ui.layer(*Weather::getInstance());
+    auto weather = ui.showWithoutInput(*Weather::getInstance());
     UiFlow::LocationScope location(ui, view);
     UiScopeExit cleanup([&]
                         {
@@ -822,7 +822,7 @@ UiTask<int> SubScene::run(UiFlow& ui)
                                  });
     while (!view.isComplete())
     {
-        const auto event = co_await inbox.next(presentation, view.commands());
+        const auto event = co_await inbox.waitFor(presentation, view.commands());
         if (const auto* command = std::get_if<UiCommand>(&event))
         {
             co_await view.handleAction(ui, *command);

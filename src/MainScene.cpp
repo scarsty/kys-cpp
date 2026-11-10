@@ -420,7 +420,7 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
             {
                 UISave::autoSave(ui);
                 //这里看起来要主动多画一帧，待修
-                co_await ui.frames();
+                co_await ui.nextFrame();
                 auto sub_map = std::make_shared<SubScene>(i);
                 sub_map->setManViewPosition(s->EntranceX, s->EntranceY);
                 co_await sub_map->run(ui);
@@ -634,7 +634,7 @@ UiTask<int> MainScene::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.show(view);
-    auto weather = ui.layer(*Weather::getInstance());
+    auto weather = ui.showWithoutInput(*Weather::getInstance());
 
     view.calViewRegion();
     //if (force_submap_ >= 0)
@@ -649,7 +649,7 @@ UiTask<int> MainScene::run(UiFlow& ui)
                                  });
     while (!view.isComplete())
     {
-        const auto event = co_await inbox.next(presentation, view.commands());
+        const auto event = co_await inbox.waitFor(presentation, view.commands());
         if (const auto* command = std::get_if<UiCommand>(&event))
         {
             co_await view.handleAction(ui, *command);

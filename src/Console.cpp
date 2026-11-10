@@ -159,7 +159,7 @@ UiTask<void> Console::run(UiFlow& ui)
     {
         auto input = std::make_shared<InputBox>("神秘代碼：", 30);
         input->setInputPosition(350, 300);
-        const int inputResult = co_await ui.choose(input);
+        const int inputResult = co_await ui.choose(*input);
         if (inputResult >= 0)
         {
             code = input->getText();

@@ -148,13 +148,6 @@ int rightAlignTextX(const std::string& text, int textSize, int rightMargin, int 
     return uiWidth - rightMargin - textSize * Font::getTextDrawSize(text) / 2;
 }
 
-std::shared_ptr<DrawableOnCall> makeModalBackdrop()
-{
-    return std::make_shared<DrawableOnCall>([](DrawableOnCall*) {
-        Engine::getInstance()->fillColor({0, 0, 0, 255}, 0, 0, -1, -1);
-    });
-}
-
 ChangelogData loadChangelogData()
 {
     ChangelogData data;
@@ -240,19 +233,14 @@ ChangelogData loadChangelogData()
     return data;
 }
 
-template <class View>
-[[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, const std::shared_ptr<View>& node, const std::shared_ptr<TextBox>& label = nullptr,
-                                       const std::vector<std::shared_ptr<Widget>>& overlays = { })
+template <class View> [[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, View& node)
 {
-    auto bg = makeModalBackdrop();
-    auto backdrop = ui.layer(bg);
-    std::vector<std::unique_ptr<UiPresentation>> decorations;
-    if (label)
-    {
-        decorations.push_back(std::make_unique<UiPresentation>(ui.layer(label)));
-    }
-    for (const auto& overlay : overlays)
-        decorations.push_back(std::make_unique<UiPresentation>(ui.layer(overlay)));
+    DrawableOnCall background(
+        [](DrawableOnCall*)
+        {
+            Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
+        });
+    auto backdrop = ui.showWithoutInput(background);
     int result{ };
     if constexpr (std::is_same_v<View, KysChess::ChessSelectionScreen>)
     {
@@ -264,7 +252,7 @@ template <class View>
     }
     else
     {
-        result = co_await node->run(ui);
+        result = co_await node.run(ui);
     }
     co_return result;
 }
@@ -548,7 +536,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
         KysChess::ChessTalentId talent{ };
         for (;;)
         {
-            const int diff = co_await runModalNode(ui, diffMenu);
+            const int diff = co_await runModalNode(ui, *diffMenu);
             if (diff < 0)
             {
                 co_return;
@@ -584,7 +572,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
             talentMenu->setActionLabel("開始棋局");
             talentMenu->setTalentMode();
             talentMenu->setSelectedItem(static_cast<int>(std::ranges::find(balance.availableTalents, talent) - balance.availableTalents.begin()));
-            const int selected = co_await runModalNode(ui, talentMenu);
+            const int selected = co_await runModalNode(ui, *talentMenu);
             if (selected < 0)
             {
                 continue;
@@ -617,7 +605,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     }
     if (r == 1)
     {
-        if (co_await runModalNode(ui, view.menu_load_) >= 0)
+        if (co_await runModalNode(ui, *view.menu_load_) >= 0)
         {
             //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
             //Script::getInstance()->runScript(ui, GameUtil::PATH()+"script/0.lua");
@@ -641,7 +629,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     }
 }
 
-UiTask<int> TitleScene::run(UiFlow& ui)
+UiTask<void> TitleScene::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.show(view);
@@ -680,8 +668,7 @@ UiTask<int> TitleScene::run(UiFlow& ui)
 #endif
     for (;;)
     {
-        const int choice = co_await ui.choose(view.menu_);
+        const int choice = co_await ui.choose(*view.menu_);
         co_await view.act(ui, choice);
     }
-    co_return 0;
 }

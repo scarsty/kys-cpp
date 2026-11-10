@@ -295,7 +295,7 @@ UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
     confirm->setFontSize(fontSize_);
     confirm->setHaveBox(true);
     confirm->arrange(150, 350, 150, 0);
-    if (co_await ui.choose(confirm) == 0)
+    if (co_await ui.choose(*confirm) == 0)
     {
         co_return true;
     }
@@ -447,7 +447,7 @@ UiTask<int> SuperMenuText::run(UiFlow& ui)
     auto presentation = ui.show(view);
     while (!view.isComplete())
     {
-        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
     }
     co_return view.getResult();
 }

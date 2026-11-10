@@ -265,14 +265,18 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId)
         {
             loads.advance();
         } while (!loads.complete() && std::chrono::steady_clock::now() < deadline);
-        co_await ui.frames();
+        co_await ui.nextFrame();
     }
 }
 
-Loading::Loading(UiFlow& ui, std::string message) : presentation_(ui.show(std::make_shared<PreloadPrompt>(std::move(message)))),
+Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::make_unique<PreloadPrompt>(std::move(message))),
+                                                    presentation_(ui.show(*prompt_)),
                                                     inputBlock_(presentation_.blockInput())
 {
 }
+
+Loading::Loading(Loading&&) noexcept = default;
+Loading::~Loading() = default;
 
 UiTask<Loading> showLoading(UiFlow& ui, std::string message)
 {

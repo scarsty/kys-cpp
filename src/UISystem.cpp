@@ -54,7 +54,8 @@ UiTask<int> UISystem::askExit(UiFlow& ui, int mode)
             menu->getChild(2)->setVisible(false);
         }
         menu->arrange(0, 0, 0, 40);
-        int r = co_await ui.chooseAt(menu, x, y);
+        menu->setPosition(x, y);
+        int r = co_await ui.choose(*menu);
         if (r == 1)
         {
             ui.requestShutdown();
@@ -88,7 +89,8 @@ UiTask<void> UISystem::handleAction(UiFlow& ui, UiCommand action)
             auto ui_load = std::make_shared<UISave>();
             ui_load->setMode(0);
             ui_load->setFontSize(22);
-            view.result_ = co_await ui.chooseAt(ui_load, x, 100);
+            ui_load->setPosition(x, 100);
+            view.result_ = co_await ui.choose(*ui_load);
         }
         else if (action.value == 1)
         {
@@ -96,7 +98,8 @@ UiTask<void> UISystem::handleAction(UiFlow& ui, UiCommand action)
             auto ui_save = std::make_shared<UISave>();
             ui_save->setMode(1);
             ui_save->setFontSize(22);
-            view.result_ = co_await ui.chooseAt(ui_save, x, 100);
+            ui_save->setPosition(x, 100);
+            view.result_ = co_await ui.choose(*ui_save);
         }
         else if (action.value == 2)
         {
@@ -118,7 +121,8 @@ UiTask<void> UISystem::handleAction(UiFlow& ui, UiCommand action)
                 menu->getChild(2)->setVisible(false);
             }
             menu->arrange(0, 0, 0, 40);
-            view.result_ = co_await ui.chooseAt(menu, x, 100);
+            menu->setPosition(x, 100);
+            view.result_ = co_await ui.choose(*menu);
             if (view.result_ >= 0)
             {
                 GameUtil::getInstance()->setKey("game", "battle_mode", std::to_string(view.result_));
@@ -126,7 +130,8 @@ UiTask<void> UISystem::handleAction(UiFlow& ui, UiCommand action)
                 mode = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
                 text->setText("戰鬥模式已設置為：" + modes[mode]);
                 text->setFontSize(24);
-                co_await ui.chooseAt(text, x, 100);
+                text->setPosition(x, 100);
+                co_await ui.choose(*text);
             }
         }
         else if (action.value == view.title_->getChildCount() - 1)
@@ -147,7 +152,7 @@ UiTask<int> UISystem::run(UiFlow& ui)
     auto presentation = ui.show(view);
     while (!view.isComplete())
     {
-        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
     }
     co_return view.getResult();
 }

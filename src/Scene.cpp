@@ -5,6 +5,42 @@
 #include <map>
 #include <queue>
 
+namespace
+{
+class SceneFade : public Widget
+{
+public:
+    SceneFade(UiFlow& ui, Scene& scene) : ui_(ui), scene_(scene)
+    {
+    }
+
+    void drawTopmostOverlay() override
+    {
+        if (ui_.ownsInput(scene_))
+        {
+            Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
+        }
+    }
+
+    uint8_t alpha{ };
+
+private:
+    UiFlow& ui_;
+    Scene& scene_;
+};
+
+UiTask<void> fadeScene(UiFlow& ui, Scene& scene, const bool& completed, bool darkening)
+{
+    SceneFade fade(ui, scene);
+    auto screen = ui.showWithoutInput(fade);
+    for (int frame = 0; frame <= 10 && !completed; ++frame)
+    {
+        fade.alpha = static_cast<uint8_t>((darkening ? frame : 10 - frame) * 25);
+        co_await ui.nextFrame();
+    }
+}
+}    //namespace
+
 Scene::Scene()
 {
 }
@@ -287,36 +323,12 @@ void Scene::FindWay(int Mx, int My, int Fx, int Fy)
 
 UiTask<void> Scene::lightScene(UiFlow& ui)
 {
-    for (int i = 10; i >= 0; i--)
-    {
-        if (completed_)
-        {
-            break;
-        }
-        auto fill = [&]() -> void
-        {
-            uint8_t alpha = GameUtil::limit(i * 25, 0, 255);
-            Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
-        };
-        co_await ui.frames(1, fill);
-    }
+    return fadeScene(ui, *this, completed_, false);
 }
 
 UiTask<void> Scene::darkScene(UiFlow& ui)
 {
-    for (int i = 0; i <= 10; i++)
-    {
-        if (completed_)
-        {
-            break;
-        }
-        auto fill = [&]() -> void
-        {
-            uint8_t alpha = GameUtil::limit(i * 25, 0, 255);
-            Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
-        };
-        co_await ui.frames(1, fill);
-    }
+    return fadeScene(ui, *this, completed_, true);
 }
 
 bool Scene::isOutLine(int x, int y)

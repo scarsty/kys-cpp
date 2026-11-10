@@ -224,5 +224,5 @@ UiTask<int> TeamMenu::run(UiFlow& ui)
     {
         h->setVisible(h->getRole());
     }
-    co_return co_await presentation.next(view.decisions());
+    co_return co_await presentation.waitFor(view.decisions());
 }

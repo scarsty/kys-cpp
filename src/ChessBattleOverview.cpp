@@ -538,7 +538,7 @@ UiTask<int> BattleOverview::run(UiFlow& ui)
     }
     for (;;)
     {
-        const auto command = co_await screen.next(commands_);
+        const auto command = co_await screen.waitFor(commands_);
         if (command.side < 0)
         {
             co_return 0;

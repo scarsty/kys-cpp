@@ -22,9 +22,4 @@ private:
 };
 
 UiTask<int> runChessSelection(UiFlow& ui, ChessSelectionScreen& view);
-
-inline UiTask<int> runChessSelection(UiFlow& ui, std::shared_ptr<ChessSelectionScreen> view)
-{
-    co_return co_await runChessSelection(ui, *view);
-}
 }    //namespace KysChess

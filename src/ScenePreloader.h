@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -111,7 +112,8 @@ class Loading
 {
 public:
     Loading(UiFlow& ui, std::string message);
-    Loading(Loading&&) noexcept = default;
+    Loading(Loading&&) noexcept;
+    ~Loading();
 
     UiTask<void> presented()
     {
@@ -119,6 +121,7 @@ public:
     }
 
 private:
+    std::unique_ptr<Widget> prompt_;
     UiPresentation presentation_;
     UiInputBlock inputBlock_;
 };

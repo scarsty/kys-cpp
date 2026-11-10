@@ -278,7 +278,7 @@ private:
     }
 
     auto wait = std::make_shared<NativeDialogWaitNode>(state, std::move(title));
-    auto screen = ui.show(wait);
+    auto screen = ui.show(*wait);
     auto inputBlock = screen.blockInput();
     for (;;)
     {

@@ -3,6 +3,7 @@
 #include "Widget.h"
 #include "UiScrollState.h"
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/catch_approx.hpp>
 #include <chrono>
 #include <string>
@@ -36,6 +37,14 @@ TEST_CASE("Log scrollbars drag both axes and clamp at the ends", "[ui][scrollbar
 
 namespace
 {
+UiTask<void> waitForShutdown(UiFlow& ui)
+{
+    for (;;)
+    {
+        co_await ui.nextFrame();
+    }
+}
+
 struct MemoryUi
 {
     int frames{ };
@@ -127,12 +136,12 @@ private:
 };
 }    //namespace
 
-TEST_CASE("Scoped presentations restore focus and preserve one drawing of a captured layer", "[ui][coroutine][session]")
+TEST_CASE("Scoped presentations restore focus while visuals without input stay visible", "[ui][coroutine][session]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
-    TestView parent(memory, "parent"), child(memory, "child");
+    TestView parent(memory, "parent"), decoration(memory, "decoration"), child(memory, "child");
     memory.onInput = [&](Widget& view)
     {
         CHECK(&view == &child);
@@ -142,17 +151,20 @@ TEST_CASE("Scoped presentations restore focus and preserve one drawing of a capt
     {
         auto main = ui.show(parent);
         {
-            auto visible = ui.layer(child);
+            auto visible = ui.showWithoutInput(decoration);
             auto moved = std::move(visible);
-            CHECK(co_await ui.wait(child) == 7);
+            CHECK(ui.ownsInput(parent));
+            CHECK(co_await ui.choose(child) == 7);
+            CHECK(ui.ownsInput(parent));
         }
         CHECK(session.ownsInput(parent));
         CHECK(parent.resets >= 2);
     };
-    session.run(flow());
+    session.run(flow(), waitForShutdown(ui));
     CHECK(session.inputOwner() == nullptr);
     CHECK(memory.dismissals == 2);
     CHECK(std::ranges::count(memory.drawn, "parent") == memory.frames);
+    CHECK(std::ranges::count(memory.drawn, "decoration") == memory.frames);
     CHECK(std::ranges::count(memory.drawn, "child") == memory.frames);
 }
 
@@ -173,15 +185,18 @@ TEST_CASE("Typed output delivery is posted and busy presentations discard additi
     auto flow = [&]() -> UiTask<void>
     {
         auto screen = ui.show(view);
-        CHECK(co_await screen.next(view.decisions()) == 1);
+        CHECK(co_await screen.waitFor(view.decisions()) == 1);
         ++received;
-        co_await ui.frames(2);
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            co_await ui.nextFrame();
+        }
         CHECK(published == 1);
         CHECK(view.decisions().publish(99) == UiPublishResult::Ignored);
-        CHECK(co_await screen.next(view.decisions()) == 2);
+        CHECK(co_await screen.waitFor(view.decisions()) == 2);
         ++received;
     };
-    session.run(flow());
+    session.run(flow(), waitForShutdown(ui));
     CHECK(received == 2);
     CHECK(view.decisions().publish(99) == UiPublishResult::Ignored);
 }
@@ -203,44 +218,63 @@ TEST_CASE("Shutdown wins a queued decision and unwinds its presentation", "[ui][
         co_await ui.choose(view);
         resumed = true;
     };
-    session.run(flow());
+    session.run(flow(), waitForShutdown(ui));
     CHECK_FALSE(resumed);
     CHECK(session.inputOwner() == nullptr);
     CHECK(view.decisions().publish(7) == UiPublishResult::Ignored);
 }
 
-TEST_CASE("System prompts retain priority over content mounted during the prompt", "[ui][coroutine][session]")
+TEST_CASE("System dialogs and decorations retain priority over later content", "[ui][coroutine][session]")
 {
     MemoryUi memory;
     TestView parent(memory, "parent"), late(memory, "late"), prompt(memory, "system");
-    auto driver = memory.driver();
-    driver.systemPrompt = [&](UiFlow& system, bool inGame) -> UiTask<int>
-    {
-        CHECK_FALSE(inGame);
-        co_return co_await system.choose(prompt);
-    };
-    UiSession session(std::move(driver), 1ms);
+    TestView systemDecoration(memory, "system decoration"), systemChild(memory, "system child");
+    bool childCoveredLate{ };
+    bool promptCoveredLate{ };
+    UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
+    UiFlow systemUi(session, UiPriority::System);
+    auto system = [&]() -> UiTask<void>
+    {
+        co_await systemUi.nextFrame();
+        {
+            auto screen = systemUi.show(prompt);
+            auto decoration = systemUi.showWithoutInput(systemDecoration);
+            CHECK(co_await systemUi.choose(systemChild) == 9);
+            CHECK(co_await screen.waitFor(prompt.decisions()) == 0);
+        }
+        co_await waitForShutdown(systemUi);
+    };
     memory.onPresent = [&]
     {
-        if (memory.frames == 1)
+        if (std::ranges::find(memory.drawn, "late") != memory.drawn.end())
         {
-            session.requestClose();
+            if (session.inputOwner() == &systemChild)
+            {
+                childCoveredLate = true;
+                CHECK((memory.drawn
+                       == std::vector<std::string>{ "parent", "late", "system", "system decoration", "system child" }));
+            }
+            else if (session.inputOwner() == &prompt)
+            {
+                promptCoveredLate = true;
+                CHECK((memory.drawn == std::vector<std::string>{ "parent", "late", "system", "system decoration" }));
+            }
         }
-        if (std::ranges::find(memory.drawn, "late") != memory.drawn.end()
-            && session.inputOwner() == &prompt)
-        {
-            CHECK(memory.drawn.back() == "system");
-        }
+        memory.drawn.clear();
     };
     memory.onInput = [&](Widget& view)
     {
-        if (&view == &prompt)
+        if (&view == &systemChild)
         {
             if (memory.frames >= 3)
             {
-                prompt.decisions().publish(0);
+                systemChild.decisions().publish(9);
             }
+        }
+        else if (&view == &prompt)
+        {
+            prompt.decisions().publish(0);
         }
         else
         {
@@ -251,11 +285,120 @@ TEST_CASE("System prompts retain priority over content mounted during the prompt
     auto flow = [&]() -> UiTask<void>
     {
         auto content = ui.show(parent);
-        co_await ui.frames(2);
+        for (int frame = 0; frame < 2; ++frame)
+        {
+            co_await ui.nextFrame();
+        }
         CHECK(co_await ui.choose(late) == 8);
     };
-    session.run(flow());
-    CHECK(memory.dismissals == 3);
+    session.run(flow(), system());
+    CHECK(childCoveredLate);
+    CHECK(promptCoveredLate);
+    CHECK(memory.dismissals == 4);
+}
+
+TEST_CASE("Session joins both workflows before returning or propagating failure", "[ui][coroutine][session]")
+{
+    enum class Finish
+    {
+        Application,
+        ApplicationFailure,
+        SystemFailure,
+        SystemReturn,
+        FrameFailure
+    };
+    Finish finish{ };
+    std::string expectedError;
+    SECTION("Application completes")
+    {
+        finish = Finish::Application;
+    }
+    SECTION("Application fails")
+    {
+        finish = Finish::ApplicationFailure;
+        expectedError = "application failed";
+    }
+    SECTION("System workflow fails")
+    {
+        finish = Finish::SystemFailure;
+        expectedError = "system failed";
+    }
+    SECTION("System workflow returns unexpectedly")
+    {
+        finish = Finish::SystemReturn;
+        expectedError = "System service exited";
+    }
+    SECTION("Platform frame fails")
+    {
+        finish = Finish::FrameFailure;
+        expectedError = "frame failed";
+    }
+
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView view(memory, "application");
+    bool applicationDestroyed{ };
+    bool systemDestroyed{ };
+    memory.onPresent = [&]
+    {
+        if (finish == Finish::FrameFailure)
+        {
+            throw std::runtime_error("frame failed");
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        UiScopeExit cleanup(
+            [&]
+            {
+                applicationDestroyed = true;
+            });
+        auto screen = ui.show(view);
+        if (finish == Finish::Application || finish == Finish::ApplicationFailure)
+        {
+            co_await ui.nextFrame();
+            if (finish == Finish::ApplicationFailure)
+            {
+                throw std::runtime_error("application failed");
+            }
+        }
+        else
+        {
+            co_await ui.delay(1h);
+        }
+    };
+    auto system = [&]() -> UiTask<void>
+    {
+        UiScopeExit cleanup(
+            [&]
+            {
+                systemDestroyed = true;
+            });
+        if (finish == Finish::SystemFailure || finish == Finish::SystemReturn)
+        {
+            co_await ui.nextFrame();
+            if (finish == Finish::SystemFailure)
+            {
+                throw std::runtime_error("system failed");
+            }
+        }
+        else
+        {
+            co_await waitForShutdown(ui);
+        }
+    };
+    if (expectedError.empty())
+    {
+        session.run(application(), system());
+    }
+    else
+    {
+        CHECK_THROWS_WITH(session.run(application(), system()), expectedError);
+    }
+    CHECK(applicationDestroyed);
+    CHECK(systemDestroyed);
+    CHECK(session.inputOwner() == nullptr);
 }
 
 TEST_CASE("Battle inbox accepts Resume while simulation ticks are disabled", "[ui][coroutine][session]")
@@ -279,14 +422,14 @@ TEST_CASE("Battle inbox accepts Resume while simulation ticks are disabled", "[u
                                {
                                    return !paused;
                                });
-        CHECK(std::get<int>(co_await inbox.next(screen, log.decisions())) == 1);
+        CHECK(std::get<int>(co_await inbox.waitFor(screen, log.decisions())) == 1);
         paused = false;
         for (int i = 0; i < 3; ++i)
         {
-            CHECK(std::holds_alternative<BattleFrameTick>(co_await inbox.next(screen, log.decisions())));
+            CHECK(std::holds_alternative<BattleFrameTick>(co_await inbox.waitFor(screen, log.decisions())));
         }
     };
-    session.run(flow());
+    session.run(flow(), waitForShutdown(ui));
 }
 
 TEST_CASE("Removing a captured child updates the tree and consumes the activation", "[ui][coroutine][session][pointer]")
@@ -345,11 +488,14 @@ TEST_CASE("Expiring visual children are removed once without blocking presentati
     auto flow = [&]() -> UiTask<void>
     {
         auto screen = ui.show(parent);
-        co_await ui.frames(4);
+        for (int frame = 0; frame < 4; ++frame)
+        {
+            co_await ui.nextFrame();
+        }
         CHECK(parent.getChildCount() == 0);
         CHECK(child->parent() == nullptr);
     };
-    session.run(flow());
+    session.run(flow(), waitForShutdown(ui));
     CHECK(memory.frames == 4);
 }
 

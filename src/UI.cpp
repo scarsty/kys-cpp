@@ -218,7 +218,7 @@ UiTask<int> UI::run(UiFlow& ui)
     auto presentation = ui.show(view);
     while (!view.isComplete())
     {
-        const auto action = co_await presentation.next(view.commands());
+        const auto action = co_await presentation.waitFor(view.commands());
         if (action.command.kind == UiCommand::Kind::Cancel)
         {
             co_return -1;

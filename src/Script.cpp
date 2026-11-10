@@ -130,8 +130,11 @@ namespace
     co_return 0;
 }
 
-[[nodiscard]] UiTask<int> awaitMenu(UiFlow& ui, lua_State* L, std::shared_ptr<MenuText> menu)
+[[nodiscard]] UiTask<int> awaitMenu(UiFlow& ui, lua_State* L, std::vector<std::string> items, int x, int y)
 {
+    MenuText menu;
+    menu.setStrings(items);
+    menu.setPosition(x, y);
     const int choice = co_await ui.choose(menu);
     lua_pushinteger(L, choice + 1);
     co_return 1;
@@ -460,10 +463,7 @@ int Script::registerEventFunctions()
                 }
                 lua_pop(L, 1);    //弹出table中的元素
             }
-            auto m = std::make_shared<MenuText>();
-            m->setStrings(items);
-            m->setPosition(x, y);
-            UiLua::queue(L, awaitMenu(UiLua::flow(L), L, std::move(m)));
+            UiLua::queue(L, awaitMenu(UiLua::flow(L), L, std::move(items), x, y));
         }
         return UiLua::yield(L);
     };

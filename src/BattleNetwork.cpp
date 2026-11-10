@@ -194,7 +194,7 @@ UiTask<bool> BattleNetworkFactory::UI(UiFlow& ui, BattleNetwork& net)
                                                      {
                                                          Font::getInstance()->draw("等待對方玩家連線...", 40, 30, 30, { 200, 200, 50, 255 });
                                                      });
-    auto waiting = ui.show(waitThis);
+    auto waiting = ui.show(*waitThis);
     auto inputBlock = waiting.blockInput();
     co_await waiting.presented();
     try

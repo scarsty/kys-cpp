@@ -17,98 +17,41 @@ public:
         ReturnToTitle
     };
 
-    explicit UiFlow(UiSession& session) : session_(session)
+    explicit UiFlow(UiSession& session, UiPriority priority = UiPriority::Content) :
+        session_(session), priority_(priority)
     {
     }
 
-    UiPresentation show(Widget& view)
+    [[nodiscard]] UiPresentation show(Widget& view)
     {
-        return present(view, true, true);
+        return UiPresentation(*this, view, UiInputOwnership::Modal);
     }
 
-    UiPresentation layer(Widget& view)
+    [[nodiscard]] UiPresentation showWithoutInput(Widget& view)
     {
-        return present(view, true, false);
-    }
-
-    UiPresentation capture(Widget& view)
-    {
-        return present(view, false, true);
-    }
-
-    UiPresentation show(std::shared_ptr<Widget> view)
-    {
-        return present(*view, true, true, view);
-    }
-
-    UiPresentation layer(std::shared_ptr<Widget> view)
-    {
-        return present(*view, true, false, view);
-    }
-
-    UiPresentation capture(std::shared_ptr<Widget> view)
-    {
-        return present(*view, false, true, view);
+        return UiPresentation(*this, view, UiInputOwnership::None);
     }
 
     template <class View>
     UiTask<typename View::Decision> choose(View& view)
     {
         auto screen = show(view);
-        co_return co_await screen.next(view.decisions());
-    }
-
-    template <class View>
-    UiTask<typename View::Decision> choose(std::shared_ptr<View> view)
-    {
-        co_return co_await choose(*view);
-    }
-
-    template <class View>
-    UiTask<int> wait(View& view)
-    {
-        auto screen = capture(view);
-        co_return co_await screen.next(view.decisions());
-    }
-
-    template <class View>
-    UiTask<int> wait(std::shared_ptr<View> view)
-    {
-        co_return co_await wait(*view);
-    }
-
-    template <class View>
-    UiTask<int> chooseAt(std::shared_ptr<View> view, int x, int y)
-    {
-        view->setPosition(x, y);
-        co_return co_await choose(view);
-    }
-
-    template <class View, class Role>
-    UiTask<int> chooseAs(std::shared_ptr<View> view, Role role)
-    {
-        view->setRole(role);
-        co_return co_await choose(view);
+        co_return co_await screen.waitFor(view.decisions());
     }
 
     UiTask<void> nextFrame()
     {
-        return session_.frames();
-    }
-
-    UiTask<void> frames(int count = 1, std::function<void()> overlay = { })
-    {
-        return session_.frames(count, std::move(overlay));
+        return session_.loop_.nextFrame();
     }
 
     UiTask<void> delay(std::chrono::steady_clock::duration duration)
     {
-        return session_.delay(duration);
+        return session_.loop_.delay(duration);
     }
 
     UiFlow gameFlow(GameContext& game)
     {
-        assert(!system_ && !game_);
+        assert(priority_ == UiPriority::Content && !game_);
         return UiFlow(session_, game);
     }
 
@@ -161,6 +104,7 @@ public:
 
 private:
     friend class UiSession;
+    friend class UiPresentation;
 
     UiFlow(UiSession& session, GameContext& game) : session_(session), game_(&game), navigation_(std::make_shared<UiSession::NavigationScope>())
     {
@@ -169,6 +113,5 @@ private:
     UiSession& session_;
     GameContext* game_{ };
     std::shared_ptr<UiSession::NavigationScope> navigation_;
-    bool system_{ };
-    UiPresentation present(Widget& view, bool draw, bool input, std::shared_ptr<Widget> owner = { });
+    UiPriority priority_ = UiPriority::Content;
 };

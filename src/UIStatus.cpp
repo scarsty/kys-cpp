@@ -410,7 +410,7 @@ UiTask<void> UIStatus::handleAction(UiFlow& ui, UiCommand action)
                 view.role_->medicine(role);
                 auto df = std::make_shared<ShowRoleDifference>(&r, role);
                 df->setText(std::format("{}接受{}醫療", role->Name, view.role_->Name));
-                co_await ui.choose(df);
+                co_await ui.choose(*df);
             }
         }
         else if (action.value == 1)
@@ -425,7 +425,7 @@ UiTask<void> UIStatus::handleAction(UiFlow& ui, UiCommand action)
                 view.role_->detoxification(role);
                 auto df = std::make_shared<ShowRoleDifference>(&r, role);
                 df->setText(std::format("{}接受{}解毒", role->Name, view.role_->Name));
-                co_await ui.choose(df);
+                co_await ui.choose(*df);
             }
         }
         else if (action.value == 2)
@@ -520,7 +520,7 @@ UiTask<int> UIStatus::run(UiFlow& ui)
     auto presentation = ui.show(view);
     while (!view.isComplete())
     {
-        co_await view.handleAction(ui, co_await presentation.next(view.commands()));
+        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
     }
     co_return view.getResult();
 }

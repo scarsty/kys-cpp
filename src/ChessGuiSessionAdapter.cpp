@@ -446,7 +446,7 @@ std::shared_ptr<ChessSelectionScreen> makeSelection(const std::string& title, co
     menu->setExitable(exitable);
     menu->setSearchEnabled(showSearch || data.cards.size() > 12);
     menu->setDetailRenderer(std::move(detailRenderer));
-    const int result = co_await runChessSelection(ui, menu);
+    const int result = co_await runChessSelection(ui, *menu);
     if (data.position) *data.position = menu->position();
     co_return result;
 }
@@ -494,7 +494,7 @@ std::shared_ptr<ChessSelectionScreen> makeSelection(const std::string& title, co
 {
     auto menu = std::make_shared<UISave>();
     menu->setMode(mode);
-    co_return co_await ui.choose(menu);
+    co_return co_await ui.choose(*menu);
 }
 
 [[nodiscard]] UiTask<bool> confirmReturnToTitle(UiFlow& ui)
@@ -772,7 +772,7 @@ private:
     UiOutput<UiCommand> commands_;
 
 public:
-    [[nodiscard]] UiTask<std::optional<ChessAction>> next(UiFlow& ui, UiPresentation& presentation);
+    [[nodiscard]] UiTask<std::optional<ChessAction>> waitForAction(UiFlow& ui, UiPresentation& presentation);
 
 public:
     [[nodiscard]] UiTask<std::optional<ChessAction>> handleAction(UiFlow& ui, UiCommand action);
@@ -1123,11 +1123,11 @@ UiTask<std::optional<ChessAction>> ChessOfflineBattleScreenNode::handleAction(Ui
     co_return std::nullopt;
 }
 
-UiTask<std::optional<ChessAction>> ChessOfflineBattleScreenNode::next(UiFlow& ui, UiPresentation& presentation)
+UiTask<std::optional<ChessAction>> ChessOfflineBattleScreenNode::waitForAction(UiFlow& ui, UiPresentation& presentation)
 {
     while (!isComplete())
     {
-        auto action = co_await handleAction(ui, co_await presentation.next(commands()));
+        auto action = co_await handleAction(ui, co_await presentation.waitFor(commands()));
         if (action)
         {
             co_return action;
@@ -1267,14 +1267,14 @@ std::string_view pvpSaveValidationStep(ChessPvpSaveError error)
         payload,
         std::move(targetLabel));
     {
-        auto screen = ui.show(verification);
+        auto screen = ui.show(*verification);
         BattleInbox<int> inbox([]
                                {
                                    return true;
                                });
         while (!verification->finished())
         {
-            if (std::holds_alternative<int>(co_await inbox.next(screen, verification->decisions())))
+            if (std::holds_alternative<int>(co_await inbox.waitFor(screen, verification->decisions())))
             {
                 break;
             }
@@ -1396,7 +1396,7 @@ std::string invalidPvpBattleSeedMessage()
         std::format("目前種子 {}，請輸入新的戰鬥種子：", current),
         26);
     input->setInputPosition(300, 280);
-    const int inputResult = co_await ui.choose(input);
+    const int inputResult = co_await ui.choose(*input);
     if (inputResult < 0)
     {
         co_return std::nullopt;
@@ -1861,8 +1861,8 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
             std::move(labels));
         screen->setStartItem(activeChild);
         {
-            auto presentation = ui.show(screen);
-            while (const auto action = co_await screen->next(ui, presentation))
+            auto presentation = ui.show(*screen);
+            while (const auto action = co_await screen->waitForAction(ui, presentation))
             {
                 const auto result = submitGuiAction(ui, *action);
                 if (!result.accepted)
@@ -2063,14 +2063,14 @@ UiTask<void> ChessGuiSessionAdapter::showGameGuide(UiFlow& ui)
     }
     auto screen = std::make_shared<ChessSelectionScreen>("遊戲說明", std::move(items));
     screen->setTabbedMode();
-    co_await runChessSelection(ui, screen);
+    co_await runChessSelection(ui, *screen);
 }
 
 UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
 {
     const auto original = SystemSettings::getInstance()->snapshot();
     auto menu = std::make_shared<ChessSystemSettingsMenu>(original);
-    if (co_await ui.choose(menu) >= 0)
+    if (co_await ui.choose(*menu) >= 0)
     {
         SystemSettings::getInstance()->update(menu->settings());
     }
@@ -2430,8 +2430,8 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
             std::format("{} · {} · {}", context, chessDifficultyDisplayName(session_.content().difficulty()),
                 chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)));
         {
-            auto report = ui.show(stats);
-            while (co_await report.next(stats->commands()) == BattleStatsView::Command::OpenLog)
+            auto report = ui.show(*stats);
+            while (co_await report.waitFor(stats->commands()) == BattleStatsView::Command::OpenLog)
             {
                 BattleLogView log(BattleLogPresenter().present(battle->makePostBattleSummary(), battle->getBattleReport()));
                 co_await ui.choose(log);
@@ -2622,7 +2622,7 @@ UiTask<void> ChessGuiSessionAdapter::showContextMenu(UiFlow& ui)
     auto screen = ui.show(view);
     for (;;)
     {
-        const auto command = co_await screen.next(view.commands());
+        const auto command = co_await screen.waitFor(view.commands());
         if (std::holds_alternative<PreparationClose>(command))
         {
             co_return;

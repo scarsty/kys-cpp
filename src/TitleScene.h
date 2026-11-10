@@ -7,7 +7,7 @@
 class TitleScene : public Scene
 {
 public:
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+    [[nodiscard]] UiTask<void> run(UiFlow& ui);
 
     [[nodiscard]] UiTask<void> act(UiFlow& ui, int r);
 

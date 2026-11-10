@@ -191,5 +191,5 @@ UiTask<int> BattleCursor::run(UiFlow& ui)
         view.setCursor(x, y);
         co_return 0;
     }
-    co_return co_await presentation.next(view.decisions());
+    co_return co_await presentation.waitFor(view.decisions());
 }

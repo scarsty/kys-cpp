@@ -996,7 +996,7 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
     };
     auto box = std::make_shared<SearchBox>();
     box->setText(query);
-    if (co_await ui.choose(box) == 0)
+    if (co_await ui.choose(*box) == 0)
     {
         co_return box->getText();
     }
@@ -1016,7 +1016,7 @@ UiTask<int> ChessSelection::choose()
     auto& screen = screen_;
     for (;;)
     {
-        const auto command = co_await screen.next(view.commands());
+        const auto command = co_await screen.waitFor(view.commands());
         if (const auto* pick = std::get_if<SelectionPick>(&command))
         {
             co_return pick->itemIndex;
