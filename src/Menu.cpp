@@ -14,7 +14,12 @@ Menu::~Menu()
 
 void Menu::onEvent(EngineEvent& event)
 {
-    if (!deal_event_ || event.type != EVENT_KEY_DOWN)
+    navigateWithKeyboard(event);
+}
+
+void Menu::navigateWithKeyboard(EngineEvent& event)
+{
+    if (event.type != EVENT_KEY_DOWN)
     {
         return;
     }
@@ -59,7 +64,12 @@ void Menu::onEvent(EngineEvent& event)
 
 void Menu::onInputStateTick()
 {
-    if (!deal_event_ || ud_style_ != 0)
+    navigateWithGamepad();
+}
+
+void Menu::navigateWithGamepad()
+{
+    if (ud_style_ != 0)
     {
         return;
     }

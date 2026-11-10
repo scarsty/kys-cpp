@@ -40,7 +40,7 @@ public:
     //继承自基类的函数
     virtual void draw() override;
 
-    virtual void onPassiveEvent(EngineEvent& e) override;    //用于停止自动
+    bool onCancel() override;
 
     virtual void backRun() override;
 

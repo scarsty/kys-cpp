@@ -268,19 +268,18 @@ void BattleScene::draw()
     //LOG("Battle scene drawn\n");
 }
 
-void BattleScene::onPassiveEvent(EngineEvent& e)
+bool BattleScene::onCancel()
 {
-    if (isPressCancel(e))
+    bool stopped{ };
+    for (auto* role : battle_roles_)
     {
-        for (auto r : battle_roles_)
+        if (role->Team == 0 && role->Auto == 1)
         {
-            if (r->Team == 0 && r->Auto == 1)    //注意：auto为其他值的不能取消
-            {
-                r->Auto = 0;
-            }
+            role->Auto = 0;
+            stopped = true;
         }
     }
-    return;
+    return stopped;
 }
 
 void BattleScene::backRun()

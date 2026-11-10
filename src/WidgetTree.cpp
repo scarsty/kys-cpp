@@ -4,7 +4,7 @@
 double Widget::global_prev_present_ticks_ = 0;
 double Widget::refresh_interval_ = 16.666666;
 int Widget::render_message_ = 0;
-uint64_t Widget::ownership_epoch_ = 0;
+uint64_t Widget::input_dispatch_revision_ = 0;
 unsigned Widget::traversal_depth_{ };
 std::vector<std::shared_ptr<Widget>> Widget::retired_widgets_;
 
@@ -24,7 +24,7 @@ Widget::Traversal::~Traversal()
 
 void Widget::treeChanged()
 {
-    ++ownership_epoch_;
+    ++input_dispatch_revision_;
     for (auto* view = this; view; view = view->parent_)
     {
         ++view->tree_revision_;
@@ -34,7 +34,7 @@ void Widget::treeChanged()
 void Widget::dispatchInput(EngineEvent& event)
 {
     Traversal traversal;
-    checkStateSelfChilds(event, true);
+    dispatchFocusedInput(event);
 }
 
 Widget* Widget::pointer_capture_{ };
@@ -323,7 +323,7 @@ void Widget::invalidatePointerOwnership()
     {
         owner->onPointerInputReset();
     }
-    ++ownership_epoch_;
+    ++input_dispatch_revision_;
 }
 
 void Widget::cancelPointerCapture()
@@ -343,9 +343,9 @@ void Widget::cancelPointerCapture()
     cancel.pointerId = pointer_capture_identity_.pointerId;
     cancel.button = pointer_capture_identity_.button;
     cancel.uiPosition = PointerInput::instance().logicalPointerUiPosition();
-    const auto epoch = ownership_epoch_;
+    const auto dispatchRevision = input_dispatch_revision_;
     captured->onPointerEvent(cancel);
-    if (auto* owner = input_root_; owner && epoch == ownership_epoch_)
+    if (auto* owner = input_root_; owner && dispatchRevision == input_dispatch_revision_)
     {
         owner->bubblePointerEventPath(captured, cancel);
     }
@@ -453,11 +453,13 @@ std::optional<Widget::RoutedPointerEvent> Widget::routePointerEventToAncestors(
     std::vector<Widget*> path;
     const bool found = collectPointerTargetPath(target, path);
     assert(found);
-    const auto epoch = ownership_epoch_;
+    const auto dispatchRevision = input_dispatch_revision_;
     const auto routed = routePointerEventPath(path.size(), [&](std::size_t index)
                                               {
                                                   const auto result = path[index]->onPointerEvent(event);
-                                                  return epoch != ownership_epoch_ ? PointerResult::Handled : result;
+                                                  return dispatchRevision != input_dispatch_revision_ ?
+                                                      PointerResult::Handled :
+                                                      result;
                                               });
     if (!routed)
     {
@@ -471,10 +473,10 @@ bool Widget::notifyPointerActivationPath(Widget* target)
     std::vector<Widget*> path;
     const bool found = collectPointerTargetPath(target, path);
     assert(found);
-    const auto epoch = ownership_epoch_;
+    const auto dispatchRevision = input_dispatch_revision_;
     for (auto* control : path)
     {
-        if (control->onConfirm() || epoch != ownership_epoch_)
+        if (control->onConfirm() || dispatchRevision != input_dispatch_revision_)
         {
             return true;
         }
@@ -489,11 +491,11 @@ bool Widget::bubblePointerEventPath(Widget* target, const PointerEvent& event)
     {
         return false;
     }
-    const auto epoch = ownership_epoch_;
+    const auto dispatchRevision = input_dispatch_revision_;
     for (std::size_t index = 1; index < path.size(); ++index)
     {
         path[index]->onPointerEvent(event);
-        if (epoch != ownership_epoch_)
+        if (dispatchRevision != input_dispatch_revision_)
         {
             break;
         }
@@ -620,16 +622,16 @@ void Widget::dispatchPointerEvent(PointerEvent event)
             && pointer_capture_identity_.pointerId == identity.pointerId
             && (event.phase == PointerPhase::Motion || pointer_capture_identity_.button == identity.button))
         {
-            const auto epoch = ownership_epoch_;
+            const auto dispatchRevision = input_dispatch_revision_;
             const auto result = captured->onPointerEvent(event);
-            if (epoch == ownership_epoch_)
+            if (dispatchRevision == input_dispatch_revision_)
             {
                 bubblePointerEventPath(captured, event);
             }
             if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
             {
                 pointer_capture_ = nullptr;
-                if (epoch == ownership_epoch_ && result == PointerResult::Released
+                if (dispatchRevision == input_dispatch_revision_ && result == PointerResult::Released
                     && event.phase == PointerPhase::ButtonUp
                     && captured->inSideUi(event.uiPosition.x, event.uiPosition.y))
                 {
@@ -656,9 +658,9 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     {
         target = this;
     }
-    const auto epoch = ownership_epoch_;
+    const auto dispatchRevision = input_dispatch_revision_;
     target->onPointerEvent(event);
-    if (epoch == ownership_epoch_)
+    if (dispatchRevision == input_dispatch_revision_)
     {
         bubblePointerEventPath(target, event);
     }
@@ -677,7 +679,7 @@ void Widget::resetPointerInputForSystemTransition()
     {
         owner->onPointerInputReset();
     }
-    ++ownership_epoch_;
+    ++input_dispatch_revision_;
 }
 
 void Widget::layoutSelfChilds()
@@ -721,54 +723,52 @@ void Widget::drawSelfChilds(const std::function<void()>& scrim)
     }
 }
 
-//处理自身的事件响应
-//只处理当前的节点和当前节点的子节点，检测鼠标是否在范围内
-//注意全屏类的节点要一直接受事件
-bool Widget::checkStateSelfChilds(EngineEvent& event, bool checkEvent)
+Widget* Widget::focusedChild()
+{
+    if (active_child_ >= 0 && active_child_ < childs_.size())
+    {
+        return childs_[active_child_].get();
+    }
+    return nullptr;
+}
+
+bool Widget::dispatchFocusedInput(EngineEvent& event)
 {
     if (!visible_ && !full_window_)
     {
         state_ = NodeNormal;
         return false;
     }
-    const auto epoch = ownership_epoch_;
+    const auto dispatchRevision = input_dispatch_revision_;
     bool handled{ };
-    if (active_child_ >= 0 && active_child_ < childs_.size())
+    if (auto* child = focusedChild())
     {
-        const auto child = childs_[active_child_];
-        handled = child->checkStateSelfChilds(event, checkEvent);
+        handled = child->dispatchFocusedInput(event);
     }
-    if (epoch != ownership_epoch_)
+    if (dispatchRevision != input_dispatch_revision_)
     {
         return true;
     }
-    if (checkEvent && deal_event_)
+    checkSelfState(event);
+    onEvent(event);
+    if (dispatchRevision != input_dispatch_revision_)
     {
-        checkSelfState(event);
-        onEvent(event);
-        if (epoch != ownership_epoch_)
-        {
-            return true;
-        }
-        if (!handled)
-        {
-            if (isPressOK(event))
-            {
-                handled = onConfirm();
-            }
-            else if (isPressCancel(event))
-            {
-                handled = onCancel();
-            }
-            else if (isPressContextMenu(event))
-            {
-                handled = onContextMenu();
-            }
-        }
+        return true;
     }
-    if (epoch == ownership_epoch_)
+    if (!handled)
     {
-        onPassiveEvent(event);
+        if (isPressOK(event))
+        {
+            handled = onConfirm();
+        }
+        else if (isPressCancel(event))
+        {
+            handled = onCancel();
+        }
+        else if (isPressContextMenu(event))
+        {
+            handled = onContextMenu();
+        }
     }
     return handled;
 }
@@ -780,13 +780,12 @@ void Widget::tickInputState()
     {
         return;
     }
-    const auto epoch = ownership_epoch_;
-    if (active_child_ >= 0 && active_child_ < childs_.size())
+    const auto dispatchRevision = input_dispatch_revision_;
+    if (auto* child = focusedChild())
     {
-        const auto child = childs_[active_child_];
         child->tickInputState();
     }
-    if (epoch == ownership_epoch_)
+    if (dispatchRevision == input_dispatch_revision_)
     {
         onInputStateTick();
     }
@@ -800,16 +799,16 @@ void Widget::dispatchTextEvent(EngineEvent& event)
     {
         return;
     }
-    const auto epoch = ownership_epoch_;
+    const auto dispatchRevision = input_dispatch_revision_;
     target->onEvent(event);
-    if (epoch != ownership_epoch_)
+    if (dispatchRevision != input_dispatch_revision_)
     {
         return;
     }
     for (auto* owner = target->parent_; owner; owner = owner->parent_)
     {
         owner->onTextEdited();
-        if (owner == this || epoch != ownership_epoch_)
+        if (owner == this || dispatchRevision != input_dispatch_revision_)
         {
             break;
         }
@@ -822,9 +821,9 @@ Widget* Widget::textInputTarget()
     {
         return this;
     }
-    if (active_child_ >= 0 && active_child_ < childs_.size() && childs_[active_child_]->visible_)
+    if (auto* child = focusedChild(); child && child->visible_)
     {
-        return childs_[active_child_]->textInputTarget();
+        return child->textInputTarget();
     }
     return nullptr;
 }

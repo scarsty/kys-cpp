@@ -2477,11 +2477,6 @@ void BattleSceneHades::onPointerInputReset()
     battle_control_capture_.reset();
 }
 
-void BattleSceneHades::onPassiveEvent(EngineEvent& e)
-{
-    return;
-}
-
 bool BattleSceneHades::onContextMenu()
 {
     if (!active_paper_battle_view_)

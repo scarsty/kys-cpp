@@ -171,11 +171,6 @@ public:
 
     void setVisible(bool v);
 
-    void setDealEvent(int d)
-    {
-        deal_event_ = d;
-    }
-
     void setIsDark(int d)
     {
         dark_ = d;
@@ -246,8 +241,6 @@ public:
         forceActiveChild();
     }
 
-    //通常来说，部分与操作无关的逻辑放入draw和dealEvent都问题不大，但是建议draw中仅有绘图相关的操作
-
     virtual void backRun()
     {
     }    // 已呈現時每幀更新視覺狀態
@@ -269,19 +262,14 @@ public:
     {
     }
 
+    // 同步處理焦點路徑上的輸入；後續流程由等待命令的控制器執行。
     virtual void onEvent(EngineEvent& e)
     {
-        return;
-    }    //处理事件，会一直执行，相当于主循环体
+    }
 
     virtual void onInputStateTick()
     {
     }
-
-    virtual void onPassiveEvent(EngineEvent& e)
-    {
-        return;
-    }    //处理事件，执行模式和动画模式都会被执行，可用于制动
 
     virtual PointerResult onPointerEvent(const PointerEvent& event);
 
@@ -351,6 +339,9 @@ public:
     }
 
 protected:
+    // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
+    virtual Widget* focusedChild();
+
     template <class Handler>
     static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(
         std::size_t count,
@@ -387,15 +378,14 @@ protected:
 
     static int render_message_;
 
-    int deal_event_ = 1;
-
     static void invalidatePointerOwnership();
     virtual void onToggleFullscreen();
 
 private:
     static double global_prev_present_ticks_;
     static double refresh_interval_;
-    static uint64_t ownership_epoch_;
+    // 樹結構、輸入擁有者或已接受的決定改變後，停止目前的同步輸入路徑。
+    static uint64_t input_dispatch_revision_;
     static unsigned traversal_depth_;
     static std::vector<std::shared_ptr<Widget>> retired_widgets_;
 
@@ -426,7 +416,7 @@ private:
 
     void drawSelfChilds(const std::function<void()>& scrim);
     void layoutSelfChilds();
-    bool checkStateSelfChilds(EngineEvent& e, bool check_event = false);
+    bool dispatchFocusedInput(EngineEvent& event);
     void backRunSelfChilds();
     Widget* findPointerTarget(SDL_FPoint uiPoint);
     bool collectPointerTargetPath(

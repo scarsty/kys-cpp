@@ -59,8 +59,6 @@ public:
 
     bool select_user_ = true;
 
-    int focus_ = 0;    //焦点位置：0分类栏，1物品栏
-
     std::shared_ptr<MenuText> getTitle() { return title_; }
 
     void setForceItemType(std::set<int> f);
@@ -106,6 +104,13 @@ public:
     void setTryRole(Role* r) { try_role_ = r; }    //只处理适合的物品
 
 private:
+    enum class Focus
+    {
+        Categories,
+        Items
+    };
+    Focus focus_ = Focus::Categories;
+    Widget* focusedChild() override;
     bool completed_{ };
 
     UiOutput<UiCommand> commands_;

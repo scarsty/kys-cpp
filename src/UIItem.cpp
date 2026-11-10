@@ -26,7 +26,6 @@ UIItem::UIItem()
     title_->setStrings({ "劇情", "兵器", "護甲", "丹藥", "暗器", "拳經", "劍譜", "刀錄", "奇門", "心法" });
     title_->setFontSize(24);
     title_->arrange(40, 50, 64, 0);
-    title_->setDealEvent(0);
     title_->setLRStyle(1);
     addChild(title_);
 
@@ -205,6 +204,11 @@ Item* UIItem::getAvailableItem(int i)
     return nullptr;
 }
 
+Widget* UIItem::focusedChild()
+{
+    return focus_ == Focus::Categories ? title_.get() : Menu::focusedChild();
+}
+
 void UIItem::onEvent(EngineEvent& event)
 {
     checkCurrentItem();
@@ -212,13 +216,11 @@ void UIItem::onEvent(EngineEvent& event)
     {
         return;
     }
-    if (focus_ == 0)
+    if (focus_ == Focus::Categories)
     {
-        title_->setDealEvent(1);
-        title_->onEvent(event);
         if (event.key.key == K_DOWN || event.key.key == K_S)
         {
-            focus_ = 1;
+            focus_ = Focus::Items;
         }
     }
     else
@@ -277,7 +279,7 @@ void UIItem::moveSelection(Direct direction)
     case DirectUp:
         if (active_child_ < item_each_line_ && leftup_index_ == 0)
         {
-            focus_ = 0;
+            focus_ = Focus::Categories;
         }
         else if (active_child_ < item_each_line_)
         {
@@ -307,8 +309,11 @@ void UIItem::moveSelection(Direct direction)
 void UIItem::onInputStateTick()
 {
     auto* engine = Engine::getInstance();
-    title_->setDealEvent(1);
-    title_->onInputStateTick();
+    if (focus_ == Focus::Items)
+    {
+        // 物品格取得焦點時，肩鍵仍可作為切換分類的快捷鍵。
+        title_->navigateWithGamepad();
+    }
     Direct direction = DIrectNone;
     if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
     {
@@ -329,11 +334,11 @@ void UIItem::onInputStateTick()
     if (direction != DIrectNone)
     {
         engine->setInterValControllerPress(100);
-        if (focus_ == 0 && direction == DirectDown)
+        if (focus_ == Focus::Categories && direction == DirectDown)
         {
-            focus_ = 1;
+            focus_ = Focus::Items;
         }
-        else if (focus_ == 1)
+        else if (focus_ == Focus::Items)
         {
             moveSelection(direction);
         }
@@ -346,7 +351,12 @@ Widget::PointerResult UIItem::onPointerEvent(const PointerEvent& event)
     checkCurrentItem();
     if (event.phase == PointerPhase::ButtonDown)
     {
-        focus_ = title_->inSideUi(event.uiPosition.x, event.uiPosition.y) ? 0 : 1;
+        focus_ = title_->inSideUi(event.uiPosition.x, event.uiPosition.y) ? Focus::Categories : Focus::Items;
+        if (focus_ == Focus::Categories)
+        {
+            // 分類列自行處理點擊，不改寫物品格保留的選取位置。
+            return PointerResult::Ignored;
+        }
     }
     if (event.phase == PointerPhase::Wheel)
     {
@@ -571,7 +581,7 @@ int UIItem::showAddedProperty(int size, Color c, int x, int y)
 bool UIItem::onConfirm()
 {
     checkCurrentItem();
-    if (focus_ == 0)
+    if (focus_ == Focus::Categories)
     {
         return true;
     }

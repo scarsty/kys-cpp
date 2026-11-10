@@ -73,7 +73,7 @@ UiPresentation::UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership inpu
 
 void UiPresentation::decisionAccepted()
 {
-    ++Widget::ownership_epoch_;
+    ++Widget::input_dispatch_revision_;
 }
 
 UiPresentation::UiPresentation(UiPresentation&& other) noexcept :
@@ -141,7 +141,7 @@ void UiSession::inputTransition()
     }
     PointerInput::instance().rejectActiveTouchContacts();
     resetPrimaryPointer();
-    ++Widget::ownership_epoch_;
+    ++Widget::input_dispatch_revision_;
     updateTextInput();
 }
 

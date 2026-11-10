@@ -108,7 +108,6 @@ void UI::refreshHeads()
         }
     }
     ui_status_->setRole(Save::getInstance()->getTeamMate(current_head_));
-    heads_->setDealEvent(current_button_ == 0);
     heads_->setUDStyle(1);
 }
 
@@ -120,7 +119,8 @@ void UI::onEvent(EngineEvent& event)
     }
     if (current_button_ == 0)
     {
-        heads_->onEvent(event);
+        // 狀態頁的 PageUp／PageDown 快捷鍵切換角色，焦點仍保留在頁面內。
+        heads_->navigateWithKeyboard(event);
     }
     refreshHeads();
 }

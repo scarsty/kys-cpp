@@ -55,7 +55,6 @@ public:
     //继承自基类的函数
     virtual void draw() override;
 
-    virtual void onPassiveEvent(EngineEvent& e) override;    //用于停止自动
     virtual PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void onTouchSample(const TouchSample& sample) override;
     virtual void onPointerInputReset() override;

@@ -432,6 +432,86 @@ TEST_CASE("Battle inbox accepts Resume while simulation ticks are disabled", "[u
     session.run(flow(), waitForShutdown(ui));
 }
 
+TEST_CASE("Keyboard, held input and text entry follow focus independently of visual selection",
+          "[ui][coroutine][session][input]")
+{
+    struct InputControl : Widget
+    {
+        int keys{ };
+        int ticks{ };
+        int confirms{ };
+
+        void onEvent(EngineEvent&) override
+        {
+            ++keys;
+        }
+
+        void onInputStateTick() override
+        {
+            ++ticks;
+        }
+
+        bool onConfirm() override
+        {
+            ++confirms;
+            return true;
+        }
+
+        std::optional<SDL_Rect> textInputArea() const override
+        {
+            return SDL_Rect{ 0, 0, 100, 20 };
+        }
+    };
+
+    struct InputContainer : Widget
+    {
+        Widget* focus{ };
+        int confirms{ };
+
+        Widget* focusedChild() override
+        {
+            return focus;
+        }
+
+        bool onConfirm() override
+        {
+            ++confirms;
+            return true;
+        }
+    } root;
+
+    auto selected = std::make_shared<InputControl>();
+    auto editing = std::make_shared<InputControl>();
+    root.addChild(selected);
+    root.addChild(editing);
+    root.forceActiveChild(0);
+    root.focus = editing.get();
+
+    EngineEvent event{ };
+    event.type = EVENT_KEY_DOWN;
+    event.key.key = K_RIGHT;
+    root.dispatchInput(event);
+    root.tickInputState();
+    CHECK(editing->keys == 1);
+    CHECK(editing->ticks == 1);
+    CHECK(selected->keys == 0);
+    CHECK(selected->ticks == 0);
+    CHECK(root.textInputTarget() == editing.get());
+    CHECK(root.getActiveChildIndex() == 0);
+
+    event.type = EVENT_KEY_UP;
+    event.key.key = K_RETURN;
+    root.dispatchInput(event);
+    CHECK(editing->confirms == 1);
+    CHECK(root.confirms == 0);
+
+    root.focus = selected.get();
+    root.dispatchInput(event);
+    CHECK(selected->confirms == 1);
+    CHECK(editing->confirms == 1);
+    CHECK(root.textInputTarget() == selected.get());
+}
+
 TEST_CASE("Removing a captured child updates the tree and consumes the activation", "[ui][coroutine][session][pointer]")
 {
     MemoryUi memory;
@@ -450,7 +530,7 @@ TEST_CASE("Removing a captured child updates the tree and consumes the activatio
         {
             remove();
             CHECK_FALSE(*destroyed);
-            return true;
+            return false;
         }
     };
     auto child = std::make_shared<RemovingView>(memory, "child");
