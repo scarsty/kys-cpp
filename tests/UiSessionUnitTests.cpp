@@ -1070,6 +1070,97 @@ TEST_CASE("Screen actions can destroy their originating control and then suspend
     session.run(application(), waitForShutdown(ui));
 }
 
+TEST_CASE("Output waits disconnect before delivery and preserve cancellation", "[ui][coroutine][cancellation]")
+{
+    enum class Finish
+    {
+        Value,
+        CancelWaiting,
+        CancelQueued
+    };
+    Finish finish{ };
+    SECTION("A value resumes the waiter")
+    {
+        finish = Finish::Value;
+    }
+    SECTION("Cancellation resumes a suspended waiter")
+    {
+        finish = Finish::CancelWaiting;
+    }
+    SECTION("Cancellation wins over a queued value")
+    {
+        finish = Finish::CancelQueued;
+    }
+
+    asio::io_context context;
+    asio::cancellation_signal cancellation;
+    UiOutput<int> output;
+    int result{ };
+    bool destroyed{ };
+    bool rebound{ };
+    std::exception_ptr failure;
+    auto wait = [&]() -> UiTask<void>
+    {
+        UiScopeExit cleanup(
+            [&]
+            {
+                destroyed = true;
+            });
+        result = co_await uiAwaitOutput(output);
+    };
+    asio::co_spawn(context, wait(),
+                   asio::bind_cancellation_slot(cancellation.slot(),
+                                                [&](std::exception_ptr error)
+                                                {
+                                                    failure = error;
+                                                }));
+    context.poll();
+    REQUIRE(output.binding().accept);
+    if (finish != Finish::CancelWaiting)
+    {
+        CHECK(output.publish(17) == UiPublishResult::Accepted);
+        CHECK_FALSE(output.binding().accept);
+        CHECK(output.publish(18) == UiPublishResult::Ignored);
+        CHECK_FALSE(destroyed);
+    }
+    if (finish != Finish::Value)
+    {
+        cancellation.emit(asio::cancellation_type::all);
+        CHECK_FALSE(output.binding().accept);
+    }
+    else
+    {
+        output.binding().accept = [&](int)
+        {
+            rebound = true;
+            return true;
+        };
+    }
+    context.restart();
+    context.run();
+    CHECK(destroyed);
+    if (finish == Finish::Value)
+    {
+        CHECK_FALSE(failure);
+        CHECK(result == 17);
+        CHECK(output.publish(19) == UiPublishResult::Accepted);
+        CHECK(rebound);
+    }
+    else
+    {
+        CHECK_FALSE(output.binding().accept);
+        REQUIRE(failure);
+        try
+        {
+            std::rethrow_exception(failure);
+        } catch (const asio::system_error& error)
+        {
+            CHECK(error.code() == asio::error::operation_aborted);
+        }
+        CHECK(result == 0);
+    }
+}
+
 TEST_CASE("Action failure propagates after detaching the screen", "[ui][coroutine][actions]")
 {
     MemoryUi memory;

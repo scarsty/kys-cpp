@@ -57,7 +57,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
     class Message : public DismissibleTextBox
     {
     public:
-        bool highlightValues = false;
+        bool highlightValues{ };
 
     private:
         void drawRow(const std::string& row, int size, int x, int y) const
@@ -113,14 +113,14 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
             Font::getInstance()->draw("輕觸或按確認繼續", 18, left + 32, y + 28, muted);
         }
     };
-    auto box = std::make_unique<Message>();
-    box->highlightValues = highlightValues;
-    box->setText(text);
-    box->setFontSize(fontSize);
-    box->setPosition(
-        (Engine::getInstance()->getUIWidth() - fontSize * Font::getTextDrawSize(text) / 2) / 2,
-        Engine::getInstance()->getUIHeight() / 2);
-    co_await ui.choose(*box);
+
+    Message box;
+    box.highlightValues = highlightValues;
+    box.setText(text);
+    box.setFontSize(fontSize);
+    box.setPosition((Engine::getInstance()->getUIWidth() - fontSize * Font::getTextDrawSize(text) / 2) / 2,
+                    Engine::getInstance()->getUIHeight() / 2);
+    co_await ui.choose(box);
 }
 
 [[nodiscard]] UiTask<int> runChessChoiceMenu(UiFlow& ui, const std::string& title, const std::vector<std::string>& choices,
@@ -129,16 +129,22 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
     std::vector<ChessSelectionItem> items;
     for (const auto& choice : choices)
         items.push_back({.title = choice});
-    auto menu = std::make_unique<ChessSelectionScreen>(title, std::move(items));
-    menu->setCommandMode(true);
-    menu->setCompactChoices(choices.size() <= 4);
+    ChessSelectionScreen menu(title, std::move(items));
+    menu.setCommandMode(true);
+    menu.setCompactChoices(choices.size() <= 4);
     if (style != ChessChoiceStyle::Options)
-        menu->setConfirmation(style == ChessChoiceStyle::DestructiveConfirmation);
-    menu->setActionLabel("確認");
-    menu->setHeaderNote(description);
-    if (position) menu->restorePosition(*position);
-    const int result = co_await runChessSelection(ui, *menu);
-    if (position) *position = menu->position();
+        menu.setConfirmation(style == ChessChoiceStyle::DestructiveConfirmation);
+    menu.setActionLabel("確認");
+    menu.setHeaderNote(description);
+    if (position)
+    {
+        menu.restorePosition(*position);
+    }
+    const int result = co_await runChessSelection(ui, menu);
+    if (position)
+    {
+        *position = menu.position();
+    }
     co_return result;
 }
 
@@ -191,11 +197,11 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
 
 [[nodiscard]] UiTask<void> runComboOverview(UiFlow& ui, std::vector<ChessSelectionItem> items, int selected, const std::string& title)
 {
-    auto screen = std::make_unique<ChessSelectionScreen>(title, std::move(items));
-    screen->setOverviewMode();
-    screen->setBrowseOnly(true);
-    screen->setSelectedItem(selected);
-    co_await runChessSelection(ui, *screen);
+    ChessSelectionScreen screen(title, std::move(items));
+    screen.setOverviewMode();
+    screen.setBrowseOnly(true);
+    screen.setSelectedItem(selected);
+    co_await runChessSelection(ui, screen);
 }
 }
 

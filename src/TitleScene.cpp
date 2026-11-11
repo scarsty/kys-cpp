@@ -521,30 +521,31 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     {
         // Difficulty selection before entering the game
         ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
-        auto diffMenu = std::make_unique<KysChess::ChessSelectionScreen>(
-            "選擇難度", std::vector<KysChess::ChessSelectionItem>{
-                            {.title = "簡單",
-                             .subtitle = "初入江湖",
-                             .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book),
-                             .accent = KysChess::ChessUiStyle::positive,
-                             .summary = "固定棋池，熟悉招募與羈絆"},
-                            {.title = "標準",
-                             .subtitle = "行走江湖",
-                             .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation),
-                             .summary = "透過禁棋調整棋池，打造自己的陣容"},
-                            {.title = "困難",
-                             .subtitle = "問鼎武林",
-                             .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain),
-                             .accent = KysChess::ChessUiStyle::negative,
-                             .summary = "更長的征途，更緊湊的金幣預算"},
-                        });
-        diffMenu->setActionLabel("下一步");
-        diffMenu->setShortChoiceMode();
+        KysChess::ChessSelectionScreen diffMenu(
+            "選擇難度",
+            std::vector<KysChess::ChessSelectionItem>{
+                { .title = "簡單",
+                  .subtitle = "初入江湖",
+                  .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book),
+                  .accent = KysChess::ChessUiStyle::positive,
+                  .summary = "固定棋池，熟悉招募與羈絆" },
+                { .title = "標準",
+                  .subtitle = "行走江湖",
+                  .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation),
+                  .summary = "透過禁棋調整棋池，打造自己的陣容" },
+                { .title = "困難",
+                  .subtitle = "問鼎武林",
+                  .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain),
+                  .accent = KysChess::ChessUiStyle::negative,
+                  .summary = "更長的征途，更緊湊的金幣預算" },
+            });
+        diffMenu.setActionLabel("下一步");
+        diffMenu.setShortChoiceMode();
         KysChess::Difficulty difficulty{ };
         KysChess::ChessTalentId talent{ };
         for (;;)
         {
-            const int diff = co_await runModalNode(ui, *diffMenu);
+            const int diff = co_await runModalNode(ui, diffMenu);
             if (diff < 0)
             {
                 co_return;
@@ -576,12 +577,12 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
                 };
                 talents.push_back(std::move(card));
             }
-            auto talentMenu =
-                std::make_unique<KysChess::ChessSelectionScreen>("選擇棋手天賦", std::move(talents));
-            talentMenu->setActionLabel("開始棋局");
-            talentMenu->setTalentMode();
-            talentMenu->setSelectedItem(static_cast<int>(std::ranges::find(balance.availableTalents, talent) - balance.availableTalents.begin()));
-            const int selected = co_await runModalNode(ui, *talentMenu);
+            KysChess::ChessSelectionScreen talentMenu("選擇棋手天賦", std::move(talents));
+            talentMenu.setActionLabel("開始棋局");
+            talentMenu.setTalentMode();
+            talentMenu.setSelectedItem(static_cast<int>(std::ranges::find(balance.availableTalents, talent)
+                                                        - balance.availableTalents.begin()));
+            const int selected = co_await runModalNode(ui, talentMenu);
             if (selected < 0)
             {
                 continue;

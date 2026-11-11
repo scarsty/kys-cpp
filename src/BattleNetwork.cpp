@@ -151,10 +151,10 @@ UiTask<std::unique_ptr<BattleNetwork>> BattleNetworkFactory::MakeClient(UiFlow& 
 UiTask<bool> BattleNetworkFactory::UI(UiFlow& ui, BattleNetwork& net)
 {
     // 选择队友
-    auto team = std::make_unique<TeamMenu>();
-    team->setMode(1);
-    co_await team->run(ui);
-    auto friends = team->getRoles();
+    TeamMenu team;
+    team.setMode(1);
+    co_await team.run(ui);
+    auto friends = team.getRoles();
 
     std::vector<RoleSave> serializableRoles;
     for (auto r : friends)
@@ -190,12 +190,12 @@ UiTask<bool> BattleNetworkFactory::UI(UiFlow& ui, BattleNetwork& net)
     picosha2::hash256(magicByteArr, magicHash);
     net.addValidation(std::move(magicHash));
 
-    auto waitThis = std::make_unique<DrawableOnCall>(
+    DrawableOnCall waitThis(
         [](DrawableOnCall*)
         {
             Font::getInstance()->draw("等待對方玩家連線...", 40, 30, 30, {200, 200, 50, 255});
         });
-    auto waiting = ui.open(*waitThis);
+    auto waiting = ui.open(waitThis);
     auto inputBlock = waiting.blockInput();
     co_await waiting.presented();
     try

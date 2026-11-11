@@ -403,10 +403,10 @@ UiTask<void> BattleScene::readBattleInfo(UiFlow& ui)
         }
         else
         {
-            auto team_menu = std::make_unique<TeamMenu>();
-            team_menu->setMode(1);
-            co_await team_menu->run(ui);
-            friends_ = team_menu->getRoles();
+            TeamMenu team_menu;
+            team_menu.setMode(1);
+            co_await team_menu.run(ui);
+            friends_ = team_menu.getRoles();
         }
         //队友
         for (int i = 0; i < friends_.size(); i++)
@@ -1049,7 +1049,7 @@ UiTask<void> BattleScene::actMove(UiFlow& ui, Role* r)
 
 UiTask<void> BattleScene::actUseMagic(UiFlow& ui, Role* r)
 {
-    auto magic_menu = std::make_unique<BattleMagicMenu>();
+    BattleMagicMenu magic_menu;
     while (true)
     {
         Magic* magic = nullptr;
@@ -1059,7 +1059,7 @@ UiTask<void> BattleScene::actUseMagic(UiFlow& ui, Role* r)
         }
         else
         {
-            magic_menu->setStartItem(r->SelectedMagic);
+            magic_menu.setStartItem(r->SelectedMagic);
             if (r->isAuto())
             {
                 magic = r->AI_Magic;
@@ -1067,10 +1067,10 @@ UiTask<void> BattleScene::actUseMagic(UiFlow& ui, Role* r)
             }
             else
             {
-                magic_menu->setRole(r);
-                co_await ui.choose(*magic_menu);
-                magic = magic_menu->getMagic();
-                r->SelectedMagic = magic_menu->getResult();
+                magic_menu.setRole(r);
+                co_await ui.choose(magic_menu);
+                magic = magic_menu.getMagic();
+                r->SelectedMagic = magic_menu.getResult();
             }
         }
         if (magic == nullptr)
@@ -1251,12 +1251,12 @@ UiTask<void> BattleScene::actMedicine(UiFlow& ui, Role* r)
 UiTask<void> BattleScene::actUseHiddenWeapon(UiFlow& ui, Role* r)
 {
     // 网络交流，不管物品
-    auto item_menu = std::make_unique<BattleItemMenu>();
-    item_menu->setRole(r);
-    item_menu->setForceItemType({ 4 });
-    item_menu->setPosition(300, 0);
-    co_await item_menu->run(ui);
-    auto item = item_menu->getCurrentItem();
+    BattleItemMenu item_menu;
+    item_menu.setRole(r);
+    item_menu.setForceItemType({ 4 });
+    item_menu.setPosition(300, 0);
+    co_await item_menu.run(ui);
+    auto item = item_menu.getCurrentItem();
     if (item)
     {
         calSelectLayer(r, 1, calActionStep(r->HiddenWeapon));
@@ -1275,7 +1275,7 @@ UiTask<void> BattleScene::actUseHiddenWeapon(UiFlow& ui, Role* r)
                 r2->addShowString(std::format("-{}", v), { 255, 20, 20, 255 });
             }
             r->PhysicalPower = GameUtil::limit(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
-            item_menu->addItem(item, -1);
+            item_menu.addItem(item, -1);
             r->ExpGot += v;
             r->Acted = 1;
             co_await commitAction(r);
@@ -1302,25 +1302,25 @@ UiTask<void> BattleScene::actUseHiddenWeapon(UiFlow& ui, Role* r)
 UiTask<void> BattleScene::actUseDrug(UiFlow& ui, Role* r)
 {
     // 网络交流，不管物品
-    auto item_menu = std::make_unique<BattleItemMenu>();
-    item_menu->setForceItemType({ 3 });
-    item_menu->setRole(r);
-    item_menu->setPosition(300, 0);
-    co_await item_menu->run(ui);
-    auto item = item_menu->getCurrentItem();
+    BattleItemMenu item_menu;
+    item_menu.setForceItemType({ 3 });
+    item_menu.setRole(r);
+    item_menu.setPosition(300, 0);
+    co_await item_menu.run(ui);
+    auto item = item_menu.getCurrentItem();
     if (item)
     {
         Role r0 = *r;
         r->useItem(item);
-        item_menu->addItem(item, -1);
+        item_menu.addItem(item, -1);
         r->Acted = 1;
         co_await commitAction(r);
-        auto df = std::make_unique<ShowRoleDifference>(&r0, r);
-        df->setText(std::format("{}服用{}", r->Name, item->Name));
-        df->setShowHead(false);
-        df->setPosition(250, 220);
-        df->dismissAfterFrames(40);
-        co_await ui.choose(*df);
+        ShowRoleDifference df(&r0, r);
+        df.setText(std::format("{}服用{}", r->Name, item->Name));
+        df.setShowHead(false);
+        df.setPosition(250, 220);
+        df.dismissAfterFrames(40);
+        co_await ui.choose(df);
     }
     else
     {
@@ -1671,13 +1671,13 @@ int BattleScene::calHiddenWeaponHurt(Role* r1, Role* r2, Item* item, int dis)
 
 UiTask<void> BattleScene::showMagicName(UiFlow& ui, std::string name)
 {
-    auto magic_name = std::make_unique<DismissibleTextBox>();
-    magic_name->setText(name);
+    DismissibleTextBox magic_name;
+    magic_name.setText(name);
     int x = Engine::getInstance()->getUIWidth() / 2 - Font::getTextDrawSize(name) * 10 / 2 - 10;
-    magic_name->setPosition(x, 150);
-    magic_name->setFontSize(20);
-    magic_name->dismissAfterFrames(40);
-    co_await ui.choose(*magic_name);
+    magic_name.setPosition(x, 150);
+    magic_name.setFontSize(20);
+    magic_name.dismissAfterFrames(40);
+    co_await ui.choose(magic_name);
 }
 
 //显示数字，同时显示打退进度条
@@ -1966,20 +1966,20 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
         r->ExpGot += info_->Exp / alive_teammate.size();
     }
 
-    auto show_exp = std::make_unique<ShowExp>();
+    ShowExp show_exp;
     if (result_ == 0)
     {
-        show_exp->setText("勝利獲得經驗");
+        show_exp.setText("勝利獲得經驗");
     }
     else
     {
-        show_exp->setText("失敗也有經驗");
+        show_exp.setText("失敗也有經驗");
     }
-    show_exp->setRoles(alive_teammate);
-    co_await ui.choose(*show_exp);
+    show_exp.setRoles(alive_teammate);
+    co_await ui.choose(show_exp);
 
     // 升级，修炼物品
-    auto diff = std::make_unique<ShowRoleDifference>();
+    ShowRoleDifference diff;
     for (auto r : alive_teammate)
     {
         if (completed_)
@@ -2028,9 +2028,9 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
         }
         if (change)
         {
-            diff->setTwinRole(&r0, r);
-            diff->setText("升級");
-            co_await ui.choose(*diff);
+            diff.setTwinRole(&r0, r);
+            diff.setText("升級");
+            co_await ui.choose(diff);
         }
 
         //修炼秘笈
@@ -2045,9 +2045,9 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
             }
             if (change)
             {
-                diff->setTwinRole(&r0, r);
-                diff->setText(std::format("修煉{}成功", item->Name));
-                co_await ui.choose(*diff);
+                diff.setTwinRole(&r0, r);
+                diff.setText(std::format("修煉{}成功", item->Name));
+                co_await ui.choose(diff);
             }
             if (item->MakeItem[0] >= 0 && r->ExpForMakeItem >= item->NeedExpForMakeItem && Event::getInstance()->haveItemBool(item->NeedMaterial))
             {
@@ -2094,12 +2094,12 @@ void BattleScene::setupRolePosition(Role* r, int team, int x, int y)
 
 UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
 {
-    auto waitThis = std::make_unique<DrawableOnCall>(
+    DrawableOnCall waitThis(
         [](DrawableOnCall*)
         {
             Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, {200, 200, 50, 255});
         });
-    auto waiting = ui.open(*waitThis);
+    auto waiting = ui.open(waitThis);
     auto inputBlock = waiting.blockInput();
     BattleNetwork::SerializableBattleAction action;
     try

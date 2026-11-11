@@ -50,11 +50,11 @@ void appendUniqueRole(std::vector<Role*>& roles, Role* role)
         }
     }
 
-    auto teamMenu = std::make_unique<TeamMenu>();
-    teamMenu->setMode(1);
-    teamMenu->setForceMainRole(true);
-    co_await teamMenu->run(ui);
-    for (auto* role : teamMenu->getRoles())
+    TeamMenu teamMenu;
+    teamMenu.setMode(1);
+    teamMenu.setForceMainRole(true);
+    co_await teamMenu.run(ui);
+    for (auto* role : teamMenu.getRoles())
     {
         if (allies.size() >= TEAMMATE_COUNT)
         {
@@ -530,10 +530,10 @@ UiTask<bool> Event::tryBattle(UiFlow& ui, int battle_id, int get_exp)
     LOG("Battle mode: {}\n", battle_mode);
     if (battle_mode == 0 || battle_mode == 1)
     {
-        auto battle = std::make_unique<BattleScene>();
-        battle->setID(battle_id);
-        battle->setHaveFailExp(get_exp);
-        result = co_await battle->run(ui);
+        BattleScene battle;
+        battle.setID(battle_id);
+        battle.setHaveFailExp(get_exp);
+        result = co_await battle.run(ui);
     }
     else if (battle_mode >= 2 && battle_mode <= 4)
     {
@@ -556,11 +556,9 @@ UiTask<bool> Event::tryBattle(UiFlow& ui, int battle_id, int get_exp)
         else
         {
             auto session = std::move(*standalone).createSession();
-            auto battle = std::make_unique<BattleSceneHades>(*session);
-            result = co_await battle->run(ui);
-            if (KysChess::chessGuiBattleReadyForPostBattle(
-                    battle->completedSceneRun(),
-                    battle->completedActionResult()))
+            BattleSceneHades battle(*session);
+            result = co_await battle.run(ui);
+            if (KysChess::chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()))
             {
                 restoreClassicHadesAllyVitals(*session, allies);
             }
@@ -1267,16 +1265,16 @@ void Event::setSexual(int role_id, int value)
 UiTask<void> Event::shop(UiFlow& ui)
 {
     co_await oldTalk(ui, 0xB9E, 0x6F, 0);
-    auto shop = std::make_unique<UIShop>();
-    shop->setShopID(rand_.rand_int(5));
-    int result = co_await ui.choose(*shop);
+    UIShop shop;
+    shop.setShopID(rand_.rand_int(5));
+    int result = co_await ui.choose(shop);
     if (result == 0)
     {
-        const int price = shop->calNeedMoney();
+        const int price = shop.calNeedMoney();
         for (int index = 0; index < SHOP_ITEM_COUNT; ++index)
         {
-            addItemWithoutHint(shop->shop_->ItemID[index], shop->plan_buy_[index]);
-            shop->shop_->Total[index] -= shop->plan_buy_[index];
+            addItemWithoutHint(shop.shop_->ItemID[index], shop.plan_buy_[index]);
+            shop.shop_->Total[index] -= shop.plan_buy_[index];
         }
         addItemWithoutHint(Item::MoneyItemID, -price);
     }
@@ -1609,10 +1607,10 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
             char_ptr = (char*)&x50[x50[e3 + i]];
             strs.push_back(std::to_string(i) + char_ptr);
         }
-        auto menu = std::make_unique<MenuText>();
-        menu->setStrings(strs);
-        menu->setPosition(e5, e6);
-        x50[e4] = co_await ui.choose(*menu) + 1;
+        MenuText menu;
+        menu.setStrings(strs);
+        menu.setPosition(e5, e6);
+        x50[e4] = co_await ui.choose(menu) + 1;
     }
     break;
     case 41:    //画一张图

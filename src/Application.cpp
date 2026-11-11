@@ -59,10 +59,10 @@ int Application::run()
     //引擎初始化之后才能创建纹理
     engine->createAssistTexture("scene", 1280, 720);
 
-    auto s = std::make_unique<TitleScene>(); // 开始界面
+    TitleScene s;    // 开始界面
     UiSession session;
     UiFlow ui(session);
-    session.run(s->run(ui));
+    session.run(s.run(ui));
 
     return 0;
 }

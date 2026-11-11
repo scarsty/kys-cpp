@@ -47,24 +47,24 @@ UiTask<int> UISystem::askExit(UiFlow& ui, int mode)
             {
                 asking = false;
             });
-        auto menu = std::make_unique<MenuText>();
-        menu->setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
-        menu->setFontSize(24);
+        MenuText menu;
+        menu.setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
+        menu.setFontSize(24);
         int x = 880, y = 100;
         if (mode == 1)
         {
             //menu->getChild(1)->setVisible(false);
             x = Engine::getInstance()->getUIWidth() - 150;
             y = 20;
-            menu->setIsDark(1);
+            menu.setIsDark(1);
         }
         if (!ui.inGame())
         {
-            menu->getChild(2)->setVisible(false);
+            menu.getChild(2)->setVisible(false);
         }
-        menu->arrange(0, 0, 0, 40);
-        menu->setPosition(x, y);
-        int r = co_await ui.choose(*menu);
+        menu.arrange(0, 0, 0, 40);
+        menu.setPosition(x, y);
+        int r = co_await ui.choose(menu);
         if (r == 1)
         {
             ui.requestShutdown();
@@ -84,20 +84,20 @@ UiTask<void> UISystem::selectAction(UiFlow ui, int selection)
     if (selection == 0)
     {
         // 读档
-        auto ui_load = std::make_unique<UISave>();
-        ui_load->setMode(0);
-        ui_load->setFontSize(22);
-        ui_load->setPosition(x, 100);
-        result_ = co_await ui.choose(*ui_load);
+        UISave ui_load;
+        ui_load.setMode(0);
+        ui_load.setFontSize(22);
+        ui_load.setPosition(x, 100);
+        result_ = co_await ui.choose(ui_load);
     }
     else if (selection == 1)
     {
         // 存档
-        auto ui_save = std::make_unique<UISave>();
-        ui_save->setMode(1);
-        ui_save->setFontSize(22);
-        ui_save->setPosition(x, 100);
-        result_ = co_await ui.choose(*ui_save);
+        UISave ui_save;
+        ui_save.setMode(1);
+        ui_save.setFontSize(22);
+        ui_save.setPosition(x, 100);
+        result_ = co_await ui.choose(ui_save);
     }
     else if (selection == 2)
     {
@@ -111,25 +111,25 @@ UiTask<void> UISystem::selectAction(UiFlow ui, int selection)
         {
             modes[mode] += "（當前）";
         }
-        auto menu = std::make_unique<MenuText>();
-        menu->setStrings(modes);
-        menu->setFontSize(24);
+        MenuText menu;
+        menu.setStrings(modes);
+        menu.setFontSize(24);
         if (!ui.inGame())
         {
-            menu->getChild(2)->setVisible(false);
+            menu.getChild(2)->setVisible(false);
         }
-        menu->arrange(0, 0, 0, 40);
-        menu->setPosition(x, 100);
-        result_ = co_await ui.choose(*menu);
+        menu.arrange(0, 0, 0, 40);
+        menu.setPosition(x, 100);
+        result_ = co_await ui.choose(menu);
         if (result_ >= 0)
         {
             GameUtil::getInstance()->setKey("game", "battle_mode", std::to_string(result_));
-            auto text = std::make_unique<DismissibleTextBox>();
+            DismissibleTextBox text;
             mode = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
-            text->setText("戰鬥模式已設置為：" + modes[mode]);
-            text->setFontSize(24);
-            text->setPosition(x, 100);
-            co_await ui.choose(*text);
+            text.setText("戰鬥模式已設置為：" + modes[mode]);
+            text.setFontSize(24);
+            text.setPosition(x, 100);
+            co_await ui.choose(text);
         }
     }
     else if (selection == title_->getChildCount() - 1)

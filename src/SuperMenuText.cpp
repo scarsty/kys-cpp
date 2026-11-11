@@ -330,12 +330,12 @@ UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
         co_return true;
     }
 
-    auto confirm = std::make_unique<MenuText>();
-    confirm->setStrings({ "確認", "取消" });
-    confirm->setFontSize(fontSize_);
-    confirm->setHaveBox(true);
-    confirm->arrange(150, 350, 150, 0);
-    if (co_await ui.choose(*confirm) == 0)
+    MenuText confirm;
+    confirm.setStrings({ "確認", "取消" });
+    confirm.setFontSize(fontSize_);
+    confirm.setHaveBox(true);
+    confirm.arrange(150, 350, 150, 0);
+    if (co_await ui.choose(confirm) == 0)
     {
         co_return true;
     }

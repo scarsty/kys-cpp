@@ -1120,11 +1120,12 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
         Button* cancel_{};
         SDL_Rect frame_{};
     };
-    auto box = std::make_unique<SearchBox>();
-    box->setText(query);
-    if (co_await ui.choose(*box) == 0)
+
+    SearchBox box;
+    box.setText(query);
+    if (co_await ui.choose(box) == 0)
     {
-        co_return box->getText();
+        co_return box.getText();
     }
     co_return std::nullopt;
 }

@@ -670,17 +670,17 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
 
     using namespace KysChess;
     using ChessUiStyle::Icon;
-    auto menu = std::make_unique<ChessSelectionScreen>(
-        "戰前佈陣", std::vector<ChessSelectionItem>{
-                        {.title = "地圖佈陣", .image = chessSelectionIcon(Icon::Map)},
-                        {.title = "列表佈陣", .image = chessSelectionIcon(Icon::List)},
-                        {.title = "開始戰鬥", .image = chessSelectionIcon(Icon::Play)},
-                    });
-    menu->setCommandMode(true);
-    menu->setExitable(false);
+    ChessSelectionScreen menu("戰前佈陣",
+                              std::vector<ChessSelectionItem>{
+                                  { .title = "地圖佈陣", .image = chessSelectionIcon(Icon::Map) },
+                                  { .title = "列表佈陣", .image = chessSelectionIcon(Icon::List) },
+                                  { .title = "開始戰鬥", .image = chessSelectionIcon(Icon::Play) },
+                              });
+    menu.setCommandMode(true);
+    menu.setExitable(false);
     for (;;)
     {
-        const int choice = co_await runChessSelection(ui, *menu);
+        const int choice = co_await runChessSelection(ui, menu);
         if (choice == 2)
         {
             co_return;
@@ -2907,10 +2907,10 @@ UiTask<void> BattleSceneHades::runPositionSwapLoop(UiFlow& ui)
     {
         swapHoverCell_.reset();
     }
-    auto node = std::make_unique<PositionSwapNode>(this);
+    PositionSwapNode node(this);
     for (;;)
     {
-        const auto command = co_await ui.run(*node);
+        const auto command = co_await ui.run(node);
         if (command.first < 0)
         {
             break;

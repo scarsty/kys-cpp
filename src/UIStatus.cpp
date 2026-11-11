@@ -391,32 +391,32 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
 
     if (selection == 0)
     {
-        auto team_menu = std::make_unique<TeamMenu>();
-        team_menu->setText(std::format("{}要為誰醫療", role_->Name));
-        co_await team_menu->run(ui);
-        auto role = team_menu->getRole();
+        TeamMenu team_menu;
+        team_menu.setText(std::format("{}要為誰醫療", role_->Name));
+        co_await team_menu.run(ui);
+        auto role = team_menu.getRole();
         if (role)
         {
             Role r = *role;
             role_->medicine(role);
-            auto df = std::make_unique<ShowRoleDifference>(&r, role);
-            df->setText(std::format("{}接受{}醫療", role->Name, role_->Name));
-            co_await ui.choose(*df);
+            ShowRoleDifference df(&r, role);
+            df.setText(std::format("{}接受{}醫療", role->Name, role_->Name));
+            co_await ui.choose(df);
         }
     }
     else if (selection == 1)
     {
-        auto team_menu = std::make_unique<TeamMenu>();
-        team_menu->setText(std::format("{}要為誰解毒", role_->Name));
-        co_await team_menu->run(ui);
-        auto role = team_menu->getRole();
+        TeamMenu team_menu;
+        team_menu.setText(std::format("{}要為誰解毒", role_->Name));
+        co_await team_menu.run(ui);
+        auto role = team_menu.getRole();
         if (role)
         {
             Role r = *role;
             role_->detoxification(role);
-            auto df = std::make_unique<ShowRoleDifference>(&r, role);
-            df->setText(std::format("{}接受{}解毒", role->Name, role_->Name));
-            co_await ui.choose(*df);
+            ShowRoleDifference df(&r, role);
+            df.setText(std::format("{}接受{}解毒", role->Name, role_->Name));
+            co_await ui.choose(df);
         }
     }
     else if (selection == 2)
@@ -426,16 +426,16 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
     }
     if (selection >= 3 && selection < 7)
     {
-        auto menu = std::make_unique<BattleMagicMenu>();
-        menu->setRole(role_);
+        BattleMagicMenu menu;
+        menu.setRole(role_);
         //int count = menu->getChildCount();
         //role_->Auto = 0;    //.....
         //role_->Team = 0;
-        menu->setPosition(730, 630 - 30 * role_->getLearnedMagicCount());
-        co_await menu->run(ui);
-        if (menu->getMagic())
+        menu.setPosition(730, 630 - 30 * role_->getLearnedMagicCount());
+        co_await menu.run(ui);
+        if (menu.getMagic())
         {
-            int id = menu->getMagic()->ID;
+            int id = menu.getMagic()->ID;
             for (auto& em : role_->EquipMagic)
             {
                 if (em == id)
@@ -448,13 +448,13 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
     }
     if (selection == 7)
     {
-        auto menu = std::make_unique<BattleEquipItemMenu>();
-        menu->setRole(role_);
-        menu->setPosition(730, 630 - 30 * menu->getChildCount());
-        co_await menu->run(ui);
-        if (menu->getItem())
+        BattleEquipItemMenu menu;
+        menu.setRole(role_);
+        menu.setPosition(730, 630 - 30 * menu.getChildCount());
+        co_await menu.run(ui);
+        if (menu.getItem())
         {
-            int id = menu->getItem()->ID;
+            int id = menu.getItem()->ID;
             role_->EquipItem = id;
         }
     }
@@ -485,19 +485,19 @@ UiTask<void> UIStatus::selectEquipment(UiFlow ui, std::set<int> types)
             mainUi.setVisible(mainVisible);
             setVisible(viewVisible);
         });
-    auto menu = std::make_unique<UIItem>();
-    menu->setIsDark(1);
-    menu->setRole(role_);
-    menu->setForceItemType(types);
-    auto* head = menu->addChild<Head>();
+    UIItem menu;
+    menu.setIsDark(1);
+    menu.setRole(role_);
+    menu.setForceItemType(types);
+    auto* head = menu.addChild<Head>();
     head->setRole(role_);
     head->setPosition(-280, 60);
     head->setAlwaysLight(1);
 
-    menu->setPosition(300, 0);
-    co_await menu->run(ui);
-    if (menu->getCurrentItem())
+    menu.setPosition(300, 0);
+    co_await menu.run(ui);
+    if (menu.getCurrentItem())
     {
-        role_->equip(menu->getCurrentItem());
+        role_->equip(menu.getCurrentItem());
     }
 }

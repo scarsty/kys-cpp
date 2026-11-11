@@ -157,12 +157,12 @@ UiTask<void> Console::run(UiFlow& ui)
 {
     std::string code;
     {
-        auto input = std::make_unique<InputBox>("神秘代碼：", 30);
-        input->setInputPosition(350, 300);
-        const int inputResult = co_await ui.choose(*input);
+        InputBox input("神秘代碼：", 30);
+        input.setInputPosition(350, 300);
+        const int inputResult = co_await ui.choose(input);
         if (inputResult >= 0)
         {
-            code = input->getText();
+            code = input.getText();
         }
         else
         {

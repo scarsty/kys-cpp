@@ -1,11 +1,11 @@
 #include "UiLoop.h"
+#include "UiWait.h"
 
-#include <asio/redirect_error.hpp>
+#include <SDL3/SDL_timer.h>
+#include <algorithm>
 #include <asio/steady_timer.hpp>
 #include <asio/this_coro.hpp>
 #include <asio/use_awaitable.hpp>
-#include <SDL3/SDL_timer.h>
-#include <algorithm>
 #include <cassert>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -15,16 +15,11 @@ UiLoop* UiLoop::active_{ };
 
 struct UiLoop::FrameWait
 {
-    explicit FrameWait(asio::any_io_executor executor) : timer(executor)
-    {
-    }
-    asio::steady_timer timer;
+    UiOutput<bool> ready;
 };
 
-UiLoop::UiLoop(std::function<void()> frame, std::function<void()> poll,
-               std::chrono::steady_clock::duration interval) : frame_(std::move(frame)),
-                                                               poll_(std::move(poll)),
-                                                               interval_(interval)
+UiLoop::UiLoop(std::function<void()> frame, std::function<void()> poll, std::chrono::steady_clock::duration interval) :
+    frame_(std::move(frame)), poll_(std::move(poll)), interval_(interval)
 {
     assert(interval_ > std::chrono::steady_clock::duration::zero());
 }
@@ -39,25 +34,14 @@ UiTask<void> UiLoop::nextFrame()
 {
     const auto executor = co_await asio::this_coro::executor;
     assert(active_ == this && &executor.context() == &context_);
-    FrameWait wait(executor);
-    wait.timer.expires_at(std::chrono::steady_clock::time_point::max());
+    FrameWait wait;
     frames_.push_back(&wait);
     UiScopeExit unregister(
         [&]
         {
             std::erase(frames_, &wait);
         });
-    asio::error_code error;
-    co_await wait.timer.async_wait(asio::redirect_error(asio::use_awaitable, error));
-    const auto cancellation = co_await asio::this_coro::cancellation_state;
-    if (cancellation.cancelled() != asio::cancellation_type::none)
-    {
-        throw asio::system_error(asio::error::operation_aborted);
-    }
-    if (error && error != asio::error::operation_aborted)
-    {
-        throw asio::system_error(error);
-    }
+    co_await uiAwaitOutput(wait.ready);
 }
 
 UiTask<void> UiLoop::delay(std::chrono::steady_clock::duration duration)
@@ -99,7 +83,7 @@ void UiLoop::pump(const bool& done)
         frames_.clear();
         for (const auto& entry : ready)
         {
-            entry->timer.cancel();
+            entry->ready.publish(true);
         }
     }
 #ifdef __EMSCRIPTEN__

@@ -569,19 +569,19 @@ UiTask<void> UIItem::useItem(UiFlow ui, int selection)
         {
             if (!role)
             {
-                auto team_menu = std::make_unique<TeamMenu>();
-                team_menu->setItem(current_item_);
-                team_menu->setText(std::format("誰要使用{}", current_item_->Name));
-                co_await team_menu->run(ui);
-                role = team_menu->getRole();
+                TeamMenu team_menu;
+                team_menu.setItem(current_item_);
+                team_menu.setText(std::format("誰要使用{}", current_item_->Name));
+                co_await team_menu.run(ui);
+                role = team_menu.getRole();
             }
             if (role && role->canUseItem(current_item_))
             {
                 Role r = *role;
                 role->useItem(current_item_);
-                auto df = std::make_unique<ShowRoleDifference>(&r, role);
-                df->setText(std::format("{}服用{}", role->Name, current_item_->Name));
-                co_await ui.choose(*df);
+                ShowRoleDifference df(&r, role);
+                df.setText(std::format("{}服用{}", role->Name, current_item_->Name));
+                co_await ui.choose(df);
                 Event::getInstance()->addItemWithoutHint(current_item_->ID, -1);
             }
         }
@@ -589,16 +589,16 @@ UiTask<void> UIItem::useItem(UiFlow ui, int selection)
         {
             if (!role)
             {
-                auto team_menu = std::make_unique<TeamMenu>();
-                team_menu->setItem(current_item_);
+                TeamMenu team_menu;
+                team_menu.setItem(current_item_);
                 auto format_str = "誰要修煉{}";
                 if (current_item_->ItemType == 1)
                 {
                     format_str = "誰要裝備{}";
                 }
-                team_menu->setText(std::format(std::runtime_format(format_str), current_item_->Name));
-                co_await team_menu->run(ui);
-                role = team_menu->getRole();
+                team_menu.setText(std::format(std::runtime_format(format_str), current_item_->Name));
+                co_await team_menu.run(ui);
+                role = team_menu.getRole();
             }
             if (role && role->canUseItem(current_item_))
             {

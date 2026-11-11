@@ -34,11 +34,9 @@ public:
         return UiPresentation(*this, view, UiInputOwnership::None);
     }
 
-    template <class View>
-    UiTask<typename View::Decision> run(View& view);
+    template <class View> UiTask<typename View::Decision> run(View& view);
 
-    template <class View>
-    UiTask<typename View::Decision> choose(View& view)
+    template <class View> UiTask<typename View::Decision> choose(View& view)
     {
         return run(view);
     }
@@ -111,7 +109,8 @@ private:
     friend class UiPresentation;
     friend class UiActionScope;
 
-    UiFlow(UiSession& session, GameContext& game) : session_(session), game_(&game), navigation_(std::make_shared<UiSession::NavigationScope>())
+    UiFlow(UiSession& session, GameContext& game) :
+        session_(session), game_(&game), navigation_(std::make_shared<UiSession::NavigationScope>())
     {
     }
 
@@ -124,23 +123,23 @@ private:
 // 每次 run 的區域變數；返回前取消並等待所有工作。
 class UiActionScope
 {
-  public:
+public:
     UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view);
     ~UiActionScope();
-    void start();
+    UiTask<void> run();
     bool accept(Widget& source, const UiAction& action);
     void hover(UiHoverAction action);
     void update();
+
     bool busy() const
     {
         return foreground_;
     }
+
     void requestClose();
     bool acceptsResult() const;
-    UiTask<void> wait();
-    UiTask<void> stop();
 
-  private:
+private:
     enum class Kind
     {
         Foreground,
@@ -153,21 +152,18 @@ class UiActionScope
     Widget& view_;
     std::vector<std::unique_ptr<Work>> work_;
     UiHoverAction hovered_;
-    Work* hover_work_{};
-    asio::steady_timer wake_;
+    Work* hover_work_{ };
+    UiOutput<bool> wake_;
     std::exception_ptr failure_;
-    bool closing_{};
-    bool foreground_{};
-    void notify();
-    UiTask<void> changed();
+    bool closing_{ };
+    bool foreground_{ };
     void ready();
     UiTask<void> invoke(Work& work);
     void enqueue(UiAction action, Kind kind);
     void finished(Work& work, std::exception_ptr error);
 };
 
-template <class View>
-UiTask<typename View::Decision> UiFlow::run(View& view)
+template <class View> UiTask<typename View::Decision> UiFlow::run(View& view)
 {
     using Result = typename View::Decision;
     auto presentation = open(view);
@@ -185,43 +181,19 @@ UiTask<typename View::Decision> UiFlow::run(View& view)
         scope.requestClose();
         return true;
     };
-    scope.start();
-    std::exception_ptr failure;
-    try
-    {
-        co_await scope.wait();
-    }
-    catch (...)
-    {
-        failure = std::current_exception();
-    }
-    binding.accept = {};
-    // 清理必須能暫停；先完成子工作，再解除呈現及銷毀控制項。
-    co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
-    try
-    {
-        co_await scope.stop();
-    }
-    catch (...)
-    {
-        if (!failure)
+    UiScopeExit unbind(
+        [&]
         {
-            failure = std::current_exception();
-        }
-    }
-    co_await asio::this_coro::reset_cancellation_state(asio::enable_terminal_cancellation());
-    if (failure)
-    {
-        std::rethrow_exception(failure);
-    }
+            binding.accept = { };
+        });
+    co_await scope.run();
     assert(result);
     co_return std::move(*result);
 }
 
 namespace ui
 {
-template <class Callable>
-auto co_invoke(Callable callable)
+template <class Callable> auto co_invoke(Callable callable)
 {
     return [callable = std::move(callable)](UiFlow flow) mutable
     {

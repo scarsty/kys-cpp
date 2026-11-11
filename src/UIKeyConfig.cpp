@@ -70,12 +70,12 @@ UiTask<void> UIKeyConfig::selectAction(UiFlow ui, int selection)
     result_ = selection;
     if (result_ >= 0 && result_ < 9)
     {
-        auto button = std::make_unique<ButtonGetKey>();
+        ButtonGetKey button;
         int x, y;
         childs_[result_]->getPosition(x, y);
-        button->setText("按下一個鍵");
-        button->setPosition(x + 20, y + 20);
-        int r = co_await ui.choose(*button);
+        button.setText("按下一個鍵");
+        button.setPosition(x + 20, y + 20);
+        int r = co_await ui.choose(button);
 
         auto b = (Button*)childs_[result_].get();
         b->setText(b->getText().substr(0, 3) + keyToString(r));

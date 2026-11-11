@@ -415,20 +415,27 @@ ChessSelectionItem comboCard(const ChessGameSession& session, const ComboDef& co
     return card;
 }
 
-std::unique_ptr<ChessSelectionScreen> makeSelection(const std::string& title, const SessionMenuData& data)
+void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
 {
-    auto menu = std::make_unique<ChessSelectionScreen>(title, data.cards);
-    menu->setBrowseOnly(data.browseOnly);
-    menu->setShopMode(data.shopMode);
-    menu->setDoubleClickConfirms(data.doubleClickConfirms);
-    menu->setCommandMode(data.commandMode);
-    if (data.shortChoice) menu->setShortChoiceMode();
-    if (data.overviewMode) menu->setOverviewMode();
-    menu->setActionLabel(data.actionLabel);
-    menu->setHeaderNote(data.headerNote);
-    if (data.position) menu->restorePosition(*data.position);
-    menu->setSearchEnabled(data.cards.size() > 12);
-    return menu;
+    menu.setBrowseOnly(data.browseOnly);
+    menu.setShopMode(data.shopMode);
+    menu.setDoubleClickConfirms(data.doubleClickConfirms);
+    menu.setCommandMode(data.commandMode);
+    if (data.shortChoice)
+    {
+        menu.setShortChoiceMode();
+    }
+    if (data.overviewMode)
+    {
+        menu.setOverviewMode();
+    }
+    menu.setActionLabel(data.actionLabel);
+    menu.setHeaderNote(data.headerNote);
+    if (data.position)
+    {
+        menu.restorePosition(*data.position);
+    }
+    menu.setSearchEnabled(data.cards.size() > 12);
 }
 
 [[nodiscard]] UiTask<int> runSelection(UiFlow& ui,
@@ -442,12 +449,16 @@ std::unique_ptr<ChessSelectionScreen> makeSelection(const std::string& title, co
     {
         co_return -1;
     }
-    auto menu = makeSelection(title, data);
-    menu->setExitable(exitable);
-    menu->setSearchEnabled(showSearch || data.cards.size() > 12);
-    menu->setDetailRenderer(std::move(detailRenderer));
-    const int result = co_await runChessSelection(ui, *menu);
-    if (data.position) *data.position = menu->position();
+    ChessSelectionScreen menu(title, data.cards);
+    configureSelection(menu, data);
+    menu.setExitable(exitable);
+    menu.setSearchEnabled(showSearch || data.cards.size() > 12);
+    menu.setDetailRenderer(std::move(detailRenderer));
+    const int result = co_await runChessSelection(ui, menu);
+    if (data.position)
+    {
+        *data.position = menu.position();
+    }
     co_return result;
 }
 
@@ -492,9 +503,9 @@ std::unique_ptr<ChessSelectionScreen> makeSelection(const std::string& title, co
 
 [[nodiscard]] UiTask<int> runSaveSlotMenu(UiFlow& ui, int mode)
 {
-    auto menu = std::make_unique<UISave>();
-    menu->setMode(mode);
-    co_return co_await ui.choose(*menu);
+    UISave menu;
+    menu.setMode(mode);
+    co_return co_await ui.choose(menu);
 }
 
 [[nodiscard]] UiTask<bool> confirmReturnToTitle(UiFlow& ui)
@@ -1207,14 +1218,13 @@ std::string_view pvpSaveValidationStep(ChessPvpSaveError error)
                                                                                            std::string targetLabel,
                                                                                            std::string_view operation)
 {
-    auto verification =
-        std::make_unique<ChessPvpVerificationNode>(std::move(content), payload, std::move(targetLabel));
-    if (!co_await ui.run(*verification))
+    ChessPvpVerificationNode verification(std::move(content), payload, std::move(targetLabel));
+    if (!co_await ui.run(verification))
     {
         co_return std::nullopt;
     }
 
-    auto result = verification->takeVerificationResult();
+    auto result = verification.takeVerificationResult();
     if (!result.valid)
     {
         LOG(
@@ -1320,14 +1330,14 @@ std::string invalidPvpBattleSeedMessage()
 
 [[nodiscard]] UiTask<std::optional<std::uint32_t>> editPvpBattleSeed(UiFlow& ui, std::uint32_t current)
 {
-    auto input = std::make_unique<InputBox>(std::format("目前種子 {}，請輸入新的戰鬥種子：", current), 26);
-    input->setInputPosition(300, 280);
-    const int inputResult = co_await ui.choose(*input);
+    InputBox input(std::format("目前種子 {}，請輸入新的戰鬥種子：", current), 26);
+    input.setInputPosition(300, 280);
+    const int inputResult = co_await ui.choose(input);
     if (inputResult < 0)
     {
         co_return std::nullopt;
     }
-    const auto parsed = parsePvpBattleSeed(input->getText());
+    const auto parsed = parsePvpBattleSeed(input.getText());
     if (!parsed)
     {
         co_await showChessMessage(ui, invalidPvpBattleSeedMessage());
@@ -1468,11 +1478,12 @@ UiTask<bool> ChessGuiSessionAdapter::chooseForcedBans(UiFlow& ui)
             card.subtitle = card.character->banned ? "已封禁 · 本局永久" : "可封禁";
             card.character->context = card.subtitle;
         }
-        auto view = makeSelection("禁棋選擇", data);
+        ChessSelectionScreen view("禁棋選擇", data.cards);
+        configureSelection(view, data);
         int choice{ };
         for (;;)
         {
-            choice = co_await runChessSelection(ui, *view);
+            choice = co_await runChessSelection(ui, view);
             if (choice >= 0)
             {
                 break;
@@ -1484,7 +1495,7 @@ UiTask<bool> ChessGuiSessionAdapter::chooseForcedBans(UiFlow& ui)
                 co_return false;
             }
         }
-        position = view->position();
+        position = view.position();
         const auto result = submitGuiAction(ui, { .type = ChessActionType::AddBan, .roleId = roleIds[choice] });
         if (!result.accepted)
         {
@@ -1777,14 +1788,14 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         }
         addAction(OfflinePvpAction::Back, "返回");
 
-        auto screen = std::make_unique<ChessOfflineBattleScreenNode>(
-            *this, local, opponent, session_, battleSeed, std::move(actionIds), std::move(labels));
-        screen->setStartItem(activeChild);
-        co_await ui.run(*screen);
+        ChessOfflineBattleScreenNode screen(*this, local, opponent, session_, battleSeed, std::move(actionIds),
+                                            std::move(labels));
+        screen.setStartItem(activeChild);
+        co_await ui.run(screen);
 
-        activeChild = screen->getActiveChildIndex();
-        battleSeed = screen->battleSeed();
-        const auto selected = screen->selectedAction();
+        activeChild = screen.getActiveChildIndex();
+        battleSeed = screen.battleSeed();
+        const auto selected = screen.selectedAction();
         if (!selected || *selected == OfflinePvpAction::Back)
         {
             co_return;
@@ -1793,7 +1804,7 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         switch (*selected)
         {
         case OfflinePvpAction::Import:
-            opponent = screen->takeOpponent();
+            opponent = screen.takeOpponent();
             break;
         case OfflinePvpAction::Start:
         {
@@ -1971,9 +1982,9 @@ UiTask<void> ChessGuiSessionAdapter::showGameGuide(UiFlow& ui)
         item.overview.push_back(std::move(column));
         items.push_back(std::move(item));
     }
-    auto screen = std::make_unique<ChessSelectionScreen>("遊戲說明", std::move(items));
-    screen->setTabbedMode();
-    co_await runChessSelection(ui, *screen);
+    ChessSelectionScreen screen("遊戲說明", std::move(items));
+    screen.setTabbedMode();
+    co_await runChessSelection(ui, screen);
 }
 
 UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
@@ -2336,30 +2347,32 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
             && session_.state().completedChallengeNames.contains(prepared.stableBattleId);
         const int oldLevel = session_.state().level;
         const int battleFight = session_.state().fight;
-        auto battle = std::make_unique<BattleSceneHades>(session_);
-        battle->setNoExp();
-        co_await battle->run(ui);
-        assert(chessGuiBattleReadyForPostBattle(
-            battle->completedSceneRun(), battle->completedActionResult()));
-        assert(!session_.transitionPending());
-        auto stats = std::make_unique<BattleStatsView>();
-        auto talents = teamTalents_;
-        if (prepared.kind != PreparedChessBattleKind::Standalone) talents[0] = session_.state().talent;
-        const auto context = prepared.layout == PreparedChessBattleLayout::PvpArena ? std::string("演武")
-            : prepared.kind == PreparedChessBattleKind::Challenge ? std::format("挑戰 · {}", prepared.stableBattleId)
-            : prepared.kind == PreparedChessBattleKind::Standalone ? std::string("獨立戰鬥")
-            : std::format("第 {} 關", battleFight + 1);
-        stats->setupPostBattle(
-            battle->makePostBattleSummary(),
-            battle->getBattleReport(),
-            session_.content(), prepared, talents,
-            std::format("{} · {} · {}", context, chessDifficultyDisplayName(session_.content().difficulty()),
-                chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)));
-        co_await ui.run(*stats);
-
-        const auto actionResult = *battle->completedActionResult();
-        stats.reset();
-        battle.reset();
+        ChessActionResult actionResult{ };
+        {
+            BattleSceneHades battle(session_);
+            battle.setNoExp();
+            co_await battle.run(ui);
+            assert(chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()));
+            assert(!session_.transitionPending());
+            BattleStatsView stats;
+            auto talents = teamTalents_;
+            if (prepared.kind != PreparedChessBattleKind::Standalone)
+            {
+                talents[0] = session_.state().talent;
+            }
+            const auto context = prepared.layout == PreparedChessBattleLayout::PvpArena ?
+                std::string("演武") :
+                prepared.kind == PreparedChessBattleKind::Challenge ?
+                std::format("挑戰 · {}", prepared.stableBattleId) :
+                prepared.kind == PreparedChessBattleKind::Standalone ? std::string("獨立戰鬥") :
+                                                                       std::format("第 {} 關", battleFight + 1);
+            stats.setupPostBattle(
+                battle.makePostBattleSummary(), battle.getBattleReport(), session_.content(), prepared, talents,
+                std::format("{} · {} · {}", context, chessDifficultyDisplayName(session_.content().difficulty()),
+                            chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)));
+            co_await ui.run(stats);
+            actionResult = *battle.completedActionResult();
+        }
         autoSavePostBattleGuiState(ui, session_, ChessSessionPhase::BattlePreparation);
         if (prepared.kind == PreparedChessBattleKind::Standalone)
         {
@@ -2399,22 +2412,21 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         const auto& legendaryShop = session_.content().balance().legendaryShop;
         if (session_.content().balance().talent(session_.state().talent).legendaryShop && legendaryShop.unlockFight > 0 && session_.state().fight == legendaryShop.unlockFight)
         {
-            auto unlockTalk =
-                std::make_unique<Talk>(std::format("少俠既已闖過第{}"
-                                                   "關，老夫便為你開啟神兵商店。此後可由「神兵」天賦說明或「"
-                                                   "裝備」前往「神兵商店」，花費${}購買傳說裝備。",
-                                                   legendaryShop.unlockFight, legendaryShop.price),
-                                       116);
-            co_await unlockTalk->run(ui);
+            Talk unlockTalk(std::format("少俠既已闖過第{}"
+                                        "關，老夫便為你開啟神兵商店。此後可由「神兵」天賦說明或「"
+                                        "裝備」前往「神兵商店」，花費${}購買傳說裝備。",
+                                        legendaryShop.unlockFight, legendaryShop.price),
+                            116);
+            co_await unlockTalk.run(ui);
         }
         co_await drainRewards(ui);
         if (session_.state().campaignComplete)
         {
-            auto outro = std::make_unique<Talk>(
+            Talk outro(
                 "少俠果然不凡！珍瓏棋局已破。若有興趣，可嘗試「遠征挑戰」，那裡有更強的對手等著你。"
                 "當然，你也可以嘗試其他羈絆組合，探索更多可能。",
                 115);
-            co_await outro->run(ui);
+            co_await outro.run(ui);
         }
     }
     co_await drainRewards(ui);

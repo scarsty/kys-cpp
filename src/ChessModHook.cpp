@@ -138,31 +138,30 @@ UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
     if (submap_id == MOD_SCENE_ID && needIntro_)
     {
         needIntro_ = false;
-        auto talk =
-            std::make_unique<Talk>("少俠，你來了。此處乃擂鼓山，天下英雄匯聚之地。"
-                                   "老夫蘇星河，奉師命在此守護珍瓏棋局。"
-                                   "這珍瓏棋局，非尋常棋局。棋盤之上，江湖群俠化為棋子，各展所長，自行廝殺。"
-                                   "弈者不執棋，而在於選將、佈陣、運籌帷幄。"
-                                   "你若有意一試，便來與老夫說話罷。",
-                                   115);
-        co_await talk->run(ui);
+        Talk talk(
+            "少俠，你來了。此處乃擂鼓山，天下英雄匯聚之地。"
+            "老夫蘇星河，奉師命在此守護珍瓏棋局。"
+            "這珍瓏棋局，非尋常棋局。棋盤之上，江湖群俠化為棋子，各展所長，自行廝殺。"
+            "弈者不執棋，而在於選將、佈陣、運籌帷幄。"
+            "你若有意一試，便來與老夫說話罷。",
+            115);
+        co_await talk.run(ui);
 
         // Difficulty was already chosen at the title screen; show explanation if non-Easy.
         auto difficulty = session_.content().difficulty();
         if (difficulty != Difficulty::Easy)
         {
             const auto& cfg = session_.content().balance();
-            auto advancedModeTalk = std::make_unique<Talk>(
-                std::format(
-                    "此局乃{}棋式，江湖譜牒更廣，棋池尤深。"
-                    "為免少俠在茫茫人海中錯失機緣，老夫命商肆多開一席，每回合可見{}路人選。"
-                    "但旁門雜流既多，若不先行剪除，便難聚攏心中武學。"
-                    "故自開局起，你可先封禁{}名棋子；往後每升一重境界，便再添{}道禁令。"
-                    "境界愈高，可斷去的岔路愈多，方能在大江湖中收束成局。此局共{}關，且看少俠能走到哪一步。",
-                    chessDifficultyDisplayName(difficulty), cfg.shopSlotCount, cfg.banBaseCount,
-                    cfg.banCountPerLevel, cfg.totalFights),
+            Talk advancedModeTalk(
+                std::format("此局乃{}棋式，江湖譜牒更廣，棋池尤深。"
+                            "為免少俠在茫茫人海中錯失機緣，老夫命商肆多開一席，每回合可見{}路人選。"
+                            "但旁門雜流既多，若不先行剪除，便難聚攏心中武學。"
+                            "故自開局起，你可先封禁{}名棋子；往後每升一重境界，便再添{}道禁令。"
+                            "境界愈高，可斷去的岔路愈多，方能在大江湖中收束成局。此局共{}關，且看少俠能走到哪一步。",
+                            chessDifficultyDisplayName(difficulty), cfg.shopSlotCount, cfg.banBaseCount,
+                            cfg.banCountPerLevel, cfg.totalFights),
                 115);
-            co_await advancedModeTalk->run(ui);
+            co_await advancedModeTalk.run(ui);
         }
         co_return true;
     }
