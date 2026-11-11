@@ -70,7 +70,7 @@ UiTask<void> UIKeyConfig::selectAction(UiFlow ui, int selection)
     result_ = selection;
     if (result_ >= 0 && result_ < 9)
     {
-        auto button = std::make_shared<ButtonGetKey>();
+        auto button = std::make_unique<ButtonGetKey>();
         int x, y;
         childs_[result_]->getPosition(x, y);
         button->setText("按下一個鍵");

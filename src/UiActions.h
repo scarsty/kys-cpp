@@ -1,8 +1,8 @@
 #pragma once
 
 #include "UiTask.h"
+#include <cstdint>
 #include <functional>
-#include <memory>
 
 class Widget;
 class UiFlow;
@@ -10,11 +10,10 @@ class UiActionScope;
 
 using UiAction = std::function<UiTask<void>(UiFlow)>;
 
-// 註冊不擁有控制項；接受操作時才保留擁有者及其祖先。
-struct UiActionBinding
+// 識別預覽註冊；工作只複製動作，不延長控制項生命週期。
+struct UiHoverAction
 {
-    Widget* owner{ };
-    std::weak_ptr<void> lifetime;
+    std::uint64_t id{};
     UiAction invoke;
 };
 

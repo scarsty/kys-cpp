@@ -72,6 +72,7 @@
 
 namespace KysChess
 {
+
 namespace
 {
 
@@ -414,9 +415,9 @@ ChessSelectionItem comboCard(const ChessGameSession& session, const ComboDef& co
     return card;
 }
 
-std::shared_ptr<ChessSelectionScreen> makeSelection(const std::string& title, const SessionMenuData& data)
+std::unique_ptr<ChessSelectionScreen> makeSelection(const std::string& title, const SessionMenuData& data)
 {
-    auto menu = std::make_shared<ChessSelectionScreen>(title, data.cards);
+    auto menu = std::make_unique<ChessSelectionScreen>(title, data.cards);
     menu->setBrowseOnly(data.browseOnly);
     menu->setShopMode(data.shopMode);
     menu->setDoubleClickConfirms(data.doubleClickConfirms);
@@ -491,7 +492,7 @@ std::shared_ptr<ChessSelectionScreen> makeSelection(const std::string& title, co
 
 [[nodiscard]] UiTask<int> runSaveSlotMenu(UiFlow& ui, int mode)
 {
-    auto menu = std::make_shared<UISave>();
+    auto menu = std::make_unique<UISave>();
     menu->setMode(mode);
     co_return co_await ui.choose(*menu);
 }
@@ -769,13 +770,8 @@ public:
         {
             const auto offset = formationUiOffsets(false)[slot];
             addChild(
-                std::make_shared<ChessPvpUiButton>(
-                    "",
-                    kPvpFormationSlotWidth,
-                    kPvpFormationSlotHeight,
-                    18),
-                45 + offset.x,
-                kPvpFormationTop + offset.y);
+                std::make_unique<ChessPvpUiButton>("", kPvpFormationSlotWidth, kPvpFormationSlotHeight, 18),
+                45 + offset.x, kPvpFormationTop + offset.y);
         }
         constexpr int seedActionWidth = 140;
         constexpr int seedActionGap = 14;
@@ -790,14 +786,8 @@ public:
         int seedActionX = (1280 - seedActionTotalWidth) / 2;
         for (const auto& action : seedActions)
         {
-            addChild(
-                std::make_shared<ChessPvpUiButton>(
-                    std::string(action),
-                    seedActionWidth,
-                    48,
-                    20),
-                seedActionX,
-                520);
+            addChild(std::make_unique<ChessPvpUiButton>(std::string(action), seedActionWidth, 48, 20),
+                     seedActionX, 520);
             seedActionX += seedActionWidth + seedActionGap;
         }
 
@@ -807,7 +797,7 @@ public:
         int x = (1280 - totalWidth) / 2;
         for (const auto& label : actionLabels)
         {
-            addChild(std::make_shared<ChessPvpUiButton>(label, width, 58, 22), x, 635);
+            addChild(std::make_unique<ChessPvpUiButton>(label, width, 58, 22), x, 635);
             x += width + 14;
         }
         for (int i = 0; i < getChildCount(); ++i)
@@ -914,7 +904,7 @@ private:
     {
         for (int slot = 0; slot < kChessFormationSlotCount; ++slot)
         {
-            auto button = std::dynamic_pointer_cast<ChessPvpUiButton>(childs_[slot]);
+            auto button = dynamic_cast<ChessPvpUiButton*>(childs_[slot].get());
             assert(button);
             button->setText(pvpSlotLabel(local_, content_, slot));
             button->setFillColor(local_.formationSlots[slot] >= 0 ? Color{ 64, 60, 45, 200 } : Color{ 18, 18, 18, 210 });
@@ -1217,10 +1207,8 @@ std::string_view pvpSaveValidationStep(ChessPvpSaveError error)
                                                                                            std::string targetLabel,
                                                                                            std::string_view operation)
 {
-    auto verification = std::make_shared<ChessPvpVerificationNode>(
-        std::move(content),
-        payload,
-        std::move(targetLabel));
+    auto verification =
+        std::make_unique<ChessPvpVerificationNode>(std::move(content), payload, std::move(targetLabel));
     if (!co_await ui.run(*verification))
     {
         co_return std::nullopt;
@@ -1332,9 +1320,7 @@ std::string invalidPvpBattleSeedMessage()
 
 [[nodiscard]] UiTask<std::optional<std::uint32_t>> editPvpBattleSeed(UiFlow& ui, std::uint32_t current)
 {
-    auto input = std::make_shared<InputBox>(
-        std::format("目前種子 {}，請輸入新的戰鬥種子：", current),
-        26);
+    auto input = std::make_unique<InputBox>(std::format("目前種子 {}，請輸入新的戰鬥種子：", current), 26);
     input->setInputPosition(300, 280);
     const int inputResult = co_await ui.choose(*input);
     if (inputResult < 0)
@@ -1791,13 +1777,8 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         }
         addAction(OfflinePvpAction::Back, "返回");
 
-        auto screen = std::make_shared<ChessOfflineBattleScreenNode>(
-            *this, local,
-            opponent,
-            session_,
-            battleSeed,
-            std::move(actionIds),
-            std::move(labels));
+        auto screen = std::make_unique<ChessOfflineBattleScreenNode>(
+            *this, local, opponent, session_, battleSeed, std::move(actionIds), std::move(labels));
         screen->setStartItem(activeChild);
         co_await ui.run(*screen);
 
@@ -1990,7 +1971,7 @@ UiTask<void> ChessGuiSessionAdapter::showGameGuide(UiFlow& ui)
         item.overview.push_back(std::move(column));
         items.push_back(std::move(item));
     }
-    auto screen = std::make_shared<ChessSelectionScreen>("遊戲說明", std::move(items));
+    auto screen = std::make_unique<ChessSelectionScreen>("遊戲說明", std::move(items));
     screen->setTabbedMode();
     co_await runChessSelection(ui, *screen);
 }
@@ -2000,14 +1981,24 @@ UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
     const auto original = SystemSettings::getInstance()->snapshot();
     ChessSystemSettingsMenu menu(original);
     bool saved{};
-    UiScopeExit restore([&] {
-        if (!saved)
-            SystemSettings::getInstance()->update(original, false);
-    });
-    menu.onChange(menu, ui::co_invoke([&menu](UiFlow) -> UiTask<void> {
-                      SystemSettings::getInstance()->update(menu.settings(), false);
-                      co_return;
-                  }));
+    UiScopeExit restore(
+        [&]
+        {
+            if (!saved)
+                SystemSettings::getInstance()->update(original, false);
+        });
+    auto applied = original;
+    menu.onUpdate(ui::co_invoke(
+        [&menu, &applied](UiFlow) -> UiTask<void>
+        {
+            const auto edited = menu.settings();
+            if (edited != applied)
+            {
+                SystemSettings::getInstance()->update(edited, false);
+                applied = edited;
+            }
+            co_return;
+        }));
     if (auto edited = co_await ui.run(menu))
     {
         SystemSettings::getInstance()->update(*edited);
@@ -2345,13 +2336,13 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
             && session_.state().completedChallengeNames.contains(prepared.stableBattleId);
         const int oldLevel = session_.state().level;
         const int battleFight = session_.state().fight;
-        auto battle = std::make_shared<BattleSceneHades>(session_);
+        auto battle = std::make_unique<BattleSceneHades>(session_);
         battle->setNoExp();
         co_await battle->run(ui);
         assert(chessGuiBattleReadyForPostBattle(
             battle->completedSceneRun(), battle->completedActionResult()));
         assert(!session_.transitionPending());
-        auto stats = std::make_shared<BattleStatsView>();
+        auto stats = std::make_unique<BattleStatsView>();
         auto talents = teamTalents_;
         if (prepared.kind != PreparedChessBattleKind::Standalone) talents[0] = session_.state().talent;
         const auto context = prepared.layout == PreparedChessBattleLayout::PvpArena ? std::string("演武")
@@ -2408,18 +2399,18 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         const auto& legendaryShop = session_.content().balance().legendaryShop;
         if (session_.content().balance().talent(session_.state().talent).legendaryShop && legendaryShop.unlockFight > 0 && session_.state().fight == legendaryShop.unlockFight)
         {
-            auto unlockTalk = std::make_shared<Talk>(
-                std::format(
-                    "少俠既已闖過第{}關，老夫便為你開啟神兵商店。此後可由「神兵」天賦說明或「裝備」前往「神兵商店」，花費${}購買傳說裝備。",
-                    legendaryShop.unlockFight,
-                    legendaryShop.price),
-                116);
+            auto unlockTalk =
+                std::make_unique<Talk>(std::format("少俠既已闖過第{}"
+                                                   "關，老夫便為你開啟神兵商店。此後可由「神兵」天賦說明或「"
+                                                   "裝備」前往「神兵商店」，花費${}購買傳說裝備。",
+                                                   legendaryShop.unlockFight, legendaryShop.price),
+                                       116);
             co_await unlockTalk->run(ui);
         }
         co_await drainRewards(ui);
         if (session_.state().campaignComplete)
         {
-            auto outro = std::make_shared<Talk>(
+            auto outro = std::make_unique<Talk>(
                 "少俠果然不凡！珍瓏棋局已破。若有興趣，可嘗試「遠征挑戰」，那裡有更強的對手等著你。"
                 "當然，你也可以嘗試其他羈絆組合，探索更多可能。",
                 115);
@@ -2544,11 +2535,11 @@ UiTask<void> ChessGuiSessionAdapter::showContextMenu(UiFlow& ui)
     co_await drainRewards(ui);
     if (!preparation_)
     {
-        preparation_ = std::make_shared<ChessPreparationScreen>(session_, *this);
+        preparation_ = std::make_unique<ChessPreparationScreen>(session_, *this);
     }
     auto& view = *preparation_;
     view.prepare();
     co_await ui.run(view);
 }
 
-}
+} // namespace KysChess

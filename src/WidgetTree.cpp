@@ -6,23 +6,6 @@ double Widget::global_prev_present_ticks_ = 0;
 double Widget::refresh_interval_ = 16.666666;
 int Widget::render_message_ = 0;
 uint64_t Widget::input_dispatch_revision_ = 0;
-unsigned Widget::traversal_depth_{ };
-std::vector<std::shared_ptr<Widget>> Widget::retired_widgets_;
-
-Widget::Traversal::Traversal()
-{
-    ++traversal_depth_;
-}
-Widget::Traversal::~Traversal()
-{
-    if (--traversal_depth_)
-    {
-        return;
-    }
-    auto retired = std::move(retired_widgets_);
-    retired_widgets_.clear();
-}
-
 void Widget::treeChanged()
 {
     ++input_dispatch_revision_;
@@ -34,7 +17,7 @@ void Widget::treeChanged()
 
 void Widget::dispatchInput(EngineEvent& event)
 {
-    Traversal traversal;
+    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
     action_hover_keyboard_ = true;
     navigation_repeat_.observe(event, Engine::getTicks());
     dispatchFocusedInput(event);
@@ -51,9 +34,10 @@ Widget::~Widget()
     clearChilds();
 }
 
-//添加子节点
-void Widget::addChild(std::shared_ptr<Widget> element)
+// 添加子节点
+Widget& Widget::addChild(std::unique_ptr<Widget> element)
 {
+    assert(!input_dispatch_depth_ && "Change controls in a screen action, outside input dispatch");
     treeChanged();
     assert(element.get() != this && !element->parent_);
     for (auto* ancestor = parent_; ancestor; ancestor = ancestor->parent_)
@@ -62,120 +46,76 @@ void Widget::addChild(std::shared_ptr<Widget> element)
     }
     element->parent_ = this;
     element->setTag(childs_.size());
-    childs_.push_back(element);
+    childs_.push_back(std::move(element));
+    return *childs_.back();
 }
 
-//添加节点并同时设置子节点的位置
-void Widget::addChild(std::shared_ptr<Widget> element, int x, int y)
+// 添加节点并同时设置子节点的位置
+Widget& Widget::addChild(std::unique_ptr<Widget> element, int x, int y)
 {
-    addChild(element);
-    element->setPosition(x_ + x, y_ + y);
+    auto& child = addChild(std::move(element));
+    child.setPosition(x_ + x, y_ + y);
+    return child;
 }
 
-//移除某个节点
-void Widget::removeChild(std::shared_ptr<Widget> element)
+void Widget::removeChild(Widget& element)
 {
-    Traversal traversal;
+    assert(!input_dispatch_depth_ && "Change controls in a screen action, outside input dispatch");
+    const auto found = std::ranges::find(childs_, &element,
+                                         [](const auto& child)
+                                         {
+                                             return child.get();
+                                         });
+    assert(found != childs_.end());
     treeChanged();
-    for (int i = 0; i < childs_.size(); i++)
-    {
-        if (childs_[i] == element)
-        {
-            element->parent_ = nullptr;
-            retired_widgets_.push_back(element);
-            childs_.erase(childs_.begin() + i);
-            if (active_child_ == i)
-            {
-                active_child_ = -1;
-            }
-            else if (active_child_ > i)
-            {
-                --active_child_;
-            }
-            for (std::size_t index = i; index < childs_.size(); ++index)
-            {
-                childs_[index]->setTag(index);
-            }
-            cancelPointerCaptureForSubtree(element.get());
-            break;
-        }
-    }
+    cancelPointerCaptureForSubtree(&element);
+    const auto index = found - childs_.begin();
+    element.parent_ = nullptr;
+    childs_.erase(found);
+    if (active_child_ == index)
+        active_child_ = -1;
+    else if (active_child_ > index)
+        --active_child_;
+    for (std::size_t i = index; i < childs_.size(); ++i)
+        childs_[i]->setTag(i);
 }
 
-//清除子节点
 void Widget::clearChilds()
 {
-    Traversal traversal;
+    assert(!input_dispatch_depth_ && "Change controls in a screen action, outside input dispatch");
     treeChanged();
-    auto children = std::move(childs_);
-    childs_.clear();
-    active_child_ = -1;
-    for (const auto& child : children)
-    {
-        child->parent_ = nullptr;
-        retired_widgets_.push_back(child);
-    }
-    for (const auto& child : children)
+    for (const auto& child : childs_)
     {
         cancelPointerCaptureForSubtree(child.get());
+        child->parent_ = nullptr;
     }
-}
-
-void Widget::replaceChild(std::size_t index, std::shared_ptr<Widget> child)
-{
-    Traversal traversal;
-    treeChanged();
-    const auto previous = childs_.at(index);
-    if (previous == child)
-    {
-        return;
-    }
-    assert(child.get() != this && !child->parent_);
-    for (auto* ancestor = parent_; ancestor; ancestor = ancestor->parent_)
-    {
-        assert(ancestor != child.get());
-    }
-    previous->parent_ = nullptr;
-    retired_widgets_.push_back(previous);
-    child->parent_ = this;
-    child->setTag(index);
-    childs_[index] = std::move(child);
-    cancelPointerCaptureForSubtree(previous.get());
+    childs_.clear();
+    active_child_ = -1;
 }
 
 void Widget::resetInteraction()
 {
-    Traversal traversal;
     current_frame_ = 0;
     onPresentation();
-    const auto children = childs_;
-    for (const auto& child : children)
+    for (const auto& child : childs_)
     {
-        if (child->parent_ == this)
-        {
-            child->resetInteraction();
-        }
+        child->resetInteraction();
     }
 }
 
 void Widget::resetPointerState()
 {
-    Traversal traversal;
     onPointerInputReset();
-    const auto children = childs_;
-    for (const auto& child : children)
+    for (const auto& child : childs_)
     {
-        if (child->parent_ == this)
-        {
-            child->resetPointerState();
-        }
+        child->resetPointerState();
     }
 }
 
 //设置位置，会改变子节点的位置
 void Widget::setPosition(int x, int y)
 {
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
         c->setPosition(c->x_ + x - x_, c->y_ + y - y_);
     }
@@ -185,7 +125,7 @@ void Widget::setPosition(int x, int y)
 
 void Widget::setAllChildState(int s)
 {
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
         c->state_ = s;
     }
@@ -193,7 +133,7 @@ void Widget::setAllChildState(int s)
 
 void Widget::setAllChildVisible(bool v)
 {
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
         c->setVisible(v);
     }
@@ -216,7 +156,7 @@ int Widget::findNextVisibleChild(int i0, Direct direct)
         {
             continue;
         }
-        auto c = childs_[i];
+        auto* c = childs_[i].get();
         int dis1, dis2;
         double deg;
         switch (direct)
@@ -331,7 +271,6 @@ void Widget::invalidatePointerOwnership()
 
 void Widget::cancelPointerCapture()
 {
-    Traversal traversal;
     cancelPointerActivationCapture();
     auto captured = pointer_capture_;
     if (!captured)
@@ -564,7 +503,7 @@ void Widget::clearPointerHoverSelfChilds()
 
 void Widget::dispatchPointerEvent(PointerEvent event)
 {
-    Traversal traversal;
+    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
     if (event.phase == PointerPhase::Motion || event.phase == PointerPhase::ButtonDown)
     {
         action_hover_keyboard_ = false;
@@ -722,26 +661,20 @@ void Widget::resetPointerInputForSystemTransition()
 
 void Widget::layoutSelfChilds()
 {
-    Traversal traversal;
     if (!visible_)
     {
         return;
     }
     layout();
-    const auto children = childs_;
-    for (const auto& child : children)
+    for (const auto& child : childs_)
     {
-        if (child->parent_ == this)
-        {
-            child->layoutSelfChilds();
-        }
+        child->layoutSelfChilds();
     }
 }
 
 //画出自身和子节点
 void Widget::drawSelfChilds(const std::function<void()>& scrim)
 {
-    Traversal traversal;
     if (visible_)
     {
         drawBackground();
@@ -751,10 +684,9 @@ void Widget::drawSelfChilds(const std::function<void()>& scrim)
             scrim();
         }
         draw();
-        const auto children = childs_;
-        for (const auto& c : children)
+        for (const auto& c : childs_)
         {
-            if (c->parent_ == this && c->visible_)
+            if (c->visible_)
             {
                 c->drawSelfChilds(scrim);
             }
@@ -826,9 +758,9 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
         }
         else if (isPressContextMenu(event))
         {
-            handled =
-                (!action_scope_.expired() && (activateBinding(context_action_) || activateBinding(dismiss_action_))) ||
-                onContextMenu();
+            handled = (action_scope_ != nullptr &&
+                       (activateBinding(context_action_) || activateBinding(dismiss_action_))) ||
+                      onContextMenu();
         }
     }
     return handled;
@@ -836,7 +768,7 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
 
 void Widget::tickInputState()
 {
-    Traversal traversal;
+    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
     if (!visible_)
     {
         return;
@@ -861,7 +793,7 @@ void Widget::tickInputState()
 
 void Widget::dispatchTextEvent(EngineEvent& event)
 {
-    Traversal traversal;
+    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
     auto* target = textInputTarget();
     if (!target)
     {
@@ -898,19 +830,9 @@ Widget* Widget::textInputTarget()
 
 void Widget::backRunSelfChilds()
 {
-    Traversal traversal;
-    const auto children = childs_;
-    for (const auto& child : children)
+    for (const auto& child : childs_)
     {
-        if (child->parent_ != this)
-        {
-            continue;
-        }
         child->backRunSelfChilds();
-        if (child->stay_frame_ > 0 && child->current_frame_ > child->stay_frame_)
-        {
-            removeChild(child);
-        }
     }
     backRun();
     current_frame_++;    //此处统计帧数
@@ -951,160 +873,92 @@ void Widget::checkSelfState(EngineEvent& e)
     }
 }
 
-void Widget::onClick(Widget &target, UiAction action)
+void Widget::onClick(Widget& target, UiAction action)
 {
-    target.click_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+    target.click_action_ = std::move(action);
 }
 
-void Widget::onHover(Widget &target, UiAction action)
+void Widget::onHover(Widget& target, UiAction action)
 {
-    target.hover_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
-}
-
-void Widget::onChange(Widget &target, UiAction action)
-{
-    target.change_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
-}
-
-void Widget::notifyChanged()
-{
-    auto scope = actionScope();
-    if (!scope)
-        return;
-    for (auto *target = this; target; target = target->parent_)
-    {
-        const auto &binding = target->change_action_;
-        if (binding && !binding->lifetime.expired() && scope == binding->owner->actionScope())
-        {
-            scope->change(binding);
-            return;
-        }
-    }
+    static std::uint64_t nextId{};
+    target.hover_action_ = {++nextId, std::move(action)};
 }
 
 void Widget::onDismiss(UiAction action)
 {
-    dismiss_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+    dismiss_action_ = std::move(action);
 }
-
 void Widget::onContextMenu(UiAction action)
 {
-    context_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+    context_action_ = std::move(action);
 }
-
 void Widget::onUpdate(UiAction action)
 {
-    update_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+    update_action_ = std::move(action);
 }
-
 void Widget::onOpen(UiAction action)
 {
-    open_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+    open_action_ = std::move(action);
 }
 
 void Widget::onShortcut(Keycode key, UiAction action)
 {
-    auto binding = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
-    for (auto &[registeredKey, registeredBinding] : shortcuts_)
+    for (auto& [registeredKey, registeredAction] : shortcuts_)
     {
         if (registeredKey == key)
         {
-            registeredBinding = std::move(binding);
+            registeredAction = std::move(action);
             return;
         }
     }
-    shortcuts_.emplace_back(key, std::move(binding));
+    shortcuts_.emplace_back(key, std::move(action));
 }
 
-std::shared_ptr<UiActionScope> Widget::actionScope() const
+bool Widget::activateBinding(const UiAction& action)
 {
-    for (auto *view = this; view; view = view->parent_)
-    {
-        if (auto scope = view->action_scope_.lock())
-        {
-            return scope;
-        }
-    }
-    return {};
-}
-
-std::vector<std::shared_ptr<Widget>> Widget::retainActionOwner()
-{
-    std::vector<std::shared_ptr<Widget>> owners;
-    for (auto *view = this; view; view = view->parent_)
-    {
-        if (auto owner = view->weak_from_this().lock())
-        {
-            owners.push_back(std::move(owner));
-        }
-    }
-    return owners;
-}
-
-bool Widget::activateBinding(const std::shared_ptr<UiActionBinding> &binding)
-{
-    if (!binding || binding->lifetime.expired())
-    {
-        return false;
-    }
-    auto scope = actionScope();
-    // 擁有者已離開此畫面時，舊控制項的註冊不再有效。
-    return scope && scope == binding->owner->actionScope() && scope->accept(binding);
+    return action && dispatch_scope_ && dispatch_scope_->accept(*this, action);
 }
 
 bool Widget::activate(UiAction action)
 {
-    return activateBinding(std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action)));
+    return activateBinding(action);
 }
 
 bool Widget::confirmInput()
 {
     if (!enabled_)
         return true;
-    if (click_action_ && !click_action_->lifetime.expired())
-    {
-        return activateBinding(click_action_);
-    }
-    return onConfirm();
+    return click_action_ ? activateBinding(click_action_) : onConfirm();
 }
 
 bool Widget::cancelInput()
 {
-    return (!action_scope_.expired() && activateBinding(dismiss_action_)) || onCancel();
+    return (action_scope_ && activateBinding(dismiss_action_)) || onCancel();
 }
 
 void Widget::updateActionHover(SDL_FPoint point)
 {
-    auto scope = actionScope();
-    if (!scope)
-    {
+    if (!action_scope_)
         return;
-    }
-    auto *target = this;
+    auto* target = this;
     if (action_hover_keyboard_)
     {
-        while (auto *child = target->focusedChild())
+        while (auto* child = target->focusedChild())
         {
-            if (!child->visible_)
-            {
+            if (!child->visible_ || !child->enabled_)
                 break;
-            }
             target = child;
         }
     }
     else
-    {
         target = findPointerTarget(point);
-    }
-    std::shared_ptr<UiActionBinding> binding;
     for (; target; target = target->parent_)
     {
-        if (target->hover_action_ && !target->hover_action_->lifetime.expired() &&
-            target->hover_action_->owner->actionScope() == scope)
+        if (target->hover_action_.invoke)
         {
-            binding = target->hover_action_;
-            break;
+            action_scope_->hover(target->hover_action_);
+            return;
         }
     }
-    scope->hover(std::move(binding));
+    action_scope_->hover({});
 }

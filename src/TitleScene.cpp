@@ -306,7 +306,7 @@ TitleScene::TitleScene()
     full_window_ = 1;
     battle_mode_ = GameUtil::getInstance()->getInt("game", "battle_mode");
     // Text-only menu: 5 items, each 4 CJK chars at size 36 ~= 144px wide.
-    auto mt = std::make_shared<MenuText>();
+    auto mt = std::make_unique<MenuText>();
     mt->setFontSize(24);
     mt->setHaveBox(true);
     mt->setStrings({"重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲"});
@@ -333,30 +333,27 @@ TitleScene::TitleScene()
         }
         ++actionIndex;
     }
-    menu_ = mt;
-    menu_load_ = std::make_shared<UISave>();
+    menu_ = std::move(mt);
+    menu_load_ = std::make_unique<UISave>();
     menu_load_->setPosition(500, 500);
     //render_message_ = 1;
 
     if (battle_mode_ == 2)
     {
-        // auto pe1 = std::make_shared<ParticleExample>();
         // pe1->setStyle(ParticleExample::FIRE);
-        // addChild(pe1);
         // pe1->setPosition(490, 80);
         // pe1->setSize(20, 20);
     }
     else if (battle_mode_ == 3)
     {
-        auto pe1 = std::make_shared<ParticleExample>();
+        auto* pe1 = addChild<ParticleExample>();
         pe1->setPosition(Engine::getInstance()->getWindowWidth() * 0.15, 0);
         pe1->setStyle(ParticleExample::RAIN);    //先设置位置，再设置样式，有var的问题
         pe1->setTotalParticles(2000);
         pe1->setPosVar({ float(Engine::getInstance()->getWindowWidth() * 0.85), -50 });
         pe1->resetSystem();
         pe1->setEmissionRate(200);
-        pe1->setGravity({ 200, 50 });
-        addChild(pe1);
+        pe1->setGravity({200, 50});
     }
     //调试用代码
     //Save::getInstance()->load(5);
@@ -365,8 +362,7 @@ TitleScene::TitleScene()
     k = 1;
     //Event::getInstance()->tryBattle(k, 0);
 
-    //auto  p=std::make_shared<WidgetFromJson>("../game/Scene.json");
-    //addChild(p);
+    // auto  p=std::make_shared<WidgetFromJson>("../game/Scene.json");
 }
 
 TitleScene::~TitleScene()
@@ -525,11 +521,23 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     {
         // Difficulty selection before entering the game
         ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
-        auto diffMenu = std::make_shared<KysChess::ChessSelectionScreen>("選擇難度", std::vector<KysChess::ChessSelectionItem>{
-                                                                                         { .title = "簡單", .subtitle = "初入江湖", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book), .accent = KysChess::ChessUiStyle::positive, .summary = "固定棋池，熟悉招募與羈絆" },
-                                                                                         { .title = "標準", .subtitle = "行走江湖", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation), .summary = "透過禁棋調整棋池，打造自己的陣容" },
-                                                                                         { .title = "困難", .subtitle = "問鼎武林", .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain), .accent = KysChess::ChessUiStyle::negative, .summary = "更長的征途，更緊湊的金幣預算" },
-                                                                                     });
+        auto diffMenu = std::make_unique<KysChess::ChessSelectionScreen>(
+            "選擇難度", std::vector<KysChess::ChessSelectionItem>{
+                            {.title = "簡單",
+                             .subtitle = "初入江湖",
+                             .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Book),
+                             .accent = KysChess::ChessUiStyle::positive,
+                             .summary = "固定棋池，熟悉招募與羈絆"},
+                            {.title = "標準",
+                             .subtitle = "行走江湖",
+                             .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Formation),
+                             .summary = "透過禁棋調整棋池，打造自己的陣容"},
+                            {.title = "困難",
+                             .subtitle = "問鼎武林",
+                             .image = KysChess::chessSelectionIcon(KysChess::ChessUiStyle::Icon::Mountain),
+                             .accent = KysChess::ChessUiStyle::negative,
+                             .summary = "更長的征途，更緊湊的金幣預算"},
+                        });
         diffMenu->setActionLabel("下一步");
         diffMenu->setShortChoiceMode();
         KysChess::Difficulty difficulty{ };
@@ -568,7 +576,8 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
                 };
                 talents.push_back(std::move(card));
             }
-            auto talentMenu = std::make_shared<KysChess::ChessSelectionScreen>("選擇棋手天賦", std::move(talents));
+            auto talentMenu =
+                std::make_unique<KysChess::ChessSelectionScreen>("選擇棋手天賦", std::move(talents));
             talentMenu->setActionLabel("開始棋局");
             talentMenu->setTalentMode();
             talentMenu->setSelectedItem(static_cast<int>(std::ranges::find(balance.availableTalents, talent) - balance.availableTalents.begin()));

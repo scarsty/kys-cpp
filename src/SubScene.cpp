@@ -58,9 +58,8 @@ SubScene::SubScene()
                                 co_await openQuickChessMenu(ui);
                         }));
     chess_mod_ = std::make_unique<KysChess::ChessMod>(KysChess::applicationChessSession());
-    cloud_group_ = std::make_shared<CloudGroup>();
+    cloud_group_ = addChild<CloudGroup>();
     cloud_group_->init(2, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-    addChild(cloud_group_);
 }
 
 SubScene::SubScene(int id) :
@@ -785,12 +784,10 @@ UiTask<void> SubScene::initialize(UiFlow ui)
     }
     //Engine::getInstance()->saveTexture(earth_texture, std::format("{}.bmp", submap_id_).c_str());
 
-    // auto scene_name = std::make_shared<TextBox>();
     // scene_name->setFontSize(24);
     // scene_name->setText(submap_info_->Name);
-    // scene_name->setPosition(Engine::getInstance()->getUIWidth() / 2 - Font::getTextDrawSize(submap_info_->Name) / 2 * 12, 100);
-    // scene_name->setStayFrame(40);
-    // addChild(scene_name);
+    // scene_name->setPosition(Engine::getInstance()->getUIWidth() / 2 -
+    // Font::getTextDrawSize(submap_info_->Name) / 2 * 12, 100);
 
     const bool newChessGame = co_await view.chess_mod_->onSubSceneEntrance(ui, view.submap_id_);
     if (view.submap_id_ == 53)

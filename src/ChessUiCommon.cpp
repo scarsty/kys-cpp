@@ -113,7 +113,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
             Font::getInstance()->draw("輕觸或按確認繼續", 18, left + 32, y + 28, muted);
         }
     };
-    auto box = std::make_shared<Message>();
+    auto box = std::make_unique<Message>();
     box->highlightValues = highlightValues;
     box->setText(text);
     box->setFontSize(fontSize);
@@ -129,7 +129,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
     std::vector<ChessSelectionItem> items;
     for (const auto& choice : choices)
         items.push_back({.title = choice});
-    auto menu = std::make_shared<ChessSelectionScreen>(title, std::move(items));
+    auto menu = std::make_unique<ChessSelectionScreen>(title, std::move(items));
     menu->setCommandMode(true);
     menu->setCompactChoices(choices.size() <= 4);
     if (style != ChessChoiceStyle::Options)
@@ -191,7 +191,7 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
 
 [[nodiscard]] UiTask<void> runComboOverview(UiFlow& ui, std::vector<ChessSelectionItem> items, int selected, const std::string& title)
 {
-    auto screen = std::make_shared<ChessSelectionScreen>(title, std::move(items));
+    auto screen = std::make_unique<ChessSelectionScreen>(title, std::move(items));
     screen->setOverviewMode();
     screen->setBrowseOnly(true);
     screen->setSelectedItem(selected);

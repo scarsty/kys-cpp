@@ -15,32 +15,30 @@ UIItem::UIItem()
 
     for (int i = 0; i < item_buttons_.size(); i++)
     {
-        auto b = std::make_shared<Button>();
-        addChild(b);
+        auto* b = addChild<Button>();
+
         item_buttons_[i] = b;
         b->setPosition(i % item_each_line_ * 85 + 40, i / item_each_line_ * 85 + 100);
         b->setAlpha(192);
         //b->setTexture("item", Save::getInstance()->getItemByBagIndex(i)->ID);
     }
-    title_ = std::make_shared<MenuText>();
+    title_ = addChild<MenuText>();
     title_->setStrings({ "劇情", "兵器", "護甲", "丹藥", "暗器", "拳經", "劍譜", "刀錄", "奇門", "心法" });
     title_->setFontSize(24);
     title_->arrange(40, 50, 64, 0);
     title_->setLRStyle(1);
-    addChild(title_);
 
-    cursor_ = std::make_shared<TextBox>();
+    cursor_ = addChild<TextBox>();
     cursor_->setTexture("title", 127);
     cursor_->setVisible(false);
-    addChild(cursor_);
 
     active_child_ = 0;
     getChild(0)->setState(NodePass);
 
-    drag_item_ = std::make_shared<Button>();
+    drag_item_ = addChild<Button>();
     drag_item_->setTexture("item", -1);
     drag_item_->setAlpha(128);
-    addChild(drag_item_);
+
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
             completeWithResult(-1);
@@ -219,7 +217,7 @@ Item* UIItem::getAvailableItem(int i)
 
 Widget* UIItem::focusedChild()
 {
-    return focus_ == Focus::Categories ? title_.get() : Menu::focusedChild();
+    return focus_ == Focus::Categories ? title_ : Menu::focusedChild();
 }
 
 bool UIItem::onNavigate(UiNavigation navigation)
@@ -571,7 +569,7 @@ UiTask<void> UIItem::useItem(UiFlow ui, int selection)
         {
             if (!role)
             {
-                auto team_menu = std::make_shared<TeamMenu>();
+                auto team_menu = std::make_unique<TeamMenu>();
                 team_menu->setItem(current_item_);
                 team_menu->setText(std::format("誰要使用{}", current_item_->Name));
                 co_await team_menu->run(ui);
@@ -581,7 +579,7 @@ UiTask<void> UIItem::useItem(UiFlow ui, int selection)
             {
                 Role r = *role;
                 role->useItem(current_item_);
-                auto df = std::make_shared<ShowRoleDifference>(&r, role);
+                auto df = std::make_unique<ShowRoleDifference>(&r, role);
                 df->setText(std::format("{}服用{}", role->Name, current_item_->Name));
                 co_await ui.choose(*df);
                 Event::getInstance()->addItemWithoutHint(current_item_->ID, -1);
@@ -591,7 +589,7 @@ UiTask<void> UIItem::useItem(UiFlow ui, int selection)
         {
             if (!role)
             {
-                auto team_menu = std::make_shared<TeamMenu>();
+                auto team_menu = std::make_unique<TeamMenu>();
                 team_menu->setItem(current_item_);
                 auto format_str = "誰要修煉{}";
                 if (current_item_->ItemType == 1)

@@ -4,10 +4,10 @@
 
 ShowRoleDifference::ShowRoleDifference()
 {
-    head1_ = std::make_shared<Head>();
-    head2_ = std::make_shared<Head>();
-    addChild(head1_, 0, 0);
-    addChild(head2_, 150, 0);
+    head1_ = addChild<Head>();
+    head2_ = addChild<Head>();
+    head1_->setPosition(bounds().x + (0), bounds().y + (0));
+    head2_->setPosition(bounds().x + (150), bounds().y + (0));
     //setText("修習成功");    
     setPosition(Engine::getInstance()->getUIWidth() / 2 - 150, 180);
     setTextPosition(0, -30);

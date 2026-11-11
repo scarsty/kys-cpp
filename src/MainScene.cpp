@@ -17,9 +17,9 @@ MainScene::MainScene()
     full_window_ = 1;
     COORD_COUNT = MAINMAP_COORD_COUNT;
 
-    cloud_group_ = std::make_shared<CloudGroup>();
+    cloud_group_ = addChild<CloudGroup>();
     cloud_group_->init(100, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-    addChild(cloud_group_);
+
     onShortcut(K_TAB,
                [](UiFlow ui)
                {
@@ -428,7 +428,7 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
                 UISave::autoSave(ui);
                 //这里看起来要主动多画一帧，待修
                 co_await ui.nextFrame();
-                auto sub_map = std::make_shared<SubScene>(i);
+                auto sub_map = std::make_unique<SubScene>(i);
                 sub_map->setManViewPosition(s->EntranceX, s->EntranceY);
                 co_await sub_map->run(ui);
                 towards_ = sub_map->towards_;
@@ -472,7 +472,7 @@ UiTask<void> MainScene::advance(UiFlow ui)
     if (view.force_submap_ >= 0)
     {
         view.setVisible(true);
-        auto sub_map = std::make_shared<SubScene>(view.force_submap_);
+        auto sub_map = std::make_unique<SubScene>(view.force_submap_);
         sub_map->setManViewPosition(view.force_submap_x_, view.force_submap_y_);
         sub_map->setTowards(view.towards_);
         sub_map->setForceBeginEvent(view.force_event_);

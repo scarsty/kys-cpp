@@ -9,12 +9,12 @@
 
 UISystem::UISystem()
 {
-    title_ = std::make_shared<MenuText>();
+    title_ = addChild<MenuText>();
     title_->setStrings({ "讀取進度", "保存進度", "我的代碼", "戰鬥模式", "離開遊戲" });
     title_->setFontSize(24);
     title_->arrange(100, 50, 120, 0);
     title_->setLRStyle(1);
-    addChild(title_);
+
     active_child_ = title_->getTag();
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
@@ -42,11 +42,12 @@ UiTask<int> UISystem::askExit(UiFlow& ui, int mode)
     if (!asking)
     {
         asking = true;
-        UiScopeExit resetAsking([&]
+        UiScopeExit resetAsking(
+            [&]
             {
                 asking = false;
             });
-        auto menu = std::make_shared<MenuText>();
+        auto menu = std::make_unique<MenuText>();
         menu->setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
         menu->setFontSize(24);
         int x = 880, y = 100;
@@ -82,8 +83,8 @@ UiTask<void> UISystem::selectAction(UiFlow ui, int selection)
     int x = 400 + 120 * selection;
     if (selection == 0)
     {
-        //读档
-        auto ui_load = std::make_shared<UISave>();
+        // 读档
+        auto ui_load = std::make_unique<UISave>();
         ui_load->setMode(0);
         ui_load->setFontSize(22);
         ui_load->setPosition(x, 100);
@@ -91,8 +92,8 @@ UiTask<void> UISystem::selectAction(UiFlow ui, int selection)
     }
     else if (selection == 1)
     {
-        //存档
-        auto ui_save = std::make_shared<UISave>();
+        // 存档
+        auto ui_save = std::make_unique<UISave>();
         ui_save->setMode(1);
         ui_save->setFontSize(22);
         ui_save->setPosition(x, 100);
@@ -110,7 +111,7 @@ UiTask<void> UISystem::selectAction(UiFlow ui, int selection)
         {
             modes[mode] += "（當前）";
         }
-        auto menu = std::make_shared<MenuText>();
+        auto menu = std::make_unique<MenuText>();
         menu->setStrings(modes);
         menu->setFontSize(24);
         if (!ui.inGame())
@@ -123,7 +124,7 @@ UiTask<void> UISystem::selectAction(UiFlow ui, int selection)
         if (result_ >= 0)
         {
             GameUtil::getInstance()->setKey("game", "battle_mode", std::to_string(result_));
-            auto text = std::make_shared<DismissibleTextBox>();
+            auto text = std::make_unique<DismissibleTextBox>();
             mode = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
             text->setText("戰鬥模式已設置為：" + modes[mode]);
             text->setFontSize(24);

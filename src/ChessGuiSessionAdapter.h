@@ -4,6 +4,7 @@
 #include "ChessContextMenu.h"
 #include "ChessGameSession.h"
 #include "ChessGuiBattleFlow.h"
+#include "ChessPreparationScreen.h"
 
 namespace KysChess
 {
@@ -16,10 +17,12 @@ class ChessGuiSessionAdapter
     friend class ChessPreparationScreen;
     friend class ChessOfflineBattleScreenNode;
 
-public:
+  public:
     explicit ChessGuiSessionAdapter(ChessGameSession& session,
-        std::array<std::optional<ChessTalentId>, 2> teamTalents = { }) : session_(session),
-                                                                         teamTalents_(teamTalents) { }
+                                    std::array<std::optional<ChessTalentId>, 2> teamTalents = {})
+        : session_(session), teamTalents_(teamTalents)
+    {
+    }
 
     ChessActionResult submitAction(const ChessAction& action)
     {
@@ -62,7 +65,7 @@ private:
 
     ChessGameSession& session_;
     std::array<std::optional<ChessTalentId>, 2> teamTalents_;
-    std::shared_ptr<ChessPreparationScreen> preparation_;
+    std::unique_ptr<ChessPreparationScreen> preparation_;
 };
 
 }    //namespace KysChess

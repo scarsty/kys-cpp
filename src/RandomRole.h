@@ -18,6 +18,6 @@ public:
 
     virtual void draw() override;
 
-    std::shared_ptr<Button> button_ok_;
-    std::shared_ptr<Head> head_;
+    Button* button_ok_{};
+    Head* head_{};
 };

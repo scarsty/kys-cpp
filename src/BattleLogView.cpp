@@ -56,8 +56,8 @@ Color segmentColor(KysChess::Battle::BattleLogTextTone tone)
 
 BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model))
 {
-    body_ = std::make_shared<UiScrollArea>(UiScrollArea::Keys::Pages);
-    addChild(body_);
+    body_ = addChild<UiScrollArea>(UiScrollArea::Keys::Pages);
+
     body_->setFollowLatest(model_.live);
     actions_ = addChild<UiFocusGroup>();
     forceActiveChild(actions_->getTag());
@@ -336,7 +336,7 @@ void BattleLogView::draw()
 
 Widget *BattleLogView::focusedChild()
 {
-    return popup_ >= 0 ? static_cast<Widget *>(popupList_.get()) : actions_.get();
+    return popup_ >= 0 ? static_cast<Widget*>(popupList_) : actions_;
 }
 
 bool BattleLogView::onNavigate(UiNavigation navigation)

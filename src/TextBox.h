@@ -42,9 +42,14 @@ public:
 
     virtual void draw() override;
 
+    void dismissAfterFrames(int frames)
+    {
+        remaining_frames_ = frames;
+    }
+
     void backRun() override
     {
-        if (stay_frame_ > 0 && current_frame_ >= stay_frame_)
+        if (remaining_frames_ > 0 && --remaining_frames_ == 0)
         {
             decisions_.publish(0);
         }
@@ -62,7 +67,8 @@ public:
         return decisions_.publish(-1) == UiPublishResult::Accepted;
     }
 
-protected:
+  protected:
+    int remaining_frames_{};
     UiOutput<Decision> decisions_;
 
     std::string text_ = "";

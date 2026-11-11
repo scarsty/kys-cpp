@@ -4,6 +4,7 @@
 
 struct SystemSettingsData
 {
+    bool operator==(const SystemSettingsData&) const = default;
     bool positionSwapEnabled = true;
     int musicVolume = 25;
     int soundVolume = 15;

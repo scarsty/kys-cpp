@@ -95,14 +95,15 @@ UiTask<T> uiAwaitValue(Subscribe subscribe)
 template <class T>
 UiTask<T> uiAwaitOutput(UiOutput<T>& output)
 {
-    co_return co_await uiAwaitValue<T>([binding = output.binding()](auto pending)
+    co_return co_await uiAwaitValue<T>(
+        [&binding = output.binding()](auto pending)
         {
-            assert(!binding->accept);
-            pending->disconnect = [binding]
+            assert(!binding.accept);
+            pending->disconnect = [&binding]
             {
-                binding->accept = { };
+                binding.accept = {};
             };
-            binding->accept = [pending](T value)
+            binding.accept = [pending](T value)
             {
                 pending->finish({ }, std::move(value));
                 return true;

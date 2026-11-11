@@ -57,13 +57,13 @@ public:
 private:
     BattleLogViewModel model_;
     BattleLogFilter filter_;
-    std::shared_ptr<UiScrollArea> body_;
-    std::vector<std::shared_ptr<UiRegion>> buttons_;
-    std::shared_ptr<UiRegion> popupShield_;
-    std::shared_ptr<UiChoiceList> popupList_;
+    UiScrollArea* body_{};
+    std::vector<UiRegion*> buttons_;
+    UiRegion* popupShield_{};
+    UiChoiceList* popupList_{};
     Widget *focusedChild() override;
     std::vector<std::size_t> visible_;
-    std::shared_ptr<UiFocusGroup> actions_;
+    UiFocusGroup* actions_{};
     int popup_ = -1;
     std::vector<std::pair<int, std::string>> options_;
     std::uint64_t revision_{ };

@@ -108,7 +108,6 @@ protected:
     void toggleBattlePause();
     void setBattlePaused(bool paused);
     void updateCameraControls();
-    UiTask<void> updateOpenBattleLog(UiFlow ui, BattleLogView *log);
     BattleLogViewModel makeInBattleLogModel() const;
     [[nodiscard]] UiTask<void> confirmBattleSurrender(UiFlow& ui);
     void applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult advance);

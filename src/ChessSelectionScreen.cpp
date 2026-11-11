@@ -1064,13 +1064,12 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
         SearchBox() : InputBox("搜尋名稱或拼音", 24)
         {
             dark_ = 0;
-            confirm_ = std::make_shared<Button>();
-            cancel_ = std::make_shared<Button>();
+            confirm_ = addChild<Button>();
+            cancel_ = addChild<Button>();
             confirm_->setText("搜尋");
             cancel_->setText("取消");
             confirm_->setFlatPrimary(true);
-            addChild(cancel_);
-            addChild(confirm_);
+
             arrangeControls();
         }
         void draw() override
@@ -1117,10 +1116,11 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
             cancel_->setPosition(footer.leading.x, footer.leading.y);
             confirm_->setPosition(footer.trailing.x, footer.trailing.y);
         }
-        std::shared_ptr<Button> confirm_, cancel_;
+        Button* confirm_{};
+        Button* cancel_{};
         SDL_Rect frame_{};
     };
-    auto box = std::make_shared<SearchBox>();
+    auto box = std::make_unique<SearchBox>();
     box->setText(query);
     if (co_await ui.choose(*box) == 0)
     {

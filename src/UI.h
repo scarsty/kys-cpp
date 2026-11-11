@@ -41,25 +41,27 @@ public:
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void backRun() override;
 
-    static std::shared_ptr<UI> getInstance()
+    static UI* getInstance()
     {
-        static std::shared_ptr<UI> ui = std::make_shared<UI>();
-        return ui;
+        static UI instance;
+        return &instance;
     }
 
-    std::shared_ptr<Menu> heads_;
+    Menu* heads_{};
 
-    std::shared_ptr<Button> button_status_, button_item_, button_system_;
-    std::shared_ptr<UIStatus> ui_status_;
-    std::shared_ptr<UIItem> ui_item_;
-    std::shared_ptr<UISystem> ui_system_;
+    Button* button_status_{};
+    Button* button_item_{};
+    Button* button_system_{};
+    UIStatus* ui_status_{};
+    UIItem* ui_item_{};
+    UISystem* ui_system_{};
     int item_id_ = -1;
 
     Item* getUsedItem() { return ui_item_->getCurrentItem(); }
 
-    std::vector<std::shared_ptr<Head>> heads_ptrs_;    //方便一些操作
+    std::vector<Head*> heads_ptrs_; // 方便一些操作
 
-protected:
+  protected:
     UiOutput<Decision> decisions_;
     int result_ = -1;
 

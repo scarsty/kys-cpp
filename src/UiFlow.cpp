@@ -50,14 +50,10 @@ void UiFlow::returnToTitle()
 
 struct UiActionScope::Work
 {
+    UiAction action;
+    Kind kind{};
     asio::cancellation_signal cancellation;
-    std::shared_ptr<UiActionBinding> binding;
-    std::vector<std::shared_ptr<Widget>> owners;
-    std::shared_ptr<void> parentInvocation;
-    Kind kind = Kind::Background;
-    bool pendingChange{};
-    bool started{};
-    bool cancelled{ };
+    bool cancelled{};
 
     void cancel()
     {
@@ -66,119 +62,100 @@ struct UiActionScope::Work
     }
 };
 
-UiActionScope::UiActionScope(UiFlow flow, std::shared_ptr<UiPresentationState> state) :
-    flow_(std::move(flow)), state_(std::move(state))
+UiActionScope::UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view)
+    : flow_(std::move(flow)), state_(state), view_(view), wake_(flow_.executor())
 {
+    assert(!view_.action_scope_);
+    view_.action_scope_ = this;
 }
 
-void UiActionScope::start(Widget& view)
+UiActionScope::~UiActionScope()
 {
-    view.action_scope_ = shared_from_this();
-    if (view.open_action_)
+    assert(work_.empty());
+    view_.action_scope_ = nullptr;
+}
+
+void UiActionScope::start()
+{
+    if (view_.open_action_)
     {
         foreground_ = true;
-        enqueue(view.open_action_, Kind::Foreground);
+        enqueue(view_.open_action_, Kind::Foreground);
     }
     else
-    {
         ready();
-    }
 }
 
 void UiActionScope::ready()
 {
     if (!closing_)
-    {
-        state_->requestInput();
-    }
+        state_.requestInput();
 }
 
-bool UiActionScope::accept(std::shared_ptr<UiActionBinding> binding)
+bool UiActionScope::accept(Widget& source, const UiAction& action)
 {
-    if (closing_ || foreground_ || !state_->acceptsInput() || binding->lifetime.expired())
-    {
+    if (closing_ || foreground_ || !state_.acceptsInput() || !view_.containsPointerTarget(&source))
         return false;
-    }
     foreground_ = true;
-    state_->suspendInput();
+    state_.suspendInput();
     ++Widget::input_dispatch_revision_;
-    enqueue(std::move(binding), Kind::Foreground);
+    enqueue(action, Kind::Foreground);
     return true;
 }
 
-void UiActionScope::enqueue(std::shared_ptr<UiActionBinding> binding, Kind kind)
+void UiActionScope::enqueue(UiAction action, Kind kind)
 {
-    auto work = std::make_shared<Work>();
-    work->owners = binding->owner->retainActionOwner();
-    work->binding = std::move(binding);
-    work->kind = kind;
-    work_.push_back(work);
+    auto owned = std::make_unique<Work>();
+    owned->action = std::move(action);
+    owned->kind = kind;
+    auto* work = owned.get();
+    work_.push_back(std::move(owned));
     if (kind == Kind::Hover)
-    {
         hover_work_ = work;
-    }
-    // 連普通工廠也延至輸入分派結束後才呼叫。
+    // 工廠也延至輸入分派結束後才呼叫；stop 會等待此筆工作完成。
     asio::post(flow_.executor(),
-               [scope = shared_from_this(), work]
+               [this, work]
                {
-                   if (scope->closing_ || work->cancelled ||
-                       (work->kind == Kind::Update && (!scope->state_->active || scope->state_->blocks)))
+                   if (closing_ || work->cancelled ||
+                       (work->kind == Kind::Update && (!state_.active || state_.blocks)))
                    {
-                       scope->finished(work, {});
+                       finished(*work, {});
                        return;
                    }
-                   try
-                   {
-                       work->started = true;
-                       auto flow = scope->flow_;
-                       flow.scope_ = scope;
-                       flow.invocation_ = work;
-                       auto task = work->kind == Kind::Update ? scope->runUpdate(std::move(flow), work->binding)
-                                                              : work->binding->invoke(std::move(flow));
-                       scope->spawn(work, std::move(task));
-                   }
-                   catch (...)
-                   {
-                       scope->finished(work, std::current_exception());
-                   }
+                   asio::co_spawn(flow_.executor(), invoke(*work),
+                                  asio::bind_cancellation_slot(work->cancellation.slot(),
+                                                               [this, work](std::exception_ptr error)
+                                                               {
+                                                                   finished(*work, error);
+                                                               }));
                });
 }
 
-UiTask<void> UiActionScope::runUpdate(UiFlow flow, std::shared_ptr<UiActionBinding> binding)
+UiTask<void> UiActionScope::invoke(Work& work)
 {
-    const auto revision = binding->owner->interactionRevision();
-    co_await binding->invoke(std::move(flow));
-    if (binding->owner->interactionRevision() != revision)
+    const auto revision = view_.interactionRevision();
+    co_await work.action(flow_);
+    if (work.kind == Kind::Update && view_.interactionRevision() != revision)
     {
-        state_->invalidateInput();
-        Widget::cancelPointerCaptureForSubtree(binding->owner);
+        state_.invalidateInput();
+        Widget::cancelPointerCaptureForSubtree(&view_);
     }
 }
 
-void UiActionScope::spawn(std::shared_ptr<Work> work, UiTask<void> task)
-{
-    asio::co_spawn(flow_.executor(), std::move(task),
-        asio::bind_cancellation_slot(work->cancellation.slot(),
-            [scope = shared_from_this(), work](std::exception_ptr error)
-            {
-                scope->finished(work, error);
-            }));
-}
-
-void UiActionScope::finished(const std::shared_ptr<Work>& work, std::exception_ptr error)
+void UiActionScope::finished(Work& work, std::exception_ptr error)
 {
     if (error)
     {
         try
         {
             std::rethrow_exception(error);
-        } catch (const asio::system_error& e)
+        }
+        catch (const asio::system_error& e)
         {
-            if (e.code() == asio::error::operation_aborted && work->cancelled)
-            {
-                error = { };
-            }
-        } catch (...)
+            if (e.code() == asio::error::operation_aborted && work.cancelled)
+                error = {};
+        }
+        catch (...)
         {
         }
         if (error && !failure_)
@@ -187,149 +164,95 @@ void UiActionScope::finished(const std::shared_ptr<Work>& work, std::exception_p
             requestClose();
         }
     }
-    std::erase(work_, work);
-    if (work->kind == Kind::Foreground)
+    const auto kind = work.kind;
+    const bool retarget = &work == hover_work_ && work.cancelled;
+    if (&work == hover_work_)
+        hover_work_ = nullptr;
+    std::erase_if(work_,
+                  [&](const auto& owned)
+                  {
+                      return owned.get() == &work;
+                  });
+    if (kind == Kind::Foreground)
     {
         foreground_ = false;
         ready();
     }
-    else if (work->kind == Kind::Update)
-    {
+    else if (kind == Kind::Update)
         foreground_ = false;
-    }
-    else if (hover_work_.lock() == work)
-    {
-        hover_work_.reset();
-        // 舊預覽完成非同步清理後才啟動新的預覽，避免舊結果覆寫新目標。
-        if (auto next = hovered_.lock(); work->cancelled && next && !closing_ && !next->lifetime.expired()
-            && next->owner->actionScope().get() == this)
-        {
-            enqueue(std::move(next), Kind::Hover);
-        }
-    }
-    if (work->kind == Kind::Change && work->pendingChange && !closing_ && !work->binding->lifetime.expired() &&
-        work->binding->owner->actionScope().get() == this)
-        enqueue(work->binding, Kind::Change);
+    else if (retarget && hovered_.invoke && !closing_)
+        enqueue(hovered_.invoke, Kind::Hover);
     notify();
 }
 
-void UiActionScope::change(std::shared_ptr<UiActionBinding> binding)
+void UiActionScope::update()
 {
-    if (closing_ || !state_->live || !state_->active || binding->lifetime.expired())
-        return;
-    for (const auto &work : work_)
-    {
-        if (work->kind == Kind::Change && work->binding == binding)
-        {
-            work->pendingChange = work->started || work->pendingChange;
-            return;
-        }
-    }
-    enqueue(std::move(binding), Kind::Change);
-}
-
-void UiActionScope::update(Widget& view)
-{
-    if (!closing_ && !foreground_ && view.update_action_ && state_->live && state_->active && state_->presented &&
-        !state_->blocks)
+    if (!closing_ && !foreground_ && view_.update_action_ && state_.live && state_.active &&
+        state_.presented && !state_.blocks)
     {
         foreground_ = true;
-        enqueue(view.update_action_, Kind::Update);
+        enqueue(view_.update_action_, Kind::Update);
     }
 }
 
-void UiActionScope::hover(std::shared_ptr<UiActionBinding> binding)
+void UiActionScope::hover(UiHoverAction action)
 {
-    if (binding == hovered_.lock())
+    if (action.id == hovered_.id)
+        return;
+    hovered_ = std::move(action);
+    if (hover_work_)
     {
+        hover_work_->cancel();
         return;
     }
-    hovered_ = binding;
-    if (auto work = hover_work_.lock())
-    {
-        work->cancel();
-        return;
-    }
-    if (!closing_ && binding && !binding->lifetime.expired())
-    {
-        enqueue(std::move(binding), Kind::Hover);
-    }
-}
-
-void UiActionScope::launch(UiTask<void> task, std::shared_ptr<void> invocation)
-{
-    assert(!closing_);
-    auto work = std::make_shared<Work>();
-    work->parentInvocation = std::move(invocation);
-    work_.push_back(work);
-    spawn(std::move(work), std::move(task));
-}
-
-void UiFlow::launch(UiTask<void> task)
-{
-    assert(scope_);
-    scope_->launch(std::move(task), invocation_);
+    if (!closing_ && hovered_.invoke)
+        enqueue(hovered_.invoke, Kind::Hover);
 }
 
 void UiActionScope::notify()
 {
-    if (auto wake = std::exchange(wake_, { }))
-    {
-        wake->finish({ }, true);
-    }
+    wake_.cancel();
 }
 
 void UiActionScope::requestClose()
 {
     closing_ = true;
-    state_->suspendInput();
+    hovered_ = {};
+    state_.suspendInput();
     ++Widget::input_dispatch_revision_;
     notify();
+}
+
+UiTask<void> UiActionScope::changed()
+{
+    wake_.expires_at(std::chrono::steady_clock::time_point::max());
+    asio::error_code error;
+    co_await wake_.async_wait(asio::redirect_error(asio::use_awaitable, error));
+    const auto cancellation = co_await asio::this_coro::cancellation_state;
+    if (cancellation.cancelled() != asio::cancellation_type::none)
+        throw asio::system_error(asio::error::operation_aborted);
+    if (error && error != asio::error::operation_aborted)
+        throw asio::system_error(error);
 }
 
 UiTask<void> UiActionScope::wait()
 {
     while (!closing_)
-    {
-        co_await uiAwaitValue<bool>([this](auto pending)
-            {
-                assert(!wake_);
-                wake_ = pending;
-                pending->disconnect = [this]
-                {
-                    wake_.reset();
-                };
-            });
-    }
+        co_await changed();
 }
 
 UiTask<void> UiActionScope::stop()
 {
     requestClose();
-    const auto work = work_;
-    for (const auto& child : work)
-    {
-        child->cancel();
-    }
+    for (const auto& work : work_)
+        work->cancel();
     while (!work_.empty())
-    {
-        co_await uiAwaitValue<bool>([this](auto pending)
-            {
-                assert(!wake_);
-                wake_ = pending;
-                pending->disconnect = [this]
-                {
-                    wake_.reset();
-                };
-            });
-    }
+        co_await changed();
     if (failure_)
-    {
         std::rethrow_exception(failure_);
-    }
 }
 
 bool UiActionScope::acceptsResult() const
 {
-    return !closing_ && state_->live;
+    return !closing_ && state_.live;
 }

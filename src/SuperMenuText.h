@@ -67,16 +67,15 @@ public:
     }
 
     void onEvent(EngineEvent& event) override;
-    void onTextEdited() override;
 
     Widget* textInputTarget() override
     {
-        return inputBox_.get();
+        return inputBox_;
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void setInputPosition(int x, int y);
-    void addDrawableOnCall(std::shared_ptr<DrawableOnCall> doc);
+    void addDrawableOnCall(std::unique_ptr<DrawableOnCall> doc);
     void setMatchFunction(std::function<bool(const std::string&, const std::string&)> match);
 
     void setSearchTextVisible(bool v)
@@ -119,7 +118,9 @@ protected:
     UiOutput<Decision> decisions_;
     int result_ = -1;
 
-private:
+  private:
+    void refreshSearch();
+    std::string appliedQuery_;
     void defaultPage();
     void flipPage(int pageIncrement);
     void search(const std::string& text);
@@ -130,22 +131,23 @@ private:
     [[nodiscard]] UiTask<void> consumeSelectionResult(UiFlow ui, int itemIdx);
     [[nodiscard]] UiTask<bool> confirmSelection(UiFlow& ui, int selectionIdx);
 
-    std::shared_ptr<InputBox> inputBox_;    // Only present if needed, always added as child if present
-    std::shared_ptr<TextBox> titleBox_;
-    std::shared_ptr<Button> previousButton_, nextButton_;
+    InputBox* inputBox_{}; // Only present if needed, always added as child if present
+    TextBox* titleBox_{};
+    Button* previousButton_{};
+    Button* nextButton_{};
     int currentPage_ = 0;
     int maxPages_ = 1;
     int itemsPerPage_ = 10;
     bool isDefaultPage_ = false;
     int fontSize_ = 20;
-    std::shared_ptr<MenuText> selections_;
+    MenuText* selections_{};
 
     std::vector<std::string> items_;
     SuperMenuTextExtraOptions extraOpts_;
 
     std::vector<int> activeIndices_;
     std::vector<int> searchResultIndices_;
-    std::vector<std::shared_ptr<DrawableOnCall>> drawableDocs_;
+    std::vector<DrawableOnCall*> drawableDocs_;
     std::function<bool(const std::string&, const std::string&)> matchFunction_;
     bool showNavButtons_ = true;
     bool inputPosSet_ = false;

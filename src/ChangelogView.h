@@ -34,7 +34,6 @@ public:
         return body_->onNavigate(navigation);
     }
 
-
 private:
     struct Row
     {
@@ -47,7 +46,7 @@ private:
 
     ChangelogData data_;
     std::vector<Row> rows_;
-    std::shared_ptr<UiScrollArea> body_;
-    std::shared_ptr<UiRegion> back_;
-    std::shared_ptr<UiFocusGroup> actions_;
+    UiScrollArea* body_{};
+    UiRegion* back_{};
+    UiFocusGroup* actions_{};
 };

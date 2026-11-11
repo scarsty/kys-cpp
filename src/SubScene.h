@@ -28,7 +28,7 @@ public:
     int const MAN_PIC_COUNT = 7;    //单向主角图张数
     int submap_id_;                 //场景号
 
-    SubMapInfo* submap_info_;
+    SubMapInfo* submap_info_{};
 
     int exit_music_;
 
@@ -37,7 +37,7 @@ public:
     int force_begin_event_ = -1;
 
     std::unique_ptr<KysChess::ChessMod> chess_mod_;
-    std::shared_ptr<CloudGroup> cloud_group_;
+    CloudGroup* cloud_group_{};
 
     SDL_Rect preparation_button_{ 1032, 20, 216, 60 };
 
@@ -64,7 +64,6 @@ public:
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void backRun() override;
-
 
     void tryWalk(int x, int y);
 

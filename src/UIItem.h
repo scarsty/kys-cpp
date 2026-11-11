@@ -13,9 +13,9 @@ public:
     UIItem();
     ~UIItem();
 
-    //这里注意，用来显示物品图片的按钮的纹理编号实际就是物品编号
-    std::vector<std::shared_ptr<Button>> item_buttons_;
-    std::shared_ptr<TextBox> cursor_;
+    // 这里注意，用来显示物品图片的按钮的纹理编号实际就是物品编号
+    std::vector<Button*> item_buttons_;
+    TextBox* cursor_{};
 
     int leftup_index_ = 0;    //左上角第一个物品在当前种类列表中的索引
     int max_leftup_ = 0;
@@ -23,13 +23,16 @@ public:
     const int item_each_line_ = 7;
     const int line_count_ = 3;
 
-    std::shared_ptr<MenuText> title_;
+    MenuText* title_{};
 
     std::set<int> force_item_type_{ };
 
     bool select_user_ = true;
 
-    std::shared_ptr<MenuText> getTitle() { return title_; }
+    MenuText* getTitle()
+    {
+        return title_;
+    }
 
     void setForceItemType(std::set<int> f);
 
@@ -56,8 +59,8 @@ public:
     int showAddedProperty(int size, Color c, int x, int y);
 
     Item* current_item_ = nullptr;
-    std::shared_ptr<Button> current_button_{ nullptr };
-    std::shared_ptr<Button> drag_item_{ nullptr };
+    Button* current_button_{nullptr};
+    Button* drag_item_{nullptr};
     std::vector<Item*> available_items_;
 
     Item* getCurrentItem() { return current_item_; }

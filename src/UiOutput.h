@@ -1,7 +1,6 @@
 #pragma once
 
 #include <functional>
-#include <memory>
 #include <utility>
 
 enum class UiPublishResult
@@ -14,7 +13,10 @@ enum class UiPublishResult
 template <class T>
 class UiOutput
 {
-public:
+  public:
+    UiOutput() = default;
+    UiOutput(const UiOutput&) = delete;
+    UiOutput& operator=(const UiOutput&) = delete;
     struct Binding
     {
         std::function<bool(T)> accept;
@@ -22,15 +24,15 @@ public:
 
     UiPublishResult publish(T value)
     {
-        const auto accept = binding_->accept;
+        const auto accept = binding_.accept;
         return accept && accept(std::move(value)) ? UiPublishResult::Accepted : UiPublishResult::Ignored;
     }
 
-    const std::shared_ptr<Binding>& binding() const
+    Binding& binding()
     {
         return binding_;
     }
 
-private:
-    std::shared_ptr<Binding> binding_ = std::make_shared<Binding>();
+  private:
+    Binding binding_;
 };

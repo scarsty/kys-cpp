@@ -29,7 +29,7 @@ private:
     const KysChess::ChessGameContent* content_{ };
     std::array<KysChess::ChessBattleResultTeam, 2> teams_;
     std::string context_;
-    Texture* background_{ };
-    std::shared_ptr<UiFocusGroup> actions_;
-    std::array<std::shared_ptr<UiRegion>, 2> buttons_;
+    Texture* background_{};
+    UiFocusGroup* actions_{};
+    std::array<UiRegion*, 2> buttons_;
 };

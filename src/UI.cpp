@@ -8,41 +8,38 @@
 
 UI::UI()
 {
-    button_status_ = std::make_shared<Button>();
+    button_status_ = addChild<Button>();
     button_status_->setTexture("title", 122);
     button_status_->setAlpha(192);
-    button_item_ = std::make_shared<Button>();
+    button_item_ = addChild<Button>();
     button_item_->setTexture("title", 124);
     button_item_->setAlpha(192);
-    button_system_ = std::make_shared<Button>();
+    button_system_ = addChild<Button>();
     button_system_->setTexture("title", 125);
     button_system_->setAlpha(192);
-    addChild(button_status_, 10, 10);
-    addChild(button_item_, 90, 10);
-    addChild(button_system_, 170, 10);
-    heads_ = std::make_shared<Menu>();
-    addChild(heads_);
+    button_status_->setPosition(10, 10);
+    button_item_->setPosition(90, 10);
+    button_system_->setPosition(170, 10);
+    heads_ = addChild<Menu>();
     for (int i = 0; i < TEAMMATE_COUNT; i++)
     {
-        auto h = std::make_shared<Head>();
-        heads_->addChild(h, 20, 60 + i * 90);
+        auto h = heads_->addChild<Head>();
+        h->setPosition(20, 60 + i * 90);
         heads_ptrs_.push_back(h);
     }
     heads_->getChild(0)->setState(NodePass);
 
-    ui_index_ = getChildCount();    //UI的索引，方便在其他地方使用
-    //内容最后画，拖拽时显示在头像上方
-    //注意，此处约定childs_[ui_index_]为子UI，创建好对应的指针，需要显示哪个赋值到childs_[ui_index_]即可
-    ui_status_ = std::make_shared<UIStatus>();
-    ui_item_ = std::make_shared<UIItem>();
-    ui_system_ = std::make_shared<UISystem>();
+    ui_index_ = getChildCount(); // UI的索引，方便在其他地方使用
+    // 内容最后画，拖拽时显示在头像上方
+    ui_status_ = addChild<UIStatus>();
+    ui_item_ = addChild<UIItem>();
+    ui_system_ = addChild<UISystem>();
     ui_status_->setPosition(300, 0);
     ui_item_->setPosition(300, 0);
     ui_system_->setPosition(300, 0);
-    addChild(ui_status_);
+    selectPage(0);
     active_child_ = ui_index_;
 
-    //addChild(heads_);
     setIsDark(1);
     result_ = -1;    //非负：物品id，负数：其他情况，再定
     int page{ };
@@ -96,7 +93,7 @@ void UI::draw()
 void UI::onPresentation()
 {
     result_ = -1;
-    active_child_ = ui_index_;
+    selectPage(current_button_);
     refreshHeads();
 }
 
@@ -104,9 +101,10 @@ void UI::selectPage(int page)
 {
     assert(page >= 0 && page < 3);
     current_button_ = page;
-    const std::array<std::shared_ptr<Widget>, 3> pages{ ui_status_, ui_item_, ui_system_ };
-    replaceChild(ui_index_, pages[page]);
-    active_child_ = ui_index_;
+    const std::array<Widget*, 3> pages{ui_status_, ui_item_, ui_system_};
+    for (int index = 0; index < pages.size(); ++index)
+        pages[index]->setVisible(index == page);
+    active_child_ = pages[page]->getTag();
     button_status_->setState(page == 0 ? NodePass : NodeNormal);
     button_item_->setState(page == 1 ? NodePass : NodeNormal);
     button_system_->setState(page == 2 ? NodePass : NodeNormal);

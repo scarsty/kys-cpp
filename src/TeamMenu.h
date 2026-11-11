@@ -27,13 +27,15 @@ public:
     Role* getRole();
     std::vector<Role*> getRoles();
 
-private:
-    std::vector<std::shared_ptr<Head>> heads_;
+  private:
+    std::vector<Head*> heads_;
     //std::set<int> selected_;
     Role* role_ = nullptr;
     Item* item_ = nullptr;
     int mode_ = 0;    //为0是单选，为1是多选
     bool force_main_ = false;
 
-    std::shared_ptr<Button> button_all_, button_ok_;
+    Button* button_all_{};
+
+    Button* button_ok_{};
 };

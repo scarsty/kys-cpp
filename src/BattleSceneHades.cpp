@@ -670,11 +670,12 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
 
     using namespace KysChess;
     using ChessUiStyle::Icon;
-    auto menu = std::make_shared<ChessSelectionScreen>("戰前佈陣", std::vector<ChessSelectionItem>{
-        {.title = "地圖佈陣", .image = chessSelectionIcon(Icon::Map)},
-        {.title = "列表佈陣", .image = chessSelectionIcon(Icon::List)},
-        {.title = "開始戰鬥", .image = chessSelectionIcon(Icon::Play)},
-    });
+    auto menu = std::make_unique<ChessSelectionScreen>(
+        "戰前佈陣", std::vector<ChessSelectionItem>{
+                        {.title = "地圖佈陣", .image = chessSelectionIcon(Icon::Map)},
+                        {.title = "列表佈陣", .image = chessSelectionIcon(Icon::List)},
+                        {.title = "開始戰鬥", .image = chessSelectionIcon(Icon::Play)},
+                    });
     menu->setCommandMode(true);
     menu->setExitable(false);
     for (;;)
@@ -2634,11 +2635,11 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
     case BattleControlId::Log:
     {
         BattleLogView log(makeInBattleLogModel());
-        log.onOpen(ui::co_invoke(
+        log.onUpdate(ui::co_invoke(
             [this, &log](UiFlow flow) -> UiTask<void>
             {
-                flow.launch(updateOpenBattleLog(flow, &log));
-                co_return;
+                co_await advanceBattlePlayback(flow);
+                log.update(makeInBattleLogModel());
             }));
         for (;;)
         {
@@ -2788,12 +2789,12 @@ private:
 public:
     explicit PositionSwapNode(BattleSceneHades* battle) : battle_(battle)
     {
-        auto back = std::make_shared<Button>();
+        auto* back = addChild<Button>();
         back->setText("返回佈陣選單");
         back->setFontSize(18);
         back->setFlatStyle(208, 48);
         back->setFlatIcon(KysChess::ChessUiStyle::Icon::Left);
-        addChild(back, 1056, 16);
+        back->setPosition(bounds().x + (1056), bounds().y + (16));
     }
 
     void draw() override
@@ -2906,11 +2907,10 @@ UiTask<void> BattleSceneHades::runPositionSwapLoop(UiFlow& ui)
     {
         swapHoverCell_.reset();
     }
-    auto node = std::make_shared<PositionSwapNode>(this);
-    auto screen = ui.open(*node);
+    auto node = std::make_unique<PositionSwapNode>(this);
     for (;;)
     {
-        const auto command = co_await screen.waitFor(node->decisions());
+        const auto command = co_await ui.run(*node);
         if (command.first < 0)
         {
             break;
@@ -3413,14 +3413,4 @@ UiTask<void> BattleSceneHades::updateBattle(UiFlow ui)
         co_return;
     }
     co_await advanceBattlePlayback(ui);
-}
-
-UiTask<void> BattleSceneHades::updateOpenBattleLog(UiFlow ui, BattleLogView *log)
-{
-    for (;;)
-    {
-        co_await ui.nextFrame();
-        co_await advanceBattlePlayback(ui);
-        log->update(makeInBattleLogModel());
-    }
 }

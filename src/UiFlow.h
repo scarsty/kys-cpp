@@ -43,8 +43,6 @@ public:
         return run(view);
     }
 
-    void launch(UiTask<void> task);
-
     UiTask<void> nextFrame()
     {
         return session_.loop_.nextFrame();
@@ -117,58 +115,55 @@ private:
     {
     }
 
-    std::shared_ptr<UiActionScope> scope_;
-    std::shared_ptr<void> invocation_;
     UiSession& session_;
     GameContext* game_{ };
     std::shared_ptr<UiSession::NavigationScope> navigation_;
     UiPriority priority_ = UiPriority::Content;
 };
 
-class UiActionScope : public std::enable_shared_from_this<UiActionScope>
+// 每次 run 的區域變數；返回前取消並等待所有工作。
+class UiActionScope
 {
-public:
-    UiActionScope(UiFlow flow, std::shared_ptr<UiPresentationState> state);
-    void start(Widget& view);
-    bool accept(std::shared_ptr<UiActionBinding> binding);
-    void hover(std::shared_ptr<UiActionBinding> binding);
-    void change(std::shared_ptr<UiActionBinding> binding);
-    void update(Widget& view);
+  public:
+    UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view);
+    ~UiActionScope();
+    void start();
+    bool accept(Widget& source, const UiAction& action);
+    void hover(UiHoverAction action);
+    void update();
     bool busy() const
     {
         return foreground_;
     }
-    void launch(UiTask<void> task, std::shared_ptr<void> invocation);
     void requestClose();
     bool acceptsResult() const;
     UiTask<void> wait();
     UiTask<void> stop();
 
-private:
-  enum class Kind
-  {
-      Foreground,
-      Update,
-      Hover,
-      Change,
-      Background
-  };
+  private:
+    enum class Kind
+    {
+        Foreground,
+        Update,
+        Hover
+    };
     struct Work;
     UiFlow flow_;
-    std::shared_ptr<UiPresentationState> state_;
-    std::vector<std::shared_ptr<Work>> work_;
-    std::weak_ptr<UiActionBinding> hovered_;
-    std::weak_ptr<Work> hover_work_;
-    std::shared_ptr<UiPendingValue<bool>> wake_;
+    UiPresentationState& state_;
+    Widget& view_;
+    std::vector<std::unique_ptr<Work>> work_;
+    UiHoverAction hovered_;
+    Work* hover_work_{};
+    asio::steady_timer wake_;
     std::exception_ptr failure_;
-    bool closing_{ };
-    bool foreground_{ };
+    bool closing_{};
+    bool foreground_{};
     void notify();
+    UiTask<void> changed();
     void ready();
-    void spawn(std::shared_ptr<Work> work, UiTask<void> task);
-    UiTask<void> runUpdate(UiFlow flow, std::shared_ptr<UiActionBinding> binding);
-    void enqueue(std::shared_ptr<UiActionBinding> binding, Kind kind);
-    void finished(const std::shared_ptr<Work>& work, std::exception_ptr error);
+    UiTask<void> invoke(Work& work);
+    void enqueue(UiAction action, Kind kind);
+    void finished(Work& work, std::exception_ptr error);
 };
 
 template <class View>
@@ -176,43 +171,44 @@ UiTask<typename View::Decision> UiFlow::run(View& view)
 {
     using Result = typename View::Decision;
     auto presentation = open(view);
-    auto scope = std::make_shared<UiActionScope>(*this, presentation.state_);
-    auto binding = view.decisions().binding();
-    assert(!binding->accept);
+    UiActionScope scope(*this, *presentation.state_, view);
+    auto& binding = view.decisions().binding();
+    assert(!binding.accept);
     std::optional<Result> result;
-    binding->accept = [scope, &result](Result value)
+    binding.accept = [&scope, &result](Result value)
     {
-        if (result || !scope->acceptsResult())
+        if (result || !scope.acceptsResult())
         {
             return false;
         }
         result.emplace(std::move(value));
-        scope->requestClose();
+        scope.requestClose();
         return true;
     };
-    scope->start(view);
+    scope.start();
     std::exception_ptr failure;
     try
     {
-        co_await scope->wait();
-    } catch (...)
+        co_await scope.wait();
+    }
+    catch (...)
     {
         failure = std::current_exception();
     }
-    binding->accept = { };
+    binding.accept = {};
     // 清理必須能暫停；先完成子工作，再解除呈現及銷毀控制項。
     co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
     try
     {
-        co_await scope->stop();
-    } catch (...)
+        co_await scope.stop();
+    }
+    catch (...)
     {
         if (!failure)
         {
             failure = std::current_exception();
         }
     }
-    view.action_scope_.reset();
     co_await asio::this_coro::reset_cancellation_state(asio::enable_terminal_cancellation());
     if (failure)
     {

@@ -69,7 +69,7 @@ void UISave::refreshEntries()
     childs_[0]->setVisible(false);    //屏蔽进度0
     forceActiveChild(1);
     arrange(0, 0, 0, 64);
-    auto back = std::static_pointer_cast<Button>(childs_.back());
+    auto back = static_cast<Button*>(childs_.back().get());
     back->setFlatStyle(120, 44);
     back->setFontSize(20);
     back->setFlatIcon(KysChess::ChessUiStyle::Icon::Left);

@@ -93,7 +93,7 @@ void Menu::onPointerInputReset()
 
 void Menu::arrange(int x, int y, int inc_x, int inc_y)
 {
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
         if (c->getVisible())
         {
@@ -119,7 +119,7 @@ bool Menu::onCancel()
 bool Menu::checkAllNormal()
 {
     bool all_normal = true;
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
         if (c->getVisible() && c->getState() != NodeNormal)
         {
@@ -133,7 +133,7 @@ bool Menu::checkAllNormal()
 bool Menu::checkAllMouseNotIn()
 {
     bool all_not_in = true;
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
         if (c->getVisible() && c->mouseIn())
         {
@@ -176,8 +176,8 @@ void MenuText::setStrings(std::vector<std::string> strings, std::vector<Color> c
         {
             len = str.length();
         }
-        auto b = std::make_shared<Button>();
-        addChild(b, 0, i * item_spacing);
+        auto* b = addChild<Button>();
+        b->setPosition(bounds().x + (0), bounds().y + (i * item_spacing));
         b->setText(str);
         b->setFontSize(font_size_);
         if (i < colors.size()) {
@@ -200,7 +200,7 @@ void MenuText::setStrings(std::vector<std::string> strings, std::vector<Color> c
     childs_text_.clear();
     for (int i = 0; i < strings_.size(); i++)
     {
-        childs_text_[strings_[i]] = childs_[i];
+        childs_text_[strings_[i]] = childs_[i].get();
     }
     forceActiveChild(strings_.empty() ? -1 : std::clamp(previous, 0, static_cast<int>(strings_.size()) - 1));
 }
@@ -211,7 +211,7 @@ void MenuText::setFlatStyle(int width, int rowHeight)
     setHaveBox(false);
     for (int i = 0; i < getChildCount(); ++i)
     {
-        auto button = std::dynamic_pointer_cast<Button>(childs_[i]);
+        auto button = dynamic_cast<Button*>(childs_[i].get());
         assert(button);
         button->setFlatStyle(width, rowHeight - 4);
         button->setPosition(x_, y_ + i * rowHeight);

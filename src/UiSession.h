@@ -44,7 +44,6 @@ struct UiPresentationState
     unsigned blocks{};
     Input input{};
     std::uint64_t ingressCutoff{};
-    std::function<void()> cancelWait;
 
     bool acceptsInput() const
     {
@@ -69,14 +68,14 @@ struct UiPresentationState
 
 class UiInputBlock
 {
-public:
-    explicit UiInputBlock(std::shared_ptr<UiPresentationState> state) : state_(std::move(state))
+  public:
+    explicit UiInputBlock(UiPresentationState& state) : state_(&state)
     {
         ++state_->blocks;
         state_->invalidateInput();
     }
 
-    UiInputBlock(UiInputBlock&&) noexcept = default;
+    UiInputBlock(UiInputBlock&& other) noexcept : state_(std::exchange(other.state_, nullptr)) {}
     UiInputBlock(const UiInputBlock&) = delete;
 
     ~UiInputBlock()
@@ -92,8 +91,8 @@ public:
         }
     }
 
-private:
-    std::shared_ptr<UiPresentationState> state_;
+  private:
+    UiPresentationState* state_{};
 };
 
 class UiPresentation
@@ -104,40 +103,9 @@ public:
     UiPresentation& operator=(const UiPresentation&) = delete;
     ~UiPresentation();
 
-    template <class T> [[nodiscard]] UiTask<T> waitFor(UiOutput<T>& output)
-    {
-        auto state = state_;
-        co_return co_await uiAwaitValue<T>(
-            [state, binding = output.binding()](auto pending)
-            {
-                assert(state->live && state->input == UiPresentationState::Input::Disabled && !binding->accept);
-                state->requestInput();
-                state->cancelWait = [pending]
-                {
-                    pending->finish(asio::error::operation_aborted);
-                };
-                pending->disconnect = [state, binding]
-                {
-                    binding->accept = {};
-                    state->suspendInput();
-                    state->cancelWait = {};
-                };
-                binding->accept = [state, pending](T value)
-                {
-                    if (!state->acceptsInput())
-                    {
-                        return false;
-                    }
-                    UiPresentation::decisionAccepted();
-                    pending->finish({}, std::move(value));
-                    return true;
-                };
-            });
-    }
-
     [[nodiscard]] UiInputBlock blockInput()
     {
-        return UiInputBlock(state_);
+        return UiInputBlock(*state_);
     }
 
     [[nodiscard]] UiTask<void> presented();
@@ -147,13 +115,12 @@ private:
     friend class UiFlow;
     friend class UiActionScope;
     UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input);
-    static void decisionAccepted();
     UiSession& ui_;
     Widget* view_{ };
     UiInputOwnership inputOwnership_;
     UiPriority priority_;
     bool attached_ = true;
-    std::shared_ptr<UiPresentationState> state_ = std::make_shared<UiPresentationState>();
+    std::unique_ptr<UiPresentationState> state_ = std::make_unique<UiPresentationState>();
 };
 
 // 主執行緒的呈現與輸入工作階段；視覺父子關係不參與流程管理。

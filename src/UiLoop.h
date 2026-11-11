@@ -109,7 +109,7 @@ private:
     static UiLoop* active_;
     asio::io_context context_{ 1 };
     asio::cancellation_signal cancellation_;
-    std::vector<std::weak_ptr<FrameWait>> frames_;
+    std::vector<FrameWait*> frames_;
     std::function<void()> frame_;
     std::function<void()> poll_;
     std::chrono::steady_clock::duration interval_;

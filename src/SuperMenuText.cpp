@@ -63,15 +63,13 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
 {
     if (extraOpts_.needInputBox_)
     {
-        inputBox_ = std::make_shared<InputBox>(title, fontSize_);
-        addChild(inputBox_);
+        inputBox_ = addChild<InputBox>(title, fontSize_);
     }
     else
     {
-        titleBox_ = std::make_shared<TextBox>();
+        titleBox_ = addChild<TextBox>();
         titleBox_->setText(title);
         titleBox_->setFontSize(fontSize_);
-        addChild(titleBox_);
     }
 
     if (extraOpts_.itemColors_.size() < items_.size())
@@ -79,19 +77,17 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
         extraOpts_.itemColors_.resize(items_.size(), { 128, 128, 128, 255 });
     }
 
-    previousButton_ = std::make_shared<Button>();
+    previousButton_ = addChild<Button>();
     previousButton_->setText("上一頁");
     previousButton_->setFontSize(fontSize_);
-    addChild(previousButton_);
 
-    nextButton_ = std::make_shared<Button>();
+    nextButton_ = addChild<Button>();
     nextButton_->setText("下一頁");
     nextButton_->setFontSize(fontSize_);
-    addChild(nextButton_);
 
-    selections_ = std::make_shared<MenuText>();
+    selections_ = addChild<MenuText>();
     selections_->setFontSize(fontSize_);
-    addChild(selections_);
+
     active_child_ = selections_->getTag();
 
     setAllChildState(NodeNormal);
@@ -117,16 +113,36 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
         return true;
     };
     setMatchFunction(match);
-    onClick(*previousButton_, ui::co_invoke([this](UiFlow) -> UiTask<void>
+    onClick(*previousButton_, ui::co_invoke(
+                                  [this](UiFlow) -> UiTask<void>
                                   {
                                       flipPage(-1);
                                       co_return;
                                   }));
-    onClick(*nextButton_, ui::co_invoke([this](UiFlow) -> UiTask<void>
+    onClick(*nextButton_, ui::co_invoke(
+                              [this](UiFlow) -> UiTask<void>
                               {
                                   flipPage(1);
                                   co_return;
                               }));
+    onShortcut(K_PAGEUP, ui::co_invoke(
+                             [this](UiFlow) -> UiTask<void>
+                             {
+                                 flipPage(-1);
+                                 co_return;
+                             }));
+    onShortcut(K_PAGEDOWN, ui::co_invoke(
+                               [this](UiFlow) -> UiTask<void>
+                               {
+                                   flipPage(1);
+                                   co_return;
+                               }));
+    onUpdate(ui::co_invoke(
+        [this](UiFlow) -> UiTask<void>
+        {
+            refreshSearch();
+            co_return;
+        }));
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
             if (extraOpts_.exitable_)
@@ -168,10 +184,10 @@ void SuperMenuText::setInputPosition(int x, int y)
     }
 }
 
-void SuperMenuText::addDrawableOnCall(std::shared_ptr<DrawableOnCall> doc)
+void SuperMenuText::addDrawableOnCall(std::unique_ptr<DrawableOnCall> doc)
 {
-    drawableDocs_.push_back(doc);
-    addChild(doc);
+    drawableDocs_.push_back(doc.get());
+    addChild(std::move(doc));
 }
 
 void SuperMenuText::setMatchFunction(std::function<bool(const std::string&, const std::string&)> match)
@@ -274,7 +290,7 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow ui, int itemIdx)
             {
                 if (activeIndices_[i] == lastTappedIdx_)
                 {
-                    auto button = std::dynamic_pointer_cast<Button>(selections_->getChild(i));
+                    auto button = dynamic_cast<Button*>(selections_->getChild(i));
                     if (button)
                     {
                         button->clearSelectionOverlay();
@@ -284,7 +300,7 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow ui, int itemIdx)
             }
         }
         lastTappedIdx_ = itemIdx;
-        auto button = std::dynamic_pointer_cast<Button>(selections_->getChild(selectionIdx));
+        auto button = dynamic_cast<Button*>(selections_->getChild(selectionIdx));
         if (button)
         {
             button->setSelectionOverlay(kLockedSelectionOutline, kLockedSelectionFill, kLockedSelectionThickness);
@@ -294,7 +310,7 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow ui, int itemIdx)
         co_return;
     }
 
-    auto button = std::dynamic_pointer_cast<Button>(selections_->getChild(selectionIdx));
+    auto button = dynamic_cast<Button*>(selections_->getChild(selectionIdx));
     if (button)
     {
         button->clearSelectionOverlay();
@@ -314,7 +330,7 @@ UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
         co_return true;
     }
 
-    auto confirm = std::make_shared<MenuText>();
+    auto confirm = std::make_unique<MenuText>();
     confirm->setStrings({ "確認", "取消" });
     confirm->setFontSize(fontSize_);
     confirm->setHaveBox(true);
@@ -331,16 +347,14 @@ UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
 
 Widget::PointerResult SuperMenuText::onPointerEvent(const PointerEvent& event)
 {
-    if (event.phase == PointerPhase::Wheel)
+    if (event.phase == PointerPhase::Wheel && event.wheel.y != 0)
     {
-        if (event.wheel.y > 0)
-        {
-            flipPage(-1);
-        }
-        else if (event.wheel.y < 0)
-        {
-            flipPage(1);
-        }
+        activate(ui::co_invoke(
+            [this, direction = event.wheel.y > 0 ? -1 : 1](UiFlow) -> UiTask<void>
+            {
+                flipPage(direction);
+                co_return;
+            }));
         return PointerResult::Handled;
     }
     return Widget::onPointerEvent(event);
@@ -392,18 +406,6 @@ void SuperMenuText::onEvent(EngineEvent& event)
     if (inputBox_ && event.type == EVENT_KEY_DOWN && event.key.key == K_BACKSPACE)
     {
         inputBox_->onEvent(event);
-        onTextEdited();
-    }
-    if (event.type == EVENT_KEY_UP)
-    {
-        if (event.key.key == K_PAGEUP)
-        {
-            flipPage(-1);
-        }
-        if (event.key.key == K_PAGEDOWN)
-        {
-            flipPage(1);
-        }
     }
     int selectionIdx = selections_->getActiveChildIndex();
     if (selectionIdx >= 0 && selectionIdx < activeIndices_.size())
@@ -427,9 +429,14 @@ void SuperMenuText::onEvent(EngineEvent& event)
     return;
 }
 
-void SuperMenuText::onTextEdited()
+void SuperMenuText::refreshSearch()
 {
+    if (!inputBox_)
+        return;
     const auto query = Font::getInstance()->T2S(inputBox_->getText());
+    if (query == appliedQuery_)
+        return;
+    appliedQuery_ = query;
     if (query.empty())
     {
         defaultPage();

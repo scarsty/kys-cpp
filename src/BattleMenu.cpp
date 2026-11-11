@@ -22,7 +22,7 @@ void BattleActionMenu::setRole(Role* r)
 {
     role_ = r;
     setVisible(true);
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
         c->setVisible(true);
         c->setState(NodeNormal);
@@ -444,8 +444,8 @@ void BattleMagicMenu::setRole(Role* r)
     }
     setStrings(magic_names);
 
-    //如果宽度为0的项隐藏
-    for (auto child : childs_)
+    // 如果宽度为0的项隐藏
+    for (const auto& child : childs_)
     {
         int w, h;
         child->getSize(w, h);
@@ -488,8 +488,8 @@ void BattleEquipItemMenu::setRole(Role* r)
     }
     setStrings(item_names);
 
-    //如果宽度为0的项隐藏
-    for (auto child : childs_)
+    // 如果宽度为0的项隐藏
+    for (const auto& child : childs_)
     {
         int w, h;
         child->getSize(w, h);
@@ -568,8 +568,7 @@ std::vector<Item*> BattleItemMenu::getAvaliableItems(Role* role, int type)
 UiTask<int> BattleEquipItemMenu::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.open(view);
-    co_return co_await presentation.waitFor(view.decisions());
+    co_return co_await ui.run(view);
 }
 
 UiTask<int> BattleItemMenu::run(UiFlow& ui)
@@ -589,7 +588,6 @@ UiTask<int> BattleItemMenu::run(UiFlow& ui)
 UiTask<int> BattleMagicMenu::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.open(view);
     if (view.role_ == nullptr)
     {
         co_return view.getResult();
@@ -604,7 +602,7 @@ UiTask<int> BattleMagicMenu::run(UiFlow& ui)
     //    return;
     //}
     view.forceActiveChild();
-    co_return co_await presentation.waitFor(view.decisions());
+    co_return co_await ui.run(view);
 }
 
 UiTask<int> BattleActionMenu::run(UiFlow& ui)

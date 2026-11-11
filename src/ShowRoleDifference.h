@@ -58,7 +58,9 @@ private:
         }
     }
 
-    std::shared_ptr<Head> head1_, head2_;
+    Head* head1_{};
+
+    Head* head2_{};
 
     bool show_head_ = true;
     bool black_screen_ = true;

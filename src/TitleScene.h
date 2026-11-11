@@ -16,8 +16,8 @@ public:
 
     virtual void drawBackground() override;
 
-    std::shared_ptr<Menu> menu_;
-    std::shared_ptr<UISave> menu_load_;
+    std::unique_ptr<Menu> menu_;
+    std::unique_ptr<UISave> menu_load_;
 
     int count_ = 0;
     int head_id_ = 0;

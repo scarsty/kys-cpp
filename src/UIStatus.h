@@ -49,17 +49,26 @@ public:
 
     void setExtentionVisible(bool b);
 
-    std::shared_ptr<Menu>& getMenu() { return menu_; }
+    Menu* getMenu()
+    {
+        return menu_;
+    }
 
 protected:
     UiOutput<Decision> decisions_;
     int result_ = -1;
 
-    std::shared_ptr<Button> button_medicine_, button_detoxification_, button_leave_;
-    std::shared_ptr<Button> button_equip0_, button_equip1_, button_learning_book_;
-    std::shared_ptr<Menu> menu_;    //, menu_equip_magic_, menu_equip_item_;
-    std::vector<std::shared_ptr<Button>> equip_magics_;
-    std::shared_ptr<Button> equip_item_;
+    Button* button_medicine_{};
+
+    Button* button_detoxification_{};
+
+    Button* button_leave_{};
+    Button* button_equip0_{};
+    Button* button_equip1_{};
+    Button* button_learning_book_{};
+    Menu* menu_{}; //, menu_equip_magic_, menu_equip_item_;
+    std::vector<Button*> equip_magics_;
+    Button* equip_item_{};
 
     bool show_button_ = true;
     Role* role_ = nullptr;

@@ -25,12 +25,12 @@ void WidgetFromJson::init(const std::string json_str)
 
 void WidgetFromJson::create(YAML::Node& n, Widget* run_node)
 {
-    std::shared_ptr<Widget> new_node;
+    Widget* new_node{};
 
     auto type = n["ctype"].as<std::string>();
     if (type == "TextObjectData")
     {
-        auto t = std::make_shared<TextBox>();
+        auto* t = run_node->addChild<TextBox>();
         t->setText(n["LabelText"].as<std::string>());
         t->setFontSize(n["FontSize"].as<int>());
         t->setTextPosition(n["Position"]["X"].as<double>(), n["Position"]["Y"].as<double>());
@@ -41,20 +41,19 @@ void WidgetFromJson::create(YAML::Node& n, Widget* run_node)
     }
     else if (type == "ImageViewObjectData")
     {
-        new_node = std::make_shared<Widget>();
+        new_node = run_node->addChild<Widget>();
     }
     else
     {
-        new_node = std::make_shared<Widget>();
+        new_node = run_node->addChild<Widget>();
     }
-    run_node->addChild(new_node);
 
     LOG("{}\n", n["ctype"].as<std::string>());
     if (n["Children"].IsDefined())
     {
         for (auto& n1 : n["Children"].as<std::vector<YAML::Node>>())
         {
-            create(n1, new_node.get());
+            create(n1, new_node);
         }
     }
 }

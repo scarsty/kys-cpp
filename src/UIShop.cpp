@@ -9,29 +9,29 @@ UIShop::UIShop()
     plan_buy_.resize(SHOP_ITEM_COUNT, 0);
     for (int i = 0; i < SHOP_ITEM_COUNT; i++)
     {
-        auto text = std::make_shared<Button>();
+        auto* text = addChild<Button>();
         text->setFontSize(24);
-        addChild(text, 0, 30 + 25 * i);
+        text->setPosition(bounds().x + (0), bounds().y + (30 + 25 * i));
 
-        auto button_left = std::make_shared<Button>();
-        text->addChild(button_left, 36 * 12 + 36, 5);
+        auto* button_left = text->addChild<Button>();
+        button_left->setPosition(text->bounds().x + (36 * 12 + 36), text->bounds().y + (5));
         button_left->setTexture("title", 104);
         buttons_.push_back(button_left);
 
-        auto button_right = std::make_shared<Button>();
-        text->addChild(button_right, 36 * 12 + 108, 5);
+        auto* button_right = text->addChild<Button>();
+        button_right->setPosition(text->bounds().x + (36 * 12 + 108), text->bounds().y + (5));
         button_right->setTexture("title", 105);
         buttons_.push_back(button_right);
     }
-    button_ok_ = std::make_shared<Button>();
+    button_ok_ = addChild<Button>();
     button_ok_->setText("確認");
-    addChild(button_ok_, 0, 190);
-    button_cancel_ = std::make_shared<Button>();
+    button_ok_->setPosition(bounds().x + (0), bounds().y + (190));
+    button_cancel_ = addChild<Button>();
     button_cancel_->setText("取消");
-    addChild(button_cancel_, 100, 190);
-    button_clear_ = std::make_shared<Button>();
+    button_cancel_->setPosition(bounds().x + (100), bounds().y + (190));
+    button_clear_ = addChild<Button>();
     button_clear_->setText("清除");
-    addChild(button_clear_, 200, 190);
+    button_clear_->setPosition(bounds().x + (200), bounds().y + (190));
 
     setPosition(200, 230);
 
@@ -64,8 +64,9 @@ void UIShop::draw()
         int count = Save::getInstance()->getItemCountInBag(item->ID);
         str = std::string(item->Name) + std::string(abs(12 - Font::getTextDrawSize(item->Name)), ' ');
         str += std::format("{:8}{:8}{:8}{:8}", shop_->Price[i], shop_->Total[i], count, plan_buy_[i]);
-        //str = std::format("{:12}{:8}{:8}{:8}{:8}", item->Name, shop_->Price[i], shop_->Total[i], count, plan_buy_[i]);
-        ((Button*)(getChild(i).get()))->setText(str);
+        // str = std::format("{:12}{:8}{:8}{:8}{:8}", item->Name, shop_->Price[i], shop_->Total[i], count,
+        // plan_buy_[i]);
+        static_cast<Button*>(getChild(i))->setText(str);
     }
 
     int need_money = calNeedMoney();

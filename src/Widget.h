@@ -17,7 +17,7 @@ enum class UiBackground
 };
 
 // 視覺控制項：只管理繪製、包含關係與同步輸入，不啟動介面流程。
-class Widget : public std::enable_shared_from_this<Widget>
+class Widget
 {
     friend class UiSession;
     friend class UiPresentation;
@@ -25,10 +25,10 @@ class Widget : public std::enable_shared_from_this<Widget>
     friend class UiFlow;
 
   public:
-    // 在建構控制項時註冊；呈現時由工作階段注入 UiFlow。
-    void onClick(Widget &target, UiAction action);
-    void onHover(Widget &target, UiAction action);
-    void onChange(Widget &target, UiAction action);
+    // 在建構控制項時註冊；分派輸入時注入所屬畫面的 UiFlow。
+    // 動作可擷取畫面或值；可移除的控制項不得被動作跨暫停點借用。
+    void onClick(Widget& target, UiAction action);
+    void onHover(Widget& target, UiAction action);
     void onDismiss(UiAction action);
     void onContextMenu(UiAction action);
     void onOpen(UiAction action);
@@ -65,6 +65,8 @@ class Widget : public std::enable_shared_from_this<Widget>
     {
     }
 
+    Widget(const Widget&) = delete;
+    Widget& operator=(const Widget&) = delete;
     virtual ~Widget();
 
     static void setRefreshInterval(double i)
@@ -87,34 +89,31 @@ class Widget : public std::enable_shared_from_this<Widget>
         render_message_ = m;
     }
 
-    void addChild(std::shared_ptr<Widget> element);
-    void addChild(std::shared_ptr<Widget> element, int x, int y);
+    Widget& addChild(std::unique_ptr<Widget> element);
+    Widget& addChild(std::unique_ptr<Widget> element, int x, int y);
 
-    template <typename T, class... Args> std::shared_ptr<T> addChild(Args &&...args)
+    template <class T, class... Args> T* addChild(Args&&... args)
     {
-        auto child = std::make_shared<T>(std::forward<Args>(args)...);
-        addChild(child);
-        return child;
+        auto child = std::make_unique<T>(std::forward<Args>(args)...);
+        auto* result = child.get();
+        addChild(std::move(child));
+        return result;
     }
 
-    std::shared_ptr<Widget> getChild(int i)
+    Widget* getChild(int i)
     {
-        return childs_[i];
+        return childs_[i].get();
     }
-
-    const std::vector<std::shared_ptr<Widget>>& getChilds() const
+    const std::vector<std::unique_ptr<Widget>>& getChilds() const
     {
         return childs_;
     }
-
-    int getChildCount()
+    int getChildCount() const
     {
-        return childs_.size();
+        return static_cast<int>(childs_.size());
     }
-
-    void removeChild(std::shared_ptr<Widget> element);
+    void removeChild(Widget& element);
     void clearChilds();
-    void replaceChild(std::size_t index, std::shared_ptr<Widget> child);
 
     Widget* parent() const
     {
@@ -355,11 +354,6 @@ class Widget : public std::enable_shared_from_this<Widget>
         return onCancel();
     }    // 滑鼠右鍵或行動版選單按鈕，預設沿用取消操作
 
-    void setStayFrame(int s)
-    {
-        stay_frame_ = s;
-    }
-
     bool isPressOK(EngineEvent& e);
 
     bool isPressCancel(EngineEvent& e);
@@ -377,32 +371,29 @@ class Widget : public std::enable_shared_from_this<Widget>
         return false;
     }
 
-protected:
-  void notifyChanged();
+  protected:
+    // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
+    virtual Widget* focusedChild();
 
-  // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
-  virtual Widget *focusedChild();
+    template <class Handler>
+    static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(std::size_t count,
+                                                                                      Handler&& handler)
+    {
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto result = handler(index);
+            if (result != PointerResult::Ignored)
+            {
+                return std::pair{index, result};
+            }
+        }
+        return std::nullopt;
+    }
 
-  template <class Handler>
-  static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(std::size_t count,
-                                                                                    Handler &&handler)
-  {
-      for (std::size_t index = 0; index < count; ++index)
-      {
-          const auto result = handler(index);
-          if (result != PointerResult::Ignored)
-          {
-              return std::pair{index, result};
-          }
-      }
-      return std::nullopt;
-  }
-
-    std::vector<std::shared_ptr<Widget>> childs_;
+    std::vector<std::unique_ptr<Widget>> childs_;
     bool visible_ = true;
     int full_window_ = 0;    //不为0时表示当前画面为起始层，此时低于本层的将不予显示，节省资源
 
-    int stay_frame_ = -1;
     int current_frame_ = 0;
 
     int dark_ = 0;    //不为0时表示画上一层半透明黑
@@ -421,38 +412,42 @@ protected:
     static void invalidatePointerOwnership();
     virtual void onToggleFullscreen();
 
-private:
-  std::shared_ptr<void> action_lifetime_ = std::make_shared<int>();
-  std::shared_ptr<UiActionBinding> click_action_;
-  std::shared_ptr<UiActionBinding> hover_action_;
-  std::shared_ptr<UiActionBinding> change_action_;
-  bool enabled_ = true;
-  std::shared_ptr<UiActionBinding> dismiss_action_;
-  std::shared_ptr<UiActionBinding> context_action_;
-  std::shared_ptr<UiActionBinding> open_action_;
-  std::shared_ptr<UiActionBinding> update_action_;
-  std::vector<std::pair<Keycode, std::shared_ptr<UiActionBinding>>> shortcuts_;
-  std::weak_ptr<UiActionScope> action_scope_;
-  bool action_hover_keyboard_{};
-  bool activateBinding(const std::shared_ptr<UiActionBinding> &binding);
-  bool confirmInput();
-  bool cancelInput();
-  std::shared_ptr<UiActionScope> actionScope() const;
-  std::vector<std::shared_ptr<Widget>> retainActionOwner();
-  void updateActionHover(SDL_FPoint point);
+  private:
+    UiAction click_action_;
+    UiHoverAction hover_action_;
+    bool enabled_ = true;
+    UiAction dismiss_action_;
+    UiAction context_action_;
+    UiAction open_action_;
+    UiAction update_action_;
+    std::vector<std::pair<Keycode, UiAction>> shortcuts_;
+    UiActionScope* action_scope_{};
+    bool action_hover_keyboard_{};
+    bool activateBinding(const UiAction& action);
+    bool confirmInput();
+    bool cancelInput();
+    void updateActionHover(SDL_FPoint point);
 
-  static double global_prev_present_ticks_;
-  static double refresh_interval_;
-  // 樹結構、輸入擁有者或已接受的決定改變後，停止目前的同步輸入路徑。
-  static uint64_t input_dispatch_revision_;
-  static unsigned traversal_depth_;
-  static std::vector<std::shared_ptr<Widget>> retired_widgets_;
-
-  struct Traversal
-  {
-      Traversal();
-      ~Traversal();
-  };
+    static double global_prev_present_ticks_;
+    static double refresh_interval_;
+    // 樹結構、輸入擁有者或已接受的決定改變後，停止目前的同步輸入路徑。
+    static uint64_t input_dispatch_revision_;
+    static inline unsigned input_dispatch_depth_{};
+    static inline UiActionScope* dispatch_scope_{};
+    struct InputDispatch
+    {
+        UiActionScope* previous = dispatch_scope_;
+        explicit InputDispatch(UiActionScope* scope)
+        {
+            ++input_dispatch_depth_;
+            dispatch_scope_ = scope;
+        }
+        ~InputDispatch()
+        {
+            dispatch_scope_ = previous;
+            --input_dispatch_depth_;
+        }
+    };
 
   UiNavigationRepeat navigation_repeat_;
   std::uint64_t tree_revision_{};

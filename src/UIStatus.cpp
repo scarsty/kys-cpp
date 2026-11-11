@@ -13,50 +13,44 @@
 
 UIStatus::UIStatus()
 {
-    menu_ = std::make_shared<Menu>();
-    button_medicine_ = std::make_shared<Button>();
+    menu_ = addChild<Menu>();
+    button_medicine_ = menu_->addChild<Button>();
     button_medicine_->setText("醫療");
-    menu_->addChild(button_medicine_, 350, 55);
-    button_detoxification_ = std::make_shared<Button>();
+    button_medicine_->setPosition(menu_->bounds().x + (350), menu_->bounds().y + (55));
+    button_detoxification_ = menu_->addChild<Button>();
     button_detoxification_->setText("解毒");
-    menu_->addChild(button_detoxification_, 400, 55);
-    button_leave_ = std::make_shared<Button>();
+    button_detoxification_->setPosition(menu_->bounds().x + (400), menu_->bounds().y + (55));
+    button_leave_ = menu_->addChild<Button>();
     button_leave_->setText("離隊");
-    menu_->addChild(button_leave_, 450, 55);
+    button_leave_->setPosition(menu_->bounds().x + (450), menu_->bounds().y + (55));
 
-    //menu_ = std::make_shared<Menu>();
     equip_magics_.resize(4);
     for (auto& em : equip_magics_)
     {
-        em = std::make_shared<Button>();
+        em = menu_->addChild<Button>();
     }
     equip_magics_[0]->setText("__________");
-    menu_->addChild(equip_magics_[0], 40, 620);
+    equip_magics_[0]->setPosition(40, 620);
     equip_magics_[1]->setText("__________");
-    menu_->addChild(equip_magics_[1], 160, 610);
+    equip_magics_[1]->setPosition(160, 610);
     equip_magics_[2]->setText("__________");
-    menu_->addChild(equip_magics_[2], 280, 620);
+    equip_magics_[2]->setPosition(280, 620);
     equip_magics_[3]->setText("__________");
-    menu_->addChild(equip_magics_[3], 160, 635);
+    equip_magics_[3]->setPosition(160, 635);
 
-    equip_item_ = std::make_shared<Button>();
-    //menu_ = std::make_shared<Menu>();
+    equip_item_ = menu_->addChild<Button>();
 
     equip_item_->setText("__________");
-    menu_->addChild(equip_item_, 420, 620);
+    equip_item_->setPosition(menu_->bounds().x + (420), menu_->bounds().y + (620));
 
-    //unfinished
-    button_equip0_ = std::make_shared<Button>();
-    menu_->addChild(button_equip0_);
-    button_equip1_ = std::make_shared<Button>();
-    menu_->addChild(button_equip1_);
-    button_learning_book_ = std::make_shared<Button>();
-    menu_->addChild(button_learning_book_);
+    // unfinished
+    button_equip0_ = menu_->addChild<Button>();
 
-    addChild(menu_);
+    button_equip1_ = menu_->addChild<Button>();
+
+    button_learning_book_ = menu_->addChild<Button>();
+
     active_child_ = menu_->getTag();
-    //addChild(menu_equip_magic_);
-    //addChild(menu_equip_item_);
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
             completeWithResult(-1);
@@ -397,7 +391,7 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
 
     if (selection == 0)
     {
-        auto team_menu = std::make_shared<TeamMenu>();
+        auto team_menu = std::make_unique<TeamMenu>();
         team_menu->setText(std::format("{}要為誰醫療", role_->Name));
         co_await team_menu->run(ui);
         auto role = team_menu->getRole();
@@ -405,14 +399,14 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
         {
             Role r = *role;
             role_->medicine(role);
-            auto df = std::make_shared<ShowRoleDifference>(&r, role);
+            auto df = std::make_unique<ShowRoleDifference>(&r, role);
             df->setText(std::format("{}接受{}醫療", role->Name, role_->Name));
             co_await ui.choose(*df);
         }
     }
     else if (selection == 1)
     {
-        auto team_menu = std::make_shared<TeamMenu>();
+        auto team_menu = std::make_unique<TeamMenu>();
         team_menu->setText(std::format("{}要為誰解毒", role_->Name));
         co_await team_menu->run(ui);
         auto role = team_menu->getRole();
@@ -420,7 +414,7 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
         {
             Role r = *role;
             role_->detoxification(role);
-            auto df = std::make_shared<ShowRoleDifference>(&r, role);
+            auto df = std::make_unique<ShowRoleDifference>(&r, role);
             df->setText(std::format("{}接受{}解毒", role->Name, role_->Name));
             co_await ui.choose(*df);
         }
@@ -432,7 +426,7 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
     }
     if (selection >= 3 && selection < 7)
     {
-        auto menu = std::make_shared<BattleMagicMenu>();
+        auto menu = std::make_unique<BattleMagicMenu>();
         menu->setRole(role_);
         //int count = menu->getChildCount();
         //role_->Auto = 0;    //.....
@@ -454,7 +448,7 @@ UiTask<void> UIStatus::selectAction(UiFlow ui, int selection)
     }
     if (selection == 7)
     {
-        auto menu = std::make_shared<BattleEquipItemMenu>();
+        auto menu = std::make_unique<BattleEquipItemMenu>();
         menu->setRole(role_);
         menu->setPosition(730, 630 - 30 * menu->getChildCount());
         co_await menu->run(ui);
@@ -485,20 +479,21 @@ UiTask<void> UIStatus::selectEquipment(UiFlow ui, std::set<int> types)
     const bool mainVisible = mainUi.getVisible(), viewVisible = getVisible();
     mainUi.setVisible(false);
     setVisible(false);
-    UiScopeExit restoreUi([&]
+    UiScopeExit restoreUi(
+        [&]
         {
             mainUi.setVisible(mainVisible);
             setVisible(viewVisible);
         });
-    auto menu = std::make_shared<UIItem>();
+    auto menu = std::make_unique<UIItem>();
     menu->setIsDark(1);
     menu->setRole(role_);
     menu->setForceItemType(types);
-    auto head = std::make_shared<Head>();
+    auto* head = menu->addChild<Head>();
     head->setRole(role_);
     head->setPosition(-280, 60);
     head->setAlwaysLight(1);
-    menu->addChild(head);
+
     menu->setPosition(300, 0);
     co_await menu->run(ui);
     if (menu->getCurrentItem())

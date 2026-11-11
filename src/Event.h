@@ -131,8 +131,8 @@ public:
     //扩展的50指令，传入下一个指令的指针，某一条需要
     [[nodiscard]] UiTask<void> instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, int e4, int e5, int e6, int* code_ptr = nullptr, int* code_value = nullptr);
 
-    //某些指令需要绘图
-    std::shared_ptr<DrawNode> event_node_;
+    // 某些指令需要绘图
+    std::unique_ptr<DrawNode> event_node_;
 
     void print_e(const std::vector<int>& e, int i, int size)
     {
@@ -193,15 +193,15 @@ private:
     int leave_event_0_;
     std::vector<int> leave_event_id_;
 
-    //两个对话，用于上面和下面，两个可以同时显示
-    //视需要可增加更多
-    std::shared_ptr<Widget> talk_box_;
-    std::shared_ptr<Talk> talk_box_up_, talk_box_down_;
+    // 两个对话，用于上面和下面，两个可以同时显示
+    // 视需要可增加更多
+    std::unique_ptr<Talk> talk_box_up_;
+    std::unique_ptr<Talk> talk_box_down_;
 
-    //专用于显示确认和取消选项
-    std::shared_ptr<MenuText> menu2_;
-    //专用于显示一个文本框
-    std::shared_ptr<TextBox> text_box_;
+    // 专用于显示确认和取消选项
+    std::unique_ptr<MenuText> menu2_;
+    // 专用于显示一个文本框
+    std::unique_ptr<TextBox> text_box_;
     int event_id_ = -1;
 
     RandomDouble rand_;

@@ -97,8 +97,8 @@ private:
     void activateRow(Row row);
 
     SystemSettingsData settings_;
-    std::shared_ptr<UiFocusGroup> rows_;
-    std::array<std::shared_ptr<UiRegion>, static_cast<int>(Row::Count)> controls_;
+    UiFocusGroup* rows_{};
+    std::array<UiRegion*, static_cast<int>(Row::Count)> controls_;
 };
 
 }    // namespace KysChess

@@ -5,12 +5,12 @@
 
 BattleCursor::BattleCursor(BattleScene* b)
 {
-    head_selected_ = std::make_shared<Head>();
-    addChild(head_selected_);
-    ui_status_ = std::make_shared<UIStatus>();
+    head_selected_ = addChild<Head>();
+
+    ui_status_ = addChild<UIStatus>();
     ui_status_->setVisible(false);
     ui_status_->setShowButton(false);
-    addChild(ui_status_, 300, 0);
+    ui_status_->setPosition(bounds().x + (300), bounds().y + (0));
     battle_scene_ = b;
 }
 
@@ -146,7 +146,6 @@ void BattleCursor::setCursor(int x, int y)
 UiTask<int> BattleCursor::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.open(view);
     if (view.battle_scene_ == nullptr)
     {
         co_return -1;
@@ -191,5 +190,5 @@ UiTask<int> BattleCursor::run(UiFlow& ui)
         view.setCursor(x, y);
         co_return 0;
     }
-    co_return co_await presentation.waitFor(view.decisions());
+    co_return co_await ui.run(view);
 }

@@ -16,9 +16,13 @@ class UIShop : public Menu
     Shop* shop_ = nullptr;
 
     std::vector<int> plan_buy_;
-    std::vector<std::shared_ptr<Button>> buttons_;
+    std::vector<Button*> buttons_;
 
-    std::shared_ptr<Button> button_ok_, button_cancel_, button_clear_;
+    Button* button_ok_{};
+
+    Button* button_cancel_{};
+
+    Button* button_clear_{};
 
     virtual void draw() override;
     bool onNavigate(UiNavigation navigation) override;

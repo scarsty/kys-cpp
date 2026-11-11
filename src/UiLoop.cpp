@@ -39,15 +39,16 @@ UiTask<void> UiLoop::nextFrame()
 {
     const auto executor = co_await asio::this_coro::executor;
     assert(active_ == this && &executor.context() == &context_);
-    auto wait = std::make_shared<FrameWait>(executor);
-    wait->timer.expires_at(std::chrono::steady_clock::time_point::max());
-    std::erase_if(frames_, [](const auto& entry)
-                  {
-                      return entry.expired();
-                  });
-    frames_.push_back(wait);
+    FrameWait wait(executor);
+    wait.timer.expires_at(std::chrono::steady_clock::time_point::max());
+    frames_.push_back(&wait);
+    UiScopeExit unregister(
+        [&]
+        {
+            std::erase(frames_, &wait);
+        });
     asio::error_code error;
-    co_await wait->timer.async_wait(asio::redirect_error(asio::use_awaitable, error));
+    co_await wait.timer.async_wait(asio::redirect_error(asio::use_awaitable, error));
     const auto cancellation = co_await asio::this_coro::cancellation_state;
     if (cancellation.cancelled() != asio::cancellation_type::none)
     {
@@ -98,10 +99,7 @@ void UiLoop::pump(const bool& done)
         frames_.clear();
         for (const auto& entry : ready)
         {
-            if (const auto wait = entry.lock())
-            {
-                wait->timer.cancel();
-            }
+            entry->timer.cancel();
         }
     }
 #ifdef __EMSCRIPTEN__

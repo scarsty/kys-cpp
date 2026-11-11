@@ -4,9 +4,9 @@
 
 void TextBox::setFontSize(int size)
 {
-    for (auto c : childs_)
+    for (const auto& c : childs_)
     {
-        auto t = std::dynamic_pointer_cast<TextBox>(c);
+        auto t = dynamic_cast<TextBox*>(c.get());
         if (t)
         {
             t->setFontSize(size);

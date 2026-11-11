@@ -14,10 +14,10 @@ public:
     MainScene();
     ~MainScene();
 
-    static std::shared_ptr<MainScene> getInstance()
+    static MainScene* getInstance()
     {
-        static std::shared_ptr<MainScene> ms = std::make_shared<MainScene>();
-        return ms;
+        static MainScene instance;
+        return &instance;
     }
 
     MapSquare<Object> earth_layer_, surface_layer_, building_layer_;
@@ -43,13 +43,12 @@ public:
 
     //todo: 休息未完成
 
-    std::shared_ptr<CloudGroup> cloud_group_;
+    CloudGroup* cloud_group_{};
 
     virtual void drawBackground() override;
     virtual void backRun() override;
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
-
 
     void tryWalk(int x, int y);
     void setEntrance();

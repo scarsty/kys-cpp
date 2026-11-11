@@ -71,11 +71,6 @@ UiPresentation::UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership inpu
     ui_.attach(*this);
 }
 
-void UiPresentation::decisionAccepted()
-{
-    ++Widget::input_dispatch_revision_;
-}
-
 UiPresentation::UiPresentation(UiPresentation&& other) noexcept :
     ui_(other.ui_),
     view_(other.view_),
@@ -125,7 +120,7 @@ void UiSession::inputTransition()
 {
     for (auto* presentation : presentations_)
     {
-        if (auto scope = presentation->view_->action_scope_.lock())
+        if (auto scope = presentation->view_->action_scope_)
         {
             scope->hover({ });
         }
@@ -163,10 +158,6 @@ void UiSession::attach(UiPresentation& presentation)
 void UiSession::detach(UiPresentation& presentation)
 {
     presentation.state_->live = false;
-    if (auto cancel = presentation.state_->cancelWait)
-    {
-        cancel();
-    }
     Widget::cancelPointerCaptureForSubtree(presentation.view_);
     const auto found = std::ranges::find(presentations_, &presentation);
     assert(found != presentations_.end());
@@ -190,7 +181,7 @@ void UiSession::renderFrame()
     auto* input = inputOwner();
     for (auto* screen : presentations_)
     {
-        const auto scope = screen->view_->action_scope_.lock();
+        const auto scope = screen->view_->action_scope_;
         if (windowInteractive_ && screen->view_ == input && screen->inputOwnership_ == UiInputOwnership::Modal &&
             screen->state_->acceptsInput() && (!scope || !scope->busy()))
         {
@@ -257,15 +248,15 @@ void UiSession::renderFrame()
         screen->state_->active = screen->inputOwnership_ == UiInputOwnership::Modal && screen->view_ == input;
         if (windowInteractive_)
         {
-            if (auto scope = screen->view_->action_scope_.lock())
-                scope->update(*screen->view_);
+            if (auto scope = screen->view_->action_scope_)
+                scope->update();
         }
     }
 }
 
 UiTask<void> UiPresentation::presented()
 {
-    const auto state = state_;
+    auto* state = state_.get();
     while (!state->presented)
     {
         if (!state->live)
@@ -288,8 +279,8 @@ void UiSession::dispatchInput()
             current = presentation;
         }
     }
-    const auto state = current ? current->state_ : std::shared_ptr<UiPresentationState>{ };
-    const auto scope = owner ? owner->action_scope_.lock() : std::shared_ptr<UiActionScope>{};
+    auto* state = current ? current->state_.get() : nullptr;
+    const auto scope = owner ? owner->action_scope_ : nullptr;
     const bool busy = scope && scope->busy();
     if (state && busy && state->input == UiPresentationState::Input::Ready)
         state->invalidateInput();
@@ -304,8 +295,11 @@ void UiSession::dispatchInput()
         acquired = true;
     }
     const bool interactive = windowInteractive_ && state && !busy && state->acceptsInput();
-    const auto revision = owner ? owner->interactionRevision() : std::pair<std::uint64_t, std::uint64_t>{ };
-    driver_.dispatchInput(owner, interactive, state ? state->ingressCutoff : 0);
+    const auto revision = owner ? owner->interactionRevision() : std::pair<std::uint64_t, std::uint64_t>{};
+    {
+        Widget::InputDispatch dispatch(scope);
+        driver_.dispatchInput(owner, interactive, state ? state->ingressCutoff : 0);
+    }
     updateTextInput();
     if (state && state->live && owner->interactionRevision() != revision)
     {
@@ -337,7 +331,7 @@ void UiSession::updateTextInput()
     const auto* owner = inputOwner();
     for (const auto* screen : presentations_)
     {
-        const auto scope = screen->view_->action_scope_.lock();
+        const auto scope = screen->view_->action_scope_;
         if (screen->view_ == owner && screen->inputOwnership_ == UiInputOwnership::Modal && windowInteractive_ &&
             screen->state_->acceptsInput() && (!scope || !scope->busy()))
         {

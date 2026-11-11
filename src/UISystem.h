@@ -34,7 +34,7 @@ public:
     UISystem();
     ~UISystem();
 
-    std::shared_ptr<MenuText> title_;
+    MenuText* title_{};
 
     [[nodiscard]] static UiTask<int> askExit(UiFlow& ui, int mode = 0);
 

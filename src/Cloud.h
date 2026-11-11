@@ -2,7 +2,7 @@
 #include "Point.h"
 #include "Widget.h"
 
-class Cloud : public Widget
+class Cloud
 {
 public:
     Cloud()
@@ -10,8 +10,6 @@ public:
         x_ = -1000;
         y_ = -1000;
     }
-
-    virtual ~Cloud() { }
 
     const int num_style_ = 10;
 
@@ -27,9 +25,18 @@ public:
 
     void initRand();
     void setPositionOnScreen(int x, int y, int center_x, int center_y);
-    void draw() override;
+    void draw();
+    void getPosition(int& x, int& y) const
+    {
+        x = x_;
+        y = y_;
+    }
 
     void flow();
+
+  private:
+    int x_{};
+    int y_{};
 };
 
 class CloudGroup : public Widget

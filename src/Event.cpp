@@ -50,7 +50,7 @@ void appendUniqueRole(std::vector<Role*>& roles, Role* role)
         }
     }
 
-    auto teamMenu = std::make_shared<TeamMenu>();
+    auto teamMenu = std::make_unique<TeamMenu>();
     teamMenu->setMode(1);
     teamMenu->setForceMainRole(true);
     co_await teamMenu->run(ui);
@@ -126,21 +126,20 @@ void restoreClassicHadesAllyVitals(
 Event::Event()
 {
     loadEventData();
-    talk_box_ = std::make_shared<Widget>();
-    talk_box_up_ = std::make_shared<Talk>();
-    talk_box_down_ = std::make_shared<Talk>();
-    talk_box_->addChild(talk_box_up_);
-    talk_box_->addChild(talk_box_down_, 0, 400);
-    menu2_ = std::make_shared<MenuText>();
+    talk_box_up_ = std::make_unique<Talk>();
+    talk_box_down_ = std::make_unique<Talk>();
+
+    talk_box_down_->setPosition(0, 400);
+    menu2_ = std::make_unique<MenuText>();
     menu2_->setStrings({ "確認（Y）", "取消（N）" });
     menu2_->setPosition(400, 300);
     menu2_->setFontSize(24);
     menu2_->setHaveBox(true);
     menu2_->arrange(0, 50, 150, 0);
-    text_box_ = std::make_shared<DismissibleTextBox>();
+    text_box_ = std::make_unique<DismissibleTextBox>();
     text_box_->setPosition(Engine::getInstance()->getUIWidth() / 2 - 100, 200);
     text_box_->setTextPosition(-20, 100);
-    event_node_ = std::make_shared<DrawNode>();
+    event_node_ = std::make_unique<DrawNode>();
 }
 
 Event::~Event()
@@ -232,8 +231,6 @@ UiTask<bool> Event::callEvent(UiFlow& ui, int event_id, Widget* subscene, int su
     //将节点加载到绘图栈的最上
     auto eventLayer = ui.openWithoutInput(*event_node_);
 
-    talk_box_->setVisible(true);
-    auto talkLayer = ui.openWithoutInput(*talk_box_);
     int p = 0;
     exit_ = false;
     int i = 0;
@@ -442,10 +439,10 @@ UiTask<void> Event::oldTalk(UiFlow& ui, int talk_id, int head_id, int style)
 
 UiTask<void> Event::newTalk(UiFlow& ui, const std::string& talk_content, int head_id, int style, int voice)
 {
-    auto talk = talk_box_up_;
+    auto* talk = talk_box_up_.get();
     if (style % 2 != 0)
     {
-        talk = talk_box_down_;
+        talk = talk_box_down_.get();
     }
 
     talk->setContent(talk_content);
@@ -533,7 +530,7 @@ UiTask<bool> Event::tryBattle(UiFlow& ui, int battle_id, int get_exp)
     LOG("Battle mode: {}\n", battle_mode);
     if (battle_mode == 0 || battle_mode == 1)
     {
-        auto battle = std::make_shared<BattleScene>();
+        auto battle = std::make_unique<BattleScene>();
         battle->setID(battle_id);
         battle->setHaveFailExp(get_exp);
         result = co_await battle->run(ui);
@@ -559,7 +556,7 @@ UiTask<bool> Event::tryBattle(UiFlow& ui, int battle_id, int get_exp)
         else
         {
             auto session = std::move(*standalone).createSession();
-            auto battle = std::make_shared<BattleSceneHades>(*session);
+            auto battle = std::make_unique<BattleSceneHades>(*session);
             result = co_await battle->run(ui);
             if (KysChess::chessGuiBattleReadyForPostBattle(
                     battle->completedSceneRun(),
@@ -1270,7 +1267,7 @@ void Event::setSexual(int role_id, int value)
 UiTask<void> Event::shop(UiFlow& ui)
 {
     co_await oldTalk(ui, 0xB9E, 0x6F, 0);
-    auto shop = std::make_shared<UIShop>();
+    auto shop = std::make_unique<UIShop>();
     shop->setShopID(rand_.rand_int(5));
     int result = co_await ui.choose(*shop);
     if (result == 0)
@@ -1612,7 +1609,7 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
             char_ptr = (char*)&x50[x50[e3 + i]];
             strs.push_back(std::to_string(i) + char_ptr);
         }
-        auto menu = std::make_shared<MenuText>();
+        auto menu = std::make_unique<MenuText>();
         menu->setStrings(strs);
         menu->setPosition(e5, e6);
         x50[e4] = co_await ui.choose(*menu) + 1;

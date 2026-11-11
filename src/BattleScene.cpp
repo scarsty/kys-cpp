@@ -71,11 +71,11 @@ BattleScene::BattleScene()
 
     role_layer_.resize(COORD_COUNT);
 
-    battle_menu_ = std::make_shared<BattleActionMenu>(this);
+    battle_menu_ = std::make_unique<BattleActionMenu>(this);
     battle_menu_->setPosition(160, 200);
-    head_self_ = std::make_shared<Head>();
-    addChild(head_self_);
-    battle_cursor_ = std::make_shared<BattleCursor>(this);
+    head_self_ = addChild<Head>();
+
+    battle_cursor_ = std::make_unique<BattleCursor>(this);
     save_ = Save::getInstance();
     semi_real_ = GameUtil::getInstance()->getInt("game", "battle_mode", 0);
     rand_.set_seed();
@@ -403,7 +403,7 @@ UiTask<void> BattleScene::readBattleInfo(UiFlow& ui)
         }
         else
         {
-            auto team_menu = std::make_shared<TeamMenu>();
+            auto team_menu = std::make_unique<TeamMenu>();
             team_menu->setMode(1);
             co_await team_menu->run(ui);
             friends_ = team_menu->getRoles();
@@ -1049,7 +1049,7 @@ UiTask<void> BattleScene::actMove(UiFlow& ui, Role* r)
 
 UiTask<void> BattleScene::actUseMagic(UiFlow& ui, Role* r)
 {
-    auto magic_menu = std::make_shared<BattleMagicMenu>();
+    auto magic_menu = std::make_unique<BattleMagicMenu>();
     while (true)
     {
         Magic* magic = nullptr;
@@ -1251,7 +1251,7 @@ UiTask<void> BattleScene::actMedicine(UiFlow& ui, Role* r)
 UiTask<void> BattleScene::actUseHiddenWeapon(UiFlow& ui, Role* r)
 {
     // 网络交流，不管物品
-    auto item_menu = std::make_shared<BattleItemMenu>();
+    auto item_menu = std::make_unique<BattleItemMenu>();
     item_menu->setRole(r);
     item_menu->setForceItemType({ 4 });
     item_menu->setPosition(300, 0);
@@ -1302,7 +1302,7 @@ UiTask<void> BattleScene::actUseHiddenWeapon(UiFlow& ui, Role* r)
 UiTask<void> BattleScene::actUseDrug(UiFlow& ui, Role* r)
 {
     // 网络交流，不管物品
-    auto item_menu = std::make_shared<BattleItemMenu>();
+    auto item_menu = std::make_unique<BattleItemMenu>();
     item_menu->setForceItemType({ 3 });
     item_menu->setRole(r);
     item_menu->setPosition(300, 0);
@@ -1315,11 +1315,11 @@ UiTask<void> BattleScene::actUseDrug(UiFlow& ui, Role* r)
         item_menu->addItem(item, -1);
         r->Acted = 1;
         co_await commitAction(r);
-        auto df = std::make_shared<ShowRoleDifference>(&r0, r);
+        auto df = std::make_unique<ShowRoleDifference>(&r0, r);
         df->setText(std::format("{}服用{}", r->Name, item->Name));
         df->setShowHead(false);
         df->setPosition(250, 220);
-        df->setStayFrame(40);
+        df->dismissAfterFrames(40);
         co_await ui.choose(*df);
     }
     else
@@ -1671,12 +1671,12 @@ int BattleScene::calHiddenWeaponHurt(Role* r1, Role* r2, Item* item, int dis)
 
 UiTask<void> BattleScene::showMagicName(UiFlow& ui, std::string name)
 {
-    auto magic_name = std::make_shared<DismissibleTextBox>();
+    auto magic_name = std::make_unique<DismissibleTextBox>();
     magic_name->setText(name);
     int x = Engine::getInstance()->getUIWidth() / 2 - Font::getTextDrawSize(name) * 10 / 2 - 10;
     magic_name->setPosition(x, 150);
     magic_name->setFontSize(20);
-    magic_name->setStayFrame(40);
+    magic_name->dismissAfterFrames(40);
     co_await ui.choose(*magic_name);
 }
 
@@ -1966,7 +1966,7 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
         r->ExpGot += info_->Exp / alive_teammate.size();
     }
 
-    auto show_exp = std::make_shared<ShowExp>();
+    auto show_exp = std::make_unique<ShowExp>();
     if (result_ == 0)
     {
         show_exp->setText("勝利獲得經驗");
@@ -1978,8 +1978,8 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
     show_exp->setRoles(alive_teammate);
     co_await ui.choose(*show_exp);
 
-    //升级，修炼物品
-    auto diff = std::make_shared<ShowRoleDifference>();
+    // 升级，修炼物品
+    auto diff = std::make_unique<ShowRoleDifference>();
     for (auto r : alive_teammate)
     {
         if (completed_)
@@ -2060,13 +2060,13 @@ UiTask<void> BattleScene::calExpGot(UiFlow& ui)
                     }
                 }
                 int index = rand_.rand_int(make_item.size());
-                auto text = std::make_shared<TextBox>();
+                auto* text = addChild<TextBox>();
                 text->setText(std::format("{}修煉{}製藥成功", r->Name, item->Name));
                 text->setPosition(300, 160);
-                addChild(text);
+
                 co_await Event::getInstance()->addItem(ui, make_item[index].item_id, make_item[index].count);
                 Event::getInstance()->addItemWithoutHint(item->NeedMaterial, -1);
-                removeChild(text);
+                removeChild(*text);
                 r->ExpForMakeItem = 0;
             }
         }
@@ -2094,10 +2094,11 @@ void BattleScene::setupRolePosition(Role* r, int team, int x, int y)
 
 UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
 {
-    auto waitThis = std::make_shared<DrawableOnCall>([](DrawableOnCall*)
-                                                     {
-                                                         Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, { 200, 200, 50, 255 });
-                                                     });
+    auto waitThis = std::make_unique<DrawableOnCall>(
+        [](DrawableOnCall*)
+        {
+            Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, {200, 200, 50, 255});
+        });
     auto waiting = ui.open(*waitThis);
     auto inputBlock = waiting.blockInput();
     BattleNetwork::SerializableBattleAction action;
