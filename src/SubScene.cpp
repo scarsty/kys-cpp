@@ -53,7 +53,7 @@ void SubScene::setID(int id)
     LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
 }
 
-void SubScene::draw()
+void SubScene::drawBackground()
 {
     //int k = 0;
     struct DrawInfo

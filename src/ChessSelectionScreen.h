@@ -186,6 +186,10 @@ public:
 
     void layout() override;
     void draw() override;
+    UiBackground backgroundPolicy() const override
+    {
+        return UiBackground::SceneOnly;
+    }
     void drawTopmostOverlay() override;
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;

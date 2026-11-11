@@ -5,9 +5,11 @@
 RandomRole::RandomRole()
 {
     setShowButton(false);
-    button_ok_ = addChild<Button>(350, 55);
+    button_ok_ = addChild<Button>();
+    button_ok_->setPosition(350, 55);
     button_ok_->setText("確定");
-    head_ = addChild<Head>(-290, 100);
+    head_ = addChild<Head>();
+    head_->setPosition(-290, 100);
 }
 
 RandomRole::~RandomRole()

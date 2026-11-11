@@ -356,10 +356,6 @@ void ChessSelectionScreen::layout()
 
 void ChessSelectionScreen::draw()
 {
-    if (!isInputOwner())
-    {
-        return;
-    }
     UIRenderer::getInstance()->draw(drawing_);
 }
 
@@ -379,12 +375,9 @@ void ChessSelectionScreen::compose()
         const int top = (720 - height) / 2;
         modalShell({240, top, 800, height}, title_);
         if (exitable_)
-            button({984, top + 12, 44, 44}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       onCancel();
-
-                       co_return;
-                   }),
-                   false, Icon::Close);
+            button(
+                {984, top + 12, 44, 44}, {}, [this](UiFlow ui) { return dismissSelection(std::move(ui)); }, false,
+                Icon::Close);
         for (int i = 0; i < static_cast<int>(noteRows.size()); ++i)
             label(noteRows[i], noteSize, 272, top + 84 + i * (noteSize + 6), muted, 736);
         for (int visual = 0; visual < static_cast<int>(items_.size()); ++visual)
@@ -412,12 +405,9 @@ void ChessSelectionScreen::compose()
     ChessUiStyle::page(title_, {}, Type::sectionTitle);
     if (!headerNote_.empty()) label(headerNote_, Type::metadata, 220, 34, muted, 844);
     if (exitable_)
-        button(SDL_Rect{1080, 20, 168, 44}, "返回", ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   onCancel();
-
-                   co_return;
-               }),
-               false, Icon::Left);
+        button(
+            SDL_Rect{1080, 20, 168, 44}, "返回", [this](UiFlow ui) { return dismissSelection(std::move(ui)); }, false,
+            Icon::Left);
     if (layout_ == ChessSelectionLayout::Overview)
     {
         drawOverview();

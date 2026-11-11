@@ -50,7 +50,6 @@ class Button : public TextBox
     int outline_thickness_ = 1;
     bool flat_style_ = false;
     bool flat_primary_{ };
-    bool flat_focused_{ };
     std::optional<KysChess::ChessUiStyle::Icon> flat_icon_;
 
 public:
@@ -98,7 +97,6 @@ public:
 
     void setFlatPrimary(bool value) { flat_primary_ = value; }
 
-    void setFlatFocused(bool value) { flat_focused_ = value; }
 
     void setFlatIcon(KysChess::ChessUiStyle::Icon icon)
     {

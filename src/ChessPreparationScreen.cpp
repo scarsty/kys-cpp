@@ -1607,10 +1607,6 @@ void ChessPreparationScreen::deploy(UiFlow &ui)
 
 void ChessPreparationScreen::draw()
 {
-    if (!isInputOwner())
-    {
-        return;
-    }
     for (std::size_t i = 0; i < guideDrawingStart_; ++i) drawings_[i]();
     const auto now = Engine::getTicks();
     // 靜止卡片先畫，移動卡片置頂；導覽遮罩與按鈕仍在最上層。

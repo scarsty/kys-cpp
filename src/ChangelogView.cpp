@@ -36,12 +36,17 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
     }
     body_ = addChild<UiScrollArea>();
     body_->layout(bodyFrame, {float(bodyFrame.w), float(y + 16)});
-    back_ = addChild<UiRegion>();
+    actions_ = addChild<UiFocusGroup>(UiFocusGroup::Direction::Horizontal);
+    forceActiveChild(actions_->getTag());
+    back_ = actions_->addChild<UiRegion>();
+    actions_->forceActiveChild(0);
     back_->setFrame(backFrame);
-    onClick(*back_, ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        decisions_.publish(0);
+    auto close = ui::co_invoke([this](UiFlow) -> UiTask<void> {
+        complete(0);
         co_return;
-    }));
+    });
+    onClick(*back_, close);
+    onDismiss(std::move(close));
 }
 
 void ChangelogView::draw()
@@ -68,6 +73,6 @@ void ChangelogView::draw()
     }
     renderer->popClip();
     body_->drawScrollbars();
-    controlSurface(backFrame, {.hovered = back_->mouseIn() || back_->getState() == NodePress, .focused = true});
+    controlSurface(backFrame, back_->interaction());
     controlLabel(backFrame, "返回", 18, ink, Icon::Left);
 }

@@ -36,6 +36,7 @@ public:
 
     void draw() override;
     void onEvent(EngineEvent& e) override;
+    bool onNavigate(UiNavigation navigation) override;
     void onInputStateTick() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void backRun() override;

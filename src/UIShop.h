@@ -5,7 +5,9 @@
 
 class UIShop : public Menu
 {
-public:
+    int quantityRepeats_{};
+
+  public:
     UIShop();
     ~UIShop();
 
@@ -19,7 +21,7 @@ public:
     std::shared_ptr<Button> button_ok_, button_cancel_, button_clear_;
 
     virtual void draw() override;
-    virtual void onEvent(EngineEvent& e) override;
+    bool onNavigate(UiNavigation navigation) override;
     virtual bool onConfirm() override;
     int calNeedMoney();
 

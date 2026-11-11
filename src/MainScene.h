@@ -55,7 +55,7 @@ public:
 
     std::shared_ptr<CloudGroup> cloud_group_;
 
-    virtual void draw() override;
+    virtual void drawBackground() override;
     virtual void backRun() override;
 
     PointerResult onPointerEvent(const PointerEvent& event) override;

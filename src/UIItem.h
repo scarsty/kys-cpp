@@ -44,7 +44,7 @@ public:
 
     virtual void draw() override { showItemProperty(current_item_); }
 
-    virtual void onEvent(EngineEvent& e) override;
+    bool onNavigate(UiNavigation navigation) override;
     void onInputStateTick() override;
     void moveSelection(Direct direction);
     PointerResult onPointerEvent(const PointerEvent& event) override;

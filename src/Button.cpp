@@ -32,8 +32,9 @@ void Button::draw()
     {
         using namespace KysChess::ChessUiStyle;
         controlSurface({x_, y_, w_, h_}, {.hovered = state_ != NodeNormal,
-            .selected = visual_layers_.hasSelectionOverlay(),
-            .focused = flat_focused_ || visual_layers_.hasCustomOutline(), .primary = flat_primary_});
+                                          .selected = visual_layers_.hasSelectionOverlay(),
+                                          .focused = hasKeyboardFocus() || visual_layers_.hasCustomOutline(),
+                                          .primary = flat_primary_});
         const int iconSize = font_size_ >= 28 ? 36 : 24;
         int size = font_size_;
         while (size > 12 && Font::getTextDrawSize(text_) * size / 2 > w_ - (flat_icon_ ? iconSize + 36 : 28)) --size;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include <cstdint>
 #include <optional>
 
 struct UiNavigation
@@ -93,6 +94,10 @@ inline std::optional<UiNavigation> uiNavigation(const SDL_Event &event,
     {
         switch (event.gbutton.button)
         {
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+            return UiNavigation{UiNavigation::Previous};
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+            return UiNavigation{UiNavigation::Next};
         case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
             return UiNavigation{UiNavigation::Left};
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
@@ -107,3 +112,36 @@ inline std::optional<UiNavigation> uiNavigation(const SDL_Event &event,
     }
     return {};
 }
+
+// 控制器沒有鍵盤式重複事件；在輸入邊界補上同一個導航事件。
+class UiNavigationRepeat
+{
+  public:
+    void observe(const SDL_Event &event, std::uint64_t now)
+    {
+        if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && uiNavigation(event))
+        {
+            held_ = event;
+            next_ = now + 250;
+        }
+        else if (held_ && ((event.type == SDL_EVENT_GAMEPAD_BUTTON_UP && event.gbutton.which == held_->gbutton.which &&
+                            event.gbutton.button == held_->gbutton.button) ||
+                           event.type == SDL_EVENT_GAMEPAD_REMOVED))
+            reset();
+    }
+    std::optional<SDL_Event> poll(std::uint64_t now)
+    {
+        if (!held_ || now < next_)
+            return {};
+        next_ = now + 100;
+        return held_;
+    }
+    void reset()
+    {
+        held_.reset();
+    }
+
+  private:
+    std::optional<SDL_Event> held_;
+    std::uint64_t next_{};
+};

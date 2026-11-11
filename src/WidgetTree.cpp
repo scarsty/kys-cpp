@@ -36,6 +36,7 @@ void Widget::dispatchInput(EngineEvent& event)
 {
     Traversal traversal;
     action_hover_keyboard_ = true;
+    navigation_repeat_.observe(event, Engine::getTicks());
     dispatchFocusedInput(event);
 }
 
@@ -383,6 +384,34 @@ void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
     }
 }
 
+void Widget::setEnabled(bool enabled)
+{
+    if (!enabled && enabled_)
+        cancelPointerCaptureForSubtree(this);
+    enabled_ = enabled;
+}
+
+void Widget::focus()
+{
+    for (auto *child = this; child->parent_; child = child->parent_)
+        child->parent_->active_child_ = child->tag_;
+}
+
+bool Widget::hasKeyboardFocus() const
+{
+    auto *root = input_root_;
+    if (!root || !root->action_hover_keyboard_)
+        return false;
+    for (auto *target = root; target; target = target->focusedChild())
+    {
+        if (!target->visible_ || !target->enabled_)
+            return false;
+        if (target == this)
+            return true;
+    }
+    return false;
+}
+
 Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::Motion)
@@ -393,6 +422,7 @@ Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
     if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonDown
         && inSideUi(event.uiPosition.x, event.uiPosition.y))
     {
+        focus();
         state_ = NodePress;
         return PointerResult::Captured;
     }
@@ -414,6 +444,8 @@ Widget* Widget::findPointerTarget(SDL_FPoint uiPoint)
     {
         return nullptr;
     }
+    if (!enabled_)
+        return inSideUi(uiPoint.x, uiPoint.y) ? this : nullptr;
     for (int i = static_cast<int>(childs_.size()) - 1; i >= 0; --i)
     {
         if (auto target = childs_[i]->findPointerTarget(uiPoint))
@@ -456,13 +488,10 @@ std::optional<Widget::RoutedPointerEvent> Widget::routePointerEventToAncestors(
     const bool found = collectPointerTargetPath(target, path);
     assert(found);
     const auto dispatchRevision = input_dispatch_revision_;
-    const auto routed = routePointerEventPath(path.size(), [&](std::size_t index)
-                                              {
-                                                  const auto result = path[index]->onPointerEvent(event);
-                                                  return dispatchRevision != input_dispatch_revision_ ?
-                                                      PointerResult::Handled :
-                                                      result;
-                                              });
+    const auto routed = routePointerEventPath(path.size(), [&](std::size_t index) {
+        const auto result = path[index]->enabled_ ? path[index]->onPointerEvent(event) : PointerResult::Handled;
+        return dispatchRevision != input_dispatch_revision_ ? PointerResult::Handled : result;
+    });
     if (!routed)
     {
         return std::nullopt;
@@ -715,6 +744,7 @@ void Widget::drawSelfChilds(const std::function<void()>& scrim)
     Traversal traversal;
     if (visible_)
     {
+        drawBackground();
         if (dark_)
         {
             //画上一层半透明黑，用于某些UI
@@ -741,9 +771,9 @@ Widget* Widget::focusedChild()
     return nullptr;
 }
 
-bool Widget::dispatchFocusedInput(EngineEvent& event)
+bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
 {
-    if (!visible_ && !full_window_)
+    if ((!visible_ && !full_window_) || !enabled_)
     {
         state_ = NodeNormal;
         return false;
@@ -752,15 +782,16 @@ bool Widget::dispatchFocusedInput(EngineEvent& event)
     bool handled{ };
     if (auto* child = focusedChild())
     {
-        handled = child->dispatchFocusedInput(event);
+        handled = child->dispatchFocusedInput(event, repeated);
     }
     if (dispatchRevision != input_dispatch_revision_)
     {
         return true;
     }
     checkSelfState(event);
-    if (const auto navigation = uiNavigation(event, navigationKeys()))
+    if (auto navigation = uiNavigation(event, navigationKeys()))
     {
+        navigation->repeated = navigation->repeated || repeated;
         if (handled || onNavigate(*navigation))
         {
             return true;
@@ -809,6 +840,13 @@ void Widget::tickInputState()
         return;
     }
     const auto dispatchRevision = input_dispatch_revision_;
+    if (this == input_root_)
+    {
+        if (auto event = navigation_repeat_.poll(Engine::getTicks()))
+            dispatchFocusedInput(*event, true);
+    }
+    if (dispatchRevision != input_dispatch_revision_)
+        return;
     if (auto* child = focusedChild())
     {
         child->tickInputState();
@@ -921,6 +959,27 @@ void Widget::onHover(Widget &target, UiAction action)
     target.hover_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
 }
 
+void Widget::onChange(Widget &target, UiAction action)
+{
+    target.change_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+}
+
+void Widget::notifyChanged()
+{
+    auto scope = actionScope();
+    if (!scope)
+        return;
+    for (auto *target = this; target; target = target->parent_)
+    {
+        const auto &binding = target->change_action_;
+        if (binding && !binding->lifetime.expired() && scope == binding->owner->actionScope())
+        {
+            scope->change(binding);
+            return;
+        }
+    }
+}
+
 void Widget::onDismiss(UiAction action)
 {
     dismiss_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
@@ -988,6 +1047,8 @@ bool Widget::activate(UiAction action)
 
 bool Widget::confirmInput()
 {
+    if (!enabled_)
+        return true;
     if (click_action_ && !click_action_->lifetime.expired())
     {
         return activateBinding(click_action_);

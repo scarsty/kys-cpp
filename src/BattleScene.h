@@ -38,7 +38,7 @@ public:
     void setID(int id);
 
     //继承自基类的函数
-    virtual void draw() override;
+    virtual void drawBackground() override;
 
     bool onCancel() override;
 

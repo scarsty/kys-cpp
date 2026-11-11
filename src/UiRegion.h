@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChessUiStyle.h"
 #include "Widget.h"
 
 // 不繪製外觀的互動目標；自繪畫面沿用一般控制項的命中與操作範圍。
@@ -10,6 +11,13 @@ class UiRegion : public Widget
     {
         setPosition(frame.x, frame.y);
         setSize(frame.w, frame.h);
+    }
+
+    KysChess::ChessUiStyle::ControlState interaction() const
+    {
+        const auto point = PointerInput::instance().logicalPointerUiPosition();
+        return {
+            .hovered = enabled() && inSideUi(point.x, point.y), .focused = hasKeyboardFocus(), .disabled = !enabled()};
     }
 
     PointerResult onPointerEvent(const PointerEvent &event) override

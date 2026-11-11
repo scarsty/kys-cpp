@@ -2,6 +2,7 @@
 
 #include "BattleLogViewModel.h"
 #include "UiChoiceList.h"
+#include "UiControls.h"
 #include "UiOutput.h"
 #include "UiRegion.h"
 #include "UiScreen.h"
@@ -14,21 +15,10 @@ enum class BattleLogCommand
     Resume
 };
 
-class BattleLogView final : public UiScreen
+class BattleLogView final : public UiScreen<BattleLogCommand>
 {
 public:
-    using Decision = BattleLogCommand;
     explicit BattleLogView(BattleLogViewModel model);
-
-    UiOutput<BattleLogCommand>& commands()
-    {
-        return commands_;
-    }
-
-    UiOutput<Decision>& decisions()
-    {
-        return commands_;
-    }
 
     void update(BattleLogViewModel model);
 
@@ -58,8 +48,6 @@ public:
 
     void draw() override;
     bool onNavigate(UiNavigation navigation) override;
-    bool onConfirm() override;
-    bool onCancel() override;
 
     std::uint64_t controlLayoutRevision() const override
     {
@@ -69,14 +57,13 @@ public:
 private:
     BattleLogViewModel model_;
     BattleLogFilter filter_;
-    UiOutput<BattleLogCommand> commands_;
     std::shared_ptr<UiScrollArea> body_;
     std::vector<std::shared_ptr<UiRegion>> buttons_;
     std::shared_ptr<UiRegion> popupShield_;
     std::shared_ptr<UiChoiceList> popupList_;
     Widget *focusedChild() override;
     std::vector<std::size_t> visible_;
-    int focused_ = 6;
+    std::shared_ptr<UiFocusGroup> actions_;
     int popup_ = -1;
     std::vector<std::pair<int, std::string>> options_;
     std::uint64_t revision_{ };

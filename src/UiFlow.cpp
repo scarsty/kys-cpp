@@ -54,7 +54,9 @@ struct UiActionScope::Work
     std::shared_ptr<UiActionBinding> binding;
     std::vector<std::shared_ptr<Widget>> owners;
     std::shared_ptr<void> parentInvocation;
-    bool foreground{ };
+    Kind kind = Kind::Background;
+    bool pendingChange{};
+    bool started{};
     bool cancelled{ };
 
     void cancel()
@@ -75,7 +77,7 @@ void UiActionScope::start(Widget& view)
     if (view.open_action_)
     {
         foreground_ = true;
-        enqueue(view.open_action_, true);
+        enqueue(view.open_action_, Kind::Foreground);
     }
     else
     {
@@ -106,18 +108,18 @@ bool UiActionScope::accept(std::shared_ptr<UiActionBinding> binding)
     state_->waiting = false;
     state_->rearm = false;
     ++Widget::input_dispatch_revision_;
-    enqueue(std::move(binding), true);
+    enqueue(std::move(binding), Kind::Foreground);
     return true;
 }
 
-void UiActionScope::enqueue(std::shared_ptr<UiActionBinding> binding, bool foreground)
+void UiActionScope::enqueue(std::shared_ptr<UiActionBinding> binding, Kind kind)
 {
     auto work = std::make_shared<Work>();
     work->owners = binding->owner->retainActionOwner();
     work->binding = std::move(binding);
-    work->foreground = foreground;
+    work->kind = kind;
     work_.push_back(work);
-    if (!foreground)
+    if (kind == Kind::Hover)
     {
         hover_work_ = work;
     }
@@ -131,6 +133,7 @@ void UiActionScope::enqueue(std::shared_ptr<UiActionBinding> binding, bool foreg
             }
             try
             {
+                work->started = true;
                 auto flow = scope->flow_;
                 flow.scope_ = scope;
                 flow.invocation_ = work;
@@ -175,7 +178,7 @@ void UiActionScope::finished(const std::shared_ptr<Work>& work, std::exception_p
         }
     }
     std::erase(work_, work);
-    if (work->foreground)
+    if (work->kind == Kind::Foreground)
     {
         foreground_ = false;
         ready();
@@ -187,10 +190,28 @@ void UiActionScope::finished(const std::shared_ptr<Work>& work, std::exception_p
         if (auto next = hovered_.lock(); work->cancelled && next && !closing_ && !next->lifetime.expired()
             && next->owner->actionScope().get() == this)
         {
-            enqueue(std::move(next), false);
+            enqueue(std::move(next), Kind::Hover);
         }
     }
+    if (work->kind == Kind::Change && work->pendingChange && !closing_ && !work->binding->lifetime.expired() &&
+        work->binding->owner->actionScope().get() == this)
+        enqueue(work->binding, Kind::Change);
     notify();
+}
+
+void UiActionScope::change(std::shared_ptr<UiActionBinding> binding)
+{
+    if (closing_ || !state_->live || !state_->active || binding->lifetime.expired())
+        return;
+    for (const auto &work : work_)
+    {
+        if (work->kind == Kind::Change && work->binding == binding)
+        {
+            work->pendingChange = work->started || work->pendingChange;
+            return;
+        }
+    }
+    enqueue(std::move(binding), Kind::Change);
 }
 
 void UiActionScope::hover(std::shared_ptr<UiActionBinding> binding)
@@ -207,7 +228,7 @@ void UiActionScope::hover(std::shared_ptr<UiActionBinding> binding)
     }
     if (!closing_ && binding && !binding->lifetime.expired())
     {
-        enqueue(std::move(binding), false);
+        enqueue(std::move(binding), Kind::Hover);
     }
 }
 

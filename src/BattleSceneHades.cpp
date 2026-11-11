@@ -691,7 +691,7 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
     }
 }
 
-void BattleSceneHades::draw()
+void BattleSceneHades::drawBackground()
 {
     piece_hit_targets_.clear();
     if (active_paper_battle_view_)
@@ -699,10 +699,10 @@ void BattleSceneHades::draw()
         drawPaperView();
     }
     else drawClassicView();
-    if (!isInputOwner())
-    {
-        return;
-    }
+}
+
+void BattleSceneHades::draw()
+{
     Font::getInstance()->draw(std::to_string(activeRuntimeSession()->runtime().movement.frame),
         20, 10, 10, { 255, 255, 255, 255 }, 200);
     drawBattleControls();

@@ -355,6 +355,7 @@
     <ClInclude Include="UiScrollArea.h" />
     <ClInclude Include="UiChoiceList.h" />
     <ClInclude Include="UiRegion.h" />
+    <ClInclude Include="UiControls.h" />
     <ClInclude Include="UiScreen.h" />
     <ClInclude Include="UiFlow.h" />
     <ClInclude Include="UiOutput.h" />

@@ -12,105 +12,29 @@ Menu::~Menu()
 {
 }
 
-void Menu::onEvent(EngineEvent& event)
+bool Menu::onNavigate(UiNavigation navigation)
 {
-    navigateWithKeyboard(event);
-}
-
-void Menu::navigateWithKeyboard(EngineEvent& event)
-{
-    if (event.type != EVENT_KEY_DOWN)
-    {
-        return;
-    }
     Direct direction = DIrectNone;
-    if (ud_style_ == 0)
+    if (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown)
     {
-        switch (event.key.key)
-        {
-        case K_LEFT:
-        case K_A:
-            direction = DirectLeft;
-            break;
-        case K_UP:
-        case K_W:
-            direction = DirectUp;
-            break;
-        case K_RIGHT:
-        case K_D:
-            direction = DirectRight;
-            break;
-        case K_DOWN:
-        case K_S:
-            direction = DirectDown;
-            break;
-        default:
-            break;
-        }
+        if (!ud_style_)
+            return false;
+        direction = navigation.step() < 0 ? DirectUp : DirectDown;
     }
-    else
+    else if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
+        direction = navigation.step() < 0 ? DirectLeft : DirectRight;
+    else if (!ud_style_)
     {
-        if (event.key.key == K_PAGEUP)
-        {
-            direction = DirectUp;
-        }
-        if (event.key.key == K_PAGEDOWN)
-        {
-            direction = DirectDown;
-        }
-    }
-    navigate(direction);
-}
-
-void Menu::onInputStateTick()
-{
-    navigateWithGamepad();
-}
-
-void Menu::navigateWithGamepad()
-{
-    if (ud_style_ != 0)
-    {
-        return;
-    }
-    auto* engine = Engine::getInstance();
-    Direct direction = DIrectNone;
-    if (lr_style_ == 0)
-    {
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-        {
-            direction = DirectUp;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-        {
-            direction = DirectDown;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-        {
-            direction = DirectLeft;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-        {
-            direction = DirectRight;
-        }
-    }
-    else
-    {
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_RIGHT_SHOULDER))
-        {
-            direction = DirectRight;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_LEFT_SHOULDER))
-        {
-            direction = DirectLeft;
-        }
+        if (navigation.dx())
+            direction = navigation.dx() < 0 ? DirectLeft : DirectRight;
+        else if (!lr_style_ && navigation.dy())
+            direction = navigation.dy() < 0 ? DirectUp : DirectDown;
     }
     if (direction == DIrectNone)
-    {
-        return;
-    }
-    engine->setInterValControllerPress(200);
+        return false;
+    const int previous = active_child_;
     navigate(direction);
+    return active_child_ != previous;
 }
 
 void Menu::navigate(Direct direction)
@@ -129,20 +53,10 @@ void Menu::navigate(Direct direction)
         active_child_ = findNextVisibleChild(active_child_, direction);
     }
     forceActiveChild();
-    for (int i = 0; i < static_cast<int>(childs_.size()); ++i)
-    {
-        if (auto button = std::dynamic_pointer_cast<Button>(childs_[i]))
-        {
-            button->setFlatFocused(i == active_child_);
-        }
-    }
 }
 
 Widget::PointerResult Menu::onPointerEvent(const PointerEvent& event)
 {
-    if (event.phase == PointerPhase::Motion || event.phase == PointerPhase::ButtonDown)
-        for (const auto& child : childs_)
-            if (auto button = std::dynamic_pointer_cast<Button>(child)) button->setFlatFocused(false);
     if (event.phase == PointerPhase::Cancel)
     {
         onPointerInputReset();

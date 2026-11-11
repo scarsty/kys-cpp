@@ -9,7 +9,7 @@
 建構控制項時即可註冊操作；不用另外 `bind()`，也不需要在建構子傳入 `UiFlow`。工作開始時，框架把上下文以值傳給工廠。所有操作工廠回傳 `UiTask<void>`。
 
 ```cpp
-class InventoryScreen : public UiScreen
+class InventoryScreen : public UiScreen<int>
 {
 public:
     InventoryScreen()
@@ -30,7 +30,7 @@ private:
 };
 ```
 
-此範例省略視覺子項的建立與具體業務資料；實際操作可參考 `UIItem::useItem`、`ChessSelectionScreen::showCombo` 及 `BattleStatsView::selectAction`。畫面以自己的 `UiOutput<Decision>` 完成結果，選擇、關閉、計時完成都能使用同一個具型別出口。發出結果只是請求結束，不會在目前 handler 裡等待自己。
+此範例省略視覺子項的建立與具體業務資料；實際操作可參考 `UIItem::useItem`、`ChessSelectionScreen::showCombo` 及 `BattleStatsView::selectAction`。一般畫面繼承 `UiScreen<Result>`，以 `complete(value)` 完成結果；不必自行宣告輸出通道。底層控制器仍可使用 `UiOutput<T>`，選擇、關閉、計時完成都能使用同一個具型別出口。發出結果只是請求結束，不會在目前 handler 裡等待自己。
 
 ## 必要操作
 
@@ -39,6 +39,7 @@ private:
 | `ui.run(view)` | 管理一次完整畫面生命週期並回傳 `Decision` |
 | `onClick(target, factory)` | 滑鼠／觸控點擊、鍵盤確認、控制器確認的前景操作 |
 | `onDismiss(factory)` | 根畫面的取消／關閉操作 |
+| `onChange(target, factory)` | 值控制項變更後，循序處理最新值，不阻擋拖曳或前景輸入 |
 | `onHover(target, factory)` | 獨立的預覽工作，不佔用前景輸入閘門 |
 | `onOpen(factory)` | 初始工作；完成後才接受前景操作 |
 | `onShortcut(key, factory)` | 在放開快捷鍵時啟動相同範圍的操作 |
@@ -76,11 +77,17 @@ ui.launch(ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 ## 共用互動
 
-一般畫面繼承 `UiScreen`，其原始裝置輸入方法為 final；輸入由子控制項處理。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
+一般畫面繼承 `UiScreen<Result>`，其原始裝置輸入方法為 final；輸入由子控制項處理。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
+
+`UiFocusGroup` 使用視覺子項的順序與位置管理焦點，略過隱藏或停用的項目。`UiRegion::interaction()` 提供一致的懸停、鍵盤焦點及停用外觀；焦點來自同一條 widget 路徑，不另存畫面旗標。`UiToggle`、`UiSlider`、`UiChoice` 分別處理開關、百分比及循環選項，畫面只提供版面與資料。
+
+`onChange` 可註冊在值控制項或其祖先。值立即更新，工廠延至分派結束才執行，不佔用前景閘門。每個註冊只執行一個工作；執行期間繼續變更會要求完成後再處理最新值，關閉時仍取消並等待。設定預覽由呼叫端註冊，接受後保存回傳的設定，取消或例外則在同一處還原。
+
+`UiScreen<Result>` 預設使用 `UiBackground::SceneOnly`，覆蓋先前畫面的控制項而保留 `drawBackground()`。需要保留先前完整畫面的覆層明確使用 `PreviousScreen`。世界與標題背景在 `drawBackground()` 繪製；畫面的 `draw()` 不必檢查輸入擁有者來決定是否顯示。這項規則獨立於操作是否忙碌。
 
 `UiScrollArea` 持有捲動狀態、滾輪、內容拖曳、滑桿、鍵盤捲動及取消。畫面提供 `layout(viewport, contentSize)`，使用 `offset()` 繪製內容，再呼叫 `drawScrollbars()`。`setFollowLatest` 用於即時日誌；使用者捲動會停止追蹤，內容增長則保留閱讀位置。`UiChoiceList` 加上等高選項、鍵盤選取及拖曳後不提交的規則。兩個日誌檢視都使用這些控制項。
 
-裝置按鍵在共用邊界轉為 `UiNavigation`；畫面以 `onNavigate` 處理方向、分頁或焦點的意圖，不再自行對照 SDL 鍵盤與控制器事件。`nextUiFocus` 與 `spatialUiFocus` 共用焦點移動及停用目標的略過規則。子控制項消耗導航後，祖先不會再次處理。
+控制器按住重複在輸入邊界產生相同的導航事件，放開或切換輸入擁有者即停止。`Menu` 與一般畫面共用這個路徑，不再各自輪詢控制器。裝置按鍵在共用邊界轉為 `UiNavigation`；畫面以 `onNavigate` 處理方向、分頁或焦點的意圖，不再自行對照 SDL 鍵盤與控制器事件。`nextUiFocus` 與 `spatialUiFocus` 共用焦點移動及停用目標的略過規則。子控制項消耗導航後，祖先不會再次處理。
 
 自繪棋子以 `UiPressGesture` 共用按下／放開配對、穩定目標、雙擊、觸控長按及取消。畫面只提供目標與操作；棋子身分或上陣狀態改變後，不會把舊手勢套用到替代目標。特殊裝備浮窗及場景手勢仍在 `Widget` 擴充點處理，因此同步分派的 revision guard 仍保留。
 

@@ -48,6 +48,10 @@ public:
     void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
 
     void draw() override;
+    UiBackground backgroundPolicy() const override
+    {
+        return UiBackground::SceneOnly;
+    }
     void drawTopmostOverlay() override;
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;

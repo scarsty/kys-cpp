@@ -373,7 +373,7 @@ TitleScene::~TitleScene()
 {
 }
 
-void TitleScene::draw()
+void TitleScene::drawBackground()
 {
     auto engine = Engine::getInstance();
     int w = engine->getUIWidth();

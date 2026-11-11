@@ -11,9 +11,10 @@
 #include "ChessPvp.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "Widget.h"
 #include "ScenePreloader.h"
 #include "SystemSettings.h"
+#include "UiRegion.h"
+#include "UiScreen.h"
 #include "battle/BattleCombatIntent.h"
 
 #include <array>
@@ -44,16 +45,9 @@ bool loadedAsset(const std::string& group, int id, SDL_Rect frame)
     return true;
 }
 
-class BattleOverview : public Widget
+class BattleOverview : public UiScreen<int>
 {
 public:
-  using Decision = int;
-
-  UiOutput<int> &decisions()
-  {
-      return decisions_;
-  }
-
   UiTask<void> load(UiFlow ui);
   UiTask<void> showCombo(UiFlow ui, int side, int comboId);
 
@@ -68,14 +62,19 @@ public:
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
         prepareLoads();
         onOpen([this](UiFlow ui) { return load(std::move(ui)); });
+        onClick(*this, ui::co_invoke([this](UiFlow) -> UiTask<void> {
+            complete(0);
+            co_return;
+        }));
+        onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
+            pinned_.reset();
+            select({});
+            co_return;
+        }));
     }
 
     void draw() override
     {
-        if (!isInputOwner())
-        {
-            return;
-        }
         Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
         panel(16, 16, 1248, 52);
         label("戰前總覽", 24, 32, 29, gold, 180);
@@ -110,6 +109,10 @@ public:
 
     void layout() override
     {
+        if (laidOutRevision_ == revision_)
+            return;
+        laidOutRevision_ = revision_;
+        clearChilds();
         controls_.clear();
         if (!ready_)
         {
@@ -172,10 +175,30 @@ public:
                                  })});
         }
         controls_.push_back({Layout::proceed, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                                 decisions_.publish(0);
+                                 complete(0);
 
                                  co_return;
                              })});
+        if (!tapAnywhereEnabled())
+        {
+            for (const auto &control : controls_)
+            {
+                auto region = addChild<UiRegion>();
+                region->setFrame(control.frame);
+                if (control.target)
+                {
+                    const auto target = *control.target;
+                    onHover(*region, ui::co_invoke([this, target](UiFlow) -> UiTask<void> {
+                        if (!pinned_)
+                            select(target);
+                        co_return;
+                    }));
+                    onClick(*region, [this, target](UiFlow ui) { return activateTarget(std::move(ui), target); });
+                }
+                else
+                    onClick(*region, control.activate);
+            }
+        }
     }
     std::uint64_t controlLayoutRevision() const override
     {
@@ -205,76 +228,9 @@ public:
         return false;
     }
 
-    PointerResult onPointerEvent(const PointerEvent& event) override
-    {
-        if (!ready_)
-        {
-            return PointerResult::Handled;
-        }
-        // 交由 Widget 的共用按下／放開序列處理滑鼠與主觸控，避免放開舊觸控就繼續。
-        if (tapAnywhereEnabled()) return PointerResult::Ignored;
-        const int target = hit(event.uiPosition);
-        if (event.phase == PointerPhase::Motion)
-        {
-            if (!pinned_ && target >= 0 && controls_[target].target) select(controls_[target].target);
-            return PointerResult::Handled;
-        }
-        if (event.button != SDL_BUTTON_LEFT) return PointerResult::Handled;
-        if (event.phase == PointerPhase::ButtonDown)
-        {
-            pressed_ = target;
-            return PointerResult::Captured;
-        }
-        if (event.phase == PointerPhase::ButtonUp)
-        {
-            if (target >= 0 && target == pressed_)
-            {
-                Widget::activate(ui::co_invoke([this, control = controls_[target]](UiFlow ui) -> UiTask<void> {
-                    if (control.target)
-                    {
-                        const auto target = *control.target;
-                        if (target.kind == Kind::Combo)
-                        {
-                            co_await showCombo(ui, target.side, synergies(target.side).at(target.index).comboId);
-                        }
-                        else
-                        {
-                            pin(target);
-                        }
-                    }
-                    else
-                    {
-                        co_await control.activate(ui);
-                    }
-                }));
-            }
-            pressed_ = -1;
-        }
-        if (event.phase == PointerPhase::Cancel) pressed_ = -1;
-        return PointerResult::Handled;
-    }
-
-    void onPointerInputReset() override { pressed_ = -1; }
     PointerActivationScope pointerActivationScope() const override
     {
         return ready_ && tapAnywhereEnabled() ? PointerActivationScope::Anywhere : PointerActivationScope::HitTargetOnly;
-    }
-    bool onConfirm() override
-    {
-        if (ready_)
-        {
-            Widget::activate(ui::co_invoke([this](UiFlow) -> UiTask<void> {
-                decisions_.publish(0);
-                co_return;
-            }));
-        }
-        return true;
-    }
-    bool onCancel() override
-    {
-        pinned_.reset();
-        select({ });
-        return true;
     }
 
 private:
@@ -300,9 +256,8 @@ private:
     ScenePreloader::LoadQueue loads_;
     bool ready_{ };
     std::uint64_t revision_{ };
-    UiOutput<int> decisions_;
+    std::optional<std::uint64_t> laidOutRevision_;
     std::vector<Control> controls_;
-    int pressed_ = -1;
     std::optional<Target> selected_;
     std::optional<Target> pinned_;
     int detailPage_{};
@@ -534,11 +489,18 @@ private:
         }
     }
 
-    int hit(SDL_FPoint point) const
+    // 方向鍵控制檢視器，Enter 仍是畫面的繼續操作。
+    Widget *focusedChild() override
     {
-        for (int i = static_cast<int>(controls_.size()) - 1; i >= 0; --i)
-            if (contains(controls_[i].frame, point)) return i;
-        return -1;
+        return nullptr;
+    }
+
+    UiTask<void> activateTarget(UiFlow ui, Target target)
+    {
+        if (target.kind == Kind::Combo)
+            co_await showCombo(ui, target.side, synergies(target.side).at(target.index).comboId);
+        else
+            pin(target);
     }
 };
 
@@ -555,6 +517,7 @@ UiTask<void> BattleOverview::load(UiFlow ui)
         co_await ui.nextFrame();
     }
     ready_ = true;
+    ++revision_;
 }
 
 UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)

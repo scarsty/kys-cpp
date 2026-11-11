@@ -90,7 +90,7 @@ void MainScene::divide2(MapSquareInt& m1, MapSquare<Object>& m)
     }
 }
 
-void MainScene::draw()
+void MainScene::drawBackground()
 {
     ensureDataLoaded();
     Engine::getInstance()->setRenderTarget("scene");

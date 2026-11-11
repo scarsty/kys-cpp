@@ -129,6 +129,7 @@ void UiSession::inputTransition()
         {
             scope->hover({ });
         }
+        presentation->view_->navigation_repeat_.reset();
         presentation->state_->armed = false;
         presentation->state_->active = false;
         ++presentation->state_->generation;
@@ -237,23 +238,22 @@ void UiSession::renderFrame()
             begin = index;
         }
     }
-    for (const auto priority : { UiPriority::Content, UiPriority::System })
+    std::size_t foreground = begin;
+    for (std::size_t index = begin; index < drawing.size(); ++index)
     {
-        for (std::size_t index = begin; index < drawing.size(); ++index)
-        {
-            if (drawing[index]->priority_ == priority)
-            {
-                drawing[index]->view_->drawSelfChilds(driver_.drawScrim);
-            }
-        }
-        for (std::size_t index = begin; index < drawing.size(); ++index)
-        {
-            if (drawing[index]->priority_ == priority)
-            {
-                drawing[index]->view_->drawTopmostOverlay();
-            }
-        }
+        if (drawing[index]->inputOwnership_ == UiInputOwnership::Modal &&
+            drawing[index]->view_->backgroundPolicy() == UiBackground::SceneOnly)
+            foreground = index;
     }
+    for (std::size_t index = begin; index < drawing.size(); ++index)
+    {
+        if (index < foreground)
+            drawing[index]->view_->drawBackground();
+        else
+            drawing[index]->view_->drawSelfChilds(driver_.drawScrim);
+    }
+    for (std::size_t index = foreground; index < drawing.size(); ++index)
+        drawing[index]->view_->drawTopmostOverlay();
     if (windowInteractive_ && input)
     {
         input->updateActionHover(PointerInput::instance().logicalPointerUiPosition());

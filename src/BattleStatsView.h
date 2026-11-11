@@ -2,36 +2,24 @@
 #include "UiOutput.h"
 
 #include "ChessBattleResultModel.h"
-#include "Widget.h"
+#include "UiControls.h"
+#include "UiScreen.h"
 
-class BattleStatsView : public Widget
+class BattleStatsView : public UiScreen<int>
 {
 public:
-  using Decision = int;
-  UiOutput<int> &decisions()
-  {
-      return decisions_;
-  }
+  BattleStatsView();
+  ~BattleStatsView() override;
+  void setupPostBattle(const BattlePostBattleSummary &summary, const BattleReport &report,
+                       const KysChess::ChessGameContent &content, const KysChess::PreparedChessBattle &prepared,
+                       const std::array<std::optional<KysChess::ChessTalentId>, 2> &talents, std::string context);
 
-    ~BattleStatsView() override;
-    void setupPostBattle(
-        const BattlePostBattleSummary& summary,
-        const BattleReport& report,
-        const KysChess::ChessGameContent& content,
-        const KysChess::PreparedChessBattle& prepared,
-        const std::array<std::optional<KysChess::ChessTalentId>, 2>& talents,
-        std::string context);
-
-    void draw() override;
-    bool onNavigate(UiNavigation navigation) override;
-    bool onConfirm() override;
-    PointerResult onPointerEvent(const PointerEvent& event) override;
-    void onPointerInputReset() override;
+  void draw() override;
+  void layout() override;
+  void drawBackground() override;
 
 private:
-    void activate(int action);
     UiTask<void> selectAction(UiFlow ui, int action);
-    int hit(SDL_FPoint position) const;
     SDL_Rect actionRect(int action) const;
     void drawTeam(int side, SDL_Rect frame);
     void drawTeamSummary(int side, SDL_Rect frame);
@@ -42,7 +30,6 @@ private:
     std::array<KysChess::ChessBattleResultTeam, 2> teams_;
     std::string context_;
     Texture* background_{ };
-    UiOutput<int> decisions_;
-    int pressed_ = -1;
-    int focused_{ };
+    std::shared_ptr<UiFocusGroup> actions_;
+    std::array<std::shared_ptr<UiRegion>, 2> buttons_;
 };

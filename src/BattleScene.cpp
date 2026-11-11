@@ -122,7 +122,7 @@ void BattleScene::setExtendedBattleInfo(const std::vector<ExtendedTeammateInfo>&
     extended_teammates_ = teammates;
 }
 
-void BattleScene::draw()
+void BattleScene::drawBackground()
 {
     Engine::getInstance()->setRenderTarget("scene");
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, render_center_x_ * 2, render_center_y_ * 2);

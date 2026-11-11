@@ -1,7 +1,9 @@
 #include "BattleInbox.h"
 #include "UiChoiceList.h"
+#include "UiControls.h"
 #include "UiFlow.h"
 #include "UiGestures.h"
+#include "UiScreen.h"
 #include "UiScrollState.h"
 #include "Widget.h"
 #include <catch2/catch_approx.hpp>
@@ -251,6 +253,120 @@ private:
     UiOutput<int> output_;
 };
 }    //namespace
+
+TEST_CASE("Value change actions serialize latest edits without interrupting slider capture", "[ui][interactions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    UiScreen<int> screen;
+    auto slider = screen.addChild<UiSlider>();
+    slider->layoutTrack({0, 0, 100, 30}, 0, 100);
+    std::vector<int> values;
+    int active{}, maximum{}, stage{};
+    screen.onChange(screen, ui::co_invoke([&](UiFlow flow) -> UiTask<void> {
+                        maximum = std::max(maximum, ++active);
+                        values.push_back(slider->value());
+                        if (values.size() == 1)
+                        {
+                            for (int i = 0; i < 3; ++i)
+                                co_await flow.nextFrame();
+                        }
+                        else
+                            screen.complete(slider->value());
+                        --active;
+                    }));
+    memory.onInput = [&](Widget &view) {
+        if (stage > 3)
+            return;
+        PointerEvent event;
+        event.button = SDL_BUTTON_LEFT;
+        event.insidePresent = true;
+        event.uiPosition = {float(stage == 3 ? 90 : 25 + stage * 25), 15};
+        event.phase = stage == 0   ? PointerPhase::ButtonDown
+                      : stage == 3 ? PointerPhase::ButtonUp
+                                   : PointerPhase::Motion;
+        view.dispatchPointerEvent(event);
+        ++stage;
+    };
+    auto flow = [&]() -> UiTask<void> { CHECK(co_await ui.run(screen) == 90); };
+    session.run(flow(), waitForShutdown(ui));
+    CHECK(values == std::vector<int>{25, 90});
+    CHECK(maximum == 1);
+    CHECK(active == 0);
+}
+
+TEST_CASE("Shared focus skips disabled controls and slider navigation clamps its value", "[ui][interactions]")
+{
+    UiFocusGroup group;
+    auto first = group.addChild<UiRegion>();
+    auto disabled = group.addChild<UiRegion>();
+    auto last = group.addChild<UiSlider>();
+    disabled->setEnabled(false);
+    group.forceActiveChild(0);
+    CHECK(group.onNavigate({UiNavigation::Next}));
+    CHECK(group.getActiveChildIndex() == 2);
+    last->setValue(98);
+    CHECK(last->onNavigate({UiNavigation::Right}));
+    CHECK(last->value() == 100);
+    last->setValue(2);
+    last->onNavigate({UiNavigation::Left});
+    CHECK(last->value() == 0);
+    CHECK(group.onNavigate({UiNavigation::Next}));
+    CHECK(group.getActiveChildIndex() == 0);
+    UiChoice choice(3);
+    choice.onConfirm();
+    CHECK(choice.value() == 1);
+    choice.onNavigate({UiNavigation::Left});
+    CHECK(choice.value() == 0);
+    choice.onNavigate({UiNavigation::Left});
+    CHECK(choice.value() == 2);
+}
+
+TEST_CASE("Controller navigation repeats and releases through the common input boundary", "[ui][interactions]")
+{
+    UiNavigationRepeat repeat;
+    SDL_Event event{};
+    event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    event.gbutton.button = SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+    repeat.observe(event, 100);
+    CHECK_FALSE(repeat.poll(349));
+    CHECK(repeat.poll(350)->gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    CHECK_FALSE(repeat.poll(449));
+    CHECK(repeat.poll(450));
+    event.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    repeat.observe(event, 451);
+    CHECK_FALSE(repeat.poll(900));
+}
+
+TEST_CASE("Screen presentation hides covered controls but keeps their scene backgrounds",
+          "[ui][coroutine][presentation]")
+{
+    struct Scene : Widget
+    {
+        int backgrounds{}, foregrounds{};
+        void drawBackground() override
+        {
+            ++backgrounds;
+        }
+        void draw() override
+        {
+            ++foregrounds;
+        }
+    } scene;
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    UiScreen<int> dialog;
+    memory.onInput = [&](Widget &) { dialog.complete(7); };
+    auto flow = [&]() -> UiTask<void> {
+        auto world = ui.open(scene);
+        CHECK(co_await ui.run(dialog) == 7);
+    };
+    session.run(flow(), waitForShutdown(ui));
+    CHECK(scene.backgrounds == memory.frames);
+    CHECK(scene.foregrounds == 0);
+}
 
 TEST_CASE("Scoped presentations restore focus while visuals without input stay visible", "[ui][coroutine][session]")
 {

@@ -222,45 +222,26 @@ Widget* UIItem::focusedChild()
     return focus_ == Focus::Categories ? title_.get() : Menu::focusedChild();
 }
 
-void UIItem::onEvent(EngineEvent& event)
+bool UIItem::onNavigate(UiNavigation navigation)
 {
     checkCurrentItem();
-    if (event.type != EVENT_KEY_DOWN)
-    {
-        return;
-    }
+    if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
+        return title_->onNavigate(navigation);
+    if (!navigation.dx() && !navigation.dy())
+        return false;
     if (focus_ == Focus::Categories)
     {
-        if (event.key.key == K_DOWN || event.key.key == K_S)
-        {
+        if (navigation.dy() > 0)
             focus_ = Focus::Items;
-        }
     }
     else
     {
-        switch (event.key.key)
-        {
-        case K_LEFT:
-        case K_A:
-            moveSelection(DirectLeft);
-            break;
-        case K_UP:
-        case K_W:
-            moveSelection(DirectUp);
-            break;
-        case K_RIGHT:
-        case K_D:
-            moveSelection(DirectRight);
-            break;
-        case K_DOWN:
-        case K_S:
-            moveSelection(DirectDown);
-            break;
-        default:
-            break;
-        }
+        const auto direction = navigation.dx() ? (navigation.dx() < 0 ? DirectLeft : DirectRight)
+                                               : (navigation.dy() < 0 ? DirectUp : DirectDown);
+        moveSelection(direction);
     }
     checkCurrentItem();
+    return true;
 }
 
 void UIItem::moveSelection(Direct direction)
@@ -321,41 +302,6 @@ void UIItem::moveSelection(Direct direction)
 
 void UIItem::onInputStateTick()
 {
-    auto* engine = Engine::getInstance();
-    if (focus_ == Focus::Items)
-    {
-        // 物品格取得焦點時，肩鍵仍可作為切換分類的快捷鍵。
-        title_->navigateWithGamepad();
-    }
-    Direct direction = DIrectNone;
-    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-    {
-        direction = DirectLeft;
-    }
-    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-    {
-        direction = DirectRight;
-    }
-    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-    {
-        direction = DirectUp;
-    }
-    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-    {
-        direction = DirectDown;
-    }
-    if (direction != DIrectNone)
-    {
-        engine->setInterValControllerPress(100);
-        if (focus_ == Focus::Categories && direction == DirectDown)
-        {
-            focus_ = Focus::Items;
-        }
-        else if (focus_ == Focus::Items)
-        {
-            moveSelection(direction);
-        }
-    }
     checkCurrentItem();
 }
 

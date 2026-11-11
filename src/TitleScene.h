@@ -14,7 +14,7 @@ public:
     TitleScene();
     ~TitleScene();
 
-    virtual void draw() override;
+    virtual void drawBackground() override;
 
     std::shared_ptr<Menu> menu_;
     std::shared_ptr<UISave> menu_load_;

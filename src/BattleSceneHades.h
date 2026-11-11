@@ -56,6 +56,7 @@ public:
 
     //继承自基类的函数
     virtual void draw() override;
+    void drawBackground() override;
 
     virtual PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void onTouchSample(const TouchSample& sample) override;

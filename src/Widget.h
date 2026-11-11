@@ -10,6 +10,12 @@
 
 #define CONNECT(a, b) a##b
 
+enum class UiBackground
+{
+    PreviousScreen,
+    SceneOnly
+};
+
 // 視覺控制項：只管理繪製、包含關係與同步輸入，不啟動介面流程。
 class Widget : public std::enable_shared_from_this<Widget>
 {
@@ -22,6 +28,7 @@ class Widget : public std::enable_shared_from_this<Widget>
     // 在建構控制項時註冊；呈現時由工作階段注入 UiFlow。
     void onClick(Widget &target, UiAction action);
     void onHover(Widget &target, UiAction action);
+    void onChange(Widget &target, UiAction action);
     void onDismiss(UiAction action);
     void onOpen(UiAction action);
     void onShortcut(Keycode key, UiAction action);
@@ -81,20 +88,11 @@ class Widget : public std::enable_shared_from_this<Widget>
     void addChild(std::shared_ptr<Widget> element);
     void addChild(std::shared_ptr<Widget> element, int x, int y);
 
-    template <typename T>
-    std::shared_ptr<T> addChild()
+    template <typename T, class... Args> std::shared_ptr<T> addChild(Args &&...args)
     {
-        auto p = std::make_shared<T>();
-        addChild(p);
-        return p;
-    }
-
-    template <typename T>
-    std::shared_ptr<T> addChild(int x, int y)
-    {
-        auto p = std::make_shared<T>();
-        addChild(p, x, y);
-        return p;
+        auto child = std::make_shared<T>(std::forward<Args>(args)...);
+        addChild(child);
+        return child;
     }
 
     std::shared_ptr<Widget> getChild(int i)
@@ -176,12 +174,23 @@ class Widget : public std::enable_shared_from_this<Widget>
         return visible_ && x > x_ && x < x_ + w_ && y > y_ && y < y_ + h_;
     }
 
-    bool getVisible()
+    bool getVisible() const
     {
         return visible_;
     }
 
     void setVisible(bool v);
+    void setEnabled(bool enabled);
+    bool enabled() const
+    {
+        return enabled_;
+    }
+    bool hasKeyboardFocus() const;
+    void focus();
+    SDL_Rect bounds() const
+    {
+        return {x_, y_, w_, h_};
+    }
 
     void setIsDark(int d)
     {
@@ -264,6 +273,12 @@ class Widget : public std::enable_shared_from_this<Widget>
     virtual void layout()
     {
     }
+
+    virtual UiBackground backgroundPolicy() const
+    {
+        return UiBackground::PreviousScreen;
+    }
+    virtual void drawBackground() {}
 
     virtual void draw()
     {
@@ -361,24 +376,25 @@ class Widget : public std::enable_shared_from_this<Widget>
     }
 
 protected:
-    // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
-    virtual Widget* focusedChild();
+  void notifyChanged();
 
-    template <class Handler>
-    static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(
-        std::size_t count,
-        Handler&& handler)
-    {
-        for (std::size_t index = 0; index < count; ++index)
-        {
-            const auto result = handler(index);
-            if (result != PointerResult::Ignored)
-            {
-                return std::pair{ index, result };
-            }
-        }
-        return std::nullopt;
-    }
+  // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
+  virtual Widget *focusedChild();
+
+  template <class Handler>
+  static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(std::size_t count,
+                                                                                    Handler &&handler)
+  {
+      for (std::size_t index = 0; index < count; ++index)
+      {
+          const auto result = handler(index);
+          if (result != PointerResult::Ignored)
+          {
+              return std::pair{index, result};
+          }
+      }
+      return std::nullopt;
+  }
 
     std::vector<std::shared_ptr<Widget>> childs_;
     bool visible_ = true;
@@ -407,6 +423,8 @@ private:
   std::shared_ptr<void> action_lifetime_ = std::make_shared<int>();
   std::shared_ptr<UiActionBinding> click_action_;
   std::shared_ptr<UiActionBinding> hover_action_;
+  std::shared_ptr<UiActionBinding> change_action_;
+  bool enabled_ = true;
   std::shared_ptr<UiActionBinding> dismiss_action_;
   std::shared_ptr<UiActionBinding> open_action_;
   std::vector<std::pair<Keycode, std::shared_ptr<UiActionBinding>>> shortcuts_;
@@ -432,28 +450,29 @@ private:
       ~Traversal();
   };
 
-    std::uint64_t tree_revision_{ };
-    void treeChanged();
-    static inline Widget* input_root_{ };
-    static Widget* pointer_capture_;
-    static PointerIdentity pointer_capture_identity_;
-    static Widget* pointer_activation_owner_;
-    static PointerActivationSequence pointer_activation_sequence_;
-    Widget* parent_{ };
-    void resetInteraction();
-    void resetPointerState();
+  UiNavigationRepeat navigation_repeat_;
+  std::uint64_t tree_revision_{};
+  void treeChanged();
+  static inline Widget *input_root_{};
+  static Widget *pointer_capture_;
+  static PointerIdentity pointer_capture_identity_;
+  static Widget *pointer_activation_owner_;
+  static PointerActivationSequence pointer_activation_sequence_;
+  Widget *parent_{};
+  void resetInteraction();
+  void resetPointerState();
 
-    double prev_present_ticks_ = 0;
+  double prev_present_ticks_ = 0;
 
-    struct RoutedPointerEvent
-    {
-        Widget* target{ };
-        PointerResult result{ };
-    };
+  struct RoutedPointerEvent
+  {
+      Widget *target{};
+      PointerResult result{};
+  };
 
     void drawSelfChilds(const std::function<void()>& scrim);
     void layoutSelfChilds();
-    bool dispatchFocusedInput(EngineEvent& event);
+    bool dispatchFocusedInput(EngineEvent &event, bool repeated = false);
     void backRunSelfChilds();
     Widget* findPointerTarget(SDL_FPoint uiPoint);
     bool collectPointerTargetPath(

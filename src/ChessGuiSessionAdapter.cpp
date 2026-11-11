@@ -2014,14 +2014,20 @@ UiTask<void> ChessGuiSessionAdapter::showGameGuide(UiFlow& ui)
 UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
 {
     const auto original = SystemSettings::getInstance()->snapshot();
-    auto menu = std::make_shared<ChessSystemSettingsMenu>(original);
-    if (co_await ui.choose(*menu) >= 0)
+    ChessSystemSettingsMenu menu(original);
+    bool saved{};
+    UiScopeExit restore([&] {
+        if (!saved)
+            SystemSettings::getInstance()->update(original, false);
+    });
+    menu.onChange(menu, ui::co_invoke([&menu](UiFlow) -> UiTask<void> {
+                      SystemSettings::getInstance()->update(menu.settings(), false);
+                      co_return;
+                  }));
+    if (auto edited = co_await ui.run(menu))
     {
-        SystemSettings::getInstance()->update(menu->settings());
-    }
-    else
-    {
-        SystemSettings::getInstance()->update(original, false);
+        SystemSettings::getInstance()->update(*edited);
+        saved = true;
     }
 }
 

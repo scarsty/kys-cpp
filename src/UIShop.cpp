@@ -82,41 +82,19 @@ void UIShop::draw()
     font->draw(str, 24, 300 + x, y + 25 + 7 * 25, c);
 }
 
-void UIShop::onEvent(EngineEvent& e)
+bool UIShop::onNavigate(UiNavigation navigation)
 {
-    static int first_press = 0;
-    if (e.type == EVENT_KEY_DOWN && (e.key.key == K_LEFT || e.key.key == K_RIGHT) && active_child_ < SHOP_ITEM_COUNT)
+    if (navigation.dx() && active_child_ >= 0 && active_child_ < SHOP_ITEM_COUNT)
     {
-        if (first_press == 0 || first_press > 5)    //按一下的时候只走一格
-        {
-            int index = active_child_;
-            if (e.key.key == K_LEFT)
-            {
-                if (plan_buy_[index] > 0)
-                {
-                    plan_buy_[index]--;
-                }
-            }
-            else
-            {
-                if (plan_buy_[index] < shop_->Total[index])
-                {
-                    plan_buy_[index]++;
-                }
-            }
-        }
-        first_press++;
+        if (!navigation.repeated)
+            quantityRepeats_ = 0;
+        if (quantityRepeats_ == 0 || quantityRepeats_ > 5)
+            plan_buy_[active_child_] =
+                std::clamp(plan_buy_[active_child_] + navigation.dx(), 0, int(shop_->Total[active_child_]));
+        ++quantityRepeats_;
+        return true;
     }
-    else
-    {
-        Menu::onEvent(e);
-    }
-    if (e.type == EVENT_KEY_UP)
-    {
-        first_press = 0;
-    }
-    //LOG("%d ", first_press);
-    return;
+    return Menu::onNavigate(navigation);
 }
 
 bool UIShop::onConfirm()

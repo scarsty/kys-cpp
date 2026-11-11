@@ -155,12 +155,17 @@ void UI::onEvent(EngineEvent& event)
     {
         selectPage(event.key.key - K_1);
     }
-    if (current_button_ == 0)
-    {
-        // 狀態頁的 PageUp／PageDown 快捷鍵切換角色，焦點仍保留在頁面內。
-        heads_->navigateWithKeyboard(event);
-    }
     refreshHeads();
+}
+
+bool UI::onNavigate(UiNavigation navigation)
+{
+    if (current_button_ != 0 ||
+        (navigation.action != UiNavigation::PageUp && navigation.action != UiNavigation::PageDown))
+        return false;
+    const bool handled = heads_->onNavigate(navigation);
+    refreshHeads();
+    return handled;
 }
 
 void UI::onInputStateTick()

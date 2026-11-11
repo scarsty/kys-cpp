@@ -22,7 +22,7 @@ public:
     virtual void draw() override;
     virtual bool onConfirm() override;
     virtual bool onCancel() override;
-    virtual void onEvent(EngineEvent& e) override;
+    void onInputStateTick() override;
 
     Role* getRole();
     std::vector<Role*> getRoles();

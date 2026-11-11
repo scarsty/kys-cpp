@@ -76,7 +76,7 @@ public:
         setViewPosition(x, y);
     }
 
-    virtual void draw() override;
+    virtual void drawBackground() override;
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void backRun() override;

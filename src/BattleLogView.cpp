@@ -59,17 +59,19 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     body_ = std::make_shared<UiScrollArea>(UiScrollArea::Keys::Pages);
     addChild(body_);
     body_->setFollowLatest(model_.live);
+    actions_ = addChild<UiFocusGroup>();
+    forceActiveChild(actions_->getTag());
     for (int index = 0; index < controls.size(); ++index)
     {
-        auto button = addChild<UiRegion>();
+        auto button = actions_->addChild<UiRegion>();
         button->setFrame(controls[index]);
         onClick(*button, ui::co_invoke([this, index](UiFlow) -> UiTask<void> {
-            focused_ = index;
             activate(index);
             co_return;
         }));
         buttons_.push_back(std::move(button));
     }
+    actions_->forceActiveChild(6);
     popupShield_ = addChild<UiRegion>();
     popupShield_->setSize(1280, 720);
     popupList_ = popupShield_->addChild<UiChoiceList>();
@@ -84,6 +86,17 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
         co_return;
     }));
     popupShield_->setVisible(false);
+    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
+        if (popup_ >= 0)
+        {
+            popup_ = -1;
+            popupShield_->setVisible(false);
+            ++revision_;
+        }
+        else
+            complete(BattleLogCommand::Close);
+        co_return;
+    }));
     rebuildEntries();
 }
 
@@ -139,7 +152,8 @@ void BattleLogView::rebuildEntries()
     body_->layout(viewport, {float(width), float(visible_.size() * rowHeight + 16)});
     for (int index = 0; index < buttons_.size(); ++index)
     {
-        buttons_[index]->setVisible((model_.live || (index != 4 && index != 5)) && !(index == 5 && model_.finished));
+        buttons_[index]->setVisible(model_.live || (index != 4 && index != 5));
+        buttons_[index]->setEnabled(!(index == 5 && model_.finished));
     }
 }
 
@@ -225,11 +239,11 @@ void BattleLogView::activate(int control)
     case 5:
         if (model_.live && !model_.finished)
         {
-            commands_.publish(model_.paused ? BattleLogCommand::Resume : BattleLogCommand::Pause);
+            complete(model_.paused ? BattleLogCommand::Resume : BattleLogCommand::Pause);
         }
         break;
     case 6:
-        commands_.publish(BattleLogCommand::Close);
+        complete(BattleLogCommand::Close);
         break;
     }
 }
@@ -260,13 +274,12 @@ void BattleLogView::draw()
         {
             continue;
         }
-        const bool disabled = index == 5 && model_.finished;
-        controlSurface(controls[index], {.hovered = !disabled && (buttons_[index]->mouseIn() ||
-                                                                  buttons_[index]->getState() == NodePress),
-                                         .selected = index == 4 && followingLatest(),
-                                         .focused = focused_ == index && popup_ < 0,
-                                         .disabled = disabled});
-        controlLabel(controls[index], labels[index], 18, disabled ? muted : ink);
+        auto state = buttons_[index]->interaction();
+        state.selected = index == 4 && followingLatest();
+        if (popup_ >= 0)
+            state.focused = false;
+        controlSurface(controls[index], state);
+        controlLabel(controls[index], labels[index], 18, state.disabled ? muted : ink);
     }
     panel(body.x, body.y, body.w, body.h, quietFill);
     auto* renderer = UIRenderer::getInstance();
@@ -323,43 +336,10 @@ void BattleLogView::draw()
 
 Widget *BattleLogView::focusedChild()
 {
-    return popup_ >= 0 ? static_cast<Widget *>(popupList_.get()) : nullptr;
+    return popup_ >= 0 ? static_cast<Widget *>(popupList_.get()) : actions_.get();
 }
 
 bool BattleLogView::onNavigate(UiNavigation navigation)
 {
-    if (body_->onNavigate(navigation))
-        return true;
-    if (!navigation.dx() && !navigation.dy() && navigation.action != UiNavigation::Next &&
-        navigation.action != UiNavigation::Previous)
-        return false;
-    focused_ = nextUiFocus(focused_, int(controls.size()), navigation.step(),
-                           [this](int index) { return buttons_[index]->getVisible(); });
-    return true;
-}
-
-bool BattleLogView::onConfirm()
-{
-    return Widget::activate(ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        if (popup_ >= 0)
-            selectFilter(popupList_->selected());
-        else
-            activate(focused_);
-        co_return;
-    }));
-}
-
-bool BattleLogView::onCancel()
-{
-    return Widget::activate(ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        if (popup_ >= 0)
-        {
-            popup_ = -1;
-            popupShield_->setVisible(false);
-            ++revision_;
-        }
-        else
-            commands_.publish(BattleLogCommand::Close);
-        co_return;
-    }));
+    return body_->onNavigate(navigation);
 }

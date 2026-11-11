@@ -49,6 +49,31 @@ std::string synergyProgress(const ChessComboMetadata &combo)
 }
 } // namespace
 
+BattleStatsView::BattleStatsView()
+{
+    actions_ = addChild<UiFocusGroup>();
+    forceActiveChild(0);
+    for (int i = 0; i < buttons_.size(); ++i)
+    {
+        buttons_[i] = actions_->addChild<UiRegion>();
+        onClick(*buttons_[i], [this, i](UiFlow ui) { return selectAction(std::move(ui), i); });
+    }
+    actions_->forceActiveChild(0);
+}
+
+void BattleStatsView::layout()
+{
+    for (int i = 0; i < buttons_.size(); ++i)
+        buttons_[i]->setFrame(actionRect(i));
+}
+
+void BattleStatsView::drawBackground()
+{
+    auto *engine = Engine::getInstance();
+    if (background_)
+        engine->renderTexture(background_, 0, 0, engine->getUIWidth(), engine->getUIHeight());
+}
+
 BattleStatsView::~BattleStatsView()
 {
     if (background_)
@@ -68,8 +93,7 @@ void BattleStatsView::setupPostBattle(const BattlePostBattleSummary &summary, co
     if (background_)
         Engine::destroyTexture(background_);
     background_ = Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture());
-    focused_ = 0;
-    onPointerInputReset();
+    actions_->forceActiveChild(0);
 }
 
 SDL_Rect BattleStatsView::actionRect(int action) const
@@ -80,22 +104,6 @@ SDL_Rect BattleStatsView::actionRect(int action) const
     const int startX = footer.x + footer.w - Spacing::gutter - buttonWidth * 2 - Spacing::gap;
     return {startX + action * (buttonWidth + Spacing::gap), footer.y + (footer.h - buttonHeight) / 2, buttonWidth,
             buttonHeight};
-}
-
-int BattleStatsView::hit(SDL_FPoint position) const
-{
-    for (int action = 0; action < 2; ++action)
-    {
-        const auto r = actionRect(action);
-        if (position.x >= r.x && position.x < r.x + r.w && position.y >= r.y && position.y < r.y + r.h)
-            return action;
-    }
-    return -1;
-}
-
-void BattleStatsView::activate(int action)
-{
-    Widget::activate([this, action](UiFlow ui) { return selectAction(std::move(ui), action); });
 }
 
 void BattleStatsView::drawTeam(int side, SDL_Rect frame)
@@ -237,12 +245,6 @@ void BattleStatsView::draw()
     auto *engine = Engine::getInstance();
     auto *font = Font::getInstance();
     const int width = engine->getUIWidth(), height = engine->getUIHeight();
-    if (background_)
-        engine->renderTexture(background_, 0, 0, width, height);
-    if (!isInputOwner())
-    {
-        return;
-    }
     engine->fillColor(canvasScrim, 0, 0, width, height);
     panel(16, 8, width - 32, 32);
     const bool timeout = summary_.outcome == Battle::BattleOutcome::Timeout;
@@ -273,61 +275,16 @@ void BattleStatsView::draw()
     panel(footer.x, footer.y, footer.w, footer.h);
     font->draw("戰後總覽", 18, 96, footer.y + (footer.h - 18) / 2, gold);
     font->draw("依輸出排序 · 羈絆為開戰陣容", 14, 200, footer.y + (footer.h - 14) / 2, muted);
-    const int hovered = hit(PointerInput::instance().logicalPointerUiPosition());
     for (int action = 0; action < 2; ++action)
     {
         const auto rect = actionRect(action);
-        const ControlState state{.hovered = hovered == action, .focused = focused_ == action, .primary = action == 1};
+        auto state = buttons_[action]->interaction();
+        state.primary = action == 1;
         controlSurface(rect, state);
         asset("chess-preparation", iconId(action == 0 ? Icon::Book : Icon::Right),
               {rect.x + 12, rect.y + (rect.h - 20) / 2, 20, 20}, false, controlText(state));
         font->draw(action == 0 ? "日誌" : "繼續", 18, rect.x + 40, rect.y + (rect.h - 18) / 2, controlText(state));
     }
-}
-
-bool BattleStatsView::onNavigate(UiNavigation navigation)
-{
-    if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
-        focused_ = nextUiFocus(focused_, 2, navigation.step());
-    else if (navigation.dx())
-        focused_ = navigation.dx() > 0 ? 1 : 0;
-    else
-        return false;
-    return true;
-}
-
-bool BattleStatsView::onConfirm()
-{
-    activate(focused_);
-    return true;
-}
-
-Widget::PointerResult BattleStatsView::onPointerEvent(const PointerEvent& event)
-{
-    if (event.button != SDL_BUTTON_LEFT)
-        return PointerResult::Handled;
-    const int target = event.insidePresent ? hit(event.uiPosition) : -1;
-    if (event.phase == PointerPhase::ButtonDown)
-    {
-        pressed_ = target;
-        if (target >= 0)
-            focused_ = target;
-        return target >= 0 ? PointerResult::Captured : PointerResult::Handled;
-    }
-    if (event.phase == PointerPhase::ButtonUp)
-    {
-        if (target >= 0 && target == pressed_)
-            activate(target);
-        pressed_ = -1;
-    }
-    if (event.phase == PointerPhase::Cancel)
-        pressed_ = -1;
-    return PointerResult::Handled;
-}
-
-void BattleStatsView::onPointerInputReset()
-{
-    pressed_ = -1;
 }
 
 UiTask<void> BattleStatsView::selectAction(UiFlow ui, int action)
@@ -339,6 +296,6 @@ UiTask<void> BattleStatsView::selectAction(UiFlow ui, int action)
     }
     else
     {
-        decisions_.publish(0);
+        complete(0);
     }
 }

@@ -132,6 +132,7 @@ public:
     void start(Widget& view);
     bool accept(std::shared_ptr<UiActionBinding> binding);
     void hover(std::shared_ptr<UiActionBinding> binding);
+    void change(std::shared_ptr<UiActionBinding> binding);
     void launch(UiTask<void> task, std::shared_ptr<void> invocation);
     void requestClose();
     bool acceptsResult() const;
@@ -139,6 +140,13 @@ public:
     UiTask<void> stop();
 
 private:
+  enum class Kind
+  {
+      Foreground,
+      Hover,
+      Change,
+      Background
+  };
     struct Work;
     UiFlow flow_;
     std::shared_ptr<UiPresentationState> state_;
@@ -152,7 +160,7 @@ private:
     void notify();
     void ready();
     void spawn(std::shared_ptr<Work> work, UiTask<void> task);
-    void enqueue(std::shared_ptr<UiActionBinding> binding, bool foreground);
+    void enqueue(std::shared_ptr<UiActionBinding> binding, Kind kind);
     void finished(const std::shared_ptr<Work>& work, std::exception_ptr error);
 };
 

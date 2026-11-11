@@ -59,10 +59,11 @@ public:
     Menu();
     virtual ~Menu();
 
-    virtual void onEvent(EngineEvent& e) override;
-    void onInputStateTick() override;
-    void navigateWithKeyboard(EngineEvent& event);
-    void navigateWithGamepad();
+    bool onNavigate(UiNavigation navigation) override;
+    UiNavigationKeys navigationKeys() const override
+    {
+        return UiNavigationKeys::ArrowsAndWasd;
+    }
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void arrange(int x, int y, int inc_x, int inc_y);
     virtual bool onConfirm() override;

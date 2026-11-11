@@ -26,6 +26,22 @@ TeamMenu::TeamMenu()
     addChild(button_ok_, 300, 300);
     setPosition(w / 2 - 250, 150);
     setTextPosition(20, -30);
+    onShortcut(K_A, ui::co_invoke([this](UiFlow) -> UiTask<void> {
+                   for (const auto &head : heads_)
+                       head->setState(NodeNormal);
+                   button_all_->setState(NodePress);
+                   button_ok_->setState(NodeNormal);
+                   onConfirm();
+                   button_all_->setState(NodeNormal);
+                   co_return;
+               }));
+    onShortcut(K_O, ui::co_invoke([this](UiFlow) -> UiTask<void> {
+                   button_all_->setState(NodeNormal);
+                   button_ok_->setState(NodePress);
+                   onConfirm();
+                   button_ok_->setState(NodeNormal);
+                   co_return;
+               }));
 }
 
 TeamMenu::~TeamMenu()
@@ -133,9 +149,8 @@ bool TeamMenu::onCancel()
     return true;
 }
 
-void TeamMenu::onEvent(EngineEvent& e)
+void TeamMenu::onInputStateTick()
 {
-    Menu::onEvent(e);
     if (mode_ == 0)
     {
         if (item_)
@@ -170,32 +185,12 @@ void TeamMenu::onEvent(EngineEvent& e)
     {
         heads_[0]->setResult(0);
     }
-    if (e.type == EVENT_KEY_UP)
-    {
-        if (e.key.key == K_A)
-        {
-            for (auto h : heads_)
-            {
-                h->setState(NodeNormal);
-            }
-            button_all_->setState(NodePress);
-            button_ok_->setState(NodeNormal);
-            e.key.key = K_RETURN;
-        }
-        if (e.key.key == K_O)
-        {
-            button_all_->setState(NodeNormal);
-            button_ok_->setState(NodePress);
-            e.key.key = K_RETURN;
-        }
-    }
     return;
 }
 
 UiTask<int> TeamMenu::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.open(view);
     for (int i = 0; i < TEAMMATE_COUNT; i++)
     {
         auto r = Save::getInstance()->getTeamMate(i);
@@ -224,5 +219,5 @@ UiTask<int> TeamMenu::run(UiFlow& ui)
     {
         h->setVisible(h->getRole());
     }
-    co_return co_await presentation.waitFor(view.decisions());
+    co_return co_await ui.run(view);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "UiControls.h"
 #include "UiOutput.h"
 #include "UiRegion.h"
 #include "UiScreen.h"
@@ -22,16 +23,10 @@ struct ChangelogData
     std::vector<ChangelogLine> lines;
 };
 
-class ChangelogView final : public UiScreen
+class ChangelogView final : public UiScreen<int>
 {
 public:
-    using Decision = int;
     explicit ChangelogView(ChangelogData data);
-
-    UiOutput<Decision>& decisions()
-    {
-        return decisions_;
-    }
 
     void draw() override;
     bool onNavigate(UiNavigation navigation) override
@@ -39,17 +34,6 @@ public:
         return body_->onNavigate(navigation);
     }
 
-    bool onConfirm() override
-    {
-        decisions_.publish(0);
-        return true;
-    }
-
-    bool onCancel() override
-    {
-        decisions_.publish(0);
-        return true;
-    }
 
 private:
     struct Row
@@ -65,5 +49,5 @@ private:
     std::vector<Row> rows_;
     std::shared_ptr<UiScrollArea> body_;
     std::shared_ptr<UiRegion> back_;
-    UiOutput<Decision> decisions_;
+    std::shared_ptr<UiFocusGroup> actions_;
 };

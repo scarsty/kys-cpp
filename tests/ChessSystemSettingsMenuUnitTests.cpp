@@ -5,23 +5,6 @@
 
 using namespace KysChess;
 
-TEST_CASE("ChessSystemSettingsMenu_SliderValueFromPointerClampsToTrack", "[chess][settings]")
-{
-    CHECK(settingsSliderValueFromPointer(80, 100, 200) == 0);
-    CHECK(settingsSliderValueFromPointer(100, 100, 200) == 0);
-    CHECK(settingsSliderValueFromPointer(150, 100, 200) == 25);
-    CHECK(settingsSliderValueFromPointer(200, 100, 200) == 50);
-    CHECK(settingsSliderValueFromPointer(300, 100, 200) == 100);
-    CHECK(settingsSliderValueFromPointer(340, 100, 200) == 100);
-}
-
-TEST_CASE("ChessSystemSettingsMenu_AdjustSliderValueClampsToVolumeRange", "[chess][settings]")
-{
-    CHECK(adjustSettingsSliderValue(31, -5) == 26);
-    CHECK(adjustSettingsSliderValue(98, 5) == 100);
-    CHECK(adjustSettingsSliderValue(2, -5) == 0);
-}
-
 TEST_CASE("ChessSystemSettingsMenu_ToggleValueColorUsesSemanticOnOffColors", "[chess][settings]")
 {
     const Color on = settingsToggleValueColor(true);
