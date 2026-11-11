@@ -19,8 +19,6 @@ public:
     Role* role_ = nullptr;
     void setRole(Role* r);
 
-    void onEvent(EngineEvent& e) override;
-
     BattleScene* battle_scene_ = nullptr;
 
     int autoSelect(Role* role);

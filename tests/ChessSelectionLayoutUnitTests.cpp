@@ -1,3 +1,4 @@
+#include "UiFocus.h"
 #include "ChessSelectionLayout.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -22,11 +23,11 @@ TEST_CASE("ChessSelectionLayout_KeyboardFocusWrapsWithoutChangingSelection", "[c
 {
     const int selected = 0;
     int focused = 0;
-    focused = nextChessSelectionFocus(focused, 3);
+    focused = nextUiFocus(focused, 3);
     CHECK(focused == 1);
     CHECK(selected == 0);
-    focused = nextChessSelectionFocus(focused, 3);
+    focused = nextUiFocus(focused, 3);
     CHECK(focused == 2);
-    CHECK(nextChessSelectionFocus(focused, 3) == 0);
-    CHECK(nextChessSelectionFocus(0, 3, true) == 2);
+    CHECK(nextUiFocus(focused, 3) == 0);
+    CHECK(nextUiFocus(0, 3, -1) == 2);
 }

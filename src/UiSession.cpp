@@ -125,6 +125,10 @@ void UiSession::inputTransition()
 {
     for (auto* presentation : presentations_)
     {
+        if (auto scope = presentation->view_->action_scope_.lock())
+        {
+            scope->hover({ });
+        }
         presentation->state_->armed = false;
         presentation->state_->active = false;
         ++presentation->state_->generation;
@@ -249,6 +253,10 @@ void UiSession::renderFrame()
                 drawing[index]->view_->drawTopmostOverlay();
             }
         }
+    }
+    if (windowInteractive_ && input)
+    {
+        input->updateActionHover(PointerInput::instance().logicalPointerUiPosition());
     }
     updateTextInput();
     driver_.present();

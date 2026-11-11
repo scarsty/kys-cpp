@@ -2,10 +2,10 @@
 #include "BattleLogPresenter.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
-#include "UiScrollBar.h"
+#include "UiFlow.h"
 #include <array>
-#include <format>
 #include <cmath>
+#include <format>
 
 namespace
 {
@@ -22,12 +22,6 @@ constexpr std::array categories{
     BattleLogEntryCategory::Lifecycle, BattleLogEntryCategory::BattleEnd
 };
 constexpr std::array categoryLabels{ "全部類型", "傷害", "治療", "狀態", "施放", "彈道取消", "擊倒", "戰鬥結束" };
-
-bool contains(SDL_Rect rect, SDL_FPoint point)
-{
-    return point.x >= rect.x && point.x < rect.x + rect.w
-        && point.y >= rect.y && point.y < rect.y + rect.h;
-}
 
 Color segmentColor(KysChess::Battle::BattleLogTextTone tone)
 {
@@ -62,6 +56,34 @@ Color segmentColor(KysChess::Battle::BattleLogTextTone tone)
 
 BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model))
 {
+    body_ = std::make_shared<UiScrollArea>(UiScrollArea::Keys::Pages);
+    addChild(body_);
+    body_->setFollowLatest(model_.live);
+    for (int index = 0; index < controls.size(); ++index)
+    {
+        auto button = addChild<UiRegion>();
+        button->setFrame(controls[index]);
+        onClick(*button, ui::co_invoke([this, index](UiFlow) -> UiTask<void> {
+            focused_ = index;
+            activate(index);
+            co_return;
+        }));
+        buttons_.push_back(std::move(button));
+    }
+    popupShield_ = addChild<UiRegion>();
+    popupShield_->setSize(1280, 720);
+    popupList_ = popupShield_->addChild<UiChoiceList>();
+    onClick(*popupShield_, ui::co_invoke([this](UiFlow) -> UiTask<void> {
+        popup_ = -1;
+        popupShield_->setVisible(false);
+        ++revision_;
+        co_return;
+    }));
+    onClick(*popupList_, ui::co_invoke([this](UiFlow) -> UiTask<void> {
+        selectFilter(popupList_->selected());
+        co_return;
+    }));
+    popupShield_->setVisible(false);
     rebuildEntries();
 }
 
@@ -72,8 +94,8 @@ void BattleLogView::update(BattleLogViewModel model)
         ++revision_;
     }
     std::optional<std::uint64_t> anchor;
-    const auto offset = scroll_.offset();
-    if (!followLatest_ && !visible_.empty())
+    const auto offset = body_->offset();
+    if (!followingLatest() && !visible_.empty())
     {
         anchor = model_.entries[visible_[std::min(visible_.size() - 1, std::size_t(offset.y / rowHeight))]].sequence;
     }
@@ -86,7 +108,7 @@ void BattleLogView::update(BattleLogViewModel model)
                                             return model_.entries[index].sequence >= *anchor;
                                         });
         const float y = row == visible_.end() ? 0.0f : float(row - visible_.begin()) * rowHeight + std::fmod(offset.y, float(rowHeight));
-        scroll_.scrollBy({ 0, y - scroll_.offset().y });
+        body_->scrollBy({0, y - body_->offset().y});
     }
 }
 
@@ -97,11 +119,7 @@ void BattleLogView::setFilter(BattleLogFilter filter)
 }
 void BattleLogView::setFollowLatest(bool follow)
 {
-    followLatest_ = follow;
-    if (follow)
-    {
-        scroll_.followBottom();
-    }
+    body_->setFollowLatest(follow);
 }
 
 void BattleLogView::rebuildEntries()
@@ -118,10 +136,10 @@ void BattleLogView::rebuildEntries()
         visible_.push_back(index);
         width = std::max(width, Font::getTextDrawSize(entry.plainText()) * 9 + 32);
     }
-    scroll_.layout(viewport, { float(width), float(visible_.size() * rowHeight + 16) });
-    if (model_.live && followLatest_)
+    body_->layout(viewport, {float(width), float(visible_.size() * rowHeight + 16)});
+    for (int index = 0; index < buttons_.size(); ++index)
     {
-        scroll_.followBottom();
+        buttons_[index]->setVisible((model_.live || (index != 4 && index != 5)) && !(index == 5 && model_.finished));
     }
 }
 
@@ -155,17 +173,15 @@ void BattleLogView::openFilter(int filter)
         }
         selected = static_cast<int>(filter_.category);
     }
-    popupSelection_ = int(std::ranges::find(options_, selected,
-                                            [](const auto& option)
-                                            {
-                                                return option.first;
-                                            })
-                          - options_.begin());
-    if (popupSelection_ == options_.size())
+    int popupSelection =
+        int(std::ranges::find(options_, selected, [](const auto &option) { return option.first; }) - options_.begin());
+    if (popupSelection == options_.size())
     {
-        popupSelection_ = 0;
+        popupSelection = 0;
     }
-    popupFirst_ = std::clamp(popupSelection_ - 3, 0, std::max(0, int(options_.size()) - 8));
+    popupList_->layoutChoices(popupFrame(), int(options_.size()), popupRowHeight);
+    popupList_->select(popupSelection);
+    popupShield_->setVisible(true);
     ++revision_;
 }
 
@@ -186,6 +202,7 @@ void BattleLogView::selectFilter(int option)
         filter_.category = static_cast<BattleLogEntryCategory>(id);
     }
     popup_ = -1;
+    popupShield_->setVisible(false);
     ++revision_;
     rebuildEntries();
 }
@@ -203,7 +220,7 @@ void BattleLogView::activate(int control)
         setFilter({ });
         break;
     case 4:
-        setFollowLatest(!followLatest_);
+        setFollowLatest(!followingLatest());
         break;
     case 5:
         if (model_.live && !model_.finished)
@@ -230,14 +247,13 @@ void BattleLogView::draw()
         const auto found = std::ranges::find(rows, id, &BattleLogRoleFilterRow::id);
         return found == rows.end() ? fallback : found->name;
     };
-    const std::array<std::string, 7> labels{
-        "我方：" + roleLabel(model_.allies, filter_.allyUnitId, "全部"),
-        "敵方：" + roleLabel(model_.enemies, filter_.enemyUnitId, "全部"),
-        categoryLabels[static_cast<std::size_t>(filter_.category)], "重設篩選",
-        followLatest_ ? "✓ 追蹤最新" : "追蹤最新", model_.paused ? "繼續戰鬥" : "暫停戰鬥",
-        model_.live ? "關閉日誌" : "返回總覽"
-    };
-    const int hovered = hit(PointerInput::instance().logicalPointerUiPosition());
+    const std::array<std::string, 7> labels{"我方：" + roleLabel(model_.allies, filter_.allyUnitId, "全部"),
+                                            "敵方：" + roleLabel(model_.enemies, filter_.enemyUnitId, "全部"),
+                                            categoryLabels[static_cast<std::size_t>(filter_.category)],
+                                            "重設篩選",
+                                            followingLatest() ? "✓ 追蹤最新" : "追蹤最新",
+                                            model_.paused ? "繼續戰鬥" : "暫停戰鬥",
+                                            model_.live ? "關閉日誌" : "返回總覽"};
     for (int index = 0; index < controls.size(); ++index)
     {
         if ((index == 4 || index == 5) && !model_.live)
@@ -245,13 +261,17 @@ void BattleLogView::draw()
             continue;
         }
         const bool disabled = index == 5 && model_.finished;
-        controlSurface(controls[index], { .hovered = !disabled && (hovered == index || pressed_ == index), .selected = index == 4 && followLatest_, .focused = focused_ == index && popup_ < 0, .disabled = disabled });
+        controlSurface(controls[index], {.hovered = !disabled && (buttons_[index]->mouseIn() ||
+                                                                  buttons_[index]->getState() == NodePress),
+                                         .selected = index == 4 && followingLatest(),
+                                         .focused = focused_ == index && popup_ < 0,
+                                         .disabled = disabled});
         controlLabel(controls[index], labels[index], 18, disabled ? muted : ink);
     }
     panel(body.x, body.y, body.w, body.h, quietFill);
     auto* renderer = UIRenderer::getInstance();
     renderer->pushClip(viewport);
-    const auto offset = scroll_.offset();
+    const auto offset = body_->offset();
     const int begin = std::max(0, int(offset.y) / rowHeight);
     const int end = std::min(int(visible_.size()), (int(offset.y) + viewport.h) / rowHeight + 1);
     for (int row = begin; row < end; ++row)
@@ -277,7 +297,7 @@ void BattleLogView::draw()
         label("當前篩選下沒有符合的記錄。", 18, body.x + 16, body.y + 16, muted, body.w - 32);
     }
     renderer->popClip();
-    drawUiScrollbars(scroll_);
+    body_->drawScrollbars();
     if (model_.omittedEntries > 0)
     {
         label(std::format("另有 {} 筆較早記錄未保留", model_.omittedEntries), 16, 488, 646, muted, 496);
@@ -286,204 +306,60 @@ void BattleLogView::draw()
     {
         const auto popup = popupFrame();
         panel(popup.x, popup.y, popup.w, popup.h, modalFill);
-        for (int row = 0; row < std::min(8, int(options_.size()) - popupFirst_); ++row)
+        renderer->pushClip(popup);
+        const int first = popupList_->firstVisible();
+        const int hovered = popupList_->indexAt(PointerInput::instance().logicalPointerUiPosition());
+        for (int index = first; index < std::min(int(options_.size()), first + 9); ++index)
         {
-            const SDL_Rect option{ popup.x, popup.y + row * popupRowHeight, popup.w, popupRowHeight };
-            controlSurface(option, { .hovered = hovered == 100 + popupFirst_ + row, .selected = popupFirst_ + row == popupSelection_ });
-            controlLabel(option, options_[popupFirst_ + row].second, 18, ink);
+            const SDL_Rect option{popup.x, popup.y + index * popupRowHeight - int(popupList_->offset().y), popup.w,
+                                  popupRowHeight};
+            controlSurface(option, {.hovered = hovered == index, .selected = popupList_->selected() == index});
+            controlLabel(option, options_[index].second, 18, ink);
         }
+        renderer->popClip();
+        popupList_->drawScrollbars();
     }
 }
 
-int BattleLogView::hit(SDL_FPoint point) const
+Widget *BattleLogView::focusedChild()
 {
-    if (popup_ >= 0)
-    {
-        const auto popup = popupFrame();
-        return contains(popup, point) ? 100 + popupFirst_ + int(point.y - popup.y) / popupRowHeight : -1;
-    }
-    for (int i = 0; i < controls.size(); ++i)
-    {
-        if ((model_.live || (i != 4 && i != 5)) && contains(controls[i], point))
-        {
-            return i;
-        }
-    }
-    return -1;
+    return popup_ >= 0 ? static_cast<Widget *>(popupList_.get()) : nullptr;
 }
 
-void BattleLogView::onEvent(EngineEvent& event)
+bool BattleLogView::onNavigate(UiNavigation navigation)
 {
-    int direction{ };
-    if (event.type == EVENT_KEY_DOWN)
-    {
-        if (event.key.key == K_UP || event.key.key == K_LEFT)
-        {
-            direction = -1;
-        }
-        if (event.key.key == K_DOWN || event.key.key == K_RIGHT)
-        {
-            direction = 1;
-        }
-        if (event.key.key == SDLK_PAGEUP)
-        {
-            scroll_.scrollBy({ 0, -float(body.h) });
-            followLatest_ = false;
-        }
-        if (event.key.key == SDLK_PAGEDOWN)
-        {
-            scroll_.scrollBy({ 0, float(body.h) });
-            followLatest_ = false;
-        }
-    }
-    if (event.type == EVENT_GAMEPAD_BUTTON_DOWN)
-    {
-        if (event.gbutton.button == GAMEPAD_BUTTON_DPAD_UP || event.gbutton.button == GAMEPAD_BUTTON_DPAD_LEFT)
-        {
-            direction = -1;
-        }
-        if (event.gbutton.button == GAMEPAD_BUTTON_DPAD_DOWN || event.gbutton.button == GAMEPAD_BUTTON_DPAD_RIGHT)
-        {
-            direction = 1;
-        }
-    }
-    if (!direction)
-    {
-        return;
-    }
-    if (popup_ >= 0)
-    {
-        popupSelection_ = std::clamp(popupSelection_ + direction, 0, int(options_.size()) - 1);
-        popupFirst_ = std::clamp(popupFirst_, std::max(0, popupSelection_ - 7), popupSelection_);
-    }
-    else
-    {
-        do
-        {
-            focused_ = (focused_ + direction + int(controls.size())) % int(controls.size());
-        } while (!model_.live && (focused_ == 4 || focused_ == 5));
-    }
+    if (body_->onNavigate(navigation))
+        return true;
+    if (!navigation.dx() && !navigation.dy() && navigation.action != UiNavigation::Next &&
+        navigation.action != UiNavigation::Previous)
+        return false;
+    focused_ = nextUiFocus(focused_, int(controls.size()), navigation.step(),
+                           [this](int index) { return buttons_[index]->getVisible(); });
+    return true;
 }
 
 bool BattleLogView::onConfirm()
 {
-    if (popup_ >= 0)
-    {
-        selectFilter(popupSelection_);
-    }
-    else
-    {
-        activate(focused_);
-    }
-    return true;
+    return Widget::activate(ui::co_invoke([this](UiFlow) -> UiTask<void> {
+        if (popup_ >= 0)
+            selectFilter(popupList_->selected());
+        else
+            activate(focused_);
+        co_return;
+    }));
 }
+
 bool BattleLogView::onCancel()
 {
-    if (popup_ >= 0)
-    {
-        popup_ = -1;
-        ++revision_;
-    }
-    else
-    {
-        commands_.publish(BattleLogCommand::Close);
-    }
-
-    return true;
-}
-void BattleLogView::onPointerInputReset()
-{
-    pressed_ = -1;
-    scroll_.cancelDrag();
-    popupDragStart_.reset();
-    popupDragged_ = false;
-}
-
-Widget::PointerResult BattleLogView::onPointerEvent(const PointerEvent& event)
-{
-    if (event.phase == PointerPhase::Cancel)
-    {
-        onPointerInputReset();
-        return PointerResult::Handled;
-    }
-    if (event.phase == PointerPhase::Wheel)
-    {
+    return Widget::activate(ui::co_invoke([this](UiFlow) -> UiTask<void> {
         if (popup_ >= 0)
         {
-            popupFirst_ = std::clamp(popupFirst_ - int(event.wheel.y), 0, std::max(0, int(options_.size()) - 8));
+            popup_ = -1;
+            popupShield_->setVisible(false);
+            ++revision_;
         }
         else
-        {
-            scroll_.scrollBy({ -event.wheel.x * 36, -event.wheel.y * 36 });
-            followLatest_ = false;
-        }
-        return PointerResult::Handled;
-    }
-    if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
-    {
-        pressed_ = hit(event.uiPosition);
-        if (popup_ >= 0 && contains(popupFrame(), event.uiPosition))
-        {
-            popupDragStart_ = event.uiPosition;
-            popupDragFirst_ = popupFirst_;
-            popupDragged_ = false;
-        }
-        if (popup_ < 0)
-        {
-            if (scroll_.beginScrollbarDrag(event.uiPosition))
-            {
-                followLatest_ = false;
-            }
-            else if (scroll_.contains(event.uiPosition))
-            {
-                scroll_.beginDrag(event.uiPosition);
-            }
-        }
-        return PointerResult::Captured;
-    }
-    if (event.phase == PointerPhase::Motion && popupDragStart_)
-    {
-        const float delta = popupDragStart_->y - event.uiPosition.y;
-        if (std::abs(delta) >= 8)
-        {
-            popupDragged_ = true;
-        }
-        if (popupDragged_)
-        {
-            popupFirst_ = std::clamp(popupDragFirst_ + int(delta / popupRowHeight), 0, std::max(0, int(options_.size()) - 8));
-        }
-    }
-    else if (event.phase == PointerPhase::Motion && scroll_.drag(event.uiPosition))
-    {
-        followLatest_ = false;
-    }
-    if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT)
-    {
-        const int target = hit(event.uiPosition);
-        const int pressed = pressed_;
-        const bool dragged = popupDragged_;
-        onPointerInputReset();
-        if (dragged)
-        {
-            return PointerResult::Handled;
-        }
-        if (popup_ >= 0)
-        {
-            if (target >= 100 && target == pressed)
-            {
-                selectFilter(target - 100);
-            }
-            else
-            {
-                popup_ = -1;
-                ++revision_;
-            }
-        }
-        else if (target >= 0 && target == pressed)
-        {
-            focused_ = target;
-            activate(target);
-        }
-    }
-    return PointerResult::Handled;
+            commands_.publish(BattleLogCommand::Close);
+        co_return;
+    }));
 }

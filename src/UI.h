@@ -4,30 +4,12 @@
 #include "UIItem.h"
 #include "UIStatus.h"
 #include "UISystem.h"
-#include "UiCommand.h"
 #include "UiFlow.h"
 #include "Widget.h"
 
 class UI : public Widget
 {
 public:
-    struct Command
-    {
-        enum class Page
-        {
-            Item,
-            Status,
-            System
-        };
-        Page page{ };
-        UiCommand command;
-    };
-
-    UiOutput<Command>& commands()
-    {
-        return commands_;
-    }
-
     using Decision = int;
 
     UiOutput<Decision>& decisions()
@@ -45,24 +27,8 @@ public:
     void completeWithResult(int value)
     {
         result_ = value;
-        setComplete(true);
+        decisions_.publish(result_);
     }
-
-    void setComplete(bool complete)
-    {
-        completed_ = complete;
-        if (complete)
-        {
-            decisions_.publish(result_);
-        }
-    }
-
-    bool isComplete() const
-    {
-        return completed_;
-    }
-
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
     UI();
     ~UI();
@@ -88,25 +54,17 @@ public:
     std::shared_ptr<UISystem> ui_system_;
     int item_id_ = -1;
 
-    bool onConfirm() override;
-
-    bool onCancel() override
-    {
-        commands_.publish({ Command::Page::Item, { UiCommand::Kind::Cancel } });
-        return true;
-    }
-
     Item* getUsedItem() { return ui_item_->getCurrentItem(); }
 
     std::vector<std::shared_ptr<Head>> heads_ptrs_;    //方便一些操作
 
 protected:
     UiOutput<Decision> decisions_;
-    UiOutput<Command> commands_;
     int result_ = -1;
-    bool completed_{ };
 
 private:
+    UiTask<void> useItem(UiFlow ui, int index);
+    UiTask<void> systemAction(UiFlow ui, int index);
     void selectPage(int page);
     void refreshHeads();
     int current_head_ = 0;

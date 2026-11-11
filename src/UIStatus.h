@@ -2,17 +2,11 @@
 #include "Button.h"
 #include "Menu.h"
 #include "Types.h"
-#include "UiCommand.h"
 #include "UiFlow.h"
 
 class UIStatus : public Widget
 {
 public:
-    UiOutput<UiCommand>& commands()
-    {
-        return commands_;
-    }
-
     using Decision = int;
 
     UiOutput<Decision>& decisions()
@@ -22,7 +16,6 @@ public:
 
     void onPresentation() override
     {
-        completed_ = false;
         result_ = -1;
     }
 
@@ -34,38 +27,17 @@ public:
     void completeWithResult(int value)
     {
         result_ = value;
-        setComplete(true);
+        decisions_.publish(result_);
     }
 
-    void setComplete(bool complete)
-    {
-        completed_ = complete;
-        if (complete)
-        {
-            decisions_.publish(result_);
-        }
-    }
-
-    bool isComplete() const
-    {
-        return completed_;
-    }
-
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
-
-    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+    [[nodiscard]] UiTask<void> selectAction(UiFlow ui, int selection);
+    UiTask<void> selectEquipment(UiFlow ui, std::set<int> types);
 
     UIStatus();
     ~UIStatus();
 
     virtual void draw() override;
     virtual void onEvent(EngineEvent& e) override;
-    virtual bool onConfirm() override;
-
-    bool onCancel() override
-    {
-        return commands_.publish({ UiCommand::Kind::Cancel }) == UiPublishResult::Accepted;
-    }
 
     void setShowButton(bool b) { show_button_ = b; }
 
@@ -82,7 +54,6 @@ public:
 protected:
     UiOutput<Decision> decisions_;
     int result_ = -1;
-    bool completed_{ };
 
     std::shared_ptr<Button> button_medicine_, button_detoxification_, button_leave_;
     std::shared_ptr<Button> button_equip0_, button_equip1_, button_learning_book_;
@@ -94,5 +65,4 @@ protected:
     Role* role_ = nullptr;
 
 private:
-    UiOutput<UiCommand> commands_;
 };

@@ -747,8 +747,8 @@ UiTask<void> SubScene::advance(UiFlow& ui, EngineEvent& event)
 UiTask<int> SubScene::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
-    auto weather = ui.showWithoutInput(*Weather::getInstance());
+    auto presentation = ui.open(view);
+    auto weather = ui.openWithoutInput(*Weather::getInstance());
     UiFlow::LocationScope location(ui, view);
     UiScopeExit cleanup([&]
                         {

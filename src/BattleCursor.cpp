@@ -146,7 +146,7 @@ void BattleCursor::setCursor(int x, int y)
 UiTask<int> BattleCursor::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
+    auto presentation = ui.open(view);
     if (view.battle_scene_ == nullptr)
     {
         co_return -1;

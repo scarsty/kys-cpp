@@ -57,7 +57,7 @@ bool Talk::onConfirm()
 UiTask<int> Talk::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
+    auto presentation = ui.open(view);
     co_return co_await presentation.waitFor(view.decisions());
 }
 

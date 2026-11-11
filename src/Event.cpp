@@ -230,10 +230,10 @@ UiTask<bool> Event::callEvent(UiFlow& ui, int event_id, Widget* subscene, int su
                         });
 
     //将节点加载到绘图栈的最上
-    auto eventLayer = ui.showWithoutInput(*event_node_);
+    auto eventLayer = ui.openWithoutInput(*event_node_);
 
     talk_box_->setVisible(true);
-    auto talkLayer = ui.showWithoutInput(*talk_box_);
+    auto talkLayer = ui.openWithoutInput(*talk_box_);
     int p = 0;
     exit_ = false;
     int i = 0;

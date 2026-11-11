@@ -1,6 +1,5 @@
 #pragma once
 #include "Menu.h"
-#include "UiCommand.h"
 #include "UiFlow.h"
 #include <array>
 
@@ -10,33 +9,14 @@ public:
     void onPresentation() override
     {
         Menu::onPresentation();
-        completed_ = false;
+        refreshEntries();
+        if (mode_ == 1)
+        {
+            childs_[static_cast<int>(Slot::Auto)]->setVisible(false);
+        }
     }
 
-    bool isComplete() const
-    {
-        return completed_;
-    }
-
-    void setComplete(bool value)
-    {
-        completed_ = value;
-    }
-
-    void completeWithResult(int value)
-    {
-        result_ = value;
-        completed_ = true;
-    }
-
-    UiOutput<UiCommand>& commands()
-    {
-        return commands_;
-    }
-
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
-
-    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+    [[nodiscard]] UiTask<void> selectSlot(UiFlow ui, int selection);
 
     UISave();
     ~UISave();
@@ -51,13 +31,6 @@ public:
     void refreshEntries();
 
     void draw() override;
-    virtual bool onConfirm() override;
-
-    bool onCancel() override
-    {
-        commands_.publish({ UiCommand::Kind::Cancel });
-        return true;
-    }
 
     [[nodiscard]] static UiTask<bool> load(UiFlow& ui, int r);
     static void save(UiFlow& ui, int r);
@@ -73,10 +46,6 @@ public:
     }
 
 private:
-    bool completed_{ };
-
-    UiOutput<UiCommand> commands_;
-
     int mode_ = 0;    //0为读档，1为存档
 
     struct SlotDisplay

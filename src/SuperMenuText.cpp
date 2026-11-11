@@ -1,7 +1,7 @@
-#include "UiFlow.h"
 #include "SuperMenuText.h"
 #include "../others/Hanz2Piny.h"
 #include "Font.h"
+#include "UiFlow.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -11,8 +11,8 @@
 namespace
 {
 
-constexpr Color kLockedSelectionOutline{245, 245, 230, 235};
-constexpr Color kLockedSelectionFill{255, 255, 255, 32};
+constexpr Color kLockedSelectionOutline{ 245, 245, 230, 235 };
+constexpr Color kLockedSelectionFill{ 255, 255, 255, 32 };
 constexpr int kLockedSelectionThickness = 2;
 
 struct VisibleMenuItems
@@ -39,7 +39,7 @@ VisibleMenuItems buildVisibleMenuItems(const std::vector<std::string>& items,
     {
         visible.displays.push_back(items[idx]);
         visible.colors.push_back(extraOpts.itemColors_[idx]);
-        visible.outlines.push_back(idx < extraOpts.outlineColors_.size() ? extraOpts.outlineColors_[idx] : Color{0, 0, 0, 0});
+        visible.outlines.push_back(idx < extraOpts.outlineColors_.size() ? extraOpts.outlineColors_[idx] : Color{ 0, 0, 0, 0 });
         visible.animates.push_back(idx < extraOpts.animateOutlines_.size() ? extraOpts.animateOutlines_[idx] : false);
         visible.thicknesses.push_back(idx < extraOpts.outlineThicknesses_.size() ? extraOpts.outlineThicknesses_[idx] : 1);
     }
@@ -50,7 +50,7 @@ VisibleMenuItems buildVisibleMenuItems(const std::vector<std::string>& items,
 }    // namespace
 
 SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
-    const std::vector<std::string>& allItems, int itemsPerPage) : SuperMenuText(title, fontSize, allItems, itemsPerPage, SuperMenuTextExtraOptions{})
+    const std::vector<std::string>& allItems, int itemsPerPage) : SuperMenuText(title, fontSize, allItems, itemsPerPage, SuperMenuTextExtraOptions{ })
 {
 }
 
@@ -117,6 +117,24 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
         return true;
     };
     setMatchFunction(match);
+    onClick(*previousButton_, ui::co_invoke([this](UiFlow) -> UiTask<void>
+                                  {
+                                      flipPage(-1);
+                                      co_return;
+                                  }));
+    onClick(*nextButton_, ui::co_invoke([this](UiFlow) -> UiTask<void>
+                              {
+                                  flipPage(1);
+                                  co_return;
+                              }));
+    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            if (extraOpts_.exitable_)
+            {
+                completeWithResult(-1);
+            }
+            co_return;
+        }));
 }
 
 void SuperMenuText::setInputPosition(int x, int y)
@@ -179,7 +197,7 @@ void SuperMenuText::flipPage(int pageIncrement)
 {
     if (currentPage_ + pageIncrement >= 0 && currentPage_ + pageIncrement < maxPages_)
     {
-        lastTappedIdx_ = -1;       // Reset locked item when changing pages
+        lastTappedIdx_ = -1;    // Reset locked item when changing pages
         currentPage_ += pageIncrement;
         applyCurrentPage(false);
     }
@@ -219,7 +237,7 @@ void SuperMenuText::updateNavigationButtons()
 
     if (canGoPrev)
     {
-        previousButton_->setCustomOutline({100, 200, 255, 220});
+        previousButton_->setCustomOutline({ 100, 200, 255, 220 });
         previousButton_->setAnimateOutline(true);
         previousButton_->setOutlineThickness(1);
     }
@@ -231,7 +249,7 @@ void SuperMenuText::updateNavigationButtons()
 
     if (canGoNext)
     {
-        nextButton_->setCustomOutline({100, 200, 255, 220});
+        nextButton_->setCustomOutline({ 100, 200, 255, 220 });
         nextButton_->setAnimateOutline(true);
         nextButton_->setOutlineThickness(1);
     }
@@ -242,7 +260,7 @@ void SuperMenuText::updateNavigationButtons()
     }
 }
 
-UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow& ui, int itemIdx)
+UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow ui, int itemIdx)
 {
     const auto selected = std::ranges::find(activeIndices_, itemIdx);
     assert(selected != activeIndices_.end());
@@ -257,7 +275,10 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow& ui, int itemIdx)
                 if (activeIndices_[i] == lastTappedIdx_)
                 {
                     auto button = std::dynamic_pointer_cast<Button>(selections_->getChild(i));
-                    if (button) button->clearSelectionOverlay();
+                    if (button)
+                    {
+                        button->clearSelectionOverlay();
+                    }
                     break;
                 }
             }
@@ -274,13 +295,16 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow& ui, int itemIdx)
     }
 
     auto button = std::dynamic_pointer_cast<Button>(selections_->getChild(selectionIdx));
-    if (button) button->clearSelectionOverlay();
+    if (button)
+    {
+        button->clearSelectionOverlay();
+    }
     if (!co_await confirmSelection(ui, selectionIdx))
     {
         co_return;
     }
     result_ = itemIdx;
-    setComplete(true);
+    decisions_.publish(result_);
 }
 
 UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
@@ -309,39 +333,17 @@ Widget::PointerResult SuperMenuText::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::Wheel)
     {
-        if (event.wheel.y > 0) flipPage(-1);
-        else if (event.wheel.y < 0) flipPage(1);
+        if (event.wheel.y > 0)
+        {
+            flipPage(-1);
+        }
+        else if (event.wheel.y < 0)
+        {
+            flipPage(1);
+        }
         return PointerResult::Handled;
     }
     return Widget::onPointerEvent(event);
-}
-
-bool SuperMenuText::onConfirm()
-{
-    if (previousButton_->getState() == NodePress)
-    {
-        flipPage(-1);
-        previousButton_->setState(NodeNormal);
-        return true;
-    }
-    if (nextButton_->getState() == NodePress)
-    {
-        flipPage(1);
-        nextButton_->setState(NodeNormal);
-        return true;
-    }
-    if (selections_->getResult() >= 0)
-    {
-        commands_.publish({ UiCommand::Kind::Confirm, activeIndices_.at(selections_->getResult()) });
-    }
-
-    return true;
-}
-
-bool SuperMenuText::onCancel()
-{
-    commands_.publish({ UiCommand::Kind::Cancel });
-    return true;
 }
 
 void SuperMenuText::setActiveItems(const std::vector<int>& itemIndices, bool forceFirstActive)
@@ -349,6 +351,14 @@ void SuperMenuText::setActiveItems(const std::vector<int>& itemIndices, bool for
     activeIndices_ = itemIndices;
     auto visibleItems = buildVisibleMenuItems(items_, extraOpts_, activeIndices_);
     selections_->setStrings(visibleItems.displays, visibleItems.colors, visibleItems.outlines, visibleItems.animates, visibleItems.thicknesses);
+    for (int i = 0; i < selections_->getChildCount(); ++i)
+    {
+        onClick(*selections_->getChild(i), [this, index = activeIndices_.at(i)](UiFlow ui)
+            {
+                return consumeSelectionResult(std::move(ui), index);
+            });
+    }
+
     if (forceFirstActive && !visibleItems.displays.empty())
     {
         selections_->forceActiveChild(0);
@@ -377,53 +387,29 @@ void SuperMenuText::setSelectedItem(int index)
     selections_->forceActiveChild(index % itemsPerPage_);
 }
 
-UiTask<void> SuperMenuText::handleAction(UiFlow& ui, UiCommand action)
-{
-    auto& view = *this;
-    switch (action.kind)
-    {
-    case UiCommand::Kind::Confirm:
-    {
-        co_await view.consumeSelectionResult(ui, action.value);
-        co_return;
-    }
-    case UiCommand::Kind::Cancel:
-    {
-        if (view.extraOpts_.exitable_)
-        {
-            view.completeWithResult(-1);
-        }
-        co_return;
-    }
-    default:
-        break;
-    }
-}
-
 void SuperMenuText::onEvent(EngineEvent& event)
 {
-    auto& view = *this;
-    if (view.inputBox_ && event.type == EVENT_KEY_DOWN && event.key.key == K_BACKSPACE)
+    if (inputBox_ && event.type == EVENT_KEY_DOWN && event.key.key == K_BACKSPACE)
     {
-        view.inputBox_->onEvent(event);
-        view.onTextEdited();
+        inputBox_->onEvent(event);
+        onTextEdited();
     }
     if (event.type == EVENT_KEY_UP)
     {
         if (event.key.key == K_PAGEUP)
         {
-            view.flipPage(-1);
+            flipPage(-1);
         }
         if (event.key.key == K_PAGEDOWN)
         {
-            view.flipPage(1);
+            flipPage(1);
         }
     }
-    int selectionIdx = view.selections_->getActiveChildIndex();
-    if (selectionIdx >= 0 && selectionIdx < view.activeIndices_.size())
+    int selectionIdx = selections_->getActiveChildIndex();
+    if (selectionIdx >= 0 && selectionIdx < activeIndices_.size())
     {
-        int idx = view.activeIndices_[selectionIdx];
-        for (auto& doc : view.drawableDocs_)
+        int idx = activeIndices_[selectionIdx];
+        for (auto& doc : drawableDocs_)
         {
             DrawableItemContext context;
             context.itemIndex = idx;
@@ -432,24 +418,13 @@ void SuperMenuText::onEvent(EngineEvent& event)
     }
     else
     {
-        for (auto& doc : view.drawableDocs_)
+        for (auto& doc : drawableDocs_)
         {
             doc->updateScreenWithContext({ });
         }
     }
 
     return;
-}
-
-UiTask<int> SuperMenuText::run(UiFlow& ui)
-{
-    auto& view = *this;
-    auto presentation = ui.show(view);
-    while (!view.isComplete())
-    {
-        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
-    }
-    co_return view.getResult();
 }
 
 void SuperMenuText::onTextEdited()

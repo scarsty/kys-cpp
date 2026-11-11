@@ -1,5 +1,7 @@
 #pragma once
 #include "Engine.h"
+#include "UiActions.h"
+#include "UiNavigation.h"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -9,12 +11,22 @@
 #define CONNECT(a, b) a##b
 
 // 視覺控制項：只管理繪製、包含關係與同步輸入，不啟動介面流程。
-class Widget
+class Widget : public std::enable_shared_from_this<Widget>
 {
     friend class UiSession;
     friend class UiPresentation;
+    friend class UiActionScope;
+    friend class UiFlow;
 
-public:
+  public:
+    // 在建構控制項時註冊；呈現時由工作階段注入 UiFlow。
+    void onClick(Widget &target, UiAction action);
+    void onHover(Widget &target, UiAction action);
+    void onDismiss(UiAction action);
+    void onOpen(UiAction action);
+    void onShortcut(Keycode key, UiAction action);
+    bool activate(UiAction action);
+
     enum class PointerResult
     {
         Ignored,
@@ -267,6 +279,16 @@ public:
     {
     }
 
+    virtual bool onNavigate(UiNavigation navigation)
+    {
+        return false;
+    }
+
+    virtual UiNavigationKeys navigationKeys() const
+    {
+        return UiNavigationKeys::Arrows;
+    }
+
     virtual void onInputStateTick()
     {
     }
@@ -382,18 +404,33 @@ protected:
     virtual void onToggleFullscreen();
 
 private:
-    static double global_prev_present_ticks_;
-    static double refresh_interval_;
-    // 樹結構、輸入擁有者或已接受的決定改變後，停止目前的同步輸入路徑。
-    static uint64_t input_dispatch_revision_;
-    static unsigned traversal_depth_;
-    static std::vector<std::shared_ptr<Widget>> retired_widgets_;
+  std::shared_ptr<void> action_lifetime_ = std::make_shared<int>();
+  std::shared_ptr<UiActionBinding> click_action_;
+  std::shared_ptr<UiActionBinding> hover_action_;
+  std::shared_ptr<UiActionBinding> dismiss_action_;
+  std::shared_ptr<UiActionBinding> open_action_;
+  std::vector<std::pair<Keycode, std::shared_ptr<UiActionBinding>>> shortcuts_;
+  std::weak_ptr<UiActionScope> action_scope_;
+  bool action_hover_keyboard_{};
+  bool activateBinding(const std::shared_ptr<UiActionBinding> &binding);
+  bool confirmInput();
+  bool cancelInput();
+  std::shared_ptr<UiActionScope> actionScope() const;
+  std::vector<std::shared_ptr<Widget>> retainActionOwner();
+  void updateActionHover(SDL_FPoint point);
 
-    struct Traversal
-    {
-        Traversal();
-        ~Traversal();
-    };
+  static double global_prev_present_ticks_;
+  static double refresh_interval_;
+  // 樹結構、輸入擁有者或已接受的決定改變後，停止目前的同步輸入路徑。
+  static uint64_t input_dispatch_revision_;
+  static unsigned traversal_depth_;
+  static std::vector<std::shared_ptr<Widget>> retired_widgets_;
+
+  struct Traversal
+  {
+      Traversal();
+      ~Traversal();
+  };
 
     std::uint64_t tree_revision_{ };
     void treeChanged();

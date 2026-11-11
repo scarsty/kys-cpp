@@ -142,14 +142,15 @@ public:
     static void syncPersistentStorage()
     {
 #ifdef __EMSCRIPTEN__
+        // clang-format off
         EM_ASM({
-            if (typeof FS != = 'undefined' && FS.syncfs)
-            {
+            if (typeof FS !== 'undefined' && FS.syncfs) {
                 FS.syncfs(false, function(err) {
-                    if (err){ console.error('[kys] IDBFS flush error:', err);
-} });
+                    if (err) console.error('[kys] IDBFS flush error:', err);
+                });
             }
         });
+        // clang-format on
 #endif
     }
 

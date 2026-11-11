@@ -47,16 +47,15 @@ bool loadedAsset(const std::string& group, int id, SDL_Rect frame)
 class BattleOverview : public Widget
 {
 public:
-    struct Command
-    {
-        int side = -1;
-        int comboId = -1;
-    };
-    UiOutput<Command>& commands()
-    {
-        return commands_;
-    }
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+  using Decision = int;
+
+  UiOutput<int> &decisions()
+  {
+      return decisions_;
+  }
+
+  UiTask<void> load(UiFlow ui);
+  UiTask<void> showCombo(UiFlow ui, int side, int comboId);
 
 public:
     explicit BattleOverview(const ChessGameSession& session)
@@ -68,10 +67,15 @@ public:
         for (const auto& unit : analysis_.units) teams_[unit.team].push_back(&unit);
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
         prepareLoads();
+        onOpen([this](UiFlow ui) { return load(std::move(ui)); });
     }
 
     void draw() override
     {
+        if (!isInputOwner())
+        {
+            return;
+        }
         Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
         panel(16, 16, 1248, 52);
         label("戰前總覽", 24, 32, 29, gold, 180);
@@ -133,62 +137,72 @@ public:
             }
             if (combos.size() > Layout::synergiesPerPage)
             {
-                controls_.push_back({ { Layout::team(side).x + 574, Layout::synergyTop, 30, 48 }, { }, [this, side, count = combos.size()]
-                                      {
-                                          synergyPage_[side] = (synergyPage_[side] + 1) % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
-                                          ++revision_;
-                                      } });
+                controls_.push_back({{Layout::team(side).x + 574, Layout::synergyTop, 30, 48},
+                                     {},
+                                     ui::co_invoke([this, side, count = combos.size()](UiFlow ui) -> UiTask<void> {
+                                         synergyPage_[side] =
+                                             (synergyPage_[side] + 1) %
+                                             ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
+                                         ++revision_;
+
+                                         co_return;
+                                     })});
             }
         }
         if (pinned_)
         {
-            controls_.push_back({ { 28, 611, 150, 30 }, { }, [this]
-                                  {
-                                      pinned_.reset();
-                                      ++revision_;
-                                  } });
+            controls_.push_back({{28, 611, 150, 30}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
+                                     pinned_.reset();
+                                     ++revision_;
+
+                                     co_return;
+                                 })});
         }
         if (detailLines_.size() > 3)
         {
-            controls_.push_back({ { 1196, 547, 40, 36 }, { }, [this]
-                                  {
-                                      changeDetailPage(-1);
-                                  } });
-            controls_.push_back({ { 1196, 607, 40, 36 }, { }, [this]
-                                  {
-                                      changeDetailPage(1);
-                                  } });
+            controls_.push_back({{1196, 547, 40, 36}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
+                                     changeDetailPage(-1);
+
+                                     co_return;
+                                 })});
+            controls_.push_back({{1196, 607, 40, 36}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
+                                     changeDetailPage(1);
+
+                                     co_return;
+                                 })});
         }
-        controls_.push_back({ Layout::proceed, { }, [this]
-                              {
-                                  commands_.publish({ });
-                              } });
+        controls_.push_back({Layout::proceed, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
+                                 decisions_.publish(0);
+
+                                 co_return;
+                             })});
     }
     std::uint64_t controlLayoutRevision() const override
     {
         return revision_;
     }
 
-    void onEvent(EngineEvent& event) override
+    bool onNavigate(UiNavigation navigation) override
     {
         if (!ready_)
+            return true;
+        if (navigation.repeated)
+            return true;
+        if (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown)
         {
-            return;
+            changeDetailPage(navigation.step());
+            return true;
         }
-        if (event.type != EVENT_KEY_UP) return;
-        if (event.key.key == SDLK_PAGEUP) changeDetailPage(-1);
-        if (event.key.key == SDLK_PAGEDOWN) changeDetailPage(1);
-        if (event.key.key == K_LEFT || event.key.key == K_RIGHT || event.key.key == K_UP || event.key.key == K_DOWN)
+        if (navigation.dx() || navigation.dy())
         {
-            int side = pinned_ ? pinned_->side : 0;
+            const int side = navigation.dx() ? (navigation.dx() > 0 ? 1 : 0) : pinned_ ? pinned_->side : 0;
             int index = pinned_ && pinned_->kind != Kind::Combo ? pinned_->index : 0;
-            if (event.key.key == K_LEFT) side = 0;
-            if (event.key.key == K_RIGHT) side = 1;
-            if (event.key.key == K_UP) --index;
-            if (event.key.key == K_DOWN) ++index;
-            if (!teams_[side].empty()) pin({Kind::Unit, side, std::clamp(index, 0, static_cast<int>(teams_[side].size()) - 1)});
+            index += navigation.dy();
+            if (!teams_[side].empty())
+                pin({Kind::Unit, side, std::clamp(index, 0, int(teams_[side].size()) - 1)});
+            return true;
         }
-        return;
+        return false;
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override
@@ -215,17 +229,24 @@ public:
         {
             if (target >= 0 && target == pressed_)
             {
-                auto control = controls_[target];
-                if (control.target)
-                {
-                    if (control.target->kind == Kind::Combo)
+                Widget::activate(ui::co_invoke([this, control = controls_[target]](UiFlow ui) -> UiTask<void> {
+                    if (control.target)
                     {
                         const auto target = *control.target;
-                        commands_.publish({ target.side, synergies(target.side).at(target.index).comboId });
+                        if (target.kind == Kind::Combo)
+                        {
+                            co_await showCombo(ui, target.side, synergies(target.side).at(target.index).comboId);
+                        }
+                        else
+                        {
+                            pin(target);
+                        }
                     }
-                    else pin(*control.target);
-                }
-                else control.activate();
+                    else
+                    {
+                        co_await control.activate(ui);
+                    }
+                }));
             }
             pressed_ = -1;
         }
@@ -242,7 +263,10 @@ public:
     {
         if (ready_)
         {
-            commands_.publish({ });
+            Widget::activate(ui::co_invoke([this](UiFlow) -> UiTask<void> {
+                decisions_.publish(0);
+                co_return;
+            }));
         }
         return true;
     }
@@ -267,7 +291,7 @@ private:
     {
         SDL_Rect frame{};
         std::optional<Target> target;
-        std::function<void()> activate;
+        UiAction activate;
     };
     const ChessGameSession& session_;
     ChessPreparedBattleAnalysis analysis_;
@@ -276,7 +300,7 @@ private:
     ScenePreloader::LoadQueue loads_;
     bool ready_{ };
     std::uint64_t revision_{ };
-    UiOutput<Command> commands_;
+    UiOutput<int> decisions_;
     std::vector<Control> controls_;
     int pressed_ = -1;
     std::optional<Target> selected_;
@@ -518,45 +542,36 @@ private:
     }
 };
 
-UiTask<int> BattleOverview::run(UiFlow& ui)
+UiTask<void> BattleOverview::load(UiFlow ui)
 {
-    auto screen = ui.show(*this);
+    co_await ui.nextFrame();
+    while (!loads_.complete())
     {
-        auto block = screen.blockInput();
-        co_await screen.presented();
-        while (!loads_.complete())
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
+        do
         {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
-            do
-            {
-                loads_.advance();
-            } while (!loads_.complete() && std::chrono::steady_clock::now() < deadline);
-            co_await ui.nextFrame();
-        }
-        ready_ = true;
+            loads_.advance();
+        } while (!loads_.complete() && std::chrono::steady_clock::now() < deadline);
         co_await ui.nextFrame();
     }
-    for (;;)
+    ready_ = true;
+}
+
+UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)
+{
+    std::vector<int> roles;
+    for (const auto *unit : teams_[side])
     {
-        const auto command = co_await screen.waitFor(commands_);
-        if (command.side < 0)
-        {
-            co_return 0;
-        }
-        std::vector<int> roles;
-        for (const auto* unit : teams_[command.side])
-        {
-            roles.push_back(unit->roleId);
-        }
-        co_await showChessComboOverview(ui, session_.content(), synergies(command.side), roles,
-                                        command.comboId, command.side == 0 ? "我方羈絆" : "敵方羈絆");
+        roles.push_back(unit->roleId);
     }
+    co_await showChessComboOverview(ui, session_.content(), synergies(side), roles, comboId,
+                                    side == 0 ? "我方羈絆" : "敵方羈絆");
 }
 }
 
 [[nodiscard]] UiTask<void> showChessBattleOverview(UiFlow& ui, const ChessGameSession& session)
 {
     BattleOverview view(session);
-    co_await view.run(ui);
+    co_await ui.run(view);
 }
 }

@@ -1,9 +1,10 @@
 #pragma once
 
 #include "BattleLogViewModel.h"
+#include "UiChoiceList.h"
 #include "UiOutput.h"
-#include "UiScrollState.h"
-#include "Widget.h"
+#include "UiRegion.h"
+#include "UiScreen.h"
 #include <utility>
 
 enum class BattleLogCommand
@@ -13,7 +14,7 @@ enum class BattleLogCommand
     Resume
 };
 
-class BattleLogView final : public Widget
+class BattleLogView final : public UiScreen
 {
 public:
     using Decision = BattleLogCommand;
@@ -40,7 +41,7 @@ public:
 
     bool followingLatest() const
     {
-        return followLatest_;
+        return body_->followingLatest();
     }
 
     void setFollowLatest(bool follow);
@@ -52,13 +53,11 @@ public:
 
     SDL_FPoint scrollOffset() const
     {
-        return scroll_.offset();
+        return body_->offset();
     }
 
     void draw() override;
-    void onEvent(EngineEvent& event) override;
-    PointerResult onPointerEvent(const PointerEvent& event) override;
-    void onPointerInputReset() override;
+    bool onNavigate(UiNavigation navigation) override;
     bool onConfirm() override;
     bool onCancel() override;
 
@@ -71,17 +70,14 @@ private:
     BattleLogViewModel model_;
     BattleLogFilter filter_;
     UiOutput<BattleLogCommand> commands_;
-    UiScrollState scroll_;
+    std::shared_ptr<UiScrollArea> body_;
+    std::vector<std::shared_ptr<UiRegion>> buttons_;
+    std::shared_ptr<UiRegion> popupShield_;
+    std::shared_ptr<UiChoiceList> popupList_;
+    Widget *focusedChild() override;
     std::vector<std::size_t> visible_;
-    bool followLatest_ = true;
     int focused_ = 6;
-    int pressed_ = -1;
     int popup_ = -1;
-    int popupSelection_{ };
-    int popupFirst_{ };
-    std::optional<SDL_FPoint> popupDragStart_;
-    int popupDragFirst_{ };
-    bool popupDragged_{ };
     std::vector<std::pair<int, std::string>> options_;
     std::uint64_t revision_{ };
 
@@ -89,6 +85,5 @@ private:
     void activate(int control);
     void openFilter(int filter);
     void selectFilter(int option);
-    int hit(SDL_FPoint point) const;
     SDL_Rect popupFrame() const;
 };

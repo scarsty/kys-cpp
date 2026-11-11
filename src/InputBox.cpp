@@ -85,6 +85,6 @@ void InputBox::setInputPosition(int x, int y)
 UiTask<int> InputBox::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
+    auto presentation = ui.open(view);
     co_return co_await presentation.waitFor(view.decisions());
 }

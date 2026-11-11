@@ -3,7 +3,6 @@
 #include "DrawableOnCall.h"
 #include "InputBox.h"
 #include "Menu.h"
-#include "UiCommand.h"
 #include "UiFlow.h"
 #include "Widget.h"
 
@@ -46,14 +45,6 @@ public:
     SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage, SuperMenuTextExtraOptions extraOpts);
     virtual ~SuperMenuText() = default;
 
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
-    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
-
-    UiOutput<UiCommand>& commands()
-    {
-        return commands_;
-    }
-
     UiOutput<Decision>& decisions()
     {
         return decisions_;
@@ -61,7 +52,6 @@ public:
 
     void onPresentation() override
     {
-        completed_ = false;
         result_ = -1;
     }
 
@@ -73,21 +63,7 @@ public:
     void completeWithResult(int value)
     {
         result_ = value;
-        setComplete(true);
-    }
-
-    void setComplete(bool complete)
-    {
-        completed_ = complete;
-        if (complete)
-        {
-            decisions_.publish(result_);
-        }
-    }
-
-    bool isComplete() const
-    {
-        return completed_;
+        decisions_.publish(result_);
     }
 
     void onEvent(EngineEvent& event) override;
@@ -99,8 +75,6 @@ public:
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    bool onConfirm() override;
-    bool onCancel() override;
     virtual void setInputPosition(int x, int y);
     void addDrawableOnCall(std::shared_ptr<DrawableOnCall> doc);
     void setMatchFunction(std::function<bool(const std::string&, const std::string&)> match);
@@ -144,7 +118,6 @@ protected:
 
     UiOutput<Decision> decisions_;
     int result_ = -1;
-    bool completed_{ };
 
 private:
     void defaultPage();
@@ -154,10 +127,9 @@ private:
     void updateNavigationButtons();
     void setActiveItems(const std::vector<int>& itemIndices, bool forceFirstActive);
     void applyCurrentPage(bool forceFirstActive);
-    [[nodiscard]] UiTask<void> consumeSelectionResult(UiFlow& ui, int itemIdx);
+    [[nodiscard]] UiTask<void> consumeSelectionResult(UiFlow ui, int itemIdx);
     [[nodiscard]] UiTask<bool> confirmSelection(UiFlow& ui, int selectionIdx);
 
-    UiOutput<UiCommand> commands_;
     std::shared_ptr<InputBox> inputBox_;    // Only present if needed, always added as child if present
     std::shared_ptr<TextBox> titleBox_;
     std::shared_ptr<Button> previousButton_, nextButton_;

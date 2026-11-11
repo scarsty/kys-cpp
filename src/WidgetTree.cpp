@@ -1,3 +1,4 @@
+#include "UiFlow.h"
 #include "Widget.h"
 #include <cassert>
 
@@ -34,6 +35,7 @@ void Widget::treeChanged()
 void Widget::dispatchInput(EngineEvent& event)
 {
     Traversal traversal;
+    action_hover_keyboard_ = true;
     dispatchFocusedInput(event);
 }
 
@@ -476,7 +478,7 @@ bool Widget::notifyPointerActivationPath(Widget* target)
     const auto dispatchRevision = input_dispatch_revision_;
     for (auto* control : path)
     {
-        if (control->onConfirm() || dispatchRevision != input_dispatch_revision_)
+        if (control->confirmInput() || dispatchRevision != input_dispatch_revision_)
         {
             return true;
         }
@@ -534,11 +536,18 @@ void Widget::clearPointerHoverSelfChilds()
 void Widget::dispatchPointerEvent(PointerEvent event)
 {
     Traversal traversal;
+    if (event.phase == PointerPhase::Motion || event.phase == PointerPhase::ButtonDown)
+    {
+        action_hover_keyboard_ = false;
+    }
     const PointerIdentity identity{ event.source, event.pointerId, event.button };
     if (event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT
         && event.phase == PointerPhase::ButtonUp)
     {
-        onContextMenu();
+        if (!activateBinding(dismiss_action_))
+        {
+            onContextMenu();
+        }
         return;
     }
 
@@ -569,7 +578,7 @@ void Widget::dispatchPointerEvent(PointerEvent event)
             if (action == PointerActivationAction::Activate)
             {
                 pointer_activation_owner_ = nullptr;
-                activationOwner->onConfirm();
+                activationOwner->confirmInput();
                 return;
             }
             if (action == PointerActivationAction::Cancel)
@@ -750,6 +759,25 @@ bool Widget::dispatchFocusedInput(EngineEvent& event)
         return true;
     }
     checkSelfState(event);
+    if (const auto navigation = uiNavigation(event, navigationKeys()))
+    {
+        if (handled || onNavigate(*navigation))
+        {
+            return true;
+        }
+    }
+    if (dispatchRevision != input_dispatch_revision_)
+    {
+        return true;
+    }
+    if (!handled && event.type == EVENT_KEY_UP)
+    {
+        for (const auto &[key, binding] : shortcuts_)
+        {
+            if (event.key.key == key && activateBinding(binding))
+                return true;
+        }
+    }
     onEvent(event);
     if (dispatchRevision != input_dispatch_revision_)
     {
@@ -759,15 +787,15 @@ bool Widget::dispatchFocusedInput(EngineEvent& event)
     {
         if (isPressOK(event))
         {
-            handled = onConfirm();
+            handled = confirmInput();
         }
         else if (isPressCancel(event))
         {
-            handled = onCancel();
+            handled = cancelInput();
         }
         else if (isPressContextMenu(event))
         {
-            handled = onContextMenu();
+            handled = (!action_scope_.expired() && activateBinding(dismiss_action_)) || onContextMenu();
         }
     }
     return handled;
@@ -881,4 +909,129 @@ void Widget::checkSelfState(EngineEvent& e)
             state_ = NodePress;
         }
     }
+}
+
+void Widget::onClick(Widget &target, UiAction action)
+{
+    target.click_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+}
+
+void Widget::onHover(Widget &target, UiAction action)
+{
+    target.hover_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+}
+
+void Widget::onDismiss(UiAction action)
+{
+    dismiss_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+}
+
+void Widget::onOpen(UiAction action)
+{
+    open_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+}
+
+void Widget::onShortcut(Keycode key, UiAction action)
+{
+    auto binding = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+    for (auto &[registeredKey, registeredBinding] : shortcuts_)
+    {
+        if (registeredKey == key)
+        {
+            registeredBinding = std::move(binding);
+            return;
+        }
+    }
+    shortcuts_.emplace_back(key, std::move(binding));
+}
+
+std::shared_ptr<UiActionScope> Widget::actionScope() const
+{
+    for (auto *view = this; view; view = view->parent_)
+    {
+        if (auto scope = view->action_scope_.lock())
+        {
+            return scope;
+        }
+    }
+    return {};
+}
+
+std::vector<std::shared_ptr<Widget>> Widget::retainActionOwner()
+{
+    std::vector<std::shared_ptr<Widget>> owners;
+    for (auto *view = this; view; view = view->parent_)
+    {
+        if (auto owner = view->weak_from_this().lock())
+        {
+            owners.push_back(std::move(owner));
+        }
+    }
+    return owners;
+}
+
+bool Widget::activateBinding(const std::shared_ptr<UiActionBinding> &binding)
+{
+    if (!binding || binding->lifetime.expired())
+    {
+        return false;
+    }
+    auto scope = actionScope();
+    // 擁有者已離開此畫面時，舊控制項的註冊不再有效。
+    return scope && scope == binding->owner->actionScope() && scope->accept(binding);
+}
+
+bool Widget::activate(UiAction action)
+{
+    return activateBinding(std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action)));
+}
+
+bool Widget::confirmInput()
+{
+    if (click_action_ && !click_action_->lifetime.expired())
+    {
+        return activateBinding(click_action_);
+    }
+    return onConfirm();
+}
+
+bool Widget::cancelInput()
+{
+    return (!action_scope_.expired() && activateBinding(dismiss_action_)) || onCancel();
+}
+
+void Widget::updateActionHover(SDL_FPoint point)
+{
+    auto scope = actionScope();
+    if (!scope)
+    {
+        return;
+    }
+    auto *target = this;
+    if (action_hover_keyboard_)
+    {
+        while (auto *child = target->focusedChild())
+        {
+            if (!child->visible_)
+            {
+                break;
+            }
+            target = child;
+        }
+    }
+    else
+    {
+        target = findPointerTarget(point);
+    }
+    std::shared_ptr<UiActionBinding> binding;
+    for (; target; target = target->parent_)
+    {
+        if (target->hover_action_ && !target->hover_action_->lifetime.expired() &&
+            target->hover_action_->owner->actionScope() == scope)
+        {
+            binding = target->hover_action_;
+            break;
+        }
+    }
+    scope->hover(std::move(binding));
 }

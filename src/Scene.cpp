@@ -32,7 +32,7 @@ private:
 UiTask<void> fadeScene(UiFlow& ui, Scene& scene, const bool& completed, bool darkening)
 {
     SceneFade fade(ui, scene);
-    auto screen = ui.showWithoutInput(fade);
+    auto screen = ui.openWithoutInput(fade);
     for (int frame = 0; frame <= 10 && !completed; ++frame)
     {
         fade.alpha = static_cast<uint8_t>((darkening ? frame : 10 - frame) * 25);

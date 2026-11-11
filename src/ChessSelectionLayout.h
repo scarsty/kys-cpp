@@ -23,10 +23,4 @@ inline int chessSelectionPageSize(ChessSelectionLayout layout)
     return 6;
 }
 
-inline int nextChessSelectionFocus(int current, int controlCount, bool reverse = false)
-{
-    if (controlCount == 0) return 0;
-    return (current + (reverse ? controlCount - 1 : 1)) % controlCount;
-}
-
 } // namespace KysChess

@@ -1,18 +1,13 @@
 #include "ChangelogView.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
-#include "UiScrollBar.h"
+#include "UiFlow.h"
 
 namespace
 {
 constexpr SDL_Rect panelFrame{ 96, 28, 1088, 664 };
 constexpr SDL_Rect bodyFrame{ 120, 100, 1020, 508 };
 constexpr SDL_Rect backFrame{ 936, 624, 224, 44 };
-bool contains(SDL_Rect frame, SDL_FPoint point)
-{
-    return point.x >= frame.x && point.x < frame.x + frame.w
-        && point.y >= frame.y && point.y < frame.y + frame.h;
-}
 }    //namespace
 
 ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
@@ -39,7 +34,14 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
     {
         append(line);
     }
-    scroll_.layout(bodyFrame, { float(bodyFrame.w), float(y + 16) });
+    body_ = addChild<UiScrollArea>();
+    body_->layout(bodyFrame, {float(bodyFrame.w), float(y + 16)});
+    back_ = addChild<UiRegion>();
+    back_->setFrame(backFrame);
+    onClick(*back_, ui::co_invoke([this](UiFlow) -> UiTask<void> {
+        decisions_.publish(0);
+        co_return;
+    }));
 }
 
 void ChangelogView::draw()
@@ -52,7 +54,7 @@ void ChangelogView::draw()
     renderer->pushClip(bodyFrame);
     for (const auto& row : rows_)
     {
-        const int y = bodyFrame.y + row.y - int(scroll_.offset().y);
+        const int y = bodyFrame.y + row.y - int(body_->offset().y);
         if (y + row.size < bodyFrame.y)
         {
             continue;
@@ -65,79 +67,7 @@ void ChangelogView::draw()
                                   row.heading ? gold : ink);
     }
     renderer->popClip();
-    drawUiScrollbars(scroll_);
-    const bool hovered = contains(backFrame, PointerInput::instance().logicalPointerUiPosition());
-    controlSurface(backFrame, { .hovered = hovered || backPressed_, .focused = true });
+    body_->drawScrollbars();
+    controlSurface(backFrame, {.hovered = back_->mouseIn() || back_->getState() == NodePress, .focused = true});
     controlLabel(backFrame, "返回", 18, ink, Icon::Left);
-}
-
-void ChangelogView::onEvent(EngineEvent& event)
-{
-    if (event.type != EVENT_KEY_DOWN)
-    {
-        return;
-    }
-    if (event.key.key == K_DOWN)
-    {
-        scroll_.scrollBy({ 0, 30 });
-    }
-    if (event.key.key == K_UP)
-    {
-        scroll_.scrollBy({ 0, -30 });
-    }
-    if (event.key.key == SDLK_PAGEDOWN)
-    {
-        scroll_.scrollBy({ 0, float(bodyFrame.h - 30) });
-    }
-    if (event.key.key == SDLK_PAGEUP)
-    {
-        scroll_.scrollBy({ 0, float(30 - bodyFrame.h) });
-    }
-}
-
-Widget::PointerResult ChangelogView::onPointerEvent(const PointerEvent& event)
-{
-    if (event.phase == PointerPhase::Cancel)
-    {
-        onPointerInputReset();
-        return PointerResult::Handled;
-    }
-    if (event.phase == PointerPhase::Wheel)
-    {
-        scroll_.scrollBy({ 0, -event.wheel.y * 36 });
-        return PointerResult::Handled;
-    }
-    if (event.button != SDL_BUTTON_LEFT && event.phase != PointerPhase::Motion)
-    {
-        return PointerResult::Handled;
-    }
-    if (event.phase == PointerPhase::ButtonDown)
-    {
-        backPressed_ = contains(backFrame, event.uiPosition);
-        if (!scroll_.beginScrollbarDrag(event.uiPosition) && scroll_.contains(event.uiPosition))
-        {
-            scroll_.beginDrag(event.uiPosition);
-        }
-        return PointerResult::Captured;
-    }
-    if (event.phase == PointerPhase::Motion)
-    {
-        scroll_.drag(event.uiPosition);
-    }
-    if (event.phase == PointerPhase::ButtonUp)
-    {
-        const bool close = backPressed_ && contains(backFrame, event.uiPosition);
-        onPointerInputReset();
-        if (close)
-        {
-            decisions_.publish(0);
-        }
-    }
-    return PointerResult::Handled;
-}
-
-void ChangelogView::onPointerInputReset()
-{
-    backPressed_ = false;
-    scroll_.cancelDrag();
 }

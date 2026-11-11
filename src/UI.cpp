@@ -1,8 +1,8 @@
-﻿#include "UiFlow.h"
-#include "UI.h"
+﻿#include "UI.h"
 #include "GameUtil.h"
 #include "Head.h"
 #include "Save.h"
+#include "UiFlow.h"
 #include <algorithm>
 #include <array>
 
@@ -45,6 +45,43 @@ UI::UI()
     //addChild(heads_);
     setIsDark(1);
     result_ = -1;    //非负：物品id，负数：其他情况，再定
+    int page{ };
+    for (const auto& button : { button_status_, button_item_, button_system_ })
+    {
+        onClick(*button, ui::co_invoke([this, page = page++](UiFlow) -> UiTask<void>
+                             {
+                                 selectPage(page);
+                                 co_return;
+                             }));
+    }
+    for (int i = 0; i < heads_ptrs_.size(); ++i)
+    {
+        onClick(*heads_ptrs_[i], ui::co_invoke([this, i](UiFlow) -> UiTask<void>
+                                     {
+                                         current_head_ = i;
+                                         refreshHeads();
+                                         co_return;
+                                     }));
+    }
+    for (int i = 0; i < ui_item_->item_buttons_.size(); ++i)
+    {
+        onClick(*ui_item_->item_buttons_[i], [this, i](UiFlow ui)
+            {
+                return useItem(std::move(ui), i);
+            });
+    }
+    for (int i = 0; i < ui_system_->title_->getChildCount(); ++i)
+    {
+        onClick(*ui_system_->title_->getChild(i), [this, i](UiFlow ui)
+            {
+                return systemAction(std::move(ui), i);
+            });
+    }
+    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            completeWithResult(-1);
+            co_return;
+        }));
 }
 
 UI::~UI()
@@ -58,7 +95,6 @@ void UI::draw()
 
 void UI::onPresentation()
 {
-    completed_ = false;
     result_ = -1;
     active_child_ = ui_index_;
     refreshHeads();
@@ -99,7 +135,9 @@ void UI::refreshHeads()
             if (auto* item = ui_item_->getCurrentItem())
             {
                 if (role->Equip0 == item->ID || role->Equip1 == item->ID || role->PracticeItem == item->ID)
+                {
                     head->setText("使用中");
+                }
                 if (role->canUseItem(item))
                 {
                     head->setState(NodePass);
@@ -176,78 +214,27 @@ void UI::backRun()
     }
 }
 
-bool UI::onConfirm()
+UiTask<void> UI::useItem(UiFlow ui, int index)
 {
-    for (const auto& button : { button_status_, button_item_, button_system_ })
+    auto* item = ui_item_->getAvailableItem(index + ui_item_->leftup_index_);
+    if (!item)
     {
-        if (button->getState() == NodePress)
-        {
-            selectPage(button->getTag());
-            return true;
-        }
+        co_return;
     }
-    if (heads_->getResult() >= 0)
+    const int id = item->ID;
+    const int type = item->ItemType;
+    co_await ui_item_->useItem(std::move(ui), id);
+    if (type == 0)
     {
-        current_head_ = heads_->getResult();
-        heads_->setResult(-1);
-        refreshHeads();
-        return true;
+        completeWithResult(id);
     }
-    if (current_button_ == 1 && ui_item_->getCurrentItem())
-    {
-        return commands_.publish({ Command::Page::Item, { UiCommand::Kind::Confirm, ui_item_->getCurrentItem()->ID } }) == UiPublishResult::Accepted;
-    }
-    if (current_button_ == 0 && ui_status_->getMenu()->getResult() >= 0)
-    {
-        const int choice = ui_status_->getMenu()->getResult();
-        ui_status_->getMenu()->setResult(-1);
-        return commands_.publish({ Command::Page::Status, { UiCommand::Kind::Confirm, choice } }) == UiPublishResult::Accepted;
-    }
-    if (current_button_ == 2 && ui_system_->title_->getResult() >= 0)
-    {
-        const int choice = ui_system_->title_->getResult();
-        ui_system_->title_->setResult(-1);
-        return commands_.publish({ Command::Page::System, { UiCommand::Kind::Confirm, choice } }) == UiPublishResult::Accepted;
-    }
-    return false;
 }
 
-UiTask<int> UI::run(UiFlow& ui)
+UiTask<void> UI::systemAction(UiFlow ui, int index)
 {
-    auto& view = *this;
-    auto presentation = ui.show(view);
-    while (!view.isComplete())
+    co_await ui_system_->selectAction(std::move(ui), index);
+    if (ui_system_->getResult() == 0)
     {
-        const auto action = co_await presentation.waitFor(view.commands());
-        if (action.command.kind == UiCommand::Kind::Cancel)
-        {
-            co_return -1;
-        }
-        if (action.page == Command::Page::Item)
-        {
-            co_await view.ui_item_->handleAction(ui, action.command);
-            const auto* item = view.ui_item_->getCurrentItem();
-            if (item && item->ItemType == 0)
-            {
-                view.completeWithResult(view.ui_item_->getResult());
-            }
-        }
-        else if (action.page == Command::Page::Status)
-        {
-            co_await view.ui_status_->handleAction(ui, action.command);
-        }
-        else if (action.page == Command::Page::System)
-        {
-            co_await view.ui_system_->handleAction(ui, action.command);
-            if (view.ui_system_->getResult() == 0)
-            {
-                view.setComplete(true);
-            }
-        }
-        else
-        {
-            assert(false && "Unhandled UI action");
-        }
+        completeWithResult(-1);
     }
-    co_return view.getResult();
 }

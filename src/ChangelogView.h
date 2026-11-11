@@ -1,8 +1,9 @@
 #pragma once
 
 #include "UiOutput.h"
-#include "UiScrollState.h"
-#include "Widget.h"
+#include "UiRegion.h"
+#include "UiScreen.h"
+#include "UiScrollArea.h"
 #include <string>
 #include <vector>
 
@@ -21,7 +22,7 @@ struct ChangelogData
     std::vector<ChangelogLine> lines;
 };
 
-class ChangelogView final : public Widget
+class ChangelogView final : public UiScreen
 {
 public:
     using Decision = int;
@@ -33,9 +34,10 @@ public:
     }
 
     void draw() override;
-    void onEvent(EngineEvent& event) override;
-    PointerResult onPointerEvent(const PointerEvent& event) override;
-    void onPointerInputReset() override;
+    bool onNavigate(UiNavigation navigation) override
+    {
+        return body_->onNavigate(navigation);
+    }
 
     bool onConfirm() override
     {
@@ -61,7 +63,7 @@ private:
 
     ChangelogData data_;
     std::vector<Row> rows_;
-    UiScrollState scroll_;
+    std::shared_ptr<UiScrollArea> body_;
+    std::shared_ptr<UiRegion> back_;
     UiOutput<Decision> decisions_;
-    bool backPressed_{ };
 };

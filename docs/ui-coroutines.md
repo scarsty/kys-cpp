@@ -1,67 +1,103 @@
 # UI 協程
 
-`Application::run()` 建立 `UiSession` 與 `UiFlow`，只在應用程式入口呼叫一次 `session.run(...)`。Asio continuation、SDL 輸入、繪製與呈現都在同一個主執行緒執行。畫面持續繪製，沒有 `requestFrame()`。
+應用程式只建立一個 `UiSession`，在入口呼叫 `session.run(...)`。SDL、Asio continuation、呈現與所有 UI 工作都使用同一個主執行緒。繪製持續進行，沒有 `requestFrame()`。
 
-`UiTask<T>` 是 `asio::awaitable<T>` 的別名。呼叫協程會建立尚未執行的 task，由 `co_await` 或入口的 `co_spawn` 開始執行；區域變數會跨越等待保留，結果與例外傳回等待者。`UiTask<void>` 已有 `co_await` 時，函數結尾不需要再寫 `co_return;`。提前結束仍使用 `co_return;`；完全沒有其他協程關鍵字的函數也需要它，才能成為協程。泛型指令轉接器同樣保留明確的 `co_return;`，因為純同步指令會在樣板實體化時捨棄所有 `co_await` 分支。
+## 一般畫面
 
-## 視覺與流程
+呼叫端持有畫面，等待 `co_await ui.run(view)`。框架負責掛載、輸入就緒、執行操作、取消與等待所有子工作，最後才解除呈現。畫面不需要自己建立 presentation，也不需要等待命令的迴圈或忙碌旗標。`ui.choose(view)` 是同一個操作的選擇用途名稱。
 
-- `Widget` 管理視覺子項、版面、同步輸入與局部控制項狀態。它不擁有協程、事件佇列或流程結果，也沒有通用 `run()`。
-- `UiSession` 管理平台事件、單一執行器、呈現順序、輸入擁有者、文字輸入與系統提示。
-- `UiFlow` 是明確傳入的流程上下文；它使用同一個 session，並保留遊戲與地點的導航範圍。
-- 控制器協程管理畫面生命週期、等待選擇、執行遊戲操作及組合子流程。部分具體控制器保留為畫面類別的 `run(UiFlow&)`；它們不啟動事件迴圈。
-
-視覺子項只能有一個父項。`show(view)` 在區域 handle 存活期間呈現畫面並取得模態輸入；`showWithoutInput(view)` 只呈現，不接管輸入。兩者立即回傳可移動的 RAII `UiPresentation`，不等待使用者操作。介面只接受 view 參考；呼叫端持有畫面，且畫面必須比 handle 及使用它的協程活得久。堆疊畫面先宣告，再宣告呈現 handle；既有 `shared_ptr` 擁有者以 `*view` 傳入。
-
-`screen.waitFor(output)` 等待該畫面的一個具型別輸出，取得結果後畫面仍保留。`choose(view)` 是建立 `show(view)`、等待一次 `view.decisions()`，再離開呈現作用域的便利函數。位置、角色等資料在呼叫前以一般同步程式碼設定。應用程式入口使用 `UiTask<void>`；子流程仍可回傳具型別的結果。`session.run(application)` 搭配內建系統請求流程，底層 `run(application, system)` 直接組合兩個 task。任一流程結束便取消另一個，兩者完成清理後才返回；預期的取消不掩蓋真正的例外。只有應用程式入口建立 `UiSession`；一般畫面使用傳入的 `UiFlow`，不直接存取 `UiLoop`。
+建構控制項時即可註冊操作；不用另外 `bind()`，也不需要在建構子傳入 `UiFlow`。工作開始時，框架把上下文以值傳給工廠。所有操作工廠回傳 `UiTask<void>`。
 
 ```cpp
-UiTask<int> pickPiece(UiFlow& ui, PiecePicker& view)
+class InventoryScreen : public UiScreen
 {
-    co_return co_await ui.choose(view);
-}
-
-UiTask<void> prepare(UiFlow& ui, ChessGameSession& game)
-{
-    ChessPreparationScreen view(game);
-    view.prepare();
-    auto screen = ui.show(view);
-    for (;;)
+public:
+    InventoryScreen()
     {
-        const auto command = co_await screen.waitFor(view.commands());
-        if (std::holds_alternative<PreparationClose>(command)) co_return;
-        co_await applyPreparationCommand(ui, game, view, command);
-        view.refresh();
+        onClick(useButton_, [this](UiFlow ui)
+        {
+            return useSelectedItem(std::move(ui));
+        });
     }
-}
+
+private:
+    UiTask<void> useSelectedItem(UiFlow ui)
+    {
+        ItemDialog dialog(selectedItemId_);
+        const auto result = co_await ui.run(dialog);
+        apply(result);
+    }
+};
 ```
 
-這裡的 `applyPreparationCommand` 代表具體控制器操作；實作可參考 `ChessGuiSessionAdapter::showContextMenu`。命令持有值與穩定 ID，不攜帶來源控制項指標。控制器不搜尋視覺子樹的完成旗標。
+此範例省略視覺子項的建立與具體業務資料；實際操作可參考 `UIItem::useItem`、`ChessSelectionScreen::showCombo` 及 `BattleStatsView::selectAction`。畫面以自己的 `UiOutput<Decision>` 完成結果，選擇、關閉、計時完成都能使用同一個具型別出口。發出結果只是請求結束，不會在目前 handler 裡等待自己。
 
-## 流程組合
+## 必要操作
 
-業務流程直接呼叫並等待子協程，不把下一步存入選單或畫面的函數欄位。`ChessSelection` 持有掛載中的選擇畫面；`choose()` 只處理搜尋、檢視及返回選擇，禁棋擁有者自行等待放棄確認及提交操作。拒絕確認後可再次等待同一個 picker，原畫面與閱讀位置仍保留。離線陣形同樣回傳 `ChessAction`，交由棋局控制器提交，再更新畫面。
+| 操作 | 責任 |
+| --- | --- |
+| `ui.run(view)` | 管理一次完整畫面生命週期並回傳 `Decision` |
+| `onClick(target, factory)` | 滑鼠／觸控點擊、鍵盤確認、控制器確認的前景操作 |
+| `onDismiss(factory)` | 根畫面的取消／關閉操作 |
+| `onHover(target, factory)` | 獨立的預覽工作，不佔用前景輸入閘門 |
+| `onOpen(factory)` | 初始工作；完成後才接受前景操作 |
+| `onShortcut(key, factory)` | 在放開快捷鍵時啟動相同範圍的操作 |
+| `ui.launch(task)` | 明確啟動屬於目前畫面的並行工作 |
 
-同步載入使用 `auto loading = co_await ScenePreloader::showLoading(ui, message)`，接著直接執行資料操作；區域物件離開作用域便關閉提示。逐批資源載入仍以 `LoadQueue` 的同步進度提供器推進，每一批之間讓出執行器。傳統戰鬥的行動協程依序套用數據、提交網路行動、等待動畫，動畫資料保留在協程的區域變數。
+前景工廠在輸入路徑完全返回後才呼叫，連普通 lambda 的同步部分也不會在分派中執行。接受操作時立即關閉閘門，直到整個 task（包含巢狀對話框及其他等待）完成才重新取得輸入。畫面不需要回報 `isBusy()`。子對話框有自己的操作範圍，因此父畫面忙碌時子畫面仍可操作。 結果完成不受輸入就緒狀態限制；並行工作即使被模態視窗覆蓋，也能結束自己的畫面。
 
-保留的 `std::function` 用於同步繪圖、局部控制項操作、唯讀資料提供器、載入批次及執行器／平台橋接。這些函數不接收後續業務流程；控制項只更新局部狀態或發布具型別的命令。`UiSession::Driver` 只保留同步平台操作。系統請求協程直接等待具名的退出提示協程，不透過流程 callback 注入。
+`onHover` 在進入目標時開始，離開、改變目標、控制項移除、模態覆蓋或失焦時取消。每幀重新命中，因此滑鼠靜止時版面變動也會更新目標；鍵盤模式改用焦點路徑。舊預覽完成清理後才開始新預覽。一般懸停顏色仍是同步視覺狀態。整備的提示延遲、浮窗跨越間隙、釘選及長按由 `trackPreview` 保留，計時狀態不在 draw 中推進。
 
-## 輸入與等待
+初始化若還要持續模擬，可在 `onOpen` 中先等待初始化，再 `ui.launch(simulate(ui))`；不要用任意一次 suspension 推斷輸入已就緒。並行工作都屬於目前畫面，關閉會取消並等待；例外回傳 `ui.run` 的等待者，沒有 detached task。
 
-控制項以 `UiOutput<T>::publish(value)` 同步提交資料。綁定接受第一個值後立刻關閉輸入閘門，continuation 一律 post 回執行器，不能在指標或鍵盤 callback 中重入控制器。未綁定及忙碌期間的輸出會被忽略，沒有稍後重播的佇列。
+## Lambda 與生命週期
 
-每次 `screen.waitFor(output)` 都在新模型完成 layout、呈現一幀並跨過平台輸入取得邊界後重新開放。舊時間戳、仍按住的啟動按鍵與舊觸控不能啟動下一個操作。呈現一律繪製，`show` 與 `showWithoutInput` 分別使用 `UiInputOwnership::Modal` 與 `None`。一般流程使用 `UiPriority::Content`；系統服務在建立流程時指定 `System`，該流程的子對話框及無輸入裝飾自動繼承優先權。系統呈現永遠高於之後新增的一般內容；忙碌、被覆蓋與失焦的畫面不取得控制項重複輸入。
+普通 lambda 回傳具名協程的 task，不是協程，不會產生額外的閉包保留協程框架。捕捉式協程 lambda 使用明確的 `ui::co_invoke`：
 
-鍵盤、控制器持續輸入與文字輸入使用同一條 `focusedChild()` 路徑；焦點可與保留的視覺選取分開。頁面快捷鍵直接呼叫同步導航操作，不切換通用事件開關。Confirm／Cancel 沿焦點路徑或指標目標向上傳遞，已處理的啟動不再交給祖先；取消自動戰鬥也使用一般 Cancel 處理。視覺樹修改立即可見；移除的子項保留到最外層同步 callback 返回後才銷毀。遍歷使用子項快照，樹或輸入擁有權改變後停止舊路徑。
+```cpp
+onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+{
+    ConfirmDialog dialog;
+    if (co_await ui.run(dialog) == 0) apply();
+}));
 
-`nextFrame()` 等待下一幀完成呈現；`delay()` 等待計時器。它們不讀取或清空 SDL 事件；等待畫面輸出時也不需要靠它們維持繪製。需要多幀的動畫由自己的迴圈等待 `nextFrame()`，臨時的數字及淡入淡出由動畫持有的視覺物件繪製，計時介面不接受繪圖 callback。載入流程先持有 `screen.blockInput()`，等待首次呈現，逐批工作並等待下一幀，最後將就緒狀態呈現一幀才開放操作。
+// 直接產生一次有閉包擁有權的工作：
+ui.launch(ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+{
+    for (;;) { updatePreview(); co_await ui.nextFrame(); }
+}, ui));
+```
 
-`BattleInbox<T>` 在目前畫面的命令與模擬節拍之間提供單一等待點。同步戰鬥核心由控制器推進；日誌開啟時仍可更新，暫停時保留 Resume／Close，結束後可繼續閱讀。原生日誌與更新日誌共用捲動狀態與可拖曳的捲軸。
+單參數形式建立可重複呼叫的工廠；帶引數形式建立一次 task。每次執行都先把閉包與值引數放入協程框架，再呼叫閉包，保留到工作結束。它不會延長捕捉到的任意參考或裸指標之生命週期。C++ callable 型別不能一般性判斷 lambda 是否是協程，這是明確的撰寫規則。
 
-## 取消與外部操作
+框架在接受操作時保留註冊擁有者與視覺祖先。根畫面由等待 `ui.run` 的呼叫端保留；子控制項使用既有內部 shared ownership。移除控制項不會銷毀尚在執行的擁有者，新的操作也不再連到已離開畫面的註冊。`ui.launch` 繼承目前操作的擁有者保留。跨越等待後可能失效的子控制項／遊戲資料仍應使用穩定 ID 或值快照。
 
-`auto gameUi = ui.gameFlow(context)` 建立具明確身分的遊戲取消範圍，`co_await gameUi.runGame(world.run(gameUi))` 直接等待遊戲協程。返回開頭取消該範圍並等待解構完成，再回傳 `GameExit::ReturnToTitle`；關閉應用程式則取消到入口。一般選單的返回以選擇值表示。`LocationScope` 在進入及離開地點時更新並還原目前地點。
+動態建立的控制項應連同資料、樣式及 task 工廠一起重建。自繪棋盤／卡片仍自行辨識手勢，完成後呼叫 `Widget::activate(factory)`，使用相同的前景閘門及保留規則。
 
-原生 Lua 由 `UiLua` 保留每次呼叫的 Lua 執行緒。非同步指令 yield，所屬控制器等待後恢復腳本；取消時釋放 registry 與執行緒。Lua yield 使用 longjmp，呼叫前必須結束持有 C++ 區域物件的作用域。網路握手、傳送與接收使用同一個主執行器的 Asio awaitable，取消直接傳入 I/O。外部檔案對話框 callback 只更新自己持有的結果資料，不保留 view 或協程框架指標。
+## 共用互動
 
-`UiLoopUnitTests.cpp` 驗證執行順序、計時、取消、例外與 Lua 組合；`UiSessionUnitTests.cpp` 使用記憶體驅動器驗證模態、系統優先權、已排程結果取消、忙碌拒絕、戰鬥暫停、樹修改生命週期及捲軸，不依賴即時設定或遊戲資產。
+一般畫面繼承 `UiScreen`，其原始裝置輸入方法為 final；輸入由子控制項處理。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
+
+`UiScrollArea` 持有捲動狀態、滾輪、內容拖曳、滑桿、鍵盤捲動及取消。畫面提供 `layout(viewport, contentSize)`，使用 `offset()` 繪製內容，再呼叫 `drawScrollbars()`。`setFollowLatest` 用於即時日誌；使用者捲動會停止追蹤，內容增長則保留閱讀位置。`UiChoiceList` 加上等高選項、鍵盤選取及拖曳後不提交的規則。兩個日誌檢視都使用這些控制項。
+
+裝置按鍵在共用邊界轉為 `UiNavigation`；畫面以 `onNavigate` 處理方向、分頁或焦點的意圖，不再自行對照 SDL 鍵盤與控制器事件。`nextUiFocus` 與 `spatialUiFocus` 共用焦點移動及停用目標的略過規則。子控制項消耗導航後，祖先不會再次處理。
+
+自繪棋子以 `UiPressGesture` 共用按下／放開配對、穩定目標、雙擊、觸控長按及取消。畫面只提供目標與操作；棋子身分或上陣狀態改變後，不會把舊手勢套用到替代目標。特殊裝備浮窗及場景手勢仍在 `Widget` 擴充點處理，因此同步分派的 revision guard 仍保留。
+
+## 時間與持續流程
+
+`UiTask<T>` 是 `asio::awaitable<T>`。呼叫協程只建立 task，`co_await` 才開始執行。具型別結果及例外回到等待者。`UiTask<void>` 已有 `co_await` 時，結尾不必加 `co_return;`；提前返回，或純同步但必須成為協程的函數仍需要它。
+
+`nextFrame()` 等待下一幀呈現；`delay()` 等待計時器。它們不泵送事件，也不表示畫面可以接受另一個操作。一般等待畫面結果不需要自己的逐幀迴圈。
+
+有實際模擬／載入序列的控制器仍可使用低階 `ui.open(view)` 與 `openWithoutInput(view)`。它們立即註冊呈現，回傳 RAII `UiPresentation`；`screen.waitFor(output)` 等待一次值，`blockInput()` 暫時阻擋輸入，`presented()` 等待首次呈現。這些 handle 的析構只有同步解除呈現；操作工廠與 `launch` 必須在 `ui.run` 管理的範圍中使用。
+
+即時戰鬥日誌使用 `ui.run`；日誌範圍內的背景工作更新戰鬥及內容，關閉、暫停或繼續決定會先取消並等待該工作。戰鬥及地圖的持續控制器保留自己的時間順序，`BattleInbox<T>` 仲裁模擬節拍及操作。戰鬥日誌開啟後仍可更新，暫停時保留 Resume／Close，戰鬥結束後仍可閱讀。捲動、滑桿、鏡頭、文字輸入及觸控縮放保留同步辨識，不強行轉成 click。
+
+## 取消與驗證
+
+畫面結果、失敗或父流程取消都先關閉輸入，再取消及等待前景、預覽與並行工作，最後解除呈現。非同步清理發生在 `ui.run` 裡，不依賴 destructor 暫停。子工作的實際失敗不當成正常關閉。
+
+`gameFlow(context)` 及 `runGame(workflow)` 保留遊戲導航範圍。返回開頭取消該範圍並等待清理；應用程式關閉取消到入口。系統提示透過同一個執行器、較高呈現優先權及受監督的系統協程運行。
+
+`UiSessionUnitTests.cpp` 使用記憶體驅動器檢查延後執行、忙碌閘門、巢狀對話框、移除擁有者、懸停重定向、失敗與非同步取消清理；不依賴遊戲資產或即時設定。

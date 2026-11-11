@@ -75,27 +75,6 @@ void BattleActionMenu::setRole(Role* r)
     }    //设置为未计算过ai的行动
 }
 
-void BattleActionMenu::onEvent(EngineEvent& e)
-{
-    if (battle_scene_ == nullptr)
-    {
-        return;
-    }
-    //如果是ai，计算行动，不再进入其他循环
-    if (role_->isAuto())
-    {
-        int act = autoSelect(role_);
-        setResult(act);
-        setAllChildState(NodeNormal);
-        childs_[act]->setState(NodePress);
-        setComplete(true);
-        setVisible(false);    //AI不画菜单了，太乱
-        return;
-    }
-    Menu::onEvent(e);
-    return;
-}
-
 //"0移動", "1武學", "2用毒", "3解毒", "4醫療", "5暗器", "6藥品", "7等待", "8狀態", "9自動", "10結束"
 int BattleActionMenu::autoSelect(Role* role)
 {
@@ -589,7 +568,7 @@ std::vector<Item*> BattleItemMenu::getAvaliableItems(Role* role, int type)
 UiTask<int> BattleEquipItemMenu::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
+    auto presentation = ui.open(view);
     co_return co_await presentation.waitFor(view.decisions());
 }
 
@@ -610,7 +589,7 @@ UiTask<int> BattleItemMenu::run(UiFlow& ui)
 UiTask<int> BattleMagicMenu::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
+    auto presentation = ui.open(view);
     if (view.role_ == nullptr)
     {
         co_return view.getResult();

@@ -24,32 +24,19 @@ struct PreparationAction
     std::string message;
 };
 
-struct PreparationCombo
-{
-    int comboId = -1;
-};
-
-struct PreparationTraining
-{
-    int instanceId{ };
-};
-
-struct PreparationClose
-{
-};
-
-using PreparationCommand = std::variant<PreparationAction, PreparationCombo,
-    PreparationTraining, ChessContextMenuAction, PreparationClose>;
+class ChessGuiSessionAdapter;
 
 class ChessPreparationScreen : public Widget
 {
 public:
-    explicit ChessPreparationScreen(const ChessGameSession& session);
+  explicit ChessPreparationScreen(const ChessGameSession &session, ChessGuiSessionAdapter &controller);
 
-    UiOutput<PreparationCommand>& commands()
-    {
-        return commands_;
-    }
+  using Decision = int;
+
+  UiOutput<int> &decisions()
+  {
+      return decisions_;
+  }
 
     void prepare();
 
@@ -62,7 +49,7 @@ public:
 
     void draw() override;
     void drawTopmostOverlay() override;
-    void onEvent(EngineEvent& event) override;
+    bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onPointerInputReset() override;
     bool onConfirm() override;
@@ -87,11 +74,11 @@ private:
         std::string key;
         PanelFrame frame{ };
         std::string tooltip;
-        std::function<void()> activate;
+        UiAction activate;
         bool enabled = true;
         bool touchConfirmation = false;
-        std::function<void()> preview;
-        std::function<void()> shortcut;
+        UiAction preview;
+        UiAction shortcut;
         int equipmentId = -1;
         bool tooltipBelow{ };
         std::vector<PanelTextSourceRow> tooltipRows;
@@ -99,7 +86,8 @@ private:
     };
 
     const ChessGameSession& session_;
-    UiOutput<PreparationCommand> commands_;
+    UiOutput<int> decisions_;
+    ChessGuiSessionAdapter &controller_;
     std::optional<std::pair<std::string, PanelFrame>> purchaseOrigin_;
     ChessGameplayObservation observation_;
     ChessPreparationSelection selection_;
@@ -139,8 +127,7 @@ private:
     bool keyboardFocus_ = false;
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
-    ChessPortraitClicks portraitClicks_;
-    ChessPressPreview pressPreview_;
+    UiPressGesture press_;
     std::string touchHint_;
     std::string notice_;
     PanelFrame noticeAnchor_{ };
@@ -190,21 +177,22 @@ private:
     void back();
     void selectPiece(int id);
     void selectShop(int slot);
-    void open(ChessContextMenuAction command);
-    void requestAction(ChessAction action, std::string message);
-    void buy(int slot);
+    UiTask<void> openMenu(UiFlow ui, ChessContextMenuAction command);
+    UiTask<void> train(UiFlow ui, int instanceId);
+    UiTask<void> activateControl(UiFlow ui, std::string key, bool touch);
+    void requestAction(UiFlow &ui, ChessAction action, std::string message);
+    void buy(UiFlow &ui, int slot);
     void pickEquipment(int type);
-    void ban(int roleId);
-    void deploy();
+    void ban(UiFlow &ui, int roleId);
+    void deploy(UiFlow &ui);
     void activate(std::string key, bool touch = false);
     int hit(SDL_FPoint point) const;
     int focusIndex() const;
     void moveFocus(int dx, int dy);
 
-    int button(std::string key, PanelFrame frame, std::string text,
-        std::function<void()> action, std::string tooltip = { }, bool enabled = true,
-        bool selected = false, Treatment treatment = Treatment::Quiet, Color color = { 236, 232, 214, 255 },
-        bool touchConfirmation = false, std::function<void()> preview = { });
+    int button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = {},
+               bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
+               Color color = {236, 232, 214, 255}, bool touchConfirmation = false, UiAction preview = {});
     void panel(PanelFrame frame);
     void text(std::string value, int x, int y, int size = 18,
         Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
@@ -212,15 +200,25 @@ private:
     void icon(Icon icon, PanelFrame frame, Color color = { 221, 200, 141, 255 });
     void drawIcon(Icon icon, PanelFrame frame, Color color);
     void synergyIcon(int iconId, PanelFrame frame, Color color);
-    int iconButton(std::string key, PanelFrame frame, Icon icon, std::string label,
-        std::function<void()> action, std::string tooltip = { }, bool enabled = true, bool selected = false,
-        Color color = ChessUiStyle::ink, Treatment treatment = Treatment::Quiet);
+    int iconButton(std::string key, PanelFrame frame, Icon icon, std::string label, UiAction action,
+                   std::string tooltip = {}, bool enabled = true, bool selected = false,
+                   Color color = ChessUiStyle::ink, Treatment treatment = Treatment::Quiet);
     void pieceCard(const ChessSessionPiece& piece, PanelFrame frame, bool compact);
     void drawPieceCard(const PieceCard& card, PanelFrame frame);
     std::vector<std::pair<int, PanelFrame>> pieceEquipmentFrames(const PieceCard& card, PanelFrame frame) const;
     std::map<int, PanelFrame> cardFrames() const;
     void animateCardsFrom(const std::map<int, PanelFrame>& previous);
     void prose(const std::vector<PanelTextSourceRow>& rows, PanelFrame frame);
+    UiTask<void> trackPreview(UiFlow ui);
+    void updatePreview();
+
+    struct Tooltip
+    {
+        PanelFrame frame;
+        PanelTextLayout layout;
+    };
+
+    std::optional<Tooltip> tooltip_;
     void drawEquipmentPopover();
     void drawActionFeedback();
     void dismissEquipmentPopover();

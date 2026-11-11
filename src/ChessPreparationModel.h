@@ -2,7 +2,7 @@
 
 #include "ChessCombo.h"
 #include "ChessManagementRules.h"
-#include "ChessPointerGestures.h"
+#include "UiGestures.h"
 #include "ChessScreenLayout.h"
 
 #include <algorithm>

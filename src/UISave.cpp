@@ -1,22 +1,27 @@
-#include "UiFlow.h"
 #include "UISave.h"
-#include "Event.h"
-#include "MainScene.h"
-#include "ScenePreloader.h"
-#include "Save.h"
+#include "Button.h"
 #include "ChessSaveFile.h"
 #include "ChessTalent.h"
+#include "ChessUiCommon.h"
+#include "ChessUiStyle.h"
 #include "DisplayText.h"
+#include "Event.h"
+#include "MainScene.h"
+#include "Save.h"
+#include "ScenePreloader.h"
 #include "SubScene.h"
 #include "UI.h"
-#include "ChessUiStyle.h"
-#include "ChessUiCommon.h"
-#include "Button.h"
+#include "UiFlow.h"
 #include "filefunc.h"
 
 UISave::UISave()
 {
     refreshEntries();
+    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            completeWithResult(-1);
+            co_return;
+        }));
 }
 
 UISave::~UISave()
@@ -29,12 +34,15 @@ void UISave::refreshEntries()
     auto get_slot_display = [](int i) -> SlotDisplay
     {
         auto filename = Save::getInstance()->getFilename(i, '\0');
-        SlotDisplay display{.timestamp = filefunc::getFileTime(filename)};
+        SlotDisplay display{ .timestamp = filefunc::getFileTime(filename) };
         display.status = display.timestamp.empty() ? "空檔" : "已儲存";
         if (const auto slot = KysChess::readChessSaveSlotFile(filename))
         {
             const auto talent = KysChess::parseChessTalent(slot->checkpoint.replay.header.talent);
-            if (talent) display.status = std::format("{} · 第{}關", KysChess::chessTalentName(*talent), slot->checkpoint.state.fight + 1);
+            if (talent)
+            {
+                display.status = std::format("{} · 第{}關", KysChess::chessTalentName(*talent), slot->checkpoint.state.fight + 1);
+            }
         }
         return display;
     };
@@ -47,6 +55,14 @@ void UISave::refreshEntries()
     strings.push_back("自動檔");
     strings.push_back("返回");
     setStrings(strings);
+    for (int i = 0; i < getChildCount(); ++i)
+    {
+        onClick(*getChild(i), [this, i](UiFlow ui)
+            {
+                return selectSlot(std::move(ui), i);
+            });
+    }
+
     setFontSize(24);
     setFlatStyle(928, 64);
     setPosition(176, 128);
@@ -67,7 +83,10 @@ void UISave::draw()
     KysChess::ChessUiStyle::panel(160, 96, 960, 496);
     for (int i = 1; i <= static_cast<int>(Slot::Auto); ++i)
     {
-        if (mode_ == 1 && i == static_cast<int>(Slot::Auto)) continue;
+        if (mode_ == 1 && i == static_cast<int>(Slot::Auto))
+        {
+            continue;
+        }
         const int y = 148 + (i - 1) * 64;
         KysChess::ChessUiStyle::label(slotDisplay_[i].status, 20,
             420, y,
@@ -76,11 +95,6 @@ void UISave::draw()
         KysChess::ChessUiStyle::label(slotDisplay_[i].timestamp, 18,
             744, y + 2, KysChess::ChessUiStyle::muted, 340);
     }
-}
-
-bool UISave::onConfirm()
-{
-    return commands_.publish({ UiCommand::Kind::Confirm, active_child_ }) == UiPublishResult::Accepted;
 }
 
 UiTask<bool> UISave::load(UiFlow& ui, int r)
@@ -96,7 +110,9 @@ UiTask<bool> UISave::load(UiFlow& ui, int r)
         {
             ScenePreloader::preloadSubSceneAssets(53);
             if (save->InSubMap >= 0 && save->InSubMap != 53)
+            {
                 ScenePreloader::preloadSubSceneAssets(save->InSubMap);
+            }
         }
     }
     if (loadSucceeded)
@@ -151,58 +167,25 @@ void UISave::save(UiFlow& ui, int r)
     save->save(r);
 }
 
-UiTask<void> UISave::handleAction(UiFlow& ui, UiCommand action)
+UiTask<void> UISave::selectSlot(UiFlow ui, int selection)
 {
-    auto& view = *this;
-    if (action.kind == UiCommand::Kind::Cancel)
+    result_ = selection;
+    if (result_ == static_cast<int>(UISave::Slot::Auto) + 1)
     {
-        view.completed_ = true;
-        view.result_ = -1;
+        completeWithResult(-1);
         co_return;
     }
-    switch (action.kind)
+    if (result_ >= 0)
     {
-    case UiCommand::Kind::Confirm:
-    {
-        view.result_ = action.value;
-        if (view.result_ == static_cast<int>(UISave::Slot::Auto) + 1)
+        if (mode_ == 0)
         {
-            view.completeWithResult(-1);
-            co_return;
+            setComplete(co_await load(ui, result_));
         }
-        if (view.result_ >= 0)
+        if (mode_ == 1)
         {
-            if (view.mode_ == 0)
-            {
-                view.setComplete(co_await view.load(ui, view.result_));
-            }
-            if (view.mode_ == 1)
-            {
-                Event::getInstance()->arrangeBag();    //存档时会整理物品背包
-                view.save(ui, view.result_);
-                view.setComplete(true);
-            }
+            Event::getInstance()->arrangeBag();    //存档时会整理物品背包
+            save(ui, result_);
+            setComplete(true);
         }
-        co_return;
     }
-    default:
-        break;
-    }
-}
-
-UiTask<int> UISave::run(UiFlow& ui)
-{
-    auto& view = *this;
-    auto presentation = ui.show(view);
-    view.refreshEntries();
-    //存档时屏蔽自动档
-    if (view.mode_ == 1)
-    {
-        view.childs_[static_cast<int>(UISave::Slot::Auto)]->setVisible(false);
-    }
-    while (!view.isComplete())
-    {
-        co_await view.handleAction(ui, co_await presentation.waitFor(view.commands()));
-    }
-    co_return view.getResult();
 }

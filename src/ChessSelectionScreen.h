@@ -4,9 +4,9 @@
 #include <variant>
 
 #include "ChessCharacterPresentation.h"
-#include "ChessPointerGestures.h"
 #include "ChessSelectionLayout.h"
 #include "ChessUiStyle.h"
+#include "UiGestures.h"
 #include "Widget.h"
 #include <functional>
 #include <optional>
@@ -90,36 +90,17 @@ struct ChessSelectionPosition
     int detailTab{ };
 };
 
-struct SelectionPick
-{
-    int itemIndex{ };
-};
-
-struct SelectionBack
-{
-};
-
-struct SelectionSearch
-{
-};
-
-struct SelectionCombo
-{
-    int itemIndex{ };
-    int comboId{ };
-};
-
-using SelectionCommand = std::variant<SelectionPick, SelectionBack, SelectionSearch, SelectionCombo>;
-
 // 棋局共用的卡片與檢視器；選取只更新預覽，明確操作才提交結果。
 class ChessSelectionScreen : public Widget
 {
 public:
     ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items);
 
-    UiOutput<SelectionCommand>& commands()
+    using Decision = int;
+
+    UiOutput<int> &decisions()
     {
-        return commands_;
+        return decisions_;
     }
 
     bool exitable() const
@@ -206,13 +187,13 @@ public:
     void layout() override;
     void draw() override;
     void drawTopmostOverlay() override;
-    void onEvent(EngineEvent& event) override;
+    bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
     void onPointerInputReset() override
     {
         pressed_ = -1;
-        portraitClicks_.reset();
+        press_.reset();
     }
 
     bool onConfirm() override;
@@ -221,17 +202,17 @@ public:
     uint64_t controlLayoutRevision() const override { return revision_; }
 
 private:
-    UiOutput<SelectionCommand> commands_;
-    UIRenderer::Drawing drawing_;
-    void compose();
+  UiOutput<int> decisions_;
+  UIRenderer::Drawing drawing_;
+  void compose();
 
-    struct Control
-    {
-        SDL_Rect frame{ };
-        std::function<void()> activate;
-        std::string tooltip;
-        int itemIndex = -1;
-    };
+  struct Control
+  {
+      SDL_Rect frame{};
+      UiAction activate;
+      std::string tooltip;
+      int itemIndex = -1;
+  };
 
     std::string title_;
     std::string headerNote_;
@@ -260,7 +241,7 @@ private:
     bool browseOnly_{ };
     bool shopMode_{ };
     bool doubleClickConfirms_{ };
-    ChessPortraitClicks portraitClicks_;
+    UiPressGesture press_;
     ChessSelectionLayout layout_ = ChessSelectionLayout::Catalogue;
     bool exitable_ = true;
     bool expanded_{ };
@@ -275,11 +256,15 @@ private:
     void select(int index);
     void changePage(int step);
     void expand(bool value);
+    UiTask<void> confirmSelection(UiFlow ui);
+    UiTask<void> dismissSelection(UiFlow ui);
+    UiTask<void> search(UiFlow ui);
+    UiTask<void> showCombo(UiFlow ui, int index, int comboId);
     int hit(SDL_FPoint point) const;
-    void control(SDL_Rect frame, std::function<void()> activate);
-    void button(SDL_Rect frame, const std::string& text, std::function<void()> activate,
-        bool primary = false, std::optional<ChessUiStyle::Icon> icon = std::nullopt, bool selected = false,
-        bool action = false, bool enabled = true);
+    void control(SDL_Rect frame, UiAction activate);
+    void button(SDL_Rect frame, const std::string &text, UiAction activate, bool primary = false,
+                std::optional<ChessUiStyle::Icon> icon = std::nullopt, bool selected = false, bool action = false,
+                bool enabled = true);
     void inspector();
     void closeInspection();
     void characterInspector(const ChessCharacterPresentation& character, SDL_Rect frame,

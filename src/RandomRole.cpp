@@ -18,8 +18,7 @@ bool RandomRole::onConfirm()
 {
     if (button_ok_->getState() == NodePress)
     {
-        result_ = 0;
-        setComplete(true);
+        completeWithResult(0);
         return true;
     }
     RandomDouble r;

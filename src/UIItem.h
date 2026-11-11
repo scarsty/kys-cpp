@@ -2,43 +2,13 @@
 #include "Button.h"
 #include "Menu.h"
 #include "Types.h"
-#include "UiCommand.h"
 #include "UiFlow.h"
 #include <set>
 
 class UIItem : public Menu
 {
 public:
-    void onPresentation() override
-    {
-        Menu::onPresentation();
-        completed_ = false;
-    }
-
-    bool isComplete() const
-    {
-        return completed_;
-    }
-
-    void setComplete(bool value)
-    {
-        completed_ = value;
-    }
-
-    void completeWithResult(int value)
-    {
-        result_ = value;
-        completed_ = true;
-    }
-
-    UiOutput<UiCommand>& commands()
-    {
-        return commands_;
-    }
-
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
-
-    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
+    [[nodiscard]] UiTask<void> useItem(UiFlow ui, int selection);
 
     UIItem();
     ~UIItem();
@@ -92,9 +62,6 @@ public:
 
     Item* getCurrentItem() { return current_item_; }
 
-    virtual bool onConfirm() override;
-    virtual bool onCancel() override;
-
     Role* role_ = nullptr;
 
     void setRole(Role* r) { role_ = r; }    //只处理适合的物品
@@ -111,7 +78,4 @@ private:
     };
     Focus focus_ = Focus::Categories;
     Widget* focusedChild() override;
-    bool completed_{ };
-
-    UiOutput<UiCommand> commands_;
 };

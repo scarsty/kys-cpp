@@ -195,7 +195,7 @@ void TeamMenu::onEvent(EngineEvent& e)
 UiTask<int> TeamMenu::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
+    auto presentation = ui.open(view);
     for (int i = 0; i < TEAMMATE_COUNT; i++)
     {
         auto r = Save::getInstance()->getTeamMate(i);

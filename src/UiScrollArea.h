@@ -1,0 +1,165 @@
+#pragma once
+
+#include "UiScrollBar.h"
+#include "UiScrollState.h"
+#include "Widget.h"
+#include <cmath>
+
+// 自繪內容也能使用的捲動控制項；擷取、拖曳及鍵盤行為由控制項持有。
+class UiScrollArea : public Widget
+{
+  public:
+    enum class Keys
+    {
+        All,
+        Pages
+    };
+    explicit UiScrollArea(Keys keys = Keys::All) : keys_(keys) {}
+
+    void layout(SDL_Rect viewport, SDL_FPoint content)
+    {
+        scroll_.layout(viewport, content);
+        setPosition(viewport.x, viewport.y);
+        setSize(viewport.w + 20, viewport.h + 20);
+        if (following_)
+            scroll_.followBottom();
+    }
+
+    const UiScrollState &state() const
+    {
+        return scroll_;
+    }
+    void drawScrollbars() const
+    {
+        drawUiScrollbars(scroll_);
+    }
+    SDL_FPoint offset() const
+    {
+        return scroll_.offset();
+    }
+    SDL_FPoint maximum() const
+    {
+        return scroll_.maximum();
+    }
+    void scrollBy(SDL_FPoint delta)
+    {
+        scroll_.scrollBy(delta);
+    }
+    bool followingLatest() const
+    {
+        return following_;
+    }
+    void setFollowLatest(bool follow)
+    {
+        following_ = follow;
+        if (follow)
+            scroll_.followBottom();
+    }
+
+    bool onNavigate(UiNavigation navigation) override
+    {
+        SDL_FPoint delta{};
+        switch (navigation.action)
+        {
+        case UiNavigation::Up:
+            if (keys_ == Keys::Pages)
+                return false;
+            delta.y = -30;
+            break;
+        case UiNavigation::Down:
+            if (keys_ == Keys::Pages)
+                return false;
+            delta.y = 30;
+            break;
+        case UiNavigation::Left:
+            if (keys_ == Keys::Pages)
+                return false;
+            delta.x = -30;
+            break;
+        case UiNavigation::Right:
+            if (keys_ == Keys::Pages)
+                return false;
+            delta.x = 30;
+            break;
+        case UiNavigation::PageUp:
+            delta.y = -float(scroll_.viewport().h - 30);
+            break;
+        case UiNavigation::PageDown:
+            delta.y = float(scroll_.viewport().h - 30);
+            break;
+        case UiNavigation::First:
+            delta.y = -scroll_.offset().y;
+            break;
+        case UiNavigation::Last:
+            delta.y = scroll_.maximum().y - scroll_.offset().y;
+            break;
+        default:
+            return false;
+        }
+        userScroll(delta);
+        return true;
+    }
+
+    PointerResult onPointerEvent(const PointerEvent &event) override
+    {
+        if (event.phase == PointerPhase::Cancel)
+        {
+            onPointerInputReset();
+            return PointerResult::Handled;
+        }
+        if (event.phase == PointerPhase::Wheel)
+        {
+            const auto before = offset();
+            userScroll({-event.wheel.x * 36, -event.wheel.y * 36});
+            return before.x != offset().x || before.y != offset().y ? PointerResult::Handled : PointerResult::Ignored;
+        }
+        if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
+        {
+            start_ = event.uiPosition;
+            dragged_ = scroll_.beginScrollbarDrag(event.uiPosition);
+            if (dragged_)
+                following_ = false;
+            else
+                scroll_.beginDrag(event.uiPosition);
+            return PointerResult::Captured;
+        }
+        if (event.phase == PointerPhase::Motion && scroll_.dragging())
+        {
+            if (std::hypot(event.uiPosition.x - start_.x, event.uiPosition.y - start_.y) >= 8)
+                dragged_ = true;
+            if (dragged_ && scroll_.drag(event.uiPosition))
+                following_ = false;
+            return PointerResult::Handled;
+        }
+        if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT)
+        {
+            const bool tap = !dragged_ && scroll_.contains(event.uiPosition);
+            onPointerInputReset();
+            return tap ? PointerResult::Released : PointerResult::Handled;
+        }
+        return PointerResult::Ignored;
+    }
+
+    void onPointerInputReset() override
+    {
+        scroll_.cancelDrag();
+        dragged_ = false;
+    }
+
+    bool onConfirm() override
+    {
+        return true;
+    }
+
+  private:
+    UiScrollState scroll_;
+    Keys keys_;
+    SDL_FPoint start_{};
+    bool dragged_{};
+    bool following_{};
+    void userScroll(SDL_FPoint delta)
+    {
+        following_ = false;
+        scroll_.scrollBy(delta);
+    }
+};

@@ -9,9 +9,13 @@ namespace KysChess
 {
 
 class ChessPreparationScreen;
+class ChessOfflineBattleScreenNode;
 
 class ChessGuiSessionAdapter
 {
+    friend class ChessPreparationScreen;
+    friend class ChessOfflineBattleScreenNode;
+
 public:
     explicit ChessGuiSessionAdapter(ChessGameSession& session,
         std::array<std::optional<ChessTalentId>, 2> teamTalents = { }) : session_(session),

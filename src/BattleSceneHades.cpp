@@ -699,6 +699,10 @@ void BattleSceneHades::draw()
         drawPaperView();
     }
     else drawClassicView();
+    if (!isInputOwner())
+    {
+        return;
+    }
     Font::getInstance()->draw(std::to_string(activeRuntimeSession()->runtime().movement.frame),
         20, 10, 10, { 255, 255, 255, 255 }, 200);
     drawBattleControls();
@@ -2865,7 +2869,7 @@ UiTask<void> BattleSceneHades::runPositionSwapLoop(UiFlow& ui)
         swapHoverCell_.reset();
     }
     auto node = std::make_shared<PositionSwapNode>(this);
-    auto screen = ui.show(*node);
+    auto screen = ui.open(*node);
     for (;;)
     {
         const auto command = co_await screen.waitFor(node->decisions());
@@ -3324,8 +3328,8 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
     {
         view.initializeFormationPreviewRuntime();
         {
-            auto formation = ui.showWithoutInput(view);
-            auto weather = ui.showWithoutInput(*Weather::getInstance());
+            auto formation = ui.openWithoutInput(view);
+            auto weather = ui.openWithoutInput(*Weather::getInstance());
             co_await view.runPreBattlePositionSwapIfEnabled(ui);
         }
 
@@ -3360,23 +3364,17 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
     {
         Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
     }
-    auto battlefield = ui.show(view);
-    auto weather = ui.showWithoutInput(*Weather::getInstance());
-    std::unique_ptr<BattleLogView> log;
-    std::unique_ptr<UiPresentation> logScreen;
-    using Command = std::variant<BattleControlId, BattleLogCommand>;
-    BattleInbox<Command> inbox([&]
-                               {
-                                   return !log || (!battle_paused_ && (result_ < 0 || playback_pacing_.active()));
-                               });
+    auto battlefield = ui.open(view);
+    auto weather = ui.openWithoutInput(*Weather::getInstance());
+    BattleInbox<BattleControlId> inbox([] { return true; });
     for (;;)
     {
-        if (result_ >= 0 && !playback_pacing_.active() && !log)
+        if (result_ >= 0 && !playback_pacing_.active())
         {
             completed_scene_run_ = true;
             co_return result_;
         }
-        const auto event = log ? co_await inbox.waitFor(*logScreen, log->commands()) : co_await inbox.waitFor(battlefield, commands_);
+        const auto event = co_await inbox.waitFor(battlefield, commands_);
         if (std::holds_alternative<BattleFrameTick>(event))
         {
             const int steps = battle_paused_ ? 0 : getPlaybackUpdatesThisRender();
@@ -3384,44 +3382,40 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
             {
                 co_await advanceBattlePlayback(ui);
             }
-            if (log)
-            {
-                log->update(makeInBattleLogModel());
-            }
             continue;
         }
-        const auto& command = std::get<Command>(event);
-        if (const auto* action = std::get_if<BattleControlId>(&command))
+        const auto action = std::get<BattleControlId>(event);
+        if (action != BattleControlId::Log)
         {
-            if (*action == BattleControlId::Log)
-            {
-                log = std::make_unique<BattleLogView>(makeInBattleLogModel());
-                logScreen = std::make_unique<UiPresentation>(ui.show(*log));
-            }
-            else
-            {
-                co_await activateBattleControl(ui, *action);
-            }
+            co_await activateBattleControl(ui, action);
+            continue;
         }
-        else
+        BattleLogView log(makeInBattleLogModel());
+        log.onOpen(ui::co_invoke([this, &log](UiFlow flow) -> UiTask<void> {
+            flow.launch(updateOpenBattleLog(flow, &log));
+            co_return;
+        }));
+        for (;;)
         {
-            switch (std::get<BattleLogCommand>(command))
-            {
-            case BattleLogCommand::Close:
-                logScreen.reset();
-                log.reset();
+            const auto command = co_await ui.run(log);
+            if (command == BattleLogCommand::Close)
                 break;
-            case BattleLogCommand::Pause:
-                setBattlePaused(true);
-                break;
-            case BattleLogCommand::Resume:
-                setBattlePaused(false);
-                break;
-            }
-            if (log)
-            {
-                log->update(makeInBattleLogModel());
-            }
+            setBattlePaused(command == BattleLogCommand::Pause);
+            log.update(makeInBattleLogModel());
         }
+    }
+}
+
+UiTask<void> BattleSceneHades::updateOpenBattleLog(UiFlow ui, BattleLogView *log)
+{
+    for (;;)
+    {
+        co_await ui.nextFrame();
+        const int steps = battle_paused_ ? 0 : getPlaybackUpdatesThisRender();
+        for (int step = 0; step < steps && (result_ < 0 || playback_pacing_.active()); ++step)
+        {
+            co_await advanceBattlePlayback(ui);
+        }
+        log->update(makeInBattleLogModel());
     }
 }

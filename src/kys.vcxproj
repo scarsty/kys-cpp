@@ -348,6 +348,14 @@
     <ClInclude Include="UiSession.h" />
     <ClInclude Include="UiLua.h" />
     <ClInclude Include="UiTask.h" />
+    <ClInclude Include="UiActions.h" />
+    <ClInclude Include="UiNavigation.h" />
+    <ClInclude Include="UiFocus.h" />
+    <ClInclude Include="UiGestures.h" />
+    <ClInclude Include="UiScrollArea.h" />
+    <ClInclude Include="UiChoiceList.h" />
+    <ClInclude Include="UiRegion.h" />
+    <ClInclude Include="UiScreen.h" />
     <ClInclude Include="UiFlow.h" />
     <ClInclude Include="UiOutput.h" />
     <ClInclude Include="UiWait.h" />

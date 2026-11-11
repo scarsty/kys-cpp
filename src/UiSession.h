@@ -13,6 +13,7 @@ class MainScene;
 class SubScene;
 class UiSession;
 class UiFlow;
+class UiActionScope;
 template <class Command>
 class BattleInbox;
 
@@ -131,6 +132,7 @@ public:
 private:
     friend class UiSession;
     friend class UiFlow;
+    friend class UiActionScope;
     template <class Command>
     friend class BattleInbox;
     UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input);
@@ -216,6 +218,7 @@ public:
 private:
     friend class UiPresentation;
     friend class UiFlow;
+    friend class UiActionScope;
     Driver driver_;
     UiLoop loop_;
     std::vector<UiPresentation*> presentations_;

@@ -285,79 +285,24 @@ void ChessSystemSettingsMenu::restorePreview()
     SystemSettings::getInstance()->update(original_, false);
 }
 
-void ChessSystemSettingsMenu::onEvent(EngineEvent& e)
+bool ChessSystemSettingsMenu::onNavigate(UiNavigation navigation)
 {
-    if (inputGuardFrames_ > 0)
+    keyboardFocus_ = true;
+    if (navigation.dy() || navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
     {
-        if (isPressOK(e))
-        {
-            suppressNextOk_ = true;
-        }
-        if (isPressCancel(e))
-        {
-            suppressNextCancel_ = true;
-        }
-        --inputGuardFrames_;
-        return;
+        moveSelection(navigation.step());
+        return true;
     }
-
-    if (e.type == EVENT_KEY_DOWN)
+    if (navigation.dx())
     {
-        keyboardFocus_ = true;
-        switch (e.key.key)
-        {
-        case K_UP:
-        case K_W:
-            moveSelection(-1);
-            break;
-        case SDLK_TAB:
-        case K_DOWN:
-        case K_S:
-            moveSelection(1);
-            break;
-        case K_LEFT:
-        case K_A:
-            adjustSelectedRow(-1);
-            break;
-        case K_RIGHT:
-        case K_D:
-            adjustSelectedRow(1);
-            break;
-        default:
-            break;
-        }
+        adjustSelectedRow(navigation.dx());
+        return true;
     }
-
-    if (e.type == EVENT_GAMEPAD_BUTTON_DOWN)
-    {
-        keyboardFocus_ = true;
-        switch (e.gbutton.button)
-        {
-        case GAMEPAD_BUTTON_DPAD_UP:
-            moveSelection(-1);
-            break;
-        case GAMEPAD_BUTTON_DPAD_DOWN:
-            moveSelection(1);
-            break;
-        case GAMEPAD_BUTTON_DPAD_LEFT:
-            adjustSelectedRow(-1);
-            break;
-        case GAMEPAD_BUTTON_DPAD_RIGHT:
-            adjustSelectedRow(1);
-            break;
-        default:
-            break;
-        }
-    }
-    return;
+    return false;
 }
 
 Widget::PointerResult ChessSystemSettingsMenu::onPointerEvent(const PointerEvent& event)
 {
-    if (inputGuardFrames_ > 0)
-    {
-        return PointerResult::Handled;
-    }
     if (event.phase == PointerPhase::Motion || event.phase == PointerPhase::ButtonDown) keyboardFocus_ = false;
     const auto currentLayout = layout();
     const int x = static_cast<int>(std::lround(event.uiPosition.x));
@@ -419,22 +364,12 @@ Widget::PointerResult ChessSystemSettingsMenu::onPointerEvent(const PointerEvent
 
 bool ChessSystemSettingsMenu::onConfirm()
 {
-    if (suppressNextOk_)
-    {
-        suppressNextOk_ = false;
-        return true;
-    }
     activateSelectedRow();
     return true;
 }
 
 bool ChessSystemSettingsMenu::onCancel()
 {
-    if (suppressNextCancel_)
-    {
-        suppressNextCancel_ = false;
-        return true;
-    }
     restorePreview();
     completeWithResult(-1);
     return true;

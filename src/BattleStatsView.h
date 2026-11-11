@@ -7,16 +7,11 @@
 class BattleStatsView : public Widget
 {
 public:
-    enum class Command
-    {
-        OpenLog,
-        Continue
-    };
-
-    UiOutput<Command>& commands()
-    {
-        return commands_;
-    }
+  using Decision = int;
+  UiOutput<int> &decisions()
+  {
+      return decisions_;
+  }
 
     ~BattleStatsView() override;
     void setupPostBattle(
@@ -28,12 +23,14 @@ public:
         std::string context);
 
     void draw() override;
-    void onEvent(EngineEvent& event) override;
+    bool onNavigate(UiNavigation navigation) override;
+    bool onConfirm() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onPointerInputReset() override;
 
 private:
     void activate(int action);
+    UiTask<void> selectAction(UiFlow ui, int action);
     int hit(SDL_FPoint position) const;
     SDL_Rect actionRect(int action) const;
     void drawTeam(int side, SDL_Rect frame);
@@ -45,9 +42,7 @@ private:
     std::array<KysChess::ChessBattleResultTeam, 2> teams_;
     std::string context_;
     Texture* background_{ };
-    UiOutput<Command> commands_;
+    UiOutput<int> decisions_;
     int pressed_ = -1;
     int focused_{ };
-    bool keyboardReleaseArmed_ = false;
-    bool gamepadReleaseArmed_ = false;
 };

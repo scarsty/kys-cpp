@@ -1769,7 +1769,7 @@ UiTask<void> BattleScene::showNumberAnimation(UiFlow& ui, int delay, bool floati
     };
 
     BattleNumbers numbers(ui, *this, total_frames, floating, animated_changes);
-    auto screen = ui.showWithoutInput(numbers);
+    auto screen = ui.openWithoutInput(numbers);
     for (int i_frame = 0; i_frame < single_loop_frames && !completed_; ++i_frame)
     {
         numbers.frame = i_frame;
@@ -2097,7 +2097,7 @@ UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
                                                      {
                                                          Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, { 200, 200, 50, 255 });
                                                      });
-    auto waiting = ui.show(*waitThis);
+    auto waiting = ui.open(*waitThis);
     auto inputBlock = waiting.blockInput();
     BattleNetwork::SerializableBattleAction action;
     try
@@ -2286,8 +2286,8 @@ UiTask<void> BattleScene::advance(UiFlow& ui, EngineEvent& event)
 UiTask<int> BattleScene::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
-    auto weather = ui.showWithoutInput(*Weather::getInstance());
+    auto presentation = ui.open(view);
+    auto weather = ui.openWithoutInput(*Weather::getInstance());
     UiScopeExit cleanup([&]
                         {
                             //清空全部角色的位置层

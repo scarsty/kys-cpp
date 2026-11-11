@@ -69,7 +69,11 @@ public:
     const SystemSettingsData& settings() const { return settings_; }
 
     void draw() override;
-    void onEvent(EngineEvent& e) override;
+    bool onNavigate(UiNavigation navigation) override;
+    UiNavigationKeys navigationKeys() const override
+    {
+        return UiNavigationKeys::ArrowsAndWasd;
+    }
     PointerResult onPointerEvent(const PointerEvent& event) override;
     bool onConfirm() override;
     bool onCancel() override;
@@ -149,10 +153,7 @@ private:
     SystemSettingsData settings_;
     Row selectedRow_ = Row::ManualCamera;
     std::optional<Row> draggingSlider_;
-    int inputGuardFrames_ = 8;
     bool keyboardFocus_{ };
-    bool suppressNextOk_ = false;
-    bool suppressNextCancel_ = false;
     std::optional<Row> pointerDownRow_;
 };
 

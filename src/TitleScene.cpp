@@ -240,7 +240,7 @@ template <class View> [[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, View& n
         {
             Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
         });
-    auto backdrop = ui.showWithoutInput(background);
+    auto backdrop = ui.openWithoutInput(background);
     int result{ };
     if constexpr (std::is_same_v<View, KysChess::ChessSelectionScreen>)
     {
@@ -632,7 +632,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
 UiTask<void> TitleScene::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
+    auto presentation = ui.open(view);
 #ifdef __EMSCRIPTEN__
     // 字型已可用，讓不依賴圖片的載入介面接手開機遮罩。
     if (!view.overlay_dismissed_)

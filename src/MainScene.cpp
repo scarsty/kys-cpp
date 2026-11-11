@@ -633,8 +633,8 @@ UiTask<void> MainScene::advance(UiFlow& ui, EngineEvent& event)
 UiTask<int> MainScene::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.show(view);
-    auto weather = ui.showWithoutInput(*Weather::getInstance());
+    auto presentation = ui.open(view);
+    auto weather = ui.openWithoutInput(*Weather::getInstance());
 
     view.calViewRegion();
     //if (force_submap_ >= 0)

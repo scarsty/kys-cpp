@@ -447,7 +447,7 @@ TEST_CASE("preparation confirmation cancels outside its exact piece action", "[c
 
 TEST_CASE("portrait shortcuts dispatch once and survive selection rebuilds", "[chess][preparation]")
 {
-    ChessPortraitClicks clicks;
+    UiClickSequence clicks;
     CHECK_FALSE(clicks.release("offer:0:10", 1, 1000000000, false));
     // 單擊重建選取不清除序列；第二擊只派送一次。
     CHECK(clicks.release("offer:0:10", 2, 1100000000, false));
@@ -463,7 +463,7 @@ TEST_CASE("single click movement consumes rapid repeats even after pieces change
 {
     for (const bool touch : {false, true})
     {
-        ChessPortraitClicks clicks;
+        UiClickSequence clicks;
         CHECK(clicks.release("piece:4", 1, 1000000000, touch, true));
         CHECK_FALSE(clicks.release("piece:4:deployed", 2, 1100000000, touch, true));
         CHECK_FALSE(clicks.release("piece:5", 3, 1200000000, touch, true));
@@ -476,7 +476,7 @@ TEST_CASE("single click movement consumes rapid repeats even after pieces change
 
 TEST_CASE("slow clicks and different portrait identities only inspect", "[chess][preparation]")
 {
-    ChessPortraitClicks clicks;
+    UiClickSequence clicks;
     CHECK_FALSE(clicks.release("piece:4", 1, 1000000000, false));
     CHECK_FALSE(clicks.release("piece:4", 1, 1800000000, false));
     CHECK_FALSE(clicks.release("piece:5", 2, 1900000000, false));
@@ -493,7 +493,7 @@ TEST_CASE("ban portraits require two releases on the same character", "[chess][p
 {
     for (const bool touch : {false, true})
     {
-        ChessPortraitClicks clicks;
+        UiClickSequence clicks;
         CHECK_FALSE(clicks.release("role:10", 1, 1000000000, touch));
         CHECK_FALSE(clicks.release("role:11", 2, 1100000000, touch));
         CHECK(clicks.release("role:11", touch ? 0 : 2, 1200000000, touch));
@@ -505,7 +505,7 @@ TEST_CASE("ban portraits require two releases on the same character", "[chess][p
 
 TEST_CASE("touch preview consumes long presses but preserves quick actions", "[chess][preparation]")
 {
-    ChessPressPreview preview;
+    UiLongPress preview;
     CHECK_FALSE(preview.visible(1000));
     CHECK_FALSE(preview.release(1000));
     preview.start("buy:0", 1000);
@@ -525,7 +525,7 @@ TEST_CASE("touch preview consumes long presses but preserves quick actions", "[c
 
 TEST_CASE("sliding away cancels touch preview and activation even on reentry", "[chess][preparation]")
 {
-    ChessPressPreview preview;
+    UiLongPress preview;
     preview.start("load", 1000);
     preview.move("load");
     CHECK(preview.visible(1350));
