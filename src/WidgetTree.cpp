@@ -826,7 +826,9 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
         }
         else if (isPressContextMenu(event))
         {
-            handled = (!action_scope_.expired() && activateBinding(dismiss_action_)) || onContextMenu();
+            handled =
+                (!action_scope_.expired() && (activateBinding(context_action_) || activateBinding(dismiss_action_))) ||
+                onContextMenu();
         }
     }
     return handled;
@@ -983,6 +985,16 @@ void Widget::notifyChanged()
 void Widget::onDismiss(UiAction action)
 {
     dismiss_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+}
+
+void Widget::onContextMenu(UiAction action)
+{
+    context_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
+}
+
+void Widget::onUpdate(UiAction action)
+{
+    update_action_ = std::make_shared<UiActionBinding>(this, action_lifetime_, std::move(action));
 }
 
 void Widget::onOpen(UiAction action)

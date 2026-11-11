@@ -8,6 +8,12 @@
 class Scene : public Widget
 {
 public:
+    using Decision = int;
+    UiOutput<int>& decisions()
+    {
+        return decisions_;
+    }
+
     void onPresentation() override
     {
         completed_ = false;
@@ -137,16 +143,18 @@ protected:
     void setComplete(bool value)
     {
         completed_ = value;
+        if (completed_)
+            decisions_.publish(result_);
     }
 
     void completeWithResult(int value)
     {
         result_ = value;
-        completed_ = true;
+        setComplete(true);
     }
 
-    bool isComplete() const
-    {
-        return completed_;
-    }
+    static UiTask<void> openConsole(UiFlow ui);
+
+private:
+    UiOutput<int> decisions_;
 };

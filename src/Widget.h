@@ -30,7 +30,9 @@ class Widget : public std::enable_shared_from_this<Widget>
     void onHover(Widget &target, UiAction action);
     void onChange(Widget &target, UiAction action);
     void onDismiss(UiAction action);
+    void onContextMenu(UiAction action);
     void onOpen(UiAction action);
+    void onUpdate(UiAction action);
     void onShortcut(Keycode key, UiAction action);
     bool activate(UiAction action);
 
@@ -426,7 +428,9 @@ private:
   std::shared_ptr<UiActionBinding> change_action_;
   bool enabled_ = true;
   std::shared_ptr<UiActionBinding> dismiss_action_;
+  std::shared_ptr<UiActionBinding> context_action_;
   std::shared_ptr<UiActionBinding> open_action_;
+  std::shared_ptr<UiActionBinding> update_action_;
   std::vector<std::pair<Keycode, std::shared_ptr<UiActionBinding>>> shortcuts_;
   std::weak_ptr<UiActionScope> action_scope_;
   bool action_hover_keyboard_{};

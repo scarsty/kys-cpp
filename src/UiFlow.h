@@ -133,6 +133,11 @@ public:
     bool accept(std::shared_ptr<UiActionBinding> binding);
     void hover(std::shared_ptr<UiActionBinding> binding);
     void change(std::shared_ptr<UiActionBinding> binding);
+    void update(Widget& view);
+    bool busy() const
+    {
+        return foreground_;
+    }
     void launch(UiTask<void> task, std::shared_ptr<void> invocation);
     void requestClose();
     bool acceptsResult() const;
@@ -143,6 +148,7 @@ private:
   enum class Kind
   {
       Foreground,
+      Update,
       Hover,
       Change,
       Background
@@ -160,6 +166,7 @@ private:
     void notify();
     void ready();
     void spawn(std::shared_ptr<Work> work, UiTask<void> task);
+    UiTask<void> runUpdate(UiFlow flow, std::shared_ptr<UiActionBinding> binding);
     void enqueue(std::shared_ptr<UiActionBinding> binding, Kind kind);
     void finished(const std::shared_ptr<Work>& work, std::exception_ptr error);
 };

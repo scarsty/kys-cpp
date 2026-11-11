@@ -1,5 +1,4 @@
 #include "UiFlow.h"
-#include "BattleInbox.h"
 #include "SubScene.h"
 #include "Audio.h"
 #include "BattleScene.h"
@@ -7,7 +6,6 @@
 #include "ChessModHook.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "Console.h"
 #include "Event.h"
 #include "MainScene.h"
 #include "ParticleExample.h"
@@ -23,6 +21,42 @@ SubScene::SubScene()
 {
     full_window_ = 1;
     COORD_COUNT = SUBMAP_COORD_COUNT;
+    onShortcut(K_TAB,
+               [](UiFlow ui)
+               {
+                   return openConsole(std::move(ui));
+               });
+    onContextMenu(
+        [this](UiFlow ui)
+        {
+            return openSystemMenu(std::move(ui));
+        });
+    onUpdate(
+        [this](UiFlow ui)
+        {
+            return advance(std::move(ui));
+        });
+    onDismiss(ui::co_invoke(
+        [this](UiFlow ui) -> UiTask<void>
+        {
+            co_await openQuickChessMenu(ui);
+        }));
+    onClick(*this,
+            [this](UiFlow ui)
+            {
+                return interact(std::move(ui));
+            });
+    onOpen(
+        [this](UiFlow ui)
+        {
+            return initialize(std::move(ui));
+        });
+    onShortcut(K_Q, ui::co_invoke(
+                        [this](UiFlow ui) -> UiTask<void>
+                        {
+                            if (submap_id_ == 53)
+                                co_await openQuickChessMenu(ui);
+                        }));
     chess_mod_ = std::make_unique<KysChess::ChessMod>(KysChess::applicationChessSession());
     cloud_group_ = std::make_shared<CloudGroup>();
     cloud_group_->init(2, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
@@ -204,6 +238,7 @@ void SubScene::drawBackground()
         }
     }
     Engine::getInstance()->renderTextureToMain("scene");
+    Weather::getInstance()->draw();
 
     if (submap_id_ == 53 && isInputOwner())
     {
@@ -243,7 +278,11 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
         && event.uiPosition.x >= preparation_button_.x && event.uiPosition.x < preparation_button_.x + preparation_button_.w
         && event.uiPosition.y >= preparation_button_.y && event.uiPosition.y < preparation_button_.y + preparation_button_.h)
     {
-        onCancel();
+        activate(ui::co_invoke(
+            [this](UiFlow ui) -> UiTask<void>
+            {
+                co_await openQuickChessMenu(ui);
+            }));
         return PointerResult::Handled;
     }
 
@@ -308,19 +347,6 @@ void SubScene::backRun()
     cloud_group_->setPositionOnScreen(man_x_, man_y_, render_center_x_, render_center_y_);
 }
 
-bool SubScene::onCancel()
-{
-    commands_.publish({ UiCommand::Kind::Cancel });
-    return true;
-}
-
-bool SubScene::onContextMenu()
-{
-    commands_.publish({ UiCommand::Kind::ContextMenu });
-    return true;
-}
-
-//冗余过多待清理
 void SubScene::tryWalk(int x, int y)
 {
     if (canWalk(x, y))
@@ -549,51 +575,20 @@ void SubScene::reDrawEarthTexture()
     Engine::getInstance()->resetRenderTarget();
 }
 
-UiTask<void> SubScene::handleAction(UiFlow& ui, UiCommand action)
+UiTask<void> SubScene::interact(UiFlow ui)
 {
-    auto& view = *this;
-    if (action.kind == UiCommand::Kind::Console)
-    {
-        Console console;
-        co_await console.run(ui);
-        co_return;
-    }
-    if (action.kind == UiCommand::Kind::QuickChess)
-    {
-        co_await view.openQuickChessMenu(ui);
-        co_return;
-    }
-    if (action.kind == UiCommand::Kind::Interact)
-    {
-        co_await view.checkEvent1(ui, view.man_x_, view.man_y_, view.towards_);
-        co_return;
-    }
-    switch (action.kind)
-    {
-    case UiCommand::Kind::Cancel:
-    {
-        co_await view.openQuickChessMenu(ui);
-        co_return;
-    }
-    case UiCommand::Kind::ContextMenu:
-    {
-        // 觸控裝置只有一個返回鍵；收起後可直接重開整備，系統選單仍在整備標題列。
-        if (view.submap_id_ == 53)
-        {
-            co_await view.openQuickChessMenu(ui);
-        }
-        else
-        {
-            co_await view.chess_mod_->showSystemMenu(ui);
-        }
-        co_return;
-    }
-    default:
-        break;
-    }
+    co_await checkEvent1(ui, man_x_, man_y_, towards_);
 }
 
-UiTask<void> SubScene::advance(UiFlow& ui, EngineEvent& event)
+UiTask<void> SubScene::openSystemMenu(UiFlow ui)
+{
+    if (submap_id_ == 53)
+        co_await openQuickChessMenu(ui);
+    else
+        co_await chess_mod_->showSystemMenu(ui);
+}
+
+UiTask<void> SubScene::advance(UiFlow ui)
 {
     auto& view = *this;
     auto engine = Engine::getInstance();
@@ -607,7 +602,6 @@ UiTask<void> SubScene::advance(UiFlow& ui, EngineEvent& event)
     if (view.isExit(x, y) || view.isJumpSubScene(x, y))
     {
         view.way_que_.clear();
-        //clearEvent(event);
         view.total_step_ = 0;
     }
     //键盘走路部分，检测4个方向键
@@ -747,14 +741,18 @@ UiTask<void> SubScene::advance(UiFlow& ui, EngineEvent& event)
 UiTask<int> SubScene::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.open(view);
-    auto weather = ui.openWithoutInput(*Weather::getInstance());
     UiFlow::LocationScope location(ui, view);
     UiScopeExit cleanup([&]
                         {
                             Audio::getInstance()->playMusic(view.exit_music_);
                         });
 
+    co_return co_await ui.run(view);
+}
+
+UiTask<void> SubScene::initialize(UiFlow ui)
+{
+    auto& view = *this;
     view.calViewRegion();
     view.towards_ = MainScene::getInstance()->towards_;
 
@@ -816,39 +814,20 @@ UiTask<int> SubScene::run(UiFlow& ui)
             co_await view.openQuickChessMenu(ui);
         }
     }
-    BattleInbox<UiCommand> inbox([]
-                                 {
-                                     return true;
-                                 });
-    while (!view.isComplete())
-    {
-        const auto event = co_await inbox.waitFor(presentation, view.commands());
-        if (const auto* command = std::get_if<UiCommand>(&event))
-        {
-            co_await view.handleAction(ui, *command);
-        }
-        else
-        {
-            EngineEvent tick{ };
-            co_await view.advance(ui, tick);
-        }
-    }
-    co_return view.result_;
 }
 
 void SubScene::onEvent(EngineEvent& event)
 {
-    if ((event.type == EVENT_KEY_UP && event.key.key == K_TAB)
-        || (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        commands_.publish({ UiCommand::Kind::Console });
-    }
+    if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK)
+        activate(
+            [](UiFlow ui)
+            {
+                return openConsole(std::move(ui));
+            });
     else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
-    {
-        onCancel();
-    }
-    else if (submap_id_ == 53 && event.type == EVENT_KEY_UP && event.key.key == K_Q)
-    {
-        commands_.publish({ UiCommand::Kind::QuickChess });
-    }
+        activate(ui::co_invoke(
+            [this](UiFlow ui) -> UiTask<void>
+            {
+                co_await openQuickChessMenu(ui);
+            }));
 }

@@ -360,9 +360,7 @@
     <ClInclude Include="UiFlow.h" />
     <ClInclude Include="UiOutput.h" />
     <ClInclude Include="UiWait.h" />
-    <ClInclude Include="UiCommand.h" />
     <ClInclude Include="UiActivationGate.h" />
-    <ClInclude Include="BattleInbox.h" />
     <ClInclude Include="UiScrollState.h" />
     <ClInclude Include="UiScrollBar.h" />
     <ClInclude Include="BattleLogView.h" />

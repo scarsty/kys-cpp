@@ -1,9 +1,7 @@
 ﻿#include "UiFlow.h"
-#include "BattleInbox.h"
 #include "MainScene.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGuiSessionAdapter.h"
-#include "Console.h"
 #include "GameUtil.h"
 #include "GrpIdxFile.h"
 #include "Random.h"
@@ -22,6 +20,26 @@ MainScene::MainScene()
     cloud_group_ = std::make_shared<CloudGroup>();
     cloud_group_->init(100, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
     addChild(cloud_group_);
+    onShortcut(K_TAB,
+               [](UiFlow ui)
+               {
+                   return openConsole(std::move(ui));
+               });
+    onContextMenu(
+        [this](UiFlow ui)
+        {
+            return openSystemMenu(std::move(ui));
+        });
+    onUpdate(
+        [this](UiFlow ui)
+        {
+            return advance(std::move(ui));
+        });
+    onDismiss(
+        [this](UiFlow ui)
+        {
+            return openContextMenu(std::move(ui));
+        });
     //getEntrance();
 }
 
@@ -231,6 +249,7 @@ void MainScene::drawBackground()
     //LOG("%d buildings in %g s.\n", building_count, t1.getElapsedTime());
     //Engine::getInstance()->setColor(Engine::getInstance()->getTexture(), { 227, 207, 87, 255 });
     Engine::getInstance()->renderTextureToMain("scene");
+    Weather::getInstance()->draw();
 }
 
 void MainScene::backRun()
@@ -316,18 +335,6 @@ Widget::PointerResult MainScene::onPointerEvent(const PointerEvent& event)
     }
 
     return PointerResult::Handled;
-}
-
-bool MainScene::onCancel()
-{
-    commands_.publish({ UiCommand::Kind::Cancel });
-    return true;
-}
-
-bool MainScene::onContextMenu()
-{
-    commands_.publish({ UiCommand::Kind::ContextMenu });
-    return true;
 }
 
 void MainScene::tryWalk(int x, int y)
@@ -447,37 +454,17 @@ void MainScene::forceEnterSubScene(int submap_id, int x, int y, int event)
     setVisible(false);
 }
 
-UiTask<void> MainScene::handleAction(UiFlow& ui, UiCommand action)
+UiTask<void> MainScene::openContextMenu(UiFlow ui)
 {
-    auto& view = *this;
-    if (action.kind == UiCommand::Kind::Console)
-    {
-        Console console;
-        co_await console.run(ui);
-        co_return;
-    }
-    switch (action.kind)
-    {
-    case UiCommand::Kind::Cancel:
-    {
-        co_await KysChess::ChessGuiSessionAdapter(
-            KysChess::applicationChessSession())
-            .showContextMenu(ui);
-        co_return;
-    }
-    case UiCommand::Kind::ContextMenu:
-    {
-        co_await KysChess::ChessGuiSessionAdapter(
-            KysChess::applicationChessSession())
-            .showSystemMenu(ui);
-        co_return;
-    }
-    default:
-        break;
-    }
+    co_await KysChess::ChessGuiSessionAdapter(KysChess::applicationChessSession()).showContextMenu(ui);
 }
 
-UiTask<void> MainScene::advance(UiFlow& ui, EngineEvent& event)
+UiTask<void> MainScene::openSystemMenu(UiFlow ui)
+{
+    co_await KysChess::ChessGuiSessionAdapter(KysChess::applicationChessSession()).showSystemMenu(ui);
+}
+
+UiTask<void> MainScene::advance(UiFlow ui)
 {
     auto& view = *this;
     auto engine = Engine::getInstance();
@@ -633,8 +620,6 @@ UiTask<void> MainScene::advance(UiFlow& ui, EngineEvent& event)
 UiTask<int> MainScene::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.open(view);
-    auto weather = ui.openWithoutInput(*Weather::getInstance());
 
     view.calViewRegion();
     //if (force_submap_ >= 0)
@@ -643,24 +628,7 @@ UiTask<int> MainScene::run(UiFlow& ui)
     //}
     //一大块地面的纹理
     //earth_texture = Engine::getInstance()->createRenderedTexture(COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-    BattleInbox<UiCommand> inbox([]
-                                 {
-                                     return true;
-                                 });
-    while (!view.isComplete())
-    {
-        const auto event = co_await inbox.waitFor(presentation, view.commands());
-        if (const auto* command = std::get_if<UiCommand>(&event))
-        {
-            co_await view.handleAction(ui, *command);
-        }
-        else
-        {
-            EngineEvent tick{ };
-            co_await view.advance(ui, tick);
-        }
-    }
-    co_return view.result_;
+    co_return co_await ui.run(view);
 }
 
 bool MainScene::isEntrance(int x, int y)
@@ -675,13 +643,16 @@ bool MainScene::isEntrance(int x, int y)
 
 void MainScene::onEvent(EngineEvent& event)
 {
-    if ((event.type == EVENT_KEY_UP && event.key.key == K_TAB)
-        || (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        commands_.publish({ UiCommand::Kind::Console });
-    }
+    if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK)
+        activate(
+            [](UiFlow ui)
+            {
+                return openConsole(std::move(ui));
+            });
     else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
-    {
-        onCancel();
-    }
+        activate(
+            [this](UiFlow ui)
+            {
+                return openContextMenu(std::move(ui));
+            });
 }

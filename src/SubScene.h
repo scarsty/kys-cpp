@@ -2,7 +2,6 @@
 #include "Cloud.h"
 #include "Save.h"
 #include "Scene.h"
-#include "UiCommand.h"
 #include "UiFlow.h"
 
 #include <memory>
@@ -17,23 +16,8 @@ class ChessMod;
 class SubScene : public Scene
 {
 public:
-    UiOutput<UiCommand>& commands()
-    {
-        return commands_;
-    }
-
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
     void onEvent(EngineEvent& event) override;
-
-    bool onConfirm() override
-    {
-        commands_.publish({ UiCommand::Kind::Interact });
-        return true;
-    }
-
-    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
-
-    [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
 
     SubScene(int id);
     virtual ~SubScene();
@@ -81,8 +65,6 @@ public:
     PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void backRun() override;
 
-    virtual bool onCancel() override;
-    virtual bool onContextMenu() override;
 
     void tryWalk(int x, int y);
 
@@ -134,7 +116,10 @@ public:
     void reDrawEarthTexture();
 
 private:
-    UiOutput<UiCommand> commands_;
+    UiTask<void> initialize(UiFlow ui);
+    UiTask<void> advance(UiFlow ui);
+    UiTask<void> interact(UiFlow ui);
+    UiTask<void> openSystemMenu(UiFlow ui);
 
     SubScene();
 };

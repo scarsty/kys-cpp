@@ -3,23 +3,13 @@
 #include "Object.h"
 #include "Scene.h"
 #include "Types.h"
-#include "UiCommand.h"
 #include "UiFlow.h"
 
 class MainScene : public Scene
 {
 public:
-    UiOutput<UiCommand>& commands()
-    {
-        return commands_;
-    }
-
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
     void onEvent(EngineEvent& event) override;
-
-    [[nodiscard]] UiTask<void> handleAction(UiFlow& ui, UiCommand action);
-
-    [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
 
     MainScene();
     ~MainScene();
@@ -60,8 +50,6 @@ public:
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
-    virtual bool onCancel() override;
-    virtual bool onContextMenu() override;
 
     void tryWalk(int x, int y);
     void setEntrance();
@@ -84,5 +72,7 @@ public:
     int getViewCloud() { return view_cloud_; }
 
 private:
-    UiOutput<UiCommand> commands_;
+    UiTask<void> advance(UiFlow ui);
+    UiTask<void> openContextMenu(UiFlow ui);
+    UiTask<void> openSystemMenu(UiFlow ui);
 };

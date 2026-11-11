@@ -28,8 +28,6 @@ class BattleScene : public Scene
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-    [[nodiscard]] UiTask<void> advance(UiFlow& ui, EngineEvent& event);
-
     RandomDouble rand_;
 
     BattleScene();
@@ -228,4 +226,7 @@ protected:
     int prev_music_ = 0;
 
     std::vector<ExtendedTeammateInfo> extended_teammates_;    // Dynamic battle teammate info for real deployed pieces
+private:
+    UiTask<void> initialize(UiFlow ui);
+    UiTask<void> advance(UiFlow ui);
 };

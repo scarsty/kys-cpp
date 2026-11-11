@@ -14,8 +14,6 @@ class SubScene;
 class UiSession;
 class UiFlow;
 class UiActionScope;
-template <class Command>
-class BattleInbox;
 
 enum class UiInputOwnership
 {
@@ -29,22 +27,44 @@ enum class UiPriority
     System
 };
 
+// 輸入只沿單一路徑啟用：停用 → 取得輸入 → 等待放開 → 就緒。
 struct UiPresentationState
 {
+    enum class Input
+    {
+        Disabled,
+        Acquire,
+        Release,
+        Ready
+    };
+
     bool live = true;
-    bool armed{ };
-    bool waiting{ };
-    bool rearm{ };
-    bool presented{ };
-    unsigned blocks{ };
-    std::uint64_t generation{ };
-    std::uint64_t ingressCutoff{ };
+    bool active{};
+    bool presented{};
+    unsigned blocks{};
+    Input input{};
+    std::uint64_t ingressCutoff{};
     std::function<void()> cancelWait;
-    bool active{ };
-    bool tickOnly{ };
-    bool acquiring{ };
-    std::pair<std::uint64_t, std::uint64_t> layoutRevision{ };
-    std::function<void()> frameWait;
+
+    bool acceptsInput() const
+    {
+        return live && active && presented && !blocks && input == Input::Ready;
+    }
+    void requestInput()
+    {
+        input = Input::Acquire;
+        presented = false;
+    }
+    void suspendInput()
+    {
+        input = Input::Disabled;
+    }
+    void invalidateInput()
+    {
+        if (input != Input::Disabled)
+            requestInput();
+        presented = false;
+    }
 };
 
 class UiInputBlock
@@ -53,7 +73,7 @@ public:
     explicit UiInputBlock(std::shared_ptr<UiPresentationState> state) : state_(std::move(state))
     {
         ++state_->blocks;
-        state_->armed = false;
+        state_->invalidateInput();
     }
 
     UiInputBlock(UiInputBlock&&) noexcept = default;
@@ -68,10 +88,7 @@ public:
         assert(state_->blocks > 0);
         if (--state_->blocks == 0)
         {
-            state_->rearm = state_->waiting;
-            state_->presented = false;
-            state_->tickOnly = false;
-            state_->acquiring = false;
+            state_->invalidateInput();
         }
     }
 
@@ -90,33 +107,29 @@ public:
     template <class T> [[nodiscard]] UiTask<T> waitFor(UiOutput<T>& output)
     {
         auto state = state_;
-        co_return co_await uiAwaitValue<T>([state, binding = output.binding()](auto pending)
+        co_return co_await uiAwaitValue<T>(
+            [state, binding = output.binding()](auto pending)
             {
-                assert(state->live && !state->waiting && !binding->accept);
-                state->waiting = true;
-                state->rearm = true;
-                state->presented = false;
-                state->armed = false;
-                state->acquiring = false;
+                assert(state->live && state->input == UiPresentationState::Input::Disabled && !binding->accept);
+                state->requestInput();
                 state->cancelWait = [pending]
                 {
                     pending->finish(asio::error::operation_aborted);
                 };
                 pending->disconnect = [state, binding]
                 {
-                    binding->accept = { };
-                    state->waiting = false;
-                    state->armed = false;
-                    state->cancelWait = { };
+                    binding->accept = {};
+                    state->suspendInput();
+                    state->cancelWait = {};
                 };
                 binding->accept = [state, pending](T value)
                 {
-                    if (!state->live || !state->active || !state->armed || state->blocks)
+                    if (!state->acceptsInput())
                     {
                         return false;
                     }
                     UiPresentation::decisionAccepted();
-                    pending->finish({ }, std::move(value));
+                    pending->finish({}, std::move(value));
                     return true;
                 };
             });
@@ -133,8 +146,6 @@ private:
     friend class UiSession;
     friend class UiFlow;
     friend class UiActionScope;
-    template <class Command>
-    friend class BattleInbox;
     UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input);
     static void decisionAccepted();
     UiSession& ui_;

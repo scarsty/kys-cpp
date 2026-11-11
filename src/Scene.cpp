@@ -1,7 +1,8 @@
-﻿#include "UiFlow.h"
-#include "Scene.h"
+﻿#include "Console.h"
 #include "GameUtil.h"
+#include "Scene.h"
 #include "TextureManager.h"
+#include "UiFlow.h"
 #include <map>
 #include <queue>
 
@@ -343,4 +344,10 @@ Point Scene::getPositionOnWholeEarth(int x, int y)
     p.y += 2 * TILE_H - render_center_y_;    //这里多加了2个TILE_H，使坐标0也画完整
     //p.y -= render_center_y_;
     return p;
+}
+
+UiTask<void> Scene::openConsole(UiFlow ui)
+{
+    Console console;
+    co_await console.run(ui);
 }

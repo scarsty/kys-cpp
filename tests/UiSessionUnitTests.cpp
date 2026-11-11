@@ -1,4 +1,3 @@
-#include "BattleInbox.h"
 #include "UiChoiceList.h"
 #include "UiControls.h"
 #include "UiFlow.h"
@@ -630,34 +629,232 @@ TEST_CASE("Session joins both workflows before returning or propagating failure"
     CHECK(session.inputOwner() == nullptr);
 }
 
-TEST_CASE("Battle inbox accepts Resume while simulation ticks are disabled", "[ui][coroutine][session]")
+TEST_CASE("Paused updates leave Resume actionable and run once per rendered frame", "[ui][coroutine][updates]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
-    TestView log(memory, "log");
+    UiScreen<int> screen;
     bool paused = true;
+    int steps{}, updates{}, previousFrame{};
+    screen.onUpdate(ui::co_invoke(
+        [&](UiFlow) -> UiTask<void>
+        {
+            CHECK(memory.frames > previousFrame);
+            previousFrame = memory.frames;
+            ++updates;
+            if (!paused && ++steps == 3)
+                screen.complete(steps);
+            co_return;
+        }));
+    screen.onClick(screen, ui::co_invoke(
+                               [&](UiFlow) -> UiTask<void>
+                               {
+                                   CHECK(paused);
+                                   CHECK(steps == 0);
+                                   paused = false;
+                                   co_return;
+                               }));
+    memory.onInput = [&](Widget& view)
+    {
+        if (paused && updates >= 3)
+        {
+            EngineEvent event{};
+            event.type = EVENT_KEY_UP;
+            event.key.key = K_RETURN;
+            view.dispatchInput(event);
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(screen) == 3);
+    };
+    session.run(application(), waitForShutdown(ui));
+    CHECK(updates >= 6);
+}
+
+TEST_CASE("Updates and actions serialize across nested screens and frame waits", "[ui][coroutine][updates]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    UiScreen<int> parent, child;
+    int updates{}, actions{};
+    bool updating{}, childClosed{};
+    parent.onUpdate(ui::co_invoke(
+        [&](UiFlow flow) -> UiTask<void>
+        {
+            CHECK(actions == 0);
+            CHECK_FALSE(updating);
+            updating = true;
+            ++updates;
+            if (updates == 1)
+            {
+                CHECK(co_await flow.run(child) == 5);
+                childClosed = true;
+                co_await flow.nextFrame();
+            }
+            updating = false;
+        }));
+    parent.onClick(parent, ui::co_invoke(
+                               [&](UiFlow flow) -> UiTask<void>
+                               {
+                                   CHECK(childClosed);
+                                   CHECK_FALSE(updating);
+                                   ++actions;
+                                   const int before = updates;
+                                   for (int i = 0; i < 3; ++i)
+                                       co_await flow.nextFrame();
+                                   CHECK(updates == before);
+                                   parent.complete(7);
+                               }));
+    memory.onInput = [&](Widget& view)
+    {
+        if (&view == &child)
+        {
+            CHECK(updating);
+            CHECK(updates == 1);
+            child.complete(5);
+        }
+        else
+        {
+            CHECK(&view == &parent);
+            EngineEvent event{};
+            event.type = EVENT_KEY_UP;
+            event.key.key = K_RETURN;
+            view.dispatchInput(event);
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(parent) == 7);
+    };
+    session.run(application(), waitForShutdown(ui));
+    CHECK(actions == 1);
+}
+
+TEST_CASE("Instant updates preserve slider capture across rendered frames", "[ui][coroutine][updates]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    UiScreen<int> screen;
+    auto slider = screen.addChild<UiSlider>();
+    slider->layoutTrack({0, 0, 100, 30}, 0, 100);
+    int updates{}, stage{}, previousFrame{};
+    screen.onUpdate(ui::co_invoke(
+        [&](UiFlow) -> UiTask<void>
+        {
+            ++updates;
+            co_return;
+        }));
+    memory.onInput = [&](Widget& view)
+    {
+        if (memory.frames == previousFrame)
+            return;
+        previousFrame = memory.frames;
+        PointerEvent event;
+        event.button = SDL_BUTTON_LEFT;
+        event.insidePresent = true;
+        event.uiPosition = {float(stage == 0 ? 25 : 90), 15};
+        event.phase = stage == 0   ? PointerPhase::ButtonDown
+                      : stage == 3 ? PointerPhase::ButtonUp
+                                   : PointerPhase::Motion;
+        view.dispatchPointerEvent(event);
+        if (++stage == 4)
+            screen.complete(slider->value());
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(screen) == 90);
+    };
+    session.run(application(), waitForShutdown(ui));
+    CHECK(updates >= 3);
+}
+
+TEST_CASE("An update that rebuilds controls reacquires input before accepting another action",
+          "[ui][coroutine][updates]")
+{
+    MemoryUi memory;
+    int acquisitions{};
+    auto driver = memory.driver();
+    driver.acquireInput = [&]
+    {
+        ++acquisitions;
+    };
+    UiSession session(std::move(driver), 1ms);
+    UiFlow ui(session);
+    UiScreen<int> screen;
+    bool rebuild{}, rebuilt{};
+    int previousAcquisitions{};
+    screen.onUpdate(ui::co_invoke(
+        [&](UiFlow) -> UiTask<void>
+        {
+            if (rebuild)
+            {
+                screen.addChild<Widget>();
+                rebuild = false;
+                rebuilt = true;
+            }
+            co_return;
+        }));
     memory.onInput = [&](Widget&)
     {
-        if (paused)
+        if (rebuilt)
         {
-            log.decisions().publish(1);
+            CHECK(acquisitions == previousAcquisitions + 1);
+            screen.complete(1);
+        }
+        else if (!rebuild)
+        {
+            previousAcquisitions = acquisitions;
+            rebuild = true;
         }
     };
-    auto flow = [&]() -> UiTask<void> {
-        auto screen = ui.open(log);
-        BattleInbox<int> inbox([&]
-                               {
-                                   return !paused;
-                               });
-        CHECK(std::get<int>(co_await inbox.waitFor(screen, log.decisions())) == 1);
-        paused = false;
-        for (int i = 0; i < 3; ++i)
-        {
-            CHECK(std::holds_alternative<BattleFrameTick>(co_await inbox.waitFor(screen, log.decisions())));
-        }
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(screen) == 1);
     };
-    session.run(flow(), waitForShutdown(ui));
+    session.run(application(), waitForShutdown(ui));
+}
+
+TEST_CASE("Shutdown cancels and joins a suspended update before detaching", "[ui][coroutine][updates]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    UiScreen<int> screen;
+    bool started{}, cleaned{};
+    screen.onUpdate(ui::co_invoke(
+        [&](UiFlow flow) -> UiTask<void>
+        {
+            started = true;
+            try
+            {
+                for (;;)
+                    co_await flow.nextFrame();
+            }
+            catch (const asio::system_error& error)
+            {
+                CHECK(error.code() == asio::error::operation_aborted);
+            }
+            co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
+            co_await flow.delay(1ms);
+            CHECK(ui.ownsInput(screen));
+            cleaned = true;
+        }));
+    memory.onPresent = [&]
+    {
+        if (started)
+            session.requestShutdown();
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK_THROWS_AS(co_await ui.run(screen), asio::system_error);
+        CHECK(cleaned);
+        CHECK_FALSE(ui.ownsInput(screen));
+    };
+    session.run(application(), waitForShutdown(ui));
 }
 
 TEST_CASE("Keyboard, held input and text entry follow focus independently of visual selection",

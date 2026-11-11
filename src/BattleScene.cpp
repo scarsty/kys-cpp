@@ -266,6 +266,7 @@ void BattleScene::drawBackground()
     }
 
     //LOG("Battle scene drawn\n");
+    Weather::getInstance()->draw();
 }
 
 bool BattleScene::onCancel()
@@ -2191,7 +2192,7 @@ void BattleScene::makeEarthTexture()
     Engine::getInstance()->resetRenderTarget();
 }
 
-UiTask<void> BattleScene::advance(UiFlow& ui, EngineEvent& event)
+UiTask<void> BattleScene::advance(UiFlow ui)
 {
     auto& view = *this;
     if (view.battle_roles_.empty())
@@ -2286,8 +2287,16 @@ UiTask<void> BattleScene::advance(UiFlow& ui, EngineEvent& event)
 UiTask<int> BattleScene::run(UiFlow& ui)
 {
     auto& view = *this;
-    auto presentation = ui.open(view);
-    auto weather = ui.openWithoutInput(*Weather::getInstance());
+    onOpen(
+        [this](UiFlow flow)
+        {
+            return initialize(std::move(flow));
+        });
+    onUpdate(
+        [this](UiFlow flow)
+        {
+            return advance(std::move(flow));
+        });
     UiScopeExit cleanup([&]
                         {
                             //清空全部角色的位置层
@@ -2297,6 +2306,12 @@ UiTask<int> BattleScene::run(UiFlow& ui)
                             }
                         });
 
+    co_return co_await ui.run(view);
+}
+
+UiTask<void> BattleScene::initialize(UiFlow ui)
+{
+    auto& view = *this;
     view.calViewRegion();
 
     Audio::getInstance()->playMusic(view.info_->Music);
@@ -2315,11 +2330,4 @@ UiTask<int> BattleScene::run(UiFlow& ui)
     //排序
     view.sortRoles();
     view.acting_role_ = view.battle_roles_[0];
-    while (!view.isComplete())
-    {
-        co_await ui.nextFrame();
-        EngineEvent tick{ };
-        co_await view.advance(ui, tick);
-    }
-    co_return view.result_;
 }

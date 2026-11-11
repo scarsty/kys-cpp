@@ -89,24 +89,18 @@ void UiActionScope::ready()
 {
     if (!closing_)
     {
-        state_->waiting = true;
-        state_->rearm = true;
-        state_->presented = false;
-        state_->acquiring = false;
+        state_->requestInput();
     }
 }
 
 bool UiActionScope::accept(std::shared_ptr<UiActionBinding> binding)
 {
-    if (closing_ || foreground_ || !state_->live || !state_->active || !state_->armed || state_->blocks
-        || binding->lifetime.expired())
+    if (closing_ || foreground_ || !state_->acceptsInput() || binding->lifetime.expired())
     {
         return false;
     }
     foreground_ = true;
-    state_->armed = false;
-    state_->waiting = false;
-    state_->rearm = false;
+    state_->suspendInput();
     ++Widget::input_dispatch_revision_;
     enqueue(std::move(binding), Kind::Foreground);
     return true;
@@ -124,25 +118,41 @@ void UiActionScope::enqueue(std::shared_ptr<UiActionBinding> binding, Kind kind)
         hover_work_ = work;
     }
     // 連普通工廠也延至輸入分派結束後才呼叫。
-    asio::post(flow_.executor(), [scope = shared_from_this(), work]
-        {
-            if (scope->closing_ || work->cancelled)
-            {
-                scope->finished(work, { });
-                return;
-            }
-            try
-            {
-                work->started = true;
-                auto flow = scope->flow_;
-                flow.scope_ = scope;
-                flow.invocation_ = work;
-                scope->spawn(work, work->binding->invoke(std::move(flow)));
-            } catch (...)
-            {
-                scope->finished(work, std::current_exception());
-            }
-        });
+    asio::post(flow_.executor(),
+               [scope = shared_from_this(), work]
+               {
+                   if (scope->closing_ || work->cancelled ||
+                       (work->kind == Kind::Update && (!scope->state_->active || scope->state_->blocks)))
+                   {
+                       scope->finished(work, {});
+                       return;
+                   }
+                   try
+                   {
+                       work->started = true;
+                       auto flow = scope->flow_;
+                       flow.scope_ = scope;
+                       flow.invocation_ = work;
+                       auto task = work->kind == Kind::Update ? scope->runUpdate(std::move(flow), work->binding)
+                                                              : work->binding->invoke(std::move(flow));
+                       scope->spawn(work, std::move(task));
+                   }
+                   catch (...)
+                   {
+                       scope->finished(work, std::current_exception());
+                   }
+               });
+}
+
+UiTask<void> UiActionScope::runUpdate(UiFlow flow, std::shared_ptr<UiActionBinding> binding)
+{
+    const auto revision = binding->owner->interactionRevision();
+    co_await binding->invoke(std::move(flow));
+    if (binding->owner->interactionRevision() != revision)
+    {
+        state_->invalidateInput();
+        Widget::cancelPointerCaptureForSubtree(binding->owner);
+    }
 }
 
 void UiActionScope::spawn(std::shared_ptr<Work> work, UiTask<void> task)
@@ -183,6 +193,10 @@ void UiActionScope::finished(const std::shared_ptr<Work>& work, std::exception_p
         foreground_ = false;
         ready();
     }
+    else if (work->kind == Kind::Update)
+    {
+        foreground_ = false;
+    }
     else if (hover_work_.lock() == work)
     {
         hover_work_.reset();
@@ -212,6 +226,16 @@ void UiActionScope::change(std::shared_ptr<UiActionBinding> binding)
         }
     }
     enqueue(std::move(binding), Kind::Change);
+}
+
+void UiActionScope::update(Widget& view)
+{
+    if (!closing_ && !foreground_ && view.update_action_ && state_->live && state_->active && state_->presented &&
+        !state_->blocks)
+    {
+        foreground_ = true;
+        enqueue(view.update_action_, Kind::Update);
+    }
 }
 
 void UiActionScope::hover(std::shared_ptr<UiActionBinding> binding)
@@ -258,9 +282,7 @@ void UiActionScope::notify()
 void UiActionScope::requestClose()
 {
     closing_ = true;
-    state_->armed = false;
-    state_->waiting = false;
-    state_->rearm = false;
+    state_->suspendInput();
     ++Widget::input_dispatch_revision_;
     notify();
 }

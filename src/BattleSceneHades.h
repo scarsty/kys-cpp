@@ -96,7 +96,8 @@ protected:
     [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui);
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
-    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow& ui, BattleControlId control);
+    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, BattleControlId control);
+    UiTask<void> updateBattle(UiFlow ui);
     void drawBattleControls();
     void drawPieceInspector();
     BattleControlLayout battleControlLayout() const;
@@ -130,6 +131,7 @@ protected:
     void switchBattleViewMode(bool paperView);
     int getPlaybackUpdatesThisRender();
     [[nodiscard]] UiTask<void> advanceBattlePlayback(UiFlow& ui);
+    [[nodiscard]] UiTask<void> advanceBattleStep(UiFlow& ui);
     BattleSceneCameraBounds makeCameraBounds() const;
     Pointf clampPaperCameraCenter(Pointf center) const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
@@ -160,7 +162,6 @@ protected:
     bool completed_scene_run_{ };
     bool half_speed_step_on_next_render_ = true;
     bool battle_paused_ = false;
-    UiOutput<BattleControlId> commands_;
     bool active_paper_battle_view_ = false;
     bool camera_auto_center_{ };
     BattleSceneCamera camera_;

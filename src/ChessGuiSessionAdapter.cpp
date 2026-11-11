@@ -1,7 +1,6 @@
-#include "UiFlow.h"
-#include "BattleInbox.h"
-#include "UiCommand.h"
 #include "ChessGuiSessionAdapter.h"
+#include "UiFlow.h"
+#include "UiScreen.h"
 
 #include "BattleSceneHades.h"
 #include "battle/BattlePresentationVisuals.h"
@@ -1092,7 +1091,7 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
 namespace
 {
 
-class ChessPvpVerificationNode : public Menu
+class ChessPvpVerificationNode : public UiScreen<bool>
 {
 public:
     ChessPvpVerificationNode(
@@ -1103,10 +1102,23 @@ public:
           targetLabel_(std::move(targetLabel))
     {
         dark_ = 1;
-        addChild(
-            std::make_shared<ChessPvpUiButton>("取消驗證", 220, 50, 24),
-            530,
-            635);
+        auto cancel = addChild<ChessPvpUiButton>("取消驗證", 220, 50, 24);
+        cancel->setPosition(530, 635);
+        onClick(*cancel,
+                [this](UiFlow)
+                {
+                    return cancelVerification();
+                });
+        onDismiss(
+            [this](UiFlow)
+            {
+                return cancelVerification();
+            });
+        onUpdate(
+            [this](UiFlow)
+            {
+                return advance();
+            });
     }
 
     void draw() override
@@ -1156,40 +1168,27 @@ public:
         engine->drawRoundedRect({150, 165, 170, 255}, 390, 595, progressWidth, 20, 5);
     }
 
-    bool finished() const
-    {
-        return verifier_.finished();
-    }
-    void advance()
-    {
-        verifier_.step(160, 2400);
-    }
-
-    bool onConfirm() override
-    {
-        cancelled_ = true;
-        decisions_.publish(-1);
-        return true;
-    }
-
-    bool onCancel() override
-    {
-        cancelled_ = true;
-        decisions_.publish(-1);
-        return true;
-    }
-
-    bool cancelled() const { return cancelled_; }
     ChessPvpSaveVerificationResult takeVerificationResult()
     {
-        assert(!cancelled_ && verifier_.finished());
+        assert(verifier_.finished());
         return verifier_.takeResult();
     }
 
 private:
     ChessPvpSaveVerifier verifier_;
     std::string targetLabel_;
-    bool cancelled_ = false;
+    UiTask<void> cancelVerification()
+    {
+        complete(false);
+        co_return;
+    }
+    UiTask<void> advance()
+    {
+        verifier_.step(160, 2400);
+        if (verifier_.finished())
+            complete(true);
+        co_return;
+    }
 };
 
 std::string_view pvpSaveValidationStep(ChessPvpSaveError error)
@@ -1222,22 +1221,7 @@ std::string_view pvpSaveValidationStep(ChessPvpSaveError error)
         std::move(content),
         payload,
         std::move(targetLabel));
-    {
-        auto screen = ui.open(*verification);
-        BattleInbox<int> inbox([]
-                               {
-                                   return true;
-                               });
-        while (!verification->finished())
-        {
-            if (std::holds_alternative<int>(co_await inbox.waitFor(screen, verification->decisions())))
-            {
-                break;
-            }
-            verification->advance();
-        }
-    }
-    if (verification->cancelled())
+    if (!co_await ui.run(*verification))
     {
         co_return std::nullopt;
     }
