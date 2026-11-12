@@ -68,7 +68,7 @@ public:
 
     bool onEvent(EngineEvent& event) override;
 
-    void onTextEdited() override;
+    void onValueChanged() override;
 
     Widget* textInputTarget() override
     {
@@ -131,7 +131,7 @@ protected:
     [[nodiscard]] UiTask<void> consumeSelectionResult(UiFlow ui, int itemIdx);
     [[nodiscard]] UiTask<bool> confirmSelection(UiFlow& ui, int selectionIdx);
 
-    InputBox* inputBox_{}; // Only present if needed, always added as child if present
+    TextInput* inputBox_{ };
     TextBox* titleBox_{};
     Button* previousButton_{};
     Button* nextButton_{};
@@ -140,7 +140,7 @@ protected:
     int itemsPerPage_ = 10;
     bool isDefaultPage_ = false;
     int fontSize_ = 20;
-    MenuText* selections_{};
+    MenuList* selections_{ };
 
     std::vector<std::string> items_;
     SuperMenuTextExtraOptions extraOpts_;

@@ -49,7 +49,7 @@ Color mutedTextColorForStyle()
 ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : settings_(settings)
 {
     rows_ = addChild<UiFocusGroup>(UiFocusGroup::Direction::Vertical);
-    forceActiveChild(0);
+    focusChild(0);
     for (int i = 0; i < rowCount(); ++i)
     {
         const auto row = rowFromIndex(i);
@@ -82,7 +82,7 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : 
             controls_[i] = std::move(button);
         }
     }
-    rows_->forceActiveChild(0);
+    rows_->focusChild(0);
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
             co_await complete(std::nullopt);

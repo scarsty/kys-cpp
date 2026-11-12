@@ -1,7 +1,5 @@
 ﻿#include "UiFlow.h"
 #include "Console.h"
-#include "BattleNetwork.h"
-#include "BattleScene.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessBalance.h"
 #include "ChessGuiSessionAdapter.h"

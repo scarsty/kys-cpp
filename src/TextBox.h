@@ -4,16 +4,9 @@
 #include "UiScreen.h"
 #include "Widget.h"
 
-class TextBox : public UiScreen<int>
+class TextBox : public Widget
 {
 public:
-    UiBackground backgroundPolicy() const override
-    {
-        return UiBackground::PreviousScreen;
-    }
-
-    using Decision = int;
-
     TextBox() { }
 
     virtual ~TextBox() { }
@@ -41,19 +34,7 @@ public:
 
     virtual void draw() override;
 
-    UiTask<void> dismissAfterFrames(UiFlow ui, int frames);
-
     void setHaveBox(bool h) { have_box_ = h; }
-
-    bool onConfirm() override
-    {
-        return completeFromInput(0);
-    }
-
-    bool onCancel() override
-    {
-        return completeFromInput(-1);
-    }
 
   protected:
 
@@ -74,11 +55,20 @@ public:
     bool resize_with_text_ = false;
 };
 
-class DismissibleTextBox : public TextBox
+class DismissibleTextBox : public UiScreen<int, TextBox>
 {
 public:
     DismissibleTextBox()
     {
         addChild<UiCanvasRegion>();
     }
+
+    UiBackground backgroundPolicy() const override
+    {
+        return UiBackground::PreviousScreen;
+    }
+
+    bool onConfirm() override { return completeFromInput(0); }
+
+    bool onCancel() override { return completeFromInput(-1); }
 };

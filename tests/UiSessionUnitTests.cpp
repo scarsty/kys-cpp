@@ -1,3 +1,7 @@
+#include "Button.h"
+#include "Head.h"
+#include "InputBox.h"
+#include "Menu.h"
 #include "UiChoiceList.h"
 #include "UiControls.h"
 #include "UiFlow.h"
@@ -13,6 +17,44 @@
 #include <string>
 
 using namespace std::chrono_literals;
+
+template <class View>
+constexpr bool hasScreenResult = requires { typename View::Decision; };
+
+static_assert(!hasScreenResult<TextBox> && !hasScreenResult<Button> && !hasScreenResult<Head>);
+static_assert(!hasScreenResult<TextInput> && !hasScreenResult<Menu> && !hasScreenResult<MenuList>);
+static_assert(hasScreenResult<DismissibleTextBox> && hasScreenResult<InputBox> && hasScreenResult<MenuText>);
+
+TEST_CASE("Focus survives child vector growth and sibling removal", "[ui][interactions][lifetime]")
+{
+    struct Group : Widget
+    {
+        Widget* focused() { return focusedChild(); }
+    } group;
+
+    auto* first = group.addChild<UiRegion>();
+    auto* selected = group.addChild<UiRegion>();
+    first->setState(Widget::NodePress);
+    selected->focus();
+    CHECK(first->getState() == Widget::NodePress);
+
+    const auto capacity = group.getChilds().capacity();
+    while (group.getChildCount() <= capacity)
+    {
+        group.addChild<UiRegion>();
+    }
+    CHECK(group.focused() == selected);
+    CHECK(selected->parent() == &group);
+    group.removeChild(*first);
+    CHECK(group.focused() == selected);
+    CHECK(group.focusedIndex() == 0);
+    group.removeChild(*selected);
+    CHECK(group.focused() == nullptr);
+
+    group.getChild(0)->focus();
+    group.clearChilds();
+    CHECK(group.focused() == nullptr);
+}
 
 TEST_CASE("Navigation uses the same intent for keyboard and controller and skips disabled targets",
           "[ui][interactions]")
@@ -96,7 +138,7 @@ TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interact
     } parent;
     auto area = parent.addChild<UiScrollArea>();
     area->layout({0, 0, 100, 100}, {100, 1000});
-    parent.forceActiveChild(0);
+    parent.focusChild(0);
     EngineEvent event{};
     event.type = EVENT_KEY_DOWN;
     event.key.key = SDLK_PAGEDOWN;
@@ -294,6 +336,67 @@ private:
 };
 }    //namespace
 
+TEST_CASE("Screen composition replaces the background and dims once at the root", "[ui][coroutine][presentation]")
+{
+    MemoryUi memory;
+    auto driver = memory.driver();
+    driver.drawScrim = [&]
+    {
+        memory.drawn.push_back("dim");
+    };
+    UiSession session(std::move(driver), 1ms);
+    UiFlow ui(session);
+    TestView previous(memory, "previous");
+
+    struct Content : UiFocusGroup
+    {
+        explicit Content(MemoryUi& memory) : memory(memory) { }
+
+        void drawBackground() override { memory.drawn.push_back("background"); }
+
+        void draw() override { memory.drawn.push_back("content"); }
+
+        MemoryUi& memory;
+    };
+
+    struct Screen : UiScreen<int, Content>
+    {
+        using UiScreen<int, Content>::UiScreen;
+
+        UiBackground backgroundPolicy() const override { return UiBackground::None; }
+
+        bool answer() { return completeFromInput(7); }
+    } screen(memory);
+
+    struct Child : Widget
+    {
+        explicit Child(MemoryUi& memory) : memory(memory) { }
+
+        void draw() override { memory.drawn.push_back("child"); }
+
+        MemoryUi& memory;
+    };
+
+    screen.setDimBackground(true);
+    screen.addChild<Child>(memory)->setDimBackground(true);
+    memory.onPresent = [&]
+    {
+        CHECK((memory.drawn == std::vector<std::string>{ "background", "dim", "content", "child" }));
+        memory.drawn.clear();
+    };
+    memory.onInput = [&](Widget& view)
+    {
+        CHECK(&view == &screen);
+        screen.answer();
+    };
+    auto flow = [&]() -> UiTask<void>
+    {
+        auto backdrop = ui.openWithoutInput(previous);
+        CHECK(co_await ui.run(screen) == 7);
+    };
+    runUi(session, flow(), waitForShutdown(ui));
+}
+
 TEST_CASE("Shared focus skips disabled controls and slider navigation clamps its value", "[ui][interactions]")
 {
     UiFocusGroup group;
@@ -301,9 +404,9 @@ TEST_CASE("Shared focus skips disabled controls and slider navigation clamps its
     auto disabled = group.addChild<UiRegion>();
     auto last = group.addChild<UiSlider>();
     disabled->setEnabled(false);
-    group.forceActiveChild(0);
+    group.focusChild(0);
     CHECK(group.onNavigate({UiNavigation::Next}));
-    CHECK(group.getActiveChildIndex() == 2);
+    CHECK(group.focusedIndex() == 2);
     last->setValue(98);
     CHECK(last->onNavigate({UiNavigation::Right}));
     CHECK(last->value() == 100);
@@ -311,7 +414,7 @@ TEST_CASE("Shared focus skips disabled controls and slider navigation clamps its
     last->onNavigate({UiNavigation::Left});
     CHECK(last->value() == 0);
     CHECK(group.onNavigate({UiNavigation::Next}));
-    CHECK(group.getActiveChildIndex() == 0);
+    CHECK(group.focusedIndex() == 0);
     UiChoice choice(3);
     choice.onConfirm();
     CHECK(choice.value() == 1);
@@ -851,7 +954,7 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
 
     auto* selected = root.addChild<InputControl>();
     auto* editing = root.addChild<InputControl>();
-    root.forceActiveChild(0);
+    root.focusChild(0);
     root.focus = editing;
 
     EngineEvent event{ };
@@ -864,7 +967,7 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
     CHECK(selected->keys == 0);
     CHECK(selected->ticks == 0);
     CHECK(root.textInputTarget() == editing);
-    CHECK(root.getActiveChildIndex() == 0);
+    CHECK(root.focusedIndex() == 0);
 
     event.type = EVENT_KEY_UP;
     event.key.key = K_RETURN;
@@ -1265,7 +1368,7 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
     {
         if (stage == 0 && waiting == 1)
         {
-            root.forceActiveChild(1);
+            root.focusChild(1);
             EngineEvent key{ };
             key.type = EVENT_KEY_DOWN;
             key.key.key = SDLK_RIGHT;
@@ -1280,7 +1383,7 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
                 {
                     root.clearChilds();
                     addTarget(3, { 60, 0, 50, 50 });
-                    root.forceActiveChild(0);
+                    root.focusChild(0);
                     co_return;
                 })));
             ++stage;

@@ -1,6 +1,5 @@
 ﻿#include "Event.h"
 #include "Audio.h"
-#include "BattleScene.h"
 #include "BattleSceneHades.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGuiBattleFlow.h"
@@ -14,7 +13,6 @@
 #include "Script.h"
 #include "SubScene.h"
 #include "Talk.h"
-#include "TeamMenu.h"
 #include "UIShop.h"
 #include "UiFlow.h"
 #include "UiLoop.h"
@@ -38,7 +36,7 @@ void appendUniqueRole(std::vector<Role*>& roles, Role* role)
     }
 }
 
-[[nodiscard]] UiTask<std::vector<Role*>> chooseClassicHadesAllies(UiFlow& ui, const BattleInfo& info)
+std::vector<Role*> classicHadesAllies(const BattleInfo& info)
 {
     std::vector<Role*> allies;
     auto* save = Save::getInstance();
@@ -50,19 +48,15 @@ void appendUniqueRole(std::vector<Role*>& roles, Role* role)
         }
     }
 
-    TeamMenu teamMenu;
-    teamMenu.setMode(1);
-    teamMenu.setForceMainRole(true);
-    co_await teamMenu.run(ui);
-    for (auto* role : teamMenu.getRoles())
+    for (int index = 0; index < TEAMMATE_COUNT; ++index)
     {
         if (allies.size() >= TEAMMATE_COUNT)
         {
             break;
         }
-        appendUniqueRole(allies, role);
+        appendUniqueRole(allies, save->getTeamMate(index));
     }
-    co_return allies;
+    return allies;
 }
 
 KysChess::ChessStandaloneBattleRequest classicHadesRequest(
@@ -272,7 +266,7 @@ UiTask<bool> Event::callEvent(UiFlow& ui, int event_id, Widget* subscene, int su
                 REGISTER_INSTRUCT(5, askBattle);
             case 6:
                 LOG("{}: {}, {}, {}, {}\n", "tryBattle", e[i + 1], e[i + 2], e[i + 3], e[i + 4]);
-                if (co_await tryBattle(ui, e[i + 1], e[i + 4]))
+                if (co_await tryBattle(ui, e[i + 1]))
                 {
                     i += e[i + 2];
                 }
@@ -521,57 +515,28 @@ UiTask<bool> Event::askBattle(UiFlow& ui)
     co_return co_await ui.choose(*menu2_) == 0;
 }
 
-UiTask<bool> Event::tryBattle(UiFlow& ui, int battle_id, int get_exp)
+UiTask<bool> Event::tryBattle(UiFlow& ui, int battle_id)
 {
-    int result = 0;
-    int battle_mode = GameUtil::getInstance()->getInt("game", "battle_mode");
-    LOG("Battle mode: {}\n", battle_mode);
-    if (battle_mode == 0 || battle_mode == 1)
+    const auto* info = BattleMap::getInstance()->getBattleInfo(battle_id);
+    assert(info);
+    const auto allies = classicHadesAllies(*info);
+    assert(!allies.empty());
+    const auto request = classicHadesRequest(battle_id, *info, allies);
+    std::string error;
+    auto standalone = KysChess::ChessStandaloneBattle::prepare(
+        KysChess::applicationChessSession().sharedContent(), request, error);
+    assert(standalone && error.empty());
+    auto session = std::move(*standalone).createSession();
+    BattleSceneHades battle(*session);
+    const int result = co_await battle.run(ui);
+    const bool completed = KysChess::chessGuiBattleReadyForPostBattle(
+        battle.completedSceneRun(), battle.completedActionResult());
+    if (completed)
     {
-        BattleScene battle;
-        battle.setID(battle_id);
-        battle.setHaveFailExp(get_exp);
-        result = co_await battle.run(ui);
-    }
-    else if (battle_mode >= 2 && battle_mode <= 4)
-    {
-        const auto* info = BattleMap::getInstance()->getBattleInfo(battle_id);
-        assert(info);
-        const auto allies = co_await chooseClassicHadesAllies(ui, *info);
-        assert(!allies.empty());
-        auto request = classicHadesRequest(battle_id, *info, allies);
-        std::string error;
-        auto standalone = KysChess::ChessStandaloneBattle::prepare(
-            KysChess::applicationChessSession().sharedContent(),
-            request,
-            error);
-        assert(standalone && error.empty());
-        if (!standalone)
-        {
-            LOG("無法準備獨立即時戰鬥：{}\n", error);
-            result = 1;
-        }
-        else
-        {
-            auto session = std::move(*standalone).createSession();
-            BattleSceneHades battle(*session);
-            result = co_await battle.run(ui);
-            if (KysChess::chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()))
-            {
-                restoreClassicHadesAllyVitals(*session, allies);
-            }
-            else
-            {
-                result = 1;
-            }
-        }
-    }
-    else if (battle_mode == -1)
-    {
-        result = 0;    //直接判断为胜利，用于调试
+        restoreClassicHadesAllyVitals(*session, allies);
     }
     clearTalkBox();
-    co_return result == 0;
+    co_return completed&& result == 0;
 }
 
 void Event::changeMainMapMusic(int music_id)
@@ -1185,7 +1150,7 @@ UiTask<void> Event::fightForTop(UiFlow& ui)
     {
         int p = rand_.rand_int(2);
         co_await oldTalk(ui, 2854 + i * 2 + p, heads[i * 2 + p], rand_.rand_int(2) * 4 + rand_.rand_int(2));
-        if (!co_await tryBattle(ui, 102 + i * 2 + p, 0))
+        if (!co_await tryBattle(ui, 102 + i * 2 + p))
         {
             dead(ui);
             co_return;

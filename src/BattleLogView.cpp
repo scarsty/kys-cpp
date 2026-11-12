@@ -60,7 +60,7 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
 
     body_->setFollowLatest(model_.live);
     actions_ = addChild<UiFocusGroup>();
-    forceActiveChild(actions_->getTag());
+    actions_->focus();
     for (int index = 0; index < controls.size(); ++index)
     {
         auto button = actions_->addChild<UiRegion>();
@@ -72,7 +72,7 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
                              }));
         buttons_.push_back(std::move(button));
     }
-    actions_->forceActiveChild(6);
+    actions_->focusChild(6);
     popupShield_ = addChild<UiRegion>();
     popupShield_->setSize(1280, 720);
     popupList_ = popupShield_->addChild<UiChoiceList>();

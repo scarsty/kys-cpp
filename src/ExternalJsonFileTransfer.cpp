@@ -203,7 +203,7 @@ public:
         std::string title)
         : state_(std::move(state)), title_(std::move(title))
     {
-        dark_ = 1;
+        setDimBackground(true);
     }
 
     void draw() override

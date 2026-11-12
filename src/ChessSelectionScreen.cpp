@@ -40,7 +40,7 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return { category_, query_, selected_, page_, active_child_, detailScroll_, detailTab_ };
+    return { category_, query_, selected_, page_, detailScroll_, detailTab_ };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
@@ -51,7 +51,7 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
     if (std::ranges::contains(visible_, position.selected)) select(position.selected);
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(position.page, 0, pages - 1);
-    active_child_ = position.focused;
+    focused_child_ = nullptr;
     detailScroll_ = position.detailScroll;
     detailTab_ = position.detailTab;
 }
@@ -98,7 +98,7 @@ void ChessSelectionScreen::changePage(int step)
     clicks_.reset();
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(page_ + step, 0, pages - 1);
-    active_child_ = -1;
+    focused_child_ = nullptr;
     ++revision_;
 }
 
@@ -108,7 +108,7 @@ void ChessSelectionScreen::expand(bool value)
     detailScroll_ = 0;
     detailTab_ = 0;
     characterInspector_ = {.expanded = value};
-    active_child_ = -1;
+    focused_child_ = nullptr;
     ++revision_;
 }
 
@@ -133,7 +133,7 @@ ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(SDL_Rect frame,
             return hasKeyboardFocus() || layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog ? confirmSelection(std::move(ui)) : UiTask<void>{ boost::cobalt::noop{ } };
         });
     target.itemIndex = index;
-    if (active_child_ < 0 && index == selected_)
+    if (!focused_child_ && index == selected_)
     {
         target.focus();
     }
@@ -954,7 +954,7 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
                 std::clamp(int(position) + navigation.dx() + navigation.dy() * columns(), 0, int(visible_.size()) - 1);
             select(visible_[next]);
             page_ = next / pageSize();
-            active_child_ = -1;
+            focused_child_ = nullptr;
             ++revision_;
         }
         return true;
@@ -1031,7 +1031,6 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
     public:
         SearchBox() : InputBox("搜尋名稱或拼音", 24)
         {
-            dark_ = 0;
             confirm_ = addChild<Button>();
             cancel_ = addChild<Button>();
             confirm_->setText("搜尋");

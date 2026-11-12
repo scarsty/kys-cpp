@@ -130,7 +130,6 @@
     <ClCompile Include="UiLua.cpp" />
     <ClCompile Include="AtlasManager.cpp" />
     <ClCompile Include="..\mlcc\ZipFile.cpp" />
-    <ClCompile Include="BattleSceneAct.cpp" />
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="ChessApplicationSessionHost.cpp" />
     <ClCompile Include="ChessContextMenu.cpp" />
@@ -152,9 +151,6 @@
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Audio.cpp" />
     <ClCompile Include="BattleMap.cpp" />
-    <ClCompile Include="BattleCursor.cpp" />
-    <ClCompile Include="BattleNetwork.cpp" />
-    <ClCompile Include="BattleScene.cpp" />
     <ClCompile Include="BattleSceneCamera.cpp" />
     <ClCompile Include="BattleSceneCameraInput.cpp" />
     <ClCompile Include="BattleSceneFrameApplier.cpp" />
@@ -164,7 +160,6 @@
     <ClCompile Include="BattleLogView.cpp" />
     <ClCompile Include="ChangelogView.cpp" />
     <ClCompile Include="BattleLogPresenter.cpp" />
-    <ClCompile Include="BattleMenu.cpp" />
     <ClCompile Include="BattleSceneHades.cpp" />
     <ClCompile Include="BattleSceneInspector.cpp" />
     <ClCompile Include="BattleStatsView.cpp" />
@@ -185,21 +180,14 @@
     <ClCompile Include="ChessModHook.cpp" />
     <ClCompile Include="Widget.cpp" />
     <ClCompile Include="GameUtil.cpp" />
-    <ClCompile Include="RandomRole.cpp" />
-    <ClCompile Include="WidgetFromJson.cpp" />
     <ClCompile Include="Script.cpp" />
-    <ClCompile Include="ShowExp.cpp" />
-    <ClCompile Include="ShowRoleDifference.cpp" />
     <ClCompile Include="SuperMenuText.cpp" />
     <ClCompile Include="SystemSettings.cpp" />
     <ClCompile Include="Talk.cpp" />
     <ClCompile Include="Font.cpp" />
     <ClCompile Include="UIRenderer.cpp" />
     <ClCompile Include="Head.cpp" />
-    <ClCompile Include="TeamMenu.cpp" />
     <ClCompile Include="TextBox.cpp" />
-    <ClCompile Include="TextBoxRoll.cpp" />
-    <ClCompile Include="UI.cpp" />
     <ClCompile Include="SubScene.cpp" />
     <ClCompile Include="TitleScene.cpp" />
     <ClCompile Include="kys.cpp" />
@@ -211,12 +199,8 @@
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="TextureManager.cpp" />
     <ClCompile Include="Types.cpp" />
-    <ClCompile Include="UIItem.cpp" />
-    <ClCompile Include="UIKeyConfig.cpp" />
     <ClCompile Include="UISave.cpp" />
     <ClCompile Include="UIShop.cpp" />
-    <ClCompile Include="UIStatus.cpp" />
-    <ClCompile Include="UISystem.cpp" />
     <ClCompile Include="Video.cpp" />
     <ClCompile Include="Weather.cpp" />
   </ItemGroup>
@@ -225,7 +209,6 @@
     <ClInclude Include="..\mlcc\SimpleCC.h" />
     <ClInclude Include="..\mlcc\SQLite3Wrapper.h" />
     <ClInclude Include="..\mlcc\ZipFile.h" />
-    <ClInclude Include="BattleSceneAct.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="ChessApplicationSessionHost.h" />
     <ClInclude Include="ChessContentLoader.h" />
@@ -298,8 +281,6 @@
     <ClInclude Include="Application.h" />
     <ClInclude Include="Audio.h" />
     <ClInclude Include="BattleMap.h" />
-    <ClInclude Include="BattleCursor.h" />
-    <ClInclude Include="BattleNetwork.h" />
     <ClInclude Include="battle\BattleAttackSystem.h" />
     <ClInclude Include="battle\BattleCastSystem.h" />
     <ClInclude Include="battle\BattleCore.h" />
@@ -323,8 +304,6 @@
     <ClInclude Include="battle\BattleRuntimeUnitSpawn.h" />
     <ClInclude Include="battle\BattleStatusSystem.h" />
     <ClInclude Include="battle\BattleTypes.h" />
-    <ClInclude Include="BattleScene.h" />
-    <ClInclude Include="BattleMenu.h" />
     <ClInclude Include="Button.h" />
     <ClInclude Include="ChessContextMenu.h" />
     <ClInclude Include="ChessGuiBattleFlow.h" />
@@ -368,11 +347,7 @@
     <ClInclude Include="GameUtil.h" />
     <ClInclude Include="GrpIdxFile.h" />
     <ClInclude Include="InMemZipReader.h" />
-    <ClInclude Include="RandomRole.h" />
-    <ClInclude Include="WidgetFromJson.h" />
     <ClInclude Include="Script.h" />
-    <ClInclude Include="ShowExp.h" />
-    <ClInclude Include="ShowRoleDifference.h" />
     <ClInclude Include="SuperMenuText.h" />
     <ClInclude Include="SystemSettings.h" />
     <ClInclude Include="Talk.h" />
@@ -380,10 +355,7 @@
     <ClInclude Include="Font.h" />
     <ClInclude Include="UIRenderer.h" />
     <ClInclude Include="Head.h" />
-    <ClInclude Include="TeamMenu.h" />
     <ClInclude Include="TextBox.h" />
-    <ClInclude Include="TextBoxRoll.h" />
-    <ClInclude Include="UI.h" />
     <ClInclude Include="TitleScene.h" />
     <ClInclude Include="MainScene.h" />
     <ClInclude Include="Menu.h" />
@@ -394,12 +366,8 @@
     <ClInclude Include="SubScene.h" />
     <ClInclude Include="TextureManager.h" />
     <ClInclude Include="Types.h" />
-    <ClInclude Include="UIItem.h" />
-    <ClInclude Include="UIKeyConfig.h" />
     <ClInclude Include="UISave.h" />
     <ClInclude Include="UIShop.h" />
-    <ClInclude Include="UIStatus.h" />
-    <ClInclude Include="UISystem.h" />
     <ClInclude Include="Video.h" />
     <ClInclude Include="Weather.h" />
   </ItemGroup>

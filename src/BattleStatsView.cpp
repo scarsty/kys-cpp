@@ -52,13 +52,13 @@ std::string synergyProgress(const ChessComboMetadata &combo)
 BattleStatsView::BattleStatsView()
 {
     actions_ = addChild<UiFocusGroup>();
-    forceActiveChild(0);
+    focusChild(0);
     for (int i = 0; i < buttons_.size(); ++i)
     {
         buttons_[i] = actions_->addChild<UiRegion>();
         onClick(*buttons_[i], [this, i](UiFlow ui) { return selectAction(std::move(ui), i); });
     }
-    actions_->forceActiveChild(0);
+    actions_->focusChild(0);
 }
 
 void BattleStatsView::layout()
@@ -84,7 +84,6 @@ void BattleStatsView::setupPostBattle(const BattlePostBattleSummary &summary, co
                                       const ChessGameContent &content, const PreparedChessBattle &prepared,
                                       const std::array<std::optional<ChessTalentId>, 2> &talents, std::string context)
 {
-    full_window_ = 1;
     summary_ = summary;
     report_ = &report;
     content_ = &content;
@@ -93,7 +92,7 @@ void BattleStatsView::setupPostBattle(const BattlePostBattleSummary &summary, co
     if (background_)
         Engine::destroyTexture(background_);
     background_ = Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture());
-    actions_->forceActiveChild(0);
+    actions_->focusChild(0);
 }
 
 SDL_Rect BattleStatsView::actionRect(int action) const

@@ -97,7 +97,6 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
                    co_return;
                }));
     // 保留擂鼓山及天氣的繪製；場景動畫由場景生命週期持續執行。
-    full_window_ = 0;
 }
 
 void ChessPreparationScreen::panel(PanelFrame frame)

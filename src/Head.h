@@ -7,16 +7,6 @@
 class Head : public TextBox
 {
 public:
-    int getResult() const
-    {
-        return selected_;
-    }
-
-    void setResult(int value)
-    {
-        selected_ = value;
-    }
-
     Head(Role* r = nullptr);
     virtual ~Head();
 
@@ -31,18 +21,7 @@ public:
 
     int getWidth() { return width_; }
 
-    virtual bool onConfirm() override
-    {
-        return false;
-    }
-
-    virtual bool onCancel() override
-    {
-        return false;
-    }
-
 protected:
-    int selected_ = -1;
     Role* role_ = nullptr;
     int style_ = 0;    //0-普通，1-血条
     int width_ = 800;

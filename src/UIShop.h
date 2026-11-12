@@ -3,7 +3,7 @@
 #include "Menu.h"
 #include "Button.h"
 
-class UIShop : public Menu
+class UIShop : public MenuDialog<>
 {
     int quantityRepeats_{};
 

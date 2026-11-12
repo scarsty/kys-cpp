@@ -1,7 +1,5 @@
-#include "UiFlow.h"
 #include "SubScene.h"
 #include "Audio.h"
-#include "BattleScene.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessModHook.h"
 #include "ChessUiCommon.h"
@@ -11,7 +9,7 @@
 #include "ParticleExample.h"
 #include "Random.h"
 #include "TextureManager.h"
-#include "UI.h"
+#include "UiFlow.h"
 #include "Weather.h"
 #include <algorithm>
 #include <cassert>
@@ -19,7 +17,6 @@
 
 SubScene::SubScene()
 {
-    full_window_ = 1;
     COORD_COUNT = SUBMAP_COORD_COUNT;
     onShortcut(K_TAB,
                [](UiFlow ui)
@@ -239,8 +236,8 @@ void SubScene::drawBackground()
         const bool hovered = pointer.x >= frame.x && pointer.x < frame.x + frame.w
             && pointer.y >= frame.y && pointer.y < frame.y + frame.h;
         panel(frame.x, frame.y, frame.w, frame.h);
-        controlSurface(frame, {.hovered = hovered});
-        asset("chess-preparation", iconId(Icon::Formation), {frame.x + 16, frame.y + 14, 28, 28});
+        controlSurface(frame, { .hovered = hovered });
+        asset("chess-preparation", iconId(Icon::Formation), { frame.x + 16, frame.y + 14, 28, 28 });
         label("整備  [Q]", 22, frame.x + 60, frame.y + 17, gold, frame.w - 72);
     }
 }

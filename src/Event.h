@@ -39,7 +39,7 @@ public:
         int BeginPic1, int EndPic, int BeginPic2, int PicDelay, int x, int y);
     bool isUsingItem(int item_id);
     [[nodiscard]] UiTask<bool> askBattle(UiFlow& ui);
-    [[nodiscard]] UiTask<bool> tryBattle(UiFlow& ui, int battle_id, int get_exp);
+    [[nodiscard]] UiTask<bool> tryBattle(UiFlow& ui, int battle_id);
     void changeMainMapMusic(int music_id);
     [[nodiscard]] UiTask<bool> askJoin(UiFlow& ui);
     [[nodiscard]] UiTask<void> join(UiFlow& ui, int role_id);
@@ -201,7 +201,7 @@ private:
     // 专用于显示确认和取消选项
     std::unique_ptr<MenuText> menu2_;
     // 专用于显示一个文本框
-    std::unique_ptr<TextBox> text_box_;
+    std::unique_ptr<DismissibleTextBox> text_box_;
     int event_id_ = -1;
 
     RandomDouble rand_;

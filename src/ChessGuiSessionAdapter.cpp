@@ -754,7 +754,7 @@ void drawOfflineBattlePresentation(
 
 }    // namespace
 
-class ChessOfflineBattleScreenNode : public Menu
+class ChessOfflineBattleScreenNode : public MenuDialog<>
 {
 public:
     UiTask<void> selectAction(UiFlow ui, int selected);
@@ -776,7 +776,7 @@ public:
                                                  actions_(std::move(actionIds))
     {
         assert(actions_.size() == actionLabels.size());
-        full_window_ = 0;
+
         for (int slot = 0; slot < kChessFormationSlotCount; ++slot)
         {
             const auto offset = formationUiOffsets(false)[slot];
@@ -827,23 +827,24 @@ public:
                 }
                 else
                 {
-                    co_await completeWithResult(-1);
+                    co_await complete(-1);
                 }
                 co_return;
             }));
         refreshFormationButtons();
-        forceActiveChild(0);
+        focusChild(0);
     }
 
     std::uint32_t battleSeed() const { return battleSeed_; }
-    std::optional<OfflinePvpAction> selectedAction() const
+
+    std::optional<OfflinePvpAction> selectedAction(int selection) const
     {
-        if (result_ < 0)
+        if (selection < 0)
         {
             return std::nullopt;
         }
-        assert(result_ < static_cast<int>(actions_.size()));
-        return actions_[result_];
+        assert(selection < static_cast<int>(actions_.size()));
+        return actions_[selection];
     }
     std::optional<ChessPvpComposition> takeOpponent()
     {
@@ -936,7 +937,6 @@ private:
 
 UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
 {
-    result_ = -1;
     if (selected < 0)
     {
         co_return;
@@ -944,7 +944,7 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
     if (selected < kChessFormationSlotCount)
     {
         auto formation = selectFormationSlot(selected);
-        forceActiveChild(selected);
+        focusChild(selected);
         if (formation)
         {
             const auto result = controller_.submitGuiAction(ui, *formation);
@@ -979,7 +979,7 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
                 co_await showChessMessage(ui,
                     "匯出失敗：無法序列化目前的存檔",
                     28);
-                forceActiveChild(selected);
+                focusChild(selected);
                 co_return;
             }
             const auto verification = co_await runPvpSaveVerification(ui,
@@ -989,14 +989,14 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
                 "匯出前");
             if (!verification)
             {
-                forceActiveChild(selected);
+                focusChild(selected);
                 co_return;
             }
             if (!verification->valid)
             {
                 co_await showChessMessage(ui, std::format("匯出前驗證失敗：{}", verification->message),
                     28);
-                forceActiveChild(selected);
+                focusChild(selected);
                 co_return;
             }
             const auto transfer = co_await ExternalJsonFileTransfer::exportJson(ui,
@@ -1016,7 +1016,7 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
             {
                 status_ = "已匯出離線對戰檢查點";
             }
-            forceActiveChild(selected);
+            focusChild(selected);
             co_return;
         }
         if (action == OfflinePvpAction::Import)
@@ -1024,15 +1024,15 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
             if (auto imported = co_await importAndVerifyPvpOpponent(ui, session_.sharedContent()))
             {
                 opponent_ = std::move(*imported);
-                co_await completeWithResult(actionIndex);
+                co_await complete(actionIndex);
             }
             else
             {
-                forceActiveChild(selected);
+                focusChild(selected);
             }
             co_return;
         }
-        co_await completeWithResult(actionIndex);
+        co_await complete(actionIndex);
         co_return;
     }
 
@@ -1086,7 +1086,7 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
     default:
         std::unreachable();
     }
-    forceActiveChild(selected);
+    focusChild(selected);
 }
 
 namespace
@@ -1102,7 +1102,7 @@ public:
         : verifier_(std::move(content), payload),
           targetLabel_(std::move(targetLabel))
     {
-        dark_ = 1;
+        setDimBackground(true);
         auto cancel = addChild<ChessPvpUiButton>("取消驗證", 220, 50, 24);
         cancel->setPosition(530, 635);
         onClick(*cancel,
@@ -1790,11 +1790,11 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
         ChessOfflineBattleScreenNode screen(*this, local, opponent, session_, battleSeed, std::move(actionIds),
                                             std::move(labels));
         screen.setStartItem(activeChild);
-        co_await ui.run(screen);
+        const auto result = co_await ui.run(screen);
 
-        activeChild = screen.getActiveChildIndex();
+        activeChild = screen.focusedIndex();
         battleSeed = screen.battleSeed();
-        const auto selected = screen.selectedAction();
+        const auto selected = screen.selectedAction(result);
         if (!selected || *selected == OfflinePvpAction::Back)
         {
             co_return;
@@ -2337,7 +2337,6 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         ChessActionResult actionResult{ };
         {
             BattleSceneHades battle(session_);
-            battle.setNoExp();
             co_await battle.run(ui);
             assert(chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()));
             assert(!session_.transitionPending());

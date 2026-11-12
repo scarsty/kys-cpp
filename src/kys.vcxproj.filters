@@ -13,37 +13,13 @@
     <ClCompile Include="Application.cpp">
       <Filter>application</Filter>
     </ClCompile>
-    <ClCompile Include="BattleCursor.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
     <ClCompile Include="BattleMap.cpp">
       <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleMenu.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleScene.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="UI.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="UIItem.cpp">
-      <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="UISave.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="UIShop.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="UIStatus.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="UISystem.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="TeamMenu.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="Head.cpp">
@@ -70,17 +46,8 @@
     <ClCompile Include="TextBox.cpp">
       <Filter>ui</Filter>
     </ClCompile>
-    <ClCompile Include="ShowRoleDifference.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="ShowExp.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
     <ClCompile Include="GameUtil.cpp">
       <Filter>util</Filter>
-    </ClCompile>
-    <ClCompile Include="RandomRole.cpp">
-      <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="Script.cpp">
       <Filter>event</Filter>
@@ -122,12 +89,6 @@
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="DrawableOnCall.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleNetwork.cpp">
-      <Filter>battle</Filter>
-    </ClCompile>
-    <ClCompile Include="TextBoxRoll.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="NewSave.cpp">
@@ -181,17 +142,11 @@
     <ClCompile Include="Widget.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
-    <ClCompile Include="UIKeyConfig.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
     <ClCompile Include="DrawNode.cpp">
       <Filter>ui</Filter>
     </ClCompile>
     <ClCompile Include="..\mlcc\strfunc.cpp">
       <Filter>mlcc</Filter>
-    </ClCompile>
-    <ClCompile Include="WidgetFromJson.cpp">
-      <Filter>runnode</Filter>
     </ClCompile>
     <ClCompile Include="Engine.cpp">
       <Filter>engine</Filter>
@@ -213,9 +168,6 @@
     </ClCompile>
     <ClCompile Include="TextureManager.cpp">
       <Filter>texture</Filter>
-    </ClCompile>
-    <ClCompile Include="BattleSceneAct.cpp">
-      <Filter>battle</Filter>
     </ClCompile>
     <ClCompile Include="Event.cpp">
       <Filter>event</Filter>
@@ -247,37 +199,16 @@
     <ClInclude Include="AtlasManager.h">
       <Filter>texture</Filter>
     </ClInclude>
-    <ClInclude Include="BattleCursor.h">
-      <Filter>battle</Filter>
-    </ClInclude>
     <ClInclude Include="PaperSky.h">
       <Filter>battle</Filter>
     </ClInclude>
     <ClInclude Include="BattleMap.h">
       <Filter>battle</Filter>
     </ClInclude>
-    <ClInclude Include="BattleMenu.h">
-      <Filter>battle</Filter>
-    </ClInclude>
-    <ClInclude Include="BattleScene.h">
-      <Filter>battle</Filter>
-    </ClInclude>
-    <ClInclude Include="UISystem.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="UI.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="UIItem.h">
-      <Filter>ui</Filter>
-    </ClInclude>
     <ClInclude Include="UISave.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="UIShop.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="UIStatus.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="Button.h">
@@ -322,18 +253,6 @@
     <ClInclude Include="Script.h">
       <Filter>event</Filter>
     </ClInclude>
-    <ClInclude Include="ShowExp.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="ShowRoleDifference.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="RandomRole.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="TeamMenu.h">
-      <Filter>ui</Filter>
-    </ClInclude>
     <ClInclude Include="Talk.h">
       <Filter>event</Filter>
     </ClInclude>
@@ -359,12 +278,6 @@
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="DrawableOnCall.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="BattleNetwork.h">
-      <Filter>battle</Filter>
-    </ClInclude>
-    <ClInclude Include="TextBoxRoll.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="NewSave.h">
@@ -463,17 +376,11 @@
     <ClInclude Include="Widget.h">
       <Filter>runnode</Filter>
     </ClInclude>
-    <ClInclude Include="UIKeyConfig.h">
-      <Filter>ui</Filter>
-    </ClInclude>
     <ClInclude Include="DrawNode.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="..\mlcc\fmt1.h">
       <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="WidgetFromJson.h">
-      <Filter>runnode</Filter>
     </ClInclude>
     <ClInclude Include="..\mlcc\filefunc.h">
       <Filter>mlcc</Filter>
@@ -492,9 +399,6 @@
     </ClInclude>
     <ClInclude Include="TextureManager.h">
       <Filter>texture</Filter>
-    </ClInclude>
-    <ClInclude Include="BattleSceneAct.h">
-      <Filter>battle</Filter>
     </ClInclude>
     <ClInclude Include="Event.h">
       <Filter>event</Filter>

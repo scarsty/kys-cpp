@@ -1,4 +1,4 @@
-﻿#include "MainScene.h"
+#include "MainScene.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGuiSessionAdapter.h"
 #include "GameUtil.h"
@@ -7,14 +7,12 @@
 #include "Save.h"
 #include "SubScene.h"
 #include "TextureManager.h"
-#include "UI.h"
 #include "UISave.h"
 #include "UiFlow.h"
 #include "Weather.h"
 
 MainScene::MainScene()
 {
-    full_window_ = 1;
     COORD_COUNT = MAINMAP_COORD_COUNT;
 
     cloud_group_ = addChild<CloudGroup>();

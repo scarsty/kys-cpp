@@ -11,7 +11,7 @@ class Scene : public UiScreen<int>
 public:
     UiBackground backgroundPolicy() const override
     {
-        return UiBackground::PreviousScreen;
+        return UiBackground::None;
     }
 
     using Decision = int;

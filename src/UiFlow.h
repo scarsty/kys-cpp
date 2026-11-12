@@ -157,7 +157,7 @@ UiTask<typename View::Decision> UiFlow::run(View& view, UiTask<void> work)
     boost::cobalt::channel<Result> result(0, executor());
     auto presentation = open(view);
     UiActionScope scope(*this, view);
-    auto& destination = static_cast<UiScreen<Result>&>(view).result_;
+    auto& destination = view.completion_;
     assert(!destination);
     destination = &result;
     UiScopeExit unbind(

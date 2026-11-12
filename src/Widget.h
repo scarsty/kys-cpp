@@ -10,6 +10,7 @@
 
 enum class UiBackground
 {
+    None,
     PreviousScreen,
     SceneOnly
 };
@@ -47,10 +48,6 @@ public:
     void dispatchInput(EngineEvent& event);
     void dispatchPointerEvent(PointerEvent event);
     void dispatchTextEvent(EngineEvent& event);
-
-    virtual void onTextEdited()
-    {
-    }
 
     void tickInputState();
 
@@ -165,9 +162,9 @@ public:
         return { x_, y_, w_, h_ };
     }
 
-    void setIsDark(int d)
+    void setDimBackground(bool dim)
     {
-        dark_ = d;
+        dim_background_ = dim;
     }
 
     //状态
@@ -190,16 +187,6 @@ public:
         state_ = s;
     }
 
-    int getTag()
-    {
-        return tag_;
-    }
-
-    void setTag(int t)
-    {
-        tag_ = t;
-    }
-
     //static void clearEvent(BP_Event& e) { e.type = BP_FIRSTEVENT; }
 
     void setAllChildState(int s);
@@ -210,18 +197,23 @@ public:
         return input_root_ == this;
     }
 
-    int getActiveChildIndex() const
+    int focusedIndex() const
     {
-        return active_child_;
+        for (int i = 0; i < childs_.size(); ++i)
+        {
+            if (childs_[i].get() == focused_child_)
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
-    void forceActiveChild();
     bool navigateFocus(UiNavigation navigation);
 
-    void forceActiveChild(int index)
+    void focusChild(int index)
     {
-        active_child_ = index;
-        forceActiveChild();
+        focused_child_ = index >= 0 && index < childs_.size() ? childs_[index].get() : nullptr;
     }
 
     virtual void onPresentation()
@@ -325,18 +317,12 @@ protected:
 
     std::vector<std::unique_ptr<Widget>> childs_;
     bool visible_ = true;
-    int full_window_ = 0;    // 不为0时表示当前画面为起始层，此时低于本层的将不予显示，节省资源
-
-    int dark_ = 0;    // 不为0时表示画上一层半透明黑
-
     int x_ = 0;
     int y_ = 0;
     int w_ = 0;
     int h_ = 0;
 
-    int active_child_ = -1;
-
-    int tag_{ };
+    Widget* focused_child_{ };
 
     static int render_message_;
 
@@ -344,6 +330,7 @@ protected:
     virtual void onToggleFullscreen();
 
 private:
+    bool dim_background_ = false;
     UiAction click_action_;
     UiHoverAction hover_action_;
     bool enabled_ = true;
@@ -396,7 +383,7 @@ private:
         PointerResult result{ };
     };
 
-    void drawSelfChilds(const std::function<void()>& scrim);
+    void drawSelfChilds();
     void layoutSelfChilds();
     bool dispatchFocusedInput(EngineEvent& event, bool repeated = false);
     std::optional<RoutedPointerEvent> routePointerEventToAncestors(

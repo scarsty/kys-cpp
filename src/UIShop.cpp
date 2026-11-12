@@ -1,4 +1,4 @@
-﻿#include "UIShop.h"
+#include "UIShop.h"
 #include "Event.h"
 #include "Font.h"
 #include "Save.h"
@@ -85,13 +85,13 @@ void UIShop::draw()
 
 bool UIShop::onNavigate(UiNavigation navigation)
 {
-    if (navigation.dx() && active_child_ >= 0 && active_child_ < SHOP_ITEM_COUNT)
+    const auto row = focusedIndex();
+    if (navigation.dx() && row >= 0 && row < SHOP_ITEM_COUNT)
     {
         if (!navigation.repeated)
             quantityRepeats_ = 0;
         if (quantityRepeats_ == 0 || quantityRepeats_ > 5)
-            plan_buy_[active_child_] =
-                std::clamp(plan_buy_[active_child_] + navigation.dx(), 0, int(shop_->Total[active_child_]));
+            plan_buy_[row] = std::clamp(plan_buy_[row] + navigation.dx(), 0, int(shop_->Total[row]));
         ++quantityRepeats_;
         return true;
     }
@@ -103,7 +103,7 @@ bool UIShop::onConfirm()
     const auto* selected = focusedChild();
     for (int i = 0; i < SHOP_ITEM_COUNT * 2; i++)
     {
-        if (selected == buttons_[i]->parent() && selected->getActiveChildIndex() == buttons_[i]->getTag())
+        if (selected == buttons_[i]->parent() && selected->focusedIndex() == i % 2)
         {
             int index = i / 2;
             int lr = i % 2;
@@ -127,14 +127,12 @@ bool UIShop::onConfirm()
     {
         if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
         {
-            result_ = 0;
-            completeFromInput(result_);
+            completeFromInput(0);
         }
     }
     if (selected == button_cancel_)
     {
-        result_ = -1;
-        completeFromInput(result_);
+        completeFromInput(-1);
     }
     if (selected == button_clear_)
     {

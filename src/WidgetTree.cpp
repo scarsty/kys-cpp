@@ -42,7 +42,6 @@ Widget& Widget::addChild(std::unique_ptr<Widget> element)
         assert(ancestor != element.get());
     }
     element->parent_ = this;
-    element->setTag(childs_.size());
     childs_.push_back(std::move(element));
     return *childs_.back();
 }
@@ -66,28 +65,25 @@ void Widget::removeChild(Widget& element)
     assert(found != childs_.end());
     treeChanged();
     cancelPointerCaptureForSubtree(&element);
-    const auto index = found - childs_.begin();
+    if (focused_child_ == &element)
+    {
+        focused_child_ = nullptr;
+    }
     element.parent_ = nullptr;
     childs_.erase(found);
-    if (active_child_ == index)
-        active_child_ = -1;
-    else if (active_child_ > index)
-        --active_child_;
-    for (std::size_t i = index; i < childs_.size(); ++i)
-        childs_[i]->setTag(i);
 }
 
 void Widget::clearChilds()
 {
     assert(!input_dispatch_depth_ && "Change controls in a screen action, outside input dispatch");
     treeChanged();
+    focused_child_ = nullptr;
     for (const auto& child : childs_)
     {
         cancelPointerCaptureForSubtree(child.get());
         child->parent_ = nullptr;
     }
     childs_.clear();
-    active_child_ = -1;
 }
 
 void Widget::resetInteraction()
@@ -132,18 +128,6 @@ void Widget::setAllChildVisible(bool v)
     for (const auto& c : childs_)
     {
         c->setVisible(v);
-    }
-}
-
-void Widget::forceActiveChild()
-{
-    for (int i = 0; i < childs_.size(); i++)
-    {
-        childs_[i]->setState(NodeNormal);
-        if (i == active_child_)
-        {
-            childs_[i]->setState(NodePass);
-        }
     }
 }
 
@@ -236,7 +220,7 @@ void Widget::setEnabled(bool enabled)
 void Widget::focus()
 {
     for (auto *child = this; child->parent_; child = child->parent_)
-        child->parent_->active_child_ = child->tag_;
+        child->parent_->focused_child_ = child;
 }
 
 bool Widget::navigateFocus(UiNavigation navigation)
@@ -247,16 +231,16 @@ bool Widget::navigateFocus(UiNavigation navigation)
     };
     if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
     {
-        active_child_ = nextUiFocus(active_child_, getChildCount(), navigation.step(), available);
+        focusChild(nextUiFocus(focusedIndex(), getChildCount(), navigation.step(), available));
     }
     else if (navigation.dx() || navigation.dy())
     {
-        active_child_ = spatialUiFocus(
-            active_child_, getChildCount(), navigation, [this](int i)
+        focusChild(spatialUiFocus(
+            focusedIndex(), getChildCount(), navigation, [this](int i)
             {
                 return childs_[i]->bounds();
             },
-            available);
+            available));
     }
     else
     {
@@ -308,7 +292,7 @@ Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
 
 Widget* Widget::findPointerTarget(SDL_FPoint uiPoint)
 {
-    if (!visible_ && !full_window_)
+    if (!visible_)
     {
         return nullptr;
     }
@@ -525,22 +509,17 @@ void Widget::layoutSelfChilds()
 }
 
 //画出自身和子节点
-void Widget::drawSelfChilds(const std::function<void()>& scrim)
+void Widget::drawSelfChilds()
 {
     if (visible_)
     {
-        drawBackground();
-        if (dark_)
-        {
-            //画上一层半透明黑，用于某些UI
-            scrim();
-        }
         draw();
         for (const auto& c : childs_)
         {
             if (c->visible_)
             {
-                c->drawSelfChilds(scrim);
+                c->drawBackground();
+                c->drawSelfChilds();
             }
         }
     }
@@ -548,16 +527,12 @@ void Widget::drawSelfChilds(const std::function<void()>& scrim)
 
 Widget* Widget::focusedChild()
 {
-    if (active_child_ >= 0 && active_child_ < childs_.size())
-    {
-        return childs_[active_child_].get();
-    }
-    return nullptr;
+    return focused_child_;
 }
 
 bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
 {
-    if ((!visible_ && !full_window_) || !enabled_)
+    if (!visible_ || !enabled_)
     {
         state_ = NodeNormal;
         return false;
@@ -631,14 +606,6 @@ void Widget::dispatchTextEvent(EngineEvent& event)
         return;
     }
     target->onEvent(event);
-    for (auto* owner = target->parent_; owner; owner = owner->parent_)
-    {
-        owner->onTextEdited();
-        if (owner == this)
-        {
-            break;
-        }
-    }
 }
 
 Widget* Widget::textInputTarget()

@@ -108,56 +108,6 @@ TEST_CASE("BattleSceneRenderMath_UsesStablePaperFloatingTextHeight", "[battle][s
     CHECK(BattleSceneRenderMath::paperFloatingTextAnchorZ() == 80.0f);
 }
 
-TEST_CASE("BattleSceneRenderMath_DrawsSelectedCursorFloorOverCachedGround", "[battle][scene_render_math]")
-{
-    const auto draw = BattleSceneRenderMath::battleCursorFloorDraw(
-        true,
-        false,
-        true,
-        false,
-        true,
-        true);
-
-    CHECK(draw.shouldDraw);
-    CHECK(draw.color.r == 255);
-    CHECK(draw.color.g == 255);
-    CHECK(draw.color.b == 255);
-    CHECK(draw.color.a == 255);
-}
-
-TEST_CASE("BattleSceneRenderMath_PreservesCursorRangeFloorTintRules", "[battle][scene_render_math]")
-{
-    const auto selectable = BattleSceneRenderMath::battleCursorFloorDraw(
-        true,
-        false,
-        true,
-        false,
-        false,
-        true);
-    CHECK(selectable.shouldDraw);
-    CHECK(selectable.color.r == 128);
-
-    const auto unavailable = BattleSceneRenderMath::battleCursorFloorDraw(
-        true,
-        false,
-        false,
-        false,
-        false,
-        true);
-    CHECK_FALSE(unavailable.shouldDraw);
-    CHECK(unavailable.color.r == 64);
-
-    const auto actionEffect = BattleSceneRenderMath::battleCursorFloorDraw(
-        true,
-        true,
-        true,
-        true,
-        false,
-        true);
-    CHECK(actionEffect.shouldDraw);
-    CHECK(actionEffect.color.r == 192);
-}
-
 TEST_CASE("BattleSceneRenderMath_WholeSceneTextureRespectsBrowserAndRendererLimits", "[battle][scene_render_math]")
 {
     CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(true, 8192, 4096, 4096));
@@ -165,23 +115,4 @@ TEST_CASE("BattleSceneRenderMath_WholeSceneTextureRespectsBrowserAndRendererLimi
     CHECK(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4096, 4096, 4096));
     CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4095, 4096, 4095));
     CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4095, 4095, 4096));
-}
-
-TEST_CASE("BattleSceneRenderMath_LiftsPaperCursorFloorQuadAboveGround", "[battle][scene_render_math]")
-{
-    const auto quad = BattleSceneRenderMath::paperFloorQuad(
-        { 10.0f, 20.0f, 0.0f },
-        { 46.0f, 56.0f, 0.0f },
-        { 10.0f, 92.0f, 0.0f },
-        { -26.0f, 56.0f, 0.0f },
-        1.5f);
-
-    CHECK(quad[0].x == 10.0f);
-    CHECK(quad[1].y == 56.0f);
-    CHECK(quad[2].x == 10.0f);
-    CHECK(quad[3].y == 56.0f);
-    for (const auto& point : quad)
-    {
-        CHECK(point.z == 1.5f);
-    }
 }

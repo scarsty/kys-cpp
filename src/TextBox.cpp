@@ -1,7 +1,6 @@
 #include "TextBox.h"
 #include "Font.h"
 #include "TextureManager.h"
-#include "UiFlow.h"
 
 void TextBox::setFontSize(int size)
 {
@@ -115,13 +114,4 @@ void TextBox::draw()
             Font::getInstance()->draw(text_, font_size_, x_ + text_x_, y_ + text_y_, draw_color, 255);
         }
     }
-}
-
-UiTask<void> TextBox::dismissAfterFrames(UiFlow ui, int frames)
-{
-    for (int frame = 0; frame < frames; ++frame)
-    {
-        co_await ui.nextFrame();
-    }
-    co_await complete(0);
 }

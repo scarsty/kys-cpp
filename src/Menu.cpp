@@ -3,34 +3,11 @@
 #include "Button.h"
 #include "ChessUiStyle.h"
 
-Menu::Menu()
-{
-    active_child_ = 0;
-}
-
-Menu::~Menu()
-{
-}
-
 bool Menu::onNavigate(UiNavigation navigation)
 {
-    if (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown)
-    {
-        if (!ud_style_)
-            return false;
-        navigation.action = navigation.step() < 0 ? UiNavigation::Up : UiNavigation::Down;
-    }
-    else if (navigation.action != UiNavigation::Next && navigation.action != UiNavigation::Previous)
-    {
-        if (ud_style_ || (!navigation.dx() && (lr_style_ || !navigation.dy())))
-        {
-            return false;
-        }
-    }
-    const auto previous = active_child_;
+    const auto previous = focused_child_;
     navigateFocus(navigation);
-    forceActiveChild();
-    return active_child_ != previous;
+    return focused_child_ != previous;
 }
 
 void Menu::arrange(int x, int y, int inc_x, int inc_y)
@@ -46,36 +23,18 @@ void Menu::arrange(int x, int y, int inc_x, int inc_y)
     }
 }
 
-bool Menu::onConfirm()
+MenuList::MenuList(std::vector<std::string> items)
 {
-    checkActiveToResult();
-    start_ = active_child_;
-    return result_ >= 0 && completeFromInput(result_);
+    setStrings(std::move(items));
 }
 
-bool Menu::onCancel()
-{
-    result_ = -1;
-    return completeFromInput(result_);
-}
-
-MenuText::MenuText(std::vector<std::string> items) :
-    MenuText()
-{
-    setStrings(items);
-}
-
-void MenuText::setStrings(std::vector<std::string> strings, std::vector<Color> colors,
+void MenuList::setStrings(std::vector<std::string> strings, std::vector<Color> colors,
     std::vector<Color> outlineColors, std::vector<bool> animateOutlines,
     std::vector<int> outlineThicknesses)
 {
-    const int previous = active_child_;
-    strings_ = std::move(strings);
-    result_ = -1;
-
+    const int previous = focusedIndex();
     clearChilds();
     int len = 0;
-    int i = 0;
 
     // In dark mode, add extra vertical spacing to prevent box overlap
     int item_spacing = font_size_ + 1;
@@ -84,9 +43,9 @@ void MenuText::setStrings(std::vector<std::string> strings, std::vector<Color> c
         item_spacing = font_size_ + 9;
     }
 
-    for (int i = 0; i < strings_.size(); ++i)
+    for (int i = 0; i < strings.size(); ++i)
     {
-        auto& str = strings_[i];
+        const auto& str = strings[i];
         if (str.length() > len)
         {
             len = str.length();
@@ -110,17 +69,11 @@ void MenuText::setStrings(std::vector<std::string> strings, std::vector<Color> c
     }
     if (flat_size_) setFlatStyle(flat_size_->x, flat_size_->y);
     w_ = flat_size_ ? flat_size_->x : 10 * len;
-    h_ = (flat_size_ ? flat_size_->y : item_spacing) * strings_.size();
-
-    childs_text_.clear();
-    for (int i = 0; i < strings_.size(); i++)
-    {
-        childs_text_[strings_[i]] = childs_[i].get();
-    }
-    forceActiveChild(strings_.empty() ? -1 : std::clamp(previous, 0, static_cast<int>(strings_.size()) - 1));
+    h_ = (flat_size_ ? flat_size_->y : item_spacing) * strings.size();
+    focusChild(strings.empty() ? -1 : std::clamp(previous, 0, static_cast<int>(strings.size()) - 1));
 }
 
-void MenuText::setFlatStyle(int width, int rowHeight)
+void MenuList::setFlatStyle(int width, int rowHeight)
 {
     flat_size_ = SDL_Point{width, rowHeight};
     setHaveBox(false);
@@ -134,53 +87,11 @@ void MenuText::setFlatStyle(int width, int rowHeight)
     setSize(width, rowHeight * getChildCount());
 }
 
-std::string MenuText::getStringFromResult(int i)
-{
-    if (i >= 0 && i < strings_.size())
-    {
-        return strings_[i];
-    }
-    return "";
-}
-
-int MenuText::getResultFromString(std::string str)
-{
-    for (int i = 0; i < strings_.size(); i++)
-    {
-        if (str == strings_[i])
-        {
-            return i;
-        }
-    }
-    return -1;
-}
-
 void Menu::onPresentation()
 {
-    result_ = -1;
-    active_child_ = start_;
-    if (active_child_ < 0 || active_child_ >= childs_.size() || !childs_[active_child_]->getVisible() || !childs_[active_child_]->enabled())
+    if (!focused_child_ || !focused_child_->getVisible() || !focused_child_->enabled())
     {
-        active_child_ = -1;
+        focused_child_ = nullptr;
         navigateFocus({ UiNavigation::Next });
     }
-    forceActiveChild();
-}
-
-void Menu::checkActiveToResult()
-{
-    result_ = -1;
-    if (active_child_ >= 0 && active_child_ < childs_.size() && getChild(active_child_)->getVisible() && getChild(active_child_)->enabled())
-    {
-        result_ = active_child_;
-    }
-}
-
-UiTask<int> Menu::run(UiFlow& ui)
-{
-    UiScopeExit remember([this]
-                         {
-                             start_ = active_child_;
-                         });
-    co_return co_await ui.choose(*this);
 }

@@ -63,7 +63,7 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
 {
     if (extraOpts_.needInputBox_)
     {
-        inputBox_ = addChild<InputBox>(title, fontSize_);
+        inputBox_ = addChild<TextInput>(title, fontSize_);
     }
     else
     {
@@ -85,10 +85,10 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
     nextButton_->setText("下一頁");
     nextButton_->setFontSize(fontSize_);
 
-    selections_ = addChild<MenuText>();
+    selections_ = addChild<MenuList>();
     selections_->setFontSize(fontSize_);
 
-    active_child_ = selections_->getTag();
+    selections_->focus();
 
     setAllChildState(NodeNormal);
     isDefaultPage_ = false;
@@ -293,8 +293,7 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow ui, int itemIdx)
         {
             button->setSelectionOverlay(kLockedSelectionOutline, kLockedSelectionFill, kLockedSelectionThickness);
         }
-        selections_->forceActiveChild(selectionIdx);
-        selections_->setResult(-1);
+        selections_->focusChild(selectionIdx);
         co_return;
     }
 
@@ -328,8 +327,7 @@ UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
         co_return true;
     }
 
-    selections_->forceActiveChild(selectionIdx);
-    selections_->setResult(-1);
+    selections_->focusChild(selectionIdx);
     co_return false;
 }
 
@@ -363,7 +361,7 @@ void SuperMenuText::setActiveItems(const std::vector<int>& itemIndices, bool for
 
     if (forceFirstActive && !visibleItems.displays.empty())
     {
-        selections_->forceActiveChild(0);
+        selections_->focusChild(0);
     }
 }
 
@@ -386,7 +384,7 @@ void SuperMenuText::setSelectedItem(int index)
     assert(index >= 0 && index < static_cast<int>(items_.size()));
     currentPage_ = index / itemsPerPage_;
     applyCurrentPage(false);
-    selections_->forceActiveChild(index % itemsPerPage_);
+    selections_->focusChild(index % itemsPerPage_);
 }
 
 bool SuperMenuText::onEvent(EngineEvent& event)
@@ -416,7 +414,7 @@ void SuperMenuText::refreshSearch()
     }
 }
 
-void SuperMenuText::onTextEdited()
+void SuperMenuText::onValueChanged()
 {
     activate(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {

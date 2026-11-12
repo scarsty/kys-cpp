@@ -85,7 +85,6 @@ struct ChessSelectionPosition
     std::string query;
     int selected{ };
     int page{ };
-    int focused{ };
     int detailScroll{ };
     int detailTab{ };
 };

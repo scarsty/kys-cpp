@@ -42,7 +42,6 @@ public:
 
 class Button : public TextBox
 {
-    int value_ = -1;
     uint8_t alpha_ = 192;
     bool text_only_ = false;
     ButtonVisualLayers visual_layers_;
@@ -53,16 +52,6 @@ class Button : public TextBox
     std::optional<KysChess::ChessUiStyle::Icon> flat_icon_;
 
 public:
-    int getResult() const
-    {
-        return value_;
-    }
-
-    void setResult(int value)
-    {
-        value_ = value;
-    }
-
     Button() { resize_with_text_ = true; }
 
     Button(const std::string& path, int normal_id, int pass_id = -1, int press_id = -1);
@@ -70,16 +59,9 @@ public:
     virtual ~Button();
 
     //void InitMumber();
-    bool onEvent(EngineEvent& e) override;
     void draw() override;
 
     int getTexutreID() { return texture_normal_id_; }
-
-    bool onConfirm() override
-    {
-        value_ = 0;
-        return false;
-    }
 
     void setAlpha(uint8_t alpha) { alpha_ = alpha; }
 
@@ -118,21 +100,4 @@ public:
     void setAnimateOutline(bool a) { animate_outline_ = a; }
 
     void setOutlineThickness(int t) { outline_thickness_ = t; }
-};
-
-class ButtonGetKey : public Button
-{
-public:
-    virtual ~ButtonGetKey();
-    bool onEvent(EngineEvent& e) override;
-
-    virtual bool onConfirm() override
-    {
-        return false;
-    }
-
-    virtual bool onCancel() override
-    {
-        return false;
-    }
 };

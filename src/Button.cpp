@@ -15,12 +15,6 @@ Button::~Button()
 {
 }
 
-bool Button::onEvent(EngineEvent& e)
-{
-    value_ = -1;
-    return false;
-}
-
 void Button::draw()
 {
     const auto state = state_ == NodeNormal && hasKeyboardFocus() ? NodePass : state_;
@@ -240,17 +234,4 @@ void Button::draw()
         Color color_text = color_normal_;
         Font::getInstance()->drawWithBox(text_, font_size_, x + text_x_, y + text_y_, color_text, 255, alpha);
     }
-}
-
-ButtonGetKey::~ButtonGetKey()
-{
-}
-
-bool ButtonGetKey::onEvent(EngineEvent& e)
-{
-    if (e.type == EVENT_KEY_UP)
-    {
-        return completeFromInput(e.key.key);
-    }
-    return false;
 }

@@ -41,7 +41,8 @@ void Head::draw()
     if (role_ == nullptr) { return; }
     Color color = { 255, 255, 255, 255 }, white = { 255, 255, 255, 255 };
     auto font = Font::getInstance();
-    if (state_ == NodeNormal)
+    const bool highlighted = state_ != NodeNormal || hasKeyboardFocus() || always_light_;
+    if (!highlighted)
     {
         color = { 128, 128, 128, 255 };
     }
@@ -68,7 +69,7 @@ void Head::draw()
     {
         uint8_t alpha_text = 255;
         uint8_t alpha_ribbon = 192;
-        if (state_ == NodeNormal && !always_light_)
+        if (!highlighted)
         {
             alpha_text = 128;
             alpha_ribbon = 96;

@@ -4,10 +4,11 @@
 #include <boost/cobalt/channel.hpp>
 
 // 一般畫面只描述內容與操作；結果及原始裝置輸入的邊界由框架提供。
-template <class Result>
-class UiScreen : public Widget
+template <class Result, class Content = Widget>
+class UiScreen : public Content
 {
 public:
+    using Content::Content;
     using Decision = Result;
 
     UiBackground backgroundPolicy() const override
@@ -17,18 +18,14 @@ public:
 
     [[nodiscard]] UiTask<void> complete(Result result)
     {
-        assert(result_);
-        co_await result_->write(std::move(result));
+        assert(completion_);
+        co_await completion_->write(std::move(result));
     }
 
 protected:
     bool completeFromInput(Result result)
     {
-        if (!result_)
-        {
-            return false;
-        }
-        return activate([this, result = std::move(result)](const UiFlow&) mutable
+        return this->activate([this, result = std::move(result)](const UiFlow&) mutable
             {
                 return complete(std::move(result));
             });
@@ -36,5 +33,5 @@ protected:
 
 private:
     friend class UiFlow;
-    boost::cobalt::channel<Result>* result_{ };
+    boost::cobalt::channel<Result>* completion_{ };
 };

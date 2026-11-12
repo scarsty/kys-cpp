@@ -298,29 +298,6 @@ void renderProjectedPlaneMesh(Camera& camera, Texture* texture, const std::vecto
         std::vector<Color>(destination.size(), color), indices);
 }
 
-Texture* ensurePaperCursorFloorTexture(Engine& engine)
-{
-    bool needDrawTexture = true;
-    if (auto texture = engine.getTexture("paper-cursor-floor"))
-    {
-        int width = 0;
-        int height = 0;
-        Engine::getTextureSize(texture, width, height);
-        needDrawTexture = width != 1 || height != 1;
-    }
-
-    engine.createRenderedTexture("paper-cursor-floor", 1, 1);
-    auto texture = engine.getTexture("paper-cursor-floor");
-    if (texture && needDrawTexture)
-    {
-        auto previousTarget = engine.getRenderTarget();
-        engine.setRenderTarget(texture);
-        engine.fillColor({ 255, 255, 255, 255 }, 0, 0, 1, 1, BLENDMODE_NONE);
-        engine.setRenderTarget(previousTarget);
-    }
-    return texture;
-}
-
 float smoothStep(float edge0, float edge1, float value)
 {
     if (edge1 <= edge0)
@@ -499,8 +476,8 @@ BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
         manual_camera_enabled_,
     })
 {
-    full_window_ = 1;
-    COORD_COUNT = BATTLEMAP_COORD_COUNT;
+    rand_.set_seed();
+    previous_music_ = Audio::getInstance()->getCurrentMusic();
     battle_map_.initialize(COORD_COUNT);
     assert(session.state().preparedBattle);
     assert(session.state().preparedBattle->chosenMapId >= 0);
@@ -518,13 +495,12 @@ const KysChess::Battle::BattleRuntimeSession* BattleSceneHades::activeRuntimeSes
 }
 BattleSceneHades::~BattleSceneHades()
 {
+    Audio::getInstance()->playMusic(KysChess::isChessSceneMusic(previous_music_) ? KysChess::getRandomChessMusic() : previous_music_);
 }
 
 void BattleSceneHades::setID(int id)
 {
     battle_id_ = id;
-    info_ = BattleMap::getInstance()->getBattleInfo(id);
-    assert(info_);
     const auto& content = session_transition_source_->content();
     const auto map = content.battleMaps().find(id);
     assert(map != content.battleMaps().end());
@@ -533,10 +509,6 @@ void BattleSceneHades::setID(int id)
     const int battlefieldId = pvpArena
         ? KysChess::ChessPvpMapLayout::BattlefieldId
         : map->second.battlefieldId;
-    if (!pvpArena)
-    {
-        assert(info_->BattleFieldID == battlefieldId);
-    }
     const auto battlefield = content.battlefields().find(battlefieldId);
     assert(battlefield != content.battlefields().end());
     battle_map_.loadBattlefield(battlefield->second);
@@ -908,8 +880,6 @@ void BattleSceneHades::drawClassicView()
         }
         return int(rect1.y + (world_y - rect0.y) * viewScaleY);
     };
-    const bool cursorFloorActive = battle_cursor_->isInputOwner() && !acting_role_->isAuto();
-    const bool cursorFloorActionMode = cursorFloorActive && battle_cursor_->getMode() == BattleCursor::Action;
     std::optional<Point> swapSelectedCell;
     if (swapSelectedUnitId_ >= 0)
     {
@@ -1008,17 +978,9 @@ void BattleSceneHades::drawClassicView()
             if (!battle_map_.isOutLine(ix, iy))
             {
                 int num = battle_map_.earthLayer().data(ix, iy) / 2;
-                const bool selectable = canSelect(ix, iy);
-                const auto floorDraw = BattleSceneRenderMath::battleCursorFloorDraw(
-                    cursorFloorActive,
-                    cursorFloorActionMode,
-                    selectable,
-                    haveEffect(ix, iy),
-                    ix == select_x_ && iy == select_y_,
-                    earth_tex != nullptr);
-                if (floorDraw.shouldDraw && num > 0)
+                if (!earth_tex && num > 0)
                 {
-                    TextureManager::getInstance()->renderTexture("smap", num, renderWorldX(p.x), renderWorldY(p.y / 2.0), TextureManager::RenderInfo{ floorDraw.color });
+                    TextureManager::getInstance()->renderTexture("smap", num, renderWorldX(p.x), renderWorldY(p.y / 2.0));
                 }
                 const bool selectedForSwap = swapSelectedCell
                     && swapSelectedCell->x == ix
@@ -1028,7 +990,9 @@ void BattleSceneHades::drawClassicView()
                     && swapHoverCell_->y == iy;
                 if (selectedForSwap || hoveredForSwap)
                 {
-                    renderMouseCursorFloor(renderWorldX(p.x), renderWorldY(p.y / 2.0));
+                    TextureManager::getInstance()->renderTexture("smap", 1,
+                        renderWorldX(p.x), renderWorldY(p.y / 2.0),
+                        TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 128 });
                 }
             }
         }
@@ -1661,34 +1625,6 @@ void BattleSceneHades::drawPaperView()
         };
         renderProjectedPlaneMesh(paper_camera_, rawTexture, world, source, 6, 6,
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
-    }
-
-    const bool cursorFloorActive = battle_cursor_->isInputOwner() && !acting_role_->isAuto();
-    if (cursorFloorActive && canSelect(select_x_, select_y_))
-    {
-        const auto floorDraw = BattleSceneRenderMath::battleCursorFloorDraw(
-            cursorFloorActive,
-            battle_cursor_->getMode() == BattleCursor::Action,
-            true,
-            haveEffect(select_x_, select_y_),
-            true,
-            true);
-        auto cursorFloorTexture = ensurePaperCursorFloorTexture(*engine);
-        if (cursorFloorTexture && floorDraw.shouldDraw)
-        {
-            auto color = floorDraw.color;
-            color.a = 145;
-            Engine::setColor(cursorFloorTexture, color);
-
-            const auto p00 = battle_map_.pos45To90(select_x_, select_y_);
-            const auto p10 = battle_map_.pos45To90(select_x_ + 1, select_y_);
-            const auto p11 = battle_map_.pos45To90(select_x_ + 1, select_y_ + 1);
-            const auto p01 = battle_map_.pos45To90(select_x_, select_y_ + 1);
-            const auto quad = BattleSceneRenderMath::paperFloorQuad(p00, p10, p11, p01, 1.5f);
-            const std::vector<Pointf> world(quad.begin(), quad.end());
-            const std::vector<FPoint> source = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
-            renderProjectedQuad(paper_camera_, cursorFloorTexture, world, source);
-        }
     }
 
     struct PaperSprite
@@ -2494,7 +2430,7 @@ bool BattleSceneHades::onContextMenu()
 {
     if (!active_paper_battle_view_)
     {
-        BattleScene::onContextMenu();
+        dismissPieceInspector();
     }
     return true;
 }
@@ -2748,11 +2684,6 @@ UiTask<void> BattleSceneHades::advanceBattleStep(UiFlow& ui)
     }
 }
 
-UiTask<void> BattleSceneHades::calExpGot(UiFlow& ui)
-{
-    co_return;
-}
-
 BattlePostBattleSummary BattleSceneHades::makePostBattleSummary() const
 {
     return scene_units_.makePostBattleSummary(battle_report_.report(), result_);
@@ -2860,11 +2791,7 @@ private:
             battle_->swapHoverCell_.reset();
             return;
         }
-        const auto position = battle_->getMousePosition(
-            event.uiPosition.x,
-            event.uiPosition.y,
-            battle_->man_x_,
-            battle_->man_y_);
+        const auto position = battle_->cellAtPoint(event.uiPosition);
         if (battle_->battle_map_.isOutLine(position.x, position.y))
         {
             battle_->swapHoverCell_.reset();
@@ -2879,7 +2806,7 @@ private:
 UiTask<void> BattleSceneHades::runPositionSwapLoop(UiFlow& ui)
 {
     swapSelectedUnitId_ = -1;
-    swapHoverCell_ = getMousePosition(man_x_, man_y_);
+    swapHoverCell_ = cellAtPoint(PointerInput::instance().logicalPointerUiPosition());
     if (battle_map_.isOutLine(swapHoverCell_->x, swapHoverCell_->y))
     {
         swapHoverCell_.reset();
@@ -3218,11 +3145,6 @@ void BattleSceneHades::renderExtraRoleInfo(
     }
 }
 
-int BattleSceneHades::checkResult()
-{
-    return result_;
-}
-
 bool BattleSceneHades::onEvent(EngineEvent& event)
 {
     if (event.type == EVENT_KEY_UP && event.key.key == K_O)
@@ -3306,7 +3228,11 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
     view.paper_sky_.reset();
     view.paper_sky_.generateClouds();
 
-    view.calViewRegion();
+    Engine::getInstance()->getAssistTextureSize("scene", view.render_center_x_, view.render_center_y_);
+    view.render_center_x_ /= 2;
+    view.render_center_y_ /= 2;
+    view.view_width_region_ = view.render_center_x_ / TILE_W / 2 + 3;
+    view.view_sum_region_ = view.render_center_y_ / TILE_H + 2;
     view.battle_map_.makeEarthTexture(view.render_center_x_, view.render_center_y_);
 
     auto* engine = Engine::getInstance();
@@ -3387,7 +3313,7 @@ UiTask<void> BattleSceneHades::playback(UiFlow ui)
         co_await ui.nextFrame();
     }
     completed_scene_run_ = true;
-    co_await completeWithResult(result_);
+    co_await complete(result_);
 }
 
 UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
@@ -3397,4 +3323,13 @@ UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
         co_await ui.nextFrame();
         log.update(makeInBattleLogModel());
     }
+}
+
+Point BattleSceneHades::cellAtPoint(SDL_FPoint point) const
+{
+    const auto* engine = Engine::getInstance();
+    const double x = point.x * render_center_x_ * 2.0 / engine->getUIWidth() - render_center_x_;
+    const double y = point.y * render_center_y_ * 2.0 / engine->getUIHeight() + TILE_H * 2 - render_center_y_;
+    return { int((x / TILE_W + y / TILE_H) / 2 + man_x_),
+        int((-x / TILE_W + y / TILE_H) / 2 + man_y_) };
 }

@@ -142,49 +142,6 @@ inline Color hurtFlashColor(int timer, const Color& baseColor)
     return baseColor;
 }
 
-struct BattleCursorFloorDraw
-{
-    bool shouldDraw{};
-    Color color{};
-};
-
-inline BattleCursorFloorDraw battleCursorFloorDraw(
-    bool cursorActive,
-    bool actionMode,
-    bool selectable,
-    bool hasEffect,
-    bool selected,
-    bool cachedGroundTexture)
-{
-    BattleCursorFloorDraw draw;
-    draw.shouldDraw = !cachedGroundTexture;
-    draw.color = { 255, 255, 255, 255 };
-
-    if (!cursorActive)
-    {
-        return draw;
-    }
-
-    draw.shouldDraw = selectable || !cachedGroundTexture;
-    draw.color = selectable
-        ? Color{ 128, 128, 128, 255 }
-        : Color{ 64, 64, 64, 255 };
-
-    if (actionMode && hasEffect)
-    {
-        draw.color = selectable
-            ? Color{ 192, 192, 192, 255 }
-            : Color{ 160, 160, 160, 255 };
-    }
-
-    if (selected)
-    {
-        draw.shouldDraw = true;
-        draw.color = { 255, 255, 255, 255 };
-    }
-    return draw;
-}
-
 inline bool shouldUseWholeSceneTexture(
     bool legacyBrowser,
     int maximumTextureSize,
@@ -238,17 +195,4 @@ inline float paperFloatingTextAnchorZ()
     return 80.0f;
 }
 
-inline std::array<Pointf, 4> paperFloorQuad(
-    Pointf p00,
-    Pointf p10,
-    Pointf p11,
-    Pointf p01,
-    float z)
-{
-    p00.z = z;
-    p10.z = z;
-    p11.z = z;
-    p01.z = z;
-    return { p00, p10, p11, p01 };
-}
 }  // namespace BattleSceneRenderMath

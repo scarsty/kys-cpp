@@ -30,7 +30,7 @@ private:
 };
 ```
 
-此範例省略視覺子項的建立與具體業務資料；實際操作可參考 `UIItem::useItem`、`ChessSelectionScreen::showCombo` 及 `BattleStatsView::selectAction`。一般畫面繼承 `UiScreen<Result>`，以 `co_await complete(value)` 完成結果；不必自行宣告輸出通道。同步控制項可用 `completeFromInput(value)` 排入完成操作。
+此範例省略視覺子項的建立與具體業務資料；實際操作可參考 `ChessSelectionScreen::showCombo` 及 `BattleStatsView::selectAction`。一般畫面繼承 `UiScreen<Result>`，以 `co_await complete(value)` 完成結果；不必自行宣告輸出通道。同步控制項可用 `completeFromInput(value)` 排入完成操作。
 
 ## 必要操作
 
@@ -72,7 +72,7 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 ## 共用互動
 
-一般畫面繼承 `UiScreen<Result>`，輸入由子控制項處理。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
+一般畫面繼承 `UiScreen<Result>`，輸入由子控制項處理。`TextBox`、`Button`、`Head`、`TextInput`、`Menu` 及 `MenuList` 都是普通控制項，不持有完成結果。獨立對話框才使用 `UiScreen<Result, Content>`：例如 `InputBox` 包裝 `TextInput`，`MenuText` 包裝 `MenuList`。父畫面不必改寫子畫面的操作，也不從子控制項讀取上次結果；結果直接由 `co_await` 回傳。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
 
 點擊任意處繼續的畫面在其他控制項後方放置 `UiCanvasRegion`，範圍隨遊戲畫布更新。它沿用普通點擊擷取，確認沿祖先路徑交給畫面；沒有另一套全域啟動序列。在畫布外放開會取消該次點擊。
 
@@ -80,7 +80,9 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 值控制項立即更新值，再同步通知祖先的 `onValueChanged()`；這個通知不能等待或重建控制項。設定畫面以此更新預覽，接受後保存回傳的設定，取消或例外則由呼叫端還原。
 
-`UiScreen<Result>` 預設使用 `UiBackground::SceneOnly`，覆蓋先前畫面的控制項而保留 `drawBackground()`。需要保留先前完整畫面的覆層明確使用 `PreviousScreen`。世界與標題背景在 `drawBackground()` 繪製；畫面的 `draw()` 不必檢查輸入擁有者來決定是否顯示。這項規則獨立於操作是否忙碌。
+焦點容器借用一個直接子項的指標；子項由 `unique_ptr` 唯一持有，容器擴充不會移動控制項。移除子項時清除對應焦點，沒有 child tag 或重新編號。`focus()` 不改寫外觀狀態；應用程式自行持有選取項目及頁碼。選擇畫面返回時，以已保留的選取項目恢復焦點，不儲存結構索引。
+
+`UiScreen<Result>` 預設使用 `UiBackground::SceneOnly`，覆蓋先前畫面的控制項而保留 `drawBackground()`。需要保留先前完整畫面的覆層明確使用 `PreviousScreen`，完全取代背景的場景使用 `None`。背景覆蓋與 `setDimBackground` 只在根呈現處處理，不影響子項輸入，也不沿樹傳遞繪製回呼。世界與標題背景在 `drawBackground()` 繪製；畫面的 `draw()` 不必檢查輸入擁有者來決定是否顯示。這項規則獨立於操作是否忙碌。
 
 `UiScrollArea` 持有捲動狀態、滾輪、內容拖曳、滑桿、鍵盤捲動及取消。畫面提供 `layout(viewport, contentSize)`，使用 `offset()` 繪製內容，再呼叫 `drawScrollbars()`。`setFollowLatest` 用於即時日誌；使用者捲動會停止追蹤，內容增長則保留閱讀位置。`UiChoiceList` 加上等高選項、鍵盤選取及拖曳後不提交的規則。兩個日誌檢視都使用這些控制項。
 
@@ -105,3 +107,5 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 `gameFlow(context)` 及 `runGame(workflow)` 保留遊戲導航範圍。返回開頭與關閉應用程式都是一般完成通知，由所屬的 `left_race` 取消及等待其他工作；通知端不自行拋出取消例外。系統提示透過同一個執行器、較高呈現優先權及受監督的系統協程運行。
 
 `UiSessionUnitTests.cpp` 使用記憶體驅動器檢查延後執行、忙碌閘門、巢狀對話框、移除擁有者、懸停重定向、失敗與取消時的同步清理；不依賴遊戲資產或即時設定。
+
+棋局戰鬥由 `BattleSceneHades : UiScreen<int>` 直接持有鏡頭、地圖呈現及播放狀態，不再繼承回合制戰鬥。腳本戰鬥也經由 `ChessStandaloneBattle` 及同一個棋局運行時執行；友軍先採用腳本指定角色，再由存檔隊伍補滿，不另開舊式隊伍選擇畫面。

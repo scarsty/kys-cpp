@@ -10,7 +10,6 @@
 #include "TitleScene.h"
 #include "Types.h"
 #include "SystemSettings.h"
-#include "UIKeyConfig.h"
 #include "UiLoop.h"
 
 namespace
@@ -47,7 +46,6 @@ void Application::config()
     Font::getInstance()->setStatMessage(game->getInt("game", "stat_font", 0));
     TextureManager::getInstance()->setLoadFromPath(game->getInt("game", "png_from_path", 0));
     TextureManager::getInstance()->setLoadAll(game->getInt("game", "load_all_png", 0));
-    UIKeyConfig::readFromString(game->getString("game", "key", ""));
     Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
     Widget ::setRenderMessage(game->getInt("game", "render_message", 0));
     Engine::initUIStyle();

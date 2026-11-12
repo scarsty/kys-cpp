@@ -1,4 +1,3 @@
-#include "BattleCursor.h"
 #include "BattleSceneCamera.h"
 #include "PointerInput.h"
 #include "SuperMenuText.h"
@@ -554,12 +553,12 @@ TEST_CASE("Focus groups share navigation and child pointer capture", "[pointer_r
     menu.addChild<UiRegion>()->setFrame({ 0, 0, 100, 30 });
     auto second = menu.addChild<UiRegion>();
     second->setFrame({ 0, 40, 100, 30 });
-    menu.forceActiveChild(0);
+    menu.focusChild(0);
     CHECK(menu.onNavigate({ UiNavigation::Down }));
-    CHECK(menu.getActiveChildIndex() == 1);
+    CHECK(menu.focusedIndex() == 1);
     second->setEnabled(false);
     CHECK(menu.onNavigate({ UiNavigation::Next }));
-    CHECK(menu.getActiveChildIndex() == 0);
+    CHECK(menu.focusedIndex() == 0);
     second->setEnabled(true);
 
     PointerEvent event;
@@ -568,30 +567,12 @@ TEST_CASE("Focus groups share navigation and child pointer capture", "[pointer_r
     event.phase = PointerPhase::ButtonDown;
     event.uiPosition = { 30, 50 };
     menu.dispatchPointerEvent(event);
-    CHECK(menu.getActiveChildIndex() == 1);
+    CHECK(menu.focusedIndex() == 1);
     CHECK(menu.onPointerEvent(event) == Widget::PointerResult::Ignored);
     event.phase = PointerPhase::Cancel;
     menu.dispatchPointerEvent(event);
-    CHECK(menu.getActiveChildIndex() == 1);
+    CHECK(menu.focusedIndex() == 1);
     CHECK(second->getState() == Widget::NodeNormal);
-}
-
-TEST_CASE("Battle cursor updates the target for short press sequences", "[pointer_migration]")
-{
-    BattleCursorPointerState state;
-    PointerEvent event;
-    event.source = PointerSource::Touch;
-    event.button = SDL_BUTTON_LEFT;
-    event.insidePresent = true;
-
-    event.phase = PointerPhase::ButtonDown;
-    CHECK(state.process(event) == BattleCursorPointerAction::UpdateAndCapture);
-
-    event.phase = PointerPhase::ButtonUp;
-    CHECK(state.process(event) == BattleCursorPointerAction::UpdateAndConfirm);
-
-    event.phase = PointerPhase::Motion;
-    CHECK(state.process(event) == BattleCursorPointerAction::Update);
 }
 
 TEST_CASE("SuperMenuText can lock and commit two tap activations in one pointer prefix", "[pointer_migration]")

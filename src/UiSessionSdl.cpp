@@ -148,7 +148,7 @@ UiTask<int> UiSession::showSystemExit(UiFlow& ui, bool inGame)
     MenuText menu;
     menu.setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
     menu.setFontSize(24);
-    menu.setIsDark(1);
+    menu.setDimBackground(true);
     menu.arrange(0, 0, 0, 40);
     menu.setPosition(Engine::getInstance()->getUIWidth() - 150, 20);
     if (!inGame)

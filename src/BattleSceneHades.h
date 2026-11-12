@@ -2,11 +2,11 @@
 
 class BattleLogView;
 #include "BattleLogViewModel.h"
+#include "BattleMap.h"
 #include "BattlePlaybackPacing.h"
 #include "BattlePostBattleSummary.h"
 #include "BattlePresentationEffects.h"
 #include "BattleReportCollector.h"
-#include "BattleScene.h"
 #include "BattleSceneCamera.h"
 #include "BattleSceneControls.h"
 #include "BattleSceneFrameApplier.h"
@@ -15,8 +15,10 @@ class BattleLogView;
 #include "BattleScenePauseControl.h"
 #include "BattleSceneRenderMath.h"
 #include "BattleSceneUnitStore.h"
+#include "Camera.h"
 #include "ChessSessionTypes.h"
 #include "PaperSky.h"
+#include "Random.h"
 #include "UiFlow.h"
 #include "battle/BattleCore.h"
 #include "battle/BattleMovement.h"
@@ -40,13 +42,15 @@ class PositionSwapNode;
 
 class BattleLogView;
 
-class BattleSceneHades : public BattleScene
+class BattleSceneHades : public UiScreen<int>
 {
     friend class PositionSwapNode;
 
 public:
     explicit BattleSceneHades(KysChess::ChessGameSession& session);
-    virtual ~BattleSceneHades();
+    ~BattleSceneHades() override;
+
+    UiBackground backgroundPolicy() const override { return UiBackground::None; }
     void setID(int id);
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
     bool onEvent(EngineEvent& event) override;
@@ -67,7 +71,6 @@ public:
 
     virtual uint64_t controlLayoutRevision() const override { return battle_control_layout_revision_; }
 
-    [[nodiscard]] virtual UiTask<void> calExpGot(UiFlow& ui) override;
     virtual bool onContextMenu() override;
 
     virtual bool onCancel() override;
@@ -86,12 +89,21 @@ public:
     static const char* getOperationTypeName(int operationType);
 
 protected:
-    struct MovementRuntime;
+    static constexpr int TILE_W = 36;
+    static constexpr int TILE_H = 18;
+    static constexpr int COORD_COUNT = BATTLEMAP_COORD_COUNT;
+    RandomDouble rand_;
+    int result_ = -1;
+    int battle_id_{ };
+    int previous_music_{ };
+    int render_center_x_{ }, render_center_y_{ };
+    int view_width_region_{ }, view_sum_region_{ };
+    int man_x_{ }, man_y_{ };
+    Point cellAtPoint(SDL_FPoint point) const;
     void renderExtraRoleInfo(
         const KysChess::Battle::BattleRuntimeUnit& unit,
         double x,
         double statusBarY);
-    virtual int checkResult() override;
     void updateFrameApplierContext();
     [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui);
     void ageHurtFlashTimers();
@@ -154,8 +166,6 @@ protected:
     BattleAreaEffectSnapshot area_effects_;
     BattleSceneMapState battle_map_;
     Pointf pos_;
-    float gravity_ = -4.0f;
-    float friction_ = 0.1f;
     BattlePlaybackPacing playback_pacing_;
     int camera_shake_updates_remaining_{ };
     bool completed_scene_run_{ };

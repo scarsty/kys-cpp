@@ -1,7 +1,6 @@
 #include "UiFlow.h"
 #include "TitleScene.h"
 #include "Audio.h"
-#include "BattleScene.h"
 #include "Button.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -10,7 +9,6 @@
 #include "MainScene.h"
 #include "Menu.h"
 #include "Random.h"
-#include "RandomRole.h"
 #include "Save.h"
 #include "ScenePreloader.h"
 #include "SubScene.h"
@@ -246,10 +244,6 @@ template <class View> [[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, View& n
     {
         result = co_await KysChess::runChessSelection(ui, node);
     }
-    else if constexpr (std::is_same_v<View, RandomRole>)
-    {
-        result = co_await ui.choose(node);
-    }
     else
     {
         result = co_await node.run(ui);
@@ -303,7 +297,6 @@ std::string getSlotSummary(int slot)
 
 TitleScene::TitleScene()
 {
-    full_window_ = 1;
     battle_mode_ = GameUtil::getInstance()->getInt("game", "battle_mode");
     // Text-only menu: 5 items, each 4 CJK chars at size 36 ~= 144px wide.
     auto mt = std::make_unique<MenuText>();
@@ -362,7 +355,6 @@ TitleScene::TitleScene()
     k = 1;
     //Event::getInstance()->tryBattle(k, 0);
 
-    // auto  p=std::make_shared<WidgetFromJson>("../game/Scene.json");
 }
 
 TitleScene::~TitleScene()

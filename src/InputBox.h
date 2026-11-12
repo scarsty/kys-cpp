@@ -4,14 +4,11 @@
 #include "TextBox.h"
 #include <string>
 
-class InputBox : public TextBox
+class TextInput : public TextBox
 {
 public:
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
-
-    InputBox();
-    InputBox(const std::string& title, int font_size);
-    virtual ~InputBox();
+    TextInput() = default;
+    TextInput(const std::string& title, int font_size);
 
     void setTitle(const std::string& t) { title_ = t; }
 
@@ -32,18 +29,20 @@ public:
 
     void setTextColor(Color c) { color_ = c; }
 
-    virtual bool onCancel() override
-    {
-        return completeFromInput(-1);
-    }
-
-    bool onConfirm() override
-    {
-        return false;
-    }
-
 protected:
     std::string title_;
     int text_x_ = 0, text_y_ = 0;
     Color color_ = { 32, 32, 32, 255 };
+};
+
+class InputBox : public UiScreen<int, TextInput>
+{
+public:
+    using UiScreen<int, TextInput>::UiScreen;
+
+    UiTask<int> run(UiFlow& ui) { return ui.choose(*this); }
+
+    bool onConfirm() override { return completeFromInput(0); }
+
+    bool onCancel() override { return completeFromInput(-1); }
 };

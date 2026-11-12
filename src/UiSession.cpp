@@ -207,7 +207,7 @@ void UiSession::renderFrame()
     for (std::size_t index = 0; index < drawing.size(); ++index)
     {
         drawing[index]->view_.layoutSelfChilds();
-        if (drawing[index]->view_.full_window_)
+        if (drawing[index]->view_.backgroundPolicy() == UiBackground::None)
         {
             begin = index;
         }
@@ -229,7 +229,16 @@ void UiSession::renderFrame()
         }
         else
         {
-            drawing[index]->view_.drawSelfChilds(driver_.drawScrim);
+            auto& view = drawing[index]->view_;
+            if (view.getVisible())
+            {
+                view.drawBackground();
+                if (view.dim_background_)
+                {
+                    driver_.drawScrim();
+                }
+                view.drawSelfChilds();
+            }
         }
     }
     for (std::size_t index = foreground; index < drawing.size(); ++index)

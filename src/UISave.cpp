@@ -10,7 +10,6 @@
 #include "Save.h"
 #include "ScenePreloader.h"
 #include "SubScene.h"
-#include "UI.h"
 #include "UiFlow.h"
 #include "filefunc.h"
 
@@ -19,7 +18,7 @@ UISave::UISave()
     refreshEntries();
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
-            co_await completeWithResult(-1);
+            co_await complete(-1);
             co_return;
         }));
 }
@@ -67,7 +66,7 @@ void UISave::refreshEntries()
     setFlatStyle(928, 64);
     setPosition(176, 128);
     childs_[0]->setVisible(false);    //屏蔽进度0
-    forceActiveChild(1);
+    focusChild(1);
     arrange(0, 0, 0, 64);
     auto back = static_cast<Button*>(childs_.back().get());
     back->setFlatStyle(120, 44);
@@ -170,26 +169,25 @@ void UISave::save(UiFlow& ui, int r)
 
 UiTask<void> UISave::selectSlot(UiFlow ui, int selection)
 {
-    result_ = selection;
-    if (result_ == static_cast<int>(UISave::Slot::Auto) + 1)
+    if (selection == static_cast<int>(UISave::Slot::Auto) + 1)
     {
-        co_await completeWithResult(-1);
+        co_await complete(-1);
         co_return;
     }
-    if (result_ >= 0)
+    if (selection >= 0)
     {
         if (mode_ == 0)
         {
-            if (co_await load(ui, result_))
+            if (co_await load(ui, selection))
             {
-                co_await completeWithResult(result_);
+                co_await complete(selection);
             }
         }
         if (mode_ == 1)
         {
             Event::getInstance()->arrangeBag();    //存档时会整理物品背包
-            save(ui, result_);
-            co_await completeWithResult(result_);
+            save(ui, selection);
+            co_await complete(selection);
         }
     }
 }
