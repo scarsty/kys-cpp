@@ -66,9 +66,11 @@ public:
             {
                 return complete(0);
             });
-        onDismiss([this](const UiFlow&)
-            {
-                return complete(-1);
-            });
+        auto dismissAction = [this](const UiFlow&)
+        {
+            return complete(-1);
+        };
+        onDismiss(dismissAction);
+        onContextMenu(std::move(dismissAction));
     }
 };

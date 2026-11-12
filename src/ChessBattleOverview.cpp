@@ -69,11 +69,14 @@ public:
                                    co_await complete(0);
                                }
                            }));
-        onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
+        auto dismissAction = [this](UiFlow) -> UiTask<void>
+        {
             pinned_.reset();
-            select({});
-            co_return;
-        }));
+            select({ });
+            return boost::cobalt::noop{ };
+        };
+        onDismiss(dismissAction);
+        onContextMenu(std::move(dismissAction));
     }
 
     void draw() override
@@ -124,107 +127,74 @@ public:
         laidOutRevision_ = revision_;
         clearChilds();
         proceed_ = nullptr;
-        controls_.clear();
         if (!ready_)
-        {
             return;
-        }
         for (int side = 0; side < 2; ++side)
         {
             for (int row = 0; row < teams_[side].size(); ++row)
             {
-                controls_.push_back({ Layout::row(side, row), Target{ Kind::Unit, side, row }, { } });
+                addTarget(Layout::row(side, row), { Kind::Unit, side, row });
                 for (int slot = 0; slot < 2; ++slot)
                 {
                     const auto& unit = *teams_[side][row];
                     if ((slot == 0 ? unit.weaponItemId : unit.armorItemId) >= 0)
-                    {
-                        controls_.push_back({ Layout::equipment(side, row, slot), Target{ Kind::Equipment, side, row, slot }, { } });
-                    }
+                        addTarget(Layout::equipment(side, row, slot), { Kind::Equipment, side, row, slot });
                 }
             }
             const auto& combos = synergies(side);
             const int start = synergyPage_[side] * Layout::synergiesPerPage;
             for (int i = 0; i < Layout::synergiesPerPage && start + i < combos.size(); ++i)
-            {
-                controls_.push_back({ Layout::synergy(side, i), Target{ Kind::Combo, side, start + i }, { } });
-            }
+                addTarget(Layout::synergy(side, i), { Kind::Combo, side, start + i });
             if (combos.size() > Layout::synergiesPerPage)
             {
-                controls_.push_back({{Layout::team(side).x + 574, Layout::synergyTop, 30, 48},
-                                     {},
-                                     ui::co_invoke([this, side, count = combos.size()](UiFlow ui) -> UiTask<void> {
-                                         synergyPage_[side] =
-                                             (synergyPage_[side] + 1) %
-                                             ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
-                                         ++revision_;
-
-                                         co_return;
-                                     })});
+                addControl({ Layout::team(side).x + 574, Layout::synergyTop, 30, 48 },
+                    [this, side, count = combos.size()](UiFlow) -> UiTask<void>
+                    {
+                        synergyPage_[side] = (synergyPage_[side] + 1)
+                            % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
+                        ++revision_;
+                        return boost::cobalt::noop{ };
+                    });
             }
         }
         if (pinned_)
         {
-            controls_.push_back({{28, 611, 150, 30}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                                     pinned_.reset();
-                                     ++revision_;
-
-                                     co_return;
-                                 })});
+            addControl({ 28, 611, 150, 30 }, [this](UiFlow) -> UiTask<void>
+                {
+                    pinned_.reset();
+                    ++revision_;
+                    return boost::cobalt::noop{ };
+                });
         }
         if (detailLines_.size() > 3)
         {
-            controls_.push_back({{1196, 547, 40, 36}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                                     changeDetailPage(-1);
-
-                                     co_return;
-                                 })});
-            controls_.push_back({{1196, 607, 40, 36}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                                     changeDetailPage(1);
-
-                                     co_return;
-                                 })});
-        }
-        controls_.push_back({ Layout::proceed, { }, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
-                                                        {
-                                                            co_await complete(0);
-
-                                                            co_return;
-                                                        }) });
-        for (const auto& control : controls_)
-        {
-            auto* region = addChild<UiRegion>();
-            region->setFrame(control.frame);
-            if (control.target)
+            for (const int direction : { -1, 1 })
             {
-                const auto target = *control.target;
-                onHover(*region, ui::co_invoke([this, target](UiFlow) -> UiTask<void>
-                                     {
-                                         if (!pinned_)
-                                         {
-                                             select(target);
-                                         }
-                                         co_return;
-                                     }));
-                onClick(*region, [this, target](UiFlow ui)
+                addControl({ 1196, direction < 0 ? 547 : 607, 40, 36 }, [this, direction](UiFlow) -> UiTask<void>
                     {
-                        return activateTarget(std::move(ui), target);
+                        changeDetailPage(direction);
+                        return boost::cobalt::noop{ };
                     });
             }
-            else
+        }
+        proceed_ = &addControl(Layout::proceed, [this](UiFlow)
             {
-                onClick(*region, control.activate);
-            }
-            if (focusFrame && SDL_RectsEqual(&control.frame, &*focusFrame))
+                return complete(0);
+            });
+        if (focusFrame)
+        {
+            for (const auto& child : getChilds())
             {
-                region->focus();
+                const auto frame = child->bounds();
+                if (SDL_RectsEqual(&frame, &*focusFrame))
+                {
+                    child->focus();
+                    break;
+                }
             }
-            proceed_ = region;
         }
         if (!focusedChild())
-        {
             proceed_->focus();
-        }
     }
     std::uint64_t controlLayoutRevision() const override
     {
@@ -253,12 +223,6 @@ private:
         int slot{};
         bool operator==(const Target&) const = default;
     };
-    struct Control
-    {
-        SDL_Rect frame{};
-        std::optional<Target> target;
-        UiAction activate;
-    };
     const ChessGameSession& session_;
     ChessPreparedBattleAnalysis analysis_;
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
@@ -267,7 +231,6 @@ private:
     bool ready_{ };
     std::uint64_t revision_{ };
     std::optional<std::uint64_t> laidOutRevision_;
-    std::vector<Control> controls_;
     UiRegion* proceed_{ };
     std::optional<Target> selected_;
     std::optional<Target> pinned_;
@@ -275,6 +238,30 @@ private:
     std::string detailTitle_;
     std::string detailContext_;
     std::vector<std::string> detailLines_;
+
+    UiRegion& addControl(SDL_Rect frame, UiAction action)
+    {
+        auto& region = *addChild<UiRegion>();
+        region.setFrame(frame);
+        onClick(region, std::move(action));
+        return region;
+    }
+
+    void addTarget(SDL_Rect frame, Target target)
+    {
+        auto& region = addControl(frame, [this, target](UiFlow ui)
+            {
+                return activateTarget(std::move(ui), target);
+            });
+        onHover(region, [this, target](UiFlow) -> UiTask<void>
+            {
+                if (!pinned_)
+                {
+                    select(target);
+                }
+                return boost::cobalt::noop{ };
+            });
+    }
 
     bool tapAnywhereEnabled() const { return SystemSettings::getInstance()->data().preBattleTapAnywhere; }
 

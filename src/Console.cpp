@@ -11,7 +11,6 @@
 #include "InputBox.h"
 #include "MainScene.h"
 #include "Save.h"
-#include "SuperMenuText.h"
 #include "TextBox.h"
 #include "TextureManager.h"
 #include "UISave.h"

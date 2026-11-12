@@ -181,7 +181,6 @@
     <ClCompile Include="Widget.cpp" />
     <ClCompile Include="GameUtil.cpp" />
     <ClCompile Include="Script.cpp" />
-    <ClCompile Include="SuperMenuText.cpp" />
     <ClCompile Include="SystemSettings.cpp" />
     <ClCompile Include="Talk.cpp" />
     <ClCompile Include="Font.cpp" />
@@ -348,7 +347,6 @@
     <ClInclude Include="GrpIdxFile.h" />
     <ClInclude Include="InMemZipReader.h" />
     <ClInclude Include="Script.h" />
-    <ClInclude Include="SuperMenuText.h" />
     <ClInclude Include="SystemSettings.h" />
     <ClInclude Include="Talk.h" />
     <ClInclude Include="EventMacro.h" />

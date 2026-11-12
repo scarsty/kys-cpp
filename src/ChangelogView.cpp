@@ -41,13 +41,13 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
     back_ = actions_->addChild<UiRegion>();
     actions_->focusChild(0);
     back_->setFrame(backFrame);
-    auto close = ui::co_invoke([this](UiFlow) -> UiTask<void>
-        {
-            co_await complete(0);
-            co_return;
-        });
+    auto close = [this](UiFlow)
+    {
+        return complete(0);
+    };
     onClick(*back_, close);
-    onDismiss(std::move(close));
+    onDismiss(close);
+    onContextMenu(std::move(close));
 }
 
 void ChangelogView::draw()

@@ -14,7 +14,7 @@ public:
 
     void update(BattleLogViewModel model);
 
-    Widget& pauseButton() { return *buttons_[5]; }
+    Widget& pauseButton() { return *actions_->getChild(5); }
 
     const BattleLogFilter& filter() const
     {
@@ -52,7 +52,6 @@ private:
     BattleLogViewModel model_;
     BattleLogFilter filter_;
     UiScrollArea* body_{};
-    std::vector<UiRegion*> buttons_;
     UiRegion* popupShield_{};
     UiChoiceList* popupList_{ };
     std::vector<std::size_t> visible_;

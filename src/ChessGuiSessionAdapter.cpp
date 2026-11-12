@@ -818,7 +818,7 @@ public:
                     return selectAction(std::move(ui), i);
                 });
         }
-        onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
+        auto dismissAction = ui::co_invoke([this](UiFlow) -> UiTask<void>
             {
                 if (selectedSlot_)
                 {
@@ -830,7 +830,9 @@ public:
                     co_await complete(-1);
                 }
                 co_return;
-            }));
+            });
+        onDismiss(dismissAction);
+        onContextMenu(std::move(dismissAction));
         refreshFormationButtons();
         focusChild(0);
     }
@@ -1110,11 +1112,12 @@ public:
                 {
                     return cancelVerification();
                 });
-        onDismiss(
-            [this](UiFlow)
-            {
-                return cancelVerification();
-            });
+        auto dismissAction = [this](UiFlow)
+        {
+            return cancelVerification();
+        };
+        onDismiss(dismissAction);
+        onContextMenu(std::move(dismissAction));
     }
 
     void draw() override

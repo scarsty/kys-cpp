@@ -133,7 +133,7 @@ public:
     ~UiActionScope();
     UiTask<void> runActions();
     UiTask<void> runHover();
-    bool accept(Widget& source, const UiAction& action);
+    bool accept(const UiAction& action);
     void hover(UiHoverAction action);
 
     bool busy() const

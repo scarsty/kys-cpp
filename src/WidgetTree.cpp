@@ -6,17 +6,9 @@
 double Widget::global_prev_present_ticks_ = 0;
 double Widget::refresh_interval_ = 16.666666;
 int Widget::render_message_ = 0;
-void Widget::treeChanged()
-{
-    for (auto* view = this; view; view = view->parent_)
-    {
-        ++view->tree_revision_;
-    }
-}
-
 void Widget::dispatchInput(EngineEvent& event)
 {
-    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
+    InputDispatch dispatch;
     action_hover_keyboard_ = true;
     navigation_repeat_.observe(event, Engine::getTicks());
     dispatchFocusedInput(event);
@@ -34,8 +26,7 @@ Widget::~Widget()
 // 添加子节点
 Widget& Widget::addChild(std::unique_ptr<Widget> element)
 {
-    assert(!input_dispatch_depth_ && "Change controls in a screen action, outside input dispatch");
-    treeChanged();
+    assert(!input_dispatch_ && "Change controls in a screen action, outside input dispatch");
     assert(element.get() != this && !element->parent_);
     for (auto* ancestor = parent_; ancestor; ancestor = ancestor->parent_)
     {
@@ -56,14 +47,13 @@ Widget& Widget::addChild(std::unique_ptr<Widget> element, int x, int y)
 
 void Widget::removeChild(Widget& element)
 {
-    assert(!input_dispatch_depth_ && "Change controls in a screen action, outside input dispatch");
+    assert(!input_dispatch_ && "Change controls in a screen action, outside input dispatch");
     const auto found = std::ranges::find(childs_, &element,
                                          [](const auto& child)
                                          {
                                              return child.get();
                                          });
     assert(found != childs_.end());
-    treeChanged();
     cancelPointerCaptureForSubtree(&element);
     if (focused_child_ == &element)
     {
@@ -75,8 +65,7 @@ void Widget::removeChild(Widget& element)
 
 void Widget::clearChilds()
 {
-    assert(!input_dispatch_depth_ && "Change controls in a screen action, outside input dispatch");
-    treeChanged();
+    assert(!input_dispatch_ && "Change controls in a screen action, outside input dispatch");
     focused_child_ = nullptr;
     for (const auto& child : childs_)
     {
@@ -104,22 +93,6 @@ void Widget::setPosition(int x, int y)
     }
     x_ = x;
     y_ = y;
-}
-
-void Widget::setAllChildState(int s)
-{
-    for (const auto& c : childs_)
-    {
-        c->state_ = s;
-    }
-}
-
-void Widget::setAllChildVisible(bool v)
-{
-    for (const auto& c : childs_)
-    {
-        c->setVisible(v);
-    }
 }
 
 //检测
@@ -401,7 +374,7 @@ void Widget::clearPointerHoverSelfChilds()
 
 void Widget::dispatchPointerEvent(PointerEvent event)
 {
-    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
+    InputDispatch dispatch;
     if (event.phase == PointerPhase::Motion || event.phase == PointerPhase::ButtonDown)
     {
         action_hover_keyboard_ = false;
@@ -410,7 +383,7 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     if (event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT
         && event.phase == PointerPhase::ButtonUp)
     {
-        contextInput();
+        dispatchAction(context_action_);
         return;
     }
 
@@ -539,11 +512,6 @@ void Widget::drawSelfChilds()
     }
 }
 
-Widget* Widget::focusedChild()
-{
-    return focused_child_;
-}
-
 bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
 {
     if (!visible_ || !enabled_)
@@ -568,8 +536,10 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
     {
         for (const auto& [key, binding] : shortcuts_)
         {
-            if (event.key.key == key && activateBinding(binding))
+            if (event.key.key == key && dispatchAction(binding))
+            {
                 return true;
+            }
         }
     }
     if (onEvent(event))
@@ -582,18 +552,18 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
     }
     if (isPressCancel(event))
     {
-        return cancelInput();
+        return dispatchAction(dismiss_action_);
     }
     if (isPressContextMenu(event))
     {
-        return contextInput();
+        return dispatchAction(context_action_);
     }
     return false;
 }
 
 void Widget::repeatNavigation()
 {
-    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
+    InputDispatch dispatch;
     if (auto event = navigation_repeat_.poll(Engine::getTicks()))
     {
         dispatchFocusedInput(*event, true);
@@ -602,7 +572,7 @@ void Widget::repeatNavigation()
 
 void Widget::dispatchTextEvent(EngineEvent& event)
 {
-    InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
+    InputDispatch dispatch;
     auto* target = textInputTarget();
     if (!target)
     {
@@ -680,31 +650,29 @@ void Widget::onShortcut(Keycode key, UiAction action)
     shortcuts_.emplace_back(key, std::move(action));
 }
 
-bool Widget::activateBinding(const UiAction& action)
+bool Widget::dispatchAction(const UiAction& action)
 {
-    return action && dispatch_scope_ && dispatch_scope_->accept(*this, action);
+    if (!action)
+    {
+        return false;
+    }
+    activate(action);
+    return true;
 }
 
-bool Widget::activate(UiAction action)
+bool Widget::activate(const UiAction& action)
 {
-    return activateBinding(action);
+    auto* screen = this;
+    while (screen->parent_)
+    {
+        screen = screen->parent_;
+    }
+    return action && screen->action_scope_ && screen->action_scope_->accept(action);
 }
 
 bool Widget::confirmInput()
 {
-    if (!enabled_)
-        return true;
-    return click_action_ ? activateBinding(click_action_) : onActivate();
-}
-
-bool Widget::cancelInput()
-{
-    return activateBinding(dismiss_action_);
-}
-
-bool Widget::contextInput()
-{
-    return activateBinding(context_action_ ? context_action_ : dismiss_action_);
+    return !enabled_ || dispatchAction(click_action_);
 }
 
 Widget* Widget::hoverTarget(SDL_FPoint point)

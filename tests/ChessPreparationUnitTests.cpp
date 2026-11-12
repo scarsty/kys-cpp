@@ -245,42 +245,6 @@ TEST_CASE("preparation keeps active synergy overflow ahead of incomplete synergi
     CHECK_FALSE(combos.back().progress.active);
 }
 
-TEST_CASE("equipment hover preview cannot replace a pinned item", "[chess][preparation]")
-{
-    ChessPreparationEquipmentPopover popover;
-    popover.preview(10);
-    popover.scrollBy(90, 200);
-    popover.preview(10);
-    CHECK(popover.scroll == 90);
-    popover.preview(20);
-    CHECK(popover.equipmentId == 20);
-    CHECK(popover.scroll == 0);
-    popover.pin(20);
-    popover.scrollBy(80, 200);
-    popover.preview(30);
-    CHECK(popover.equipmentId == 20);
-    CHECK(popover.scroll == 80);
-    popover.dismiss();
-    CHECK_FALSE(popover.pinned);
-    CHECK(popover.equipmentId == -1);
-    CHECK(popover.scroll == 0);
-}
-
-TEST_CASE("equipment popover scrolling stays within readable content", "[chess][preparation]")
-{
-    ChessPreparationEquipmentPopover popover;
-    popover.pin(11);
-    popover.scrollBy(500, 180);
-    CHECK(popover.scroll == 180);
-    popover.scrollBy(-500, 180);
-    CHECK(popover.scroll == 0);
-    popover.scrollBy(150, 180);
-    popover.scrollBy(0, 40);
-    CHECK(popover.scroll == 40);
-    popover.scrollBy(100, 0);
-    CHECK(popover.scroll == 0);
-}
-
 TEST_CASE("preparation selection does not follow a removed roster index", "[chess][preparation]")
 {
     ChessSessionState state;

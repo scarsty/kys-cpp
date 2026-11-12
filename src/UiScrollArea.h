@@ -8,13 +8,20 @@
 // 自繪內容也能使用的捲動控制項；擷取、拖曳及鍵盤行為由控制項持有。
 class UiScrollArea : public Widget
 {
-  public:
+public:
     enum class Keys
     {
         All,
         Pages
     };
-    explicit UiScrollArea(Keys keys = Keys::All) : keys_(keys) {}
+
+    explicit UiScrollArea(Keys keys = Keys::All) : keys_(keys)
+    {
+        onClick(*this, [](const UiFlow&) -> UiTask<void>
+            {
+                return boost::cobalt::noop{ };
+            });
+    }
 
     void layout(SDL_Rect viewport, SDL_FPoint content)
     {
@@ -22,63 +29,81 @@ class UiScrollArea : public Widget
         setPosition(viewport.x, viewport.y);
         setSize(viewport.w + 20, viewport.h + 20);
         if (following_)
+        {
             scroll_.followBottom();
+        }
     }
 
-    const UiScrollState &state() const
+    const UiScrollState& state() const
     {
         return scroll_;
     }
+
     void drawScrollbars() const
     {
         drawUiScrollbars(scroll_);
     }
+
     SDL_FPoint offset() const
     {
         return scroll_.offset();
     }
+
     SDL_FPoint maximum() const
     {
         return scroll_.maximum();
     }
+
     void scrollBy(SDL_FPoint delta)
     {
         scroll_.scrollBy(delta);
     }
+
     bool followingLatest() const
     {
         return following_;
     }
+
     void setFollowLatest(bool follow)
     {
         following_ = follow;
         if (follow)
+        {
             scroll_.followBottom();
+        }
     }
 
     bool onNavigate(UiNavigation navigation) override
     {
-        SDL_FPoint delta{};
+        SDL_FPoint delta{ };
         switch (navigation.action)
         {
         case UiNavigation::Up:
             if (keys_ == Keys::Pages)
+            {
                 return false;
+            }
             delta.y = -30;
             break;
         case UiNavigation::Down:
             if (keys_ == Keys::Pages)
+            {
                 return false;
+            }
             delta.y = 30;
             break;
         case UiNavigation::Left:
             if (keys_ == Keys::Pages)
+            {
                 return false;
+            }
             delta.x = -30;
             break;
         case UiNavigation::Right:
             if (keys_ == Keys::Pages)
+            {
                 return false;
+            }
             delta.x = 30;
             break;
         case UiNavigation::PageUp:
@@ -100,7 +125,7 @@ class UiScrollArea : public Widget
         return true;
     }
 
-    PointerResult onPointerEvent(const PointerEvent &event) override
+    PointerResult onPointerEvent(const PointerEvent& event) override
     {
         if (event.phase == PointerPhase::Cancel)
         {
@@ -110,7 +135,7 @@ class UiScrollArea : public Widget
         if (event.phase == PointerPhase::Wheel)
         {
             const auto before = offset();
-            userScroll({-event.wheel.x * 36, -event.wheel.y * 36});
+            userScroll({ -event.wheel.x * 36, -event.wheel.y * 36 });
             return before.x != offset().x || before.y != offset().y ? PointerResult::Handled : PointerResult::Ignored;
         }
         if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
@@ -118,17 +143,25 @@ class UiScrollArea : public Widget
             start_ = event.uiPosition;
             dragged_ = scroll_.beginScrollbarDrag(event.uiPosition);
             if (dragged_)
+            {
                 following_ = false;
+            }
             else
+            {
                 scroll_.beginDrag(event.uiPosition);
+            }
             return PointerResult::Captured;
         }
         if (event.phase == PointerPhase::Motion && scroll_.dragging())
         {
             if (std::hypot(event.uiPosition.x - start_.x, event.uiPosition.y - start_.y) >= 8)
+            {
                 dragged_ = true;
+            }
             if (dragged_ && scroll_.drag(event.uiPosition))
+            {
                 following_ = false;
+            }
             return PointerResult::Handled;
         }
         if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT)
@@ -146,18 +179,13 @@ class UiScrollArea : public Widget
         dragged_ = false;
     }
 
-protected:
-    bool onActivate() override
-    {
-        return true;
-    }
-
-  private:
+private:
     UiScrollState scroll_;
     Keys keys_;
-    SDL_FPoint start_{};
-    bool dragged_{};
-    bool following_{};
+    SDL_FPoint start_{ };
+    bool dragged_{ };
+    bool following_{ };
+
     void userScroll(SDL_FPoint delta)
     {
         following_ = false;

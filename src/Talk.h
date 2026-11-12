@@ -21,10 +21,12 @@ public:
             {
                 return advancePage();
             });
-        onDismiss([this](UiFlow)
-            {
-                return complete(-1);
-            });
+        auto dismissAction = [this](UiFlow)
+        {
+            return complete(-1);
+        };
+        onDismiss(dismissAction);
+        onContextMenu(std::move(dismissAction));
     }
 
     Talk(std::string c, int h = -1) : Talk()

@@ -32,9 +32,9 @@ UiActionScope::~UiActionScope()
     view_.action_scope_ = nullptr;
 }
 
-bool UiActionScope::accept(Widget& source, const UiAction& action)
+bool UiActionScope::accept(const UiAction& action)
 {
-    if (flow_.session_.interactiveView() != &view_ || !view_.containsPointerTarget(&source))
+    if (flow_.session_.interactiveView() != &view_)
     {
         return false;
     }
@@ -52,7 +52,7 @@ UiTask<void> UiActionScope::runActions()
     {
         auto action = co_await input_.wait();
         co_await ui::cancellation_point();
-        assert(!Widget::input_dispatch_depth_);
+        assert(!Widget::input_dispatch_);
         co_await action(flow_);
     }
 }

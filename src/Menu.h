@@ -9,9 +9,7 @@ public:
     MenuList() { setFocusNavigation(UiFocusDirection::Spatial); }
 
     void arrange(int x, int y, int inc_x, int inc_y);
-    void setStrings(std::vector<std::string> items, std::vector<Color> colors = { },
-        std::vector<Color> outlineColors = { }, std::vector<bool> animateOutlines = { },
-        std::vector<int> outlineThicknesses = { });
+    void setStrings(std::vector<std::string> items);
     void setFlatStyle(int width, int rowHeight);
 
 private:
@@ -30,10 +28,12 @@ public:
             {
                 return chooseFocusedItem();
             });
-        this->onDismiss([this](UiFlow)
-            {
-                return this->complete(-1);
-            });
+        auto dismissAction = [this](UiFlow)
+        {
+            return this->complete(-1);
+        };
+        this->onDismiss(dismissAction);
+        this->onContextMenu(std::move(dismissAction));
     }
 
     UiTask<int> run(UiFlow& ui) { return ui.choose(*this); }

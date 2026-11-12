@@ -4,7 +4,6 @@
 #include "SystemSettings.h"
 #include "UiControls.h"
 #include "UiScreen.h"
-#include <array>
 
 #include <algorithm>
 #include <cassert>
@@ -94,9 +93,10 @@ public:
     bool &toggleValue(SystemSettingsData &settings, Row row) const;
     UiTask<void> activateRow(Row row);
 
+    UiRegion& control(int index) const { return static_cast<UiRegion&>(*rows_->getChild(index)); }
+
     SystemSettingsData settings_;
     UiFocusGroup* rows_{};
-    std::array<UiRegion*, static_cast<int>(Row::Count)> controls_;
 };
 
 }    // namespace KysChess

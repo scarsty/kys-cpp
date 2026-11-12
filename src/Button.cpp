@@ -3,16 +3,11 @@
 #include "TextureManager.h"
 #include "ChessUiStyle.h"
 #include <algorithm>
-#include <cmath>
 
 Button::Button(const std::string& path, int normal_id, int pass_id /*= -1*/, int press_id /*= -1*/) :
     Button()
 {
     setTexture(path, normal_id, pass_id, press_id);
-}
-
-Button::~Button()
-{
 }
 
 void Button::draw()
@@ -21,7 +16,7 @@ void Button::draw()
     if (flat_style_)
     {
         using namespace KysChess::ChessUiStyle;
-        controlSurface({ x_, y_, w_, h_ }, { .hovered = state != NodeNormal, .selected = visual_layers_.hasSelectionOverlay(), .focused = hasKeyboardFocus() || visual_layers_.hasCustomOutline(), .primary = flat_primary_ });
+        controlSurface({ x_, y_, w_, h_ }, { .hovered = state != NodeNormal, .focused = hasKeyboardFocus(), .primary = flat_primary_ });
         const int iconSize = font_size_ >= 28 ? 36 : 24;
         int size = font_size_;
         while (size > 12 && Font::getTextDrawSize(text_) * size / 2 > w_ - (flat_icon_ ? iconSize + 36 : 28)) --size;
@@ -101,15 +96,6 @@ void Button::draw()
             outline = { 180, 170, 140, 200 };
         }
 
-        const auto& customOutline = visual_layers_.customOutline();
-        const auto& selectionOverlay = visual_layers_.selectionOverlay();
-
-        // Apply custom outline color if set
-        if (customOutline)
-        {
-            outline = *customOutline;
-        }
-
         uint8_t alpha = alpha_;
         bg.a = (uint8_t)(bg.a * alpha / 255);
         outline.a = (uint8_t)(outline.a * alpha / 255);
@@ -125,59 +111,9 @@ void Button::draw()
             bh = r.h;
         }
         Engine::getInstance()->fillRoundedRect(bg, bx, by, bw, bh, radius);
-        // Only draw outline if custom outline is set, animating, or in interactive state
-        if (animate_outline_)
-        {
-            // Draw a subtle fill tint using the outline color for immediate visibility
-            Color tint = outline;
-            tint.a = (uint8_t)(std::min(255, (int)outline.a) * 25 / 255);  // ~10% alpha tint
-            Engine::getInstance()->fillRoundedRect(tint, bx, by, bw, bh, radius);
-
-            // Draw a constant static outline underneath for persistent visibility
-            Color staticOutline = outline;
-            staticOutline.a = (uint8_t)(std::min(255, (int)outline.a) * 100 / 255);  // ~40% alpha
-            for (int t = 0; t < outline_thickness_; t++)
-            {
-                int off = t;
-                int r = std::max(0, radius - t);
-                Engine::getInstance()->drawRoundedRect(staticOutline,
-                    bx - off, by - off, bw + 2 * off, bh + 2 * off, r + off);
-            }
-
-            // Draw animated marching dots on top
-            double phase = std::fmod(Engine::getTicks() * 0.0005, 1.0);  // one revolution per ~2 seconds
-            for (int t = 0; t < outline_thickness_; t++)
-            {
-                int off = t;
-                int r = std::max(0, radius - t);
-                Engine::getInstance()->drawAnimatedRoundedRect(outline,
-                    bx - off, by - off, bw + 2 * off, bh + 2 * off, r + off, phase);
-            }
-        }
-        else if (customOutline || state != NodeNormal)
+        if (state != NodeNormal)
         {
             Engine::getInstance()->drawRoundedRect(outline, bx, by, bw, bh, radius);
-        }
-
-        if (selectionOverlay)
-        {
-            Color fill = selectionOverlay->fill;
-            fill.a = (uint8_t)(fill.a * alpha / 255);
-            if (fill.a > 0)
-            {
-                Engine::getInstance()->fillRoundedRect(fill, bx, by, bw, bh, radius);
-            }
-
-            Color selectionOutline = selectionOverlay->outline;
-            selectionOutline.a = (uint8_t)(selectionOutline.a * alpha / 255);
-            const int baseOffset = (customOutline || animate_outline_ || state != NodeNormal) ? std::max(1, outline_thickness_) : 0;
-            for (int t = 0; t < selectionOverlay->thickness; t++)
-            {
-                int off = baseOffset + t;
-                int r = std::max(0, radius - off);
-                Engine::getInstance()->drawRoundedRect(selectionOutline,
-                    bx - off, by - off, bw + 2 * off, bh + 2 * off, r + off);
-            }
         }
 
         if (!text_.empty())
@@ -187,7 +123,7 @@ void Button::draw()
             {
                 color_text = { 240, 230, 210, 255 };
             }
-            if (state == NodePass && !visual_layers_.keepsTextColorDuringSelection())
+            if (state == NodePass)
             {
                 color_text = { 255, 255, 255, 255 };
             }

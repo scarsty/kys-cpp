@@ -8,6 +8,7 @@
 #include "ChessPreparationModel.h"
 #include "ChessScreenLayout.h"
 #include "ChessUiCommon.h"
+#include "UiControls.h"
 #include "UiRegion.h"
 
 #include <functional>
@@ -84,15 +85,19 @@ private:
         }
 
         PointerResult onPointerEvent(const PointerEvent& event) override;
+        void bindPreview();
     };
 
     auto controls() const
     {
-        return getChilds() |
-               std::views::transform([](const auto& child) -> Control& { return static_cast<Control&>(*child); });
+        return controls_->getChilds() | std::views::transform([](const auto& child) -> Control&
+                   {
+                       return static_cast<Control&>(*child);
+                   });
     }
     Control& addControl(std::string key, PanelFrame frame, std::string tooltip, UiAction action);
     Control* findControl(const std::string& key) const;
+    UiFocusGroup* controls_{ };
 
     const ChessGameSession& session_;
     ChessGuiSessionAdapter &controller_;
@@ -115,26 +120,15 @@ private:
     ChessPreparationRosterOrder rosterOrder_;
     std::vector<PieceCard> pieceCards_;
     std::map<int, ChessPreparationCardMotion> cardMotions_;
-    ChessPreparationEquipmentPopover equipmentPopover_;
-    PanelFrame popoverFrame_{ };
-    PanelFrame popoverClose_{ };
-    int popoverScrollMax_{ };
-    enum class PopoverPress
-    {
-        None,
-        Close,
-        Body,
-        Dismiss
-    };
-    PopoverPress popoverPress_{ };
+    struct EquipmentPopover;
+    EquipmentPopover* equipmentPopover_{ };
+    UiRegion* popoverShield_{ };
     int dismissedPopoverId_ = -1;
     PanelFrame team_{ };
     PanelFrame bench_{ };
     PanelFrame shop_{ };
     PanelFrame inspector_{ };
     PanelFrame footer_{ };
-    std::string previewOrigin_;
-    std::optional<double> previewLeaveSince_;
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
     UiPressGesture press_;
@@ -195,10 +189,7 @@ private:
     void pickEquipment(int type);
     void ban(UiFlow &ui, int roleId);
     void deploy(UiFlow& ui);
-    Control* hit(SDL_FPoint point);
-    Widget* findPointerTarget(SDL_FPoint point) override;
     std::string focusKey();
-    Widget* hoverTarget(SDL_FPoint point) override;
 
     Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = { },
         bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
@@ -220,6 +211,7 @@ private:
     void animateCardsFrom(const std::map<int, PanelFrame>& previous);
     void prose(const std::vector<PanelTextSourceRow>& rows, PanelFrame frame);
     UiTask<void> previewControl(UiFlow ui, std::string key, std::uint64_t revision);
+    UiTask<void> clearPreview(UiFlow ui);
     void showTooltip(const Control& control);
 
     struct Tooltip
@@ -229,7 +221,7 @@ private:
     };
 
     std::optional<Tooltip> tooltip_;
-    void drawEquipmentPopover();
+    void pinEquipment(int equipmentId);
     void drawActionFeedback();
     void dismissEquipmentPopover();
 };

@@ -39,7 +39,7 @@ public:
     void onContextMenu(UiAction action);
     void onOpen(UiAction action);
     void onShortcut(Keycode key, UiAction action);
-    bool activate(UiAction action);
+    bool activate(const UiAction& action);
     bool actionRunning() const;
 
     virtual void onValueChanged() { }
@@ -61,7 +61,7 @@ public:
         return { };
     }
 
-    virtual Widget* textInputTarget();
+    Widget* textInputTarget();
 
     Widget()
     {
@@ -129,18 +129,6 @@ public:
         h_ = h;
     }
 
-    void getPosition(int& x, int& y)
-    {
-        x = x_;
-        y = y_;
-    }
-
-    void getSize(int& w, int& h)
-    {
-        w = w_;
-        h = h_;
-    }
-
     bool inSideUi(float x, float y) const
     {
         return visible_ && x > x_ && x < x_ + w_ && y > y_ && y < y_ + h_;
@@ -204,11 +192,6 @@ public:
         state_ = s;
     }
 
-    //static void clearEvent(BP_Event& e) { e.type = BP_FIRSTEVENT; }
-
-    void setAllChildState(int s);
-    void setAllChildVisible(bool v);
-
     bool isInputOwner() const
     {
         return input_root_ == this;
@@ -225,6 +208,8 @@ public:
         }
         return -1;
     }
+
+    Widget* focusedChild() const { return focused_child_; }
 
     bool navigateFocus(UiNavigation navigation);
 
@@ -277,11 +262,6 @@ public:
         return 0;
     }
 
-    auto interactionRevision() const
-    {
-        return std::pair{ tree_revision_, controlLayoutRevision() };
-    }
-
     bool isPressOK(EngineEvent& e);
 
     bool isPressCancel(EngineEvent& e);
@@ -291,13 +271,8 @@ public:
 protected:
     void notifyValueChanged();
 
-    // 控制項本身的同步值操作；畫面流程使用 onClick 註冊協程。
-    virtual bool onActivate() { return false; }
-
-    // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
-    Widget* focusedChild();
-    virtual Widget* hoverTarget(SDL_FPoint point);
-    virtual Widget* findPointerTarget(SDL_FPoint point);
+    Widget* hoverTarget(SDL_FPoint point);
+    Widget* findPointerTarget(SDL_FPoint point);
 
     std::vector<std::unique_ptr<Widget>> childs_;
     bool visible_ = true;
@@ -306,13 +281,12 @@ protected:
     int w_ = 0;
     int h_ = 0;
 
-    Widget* focused_child_{ };
-
     static int render_message_;
 
     static void invalidatePointerOwnership();
 
 private:
+    Widget* focused_child_{ };
     UiBackground background_ = UiBackground::PreviousScreen;
     UiNavigationKeys navigation_keys_ = UiNavigationKeys::Arrows;
     std::optional<UiFocusDirection> focus_direction_;
@@ -326,38 +300,31 @@ private:
     std::vector<std::pair<Keycode, UiAction>> shortcuts_;
     UiActionScope* action_scope_{ };
     bool action_hover_keyboard_{ };
-    bool activateBinding(const UiAction& action);
+    bool dispatchAction(const UiAction& action);
     bool confirmInput();
-    bool cancelInput();
-    bool contextInput();
     void repeatNavigation();
     void updateActionHover(SDL_FPoint point);
 
     static double global_prev_present_ticks_;
     static double refresh_interval_;
-    static inline unsigned input_dispatch_depth_{ };
-    static inline UiActionScope* dispatch_scope_{ };
-
     struct InputDispatch
     {
-        UiActionScope* previous = dispatch_scope_;
+        InputDispatch* previous = input_dispatch_;
 
-        explicit InputDispatch(UiActionScope* scope)
+        InputDispatch()
         {
-            ++input_dispatch_depth_;
-            dispatch_scope_ = scope;
+            input_dispatch_ = this;
         }
 
         ~InputDispatch()
         {
-            dispatch_scope_ = previous;
-            --input_dispatch_depth_;
+            input_dispatch_ = previous;
         }
     };
 
+    static inline InputDispatch* input_dispatch_{ };
+
     UiNavigationRepeat navigation_repeat_;
-    std::uint64_t tree_revision_{ };
-    void treeChanged();
     static inline Widget* input_root_{ };
     static Widget* pointer_capture_;
     static PointerIdentity pointer_capture_identity_;

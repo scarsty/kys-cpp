@@ -1,6 +1,5 @@
 #include "BattleSceneCamera.h"
 #include "PointerInput.h"
-#include "SuperMenuText.h"
 #include "UiControls.h"
 #include "UiRegion.h"
 
@@ -473,80 +472,6 @@ TEST_CASE("Ignored child lets the 2D camera ancestor capture and drag", "[pointe
     CHECK_FALSE(camera.manualDragging());
 }
 
-TEST_CASE("A popup background uses ordinary capture and bubbles one confirmation", "[pointer_routing][popup_text]")
-{
-    struct Popup : Widget
-    {
-        int confirms{ };
-
-        bool onActivate() override
-        {
-            ++confirms;
-            return true;
-        }
-    } popup;
-
-    auto background = popup.addChild<UiRegion>();
-    background->setFrame({ 0, 0, 1280, 720 });
-    PointerEvent event;
-    event.source = PointerSource::Mouse;
-    event.pointerId = 4;
-    event.button = SDL_BUTTON_LEFT;
-    event.uiPosition = { 1000, 600 };
-    event.phase = PointerPhase::ButtonUp;
-    popup.dispatchPointerEvent(event);
-    CHECK(popup.confirms == 0);
-    event.phase = PointerPhase::ButtonDown;
-    popup.dispatchPointerEvent(event);
-    event.phase = PointerPhase::ButtonUp;
-    popup.dispatchPointerEvent(event);
-    popup.dispatchPointerEvent(event);
-    CHECK(popup.confirms == 1);
-
-    event.phase = PointerPhase::ButtonDown;
-    popup.dispatchPointerEvent(event);
-    event.phase = PointerPhase::Cancel;
-    popup.dispatchPointerEvent(event);
-    event.phase = PointerPhase::ButtonUp;
-    popup.dispatchPointerEvent(event);
-    CHECK(popup.confirms == 1);
-
-    event.phase = PointerPhase::ButtonDown;
-    popup.dispatchPointerEvent(event);
-    event.phase = PointerPhase::ButtonUp;
-    event.uiPosition = { 1300, 600 };
-    popup.dispatchPointerEvent(event);
-    CHECK(popup.confirms == 1);
-}
-
-TEST_CASE("A popup child consumes confirmation ahead of its background", "[pointer_routing][popup_text]")
-{
-    struct ConfirmTarget : UiRegion
-    {
-        int confirms{ };
-
-        bool onActivate() override
-        {
-            ++confirms;
-            return true;
-        }
-    } popup;
-
-    popup.addChild<UiRegion>()->setFrame({ 0, 0, 1280, 720 });
-    auto control = popup.addChild<ConfirmTarget>();
-    control->setFrame({ 10, 10, 100, 40 });
-    PointerEvent event;
-    event.source = PointerSource::Touch;
-    event.button = SDL_BUTTON_LEFT;
-    event.uiPosition = { 30, 30 };
-    event.phase = PointerPhase::ButtonDown;
-    popup.dispatchPointerEvent(event);
-    event.phase = PointerPhase::ButtonUp;
-    popup.dispatchPointerEvent(event);
-    CHECK(control->confirms == 1);
-    CHECK(popup.confirms == 0);
-}
-
 TEST_CASE("Focus groups share navigation and child pointer capture", "[pointer_routing][focus]")
 {
     UiFocusGroup menu;
@@ -573,14 +498,6 @@ TEST_CASE("Focus groups share navigation and child pointer capture", "[pointer_r
     menu.dispatchPointerEvent(event);
     CHECK(menu.focusedIndex() == 1);
     CHECK(second->getState() == Widget::NodeNormal);
-}
-
-TEST_CASE("SuperMenuText can lock and commit two tap activations in one pointer prefix", "[pointer_migration]")
-{
-    int lockedItem = -1;
-    CHECK(superMenuTapAction(true, 7, lockedItem) == SuperMenuTapAction::Lock);
-    lockedItem = 7;
-    CHECK(superMenuTapAction(true, 7, lockedItem) == SuperMenuTapAction::Commit);
 }
 
 TEST_CASE("Pointer capture is canceled when its target subtree is invalidated", "[pointer_input]")

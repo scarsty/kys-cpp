@@ -1,7 +1,8 @@
-#include "UiFlow.h"
 #include "Menu.h"
 #include "Button.h"
 #include "ChessUiStyle.h"
+#include "UiFlow.h"
+#include <cassert>
 
 void MenuList::arrange(int x, int y, int inc_x, int inc_y)
 {
@@ -16,9 +17,7 @@ void MenuList::arrange(int x, int y, int inc_x, int inc_y)
     }
 }
 
-void MenuList::setStrings(std::vector<std::string> strings, std::vector<Color> colors,
-    std::vector<Color> outlineColors, std::vector<bool> animateOutlines,
-    std::vector<int> outlineThicknesses)
+void MenuList::setStrings(std::vector<std::string> strings)
 {
     const int previous = focusedIndex();
     clearChilds();
@@ -42,18 +41,6 @@ void MenuList::setStrings(std::vector<std::string> strings, std::vector<Color> c
         b->setPosition(bounds().x + (0), bounds().y + (i * item_spacing));
         b->setText(str);
         b->setFontSize(font_size_);
-        if (i < colors.size()) {
-            b->setTextColor(colors[i]);
-        }
-        if (i < outlineColors.size() && (outlineColors[i].r || outlineColors[i].g || outlineColors[i].b || outlineColors[i].a)) {
-            b->setCustomOutline(outlineColors[i]);
-        }
-        if (i < animateOutlines.size() && animateOutlines[i]) {
-            b->setAnimateOutline(true);
-        }
-        if (i < outlineThicknesses.size() && outlineThicknesses[i] > 1) {
-            b->setOutlineThickness(outlineThicknesses[i]);
-        }
     }
     if (flat_size_) setFlatStyle(flat_size_->x, flat_size_->y);
     w_ = flat_size_ ? flat_size_->x : 10 * len;

@@ -44,10 +44,12 @@ public:
             {
                 return complete(0);
             });
-        onDismiss([this](UiFlow)
-            {
-                return complete(-1);
-            });
+        auto dismissAction = [this](UiFlow)
+        {
+            return complete(-1);
+        };
+        onDismiss(dismissAction);
+        onContextMenu(std::move(dismissAction));
     }
 
     UiTask<int> run(UiFlow& ui) { return ui.choose(*this); }

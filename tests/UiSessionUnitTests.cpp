@@ -27,10 +27,7 @@ static_assert(hasScreenResult<DismissibleTextBox> && hasScreenResult<InputBox> &
 
 TEST_CASE("Focus survives child vector growth and sibling removal", "[ui][interactions][lifetime]")
 {
-    struct Group : Widget
-    {
-        Widget* focused() { return focusedChild(); }
-    } group;
+    Widget group;
 
     auto* first = group.addChild<UiRegion>();
     auto* selected = group.addChild<UiRegion>();
@@ -43,17 +40,17 @@ TEST_CASE("Focus survives child vector growth and sibling removal", "[ui][intera
     {
         group.addChild<UiRegion>();
     }
-    CHECK(group.focused() == selected);
+    CHECK(group.focusedChild() == selected);
     CHECK(selected->parent() == &group);
     group.removeChild(*first);
-    CHECK(group.focused() == selected);
+    CHECK(group.focusedChild() == selected);
     CHECK(group.focusedIndex() == 0);
     group.removeChild(*selected);
-    CHECK(group.focused() == nullptr);
+    CHECK(group.focusedChild() == nullptr);
 
     group.getChild(0)->focus();
     group.clearChilds();
-    CHECK(group.focused() == nullptr);
+    CHECK(group.focusedChild() == nullptr);
 }
 
 TEST_CASE("Navigation uses the same intent for keyboard and controller and skips disabled targets",
@@ -335,6 +332,211 @@ private:
 };
 }    //namespace
 
+TEST_CASE("Pointer confirmation reaches the first bound ancestor once after dispatch",
+    "[ui][coroutine][pointer][popup_text]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView popup(memory, "popup");
+    popup.addChild<UiRegion>()->setFrame({ 0, 0, 1280, 720 });
+    int childConfirms{ };
+    int expected = 42;
+    SECTION("background confirmation reaches the screen") { }
+    SECTION("a bound child consumes confirmation")
+    {
+        expected = 9;
+        auto* child = popup.addChild<UiRegion>();
+        child->setFrame({ 10, 10, 100, 40 });
+        popup.onClick(*child, [&](UiFlow)
+            {
+                ++childConfirms;
+                return popup.complete(9);
+            });
+    }
+    int inputPasses{ };
+    memory.onInput = [&](Widget& target)
+    {
+        PointerEvent event;
+        event.source = PointerSource::Touch;
+        event.button = SDL_BUTTON_LEFT;
+        event.uiPosition = { 30, 30 };
+        if (++inputPasses == 1)
+        {
+            event.phase = PointerPhase::ButtonUp;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonDown;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::Cancel;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonUp;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonDown;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonUp;
+            event.uiPosition = { 1300, 600 };
+            target.dispatchPointerEvent(event);
+            return;
+        }
+        event.phase = PointerPhase::ButtonDown;
+        event.uiPosition = { 30, 30 };
+        target.dispatchPointerEvent(event);
+        event.phase = PointerPhase::ButtonUp;
+        target.dispatchPointerEvent(event);
+        target.dispatchPointerEvent(event);
+        CHECK(popup.confirms == 0);
+        CHECK(childConfirms == 0);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(popup) == expected);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(inputPasses == 2);
+    CHECK(popup.confirms == (expected == 42 ? 1 : 0));
+    CHECK(childConfirms == (expected == 9 ? 1 : 0));
+}
+
+TEST_CASE("Value controls use deferred actions and consume activation while busy",
+    "[ui][coroutine][actions][interactions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+
+    struct Screen : TestView
+    {
+        using TestView::TestView;
+        bool dispatching{ };
+        int changes{ };
+        int parentConfirms{ };
+
+        void onValueChanged() override
+        {
+            CHECK_FALSE(dispatching);
+            ++changes;
+        }
+
+        bool onEvent(EngineEvent& event) override
+        {
+            if (isPressOK(event))
+            {
+                ++parentConfirms;
+            }
+            return false;
+        }
+    } screen(memory, "values");
+
+    auto* toggle = screen.addChild<UiToggle>();
+    auto* choice = screen.addChild<UiChoice>(3);
+    memory.onInput = [&](Widget& target)
+    {
+        if (screen.changes == 2)
+        {
+            CHECK(screen.activate([&](UiFlow)
+                {
+                    return screen.complete(9);
+                }));
+            return;
+        }
+        (screen.changes ? static_cast<Widget*>(choice) : toggle)->focus();
+        const int before = screen.changes;
+        screen.dispatching = true;
+        EngineEvent event{ };
+        event.type = EVENT_KEY_UP;
+        event.key.key = K_RETURN;
+        target.dispatchInput(event);
+        target.dispatchInput(event);
+        CHECK(screen.changes == before);
+        screen.dispatching = false;
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(screen) == 9);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(toggle->value());
+    CHECK(choice->value() == 1);
+    CHECK(screen.parentConfirms == 0);
+    CHECK(screen.confirms == 0);
+}
+
+TEST_CASE("Popover children scroll and an outside click restores focus without activating the background",
+    "[ui][coroutine][focus][pointer]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView screen(memory, "popover");
+    auto* controls = screen.addChild<UiFocusGroup>();
+    auto* button = controls->addChild<UiRegion>();
+    button->setFrame({ 20, 20, 60, 40 });
+    button->focus();
+    auto* shield = screen.addChild<UiRegion>();
+    shield->setFrame({ 0, 0, 320, 260 });
+    auto* popup = screen.addChild<UiFocusGroup>();
+    auto* body = popup->addChild<UiScrollArea>();
+    body->layout({ 110, 100, 130, 100 }, { 130, 1000 });
+    int backgroundClicks{ };
+    screen.onClick(*button, ui::co_invoke([&](UiFlow) -> UiTask<void>
+                                {
+                                    ++backgroundClicks;
+                                    co_return;
+                                }));
+    screen.onClick(*shield, ui::co_invoke([&](UiFlow) -> UiTask<void>
+                                {
+                                    popup->setVisible(false);
+                                    shield->setVisible(false);
+                                    controls->focus();
+                                    co_await screen.complete(9);
+                                }));
+    bool inspected{ };
+    memory.onInput = [&](Widget& target)
+    {
+        if (inspected)
+        {
+            PointerEvent pointer;
+            pointer.source = PointerSource::Mouse;
+            pointer.button = SDL_BUTTON_LEFT;
+            pointer.uiPosition = { 40, 40 };
+            pointer.phase = PointerPhase::ButtonDown;
+            target.dispatchPointerEvent(pointer);
+            pointer.phase = PointerPhase::ButtonUp;
+            target.dispatchPointerEvent(pointer);
+            return;
+        }
+        inspected = true;
+        body->focus();
+        PointerEvent pointer;
+        pointer.source = PointerSource::Mouse;
+        pointer.button = SDL_BUTTON_LEFT;
+        pointer.uiPosition = { 120, 150 };
+        pointer.phase = PointerPhase::ButtonDown;
+        target.dispatchPointerEvent(pointer);
+        CHECK(screen.focusedChild() == popup);
+        CHECK(popup->focusedChild() == body);
+        pointer.uiPosition.y = 110;
+        pointer.phase = PointerPhase::Motion;
+        target.dispatchPointerEvent(pointer);
+        pointer.phase = PointerPhase::ButtonUp;
+        target.dispatchPointerEvent(pointer);
+        CHECK(body->offset().y > 0);
+        EngineEvent confirm{ };
+        confirm.type = EVENT_KEY_UP;
+        confirm.key.key = K_RETURN;
+        target.dispatchInput(confirm);
+        CHECK(screen.confirms == 0);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(screen) == 9);
+        CHECK(screen.focusedChild() == controls);
+        CHECK(controls->focusedChild() == button);
+        CHECK(backgroundClicks == 0);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+}
+
 TEST_CASE("Screen composition replaces the background and dims once at the root", "[ui][coroutine][presentation]")
 {
     MemoryUi memory;
@@ -413,10 +615,7 @@ TEST_CASE("Shared focus skips disabled controls and slider navigation clamps its
     CHECK(group.onNavigate({UiNavigation::Next}));
     CHECK(group.focusedIndex() == 0);
     UiChoice choice(3);
-    EngineEvent confirm{ };
-    confirm.type = EVENT_KEY_UP;
-    confirm.key.key = K_RETURN;
-    choice.dispatchInput(confirm);
+    choice.onNavigate({ UiNavigation::Right });
     CHECK(choice.value() == 1);
     choice.onNavigate({UiNavigation::Left});
     CHECK(choice.value() == 0);
@@ -906,21 +1105,27 @@ TEST_CASE("Cancellation skips an accepted action factory before it starts", "[ui
 TEST_CASE("Keyboard activation and text entry follow focus independently of visual selection",
     "[ui][coroutine][session][input]")
 {
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
     struct InputControl : Widget
     {
         int keys{ };
         int confirms{ };
 
+        InputControl()
+        {
+            onClick(*this, [this](UiFlow) -> UiTask<void>
+                {
+                    ++confirms;
+                    return boost::cobalt::noop{ };
+                });
+        }
+
         bool onEvent(EngineEvent&) override
         {
             ++keys;
             return false;
-        }
-
-        bool onActivate() override
-        {
-            ++confirms;
-            return true;
         }
 
         std::optional<SDL_Rect> textInputArea() const override
@@ -929,16 +1134,7 @@ TEST_CASE("Keyboard activation and text entry follow focus independently of visu
         }
     };
 
-    struct InputContainer : Widget
-    {
-        int confirms{ };
-
-        bool onActivate() override
-        {
-            ++confirms;
-            return true;
-        }
-    } root;
+    TestView root(memory, "text-focus");
 
     auto* selected = root.addChild<InputControl>();
     auto* editing = root.addChild<InputControl>();
@@ -957,14 +1153,35 @@ TEST_CASE("Keyboard activation and text entry follow focus independently of visu
 
     event.type = EVENT_KEY_UP;
     event.key.key = K_RETURN;
-    root.dispatchInput(event);
-    CHECK(editing->confirms == 1);
-    CHECK(root.confirms == 0);
-
-    selected->focus();
-    root.dispatchInput(event);
+    memory.onInput = [&](Widget& target)
+    {
+        if (!editing->confirms)
+        {
+            target.dispatchInput(event);
+            CHECK(editing->confirms == 0);
+        }
+        else if (!selected->confirms)
+        {
+            selected->focus();
+            target.dispatchInput(event);
+            CHECK(selected->confirms == 0);
+        }
+        else
+        {
+            CHECK(root.activate([&](UiFlow)
+                {
+                    return root.complete(0);
+                }));
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(root) == 0);
+    };
+    runUi(session, application(), waitForShutdown(ui));
     CHECK(selected->confirms == 1);
     CHECK(editing->confirms == 1);
+    CHECK(root.confirms == 0);
     CHECK(root.textInputTarget() == selected);
 }
 
@@ -1030,7 +1247,7 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
     runUi(session, application(), waitForShutdown(ui));
 }
 
-TEST_CASE("Context actions override dismissal and otherwise use the same dismissal binding", "[ui][coroutine][actions]")
+TEST_CASE("Context actions require an explicit binding independently of dismissal", "[ui][coroutine][actions]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
@@ -1041,7 +1258,7 @@ TEST_CASE("Context actions override dismissal and otherwise use the same dismiss
         {
             return view.complete(1);
         });
-    SECTION("right click uses dismissal") { }
+    SECTION("right click without a binding is ignored") { }
     SECTION("right click uses an explicit context action")
     {
         expected = 2;
@@ -1050,8 +1267,17 @@ TEST_CASE("Context actions override dismissal and otherwise use the same dismiss
                 return view.complete(2);
             });
     }
+    int inputs{ };
     memory.onInput = [&](Widget& target)
     {
+        if (++inputs > 1)
+        {
+            EngineEvent escape{ };
+            escape.type = EVENT_KEY_UP;
+            escape.key.key = K_ESCAPE;
+            target.dispatchInput(escape);
+            return;
+        }
         PointerEvent event;
         event.source = PointerSource::Mouse;
         event.button = SDL_BUTTON_RIGHT;
@@ -1063,6 +1289,7 @@ TEST_CASE("Context actions override dismissal and otherwise use the same dismiss
         CHECK(co_await ui.run(view) == expected);
     };
     runUi(session, application(), waitForShutdown(ui));
+    CHECK(inputs == (expected == 1 ? 2 : 1));
 }
 
 TEST_CASE("Enter activates the focused action before a separate Continue control", "[ui][coroutine][focus]")

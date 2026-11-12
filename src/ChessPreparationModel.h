@@ -182,33 +182,6 @@ struct ChessPreparationCardMotion
 };
 
 // 滑過只預覽；釘選後移動游標不會換物品，捲動亦不影響裝備選取。
-struct ChessPreparationEquipmentPopover
-{
-    int equipmentId = -1;
-    bool pinned{ };
-    int scroll{ };
-
-    void preview(int id)
-    {
-        if (!pinned && equipmentId != id)
-        {
-            equipmentId = id;
-            scroll = 0;
-        }
-    }
-
-    void pin(int id)
-    {
-        equipmentId = id;
-        pinned = true;
-        scroll = 0;
-    }
-
-    void dismiss() { *this = { }; }
-
-    void scrollBy(int delta, int maximum) { scroll = std::clamp(scroll + delta, 0, maximum); }
-};
-
 struct ChessPreparationNavigationContext
 {
     ChessPreparationView view{ };

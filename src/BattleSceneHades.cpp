@@ -478,11 +478,13 @@ BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
 {
     setBackgroundPolicy(UiBackground::None);
     rand_.set_seed();
-    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
-        {
-            dismissPieceInspector();
-            co_return;
-        }));
+    auto dismissAction = [this](UiFlow) -> UiTask<void>
+    {
+        dismissPieceInspector();
+        return boost::cobalt::noop{ };
+    };
+    onDismiss(dismissAction);
+    onContextMenu(std::move(dismissAction));
     previous_music_ = Audio::getInstance()->getCurrentMusic();
     battle_map_.initialize(COORD_COUNT);
     assert(session.state().preparedBattle);
@@ -2563,12 +2565,12 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
     case BattleControlId::Log:
     {
         BattleLogView log(makeInBattleLogModel());
-        log.onClick(log.pauseButton(), ui::co_invoke([this, &log](UiFlow) -> UiTask<void>
-                                           {
-                                               toggleBattlePause();
-                                               log.update(makeInBattleLogModel());
-                                               co_return;
-                                           }));
+        log.onClick(log.pauseButton(), [this, &log](UiFlow) -> UiTask<void>
+            {
+                toggleBattlePause();
+                log.update(makeInBattleLogModel());
+                return boost::cobalt::noop{ };
+            });
         co_await ui.run(log, refreshLog(ui, log));
         break;
     }
@@ -2709,7 +2711,8 @@ public:
             return complete({ });
         };
         onClick(*back, close);
-        onDismiss(std::move(close));
+        onDismiss(close);
+        onContextMenu(std::move(close));
         back->focus();
     }
 

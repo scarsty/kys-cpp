@@ -55,39 +55,32 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : 
         const auto row = rowFromIndex(i);
         if (isVolumeRow(row))
         {
-            auto slider = rows_->addChild<UiSlider>();
-            slider->setValue(volumeForRow(row));
-            controls_[i] = std::move(slider);
+            rows_->addChild<UiSlider>()->setValue(volumeForRow(row));
         }
         else if (isToggleRow(row))
         {
-            auto toggle = rows_->addChild<UiToggle>();
-            toggle->setValue(toggleValue(settings_, row));
-            controls_[i] = std::move(toggle);
+            rows_->addChild<UiToggle>()->setValue(toggleValue(settings_, row));
         }
         else if (row == Row::BattleSpeed)
         {
-            auto choice = rows_->addChild<UiChoice>(3);
-            choice->select(2 - settings.battleSpeed);
-            controls_[i] = std::move(choice);
+            rows_->addChild<UiChoice>(3)->select(2 - settings.battleSpeed);
         }
         else
         {
             auto button = rows_->addChild<UiRegion>();
-            onClick(*button, ui::co_invoke([this, row](UiFlow) -> UiTask<void>
-                                 {
-                                     co_await activateRow(row);
-                                     co_return;
-                                 }));
-            controls_[i] = std::move(button);
+            onClick(*button, [this, row](UiFlow)
+                {
+                    return activateRow(row);
+                });
         }
     }
     rows_->focusChild(0);
-    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
-        {
-            co_await complete(std::nullopt);
-            co_return;
-        }));
+    auto dismissAction = [this](UiFlow)
+    {
+        return complete(std::nullopt);
+    };
+    onDismiss(dismissAction);
+    onContextMenu(std::move(dismissAction));
 }
 
 SystemSettingsData ChessSystemSettingsMenu::settings() const
@@ -99,12 +92,12 @@ SystemSettingsData ChessSystemSettingsMenu::settings() const
         if (isVolumeRow(row))
         {
             auto &volume = row == Row::MusicVolume ? value.musicVolume : value.soundVolume;
-            volume = static_cast<UiSlider &>(*controls_[i]).value();
+            volume = static_cast<UiSlider&>(control(i)).value();
         }
         else if (isToggleRow(row))
-            toggleValue(value, row) = static_cast<UiToggle &>(*controls_[i]).value();
+            toggleValue(value, row) = static_cast<UiToggle&>(control(i)).value();
         else if (row == Row::BattleSpeed)
-            value.battleSpeed = 2 - static_cast<UiChoice &>(*controls_[i]).value();
+            value.battleSpeed = 2 - static_cast<UiChoice&>(control(i)).value();
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         else if (row == Row::BorderlessFullscreen)
         {
@@ -158,9 +151,9 @@ void ChessSystemSettingsMenu::layout()
         const SDL_Rect frame{isActionRow(row) ? actionX(current, row) : current.rowX, rowTop(current, row),
                              isActionRow(row) ? current.actionButtonW : current.rowW, current.rowH};
         if (isVolumeRow(row))
-            static_cast<UiSlider &>(*controls_[i]).layoutTrack(frame, current.sliderX, current.sliderW);
+            static_cast<UiSlider&>(control(i)).layoutTrack(frame, current.sliderX, current.sliderW);
         else
-            controls_[i]->setFrame(frame);
+            control(i).setFrame(frame);
     }
 }
 
@@ -314,7 +307,7 @@ void ChessSystemSettingsMenu::draw()
         const bool actionRow = isActionRow(row);
         const int itemX = actionRow ? actionX(currentLayout, row) : currentLayout.rowX;
         const int itemW = actionRow ? currentLayout.actionButtonW : currentLayout.rowW;
-        auto state = controls_[i]->interaction();
+        auto state = control(i).interaction();
         state.primary = row == Row::Done;
         controlSurface({itemX, top, itemW, currentLayout.rowH}, state);
 

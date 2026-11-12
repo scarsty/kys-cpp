@@ -3,15 +3,16 @@
 #include "ChessGuiSessionAdapter.h"
 #include "UiFlow.h"
 
+#include "ChessCharacterUi.h"
 #include "ChessGameQueries.h"
 #include "ChessMenuFormatting.h"
 #include "ChessPresentationHelpers.h"
 #include "ChessTalentUi.h"
-#include "GameUtil.h"
-#include "TextureManager.h"
 #include "ChessUiStyle.h"
-#include "ChessCharacterUi.h"
+#include "GameUtil.h"
 #include "SystemSettings.h"
+#include "TextureManager.h"
+#include "UiScrollArea.h"
 
 #include <cmath>
 #include <array>
@@ -84,21 +85,129 @@ PanelTextLayout layoutProse(const std::vector<PanelTextSourceRow>& rows, int wid
 }
 }
 
+struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
+{
+    explicit EquipmentPopover(ChessPreparationScreen& screen) : screen(screen)
+    {
+        body = addChild<UiScrollArea>();
+        close = addChild<UiRegion>();
+        setVisible(false);
+    }
+
+    void show(int id)
+    {
+        if (!getVisible() || equipmentId != id)
+        {
+            body->scrollBy({ -body->offset().x, -body->offset().y });
+        }
+        equipmentId = id;
+        const auto* equipment = equipmentInstance(screen.session_.state(), id);
+        assert(equipment);
+        const auto metadata = chessEquipmentMetadata(screen.session_.content(), equipment->itemId);
+        const auto* wearer = rosterPiece(screen.session_.state(), equipment->assignedChessInstanceId);
+        const auto* recipient = screen.view_ == View::Equipment ? rosterPiece(screen.session_.state(), screen.selection_.instanceId) : wearer;
+        title = metadata.name;
+        tier = chessRewardTierColor(metadata.tier);
+        const std::string owner = wearer ? screen.session_.content().role(wearer->roleId)->Name : "行囊";
+        context = recipient && recipient != wearer ? owner + " → " + screen.session_.content().role(recipient->roleId)->Name : wearer ? owner + " · 已裝備" :
+                                                                                                                                        "未裝備";
+        constexpr int width = 500;
+        text = layoutProse(panelTextRowsForEquipment(metadata, recipient ? std::optional{ recipient->roleId } : std::nullopt), width - 60, 17);
+        const int height = std::min(screen.bounds().h - 144, std::max(200, text.height + 154));
+        const int x = screen.inspector_.x - width - 8;
+        const int y = std::clamp(screen.inspector_.y + (screen.inspector_.h - height) / 2, 80, screen.bounds().h - height - 72);
+        setPosition(x, y);
+        setSize(width, height);
+        body->layout({ x + 20, y + 84, width - 60, height - 154 }, { float(width - 60), float(text.height) });
+        close->setFrame({ x + width - 52, y + 8, 44, 44 });
+        setVisible(true);
+    }
+
+    void hide()
+    {
+        setVisible(false);
+        if (screen.focusedChild() == this)
+        {
+            screen.controls_->focus();
+        }
+    }
+
+    void draw() override
+    {
+        const auto frame = bounds();
+        fill({ frame.x - 4, frame.y + 4, frame.w + 8, frame.h + 4 }, { 0, 0, 0, 65 }, 10);
+        fill({ frame.x, frame.y, frame.w, frame.h }, { 29, 26, 23, 250 }, 8);
+        outline({ frame.x, frame.y, frame.w, frame.h }, { 177, 158, 120, 90 }, 8);
+        fill({ frame.x + 20, frame.y + 20, 3, 28 }, tier);
+        drawText(title, 22, frame.x + 36, frame.y + 24, tier);
+        drawText(context, 15, frame.x + 36, frame.y + 54, muted);
+        controlSurface(close->bounds(), close->interaction());
+        const auto button = close->bounds();
+        screen.drawIcon(Icon::Close, { button.x + 12, button.y + 12, 20, 20 }, muted);
+        const auto viewport = body->state().viewport();
+        for (const auto& row : text.lines)
+        {
+            const int y = row.y - int(body->offset().y);
+            if (y >= 0 && y + row.fontSize <= viewport.h)
+            {
+                drawText(row.text, row.fontSize, viewport.x + row.indentPixels, viewport.y + y, panelTextColor(row.tone));
+            }
+        }
+        body->drawScrollbars();
+        drawText(body->maximum().y > 0 ? "滾輪／拖曳／Page Up、Down 捲動 · Esc 關閉" : screen.popoverShield_->getVisible() ? "已固定 · 點外側或按 Esc 關閉" :
+                                                                                                                             "點選裝備可固定說明",
+            14, frame.x + 20, frame.y + frame.h - 30, muted);
+    }
+
+    bool onNavigate(UiNavigation navigation) override
+    {
+        if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
+        {
+            return navigateFocus(navigation);
+        }
+        body->onNavigate(navigation);
+        return true;
+    }
+
+    ChessPreparationScreen& screen;
+    UiScrollArea* body{ };
+    UiRegion* close{ };
+    int equipmentId{ };
+    std::string title;
+    std::string context;
+    Color tier{ };
+    PanelTextLayout text;
+};
+
 ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, ChessGuiSessionAdapter &controller)
     : session_(session), controller_(controller)
 {
-    onDismiss([this](UiFlow)
+    controls_ = addChild<UiFocusGroup>();
+    popoverShield_ = addChild<UiRegion>();
+    popoverShield_->setFrame({ 0, 0, 1280, 720 });
+    popoverShield_->setVisible(false);
+    equipmentPopover_ = addChild<EquipmentPopover>(*this);
+    auto closePopover = [this](UiFlow) -> UiTask<void>
+    {
+        dismissEquipmentPopover();
+        return boost::cobalt::noop{ };
+    };
+    onClick(*popoverShield_, closePopover);
+    onClick(*equipmentPopover_->close, std::move(closePopover));
+    onHover(*equipmentPopover_, [](UiFlow) -> UiTask<void>
         {
-            return dismiss();
+            co_return;
         });
-    onClick(*this, ui::co_invoke([this](UiFlow) -> UiTask<void>
-                       {
-                           if (equipmentPopover_.pinned)
-                           {
-                               dismissEquipmentPopover();
-                           }
-                           co_return;
-                       }));
+    onHover(*this, [this](UiFlow ui)
+        {
+            return clearPreview(std::move(ui));
+        });
+    auto dismissAction = [this](UiFlow)
+    {
+        return dismiss();
+    };
+    onDismiss(dismissAction);
+    onContextMenu(std::move(dismissAction));
     onShortcut(K_Q, ui::co_invoke([this](UiFlow) -> UiTask<void> {
                    if (replacementIncomingId_ >= 0)
                        back();
@@ -225,12 +334,11 @@ void ChessPreparationScreen::rebuild(std::string focus)
         focus = focusKey();
     }
     ++layoutRevision_;
-    clearChilds();
+    controls_->clearChilds();
+    controls_->focus();
     tooltip_.reset();
-    previewOrigin_.clear();
-    previewLeaveSince_.reset();
-    equipmentPopover_.dismiss();
-    popoverFrame_ = { };
+    equipmentPopover_->hide();
+    popoverShield_->setVisible(false);
     press_.cancelPress();
     selection_.reconcile(session_.state());
     observation_ = session_.observe();
@@ -268,8 +376,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
         {
             control.shortcut = { };
         }
-        onHover(control, [this, key = control.key, revision = layoutRevision_](UiFlow ui)
-                { return previewControl(std::move(ui), key, revision); });
+        control.bindPreview();
     }
     layout();
     if (guideStep_ >= 0 && !guideAllows(focus))
@@ -282,7 +389,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
     }
     else
     {
-        navigateFocus({ UiNavigation::Next });
+        controls_->navigateFocus({ UiNavigation::Next });
     }
 }
 
@@ -293,18 +400,19 @@ void ChessPreparationScreen::header()
     text(observation_.campaignComplete ? "通關"
         : std::format("{} / {} 關", observation_.fight + 1, session_.content().balance().totalFights),
         102, 33, 18, observation_.campaignComplete ? positive : ink);
-    iconButton("economy", {220, 20, 100, 44}, Icon::Coin, std::to_string(observation_.money),
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   navigate(View::Information, -1, "economy");
-                   co_return;
-               }),
-               "查看金幣、利息與勝利收入", true, false, gold);
+    iconButton("economy", { 220, 20, 100, 44 }, Icon::Coin, std::to_string(observation_.money), [this](UiFlow ui) -> UiTask<void>
+        {
+            navigate(View::Information, -1, "economy");
+            return boost::cobalt::noop{ };
+        },
+        "查看金幣、利息與勝利收入", true, false, gold);
     icon(Icon::Right, {308, 36, 12, 12}, muted);
-    button("level", {328, 20, 246, 44}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-               navigate(View::Information, -1, "level");
-               co_return;
-           }),
-           "查看經驗、修練與商店機率");
+    button("level", { 328, 20, 246, 44 }, { }, [this](UiFlow ui) -> UiTask<void>
+        {
+            navigate(View::Information, -1, "level");
+            return boost::cobalt::noop{ };
+        },
+        "查看經驗、修練與商店機率");
     icon(Icon::Cultivation, {336, 29, 26, 26});
     text(std::format("等級 {}", observation_.level + 1), 372, 31, 20, context);
     text(observation_.level < session_.content().balance().maxLevel
@@ -312,27 +420,25 @@ void ChessPreparationScreen::header()
         : "已滿級", 458, 34, 16, positive);
     icon(Icon::Right, {560, 36, 12, 12}, muted);
     const int x = w_ - 698;
-    iconButton("difficulty", {x, 20, 104, 44}, Icon::Mountain, chessDifficultyDisplayName(observation_.difficulty),
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   navigate(View::Information, -1, "difficulty");
-                   co_return;
-               }),
-               "查看本局難度", true, false,
-               observation_.difficulty == Difficulty::Hard   ? negative
-               : observation_.difficulty == Difficulty::Easy ? positive
-                                                             : gold);
-    iconButton("talent", {x + 112, 20, 116, 44}, Icon::Spark, observation_.talentName,
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   navigate(View::Information, -1, "talent");
-                   co_return;
-               }),
-               "查看天賦說明與效果");
-    iconButton("neigongs", {x + 236, 20, 72, 44}, Icon::Book, std::to_string(observation_.obtainedNeigongIds.size()),
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   navigate(View::Neigongs);
-                   co_return;
-               }),
-               "已獲得內功與效果");
+    iconButton("difficulty", { x, 20, 104, 44 }, Icon::Mountain, chessDifficultyDisplayName(observation_.difficulty), [this](UiFlow ui) -> UiTask<void>
+        {
+            navigate(View::Information, -1, "difficulty");
+            return boost::cobalt::noop{ };
+        },
+        "查看本局難度", true, false, observation_.difficulty == Difficulty::Hard ? negative : observation_.difficulty == Difficulty::Easy ? positive :
+                                                                                                                                            gold);
+    iconButton("talent", { x + 112, 20, 116, 44 }, Icon::Spark, observation_.talentName, [this](UiFlow ui) -> UiTask<void>
+        {
+            navigate(View::Information, -1, "talent");
+            return boost::cobalt::noop{ };
+        },
+        "查看天賦說明與效果");
+    iconButton("neigongs", { x + 236, 20, 72, 44 }, Icon::Book, std::to_string(observation_.obtainedNeigongIds.size()), [this](UiFlow ui) -> UiTask<void>
+        {
+            navigate(View::Neigongs);
+            return boost::cobalt::noop{ };
+        },
+        "已獲得內功與效果");
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
     iconButton(
         "bans", { x + 316, 20, 142, 44 }, Icon::Ban, std::format("禁({})", remainingBans),
@@ -359,50 +465,46 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, PanelFram
     const auto* role = session_.content().role(piece.roleId);
     assert(role);
     auto& card = addControl(std::format("piece:{}", piece.instanceId), frame,
-                            std::format("{} {} · {}階；{}{}", role->Name, chessStars(piece.star), role->Cost,
-                                        singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣"),
-                            ui::co_invoke(
-                                [this, id = piece.instanceId](UiFlow) -> UiTask<void>
-                                {
-                                    selectPiece(id);
-                                    co_return;
-                                }));
+        std::format("{} {} · {}階；{}{}", role->Name, chessStars(piece.star), role->Cost,
+            singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣"),
+        [this, id = piece.instanceId](UiFlow) -> UiTask<void>
+        {
+            selectPiece(id);
+            return boost::cobalt::noop{ };
+        });
     if (replacementIncomingId_ >= 0)
     {
         card.tooltip = piece.deployed ? "選擇要換下的棋子，再於檢視器確認" : "正在選擇出戰替換對象";
         card.setEnabled(piece.deployed);
         return;
     }
-    card.shortcut = ui::co_invoke(
-        [this, id = piece.instanceId](UiFlow ui) -> UiTask<void>
-        {
-            selection_.selectPiece(id);
-            characterInspector_ = {};
-            deploy(ui);
+    card.shortcut = [this, id = piece.instanceId](UiFlow ui) -> UiTask<void>
+    {
+        selection_.selectPiece(id);
+        characterInspector_ = { };
+        deploy(ui);
 
-            co_return;
-        });
+        return boost::cobalt::noop{ };
+    };
     for (const auto& [equipment, itemFrame] : pieceEquipmentFrames(pieceCards_.back(), frame))
     {
         const auto& item = session_.state().equipmentInventory.at(equipment);
         auto& gear = addControl(std::format("piece-gear:{}:{}", piece.instanceId, equipment), itemFrame,
-                                session_.content().item(item.itemId)->name,
-                                ui::co_invoke(
-                                    [this, id = piece.instanceId, equipment](UiFlow ui) -> UiTask<void>
-                                    {
-                                        navigate(View::Equipment);
-                                        selection_.selectPiece(id);
-                                        equipmentId_ = equipment;
-                                        equipmentType_ = equipmentDefinition(
-                                                             session_.content(),
-                                                             session_.state().equipmentInventory.at(equipment).itemId)
-                                                             ->equipType;
-                                        rebuild();
-                                        equipmentPopover_.pin(equipment);
-                                        focusChild(-1);
+            session_.content().item(item.itemId)->name,
+            [this, id = piece.instanceId, equipment](UiFlow ui) -> UiTask<void>
+            {
+                navigate(View::Equipment);
+                selection_.selectPiece(id);
+                equipmentId_ = equipment;
+                equipmentType_ = equipmentDefinition(
+                    session_.content(),
+                    session_.state().equipmentInventory.at(equipment).itemId)
+                                     ->equipType;
+                rebuild();
+                pinEquipment(equipment);
 
-                                        co_return;
-                                    }));
+                return boost::cobalt::noop{ };
+            });
         gear.equipmentId = equipment;
     }
 }
@@ -530,11 +632,12 @@ void ChessPreparationScreen::roster()
     const Color deploymentColor = observation_.deploymentOverflow > 0 ? negative : gold;
     const Color capacityColor = observation_.deploymentOverflow > 0 ? negative
         : observation_.deploymentBonus > 0 ? positive : gold;
-    button("deployment-info", {capacityX - 6, team_.y + 4, std::max(36, capacityWidth + 12), 40}, "",
-           ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-               navigate(View::Information, -1, "level");
-               co_return;
-           }));
+    button("deployment-info", { capacityX - 6, team_.y + 4, std::max(36, capacityWidth + 12), 40 }, "",
+        [this](UiFlow ui) -> UiTask<void>
+        {
+            navigate(View::Information, -1, "level");
+            return boost::cobalt::noop{ };
+        });
     auto& capacityTooltip = controls().back().tooltipRows;
     capacityTooltip.push_back({.text = std::format("等級名額 {}", observation_.baseDeployment)});
     if (observation_.deploymentBonus > 0)
@@ -615,50 +718,50 @@ void ChessPreparationScreen::roster()
     const int pages = std::max(1, (static_cast<int>(bench.size()) + 9) / 10);
     benchPage_ = std::clamp(benchPage_, 0, pages - 1);
     text(std::format("候補  {}/{}", bench.size(), session_.content().balance().benchSize), bench_.x + 12, bench_.y + 14, 24, gold);
-    iconButton("single-click", {bench_.x + 190, bench_.y + 4, 46, 40}, Icon::Transfer, "",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   singleClickMovement_ = !singleClickMovement_;
-                   press_.reset();
-                   auto settings = SystemSettings::getInstance()->snapshot();
-                   settings.preparationSingleClick = singleClickMovement_;
-                   SystemSettings::getInstance()->update(settings);
-                   rebuild();
+    iconButton("single-click", { bench_.x + 190, bench_.y + 4, 46, 40 }, Icon::Transfer, "", [this](UiFlow ui) -> UiTask<void>
+        {
+            singleClickMovement_ = !singleClickMovement_;
+            press_.reset();
+            auto settings = SystemSettings::getInstance()->snapshot();
+            settings.preparationSingleClick = singleClickMovement_;
+            SystemSettings::getInstance()->update(settings);
+            rebuild();
 
-                   co_return;
-               }),
-               "開啟後單擊上陣或下陣；目的地滿員時無法移動；關閉則單擊查看、雙擊移動", true, singleClickMovement_);
-    iconButton("guide", {bench_.x + 244, bench_.y + 4, 46, 40}, Icon::Help, "",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   onPointerInputReset();
-                   guideStep_ = 0;
-                   rebuild();
+            return boost::cobalt::noop{ };
+        },
+        "開啟後單擊上陣或下陣；目的地滿員時無法移動；關閉則單擊查看、雙擊移動", true, singleClickMovement_);
+    iconButton("guide", { bench_.x + 244, bench_.y + 4, 46, 40 }, Icon::Help, "", [this](UiFlow ui) -> UiTask<void>
+        {
+            onPointerInputReset();
+            guideStep_ = 0;
+            rebuild();
 
-                   co_return;
-               }),
-               "重看購買、調度與常用按鈕的操作導覽");
-    iconButton("bench-names", {bench_.x + bench_.w - 58, bench_.y + 4, 46, 40}, Icon::Eye, "",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   benchNames_ = !benchNames_;
-                   rebuild();
-                   co_return;
-               }),
-               benchNames_ ? "隱藏候補姓名" : "顯示候補姓名", true, benchNames_);
+            return boost::cobalt::noop{ };
+        },
+        "重看購買、調度與常用按鈕的操作導覽");
+    iconButton("bench-names", { bench_.x + bench_.w - 58, bench_.y + 4, 46, 40 }, Icon::Eye, "", [this](UiFlow ui) -> UiTask<void>
+        {
+            benchNames_ = !benchNames_;
+            rebuild();
+            return boost::cobalt::noop{ };
+        },
+        benchNames_ ? "隱藏候補姓名" : "顯示候補姓名", true, benchNames_);
     if (pages > 1)
     {
-        iconButton("bench-prev", {bench_.x + bench_.w - 170, bench_.y + 4, 46, 40}, Icon::Left, "",
-                   ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       --benchPage_;
-                       rebuild();
-                       co_return;
-                   }),
-                   "上一頁候補", benchPage_ > 0);
-        iconButton("bench-next", {bench_.x + bench_.w - 114, bench_.y + 4, 46, 40}, Icon::Right, "",
-                   ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       ++benchPage_;
-                       rebuild();
-                       co_return;
-                   }),
-                   "下一頁候補", benchPage_ + 1 < pages);
+        iconButton("bench-prev", { bench_.x + bench_.w - 170, bench_.y + 4, 46, 40 }, Icon::Left, "", [this](UiFlow ui) -> UiTask<void>
+            {
+                --benchPage_;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            "上一頁候補", benchPage_ > 0);
+        iconButton("bench-next", { bench_.x + bench_.w - 114, bench_.y + 4, 46, 40 }, Icon::Right, "", [this](UiFlow ui) -> UiTask<void>
+            {
+                ++benchPage_;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            "下一頁候補", benchPage_ + 1 < pages);
     }
     const int benchWidth = (bench_.w - 24 - gap * 9) / 10;
     for (int slot = 0; slot < 10; ++slot)
@@ -674,15 +777,13 @@ void ChessPreparationScreen::shop()
 {
     panel(shop_);
     text("商店", shop_.x + 12, shop_.y + 16, 24, gold);
-    iconButton("refresh", {shop_.x + shop_.w - 228, shop_.y + 6, 140, 44}, Icon::Refresh,
-               observation_.freeShopRefreshAvailable ? "免費"
-                                                     : std::format("${}", session_.content().balance().refreshCost),
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   requestAction(ui, simpleAction(ChessActionType::RefreshShop), "商店已刷新");
+    iconButton("refresh", { shop_.x + shop_.w - 228, shop_.y + 6, 140, 44 }, Icon::Refresh, observation_.freeShopRefreshAvailable ? "免費" : std::format("${}", session_.content().balance().refreshCost), [this](UiFlow ui) -> UiTask<void>
+        {
+            requestAction(ui, simpleAction(ChessActionType::RefreshShop), "商店已刷新");
 
-                   co_return;
-               }),
-               "刷新商店");
+            return boost::cobalt::noop{ };
+        },
+        "刷新商店");
     controls().back().touchConfirmation = true;
     if (observation_.freeShopRefreshAvailable)
     {
@@ -692,24 +793,25 @@ void ChessPreparationScreen::shop()
                 chessShopRowOutlineStyle(ChessShopRowEmphasis::Merge).color);
         });
     }
-    iconButton("lock", {shop_.x + shop_.w - 76, shop_.y + 6, 64, 44}, Icon::Lock, "",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   auto action = simpleAction(ChessActionType::SetShopLocked);
-                   action.value = !session_.state().shopLocked;
-                   requestAction(ui, action, action.value ? "商店已鎖定" : "商店已解鎖");
+    iconButton("lock", { shop_.x + shop_.w - 76, shop_.y + 6, 64, 44 }, Icon::Lock, "", [this](UiFlow ui) -> UiTask<void>
+        {
+            auto action = simpleAction(ChessActionType::SetShopLocked);
+            action.value = !session_.state().shopLocked;
+            requestAction(ui, action, action.value ? "商店已鎖定" : "商店已解鎖");
 
-                   co_return;
-               }),
-               "鎖定商店", true, observation_.shopLocked);
+            return boost::cobalt::noop{ };
+        },
+        "鎖定商店", true, observation_.shopLocked);
     const int pages = std::max(1, (static_cast<int>(observation_.shop.size()) + 5) / 6);
     shopPage_ = std::clamp(shopPage_, 0, pages - 1);
     if (pages > 1)
-        button("shop-page", {shop_.x + 244, shop_.y + 6, 112, 44}, std::format("商店 {}/{} >", shopPage_ + 1, pages),
-               ui::co_invoke([this, pages](UiFlow ui) -> UiTask<void> {
-                   shopPage_ = (shopPage_ + 1) % pages;
-                   rebuild();
-                   co_return;
-               }));
+        button("shop-page", { shop_.x + 244, shop_.y + 6, 112, 44 }, std::format("商店 {}/{} >", shopPage_ + 1, pages),
+            [this, pages](UiFlow ui) -> UiTask<void>
+            {
+                shopPage_ = (shopPage_ + 1) % pages;
+                rebuild();
+                return boost::cobalt::noop{ };
+            });
     const int columns = std::max(1, std::min(6, static_cast<int>(observation_.shop.size())));
     const int width = (shop_.w - 24 - (columns - 1) * 8) / columns;
     for (int column = 0; column < columns; ++column)
@@ -730,19 +832,17 @@ void ChessPreparationScreen::shop()
         const auto emphasisStyle = chessShopRowOutlineStyle(emphasis);
         const bool banned = session_.state().bannedRoleIds.contains(offer.roleId);
         const Color tier = chessPieceTierColor(role->Cost);
-        button(std::format("offer:{}:{}", slot, offer.roleId), { frame.x, frame.y, frame.w, frame.h - 40 }, { },
-            ui::co_invoke([this, slot](UiFlow ui) -> UiTask<void>
-                {
-                    selectShop(slot);
-                    co_return;
-                }),
-            std::format("{} · {}階；雙擊購買", role->Name, offer.tier), true, selection_.shopSlot == slot, Treatment::Surface);
-        controls().back().shortcut = ui::co_invoke(
-            [this, slot](UiFlow ui) -> UiTask<void>
+        button(std::format("offer:{}:{}", slot, offer.roleId), { frame.x, frame.y, frame.w, frame.h - 40 }, { }, [this, slot](UiFlow ui) -> UiTask<void>
             {
-                buy(ui, slot);
-                co_return;
-            });
+                selectShop(slot);
+                return boost::cobalt::noop{ };
+            },
+            std::format("{} · {}階；雙擊購買", role->Name, offer.tier), true, selection_.shopSlot == slot, Treatment::Surface);
+        controls().back().shortcut = [this, slot](UiFlow ui) -> UiTask<void>
+        {
+            buy(ui, slot);
+            return boost::cobalt::noop{ };
+        };
         image("head", role->HeadID, {frame.x + 12, frame.y + 2, frame.w - 24, frame.h - 66});
         const int nameWidth = std::min(frame.w - 16, Font::getTextDrawSize(role->Name) * 9);
         text(role->Name, frame.x + (frame.w - nameWidth) / 2, frame.y + frame.h - 62, 18, tier, nameWidth);
@@ -751,12 +851,12 @@ void ChessPreparationScreen::shop()
         const std::string reason = analysis.purchaseError == ChessRuleErrorCode::InsufficientGold ? "金錢不足"
             : analysis.purchaseError == ChessRuleErrorCode::BenchFull ? "候補已滿" : "購買";
         const bool affordable = analysis.purchaseError == ChessRuleErrorCode::None;
-        button(std::format("buy:{}", slot), {frame.x, frame.y + frame.h - 40, frame.w, 40}, {},
-               ui::co_invoke([this, slot](UiFlow ui) -> UiTask<void> {
-                   buy(ui, slot);
-                   co_return;
-               }),
-               reason == "購買" ? "購買此棋子" : reason, affordable, false, Treatment::Quiet, gold);
+        button(std::format("buy:{}", slot), { frame.x, frame.y + frame.h - 40, frame.w, 40 }, { }, [this, slot](UiFlow ui) -> UiTask<void>
+            {
+                buy(ui, slot);
+                return boost::cobalt::noop{ };
+            },
+            reason == "購買" ? "購買此棋子" : reason, affordable, false, Treatment::Quiet, gold);
         const auto price = std::to_string(analysis.goldCost);
         const int priceX = frame.x + (frame.w - 30 - Font::getTextDrawSize(price) * 10) / 2;
         icon(Icon::Coin, {priceX, frame.y + frame.h - 32, 24, 24}, affordable ? gold : muted);
@@ -777,11 +877,12 @@ void ChessPreparationScreen::inspector()
     panel(inspector_);
     if (view_ != View::Piece)
     {
-        iconButton("back", {inspector_.x + inspector_.w - 98, inspector_.y + 8, 86, 44}, Icon::Left, "返回",
-                   ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       back();
-                       co_return;
-                   }));
+        iconButton("back", { inspector_.x + inspector_.w - 98, inspector_.y + 8, 86, 44 }, Icon::Left, "返回",
+            [this](UiFlow ui) -> UiTask<void>
+            {
+                back();
+                return boost::cobalt::noop{ };
+            });
     }
     switch (view_)
     {
@@ -825,21 +926,21 @@ void ChessPreparationScreen::pieceInspector()
         }
         prose(rows, {x, y + 48, width, inspector_.h - 128});
         const int bottom = inspector_.y + inspector_.h - 60;
-        button("replace-confirm", {x, bottom, width / 2 - 6, 44}, "確認替換",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   const auto action =
-                       chessPreparationReplacement(session_.state(), replacementIncomingId_, replacementTargetId_);
-                   replacementIncomingId_ = replacementTargetId_ = replacementPreviewId_ = -1;
-                   requestAction(ui, action, "已替換出戰，戰場位置保留");
+        button("replace-confirm", { x, bottom, width / 2 - 6, 44 }, "確認替換", [this](UiFlow ui) -> UiTask<void>
+            {
+                const auto action = chessPreparationReplacement(session_.state(), replacementIncomingId_, replacementTargetId_);
+                replacementIncomingId_ = replacementTargetId_ = replacementPreviewId_ = -1;
+                requestAction(ui, action, "已替換出戰，戰場位置保留");
 
-                   co_return;
-               }),
-               {}, replacementTargetId_ >= 0, false, Treatment::Action);
-        button("replace-cancel", {x + width / 2 + 6, bottom, width / 2 - 6, 44}, "取消",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   back();
-                   co_return;
-               }));
+                return boost::cobalt::noop{ };
+            },
+            { }, replacementTargetId_ >= 0, false, Treatment::Action);
+        button("replace-cancel", { x + width / 2 + 6, bottom, width / 2 - 6, 44 }, "取消",
+            [this](UiFlow ui) -> UiTask<void>
+            {
+                back();
+                return boost::cobalt::noop{ };
+            });
         return;
     }
     const auto* piece = rosterPiece(session_.state(), selection_.instanceId);
@@ -850,11 +951,12 @@ void ChessPreparationScreen::pieceInspector()
     {
         text("檢視器", x, y + 4, 24, gold);
         prose(paragraph("選擇出戰、候補或商店的棋子，查看屬性、武學與羈絆"), {x, y + 64, width, 160});
-        iconButton("empty-equipment", {x, y + 250, width, 52}, Icon::Bag, "裝備行囊",
-                   ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       navigate(View::Equipment);
-                       co_return;
-                   }));
+        iconButton("empty-equipment", { x, y + 250, width, 52 }, Icon::Bag, "裝備行囊",
+            [this](UiFlow ui) -> UiTask<void>
+            {
+                navigate(View::Equipment);
+                return boost::cobalt::noop{ };
+            });
         iconButton("empty-combos", {x, y + 314, width, 52}, Icon::Link, "羈絆一覽",
                    ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
                        co_await showChessComboOverview(ui, session_.content(), session_.state(), -1);
@@ -913,57 +1015,55 @@ void ChessPreparationScreen::pieceInspector()
         }
         const int price = ChessManagementRules::pieceValue(session_.content(), piece->roleId, piece->star);
         const int actionWidth = piece->deployed ? width - 136 : (width - 16) / 3;
-        button("deployment", {x, bottom, actionWidth, 52}, piece->deployed ? "下陣" : "上陣",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   deploy(ui);
-                   co_return;
-               }),
-               {}, true, false, Treatment::Action);
+        button("deployment", { x, bottom, actionWidth, 52 }, piece->deployed ? "下陣" : "上陣", [this](UiFlow ui) -> UiTask<void>
+            {
+                deploy(ui);
+                return boost::cobalt::noop{ };
+            },
+            { }, true, false, Treatment::Action);
         if (!piece->deployed)
-            button("replace", {x + actionWidth + 8, bottom, actionWidth, 52}, "替換出戰",
-                   ui::co_invoke([this, id = piece->instanceId](UiFlow ui) -> UiTask<void> {
-                       replacementIncomingId_ = id;
-                       replacementTargetId_ = replacementPreviewId_ = -1;
-                       press_.reset();
-                       rebuild();
+            button("replace", { x + actionWidth + 8, bottom, actionWidth, 52 }, "替換出戰", [this, id = piece->instanceId](UiFlow ui) -> UiTask<void>
+                {
+                    replacementIncomingId_ = id;
+                    replacementTargetId_ = replacementPreviewId_ = -1;
+                    press_.reset();
+                    rebuild();
 
-                       co_return;
-                   }),
-                   "候補滿員也可一對一替換", observation_.deployedCount > 0, false, Treatment::Action);
+                    return boost::cobalt::noop{ };
+                },
+                "候補滿員也可一對一替換", observation_.deployedCount > 0, false, Treatment::Action);
         const int sellX = piece->deployed ? x + width - 124 : x + 2 * (actionWidth + 8);
-        button(std::format("sell:{}", piece->instanceId), {sellX, bottom, x + width - sellX, 52},
-               std::format("出售 {}金", price),
-               ui::co_invoke([this, id = piece->instanceId](UiFlow ui) -> UiTask<void> {
-                   auto action = simpleAction(ChessActionType::SellChess);
-                   action.chessInstanceId = id;
-                   requestAction(ui, action, "棋子已出售，裝備已回到行囊");
+        button(std::format("sell:{}", piece->instanceId), { sellX, bottom, x + width - sellX, 52 }, std::format("出售 {}金", price), [this, id = piece->instanceId](UiFlow ui) -> UiTask<void>
+            {
+                auto action = simpleAction(ChessActionType::SellChess);
+                action.chessInstanceId = id;
+                requestAction(ui, action, "棋子已出售，裝備已回到行囊");
 
-                   co_return;
-               }),
-               "再點一次出售，裝備回到行囊", true, false, Treatment::Action);
+                return boost::cobalt::noop{ };
+            },
+            "再點一次出售，裝備回到行囊", true, false, Treatment::Action);
         controls().back().confirmationLabel = std::format("確認 {}金", price);
     }
     else
     {
         const auto analysis = queryChessShopSlot(session_.state(), session_.content(), selection_.shopSlot);
-        button("inspector-buy", {x, bottom, width - 100, 52}, std::format("購買  {} 金", analysis.goldCost),
-               ui::co_invoke([this, slot = selection_.shopSlot](UiFlow ui) -> UiTask<void> {
-                   buy(ui, slot);
-                   co_return;
-               }),
-               "購買此棋子", analysis.purchaseError == ChessRuleErrorCode::None, false, Treatment::Action, ink);
+        button("inspector-buy", { x, bottom, width - 100, 52 }, std::format("購買  {} 金", analysis.goldCost), [this, slot = selection_.shopSlot](UiFlow ui) -> UiTask<void>
+            {
+                buy(ui, slot);
+                return boost::cobalt::noop{ };
+            },
+            "購買此棋子", analysis.purchaseError == ChessRuleErrorCode::None, false, Treatment::Action, ink);
         auto action = simpleAction(ChessActionType::AddBan);
         action.roleId = roleId;
         const auto error = ChessManagementRules::validate(session_.state(), session_.content(), action);
-        button(std::format("inspector-ban:{}", roleId), {x + width - 92, bottom, 92, 52}, "封禁",
-               ui::co_invoke([this, roleId](UiFlow ui) -> UiTask<void> {
-                   ban(ui, roleId);
-                   co_return;
-               }),
-               error == ChessRuleErrorCode::RoleAlreadyBanned ? "本局已封禁此角色"
-               : error == ChessRuleErrorCode::BanLimitReached ? "封禁名額已滿；升級可增加名額"
-                                                              : "封禁後本局無法解除；保留持有棋子與當輪商品",
-               error == ChessRuleErrorCode::None, false, Treatment::Action);
+        button(std::format("inspector-ban:{}", roleId), { x + width - 92, bottom, 92, 52 }, "封禁", [this, roleId](UiFlow ui) -> UiTask<void>
+            {
+                ban(ui, roleId);
+                return boost::cobalt::noop{ };
+            },
+            error == ChessRuleErrorCode::RoleAlreadyBanned ? "本局已封禁此角色" : error == ChessRuleErrorCode::BanLimitReached ? "封禁名額已滿；升級可增加名額" :
+                                                                                                                                 "封禁後本局無法解除；保留持有棋子與當輪商品",
+            error == ChessRuleErrorCode::None, false, Treatment::Action);
     }
 }
 
@@ -978,21 +1078,21 @@ void ChessPreparationScreen::prose(const std::vector<PanelTextSourceRow>& rows, 
         text(row.text, frame.x + row.indentPixels, frame.y + row.y, row.fontSize, panelTextColor(row.tone));
     if (pages.size() > 1)
     {
-        button("text-prev", {frame.x, frame.y + frame.h - 44, 64, 44}, "<",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   --textPage_;
-                   rebuild();
-                   co_return;
-               }),
-               {}, textPage_ > 0);
+        button("text-prev", { frame.x, frame.y + frame.h - 44, 64, 44 }, "<", [this](UiFlow ui) -> UiTask<void>
+            {
+                --textPage_;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            { }, textPage_ > 0);
         text(std::format("{}/{}", textPage_ + 1, pages.size()), frame.x + 78, frame.y + frame.h - 30, 18, muted);
-        button("text-next", {frame.x + frame.w - 64, frame.y + frame.h - 44, 64, 44}, ">",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   ++textPage_;
-                   rebuild();
-                   co_return;
-               }),
-               {}, textPage_ + 1 < static_cast<int>(pages.size()));
+        button("text-next", { frame.x + frame.w - 64, frame.y + frame.h - 44, 64, 44 }, ">", [this](UiFlow ui) -> UiTask<void>
+            {
+                ++textPage_;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            { }, textPage_ + 1 < static_cast<int>(pages.size()));
     }
 }
 
@@ -1014,16 +1114,16 @@ void ChessPreparationScreen::equipmentInspector()
     }
     else text("點選出戰或候補棋子，選擇持有人", x, y + 52, 20, muted, width);
     for (int type = 0; type < 2; ++type)
-        button(std::format("gear-filter:{}", type), {x + type * (width + 8) / 2, y + 88, (width - 8) / 2, 44},
-               chessEquipmentTypeName(type), ui::co_invoke([this, type](UiFlow ui) -> UiTask<void> {
-                   equipmentType_ = type;
-                   equipmentId_ = -1;
-                   listPage_ = 0;
-                   textPage_ = 0;
-                   rebuild();
-                   co_return;
-               }),
-               {}, true, equipmentType_ == type);
+        button(std::format("gear-filter:{}", type), { x + type * (width + 8) / 2, y + 88, (width - 8) / 2, 44 }, chessEquipmentTypeName(type), [this, type](UiFlow ui) -> UiTask<void>
+            {
+                equipmentType_ = type;
+                equipmentId_ = -1;
+                listPage_ = 0;
+                textPage_ = 0;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            { }, true, equipmentType_ == type);
     std::vector<const ChessEquipmentInstance*> inventory;
     for (const auto& [id, equipment] : session_.state().equipmentInventory)
         if (equipmentDefinition(session_.content(), equipment.itemId)->equipType == equipmentType_) inventory.push_back(&equipment);
@@ -1059,15 +1159,15 @@ void ChessPreparationScreen::equipmentInspector()
         const auto* item = session_.content().item(equipment.itemId);
         const auto* definition = equipmentDefinition(session_.content(), equipment.itemId);
         PanelFrame frame{x + (slot % columns) * (cellWidth + gap), gridY + (slot / columns) * (cellHeight + gap), cellWidth, cellHeight};
-        button(std::format("equipment:{}", equipment.instanceId), frame, {},
-               ui::co_invoke([this, id = equipment.instanceId](UiFlow ui) -> UiTask<void> {
-                   equipmentId_ = id;
-                   textPage_ = 0;
-                   rebuild();
+        button(std::format("equipment:{}", equipment.instanceId), frame, { }, [this, id = equipment.instanceId](UiFlow ui) -> UiTask<void>
+            {
+                equipmentId_ = id;
+                textPage_ = 0;
+                rebuild();
 
-                   co_return;
-               }),
-               item->name, true, equipmentId_ == equipment.instanceId, Treatment::Surface);
+                return boost::cobalt::noop{ };
+            },
+            item->name, true, equipmentId_ == equipment.instanceId, Treatment::Surface);
         controls().back().equipmentId = equipment.instanceId;
         image("item", item->id, {frame.x + 8, frame.y + 4, frame.w - 16, 28});
         text(item->name, frame.x + 4, frame.y + 34, 16, chessRewardTierColor(definition->tier), frame.w - 8);
@@ -1081,22 +1181,22 @@ void ChessPreparationScreen::equipmentInspector()
     {
         text(std::format("{}–{} / {} 件", listPage_ * pageSize + 1,
             std::min((listPage_ + 1) * pageSize, static_cast<int>(inventory.size())), inventory.size()), x, paginationY + 14, 17, muted);
-        iconButton("gear-prev", {x + width - 96, paginationY, 44, 44}, Icon::Left, "",
-                   ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       --listPage_;
-                       equipmentId_ = -1;
-                       rebuild();
-                       co_return;
-                   }),
-                   "上一頁裝備", listPage_ > 0);
-        iconButton("gear-next", {x + width - 44, paginationY, 44, 44}, Icon::Right, "",
-                   ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       ++listPage_;
-                       equipmentId_ = -1;
-                       rebuild();
-                       co_return;
-                   }),
-                   "下一頁裝備", listPage_ + 1 < pages);
+        iconButton("gear-prev", { x + width - 96, paginationY, 44, 44 }, Icon::Left, "", [this](UiFlow ui) -> UiTask<void>
+            {
+                --listPage_;
+                equipmentId_ = -1;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            "上一頁裝備", listPage_ > 0);
+        iconButton("gear-next", { x + width - 44, paginationY, 44, 44 }, Icon::Right, "", [this](UiFlow ui) -> UiTask<void>
+            {
+                ++listPage_;
+                equipmentId_ = -1;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            "下一頁裝備", listPage_ + 1 < pages);
     }
     else if (!inventory.empty())
         text(std::format("{} 件 · 選擇後按{}", inventory.size(), target ? "下方裝備" : "棋子以裝備"), x, paginationY + 14, 17, muted, width);
@@ -1106,12 +1206,12 @@ void ChessPreparationScreen::equipmentInspector()
     if (equipment)
     {
         const auto metadata = chessEquipmentMetadata(session_.content(), equipment->itemId);
-        button("equipment-effects", {x, detailY, width, 56}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   equipmentPopover_.pin(equipmentId_);
-                   focusChild(-1);
-                   co_return;
-               }),
-               "完整效果與專屬加成");
+        button("equipment-effects", { x, detailY, width, 56 }, { }, [this](UiFlow ui) -> UiTask<void>
+            {
+                pinEquipment(equipmentId_);
+                return boost::cobalt::noop{ };
+            },
+            "完整效果與專屬加成");
         controls().back().equipmentId = equipmentId_;
         text(metadata.name, x, detailY + 4, 20, chessRewardTierColor(metadata.tier), width - 36);
         icon(Icon::Right, {x + width - 24, detailY + 20, 16, 16}, muted);
@@ -1135,22 +1235,20 @@ void ChessPreparationScreen::equipmentInspector()
                     x, detailY + 64, 17, muted, width);
         }
         const bool equipped = wearer && target && wearer->instanceId == target->instanceId;
-        button("equip", {x, bottom, width, 52},
-               equipped ? "已裝備"
-               : target ? std::format("{}給{}", wearer ? "轉交" : "裝備", session_.content().role(target->roleId)->Name)
-                        : "先選擇持有人",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   auto action = simpleAction(ChessActionType::Equip);
-                   action.equipmentInstanceId = equipmentId_;
-                   action.targetChessInstanceId = selection_.instanceId;
-                   requestAction(ui, action, "已裝備");
+        button("equip", { x, bottom, width, 52 }, equipped ? "已裝備" : target ? std::format("{}給{}", wearer ? "轉交" : "裝備", session_.content().role(target->roleId)->Name) :
+                                                                                 "先選擇持有人",
+            [this](UiFlow ui) -> UiTask<void>
+            {
+                auto action = simpleAction(ChessActionType::Equip);
+                action.equipmentInstanceId = equipmentId_;
+                action.targetChessInstanceId = selection_.instanceId;
+                requestAction(ui, action, "已裝備");
 
-                   co_return;
-               }),
-               equipped ? ""
-               : wearer ? "轉交給所選棋子"
-                        : "裝備給所選棋子",
-               target && !equipped, false, Treatment::Action);
+                return boost::cobalt::noop{ };
+            },
+            equipped ? "" : wearer ? "轉交給所選棋子" :
+                                     "裝備給所選棋子",
+            target && !equipped, false, Treatment::Action);
     }
 }
 
@@ -1219,14 +1317,13 @@ void ChessPreparationScreen::informationInspector()
         }
         if (canLevel)
         {
-            iconButton("experience", {x, inspector_.y + inspector_.h - 64, width, 52}, Icon::Cultivation,
-                       std::format("{} 金 → +{} 經驗", cfg.buyExpCost, cfg.buyExpAmount),
-                       ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                           requestAction(ui, simpleAction(ChessActionType::BuyExp), "已購買經驗");
+            iconButton("experience", { x, inspector_.y + inspector_.h - 64, width, 52 }, Icon::Cultivation, std::format("{} 金 → +{} 經驗", cfg.buyExpCost, cfg.buyExpAmount), [this](UiFlow ui) -> UiTask<void>
+                {
+                    requestAction(ui, simpleAction(ChessActionType::BuyExp), "已購買經驗");
 
-                           co_return;
-                       }),
-                       "購買經驗");
+                    return boost::cobalt::noop{ };
+                },
+                "購買經驗");
             controls().back().touchConfirmation = true;
         }
         return;
@@ -1242,20 +1339,21 @@ void ChessPreparationScreen::informationInspector()
         textPage_ = std::clamp(textPage_, 0, static_cast<int>(pages.size()) - 1);
         drawings_.push_back([=, page = pages[textPage_]] { drawChessTalentFactTable(page, x, y + 64, width, height, 18, 18); });
         const int bottom = inspector_.y + inspector_.h - 60 - shopSpace;
-        iconButton("talent-prev", {x, bottom, 44, 44}, Icon::Up, "", ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       --textPage_;
-                       rebuild();
-                       co_return;
-                   }),
-                   {}, textPage_ > 0);
+        iconButton("talent-prev", { x, bottom, 44, 44 }, Icon::Up, "", [this](UiFlow ui) -> UiTask<void>
+            {
+                --textPage_;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            { }, textPage_ > 0);
         text(std::format("{} / {}", textPage_ + 1, pages.size()), x + 64, bottom + 12, 18, muted);
-        iconButton("talent-next", {x + width - 44, bottom, 44, 44}, Icon::Down, "",
-                   ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                       ++textPage_;
-                       rebuild();
-                       co_return;
-                   }),
-                   {}, textPage_ + 1 < static_cast<int>(pages.size()));
+        iconButton("talent-next", { x + width - 44, bottom, 44, 44 }, Icon::Down, "", [this](UiFlow ui) -> UiTask<void>
+            {
+                ++textPage_;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            { }, textPage_ + 1 < static_cast<int>(pages.size()));
         if (shopUnlocked)
             iconButton("talent-shop", { x, inspector_.y + inspector_.h - 64, width, 52 }, Icon::Sword, "進入神兵商店", [this](UiFlow ui)
                 {
@@ -1291,23 +1389,22 @@ void ChessPreparationScreen::neigongInspector()
         {
             const auto& ng = *owned[listPage_ * 6 + i];
             PanelFrame frame{x, y + 64 + i * 64, width, 56};
-            button(std::format("neigong:{}", ng.magicId), frame, {},
-                   ui::co_invoke([this, id = ng.magicId](UiFlow ui) -> UiTask<void> {
-                       navigate(View::Neigong, id);
-                       co_return;
-                   }),
-                   ng.name);
+            button(std::format("neigong:{}", ng.magicId), frame, { }, [this, id = ng.magicId](UiFlow ui) -> UiTask<void>
+                {
+                    navigate(View::Neigong, id);
+                    return boost::cobalt::noop{ };
+                },
+                ng.name);
             image("item", ng.itemId, {frame.x + 6, frame.y + 4, 44, 46});
             text(ng.name, frame.x + 62, frame.y + 18, 18, chessRewardTierColor(ng.tier), width - 72);
         }
-        button("neigong-page", {x, inspector_.y + inspector_.h - 60, width, 44},
-               std::format("{} / {}  下一頁", listPage_ + 1, pages),
-               ui::co_invoke([this, pages](UiFlow ui) -> UiTask<void> {
-                   listPage_ = (listPage_ + 1) % pages;
-                   rebuild();
-                   co_return;
-               }),
-               {}, pages > 1);
+        button("neigong-page", { x, inspector_.y + inspector_.h - 60, width, 44 }, std::format("{} / {}  下一頁", listPage_ + 1, pages), [this, pages](UiFlow ui) -> UiTask<void>
+            {
+                listPage_ = (listPage_ + 1) % pages;
+                rebuild();
+                return boost::cobalt::noop{ };
+            },
+            { }, pages > 1);
         return;
     }
     const auto ng = std::ranges::find(session_.content().neigong(), neigongId_, &NeigongDef::magicId);
@@ -1334,11 +1431,12 @@ void ChessPreparationScreen::footer()
             return openMenu(ui, ChessContextMenuAction::ShowExpeditionChallenge);
         },
         observation_.deploymentReadinessReason.empty() ? "遠征挑戰" : observation_.deploymentReadinessReason, observation_.deploymentReadinessReason.empty());
-    iconButton("equipment", slot(1), Icon::Bag, "包", ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   navigate(View::Equipment);
-                   co_return;
-               }),
-               "裝備行囊");
+    iconButton("equipment", slot(1), Icon::Bag, "包", [this](UiFlow ui) -> UiTask<void>
+        {
+            navigate(View::Equipment);
+            return boost::cobalt::noop{ };
+        },
+        "裝備行囊");
     iconButton("overview", slot(2), Icon::Catalog, "鑑", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::OpenOverviewMenu);
@@ -1413,41 +1511,42 @@ void ChessPreparationScreen::guide()
         "下方「包」是裝備行囊，「存／讀」是存讀檔；手機長按圖示查看說明，放開不執行\n右側「進入戰鬥」開始出戰；候補列的問號可重新開啟導覽"};
     text(titles[guideStep_], popup.x + 24, popup.y + 18, 24, gold);
     text(std::format("{} / 4", guideStep_ + 1), popup.x + popup.w - 118, popup.y + 22, 18, muted);
-    iconButton("guide-dismiss", {popup.x + popup.w - 52, popup.y + 10, 40, 40}, Icon::Close, "",
-               ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   finishGuide();
-                   co_return;
-               }),
-               "關閉教學");
+    iconButton("guide-dismiss", { popup.x + popup.w - 52, popup.y + 10, 40, 40 }, Icon::Close, "", [this](UiFlow ui) -> UiTask<void>
+        {
+            finishGuide();
+            return boost::cobalt::noop{ };
+        },
+        "關閉教學");
     const auto layout = layoutProse(paragraph(descriptions[guideStep_]), popup.w - 48, 20);
     for (const auto& row : layout.lines)
         text(row.text, popup.x + 24 + row.indentPixels, popup.y + 56 + row.y, row.fontSize, ink);
     const int bottom = popup.y + popup.h - 52;
-    button("guide-close", {popup.x + 16, bottom, 104, 40}, "結束導覽", ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-               finishGuide();
-               co_return;
-           }));
-    button("guide-prev", {popup.x + popup.w - 280, bottom, 112, 40}, "上一步",
-           ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-               --guideStep_;
-               rebuild();
-               co_return;
-           }),
-           {}, guideStep_ > 0);
-    button("guide-next", {popup.x + popup.w - 152, bottom, 128, 40}, guideStep_ == 3 ? "開始整備" : "下一步",
-           ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-               if (guideStep_ == 3)
-               {
-                   finishGuide();
-               }
-               else
-               {
-                   ++guideStep_;
-                   rebuild();
-               }
-               co_return;
-           }),
-           {}, true, false, Treatment::Primary);
+    button("guide-close", { popup.x + 16, bottom, 104, 40 }, "結束導覽", [this](UiFlow ui) -> UiTask<void>
+        {
+            finishGuide();
+            return boost::cobalt::noop{ };
+        });
+    button("guide-prev", { popup.x + popup.w - 280, bottom, 112, 40 }, "上一步", [this](UiFlow ui) -> UiTask<void>
+        {
+            --guideStep_;
+            rebuild();
+            return boost::cobalt::noop{ };
+        },
+        { }, guideStep_ > 0);
+    button("guide-next", { popup.x + popup.w - 152, bottom, 128, 40 }, guideStep_ == 3 ? "開始整備" : "下一步", [this](UiFlow ui) -> UiTask<void>
+        {
+            if (guideStep_ == 3)
+            {
+                finishGuide();
+            }
+            else
+            {
+                ++guideStep_;
+                rebuild();
+            }
+            return boost::cobalt::noop{ };
+        },
+        { }, true, false, Treatment::Primary);
     // 直接框選價格／模式／常用操作，讓玩家把說明對應到真正的按鈕。
     for (const auto& control : controls())
     {
@@ -1695,7 +1794,7 @@ void ChessPreparationScreen::layout()
 ChessPreparationScreen::Control& ChessPreparationScreen::addControl(std::string key, PanelFrame frame,
                                                                     std::string tooltip, UiAction action)
 {
-    auto& control = *addChild<Control>(*this);
+    auto& control = *controls_->addChild<Control>(*this);
     control.key = std::move(key);
     control.setFrame({frame.x, frame.y, frame.w, frame.h});
     control.tooltip = std::move(tooltip);
@@ -1713,6 +1812,10 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
         return UiRegion::onPointerEvent(event);
     }
     screen.touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
+    if (screen.touchInput_ && event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
+    {
+        bindPreview();
+    }
     const bool preview = screen.touchInput_ && (!tooltip.empty() || !tooltipRows.empty() || equipmentId >= 0);
     if (shortcut || preview || screen.press_.pressed() == key)
     {
@@ -1752,6 +1855,14 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
     return UiRegion::onPointerEvent(event);
 }
 
+void ChessPreparationScreen::Control::bindPreview()
+{
+    screen.onHover(*this, [screen = &screen, key = key, revision = screen.layoutRevision_](UiFlow ui)
+        {
+            return screen->previewControl(std::move(ui), key, revision);
+        });
+}
+
 ChessPreparationScreen::Control* ChessPreparationScreen::findControl(const std::string& key) const
 {
     for (auto& control : controls())
@@ -1760,86 +1871,15 @@ ChessPreparationScreen::Control* ChessPreparationScreen::findControl(const std::
     return nullptr;
 }
 
-ChessPreparationScreen::Control* ChessPreparationScreen::hit(SDL_FPoint point)
-{
-    auto* target = findPointerTarget(point);
-    return target && target != this ? static_cast<Control*>(target) : nullptr;
-}
-
 std::string ChessPreparationScreen::focusKey()
 {
-    auto* focused = Widget::focusedChild();
+    auto* focused = controls_->focusedChild();
     return focused ? static_cast<Control*>(focused)->key : std::string{ };
-}
-
-Widget* ChessPreparationScreen::findPointerTarget(SDL_FPoint point)
-{
-    // 浮窗覆蓋自繪控制項；釘選時，外側的第一下只關閉浮窗。
-    if (equipmentPopover_.equipmentId >= 0 && (equipmentPopover_.pinned || contains(popoverFrame_, point)))
-    {
-        return this;
-    }
-    return Widget::findPointerTarget(point);
-}
-
-Widget* ChessPreparationScreen::hoverTarget(SDL_FPoint point)
-{
-    if (guideStep_ >= 0 || equipmentPopover_.pinned)
-    {
-        return nullptr;
-    }
-    if (touchInput_ && !hasKeyboardFocus() && !press_.canPreview())
-    {
-        tooltip_.reset();
-        return nullptr;
-    }
-    auto* target = hasKeyboardFocus() ? findControl(focusKey()) : hit(point);
-    const bool inPopover = !hasKeyboardFocus() && equipmentPopover_.equipmentId >= 0 && contains(popoverFrame_, point);
-    const bool atOrigin = target && target->key == previewOrigin_;
-    if (atOrigin || inPopover)
-    {
-        previewLeaveSince_.reset();
-        if (inPopover)
-        {
-            return findControl(previewOrigin_);
-        }
-    }
-    else
-    {
-        tooltip_.reset();
-        if (equipmentPopover_.equipmentId >= 0)
-        {
-            // 浮窗由畫面持有；跨越間隙是指標互動，不是取消後的非同步清理。
-            if (!previewLeaveSince_)
-            {
-                previewLeaveSince_ = Engine::getTicks();
-            }
-            if (touchInput_ || hasKeyboardFocus() || Engine::getTicks() - *previewLeaveSince_ >= 240)
-            {
-                equipmentPopover_.dismiss();
-                popoverFrame_ = { };
-                previewLeaveSince_.reset();
-            }
-        }
-    }
-    if (!target || !target->getVisible())
-    {
-        dismissedPopoverId_ = -1;
-        return nullptr;
-    }
-    if (touchInput_ && !hasKeyboardFocus() && target->key != press_.previewTarget())
-    {
-        return nullptr;
-    }
-    if (target->equipmentId != dismissedPopoverId_)
-    {
-        dismissedPopoverId_ = -1;
-    }
-    return target;
 }
 
 UiTask<void> ChessPreparationScreen::activateControl(UiFlow ui, const std::string& key, const UiAction& action)
 {
+    equipmentPopover_->hide();
     confirmation_.cancelUnless(key);
     if (confirmation_.armedKey.empty()) touchHint_.clear();
     const auto* found = findControl(key);
@@ -1863,61 +1903,22 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
 {
     if (event.phase == PointerPhase::ButtonDown)
     {
-        const auto* target = hit(event.uiPosition);
-        confirmation_.cancelUnless(target ? target->key : std::string{});
+        const auto* target = findPointerTarget(event.uiPosition);
+        const auto* control = target && target->parent() == controls_ ? static_cast<const Control*>(target) : nullptr;
+        confirmation_.cancelUnless(control ? control->key : std::string{ });
         if (confirmation_.armedKey.empty()) touchHint_.clear();
     }
     if (event.phase == PointerPhase::Cancel) { onPointerInputReset(); return PointerResult::Released; }
     touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
-    if (equipmentPopover_.equipmentId >= 0)
-    {
-        const bool inside = contains(popoverFrame_, event.uiPosition);
-        if (event.phase == PointerPhase::Wheel && inside)
-        {
-            equipmentPopover_.scrollBy(static_cast<int>(-event.wheel.y * 36), popoverScrollMax_);
-            return PointerResult::Handled;
-        }
-        if (event.phase == PointerPhase::Motion && popoverPress_ == PopoverPress::Body)
-        {
-            equipmentPopover_.scrollBy(static_cast<int>(-event.uiDelta.y), popoverScrollMax_);
-            return PointerResult::Handled;
-        }
-        if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonDown)
-        {
-            if (inside)
-            {
-                popoverPress_ = contains(popoverClose_, event.uiPosition) ? PopoverPress::Close : PopoverPress::Body;
-                return PointerResult::Captured;
-            }
-            // 釘選視窗外的第一下只關閉，避免觸控誤買或誤換裝。
-            const bool pinned = equipmentPopover_.pinned;
-            dismissEquipmentPopover();
-            if (pinned)
-            {
-                popoverPress_ = PopoverPress::Dismiss;
-                return PointerResult::Captured;
-            }
-        }
-    }
-    if (event.phase == PointerPhase::Wheel && view_ == View::Piece
+    if (!popoverShield_->getVisible() && event.phase == PointerPhase::Wheel && view_ == View::Piece
         && characterInspector_.expanded && contains(inspector_, event.uiPosition))
     {
-        Widget::activate(ui::co_invoke(
-            [this, step = event.wheel.y > 0 ? -1 : 1](UiFlow) -> UiTask<void>
+        Widget::activate([this, step = event.wheel.y > 0 ? -1 : 1](UiFlow) -> UiTask<void>
             {
                 characterInspector_.page += step;
                 rebuild();
-                co_return;
-            }));
-        return PointerResult::Handled;
-    }
-    if (event.phase == PointerPhase::ButtonUp && popoverPress_ != PopoverPress::None)
-    {
-        const auto pressed = std::exchange(popoverPress_, PopoverPress::None);
-        if (pressed == PopoverPress::Close && contains(popoverClose_, event.uiPosition))
-        {
-            dismissEquipmentPopover();
-        }
+                return boost::cobalt::noop{ };
+            });
         return PointerResult::Handled;
     }
     return PointerResult::Ignored;
@@ -1926,70 +1927,41 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
 void ChessPreparationScreen::onPointerInputReset()
 {
     tooltip_.reset();
-    previewLeaveSince_.reset();
-    if (!equipmentPopover_.pinned)
-    {
-        equipmentPopover_.dismiss();
-        popoverFrame_ = { };
-        previewOrigin_.clear();
-    }
     press_.cancelPress();
     confirmation_.reset();
     touchHint_.clear();
-    popoverPress_ = PopoverPress::None;
 }
 
 bool ChessPreparationScreen::onNavigate(UiNavigation navigation)
 {
     if (navigation.repeated)
         return true;
-    if (equipmentPopover_.equipmentId >= 0)
-    {
-        switch (navigation.action)
-        {
-        case UiNavigation::PageDown:
-            equipmentPopover_.scrollBy(180, popoverScrollMax_);
-            return true;
-        case UiNavigation::PageUp:
-            equipmentPopover_.scrollBy(-180, popoverScrollMax_);
-            return true;
-        case UiNavigation::First:
-            equipmentPopover_.scroll = 0;
-            return true;
-        case UiNavigation::Last:
-            equipmentPopover_.scroll = popoverScrollMax_;
-            return true;
-        default: break;
-        }
-        if (equipmentPopover_.pinned)
-        {
-            equipmentPopover_.scrollBy(navigation.dy() * 48, popoverScrollMax_);
-            return true;
-        }
-    }
     if (view_ == View::Piece && characterInspector_.expanded &&
         (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown))
     {
-        Widget::activate(ui::co_invoke(
-            [this, step = navigation.step()](UiFlow) -> UiTask<void>
+        Widget::activate([this, step = navigation.step()](UiFlow) -> UiTask<void>
             {
                 characterInspector_.page += step;
                 rebuild();
-                co_return;
-            }));
+                return boost::cobalt::noop{ };
+            });
         return true;
     }
-    return navigateFocus(navigation);
+    return false;
 }
 
 UiTask<void> ChessPreparationScreen::dismiss()
 {
-    if (replacementIncomingId_ >= 0)
+    if (equipmentPopover_->getVisible())
+    {
+        dismissEquipmentPopover();
+    }
+    else if (replacementIncomingId_ >= 0)
+    {
         back();
+    }
     else if (guideStep_ >= 0)
         finishGuide();
-    else if (equipmentPopover_.equipmentId >= 0)
-        dismissEquipmentPopover();
     else if (!confirmation_.armedKey.empty())
     {
         confirmation_.reset();
@@ -2002,65 +1974,37 @@ UiTask<void> ChessPreparationScreen::dismiss()
         back();
 }
 
-void ChessPreparationScreen::dismissEquipmentPopover()
+void ChessPreparationScreen::pinEquipment(int equipmentId)
 {
-    if (equipmentPopover_.pinned)
-    {
-        findControl("equipment-effects")->focus();
-    }
-    dismissedPopoverId_ = equipmentPopover_.equipmentId;
-    equipmentPopover_.dismiss();
-    popoverFrame_ = {};
-    popoverPress_ = PopoverPress::None;
-    previewLeaveSince_.reset();
+    tooltip_.reset();
+    equipmentPopover_->show(equipmentId);
+    popoverShield_->setVisible(true);
+    equipmentPopover_->body->focus();
 }
 
-void ChessPreparationScreen::drawEquipmentPopover()
+void ChessPreparationScreen::dismissEquipmentPopover()
 {
-    const auto* equipment = equipmentInstance(session_.state(), equipmentPopover_.equipmentId);
-    assert(equipment);
-    const auto metadata = chessEquipmentMetadata(session_.content(), equipment->itemId);
-    const auto* wearer = rosterPiece(session_.state(), equipment->assignedChessInstanceId);
-    const auto* recipient = view_ == View::Equipment ? rosterPiece(session_.state(), selection_.instanceId) : wearer;
-    auto rows = panelTextRowsForEquipment(metadata, recipient ? std::optional{recipient->roleId} : std::nullopt);
-    const std::string owner = wearer ? session_.content().role(wearer->roleId)->Name : "行囊";
-    const auto context = recipient && recipient != wearer
-        ? owner + " → " + session_.content().role(recipient->roleId)->Name
-        : wearer ? owner + " · 已裝備" : "未裝備";
-    const int width = 500;
-    const auto layout = layoutProse(rows, width - 48, 17);
-    const int height = std::min(h_ - 144, layout.height + 140);
-    const int x = inspector_.x - width - 8;
-    const int y = std::clamp(inspector_.y + (inspector_.h - height) / 2, 80, h_ - height - 72);
-    popoverFrame_ = {x, y, width, height};
-    popoverClose_ = {x + width - 52, y + 8, 44, 44};
-    fill({x - 4, y + 4, width + 8, height + 4}, {0, 0, 0, 65}, 10);
-    fill(popoverFrame_, {29, 26, 23, 250}, 8);
-    outline(popoverFrame_, {177, 158, 120, 90}, 8);
-    fill({x + 20, y + 20, 3, 28}, chessRewardTierColor(metadata.tier));
-    drawText(metadata.name, 22, x + 36, y + 24, chessRewardTierColor(metadata.tier));
-    drawText(context, 15, x + 36, y + 54, muted);
-    drawIcon(Icon::Close, {popoverClose_.x + 12, popoverClose_.y + 12, 20, 20}, muted);
-    const int bodyY = y + 84;
-    const int bodyHeight = height - 134;
-    popoverScrollMax_ = std::max(0, layout.height - bodyHeight);
-    equipmentPopover_.scrollBy(0, popoverScrollMax_);
-    for (const auto& row : layout.lines)
+    tooltip_.reset();
+    dismissedPopoverId_ = equipmentPopover_->getVisible() ? equipmentPopover_->equipmentId : -1;
+    equipmentPopover_->hide();
+    popoverShield_->setVisible(false);
+    controls_->focus();
+}
+
+UiTask<void> ChessPreparationScreen::clearPreview(UiFlow ui)
+{
+    tooltip_.reset();
+    if (popoverShield_->getVisible())
     {
-        const int rowY = row.y - equipmentPopover_.scroll;
-        // 以完整行顯示，不讓文字越過標題、提示或畫布邊緣。
-        if (rowY >= 0 && rowY + row.fontSize <= bodyHeight)
-            drawText(row.text, row.fontSize, x + 20 + row.indentPixels, bodyY + rowY, panelTextColor(row.tone));
+        co_return;
     }
-    if (popoverScrollMax_ > 0)
+    co_await ui.delay(std::chrono::milliseconds(240));
+    if (popoverShield_->getVisible())
     {
-        const int thumb = std::max(24, bodyHeight * bodyHeight / layout.height);
-        fill({x + width - 14, bodyY, 3, bodyHeight}, {177, 158, 120, 35}, 1);
-        fill({x + width - 14, bodyY + (bodyHeight - thumb) * equipmentPopover_.scroll / popoverScrollMax_, 3, thumb}, gold, 1);
+        co_return;
     }
-    const auto hint = popoverScrollMax_ > 0 ? "滾輪／拖曳／Page Up、Down 捲動 · Esc 關閉"
-        : equipmentPopover_.pinned ? "已固定 · 點外側或按 Esc 關閉" : "點選裝備可固定說明";
-    drawText(hint, 14, x + 20, y + height - 30, muted);
+    equipmentPopover_->hide();
+    dismissedPopoverId_ = -1;
 }
 
 void ChessPreparationScreen::drawActionFeedback()
@@ -2114,10 +2058,13 @@ void ChessPreparationScreen::showTooltip(const Control& control)
 
 UiTask<void> ChessPreparationScreen::previewControl(UiFlow ui, std::string key, std::uint64_t revision)
 {
-    if (revision != layoutRevision_)
+    const bool touch = touchInput_ && !hasKeyboardFocus();
+    if (revision != layoutRevision_ || guideStep_ >= 0 || popoverShield_->getVisible()
+        || (touch && (!press_.canPreview() || press_.previewTarget() != key)))
     {
         co_return;
     }
+    tooltip_.reset();
     if (replacementIncomingId_ >= 0 && replacementTargetId_ < 0 && key.starts_with("piece:"))
     {
         const int id = std::stoi(key.substr(6));
@@ -2128,43 +2075,42 @@ UiTask<void> ChessPreparationScreen::previewControl(UiFlow ui, std::string key, 
         }
         co_return;
     }
-    const bool touch = touchInput_ && !hasKeyboardFocus();
     int equipmentId{ };
     {
         const auto* control = findControl(key);
         assert(control);
         equipmentId = control->equipmentId;
+        if (equipmentId != dismissedPopoverId_)
+        {
+            dismissedPopoverId_ = -1;
+        }
+        if (equipmentId < 0 || equipmentPopover_->equipmentId != equipmentId)
+        {
+            equipmentPopover_->hide();
+        }
         if ((equipmentId >= 0 && equipmentId == dismissedPopoverId_)
             || (equipmentId < 0 && control->tooltip.empty() && control->tooltipRows.empty()))
         {
             co_return;
         }
     }
-    const bool continuing = equipmentId >= 0 && equipmentPopover_.equipmentId == equipmentId && previewOrigin_ == key;
-    if (!continuing)
-    {
-        co_await ui.delay(std::chrono::milliseconds(touch ? 350 : equipmentId >= 0 ? 175 :
-                                                                                     325));
-    }
-    // 重建可能發生在取消送達之前；暫停期間只保留控制項的值識別。
-    if (revision != layoutRevision_ || equipmentPopover_.pinned)
+    if (equipmentId >= 0 && equipmentPopover_->getVisible() && equipmentPopover_->equipmentId == equipmentId)
     {
         co_return;
     }
-    tooltip_.reset();
-    previewLeaveSince_.reset();
-    previewOrigin_ = key;
+    equipmentPopover_->hide();
+    co_await ui.delay(std::chrono::milliseconds(touch ? 350 : equipmentId >= 0 ? 175 :
+                                                                                 325));
+    // 重建可能發生在取消送達之前；暫停期間只保留控制項的值識別。
+    if (revision != layoutRevision_ || popoverShield_->getVisible()
+        || (touch && (!press_.canPreview() || press_.previewTarget() != key)))
+    {
+        co_return;
+    }
     if (equipmentId >= 0)
-    {
-        equipmentPopover_.preview(equipmentId);
-    }
+        equipmentPopover_->show(equipmentId);
     else
-    {
-        equipmentPopover_.dismiss();
-        popoverFrame_ = { };
-        const auto* control = findControl(key);
-        showTooltip(*control);
-    }
+        showTooltip(*findControl(key));
 }
 
 void ChessPreparationScreen::drawTopmostOverlay()
@@ -2177,10 +2123,6 @@ void ChessPreparationScreen::drawTopmostOverlay()
     if (guideStep_ >= 0)
     {
         return;
-    }
-    if (equipmentPopover_.equipmentId >= 0)
-    {
-        drawEquipmentPopover();
     }
     if (!tooltip_)
     {

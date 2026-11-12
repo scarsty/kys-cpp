@@ -144,7 +144,7 @@ void UiSession::inputTransition()
 
 void UiSession::attach(UiPresentation& presentation)
 {
-    assert(!Widget::input_dispatch_depth_);
+    assert(!Widget::input_dispatch_);
     assert(!presentation.view_.parent());
     presentation.view_.visible_ = true;
     presentations_.push_back(&presentation);
@@ -156,7 +156,7 @@ void UiSession::attach(UiPresentation& presentation)
 
 void UiSession::detach(UiPresentation& presentation)
 {
-    assert(!Widget::input_dispatch_depth_);
+    assert(!Widget::input_dispatch_);
     Widget::cancelPointerCaptureForSubtree(&presentation.view_);
     const auto found = std::ranges::find(presentations_, &presentation);
     assert(found != presentations_.end());
@@ -172,9 +172,9 @@ void UiSession::renderFrame()
 {
     if (auto* input = interactiveView())
     {
-        const auto revision = input->interactionRevision();
+        const auto revision = input->controlLayoutRevision();
         input->repeatNavigation();
-        if (input->interactionRevision() != revision)
+        if (input->controlLayoutRevision() != revision)
         {
             Widget::cancelPointerCapture();
         }
@@ -269,15 +269,14 @@ void UiSession::dispatchInput()
 {
     auto* owner = inputOwner();
     const auto* current = inputPresentation();
-    const auto scope = owner ? owner->action_scope_ : nullptr;
     const bool interactive = interactiveView() != nullptr;
-    const auto revision = owner ? owner->interactionRevision() : std::pair<std::uint64_t, std::uint64_t>{ };
+    const auto revision = owner ? owner->controlLayoutRevision() : 0;
     {
-        Widget::InputDispatch dispatch(scope);
+        Widget::InputDispatch dispatch;
         driver_.dispatchInput(owner, interactive, current ? current->inputCutoff_ : 0);
     }
     updateTextInput();
-    if (owner && owner->interactionRevision() != revision)
+    if (owner && owner->controlLayoutRevision() != revision)
     {
         Widget::cancelPointerCapture();
     }

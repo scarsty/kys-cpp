@@ -73,9 +73,6 @@
     <ClCompile Include="InputBox.cpp">
       <Filter>ui</Filter>
     </ClCompile>
-    <ClCompile Include="SuperMenuText.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
     <ClCompile Include="Console.cpp">
       <Filter>ui</Filter>
     </ClCompile>
@@ -269,9 +266,6 @@
       <Filter>application</Filter>
     </ClInclude>
     <ClInclude Include="InputBox.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="SuperMenuText.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="Console.h">

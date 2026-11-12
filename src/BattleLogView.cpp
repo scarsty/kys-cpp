@@ -65,36 +65,40 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     {
         auto button = actions_->addChild<UiRegion>();
         button->setFrame(controls[index]);
-        onClick(*button, ui::co_invoke([this, index](UiFlow) -> UiTask<void>
-                             {
-                                 co_await activateControl(index);
-                                 co_return;
-                             }));
-        buttons_.push_back(std::move(button));
+        onClick(*button, [this, index](UiFlow)
+            {
+                return activateControl(index);
+            });
     }
     actions_->focusChild(6);
     popupShield_ = addChild<UiRegion>();
     popupShield_->setSize(1280, 720);
     popupList_ = popupShield_->addChild<UiChoiceList>();
-    onClick(*popupShield_, ui::co_invoke([this](UiFlow) -> UiTask<void>
-                               {
-                                   closeFilter();
-                                   co_return;
-                               }));
-    onClick(*popupList_, ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        selectFilter(popupList_->selected());
-        co_return;
-    }));
-    popupShield_->setVisible(false);
-    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        if (popup_ >= 0)
+    onClick(*popupShield_, [this](UiFlow) -> UiTask<void>
         {
             closeFilter();
-        }
-        else
-            co_await complete(0);
-        co_return;
-    }));
+            return boost::cobalt::noop{ };
+        });
+    onClick(*popupList_, [this](UiFlow) -> UiTask<void>
+        {
+            selectFilter(popupList_->selected());
+            return boost::cobalt::noop{ };
+        });
+    popupShield_->setVisible(false);
+    auto dismissAction = ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            if (popup_ >= 0)
+            {
+                closeFilter();
+            }
+            else
+            {
+                co_await complete(0);
+            }
+            co_return;
+        });
+    onDismiss(dismissAction);
+    onContextMenu(std::move(dismissAction));
     rebuildEntries();
 }
 
@@ -148,10 +152,11 @@ void BattleLogView::rebuildEntries()
         width = std::max(width, Font::getTextDrawSize(entry.plainText()) * 9 + 32);
     }
     body_->layout(viewport, {float(width), float(visible_.size() * rowHeight + 16)});
-    for (int index = 0; index < buttons_.size(); ++index)
+    for (int index = 0; index < actions_->getChildCount(); ++index)
     {
-        buttons_[index]->setVisible(model_.live || (index != 4 && index != 5));
-        buttons_[index]->setEnabled(!(index == 5 && model_.finished));
+        auto& button = *actions_->getChild(index);
+        button.setVisible(model_.live || (index != 4 && index != 5));
+        button.setEnabled(!(index == 5 && model_.finished));
     }
 }
 
@@ -275,7 +280,7 @@ void BattleLogView::draw()
         {
             continue;
         }
-        auto state = buttons_[index]->interaction();
+        auto state = static_cast<UiRegion&>(*actions_->getChild(index)).interaction();
         state.selected = index == 4 && followingLatest();
         if (popup_ >= 0)
             state.focused = false;
