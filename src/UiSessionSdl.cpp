@@ -10,10 +10,6 @@ UiSession::UiSession() : UiSession(Driver{
                                        {
                                            Widget::present();
                                        },
-                                       .pumpEvents = []
-                                       {
-                                           PointerInput::instance().pumpSdlEvents();
-                                       },
                                        .resetPrimaryPointer = []
                                        {
                                        },
@@ -119,9 +115,18 @@ bool UiSession::handleGlobalEvent(EngineEvent event)
     }
 }
 
-void UiSession::run(UiTask<void> application)
+void UiSession::enqueueEvent(const SDL_Event& event)
 {
-    run(std::move(application), serveSystemRequests());
+    // SDL 的生命週期事件也可能來自其他執行緒；複製資料後交回唯一的 UI 執行器。
+    boost::asio::post(loop_.executor(), [queued = QueuedSdlEvent(event)]() mutable
+        {
+            PointerInput::instance().enqueue(std::move(queued));
+        });
+}
+
+void UiSession::start(UiTask<void> application)
+{
+    start(std::move(application), serveSystemRequests());
 }
 
 UiTask<void> UiSession::serveSystemRequests()

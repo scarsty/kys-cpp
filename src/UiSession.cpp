@@ -12,26 +12,47 @@ UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration interval
         {
             renderFrame();
         },
-        [this]
-        {
-            dispatchInput();
-        },
         interval)
 {
 }
 
-void UiSession::run(UiTask<void> application, UiTask<void> system)
+void UiSession::start(UiTask<void> application, UiTask<void> system)
 {
-    loop_.run(supervise(std::move(application), std::move(system)));
+    loop_.start(supervise(std::move(application), std::move(system)));
 }
 
 UiTask<void> UiSession::supervise(UiTask<void> application, UiTask<void> system)
 {
-    co_await boost::cobalt::left_race(shutdownRequested_.wait(), std::move(system), std::move(application));
+    co_await boost::cobalt::left_race(shutdownRequested_.wait(), std::move(system), std::move(application), serveInput());
+}
+
+UiTask<void> UiSession::serveInput()
+{
+    for (;;)
+    {
+        do
+        {
+            dispatchInput();
+            // 每筆事件的走訪結束後，讓動作先恢復，再分派下一筆。
+            co_await boost::asio::post(boost::cobalt::use_op);
+        } while (driver_.inputPending());
+        co_await loop_.nextFrame();
+    }
+}
+
+void UiSession::stop()
+{
+    // 啟動流程先取得等待者，再處理 SDL 在第一個 tick 前送來的結束通知。
+    boost::asio::post(loop_.executor(), [this]
+        {
+            requestShutdown();
+        });
+    loop_.finish();
 }
 
 UiSession::~UiSession()
 {
+    stop();
     assert(presentations_.empty());
 }
 
@@ -160,10 +181,10 @@ void UiSession::renderFrame()
             if (screen->priority_ == priority)
             {
                 const auto previous = std::ranges::find_if(drawing,
-                                                           [screen](const auto* other)
-                                                           {
-                                                               return &other->view_ == &screen->view_;
-                                                           });
+                    [screen](const auto* other)
+                    {
+                        return &other->view_ == &screen->view_;
+                    });
                 if (previous != drawing.end())
                 {
                     drawing.erase(previous);
@@ -228,7 +249,6 @@ UiTask<void> UiPresentation::presented()
 
 void UiSession::dispatchInput()
 {
-    driver_.pumpEvents();
     auto* owner = inputOwner();
     UiPresentation* current{ };
     for (auto* presentation : presentations_)

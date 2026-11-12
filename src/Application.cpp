@@ -13,15 +13,17 @@
 #include "UIKeyConfig.h"
 #include "UiLoop.h"
 
-Application::Application()
+namespace
 {
-}
-
-Application::~Application()
+UiTask<void> runTitle(UiSession& session)
 {
+    TitleScene title;
+    UiFlow ui(session);
+    co_await title.run(ui);
 }
+}    //namespace
 
-int Application::run()
+void Application::start()
 {
     config();
 
@@ -29,42 +31,12 @@ int Application::run()
     engine->setUISize(1280, 720);
     engine->init(nullptr, 0, 0, renderer_);
     engine->setWindowTitle(title_);
-    engine->addEventWatch([](void*, EngineEvent* e) -> bool
-        {
-            if (e->type == EVENT_QUIT)
-            {
-                return true;
-            }
-            if (e->type == EVENT_DID_ENTER_BACKGROUND)
-            {
-                EngineEvent queued = *e;
-                SDL_PeepEvents(&queued, 1, SDL_ADDEVENT, 0, 0);
-                return false;
-            }
-            if (e->type == EVENT_DID_ENTER_FOREGROUND)
-            {
-                EngineEvent queued = *e;
-                SDL_PeepEvents(&queued, 1, SDL_ADDEVENT, 0, 0);
-                return false;
-            }
-            if (e->type == EVENT_TERMINATING)
-            {
-                Audio::getInstance()->pauseMusic();
-                return false;
-            }
-            return true;
-        },
-        nullptr);
+    SDL_SetRenderVSync(engine->getRenderer(), 1);
 
-    //引擎初始化之后才能创建纹理
+    // 引擎初始化之後才能建立紋理。
     engine->createAssistTexture("scene", 1280, 720);
 
-    TitleScene s;    // 开始界面
-    UiSession session;
-    UiFlow ui(session);
-    session.run(s.run(ui));
-
-    return 0;
+    session_.start(runTitle(session_));
 }
 
 void Application::config()

@@ -267,15 +267,6 @@ bool PointerInput::isApplicationContextMenuEvent(const SDL_Event& event) const
         && event.type == applicationContextMenuEventType_;
 }
 
-void PointerInput::pumpSdlEvents()
-{
-    SDL_Event event;
-    while (SDL_PollEvent(&event))
-    {
-        pending_.emplace_back(event);
-    }
-}
-
 void PointerInput::discardPendingUserInput()
 {
     std::erase_if(pending_, [this](const QueuedSdlEvent& queued) {

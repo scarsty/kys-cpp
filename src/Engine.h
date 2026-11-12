@@ -516,9 +516,6 @@ public:
         }
     }
 
-    int pollEvent(EngineEvent& e) const;
-
-    static int pollEvent() { return SDL_PollEvent(nullptr); }
 
     static int pushEvent(EngineEvent& e) { return SDL_PushEvent(&e); }
 

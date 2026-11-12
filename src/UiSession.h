@@ -129,7 +129,6 @@ public:
     struct Driver
     {
         std::function<void()> present;
-        std::function<void()> pumpEvents;
         std::function<void()> resetPrimaryPointer;
         std::function<void()> toggleFullscreen;
         std::function<void()> drawScrim;
@@ -155,9 +154,14 @@ public:
     UiSession(const UiSession&) = delete;
     UiSession& operator=(const UiSession&) = delete;
 
-    void run(UiTask<void> application);
+    void start(UiTask<void> application);
     // 僅限應用程式入口；流程結束或收到關閉通知後，取消並等待其餘工作。
-    void run(UiTask<void> application, UiTask<void> system);
+    void start(UiTask<void> application, UiTask<void> system);
+
+    bool iterate() { return loop_.iterate(); }
+
+    void stop();
+    void enqueueEvent(const SDL_Event& event);
 
     void requestShutdown();
 
@@ -215,6 +219,7 @@ private:
     std::optional<QueuedSdlEvent> pollInput(Widget* view, bool interactive, std::uint64_t cutoff);
     bool handleGlobalEvent(SDL_Event event);
     void dispatchInput();
+    UiTask<void> serveInput();
     UiTask<void> serveSystemRequests();
     UiTask<int> showSystemExit(UiFlow& ui, bool inGame);
     void inputTransition();

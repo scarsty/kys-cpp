@@ -1532,12 +1532,6 @@ void Engine::putAudioStreamCallback(void* userdata, SDL_AudioStream* stream, int
     }
 }
 
-int Engine::pollEvent(EngineEvent& e) const
-{
-    int r = SDL_PollEvent(&e);
-    return r;
-}
-
 bool Engine::checkKeyPress(Keycode key)
 {
     int num = 0;

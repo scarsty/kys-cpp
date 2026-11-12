@@ -1,10 +1,11 @@
-#include "UiLoop.h"
-#include "UiFlow.h"
-#include "UiLua.h"
 #include "Script.h"
+#include "UiFlow.h"
+#include "UiLoop.h"
+#include "UiLua.h"
+#include "UiTestDriver.h"
 
-#include <boost/system/system_error.hpp>
 #include <boost/cobalt/race.hpp>
+#include <boost/system/system_error.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 #include <thread>
@@ -14,17 +15,12 @@ using namespace std::chrono_literals;
 TEST_CASE("UI tasks compose on the main executor while frames continue", "[ui][coroutine]")
 {
     int frames{ };
-    int polls{ };
     const auto thread = std::this_thread::get_id();
     UiLoop loop([&]
-                {
-                    ++frames;
-                },
-                [&]
-                {
-                    ++polls;
-                },
-                1ms);
+        {
+            ++frames;
+        },
+        1ms);
     std::vector<int> sequence;
     auto child = [&]() -> UiTask<int>
     {
@@ -45,19 +41,19 @@ TEST_CASE("UI tasks compose on the main executor while frames continue", "[ui][c
         CHECK(std::this_thread::get_id() == thread);
         CHECK(value == 42);
     };
-    loop.run(flow());
+    runUi(loop, flow());
     CHECK(sequence == std::vector<int>{ 1, 2, 3 });
-    CHECK(polls >= frames);
+    CHECK(frames > 0);
 }
 
 TEST_CASE("UI frame waits resume on distinct frames", "[ui][coroutine]")
 {
     int frames{ };
     UiLoop loop([&]
-                {
-                    ++frames;
-                },
-                { }, 1ms);
+        {
+            ++frames;
+        },
+        1ms);
     auto flow = [&]() -> UiTask<void>
     {
         for (int i = 0; i < 5; ++i)
@@ -67,7 +63,7 @@ TEST_CASE("UI frame waits resume on distinct frames", "[ui][coroutine]")
             CHECK(frames > before);
         }
     };
-    loop.run(flow());
+    runUi(loop, flow());
     CHECK(frames == 5);
 }
 
@@ -92,7 +88,7 @@ TEST_CASE("UI cancellation unwinds suspended child scopes", "[ui][coroutine]")
                 stop.offer(true);
             }
         },
-        { }, 1ms);
+        1ms);
     auto child = [&]() -> UiTask<void>
     {
         UiScopeExit cleanup([&]
@@ -116,7 +112,7 @@ TEST_CASE("UI cancellation unwinds suspended child scopes", "[ui][coroutine]")
     {
         co_await boost::cobalt::left_race(stop.wait(), child());
     };
-    loop.run(flow());
+    runUi(loop, flow());
     CHECK(destroyed);
     CHECK_FALSE(completed);
     bool reused{ };
@@ -125,8 +121,40 @@ TEST_CASE("UI cancellation unwinds suspended child scopes", "[ui][coroutine]")
         reused = true;
         co_return;
     };
-    loop.run(reuse());
+    runUi(loop, reuse());
     CHECK(reused);
+}
+
+TEST_CASE("Display ticks do not accelerate coroutine animation frames", "[ui][coroutine]")
+{
+    int frames{ }, steps{ };
+    UiInput<bool> stop;
+    UiLoop loop([&]
+        {
+            ++frames;
+        },
+        1h);
+    auto animation = [&]() -> UiTask<void>
+    {
+        for (;;)
+        {
+            co_await loop.nextFrame();
+            ++steps;
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        co_await boost::cobalt::left_race(stop.wait(), animation());
+    };
+    loop.start(application());
+    for (int tick = 0; tick < 10; ++tick)
+    {
+        CHECK(loop.iterate());
+    }
+    CHECK(frames == 10);
+    CHECK(steps == 1);
+    stop.offer(true);
+    loop.finish();
 }
 
 TEST_CASE("UI task exceptions propagate to the caller", "[ui][coroutine]")
@@ -134,7 +162,7 @@ TEST_CASE("UI task exceptions propagate to the caller", "[ui][coroutine]")
     UiLoop loop([]
         {
         },
-        { }, 1ms);
+        1ms);
     auto immediate = []() -> UiTask<void>
     {
         co_return;
@@ -144,8 +172,8 @@ TEST_CASE("UI task exceptions propagate to the caller", "[ui][coroutine]")
         co_await loop.nextFrame();
         throw std::runtime_error("task failed");
     };
-    CHECK_THROWS_WITH(loop.run(flow()), "task failed");
-    loop.run(immediate());
+    CHECK_THROWS_WITH(runUi(loop, flow()), "task failed");
+    runUi(loop, immediate());
 }
 
 TEST_CASE("Cobalt propagates frame failures and cancels the application", "[ui][coroutine]")
@@ -163,7 +191,7 @@ TEST_CASE("Cobalt propagates frame failures and cancels the application", "[ui][
             });
         co_await loop.nextFrame();
     };
-    CHECK_THROWS_WITH(loop.run(flow()), "frame failed");
+    CHECK_THROWS_WITH(runUi(loop, flow()), "frame failed");
     CHECK(destroyed);
 }
 
@@ -204,15 +232,15 @@ TEST_CASE("Lua resumes UI operations with their results and supports nested scri
     UiFlow ui(session);
     auto* lua = luaL_newstate();
     UiScopeExit close([&]
-                      {
-                          lua_close(lua);
-                      });
+        {
+            lua_close(lua);
+        });
     lua_register(lua, "wait", luaWait);
     lua_register(lua, "nested", luaNested);
     UiLoop loop([]
-                {
-                },
-                { }, 1ms);
+        {
+        },
+        1ms);
     auto application = [&]() -> UiTask<void>
     {
         CHECK(co_await UiLua::run(ui, lua, "first = wait(4); nested(); result = first + wait(inner)") == LUA_OK);
@@ -229,7 +257,7 @@ TEST_CASE("Lua resumes UI operations with their results and supports nested scri
         CHECK(co_await UiLua::run(ui, lua, "result = wait(6)") == LUA_OK);
         CHECK(lua_gettop(lua) == 0);
     };
-    loop.run(application());
+    runUi(loop, application());
 }
 
 TEST_CASE("Lua instruction bindings await void and boolean results", "[ui][coroutine][lua]")
@@ -237,28 +265,32 @@ TEST_CASE("Lua instruction bindings await void and boolean results", "[ui][corou
     struct Instructions
     {
         int value{ };
+
         UiTask<void> add(int amount)
         {
             co_await UiLoop::current().nextFrame();
             value += amount;
         }
+
         UiTask<bool> ask(int expected)
         {
             co_await UiLoop::current().nextFrame();
             co_return value == expected;
         }
+
         bool check(int expected)
         {
             return value == expected;
         }
     } instructions;
+
     UiSession session(UiSession::Driver{ });
     UiFlow ui(session);
     auto* lua = luaL_newstate();
     UiScopeExit close([&]
-                      {
-                          lua_close(lua);
-                      });
+        {
+            lua_close(lua);
+        });
     auto bind = [&](const char* name, lua_CFunction function)
     {
         lua_pushlightuserdata(lua, &instructions);
@@ -266,30 +298,32 @@ TEST_CASE("Lua instruction bindings await void and boolean results", "[ui][corou
         lua_setglobal(lua, name);
     };
     bind("add", [](lua_State* thread)
-         {
-             auto* target = static_cast<Instructions*>(lua_touserdata(thread, lua_upvalueindex(1)));
-             std::array<int, 1> args{ static_cast<int>(lua_tointeger(thread, 1)) };
-             return Script::runner(&Instructions::add, target, args, thread);
-         });
+        {
+            auto* target = static_cast<Instructions*>(lua_touserdata(thread, lua_upvalueindex(1)));
+            std::array<int, 1> args{ static_cast<int>(lua_tointeger(thread, 1)) };
+            return Script::runner(&Instructions::add, target, args, thread);
+        });
     bind("ask", [](lua_State* thread)
-         {
-             auto* target = static_cast<Instructions*>(lua_touserdata(thread, lua_upvalueindex(1)));
-             std::array<int, 1> args{ static_cast<int>(lua_tointeger(thread, 1)) };
-             return Script::runner(&Instructions::ask, target, args, thread);
-         });
+        {
+            auto* target = static_cast<Instructions*>(lua_touserdata(thread, lua_upvalueindex(1)));
+            std::array<int, 1> args{ static_cast<int>(lua_tointeger(thread, 1)) };
+            return Script::runner(&Instructions::ask, target, args, thread);
+        });
     bind("check", [](lua_State* thread)
-         {
-             auto* target = static_cast<Instructions*>(lua_touserdata(thread, lua_upvalueindex(1)));
-             std::array<int, 1> args{ static_cast<int>(lua_tointeger(thread, 1)) };
-             return Script::runner(&Instructions::check, target, args, thread);
-         });
+        {
+            auto* target = static_cast<Instructions*>(lua_touserdata(thread, lua_upvalueindex(1)));
+            std::array<int, 1> args{ static_cast<int>(lua_tointeger(thread, 1)) };
+            return Script::runner(&Instructions::check, target, args, thread);
+        });
     UiLoop loop([]
-                {
-                },
-                { }, 1ms);
+        {
+        },
+        1ms);
     auto application = [&]() -> UiTask<void>
-    { CHECK(co_await UiLua::run(ui, lua, "add(5); result = ask(5) and not ask(7) and check(5)") == LUA_OK); };
-    loop.run(application());
+    {
+        CHECK(co_await UiLua::run(ui, lua, "add(5); result = ask(5) and not ask(7) and check(5)") == LUA_OK);
+    };
+    runUi(loop, application());
     CHECK(instructions.value == 5);
     lua_getglobal(lua, "result");
     CHECK(lua_toboolean(lua, -1));
@@ -311,7 +345,7 @@ TEST_CASE("Cancelling Lua waiting on UI releases its suspended scope", "[ui][cor
         {
             stop.offer(true);
         },
-        { }, 1ms);
+        1ms);
     auto application = [&]() -> UiTask<void>
     {
         co_await UiLua::run(ui, lua,
@@ -322,7 +356,7 @@ TEST_CASE("Cancelling Lua waiting on UI releases its suspended scope", "[ui][cor
     {
         co_await boost::cobalt::left_race(stop.wait(), application());
     };
-    loop.run(flow());
+    runUi(loop, flow());
     lua_getglobal(lua, "completed");
     CHECK(lua_isnil(lua, -1));
     lua_pop(lua, 1);

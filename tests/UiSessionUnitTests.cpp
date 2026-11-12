@@ -4,6 +4,7 @@
 #include "UiGestures.h"
 #include "UiScreen.h"
 #include "UiScrollState.h"
+#include "UiTestDriver.h"
 #include "Widget.h"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -197,9 +198,6 @@ struct MemoryUi
                 }
                 onPresent();
             },
-            .pumpEvents = []
-            {
-            },
             .resetPrimaryPointer = []
             {
             },
@@ -372,7 +370,7 @@ TEST_CASE("Screen presentation hides covered controls but keeps their scene back
         auto world = ui.open(scene);
         CHECK(co_await ui.run(dialog) == 7);
     };
-    session.run(flow(), waitForShutdown(ui));
+    runUi(session, flow(), waitForShutdown(ui));
     CHECK(scene.backgrounds == memory.frames);
     CHECK(scene.foregrounds == 0);
 }
@@ -399,7 +397,7 @@ TEST_CASE("Scoped presentations restore focus while visuals without input stay v
         CHECK(session.ownsInput(parent));
         CHECK(parent.resets >= 2);
     };
-    session.run(flow(), waitForShutdown(ui));
+    runUi(session, flow(), waitForShutdown(ui));
     CHECK(session.inputOwner() == nullptr);
     CHECK(memory.dismissals == 2);
     CHECK(std::ranges::count(memory.drawn, "parent") == memory.frames);
@@ -434,7 +432,7 @@ TEST_CASE("Typed output delivery is posted and busy presentations discard additi
         CHECK(co_await ui.run(view) == 2);
         ++received;
     };
-    session.run(flow(), waitForShutdown(ui));
+    runUi(session, flow(), waitForShutdown(ui));
     CHECK(received == 2);
     CHECK(view.answer(99) == false);
 }
@@ -456,7 +454,7 @@ TEST_CASE("Shutdown cancels queued screen completion before invocation", "[ui][c
         co_await ui.choose(view);
         resumed = true;
     };
-    session.run(flow(), waitForShutdown(ui));
+    runUi(session, flow(), waitForShutdown(ui));
     CHECK_FALSE(resumed);
     CHECK(session.inputOwner() == nullptr);
     CHECK(view.answer(7) == false);
@@ -532,7 +530,7 @@ TEST_CASE("System dialogs and decorations retain priority over later content", "
         }
         CHECK(co_await ui.choose(late) == 8);
     };
-    session.run(flow(), system());
+    runUi(session, flow(), system());
     CHECK(childCoveredLate);
     CHECK(promptCoveredLate);
     CHECK(memory.dismissals == 4);
@@ -630,11 +628,11 @@ TEST_CASE("Session joins both workflows before returning or propagating failure"
     };
     if (expectedError.empty())
     {
-        session.run(application(), system());
+        runUi(session, application(), system());
     }
     else
     {
-        CHECK_THROWS_WITH(session.run(application(), system()), expectedError);
+        CHECK_THROWS_WITH(runUi(session, application(), system()), expectedError);
     }
     CHECK(applicationDestroyed);
     CHECK(systemDestroyed);
@@ -700,7 +698,7 @@ TEST_CASE("Screen lifetime work continues beneath a modal and waits for its dism
     {
         CHECK(co_await ui.run(parent, playback()) == 7);
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
     CHECK(steps == 8);
     CHECK(pauses == 2);
 }
@@ -742,7 +740,7 @@ TEST_CASE("Finite lifetime work leaves the screen open and preserves slider capt
     {
         CHECK(co_await ui.run(screen, work()) == 90);
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
     CHECK(stage == 4);
 }
 
@@ -773,7 +771,7 @@ TEST_CASE("Lifetime failures propagate and join action cleanup before detaching"
         CHECK(cleaned);
         CHECK_FALSE(ui.ownsInput(screen));
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("Cancellation skips an accepted action factory before it starts", "[ui][coroutine][actions]")
@@ -801,7 +799,7 @@ TEST_CASE("Cancellation skips an accepted action factory before it starts", "[ui
     {
         co_await boost::cobalt::left_race(finish(), ui.run(screen));
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
     CHECK(invoked == 0);
 }
 
@@ -935,7 +933,7 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
         CHECK(co_await ui.run(view) == 9);
         CHECK(starts == 1);
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("A nested dialog accepts input while its parent action stays busy", "[ui][coroutine][actions]")
@@ -973,7 +971,7 @@ TEST_CASE("A nested dialog accepts input while its parent action stays busy", "[
         CHECK(co_await ui.run(parent) == 7);
         CHECK(afterDialog);
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
     CHECK(parentInputs == 1);
 }
 
@@ -1009,7 +1007,7 @@ TEST_CASE("Closing joins screen work before detaching the view", "[ui][coroutine
         CHECK(cleaned);
         CHECK_FALSE(ui.ownsInput(view));
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("Screen actions can destroy their originating control and then suspend", "[ui][coroutine][actions]")
@@ -1056,7 +1054,7 @@ TEST_CASE("Screen actions can destroy their originating control and then suspend
     {
         CHECK(co_await ui.run(root) == 11);
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("Posted input detaches before delivery and cancellation preserves completed operations", "[ui][coroutine][cancellation]")
@@ -1118,7 +1116,7 @@ TEST_CASE("Action failure propagates after detaching the screen", "[ui][coroutin
         CHECK_THROWS_WITH(co_await ui.run(view), "action failed");
         CHECK_FALSE(ui.ownsInput(view));
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "[ui][coroutine][actions]")
@@ -1168,7 +1166,7 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
         CHECK(entered == 2);
         CHECK(exited == 2);
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "[ui][coroutine][actions]")
@@ -1240,7 +1238,7 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
         CHECK(shown == 3);
         CHECK(released == 3);
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("Shutdown unwinds an action before detaching its screen", "[ui][coroutine][actions]")
@@ -1281,7 +1279,7 @@ TEST_CASE("Shutdown unwinds an action before detaching its screen", "[ui][corout
         CHECK(cleaned);
         CHECK_FALSE(ui.ownsInput(view));
     };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("An action can complete its screen while a passive overlay covers it", "[ui][coroutine][actions]")
@@ -1299,6 +1297,67 @@ TEST_CASE("An action can complete its screen while a passive overlay covers it",
             co_await root.complete(4);
         }));
     auto application = [&]() -> UiTask<void> { CHECK(co_await ui.run(root) == 4); };
-    session.run(application(), waitForShutdown(ui));
+    runUi(session, application(), waitForShutdown(ui));
     CHECK(session.inputOwner() == nullptr);
+}
+
+TEST_CASE("SDL termination before the first tick unwinds deferred UI work", "[ui][coroutine][lifetime]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    int started{ }, destroyed{ };
+    auto application = [&]() -> UiTask<void>
+    {
+        ++started;
+        UiScopeExit cleanup([&]
+            {
+                ++destroyed;
+            });
+        co_await UiLoop::current().delay(1h);
+    };
+    session.start(application(), application());
+    CHECK(started == 0);
+    session.stop();
+    CHECK(started == 2);
+    CHECK(destroyed == 2);
+    CHECK(memory.frames == 0);
+}
+
+TEST_CASE("SDL input batches let posted actions run between events", "[ui][coroutine][input]")
+{
+    MemoryUi memory;
+    auto driver = memory.driver();
+    int pending = 2;
+    bool actionCompleted{ };
+    driver.inputPending = [&]
+    {
+        return pending != 0;
+    };
+    driver.dispatchInput = [&](Widget*, bool, std::uint64_t) -> std::optional<QueuedSdlEvent>
+    {
+        if (pending == 2)
+        {
+            boost::asio::post(UiLoop::current().executor(), [&]
+                {
+                    actionCompleted = true;
+                });
+        }
+        else if (pending == 1)
+        {
+            CHECK(actionCompleted);
+            CHECK(memory.frames == 0);
+        }
+        if (pending)
+        {
+            --pending;
+        }
+        return { };
+    };
+    UiSession session(std::move(driver), 1ms);
+    auto application = [&]() -> UiTask<void>
+    {
+        co_await UiLoop::current().nextFrame();
+    };
+    runUi(session, application(), application());
+    CHECK(pending == 0);
 }

@@ -148,9 +148,9 @@ TEST_CASE("PointerInput preserves pointer and legacy queue order", "[pointer_inp
     SDL_Event up = {};
     up.type = SDL_EVENT_FINGER_UP;
 
-    input.enqueueForTest(down);
-    input.enqueueForTest(key);
-    input.enqueueForTest(up);
+    input.enqueue(QueuedSdlEvent(down));
+    input.enqueue(QueuedSdlEvent(key));
+    input.enqueue(QueuedSdlEvent(up));
 
     REQUIRE(input.pendingCount() == 3);
     CHECK(input.frontIsPointer());
@@ -170,13 +170,13 @@ TEST_CASE("PointerInput owns SDL temporary event payloads", "[pointer_input][eve
         SDL_Event textInput = {};
         textInput.type = SDL_EVENT_TEXT_INPUT;
         textInput.text.text = inputText;
-        input.enqueueForTest(textInput);
+        input.enqueue(QueuedSdlEvent(textInput));
 
         char editingText[] = "候選";
         SDL_Event textEditing = {};
         textEditing.type = SDL_EVENT_TEXT_EDITING;
         textEditing.edit.text = editingText;
-        input.enqueueForTest(textEditing);
+        input.enqueue(QueuedSdlEvent(textEditing));
 
         inputText[0] = 'X';
         editingText[0] = 'X';
@@ -197,7 +197,7 @@ TEST_CASE("PointerInput owns SDL temporary event payloads", "[pointer_input][eve
         event.type = SDL_EVENT_TEXT_EDITING_CANDIDATES;
         event.edit_candidates.candidates = candidates;
         event.edit_candidates.num_candidates = 2;
-        input.enqueueForTest(event);
+        input.enqueue(QueuedSdlEvent(event));
 
         first[0] = 'X';
         second[0] = 'X';
@@ -217,7 +217,7 @@ TEST_CASE("PointerInput owns SDL temporary event payloads", "[pointer_input][eve
         drop.type = SDL_EVENT_DROP_FILE;
         drop.drop.source = source;
         drop.drop.data = path;
-        input.enqueueForTest(drop);
+        input.enqueue(QueuedSdlEvent(drop));
 
         char firstMime[] = "text/plain";
         char secondMime[] = "text/html";
@@ -226,7 +226,7 @@ TEST_CASE("PointerInput owns SDL temporary event payloads", "[pointer_input][eve
         clipboard.type = SDL_EVENT_CLIPBOARD_UPDATE;
         clipboard.clipboard.mime_types = mimeTypes;
         clipboard.clipboard.num_mime_types = 2;
-        input.enqueueForTest(clipboard);
+        input.enqueue(QueuedSdlEvent(clipboard));
 
         source[0] = 'X';
         path[0] = 'X';
@@ -307,19 +307,19 @@ TEST_CASE("Queued pointer keeps old geometry until its following resize is consu
 
     SDL_Event unrelated = {};
     unrelated.type = SDL_EVENT_USER;
-    input.enqueueForTest(unrelated);
+    input.enqueue(QueuedSdlEvent(unrelated));
 
     SDL_Event pointer = {};
     pointer.type = SDL_EVENT_MOUSE_MOTION;
     pointer.motion.x = 640.0f;
     pointer.motion.y = 360.0f;
-    input.enqueueForTest(pointer);
+    input.enqueue(QueuedSdlEvent(pointer));
 
     SDL_Event resize = {};
     resize.type = SDL_EVENT_WINDOW_RESIZED;
     resize.window.data1 = 1920;
     resize.window.data2 = 1080;
-    input.enqueueForTest(resize);
+    input.enqueue(QueuedSdlEvent(resize));
 
     CHECK(input.popPending().event().type == SDL_EVENT_USER);
     const auto pointerEvent = input.popPending();
@@ -639,7 +639,7 @@ TEST_CASE("Loading discards queued user actions but preserves window events", "[
     {
         SDL_Event event{};
         event.type = type;
-        input.enqueueForTest(event);
+        input.enqueue(QueuedSdlEvent(event));
     }
     input.discardPendingUserInput();
     REQUIRE(input.pendingCount() == 2);
@@ -657,7 +657,7 @@ TEST_CASE("A touch held during loading must end before a fresh gesture can activ
     event.tfinger.fingerID = 2;
     event.tfinger.x = 0.5f;
     event.tfinger.y = 0.5f;
-    input.enqueueForTest(event);
+    input.enqueue(QueuedSdlEvent(event));
     input.discardPendingUserInput();
     CHECK(input.empty());
     event.type = SDL_EVENT_FINGER_MOTION;

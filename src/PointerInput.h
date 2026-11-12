@@ -286,10 +286,9 @@ public:
 
     void commitPresentGeometry(PresentGeometrySnapshot geometry) { geometry_ = geometry; }
 
-    void pumpSdlEvents();
     void discardPendingUserInput();
 
-    void enqueueForTest(const SDL_Event& event) { pending_.emplace_back(event); }
+    void enqueue(QueuedSdlEvent event) { pending_.push_back(std::move(event)); }
 
     std::size_t pendingCount() const { return pending_.size(); }
 
