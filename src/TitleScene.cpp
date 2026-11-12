@@ -553,7 +553,8 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
             difficulty = static_cast<KysChess::Difficulty>(diff);
             std::shared_ptr<const KysChess::ChessGameContent> content;
             {
-                auto loading = co_await ScenePreloader::showLoading(ui, "正在載入棋手天賦…");
+                ScenePreloader::Loading loading(ui, "正在載入棋手天賦…");
+                co_await loading.presented();
                 content = KysChess::ChessApplicationSessionHost::instance().contentFor(difficulty);
                 for (const auto id : content->balance().availableTalents)
                 {
@@ -594,7 +595,8 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
         Engine::getInstance()->gameControllerRumble(50, 50, 500);
         bool prepared{ };
         {
-            auto loading = co_await ScenePreloader::showLoading(ui, "正在建立棋局與載入場景…");
+            ScenePreloader::Loading loading(ui, "正在建立棋局與載入場景…");
+            co_await loading.presented();
             prepared = Save::getInstance()->prepareChessMode();
             if (prepared)
             {

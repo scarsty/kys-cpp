@@ -104,7 +104,8 @@ UiTask<bool> UISave::load(UiFlow& ui, int r)
     auto main_scene = MainScene::getInstance();
     bool loadSucceeded{ };
     {
-        auto loading = co_await ScenePreloader::showLoading(ui, "讀取中...");
+        ScenePreloader::Loading loading(ui, "讀取中...");
+        co_await loading.presented();
         loadSucceeded = save->load(r);
         if (loadSucceeded)
         {

@@ -1,10 +1,10 @@
 #pragma once
 #include "UiFlow.h"
+#include "Widget.h"
 
 #include <cassert>
 #include <cstddef>
 #include <functional>
-#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,7 +49,10 @@ public:
         skipCompleted();
     }
 
-    bool complete() const { return index_ == steps_.size(); }
+    bool complete() const
+    {
+        return index_ == steps_.size();
+    }
 
     const std::string& currentLabel() const
     {
@@ -107,13 +110,27 @@ void preloadSubSceneAssets(int submapId);
 std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId);
 [[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads);
 
+class PreloadPrompt : public Widget
+{
+public:
+    explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr);
+    ~PreloadPrompt() override;
+    void draw() override;
+    PointerResult onPointerEvent(const PointerEvent&) override;
+
+private:
+    std::string message_;
+    const LoadQueue* loads_{ };
+    std::string background_;
+};
+
 // 載入提示的生命週期由呼叫端的區域變數持有，資料操作直接順序執行。
 class Loading
 {
 public:
     Loading(UiFlow& ui, std::string message);
-    Loading(Loading&&) noexcept;
-    ~Loading();
+    Loading(const Loading&) = delete;
+    Loading& operator=(const Loading&) = delete;
 
     UiTask<void> presented()
     {
@@ -121,10 +138,9 @@ public:
     }
 
 private:
-    std::unique_ptr<Widget> prompt_;
+    PreloadPrompt prompt_;
     UiPresentation presentation_;
     UiInputBlock inputBlock_;
 };
 
-[[nodiscard]] UiTask<Loading> showLoading(UiFlow& ui, std::string message);
 }    //namespace ScenePreloader

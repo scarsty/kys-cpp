@@ -133,7 +133,7 @@ public:
 
     bool busy() const
     {
-        return foreground_;
+        return action_.has_value();
     }
 
     void requestClose();
@@ -143,31 +143,39 @@ private:
     enum class Kind
     {
         Foreground,
-        Update,
-        Hover
+        Update
     };
-    struct Work;
+
+    struct Action
+    {
+        UiAction invoke;
+        Kind kind{ };
+    };
+
     UiFlow flow_;
     UiPresentationState& state_;
     Widget& view_;
-    std::vector<std::unique_ptr<Work>> work_;
+    std::optional<Action> action_;
     UiHoverAction hovered_;
-    Work* hover_work_{ };
-    UiOutput<bool> wake_;
-    std::exception_ptr failure_;
+    std::uint64_t hoverRevision_{ };
+    UiOutput<bool> actionReady_;
+    UiOutput<bool> hoverChanged_;
+    UiOutput<bool> closed_;
     bool closing_{ };
-    bool foreground_{ };
+
     void ready();
-    UiTask<void> invoke(Work& work);
     void enqueue(UiAction action, Kind kind);
-    void finished(Work& work, std::exception_ptr error);
+    UiTask<void> runActions();
+    UiTask<void> runHover();
+    UiTask<void> waitForHoverChange(std::uint64_t revision);
+    UiTask<void> waitForClose();
 };
 
 template <class View> UiTask<typename View::Decision> UiFlow::run(View& view)
 {
     using Result = typename View::Decision;
     auto presentation = open(view);
-    UiActionScope scope(*this, *presentation.state_, view);
+    UiActionScope scope(*this, presentation.state_, view);
     auto& binding = view.decisions().binding();
     assert(!binding.accept);
     std::optional<Result> result;

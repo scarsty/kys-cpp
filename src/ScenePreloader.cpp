@@ -31,60 +31,6 @@ void preloadTexture(const std::string& group, int id)
     }
 }
 
-class PreloadPrompt : public Widget
-{
-public:
-    PreloadPrompt(std::string message, const ScenePreloader::LoadQueue* loads = nullptr) : message_(std::move(message)), loads_(loads)
-    {
-        // 固定已呈現的背景，避免底層畫面在提示出現前觸發另一筆延遲載入。
-        full_window_ = 1;
-        auto* engine = Engine::getInstance();
-        auto* target = engine->getRenderTarget();
-        int width{}, height{};
-        engine->getTextureSize(engine->getMainTexture(), width, height);
-        background_ = std::format("scene-preload-{}", static_cast<void*>(this));
-        engine->createRenderedTexture(background_, width, height);
-        engine->setRenderTarget(background_);
-        engine->renderTexture(engine->getMainTexture(), 0, 0, width, height);
-        engine->setRenderTarget(target);
-    }
-
-    ~PreloadPrompt() override
-    {
-        Engine::getInstance()->destroyTexture(background_);
-    }
-
-    void draw() override
-    {
-        using namespace KysChess::ChessUiStyle;
-        auto* engine = Engine::getInstance();
-        engine->renderTexture(engine->getTexture(background_), 0, 0, engine->getUIWidth(), engine->getUIHeight());
-        engine->fillColor(canvasScrim, 0, 0, engine->getUIWidth(), engine->getUIHeight());
-        panel(360, 264, 560, 192);
-        // 提示本身只用文字與幾何圖形，不依賴尚未下載的圖示。
-        label(message_, Type::pageTitle, 384, 288, context, 512);
-        if (loads_)
-        {
-            label(loads_->complete() ? "資源已就緒" : loads_->currentLabel(), Type::body, 384, 330, ink, 440);
-            label(std::format("{}%", static_cast<int>(loads_->fraction() * 100)), Type::metadata, 844, 332, context, 60);
-            engine->fillColor(activeFill, 384, 366, 512, 4);
-            engine->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
-        }
-        else
-        {
-            label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
-        }
-        label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
-    }
-
-    PointerResult onPointerEvent(const PointerEvent&) override { return PointerResult::Handled; }
-
-private:
-    std::string message_;
-    const ScenePreloader::LoadQueue* loads_{ };
-    std::string background_;
-};
-
 void collectBattleLayerTextures(MapSquareInt& layer, std::unordered_set<int>& smapIds)
 {
     for (int y = 0; y < layer.size(); ++y)
@@ -104,6 +50,54 @@ void collectBattleLayerTextures(MapSquareInt& layer, std::unordered_set<int>& sm
 
 namespace ScenePreloader
 {
+
+PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads) : message_(std::move(message)), loads_(loads)
+{
+    // 固定已呈現的背景，避免底層畫面在提示出現前觸發另一筆延遲載入。
+    full_window_ = 1;
+    auto* engine = Engine::getInstance();
+    auto* target = engine->getRenderTarget();
+    int width{ }, height{ };
+    engine->getTextureSize(engine->getMainTexture(), width, height);
+    background_ = std::format("scene-preload-{}", static_cast<void*>(this));
+    engine->createRenderedTexture(background_, width, height);
+    engine->setRenderTarget(background_);
+    engine->renderTexture(engine->getMainTexture(), 0, 0, width, height);
+    engine->setRenderTarget(target);
+}
+
+PreloadPrompt::~PreloadPrompt()
+{
+    Engine::getInstance()->destroyTexture(background_);
+}
+
+void PreloadPrompt::draw()
+{
+    using namespace KysChess::ChessUiStyle;
+    auto* engine = Engine::getInstance();
+    engine->renderTexture(engine->getTexture(background_), 0, 0, engine->getUIWidth(), engine->getUIHeight());
+    engine->fillColor(canvasScrim, 0, 0, engine->getUIWidth(), engine->getUIHeight());
+    panel(360, 264, 560, 192);
+    // 提示本身只用文字與幾何圖形，不依賴尚未下載的圖示。
+    label(message_, Type::pageTitle, 384, 288, context, 512);
+    if (loads_)
+    {
+        label(loads_->complete() ? "資源已就緒" : loads_->currentLabel(), Type::body, 384, 330, ink, 440);
+        label(std::format("{}%", static_cast<int>(loads_->fraction() * 100)), Type::metadata, 844, 332, context, 60);
+        engine->fillColor(activeFill, 384, 366, 512, 4);
+        engine->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
+    }
+    else
+    {
+        label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
+    }
+    label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
+}
+
+Widget::PointerResult PreloadPrompt::onPointerEvent(const PointerEvent&)
+{
+    return PointerResult::Handled;
+}
 
 TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures)
     : pending_(std::move(textures)), total_(pending_.size())
@@ -269,20 +263,8 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId)
     }
 }
 
-Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::make_unique<PreloadPrompt>(std::move(message))),
-                                                    presentation_(ui.open(*prompt_)),
-                                                    inputBlock_(presentation_.blockInput())
+Loading::Loading(UiFlow& ui, std::string message) :
+    prompt_(std::move(message)), presentation_(ui.open(prompt_)), inputBlock_(presentation_.blockInput())
 {
 }
-
-Loading::Loading(Loading&&) noexcept = default;
-Loading::~Loading() = default;
-
-UiTask<Loading> showLoading(UiFlow& ui, std::string message)
-{
-    Loading loading(ui, std::move(message));
-    co_await loading.presented();
-    co_return std::move(loading);
-}
-
 }

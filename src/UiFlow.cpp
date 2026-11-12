@@ -1,8 +1,40 @@
 #include "UiFlow.h"
 #include "Widget.h"
-#include <algorithm>
+#include <array>
 #include <asio/bind_cancellation_slot.hpp>
 #include <asio/co_spawn.hpp>
+#include <asio/deferred.hpp>
+#include <asio/experimental/parallel_group.hpp>
+
+namespace
+{
+// 清理失敗優先於取消；只有因其他工作完成而取消的例外可以忽略。
+template <std::size_t N>
+void rethrowGroupFailure(const std::array<std::size_t, N>& order, const std::array<std::exception_ptr, N>& errors)
+{
+    for (const auto index : order)
+    {
+        if (!errors[index])
+        {
+            continue;
+        }
+        try
+        {
+            std::rethrow_exception(errors[index]);
+        } catch (const asio::system_error& error)
+        {
+            if (error.code() != asio::error::operation_aborted)
+            {
+                throw;
+            }
+        }
+    }
+    if (errors[order.front()])
+    {
+        std::rethrow_exception(errors[order.front()]);
+    }
+}
+}    //namespace
 
 UiTask<UiFlow::GameExit> UiFlow::runGame(UiTask<int> workflow)
 {
@@ -49,20 +81,6 @@ void UiFlow::returnToTitle()
     throw asio::system_error(asio::error::operation_aborted);
 }
 
-struct UiActionScope::Work
-{
-    UiAction action;
-    Kind kind{ };
-    asio::cancellation_signal cancellation;
-    bool cancelled{ };
-
-    void cancel()
-    {
-        cancelled = true;
-        cancellation.emit(asio::cancellation_type::all);
-    }
-};
-
 UiActionScope::UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view) :
     flow_(std::move(flow)), state_(state), view_(view)
 {
@@ -72,7 +90,6 @@ UiActionScope::UiActionScope(UiFlow flow, UiPresentationState& state, Widget& vi
 
 UiActionScope::~UiActionScope()
 {
-    assert(work_.empty());
     view_.action_scope_ = nullptr;
 }
 
@@ -86,11 +103,10 @@ void UiActionScope::ready()
 
 bool UiActionScope::accept(Widget& source, const UiAction& action)
 {
-    if (closing_ || foreground_ || !state_.acceptsInput() || !view_.containsPointerTarget(&source))
+    if (closing_ || busy() || !state_.acceptsInput() || !view_.containsPointerTarget(&source))
     {
         return false;
     }
-    foreground_ = true;
     state_.suspendInput();
     ++Widget::input_dispatch_revision_;
     enqueue(action, Kind::Foreground);
@@ -99,135 +115,136 @@ bool UiActionScope::accept(Widget& source, const UiAction& action)
 
 void UiActionScope::enqueue(UiAction action, Kind kind)
 {
-    auto owned = std::make_unique<Work>();
-    owned->action = std::move(action);
-    owned->kind = kind;
-    auto* work = owned.get();
-    work_.push_back(std::move(owned));
-    if (kind == Kind::Hover)
-    {
-        hover_work_ = work;
-    }
-    // 工廠也延至輸入分派結束後才呼叫；stop 會等待此筆工作完成。
-    asio::post(flow_.executor(),
-               [this, work]
-               {
-                   if (closing_ || work->cancelled || (work->kind == Kind::Update && (!state_.active || state_.blocks)))
-                   {
-                       finished(*work, { });
-                       return;
-                   }
-                   asio::co_spawn(flow_.executor(), invoke(*work),
-                                  asio::bind_cancellation_slot(work->cancellation.slot(),
-                                                               [this, work](std::exception_ptr error)
-                                                               {
-                                                                   finished(*work, error);
-                                                               }));
-               });
+    assert(!action_);
+    action_.emplace(std::move(action), kind);
+    // 等待器排程恢復，工廠因此在同步輸入分派結束後才呼叫。
+    actionReady_.publish(true);
 }
 
-UiTask<void> UiActionScope::invoke(Work& work)
+UiTask<void> UiActionScope::runActions()
 {
-    const auto revision = view_.interactionRevision();
-    co_await work.action(flow_);
-    if (work.kind == Kind::Update && view_.interactionRevision() != revision)
-    {
-        state_.invalidateInput();
-        Widget::cancelPointerCaptureForSubtree(&view_);
-    }
-}
-
-void UiActionScope::finished(Work& work, std::exception_ptr error)
-{
-    if (error)
-    {
-        try
+    UiScopeExit close(
+        [this]
         {
-            std::rethrow_exception(error);
-        } catch (const asio::system_error& e)
-        {
-            if (e.code() == asio::error::operation_aborted && work.cancelled)
-            {
-                error = { };
-            }
-        } catch (...)
-        {
-        }
-        if (error && !failure_)
-        {
-            failure_ = error;
             requestClose();
+            action_.reset();
+        });
+    while (!closing_)
+    {
+        if (!action_)
+        {
+            co_await uiAwaitOutput(actionReady_);
+        }
+        if (closing_)
+        {
+            break;
+        }
+        const auto kind = action_->kind;
+        if (kind == Kind::Update && (!state_.active || state_.blocks))
+        {
+            action_.reset();
+            continue;
+        }
+        const auto revision = view_.interactionRevision();
+        // 保留動作至 await 結束，忙碌狀態及閉包生命週期由同一個欄位決定。
+        co_await action_->invoke(flow_);
+        if (kind == Kind::Update && view_.interactionRevision() != revision)
+        {
+            state_.invalidateInput();
+            Widget::cancelPointerCaptureForSubtree(&view_);
+        }
+        action_.reset();
+        if (kind == Kind::Foreground)
+        {
+            ready();
         }
     }
-    const auto kind = work.kind;
-    const bool retarget = &work == hover_work_ && work.cancelled;
-    if (&work == hover_work_)
-    {
-        hover_work_ = nullptr;
-    }
-    std::erase_if(work_,
-                  [&](const auto& owned)
-                  {
-                      return owned.get() == &work;
-                  });
-    if (kind == Kind::Foreground)
-    {
-        foreground_ = false;
-        ready();
-    }
-    else if (kind == Kind::Update)
-    {
-        foreground_ = false;
-    }
-    else if (retarget && hovered_.invoke && !closing_)
-    {
-        enqueue(hovered_.invoke, Kind::Hover);
-    }
-    wake_.publish(true);
 }
 
 void UiActionScope::update()
 {
-    if (!closing_ && !foreground_ && view_.update_action_ && state_.live && state_.active && state_.presented
-        && !state_.blocks)
+    if (!closing_ && !busy() && view_.update_action_ && state_.active && state_.presented && !state_.blocks)
     {
-        foreground_ = true;
         enqueue(view_.update_action_, Kind::Update);
     }
 }
 
 void UiActionScope::hover(UiHoverAction action)
 {
-    if (action.id == hovered_.id)
+    if (closing_ || action.id == hovered_.id)
     {
         return;
     }
     hovered_ = std::move(action);
-    if (hover_work_)
+    ++hoverRevision_;
+    hoverChanged_.publish(true);
+}
+
+UiTask<void> UiActionScope::waitForHoverChange(std::uint64_t revision)
+{
+    while (hoverRevision_ == revision)
     {
-        hover_work_->cancel();
-        return;
+        co_await uiAwaitOutput(hoverChanged_);
     }
-    if (!closing_ && hovered_.invoke)
+}
+
+UiTask<void> UiActionScope::runHover()
+{
+    UiScopeExit close(
+        [this]
+        {
+            requestClose();
+        });
+    while (!closing_)
     {
-        enqueue(hovered_.invoke, Kind::Hover);
+        const auto revision = hoverRevision_;
+        if (!hovered_.invoke)
+        {
+            co_await waitForHoverChange(revision);
+            continue;
+        }
+        auto invoke = hovered_.invoke;
+        // 換目標先取消並等待舊預覽清理，再讀取最新目標。
+        const auto [order, previewError, changeError]
+            = co_await asio::experimental::make_parallel_group(
+                  asio::co_spawn(flow_.executor(), invoke(flow_), asio::deferred),
+                  asio::co_spawn(flow_.executor(), waitForHoverChange(revision), asio::deferred))
+                  .async_wait(asio::experimental::wait_for_one(), asio::use_awaitable);
+        rethrowGroupFailure(order, { previewError, changeError });
+        // 預覽自然結束時，同一個目標不重複執行。
+        co_await waitForHoverChange(revision);
     }
 }
 
 void UiActionScope::requestClose()
 {
+    if (closing_)
+    {
+        return;
+    }
     closing_ = true;
-    hovered_ = { };
     state_.suspendInput();
     ++Widget::input_dispatch_revision_;
-    wake_.publish(true);
+    closed_.publish(true);
+}
+
+UiTask<void> UiActionScope::waitForClose()
+{
+    UiScopeExit close(
+        [this]
+        {
+            requestClose();
+        });
+    while (!closing_)
+    {
+        co_await uiAwaitOutput(closed_);
+    }
 }
 
 UiTask<void> UiActionScope::run()
 {
     if (view_.open_action_)
     {
-        foreground_ = true;
         enqueue(view_.open_action_, Kind::Foreground);
     }
     else
@@ -235,40 +252,22 @@ UiTask<void> UiActionScope::run()
         ready();
     }
 
-    std::exception_ptr interrupted;
-    try
+    // 群組負責取消及等待；清理可以暫停，run 返回後才解除呈現。
+    const auto [order, closeError, actionError, hoverError]
+        = co_await asio::experimental::make_parallel_group(
+              asio::co_spawn(flow_.executor(), waitForClose(), asio::deferred),
+              asio::co_spawn(flow_.executor(), runActions(), asio::deferred),
+              asio::co_spawn(flow_.executor(), runHover(), asio::deferred))
+              .async_wait(asio::experimental::wait_for_one(), asio::use_awaitable);
+    rethrowGroupFailure(order, { closeError, actionError, hoverError });
+    const auto cancellation = co_await asio::this_coro::cancellation_state;
+    if (cancellation.cancelled() != asio::cancellation_type::none)
     {
-        while (!closing_)
-        {
-            co_await uiAwaitOutput(wake_);
-        }
-    } catch (...)
-    {
-        interrupted = std::current_exception();
-    }
-    // 清理可暫停；所有子工作結束後，run 才能解除呈現及銷毀控制項。
-    co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
-    requestClose();
-    for (const auto& work : work_)
-    {
-        work->cancel();
-    }
-    while (!work_.empty())
-    {
-        co_await uiAwaitOutput(wake_);
-    }
-    co_await asio::this_coro::reset_cancellation_state(asio::enable_terminal_cancellation());
-    if (failure_)
-    {
-        std::rethrow_exception(failure_);
-    }
-    if (interrupted)
-    {
-        std::rethrow_exception(interrupted);
+        throw asio::system_error(asio::error::operation_aborted);
     }
 }
 
 bool UiActionScope::acceptsResult() const
 {
-    return !closing_ && state_.live;
+    return !closing_;
 }

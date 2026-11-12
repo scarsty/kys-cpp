@@ -219,6 +219,40 @@ struct MemoryUi
         };
     }
 };
+
+class TestPointer
+{
+public:
+    TestPointer() : geometry_(pointer_.presentGeometry()), previous_(pointer_.logicalPointerUiPosition())
+    {
+        pointer_.commitPresentGeometry({ .windowWidth = 1280,
+                                         .windowHeight = 720,
+                                         .presentRect = { 0, 0, 1280, 720 },
+                                         .uiWidth = 1280,
+                                         .uiHeight = 720 });
+    }
+
+    ~TestPointer()
+    {
+        move(previous_.x, previous_.y);
+        pointer_.commitPresentGeometry(geometry_);
+    }
+
+    void move(float x, float y)
+    {
+        SDL_Event event{ };
+        event.type = SDL_EVENT_MOUSE_MOTION;
+        event.motion.x = x;
+        event.motion.y = y;
+        pointer_.makeMousePointerEvent(event);
+    }
+
+private:
+    PointerInput& pointer_ = PointerInput::instance();
+    PresentGeometrySnapshot geometry_;
+    SDL_FPoint previous_;
+};
+
 class TestView : public Widget
 {
 public:
@@ -340,7 +374,6 @@ TEST_CASE("Scoped presentations restore focus while visuals without input stay v
         auto main = ui.open(parent);
         {
             auto visible = ui.openWithoutInput(decoration);
-            auto moved = std::move(visible);
             CHECK(ui.ownsInput(parent));
             CHECK(co_await ui.choose(child) == 7);
             CHECK(ui.ownsInput(parent));
@@ -1183,23 +1216,8 @@ TEST_CASE("Action failure propagates after detaching the screen", "[ui][coroutin
 
 TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "[ui][coroutine][actions]")
 {
-    auto &pointer = PointerInput::instance();
-    const auto geometry = pointer.presentGeometry();
-    const auto previous = pointer.logicalPointerUiPosition();
-    pointer.commitPresentGeometry(
-        {.windowWidth = 1280, .windowHeight = 720, .presentRect = {0, 0, 1280, 720}, .uiWidth = 1280, .uiHeight = 720});
-    auto move = [&](float x, float y) {
-        SDL_Event event{};
-        event.type = SDL_EVENT_MOUSE_MOTION;
-        event.motion.x = x;
-        event.motion.y = y;
-        pointer.makeMousePointerEvent(event);
-    };
-    UiScopeExit restore([&] {
-        move(previous.x, previous.y);
-        pointer.commitPresentGeometry(geometry);
-    });
-    move(20, 20);
+    TestPointer pointer;
+    pointer.move(20, 20);
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
@@ -1223,7 +1241,7 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
     memory.onPresent = [&] {
         if (entered == 1)
         {
-            move(80, 20);
+            pointer.move(80, 20);
         }
     };
     memory.onInput = [&](Widget &) {
@@ -1242,6 +1260,145 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
         CHECK(co_await ui.run(root) == 4);
         CHECK(entered == 2);
         CHECK(exited == 2);
+    };
+    session.run(application(), waitForShutdown(ui));
+}
+
+TEST_CASE("Hover changes during asynchronous cleanup restart only the latest target", "[ui][coroutine][actions]")
+{
+    int target{ };
+    SECTION("Returning to the original target restarts its preview")
+    {
+        target = 1;
+    }
+    SECTION("Moving onward skips the intermediate target")
+    {
+        target = 3;
+    }
+    TestPointer pointer;
+    pointer.move(20, 20);
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView root(memory, "hover cleanup");
+    std::vector<int> entered;
+    bool cleaning{ }, cleaned{ };
+    int stage{ };
+    for (int id = 1; id <= 3; ++id)
+    {
+        auto* control = root.addChild<Widget>();
+        control->setPosition((id - 1) * 60, 0);
+        control->setSize(50, 50);
+        root.onHover(*control,
+                     ui::co_invoke(
+                         [&, id](UiFlow flow) -> UiTask<void>
+                         {
+                             entered.push_back(id);
+                             if (entered.size() == 2)
+                             {
+                                 CHECK(cleaned);
+                                 root.decisions().publish(9);
+                                 co_return;
+                             }
+                             try
+                             {
+                                 for (;;)
+                                 {
+                                     co_await flow.nextFrame();
+                                 }
+                             } catch (const asio::system_error& error)
+                             {
+                                 CHECK(error.code() == asio::error::operation_aborted);
+                             }
+                             co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
+                             cleaning = true;
+                             co_await flow.nextFrame();
+                             co_await flow.nextFrame();
+                             CHECK(flow.ownsInput(root));
+                             cleaned = true;
+                         }));
+    }
+    memory.onPresent = [&]
+    {
+        if (!entered.empty() && stage == 0)
+        {
+            pointer.move(80, 20);
+            ++stage;
+        }
+        else if (cleaning && stage == 1)
+        {
+            pointer.move(float((target - 1) * 60 + 20), 20);
+            ++stage;
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(root) == 9);
+        CHECK(entered == std::vector<int>({ 1, target }));
+        CHECK(stage == 2);
+    };
+    session.run(application(), waitForShutdown(ui));
+}
+
+TEST_CASE("A screen decision does not hide an asynchronous cleanup failure", "[ui][coroutine][actions]")
+{
+    bool hover{ };
+    SECTION("An action fails during cleanup")
+    {
+        hover = false;
+    }
+    SECTION("A hover preview fails during cleanup")
+    {
+        hover = true;
+    }
+    TestPointer pointer;
+    pointer.move(20, 20);
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView view(memory, "failed cleanup");
+    view.setSize(50, 50);
+    bool started{ }, cleaned{ };
+    auto action = ui::co_invoke(
+        [&](UiFlow flow) -> UiTask<void>
+        {
+            started = true;
+            try
+            {
+                for (;;)
+                {
+                    co_await flow.nextFrame();
+                }
+            } catch (const asio::system_error& error)
+            {
+                CHECK(error.code() == asio::error::operation_aborted);
+            }
+            co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
+            co_await flow.delay(1ms);
+            CHECK(flow.ownsInput(view));
+            cleaned = true;
+            throw std::runtime_error("cleanup failed");
+        });
+    if (hover)
+    {
+        view.onHover(view, action);
+    }
+    else
+    {
+        view.onOpen(action);
+    }
+    memory.onPresent = [&]
+    {
+        if (started)
+        {
+            view.decisions().publish(1);
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK_THROWS_WITH(co_await ui.run(view), "cleanup failed");
+        CHECK(cleaned);
+        CHECK_FALSE(ui.ownsInput(view));
     };
     session.run(application(), waitForShutdown(ui));
 }

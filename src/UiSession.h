@@ -38,74 +38,73 @@ struct UiPresentationState
         Ready
     };
 
-    bool live = true;
-    bool active{};
-    bool presented{};
-    unsigned blocks{};
-    Input input{};
-    std::uint64_t ingressCutoff{};
+    bool active{ };
+    bool presented{ };
+    unsigned blocks{ };
+    Input input{ };
+    std::uint64_t ingressCutoff{ };
 
     bool acceptsInput() const
     {
-        return live && active && presented && !blocks && input == Input::Ready;
+        return active && presented && !blocks && input == Input::Ready;
     }
+
     void requestInput()
     {
         input = Input::Acquire;
         presented = false;
     }
+
     void suspendInput()
     {
         input = Input::Disabled;
     }
+
     void invalidateInput()
     {
         if (input != Input::Disabled)
+        {
             requestInput();
+        }
         presented = false;
     }
 };
 
 class UiInputBlock
 {
-  public:
-    explicit UiInputBlock(UiPresentationState& state) : state_(&state)
+public:
+    explicit UiInputBlock(UiPresentationState& state) : state_(state)
     {
-        ++state_->blocks;
-        state_->invalidateInput();
+        ++state_.blocks;
+        state_.invalidateInput();
     }
 
-    UiInputBlock(UiInputBlock&& other) noexcept : state_(std::exchange(other.state_, nullptr)) {}
     UiInputBlock(const UiInputBlock&) = delete;
+    UiInputBlock& operator=(const UiInputBlock&) = delete;
 
     ~UiInputBlock()
     {
-        if (!state_)
+        assert(state_.blocks > 0);
+        if (--state_.blocks == 0)
         {
-            return;
-        }
-        assert(state_->blocks > 0);
-        if (--state_->blocks == 0)
-        {
-            state_->invalidateInput();
+            state_.invalidateInput();
         }
     }
 
-  private:
-    UiPresentationState* state_{};
+private:
+    UiPresentationState& state_;
 };
 
 class UiPresentation
 {
 public:
-    UiPresentation(UiPresentation&& other) noexcept;
     UiPresentation(const UiPresentation&) = delete;
     UiPresentation& operator=(const UiPresentation&) = delete;
     ~UiPresentation();
 
     [[nodiscard]] UiInputBlock blockInput()
     {
-        return UiInputBlock(*state_);
+        return UiInputBlock(state_);
     }
 
     [[nodiscard]] UiTask<void> presented();
@@ -116,11 +115,10 @@ private:
     friend class UiActionScope;
     UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input);
     UiSession& ui_;
-    Widget* view_{ };
+    Widget& view_;
     UiInputOwnership inputOwnership_;
     UiPriority priority_;
-    bool attached_ = true;
-    std::unique_ptr<UiPresentationState> state_ = std::make_unique<UiPresentationState>();
+    UiPresentationState state_;
 };
 
 // 主執行緒的呈現與輸入工作階段；視覺父子關係不參與流程管理。
@@ -152,8 +150,7 @@ public:
     };
 
     UiSession();
-    explicit UiSession(Driver driver,
-        std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
+    explicit UiSession(Driver driver, std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
     ~UiSession();
     UiSession(const UiSession&) = delete;
     UiSession& operator=(const UiSession&) = delete;
