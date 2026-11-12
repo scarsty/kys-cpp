@@ -229,11 +229,6 @@ public:
         Font::getInstance()->drawWithBoxCentered("等待系統檔案選擇器...", 24, height / 2 + 8);
     }
 
-    bool onCancel() override
-    {
-        return true;
-    }
-
 private:
     std::shared_ptr<NativeDialogState> state_;
     std::string title_;

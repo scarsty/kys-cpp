@@ -3,14 +3,7 @@
 #include "Button.h"
 #include "ChessUiStyle.h"
 
-bool Menu::onNavigate(UiNavigation navigation)
-{
-    const auto previous = focused_child_;
-    navigateFocus(navigation);
-    return focused_child_ != previous;
-}
-
-void Menu::arrange(int x, int y, int inc_x, int inc_y)
+void MenuList::arrange(int x, int y, int inc_x, int inc_y)
 {
     for (const auto& c : childs_)
     {
@@ -21,11 +14,6 @@ void Menu::arrange(int x, int y, int inc_x, int inc_y)
             y += inc_y;
         }
     }
-}
-
-MenuList::MenuList(std::vector<std::string> items)
-{
-    setStrings(std::move(items));
 }
 
 void MenuList::setStrings(std::vector<std::string> strings, std::vector<Color> colors,
@@ -85,13 +73,4 @@ void MenuList::setFlatStyle(int width, int rowHeight)
         button->setPosition(x_, y_ + i * rowHeight);
     }
     setSize(width, rowHeight * getChildCount());
-}
-
-void Menu::onPresentation()
-{
-    if (!focused_child_ || !focused_child_->getVisible() || !focused_child_->enabled())
-    {
-        focused_child_ = nullptr;
-        navigateFocus({ UiNavigation::Next });
-    }
 }

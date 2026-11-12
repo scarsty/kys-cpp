@@ -39,31 +39,27 @@ void Talk::draw()
     }
 }
 
-bool Talk::onConfirm()
+UiTask<void> Talk::advancePage()
 {
     Engine::getInstance()->setInterValControllerPress(200);
     if (current_line_ + height_ >= content_lines_.size())
     {
-        return completeFromInput(0);
+        co_await complete(0);
     }
     else
     {
         current_line_ += height_;
     }
-    //e.type = BP_FIRSTEVENT;
-    return true;
 }
 
 UiTask<int> Talk::run(UiFlow& ui)
 {
-    auto& view = *this;
-    co_return co_await ui.run(view);
+    prepareText();
+    return ui.run(*this);
 }
 
-void Talk::onPresentation()
+void Talk::prepareText()
 {
-    int w = Engine::getInstance()->getUIWidth();
-    //width_ = (w - 400) / 12;    // 每行宽度
     content_lines_.clear();
     current_line_ = 0;
     int i = 0;

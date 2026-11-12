@@ -15,6 +15,13 @@ enum class UiBackground
     SceneOnly
 };
 
+enum class UiFocusDirection
+{
+    Vertical,
+    Horizontal,
+    Spatial
+};
+
 // 視覺控制項：只管理繪製、包含關係與同步輸入，不啟動介面流程。
 class Widget
 {
@@ -48,8 +55,6 @@ public:
     void dispatchInput(EngineEvent& event);
     void dispatchPointerEvent(PointerEvent event);
     void dispatchTextEvent(EngineEvent& event);
-
-    void tickInputState();
 
     virtual std::optional<SDL_Rect> textInputArea() const
     {
@@ -167,6 +172,18 @@ public:
         dim_background_ = dim;
     }
 
+    void setBackgroundPolicy(UiBackground background) { background_ = background; }
+
+    UiBackground backgroundPolicy() const { return background_; }
+
+    void setNavigationKeys(UiNavigationKeys keys) { navigation_keys_ = keys; }
+
+    void setFocusNavigation(UiFocusDirection direction)
+    {
+        focus_direction_ = direction;
+        setNavigationKeys(UiNavigationKeys::ArrowsAndWasd);
+    }
+
     //状态
     enum State
     {
@@ -216,17 +233,8 @@ public:
         focused_child_ = index >= 0 && index < childs_.size() ? childs_[index].get() : nullptr;
     }
 
-    virtual void onPresentation()
-    {
-    }
-
     virtual void layout()
     {
-    }
-
-    virtual UiBackground backgroundPolicy() const
-    {
-        return UiBackground::PreviousScreen;
     }
 
     virtual void drawBackground() { }
@@ -240,25 +248,13 @@ public:
     {
     }
 
-    // 同步處理焦點路徑上的輸入；後續流程由等待命令的控制器執行。
+    // 同步辨識焦點路徑上的低階輸入；畫面操作由註冊的協程接續執行。
     virtual bool onEvent(EngineEvent& e)
     {
         return false;
     }
 
-    virtual bool onNavigate(UiNavigation navigation)
-    {
-        return false;
-    }
-
-    virtual UiNavigationKeys navigationKeys() const
-    {
-        return UiNavigationKeys::Arrows;
-    }
-
-    virtual void onInputStateTick()
-    {
-    }
+    virtual bool onNavigate(UiNavigation navigation);
 
     virtual PointerResult onPointerEvent(const PointerEvent& event);
 
@@ -286,21 +282,6 @@ public:
         return std::pair{ tree_revision_, controlLayoutRevision() };
     }
 
-    virtual bool onConfirm()
-    {
-        return false;
-    }    //按下回车或鼠标左键的事件，子类视情况继承或者留空
-
-    virtual bool onCancel()
-    {
-        return false;
-    }    // 按下 Esc 的事件，子類視情況覆寫或留空
-
-    virtual bool onContextMenu()
-    {
-        return onCancel();
-    }    // 滑鼠右鍵或行動版選單按鈕，預設沿用取消操作
-
     bool isPressOK(EngineEvent& e);
 
     bool isPressCancel(EngineEvent& e);
@@ -310,8 +291,11 @@ public:
 protected:
     void notifyValueChanged();
 
+    // 控制項本身的同步值操作；畫面流程使用 onClick 註冊協程。
+    virtual bool onActivate() { return false; }
+
     // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
-    virtual Widget* focusedChild();
+    Widget* focusedChild();
     virtual Widget* hoverTarget(SDL_FPoint point);
     virtual Widget* findPointerTarget(SDL_FPoint point);
 
@@ -327,9 +311,11 @@ protected:
     static int render_message_;
 
     static void invalidatePointerOwnership();
-    virtual void onToggleFullscreen();
 
 private:
+    UiBackground background_ = UiBackground::PreviousScreen;
+    UiNavigationKeys navigation_keys_ = UiNavigationKeys::Arrows;
+    std::optional<UiFocusDirection> focus_direction_;
     bool dim_background_ = false;
     UiAction click_action_;
     UiHoverAction hover_action_;
@@ -343,6 +329,8 @@ private:
     bool activateBinding(const UiAction& action);
     bool confirmInput();
     bool cancelInput();
+    bool contextInput();
+    void repeatNavigation();
     void updateActionHover(SDL_FPoint point);
 
     static double global_prev_present_ticks_;
@@ -374,7 +362,6 @@ private:
     static Widget* pointer_capture_;
     static PointerIdentity pointer_capture_identity_;
     Widget* parent_{ };
-    void resetInteraction();
     void resetPointerState();
 
     struct RoutedPointerEvent

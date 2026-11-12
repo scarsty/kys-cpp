@@ -86,15 +86,6 @@ void Widget::clearChilds()
     childs_.clear();
 }
 
-void Widget::resetInteraction()
-{
-    onPresentation();
-    for (const auto& child : childs_)
-    {
-        child->resetInteraction();
-    }
-}
-
 void Widget::resetPointerState()
 {
     onPointerInputReset();
@@ -225,6 +216,22 @@ void Widget::focus()
 
 bool Widget::navigateFocus(UiNavigation navigation)
 {
+    if (childs_.empty())
+    {
+        return false;
+    }
+    if (focus_direction_ && *focus_direction_ != UiFocusDirection::Spatial)
+    {
+        if ((*focus_direction_ == UiFocusDirection::Vertical && navigation.dy())
+            || (*focus_direction_ == UiFocusDirection::Horizontal && navigation.dx()))
+        {
+            navigation.action = navigation.step() < 0 ? UiNavigation::Previous : UiNavigation::Next;
+        }
+        else if (navigation.action != UiNavigation::Next && navigation.action != UiNavigation::Previous)
+        {
+            return false;
+        }
+    }
     const auto available = [this](int i)
     {
         return childs_[i]->visible_ && childs_[i]->enabled_;
@@ -249,6 +256,11 @@ bool Widget::navigateFocus(UiNavigation navigation)
     return true;
 }
 
+bool Widget::onNavigate(UiNavigation navigation)
+{
+    return focus_direction_ && navigateFocus(navigation);
+}
+
 bool Widget::hasKeyboardFocus() const
 {
     auto *root = input_root_;
@@ -266,6 +278,10 @@ bool Widget::hasKeyboardFocus() const
 
 Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
 {
+    if (focus_direction_)
+    {
+        return PointerResult::Ignored;
+    }
     if (event.phase == PointerPhase::Motion)
     {
         state_ = inSideUi(event.uiPosition.x, event.uiPosition.y) ? NodePass : NodeNormal;
@@ -394,10 +410,7 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     if (event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT
         && event.phase == PointerPhase::ButtonUp)
     {
-        if (!activateBinding(dismiss_action_))
-        {
-            onContextMenu();
-        }
+        contextInput();
         return;
     }
 
@@ -481,10 +494,6 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     return;
 }
 
-void Widget::onToggleFullscreen()
-{
-}
-
 void Widget::resetPointerInputForSystemTransition()
 {
     cancelPointerCapture();
@@ -505,6 +514,11 @@ void Widget::layoutSelfChilds()
     for (const auto& child : childs_)
     {
         child->layoutSelfChilds();
+    }
+    if (focus_direction_ && (!focused_child_ || !focused_child_->visible_ || !focused_child_->enabled_))
+    {
+        focused_child_ = nullptr;
+        navigateFocus({ UiNavigation::Next });
     }
 }
 
@@ -542,7 +556,7 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
         return true;
     }
     checkSelfState(event);
-    if (auto navigation = uiNavigation(event, navigationKeys()))
+    if (auto navigation = uiNavigation(event, navigation_keys_))
     {
         navigation->repeated = navigation->repeated || repeated;
         if (onNavigate(*navigation))
@@ -572,29 +586,18 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
     }
     if (isPressContextMenu(event))
     {
-        return (action_scope_ && (activateBinding(context_action_) || activateBinding(dismiss_action_)))
-            || onContextMenu();
+        return contextInput();
     }
     return false;
 }
 
-void Widget::tickInputState()
+void Widget::repeatNavigation()
 {
     InputDispatch dispatch(action_scope_ ? action_scope_ : dispatch_scope_);
-    if (!visible_)
+    if (auto event = navigation_repeat_.poll(Engine::getTicks()))
     {
-        return;
+        dispatchFocusedInput(*event, true);
     }
-    if (this == input_root_)
-    {
-        if (auto event = navigation_repeat_.poll(Engine::getTicks()))
-            dispatchFocusedInput(*event, true);
-    }
-    if (auto* child = focusedChild())
-    {
-        child->tickInputState();
-    }
-    onInputStateTick();
 }
 
 void Widget::dispatchTextEvent(EngineEvent& event)
@@ -691,12 +694,17 @@ bool Widget::confirmInput()
 {
     if (!enabled_)
         return true;
-    return click_action_ ? activateBinding(click_action_) : onConfirm();
+    return click_action_ ? activateBinding(click_action_) : onActivate();
 }
 
 bool Widget::cancelInput()
 {
-    return (action_scope_ && activateBinding(dismiss_action_)) || onCancel();
+    return activateBinding(dismiss_action_);
+}
+
+bool Widget::contextInput()
+{
+    return activateBinding(context_action_ ? context_action_ : dismiss_action_);
 }
 
 Widget* Widget::hoverTarget(SDL_FPoint point)

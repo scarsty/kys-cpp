@@ -60,15 +60,15 @@ class DismissibleTextBox : public UiScreen<int, TextBox>
 public:
     DismissibleTextBox()
     {
+        setBackgroundPolicy(UiBackground::PreviousScreen);
         addChild<UiCanvasRegion>();
+        onClick(*this, [this](const UiFlow&)
+            {
+                return complete(0);
+            });
+        onDismiss([this](const UiFlow&)
+            {
+                return complete(-1);
+            });
     }
-
-    UiBackground backgroundPolicy() const override
-    {
-        return UiBackground::PreviousScreen;
-    }
-
-    bool onConfirm() override { return completeFromInput(0); }
-
-    bool onCancel() override { return completeFromInput(-1); }
 };

@@ -1,36 +1,24 @@
 #pragma once
-#include "Types.h"
-#include "Menu.h"
 #include "Button.h"
+#include "Menu.h"
+#include "Types.h"
 
-class UIShop : public MenuDialog<>
+class UIShop : public UiScreen<int, UiFocusGroup>
 {
-    int quantityRepeats_{};
+    int quantityRepeats_{ };
 
-  public:
+public:
     UIShop();
-    ~UIShop();
 
     void setShopID(int id);
 
     Shop* shop_ = nullptr;
 
     std::vector<int> plan_buy_;
-    std::vector<Button*> buttons_;
-
-    Button* button_ok_{};
-
-    Button* button_cancel_{};
-
-    Button* button_clear_{};
-
     virtual void draw() override;
     bool onNavigate(UiNavigation navigation) override;
-    virtual bool onConfirm() override;
     int calNeedMoney();
 
-    bool onCancel() override
-    {
-        return completeFromInput(-1);
-    }
+private:
+    void changeQuantity(int index, int delta);
 };

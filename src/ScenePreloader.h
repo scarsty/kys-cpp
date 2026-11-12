@@ -113,7 +113,6 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId);
 class PreloadPrompt : public Widget
 {
 public:
-    UiBackground backgroundPolicy() const override { return UiBackground::None; }
     explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr);
     ~PreloadPrompt() override;
     void draw() override;

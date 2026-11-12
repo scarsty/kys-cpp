@@ -39,6 +39,7 @@ private:
 | `ui.run(view)` | 管理一次完整畫面生命週期並回傳 `Decision` |
 | `onClick(target, factory)` | 滑鼠／觸控點擊、鍵盤確認、控制器確認的前景操作 |
 | `onDismiss(factory)` | 根畫面的取消／關閉操作 |
+| `onContextMenu(factory)` | 右鍵或平台選單操作；未註冊時使用 `onDismiss` |
 | `onHover(target, factory)` | 獨立的預覽工作，不佔用前景輸入閘門 |
 | `onOpen(factory)` | 初始工作；完成後才接受前景操作 |
 | `onShortcut(key, factory)` | 在放開快捷鍵時啟動相同範圍的操作 |
@@ -49,7 +50,7 @@ private:
 
 `onHover` 在進入目標時開始，離開、改變目標、控制項移除、模態覆蓋或失焦時取消。每幀重新命中，因此滑鼠靜止時版面變動也會更新目標；鍵盤模式改用焦點路徑。預覽是有限工作：等待延遲、顯示內容後結束；取消直接向外傳遞，以同步 RAII 清理。Cobalt 等待舊工作結束後才開始最新目標，不提供另一套非同步取消清理協定。一般懸停顏色仍是同步視覺狀態。整備的浮窗由畫面持有，跨越間隙、釘選及關閉屬於一般指標互動，不以取消控制顯示時間。
 
-初始化使用 `onOpen`；持續工作以 task 傳給 `ui.run(view, work)`。畫面關閉會取消並等待進行中的工作；例外回傳 `ui.run` 的等待者。
+初始化使用 `onOpen`；持續工作以 task 傳給 `ui.run(view, work)`。畫面關閉會取消並等待進行中的工作；例外回傳 `ui.run` 的等待者。框架不再沿子樹呼叫 `onPresentation()`。`draw()` 只繪製當前狀態，每次呈現都可能執行；重設資料或開始工作應在建構子、明確的 `run()` 準備步驟或 `onOpen` 完成。
 
 ## Lambda 與生命週期
 
@@ -72,21 +73,23 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 ## 共用互動
 
-一般畫面繼承 `UiScreen<Result>`，輸入由子控制項處理。`TextBox`、`Button`、`Head`、`TextInput`、`Menu` 及 `MenuList` 都是普通控制項，不持有完成結果。獨立對話框才使用 `UiScreen<Result, Content>`：例如 `InputBox` 包裝 `TextInput`，`MenuText` 包裝 `MenuList`。父畫面不必改寫子畫面的操作，也不從子控制項讀取上次結果；結果直接由 `co_await` 回傳。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
+一般畫面繼承 `UiScreen<Result>`，輸入由子控制項處理。`TextBox`、`Button`、`Head`、`TextInput` 及 `MenuList` 都是普通控制項，不持有完成結果。獨立對話框才使用 `UiScreen<Result, Content>`：例如 `InputBox` 包裝 `TextInput`，`MenuText` 是 `MenuDialog<MenuList>`。父畫面不必改寫子畫面的操作，也不從子控制項讀取上次結果；結果直接由 `co_await` 回傳。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
 
 點擊任意處繼續的畫面在其他控制項後方放置 `UiCanvasRegion`，範圍隨遊戲畫布更新。它沿用普通點擊擷取，確認沿祖先路徑交給畫面；沒有另一套全域啟動序列。在畫布外放開會取消該次點擊。
 
-`Widget::navigateFocus` 使用子項的順序或位置管理焦點，略過隱藏或停用的項目；`Menu` 與 `UiFocusGroup` 也使用這個方法。確認使用焦點路徑判斷目標，不讀取按下的繪製狀態。`UiRegion::interaction()` 提供一致的懸停、鍵盤焦點及停用外觀；焦點來自同一條 widget 路徑，不另存畫面旗標。整備與選擇畫面的自繪控制項也使用此路徑。`UiToggle`、`UiSlider`、`UiChoice` 分別處理開關、百分比及循環選項，畫面只提供版面與資料。
+`setFocusNavigation(direction)` 設定共同的方向與焦點導航；`MenuList` 及 `UiFocusGroup` 只配置這套實作，沒有另一層 `Menu` 基類。`Widget::navigateFocus` 使用子項的順序或位置管理焦點，略過隱藏或停用的項目。確認使用焦點路徑判斷目標，不讀取按下的繪製狀態。`UiRegion::interaction()` 提供一致的懸停、鍵盤焦點及停用外觀；焦點來自同一條 widget 路徑，不另存畫面旗標。整備與選擇畫面的自繪控制項也使用此路徑。`UiToggle`、`UiSlider`、`UiChoice` 分別處理開關、百分比及循環選項，畫面只提供版面與資料。控制項內部的同步值操作使用受保護的 `onActivate()`；畫面操作使用 task 綁定，沒有 `onConfirm()` 或 `onCancel()` 虛擬介面。
 
 值控制項立即更新值，再同步通知祖先的 `onValueChanged()`；這個通知不能等待或重建控制項。設定畫面以此更新預覽，接受後保存回傳的設定，取消或例外則由呼叫端還原。
 
-焦點容器借用一個直接子項的指標；子項由 `unique_ptr` 唯一持有，容器擴充不會移動控制項。移除子項時清除對應焦點，沒有 child tag 或重新編號。`focus()` 不改寫外觀狀態；應用程式自行持有選取項目及頁碼。選擇畫面返回時，以已保留的選取項目恢復焦點，不儲存結構索引。
+焦點容器借用一個直接子項的指標；子項由 `unique_ptr` 唯一持有，容器擴充不會移動控制項。移除子項時清除對應焦點，沒有 child tag 或重新編號。`focusedChild()` 不可覆寫；浮窗開啟時對實際子項呼叫 `focus()`，關閉時明確恢復原控制項。`focus()` 不改寫外觀狀態；應用程式自行持有選取項目及頁碼。選擇畫面返回時，以已保留的選取項目恢復焦點，不儲存結構索引。
 
-`UiScreen<Result>` 預設使用 `UiBackground::SceneOnly`，覆蓋先前畫面的控制項而保留 `drawBackground()`。需要保留先前完整畫面的覆層明確使用 `PreviousScreen`，完全取代背景的場景使用 `None`。背景覆蓋與 `setDimBackground` 只在根呈現處處理，不影響子項輸入，也不沿樹傳遞繪製回呼。世界與標題背景在 `drawBackground()` 繪製；畫面的 `draw()` 不必檢查輸入擁有者來決定是否顯示。這項規則獨立於操作是否忙碌。
+戰前總覽預設將焦點放在繼續按鈕；方向鍵／Tab 可選取其他控制項，Enter 操作目前焦點。點擊棋子後，Enter 會操作該棋子，開始戰鬥仍需選取繼續按鈕。啟用空白處繼續時，棋子、裝備與羈絆仍可互動，只有背景空白處使用繼續操作。
+
+`UiScreen<Result>` 預設使用 `UiBackground::SceneOnly`，覆蓋先前畫面的控制項而保留 `drawBackground()`。需要保留先前完整畫面的覆層以 `setBackgroundPolicy(PreviousScreen)` 配置，完全取代背景的場景使用 `None`；背景及導航按鍵配置不再使用虛擬方法。背景覆蓋與 `setDimBackground` 只在根呈現處處理，不影響子項輸入，也不沿樹傳遞繪製回呼。世界與標題背景在 `drawBackground()` 繪製；畫面的 `draw()` 不必檢查輸入擁有者來決定是否顯示。這項規則獨立於操作是否忙碌。
 
 `UiScrollArea` 持有捲動狀態、滾輪、內容拖曳、滑桿、鍵盤捲動及取消。畫面提供 `layout(viewport, contentSize)`，使用 `offset()` 繪製內容，再呼叫 `drawScrollbars()`。`setFollowLatest` 用於即時日誌；使用者捲動會停止追蹤，內容增長則保留閱讀位置。`UiChoiceList` 加上等高選項、鍵盤選取及拖曳後不提交的規則。兩個日誌檢視都使用這些控制項。
 
-控制器按住重複在輸入邊界產生相同的導航事件，放開或切換輸入擁有者即停止。`Menu` 與一般畫面共用這個路徑，不再各自輪詢控制器。裝置按鍵在共用邊界轉為 `UiNavigation`；畫面以 `onNavigate` 處理方向、分頁或焦點的意圖，不再自行對照 SDL 鍵盤與控制器事件。`nextUiFocus` 與 `spatialUiFocus` 共用焦點移動及停用目標的略過規則。子控制項消耗導航後，祖先不會再次處理。
+控制器按住重複在輸入邊界產生相同的導航事件，放開或切換輸入擁有者即停止。選單與一般畫面共用這個路徑，不再各自輪詢控制器，也沒有逐子項的 `onInputStateTick()`。裝置按鍵在共用邊界轉為 `UiNavigation`；畫面以 `onNavigate` 處理方向、分頁或焦點的意圖，不再自行對照 SDL 鍵盤與控制器事件。`nextUiFocus` 與 `spatialUiFocus` 共用焦點移動及停用目標的略過規則。子控制項消耗導航後，祖先不會再次處理。戰鬥鏡頭的持續輸入在播放協程中、取得輸入時更新；全螢幕由 Engine 與 SystemSettings 同步，不另發 widget 回呼。
 
 自繪棋子以 `UiPressGesture` 共用按下／放開配對、穩定目標、雙擊、觸控長按及取消。畫面只提供目標與操作；棋子身分或上陣狀態改變後，不會把舊手勢套用到替代目標。特殊裝備浮窗及場景手勢仍在 `Widget` 擴充點處理，因此同步分派的 revision guard 仍保留。
 

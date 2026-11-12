@@ -54,8 +54,7 @@ private:
     UiScrollArea* body_{};
     std::vector<UiRegion*> buttons_;
     UiRegion* popupShield_{};
-    UiChoiceList* popupList_{};
-    Widget *focusedChild() override;
+    UiChoiceList* popupList_{ };
     std::vector<std::size_t> visible_;
     UiFocusGroup* actions_{};
     int popup_ = -1;
@@ -65,6 +64,7 @@ private:
     void rebuildEntries();
     UiTask<void> activateControl(int control);
     void openFilter(int filter);
+    void closeFilter();
     void selectFilter(int option);
     SDL_Rect popupFrame() const;
 };

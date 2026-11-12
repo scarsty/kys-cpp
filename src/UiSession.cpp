@@ -146,10 +146,6 @@ void UiSession::attach(UiPresentation& presentation)
 {
     assert(!Widget::input_dispatch_depth_);
     assert(!presentation.view_.parent());
-    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
-    {
-        presentation.view_.resetInteraction();
-    }
     presentation.view_.visible_ = true;
     presentations_.push_back(&presentation);
     if (presentation.inputOwnership_ == UiInputOwnership::Modal)
@@ -177,7 +173,7 @@ void UiSession::renderFrame()
     if (auto* input = interactiveView())
     {
         const auto revision = input->interactionRevision();
-        input->tickInputState();
+        input->repeatNavigation();
         if (input->interactionRevision() != revision)
         {
             Widget::cancelPointerCapture();
@@ -312,8 +308,4 @@ void UiSession::updateTextInput()
 void UiSession::toggleFullscreen()
 {
     driver_.toggleFullscreen();
-    if (auto* owner = inputOwner())
-    {
-        owner->onToggleFullscreen();
-    }
 }

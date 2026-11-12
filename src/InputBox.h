@@ -38,11 +38,17 @@ protected:
 class InputBox : public UiScreen<int, TextInput>
 {
 public:
-    using UiScreen<int, TextInput>::UiScreen;
+    explicit InputBox(const std::string& title = { }, int fontSize = 20) : UiScreen(title, fontSize)
+    {
+        onClick(*this, [this](UiFlow)
+            {
+                return complete(0);
+            });
+        onDismiss([this](UiFlow)
+            {
+                return complete(-1);
+            });
+    }
 
     UiTask<int> run(UiFlow& ui) { return ui.choose(*this); }
-
-    bool onConfirm() override { return completeFromInput(0); }
-
-    bool onCancel() override { return completeFromInput(-1); }
 };

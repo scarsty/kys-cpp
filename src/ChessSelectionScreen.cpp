@@ -36,6 +36,14 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
         if (!item.category.empty() && std::ranges::find(categories_, item.category) == categories_.end())
             categories_.push_back(item.category);
     filter();
+    onClick(*this, [this](UiFlow ui)
+        {
+            return confirmSelection(std::move(ui));
+        });
+    onDismiss([this](UiFlow ui)
+        {
+            return dismissSelection(std::move(ui));
+        });
 }
 
 ChessSelectionPosition ChessSelectionScreen::position() const
@@ -962,11 +970,6 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     return false;
 }
 
-bool ChessSelectionScreen::onConfirm()
-{
-    return Widget::activate([this](UiFlow ui) { return confirmSelection(std::move(ui)); });
-}
-
 UiTask<void> ChessSelectionScreen::confirmSelection(UiFlow ui)
 {
     if (expanded_ || inspection_.has_value() || layout_ == ChessSelectionLayout::Tabbed)
@@ -991,11 +994,6 @@ void ChessSelectionScreen::closeInspection()
     characterInspector_ = {};
     detailScroll_ = inspectionOriginScroll_;
     ++revision_;
-}
-
-bool ChessSelectionScreen::onCancel()
-{
-    return Widget::activate([this](UiFlow ui) { return dismissSelection(std::move(ui)); });
 }
 
 UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
@@ -1036,6 +1034,14 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
             confirm_->setText("搜尋");
             cancel_->setText("取消");
             confirm_->setFlatPrimary(true);
+            onClick(*confirm_, [this](UiFlow)
+                {
+                    return complete(0);
+                });
+            onClick(*cancel_, [this](UiFlow)
+                {
+                    return complete(-1);
+                });
 
             arrangeControls();
         }
@@ -1052,19 +1058,6 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
         std::optional<SDL_Rect> textInputArea() const override
         {
             return SDL_Rect{ frame_.x + 40, frame_.y + 84, frame_.w - 80, 24 };
-        }
-
-        bool onConfirm() override
-        {
-            if (focusedChild() == confirm_)
-            {
-                completeFromInput(0);
-            }
-            else if (focusedChild() == cancel_)
-            {
-                completeFromInput(-1);
-            }
-            return true;
         }
 
     private:

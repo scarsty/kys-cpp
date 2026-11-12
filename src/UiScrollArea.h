@@ -146,7 +146,8 @@ class UiScrollArea : public Widget
         dragged_ = false;
     }
 
-    bool onConfirm() override
+protected:
+    bool onActivate() override
     {
         return true;
     }

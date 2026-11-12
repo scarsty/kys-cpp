@@ -6,16 +6,6 @@
 class UISave : public MenuText
 {
 public:
-    void onPresentation() override
-    {
-        Menu::onPresentation();
-        refreshEntries();
-        if (mode_ == 1)
-        {
-            childs_[static_cast<int>(Slot::Auto)]->setVisible(false);
-        }
-    }
-
     [[nodiscard]] UiTask<void> selectSlot(UiFlow ui, int selection);
 
     UISave();

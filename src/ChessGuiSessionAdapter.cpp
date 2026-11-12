@@ -1789,7 +1789,7 @@ UiTask<void> ChessGuiSessionAdapter::showOfflineBattle(UiFlow& ui)
 
         ChessOfflineBattleScreenNode screen(*this, local, opponent, session_, battleSeed, std::move(actionIds),
                                             std::move(labels));
-        screen.setStartItem(activeChild);
+        screen.focusChild(activeChild);
         const auto result = co_await ui.run(screen);
 
         activeChild = screen.focusedIndex();

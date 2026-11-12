@@ -8,12 +8,12 @@ template <class Result, class Content = Widget>
 class UiScreen : public Content
 {
 public:
-    using Content::Content;
     using Decision = Result;
 
-    UiBackground backgroundPolicy() const override
+    template <class... Args>
+    explicit UiScreen(Args&&... args) : Content(std::forward<Args>(args)...)
     {
-        return UiBackground::SceneOnly;
+        this->setBackgroundPolicy(UiBackground::SceneOnly);
     }
 
     [[nodiscard]] UiTask<void> complete(Result result)

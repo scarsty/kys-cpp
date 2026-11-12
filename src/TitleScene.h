@@ -7,7 +7,6 @@
 class TitleScene : public Widget
 {
 public:
-    UiBackground backgroundPolicy() const override { return UiBackground::None; }
     [[nodiscard]] UiTask<void> run(UiFlow& ui);
 
     [[nodiscard]] UiTask<void> act(UiFlow& ui, int r);

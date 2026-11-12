@@ -617,6 +617,7 @@ UiTask<void> MainScene::advance(UiFlow ui)
 
 UiTask<int> MainScene::run(UiFlow& ui)
 {
+    completed_ = false;
     calViewRegion();
     // 新局或讀檔先進入實際所在地，避免在切換前呈現一幀主地圖。
     if (force_submap_ >= 0)

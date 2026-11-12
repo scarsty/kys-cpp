@@ -297,6 +297,7 @@ std::string getSlotSummary(int slot)
 
 TitleScene::TitleScene()
 {
+    setBackgroundPolicy(UiBackground::None);
     battle_mode_ = GameUtil::getInstance()->getInt("game", "battle_mode");
     // Text-only menu: 5 items, each 4 CJK chars at size 36 ~= 144px wide.
     auto mt = std::make_unique<MenuText>();

@@ -39,9 +39,7 @@ public:
   void onValueChanged() override;
   void layout() override;
 
-private:
-  void onToggleFullscreen() override;
-
+  private:
   enum class Row
   {
       ManualCamera,

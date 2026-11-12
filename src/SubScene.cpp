@@ -733,6 +733,7 @@ UiTask<void> SubScene::advance(UiFlow ui)
 
 UiTask<int> SubScene::run(UiFlow& ui)
 {
+    completed_ = false;
     auto& view = *this;
     UiFlow::LocationScope location(ui, view);
     UiScopeExit cleanup([&]

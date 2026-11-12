@@ -22,7 +22,7 @@ template <class View>
 constexpr bool hasScreenResult = requires { typename View::Decision; };
 
 static_assert(!hasScreenResult<TextBox> && !hasScreenResult<Button> && !hasScreenResult<Head>);
-static_assert(!hasScreenResult<TextInput> && !hasScreenResult<Menu> && !hasScreenResult<MenuList>);
+static_assert(!hasScreenResult<TextInput> && !hasScreenResult<MenuList>);
 static_assert(hasScreenResult<DismissibleTextBox> && hasScreenResult<InputBox> && hasScreenResult<MenuText>);
 
 TEST_CASE("Focus survives child vector growth and sibling removal", "[ui][interactions][lifetime]")
@@ -309,9 +309,13 @@ public:
     using Decision = int;
     TestView(MemoryUi& memory, std::string name) : memory_(memory), name_(std::move(name))
     {
+        setBackgroundPolicy(UiBackground::PreviousScreen);
+        onClick(*this, [this](UiFlow)
+            {
+                ++confirms;
+                return complete(42);
+            });
     }
-
-    UiBackground backgroundPolicy() const override { return UiBackground::PreviousScreen; }
 
     bool answer(int value) { return completeFromInput(value); }
     void draw() override
@@ -321,11 +325,6 @@ public:
     void onPointerInputReset() override
     {
         ++resets;
-    }
-    bool onConfirm() override
-    {
-        ++confirms;
-        return completeFromInput(42);
     }
     int resets{ };
     int confirms{ };
@@ -361,9 +360,7 @@ TEST_CASE("Screen composition replaces the background and dims once at the root"
 
     struct Screen : UiScreen<int, Content>
     {
-        using UiScreen<int, Content>::UiScreen;
-
-        UiBackground backgroundPolicy() const override { return UiBackground::None; }
+        explicit Screen(MemoryUi& memory) : UiScreen(memory) { setBackgroundPolicy(UiBackground::None); }
 
         bool answer() { return completeFromInput(7); }
     } screen(memory);
@@ -416,7 +413,10 @@ TEST_CASE("Shared focus skips disabled controls and slider navigation clamps its
     CHECK(group.onNavigate({UiNavigation::Next}));
     CHECK(group.focusedIndex() == 0);
     UiChoice choice(3);
-    choice.onConfirm();
+    EngineEvent confirm{ };
+    confirm.type = EVENT_KEY_UP;
+    confirm.key.key = K_RETURN;
+    choice.dispatchInput(confirm);
     CHECK(choice.value() == 1);
     choice.onNavigate({UiNavigation::Left});
     CHECK(choice.value() == 0);
@@ -903,13 +903,12 @@ TEST_CASE("Cancellation skips an accepted action factory before it starts", "[ui
     CHECK(invoked == 0);
 }
 
-TEST_CASE("Keyboard, held input and text entry follow focus independently of visual selection",
-          "[ui][coroutine][session][input]")
+TEST_CASE("Keyboard activation and text entry follow focus independently of visual selection",
+    "[ui][coroutine][session][input]")
 {
     struct InputControl : Widget
     {
         int keys{ };
-        int ticks{ };
         int confirms{ };
 
         bool onEvent(EngineEvent&) override
@@ -918,12 +917,7 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
             return false;
         }
 
-        void onInputStateTick() override
-        {
-            ++ticks;
-        }
-
-        bool onConfirm() override
+        bool onActivate() override
         {
             ++confirms;
             return true;
@@ -937,15 +931,9 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
 
     struct InputContainer : Widget
     {
-        Widget* focus{ };
         int confirms{ };
 
-        Widget* focusedChild() override
-        {
-            return focus;
-        }
-
-        bool onConfirm() override
+        bool onActivate() override
         {
             ++confirms;
             return true;
@@ -954,20 +942,18 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
 
     auto* selected = root.addChild<InputControl>();
     auto* editing = root.addChild<InputControl>();
-    root.focusChild(0);
-    root.focus = editing;
+    selected->setState(Widget::NodePress);
+    editing->focus();
 
     EngineEvent event{ };
     event.type = EVENT_KEY_DOWN;
     event.key.key = K_RIGHT;
     root.dispatchInput(event);
-    root.tickInputState();
     CHECK(editing->keys == 1);
-    CHECK(editing->ticks == 1);
     CHECK(selected->keys == 0);
-    CHECK(selected->ticks == 0);
     CHECK(root.textInputTarget() == editing);
-    CHECK(root.focusedIndex() == 0);
+    CHECK(root.focusedIndex() == 1);
+    CHECK(selected->getState() == Widget::NodePress);
 
     event.type = EVENT_KEY_UP;
     event.key.key = K_RETURN;
@@ -975,7 +961,7 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
     CHECK(editing->confirms == 1);
     CHECK(root.confirms == 0);
 
-    root.focus = selected;
+    selected->focus();
     root.dispatchInput(event);
     CHECK(selected->confirms == 1);
     CHECK(editing->confirms == 1);
@@ -1042,6 +1028,76 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
         CHECK(starts == 1);
     };
     runUi(session, application(), waitForShutdown(ui));
+}
+
+TEST_CASE("Context actions override dismissal and otherwise use the same dismissal binding", "[ui][coroutine][actions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView view(memory, "context");
+    int expected = 1;
+    view.onDismiss([&](UiFlow)
+        {
+            return view.complete(1);
+        });
+    SECTION("right click uses dismissal") { }
+    SECTION("right click uses an explicit context action")
+    {
+        expected = 2;
+        view.onContextMenu([&](UiFlow)
+            {
+                return view.complete(2);
+            });
+    }
+    memory.onInput = [&](Widget& target)
+    {
+        PointerEvent event;
+        event.source = PointerSource::Mouse;
+        event.button = SDL_BUTTON_RIGHT;
+        event.phase = PointerPhase::ButtonUp;
+        target.dispatchPointerEvent(event);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(view) == expected);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+}
+
+TEST_CASE("Enter activates the focused action before a separate Continue control", "[ui][coroutine][focus]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView view(memory, "overview");
+    auto* unit = view.addChild<UiRegion>();
+    auto* proceed = view.addChild<UiRegion>();
+    int inspections{ };
+    view.onClick(*unit, ui::co_invoke([&](UiFlow) -> UiTask<void>
+                            {
+                                ++inspections;
+                                co_return;
+                            }));
+    view.onClick(*proceed, [&](UiFlow)
+        {
+            return view.complete(9);
+        });
+    memory.onInput = [&](Widget& target)
+    {
+        (inspections < 2 ? unit : proceed)->focus();
+        EngineEvent event{ };
+        event.type = EVENT_KEY_UP;
+        event.key.key = K_RETURN;
+        target.dispatchInput(event);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(view) == 9);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(inspections == 2);
+    CHECK(view.confirms == 0);
 }
 
 TEST_CASE("Completed actions accept the next event without a frame or screen reset", "[ui][coroutine][actions]")

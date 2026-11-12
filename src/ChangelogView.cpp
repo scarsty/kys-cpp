@@ -36,7 +36,7 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
     }
     body_ = addChild<UiScrollArea>();
     body_->layout(bodyFrame, {float(bodyFrame.w), float(y + 16)});
-    actions_ = addChild<UiFocusGroup>(UiFocusGroup::Direction::Horizontal);
+    actions_ = addChild<UiFocusGroup>(UiFocusDirection::Horizontal);
     actions_->focus();
     back_ = actions_->addChild<UiRegion>();
     actions_->focusChild(0);

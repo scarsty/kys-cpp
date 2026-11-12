@@ -9,18 +9,7 @@
 class Scene : public UiScreen<int>
 {
 public:
-    UiBackground backgroundPolicy() const override
-    {
-        return UiBackground::None;
-    }
-
     using Decision = int;
-
-    void onPresentation() override
-    {
-        completed_ = false;
-        result_ = -1;
-    }
 
     Scene();
     virtual ~Scene();
@@ -134,18 +123,10 @@ public:
     Camera camera_;    //镜头位置
 
 protected:
-    int result_ = -1;
     bool completed_{ };
 
     virtual UiTask<void> advance(UiFlow ui) = 0;
     UiTask<void> runScene(UiFlow ui, UiTask<void> animation = boost::cobalt::noop{ });
-
-    UiTask<void> completeWithResult(int value)
-    {
-        result_ = value;
-        completed_ = true;
-        co_await complete(result_);
-    }
 
     static UiTask<void> openConsole(UiFlow ui);
 

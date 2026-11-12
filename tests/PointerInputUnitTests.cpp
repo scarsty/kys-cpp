@@ -479,7 +479,7 @@ TEST_CASE("A popup background uses ordinary capture and bubbles one confirmation
     {
         int confirms{ };
 
-        bool onConfirm() override
+        bool onActivate() override
         {
             ++confirms;
             return true;
@@ -525,7 +525,7 @@ TEST_CASE("A popup child consumes confirmation ahead of its background", "[point
     {
         int confirms{ };
 
-        bool onConfirm() override
+        bool onActivate() override
         {
             ++confirms;
             return true;

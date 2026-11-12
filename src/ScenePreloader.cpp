@@ -53,6 +53,7 @@ namespace ScenePreloader
 
 PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads) : message_(std::move(message)), loads_(loads)
 {
+    setBackgroundPolicy(UiBackground::None);
     // 固定已呈現的背景，避免底層畫面在提示出現前觸發另一筆延遲載入。
 
     auto* engine = Engine::getInstance();

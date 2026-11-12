@@ -39,32 +39,11 @@ constexpr SuperMenuTapAction superMenuTapAction(bool doubleTapMode, int item, in
 class SuperMenuText : public UiScreen<int>
 {
 public:
-    UiBackground backgroundPolicy() const override
-    {
-        return UiBackground::PreviousScreen;
-    }
-
     using Decision = int;
 
     SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage);
     SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage, SuperMenuTextExtraOptions extraOpts);
     virtual ~SuperMenuText() = default;
-
-    void onPresentation() override
-    {
-        result_ = -1;
-    }
-
-    int getResult() const
-    {
-        return result_;
-    }
-
-    UiTask<void> completeWithResult(int value)
-    {
-        result_ = value;
-        co_await complete(result_);
-    }
 
     bool onEvent(EngineEvent& event) override;
 
@@ -116,9 +95,8 @@ public:
 
 protected:
     void setConfirmation(bool confirmation) { extraOpts_.confirmation_ = confirmation; }
-    int result_ = -1;
 
-  private:
+private:
     void refreshSearch();
     std::string appliedQuery_;
     void defaultPage();

@@ -476,7 +476,13 @@ BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
         manual_camera_enabled_,
     })
 {
+    setBackgroundPolicy(UiBackground::None);
     rand_.set_seed();
+    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            dismissPieceInspector();
+            co_return;
+        }));
     previous_music_ = Audio::getInstance()->getCurrentMusic();
     battle_map_.initialize(COORD_COUNT);
     assert(session.state().preparedBattle);
@@ -2426,15 +2432,6 @@ void BattleSceneHades::onPointerInputReset()
     battle_control_capture_.reset();
 }
 
-bool BattleSceneHades::onContextMenu()
-{
-    if (!active_paper_battle_view_)
-    {
-        dismissPieceInspector();
-    }
-    return true;
-}
-
 bool BattleSceneHades::canToggleBattlePause() const
 {
     return battleSceneCanTogglePause(result_);
@@ -2698,31 +2695,28 @@ struct PositionSwapDecision
 class PositionSwapNode : public UiScreen<PositionSwapDecision>
 {
 public:
-    UiBackground backgroundPolicy() const override { return UiBackground::PreviousScreen; }
-
     explicit PositionSwapNode(BattleSceneHades* battle) : battle_(battle)
     {
+        setBackgroundPolicy(UiBackground::PreviousScreen);
         auto* back = addChild<Button>();
         back->setText("返回佈陣選單");
         back->setFontSize(18);
         back->setFlatStyle(208, 48);
         back->setFlatIcon(KysChess::ChessUiStyle::Icon::Left);
         back->setPosition(bounds().x + (1056), bounds().y + (16));
+        auto close = [this](UiFlow)
+        {
+            return complete({ });
+        };
+        onClick(*back, close);
+        onDismiss(std::move(close));
+        back->focus();
     }
 
     void draw() override
     {
         KysChess::ChessUiStyle::panel(16, 16, 1248, 48);
         KysChess::ChessUiStyle::label("地圖佈陣 · 點選兩枚友軍交換位置", 20, 32, 30, KysChess::ChessUiStyle::ink, 620);
-    }
-
-    bool onConfirm() override
-    {
-        if (focusedChild() == getChild(0))
-        {
-            onCancel();
-        }
-        return true;
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override
@@ -2775,12 +2769,6 @@ public:
             completeFromInput({ battle_->swapSelectedUnitId_, clickedUnitId });
         }
         return PointerResult::Handled;
-    }
-
-    bool onCancel() override
-    {
-        completeFromInput({ });
-        return true;
     }
 
 private:
@@ -2973,12 +2961,6 @@ void BattleSceneHades::advanceScenePresentationFrame()
             }
         }
     }
-}
-
-bool BattleSceneHades::onCancel()
-{
-    dismissPieceInspector();
-    return true;
 }
 
 void BattleSceneHades::renderExtraRoleInfo(
@@ -3305,6 +3287,10 @@ UiTask<void> BattleSceneHades::playback(UiFlow ui)
     while (result_ < 0 || playback_pacing_.active())
     {
         co_await ui.nextFrame();
+        if (ui.ownsInput(*this) && !actionRunning())
+        {
+            updateCameraControls();
+        }
         co_await advanceBattlePlayback(ui);
     }
     // 戰鬥結束時保留已開啟的日誌或對話框，關閉後才離開戰場。

@@ -64,8 +64,10 @@ public:
         onOpen([this](UiFlow ui) { return load(std::move(ui)); });
         onClick(*this, ui::co_invoke([this](UiFlow) -> UiTask<void>
                            {
-                               co_await complete(0);
-                               co_return;
+                               if (ready_ && tapAnywhereEnabled())
+                               {
+                                   co_await complete(0);
+                               }
                            }));
         onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
             pinned_.reset();
@@ -98,22 +100,30 @@ public:
             Engine::getInstance()->fillColor(context, statusX, 705,
                 static_cast<int>(statusWidth * loads_.fraction()), 3);
         }
-        else label(tapAnywhereEnabled()
-            ? (session_.state().options.positionSwapEnabled ? "載入完成 · 點擊任意處進入佈陣 · Enter 繼續"
-                                                          : "載入完成 · 點擊任意處開始戰鬥 · Enter 繼續")
-            : "懸停預覽 · 點擊棋子固定／羈絆展開 · Enter 繼續", 17, statusX, 675, muted, statusWidth);
-        controlSurface(Layout::proceed, { .disabled = !ready_, .primary = ready_ });
+        else
+            label(tapAnywhereEnabled() ? "點擊空白處繼續 · 方向鍵／Tab 選擇 · Enter 操作焦點項目" : "懸停預覽 · 點擊固定／展開 · 方向鍵／Tab 選擇 · Enter 操作", 17, statusX, 675, muted, statusWidth);
+        auto proceedState = proceed_ ? proceed_->interaction() : ControlState{ };
+        proceedState.disabled = !ready_;
+        proceedState.primary = ready_;
+        controlSurface(Layout::proceed, proceedState);
         controlLabel(Layout::proceed,
                      ready_ ? (session_.state().options.positionSwapEnabled ? "進入佈陣" : "開始戰鬥") : "準備中…",
                      Type::sectionTitle, ready_ ? darkLabel : context);
+        if (auto* focused = focusedChild(); focused && focused != proceed_ && focused->hasKeyboardFocus())
+        {
+            const auto frame = focused->bounds();
+            Engine::getInstance()->drawRoundedRect(focusLine, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+        }
     }
 
     void layout() override
     {
         if (laidOutRevision_ == revision_)
             return;
+        const auto focusFrame = focusedChild() ? std::optional{ focusedChild()->bounds() } : std::nullopt;
         laidOutRevision_ = revision_;
         clearChilds();
+        proceed_ = nullptr;
         controls_.clear();
         if (!ready_)
         {
@@ -181,29 +191,39 @@ public:
 
                                                             co_return;
                                                         }) });
-        if (tapAnywhereEnabled())
+        for (const auto& control : controls_)
         {
-            addChild<UiCanvasRegion>();
-        }
-        else
-        {
-            for (const auto &control : controls_)
+            auto* region = addChild<UiRegion>();
+            region->setFrame(control.frame);
+            if (control.target)
             {
-                auto region = addChild<UiRegion>();
-                region->setFrame(control.frame);
-                if (control.target)
-                {
-                    const auto target = *control.target;
-                    onHover(*region, ui::co_invoke([this, target](UiFlow) -> UiTask<void> {
-                        if (!pinned_)
-                            select(target);
-                        co_return;
-                    }));
-                    onClick(*region, [this, target](UiFlow ui) { return activateTarget(std::move(ui), target); });
-                }
-                else
-                    onClick(*region, control.activate);
+                const auto target = *control.target;
+                onHover(*region, ui::co_invoke([this, target](UiFlow) -> UiTask<void>
+                                     {
+                                         if (!pinned_)
+                                         {
+                                             select(target);
+                                         }
+                                         co_return;
+                                     }));
+                onClick(*region, [this, target](UiFlow ui)
+                    {
+                        return activateTarget(std::move(ui), target);
+                    });
             }
+            else
+            {
+                onClick(*region, control.activate);
+            }
+            if (focusFrame && SDL_RectsEqual(&control.frame, &*focusFrame))
+            {
+                region->focus();
+            }
+            proceed_ = region;
+        }
+        if (!focusedChild())
+        {
+            proceed_->focus();
         }
     }
     std::uint64_t controlLayoutRevision() const override
@@ -215,23 +235,12 @@ public:
     {
         if (!ready_)
             return true;
-        if (navigation.repeated)
-            return true;
         if (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown)
         {
             changeDetailPage(navigation.step());
             return true;
         }
-        if (navigation.dx() || navigation.dy())
-        {
-            const int side = navigation.dx() ? (navigation.dx() > 0 ? 1 : 0) : pinned_ ? pinned_->side : 0;
-            int index = pinned_ && pinned_->kind != Kind::Combo ? pinned_->index : 0;
-            index += navigation.dy();
-            if (!teams_[side].empty())
-                pin({Kind::Unit, side, std::clamp(index, 0, int(teams_[side].size()) - 1)});
-            return true;
-        }
-        return false;
+        return navigateFocus(navigation);
     }
 
 private:
@@ -259,6 +268,7 @@ private:
     std::uint64_t revision_{ };
     std::optional<std::uint64_t> laidOutRevision_;
     std::vector<Control> controls_;
+    UiRegion* proceed_{ };
     std::optional<Target> selected_;
     std::optional<Target> pinned_;
     int detailPage_{};
@@ -353,7 +363,7 @@ private:
             const auto& stats = *unit.initializedCombatStats;
             const auto row = Layout::row(side, i);
             const bool selected = selected_ && selected_->kind != Kind::Combo && selected_->side == side && selected_->index == i;
-            if (selected || (ready_ && !tapAnywhereEnabled() && contains(row, pointer)))
+            if (selected || (ready_ && contains(row, pointer)))
             {
                 panel(row.x, row.y, row.w, row.h, activeFill);
             }
@@ -488,12 +498,6 @@ private:
             asset("chess-preparation", iconId(Icon::Up), {1202, 553, 28, 24});
             asset("chess-preparation", iconId(Icon::Down), {1202, 613, 28, 24});
         }
-    }
-
-    // 方向鍵控制檢視器，Enter 仍是畫面的繼續操作。
-    Widget *focusedChild() override
-    {
-        return nullptr;
     }
 
     UiTask<void> activateTarget(UiFlow ui, Target target)

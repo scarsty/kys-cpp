@@ -9,20 +9,22 @@
 class Talk : public UiScreen<int>
 {
 public:
-    UiBackground backgroundPolicy() const override
-    {
-        return UiBackground::PreviousScreen;
-    }
-
     using Decision = int;
 
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
-    void onPresentation() override;
-
     Talk()
     {
+        setBackgroundPolicy(UiBackground::PreviousScreen);
         addChild<UiCanvasRegion>();
+        onClick(*this, [this](UiFlow)
+            {
+                return advancePage();
+            });
+        onDismiss([this](UiFlow)
+            {
+                return complete(-1);
+            });
     }
 
     Talk(std::string c, int h = -1) : Talk()
@@ -35,23 +37,15 @@ public:
 
     virtual void draw() override;
 
-    //virtual void onEvent(BP_Event& e) override;
-    virtual bool onConfirm() override;
-
     void setContent(std::string c) { content_ = c; }
 
     void setHeadID(int h) { head_id_ = h; }
 
     void setHeadStyle(int s) { head_style_ = s; }
 
-    bool onCancel() override
-    {
-        return completeFromInput(-1);
-    }
-
-protected:
-
 private:
+    void prepareText();
+    UiTask<void> advancePage();
     std::string content_;
     int head_id_ = -1;
     int head_style_ = 0;

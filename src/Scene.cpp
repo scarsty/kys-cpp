@@ -44,6 +44,7 @@ UiTask<void> fadeScene(UiFlow& ui, Scene& scene, const bool& completed, bool dar
 
 Scene::Scene()
 {
+    setBackgroundPolicy(UiBackground::None);
 }
 
 Scene::~Scene()
@@ -367,5 +368,5 @@ UiTask<void> Scene::advanceScene(UiFlow ui)
             co_await advance(ui);
         }
     }
-    co_await complete(result_);
+    co_await complete(-1);
 }

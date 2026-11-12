@@ -51,6 +51,7 @@ std::string synergyProgress(const ChessComboMetadata &combo)
 
 BattleStatsView::BattleStatsView()
 {
+    setBackgroundPolicy(UiBackground::None);
     actions_ = addChild<UiFocusGroup>();
     focusChild(0);
     for (int i = 0; i < buttons_.size(); ++i)

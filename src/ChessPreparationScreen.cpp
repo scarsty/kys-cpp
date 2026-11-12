@@ -87,6 +87,18 @@ PanelTextLayout layoutProse(const std::vector<PanelTextSourceRow>& rows, int wid
 ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, ChessGuiSessionAdapter &controller)
     : session_(session), controller_(controller)
 {
+    onDismiss([this](UiFlow)
+        {
+            return dismiss();
+        });
+    onClick(*this, ui::co_invoke([this](UiFlow) -> UiTask<void>
+                       {
+                           if (equipmentPopover_.pinned)
+                           {
+                               dismissEquipmentPopover();
+                           }
+                           co_return;
+                       }));
     onShortcut(K_Q, ui::co_invoke([this](UiFlow) -> UiTask<void> {
                    if (replacementIncomingId_ >= 0)
                        back();
@@ -387,6 +399,7 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, PanelFram
                                                              ->equipType;
                                         rebuild();
                                         equipmentPopover_.pin(equipment);
+                                        focusChild(-1);
 
                                         co_return;
                                     }));
@@ -1095,6 +1108,7 @@ void ChessPreparationScreen::equipmentInspector()
         const auto metadata = chessEquipmentMetadata(session_.content(), equipment->itemId);
         button("equipment-effects", {x, detailY, width, 56}, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
                    equipmentPopover_.pin(equipmentId_);
+                   focusChild(-1);
                    co_return;
                }),
                "完整效果與專屬加成");
@@ -1752,11 +1766,6 @@ ChessPreparationScreen::Control* ChessPreparationScreen::hit(SDL_FPoint point)
     return target && target != this ? static_cast<Control*>(target) : nullptr;
 }
 
-Widget* ChessPreparationScreen::focusedChild()
-{
-    return equipmentPopover_.pinned ? nullptr : Widget::focusedChild();
-}
-
 std::string ChessPreparationScreen::focusKey()
 {
     auto* focused = Widget::focusedChild();
@@ -1973,46 +1982,32 @@ bool ChessPreparationScreen::onNavigate(UiNavigation navigation)
     return navigateFocus(navigation);
 }
 
-bool ChessPreparationScreen::onCancel()
+UiTask<void> ChessPreparationScreen::dismiss()
 {
-    return Widget::activate(ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        if (replacementIncomingId_ >= 0)
-            back();
-        else if (guideStep_ >= 0)
-            finishGuide();
-        else if (equipmentPopover_.equipmentId >= 0)
-            dismissEquipmentPopover();
-        else if (!confirmation_.armedKey.empty())
-        {
-            confirmation_.reset();
-            touchHint_.clear();
-            rebuild();
-        }
-        else if (view_ == View::Piece && !characterInspector_.expanded)
-            co_await complete(0);
-        else
-            back();
-        co_return;
-    }));
-}
-
-bool ChessPreparationScreen::onContextMenu()
-{
-    return onCancel();
-}
-
-bool ChessPreparationScreen::onConfirm()
-{
-    if (equipmentPopover_.pinned)
-    {
+    if (replacementIncomingId_ >= 0)
+        back();
+    else if (guideStep_ >= 0)
+        finishGuide();
+    else if (equipmentPopover_.equipmentId >= 0)
         dismissEquipmentPopover();
-        return true;
+    else if (!confirmation_.armedKey.empty())
+    {
+        confirmation_.reset();
+        touchHint_.clear();
+        rebuild();
     }
-    return false;
+    else if (view_ == View::Piece && !characterInspector_.expanded)
+        co_await complete(0);
+    else
+        back();
 }
 
 void ChessPreparationScreen::dismissEquipmentPopover()
 {
+    if (equipmentPopover_.pinned)
+    {
+        findControl("equipment-effects")->focus();
+    }
     dismissedPopoverId_ = equipmentPopover_.equipmentId;
     equipmentPopover_.dismiss();
     popoverFrame_ = {};

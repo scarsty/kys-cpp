@@ -48,7 +48,7 @@ Color mutedTextColorForStyle()
 
 ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : settings_(settings)
 {
-    rows_ = addChild<UiFocusGroup>(UiFocusGroup::Direction::Vertical);
+    rows_ = addChild<UiFocusGroup>(UiFocusDirection::Vertical);
     focusChild(0);
     for (int i = 0; i < rowCount(); ++i)
     {
@@ -105,12 +105,24 @@ SystemSettingsData ChessSystemSettingsMenu::settings() const
             toggleValue(value, row) = static_cast<UiToggle &>(*controls_[i]).value();
         else if (row == Row::BattleSpeed)
             value.battleSpeed = 2 - static_cast<UiChoice &>(*controls_[i]).value();
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        else if (row == Row::BorderlessFullscreen)
+        {
+            value.borderlessFullscreen = SystemSettings::getInstance()->data().borderlessFullscreen;
+        }
+#endif
     }
     return value;
 }
 
 bool ChessSystemSettingsMenu::isToggleRow(Row row) const
 {
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    if (row == Row::BorderlessFullscreen)
+    {
+        return false;
+    }
+#endif
     return !isVolumeRow(row) && !isActionRow(row) && row != Row::BattleSpeed;
 }
 
@@ -239,6 +251,11 @@ UiTask<void> ChessSystemSettingsMenu::activateRow(Row row)
 {
     switch (row)
     {
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    case Row::BorderlessFullscreen:
+        SystemSettings::getInstance()->setBorderlessFullscreen(!SystemSettings::getInstance()->data().borderlessFullscreen);
+        break;
+#endif
     case Row::Done:
         co_await complete(settings());
         break;
@@ -253,14 +270,6 @@ UiTask<void> ChessSystemSettingsMenu::activateRow(Row row)
 void ChessSystemSettingsMenu::onValueChanged()
 {
     SystemSettings::getInstance()->update(settings(), false);
-}
-
-void ChessSystemSettingsMenu::onToggleFullscreen()
-{
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    auto &toggle = static_cast<UiToggle &>(*controls_[rowIndex(Row::BorderlessFullscreen)]);
-    toggle.onConfirm();
-#endif
 }
 
 void ChessSystemSettingsMenu::draw()
@@ -286,7 +295,7 @@ void ChessSystemSettingsMenu::draw()
         "手動鏡頭",
         "顯示戰鬥日誌",
         "紙片3D戰場",
-        "戰前點擊任意處繼續",
+        "戰前點擊空白處繼續",
         "音樂",
         "音效",
         "戰鬥速度",
@@ -295,7 +304,8 @@ void ChessSystemSettingsMenu::draw()
         "無邊框全螢幕 (F10)",
 #endif
         "完成",
-        "取消"};
+        "取消"
+    };
 
     for (int i = 0; i < rowCount(); ++i)
     {

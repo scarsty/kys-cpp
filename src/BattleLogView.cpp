@@ -76,12 +76,11 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     popupShield_ = addChild<UiRegion>();
     popupShield_->setSize(1280, 720);
     popupList_ = popupShield_->addChild<UiChoiceList>();
-    onClick(*popupShield_, ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        popup_ = -1;
-        popupShield_->setVisible(false);
-        ++revision_;
-        co_return;
-    }));
+    onClick(*popupShield_, ui::co_invoke([this](UiFlow) -> UiTask<void>
+                               {
+                                   closeFilter();
+                                   co_return;
+                               }));
     onClick(*popupList_, ui::co_invoke([this](UiFlow) -> UiTask<void> {
         selectFilter(popupList_->selected());
         co_return;
@@ -90,9 +89,7 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
         if (popup_ >= 0)
         {
-            popup_ = -1;
-            popupShield_->setVisible(false);
-            ++revision_;
+            closeFilter();
         }
         else
             co_await complete(0);
@@ -197,6 +194,15 @@ void BattleLogView::openFilter(int filter)
     popupList_->layoutChoices(popupFrame(), int(options_.size()), popupRowHeight);
     popupList_->select(popupSelection);
     popupShield_->setVisible(true);
+    popupList_->focus();
+    ++revision_;
+}
+
+void BattleLogView::closeFilter()
+{
+    popup_ = -1;
+    popupShield_->setVisible(false);
+    actions_->focus();
     ++revision_;
 }
 
@@ -216,9 +222,7 @@ void BattleLogView::selectFilter(int option)
     {
         filter_.category = static_cast<BattleLogEntryCategory>(id);
     }
-    popup_ = -1;
-    popupShield_->setVisible(false);
-    ++revision_;
+    closeFilter();
     rebuildEntries();
 }
 
@@ -329,11 +333,6 @@ void BattleLogView::draw()
         renderer->popClip();
         popupList_->drawScrollbars();
     }
-}
-
-Widget *BattleLogView::focusedChild()
-{
-    return popup_ >= 0 ? static_cast<Widget*>(popupList_) : actions_;
 }
 
 bool BattleLogView::onNavigate(UiNavigation navigation)

@@ -61,6 +61,7 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
                                            fontSize_(fontSize),
                                            extraOpts_{ extraOpts }
 {
+    setBackgroundPolicy(UiBackground::PreviousScreen);
     if (extraOpts_.needInputBox_)
     {
         inputBox_ = addChild<TextInput>(title, fontSize_);
@@ -141,7 +142,7 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
         {
             if (extraOpts_.exitable_)
             {
-                co_await completeWithResult(-1);
+                co_await complete(-1);
             }
             co_return;
         }));
@@ -306,8 +307,7 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow ui, int itemIdx)
     {
         co_return;
     }
-    result_ = itemIdx;
-    co_await complete(result_);
+    co_await complete(itemIdx);
 }
 
 UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)

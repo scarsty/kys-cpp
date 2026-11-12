@@ -6,37 +6,11 @@
 // 焦點容器使用視覺子項作為唯一順序，不另存控制項索引或焦點旗標。
 class UiFocusGroup : public Widget
 {
-  public:
-    enum class Direction
+public:
+    explicit UiFocusGroup(UiFocusDirection direction = UiFocusDirection::Spatial)
     {
-        Vertical,
-        Horizontal,
-        Spatial
-    };
-    explicit UiFocusGroup(Direction direction = Direction::Spatial) : direction_(direction) {}
-    UiNavigationKeys navigationKeys() const override
-    {
-        return UiNavigationKeys::ArrowsAndWasd;
+        setFocusNavigation(direction);
     }
-    bool onNavigate(UiNavigation navigation) override
-    {
-        if ((direction_ == Direction::Vertical && navigation.dy()) || (direction_ == Direction::Horizontal && navigation.dx()))
-        {
-            navigation.action = navigation.step() < 0 ? UiNavigation::Previous : UiNavigation::Next;
-        }
-        else if (direction_ != Direction::Spatial && navigation.action != UiNavigation::Next && navigation.action != UiNavigation::Previous)
-        {
-            return false;
-        }
-        return navigateFocus(navigation);
-    }
-    PointerResult onPointerEvent(const PointerEvent &) override
-    {
-        return PointerResult::Ignored;
-    }
-
-  private:
-    Direction direction_;
 };
 
 class UiToggle : public UiRegion
@@ -50,7 +24,9 @@ class UiToggle : public UiRegion
     {
         value_ = value;
     }
-    bool onConfirm() override
+
+protected:
+    bool onActivate() override
     {
         value_ = !value_;
         notifyValueChanged();
@@ -78,11 +54,15 @@ class UiChoice : public UiRegion
         assert(selected >= 0 && selected < count_);
         selected_ = selected;
     }
-    bool onConfirm() override
+
+protected:
+    bool onActivate() override
     {
         step(1);
         return true;
     }
+
+public:
     bool onNavigate(UiNavigation navigation) override
     {
         if (!navigation.dx())
@@ -129,10 +109,14 @@ class UiSlider : public UiRegion
         edit(value_ + navigation.dx() * 5);
         return true;
     }
-    bool onConfirm() override
+
+protected:
+    bool onActivate() override
     {
         return true;
     }
+
+public:
     PointerResult onPointerEvent(const PointerEvent &event) override
     {
         if (event.phase == PointerPhase::Cancel)

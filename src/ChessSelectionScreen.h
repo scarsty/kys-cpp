@@ -180,16 +180,9 @@ public:
 
     void layout() override;
     void draw() override;
-    UiBackground backgroundPolicy() const override
-    {
-        return UiBackground::SceneOnly;
-    }
     void drawTopmostOverlay() override;
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
-
-    bool onConfirm() override;
-    bool onCancel() override;
 
     uint64_t controlLayoutRevision() const override { return revision_; }
 

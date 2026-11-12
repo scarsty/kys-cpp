@@ -7,7 +7,6 @@
 class BattleStatsView : public UiScreen<int>
 {
 public:
-    UiBackground backgroundPolicy() const override { return UiBackground::None; }
     BattleStatsView();
     ~BattleStatsView() override;
     void setupPostBattle(const BattlePostBattleSummary& summary, const BattleReport& report,

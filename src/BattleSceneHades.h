@@ -50,15 +50,9 @@ public:
     explicit BattleSceneHades(KysChess::ChessGameSession& session);
     ~BattleSceneHades() override;
 
-    UiBackground backgroundPolicy() const override { return UiBackground::None; }
     void setID(int id);
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
     bool onEvent(EngineEvent& event) override;
-
-    void onInputStateTick() override
-    {
-        updateCameraControls();
-    }
 
     //继承自基类的函数
     virtual void draw() override;
@@ -70,10 +64,6 @@ public:
     virtual TouchPolicy touchPolicy() const override;
 
     virtual uint64_t controlLayoutRevision() const override { return battle_control_layout_revision_; }
-
-    virtual bool onContextMenu() override;
-
-    virtual bool onCancel() override;
 
     const BattleReport& getBattleReport() const { return battle_report_.report(); }
 

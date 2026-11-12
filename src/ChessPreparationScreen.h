@@ -45,21 +45,15 @@ public:
 
     void draw() override;
     void layout() override;
-    UiBackground backgroundPolicy() const override
-    {
-        return UiBackground::SceneOnly;
-    }
     void drawTopmostOverlay() override;
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onPointerInputReset() override;
-    bool onConfirm() override;
-    bool onCancel() override;
-    bool onContextMenu() override;
 
     uint64_t controlLayoutRevision() const override { return layoutRevision_; }
 
 private:
+    UiTask<void> dismiss();
     using View = ChessPreparationView;
     using Icon = ChessUiStyle::Icon;
     enum class Treatment
@@ -204,7 +198,6 @@ private:
     Control* hit(SDL_FPoint point);
     Widget* findPointerTarget(SDL_FPoint point) override;
     std::string focusKey();
-    Widget* focusedChild() override;
     Widget* hoverTarget(SDL_FPoint point) override;
 
     Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = { },
