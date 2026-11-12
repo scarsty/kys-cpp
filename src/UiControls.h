@@ -58,6 +58,7 @@ class UiToggle : public UiRegion
     bool onConfirm() override
     {
         value_ = !value_;
+        notifyValueChanged();
         return true;
     }
 
@@ -102,6 +103,7 @@ class UiChoice : public UiRegion
         if (next == selected_)
             return;
         selected_ = next;
+        notifyValueChanged();
     }
     int count_;
     int selected_{};
@@ -177,6 +179,7 @@ class UiSlider : public UiRegion
         if (value_ == value)
             return;
         value_ = value;
+        notifyValueChanged();
     }
     int value_{};
     int trackX_{};

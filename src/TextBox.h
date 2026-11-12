@@ -1,17 +1,17 @@
 #pragma once
 #include "Font.h"
-#include "UiOutput.h"
+#include "UiScreen.h"
 #include "Widget.h"
 
-class TextBox : public Widget
+class TextBox : public UiScreen<int>
 {
 public:
-    using Decision = int;
-
-    UiOutput<Decision>& decisions()
+    UiBackground backgroundPolicy() const override
     {
-        return decisions_;
+        return UiBackground::PreviousScreen;
     }
+
+    using Decision = int;
 
     static constexpr PointerActivationScope kPointerActivationScope = PointerActivationScope::HitTargetOnly;
 
@@ -42,34 +42,21 @@ public:
 
     virtual void draw() override;
 
-    void dismissAfterFrames(int frames)
-    {
-        remaining_frames_ = frames;
-    }
-
-    void backRun() override
-    {
-        if (remaining_frames_ > 0 && --remaining_frames_ == 0)
-        {
-            decisions_.publish(0);
-        }
-    }
+    UiTask<void> dismissAfterFrames(UiFlow ui, int frames);
 
     void setHaveBox(bool h) { have_box_ = h; }
 
     bool onConfirm() override
     {
-        return decisions_.publish(0) == UiPublishResult::Accepted;
+        return completeFromInput(0);
     }
 
     bool onCancel() override
     {
-        return decisions_.publish(-1) == UiPublishResult::Accepted;
+        return completeFromInput(-1);
     }
 
   protected:
-    int remaining_frames_{};
-    UiOutput<Decision> decisions_;
 
     std::string text_ = "";
     int font_size_ = 20;

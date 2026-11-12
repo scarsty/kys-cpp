@@ -18,7 +18,7 @@ UISystem::UISystem()
     active_child_ = title_->getTag();
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
-            completeWithResult(-1);
+            co_await completeWithResult(-1);
             co_return;
         }));
     int index{ };

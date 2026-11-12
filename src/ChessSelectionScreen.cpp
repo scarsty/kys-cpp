@@ -318,12 +318,13 @@ void ChessSelectionScreen::inspector()
     {
         const SDL_Rect action = SDL_Rect{920, 588, 328, 52};
         panel(frame.x, action.y - 4, frame.w, action.h + 12);
-        button(action, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   decisions_.publish(selected_);
+        button(action, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+                                                {
+                                                    co_await complete(selected_);
 
-                   co_return;
-               }),
-               true, std::nullopt, false, false, item.actionEnabled);
+                                                    co_return;
+                                                }),
+            true, std::nullopt, false, false, item.actionEnabled);
     }
 }
 
@@ -395,7 +396,7 @@ void ChessSelectionScreen::compose()
                 controlText(state), frame.w - 32, 2);
             control(frame, ui::co_invoke([this, i](UiFlow ui) -> UiTask<void> {
                         select(i);
-                        decisions_.publish(i);
+                        co_await complete(i);
 
                         co_return;
                     }));
@@ -450,7 +451,7 @@ void ChessSelectionScreen::compose()
             label(item.title, 22, frame.x + 76, frame.y + (frame.h - 22) / 2, ink, frame.w - 104, 2);
             control(frame, ui::co_invoke([this, i](UiFlow ui) -> UiTask<void> {
                         select(i);
-                        decisions_.publish(i);
+                        co_await complete(i);
 
                         co_return;
                     }));
@@ -629,12 +630,13 @@ void ChessSelectionScreen::drawOverview()
                    false, Icon::Left);
             characterInspector(*inspection_, {852, 80, 412, 496}, SDL_Rect{1064, 584, 188, 44});
         }
-        button({864, 648, 388, 44}, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   decisions_.publish(selected_);
+        button({ 864, 648, 388, 44 }, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+                                                               {
+                                                                   co_await complete(selected_);
 
-                   co_return;
-               }),
-               true);
+                                                                   co_return;
+                                                               }),
+            true);
     }
 }
 
@@ -832,12 +834,13 @@ void ChessSelectionScreen::drawTalent()
 
     panel(16, 648, 1248, 64);
     label("上下切換天賦 · 確認開始棋局 · 返回選擇難度", 18, 112, 674, muted, 740);
-    button({936, 652, 312, 52}, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-               decisions_.publish(selected_);
+    button({ 936, 652, 312, 52 }, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+                                                           {
+                                                               co_await complete(selected_);
 
-               co_return;
-           }),
-           true);
+                                                               co_return;
+                                                           }),
+        true);
 }
 
 void ChessSelectionScreen::drawChoice()
@@ -919,7 +922,7 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
         pressed_ = -1;
         Widget::activate(ui::co_invoke([this, item](UiFlow) -> UiTask<void> {
             select(item);
-            decisions_.publish(item);
+            co_await complete(item);
             co_return;
         }));
         break;
@@ -1010,7 +1013,7 @@ UiTask<void> ChessSelectionScreen::confirmSelection(UiFlow ui)
         if (browseOnly_) { if (items_[selected_].character || detailRenderer_ || !items_[selected_].description.empty()) expand(true); }
         else if (items_[selected_].actionEnabled)
         {
-            decisions_.publish(selected_);
+            co_await complete(selected_);
         }
     }
     co_return;
@@ -1050,7 +1053,7 @@ UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
     }
     else if (exitable_)
     {
-        decisions_.publish(-1);
+        co_await complete(-1);
     }
 
     co_return;
@@ -1091,11 +1094,11 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
         {
             if (confirm_->getState() == NodePress)
             {
-                decisions_.publish(0);
+                completeFromInput(0);
             }
             else if (cancel_->getState() == NodePress)
             {
-                decisions_.publish(-1);
+                completeFromInput(-1);
             }
             return true;
         }

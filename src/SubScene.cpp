@@ -31,11 +31,6 @@ SubScene::SubScene()
         {
             return openSystemMenu(std::move(ui));
         });
-    onUpdate(
-        [this](UiFlow ui)
-        {
-            return advance(std::move(ui));
-        });
     onDismiss(ui::co_invoke(
         [this](UiFlow ui) -> UiTask<void>
         {
@@ -76,10 +71,7 @@ void SubScene::setID(int id)
 {
     submap_id_ = id;
     submap_info_ = Save::getInstance()->getSubMapInfo(submap_id_);
-    if (submap_info_ == nullptr)
-    {
-        setComplete(true);
-    }
+    assert(submap_info_);
     //submap_info_->ID = submap_id_;    //这句是修正存档中可能存在的错误
     exit_music_ = submap_info_->ExitMusic;
     Audio::getInstance()->playMusic(KysChess::getRandomChessMusic());
@@ -319,31 +311,36 @@ UiTask<void> SubScene::openQuickChessMenu(UiFlow& ui)
     co_await chess_mod_->showContextMenu(ui);
 }
 
-void SubScene::backRun()
+UiTask<void> SubScene::animate(UiFlow ui)
 {
-    rest_time_++;
-    //停止走动一段时间恢复站立姿势
-    if (rest_time_ > 50)
+    auto nextSprite = Engine::getTicks();
+    for (;;)
     {
-        step_ = 0;
-    }
-    if (current_frame_ % int(200 / Widget::getRefreshInterval()) == 0)
-    {
-        for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
+        co_await ui.nextFrame();
+        ++rest_time_;
+        if (rest_time_ > 50)
         {
-            auto e = submap_info_->Event(i);
-            if (e->BeginPic < e->EndPic)
+            step_ = 0;
+        }
+        const auto now = Engine::getTicks();
+        if (now >= nextSprite)
+        {
+            nextSprite = now + 200;
+            for (int index = 0; index < SUBMAP_EVENT_COUNT; ++index)
             {
-                e->CurrentPic++;
-                if (e->CurrentPic > e->EndPic)
+                auto* event = submap_info_->Event(index);
+                if (event->BeginPic < event->EndPic)
                 {
-                    e->CurrentPic = e->BeginPic;
+                    ++event->CurrentPic;
+                    if (event->CurrentPic > event->EndPic)
+                    {
+                        event->CurrentPic = event->BeginPic;
+                    }
                 }
             }
         }
+        cloud_group_->advance(man_x_, man_y_, render_center_x_, render_center_y_);
     }
-    //LOG("sub scene %d,", current_frame_);
-    cloud_group_->setPositionOnScreen(man_x_, man_y_, render_center_x_, render_center_y_);
 }
 
 void SubScene::tryWalk(int x, int y)
@@ -462,7 +459,7 @@ bool SubScene::isExit(int x, int y)
     if (chess_mod_->blockExit(submap_info_->ID)) { return false; }
     if (submap_info_->ExitX[0] == x && submap_info_->ExitY[0] == y || submap_info_->ExitX[1] == x && submap_info_->ExitY[1] == y || submap_info_->ExitX[2] == x && submap_info_->ExitY[2] == y)
     {
-        setComplete(true);
+        completed_ = true;
         //Save::getInstance()->InSubMap = 1;
         return true;
     }
@@ -515,7 +512,7 @@ bool SubScene::canWalk(int x, int y)
 void SubScene::forceExit()
 {
     setVisible(false);
-    setComplete(true);
+    completed_ = true;
 }
 
 void SubScene::forceJumpSubScene(int submap_id, int x, int y)
@@ -746,7 +743,7 @@ UiTask<int> SubScene::run(UiFlow& ui)
                             Audio::getInstance()->playMusic(view.exit_music_);
                         });
 
-    co_return co_await ui.run(view);
+    co_return co_await ui.run(view, runScene(ui, animate(ui)));
 }
 
 UiTask<void> SubScene::initialize(UiFlow ui)
@@ -813,18 +810,19 @@ UiTask<void> SubScene::initialize(UiFlow ui)
     }
 }
 
-void SubScene::onEvent(EngineEvent& event)
+bool SubScene::onEvent(EngineEvent& event)
 {
     if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK)
-        activate(
+        return activate(
             [](UiFlow ui)
             {
                 return openConsole(std::move(ui));
             });
     else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
-        activate(ui::co_invoke(
+        return activate(ui::co_invoke(
             [this](UiFlow ui) -> UiTask<void>
             {
                 co_await openQuickChessMenu(ui);
             }));
+    return false;
 }

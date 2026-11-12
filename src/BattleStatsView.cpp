@@ -296,6 +296,6 @@ UiTask<void> BattleStatsView::selectAction(UiFlow ui, int action)
     }
     else
     {
-        complete(0);
+        co_await complete(0);
     }
 }

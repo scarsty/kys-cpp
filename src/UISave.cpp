@@ -19,7 +19,7 @@ UISave::UISave()
     refreshEntries();
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
-            completeWithResult(-1);
+            co_await completeWithResult(-1);
             co_return;
         }));
 }
@@ -173,20 +173,23 @@ UiTask<void> UISave::selectSlot(UiFlow ui, int selection)
     result_ = selection;
     if (result_ == static_cast<int>(UISave::Slot::Auto) + 1)
     {
-        completeWithResult(-1);
+        co_await completeWithResult(-1);
         co_return;
     }
     if (result_ >= 0)
     {
         if (mode_ == 0)
         {
-            setComplete(co_await load(ui, result_));
+            if (co_await load(ui, result_))
+            {
+                co_await completeWithResult(result_);
+            }
         }
         if (mode_ == 1)
         {
             Event::getInstance()->arrangeBag();    //存档时会整理物品背包
             save(ui, result_);
-            setComplete(true);
+            co_await completeWithResult(result_);
         }
     }
 }

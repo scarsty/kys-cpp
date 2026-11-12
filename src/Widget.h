@@ -32,9 +32,11 @@ class Widget
     void onDismiss(UiAction action);
     void onContextMenu(UiAction action);
     void onOpen(UiAction action);
-    void onUpdate(UiAction action);
     void onShortcut(Keycode key, UiAction action);
     bool activate(UiAction action);
+    bool actionRunning() const;
+
+    virtual void onValueChanged() { }
 
     enum class PointerResult
     {
@@ -263,10 +265,6 @@ class Widget
         forceActiveChild();
     }
 
-    virtual void backRun()
-    {
-    }    // 已呈現時每幀更新視覺狀態
-
     virtual void onPresentation()
     {
     }
@@ -291,8 +289,9 @@ class Widget
     }
 
     // 同步處理焦點路徑上的輸入；後續流程由等待命令的控制器執行。
-    virtual void onEvent(EngineEvent& e)
+    virtual bool onEvent(EngineEvent& e)
     {
+        return false;
     }
 
     virtual bool onNavigate(UiNavigation navigation)
@@ -372,31 +371,31 @@ class Widget
     }
 
   protected:
-    // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
-    virtual Widget* focusedChild();
-    virtual Widget* hoverTarget(SDL_FPoint point);
-    Widget* findPointerTarget(SDL_FPoint point);
+      void notifyValueChanged();
 
-    template <class Handler>
-    static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(std::size_t count,
-                                                                                      Handler&& handler)
-    {
-        for (std::size_t index = 0; index < count; ++index)
-        {
-            const auto result = handler(index);
-            if (result != PointerResult::Ignored)
-            {
-                return std::pair{index, result};
-            }
-        }
-        return std::nullopt;
-    }
+      // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
+      virtual Widget* focusedChild();
+      virtual Widget* hoverTarget(SDL_FPoint point);
+      Widget* findPointerTarget(SDL_FPoint point);
+
+      template <class Handler>
+      static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(std::size_t count,
+          Handler&& handler)
+      {
+          for (std::size_t index = 0; index < count; ++index)
+          {
+              const auto result = handler(index);
+              if (result != PointerResult::Ignored)
+              {
+                  return std::pair{ index, result };
+              }
+          }
+          return std::nullopt;
+      }
 
     std::vector<std::unique_ptr<Widget>> childs_;
     bool visible_ = true;
     int full_window_ = 0;    //不为0时表示当前画面为起始层，此时低于本层的将不予显示，节省资源
-
-    int current_frame_ = 0;
 
     int dark_ = 0;    //不为0时表示画上一层半透明黑
 
@@ -421,7 +420,6 @@ class Widget
     UiAction dismiss_action_;
     UiAction context_action_;
     UiAction open_action_;
-    UiAction update_action_;
     std::vector<std::pair<Keycode, UiAction>> shortcuts_;
     UiActionScope* action_scope_{};
     bool action_hover_keyboard_{};
@@ -432,8 +430,6 @@ class Widget
 
     static double global_prev_present_ticks_;
     static double refresh_interval_;
-    // 樹結構、輸入擁有者或已接受的決定改變後，停止目前的同步輸入路徑。
-    static uint64_t input_dispatch_revision_;
     static inline unsigned input_dispatch_depth_{};
     static inline UiActionScope* dispatch_scope_{};
     struct InputDispatch
@@ -474,7 +470,6 @@ class Widget
     void drawSelfChilds(const std::function<void()>& scrim);
     void layoutSelfChilds();
     bool dispatchFocusedInput(EngineEvent &event, bool repeated = false);
-    void backRunSelfChilds();
     bool collectPointerTargetPath(
         Widget* target,
         std::vector<Widget*>& path);

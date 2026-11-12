@@ -1,10 +1,10 @@
 #pragma once
 #include "Menu.h"
-#include "Scene.h"
+#include "Widget.h"
 #include "UISave.h"
 #include "UiFlow.h"
 
-class TitleScene : public Scene
+class TitleScene : public Widget
 {
 public:
     [[nodiscard]] UiTask<void> run(UiFlow& ui);

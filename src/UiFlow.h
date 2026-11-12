@@ -1,7 +1,11 @@
 #pragma once
 
 #include "UiActions.h"
+#include "UiScreen.h"
 #include "UiSession.h"
+#include <boost/cobalt/channel.hpp>
+#include <boost/cobalt/join.hpp>
+#include <boost/cobalt/race.hpp>
 
 // 流程持有工作階段及取消範圍；視覺父子關係不決定流程的生命週期。
 class UiFlow
@@ -29,9 +33,11 @@ public:
         return UiPresentation(*this, view, UiInputOwnership::None);
     }
 
-    template <class View> UiTask<typename View::Decision> run(View& view);
+    template <class View>
+    UiTask<typename View::Decision> run(View& view, UiTask<void> work = boost::cobalt::noop{ });
 
-    template <class View> UiTask<typename View::Decision> choose(View& view)
+    template <class View>
+    UiTask<typename View::Decision> choose(View& view)
     {
         return run(view);
     }
@@ -125,80 +131,50 @@ class UiActionScope
 public:
     UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view);
     ~UiActionScope();
-    UiTask<void> run();
+    UiTask<void> runActions();
+    UiTask<void> runHover();
     bool accept(Widget& source, const UiAction& action);
     void hover(UiHoverAction action);
-    void update();
 
     bool busy() const
     {
-        return action_.has_value();
+        return !input_.waiting();
     }
 
-    void requestClose();
-
 private:
-    enum class Kind
-    {
-        Foreground,
-        Update
-    };
-
-    struct Action
-    {
-        UiAction invoke;
-        Kind kind{ };
-    };
-
     UiFlow flow_;
     UiPresentationState& state_;
     Widget& view_;
-    std::optional<Action> action_;
+    UiInput<UiAction> input_;
     UiHoverAction hovered_;
-    std::uint64_t hoverRevision_{ };
-    UiOutput<bool> actionReady_;
-    UiOutput<bool> hoverChanged_;
-    UiOutput<bool> closed_;
-    bool closing_{ };
-
-    void ready();
-    void enqueue(UiAction action, Kind kind);
-    UiTask<void> runActions();
-    UiTask<void> runHover();
-    UiTask<void> waitForHoverChange(std::uint64_t revision);
+    UiInput<bool> hoverChanged_;
+    UiTask<void> waitForHoverChange(std::uint64_t target);
 };
 
-template <class View> UiTask<typename View::Decision> UiFlow::run(View& view)
+template <class View>
+UiTask<typename View::Decision> UiFlow::run(View& view, UiTask<void> work)
 {
     using Result = typename View::Decision;
+    boost::cobalt::channel<Result> result(0, executor());
     auto presentation = open(view);
     UiActionScope scope(*this, presentation.state_, view);
-    auto& binding = view.decisions().binding();
-    assert(!binding.accept);
-    std::optional<Result> result;
-    binding.accept = [&scope, &result](Result value)
-    {
-        if (result)
-        {
-            return false;
-        }
-        result.emplace(std::move(value));
-        scope.requestClose();
-        return true;
-    };
+    auto& destination = static_cast<UiScreen<Result>&>(view).result_;
+    assert(!destination);
+    destination = &result;
     UiScopeExit unbind(
         [&]
         {
-            binding.accept = { };
+            destination = nullptr;
         });
-    co_await scope.run();
-    assert(result);
-    co_return std::move(*result);
+    auto completed = co_await boost::cobalt::left_race(
+        result.read(), boost::cobalt::join(scope.runActions(), scope.runHover(), std::move(work)));
+    co_return boost::variant2::get<0>(std::move(completed));
 }
 
 namespace ui
 {
-template <class Callable> auto co_invoke(Callable callable)
+template <class Callable>
+auto co_invoke(Callable callable)
 {
     return [callable = std::move(callable)](UiFlow flow) mutable
     {

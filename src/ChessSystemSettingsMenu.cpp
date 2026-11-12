@@ -74,18 +74,20 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : 
         else
         {
             auto button = rows_->addChild<UiRegion>();
-            onClick(*button, ui::co_invoke([this, row](UiFlow) -> UiTask<void> {
-                activateRow(row);
-                co_return;
-            }));
+            onClick(*button, ui::co_invoke([this, row](UiFlow) -> UiTask<void>
+                                 {
+                                     co_await activateRow(row);
+                                     co_return;
+                                 }));
             controls_[i] = std::move(button);
         }
     }
     rows_->forceActiveChild(0);
-    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
-        complete(std::nullopt);
-        co_return;
-    }));
+    onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            co_await complete(std::nullopt);
+            co_return;
+        }));
 }
 
 SystemSettingsData ChessSystemSettingsMenu::settings() const
@@ -233,19 +235,24 @@ int ChessSystemSettingsMenu::volumeForRow(Row row) const
     return row == Row::MusicVolume ? settings_.musicVolume : settings_.soundVolume;
 }
 
-void ChessSystemSettingsMenu::activateRow(Row row)
+UiTask<void> ChessSystemSettingsMenu::activateRow(Row row)
 {
     switch (row)
     {
     case Row::Done:
-        complete(settings());
+        co_await complete(settings());
         break;
     case Row::Cancel:
-        complete(std::nullopt);
+        co_await complete(std::nullopt);
         break;
     default:
         std::unreachable();
     }
+}
+
+void ChessSystemSettingsMenu::onValueChanged()
+{
+    SystemSettings::getInstance()->update(settings(), false);
 }
 
 void ChessSystemSettingsMenu::onToggleFullscreen()

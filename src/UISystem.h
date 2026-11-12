@@ -1,17 +1,18 @@
 #pragma once
 #include "Menu.h"
 #include "UiFlow.h"
+#include "UiScreen.h"
 #include "Widget.h"
 
-class UISystem : public Widget
+class UISystem : public UiScreen<int>
 {
 public:
-    using Decision = int;
-
-    UiOutput<Decision>& decisions()
+    UiBackground backgroundPolicy() const override
     {
-        return decisions_;
+        return UiBackground::PreviousScreen;
     }
+
+    using Decision = int;
 
     void onPresentation() override
     {
@@ -23,10 +24,10 @@ public:
         return result_;
     }
 
-    void completeWithResult(int value)
+    UiTask<void> completeWithResult(int value)
     {
         result_ = value;
-        decisions_.publish(result_);
+        co_await complete(result_);
     }
 
     [[nodiscard]] UiTask<void> selectAction(UiFlow ui, int selection);
@@ -39,7 +40,6 @@ public:
     [[nodiscard]] static UiTask<int> askExit(UiFlow& ui, int mode = 0);
 
 protected:
-    UiOutput<Decision> decisions_;
     int result_ = -1;
 
 };

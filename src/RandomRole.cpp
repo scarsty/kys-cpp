@@ -1,6 +1,6 @@
 ﻿#include "RandomRole.h"
-#include "Random.h"
 #include "GameUtil.h"
+#include "Random.h"
 
 RandomRole::RandomRole()
 {
@@ -20,7 +20,8 @@ bool RandomRole::onConfirm()
 {
     if (button_ok_->getState() == NodePress)
     {
-        completeWithResult(0);
+        result_ = 0;
+        completeFromInput(result_);
         return true;
     }
     RandomDouble r;

@@ -499,11 +499,6 @@ BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
         manual_camera_enabled_,
     })
 {
-    onUpdate(
-        [this](UiFlow ui)
-        {
-            return updateBattle(std::move(ui));
-        });
     full_window_ = 1;
     COORD_COUNT = BATTLEMAP_COORD_COUNT;
     battle_map_.initialize(COORD_COUNT);
@@ -2635,20 +2630,13 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
     case BattleControlId::Log:
     {
         BattleLogView log(makeInBattleLogModel());
-        log.onUpdate(ui::co_invoke(
-            [this, &log](UiFlow flow) -> UiTask<void>
-            {
-                co_await advanceBattlePlayback(flow);
-                log.update(makeInBattleLogModel());
-            }));
-        for (;;)
-        {
-            const auto command = co_await ui.run(log);
-            if (command == BattleLogCommand::Close)
-                break;
-            setBattlePaused(command == BattleLogCommand::Pause);
-            log.update(makeInBattleLogModel());
-        }
+        log.onClick(log.pauseButton(), ui::co_invoke([this, &log](UiFlow) -> UiTask<void>
+                                           {
+                                               toggleBattlePause();
+                                               log.update(makeInBattleLogModel());
+                                               co_return;
+                                           }));
+        co_await ui.run(log, refreshLog(ui, log));
         break;
     }
     case BattleControlId::Surrender:
@@ -2770,23 +2758,17 @@ BattlePostBattleSummary BattleSceneHades::makePostBattleSummary() const
     return scene_units_.makePostBattleSummary(battle_report_.report(), result_);
 }
 
-class PositionSwapNode : public Widget
+struct PositionSwapDecision
+{
+    int first = -1;
+    int second = -1;
+};
+
+class PositionSwapNode : public UiScreen<PositionSwapDecision>
 {
 public:
-    struct Decision
-    {
-        int first = -1;
-        int second = -1;
-    };
-    UiOutput<Decision>& decisions()
-    {
-        return decisions_;
-    }
+    UiBackground backgroundPolicy() const override { return UiBackground::PreviousScreen; }
 
-private:
-    UiOutput<Decision> decisions_;
-
-public:
     explicit PositionSwapNode(BattleSceneHades* battle) : battle_(battle)
     {
         auto* back = addChild<Button>();
@@ -2810,11 +2792,6 @@ public:
             onCancel();
         }
         return true;
-    }
-
-    void onEvent(EngineEvent&) override
-    {
-        return;
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override
@@ -2864,14 +2841,14 @@ public:
         }
         else if (clickedUnitId != battle_->swapSelectedUnitId_)
         {
-            decisions_.publish({ battle_->swapSelectedUnitId_, clickedUnitId });
+            completeFromInput({ battle_->swapSelectedUnitId_, clickedUnitId });
         }
         return PointerResult::Handled;
     }
 
     bool onCancel() override
     {
-        decisions_.publish({ });
+        completeFromInput({ });
         return true;
     }
 
@@ -3246,12 +3223,14 @@ int BattleSceneHades::checkResult()
     return result_;
 }
 
-void BattleSceneHades::onEvent(EngineEvent& event)
+bool BattleSceneHades::onEvent(EngineEvent& event)
 {
     if (event.type == EVENT_KEY_UP && event.key.key == K_O)
     {
         toggleCameraMode();
+        return true;
     }
+    return false;
 }
 
 void BattleSceneHades::updateCameraControls()
@@ -3401,16 +3380,30 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
     {
         Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
     }
-    co_return co_await ui.run(view);
+    co_return co_await ui.run(view, playback(ui));
 }
 
-UiTask<void> BattleSceneHades::updateBattle(UiFlow ui)
+UiTask<void> BattleSceneHades::playback(UiFlow ui)
 {
-    if (result_ >= 0 && !playback_pacing_.active())
+    while (result_ < 0 || playback_pacing_.active())
     {
-        completed_scene_run_ = true;
-        completeWithResult(result_);
-        co_return;
+        co_await ui.nextFrame();
+        co_await advanceBattlePlayback(ui);
     }
-    co_await advanceBattlePlayback(ui);
+    // 戰鬥結束時保留已開啟的日誌或對話框，關閉後才離開戰場。
+    while (!ui.ownsInput(*this) || actionRunning())
+    {
+        co_await ui.nextFrame();
+    }
+    completed_scene_run_ = true;
+    co_await completeWithResult(result_);
+}
+
+UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
+{
+    for (;;)
+    {
+        co_await ui.nextFrame();
+        log.update(makeInBattleLogModel());
+    }
 }

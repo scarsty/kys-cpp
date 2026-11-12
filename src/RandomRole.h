@@ -12,7 +12,8 @@ public:
 
     virtual bool onCancel() override
     {
-        completeWithResult(-1);
+        result_ = -1;
+        completeFromInput(result_);
         return true;
     }
 

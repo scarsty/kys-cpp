@@ -1,10 +1,10 @@
-﻿#include "UiFlow.h"
-#include "BattleMenu.h"
+﻿#include "BattleMenu.h"
 #include "BattleScene.h"
 #include "Event.h"
 #include "Font.h"
 #include "Random.h"
 #include "Save.h"
+#include "UiFlow.h"
 #include "strfunc.h"
 
 BattleActionMenu::BattleActionMenu(BattleScene* b)
@@ -463,7 +463,7 @@ bool BattleMagicMenu::onConfirm()
     magic_ = Save::getInstance()->getRoleLearnedMagic(role_, result_);
     if (magic_)
     {
-        setComplete(true);
+        completeFromInput(result_);
     }
     return true;
 }
@@ -513,7 +513,7 @@ bool BattleEquipItemMenu::onConfirm()
 
     if (item_)
     {
-        setComplete(true);
+        completeFromInput(result_);
     }
     return true;
 }
@@ -597,7 +597,7 @@ UiTask<int> BattleMagicMenu::run(UiFlow& ui)
     //    magic_ = role_->AI_Magic;
     //    setAllChildState(NodeNormal);
     //    setResult(0);
-    //    setComplete(true);
+    //    completeFromInput(result_);
     //    setVisible(false);
     //    return;
     //}

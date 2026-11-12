@@ -1,33 +1,40 @@
 #pragma once
 
-#include "UiOutput.h"
 #include "Widget.h"
+#include <boost/cobalt/channel.hpp>
 
 // 一般畫面只描述內容與操作；結果及原始裝置輸入的邊界由框架提供。
-template <class Result> class UiScreen : public Widget
+template <class Result>
+class UiScreen : public Widget
 {
-  public:
+public:
     using Decision = Result;
 
     UiBackground backgroundPolicy() const override
     {
         return UiBackground::SceneOnly;
     }
-    UiOutput<Result> &decisions()
+
+    [[nodiscard]] UiTask<void> complete(Result result)
     {
-        return decisions_;
-    }
-    UiPublishResult complete(Result result)
-    {
-        return decisions_.publish(std::move(result));
+        assert(result_);
+        co_await result_->write(std::move(result));
     }
 
-  private:
-    UiOutput<Result> decisions_;
-    void onEvent(EngineEvent &) final {}
-    PointerResult onPointerEvent(const PointerEvent &) final
+protected:
+    bool completeFromInput(Result result)
     {
-        return PointerResult::Ignored;
+        if (!result_)
+        {
+            return false;
+        }
+        return activate([this, result = std::move(result)](const UiFlow&) mutable
+            {
+                return complete(std::move(result));
+            });
     }
-    void onTouchSample(const TouchSample &) final {}
+
+private:
+    friend class UiFlow;
+    boost::cobalt::channel<Result>* result_{ };
 };

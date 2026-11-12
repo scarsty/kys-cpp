@@ -75,7 +75,8 @@ public:
     virtual bool onCancel() override
     {
         magic_ = nullptr;
-        completeWithResult(-1);
+        result_ = -1;
+        completeFromInput(result_);
         return true;
     }
 };
@@ -100,7 +101,8 @@ public:
     virtual bool onCancel() override
     {
         item_ = nullptr;
-        completeWithResult(-1);
+        result_ = -1;
+        completeFromInput(result_);
         return true;
     }
 };

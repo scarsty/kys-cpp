@@ -53,7 +53,7 @@ UIStatus::UIStatus()
     active_child_ = menu_->getTag();
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
-            completeWithResult(-1);
+            co_await completeWithResult(-1);
             co_return;
         }));
     int index{ };
@@ -358,11 +358,6 @@ void UIStatus::draw()
             equip_item_->setText("__________");
         }
     }
-}
-
-void UIStatus::onEvent(EngineEvent& e)
-{
-    return;
 }
 
 void UIStatus::setRoleName(const std::string& name)

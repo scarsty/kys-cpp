@@ -15,10 +15,10 @@ Button::~Button()
 {
 }
 
-void Button::onEvent(EngineEvent& e)
+bool Button::onEvent(EngineEvent& e)
 {
     value_ = -1;
-    return;
+    return false;
 }
 
 Widget::PointerResult Button::onPointerEvent(const PointerEvent& event)
@@ -253,11 +253,11 @@ ButtonGetKey::~ButtonGetKey()
 {
 }
 
-void ButtonGetKey::onEvent(EngineEvent& e)
+bool ButtonGetKey::onEvent(EngineEvent& e)
 {
     if (e.type == EVENT_KEY_UP)
     {
-        decisions_.publish(e.key.key);
+        return completeFromInput(e.key.key);
     }
-    return;
+    return false;
 }

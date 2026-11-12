@@ -44,7 +44,7 @@ bool Talk::onConfirm()
     Engine::getInstance()->setInterValControllerPress(200);
     if (current_line_ + height_ >= content_lines_.size())
     {
-        decisions_.publish(0);
+        return completeFromInput(0);
     }
     else
     {

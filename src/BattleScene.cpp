@@ -283,10 +283,6 @@ bool BattleScene::onCancel()
     return stopped;
 }
 
-void BattleScene::backRun()
-{
-}
-
 //读取战斗信息，确定是选人物还是自动人物
 UiTask<void> BattleScene::readBattleInfo(UiFlow& ui)
 {
@@ -1319,8 +1315,7 @@ UiTask<void> BattleScene::actUseDrug(UiFlow& ui, Role* r)
         df.setText(std::format("{}服用{}", r->Name, item->Name));
         df.setShowHead(false);
         df.setPosition(250, 220);
-        df.dismissAfterFrames(40);
-        co_await ui.choose(df);
+        co_await ui.run(df, df.dismissAfterFrames(ui, 40));
     }
     else
     {
@@ -1676,8 +1671,7 @@ UiTask<void> BattleScene::showMagicName(UiFlow& ui, std::string name)
     int x = Engine::getInstance()->getUIWidth() / 2 - Font::getTextDrawSize(name) * 10 / 2 - 10;
     magic_name.setPosition(x, 150);
     magic_name.setFontSize(20);
-    magic_name.dismissAfterFrames(40);
-    co_await ui.choose(magic_name);
+    co_await ui.run(magic_name, magic_name.dismissAfterFrames(ui, 40));
 }
 
 //显示数字，同时显示打退进度条
@@ -2095,7 +2089,7 @@ void BattleScene::setupRolePosition(Role* r, int team, int x, int y)
 UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
 {
     DrawableOnCall waitThis(
-        [](DrawableOnCall*)
+        []()
         {
             Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, {200, 200, 50, 255});
         });
@@ -2112,7 +2106,7 @@ UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
             throw;
         }
         LOG("receive action {}\n", error.what());
-        setComplete(true);
+        completed_ = true;
         co_return;
     }
     action.print();
@@ -2198,7 +2192,7 @@ UiTask<void> BattleScene::advance(UiFlow ui)
     auto& view = *this;
     if (view.battle_roles_.empty())
     {
-        view.completeWithResult(0);
+        co_await view.completeWithResult(0);
         co_return;
     }
 
@@ -2281,7 +2275,7 @@ UiTask<void> BattleScene::advance(UiFlow ui)
         {
             co_await view.calExpGot(ui);
         }
-        view.setComplete(true);
+        view.completed_ = true;
     }
 }
 
@@ -2293,11 +2287,6 @@ UiTask<int> BattleScene::run(UiFlow& ui)
         {
             return initialize(std::move(flow));
         });
-    onUpdate(
-        [this](UiFlow flow)
-        {
-            return advance(std::move(flow));
-        });
     UiScopeExit cleanup([&]
                         {
                             //清空全部角色的位置层
@@ -2307,7 +2296,7 @@ UiTask<int> BattleScene::run(UiFlow& ui)
                             }
                         });
 
-    co_return co_await ui.run(view);
+    co_return co_await ui.run(view, runScene(ui));
 }
 
 UiTask<void> BattleScene::initialize(UiFlow ui)

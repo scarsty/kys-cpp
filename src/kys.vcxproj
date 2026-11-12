@@ -358,8 +358,7 @@
     <ClInclude Include="UiControls.h" />
     <ClInclude Include="UiScreen.h" />
     <ClInclude Include="UiFlow.h" />
-    <ClInclude Include="UiOutput.h" />
-    <ClInclude Include="UiWait.h" />
+    <ClInclude Include="UiInput.h" />
     <ClInclude Include="UiActivationGate.h" />
     <ClInclude Include="UiScrollState.h" />
     <ClInclude Include="UiScrollBar.h" />

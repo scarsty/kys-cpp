@@ -1,5 +1,5 @@
 #pragma once
-#include "UiOutput.h"
+#include "UiScreen.h"
 #include <variant>
 
 #include "ChessCharacterPresentation.h"
@@ -27,17 +27,12 @@ struct PreparationAction
 
 class ChessGuiSessionAdapter;
 
-class ChessPreparationScreen : public Widget
+class ChessPreparationScreen : public UiScreen<int>
 {
 public:
   explicit ChessPreparationScreen(const ChessGameSession &session, ChessGuiSessionAdapter &controller);
 
   using Decision = int;
-
-  UiOutput<int> &decisions()
-  {
-      return decisions_;
-  }
 
     void prepare();
 
@@ -109,7 +104,6 @@ private:
     Control* findControl(const std::string& key) const;
 
     const ChessGameSession& session_;
-    UiOutput<int> decisions_;
     ChessGuiSessionAdapter &controller_;
     std::optional<std::pair<std::string, PanelFrame>> purchaseOrigin_;
     ChessGameplayObservation observation_;

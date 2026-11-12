@@ -3,16 +3,17 @@
 #include "Menu.h"
 #include "Types.h"
 #include "UiFlow.h"
+#include "UiScreen.h"
 
-class UIStatus : public Widget
+class UIStatus : public UiScreen<int>
 {
 public:
-    using Decision = int;
-
-    UiOutput<Decision>& decisions()
+    UiBackground backgroundPolicy() const override
     {
-        return decisions_;
+        return UiBackground::PreviousScreen;
     }
+
+    using Decision = int;
 
     void onPresentation() override
     {
@@ -24,10 +25,10 @@ public:
         return result_;
     }
 
-    void completeWithResult(int value)
+    UiTask<void> completeWithResult(int value)
     {
         result_ = value;
-        decisions_.publish(result_);
+        co_await complete(result_);
     }
 
     [[nodiscard]] UiTask<void> selectAction(UiFlow ui, int selection);
@@ -37,7 +38,6 @@ public:
     ~UIStatus();
 
     virtual void draw() override;
-    virtual void onEvent(EngineEvent& e) override;
 
     void setShowButton(bool b) { show_button_ = b; }
 
@@ -55,7 +55,6 @@ public:
     }
 
 protected:
-    UiOutput<Decision> decisions_;
     int result_ = -1;
 
     Button* button_medicine_{};

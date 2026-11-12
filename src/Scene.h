@@ -2,17 +2,19 @@
 #include "Camera.h"
 #include "Point.h"
 #include "UiFlow.h"
+#include "UiScreen.h"
 #include "Widget.h"
 
 //主地图，子场景，战斗场景均继承此类
-class Scene : public Widget
+class Scene : public UiScreen<int>
 {
 public:
-    using Decision = int;
-    UiOutput<int>& decisions()
+    UiBackground backgroundPolicy() const override
     {
-        return decisions_;
+        return UiBackground::PreviousScreen;
     }
+
+    using Decision = int;
 
     void onPresentation() override
     {
@@ -24,11 +26,6 @@ public:
     virtual ~Scene();
 
     virtual void draw() override { }
-
-    virtual void onEvent(EngineEvent& e) override
-    {
-        return;
-    }
 
     //BP_Texture* earth_texture = nullptr;
 
@@ -140,21 +137,18 @@ protected:
     int result_ = -1;
     bool completed_{ };
 
-    void setComplete(bool value)
-    {
-        completed_ = value;
-        if (completed_)
-            decisions_.publish(result_);
-    }
+    virtual UiTask<void> advance(UiFlow ui) = 0;
+    UiTask<void> runScene(UiFlow ui, UiTask<void> animation = boost::cobalt::noop{ });
 
-    void completeWithResult(int value)
+    UiTask<void> completeWithResult(int value)
     {
         result_ = value;
-        setComplete(true);
+        completed_ = true;
+        co_await complete(result_);
     }
 
     static UiTask<void> openConsole(UiFlow ui);
 
 private:
-    UiOutput<int> decisions_;
+    UiTask<void> advanceScene(UiFlow ui);
 };

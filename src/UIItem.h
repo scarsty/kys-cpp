@@ -8,7 +8,7 @@
 class UIItem : public Menu
 {
 public:
-    [[nodiscard]] UiTask<void> useItem(UiFlow ui, int selection);
+    [[nodiscard]] UiTask<int> useItem(UiFlow ui, int selection);
 
     UIItem();
     ~UIItem();

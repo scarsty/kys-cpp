@@ -13,10 +13,6 @@ void Weather::draw()
     particle_.draw();
 }
 
-void Weather::backRun()
-{
-}
-
 void Weather::setWeather(bool north, int rain_count)
 {
     particle_.setPosition(Engine::getInstance()->getWindowWidth() / 2, 0);

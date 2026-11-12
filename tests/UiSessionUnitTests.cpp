@@ -75,7 +75,7 @@ TEST_CASE("Live scroll areas retain reading position and stop following on user 
     CHECK(area.offset().y == 1900);
 }
 
-TEST_CASE("A child consumes navigation without changing unrelated event propagation", "[ui][interactions]")
+TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interactions]")
 {
     struct Parent : Widget
     {
@@ -86,9 +86,11 @@ TEST_CASE("A child consumes navigation without changing unrelated event propagat
             ++navigation;
             return true;
         }
-        void onEvent(EngineEvent &) override
+
+        bool onEvent(EngineEvent&) override
         {
             ++raw;
+            return false;
         }
     } parent;
     auto area = parent.addChild<UiScrollArea>();
@@ -103,6 +105,9 @@ TEST_CASE("A child consumes navigation without changing unrelated event propagat
     CHECK(parent.raw == 0);
     event.type = EVENT_KEY_UP;
     event.key.key = SDLK_RETURN;
+    parent.dispatchInput(event);
+    CHECK(parent.raw == 0);
+    event.key.key = SDLK_X;
     parent.dispatchInput(event);
     CHECK(parent.raw == 1);
 }
@@ -261,17 +266,17 @@ private:
     SDL_FPoint previous_;
 };
 
-class TestView : public Widget
+class TestView : public UiScreen<int>
 {
 public:
     using Decision = int;
     TestView(MemoryUi& memory, std::string name) : memory_(memory), name_(std::move(name))
     {
     }
-    UiOutput<int>& decisions()
-    {
-        return output_;
-    }
+
+    UiBackground backgroundPolicy() const override { return UiBackground::PreviousScreen; }
+
+    bool answer(int value) { return completeFromInput(value); }
     void draw() override
     {
         memory_.drawn.push_back(name_);
@@ -283,7 +288,7 @@ public:
     bool onConfirm() override
     {
         ++confirms;
-        return output_.publish(42) == UiPublishResult::Accepted;
+        return completeFromInput(42);
     }
     int resets{ };
     int confirms{ };
@@ -291,7 +296,6 @@ public:
 private:
     MemoryUi& memory_;
     std::string name_;
-    UiOutput<int> output_;
 };
 }    //namespace
 
@@ -357,7 +361,13 @@ TEST_CASE("Screen presentation hides covered controls but keeps their scene back
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
     UiScreen<int> dialog;
-    memory.onInput = [&](Widget &) { dialog.complete(7); };
+    memory.onInput = [&](Widget&)
+    {
+        dialog.activate([&](UiFlow)
+            {
+                return dialog.complete(7);
+            });
+    };
     auto flow = [&]() -> UiTask<void> {
         auto world = ui.open(scene);
         CHECK(co_await ui.run(dialog) == 7);
@@ -376,7 +386,7 @@ TEST_CASE("Scoped presentations restore focus while visuals without input stay v
     memory.onInput = [&](Widget& view)
     {
         CHECK(&view == &child);
-        child.decisions().publish(7);
+        child.answer(7);
     };
     auto flow = [&]() -> UiTask<void> {
         auto main = ui.open(parent);
@@ -404,12 +414,12 @@ TEST_CASE("Typed output delivery is posted and busy presentations discard additi
     UiFlow ui(session);
     TestView view(memory, "view");
     int received{ }, published{ };
-    CHECK(view.decisions().publish(99) == UiPublishResult::Ignored);
+    CHECK(view.answer(99) == false);
     memory.onInput = [&](Widget&)
     {
-        CHECK(view.decisions().publish(++published) == UiPublishResult::Accepted);
+        CHECK(view.answer(++published));
         CHECK(received == published - 1);
-        CHECK(view.decisions().publish(99) == UiPublishResult::Ignored);
+        CHECK(view.answer(99) == false);
     };
     auto flow = [&]() -> UiTask<void>
     {
@@ -420,16 +430,16 @@ TEST_CASE("Typed output delivery is posted and busy presentations discard additi
             co_await ui.nextFrame();
         }
         CHECK(published == 1);
-        CHECK(view.decisions().publish(99) == UiPublishResult::Ignored);
+        CHECK(view.answer(99) == false);
         CHECK(co_await ui.run(view) == 2);
         ++received;
     };
     session.run(flow(), waitForShutdown(ui));
     CHECK(received == 2);
-    CHECK(view.decisions().publish(99) == UiPublishResult::Ignored);
+    CHECK(view.answer(99) == false);
 }
 
-TEST_CASE("A queued decision can finish while shutdown joins the application", "[ui][coroutine][session]")
+TEST_CASE("Shutdown cancels queued screen completion before invocation", "[ui][coroutine][session]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
@@ -438,8 +448,8 @@ TEST_CASE("A queued decision can finish while shutdown joins the application", "
     bool resumed{ };
     memory.onInput = [&](Widget&)
     {
-        view.decisions().publish(7);
         session.requestShutdown();
+        view.answer(7);
     };
     auto flow = [&]() -> UiTask<void>
     {
@@ -447,9 +457,9 @@ TEST_CASE("A queued decision can finish while shutdown joins the application", "
         resumed = true;
     };
     session.run(flow(), waitForShutdown(ui));
-    CHECK(resumed);
+    CHECK_FALSE(resumed);
     CHECK(session.inputOwner() == nullptr);
-    CHECK(view.decisions().publish(7) == UiPublishResult::Ignored);
+    CHECK(view.answer(7) == false);
 }
 
 TEST_CASE("System dialogs and decorations retain priority over later content", "[ui][coroutine][session]")
@@ -501,17 +511,17 @@ TEST_CASE("System dialogs and decorations retain priority over later content", "
         {
             if (memory.frames >= 3)
             {
-                systemChild.decisions().publish(9);
+                systemChild.answer(9);
             }
         }
         else if (&view == &prompt)
         {
-            prompt.decisions().publish(0);
+            prompt.answer(0);
         }
         else
         {
             CHECK(&view == &late);
-            late.decisions().publish(8);
+            late.answer(8);
         }
     };
     auto flow = [&]() -> UiTask<void> {
@@ -631,125 +641,85 @@ TEST_CASE("Session joins both workflows before returning or propagating failure"
     CHECK(session.inputOwner() == nullptr);
 }
 
-TEST_CASE("Paused updates leave Resume actionable and run once per rendered frame", "[ui][coroutine][updates]")
+TEST_CASE("Screen lifetime work continues beneath a modal and waits for its dismissal", "[ui][coroutine][lifetime]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
-    UiScreen<int> screen;
-    bool paused = true;
-    int steps{}, updates{}, previousFrame{};
-    screen.onUpdate(ui::co_invoke(
-        [&](UiFlow) -> UiTask<void>
-        {
-            CHECK(memory.frames > previousFrame);
-            previousFrame = memory.frames;
-            ++updates;
-            if (!paused && ++steps == 3)
-                screen.complete(steps);
-            co_return;
-        }));
-    screen.onClick(screen, ui::co_invoke(
-                               [&](UiFlow) -> UiTask<void>
-                               {
-                                   CHECK(paused);
-                                   CHECK(steps == 0);
-                                   paused = false;
-                                   co_return;
-                               }));
-    memory.onInput = [&](Widget& view)
+    TestView parent(memory, "parent"), log(memory, "log");
+    bool paused{ }, finished{ }, dismissed{ };
+    int steps{ }, pauses{ };
+    auto playback = [&]() -> UiTask<void>
     {
-        if (paused && updates >= 3)
+        while (steps < 8)
         {
-            EngineEvent event{};
-            event.type = EVENT_KEY_UP;
-            event.key.key = K_RETURN;
-            view.dispatchInput(event);
-        }
-    };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(screen) == 3);
-    };
-    session.run(application(), waitForShutdown(ui));
-    CHECK(updates >= 6);
-}
-
-TEST_CASE("Updates and actions serialize across nested screens and frame waits", "[ui][coroutine][updates]")
-{
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    UiScreen<int> parent, child;
-    int updates{}, actions{};
-    bool updating{}, childClosed{};
-    parent.onUpdate(ui::co_invoke(
-        [&](UiFlow flow) -> UiTask<void>
-        {
-            CHECK(actions == 0);
-            CHECK_FALSE(updating);
-            updating = true;
-            ++updates;
-            if (updates == 1)
+            co_await ui.nextFrame();
+            if (!paused)
             {
-                CHECK(co_await flow.run(child) == 5);
-                childClosed = true;
-                co_await flow.nextFrame();
+                ++steps;
             }
-            updating = false;
-        }));
-    parent.onClick(parent, ui::co_invoke(
-                               [&](UiFlow flow) -> UiTask<void>
+        }
+        finished = true;
+        while (!ui.ownsInput(parent) || parent.actionRunning())
+        {
+            co_await ui.nextFrame();
+        }
+        CHECK(dismissed);
+        co_await parent.complete(7);
+    };
+    parent.onClick(parent, ui::co_invoke([&](UiFlow flow) -> UiTask<void>
                                {
-                                   CHECK(childClosed);
-                                   CHECK_FALSE(updating);
-                                   ++actions;
-                                   const int before = updates;
-                                   for (int i = 0; i < 3; ++i)
-                                       co_await flow.nextFrame();
-                                   CHECK(updates == before);
-                                   parent.complete(7);
+                                   CHECK(co_await flow.run(log) == 5);
+                                   dismissed = true;
                                }));
     memory.onInput = [&](Widget& view)
     {
-        if (&view == &child)
+        if (&view == &parent)
         {
-            CHECK(updating);
-            CHECK(updates == 1);
-            child.complete(5);
-        }
-        else
-        {
-            CHECK(&view == &parent);
             EngineEvent event{};
             event.type = EVENT_KEY_UP;
             event.key.key = K_RETURN;
-            view.dispatchInput(event);
+            parent.dispatchInput(event);
+        }
+        else if (pauses == 0)
+        {
+            paused = true;
+            ++pauses;
+        }
+        else if (paused)
+        {
+            paused = false;
+            ++pauses;
+        }
+        else if (finished)
+        {
+            log.answer(5);
         }
     };
     auto application = [&]() -> UiTask<void>
     {
-        CHECK(co_await ui.run(parent) == 7);
+        CHECK(co_await ui.run(parent, playback()) == 7);
     };
     session.run(application(), waitForShutdown(ui));
-    CHECK(actions == 1);
+    CHECK(steps == 8);
+    CHECK(pauses == 2);
 }
 
-TEST_CASE("Instant updates preserve slider capture across rendered frames", "[ui][coroutine][updates]")
+TEST_CASE("Finite lifetime work leaves the screen open and preserves slider capture", "[ui][coroutine][lifetime]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
-    UiScreen<int> screen;
-    auto slider = screen.addChild<UiSlider>();
+    TestView screen(memory, "slider");
+    auto* slider = screen.addChild<UiSlider>();
     slider->layoutTrack({0, 0, 100, 30}, 0, 100);
-    int updates{}, stage{}, previousFrame{};
-    screen.onUpdate(ui::co_invoke(
-        [&](UiFlow) -> UiTask<void>
-        {
-            ++updates;
-            co_return;
-        }));
+    bool workFinished{ };
+    int stage{ }, previousFrame{ };
+    auto work = [&]() -> UiTask<void>
+    {
+        co_await ui.nextFrame();
+        workFinished = true;
+    };
     memory.onInput = [&](Widget& view)
     {
         if (memory.frames == previousFrame)
@@ -759,99 +729,80 @@ TEST_CASE("Instant updates preserve slider capture across rendered frames", "[ui
         event.button = SDL_BUTTON_LEFT;
         event.insidePresent = true;
         event.uiPosition = {float(stage == 0 ? 25 : 90), 15};
-        event.phase = stage == 0   ? PointerPhase::ButtonDown
-                      : stage == 3 ? PointerPhase::ButtonUp
-                                   : PointerPhase::Motion;
+        event.phase = stage == 0 ? PointerPhase::ButtonDown : stage == 3 ? PointerPhase::ButtonUp :
+                                                                           PointerPhase::Motion;
         view.dispatchPointerEvent(event);
         if (++stage == 4)
-            screen.complete(slider->value());
-    };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(screen) == 90);
-    };
-    session.run(application(), waitForShutdown(ui));
-    CHECK(updates >= 3);
-}
-
-TEST_CASE("An update that rebuilds controls reacquires input before accepting another action",
-          "[ui][coroutine][updates]")
-{
-    MemoryUi memory;
-    int acquisitions{};
-    auto driver = memory.driver();
-    driver.acquireInput = [&]
-    {
-        ++acquisitions;
-    };
-    UiSession session(std::move(driver), 1ms);
-    UiFlow ui(session);
-    UiScreen<int> screen;
-    bool rebuild{}, rebuilt{};
-    int previousAcquisitions{};
-    screen.onUpdate(ui::co_invoke(
-        [&](UiFlow) -> UiTask<void>
         {
-            if (rebuild)
-            {
-                screen.addChild<Widget>();
-                rebuild = false;
-                rebuilt = true;
-            }
-            co_return;
-        }));
-    memory.onInput = [&](Widget&)
-    {
-        if (rebuilt)
-        {
-            CHECK(acquisitions == previousAcquisitions + 1);
-            screen.complete(1);
-        }
-        else if (!rebuild)
-        {
-            previousAcquisitions = acquisitions;
-            rebuild = true;
+            CHECK(workFinished);
+            screen.answer(slider->value());
         }
     };
     auto application = [&]() -> UiTask<void>
     {
-        CHECK(co_await ui.run(screen) == 1);
+        CHECK(co_await ui.run(screen, work()) == 90);
     };
     session.run(application(), waitForShutdown(ui));
+    CHECK(stage == 4);
 }
 
-TEST_CASE("Shutdown cancels and joins a suspended update before detaching", "[ui][coroutine][updates]")
+TEST_CASE("Lifetime failures propagate and join action cleanup before detaching", "[ui][coroutine][lifetime]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
-    UiScreen<int> screen;
-    bool started{}, cleaned{};
-    screen.onUpdate(ui::co_invoke(
-        [&](UiFlow flow) -> UiTask<void>
+    TestView screen(memory, "failure");
+    bool cleaned{ };
+    screen.onOpen(ui::co_invoke([&](UiFlow flow) -> UiTask<void>
         {
-            started = true;
-            UiScopeExit cleanup(
-                [&]
+            UiScopeExit cleanup([&]
                 {
                     CHECK(ui.ownsInput(screen));
                     cleaned = true;
                 });
-            for (;;)
-                co_await flow.nextFrame();
+            co_await flow.delay(1h);
         }));
-    memory.onPresent = [&]
+    auto work = [&]() -> UiTask<void>
     {
-        if (started)
-            session.requestShutdown();
+        co_await ui.nextFrame();
+        throw std::runtime_error("lifetime failed");
     };
     auto application = [&]() -> UiTask<void>
     {
-        CHECK_THROWS_AS(co_await ui.run(screen), boost::system::system_error);
+        CHECK_THROWS_WITH(co_await ui.run(screen, work()), "lifetime failed");
         CHECK(cleaned);
         CHECK_FALSE(ui.ownsInput(screen));
     };
     session.run(application(), waitForShutdown(ui));
+}
+
+TEST_CASE("Cancellation skips an accepted action factory before it starts", "[ui][coroutine][actions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView screen(memory, "queued");
+    UiInput<bool> stop;
+    int invoked{ };
+    memory.onInput = [&](Widget&)
+    {
+        CHECK(stop.offer(true));
+        CHECK(screen.activate([&](UiFlow)
+            {
+                ++invoked;
+                return screen.complete(1);
+            }));
+    };
+    auto finish = [&]() -> UiTask<void>
+    {
+        co_await stop.wait();
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        co_await boost::cobalt::left_race(finish(), ui.run(screen));
+    };
+    session.run(application(), waitForShutdown(ui));
+    CHECK(invoked == 0);
 }
 
 TEST_CASE("Keyboard, held input and text entry follow focus independently of visual selection",
@@ -863,9 +814,10 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
         int ticks{ };
         int confirms{ };
 
-        void onEvent(EngineEvent&) override
+        bool onEvent(EngineEvent&) override
         {
             ++keys;
+            return false;
         }
 
         void onInputStateTick() override
@@ -970,7 +922,7 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
         CHECK_FALSE(dispatching);
         ++starts;
         co_await flow.nextFrame();
-        view.decisions().publish(9);
+        co_await view.complete(9);
     });
     memory.onInput = [&](Widget &) {
         dispatching = true;
@@ -1003,7 +955,7 @@ TEST_CASE("A nested dialog accepts input while its parent action stays busy", "[
                 CHECK_FALSE(parent.activate(ui::co_invoke([](UiFlow) -> UiTask<void> { co_return; })));
                 co_await flow.nextFrame();
                 afterDialog = true;
-                parent.decisions().publish(7);
+                co_await parent.complete(7);
             })));
         }
         else
@@ -1014,7 +966,7 @@ TEST_CASE("A nested dialog accepts input while its parent action stays busy", "[
                 {
                     co_return;
                 })));
-            child.decisions().publish(3);
+            child.answer(3);
         }
     };
     auto application = [&]() -> UiTask<void> {
@@ -1032,26 +984,28 @@ TEST_CASE("Closing joins screen work before detaching the view", "[ui][coroutine
     UiFlow ui(session);
     TestView view(memory, "work");
     bool started{}, cleaned{};
-    view.onOpen(ui::co_invoke(
-        [&](UiFlow flow) -> UiTask<void>
+    auto work = [&](UiFlow flow) -> UiTask<void>
+    {
+        UiScopeExit cleanup(
+            [&]
+            {
+                CHECK(ui.ownsInput(view));
+                cleaned = true;
+            });
+        started = true;
+        for (;;)
         {
-            UiScopeExit cleanup(
-                [&]
-                {
-                    CHECK(ui.ownsInput(view));
-                    cleaned = true;
-                });
-            started = true;
-            for (;;)
-                co_await flow.nextFrame();
-        }));
-    memory.onPresent = [&]
+            co_await flow.nextFrame();
+        }
+    };
+    memory.onInput = [&](Widget&)
     {
         if (started)
-            view.decisions().publish(1);
+            view.answer(1);
     };
-    auto application = [&]() -> UiTask<void> {
-        CHECK(co_await ui.run(view) == 1);
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(view, work(ui)) == 1);
         CHECK(cleaned);
         CHECK_FALSE(ui.ownsInput(view));
     };
@@ -1083,7 +1037,7 @@ TEST_CASE("Screen actions can destroy their originating control and then suspend
                                   root.clearChilds();
                                   CHECK(destroyed);
                                   co_await flow.nextFrame();
-                                  root.decisions().publish(value);
+                                  co_await root.complete(value);
                               }));
     memory.onInput = [&](Widget&)
     {
@@ -1105,93 +1059,46 @@ TEST_CASE("Screen actions can destroy their originating control and then suspend
     session.run(application(), waitForShutdown(ui));
 }
 
-TEST_CASE("Output waits disconnect before delivery and keep their completion result", "[ui][coroutine][cancellation]")
+TEST_CASE("Posted input detaches before delivery and cancellation preserves completed operations", "[ui][coroutine][cancellation]")
 {
-    enum class Finish
-    {
-        Value,
-        CancelWaiting,
-        CancelQueued
-    };
-    Finish finish{ };
-    SECTION("A value resumes the waiter")
-    {
-        finish = Finish::Value;
-    }
-    SECTION("Cancellation resumes a suspended waiter")
-    {
-        finish = Finish::CancelWaiting;
-    }
-    SECTION("A queued value stays successful when cancellation arrives")
-    {
-        finish = Finish::CancelQueued;
-    }
-
+    bool queued{ };
+    SECTION("cancel a waiting receiver") { }
+    SECTION("cancel after a value was posted") { queued = true; }
     boost::asio::io_context context;
-    UiOutput<int> output;
+    UiInput<int> input;
     int result{ };
-    bool destroyed{ };
-    bool rebound{ };
-    auto wait = [&]() -> UiTask<void>
-    {
-        UiScopeExit cleanup(
-            [&]
-            {
-                destroyed = true;
-            });
-        result = co_await uiAwaitOutput(output);
-    };
+    bool cleaned{ };
     auto start = [&](boost::asio::executor_arg_t, boost::asio::any_io_executor) -> boost::cobalt::promise<void>
     {
-        co_await wait();
+        UiScopeExit cleanup([&]
+            {
+                cleaned = true;
+            });
+        result = co_await input.wait();
     };
     auto running = start(boost::asio::executor_arg, context.get_executor());
     context.poll();
-    REQUIRE(output.binding().accept);
-    if (finish != Finish::CancelWaiting)
+    REQUIRE(input.waiting());
+    if (queued)
     {
-        CHECK(output.publish(17) == UiPublishResult::Accepted);
-        CHECK_FALSE(output.binding().accept);
-        CHECK(output.publish(18) == UiPublishResult::Ignored);
-        CHECK_FALSE(destroyed);
+        CHECK(input.offer(17));
+        CHECK_FALSE(input.waiting());
+        CHECK_FALSE(input.offer(18));
+        CHECK_FALSE(cleaned);
     }
-    if (finish != Finish::Value)
-    {
-        running.cancel();
-        CHECK_FALSE(output.binding().accept);
-    }
-    else
-    {
-        output.binding().accept = [&](int)
-        {
-            rebound = true;
-            return true;
-        };
-    }
+    running.cancel();
+    CHECK_FALSE(input.waiting());
     context.restart();
     context.run();
     CHECK(running.ready());
-    CHECK(destroyed);
-    if (finish != Finish::CancelWaiting)
+    CHECK(cleaned);
+    if (queued)
     {
         CHECK_NOTHROW(running.get());
         CHECK(result == 17);
-        if (finish == Finish::Value)
-        {
-            CHECK(output.publish(19) == UiPublishResult::Accepted);
-            CHECK(rebound);
-        }
-        else
-        {
-            CHECK_FALSE(output.binding().accept);
-        }
     }
     else
-    {
-        CHECK_FALSE(output.binding().accept);
         CHECK_THROWS_AS(running.get(), boost::system::system_error);
-        CHECK(result == 0);
-    }
 }
 
 TEST_CASE("Action failure propagates after detaching the screen", "[ui][coroutine][actions]")
@@ -1253,7 +1160,7 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
         CHECK(root.activate(ui::co_invoke([&](UiFlow flow) -> UiTask<void> {
             co_await flow.nextFrame();
             CHECK(exited == 1);
-            root.decisions().publish(4);
+            co_await root.complete(4);
         })));
     };
     auto application = [&]() -> UiTask<void> {
@@ -1292,7 +1199,7 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
                     shown = id;
                     if (id == 3)
                     {
-                        root.decisions().publish(id);
+                        co_await root.complete(id);
                     }
                     for (;;)
                     {
@@ -1389,7 +1296,7 @@ TEST_CASE("An action can complete its screen while a passive overlay covers it",
             auto modal = flow.open(overlay);
             co_await flow.nextFrame();
             CHECK(flow.ownsInput(overlay));
-            CHECK(root.decisions().publish(4) == UiPublishResult::Accepted);
+            co_await root.complete(4);
         }));
     auto application = [&]() -> UiTask<void> { CHECK(co_await ui.run(root) == 4); };
     session.run(application(), waitForShutdown(ui));

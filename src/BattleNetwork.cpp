@@ -191,7 +191,7 @@ UiTask<bool> BattleNetworkFactory::UI(UiFlow& ui, BattleNetwork& net)
     net.addValidation(std::move(magicHash));
 
     DrawableOnCall waitThis(
-        [](DrawableOnCall*)
+        []()
         {
             Font::getInstance()->draw("等待對方玩家連線...", 40, 30, 30, {200, 200, 50, 255});
         });

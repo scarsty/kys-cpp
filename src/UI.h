@@ -5,17 +5,18 @@
 #include "UIStatus.h"
 #include "UISystem.h"
 #include "UiFlow.h"
+#include "UiScreen.h"
 #include "Widget.h"
 
-class UI : public Widget
+class UI : public UiScreen<int>
 {
 public:
-    using Decision = int;
-
-    UiOutput<Decision>& decisions()
+    UiBackground backgroundPolicy() const override
     {
-        return decisions_;
+        return UiBackground::PreviousScreen;
     }
+
+    using Decision = int;
 
     void onPresentation() override;
 
@@ -24,10 +25,10 @@ public:
         return result_;
     }
 
-    void completeWithResult(int value)
+    UiTask<void> completeWithResult(int value)
     {
         result_ = value;
-        decisions_.publish(result_);
+        co_await complete(result_);
     }
 
     UI();
@@ -35,11 +36,9 @@ public:
     //UI单例即可，无需重复创建
 
     void draw() override;
-    void onEvent(EngineEvent& e) override;
+    bool onEvent(EngineEvent& e) override;
     bool onNavigate(UiNavigation navigation) override;
     void onInputStateTick() override;
-    PointerResult onPointerEvent(const PointerEvent& event) override;
-    void backRun() override;
 
     static UI* getInstance()
     {
@@ -62,14 +61,12 @@ public:
     std::vector<Head*> heads_ptrs_; // 方便一些操作
 
   protected:
-    UiOutput<Decision> decisions_;
     int result_ = -1;
 
 private:
     UiTask<void> useItem(UiFlow ui, int index);
     UiTask<void> systemAction(UiFlow ui, int index);
     void selectPage(int page);
-    void refreshHeads();
     int current_head_ = 0;
     int current_button_ = 0;
 

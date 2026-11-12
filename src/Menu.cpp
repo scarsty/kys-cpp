@@ -108,12 +108,13 @@ bool Menu::onConfirm()
 {
     checkActiveToResult();
     start_ = active_child_;
-    return result_ >= 0 && decisions_.publish(result_) == UiPublishResult::Accepted;
+    return result_ >= 0 && completeFromInput(result_);
 }
 
 bool Menu::onCancel()
 {
-    return completeWithResult(-1);
+    result_ = -1;
+    return completeFromInput(result_);
 }
 
 bool Menu::checkAllNormal()

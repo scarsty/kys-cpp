@@ -27,7 +27,7 @@ void UiSession::run(UiTask<void> application, UiTask<void> system)
 
 UiTask<void> UiSession::supervise(UiTask<void> application, UiTask<void> system)
 {
-    co_await boost::cobalt::left_race(uiAwaitOutput(shutdownRequested_), std::move(system), std::move(application));
+    co_await boost::cobalt::left_race(shutdownRequested_.wait(), std::move(system), std::move(application));
 }
 
 UiSession::~UiSession()
@@ -94,12 +94,12 @@ void UiSession::inputTransition()
     }
     PointerInput::instance().rejectActiveTouchContacts();
     resetPrimaryPointer();
-    ++Widget::input_dispatch_revision_;
     updateTextInput();
 }
 
 void UiSession::attach(UiPresentation& presentation)
 {
+    assert(!Widget::input_dispatch_depth_);
     assert(!presentation.view_.parent());
     if (presentation.inputOwnership_ == UiInputOwnership::Modal)
     {
@@ -115,6 +115,7 @@ void UiSession::attach(UiPresentation& presentation)
 
 void UiSession::detach(UiPresentation& presentation)
 {
+    assert(!Widget::input_dispatch_depth_);
     Widget::cancelPointerCaptureForSubtree(&presentation.view_);
     const auto found = std::ranges::find(presentations_, &presentation);
     assert(found != presentations_.end());
@@ -174,7 +175,6 @@ void UiSession::renderFrame()
     std::size_t begin{ };
     for (std::size_t index = 0; index < drawing.size(); ++index)
     {
-        drawing[index]->view_.backRunSelfChilds();
         drawing[index]->view_.layoutSelfChilds();
         if (drawing[index]->view_.full_window_)
         {
@@ -215,13 +215,6 @@ void UiSession::renderFrame()
     {
         screen->state_.presented = true;
         screen->state_.active = screen->inputOwnership_ == UiInputOwnership::Modal && &screen->view_ == input;
-        if (windowInteractive_)
-        {
-            if (auto scope = screen->view_.action_scope_)
-            {
-                scope->update();
-            }
-        }
     }
 }
 
@@ -285,7 +278,7 @@ void UiSession::dispatchInput()
 
 void UiSession::requestShutdown()
 {
-    shutdownRequested_.publish(true);
+    shutdownRequested_.offer(true);
 }
 
 void UiSession::updateTextInput()
@@ -312,4 +305,13 @@ void UiSession::updateTextInput()
     textInputTarget_ = target;
     textInputArea_ = area;
     driver_.textInput(area);
+}
+
+void UiSession::toggleFullscreen()
+{
+    driver_.toggleFullscreen();
+    if (auto* owner = inputOwner())
+    {
+        owner->onToggleFullscreen();
+    }
 }

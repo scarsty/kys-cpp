@@ -34,10 +34,6 @@ void Head::setRole(Role* r)
     }
 }
 
-void Head::backRun()
-{
-}
-
 void Head::draw()
 {
     w_ = 250;

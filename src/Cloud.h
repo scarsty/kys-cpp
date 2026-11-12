@@ -55,11 +55,7 @@ public:
         }
     }
 
-    void backRun() override
-    {
-    }
-
-    int setPositionOnScreen(int x, int y, int center_x, int center_y)
+    int advance(int x, int y, int center_x, int center_y)
     {
         int view_cloud = 0;
         for (auto& cloud : cloud_vector_)
@@ -81,7 +77,6 @@ public:
         for (auto& cloud : cloud_vector_)
         {
             cloud.draw();
-            cloud.flow();
         }
     }
 };

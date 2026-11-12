@@ -137,17 +137,11 @@ SuperMenuText::SuperMenuText(const std::string& title, int fontSize,
                                    flipPage(1);
                                    co_return;
                                }));
-    onUpdate(ui::co_invoke(
-        [this](UiFlow) -> UiTask<void>
-        {
-            refreshSearch();
-            co_return;
-        }));
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
             if (extraOpts_.exitable_)
             {
-                completeWithResult(-1);
+                co_await completeWithResult(-1);
             }
             co_return;
         }));
@@ -182,12 +176,6 @@ void SuperMenuText::setInputPosition(int x, int y)
         titleBox_->setPosition(x, y + navHeight);
         selections_->setPosition(x, y + navHeight + fontSize_ + 16);
     }
-}
-
-void SuperMenuText::addDrawableOnCall(std::unique_ptr<DrawableOnCall> doc)
-{
-    drawableDocs_.push_back(doc.get());
-    addChild(std::move(doc));
 }
 
 void SuperMenuText::setMatchFunction(std::function<bool(const std::string&, const std::string&)> match)
@@ -320,7 +308,7 @@ UiTask<void> SuperMenuText::consumeSelectionResult(UiFlow ui, int itemIdx)
         co_return;
     }
     result_ = itemIdx;
-    decisions_.publish(result_);
+    co_await complete(result_);
 }
 
 UiTask<bool> SuperMenuText::confirmSelection(UiFlow& ui, int selectionIdx)
@@ -401,32 +389,13 @@ void SuperMenuText::setSelectedItem(int index)
     selections_->forceActiveChild(index % itemsPerPage_);
 }
 
-void SuperMenuText::onEvent(EngineEvent& event)
+bool SuperMenuText::onEvent(EngineEvent& event)
 {
     if (inputBox_ && event.type == EVENT_KEY_DOWN && event.key.key == K_BACKSPACE)
     {
-        inputBox_->onEvent(event);
+        return inputBox_->onEvent(event);
     }
-    int selectionIdx = selections_->getActiveChildIndex();
-    if (selectionIdx >= 0 && selectionIdx < activeIndices_.size())
-    {
-        int idx = activeIndices_[selectionIdx];
-        for (auto& doc : drawableDocs_)
-        {
-            DrawableItemContext context;
-            context.itemIndex = idx;
-            doc->updateScreenWithContext(context);
-        }
-    }
-    else
-    {
-        for (auto& doc : drawableDocs_)
-        {
-            doc->updateScreenWithContext({ });
-        }
-    }
-
-    return;
+    return false;
 }
 
 void SuperMenuText::refreshSearch()
@@ -445,4 +414,13 @@ void SuperMenuText::refreshSearch()
     {
         search(query);
     }
+}
+
+void SuperMenuText::onTextEdited()
+{
+    activate(ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            refreshSearch();
+            co_return;
+        }));
 }

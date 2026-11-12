@@ -3,24 +3,18 @@
 #include "BattleLogViewModel.h"
 #include "UiChoiceList.h"
 #include "UiControls.h"
-#include "UiOutput.h"
 #include "UiRegion.h"
 #include "UiScreen.h"
 #include <utility>
 
-enum class BattleLogCommand
-{
-    Close,
-    Pause,
-    Resume
-};
-
-class BattleLogView final : public UiScreen<BattleLogCommand>
+class BattleLogView final : public UiScreen<int>
 {
 public:
     explicit BattleLogView(BattleLogViewModel model);
 
     void update(BattleLogViewModel model);
+
+    Widget& pauseButton() { return *buttons_[5]; }
 
     const BattleLogFilter& filter() const
     {
@@ -69,7 +63,7 @@ private:
     std::uint64_t revision_{ };
 
     void rebuildEntries();
-    void activate(int control);
+    UiTask<void> activateControl(int control);
     void openFilter(int filter);
     void selectFilter(int option);
     SDL_Rect popupFrame() const;

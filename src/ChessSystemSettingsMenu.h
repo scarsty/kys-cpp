@@ -1,5 +1,4 @@
 #pragma once
-#include "UiOutput.h"
 
 #include "ChessUiStyle.h"
 #include "SystemSettings.h"
@@ -37,6 +36,7 @@ public:
   explicit ChessSystemSettingsMenu(SystemSettingsData settings);
   SystemSettingsData settings() const;
   void draw() override;
+  void onValueChanged() override;
   void layout() override;
 
 private:
@@ -94,7 +94,7 @@ private:
     int volumeForRow(Row row) const;
     bool isToggleRow(Row row) const;
     bool &toggleValue(SystemSettingsData &settings, Row row) const;
-    void activateRow(Row row);
+    UiTask<void> activateRow(Row row);
 
     SystemSettingsData settings_;
     UiFocusGroup* rows_{};

@@ -1,6 +1,6 @@
 #pragma once
 #include "UIRenderer.h"
-#include "UiOutput.h"
+#include "UiScreen.h"
 #include <variant>
 
 #include "ChessCharacterPresentation.h"
@@ -91,17 +91,12 @@ struct ChessSelectionPosition
 };
 
 // 棋局共用的卡片與檢視器；選取只更新預覽，明確操作才提交結果。
-class ChessSelectionScreen : public Widget
+class ChessSelectionScreen : public UiScreen<int>
 {
 public:
     ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items);
 
     using Decision = int;
-
-    UiOutput<int> &decisions()
-    {
-        return decisions_;
-    }
 
     bool exitable() const
     {
@@ -206,7 +201,6 @@ public:
     uint64_t controlLayoutRevision() const override { return revision_; }
 
 private:
-  UiOutput<int> decisions_;
   UIRenderer::Drawing drawing_;
   void compose();
 

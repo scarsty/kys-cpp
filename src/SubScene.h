@@ -17,7 +17,7 @@ class SubScene : public Scene
 {
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
-    void onEvent(EngineEvent& event) override;
+    bool onEvent(EngineEvent& event) override;
 
     SubScene(int id);
     virtual ~SubScene();
@@ -63,7 +63,6 @@ public:
     virtual void drawBackground() override;
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    virtual void backRun() override;
 
     void tryWalk(int x, int y);
 
@@ -116,7 +115,8 @@ public:
 
 private:
     UiTask<void> initialize(UiFlow ui);
-    UiTask<void> advance(UiFlow ui);
+    UiTask<void> advance(UiFlow ui) override;
+    UiTask<void> animate(UiFlow ui);
     UiTask<void> interact(UiFlow ui);
     UiTask<void> openSystemMenu(UiFlow ui);
 

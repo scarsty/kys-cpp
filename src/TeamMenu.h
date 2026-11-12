@@ -20,7 +20,8 @@ public:
     void setForceMainRole(bool f) { force_main_ = f; }
 
     virtual void draw() override;
-    virtual bool onConfirm() override;
+
+    bool onConfirm() override { return false; }
     virtual bool onCancel() override;
     void onInputStateTick() override;
 

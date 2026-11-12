@@ -31,6 +31,6 @@ class UIShop : public Menu
 
     bool onCancel() override
     {
-        return decisions().publish(-1) == UiPublishResult::Accepted;
+        return completeFromInput(-1);
     }
 };

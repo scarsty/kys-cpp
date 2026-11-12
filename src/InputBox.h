@@ -15,7 +15,7 @@ public:
 
     void setTitle(const std::string& t) { title_ = t; }
 
-    void onEvent(EngineEvent& e) override;
+    bool onEvent(EngineEvent& e) override;
 
     std::optional<SDL_Rect> textInputArea() const override
     {
@@ -34,8 +34,7 @@ public:
 
     virtual bool onCancel() override
     {
-        decisions_.publish(-1);
-        return true;
+        return completeFromInput(-1);
     }
 
     bool onConfirm() override

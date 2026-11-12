@@ -1,7 +1,7 @@
-﻿#include "UiFlow.h"
-#include "InputBox.h"
+﻿#include "InputBox.h"
 #include "Engine.h"
 #include "Font.h"
+#include "UiFlow.h"
 
 InputBox::InputBox()
 {
@@ -17,14 +17,14 @@ InputBox::~InputBox()
 {
 }
 
-void InputBox::onEvent(EngineEvent& e)
+bool InputBox::onEvent(EngineEvent& e)
 {
     switch (e.type)
     {
     case EVENT_TEXT_INPUT:
     {
         text_ += e.text.text;
-        break;
+        return true;
     }
     case EVENT_TEXT_EDITING:
     {
@@ -48,6 +48,11 @@ void InputBox::onEvent(EngineEvent& e)
                     text_.pop_back();
                 }
             }
+            for (auto* owner = parent(); owner; owner = owner->parent())
+            {
+                owner->onTextEdited();
+            }
+            return true;
         }
         break;
     case EVENT_KEY_UP:
@@ -55,12 +60,12 @@ void InputBox::onEvent(EngineEvent& e)
         {
             //if (!text_.empty())
             //{
-            decisions_.publish(0);
+            return completeFromInput(0);
             //}
         }
         break;
     }
-    return;
+    return false;
 }
 
 void InputBox::draw()

@@ -827,7 +827,7 @@ public:
                 }
                 else
                 {
-                    completeWithResult(-1);
+                    co_await completeWithResult(-1);
                 }
                 co_return;
             }));
@@ -1024,7 +1024,7 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
             if (auto imported = co_await importAndVerifyPvpOpponent(ui, session_.sharedContent()))
             {
                 opponent_ = std::move(*imported);
-                completeWithResult(actionIndex);
+                co_await completeWithResult(actionIndex);
             }
             else
             {
@@ -1032,7 +1032,7 @@ UiTask<void> ChessOfflineBattleScreenNode::selectAction(UiFlow ui, int selected)
             }
             co_return;
         }
-        completeWithResult(actionIndex);
+        co_await completeWithResult(actionIndex);
         co_return;
     }
 
@@ -1115,11 +1115,6 @@ public:
             {
                 return cancelVerification();
             });
-        onUpdate(
-            [this](UiFlow)
-            {
-                return advance();
-            });
     }
 
     void draw() override
@@ -1180,15 +1175,19 @@ private:
     std::string targetLabel_;
     UiTask<void> cancelVerification()
     {
-        complete(false);
+        co_await complete(false);
         co_return;
     }
-    UiTask<void> advance()
+
+public:
+    UiTask<void> verify(UiFlow ui)
     {
-        verifier_.step(160, 2400);
-        if (verifier_.finished())
-            complete(true);
-        co_return;
+        while (!verifier_.finished())
+        {
+            co_await ui.nextFrame();
+            verifier_.step(160, 2400);
+        }
+        co_await complete(true);
     }
 };
 
@@ -1219,7 +1218,7 @@ std::string_view pvpSaveValidationStep(ChessPvpSaveError error)
                                                                                            std::string_view operation)
 {
     ChessPvpVerificationNode verification(std::move(content), payload, std::move(targetLabel));
-    if (!co_await ui.run(verification))
+    if (!co_await ui.run(verification, verification.verify(ui)))
     {
         co_return std::nullopt;
     }
@@ -1998,18 +1997,6 @@ UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
             if (!saved)
                 SystemSettings::getInstance()->update(original, false);
         });
-    auto applied = original;
-    menu.onUpdate(ui::co_invoke(
-        [&menu, &applied](UiFlow) -> UiTask<void>
-        {
-            const auto edited = menu.settings();
-            if (edited != applied)
-            {
-                SystemSettings::getInstance()->update(edited, false);
-                applied = edited;
-            }
-            co_return;
-        }));
     if (auto edited = co_await ui.run(menu))
     {
         SystemSettings::getInstance()->update(*edited);

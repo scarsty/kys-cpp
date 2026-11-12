@@ -62,10 +62,11 @@ public:
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
         prepareLoads();
         onOpen([this](UiFlow ui) { return load(std::move(ui)); });
-        onClick(*this, ui::co_invoke([this](UiFlow) -> UiTask<void> {
-            complete(0);
-            co_return;
-        }));
+        onClick(*this, ui::co_invoke([this](UiFlow) -> UiTask<void>
+                           {
+                               co_await complete(0);
+                               co_return;
+                           }));
         onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void> {
             pinned_.reset();
             select({});
@@ -174,11 +175,12 @@ public:
                                      co_return;
                                  })});
         }
-        controls_.push_back({Layout::proceed, {}, ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                                 complete(0);
+        controls_.push_back({ Layout::proceed, { }, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+                                                        {
+                                                            co_await complete(0);
 
-                                 co_return;
-                             })});
+                                                            co_return;
+                                                        }) });
         if (!tapAnywhereEnabled())
         {
             for (const auto &control : controls_)

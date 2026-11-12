@@ -3,6 +3,7 @@
 #include "Types.h"
 #include "UIStatus.h"
 #include "UiFlow.h"
+#include "UiScreen.h"
 #include "Widget.h"
 
 #include <optional>
@@ -58,15 +59,15 @@ private:
 
 //因为战斗场景的操作分为多种情况，写在原处比较麻烦，故单独列出一类用以操作光标
 //注意，AI选择目标的行为也在这里面
-class BattleCursor : public Widget
+class BattleCursor : public UiScreen<int>
 {
 public:
-    using Decision = int;
-
-    UiOutput<Decision>& decisions()
+    UiBackground backgroundPolicy() const override
     {
-        return decisions_;
+        return UiBackground::PreviousScreen;
     }
+
+    using Decision = int;
 
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
@@ -111,7 +112,7 @@ public:
 
     BattleScene* battle_scene_ = nullptr;
 
-    virtual void onEvent(EngineEvent& e) override;
+    virtual bool onEvent(EngineEvent& e) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
     void setCursor(int x, int y);
@@ -119,18 +120,17 @@ public:
 
     virtual bool onConfirm() override
     {
-        decisions_.publish(0);
+        completeFromInput(0);
         return true;
     }
 
     virtual bool onCancel() override
     {
-        decisions_.publish(-1);
+        completeFromInput(-1);
         return true;
     }
 
 protected:
-    UiOutput<Decision> decisions_;
 
 private:
     BattleCursorPointerState pointer_state_;

@@ -1,7 +1,7 @@
-﻿#include "UiFlow.h"
-#include "TeamMenu.h"
+﻿#include "TeamMenu.h"
 #include "Button.h"
 #include "Save.h"
+#include "UiFlow.h"
 
 TeamMenu::TeamMenu()
 {
@@ -26,22 +26,47 @@ TeamMenu::TeamMenu()
     button_ok_->setPosition(bounds().x + (300), bounds().y + (300));
     setPosition(w / 2 - 250, 150);
     setTextPosition(20, -30);
-    onShortcut(K_A, ui::co_invoke([this](UiFlow) -> UiTask<void> {
-                   for (const auto &head : heads_)
-                       head->setState(NodeNormal);
-                   button_all_->setState(NodePress);
-                   button_ok_->setState(NodeNormal);
-                   onConfirm();
-                   button_all_->setState(NodeNormal);
-                   co_return;
-               }));
-    onShortcut(K_O, ui::co_invoke([this](UiFlow) -> UiTask<void> {
-                   button_all_->setState(NodeNormal);
-                   button_ok_->setState(NodePress);
-                   onConfirm();
-                   button_ok_->setState(NodeNormal);
-                   co_return;
-               }));
+    for (auto* head : heads_)
+    {
+        onClick(*head, ui::co_invoke([this, head](UiFlow) -> UiTask<void>
+                           {
+                               if (mode_ == 0)
+                               {
+                                   role_ = head->getRole();
+                                   if (role_ && (!item_ || role_->canUseItem(item_)))
+                                   {
+                                       co_await completeWithResult(0);
+                                   }
+                               }
+                               else
+                               {
+                                   head->setResult(head->getResult() == 0 ? -1 : 0);
+                               }
+                           }));
+    }
+    auto selectAll = ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            const bool all = std::ranges::all_of(heads_, [](auto* head)
+                {
+                    return head->getResult() == 0;
+                });
+            for (auto* head : heads_)
+            {
+                head->setResult(all ? -1 : 0);
+            }
+            co_return;
+        });
+    onClick(*button_all_, selectAll);
+    onShortcut(K_A, std::move(selectAll));
+    auto confirm = ui::co_invoke([this](UiFlow) -> UiTask<void>
+        {
+            if (mode_ == 1 && !getRoles().empty())
+            {
+                co_await completeWithResult(0);
+            }
+        });
+    onClick(*button_ok_, confirm);
+    onShortcut(K_O, std::move(confirm));
 }
 
 TeamMenu::~TeamMenu()
@@ -72,79 +97,13 @@ void TeamMenu::draw()
     TextBox::draw();
 }
 
-bool TeamMenu::onConfirm()
-{
-    if (mode_ == 0)
-    {
-        role_ = nullptr;
-        for (auto h : heads_)
-        {
-            if (h->getState() == NodePress)
-            {
-                role_ = h->getRole();
-            }
-        }
-        if (role_ && (item_ == nullptr || role_->canUseItem(item_)))
-        {
-            result_ = 0;
-            setComplete(true);
-        }
-    }
-    if (mode_ == 1)
-    {
-        for (auto h : heads_)
-        {
-            if (h->getState() == NodePress)
-            {
-                if (h->getResult() == -1)
-                {
-                    h->setResult(0);
-                }
-                else
-                {
-                    h->setResult(-1);
-                }
-            }
-        }
-        if (button_all_->getState() == NodePress)
-        {
-            //如果已经全选，则是清除
-            int all = -1;
-            for (auto h : heads_)
-            {
-                if (h->getResult() != 0)
-                {
-                    all = 0;
-                    break;
-                }
-            }
-            for (auto h : heads_)
-            {
-                h->setResult(all);
-            }
-        }
-        if (button_ok_->getState() == NodePress)
-        {
-            //没有人被选中，不能确定
-            for (auto h : heads_)
-            {
-                if (h->getResult() == 0)
-                {
-                    setComplete(true);
-                }
-            }
-        }
-    }
-    return true;
-}
-
 bool TeamMenu::onCancel()
 {
     if (mode_ == 0)
     {
         role_ = nullptr;
         result_ = -1;
-        setComplete(true);
+        return completeFromInput(result_);
     }
     return true;
 }

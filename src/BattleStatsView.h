@@ -1,5 +1,4 @@
 #pragma once
-#include "UiOutput.h"
 
 #include "ChessBattleResultModel.h"
 #include "UiControls.h"

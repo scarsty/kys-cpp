@@ -41,8 +41,6 @@ public:
         return false;
     }
 
-    virtual void backRun() override;
-
 protected:
     int selected_ = -1;
     Role* role_ = nullptr;

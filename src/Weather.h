@@ -7,8 +7,6 @@ class Weather : public Widget
 public:
     void draw() override;
 
-    void backRun() override;
-
     static std::shared_ptr<Weather>& getInstance()
     {
         static auto w = std::make_shared<Weather>();

@@ -1,5 +1,4 @@
-﻿#include "UiFlow.h"
-#include "MainScene.h"
+﻿#include "MainScene.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGuiSessionAdapter.h"
 #include "GameUtil.h"
@@ -10,6 +9,7 @@
 #include "TextureManager.h"
 #include "UI.h"
 #include "UISave.h"
+#include "UiFlow.h"
 #include "Weather.h"
 
 MainScene::MainScene()
@@ -29,11 +29,6 @@ MainScene::MainScene()
         [this](UiFlow ui)
         {
             return openSystemMenu(std::move(ui));
-        });
-    onUpdate(
-        [this](UiFlow ui)
-        {
-            return advance(std::move(ui));
         });
     onDismiss(
         [this](UiFlow ui)
@@ -252,12 +247,15 @@ void MainScene::drawBackground()
     Weather::getInstance()->draw();
 }
 
-void MainScene::backRun()
+UiTask<void> MainScene::animate(UiFlow ui)
 {
-    rest_time_++;    //只要出现走动，rest_time就会清零
-    //云的贴图
-    view_cloud_ = cloud_group_->setPositionOnScreen(man_x_, man_y_, render_center_x_, render_center_y_);
-    Weather::getInstance()->setWeather(inNorth(), view_cloud_);
+    for (;;)
+    {
+        co_await ui.nextFrame();
+        ++rest_time_;
+        const int clouds = cloud_group_->advance(man_x_, man_y_, render_center_x_, render_center_y_);
+        Weather::getInstance()->setWeather(inNorth(), clouds);
+    }
 }
 
 Widget::PointerResult MainScene::onPointerEvent(const PointerEvent& event)
@@ -485,7 +483,6 @@ UiTask<void> MainScene::advance(UiFlow ui)
         co_await view.enterForcedSubScene(ui);
     }
 
-    //LOG("{} {} {}\n",current_frame_, Engine::getTicks(), Timer::getNowAsString());
     int x = view.man_x_, y = view.man_y_;
     if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
     {
@@ -628,7 +625,7 @@ UiTask<int> MainScene::run(UiFlow& ui)
     {
         co_await enterForcedSubScene(ui);
     }
-    co_return co_await ui.run(*this);
+    co_return co_await ui.run(*this, runScene(ui, animate(ui)));
 }
 
 bool MainScene::isEntrance(int x, int y)
@@ -642,18 +639,19 @@ bool MainScene::isEntrance(int x, int y)
                                });
 }
 
-void MainScene::onEvent(EngineEvent& event)
+bool MainScene::onEvent(EngineEvent& event)
 {
     if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK)
-        activate(
+        return activate(
             [](UiFlow ui)
             {
                 return openConsole(std::move(ui));
             });
     else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
-        activate(
+        return activate(
             [this](UiFlow ui)
             {
                 return openContextMenu(std::move(ui));
             });
+    return false;
 }

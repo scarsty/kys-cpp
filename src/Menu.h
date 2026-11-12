@@ -45,15 +45,10 @@ public:
         result_ = value;
     }
 
-    bool completeWithResult(int value)
+    UiTask<void> completeWithResult(int value)
     {
         result_ = value;
-        return decisions_.publish(value) == UiPublishResult::Accepted;
-    }
-
-    bool setComplete(bool complete)
-    {
-        return complete && decisions_.publish(result_) == UiPublishResult::Accepted;
+        co_await complete(value);
     }
 
     Menu();

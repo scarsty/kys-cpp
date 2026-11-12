@@ -1,18 +1,19 @@
 ﻿#pragma once
 #include "UiFlow.h"
+#include "UiScreen.h"
 #include "Widget.h"
 #include <string>
 #include <vector>
 
-class Talk : public Widget
+class Talk : public UiScreen<int>
 {
 public:
-    using Decision = int;
-
-    UiOutput<Decision>& decisions()
+    UiBackground backgroundPolicy() const override
     {
-        return decisions_;
+        return UiBackground::PreviousScreen;
     }
+
+    using Decision = int;
 
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
@@ -43,11 +44,10 @@ public:
 
     bool onCancel() override
     {
-        return decisions().publish(-1) == UiPublishResult::Accepted;
+        return completeFromInput(-1);
     }
 
 protected:
-    UiOutput<Decision> decisions_;
 
 private:
     std::string content_;

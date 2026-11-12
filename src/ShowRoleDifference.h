@@ -25,13 +25,13 @@ public:
 
     virtual bool onConfirm() override
     {
-        decisions_.publish(0);
+        completeFromInput(0);
         return true;
     }
 
     virtual bool onCancel() override
     {
-        decisions_.publish(-1);
+        completeFromInput(-1);
         return true;
     }
 

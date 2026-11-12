@@ -1,9 +1,9 @@
 #pragma once
 #include "Button.h"
-#include "DrawableOnCall.h"
 #include "InputBox.h"
 #include "Menu.h"
 #include "UiFlow.h"
+#include "UiScreen.h"
 #include "Widget.h"
 
 #include <functional>
@@ -36,19 +36,19 @@ constexpr SuperMenuTapAction superMenuTapAction(bool doubleTapMode, int item, in
     return doubleTapMode && lockedItem != item ? SuperMenuTapAction::Lock : SuperMenuTapAction::Commit;
 }
 
-class SuperMenuText : public Widget
+class SuperMenuText : public UiScreen<int>
 {
 public:
+    UiBackground backgroundPolicy() const override
+    {
+        return UiBackground::PreviousScreen;
+    }
+
     using Decision = int;
 
     SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage);
     SuperMenuText(const std::string& title, int fontSize, const std::vector<std::string>& allItems, int itemsPerPage, SuperMenuTextExtraOptions extraOpts);
     virtual ~SuperMenuText() = default;
-
-    UiOutput<Decision>& decisions()
-    {
-        return decisions_;
-    }
 
     void onPresentation() override
     {
@@ -60,13 +60,15 @@ public:
         return result_;
     }
 
-    void completeWithResult(int value)
+    UiTask<void> completeWithResult(int value)
     {
         result_ = value;
-        decisions_.publish(result_);
+        co_await complete(result_);
     }
 
-    void onEvent(EngineEvent& event) override;
+    bool onEvent(EngineEvent& event) override;
+
+    void onTextEdited() override;
 
     Widget* textInputTarget() override
     {
@@ -75,7 +77,6 @@ public:
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
     virtual void setInputPosition(int x, int y);
-    void addDrawableOnCall(std::unique_ptr<DrawableOnCall> doc);
     void setMatchFunction(std::function<bool(const std::string&, const std::string&)> match);
 
     void setSearchTextVisible(bool v)
@@ -103,6 +104,7 @@ public:
         if (inputBox_)
         {
             inputBox_->setText(text);
+            refreshSearch();
         }
     }
 
@@ -114,8 +116,6 @@ public:
 
 protected:
     void setConfirmation(bool confirmation) { extraOpts_.confirmation_ = confirmation; }
-
-    UiOutput<Decision> decisions_;
     int result_ = -1;
 
   private:
@@ -147,7 +147,6 @@ protected:
 
     std::vector<int> activeIndices_;
     std::vector<int> searchResultIndices_;
-    std::vector<DrawableOnCall*> drawableDocs_;
     std::function<bool(const std::string&, const std::string&)> matchFunction_;
     bool showNavButtons_ = true;
     bool inputPosSet_ = false;

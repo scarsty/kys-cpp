@@ -65,10 +65,11 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     {
         auto button = actions_->addChild<UiRegion>();
         button->setFrame(controls[index]);
-        onClick(*button, ui::co_invoke([this, index](UiFlow) -> UiTask<void> {
-            activate(index);
-            co_return;
-        }));
+        onClick(*button, ui::co_invoke([this, index](UiFlow) -> UiTask<void>
+                             {
+                                 co_await activateControl(index);
+                                 co_return;
+                             }));
         buttons_.push_back(std::move(button));
     }
     actions_->forceActiveChild(6);
@@ -94,7 +95,7 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
             ++revision_;
         }
         else
-            complete(BattleLogCommand::Close);
+            co_await complete(0);
         co_return;
     }));
     rebuildEntries();
@@ -221,12 +222,12 @@ void BattleLogView::selectFilter(int option)
     rebuildEntries();
 }
 
-void BattleLogView::activate(int control)
+UiTask<void> BattleLogView::activateControl(int control)
 {
     if (control < 3)
     {
         openFilter(control);
-        return;
+        co_return;
     }
     switch (control)
     {
@@ -237,13 +238,9 @@ void BattleLogView::activate(int control)
         setFollowLatest(!followingLatest());
         break;
     case 5:
-        if (model_.live && !model_.finished)
-        {
-            complete(model_.paused ? BattleLogCommand::Resume : BattleLogCommand::Pause);
-        }
         break;
     case 6:
-        complete(BattleLogCommand::Close);
+        co_await complete(0);
         break;
     }
 }

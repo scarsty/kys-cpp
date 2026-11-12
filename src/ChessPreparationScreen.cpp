@@ -94,10 +94,10 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
                    else if (guideStep_ >= 0)
                        finishGuide();
                    else
-                       decisions_.publish(0);
+                       co_await complete(0);
                    co_return;
                }));
-    // 保留擂鼓山及天氣的繪製與 backRun；此節點獨佔輸入。
+    // 保留擂鼓山及天氣的繪製；場景動畫由場景生命週期持續執行。
     full_window_ = 0;
 }
 
@@ -324,12 +324,13 @@ void ChessPreparationScreen::header()
         "bans", {x + 316, 20, 142, 44}, Icon::Ban, std::format("禁({})", remainingBans),
         ui::co_invoke([this](UiFlow ui) -> UiTask<void> { co_await openMenu(ui, ChessContextMenuAction::ManageBans); }),
         "管理已見角色的永久封禁；括號內為剩餘名額");
-    iconButton("collapse", {x + 466, 20, 100, 44}, Icon::Collapse, "", ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   decisions_.publish(0);
+    iconButton("collapse", { x + 466, 20, 100, 44 }, Icon::Collapse, "", ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+                                                                             {
+                                                                                 co_await complete(0);
 
-                   co_return;
-               }),
-               "收起整備，欣賞擂鼓山；Q 再次開啟");
+                                                                                 co_return;
+                                                                             }),
+        "收起整備，欣賞擂鼓山；Q 再次開啟");
     iconButton("system", {x + 574, 20, 92, 44}, Icon::Sliders, "", ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
                    co_await openMenu(ui, ChessContextMenuAction::OpenSystemMenu);
                }),
@@ -1549,7 +1550,7 @@ UiTask<void> ChessPreparationScreen::openMenu(UiFlow ui, ChessContextMenuAction 
 {
     if (co_await controller_.openPreparationCommand(ui, command))
     {
-        decisions_.publish(0);
+        co_await complete(0);
     }
     refresh();
 }
@@ -2046,7 +2047,7 @@ bool ChessPreparationScreen::onCancel()
             rebuild();
         }
         else if (view_ == View::Piece && !characterInspector_.expanded)
-            decisions_.publish(0);
+            co_await complete(0);
         else
             back();
         co_return;

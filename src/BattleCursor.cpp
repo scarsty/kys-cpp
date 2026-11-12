@@ -26,12 +26,12 @@ void BattleCursor::setRoleAndMagic(Role* r, Magic* m /*= nullptr*/, int l /*= 0*
     head_selected_->setRole(r);
 }
 
-void BattleCursor::onEvent(EngineEvent& e)
+bool BattleCursor::onEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     if (battle_scene_ == nullptr)
     {
-        return;
+        return false;
     }
     if (!role_->isAuto())
     {
@@ -67,7 +67,7 @@ void BattleCursor::onEvent(EngineEvent& e)
         }
         setCursor(x, y);
     }
-    return;
+    return false;
 }
 
 Widget::PointerResult BattleCursor::onPointerEvent(const PointerEvent& event)

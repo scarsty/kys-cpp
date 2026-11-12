@@ -129,7 +129,7 @@ UiTask<void> UiSession::serveSystemRequests()
     UiFlow system(*this, UiPriority::System);
     for (;;)
     {
-        const auto request = co_await uiAwaitOutput(systemRequests_);
+        const auto request = co_await systemRequests_.wait();
         const int choice = co_await showSystemExit(system, !request.game.expired());
         if (choice == 1)
         {
@@ -139,7 +139,7 @@ UiTask<void> UiSession::serveSystemRequests()
         {
             if (auto scope = request.game.lock())
             {
-                scope->returnRequested.publish(true);
+                scope->returnRequested.offer(true);
             }
         }
     }

@@ -2,8 +2,8 @@
 
 #include "PointerInput.h"
 #include "UiActivationGate.h"
+#include "UiInput.h"
 #include "UiLoop.h"
-#include "UiWait.h"
 #include <memory>
 #include <vector>
 
@@ -163,7 +163,7 @@ public:
 
     void requestClose()
     {
-        systemRequests_.publish({ gameNavigation_ });
+        systemRequests_.offer({ gameNavigation_ });
     }
 
     bool ownsInput(const Widget& view) const;
@@ -174,10 +174,7 @@ public:
         driver_.resetPrimaryPointer();
     }
 
-    void toggleFullscreen()
-    {
-        driver_.toggleFullscreen();
-    }
+    void toggleFullscreen();
 
     void drawScrim()
     {
@@ -186,7 +183,7 @@ public:
 
     struct NavigationScope
     {
-        UiOutput<bool> returnRequested;
+        UiInput<bool> returnRequested;
     };
 
 private:
@@ -204,8 +201,8 @@ private:
         std::weak_ptr<NavigationScope> game;
     };
 
-    UiOutput<SystemRequest> systemRequests_;
-    UiOutput<bool> shutdownRequested_;
+    UiInput<SystemRequest> systemRequests_;
+    UiInput<bool> shutdownRequested_;
     UiActivationGate activationGate_;
     Widget* textInputTarget_{ };
     std::optional<SDL_Rect> textInputArea_;

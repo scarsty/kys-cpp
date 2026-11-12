@@ -126,12 +126,14 @@ bool UIShop::onConfirm()
     {
         if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
         {
-            completeWithResult(0);
+            result_ = 0;
+            completeFromInput(result_);
         }
     }
     if (button_cancel_->getState() == NodePress)
     {
-        completeWithResult(-1);
+        result_ = -1;
+        completeFromInput(result_);
     }
     if (button_clear_->getState() == NodePress)
     {

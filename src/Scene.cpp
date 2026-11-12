@@ -1,6 +1,6 @@
-﻿#include "Console.h"
+﻿#include "Scene.h"
+#include "Console.h"
 #include "GameUtil.h"
-#include "Scene.h"
 #include "TextureManager.h"
 #include "UiFlow.h"
 #include <map>
@@ -350,4 +350,22 @@ UiTask<void> Scene::openConsole(UiFlow ui)
 {
     Console console;
     co_await console.run(ui);
+}
+
+UiTask<void> Scene::runScene(UiFlow ui, UiTask<void> animation)
+{
+    co_await boost::cobalt::join(advanceScene(ui), std::move(animation));
+}
+
+UiTask<void> Scene::advanceScene(UiFlow ui)
+{
+    while (!completed_)
+    {
+        co_await ui.nextFrame();
+        if (ui.ownsInput(*this) && !actionRunning())
+        {
+            co_await advance(ui);
+        }
+    }
+    co_await complete(result_);
 }

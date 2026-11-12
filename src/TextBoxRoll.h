@@ -11,7 +11,7 @@ public:
     using TextColorLines = std::vector<std::vector<std::pair<Color, std::string>>>;
 
     virtual void draw() override;
-    virtual void onEvent(EngineEvent& e) override;
+    virtual bool onEvent(EngineEvent& e) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
     void setTexts(TextColorLines texts) { texts_ = texts; }

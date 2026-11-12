@@ -1,5 +1,5 @@
 #include "UiLoop.h"
-#include "UiWait.h"
+#include "UiInput.h"
 
 #include <algorithm>
 #include <boost/asio/steady_timer.hpp>
@@ -15,7 +15,7 @@ UiLoop* UiLoop::active_{ };
 
 struct UiLoop::FrameWait
 {
-    UiOutput<bool> ready;
+    UiInput<bool> ready;
 };
 
 UiLoop::UiLoop(std::function<void()> frame, std::function<void()> poll, std::chrono::steady_clock::duration interval) :
@@ -71,7 +71,7 @@ UiTask<void> UiLoop::nextFrame()
         {
             std::erase(frames_, &wait);
         });
-    co_await uiAwaitOutput(wait.ready);
+    co_await wait.ready.wait();
 }
 
 UiTask<void> UiLoop::delay(std::chrono::steady_clock::duration duration)
@@ -100,7 +100,7 @@ UiTask<void> UiLoop::pump()
             frames_.clear();
             for (const auto& entry : ready)
             {
-                entry->ready.publish(true);
+                entry->ready.offer(true);
             }
         }
         timer.expires_after(std::chrono::milliseconds(1));

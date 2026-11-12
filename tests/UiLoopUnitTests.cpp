@@ -84,12 +84,12 @@ TEST_CASE("UI cancellation unwinds suspended child scopes", "[ui][coroutine]")
     int frames{ };
     bool destroyed{ };
     bool completed{ };
-    UiOutput<bool> stop;
+    UiInput<bool> stop;
     UiLoop loop([&]
         {
             if (++frames == 2)
             {
-                stop.publish(true);
+                stop.offer(true);
             }
         },
         { }, 1ms);
@@ -114,7 +114,7 @@ TEST_CASE("UI cancellation unwinds suspended child scopes", "[ui][coroutine]")
     };
     auto flow = [&]() -> UiTask<void>
     {
-        co_await boost::cobalt::left_race(uiAwaitOutput(stop), child());
+        co_await boost::cobalt::left_race(stop.wait(), child());
     };
     loop.run(flow());
     CHECK(destroyed);
@@ -306,10 +306,10 @@ TEST_CASE("Cancelling Lua waiting on UI releases its suspended scope", "[ui][cor
         });
     luaL_openlibs(lua);
     lua_register(lua, "wait", luaWait);
-    UiOutput<bool> stop;
+    UiInput<bool> stop;
     UiLoop loop([&]
         {
-            stop.publish(true);
+            stop.offer(true);
         },
         { }, 1ms);
     auto application = [&]() -> UiTask<void>
@@ -320,7 +320,7 @@ TEST_CASE("Cancelling Lua waiting on UI releases its suspended scope", "[ui][cor
     };
     auto flow = [&]() -> UiTask<void>
     {
-        co_await boost::cobalt::left_race(uiAwaitOutput(stop), application());
+        co_await boost::cobalt::left_race(stop.wait(), application());
     };
     loop.run(flow());
     lua_getglobal(lua, "completed");

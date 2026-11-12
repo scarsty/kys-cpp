@@ -40,8 +40,6 @@ public:
 
     bool onCancel() override;
 
-    virtual void backRun() override;
-
     BattleInfo& modifiableInfo();                                                      // 动态敌人设置, setID之后调用
     void setExtendedBattleInfo(const std::vector<ExtendedTeammateInfo>& teammates);    // Set extended teammate info before run()
 
@@ -228,5 +226,5 @@ protected:
     std::vector<ExtendedTeammateInfo> extended_teammates_;    // Dynamic battle teammate info for real deployed pieces
 private:
     UiTask<void> initialize(UiFlow ui);
-    UiTask<void> advance(UiFlow ui);
+    UiTask<void> advance(UiFlow ui) override;
 };

@@ -9,7 +9,7 @@ class MainScene : public Scene
 {
 public:
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
-    void onEvent(EngineEvent& event) override;
+    bool onEvent(EngineEvent& event) override;
 
     MainScene();
     ~MainScene();
@@ -46,7 +46,6 @@ public:
     CloudGroup* cloud_group_{};
 
     virtual void drawBackground() override;
-    virtual void backRun() override;
 
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
@@ -66,13 +65,10 @@ public:
 
     bool inNorth() { return man_x_ + man_y_ <= 220; }
 
-    int view_cloud_ = 0;
-
-    int getViewCloud() { return view_cloud_; }
-
 private:
     UiTask<void> enterForcedSubScene(UiFlow ui);
-    UiTask<void> advance(UiFlow ui);
+    UiTask<void> advance(UiFlow ui) override;
+    UiTask<void> animate(UiFlow ui);
     UiTask<void> openContextMenu(UiFlow ui);
     UiTask<void> openSystemMenu(UiFlow ui);
 };

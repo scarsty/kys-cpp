@@ -36,14 +36,14 @@ void TextBoxRoll::draw()
     }
 }
 
-void TextBoxRoll::onEvent(EngineEvent& e)
+bool TextBoxRoll::onEvent(EngineEvent& e)
 {
     if (roll_line_ <= 0)
     {
-        return;
+        return false;
     }
     begin_line_ = GameUtil::limit(begin_line_, 0, int(texts_.size() - roll_line_));
-    return;
+    return false;
 }
 
 Widget::PointerResult TextBoxRoll::onPointerEvent(const PointerEvent& event)

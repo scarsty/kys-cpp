@@ -29,7 +29,7 @@ UIKeyConfig::UIKeyConfig()
 
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
-            completeWithResult(-1);
+            co_await completeWithResult(-1);
             co_return;
         }));
     int index{ };
@@ -114,10 +114,10 @@ UiTask<void> UIKeyConfig::selectAction(UiFlow ui, int selection)
     {
         *getKeyConfig() = key_;
         GameUtil::getInstance()->setKey("game", "key", toString());
-        setComplete(true);
+        co_await completeWithResult(result_);
     }
     if (result_ == 10)
     {
-        setComplete(true);
+        co_await completeWithResult(result_);
     }
 }

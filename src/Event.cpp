@@ -1,9 +1,7 @@
-﻿#include "UiFlow.h"
-#include "Event.h"
-#include "UiLoop.h"
+﻿#include "Event.h"
 #include "Audio.h"
-#include "BattleSceneHades.h"
 #include "BattleScene.h"
+#include "BattleSceneHades.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessStandaloneBattle.h"
@@ -18,6 +16,8 @@
 #include "Talk.h"
 #include "TeamMenu.h"
 #include "UIShop.h"
+#include "UiFlow.h"
+#include "UiLoop.h"
 #include "filefunc.h"
 #include "strfunc.h"
 
@@ -410,8 +410,6 @@ UiTask<void> Event::callLeaveEvent(UiFlow& ui, Role* role)
 void Event::forceExit()
 {
     exit_ = true;
-    talk_box_up_->decisions().publish(0);
-    talk_box_down_->decisions().publish(0);
 }
 
 void Event::setUseScript(int u)

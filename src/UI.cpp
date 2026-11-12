@@ -27,7 +27,8 @@ UI::UI()
         h->setPosition(20, 60 + i * 90);
         heads_ptrs_.push_back(h);
     }
-    heads_->getChild(0)->setState(NodePass);
+    heads_->setUDStyle(1);
+    heads_->forceActiveChild(0);
 
     ui_index_ = getChildCount(); // UI的索引，方便在其他地方使用
     // 内容最后画，拖拽时显示在头像上方
@@ -56,7 +57,7 @@ UI::UI()
         onClick(*heads_ptrs_[i], ui::co_invoke([this, i](UiFlow) -> UiTask<void>
                                      {
                                          current_head_ = i;
-                                         refreshHeads();
+                                         heads_->forceActiveChild(i);
                                          co_return;
                                      }));
     }
@@ -76,7 +77,7 @@ UI::UI()
     }
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
-            completeWithResult(-1);
+            co_await completeWithResult(-1);
             co_return;
         }));
 }
@@ -85,16 +86,10 @@ UI::~UI()
 {
 }
 
-void UI::draw()
-{
-    //Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
-}
-
 void UI::onPresentation()
 {
     result_ = -1;
     selectPage(current_button_);
-    refreshHeads();
 }
 
 void UI::selectPage(int page)
@@ -108,52 +103,37 @@ void UI::selectPage(int page)
     button_status_->setState(page == 0 ? NodePass : NodeNormal);
     button_item_->setState(page == 1 ? NodePass : NodeNormal);
     button_system_->setState(page == 2 ? NodePass : NodeNormal);
-    refreshHeads();
 }
 
-void UI::refreshHeads()
+void UI::draw()
 {
-    for (int i = 0; i < TEAMMATE_COUNT; ++i)
+    auto* selected = Save::getInstance()->getTeamMate(current_head_);
+    ui_status_->setRole(selected);
+    auto* item = current_button_ == 1 ? ui_item_->getCurrentItem() : nullptr;
+    for (int index = 0; index < TEAMMATE_COUNT; ++index)
     {
-        auto& head = heads_ptrs_[i];
-        auto* role = Save::getInstance()->getTeamMate(i);
+        auto* head = heads_ptrs_[index];
+        auto* role = Save::getInstance()->getTeamMate(index);
         head->setRole(role);
         head->setVisible(role != nullptr);
-        if (!role)
+        if (role)
         {
-            continue;
-        }
-        if (current_button_ == 0 && head->getState() == NodePass)
-        {
-            current_head_ = i;
-        }
-        head->setText("");
-        if (current_button_ == 1)
-        {
-            if (auto* item = ui_item_->getCurrentItem())
-            {
-                if (role->Equip0 == item->ID || role->Equip1 == item->ID || role->PracticeItem == item->ID)
-                {
-                    head->setText("使用中");
-                }
-                if (role->canUseItem(item))
-                {
-                    head->setState(NodePass);
-                }
-            }
+            const bool equipped = item && (role->Equip0 == item->ID || role->Equip1 == item->ID || role->PracticeItem == item->ID);
+            head->setText(equipped ? "使用中" : "");
+            head->setAlwaysLight(current_button_ == 2 || (current_button_ == 0 && role == selected)
+                || (item && role->canUseItem(item)));
         }
     }
-    ui_status_->setRole(Save::getInstance()->getTeamMate(current_head_));
-    heads_->setUDStyle(1);
 }
 
-void UI::onEvent(EngineEvent& event)
+bool UI::onEvent(EngineEvent& event)
 {
     if (event.type == EVENT_KEY_UP && event.key.key >= K_1 && event.key.key <= K_3)
     {
         selectPage(event.key.key - K_1);
+        return true;
     }
-    refreshHeads();
+    return false;
 }
 
 bool UI::onNavigate(UiNavigation navigation)
@@ -161,8 +141,9 @@ bool UI::onNavigate(UiNavigation navigation)
     if (current_button_ != 0 ||
         (navigation.action != UiNavigation::PageUp && navigation.action != UiNavigation::PageDown))
         return false;
+    heads_->forceActiveChild(current_head_);
     const bool handled = heads_->onNavigate(navigation);
-    refreshHeads();
+    current_head_ = heads_->getActiveChildIndex();
     return handled;
 }
 
@@ -184,37 +165,6 @@ void UI::onInputStateTick()
         engine->setInterValControllerPress(200);
         selectPage(page);
     }
-    refreshHeads();
-}
-
-Widget::PointerResult UI::onPointerEvent(const PointerEvent& event)
-{
-    refreshHeads();
-    if (current_button_ == 1)
-    {
-        Role* role{ };
-        for (const auto& head : heads_ptrs_)
-        {
-            if (head->inSideUi(event.uiPosition.x, event.uiPosition.y))
-            {
-                role = head->getRole();
-            }
-        }
-        ui_item_->setTryRole(role);
-    }
-    return PointerResult::Ignored;
-}
-
-void UI::backRun()
-{
-    refreshHeads();
-    for (const auto& head : heads_ptrs_)
-    {
-        if (current_button_ == 2 || (current_button_ == 0 && head->getRole() == ui_status_->getRole()))
-        {
-            head->setState(NodePress);
-        }
-    }
 }
 
 UiTask<void> UI::useItem(UiFlow ui, int index)
@@ -226,10 +176,20 @@ UiTask<void> UI::useItem(UiFlow ui, int index)
     }
     const int id = item->ID;
     const int type = item->ItemType;
+    Role* recipient{ };
+    const auto pointer = PointerInput::instance().logicalPointerUiPosition();
+    for (auto* head : heads_ptrs_)
+    {
+        if (head->inSideUi(pointer.x, pointer.y))
+        {
+            recipient = head->getRole();
+        }
+    }
+    ui_item_->setTryRole(recipient);
     co_await ui_item_->useItem(std::move(ui), id);
     if (type == 0)
     {
-        completeWithResult(id);
+        co_await completeWithResult(id);
     }
 }
 
@@ -238,6 +198,6 @@ UiTask<void> UI::systemAction(UiFlow ui, int index)
     co_await ui_system_->selectAction(std::move(ui), index);
     if (ui_system_->getResult() == 0)
     {
-        completeWithResult(-1);
+        co_await completeWithResult(-1);
     }
 }

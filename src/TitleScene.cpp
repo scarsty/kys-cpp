@@ -236,7 +236,7 @@ ChangelogData loadChangelogData()
 template <class View> [[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, View& node)
 {
     DrawableOnCall background(
-        [](DrawableOnCall*)
+        []()
         {
             Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
         });

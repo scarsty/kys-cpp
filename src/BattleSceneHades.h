@@ -38,6 +38,8 @@ class ChessGameSession;
 
 class PositionSwapNode;
 
+class BattleLogView;
+
 class BattleSceneHades : public BattleScene
 {
     friend class PositionSwapNode;
@@ -47,7 +49,7 @@ public:
     virtual ~BattleSceneHades();
     void setID(int id);
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
-    void onEvent(EngineEvent& event) override;
+    bool onEvent(EngineEvent& event) override;
 
     void onInputStateTick() override
     {
@@ -67,8 +69,6 @@ public:
 
     [[nodiscard]] virtual UiTask<void> calExpGot(UiFlow& ui) override;
     virtual bool onContextMenu() override;
-
-    virtual void backRun() override { }
 
     virtual bool onCancel() override;
 
@@ -97,7 +97,8 @@ protected:
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
     [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, BattleControlId control);
-    UiTask<void> updateBattle(UiFlow ui);
+    UiTask<void> playback(UiFlow ui);
+    UiTask<void> refreshLog(UiFlow ui, BattleLogView& log);
     void drawBattleControls();
     void drawPieceInspector();
     BattleControlLayout battleControlLayout() const;

@@ -41,16 +41,20 @@ UIItem::UIItem()
 
     onDismiss(ui::co_invoke([this](UiFlow) -> UiTask<void>
         {
-            completeWithResult(-1);
+            co_await completeWithResult(-1);
             co_return;
         }));
     for (int i = 0; i < item_buttons_.size(); ++i)
     {
-        onClick(*item_buttons_[i], [this, i](UiFlow ui)
-            {
-                auto* item = getAvailableItem(i + leftup_index_);
-                return useItem(std::move(ui), item ? item->ID : -1);
-            });
+        onClick(*item_buttons_[i], ui::co_invoke([this, i](UiFlow ui) -> UiTask<void>
+                                       {
+                                           auto* item = getAvailableItem(i + leftup_index_);
+                                           const auto result = co_await useItem(ui, item ? item->ID : -1);
+                                           if (item)
+                                           {
+                                               co_await completeWithResult(result);
+                                           }
+                                       }));
     }
 }
 
@@ -535,20 +539,19 @@ int UIItem::showAddedProperty(int size, Color c, int x, int y)
     return line;
 }
 
-UiTask<void> UIItem::useItem(UiFlow ui, int selection)
+UiTask<int> UIItem::useItem(UiFlow ui, int selection)
 {
     current_item_ = selection >= 0 ? Save::getInstance()->getItem(selection) : nullptr;
 
     if (current_item_ == nullptr)
     {
-        co_return;
+        co_return -1;
     }
 
     //在使用剧情物品的时候，返回一个结果，主UI判断此时可以退出
     if (current_item_->ItemType == 0)
     {
-        completeWithResult(current_item_->ID);
-        co_return;
+        co_return current_item_->ID;
     }
     //如果已经指定了使用者，则不再询问
     if (role_)
@@ -610,8 +613,5 @@ UiTask<void> UIItem::useItem(UiFlow ui, int selection)
             //似乎不需要特殊处理
         }
     }
-    if (isInputOwner())
-    {
-        completeWithResult(result_);
-    }
+    co_return result_;
 }

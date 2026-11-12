@@ -70,7 +70,7 @@ public:
     virtual ~Button();
 
     //void InitMumber();
-    void onEvent(EngineEvent& e) override;
+    bool onEvent(EngineEvent& e) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void draw() override;
 
@@ -125,7 +125,7 @@ class ButtonGetKey : public Button
 {
 public:
     virtual ~ButtonGetKey();
-    void onEvent(EngineEvent& e) override;
+    bool onEvent(EngineEvent& e) override;
 
     virtual bool onConfirm() override
     {
