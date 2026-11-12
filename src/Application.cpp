@@ -43,7 +43,6 @@ void Application::config()
 {
     auto game = GameUtil::getInstance();
     SystemSettings::getInstance()->load();
-    //Widget::setRefreshInterval(game->getReal("game", "refresh_interval", 16));
     Event::getInstance()->setUseScript(game->getInt("game", "use_script", 1));
     Font::getInstance()->setStatMessage(game->getInt("game", "stat_font", 0));
     TextureManager::getInstance()->setLoadFromPath(game->getInt("game", "png_from_path", 0));

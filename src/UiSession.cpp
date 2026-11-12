@@ -67,32 +67,59 @@ UiPresentation::UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership inpu
 
 UiPresentation::~UiPresentation()
 {
-    assert(state_.blocks == 0);
     ui_.detach(*this);
 }
 
-Widget* UiSession::inputOwner() const
+UiPresentation* UiSession::inputPresentation() const
 {
     for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
     {
         if ((*it)->inputOwnership_ == UiInputOwnership::Modal && (*it)->priority_ == UiPriority::System)
         {
-            return &(*it)->view_;
+            return *it;
         }
     }
     for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
     {
         if ((*it)->inputOwnership_ == UiInputOwnership::Modal)
         {
-            return &(*it)->view_;
+            return *it;
         }
     }
     return nullptr;
 }
 
+Widget* UiSession::inputOwner() const
+{
+    const auto* presentation = inputPresentation();
+    return presentation ? &presentation->view_ : nullptr;
+}
+
+Widget* UiSession::interactiveView() const
+{
+    const auto* presentation = inputPresentation();
+    if (!windowInteractive_ || !presentation || !presentation->presented_)
+    {
+        return nullptr;
+    }
+    auto& view = presentation->view_;
+    return view.action_scope_ && !view.action_scope_->busy() ? &view : nullptr;
+}
+
 bool UiSession::ownsInput(const Widget& view) const
 {
     return inputOwner() == &view;
+}
+
+void UiSession::cancelInputGestures()
+{
+    Widget::cancelPointerCapture();
+    driver_.rejectHeldInput();
+    PointerInput::instance().rejectActiveTouchContacts();
+    if (auto* owner = inputOwner())
+    {
+        owner->navigation_repeat_.reset();
+    }
 }
 
 void UiSession::inputTransition()
@@ -104,17 +131,14 @@ void UiSession::inputTransition()
             scope->hover({ });
         }
         presentation->view_.navigation_repeat_.reset();
-        presentation->state_.active = false;
-        presentation->state_.invalidateInput();
     }
-    Widget::cancelPointerCapture();
+    cancelInputGestures();
     Widget::input_root_ = inputOwner();
-    if (auto* owner = inputOwner())
+    if (auto* presentation = inputPresentation())
     {
-        owner->resetPointerState();
+        presentation->presented_ = false;
+        presentation->view_.resetPointerState();
     }
-    PointerInput::instance().rejectActiveTouchContacts();
-    resetPrimaryPointer();
     updateTextInput();
 }
 
@@ -144,33 +168,19 @@ void UiSession::detach(UiPresentation& presentation)
     if (presentation.inputOwnership_ == UiInputOwnership::Modal)
     {
         inputTransition();
-    }
-    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
-    {
-        if (auto* owner = inputOwner())
-        {
-            owner->resetPointerState();
-        }
         driver_.modalDismissed();
     }
 }
 
 void UiSession::renderFrame()
 {
-    auto* input = inputOwner();
-    for (auto* screen : presentations_)
+    if (auto* input = interactiveView())
     {
-        const auto scope = screen->view_.action_scope_;
-        if (windowInteractive_ && &screen->view_ == input && screen->inputOwnership_ == UiInputOwnership::Modal
-            && screen->state_.acceptsInput() && (!scope || !scope->busy()))
+        const auto revision = input->interactionRevision();
+        input->tickInputState();
+        if (input->interactionRevision() != revision)
         {
-            const auto revision = input->interactionRevision();
-            input->tickInputState();
-            if (input->interactionRevision() != revision)
-            {
-                screen->state_.invalidateInput();
-                Widget::cancelPointerCapture();
-            }
+            Widget::cancelPointerCapture();
         }
     }
     std::vector<UiPresentation*> drawing;
@@ -226,7 +236,7 @@ void UiSession::renderFrame()
     {
         drawing[index]->view_.drawTopmostOverlay();
     }
-    if (windowInteractive_ && input)
+    if (auto* input = inputOwner(); windowInteractive_ && input)
     {
         input->updateActionHover(PointerInput::instance().logicalPointerUiPosition());
     }
@@ -234,14 +244,17 @@ void UiSession::renderFrame()
     driver_.present();
     for (auto* screen : presentations_)
     {
-        screen->state_.presented = true;
-        screen->state_.active = screen->inputOwnership_ == UiInputOwnership::Modal && &screen->view_ == input;
+        if (!screen->presented_)
+        {
+            screen->inputCutoff_ = driver_.inputTime();
+            screen->presented_ = true;
+        }
     }
 }
 
 UiTask<void> UiPresentation::presented()
 {
-    while (!state_.presented)
+    while (!presented_)
     {
         co_await ui_.loop_.nextFrame();
     }
@@ -250,49 +263,18 @@ UiTask<void> UiPresentation::presented()
 void UiSession::dispatchInput()
 {
     auto* owner = inputOwner();
-    UiPresentation* current{ };
-    for (auto* presentation : presentations_)
-    {
-        if (presentation->inputOwnership_ == UiInputOwnership::Modal && &presentation->view_ == owner)
-        {
-            current = presentation;
-        }
-    }
-    auto* state = current ? &current->state_ : nullptr;
+    const auto* current = inputPresentation();
     const auto scope = owner ? owner->action_scope_ : nullptr;
-    const bool busy = scope && scope->busy();
-    if (state && busy && state->input == UiPresentationState::Input::Ready)
-    {
-        state->invalidateInput();
-    }
-    bool acquired{ };
-    if (windowInteractive_ && state && !busy && !state->blocks && state->input == UiPresentationState::Input::Acquire)
-    {
-        Widget::cancelPointerCaptureForSubtree(owner);
-        owner->resetPointerState();
-        driver_.acquireInput();
-        state->input = UiPresentationState::Input::Release;
-        state->presented = false;
-        acquired = true;
-    }
-    const bool interactive = windowInteractive_ && state && !busy && state->acceptsInput();
+    const bool interactive = interactiveView() != nullptr;
     const auto revision = owner ? owner->interactionRevision() : std::pair<std::uint64_t, std::uint64_t>{ };
     {
         Widget::InputDispatch dispatch(scope);
-        driver_.dispatchInput(owner, interactive, state ? state->ingressCutoff : 0);
+        driver_.dispatchInput(owner, interactive, current ? current->inputCutoff_ : 0);
     }
     updateTextInput();
-    if (state && owner->interactionRevision() != revision)
+    if (owner && owner->interactionRevision() != revision)
     {
-        state->invalidateInput();
         Widget::cancelPointerCapture();
-    }
-    if (windowInteractive_ && !acquired && !busy && state && state->input == UiPresentationState::Input::Release
-        && state->presented && !state->blocks && owner == inputOwner() && !driver_.inputPending()
-        && driver_.activationsReleased())
-    {
-        state->input = UiPresentationState::Input::Ready;
-        state->ingressCutoff = driver_.inputTime();
     }
 }
 
@@ -303,17 +285,8 @@ void UiSession::requestShutdown()
 
 void UiSession::updateTextInput()
 {
-    Widget* target{ };
-    const auto* owner = inputOwner();
-    for (const auto* screen : presentations_)
-    {
-        const auto scope = screen->view_.action_scope_;
-        if (&screen->view_ == owner && screen->inputOwnership_ == UiInputOwnership::Modal && windowInteractive_
-            && screen->state_.acceptsInput() && (!scope || !scope->busy()))
-        {
-            target = screen->view_.textInputTarget();
-        }
-    }
+    auto* owner = interactiveView();
+    auto* target = owner ? owner->textInputTarget() : nullptr;
     const auto area = target ? target->textInputArea() : std::nullopt;
     const bool sameArea = (!area && !textInputArea_)
         || (area && textInputArea_ && area->x == textInputArea_->x && area->y == textInputArea_->y

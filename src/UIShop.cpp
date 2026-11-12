@@ -100,9 +100,10 @@ bool UIShop::onNavigate(UiNavigation navigation)
 
 bool UIShop::onConfirm()
 {
+    const auto* selected = focusedChild();
     for (int i = 0; i < SHOP_ITEM_COUNT * 2; i++)
     {
-        if (buttons_[i]->getState() == NodePress)
+        if (selected == buttons_[i]->parent() && selected->getActiveChildIndex() == buttons_[i]->getTag())
         {
             int index = i / 2;
             int lr = i % 2;
@@ -122,7 +123,7 @@ bool UIShop::onConfirm()
             }
         }
     }
-    if (button_ok_->getState() == NodePress)
+    if (selected == button_ok_)
     {
         if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
         {
@@ -130,12 +131,12 @@ bool UIShop::onConfirm()
             completeFromInput(result_);
         }
     }
-    if (button_cancel_->getState() == NodePress)
+    if (selected == button_cancel_)
     {
         result_ = -1;
         completeFromInput(result_);
     }
-    if (button_clear_->getState() == NodePress)
+    if (selected == button_clear_)
     {
         for (int i = 0; i < SHOP_ITEM_COUNT; i++)
         {

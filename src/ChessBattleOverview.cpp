@@ -181,7 +181,11 @@ public:
 
                                                             co_return;
                                                         }) });
-        if (!tapAnywhereEnabled())
+        if (tapAnywhereEnabled())
+        {
+            addChild<UiCanvasRegion>();
+        }
+        else
         {
             for (const auto &control : controls_)
             {
@@ -228,11 +232,6 @@ public:
             return true;
         }
         return false;
-    }
-
-    PointerActivationScope pointerActivationScope() const override
-    {
-        return ready_ && tapAnywhereEnabled() ? PointerActivationScope::Anywhere : PointerActivationScope::HitTargetOnly;
     }
 
 private:

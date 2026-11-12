@@ -158,7 +158,6 @@ protected:
     float friction_ = 0.1f;
     BattlePlaybackPacing playback_pacing_;
     int camera_shake_updates_remaining_{ };
-    double previous_refresh_interval_ = 0.0;
     bool completed_scene_run_{ };
     bool half_speed_step_on_next_render_ = true;
     bool battle_paused_ = false;

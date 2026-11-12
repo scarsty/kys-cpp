@@ -165,6 +165,8 @@ void UIItem::checkCurrentItem()
 
     //计算被激活的按钮
     current_button_ = nullptr;
+    const auto pointer = PointerInput::instance().logicalPointerUiPosition();
+    const bool keyboard = hasKeyboardFocus();
     for (int i = 0; i < item_buttons_.size(); i++)
     {
         auto button = item_buttons_[i];
@@ -178,7 +180,7 @@ void UIItem::checkCurrentItem()
         {
             button->setTexture("item", -1);
         }
-        if (button->getState() == NodePass || button->getState() == NodePress)
+        if (keyboard ? button->hasKeyboardFocus() : button->inSideUi(pointer.x, pointer.y))
         {
             current_button_ = button;
             //result_ = current_item_->ID;
@@ -238,19 +240,17 @@ bool UIItem::onNavigate(UiNavigation navigation)
     }
     else
     {
-        const auto direction = navigation.dx() ? (navigation.dx() < 0 ? DirectLeft : DirectRight)
-                                               : (navigation.dy() < 0 ? DirectUp : DirectDown);
-        moveSelection(direction);
+        moveSelection(navigation.action);
     }
     checkCurrentItem();
     return true;
 }
 
-void UIItem::moveSelection(Direct direction)
+void UIItem::moveSelection(UiNavigation::Action direction)
 {
     switch (direction)
     {
-    case DirectLeft:
+    case UiNavigation::Left:
         if (active_child_ > 0)
         {
             --active_child_;
@@ -261,7 +261,7 @@ void UIItem::moveSelection(Direct direction)
             active_child_ = item_each_line_ - 1;
         }
         break;
-    case DirectRight:
+    case UiNavigation::Right:
         if (active_child_ < item_each_line_ * line_count_ - 1)
         {
             ++active_child_;
@@ -272,7 +272,7 @@ void UIItem::moveSelection(Direct direction)
             active_child_ = item_each_line_ * (line_count_ - 1);
         }
         break;
-    case DirectUp:
+    case UiNavigation::Up:
         if (active_child_ < item_each_line_ && leftup_index_ == 0)
         {
             focus_ = Focus::Categories;
@@ -286,7 +286,7 @@ void UIItem::moveSelection(Direct direction)
             active_child_ -= item_each_line_;
         }
         break;
-    case DirectDown:
+    case UiNavigation::Down:
         if (active_child_ < item_each_line_ * (line_count_ - 1))
         {
             active_child_ += item_each_line_;

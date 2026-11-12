@@ -23,18 +23,6 @@ enum class PointerSource
     Mouse,
     Touch
 };
-enum class PointerActivationScope
-{
-    HitTargetOnly,
-    Anywhere
-};
-enum class PointerActivationAction
-{
-    Ignore,
-    Hold,
-    Activate,
-    Cancel
-};
 enum class TouchPhase
 {
     Down,
@@ -52,20 +40,6 @@ enum class TouchPolicy
     PrimaryPointer,
     DirectTouch
 };
-
-struct PointerDispatchRevision
-{
-    std::uint64_t ownershipEpoch{ };
-    std::uint64_t controlLayoutRevision{ };
-    auto operator<=>(const PointerDispatchRevision&) const = default;
-};
-
-constexpr bool pointerDispatchCanContinue(
-    const PointerDispatchRevision& frameStart,
-    const PointerDispatchRevision& current)
-{
-    return frameStart == current;
-}
 
 constexpr bool pointerCaptureInvalidationNeeded(bool captureActive, bool capturedInSubtree)
 {
@@ -108,69 +82,6 @@ struct PointerEvent
     SDL_FPoint wheel{ };
     std::uint64_t timestamp{ };
     SDL_WindowID windowId{ };
-};
-
-constexpr bool pointerActivationSequenceShouldStart(
-    PointerActivationScope scope,
-    const PointerEvent& event,
-    bool pointerDownWasHandled)
-{
-    return scope == PointerActivationScope::Anywhere
-        && !pointerDownWasHandled
-        && (event.source == PointerSource::Mouse || event.source == PointerSource::Touch)
-        && event.button == SDL_BUTTON_LEFT
-        && event.phase == PointerPhase::ButtonDown;
-}
-
-class PointerActivationSequence
-{
-public:
-    bool start(const PointerEvent& event)
-    {
-        if (identity_
-            || (event.source != PointerSource::Mouse && event.source != PointerSource::Touch)
-            || event.button != SDL_BUTTON_LEFT
-            || event.phase != PointerPhase::ButtonDown)
-        {
-            return false;
-        }
-        identity_ = PointerIdentity{ event.source, event.pointerId, event.button };
-        return true;
-    }
-
-    PointerActivationAction process(const PointerEvent& event)
-    {
-        if (!identity_
-            || identity_->source != event.source
-            || identity_->pointerId != event.pointerId)
-        {
-            return PointerActivationAction::Ignore;
-        }
-        if (event.phase == PointerPhase::Motion)
-        {
-            return PointerActivationAction::Hold;
-        }
-        if (event.phase == PointerPhase::Cancel)
-        {
-            reset();
-            return PointerActivationAction::Cancel;
-        }
-        if (event.phase == PointerPhase::ButtonUp && identity_->button == event.button)
-        {
-            reset();
-            return PointerActivationAction::Activate;
-        }
-        return PointerActivationAction::Ignore;
-    }
-
-    bool active() const { return identity_.has_value(); }
-
-    const std::optional<PointerIdentity>& identity() const { return identity_; }
-
-    void reset() { identity_.reset(); }
-
-private:
-    std::optional<PointerIdentity> identity_;
 };
 
 struct PresentLayoutInput

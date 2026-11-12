@@ -80,7 +80,6 @@ UiTask<ExternalJsonTransferResult> runWebDialog(UiFlow& ui,
 {
     Widget blocker;
     auto screen = ui.open(blocker);
-    auto inputBlock = screen.blockInput();
     openWebDialog(title, text, importMode, filename);
     UiScopeExit close([]
                       {
@@ -279,7 +278,6 @@ private:
 
     auto wait = std::make_shared<NativeDialogWaitNode>(state, std::move(title));
     auto screen = ui.open(*wait);
-    auto inputBlock = screen.blockInput();
     for (;;)
     {
         {

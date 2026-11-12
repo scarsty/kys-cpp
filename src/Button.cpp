@@ -21,20 +21,13 @@ bool Button::onEvent(EngineEvent& e)
     return false;
 }
 
-Widget::PointerResult Button::onPointerEvent(const PointerEvent& event)
-{
-    return Widget::onPointerEvent(event);
-}
-
 void Button::draw()
 {
+    const auto state = state_ == NodeNormal && hasKeyboardFocus() ? NodePass : state_;
     if (flat_style_)
     {
         using namespace KysChess::ChessUiStyle;
-        controlSurface({x_, y_, w_, h_}, {.hovered = state_ != NodeNormal,
-                                          .selected = visual_layers_.hasSelectionOverlay(),
-                                          .focused = hasKeyboardFocus() || visual_layers_.hasCustomOutline(),
-                                          .primary = flat_primary_});
+        controlSurface({ x_, y_, w_, h_ }, { .hovered = state != NodeNormal, .selected = visual_layers_.hasSelectionOverlay(), .focused = hasKeyboardFocus() || visual_layers_.hasCustomOutline(), .primary = flat_primary_ });
         const int iconSize = font_size_ >= 28 ? 36 : 24;
         int size = font_size_;
         while (size > 12 && Font::getTextDrawSize(text_) * size / 2 > w_ - (flat_icon_ ? iconSize + 36 : 28)) --size;
@@ -58,7 +51,7 @@ void Button::draw()
             {
                 color = { 240, 230, 210, 255 };
             }
-            if (state_ == NodePass)
+            if (state == NodePass)
             {
                 // Glow effect: draw a dimmer copy offset behind, then bright text
                 Color glow = { color.r, color.g, color.b, 80 };
@@ -66,7 +59,7 @@ void Button::draw()
                 Font::getInstance()->draw(text_, font_size_, x + 1, y + 1, glow, 80);
                 color = { 255, 255, 255, 255 };
             }
-            else if (state_ == NodePress)
+            else if (state == NodePress)
             {
                 x += 2;
                 y += 2;
@@ -95,13 +88,13 @@ void Button::draw()
         int y = y_;
         int radius = 8;
         Color bg, outline;
-        if (state_ == NodePass)
+        if (state == NodePass)
         {
             bg = { 30, 30, 30, 200 };
             outline = { 220, 200, 150, 240 };
             x += 1;
         }
-        else if (state_ == NodePress)
+        else if (state == NodePress)
         {
             bg = { 60, 55, 40, 220 };
             outline = { 255, 230, 160, 255 };
@@ -167,7 +160,7 @@ void Button::draw()
                     bx - off, by - off, bw + 2 * off, bh + 2 * off, r + off, phase);
             }
         }
-        else if (customOutline || state_ != NodeNormal)
+        else if (customOutline || state != NodeNormal)
         {
             Engine::getInstance()->drawRoundedRect(outline, bx, by, bw, bh, radius);
         }
@@ -183,7 +176,7 @@ void Button::draw()
 
             Color selectionOutline = selectionOverlay->outline;
             selectionOutline.a = (uint8_t)(selectionOutline.a * alpha / 255);
-            const int baseOffset = (customOutline || animate_outline_ || state_ != NodeNormal) ? std::max(1, outline_thickness_) : 0;
+            const int baseOffset = (customOutline || animate_outline_ || state != NodeNormal) ? std::max(1, outline_thickness_) : 0;
             for (int t = 0; t < selectionOverlay->thickness; t++)
             {
                 int off = baseOffset + t;
@@ -200,11 +193,11 @@ void Button::draw()
             {
                 color_text = { 240, 230, 210, 255 };
             }
-            if (state_ == NodePass && !visual_layers_.keepsTextColorDuringSelection())
+            if (state == NodePass && !visual_layers_.keepsTextColorDuringSelection())
             {
                 color_text = { 255, 255, 255, 255 };
             }
-            else if (state_ == NodePress)
+            else if (state == NodePress)
             {
                 color_text = { 255, 255, 200, 255 };
             }
@@ -219,20 +212,20 @@ void Button::draw()
     auto id = texture_normal_id_;
     Color color = { 255, 255, 255, 255 };
     uint8_t alpha = 255;
-    if (state_ == NodeNormal)
+    if (state == NodeNormal)
     {
         if (texture_normal_id_ == texture_pass_id_)
         {
             color = { 224, 224, 224, 255 };
         }
     }
-    if (state_ == NodePass)
+    if (state == NodePass)
     {
         id = texture_pass_id_;
         alpha = 240;
         x += 2;
     }
-    else if (state_ == NodePress)
+    else if (state == NodePress)
     {
         id = texture_press_id_;
         alpha = 255;

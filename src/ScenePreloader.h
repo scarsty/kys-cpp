@@ -140,7 +140,6 @@ public:
 private:
     PreloadPrompt prompt_;
     UiPresentation presentation_;
-    UiInputBlock inputBlock_;
 };
 
 }    //namespace ScenePreloader

@@ -8,8 +8,6 @@
 #include <utility>
 #include <vector>
 
-#define CONNECT(a, b) a##b
-
 enum class UiBackground
 {
     PreviousScreen,
@@ -24,7 +22,7 @@ class Widget
     friend class UiActionScope;
     friend class UiFlow;
 
-  public:
+public:
     // 在建構控制項時註冊；分派輸入時注入所屬畫面的 UiFlow。
     // 動作可擷取畫面或值；可移除的控制項不得被動作跨暫停點借用。
     void onClick(Widget& target, UiAction action);
@@ -71,11 +69,6 @@ class Widget
     Widget& operator=(const Widget&) = delete;
     virtual ~Widget();
 
-    static void setRefreshInterval(double i)
-    {
-        refresh_interval_ = i;
-    }
-
     static double getRefreshInterval()
     {
         return refresh_interval_;
@@ -94,7 +87,8 @@ class Widget
     Widget& addChild(std::unique_ptr<Widget> element);
     Widget& addChild(std::unique_ptr<Widget> element, int x, int y);
 
-    template <class T, class... Args> T* addChild(Args&&... args)
+    template <class T, class... Args>
+    T* addChild(Args&&... args)
     {
         auto child = std::make_unique<T>(std::forward<Args>(args)...);
         auto* result = child.get();
@@ -106,14 +100,17 @@ class Widget
     {
         return childs_[i].get();
     }
+
     const std::vector<std::unique_ptr<Widget>>& getChilds() const
     {
         return childs_;
     }
+
     int getChildCount() const
     {
         return static_cast<int>(childs_.size());
     }
+
     void removeChild(Widget& element);
     void clearChilds();
 
@@ -142,36 +139,6 @@ class Widget
         h = h_;
     }
 
-    bool inSide(int x, int y)
-    {
-        if (visible_ == false)
-        {
-            return false;
-        }
-        int w, h;
-        int w1, h1;
-        Engine::getInstance()->getWindowSize(w, h);
-        Engine::getInstance()->getUISize(w1, h1);
-        x = x * w1 / w;
-        y = y * h1 / h;
-        return x > x_ && x < x_ + w_ && y > y_ && y < y_ + h_;
-    }
-
-    bool mouseIn()
-    {
-        const auto position = PointerInput::instance().logicalPointerUiPosition();
-        return inSideUi(position.x, position.y);
-    }
-
-    bool inSideInStartWindow(int x, int y)
-    {
-        if (visible_ == false)
-        {
-            return false;
-        }
-        return x > x_ && x < x_ + w_ && y > y_ && y < y_ + h_;
-    }
-
     bool inSideUi(float x, float y) const
     {
         return visible_ && x > x_ && x < x_ + w_ && y > y_ && y < y_ + h_;
@@ -184,15 +151,18 @@ class Widget
 
     void setVisible(bool v);
     void setEnabled(bool enabled);
+
     bool enabled() const
     {
         return enabled_;
     }
+
     bool hasKeyboardFocus() const;
     void focus();
+
     SDL_Rect bounds() const
     {
-        return {x_, y_, w_, h_};
+        return { x_, y_, w_, h_ };
     }
 
     void setIsDark(int d)
@@ -206,15 +176,6 @@ class Widget
         NodeNormal,
         NodePass,
         NodePress,
-    };
-
-    enum Direct
-    {
-        DIrectNone,
-        DirectLeft,
-        DirectUp,
-        DirectRight,
-        DirectDown,
     };
 
     int state_ = NodeNormal;
@@ -244,20 +205,18 @@ class Widget
     void setAllChildState(int s);
     void setAllChildVisible(bool v);
 
-    int findNextVisibleChild(int i0, Direct direct);
-    int findFristVisibleChild();
-
     bool isInputOwner() const
     {
         return input_root_ == this;
     }
 
-    int getActiveChildIndex()
+    int getActiveChildIndex() const
     {
         return active_child_;
     }
 
     void forceActiveChild();
+    bool navigateFocus(UiNavigation navigation);
 
     void forceActiveChild(int index)
     {
@@ -277,7 +236,8 @@ class Widget
     {
         return UiBackground::PreviousScreen;
     }
-    virtual void drawBackground() {}
+
+    virtual void drawBackground() { }
 
     virtual void draw()
     {
@@ -316,16 +276,12 @@ class Widget
 
     virtual void onPointerInputReset()
     {
+        state_ = NodeNormal;
     }
 
     virtual TouchPolicy touchPolicy() const
     {
         return TouchPolicy::PrimaryPointer;
-    }
-
-    virtual PointerActivationScope pointerActivationScope() const
-    {
-        return PointerActivationScope::HitTargetOnly;
     }
 
     virtual uint64_t controlLayoutRevision() const
@@ -359,45 +315,19 @@ class Widget
 
     bool isPressContextMenu(EngineEvent& e);
 
-    bool checkPrevTimeElapsed(int64_t ms)
-    {
-        auto t = Engine::getTicks();
-        if (t - prev_present_ticks_ >= ms)
-        {
-            prev_present_ticks_ = t;
-            return true;
-        }
-        return false;
-    }
+protected:
+    void notifyValueChanged();
 
-  protected:
-      void notifyValueChanged();
-
-      // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
-      virtual Widget* focusedChild();
-      virtual Widget* hoverTarget(SDL_FPoint point);
-      Widget* findPointerTarget(SDL_FPoint point);
-
-      template <class Handler>
-      static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(std::size_t count,
-          Handler&& handler)
-      {
-          for (std::size_t index = 0; index < count; ++index)
-          {
-              const auto result = handler(index);
-              if (result != PointerResult::Ignored)
-              {
-                  return std::pair{ index, result };
-              }
-          }
-          return std::nullopt;
-      }
+    // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
+    virtual Widget* focusedChild();
+    virtual Widget* hoverTarget(SDL_FPoint point);
+    virtual Widget* findPointerTarget(SDL_FPoint point);
 
     std::vector<std::unique_ptr<Widget>> childs_;
     bool visible_ = true;
-    int full_window_ = 0;    //不为0时表示当前画面为起始层，此时低于本层的将不予显示，节省资源
+    int full_window_ = 0;    // 不为0时表示当前画面为起始层，此时低于本层的将不予显示，节省资源
 
-    int dark_ = 0;    //不为0时表示画上一层半透明黑
+    int dark_ = 0;    // 不为0时表示画上一层半透明黑
 
     int x_ = 0;
     int y_ = 0;
@@ -413,7 +343,7 @@ class Widget
     static void invalidatePointerOwnership();
     virtual void onToggleFullscreen();
 
-  private:
+private:
     UiAction click_action_;
     UiHoverAction hover_action_;
     bool enabled_ = true;
@@ -421,8 +351,8 @@ class Widget
     UiAction context_action_;
     UiAction open_action_;
     std::vector<std::pair<Keycode, UiAction>> shortcuts_;
-    UiActionScope* action_scope_{};
-    bool action_hover_keyboard_{};
+    UiActionScope* action_scope_{ };
+    bool action_hover_keyboard_{ };
     bool activateBinding(const UiAction& action);
     bool confirmInput();
     bool cancelInput();
@@ -430,16 +360,19 @@ class Widget
 
     static double global_prev_present_ticks_;
     static double refresh_interval_;
-    static inline unsigned input_dispatch_depth_{};
-    static inline UiActionScope* dispatch_scope_{};
+    static inline unsigned input_dispatch_depth_{ };
+    static inline UiActionScope* dispatch_scope_{ };
+
     struct InputDispatch
     {
         UiActionScope* previous = dispatch_scope_;
+
         explicit InputDispatch(UiActionScope* scope)
         {
             ++input_dispatch_depth_;
             dispatch_scope_ = scope;
         }
+
         ~InputDispatch()
         {
             dispatch_scope_ = previous;
@@ -447,44 +380,35 @@ class Widget
         }
     };
 
-  UiNavigationRepeat navigation_repeat_;
-  std::uint64_t tree_revision_{};
-  void treeChanged();
-  static inline Widget *input_root_{};
-  static Widget *pointer_capture_;
-  static PointerIdentity pointer_capture_identity_;
-  static Widget *pointer_activation_owner_;
-  static PointerActivationSequence pointer_activation_sequence_;
-  Widget *parent_{};
-  void resetInteraction();
-  void resetPointerState();
+    UiNavigationRepeat navigation_repeat_;
+    std::uint64_t tree_revision_{ };
+    void treeChanged();
+    static inline Widget* input_root_{ };
+    static Widget* pointer_capture_;
+    static PointerIdentity pointer_capture_identity_;
+    Widget* parent_{ };
+    void resetInteraction();
+    void resetPointerState();
 
-  double prev_present_ticks_ = 0;
-
-  struct RoutedPointerEvent
-  {
-      Widget *target{};
-      PointerResult result{};
-  };
+    struct RoutedPointerEvent
+    {
+        Widget* target{ };
+        PointerResult result{ };
+    };
 
     void drawSelfChilds(const std::function<void()>& scrim);
     void layoutSelfChilds();
-    bool dispatchFocusedInput(EngineEvent &event, bool repeated = false);
-    bool collectPointerTargetPath(
-        Widget* target,
-        std::vector<Widget*>& path);
+    bool dispatchFocusedInput(EngineEvent& event, bool repeated = false);
     std::optional<RoutedPointerEvent> routePointerEventToAncestors(
         Widget* target,
         const PointerEvent& event);
-    bool notifyPointerActivationPath(Widget* target);
-    bool bubblePointerEventPath(Widget* target, const PointerEvent& event);
+    void notifyPointerActivationPath(Widget* target);
+    void bubblePointerEventPath(Widget* target, const PointerEvent& event);
     void clearPointerHoverSelfChilds();
     static void resetPointerInputForSystemTransition();
-    bool containsPointerTarget(Widget* target) const;
+    bool containsPointerTarget(const Widget* target) const;
     static void cancelPointerCapture();
-    static void cancelPointerActivationCapture();
     static void cancelPointerCaptureForSubtree(const Widget* subtree);
-    int checkChildState();
     void checkSelfState(EngineEvent& e);
     static void present();
 };

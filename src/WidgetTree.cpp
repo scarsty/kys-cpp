@@ -1,4 +1,5 @@
 #include "UiFlow.h"
+#include "UiFocus.h"
 #include "Widget.h"
 #include <cassert>
 
@@ -23,8 +24,6 @@ void Widget::dispatchInput(EngineEvent& event)
 
 Widget* Widget::pointer_capture_{ };
 PointerIdentity Widget::pointer_capture_identity_{ };
-Widget* Widget::pointer_activation_owner_{ };
-PointerActivationSequence Widget::pointer_activation_sequence_;
 
 Widget::~Widget()
 {
@@ -136,83 +135,6 @@ void Widget::setAllChildVisible(bool v)
     }
 }
 
-int Widget::findNextVisibleChild(int i0, Direct direct)
-{
-    if (direct == DIrectNone || childs_.size() == 0)
-    {
-        return i0;
-    }
-    auto current = getChild(i0);
-
-    double min1 = 9999, min2 = 9999 * 10;
-    int i1 = i0, i2 = i0;
-    //1表示平行于按键方向上的距离，2表示垂直于按键方向上的距离
-    for (int i = 0; i < childs_.size(); i++)
-    {
-        if (i == i0 || childs_[i]->visible_ == false)
-        {
-            continue;
-        }
-        auto* c = childs_[i].get();
-        int dis1, dis2;
-        double deg;
-        switch (direct)
-        {
-        case DirectLeft:
-            dis1 = current->x_ - c->x_;
-            dis2 = abs(c->y_ - current->y_);
-            break;
-        case DirectUp:
-            dis1 = current->y_ - c->y_;
-            dis2 = abs(c->x_ - current->x_);
-            break;
-        case DirectRight:
-            dis1 = c->x_ - current->x_;
-            dis2 = abs(c->y_ - current->y_);
-            break;
-        case DirectDown:
-            dis1 = c->y_ - current->y_;
-            dis2 = abs(c->x_ - current->x_);
-            break;
-        default:
-            break;
-        }
-        if (dis1 <= 0)
-        {
-            continue;
-        }
-        deg = atan2(dis2, dis1) * 180 / 3.14159265;
-        //LOG("{} {} {} \n", dis1, dis2, deg);
-        if (dis1 < min1 && deg < 15)
-        {
-            min1 = dis1;
-            i1 = i;
-        }
-        if (dis1 + deg * 20 < min2)
-        {
-            min2 = dis1 + deg * 20;
-            i1 = i;
-        }
-    }
-    if (i1 != i0)
-    {
-        return i1;
-    }
-    return i2;
-}
-
-int Widget::findFristVisibleChild()
-{
-    for (int i = 0; i < childs_.size(); i++)
-    {
-        if (childs_[i]->visible_)
-        {
-            return i;
-        }
-    }
-    return -1;
-}
-
 void Widget::forceActiveChild()
 {
     for (int i = 0; i < childs_.size(); i++)
@@ -267,7 +189,6 @@ void Widget::invalidatePointerOwnership()
 
 void Widget::cancelPointerCapture()
 {
-    cancelPointerActivationCapture();
     auto captured = pointer_capture_;
     if (!captured)
     {
@@ -288,28 +209,15 @@ void Widget::cancelPointerCapture()
     }
 }
 
-void Widget::cancelPointerActivationCapture()
-{
-    pointer_activation_owner_ = nullptr;
-    pointer_activation_sequence_.reset();
-}
-
 void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
 {
     auto captured = pointer_capture_;
     const bool targetCaptureInvalidated = pointerCaptureInvalidationNeeded(
         static_cast<bool>(captured),
         captured && subtree->containsPointerTarget(captured));
-    auto activationOwner = pointer_activation_owner_;
-    const bool activationCaptureInvalidated = activationOwner
-        && subtree->containsPointerTarget(activationOwner);
-    if (targetCaptureInvalidated || activationCaptureInvalidated)
+    if (targetCaptureInvalidated)
     {
-        const auto activationIdentity = pointer_activation_sequence_.identity();
-        const bool rejectContacts = (targetCaptureInvalidated
-                                     && pointerCaptureContactRejectionNeeded(pointer_capture_identity_.source))
-            || (activationCaptureInvalidated && activationIdentity
-                && pointerCaptureContactRejectionNeeded(activationIdentity->source));
+        const bool rejectContacts = pointerCaptureContactRejectionNeeded(pointer_capture_identity_.source);
         cancelPointerCapture();
         if (rejectContacts)
         {
@@ -329,6 +237,32 @@ void Widget::focus()
 {
     for (auto *child = this; child->parent_; child = child->parent_)
         child->parent_->active_child_ = child->tag_;
+}
+
+bool Widget::navigateFocus(UiNavigation navigation)
+{
+    const auto available = [this](int i)
+    {
+        return childs_[i]->visible_ && childs_[i]->enabled_;
+    };
+    if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
+    {
+        active_child_ = nextUiFocus(active_child_, getChildCount(), navigation.step(), available);
+    }
+    else if (navigation.dx() || navigation.dy())
+    {
+        active_child_ = spatialUiFocus(
+            active_child_, getChildCount(), navigation, [this](int i)
+            {
+                return childs_[i]->bounds();
+            },
+            available);
+    }
+    else
+    {
+        return false;
+    }
+    return true;
 }
 
 bool Widget::hasKeyboardFocus() const
@@ -365,7 +299,7 @@ Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
     {
         state_ = event.phase == PointerPhase::ButtonUp
                 && inSideUi(event.uiPosition.x, event.uiPosition.y) ?
-            NodePress :
+            NodePass :
             NodeNormal;
         return PointerResult::Released;
     }
@@ -394,85 +328,58 @@ Widget* Widget::findPointerTarget(SDL_FPoint uiPoint)
     return nullptr;
 }
 
-bool Widget::collectPointerTargetPath(
-    Widget* target,
-    std::vector<Widget*>& path)
-{
-    if (this == target)
-    {
-        path.push_back(this);
-        return true;
-    }
-    for (auto& child : childs_)
-    {
-        if (child->collectPointerTargetPath(target, path))
-        {
-            path.push_back(this);
-            return true;
-        }
-    }
-    return false;
-}
-
 std::optional<Widget::RoutedPointerEvent> Widget::routePointerEventToAncestors(
     Widget* target,
     const PointerEvent& event)
 {
-    std::vector<Widget*> path;
-    const bool found = collectPointerTargetPath(target, path);
-    assert(found);
-    const auto routed = routePointerEventPath(path.size(), [&](std::size_t index) {
-        const auto result = path[index]->enabled_ ? path[index]->onPointerEvent(event) : PointerResult::Handled;
-        return result;
-    });
-    if (!routed)
+    assert(containsPointerTarget(target));
+    for (auto* control = target;; control = control->parent_)
     {
-        return std::nullopt;
-    }
-    return RoutedPointerEvent{ path[routed->first], routed->second };
-}
-
-bool Widget::notifyPointerActivationPath(Widget* target)
-{
-    std::vector<Widget*> path;
-    const bool found = collectPointerTargetPath(target, path);
-    assert(found);
-    for (auto* control : path)
-    {
-        if (control->confirmInput())
+        const auto result = control->enabled_ ? control->onPointerEvent(event) : PointerResult::Handled;
+        if (result != PointerResult::Ignored)
         {
-            return true;
+            return RoutedPointerEvent{ control, result };
+        }
+        if (control == this)
+        {
+            return std::nullopt;
         }
     }
-    return false;
 }
 
-bool Widget::bubblePointerEventPath(Widget* target, const PointerEvent& event)
+void Widget::notifyPointerActivationPath(Widget* target)
 {
-    std::vector<Widget*> path;
-    if (!collectPointerTargetPath(target, path))
+    assert(containsPointerTarget(target));
+    for (auto* control = target;; control = control->parent_)
     {
-        return false;
+        if (control->confirmInput() || control == this)
+        {
+            return;
+        }
     }
-    for (std::size_t index = 1; index < path.size(); ++index)
+}
+
+void Widget::bubblePointerEventPath(Widget* target, const PointerEvent& event)
+{
+    if (!containsPointerTarget(target))
     {
-        if (path[index]->onPointerEvent(event) != PointerResult::Ignored)
+        return;
+    }
+    for (auto* control = target; control != this;)
+    {
+        control = control->parent_;
+        if (control->onPointerEvent(event) != PointerResult::Ignored)
         {
             break;
         }
     }
-    return true;
 }
 
-bool Widget::containsPointerTarget(Widget* target) const
+bool Widget::containsPointerTarget(const Widget* target) const
 {
-    if (target == this)
+    for (auto* control = target; control; control = control->parent_)
     {
-        return true;
-    }
-    for (const auto& child : childs_)
-    {
-        if (child->containsPointerTarget(target))
+        if (control == this)
         {
             return true;
         }
@@ -510,42 +417,9 @@ void Widget::dispatchPointerEvent(PointerEvent event)
         return;
     }
 
-    if (event.phase == PointerPhase::Motion
-        && !pointer_capture_
-        && !pointer_activation_sequence_.active())
+    if (event.phase == PointerPhase::Motion && !pointer_capture_)
     {
         clearPointerHoverSelfChilds();
-    }
-
-    if (pointer_activation_sequence_.active())
-    {
-        auto activationOwner = pointer_activation_owner_;
-        if (!activationOwner
-            || activationOwner != this
-            || !activationOwner->visible_
-            || !containsPointerTarget(activationOwner))
-        {
-            cancelPointerActivationCapture();
-        }
-        else
-        {
-            const auto action = pointer_activation_sequence_.process(event);
-            if (action == PointerActivationAction::Hold)
-            {
-                return;
-            }
-            if (action == PointerActivationAction::Activate)
-            {
-                pointer_activation_owner_ = nullptr;
-                activationOwner->confirmInput();
-                return;
-            }
-            if (action == PointerActivationAction::Cancel)
-            {
-                pointer_activation_owner_ = nullptr;
-                return;
-            }
-        }
     }
 
     if (event.phase == PointerPhase::ButtonDown)
@@ -566,15 +440,6 @@ void Widget::dispatchPointerEvent(PointerEvent event)
             {
                 cancelPointerCapture();
             }
-        }
-        else if (pointerActivationSequenceShouldStart(
-                     pointerActivationScope(),
-                     event,
-                     routed.has_value()))
-        {
-            const bool started = pointer_activation_sequence_.start(event);
-            assert(started);
-            pointer_activation_owner_ = this;
         }
         return;
     }
@@ -789,37 +654,21 @@ Widget* Widget::textInputTarget()
     return nullptr;
 }
 
-//检测事件
-
-//获取子节点的状态
-int Widget::checkChildState()
-{
-    int r = -1;
-    for (int i = 0; i < getChildCount(); i++)
-    {
-        if (getChild(i)->getState() != NodeNormal)
-        {
-            r = i;
-        }
-    }
-    return r;
-}
-
 void Widget::checkSelfState(EngineEvent& e)
 {
     if ((e.type == EVENT_KEY_DOWN || e.type == EVENT_KEY_UP) && (e.key.key == K_RETURN || e.key.key == K_SPACE))
     {
         //按下键盘的空格或者回车时，将pass的按键改为press
-        if (state_ == NodePass)
+        if (state_ == NodePass || state_ == NodePress)
         {
-            state_ = NodePress;
+            state_ = e.type == EVENT_KEY_DOWN ? NodePress : NodePass;
         }
     }
     if ((e.type == EVENT_GAMEPAD_BUTTON_DOWN || e.type == EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == GAMEPAD_BUTTON_SOUTH)
     {
-        if (state_ == NodePass)
+        if (state_ == NodePass || state_ == NodePress)
         {
-            state_ = NodePress;
+            state_ = e.type == EVENT_GAMEPAD_BUTTON_DOWN ? NodePress : NodePass;
         }
     }
 }

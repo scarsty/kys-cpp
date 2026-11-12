@@ -26,86 +26,12 @@ enum class UiPriority
     System
 };
 
-// 輸入只沿單一路徑啟用：停用 → 取得輸入 → 等待放開 → 就緒。
-struct UiPresentationState
-{
-    enum class Input
-    {
-        Disabled,
-        Acquire,
-        Release,
-        Ready
-    };
-
-    bool active{ };
-    bool presented{ };
-    unsigned blocks{ };
-    Input input{ };
-    std::uint64_t ingressCutoff{ };
-
-    bool acceptsInput() const
-    {
-        return active && presented && !blocks && input == Input::Ready;
-    }
-
-    void requestInput()
-    {
-        input = Input::Acquire;
-        presented = false;
-    }
-
-    void suspendInput()
-    {
-        input = Input::Disabled;
-    }
-
-    void invalidateInput()
-    {
-        if (input != Input::Disabled)
-        {
-            requestInput();
-        }
-        presented = false;
-    }
-};
-
-class UiInputBlock
-{
-public:
-    explicit UiInputBlock(UiPresentationState& state) :
-        state_(state)
-    {
-        ++state_.blocks;
-        state_.invalidateInput();
-    }
-
-    UiInputBlock(const UiInputBlock&) = delete;
-    UiInputBlock& operator=(const UiInputBlock&) = delete;
-
-    ~UiInputBlock()
-    {
-        assert(state_.blocks > 0);
-        if (--state_.blocks == 0)
-        {
-            state_.invalidateInput();
-        }
-    }
-
-private:
-    UiPresentationState& state_;
-};
-
 class UiPresentation
 {
 public:
     UiPresentation(const UiPresentation&) = delete;
     UiPresentation& operator=(const UiPresentation&) = delete;
     ~UiPresentation();
-
-    [[nodiscard]] UiInputBlock blockInput()
-    {
-        return UiInputBlock(state_);
-    }
 
     [[nodiscard]] UiTask<void> presented();
 
@@ -118,7 +44,8 @@ private:
     Widget& view_;
     UiInputOwnership inputOwnership_;
     UiPriority priority_;
-    UiPresentationState state_;
+    bool presented_{ };
+    std::uint64_t inputCutoff_{ };
 };
 
 // 主執行緒的呈現與輸入工作階段；視覺父子關係不參與流程管理。
@@ -129,19 +56,14 @@ public:
     struct Driver
     {
         std::function<void()> present;
-        std::function<void()> resetPrimaryPointer;
         std::function<void()> toggleFullscreen;
         std::function<void()> drawScrim;
         std::function<void()> modalDismissed;
-        std::function<std::optional<QueuedSdlEvent>(Widget*, bool, std::uint64_t)> dispatchInput;
+        std::function<void(Widget*, bool, std::uint64_t)> dispatchInput;
         std::function<bool()> inputPending;
         std::function<std::uint64_t()> inputTime;
-        std::function<void()> acquireInput = []
+        std::function<void()> rejectHeldInput = []
         {
-        };
-        std::function<bool()> activationsReleased = []
-        {
-            return true;
         };
         std::function<void(std::optional<SDL_Rect>)> textInput = [](auto)
         {
@@ -172,11 +94,6 @@ public:
 
     bool ownsInput(const Widget& view) const;
     Widget* inputOwner() const;
-
-    void resetPrimaryPointer()
-    {
-        driver_.resetPrimaryPointer();
-    }
 
     void toggleFullscreen();
 
@@ -216,13 +133,16 @@ private:
     void attach(UiPresentation& presentation);
     void detach(UiPresentation& presentation);
     void renderFrame();
-    std::optional<QueuedSdlEvent> pollInput(Widget* view, bool interactive, std::uint64_t cutoff);
+    void pollInput(Widget* view, bool interactive, std::uint64_t cutoff);
     bool handleGlobalEvent(SDL_Event event);
     void dispatchInput();
     UiTask<void> serveInput();
     UiTask<void> serveSystemRequests();
     UiTask<int> showSystemExit(UiFlow& ui, bool inGame);
     void inputTransition();
+    void cancelInputGestures();
+    UiPresentation* inputPresentation() const;
+    Widget* interactiveView() const;
 
     UiTask<void> supervise(UiTask<void> application, UiTask<void> system);
 };

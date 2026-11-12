@@ -2094,7 +2094,6 @@ UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
             Font::getInstance()->draw("等待對方玩家行動...", 40, 30, 30, {200, 200, 50, 255});
         });
     auto waiting = ui.open(waitThis);
-    auto inputBlock = waiting.blockInput();
     BattleNetwork::SerializableBattleAction action;
     try
     {

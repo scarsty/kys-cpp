@@ -66,7 +66,8 @@ void BattleActionMenu::setRole(Role* r)
     arrange(0, 0, 0, 28);
     if (start_ == 0 || !getChild(active_child_)->getVisible())
     {
-        active_child_ = findFristVisibleChild();
+        active_child_ = -1;
+        navigateFocus({ UiNavigation::Next });
         forceActiveChild();
     }
     if (!role_->Moved)

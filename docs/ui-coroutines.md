@@ -1,6 +1,6 @@
 # UI 協程
 
-應用程式只建立一個 `UiSession`，在入口呼叫 `session.run(...)`。SDL、Boost.Cobalt continuation、呈現與所有 UI 工作都使用同一個主執行緒。繪製持續進行，沒有 `requestFrame()`。
+應用程式只建立一個 `UiSession`。SDL 的 `SDL_AppInit` 啟動工作，`SDL_AppEvent` 複製並排入事件，`SDL_AppIterate` 執行就緒工作及繪製，`SDL_AppQuit` 取消並等待剩餘工作。原生與網頁使用相同入口；Boost.Cobalt continuation、呈現與所有 UI 工作都使用同一個主執行緒。繪製持續進行，沒有 `requestFrame()`。
 
 ## 一般畫面
 
@@ -30,7 +30,7 @@ private:
 };
 ```
 
-此範例省略視覺子項的建立與具體業務資料；實際操作可參考 `UIItem::useItem`、`ChessSelectionScreen::showCombo` 及 `BattleStatsView::selectAction`。一般畫面繼承 `UiScreen<Result>`，以 `complete(value)` 完成結果；不必自行宣告輸出通道。底層控制器仍可使用 `UiOutput<T>`，選擇、關閉、計時完成都能使用同一個具型別出口。發出結果只是請求結束，不會在目前 handler 裡等待自己。
+此範例省略視覺子項的建立與具體業務資料；實際操作可參考 `UIItem::useItem`、`ChessSelectionScreen::showCombo` 及 `BattleStatsView::selectAction`。一般畫面繼承 `UiScreen<Result>`，以 `co_await complete(value)` 完成結果；不必自行宣告輸出通道。同步控制項可用 `completeFromInput(value)` 排入完成操作。
 
 ## 必要操作
 
@@ -39,16 +39,17 @@ private:
 | `ui.run(view)` | 管理一次完整畫面生命週期並回傳 `Decision` |
 | `onClick(target, factory)` | 滑鼠／觸控點擊、鍵盤確認、控制器確認的前景操作 |
 | `onDismiss(factory)` | 根畫面的取消／關閉操作 |
-| `onChange(target, factory)` | 值控制項變更後，循序處理最新值，不阻擋拖曳或前景輸入 |
 | `onHover(target, factory)` | 獨立的預覽工作，不佔用前景輸入閘門 |
 | `onOpen(factory)` | 初始工作；完成後才接受前景操作 |
 | `onShortcut(key, factory)` | 在放開快捷鍵時啟動相同範圍的操作 |
 
-前景工廠在輸入路徑完全返回後才呼叫，連普通 lambda 的同步部分也不會在分派中執行。接受操作時立即關閉閘門，直到整個 task（包含巢狀對話框及其他等待）完成才重新取得輸入。畫面不需要回報 `isBusy()`。子對話框有自己的操作範圍，因此父畫面忙碌時子畫面仍可操作。 結果完成不受輸入就緒狀態限制；並行工作即使被模態視窗覆蓋，也能結束自己的畫面。
+前景工廠在輸入路徑完全返回後才呼叫，連普通 lambda 的同步部分也不會在分派中執行。接受操作時立即停止接收其他操作；整個 task（包含巢狀對話框及其他等待）完成後，再等待下一個操作。忙碌直接來自這個等待是否存在，不另存狀態或執行輸入重新取得流程。畫面不需要回報 `isBusy()`。子對話框有自己的操作範圍，因此父畫面忙碌時子畫面仍可操作。結果完成不受輸入就緒狀態限制；並行工作即使被模態視窗覆蓋，也能結束自己的畫面。
+
+只有開啟、恢復畫面或視窗切換時，才等待呈現並記錄輸入時間界線；一般操作完成不需要再等一幀。切換畫面或開始操作會取消既有手勢，並拒絕當時仍按住的輸入；其他新的按壓可獨立使用，不必等待全部按鍵放開。
 
 `onHover` 在進入目標時開始，離開、改變目標、控制項移除、模態覆蓋或失焦時取消。每幀重新命中，因此滑鼠靜止時版面變動也會更新目標；鍵盤模式改用焦點路徑。預覽是有限工作：等待延遲、顯示內容後結束；取消直接向外傳遞，以同步 RAII 清理。Cobalt 等待舊工作結束後才開始最新目標，不提供另一套非同步取消清理協定。一般懸停顏色仍是同步視覺狀態。整備的浮窗由畫面持有，跨越間隙、釘選及關閉屬於一般指標互動，不以取消控制顯示時間。
 
-初始化使用 `onOpen`，逐幀模擬使用 `onUpdate`。畫面關閉會取消並等待進行中的工作；例外回傳 `ui.run` 的等待者。
+初始化使用 `onOpen`；持續工作以 task 傳給 `ui.run(view, work)`。畫面關閉會取消並等待進行中的工作；例外回傳 `ui.run` 的等待者。
 
 ## Lambda 與生命週期
 
@@ -67,15 +68,17 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 根畫面由等待 `ui.run` 的呼叫端持有；子控制項由畫面以 unique ownership 持有。執行中的動作保留自己的工廠閉包，移除控制項不會取消該次動作，也不會延長控制項生命週期。跨越等待後可能失效的子控制項／遊戲資料應使用穩定 ID 或值快照。
 
-動態建立的控制項應連同資料、樣式及 task 工廠一起重建。自繪棋盤／卡片仍自行辨識手勢，完成後呼叫 `Widget::activate(factory)`，使用相同的前景閘門及工作範圍。
+動態建立的控制項應連同資料、樣式及 task 工廠一起更新。每幀組版時保留相同的 widget，讓按下到放開之間的擷取持續有效；改換邏輯內容時使舊手勢失效。特殊棋子捷徑可呼叫 `Widget::activate(factory)`，使用相同的前景閘門及工作範圍；普通點擊直接使用 `onClick`。
 
 ## 共用互動
 
-一般畫面繼承 `UiScreen<Result>`，其原始裝置輸入方法為 final；輸入由子控制項處理。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
+一般畫面繼承 `UiScreen<Result>`，輸入由子控制項處理。`Widget` 是自訂控制項及場景的低階擴充點。`UiRegion` 是不繪製外觀的互動目標，自繪按鈕也能沿用 `onClick`、命中及擷取。
 
-`UiFocusGroup` 使用視覺子項的順序與位置管理焦點，略過隱藏或停用的項目。`UiRegion::interaction()` 提供一致的懸停、鍵盤焦點及停用外觀；焦點來自同一條 widget 路徑，不另存畫面旗標。`UiToggle`、`UiSlider`、`UiChoice` 分別處理開關、百分比及循環選項，畫面只提供版面與資料。
+點擊任意處繼續的畫面在其他控制項後方放置 `UiCanvasRegion`，範圍隨遊戲畫布更新。它沿用普通點擊擷取，確認沿祖先路徑交給畫面；沒有另一套全域啟動序列。在畫布外放開會取消該次點擊。
 
-`onChange` 可註冊在值控制項或其祖先。值立即更新，工廠延至分派結束才執行，不佔用前景閘門。每個註冊只執行一個工作；執行期間繼續變更會要求完成後再處理最新值，關閉時仍取消並等待。設定預覽由呼叫端註冊，接受後保存回傳的設定，取消或例外則在同一處還原。
+`Widget::navigateFocus` 使用子項的順序或位置管理焦點，略過隱藏或停用的項目；`Menu` 與 `UiFocusGroup` 也使用這個方法。確認使用焦點路徑判斷目標，不讀取按下的繪製狀態。`UiRegion::interaction()` 提供一致的懸停、鍵盤焦點及停用外觀；焦點來自同一條 widget 路徑，不另存畫面旗標。整備與選擇畫面的自繪控制項也使用此路徑。`UiToggle`、`UiSlider`、`UiChoice` 分別處理開關、百分比及循環選項，畫面只提供版面與資料。
+
+值控制項立即更新值，再同步通知祖先的 `onValueChanged()`；這個通知不能等待或重建控制項。設定畫面以此更新預覽，接受後保存回傳的設定，取消或例外則由呼叫端還原。
 
 `UiScreen<Result>` 預設使用 `UiBackground::SceneOnly`，覆蓋先前畫面的控制項而保留 `drawBackground()`。需要保留先前完整畫面的覆層明確使用 `PreviousScreen`。世界與標題背景在 `drawBackground()` 繪製；畫面的 `draw()` 不必檢查輸入擁有者來決定是否顯示。這項規則獨立於操作是否忙碌。
 
@@ -87,13 +90,13 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 ## 時間與持續流程
 
-`UiTask<T>` 是 `boost::cobalt::task<T>`。呼叫協程只建立 task，`co_await` 才開始執行。具型別結果及例外回到等待者。事件迴圈入口只接受 `UiTask<void>`，結果在應用程式協程內以 `co_await` 組合。輸入及繪製本身也是 task，與應用程式以 Cobalt `left_race` 組合；原生版本直接執行 `io_context::run()`，網頁版本在輪詢執行器後交還瀏覽器。`UiTask<void>` 已有 `co_await` 時，結尾不必加 `co_return;`；提前返回，或純同步但必須成為協程的函數仍需要它。
+`UiTask<T>` 是 `boost::cobalt::task<T>`。呼叫協程只建立 task，`co_await` 才開始執行。具型別結果及例外回到等待者。事件迴圈入口只接受 `UiTask<void>`，結果在應用程式協程內以 `co_await` 組合。輸入及繪製本身也是 task，與應用程式以 Cobalt `left_race` 組合；SDL 每次呼叫 `SDL_AppIterate` 時輪詢同一個執行器。`UiTask<void>` 已有 `co_await` 時，結尾不必加 `co_return;`；提前返回，或純同步但必須成為協程的函數仍需要它。
 
 `nextFrame()` 等待下一幀呈現；`delay()` 等待計時器。它們不泵送事件，也不表示畫面可以接受另一個操作。一般等待畫面結果不需要自己的逐幀迴圈。
 
-有實際模擬／載入序列的控制器仍可使用低階 `ui.open(view)` 與 `openWithoutInput(view)`。它們立即註冊呈現，回傳 RAII `UiPresentation`；`screen.waitFor(output)` 等待一次值，`blockInput()` 暫時阻擋輸入，`presented()` 等待首次呈現。這些 handle 的析構只有同步解除呈現；操作工廠必須在 `ui.run` 管理的範圍中使用。
+有實際模擬／載入序列的控制器仍可使用低階 `ui.open(view)` 與 `openWithoutInput(view)`。它們立即註冊呈現，回傳 RAII `UiPresentation`；`presented()` 等待首次呈現。`open` 取得輸入擁有權，但沒有 `run` 的操作範圍便不接受輸入，適合阻擋下層操作的載入畫面；`openWithoutInput` 只呈現裝飾，不改變輸入擁有者。這些 handle 的析構只有同步解除呈現；操作工廠必須在 `ui.run` 管理的範圍中使用。
 
-即時戰鬥日誌使用 `ui.run`；日誌的 `onUpdate` 更新戰鬥及內容，關閉、暫停或繼續決定會先取消並等待該工作。戰鬥、地圖與分段驗證使用 `onUpdate(factory)` 註冊每次呈現後的一步協程。更新與前景操作共用執行範圍：任一工作暫停等待時，不啟動另一個更新或前景操作；被覆蓋的畫面也不啟動新步驟。即時完成的步驟保留輸入就緒狀態與拖曳擷取，不再需要指令／節拍 inbox。戰鬥日誌開啟後仍可更新，暫停時保留 Resume／Close，戰鬥結束後仍可閱讀。捲動、滑桿、鏡頭、文字輸入及觸控縮放保留同步辨識，不強行轉成 click。
+戰鬥、地圖與分段驗證以普通協程迴圈組合 `nextFrame()` 及業務操作，再作為工作傳給 `ui.run`，沒有逐幀操作工廠或指令／節拍 inbox。戰鬥播放與日誌更新是獨立工作，日誌開啟後仍可播放，戰鬥結束後仍可閱讀；返回戰場時才離開已結束的戰鬥。捲動、滑桿、鏡頭、文字輸入及觸控縮放保留同步辨識。
 
 ## 取消與驗證
 

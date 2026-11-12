@@ -21,10 +21,7 @@ void UiFlow::returnToTitle()
     navigation_->returnRequested.offer(true);
 }
 
-UiActionScope::UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view) :
-    flow_(std::move(flow)),
-    state_(state),
-    view_(view)
+UiActionScope::UiActionScope(UiFlow flow, Widget& view) : flow_(std::move(flow)), view_(view)
 {
     assert(!view_.action_scope_);
     view_.action_scope_ = this;
@@ -37,11 +34,11 @@ UiActionScope::~UiActionScope()
 
 bool UiActionScope::accept(Widget& source, const UiAction& action)
 {
-    if (busy() || !state_.acceptsInput() || !view_.containsPointerTarget(&source))
+    if (flow_.session_.interactiveView() != &view_ || !view_.containsPointerTarget(&source))
     {
         return false;
     }
-    state_.suspendInput();
+    flow_.session_.cancelInputGestures();
     return input_.offer(action);
 }
 
@@ -51,14 +48,12 @@ UiTask<void> UiActionScope::runActions()
     {
         co_await initialize(flow_);
     }
-    state_.requestInput();
     for (;;)
     {
         auto action = co_await input_.wait();
         co_await ui::cancellation_point();
         assert(!Widget::input_dispatch_depth_);
         co_await action(flow_);
-        state_.requestInput();
     }
 }
 

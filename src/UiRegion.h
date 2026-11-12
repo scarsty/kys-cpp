@@ -19,17 +19,15 @@ class UiRegion : public Widget
         return {
             .hovered = enabled() && inSideUi(point.x, point.y), .focused = hasKeyboardFocus(), .disabled = !enabled()};
     }
+};
 
-    PointerResult onPointerEvent(const PointerEvent &event) override
+// 放在其他控制項後方，讓畫面空白處使用相同的點擊擷取與確認路徑。
+class UiCanvasRegion : public UiRegion
+{
+public:
+    void layout() override
     {
-        const auto result = Widget::onPointerEvent(event);
-        if (event.phase == PointerPhase::ButtonUp)
-            state_ = inSideUi(event.uiPosition.x, event.uiPosition.y) ? NodePass : NodeNormal;
-        return result;
-    }
-
-    void onPointerInputReset() override
-    {
-        state_ = NodeNormal;
+        auto* engine = Engine::getInstance();
+        setFrame({ 0, 0, engine->getUIWidth(), engine->getUIHeight() });
     }
 };

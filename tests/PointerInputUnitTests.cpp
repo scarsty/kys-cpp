@@ -1,17 +1,15 @@
-#include "PointerInput.h"
 #include "BattleCursor.h"
 #include "BattleSceneCamera.h"
-#include "Menu.h"
-#include "ShowExp.h"
+#include "PointerInput.h"
 #include "SuperMenuText.h"
-#include "TextBox.h"
+#include "UiControls.h"
+#include "UiRegion.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <cstddef>
+#include <functional>
 #include <string>
-#include <utility>
 
 using Catch::Approx;
 
@@ -20,12 +18,17 @@ namespace
 class PointerRouteProbe : public Widget
 {
 public:
-    template <class Handler>
-    static auto route(std::size_t count, Handler&& handler)
+    std::function<PointerResult(const PointerEvent&)> handle = [](const auto&)
     {
-        return routePointerEventPath(count, std::forward<Handler>(handler));
-    }
+        return PointerResult::Ignored;
+    };
+    int calls{ };
 
+    PointerResult onPointerEvent(const PointerEvent& event) override
+    {
+        ++calls;
+        return handle(event);
+    }
 };
 }
 
@@ -378,54 +381,54 @@ TEST_CASE("PointerInput hard reset abandons a lost primary contact and accepts a
     CHECK(terminal->physicalSequenceEnded);
 }
 
-TEST_CASE("Pointer dispatch stops when the control layout changes without rejecting contacts", "[pointer_input]")
-{
-    const PointerDispatchRevision frameStart{12, 4};
-
-    CHECK(pointerDispatchCanContinue(frameStart, {12, 4}));
-    CHECK_FALSE(pointerDispatchCanContinue(frameStart, {12, 5}));
-    CHECK_FALSE(pointerDispatchCanContinue(frameStart, {13, 4}));
-}
-
 TEST_CASE("Pointer route offers an ignored wheel to its ancestor exactly once", "[pointer_routing]")
 {
-    int childCalls = 0;
-    int parentCalls = 0;
-    const auto routed = PointerRouteProbe::route(2, [&](std::size_t index)
+    PointerRouteProbe outside;
+    auto* root = outside.addChild<PointerRouteProbe>();
+    auto* child = root->addChild<PointerRouteProbe>();
+    root->setSize(100, 100);
+    child->setSize(100, 100);
+    root->handle = [](const auto&)
     {
-        if (index == 0)
-        {
-            ++childCalls;
-            return Widget::PointerResult::Ignored;
-        }
-        ++parentCalls;
         return Widget::PointerResult::Handled;
-    });
+    };
+    PointerEvent event{ };
+    event.phase = PointerPhase::Wheel;
+    event.uiPosition = { 10, 10 };
+    root->dispatchPointerEvent(event);
 
-    REQUIRE(routed.has_value());
-    CHECK(routed->first == 1);
-    CHECK(routed->second == Widget::PointerResult::Handled);
-    CHECK(childCalls == 1);
-    CHECK(parentCalls == 1);
+    CHECK(child->calls == 1);
+    CHECK(root->calls == 1);
+    CHECK(outside.calls == 0);
+
+    root->handle = child->handle;
+    root->dispatchPointerEvent(event);
+    CHECK(outside.calls == 0);
 }
 
 TEST_CASE("Pointer route keeps a capturing child ahead of its ancestor", "[pointer_routing]")
 {
-    int parentCalls = 0;
-    const auto routed = PointerRouteProbe::route(2, [&](std::size_t index)
+    PointerRouteProbe root;
+    auto* child = root.addChild<PointerRouteProbe>();
+    root.setSize(100, 100);
+    child->setSize(100, 100);
+    root.handle = child->handle = [](const auto&)
     {
-        if (index == 0)
-        {
-            return Widget::PointerResult::Captured;
-        }
-        ++parentCalls;
         return Widget::PointerResult::Captured;
-    });
+    };
+    PointerEvent event{ };
+    event.phase = PointerPhase::ButtonDown;
+    event.source = PointerSource::Mouse;
+    event.button = SDL_BUTTON_LEFT;
+    event.uiPosition = { 10, 10 };
+    root.dispatchPointerEvent(event);
+    CHECK(child->calls == 1);
+    CHECK(root.calls == 1);
 
-    REQUIRE(routed.has_value());
-    CHECK(routed->first == 0);
-    CHECK(routed->second == Widget::PointerResult::Captured);
-    CHECK(parentCalls == 0);
+    event.phase = PointerPhase::Motion;
+    root.dispatchPointerEvent(event);
+    CHECK(child->calls == 2);
+    CHECK(root.calls == 1);
 }
 
 TEST_CASE("Ignored child lets the 2D camera ancestor capture and drag", "[pointer_routing][battle_camera]")
@@ -443,18 +446,20 @@ TEST_CASE("Ignored child lets the 2D camera ancestor capture and drag", "[pointe
     event.insidePresent = true;
     event.phase = PointerPhase::ButtonDown;
 
-    const auto routed = PointerRouteProbe::route(2, [&](std::size_t index)
+    PointerRouteProbe root;
+    auto* child = root.addChild<PointerRouteProbe>();
+    root.setSize(100, 100);
+    child->setSize(100, 100);
+    event.uiPosition = { 10, 10 };
+    root.handle = [&](const PointerEvent& inputEvent)
     {
-        if (index == 0)
-        {
-            return Widget::PointerResult::Ignored;
-        }
-        camera.handleManualInput(event, center, bounds, true);
+        camera.handleManualInput(inputEvent, center, bounds, true);
         return camera.manualDragging() ? Widget::PointerResult::Captured : Widget::PointerResult::Ignored;
-    });
+    };
+    root.dispatchPointerEvent(event);
 
-    REQUIRE(routed.has_value());
-    CHECK(routed->first == 1);
+    CHECK(child->calls == 1);
+    CHECK(root.calls == 1);
     CHECK(camera.manualDragging());
 
     event.phase = PointerPhase::Motion;
@@ -469,129 +474,106 @@ TEST_CASE("Ignored child lets the 2D camera ancestor capture and drag", "[pointe
     CHECK_FALSE(camera.manualDragging());
 }
 
-TEST_CASE("Popup activation advances once for a matching left press and release", "[pointer_routing][popup_text]")
+TEST_CASE("A popup background uses ordinary capture and bubbles one confirmation", "[pointer_routing][popup_text]")
 {
-    PointerActivationSequence sequence;
+    struct Popup : Widget
+    {
+        int confirms{ };
+
+        bool onConfirm() override
+        {
+            ++confirms;
+            return true;
+        }
+    } popup;
+
+    auto background = popup.addChild<UiRegion>();
+    background->setFrame({ 0, 0, 1280, 720 });
     PointerEvent event;
     event.source = PointerSource::Mouse;
     event.pointerId = 4;
     event.button = SDL_BUTTON_LEFT;
-    event.insidePresent = false;
+    event.uiPosition = { 1000, 600 };
+    event.phase = PointerPhase::ButtonUp;
+    popup.dispatchPointerEvent(event);
+    CHECK(popup.confirms == 0);
+    event.phase = PointerPhase::ButtonDown;
+    popup.dispatchPointerEvent(event);
+    event.phase = PointerPhase::ButtonUp;
+    popup.dispatchPointerEvent(event);
+    popup.dispatchPointerEvent(event);
+    CHECK(popup.confirms == 1);
 
     event.phase = PointerPhase::ButtonDown;
-    REQUIRE(sequence.start(event));
-    event.phase = PointerPhase::ButtonUp;
-    CHECK(sequence.process(event) == PointerActivationAction::Activate);
-    CHECK(sequence.process(event) == PointerActivationAction::Ignore);
-}
-
-TEST_CASE("Popup release without a preceding press does nothing", "[pointer_routing][popup_text]")
-{
-    PointerActivationSequence sequence;
-    PointerEvent event;
-    event.source = PointerSource::Touch;
-    event.pointerId = 9;
-    event.button = SDL_BUTTON_LEFT;
-    event.phase = PointerPhase::ButtonUp;
-
-    CHECK(sequence.process(event) == PointerActivationAction::Ignore);
-}
-
-TEST_CASE("Popup cancel clears its press without activation", "[pointer_routing][popup_text]")
-{
-    PointerActivationSequence sequence;
-    PointerEvent event;
-    event.source = PointerSource::Mouse;
-    event.pointerId = 4;
-    event.button = SDL_BUTTON_LEFT;
-    event.phase = PointerPhase::ButtonDown;
-    REQUIRE(sequence.start(event));
-
+    popup.dispatchPointerEvent(event);
     event.phase = PointerPhase::Cancel;
-    CHECK(sequence.process(event) == PointerActivationAction::Cancel);
+    popup.dispatchPointerEvent(event);
     event.phase = PointerPhase::ButtonUp;
-    CHECK(sequence.process(event) == PointerActivationAction::Ignore);
+    popup.dispatchPointerEvent(event);
+    CHECK(popup.confirms == 1);
+
+    event.phase = PointerPhase::ButtonDown;
+    popup.dispatchPointerEvent(event);
+    event.phase = PointerPhase::ButtonUp;
+    event.uiPosition = { 1300, 600 };
+    popup.dispatchPointerEvent(event);
+    CHECK(popup.confirms == 1);
 }
 
-TEST_CASE("A child capture prevents popup background activation", "[pointer_routing][popup_text]")
+TEST_CASE("A popup child consumes confirmation ahead of its background", "[pointer_routing][popup_text]")
 {
-    PointerEvent event;
-    event.source = PointerSource::Mouse;
-    event.pointerId = 2;
-    event.button = SDL_BUTTON_LEFT;
-    event.phase = PointerPhase::ButtonDown;
-
-    CHECK_FALSE(pointerActivationSequenceShouldStart(
-        PointerActivationScope::Anywhere,
-        event,
-        true));
-}
-
-TEST_CASE("Normal owners do not accept blank-space activation", "[pointer_routing][popup_text]")
-{
-    PointerEvent event;
-    event.source = PointerSource::Touch;
-    event.pointerId = 7;
-    event.button = SDL_BUTTON_LEFT;
-    event.phase = PointerPhase::ButtonDown;
-
-    CHECK(pointerActivationSequenceShouldStart(
-        PointerActivationScope::Anywhere,
-        event,
-        false));
-    CHECK_FALSE(pointerActivationSequenceShouldStart(
-        PointerActivationScope::HitTargetOnly,
-        event,
-        false));
-    CHECK(TextBox::kPointerActivationScope == PointerActivationScope::HitTargetOnly);
-    CHECK(Menu::kPointerActivationScope == PointerActivationScope::HitTargetOnly);
-    CHECK(DismissibleTextBox::kPointerActivationScope == PointerActivationScope::Anywhere);
-    CHECK(ShowExp::kPointerActivationScope == PointerActivationScope::Anywhere);
-}
-
-TEST_CASE("Menu containers leave blank-space pointer presses unhandled", "[pointer_routing][menu]")
-{
-    PointerEvent event;
-    event.source = PointerSource::Touch;
-    event.pointerId = 3;
-    event.button = SDL_BUTTON_LEFT;
-    event.phase = PointerPhase::ButtonDown;
-    event.uiPosition = {110.0f, 125.0f};
-
-    const auto routed = PointerRouteProbe::route(1, [&](std::size_t)
+    struct ConfirmTarget : UiRegion
     {
-        return menuContainerPointerResult(event);
-    });
+        int confirms{ };
 
-    CHECK_FALSE(routed.has_value());
-}
+        bool onConfirm() override
+        {
+            ++confirms;
+            return true;
+        }
+    } popup;
 
-TEST_CASE("Menu pointer presses replace the previously active child", "[pointer_routing][menu]")
-{
+    popup.addChild<UiRegion>()->setFrame({ 0, 0, 1280, 720 });
+    auto control = popup.addChild<ConfirmTarget>();
+    control->setFrame({ 10, 10, 100, 40 });
     PointerEvent event;
     event.source = PointerSource::Touch;
-    event.pointerId = 3;
     event.button = SDL_BUTTON_LEFT;
+    event.uiPosition = { 30, 30 };
     event.phase = PointerPhase::ButtonDown;
-    event.uiPosition = {50.0f, 10.0f};
-
-    int activeChild = 1;
-    const int pressedChild = menuPointerPressedChild(event, 2, [](int index)
-    {
-        return index == 0;
-    });
-    REQUIRE(pressedChild == 0);
-    activeChild = pressedChild;
-    CHECK(activeChild == 0);
-    CHECK(superMenuTapAction(true, activeChild, 1) == SuperMenuTapAction::Lock);
-    CHECK(superMenuTapAction(true, activeChild, activeChild) == SuperMenuTapAction::Commit);
+    popup.dispatchPointerEvent(event);
+    event.phase = PointerPhase::ButtonUp;
+    popup.dispatchPointerEvent(event);
+    CHECK(control->confirms == 1);
+    CHECK(popup.confirms == 0);
 }
 
-TEST_CASE("Menu pointer reset clears activation while preserving selection", "[pointer_routing][menu]")
+TEST_CASE("Focus groups share navigation and child pointer capture", "[pointer_routing][focus]")
 {
-    CHECK(menuChildStateAfterPointerReset(0, 1) == Widget::NodeNormal);
-    CHECK(menuChildStateAfterPointerReset(1, 1) == Widget::NodePass);
-    CHECK(menuChildStateAfterPointerReset(2, 1) == Widget::NodeNormal);
+    UiFocusGroup menu;
+    menu.addChild<UiRegion>()->setFrame({ 0, 0, 100, 30 });
+    auto second = menu.addChild<UiRegion>();
+    second->setFrame({ 0, 40, 100, 30 });
+    menu.forceActiveChild(0);
+    CHECK(menu.onNavigate({ UiNavigation::Down }));
+    CHECK(menu.getActiveChildIndex() == 1);
+    second->setEnabled(false);
+    CHECK(menu.onNavigate({ UiNavigation::Next }));
+    CHECK(menu.getActiveChildIndex() == 0);
+    second->setEnabled(true);
+
+    PointerEvent event;
+    event.source = PointerSource::Touch;
+    event.button = SDL_BUTTON_LEFT;
+    event.phase = PointerPhase::ButtonDown;
+    event.uiPosition = { 30, 50 };
+    menu.dispatchPointerEvent(event);
+    CHECK(menu.getActiveChildIndex() == 1);
+    CHECK(menu.onPointerEvent(event) == Widget::PointerResult::Ignored);
+    event.phase = PointerPhase::Cancel;
+    menu.dispatchPointerEvent(event);
+    CHECK(menu.getActiveChildIndex() == 1);
+    CHECK(second->getState() == Widget::NodeNormal);
 }
 
 TEST_CASE("Battle cursor updates the target for short press sequences", "[pointer_migration]")

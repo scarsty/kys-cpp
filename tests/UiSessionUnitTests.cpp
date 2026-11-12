@@ -190,16 +190,14 @@ struct MemoryUi
     UiSession::Driver driver()
     {
         return {
-            .present = [this]
+            .present =
+                [this]
             {
                 if (++frames > 100)
                 {
                     throw std::runtime_error("UI did not finish");
                 }
                 onPresent();
-            },
-            .resetPrimaryPointer = []
-            {
             },
             .toggleFullscreen = []
             {
@@ -211,13 +209,12 @@ struct MemoryUi
             {
                 ++dismissals;
             },
-            .dispatchInput = [this](Widget* view, bool interactive, std::uint64_t) -> std::optional<QueuedSdlEvent>
+            .dispatchInput = [this](Widget* view, bool interactive, std::uint64_t)
             {
                 if (interactive)
                 {
                     onInput(*view);
                 }
-                return { };
             },
             .inputPending = []
             {
@@ -882,18 +879,22 @@ TEST_CASE("Keyboard, held input and text entry follow focus independently of vis
     CHECK(root.textInputTarget() == selected);
 }
 
-TEST_CASE("Activation acquisition rejects old holds and clears disconnected gamepads", "[ui][coroutine][session][input]")
+TEST_CASE("Activation rejects old holds independently and clears disconnected gamepads",
+    "[ui][coroutine][session][input]")
 {
     UiActivationGate gate;
     SDL_Event event{ };
     event.type = SDL_EVENT_KEY_DOWN;
     event.key.key = SDLK_RETURN;
     CHECK(gate.observe(event, true));
-    gate.acquire();
-    CHECK_FALSE(gate.released());
+    gate.rejectHeld();
+    event.key.key = SDLK_SPACE;
+    CHECK(gate.observe(event, true));
+    event.type = SDL_EVENT_KEY_UP;
+    CHECK(gate.observe(event, true));
+    event.key.key = SDLK_RETURN;
     event.type = SDL_EVENT_KEY_UP;
     CHECK_FALSE(gate.observe(event, true));
-    CHECK(gate.released());
     event.type = SDL_EVENT_KEY_DOWN;
     CHECK(gate.observe(event, true));
     event.type = SDL_EVENT_KEY_UP;
@@ -902,10 +903,14 @@ TEST_CASE("Activation acquisition rejects old holds and clears disconnected game
     event.gbutton.which = 5;
     event.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
     CHECK(gate.observe(event, true));
-    gate.acquire();
-    CHECK_FALSE(gate.released());
+    gate.rejectHeld();
     gate.removeGamepad(5);
-    CHECK(gate.released());
+    event.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    CHECK_FALSE(gate.observe(event, true));
+    event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    CHECK(gate.observe(event, true));
+    event.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    CHECK(gate.observe(event, true));
 }
 
 TEST_CASE("Action factories run after dispatch and close the gate immediately", "[ui][coroutine][actions]")
@@ -934,6 +939,55 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
         CHECK(starts == 1);
     };
     runUi(session, application(), waitForShutdown(ui));
+}
+
+TEST_CASE("Completed actions accept the next event without a frame or screen reset", "[ui][coroutine][actions]")
+{
+    MemoryUi memory;
+    TestView view(memory, "actions");
+    int pending{ }, completed{ }, firstFrame{ }, initialResets{ };
+    memory.onPresent = [&]
+    {
+        if (memory.frames == 1)
+        {
+            pending = 2;
+        }
+    };
+    auto driver = memory.driver();
+    driver.inputPending = [&]
+    {
+        return pending != 0;
+    };
+    driver.dispatchInput = [&](Widget*, bool interactive, std::uint64_t)
+    {
+        if (!interactive || !pending)
+        {
+            return;
+        }
+        --pending;
+        CHECK(view.activate(ui::co_invoke([&](UiFlow) -> UiTask<void>
+            {
+                if (++completed == 1)
+                {
+                    firstFrame = memory.frames;
+                    initialResets = view.resets;
+                }
+                else
+                {
+                    CHECK(memory.frames == firstFrame);
+                    CHECK(view.resets == initialResets);
+                    co_await view.complete(9);
+                }
+            })));
+    };
+    UiSession session(std::move(driver), 1ms);
+    UiFlow ui(session);
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(view) == 9);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(completed == 2);
 }
 
 TEST_CASE("A nested dialog accepts input while its parent action stays busy", "[ui][coroutine][actions]")
@@ -1333,7 +1387,7 @@ TEST_CASE("SDL input batches let posted actions run between events", "[ui][corou
     {
         return pending != 0;
     };
-    driver.dispatchInput = [&](Widget*, bool, std::uint64_t) -> std::optional<QueuedSdlEvent>
+    driver.dispatchInput = [&](Widget*, bool, std::uint64_t)
     {
         if (pending == 2)
         {
@@ -1351,7 +1405,6 @@ TEST_CASE("SDL input batches let posted actions run between events", "[ui][corou
         {
             --pending;
         }
-        return { };
     };
     UiSession session(std::move(driver), 1ms);
     auto application = [&]() -> UiTask<void>

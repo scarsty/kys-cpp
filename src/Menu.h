@@ -3,33 +3,6 @@
 #include "UiFlow.h"
 #include <map>
 
-constexpr Widget::PointerResult menuContainerPointerResult(const PointerEvent&)
-{
-    return Widget::PointerResult::Ignored;
-}
-
-template <class HitTest>
-int menuPointerPressedChild(const PointerEvent& event, int childCount, HitTest hitTest)
-{
-    if (event.button != SDL_BUTTON_LEFT || event.phase != PointerPhase::ButtonDown)
-    {
-        return -1;
-    }
-    for (int i = childCount - 1; i >= 0; --i)
-    {
-        if (hitTest(i))
-        {
-            return i;
-        }
-    }
-    return -1;
-}
-
-constexpr Widget::State menuChildStateAfterPointerReset(int child, int activeChild)
-{
-    return child == activeChild ? Widget::NodePass : Widget::NodeNormal;
-}
-
 class Menu : public TextBox
 {
 public:
@@ -59,30 +32,27 @@ public:
     {
         return UiNavigationKeys::ArrowsAndWasd;
     }
-    PointerResult onPointerEvent(const PointerEvent& event) override;
+
+    PointerResult onPointerEvent(const PointerEvent&) override
+    {
+        return PointerResult::Ignored;
+    }
     void arrange(int x, int y, int inc_x, int inc_y);
     virtual bool onConfirm() override;
     virtual bool onCancel() override;
-
-    void onPointerInputReset() override;
 
     void onPresentation() override;
     void checkActiveToResult();
 
     void setStartItem(int s) { start_ = s; }
 
-    bool checkAllNormal();
-
     void setLRStyle(int i) { lr_style_ = i; }
 
     void setUDStyle(int i) { ud_style_ = i; }
 
-    bool checkAllMouseNotIn();
-
 protected:
     int result_ = -1;
 
-    void navigate(Direct direction);
     int start_ = 0;
     int lr_style_ = 0;    //左右切换的方式，十字键或肩键
     int ud_style_ = 0;    //上下切换的方式，若为1，只接受翻页键

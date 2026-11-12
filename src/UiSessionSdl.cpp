@@ -10,9 +10,6 @@ UiSession::UiSession() : UiSession(Driver{
                                        {
                                            Widget::present();
                                        },
-                                       .resetPrimaryPointer = []
-                                       {
-                                       },
                                        .toggleFullscreen = []
                                        {
                                            Engine::getInstance()->toggleFullscreen();
@@ -27,7 +24,7 @@ UiSession::UiSession() : UiSession(Driver{
                                        },
                                        .dispatchInput = [this](Widget* view, bool interactive, std::uint64_t cutoff)
                                        {
-                                           return pollInput(view, interactive, cutoff);
+                                           pollInput(view, interactive, cutoff);
                                        },
                                        .inputPending = []
                                        {
@@ -37,13 +34,9 @@ UiSession::UiSession() : UiSession(Driver{
                                        {
                                            return SDL_GetTicksNS();
                                        },
-                                       .acquireInput = [this]
+                                       .rejectHeldInput = [this]
                                        {
-                                           activationGate_.acquire();
-                                       },
-                                       .activationsReleased = [this]
-                                       {
-                                           return activationGate_.released();
+                                           activationGate_.rejectHeld();
                                        },
                                        .textInput = [](std::optional<SDL_Rect> area)
                                        {
@@ -56,7 +49,7 @@ UiSession::UiSession() : UiSession(Driver{
                                            }
                                        },
                                    },
-                                   std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(Widget::getRefreshInterval())))
+                             std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(Widget::getRefreshInterval())))
 {
 }
 
@@ -166,24 +159,23 @@ UiTask<int> UiSession::showSystemExit(UiFlow& ui, bool inGame)
     co_return choice;
 }
 
-std::optional<QueuedSdlEvent> UiSession::pollInput(
-    Widget* view, bool interactive, std::uint64_t cutoff)
+void UiSession::pollInput(Widget* view, bool interactive, std::uint64_t cutoff)
 {
     auto& input = PointerInput::instance();
     if (input.empty())
     {
-        return { };
+        return;
     }
     auto queued = input.popPending();
     auto event = queued.event();
     const bool eligible = activationGate_.observe(event, interactive && event.common.timestamp >= cutoff);
     if (handleGlobalEvent(event))
     {
-        return { };
+        return;
     }
     if (isResidualSyntheticPointerEvent(event))
     {
-        return { };
+        return;
     }
 
     if (event.type == EVENT_FINGER_DOWN || event.type == EVENT_FINGER_MOTION
@@ -193,7 +185,7 @@ std::optional<QueuedSdlEvent> UiSession::pollInput(
         if (!eligible)
         {
             input.rejectActiveTouchContacts();
-            return { };
+            return;
         }
         if (finger)
         {
@@ -206,7 +198,7 @@ std::optional<QueuedSdlEvent> UiSession::pollInput(
                 view->dispatchPointerEvent(input.makeTouchPointerEvent(finger->sample));
             }
         }
-        return queued;
+        return;
     }
     if (event.type == EVENT_MOUSE_MOTION || event.type == EVENT_MOUSE_BUTTON_DOWN
         || event.type == EVENT_MOUSE_BUTTON_UP || event.type == EVENT_MOUSE_WHEEL)
@@ -225,5 +217,4 @@ std::optional<QueuedSdlEvent> UiSession::pollInput(
     {
         view->dispatchInput(event);
     }
-    return queued;
 }

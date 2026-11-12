@@ -49,7 +49,7 @@ public:
 
     bool onNavigate(UiNavigation navigation) override;
     void onInputStateTick() override;
-    void moveSelection(Direct direction);
+    void moveSelection(UiNavigation::Action direction);
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
     void showItemProperty(Item* item);

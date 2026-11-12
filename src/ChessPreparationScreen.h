@@ -72,11 +72,12 @@ private:
 
     struct Control : UiRegion
     {
+        explicit Control(ChessPreparationScreen& screen) : screen(screen) { }
+
+        ChessPreparationScreen& screen;
         std::string key;
         std::string tooltip;
-        UiAction activate;
         bool touchConfirmation = false;
-        UiAction preview;
         UiAction shortcut;
         int equipmentId = -1;
         bool tooltipBelow{ };
@@ -88,11 +89,7 @@ private:
             return {x_, y_, w_, h_};
         }
 
-        // 點擊、長按及裝備浮窗由整備畫面的手勢處理。
-        PointerResult onPointerEvent(const PointerEvent&) override
-        {
-            return PointerResult::Ignored;
-        }
+        PointerResult onPointerEvent(const PointerEvent& event) override;
     };
 
     auto controls() const
@@ -128,18 +125,22 @@ private:
     PanelFrame popoverFrame_{ };
     PanelFrame popoverClose_{ };
     int popoverScrollMax_{ };
-    bool popoverDragging_{ };
+    enum class PopoverPress
+    {
+        None,
+        Close,
+        Body,
+        Dismiss
+    };
+    PopoverPress popoverPress_{ };
     int dismissedPopoverId_ = -1;
     PanelFrame team_{ };
     PanelFrame bench_{ };
     PanelFrame shop_{ };
     PanelFrame inspector_{ };
     PanelFrame footer_{ };
-    std::string focusKey_;
-    std::string pressedKey_;
     std::string previewOrigin_;
     std::optional<double> previewLeaveSince_;
-    bool keyboardFocus_ = false;
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
     UiPressGesture press_;
@@ -175,7 +176,7 @@ private:
     std::string information_;
     uint64_t layoutRevision_{ };
 
-    void rebuild();
+    void rebuild(std::string focus = { });
     void header();
     void roster();
     void shop();
@@ -194,21 +195,21 @@ private:
     void selectShop(int slot);
     UiTask<void> openMenu(UiFlow ui, ChessContextMenuAction command);
     UiTask<void> train(UiFlow ui, int instanceId);
-    UiTask<void> activateControl(UiFlow ui, std::string key, bool touch);
+    UiTask<void> activateControl(UiFlow ui, const std::string& key, const UiAction& action);
     void requestAction(UiFlow &ui, ChessAction action, std::string message);
     void buy(UiFlow &ui, int slot);
     void pickEquipment(int type);
     void ban(UiFlow &ui, int roleId);
-    void deploy(UiFlow &ui);
-    void activate(std::string key, bool touch = false);
+    void deploy(UiFlow& ui);
     Control* hit(SDL_FPoint point);
+    Widget* findPointerTarget(SDL_FPoint point) override;
+    std::string focusKey();
     Widget* focusedChild() override;
     Widget* hoverTarget(SDL_FPoint point) override;
-    void moveFocus(int dx, int dy);
 
-    Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = {},
-                    bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
-                    Color color = {236, 232, 214, 255}, bool touchConfirmation = false, UiAction preview = {});
+    Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = { },
+        bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
+        Color color = { 236, 232, 214, 255 });
     void panel(PanelFrame frame);
     void text(std::string value, int x, int y, int size = 18,
         Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);

@@ -20,20 +20,15 @@ class UiFocusGroup : public Widget
     }
     bool onNavigate(UiNavigation navigation) override
     {
-        const auto available = [this](int i) { return childs_[i]->getVisible() && childs_[i]->enabled(); };
-        const int count = int(childs_.size());
-        int next = active_child_;
-        if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous ||
-            (direction_ == Direction::Vertical && navigation.dy()) ||
-            (direction_ == Direction::Horizontal && navigation.dx()))
-            next = nextUiFocus(active_child_, count, navigation.step(), available);
-        else if (direction_ == Direction::Spatial && (navigation.dx() || navigation.dy()))
-            next = spatialUiFocus(
-                active_child_, count, navigation, [this](int i) { return childs_[i]->bounds(); }, available);
-        else
+        if ((direction_ == Direction::Vertical && navigation.dy()) || (direction_ == Direction::Horizontal && navigation.dx()))
+        {
+            navigation.action = navigation.step() < 0 ? UiNavigation::Previous : UiNavigation::Next;
+        }
+        else if (direction_ != Direction::Spatial && navigation.action != UiNavigation::Next && navigation.action != UiNavigation::Previous)
+        {
             return false;
-        active_child_ = next;
-        return true;
+        }
+        return navigateFocus(navigation);
     }
     PointerResult onPointerEvent(const PointerEvent &) override
     {

@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "UiFlow.h"
+#include "UiRegion.h"
 #include "UiScreen.h"
 #include "Widget.h"
 #include <string>
@@ -19,7 +20,10 @@ public:
 
     void onPresentation() override;
 
-    Talk() { }
+    Talk()
+    {
+        addChild<UiCanvasRegion>();
+    }
 
     Talk(std::string c, int h = -1) : Talk()
     {
@@ -30,8 +34,6 @@ public:
     virtual ~Talk() { }
 
     virtual void draw() override;
-
-    PointerActivationScope pointerActivationScope() const override { return PointerActivationScope::Anywhere; }
 
     //virtual void onEvent(BP_Event& e) override;
     virtual bool onConfirm() override;

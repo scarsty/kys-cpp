@@ -2787,7 +2787,7 @@ public:
 
     bool onConfirm() override
     {
-        if (getChild(0)->getState() == NodePress)
+        if (focusedChild() == getChild(0))
         {
             onCancel();
         }
@@ -3292,21 +3292,12 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
 {
     auto& view = *this;
     UiScopeExit cleanup([&]
-                        {
-                            if (view.previous_refresh_interval_ > 0.0)
-                            {
-                                Widget::setRefreshInterval(view.previous_refresh_interval_);
-                                view.previous_refresh_interval_ = 0.0;
-                            }
-
-                            Engine::getInstance()->destroyTexture("whole_scene");
-                            view.use_whole_scene_ = false;
-
-                            // hurt_flash_timers_.clear();
-                        });
+        {
+            Engine::getInstance()->destroyTexture("whole_scene");
+            view.use_whole_scene_ = false;
+        });
 
     assert(view.session_transition_source_);
-    view.previous_refresh_interval_ = Widget::getRefreshInterval();
     view.battle_paused_ = false;
     view.active_paper_battle_view_ = battleSceneInitialPaperView(
         SystemSettings::getInstance()->data().paperBattleView,

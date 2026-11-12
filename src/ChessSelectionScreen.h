@@ -7,6 +7,7 @@
 #include "ChessSelectionLayout.h"
 #include "ChessUiStyle.h"
 #include "UiGestures.h"
+#include "UiRegion.h"
 #include "Widget.h"
 #include <functional>
 #include <optional>
@@ -85,7 +86,6 @@ struct ChessSelectionPosition
     int selected{ };
     int page{ };
     int focused{ };
-    bool keyboard{ };
     int detailScroll{ };
     int detailTab{ };
 };
@@ -121,7 +121,7 @@ public:
 
     void prepare()
     {
-        onPointerInputReset();
+        clicks_.reset();
         ++revision_;
     }
 
@@ -189,12 +189,6 @@ public:
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
-    void onPointerInputReset() override
-    {
-        pressed_ = -1;
-        press_.reset();
-    }
-
     bool onConfirm() override;
     bool onCancel() override;
 
@@ -204,10 +198,12 @@ private:
   UIRenderer::Drawing drawing_;
   void compose();
 
-  struct Control
+  struct Control : UiRegion
   {
-      SDL_Rect frame{};
-      UiAction activate;
+      explicit Control(ChessSelectionScreen& screen) : screen(screen) { }
+
+      PointerResult onPointerEvent(const PointerEvent& event) override;
+      ChessSelectionScreen& screen;
       std::string tooltip;
       int itemIndex = -1;
   };
@@ -217,15 +213,13 @@ private:
     std::vector<ChessSelectionItem> items_;
     std::vector<int> visible_;
     std::vector<std::string> categories_;
-    std::vector<Control> controls_;
+    int controlCount_{ };
     std::function<void(int, SDL_Rect)> detailRenderer_;
     std::string actionLabel_ = "選擇";
     std::string category_;
     std::string query_;
     int selected_{ };
     int page_{ };
-    int pressed_ = -1;
-    int focused_{ };
     int detailScroll_{ };
     int detailTab_{ };
     int detailScrollMax_{ };
@@ -235,11 +229,10 @@ private:
     ChessCharacterInspectorState characterInspector_;
     int dialogPrimary_ = -1;
     int dialogDestructive_ = -1;
-    bool keyboard_{ };
     bool browseOnly_{ };
     bool shopMode_{ };
     bool doubleClickConfirms_{ };
-    UiPressGesture press_;
+    UiClickSequence clicks_;
     ChessSelectionLayout layout_ = ChessSelectionLayout::Catalogue;
     bool exitable_ = true;
     bool expanded_{ };
@@ -258,8 +251,8 @@ private:
     UiTask<void> dismissSelection(UiFlow ui);
     UiTask<void> search(UiFlow ui);
     UiTask<void> showCombo(UiFlow ui, int index, int comboId);
-    int hit(SDL_FPoint point) const;
-    void control(SDL_Rect frame, UiAction activate);
+    Control& control(SDL_Rect frame, UiAction activate, bool enabled = true);
+    Control& itemControl(SDL_Rect frame, int index);
     void button(SDL_Rect frame, const std::string &text, UiAction activate, bool primary = false,
                 std::optional<ChessUiStyle::Icon> icon = std::nullopt, bool selected = false, bool action = false,
                 bool enabled = true);

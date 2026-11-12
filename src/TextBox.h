@@ -1,5 +1,6 @@
 #pragma once
 #include "Font.h"
+#include "UiRegion.h"
 #include "UiScreen.h"
 #include "Widget.h"
 
@@ -12,8 +13,6 @@ public:
     }
 
     using Decision = int;
-
-    static constexpr PointerActivationScope kPointerActivationScope = PointerActivationScope::HitTargetOnly;
 
     TextBox() { }
 
@@ -78,7 +77,8 @@ public:
 class DismissibleTextBox : public TextBox
 {
 public:
-    static constexpr PointerActivationScope kPointerActivationScope = PointerActivationScope::Anywhere;
-
-    PointerActivationScope pointerActivationScope() const override { return kPointerActivationScope; }
+    DismissibleTextBox()
+    {
+        addChild<UiCanvasRegion>();
+    }
 };

@@ -14,81 +14,23 @@ Menu::~Menu()
 
 bool Menu::onNavigate(UiNavigation navigation)
 {
-    Direct direction = DIrectNone;
     if (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown)
     {
         if (!ud_style_)
             return false;
-        direction = navigation.step() < 0 ? DirectUp : DirectDown;
+        navigation.action = navigation.step() < 0 ? UiNavigation::Up : UiNavigation::Down;
     }
-    else if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
-        direction = navigation.step() < 0 ? DirectLeft : DirectRight;
-    else if (!ud_style_)
+    else if (navigation.action != UiNavigation::Next && navigation.action != UiNavigation::Previous)
     {
-        if (navigation.dx())
-            direction = navigation.dx() < 0 ? DirectLeft : DirectRight;
-        else if (!lr_style_ && navigation.dy())
-            direction = navigation.dy() < 0 ? DirectUp : DirectDown;
-    }
-    if (direction == DIrectNone)
-        return false;
-    const int previous = active_child_;
-    navigate(direction);
-    return active_child_ != previous;
-}
-
-void Menu::navigate(Direct direction)
-{
-    if (direction == DIrectNone || childs_.empty())
-    {
-        return;
-    }
-    const bool restore = checkAllNormal();
-    if (active_child_ < 0 || active_child_ >= childs_.size() || !childs_[active_child_]->getVisible())
-    {
-        active_child_ = findFristVisibleChild();
-    }
-    else if (!restore)
-    {
-        active_child_ = findNextVisibleChild(active_child_, direction);
-    }
-    forceActiveChild();
-}
-
-Widget::PointerResult Menu::onPointerEvent(const PointerEvent& event)
-{
-    if (event.phase == PointerPhase::Cancel)
-    {
-        onPointerInputReset();
-        return menuContainerPointerResult(event);
-    }
-
-    const int childCount = static_cast<int>(childs_.size());
-    const int pressedChild = menuPointerPressedChild(
-        event,
-        childCount,
-        [&](int index)
+        if (ud_style_ || (!navigation.dx() && (lr_style_ || !navigation.dy())))
         {
-            return childs_[index]->inSideUi(event.uiPosition.x, event.uiPosition.y);
-        });
-    if (pressedChild >= 0)
-    {
-        active_child_ = pressedChild;
-        for (int i = 0; i < childCount; ++i)
-        {
-            childs_[i]->setState(i == pressedChild ? NodePress : NodeNormal);
+            return false;
         }
     }
-    return menuContainerPointerResult(event);
-}
-
-void Menu::onPointerInputReset()
-{
-    const int childCount = static_cast<int>(childs_.size());
-    for (int i = 0; i < childCount; ++i)
-    {
-        childs_[i]->setState(menuChildStateAfterPointerReset(i, active_child_));
-    }
+    const auto previous = active_child_;
+    navigateFocus(navigation);
+    forceActiveChild();
+    return active_child_ != previous;
 }
 
 void Menu::arrange(int x, int y, int inc_x, int inc_y)
@@ -115,34 +57,6 @@ bool Menu::onCancel()
 {
     result_ = -1;
     return completeFromInput(result_);
-}
-
-bool Menu::checkAllNormal()
-{
-    bool all_normal = true;
-    for (const auto& c : childs_)
-    {
-        if (c->getVisible() && c->getState() != NodeNormal)
-        {
-            all_normal = false;
-            break;
-        }
-    }
-    return all_normal;
-}
-
-bool Menu::checkAllMouseNotIn()
-{
-    bool all_not_in = true;
-    for (const auto& c : childs_)
-    {
-        if (c->getVisible() && c->mouseIn())
-        {
-            all_not_in = false;
-            break;
-        }
-    }
-    return all_not_in;
 }
 
 MenuText::MenuText(std::vector<std::string> items) :
@@ -245,9 +159,10 @@ void Menu::onPresentation()
 {
     result_ = -1;
     active_child_ = start_;
-    if (active_child_ < 0 || active_child_ >= childs_.size() || !childs_[active_child_]->getVisible())
+    if (active_child_ < 0 || active_child_ >= childs_.size() || !childs_[active_child_]->getVisible() || !childs_[active_child_]->enabled())
     {
-        active_child_ = findFristVisibleChild();
+        active_child_ = -1;
+        navigateFocus({ UiNavigation::Next });
     }
     forceActiveChild();
 }
@@ -255,7 +170,7 @@ void Menu::onPresentation()
 void Menu::checkActiveToResult()
 {
     result_ = -1;
-    if (active_child_ >= 0 && active_child_ < childs_.size() && getChild(active_child_)->getState() == NodePress)
+    if (active_child_ >= 0 && active_child_ < childs_.size() && getChild(active_child_)->getVisible() && getChild(active_child_)->enabled())
     {
         result_ = active_child_;
     }

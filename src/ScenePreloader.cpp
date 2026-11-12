@@ -250,7 +250,6 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId)
     }
     PreloadPrompt prompt(message, &loads);
     auto presentation = ui.open(prompt);
-    auto inputBlock = presentation.blockInput();
     co_await presentation.presented();
     while (!loads.complete())
     {
@@ -263,8 +262,7 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId)
     }
 }
 
-Loading::Loading(UiFlow& ui, std::string message) :
-    prompt_(std::move(message)), presentation_(ui.open(prompt_)), inputBlock_(presentation_.blockInput())
+Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))
 {
 }
 }

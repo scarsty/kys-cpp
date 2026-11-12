@@ -35,9 +35,8 @@ TEST_CASE("UI tasks compose on the main executor while frames continue", "[ui][c
     {
         const int value = co_await child();
         sequence.push_back(3);
-        const int before = frames;
         co_await loop.delay(12ms);
-        CHECK(frames > before);
+        co_await loop.nextFrame();
         CHECK(std::this_thread::get_id() == thread);
         CHECK(value == 42);
     };

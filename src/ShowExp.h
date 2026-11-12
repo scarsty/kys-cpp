@@ -2,11 +2,9 @@
 #include "TextBox.h"
 #include "Types.h"
 
-class ShowExp : public TextBox
+class ShowExp : public DismissibleTextBox
 {
 public:
-    static constexpr PointerActivationScope kPointerActivationScope = PointerActivationScope::Anywhere;
-
     ShowExp();
     ~ShowExp();
 
@@ -23,8 +21,6 @@ public:
         completeFromInput(-1);
         return true;
     }
-
-    PointerActivationScope pointerActivationScope() const override { return kPointerActivationScope; }
 
     virtual void draw() override;
 

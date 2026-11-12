@@ -7,14 +7,9 @@
 class UiActivationGate
 {
 public:
-    void acquire()
+    void rejectHeld()
     {
         rejected_.insert(held_.begin(), held_.end());
-    }
-
-    bool released() const
-    {
-        return rejected_.empty();
     }
 
     void reset()

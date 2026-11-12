@@ -10,7 +10,6 @@
 #include "InputBox.h"
 #include "TextureManager.h"
 #include "UiFlow.h"
-#include "UiFocus.h"
 #include <algorithm>
 #include <cassert>
 #include <format>
@@ -21,12 +20,6 @@ namespace KysChess
 namespace
 {
 using namespace ChessUiStyle;
-
-bool contains(SDL_Rect rect, SDL_FPoint point)
-{
-    return point.x >= rect.x && point.x < rect.x + rect.w
-        && point.y >= rect.y && point.y < rect.y + rect.h;
-}
 
 void image(const ChessSelectionImage& image, SDL_Rect frame)
 {
@@ -47,7 +40,7 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return {category_, query_, selected_, page_, focused_, keyboard_, detailScroll_, detailTab_};
+    return { category_, query_, selected_, page_, active_child_, detailScroll_, detailTab_ };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
@@ -58,8 +51,7 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
     if (std::ranges::contains(visible_, position.selected)) select(position.selected);
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(position.page, 0, pages - 1);
-    focused_ = position.focused;
-    keyboard_ = position.keyboard;
+    active_child_ = position.focused;
     detailScroll_ = position.detailScroll;
     detailTab_ = position.detailTab;
 }
@@ -74,7 +66,7 @@ void ChessSelectionScreen::setSelectedItem(int index)
 
 void ChessSelectionScreen::filter()
 {
-    press_.reset();
+    clicks_.reset();
     visible_.clear();
     const auto query = Font::getInstance()->T2S(query_);
     for (int i = 0; i < static_cast<int>(items_.size()); ++i)
@@ -103,11 +95,10 @@ void ChessSelectionScreen::select(int index)
 
 void ChessSelectionScreen::changePage(int step)
 {
-    press_.reset();
+    clicks_.reset();
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(page_ + step, 0, pages - 1);
-    focused_ = 0;
-    pressed_ = -1;
+    active_child_ = -1;
     ++revision_;
 }
 
@@ -117,28 +108,75 @@ void ChessSelectionScreen::expand(bool value)
     detailScroll_ = 0;
     detailTab_ = 0;
     characterInspector_ = {.expanded = value};
-    focused_ = 0;
-    pressed_ = -1;
+    active_child_ = -1;
     ++revision_;
 }
 
-void ChessSelectionScreen::control(SDL_Rect frame, UiAction activate)
+ChessSelectionScreen::Control& ChessSelectionScreen::control(SDL_Rect frame, UiAction activate, bool enabled)
 {
-    controls_.push_back({frame, std::move(activate)});
+    // 同一個版面槽位保留 widget，讓擷取跨越繪製；內容更換由 revision_ 使舊手勢失效。
+    auto* target = controlCount_ < getChildCount() ? static_cast<Control*>(getChild(controlCount_)) : addChild<Control>(*this);
+    ++controlCount_;
+    target->setFrame(frame);
+    target->setEnabled(enabled);
+    target->tooltip.clear();
+    target->itemIndex = -1;
+    onClick(*target, std::move(activate));
+    return *target;
+}
+
+ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(SDL_Rect frame, int index)
+{
+    auto& target = control(frame, [this, index](UiFlow ui) -> UiTask<void>
+        {
+            select(index);
+            return hasKeyboardFocus() || layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog ? confirmSelection(std::move(ui)) : UiTask<void>{ boost::cobalt::noop{ } };
+        });
+    target.itemIndex = index;
+    if (active_child_ < 0 && index == selected_)
+    {
+        target.focus();
+    }
+    return target;
+}
+
+Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const PointerEvent& event)
+{
+    const auto result = UiRegion::onPointerEvent(event);
+    if (result == PointerResult::Released && event.phase == PointerPhase::ButtonUp && inSideUi(event.uiPosition.x, event.uiPosition.y))
+    {
+        if (screen.doubleClickConfirms_ && itemIndex >= 0 && screen.items_[itemIndex].actionEnabled)
+        {
+            if (screen.clicks_.release(std::to_string(itemIndex), event.clicks, event.timestamp,
+                    event.source == PointerSource::Touch || GameUtil::isMobileDevice()))
+            {
+                activate([owner = &screen, index = itemIndex](UiFlow)
+                    {
+                        return owner->complete(index);
+                    });
+                return PointerResult::Handled;
+            }
+        }
+        else
+        {
+            screen.clicks_.reset();
+        }
+    }
+    return result;
 }
 
 void ChessSelectionScreen::button(SDL_Rect frame, const std::string &text, UiAction activate, bool primary,
                                   std::optional<Icon> symbol, bool selected, bool action, bool enabled)
 {
-    const ControlState state{.hovered = enabled && contains(frame, PointerInput::instance().logicalPointerUiPosition()),
-        .selected = selected, .focused = enabled && keyboard_ && focused_ == static_cast<int>(controls_.size()),
-        .disabled = !enabled, .primary = primary, .action = action};
+    auto state = control(frame, std::move(activate), enabled).interaction();
+    state.selected = selected;
+    state.primary = primary;
+    state.action = action;
     controlSurface(frame, state);
     const int inset = symbol ? 32 : 0;
     const int size = std::min(Type::body,
         (frame.w - 20 - inset) * 2 / std::max(1, Font::getTextDrawSize(text)));
     controlLabel(frame, text, size, controlText(state), symbol);
-    if (enabled) control(frame, std::move(activate));
 }
 
 void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& character, SDL_Rect frame,
@@ -161,7 +199,7 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
                    ++revision_;
                }),
                false, itemControl.icon, itemControl.selected, itemControl.action);
-        controls_.back().tooltip = itemControl.tooltip;
+        static_cast<Control*>(getChild(controlCount_ - 1))->tooltip = itemControl.tooltip;
     }
     for (const auto& draw : content.drawings) draw();
 }
@@ -318,12 +356,10 @@ void ChessSelectionScreen::inspector()
     {
         const SDL_Rect action = SDL_Rect{920, 588, 328, 52};
         panel(frame.x, action.y - 4, frame.w, action.h + 12);
-        button(action, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void>
-                                                {
-                                                    co_await complete(selected_);
-
-                                                    co_return;
-                                                }),
+        button(action, confirmationLabel(), [this](UiFlow ui)
+            {
+                return complete(selected_);
+            },
             true, std::nullopt, false, false, item.actionEnabled);
     }
 }
@@ -334,14 +370,22 @@ void ChessSelectionScreen::drawTopmostOverlay()
     {
         return;
     }
-    const int index = keyboard_ ? focused_ : hit(PointerInput::instance().logicalPointerUiPosition());
-    if (index < 0 || index >= static_cast<int>(controls_.size()) || controls_[index].tooltip.empty()) return;
-    const auto& item = controls_[index];
+    auto* target = hoverTarget(PointerInput::instance().logicalPointerUiPosition());
+    if (!target || target == this)
+    {
+        return;
+    }
+    const auto& item = *static_cast<Control*>(target);
+    if (item.tooltip.empty())
+    {
+        return;
+    }
+    const auto frame = item.bounds();
     const int width = 360, size = 18;
     const auto lines = wrapLines(item.tooltip, (width - 24) * 2 / size);
     const int height = static_cast<int>(lines.size()) * (size + 4) + 24;
-    const int x = std::clamp(item.frame.x, 12, 1268 - width);
-    const int y = std::clamp(item.frame.y - height - 8, 12, 708 - height);
+    const int x = std::clamp(frame.x, 12, 1268 - width);
+    const int y = std::clamp(frame.y - height - 8, 12, 708 - height);
     panel(x, y, width, height, {29, 26, 23, 245});
     for (int i = 0; i < static_cast<int>(lines.size()); ++i)
         label(lines[i], size, x + 12, y + 12 + i * (size + 4), ink, width - 24);
@@ -349,10 +393,15 @@ void ChessSelectionScreen::drawTopmostOverlay()
 
 void ChessSelectionScreen::layout()
 {
+    controlCount_ = 0;
     drawing_ = UIRenderer::getInstance()->compose([this]
                                                   {
                                                       compose();
                                                   });
+    while (getChildCount() > controlCount_)
+    {
+        removeChild(*getChild(getChildCount() - 1));
+    }
 }
 
 void ChessSelectionScreen::draw()
@@ -362,7 +411,6 @@ void ChessSelectionScreen::draw()
 
 void ChessSelectionScreen::compose()
 {
-    controls_.clear();
     // 與整備共用場景底圖及一層半透明表面，避免重複疊加遮罩。
     if (layout_ == ChessSelectionLayout::Dialog)
     {
@@ -386,20 +434,13 @@ void ChessSelectionScreen::compose()
             const int i = dialogPrimary_ == 0 && items_.size() == 2 ? 1 - visual : visual;
             SDL_Rect frame{272 + visual % dialogColumns * 376,
                 top + 96 + noteHeight + visual / dialogColumns * (rowHeight + 12), 360, rowHeight};
-            const ControlState state{.hovered = contains(frame, PointerInput::instance().logicalPointerUiPosition()),
-                .focused = keyboard_ && focused_ == static_cast<int>(controls_.size()),
-                .primary = dialogPrimary_ == i && dialogDestructive_ != i,
-                .destructive = dialogDestructive_ == i};
+            auto state = itemControl(frame, i).interaction();
+            state.primary = dialogPrimary_ == i && dialogDestructive_ != i;
+            state.destructive = dialogDestructive_ == i;
             controlSurface(frame, state);
             label(items_[i].title, 18, frame.x + 16,
                 frame.y + (frame.h - 18) / 2,
                 controlText(state), frame.w - 32, 2);
-            control(frame, ui::co_invoke([this, i](UiFlow ui) -> UiTask<void> {
-                        select(i);
-                        co_await complete(i);
-
-                        co_return;
-                    }));
         }
         return;
     }
@@ -442,19 +483,12 @@ void ChessSelectionScreen::compose()
             const int i = first + local;
             const auto& item = items_[i];
             SDL_Rect frame{left, top + local * rowHeight, width, rowHeight - 4};
-            const ControlState state{.hovered = contains(frame, PointerInput::instance().logicalPointerUiPosition()),
-                .selected = selected_ == i,
-                .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())};
+            auto state = itemControl(frame, i).interaction();
+            state.selected = selected_ == i;
             controlSurface(frame, state);
             const int iconSize = 24;
             image(item.image, {frame.x + 20, frame.y + (frame.h - iconSize) / 2, iconSize, iconSize});
             label(item.title, 22, frame.x + 76, frame.y + (frame.h - 22) / 2, ink, frame.w - 104, 2);
-            control(frame, ui::co_invoke([this, i](UiFlow ui) -> UiTask<void> {
-                        select(i);
-                        co_await complete(i);
-
-                        co_return;
-                    }));
         }
         const int pages = std::max(1, (static_cast<int>(items_.size()) + pageSize() - 1) / pageSize());
         if (pages > 1)
@@ -499,10 +533,11 @@ void ChessSelectionScreen::compose()
     else label(std::format("{} 項", visible_.size()), 16, 40, 106, muted, 560);
     if (searchEnabled_)
     {
-        button({760, 92, 104, 44}, query_.empty() ? "搜尋" : "搜尋中", ui::co_invoke([this](UiFlow ui) -> UiTask<void> {
-                   co_await search(ui);
-               }),
-               false, Icon::Search);
+        button({ 760, 92, 104, 44 }, query_.empty() ? "搜尋" : "搜尋中", [this](UiFlow ui)
+            {
+                return search(ui);
+            },
+            false, Icon::Search);
     }
     const int first = page_ * pageSize();
     const int count = std::min(pageSize(), static_cast<int>(visible_.size()) - first);
@@ -511,22 +546,18 @@ void ChessSelectionScreen::compose()
         const int index = visible_[first + i];
         const auto& item = items_[index];
         SDL_Rect frame{32 + i % 4 * 212, 150 + i / 4 * 138, 204, 128};
-        const bool selected = selected_ == index;
-        const bool hovered = contains(frame, PointerInput::instance().logicalPointerUiPosition());
-        controlSurface(frame, {.hovered = hovered, .selected = selected,
-            .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())});
+        auto state = itemControl(frame, index).interaction();
+        state.selected = selected_ == index;
+        controlSurface(frame, state);
         image(item.image, {frame.x + 12, frame.y + 8, 60, 64});
         const bool banned = item.character && item.character->banned;
         if (banned) bannedOutline(frame);
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
         label(item.title, 19, frame.x + 12, frame.y + 80, ink, frame.w - 24);
         label(banned ? "已封禁 · 本局永久" : item.subtitle, 14, frame.x + 12, frame.y + 106,
-            banned ? negative : shopMode_ ? gold : muted, frame.w - 24);
-        control(frame, ui::co_invoke([this, index](UiFlow ui) -> UiTask<void> {
-                    select(index);
-                    co_return;
-                }));
-        controls_.back().itemIndex = index;
+            banned ? negative : shopMode_ ? gold :
+                                            muted,
+            frame.w - 24);
     }
     if (visible_.empty()) label("沒有符合的項目", 20, 48, 190, muted, 768);
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
@@ -563,16 +594,12 @@ void ChessSelectionScreen::drawOverview()
         const int index = first + row;
         const auto& item = items_[index];
         const SDL_Rect area{28, 92 + row * 60, 252, 56};
-        controlSurface(area, {.hovered = contains(area, PointerInput::instance().logicalPointerUiPosition()),
-            .selected = selected_ == index, .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())});
+        auto state = itemControl(area, index).interaction();
+        state.selected = selected_ == index;
+        controlSurface(area, state);
         image(item.image, {area.x + 8, area.y + 8, 36, 36});
         label(item.title, 20, area.x + 54, area.y + 6, item.accent, 190);
         label(item.badge, 16, area.x + 54, area.y + 32, item.accent, 190);
-        control(area, ui::co_invoke([this, index](UiFlow ui) -> UiTask<void> {
-                    select(index);
-                    co_return;
-                }));
-        controls_.back().itemIndex = index;
     }
     const int pages = (static_cast<int>(items_.size()) + pageSize() - 1) / pageSize();
     if (page_ > 0)
@@ -630,12 +657,10 @@ void ChessSelectionScreen::drawOverview()
                    false, Icon::Left);
             characterInspector(*inspection_, {852, 80, 412, 496}, SDL_Rect{1064, 584, 188, 44});
         }
-        button({ 864, 648, 388, 44 }, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void>
-                                                               {
-                                                                   co_await complete(selected_);
-
-                                                                   co_return;
-                                                               }),
+        button({ 864, 648, 388, 44 }, confirmationLabel(), [this](UiFlow ui)
+            {
+                return complete(selected_);
+            },
             true);
     }
 }
@@ -726,13 +751,13 @@ void ChessSelectionScreen::drawOverviewBody(SDL_Rect frame, int fontSize)
                 {
                     const auto& entry = entries[n];
                     const SDL_Rect area{x + 64 + n % perLine * 90, bodyY + line.y - 3 + n / perLine * 40, 88, 38};
-                    controlSurface(area, {.hovered = contains(area, PointerInput::instance().logicalPointerUiPosition()),
-                        .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())});
+                    auto& target = control(area, [this, id = entry.id](UiFlow ui)
+                        {
+                            return showCombo(std::move(ui), selected_, id);
+                        });
+                    target.tooltip = entry.tooltip;
+                    controlSurface(area, target.interaction());
                     drawChessCharacterSynergyIcon(entry, area);
-                    control(area, ui::co_invoke([this, id = entry.id](UiFlow ui) -> UiTask<void> {
-                                co_await showCombo(ui, selected_, id);
-                            }));
-                    controls_.back().tooltip = entry.tooltip;
                 }
                 start = end;
                 continue;
@@ -741,19 +766,19 @@ void ChessSelectionScreen::drawOverviewBody(SDL_Rect frame, int fontSize)
             {
                 const SDL_Rect area{x, bodyY + line.y - 3, item.overview[i].width - 20,
                     lines[end - 1].y - line.y + lineHeight + 6};
-                controlSurface(area, {.hovered = contains(area, PointerInput::instance().logicalPointerUiPosition()),
-                    .selected = inspectedRow_ == line.sourceRow,
-                    .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())});
-                control(area,
-                        ui::co_invoke([this, index = line.sourceRow, inspect = row.inspect](UiFlow ui) -> UiTask<void> {
-                            inspection_ = inspect();
-                            characterInspector_ = {};
-                            inspectedRow_ = index;
-                            inspectionOriginScroll_ = detailScroll_;
-                            ++revision_;
+                auto state = control(area,
+                    [this, index = line.sourceRow, inspect = row.inspect](UiFlow) -> UiTask<void>
+                    {
+                        inspection_ = inspect();
+                        characterInspector_ = { };
+                        inspectedRow_ = index;
+                        inspectionOriginScroll_ = detailScroll_;
+                        ++revision_;
 
-                            co_return;
-                        }));
+                        return boost::cobalt::noop{ };
+                    }).interaction();
+                state.selected = inspectedRow_ == line.sourceRow;
+                controlSurface(area, state);
                 label("›", fontSize, area.x + area.w - 20, area.y + 3, context, 20);
             }
             for (int index = start; index < end; ++index)
@@ -809,15 +834,11 @@ void ChessSelectionScreen::drawTalent()
     {
         const auto& item = items_[index];
         const SDL_Rect frame{28, 96 + index * 104, 264, 96};
-        controlSurface(frame, {.hovered = contains(frame, PointerInput::instance().logicalPointerUiPosition()),
-            .selected = selected_ == index, .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())});
+        auto state = itemControl(frame, index).interaction();
+        state.selected = selected_ == index;
+        controlSurface(frame, state);
         image(item.image, {frame.x + 12, frame.y + 12, 72, 72});
         label(item.title, 28, frame.x + 104, frame.y + 30, selected_ == index ? gold : ink, 148);
-        control(frame, ui::co_invoke([this, index](UiFlow ui) -> UiTask<void> {
-                    select(index);
-                    co_return;
-                }));
-        controls_.back().itemIndex = index;
     }
 
     const auto& item = items_[selected_];
@@ -834,12 +855,10 @@ void ChessSelectionScreen::drawTalent()
 
     panel(16, 648, 1248, 64);
     label("上下切換天賦 · 確認開始棋局 · 返回選擇難度", 18, 112, 674, muted, 740);
-    button({ 936, 652, 312, 52 }, confirmationLabel(), ui::co_invoke([this](UiFlow ui) -> UiTask<void>
-                                                           {
-                                                               co_await complete(selected_);
-
-                                                               co_return;
-                                                           }),
+    button({ 936, 652, 312, 52 }, confirmationLabel(), [this](UiFlow ui)
+        {
+            return complete(selected_);
+        },
         true);
 }
 
@@ -850,19 +869,15 @@ void ChessSelectionScreen::drawChoice()
     {
         const auto& item = items_[index];
         const SDL_Rect frame{32 + index * 284, 108, 272, 488};
-        controlSurface(frame, {.hovered = contains(frame, PointerInput::instance().logicalPointerUiPosition()),
-            .selected = selected_ == index, .focused = keyboard_ && focused_ == static_cast<int>(controls_.size())});
+        auto state = itemControl(frame, index).interaction();
+        state.selected = selected_ == index;
+        controlSurface(frame, state);
         const int art = 128;
         image(item.image, {frame.x + 16, frame.y + 12, art, art});
         label(item.title, 24, frame.x + 20,
             frame.y + 168, item.accent, 232);
         label(item.subtitle, 18, frame.x + 16, frame.y + 218, muted, frame.w - 32, 2);
         label(item.summary, 20, frame.x + 16, frame.y + 282, ink, frame.w - 32, 6, 6);
-        control(frame, ui::co_invoke([this, index](UiFlow ui) -> UiTask<void> {
-                    select(index);
-                    co_return;
-                }));
-        controls_.back().itemIndex = index;
     }
     inspector();
 }
@@ -873,17 +888,11 @@ std::string ChessSelectionScreen::confirmationLabel() const
     return layout_ == ChessSelectionLayout::Talent ? actionLabel_ + " · " + items_[selected_].title : actionLabel_;
 }
 
-int ChessSelectionScreen::hit(SDL_FPoint point) const
-{
-    for (int i = static_cast<int>(controls_.size()) - 1; i >= 0; --i)
-        if (contains(controls_[i].frame, point)) return i;
-    return -1;
-}
-
 Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& event)
 {
     if (event.phase == PointerPhase::Wheel)
     {
+        ++revision_;
         if (inspection_ && event.uiPosition.x >= (browseOnly_ ? 592 : 852))
         {
             if (characterInspector_.expanded) characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
@@ -901,43 +910,7 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
         else detailScroll_ = std::clamp(detailScroll_ + (event.wheel.y > 0 ? -1 : 1), 0, detailScrollMax_);
         return PointerResult::Handled;
     }
-    const int index = hit(event.uiPosition);
-    const int item = index >= 0 ? controls_[index].itemIndex : -1;
-    UiPressTarget target;
-    if (index >= 0)
-        target.key = item >= 0 ? "item:" + std::to_string(item) : "control:" + std::to_string(index);
-    if (doubleClickConfirms_ && item >= 0 && items_[item].actionEnabled)
-        target.shortcutIdentity = std::to_string(item);
-    const auto press = press_.process(event, target, Engine::getTicks(), GameUtil::isMobileDevice());
-    if (press_.pressed().empty())
-        pressed_ = -1;
-    switch (press.action)
-    {
-    case UiPressResult::Pressed:
-        keyboard_ = false;
-        pressed_ = index;
-        return PointerResult::Captured;
-    case UiPressResult::Shortcut:
-        focused_ = index;
-        pressed_ = -1;
-        Widget::activate(ui::co_invoke([this, item](UiFlow) -> UiTask<void> {
-            select(item);
-            co_await complete(item);
-            co_return;
-        }));
-        break;
-    case UiPressResult::Click:
-        focused_ = index;
-        pressed_ = -1;
-        Widget::activate(controls_[index].activate);
-        break;
-    case UiPressResult::Canceled:
-        onPointerInputReset();
-        break;
-    default:
-        break;
-    }
-    return PointerResult::Handled;
+    return PointerResult::Ignored;
 }
 
 bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
@@ -946,9 +919,7 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
         return true;
     if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
     {
-        keyboard_ = true;
-        focused_ = nextUiFocus(focused_, int(controls_.size()), navigation.step());
-        return true;
+        return navigateFocus(navigation);
     }
     const bool paging = navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown;
     if (expanded_ || !items_[selected_].effectRows.empty()
@@ -974,17 +945,16 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     {
         if (layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog)
         {
-            keyboard_ = true;
-            focused_ = nextUiFocus(focused_, int(controls_.size()), navigation.step());
+            navigateFocus({ navigation.step() < 0 ? UiNavigation::Previous : UiNavigation::Next });
         }
         else
         {
-            keyboard_ = false;
             const auto position = std::ranges::find(visible_, selected_) - visible_.begin();
             const int next =
                 std::clamp(int(position) + navigation.dx() + navigation.dy() * columns(), 0, int(visible_.size()) - 1);
             select(visible_[next]);
             page_ = next / pageSize();
+            active_child_ = -1;
             ++revision_;
         }
         return true;
@@ -999,12 +969,7 @@ bool ChessSelectionScreen::onConfirm()
 
 UiTask<void> ChessSelectionScreen::confirmSelection(UiFlow ui)
 {
-    if (keyboard_ && focused_ < static_cast<int>(controls_.size()))
-    {
-        const auto activate = controls_[focused_].activate;
-        co_await activate(ui);
-    }
-    else if (expanded_ || inspection_.has_value() || layout_ == ChessSelectionLayout::Tabbed)
+    if (expanded_ || inspection_.has_value() || layout_ == ChessSelectionLayout::Tabbed)
     {
         co_return;
     }
@@ -1092,11 +1057,11 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
 
         bool onConfirm() override
         {
-            if (confirm_->getState() == NodePress)
+            if (focusedChild() == confirm_)
             {
                 completeFromInput(0);
             }
-            else if (cancel_->getState() == NodePress)
+            else if (focusedChild() == cancel_)
             {
                 completeFromInput(-1);
             }

@@ -129,7 +129,7 @@ private:
 class UiActionScope
 {
 public:
-    UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view);
+    UiActionScope(UiFlow flow, Widget& view);
     ~UiActionScope();
     UiTask<void> runActions();
     UiTask<void> runHover();
@@ -143,7 +143,6 @@ public:
 
 private:
     UiFlow flow_;
-    UiPresentationState& state_;
     Widget& view_;
     UiInput<UiAction> input_;
     UiHoverAction hovered_;
@@ -157,7 +156,7 @@ UiTask<typename View::Decision> UiFlow::run(View& view, UiTask<void> work)
     using Result = typename View::Decision;
     boost::cobalt::channel<Result> result(0, executor());
     auto presentation = open(view);
-    UiActionScope scope(*this, presentation.state_, view);
+    UiActionScope scope(*this, view);
     auto& destination = static_cast<UiScreen<Result>&>(view).result_;
     assert(!destination);
     destination = &result;

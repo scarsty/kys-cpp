@@ -18,7 +18,7 @@ RandomRole::~RandomRole()
 
 bool RandomRole::onConfirm()
 {
-    if (button_ok_->getState() == NodePress)
+    if (focusedChild() == button_ok_)
     {
         result_ = 0;
         completeFromInput(result_);

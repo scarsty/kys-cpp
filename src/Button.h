@@ -71,7 +71,6 @@ public:
 
     //void InitMumber();
     bool onEvent(EngineEvent& e) override;
-    PointerResult onPointerEvent(const PointerEvent& event) override;
     void draw() override;
 
     int getTexutreID() { return texture_normal_id_; }
