@@ -121,10 +121,18 @@ TEST_CASE("Portrait gestures preserve target identity and consume long press rel
     CHECK(gesture.process(event, replacement, 10).action == UiPressResult::None);
     event.phase = PointerPhase::ButtonDown;
     gesture.process(event, first, 100);
+    CHECK(gesture.canPreview());
     CHECK(gesture.previewVisible(451));
     event.phase = PointerPhase::ButtonUp;
     CHECK(gesture.process(event, first, 451).action == UiPressResult::PreviewReleased);
     CHECK(gesture.pressed().empty());
+    CHECK_FALSE(gesture.canPreview());
+    event.phase = PointerPhase::ButtonDown;
+    gesture.process(event, first, 500);
+    event.phase = PointerPhase::Motion;
+    gesture.process(event, replacement, 510);
+    gesture.process(event, first, 520);
+    CHECK_FALSE(gesture.canPreview());
 }
 
 TEST_CASE("Log scrollbars drag both axes and clamp at the ends", "[ui][scrollbar]")
@@ -421,7 +429,7 @@ TEST_CASE("Typed output delivery is posted and busy presentations discard additi
     CHECK(view.decisions().publish(99) == UiPublishResult::Ignored);
 }
 
-TEST_CASE("Shutdown wins a queued decision and unwinds its presentation", "[ui][coroutine][session]")
+TEST_CASE("A queued decision can finish while shutdown joins the application", "[ui][coroutine][session]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
@@ -439,7 +447,7 @@ TEST_CASE("Shutdown wins a queued decision and unwinds its presentation", "[ui][
         resumed = true;
     };
     session.run(flow(), waitForShutdown(ui));
-    CHECK_FALSE(resumed);
+    CHECK(resumed);
     CHECK(session.inputOwner() == nullptr);
     CHECK(view.decisions().publish(7) == UiPublishResult::Ignored);
 }
@@ -546,10 +554,9 @@ TEST_CASE("Session joins both workflows before returning or propagating failure"
         finish = Finish::SystemFailure;
         expectedError = "system failed";
     }
-    SECTION("System workflow returns unexpectedly")
+    SECTION("System workflow completes")
     {
         finish = Finish::SystemReturn;
-        expectedError = "System service exited";
     }
     SECTION("Platform frame fails")
     {
@@ -824,19 +831,14 @@ TEST_CASE("Shutdown cancels and joins a suspended update before detaching", "[ui
         [&](UiFlow flow) -> UiTask<void>
         {
             started = true;
-            try
-            {
-                for (;;)
-                    co_await flow.nextFrame();
-            }
-            catch (const asio::system_error& error)
-            {
-                CHECK(error.code() == asio::error::operation_aborted);
-            }
-            co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
-            co_await flow.delay(1ms);
-            CHECK(ui.ownsInput(screen));
-            cleaned = true;
+            UiScopeExit cleanup(
+                [&]
+                {
+                    CHECK(ui.ownsInput(screen));
+                    cleaned = true;
+                });
+            for (;;)
+                co_await flow.nextFrame();
         }));
     memory.onPresent = [&]
     {
@@ -845,7 +847,7 @@ TEST_CASE("Shutdown cancels and joins a suspended update before detaching", "[ui
     };
     auto application = [&]() -> UiTask<void>
     {
-        CHECK_THROWS_AS(co_await ui.run(screen), asio::system_error);
+        CHECK_THROWS_AS(co_await ui.run(screen), boost::system::system_error);
         CHECK(cleaned);
         CHECK_FALSE(ui.ownsInput(screen));
     };
@@ -1103,7 +1105,7 @@ TEST_CASE("Screen actions can destroy their originating control and then suspend
     session.run(application(), waitForShutdown(ui));
 }
 
-TEST_CASE("Output waits disconnect before delivery and preserve cancellation", "[ui][coroutine][cancellation]")
+TEST_CASE("Output waits disconnect before delivery and keep their completion result", "[ui][coroutine][cancellation]")
 {
     enum class Finish
     {
@@ -1120,18 +1122,16 @@ TEST_CASE("Output waits disconnect before delivery and preserve cancellation", "
     {
         finish = Finish::CancelWaiting;
     }
-    SECTION("Cancellation wins over a queued value")
+    SECTION("A queued value stays successful when cancellation arrives")
     {
         finish = Finish::CancelQueued;
     }
 
-    asio::io_context context;
-    asio::cancellation_signal cancellation;
+    boost::asio::io_context context;
     UiOutput<int> output;
     int result{ };
     bool destroyed{ };
     bool rebound{ };
-    std::exception_ptr failure;
     auto wait = [&]() -> UiTask<void>
     {
         UiScopeExit cleanup(
@@ -1141,12 +1141,11 @@ TEST_CASE("Output waits disconnect before delivery and preserve cancellation", "
             });
         result = co_await uiAwaitOutput(output);
     };
-    asio::co_spawn(context, wait(),
-                   asio::bind_cancellation_slot(cancellation.slot(),
-                                                [&](std::exception_ptr error)
-                                                {
-                                                    failure = error;
-                                                }));
+    auto start = [&](boost::asio::executor_arg_t, boost::asio::any_io_executor) -> boost::cobalt::promise<void>
+    {
+        co_await wait();
+    };
+    auto running = start(boost::asio::executor_arg, context.get_executor());
     context.poll();
     REQUIRE(output.binding().accept);
     if (finish != Finish::CancelWaiting)
@@ -1158,7 +1157,7 @@ TEST_CASE("Output waits disconnect before delivery and preserve cancellation", "
     }
     if (finish != Finish::Value)
     {
-        cancellation.emit(asio::cancellation_type::all);
+        running.cancel();
         CHECK_FALSE(output.binding().accept);
     }
     else
@@ -1171,25 +1170,26 @@ TEST_CASE("Output waits disconnect before delivery and preserve cancellation", "
     }
     context.restart();
     context.run();
+    CHECK(running.ready());
     CHECK(destroyed);
-    if (finish == Finish::Value)
+    if (finish != Finish::CancelWaiting)
     {
-        CHECK_FALSE(failure);
+        CHECK_NOTHROW(running.get());
         CHECK(result == 17);
-        CHECK(output.publish(19) == UiPublishResult::Accepted);
-        CHECK(rebound);
+        if (finish == Finish::Value)
+        {
+            CHECK(output.publish(19) == UiPublishResult::Accepted);
+            CHECK(rebound);
+        }
+        else
+        {
+            CHECK_FALSE(output.binding().accept);
+        }
     }
     else
     {
         CHECK_FALSE(output.binding().accept);
-        REQUIRE(failure);
-        try
-        {
-            std::rethrow_exception(failure);
-        } catch (const asio::system_error& error)
-        {
-            CHECK(error.code() == asio::error::operation_aborted);
-        }
+        CHECK_THROWS_AS(running.get(), boost::system::system_error);
         CHECK(result == 0);
     }
 }
@@ -1264,146 +1264,79 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
     session.run(application(), waitForShutdown(ui));
 }
 
-TEST_CASE("Hover changes during asynchronous cleanup restart only the latest target", "[ui][coroutine][actions]")
+TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "[ui][coroutine][actions]")
 {
-    int target{ };
-    SECTION("Returning to the original target restarts its preview")
-    {
-        target = 1;
-    }
-    SECTION("Moving onward skips the intermediate target")
-    {
-        target = 3;
-    }
     TestPointer pointer;
     pointer.move(20, 20);
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
-    TestView root(memory, "hover cleanup");
-    std::vector<int> entered;
-    bool cleaning{ }, cleaned{ };
-    int stage{ };
-    for (int id = 1; id <= 3; ++id)
+    TestView root(memory, "delayed hover");
+    int waiting{ }, shown{ }, released{ }, stage{ };
+    const auto addTarget = [&](int id, SDL_Rect frame)
     {
-        auto* control = root.addChild<Widget>();
-        control->setPosition((id - 1) * 60, 0);
-        control->setSize(50, 50);
-        root.onHover(*control,
-                     ui::co_invoke(
-                         [&, id](UiFlow flow) -> UiTask<void>
-                         {
-                             entered.push_back(id);
-                             if (entered.size() == 2)
-                             {
-                                 CHECK(cleaned);
-                                 root.decisions().publish(9);
-                                 co_return;
-                             }
-                             try
-                             {
-                                 for (;;)
-                                 {
-                                     co_await flow.nextFrame();
-                                 }
-                             } catch (const asio::system_error& error)
-                             {
-                                 CHECK(error.code() == asio::error::operation_aborted);
-                             }
-                             co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
-                             cleaning = true;
-                             co_await flow.nextFrame();
-                             co_await flow.nextFrame();
-                             CHECK(flow.ownsInput(root));
-                             cleaned = true;
-                         }));
-    }
-    memory.onPresent = [&]
-    {
-        if (!entered.empty() && stage == 0)
-        {
-            pointer.move(80, 20);
-            ++stage;
-        }
-        else if (cleaning && stage == 1)
-        {
-            pointer.move(float((target - 1) * 60 + 20), 20);
-            ++stage;
-        }
-    };
-    auto application = [&]() -> UiTask<void>
-    {
-        CHECK(co_await ui.run(root) == 9);
-        CHECK(entered == std::vector<int>({ 1, target }));
-        CHECK(stage == 2);
-    };
-    session.run(application(), waitForShutdown(ui));
-}
-
-TEST_CASE("A screen decision does not hide an asynchronous cleanup failure", "[ui][coroutine][actions]")
-{
-    bool hover{ };
-    SECTION("An action fails during cleanup")
-    {
-        hover = false;
-    }
-    SECTION("A hover preview fails during cleanup")
-    {
-        hover = true;
-    }
-    TestPointer pointer;
-    pointer.move(20, 20);
-    MemoryUi memory;
-    UiSession session(memory.driver(), 1ms);
-    UiFlow ui(session);
-    TestView view(memory, "failed cleanup");
-    view.setSize(50, 50);
-    bool started{ }, cleaned{ };
-    auto action = ui::co_invoke(
-        [&](UiFlow flow) -> UiTask<void>
-        {
-            started = true;
-            try
-            {
-                for (;;)
+        auto* target = root.addChild<UiRegion>();
+        target->setFrame(frame);
+        root.onHover(*target,
+            ui::co_invoke(
+                [&, id](UiFlow flow) -> UiTask<void>
                 {
-                    co_await flow.nextFrame();
-                }
-            } catch (const asio::system_error& error)
-            {
-                CHECK(error.code() == asio::error::operation_aborted);
-            }
-            co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
-            co_await flow.delay(1ms);
-            CHECK(flow.ownsInput(view));
-            cleaned = true;
-            throw std::runtime_error("cleanup failed");
-        });
-    if (hover)
+                    UiScopeExit clear(
+                        [&]
+                        {
+                            CHECK(flow.ownsInput(root));
+                            ++released;
+                        });
+                    waiting = id;
+                    co_await flow.delay(id == 1 ? 1h : 1ms);
+                    shown = id;
+                    if (id == 3)
+                    {
+                        root.decisions().publish(id);
+                    }
+                    for (;;)
+                    {
+                        co_await flow.nextFrame();
+                    }
+                }));
+    };
+    addTarget(1, { 0, 0, 50, 50 });
+    addTarget(2, { 60, 0, 50, 50 });
+    memory.onInput = [&](Widget&)
     {
-        view.onHover(view, action);
-    }
-    else
-    {
-        view.onOpen(action);
-    }
-    memory.onPresent = [&]
-    {
-        if (started)
+        if (stage == 0 && waiting == 1)
         {
-            view.decisions().publish(1);
+            root.forceActiveChild(1);
+            EngineEvent key{ };
+            key.type = EVENT_KEY_DOWN;
+            key.key.key = SDLK_RIGHT;
+            root.dispatchInput(key);
+            ++stage;
+        }
+        else if (stage == 1 && shown == 2)
+        {
+            CHECK(released == 1);
+            CHECK(root.activate(ui::co_invoke(
+                [&](UiFlow) -> UiTask<void>
+                {
+                    root.clearChilds();
+                    addTarget(3, { 60, 0, 50, 50 });
+                    root.forceActiveChild(0);
+                    co_return;
+                })));
+            ++stage;
         }
     };
     auto application = [&]() -> UiTask<void>
     {
-        CHECK_THROWS_WITH(co_await ui.run(view), "cleanup failed");
-        CHECK(cleaned);
-        CHECK_FALSE(ui.ownsInput(view));
+        CHECK(co_await ui.run(root) == 3);
+        CHECK(shown == 3);
+        CHECK(released == 3);
     };
     session.run(application(), waitForShutdown(ui));
 }
 
-TEST_CASE("Shutdown waits for asynchronous action cleanup before detach", "[ui][coroutine][actions]")
+TEST_CASE("Shutdown unwinds an action before detaching its screen", "[ui][coroutine][actions]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
@@ -1414,19 +1347,14 @@ TEST_CASE("Shutdown waits for asynchronous action cleanup before detach", "[ui][
         [&](UiFlow flow) -> UiTask<void>
         {
             started = true;
-            try
-            {
-                for (;;)
-                    co_await flow.nextFrame();
-            }
-            catch (const asio::system_error& error)
-            {
-                CHECK(error.code() == asio::error::operation_aborted);
-            }
-            co_await asio::this_coro::reset_cancellation_state(asio::disable_cancellation());
-            co_await flow.delay(1ms);
-            CHECK(ui.ownsInput(view));
-            cleaned = true;
+            UiScopeExit cleanup(
+                [&]
+                {
+                    CHECK(ui.ownsInput(view));
+                    cleaned = true;
+                });
+            for (;;)
+                co_await flow.nextFrame();
         }));
     memory.onPresent = [&]
     {
@@ -1439,10 +1367,9 @@ TEST_CASE("Shutdown waits for asynchronous action cleanup before detach", "[ui][
         {
             co_await ui.run(view);
             FAIL("Shutdown should cancel run");
-        }
-        catch (const asio::system_error& error)
+        } catch (const boost::system::system_error& error)
         {
-            CHECK(error.code() == asio::error::operation_aborted);
+            CHECK(error.code() == boost::asio::error::operation_aborted);
         }
         CHECK(cleaned);
         CHECK_FALSE(ui.ownsInput(view));

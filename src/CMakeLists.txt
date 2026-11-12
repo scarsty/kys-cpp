@@ -67,9 +67,9 @@ target_link_libraries(kys_chess_core PUBLIC
 kys_enable_deterministic_floating_point(kys_chess_core)
 
 if(NOT EMSCRIPTEN)
-    find_package(asio CONFIG REQUIRED)
+    find_package(Boost REQUIRED COMPONENTS asio)
     find_package(Threads REQUIRED)
-    target_link_libraries(kys_chess_core PUBLIC asio::asio Threads::Threads)
+    target_link_libraries(kys_chess_core PUBLIC Boost::asio Threads::Threads)
 endif()
 
 set(KYS_EFFECT_SCHEMA_OUTPUTS)
@@ -117,6 +117,7 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT ANDROID AND NOT EMSCRIPTEN)
 endif()
 
 if(KYS_BUILD_GRAPHICAL_COMPONENTS)
+    find_package(Boost REQUIRED COMPONENTS cobalt)
     kys_collect_support_sources(KYS_GAME_SUPPORT_SOURCES "${KYS_ROOT}")
     kys_collect_top_level_sources(KYS_GAME_LIB_SOURCES "${KYS_ROOT}")
     kys_collect_chess_core_sources(KYS_CHESS_CORE_SOURCES "${KYS_ROOT}")
@@ -133,6 +134,7 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
     target_include_directories(kys_game_lib PUBLIC ${KYS_COMMON_INCLUDES})
     target_compile_definitions(kys_game_lib PUBLIC ${KYS_COMMON_DEFINITIONS})
     target_link_libraries(kys_game_lib PUBLIC
+        Boost::cobalt
         kys_battle_core
         kys_chess_core
         SDL3::SDL3

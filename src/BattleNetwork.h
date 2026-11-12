@@ -1,7 +1,7 @@
 #pragma once
 #include "UiFlow.h"
 #ifdef WITH_NETWORK
-#include <asio.hpp>
+#include <boost/asio.hpp>
 #endif
 #include "BattleMenu.h"
 #include "GameUtil.h"
@@ -56,20 +56,20 @@ public:
 #else
     [[nodiscard]] UiTask<void> sendMyAction(SerializableBattleAction)
     {
-        throw asio::system_error(asio::error::operation_not_supported);
+        throw boost::system::system_error(boost::asio::error::operation_not_supported);
         co_return;
     }
 
     [[nodiscard]] UiTask<SerializableBattleAction> getOpponentAction()
     {
-        throw asio::system_error(asio::error::operation_not_supported);
+        throw boost::system::system_error(boost::asio::error::operation_not_supported);
         co_return SerializableBattleAction{ };
     }
 #endif
 
 protected:
 #ifdef WITH_NETWORK
-    BattleNetwork(asio::any_io_executor executor, const std::string& id, const std::string& port, bool host) : resolver_(executor), socket_(executor), strID_(id), port_(port), is_host_(host)
+    BattleNetwork(boost::asio::any_io_executor executor, const std::string& id, const std::string& port, bool host) : resolver_(executor), socket_(executor), strID_(id), port_(port), is_host_(host)
     {
     }
 
@@ -80,8 +80,8 @@ protected:
     UiTask<void> receiveRoles();
     UiTask<void> validate();
 
-    asio::ip::tcp::resolver resolver_;
-    asio::ip::tcp::socket socket_;
+    boost::asio::ip::tcp::resolver resolver_;
+    boost::asio::ip::tcp::socket socket_;
     std::string strID_;
     std::string port_;
     std::vector<std::array<unsigned char, VALSIZE>> validations_;
@@ -96,7 +96,7 @@ protected:
 class BattleHost : public BattleNetwork
 {
 public:
-    BattleHost(asio::any_io_executor executor, const std::string& id, const std::string& port) : BattleNetwork(executor, id, port, true)
+    BattleHost(boost::asio::any_io_executor executor, const std::string& id, const std::string& port) : BattleNetwork(executor, id, port, true)
     {
     }
 
@@ -111,7 +111,7 @@ class BattleClient : public BattleNetwork
 public:
     static constexpr int GO = 42;
 
-    BattleClient(asio::any_io_executor executor, const std::string& id, const std::string& port) : BattleNetwork(executor, id, port, false)
+    BattleClient(boost::asio::any_io_executor executor, const std::string& id, const std::string& port) : BattleNetwork(executor, id, port, false)
     {
     }
 

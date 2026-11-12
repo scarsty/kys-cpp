@@ -1,4 +1,3 @@
-﻿#include "UiFlow.h"
 #include "BattleScene.h"
 #include "Audio.h"
 #include "BattleNetwork.h"    //必须在Audio之前
@@ -15,6 +14,7 @@
 #include "ShowExp.h"
 #include "ShowRoleDifference.h"
 #include "TeamMenu.h"
+#include "UiFlow.h"
 #include "Weather.h"
 #include "strfunc.h"
 #include <algorithm>
@@ -2105,9 +2105,9 @@ UiTask<void> BattleScene::receiveAction(UiFlow& ui, Role* r)
     try
     {
         action = co_await network_->getOpponentAction();
-    } catch (const asio::system_error& error)
+    } catch (const boost::system::system_error& error)
     {
-        if (error.code() == asio::error::operation_aborted)
+        if (error.code() == boost::asio::error::operation_aborted)
         {
             throw;
         }

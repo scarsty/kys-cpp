@@ -2,7 +2,6 @@
 
 #include "UiActions.h"
 #include "UiSession.h"
-#include <asio/cancellation_signal.hpp>
 
 // 流程持有工作階段及取消範圍；視覺父子關係不決定流程的生命週期。
 class UiFlow
@@ -13,14 +12,10 @@ public:
         MainScene& world;
         SubScene* location{ };
     };
-    enum class GameExit
-    {
-        Completed,
-        ReturnToTitle
-    };
 
     explicit UiFlow(UiSession& session, UiPriority priority = UiPriority::Content) :
-        session_(session), priority_(priority)
+        session_(session),
+        priority_(priority)
     {
     }
 
@@ -57,7 +52,7 @@ public:
         return UiFlow(session_, game);
     }
 
-    UiTask<GameExit> runGame(UiTask<int> workflow);
+    UiTask<void> runGame(UiTask<int> workflow);
     void returnToTitle();
 
     void requestShutdown()
@@ -81,7 +76,7 @@ public:
         return *game_;
     }
 
-    asio::any_io_executor executor()
+    boost::asio::any_io_executor executor()
     {
         return session_.loop_.executor();
     }
@@ -89,7 +84,9 @@ public:
     class LocationScope
     {
     public:
-        LocationScope(UiFlow& ui, SubScene& location) : game_(ui.game()), previous_(game_.location)
+        LocationScope(UiFlow& ui, SubScene& location) :
+            game_(ui.game()),
+            previous_(game_.location)
         {
             game_.location = &location;
         }
@@ -110,7 +107,9 @@ private:
     friend class UiActionScope;
 
     UiFlow(UiSession& session, GameContext& game) :
-        session_(session), game_(&game), navigation_(std::make_shared<UiSession::NavigationScope>())
+        session_(session),
+        game_(&game),
+        navigation_(std::make_shared<UiSession::NavigationScope>())
     {
     }
 
@@ -137,7 +136,6 @@ public:
     }
 
     void requestClose();
-    bool acceptsResult() const;
 
 private:
     enum class Kind
@@ -168,7 +166,6 @@ private:
     UiTask<void> runActions();
     UiTask<void> runHover();
     UiTask<void> waitForHoverChange(std::uint64_t revision);
-    UiTask<void> waitForClose();
 };
 
 template <class View> UiTask<typename View::Decision> UiFlow::run(View& view)
@@ -181,7 +178,7 @@ template <class View> UiTask<typename View::Decision> UiFlow::run(View& view)
     std::optional<Result> result;
     binding.accept = [&scope, &result](Result value)
     {
-        if (result || !scope.acceptsResult())
+        if (result)
         {
             return false;
         }

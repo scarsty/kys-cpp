@@ -1,0 +1,8 @@
+<Project>
+  <Target Name="CopyCobaltRuntime" AfterTargets="Build" Condition="'$(TargetName)' == 'kys' Or '$(TargetName)' == 'kys_tests'">
+    <ItemGroup>
+      <CobaltRuntime Include="$(_ZVcpkgCurrentInstalledDir)$(_ZVcpkgConfigSubdir)bin\boost_cobalt*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CobaltRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

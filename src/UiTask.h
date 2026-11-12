@@ -1,10 +1,10 @@
 #pragma once
 
-#include <asio/awaitable.hpp>
+#include <boost/cobalt/task.hpp>
 #include <utility>
 
 template <class T = void>
-using UiTask = asio::awaitable<T>;
+using UiTask = boost::cobalt::task<T>;
 
 template <class Cleanup>
 class UiScopeExit

@@ -1,6 +1,6 @@
 #ifndef __EMSCRIPTEN__
-#include <asio/post.hpp>
-#include <asio/thread_pool.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
 #endif
 
 #include "BattleSetupFactory.h"
@@ -1287,7 +1287,7 @@ int main(int argc, char** argv)
             std::mutex progressMutex;
             std::size_t verified{};
 #ifndef __EMSCRIPTEN__
-            asio::thread_pool pool(std::min(
+            boost::asio::thread_pool pool(std::min(
                 static_cast<std::size_t>(options.workerCount), savePaths.size()));
 #endif
             std::vector<std::future<std::string>> verifications;
@@ -1311,7 +1311,7 @@ int main(int argc, char** argv)
 #ifndef __EMSCRIPTEN__
                 std::packaged_task<std::string()> task(std::move(verify));
                 verifications.push_back(task.get_future());
-                asio::post(pool, std::move(task));
+                boost::asio::post(pool, std::move(task));
 #else
                 verifications.push_back(std::async(std::launch::deferred, std::move(verify)));
 #endif

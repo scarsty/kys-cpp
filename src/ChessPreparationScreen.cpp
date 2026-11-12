@@ -99,7 +99,6 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
                }));
     // 保留擂鼓山及天氣的繪製與 backRun；此節點獨佔輸入。
     full_window_ = 0;
-    onHover(*this, [this](UiFlow ui) { return trackPreview(std::move(ui)); });
 }
 
 void ChessPreparationScreen::panel(PanelFrame frame)
@@ -144,57 +143,81 @@ void ChessPreparationScreen::synergyIcon(int iconId, PanelFrame frame, Color col
     });
 }
 
-int ChessPreparationScreen::iconButton(std::string key, PanelFrame frame, Icon symbol, std::string label,
-                                       UiAction action, std::string tooltip, bool enabled, bool selected, Color color,
-                                       Treatment treatment)
+ChessPreparationScreen::Control& ChessPreparationScreen::iconButton(std::string key, PanelFrame frame, Icon symbol,
+                                                                    std::string label, UiAction action,
+                                                                    std::string tooltip, bool enabled, bool selected,
+                                                                    Color color, Treatment treatment)
 {
-    const int index = button(std::move(key), frame, {}, std::move(action), std::move(tooltip), enabled, selected, treatment);
-    enabled = controls_[index].enabled;
-    drawings_.push_back([frame, symbol, label = std::move(label), enabled, color] {
-        // 擴大圖示使用按鈕內部空間，保留原有控制項邊界。
-        const int iconSize = std::min({36, frame.h - 8,
-            label.empty() ? frame.w : std::max(24, frame.w - 24 - Font::getTextDrawSize(label) * 8)});
-        const int size = label.empty() ? 20 : std::min(20, (frame.w - iconSize - 24) * 2 / Font::getTextDrawSize(label));
-        controlLabel({frame.x, frame.y, frame.w, frame.h}, label, size,
-            enabled ? color : muted, symbol, enabled ? color : muted, iconSize);
-    });
-    return index;
+    auto& control =
+        button(std::move(key), frame, {}, std::move(action), std::move(tooltip), enabled, selected, treatment);
+    drawings_.push_back(
+        [&control, symbol, label = std::move(label), color]
+        {
+            const auto frame = control.frame();
+            const bool enabled = control.enabled();
+            // 擴大圖示使用按鈕內部空間，保留原有控制項邊界。
+            const int iconSize =
+                std::min({36, frame.h - 8,
+                          label.empty() ? frame.w : std::max(24, frame.w - 24 - Font::getTextDrawSize(label) * 8)});
+            const int size =
+                label.empty() ? 20 : std::min(20, (frame.w - iconSize - 24) * 2 / Font::getTextDrawSize(label));
+            controlLabel({frame.x, frame.y, frame.w, frame.h}, label, size, enabled ? color : muted, symbol,
+                         enabled ? color : muted, iconSize);
+        });
+    return control;
 }
 
-int ChessPreparationScreen::button(std::string key, PanelFrame frame, std::string label, UiAction action,
-                                   std::string tooltip, bool enabled, bool selected, Treatment treatment, Color color,
-                                   bool touchConfirmation, UiAction preview)
+ChessPreparationScreen::Control& ChessPreparationScreen::button(std::string key, PanelFrame frame, std::string label,
+                                                                UiAction action, std::string tooltip, bool enabled,
+                                                                bool selected, Treatment treatment, Color color,
+                                                                bool touchConfirmation, UiAction preview)
 {
     if (replacementIncomingId_ >= 0 && !key.starts_with("replace-") && key != "text-prev" && key != "text-next") enabled = false;
-    const int index = static_cast<int>(controls_.size());
-    controls_.push_back({std::move(key), frame, std::move(tooltip), std::move(action), enabled, touchConfirmation, std::move(preview), {}});
-    drawings_.push_back([=, this] {
-        const auto& control = controls_[index];
-        const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-        const bool hovered = !touchInput_ && contains(frame, pointer);
-        const bool focused = keyboardFocus_ && focusKey_ == control.key;
-        const bool armed = confirmation_.armedKey == control.key;
-        const bool confirming = armed && !control.confirmationLabel.empty();
-        const auto& caption = confirming ? control.confirmationLabel : label;
-        const bool highlighted = enabled && (hovered || armed || pressedKey_ == control.key);
-        if (treatment != Treatment::Quiet || highlighted || selected || focused)
-            controlSurface({frame.x, frame.y, frame.w, frame.h}, {
-                .hovered = highlighted, .selected = selected, .focused = (focused || armed) && enabled,
-                .disabled = !enabled, .primary = treatment == Treatment::Primary,
-                .action = treatment == Treatment::Action, .destructive = confirming});
-        int size = 20;
-        while (size > 16 && Font::getTextDrawSize(caption) * size / 2 > frame.w - 16) --size;
-        const auto labelColor = !enabled ? muted : confirming ? ink : treatment == Treatment::Primary ? darkLabel : color;
-        ChessUiStyle::label(caption, size,
-            frame.x + std::max(6, (frame.w - Font::getTextDrawSize(caption) * size / 2) / 2),
-            frame.y + (frame.h - size) / 2, labelColor, frame.w - 16);
-    });
-    return index;
+    auto& control = addControl(std::move(key), frame, std::move(tooltip), std::move(action));
+    control.setEnabled(enabled);
+    control.touchConfirmation = touchConfirmation;
+    control.preview = std::move(preview);
+    drawings_.push_back(
+        [this, &control, label = std::move(label), selected, treatment, color]
+        {
+            const auto frame = control.frame();
+            const bool enabled = control.enabled();
+            const auto pointer = PointerInput::instance().logicalPointerUiPosition();
+            const bool hovered = !touchInput_ && contains(frame, pointer);
+            const bool focused = keyboardFocus_ && focusKey_ == control.key;
+            const bool armed = confirmation_.armedKey == control.key;
+            const bool confirming = armed && !control.confirmationLabel.empty();
+            const auto& caption = confirming ? control.confirmationLabel : label;
+            const bool highlighted = enabled && (hovered || armed || pressedKey_ == control.key);
+            if (treatment != Treatment::Quiet || highlighted || selected || focused)
+                controlSurface({frame.x, frame.y, frame.w, frame.h}, {.hovered = highlighted,
+                                                                      .selected = selected,
+                                                                      .focused = (focused || armed) && enabled,
+                                                                      .disabled = !enabled,
+                                                                      .primary = treatment == Treatment::Primary,
+                                                                      .action = treatment == Treatment::Action,
+                                                                      .destructive = confirming});
+            int size = 20;
+            while (size > 16 && Font::getTextDrawSize(caption) * size / 2 > frame.w - 16)
+                --size;
+            const auto labelColor = !enabled                          ? muted
+                                    : confirming                      ? ink
+                                    : treatment == Treatment::Primary ? darkLabel
+                                                                      : color;
+            ChessUiStyle::label(caption, size,
+                                frame.x + std::max(6, (frame.w - Font::getTextDrawSize(caption) * size / 2) / 2),
+                                frame.y + (frame.h - size) / 2, labelColor, frame.w - 16);
+        });
+    return control;
 }
 
 void ChessPreparationScreen::rebuild()
 {
     ++layoutRevision_;
+    clearChilds();
+    tooltip_.reset();
+    previewOrigin_.clear();
+    previewLeaveSince_.reset();
     equipmentPopover_.dismiss();
     popoverFrame_ = {};
     pressedKey_.clear();
@@ -203,7 +226,6 @@ void ChessPreparationScreen::rebuild()
     observation_ = session_.observe();
     w_ = Engine::getInstance()->getUIWidth();
     h_ = Engine::getInstance()->getUIHeight();
-    controls_.clear();
     drawings_.clear();
     pieceCards_.clear();
     rosterOrder_.reconcile(session_.state());
@@ -227,12 +249,27 @@ void ChessPreparationScreen::rebuild()
     footer();
     guideDrawingStart_ = drawings_.size();
     if (guideStep_ >= 0) guide();
-    for (auto& control : controls_) if (!control.enabled) { control.shortcut = {}; control.preview = {}; }
-    if (focusIndex() < 0 || !controls_[focusIndex()].enabled)
+    auto* focused = findControl(focusKey_);
+    if (!focused || !focused->enabled())
     {
-        const auto first = std::ranges::find(controls_, true, &Control::enabled);
-        if (first != controls_.end()) focusKey_ = first->key;
+        for (auto& control : controls())
+            if (control.enabled())
+            {
+                focusKey_ = control.key;
+                break;
+            }
     }
+    for (auto& control : controls())
+    {
+        if (!control.enabled())
+        {
+            control.shortcut = {};
+            control.preview = {};
+        }
+        onHover(control, [this, key = control.key, revision = layoutRevision_](UiFlow ui)
+                { return previewControl(std::move(ui), key, revision); });
+    }
+    layout();
 }
 
 void ChessPreparationScreen::header()
@@ -304,48 +341,51 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, PanelFram
     pieceCards_.push_back({piece, frame, compact});
     const auto* role = session_.content().role(piece.roleId);
     assert(role);
-    controls_.push_back(
-        {.key = std::format("piece:{}", piece.instanceId),
-         .frame = frame,
-         .tooltip = std::format("{} {} · {}階；{}{}", role->Name, chessStars(piece.star), role->Cost,
-                                singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣"),
-         .activate = ui::co_invoke([this, id = piece.instanceId](UiFlow ui) -> UiTask<void> {
-             selectPiece(id);
-             co_return;
-         })});
+    auto& card = addControl(std::format("piece:{}", piece.instanceId), frame,
+                            std::format("{} {} · {}階；{}{}", role->Name, chessStars(piece.star), role->Cost,
+                                        singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣"),
+                            ui::co_invoke(
+                                [this, id = piece.instanceId](UiFlow) -> UiTask<void>
+                                {
+                                    selectPiece(id);
+                                    co_return;
+                                }));
     if (replacementIncomingId_ >= 0)
     {
-        controls_.back().tooltip = piece.deployed ? "選擇要換下的棋子，再於檢視器確認" : "正在選擇出戰替換對象";
-        controls_.back().enabled = piece.deployed;
+        card.tooltip = piece.deployed ? "選擇要換下的棋子，再於檢視器確認" : "正在選擇出戰替換對象";
+        card.setEnabled(piece.deployed);
         return;
     }
-    controls_.back().shortcut = ui::co_invoke([this, id = piece.instanceId](UiFlow ui) -> UiTask<void> {
-        selection_.selectPiece(id);
-        characterInspector_ = {};
-        deploy(ui);
+    card.shortcut = ui::co_invoke(
+        [this, id = piece.instanceId](UiFlow ui) -> UiTask<void>
+        {
+            selection_.selectPiece(id);
+            characterInspector_ = {};
+            deploy(ui);
 
-        co_return;
-    });
+            co_return;
+        });
     for (const auto& [equipment, itemFrame] : pieceEquipmentFrames(pieceCards_.back(), frame))
     {
         const auto& item = session_.state().equipmentInventory.at(equipment);
-        controls_.push_back(
-            {.key = std::format("piece-gear:{}:{}", piece.instanceId, equipment),
-             .frame = itemFrame,
-             .tooltip = session_.content().item(item.itemId)->name,
-             .activate = ui::co_invoke([this, id = piece.instanceId, equipment](UiFlow ui) -> UiTask<void> {
-                 navigate(View::Equipment);
-                 selection_.selectPiece(id);
-                 equipmentId_ = equipment;
-                 equipmentType_ =
-                     equipmentDefinition(session_.content(), session_.state().equipmentInventory.at(equipment).itemId)
-                         ->equipType;
-                 rebuild();
-                 equipmentPopover_.pin(equipment);
+        auto& gear = addControl(std::format("piece-gear:{}:{}", piece.instanceId, equipment), itemFrame,
+                                session_.content().item(item.itemId)->name,
+                                ui::co_invoke(
+                                    [this, id = piece.instanceId, equipment](UiFlow ui) -> UiTask<void>
+                                    {
+                                        navigate(View::Equipment);
+                                        selection_.selectPiece(id);
+                                        equipmentId_ = equipment;
+                                        equipmentType_ = equipmentDefinition(
+                                                             session_.content(),
+                                                             session_.state().equipmentInventory.at(equipment).itemId)
+                                                             ->equipType;
+                                        rebuild();
+                                        equipmentPopover_.pin(equipment);
 
-                 co_return;
-             }),
-             .equipmentId = equipment});
+                                        co_return;
+                                    }));
+        gear.equipmentId = equipment;
     }
 }
 
@@ -476,7 +516,7 @@ void ChessPreparationScreen::roster()
                navigate(View::Information, -1, "level");
                co_return;
            }));
-    auto& capacityTooltip = controls_.back().tooltipRows;
+    auto& capacityTooltip = controls().back().tooltipRows;
     capacityTooltip.push_back({.text = std::format("等級名額 {}", observation_.baseDeployment)});
     if (observation_.deploymentBonus > 0)
     {
@@ -518,8 +558,8 @@ void ChessPreparationScreen::roster()
                    co_await showChessComboOverview(ui, session_.content(), session_.state(), id);
                }),
                {}, true, false, Treatment::Quiet);
-        controls_.back().tooltipBelow = true;
-        auto& tooltipRows = controls_.back().tooltipRows;
+        controls().back().tooltipBelow = true;
+        auto& tooltipRows = controls().back().tooltipRows;
         tooltipRows.push_back({.text = combo.name + " · " + threshold.name,
             .spacingAfter = 6, .tone = PanelTextTone::Heading});
         const auto effects = panelTextRowsForEffectDescription(threshold.effects);
@@ -624,10 +664,10 @@ void ChessPreparationScreen::shop()
                    co_return;
                }),
                "刷新商店");
-    controls_.back().touchConfirmation = true;
+    controls().back().touchConfirmation = true;
     if (observation_.freeShopRefreshAvailable)
     {
-        const auto frame = controls_.back().frame;
+        const auto frame = controls().back().frame();
         drawings_.push_back([frame] {
             attentionOutline({frame.x, frame.y, frame.w, frame.h},
                 chessShopRowOutlineStyle(ChessShopRowEmphasis::Merge).color);
@@ -678,18 +718,22 @@ void ChessPreparationScreen::shop()
                }),
                std::format("{} · {}階；雙擊購買", role->Name, offer.tier), true, selection_.shopSlot == slot,
                Treatment::Surface);
-        controls_.back().key = std::format("offer:{}:{}", slot, offer.roleId);
-        controls_.back().preview = ui::co_invoke([this, slot](UiFlow ui) -> UiTask<void> {
-            if (selection_.shopSlot != slot)
+        controls().back().key = std::format("offer:{}:{}", slot, offer.roleId);
+        controls().back().preview = ui::co_invoke(
+            [this, slot](UiFlow ui) -> UiTask<void>
             {
-                selectShop(slot);
-            }
-            co_return;
-        });
-        controls_.back().shortcut = ui::co_invoke([this, slot](UiFlow ui) -> UiTask<void> {
-            buy(ui, slot);
-            co_return;
-        });
+                if (selection_.shopSlot != slot)
+                {
+                    selectShop(slot);
+                }
+                co_return;
+            });
+        controls().back().shortcut = ui::co_invoke(
+            [this, slot](UiFlow ui) -> UiTask<void>
+            {
+                buy(ui, slot);
+                co_return;
+            });
         image("head", role->HeadID, {frame.x + 12, frame.y + 2, frame.w - 24, frame.h - 66});
         const int nameWidth = std::min(frame.w - 16, Font::getTextDrawSize(role->Name) * 9);
         text(role->Name, frame.x + (frame.w - nameWidth) / 2, frame.y + frame.h - 62, 18, tier, nameWidth);
@@ -888,7 +932,7 @@ void ChessPreparationScreen::pieceInspector()
                    co_return;
                }),
                "再點一次出售，裝備回到行囊", true, false, Treatment::Action);
-        controls_.back().confirmationLabel = std::format("確認 {}金", price);
+        controls().back().confirmationLabel = std::format("確認 {}金", price);
     }
     else
     {
@@ -1015,7 +1059,7 @@ void ChessPreparationScreen::equipmentInspector()
                    co_return;
                }),
                item->name, true, equipmentId_ == equipment.instanceId, Treatment::Surface);
-        controls_.back().equipmentId = equipment.instanceId;
+        controls().back().equipmentId = equipment.instanceId;
         image("item", item->id, {frame.x + 8, frame.y + 4, frame.w - 16, 28});
         text(item->name, frame.x + 4, frame.y + 34, 16, chessRewardTierColor(definition->tier), frame.w - 8);
         drawings_.push_back([frame, tier = definition->tier] {
@@ -1058,7 +1102,7 @@ void ChessPreparationScreen::equipmentInspector()
                    co_return;
                }),
                "完整效果與專屬加成");
-        controls_.back().equipmentId = equipmentId_;
+        controls().back().equipmentId = equipmentId_;
         text(metadata.name, x, detailY + 4, 20, chessRewardTierColor(metadata.tier), width - 36);
         icon(Icon::Right, {x + width - 24, detailY + 20, 16, 16}, muted);
         const auto* wearer = rosterPiece(session_.state(), equipment->assignedChessInstanceId);
@@ -1173,7 +1217,7 @@ void ChessPreparationScreen::informationInspector()
                            co_return;
                        }),
                        "購買經驗");
-            controls_.back().touchConfirmation = true;
+            controls().back().touchConfirmation = true;
         }
         return;
     }
@@ -1331,7 +1375,8 @@ bool ChessPreparationScreen::guideAllows(const std::string& key) const
 void ChessPreparationScreen::guide()
 {
     // 導覽直接標示整備中的真實控制項，不建立另一套棋盤或示範棋子。
-    for (auto& control : controls_) control.enabled = control.enabled && guideAllows(control.key);
+    for (auto& control : controls())
+        control.setEnabled(control.enabled() && guideAllows(control.key));
     const PanelFrame spotlight = guideStep_ == 1
         ? PanelFrame{team_.x, team_.y, team_.w, bench_.y + bench_.h - team_.y}
         : guideStep_ == 3 ? footer_ : shop_;
@@ -1392,13 +1437,14 @@ void ChessPreparationScreen::guide()
            }),
            {}, true, false, Treatment::Primary);
     // 直接框選價格／模式／常用操作，讓玩家把說明對應到真正的按鈕。
-    for (const auto& control : controls_)
+    for (const auto& control : controls())
     {
         const bool marked = guideStep_ == 0 ? control.key.starts_with("buy:")
             : guideStep_ == 1 ? control.key == "single-click"
             : guideStep_ == 2 ? control.key == "refresh" || control.key == "lock"
             : control.key == "equipment" || control.key == "save" || control.key == "load" || control.key == "battle";
-        if (marked) drawings_.push_back([frame = control.frame] { outline(frame, context, 4); });
+        if (marked)
+            drawings_.push_back([frame = control.frame()] { outline(frame, context, 4); });
     }
     if (!guideAllows(focusKey_)) focusKey_ = "guide-next";
 }
@@ -1526,8 +1572,8 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
         if (result.error == ChessRuleErrorCode::BenchFull) notice_ = "候補已滿，請先騰出候補空位";
         if (result.error == ChessRuleErrorCode::DeploymentLimitExceeded) notice_ = "出戰已滿，請先讓出戰棋子下陣或提高出戰上限";
     }
-    const int control = focusIndex();
-    noticeAnchor_ = control >= 0 ? controls_[control].frame : inspector_;
+    const auto* control = findControl(focusKey_);
+    noticeAnchor_ = control ? control->frame() : inspector_;
     noticeUntil_ = Engine::getTicks() + (result.accepted ? 2600 : 5000);
     if (result.accepted)
     {
@@ -1586,9 +1632,9 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
 
 void ChessPreparationScreen::buy(UiFlow &ui, int slot)
 {
-    const auto offer = std::ranges::find(controls_, std::format("offer:{}:{}", slot, session_.state().shop[slot].roleId), &Control::key);
-    assert(offer != controls_.end());
-    const auto shopFrame = offer->frame;
+    const auto* offer = findControl(std::format("offer:{}:{}", slot, session_.state().shop[slot].roleId));
+    assert(offer);
+    const auto shopFrame = offer->frame();
     const auto* role = session_.content().role(session_.state().shop[slot].roleId);
     assert(role);
     const auto name = role->Name;
@@ -1620,22 +1666,105 @@ void ChessPreparationScreen::draw()
     for (std::size_t i = guideDrawingStart_; i < drawings_.size(); ++i) drawings_[i]();
 }
 
-int ChessPreparationScreen::hit(SDL_FPoint point) const
+void ChessPreparationScreen::layout()
 {
-    for (int i = static_cast<int>(controls_.size()) - 1; i >= 0; --i)
+    const bool moving = std::ranges::any_of(cardMotions_,
+        [](const auto& entry)
+        {
+            return entry.second.active(Engine::getTicks());
+        });
+    for (auto& control : controls())
     {
-        if (guideStep_ >= 0 && !guideAllows(controls_[i].key)) continue;
-        if ((controls_[i].key.starts_with("piece:") || controls_[i].key.starts_with("piece-gear:"))
-            && std::ranges::any_of(cardMotions_, [](const auto& entry) { return entry.second.active(Engine::getTicks()); })) continue;
-        if (contains(controls_[i].frame, point)) return i;
+        const auto& key = control.key;
+        control.setVisible((guideStep_ < 0 || guideAllows(key)) &&
+                           !(moving && (key.starts_with("piece:") || key.starts_with("piece-gear:"))));
     }
-    return -1;
 }
 
-int ChessPreparationScreen::focusIndex() const
+ChessPreparationScreen::Control& ChessPreparationScreen::addControl(std::string key, PanelFrame frame,
+                                                                    std::string tooltip, UiAction action)
 {
-    const auto found = std::ranges::find(controls_, focusKey_, &Control::key);
-    return found == controls_.end() ? -1 : static_cast<int>(found - controls_.begin());
+    auto& control = *addChild<Control>();
+    control.key = std::move(key);
+    control.setFrame({frame.x, frame.y, frame.w, frame.h});
+    control.tooltip = std::move(tooltip);
+    control.activate = std::move(action);
+    return control;
+}
+
+ChessPreparationScreen::Control* ChessPreparationScreen::findControl(const std::string& key) const
+{
+    for (auto& control : controls())
+        if (control.key == key)
+            return &control;
+    return nullptr;
+}
+
+ChessPreparationScreen::Control* ChessPreparationScreen::hit(SDL_FPoint point)
+{
+    auto* target = findPointerTarget(point);
+    return target && target != this ? static_cast<Control*>(target) : nullptr;
+}
+
+Widget* ChessPreparationScreen::focusedChild()
+{
+    return findControl(focusKey_);
+}
+
+Widget* ChessPreparationScreen::hoverTarget(SDL_FPoint point)
+{
+    if (guideStep_ >= 0 || equipmentPopover_.pinned)
+    {
+        return nullptr;
+    }
+    if (touchInput_ && !keyboardFocus_ && !press_.canPreview())
+    {
+        tooltip_.reset();
+        return nullptr;
+    }
+    auto* target = keyboardFocus_ ? findControl(focusKey_) : hit(point);
+    const bool inPopover = !keyboardFocus_ && equipmentPopover_.equipmentId >= 0 && contains(popoverFrame_, point);
+    const bool atOrigin = target && target->key == previewOrigin_;
+    if (atOrigin || inPopover)
+    {
+        previewLeaveSince_.reset();
+        if (inPopover)
+        {
+            return findControl(previewOrigin_);
+        }
+    }
+    else
+    {
+        tooltip_.reset();
+        if (equipmentPopover_.equipmentId >= 0)
+        {
+            // 浮窗由畫面持有；跨越間隙是指標互動，不是取消後的非同步清理。
+            if (!previewLeaveSince_)
+            {
+                previewLeaveSince_ = Engine::getTicks();
+            }
+            if (touchInput_ || keyboardFocus_ || Engine::getTicks() - *previewLeaveSince_ >= 240)
+            {
+                equipmentPopover_.dismiss();
+                popoverFrame_ = { };
+                previewLeaveSince_.reset();
+            }
+        }
+    }
+    if (!target || !target->getVisible())
+    {
+        dismissedPopoverId_ = -1;
+        return nullptr;
+    }
+    if (touchInput_ && !keyboardFocus_ && target->key != press_.previewTarget())
+    {
+        return nullptr;
+    }
+    if (target->equipmentId != dismissedPopoverId_)
+    {
+        dismissedPopoverId_ = -1;
+    }
+    return target;
 }
 
 void ChessPreparationScreen::activate(std::string key, bool touch)
@@ -1648,8 +1777,8 @@ UiTask<void> ChessPreparationScreen::activateControl(UiFlow ui, std::string key,
 {
     confirmation_.cancelUnless(key);
     if (confirmation_.armedKey.empty()) touchHint_.clear();
-    const auto found = std::ranges::find(controls_, key, &Control::key);
-    if (found == controls_.end() || !found->enabled || !found->activate)
+    const auto* found = findControl(key);
+    if (!found || !found->enabled() || !found->activate)
     {
         co_return;
     }
@@ -1668,7 +1797,7 @@ UiTask<void> ChessPreparationScreen::activateControl(UiFlow ui, std::string key,
     }
     confirmation_.reset();
     touchHint_.clear();
-    // 操作會重建 controls_；執行前複製，避免銷毀正在執行的函式。
+    // 操作會重建控制項；執行前複製，避免銷毀正在執行的函式。
     auto action = found->activate;
     co_await action(std::move(ui));
 }
@@ -1677,8 +1806,8 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
 {
     if (event.phase == PointerPhase::ButtonDown)
     {
-        const int target = hit(event.uiPosition);
-        confirmation_.cancelUnless(target >= 0 ? controls_[target].key : std::string{});
+        const auto* target = hit(event.uiPosition);
+        confirmation_.cancelUnless(target ? target->key : std::string{});
         if (confirmation_.armedKey.empty()) touchHint_.clear();
     }
     if (event.phase == PointerPhase::Cancel) { onPointerInputReset(); return PointerResult::Released; }
@@ -1715,8 +1844,13 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
     if (event.phase == PointerPhase::Wheel && view_ == View::Piece
         && characterInspector_.expanded && contains(inspector_, event.uiPosition))
     {
-        characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-        rebuild();
+        Widget::activate(ui::co_invoke(
+            [this, step = event.wheel.y > 0 ? -1 : 1](UiFlow) -> UiTask<void>
+            {
+                characterInspector_.page += step;
+                rebuild();
+                co_return;
+            }));
         return PointerResult::Handled;
     }
     if (event.phase == PointerPhase::ButtonUp && pressedKey_.starts_with("popover-"))
@@ -1726,27 +1860,36 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
         if (key == "popover-close" && contains(popoverClose_, event.uiPosition)) dismissEquipmentPopover();
         return PointerResult::Handled;
     }
-    const int index = hit(event.uiPosition);
-    if (replacementIncomingId_ >= 0 && replacementTargetId_ < 0 && event.phase == PointerPhase::Motion
-        && pressedKey_.empty() && index >= 0 && controls_[index].key.starts_with("piece:"))
+    const auto* control = hit(event.uiPosition);
+    if (replacementIncomingId_ >= 0 && replacementTargetId_ < 0 && event.phase == PointerPhase::Motion &&
+        pressedKey_.empty() && control && control->key.starts_with("piece:"))
     {
-        const int id = std::stoi(controls_[index].key.substr(6));
+        const int id = std::stoi(control->key.substr(6));
         if (session_.state().roster.at(id).deployed && replacementPreviewId_ != id)
-        { replacementPreviewId_ = id; rebuild(); return PointerResult::Handled; }
+        {
+            Widget::activate(ui::co_invoke(
+                [this, id](UiFlow) -> UiTask<void>
+                {
+                    replacementPreviewId_ = id;
+                    rebuild();
+                    co_return;
+                }));
+            return PointerResult::Handled;
+        }
     }
     UiPressTarget target;
-    if (index >= 0)
+    if (control)
     {
-        const auto &control = controls_[index];
-        target.key = control.key;
-        target.longPressPreview = !control.tooltip.empty() || !control.tooltipRows.empty() || control.equipmentId >= 0;
-        if (control.shortcut)
+        target.key = control->key;
+        target.longPressPreview =
+            !control->tooltip.empty() || !control->tooltipRows.empty() || control->equipmentId >= 0;
+        if (control->shortcut)
         {
-            target.shortcutIdentity = control.key;
-            if (control.key.starts_with("piece:") &&
-                session_.state().roster.at(std::stoi(control.key.substr(6))).deployed)
+            target.shortcutIdentity = control->key;
+            if (control->key.starts_with("piece:") &&
+                session_.state().roster.at(std::stoi(control->key.substr(6))).deployed)
                 target.shortcutIdentity += ":deployed";
-            target.singleClickShortcut = singleClickMovement_ && control.key.starts_with("piece:");
+            target.singleClickShortcut = singleClickMovement_ && control->key.starts_with("piece:");
         }
     }
     const auto press = press_.process(event, target, Engine::getTicks(), GameUtil::isMobileDevice());
@@ -1761,14 +1904,13 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
         return PointerResult::Captured;
     case UiPressResult::PreviewReleased:
         pressedKey_.clear();
-        hoverKey_.clear();
         dismissEquipmentPopover();
         break;
     case UiPressResult::Shortcut:
         pressedKey_.clear();
         confirmation_.reset();
         touchHint_.clear();
-        Widget::activate(controls_[index].shortcut);
+        Widget::activate(control->shortcut);
         break;
     case UiPressResult::Click:
         pressedKey_.clear();
@@ -1785,32 +1927,47 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
 
 void ChessPreparationScreen::onPointerInputReset()
 {
+    tooltip_.reset();
+    previewLeaveSince_.reset();
+    if (!equipmentPopover_.pinned)
+    {
+        equipmentPopover_.dismiss();
+        popoverFrame_ = { };
+        previewOrigin_.clear();
+    }
     pressedKey_.clear();
-    hoverKey_.clear();
     press_.reset();
     confirmation_.reset();
     touchHint_.clear();
-    equipmentPopover_.dismiss();
-    popoverFrame_ = {};
     popoverDragging_ = false;
 }
 
 void ChessPreparationScreen::moveFocus(int dx, int dy)
 {
-    const int index = focusIndex();
-    if (index < 0) return;
+    auto* focused = findControl(focusKey_);
+    if (!focused)
+        return;
     const auto direction = dx < 0   ? UiNavigation::Left
                            : dx > 0 ? UiNavigation::Right
                            : dy < 0 ? UiNavigation::Up
                                     : UiNavigation::Down;
     const int chosen = spatialUiFocus(
-        index, int(controls_.size()), {direction}, [this](int i) { return controls_[i].frame; },
-        [this](int i) { return controls_[i].enabled && bool(controls_[i].activate); });
-    focusKey_ = controls_[chosen].key;
+        focused->getTag(), int(controls().size()), {direction}, [this](int i) { return controls()[i].frame(); },
+        [this](int i) { return controls()[i].enabled() && bool(controls()[i].activate); });
+    focusKey_ = controls()[chosen].key;
     if (replacementIncomingId_ >= 0 && replacementTargetId_ < 0 && focusKey_.starts_with("piece:"))
     {
         const int id = std::stoi(focusKey_.substr(6));
-        if (session_.state().roster.at(id).deployed) { replacementPreviewId_ = id; rebuild(); }
+        if (session_.state().roster.at(id).deployed)
+        {
+            Widget::activate(ui::co_invoke(
+                [this, id](UiFlow) -> UiTask<void>
+                {
+                    replacementPreviewId_ = id;
+                    rebuild();
+                    co_return;
+                }));
+        }
     }
 }
 
@@ -1846,16 +2003,23 @@ bool ChessPreparationScreen::onNavigate(UiNavigation navigation)
     if (view_ == View::Piece && characterInspector_.expanded &&
         (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown))
     {
-        characterInspector_.page += navigation.step();
-        rebuild();
+        Widget::activate(ui::co_invoke(
+            [this, step = navigation.step()](UiFlow) -> UiTask<void>
+            {
+                characterInspector_.page += step;
+                rebuild();
+                co_return;
+            }));
         return true;
     }
     if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
     {
-        const int index = nextUiFocus(focusIndex(), int(controls_.size()), navigation.step(),
-                                      [this](int i) { return controls_[i].enabled && bool(controls_[i].activate); });
+        auto* focused = findControl(focusKey_);
+        const int index =
+            nextUiFocus(focused ? focused->getTag() : -1, int(controls().size()), navigation.step(),
+                        [this](int i) { return controls()[i].enabled() && bool(controls()[i].activate); });
         if (index >= 0)
-            focusKey_ = controls_[index].key;
+            focusKey_ = controls()[index].key;
         return true;
     }
     if (navigation.dx() || navigation.dy())
@@ -1912,6 +2076,7 @@ void ChessPreparationScreen::dismissEquipmentPopover()
     equipmentPopover_.dismiss();
     popoverFrame_ = {};
     popoverDragging_ = false;
+    previewLeaveSince_.reset();
 }
 
 void ChessPreparationScreen::drawEquipmentPopover()
@@ -1969,9 +2134,10 @@ void ChessPreparationScreen::drawActionFeedback()
     PanelFrame anchor = noticeAnchor_;
     if (confirming)
     {
-        const auto control = std::ranges::find(controls_, confirmation_.armedKey, &Control::key);
-        if (control == controls_.end()) return; // 預覽重建後，原操作可能已不在這一頁。
-        anchor = control->frame;
+        const auto* control = findControl(confirmation_.armedKey);
+        if (!control)
+            return; // 預覽重建後，原操作可能已不在這一頁。
+        anchor = control->frame();
     }
     const auto& message = confirming ? touchHint_ : notice_;
     const int width = std::min(360, Font::getTextDrawSize(message) * 8 + 24);
@@ -1987,88 +2153,71 @@ void ChessPreparationScreen::drawActionFeedback()
         drawText(rows[i], 16, x + 12, y + 8 + i * 20, color);
 }
 
-void ChessPreparationScreen::updatePreview()
+void ChessPreparationScreen::showTooltip(const Control& control)
 {
-    if (!isInputOwner() || !visible_)
-    {
-        return;
-    }
-    tooltip_.reset();
-    if (guideStep_ >= 0) return;
-    const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-    if (equipmentPopover_.pinned)
-    {
-        return;
-    }
-    const bool touchPreview = touchInput_ && !keyboardFocus_;
-    if (touchPreview && !press_.previewVisible(Engine::getTicks()))
-        return;
-    if (equipmentPopover_.equipmentId >= 0 && contains(popoverFrame_, pointer) && !keyboardFocus_)
-    {
-        popoverLeaveSince_ = 0;
-        return;
-    }
-    int index = hit(pointer);
-    if (keyboardFocus_) index = focusIndex();
-    if (touchPreview)
-    {
-        const auto found = std::ranges::find(controls_, press_.previewTarget(), &Control::key);
-        index = found == controls_.end() ? -1 : static_cast<int>(found - controls_.begin());
-    }
-    const int peekId = index >= 0 ? controls_[index].equipmentId : -1;
-    if (equipmentPopover_.equipmentId >= 0 && peekId != equipmentPopover_.equipmentId && !keyboardFocus_)
-    {
-        // 留一小段跨越浮窗間隙的時間，讓游標可移進說明閱讀／捲動。
-        if (popoverLeaveSince_ == 0) popoverLeaveSince_ = Engine::getTicks();
-        if (Engine::getTicks() - popoverLeaveSince_ < 240)
-        {
-            return;
-        }
-    }
-    else popoverLeaveSince_ = 0;
-    if (peekId != dismissedPopoverId_) dismissedPopoverId_ = -1;
-    if (index < 0)
-    {
-        hoverKey_.clear();
-        equipmentPopover_.dismiss();
-        popoverFrame_ = {};
-        return;
-    }
-    const auto& control = controls_[index];
-    if (hoverKey_ != control.key)
-    {
-        hoverKey_ = control.key;
-        hoverSince_ = Engine::getTicks();
-        equipmentPopover_.dismiss();
-        popoverFrame_ = {};
-    }
-    if (peekId >= 0 && peekId != dismissedPopoverId_ && (touchPreview || Engine::getTicks() - hoverSince_ >= 175))
-    {
-        equipmentPopover_.preview(peekId);
-        return;
-    }
-    if ((control.tooltip.empty() && control.tooltipRows.empty()) || peekId >= 0) return;
-    if (!touchPreview && Engine::getTicks() - hoverSince_ < 325) return;
-    const auto rows = control.tooltipRows.empty() ? std::vector<PanelTextSourceRow>{{.text = control.tooltip}} : control.tooltipRows;
+    const auto rows = control.tooltipRows.empty() ? std::vector<PanelTextSourceRow>{ { .text = control.tooltip } } :
+                                                    control.tooltipRows;
     int textWidth = 0;
-    for (const auto& row : rows) textWidth = std::max(textWidth, Font::getTextDrawSize(row.text) * 8);
+    for (const auto& row : rows)
+    {
+        textWidth = std::max(textWidth, Font::getTextDrawSize(row.text) * 8);
+    }
     const int width = std::clamp(textWidth + 24, 80, std::min(480, w_ - 40));
     const auto layout = layoutProse(rows, width - 24, 16);
     const int height = layout.height + 20;
-    int x = std::clamp(control.frame.x, 20, w_ - width - 20);
-    int y = control.tooltipBelow ? control.frame.y + control.frame.h + 8 : control.frame.y - height - 8;
-    if (y < 8) y = control.frame.y + control.frame.h + 8;
+    const auto frame = control.frame();
+    int x = std::clamp(frame.x, 20, w_ - width - 20);
+    int y = control.tooltipBelow ? frame.y + frame.h + 8 : frame.y - height - 8;
+    if (y < 8)
+    {
+        y = frame.y + frame.h + 8;
+    }
     y = std::clamp(y, 8, std::max(8, h_ - height - 8));
-    tooltip_ = Tooltip{{x, y, width, height}, std::move(layout)};
+    tooltip_ = Tooltip{ { x, y, width, height }, std::move(layout) };
 }
 
-UiTask<void> ChessPreparationScreen::trackPreview(UiFlow ui)
+UiTask<void> ChessPreparationScreen::previewControl(UiFlow ui, std::string key, std::uint64_t revision)
 {
-    UiScopeExit clear([this] { tooltip_.reset(); });
-    for (;;)
+    if (revision != layoutRevision_)
     {
-        updatePreview();
-        co_await ui.nextFrame();
+        co_return;
+    }
+    const bool touch = touchInput_ && !keyboardFocus_;
+    int equipmentId{ };
+    {
+        const auto* control = findControl(key);
+        assert(control);
+        equipmentId = control->equipmentId;
+        if ((equipmentId >= 0 && equipmentId == dismissedPopoverId_)
+            || (equipmentId < 0 && control->tooltip.empty() && control->tooltipRows.empty()))
+        {
+            co_return;
+        }
+    }
+    const bool continuing = equipmentId >= 0 && equipmentPopover_.equipmentId == equipmentId && previewOrigin_ == key;
+    if (!continuing)
+    {
+        co_await ui.delay(std::chrono::milliseconds(touch ? 350 : equipmentId >= 0 ? 175 :
+                                                                                     325));
+    }
+    // 重建可能發生在取消送達之前；暫停期間只保留控制項的值識別。
+    if (revision != layoutRevision_ || equipmentPopover_.pinned)
+    {
+        co_return;
+    }
+    tooltip_.reset();
+    previewLeaveSince_.reset();
+    previewOrigin_ = key;
+    if (equipmentId >= 0)
+    {
+        equipmentPopover_.preview(equipmentId);
+    }
+    else
+    {
+        equipmentPopover_.dismiss();
+        popoverFrame_ = { };
+        const auto* control = findControl(key);
+        showTooltip(*control);
     }
 }
 

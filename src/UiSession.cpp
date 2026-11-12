@@ -2,20 +2,21 @@
 #include "UiFlow.h"
 #include "Widget.h"
 #include <algorithm>
-#include <array>
+#include <boost/cobalt/race.hpp>
 #include <cassert>
-#include <asio/deferred.hpp>
-#include <asio/experimental/parallel_group.hpp>
 
-UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration interval) : driver_(std::move(driver)), loop_([this]
-                                                                                                                      {
-                                                                                                                          renderFrame();
-                                                                                                                      },
-                                                                                                                      [this]
-                                                                                                                      {
-                                                                                                                          dispatchInput();
-                                                                                                                      },
-                                                                                                                      interval)
+UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration interval) :
+    driver_(std::move(driver)),
+    loop_(
+        [this]
+        {
+            renderFrame();
+        },
+        [this]
+        {
+            dispatchInput();
+        },
+        interval)
 {
 }
 
@@ -26,38 +27,7 @@ void UiSession::run(UiTask<void> application, UiTask<void> system)
 
 UiTask<void> UiSession::supervise(UiTask<void> application, UiTask<void> system)
 {
-    const auto executor = co_await asio::this_coro::executor;
-    // 任一流程結束便取消另一個；群組等待兩者完成解構後才恢復此協程。
-    const auto [order, systemError, applicationError]
-        = co_await asio::experimental::make_parallel_group(
-              asio::co_spawn(executor, std::move(system), asio::deferred),
-              asio::co_spawn(executor, std::move(application), asio::deferred))
-              .async_wait(asio::experimental::wait_for_one(), asio::use_awaitable);
-
-    const std::array errors{ systemError, applicationError };
-    for (const auto index : order)
-    {
-        if (!errors[index])
-        {
-            continue;
-        }
-        try
-        {
-            std::rethrow_exception(errors[index]);
-        } catch (const asio::system_error& error)
-        {
-            const bool expectedCancellation
-                = error.code() == asio::error::operation_aborted && (shutdown_ || index != order.front());
-            if (!expectedCancellation)
-            {
-                throw;
-            }
-        }
-    }
-    if (order.front() == 0 && !shutdown_)
-    {
-        throw std::logic_error("System service exited");
-    }
+    co_await boost::cobalt::left_race(uiAwaitOutput(shutdownRequested_), std::move(system), std::move(application));
 }
 
 UiSession::~UiSession()
@@ -66,7 +36,10 @@ UiSession::~UiSession()
 }
 
 UiPresentation::UiPresentation(UiFlow& flow, Widget& view, UiInputOwnership input) :
-    ui_(flow.session_), view_(view), inputOwnership_(input), priority_(flow.priority_)
+    ui_(flow.session_),
+    view_(view),
+    inputOwnership_(input),
+    priority_(flow.priority_)
 {
     ui_.attach(*this);
 }
@@ -312,12 +285,7 @@ void UiSession::dispatchInput()
 
 void UiSession::requestShutdown()
 {
-    shutdown_ = true;
-    if (const auto game = gameNavigation_.lock())
-    {
-        game->cancellation.emit(asio::cancellation_type::all);
-    }
-    loop_.cancel();
+    shutdownRequested_.publish(true);
 }
 
 void UiSession::updateTextInput()
@@ -334,7 +302,9 @@ void UiSession::updateTextInput()
         }
     }
     const auto area = target ? target->textInputArea() : std::nullopt;
-    const bool sameArea = (!area && !textInputArea_) || (area && textInputArea_ && area->x == textInputArea_->x && area->y == textInputArea_->y && area->w == textInputArea_->w && area->h == textInputArea_->h);
+    const bool sameArea = (!area && !textInputArea_)
+        || (area && textInputArea_ && area->x == textInputArea_->x && area->y == textInputArea_->y
+            && area->w == textInputArea_->w && area->h == textInputArea_->h);
     if (target == textInputTarget_ && sameArea)
     {
         return;

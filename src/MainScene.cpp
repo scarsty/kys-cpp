@@ -464,22 +464,25 @@ UiTask<void> MainScene::openSystemMenu(UiFlow ui)
     co_await KysChess::ChessGuiSessionAdapter(KysChess::applicationChessSession()).showSystemMenu(ui);
 }
 
+UiTask<void> MainScene::enterForcedSubScene(UiFlow ui)
+{
+    SubScene sub_map(force_submap_);
+    sub_map.setManViewPosition(force_submap_x_, force_submap_y_);
+    sub_map.setTowards(towards_);
+    sub_map.setForceBeginEvent(force_event_);
+    co_await sub_map.run(ui);
+    towards_ = sub_map.towards_;
+    force_submap_ = -1;
+    force_event_ = -1;
+}
+
 UiTask<void> MainScene::advance(UiFlow ui)
 {
     auto& view = *this;
     auto engine = Engine::getInstance();
-    //强制进入，通常用于开始
     if (view.force_submap_ >= 0)
     {
-        view.setVisible(true);
-        SubScene sub_map(view.force_submap_);
-        sub_map.setManViewPosition(view.force_submap_x_, view.force_submap_y_);
-        sub_map.setTowards(view.towards_);
-        sub_map.setForceBeginEvent(view.force_event_);
-        co_await sub_map.run(ui);
-        view.towards_ = sub_map.towards_;
-        view.force_submap_ = -1;
-        view.force_event_ = -1;
+        co_await view.enterForcedSubScene(ui);
     }
 
     //LOG("{} {} {}\n",current_frame_, Engine::getTicks(), Timer::getNowAsString());
@@ -619,25 +622,23 @@ UiTask<void> MainScene::advance(UiFlow ui)
 
 UiTask<int> MainScene::run(UiFlow& ui)
 {
-    auto& view = *this;
-
-    view.calViewRegion();
-    //if (force_submap_ >= 0)
-    //{
-    //    forceEnterSubScene(force_submap_, force_submap_x_, force_submap_y_);
-    //}
-    //一大块地面的纹理
-    //earth_texture = Engine::getInstance()->createRenderedTexture(COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-    co_return co_await ui.run(view);
+    calViewRegion();
+    // 新局或讀檔先進入實際所在地，避免在切換前呈現一幀主地圖。
+    if (force_submap_ >= 0)
+    {
+        co_await enterForcedSubScene(ui);
+    }
+    co_return co_await ui.run(*this);
 }
 
 bool MainScene::isEntrance(int x, int y)
 {
     ensureDataLoaded();
-    return std::ranges::any_of(Save::getInstance()->getSubMapInfos(), [=](const auto& scene)
+    return std::ranges::any_of(Save::getInstance()->getSubMapInfos(),
+                               [=](const auto& scene)
                                {
-                                   return x == scene->MainEntranceX1 && y == scene->MainEntranceY1
-                                       || x == scene->MainEntranceX2 && y == scene->MainEntranceY2;
+                                   return x == scene->MainEntranceX1 && y == scene->MainEntranceY1 ||
+                                          x == scene->MainEntranceX2 && y == scene->MainEntranceY2;
                                });
 }
 

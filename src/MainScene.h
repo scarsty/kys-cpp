@@ -71,6 +71,7 @@ public:
     int getViewCloud() { return view_cloud_; }
 
 private:
+    UiTask<void> enterForcedSubScene(UiFlow ui);
     UiTask<void> advance(UiFlow ui);
     UiTask<void> openContextMenu(UiFlow ui);
     UiTask<void> openSystemMenu(UiFlow ui);

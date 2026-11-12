@@ -162,6 +162,11 @@ class UiPressGesture
     {
         return preview_.visible(now);
     }
+
+    bool canPreview() const
+    {
+        return !preview_.key.empty() && !preview_.canceled;
+    }
     void cancelPress()
     {
         pressed_.clear();

@@ -4,7 +4,6 @@
 #include "UiActivationGate.h"
 #include "UiLoop.h"
 #include "UiWait.h"
-#include <asio/steady_timer.hpp>
 #include <memory>
 #include <vector>
 
@@ -73,7 +72,8 @@ struct UiPresentationState
 class UiInputBlock
 {
 public:
-    explicit UiInputBlock(UiPresentationState& state) : state_(state)
+    explicit UiInputBlock(UiPresentationState& state) :
+        state_(state)
     {
         ++state_.blocks;
         state_.invalidateInput();
@@ -156,7 +156,7 @@ public:
     UiSession& operator=(const UiSession&) = delete;
 
     void run(UiTask<void> application);
-    // 僅限應用程式入口；兩個流程共用執行器，任一結束後取消並等待另一個。
+    // 僅限應用程式入口；流程結束或收到關閉通知後，取消並等待其餘工作。
     void run(UiTask<void> application, UiTask<void> system);
 
     void requestShutdown();
@@ -186,8 +186,7 @@ public:
 
     struct NavigationScope
     {
-        asio::cancellation_signal cancellation;
-        bool returnToTitle{ };
+        UiOutput<bool> returnRequested;
     };
 
 private:
@@ -206,7 +205,7 @@ private:
     };
 
     UiOutput<SystemRequest> systemRequests_;
-    bool shutdown_{ };
+    UiOutput<bool> shutdownRequested_;
     UiActivationGate activationGate_;
     Widget* textInputTarget_{ };
     std::optional<SDL_Rect> textInputArea_;

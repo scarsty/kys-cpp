@@ -936,10 +936,8 @@ bool Widget::cancelInput()
     return (action_scope_ && activateBinding(dismiss_action_)) || onCancel();
 }
 
-void Widget::updateActionHover(SDL_FPoint point)
+Widget* Widget::hoverTarget(SDL_FPoint point)
 {
-    if (!action_scope_)
-        return;
     auto* target = this;
     if (action_hover_keyboard_)
     {
@@ -952,6 +950,16 @@ void Widget::updateActionHover(SDL_FPoint point)
     }
     else
         target = findPointerTarget(point);
+    return target;
+}
+
+void Widget::updateActionHover(SDL_FPoint point)
+{
+    if (!action_scope_)
+    {
+        return;
+    }
+    auto* target = hoverTarget(point);
     for (; target; target = target->parent_)
     {
         if (target->hover_action_.invoke)

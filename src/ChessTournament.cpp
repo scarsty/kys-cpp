@@ -8,8 +8,8 @@
 
 #include <glaze/json.hpp>
 
-#include <asio/post.hpp>
-#include <asio/thread_pool.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -239,7 +239,7 @@ std::optional<ChessTournamentRoundRobinResult> runRoundRobin(
     result.battles.resize(battleCount);
     std::mutex resultMutex;
     std::size_t completed{};
-    asio::thread_pool pool(std::min(
+    boost::asio::thread_pool pool(std::min(
         static_cast<std::size_t>(options.workerCount), battleCount));
     std::vector<std::future<std::string>> battles;
     battles.reserve(battleCount);
@@ -274,7 +274,7 @@ std::optional<ChessTournamentRoundRobinResult> runRoundRobin(
         };
         std::packaged_task<std::string()> task(std::move(execute));
         battles.push_back(task.get_future());
-        asio::post(pool, std::move(task));
+        boost::asio::post(pool, std::move(task));
     }
     for (auto& future : battles)
     {

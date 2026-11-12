@@ -1,88 +1,30 @@
 #include "UiFlow.h"
 #include "Widget.h"
-#include <array>
-#include <asio/bind_cancellation_slot.hpp>
-#include <asio/co_spawn.hpp>
-#include <asio/deferred.hpp>
-#include <asio/experimental/parallel_group.hpp>
+#include <boost/cobalt/race.hpp>
 
-namespace
-{
-// 清理失敗優先於取消；只有因其他工作完成而取消的例外可以忽略。
-template <std::size_t N>
-void rethrowGroupFailure(const std::array<std::size_t, N>& order, const std::array<std::exception_ptr, N>& errors)
-{
-    for (const auto index : order)
-    {
-        if (!errors[index])
-        {
-            continue;
-        }
-        try
-        {
-            std::rethrow_exception(errors[index]);
-        } catch (const asio::system_error& error)
-        {
-            if (error.code() != asio::error::operation_aborted)
-            {
-                throw;
-            }
-        }
-    }
-    if (errors[order.front()])
-    {
-        std::rethrow_exception(errors[order.front()]);
-    }
-}
-}    //namespace
-
-UiTask<UiFlow::GameExit> UiFlow::runGame(UiTask<int> workflow)
+UiTask<void> UiFlow::runGame(UiTask<int> workflow)
 {
     assert(priority_ == UiPriority::Content && game_ && navigation_ && session_.gameNavigation_.expired());
     auto scope = navigation_;
     session_.gameNavigation_ = scope;
-    const auto parent = co_await asio::this_coro::cancellation_state;
-    auto parentSlot = parent.slot();
-    parentSlot.assign(
-        [scope](asio::cancellation_type type)
-        {
-            scope->cancellation.emit(type);
-        });
     UiScopeExit cleanup(
         [&]
         {
-            parentSlot.clear();
             session_.gameNavigation_.reset();
         });
-    try
-    {
-        co_await asio::co_spawn(executor(), std::move(workflow),
-                                asio::bind_cancellation_slot(scope->cancellation.slot(), asio::use_awaitable));
-    } catch (const asio::system_error& error)
-    {
-        if (error.code() != asio::error::operation_aborted || session_.shutdown_ || !scope->returnToTitle)
-        {
-            throw;
-        }
-        co_return GameExit::ReturnToTitle;
-    }
-    if (session_.shutdown_)
-    {
-        throw asio::system_error(asio::error::operation_aborted);
-    }
-    co_return scope->returnToTitle ? GameExit::ReturnToTitle : GameExit::Completed;
+    co_await boost::cobalt::left_race(uiAwaitOutput(scope->returnRequested), std::move(workflow));
 }
 
 void UiFlow::returnToTitle()
 {
     assert(navigation_ && priority_ == UiPriority::Content);
-    navigation_->returnToTitle = true;
-    navigation_->cancellation.emit(asio::cancellation_type::all);
-    throw asio::system_error(asio::error::operation_aborted);
+    navigation_->returnRequested.publish(true);
 }
 
 UiActionScope::UiActionScope(UiFlow flow, UiPresentationState& state, Widget& view) :
-    flow_(std::move(flow)), state_(state), view_(view)
+    flow_(std::move(flow)),
+    state_(state),
+    view_(view)
 {
     assert(!view_.action_scope_);
     view_.action_scope_ = this;
@@ -123,12 +65,6 @@ void UiActionScope::enqueue(UiAction action, Kind kind)
 
 UiTask<void> UiActionScope::runActions()
 {
-    UiScopeExit close(
-        [this]
-        {
-            requestClose();
-            action_.reset();
-        });
     while (!closing_)
     {
         if (!action_)
@@ -190,11 +126,6 @@ UiTask<void> UiActionScope::waitForHoverChange(std::uint64_t revision)
 
 UiTask<void> UiActionScope::runHover()
 {
-    UiScopeExit close(
-        [this]
-        {
-            requestClose();
-        });
     while (!closing_)
     {
         const auto revision = hoverRevision_;
@@ -205,12 +136,7 @@ UiTask<void> UiActionScope::runHover()
         }
         auto invoke = hovered_.invoke;
         // 換目標先取消並等待舊預覽清理，再讀取最新目標。
-        const auto [order, previewError, changeError]
-            = co_await asio::experimental::make_parallel_group(
-                  asio::co_spawn(flow_.executor(), invoke(flow_), asio::deferred),
-                  asio::co_spawn(flow_.executor(), waitForHoverChange(revision), asio::deferred))
-                  .async_wait(asio::experimental::wait_for_one(), asio::use_awaitable);
-        rethrowGroupFailure(order, { previewError, changeError });
+        co_await boost::cobalt::left_race(invoke(flow_), waitForHoverChange(revision));
         // 預覽自然結束時，同一個目標不重複執行。
         co_await waitForHoverChange(revision);
     }
@@ -218,27 +144,10 @@ UiTask<void> UiActionScope::runHover()
 
 void UiActionScope::requestClose()
 {
-    if (closing_)
-    {
-        return;
-    }
     closing_ = true;
     state_.suspendInput();
     ++Widget::input_dispatch_revision_;
     closed_.publish(true);
-}
-
-UiTask<void> UiActionScope::waitForClose()
-{
-    UiScopeExit close(
-        [this]
-        {
-            requestClose();
-        });
-    while (!closing_)
-    {
-        co_await uiAwaitOutput(closed_);
-    }
 }
 
 UiTask<void> UiActionScope::run()
@@ -252,22 +161,5 @@ UiTask<void> UiActionScope::run()
         ready();
     }
 
-    // 群組負責取消及等待；清理可以暫停，run 返回後才解除呈現。
-    const auto [order, closeError, actionError, hoverError]
-        = co_await asio::experimental::make_parallel_group(
-              asio::co_spawn(flow_.executor(), waitForClose(), asio::deferred),
-              asio::co_spawn(flow_.executor(), runActions(), asio::deferred),
-              asio::co_spawn(flow_.executor(), runHover(), asio::deferred))
-              .async_wait(asio::experimental::wait_for_one(), asio::use_awaitable);
-    rethrowGroupFailure(order, { closeError, actionError, hoverError });
-    const auto cancellation = co_await asio::this_coro::cancellation_state;
-    if (cancellation.cancelled() != asio::cancellation_type::none)
-    {
-        throw asio::system_error(asio::error::operation_aborted);
-    }
-}
-
-bool UiActionScope::acceptsResult() const
-{
-    return !closing_;
+    co_await boost::cobalt::left_race(uiAwaitOutput(closed_), runActions(), runHover());
 }

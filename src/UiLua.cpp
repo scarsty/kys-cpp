@@ -3,7 +3,6 @@
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
 #include <cassert>
 #include <optional>
-#include <stdexcept>
 
 namespace UiLua
 {
@@ -22,7 +21,7 @@ PendingOperation& pending(lua_State* thread)
     assert(operation);
     return *operation;
 }
-}    //namespace
+}    // namespace
 
 UiTask<int> run(UiFlow& ui, lua_State* main, std::string content)
 {
@@ -30,11 +29,12 @@ UiTask<int> run(UiFlow& ui, lua_State* main, std::string content)
     const int reference = luaL_ref(main, LUA_REGISTRYINDEX);
     PendingOperation operation;
     operation.flow = &ui;
-    UiScopeExit release([&]
-                        {
-                            lua_closethread(thread, main);
-                            luaL_unref(main, LUA_REGISTRYINDEX, reference);
-                        });
+    UiScopeExit release(
+        [&]
+        {
+            lua_closethread(thread, main);
+            luaL_unref(main, LUA_REGISTRYINDEX, reference);
+        });
     *static_cast<PendingOperation**>(lua_getextraspace(thread)) = &operation;
     int status = luaL_loadbuffer(thread, content.data(), content.size(), "code");
     int resultCount{ };
@@ -44,10 +44,7 @@ UiTask<int> run(UiFlow& ui, lua_State* main, std::string content)
     }
     while (status == LUA_YIELD)
     {
-        if (!operation.task)
-        {
-            throw std::logic_error("Lua yielded without a UI operation");
-        }
+        assert(operation.task && "Lua yielded without a UI operation");
         auto task = std::move(*operation.task);
         operation.task.reset();
         operation.resultCount = co_await std::move(task);
@@ -75,10 +72,11 @@ UiFlow& flow(lua_State* thread)
 
 int yield(lua_State* thread)
 {
-    return lua_yieldk(thread, 0, 0, [](lua_State* resumed, int, lua_KContext)
+    return lua_yieldk(thread, 0, 0,
+                      [](lua_State* resumed, int, lua_KContext)
                       {
                           return pending(resumed).resultCount;
                       });
 }
-}    //namespace UiLua
+}    // namespace UiLua
 #endif

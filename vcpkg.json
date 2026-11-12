@@ -3,7 +3,7 @@
   "version-string": "0.1.0",
   "builtin-baseline": "d90a9b159c08169f39adcd1b0f1ac0ca12c4b96c",
   "dependencies": [
-    "asio",
+    "boost-cobalt",
     "catch2",
     "glaze",
     "libiconv",

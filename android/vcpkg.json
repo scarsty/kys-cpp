@@ -2,7 +2,7 @@
   "name": "kys-cpp-android",
   "version-string": "0.1.0",
   "dependencies": [
-    "asio",
+    "boost-cobalt",
     "glaze",
     "picosha2",
     "libzip",

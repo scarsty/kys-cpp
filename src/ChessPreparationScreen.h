@@ -8,9 +8,10 @@
 #include "ChessPreparationModel.h"
 #include "ChessScreenLayout.h"
 #include "ChessUiCommon.h"
-#include "Widget.h"
+#include "UiRegion.h"
 
 #include <functional>
+#include <ranges>
 #include <string>
 
 namespace KysChess
@@ -48,6 +49,7 @@ public:
     void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
 
     void draw() override;
+    void layout() override;
     UiBackground backgroundPolicy() const override
     {
         return UiBackground::SceneOnly;
@@ -73,13 +75,11 @@ private:
         Primary
     };
 
-    struct Control
+    struct Control : UiRegion
     {
         std::string key;
-        PanelFrame frame{ };
         std::string tooltip;
         UiAction activate;
-        bool enabled = true;
         bool touchConfirmation = false;
         UiAction preview;
         UiAction shortcut;
@@ -87,7 +87,26 @@ private:
         bool tooltipBelow{ };
         std::vector<PanelTextSourceRow> tooltipRows;
         std::string confirmationLabel;
+
+        PanelFrame frame() const
+        {
+            return {x_, y_, w_, h_};
+        }
+
+        // 點擊、長按及裝備浮窗由整備畫面的手勢處理。
+        PointerResult onPointerEvent(const PointerEvent&) override
+        {
+            return PointerResult::Ignored;
+        }
     };
+
+    auto controls() const
+    {
+        return getChilds() |
+               std::views::transform([](const auto& child) -> Control& { return static_cast<Control&>(*child); });
+    }
+    Control& addControl(std::string key, PanelFrame frame, std::string tooltip, UiAction action);
+    Control* findControl(const std::string& key) const;
 
     const ChessGameSession& session_;
     UiOutput<int> decisions_;
@@ -98,7 +117,6 @@ private:
     ChessCharacterInspectorState characterInspector_;
     View view_ = View::Piece;
     ChessPreparationHistory history_;
-    std::vector<Control> controls_;
     std::vector<std::function<void()>> drawings_;
     std::size_t guideDrawingStart_{ };
 
@@ -116,7 +134,6 @@ private:
     PanelFrame popoverFrame_{ };
     PanelFrame popoverClose_{ };
     int popoverScrollMax_{ };
-    double popoverLeaveSince_{ };
     bool popoverDragging_{ };
     int dismissedPopoverId_ = -1;
     PanelFrame team_{ };
@@ -126,8 +143,8 @@ private:
     PanelFrame footer_{ };
     std::string focusKey_;
     std::string pressedKey_;
-    std::string hoverKey_;
-    double hoverSince_{ };
+    std::string previewOrigin_;
+    std::optional<double> previewLeaveSince_;
     bool keyboardFocus_ = false;
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
@@ -190,13 +207,14 @@ private:
     void ban(UiFlow &ui, int roleId);
     void deploy(UiFlow &ui);
     void activate(std::string key, bool touch = false);
-    int hit(SDL_FPoint point) const;
-    int focusIndex() const;
+    Control* hit(SDL_FPoint point);
+    Widget* focusedChild() override;
+    Widget* hoverTarget(SDL_FPoint point) override;
     void moveFocus(int dx, int dy);
 
-    int button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = {},
-               bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
-               Color color = {236, 232, 214, 255}, bool touchConfirmation = false, UiAction preview = {});
+    Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = {},
+                    bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
+                    Color color = {236, 232, 214, 255}, bool touchConfirmation = false, UiAction preview = {});
     void panel(PanelFrame frame);
     void text(std::string value, int x, int y, int size = 18,
         Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
@@ -204,17 +222,17 @@ private:
     void icon(Icon icon, PanelFrame frame, Color color = { 221, 200, 141, 255 });
     void drawIcon(Icon icon, PanelFrame frame, Color color);
     void synergyIcon(int iconId, PanelFrame frame, Color color);
-    int iconButton(std::string key, PanelFrame frame, Icon icon, std::string label, UiAction action,
-                   std::string tooltip = {}, bool enabled = true, bool selected = false,
-                   Color color = ChessUiStyle::ink, Treatment treatment = Treatment::Quiet);
+    Control& iconButton(std::string key, PanelFrame frame, Icon icon, std::string label, UiAction action,
+                        std::string tooltip = {}, bool enabled = true, bool selected = false,
+                        Color color = ChessUiStyle::ink, Treatment treatment = Treatment::Quiet);
     void pieceCard(const ChessSessionPiece& piece, PanelFrame frame, bool compact);
     void drawPieceCard(const PieceCard& card, PanelFrame frame);
     std::vector<std::pair<int, PanelFrame>> pieceEquipmentFrames(const PieceCard& card, PanelFrame frame) const;
     std::map<int, PanelFrame> cardFrames() const;
     void animateCardsFrom(const std::map<int, PanelFrame>& previous);
     void prose(const std::vector<PanelTextSourceRow>& rows, PanelFrame frame);
-    UiTask<void> trackPreview(UiFlow ui);
-    void updatePreview();
+    UiTask<void> previewControl(UiFlow ui, std::string key, std::uint64_t revision);
+    void showTooltip(const Control& control);
 
     struct Tooltip
     {

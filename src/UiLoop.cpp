@@ -1,11 +1,11 @@
 #include "UiLoop.h"
 #include "UiWait.h"
 
-#include <SDL3/SDL_timer.h>
 #include <algorithm>
-#include <asio/steady_timer.hpp>
-#include <asio/this_coro.hpp>
-#include <asio/use_awaitable.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <boost/cobalt/op.hpp>
+#include <boost/cobalt/race.hpp>
+#include <boost/cobalt/this_coro.hpp>
 #include <cassert>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -19,7 +19,9 @@ struct UiLoop::FrameWait
 };
 
 UiLoop::UiLoop(std::function<void()> frame, std::function<void()> poll, std::chrono::steady_clock::duration interval) :
-    frame_(std::move(frame)), poll_(std::move(poll)), interval_(interval)
+    frame_(std::move(frame)),
+    poll_(std::move(poll)),
+    interval_(interval)
 {
     assert(interval_ > std::chrono::steady_clock::duration::zero());
 }
@@ -30,9 +32,37 @@ UiLoop& UiLoop::current()
     return *active_;
 }
 
+boost::cobalt::promise<void> UiLoop::start(UiTask<void> task, boost::asio::executor_arg_t, boost::asio::any_io_executor)
+{
+    co_await boost::cobalt::left_race(std::move(task), pump());
+}
+
+void UiLoop::run(UiTask<void> task)
+{
+    assert(!active_ && "UI event loops cannot nest; use co_await");
+    active_ = this;
+    UiScopeExit reset(
+        []
+        {
+            active_ = nullptr;
+        });
+    context_.restart();
+    auto running = start(std::move(task), boost::asio::executor_arg, executor());
+#ifdef __EMSCRIPTEN__
+    while (!running.ready())
+    {
+        context_.poll();
+        emscripten_sleep(1);
+    }
+#else
+    context_.run();
+#endif
+    running.get();
+}
+
 UiTask<void> UiLoop::nextFrame()
 {
-    const auto executor = co_await asio::this_coro::executor;
+    const auto executor = co_await boost::cobalt::this_coro::executor;
     assert(active_ == this && &executor.context() == &context_);
     FrameWait wait;
     frames_.push_back(&wait);
@@ -46,49 +76,34 @@ UiTask<void> UiLoop::nextFrame()
 
 UiTask<void> UiLoop::delay(std::chrono::steady_clock::duration duration)
 {
-    asio::steady_timer timer(co_await asio::this_coro::executor);
+    boost::asio::steady_timer timer(co_await boost::cobalt::this_coro::executor);
     timer.expires_after(std::max(duration, std::chrono::steady_clock::duration::zero()));
-    co_await timer.async_wait(asio::use_awaitable);
-    const auto cancellation = co_await asio::this_coro::cancellation_state;
-    if (cancellation.cancelled() != asio::cancellation_type::none)
-    {
-        throw asio::system_error(asio::error::operation_aborted);
-    }
+    co_await timer.async_wait(boost::cobalt::use_op);
 }
 
-void UiLoop::cancel()
+UiTask<void> UiLoop::pump()
 {
-    cancellation_.emit(asio::cancellation_type::all);
-}
-
-void UiLoop::pump(const bool& done)
-{
-    for (int count = 0; count < 64 && !done && context_.poll_one(); ++count)
+    boost::asio::steady_timer timer(co_await boost::cobalt::this_coro::executor);
+    auto nextFrame = std::chrono::steady_clock::now();
+    for (;;)
     {
-    }
-    if (done)
-    {
-        return;
-    }
-    if (poll_)
-    {
-        poll_();
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (now >= nextFrame_)
-    {
-        nextFrame_ = now + interval_;
-        frame_();
-        auto ready = std::move(frames_);
-        frames_.clear();
-        for (const auto& entry : ready)
+        if (poll_)
         {
-            entry->ready.publish(true);
+            poll_();
         }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= nextFrame)
+        {
+            nextFrame = now + interval_;
+            frame_();
+            auto ready = std::move(frames_);
+            frames_.clear();
+            for (const auto& entry : ready)
+            {
+                entry->ready.publish(true);
+            }
+        }
+        timer.expires_after(std::chrono::milliseconds(1));
+        co_await timer.async_wait(boost::cobalt::use_op);
     }
-#ifdef __EMSCRIPTEN__
-    emscripten_sleep(1);
-#else
-    SDL_Delay(1);
-#endif
 }

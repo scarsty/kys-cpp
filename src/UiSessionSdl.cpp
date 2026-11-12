@@ -139,8 +139,7 @@ UiTask<void> UiSession::serveSystemRequests()
         {
             if (auto scope = request.game.lock())
             {
-                scope->returnToTitle = true;
-                scope->cancellation.emit(asio::cancellation_type::all);
+                scope->returnRequested.publish(true);
             }
         }
     }

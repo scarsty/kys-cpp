@@ -374,6 +374,8 @@ class Widget
   protected:
     // 輸入焦點可與視覺選取不同，例如物品分類列與保留選取的物品格。
     virtual Widget* focusedChild();
+    virtual Widget* hoverTarget(SDL_FPoint point);
+    Widget* findPointerTarget(SDL_FPoint point);
 
     template <class Handler>
     static std::optional<std::pair<std::size_t, PointerResult>> routePointerEventPath(std::size_t count,
@@ -473,7 +475,6 @@ class Widget
     void layoutSelfChilds();
     bool dispatchFocusedInput(EngineEvent &event, bool repeated = false);
     void backRunSelfChilds();
-    Widget* findPointerTarget(SDL_FPoint uiPoint);
     bool collectPointerTargetPath(
         Widget* target,
         std::vector<Widget*>& path);

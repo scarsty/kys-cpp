@@ -15,7 +15,7 @@ if(WASM_DEPS_DIR)
     set(unordered_dense_DIR "${WASM_DEPS_DIR}/share/unordered_dense")
 endif()
 
-find_package(asio CONFIG REQUIRED)
+find_package(Boost REQUIRED COMPONENTS cobalt)
 find_package(unordered_dense CONFIG REQUIRED)
 find_package(SndFile CONFIG REQUIRED)
 
@@ -42,12 +42,12 @@ add_compile_options(
 )
 
 add_executable(kyschess ${SRC_LIST})
-target_compile_definitions(kyschess PRIVATE ASIO_DISABLE_THREADS)
+target_compile_definitions(kyschess PRIVATE BOOST_ASIO_DISABLE_THREADS)
 kys_enable_deterministic_floating_point(kyschess)
 
 # Link libraries: all from vcpkg wasm32-emscripten
 target_link_libraries(kyschess
-    asio::asio
+    Boost::cobalt
     unordered_dense::unordered_dense
     SDL3_mixer
     fluidsynth
