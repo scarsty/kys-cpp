@@ -153,8 +153,7 @@ void BattleLogView::rebuildEntries()
     for (int index = 0; index < actions_->getChildCount(); ++index)
     {
         auto& button = *actions_->getChild(index);
-        button.setVisible(model_.live || (index != 4 && index != 5));
-        button.setEnabled(!(index == 5 && model_.finished));
+        button.setVisible(model_.live || (index != 4 && index != 5)).setEnabled(!(index == 5 && model_.finished));
     }
 }
 

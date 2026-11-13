@@ -146,6 +146,10 @@ void UiSession::attach(UiPresentation& presentation)
 {
     assert(!Widget::input_dispatch_);
     assert(!presentation.view_.parent());
+    assert(std::ranges::none_of(presentations_, [&](const auto* other)
+        {
+            return &other->view_ == &presentation.view_;
+        }));
     presentation.view_.visible_ = true;
     presentations_.push_back(&presentation);
     if (presentation.inputOwnership_ == UiInputOwnership::Modal)
@@ -186,15 +190,6 @@ void UiSession::renderFrame()
         {
             if (screen->priority_ == priority)
             {
-                const auto previous = std::ranges::find_if(drawing,
-                    [screen](const auto* other)
-                    {
-                        return &other->view_ == &screen->view_;
-                    });
-                if (previous != drawing.end())
-                {
-                    drawing.erase(previous);
-                }
                 drawing.push_back(screen);
             }
         }

@@ -8,10 +8,10 @@
 #include "ChessPreparationModel.h"
 #include "ChessScreenLayout.h"
 #include "ChessUiCommon.h"
+#include "UIRenderer.h"
 #include "UiControls.h"
 #include "UiRegion.h"
 
-#include <functional>
 #include <ranges>
 #include <string>
 
@@ -44,7 +44,6 @@ public:
 
     void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
 
-    void draw() override;
     void layout() override;
     void drawTopmostOverlay() override;
     bool onNavigate(UiNavigation navigation) override;
@@ -65,6 +64,15 @@ private:
         Primary
     };
 
+    struct ButtonAppearance
+    {
+        std::string label;
+        bool selected{ };
+        Treatment treatment{ };
+        Color color{ };
+        std::optional<Icon> icon;
+    };
+
     struct Control : UiRegion
     {
         explicit Control(ChessPreparationScreen& screen) : screen(screen) { }
@@ -78,6 +86,7 @@ private:
         bool tooltipBelow{ };
         std::vector<PanelTextSourceRow> tooltipRows;
         std::string confirmationLabel;
+        std::optional<ButtonAppearance> appearance;
 
         PanelFrame frame() const
         {
@@ -85,19 +94,27 @@ private:
         }
 
         PointerResult onPointerEvent(const PointerEvent& event) override;
+        void draw() override;
         void bindPreview();
     };
 
     auto controls() const
     {
-        return controls_->getChilds() | std::views::transform([](const auto& child) -> Control&
-                   {
-                       return static_cast<Control&>(*child);
-                   });
+        return controls_->getChilds()
+            | std::views::filter([](const auto& child)
+                {
+                    return dynamic_cast<Control*>(child.get()) != nullptr;
+                })
+            | std::views::transform([](const auto& child) -> Control&
+                {
+                    return static_cast<Control&>(*child);
+                });
     }
     Control& addControl(std::string key, PanelFrame frame, std::string tooltip, UiAction action);
     Control* findControl(const std::string& key) const;
     UiFocusGroup* controls_{ };
+    struct Cards;
+    UIRenderer::Recording recordStatic();
 
     const ChessGameSession& session_;
     ChessGuiSessionAdapter &controller_;
@@ -107,8 +124,6 @@ private:
     ChessCharacterInspectorState characterInspector_;
     View view_ = View::Piece;
     ChessPreparationHistory history_;
-    std::vector<std::function<void()>> drawings_;
-    std::size_t guideDrawingStart_{ };
 
     struct PieceCard
     {

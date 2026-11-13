@@ -4,16 +4,20 @@
 #include <type_traits>
 #include <cassert>
 
-UIRenderer::Drawing UIRenderer::compose(const std::function<void()>& layout)
+UIRenderer::Recording::Recording(UIRenderer& renderer, Drawing& drawing) : renderer_(renderer), drawing_(drawing)
 {
-    assert(!executing_);
-    auto saved = std::move(commands_);
-    commands_.clear();
-    layout();
-    Drawing drawing;
-    drawing.commands_ = std::move(commands_);
-    commands_ = std::move(saved);
-    return drawing;
+    assert(!renderer_.executing_);
+    renderer_.commands_.swap(drawing_.commands_);
+}
+
+UIRenderer::Recording::~Recording()
+{
+    renderer_.commands_.swap(drawing_.commands_);
+}
+
+UIRenderer::Recording UIRenderer::record(Drawing& drawing)
+{
+    return Recording(*this, drawing);
 }
 
 void UIRenderer::draw(const Drawing& drawing)

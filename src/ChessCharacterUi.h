@@ -2,6 +2,7 @@
 
 #include "ChessCharacterPresentation.h"
 #include "ChessUiStyle.h"
+#include "UIRenderer.h"
 
 namespace KysChess
 {
@@ -110,7 +111,7 @@ struct ChessInspectorControl
 
 struct ChessInspectorContent
 {
-    std::vector<std::function<void()>> drawings;
+    UIRenderer::Drawing drawing;
     std::vector<ChessInspectorControl> controls;
 };
 
@@ -142,280 +143,248 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
 {
     using namespace ChessUiStyle;
     ChessInspectorContent content;
-    const int x = frame.x + 12, y = frame.y + 12, width = frame.w - 24;
-    const int size = 24;
-    const int identityHeight = 78;
-    const auto text = [&](std::string value, int px, int py, int fontSize, Color color, int w, int lines = 1)
     {
-        content.drawings.push_back([=]
-            {
-                label(value, fontSize, px, py, color, w, lines);
-            });
-    };
-    const auto entry = [&](ChessCharacterEntry value, SDL_Rect area, int fontSize, bool stacked)
-    {
-        content.drawings.push_back([=]
-            {
-                drawChessCharacterEntry(value, area, fontSize, stacked);
-            });
-    };
-    content.drawings.push_back([=]
-        {
-            drawChessCharacterIdentity(character, { x, y, width, identityHeight }, size);
-        });
-    if (character.growthSummary)
-    {
-        const auto growth = *character.growthSummary;
-        for (int i = 0; i < (growth.showLuck ? 2 : 1); ++i)
-        {
-            const SDL_Rect area{ x + width - 64, y + i * 32, 64, 30 };
-            const auto symbol = i == 0 ? Icon::Victory : Icon::Luck;
-            const auto value = std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks);
-            content.drawings.push_back([=]
-                {
-                    asset("chess-preparation", iconId(symbol), { area.x, area.y + 3, 24, 24 }, false, gold);
-                    label(value, 16, area.x + 28, area.y + 7, ink, area.w - 28);
-                });
-            content.controls.push_back({ .frame = area, .section = 0, .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon) : std::format("賭運 {} 層 · 致命傷害時免死機率 {}%", growth.luckStacks, growth.luckChance) });
-        }
-    }
-    if (!state.expanded)
-    {
-        const int statsY = y + identityHeight + 6;
-        content.drawings.push_back([=]
-            {
-                drawChessCharacterStats(character, { x, statsY, width, 56 }, 4, 4, size);
-            });
-        int top = statsY + 60;
-        for (int i = 0; i < std::min(2, static_cast<int>(character.abilities.size())); ++i)
-        {
-            const int index = i == 1 ? static_cast<int>(character.abilities.size()) - 1 : 0;
-            const SDL_Rect area{ x, top + i * 44, width, 42 };
-            entry(character.abilities[index], area, 20, false);
-            content.controls.push_back({ .frame = area, .section = 1, .entry = index, .tooltip = character.abilities[index].tooltip });
-        }
-        top += 94;
-        for (int slot = 0; slot < 2; ++slot)
-        {
-            const SDL_Rect area{ x + slot * (width + 8) / 2, top, (width - 8) / 2, 54 };
-            auto equipment = character.equipment[slot];
-            const bool pick = character.equipmentEditable && equipment.id < 0;
-            if (equipment.id < 0)
-            {
-                content.drawings.push_back([=]
-                    {
-                        controlLabel(area, character.equipmentEditable ? equipment.title : "—", 16,
-                            muted, slot == 0 ? Icon::Sword : Icon::Armor, muted);
-                    });
-            }
-            else
-            {
-                entry(equipment, area, 18, true);
-            }
-            content.controls.push_back({ .frame = area, .section = 2, .entry = slot, .tooltip = pick ? (slot == 0 ? "選擇武器" : "選擇防具") : equipment.id < 0 ? (slot == 0 ? "未裝備武器" : "未裝備防具") :
-                                                                                                                                                                  "查看裝備效果",
-                .equipmentSlot = pick ? std::optional(slot) : std::nullopt });
-        }
-        top += 58;
-        const int synergyCount = static_cast<int>(character.synergies.size());
-        const bool compactSynergies = synergyCount > 4;
-        const int synergyColumns = compactSynergies ? 3 : 2;
-        const int synergyRowHeight = compactSynergies ? std::min(52, 104 / ((synergyCount + 2) / 3)) : 52;
-        for (int i = 0; i < synergyCount; ++i)
-        {
-            const SDL_Rect area{ x + i % synergyColumns * (width + 8) / synergyColumns,
-                top + i / synergyColumns * synergyRowHeight,
-                (width + 8) / synergyColumns - 8, synergyRowHeight - 2 };
-            if (compactSynergies)
-            {
-                const auto synergy = character.synergies[i];
-                content.drawings.push_back([=]
-                    {
-                        drawChessCharacterSynergyIcon(synergy, area);
-                    });
-            }
-            else
-            {
-                entry(character.synergies[i], area, 18, true);
-            }
-            content.controls.push_back({ .frame = area, .section = 3, .entry = i, .tooltip = character.synergies[i].tooltip });
-        }
-        const int actionHeight = 44;
-        const int actionY = frame.y + frame.h - actionHeight - 12;
-        content.controls.push_back({ .frame = navigationFrame.value_or(SDL_Rect{ x, actionY, width, actionHeight }),
-            .label = "詳細資料",
-            .icon = Icon::List,
-            .action = true,
-            .section = 0 });
-        return content;
-    }
-
-    const int tabY = y + identityHeight + 12, tabHeight = 44;
-    constexpr std::array names{ "屬性", "武學", "裝備", "羈絆" };
-    for (int i = 0; i < 4; ++i)
-    {
-        content.controls.push_back({ .frame = { x + i * width / 4, tabY, width / 4 - 4, tabHeight },
-            .label = names[i],
-            .selected = state.section == i,
-            .section = i });
-    }
-    const int bodyY = tabY + tabHeight + 16;
-    const int footerY = frame.y + frame.h - 56;
-    int pageCount = 1;
-    if (state.section == 0)
-    {
-        const int statsHeight = 132;
-        const int contextY = bodyY + statsHeight + 12;
-        std::vector<std::pair<std::string, int>> gains;
+        auto recording = UIRenderer::getInstance()->record(content.drawing);
+        const int x = frame.x + 12, y = frame.y + 12, width = frame.w - 24;
+        const int size = 24;
+        const int identityHeight = 78;
+        drawChessCharacterIdentity(character, { x, y, width, identityHeight }, size);
         if (character.growthSummary)
         {
-            for (const auto& stat : chessCharacterStats(character.growthSummary->stats))
+            const auto growth = *character.growthSummary;
+            for (int i = 0; i < (growth.showLuck ? 2 : 1); ++i)
             {
-                if (stat.second != 0)
-                {
-                    gains.push_back(stat);
-                }
+                const SDL_Rect area{ x + width - 64, y + i * 32, 64, 30 };
+                const auto symbol = i == 0 ? Icon::Victory : Icon::Luck;
+                const auto value = std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks);
+                asset("chess-preparation", iconId(symbol), { area.x, area.y + 3, 24, 24 }, false, gold);
+                label(value, 16, area.x + 28, area.y + 7, ink, area.w - 28);
+                content.controls.push_back({ .frame = area, .section = 0, .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon) : std::format("賭運 {} 層 · 致命傷害時免死機率 {}%", growth.luckStacks, growth.luckChance) });
             }
         }
-        const int growthRowHeight = 34;
-        const int contextHeight = character.growthSummary ? 28 + std::max(1, (static_cast<int>(gains.size()) + 3) / 4) * growthRowHeight : character.statsNote.empty() ? 0 :
-                                                                                                                                                                         48;
-        const bool contextPage = contextY + contextHeight > footerY;
-        pageCount = contextPage ? 2 : 1;
-        state.page = std::clamp(state.page, 0, pageCount - 1);
-        if (!contextPage || state.page == 0)
+        if (!state.expanded)
         {
-            content.drawings.push_back([=]
+            const int statsY = y + identityHeight + 6;
+            drawChessCharacterStats(character, { x, statsY, width, 56 }, 4, 4, size);
+            int top = statsY + 60;
+            for (int i = 0; i < std::min(2, static_cast<int>(character.abilities.size())); ++i)
+            {
+                const int index = i == 1 ? static_cast<int>(character.abilities.size()) - 1 : 0;
+                const SDL_Rect area{ x, top + i * 44, width, 42 };
+                drawChessCharacterEntry(character.abilities[index], area, 20, false);
+                content.controls.push_back({ .frame = area, .section = 1, .entry = index, .tooltip = character.abilities[index].tooltip });
+            }
+            top += 94;
+            for (int slot = 0; slot < 2; ++slot)
+            {
+                const SDL_Rect area{ x + slot * (width + 8) / 2, top, (width - 8) / 2, 54 };
+                auto equipment = character.equipment[slot];
+                const bool pick = character.equipmentEditable && equipment.id < 0;
+                if (equipment.id < 0)
                 {
-                    drawChessCharacterStats(character, { x, bodyY, width, statsHeight }, 4, 8, size);
-                });
-        }
-        if (!contextPage || state.page == 1)
-        {
-            const int top = contextPage ? bodyY : contextY;
-            if (character.growthSummary)
-            {
-                text("勝場加成", x, top, 18, gold, width);
-                if (gains.empty())
-                {
-                    text("尚無加成", x, top + 28, 16, muted, width);
-                }
-                for (int i = 0; i < static_cast<int>(gains.size()); ++i)
-                {
-                    const int px = x + (i % 4) * width / 4, py = top + 28 + (i / 4) * growthRowHeight;
-                    text(gains[i].first, px, py, 14, muted, width / 4 - 8);
-                    text(std::format("{:+}", gains[i].second), px, py + 16,
-                        16, positive, width / 4 - 8);
-                }
-            }
-            else
-            {
-                text(character.statsNote, x, top, 15, muted, width, 2);
-            }
-        }
-    }
-    else
-    {
-        const std::span<const ChessCharacterEntry> entries = state.section == 1 ? std::span(character.abilities) : state.section == 3 ? std::span(character.synergies) :
-                                                                                                                                        std::span<const ChessCharacterEntry>(character.equipment);
-        const int textSize = 19;
-        state.entry = std::clamp(state.entry, 0, std::max(0, static_cast<int>(entries.size()) - 1));
-        if (entries.empty())
-        {
-            text("無", x, bodyY, textSize, muted, width);
-        }
-        else
-        {
-            const auto& selected = entries[state.entry];
-            const int navWidth = 40;
-            const int headingHeight = 64;
-            if (state.entry > 0)
-            {
-                content.controls.push_back({ .frame = { x, bodyY, navWidth, headingHeight },
-                    .icon = Icon::Left,
-                    .entryStep = -1,
-                    .tooltip = std::string("上一項") + names[state.section] });
-            }
-            if (state.entry + 1 < static_cast<int>(entries.size()))
-            {
-                content.controls.push_back({ .frame = { x + width - navWidth, bodyY, navWidth, headingHeight },
-                    .icon = Icon::Right,
-                    .entryStep = 1,
-                    .tooltip = std::string("下一項") + names[state.section] });
-            }
-            entry(selected, { x + navWidth + 4, bodyY, width - navWidth * 2 - 8, headingHeight }, 20, true);
-            const int textY = bodyY + headingHeight + 8;
-            auto rows = selected.details;
-            std::optional<std::size_t> rangeRow;
-            if (selected.attackReachPixels)
-            {
-                assert(!rows.empty());
-                rangeRow = rows.size() - 1;
-                const int spacingBefore = std::exchange(rows.back().spacingBefore, 0);
-                rows.insert(rows.end() - 1, {
-                                                .text = std::format("射程 {:.0f}像素", *selected.attackReachPixels),
-                                                .spacingBefore = spacingBefore,
-                                                .spacingAfter = 4,
-                                            });
-            }
-            const int availableHeight = footerY - textY - 8
-                - ((state.section == 2 && character.equipmentEditable) || state.section == 3 ? 52 : 0);
-            const auto pages = paginatePanelText(rows, width - 8, textSize, availableHeight);
-            pageCount = static_cast<int>(pages.size());
-            state.page = std::clamp(state.page, 0, pageCount - 1);
-            for (const auto& line : pages[state.page])
-            {
-                const int lineX = x + line.indentPixels, lineY = textY + line.y;
-                if (rangeRow == line.sourceRow)
-                {
-                    const int valueX = lineX + line.fontSize * 2 + 8;
-                    text("射程", lineX, lineY, line.fontSize, muted, width - line.indentPixels);
-                    text(std::format("{:.0f}像素", *selected.attackReachPixels), valueX, lineY,
-                        line.fontSize, gold, width - (valueX - x));
+                    controlLabel(area, character.equipmentEditable ? equipment.title : "—", 16,
+                        muted, slot == 0 ? Icon::Sword : Icon::Armor, muted);
                 }
                 else
                 {
-                    text(line.text, lineX, lineY,
-                        line.fontSize, panelTextColor(line.tone), width - line.indentPixels);
+                    drawChessCharacterEntry(equipment, area, 18, true);
+                }
+                content.controls.push_back({ .frame = area, .section = 2, .entry = slot, .tooltip = pick ? (slot == 0 ? "選擇武器" : "選擇防具") : equipment.id < 0 ? (slot == 0 ? "未裝備武器" : "未裝備防具") :
+                                                                                                                                                                      "查看裝備效果",
+                    .equipmentSlot = pick ? std::optional(slot) : std::nullopt });
+            }
+            top += 58;
+            const int synergyCount = static_cast<int>(character.synergies.size());
+            const bool compactSynergies = synergyCount > 4;
+            const int synergyColumns = compactSynergies ? 3 : 2;
+            const int synergyRowHeight = compactSynergies ? std::min(52, 104 / ((synergyCount + 2) / 3)) : 52;
+            for (int i = 0; i < synergyCount; ++i)
+            {
+                const SDL_Rect area{ x + i % synergyColumns * (width + 8) / synergyColumns,
+                    top + i / synergyColumns * synergyRowHeight,
+                    (width + 8) / synergyColumns - 8, synergyRowHeight - 2 };
+                if (compactSynergies)
+                {
+                    const auto synergy = character.synergies[i];
+                    drawChessCharacterSynergyIcon(synergy, area);
+                }
+                else
+                {
+                    drawChessCharacterEntry(character.synergies[i], area, 18, true);
+                }
+                content.controls.push_back({ .frame = area, .section = 3, .entry = i, .tooltip = character.synergies[i].tooltip });
+            }
+            const int actionHeight = 44;
+            const int actionY = frame.y + frame.h - actionHeight - 12;
+            content.controls.push_back({ .frame = navigationFrame.value_or(SDL_Rect{ x, actionY, width, actionHeight }),
+                .label = "詳細資料",
+                .icon = Icon::List,
+                .action = true,
+                .section = 0 });
+        }
+        else
+        {
+            const int tabY = y + identityHeight + 12, tabHeight = 44;
+            constexpr std::array names{ "屬性", "武學", "裝備", "羈絆" };
+            for (int i = 0; i < 4; ++i)
+            {
+                content.controls.push_back({ .frame = { x + i * width / 4, tabY, width / 4 - 4, tabHeight },
+                    .label = names[i],
+                    .selected = state.section == i,
+                    .section = i });
+            }
+            const int bodyY = tabY + tabHeight + 16;
+            const int footerY = frame.y + frame.h - 56;
+            int pageCount = 1;
+            if (state.section == 0)
+            {
+                const int statsHeight = 132;
+                const int contextY = bodyY + statsHeight + 12;
+                std::vector<std::pair<std::string, int>> gains;
+                if (character.growthSummary)
+                {
+                    for (const auto& stat : chessCharacterStats(character.growthSummary->stats))
+                    {
+                        if (stat.second != 0)
+                        {
+                            gains.push_back(stat);
+                        }
+                    }
+                }
+                const int growthRowHeight = 34;
+                const int contextHeight = character.growthSummary ? 28 + std::max(1, (static_cast<int>(gains.size()) + 3) / 4) * growthRowHeight : character.statsNote.empty() ? 0 :
+                                                                                                                                                                                 48;
+                const bool contextPage = contextY + contextHeight > footerY;
+                pageCount = contextPage ? 2 : 1;
+                state.page = std::clamp(state.page, 0, pageCount - 1);
+                if (!contextPage || state.page == 0)
+                {
+                    drawChessCharacterStats(character, { x, bodyY, width, statsHeight }, 4, 8, size);
+                }
+                if (!contextPage || state.page == 1)
+                {
+                    const int top = contextPage ? bodyY : contextY;
+                    if (character.growthSummary)
+                    {
+                        label("勝場加成", 18, x, top, gold, width);
+                        if (gains.empty())
+                        {
+                            label("尚無加成", 16, x, top + 28, muted, width);
+                        }
+                        for (int i = 0; i < static_cast<int>(gains.size()); ++i)
+                        {
+                            const int px = x + (i % 4) * width / 4, py = top + 28 + (i / 4) * growthRowHeight;
+                            label(gains[i].first, 14, px, py, muted, width / 4 - 8);
+                            label(std::format("{:+}", gains[i].second), 16, px, py + 16, positive, width / 4 - 8);
+                        }
+                    }
+                    else
+                    {
+                        label(character.statsNote, 15, x, top, muted, width, 2);
+                    }
                 }
             }
-            if (state.section == 2 && character.equipmentEditable)
+            else
             {
-                content.controls.push_back({ .frame = { x, footerY - 52, width, 44 },
-                    .label = selected.id < 0 ? "選擇裝備" : "更換裝備",
-                    .icon = Icon::Bag,
-                    .action = true,
-                    .equipmentSlot = state.entry });
+                const std::span<const ChessCharacterEntry> entries = state.section == 1 ? std::span(character.abilities) : state.section == 3 ? std::span(character.synergies) :
+                                                                                                                                                std::span<const ChessCharacterEntry>(character.equipment);
+                const int textSize = 19;
+                state.entry = std::clamp(state.entry, 0, std::max(0, static_cast<int>(entries.size()) - 1));
+                if (entries.empty())
+                {
+                    label("無", textSize, x, bodyY, muted, width);
+                }
+                else
+                {
+                    const auto& selected = entries[state.entry];
+                    const int navWidth = 40;
+                    const int headingHeight = 64;
+                    if (state.entry > 0)
+                    {
+                        content.controls.push_back({ .frame = { x, bodyY, navWidth, headingHeight },
+                            .icon = Icon::Left,
+                            .entryStep = -1,
+                            .tooltip = std::string("上一項") + names[state.section] });
+                    }
+                    if (state.entry + 1 < static_cast<int>(entries.size()))
+                    {
+                        content.controls.push_back({ .frame = { x + width - navWidth, bodyY, navWidth, headingHeight },
+                            .icon = Icon::Right,
+                            .entryStep = 1,
+                            .tooltip = std::string("下一項") + names[state.section] });
+                    }
+                    drawChessCharacterEntry(selected, { x + navWidth + 4, bodyY, width - navWidth * 2 - 8, headingHeight }, 20, true);
+                    const int textY = bodyY + headingHeight + 8;
+                    auto rows = selected.details;
+                    std::optional<std::size_t> rangeRow;
+                    if (selected.attackReachPixels)
+                    {
+                        assert(!rows.empty());
+                        rangeRow = rows.size() - 1;
+                        const int spacingBefore = std::exchange(rows.back().spacingBefore, 0);
+                        rows.insert(rows.end() - 1, {
+                                                        .text = std::format("射程 {:.0f}像素", *selected.attackReachPixels),
+                                                        .spacingBefore = spacingBefore,
+                                                        .spacingAfter = 4,
+                                                    });
+                    }
+                    const int availableHeight = footerY - textY - 8
+                        - ((state.section == 2 && character.equipmentEditable) || state.section == 3 ? 52 : 0);
+                    const auto pages = paginatePanelText(rows, width - 8, textSize, availableHeight);
+                    pageCount = static_cast<int>(pages.size());
+                    state.page = std::clamp(state.page, 0, pageCount - 1);
+                    for (const auto& line : pages[state.page])
+                    {
+                        const int lineX = x + line.indentPixels, lineY = textY + line.y;
+                        if (rangeRow == line.sourceRow)
+                        {
+                            const int valueX = lineX + line.fontSize * 2 + 8;
+                            label("射程", line.fontSize, lineX, lineY, muted, width - line.indentPixels);
+                            label(std::format("{:.0f}像素", *selected.attackReachPixels), line.fontSize, valueX, lineY, gold, width - (valueX - x));
+                        }
+                        else
+                        {
+                            label(line.text, line.fontSize, lineX, lineY, panelTextColor(line.tone), width - line.indentPixels);
+                        }
+                    }
+                    if (state.section == 2 && character.equipmentEditable)
+                    {
+                        content.controls.push_back({ .frame = { x, footerY - 52, width, 44 },
+                            .label = selected.id < 0 ? "選擇裝備" : "更換裝備",
+                            .icon = Icon::Bag,
+                            .action = true,
+                            .equipmentSlot = state.entry });
+                    }
+                    if (state.section == 3)
+                    {
+                        content.controls.push_back({ .frame = { x, footerY - 52, width, 44 },
+                            .label = "羈絆一覽",
+                            .icon = Icon::Link,
+                            .action = true,
+                            .comboId = selected.id });
+                    }
+                }
             }
-            if (state.section == 3)
+            if (pageCount > 1)
             {
-                content.controls.push_back({ .frame = { x, footerY - 52, width, 44 },
-                    .label = "羈絆一覽",
-                    .icon = Icon::Link,
-                    .action = true,
-                    .comboId = selected.id });
+                const int buttonWidth = 44, height = 44;
+                if (state.page > 0)
+                {
+                    content.controls.push_back({ .frame = { x, footerY, buttonWidth, height }, .icon = Icon::Up, .pageStep = -1 });
+                }
+                label(std::format("{} / {}", state.page + 1, pageCount), 16, x + buttonWidth + 8, footerY + 13, muted, 68);
+                if (state.page + 1 < pageCount)
+                {
+                    content.controls.push_back({ .frame = { x + buttonWidth + 76, footerY, buttonWidth, height }, .icon = Icon::Down, .pageStep = 1 });
+                }
             }
+            content.controls.push_back({ .frame = navigationFrame.value_or(SDL_Rect{
+                                             x + width - 148, footerY, 148, 44 }),
+                .label = "角色摘要",
+                .icon = Icon::Collapse,
+                .action = true });
         }
     }
-    if (pageCount > 1)
-    {
-        const int buttonWidth = 44, height = 44;
-        if (state.page > 0)
-        {
-            content.controls.push_back({ .frame = { x, footerY, buttonWidth, height }, .icon = Icon::Up, .pageStep = -1 });
-        }
-        text(std::format("{} / {}", state.page + 1, pageCount), x + buttonWidth + 8,
-            footerY + 13, 16, muted, 68);
-        if (state.page + 1 < pageCount)
-        {
-            content.controls.push_back({ .frame = { x + buttonWidth + 76, footerY, buttonWidth, height }, .icon = Icon::Down, .pageStep = 1 });
-        }
-    }
-    content.controls.push_back({ .frame = navigationFrame.value_or(SDL_Rect{
-                                     x + width - 148, footerY, 148, 44 }),
-        .label = "角色摘要",
-        .icon = Icon::Collapse,
-        .action = true });
     return content;
 }
 }    // namespace KysChess

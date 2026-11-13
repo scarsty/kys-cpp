@@ -12,6 +12,7 @@
 #include "GameUtil.h"
 #include "SystemSettings.h"
 #include "TextureManager.h"
+#include "UiDrawing.h"
 #include "UiScrollArea.h"
 
 #include <cmath>
@@ -36,11 +37,6 @@ void fill(PanelFrame frame, Color color, int radius = 0)
 void outline(PanelFrame frame, Color color, int radius)
 {
     Engine::getInstance()->drawRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
-}
-
-void drawText(const std::string& value, int size, int x, int y, Color color)
-{
-    Font::getInstance()->draw(value, size, x, y, color);
 }
 
 bool contains(const PanelFrame& frame, SDL_FPoint point)
@@ -116,8 +112,7 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         const int height = std::min(screen.bounds().h - 144, std::max(200, text.height + 154));
         const int x = screen.inspector_.x - width - 8;
         const int y = std::clamp(screen.inspector_.y + (screen.inspector_.h - height) / 2, 80, screen.bounds().h - height - 72);
-        setPosition(x, y);
-        setSize(width, height);
+        setPosition(x, y).setSize(width, height);
         body->layout({ x + 20, y + 84, width - 60, height - 154 }, { float(width - 60), float(text.height) });
         close->setFrame({ x + width - 52, y + 8, 44, 44 });
         setVisible(true);
@@ -139,8 +134,8 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         fill({ frame.x, frame.y, frame.w, frame.h }, { 29, 26, 23, 250 }, 8);
         outline({ frame.x, frame.y, frame.w, frame.h }, { 177, 158, 120, 90 }, 8);
         fill({ frame.x + 20, frame.y + 20, 3, 28 }, tier);
-        drawText(title, 22, frame.x + 36, frame.y + 24, tier);
-        drawText(context, 15, frame.x + 36, frame.y + 54, muted);
+        Font::getInstance()->draw(title, 22, frame.x + 36, frame.y + 24, tier);
+        Font::getInstance()->draw(context, 15, frame.x + 36, frame.y + 54, muted);
         controlSurface(close->bounds(), close->interaction());
         const auto button = close->bounds();
         screen.drawIcon(Icon::Close, { button.x + 12, button.y + 12, 20, 20 }, muted);
@@ -150,12 +145,12 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
             const int y = row.y - int(body->offset().y);
             if (y >= 0 && y + row.fontSize <= viewport.h)
             {
-                drawText(row.text, row.fontSize, viewport.x + row.indentPixels, viewport.y + y, panelTextColor(row.tone));
+                Font::getInstance()->draw(row.text, row.fontSize, viewport.x + row.indentPixels, viewport.y + y, panelTextColor(row.tone));
             }
         }
         body->drawScrollbars();
-        drawText(body->maximum().y > 0 ? "滾輪／拖曳／Page Up、Down 捲動 · Esc 關閉" : screen.popoverShield_->getVisible() ? "已固定 · 點外側或按 Esc 關閉" :
-                                                                                                                             "點選裝備可固定說明",
+        Font::getInstance()->draw(body->maximum().y > 0 ? "滾輪／拖曳／Page Up、Down 捲動 · Esc 關閉" : screen.popoverShield_->getVisible() ? "已固定 · 點外側或按 Esc 關閉" :
+                                                                                                                                              "點選裝備可固定說明",
             14, frame.x + 20, frame.y + frame.h - 30, muted);
     }
 
@@ -219,111 +214,154 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
     // 保留擂鼓山及天氣的繪製；場景動畫由場景生命週期持續執行。
 }
 
+struct ChessPreparationScreen::Cards : Widget
+{
+    explicit Cards(ChessPreparationScreen& screen) : screen(screen) { setEnabled(false); }
+
+    ChessPreparationScreen& screen;
+
+    void draw() override
+    {
+        const auto now = Engine::getTicks();
+        // 靜止卡片先畫，移動卡片置頂；導覽仍由後面的子項繪製。
+        for (const bool moving : { false, true })
+        {
+            for (const auto& card : screen.pieceCards_)
+            {
+                const auto motion = screen.cardMotions_.find(card.piece.instanceId);
+                const bool active = motion != screen.cardMotions_.end() && motion->second.active(now);
+                if (active == moving)
+                {
+                    screen.drawPieceCard(card, active ? motion->second.frame(now) : card.frame);
+                }
+            }
+        }
+    }
+};
+
+namespace
+{
+class AttentionOutline : public UiRegion
+{
+public:
+    AttentionOutline(SDL_Rect frame, Color color, int thickness = 3) : UiRegion(frame), color_(color), thickness_(thickness)
+    {
+        setEnabled(false);
+    }
+
+    void draw() override { attentionOutline(bounds(), color_, thickness_); }
+
+private:
+    Color color_;
+    int thickness_;
+};
+}    //namespace
+
+UIRenderer::Recording ChessPreparationScreen::recordStatic()
+{
+    const auto& children = controls_->getChilds();
+    auto* drawing = children.empty() ? nullptr : dynamic_cast<UiDrawing*>(children.back().get());
+    if (!drawing)
+    {
+        drawing = controls_->addChild<UiDrawing>();
+    }
+    return UIRenderer::getInstance()->record(drawing->content);
+}
+
 void ChessPreparationScreen::panel(PanelFrame frame)
 {
-    drawings_.push_back([frame] { fill(frame, panelFill, Spacing::panelCorner); });
+    auto recording = recordStatic();
+    fill(frame, panelFill, Spacing::panelCorner);
 }
 
 void ChessPreparationScreen::text(std::string value, int x, int y, int size, Color color, int width, int lines)
 {
-    drawings_.push_back([=] {
-        if (width <= 0)
-        {
-            drawText(value, size, x, y, color);
-            return;
-        }
+    auto recording = recordStatic();
+    if (width <= 0)
+    {
+        Font::getInstance()->draw(value, size, x, y, color);
+    }
+    else
+    {
         ChessUiStyle::label(value, size, x, y, color, width, lines);
-    });
+    }
 }
 
 void ChessPreparationScreen::image(std::string group, int id, PanelFrame frame)
 {
-    drawings_.push_back([=] { ChessUiStyle::asset(group, id, {frame.x, frame.y, frame.w, frame.h}, true); });
+    auto recording = recordStatic();
+    ChessUiStyle::asset(group, id, { frame.x, frame.y, frame.w, frame.h }, true);
 }
 
-// 圖示沿用正式資源的 WebP 貼圖群組，由 TextureManager 管理生命週期。
 void ChessPreparationScreen::drawIcon(Icon symbol, PanelFrame frame, Color color)
 {
-    ChessUiStyle::asset("chess-preparation", iconId(symbol),
-        {frame.x, frame.y, frame.w, frame.h}, false, color);
+    ChessUiStyle::asset("chess-preparation", iconId(symbol), { frame.x, frame.y, frame.w, frame.h }, false, color);
 }
 
 void ChessPreparationScreen::icon(Icon symbol, PanelFrame frame, Color color)
 {
-    drawings_.push_back([=, this] { drawIcon(symbol, frame, color); });
+    auto recording = recordStatic();
+    drawIcon(symbol, frame, color);
 }
 
 void ChessPreparationScreen::synergyIcon(int iconId, PanelFrame frame, Color color)
 {
-    drawings_.push_back([=] {
-        ChessUiStyle::asset("chess-synergies", iconId,
-            {frame.x, frame.y, frame.w, frame.h}, false, color);
-    });
+    auto recording = recordStatic();
+    ChessUiStyle::asset("chess-synergies", iconId, { frame.x, frame.y, frame.w, frame.h }, false, color);
 }
 
 ChessPreparationScreen::Control& ChessPreparationScreen::iconButton(std::string key, PanelFrame frame, Icon symbol,
-                                                                    std::string label, UiAction action,
-                                                                    std::string tooltip, bool enabled, bool selected,
-                                                                    Color color, Treatment treatment)
+    std::string label, UiAction action, std::string tooltip, bool enabled, bool selected, Color color, Treatment treatment)
 {
-    auto& control =
-        button(std::move(key), frame, {}, std::move(action), std::move(tooltip), enabled, selected, treatment);
-    drawings_.push_back(
-        [&control, symbol, label = std::move(label), color]
-        {
-            const auto frame = control.frame();
-            const bool enabled = control.enabled();
-            // 擴大圖示使用按鈕內部空間，保留原有控制項邊界。
-            const int iconSize =
-                std::min({36, frame.h - 8,
-                          label.empty() ? frame.w : std::max(24, frame.w - 24 - Font::getTextDrawSize(label) * 8)});
-            const int size =
-                label.empty() ? 20 : std::min(20, (frame.w - iconSize - 24) * 2 / Font::getTextDrawSize(label));
-            controlLabel({frame.x, frame.y, frame.w, frame.h}, label, size, enabled ? color : muted, symbol,
-                         enabled ? color : muted, iconSize);
-        });
+    auto& control = button(std::move(key), frame, std::move(label), std::move(action), std::move(tooltip), enabled, selected, treatment, color);
+    control.appearance->icon = symbol;
     return control;
 }
 
 ChessPreparationScreen::Control& ChessPreparationScreen::button(std::string key, PanelFrame frame, std::string label,
-    UiAction action, std::string tooltip, bool enabled,
-    bool selected, Treatment treatment, Color color)
+    UiAction action, std::string tooltip, bool enabled, bool selected, Treatment treatment, Color color)
 {
     if (replacementIncomingId_ >= 0 && !key.starts_with("replace-") && key != "text-prev" && key != "text-next") enabled = false;
     auto& control = addControl(std::move(key), frame, std::move(tooltip), std::move(action));
     control.setEnabled(enabled);
-    drawings_.push_back(
-        [this, &control, label = std::move(label), selected, treatment, color]
-        {
-            const auto frame = control.frame();
-            const bool enabled = control.enabled();
-            const auto state = control.interaction();
-            const bool hovered = !touchInput_ && state.hovered;
-            const bool focused = state.focused;
-            const bool armed = confirmation_.armedKey == control.key;
-            const bool confirming = armed && !control.confirmationLabel.empty();
-            const auto& caption = confirming ? control.confirmationLabel : label;
-            const bool highlighted = enabled && (hovered || armed || control.getState() == NodePress);
-            if (treatment != Treatment::Quiet || highlighted || selected || focused)
-                controlSurface({frame.x, frame.y, frame.w, frame.h}, {.hovered = highlighted,
-                                                                      .selected = selected,
-                                                                      .focused = (focused || armed) && enabled,
-                                                                      .disabled = !enabled,
-                                                                      .primary = treatment == Treatment::Primary,
-                                                                      .action = treatment == Treatment::Action,
-                                                                      .destructive = confirming});
-            int size = 20;
-            while (size > 16 && Font::getTextDrawSize(caption) * size / 2 > frame.w - 16)
-                --size;
-            const auto labelColor = !enabled                          ? muted
-                                    : confirming                      ? ink
-                                    : treatment == Treatment::Primary ? darkLabel
-                                                                      : color;
-            ChessUiStyle::label(caption, size,
-                                frame.x + std::max(6, (frame.w - Font::getTextDrawSize(caption) * size / 2) / 2),
-                                frame.y + (frame.h - size) / 2, labelColor, frame.w - 16);
-        });
+    control.appearance = ButtonAppearance{ .label = std::move(label), .selected = selected, .treatment = treatment, .color = color };
     return control;
+}
+
+void ChessPreparationScreen::Control::draw()
+{
+    if (!appearance)
+    {
+        return;
+    }
+    const auto& [label, selected, treatment, color, symbol] = *appearance;
+    const auto area = frame();
+    const auto state = interaction();
+    const bool armed = screen.confirmation_.armedKey == key;
+    const bool confirming = armed && !confirmationLabel.empty();
+    const auto& caption = confirming ? confirmationLabel : label;
+    const bool highlighted = enabled() && ((!screen.touchInput_ && state.hovered) || armed || getState() == NodePress);
+    if (treatment != Treatment::Quiet || highlighted || selected || state.focused)
+    {
+        controlSurface(bounds(), { .hovered = highlighted, .selected = selected, .focused = (state.focused || armed) && enabled(), .disabled = !enabled(), .primary = treatment == Treatment::Primary, .action = treatment == Treatment::Action, .destructive = confirming });
+    }
+    if (symbol)
+    {
+        const int iconSize = std::min({ 36, area.h - 8, caption.empty() ? area.w : std::max(24, area.w - 24 - Font::getTextDrawSize(caption) * 8) });
+        const int size = caption.empty() ? 20 : std::min(20, (area.w - iconSize - 24) * 2 / Font::getTextDrawSize(caption));
+        controlLabel(bounds(), caption, size, enabled() ? color : muted, symbol, enabled() ? color : muted, iconSize);
+        return;
+    }
+    int size = 20;
+    while (size > 16 && Font::getTextDrawSize(caption) * size / 2 > area.w - 16)
+    {
+        --size;
+    }
+    const auto labelColor = !enabled() ? muted : confirming ? ink :
+        treatment == Treatment::Primary                     ? darkLabel :
+                                                              color;
+    ChessUiStyle::label(caption, size, area.x + std::max(6, (area.w - Font::getTextDrawSize(caption) * size / 2) / 2),
+        area.y + (area.h - size) / 2, labelColor, area.w - 16);
 }
 
 void ChessPreparationScreen::rebuild(std::string focus)
@@ -343,7 +381,6 @@ void ChessPreparationScreen::rebuild(std::string focus)
     observation_ = session_.observe();
     w_ = Engine::getInstance()->getUIWidth();
     h_ = Engine::getInstance()->getUIHeight();
-    drawings_.clear();
     pieceCards_.clear();
     rosterOrder_.reconcile(session_.state());
     const int rightWidth = std::max(300, w_ * 28 / 100);
@@ -364,7 +401,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
     shop();
     inspector();
     footer();
-    guideDrawingStart_ = drawings_.size();
+    controls_->addChild<Cards>(*this);
     if (guideStep_ >= 0)
     {
         guide();
@@ -557,11 +594,11 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, PanelFrame fra
         // 星級留在肖像下緣，裝備固定在右下角，三星與雙裝備也不共用空間。
         const PanelFrame stars{frame.x + 6, portraitY + portraitSize - 16, portraitSize, 18};
         fill(stars, {25, 23, 22, 190}, 3);
-        drawText(chessStars(piece.star), 14, stars.x + (stars.w - piece.star * 14) / 2, stars.y + 1, gold);
+        Font::getInstance()->draw(chessStars(piece.star), 14, stars.x + (stars.w - piece.star * 14) / 2, stars.y + 1, gold);
     }
     else
     {
-        drawText(chessStars(piece.star), 14, frame.x + 5, frame.y + 2, gold);
+        Font::getInstance()->draw(chessStars(piece.star), 14, frame.x + 5, frame.y + 2, gold);
         if (benchNames_)
         {
             const PanelFrame caption{frame.x + 4, frame.y + frame.h - 20, frame.w - 8, 20};
@@ -589,7 +626,7 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, PanelFrame fra
     fill({badgeX, badgeY, 56, 28}, {29, 26, 23, static_cast<uint8_t>(230 * opacity)}, 4);
     const Color color{gold.r, gold.g, gold.b, static_cast<uint8_t>(255 * opacity)};
     drawIcon(Icon::Luck, {badgeX + 3, badgeY + 2, 24, 24}, color);
-    drawText(std::format("+{}", feedback->stacks), 16, badgeX + 29, badgeY + 6, color);
+    Font::getInstance()->draw(std::format("+{}", feedback->stacks), 16, badgeX + 29, badgeY + 6, color);
 }
 
 std::map<int, PanelFrame> ChessPreparationScreen::cardFrames() const
@@ -711,7 +748,11 @@ void ChessPreparationScreen::roster()
         const PanelFrame frame{team_.x + 12 + (slot % cardColumns) * (width + gap), top + (slot / cardColumns) * (height + gap), width, height};
         const int id = visibleFormation[slot];
         if (id >= 0) pieceCard(session_.state().roster.at(id), frame, false);
-        else drawings_.push_back([frame] { fill(frame, {12, 11, 10, 32}, 4); });
+        else
+        {
+            auto recording = recordStatic();
+            fill(frame, { 12, 11, 10, 32 }, 4);
+        }
     }
     const auto& bench = rosterOrder_.bench;
     const int pages = std::max(1, (static_cast<int>(bench.size()) + 9) / 10);
@@ -768,7 +809,11 @@ void ChessPreparationScreen::roster()
         PanelFrame frame{bench_.x + 12 + slot * (benchWidth + gap), bench_.y + 48, benchWidth, bench_.h - 60};
         const int index = benchPage_ * 10 + slot;
         if (index < static_cast<int>(bench.size())) pieceCard(session_.state().roster.at(bench[index]), frame, true);
-        else drawings_.push_back([frame] { fill(frame, {12, 11, 10, 24}, 4); });
+        else
+        {
+            auto recording = recordStatic();
+            fill(frame, { 12, 11, 10, 24 }, 4);
+        }
     }
 }
 
@@ -787,10 +832,8 @@ void ChessPreparationScreen::shop()
     if (observation_.freeShopRefreshAvailable)
     {
         const auto frame = controls().back().frame();
-        drawings_.push_back([frame] {
-            attentionOutline({frame.x, frame.y, frame.w, frame.h},
-                chessShopRowOutlineStyle(ChessShopRowEmphasis::Merge).color);
-        });
+        controls_->addChild<AttentionOutline>(SDL_Rect{ frame.x, frame.y, frame.w, frame.h },
+            chessShopRowOutlineStyle(ChessShopRowEmphasis::Merge).color);
     }
     iconButton("lock", { shop_.x + shop_.w - 76, shop_.y + 6, 64, 44 }, Icon::Lock, "", [this](UiFlow ui) -> UiTask<void>
         {
@@ -860,14 +903,15 @@ void ChessPreparationScreen::shop()
         const int priceX = frame.x + (frame.w - 30 - Font::getTextDrawSize(price) * 10) / 2;
         icon(Icon::Coin, {priceX, frame.y + frame.h - 32, 24, 24}, affordable ? gold : muted);
         text(price, priceX + 30, frame.y + frame.h - 30, 20, affordable ? gold : muted);
-        drawings_.push_back([=] {
-            // 沿用舊選單的短光點與兩秒週期；不再疊加常亮外框。
-            // dotLength 是周長比例，使用共用預設值，不能傳入像素長度。
-            if (emphasisStyle.animated)
-                attentionOutline({frame.x, frame.y, frame.w, frame.h}, emphasisStyle.color, emphasisStyle.thickness);
+        if (emphasisStyle.animated)
+        {
+            controls_->addChild<AttentionOutline>(SDL_Rect{ frame.x, frame.y, frame.w, frame.h }, emphasisStyle.color, emphasisStyle.thickness);
+        }
+        {
+            auto recording = recordStatic();
             fill({frame.x + 1, frame.y + 3, 3, frame.h - 6}, tier);
             if (banned) bannedOutline({frame.x, frame.y, frame.w, frame.h});
-        });
+        }
     }
 }
 
@@ -995,7 +1039,10 @@ void ChessPreparationScreen::pieceInspector()
             control.label, activate, control.tooltip, true, control.selected, ink, treatment);
         else button(std::format("character-control:{}", i), area, control.label, activate, control.tooltip, true, control.selected, treatment);
     }
-    for (auto& draw : content.drawings) drawings_.push_back(std::move(draw));
+    {
+        auto recording = recordStatic();
+        UIRenderer::getInstance()->draw(content.drawing);
+    }
     const int bottom = inspector_.y + inspector_.h - 64;
     if (piece)
     {
@@ -1170,9 +1217,10 @@ void ChessPreparationScreen::equipmentInspector()
         controls().back().equipmentId = equipment.instanceId;
         image("item", item->id, {frame.x + 8, frame.y + 4, frame.w - 16, 28});
         text(item->name, frame.x + 4, frame.y + 34, 16, chessRewardTierColor(definition->tier), frame.w - 8);
-        drawings_.push_back([frame, tier = definition->tier] {
-            fill({frame.x + 2, frame.y + 6, 2, frame.h - 12}, chessRewardTierColor(tier));
-        });
+        {
+            auto recording = recordStatic();
+            fill({ frame.x + 2, frame.y + 6, 2, frame.h - 12 }, chessRewardTierColor(definition->tier));
+        }
         if (equipment.assignedChessInstanceId >= 0)
             text("裝", frame.x + frame.w - 19, frame.y + 5, 16, equipmentContext);
     }
@@ -1261,8 +1309,10 @@ void ChessPreparationScreen::informationInspector()
         text(label, x, top, 17, muted, width / 2);
         text(value, x + width / 2, top, 19, color, width / 2);
     };
-    const auto divider = [&](int top) {
-        drawings_.push_back([=] { fill({x, top, width, 1}, ChessUiStyle::line); });
+    const auto divider = [&](int top)
+    {
+        auto recording = recordStatic();
+        fill({ x, top, width, 1 }, ChessUiStyle::line);
     };
     if (information_ == "economy")
     {
@@ -1336,7 +1386,10 @@ void ChessPreparationScreen::informationInspector()
         const int height = inspector_.h - 150 - shopSpace;
         const auto pages = paginateChessTalentFacts(presentation, width, height, 18);
         textPage_ = std::clamp(textPage_, 0, static_cast<int>(pages.size()) - 1);
-        drawings_.push_back([=, page = pages[textPage_]] { drawChessTalentFactTable(page, x, y + 64, width, height, 18, 18); });
+        {
+            auto recording = recordStatic();
+            drawChessTalentFactTable(pages[textPage_], x, y + 64, width, height, 18, 18);
+        }
         const int bottom = inspector_.y + inspector_.h - 60 - shopSpace;
         iconButton("talent-prev", { x, bottom, 44, 44 }, Icon::Up, "", [this](UiFlow ui) -> UiTask<void>
             {
@@ -1491,7 +1544,8 @@ void ChessPreparationScreen::guide()
         : guideStep_ == 3 ? footer_ : shop_;
     const PanelFrame popup = guideStep_ == 1
         ? shop_ : PanelFrame{(w_ - 800) / 2, 154, 800, 242};
-    drawings_.push_back([=, this] {
+    {
+        auto recording = recordStatic();
         // 留出正在講解的真實區域；其餘畫面使用共用遮罩。
         fill({0, 0, w_, spotlight.y}, canvasScrim);
         fill({0, spotlight.y, spotlight.x, spotlight.h}, canvasScrim);
@@ -1501,7 +1555,7 @@ void ChessPreparationScreen::guide()
         outline({spotlight.x + 1, spotlight.y + 1, spotlight.w - 2, spotlight.h - 2}, context, Spacing::panelCorner);
         fill(popup, darkLabel, Spacing::panelCorner);
         outline(popup, gold, Spacing::panelCorner);
-    });
+    }
     constexpr std::array titles{"點商店的金幣購買", "在出戰與候補之間移動", "刷新與鎖定商店", "準備好，就出戰"};
     constexpr std::array descriptions{
         "下方就是真正的商店；點肖像查看資料，點金幣價格直接購買\n有出戰空位時自動上陣，否則留在候補；這裡的操作會使用本局金幣",
@@ -1547,6 +1601,7 @@ void ChessPreparationScreen::guide()
         },
         { }, true, false, Treatment::Primary);
     // 直接框選價格／模式／常用操作，讓玩家把說明對應到真正的按鈕。
+    auto recording = recordStatic();
     for (const auto& control : controls())
     {
         const bool marked = guideStep_ == 0 ? control.key.starts_with("buy:")
@@ -1554,7 +1609,7 @@ void ChessPreparationScreen::guide()
             : guideStep_ == 2 ? control.key == "refresh" || control.key == "lock"
             : control.key == "equipment" || control.key == "save" || control.key == "load" || control.key == "battle";
         if (marked)
-            drawings_.push_back([frame = control.frame()] { outline(frame, context, 4); });
+            outline(control.frame(), context, 4);
     }
 }
 
@@ -1760,21 +1815,6 @@ void ChessPreparationScreen::deploy(UiFlow &ui)
     requestAction(ui, action, piece.deployed ? "棋子已撤回候補" : "棋子已上陣");
 }
 
-void ChessPreparationScreen::draw()
-{
-    for (std::size_t i = 0; i < guideDrawingStart_; ++i) drawings_[i]();
-    const auto now = Engine::getTicks();
-    // 靜止卡片先畫，移動卡片置頂；導覽遮罩與按鈕仍在最上層。
-    for (const bool moving : {false, true})
-        for (const auto& card : pieceCards_)
-        {
-            const auto motion = cardMotions_.find(card.piece.instanceId);
-            const bool active = motion != cardMotions_.end() && motion->second.active(now);
-            if (active == moving) drawPieceCard(card, active ? motion->second.frame(now) : card.frame);
-        }
-    for (std::size_t i = guideDrawingStart_; i < drawings_.size(); ++i) drawings_[i]();
-}
-
 void ChessPreparationScreen::layout()
 {
     const bool moving = std::ranges::any_of(cardMotions_,
@@ -1785,8 +1825,7 @@ void ChessPreparationScreen::layout()
     for (auto& control : controls())
     {
         const auto& key = control.key;
-        control.setVisible((guideStep_ < 0 || guideAllows(key)) &&
-                           !(moving && (key.starts_with("piece:") || key.starts_with("piece-gear:"))));
+        control.setVisible(!(moving && (key.starts_with("piece:") || key.starts_with("piece-gear:"))));
     }
 }
 
@@ -2029,7 +2068,7 @@ void ChessPreparationScreen::drawActionFeedback()
     fill({x, y, width, height}, {29, 26, 23, static_cast<uint8_t>(246 * opacity)}, 5);
     const Color color{gold.r, gold.g, gold.b, static_cast<uint8_t>(255 * opacity)};
     for (int i = 0; i < static_cast<int>(rows.size()); ++i)
-        drawText(rows[i], 16, x + 12, y + 8 + i * 20, color);
+        Font::getInstance()->draw(rows[i], 16, x + 12, y + 8 + i * 20, color);
 }
 
 void ChessPreparationScreen::showTooltip(const Control& control)
@@ -2131,8 +2170,8 @@ void ChessPreparationScreen::drawTopmostOverlay()
     fill(frame, {29, 26, 23, 250}, 6);
     outline(frame, line, 6);
     for (const auto& row : layout.lines)
-        drawText(row.text, row.fontSize, frame.x + 12 + row.indentPixels, frame.y + 10 + row.y,
-                 panelTextColor(row.tone));
+        Font::getInstance()->draw(row.text, row.fontSize, frame.x + 12 + row.indentPixels, frame.y + 10 + row.y,
+            panelTextColor(row.tone));
 }
 
 void ChessPreparationScreen::prepare()

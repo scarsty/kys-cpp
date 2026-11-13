@@ -167,7 +167,6 @@
     <ClCompile Include="ChemistryEngine.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="DrawableOnCall.cpp" />
-    <ClCompile Include="DrawNode.cpp" />
     <ClCompile Include="Event.cpp" />
     <ClCompile Include="ExternalJsonFileTransfer.cpp" />
     <ClCompile Include="InputBox.cpp" />
@@ -261,7 +260,7 @@
     <ClInclude Include="BattlePresentationEffects.h" />
     <ClInclude Include="BattleScenePresentationConstants.h" />
     <ClInclude Include="BattleSceneFrameApplier.h" />
-    <ClInclude Include="DrawNode.h" />
+    <ClInclude Include="UiDrawing.h" />
     <ClInclude Include="Event.h" />
     <ClInclude Include="ChessBalance.h" />
     <ClInclude Include="ChessNeigong.h" />

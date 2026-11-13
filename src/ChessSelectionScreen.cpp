@@ -227,7 +227,7 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
                false, itemControl.icon, itemControl.selected, itemControl.action);
         static_cast<Control*>(getChild(controlCount_ - 1))->tooltip = itemControl.tooltip;
     }
-    for (const auto& draw : content.drawings) draw();
+    UIRenderer::getInstance()->draw(content.drawing);
 }
 
 void ChessSelectionScreen::inspector()
@@ -385,10 +385,11 @@ void ChessSelectionScreen::layout()
     controlCount_ = 1;
     detailControlCount_ = 0;
     detailsUsed_ = false;
-    drawing_ = UIRenderer::getInstance()->compose([this]
-                                                  {
-                                                      compose();
-                                                  });
+    drawing_ = { };
+    {
+        auto recording = UIRenderer::getInstance()->record(drawing_);
+        compose();
+    }
     details_->setVisible(detailsUsed_);
     while (details_->getChildCount() > detailControlCount_)
     {

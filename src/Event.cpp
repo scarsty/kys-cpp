@@ -126,14 +126,10 @@ Event::Event()
     talk_box_down_->setPosition(0, 400);
     menu2_ = std::make_unique<MenuText>();
     menu2_->setStrings({ "確認（Y）", "取消（N）" });
-    menu2_->setPosition(400, 300);
-    menu2_->setFontSize(24);
-    menu2_->setHaveBox(true);
+    menu2_->setPosition(400, 300).setFontSize(24).setHaveBox(true);
     menu2_->arrange(0, 50, 150, 0);
     text_box_ = std::make_unique<DismissibleTextBox>();
-    text_box_->setPosition(Engine::getInstance()->getUIWidth() / 2 - 100, 200);
-    text_box_->setTextPosition(-20, 100);
-    event_node_ = std::make_unique<DrawNode>();
+    text_box_->setPosition(Engine::getInstance()->getUIWidth() / 2 - 100, 200).setTextPosition(-20, 100);
 }
 
 Event::~Event()
@@ -193,6 +189,12 @@ bool Event::loadEventData()
 //返回值为是否成功执行事件
 UiTask<bool> Event::callEvent(UiFlow& ui, int event_id, Widget* subscene, int supmap_id, int item_id, int event_index, int x, int y)
 {
+    auto drawings = ui.openWithoutInput(eventDrawing_);
+    co_return co_await executeEvent(ui, event_id, subscene, supmap_id, item_id, event_index, x, y);
+}
+
+UiTask<bool> Event::executeEvent(UiFlow& ui, int event_id, Widget* subscene, int supmap_id, int item_id, int event_index, int x, int y)
+{
     bool ret = true;
     if (use_script_ == 0
         && (event_id <= 0 || event_id >= kdef_.size()))
@@ -214,16 +216,13 @@ UiTask<bool> Event::callEvent(UiFlow& ui, int event_id, Widget* subscene, int su
     UiScopeExit cleanup([&]
                         {
                             clearTalkBox();
-                            event_node_->clear();
+                            eventDrawing_.content = { };
                             if (subscene_)
                             {
                                 subscene_->forceManPic(-1);
                             }
                             exit_ = false;
                         });
-
-    //将节点加载到绘图栈的最上
-    auto eventLayer = ui.openWithoutInput(*event_node_);
 
     int p = 0;
     exit_ = false;
@@ -1515,13 +1514,16 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
             *code_value = x50[e2];
         }
         break;
-    case 33:    //画一个字串
+    case 33:    // 繪製字串
+    {
         e3 = e_GetValue(0, e1, e3);
         e4 = e_GetValue(1, e1, e4);
         e5 = e_GetValue(2, e1, e5);
         char_ptr = (char*)&x50[e2];
-        event_node_->Infos.emplace_back(DrawNode::Info{ 0, e3, e4, char_ptr });
+        auto recording = UIRenderer::getInstance()->record(eventDrawing_.content);
+        Font::getInstance()->draw(char_ptr, 20, e3, e4);
         break;
+    }
     case 34:    //画一个背景框，废弃
         e2 = e_GetValue(0, e1, e2);
         e3 = e_GetValue(1, e1, e3);
@@ -1533,7 +1535,7 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
         text_box_->setText("");
         text_box_->setTexture("", 0);
         x50[e1] = co_await ui.choose(*text_box_);
-        event_node_->clear();
+        eventDrawing_.content = { };
         switch (x50[e1])
         {
         case SDLK_LEFT: x50[e1] = 154; break;
@@ -1576,25 +1578,21 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
         x50[e4] = co_await ui.choose(menu) + 1;
     }
     break;
-    case 41:    //画一张图
+    case 41:    // 繪製圖片
+    {
         e3 = e_GetValue(0, e1, e3);
         e4 = e_GetValue(1, e1, e4);
         e5 = e_GetValue(2, e1, e5);
+        auto recording = UIRenderer::getInstance()->record(eventDrawing_.content);
         switch (e2)
         {
         case 0:
-            if (submap_id_ < 0)
-            {
-                event_node_->Infos.emplace_back(DrawNode::Info{ 1, e3, e4, "mmap", e5 });
-            }
-            else
-            {
-                event_node_->Infos.emplace_back(DrawNode::Info{ 1, e3, e4, "smap", e5 });
-            }
+            TextureManager::getInstance()->renderTexture(submap_id_ < 0 ? "mmap" : "smap", e5, e3, e4);
             break;
-        case 1: event_node_->Infos.emplace_back(DrawNode::Info{ 1, e3, e4, "head", e5 }); break;
+        case 1: TextureManager::getInstance()->renderTexture("head", e5, e3, e4); break;
         }
         break;
+    }
     case 42:    //改变主地图坐标
         e2 = e_GetValue(0, e1, e2);
         e3 = e_GetValue(0, e1, e3);
@@ -1610,7 +1608,7 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
         x50[0x7101] = e4;
         x50[0x7102] = e5;
         x50[0x7103] = e6;
-        co_await callEvent(ui, e2);
+        co_await executeEvent(ui, e2);
         break;
     case 44:    //44~47为战斗指令，不要了
         break;

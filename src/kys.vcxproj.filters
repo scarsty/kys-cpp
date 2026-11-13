@@ -139,9 +139,6 @@
     <ClCompile Include="Widget.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
-    <ClCompile Include="DrawNode.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
     <ClCompile Include="..\mlcc\strfunc.cpp">
       <Filter>mlcc</Filter>
     </ClCompile>
@@ -370,7 +367,7 @@
     <ClInclude Include="Widget.h">
       <Filter>runnode</Filter>
     </ClInclude>
-    <ClInclude Include="DrawNode.h">
+    <ClInclude Include="UiDrawing.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="..\mlcc\fmt1.h">

@@ -1,11 +1,11 @@
 ﻿#pragma once
-#include "DrawNode.h"
 #include "FunctionTrait.h"
 #include "GameUtil.h"
 #include "Menu.h"
 #include "Random.h"
 #include "SubScene.h"
 #include "Talk.h"
+#include "UiDrawing.h"
 #include "UiFlow.h"
 
 //event_id表示在kdef中的编号，event_index表示在场景中的编号
@@ -131,9 +131,6 @@ public:
     //扩展的50指令，传入下一个指令的指针，某一条需要
     [[nodiscard]] UiTask<void> instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, int e4, int e5, int e6, int* code_ptr = nullptr, int* code_value = nullptr);
 
-    // 某些指令需要绘图
-    std::unique_ptr<DrawNode> event_node_;
-
     void print_e(const std::vector<int>& e, int i, int size)
     {
         auto v = std::vector<int>(e.begin() + i, e.begin() + i + size);
@@ -181,6 +178,11 @@ public:
     }
 
 private:
+    UiDrawing eventDrawing_;
+
+    [[nodiscard]] UiTask<bool> executeEvent(UiFlow& ui, int event_id, Widget* subscene = nullptr, int supmap_id = -1,
+        int item_id = -1, int event_index = -1, int x = -1, int y = -1);
+
     Event();
     virtual ~Event();
 

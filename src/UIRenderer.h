@@ -2,7 +2,6 @@
 
 #include "Engine.h"
 #include "TextureManager.h"
-#include <functional>
 #include <optional>
 #include <string>
 #include <variant>
@@ -36,7 +35,8 @@ public:
     bool isExecuting() const { return executing_; }
 
     class Drawing;
-    Drawing compose(const std::function<void()>& layout);
+    class Recording;
+    [[nodiscard]] Recording record(Drawing& drawing);
     void draw(const Drawing& drawing);
 
 private:
@@ -127,4 +127,19 @@ class UIRenderer::Drawing
 {
     friend class UIRenderer;
     std::vector<Command> commands_;
+};
+
+// 將同步繪製直接記錄到指定內容；離開範圍後恢復外層的繪製目的地。
+class UIRenderer::Recording
+{
+public:
+    Recording(const Recording&) = delete;
+    Recording& operator=(const Recording&) = delete;
+    ~Recording();
+
+private:
+    friend class UIRenderer;
+    Recording(UIRenderer& renderer, Drawing& drawing);
+    UIRenderer& renderer_;
+    Drawing& drawing_;
 };

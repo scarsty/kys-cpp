@@ -11,8 +11,7 @@ UIShop::UIShop()
     for (int i = 0; i < SHOP_ITEM_COUNT; i++)
     {
         auto* text = addChild<Button>();
-        text->setFontSize(24);
-        text->setPosition(bounds().x + (0), bounds().y + (30 + 25 * i));
+        text->setFontSize(24).setPosition(bounds().x, bounds().y + 30 + 25 * i);
 
         for (int delta : { -1, 1 })
         {
@@ -27,8 +26,7 @@ UIShop::UIShop()
         }
     }
     auto* confirm = addChild<Button>();
-    confirm->setText("確認");
-    confirm->setPosition(x_, y_ + 190);
+    confirm->setText("確認").setPosition(x_, y_ + 190);
     onClick(*confirm, ui::co_invoke([this](UiFlow) -> UiTask<void>
                           {
                               if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
@@ -37,8 +35,7 @@ UIShop::UIShop()
                               }
                           }));
     auto* cancel = addChild<Button>();
-    cancel->setText("取消");
-    cancel->setPosition(x_ + 100, y_ + 190);
+    cancel->setText("取消").setPosition(x_ + 100, y_ + 190);
     auto close = [this](UiFlow)
     {
         return complete(-1);
@@ -47,8 +44,7 @@ UIShop::UIShop()
     onDismiss(close);
     onContextMenu(std::move(close));
     auto* clear = addChild<Button>();
-    clear->setText("清除");
-    clear->setPosition(x_ + 200, y_ + 190);
+    clear->setText("清除").setPosition(x_ + 200, y_ + 190);
     onClick(*clear, [this](UiFlow) -> UiTask<void>
         {
             std::ranges::fill(plan_buy_, 0);
