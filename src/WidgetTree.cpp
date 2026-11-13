@@ -632,6 +632,13 @@ void Widget::onContextMenu(UiAction action)
 {
     context_action_ = std::move(action);
 }
+
+void Widget::onBack(UiAction action)
+{
+    onDismiss(action);
+    onContextMenu(std::move(action));
+}
+
 void Widget::onOpen(UiAction action)
 {
     open_action_ = std::move(action);

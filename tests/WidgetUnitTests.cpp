@@ -242,6 +242,11 @@ TEST_CASE("Context actions require an explicit binding independently of dismissa
                 return view.complete(2);
             });
     }
+    SECTION("an explicit back binding handles right click")
+    {
+        expected = 3;
+        view.onBack(view.resultAction(3));
+    }
     int inputs{ };
     memory.onInput = [&](Widget& target)
     {

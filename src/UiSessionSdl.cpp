@@ -155,7 +155,7 @@ UiTask<int> UiSession::showSystemExit(UiFlow& ui, bool inGame)
     {
         menu.getChild(2)->setVisible(false);
     }
-    const int choice = co_await menu.run(ui);
+    const int choice = co_await ui.run(menu);
     co_return choice;
 }
 

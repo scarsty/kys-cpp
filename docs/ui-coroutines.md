@@ -4,9 +4,9 @@
 
 ## 一般畫面
 
-呼叫端持有畫面，等待 `co_await ui.run(view)`。框架負責掛載、輸入就緒、執行操作、取消與等待所有子工作，最後才解除呈現。畫面不需要自己建立 presentation，也不需要等待命令的迴圈或忙碌旗標。`ui.choose(view)` 是同一個操作的選擇用途名稱。
+呼叫端持有畫面，等待 `co_await ui.run(view)`。框架負責掛載、輸入就緒、執行操作、取消與等待所有子工作，最後才解除呈現。畫面不需要自己建立 presentation，也不需要等待命令的迴圈或忙碌旗標。
 
-建構控制項時即可註冊操作；不用另外 `bind()`，也不需要在建構子傳入 `UiFlow`。工作開始時，框架把上下文以值傳給工廠。所有操作工廠回傳 `UiTask<void>`。
+建構控制項時即可註冊操作；不用另外 `bind()`，也不需要在建構子傳入 `UiFlow`。動作可接受 `UiFlow` 或省略參數，回傳 `void` 或 `UiTask<void>`；框架在工作開始時注入上下文。
 
 ```cpp
 class InventoryScreen : public UiScreen<int>
@@ -14,18 +14,12 @@ class InventoryScreen : public UiScreen<int>
 public:
     InventoryScreen()
     {
-        onClick(useButton_, [this](UiFlow ui)
+        onClick(useButton_, [this](UiFlow ui) -> UiTask<void>
         {
-            return useSelectedItem(std::move(ui));
+            ItemDialog dialog(selectedItemId_);
+            const auto result = co_await ui.run(dialog);
+            apply(result);
         });
-    }
-
-private:
-    UiTask<void> useSelectedItem(UiFlow ui)
-    {
-        ItemDialog dialog(selectedItemId_);
-        const auto result = co_await ui.run(dialog);
-        apply(result);
     }
 };
 ```
@@ -39,7 +33,9 @@ private:
 | `ui.run(view)` | 管理一次完整畫面生命週期並回傳 `Decision` |
 | `onClick(target, factory)` | 滑鼠／觸控點擊、鍵盤確認、控制器確認的前景操作 |
 | `onDismiss(factory)` | 根畫面的取消／關閉操作 |
-| `onContextMenu(factory)` | 右鍵或平台選單操作；未註冊時使用 `onDismiss` |
+| `onContextMenu(factory)` | 獨立的右鍵或平台選單操作 |
+| `onBack(action)` | 明確將返回鍵及右鍵／平台選單綁定為相同操作 |
+| `resultAction(value)` | 建立回傳固定畫面結果的動作，可綁定至按鈕或返回輸入 |
 | `onHover(target, factory)` | 獨立的預覽工作，不佔用前景輸入閘門 |
 | `onOpen(factory)` | 初始工作；完成後才接受前景操作 |
 | `onShortcut(key, factory)` | 在放開快捷鍵時啟動相同範圍的操作 |
@@ -50,22 +46,29 @@ private:
 
 `onHover` 在進入目標時開始，離開、改變目標、控制項移除、模態覆蓋或失焦時取消。每幀重新命中，因此滑鼠靜止時版面變動也會更新目標；鍵盤模式改用焦點路徑。預覽是有限工作：等待延遲、顯示內容後結束；取消直接向外傳遞，以同步 RAII 清理。Cobalt 等待舊工作結束後才開始最新目標，不提供另一套非同步取消清理協定。一般懸停顏色仍是同步視覺狀態。整備在背景註冊延遲關閉預覽的 hover 工作；進入浮窗或回到裝備時，共用 hover 範圍取消這個延遲，保留閱讀位置。觸控每次按下重新註冊預覽，放開或取消後不顯示舊的長按工作。
 
-初始化使用 `onOpen`；持續工作以 task 傳給 `ui.run(view, work)`。畫面關閉會取消並等待進行中的工作；例外回傳 `ui.run` 的等待者。框架不再沿子樹呼叫 `onPresentation()`。`draw()` 只繪製當前狀態，每次呈現都可能執行；重設資料或開始工作應在建構子、明確的 `run()` 準備步驟或 `onOpen` 完成。
+每次開啟的初始化使用 `onOpen`，呼叫端不需要另外呼叫 `prepare()`；持續工作以 task 傳給 `ui.run(view, work)`。畫面關閉會取消並等待進行中的工作；例外回傳 `ui.run` 的等待者。框架不再沿子樹呼叫 `onPresentation()`。`draw()` 只繪製當前狀態，每次呈現都可能執行；固定控制項在建構子建立，每次開啟時重設資料或開始工作則使用 `onOpen`。
 
 ## Lambda 與生命週期
 
-普通 lambda 回傳具名協程的 task，不是協程，不會產生額外的閉包保留協程框架。捕捉式協程 lambda 使用明確的 `ui::co_invoke`：
+同步 lambda、回傳具名協程 task 的 lambda，以及捕捉式協程 lambda 都直接註冊：
 
 ```cpp
-onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
+onClick(refreshButton, [this]
+{
+    refresh();
+});
+onClick(confirmButton, [this](UiFlow ui) -> UiTask<void>
 {
     ConfirmDialog dialog;
-    if (co_await ui.run(dialog) == 0) apply();
-}));
-
+    if (co_await ui.run(dialog) == 0)
+    {
+        apply();
+    }
+});
+onBack(resultAction(-1));
 ```
 
-單參數形式建立可重複呼叫的工廠；帶引數形式建立一次 task。每次執行都先把閉包與值引數放入協程框架，再呼叫閉包，保留到工作結束。它不會延長捕捉到的任意參考或裸指標之生命週期。C++ callable 型別不能一般性判斷 lambda 是否是協程，這是明確的撰寫規則。
+操作、開啟及懸停工作都先將已註冊的動作複製到區域變數，保留閉包直到其 task 結束；同步動作在相同位置執行。註冊不會提早執行同步部分，也不需要額外的閉包保留協程。這個保證來自畫面動作範圍；在範圍外直接呼叫協程 lambda 時，呼叫端仍須持有閉包直到工作結束。閉包的存活不會延長其捕捉的參考或裸指標所指物件的生命週期。
 
 根畫面由等待 `ui.run` 的呼叫端持有；子控制項由畫面以 unique ownership 持有。執行中的動作保留自己的工廠閉包，移除控制項不會取消該次動作，也不會延長控制項生命週期。跨越等待後可能失效的子控制項／遊戲資料應使用穩定 ID 或值快照。
 
@@ -81,7 +84,7 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 開關與選項在確認動作中更新值；滑桿拖曳及方向鍵編輯仍在同步輸入中更新。值改變時同步通知祖先的 `onValueChanged()`；這個通知不能等待或重建控制項。設定畫面以此更新預覽，接受後保存回傳的設定，取消或例外則由呼叫端還原。
 
-已註冊的動作消耗對應輸入；忙碌或拒絕時直接丟棄，不再傳給祖先。未註冊的輸入才沿祖先路徑傳遞。滑桿與捲動區預先綁定空的確認動作，避免 Enter 啟動畫面的完成操作。`onDismiss` 綁定 Escape／返回鍵，`onContextMenu` 綁定右鍵／平台選單操作；需要兩者執行相同操作時明確註冊同一個工廠，分派時沒有右鍵改用 dismissal 的後備路徑。
+已註冊的動作消耗對應輸入；忙碌或拒絕時直接丟棄，不再傳給祖先。未註冊的輸入才沿祖先路徑傳遞。滑桿與捲動區預先綁定空的確認動作，避免 Enter 啟動畫面的完成操作。`onDismiss` 綁定 Escape／返回鍵，`onContextMenu` 綁定右鍵／平台選單操作；需要兩者執行相同操作時使用 `onBack`，分派時沒有右鍵改用 dismissal 的後備路徑。
 
 動作由控制項的包含關係找到所屬根畫面的工作範圍，不再透過全域分派狀態借用範圍。區域 `InputDispatch` 只斷言不能在輸入走訪中重建控制項，沒有全域分派深度計數器或動作範圍。動作工廠離開走訪後才執行。Hover 註冊仍有唯一編號，供替換或重新綁定控制項時辨識並取消舊預覽。
 
@@ -113,6 +116,6 @@ onClick(button, ui::co_invoke([this](UiFlow ui) -> UiTask<void>
 
 `gameFlow(context)` 及 `runGame(workflow)` 保留遊戲導航範圍。返回開頭與關閉應用程式都是一般完成通知，由所屬的 `left_race` 取消及等待其他工作；通知端不自行拋出取消例外。系統提示透過同一個執行器、較高呈現優先權及受監督的系統協程運行。
 
-`UiSessionUnitTests.cpp` 使用記憶體驅動器檢查延後執行、忙碌閘門、巢狀對話框、移除擁有者、懸停重定向、失敗與取消時的同步清理；不依賴遊戲資產或即時設定。
+UI 單元測試使用記憶體驅動器檢查延後執行、忙碌閘門、巢狀對話框、移除擁有者、懸停重定向、失敗與取消時的同步清理；不依賴遊戲資產或即時設定。
 
 棋局戰鬥由 `BattleSceneHades : UiScreen<int>` 直接持有鏡頭、地圖呈現及播放狀態，不再繼承回合制戰鬥。腳本戰鬥也經由 `ChessStandaloneBattle` 及同一個棋局運行時執行；友軍先採用腳本指定角色，再由存檔隊伍補滿，不另開舊式隊伍選擇畫面。

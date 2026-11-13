@@ -28,11 +28,11 @@ SubScene::SubScene()
         {
             return openSystemMenu(std::move(ui));
         });
-    onDismiss(ui::co_invoke(
+    onDismiss(
         [this](UiFlow ui) -> UiTask<void>
         {
             co_await openQuickChessMenu(ui);
-        }));
+        });
     onClick(*this,
             [this](UiFlow ui)
             {
@@ -43,12 +43,14 @@ SubScene::SubScene()
         {
             return initialize(std::move(ui));
         });
-    onShortcut(K_Q, ui::co_invoke(
-                        [this](UiFlow ui) -> UiTask<void>
-                        {
-                            if (submap_id_ == 53)
-                                co_await openQuickChessMenu(ui);
-                        }));
+    onShortcut(K_Q,
+        [this](UiFlow ui) -> UiTask<void>
+        {
+            if (submap_id_ == 53)
+            {
+                co_await openQuickChessMenu(ui);
+            }
+        });
     chess_mod_ = std::make_unique<KysChess::ChessMod>(KysChess::applicationChessSession());
     cloud_group_ = addChild<CloudGroup>();
     cloud_group_->init(2, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
@@ -266,11 +268,11 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
         && event.uiPosition.x >= preparation_button_.x && event.uiPosition.x < preparation_button_.x + preparation_button_.w
         && event.uiPosition.y >= preparation_button_.y && event.uiPosition.y < preparation_button_.y + preparation_button_.h)
     {
-        activate(ui::co_invoke(
+        activate(
             [this](UiFlow ui) -> UiTask<void>
             {
                 co_await openQuickChessMenu(ui);
-            }));
+            });
         return PointerResult::Handled;
     }
 
@@ -817,10 +819,10 @@ bool SubScene::onEvent(EngineEvent& event)
                 return openConsole(std::move(ui));
             });
     else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
-        return activate(ui::co_invoke(
+        return activate(
             [this](UiFlow ui) -> UiTask<void>
             {
                 co_await openQuickChessMenu(ui);
-            }));
+            });
     return false;
 }

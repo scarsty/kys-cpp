@@ -100,11 +100,10 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) :
     language_->setFrame(rowFrame(row++));
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     fullscreen_ = addChild<UiRegion>(rowFrame(row++));
-    onClick(*fullscreen_, [](const UiFlow&) -> UiTask<void>
+    onClick(*fullscreen_, []
         {
             auto* settings = SystemSettings::getInstance();
             settings->setBorderlessFullscreen(!settings->data().borderlessFullscreen);
-            return boost::cobalt::noop{ };
         });
 #endif
     const auto actions = footer();
@@ -118,17 +117,12 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) :
             .setFlatStyle(frame.w, frame.h)
             .setPosition(frame.x, frame.y)
             .setFlatPrimary(done);
-        onClick(*button, [this, done](const UiFlow&)
+        onClick(*button, [this, done]
             {
                 return complete(done ? std::optional(this->settings()) : std::nullopt);
             });
     }
-    auto dismiss = [this](const UiFlow&)
-    {
-        return complete(std::nullopt);
-    };
-    onDismiss(dismiss);
-    onContextMenu(std::move(dismiss));
+    onBack(resultAction(std::nullopt));
 }
 
 SystemSettingsData ChessSystemSettingsMenu::settings() const

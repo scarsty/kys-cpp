@@ -63,21 +63,18 @@ public:
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
         prepareLoads();
         onOpen([this](UiFlow ui) { return load(std::move(ui)); });
-        onClick(*this, ui::co_invoke([this](UiFlow) -> UiTask<void>
-                           {
-                               if (ready_ && tapAnywhereEnabled())
-                               {
-                                   co_await complete(0);
-                               }
-                           }));
-        auto dismissAction = [this](UiFlow) -> UiTask<void>
-        {
-            pinned_.reset();
-            select({ });
-            return boost::cobalt::noop{ };
-        };
-        onDismiss(dismissAction);
-        onContextMenu(std::move(dismissAction));
+        onClick(*this, [this] -> UiTask<void>
+            {
+                if (ready_ && tapAnywhereEnabled())
+                {
+                    co_await complete(0);
+                }
+            });
+        onBack([this]
+            {
+                pinned_.reset();
+                select({ });
+            });
     }
 
     void draw() override
@@ -149,39 +146,33 @@ public:
             if (combos.size() > Layout::synergiesPerPage)
             {
                 addControl({ Layout::team(side).x + 574, Layout::synergyTop, 30, 48 },
-                    [this, side, count = combos.size()](UiFlow) -> UiTask<void>
+                    [this, side, count = combos.size()]
                     {
                         synergyPage_[side] = (synergyPage_[side] + 1)
                             % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
                         ++revision_;
-                        return boost::cobalt::noop{ };
                     });
             }
         }
         if (pinned_)
         {
-            addControl({ 28, 611, 150, 30 }, [this](UiFlow) -> UiTask<void>
+            addControl({ 28, 611, 150, 30 }, [this]
                 {
                     pinned_.reset();
                     ++revision_;
-                    return boost::cobalt::noop{ };
                 });
         }
         if (detailLines_.size() > 3)
         {
             for (const int direction : { -1, 1 })
             {
-                addControl({ 1196, direction < 0 ? 547 : 607, 40, 36 }, [this, direction](UiFlow) -> UiTask<void>
+                addControl({ 1196, direction < 0 ? 547 : 607, 40, 36 }, [this, direction]
                     {
                         changeDetailPage(direction);
-                        return boost::cobalt::noop{ };
                     });
             }
         }
-        proceed_ = &addControl(Layout::proceed, [this](UiFlow)
-            {
-                return complete(0);
-            });
+        proceed_ = &addControl(Layout::proceed, resultAction(0));
         if (focusFrame)
         {
             for (const auto& child : getChilds())
@@ -254,13 +245,12 @@ private:
             {
                 return activateTarget(std::move(ui), target);
             });
-        onHover(region, [this, target](UiFlow) -> UiTask<void>
+        onHover(region, [this, target]
             {
                 if (!pinned_)
                 {
                     select(target);
                 }
-                return boost::cobalt::noop{ };
             });
     }
 

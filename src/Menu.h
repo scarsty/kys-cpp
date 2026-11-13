@@ -1,7 +1,7 @@
 #pragma once
 #include "TextBox.h"
 #include "UiControls.h"
-#include "UiFlow.h"
+#include "UiScreen.h"
 
 class MenuList : public TextBox
 {
@@ -24,19 +24,12 @@ public:
     MenuDialog()
     {
         this->setBackgroundPolicy(UiBackground::PreviousScreen);
-        this->onClick(*this, [this](UiFlow)
+        this->onClick(*this, [this]
             {
                 return chooseFocusedItem();
             });
-        auto dismissAction = [this](UiFlow)
-        {
-            return this->complete(-1);
-        };
-        this->onDismiss(dismissAction);
-        this->onContextMenu(std::move(dismissAction));
+        this->onBack(this->resultAction(-1));
     }
-
-    UiTask<int> run(UiFlow& ui) { return ui.choose(*this); }
 
 private:
     UiTask<void> chooseFocusedItem()

@@ -120,7 +120,7 @@ TEST_CASE("Scoped presentations restore focus while visuals without input stay v
         {
             auto visible = ui.openWithoutInput(decoration);
             CHECK(ui.ownsInput(parent));
-            CHECK(co_await ui.choose(child) == 7);
+            CHECK(co_await ui.run(child) == 7);
             CHECK(ui.ownsInput(parent));
         }
         CHECK(session.ownsInput(parent));
@@ -149,11 +149,11 @@ TEST_CASE("System dialogs and decorations retain priority over later content", "
         co_await systemUi.nextFrame();
         {
             auto decoration = systemUi.openWithoutInput(systemDecoration);
-            prompt.onOpen(ui::co_invoke(
+            prompt.onOpen(
                 [&](UiFlow flow) -> UiTask<void>
                 {
                     CHECK(co_await flow.run(systemChild) == 9);
-                }));
+                });
             CHECK(co_await systemUi.run(prompt) == 0);
         }
         co_await waitForShutdown(systemUi);
@@ -201,7 +201,7 @@ TEST_CASE("System dialogs and decorations retain priority over later content", "
         {
             co_await ui.nextFrame();
         }
-        CHECK(co_await ui.choose(late) == 8);
+        CHECK(co_await ui.run(late) == 8);
     };
     runUi(session, flow(), system());
     CHECK(childCoveredLate);
@@ -215,14 +215,14 @@ TEST_CASE("An action can complete its screen while a passive overlay covers it",
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
     TestView root(memory, "root"), overlay(memory, "overlay");
-    root.onOpen(ui::co_invoke(
+    root.onOpen(
         [&](UiFlow flow) -> UiTask<void>
         {
             auto modal = flow.open(overlay);
             co_await flow.nextFrame();
             CHECK(flow.ownsInput(overlay));
             co_await root.complete(4);
-        }));
+        });
     auto application = [&]() -> UiTask<void>
     {
         CHECK(co_await ui.run(root) == 4);

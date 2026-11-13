@@ -1,5 +1,4 @@
 ﻿#pragma once
-#include "UiFlow.h"
 #include "UiRegion.h"
 #include "UiScreen.h"
 #include "Widget.h"
@@ -11,22 +10,19 @@ class Talk : public UiScreen<int>
 public:
     using Decision = int;
 
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
-
     Talk()
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
+        onOpen([this]
+            {
+                prepareText();
+            });
         addChild<UiCanvasRegion>();
-        onClick(*this, [this](UiFlow)
+        onClick(*this, [this]
             {
                 return advancePage();
             });
-        auto dismissAction = [this](UiFlow)
-        {
-            return complete(-1);
-        };
-        onDismiss(dismissAction);
-        onContextMenu(std::move(dismissAction));
+        onBack(resultAction(-1));
     }
 
     Talk(std::string c, int h = -1) : Talk()

@@ -341,7 +341,6 @@
     <ClInclude Include="UiScrollBar.h" />
     <ClInclude Include="BattleLogView.h" />
     <ClInclude Include="ChangelogView.h" />
-    <ClInclude Include="ChessSelectionFlow.h" />
     <ClInclude Include="GameUtil.h" />
     <ClInclude Include="GrpIdxFile.h" />
     <ClInclude Include="InMemZipReader.h" />

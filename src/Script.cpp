@@ -136,7 +136,7 @@ namespace
     MenuText menu;
     menu.setStrings(items);
     menu.setPosition(x, y);
-    const int choice = co_await ui.choose(menu);
+    const int choice = co_await ui.run(menu);
     lua_pushinteger(L, choice + 1);
     co_return 1;
 }

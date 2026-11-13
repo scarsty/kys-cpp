@@ -3,38 +3,37 @@
 #include "UiFlow.h"
 #include "UiScreen.h"
 
-#include "BattleSceneHades.h"
-#include "battle/BattlePresentationVisuals.h"
-#include "BattleStatsView.h"
-#include "BattleLogView.h"
+#include "Audio.h"
 #include "BattleLogPresenter.h"
-#include "ChessBattleOverview.h"
+#include "BattleLogView.h"
+#include "BattleSceneHades.h"
+#include "BattleStatsView.h"
 #include "BattlefieldData.h"
 #include "Button.h"
-#include "Audio.h"
 #include "ChessBattleAnalysis.h"
 #include "ChessBattleMapCatalog.h"
+#include "ChessBattleOverview.h"
 #include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
 #include "ChessContextMenu.h"
-#include "ChessEftIds.h"
 #include "ChessEffectDescription.h"
+#include "ChessEftIds.h"
+#include "ChessGameGuide.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessManagementRules.h"
-#include "ChessProgressionRules.h"
 #include "ChessMenuFormatting.h"
-#include "ChessGameGuide.h"
-#include "ChessPresentationHelpers.h"
 #include "ChessPreparationScreen.h"
 #include "ChessPreparedBattleAnalysis.h"
+#include "ChessPresentationHelpers.h"
+#include "ChessProgressionRules.h"
 #include "ChessPvp.h"
 #include "ChessScreenLayout.h"
+#include "ChessSelectionScreen.h"
 #include "ChessSessionCheckpoint.h"
 #include "ChessStandaloneBattle.h"
 #include "ChessSystemSettingsMenu.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "ChessSelectionFlow.h"
 #include "DrawableOnCall.h"
 #include "Engine.h"
 #include "Event.h"
@@ -48,6 +47,7 @@
 #include "TextBox.h"
 #include "TextureManager.h"
 #include "UISave.h"
+#include "battle/BattlePresentationVisuals.h"
 
 #include <SDL3/SDL.h>
 
@@ -453,7 +453,7 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
     configureSelection(menu, data);
     menu.setExitable(exitable);
     menu.setDetailRenderer(std::move(detailRenderer));
-    const int result = co_await runChessSelection(ui, menu);
+    const int result = co_await ui.run(menu);
     if (data.position)
     {
         *data.position = menu.position();
@@ -504,7 +504,7 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
 {
     UISave menu;
     menu.setMode(mode);
-    co_return co_await ui.choose(menu);
+    co_return co_await ui.run(menu);
 }
 
 [[nodiscard]] UiTask<bool> confirmReturnToTitle(UiFlow& ui)
@@ -817,7 +817,7 @@ public:
                     return selectAction(std::move(ui), i);
                 });
         }
-        auto dismissAction = ui::co_invoke([this](UiFlow) -> UiTask<void>
+        onBack([this] -> UiTask<void>
             {
                 if (selectedSlot_)
                 {
@@ -830,8 +830,6 @@ public:
                 }
                 co_return;
             });
-        onDismiss(dismissAction);
-        onContextMenu(std::move(dismissAction));
         refreshFormationButtons();
         focusChild(0);
     }
@@ -1107,16 +1105,14 @@ public:
         auto cancel = addChild<ChessPvpUiButton>("取消驗證", 220, 50, 24);
         cancel->setPosition(530, 635);
         onClick(*cancel,
-                [this](UiFlow)
-                {
-                    return cancelVerification();
-                });
-        auto dismissAction = [this](UiFlow)
-        {
-            return cancelVerification();
-        };
-        onDismiss(dismissAction);
-        onContextMenu(std::move(dismissAction));
+            [this]
+            {
+                return cancelVerification();
+            });
+        onBack([this]
+            {
+                return cancelVerification();
+            });
     }
 
     void draw() override
@@ -1332,7 +1328,7 @@ std::string invalidPvpBattleSeedMessage()
 {
     InputBox input(std::format("目前種子 {}，請輸入新的戰鬥種子：", current), 26);
     input.setInputPosition(300, 280);
-    const int inputResult = co_await ui.choose(input);
+    const int inputResult = co_await ui.run(input);
     if (inputResult < 0)
     {
         co_return std::nullopt;
@@ -1483,7 +1479,7 @@ UiTask<bool> ChessGuiSessionAdapter::chooseForcedBans(UiFlow& ui)
         int choice{ };
         for (;;)
         {
-            choice = co_await runChessSelection(ui, view);
+            choice = co_await ui.run(view);
             if (choice >= 0)
             {
                 break;
@@ -1984,7 +1980,7 @@ UiTask<void> ChessGuiSessionAdapter::showGameGuide(UiFlow& ui)
     }
     ChessSelectionScreen screen("遊戲說明", std::move(items));
     screen.setTabbedMode();
-    co_await runChessSelection(ui, screen);
+    co_await ui.run(screen);
 }
 
 UiTask<void> ChessGuiSessionAdapter::showSystemSettings(UiFlow& ui)
@@ -2404,7 +2400,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
                                         "裝備」前往「神兵商店」，花費${}購買傳說裝備。",
                                         legendaryShop.unlockFight, legendaryShop.price),
                             116);
-            co_await unlockTalk.run(ui);
+            co_await ui.run(unlockTalk);
         }
         co_await drainRewards(ui);
         if (session_.state().campaignComplete)
@@ -2413,7 +2409,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
                 "少俠果然不凡！珍瓏棋局已破。若有興趣，可嘗試「遠征挑戰」，那裡有更強的對手等著你。"
                 "當然，你也可以嘗試其他羈絆組合，探索更多可能。",
                 115);
-            co_await outro.run(ui);
+            co_await ui.run(outro);
         }
     }
     co_await drainRewards(ui);
@@ -2537,7 +2533,6 @@ UiTask<void> ChessGuiSessionAdapter::showContextMenu(UiFlow& ui)
         preparation_ = std::make_unique<ChessPreparationScreen>(session_, *this);
     }
     auto& view = *preparation_;
-    view.prepare();
     co_await ui.run(view);
 }
 

@@ -18,11 +18,10 @@ class UiToggle : public UiRegion
 public:
     explicit UiToggle(bool value = false) : value_(value)
     {
-        onClick(*this, [this](const UiFlow&) -> UiTask<void>
+        onClick(*this, [this]
             {
                 value_ = !value_;
                 notifyValueChanged();
-                return boost::cobalt::noop{ };
             });
     }
 
@@ -42,10 +41,9 @@ public:
     explicit UiChoice(int count, int selected = 0) : count_(count), selected_(selected)
     {
         assert(count > 0 && selected >= 0 && selected < count);
-        onClick(*this, [this](const UiFlow&) -> UiTask<void>
+        onClick(*this, [this]
             {
                 step(1);
-                return boost::cobalt::noop{ };
             });
     }
 
@@ -85,9 +83,8 @@ class UiSlider : public UiRegion
 public:
     explicit UiSlider(int value = 0) : value_(std::clamp(value, 0, 100))
     {
-        onClick(*this, [](const UiFlow&) -> UiTask<void>
+        onClick(*this, []
             {
-                return boost::cobalt::noop{ };
             });
     }
 

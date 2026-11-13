@@ -83,7 +83,7 @@ TEST_CASE("Shutdown cancels queued screen completion before invocation", "[ui][c
     };
     auto flow = [&]() -> UiTask<void>
     {
-        co_await ui.choose(view);
+        co_await ui.run(view);
         resumed = true;
     };
     runUi(session, flow(), waitForShutdown(ui));
@@ -118,11 +118,11 @@ TEST_CASE("Screen lifetime work continues beneath a modal and waits for its dism
         CHECK(dismissed);
         co_await parent.complete(7);
     };
-    parent.onClick(parent, ui::co_invoke([&](UiFlow flow) -> UiTask<void>
-                               {
-                                   CHECK(co_await flow.run(log) == 5);
-                                   dismissed = true;
-                               }));
+    parent.onClick(parent, [&](UiFlow flow) -> UiTask<void>
+        {
+            CHECK(co_await flow.run(log) == 5);
+            dismissed = true;
+        });
     memory.onInput = [&](Widget& view)
     {
         if (&view == &parent)
@@ -163,7 +163,7 @@ TEST_CASE("Lifetime failures propagate and join action cleanup before detaching"
     UiFlow ui(session);
     TestView screen(memory, "failure");
     bool cleaned{ };
-    screen.onOpen(ui::co_invoke([&](UiFlow flow) -> UiTask<void>
+    screen.onOpen([&](UiFlow flow) -> UiTask<void>
         {
             UiScopeExit cleanup([&]
                 {
@@ -171,7 +171,7 @@ TEST_CASE("Lifetime failures propagate and join action cleanup before detaching"
                     cleaned = true;
                 });
             co_await flow.delay(1h);
-        }));
+        });
     auto work = [&]() -> UiTask<void>
     {
         co_await ui.nextFrame();

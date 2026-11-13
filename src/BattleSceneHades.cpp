@@ -9,7 +9,7 @@
 #include "ChessGameSession.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessPvp.h"
-#include "ChessSelectionFlow.h"
+#include "ChessSelectionScreen.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
@@ -430,7 +430,6 @@ struct BattleSceneRuntimeFrameEffects
         return TextureManager::getInstance()->getTextureGroupCount(path);
     }
 };
-
 }    // namespace
 
 int BattleSceneHades::getOperationType(int attackAreaType)
@@ -479,13 +478,10 @@ BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
 {
     setBackgroundPolicy(UiBackground::None);
     rand_.set_seed();
-    auto dismissAction = [this](UiFlow) -> UiTask<void>
-    {
-        dismissPieceInspector();
-        return boost::cobalt::noop{ };
-    };
-    onDismiss(dismissAction);
-    onContextMenu(std::move(dismissAction));
+    onBack([this]
+        {
+            dismissPieceInspector();
+        });
     previous_music_ = Audio::getInstance()->getCurrentMusic();
     battle_map_.initialize(COORD_COUNT);
     assert(session.state().preparedBattle);
@@ -656,7 +652,7 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
     menu.setExitable(false);
     for (;;)
     {
-        const int choice = co_await runChessSelection(ui, menu);
+        const int choice = co_await ui.run(menu);
         if (choice == 2)
         {
             co_return;
@@ -2566,11 +2562,10 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
     case BattleControlId::Log:
     {
         BattleLogView log(makeInBattleLogModel());
-        log.onClick(log.pauseButton(), [this, &log](UiFlow) -> UiTask<void>
+        log.onClick(log.pauseButton(), [this, &log]
             {
                 toggleBattlePause();
                 log.update(makeInBattleLogModel());
-                return boost::cobalt::noop{ };
             });
         co_await ui.run(log, refreshLog(ui, log));
         break;
@@ -2706,13 +2701,9 @@ public:
             .setFlatStyle(208, 48)
             .setFlatIcon(KysChess::ChessUiStyle::Icon::Left)
             .setPosition(bounds().x + (1056), bounds().y + (16));
-        auto close = [this](UiFlow)
-        {
-            return complete({ });
-        };
+        auto close = resultAction({ });
         onClick(*back, close);
-        onDismiss(close);
-        onContextMenu(std::move(close));
+        onBack(std::move(close));
         back->focus();
     }
 

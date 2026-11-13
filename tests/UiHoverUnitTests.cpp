@@ -39,7 +39,6 @@ private:
     PresentGeometrySnapshot geometry_;
     SDL_FPoint previous_;
 };
-
 }    // namespace
 
 TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "[ui][coroutine][actions]")
@@ -56,18 +55,18 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
     second->setPosition(60, 0);
     second->setSize(50, 50);
     int entered{ }, exited{ };
-    const auto effect = ui::co_invoke([&](UiFlow flow) -> UiTask<void>
-        {
-            ++entered;
-            UiScopeExit leave([&]
-                {
-                    ++exited;
-                });
-            for (;;)
+    const auto effect = [&](UiFlow flow) -> UiTask<void>
+    {
+        ++entered;
+        UiScopeExit leave([&]
             {
-                co_await flow.nextFrame();
-            }
-        });
+                ++exited;
+            });
+        for (;;)
+        {
+            co_await flow.nextFrame();
+        }
+    };
     root.onHover(*first, effect);
     root.onHover(*second, effect);
     memory.onPresent = [&]
@@ -84,12 +83,12 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
             return;
         }
         CHECK(exited == 1);
-        CHECK(root.activate(ui::co_invoke([&](UiFlow flow) -> UiTask<void>
+        CHECK(root.activate([&](UiFlow flow) -> UiTask<void>
             {
                 co_await flow.nextFrame();
                 CHECK(exited == 1);
                 co_await root.complete(4);
-            })));
+            }));
     };
     auto application = [&]() -> UiTask<void>
     {
@@ -114,27 +113,27 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
         auto* target = root.addChild<UiRegion>();
         target->setFrame(frame);
         root.onHover(*target,
-            ui::co_invoke(
-                [&, id](UiFlow flow) -> UiTask<void>
+
+            [&, id](UiFlow flow) -> UiTask<void>
+            {
+                UiScopeExit clear(
+                    [&]
+                    {
+                        CHECK(flow.ownsInput(root));
+                        ++released;
+                    });
+                waiting = id;
+                co_await flow.delay(id == 1 ? 1h : 1ms);
+                shown = id;
+                if (id == 3)
                 {
-                    UiScopeExit clear(
-                        [&]
-                        {
-                            CHECK(flow.ownsInput(root));
-                            ++released;
-                        });
-                    waiting = id;
-                    co_await flow.delay(id == 1 ? 1h : 1ms);
-                    shown = id;
-                    if (id == 3)
-                    {
-                        co_await root.complete(id);
-                    }
-                    for (;;)
-                    {
-                        co_await flow.nextFrame();
-                    }
-                }));
+                    co_await root.complete(id);
+                }
+                for (;;)
+                {
+                    co_await flow.nextFrame();
+                }
+            });
     };
     addTarget(1, { 0, 0, 50, 50 });
     addTarget(2, { 60, 0, 50, 50 });
@@ -152,14 +151,14 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
         else if (stage == 1 && shown == 2)
         {
             CHECK(released == 1);
-            CHECK(root.activate(ui::co_invoke(
+            CHECK(root.activate(
                 [&](UiFlow) -> UiTask<void>
                 {
                     root.clearChilds();
                     addTarget(3, { 60, 0, 50, 50 });
                     root.focusChild(0);
                     co_return;
-                })));
+                }));
             ++stage;
         }
     };

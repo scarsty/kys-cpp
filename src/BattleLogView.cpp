@@ -64,7 +64,7 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     for (int index = 0; index < controls.size(); ++index)
     {
         auto button = actions_->addChild<UiRegion>(controls[index]);
-        onClick(*button, [this, index](UiFlow)
+        onClick(*button, [this, index]
             {
                 return activateControl(index);
             });
@@ -72,18 +72,16 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     actions_->focusChild(6);
     popupShield_ = addChild<UiRegion>(SDL_Rect{ 0, 0, 1280, 720 });
     popupList_ = popupShield_->addChild<UiChoiceList>();
-    onClick(*popupShield_, [this](UiFlow) -> UiTask<void>
+    onClick(*popupShield_, [this]
         {
             closeFilter();
-            return boost::cobalt::noop{ };
         });
-    onClick(*popupList_, [this](UiFlow) -> UiTask<void>
+    onClick(*popupList_, [this]
         {
             selectFilter(popupList_->selected());
-            return boost::cobalt::noop{ };
         });
     popupShield_->setVisible(false);
-    auto dismissAction = ui::co_invoke([this](UiFlow) -> UiTask<void>
+    onBack([this] -> UiTask<void>
         {
             if (popup_ >= 0)
             {
@@ -95,8 +93,6 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
             }
             co_return;
         });
-    onDismiss(dismissAction);
-    onContextMenu(std::move(dismissAction));
     rebuildEntries();
 }
 

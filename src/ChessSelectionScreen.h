@@ -88,6 +88,15 @@ struct ChessSelectionPosition
     float detailScroll{ };
 };
 
+struct ChessSelectionButtonOptions
+{
+    bool primary{ };
+    std::optional<ChessUiStyle::Icon> icon;
+    bool selected{ };
+    bool action{ };
+    bool enabled = true;
+};
+
 // 棋局共用的卡片與檢視器；選取只更新預覽，明確操作才提交結果。
 class ChessSelectionScreen : public UiScreen<int>
 {
@@ -115,12 +124,6 @@ public:
     ChessComboBrowseData comboSource(int itemIndex) const
     {
         return items_.at(itemIndex).comboSource();
-    }
-
-    void prepare()
-    {
-        clicks_.reset();
-        ++revision_;
     }
 
     void setDoubleClickConfirms(bool value) { doubleClickConfirms_ = value; }
@@ -246,9 +249,7 @@ private:
     Control& control(Widget& owner, int& count, SDL_Rect frame, UiAction activate, bool enabled);
     Control& detailControl(SDL_Rect frame, UiAction activate);
     Control& itemControl(SDL_Rect frame, int index);
-    void button(SDL_Rect frame, const std::string &text, UiAction activate, bool primary = false,
-        std::optional<ChessUiStyle::Icon> icon = std::nullopt, bool selected = false, bool action = false,
-        bool enabled = true);
+    void button(SDL_Rect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
     void inspector();
     void resetDetails();
     void layoutDetails(SDL_Rect viewport, int contentHeight);
@@ -262,5 +263,4 @@ private:
     void drawOverviewBody(SDL_Rect frame, int fontSize);
     std::string confirmationLabel() const;
 };
-
 }    // namespace KysChess

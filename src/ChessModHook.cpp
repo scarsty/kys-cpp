@@ -145,7 +145,7 @@ UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
             "弈者不執棋，而在於選將、佈陣、運籌帷幄。"
             "你若有意一試，便來與老夫說話罷。",
             115);
-        co_await talk.run(ui);
+        co_await ui.run(talk);
 
         // Difficulty was already chosen at the title screen; show explanation if non-Easy.
         auto difficulty = session_.content().difficulty();
@@ -161,7 +161,7 @@ UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
                             chessDifficultyDisplayName(difficulty), cfg.shopSlotCount, cfg.banBaseCount,
                             cfg.banCountPerLevel, cfg.totalFights),
                 115);
-            co_await advancedModeTalk.run(ui);
+            co_await ui.run(advancedModeTalk);
         }
         co_return true;
     }

@@ -15,18 +15,12 @@
 
 UISave::UISave()
 {
-    onOpen([this](UiFlow) -> UiTask<void>
+    onOpen([this]
         {
             refreshEntries();
             getChild(static_cast<int>(Slot::Auto))->setVisible(mode_ != 1);
-            return boost::cobalt::noop{ };
         });
-    auto dismissAction = [this](UiFlow)
-    {
-        return complete(-1);
-    };
-    onDismiss(dismissAction);
-    onContextMenu(std::move(dismissAction));
+    onBack(resultAction(-1));
 }
 
 UISave::~UISave()

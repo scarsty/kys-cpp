@@ -17,10 +17,9 @@ TEST_CASE("Cancellation skips an accepted action factory before it starts", "[ui
     memory.onInput = [&](Widget&)
     {
         CHECK(stop.offer(true));
-        CHECK(screen.activate([&](UiFlow)
+        CHECK(screen.activate([&]
             {
                 ++invoked;
-                return screen.complete(1);
             }));
     };
     auto finish = [&]() -> UiTask<void>
@@ -43,13 +42,13 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
     TestView view(memory, "bound");
     bool dispatching{ };
     int starts{ };
-    const auto action = ui::co_invoke([&](UiFlow flow) -> UiTask<void>
-        {
-            CHECK_FALSE(dispatching);
-            ++starts;
-            co_await flow.nextFrame();
-            co_await view.complete(9);
-        });
+    const auto action = [&]() -> UiTask<void>
+    {
+        CHECK_FALSE(dispatching);
+        ++starts;
+        co_await ui.nextFrame();
+        co_await view.complete(9);
+    };
     memory.onInput = [&](Widget&)
     {
         dispatching = true;
@@ -64,6 +63,55 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
         CHECK(starts == 1);
     };
     runUi(session, application(), waitForShutdown(ui));
+}
+
+TEST_CASE("Synchronous actions run after dispatch and use the same busy gate", "[ui][coroutine][actions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView view(memory, "synchronous");
+    bool dispatching{ };
+    int invoked{ };
+    auto change = [&]
+    {
+        CHECK_FALSE(dispatching);
+        ++invoked;
+    };
+    UiAction action;
+    SECTION("without a flow argument")
+    {
+        action = change;
+    }
+    SECTION("with a flow argument")
+    {
+        action = [&](UiFlow flow)
+        {
+            CHECK(flow.ownsInput(view));
+            change();
+        };
+    }
+    memory.onInput = [&](Widget&)
+    {
+        dispatching = true;
+        if (!invoked)
+        {
+            CHECK(view.activate(action));
+            CHECK_FALSE(view.activate(action));
+            CHECK(invoked == 0);
+        }
+        else
+        {
+            CHECK(view.activate(view.resultAction(7)));
+        }
+        dispatching = false;
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(view) == 7);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(invoked == 1);
 }
 
 TEST_CASE("Completed actions accept the next event without a frame or screen reset", "[ui][coroutine][actions]")
@@ -90,7 +138,7 @@ TEST_CASE("Completed actions accept the next event without a frame or screen res
             return;
         }
         --pending;
-        CHECK(view.activate(ui::co_invoke([&](UiFlow) -> UiTask<void>
+        CHECK(view.activate([&](UiFlow) -> UiTask<void>
             {
                 if (++completed == 1)
                 {
@@ -103,7 +151,7 @@ TEST_CASE("Completed actions accept the next event without a frame or screen res
                     CHECK(view.resets == initialResets);
                     co_await view.complete(9);
                 }
-            })));
+            }));
     };
     UiSession session(std::move(driver), 1ms);
     UiFlow ui(session);
@@ -128,26 +176,26 @@ TEST_CASE("A nested dialog accepts input while its parent action stays busy", "[
         if (&view == &parent)
         {
             ++parentInputs;
-            CHECK(parent.activate(ui::co_invoke([&](UiFlow flow) -> UiTask<void>
+            CHECK(parent.activate([&](UiFlow flow) -> UiTask<void>
                 {
                     CHECK(co_await flow.run(child) == 3);
-                    CHECK_FALSE(parent.activate(ui::co_invoke([](UiFlow) -> UiTask<void>
+                    CHECK_FALSE(parent.activate([](UiFlow) -> UiTask<void>
                         {
                             co_return;
-                        })));
+                        }));
                     co_await flow.nextFrame();
                     afterDialog = true;
                     co_await parent.complete(7);
-                })));
+                }));
         }
         else
         {
             CHECK(&view == &child);
-            CHECK_FALSE(parent.activate(ui::co_invoke(
+            CHECK_FALSE(parent.activate(
                 [](UiFlow) -> UiTask<void>
                 {
                     co_return;
-                })));
+                }));
             child.answer(3);
         }
     };
@@ -182,14 +230,14 @@ TEST_CASE("Screen actions can destroy their originating control and then suspend
 
     auto* button = root.addChild<Control>(destroyed);
     button->setSize(50, 50);
-    root.onClick(*button, ui::co_invoke([&, value = 11](UiFlow flow) -> UiTask<void>
-                              {
-                                  CHECK_FALSE(dispatching);
-                                  root.clearChilds();
-                                  CHECK(destroyed);
-                                  co_await flow.nextFrame();
-                                  co_await root.complete(value);
-                              }));
+    root.onClick(*button, [&, value = 11](UiFlow flow) -> UiTask<void>
+        {
+            CHECK_FALSE(dispatching);
+            root.clearChilds();
+            CHECK(destroyed);
+            co_await flow.nextFrame();
+            co_await root.complete(value);
+        });
     memory.onInput = [&](Widget&)
     {
         dispatching = true;
@@ -216,12 +264,21 @@ TEST_CASE("Action failure propagates after detaching the screen", "[ui][coroutin
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
     TestView view(memory, "failure");
-    view.onOpen(ui::co_invoke(
-        [](UiFlow flow) -> UiTask<void>
-        {
-            co_await flow.nextFrame();
-            throw std::runtime_error("action failed");
-        }));
+    SECTION("coroutine failure")
+    {
+        view.onOpen([](UiFlow flow) -> UiTask<void>
+            {
+                co_await flow.nextFrame();
+                throw std::runtime_error("action failed");
+            });
+    }
+    SECTION("synchronous failure")
+    {
+        view.onOpen([]
+            {
+                throw std::runtime_error("action failed");
+            });
+    }
     auto application = [&]() -> UiTask<void>
     {
         CHECK_THROWS_WITH(co_await ui.run(view), "action failed");
@@ -237,7 +294,7 @@ TEST_CASE("Shutdown unwinds an action before detaching its screen", "[ui][corout
     UiFlow ui(session);
     TestView view(memory, "cancel");
     bool started{ }, cleaned{ };
-    view.onOpen(ui::co_invoke(
+    view.onOpen(
         [&](UiFlow flow) -> UiTask<void>
         {
             started = true;
@@ -251,7 +308,7 @@ TEST_CASE("Shutdown unwinds an action before detaching its screen", "[ui][corout
             {
                 co_await flow.nextFrame();
             }
-        }));
+        });
     memory.onPresent = [&]
     {
         if (started)

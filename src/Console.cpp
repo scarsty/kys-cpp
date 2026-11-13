@@ -156,7 +156,7 @@ UiTask<void> Console::run(UiFlow& ui)
     {
         InputBox input("神秘代碼：", 30);
         input.setInputPosition(350, 300);
-        const int inputResult = co_await ui.choose(input);
+        const int inputResult = co_await ui.run(input);
         if (inputResult >= 0)
         {
             code = input.getText();

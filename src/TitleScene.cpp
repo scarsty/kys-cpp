@@ -7,7 +7,7 @@
 #include "ChessGameContent.h"
 #include "ChessModHook.h"
 #include "ChessScreenLayout.h"
-#include "ChessSelectionFlow.h"
+#include "ChessSelectionScreen.h"
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
@@ -239,16 +239,7 @@ template <class View> [[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, View& n
             UIRenderer::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
         });
     auto backdrop = ui.openWithoutInput(background);
-    int result{ };
-    if constexpr (std::is_same_v<View, KysChess::ChessSelectionScreen>)
-    {
-        result = co_await KysChess::runChessSelection(ui, node);
-    }
-    else
-    {
-        result = co_await node.run(ui);
-    }
-    co_return result;
+    co_return co_await ui.run(node);
 }
 
 struct ScopedTitleArtHide
@@ -350,7 +341,6 @@ TitleScene::TitleScene()
     int k = rand.rand() * 139;
     k = 1;
     //Event::getInstance()->tryBattle(k, 0);
-
 }
 
 TitleScene::~TitleScene()
@@ -619,7 +609,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     if (r == 3)
     {
         ChangelogView changelog(loadChangelogData());
-        co_await ui.choose(changelog);
+        co_await ui.run(changelog);
     }
     if (r == 4)
     {
@@ -668,7 +658,7 @@ UiTask<void> TitleScene::run(UiFlow& ui)
 #endif
     for (;;)
     {
-        const int choice = co_await ui.choose(*view.menu_);
+        const int choice = co_await ui.run(*view.menu_);
         co_await view.act(ui, choice);
     }
 }

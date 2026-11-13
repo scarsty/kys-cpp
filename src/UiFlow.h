@@ -36,12 +36,6 @@ public:
     template <class View>
     UiTask<typename View::Decision> run(View& view, UiTask<void> work = boost::cobalt::noop{ });
 
-    template <class View>
-    UiTask<typename View::Decision> choose(View& view)
-    {
-        return run(view);
-    }
-
     UiTask<void> nextFrame()
     {
         return session_.loop_.nextFrame();
@@ -169,15 +163,3 @@ UiTask<typename View::Decision> UiFlow::run(View& view, UiTask<void> work)
         result.read(), boost::cobalt::join(scope.runActions(), scope.runHover(), std::move(work)));
     co_return boost::variant2::get<0>(std::move(completed));
 }
-
-namespace ui
-{
-template <class Callable>
-auto co_invoke(Callable callable)
-{
-    return [callable = std::move(callable)](UiFlow flow) mutable
-    {
-        return co_invoke<Callable, UiFlow>(callable, std::move(flow));
-    };
-}
-}    //namespace ui

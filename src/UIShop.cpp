@@ -19,37 +19,31 @@ UIShop::UIShop()
             auto* button = text->addChild<Button>();
             button->setPosition(text->bounds().x + 36 * 12 + (delta < 0 ? 36 : 108), text->bounds().y + 5);
             button->setTexture("title", delta < 0 ? 104 : 105);
-            onClick(*button, [this, i, delta](UiFlow) -> UiTask<void>
+            onClick(*button, [this, i, delta]
                 {
                     changeQuantity(i, delta);
-                    return boost::cobalt::noop{ };
                 });
         }
     }
     auto* confirm = addChild<Button>();
     confirm->setText("確認").setPosition(x_, y_ + 190);
-    onClick(*confirm, ui::co_invoke([this](UiFlow) -> UiTask<void>
-                          {
-                              if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
-                              {
-                                  co_await complete(0);
-                              }
-                          }));
+    onClick(*confirm, [this] -> UiTask<void>
+        {
+            if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
+            {
+                co_await complete(0);
+            }
+        });
     auto* cancel = addChild<Button>();
     cancel->setText("取消").setPosition(x_ + 100, y_ + 190);
-    auto close = [this](UiFlow)
-    {
-        return complete(-1);
-    };
+    auto close = resultAction(-1);
     onClick(*cancel, close);
-    onDismiss(close);
-    onContextMenu(std::move(close));
+    onBack(std::move(close));
     auto* clear = addChild<Button>();
     clear->setText("清除").setPosition(x_ + 200, y_ + 190);
-    onClick(*clear, [this](UiFlow) -> UiTask<void>
+    onClick(*clear, [this]
         {
             std::ranges::fill(plan_buy_, 0);
-            return boost::cobalt::noop{ };
         });
 
     setPosition(200, 230);

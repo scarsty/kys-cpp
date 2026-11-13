@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+class UiActionScope;
+
 enum class UiBackground
 {
     None,
@@ -37,6 +39,8 @@ public:
     void onHover(Widget& target, UiAction action);
     void onDismiss(UiAction action);
     void onContextMenu(UiAction action);
+    // 明確將返回鍵與右鍵／選單鍵綁定為相同動作。
+    void onBack(UiAction action);
     void onOpen(UiAction action);
     void onShortcut(Keycode key, UiAction action);
     bool activate(const UiAction& action);

@@ -1,4 +1,5 @@
 #include "ChessUiCommon.h"
+#include "ChessSelectionScreen.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
 
@@ -7,7 +8,6 @@
 #include "Font.h"
 #include "TextBox.h"
 #include "ChessUiStyle.h"
-#include "ChessSelectionFlow.h"
 #include "GameUtil.h"
 #include "ChessPreparationModel.h"
 
@@ -121,7 +121,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
         .setFontSize(fontSize)
         .setPosition((Engine::getInstance()->getUIWidth() - fontSize * Font::getTextDrawSize(text) / 2) / 2,
             Engine::getInstance()->getUIHeight() / 2);
-    co_await ui.choose(box);
+    co_await ui.run(box);
 }
 
 [[nodiscard]] UiTask<int> runChessChoiceMenu(UiFlow& ui, const std::string& title, const std::vector<std::string>& choices,
@@ -141,7 +141,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
     {
         menu.restorePosition(*position);
     }
-    const int result = co_await runChessSelection(ui, menu);
+    const int result = co_await ui.run(menu);
     if (position)
     {
         *position = menu.position();
@@ -202,7 +202,7 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
     screen.setOverviewMode();
     screen.setBrowseOnly(true);
     screen.setSelectedItem(selected);
-    co_await runChessSelection(ui, screen);
+    co_await ui.run(screen);
 }
 }
 

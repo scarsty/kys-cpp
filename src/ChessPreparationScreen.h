@@ -28,14 +28,30 @@ struct PreparationAction
 
 class ChessGuiSessionAdapter;
 
+struct ChessPreparationButtonOptions
+{
+    enum class Treatment
+    {
+        Quiet,
+        Surface,
+        Action,
+        Primary
+    };
+
+    std::string tooltip;
+    bool enabled = true;
+    bool selected{ };
+    Treatment treatment = Treatment::Quiet;
+    Color color = ChessUiStyle::ink;
+    std::optional<ChessUiStyle::Icon> icon;
+};
+
 class ChessPreparationScreen : public UiScreen<int>
 {
 public:
   explicit ChessPreparationScreen(const ChessGameSession &session, ChessGuiSessionAdapter &controller);
 
   using Decision = int;
-
-    void prepare();
 
     void refresh()
     {
@@ -57,13 +73,7 @@ private:
     UiTask<void> dismiss();
     using View = ChessPreparationView;
     using Icon = ChessUiStyle::Icon;
-    enum class Treatment
-    {
-        Quiet,
-        Surface,
-        Action,
-        Primary
-    };
+    using Treatment = ChessPreparationButtonOptions::Treatment;
 
     struct ButtonAppearance
     {
@@ -209,20 +219,14 @@ private:
     void deploy(UiFlow& ui);
     std::string focusKey();
 
-    Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = { },
-        bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
-        Color color = { 236, 232, 214, 255 });
+    Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, ChessPreparationButtonOptions options = { });
     Control& button(UiFocusGroup& parent, std::string key, PanelFrame frame, std::string text, UiAction action,
-        std::string tooltip = { }, bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
-        Color color = { 236, 232, 214, 255 });
+        ChessPreparationButtonOptions options = { });
     void panel(PanelFrame frame);
     void text(std::string value, int x, int y, int size = 18,
         Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
     void image(std::string group, int id, PanelFrame frame);
     void icon(Icon icon, PanelFrame frame, Color color = { 221, 200, 141, 255 });
-    Control& iconButton(std::string key, PanelFrame frame, Icon icon, std::string label, UiAction action,
-                        std::string tooltip = {}, bool enabled = true, bool selected = false,
-                        Color color = ChessUiStyle::ink, Treatment treatment = Treatment::Quiet);
     void pieceCard(const ChessSessionPiece& piece, PanelFrame frame, bool compact);
     void drawPieceCard(const PieceCard& card, PanelFrame frame);
     std::vector<std::pair<int, PanelFrame>> pieceEquipmentFrames(const PieceCard& card, PanelFrame frame) const;
@@ -244,5 +248,4 @@ private:
     void drawActionFeedback();
     void dismissEquipmentPopover();
 };
-
 }    // namespace KysChess

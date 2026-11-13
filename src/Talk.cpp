@@ -53,12 +53,6 @@ UiTask<void> Talk::advancePage()
     }
 }
 
-UiTask<int> Talk::run(UiFlow& ui)
-{
-    prepareText();
-    return ui.run(*this);
-}
-
 void Talk::prepareText()
 {
     content_lines_.clear();

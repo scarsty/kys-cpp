@@ -17,9 +17,8 @@ public:
 
     explicit UiScrollArea(Keys keys = Keys::All) : keys_(keys)
     {
-        onClick(*this, [](const UiFlow&) -> UiTask<void>
+        onClick(*this, []
             {
-                return boost::cobalt::noop{ };
             });
     }
 

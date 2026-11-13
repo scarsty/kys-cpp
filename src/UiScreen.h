@@ -22,13 +22,18 @@ public:
         co_await completion_->write(std::move(result));
     }
 
+    UiAction resultAction(Result result)
+    {
+        return [this, result = std::move(result)]
+        {
+            return complete(result);
+        };
+    }
+
 protected:
     bool completeFromInput(Result result)
     {
-        return this->activate([this, result = std::move(result)](const UiFlow&) mutable
-            {
-                return complete(std::move(result));
-            });
+        return this->activate(resultAction(std::move(result)));
     }
 
 private:

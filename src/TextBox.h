@@ -71,15 +71,7 @@ public:
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
         addChild<UiCanvasRegion>();
-        onClick(*this, [this](const UiFlow&)
-            {
-                return complete(0);
-            });
-        auto dismissAction = [this](const UiFlow&)
-        {
-            return complete(-1);
-        };
-        onDismiss(dismissAction);
-        onContextMenu(std::move(dismissAction));
+        onClick(*this, resultAction(0));
+        onBack(resultAction(-1));
     }
 };
