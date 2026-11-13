@@ -16,7 +16,7 @@ public:
 class UiToggle : public UiRegion
 {
 public:
-    UiToggle()
+    explicit UiToggle(bool value = false) : value_(value)
     {
         onClick(*this, [this](const UiFlow&) -> UiTask<void>
             {
@@ -31,22 +31,17 @@ public:
         return value_;
     }
 
-    void setValue(bool value)
-    {
-        value_ = value;
-    }
-
 private:
-    bool value_{ };
+    bool value_;
 };
 
 // 單一選項欄位：確認或方向鍵循環切換，與滑桿使用相同的變更操作。
 class UiChoice : public UiRegion
 {
 public:
-    explicit UiChoice(int count) : count_(count)
+    explicit UiChoice(int count, int selected = 0) : count_(count), selected_(selected)
     {
-        assert(count > 0);
+        assert(count > 0 && selected >= 0 && selected < count);
         onClick(*this, [this](const UiFlow&) -> UiTask<void>
             {
                 step(1);
@@ -57,12 +52,6 @@ public:
     int value() const
     {
         return selected_;
-    }
-
-    void select(int selected)
-    {
-        assert(selected >= 0 && selected < count_);
-        selected_ = selected;
     }
 
     bool onNavigate(UiNavigation navigation) override
@@ -88,13 +77,13 @@ private:
     }
 
     int count_;
-    int selected_{ };
+    int selected_;
 };
 
 class UiSlider : public UiRegion
 {
 public:
-    UiSlider()
+    explicit UiSlider(int value = 0) : value_(std::clamp(value, 0, 100))
     {
         onClick(*this, [](const UiFlow&) -> UiTask<void>
             {
@@ -113,11 +102,6 @@ public:
     int value() const
     {
         return value_;
-    }
-
-    void setValue(int value)
-    {
-        value_ = std::clamp(value, 0, 100);
     }
 
     bool onNavigate(UiNavigation navigation) override
@@ -179,7 +163,7 @@ private:
         notifyValueChanged();
     }
 
-    int value_{ };
+    int value_;
     int trackX_{ };
     int trackWidth_{ };
     bool dragging_{ };

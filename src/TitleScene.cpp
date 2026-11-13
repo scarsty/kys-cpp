@@ -302,7 +302,6 @@ TitleScene::TitleScene()
     // Text-only menu: 5 items, each 4 CJK chars at size 36 ~= 144px wide.
     auto mt = std::make_unique<MenuText>();
     mt->setFontSize(24);
-    mt->setHaveBox(true);
     mt->setStrings({"重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲"});
     mt->setPosition(120, 520);
     mt->arrange(0, 0, 212, 0);
@@ -320,8 +319,6 @@ TitleScene::TitleScene()
         if (btn)
         {
             btn->setFlatStyle(192, 56);
-            btn->setHaveBox(false);
-            btn->setTextColor(KysChess::ChessUiStyle::ink);
             btn->setFlatIcon(actionIcons[actionIndex]);
             btn->setFlatPrimary(actionIndex == 0);
         }

@@ -183,8 +183,7 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
     : session_(session), controller_(controller)
 {
     controls_ = addChild<UiFocusGroup>();
-    popoverShield_ = addChild<UiRegion>();
-    popoverShield_->setFrame({ 0, 0, 1280, 720 });
+    popoverShield_ = addChild<UiRegion>(SDL_Rect{ 0, 0, 1280, 720 });
     popoverShield_->setVisible(false);
     equipmentPopover_ = addChild<EquipmentPopover>(*this);
     auto closePopover = [this](UiFlow) -> UiTask<void>

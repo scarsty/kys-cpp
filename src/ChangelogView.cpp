@@ -38,9 +38,8 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
     body_->layout(bodyFrame, {float(bodyFrame.w), float(y + 16)});
     actions_ = addChild<UiFocusGroup>(UiFocusDirection::Horizontal);
     actions_->focus();
-    back_ = actions_->addChild<UiRegion>();
+    back_ = actions_->addChild<UiRegion>(backFrame);
     actions_->focusChild(0);
-    back_->setFrame(backFrame);
     auto close = [this](UiFlow)
     {
         return complete(0);

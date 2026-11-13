@@ -49,21 +49,21 @@ Color mutedTextColorForStyle()
 ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : settings_(settings)
 {
     rows_ = addChild<UiFocusGroup>(UiFocusDirection::Vertical);
-    focusChild(0);
+    const auto current = calculateLayout();
     for (int i = 0; i < rowCount(); ++i)
     {
         const auto row = rowFromIndex(i);
         if (isVolumeRow(row))
         {
-            rows_->addChild<UiSlider>()->setValue(volumeForRow(row));
+            rows_->addChild<UiSlider>(volumeForRow(row));
         }
         else if (isToggleRow(row))
         {
-            rows_->addChild<UiToggle>()->setValue(toggleValue(settings_, row));
+            rows_->addChild<UiToggle>(toggleValue(settings_, row));
         }
         else if (row == Row::BattleSpeed)
         {
-            rows_->addChild<UiChoice>(3)->select(2 - settings.battleSpeed);
+            rows_->addChild<UiChoice>(3, 2 - settings.battleSpeed);
         }
         else
         {
@@ -73,8 +73,18 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : 
                     return activateRow(row);
                 });
         }
+        const SDL_Rect frame{ isActionRow(row) ? actionX(current, row) : current.rowX, rowTop(current, row),
+            isActionRow(row) ? current.actionButtonW : current.rowW, current.rowH };
+        if (isVolumeRow(row))
+        {
+            static_cast<UiSlider&>(control(i)).layoutTrack(frame, current.sliderX, current.sliderW);
+        }
+        else
+        {
+            control(i).setFrame(frame);
+        }
     }
-    rows_->focusChild(0);
+    rows_->getChild(0)->focus();
     auto dismissAction = [this](UiFlow)
     {
         return complete(std::nullopt);
@@ -139,21 +149,6 @@ bool &ChessSystemSettingsMenu::toggleValue(SystemSettingsData &value, Row row) c
 #endif
     default:
         std::unreachable();
-    }
-}
-
-void ChessSystemSettingsMenu::layout()
-{
-    const auto current = calculateLayout();
-    for (int i = 0; i < rowCount(); ++i)
-    {
-        const auto row = rowFromIndex(i);
-        const SDL_Rect frame{isActionRow(row) ? actionX(current, row) : current.rowX, rowTop(current, row),
-                             isActionRow(row) ? current.actionButtonW : current.rowW, current.rowH};
-        if (isVolumeRow(row))
-            static_cast<UiSlider&>(control(i)).layoutTrack(frame, current.sliderX, current.sliderW);
-        else
-            control(i).setFrame(frame);
     }
 }
 

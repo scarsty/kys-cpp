@@ -1078,7 +1078,6 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
                 button->setFontSize(size);
                 button->setFlatStyle(footer.leading.w, footer.leading.h);
                 button->setTextPosition((footer.leading.w - size * 2) / 2, 0);
-                button->setTextColor(ink);
             }
             cancel_->setPosition(footer.leading.x, footer.leading.y);
             confirm_->setPosition(footer.trailing.x, footer.trailing.y);

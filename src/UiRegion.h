@@ -6,7 +6,12 @@
 // 不繪製外觀的互動目標；自繪畫面沿用一般控制項的命中與操作範圍。
 class UiRegion : public Widget
 {
-  public:
+public:
+    explicit UiRegion(SDL_Rect frame = { })
+    {
+        setFrame(frame);
+    }
+
     void setFrame(SDL_Rect frame)
     {
         setPosition(frame.x, frame.y);
@@ -17,7 +22,8 @@ class UiRegion : public Widget
     {
         const auto point = PointerInput::instance().logicalPointerUiPosition();
         return {
-            .hovered = enabled() && inSideUi(point.x, point.y), .focused = hasKeyboardFocus(), .disabled = !enabled()};
+            .hovered = enabled() && inSideUi(point.x, point.y), .focused = hasKeyboardFocus(), .disabled = !enabled()
+        };
     }
 };
 

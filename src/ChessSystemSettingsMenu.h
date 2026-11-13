@@ -36,7 +36,6 @@ public:
   SystemSettingsData settings() const;
   void draw() override;
   void onValueChanged() override;
-  void layout() override;
 
   private:
   enum class Row

@@ -1,0 +1,268 @@
+#include "UiRegion.h"
+#include "UiScrollArea.h"
+#include "UiTestSupport.h"
+#include <catch2/catch_test_macros.hpp>
+
+using namespace std::chrono_literals;
+using namespace UiTests;
+
+TEST_CASE("Focus survives child vector growth and sibling removal", "[ui][interactions][lifetime]")
+{
+    Widget group;
+
+    auto* first = group.addChild<UiRegion>();
+    auto* selected = group.addChild<UiRegion>();
+    first->setState(Widget::NodePress);
+    selected->focus();
+    CHECK(first->getState() == Widget::NodePress);
+
+    const auto capacity = group.getChilds().capacity();
+    while (group.getChildCount() <= capacity)
+    {
+        group.addChild<UiRegion>();
+    }
+    CHECK(group.focusedChild() == selected);
+    CHECK(selected->parent() == &group);
+    group.removeChild(*first);
+    CHECK(group.focusedChild() == selected);
+    CHECK(group.focusedIndex() == 0);
+    group.removeChild(*selected);
+    CHECK(group.focusedChild() == nullptr);
+
+    group.getChild(0)->focus();
+    group.clearChilds();
+    CHECK(group.focusedChild() == nullptr);
+}
+
+TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interactions]")
+{
+    struct Parent : Widget
+    {
+        int navigation{ };
+        int raw{ };
+
+        bool onNavigate(UiNavigation) override
+        {
+            ++navigation;
+            return true;
+        }
+
+        bool onEvent(EngineEvent&) override
+        {
+            ++raw;
+            return false;
+        }
+    } parent;
+
+    auto area = parent.addChild<UiScrollArea>();
+    area->layout({ 0, 0, 100, 100 }, { 100, 1000 });
+    parent.focusChild(0);
+    EngineEvent event{ };
+    event.type = EVENT_KEY_DOWN;
+    event.key.key = SDLK_PAGEDOWN;
+    parent.dispatchInput(event);
+    CHECK(area->offset().y > 0);
+    CHECK(parent.navigation == 0);
+    CHECK(parent.raw == 0);
+    event.type = EVENT_KEY_UP;
+    event.key.key = SDLK_RETURN;
+    parent.dispatchInput(event);
+    CHECK(parent.raw == 0);
+    event.key.key = SDLK_X;
+    parent.dispatchInput(event);
+    CHECK(parent.raw == 1);
+}
+
+TEST_CASE("Pointer confirmation reaches the first bound ancestor once after dispatch",
+    "[ui][coroutine][pointer][popup_text]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView popup(memory, "popup");
+    popup.addChild<UiRegion>()->setFrame({ 0, 0, 1280, 720 });
+    int childConfirms{ };
+    int expected = 42;
+    SECTION("background confirmation reaches the screen") { }
+    SECTION("a bound child consumes confirmation")
+    {
+        expected = 9;
+        auto* child = popup.addChild<UiRegion>();
+        child->setFrame({ 10, 10, 100, 40 });
+        popup.onClick(*child, [&](UiFlow)
+            {
+                ++childConfirms;
+                return popup.complete(9);
+            });
+    }
+    int inputPasses{ };
+    memory.onInput = [&](Widget& target)
+    {
+        PointerEvent event;
+        event.source = PointerSource::Touch;
+        event.button = SDL_BUTTON_LEFT;
+        event.uiPosition = { 30, 30 };
+        if (++inputPasses == 1)
+        {
+            event.phase = PointerPhase::ButtonUp;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonDown;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::Cancel;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonUp;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonDown;
+            target.dispatchPointerEvent(event);
+            event.phase = PointerPhase::ButtonUp;
+            event.uiPosition = { 1300, 600 };
+            target.dispatchPointerEvent(event);
+            return;
+        }
+        event.phase = PointerPhase::ButtonDown;
+        event.uiPosition = { 30, 30 };
+        target.dispatchPointerEvent(event);
+        event.phase = PointerPhase::ButtonUp;
+        target.dispatchPointerEvent(event);
+        target.dispatchPointerEvent(event);
+        CHECK(popup.confirms == 0);
+        CHECK(childConfirms == 0);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(popup) == expected);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(inputPasses == 2);
+    CHECK(popup.confirms == (expected == 42 ? 1 : 0));
+    CHECK(childConfirms == (expected == 9 ? 1 : 0));
+}
+
+TEST_CASE("Keyboard activation and text entry follow focus independently of visual selection",
+    "[ui][coroutine][session][input]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+
+    struct InputControl : Widget
+    {
+        int keys{ };
+        int confirms{ };
+
+        InputControl()
+        {
+            onClick(*this, [this](UiFlow) -> UiTask<void>
+                {
+                    ++confirms;
+                    return boost::cobalt::noop{ };
+                });
+        }
+
+        bool onEvent(EngineEvent&) override
+        {
+            ++keys;
+            return false;
+        }
+
+        std::optional<SDL_Rect> textInputArea() const override
+        {
+            return SDL_Rect{ 0, 0, 100, 20 };
+        }
+    };
+
+    TestView root(memory, "text-focus");
+
+    auto* selected = root.addChild<InputControl>();
+    auto* editing = root.addChild<InputControl>();
+    selected->setState(Widget::NodePress);
+    editing->focus();
+
+    EngineEvent event{ };
+    event.type = EVENT_KEY_DOWN;
+    event.key.key = K_RIGHT;
+    root.dispatchInput(event);
+    CHECK(editing->keys == 1);
+    CHECK(selected->keys == 0);
+    CHECK(root.textInputTarget() == editing);
+    CHECK(root.focusedIndex() == 1);
+    CHECK(selected->getState() == Widget::NodePress);
+
+    event.type = EVENT_KEY_UP;
+    event.key.key = K_RETURN;
+    memory.onInput = [&](Widget& target)
+    {
+        if (!editing->confirms)
+        {
+            target.dispatchInput(event);
+            CHECK(editing->confirms == 0);
+        }
+        else if (!selected->confirms)
+        {
+            selected->focus();
+            target.dispatchInput(event);
+            CHECK(selected->confirms == 0);
+        }
+        else
+        {
+            CHECK(root.activate([&](UiFlow)
+                {
+                    return root.complete(0);
+                }));
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(root) == 0);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(selected->confirms == 1);
+    CHECK(editing->confirms == 1);
+    CHECK(root.confirms == 0);
+    CHECK(root.textInputTarget() == selected);
+}
+
+TEST_CASE("Context actions require an explicit binding independently of dismissal", "[ui][coroutine][actions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView view(memory, "context");
+    int expected = 1;
+    view.onDismiss([&](UiFlow)
+        {
+            return view.complete(1);
+        });
+    SECTION("right click without a binding is ignored") { }
+    SECTION("right click uses an explicit context action")
+    {
+        expected = 2;
+        view.onContextMenu([&](UiFlow)
+            {
+                return view.complete(2);
+            });
+    }
+    int inputs{ };
+    memory.onInput = [&](Widget& target)
+    {
+        if (++inputs > 1)
+        {
+            EngineEvent escape{ };
+            escape.type = EVENT_KEY_UP;
+            escape.key.key = K_ESCAPE;
+            target.dispatchInput(escape);
+            return;
+        }
+        PointerEvent event;
+        event.source = PointerSource::Mouse;
+        event.button = SDL_BUTTON_RIGHT;
+        event.phase = PointerPhase::ButtonUp;
+        target.dispatchPointerEvent(event);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(view) == expected);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(inputs == (expected == 1 ? 2 : 1));
+}

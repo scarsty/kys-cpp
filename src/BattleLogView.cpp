@@ -63,16 +63,14 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
     actions_->focus();
     for (int index = 0; index < controls.size(); ++index)
     {
-        auto button = actions_->addChild<UiRegion>();
-        button->setFrame(controls[index]);
+        auto button = actions_->addChild<UiRegion>(controls[index]);
         onClick(*button, [this, index](UiFlow)
             {
                 return activateControl(index);
             });
     }
     actions_->focusChild(6);
-    popupShield_ = addChild<UiRegion>();
-    popupShield_->setSize(1280, 720);
+    popupShield_ = addChild<UiRegion>(SDL_Rect{ 0, 0, 1280, 720 });
     popupList_ = popupShield_->addChild<UiChoiceList>();
     onClick(*popupShield_, [this](UiFlow) -> UiTask<void>
         {
