@@ -36,10 +36,8 @@ bool UiActionScope::accept(const UiAction& action)
 {
     if (flow_.session_.interactiveView() != &view_)
     {
-        UiDiagnostics::record(UiDecision::ActionRejected, &view_, flow_.session_.inputGate(&view_));
         return false;
     }
-    UiDiagnostics::record(UiDecision::ActionAccepted, &view_);
     flow_.session_.cancelInputGestures();
     return input_.offer(action);
 }

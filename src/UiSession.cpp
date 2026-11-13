@@ -97,19 +97,13 @@ Widget* UiSession::inputOwner() const
 
 Widget* UiSession::interactiveView() const
 {
-    auto* owner = inputOwner();
-    return inputGate(owner) == UiInputGate::Ready ? owner : nullptr;
-}
-
-UiInputGate UiSession::inputGate(const Widget* view) const
-{
     const auto* presentation = inputPresentation();
-    if (!presentation) return UiInputGate::NoPresentation;
-    if (!windowInteractive_) return UiInputGate::WindowInactive;
-    if (&presentation->view_ != view) return UiInputGate::Covered;
-    if (!presentation->presented_) return UiInputGate::AwaitingPresentation;
-    if (!view->action_scope_) return UiInputGate::NoActionScope;
-    return view->action_scope_->busy() ? UiInputGate::Busy : UiInputGate::Ready;
+    if (!windowInteractive_ || !presentation || !presentation->presented_)
+    {
+        return nullptr;
+    }
+    auto& view = presentation->view_;
+    return view.action_scope_ && !view.action_scope_->busy() ? &view : nullptr;
 }
 
 bool UiSession::ownsInput(const Widget& view) const
@@ -117,9 +111,9 @@ bool UiSession::ownsInput(const Widget& view) const
     return inputOwner() == &view;
 }
 
-void UiSession::cancelInputGestures(UiDecision reason)
+void UiSession::cancelInputGestures()
 {
-    Widget::cancelPointerCapture(reason);
+    Widget::cancelPointerCapture();
     driver_.rejectHeldInput();
     PointerInput::instance().rejectActiveTouchContacts();
     if (auto* owner = inputOwner())
@@ -130,7 +124,6 @@ void UiSession::cancelInputGestures(UiDecision reason)
 
 void UiSession::inputTransition()
 {
-    diagnostics_.ownerChanged();
     for (auto* presentation : presentations_)
     {
         if (auto scope = presentation->view_.action_scope_)
@@ -139,7 +132,7 @@ void UiSession::inputTransition()
         }
         presentation->view_.navigation_repeat_.reset();
     }
-    cancelInputGestures(UiDecision::CaptureTransition);
+    cancelInputGestures();
     Widget::input_root_ = inputOwner();
     if (auto* presentation = inputPresentation())
     {
@@ -189,7 +182,7 @@ void UiSession::renderFrame()
         input->repeatNavigation();
         if (input->controlLayoutRevision() != revision)
         {
-            Widget::cancelPointerCapture(UiDecision::CaptureLayoutChanged);
+            Widget::cancelPointerCapture();
         }
     }
     std::vector<UiPresentation*> drawing;
@@ -249,7 +242,6 @@ void UiSession::renderFrame()
     {
         input->updateActionHover(PointerInput::instance().logicalPointerUiPosition());
     }
-    if (diagnostics_.enabled()) driver_.drawDiagnostics();
     driver_.present();
     for (auto* screen : presentations_)
     {
@@ -283,7 +275,7 @@ void UiSession::dispatchInput()
     updateTextInput();
     if (owner && owner->controlLayoutRevision() != revision)
     {
-        Widget::cancelPointerCapture(UiDecision::CaptureLayoutChanged);
+        Widget::cancelPointerCapture();
     }
 }
 
