@@ -318,9 +318,7 @@ TitleScene::TitleScene()
         auto* btn = dynamic_cast<Button*>(c.get());
         if (btn)
         {
-            btn->setFlatStyle(192, 56);
-            btn->setFlatIcon(actionIcons[actionIndex]);
-            btn->setFlatPrimary(actionIndex == 0);
+            btn->setFlatStyle(192, 56).setFlatIcon(actionIcons[actionIndex]).setFlatPrimary(actionIndex == 0);
         }
         ++actionIndex;
     }

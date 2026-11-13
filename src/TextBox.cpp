@@ -2,7 +2,7 @@
 #include "Font.h"
 #include "TextureManager.h"
 
-void TextBox::setFontSize(int size)
+void TextBox::setFontSizeImpl(int size)
 {
     for (const auto& c : childs_)
     {
@@ -20,7 +20,7 @@ void TextBox::setFontSize(int size)
     }
 }
 
-void TextBox::setText(std::string text)
+void TextBox::setTextImpl(std::string text)
 {
     text_ = text;
     if (resize_with_text_ && texture_normal_id_ < 0)
@@ -45,13 +45,6 @@ void TextBox::setTexture(const std::string& path, int normal_id, int pass_id /*=
     texture_normal_id_ = normal_id;
     texture_pass_id_ = pass_id;
     texture_press_id_ = press_id;
-}
-
-void TextBox::setTextColor(Color c1, Color c2, Color c3)
-{
-    color_normal_ = c1;
-    color_pass_ = c2;
-    color_press_ = c3;
 }
 
 void TextBox::draw()

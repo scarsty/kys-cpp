@@ -18,26 +18,40 @@ public:
 
     void draw() override;
 
-    void setAlpha(uint8_t alpha) { alpha_ = alpha; }
-
-    void setTextOnly(bool t) { text_only_ = t; }
-
-    void setFlatStyle(int width, int height)
+    auto& setAlpha(this auto& self, uint8_t alpha)
     {
-        flat_style_ = true;
-        text_only_ = false;
-        resize_with_text_ = false;
-        setSize(width, height);
-        setTextPosition(14, (height - font_size_) / 2);
+        static_cast<Button&>(self).alpha_ = alpha;
+        return self;
     }
 
-    void setFlatPrimary(bool value) { flat_primary_ = value; }
-
-
-    void setFlatIcon(KysChess::ChessUiStyle::Icon icon)
+    auto& setTextOnly(this auto& self, bool textOnly)
     {
-        flat_icon_ = icon;
-        setTextPosition(48, text_y_);
+        static_cast<Button&>(self).text_only_ = textOnly;
+        return self;
+    }
+
+    auto& setFlatStyle(this auto& self, int width, int height)
+    {
+        auto& button = static_cast<Button&>(self);
+        button.flat_style_ = true;
+        button.text_only_ = false;
+        button.resize_with_text_ = false;
+        button.setSize(width, height).setTextPosition(14, (height - button.font_size_) / 2);
+        return self;
+    }
+
+    auto& setFlatPrimary(this auto& self, bool value)
+    {
+        static_cast<Button&>(self).flat_primary_ = value;
+        return self;
+    }
+
+    auto& setFlatIcon(this auto& self, KysChess::ChessUiStyle::Icon icon)
+    {
+        auto& button = static_cast<Button&>(self);
+        button.flat_icon_ = icon;
+        button.setTextPosition(48, button.text_y_);
+        return self;
     }
 
 };

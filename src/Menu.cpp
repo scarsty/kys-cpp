@@ -38,9 +38,7 @@ void MenuList::setStrings(std::vector<std::string> strings)
             len = str.length();
         }
         auto* b = addChild<Button>();
-        b->setPosition(bounds().x + (0), bounds().y + (i * item_spacing));
-        b->setText(str);
-        b->setFontSize(font_size_);
+        b->setPosition(bounds().x + (0), bounds().y + (i * item_spacing)).setText(str).setFontSize(font_size_);
     }
     if (flat_size_) setFlatStyle(flat_size_->x, flat_size_->y);
     w_ = flat_size_ ? flat_size_->x : 10 * len;
@@ -56,8 +54,7 @@ void MenuList::setFlatStyle(int width, int rowHeight)
     {
         auto button = dynamic_cast<Button*>(childs_[i].get());
         assert(button);
-        button->setFlatStyle(width, rowHeight - 4);
-        button->setPosition(x_, y_ + i * rowHeight);
+        button->setFlatStyle(width, rowHeight - 4).setPosition(x_, y_ + i * rowHeight);
     }
     setSize(width, rowHeight * getChildCount());
 }

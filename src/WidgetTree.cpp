@@ -85,7 +85,7 @@ void Widget::resetPointerState()
 }
 
 //设置位置，会改变子节点的位置
-void Widget::setPosition(int x, int y)
+void Widget::setPositionImpl(int x, int y)
 {
     for (const auto& c : childs_)
     {
@@ -116,7 +116,7 @@ bool Widget::isPressContextMenu(EngineEvent& e)
     return PointerInput::instance().isApplicationContextMenuEvent(e);
 }
 
-void Widget::setVisible(bool visible)
+void Widget::setVisibleImpl(bool visible)
 {
     if (!visible && visible_)
     {
@@ -174,7 +174,7 @@ void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
     }
 }
 
-void Widget::setEnabled(bool enabled)
+void Widget::setEnabledImpl(bool enabled)
 {
     if (!enabled && enabled_)
         cancelPointerCaptureForSubtree(this);

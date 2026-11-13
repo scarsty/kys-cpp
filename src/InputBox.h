@@ -10,7 +10,11 @@ public:
     TextInput() = default;
     TextInput(const std::string& title, int font_size);
 
-    void setTitle(const std::string& t) { title_ = t; }
+    auto& setTitle(this auto& self, const std::string& title)
+    {
+        static_cast<TextInput&>(self).title_ = title;
+        return self;
+    }
 
     bool onEvent(EngineEvent& e) override;
 
@@ -21,13 +25,21 @@ public:
 
     virtual void draw() override;
 
-    void setText(const std::string& text) { text_ = text; }
+    auto& setText(this auto& self, const std::string& text)
+    {
+        static_cast<TextInput&>(self).text_ = text;
+        return self;
+    }
 
     std::string getText() { return text_; }
 
     virtual void setInputPosition(int x, int y);
 
-    void setTextColor(Color c) { color_ = c; }
+    auto& setTextColor(this auto& self, Color color)
+    {
+        static_cast<TextInput&>(self).color_ = color;
+        return self;
+    }
 
 protected:
     std::string title_;

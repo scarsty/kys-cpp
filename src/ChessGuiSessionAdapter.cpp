@@ -521,9 +521,7 @@ public:
     ChessPvpUiButton(std::string text, int width, int height, int fontSize = 22)
     {
         resize_with_text_ = false;
-        setText(std::move(text));
-        setFontSize(fontSize);
-        setSize(width, height);
+        setText(std::move(text)).setFontSize(fontSize).setSize(width, height);
     }
 
     void setSelected(bool selected) { selected_ = selected; }

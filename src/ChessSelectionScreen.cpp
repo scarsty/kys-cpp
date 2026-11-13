@@ -134,9 +134,7 @@ ChessSelectionScreen::Control& ChessSelectionScreen::control(Widget& owner, int&
     // 同一個版面槽位保留 widget，讓擷取跨越繪製；內容更換由 revision_ 使舊手勢失效。
     auto* target = count < owner.getChildCount() ? static_cast<Control*>(owner.getChild(count)) : owner.addChild<Control>(*this);
     ++count;
-    target->setFrame(frame);
-    target->setVisible(true);
-    target->setEnabled(enabled);
+    target->setFrame(frame).setVisible(true).setEnabled(enabled);
     target->tooltip.clear();
     target->itemIndex = -1;
     onClick(*target, std::move(activate));
@@ -1075,9 +1073,9 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
             const int size = 18;
             for (const auto& button : {cancel_, confirm_})
             {
-                button->setFontSize(size);
-                button->setFlatStyle(footer.leading.w, footer.leading.h);
-                button->setTextPosition((footer.leading.w - size * 2) / 2, 0);
+                button->setFontSize(size)
+                    .setFlatStyle(footer.leading.w, footer.leading.h)
+                    .setTextPosition((footer.leading.w - size * 2) / 2, 0);
             }
             cancel_->setPosition(footer.leading.x, footer.leading.y);
             confirm_->setPosition(footer.trailing.x, footer.trailing.y);

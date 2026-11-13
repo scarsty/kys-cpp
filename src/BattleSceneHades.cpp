@@ -2701,11 +2701,11 @@ public:
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
         auto* back = addChild<Button>();
-        back->setText("返回佈陣選單");
-        back->setFontSize(18);
-        back->setFlatStyle(208, 48);
-        back->setFlatIcon(KysChess::ChessUiStyle::Icon::Left);
-        back->setPosition(bounds().x + (1056), bounds().y + (16));
+        back->setText("返回佈陣選單")
+            .setFontSize(18)
+            .setFlatStyle(208, 48)
+            .setFlatIcon(KysChess::ChessUiStyle::Icon::Left)
+            .setPosition(bounds().x + (1056), bounds().y + (16));
         auto close = [this](UiFlow)
         {
             return complete({ });

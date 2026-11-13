@@ -26,8 +26,7 @@ public:
     void layout(SDL_Rect viewport, SDL_FPoint content)
     {
         scroll_.layout(viewport, content);
-        setPosition(viewport.x, viewport.y);
-        setSize(viewport.w + 20, viewport.h + 20);
+        setPosition(viewport.x, viewport.y).setSize(viewport.w + 20, viewport.h + 20);
         if (following_)
         {
             scroll_.followBottom();

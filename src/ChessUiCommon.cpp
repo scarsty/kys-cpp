@@ -116,10 +116,10 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
 
     Message box;
     box.highlightValues = highlightValues;
-    box.setText(text);
-    box.setFontSize(fontSize);
-    box.setPosition((Engine::getInstance()->getUIWidth() - fontSize * Font::getTextDrawSize(text) / 2) / 2,
-                    Engine::getInstance()->getUIHeight() / 2);
+    box.setText(text)
+        .setFontSize(fontSize)
+        .setPosition((Engine::getInstance()->getUIWidth() - fontSize * Font::getTextDrawSize(text) / 2) / 2,
+            Engine::getInstance()->getUIHeight() / 2);
     co_await ui.choose(box);
 }
 

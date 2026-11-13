@@ -5,6 +5,7 @@
 #include "UiTestSupport.h"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
+#include <concepts>
 
 using namespace std::chrono_literals;
 using namespace UiTests;
@@ -15,6 +16,26 @@ constexpr bool hasScreenResult = requires { typename View::Decision; };
 static_assert(!hasScreenResult<TextBox> && !hasScreenResult<Button> && !hasScreenResult<Head>);
 static_assert(!hasScreenResult<TextInput> && !hasScreenResult<MenuList>);
 static_assert(hasScreenResult<DismissibleTextBox> && hasScreenResult<InputBox> && hasScreenResult<MenuText>);
+
+static_assert(std::same_as<decltype(std::declval<Button&>()
+                                   .setSize(120, 44)
+                                   .setText("確認")
+                                   .setFontSize(18)
+                                   .setFlatStyle(120, 44)
+                                   .setPosition(20, 20)
+                                   .setFlatPrimary(true)),
+    Button&>);
+static_assert(std::same_as<decltype(std::declval<InputBox&>()
+                                   .setPosition(20, 20)
+                                   .setTitle("搜尋")
+                                   .setText("內容")
+                                   .setTextColor(Color{ 255, 255, 255, 255 })),
+    InputBox&>);
+static_assert(std::same_as<decltype(std::declval<UiCanvasRegion&>()
+                                   .setFrame({ 0, 0, 100, 100 })
+                                   .setVisible(true)
+                                   .setEnabled(true)),
+    UiCanvasRegion&>);
 
 TEST_CASE("Typed output delivery is posted and busy presentations discard additional commands", "[ui][coroutine][session]")
 {

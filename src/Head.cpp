@@ -7,10 +7,7 @@
 Head::Head(Role* r)
 {
     role_ = r;
-    setTextPosition(20, 65);
-    setFontSize(20);
-    setTextColor({ 255, 255, 255, 255 });
-    setHaveBox(false);
+    setTextPosition(20, 65).setFontSize(20).setTextColor({ 255, 255, 255, 255 }).setHaveBox(false);
 }
 
 Head::~Head()

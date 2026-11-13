@@ -121,12 +121,18 @@ public:
         return parent_;
     }
 
-    void setPosition(int x, int y);
-
-    void setSize(int w, int h)
+    auto& setPosition(this auto& self, int x, int y)
     {
-        w_ = w;
-        h_ = h;
+        static_cast<Widget&>(self).setPositionImpl(x, y);
+        return self;
+    }
+
+    auto& setSize(this auto& self, int w, int h)
+    {
+        auto& widget = static_cast<Widget&>(self);
+        widget.w_ = w;
+        widget.h_ = h;
+        return self;
     }
 
     bool inSideUi(float x, float y) const
@@ -139,8 +145,17 @@ public:
         return visible_;
     }
 
-    void setVisible(bool v);
-    void setEnabled(bool enabled);
+    auto& setVisible(this auto& self, bool visible)
+    {
+        static_cast<Widget&>(self).setVisibleImpl(visible);
+        return self;
+    }
+
+    auto& setEnabled(this auto& self, bool enabled)
+    {
+        static_cast<Widget&>(self).setEnabledImpl(enabled);
+        return self;
+    }
 
     bool enabled() const
     {
@@ -155,21 +170,32 @@ public:
         return { x_, y_, w_, h_ };
     }
 
-    void setDimBackground(bool dim)
+    auto& setDimBackground(this auto& self, bool dim)
     {
-        dim_background_ = dim;
+        static_cast<Widget&>(self).dim_background_ = dim;
+        return self;
     }
 
-    void setBackgroundPolicy(UiBackground background) { background_ = background; }
+    auto& setBackgroundPolicy(this auto& self, UiBackground background)
+    {
+        static_cast<Widget&>(self).background_ = background;
+        return self;
+    }
 
     UiBackground backgroundPolicy() const { return background_; }
 
-    void setNavigationKeys(UiNavigationKeys keys) { navigation_keys_ = keys; }
-
-    void setFocusNavigation(UiFocusDirection direction)
+    auto& setNavigationKeys(this auto& self, UiNavigationKeys keys)
     {
-        focus_direction_ = direction;
-        setNavigationKeys(UiNavigationKeys::ArrowsAndWasd);
+        static_cast<Widget&>(self).navigation_keys_ = keys;
+        return self;
+    }
+
+    auto& setFocusNavigation(this auto& self, UiFocusDirection direction)
+    {
+        auto& widget = static_cast<Widget&>(self);
+        widget.focus_direction_ = direction;
+        widget.setNavigationKeys(UiNavigationKeys::ArrowsAndWasd);
+        return self;
     }
 
     //状态
@@ -286,6 +312,10 @@ protected:
     static void invalidatePointerOwnership();
 
 private:
+    void setPositionImpl(int x, int y);
+    void setVisibleImpl(bool visible);
+    void setEnabledImpl(bool enabled);
+
     Widget* focused_child_{ };
     UiBackground background_ = UiBackground::PreviousScreen;
     UiNavigationKeys navigation_keys_ = UiNavigationKeys::Arrows;

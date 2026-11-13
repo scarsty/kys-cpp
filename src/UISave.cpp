@@ -75,10 +75,10 @@ void UISave::refreshEntries()
     focusChild(1);
     arrange(0, 0, 0, 64);
     auto back = static_cast<Button*>(childs_.back().get());
-    back->setFlatStyle(120, 44);
-    back->setFontSize(20);
-    back->setFlatIcon(KysChess::ChessUiStyle::Icon::Left);
-    back->setPosition(Engine::getInstance()->getUIWidth() - 152, 16);
+    back->setFlatStyle(120, 44)
+        .setFontSize(20)
+        .setFlatIcon(KysChess::ChessUiStyle::Icon::Left)
+        .setPosition(Engine::getInstance()->getUIWidth() - 152, 16);
 }
 
 void UISave::draw()

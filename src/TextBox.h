@@ -16,25 +16,51 @@ public:
 
     int getNormalTextureID() { return texture_normal_id_; }
 
-    void setFontSize(int size);
-    void setText(std::string text);
+    auto& setFontSize(this auto& self, int size)
+    {
+        static_cast<TextBox&>(self).setFontSizeImpl(size);
+        return self;
+    }
+
+    auto& setText(this auto& self, std::string text)
+    {
+        static_cast<TextBox&>(self).setTextImpl(std::move(text));
+        return self;
+    }
 
     std::string getText() { return text_; }
 
     //注意：这个会导致焦点出现问题，通常是为了实现一些其他效果，请勿任意使用
-    void setTextPosition(int x, int y)
+    auto& setTextPosition(this auto& self, int x, int y)
     {
-        text_x_ = x;
-        text_y_ = y;
+        auto& box = static_cast<TextBox&>(self);
+        box.text_x_ = x;
+        box.text_y_ = y;
+        return self;
     }
 
-    void setTextColor(Color c1, Color c2, Color c3);
+    auto& setTextColor(this auto& self, Color normal, Color hover, Color pressed)
+    {
+        auto& box = static_cast<TextBox&>(self);
+        box.color_normal_ = normal;
+        box.color_pass_ = hover;
+        box.color_press_ = pressed;
+        return self;
+    }
 
-    void setTextColor(Color c1) { color_normal_ = c1; }
+    auto& setTextColor(this auto& self, Color color)
+    {
+        static_cast<TextBox&>(self).color_normal_ = color;
+        return self;
+    }
 
     virtual void draw() override;
 
-    void setHaveBox(bool h) { have_box_ = h; }
+    auto& setHaveBox(this auto& self, bool haveBox)
+    {
+        static_cast<TextBox&>(self).have_box_ = haveBox;
+        return self;
+    }
 
   protected:
 
@@ -53,6 +79,10 @@ public:
     int texture_normal_id_ = -1, texture_pass_id_ = -1, texture_press_id_ = -1;    //三种状态的按钮图片
 
     bool resize_with_text_ = false;
+
+private:
+    void setFontSizeImpl(int size);
+    void setTextImpl(std::string text);
 };
 
 class DismissibleTextBox : public UiScreen<int, TextBox>

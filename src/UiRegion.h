@@ -7,15 +7,15 @@
 class UiRegion : public Widget
 {
 public:
+    auto& setFrame(this auto& self, SDL_Rect frame)
+    {
+        static_cast<UiRegion&>(self).setPosition(frame.x, frame.y).setSize(frame.w, frame.h);
+        return self;
+    }
+
     explicit UiRegion(SDL_Rect frame = { })
     {
         setFrame(frame);
-    }
-
-    void setFrame(SDL_Rect frame)
-    {
-        setPosition(frame.x, frame.y);
-        setSize(frame.w, frame.h);
     }
 
     KysChess::ChessUiStyle::ControlState interaction() const
