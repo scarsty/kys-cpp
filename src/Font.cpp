@@ -4,6 +4,7 @@
 #include "TextureManager.h"
 #include "UIRenderer.h"
 #include <iostream>
+#include <cstring>
 
 Font::Font()
 {
@@ -92,8 +93,12 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
     while (p < textp->size())
     {
         int w = size, h = size;
-        uint32_t c = (uint8_t)textp->data()[p];
-        p++;
+        const auto first = static_cast<unsigned char>((*textp)[p]);
+        const int length = utf8CharLength(first);
+        uint32_t c{ };
+        std::memcpy(&c, textp->data() + p, length);
+        const auto glyph = textp->substr(p, length);
+        p += length;
         if (c == '\n')
         {
             y += h;
@@ -101,21 +106,10 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             line++;
             continue;
         }
-        if (c >= 0xe0)
-        {
-            c += (uint8_t)textp->data()[p] * 256 + (uint8_t)textp->data()[p + 1] * 256 * 256;
-            p += 2;
-        }
-        else if (c >= 0xc0)
-        {
-            c += (uint8_t)textp->data()[p] * 256;
-            p++;
-        }
         if (buffer_[c].count(size) == 0)
         {
-            auto s = std::string((char*)(&c));
             auto fontname = (c < 128) ? fontnamee_ : fontnamec_;
-            buffer_[c][size] = Engine::getInstance()->createTextTexture(fontname, s, size, { 255, 255, 255, 255 });
+            buffer_[c][size] = Engine::getInstance()->createTextTexture(fontname, glyph, size, { 255, 255, 255, 255 });
         }
         auto tex = buffer_[c][size];
         int x1 = x;

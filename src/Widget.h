@@ -9,6 +9,7 @@
 #include <vector>
 
 class UiActionScope;
+class UiSession;
 
 enum class UiBackground
 {
@@ -64,6 +65,9 @@ public:
     {
         return { };
     }
+
+    virtual void onTextInputEnded() { }
+    bool textInputActive() const { return text_input_session_ != nullptr; }
 
     Widget* textInputTarget();
 
@@ -321,6 +325,7 @@ private:
     void setEnabledImpl(bool enabled);
 
     Widget* focused_child_{ };
+    UiSession* text_input_session_{ };
     UiBackground background_ = UiBackground::PreviousScreen;
     UiNavigationKeys navigation_keys_ = UiNavigationKeys::Arrows;
     std::optional<UiFocusDirection> focus_direction_;

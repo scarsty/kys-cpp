@@ -108,6 +108,7 @@ public:
     };
 
 private:
+    friend class Widget;
     friend class UiPresentation;
     friend class UiFlow;
     friend class UiActionScope;
@@ -129,6 +130,7 @@ private:
     std::optional<SDL_Rect> textInputArea_;
     bool windowInteractive_ = true;
     void updateTextInput();
+    void endTextInput();
 
     void attach(UiPresentation& presentation);
     void detach(UiPresentation& presentation);

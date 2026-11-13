@@ -19,6 +19,8 @@ PointerIdentity Widget::pointer_capture_identity_{ };
 
 Widget::~Widget()
 {
+    if (text_input_session_)
+        text_input_session_->endTextInput();
     cancelPointerCaptureForSubtree(this);
     clearChilds();
 }
@@ -519,6 +521,9 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
         state_ = NodeNormal;
         return false;
     }
+    // 文字輸入先處理 IME 按鍵，避免焦點在確認按鈕時將候選字提交成對話框操作。
+    const bool textInput = textInputArea().has_value();
+    if (textInput && onEvent(event)) return true;
     if (auto* child = focusedChild(); child && child->dispatchFocusedInput(event, repeated))
     {
         return true;
@@ -542,7 +547,7 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
             }
         }
     }
-    if (onEvent(event))
+    if (!textInput && onEvent(event))
     {
         return true;
     }
@@ -583,6 +588,7 @@ void Widget::dispatchTextEvent(EngineEvent& event)
 
 Widget* Widget::textInputTarget()
 {
+    if (!visible_ || !enabled_) return nullptr;
     if (textInputArea())
     {
         return this;

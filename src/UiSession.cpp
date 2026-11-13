@@ -161,6 +161,8 @@ void UiSession::attach(UiPresentation& presentation)
 void UiSession::detach(UiPresentation& presentation)
 {
     assert(!Widget::input_dispatch_);
+    if (textInputTarget_ && presentation.view_.containsPointerTarget(textInputTarget_))
+        endTextInput();
     Widget::cancelPointerCaptureForSubtree(&presentation.view_);
     const auto found = std::ranges::find(presentations_, &presentation);
     assert(found != presentations_.end());
@@ -240,7 +242,6 @@ void UiSession::renderFrame()
     {
         input->updateActionHover(PointerInput::instance().logicalPointerUiPosition());
     }
-    updateTextInput();
     driver_.present();
     for (auto* screen : presentations_)
     {
@@ -250,6 +251,7 @@ void UiSession::renderFrame()
             screen->presented_ = true;
         }
     }
+    updateTextInput();
 }
 
 UiTask<void> UiPresentation::presented()
@@ -294,9 +296,21 @@ void UiSession::updateTextInput()
     {
         return;
     }
+    endTextInput();
     textInputTarget_ = target;
+    if (target) target->text_input_session_ = this;
     textInputArea_ = area;
-    driver_.textInput(area);
+    if (area) driver_.textInput(area);
+}
+
+void UiSession::endTextInput()
+{
+    if (!textInputTarget_) return;
+    auto* previous = std::exchange(textInputTarget_, nullptr);
+    previous->text_input_session_ = nullptr;
+    textInputArea_.reset();
+    previous->onTextInputEnded();
+    driver_.textInput(std::nullopt);
 }
 
 void UiSession::toggleFullscreen()

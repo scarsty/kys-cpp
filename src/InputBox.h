@@ -2,6 +2,7 @@
 #include "UiScreen.h"
 
 #include "TextBox.h"
+#include "TextInputState.h"
 #include <string>
 
 class TextInput : public TextBox
@@ -18,6 +19,8 @@ public:
 
     bool onEvent(EngineEvent& e) override;
 
+    void onTextInputEnded() override { editing_.reset(); }
+
     std::optional<SDL_Rect> textInputArea() const override
     {
         return SDL_Rect{ text_x_, text_y_, font_size_ * 15, font_size_ };
@@ -27,7 +30,9 @@ public:
 
     auto& setText(this auto& self, const std::string& text)
     {
-        static_cast<TextInput&>(self).text_ = text;
+        auto& input = static_cast<TextInput&>(self);
+        input.text_ = text;
+        input.editing_.reset();
         return self;
     }
 
@@ -42,6 +47,8 @@ public:
     }
 
 protected:
+    void drawInputText(SDL_Rect area, Color color);
+    TextInputState editing_;
     std::string title_;
     int text_x_ = 0, text_y_ = 0;
     Color color_ = { 32, 32, 32, 255 };

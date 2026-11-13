@@ -1,5 +1,9 @@
 # UI 協程
 
+`TextInput` 是單行、尾端追加的輸入控制項。Backspace 刪除一個 UTF-8 碼位，不保證刪除整個字素叢集；預編輯獨立於 `getText()`，以青色底線及選取範圍顯示。SDL 3 的組字位置以字元計算，再換算成位元組邊界。IME 使用的 Enter、空白、Escape 與 Backspace 不會啟動對話框或修改已提交文字；空白在一般輸入中也只輸入文字。
+
+文字工作階段隨輸入焦點、視窗焦點及呈現就緒狀態切換；結束時呼叫 `onTextInputEnded()` 清除預編輯，移除控制項也會停止文字輸入。自訂輸入外觀應呼叫 `drawInputText()`，共用組字及游標顯示。SDL 3.4.2 的 Emscripten 後端透過 keypress 產生文字，尚未轉送瀏覽器組字事件；網頁上的完整 IME 支援仍受該平台限制。
+
 應用程式只建立一個 `UiSession`。SDL 的 `SDL_AppInit` 啟動工作，`SDL_AppEvent` 複製並排入事件，`SDL_AppIterate` 執行就緒工作及繪製，`SDL_AppQuit` 取消並等待剩餘工作。原生與網頁使用相同入口；Boost.Cobalt continuation、呈現與所有 UI 工作都使用同一個主執行緒。繪製持續進行，沒有 `requestFrame()`。
 
 ## 一般畫面

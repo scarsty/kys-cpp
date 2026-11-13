@@ -48,6 +48,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
         return 0;
     }
     inited_ = true;
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
 #ifdef _WIN32
     std::string renderer_turn = "direct3d12, opengl, vulkan, direct3d11, direct3d, opengles2, opengles, metal, gpu, software";
     if (!str.empty())

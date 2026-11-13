@@ -1,6 +1,7 @@
 ﻿#include "InputBox.h"
 #include "Engine.h"
 #include "Font.h"
+#include "UIRenderer.h"
 #include "UiFlow.h"
 
 TextInput::TextInput(const std::string& title, int font_size) :
@@ -11,42 +12,12 @@ TextInput::TextInput(const std::string& title, int font_size) :
 
 bool TextInput::onEvent(EngineEvent& e)
 {
-    switch (e.type)
+    const auto change = editing_.handle(text_, e);
+    if (change == TextInputState::Change::Committed)
     {
-    case EVENT_TEXT_INPUT:
-    {
-        text_ += e.text.text;
         notifyValueChanged();
-        return true;
     }
-    case EVENT_TEXT_EDITING:
-    {
-        //看起来不太正常，待查
-        //auto composition = e.edit.text;
-        //auto cursor = e.edit.start;
-        //auto selection_len = e.edit.length;
-        //LOG("editing %s\n", e.edit.text);
-        break;
-    }
-    case EVENT_KEY_DOWN:
-        if (e.key.key == K_BACKSPACE)
-        {
-            if (text_.size() >= 1)
-            {
-                uint8_t c = text_.back();
-                text_.pop_back();
-                if (c >= 128 && text_.size() >= 2 && uint8_t(text_.back()) >= 128)
-                {
-                    text_.pop_back();
-                    text_.pop_back();
-                }
-            }
-            notifyValueChanged();
-            return true;
-        }
-        break;
-    }
-    return false;
+    return change != TextInputState::Change::Ignored;
 }
 
 void TextInput::draw()
@@ -57,7 +28,41 @@ void TextInput::draw()
         draw_color = { 240, 230, 210, 255 };
     }
     Font::getInstance()->drawWithBox(title_, font_size_, x_, y_, draw_color, 255);
-    Font::getInstance()->drawWithBox(text_ + "_", font_size_, text_x_, text_y_, draw_color, 255);
+    Font::getInstance()->drawWithBox(text_ + editing_.composition, font_size_, text_x_, text_y_, draw_color, 0);
+    drawInputText(*textInputArea(), draw_color);
+}
+
+void TextInput::drawInputText(SDL_Rect area, Color draw_color)
+{
+    auto* font = Font::getInstance();
+    auto* renderer = UIRenderer::getInstance();
+    const auto displayed = text_ + editing_.composition;
+    const int width = Font::getTextDrawSize(displayed) * font_size_ / 2 + 4;
+    const int offset = std::max(0, width - area.w);
+    renderer->pushClip(area);
+    const int start = area.x - offset;
+    font->draw(text_, font_size_, start, area.y, draw_color);
+    const int preeditX = start + Font::getTextDrawSize(text_) * font_size_ / 2;
+    const Color preedit{ 80, 190, 210, 255 };
+    font->draw(editing_.composition, font_size_, preeditX, area.y, preedit);
+    auto position = [&](std::size_t bytes)
+    {
+        return preeditX + Font::getTextDrawSize(editing_.composition.substr(0, bytes)) * font_size_ / 2;
+    };
+    if (!editing_.composition.empty())
+    {
+        const int end = position(editing_.composition.size());
+        renderer->drawLine(preedit, { float(preeditX), float(area.y + font_size_ - 1) }, { float(end), float(area.y + font_size_ - 1) });
+        if (editing_.selectionEnd > editing_.cursor)
+        {
+            renderer->fillColor({ 80, 190, 210, 64 }, position(editing_.cursor), area.y, position(editing_.selectionEnd) - position(editing_.cursor), font_size_);
+        }
+    }
+    if (textInputActive())
+    {
+        renderer->drawLine(draw_color, { float(position(editing_.cursor)), float(area.y) }, { float(position(editing_.cursor)), float(area.y + font_size_ - 1) });
+    }
+    renderer->popClip();
 }
 
 void TextInput::setInputPosition(int x, int y)

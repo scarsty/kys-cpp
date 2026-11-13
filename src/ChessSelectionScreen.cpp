@@ -1029,7 +1029,7 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
             const int size = 24;
             const int y = frame_.y + 84;
             controlSurface({frame_.x + 24, y - 12, frame_.w - 48, 56}, {.focused = true});
-            label(text_ + "|", size, frame_.x + 40, y, ink, frame_.w - 80);
+            drawInputText(*textInputArea(), ink);
         }
 
         std::optional<SDL_Rect> textInputArea() const override
