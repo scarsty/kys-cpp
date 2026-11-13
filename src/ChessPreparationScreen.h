@@ -6,11 +6,11 @@
 #include "ChessContextMenu.h"
 #include "ChessGameSession.h"
 #include "ChessPreparationModel.h"
-#include "ChessScreenLayout.h"
 #include "ChessUiCommon.h"
 #include "UIRenderer.h"
 #include "UiControls.h"
 #include "UiRegion.h"
+#include <SDL3/SDL_rect.h>
 
 #include <ranges>
 #include <string>
@@ -102,11 +102,6 @@ private:
         std::optional<Color> attention;
         int attentionThickness = 3;
 
-        PanelFrame frame() const
-        {
-            return {x_, y_, w_, h_};
-        }
-
         PointerResult onPointerEvent(const PointerEvent& event) override;
         void draw() override;
         void bindPreview();
@@ -121,7 +116,7 @@ private:
                 });
     }
 
-    Control& addControl(UiFocusGroup& parent, std::string key, PanelFrame frame, std::string tooltip, UiAction action);
+    Control& addControl(UiFocusGroup& parent, std::string key, SDL_Rect frame, std::string tooltip, UiAction action);
     Control* findControl(const std::string& key) const;
     UiFocusGroup* controls_{ };
     struct Cards;
@@ -131,7 +126,7 @@ private:
 
     const ChessGameSession& session_;
     ChessGuiSessionAdapter &controller_;
-    std::optional<std::pair<std::string, PanelFrame>> purchaseOrigin_;
+    std::optional<std::pair<std::string, SDL_Rect>> purchaseOrigin_;
     ChessGameplayObservation observation_;
     ChessPreparationSelection selection_;
     ChessCharacterInspectorState characterInspector_;
@@ -141,7 +136,7 @@ private:
     struct PieceCard
     {
         ChessSessionPiece piece;
-        PanelFrame frame{ };
+        SDL_Rect frame{ };
         bool compact{ };
     };
 
@@ -152,17 +147,17 @@ private:
     EquipmentPopover* equipmentPopover_{ };
     UiRegion* popoverShield_{ };
     int dismissedPopoverId_ = -1;
-    PanelFrame team_{ };
-    PanelFrame bench_{ };
-    PanelFrame shop_{ };
-    PanelFrame inspector_{ };
-    PanelFrame footer_{ };
+    SDL_Rect team_{ };
+    SDL_Rect bench_{ };
+    SDL_Rect shop_{ };
+    SDL_Rect inspector_{ };
+    SDL_Rect footer_{ };
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
     UiPressGesture press_;
     std::string touchHint_;
     std::string notice_;
-    PanelFrame noticeAnchor_{ };
+    SDL_Rect noticeAnchor_{ };
     double noticeUntil_{ };
     std::vector<int> arrivalIds_;
     double arrivalUntil_{ };
@@ -219,27 +214,27 @@ private:
     void deploy(UiFlow& ui);
     std::string focusKey();
 
-    Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, ChessPreparationButtonOptions options = { });
-    Control& button(UiFocusGroup& parent, std::string key, PanelFrame frame, std::string text, UiAction action,
+    Control& button(std::string key, SDL_Rect frame, std::string text, UiAction action, ChessPreparationButtonOptions options = { });
+    Control& button(UiFocusGroup& parent, std::string key, SDL_Rect frame, std::string text, UiAction action,
         ChessPreparationButtonOptions options = { });
-    void panel(PanelFrame frame);
+    void panel(SDL_Rect frame);
     void text(std::string value, int x, int y, int size = 18,
         Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
-    void image(std::string group, int id, PanelFrame frame);
-    void icon(Icon icon, PanelFrame frame, Color color = { 221, 200, 141, 255 });
-    void pieceCard(const ChessSessionPiece& piece, PanelFrame frame, bool compact);
-    void drawPieceCard(const PieceCard& card, PanelFrame frame);
-    std::vector<std::pair<int, PanelFrame>> pieceEquipmentFrames(const PieceCard& card, PanelFrame frame) const;
-    std::map<int, PanelFrame> cardFrames() const;
-    void animateCardsFrom(const std::map<int, PanelFrame>& previous);
-    void prose(const std::vector<PanelTextSourceRow>& rows, PanelFrame frame);
+    void image(std::string group, int id, SDL_Rect frame);
+    void icon(Icon icon, SDL_Rect frame, Color color = { 221, 200, 141, 255 });
+    void pieceCard(const ChessSessionPiece& piece, SDL_Rect frame, bool compact);
+    void drawPieceCard(const PieceCard& card, SDL_Rect frame);
+    std::vector<std::pair<int, SDL_Rect>> pieceEquipmentFrames(const PieceCard& card, SDL_Rect frame) const;
+    std::map<int, SDL_Rect> cardFrames() const;
+    void animateCardsFrom(const std::map<int, SDL_Rect>& previous);
+    void prose(const std::vector<PanelTextSourceRow>& rows, SDL_Rect frame);
     UiTask<void> previewControl(UiFlow ui, std::string key, std::uint64_t revision);
     UiTask<void> clearPreview(UiFlow ui);
     void showTooltip(const Control& control);
 
     struct Tooltip
     {
-        PanelFrame frame;
+        SDL_Rect frame;
         PanelTextLayout layout;
     };
 

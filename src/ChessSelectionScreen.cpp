@@ -233,11 +233,10 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
     UIRenderer::getInstance()->draw(content.drawing);
 }
 
-void ChessSelectionScreen::inspector()
+void ChessSelectionScreen::inspector(SDL_Rect frame)
 {
     using namespace UiGeometry;
     const auto& item = items_[selected_];
-    SDL_Rect frame{ 904, 80, 360, 560 };
     if (!browseOnly_)
     {
         frame.h -= 64;
@@ -428,25 +427,34 @@ void ChessSelectionScreen::compose()
         const int dialogColumns = 2;
         const int rowHeight = 60;
         const int rows = (static_cast<int>(items_.size()) + dialogColumns - 1) / dialogColumns;
+        const int dialogWidth = 800, sidePadding = 32;
+        const int contentWidth = dialogWidth - sidePadding * 2;
         const int noteSize = 18;
-        const auto noteRows = wrapLines(headerNote_, 736 * 2 / noteSize);
+        const auto noteRows = wrapLines(headerNote_, contentWidth * 2 / noteSize);
         const int noteHeight = static_cast<int>(noteRows.size()) * (noteSize + 6);
-        const int height = 120 + noteHeight + rows * (rowHeight + 12);
-        const int top = (720 - height) / 2;
-        modalShell({240, top, 800, height}, title_);
+        const int titleHeight = 84, bottomPadding = 36;
+        const int choicesHeight = rows * rowHeight + (rows - 1) * 12;
+        const int height = titleHeight + noteHeight + 12 + choicesHeight + bottomPadding;
+        const SDL_Rect dialog{ (1280 - dialogWidth) / 2, (720 - height) / 2, dialogWidth, height };
+        SDL_Rect choices{ dialog.x + sidePadding, dialog.y + titleHeight, contentWidth, height - titleHeight - bottomPadding };
+        const auto note = UiGeometry::takeTop(choices, noteHeight, 12);
+        modalShell(dialog, title_);
         if (exitable_)
-            button({ 984, top + 12, 44, 44 }, { }, [this](UiFlow ui)
+        {
+            button({ dialog.x + dialog.w - 56, dialog.y + 12, 44, 44 }, { }, [this](UiFlow ui)
                 {
                     return dismissSelection(std::move(ui));
                 },
                 { .icon = Icon::Close });
+        }
         for (int i = 0; i < static_cast<int>(noteRows.size()); ++i)
-            label(noteRows[i], noteSize, 272, top + 84 + i * (noteSize + 6), muted, 736);
+        {
+            label(noteRows[i], noteSize, note.x, note.y + i * (noteSize + 6), muted, note.w);
+        }
         for (int visual = 0; visual < static_cast<int>(items_.size()); ++visual)
         {
             const int i = dialogPrimary_ == 0 && items_.size() == 2 ? 1 - visual : visual;
-            SDL_Rect frame{272 + visual % dialogColumns * 376,
-                top + 96 + noteHeight + visual / dialogColumns * (rowHeight + 12), 360, rowHeight};
+            const auto frame = UiGeometry::gridCell(choices, visual, dialogColumns, rows, { 16, 12 });
             auto state = itemControl(frame, i).interaction();
             state.primary = dialogPrimary_ == i && dialogDestructive_ != i;
             state.destructive = dialogDestructive_ == i;
@@ -454,14 +462,19 @@ void ChessSelectionScreen::compose()
         }
         return;
     }
-    ChessUiStyle::page(title_, {}, Type::sectionTitle);
-    if (!headerNote_.empty()) label(headerNote_, Type::metadata, 220, 34, muted, 844);
+    ChessUiStyle::page(title_, { }, Type::sectionTitle);
+    if (!headerNote_.empty())
+    {
+        label(headerNote_, Type::metadata, 220, 34, muted, 844);
+    }
     if (exitable_)
+    {
         button(SDL_Rect{ 1080, 20, 168, 44 }, "返回", [this](UiFlow ui)
             {
                 return dismissSelection(std::move(ui));
             },
             { .icon = Icon::Left });
+    }
     if (layout_ == ChessSelectionLayout::Overview)
     {
         drawOverview();
@@ -494,7 +507,7 @@ void ChessSelectionScreen::compose()
         {
             const int i = first + local;
             const auto& item = items_[i];
-            SDL_Rect frame{left, top + local * rowHeight, width, rowHeight - 4};
+            SDL_Rect frame{ left, top + local * rowHeight, width, rowHeight - 4 };
             auto state = itemControl(frame, i).interaction();
             state.selected = selected_ == i;
             controlSurface(frame, state);
@@ -525,7 +538,9 @@ void ChessSelectionScreen::compose()
                 { .icon = Icon::Right });
         return;
     }
-    panel(16, 80, 872, 560);
+    SDL_Rect catalogue{ 16, 80, 1248, 560 };
+    const auto inspectionFrame = UiGeometry::takeRight(catalogue, 360, 16);
+    panel(catalogue.x, catalogue.y, catalogue.w, catalogue.h);
     int tabX = 32;
     const auto tab = [&](const std::string& caption, const std::string& category) {
         SDL_Rect frame{tabX, 92, std::max(64, Font::getTextDrawSize(caption) * 8 + 28), 44};
@@ -556,11 +571,12 @@ void ChessSelectionScreen::compose()
     }
     const int first = page_ * pageSize();
     const int count = std::min(pageSize(), static_cast<int>(visible_.size()) - first);
+    const SDL_Rect cards{ catalogue.x + 16, catalogue.y + 70, catalogue.w - 32, 404 };
     for (int i = 0; i < count; ++i)
     {
         const int index = visible_[first + i];
         const auto& item = items_[index];
-        SDL_Rect frame{32 + i % 4 * 212, 150 + i / 4 * 138, 204, 128};
+        const auto frame = UiGeometry::gridCell(cards, i, 4, 3, { 8, 10 });
         auto state = itemControl(frame, index).interaction();
         state.selected = selected_ == index;
         controlSurface(frame, state);
@@ -596,7 +612,10 @@ void ChessSelectionScreen::compose()
                 { .icon = Icon::Right });
         }
     }
-    if (!visible_.empty()) inspector();
+    if (!visible_.empty())
+    {
+        inspector(inspectionFrame);
+    }
 }
 
 void ChessSelectionScreen::drawOverview()
@@ -608,7 +627,7 @@ void ChessSelectionScreen::drawOverview()
     {
         const int index = first + row;
         const auto& item = items_[index];
-        const SDL_Rect area{28, 92 + row * 60, 252, 56};
+        const SDL_Rect area{ 28, 92 + row * 60, 252, 56 };
         auto state = itemControl(area, index).interaction();
         state.selected = selected_ == index;
         controlSurface(area, state);
@@ -684,9 +703,9 @@ void ChessSelectionScreen::drawTabbed()
 {
     panel(16, 76, 1248, 64);
     const int count = static_cast<int>(items_.size());
-    const int width = (1232 - (count - 1) * 6) / count;
+    const SDL_Rect tabs{ 24, 84, 1232, 52 };
     for (int i = 0; i < count; ++i)
-        button({ 24 + i * (width + 6), 84, width, 52 }, items_[i].title, [this, i]
+        button(UiGeometry::gridCell(tabs, i, count, 1, { 6, 0 }), items_[i].title, [this, i]
             {
                 select(i);
             },
@@ -834,7 +853,7 @@ void ChessSelectionScreen::drawTalent()
     for (int index = 0; index < static_cast<int>(items_.size()); ++index)
     {
         const auto& item = items_[index];
-        const SDL_Rect frame{28, 96 + index * 104, 264, 96};
+        const SDL_Rect frame{ 28, 96 + index * 104, 264, 96 };
         auto state = itemControl(frame, index).interaction();
         state.selected = selected_ == index;
         controlSurface(frame, state);
@@ -865,27 +884,35 @@ void ChessSelectionScreen::drawTalent()
 
 void ChessSelectionScreen::drawChoice()
 {
-    panel(16, 80, 872, 560);
+    SDL_Rect choices{ 16, 80, 1248, 560 };
+    const auto inspectionFrame = UiGeometry::takeRight(choices, 360, 16);
+    panel(choices.x, choices.y, choices.w, choices.h);
+    const SDL_Rect cards{ choices.x + 16, choices.y + 28, choices.w - 32, choices.h - 72 };
     for (int index = 0; index < static_cast<int>(items_.size()); ++index)
     {
         const auto& item = items_[index];
-        const SDL_Rect frame{32 + index * 284, 108, 272, 488};
+        const auto frame = UiGeometry::gridCell(cards, index, 3, 1, { 12, 0 });
         auto state = itemControl(frame, index).interaction();
         state.selected = selected_ == index;
         controlSurface(frame, state);
-        const int art = 128;
-        image(item.image, {frame.x + 16, frame.y + 12, art, art});
-        label(item.title, 24, frame.x + 20,
-            frame.y + 168, item.accent, 232);
-        label(item.subtitle, 18, frame.x + 16, frame.y + 218, muted, frame.w - 32, 2);
-        label(item.summary, 20, frame.x + 16, frame.y + 282, ink, frame.w - 32, 6, 6);
+        auto body = UiGeometry::inset(frame, 16, 12);
+        const auto art = UiGeometry::takeTop(body, 128, 28);
+        image(item.image, { art.x, art.y, art.h, art.h });
+        const auto title = UiGeometry::takeTop(body, 24, 26);
+        label(item.title, 24, title.x + 4, title.y, item.accent, title.w - 8);
+        const auto subtitle = UiGeometry::takeTop(body, 38, 26);
+        label(item.subtitle, 18, subtitle.x, subtitle.y, muted, subtitle.w, 2);
+        label(item.summary, 20, body.x, body.y, ink, body.w, 6, 6);
     }
-    inspector();
+    inspector(inspectionFrame);
 }
 
 std::string ChessSelectionScreen::confirmationLabel() const
 {
-    if (!items_[selected_].actionLabel.empty()) return items_[selected_].actionLabel;
+    if (!items_[selected_].actionLabel.empty())
+    {
+        return items_[selected_].actionLabel;
+    }
     return layout_ == ChessSelectionLayout::Talent ? actionLabel_ + " · " + items_[selected_].title : actionLabel_;
 }
 

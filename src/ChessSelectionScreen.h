@@ -250,7 +250,7 @@ private:
     Control& detailControl(SDL_Rect frame, UiAction activate);
     Control& itemControl(SDL_Rect frame, int index);
     void button(SDL_Rect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
-    void inspector();
+    void inspector(SDL_Rect frame);
     void resetDetails();
     void layoutDetails(SDL_Rect viewport, int contentHeight);
     void closeInspection();

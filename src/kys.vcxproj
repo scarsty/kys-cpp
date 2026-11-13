@@ -227,7 +227,6 @@
     <ClInclude Include="ChessRunRandom.h" />
     <ClInclude Include="ChessSessionTypes.h" />
     <ClInclude Include="ChessStandaloneBattle.h" />
-    <ClInclude Include="ChessScreenLayout.h" />
     <ClInclude Include="ChessPreparationModel.h" />
     <ClInclude Include="ChessPreparationScreen.h" />
     <ClInclude Include="ChessUiCommon.h" />

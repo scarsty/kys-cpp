@@ -27,7 +27,6 @@
 #include "ChessPresentationHelpers.h"
 #include "ChessProgressionRules.h"
 #include "ChessPvp.h"
-#include "ChessScreenLayout.h"
 #include "ChessSelectionScreen.h"
 #include "ChessSessionCheckpoint.h"
 #include "ChessStandaloneBattle.h"

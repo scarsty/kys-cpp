@@ -6,7 +6,6 @@
 #include "ChessBalance.h"
 #include "ChessGameContent.h"
 #include "ChessModHook.h"
-#include "ChessScreenLayout.h"
 #include "ChessSelectionScreen.h"
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"

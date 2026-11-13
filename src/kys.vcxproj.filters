@@ -444,7 +444,6 @@
     <ClInclude Include="ChessCharacterPresentation.h" />
     <ClInclude Include="ChessCharacterUi.h" />
     <ClInclude Include="DisplayText.h" />
-    <ClInclude Include="ChessScreenLayout.h" />
     <ClInclude Include="UIRoleStatusMenu.h" />
     <ClInclude Include="TempStore.h" />
     <ClInclude Include="SystemSettings.h">
