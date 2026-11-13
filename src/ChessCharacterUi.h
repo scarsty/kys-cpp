@@ -107,6 +107,7 @@ struct ChessInspectorControl
     std::optional<int> comboId;
     std::string tooltip;
     std::optional<int> equipmentSlot;
+    UIRenderer::Drawing drawing;
 };
 
 struct ChessInspectorContent
@@ -157,9 +158,10 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                 const SDL_Rect area{ x + width - 64, y + i * 32, 64, 30 };
                 const auto symbol = i == 0 ? Icon::Victory : Icon::Luck;
                 const auto value = std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks);
+                content.controls.push_back({ .frame = area, .section = 0, .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon) : std::format("賭運 {} 層 · 致命傷害時免死機率 {}%", growth.luckStacks, growth.luckChance) });
+                auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
                 asset("chess-preparation", iconId(symbol), { area.x, area.y + 3, 24, 24 }, false, gold);
                 label(value, 16, area.x + 28, area.y + 7, ink, area.w - 28);
-                content.controls.push_back({ .frame = area, .section = 0, .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon) : std::format("賭運 {} 層 · 致命傷害時免死機率 {}%", growth.luckStacks, growth.luckChance) });
             }
         }
         if (!state.expanded)
@@ -171,8 +173,9 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
             {
                 const int index = i == 1 ? static_cast<int>(character.abilities.size()) - 1 : 0;
                 const SDL_Rect area{ x, top + i * 44, width, 42 };
-                drawChessCharacterEntry(character.abilities[index], area, 20, false);
                 content.controls.push_back({ .frame = area, .section = 1, .entry = index, .tooltip = character.abilities[index].tooltip });
+                auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
+                drawChessCharacterEntry(character.abilities[index], area, 20, false);
             }
             top += 94;
             for (int slot = 0; slot < 2; ++slot)
@@ -180,6 +183,10 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                 const SDL_Rect area{ x + slot * (width + 8) / 2, top, (width - 8) / 2, 54 };
                 auto equipment = character.equipment[slot];
                 const bool pick = character.equipmentEditable && equipment.id < 0;
+                content.controls.push_back({ .frame = area, .section = 2, .entry = slot, .tooltip = pick ? (slot == 0 ? "選擇武器" : "選擇防具") : equipment.id < 0 ? (slot == 0 ? "未裝備武器" : "未裝備防具") :
+                                                                                                                                                                      "查看裝備效果",
+                    .equipmentSlot = pick ? std::optional(slot) : std::nullopt });
+                auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
                 if (equipment.id < 0)
                 {
                     controlLabel(area, character.equipmentEditable ? equipment.title : "—", 16,
@@ -189,9 +196,6 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                 {
                     drawChessCharacterEntry(equipment, area, 18, true);
                 }
-                content.controls.push_back({ .frame = area, .section = 2, .entry = slot, .tooltip = pick ? (slot == 0 ? "選擇武器" : "選擇防具") : equipment.id < 0 ? (slot == 0 ? "未裝備武器" : "未裝備防具") :
-                                                                                                                                                                      "查看裝備效果",
-                    .equipmentSlot = pick ? std::optional(slot) : std::nullopt });
             }
             top += 58;
             const int synergyCount = static_cast<int>(character.synergies.size());
@@ -203,6 +207,8 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                 const SDL_Rect area{ x + i % synergyColumns * (width + 8) / synergyColumns,
                     top + i / synergyColumns * synergyRowHeight,
                     (width + 8) / synergyColumns - 8, synergyRowHeight - 2 };
+                content.controls.push_back({ .frame = area, .section = 3, .entry = i, .tooltip = character.synergies[i].tooltip });
+                auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
                 if (compactSynergies)
                 {
                     const auto synergy = character.synergies[i];
@@ -212,7 +218,6 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                 {
                     drawChessCharacterEntry(character.synergies[i], area, 18, true);
                 }
-                content.controls.push_back({ .frame = area, .section = 3, .entry = i, .tooltip = character.synergies[i].tooltip });
             }
             const int actionHeight = 44;
             const int actionY = frame.y + frame.h - actionHeight - 12;

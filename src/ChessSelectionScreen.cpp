@@ -209,8 +209,10 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
     std::optional<SDL_Rect> navigationFrame)
 {
     auto content = composeChessCharacterInspector(character, frame, characterInspector_, navigationFrame);
-    for (const auto& itemControl : content.controls)
+    for (auto& item : content.controls)
     {
+        auto itemControl = std::move(item);
+        auto drawing = std::move(itemControl.drawing);
         button(itemControl.frame, itemControl.label, ui::co_invoke([this, itemControl](UiFlow ui) -> UiTask<void> {
                    if (itemControl.comboId)
                    {
@@ -226,6 +228,7 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
                }),
                false, itemControl.icon, itemControl.selected, itemControl.action);
         static_cast<Control*>(getChild(controlCount_ - 1))->tooltip = itemControl.tooltip;
+        UIRenderer::getInstance()->draw(drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
 }

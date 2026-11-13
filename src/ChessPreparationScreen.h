@@ -45,6 +45,7 @@ public:
     void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
 
     void layout() override;
+    void draw() override;
     void drawTopmostOverlay() override;
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
@@ -87,6 +88,9 @@ private:
         std::vector<PanelTextSourceRow> tooltipRows;
         std::string confirmationLabel;
         std::optional<ButtonAppearance> appearance;
+        UIRenderer::Drawing content;
+        std::optional<Color> attention;
+        int attentionThickness = 3;
 
         PanelFrame frame() const
         {
@@ -101,20 +105,19 @@ private:
     auto controls() const
     {
         return controls_->getChilds()
-            | std::views::filter([](const auto& child)
-                {
-                    return dynamic_cast<Control*>(child.get()) != nullptr;
-                })
             | std::views::transform([](const auto& child) -> Control&
                 {
                     return static_cast<Control&>(*child);
                 });
     }
-    Control& addControl(std::string key, PanelFrame frame, std::string tooltip, UiAction action);
+
+    Control& addControl(UiFocusGroup& parent, std::string key, PanelFrame frame, std::string tooltip, UiAction action);
     Control* findControl(const std::string& key) const;
     UiFocusGroup* controls_{ };
     struct Cards;
-    UIRenderer::Recording recordStatic();
+    struct Guide;
+    Guide* guide_{ };
+    UIRenderer::Drawing content_;
 
     const ChessGameSession& session_;
     ChessGuiSessionAdapter &controller_;
@@ -209,13 +212,14 @@ private:
     Control& button(std::string key, PanelFrame frame, std::string text, UiAction action, std::string tooltip = { },
         bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
         Color color = { 236, 232, 214, 255 });
+    Control& button(UiFocusGroup& parent, std::string key, PanelFrame frame, std::string text, UiAction action,
+        std::string tooltip = { }, bool enabled = true, bool selected = false, Treatment treatment = Treatment::Quiet,
+        Color color = { 236, 232, 214, 255 });
     void panel(PanelFrame frame);
     void text(std::string value, int x, int y, int size = 18,
         Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
     void image(std::string group, int id, PanelFrame frame);
     void icon(Icon icon, PanelFrame frame, Color color = { 221, 200, 141, 255 });
-    void drawIcon(Icon icon, PanelFrame frame, Color color);
-    void synergyIcon(int iconId, PanelFrame frame, Color color);
     Control& iconButton(std::string key, PanelFrame frame, Icon icon, std::string label, UiAction action,
                         std::string tooltip = {}, bool enabled = true, bool selected = false,
                         Color color = ChessUiStyle::ink, Treatment treatment = Treatment::Quiet);
