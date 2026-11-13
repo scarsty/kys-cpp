@@ -32,6 +32,8 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
     : title_(std::move(title)), items_(std::move(items))
 {
     assert(!items_.empty());
+    details_ = addChild<UiScrollArea>(UiScrollArea::Keys::Pages);
+    details_->setFocusNavigation(UiFocusDirection::Vertical);
     for (const auto& item : items_)
         if (!item.category.empty() && std::ranges::find(categories_, item.category) == categories_.end())
             categories_.push_back(item.category);
@@ -50,7 +52,7 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return { category_, query_, selected_, page_, detailScroll_, detailTab_ };
+    return { category_, query_, selected_, page_, restoredDetailScroll_.value_or(details_->offset().y), detailTab_ };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
@@ -62,7 +64,7 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(position.page, 0, pages - 1);
     focusChild(-1);
-    detailScroll_ = position.detailScroll;
+    restoredDetailScroll_ = position.detailScroll;
     detailTab_ = position.detailTab;
 }
 
@@ -97,7 +99,7 @@ void ChessSelectionScreen::select(int index)
     selected_ = index;
     inspectedRow_ = -1;
     inspection_.reset();
-    detailScroll_ = 0;
+    resetDetails();
     detailTab_ = 0;
     characterInspector_ = {.expanded = expanded_};
     ++revision_;
@@ -115,7 +117,7 @@ void ChessSelectionScreen::changePage(int step)
 void ChessSelectionScreen::expand(bool value)
 {
     expanded_ = value;
-    detailScroll_ = 0;
+    resetDetails();
     detailTab_ = 0;
     characterInspector_ = {.expanded = value};
     focusChild(-1);
@@ -124,15 +126,31 @@ void ChessSelectionScreen::expand(bool value)
 
 ChessSelectionScreen::Control& ChessSelectionScreen::control(SDL_Rect frame, UiAction activate, bool enabled)
 {
+    return control(*this, controlCount_, frame, std::move(activate), enabled);
+}
+
+ChessSelectionScreen::Control& ChessSelectionScreen::control(Widget& owner, int& count, SDL_Rect frame, UiAction activate, bool enabled)
+{
     // 同一個版面槽位保留 widget，讓擷取跨越繪製；內容更換由 revision_ 使舊手勢失效。
-    auto* target = controlCount_ < getChildCount() ? static_cast<Control*>(getChild(controlCount_)) : addChild<Control>(*this);
-    ++controlCount_;
+    auto* target = count < owner.getChildCount() ? static_cast<Control*>(owner.getChild(count)) : owner.addChild<Control>(*this);
+    ++count;
     target->setFrame(frame);
+    target->setVisible(true);
     target->setEnabled(enabled);
     target->tooltip.clear();
     target->itemIndex = -1;
     onClick(*target, std::move(activate));
     return *target;
+}
+
+ChessSelectionScreen::Control& ChessSelectionScreen::detailControl(SDL_Rect frame, UiAction activate)
+{
+    SDL_Rect hitFrame{ };
+    const auto viewport = details_->state().viewport();
+    const bool visible = SDL_GetRectIntersection(&frame, &viewport, &hitFrame);
+    auto& target = control(*details_, detailControlCount_, hitFrame, std::move(activate), true);
+    target.setVisible(visible);
+    return target;
 }
 
 ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(SDL_Rect frame, int index)
@@ -240,38 +258,18 @@ void ChessSelectionScreen::inspector()
         if (!item.effectRows.empty())
         {
             const int fontSize = 18;
-            const int height = frame.y + frame.h - bodyY - 12;
-            auto pages = paginatePanelText(item.effectRows, width, fontSize, height);
-            if (pages.size() > 1)
-                pages = paginatePanelText(item.effectRows, width, fontSize, height - actionHeight - 12);
-            detailScrollMax_ = static_cast<int>(pages.size()) - 1;
-            detailScroll_ = std::clamp(detailScroll_, 0, detailScrollMax_);
-            for (const auto& row : pages[detailScroll_])
-                Font::getInstance()->draw(row.text, row.fontSize, x + row.indentPixels, bodyY + row.y, panelTextColor(row.tone));
-            if (detailScrollMax_ > 0)
+            const SDL_Rect viewport{ x, bodyY, width - 20, frame.y + frame.h - bodyY - 12 };
+            const auto text = layoutPanelText(item.effectRows, viewport.w, fontSize);
+            layoutDetails(viewport, text.height);
+            auto* renderer = UIRenderer::getInstance();
+            renderer->pushClip(viewport);
+            for (const auto& row : text.lines)
             {
-                const int arrow = 44;
-                if (detailScroll_ > 0)
-                {
-                    button({ x, actionY, arrow, actionHeight }, { }, [this](UiFlow ui) -> UiTask<void>
-                        {
-                            --detailScroll_;
-                            return boost::cobalt::noop{ };
-                        },
-                        false, Icon::Up);
-                }
-                label(std::format("{} / {}", detailScroll_ + 1, detailScrollMax_ + 1), 16,
-                    x + arrow + 8, actionY + 14, muted, 100);
-                if (detailScroll_ < detailScrollMax_)
-                {
-                    button({ x + width - arrow, actionY, arrow, actionHeight }, { }, [this](UiFlow ui) -> UiTask<void>
-                        {
-                            ++detailScroll_;
-                            return boost::cobalt::noop{ };
-                        },
-                        false, Icon::Down);
-                }
+                Font::getInstance()->draw(row.text, row.fontSize, x + row.indentPixels,
+                    bodyY + row.y - int(details_->offset().y), panelTextColor(row.tone));
             }
+            renderer->popClip();
+            details_->drawScrollbars();
         }
         else if (expanded_ && hasDetails)
         {
@@ -284,7 +282,7 @@ void ChessSelectionScreen::inspector()
                     button({ x + i * width / static_cast<int>(tabs.size()), bodyY, width / static_cast<int>(tabs.size()) - 4, tabHeight }, tabs[i].first, [this, i](UiFlow ui) -> UiTask<void>
                         {
                             detailTab_ = i;
-                            detailScroll_ = 0;
+                            resetDetails();
                             ++revision_;
                             return boost::cobalt::noop{ };
                         },
@@ -295,36 +293,17 @@ void ChessSelectionScreen::inspector()
             else
             {
                 const int fontSize = 18, rowHeight = fontSize + 6;
-                const auto rows = wrapLines(tabs.empty() ? item.description : tabs[detailTab_].second, width * 2 / fontSize);
-                const int count = std::max(1, (actionY - bodyY - 12) / rowHeight);
-                detailScrollMax_ = std::max(0, (static_cast<int>(rows.size()) - 1) / count);
-                detailScroll_ = std::clamp(detailScroll_, 0, detailScrollMax_);
-                for (int i = 0; i < count && detailScroll_ * count + i < static_cast<int>(rows.size()); ++i)
-                    label(rows[detailScroll_ * count + i], fontSize, x, bodyY + i * rowHeight, ink, width);
-                if (detailScrollMax_ > 0)
+                const SDL_Rect viewport{ x, bodyY, width - 20, actionY - bodyY - 12 };
+                const auto rows = wrapLines(tabs.empty() ? item.description : tabs[detailTab_].second, viewport.w * 2 / fontSize);
+                layoutDetails(viewport, static_cast<int>(rows.size()) * rowHeight);
+                auto* renderer = UIRenderer::getInstance();
+                renderer->pushClip(viewport);
+                for (int i = 0; i < static_cast<int>(rows.size()); ++i)
                 {
-                    const int arrow = 44;
-                    if (detailScroll_ > 0)
-                    {
-                        button({ x, actionY, arrow, actionHeight }, { }, [this](UiFlow ui) -> UiTask<void>
-                            {
-                                --detailScroll_;
-                                return boost::cobalt::noop{ };
-                            },
-                            false, Icon::Up);
-                    }
-                    label(std::format("{} / {}", detailScroll_ + 1, detailScrollMax_ + 1),
-                        16, x + arrow + 8, actionY + 14, muted, 68);
-                    if (detailScroll_ < detailScrollMax_)
-                    {
-                        button({ x + arrow + 76, actionY, arrow, actionHeight }, { }, [this](UiFlow ui) -> UiTask<void>
-                            {
-                                ++detailScroll_;
-                                return boost::cobalt::noop{ };
-                            },
-                            false, Icon::Down);
-                    }
+                    label(rows[i], fontSize, x, bodyY + i * rowHeight - int(details_->offset().y), ink, viewport.w);
                 }
+                renderer->popClip();
+                details_->drawScrollbars();
             }
             button({ x + width - 112, actionY, 112, actionHeight }, "收起", [this](UiFlow ui) -> UiTask<void>
                 {
@@ -383,18 +362,18 @@ void ChessSelectionScreen::drawTopmostOverlay()
         return;
     }
     auto* target = hoverTarget(PointerInput::instance().logicalPointerUiPosition());
-    if (!target || target == this)
+    if (!target || target == this || target == details_)
     {
         return;
     }
-    const auto& item = *static_cast<Control*>(target);
-    if (item.tooltip.empty())
+    const auto* item = static_cast<Control*>(target);
+    if (item->tooltip.empty())
     {
         return;
     }
-    const auto frame = item.bounds();
+    const auto frame = item->bounds();
     const int width = 360, size = 18;
-    const auto lines = wrapLines(item.tooltip, (width - 24) * 2 / size);
+    const auto lines = wrapLines(item->tooltip, (width - 24) * 2 / size);
     const int height = static_cast<int>(lines.size()) * (size + 4) + 24;
     const int x = std::clamp(frame.x, 12, 1268 - width);
     const int y = std::clamp(frame.y - height - 8, 12, 708 - height);
@@ -405,14 +384,37 @@ void ChessSelectionScreen::drawTopmostOverlay()
 
 void ChessSelectionScreen::layout()
 {
-    controlCount_ = 0;
+    controlCount_ = 1;
+    detailControlCount_ = 0;
+    detailsUsed_ = false;
     drawing_ = UIRenderer::getInstance()->compose([this]
                                                   {
                                                       compose();
                                                   });
+    details_->setVisible(detailsUsed_);
+    while (details_->getChildCount() > detailControlCount_)
+    {
+        details_->removeChild(*details_->getChild(details_->getChildCount() - 1));
+    }
     while (getChildCount() > controlCount_)
     {
         removeChild(*getChild(getChildCount() - 1));
+    }
+}
+
+void ChessSelectionScreen::resetDetails()
+{
+    restoredDetailScroll_.reset();
+    details_->onNavigate({ UiNavigation::First });
+}
+
+void ChessSelectionScreen::layoutDetails(SDL_Rect viewport, int contentHeight)
+{
+    detailsUsed_ = true;
+    details_->layout(viewport, { float(viewport.w), float(contentHeight) });
+    if (auto offset = std::exchange(restoredDetailScroll_, std::nullopt))
+    {
+        details_->scrollBy({ 0, *offset - details_->offset().y });
     }
 }
 
@@ -709,70 +711,84 @@ void ChessSelectionScreen::drawTabbed()
 void ChessSelectionScreen::drawOverviewBody(SDL_Rect frame, int fontSize)
 {
     const auto& item = items_[selected_];
-    const int bodyY = frame.y, bodyHeight = frame.h, lineHeight = fontSize + 6;
-    struct Line { std::string text; Color color; int y{}; int sourceRow{}; };
-    std::vector<std::vector<std::vector<Line>>> columns;
-    detailScrollMax_ = 0;
+    const int lineHeight = fontSize + 6;
+
+    struct Row
+    {
+        const ChessOverviewRow* source;
+        int index;
+        int y;
+        int height{ };
+        std::vector<std::string> lines;
+        std::vector<ChessCharacterEntry> entries;
+    };
+
+    std::vector<std::vector<Row>> columns;
+    int contentHeight{ };
     for (const auto& column : item.overview)
     {
-        if (inspection_ && &column == &item.overview.back()) break;
-        const int columnHeight = layout_ == ChessSelectionLayout::Overview && !browseOnly_
-            && &column == &item.overview.back() ? 448 : bodyHeight;
-        const auto& rows = column.rows;
-        std::vector<std::vector<Line>> pages(1);
-        int y{};
-        for (int rowIndex = 0; rowIndex < static_cast<int>(rows.size()); ++rowIndex)
+        std::vector<Row> rows;
+        int y = 3;
+        for (int index = 0; index < static_cast<int>(column.rows.size()); ++index)
         {
-            const auto& row = rows[rowIndex];
+            const auto& row = column.rows[index];
+            if (row.heading && index > 0)
+            {
+                y += 8;
+            }
+            Row content{ .source = &row, .index = index, .y = y };
             if (row.synergies)
             {
+                content.entries = row.synergies();
                 const int perLine = (column.width - 80) / 90;
-                const int count = static_cast<int>(row.synergies().size());
-                const int height = count == 0 ? 32 : (count + perLine - 1) / perLine * 40;
-                if (y + height + lineHeight > columnHeight) { pages.emplace_back(); y = 0; }
-                pages.back().push_back({row.text, row.color, y, rowIndex});
-                y += height;
-                continue;
+                content.height = content.entries.empty() ? 32 :
+                                                           (static_cast<int>(content.entries.size()) + perLine - 1) / perLine * 40;
             }
-            const auto lines = wrapDisplayText((row.prefix ? row.prefix->first : "") + row.text,
-                (column.width - (row.inspect ? 48 : 16)) * 2 / fontSize, true, DisplayTextWrapping::Prose);
-            if (row.heading && y > 0) y += 8;
-            // 標題至少與下一行一起留在同頁。
-            if (y + lineHeight * (row.heading ? 2 : 1) > columnHeight) { pages.emplace_back(); y = 0; }
-            for (const auto& line : lines)
+            else
             {
-                if (y + lineHeight > columnHeight) { pages.emplace_back(); y = 0; }
-                pages.back().push_back({line, row.color, y, rowIndex});
-                y += lineHeight;
+                content.lines = wrapDisplayText((row.prefix ? row.prefix->first : "") + row.text,
+                    (column.width - (row.inspect ? 48 : 16)) * 2 / fontSize, true, DisplayTextWrapping::Prose);
+                content.height = static_cast<int>(content.lines.size()) * lineHeight;
             }
-            y += 8;
+            y += content.height + 8;
+            rows.push_back(std::move(content));
         }
-        detailScrollMax_ = std::max(detailScrollMax_, static_cast<int>(pages.size()) - 1);
-        columns.push_back(std::move(pages));
+        contentHeight = std::max(contentHeight, y);
+        columns.push_back(std::move(rows));
     }
-    detailScroll_ = std::clamp(detailScroll_, 0, detailScrollMax_);
+    // 檢視角色時只遮住右欄；完整內容高度保留原本的閱讀位置。
+    if (inspection_)
+    {
+        frame.w = item.overview.front().width - (browseOnly_ ? 20 : 32);
+    }
+    if (layout_ == ChessSelectionLayout::Overview && !browseOnly_)
+    {
+        frame.h = 448;
+    }
+    layoutDetails(frame, contentHeight);
+    auto* renderer = UIRenderer::getInstance();
+    renderer->pushClip(frame);
     int x = frame.x;
     for (int i = 0; i < static_cast<int>(columns.size()); ++i)
     {
-        const auto& pages = columns[i];
-        const auto& lines = pages[std::min(detailScroll_, static_cast<int>(pages.size()) - 1)];
-        for (int start = 0; start < static_cast<int>(lines.size());)
+        if (inspection_ && i + 1 == static_cast<int>(columns.size()))
         {
-            const auto& line = lines[start];
-            int end = start + 1;
-            while (end < static_cast<int>(lines.size()) && lines[end].sourceRow == line.sourceRow) ++end;
-            const auto& rows = item.overview[i].rows;
-            const auto& row = rows[line.sourceRow];
+            break;
+        }
+        const int width = item.overview[i].width;
+        for (const auto& content : columns[i])
+        {
+            const auto& row = *content.source;
+            const int y = frame.y + content.y - int(details_->offset().y);
             if (row.synergies)
             {
-                label(row.text, fontSize, x, bodyY + line.y, row.color, 60);
-                const auto entries = row.synergies();
-                const int perLine = (item.overview[i].width - 80) / 90;
-                for (int n = 0; n < static_cast<int>(entries.size()); ++n)
+                label(row.text, fontSize, x, y, row.color, 60);
+                const int perLine = (width - 80) / 90;
+                for (int n = 0; n < static_cast<int>(content.entries.size()); ++n)
                 {
-                    const auto& entry = entries[n];
-                    const SDL_Rect area{x + 64 + n % perLine * 90, bodyY + line.y - 3 + n / perLine * 40, 88, 38};
-                    auto& target = control(area, [this, id = entry.id](UiFlow ui)
+                    const auto& entry = content.entries[n];
+                    const SDL_Rect area{ x + 64 + n % perLine * 90, y - 3 + n / perLine * 40, 88, 38 };
+                    auto& target = detailControl(area, [this, id = entry.id](UiFlow ui)
                         {
                             return showCombo(std::move(ui), selected_, id);
                         });
@@ -780,73 +796,45 @@ void ChessSelectionScreen::drawOverviewBody(SDL_Rect frame, int fontSize)
                     controlSurface(area, target.interaction());
                     drawChessCharacterSynergyIcon(entry, area);
                 }
-                start = end;
                 continue;
             }
             if (row.inspect)
             {
-                const SDL_Rect area{x, bodyY + line.y - 3, item.overview[i].width - 20,
-                    lines[end - 1].y - line.y + lineHeight + 6};
-                auto state = control(area,
-                    [this, index = line.sourceRow, inspect = row.inspect](UiFlow) -> UiTask<void>
+                const SDL_Rect area{ x, y - 3, width - 20, content.height + 6 };
+                auto state = detailControl(area,
+                    [this, index = content.index, inspect = row.inspect](UiFlow) -> UiTask<void>
                     {
                         inspection_ = inspect();
                         characterInspector_ = { };
                         inspectedRow_ = index;
-                        inspectionOriginScroll_ = detailScroll_;
                         ++revision_;
-
                         return boost::cobalt::noop{ };
                     }).interaction();
-                state.selected = inspectedRow_ == line.sourceRow;
+                state.selected = inspectedRow_ == content.index;
                 controlSurface(area, state);
-                label("›", fontSize, area.x + area.w - 20, area.y + 3, context, 20);
+                label("›", fontSize, area.x + area.w - 20, y, context, 20);
             }
-            for (int index = start; index < end; ++index)
+            for (int index = 0; index < static_cast<int>(content.lines.size()); ++index)
             {
                 int textX = x + (row.inspect ? 6 : 0);
-                int textWidth = item.overview[i].width - (row.inspect ? 48 : 16);
-                auto text = lines[index].text;
+                int textWidth = width - (row.inspect ? 48 : 16);
+                auto text = content.lines[index];
                 if (row.prefix && text.starts_with(row.prefix->first))
                 {
                     const auto& [prefix, color] = *row.prefix;
                     const int prefixWidth = Font::getTextDrawSize(prefix) * fontSize / 2;
-                    label(prefix, fontSize, textX, bodyY + lines[index].y, color, prefixWidth);
+                    label(prefix, fontSize, textX, y + index * lineHeight, color, prefixWidth);
                     text.erase(0, prefix.size());
                     textX += prefixWidth;
                     textWidth -= prefixWidth;
                 }
-                label(text, fontSize, textX, bodyY + lines[index].y, lines[index].color, textWidth);
+                label(text, fontSize, textX, y + index * lineHeight, row.color, textWidth);
             }
-            start = end;
         }
-        x += item.overview[i].width;
+        x += width;
     }
-    if (detailScrollMax_ > 0)
-    {
-        const bool actionOverview = layout_ == ChessSelectionLayout::Overview && !browseOnly_;
-        const int x = actionOverview ? 324 : 976;
-        const int nextX = actionOverview ? 544 : 1196;
-        if (detailScroll_ > 0)
-        {
-            button({ x, 648, 44, 44 }, { }, [this](UiFlow ui) -> UiTask<void>
-                {
-                    --detailScroll_;
-                    return boost::cobalt::noop{ };
-                },
-                false, Icon::Up);
-        }
-        label(std::format("{} / {}", detailScroll_ + 1, detailScrollMax_ + 1), 16, x + 52, 662, muted, nextX - x - 60);
-        if (detailScroll_ < detailScrollMax_)
-        {
-            button({ nextX, 648, 44, 44 }, { }, [this](UiFlow ui) -> UiTask<void>
-                {
-                    ++detailScroll_;
-                    return boost::cobalt::noop{ };
-                },
-                false, Icon::Down);
-        }
-    }
+    renderer->popClip();
+    details_->drawScrollbars();
 }
 
 void ChessSelectionScreen::drawTalent()
@@ -915,22 +903,27 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
 {
     if (event.phase == PointerPhase::Wheel)
     {
-        ++revision_;
         if (inspection_ && event.uiPosition.x >= (browseOnly_ ? 592 : 852))
         {
-            if (characterInspector_.expanded) characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
+            if (characterInspector_.expanded)
+            {
+                characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
+                ++revision_;
+            }
             return PointerResult::Handled;
         }
-        if ((layout_ == ChessSelectionLayout::Overview && event.uiPosition.x >= 304)
-            || layout_ == ChessSelectionLayout::Tabbed)
+        if (items_[selected_].character && expanded_ && event.uiPosition.x >= 904)
         {
-            detailScroll_ = std::clamp(detailScroll_ + (event.wheel.y > 0 ? -1 : 1), 0, detailScrollMax_);
+            characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
+            ++revision_;
             return PointerResult::Handled;
         }
-        const bool overInspector = event.uiPosition.x >= 904;
-        if (!overInspector || (!expanded_ && items_[selected_].effectRows.empty())) changePage(event.wheel.y > 0 ? -1 : 1);
-        else if (items_[selected_].character) characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-        else detailScroll_ = std::clamp(detailScroll_ + (event.wheel.y > 0 ? -1 : 1), 0, detailScrollMax_);
+        if (event.uiPosition.x >= 904 || layout_ == ChessSelectionLayout::Tabbed
+            || (layout_ == ChessSelectionLayout::Overview && event.uiPosition.x >= 304))
+        {
+            return PointerResult::Handled;
+        }
+        changePage(event.wheel.y > 0 ? -1 : 1);
         return PointerResult::Handled;
     }
     return PointerResult::Ignored;
@@ -945,19 +938,19 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
         return navigateFocus(navigation);
     }
     const bool paging = navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown;
-    if (expanded_ || !items_[selected_].effectRows.empty()
-        || layout_ == ChessSelectionLayout::Overview || layout_ == ChessSelectionLayout::Tabbed)
+    if (paging && ((items_[selected_].character && expanded_) || (inspection_ && characterInspector_.expanded)))
     {
-        if (paging)
-        {
-            if (items_[selected_].character || (inspection_ && characterInspector_.expanded))
-                characterInspector_.page += navigation.step();
-            else
-                detailScroll_ = std::clamp(detailScroll_ + navigation.step(), 0, detailScrollMax_);
-            return true;
-        }
-        if (expanded_)
-            return true;
+        characterInspector_.page += navigation.step();
+        ++revision_;
+        return true;
+    }
+    if (details_->getVisible() && (paging || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last))
+    {
+        return details_->onNavigate(navigation);
+    }
+    if (expanded_)
+    {
+        return true;
     }
     if (paging)
     {
@@ -1006,8 +999,7 @@ void ChessSelectionScreen::closeInspection()
 {
     inspectedRow_ = -1;
     inspection_.reset();
-    characterInspector_ = {};
-    detailScroll_ = inspectionOriginScroll_;
+    characterInspector_ = { };
     ++revision_;
 }
 

@@ -8,6 +8,7 @@
 #include "ChessUiStyle.h"
 #include "UiGestures.h"
 #include "UiRegion.h"
+#include "UiScrollArea.h"
 #include "Widget.h"
 #include <functional>
 #include <optional>
@@ -85,7 +86,7 @@ struct ChessSelectionPosition
     std::string query;
     int selected{ };
     int page{ };
-    int detailScroll{ };
+    float detailScroll{ };
     int detailTab{ };
 };
 
@@ -206,17 +207,18 @@ private:
     std::vector<int> visible_;
     std::vector<std::string> categories_;
     int controlCount_{ };
+    UiScrollArea* details_{ };
+    int detailControlCount_{ };
+    bool detailsUsed_{ };
+    std::optional<float> restoredDetailScroll_;
     std::function<void(int, SDL_Rect)> detailRenderer_;
     std::string actionLabel_ = "選擇";
     std::string category_;
     std::string query_;
     int selected_{ };
     int page_{ };
-    int detailScroll_{ };
     int detailTab_{ };
-    int detailScrollMax_{ };
     int inspectedRow_ = -1;
-    int inspectionOriginScroll_{ };
     std::optional<ChessCharacterPresentation> inspection_;
     ChessCharacterInspectorState characterInspector_;
     int dialogPrimary_ = -1;
@@ -244,11 +246,15 @@ private:
     UiTask<void> search(UiFlow ui);
     UiTask<void> showCombo(UiFlow ui, int index, int comboId);
     Control& control(SDL_Rect frame, UiAction activate, bool enabled = true);
+    Control& control(Widget& owner, int& count, SDL_Rect frame, UiAction activate, bool enabled);
+    Control& detailControl(SDL_Rect frame, UiAction activate);
     Control& itemControl(SDL_Rect frame, int index);
     void button(SDL_Rect frame, const std::string &text, UiAction activate, bool primary = false,
-                std::optional<ChessUiStyle::Icon> icon = std::nullopt, bool selected = false, bool action = false,
-                bool enabled = true);
+        std::optional<ChessUiStyle::Icon> icon = std::nullopt, bool selected = false, bool action = false,
+        bool enabled = true);
     void inspector();
+    void resetDetails();
+    void layoutDetails(SDL_Rect viewport, int contentHeight);
     void closeInspection();
     void characterInspector(const ChessCharacterPresentation& character, SDL_Rect frame,
         std::optional<SDL_Rect> navigationFrame = std::nullopt);

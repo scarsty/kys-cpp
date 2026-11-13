@@ -119,7 +119,7 @@ public:
             delta.y = scroll_.maximum().y - scroll_.offset().y;
             break;
         default:
-            return false;
+            return Widget::onNavigate(navigation);
         }
         userScroll(delta);
         return true;
@@ -140,6 +140,11 @@ public:
         }
         if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
         {
+            if (findPointerTarget(event.uiPosition) != this)
+            {
+                return PointerResult::Ignored;
+            }
+            focus();
             start_ = event.uiPosition;
             dragged_ = scroll_.beginScrollbarDrag(event.uiPosition);
             if (dragged_)

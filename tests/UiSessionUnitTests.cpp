@@ -152,6 +152,50 @@ TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interact
     CHECK(parent.raw == 1);
 }
 
+TEST_CASE("Scroll areas keep child clicks separate from viewport dragging", "[ui][interactions]")
+{
+    Widget screen;
+    auto* area = screen.addChild<UiScrollArea>(UiScrollArea::Keys::Pages);
+    area->layout({ 10, 20, 200, 100 }, { 200, 500 });
+    area->setFocusNavigation(UiFocusDirection::Vertical);
+    auto* row = area->addChild<UiRegion>();
+    row->setFrame({ 20, 30, 100, 30 });
+    auto* hidden = area->addChild<UiRegion>();
+    hidden->setVisible(false);
+
+    PointerEvent event;
+    event.button = SDL_BUTTON_LEFT;
+    event.phase = PointerPhase::ButtonDown;
+    event.uiPosition = { 30, 40 };
+    screen.dispatchPointerEvent(event);
+    CHECK(screen.focusedChild() == area);
+    CHECK(area->focusedChild() == row);
+    event.phase = PointerPhase::ButtonUp;
+    screen.dispatchPointerEvent(event);
+    event.phase = PointerPhase::Motion;
+    event.uiPosition = { 150, 90 };
+    screen.dispatchPointerEvent(event);
+    CHECK(area->offset().y == 0);
+
+    CHECK(area->onNavigate({ UiNavigation::Next }));
+    CHECK(area->focusedChild() == row);
+    event.phase = PointerPhase::Wheel;
+    event.wheel.y = -1;
+    event.uiPosition = { 30, 40 };
+    screen.dispatchPointerEvent(event);
+    CHECK(area->offset().y == 36);
+
+    event.phase = PointerPhase::ButtonDown;
+    event.uiPosition = { 150, 90 };
+    screen.dispatchPointerEvent(event);
+    event.phase = PointerPhase::Motion;
+    event.uiPosition.y = 50;
+    screen.dispatchPointerEvent(event);
+    CHECK(area->offset().y == 76);
+    event.phase = PointerPhase::ButtonUp;
+    screen.dispatchPointerEvent(event);
+}
+
 TEST_CASE("Portrait gestures preserve target identity and consume long press releases", "[ui][interactions]")
 {
     UiPressGesture gesture;
