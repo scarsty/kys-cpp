@@ -7,14 +7,7 @@
 class TextBox : public Widget
 {
 public:
-    TextBox() { }
-
-    virtual ~TextBox() { }
-
-    void setAlphaBox(Color outlineColor, Color backgroundColor);
     void setTexture(const std::string& path, int normal_id, int pass_id = -1, int press_id = -1);
-
-    int getNormalTextureID() { return texture_normal_id_; }
 
     auto& setFontSize(this auto& self, int size)
     {
@@ -39,15 +32,6 @@ public:
         return self;
     }
 
-    auto& setTextColor(this auto& self, Color normal, Color hover, Color pressed)
-    {
-        auto& box = static_cast<TextBox&>(self);
-        box.color_normal_ = normal;
-        box.color_pass_ = hover;
-        box.color_press_ = pressed;
-        return self;
-    }
-
     auto& setTextColor(this auto& self, Color color)
     {
         static_cast<TextBox&>(self).color_normal_ = color;
@@ -68,12 +52,7 @@ public:
     int font_size_ = 20;
     int text_x_ = 0, text_y_ = 0;
     Color color_normal_ = { 32, 32, 32, 255 };
-    Color color_pass_ = { 255, 255, 255, 255 };
-    Color color_press_ = { 255, 255, 255, 255 };
     bool have_box_ = true;
-    bool have_alpha_box_ = false;
-    Color outline_color_;
-    Color background_color_;
 
     std::string texture_path_ = "";
     int texture_normal_id_ = -1, texture_pass_id_ = -1, texture_press_id_ = -1;    //三种状态的按钮图片

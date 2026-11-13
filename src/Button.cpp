@@ -4,12 +4,6 @@
 #include "ChessUiStyle.h"
 #include <algorithm>
 
-Button::Button(const std::string& path, int normal_id, int pass_id /*= -1*/, int press_id /*= -1*/) :
-    Button()
-{
-    setTexture(path, normal_id, pass_id, press_id);
-}
-
 void Button::draw()
 {
     const auto state = state_ == NodeNormal && hasKeyboardFocus() ? NodePass : state_;
@@ -29,36 +23,6 @@ void Button::draw()
             y_ + (h_ - size) / 2, textColor);
         return;
     }
-    if (text_only_)
-    {
-        if (!text_.empty())
-        {
-            int x = x_ + text_x_;
-            int y = y_ + text_y_;
-            Color color = color_normal_;
-            if (Engine::uiStyle() == 1 && color.r < 64 && color.g < 64 && color.b < 64)
-            {
-                color = { 240, 230, 210, 255 };
-            }
-            if (state == NodePass)
-            {
-                // Glow effect: draw a dimmer copy offset behind, then bright text
-                Color glow = { color.r, color.g, color.b, 80 };
-                Font::getInstance()->draw(text_, font_size_, x - 1, y - 1, glow, 80);
-                Font::getInstance()->draw(text_, font_size_, x + 1, y + 1, glow, 80);
-                color = { 255, 255, 255, 255 };
-            }
-            else if (state == NodePress)
-            {
-                x += 2;
-                y += 2;
-                color = { 255, 255, 200, 255 };
-            }
-            Font::getInstance()->draw(text_, font_size_, x, y, color, 255);
-        }
-        return;
-    }
-
     //视情况重新计算尺寸
     if (w_ * h_ == 0)
     {
@@ -96,9 +60,8 @@ void Button::draw()
             outline = { 180, 170, 140, 200 };
         }
 
-        uint8_t alpha = alpha_;
-        bg.a = (uint8_t)(bg.a * alpha / 255);
-        outline.a = (uint8_t)(outline.a * alpha / 255);
+        bg.a = uint8_t(bg.a * 192 / 255);
+        outline.a = uint8_t(outline.a * 192 / 255);
 
         // Determine the box area: use text-based sizing for text buttons, texture sizing otherwise
         int bx = x, by = y, bw = w_, bh = h_;
@@ -141,7 +104,6 @@ void Button::draw()
     int y = y_;
     auto id = texture_normal_id_;
     Color color = { 255, 255, 255, 255 };
-    uint8_t alpha = 255;
     if (state == NodeNormal)
     {
         if (texture_normal_id_ == texture_pass_id_)
@@ -152,22 +114,19 @@ void Button::draw()
     if (state == NodePass)
     {
         id = texture_pass_id_;
-        alpha = 240;
         x += 2;
     }
     else if (state == NodePress)
     {
         id = texture_press_id_;
-        alpha = 255;
         x += 2;
         y += 2;
     }
-    if (alpha_ != 255) { alpha = alpha_; }
-    TextureManager::getInstance()->renderTexture(texture_path_, id, x, y, TextureManager::RenderInfo{ color, alpha });
+    TextureManager::getInstance()->renderTexture(texture_path_, id, x, y, TextureManager::RenderInfo{ color, 192 });
 
     if (!text_.empty())
     {
         Color color_text = color_normal_;
-        Font::getInstance()->drawWithBox(text_, font_size_, x + text_x_, y + text_y_, color_text, 255, alpha);
+        Font::getInstance()->drawWithBox(text_, font_size_, x + text_x_, y + text_y_, color_text, 255, 192);
     }
 }

@@ -1,258 +1,155 @@
 #include "ChessSystemSettingsMenu.h"
 
-#include "Audio.h"
 #include "BattleScenePauseControl.h"
+#include "Button.h"
 #include "ChessUiStyle.h"
-#include "Engine.h"
-#include "Font.h"
-#include "GameUtil.h"
 #include "UiFlow.h"
-
-#include <algorithm>
-#include <array>
-#include <cassert>
-#include <cmath>
 #include <format>
-#include <string>
 
 namespace KysChess
 {
-
 namespace
 {
+using namespace ChessUiStyle;
 
-constexpr int kFooterBottomPadding = 48;
-constexpr int kFooterDividerGap = 24;
+constexpr SDL_Rect panelFrame{ 260, 30, 760, 660 };
+constexpr int rowX = panelFrame.x + 36;
+constexpr int rowWidth = panelFrame.w - 72;
+constexpr int rowHeight = 44;
+constexpr int rowGap = 8;
+constexpr int trackInset = 270;
+constexpr int trackWidth = rowWidth - 430;
+constexpr Color trackBackground{ 59, 54, 45, 230 };
 
-std::string boolText(bool value)
+SDL_Rect rowFrame(int index)
 {
-    return value ? "開" : "關";
+    return { rowX, panelFrame.y + 82 + index * (rowHeight + rowGap), rowWidth, rowHeight };
 }
 
-std::string languageText(bool simplifiedChinese)
+ActionFooter footer()
 {
-    return simplifiedChinese ? "簡體" : "繁體";
+    return actionFooter({ rowX - 16, panelFrame.y, rowWidth + 32, panelFrame.h - 32 }, (rowWidth - 24) / 2, rowHeight);
 }
 
-Color textColorForStyle()
+int textY(SDL_Rect frame)
 {
-    return ChessUiStyle::ink;
+    return frame.y + (frame.h - Type::sectionTitle) / 2;
 }
 
-Color mutedTextColorForStyle()
+void drawRow(const UiRegion& control, const std::string& title)
 {
-    return ChessUiStyle::muted;
+    const auto frame = control.bounds();
+    controlSurface(frame, control.interaction());
+    Font::getInstance()->draw(title, Type::sectionTitle, frame.x + 18, textY(frame), ink);
 }
 
+void drawToggle(const UiRegion& control, const std::string& title, bool enabled)
+{
+    drawRow(control, title);
+    const auto frame = control.bounds();
+    const int valueX = frame.x + frame.w - 148;
+    const int switchX = frame.x + frame.w - 68;
+    const int switchY = frame.y + (frame.h - 28) / 2;
+    auto* engine = Engine::getInstance();
+    engine->fillRoundedRect(enabled ? actionHoverFill : trackBackground, switchX, switchY, 56, 28, 14);
+    engine->fillRoundedRect(enabled ? gold : muted, switchX + (enabled ? 31 : 3), switchY + 3, 22, 22, 11);
+    Font::getInstance()->draw(enabled ? "開" : "關", Type::sectionTitle, valueX + 4, textY(frame), enabled ? positive : negative);
+}
+
+void drawVolume(const UiSlider& control, const std::string& title)
+{
+    drawRow(control, title);
+    const auto frame = control.bounds();
+    const int trackX = frame.x + trackInset;
+    const int trackY = frame.y + frame.h / 2 - 4;
+    const int fillWidth = trackWidth * control.value() / 100;
+    auto* engine = Engine::getInstance();
+    engine->fillRoundedRect(trackBackground, trackX, trackY, trackWidth, 8, 4);
+    engine->fillRoundedRect(gold, trackX, trackY, fillWidth, 8, 4);
+    engine->fillRoundedRect(ink, trackX + fillWidth - 11, trackY - 7, 22, 22, 11);
+    Font::getInstance()->draw(std::format("{}%", control.value()), Type::sectionTitle, frame.x + frame.w - 150, textY(frame), muted);
+}
+
+void drawChoice(const UiChoice& control, const std::string& title, const std::string& value)
+{
+    drawRow(control, title);
+    const auto frame = control.bounds();
+    const int valueX = frame.x + frame.w - 148;
+    controlSurface({ valueX, frame.y + 4, 136, frame.h - 8 }, { });
+    asset("chess-preparation", iconId(Icon::Refresh), { valueX + 108, frame.y + (frame.h - 20) / 2, 20, 20 });
+    Font::getInstance()->draw(value, Type::sectionTitle, valueX + 10, textY(frame), ink);
+}
 }    // namespace
 
-ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) : settings_(settings)
+ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) :
+    UiScreen(UiFocusDirection::Vertical), settings_(settings)
 {
-    rows_ = addChild<UiFocusGroup>(UiFocusDirection::Vertical);
-    const auto current = calculateLayout();
-    for (int i = 0; i < rowCount(); ++i)
+    int row{ };
+    for (auto& toggle : toggles_)
     {
-        const auto row = rowFromIndex(i);
-        if (isVolumeRow(row))
-        {
-            rows_->addChild<UiSlider>(volumeForRow(row));
-        }
-        else if (isToggleRow(row))
-        {
-            rows_->addChild<UiToggle>(toggleValue(settings_, row));
-        }
-        else if (row == Row::BattleSpeed)
-        {
-            rows_->addChild<UiChoice>(3, 2 - settings.battleSpeed);
-        }
-        else
-        {
-            auto button = rows_->addChild<UiRegion>();
-            onClick(*button, [this, row](UiFlow)
-                {
-                    return activateRow(row);
-                });
-        }
-        const SDL_Rect frame{ isActionRow(row) ? actionX(current, row) : current.rowX, rowTop(current, row),
-            isActionRow(row) ? current.actionButtonW : current.rowW, current.rowH };
-        if (isVolumeRow(row))
-        {
-            static_cast<UiSlider&>(control(i)).layoutTrack(frame, current.sliderX, current.sliderW);
-        }
-        else
-        {
-            control(i).setFrame(frame);
-        }
+        toggle.control = addChild<UiToggle>(settings.*toggle.field);
+        toggle.control->setFrame(rowFrame(row++));
     }
-    rows_->getChild(0)->focus();
-    auto dismissAction = [this](UiFlow)
+    for (auto& volume : volumes_)
+    {
+        volume.control = addChild<UiSlider>(settings.*volume.field);
+        volume.control->layoutTrack(rowFrame(row++), rowX + trackInset, trackWidth);
+    }
+    speed_ = addChild<UiChoice>(3, 2 - settings.battleSpeed);
+    speed_->setFrame(rowFrame(row++));
+    language_ = addChild<UiChoice>(2, settings.simplifiedChinese ? 1 : 0);
+    language_->setFrame(rowFrame(row++));
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    fullscreen_ = addChild<UiRegion>(rowFrame(row++));
+    onClick(*fullscreen_, [](const UiFlow&) -> UiTask<void>
+        {
+            auto* settings = SystemSettings::getInstance();
+            settings->setBorderlessFullscreen(!settings->data().borderlessFullscreen);
+            return boost::cobalt::noop{ };
+        });
+#endif
+    const auto actions = footer();
+    for (const bool done : { true, false })
+    {
+        const auto frame = done ? actions.trailing : actions.leading;
+        const std::string label = done ? "完成" : "取消";
+        auto* button = addChild<Button>();
+        button->setText(label)
+            .setFontSize(ChessUiStyle::Type::sectionTitle)
+            .setFlatStyle(frame.w, frame.h)
+            .setTextPosition((frame.w - Font::getTextDrawSize(label) * ChessUiStyle::Type::sectionTitle / 2) / 2, 0)
+            .setPosition(frame.x, frame.y)
+            .setFlatPrimary(done);
+        onClick(*button, [this, done](const UiFlow&)
+            {
+                return complete(done ? std::optional(this->settings()) : std::nullopt);
+            });
+    }
+    auto dismiss = [this](const UiFlow&)
     {
         return complete(std::nullopt);
     };
-    onDismiss(dismissAction);
-    onContextMenu(std::move(dismissAction));
+    onDismiss(dismiss);
+    onContextMenu(std::move(dismiss));
 }
 
 SystemSettingsData ChessSystemSettingsMenu::settings() const
 {
     auto value = settings_;
-    for (int i = 0; i < rowCount(); ++i)
+    for (const auto& toggle : toggles_)
     {
-        const auto row = rowFromIndex(i);
-        if (isVolumeRow(row))
-        {
-            auto &volume = row == Row::MusicVolume ? value.musicVolume : value.soundVolume;
-            volume = static_cast<UiSlider&>(control(i)).value();
-        }
-        else if (isToggleRow(row))
-            toggleValue(value, row) = static_cast<UiToggle&>(control(i)).value();
-        else if (row == Row::BattleSpeed)
-            value.battleSpeed = 2 - static_cast<UiChoice&>(control(i)).value();
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        else if (row == Row::BorderlessFullscreen)
-        {
-            value.borderlessFullscreen = SystemSettings::getInstance()->data().borderlessFullscreen;
-        }
-#endif
+        value.*toggle.field = toggle.control->value();
     }
+    for (const auto& volume : volumes_)
+    {
+        value.*volume.field = volume.control->value();
+    }
+    value.battleSpeed = 2 - speed_->value();
+    value.simplifiedChinese = language_->value() == 1;
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    value.borderlessFullscreen = SystemSettings::getInstance()->data().borderlessFullscreen;
+#endif
     return value;
-}
-
-bool ChessSystemSettingsMenu::isToggleRow(Row row) const
-{
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    if (row == Row::BorderlessFullscreen)
-    {
-        return false;
-    }
-#endif
-    return !isVolumeRow(row) && !isActionRow(row) && row != Row::BattleSpeed;
-}
-
-bool &ChessSystemSettingsMenu::toggleValue(SystemSettingsData &value, Row row) const
-{
-    switch (row)
-    {
-    case Row::ManualCamera:
-        return value.manualCamera;
-    case Row::ShowBattleLog:
-        return value.showBattleLog;
-    case Row::PaperBattleView:
-        return value.paperBattleView;
-    case Row::PreBattleTapAnywhere:
-        return value.preBattleTapAnywhere;
-    case Row::Language:
-        return value.simplifiedChinese;
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    case Row::BorderlessFullscreen:
-        return value.borderlessFullscreen;
-#endif
-    default:
-        std::unreachable();
-    }
-}
-
-int ChessSystemSettingsMenu::rowCount() const
-{
-    return static_cast<int>(Row::Count);
-}
-
-int ChessSystemSettingsMenu::rowIndex(Row row) const
-{
-    return static_cast<int>(row);
-}
-
-ChessSystemSettingsMenu::Row ChessSystemSettingsMenu::rowFromIndex(int index) const
-{
-    assert(index >= 0 && index < rowCount());
-    return static_cast<Row>(index);
-}
-
-ChessSystemSettingsMenu::Layout ChessSystemSettingsMenu::calculateLayout() const
-{
-    auto* engine = Engine::getInstance();
-    const int uiW = engine->getUIWidth();
-    const int uiH = engine->getUIHeight();
-
-    Layout out;
-    out.panelW = std::min(760, uiW - 80);
-    out.panelH = std::min(660, uiH - 60);
-    out.panelX = (uiW - out.panelW) / 2;
-    out.panelY = (uiH - out.panelH) / 2;
-    out.rowX = out.panelX + 36;
-    out.rowY = out.panelY + 82;
-    out.rowW = out.panelW - 72;
-    out.rowGap = 8;
-    out.rowH = settingsRowHeight(out.panelH, rowIndex(Row::Done), out.rowGap, kFooterBottomPadding, kFooterDividerGap);
-    out.labelX = out.rowX + 18;
-    out.valueX = out.rowX + out.rowW - 150;
-    out.sliderX = out.rowX + 270;
-    out.sliderW = std::max(180, out.rowW - 430);
-    out.actionButtonGap = 24;
-    out.actionButtonW = (out.rowW - out.actionButtonGap) / 2;
-    const auto footer = ChessUiStyle::actionFooter({out.rowX - 16, out.panelY,
-        out.rowW + 32, out.panelH - kFooterBottomPadding + 16}, out.actionButtonW, out.rowH);
-    out.actionCancelX = footer.leading.x;
-    out.actionDoneX = footer.trailing.x;
-    out.actionY = footer.leading.y;
-    return out;
-}
-
-int ChessSystemSettingsMenu::rowTop(const Layout& layout, Row row) const
-{
-    if (isActionRow(row))
-    {
-        return layout.actionY;
-    }
-    return layout.rowY + rowIndex(row) * (layout.rowH + layout.rowGap);
-}
-
-bool ChessSystemSettingsMenu::isVolumeRow(Row row) const
-{
-    return row == Row::MusicVolume || row == Row::SoundVolume;
-}
-
-bool ChessSystemSettingsMenu::isActionRow(Row row) const
-{
-    return row == Row::Done || row == Row::Cancel;
-}
-
-int ChessSystemSettingsMenu::actionX(const Layout& layout, Row row) const
-{
-    assert(isActionRow(row));
-    return row == Row::Done ? layout.actionDoneX : layout.actionCancelX;
-}
-
-int& ChessSystemSettingsMenu::volumeForRow(Row row)
-{
-    assert(isVolumeRow(row));
-    return row == Row::MusicVolume ? settings_.musicVolume : settings_.soundVolume;
-}
-
-int ChessSystemSettingsMenu::volumeForRow(Row row) const
-{
-    assert(isVolumeRow(row));
-    return row == Row::MusicVolume ? settings_.musicVolume : settings_.soundVolume;
-}
-
-UiTask<void> ChessSystemSettingsMenu::activateRow(Row row)
-{
-    switch (row)
-    {
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    case Row::BorderlessFullscreen:
-        SystemSettings::getInstance()->setBorderlessFullscreen(!SystemSettings::getInstance()->data().borderlessFullscreen);
-        break;
-#endif
-    case Row::Done:
-        co_await complete(settings());
-        break;
-    case Row::Cancel:
-        co_await complete(std::nullopt);
-        break;
-    default:
-        std::unreachable();
-    }
 }
 
 void ChessSystemSettingsMenu::onValueChanged()
@@ -262,146 +159,22 @@ void ChessSystemSettingsMenu::onValueChanged()
 
 void ChessSystemSettingsMenu::draw()
 {
-    const auto currentLayout = calculateLayout();
-    const auto currentSettings = settings();
-    auto* engine = Engine::getInstance();
-    auto* font = Font::getInstance();
-
     using namespace ChessUiStyle;
-    const Color trackBg{59, 54, 45, 230};
-    const Color trackFill = gold;
-    const Color knobColor = ink;
-    const Color textColor = textColorForStyle();
-    const Color mutedTextColor = mutedTextColorForStyle();
-    const Color dividerColor = line;
-
-    engine->fillColor(canvasScrim, 0, 0, engine->getUIWidth(), engine->getUIHeight());
-    modalShell({currentLayout.panelX, currentLayout.panelY, currentLayout.panelW, currentLayout.panelH}, "系統設定");
-    engine->fillRoundedRect(dividerColor, currentLayout.rowX, currentLayout.actionY - kFooterDividerGap, currentLayout.rowW, 2, 1);
-
-    const std::array<std::string, static_cast<int>(Row::Count)> labels = {
-        "手動鏡頭",
-        "顯示戰鬥日誌",
-        "紙片3D戰場",
-        "戰前點擊空白處繼續",
-        "音樂",
-        "音效",
-        "戰鬥速度",
-        "文字",
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        "無邊框全螢幕 (F10)",
-#endif
-        "完成",
-        "取消"
-    };
-
-    for (int i = 0; i < rowCount(); ++i)
+    Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+    modalShell(panelFrame, "系統設定");
+    Engine::getInstance()->fillRoundedRect(line, rowX, footer().leading.y - 24, rowWidth, 2, 1);
+    for (const auto& toggle : toggles_)
     {
-        const Row row = rowFromIndex(i);
-        const int top = rowTop(currentLayout, row);
-        const bool actionRow = isActionRow(row);
-        const int itemX = actionRow ? actionX(currentLayout, row) : currentLayout.rowX;
-        const int itemW = actionRow ? currentLayout.actionButtonW : currentLayout.rowW;
-        auto state = control(i).interaction();
-        state.primary = row == Row::Done;
-        controlSurface({itemX, top, itemW, currentLayout.rowH}, state);
-
-        if (actionRow)
-        {
-            const int fontSize = Type::sectionTitle;
-            const int textW = fontSize * Font::getTextDrawSize(labels[i]) / 2;
-            font->draw(labels[i], fontSize, itemX + (itemW - textW) / 2,
-                top + (currentLayout.rowH - fontSize) / 2, row == Row::Done ? darkLabel : textColor);
-            continue;
-        }
-
-        const int fontSize = Type::sectionTitle;
-        const int textY = top + (currentLayout.rowH - fontSize) / 2;
-        font->draw(labels[i], fontSize,
-            currentLayout.labelX, textY, textColor);
-
-        if (isVolumeRow(row))
-        {
-            const int value = row == Row::MusicVolume ? currentSettings.musicVolume : currentSettings.soundVolume;
-            const int trackY = top + currentLayout.rowH / 2 - 4;
-            const int fillW = currentLayout.sliderW * value / 100;
-            const int knobRadius = 11;
-            const int trackX = currentLayout.sliderX;
-            const int knobCenterX = trackX + fillW;
-            engine->fillRoundedRect(trackBg, trackX, trackY, currentLayout.sliderW, 8, 4);
-            engine->fillRoundedRect(trackFill, trackX, trackY, fillW, 8, 4);
-            engine->fillRoundedRect(knobColor, knobCenterX - knobRadius, trackY - 7, knobRadius * 2, knobRadius * 2, knobRadius);
-            font->draw(std::format("{}%", value), fontSize,
-                currentLayout.valueX, textY, mutedTextColor);
-            continue;
-        }
-
-        std::string value;
-        Color valueColor = mutedTextColor;
-        switch (row)
-        {
-        case Row::ManualCamera:
-            value = boolText(currentSettings.manualCamera);
-            valueColor = settingsToggleValueColor(currentSettings.manualCamera);
-            break;
-        case Row::ShowBattleLog:
-            value = boolText(currentSettings.showBattleLog);
-            valueColor = settingsToggleValueColor(currentSettings.showBattleLog);
-            break;
-        case Row::PaperBattleView:
-            value = boolText(currentSettings.paperBattleView);
-            valueColor = settingsToggleValueColor(currentSettings.paperBattleView);
-            break;
-        case Row::PreBattleTapAnywhere:
-            value = boolText(currentSettings.preBattleTapAnywhere);
-            valueColor = settingsToggleValueColor(currentSettings.preBattleTapAnywhere);
-            break;
-        case Row::BattleSpeed:
-            value = std::string(battleSpeedDisplayText(currentSettings.battleSpeed));
-            break;
-        case Row::Language:
-            value = languageText(currentSettings.simplifiedChinese);
-            break;
-#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-        case Row::BorderlessFullscreen:
-            value = boolText(currentSettings.borderlessFullscreen);
-            valueColor = settingsToggleValueColor(currentSettings.borderlessFullscreen);
-            break;
-#endif
-        case Row::Done:
-        case Row::Cancel:
-            value = "";
-            break;
-        case Row::MusicVolume:
-        case Row::SoundVolume:
-        case Row::Count:
-            assert(false);
-            break;
-        }
-        if (!value.empty())
-        {
-            const int controlW = 136;
-            const int controlX = itemX + itemW - controlW - 12;
-            if (row == Row::BattleSpeed || row == Row::Language)
-            {
-                const int iconSize = 20;
-                controlSurface({controlX, top + 4, controlW, currentLayout.rowH - 8}, {});
-                asset("chess-preparation", iconId(Icon::Refresh), {controlX + controlW - iconSize - 8, top + (currentLayout.rowH - iconSize) / 2, iconSize, iconSize});
-                font->draw(value, fontSize, controlX + 10, textY, textColor);
-            }
-            else
-            {
-                const bool enabled = value == "開";
-                const int h = 28;
-                const int w = 56;
-                const int switchX = controlX + controlW - w;
-                const int switchY = top + (currentLayout.rowH - h) / 2;
-                engine->fillRoundedRect(enabled ? actionHoverFill : trackBg, switchX, switchY, w, h, h / 2);
-                engine->fillRoundedRect(enabled ? gold : muted, switchX + (enabled ? w - h + 3 : 3), switchY + 3, h - 6, h - 6, (h - 6) / 2);
-                font->draw(value, fontSize, controlX + 4, textY, valueColor);
-            }
-        }
+        drawToggle(*toggle.control, toggle.label, toggle.control->value());
     }
+    for (const auto& volume : volumes_)
+    {
+        drawVolume(*volume.control, volume.label);
+    }
+    drawChoice(*speed_, "戰鬥速度", std::string(battleSpeedDisplayText(2 - speed_->value())));
+    drawChoice(*language_, "文字", language_->value() ? "簡體" : "繁體");
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    drawToggle(*fullscreen_, "無邊框全螢幕 (F10)", SystemSettings::getInstance()->data().borderlessFullscreen);
+#endif
 }
-
 }    // namespace KysChess

@@ -1,46 +1,8 @@
-#include "ChessSystemSettingsMenu.h"
+#include "Engine.h"
+#include "SystemSettings.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <glaze/json.hpp>
-
-using namespace KysChess;
-
-TEST_CASE("ChessSystemSettingsMenu_ToggleValueColorUsesSemanticOnOffColors", "[chess][settings]")
-{
-    const Color on = settingsToggleValueColor(true);
-    CHECK(on.g > on.r);
-    CHECK(on.g > on.b);
-    CHECK(on.a == 255);
-
-    const Color off = settingsToggleValueColor(false);
-    CHECK(off.r > off.g);
-    CHECK(off.r > off.b);
-    CHECK(off.a == 255);
-}
-
-TEST_CASE("ChessSystemSettingsMenu_FooterActionRowIsPinnedToPanelBottom", "[chess][settings]")
-{
-    CHECK(settingsFooterActionY(100, 610, 44, 48) == 618);
-    CHECK(settingsFooterActionY(30, 660, 44, 48) == 598);
-}
-
-TEST_CASE("ChessSystemSettingsMenu_AllSettingsFitAboveFooter", "[chess][settings]")
-{
-    constexpr int panelH = 660;
-    for (const int settingRows : {8, 9})
-    {
-        constexpr int rowGap = 8;
-        constexpr int bottomPadding = 48;
-        constexpr int dividerGap = 24;
-        const int rowH = settingsRowHeight(panelH, settingRows, rowGap, bottomPadding, dividerGap);
-        const int finalRowBottom = 82 + (settingRows - 1) * (rowH + rowGap) + rowH;
-        const int footerY = settingsFooterActionY(0, panelH, rowH, bottomPadding);
-
-        CHECK(rowH >= 36);
-        CHECK(rowH <= 44);
-        CHECK(finalRowBottom <= footerY - dividerGap);
-    }
-}
 
 TEST_CASE("prebattle tap anywhere is opt in and persists", "[chess][settings]")
 {
