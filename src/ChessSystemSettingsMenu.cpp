@@ -117,7 +117,6 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) :
         button->setText(label)
             .setFontSize(ChessUiStyle::Type::sectionTitle)
             .setFlatStyle(frame.w, frame.h)
-            .setTextPosition((frame.w - Font::getTextDrawSize(label) * ChessUiStyle::Type::sectionTitle / 2) / 2, 0)
             .setPosition(frame.x, frame.y)
             .setFlatPrimary(done);
         onClick(*button, [this, done](const UiFlow&)

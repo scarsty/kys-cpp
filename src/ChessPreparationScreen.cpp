@@ -303,35 +303,26 @@ void ChessPreparationScreen::Control::draw()
     if (appearance)
     {
         const auto& [label, selected, treatment, color, symbol] = *appearance;
-        const auto area = frame();
         const auto state = interaction();
         const bool armed = screen.confirmation_.armedKey == key;
         const bool confirming = armed && !confirmationLabel.empty();
-        const auto& caption = confirming ? confirmationLabel : label;
-        const bool highlighted = enabled() && ((!screen.touchInput_ && state.hovered) || armed || getState() == NodePress);
-        if (treatment != Treatment::Quiet || highlighted || selected || state.focused)
+        const auto* caption = &label;
+        if (confirming)
         {
-            controlSurface(bounds(), { .hovered = highlighted, .selected = selected, .focused = (state.focused || armed) && enabled(), .disabled = !enabled(), .primary = treatment == Treatment::Primary, .action = treatment == Treatment::Action, .destructive = confirming });
+            caption = &confirmationLabel;
         }
-        if (symbol)
-        {
-            const int iconSize = std::min({ 36, area.h - 8, caption.empty() ? area.w : std::max(24, area.w - 24 - Font::getTextDrawSize(caption) * 8) });
-            const int size = caption.empty() ? 20 : std::min(20, (area.w - iconSize - 24) * 2 / Font::getTextDrawSize(caption));
-            controlLabel(bounds(), caption, size, enabled() ? color : muted, symbol, enabled() ? color : muted, iconSize);
-        }
-        else
-        {
-            int size = 20;
-            while (size > 16 && Font::getTextDrawSize(caption) * size / 2 > area.w - 16)
-            {
-                --size;
-            }
-            const auto labelColor = !enabled() ? muted : confirming ? ink :
-                treatment == Treatment::Primary                     ? darkLabel :
-                                                                      color;
-            ChessUiStyle::label(caption, size, area.x + std::max(6, (area.w - Font::getTextDrawSize(caption) * size / 2) / 2),
-                area.y + (area.h - size) / 2, labelColor, area.w - 16);
-        }
+        const bool highlighted =
+            enabled() && ((!screen.touchInput_ && state.hovered) || armed || getState() == NodePress);
+        controlButton(bounds(), *caption, 20,
+                      { .hovered = highlighted,
+                        .selected = selected,
+                        .focused = (state.focused || armed) && enabled(),
+                        .disabled = !enabled(),
+                        .primary = treatment == Treatment::Primary,
+                        .action = treatment == Treatment::Action,
+                        .destructive = confirming,
+                        .quiet = treatment == Treatment::Quiet },
+                      symbol, color);
     }
     UIRenderer::getInstance()->draw(content);
     if (attention)

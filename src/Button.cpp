@@ -6,25 +6,14 @@
 
 void Button::draw()
 {
-    const auto state = state_ == NodeNormal && hasKeyboardFocus() ? NodePass : state_;
-    if (flat_style_)
+    using namespace KysChess::ChessUiStyle;
+    auto state = state_;
+    if (state == NodeNormal && hasKeyboardFocus())
     {
-        using namespace KysChess::ChessUiStyle;
-        controlSurface({ x_, y_, w_, h_ }, { .hovered = state != NodeNormal, .focused = hasKeyboardFocus(), .primary = flat_primary_ });
-        const int iconSize = font_size_ >= 28 ? 36 : 24;
-        int size = font_size_;
-        while (size > 12 && Font::getTextDrawSize(text_) * size / 2 > w_ - (flat_icon_ ? iconSize + 36 : 28)) --size;
-        if (flat_icon_)
-            asset("chess-preparation", iconId(*flat_icon_),
-                {x_ + 14, y_ + (h_ - iconSize) / 2, iconSize, iconSize}, false, flat_primary_ ? darkLabel : gold);
-        const Color textColor = flat_primary_ ? darkLabel
-            : color_normal_.r < 64 && color_normal_.g < 64 && color_normal_.b < 64 ? ink : color_normal_;
-        Font::getInstance()->draw(text_, size, x_ + (flat_icon_ ? std::max(text_x_, iconSize + 20) : text_x_),
-            y_ + (h_ - size) / 2, textColor);
-        return;
+        state = NodePass;
     }
-    //视情况重新计算尺寸
-    if (w_ * h_ == 0)
+    // 視情況重新計算尺寸。
+    if (!flat_style_ && w_ * h_ == 0)
     {
         auto tex = TextureManager::getInstance()->getTexture(texture_path_, texture_normal_id_);
         if (tex)
@@ -34,72 +23,28 @@ void Button::draw()
         }
     }
 
-    if (Engine::uiStyle() == 1)
+    if (flat_style_ || Engine::uiStyle() == 1)
     {
-        // Dark translucent style for buttons
-        int x = x_;
-        int y = y_;
-        int radius = 8;
-        Color bg, outline;
-        if (state == NodePass)
+        auto frame = bounds();
+        if (!flat_style_ && !text_.empty() && texture_path_.empty())
         {
-            bg = { 30, 30, 30, 200 };
-            outline = { 220, 200, 150, 240 };
-            x += 1;
+            frame = Font::getBoxSize(Font::getTextDrawSize(text_), font_size_, x_ + text_x_, y_ + text_y_);
         }
-        else if (state == NodePress)
+        auto color = color_normal_;
+        if (color.r < 64 && color.g < 64 && color.b < 64)
         {
-            bg = { 60, 55, 40, 220 };
-            outline = { 255, 230, 160, 255 };
-            x += 2;
-            y += 2;
+            color = ink;
         }
-        else
-        {
-            bg = { 0, 0, 0, 180 };
-            outline = { 180, 170, 140, 200 };
-        }
-
-        bg.a = uint8_t(bg.a * 192 / 255);
-        outline.a = uint8_t(outline.a * 192 / 255);
-
-        // Determine the box area: use text-based sizing for text buttons, texture sizing otherwise
-        int bx = x, by = y, bw = w_, bh = h_;
-        if (!text_.empty() && texture_path_.empty())
-        {
-            auto r = Font::getBoxSize(Font::getTextDrawSize(text_), font_size_, x + text_x_, y + text_y_);
-            bx = r.x;
-            by = r.y;
-            bw = r.w;
-            bh = r.h;
-        }
-        Engine::getInstance()->fillRoundedRect(bg, bx, by, bw, bh, radius);
-        if (state != NodeNormal)
-        {
-            Engine::getInstance()->drawRoundedRect(outline, bx, by, bw, bh, radius);
-        }
-
-        if (!text_.empty())
-        {
-            Color color_text = color_normal_;
-            if (color_text.r < 64 && color_text.g < 64 && color_text.b < 64)
-            {
-                color_text = { 240, 230, 210, 255 };
-            }
-            if (state == NodePass)
-            {
-                color_text = { 255, 255, 255, 255 };
-            }
-            else if (state == NodePress)
-            {
-                color_text = { 255, 255, 200, 255 };
-            }
-            Font::getInstance()->draw(text_, font_size_, x + text_x_, y + text_y_, color_text, 255);
-        }
+        controlButton(frame, text_, font_size_,
+                      { .hovered = enabled() && state != NodeNormal,
+                        .focused = hasKeyboardFocus(),
+                        .disabled = !enabled(),
+                        .primary = flat_primary_ },
+                      flat_icon_, color);
         return;
     }
 
-    // Classic texture style
+    // 傳統貼圖外觀。
     int x = x_;
     int y = y_;
     auto id = texture_normal_id_;

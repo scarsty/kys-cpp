@@ -198,11 +198,7 @@ void ChessSelectionScreen::button(SDL_Rect frame, const std::string &text, UiAct
     state.selected = selected;
     state.primary = primary;
     state.action = action;
-    controlSurface(frame, state);
-    const int inset = symbol ? 32 : 0;
-    const int size = std::min(Type::body,
-        (frame.w - 20 - inset) * 2 / std::max(1, Font::getTextDrawSize(text)));
-    controlLabel(frame, text, size, controlText(state), symbol);
+    controlButton(frame, text, Type::body, state, symbol);
 }
 
 void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& character, SDL_Rect frame,
@@ -453,10 +449,7 @@ void ChessSelectionScreen::compose()
             auto state = itemControl(frame, i).interaction();
             state.primary = dialogPrimary_ == i && dialogDestructive_ != i;
             state.destructive = dialogDestructive_ == i;
-            controlSurface(frame, state);
-            label(items_[i].title, 18, frame.x + 16,
-                frame.y + (frame.h - 18) / 2,
-                controlText(state), frame.w - 32, 2);
+            controlButton(frame, items_[i].title, Type::body, state);
         }
         return;
     }
@@ -1077,9 +1070,7 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
             const int size = 18;
             for (const auto& button : {cancel_, confirm_})
             {
-                button->setFontSize(size)
-                    .setFlatStyle(footer.leading.w, footer.leading.h)
-                    .setTextPosition((footer.leading.w - size * 2) / 2, 0);
+                button->setFontSize(size).setFlatStyle(footer.leading.w, footer.leading.h);
             }
             cancel_->setPosition(footer.leading.x, footer.leading.y);
             confirm_->setPosition(footer.trailing.x, footer.trailing.y);

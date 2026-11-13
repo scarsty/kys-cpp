@@ -113,16 +113,37 @@ struct ControlState
     bool primary{ };
     bool action{ };
     bool destructive{ };
+    bool quiet{};
 };
 
 inline void controlSurface(SDL_Rect frame, ControlState state)
 {
     auto* engine = Engine::getInstance();
-    const Color fill = state.disabled ? disabledFill : state.destructive ? destructiveFill :
-        state.primary                                                    ? gold :
-        state.action                                                     ? (state.hovered || state.selected ? actionHoverFill : actionFill) :
-        state.selected || state.hovered                                  ? activeFill :
-                                                                           quietFill;
+    Color fill = quietFill;
+    if (state.disabled)
+    {
+        fill = disabledFill;
+    }
+    else if (state.destructive)
+    {
+        fill = destructiveFill;
+    }
+    else if (state.primary)
+    {
+        fill = gold;
+    }
+    else if (state.action)
+    {
+        fill = actionFill;
+        if (state.hovered || state.selected)
+        {
+            fill = actionHoverFill;
+        }
+    }
+    else if (state.selected || state.hovered)
+    {
+        fill = activeFill;
+    }
     engine->fillRoundedRect(fill, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
     if (state.focused)
     {
@@ -142,9 +163,19 @@ inline void controlSurface(SDL_Rect frame, ControlState state)
 
 inline Color controlText(ControlState state)
 {
-    return state.disabled ? muted : state.primary ? darkLabel :
-        state.destructive                         ? negative :
-                                                    ink;
+    if (state.disabled)
+    {
+        return muted;
+    }
+    if (state.primary)
+    {
+        return darkLabel;
+    }
+    if (state.destructive)
+    {
+        return negative;
+    }
+    return ink;
 }
 
 inline void attentionOutline(SDL_Rect frame, Color color, int thickness = 3)
@@ -366,6 +397,36 @@ inline void controlLabel(SDL_Rect frame, const std::string& text, int size, Colo
         label(text, size, x + inset, frame.y + (frame.h - size) / 2,
             color, frame.w - (x - frame.x) - inset - 8);
     }
+}
+
+inline void controlButton(SDL_Rect frame, const std::string& caption, int fontSize, ControlState state,
+                          std::optional<Icon> symbol = std::nullopt, Color color = ink)
+{
+    if (!state.quiet || state.hovered || state.selected || state.focused || state.destructive)
+    {
+        controlSurface(frame, state);
+    }
+    if (state.disabled || state.primary || state.destructive)
+    {
+        color = controlText(state);
+    }
+    int iconSize = 24;
+    if (fontSize >= 28)
+    {
+        iconSize = 36;
+    }
+    iconSize = std::min(iconSize, frame.h - 8);
+    int available = frame.w - 16;
+    if (symbol && !caption.empty())
+    {
+        available -= iconSize + 8;
+    }
+    const int units = Font::getTextDrawSize(caption);
+    if (units > 0)
+    {
+        fontSize = std::min(fontSize, std::max(12, available * 2 / units));
+    }
+    controlLabel(frame, caption, fontSize, color, symbol, color, iconSize);
 }
 
 inline void page(const std::string& title, const std::string& hint = { }, int headingSize = Type::pageTitle)

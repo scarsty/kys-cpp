@@ -6,11 +6,14 @@
 class Button : public TextBox
 {
     bool flat_style_ = false;
-    bool flat_primary_{ };
+    bool flat_primary_{};
     std::optional<KysChess::ChessUiStyle::Icon> flat_icon_;
 
-public:
-    Button() { resize_with_text_ = true; }
+  public:
+    Button()
+    {
+        resize_with_text_ = true;
+    }
 
     void draw() override;
 
@@ -19,7 +22,7 @@ public:
         auto& button = static_cast<Button&>(self);
         button.flat_style_ = true;
         button.resize_with_text_ = false;
-        button.setSize(width, height).setTextPosition(14, (height - button.font_size_) / 2);
+        button.setSize(width, height);
         return self;
     }
 
@@ -33,8 +36,6 @@ public:
     {
         auto& button = static_cast<Button&>(self);
         button.flat_icon_ = icon;
-        button.setTextPosition(48, button.text_y_);
         return self;
     }
-
 };
