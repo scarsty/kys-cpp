@@ -326,6 +326,7 @@
     <ClInclude Include="UiLoop.h" />
     <ClInclude Include="UiSession.h" />
     <ClInclude Include="UiDiagnostics.h" />
+    <ClInclude Include="UiGeometry.h" />
     <ClInclude Include="TextInputState.h" />
     <ClInclude Include="UiLua.h" />
     <ClInclude Include="UiTask.h" />

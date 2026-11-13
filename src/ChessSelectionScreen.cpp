@@ -7,6 +7,7 @@
 #include "DisplayText.h"
 #include "GameUtil.h"
 #include "InputBox.h"
+#include "UiGeometry.h"
 #include "TextureManager.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
@@ -234,31 +235,37 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
 
 void ChessSelectionScreen::inspector()
 {
+    using namespace UiGeometry;
     const auto& item = items_[selected_];
-    SDL_Rect frame{904, 80, 360, 560};
-    if (!browseOnly_) frame.h -= 64;
+    SDL_Rect frame{ 904, 80, 360, 560 };
+    if (!browseOnly_)
+    {
+        frame.h -= 64;
+    }
     panel(frame.x, frame.y, frame.w, frame.h);
-    if (item.character) characterInspector(*item.character, frame);
+    if (item.character)
+    {
+        characterInspector(*item.character, frame);
+    }
     else
     {
-        const int x = frame.x + 12, y = frame.y + 12, width = frame.w - 24;
-        const int art = 78, size = 22;
-        image(item.image, {x, y, art, art});
-        label(item.title, size, x + art + 12, y + 2, layout_ == ChessSelectionLayout::ShortChoice ? item.accent : ink, width - art - 12, 2);
-        label(item.badge, 16, x + art + 12, y + art - 24, item.accent, width - art - 12);
-        int bodyY = y + art + 12;
+        auto body = inset(frame, 12);
+        const auto header = takeTop(body, 78, 12);
+        const int x = body.x, width = body.w, size = 22;
+        image(item.image, { x, header.y, header.h, header.h });
+        label(item.title, size, x + header.h + 12, header.y + 2, layout_ == ChessSelectionLayout::ShortChoice ? item.accent : ink, width - header.h - 12, 2);
+        label(item.badge, 16, x + header.h + 12, header.y + header.h - 24, item.accent, width - header.h - 12);
         if (!item.subtitle.empty())
         {
-            label(item.subtitle, 17, x, bodyY, muted, width, 2);
-            bodyY += 48;
+            const auto subtitle = takeTop(body, 48);
+            label(item.subtitle, 17, x, subtitle.y, muted, width, 2);
         }
-        const int actionHeight = 44;
-        const int actionY = frame.y + frame.h - actionHeight - 12;
         const bool hasDetails = detailRenderer_ || !item.description.empty();
         if (!item.effectRows.empty())
         {
             const int fontSize = 18;
-            const SDL_Rect viewport{ x, bodyY, width - 20, frame.y + frame.h - bodyY - 12 };
+            auto viewport = body;
+            viewport.w -= 20;
             const auto text = layoutPanelText(item.effectRows, viewport.w, fontSize);
             layoutDetails(viewport, text.height);
             auto* renderer = UIRenderer::getInstance();
@@ -266,30 +273,35 @@ void ChessSelectionScreen::inspector()
             for (const auto& row : text.lines)
             {
                 Font::getInstance()->draw(row.text, row.fontSize, x + row.indentPixels,
-                    bodyY + row.y - int(details_->offset().y), panelTextColor(row.tone));
+                    viewport.y + row.y - int(details_->offset().y), panelTextColor(row.tone));
             }
             renderer->popClip();
             details_->drawScrollbars();
         }
         else if (expanded_ && hasDetails)
         {
-            if (detailRenderer_) detailRenderer_(selected_, {x, bodyY, width, actionY - bodyY - 12});
+            const auto action = takeBottom(body, 44, 12);
+            if (detailRenderer_)
+            {
+                detailRenderer_(selected_, body);
+            }
             else
             {
                 const int fontSize = 18, rowHeight = fontSize + 6;
-                const SDL_Rect viewport{ x, bodyY, width - 20, actionY - bodyY - 12 };
+                auto viewport = body;
+                viewport.w -= 20;
                 const auto rows = wrapLines(item.description, viewport.w * 2 / fontSize);
                 layoutDetails(viewport, static_cast<int>(rows.size()) * rowHeight);
                 auto* renderer = UIRenderer::getInstance();
                 renderer->pushClip(viewport);
                 for (int i = 0; i < static_cast<int>(rows.size()); ++i)
                 {
-                    label(rows[i], fontSize, x, bodyY + i * rowHeight - int(details_->offset().y), ink, viewport.w);
+                    label(rows[i], fontSize, x, viewport.y + i * rowHeight - int(details_->offset().y), ink, viewport.w);
                 }
                 renderer->popClip();
                 details_->drawScrollbars();
             }
-            button({ x + width - 112, actionY, 112, actionHeight }, "收起", [this]
+            button({ action.x + action.w - 112, action.y, 112, action.h }, "收起", [this]
                 {
                     expand(false);
                 },
@@ -297,27 +309,29 @@ void ChessSelectionScreen::inspector()
         }
         else
         {
+            const auto action = takeBottom(body, 44);
+            const auto facts = takeTop(body, static_cast<int>((item.facts.size() + 1) / 2) * 56);
             for (int i = 0; i < static_cast<int>(item.facts.size()); ++i)
             {
                 const int columnX = x + i % 2 * width / 2;
-                const int top = bodyY + i / 2 * 56;
+                const int top = facts.y + i / 2 * 56;
                 label(item.facts[i].first, 15, columnX, top, muted, width / 2 - 8);
                 label(item.facts[i].second, size, columnX, top + 21, ink, width / 2 - 8);
             }
-            bodyY += static_cast<int>((item.facts.size() + 1) / 2) * 56;
-            const int summaryEnd = item.related.empty() ? actionY : actionY - 92;
-            label(item.summary, 18, x, bodyY + 8, ink, width,
-                std::max(1, (summaryEnd - bodyY - 16) / 24));
             if (!item.related.empty())
             {
-                const int relatedY = actionY - 84;
-                label(item.relatedTitle, 15, x, relatedY, muted, width);
+                const auto related = takeBottom(body, 84, 8);
+                label(item.relatedTitle, 15, x, related.y, muted, width);
                 for (int i = 0; i < std::min(6, static_cast<int>(item.related.size())); ++i)
-                    image(item.related[i], {x + i * width / 6, relatedY + 24, width / 6 - 8, 48});
+                {
+                    image(item.related[i], { x + i * width / 6, related.y + 24, width / 6 - 8, 48 });
+                }
             }
+            label(item.summary, 18, x, body.y + 8, ink, width,
+                std::max(1, (body.h - 16) / 24));
             if (hasDetails)
             {
-                button({ x, actionY, width, actionHeight }, "詳細資料", [this]
+                button(action, "詳細資料", [this]
                     {
                         expand(true);
                     },
@@ -327,7 +341,7 @@ void ChessSelectionScreen::inspector()
     }
     if (!browseOnly_)
     {
-        const SDL_Rect action = SDL_Rect{920, 588, 328, 52};
+        const SDL_Rect action = SDL_Rect{ 920, 588, 328, 52 };
         panel(frame.x, action.y - 4, frame.w, action.h + 12);
         button(action, confirmationLabel(), [this]
             {

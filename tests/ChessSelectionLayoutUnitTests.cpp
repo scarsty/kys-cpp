@@ -1,9 +1,30 @@
-#include "UiFocus.h"
 #include "ChessSelectionLayout.h"
+#include "UiFocus.h"
+#include "UiGeometry.h"
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace KysChess;
+
+TEST_CASE("Rectangle sections leave the body between header and reserved actions", "[ui][layout]")
+{
+    auto values = [](SDL_Rect frame)
+    {
+        return std::array{ frame.x, frame.y, frame.w, frame.h };
+    };
+    auto body = UiGeometry::inset({ 10, 20, 300, 400 }, 12);
+    CHECK(values(body) == std::array{ 22, 32, 276, 376 });
+    const auto footer = UiGeometry::takeBottom(body, 44, 12);
+    const auto header = UiGeometry::takeTop(body, 78, 12);
+    CHECK(values(footer) == std::array{ 22, 364, 276, 44 });
+    CHECK(values(header) == std::array{ 22, 32, 276, 78 });
+    CHECK(values(body) == std::array{ 22, 122, 276, 230 });
+    const auto row = UiGeometry::takeTop(body, 24);
+    CHECK(row.y == 122);
+    CHECK(body.y == 146);
+    CHECK(body.y + body.h == footer.y - 12);
+}
 
 TEST_CASE("ChessSelectionLayout_CatalogueUsesFixedCanvasCapacity", "[chess][ui]")
 {

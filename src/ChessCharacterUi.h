@@ -3,6 +3,7 @@
 #include "ChessCharacterPresentation.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
+#include "UiGeometry.h"
 
 namespace KysChess
 {
@@ -146,10 +147,12 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
     ChessInspectorContent content;
     {
         auto recording = UIRenderer::getInstance()->record(content.drawing);
-        const int x = frame.x + 12, y = frame.y + 12, width = frame.w - 24;
+        auto body = UiGeometry::inset(frame, 12);
+        const auto footer = UiGeometry::takeBottom(body, 44);
+        const auto identity = UiGeometry::takeTop(body, 78, 12);
+        const int x = identity.x, y = identity.y, width = identity.w;
         const int size = 24;
-        const int identityHeight = 78;
-        drawChessCharacterIdentity(character, { x, y, width, identityHeight }, size);
+        drawChessCharacterIdentity(character, identity, size);
         if (character.growthSummary)
         {
             const auto growth = *character.growthSummary;
@@ -166,7 +169,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
         }
         if (!state.expanded)
         {
-            const int statsY = y + identityHeight + 6;
+            const int statsY = identity.y + identity.h + 6;
             drawChessCharacterStats(character, { x, statsY, width, 56 }, 4, 4, size);
             int top = statsY + 60;
             for (int i = 0; i < std::min(2, static_cast<int>(character.abilities.size())); ++i)
@@ -219,9 +222,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     drawChessCharacterEntry(character.synergies[i], area, 18, true);
                 }
             }
-            const int actionHeight = 44;
-            const int actionY = frame.y + frame.h - actionHeight - 12;
-            content.controls.push_back({ .frame = navigationFrame.value_or(SDL_Rect{ x, actionY, width, actionHeight }),
+            content.controls.push_back({ .frame = navigationFrame.value_or(footer),
                 .label = "詳細資料",
                 .icon = Icon::List,
                 .action = true,
@@ -229,17 +230,16 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
         }
         else
         {
-            const int tabY = y + identityHeight + 12, tabHeight = 44;
+            const auto tabs = UiGeometry::takeTop(body, 44, 16);
             constexpr std::array names{ "屬性", "武學", "裝備", "羈絆" };
             for (int i = 0; i < 4; ++i)
             {
-                content.controls.push_back({ .frame = { x + i * width / 4, tabY, width / 4 - 4, tabHeight },
+                content.controls.push_back({ .frame = { x + i * width / 4, tabs.y, width / 4 - 4, tabs.h },
                     .label = names[i],
                     .selected = state.section == i,
                     .section = i });
             }
-            const int bodyY = tabY + tabHeight + 16;
-            const int footerY = frame.y + frame.h - 56;
+            const int bodyY = body.y, footerY = footer.y;
             int pageCount = 1;
             if (state.section == 0)
             {
