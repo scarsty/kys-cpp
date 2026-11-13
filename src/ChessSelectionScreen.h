@@ -72,7 +72,6 @@ struct ChessSelectionItem
     std::string description;
     std::optional<ChessCharacterPresentation> character;
     std::optional<ChessTalentPresentation> talent;
-    std::vector<std::pair<std::string, std::string>> detailTabs;
     std::vector<ChessOverviewColumn> overview;
     std::function<ChessComboBrowseData()> comboSource;
     std::vector<PanelTextSourceRow> effectRows;
@@ -87,7 +86,6 @@ struct ChessSelectionPosition
     int selected{ };
     int page{ };
     float detailScroll{ };
-    int detailTab{ };
 };
 
 // 棋局共用的卡片與檢視器；選取只更新預覽，明確操作才提交結果。
@@ -217,7 +215,6 @@ private:
     std::string query_;
     int selected_{ };
     int page_{ };
-    int detailTab_{ };
     int inspectedRow_ = -1;
     std::optional<ChessCharacterPresentation> inspection_;
     ChessCharacterInspectorState characterInspector_;

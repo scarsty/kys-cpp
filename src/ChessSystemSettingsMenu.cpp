@@ -1,4 +1,5 @@
 #include "ChessSystemSettingsMenu.h"
+#include "UIRenderer.h"
 
 #include "BattleScenePauseControl.h"
 #include "Button.h"
@@ -50,9 +51,8 @@ void drawToggle(const UiRegion& control, const std::string& title, bool enabled)
     const int valueX = frame.x + frame.w - 148;
     const int switchX = frame.x + frame.w - 68;
     const int switchY = frame.y + (frame.h - 28) / 2;
-    auto* engine = Engine::getInstance();
-    engine->fillRoundedRect(enabled ? actionHoverFill : trackBackground, switchX, switchY, 56, 28, 14);
-    engine->fillRoundedRect(enabled ? gold : muted, switchX + (enabled ? 31 : 3), switchY + 3, 22, 22, 11);
+    UIRenderer::getInstance()->fillRoundedRect(enabled ? actionHoverFill : trackBackground, switchX, switchY, 56, 28, 14);
+    UIRenderer::getInstance()->fillRoundedRect(enabled ? gold : muted, switchX + (enabled ? 31 : 3), switchY + 3, 22, 22, 11);
     Font::getInstance()->draw(enabled ? "開" : "關", Type::sectionTitle, valueX + 4, textY(frame), enabled ? positive : negative);
 }
 
@@ -63,10 +63,9 @@ void drawVolume(const UiSlider& control, const std::string& title)
     const int trackX = frame.x + trackInset;
     const int trackY = frame.y + frame.h / 2 - 4;
     const int fillWidth = trackWidth * control.value() / 100;
-    auto* engine = Engine::getInstance();
-    engine->fillRoundedRect(trackBackground, trackX, trackY, trackWidth, 8, 4);
-    engine->fillRoundedRect(gold, trackX, trackY, fillWidth, 8, 4);
-    engine->fillRoundedRect(ink, trackX + fillWidth - 11, trackY - 7, 22, 22, 11);
+    UIRenderer::getInstance()->fillRoundedRect(trackBackground, trackX, trackY, trackWidth, 8, 4);
+    UIRenderer::getInstance()->fillRoundedRect(gold, trackX, trackY, fillWidth, 8, 4);
+    UIRenderer::getInstance()->fillRoundedRect(ink, trackX + fillWidth - 11, trackY - 7, 22, 22, 11);
     Font::getInstance()->draw(std::format("{}%", control.value()), Type::sectionTitle, frame.x + frame.w - 150, textY(frame), muted);
 }
 
@@ -159,9 +158,9 @@ void ChessSystemSettingsMenu::onValueChanged()
 void ChessSystemSettingsMenu::draw()
 {
     using namespace ChessUiStyle;
-    Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+    UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
     modalShell(panelFrame, "系統設定");
-    Engine::getInstance()->fillRoundedRect(line, rowX, footer().leading.y - 24, rowWidth, 2, 1);
+    UIRenderer::getInstance()->fillRoundedRect(line, rowX, footer().leading.y - 24, rowWidth, 2, 1);
     for (const auto& toggle : toggles_)
     {
         drawToggle(*toggle.control, toggle.label, toggle.control->value());

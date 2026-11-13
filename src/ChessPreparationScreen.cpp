@@ -1,6 +1,7 @@
 #include "ChessPreparationScreen.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessGuiSessionAdapter.h"
+#include "UIRenderer.h"
 #include "UiFlow.h"
 
 #include "ChessCharacterUi.h"
@@ -30,12 +31,12 @@ constexpr Color equipmentContext = context;
 // Engine 的 UI 固定為 1280×720；畫布與觸控座標的縮放由共用呈現層處理。
 void fill(PanelFrame frame, Color color, int radius = 0)
 {
-    Engine::getInstance()->fillRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
+    UIRenderer::getInstance()->fillRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
 }
 
 void outline(PanelFrame frame, Color color, int radius)
 {
-    Engine::getInstance()->drawRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
+    UIRenderer::getInstance()->drawRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
 }
 
 bool contains(const PanelFrame& frame, SDL_FPoint point)

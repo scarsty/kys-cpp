@@ -52,7 +52,7 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
 void ChangelogView::draw()
 {
     using namespace KysChess::ChessUiStyle;
-    Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+    UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
     panel(panelFrame.x, panelFrame.y, panelFrame.w, panelFrame.h, modalFill);
     label(data_.title, 24, panelFrame.x + 24, panelFrame.y + 24, gold, panelFrame.w - 48);
     auto* renderer = UIRenderer::getInstance();

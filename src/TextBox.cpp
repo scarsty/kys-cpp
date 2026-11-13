@@ -1,6 +1,7 @@
 #include "TextBox.h"
 #include "Font.h"
 #include "TextureManager.h"
+#include "UIRenderer.h"
 
 void TextBox::setFontSizeImpl(int size)
 {
@@ -50,12 +51,12 @@ void TextBox::draw()
             int radius = 8;
             Color bg = { 0, 0, 0, 180 };
             Color outline = { 180, 170, 140, 200 };
-            Engine::getInstance()->fillRoundedRect(bg, x_, y_, w_, h_, radius);
-            Engine::getInstance()->drawRoundedRect(outline, x_, y_, w_, h_, radius);
+            UIRenderer::getInstance()->fillRoundedRect(bg, x_, y_, w_, h_, radius);
+            UIRenderer::getInstance()->drawRoundedRect(outline, x_, y_, w_, h_, radius);
         }
         else
         {
-            TextureManager::getInstance()->renderTexture(texture_path_, texture_normal_id_, x_, y_, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255 });
+            UIRenderer::getInstance()->drawTexture(texture_path_, texture_normal_id_, x_, y_, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255 });
         }
     }
     //实际上仅用了一个颜色，需要有颜色变化请用button

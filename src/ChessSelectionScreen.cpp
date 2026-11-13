@@ -9,6 +9,7 @@
 #include "GameUtil.h"
 #include "InputBox.h"
 #include "TextureManager.h"
+#include "UIRenderer.h"
 #include "UiFlow.h"
 #include <algorithm>
 #include <cassert>
@@ -52,7 +53,7 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return { category_, query_, selected_, page_, restoredDetailScroll_.value_or(details_->offset().y), detailTab_ };
+    return { category_, query_, selected_, page_, restoredDetailScroll_.value_or(details_->offset().y) };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
@@ -65,7 +66,6 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
     page_ = std::clamp(position.page, 0, pages - 1);
     focusChild(-1);
     restoredDetailScroll_ = position.detailScroll;
-    detailTab_ = position.detailTab;
 }
 
 void ChessSelectionScreen::setSelectedItem(int index)
@@ -100,7 +100,6 @@ void ChessSelectionScreen::select(int index)
     inspectedRow_ = -1;
     inspection_.reset();
     resetDetails();
-    detailTab_ = 0;
     characterInspector_ = {.expanded = expanded_};
     ++revision_;
 }
@@ -118,7 +117,6 @@ void ChessSelectionScreen::expand(bool value)
 {
     expanded_ = value;
     resetDetails();
-    detailTab_ = 0;
     characterInspector_ = {.expanded = value};
     focusChild(-1);
     ++revision_;
@@ -251,7 +249,7 @@ void ChessSelectionScreen::inspector()
         }
         const int actionHeight = 44;
         const int actionY = frame.y + frame.h - actionHeight - 12;
-        const bool hasDetails = detailRenderer_ || !item.detailTabs.empty() || !item.description.empty();
+        const bool hasDetails = detailRenderer_ || !item.description.empty();
         if (!item.effectRows.empty())
         {
             const int fontSize = 18;
@@ -270,28 +268,12 @@ void ChessSelectionScreen::inspector()
         }
         else if (expanded_ && hasDetails)
         {
-            auto tabs = item.detailTabs;
-            if (!tabs.empty())
-            {
-                detailTab_ = std::clamp(detailTab_, 0, static_cast<int>(tabs.size()) - 1);
-                const int tabHeight = 44;
-                for (int i = 0; i < static_cast<int>(tabs.size()); ++i)
-                    button({ x + i * width / static_cast<int>(tabs.size()), bodyY, width / static_cast<int>(tabs.size()) - 4, tabHeight }, tabs[i].first, [this, i](UiFlow ui) -> UiTask<void>
-                        {
-                            detailTab_ = i;
-                            resetDetails();
-                            ++revision_;
-                            return boost::cobalt::noop{ };
-                        },
-                        false, std::nullopt, detailTab_ == i);
-                bodyY += tabHeight + 12;
-            }
             if (detailRenderer_) detailRenderer_(selected_, {x, bodyY, width, actionY - bodyY - 12});
             else
             {
                 const int fontSize = 18, rowHeight = fontSize + 6;
                 const SDL_Rect viewport{ x, bodyY, width - 20, actionY - bodyY - 12 };
-                const auto rows = wrapLines(tabs.empty() ? item.description : tabs[detailTab_].second, viewport.w * 2 / fontSize);
+                const auto rows = wrapLines(item.description, viewport.w * 2 / fontSize);
                 layoutDetails(viewport, static_cast<int>(rows.size()) * rowHeight);
                 auto* renderer = UIRenderer::getInstance();
                 renderer->pushClip(viewport);
@@ -528,7 +510,10 @@ void ChessSelectionScreen::compose()
     int tabX = 32;
     const auto tab = [&](const std::string& caption, const std::string& category) {
         SDL_Rect frame{tabX, 92, std::max(64, Font::getTextDrawSize(caption) * 8 + 28), 44};
-        if (category_ == category) Engine::getInstance()->fillColor(gold, frame.x + 8, frame.y + 40, frame.w - 16, 2);
+        if (category_ == category)
+        {
+            UIRenderer::getInstance()->fillColor(gold, frame.x + 8, frame.y + 40, frame.w - 16, 2);
+        }
         button(frame, caption, [this, category](UiFlow ui) -> UiTask<void>
             {
                 category_ = category;
@@ -648,7 +633,7 @@ void ChessSelectionScreen::drawOverview()
         if (inspection_)
         {
             panel(592, 80, 672, 624);
-            Engine::getInstance()->fillColor(line, 604, 640, 648, 1);
+            UIRenderer::getInstance()->fillColor(line, 604, 640, 648, 1);
             button({ 604, 648, 316, 44 }, "返回羈絆", [this](UiFlow ui) -> UiTask<void>
                 {
                     closeInspection();
@@ -660,13 +645,13 @@ void ChessSelectionScreen::drawOverview()
     }
     else
     {
-        Engine::getInstance()->fillColor(line, 864, 640, 388, 1);
+        UIRenderer::getInstance()->fillColor(line, 864, 640, 388, 1);
         if (!inspection_) label(item.badge, Type::body, 1060, 110, item.accent, 176);
         label(item.subtitle, Type::body, 324, 152, muted, 500);
         drawOverviewBody({324, 190, 920, 502}, Type::body);
         if (inspection_)
         {
-            Engine::getInstance()->fillColor(line, 864, 572, 388, 1);
+            UIRenderer::getInstance()->fillColor(line, 864, 572, 388, 1);
             button({ 864, 584, 188, 44 }, "返回獎勵", [this](UiFlow ui) -> UiTask<void>
                 {
                     closeInspection();
@@ -1049,7 +1034,7 @@ static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std:
         }
         void draw() override
         {
-            Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+            UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
             modalShell(frame_, title_);
             const int size = 24;
             const int y = frame_.y + 84;

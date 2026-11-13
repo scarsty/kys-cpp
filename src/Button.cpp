@@ -1,7 +1,8 @@
 #include "Button.h"
+#include "ChessUiStyle.h"
 #include "Font.h"
 #include "TextureManager.h"
-#include "ChessUiStyle.h"
+#include "UIRenderer.h"
 #include <algorithm>
 
 void Button::draw()
@@ -67,7 +68,7 @@ void Button::draw()
         x += 2;
         y += 2;
     }
-    TextureManager::getInstance()->renderTexture(texture_path_, id, x, y, TextureManager::RenderInfo{ color, 192 });
+    UIRenderer::getInstance()->drawTexture(texture_path_, id, x, y, TextureManager::RenderInfo{ color, 192 });
 
     if (!text_.empty())
     {

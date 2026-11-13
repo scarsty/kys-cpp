@@ -1,7 +1,6 @@
 ﻿#include "TextureManager.h"
 #include "GameUtil.h"
 #include "Widget.h"
-#include "UIRenderer.h"
 #include "filefunc.h"
 #include "strfunc.h"
 
@@ -470,12 +469,6 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
 {
     if (tex == nullptr) { return; }
     auto* engine = Engine::getInstance();
-    if (!UIRenderer::getInstance()->isExecuting()
-        && engine->getRenderTarget() == engine->getMainTexture())
-    {
-        UIRenderer::getInstance()->drawTexture(tex, x, y, info, w, h);
-        return;
-    }
     tex->load();
     if (tex->tex[0] == nullptr) { return; }
 

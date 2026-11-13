@@ -24,15 +24,16 @@ public:
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius,
         BlendMode blend = BLENDMODE_BLEND);
     void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius,
-        double phase, int dotCount, double dotLength, BlendMode blend = BLENDMODE_BLEND);
+        double phase, int dotCount = 2, double dotLength = 0.12, BlendMode blend = BLENDMODE_BLEND);
     void drawTexture(TextureWarpper* texture, int x, int y,
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
-    void drawTexture(Texture* texture, const Rect& rect, Color color);
+    void drawTexture(const std::string& group, int id, int x, int y,
+        const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
+    void drawAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAligned,
+        std::optional<Color> tint);
     void execute();
     void pushClip(SDL_Rect frame);
     void popClip();
-
-    bool isExecuting() const { return executing_; }
 
     class Drawing;
     class Recording;
@@ -40,6 +41,10 @@ public:
     void draw(const Drawing& drawing);
 
 private:
+    UIRenderer() = default;
+    UIRenderer(const UIRenderer&) = delete;
+    UIRenderer& operator=(const UIRenderer&) = delete;
+
     struct TextCommand
     {
         std::string text;
@@ -104,23 +109,25 @@ private:
         int h;
     };
 
-    struct RawTextureCommand
-    {
-        Texture* texture;
-        Rect rect;
-        Color color;
-    };
-
     struct ClipCommand
     {
         std::optional<SDL_Rect> frame;
     };
 
+    struct AssetCommand
+    {
+        std::string group;
+        int id;
+        SDL_Rect frame;
+        bool bottomAligned;
+        std::optional<Color> tint;
+    };
+
     using Command = std::variant<TextCommand, FillCommand, LineCommand, RoundedRectCommand,
-        AnimatedRoundedRectCommand, TextureCommand, RawTextureCommand, ClipCommand>;
+        AnimatedRoundedRectCommand, TextureCommand, ClipCommand, AssetCommand>;
 
     std::vector<Command> commands_;
-    bool executing_ = false;
+    std::vector<Command>* destination_ = &commands_;
 };
 
 class UIRenderer::Drawing
@@ -141,5 +148,5 @@ private:
     friend class UIRenderer;
     Recording(UIRenderer& renderer, Drawing& drawing);
     UIRenderer& renderer_;
-    Drawing& drawing_;
+    std::vector<Command>* previous_{ };
 };

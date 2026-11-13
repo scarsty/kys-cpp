@@ -1,5 +1,6 @@
-﻿#include "UiFlow.h"
-#include "Script.h"
+﻿#include "Script.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 // WASM/Android stub: Script is fully inlined in the header, nothing needed here
 #else
@@ -422,7 +423,7 @@ int Script::registerEventFunctions()
         int y = lua_tonumber(L, 2);
         int width = lua_tonumber(L, 3);
         int height = lua_tonumber(L, 4);
-        Engine::getInstance()->fillColor({ 0, 0, 128 }, x, y, width, height);
+        UIRenderer::getInstance()->fillColor({ 0, 0, 128 }, x, y, width, height);
         return 0;
     };
     lua_register(lua_state_, "drawrect", drawRect);

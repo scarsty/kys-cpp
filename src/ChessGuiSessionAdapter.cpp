@@ -1,4 +1,5 @@
 #include "ChessGuiSessionAdapter.h"
+#include "UIRenderer.h"
 #include "UiFlow.h"
 #include "UiScreen.h"
 
@@ -290,7 +291,7 @@ std::function<void(int, SDL_Rect)> makeBattleMapPreviewPanel(
             {
                 const float scale = 1.0f - static_cast<float>(std::abs(offsetY)) / static_cast<float>(halfH + 1);
                 const int span = std::max(1, static_cast<int>(std::round(halfW * scale)));
-                Engine::getInstance()->fillColor(color, centerX - span, centerY + offsetY, span * 2 + 1, 1);
+                UIRenderer::getInstance()->fillColor(color, centerX - span, centerY + offsetY, span * 2 + 1, 1);
             }
         };
         for (int y = minimumY; y <= maximumY; ++y)
@@ -439,11 +440,10 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
 }
 
 [[nodiscard]] UiTask<int> runSelection(UiFlow& ui,
-                                       const std::string& title,
-                                       const SessionMenuData& data,
-                                       std::function<void(int, SDL_Rect)> detailRenderer = { },
-                                       bool showSearch = false,
-                                       bool exitable = true)
+    const std::string& title,
+    const SessionMenuData& data,
+    std::function<void(int, SDL_Rect)> detailRenderer = { },
+    bool exitable = true)
 {
     if (data.cards.empty())
     {
@@ -452,7 +452,6 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
     ChessSelectionScreen menu(title, data.cards);
     configureSelection(menu, data);
     menu.setExitable(exitable);
-    menu.setSearchEnabled(showSearch || data.cards.size() > 12);
     menu.setDetailRenderer(std::move(detailRenderer));
     const int result = co_await runChessSelection(ui, menu);
     if (data.position)
@@ -542,8 +541,11 @@ public:
         {
             fill = {132, 111, 69, 180};
         }
-        Engine::getInstance()->fillRoundedRect(fill, x_, y_, w_, h_, 7);
-        if (selected_) Engine::getInstance()->fillColor(ChessUiStyle::gold, x_ + 8, y_ + h_ - 2, w_ - 16, 2);
+        UIRenderer::getInstance()->fillRoundedRect(fill, x_, y_, w_, h_, 7);
+        if (selected_)
+        {
+            UIRenderer::getInstance()->fillColor(ChessUiStyle::gold, x_ + 8, y_ + h_ - 2, w_ - 16, 2);
+        }
         const int textWidth = font_size_ * Font::getTextDrawSize(text_) / 2;
         Font::getInstance()->draw(
             text_,
@@ -637,8 +639,7 @@ void drawPvpFormationFrame(
     int originY,
     bool opponentSide)
 {
-    auto* engine = Engine::getInstance();
-    engine->fillRoundedRect(
+    UIRenderer::getInstance()->fillRoundedRect(
         ChessUiStyle::quietFill,
         originX - 8,
         originY - 8,
@@ -669,7 +670,7 @@ void drawPvpFormation(
         const bool occupied = composition.formationSlots[slot] >= 0;
         Color fill = occupied ? occupiedColor : Color{18, 18, 18, 210};
         fill.a = 210;
-        Engine::getInstance()->fillRoundedRect(
+        UIRenderer::getInstance()->fillRoundedRect(
             fill,
             originX + offset.x,
             originY + offset.y,
@@ -1120,10 +1121,9 @@ public:
 
     void draw() override
     {
-        auto* engine = Engine::getInstance();
-        engine->fillRoundedRect(ChessUiStyle::panelFill, 320, 12, 640, 54, 10);
+        UIRenderer::getInstance()->fillRoundedRect(ChessUiStyle::panelFill, 320, 12, 640, 54, 10);
 
-        engine->fillRoundedRect(ChessUiStyle::panelFill, 250, 500, 780, 195, 12);
+        UIRenderer::getInstance()->fillRoundedRect(ChessUiStyle::panelFill, 250, 500, 780, 195, 12);
 
         auto* font = Font::getInstance();
         font->draw(
@@ -1151,10 +1151,10 @@ public:
         const int completedWidth = total == 0
             ? 0
             : static_cast<int>(progressWidth * completed / total);
-        engine->fillRoundedRect({35, 40, 45, 255}, 390, 595, progressWidth, 20, 5);
+        UIRenderer::getInstance()->fillRoundedRect({ 35, 40, 45, 255 }, 390, 595, progressWidth, 20, 5);
         if (completedWidth > 0)
         {
-            engine->fillRoundedRect(
+            UIRenderer::getInstance()->fillRoundedRect(
                 ChessUiStyle::gold,
                 390,
                 595,
@@ -1162,7 +1162,7 @@ public:
                 20,
                 5);
         }
-        engine->drawRoundedRect({150, 165, 170, 255}, 390, 595, progressWidth, 20, 5);
+        UIRenderer::getInstance()->drawRoundedRect({ 150, 165, 170, 255 }, 390, 595, progressWidth, 20, 5);
     }
 
     ChessPvpSaveVerificationResult takeVerificationResult()
@@ -1435,7 +1435,7 @@ UiTask<void> ChessGuiSessionAdapter::showBanManagement(UiFlow& ui)
         }
 
         const int bannedCount = static_cast<int>(observation.bans.size());
-        const int choice = co_await runSelection(ui, "封禁管理", data, { }, false);
+        const int choice = co_await runSelection(ui, "封禁管理", data);
         if (choice < 0)
         {
             co_return;
@@ -1533,7 +1533,7 @@ UiTask<void> ChessGuiSessionAdapter::showEquipmentMenu(UiFlow& ui)
                 .accent = legendary ? Color{255, 140, 255, 255} : ChessUiStyle::ink,
             });
         }
-        const int selected = co_await runSelection(ui, std::format("裝備管理　${}", session_.state().money), data, { }, false);
+        const int selected = co_await runSelection(ui, std::format("裝備管理　${}", session_.state().money), data);
         if (selected < 0)
         {
             co_return;
@@ -1652,7 +1652,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseEquipment(UiFlow& ui, const ChessLega
     for (const auto& piece : observation.roster)
         pieceData.cards.push_back(roleCard(session_, piece.roleId, piece.star, piece.instanceId));
     pieceData.actionLabel = "裝備";
-    const int selected = co_await runSelection(ui, "選擇棋子", pieceData, { }, false);
+    const int selected = co_await runSelection(ui, "選擇棋子", pieceData);
     if (selected < 0)
     {
         co_return;
@@ -1931,7 +1931,7 @@ UiTask<void> ChessGuiSessionAdapter::viewChessPool(UiFlow& ui)
         card.subtitle = owned.contains(roleId) ? "已招募 · 圖鑑預覽" : "圖鑑預覽";
         data.cards.push_back(std::move(card));
     }
-    co_await runSelection(ui, "棋子一覽", data, { }, false);
+    co_await runSelection(ui, "棋子一覽", data);
 }
 
 UiTask<void> ChessGuiSessionAdapter::viewNeigong(UiFlow& ui)
@@ -2217,7 +2217,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
         else if (pending.kind == ChessRewardKind::Synergy) title = "合縱：選擇永久加點羈絆";
         else if (pending.kind == ChessRewardKind::StarUpgrade)
             title = chessStarUpgradeRewardTitle(session_.state(), pending);
-        const int choice = co_await runSelection(ui, title, data, { }, false, false);
+        const int choice = co_await runSelection(ui, title, data, { }, false);
         if (choice < 0)
         {
             continue;
@@ -2295,7 +2295,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseMap(UiFlow& ui, const ChessLegalActio
             .facts = map ? std::vector<std::pair<std::string, std::string>>{{"我方上限", std::to_string(map->teammatePositions.size())},
                 {"敵方上限", std::to_string(map->enemyCapacity)}} : std::vector<std::pair<std::string, std::string>>{}});
     }
-    const int choice = co_await runSelection(ui, "選擇戰場", data, makeBattleMapPreviewPanel(session_, descriptor.candidateIds), false, false);
+    const int choice = co_await runSelection(ui, "選擇戰場", data, makeBattleMapPreviewPanel(session_, descriptor.candidateIds), false);
     if (choice >= 0)
     {
         ChessAction action;

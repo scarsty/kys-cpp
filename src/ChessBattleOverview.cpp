@@ -1,5 +1,6 @@
-#include "UiFlow.h"
 #include "ChessBattleOverview.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
 
 #include "Audio.h"
 #include "ChessBattleOverviewLayout.h"
@@ -81,7 +82,7 @@ public:
 
     void draw() override
     {
-        Engine::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+        UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
         panel(16, 16, 1248, 52);
         label("戰前總覽", 24, 32, 29, gold, 180);
         label(analysis_.identity.chosenMapName, 18, 230, 33, muted, 500);
@@ -99,8 +100,8 @@ public:
             label(std::format("{} · 載入進度 {}%", loads_.complete() ? "資源已就緒" : loads_.currentLabel(),
                     static_cast<int>(loads_.fraction() * 100)),
                 Type::metadata, statusX, 685, ink, statusWidth);
-            Engine::getInstance()->fillColor(activeFill, statusX, 705, statusWidth, 3);
-            Engine::getInstance()->fillColor(context, statusX, 705,
+            UIRenderer::getInstance()->fillColor(activeFill, statusX, 705, statusWidth, 3);
+            UIRenderer::getInstance()->fillColor(context, statusX, 705,
                 static_cast<int>(statusWidth * loads_.fraction()), 3);
         }
         else
@@ -115,7 +116,7 @@ public:
         if (auto* focused = focusedChild(); focused && focused != proceed_ && focused->hasKeyboardFocus())
         {
             const auto frame = focused->bounds();
-            Engine::getInstance()->drawRoundedRect(focusLine, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+            UIRenderer::getInstance()->drawRoundedRect(focusLine, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
         }
     }
 

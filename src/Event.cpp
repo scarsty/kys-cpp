@@ -13,6 +13,7 @@
 #include "Script.h"
 #include "SubScene.h"
 #include "Talk.h"
+#include "UIRenderer.h"
 #include "UIShop.h"
 #include "UiFlow.h"
 #include "UiLoop.h"
@@ -1524,13 +1525,16 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
         Font::getInstance()->draw(char_ptr, 20, e3, e4);
         break;
     }
-    case 34:    //画一个背景框，废弃
+    case 34:    // 繪製背景框
+    {
+        auto recording = UIRenderer::getInstance()->record(eventDrawing_.content);
         e2 = e_GetValue(0, e1, e2);
         e3 = e_GetValue(1, e1, e3);
         e4 = e_GetValue(2, e1, e4);
         e5 = e_GetValue(3, e1, e5);
-        Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, e2, e3, e4, e5);
+        UIRenderer::getInstance()->fillColor({ 0, 0, 0, 128 }, e2, e3, e4, e5);
         break;
+    }
     case 35:    //暂停等待按键
         text_box_->setText("");
         text_box_->setTexture("", 0);
@@ -1587,9 +1591,9 @@ UiTask<void> Event::instruct_50e(UiFlow& ui, int code, int e1, int e2, int e3, i
         switch (e2)
         {
         case 0:
-            TextureManager::getInstance()->renderTexture(submap_id_ < 0 ? "mmap" : "smap", e5, e3, e4);
+            UIRenderer::getInstance()->drawTexture(submap_id_ < 0 ? "mmap" : "smap", e5, e3, e4);
             break;
-        case 1: TextureManager::getInstance()->renderTexture("head", e5, e3, e4); break;
+        case 1: UIRenderer::getInstance()->drawTexture("head", e5, e3, e4); break;
         }
         break;
     }

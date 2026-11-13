@@ -1,8 +1,9 @@
-﻿#include "UiFlow.h"
-#include "Talk.h"
+﻿#include "Talk.h"
 #include "Engine.h"
 #include "Font.h"
 #include "TextureManager.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
 #include <string>
 
 void Talk::draw()
@@ -19,17 +20,17 @@ void Talk::draw()
             if (head_style_ == 0)
             {
                 x_ = 250;    // Adjust x_ for left-aligned head
-                TextureManager::getInstance()->renderTexture("head", head_id_, x_ - 200, y_ + 50);
+                UIRenderer::getInstance()->drawTexture("head", head_id_, x_ - 200, y_ + 50);
                 x_text = x_ + 25;
             }
             else
             {
                 x_ = w - 530 - 250;    // Adjust x_ for right-aligned head
                 x_text = x_ + 25;
-                TextureManager::getInstance()->renderTexture("head", head_id_, x_ + 530 + 50, y_ + 50);
+                UIRenderer::getInstance()->drawTexture("head", head_id_, x_ + 530 + 50, y_ + 50);
             }
         }
-        Engine::getInstance()->fillColor({ 0, 0, 0, 160 }, x_, y_ + 65, 530, 150);
+        UIRenderer::getInstance()->fillColor({ 0, 0, 0, 160 }, x_, y_ + 65, 530, 150);
         int end_line = current_line_ + height_;
         if (end_line > content_lines_.size()) { end_line = content_lines_.size(); }
         for (int i = current_line_; i < end_line; i++)

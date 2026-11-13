@@ -1,5 +1,6 @@
-#include "UiFlow.h"
 #include "ExternalJsonFileTransfer.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
 
 #include "Engine.h"
 #include "Font.h"
@@ -211,15 +212,15 @@ public:
         auto* engine = Engine::getInstance();
         const int width = engine->getUIWidth();
         const int height = engine->getUIHeight();
-        engine->fillRoundedRect(
-            {12, 16, 22, 245},
+        UIRenderer::getInstance()->fillRoundedRect(
+            { 12, 16, 22, 245 },
             width / 2 - 330,
             height / 2 - 85,
             660,
             170,
             12);
-        engine->drawRoundedRect(
-            {150, 160, 165, 240},
+        UIRenderer::getInstance()->drawRoundedRect(
+            { 150, 160, 165, 240 },
             width / 2 - 330,
             height / 2 - 85,
             660,

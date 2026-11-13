@@ -2,6 +2,7 @@
 #include "Console.h"
 #include "GameUtil.h"
 #include "TextureManager.h"
+#include "UIRenderer.h"
 #include "UiFlow.h"
 #include <map>
 #include <queue>
@@ -19,7 +20,7 @@ public:
     {
         if (ui_.ownsInput(scene_))
         {
-            Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
+            UIRenderer::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
         }
     }
 

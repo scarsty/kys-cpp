@@ -1,5 +1,6 @@
 #include "Widget.h"
 #include "Font.h"
+#include "UIRenderer.h"
 #include <format>
 
 void Widget::present()
@@ -15,7 +16,7 @@ void Widget::present()
         e->resetRenderTimes();
     }
     e->renderMainTextureToWindow();
-    Font::getInstance()->executeDrawCalls();
+    UIRenderer::getInstance()->execute();
     e->renderPresent();
     e->setRenderMainTexture();
 

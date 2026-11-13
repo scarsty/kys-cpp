@@ -2,6 +2,7 @@
 #include "Event.h"
 #include "Font.h"
 #include "Save.h"
+#include "UIRenderer.h"
 #include "strfunc.h"
 
 UIShop::UIShop()
@@ -63,7 +64,7 @@ void UIShop::setShopID(int id)
 
 void UIShop::draw()
 {
-    Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
+    UIRenderer::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
     int x = x_, y = y_;
 
     std::string str;

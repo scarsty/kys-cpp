@@ -1,5 +1,6 @@
-#include "UiFlow.h"
 #include "ChessUiCommon.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
 
 #include "Audio.h"
 #include "Engine.h"
@@ -96,7 +97,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
         {
             using namespace ChessUiStyle;
             auto* engine = Engine::getInstance();
-            engine->fillColor({18, 17, 16, 160}, 0, 0, engine->getUIWidth(), engine->getUIHeight());
+            UIRenderer::getInstance()->fillColor({ 18, 17, 16, 160 }, 0, 0, engine->getUIWidth(), engine->getUIHeight());
             const int size = std::min(font_size_, 26);
             const auto rows = wrapLines(text_, 64);
             const int height = static_cast<int>(rows.size()) * (size + 10) + 108;
@@ -109,7 +110,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
                 drawRow(row, size, left + 32, y);
                 y += size + 10;
             }
-            engine->fillColor(line, left + 32, y + 8, 856, 1);
+            UIRenderer::getInstance()->fillColor(line, left + 32, y + 8, 856, 1);
             Font::getInstance()->draw("輕觸或按確認繼續", 18, left + 32, y + 28, muted);
         }
     };

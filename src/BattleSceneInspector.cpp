@@ -1,7 +1,8 @@
-#include "BattleSceneHades.h"
 #include "BattlePieceInspector.h"
+#include "BattleSceneHades.h"
 #include "ChessGameSession.h"
 #include "ChessUiStyle.h"
+#include "UIRenderer.h"
 
 #include <cmath>
 #include <limits>
@@ -12,16 +13,18 @@ namespace Ui = KysChess::ChessUiStyle;
 
 void drawResourceBar(SDL_Rect frame, int value, int maximum, Color color, const char* name)
 {
-    auto* engine = Engine::getInstance();
     Ui::label(name, Ui::Type::metadata, frame.x, frame.y, Ui::muted, 56);
     const auto amount = std::format("{} / {}", value, maximum);
     const int width = Font::getTextDrawSize(amount) * Ui::Type::body / 2;
     Ui::label(amount, Ui::Type::body, frame.x + frame.w - width, frame.y, Ui::ink, width);
     const int barY = frame.y + 24;
-    engine->fillRoundedRect(Ui::quietFill, frame.x, barY, frame.w, 12, 3);
+    UIRenderer::getInstance()->fillRoundedRect(Ui::quietFill, frame.x, barY, frame.w, 12, 3);
     // 無內力上限的棋子仍保留空的內力條與數值。
     const int fill = maximum > 0 ? int(std::int64_t(frame.w) * std::clamp(value, 0, maximum) / maximum) : 0;
-    if (fill > 0) engine->fillRoundedRect(color, frame.x, barY, fill, 12, 3);
+    if (fill > 0)
+    {
+        UIRenderer::getInstance()->fillRoundedRect(color, frame.x, barY, fill, 12, 3);
+    }
 }
 
 const char* effectLifetimeLabel(KysChess::BattleEffectLifetime lifetime)
@@ -101,12 +104,11 @@ void BattleSceneHades::drawPieceInspector()
     }
     const auto& runtime = session->runtime();
     const auto& unit = runtime.units.requireCore(inspected_unit_id_);
-    auto* engine = Engine::getInstance();
     for (const auto& target : piece_hit_targets_)
     {
         if (target.unitId != inspected_unit_id_) continue;
         const auto& r = target.frame;
-        engine->drawRoundedRect(Ui::gold, int(r.x), int(r.y), int(r.w), int(r.h), 6);
+        UIRenderer::getInstance()->drawRoundedRect(Ui::gold, int(r.x), int(r.y), int(r.w), int(r.h), 6);
     }
 
     const auto effects = battlePieceEffectRows(runtime, unit.id);
@@ -140,8 +142,8 @@ void BattleSceneHades::drawPieceInspector()
     const auto summary = BattleInspectorLayout::summary;
     Ui::panel(summary.x, summary.y, summary.w, summary.h);
     // 共用面板與分隔線；資源、屬性與戰報數字各自對齊，避免多種卡片樣式並列。
-    engine->fillColor(Ui::line, 624, 576, 1, 112);
-    engine->fillColor(Ui::line, 936, 576, 1, 112);
+    UIRenderer::getInstance()->fillColor(Ui::line, 624, 576, 1, 112);
+    UIRenderer::getInstance()->fillColor(Ui::line, 936, 576, 1, 112);
     Ui::asset("head", unit.headId, {320, 576, 64, 64});
     Ui::label(unit.name, Ui::Type::sectionTitle, 396, 576, Ui::gold, 216);
     Ui::label(std::format("{} · {}星{}{}", unit.team == 0 ? "我方" : "敵方", unit.star,
@@ -206,7 +208,7 @@ void BattleSceneHades::drawPieceInspector()
         const auto& effect = effects[row];
         const Color color = effect.negative ? Ui::negative : Ui::positive;
         Ui::panel(28, y, 252, card.height, Ui::quietFill);
-        engine->fillColor(color, 28, y + 8, 2, card.height - 16);
+        UIRenderer::getInstance()->fillColor(color, 28, y + 8, 2, card.height - 16);
         Ui::asset("chess-status", int(effect.icon), {36, y + 6, 24, 24}, false, color);
         Ui::label(effect.name, 18, 68, y + 6, Ui::ink, 144);
         const Color lifetimeColor = effect.lifetime == BattleEffectLifetime::Timed ? Ui::context : Ui::muted;

@@ -1,9 +1,10 @@
-#include "UiFlow.h"
-#include "Widget.h"
-#include "Engine.h"
 #include "Audio.h"
+#include "Engine.h"
 #include "GameUtil.h"
 #include "Menu.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
+#include "Widget.h"
 
 UiSession::UiSession() : UiSession(Driver{
                                        .present = []
@@ -16,7 +17,7 @@ UiSession::UiSession() : UiSession(Driver{
                                        },
                                        .drawScrim = []
                                        {
-                                           Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
+                                           UIRenderer::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
                                        },
                                        .modalDismissed = []
                                        {

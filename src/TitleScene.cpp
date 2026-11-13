@@ -1,7 +1,18 @@
-#include "UiFlow.h"
 #include "TitleScene.h"
 #include "Audio.h"
 #include "Button.h"
+#include "ChangelogView.h"
+#include "ChessApplicationSessionHost.h"
+#include "ChessBalance.h"
+#include "ChessGameContent.h"
+#include "ChessModHook.h"
+#include "ChessScreenLayout.h"
+#include "ChessSelectionFlow.h"
+#include "ChessTalentUi.h"
+#include "ChessUiCommon.h"
+#include "ChessUiStyle.h"
+#include "DrawableOnCall.h"
+#include "ExternalJsonFileTransfer.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "INIReader.h"
@@ -12,23 +23,13 @@
 #include "Save.h"
 #include "ScenePreloader.h"
 #include "SubScene.h"
+#include "TextureManager.h"
+#include "UIRenderer.h"
 #include "UISave.h"
-#include "DrawableOnCall.h"
-#include "ExternalJsonFileTransfer.h"
-#include "ChessUiCommon.h"
-#include "ChessUiStyle.h"
-#include "ChessTalentUi.h"
-#include "ChessSelectionFlow.h"
-#include "ChessScreenLayout.h"
+#include "UiFlow.h"
 #include "Video.h"
 #include "Weather.h"
-#include "ChessBalance.h"
-#include "ChessApplicationSessionHost.h"
-#include "ChessGameContent.h"
-#include "ChessModHook.h"
-#include "TextureManager.h"
 #include "filefunc.h"
-#include "ChangelogView.h"
 #include "strfunc.h"
 
 #include <algorithm>
@@ -51,7 +52,6 @@ namespace
 void drawTitleEmblem(float centerX)
 {
     using namespace KysChess::ChessUiStyle;
-    auto* engine = Engine::getInstance();
     constexpr float centerY = 232.0f;
     constexpr float tau = 2.0f * std::numbers::pi_v<float>;
     constexpr double cycleMs = 18000.0;
@@ -62,11 +62,11 @@ void drawTitleEmblem(float centerX)
         const float length = std::hypot(b.x - a.x, b.y - a.y);
         const float nx = -(b.y - a.y) / length * (width - 1.0f) * 0.5f;
         const float ny = (b.x - a.x) / length * (width - 1.0f) * 0.5f;
-        engine->drawLine(color, {centerX + a.x + nx, centerY + a.y + ny},
-            {centerX + b.x + nx, centerY + b.y + ny});
+        UIRenderer::getInstance()->drawLine(color, { centerX + a.x + nx, centerY + a.y + ny },
+            { centerX + b.x + nx, centerY + b.y + ny });
         if (width > 1.0f)
-            engine->drawLine(color, {centerX + a.x - nx, centerY + a.y - ny},
-                {centerX + b.x - nx, centerY + b.y - ny});
+            UIRenderer::getInstance()->drawLine(color, { centerX + a.x - nx, centerY + a.y - ny },
+                { centerX + b.x - nx, centerY + b.y - ny });
     };
     const auto path = [&](std::initializer_list<FPoint> points, Color color, float width = 2.0f) {
         for (auto point = points.begin() + 1; point != points.end(); ++point)
@@ -236,7 +236,7 @@ template <class View> [[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, View& n
     DrawableOnCall background(
         []()
         {
-            Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
+            UIRenderer::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
         });
     auto backdrop = ui.openWithoutInput(background);
     int result{ };
@@ -362,7 +362,7 @@ void TitleScene::drawBackground()
     auto engine = Engine::getInstance();
     int w = engine->getUIWidth();
     int h = engine->getUIHeight();
-    engine->fillColor({18, 17, 16, 255}, 0, 0, w, h);
+    UIRenderer::getInstance()->fillColor({ 18, 17, 16, 255 }, 0, 0, w, h);
     if (hide_title_art_for_external_save_)
     {
         return;
@@ -375,7 +375,7 @@ void TitleScene::drawBackground()
     int titleX = (w - titleW) / 2;
     int titleY = 386;
     Font::getInstance()->draw("金群自走棋", titleSize, titleX, titleY, KysChess::ChessUiStyle::gold, 255);
-    engine->fillColor(KysChess::ChessUiStyle::line, 120, 504, w - 240, 1);
+    UIRenderer::getInstance()->fillColor(KysChess::ChessUiStyle::line, 120, 504, w - 240, 1);
 
     const std::string qqGroupText = "QQ群910723737";
     const int qqGroupSize = fitTextSizeToWidth(qqGroupText, w - 20, 18);

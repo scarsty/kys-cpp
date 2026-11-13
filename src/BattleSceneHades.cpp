@@ -1,25 +1,17 @@
-#include "UiFlow.h"
 #include "BattleSceneHades.h"
-#include "BattleLogView.h"
 #include "Audio.h"
-#include "Button.h"
 #include "BattleLogPresenter.h"
-#include "BattleSetupFactory.h"
+#include "BattleLogView.h"
 #include "BattleScenePauseControl.h"
 #include "BattleScenePresentationConstants.h"
-#include "PaperCameraControlMath.h"
-#include "battle/BattleAttackSystem.h"
-#include "battle/BattleCombatIntent.h"
-#include "battle/BattleInitialization.h"
-#include "battle/BattleOperation.h"
-#include "battle/BattlePresentationVisuals.h"
-#include "battle/BattleStatusSystem.h"
+#include "BattleSetupFactory.h"
+#include "Button.h"
 #include "ChessGameSession.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessPvp.h"
+#include "ChessSelectionFlow.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "ChessSelectionFlow.h"
 #include "Engine.h"
 #include "Event.h"
 #include "Find.h"
@@ -27,9 +19,18 @@
 #include "GameUtil.h"
 #include "MainScene.h"
 #include "Menu.h"
+#include "PaperCameraControlMath.h"
 #include "SystemSettings.h"
 #include "TextureManager.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
 #include "Weather.h"
+#include "battle/BattleAttackSystem.h"
+#include "battle/BattleCombatIntent.h"
+#include "battle/BattleInitialization.h"
+#include "battle/BattleOperation.h"
+#include "battle/BattlePresentationVisuals.h"
+#include "battle/BattleStatusSystem.h"
 #include "filefunc.h"
 #include "strfunc.h"
 
@@ -2595,13 +2596,12 @@ void BattleSceneHades::drawBattleControls()
     const std::string paperViewText(battlePaperViewDisplayText(active_paper_battle_view_));
     const std::string cameraModeText(battleCameraModeDisplayText(camera_auto_center_));
 
-    auto* engine = Engine::getInstance();
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
     using namespace KysChess::ChessUiStyle;
     const auto drawControl = [&](BattleControlId id, const std::string& caption, Icon symbol, bool enabled = true) {
         const auto rect = *layout.rect(id);
         const bool hovered = enabled && layout.hitTest(pointer) == id;
-        engine->fillRoundedRect(hovered ? activeFill : panelFill, rect.x, rect.y, rect.w, rect.h, 6);
+        UIRenderer::getInstance()->fillRoundedRect(hovered ? activeFill : panelFill, rect.x, rect.y, rect.w, rect.h, 6);
         const auto color = enabled ? gold : muted;
         asset("chess-preparation", iconId(symbol), {rect.x + 18, rect.y + 7, 28, 28}, false, color);
         const int textWidth = Font::getTextDrawSize(caption) * 16 / 2;
@@ -2973,9 +2973,9 @@ void BattleSceneHades::renderExtraRoleInfo(
 {
     if (unit.feignedDeathFrames > 0)
     {
-        Font::getInstance()->draw(std::format("假死 · {}幀", unit.feignedDeathFrames), 16,
+        Font::getInstance()->renderText(std::format("假死 · {}幀", unit.feignedDeathFrames), 16,
             static_cast<int>(std::round(x - 42)), static_cast<int>(std::round(statusBarY)),
-            {225, 240, 255, 255}, 255);
+            { 225, 240, 255, 255 }, 255);
         return;
     }
     if (!unit.alive)

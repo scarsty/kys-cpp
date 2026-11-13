@@ -1,5 +1,6 @@
 #include "BattleStatsView.h"
 #include "BattleLogView.h"
+#include "UIRenderer.h"
 #include "UiFlow.h"
 #include "UiFocus.h"
 
@@ -108,7 +109,6 @@ SDL_Rect BattleStatsView::actionRect(int action) const
 
 void BattleStatsView::drawTeam(int side, SDL_Rect frame)
 {
-    auto *engine = Engine::getInstance();
     auto *font = Font::getInstance();
     const auto &team = teams_[side];
     const int x = frame.x + 10, width = frame.w - 20;
@@ -131,8 +131,8 @@ void BattleStatsView::drawTeam(int side, SDL_Rect frame)
     {
         const auto &unit = entry.unit;
         if (row++ % 2 == 0)
-            engine->fillColor(quietFill, x, y, width, rowHeight - 1);
-        engine->fillColor(line, x, y + rowHeight - 1, width, 1);
+            UIRenderer::getInstance()->fillColor(quietFill, x, y, width, rowHeight - 1);
+        UIRenderer::getInstance()->fillColor(line, x, y + rowHeight - 1, width, 1);
         const int textY = y + (rowHeight - 16) / 2;
         const int smallTextY = y + (rowHeight - 14) / 2;
         asset("head", unit.identity.headId, {x, y + (rowHeight - 18) / 2, 18, 18}, false,
@@ -245,7 +245,7 @@ void BattleStatsView::draw()
     auto *engine = Engine::getInstance();
     auto *font = Font::getInstance();
     const int width = engine->getUIWidth(), height = engine->getUIHeight();
-    engine->fillColor(canvasScrim, 0, 0, width, height);
+    UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, width, height);
     panel(16, 8, width - 32, 32);
     const bool timeout = summary_.outcome == Battle::BattleOutcome::Timeout;
     const auto title = timeout ? "戰鬥超時 · 我方判負" : summary_.battleResult == 0 ? "戰鬥勝利" : "戰鬥失敗";

@@ -1,18 +1,18 @@
 #include "UIRenderer.h"
+#include "ChessUiStyle.h"
 #include "Font.h"
 #include <algorithm>
-#include <type_traits>
 #include <cassert>
+#include <type_traits>
+#include <utility>
 
-UIRenderer::Recording::Recording(UIRenderer& renderer, Drawing& drawing) : renderer_(renderer), drawing_(drawing)
+UIRenderer::Recording::Recording(UIRenderer& renderer, Drawing& drawing) : renderer_(renderer), previous_(std::exchange(renderer.destination_, &drawing.commands_))
 {
-    assert(!renderer_.executing_);
-    renderer_.commands_.swap(drawing_.commands_);
 }
 
 UIRenderer::Recording::~Recording()
 {
-    renderer_.commands_.swap(drawing_.commands_);
+    renderer_.destination_ = previous_;
 }
 
 UIRenderer::Recording UIRenderer::record(Drawing& drawing)
@@ -22,11 +22,142 @@ UIRenderer::Recording UIRenderer::record(Drawing& drawing)
 
 void UIRenderer::draw(const Drawing& drawing)
 {
-    commands_.insert(commands_.end(), drawing.commands_.begin(), drawing.commands_.end());
+    assert(destination_ != &drawing.commands_);
+    destination_->insert(destination_->end(), drawing.commands_.begin(), drawing.commands_.end());
 }
 
 namespace
 {
+using namespace KysChess::ChessUiStyle;
+
+void drawUtilityIcon(Icon symbol, SDL_Rect frame, Color color)
+{
+    auto* engine = Engine::getInstance();
+    const int unit = std::min(frame.w, frame.h);
+    const int x = frame.x + (frame.w - unit) / 2, y = frame.y + (frame.h - unit) / 2;
+    const auto box = [&](int left, int top, int width, int height)
+    {
+        engine->fillColor(color, x + left * unit / 24, y + top * unit / 24,
+            std::max(1, width * unit / 24), std::max(1, height * unit / 24));
+    };
+    const auto line = [&](int x1, int y1, int x2, int y2)
+    {
+        for (int offset = 0; offset < std::max(1, unit / 16); ++offset)
+        {
+            engine->drawLine(color, { float(x + x1 * unit / 24), float(y + y1 * unit / 24 + offset) },
+                { float(x + x2 * unit / 24), float(y + y2 * unit / 24 + offset) });
+        }
+    };
+    switch (symbol)
+    {
+    case Icon::Dice:
+        line(3, 3, 21, 3);
+        line(21, 3, 21, 21);
+        line(21, 21, 3, 21);
+        line(3, 21, 3, 3);
+        box(6, 6, 3, 3);
+        box(15, 6, 3, 3);
+        box(10, 10, 4, 4);
+        box(6, 15, 3, 3);
+        box(15, 15, 3, 3);
+        break;
+    default: assert(false); break;
+    }
+}
+
+void renderAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAligned,
+    std::optional<Color> tintOverride, float scale)
+{
+    if (id < 0)
+    {
+        return;
+    }
+    const Color tint = tintOverride.value_or(group == "chess-preparation" || group == "chess-synergies" ? gold : Color{ 255, 255, 255, 255 });
+    if (group == "chess-preparation" && id == iconId(Icon::Dice))
+    {
+        drawUtilityIcon(static_cast<Icon>(id), frame, tint);
+        return;
+    }
+    if (group == "chess-preparation" && id == iconId(Icon::Home))
+    {
+        const int unit = std::min(frame.w, frame.h);
+        const int x = frame.x + (frame.w - unit) / 2, y = frame.y + (frame.h - unit) / 2;
+        auto* engine = Engine::getInstance();
+        for (int row = 0; row < unit / 3; ++row)
+        {
+            engine->fillColor(tint, x + unit / 2 - row, y + unit / 8 + row, row * 2 + 1, 1);
+        }
+        engine->fillColor(tint, x + unit / 4, y + unit * 5 / 12, unit / 2, unit * 5 / 12);
+        engine->fillColor(darkLabel, x + unit * 5 / 12, y + unit * 7 / 12, std::max(2, unit / 6), unit / 4);
+        return;
+    }
+    if (group == "chess-preparation" && id == iconId(Icon::Formation))
+    {
+        // 編隊以三枚棋子的剪影表示，與其餘工具圖示共用留白，不內嵌按鈕外框。
+        const int unit = std::min(frame.w, frame.h);
+        const int left = frame.x + (frame.w - unit) / 2, top = frame.y + (frame.h - unit) / 2;
+        for (int i = 0; i < 3; ++i)
+        {
+            const int x = left + unit * (20 + i * 30) / 100;
+            const int y = top + unit * (48 - i * 16) / 100;
+            const int head = std::max(3, unit * 14 / 100);
+            Engine::getInstance()->fillRoundedRect(tint, x - head / 2, y, head, head, head / 2);
+            Engine::getInstance()->fillRoundedRect(tint, x - head / 2, y + head,
+                head, unit * 22 / 100, std::max(1, head / 4));
+            Engine::getInstance()->fillRoundedRect(tint, x - unit * 11 / 100, y + unit * 34 / 100,
+                unit * 22 / 100, std::max(2, unit * 6 / 100), 1);
+        }
+        return;
+    }
+    auto* textures = TextureManager::getInstance();
+    const auto availability = textures->prepareTexture(group, id);
+    if (availability != TextureManager::Availability::Ready)
+    {
+        const int size = std::min({ frame.w, frame.h, int(28 * scale) });
+        const SDL_Rect indicator{ frame.x + (frame.w - size) / 2, frame.y + (frame.h - size) / 2, size, size };
+        Engine::getInstance()->fillRoundedRect(quietFill, frame.x, frame.y, frame.w, frame.h, int(Spacing::panelCorner * scale));
+        if (availability == TextureManager::Availability::Loading)
+        {
+            Engine::getInstance()->drawAnimatedRoundedRect(context, indicator.x, indicator.y,
+                indicator.w, indicator.h, int(Spacing::controlCorner * scale),
+                std::fmod(Engine::getTicks() * 0.001, 1.0));
+            const int dot = std::max(1, size / 8);
+            for (int i = 0; i < 3; ++i)
+            {
+                auto color = context;
+                if (static_cast<int>(Engine::getTicks() / 250) % 3 != i)
+                {
+                    color.a = 100;
+                }
+                Engine::getInstance()->fillColor(color,
+                    indicator.x + size / 2 + (i - 1) * dot * 2 - dot / 2,
+                    indicator.y + (size - dot) / 2, dot, dot);
+            }
+        }
+        else
+        {
+            Font::getInstance()->renderText("!", int(Type::metadata * scale), indicator.x + size / 3, indicator.y, negative, 255);
+        }
+        return;
+    }
+    auto* texture = textures->getTexture(group, id);
+    if (!texture)
+    {
+        return;
+    }
+    texture->load();
+    if (texture->w <= 0 || texture->h <= 0)
+    {
+        return;
+    }
+    const double fit = std::min(double(frame.w) / texture->w, double(frame.h) / texture->h);
+    const int width = static_cast<int>(texture->w * fit);
+    const int height = static_cast<int>(texture->h * fit);
+    TextureManager::getInstance()->renderTexture(texture,
+        frame.x + (frame.w - width) / 2 + texture->dx,
+        frame.y + (frame.h - height) / (bottomAligned ? 1 : 2) + texture->dy, { tint, tint.a }, width, height);
+}
+
 int scalePosition(int origin, int value, float scale)
 {
     return origin + int(value * scale);
@@ -45,33 +176,33 @@ int scaleRadius(int radius, float sx, float sy)
 
 void UIRenderer::drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)
 {
-    commands_.emplace_back(TextCommand{ text, size, x, y, color, alpha });
+    destination_->emplace_back(TextCommand{ text, size, x, y, color, alpha });
 }
 
 void UIRenderer::fillColor(Color color, int x, int y, int w, int h, BlendMode blend)
 {
-    commands_.emplace_back(FillCommand{ color, x, y, w, h, blend });
+    destination_->emplace_back(FillCommand{ color, x, y, w, h, blend });
 }
 
 void UIRenderer::drawLine(Color color, FPoint start, FPoint end, BlendMode blend)
 {
-    commands_.emplace_back(LineCommand{color, start, end, blend});
+    destination_->emplace_back(LineCommand{ color, start, end, blend });
 }
 
 void UIRenderer::fillRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend)
 {
-    commands_.emplace_back(RoundedRectCommand{ color, x, y, w, h, radius, blend, true });
+    destination_->emplace_back(RoundedRectCommand{ color, x, y, w, h, radius, blend, true });
 }
 
 void UIRenderer::drawRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend)
 {
-    commands_.emplace_back(RoundedRectCommand{ color, x, y, w, h, radius, blend, false });
+    destination_->emplace_back(RoundedRectCommand{ color, x, y, w, h, radius, blend, false });
 }
 
 void UIRenderer::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius,
     double phase, int dotCount, double dotLength, BlendMode blend)
 {
-    commands_.emplace_back(AnimatedRoundedRectCommand{
+    destination_->emplace_back(AnimatedRoundedRectCommand{
         color, x, y, w, h, radius, phase, dotCount, dotLength, blend });
 }
 
@@ -82,30 +213,33 @@ void UIRenderer::drawTexture(TextureWarpper* texture, int x, int y,
     {
         return;
     }
-    commands_.emplace_back(TextureCommand{ texture, x, y, info, w, h });
+    destination_->emplace_back(TextureCommand{ texture, x, y, info, w, h });
 }
 
-void UIRenderer::drawTexture(Texture* texture, const Rect& rect, Color color)
+void UIRenderer::drawTexture(const std::string& group, int id, int x, int y,
+    const TextureManager::RenderInfo& info, int w, int h)
 {
-    if (texture == nullptr)
-    {
-        return;
-    }
-    commands_.emplace_back(RawTextureCommand{ texture, rect, color });
+    drawTexture(TextureManager::getInstance()->getTexture(group, id), x, y, info, w, h);
+}
+
+void UIRenderer::drawAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAligned,
+    std::optional<Color> tint)
+{
+    destination_->emplace_back(AssetCommand{ group, id, frame, bottomAligned, tint });
 }
 
 void UIRenderer::pushClip(SDL_Rect frame)
 {
-    commands_.emplace_back(ClipCommand{ frame });
+    destination_->emplace_back(ClipCommand{ frame });
 }
 void UIRenderer::popClip()
 {
-    commands_.emplace_back(ClipCommand{ });
+    destination_->emplace_back(ClipCommand{ });
 }
 
 void UIRenderer::execute()
 {
-    executing_ = true;
+    assert(destination_ == &commands_);
     auto* engine = Engine::getInstance();
     int presentX = 0, presentY = 0, presentW = 0, presentH = 0;
     engine->getPresentRect(presentX, presentY, presentW, presentH);
@@ -115,7 +249,6 @@ void UIRenderer::execute()
     if (presentW <= 0 || presentH <= 0 || uiW <= 0 || uiH <= 0)
     {
         commands_.clear();
-        executing_ = false;
         return;
     }
 
@@ -144,6 +277,13 @@ void UIRenderer::execute()
                 engine->fillColor(draw.color,
                     scalePosition(presentX, draw.x, sx), scalePosition(presentY, draw.y, sy),
                     w, h, draw.blend);
+            }
+            else if constexpr (std::is_same_v<T, AssetCommand>)
+            {
+                renderAsset(draw.group, draw.id,
+                    { scalePosition(presentX, draw.frame.x, sx), scalePosition(presentY, draw.frame.y, sy),
+                        scaleSize(draw.frame.w, sx), scaleSize(draw.frame.h, sy) },
+                    draw.bottomAligned, draw.tint, sx);
             }
             else if constexpr (std::is_same_v<T, LineCommand>)
             {
@@ -186,17 +326,6 @@ void UIRenderer::execute()
                 const int y = presentY + int((draw.y - draw.texture->dy) * sy) + draw.texture->dy;
                 TextureManager::getInstance()->renderTexture(draw.texture, x, y, info, w, h);
             }
-            else if constexpr (std::is_same_v<T, RawTextureCommand>)
-            {
-                Rect rect = {
-                    scalePosition(presentX, draw.rect.x, sx),
-                    scalePosition(presentY, draw.rect.y, sy),
-                    scaleSize(draw.rect.w, sx),
-                    scaleSize(draw.rect.h, sy)
-                };
-                engine->setColor(draw.texture, draw.color);
-                engine->renderTexture(draw.texture, nullptr, &rect);
-            }
             else
             {
                 if (draw.frame)
@@ -229,5 +358,4 @@ void UIRenderer::execute()
 
     assert(clips.empty());
     commands_.clear();
-    executing_ = false;
 }

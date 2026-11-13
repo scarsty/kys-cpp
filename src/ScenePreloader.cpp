@@ -1,5 +1,6 @@
-#include "UiFlow.h"
 #include "ScenePreloader.h"
+#include "UIRenderer.h"
+#include "UiFlow.h"
 
 #include "BattleMap.h"
 #include "ChessUiStyle.h"
@@ -77,7 +78,7 @@ void PreloadPrompt::draw()
     using namespace KysChess::ChessUiStyle;
     auto* engine = Engine::getInstance();
     engine->renderTexture(engine->getTexture(background_), 0, 0, engine->getUIWidth(), engine->getUIHeight());
-    engine->fillColor(canvasScrim, 0, 0, engine->getUIWidth(), engine->getUIHeight());
+    UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, engine->getUIWidth(), engine->getUIHeight());
     panel(360, 264, 560, 192);
     // 提示本身只用文字與幾何圖形，不依賴尚未下載的圖示。
     label(message_, Type::pageTitle, 384, 288, context, 512);
@@ -85,8 +86,8 @@ void PreloadPrompt::draw()
     {
         label(loads_->complete() ? "資源已就緒" : loads_->currentLabel(), Type::body, 384, 330, ink, 440);
         label(std::format("{}%", static_cast<int>(loads_->fraction() * 100)), Type::metadata, 844, 332, context, 60);
-        engine->fillColor(activeFill, 384, 366, 512, 4);
-        engine->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
+        UIRenderer::getInstance()->fillColor(activeFill, 384, 366, 512, 4);
+        UIRenderer::getInstance()->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
     }
     else
     {

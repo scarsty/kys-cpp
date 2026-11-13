@@ -3,6 +3,7 @@
 #include "GameUtil.h"
 #include "Save.h"
 #include "TextureManager.h"
+#include "UIRenderer.h"
 
 Head::Head(Role* r)
 {
@@ -49,7 +50,7 @@ void Head::draw()
     }
     if (style_ == 0)
     {
-        TextureManager::getInstance()->renderTexture("title", 102, x_, y_, TextureManager::RenderInfo{ color });
+        UIRenderer::getInstance()->drawTexture("title", 102, x_, y_, TextureManager::RenderInfo{ color });
     }
     if (role_->HP <= 0)
     {
@@ -71,7 +72,7 @@ void Head::draw()
             alpha_text = 128;
             alpha_ribbon = 96;
         }
-        TextureManager::getInstance()->renderTexture("head", role_->HeadID, x_ + 10, y_, TextureManager::RenderInfo{ color, 255, 0.5, 0.5 });
+        UIRenderer::getInstance()->drawTexture("head", role_->HeadID, x_ + 10, y_, TextureManager::RenderInfo{ color, 255, 0.5, 0.5 });
         TextBox::draw();
         font->draw(role_->Name, 16, x_ + 117, y_ + 9, white, alpha_text);
         Rect r1 = { 0, 0, 0, 0 };
@@ -87,7 +88,7 @@ void Head::draw()
         }
         c = { 196, 25, 16, 255 };
 
-        Engine::getInstance()->renderSquareTexture(&r1, c, alpha_ribbon);
+        UIRenderer::getInstance()->fillColor({ c.r, c.g, c.b, alpha_ribbon }, r1.x, r1.y, r1.w, r1.h);
         font->draw(std::format("{:3}/{:3}", role_->HP, role_->MaxHP), 16, x_ + 138, y_ + 28, { 250, 200, 50, 255 }, alpha_text);
         if (role_->MaxMP > 0)
         {
@@ -109,7 +110,7 @@ void Head::draw()
             c = { 224, 180, 32, 255 };
             c_text = { 250, 200, 50, 255 };
         }
-        Engine::getInstance()->renderSquareTexture(&r1, c, alpha_ribbon);
+        UIRenderer::getInstance()->fillColor({ c.r, c.g, c.b, alpha_ribbon }, r1.x, r1.y, r1.w, r1.h);
         font->draw(std::format("{:3}/{:3}", role_->MP, GameUtil::MAX_MP), 16, x_ + 138, y_ + 44, c_text, alpha_text);
     }
     else if (style_ == 1)
@@ -118,7 +119,7 @@ void Head::draw()
         //TextureManager::getInstance()->renderTexture("head", role_->HeadID, x_ - 10, y_ - 10, { 255, 255, 255, 255 }, 255, 0.15, 0.15);
         Rect r1 = { x_ + 0, y_ + 0, width_, 11 }, r2;
         Color c, c_text;
-        Engine::getInstance()->fillColor({ 0, 0, 0, 168 }, r1.x, r1.y, r1.w, r1.h);
+        UIRenderer::getInstance()->fillColor({ 0, 0, 0, 168 }, r1.x, r1.y, r1.w, r1.h);
         int w = (width_ - 2) * role_->HP / role_->MaxHP;
         if (role_->MaxHP > 0)
         {
@@ -126,9 +127,9 @@ void Head::draw()
             r1 = { x_ + 1, y_ + 1, w, 9 };
         }
         c = { 0xff, 0xb7, 0x4d, 255 };
-        Engine::getInstance()->renderSquareTexture(&r2, c, 144);
+        UIRenderer::getInstance()->fillColor({ c.r, c.g, c.b, 144 }, r2.x, r2.y, r2.w, r2.h);
         c = { 196, 25, 16, 255 };
-        Engine::getInstance()->renderSquareTexture(&r1, c, 192);
+        UIRenderer::getInstance()->fillColor({ c.r, c.g, c.b, 192 }, r1.x, r1.y, r1.w, r1.h);
         font->draw(role_->Name, 20, x_ - 10 - font->getTextDrawSize(role_->Name) * 10, y_ - 4, white);
         font->draw(std::format("{}/{}", role_->HP, role_->MaxHP), 16, x_ + width_ + 10, y_ - 2, white);
     }
@@ -139,7 +140,7 @@ void Head::draw()
         width_ = 350.0 / 999 * role_->MaxHP;
         Rect r1 = { x_ + 0, y_ + 25, width_, 11 }, r2;
         Color c, c_text;
-        Engine::getInstance()->fillColor({ 0, 0, 0, 168 }, r1.x, r1.y, r1.w, r1.h);
+        UIRenderer::getInstance()->fillColor({ 0, 0, 0, 168 }, r1.x, r1.y, r1.w, r1.h);
         int w = (width_ - 2) * role_->HP / role_->MaxHP;
         if (role_->MaxHP > 0)
         {
@@ -147,9 +148,9 @@ void Head::draw()
             r1 = { x_ + 1, y_ + 26, w, 9 };
         }
         c = { 0xff, 0xb7, 0x4d, 255 };
-        Engine::getInstance()->renderSquareTexture(&r2, c, 144);
+        UIRenderer::getInstance()->fillColor({ c.r, c.g, c.b, 144 }, r2.x, r2.y, r2.w, r2.h);
         c = { 196, 25, 16, 255 };
-        Engine::getInstance()->renderSquareTexture(&r1, c, 192);
+        UIRenderer::getInstance()->fillColor({ c.r, c.g, c.b, 192 }, r1.x, r1.y, r1.w, r1.h);
         font->draw(role_->Name, 20, x_ + 10, y_, white);
         auto m = Save::getInstance()->getMagic(role_->EquipMagic[0]);
         if (m)
@@ -162,11 +163,11 @@ void Head::draw()
         int h_tex = TextureManager::getInstance()->getTexture("title", 203)->h;
         double zoomb_x = 1.0 * 450 / w_tex;
         double zoomb_y = 3.0 * 450 / w_tex;
-        TextureManager::getInstance()->renderTexture("title", 203, Engine::getInstance()->getUIWidth() / 2 - 450 / 2 + 20, y_ - 10,
+        UIRenderer::getInstance()->drawTexture("title", 203, Engine::getInstance()->getUIWidth() / 2 - 450 / 2 + 20, y_ - 10,
             TextureManager::RenderInfo{ { 255, 128, 128, 255 }, 255, zoomb_x, zoomb_y });
         double zoom_x = 1.0 * length / w_tex;
         double zoom_y = 3.0 * length / w_tex;
-        TextureManager::getInstance()->renderTexture("title", 203, Engine::getInstance()->getUIWidth() / 2 - length / 2 + 20, y_ - 10 - h_tex * (zoom_y / 2 - zoomb_y / 2),
+        UIRenderer::getInstance()->drawTexture("title", 203, Engine::getInstance()->getUIWidth() / 2 - length / 2 + 20, y_ - 10 - h_tex * (zoom_y / 2 - zoomb_y / 2),
             TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, zoom_x, zoom_y });
         if (role_->Team == 0 && role_->Auto)
         {

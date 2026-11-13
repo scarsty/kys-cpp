@@ -42,12 +42,6 @@ int Font::draw(const std::string& text, int size, int x, int y, Color color, uin
         return 0;
     }
 
-    auto* engine = Engine::getInstance();
-    if (engine->getRenderTarget() != engine->getMainTexture())
-    {
-        return renderText(text, size, x, y, color, alpha);
-    }
-
     UIRenderer::getInstance()->drawText(text, size, x, y, color, alpha);
 
     int lines = 1;
@@ -160,13 +154,6 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
     return line;
 }
 
-// 將依照繪製順序收集的 UI 指令執行到視窗畫面，維持遮蓋順序與清晰度。
-// 應在 renderMainTextureToWindow() 之後、renderPresent() 之前呼叫。
-void Font::executeDrawCalls()
-{
-    UIRenderer::getInstance()->execute();
-}
-
 void Font::drawWithBox(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, uint8_t alpha_box)
 {
     auto r = getBoxSize(getTextDrawSize(text), size, x, y);
@@ -176,12 +163,12 @@ void Font::drawWithBox(const std::string& text, int size, int x, int y, Color co
         int radius = 6;
         Color bg = { 0, 0, 0, (uint8_t)(alpha_box * 128 / 255) };
         Color outline = { 180, 170, 140, (uint8_t)(alpha_box * 200 / 255) };
-        Engine::getInstance()->fillRoundedRect(bg, r.x, r.y, r.w, r.h, radius);
-        Engine::getInstance()->drawRoundedRect(outline, r.x, r.y, r.w, r.h, radius);
+        UIRenderer::getInstance()->fillRoundedRect(bg, r.x, r.y, r.w, r.h, radius);
+        UIRenderer::getInstance()->drawRoundedRect(outline, r.x, r.y, r.w, r.h, radius);
     }
     else
     {
-        TextureManager::getInstance()->renderTexture("title", 126, r.x, r.y, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, alpha_box }, r.w, r.h);
+        UIRenderer::getInstance()->drawTexture("title", 126, r.x, r.y, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, alpha_box }, r.w, r.h);
     }
     draw(text, size, x, y, color, alpha);
 }

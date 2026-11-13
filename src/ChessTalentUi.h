@@ -1,4 +1,5 @@
 #pragma once
+#include "UIRenderer.h"
 
 #include "ChessBalance.h"
 #include "ChessUiCommon.h"
@@ -224,12 +225,11 @@ inline void drawChessTalentFactTable(
         pixelHeight,
         preferredFontSize,
         minimumFontSize);
-    auto* engine = Engine::getInstance();
     auto* font = Font::getInstance();
     const bool equipmentTable = chessTalentPresentationUsesEquipmentTable(presentation);
 
-    engine->fillRoundedRect(ChessUiStyle::quietFill, x, y, pixelWidth, metrics.height, 8);
-    engine->fillColor(ChessUiStyle::activeFill, x + 1, y + 1, pixelWidth - 2, metrics.headerHeight);
+    UIRenderer::getInstance()->fillRoundedRect(ChessUiStyle::quietFill, x, y, pixelWidth, metrics.height, 8);
+    UIRenderer::getInstance()->fillColor(ChessUiStyle::activeFill, x + 1, y + 1, pixelWidth - 2, metrics.headerHeight);
 
     constexpr int padding = 8;
     if (equipmentTable)
@@ -277,8 +277,8 @@ inline void drawChessTalentFactTable(
             metrics.valueWidth);
         const auto accent = chessTalentFactAccent(fact.kind);
         const Color rowFill = index % 2 == 0 ? Color{ 115, 98, 67, 24 } : Color{ 115, 98, 67, 8 };
-        engine->fillColor(rowFill, x + 1, rowY, pixelWidth - 2, rowHeight);
-        engine->fillColor(accent, x + 1, rowY, 5, rowHeight);
+        UIRenderer::getInstance()->fillColor(rowFill, x + 1, rowY, pixelWidth - 2, rowHeight);
+        UIRenderer::getInstance()->fillColor(accent, x + 1, rowY, 5, rowHeight);
 
         const auto categoryLines = wrapDisplayText(
             fact.category,
@@ -311,7 +311,7 @@ inline void drawChessTalentFactTable(
             x + metrics.categoryWidth + metrics.labelWidth,
             accent);
 
-        engine->fillColor(
+        UIRenderer::getInstance()->fillColor(
             ChessUiStyle::line,
             x + 1,
             rowY + rowHeight - 1,
