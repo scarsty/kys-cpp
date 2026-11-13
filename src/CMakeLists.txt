@@ -242,6 +242,7 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/UiControlsUnitTests.cpp"
     "${KYS_ROOT}/tests/UiInputUnitTests.cpp"
     "${KYS_ROOT}/tests/TextInputUnitTests.cpp"
+    "${KYS_ROOT}/tests/UiDiagnosticsUnitTests.cpp"
     "${KYS_ROOT}/tests/UiPresentationUnitTests.cpp"
     "${KYS_ROOT}/tests/UiScreenUnitTests.cpp"
     "${KYS_ROOT}/tests/UiActionScopeUnitTests.cpp"

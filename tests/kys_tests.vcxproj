@@ -113,6 +113,7 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
   <ItemGroup>
     <ClCompile Include="..\src\UiLoop.cpp" />
     <ClCompile Include="..\src\UiSession.cpp" />
+    <ClCompile Include="..\src\UiDiagnostics.cpp" />
     <ClCompile Include="..\src\UiFlow.cpp" />
     <ClCompile Include="..\src\WidgetTree.cpp" />
     <ClCompile Include="..\src\UiLua.cpp" />
@@ -123,6 +124,7 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
     <ClCompile Include="UiControlsUnitTests.cpp" />
     <ClCompile Include="UiInputUnitTests.cpp" />
     <ClCompile Include="TextInputUnitTests.cpp" />
+    <ClCompile Include="UiDiagnosticsUnitTests.cpp" />
     <ClCompile Include="UiPresentationUnitTests.cpp" />
     <ClCompile Include="UiScreenUnitTests.cpp" />
     <ClCompile Include="UiActionScopeUnitTests.cpp" />

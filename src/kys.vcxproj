@@ -125,6 +125,8 @@
     <ClCompile Include="UiLoop.cpp" />
     <ClCompile Include="UiFlow.cpp" />
     <ClCompile Include="UiSession.cpp" />
+    <ClCompile Include="UiDiagnostics.cpp" />
+    <ClCompile Include="UiDiagnosticsDraw.cpp" />
     <ClCompile Include="WidgetTree.cpp" />
     <ClCompile Include="UiSessionSdl.cpp" />
     <ClCompile Include="UiLua.cpp" />
@@ -323,6 +325,7 @@
     <ClInclude Include="Widget.h" />
     <ClInclude Include="UiLoop.h" />
     <ClInclude Include="UiSession.h" />
+    <ClInclude Include="UiDiagnostics.h" />
     <ClInclude Include="TextInputState.h" />
     <ClInclude Include="UiLua.h" />
     <ClInclude Include="UiTask.h" />

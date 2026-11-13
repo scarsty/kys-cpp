@@ -122,7 +122,7 @@ void Widget::setVisibleImpl(bool visible)
 {
     if (!visible && visible_)
     {
-        cancelPointerCaptureForSubtree(this);
+        cancelPointerCaptureForSubtree(this, UiDecision::CaptureHidden);
     }
     visible_ = visible;
 }
@@ -130,14 +130,14 @@ void Widget::setVisibleImpl(bool visible)
 void Widget::invalidatePointerOwnership()
 {
     PointerInput::instance().rejectActiveTouchContacts();
-    cancelPointerCapture();
+    cancelPointerCapture(UiDecision::CaptureLayoutChanged);
     if (auto* owner = input_root_)
     {
         owner->onPointerInputReset();
     }
 }
 
-void Widget::cancelPointerCapture()
+void Widget::cancelPointerCapture(UiDecision reason)
 {
     auto captured = pointer_capture_;
     if (!captured)
@@ -145,6 +145,7 @@ void Widget::cancelPointerCapture()
         pointer_capture_ = nullptr;
         return;
     }
+    UiDiagnostics::record(reason, captured);
     pointer_capture_ = nullptr;
     PointerEvent cancel;
     cancel.phase = PointerPhase::Cancel;
@@ -159,7 +160,7 @@ void Widget::cancelPointerCapture()
     }
 }
 
-void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
+void Widget::cancelPointerCaptureForSubtree(const Widget* subtree, UiDecision reason)
 {
     auto captured = pointer_capture_;
     const bool targetCaptureInvalidated = pointerCaptureInvalidationNeeded(
@@ -168,7 +169,7 @@ void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
     if (targetCaptureInvalidated)
     {
         const bool rejectContacts = pointerCaptureContactRejectionNeeded(pointer_capture_identity_.source);
-        cancelPointerCapture();
+        cancelPointerCapture(reason);
         if (rejectContacts)
         {
             PointerInput::instance().rejectActiveTouchContacts();
@@ -179,7 +180,7 @@ void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
 void Widget::setEnabledImpl(bool enabled)
 {
     if (!enabled && enabled_)
-        cancelPointerCaptureForSubtree(this);
+        cancelPointerCaptureForSubtree(this, UiDecision::CaptureDisabled);
     enabled_ = enabled;
 }
 
@@ -310,6 +311,8 @@ std::optional<Widget::RoutedPointerEvent> Widget::routePointerEventToAncestors(
     assert(containsPointerTarget(target));
     for (auto* control = target;; control = control->parent_)
     {
+        if (!control->enabled_ && event.phase == PointerPhase::ButtonDown)
+            UiDiagnostics::record(UiDecision::DisabledControl, control);
         const auto result = control->enabled_ ? control->onPointerEvent(event) : PointerResult::Handled;
         if (result != PointerResult::Ignored)
         {
@@ -410,7 +413,7 @@ void Widget::dispatchPointerEvent(PointerEvent event)
             if (!routed->target->visible_
                 || !containsPointerTarget(routed->target))
             {
-                cancelPointerCapture();
+                cancelPointerCapture(UiDecision::CaptureInvalid);
             }
         }
         return;
@@ -420,7 +423,7 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     {
         if (!captured->visible_ || !containsPointerTarget(captured))
         {
-            cancelPointerCapture();
+            cancelPointerCapture(UiDecision::CaptureInvalid);
             return;
         }
         if (pointer_capture_identity_.source == identity.source
@@ -518,6 +521,7 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
 {
     if (!visible_ || !enabled_)
     {
+        if (!enabled_) UiDiagnostics::record(UiDecision::DisabledControl, this);
         state_ = NodeNormal;
         return false;
     }

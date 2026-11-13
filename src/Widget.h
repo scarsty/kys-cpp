@@ -2,6 +2,7 @@
 #include "Engine.h"
 #include "UiActions.h"
 #include "UiNavigation.h"
+#include "UiDiagnostics.h"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -28,6 +29,7 @@ enum class UiFocusDirection
 // 視覺控制項：只管理繪製、包含關係與同步輸入，不啟動介面流程。
 class Widget
 {
+    friend class UiDiagnostics;
     friend class UiSession;
     friend class UiPresentation;
     friend class UiActionScope;
@@ -387,8 +389,8 @@ private:
     void clearPointerHoverSelfChilds();
     static void resetPointerInputForSystemTransition();
     bool containsPointerTarget(const Widget* target) const;
-    static void cancelPointerCapture();
-    static void cancelPointerCaptureForSubtree(const Widget* subtree);
+    static void cancelPointerCapture(UiDecision reason = UiDecision::CaptureCancelled);
+    static void cancelPointerCaptureForSubtree(const Widget* subtree, UiDecision reason = UiDecision::CaptureRemoved);
     void checkSelfState(EngineEvent& e);
     static void present();
 };

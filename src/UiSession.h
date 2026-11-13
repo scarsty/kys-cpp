@@ -3,6 +3,7 @@
 #include "PointerInput.h"
 #include "UiActivationGate.h"
 #include "UiInput.h"
+#include "UiDiagnostics.h"
 #include "UiLoop.h"
 #include <memory>
 #include <vector>
@@ -36,6 +37,7 @@ public:
     [[nodiscard]] UiTask<void> presented();
 
 private:
+    friend class UiDiagnostics;
     friend class UiSession;
     friend class UiFlow;
     friend class UiActionScope;
@@ -68,6 +70,7 @@ public:
         std::function<void(std::optional<SDL_Rect>)> textInput = [](auto)
         {
         };
+        std::function<void()> drawDiagnostics = [] { };
     };
 
     UiSession();
@@ -94,6 +97,8 @@ public:
 
     bool ownsInput(const Widget& view) const;
     Widget* inputOwner() const;
+    UiInputGate inputGate(const Widget* view) const;
+    UiDiagnostics& diagnostics() { return diagnostics_; }
 
     void toggleFullscreen();
 
@@ -108,12 +113,14 @@ public:
     };
 
 private:
+    friend class UiDiagnostics;
     friend class Widget;
     friend class UiPresentation;
     friend class UiFlow;
     friend class UiActionScope;
     Driver driver_;
     UiLoop loop_;
+    UiDiagnostics diagnostics_{ *this };
     std::vector<UiPresentation*> presentations_;
 
     std::weak_ptr<NavigationScope> gameNavigation_;
@@ -142,7 +149,7 @@ private:
     UiTask<void> serveSystemRequests();
     UiTask<int> showSystemExit(UiFlow& ui, bool inGame);
     void inputTransition();
-    void cancelInputGestures();
+    void cancelInputGestures(UiDecision reason = UiDecision::CaptureCancelled);
     UiPresentation* inputPresentation() const;
     Widget* interactiveView() const;
 

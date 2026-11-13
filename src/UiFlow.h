@@ -122,6 +122,7 @@ private:
 // 每次 run 的區域變數；返回前取消並等待所有工作。
 class UiActionScope
 {
+    friend class UiDiagnostics;
 public:
     UiActionScope(UiFlow flow, Widget& view);
     ~UiActionScope();

@@ -49,6 +49,7 @@ UiSession::UiSession() : UiSession(Driver{
                                                engine->startTextInput();
                                            }
                                        },
+                                       .drawDiagnostics = [this] { diagnostics_.draw(); },
                                    },
                              std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(Widget::getRefreshInterval())))
 {
@@ -168,6 +169,7 @@ void UiSession::pollInput(Widget* view, bool interactive, std::uint64_t cutoff)
     }
     auto queued = input.popPending();
     auto event = queued.event();
+    if (diagnostics_.handleKey(event)) return;
     const bool eligible = activationGate_.observe(event, interactive && event.common.timestamp >= cutoff);
     if (handleGlobalEvent(event))
     {
@@ -176,6 +178,14 @@ void UiSession::pollInput(Widget* view, bool interactive, std::uint64_t cutoff)
     if (isResidualSyntheticPointerEvent(event))
     {
         return;
+    }
+    if (!eligible && (event.type == EVENT_KEY_DOWN || event.type == EVENT_KEY_UP
+        || event.type == EVENT_MOUSE_BUTTON_DOWN || event.type == EVENT_MOUSE_BUTTON_UP || event.type == EVENT_FINGER_DOWN))
+    {
+        auto gate = inputGate(view);
+        if (gate == UiInputGate::Ready)
+            gate = event.common.timestamp < cutoff ? UiInputGate::BeforeCutoff : UiInputGate::RejectedHold;
+        UiDiagnostics::record(UiDecision::InputRejected, view, gate);
     }
 
     if (event.type == EVENT_FINGER_DOWN || event.type == EVENT_FINGER_MOTION
