@@ -47,9 +47,9 @@ private:
     UiTask<void> showCombo(UiFlow ui, int side, int comboId);
 
 public:
-    explicit BattleOverview(const ChessGameSession& session)
+    explicit BattleOverview(const ChessGameSession& session, bool startWhenReady)
         : session_(session), analysis_(analyzePreparedChessBattle(*session.state().preparedBattle,
-              session.content(), session.state().options.battleFrameLimit))
+              session.content(), session.state().options.battleFrameLimit)), startWhenReady_(startWhenReady)
     {
         assert(analysis_.combatInitialized);
         setSize(1280, 720);
@@ -208,6 +208,7 @@ private:
     };
     const ChessGameSession& session_;
     ChessPreparedBattleAnalysis analysis_;
+    bool startWhenReady_{};
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
     std::array<int, 2> synergyPage_{};
     ScenePreloader::LoadQueue loads_;
@@ -501,6 +502,8 @@ UiTask<void> BattleOverview::load(UiFlow ui)
     }
     ready_ = true;
     layoutDirty_ = true;
+    if (startWhenReady_)
+        co_await complete(0);
 }
 
 UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)
@@ -515,9 +518,10 @@ UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)
 }
 }
 
-[[nodiscard]] UiTask<void> showChessBattleOverview(UiFlow& ui, const ChessGameSession& session)
+[[nodiscard]] UiTask<void> showChessBattleOverview(
+    UiFlow& ui, const ChessGameSession& session, bool startWhenReady)
 {
-    BattleOverview view(session);
+    BattleOverview view(session, startWhenReady);
     co_await ui.run(view);
 }
 }

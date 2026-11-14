@@ -160,10 +160,11 @@ Color BattleFogOfWar::lightGlow(Pointf position) const
         static_cast<std::uint8_t>(std::min(b, 64.0f)), 255};
 }
 
-Color BattleFogOfWar::spriteLight(Pointf position, Color color) const
+Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevealed) const
 {
     const auto glow = lightGlow(position);
-    const float ambient = 1.0f - terrainShade(position).a / 255.0f;
+    const float ambient = std::max(combatRevealed ? 0.82f : 0.0f,
+        1.0f - terrainShade(position).a / 255.0f);
     color.r = static_cast<std::uint8_t>(color.r * std::min(1.0f, ambient + glow.r / 128.0f));
     color.g = static_cast<std::uint8_t>(color.g * std::min(1.0f, ambient + glow.g / 128.0f));
     color.b = static_cast<std::uint8_t>(color.b * std::min(1.0f, ambient + glow.b / 128.0f));

@@ -2,6 +2,7 @@
 
 class BattleLogView;
 #include "BattleLogViewModel.h"
+#include "BattleAirTearing.h"
 #include "BattleFogOfWar.h"
 #include "BattleMap.h"
 #include "BattlePlaybackPacing.h"
@@ -49,7 +50,9 @@ class BattleSceneHades final : public UiScreen<int>
     friend class PositionSwapNode;
 
 public:
-    explicit BattleSceneHades(KysChess::ChessGameSession& session);
+    explicit BattleSceneHades(
+        KysChess::ChessGameSession& session, std::optional<int> playbackSpeed = {},
+        std::optional<int> pauseAtFrame = {});
     ~BattleSceneHades() override;
 
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
@@ -138,6 +141,8 @@ private:
     void updateFogOfWar();
     bool fogOfWarActive() const;
     bool visibleInFog(Pointf position) const;
+    bool unitVisibleInFog(int unitId) const;
+    bool effectVisibleInFog(const BattleAttackEffect& effect, Pointf position) const;
     void drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene);
     void drawPaperFog();
 
@@ -156,6 +161,7 @@ private:
     BattleAreaEffectSnapshot area_effects_;
     BattleSceneMapState battle_map_;
     BattleFogOfWar fog_;
+    BattleAirTearing air_tearing_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> fog_texture_{nullptr, SDL_DestroyTexture};
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> light_texture_{nullptr, SDL_DestroyTexture};
     Pointf pos_;
@@ -163,6 +169,8 @@ private:
     int camera_shake_updates_remaining_{ };
     bool completed_scene_run_{ };
     bool half_speed_step_on_next_render_ = true;
+    std::optional<int> playback_speed_override_;
+    std::optional<int> pause_at_frame_;
     bool battle_paused_ = false;
     bool active_paper_battle_view_ = false;
     bool camera_auto_center_{ };

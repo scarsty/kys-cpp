@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cassert>
+#include <span>
 #include <vector>
 
 class BattleReport;
@@ -16,6 +17,7 @@ struct BattleSceneUnitPresentationState
     int shake = 0;
     int attention = 0;
     std::array<int, 5> fightFrames{ };
+    int combatRevealFrames{ };
 };
 
 class BattleSceneUnitStore
@@ -39,6 +41,8 @@ public:
     void setUnitShake(int unitId, int shake);
     void setFightFrames(int unitId, std::array<int, 5> fightFrames);
     void decreaseTransientPresentationState();
+    void updateCombatVisibility(std::span<const KysChess::Battle::BattleGameplayEvent> events);
+    bool combatVisible(int unitId) const;
     BattlePostBattleSummary makePostBattleSummary(const BattleReport& report, int battleResult) const;
 
 private:

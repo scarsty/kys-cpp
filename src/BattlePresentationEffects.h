@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine.h"
+#include "ChessEftIds.h"
 #include "Point.h"
 #include "TextureManager.h"
 #include "battle/BattlePresentation.h"
@@ -23,16 +24,22 @@ struct BattleProjectileTrailSample
 {
     Pointf position;
     int age{ };
+    Pointf direction;
+    float lengthScale = 1.0f;
 };
 
 inline constexpr int BattleProjectileTrailFrames = 6;
 inline constexpr int BattleImpactLightFrames = 6;
 inline constexpr int BattleTextLifetimeFrames = 30;
+inline constexpr float BattleQiHeight = 78.0f;
+inline constexpr float BattleQiHandReach = 40.0f;
+inline constexpr float BattleQiBodyLength = 150.0f;
 
 struct BattleAttackEffect
 {
     Pointf Pos;
     Pointf Velocity;
+    Pointf RenderDirection;
     Pointf Acceleration;
     Color Tint{ 255, 255, 255, 255 };
     KysChess::Battle::BattleRoleEffectType RoleEffectType = KysChess::Battle::BattleRoleEffectType::Standard;
@@ -46,6 +53,10 @@ struct BattleAttackEffect
     int VisualOnly = 0;
     int VisualTeam = -1;
     int Through = 0;
+    int SourceUnitId = -1;
+    int TargetUnitId = -1;
+    bool HasLaunchPose{ };
+    Pointf LaunchMuzzle;
     std::deque<BattleProjectileTrailSample> Trail;
     Pointf ImpactPosition;
     int ImpactFrames{ };
@@ -94,11 +105,27 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
         * std::clamp(float(effect.TotalFrame - effect.Frame) / fadeFrames, 0.0f, 1.0f));
 }
 
+inline float battleProjectileLengthScale(const BattleAttackEffect& effect, Pointf head)
+{
+    const bool ray = effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
+        || effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE;
+    if (!effect.HasLaunchPose || !ray) return 1.0f;
+    auto direction = effect.RenderDirection;
+    direction.normXYTo(1.0f);
+    // 側翼方向不能用歐氏距離拉長，否則尾端會越過共用的出手平面。
+    const auto offset = head - effect.LaunchMuzzle;
+    const float distance = offset.x * direction.x + offset.y * direction.y;
+    const float bodyLength = effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180.0f : BattleQiBodyLength;
+    return std::clamp(distance / bodyLength, 0.04f, 1.0f);
+}
+
 inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf position)
 {
+    if (effect.HasLaunchPose && effect.Frame < 4) return;
     if ((position - effect.Pos).norm() > 0.5f)
     {
-        effect.Trail.push_front({effect.Pos});
+        const auto head = effect.Pos;
+        effect.Trail.push_front({head, {}, effect.RenderDirection, battleProjectileLengthScale(effect, head)});
         if (effect.Trail.size() > 4) effect.Trail.pop_back();
     }
 }
@@ -108,7 +135,19 @@ struct BattleAttackSpriteSample
     Pointf position;
     std::uint8_t alpha{ };
     bool trail{ };
+    Pointf direction;
+    float lengthScale = 1.0f;
 };
+
+inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
+{
+    return effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
+        || effect.VisualEffectId == KysChess::EFT_QI_IMPACT
+        || effect.VisualEffectId == KysChess::EFT_QI_CAST
+        || effect.VisualEffectId == KysChess::EFT_PALM_PROJECTILE
+        || effect.VisualEffectId == KysChess::EFT_PALM_CAST
+        || KysChess::isMeridianBattleEffect(effect.VisualEffectId);
+}
 
 // 兩種視角共用實際位置殘影；不以速度外推，以免反彈後尾跡穿牆。
 inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
@@ -119,10 +158,14 @@ inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
     samples.reserve(effect.Trail.size() + 1);
     for (const auto& trail : effect.Trail)
     {
-        samples.push_back({trail.position, static_cast<std::uint8_t>(alpha * 0.22f
-            * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true});
+        samples.push_back({trail.position, static_cast<std::uint8_t>(alpha
+            * (battleAttackUsesDirectionalSprite(effect) ? 0.18f : 0.22f)
+            * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.lengthScale});
     }
-    samples.push_back({position, alpha, false});
+    const auto head = position;
+    samples.push_back({head, alpha, false, effect.RenderDirection, battleProjectileLengthScale(effect, head)});
+    if (battleAttackUsesDirectionalSprite(effect))
+        for (auto& sample : samples) sample.position.z += BattleQiHeight;
     return samples;
 }
 

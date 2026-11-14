@@ -244,6 +244,7 @@ struct BattleVisualEvent
     int impactSceneShake = 0;
     bool impactRumble = false;
     bool through = false;
+    int skillId = -1;
 };
 
 enum class BattleAreaVisualStyle : std::uint8_t

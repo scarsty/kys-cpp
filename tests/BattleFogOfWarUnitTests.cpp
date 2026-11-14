@@ -107,3 +107,19 @@ TEST_CASE("Map edges and fractional positions retain shared sight", "[battle][fo
     CHECK(fog.visibility({126, 125}) > 0.9f);
     CHECK_FALSE(fog.visible({321, 320}));
 }
+
+TEST_CASE("Combat reveal keeps an enemy readable without opening terrain sight", "[battle][fog]")
+{
+    auto fog = openMap();
+    const std::array allies{Pointf{70, 100}};
+    fog.update(allies, 60, {});
+    const Pointf enemy{240, 100};
+    const auto shade = fog.terrainShade(enemy);
+    const auto hidden = fog.spriteLight(enemy, {255, 200, 160, 225});
+    const auto revealed = fog.spriteLight(enemy, {255, 200, 160, 225}, true);
+    CHECK(revealed.r > hidden.r);
+    CHECK(revealed.r >= 209);
+    CHECK(revealed.a == 225);
+    CHECK_FALSE(fog.visible(enemy));
+    CHECK(fog.terrainShade(enemy).a == shade.a);
+}

@@ -108,6 +108,53 @@ void BattleSceneUnitStore::decreaseTransientPresentationState()
     }
 }
 
+void BattleSceneUnitStore::updateCombatVisibility(
+    std::span<const KysChess::Battle::BattleGameplayEvent> events)
+{
+    // 揭露參戰棋子本身；不擴大地形視野，也不讓屍體提供視線。
+    for (auto& state : presentation_)
+        BattleSceneRenderMath::decreaseToZero(state.combatRevealFrames);
+    auto reveal = [this](int unitId)
+    {
+        if (unitId >= 0) requirePresentation(unitId).combatRevealFrames = 18;
+    };
+    const auto& runtime = runtime_session_->runtime();
+    for (const auto& record : runtime.units.all())
+    {
+        if (!record.core.alive) continue;
+        if (record.core.animation.actType >= 0) reveal(record.core.id);
+        if (record.action.pendingCast)
+        {
+            reveal(record.core.id);
+            if (record.core.team == 0) reveal(record.action.pendingCast->targetUnitId);
+        }
+    }
+    for (const auto& attack : runtime.attacks.attacks)
+    {
+        if (attack.finishReason || attack.frame < 0 || attack.noHurt) continue;
+        reveal(attack.state.attackSourceUnitId);
+        if (requireRuntimeUnit(attack.state.attackSourceUnitId).team == 0)
+            reveal(attack.state.preferredTargetUnitId);
+    }
+    for (const auto& event : events)
+    {
+        using KysChess::Battle::BattleGameplayEventType;
+        if (event.type == BattleGameplayEventType::CastStarted
+            || event.type == BattleGameplayEventType::AttackSpawned
+            || event.type == BattleGameplayEventType::ProjectileHit
+            || event.type == BattleGameplayEventType::DamageApplied)
+        {
+            reveal(event.sourceUnitId);
+            reveal(event.targetUnitId);
+        }
+    }
+}
+
+bool BattleSceneUnitStore::combatVisible(int unitId) const
+{
+    return requirePresentation(unitId).combatRevealFrames > 0;
+}
+
 BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(
     const BattleReport& report,
     int battleResult) const

@@ -12,6 +12,71 @@
 using BattleSceneTest::StoreFixture;
 using BattleSceneTest::makeSetupUnit;
 
+TEST_CASE("Combat participants stay revealed through windup and projectile flight", "[battle][fog][scene_unit_store]")
+{
+    using namespace KysChess::Battle;
+    BattleRuntimeState runtime;
+    for (int id = 0; id < 5; ++id)
+    {
+        BattleRuntimeUnitRecord record;
+        record.core.id = id;
+        record.core.team = id == 0 ? 0 : 1;
+        record.core.alive = id != 4;
+        record.core.animation.actType = id == 1 || id == 4 ? 0 : -1;
+        runtime.units.append(std::move(record));
+    }
+    BattlePendingCastAction cast;
+    cast.targetUnitId = 2;
+    runtime.units.require(0).action.pendingCast = cast;
+    BattleRuntimeSession session(std::move(runtime));
+    BattleSceneUnitStore store;
+    store.initialize(session);
+    for (int i = 0; i < 40; ++i) store.updateCombatVisibility({});
+    CHECK(store.combatVisible(1));
+    CHECK(store.combatVisible(2));
+    CHECK_FALSE(store.combatVisible(3));
+    CHECK_FALSE(store.combatVisible(4));
+
+    BattleRuntimeState flying;
+    for (const auto& core : session.runtimeUnits())
+    {
+        BattleRuntimeUnitRecord record;
+        record.core = core;
+        flying.units.append(std::move(record));
+    }
+    flying.units.requireCore(1).animation.actType = -1;
+    BattleAttackPayload projectile(BattleAttackDelivery::projectile(),
+        BattleProjectilePayloadClass::combat(), BattleAttackReflectionLineageKind::Ordinary);
+    projectile.attackSourceUnitId = 0;
+    projectile.preferredTargetUnitId = 2;
+    flying.attacks.attacks.emplace_back(projectile);
+    projectile.attackSourceUnitId = 1;
+    projectile.preferredTargetUnitId = 0;
+    flying.attacks.attacks.emplace_back(projectile);
+    BattleRuntimeSession flightSession(std::move(flying));
+    store.initialize(flightSession);
+    for (int i = 0; i < 40; ++i) store.updateCombatVisibility({});
+    CHECK(store.combatVisible(1));
+    CHECK(store.combatVisible(2));
+    CHECK_FALSE(store.combatVisible(3));
+}
+
+TEST_CASE("Combat reveal lingers briefly after a hit without revealing other enemies", "[battle][fog][scene_unit_store]")
+{
+    using namespace KysChess::Battle;
+    StoreFixture fixture({makeSetupUnit(0, 0, 1, 2, {10, 20}),
+        makeSetupUnit(1, 1, 8, 2, {400, 20}), makeSetupUnit(2, 1, 8, 3, {400, 30})});
+    const std::array events{BattleGameplayEvent{
+        .type = BattleGameplayEventType::ProjectileHit, .sourceUnitId = 1, .targetUnitId = 0}};
+    fixture.store.updateCombatVisibility(events);
+    CHECK(fixture.store.combatVisible(1));
+    CHECK_FALSE(fixture.store.combatVisible(2));
+    for (int i = 0; i < 17; ++i) fixture.store.updateCombatVisibility({});
+    CHECK(fixture.store.combatVisible(1));
+    fixture.store.updateCombatVisibility({});
+    CHECK_FALSE(fixture.store.combatVisible(1));
+}
+
 namespace
 {
 

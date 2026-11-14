@@ -323,6 +323,143 @@ TEST_CASE("BattleSceneFrameApplier_SemanticCuesPlayOnceWithoutStackingOrRestarti
     CHECK(fixture.attackEffects.front().Frame == 0);
 }
 
+TEST_CASE("Trial attacks use modern projectiles and independent contact glints", "[battle][scene_frame_applier]")
+{
+    for (const int skillId : {17, 49, 22})
+    {
+        CAPTURE(skillId);
+        ApplierFixture fixture;
+        fixture.effects.frameCount = 8;
+        BattleVisualEvent event;
+        event.type = BattleVisualEventType::ProjectileSpawned;
+        event.effectId = 10;
+        event.sourceUnitId = 0;
+        event.targetUnitId = 1;
+        event.skillId = skillId;
+        event.visualEffectId = skillId == 22 ? 1 : skillId == 17 ? 19 : 33;
+        event.position = {40, 0};
+        event.velocity = {10, 2};
+        event.durationFrames = 60;
+        event.through = true;
+        BattlePresentationFrame frame;
+        frame.visualEvents = {event};
+        fixture.applier.apply(frame, fixture.effects);
+        REQUIRE(fixture.attackEffects.size() == 2);
+        CHECK(fixture.attackEffects.front().VisualEffectId == (skillId == 22
+            ? KysChess::EFT_PALM_PROJECTILE : skillId == 49 ? KysChess::EFT_MERIDIAN_PROJECTILE : KysChess::EFT_QI_PROJECTILE));
+        CHECK(fixture.attackEffects.front().Path == (skillId == 22 ? "eft/eft224" : skillId == 49 ? "eft/eft226" : "eft/eft221"));
+        CHECK(fixture.attackEffects.back().FollowUnitId == 0);
+        CHECK(fixture.attackEffects.back().VisualEffectId == (skillId == 22
+            ? KysChess::EFT_PALM_CAST : skillId == 49 ? KysChess::EFT_MERIDIAN_CAST : KysChess::EFT_QI_CAST));
+
+        event.type = BattleVisualEventType::ProjectileHit;
+        frame.visualEvents = {event};
+        frame.logEvents = {{BattleLogEventType::Damage, 1, 0, 1, 10}};
+        fixture.applier.apply(frame, fixture.effects);
+        // 命中不疊加舊隨機爆發，也不消耗貫穿彈體。
+        REQUIRE(fixture.attackEffects.size() == 3);
+        CHECK(fixture.attackEffects.front().Frame == 0);
+        const auto& impact = fixture.attackEffects.back();
+        CHECK(impact.Path == (skillId == 49 ? "eft/eft227" : "eft/eft222"));
+        CHECK(impact.TotalFrame == 8);
+        CHECK(impact.FollowUnitId == 1);
+        CHECK(impact.VisualAttackId == -1);
+        CHECK(impact.VisualTeam == 0);
+        CHECK(impact.Pos.x == 0);
+        CHECK(impact.RenderDirection.x == 10);
+        CHECK(impact.Tint.a == 255);
+        CHECK(fixture.attackEffects.front().ImpactFrames == BattleImpactLightFrames);
+
+        event.type = BattleVisualEventType::ProjectileMoved;
+        event.position = {150, 20};
+        frame.visualEvents = {event};
+        frame.logEvents.clear();
+        fixture.applier.apply(frame, fixture.effects);
+        CHECK(fixture.attackEffects.front().Pos.x == 150);
+        CHECK(impact.Pos.x == 0);
+        advanceBattlePresentationEffects(fixture.attackEffects, false);
+        CHECK(impact.Frame == 0);
+        for (int i = 0; i < 8; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+        REQUIRE(fixture.attackEffects.size() == 1);
+        CHECK(fixture.attackEffects.front().VisualAttackId == 10);
+    }
+}
+
+TEST_CASE("Trial caster cues replace legacy columns and clouds without looping", "[battle][scene_frame_applier]")
+{
+    for (const int skillId : {17, 49, 22})
+    {
+        CAPTURE(skillId);
+        ApplierFixture fixture;
+        fixture.effects.frameCount = 6;
+        BattleVisualEvent cast;
+        cast.type = BattleVisualEventType::RoleEffect;
+        cast.sourceUnitId = 0;
+        cast.targetUnitId = 0;
+        cast.skillId = skillId;
+        cast.effectId = skillId == 22 ? 1 : skillId == 17 ? 19 : 33;
+        cast.velocity = {0, -1};
+        cast.durationFrames = 25;
+        BattlePresentationFrame frame;
+        frame.visualEvents = {cast};
+        fixture.applier.apply(frame, fixture.effects);
+        REQUIRE(fixture.attackEffects.size() == 1);
+        const auto& effect = fixture.attackEffects.front();
+        CHECK(effect.Path == (skillId == 22 ? "eft/eft225" : skillId == 49 ? "eft/eft228" : "eft/eft223"));
+        CHECK(effect.TotalFrame == 6);
+        CHECK(effect.FollowUnitId == 0);
+        CHECK(effect.Pos.y == -40);
+        CHECK(effect.Pos.z == 0);
+        CHECK(effect.RenderDirection.y == -1);
+        const auto samples = battleAttackSpriteSamples(effect, effect.Pos);
+        REQUIRE(samples.size() == 1);
+        CHECK(samples.front().position.z == 78);
+        for (int i = 0; i < 6; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+        CHECK(fixture.attackEffects.empty());
+    }
+}
+
+TEST_CASE("Stationary palm attacks retain the caster facing", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent event;
+    event.type = BattleVisualEventType::ProjectileSpawned;
+    event.sourceUnitId = 0;
+    event.targetUnitId = 1;
+    event.effectId = 10;
+    event.skillId = 22;
+    event.visualEffectId = 1;
+    event.position = {100, 0};
+    BattlePresentationFrame frame;
+    frame.visualEvents = {event};
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.attackEffects.size() == 2);
+    CHECK(fixture.attackEffects.front().RenderDirection.x
+        == fixture.fixture.store.requireRuntimeUnit(0).motion.facing.x);
+}
+
+TEST_CASE("Other skills keep a shared legacy EFT and their original hit presentation", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent event;
+    event.type = BattleVisualEventType::ProjectileHit;
+    event.effectId = 10;
+    event.sourceUnitId = 0;
+    event.targetUnitId = 1;
+    event.skillId = 119;
+    event.visualEffectId = 33;
+    event.durationFrames = 60;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {event};
+    frame.logEvents = {{BattleLogEventType::Damage, 1, 0, 1, 10}};
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.attackEffects.size() == 2);
+    CHECK(fixture.attackEffects.front().FollowUnitId == 1);
+    CHECK(fixture.attackEffects.back().VisualEffectId == 33);
+    CHECK(fixture.attackEffects.back().Path == "eft/eft033");
+    CHECK(fixture.attackEffects.back().Frame == 52);
+}
+
 TEST_CASE("BattleSceneFrameApplier_HealingRetainsOriginalDurationAndIndependentPlayback", "[battle][scene_frame_applier][effect_cue]")
 {
     ApplierFixture fixture;

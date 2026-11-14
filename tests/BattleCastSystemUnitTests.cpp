@@ -505,6 +505,9 @@ TEST_CASE("BattleCastSystem_CommittedCastReturnsResourceDeltasTimingAndEvents", 
     CHECK(result.visualEvents[0].type == BattleVisualEventType::RoleEffect);
     CHECK(result.visualEvents[0].targetUnitId == 1);
     CHECK(result.visualEvents[0].effectId == 77);
+    CHECK(result.visualEvents[0].skillId == 106);
+    CHECK(result.visualEvents[0].sourceUnitId == 1);
+    CHECK(result.visualEvents[0].velocity.norm() == Catch::Approx(1.0f));
 }
 
 TEST_CASE("BattleCastSystem_UltimateCastEmitsHighlightedFloatingText", "[battle][cast]")
@@ -530,6 +533,7 @@ TEST_CASE("BattleCastSystem_UltimateCastEmitsHighlightedFloatingText", "[battle]
     CHECK(result.visualEvents[1].type == BattleVisualEventType::RoleEffect);
     CHECK(result.visualEvents[1].targetUnitId == 1);
     CHECK(result.visualEvents[1].effectId == 41);
+    CHECK(result.visualEvents[1].skillId == input.ultimateSkill.id);
 }
 
 TEST_CASE("BattleCastSystem_CommitSelectedCastUsesExplicitOperationType", "[battle][cast]")

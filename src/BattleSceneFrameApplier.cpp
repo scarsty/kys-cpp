@@ -58,6 +58,14 @@ BattleAttackEffect& BattleSceneFrameApplier::createProjectile(
     effect.VisualAttackId = event.effectId;
     effect.VisualOnly = 1;
     effect.Frame = 0;
+    if (KysChess::usesModernBattleEffect(event.skillId))
+    {
+        const auto& source = bindings_.units.requireRuntimeUnit(event.sourceUnitId);
+        auto direction = source.motion.facing;
+        direction.normXYTo(1.0f);
+        effect.HasLaunchPose = event.velocity.norm() > 0.01f;
+        effect.LaunchMuzzle = source.motion.position + direction * BattleQiHandReach;
+    }
     bindings_.attackEffects.push_back(std::move(effect));
     return bindings_.attackEffects.back();
 }

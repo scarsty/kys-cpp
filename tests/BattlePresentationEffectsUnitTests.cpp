@@ -129,6 +129,61 @@ TEST_CASE("BattleRoleEchoEffect_FadesLinearlyToTransparentAcrossAnimation", "[ba
     CHECK(battleRoleEchoRenderAlpha(effect) == 0);
 }
 
+TEST_CASE("Directional qi trails keep their old direction and a stable sprite height", "[battle][presentation][unit]")
+{
+    BattleAttackEffect effect;
+    effect.VisualEffectId = KysChess::EFT_QI_PROJECTILE;
+    effect.TotalFrame = 60;
+    effect.Pos = {10, 20, 0};
+    effect.RenderDirection = {5, 0, 0};
+    recordBattleProjectilePosition(effect, {20, 20, 0});
+    effect.Pos = {20, 20, 0};
+    effect.RenderDirection = {0, 5, 0};
+    const auto samples = battleAttackSpriteSamples(effect, effect.Pos);
+    REQUIRE(samples.size() == 2);
+    CHECK(samples[0].direction.x == 5);
+    CHECK(samples[0].direction.y == 0);
+    CHECK(samples[1].direction.x == 0);
+    CHECK(samples[1].direction.y == 5);
+    CHECK(samples[0].position.z == 78);
+    CHECK(samples[1].position.z == 78);
+    CHECK(samples[0].alpha <= 46);
+    CHECK(effect.Pos.z == 0);
+}
+
+TEST_CASE("Qi grows from the hand while its tip keeps the simulated hit position", "[battle][presentation]")
+{
+    BattleAttackEffect effect;
+    effect.VisualEffectId = KysChess::EFT_QI_PROJECTILE;
+    effect.HasLaunchPose = true;
+    effect.LaunchMuzzle = {40, 0};
+    effect.Pos = {72, 0};
+    effect.TotalFrame = 60;
+    effect.RenderDirection = {1, 0};
+    auto launch = battleAttackSpriteSamples(effect, effect.Pos).back();
+    CHECK(launch.position.x == 72);
+    CHECK(launch.lengthScale < 0.25f);
+    CHECK(launch.lengthScale > 0.2f);
+    effect.Pos = {240, 0};
+    effect.Frame = 8;
+    auto flight = battleAttackSpriteSamples(effect, effect.Pos).back();
+    CHECK(flight.position.x == 240);
+    CHECK(flight.lengthScale == 1.0f);
+    CHECK(effect.Pos.z == 0);
+}
+
+TEST_CASE("Flank qi cannot stretch its tail behind the shared hand plane", "[battle][presentation]")
+{
+    BattleAttackEffect effect;
+    effect.VisualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+    effect.HasLaunchPose = true;
+    effect.LaunchMuzzle = {40, 0};
+    effect.RenderDirection = {0, 10};
+    CHECK(battleProjectileLengthScale(effect, {72, 0}) == 0.04f);
+    CHECK(battleProjectileLengthScale(effect, {72, 90}) == 0.5f);
+    CHECK(battleProjectileLengthScale(effect, {72, 180}) == 1.0f);
+}
+
 TEST_CASE("BattleAreaPresentation_FadesInAndOutAcrossExclusiveLifetime", "[battle][presentation][area]")
 {
     BattleAreaPresentation area;

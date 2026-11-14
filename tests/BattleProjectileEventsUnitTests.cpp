@@ -19,6 +19,7 @@ BattleAttackInstance combatAttack(int attackId, int sourceUnitId)
     attack.state.attackSourceUnitId = sourceUnitId;
     attack.state.totalFrame = 30;
     attack.state.visualEffectId = 7;
+    attack.state.skillId = 49;
     return attack;
 }
 
@@ -30,6 +31,7 @@ TEST_CASE("BattleProjectileEvents_ResolvedSentinelFrameBecomesThePresentationFra
     BattleAttackEvent event;
     event.type = BattleAttackEventType::Moved;
     event.attackId = 10;
+    event.skillId = 17;
 
     std::vector<BattleVisualEvent> output;
     appendVisualEvents(event, world, 42, output);
@@ -37,6 +39,7 @@ TEST_CASE("BattleProjectileEvents_ResolvedSentinelFrameBecomesThePresentationFra
     REQUIRE(output.size() == 1);
     CHECK(output[0].type == BattleVisualEventType::ProjectileMoved);
     CHECK(output[0].frame == 42);
+    CHECK(output[0].skillId == 17);
 }
 
 TEST_CASE("BattleProjectileEvents_BounceEmitsBounceThenSpawnedProjectileWithResolvedFrames", "[battle][projectile][events]")
@@ -62,6 +65,7 @@ TEST_CASE("BattleProjectileEvents_BounceEmitsBounceThenSpawnedProjectileWithReso
     CHECK(output[1].effectId == 11);
     CHECK(output[1].sourceUnitId == 5);
     CHECK(output[1].visualEffectId == 7);
+    CHECK(output[1].skillId == 49);
     CHECK(output[1].frame == 7);
 }
 

@@ -1167,7 +1167,10 @@ void appendCastActionStartOutput(BattleCastResult& result,
     {
         BattleVisualEvent effectEvent;
         effectEvent.type = BattleVisualEventType::RoleEffect;
+        effectEvent.sourceUnitId = input.unit.id;
         effectEvent.targetUnitId = input.unit.id;
+        effectEvent.skillId = selectedSkill.id;
+        effectEvent.velocity = (input.targetPosition - input.unit.position).normXYTo(1.0f);
         effectEvent.effectId = selectedSkill.visualEffectId;
         effectEvent.visualEffectId = selectedSkill.visualEffectId;
         effectEvent.durationFrames = result.animation.castFrame;

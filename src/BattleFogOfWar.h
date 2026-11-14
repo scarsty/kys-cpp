@@ -27,7 +27,7 @@ public:
     float visibility(Pointf position) const;
     Color terrainShade(Pointf position) const;
     Color lightGlow(Pointf position) const;
-    Color spriteLight(Pointf position, Color color) const;
+    Color spriteLight(Pointf position, Color color, bool combatRevealed = false) const;
     int textureSize() const { return cells_ + 1; }
     float extent() const { return cells_ * cellSize_; }
     Pointf nodePosition(int x, int y) const;

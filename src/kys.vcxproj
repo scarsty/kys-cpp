@@ -160,6 +160,7 @@
     <ClCompile Include="BattleLogPresenter.cpp" />
     <ClCompile Include="BattleSceneHades.cpp" />
     <ClCompile Include="BattleFogOfWar.cpp" />
+    <ClCompile Include="BattleAirTearing.cpp" />
     <ClCompile Include="BattleSceneInspector.cpp" />
     <ClCompile Include="BattleStatsView.cpp" />
     <ClCompile Include="Button.cpp" />
@@ -240,6 +241,7 @@
     <ClInclude Include="..\others\Hanz2Piny.h" />
     <ClInclude Include="BattleSceneHades.h" />
     <ClInclude Include="BattleFogOfWar.h" />
+    <ClInclude Include="BattleAirTearing.h" />
     <ClInclude Include="BattleSceneInspector.h" />
     <ClInclude Include="BattleStatsView.h" />
     <ClInclude Include="BattleSceneMapState.h" />

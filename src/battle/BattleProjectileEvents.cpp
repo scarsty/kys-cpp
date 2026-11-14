@@ -27,6 +27,7 @@ void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState
         presentation.targetUnitId = attack->state.preferredTargetUnitId;
         presentation.durationFrames = attack->state.totalFrame;
         presentation.visualEffectId = attack->state.visualEffectId;
+        presentation.skillId = attack->state.skillId;
         presentation.position = attack->state.position;
         presentation.velocity = attack->state.velocity;
         presentation.operationKind = toPresentationOperationKind(attack->state.operationType);
@@ -74,6 +75,7 @@ void appendVisualEvents(
     };
     BattleVisualEvent presentation;
     applyAttackContext(presentation, world, event.attackId);
+    presentation.skillId = event.skillId;
 
     switch (event.type)
     {

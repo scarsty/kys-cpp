@@ -1,6 +1,16 @@
 #include "BattleSceneRenderMath.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
+
+TEST_CASE("Projectile orientation follows the projected screen direction", "[battle][scene_render_math]")
+{
+    using BattleSceneRenderMath::projectedProjectileAngle;
+    CHECK(projectedProjectileAngle({20, 30}, {30, 30}) == Catch::Approx(0));
+    CHECK(projectedProjectileAngle({20, 30}, {20, 40}) == Catch::Approx(1.57079632679));
+    CHECK(projectedProjectileAngle({20, 30}, {30, 35}) == Catch::Approx(0.463647609));
+    CHECK(std::abs(projectedProjectileAngle({20, 30}, {10, 30})) == Catch::Approx(3.14159265359));
+}
 
 TEST_CASE("Crowded battle numbers separate within the fixed logical canvas", "[battle][scene_render_math]")
 {
@@ -136,4 +146,24 @@ TEST_CASE("BattleSceneRenderMath_WholeSceneTextureRespectsBrowserAndRendererLimi
     CHECK(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4096, 4096, 4096));
     CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4095, 4096, 4095));
     CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4095, 4095, 4096));
+}
+TEST_CASE("Scaled directional sprites keep the tip anchored in every direction", "[battle][scene_render_math]")
+{
+    const FPoint desired{640, 360};
+    const FPoint size{192, 96};
+    const FPoint anchor{168, 48};
+    for (const float scaleX : {0.04f, 0.25f, 0.75f, 1.0f})
+        for (int i = 0; i < 8; ++i)
+        {
+            const float angle = i * float(M_PI) / 4;
+            const FPoint scale{scaleX, 1};
+            const auto command = BattleSceneRenderMath::directionalSpriteRenderPosition(
+                desired, size, anchor, scale, angle);
+            const FPoint center{float(int(size.x * scale.x)) / 2, size.y / 2};
+            const FPoint local{anchor.x * scale.x - center.x, anchor.y - center.y};
+            const FPoint actual{command.x - anchor.x + center.x + local.x * std::cos(angle) - local.y * std::sin(angle),
+                command.y - anchor.y + center.y + local.x * std::sin(angle) + local.y * std::cos(angle)};
+            CHECK(actual.x == Catch::Approx(desired.x));
+            CHECK(actual.y == Catch::Approx(desired.y));
+        }
 }

@@ -200,6 +200,7 @@ void BattleSceneFrameApplier::apply(
     const KysChess::Battle::BattlePresentationFrame& frame,
     Effects& effects) const
 {
+    bindings_.units.updateCombatVisibility(frame.gameplayEvents);
     bindings_.areaEffects = { frame.frame, frame.areas };
     applyDamageAndLifecycleEffects(frame, effects);
     for (const auto& event : frame.visualEvents)
@@ -222,15 +223,22 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
 
     for (const int unitId : damagedUnitIdsFor(frame.logEvents))
     {
-        BattleAttackEffect effect;
-        effect.FollowUnitId = unitId;
-        effect.VisualEffectId = KysChess::EFT_HIT[int(bindings_.random.rand() * KysChess::EFT_HIT.size())];
-        effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
-        effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
-        effect.TotalFrame = effect.TotalEffectFrame;
-        effect.Frame = 0;
-        effect.VisualOnly = 1;
-        bindings_.attackEffects.push_back(std::move(effect));
+        const bool hasModernImpact = std::ranges::any_of(frame.visualEvents, [unitId](const auto& event)
+            {
+                return event.type == KysChess::Battle::BattleVisualEventType::ProjectileHit
+                    && event.targetUnitId == unitId && KysChess::usesModernBattleEffect(event.skillId);
+            });
+        if (!hasModernImpact)
+        {
+            BattleAttackEffect effect;
+            effect.FollowUnitId = unitId;
+            effect.VisualEffectId = KysChess::EFT_HIT[int(bindings_.random.rand() * KysChess::EFT_HIT.size())];
+            effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
+            effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
+            effect.TotalFrame = effect.TotalEffectFrame;
+            effect.VisualOnly = 1;
+            bindings_.attackEffects.push_back(std::move(effect));
+        }
         bindings_.hurtFlashTimers[unitId] = HURT_FLASH_DURATION;
     }
 
@@ -368,9 +376,11 @@ void BattleSceneFrameApplier::spawnRoleEffect(
 
     BattleAttackEffect effect;
     effect.FollowUnitId = event.targetUnitId;
+    effect.SourceUnitId = event.sourceUnitId;
+    effect.TargetUnitId = event.targetUnitId;
     effect.Pos = { 0.0f, 0.0f, ROLE_STATUS_EFT_Z_OFFSET };
-    effect.VisualEffectId = event.effectId;
-    effect.Path = std::format("eft/eft{:03}", event.effectId);
+    effect.VisualEffectId = KysChess::battleCastEffectId(event.skillId, event.effectId);
+    effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
     effect.RoleEffectType = event.roleEffectType;
     const bool isCue = event.roleEffectType != KysChess::Battle::BattleRoleEffectType::Standard;
     // 僅合併新增的語意提示；原有治療等 EFT 保留獨立播放。
@@ -385,6 +395,15 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     effect.Tint = BattleSceneFrameApplierDetail::toSceneColor(event.color);
     effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
     effect.TotalFrame = !isCue && event.durationFrames > 0 ? std::max(event.durationFrames, effect.TotalEffectFrame) : std::max(1, effect.TotalEffectFrame);
+    if (KysChess::usesModernBattleEffect(event.skillId))
+    {
+        // 起手提示跟隨手前方，只播一次短閃；不再於施術者身上重播舊彈道。
+        effect.RenderDirection = event.velocity;
+        effect.Pos = event.velocity * BattleQiHandReach;
+        effect.Pos.z = 0.0f;
+        effect.TotalFrame = effect.TotalEffectFrame;
+        effect.Tint.a = 210;
+    }
     effect.Frame = 0;
     effect.VisualOnly = 1;
     effect.VisualTeam = unit->team;
@@ -419,6 +438,21 @@ void BattleSceneFrameApplier::spawnProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
+    if (!existing && KysChess::usesModernBattleEffect(event.skillId))
+    {
+        const int castId = KysChess::battleCastEffectId(event.skillId, event.visualEffectId);
+        const bool hasRelease = std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
+            { return active.FollowUnitId == event.sourceUnitId
+                && active.VisualEffectId == castId && active.Frame <= 1; });
+        if (!hasRelease)
+        {
+            auto cue = event;
+            cue.targetUnitId = event.sourceUnitId;
+            cue.velocity = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
+            cue.velocity.normXYTo(1.0f);
+            spawnRoleEffect(cue, effects);
+        }
+    }
 }
 
 template <class Effects>
@@ -445,6 +479,23 @@ void BattleSceneFrameApplier::impactProjectile(
     if (!effect.Through)
     {
         BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
+    }
+    if (KysChess::usesModernBattleEffect(event.skillId))
+    {
+        // 接觸閃光跟隨受擊者的胸口，貫穿彈體繼續飛行。
+        BattleAttackEffect impact;
+        impact.VisualEffectId = event.skillId == 49 ? KysChess::EFT_MERIDIAN_IMPACT : KysChess::EFT_QI_IMPACT;
+        impact.Path = std::format("eft/eft{:03}", impact.VisualEffectId);
+        impact.TotalEffectFrame = effects.effectFrameCount(impact.Path);
+        impact.TotalFrame = impact.TotalEffectFrame;
+        impact.FollowUnitId = event.targetUnitId;
+        impact.RenderDirection = effect.RenderDirection;
+        impact.VisualTeam = effect.VisualTeam;
+        impact.SourceUnitId = event.sourceUnitId;
+        impact.TargetUnitId = event.targetUnitId;
+        impact.VisualOnly = 1;
+        impact.Tint.a = 255;
+        bindings_.attackEffects.push_back(std::move(impact));
     }
 }
 
@@ -496,18 +547,24 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     Effects& effects) const
 {
     effect.VisualOnly = 1;
+    effect.SourceUnitId = event.sourceUnitId;
+    effect.TargetUnitId = event.targetUnitId;
     effect.Tint = { 255, 255, 255, 255 };
     effect.VisualTeam = resolveVisualTeam(event.sourceUnitId);
     effect.Through = event.through ? 1 : 0;
     effect.Pos = event.position;
     effect.Velocity = event.velocity;
+    if (event.velocity.norm() > 0.01f) effect.RenderDirection = event.velocity;
+    else if (KysChess::usesModernBattleEffect(event.skillId) && effect.RenderDirection.norm() == 0.0f)
+        effect.RenderDirection = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
     effect.TotalFrame = std::max(1, event.durationFrames);
-    if (event.visualEffectId >= 0)
+    const int visualEffectId = KysChess::battleProjectileEffectId(event.skillId, event.visualEffectId);
+    if (visualEffectId >= 0)
     {
-        if (effect.VisualEffectId != event.visualEffectId)
+        if (effect.VisualEffectId != visualEffectId)
         {
-            effect.VisualEffectId = event.visualEffectId;
-            effect.Path = std::format("eft/eft{:03}", event.visualEffectId);
+            effect.VisualEffectId = visualEffectId;
+            effect.Path = std::format("eft/eft{:03}", visualEffectId);
             effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
         }
         effect.TotalFrame = std::max(effect.TotalFrame, effect.TotalEffectFrame);

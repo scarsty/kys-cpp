@@ -14,6 +14,23 @@
 
 namespace BattleSceneRenderMath
 {
+inline float projectedProjectileAngle(FPoint from, FPoint to)
+{
+    return std::atan2(to.y - from.y, to.x - from.x);
+}
+
+// TextureManager 會減去未縮放的索引錨點；先補償它，讓縮放及旋轉後的彈尖仍落在指定位置。
+inline FPoint directionalSpriteRenderPosition(FPoint position, FPoint size, FPoint anchor,
+    FPoint scale, float radians)
+{
+    const FPoint center{float(int(size.x * scale.x)) / 2, float(int(size.y * scale.y)) / 2};
+    const FPoint local{anchor.x * scale.x - center.x, anchor.y * scale.y - center.y};
+    const FPoint rotated{local.x * std::cos(radians) - local.y * std::sin(radians),
+        local.x * std::sin(radians) + local.y * std::cos(radians)};
+    return {position.x + anchor.x - center.x - rotated.x,
+        position.y + anchor.y - center.y - rotated.y};
+}
+
 inline constexpr int FightStyleCount = 5;
 inline constexpr int HurtFlashPeriod = 3;
 
