@@ -83,20 +83,28 @@ void drawChoice(const UiChoice& control, const std::string& title, const std::st
 ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) :
     UiScreen(UiFocusDirection::Vertical), settings_(settings)
 {
+    const auto preview = [this](auto)
+    {
+        SystemSettings::getInstance()->update(this->settings(), false);
+    };
     int row{ };
     for (auto& toggle : toggles_)
     {
         toggle.control = addChild<UiToggle>(settings.*toggle.field);
+        toggle.control->onChange(preview);
         toggle.control->setFrame(rowFrame(row++));
     }
     for (auto& volume : volumes_)
     {
         volume.control = addChild<UiSlider>(settings.*volume.field);
+        volume.control->onChange(preview);
         volume.control->layoutTrack(rowFrame(row++), rowX + trackInset, trackWidth);
     }
     speed_ = addChild<UiChoice>(3, 2 - settings.battleSpeed);
+    speed_->onChange(preview);
     speed_->setFrame(rowFrame(row++));
     language_ = addChild<UiChoice>(2, settings.simplifiedChinese ? 1 : 0);
+    language_->onChange(preview);
     language_->setFrame(rowFrame(row++));
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     fullscreen_ = addChild<UiRegion>(rowFrame(row++));
@@ -142,11 +150,6 @@ SystemSettingsData ChessSystemSettingsMenu::settings() const
     value.borderlessFullscreen = SystemSettings::getInstance()->data().borderlessFullscreen;
 #endif
     return value;
-}
-
-void ChessSystemSettingsMenu::onValueChanged()
-{
-    SystemSettings::getInstance()->update(settings(), false);
 }
 
 void ChessSystemSettingsMenu::draw()

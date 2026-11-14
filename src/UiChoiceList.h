@@ -42,6 +42,7 @@ class UiChoiceList : public UiScrollArea
             scrollBy({0, bottom - offset().y - state().viewport().h});
     }
 
+protected:
     bool onNavigate(UiNavigation navigation) override
     {
         if (navigation.dx() || navigation.dy() || navigation.action == UiNavigation::Next ||
@@ -50,10 +51,9 @@ class UiChoiceList : public UiScrollArea
             select(std::clamp(selected_ + navigation.step(), 0, count_ - 1));
             return true;
         }
-        return UiScrollArea::onNavigate(navigation);
+        return scroll(navigation);
     }
 
-protected:
     bool onTap(UiPoint start, UiPoint end) override
     {
         const int pressed = int(start.y) / rowHeight_;

@@ -49,6 +49,15 @@ TEST_CASE("Scrollable choices suppress activation after dragging and reset captu
     event.phase = PointerPhase::ButtonUp;
     CHECK(list.onPointerEvent(event) == Widget::PointerResult::Handled);
     CHECK(list.selected() == tapped);
+
+    EngineEvent key{ };
+    key.type = EVENT_KEY_DOWN;
+    key.key.key = SDLK_DOWN;
+    list.dispatchInput(key);
+    CHECK(list.selected() == tapped + 1);
+    key.key.key = SDLK_END;
+    list.dispatchInput(key);
+    CHECK(list.offset().y == list.maximum().y);
 }
 
 TEST_CASE("Live scroll areas retain reading position and stop following on user input", "[ui][interactions]")
@@ -57,7 +66,10 @@ TEST_CASE("Live scroll areas retain reading position and stop following on user 
     area.setFollowLatest(true);
     area.layout({ 10, 20, 200, 100 }, { 600, 1000 });
     CHECK(area.offset().y == 900);
-    area.onNavigate({ UiNavigation::PageUp });
+    EngineEvent page{ };
+    page.type = EVENT_KEY_DOWN;
+    page.key.key = SDLK_PAGEUP;
+    area.dispatchInput(page);
     CHECK_FALSE(area.followingLatest());
     const auto readingPosition = area.offset().y;
     area.layout({ 10, 20, 200, 100 }, { 600, 2000 });
@@ -91,7 +103,11 @@ TEST_CASE("Scroll areas keep child clicks separate from viewport dragging", "[ui
     screen.dispatchPointerEvent(event);
     CHECK(area->offset().y == 0);
 
-    CHECK(area->onNavigate({ UiNavigation::Next }));
+    EngineEvent next{ };
+    next.type = EVENT_KEY_DOWN;
+    next.key.key = SDLK_TAB;
+    area->focusChild(-1);
+    screen.dispatchInput(next);
     CHECK(area->focusedChild() == row);
     event.phase = PointerPhase::Wheel;
     event.wheel.y = -1;

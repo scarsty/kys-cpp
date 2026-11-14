@@ -87,12 +87,17 @@ public:
         memory_.drawn.push_back(name_);
     }
 
-    void onPointerInputReset() override
+    PointerResult onPointerEvent(const PointerEvent& event) override
     {
-        ++resets;
+        if (event.phase != PointerPhase::Cancel)
+        {
+            return PointerResult::Ignored;
+        }
+        ++pointerCancels;
+        return PointerResult::Handled;
     }
 
-    int resets{ };
+    int pointerCancels{ };
     int confirms{ };
 
 private:

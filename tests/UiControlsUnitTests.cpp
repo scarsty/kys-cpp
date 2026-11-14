@@ -19,12 +19,6 @@ TEST_CASE("Value controls use deferred actions and consume activation while busy
         int changes{ };
         int parentConfirms{ };
 
-        void onValueChanged() override
-        {
-            CHECK_FALSE(dispatching);
-            ++changes;
-        }
-
         bool onEvent(EngineEvent& event) override
         {
             if (isPressOK(event))
@@ -37,6 +31,13 @@ TEST_CASE("Value controls use deferred actions and consume activation while busy
 
     auto* toggle = screen.addChild<UiToggle>(true);
     auto* choice = screen.addChild<UiChoice>(3, 2);
+    const auto changed = [&](auto)
+    {
+        CHECK_FALSE(screen.dispatching);
+        ++screen.changes;
+    };
+    toggle->onChange(changed);
+    choice->onChange(changed);
     memory.onInput = [&](Widget& target)
     {
         if (screen.changes == 2)
@@ -85,6 +86,28 @@ TEST_CASE("Value controls clamp sliders and wrap choices", "[ui][interactions]")
     CHECK(choice.value() == 2);
 }
 
+TEST_CASE("Value controls notify their explicit listener only when the value changes", "[ui][interactions]")
+{
+    Widget screen;
+    auto* group = screen.addChild<Widget>();
+    auto* slider = group->addChild<UiSlider>(95);
+    int changes{ };
+    slider->onChange([&](int value)
+        {
+            CHECK(value == slider->value());
+            ++changes;
+        });
+    slider->focus();
+    EngineEvent event{ };
+    event.type = EVENT_KEY_DOWN;
+    event.key.key = SDLK_RIGHT;
+    screen.dispatchInput(event);
+    CHECK(slider->value() == 100);
+    CHECK(changes == 1);
+    screen.dispatchInput(event);
+    CHECK(changes == 1);
+}
+
 TEST_CASE("Finite lifetime work leaves the screen open and preserves slider capture", "[ui][coroutine][lifetime]")
 {
     MemoryUi memory;
@@ -93,6 +116,12 @@ TEST_CASE("Finite lifetime work leaves the screen open and preserves slider capt
     TestView screen(memory, "slider");
     auto* slider = screen.addChild<UiSlider>();
     slider->layoutTrack({ 0, 0, 100, 30 }, 0, 100);
+    int changes{ };
+    slider->onChange([&](int)
+        {
+            CHECK_FALSE(screen.actionRunning());
+            ++changes;
+        });
     bool workFinished{ };
     int stage{ }, previousFrame{ };
     auto work = [&]() -> UiTask<void>
@@ -126,4 +155,5 @@ TEST_CASE("Finite lifetime work leaves the screen open and preserves slider capt
     };
     runUi(session, application(), waitForShutdown(ui));
     CHECK(stage == 4);
+    CHECK(changes == 2);
 }

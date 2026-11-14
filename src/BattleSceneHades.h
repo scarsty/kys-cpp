@@ -70,7 +70,6 @@ private:
     void drawBackground() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onTouchSample(const TouchSample& sample) override;
-    void onPointerInputReset() override;
     TouchPolicy touchPolicy() const override;
 
 

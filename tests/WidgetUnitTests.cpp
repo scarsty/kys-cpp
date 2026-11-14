@@ -218,6 +218,39 @@ TEST_CASE("Keyboard activation and text entry follow the focused child",
     CHECK(root.textInputTarget() == selected);
 }
 
+TEST_CASE("Invalidating pointer ownership cancels the screen once with or without capture", "[ui][pointer]")
+{
+    struct Screen : TestView
+    {
+        using TestView::TestView;
+        using Widget::invalidatePointerOwnership;
+    };
+
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    Screen screen(memory, "pointer-reset");
+    screen.setSize(200, 100);
+    auto* child = screen.addChild<UiRegion>();
+    child->setFrame({ 0, 0, 100, 100 });
+    auto presentation = ui.open(screen);
+
+    PointerEvent event;
+    event.phase = PointerPhase::ButtonDown;
+    event.button = SDL_BUTTON_LEFT;
+    event.uiPosition = { 30, 30 };
+    SECTION("a child owns capture") { }
+    SECTION("the screen owns capture") { event.uiPosition.x = 150; }
+    screen.dispatchPointerEvent(event);
+    const int before = screen.pointerCancels;
+    screen.invalidatePointerOwnership();
+    CHECK(screen.pointerCancels == before + 1);
+    CHECK(child->getState() == Widget::NodeNormal);
+    CHECK(screen.getState() == Widget::NodeNormal);
+    screen.invalidatePointerOwnership();
+    CHECK(screen.pointerCancels == before + 2);
+}
+
 TEST_CASE("Context actions require an explicit binding independently of dismissal", "[ui][coroutine][actions]")
 {
     MemoryUi memory;

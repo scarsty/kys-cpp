@@ -18,7 +18,6 @@ public:
 private:
     SystemSettingsData settings() const;
     void draw() override;
-    void onValueChanged() override;
 
     struct Toggle
     {

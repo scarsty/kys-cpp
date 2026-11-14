@@ -114,11 +114,11 @@ TEST_CASE("Synchronous actions run after dispatch and use the same busy gate", "
     CHECK(invoked == 1);
 }
 
-TEST_CASE("Completed actions accept the next event without a frame or screen reset", "[ui][coroutine][actions]")
+TEST_CASE("Completed actions accept the next event without a frame or gesture cancellation", "[ui][coroutine][actions]")
 {
     MemoryUi memory;
     TestView view(memory, "actions");
-    int pending{ }, completed{ }, firstFrame{ }, initialResets{ };
+    int pending{ }, completed{ }, firstFrame{ }, initialCancellations{ };
     memory.onPresent = [&]
     {
         if (memory.frames == 1)
@@ -143,12 +143,12 @@ TEST_CASE("Completed actions accept the next event without a frame or screen res
                 if (++completed == 1)
                 {
                     firstFrame = memory.frames;
-                    initialResets = view.resets;
+                    initialCancellations = view.pointerCancels;
                 }
                 else
                 {
                     CHECK(memory.frames == firstFrame);
-                    CHECK(view.resets == initialResets);
+                    CHECK(view.pointerCancels == initialCancellations);
                     co_await view.complete(9);
                 }
             }));

@@ -106,7 +106,7 @@ bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
         activationGate_.reset();
         session.windowInteractive_ = event.type == EVENT_WINDOW_FOCUS_GAINED || event.type == EVENT_DID_ENTER_FOREGROUND;
         session.inputTransition();
-        Widget::resetPointerInputForSystemTransition();
+        PointerInput::instance().resetTouchState();
         if (event.type == EVENT_DID_ENTER_BACKGROUND)
         {
             Audio::getInstance()->pauseMusic();

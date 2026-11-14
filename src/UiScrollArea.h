@@ -69,37 +69,26 @@ public:
         }
     }
 
-    bool onNavigate(UiNavigation navigation) override
+    // 畫面的捲動快捷操作也使用此命令，不重新分派子控制項的輸入。
+    bool scroll(UiNavigation navigation)
     {
+        if (keys_ == Keys::Pages && (navigation.dx() || navigation.dy()))
+        {
+            return false;
+        }
         UiPoint delta{ };
         switch (navigation.action)
         {
         case UiNavigation::Up:
-            if (keys_ == Keys::Pages)
-            {
-                return false;
-            }
             delta.y = -30;
             break;
         case UiNavigation::Down:
-            if (keys_ == Keys::Pages)
-            {
-                return false;
-            }
             delta.y = 30;
             break;
         case UiNavigation::Left:
-            if (keys_ == Keys::Pages)
-            {
-                return false;
-            }
             delta.x = -30;
             break;
         case UiNavigation::Right:
-            if (keys_ == Keys::Pages)
-            {
-                return false;
-            }
             delta.x = 30;
             break;
         case UiNavigation::PageUp:
@@ -115,7 +104,7 @@ public:
             delta.y = scroll_.maximum().y - scroll_.offset().y;
             break;
         default:
-            return Widget::onNavigate(navigation);
+            return false;
         }
         userScroll(delta);
         return true;
@@ -125,7 +114,7 @@ public:
     {
         if (event.phase == PointerPhase::Cancel)
         {
-            onPointerInputReset();
+            cancelDrag();
             return PointerResult::Handled;
         }
         if (event.phase == PointerPhase::Wheel)
@@ -165,19 +154,15 @@ public:
         if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT)
         {
             const bool tap = !dragged_ && scroll_.contains(start_) && scroll_.contains(event.uiPosition);
-            onPointerInputReset();
+            cancelDrag();
             return tap && onTap(contentStart_, contentPoint(event.uiPosition)) ? PointerResult::Clicked : PointerResult::Handled;
         }
         return PointerResult::Ignored;
     }
 
-    void onPointerInputReset() final
-    {
-        scroll_.cancelDrag();
-        dragged_ = false;
-    }
-
 protected:
+    bool onNavigate(UiNavigation navigation) override { return scroll(navigation); }
+
     // 使用按下與放開時各自的內容座標，期間捲動不會誤認為同一列。
     virtual bool onTap(UiPoint start, UiPoint end) { return true; }
 
@@ -188,6 +173,12 @@ protected:
     }
 
 private:
+    void cancelDrag()
+    {
+        scroll_.cancelDrag();
+        dragged_ = false;
+    }
+
     UiScrollState scroll_;
     Keys keys_;
     UiPoint start_{ };

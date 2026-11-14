@@ -2,6 +2,8 @@
 
 #include "UiFocus.h"
 #include "UiRegion.h"
+#include <functional>
+#include <type_traits>
 
 // 焦點容器使用視覺子項作為唯一順序，不另存控制項索引或焦點旗標。
 class UiFocusGroup : public Widget
@@ -13,43 +15,65 @@ public:
     }
 };
 
-class UiToggle : public UiRegion
+// 值編輯是同步操作；只有明確註冊的監聽者收到更新，不沿 widget 樹傳遞。
+template <class Value>
+class UiValueControl : public UiRegion
 {
 public:
-    explicit UiToggle(bool value = false) : value_(value)
+    Value value() const { return value_; }
+
+    template <class Handler>
+    void onChange(Handler handler)
     {
-        onClick(*this, [this]
-            {
-                value_ = !value_;
-                notifyValueChanged();
-            });
+        static_assert(std::is_void_v<std::invoke_result_t<Handler&, Value>>,
+            "onChange edits values synchronously; use onClick for coroutine workflows");
+        changed_ = std::move(handler);
     }
 
-    bool value() const
+protected:
+    explicit UiValueControl(Value value) : value_(value) { }
+
+    void setValue(Value value)
     {
-        return value_;
+        if (value_ == value)
+        {
+            return;
+        }
+        value_ = value;
+        if (changed_)
+        {
+            changed_(value);
+        }
     }
 
 private:
-    bool value_;
+    Value value_;
+    std::function<void(Value)> changed_;
+};
+
+class UiToggle : public UiValueControl<bool>
+{
+public:
+    explicit UiToggle(bool value = false) : UiValueControl(value)
+    {
+        onClick(*this, [this]
+            {
+                setValue(!this->value());
+            });
+    }
 };
 
 // 單一選項欄位：確認或方向鍵循環切換，與滑桿使用相同的變更操作。
-class UiChoice : public UiRegion
+class UiChoice : public UiValueControl<int>
 {
 public:
-    explicit UiChoice(int count, int selected = 0) : count_(count), selected_(selected)
+    explicit UiChoice(int count, int selected = 0) : UiValueControl(selected), count_(count)
     {
         assert(count > 0 && selected >= 0 && selected < count);
         onClick(*this, [this]
             {
                 step(1);
             });
-    }
-
-    int value() const
-    {
-        return selected_;
     }
 
     bool onNavigate(UiNavigation navigation) override
@@ -65,23 +89,16 @@ public:
 private:
     void step(int delta)
     {
-        const int next = (selected_ + count_ + delta) % count_;
-        if (next == selected_)
-        {
-            return;
-        }
-        selected_ = next;
-        notifyValueChanged();
+        setValue((value() + count_ + delta) % count_);
     }
 
     int count_;
-    int selected_;
 };
 
-class UiSlider : public UiRegion
+class UiSlider : public UiValueControl<int>
 {
 public:
-    explicit UiSlider(int value = 0) : value_(std::clamp(value, 0, 100))
+    explicit UiSlider(int value = 0) : UiValueControl(std::clamp(value, 0, 100))
     {
         setPointerBehavior(PointerBehavior::Gesture);
     }
@@ -94,18 +111,13 @@ public:
         trackWidth_ = trackWidth;
     }
 
-    int value() const
-    {
-        return value_;
-    }
-
     bool onNavigate(UiNavigation navigation) override
     {
         if (!navigation.dx())
         {
             return false;
         }
-        edit(value_ + navigation.dx() * 5);
+        edit(value() + navigation.dx() * 5);
         return true;
     }
 
@@ -113,7 +125,7 @@ public:
     {
         if (event.phase == PointerPhase::Cancel)
         {
-            onPointerInputReset();
+            dragging_ = false;
             return PointerResult::Handled;
         }
         if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonDown)
@@ -135,11 +147,6 @@ public:
         return PointerResult::Ignored;
     }
 
-    void onPointerInputReset() override
-    {
-        dragging_ = false;
-    }
-
 private:
     void editFromPointer(float x)
     {
@@ -148,16 +155,9 @@ private:
 
     void edit(int value)
     {
-        value = std::clamp(value, 0, 100);
-        if (value_ == value)
-        {
-            return;
-        }
-        value_ = value;
-        notifyValueChanged();
+        setValue(std::clamp(value, 0, 100));
     }
 
-    int value_;
     int trackX_{ };
     int trackWidth_{ };
     bool dragging_{ };

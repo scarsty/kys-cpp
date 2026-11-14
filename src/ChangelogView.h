@@ -31,7 +31,7 @@ private:
     void draw() override;
     bool onNavigate(UiNavigation navigation) override
     {
-        return body_->onNavigate(navigation);
+        return body_->scroll(navigation);
     }
 
     struct Row

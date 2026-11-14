@@ -96,7 +96,7 @@ bool UIShop::onNavigate(UiNavigation navigation)
         ++quantityRepeats_;
         return true;
     }
-    return Widget::onNavigate(navigation);
+    return false;
 }
 
 void UIShop::changeQuantity(int index, int delta)

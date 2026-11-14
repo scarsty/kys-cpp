@@ -12,12 +12,7 @@ TextInput::TextInput(const std::string& title, int font_size) :
 
 bool TextInput::onEvent(EngineEvent& e)
 {
-    const auto change = editing_.handle(text_, e);
-    if (change == TextInputState::Change::Committed)
-    {
-        notifyValueChanged();
-    }
-    return change != TextInputState::Change::Ignored;
+    return editing_.handle(text_, e) != TextInputState::Change::Ignored;
 }
 
 void TextInput::draw()

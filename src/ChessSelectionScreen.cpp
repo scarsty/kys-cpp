@@ -396,7 +396,7 @@ void ChessSelectionScreen::layout()
 void ChessSelectionScreen::resetDetails()
 {
     restoredDetailScroll_.reset();
-    details_->onNavigate({ UiNavigation::First });
+    details_->scroll({ UiNavigation::First });
 }
 
 void ChessSelectionScreen::layoutDetails(UiRect viewport, int contentHeight)
@@ -959,7 +959,7 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     }
     if (details_->getVisible() && (paging || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last))
     {
-        return details_->onNavigate(navigation);
+        return details_->scroll(navigation);
     }
     if (expanded_)
     {

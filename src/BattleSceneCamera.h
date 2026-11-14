@@ -25,6 +25,8 @@ public:
 
     bool manualDragging() const { return manualDragging_; }
 
+    void cancelDrag() { manualDragging_ = false; }
+
     Pointf updateAuto(
         const Pointf& center,
         const BattleSceneUnitStore& units,

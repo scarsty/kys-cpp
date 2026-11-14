@@ -155,9 +155,9 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
     {
         if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
         {
-            return navigateFocus(navigation);
+            return false;
         }
-        body->onNavigate(navigation);
+        body->scroll(navigation);
         return true;
     }
 
@@ -232,7 +232,7 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
         });
     onOpen([this]
         {
-            onPointerInputReset();
+            clearPointerInteraction();
             touchInput_ = GameUtil::isMobileDevice();
             confirmation_.reset();
             touchHint_.clear();
@@ -730,7 +730,7 @@ void ChessPreparationScreen::roster()
         { .tooltip = "開啟後單擊上陣或下陣；目的地滿員時無法移動；關閉則單擊查看、雙擊移動", .selected = singleClickMovement_, .icon = Icon::Transfer });
     button("guide", { bench_.x + 244, bench_.y + 4, 46, 40 }, "", [this]
         {
-            onPointerInputReset();
+            clearPointerInteraction();
             guideStep_ = 0;
             rebuild();
         },
@@ -1527,7 +1527,7 @@ void ChessPreparationScreen::guide()
 void ChessPreparationScreen::finishGuide()
 {
     guideStep_ = -1;
-    onPointerInputReset();
+    clearPointerInteraction();
     auto settings = SystemSettings::getInstance()->snapshot();
     settings.preparationGuideSeen = true;
     SystemSettings::getInstance()->update(settings);
@@ -1878,6 +1878,11 @@ UiTask<void> ChessPreparationScreen::activateControl(UiFlow ui, const std::strin
 
 Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent& event)
 {
+    if (event.phase == PointerPhase::Cancel)
+    {
+        clearPointerInteraction();
+        return PointerResult::Handled;
+    }
     if (event.phase == PointerPhase::ButtonDown)
     {
         confirmation_.reset();
@@ -1897,7 +1902,7 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
     return PointerResult::Ignored;
 }
 
-void ChessPreparationScreen::onPointerInputReset()
+void ChessPreparationScreen::clearPointerInteraction()
 {
     tooltip_.reset();
     press_.cancelPress();

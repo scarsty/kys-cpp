@@ -35,7 +35,7 @@ SDL_Event commit(const char* text)
     return event;
 }
 
-// 與 TextInput 共用編輯狀態及通知規則，無需字型、紋理或遊戲資源。
+// 與 TextInput 共用編輯狀態，無需字型、紋理或遊戲資源。
 struct Editable : Widget
 {
     TextInputState editing;
@@ -52,12 +52,7 @@ struct Editable : Widget
 
     bool onEvent(EngineEvent& event) override
     {
-        const auto change = editing.handle(text, event);
-        if (change == TextInputState::Change::Committed)
-        {
-            notifyValueChanged();
-        }
-        return change != TextInputState::Change::Ignored;
+        return editing.handle(text, event) != TextInputState::Change::Ignored;
     }
 };
 }    //namespace
@@ -132,19 +127,13 @@ TEST_CASE("IME keys cannot delete committed text or activate a dialog on release
     CHECK(state.handle(text, key(SDLK_RETURN, false)) == TextInputState::Change::Ignored);
 }
 
-TEST_CASE("Text notifications, composition confirmation and session reset follow focused routing", "[ui][text-input][session]")
+TEST_CASE("Composition confirmation and session reset follow focused routing", "[ui][text-input][session]")
 {
     MemoryUi memory;
     UiSession session(memory.driver(), 1ms);
     UiFlow ui(session);
 
-    struct Screen : TestView
-    {
-        using TestView::TestView;
-        int changes{ };
-
-        void onValueChanged() override { ++changes; }
-    } screen(memory, "text");
+    TestView screen(memory, "text");
     screen.onBack(screen.resultAction(-1));
 
     auto* input = screen.addChild<Editable>();
@@ -162,7 +151,7 @@ TEST_CASE("Text notifications, composition confirmation and session reset follow
             target.dispatchTextEvent(event);
             event = key(SDLK_BACKSPACE, true);
             target.dispatchInput(event);
-            CHECK(screen.changes == 0);
+            CHECK(input->text.empty());
             event = key(SDLK_ESCAPE, true);
             target.dispatchInput(event);
             event = editing("");
@@ -178,7 +167,6 @@ TEST_CASE("Text notifications, composition confirmation and session reset follow
             event = key(SDLK_RETURN, false);
             target.dispatchInput(event);
             CHECK(screen.confirms == 0);
-            CHECK(screen.changes == 1);
             CHECK(input->text == "你");
             event = editing("繼續");
             target.dispatchTextEvent(event);

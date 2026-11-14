@@ -77,7 +77,6 @@ void Widget::clearChilds()
 void Widget::resetPointerState()
 {
     state_ = NodeNormal;
-    onPointerInputReset();
     for (const auto& child : childs_)
     {
         child->resetPointerState();
@@ -128,10 +127,11 @@ void Widget::setVisibleImpl(bool visible)
 void Widget::invalidatePointerOwnership()
 {
     PointerInput::instance().rejectActiveTouchContacts();
-    cancelPointerCapture();
-    if (auto* owner = input_root_)
+    if (!cancelPointerCapture() && input_root_)
     {
-        owner->onPointerInputReset();
+        PointerEvent cancel;
+        cancel.phase = PointerPhase::Cancel;
+        input_root_->handlePointerEvent(cancel);
     }
 }
 
@@ -149,12 +149,12 @@ void Widget::invalidateInteractions()
     }
 }
 
-void Widget::cancelPointerCapture()
+bool Widget::cancelPointerCapture()
 {
     auto* captured = std::exchange(pointer_capture_, nullptr);
     if (!captured)
     {
-        return;
+        return false;
     }
     PointerEvent cancel;
     cancel.phase = PointerPhase::Cancel;
@@ -163,10 +163,12 @@ void Widget::cancelPointerCapture()
     cancel.button = pointer_capture_identity_.button;
     cancel.uiPosition = PointerInput::instance().logicalPointerUiPosition();
     captured->handlePointerEvent(cancel);
-    if (auto* owner = input_root_; owner)
+    if (auto* owner = input_root_; owner && owner != captured)
     {
-        owner->onPointerInputReset();
+        // 根畫面也可能持有直接觸控或共用手勢，不將取消廣播到其他子項。
+        owner->handlePointerEvent(cancel);
     }
+    return true;
 }
 
 void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
@@ -239,11 +241,6 @@ bool Widget::navigateFocus(UiNavigation navigation)
         return false;
     }
     return true;
-}
-
-bool Widget::onNavigate(UiNavigation navigation)
-{
-    return focus_direction_ && navigateFocus(navigation);
 }
 
 bool Widget::hasKeyboardFocus() const
@@ -462,16 +459,6 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     routePointerEventToAncestors(target, event);
 }
 
-void Widget::resetPointerInputForSystemTransition()
-{
-    cancelPointerCapture();
-    PointerInput::instance().resetTouchState();
-    if (auto* owner = input_root_)
-    {
-        owner->onPointerInputReset();
-    }
-}
-
 void Widget::layoutSelfChilds()
 {
     if (!visible_)
@@ -525,7 +512,7 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
     if (auto navigation = uiNavigation(event, navigation_keys_))
     {
         navigation->repeated = navigation->repeated || repeated;
-        if (onNavigate(*navigation))
+        if (onNavigate(*navigation) || (focus_direction_ && navigateFocus(*navigation)))
         {
             return true;
         }
@@ -723,12 +710,4 @@ void Widget::updateActionHover(UiPoint point)
 bool Widget::actionRunning() const
 {
     return action_scope_ && action_scope_->busy();
-}
-
-void Widget::notifyValueChanged()
-{
-    for (auto* owner = parent_; owner; owner = owner->parent_)
-    {
-        owner->onValueChanged();
-    }
 }

@@ -133,7 +133,8 @@ void UiSession::inputTransition()
         }
         presentation->view_.navigation_repeat_.reset();
     }
-    cancelInputGestures();
+    Widget::invalidatePointerOwnership();
+    driver_.rejectHeldInput();
     Widget::input_root_ = inputOwner();
     if (auto* presentation = inputPresentation())
     {
@@ -164,7 +165,6 @@ void UiSession::detach(UiPresentation& presentation)
     assert(!Widget::input_dispatch_);
     if (textInputTarget_ && presentation.view_.containsPointerTarget(textInputTarget_))
         endTextInput();
-    Widget::cancelPointerCaptureForSubtree(&presentation.view_);
     const auto found = std::ranges::find(presentations_, &presentation);
     assert(found != presentations_.end());
     presentations_.erase(found);

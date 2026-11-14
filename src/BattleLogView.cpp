@@ -329,5 +329,5 @@ void BattleLogView::draw()
 
 bool BattleLogView::onNavigate(UiNavigation navigation)
 {
-    return body_->onNavigate(navigation);
+    return body_->scroll(navigation);
 }

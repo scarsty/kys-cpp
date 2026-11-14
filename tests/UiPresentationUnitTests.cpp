@@ -124,10 +124,13 @@ TEST_CASE("Scoped presentations restore focus while visuals without input stay v
             CHECK(ui.ownsInput(parent));
         }
         CHECK(session.ownsInput(parent));
-        CHECK(parent.resets >= 2);
+        CHECK(parent.pointerCancels == 1);
     };
     runUi(session, flow(), waitForShutdown(ui));
     CHECK(session.inputOwner() == nullptr);
+    CHECK(parent.pointerCancels == 2);
+    CHECK(child.pointerCancels == 1);
+    CHECK(decoration.pointerCancels == 0);
     CHECK(memory.dismissals == 2);
     CHECK(std::ranges::count(memory.drawn, "parent") == memory.frames);
     CHECK(std::ranges::count(memory.drawn, "decoration") == memory.frames);

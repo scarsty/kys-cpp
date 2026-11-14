@@ -4,7 +4,6 @@
 #include "UiActions.h"
 #include "UiNavigation.h"
 #include "UiTypes.h"
-#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -234,8 +233,6 @@ protected:
 
     void setPointerBehavior(PointerBehavior behavior) { pointer_behavior_ = behavior; }
 
-    virtual void onValueChanged() { }
-
     virtual std::optional<UiRect> textInputArea() const { return { }; }
 
     virtual void onTextInputEnded() { }
@@ -261,16 +258,13 @@ protected:
         return false;
     }
 
-    virtual bool onNavigate(UiNavigation navigation);
+    // 自訂導航未處理時，由框架繼續既有的焦點導航，不需呼叫基底實作。
+    virtual bool onNavigate(UiNavigation navigation) { return false; }
 
     // 補充此控制項的手勢；Ignored 交回框架，不需呼叫基底實作。
     virtual PointerResult onPointerEvent(const PointerEvent& event);
 
     virtual void onTouchSample(const TouchSample& sample)
-    {
-    }
-
-    virtual void onPointerInputReset()
     {
     }
 
@@ -284,8 +278,6 @@ protected:
     bool isPressCancel(EngineEvent& e);
 
     bool isPressContextMenu(EngineEvent& e);
-
-    void notifyValueChanged();
 
     Widget* hoverTarget(UiPoint point);
     Widget* findPointerTarget(UiPoint point);
@@ -361,9 +353,8 @@ private:
         const PointerEvent& event);
     void notifyPointerActivationPath(Widget* target);
     void clearPointerHoverSelfChilds();
-    static void resetPointerInputForSystemTransition();
     bool containsPointerTarget(const Widget* target) const;
-    static void cancelPointerCapture();
+    static bool cancelPointerCapture();
     static void cancelPointerCaptureForSubtree(const Widget* subtree);
     void checkSelfState(EngineEvent& e);
 };

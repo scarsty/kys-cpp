@@ -2200,6 +2200,14 @@ void BattleSceneHades::drawPaperView()
 
 Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event)
 {
+    if (event.phase == PointerPhase::Cancel)
+    {
+        piece_pointer_.reset();
+        paper_camera_touch_.reset();
+        battle_control_capture_.reset();
+        camera_.cancelDrag();
+        return PointerResult::Handled;
+    }
     const PointerIdentity pointer{event.source, event.pointerId,
         event.phase == PointerPhase::Motion ? std::uint8_t{SDL_BUTTON_LEFT} : event.button};
     int uiW = 0;
@@ -2225,10 +2233,6 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
                     return activateBattleControl(std::move(ui), control);
                 });
         }
-        else if (event.phase == PointerPhase::Cancel)
-        {
-            battle_control_capture_.cancel(pointer);
-        }
         return PointerResult::Handled;
     }
 
@@ -2238,11 +2242,12 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
             && std::hypot(event.uiPosition.x - piece_press_position_.x,
                 event.uiPosition.y - piece_press_position_.y) > 10.0f)
             pressed_unit_id_ = -1;
-        if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
+        if (event.phase == PointerPhase::ButtonUp)
         {
-            if (event.phase == PointerPhase::ButtonUp && event.insidePresent && pressed_unit_id_ >= 0
+            if (event.insidePresent && pressed_unit_id_ >= 0
                 && std::hypot(event.uiPosition.x - piece_press_position_.x,
-                    event.uiPosition.y - piece_press_position_.y) <= 10.0f)
+                       event.uiPosition.y - piece_press_position_.y)
+                    <= 10.0f)
             {
                 inspected_unit_id_ = pressed_unit_id_;
                 inspector_pinned_ = true;
@@ -2327,7 +2332,7 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
         {
             return PointerResult::Handled;
         }
-        if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
+        if (event.phase == PointerPhase::ButtonUp)
         {
             return PointerResult::Handled;
         }
@@ -2401,13 +2406,6 @@ void BattleSceneHades::onTouchSample(const TouchSample& sample)
     }
 }
 
-void BattleSceneHades::onPointerInputReset()
-{
-    piece_pointer_.reset();
-    paper_camera_touch_.reset();
-    battle_control_capture_.reset();
-}
-
 bool BattleSceneHades::canToggleBattlePause() const
 {
     return battleSceneCanTogglePause(result_);
@@ -2449,10 +2447,8 @@ UiTask<void> BattleSceneHades::confirmBattleSurrender(UiFlow& ui)
 
     const bool wasPaused = battle_paused_;
     setBattlePaused(true);
-    onPointerInputReset();
     invalidatePointerOwnership();
     const int choice = co_await KysChess::runChessChoiceMenu(ui, "是否結束本場戰鬥？", { "繼續戰鬥", "確認投降（本場判負）" });
-    onPointerInputReset();
     invalidatePointerOwnership();
     if (choice != 1)
     {

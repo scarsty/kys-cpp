@@ -59,7 +59,7 @@ private:
     void drawTopmostOverlay() override;
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
-    void onPointerInputReset() override;
+    void clearPointerInteraction();
 
     UiTask<void> dismiss();
     using View = ChessPreparationView;
