@@ -116,6 +116,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
     };
 
     Message box;
+    box.setBackgroundPolicy(UiBackground::SceneOnly);
     box.highlightValues = highlightValues;
     box.setText(text)
         .setFontSize(fontSize)

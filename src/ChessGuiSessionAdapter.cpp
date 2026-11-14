@@ -774,6 +774,7 @@ public:
                                                  battleSeed_(battleSeed),
                                                  actions_(std::move(actionIds))
     {
+        setBackgroundPolicy(UiBackground::SceneOnly);
         assert(actions_.size() == actionLabels.size());
 
         for (int slot = 0; slot < kChessFormationSlotCount; ++slot)

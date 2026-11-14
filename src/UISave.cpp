@@ -15,6 +15,7 @@
 
 UISave::UISave()
 {
+    setBackgroundPolicy(UiBackground::SceneOnly);
     onOpen([this]
         {
             refreshEntries();
