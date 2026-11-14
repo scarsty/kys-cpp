@@ -103,29 +103,6 @@ class ChessSelectionScreen : public UiScreen<int>
 public:
     ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items);
 
-    using Decision = int;
-
-    bool exitable() const
-    {
-        return exitable_;
-    }
-
-    const std::string& query() const
-    {
-        return query_;
-    }
-
-    void setQuery(std::string query)
-    {
-        query_ = std::move(query);
-        filter();
-    }
-
-    ChessComboBrowseData comboSource(int itemIndex) const
-    {
-        return items_.at(itemIndex).comboSource();
-    }
-
     void setDoubleClickConfirms(bool value) { doubleClickConfirms_ = value; }
 
     void setShopMode(bool value) { shopMode_ = value; }
@@ -180,6 +157,7 @@ public:
 
     void setDetailRenderer(std::function<void(int, UiRect)> renderer) { detailRenderer_ = std::move(renderer); }
 
+private:
     void layout() override;
     void draw() override;
     void drawTopmostOverlay() override;
@@ -188,7 +166,6 @@ public:
 
     uint64_t controlLayoutRevision() const override { return revision_; }
 
-private:
   UIRenderer::Drawing drawing_;
   void compose();
 

@@ -51,7 +51,15 @@ std::string synergyProgress(const ChessComboMetadata &combo)
 }
 } // namespace
 
-BattleStatsView::BattleStatsView()
+BattleStatsView::BattleStatsView(BattlePostBattleSummary summary, const BattleReport& report,
+    const ChessGameContent& content, const PreparedChessBattle& prepared,
+    const std::array<std::optional<ChessTalentId>, 2>& talents, std::string context) :
+    summary_(std::move(summary)),
+    report_(report),
+    content_(content),
+    teams_(buildChessBattleResultTeams(summary_, report, prepared, content, talents)),
+    context_(std::move(context)),
+    background_(Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture()))
 {
     setBackgroundPolicy(UiBackground::None);
     actions_ = addChild<UiFocusGroup>();
@@ -81,21 +89,6 @@ BattleStatsView::~BattleStatsView()
 {
     if (background_)
         Engine::destroyTexture(background_);
-}
-
-void BattleStatsView::setupPostBattle(const BattlePostBattleSummary &summary, const BattleReport &report,
-                                      const ChessGameContent &content, const PreparedChessBattle &prepared,
-                                      const std::array<std::optional<ChessTalentId>, 2> &talents, std::string context)
-{
-    summary_ = summary;
-    report_ = &report;
-    content_ = &content;
-    context_ = std::move(context);
-    teams_ = buildChessBattleResultTeams(summary, report, prepared, content, talents);
-    if (background_)
-        Engine::destroyTexture(background_);
-    background_ = Engine::getInstance()->cloneTexture(Engine::getInstance()->getMainTexture());
-    actions_->focusChild(0);
 }
 
 UiRect BattleStatsView::actionRect(int action) const
@@ -138,7 +131,7 @@ void BattleStatsView::drawTeam(int side, UiRect frame)
         const int smallTextY = y + (rowHeight - 14) / 2;
         asset("head", unit.identity.headId, {x, y + (rowHeight - 18) / 2, 18, 18}, false,
               unit.dead ? Color{160, 160, 160, 255} : Color{255, 255, 255, 255});
-        const auto *role = content_->role(unit.identity.realRoleId);
+        const auto* role = content_.role(unit.identity.realRoleId);
         assert(role);
         const UiRect rowFrame{ x, textY, width, rowHeight };
         const auto name = columns.cell(rowFrame, 0);
@@ -230,8 +223,8 @@ void BattleStatsView::drawTeamSummary(int side, UiRect frame)
         const auto &combo = team.synergies[index];
         const int sx = x + index / rowsPerColumn * columnWidth;
         const int sy = y + index % rowsPerColumn * 20;
-        const auto def = std::ranges::find(content_->combos(), combo.comboId, &ComboDef::id);
-        assert(def != content_->combos().end());
+        const auto def = std::ranges::find(content_.combos(), combo.comboId, &ComboDef::id);
+        assert(def != content_.combos().end());
         asset("chess-synergies", def->iconId, {sx, sy, 16, 16}, false, gold);
         const auto progress = synergyProgress(combo);
         if (columnCount == 1)
@@ -255,7 +248,7 @@ void BattleStatsView::draw()
     const auto title = timeout ? "戰鬥超時 · 我方判負" : summary_.battleResult == 0 ? "戰鬥勝利" : "戰鬥失敗";
     font->draw(title, 22, 28, 12, summary_.battleResult == 0 ? positive : negative);
     fittedText(context_, 16, timeout ? 290 : 176, 16, width - (timeout ? 480 : 366), muted);
-    const auto frames = std::format("{} 幀", report_->battleEndFrame());
+    const auto frames = std::format("{} 幀", report_.battleEndFrame());
     font->draw(frames, 16, width - 28 - textWidth(frames, 16), 16, gold);
     const int tableWidth = width - 44 - summaryWidth;
     const int summaryX = width - 16 - summaryWidth;
@@ -297,7 +290,7 @@ UiTask<void> BattleStatsView::selectAction(UiFlow ui, int action)
 {
     if (action == 0)
     {
-        BattleLogView log(BattleLogPresenter().present(summary_, *report_));
+        BattleLogView log(BattleLogPresenter().present(summary_, report_));
         co_await ui.run(log);
     }
     else

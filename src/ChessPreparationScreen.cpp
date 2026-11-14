@@ -1626,7 +1626,7 @@ UiTask<void> ChessPreparationScreen::openMenu(UiFlow ui, ChessContextMenuAction 
     {
         co_await complete(0);
     }
-    refresh();
+    rebuild();
 }
 
 void ChessPreparationScreen::requestAction(UiFlow &ui, ChessAction action, std::string message)

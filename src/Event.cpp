@@ -1228,16 +1228,16 @@ void Event::setSexual(int role_id, int value)
 UiTask<void> Event::shop(UiFlow& ui)
 {
     co_await oldTalk(ui, 0xB9E, 0x6F, 0);
-    UIShop shop;
-    shop.setShopID(rand_.rand_int(5));
+    auto& inventory = *Save::getInstance()->getShop(rand_.rand_int(5));
+    UIShop shop(inventory);
     int result = co_await ui.run(shop);
     if (result == 0)
     {
-        const int price = shop.calNeedMoney();
+        const int price = shop.totalPrice();
         for (int index = 0; index < SHOP_ITEM_COUNT; ++index)
         {
-            addItemWithoutHint(shop.shop_->ItemID[index], shop.plan_buy_[index]);
-            shop.shop_->Total[index] -= shop.plan_buy_[index];
+            addItemWithoutHint(inventory.ItemID[index], shop.purchases()[index]);
+            inventory.Total[index] -= shop.purchases()[index];
         }
         addItemWithoutHint(Item::MoneyItemID, -price);
     }

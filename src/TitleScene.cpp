@@ -13,6 +13,7 @@
 #include "DrawableOnCall.h"
 #include "ExternalJsonFileTransfer.h"
 #include "Font.h"
+#include "GameSave.h"
 #include "GameUtil.h"
 #include "INIReader.h"
 #include "InputBox.h"
@@ -268,7 +269,7 @@ struct ScopedTitleArtHide
 
 std::string getSlotTitle(int slot)
 {
-    if (slot == static_cast<int>(UISave::Slot::Auto))
+    if (slot == Save::AutoSlot)
     {
         return "自動檔";
     }
@@ -316,8 +317,6 @@ TitleScene::TitleScene()
         ++actionIndex;
     }
     menu_ = std::move(mt);
-    menu_load_ = std::make_unique<UISave>();
-    menu_load_->setPosition(500, 500);
     //render_message_ = 1;
 
     if (battle_mode_ == 2)
@@ -343,10 +342,6 @@ TitleScene::TitleScene()
     int k = rand.rand() * 139;
     k = 1;
     //Event::getInstance()->tryBattle(k, 0);
-}
-
-TitleScene::~TitleScene()
-{
 }
 
 void TitleScene::drawBackground()
@@ -404,7 +399,7 @@ UiTask<void> TitleScene::runExternalSaveFlow(UiFlow& ui)
 
 UiTask<int> TitleScene::promptExternalSaveSlot(UiFlow& ui)
 {
-    const int result = co_await KysChess::runChessChoiceMenu(ui, "選擇要處理的存檔", { getSlotSummary(1), getSlotSummary(2), getSlotSummary(3), getSlotSummary(static_cast<int>(UISave::Slot::Auto)) });
+    const int result = co_await KysChess::runChessChoiceMenu(ui, "選擇要處理的存檔", { getSlotSummary(1), getSlotSummary(2), getSlotSummary(3), getSlotSummary(Save::AutoSlot) });
     switch (result)
     {
     case 0:
@@ -414,7 +409,7 @@ UiTask<int> TitleScene::promptExternalSaveSlot(UiFlow& ui)
     case 2:
         co_return 3;
     case 3:
-        co_return static_cast<int>(UISave::Slot::Auto);
+        co_return Save::AutoSlot;
     default:
         co_return -1;
     }
@@ -480,7 +475,6 @@ UiTask<void> TitleScene::importExternalSaveSlot(UiFlow& ui, int slot)
                                 SDL_MESSAGEBOX_ERROR);
         co_return;
     }
-    menu_load_->refreshEntries();
 }
 
 namespace
@@ -597,7 +591,8 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     }
     if (r == 1)
     {
-        if (co_await runModalNode(ui, *view.menu_load_) >= 0)
+        UISave loadMenu(UISave::Mode::Load);
+        if (co_await runModalNode(ui, loadMenu) >= 0)
         {
             //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
             //Script::getInstance()->runScript(ui, GameUtil::PATH()+"script/0.lua");
@@ -644,14 +639,14 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     Audio::getInstance()->playMusic(16);
 
 #ifdef __EMSCRIPTEN__
-    bool hasAutoSave = Save::getInstance()->checkSaveFileExist(static_cast<int>(UISave::Slot::Auto));
+    bool hasAutoSave = Save::getInstance()->checkSaveFileExist(Save::AutoSlot);
     if (hasAutoSave)
     {
         const int r = co_await KysChess::runChessChoiceMenu(ui, "檢測到自動存檔，是否繼續？",
                                                             { "繼續棋局", "返回開頭" }, KysChess::ChessChoiceStyle::Confirmation);
         if (r == 0)
         {
-            if (co_await UISave::loadAuto(ui))
+            if (co_await loadGame(ui, Save::AutoSlot))
             {
                 co_await playGame(ui);
             }

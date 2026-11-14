@@ -432,29 +432,6 @@ struct BattleSceneRuntimeFrameEffects
 };
 }    // namespace
 
-int BattleSceneHades::getOperationType(int attackAreaType)
-{
-    return KysChess::Battle::toPresentationOperationKind(
-        KysChess::Battle::BattleCombatIntentPlanner().operationTypeForAttackArea(attackAreaType));
-}
-
-const char* BattleSceneHades::getOperationTypeName(int operationType)
-{
-    if (operationType == 0)
-    {
-        return "輕擊";
-    }
-    if (operationType == 1)
-    {
-        return "重擊";
-    }
-    if (operationType == 2)
-    {
-        return "遠程";
-    }
-    return "未知";
-}
-
 BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
     session_transition_source_(&session),
     frame_applier_({

@@ -5,10 +5,9 @@
 #include "UIRenderer.h"
 #include "strfunc.h"
 
-UIShop::UIShop()
+UIShop::UIShop(const Shop& shop) : shop_(shop)
 {
     setBackgroundPolicy(UiBackground::PreviousScreen);
-    plan_buy_.resize(SHOP_ITEM_COUNT, 0);
     for (int i = 0; i < SHOP_ITEM_COUNT; i++)
     {
         auto* text = addChild<Button>();
@@ -29,7 +28,7 @@ UIShop::UIShop()
     confirm->setText("確認").setPosition(x_, y_ + 190);
     onClick(*confirm, [this] -> UiTask<void>
         {
-            if (calNeedMoney() <= Save::getInstance()->getMoneyCountInBag())
+            if (totalPrice() <= Save::getInstance()->getMoneyCountInBag())
             {
                 co_await complete(0);
             }
@@ -51,11 +50,6 @@ UIShop::UIShop()
     //的前面几个是物品项，后面3个是按钮
 }
 
-void UIShop::setShopID(int id)
-{
-    shop_ = Save::getInstance()->getShop(id);
-}
-
 void UIShop::draw()
 {
     UIRenderer::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
@@ -67,18 +61,16 @@ void UIShop::draw()
     str = "品名             價格    存貨    持有    計劃";
     font->draw(str, 24, x, y, { 200, 150, 50, 255 });
 
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < SHOP_ITEM_COUNT; i++)
     {
-        auto item = Save::getInstance()->getItem(shop_->ItemID[i]);
+        auto item = Save::getInstance()->getItem(shop_.ItemID[i]);
         int count = Save::getInstance()->getItemCountInBag(item->ID);
         str = std::string(item->Name) + std::string(abs(12 - Font::getTextDrawSize(item->Name)), ' ');
-        str += std::format("{:8}{:8}{:8}{:8}", shop_->Price[i], shop_->Total[i], count, plan_buy_[i]);
-        // str = std::format("{:12}{:8}{:8}{:8}{:8}", item->Name, shop_->Price[i], shop_->Total[i], count,
-        // plan_buy_[i]);
+        str += std::format("{:8}{:8}{:8}{:8}", shop_.Price[i], shop_.Total[i], count, plan_buy_[i]);
         static_cast<Button*>(getChild(i))->setText(str);
     }
 
-    int need_money = calNeedMoney();
+    int need_money = totalPrice();
     str = std::format("總計銀兩{:8}", need_money);
     font->draw(str, 24, 300 + x, y + 25 + 6 * 25, { 255, 255, 255, 255 });
 
@@ -109,15 +101,15 @@ bool UIShop::onNavigate(UiNavigation navigation)
 
 void UIShop::changeQuantity(int index, int delta)
 {
-    plan_buy_[index] = std::clamp(plan_buy_[index] + delta, 0, int(shop_->Total[index]));
+    plan_buy_[index] = std::clamp(plan_buy_[index] + delta, 0, int(shop_.Total[index]));
 }
 
-int UIShop::calNeedMoney()
+int UIShop::totalPrice() const
 {
     int need_money = 0;
     for (int i = 0; i < SHOP_ITEM_COUNT; i++)
     {
-        need_money += plan_buy_[i] * shop_->Price[i];
+        need_money += plan_buy_[i] * shop_.Price[i];
     }
     return need_money;
 }

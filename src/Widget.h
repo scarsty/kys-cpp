@@ -218,7 +218,7 @@ public:
 
     int state_ = NodeNormal;
 
-    int getState()
+    int getState() const
     {
         return state_;
     }
@@ -298,13 +298,13 @@ public:
         return 0;
     }
 
+protected:
     bool isPressOK(EngineEvent& e);
 
     bool isPressCancel(EngineEvent& e);
 
     bool isPressContextMenu(EngineEvent& e);
 
-protected:
     void notifyValueChanged();
 
     Widget* hoverTarget(UiPoint point);

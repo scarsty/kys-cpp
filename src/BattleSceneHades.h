@@ -42,7 +42,7 @@ class PositionSwapNode;
 
 class BattleLogView;
 
-class BattleSceneHades : public UiScreen<int>
+class BattleSceneHades final : public UiScreen<int>
 {
     friend class PositionSwapNode;
 
@@ -50,20 +50,7 @@ public:
     explicit BattleSceneHades(KysChess::ChessGameSession& session);
     ~BattleSceneHades() override;
 
-    void setID(int id);
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
-    bool onEvent(EngineEvent& event) override;
-
-    //继承自基类的函数
-    virtual void draw() override;
-    void drawBackground() override;
-
-    virtual PointerResult onPointerEvent(const PointerEvent& event) override;
-    virtual void onTouchSample(const TouchSample& sample) override;
-    virtual void onPointerInputReset() override;
-    virtual TouchPolicy touchPolicy() const override;
-
-    virtual uint64_t controlLayoutRevision() const override { return battle_control_layout_revision_; }
 
     const BattleReport& getBattleReport() const { return battle_report_.report(); }
 
@@ -75,10 +62,19 @@ public:
     }
 
     BattlePostBattleSummary makePostBattleSummary() const;
-    static int getOperationType(int attackAreaType);
-    static const char* getOperationTypeName(int operationType);
 
-protected:
+private:
+    void setID(int id);
+    bool onEvent(EngineEvent& event) override;
+    void draw() override;
+    void drawBackground() override;
+    PointerResult onPointerEvent(const PointerEvent& event) override;
+    void onTouchSample(const TouchSample& sample) override;
+    void onPointerInputReset() override;
+    TouchPolicy touchPolicy() const override;
+
+    uint64_t controlLayoutRevision() const override { return battle_control_layout_revision_; }
+
     static constexpr int TILE_W = 36;
     static constexpr int TILE_H = 18;
     static constexpr int COORD_COUNT = BATTLEMAP_COORD_COUNT;

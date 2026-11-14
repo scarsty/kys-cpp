@@ -42,9 +42,9 @@ bool loadedAsset(const std::string& group, int id, UiRect frame)
 
 class BattleOverview : public UiScreen<int>
 {
-public:
-  UiTask<void> load(UiFlow ui);
-  UiTask<void> showCombo(UiFlow ui, int side, int comboId);
+private:
+    UiTask<void> load(UiFlow ui);
+    UiTask<void> showCombo(UiFlow ui, int side, int comboId);
 
 public:
     explicit BattleOverview(const ChessGameSession& session)
@@ -71,6 +71,7 @@ public:
             });
     }
 
+private:
     void draw() override
     {
         UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
@@ -199,7 +200,6 @@ public:
         return navigateFocus(navigation);
     }
 
-private:
     enum class Kind { Unit, Equipment, Combo };
     struct Target
     {

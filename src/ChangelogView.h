@@ -27,13 +27,13 @@ class ChangelogView final : public UiScreen<int>
 public:
     explicit ChangelogView(ChangelogData data);
 
+private:
     void draw() override;
     bool onNavigate(UiNavigation navigation) override
     {
         return body_->onNavigate(navigation);
     }
 
-private:
     struct Row
     {
         std::string text;

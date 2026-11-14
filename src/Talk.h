@@ -8,8 +8,6 @@
 class Talk : public UiScreen<int>
 {
 public:
-    using Decision = int;
-
     Talk()
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
@@ -31,10 +29,6 @@ public:
         setHeadID(h);
     }
 
-    virtual ~Talk() { }
-
-    virtual void draw() override;
-
     void setContent(std::string c) { content_ = c; }
 
     void setHeadID(int h) { head_id_ = h; }
@@ -42,6 +36,7 @@ public:
     void setHeadStyle(int s) { head_style_ = s; }
 
 private:
+    void draw() override;
     void prepareText();
     UiTask<void> advancePage();
     std::string content_;

@@ -49,15 +49,9 @@ struct ChessPreparationButtonOptions
 class ChessPreparationScreen : public UiScreen<int>
 {
 public:
-  explicit ChessPreparationScreen(const ChessGameSession &session, ChessGuiSessionAdapter &controller);
+    explicit ChessPreparationScreen(const ChessGameSession& session, ChessGuiSessionAdapter& controller);
 
-  using Decision = int;
-
-    void refresh()
-    {
-        rebuild();
-    }
-
+private:
     void applyActionResult(const PreparationAction& command, const ChessActionResult& result);
 
     void layout() override;
@@ -69,7 +63,6 @@ public:
 
     uint64_t controlLayoutRevision() const override { return layoutRevision_; }
 
-private:
     UiTask<void> dismiss();
     using View = ChessPreparationView;
     using Icon = ChessUiStyle::Icon;

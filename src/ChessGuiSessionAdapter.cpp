@@ -37,6 +37,7 @@
 #include "Engine.h"
 #include "Event.h"
 #include "ExternalJsonFileTransfer.h"
+#include "GameSave.h"
 #include "GameUtil.h"
 #include "InputBox.h"
 #include "Menu.h"
@@ -500,10 +501,9 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
     co_return items[result].action;
 }
 
-[[nodiscard]] UiTask<int> runSaveSlotMenu(UiFlow& ui, int mode)
+[[nodiscard]] UiTask<int> runSaveSlotMenu(UiFlow& ui, UISave::Mode mode)
 {
-    UISave menu;
-    menu.setMode(mode);
+    UISave menu(mode);
     co_return co_await ui.run(menu);
 }
 
@@ -755,7 +755,7 @@ void drawOfflineBattlePresentation(
 
 class ChessOfflineBattleScreenNode : public MenuDialog<>
 {
-public:
+private:
     UiTask<void> selectAction(UiFlow ui, int selected);
 
 public:
@@ -851,6 +851,7 @@ public:
         return std::move(opponent_);
     }
 
+private:
     void draw() override
     {
         drawOfflineBattlePresentation(local_, opponent_, content_, battleSeed_);
@@ -899,7 +900,6 @@ private:
         return ChessAction{ .type = ChessActionType::SetFormation, .chessInstanceIds = std::move(formation) };
     }
 
-public:
     void applyFormationResult(const ChessActionResult& result)
     {
         if (result.accepted)
@@ -1382,7 +1382,7 @@ void autoSavePostBattleGuiState(UiFlow& ui, const ChessGameSession& session, Che
 {
     if (session.isPostBattleAutosavePoint(previousPhase))
     {
-        UISave::autoSave(ui);
+        saveGame(ui, Save::AutoSlot);
     }
 }
 
@@ -1857,13 +1857,13 @@ UiTask<bool> ChessGuiSessionAdapter::runSystemMenu(UiFlow& ui)
         switch (*action)
         {
         case ChessContextMenuAction::LoadProgress:
-            if (co_await runSaveSlotMenu(ui, 0) >= 0)
+            if (co_await runSaveSlotMenu(ui, UISave::Mode::Load) >= 0)
             {
                 co_return true;
             }
             break;
         case ChessContextMenuAction::SaveProgress:
-            co_await runSaveSlotMenu(ui, 1);
+            co_await runSaveSlotMenu(ui, UISave::Mode::Save);
             break;
         case ChessContextMenuAction::ShowSystemSettings:
             co_await showSystemSettings(ui);
@@ -2338,7 +2338,6 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
             co_await battle.run(ui);
             assert(chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()));
             assert(!session_.transitionPending());
-            BattleStatsView stats;
             auto talents = teamTalents_;
             if (prepared.kind != PreparedChessBattleKind::Standalone)
             {
@@ -2350,10 +2349,10 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
                 std::format("挑戰 · {}", prepared.stableBattleId) :
                 prepared.kind == PreparedChessBattleKind::Standalone ? std::string("獨立戰鬥") :
                                                                        std::format("第 {} 關", battleFight + 1);
-            stats.setupPostBattle(
+            BattleStatsView stats(
                 battle.makePostBattleSummary(), battle.getBattleReport(), session_.content(), prepared, talents,
                 std::format("{} · {} · {}", context, chessDifficultyDisplayName(session_.content().difficulty()),
-                            chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)));
+                    chessBattleMapDisplayName(session_.content(), prepared.chosenMapId)));
             co_await ui.run(stats);
             actionResult = *battle.completedActionResult();
         }
@@ -2513,13 +2512,13 @@ UiTask<bool> ChessGuiSessionAdapter::openPreparationCommand(UiFlow& ui, ChessCon
         }
         break;
     case ChessContextMenuAction::LoadProgress:
-        if (co_await runSaveSlotMenu(ui, 0) >= 0)
+        if (co_await runSaveSlotMenu(ui, UISave::Mode::Load) >= 0)
         {
             co_return true;
         }
         break;
     case ChessContextMenuAction::SaveProgress:
-        co_await runSaveSlotMenu(ui, 1);
+        co_await runSaveSlotMenu(ui, UISave::Mode::Save);
         break;
     default: std::unreachable();
     }

@@ -21,7 +21,7 @@ public:
         return self;
     }
 
-    std::string getText() { return text_; }
+    std::string getText() const { return text_; }
 
     //注意：这个会导致焦点出现问题，通常是为了实现一些其他效果，请勿任意使用
     auto& setTextPosition(this auto& self, int x, int y)

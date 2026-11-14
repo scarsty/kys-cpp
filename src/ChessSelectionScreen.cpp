@@ -1107,13 +1107,14 @@ UiTask<void> ChessSelectionScreen::search(UiFlow ui)
 {
     if (auto query = co_await searchSelection(ui, query_))
     {
-        setQuery(std::move(*query));
+        query_ = std::move(*query);
+        filter();
     }
 }
 
 UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)
 {
-    const auto source = comboSource(index);
+    const auto source = items_.at(index).comboSource();
     assert(source.content);
     if (source.state)
     {

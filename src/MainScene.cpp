@@ -1,13 +1,13 @@
 #include "MainScene.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGuiSessionAdapter.h"
+#include "GameSave.h"
 #include "GameUtil.h"
 #include "GrpIdxFile.h"
 #include "Random.h"
 #include "Save.h"
 #include "SubScene.h"
 #include "TextureManager.h"
-#include "UISave.h"
 #include "UiFlow.h"
 #include "Weather.h"
 
@@ -421,7 +421,7 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
             }
             if (can_enter)
             {
-                UISave::autoSave(ui);
+                saveGame(ui, Save::AutoSlot);
                 //这里看起来要主动多画一帧，待修
                 co_await ui.nextFrame();
                 SubScene sub_map(i);

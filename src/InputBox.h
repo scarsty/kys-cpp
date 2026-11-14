@@ -36,9 +36,7 @@ public:
         return self;
     }
 
-    std::string getText() { return text_; }
-
-    virtual void setInputPosition(int x, int y);
+    void setInputPosition(int x, int y);
 
     auto& setTextColor(this auto& self, Color color)
     {

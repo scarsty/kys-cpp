@@ -40,6 +40,7 @@ public:
         return body_->offset();
     }
 
+private:
     void draw() override;
     bool onNavigate(UiNavigation navigation) override;
 
@@ -48,7 +49,6 @@ public:
         return revision_;
     }
 
-private:
     BattleLogViewModel model_;
     BattleLogFilter filter_;
     UiScrollArea* body_{};

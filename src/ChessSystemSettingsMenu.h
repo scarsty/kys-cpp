@@ -14,11 +14,12 @@ class ChessSystemSettingsMenu final : public UiScreen<std::optional<SystemSettin
 {
 public:
     explicit ChessSystemSettingsMenu(SystemSettingsData settings);
+
+private:
     SystemSettingsData settings() const;
     void draw() override;
     void onValueChanged() override;
 
-private:
     struct Toggle
     {
         const char* label;
