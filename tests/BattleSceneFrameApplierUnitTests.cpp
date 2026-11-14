@@ -286,7 +286,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEff
     CHECK(effect.Pos.x == 12.0f);
     CHECK(effect.Velocity.x == 2.0f);
     CHECK(effect.TotalFrame == 40);
-    CHECK(effect.Frame == 25);
+    CHECK(effect.Frame == 32);
     CHECK(effect.Tint.r == 255);
     CHECK(effect.Tint.g == 255);
     CHECK(effect.Tint.b == 255);
@@ -506,7 +506,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesVisualImpactShakeSoundAndRumble", "[ba
     CHECK(fixture.effects.rumbles[0].durationMs == 50);
 }
 
-TEST_CASE("BattleSceneFrameApplier_StoresSeparatePaperAnchorForTargetedText", "[battle][scene_frame_applier]")
+TEST_CASE("BattleSceneFrameApplier_TargetedTextKeepsAWorldAnchorForBothViews", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
     BattlePresentationFrame frame;
@@ -522,14 +522,59 @@ TEST_CASE("BattleSceneFrameApplier_StoresSeparatePaperAnchorForTargetedText", "[
     REQUIRE(fixture.textEffects.size() == 1);
     const auto& effect = fixture.textEffects.front();
     CHECK(effect.Text == "-50");
-    CHECK(effect.Pos.x == 77.5f);
-    CHECK(effect.Pos.y == -50.0f);
-    CHECK(effect.PaperFollowUnitId == 1);
-    REQUIRE(effect.PaperAnchor.has_value());
-    CHECK(effect.PaperAnchor->x == 100.0f);
-    CHECK(effect.PaperAnchor->y == 0.0f);
-    CHECK(effect.PaperAnchor->z == 0.0f);
-    CHECK(effect.PaperScreenOffsetX == -22.5f);
+    CHECK(effect.Pos.x == 100.0f);
+    CHECK(effect.Pos.y == 0.0f);
+    CHECK(effect.Pos.z == 0.0f);
+    CHECK(effect.FollowUnitId == 1);
+}
+
+TEST_CASE("Projectile trails follow sampled turns and impact light stays at the hit", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent event;
+    event.type = BattleVisualEventType::ProjectileSpawned;
+    event.effectId = 42;
+    event.sourceUnitId = 0;
+    event.targetUnitId = 1;
+    event.position = {50, 60};
+    event.durationFrames = 60;
+    event.through = true;
+    const auto apply = [&] {
+        BattlePresentationFrame frame;
+        frame.visualEvents = {event};
+        fixture.applier.apply(frame, fixture.effects);
+    };
+    apply();
+    REQUIRE(fixture.attackEffects.front().Trail.empty());
+    event.type = BattleVisualEventType::ProjectileMoved;
+    event.position = {70, 60};
+    apply();
+    event.position = {70, 90};
+    apply();
+    auto& projectile = fixture.attackEffects.front();
+    REQUIRE(projectile.Trail.size() == 2);
+    CHECK(projectile.Trail[0].position.x == 70);
+    CHECK(projectile.Trail[0].position.y == 60);
+    CHECK(projectile.Trail[1].position.x == 50);
+    CHECK(projectile.Trail[1].position.y == 60);
+    apply();
+    CHECK(projectile.Trail.size() == 2);
+    event.type = BattleVisualEventType::ProjectileHit;
+    apply();
+    const auto hit = projectile.ImpactPosition;
+    CHECK(projectile.ImpactFrames > 0);
+    event.type = BattleVisualEventType::ProjectileMoved;
+    event.position = {120, 100};
+    apply();
+    CHECK(projectile.ImpactPosition.x == hit.x);
+    CHECK(projectile.ImpactPosition.y == hit.y);
+    advanceBattlePresentationEffects(fixture.attackEffects, false);
+    CHECK(projectile.ImpactFrames == BattleImpactLightFrames);
+    CHECK(projectile.Trail.front().age == 0);
+    for (int i = 0; i < BattleProjectileTrailFrames; ++i)
+        advanceBattlePresentationEffects(fixture.attackEffects, true);
+    CHECK(projectile.Trail.empty());
+    CHECK(projectile.ImpactFrames == 0);
 }
 
 TEST_CASE("BattleSceneFrameApplier_DamageNumberShowsCriticalMultiplier", "[battle][scene_frame_applier]")

@@ -2,6 +2,37 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+TEST_CASE("Crowded battle numbers separate within the fixed logical canvas", "[battle][scene_render_math]")
+{
+    std::vector<UiRect> labels;
+    for (int i = 0; i < 12; ++i)
+    {
+        const auto placed = BattleSceneRenderMath::placeFloatingText({610, 380, 60, 22}, labels, {1280, 720});
+        for (const auto& previous : labels)
+        {
+            CHECK((placed.x + placed.w <= previous.x || previous.x + previous.w <= placed.x
+                || placed.y + placed.h <= previous.y || previous.y + previous.h <= placed.y));
+        }
+        CHECK(placed.x >= 16);
+        CHECK(placed.y >= 16);
+        CHECK(placed.x + placed.w <= 1264);
+        CHECK(placed.y + placed.h <= 704);
+        labels.push_back(placed);
+    }
+}
+
+TEST_CASE("Battle labels remain on screen at the edges", "[battle][scene_render_math]")
+{
+    for (const UiRect desired : {UiRect{-80, -20, 100, 24}, UiRect{1260, 710, 100, 24}})
+    {
+        const auto placed = BattleSceneRenderMath::placeFloatingText(desired, {}, {1280, 720});
+        CHECK(placed.x >= 16);
+        CHECK(placed.y >= 16);
+        CHECK(placed.x + placed.w <= 1264);
+        CHECK(placed.y + placed.h <= 704);
+    }
+}
+
 TEST_CASE("BattleSceneRenderMath_ConvertsFaceTowardsToRenderVector", "[battle][scene_render_math]")
 {
     CHECK(BattleSceneRenderMath::realTowardsFromFaceTowards(Towards_RightDown).x == 1);

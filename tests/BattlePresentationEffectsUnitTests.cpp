@@ -7,6 +7,37 @@
 
 using namespace KysChess::Battle;
 
+TEST_CASE("Projectile cores stay readable and trails fade without extending lifetime", "[battle][presentation]")
+{
+    BattleAttackEffect effect;
+    effect.TotalFrame = 60;
+    effect.Tint.a = 200;
+    effect.Frame = 45;
+    effect.Pos = {80, 40};
+    effect.Trail = {{{60, 40}, 1}, {{40, 40}, 4}};
+    auto samples = battleAttackSpriteSamples(effect, effect.Pos);
+    REQUIRE(samples.size() == 3);
+    CHECK(samples.back().alpha == 200);
+    CHECK_FALSE(samples.back().trail);
+    CHECK(samples[0].alpha > samples[1].alpha);
+    CHECK(samples[0].alpha < samples.back().alpha);
+    effect.Frame = 59;
+    CHECK(battleAttackRenderAlpha(effect) < 50);
+    effect.Frame = 60;
+    CHECK(battleAttackRenderAlpha(effect) == 0);
+}
+
+TEST_CASE("Battle text retains semantic opacity and fades out at the end", "[battle][presentation]")
+{
+    BattleTextEffect text;
+    text.color.a = 192;
+    CHECK(battleTextRenderAlpha(text) == 192);
+    text.Frame = 26;
+    CHECK(battleTextRenderAlpha(text) == 96);
+    text.Frame = BattleTextLifetimeFrames;
+    CHECK(battleTextRenderAlpha(text) == 0);
+}
+
 TEST_CASE("BattleAttackEffect_RenderTeamUsesVisualTeamOnly", "[battle][presentation][unit]")
 {
     BattleAttackEffect effect;

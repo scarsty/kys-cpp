@@ -177,23 +177,6 @@ inline std::vector<int> diedUnitIdsFor(const std::vector<KysChess::Battle::Battl
     return unitIds;
 }
 
-inline float floatingTextScreenOffsetXFor(
-    const std::string& text,
-    auto& effects)
-{
-    return -static_cast<float>(7.5 * effects.textDrawSize(text));
-}
-
-inline Pointf floatingTextPositionFor(
-    Pointf position,
-    const std::string& text,
-    auto& effects)
-{
-    position.x += floatingTextScreenOffsetXFor(text, effects);
-    position.y -= 50;
-    return position;
-}
-
 inline void finishProjectile(BattleAttackEffect& effect, int fadeFrames)
 {
     effect.Frame = std::max(effect.Frame, effect.TotalFrame - fadeFrames);
@@ -363,15 +346,12 @@ void BattleSceneFrameApplier::spawnFloatingText(
     effect.color = BattleSceneFrameApplierDetail::toSceneColor(event.color);
     if (auto unit = resolveUnitView(event.targetUnitId))
     {
-        effect.Pos = BattleSceneFrameApplierDetail::floatingTextPositionFor(unit->position, event.text, effects);
-        effect.PaperAnchor = unit->position;
-        effect.PaperFollowUnitId = event.targetUnitId;
-        effect.PaperScreenOffsetX = BattleSceneFrameApplierDetail::floatingTextScreenOffsetXFor(event.text, effects);
+        effect.Pos = unit->position;
+        effect.FollowUnitId = event.targetUnitId;
     }
     else
     {
         effect.Pos = event.position;
-        effect.PaperAnchor = event.position;
     }
     effect.Size = event.textSize;
     effect.Type = event.textMotionType;
@@ -423,11 +403,10 @@ void BattleSceneFrameApplier::spawnDamageNumber(
     BattleTextEffect effect;
     effect.Text = BattleSceneFrameApplierDetail::damageNumberText(event.amount, event.criticalMultiplier);
     effect.color = BattleSceneFrameApplierDetail::toSceneColor(event.color);
-    effect.Pos = BattleSceneFrameApplierDetail::floatingTextPositionFor(unit->position, effect.Text, effects);
-    effect.PaperAnchor = unit->position;
-    effect.PaperFollowUnitId = event.targetUnitId;
-    effect.PaperScreenOffsetX = BattleSceneFrameApplierDetail::floatingTextScreenOffsetXFor(effect.Text, effects);
+    effect.Pos = unit->position;
+    effect.FollowUnitId = event.targetUnitId;
     effect.Size = BattleSceneFrameApplierDetail::damageTextSize(event.textSize, event.amount, unit->maxHp);
+    if (event.criticalMultiplier > 0) effect.Size += 3;
     effect.color.a = BattleSceneFrameApplierDetail::damageTextAlpha(event.amount, unit->maxHp);
     bindings_.textEffects.push_back(std::move(effect));
 }
@@ -449,6 +428,7 @@ void BattleSceneFrameApplier::moveProjectile(
 {
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
+    if (existing) recordBattleProjectilePosition(effect, event.position);
     applyProjectilePayload(effect, event, effects);
 }
 
@@ -460,9 +440,11 @@ void BattleSceneFrameApplier::impactProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
+    effect.ImpactPosition = bindings_.units.requireRuntimeUnit(event.targetUnitId).motion.position;
+    effect.ImpactFrames = BattleImpactLightFrames;
     if (!effect.Through)
     {
-        BattleSceneFrameApplierDetail::finishProjectile(effect, 15);
+        BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
     }
 }
 
@@ -485,7 +467,7 @@ void BattleSceneFrameApplier::bounceProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
-    BattleSceneFrameApplierDetail::finishProjectile(effect, 15);
+    BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
 }
 
 template <class Effects>

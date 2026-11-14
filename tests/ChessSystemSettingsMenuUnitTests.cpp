@@ -4,6 +4,21 @@
 #include <catch2/catch_test_macros.hpp>
 #include <glaze/json.hpp>
 
+TEST_CASE("Battle fog defaults on and persists", "[chess][settings]")
+{
+    SystemSettingsData settings;
+    CHECK(settings.battleFogOfWar);
+    for (const bool enabled : {false, true})
+    {
+        settings.battleFogOfWar = enabled;
+        std::string payload;
+        REQUIRE_FALSE(glz::write_json(settings, payload));
+        SystemSettingsData restored;
+        REQUIRE_FALSE(glz::read_json(restored, payload));
+        CHECK(restored.battleFogOfWar == enabled);
+    }
+}
+
 TEST_CASE("prebattle tap anywhere is opt in and persists", "[chess][settings]")
 {
     SystemSettingsData settings;

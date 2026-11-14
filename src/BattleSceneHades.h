@@ -2,6 +2,7 @@
 
 class BattleLogView;
 #include "BattleLogViewModel.h"
+#include "BattleFogOfWar.h"
 #include "BattleMap.h"
 #include "BattlePlaybackPacing.h"
 #include "BattlePostBattleSummary.h"
@@ -133,6 +134,12 @@ private:
     Color calculateHurtFlashColor(int unitId, const Color& baseColor) const;
     void drawClassicView();
     void drawPaperView();
+    void resetFogOfWar();
+    void updateFogOfWar();
+    bool fogOfWarActive() const;
+    bool visibleInFog(Pointf position) const;
+    void drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene);
+    void drawPaperFog();
 
     bool use_whole_scene_ = false;
     BattleReportCollector battle_report_;
@@ -148,6 +155,9 @@ private:
     std::deque<BattleTextEffect> text_effects_;
     BattleAreaEffectSnapshot area_effects_;
     BattleSceneMapState battle_map_;
+    BattleFogOfWar fog_;
+    std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> fog_texture_{nullptr, SDL_DestroyTexture};
+    std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> light_texture_{nullptr, SDL_DestroyTexture};
     Pointf pos_;
     BattlePlaybackPacing playback_pacing_;
     int camera_shake_updates_remaining_{ };

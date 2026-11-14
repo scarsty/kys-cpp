@@ -9,6 +9,8 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <limits>
+#include <span>
 
 namespace BattleSceneRenderMath
 {
@@ -181,6 +183,49 @@ inline float paperRoleInfoAnchorZ(int textureDy)
 inline float paperFloatingTextAnchorZ()
 {
     return 80.0f;
+}
+
+inline UiRect placeFloatingText(UiRect desired, std::span<const UiRect> occupied, UiSize canvas)
+{
+    constexpr int margin = 16;
+    assert(canvas.w > margin * 2 && canvas.h > margin * 2);
+    desired.w = std::min(desired.w, canvas.w - margin * 2);
+    desired.h = std::min(desired.h, canvas.h - margin * 2);
+    const auto clampToCanvas = [&](UiRect rect) {
+        rect.x = std::clamp(rect.x, margin, canvas.w - margin - rect.w);
+        rect.y = std::clamp(rect.y, margin, canvas.h - margin - rect.h);
+        return rect;
+    };
+    desired = clampToCanvas(desired);
+    UiRect best = desired;
+    auto bestScore = std::numeric_limits<long long>::max();
+    // 優先留在事件附近；密集時向上或向兩側排開，不隱藏任何數值。
+    for (int row = 0; row < 6; ++row)
+    {
+        for (const int lane : {0, -1, 1})
+        {
+            auto candidate = clampToCanvas({desired.x + lane * std::min(desired.w + 8, 120),
+                desired.y - row * (desired.h + 4), desired.w, desired.h});
+            long long overlap{ };
+            for (const auto& rect : occupied)
+            {
+                const int width = std::max(0, std::min(candidate.x + candidate.w + 2, rect.x + rect.w + 2)
+                    - std::max(candidate.x - 2, rect.x - 2));
+                const int height = std::max(0, std::min(candidate.y + candidate.h + 2, rect.y + rect.h + 2)
+                    - std::max(candidate.y - 2, rect.y - 2));
+                overlap += width * height;
+            }
+            const auto dx = static_cast<long long>(candidate.x - desired.x);
+            const auto dy = static_cast<long long>(candidate.y - desired.y);
+            const auto score = overlap * 1000000 + dx * dx + dy * dy;
+            if (score < bestScore)
+            {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+    }
+    return best;
 }
 
 }    // namespace BattleSceneRenderMath

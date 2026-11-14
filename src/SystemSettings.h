@@ -13,6 +13,7 @@ struct SystemSettingsData
     bool simplifiedChinese = true;
     bool showBattleLog = true;
     bool paperBattleView = false;
+    bool battleFogOfWar = true;
     bool debugLatencyLog = false;
     bool borderlessFullscreen = false;
     bool preparationGuideSeen = false;

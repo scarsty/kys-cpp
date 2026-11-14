@@ -34,10 +34,11 @@ private:
     };
 
     SystemSettingsData settings_;
-    std::array<Toggle, 4> toggles_{ {
+    std::array<Toggle, 5> toggles_{ {
         { "手動鏡頭", &SystemSettingsData::manualCamera },
         { "顯示戰鬥日誌", &SystemSettingsData::showBattleLog },
         { "紙片3D戰場", &SystemSettingsData::paperBattleView },
+        { "戰場迷霧與光照", &SystemSettingsData::battleFogOfWar },
         { "戰前點擊空白處繼續", &SystemSettingsData::preBattleTapAnywhere },
     } };
     std::array<Volume, 2> volumes_{ {

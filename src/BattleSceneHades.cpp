@@ -40,6 +40,7 @@
 #include <format>
 #include <numeric>
 #include <set>
+#include <stdexcept>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -59,6 +60,37 @@ constexpr int ROLE_STATUS_BAR_STEP_Y = ROLE_STATUS_BAR_HEIGHT + ROLE_STATUS_BAR_
 constexpr int ROLE_STATUS_BAR_MP_Y = ROLE_STATUS_BAR_Y + ROLE_STATUS_BAR_STEP_Y;
 constexpr int ROLE_STATUS_BAR_FROZEN_Y = ROLE_STATUS_BAR_Y + ROLE_STATUS_BAR_STEP_Y * 2;
 constexpr double BATTLE_FRAME_PROFILE_SLOW_MS = 4.0;
+
+struct BattleFloatingTextDraw
+{
+    const BattleTextEffect* effect{ };
+    UiPoint anchor;
+    int size{ };
+};
+
+void drawBattleFloatingTexts(const std::vector<BattleFloatingTextDraw>& labels)
+{
+    const auto* engine = Engine::getInstance();
+    const UiSize canvas{engine->getUIWidth(), engine->getUIHeight()};
+    std::vector<UiRect> occupied;
+    occupied.reserve(labels.size());
+    auto* font = Font::getInstance();
+    for (const auto& label : labels)
+    {
+        if (label.anchor.x < -80 || label.anchor.x > canvas.w + 80
+            || label.anchor.y < -80 || label.anchor.y > canvas.h + 80) continue;
+        const auto& text = *label.effect;
+        const int size = std::clamp((label.size * 2 + 1) / 3, 14, 26);
+        const int width = (size / 2) * Font::getTextDrawSize(text.Text);
+        const auto rect = BattleSceneRenderMath::placeFloatingText(
+            {static_cast<int>(label.anchor.x) - width / 2, static_cast<int>(label.anchor.y), width, size + 2},
+            occupied, canvas);
+        occupied.push_back(rect);
+        const auto alpha = battleTextRenderAlpha(text);
+        font->draw(text.Text, size, rect.x + 1, rect.y + 1, {12, 17, 26, 255}, alpha);
+        font->draw(text.Text, size, rect.x, rect.y, text.color, alpha);
+    }
+}
 
 uint8_t feignedDeathWhiteOpacity(int remainingFrames)
 {
@@ -223,7 +255,8 @@ bool pointsInCameraFront(Camera& camera, const std::vector<Pointf>& points)
     return true;
 }
 
-void renderProjectedQuad(Camera& camera, Texture* texture, const std::vector<Pointf>& world, const std::vector<FPoint>& source)
+void renderProjectedQuad(Camera& camera, Texture* texture, const std::vector<Pointf>& world,
+    const std::vector<FPoint>& source, Color color = {255, 255, 255, 255})
 {
     if (!texture || world.size() != 4 || !pointsInCameraFront(camera, world))
     {
@@ -236,7 +269,8 @@ void renderProjectedQuad(Camera& camera, Texture* texture, const std::vector<Poi
     {
         destination.push_back({ static_cast<float>(point.x), static_cast<float>(point.y) });
     }
-    Engine::getInstance()->renderTexture(texture, nullptr, destination, source);
+    Engine::getInstance()->renderTextureMesh(texture, destination, source,
+        std::vector<Color>(4, color), {0, 1, 2, 2, 3, 0});
 }
 
 void renderProjectedPlaneMesh(Camera& camera, Texture* texture, const std::vector<Pointf>& world,
@@ -549,6 +583,7 @@ void BattleSceneHades::initializeSceneRuntime(
     inspector_layout_.page = 0;
     piece_hit_targets_.clear();
     initializeScenePresentationUnits(scene_units_.initialize(runtime));
+    resetFogOfWar();
 
     const auto cameraCenter = KysChess::chessGuiInitialBattleCameraCenter(
         runtime.runtimeUnits(),
@@ -650,6 +685,7 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
 void BattleSceneHades::drawBackground()
 {
     piece_hit_targets_.clear();
+    updateFogOfWar();
     if (active_paper_battle_view_)
     {
         drawPaperView();
@@ -763,6 +799,155 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
         camera_.reset(pos_);
     }
     updateFrameApplierContext();
+}
+
+bool BattleSceneHades::fogOfWarActive() const
+{
+    return SystemSettings::getInstance()->data().battleFogOfWar && result_ < 0;
+}
+
+bool BattleSceneHades::visibleInFog(Pointf position) const
+{
+    // 佈陣時保留敵方位置，仍以迷霧光照呈現其明暗。
+    return formation_preview_runtime_.has_value() || !fogOfWarActive() || fog_.visible(position);
+}
+
+void BattleSceneHades::resetFogOfWar()
+{
+    const int cells = COORD_COUNT * 2;
+    std::vector<std::uint8_t> blockers((cells + 1) * (cells + 1));
+    for (int y = 0; y <= cells; ++y)
+    {
+        for (int x = 0; x <= cells; ++x)
+        {
+            const auto cell = battle_map_.pos90To45(x * TILE_W, y * TILE_W);
+            blockers[y * (cells + 1) + x] = !battle_map_.isOutLine(cell.x, cell.y)
+                && battle_map_.isBuilding(cell.x, cell.y);
+        }
+    }
+    fog_.reset(cells, static_cast<float>(TILE_W), std::move(blockers));
+}
+
+void BattleSceneHades::updateFogOfWar()
+{
+    if (!fogOfWarActive()) return;
+    constexpr float sightRadius = TILE_W * 10.0f;
+    std::vector<Pointf> allies;
+    std::vector<BattleFogLight> lights;
+    for (const auto& unit : scene_units_.runtimeUnits())
+    {
+        if (unit.team != 0 || !unit.alive) continue;
+        allies.push_back(unit.motion.position);
+        lights.push_back({unit.motion.position, sightRadius * 0.7f, {255, 224, 172, 255}, 0.35f});
+    }
+    // 先取得本幀共享視野，再決定哪些特效能照亮地面。
+    fog_.update(allies, sightRadius, {});
+    for (const auto& effect : attack_effects_)
+    {
+        if (effect.ImpactFrames > 0 && fog_.visible(effect.ImpactPosition))
+        {
+            const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
+            lights.push_back({effect.ImpactPosition, TILE_W * 4.0f, {255, 218, 154, 255}, fade * fade * 1.2f});
+        }
+        Pointf position = effect.Pos;
+        if (effect.FollowUnitId >= 0)
+            position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;
+        if (!fog_.visible(position)) continue;
+        const Color color = effect.RoleEffectType == KysChess::Battle::BattleRoleEffectType::FireCue
+            ? Color{255, 152, 64, 255} : Color{160, 212, 255, 255};
+        lights.push_back({position, TILE_W * 3.5f, color, 0.65f * battleAttackRenderAlpha(effect) / 255.0f});
+    }
+    for (const auto& area : area_effects_.areas)
+    {
+        if (area.style == KysChess::Battle::BattleAreaVisualStyle::Fire && fog_.visible(area.center))
+            lights.push_back({area.center, static_cast<float>((area.radiusTiles + 2) * area.tileWidth),
+                {255, 148, 58, 255}, 0.9f});
+    }
+    fog_.setLights(lights);
+
+    const int size = fog_.textureSize();
+    auto* engine = Engine::getInstance();
+    if (!fog_texture_)
+    {
+        fog_texture_.reset(SDL_CreateTexture(engine->getRenderer(), SDL_PIXELFORMAT_RGBA32,
+            SDL_TEXTUREACCESS_STREAMING, size, size));
+        light_texture_.reset(SDL_CreateTexture(engine->getRenderer(), SDL_PIXELFORMAT_RGBA32,
+            SDL_TEXTUREACCESS_STREAMING, size, size));
+        if (!fog_texture_ || !light_texture_) throw std::runtime_error(SDL_GetError());
+        SDL_SetTextureBlendMode(fog_texture_.get(), SDL_BLENDMODE_BLEND);
+        SDL_SetTextureBlendMode(light_texture_.get(), SDL_BLENDMODE_ADD);
+        SDL_SetTextureScaleMode(fog_texture_.get(), SDL_SCALEMODE_LINEAR);
+        SDL_SetTextureScaleMode(light_texture_.get(), SDL_SCALEMODE_LINEAR);
+    }
+    std::vector<Color> shades(size * size), glows(size * size);
+    for (int y = 0; y < size; ++y)
+    {
+        for (int x = 0; x < size; ++x)
+        {
+            const auto position = fog_.nodePosition(x, y);
+            shades[y * size + x] = fog_.terrainShade(position);
+            glows[y * size + x] = fog_.lightGlow(position);
+        }
+    }
+    if (!SDL_UpdateTexture(fog_texture_.get(), nullptr, shades.data(), size * sizeof(Color))
+        || !SDL_UpdateTexture(light_texture_.get(), nullptr, glows.data(), size * sizeof(Color)))
+        throw std::runtime_error(SDL_GetError());
+}
+
+void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene)
+{
+    if (!fogOfWarActive()) return;
+    const float extent = fog_.extent();
+    auto project = [&](float x, float y) -> FPoint
+    {
+        if (wholeScene) return {x, y * 0.5f};
+        return {destination.x + (x - source.x) * destination.w / source.w,
+            destination.y + (y * 0.5f - source.y) * destination.h / source.h};
+    };
+    const float left = static_cast<float>(source.x), right = static_cast<float>(source.x + source.w);
+    const float top = source.y * 2.0f, bottom = (source.y + source.h) * 2.0f;
+    const std::vector<FPoint> vertices{project(left, top), project(right, top), project(right, bottom), project(left, bottom)};
+    auto texel = [&](float x, float y) -> FPoint
+    {
+        return {0.5f + x / extent * (fog_.textureSize() - 1), 0.5f + y / extent * (fog_.textureSize() - 1)};
+    };
+    const std::vector<FPoint> uv{texel(left, top), texel(right, top), texel(right, bottom), texel(left, bottom)};
+    for (auto* texture : {fog_texture_.get(), light_texture_.get()})
+        Engine::getInstance()->renderTextureMesh(texture, vertices, uv, {}, {0, 1, 2, 2, 3, 0});
+}
+
+void BattleSceneHades::drawPaperFog()
+{
+    if (!fogOfWarActive()) return;
+    constexpr int divisions = 96;
+    std::vector<Pointf> world;
+    std::vector<FPoint> uv;
+    for (int y = 0; y <= divisions; ++y)
+    {
+        for (int x = 0; x <= divisions; ++x)
+        {
+            const float u = static_cast<float>(x) / divisions;
+            const float v = static_cast<float>(y) / divisions;
+            world.push_back({u * fog_.extent(), v * fog_.extent(), 0.5f});
+            uv.push_back({0.5f + u * (fog_.textureSize() - 1), 0.5f + v * (fog_.textureSize() - 1)});
+        }
+    }
+    const auto projected = paper_camera_.getProj(world);
+    std::vector<FPoint> vertices;
+    for (const auto& point : projected) vertices.push_back({point.x, point.y});
+    std::vector<int> indices;
+    for (int y = 0; y < divisions; ++y)
+    {
+        for (int x = 0; x < divisions; ++x)
+        {
+            const int a = y * (divisions + 1) + x;
+            const int b = a + 1, c = b + divisions + 1, d = c - 1;
+            if (!pointsInCameraFront(paper_camera_, {world[a], world[b], world[c], world[d]})) continue;
+            indices.insert(indices.end(), {a, b, c, c, d, a});
+        }
+    }
+    for (auto* texture : {fog_texture_.get(), light_texture_.get()})
+        Engine::getInstance()->renderTextureMesh(texture, vertices, uv, {}, indices);
 }
 
 void BattleSceneHades::drawClassicView()
@@ -982,18 +1167,20 @@ void BattleSceneHades::drawClassicView()
         }
     }
 
+    drawClassicFog(rect0, rect1, use_whole_scene);
+
     struct DrawInfo
     {
         int unitId = -1;
         TextureWarpper* tex = nullptr;
         Pointf p;
-        Pointf sort_p;
         Color color{ 255, 255, 255, 255 };
         uint8_t alpha = 255;
         int rot = 0;
         int shadow = 0;
         uint8_t white = 0;
         bool corpse = false;
+        bool emissive = false;
     };
 
     std::vector<DrawInfo> draw_infos;
@@ -1030,6 +1217,7 @@ void BattleSceneHades::drawClassicView()
     for (const auto& unit : scene_units_.runtimeUnits())
     {
         //if (r->Dead) { continue; }
+        if (unit.team != 0 && !visibleInFog(unit.motion.position)) continue;
         DrawInfo info;
         const auto& presentation = scene_units_.requirePresentation(unit.id);
         info.unitId = unit.alive || unit.feignedDeathFrames > 0 ? unit.id : -1;
@@ -1077,6 +1265,7 @@ void BattleSceneHades::drawClassicView()
 
         // 應用受击闪红
         info.color = calculateHurtFlashColor(unit.id, info.color);
+        if (fogOfWarActive()) info.color = fog_.spriteLight(unit.motion.position, info.color);
         if (unit.feignedDeathFrames > 0)
         {
             info.color = {125, 140, 155, 255};
@@ -1092,7 +1281,7 @@ void BattleSceneHades::drawClassicView()
     for (const auto& echo : role_echo_effects_)
     {
         const auto render = roleEchoRenderState(scene_units_, echo);
-        if (!render)
+        if (!render || !visibleInFog(render->position))
         {
             continue;
         }
@@ -1124,45 +1313,40 @@ void BattleSceneHades::drawClassicView()
             {
                 effect_pos = scene_units_.requireRuntimeUnit(ae.FollowUnitId).motion.position + ae.Pos;
             }
-            if (!is_visible_world(effect_pos.x, effect_pos.y / 2.0))
+            if (!is_visible_world(effect_pos.x, effect_pos.y / 2.0) || !visibleInFog(effect_pos))
             {
                 continue;
             }
-            DrawInfo info;
             int frame = 0;
             if (ae.TotalEffectFrame > 0)
             {
                 frame = ae.Frame % ae.TotalEffectFrame;
             }
-            info.tex = TextureManager::getInstance()->getTexture(ae.Path, frame);
-            if (!info.tex)
+            auto* texture = TextureManager::getInstance()->getTexture(ae.Path, frame);
+            if (!texture)
             {
                 continue;
             }
-            info.p = effect_pos;
-            info.sort_p = effect_pos;
-            info.sort_p.y += 10000;    // force projectiles to render on top
-            info.color = ae.Tint;
-            const bool followsUnit = ae.FollowUnitId >= 0;
-            info.alpha = followsUnit ? ae.Tint.a : 192;
-            info.shadow = followsUnit ? 0 : 1;
-            if (!followsUnit && ae.renderTeam() == 0)
+            for (const auto& sample : battleAttackSpriteSamples(ae, effect_pos))
             {
-                info.shadow = 2;
+                if (!visibleInFog(sample.position)) continue;
+                DrawInfo info;
+                info.tex = texture;
+                info.p = sample.position;
+                info.color = ae.Tint;
+                info.alpha = sample.alpha;
+                info.emissive = true;
+                info.shadow = !sample.trail && ae.FollowUnitId < 0 ? 1 : 0;
+                draw_infos.push_back(std::move(info));
             }
-            if (!followsUnit)
-            {
-                info.alpha = 255 * (ae.TotalFrame * 1.25 - ae.Frame) / (ae.TotalFrame * 1.25);    //越来越透明
-            }
-            draw_infos.emplace_back(std::move(info));
             //TextureManager::getInstance()->renderTexture(ae.Path, ae.Frame % ae.TotalEffectFrame, ae.X1, ae.Y1 / 2, { 255, 255, 255, 255 }, 192);
         }
     }
 
-    auto sort_building = [](DrawInfo& d1, DrawInfo& d2)
+    auto sort_building = [](const DrawInfo& d1, const DrawInfo& d2)
     {
-        auto& p1 = d1.sort_p.y != 0 ? d1.sort_p : d1.p;
-        auto& p2 = d2.sort_p.y != 0 ? d2.sort_p : d2.p;
+        const auto& p1 = d1.p;
+        const auto& p2 = d2.p;
         if (p1.y != p2.y)
         {
             return p1.y < p2.y;
@@ -1172,7 +1356,7 @@ void BattleSceneHades::drawClassicView()
             return p1.x < p2.x;
         }
     };
-    std::sort(draw_infos.begin(), draw_infos.end(), sort_building);
+    std::stable_sort(draw_infos.begin(), draw_infos.end(), sort_building);
 
     //影子
     for (auto& d : draw_infos)
@@ -1236,6 +1420,8 @@ void BattleSceneHades::drawClassicView()
     for (auto& d : draw_infos)
     {
         double scaley = 1;
+        if (fogOfWarActive() && d.shadow == 0 && d.unitId < 0 && !d.emissive)
+            d.color = fog_.spriteLight(d.p, d.color);
         if (d.rot)
         {
             scaley = CORPSE_BODY_SCALE_X;
@@ -1262,7 +1448,8 @@ void BattleSceneHades::drawClassicView()
 
     for (const auto& unit : scene_units_.runtimeUnits())
     {
-        if (is_visible_world(unit.motion.position.x, unit.motion.position.y / 2.0))
+        if ((unit.team == 0 || visibleInFog(unit.motion.position))
+            && is_visible_world(unit.motion.position.x, unit.motion.position.y / 2.0))
         {
             renderExtraRoleInfo(
                 unit,
@@ -1311,21 +1498,27 @@ void BattleSceneHades::drawClassicView()
     }
 
     // Text effects (damage numbers etc.) - deferred for crisp rendering
-    for (auto& te : text_effects_)
+    std::vector<BattleFloatingTextDraw> textLabels;
+    textLabels.reserve(text_effects_.size());
+    for (auto it = text_effects_.rbegin(); it != text_effects_.rend(); ++it)
     {
-        int ux = worldToUiX(te.Pos.x);
-        int uy = worldToUiY(te.Pos.y / 2.0);
-        if (ux >= -80 && ux < ui_w + 80 && uy >= -80 && uy < ui_h + 80)
-        {
-            int usize = (std::max)(1, int(te.Size * sizeScale));
-            Font::getInstance()->draw(te.Text, usize, ux, uy, te.color, te.color.a);
-        }
+        const auto& text = *it;
+        const auto position = text.FollowUnitId >= 0
+            ? scene_units_.requireRuntimeUnit(text.FollowUnitId).motion.position : text.Pos;
+        if (!visibleInFog(position)) continue;
+        const int rise = text.Type == 0 ? text.Frame : 0;
+        textLabels.push_back({&text,
+            {float(worldToUiX(position.x)),
+                float(worldToUiY(renderGroundY(position) - BattleSceneRenderMath::paperFloatingTextAnchorZ()) - rise)},
+            text.Size});
     }
+    drawBattleFloatingTexts(textLabels);
 
     // Role info text
     for (const auto& unit : scene_units_.runtimeUnits())
     {
         if (!unit.alive && unit.feignedDeathFrames == 0) { continue; }
+        if (unit.team != 0 && !visibleInFog(unit.motion.position)) continue;
         double wx = unit.motion.position.x;
         double wy = unit.motion.position.y / 2.0;
         int ux = worldToUiX(wx);
@@ -1611,6 +1804,8 @@ void BattleSceneHades::drawPaperView()
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
     }
 
+    drawPaperFog();
+
     struct PaperSprite
     {
         int unitId = -1;
@@ -1789,6 +1984,7 @@ void BattleSceneHades::drawPaperView()
     for (const auto& unit : scene_units_.runtimeUnits())
     {
         const auto& presentation = scene_units_.requirePresentation(unit.id);
+        if (unit.team != 0 && !visibleInFog(unit.motion.position)) continue;
         const int faceTowards = realTowardsToPaperFaceTowards(
             unit.motion.facing,
             viewDir,
@@ -1822,6 +2018,7 @@ void BattleSceneHades::drawPaperView()
         sprite.debugHeadId = unit.headId;
         sprite.alpha = presentation.attention ? 255 - presentation.attention * 4 : 255;
         sprite.color = calculateHurtFlashColor(unit.id, sprite.color);
+        if (fogOfWarActive()) sprite.color = fog_.spriteLight(unit.motion.position, sprite.color);
         if (unit.feignedDeathFrames > 0)
         {
             sprite.feignedDeath = true;
@@ -1845,7 +2042,7 @@ void BattleSceneHades::drawPaperView()
     for (const auto& echo : role_echo_effects_)
     {
         const auto render = roleEchoRenderState(scene_units_, echo);
-        if (!render)
+        if (!render || !visibleInFog(render->position))
         {
             continue;
         }
@@ -1894,28 +2091,21 @@ void BattleSceneHades::drawPaperView()
         {
             effectPosition = scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position + effect.Pos;
         }
-
-        PaperSprite sprite;
-        sprite.tex = tex;
-        sprite.anchor = effectPosition;
-        sprite.sortAnchor = effectPosition + Pointf{ 0, 220, 0 };
-        sprite.faceCamera = true;
-        sprite.color = effect.Tint;
-        if (effect.FollowUnitId >= 0)
+        for (const auto& sample : battleAttackSpriteSamples(effect, effectPosition))
         {
-            sprite.alpha = effect.Tint.a;
+            if (!visibleInFog(sample.position)) continue;
+            PaperSprite sprite;
+            sprite.tex = tex;
+            sprite.anchor = sample.position;
+            sprite.sortAnchor = sample.position;
+            sprite.faceCamera = true;
+            sprite.color = effect.Tint;
+            sprite.alpha = sample.alpha;
+            sprites.push_back(std::move(sprite));
         }
-        else
-        {
-            sprite.alpha = static_cast<uint8_t>(std::clamp(
-                255.0 * (effect.TotalFrame * 1.25 - effect.Frame) / (effect.TotalFrame * 1.25),
-                0.0,
-                255.0));
-        }
-        sprites.push_back(std::move(sprite));
     }
 
-    std::sort(sprites.begin(), sprites.end(), [&](const PaperSprite& lhs, const PaperSprite& rhs)
+    std::stable_sort(sprites.begin(), sprites.end(), [&](const PaperSprite& lhs, const PaperSprite& rhs)
         {
             const float leftDepth = paperDepth(lhs.sortAnchor);
             const float rightDepth = paperDepth(rhs.sortAnchor);
@@ -1934,11 +2124,11 @@ void BattleSceneHades::drawPaperView()
             {
                 if (sprite.usePerspectiveMesh)
                 {
-                    renderProjectedPlaneMesh(paper_camera_, sprite.texture, sprite.world, sprite.source, 4, 4);
+                    renderProjectedPlaneMesh(paper_camera_, sprite.texture, sprite.world, sprite.source, 4, 4, sprite.color);
                 }
                 else
                 {
-                    renderProjectedQuad(paper_camera_, sprite.texture, sprite.world, sprite.source);
+                    renderProjectedQuad(paper_camera_, sprite.texture, sprite.world, sprite.source, sprite.color);
                 }
             }
             return;
@@ -2059,7 +2249,8 @@ void BattleSceneHades::drawPaperView()
                     indices.insert(indices.end(), { topLeft, topRight, bottomRight, bottomRight, bottomLeft, topLeft });
                 }
             }
-            engine->renderTextureMesh(texture, destination, meshSource, {}, indices);
+            engine->renderTextureMesh(texture, destination, meshSource,
+                std::vector<Color>(destination.size(), color), indices);
         }
         else if (sprite.subdivideVertical && sprite.tex->h > 64)
         {
@@ -2082,12 +2273,12 @@ void BattleSceneHades::drawPaperView()
                     { static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) * t1 },
                     { 0, static_cast<float>(sprite.tex->h) * t1 },
                 };
-                renderProjectedQuad(paper_camera_, texture, segmentWorld, segmentSource);
+                renderProjectedQuad(paper_camera_, texture, segmentWorld, segmentSource, color);
             }
         }
         else
         {
-            renderProjectedQuad(paper_camera_, texture, world, source);
+            renderProjectedQuad(paper_camera_, texture, world, source, color);
         }
 
         /*
@@ -2131,8 +2322,10 @@ void BattleSceneHades::drawPaperView()
         */
     };
 
-    for (const auto& sprite : sprites)
+    for (auto& sprite : sprites)
     {
+        if (fogOfWarActive() && sprite.unitId < 0 && !sprite.faceCamera)
+            sprite.color = fog_.spriteLight(sprite.sortAnchor, sprite.color);
         renderPaperTexture(sprite);
     }
 
@@ -2169,14 +2362,14 @@ void BattleSceneHades::drawPaperView()
     }
     */
 
-    for (const auto& text : text_effects_)
+    std::vector<BattleFloatingTextDraw> textLabels;
+    textLabels.reserve(text_effects_.size());
+    for (auto it = text_effects_.rbegin(); it != text_effects_.rend(); ++it)
     {
-        assert(text.PaperAnchor.has_value());
-        Pointf textWorld = *text.PaperAnchor;
-        if (text.PaperFollowUnitId >= 0)
-        {
-            textWorld = scene_units_.requireRuntimeUnit(text.PaperFollowUnitId).motion.position;
-        }
+        const auto& text = *it;
+        Pointf textWorld = text.FollowUnitId >= 0
+            ? scene_units_.requireRuntimeUnit(text.FollowUnitId).motion.position : text.Pos;
+        if (!visibleInFog(textWorld)) continue;
         double screenYOffset = 0.0;
         if (text.Type == 0)
         {
@@ -2190,13 +2383,13 @@ void BattleSceneHades::drawPaperView()
         const auto projected = paper_camera_.getProj({ textWorld });
         if (!projected.empty())
         {
-            Font::getInstance()->draw(text.Text, text.Size,
-                projected.front().x + text.PaperScreenOffsetX,
-                projected.front().y + screenYOffset,
-                text.color,
-                255);
+            const float scaleX = float(engine->getUIWidth()) / sceneW;
+            const float scaleY = float(engine->getUIHeight()) / sceneH;
+            textLabels.push_back({&text,
+                {projected.front().x * scaleX, projected.front().y * scaleY + float(screenYOffset)}, text.Size});
         }
     }
+    drawBattleFloatingTexts(textLabels);
 
 }
 
@@ -2911,12 +3104,11 @@ void BattleSceneHades::advanceScenePresentationFrame()
     {
         for (auto& te : text_effects_)
         {
-            if (te.Type == 0) { te.Pos.y -= 2; }
             te.Frame++;
         }
         for (auto it = text_effects_.begin(); it != text_effects_.end();)
         {
-            if (it->Frame >= 30)
+            if (it->Frame >= BattleTextLifetimeFrames)
             {
                 it = text_effects_.erase(it);
             }
@@ -3301,6 +3493,11 @@ void BattleSceneHades::dismissPieceInspector()
 
 void BattleSceneHades::drawPieceInspector()
 {
+    if (inspected_unit_id_ >= 0)
+    {
+        const auto& unit = scene_units_.requireRuntimeUnit(inspected_unit_id_);
+        if (unit.team != 0 && !visibleInFog(unit.motion.position)) dismissPieceInspector();
+    }
     const auto* session = activeRuntimeSession();
     if (!session || formation_preview_runtime_) return;
     drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
