@@ -1,0 +1,10 @@
+#pragma once
+
+#include "ChessGameplayEffect.h"
+
+namespace KysChess::GameplayEffects
+{
+
+void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries);
+
+}    // namespace KysChess::GameplayEffects

@@ -1,4 +1,6 @@
-#include "BattleCoreDetail.h"
+#include "BattleCoreDamage.h"
+#include "BattleCoreActions.h"
+#include "BattleCoreEffects.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessEftIds.h"
 #include "../Find.h"
@@ -1981,6 +1983,81 @@ void queueShieldAndDeathEffectCommands(
 
 namespace CoreDetail
 {
+
+static bool hasCommittedReflectedReturn(const BattleRuntimeState& state)
+{
+    const bool liveReturn = std::ranges::any_of(
+        state.attacks.attacks,
+        [](const BattleAttackInstance& attack)
+        {
+            return attack.state.reflectionLineage
+                    == BattleAttackReflectionLineageKind::ReflectedReturn
+                && !attack.noHurt
+                && !attack.finishReason
+                && attack.frame < attack.state.totalFrame;
+        });
+    if (liveReturn)
+    {
+        return true;
+    }
+
+    return std::ranges::any_of(
+        state.nextFrame.queuedAttacks(),
+        [](const BattleAttackSpawnRequest& request)
+        {
+            return request.initial.reflectionLineage
+                == BattleAttackReflectionLineageKind::ReflectedReturn;
+        });
+}
+
+static void updateFrameBattleResultAfterDamage(BattleRuntimeState& state, BattleFrameContext& frame)
+{
+    if (state.result.ended)
+    {
+        return;
+    }
+
+    std::optional<int> aliveTeam;
+    for (const auto& record : state.units.all())
+    {
+        if (!record.core.alive) continue;
+        if (aliveTeam && *aliveTeam != record.core.team)
+        {
+            return;
+        }
+        aliveTeam = record.core.team;
+    }
+
+    // Accepted contact 已承諾的回程彈道仍可能改變最後存活隊伍；即使反射者
+    // 已被來襲傷害擊敗，也必須讓該彈道及其延續完成。
+    if (hasCommittedReflectedReturn(state))
+    {
+        return;
+    }
+
+    state.result.ended = true;
+    state.result.winningTeam = aliveTeam.value_or(0);
+    state.result.endedFrame = state.movement.frame;
+    state.result.eventEmitted = true;
+    state.result.outcome = state.result.winningTeam == 0
+        ? BattleOutcome::PlayerVictory
+        : BattleOutcome::PlayerDefeat;
+
+    frame.gameplayEvents.push_back({
+        BattleGameplayEventType::BattleEnded,
+        state.movement.frame,
+        -1,
+        -1,
+        state.result.winningTeam,
+    });
+    frame.logEvents.push_back({
+        BattleLogEventType::BattleEnded,
+        state.movement.frame,
+        -1,
+        -1,
+        state.result.winningTeam,
+    });
+}
 
 std::optional<BattleRescueTeleportDelta> applyOpeningRangedReposition(
     BattleRuntimeState& state, BattleFrameContext& frame, const EffectSourceBinding& binding)

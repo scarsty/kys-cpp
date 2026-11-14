@@ -2274,13 +2274,13 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
         && !Engine::checkMouseButtonPress(SDL_BUTTON_RIGHT)
         && controls.hitTest(event.uiPosition) == BattleControlId::None)
     {
-        const int hovered = event.insidePresent ? pieceAtPoint(event.uiPosition) : -1;
+        const int hovered = event.insidePresent ? battleScenePieceAtPoint(piece_hit_targets_, event.uiPosition) : -1;
         if (hovered != inspected_unit_id_) inspector_layout_.page = 0;
         inspected_unit_id_ = hovered;
     }
     if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT && event.insidePresent)
     {
-        pressed_unit_id_ = pieceAtPoint(event.uiPosition);
+        pressed_unit_id_ = battleScenePieceAtPoint(piece_hit_targets_, event.uiPosition);
         if (pressed_unit_id_ >= 0)
         {
             piece_pointer_ = pointer;
@@ -3275,4 +3275,37 @@ Point BattleSceneHades::cellAtPoint(UiPoint point) const
     const double y = point.y * render_center_y_ * 2.0 / engine->getUIHeight() + TILE_H * 2 - render_center_y_;
     return { int((x / TILE_W + y / TILE_H) / 2 + man_x_),
         int((-x / TILE_W + y / TILE_H) / 2 + man_y_) };
+}
+
+BattleControlLayout BattleSceneHades::battleControlLayout() const
+{
+    auto layout = makeBattleControlLayout(Engine::getInstance()->getUIWidth());
+    if (inspected_unit_id_ >= 0 && !formation_preview_runtime_)
+        addBattleInspectorControls(layout, inspector_layout_);
+    return layout;
+}
+
+void BattleSceneHades::selectPieceAtPoint(UiPoint point)
+{
+    const int selected = battleScenePieceAtPoint(piece_hit_targets_, point);
+    if (selected < 0) { dismissPieceInspector(); return; }
+    inspected_unit_id_ = selected;
+    inspector_pinned_ = true;
+    inspector_layout_.page = 0;
+}
+
+void BattleSceneHades::dismissPieceInspector()
+{
+    inspected_unit_id_ = -1;
+    inspector_pinned_ = false;
+    inspector_layout_.page = 0;
+}
+
+void BattleSceneHades::drawPieceInspector()
+{
+    const auto* session = activeRuntimeSession();
+    if (!session || formation_preview_runtime_) return;
+    drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
+        getBattleReport(), piece_hit_targets_, inspected_unit_id_, inspector_layout_,
+        Engine::getInstance()->getUIWidth());
 }

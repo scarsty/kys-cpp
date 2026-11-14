@@ -1,4 +1,7 @@
-#include "BattleCoreDetail.h"
+#include "BattleCoreAttacks.h"
+#include "BattleCoreActions.h"
+#include "BattleCoreDamage.h"
+#include "BattleCoreEffects.h"
 
 #include "BattleMath.h"
 #include "BattleLimits.h"

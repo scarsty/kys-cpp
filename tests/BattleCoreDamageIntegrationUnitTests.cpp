@@ -1,5 +1,5 @@
 #include "battle/BattleCore.h"
-#include "battle/BattleCoreDetail.h"
+#include "battle/BattleCoreDamage.h"
 #include "battle/BattleFrameContext.h"
 #include "BattleCoreTestHelpers.h"
 #include "ChessEftIds.h"

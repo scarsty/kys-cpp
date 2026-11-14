@@ -10,6 +10,7 @@ class BattleLogView;
 #include "BattleSceneCamera.h"
 #include "BattleSceneControls.h"
 #include "BattleSceneFrameApplier.h"
+#include "BattleSceneInspector.h"
 #include "BattleSceneMapState.h"
 #include "BattleScenePaperCameraTouch.h"
 #include "BattleScenePauseControl.h"
@@ -97,7 +98,6 @@ private:
     void drawBattleControls();
     void drawPieceInspector();
     BattleControlLayout battleControlLayout() const;
-    int pieceAtPoint(UiPoint point) const;
     void selectPieceAtPoint(UiPoint point);
     void dismissPieceInspector();
     bool canToggleBattlePause() const;
@@ -168,13 +168,7 @@ private:
     BattleControlCapture battle_control_capture_;
     BattleScenePaperCameraTouch paper_camera_touch_;
 
-    struct PieceHitTarget
-    {
-        int unitId{ };
-        UiFloatRect frame{ };
-    };
-
-    std::vector<PieceHitTarget> piece_hit_targets_;
+    std::vector<BattleScenePieceHitTarget> piece_hit_targets_;
     int inspected_unit_id_ = -1;
     bool inspector_pinned_{ };
     BattleInspectorLayout inspector_layout_{ };

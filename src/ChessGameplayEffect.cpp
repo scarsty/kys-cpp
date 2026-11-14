@@ -1,8 +1,16 @@
+#include "ChessGameplayEffect.h"
+
 #include "ChessBattleEffectValidation.h"
-#include "ChessGameplayEffectInternal.h"
+#include "ChessGameplayEffectsAttribute.h"
+#include "ChessGameplayEffectsAttack.h"
+#include "ChessGameplayEffectsStatus.h"
+#include "ChessGameplayEffectsRecovery.h"
+#include "ChessGameplayEffectsTactical.h"
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <cassert>
+#include <format>
 #include <set>
 
 namespace KysChess

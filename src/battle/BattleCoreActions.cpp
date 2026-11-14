@@ -1,4 +1,6 @@
-#include "BattleCoreDetail.h"
+#include "BattleCoreActions.h"
+#include "BattleCoreEffects.h"
+#include "BattleAreaEffectSystem.h"
 #include "BattleCombatIntent.h"
 #include "BattleEffectAttackCastSystem.h"
 #include "BattleEffectEventBridge.h"
@@ -1660,6 +1662,117 @@ void appendRuntimeSpiralBleedCastEffects(
 
 namespace CoreDetail
 {
+
+CastPlanEventData makeCastPlanEventData(
+    const BattleCastInput& input,
+    bool ultimate,
+    const EffectResourcesBeforeCastSnapshot& resourcesBeforeCast,
+    const BattleCastProvenance* provenance)
+{
+    const auto resources = resourcesBeforeCast.values();
+    const auto& skill = ultimate ? input.ultimateSkill : input.normalSkill;
+    const auto ownerResource = std::ranges::find(
+        resources,
+        input.unit.id,
+        &EffectUnitResourceBeforeCast::unitId);
+    const int mpBefore = ownerResource != resources.end()
+        ? ownerResource->mp
+        : input.unit.mp;
+    return makeCastPlanEventData(
+        input.unit.id,
+        skill.id,
+        ultimate,
+        input.targetUnitId,
+        mpBefore,
+        input.unit.maxMp,
+        input.config.normalCastMpDelta,
+        skill.forceRanged,
+        resourcesBeforeCast,
+        provenance);
+}
+
+bool applyKnockbackImpulse(
+    BattleRuntimeState& state,
+    const BattleKnockbackCommand& knockback)
+{
+    auto& record = state.units.require(knockback.targetUnitId);
+    if (knockback.semanticDirection == ForceMoveDirection::AwayFromSource
+        && runtimeDashAttackEnabled(state, knockback.targetUnitId))
+    {
+        return false;
+    }
+    if (BattleAreaEffectSystem::blocksForcedMovement(
+            state.areas,
+            state.gridTransform,
+            state.units,
+            knockback.targetUnitId,
+            state.movement.frame,
+            knockback.semanticDirection))
+    {
+        return false;
+    }
+
+    auto& unit = record.core;
+    auto direction = knockback.direction;
+    if (direction.norm() <= 0.01f || knockback.distance <= 0.0)
+    {
+        return false;
+    }
+    direction.normTo(1.0f);
+    const int lockFrames = std::max(1, knockback.lockFrames);
+    const auto& config = state.movementPhysics.config;
+
+    auto distanceForVelocity = [&config](Pointf velocity, int frames)
+    {
+        const int activeFrames = std::max(0, frames);
+        if (activeFrames == 0)
+        {
+            return Pointf{};
+        }
+        const double distance = std::max(
+            0.0,
+            static_cast<double>(velocity.norm()) * activeFrames
+                - config.friction * static_cast<double>(activeFrames * (activeFrames - 1)) / 2.0);
+        if (distance <= 0.0)
+        {
+            return Pointf{};
+        }
+        velocity.normTo(static_cast<float>(distance));
+        return velocity;
+    };
+
+    auto remainingDistance = direction;
+    remainingDistance.normTo(static_cast<float>(knockback.distance));
+
+    auto& physics = state.units.require(knockback.targetUnitId).movement.physics;
+    if (physics.knockbackFrames <= 0)
+    {
+        physics.knockbackOrigin = unit.motion.position;
+    }
+    if (physics.knockbackFrames > 0 || physics.knockbackControlFrames > 0)
+    {
+        remainingDistance += distanceForVelocity(unit.motion.velocity, physics.knockbackFrames);
+    }
+
+    const int combinedLockFrames = std::max(physics.knockbackFrames, lockFrames);
+    const double frictionDistance = config.friction * static_cast<double>(combinedLockFrames * (combinedLockFrames - 1)) / 2.0;
+    auto velocity = remainingDistance;
+    velocity.normTo(static_cast<float>((remainingDistance.norm() + frictionDistance) / static_cast<double>(combinedLockFrames)));
+    unit.motion.velocity = velocity;
+
+    physics.velocity = velocity;
+    physics.knockbackVelocity = velocity;
+    physics.knockbackFrames = combinedLockFrames;
+    physics.knockbackControlFrames = physics.knockbackFrames + 1;
+    physics.knockbackIgnoresUnitCollision =
+        knockback.collision == ForceMoveCollision::StopBeforeBlocked;
+    physics.knockbackCancelsWhenBlocked =
+        knockback.blocked == ForceMoveBlockedResult::Stop;
+    physics.postDashRetreatFrames = 0;
+    physics.postDashChaosFrames = 0;
+    physics.movementDashSpreadFrames = 0;
+    return true;
+}
 
 
 void advanceActionFrameUnits(

@@ -1,4 +1,6 @@
-#include "BattleCoreDetail.h"
+#include "BattleCoreEffects.h"
+#include "BattleCoreActions.h"
+#include "BattleCoreDamage.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessEftIds.h"
 #include "BattleAreaEffectSystem.h"

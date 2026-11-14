@@ -154,10 +154,5 @@ inline ApplyStatusAction catalogStatus(ApplyStatusAction action)
     return action;
 }
 
-void appendAttributeEffects(std::vector<GameplayEffectRegistration>& entries);
-void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries);
-void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries);
-void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries);
-void appendTacticalEffects(std::vector<GameplayEffectRegistration>& entries);
 
 }    // namespace KysChess::GameplayEffects

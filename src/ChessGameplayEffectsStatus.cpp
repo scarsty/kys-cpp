@@ -1,3 +1,5 @@
+#include "ChessGameplayEffectsStatus.h"
+
 #include "ChessGameplayEffectInternal.h"
 
 namespace KysChess::GameplayEffects

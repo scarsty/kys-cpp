@@ -74,7 +74,6 @@ int main()
         combine_ka(path + "/wmap/index.ka", path + "/smap/index.ka");
     }
 
-    //check_script(R"(D:\kys-all\trans50/event)");
     
     //make_heads(R"(D:\_sty_bak\kys-all\转换至kys-cpp工具\头像)");
 

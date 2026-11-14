@@ -153,7 +153,6 @@
     <ClCompile Include="Audio.cpp" />
     <ClCompile Include="BattleMap.cpp" />
     <ClCompile Include="BattleSceneCamera.cpp" />
-    <ClCompile Include="BattleSceneCameraInput.cpp" />
     <ClCompile Include="BattleSceneFrameApplier.cpp" />
     <ClCompile Include="BattleSceneMapState.cpp" />
     <ClCompile Include="BattleScenePauseControl.cpp" />
@@ -249,6 +248,7 @@
     <ClInclude Include="..\mlcc\strfunc.h" />
     <ClInclude Include="..\others\Hanz2Piny.h" />
     <ClInclude Include="BattleSceneHades.h" />
+    <ClInclude Include="BattleSceneInspector.h" />
     <ClInclude Include="BattleStatsView.h" />
     <ClInclude Include="BattleSceneMapState.h" />
     <ClInclude Include="BattleScenePauseControl.h" />

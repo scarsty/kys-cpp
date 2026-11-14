@@ -2,7 +2,7 @@
 #include <yaml-cpp/yaml.h>
 #include "EffectCommandTestHelpers.h"
 #include "battle/BattleCore.h"
-#include "battle/BattleCoreDetail.h"
+#include "battle/BattleCoreEffects.h"
 #include "BattleCoreTestHelpers.h"
 
 #include "BattleLogTestHelpers.h"

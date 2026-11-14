@@ -1,5 +1,6 @@
 #include "battle/BattleCore.h"
-#include "battle/BattleCoreDetail.h"
+#include "battle/BattleCoreDamage.h"
+#include "battle/BattleCoreEffects.h"
 #include "battle/BattleEffectCommandSystem.h"
 #include "battle/BattleEffectEventBridge.h"
 #include "BattleCoreTestHelpers.h"

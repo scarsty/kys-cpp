@@ -3,7 +3,7 @@
 #include "battle/BattleEffectEventBridge.h"
 #include <yaml-cpp/yaml.h>
 #include "battle/BattleEffectCommandSystem.h"
-#include "battle/BattleCoreDetail.h"
+#include "battle/BattleCoreEffects.h"
 #include "battle/BattleFrameContext.h"
 #include "battle/BattleRuntimeUnitSpawn.h"
 #include "battle/BattleRuntimeEffects.h"

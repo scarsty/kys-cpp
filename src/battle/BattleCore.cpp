@@ -6,7 +6,10 @@
 #include "BattleFrameContext.h"
 #include "BattleLogSegments.h"
 #include "BattleProjectileEvents.h"
-#include "BattleCoreDetail.h"
+#include "BattleCoreActions.h"
+#include "BattleCoreAttacks.h"
+#include "BattleCoreDamage.h"
+#include "BattleCoreEffects.h"
 #include "BattleMovementPhysics.h"
 #include "BattleRuntimeEffects.h"
 #include <algorithm>
@@ -115,33 +118,6 @@ BattleMovementPlanInput makeFrameMovementPlanInput(
     }
 
     return input;
-}
-
-
-bool hasCommittedReflectedReturn(const BattleRuntimeState& state)
-{
-    const bool liveReturn = std::ranges::any_of(
-        state.attacks.attacks,
-        [](const BattleAttackInstance& attack)
-        {
-            return attack.state.reflectionLineage
-                    == BattleAttackReflectionLineageKind::ReflectedReturn
-                && !attack.noHurt
-                && !attack.finishReason
-                && attack.frame < attack.state.totalFrame;
-        });
-    if (liveReturn)
-    {
-        return true;
-    }
-
-    return std::ranges::any_of(
-        state.nextFrame.queuedAttacks(),
-        [](const BattleAttackSpawnRequest& request)
-        {
-            return request.initial.reflectionLineage
-                == BattleAttackReflectionLineageKind::ReflectedReturn;
-        });
 }
 
 
@@ -654,171 +630,3 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
 }
 
 }  // namespace KysChess::Battle
-
-namespace KysChess::Battle::CoreDetail
-{
-
-
-CastPlanEventData makeCastPlanEventData(
-    const BattleCastInput& input,
-    bool ultimate,
-    const EffectResourcesBeforeCastSnapshot& resourcesBeforeCast,
-    const BattleCastProvenance* provenance)
-{
-    const auto resources = resourcesBeforeCast.values();
-    const auto& skill = ultimate ? input.ultimateSkill : input.normalSkill;
-    const auto ownerResource = std::ranges::find(
-        resources,
-        input.unit.id,
-        &EffectUnitResourceBeforeCast::unitId);
-    const int mpBefore = ownerResource != resources.end()
-        ? ownerResource->mp
-        : input.unit.mp;
-    return makeCastPlanEventData(
-        input.unit.id,
-        skill.id,
-        ultimate,
-        input.targetUnitId,
-        mpBefore,
-        input.unit.maxMp,
-        input.config.normalCastMpDelta,
-        skill.forceRanged,
-        resourcesBeforeCast,
-        provenance);
-}
-
-
-bool applyKnockbackImpulse(
-    BattleRuntimeState& state,
-    const BattleKnockbackCommand& knockback)
-{
-    auto& record = state.units.require(knockback.targetUnitId);
-    if (knockback.semanticDirection == ForceMoveDirection::AwayFromSource
-        && runtimeDashAttackEnabled(state, knockback.targetUnitId))
-    {
-        return false;
-    }
-    if (BattleAreaEffectSystem::blocksForcedMovement(
-            state.areas,
-            state.gridTransform,
-            state.units,
-            knockback.targetUnitId,
-            state.movement.frame,
-            knockback.semanticDirection))
-    {
-        return false;
-    }
-
-    auto& unit = record.core;
-    auto direction = knockback.direction;
-    if (direction.norm() <= 0.01f || knockback.distance <= 0.0)
-    {
-        return false;
-    }
-    direction.normTo(1.0f);
-    const int lockFrames = std::max(1, knockback.lockFrames);
-    const auto& config = state.movementPhysics.config;
-
-    auto distanceForVelocity = [&config](Pointf velocity, int frames)
-    {
-        const int activeFrames = std::max(0, frames);
-        if (activeFrames == 0)
-        {
-            return Pointf{};
-        }
-        const double distance = std::max(
-            0.0,
-            static_cast<double>(velocity.norm()) * activeFrames
-                - config.friction * static_cast<double>(activeFrames * (activeFrames - 1)) / 2.0);
-        if (distance <= 0.0)
-        {
-            return Pointf{};
-        }
-        velocity.normTo(static_cast<float>(distance));
-        return velocity;
-    };
-
-    auto remainingDistance = direction;
-    remainingDistance.normTo(static_cast<float>(knockback.distance));
-
-    auto& physics = state.units.require(knockback.targetUnitId).movement.physics;
-    if (physics.knockbackFrames <= 0)
-    {
-        physics.knockbackOrigin = unit.motion.position;
-    }
-    if (physics.knockbackFrames > 0 || physics.knockbackControlFrames > 0)
-    {
-        remainingDistance += distanceForVelocity(unit.motion.velocity, physics.knockbackFrames);
-    }
-
-    const int combinedLockFrames = std::max(physics.knockbackFrames, lockFrames);
-    const double frictionDistance = config.friction * static_cast<double>(combinedLockFrames * (combinedLockFrames - 1)) / 2.0;
-    auto velocity = remainingDistance;
-    velocity.normTo(static_cast<float>((remainingDistance.norm() + frictionDistance) / static_cast<double>(combinedLockFrames)));
-    unit.motion.velocity = velocity;
-
-    physics.velocity = velocity;
-    physics.knockbackVelocity = velocity;
-    physics.knockbackFrames = combinedLockFrames;
-    physics.knockbackControlFrames = physics.knockbackFrames + 1;
-    physics.knockbackIgnoresUnitCollision =
-        knockback.collision == ForceMoveCollision::StopBeforeBlocked;
-    physics.knockbackCancelsWhenBlocked =
-        knockback.blocked == ForceMoveBlockedResult::Stop;
-    physics.postDashRetreatFrames = 0;
-    physics.postDashChaosFrames = 0;
-    physics.movementDashSpreadFrames = 0;
-    return true;
-}
-
-
-void updateFrameBattleResultAfterDamage(BattleRuntimeState& state, BattleFrameContext& frame)
-{
-    if (state.result.ended)
-    {
-        return;
-    }
-
-    std::optional<int> aliveTeam;
-    for (const auto& record : state.units.all())
-    {
-        if (!record.core.alive) continue;
-        if (aliveTeam && *aliveTeam != record.core.team)
-        {
-            return;
-        }
-        aliveTeam = record.core.team;
-    }
-
-    // Accepted contact 已承諾的回程彈道仍可能改變最後存活隊伍；即使反射者
-    // 已被來襲傷害擊敗，也必須讓該彈道及其延續完成。
-    if (hasCommittedReflectedReturn(state))
-    {
-        return;
-    }
-
-    state.result.ended = true;
-    state.result.winningTeam = aliveTeam.value_or(0);
-    state.result.endedFrame = state.movement.frame;
-    state.result.eventEmitted = true;
-    state.result.outcome = state.result.winningTeam == 0
-        ? BattleOutcome::PlayerVictory
-        : BattleOutcome::PlayerDefeat;
-
-    frame.gameplayEvents.push_back({
-        BattleGameplayEventType::BattleEnded,
-        state.movement.frame,
-        -1,
-        -1,
-        state.result.winningTeam,
-    });
-    frame.logEvents.push_back({
-        BattleLogEventType::BattleEnded,
-        state.movement.frame,
-        -1,
-        -1,
-        state.result.winningTeam,
-    });
-}
-
-}  // namespace KysChess::Battle::CoreDetail

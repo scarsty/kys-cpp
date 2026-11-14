@@ -1,6 +1,8 @@
+#include "BattleSceneInspector.h"
+
 #include "BattlePieceInspector.h"
-#include "BattleSceneHades.h"
-#include "ChessGameSession.h"
+#include "BattleReport.h"
+#include "ChessGameContent.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
 
@@ -47,20 +49,12 @@ struct EffectCard
 };
 }
 
-BattleControlLayout BattleSceneHades::battleControlLayout() const
-{
-    auto layout = makeBattleControlLayout(Engine::getInstance()->getUIWidth());
-    if (inspected_unit_id_ >= 0 && !formation_preview_runtime_)
-        addBattleInspectorControls(layout, inspector_layout_);
-    return layout;
-}
-
-int BattleSceneHades::pieceAtPoint(UiPoint point) const
+int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> targets, UiPoint point)
 {
     // 擁擠時選擇最靠近游標的棋子中心，避免以單位編號決定命中。
     int selected = -1;
     float nearest = std::numeric_limits<float>::max();
-    for (const auto& target : piece_hit_targets_)
+    for (const auto& target : targets)
     {
         const auto& rect = target.frame;
         if (!rect.contains(point))
@@ -77,39 +71,27 @@ int BattleSceneHades::pieceAtPoint(UiPoint point) const
     return selected;
 }
 
-void BattleSceneHades::selectPieceAtPoint(UiPoint point)
-{
-    const int selected = pieceAtPoint(point);
-    if (selected < 0) { dismissPieceInspector(); return; }
-    inspected_unit_id_ = selected;
-    inspector_pinned_ = true;
-    inspector_layout_.page = 0;
-}
-
-void BattleSceneHades::dismissPieceInspector()
-{
-    inspected_unit_id_ = -1;
-    inspector_pinned_ = false;
-    inspector_layout_.page = 0;
-}
-
-void BattleSceneHades::drawPieceInspector()
+void drawBattleSceneInspector(
+    const KysChess::Battle::BattleRuntimeState& runtime,
+    const KysChess::ChessGameContent& content,
+    const BattleReport& report,
+    std::span<const BattleScenePieceHitTarget> targets,
+    int inspectedUnitId,
+    BattleInspectorLayout& layout,
+    int uiWidth)
 {
     using namespace KysChess;
     using namespace KysChess::Battle;
-    const auto* session = activeRuntimeSession();
-    if (!session || formation_preview_runtime_) return;
-    if (inspected_unit_id_ < 0)
+    if (inspectedUnitId < 0)
     {
         Ui::panel(440, 660, 400, 44);
         Ui::controlLabel({440, 660, 400, 44}, "點選棋子查看屬性與狀態", 18, Ui::muted, Ui::Icon::Eye);
         return;
     }
-    const auto& runtime = session->runtime();
-    const auto& unit = runtime.units.requireCore(inspected_unit_id_);
-    for (const auto& target : piece_hit_targets_)
+    const auto& unit = runtime.units.requireCore(inspectedUnitId);
+    for (const auto& target : targets)
     {
-        if (target.unitId != inspected_unit_id_) continue;
+        if (target.unitId != inspectedUnitId) continue;
         const auto& r = target.frame;
         UIRenderer::getInstance()->drawRoundedRect(Ui::gold, int(r.x), int(r.y), int(r.w), int(r.h), 6);
     }
@@ -132,8 +114,9 @@ void BattleSceneHades::drawPieceInspector()
         heights.push_back(height);
         cards.push_back({std::move(lines), std::move(metadataLines), height});
     }
-    inspector_layout_ = makeBattleInspectorLayout(heights, inspector_layout_.page);
-    const auto controls = battleControlLayout();
+    layout = makeBattleInspectorLayout(heights, layout.page);
+    auto controls = makeBattleControlLayout(uiWidth);
+    addBattleInspectorControls(controls, layout);
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
     const auto control = [&](BattleControlId id, UiRect frame, Ui::Icon icon, bool disabled)
     {
@@ -154,7 +137,6 @@ void BattleSceneHades::drawPieceInspector()
         Ui::Type::metadata, 396, 608, unit.alive ? Ui::muted : Ui::negative, 216);
     Ui::label(unit.skillNames, Ui::Type::metadata, 320, 646, Ui::ink, 296);
 
-    const auto& content = session_transition_source_->content();
     const auto equipment = [&](int id, Ui::Icon symbol, int x, const char* empty)
     {
         if (id >= 0)
@@ -187,7 +169,6 @@ void BattleSceneHades::drawPieceInspector()
     stat("攻擊", effectAdjustedAttribute(runtime, unit.id, BattleAttribute::Attack, unit.stats.attack), 956, 576, 88, Ui::ink);
     stat("防禦", effectAdjustedAttribute(runtime, unit.id, BattleAttribute::Defence, unit.stats.defence), 1056, 576, 88, Ui::ink);
     stat("輕功", effectAndAreaAdjustedSpeed(runtime, unit.id, unit.stats.speed), 1156, 576, 92, Ui::ink);
-    const auto& report = getBattleReport();
     const auto found = report.stats().find(unit.id);
     // 尚未造成或承受傷害的棋子還沒有戰報項目。
     const int dealt = found == report.stats().end() ? 0 : found->second.damageDealt;
@@ -195,7 +176,7 @@ void BattleSceneHades::drawPieceInspector()
     stat("造成傷害", dealt, 956, 648, 140, Ui::gold);
     stat("承受傷害", taken, 1108, 648, 140, Ui::negative);
 
-    const auto frame = inspector_layout_.effects;
+    const auto frame = layout.effects;
     Ui::panel(frame.x, frame.y, frame.w, frame.h);
     const int negativeCount = int(std::count_if(effects.begin(), effects.end(), [](const auto& effect) { return effect.negative; }));
     Ui::label(std::format("增益 {}", int(effects.size()) - negativeCount), 18, 28, frame.y + 10, Ui::positive, 120);
@@ -203,7 +184,7 @@ void BattleSceneHades::drawPieceInspector()
     if (effects.empty())
         Ui::controlLabel({28, frame.y + BattleInspectorLayout::effectHeader, 252, 28}, "目前無增益或減益", 16, Ui::muted);
 
-    const auto& page = inspector_layout_.pages[inspector_layout_.page];
+    const auto& page = layout.pages[layout.page];
     int y = frame.y + BattleInspectorLayout::effectHeader;
     for (int row = page.firstRow; row < page.firstRow + page.rowCount; ++row)
     {
@@ -229,12 +210,12 @@ void BattleSceneHades::drawPieceInspector()
         }
         y += card.height + BattleInspectorLayout::effectGap;
     }
-    if (inspector_layout_.pages.size() > 1)
+    if (layout.pages.size() > 1)
     {
-        control(BattleControlId::InspectorPrevious, BattleInspectorLayout::previous, Ui::Icon::Up, inspector_layout_.page == 0);
+        control(BattleControlId::InspectorPrevious, BattleInspectorLayout::previous, Ui::Icon::Up, layout.page == 0);
         control(BattleControlId::InspectorNext, BattleInspectorLayout::next, Ui::Icon::Down,
-            inspector_layout_.page + 1 == int(inspector_layout_.pages.size()));
-        Ui::controlLabel({144, 656, 96, 36}, std::format("{} / {} 頁", inspector_layout_.page + 1, inspector_layout_.pages.size()),
+            layout.page + 1 == int(layout.pages.size()));
+        Ui::controlLabel({144, 656, 96, 36}, std::format("{} / {} 頁", layout.page + 1, layout.pages.size()),
             16, Ui::muted);
     }
 }
