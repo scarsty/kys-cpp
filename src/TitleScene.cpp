@@ -317,7 +317,6 @@ TitleScene::TitleScene()
         ++actionIndex;
     }
     menu_ = std::move(mt);
-    //render_message_ = 1;
 
     if (battle_mode_ == 2)
     {
@@ -578,7 +577,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
                 MainScene::getInstance()->setTowards(1);
                 int s{ }, x{ }, y{ }, ev = -1;
                 KysChess::ChessModHook::overrideNewGame(s, x, y, ev, difficulty, talent);
-                MainScene::getInstance()->forceEnterSubScene(s, x, y, ev);
+                MainScene::getInstance()->requestSubScene({ .mapId = s, .position = { x, y }, .facing = 1, .event = ev });
                 ScenePreloader::preloadSubSceneAssets(53);
             }
         }

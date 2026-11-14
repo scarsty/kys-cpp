@@ -15,7 +15,7 @@
 #include <cassert>
 #include <vector>
 
-SubScene::SubScene()
+SubScene::SubScene(SceneEntry entry) : initialEvent_(entry.event)
 {
     COORD_COUNT = SUBMAP_COORD_COUNT;
     onShortcut(K_TAB,
@@ -54,12 +54,9 @@ SubScene::SubScene()
     chess_mod_ = std::make_unique<KysChess::ChessMod>(KysChess::applicationChessSession());
     cloud_group_ = addChild<CloudGroup>();
     cloud_group_->init(2, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
-}
-
-SubScene::SubScene(int id) :
-    SubScene()
-{
-    setID(id);
+    setID(entry.mapId);
+    setManViewPosition(entry.position.x, entry.position.y);
+    setTowards(entry.facing);
 }
 
 SubScene::~SubScene()
@@ -489,11 +486,6 @@ bool SubScene::isJumpSubScene(int x, int y)
     return false;
 }
 
-bool SubScene::isOutScreen(int x, int y)
-{
-    return (abs(view_x_ - x) >= 2 * view_width_region_ || abs(view_y_ - y) >= view_sum_region_);
-}
-
 bool SubScene::canWalk(int x, int y)
 {
     bool ret = true;
@@ -519,20 +511,6 @@ void SubScene::forceJumpSubScene(int submap_id, int x, int y)
     setID(submap_id);
     setManViewPosition(x, y);
     reDrawEarthTexture();
-}
-
-void SubScene::fillEarth()
-{
-    for (int i1 = 0; i1 < COORD_COUNT; i1++)
-    {
-        for (int i2 = 0; i2 < COORD_COUNT; i2++)
-        {
-            if (submap_info_->Earth(i1, i2) <= 0)
-            {
-                submap_info_->Earth(i1, i2) = 70;
-            }
-        }
-    }
 }
 
 void SubScene::reDrawEarthTexture()
@@ -572,7 +550,7 @@ void SubScene::reDrawEarthTexture()
 
 UiTask<void> SubScene::interact(UiFlow ui)
 {
-    co_await checkEvent1(ui, man_x_, man_y_, towards_);
+    co_await checkEvent(ui, man_x_, man_y_, towards_);
 }
 
 UiTask<void> SubScene::openSystemMenu(UiFlow ui)
@@ -587,13 +565,9 @@ UiTask<void> SubScene::advance(UiFlow ui)
 {
     auto& view = *this;
     auto engine = Engine::getInstance();
-    //实际上很大部分与大地图类似，这里暂时不合并了，就这样
     int x = view.man_x_, y = view.man_y_;
 
-    if (co_await view.checkEvent3(ui, x, y))
-    {
-        //way_que_.clear();
-    }
+    co_await view.checkEvent(ui, x, y);
     if (view.isExit(x, y) || view.isJumpSubScene(x, y))
     {
         view.way_que_.clear();
@@ -602,84 +576,8 @@ UiTask<void> SubScene::advance(UiFlow ui)
     //键盘走路部分，检测4个方向键
     if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
     {
-        int64_t pressed = 0;
         view.pre_pressed_ticks_ = engine->getTicks();
-        auto axis_x = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
-        auto axis_y = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
-        if (abs(axis_x) < 10000)
-        {
-            axis_x = 0;
-        }
-        if (abs(axis_y) < 10000)
-        {
-            axis_y = 0;
-        }
-        if (axis_x != 0 || axis_y != 0)
-        {
-            Pointf axis{ float(axis_x), float(axis_y) };
-            auto to = realTowardsToFaceTowards(axis);
-            if (to == Towards_LeftUp)
-            {
-                pressed = K_LEFT;
-            }
-            if (to == Towards_LeftDown)
-            {
-                pressed = K_DOWN;
-            }
-            if (to == Towards_RightDown)
-            {
-                pressed = K_RIGHT;
-            }
-            if (to == Towards_RightUp)
-            {
-                pressed = K_UP;
-            }
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-        {
-            pressed = K_LEFT;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-        {
-            pressed = K_DOWN;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-        {
-            pressed = K_RIGHT;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-        {
-            pressed = K_UP;
-        }
-        if (engine->checkKeyPress(K_A))
-        {
-            pressed = K_LEFT;
-        }
-        if (engine->checkKeyPress(K_S))
-        {
-            pressed = K_DOWN;
-        }
-        if (engine->checkKeyPress(K_D))
-        {
-            pressed = K_RIGHT;
-        }
-        if (engine->checkKeyPress(K_W))
-        {
-            pressed = K_UP;
-        }
-
-        for (auto i = int(K_RIGHT); i <= int(K_UP); i++)
-        {
-            if (i != view.pre_pressed_ && Engine::getInstance()->checkKeyPress(i))
-            {
-                pressed = i;
-            }
-        }
-        if (pressed == 0 && Engine::getInstance()->checkKeyPress(view.pre_pressed_))
-        {
-            pressed = view.pre_pressed_;
-        }
-        view.pre_pressed_ = pressed;
+        const auto pressed = view.readMovementKey();
 
         if (pressed)
         {
@@ -719,7 +617,7 @@ UiTask<void> SubScene::advance(UiFlow ui)
                     {
                         view.towards_ = tw;
                     }
-                    co_await view.checkEvent1(ui, view.man_x_, view.man_y_, view.towards_);
+                    co_await view.checkEvent(ui, view.man_x_, view.man_y_, view.towards_);
                     view.setMouseEventPoint(-1, -1);
                 }
             }
@@ -750,7 +648,6 @@ UiTask<void> SubScene::initialize(UiFlow ui)
 {
     auto& view = *this;
     view.calViewRegion();
-    view.towards_ = MainScene::getInstance()->towards_;
 
     for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
     {
@@ -761,12 +658,10 @@ UiTask<void> SubScene::initialize(UiFlow ui)
         }
     }
 
-    if (view.force_begin_event_ >= 0)
+    if (view.initialEvent_ >= 0)
     {
-        co_await Event::getInstance()->callEvent(ui, view.force_begin_event_, &view);
+        co_await Event::getInstance()->callEvent(ui, view.initialEvent_, &view);
     }
-    //setManViewPosition(submap_info_->EntranceX, submap_info_->EntranceY);
-    //fillEarth();
 
     //一大块地面的纹理，预先拼好地面，可以减少绘制的次数
     //暂时不使用这种方法，地面的动态效果会消失

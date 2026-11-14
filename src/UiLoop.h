@@ -14,8 +14,10 @@
 class UiLoop
 {
 public:
+    static constexpr auto FrameInterval = std::chrono::nanoseconds(16'666'666);
+
     explicit UiLoop(std::function<void()> frame,
-        std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
+        std::chrono::steady_clock::duration interval = FrameInterval);
     UiLoop(const UiLoop&) = delete;
     UiLoop& operator=(const UiLoop&) = delete;
 

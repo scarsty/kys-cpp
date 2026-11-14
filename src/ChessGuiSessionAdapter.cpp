@@ -533,11 +533,11 @@ public:
         {
             fill = ChessUiStyle::activeFill;
         }
-        else if (state_ == NodePass)
+        else if (getState() == NodePass)
         {
             fill = {115, 98, 67, 130};
         }
-        else if (state_ == NodePress)
+        else if (getState() == NodePress)
         {
             fill = {132, 111, 69, 180};
         }
@@ -916,7 +916,7 @@ private:
     {
         for (int slot = 0; slot < kChessFormationSlotCount; ++slot)
         {
-            auto button = dynamic_cast<ChessPvpUiButton*>(childs_[slot].get());
+            auto button = dynamic_cast<ChessPvpUiButton*>(getChild(slot));
             assert(button);
             button->setText(pvpSlotLabel(local_, content_, slot));
             button->setFillColor(local_.formationSlots[slot] >= 0 ? Color{ 64, 60, 45, 200 } : Color{ 18, 18, 18, 210 });

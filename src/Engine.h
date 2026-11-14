@@ -349,7 +349,9 @@ public:
 
     //void showLogo() { renderTexture(logo_, nullptr, nullptr); }
 
-    void renderPresent() const;
+    void renderPresent();
+
+    double presentedTicks() const { return presented_ticks_; }
 
     void renderClear() const { SDL_RenderClear(renderer_); }
 
@@ -586,6 +588,7 @@ private:
     double ratio_x_ = 1, ratio_y_ = 1;
 
     int render_times_ = 0;
+    double presented_ticks_{ };
 
     int window_mode_ = 0;    //0-窗口和渲染器自行创建，1-窗口和渲染器由外部创建
     bool renderer_self_ = false;

@@ -177,7 +177,6 @@
     <ClCompile Include="ParticleSystem.cpp" />
     <ClCompile Include="Cloud.cpp" />
     <ClCompile Include="ChessModHook.cpp" />
-    <ClCompile Include="Widget.cpp" />
     <ClCompile Include="GameUtil.cpp" />
     <ClCompile Include="Script.cpp" />
     <ClCompile Include="SystemSettings.cpp" />

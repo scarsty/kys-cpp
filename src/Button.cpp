@@ -8,7 +8,7 @@
 void Button::draw()
 {
     using namespace KysChess::ChessUiStyle;
-    auto state = state_;
+    auto state = getState();
     if (state == NodeNormal && hasKeyboardFocus())
     {
         state = NodePass;

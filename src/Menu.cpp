@@ -6,7 +6,7 @@
 
 void MenuList::arrange(int x, int y, int inc_x, int inc_y)
 {
-    for (const auto& c : childs_)
+    for (const auto& c : getChilds())
     {
         if (c->getVisible())
         {
@@ -55,7 +55,7 @@ void MenuList::setFlatStyle(int width, int rowHeight)
     setHaveBox(false);
     for (int i = 0; i < getChildCount(); ++i)
     {
-        auto button = dynamic_cast<Button*>(childs_[i].get());
+        auto button = dynamic_cast<Button*>(getChild(i));
         assert(button);
         button->setFlatStyle(width, rowHeight - 4).setPosition(x_, y_ + i * rowHeight);
     }

@@ -3,9 +3,6 @@
 #include "Widget.h"
 #include <cassert>
 
-double Widget::global_prev_present_ticks_ = 0;
-double Widget::refresh_interval_ = 16.666666;
-int Widget::render_message_ = 0;
 void Widget::dispatchInput(EngineEvent& event)
 {
     InputDispatch dispatch;

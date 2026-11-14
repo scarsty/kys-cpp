@@ -139,9 +139,6 @@
     <ClCompile Include="Types.cpp">
       <Filter>types</Filter>
     </ClCompile>
-    <ClCompile Include="Widget.cpp">
-      <Filter>runnode</Filter>
-    </ClCompile>
     <ClCompile Include="..\mlcc\strfunc.cpp">
       <Filter>mlcc</Filter>
     </ClCompile>

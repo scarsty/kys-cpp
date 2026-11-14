@@ -478,17 +478,10 @@ void Engine::unlockTexture(Texture* t)
     SDL_UnlockTexture(t);
 }
 
-void Engine::renderPresent() const
+void Engine::renderPresent()
 {
-    //renderMainTextureToWindow();
     SDL_RenderPresent(renderer_);
-// #ifndef __EMSCRIPTEN__
-//     // On Emscripten with asyncify, clearing here would make the canvas black
-//     // during any browser yield (emscripten_sleep, async IO fetch).
-//     // renderMainTextureToWindow() already clears before blitting each frame.
-//     SDL_RenderClear(renderer_);
-// #endif
-    //setRenderMainTexture();
+    presented_ticks_ = getTicks();
 }
 
 void Engine::renderTexture(Texture* t /*= nullptr*/, double angle)

@@ -534,7 +534,7 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
     const bool moving = cardMotions_.contains(piece.instanceId) && cardMotions_.at(piece.instanceId).active(Engine::getTicks());
     const auto* control = findControl(key);
     auto state = control->interaction();
-    state.hovered = !moving && ((!touchInput_ && state.hovered) || control->state_ == NodePress);
+    state.hovered = !moving && ((!touchInput_ && state.hovered) || control->getState() == NodePress);
     state.selected = selection_.instanceId == piece.instanceId;
     controlSurface(frame, state);
     fill({frame.x + 1, frame.y + 3, 3, frame.h - 6}, tier);

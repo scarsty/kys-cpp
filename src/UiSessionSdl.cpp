@@ -1,57 +1,72 @@
 #include "Audio.h"
 #include "Engine.h"
+#include "Font.h"
 #include "GameUtil.h"
 #include "Menu.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
 #include "Widget.h"
+#include <format>
 
 UiSession::UiSession() : UiSession(Driver{
-                                       .present = []
-                                       {
-                                           Widget::present();
-                                       },
-                                       .toggleFullscreen = []
-                                       {
-                                           Engine::getInstance()->toggleFullscreen();
-                                       },
-                                       .drawScrim = []
-                                       {
-                                           UIRenderer::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
-                                       },
-                                       .modalDismissed = []
-                                       {
-                                           GameUtil::lastDialogDismissTime() = Engine::getTicks();
-                                       },
-                                       .dispatchInput = [this](Widget* view, bool interactive, std::uint64_t cutoff)
-                                       {
-                                           pollInput(view, interactive, cutoff);
-                                       },
-                                       .inputPending = []
-                                       {
-                                           return !PointerInput::instance().empty();
-                                       },
-                                       .inputTime = []
-                                       {
-                                           return SDL_GetTicksNS();
-                                       },
-                                       .rejectHeldInput = [this]
-                                       {
-                                           activationGate_.rejectHeld();
-                                       },
-                                       .textInput = [](std::optional<UiRect> area)
-                                       {
-                                           auto* engine = Engine::getInstance();
-                                           engine->stopTextInput();
-                                           if (area)
-                                           {
-                                               const auto frame = PointerInput::instance().presentGeometry().toWindowRect(*area);
-                                               engine->setTextInputArea(frame.x, frame.y, frame.w, frame.h);
-                                               engine->startTextInput();
-                                           }
-                                       },
-                                   },
-                             std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double, std::milli>(Widget::getRefreshInterval())))
+                             .present = [this]
+                             {
+                                 auto* engine = Engine::getInstance();
+                                 if (renderStats_)
+                                 {
+                                     const auto elapsed = Engine::getTicks() - engine->presentedTicks();
+                                     const int width = engine->getUIWidth(), height = engine->getUIHeight();
+                                     Font::getInstance()->draw(std::format("Render one frame in {:.3f} ms", elapsed),
+                                         20, width - 300, height - 60);
+                                     Font::getInstance()->draw(std::format("Render texture time is {}", engine->getRenderTimes()),
+                                         20, width - 300, height - 35);
+                                     engine->resetRenderTimes();
+                                 }
+                                 engine->renderMainTextureToWindow();
+                                 UIRenderer::getInstance()->execute();
+                                 engine->renderPresent();
+                                 engine->setRenderMainTexture();
+                             },
+                             .toggleFullscreen = []
+                             {
+                                 Engine::getInstance()->toggleFullscreen();
+                             },
+                             .drawScrim = []
+                             {
+                                 UIRenderer::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
+                             },
+                             .modalDismissed = []
+                             {
+                                 GameUtil::lastDialogDismissTime() = Engine::getTicks();
+                             },
+                             .dispatchInput = [this](Widget* view, bool interactive, std::uint64_t cutoff)
+                             {
+                                 pollInput(view, interactive, cutoff);
+                             },
+                             .inputPending = []
+                             {
+                                 return !PointerInput::instance().empty();
+                             },
+                             .inputTime = []
+                             {
+                                 return SDL_GetTicksNS();
+                             },
+                             .rejectHeldInput = [this]
+                             {
+                                 activationGate_.rejectHeld();
+                             },
+                             .textInput = [](std::optional<UiRect> area)
+                             {
+                                 auto* engine = Engine::getInstance();
+                                 engine->stopTextInput();
+                                 if (area)
+                                 {
+                                     const auto frame = PointerInput::instance().presentGeometry().toWindowRect(*area);
+                                     engine->setTextInputArea(frame.x, frame.y, frame.w, frame.h);
+                                     engine->startTextInput();
+                                 }
+                             },
+                         })
 {
 }
 

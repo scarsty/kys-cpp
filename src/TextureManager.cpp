@@ -1,6 +1,5 @@
 ﻿#include "TextureManager.h"
 #include "GameUtil.h"
-#include "Widget.h"
 #include "filefunc.h"
 #include "strfunc.h"
 
@@ -486,7 +485,7 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
     int i = 0;
     if (tex->count > 1)
     {
-        int now = Widget::getShowTimes();
+        const int now = int(engine->presentedTicks() * 60.0 / 1000.0);
         if (now == tex->prev_show)
         {
             i = rand() % tex->count;

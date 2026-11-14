@@ -39,7 +39,7 @@ void Head::draw()
     if (role_ == nullptr) { return; }
     Color color = { 255, 255, 255, 255 }, white = { 255, 255, 255, 255 };
     auto font = Font::getInstance();
-    const bool highlighted = state_ != NodeNormal || hasKeyboardFocus() || always_light_;
+    const bool highlighted = getState() != NodeNormal || hasKeyboardFocus() || always_light_;
     if (!highlighted)
     {
         color = { 128, 128, 128, 255 };

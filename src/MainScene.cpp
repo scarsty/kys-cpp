@@ -65,10 +65,6 @@ void MainScene::ensureDataLoaded()
     divide2(building_layer1, building_layer_);
 }
 
-MainScene::~MainScene()
-{
-}
-
 void MainScene::divide2(MapSquareInt& m1, MapSquare<Object>& m)
 {
     for (int i = 0; i < m1.squareSize(); i++)
@@ -355,10 +351,6 @@ void MainScene::tryWalk(int x, int y)
     rest_time_ = 0;
 }
 
-void MainScene::setEntrance()
-{
-}
-
 bool MainScene::isBuilding(int x, int y)
 {
     ensureDataLoaded();
@@ -373,11 +365,6 @@ int MainScene::isWater(int x, int y)
 {
     ensureDataLoaded();
     return earth_layer_.data(x, y).material_ == ObjectMaterial::Water;
-}
-
-bool MainScene::isOutScreen(int x, int y)
-{
-    return (abs(man_x_ - x) >= 2 * view_width_region_ || abs(man_y_ - y) >= view_sum_region_);
 }
 
 bool MainScene::canWalk(int x, int y)
@@ -424,10 +411,9 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
                 saveGame(ui, Save::AutoSlot);
                 //这里看起来要主动多画一帧，待修
                 co_await ui.nextFrame();
-                SubScene sub_map(i);
-                sub_map.setManViewPosition(s->EntranceX, s->EntranceY);
+                SubScene sub_map({ .mapId = i, .position = { s->EntranceX, s->EntranceY }, .facing = towards_ });
                 co_await sub_map.run(ui);
-                towards_ = sub_map.towards_;
+                towards_ = sub_map.getTowards();
                 co_return true;
             }
         }
@@ -435,18 +421,9 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
     co_return false;
 }
 
-void MainScene::forceEnterSubScene(int submap_id, int x, int y, int event)
+void MainScene::requestSubScene(SceneEntry entry)
 {
-    force_submap_ = submap_id;
-    if (x >= 0)
-    {
-        force_submap_x_ = x;
-    }
-    if (y >= 0)
-    {
-        force_submap_y_ = y;
-    }
-    force_event_ = event;
+    pendingEntry_ = entry;
     setVisible(false);
 }
 
@@ -460,109 +437,29 @@ UiTask<void> MainScene::openSystemMenu(UiFlow ui)
     co_await KysChess::ChessGuiSessionAdapter(KysChess::applicationChessSession()).showSystemMenu(ui);
 }
 
-UiTask<void> MainScene::enterForcedSubScene(UiFlow ui)
+UiTask<void> MainScene::enterPendingSubScene(UiFlow ui)
 {
-    SubScene sub_map(force_submap_);
-    sub_map.setManViewPosition(force_submap_x_, force_submap_y_);
-    sub_map.setTowards(towards_);
-    sub_map.setForceBeginEvent(force_event_);
+    const auto entry = std::exchange(pendingEntry_, std::nullopt);
+    SubScene sub_map(*entry);
     co_await sub_map.run(ui);
-    towards_ = sub_map.towards_;
-    force_submap_ = -1;
-    force_event_ = -1;
+    towards_ = sub_map.getTowards();
 }
 
 UiTask<void> MainScene::advance(UiFlow ui)
 {
     auto& view = *this;
     auto engine = Engine::getInstance();
-    if (view.force_submap_ >= 0)
+    if (view.pendingEntry_)
     {
-        co_await view.enterForcedSubScene(ui);
+        co_await view.enterPendingSubScene(ui);
     }
 
     int x = view.man_x_, y = view.man_y_;
     if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
     {
         //键盘走路部分，检测4个方向键
-        int pressed = 0;
         view.pre_pressed_ticks_ = engine->getTicks();
-        auto axis_x = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
-        auto axis_y = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
-        if (abs(axis_x) < 10000)
-        {
-            axis_x = 0;
-        }
-        if (abs(axis_y) < 10000)
-        {
-            axis_y = 0;
-        }
-        if (axis_x != 0 || axis_y != 0)
-        {
-            Pointf axis{ float(axis_x), float(axis_y) };
-            auto to = realTowardsToFaceTowards(axis);
-            if (to == Towards_LeftUp)
-            {
-                pressed = K_LEFT;
-            }
-            if (to == Towards_LeftDown)
-            {
-                pressed = K_DOWN;
-            }
-            if (to == Towards_RightDown)
-            {
-                pressed = K_RIGHT;
-            }
-            if (to == Towards_RightUp)
-            {
-                pressed = K_UP;
-            }
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-        {
-            pressed = K_LEFT;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-        {
-            pressed = K_DOWN;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-        {
-            pressed = K_RIGHT;
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-        {
-            pressed = K_UP;
-        }
-        if (engine->checkKeyPress(K_A))
-        {
-            pressed = K_LEFT;
-        }
-        if (engine->checkKeyPress(K_S))
-        {
-            pressed = K_DOWN;
-        }
-        if (engine->checkKeyPress(K_D))
-        {
-            pressed = K_RIGHT;
-        }
-        if (engine->checkKeyPress(K_W))
-        {
-            pressed = K_UP;
-        }
-
-        for (auto i = int(K_RIGHT); i <= int(K_UP); i++)
-        {
-            if (i != view.pre_pressed_ && engine->checkKeyPress(i))
-            {
-                pressed = i;
-            }
-        }
-        if (pressed == 0 && engine->checkKeyPress(view.pre_pressed_))
-        {
-            pressed = view.pre_pressed_;
-        }
-        view.pre_pressed_ = pressed;
+        const auto pressed = view.readMovementKey();
 
         if (pressed)
         {
@@ -620,9 +517,9 @@ UiTask<int> MainScene::run(UiFlow& ui)
     completed_ = false;
     calViewRegion();
     // 新局或讀檔先進入實際所在地，避免在切換前呈現一幀主地圖。
-    if (force_submap_ >= 0)
+    if (pendingEntry_)
     {
-        co_await enterForcedSubScene(ui);
+        co_await enterPendingSubScene(ui);
     }
     co_return co_await ui.run(*this, runScene(ui, animate(ui)));
 }

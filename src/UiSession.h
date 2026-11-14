@@ -71,7 +71,7 @@ public:
     };
 
     UiSession();
-    explicit UiSession(Driver driver, std::chrono::steady_clock::duration interval = std::chrono::milliseconds(16));
+    explicit UiSession(Driver driver, std::chrono::steady_clock::duration interval = UiLoop::FrameInterval);
     ~UiSession();
     UiSession(const UiSession&) = delete;
     UiSession& operator=(const UiSession&) = delete;
@@ -96,6 +96,8 @@ public:
     Widget* inputOwner() const;
 
     void toggleFullscreen();
+
+    void setRenderStats(bool enabled) { renderStats_ = enabled; }
 
     void drawScrim()
     {
@@ -129,6 +131,7 @@ private:
     Widget* textInputTarget_{ };
     std::optional<UiRect> textInputArea_;
     bool windowInteractive_ = true;
+    bool renderStats_ = false;
     void updateTextInput();
     void endTextInput();
 

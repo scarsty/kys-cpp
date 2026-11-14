@@ -5,7 +5,7 @@
 
 void TextBox::setFontSizeImpl(int size)
 {
-    for (const auto& c : childs_)
+    for (const auto& c : getChilds())
     {
         auto t = dynamic_cast<TextBox*>(c.get());
         if (t)

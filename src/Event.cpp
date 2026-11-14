@@ -928,8 +928,8 @@ void Event::openSubMap(int submap_id)
 
 void Event::setTowards(int towards)
 {
-    subscene_->towards_ = (Towards)towards;
-    subscene_->force_man_pic_ = -1;
+    subscene_->setTowards(towards);
+    subscene_->forceManPic(-1);
 }
 
 void Event::roleAddItem(int role_id, int item_id, int count)

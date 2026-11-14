@@ -46,8 +46,8 @@ void Application::config()
     Font::getInstance()->setStatMessage(game->getInt("game", "stat_font", 0));
     TextureManager::getInstance()->setLoadFromPath(game->getInt("game", "png_from_path", 0));
     TextureManager::getInstance()->setLoadAll(game->getInt("game", "load_all_png", 0));
-    Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
-    Widget ::setRenderMessage(game->getInt("game", "render_message", 0));
+    Scene::setKeyWalkDelay(game->getInt("game", "walk_speed", 20));
+    session_.setRenderStats(game->getInt("game", "render_message", 0) != 0);
     Engine::initUIStyle();
 
     renderer_ = game->getString("game", "renderer", "");

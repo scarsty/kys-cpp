@@ -500,10 +500,10 @@ TEST_CASE("Focus groups share navigation and child pointer capture", "[pointer_r
     auto second = menu.addChild<UiRegion>();
     second->setFrame({ 0, 40, 100, 30 });
     menu.focusChild(0);
-    CHECK(menu.onNavigate({ UiNavigation::Down }));
+    CHECK(menu.navigateFocus({ UiNavigation::Down }));
     CHECK(menu.focusedIndex() == 1);
     second->setEnabled(false);
-    CHECK(menu.onNavigate({ UiNavigation::Next }));
+    CHECK(menu.navigateFocus({ UiNavigation::Next }));
     CHECK(menu.focusedIndex() == 0);
     second->setEnabled(true);
 
@@ -514,7 +514,8 @@ TEST_CASE("Focus groups share navigation and child pointer capture", "[pointer_r
     event.uiPosition = { 30, 50 };
     menu.dispatchPointerEvent(event);
     CHECK(menu.focusedIndex() == 1);
-    CHECK(menu.onPointerEvent(event) == Widget::PointerResult::Ignored);
+    CHECK(second->getState() == Widget::NodePress);
+    CHECK(menu.getState() == Widget::NodeNormal);
     event.phase = PointerPhase::Cancel;
     menu.dispatchPointerEvent(event);
     CHECK(menu.focusedIndex() == 1);

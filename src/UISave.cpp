@@ -53,7 +53,7 @@ UISave::UISave(Mode mode) : mode_(mode)
     getChild(Save::AutoSlot)->setVisible(mode_ == Mode::Load);
     focusChild(1);
     arrange(0, 0, 0, 64);
-    auto back = static_cast<Button*>(childs_.back().get());
+    auto back = static_cast<Button*>(getChild(getChildCount() - 1));
     back->setFlatStyle(120, 44)
         .setFontSize(20)
         .setFlatIcon(KysChess::ChessUiStyle::Icon::Left)

@@ -48,10 +48,6 @@ Scene::Scene()
     setBackgroundPolicy(UiBackground::None);
 }
 
-Scene::~Scene()
-{
-}
-
 void Scene::calViewRegion()
 {
     Engine::getInstance()->getAssistTextureSize("scene", render_center_x_, render_center_y_);
@@ -59,10 +55,6 @@ void Scene::calViewRegion()
     render_center_y_ /= 2;
     view_width_region_ = render_center_x_ / TILE_W / 2 + 3;
     view_sum_region_ = render_center_y_ / TILE_H + 2;
-}
-
-void Scene::checkWalk(int x, int y, EngineEvent& e)
-{
 }
 
 //后面两个参数是当前屏幕中心位置的游戏坐标，通常是人的坐标
@@ -73,17 +65,6 @@ Point Scene::getPositionOnRender(int x, int y, int view_x, int view_y)
     y = y - view_y;
     p.x = -y * TILE_W + x * TILE_W + render_center_x_;
     p.y = y * TILE_H + x * TILE_H + render_center_y_;
-    return p;
-}
-
-//后面两个参数同上，一些情况下窗口尺寸和渲染尺寸不同
-Point Scene::getPositionOnWindow(int x, int y, int view_x, int view_y)
-{
-    auto p = getPositionOnRender(x, y, view_x, view_y);
-    int w, h;
-    Engine::getInstance()->getUISize(w, h);
-    p.x = p.x * w / render_center_x_ / 2;
-    p.y = p.y * h / render_center_y_ / 2;
     return p;
 }
 
@@ -152,29 +133,63 @@ int Scene::getTowardsByKey(Keycode key)
     return tw;
 }
 
-int Scene::getTowardsByMouse(int mouse_x, int mouse_y)
+Keycode Scene::readMovementKey()
 {
-    int w, h;
-    Engine::getInstance()->getWindowSize(w, h);
-    mouse_x = mouse_x * render_center_x_ * 2 / w;
-    mouse_y = mouse_y * render_center_y_ * 2 / h;
-    if (mouse_x < render_center_x_ && mouse_y < render_center_y_)
+    auto* engine = Engine::getInstance();
+    Keycode pressed = K_UNKNOWN;
+    auto axisX = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
+    auto axisY = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
+    if (abs(axisX) < 10000)
     {
-        return Towards_LeftUp;
+        axisX = 0;
     }
-    if (mouse_x < render_center_x_ && mouse_y > render_center_y_)
+    if (abs(axisY) < 10000)
     {
-        return Towards_LeftDown;
+        axisY = 0;
     }
-    if (mouse_x > render_center_x_ && mouse_y < render_center_y_)
+    if (axisX || axisY)
     {
-        return Towards_RightUp;
+        switch (realTowardsToFaceTowards({ float(axisX), float(axisY) }))
+        {
+        case Towards_LeftUp: pressed = K_LEFT; break;
+        case Towards_LeftDown: pressed = K_DOWN; break;
+        case Towards_RightDown: pressed = K_RIGHT; break;
+        case Towards_RightUp: pressed = K_UP; break;
+        }
     }
-    if (mouse_x > render_center_x_ && mouse_y > render_center_y_)
+
+    for (const auto [button, key] : {
+             std::pair{ GAMEPAD_BUTTON_DPAD_LEFT, K_LEFT },
+             { GAMEPAD_BUTTON_DPAD_DOWN, K_DOWN },
+             { GAMEPAD_BUTTON_DPAD_RIGHT, K_RIGHT },
+             { GAMEPAD_BUTTON_DPAD_UP, K_UP } })
     {
-        return Towards_RightDown;
+        if (engine->gameControllerGetButton(button))
+        {
+            pressed = key;
+        }
     }
-    return Towards_None;
+    for (const auto [key, direction] : {
+             std::pair{ K_A, K_LEFT }, { K_S, K_DOWN }, { K_D, K_RIGHT }, { K_W, K_UP } })
+    {
+        if (engine->checkKeyPress(key))
+        {
+            pressed = direction;
+        }
+    }
+    for (auto key = int(K_RIGHT); key <= int(K_UP); ++key)
+    {
+        if (key != pre_pressed_ && engine->checkKeyPress(key))
+        {
+            pressed = key;
+        }
+    }
+    if (pressed == K_UNKNOWN && engine->checkKeyPress(pre_pressed_))
+    {
+        pressed = pre_pressed_;
+    }
+    pre_pressed_ = pressed;
+    return pressed;
 }
 
 void Scene::getTowardsPosition(int x0, int y0, int tw, int* x1, int* y1)

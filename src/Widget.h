@@ -49,8 +49,6 @@ public:
     bool activate(const UiAction& action);
     bool actionRunning() const;
 
-    virtual void onValueChanged() { }
-
     enum class PointerResult
     {
         Ignored,
@@ -63,38 +61,15 @@ public:
     void dispatchPointerEvent(PointerEvent event);
     void dispatchTextEvent(EngineEvent& event);
 
-    virtual std::optional<UiRect> textInputArea() const
-    {
-        return { };
-    }
-
-    virtual void onTextInputEnded() { }
     bool textInputActive() const { return text_input_session_ != nullptr; }
 
     Widget* textInputTarget();
 
-    Widget()
-    {
-    }
+    Widget() = default;
 
     Widget(const Widget&) = delete;
     Widget& operator=(const Widget&) = delete;
     virtual ~Widget();
-
-    static double getRefreshInterval()
-    {
-        return refresh_interval_;
-    }
-
-    static int getShowTimes()
-    {
-        return global_prev_present_ticks_ / refresh_interval_;
-    }
-
-    static void setRenderMessage(int m)
-    {
-        render_message_ = m;
-    }
 
     Widget& addChild(std::unique_ptr<Widget> element);
     Widget& addChild(std::unique_ptr<Widget> element, int x, int y);
@@ -216,16 +191,9 @@ public:
         NodePress,
     };
 
-    int state_ = NodeNormal;
-
-    int getState() const
+    State getState() const
     {
         return state_;
-    }
-
-    void setState(int s)
-    {
-        state_ = s;
     }
 
     bool isInputOwner() const
@@ -253,6 +221,13 @@ public:
     {
         focused_child_ = index >= 0 && index < childs_.size() ? childs_[index].get() : nullptr;
     }
+
+protected:
+    virtual void onValueChanged() { }
+
+    virtual std::optional<UiRect> textInputArea() const { return { }; }
+
+    virtual void onTextInputEnded() { }
 
     virtual void layout()
     {
@@ -298,7 +273,6 @@ public:
         return 0;
     }
 
-protected:
     bool isPressOK(EngineEvent& e);
 
     bool isPressCancel(EngineEvent& e);
@@ -310,18 +284,17 @@ protected:
     Widget* hoverTarget(UiPoint point);
     Widget* findPointerTarget(UiPoint point);
 
-    std::vector<std::unique_ptr<Widget>> childs_;
     bool visible_ = true;
     int x_ = 0;
     int y_ = 0;
     int w_ = 0;
     int h_ = 0;
 
-    static int render_message_;
-
     static void invalidatePointerOwnership();
 
 private:
+    std::vector<std::unique_ptr<Widget>> childs_;
+    State state_ = NodeNormal;
     void setPositionImpl(int x, int y);
     void setVisibleImpl(bool visible);
     void setEnabledImpl(bool enabled);
@@ -346,8 +319,6 @@ private:
     void repeatNavigation();
     void updateActionHover(UiPoint point);
 
-    static double global_prev_present_ticks_;
-    static double refresh_interval_;
     struct InputDispatch
     {
         InputDispatch* previous = input_dispatch_;
@@ -392,5 +363,4 @@ private:
     static void cancelPointerCapture();
     static void cancelPointerCaptureForSubtree(const Widget* subtree);
     void checkSelfState(EngineEvent& e);
-    static void present();
 };

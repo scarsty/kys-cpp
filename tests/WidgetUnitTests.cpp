@@ -12,9 +12,7 @@ TEST_CASE("Focus survives child vector growth and sibling removal", "[ui][intera
 
     auto* first = group.addChild<UiRegion>();
     auto* selected = group.addChild<UiRegion>();
-    first->setState(Widget::NodePress);
     selected->focus();
-    CHECK(first->getState() == Widget::NodePress);
 
     const auto capacity = group.getChilds().capacity();
     while (group.getChildCount() <= capacity)
@@ -138,7 +136,7 @@ TEST_CASE("Pointer confirmation reaches the first bound ancestor once after disp
     CHECK(childConfirms == (expected == 9 ? 1 : 0));
 }
 
-TEST_CASE("Keyboard activation and text entry follow focus independently of visual selection",
+TEST_CASE("Keyboard activation and text entry follow the focused child",
     "[ui][coroutine][session][input]")
 {
     MemoryUi memory;
@@ -175,7 +173,6 @@ TEST_CASE("Keyboard activation and text entry follow focus independently of visu
 
     auto* selected = root.addChild<InputControl>();
     auto* editing = root.addChild<InputControl>();
-    selected->setState(Widget::NodePress);
     editing->focus();
 
     EngineEvent event{ };
@@ -186,7 +183,6 @@ TEST_CASE("Keyboard activation and text entry follow focus independently of visu
     CHECK(selected->keys == 0);
     CHECK(root.textInputTarget() == editing);
     CHECK(root.focusedIndex() == 1);
-    CHECK(selected->getState() == Widget::NodePress);
 
     event.type = EVENT_KEY_UP;
     event.key.key = K_RETURN;
