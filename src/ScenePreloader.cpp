@@ -96,11 +96,6 @@ void PreloadPrompt::draw()
     label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
 }
 
-Widget::PointerResult PreloadPrompt::onPointerEvent(const PointerEvent&)
-{
-    return PointerResult::Handled;
-}
-
 TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures)
     : pending_(std::move(textures)), total_(pending_.size())
 {

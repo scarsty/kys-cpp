@@ -212,27 +212,28 @@ void UiSession::renderFrame()
     }
     for (std::size_t index = begin; index < drawing.size(); ++index)
     {
-        if (index < foreground)
+        auto& view = drawing[index]->view_;
+        if (!view.getVisible())
         {
-            drawing[index]->view_.drawBackground();
+            continue;
         }
-        else
+        view.drawBackground();
+        if (index >= foreground)
         {
-            auto& view = drawing[index]->view_;
-            if (view.getVisible())
+            if (view.dim_background_)
             {
-                view.drawBackground();
-                if (view.dim_background_)
-                {
-                    driver_.drawScrim();
-                }
-                view.drawSelfChilds();
+                driver_.drawScrim();
             }
+            view.drawSelfChilds();
         }
     }
     for (std::size_t index = foreground; index < drawing.size(); ++index)
     {
-        drawing[index]->view_.drawTopmostOverlay();
+        auto& view = drawing[index]->view_;
+        if (view.getVisible())
+        {
+            view.drawTopmostOverlay();
+        }
     }
     if (auto* input = inputOwner(); windowInteractive_ && input)
     {

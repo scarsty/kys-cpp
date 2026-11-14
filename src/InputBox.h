@@ -17,7 +17,7 @@ public:
         return self;
     }
 
-    bool onEvent(EngineEvent& e) override;
+    bool onTextInputEvent(EngineEvent& e) override;
 
     void onTextInputEnded() override { editing_.reset(); }
 

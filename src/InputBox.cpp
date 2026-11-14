@@ -10,7 +10,7 @@ TextInput::TextInput(const std::string& title, int font_size) :
     font_size_ = font_size;
 }
 
-bool TextInput::onEvent(EngineEvent& e)
+bool TextInput::onTextInputEvent(EngineEvent& e)
 {
     return editing_.handle(text_, e) != TextInputState::Change::Ignored;
 }

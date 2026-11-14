@@ -50,7 +50,7 @@ struct Editable : Widget
         ++ends;
     }
 
-    bool onEvent(EngineEvent& event) override
+    bool onTextInputEvent(EngineEvent& event) override
     {
         return editing.handle(text, event) != TextInputState::Change::Ignored;
     }

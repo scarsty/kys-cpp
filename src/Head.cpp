@@ -8,6 +8,7 @@
 Head::Head(Role* r)
 {
     setPointerBehavior(PointerBehavior::Click);
+    setSize(250, 90);
     role_ = r;
     setTextPosition(20, 65).setFontSize(20).setTextColor({ 255, 255, 255, 255 }).setHaveBox(false);
 }
@@ -35,8 +36,6 @@ void Head::setRole(Role* r)
 
 void Head::draw()
 {
-    w_ = 250;
-    h_ = 90;
     if (role_ == nullptr) { return; }
     Color color = { 255, 255, 255, 255 }, white = { 255, 255, 255, 255 };
     auto font = Font::getInstance();

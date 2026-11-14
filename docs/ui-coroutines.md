@@ -2,7 +2,7 @@
 
 `TextInput` 是單行、尾端追加的輸入控制項。Backspace 刪除一個 UTF-8 碼位，不保證刪除整個字素叢集；預編輯獨立於 `getText()`，以青色底線及選取範圍顯示。SDL 3 的組字位置以字元計算，再換算成位元組邊界。IME 使用的 Enter、空白、Escape 與 Backspace 不會啟動對話框或修改已提交文字；空白在一般輸入中也只輸入文字。
 
-文字工作階段隨輸入焦點、視窗焦點及呈現就緒狀態切換；結束時呼叫 `onTextInputEnded()` 清除預編輯，移除控制項也會停止文字輸入。自訂輸入外觀應呼叫 `drawInputText()`，共用組字及游標顯示。SDL 3.4.2 的 Emscripten 後端透過 keypress 產生文字，尚未轉送瀏覽器組字事件；網頁上的完整 IME 支援仍受該平台限制。
+文字與 IME 按鍵由文字控制項的 `onTextInputEvent()` 處理，優先於子項確認／取消；一般畫面不提供原始事件 hook。文字工作階段隨輸入焦點、視窗焦點及呈現就緒狀態切換；結束時呼叫 `onTextInputEnded()` 清除預編輯，移除控制項也會停止文字輸入。自訂輸入外觀應呼叫 `drawInputText()`，共用組字及游標顯示。SDL 3.4.2 的 Emscripten 後端透過 keypress 產生文字，尚未轉送瀏覽器組字事件；網頁上的完整 IME 支援仍受該平台限制。
 
 應用程式只建立一個 `UiSession`。SDL 的 `SDL_AppInit` 啟動工作，`SDL_AppEvent` 複製並排入事件，`SDL_AppIterate` 執行就緒工作及繪製，`SDL_AppQuit` 取消並等待剩餘工作。原生與網頁使用相同入口；Boost.Cobalt continuation、呈現與所有 UI 工作都使用同一個主執行緒。繪製持續進行，沒有 `requestFrame()`。
 
@@ -42,7 +42,7 @@ public:
 | `resultAction(value)` | 建立回傳固定畫面結果的動作，可綁定至按鈕或返回輸入 |
 | `onHover(target, factory)` | 獨立的預覽工作，不佔用前景輸入閘門 |
 | `onOpen(factory)` | 初始工作；完成後才接受前景操作 |
-| `onShortcut(key, factory)` | 在放開快捷鍵時啟動相同範圍的操作 |
+| `onShortcut(key, factory)` | 在鍵盤按鍵或控制器按鈕放開時啟動相同範圍的操作 |
 
 前景工廠在輸入路徑完全返回後才呼叫，連普通 lambda 的同步部分也不會在分派中執行。接受操作時立即停止接收其他操作；整個 task（包含巢狀對話框及其他等待）完成後，再等待下一個操作。忙碌直接來自這個等待是否存在，不另存狀態或執行輸入重新取得流程。畫面不需要回報 `isBusy()`。子對話框有自己的操作範圍，因此父畫面忙碌時子畫面仍可操作。結果完成不受輸入就緒狀態限制；並行工作即使被模態視窗覆蓋，也能結束自己的畫面。
 
@@ -99,6 +99,8 @@ onBack(resultAction(-1));
 戰前總覽預設將焦點放在繼續按鈕；方向鍵／Tab 可選取其他控制項，Enter 操作目前焦點。點擊棋子後，Enter 會操作該棋子，開始戰鬥仍需選取繼續按鈕。啟用空白處繼續時，棋子、裝備與羈絆仍可互動，只有背景空白處使用繼續操作。
 
 `UiScreen<Result>` 預設使用 `UiBackground::SceneOnly`，覆蓋先前畫面的控制項而保留 `drawBackground()`。需要保留先前完整畫面的覆層以 `setBackgroundPolicy(PreviousScreen)` 配置，完全取代背景的場景使用 `None`；背景及導航按鍵配置不再使用虛擬方法。背景覆蓋與 `setDimBackground` 只在根呈現處處理，不影響子項輸入，也不沿樹傳遞繪製回呼。世界與標題背景在 `drawBackground()` 繪製；畫面的 `draw()` 不必檢查輸入擁有者來決定是否顯示。這項規則獨立於操作是否忙碌。
+
+`layout()` 在繪製前準備自身幾何與子控制項，框架接著準備子項；`draw()` 只畫自身，子項由框架依序繪製。`drawBackground()` 及 `drawTopmostOverlay()` 僅呼叫可見的呈現根控制項，後者在一般內容全部完成後繪製提示或淡入淡出；被動裝飾仍可使用它，不要求取得輸入擁有權。
 
 `UiScrollArea` 持有捲動狀態、滾輪、內容拖曳、滑桿、鍵盤捲動及取消。畫面提供 `layout(viewport, contentSize)`，使用 `offset()` 繪製內容，再呼叫 `drawScrollbars()`。`setFollowLatest` 用於即時日誌；使用者捲動會停止追蹤，內容增長則保留閱讀位置。`UiChoiceList` 加上等高選項、鍵盤選取及拖曳後不提交的規則。兩個日誌檢視都使用這些控制項。
 

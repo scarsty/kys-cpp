@@ -53,7 +53,6 @@ private:
 
     void setID(int id);
     void drawBackground() override;
-    bool onEvent(EngineEvent& event) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     UiTask<bool> checkEvent(UiFlow& ui, int x, int y, int facing = Towards_None, int itemId = -1);
     bool isBuilding(int x, int y);

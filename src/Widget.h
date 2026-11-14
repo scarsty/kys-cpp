@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 class UiActionScope;
@@ -36,6 +37,8 @@ class Widget
     friend class UiFlow;
 
 public:
+    using ShortcutKey = std::variant<KeyBoard, BP_GameControllerButton>;
+
     // 在建構控制項時註冊；分派輸入時注入所屬畫面的 UiFlow。
     // 動作可擷取畫面或值；可移除的控制項不得被動作跨暫停點借用。
     void onClick(Widget& target, UiAction action);
@@ -45,7 +48,7 @@ public:
     // 明確將返回鍵與右鍵／選單鍵綁定為相同動作。
     void onBack(UiAction action);
     void onOpen(UiAction action);
-    void onShortcut(Keycode key, UiAction action);
+    void onShortcut(ShortcutKey key, UiAction action);
     bool activate(const UiAction& action);
     bool actionRunning() const;
 
@@ -237,23 +240,26 @@ protected:
 
     virtual void onTextInputEnded() { }
 
+    // 繪製前準備自身幾何與子控制項；框架接著準備子控制項。
     virtual void layout()
     {
     }
 
+    // 僅由呈現堆疊呼叫根控制項；覆蓋畫面可保留場景，隱藏一般內容。
     virtual void drawBackground() { }
 
+    // 只繪製自身，子控制項由框架依序繪製；尺寸應在繪製前確定。
     virtual void draw()
     {
-    }    //如何画本节点
+    }
 
-    // 可在所有圖層繪製完成後補畫的最上層內容，例如場景 HUD 提示。
+    // 僅對可見的呈現根控制項呼叫，在所有一般內容完成後補畫提示或淡入淡出。
     virtual void drawTopmostOverlay()
     {
     }
 
-    // 同步辨識焦點路徑上的低階輸入；畫面操作由註冊的協程接續執行。
-    virtual bool onEvent(EngineEvent& e)
+    // 僅供文字輸入控制項處理文字與 IME 按鍵，優先於子控制項的確認／取消。
+    virtual bool onTextInputEvent(EngineEvent& e)
     {
         return false;
     }
@@ -312,7 +318,7 @@ private:
     UiAction dismiss_action_;
     UiAction context_action_;
     UiAction open_action_;
-    std::vector<std::pair<Keycode, UiAction>> shortcuts_;
+    std::vector<std::pair<ShortcutKey, UiAction>> shortcuts_;
     UiActionScope* action_scope_{ };
     bool action_hover_keyboard_{ };
     bool dispatchAction(const UiAction& action);

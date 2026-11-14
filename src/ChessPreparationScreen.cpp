@@ -2070,7 +2070,7 @@ void ChessPreparationScreen::previewControl(const std::string& key)
 
 void ChessPreparationScreen::drawTopmostOverlay()
 {
-    if (!isInputOwner() || !visible_)
+    if (!isInputOwner())
     {
         return;
     }

@@ -37,18 +37,11 @@ TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interact
     struct Parent : Widget
     {
         int navigation{ };
-        int raw{ };
 
         bool onNavigate(UiNavigation) override
         {
             ++navigation;
             return true;
-        }
-
-        bool onEvent(EngineEvent&) override
-        {
-            ++raw;
-            return false;
         }
     } parent;
 
@@ -61,14 +54,49 @@ TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interact
     parent.dispatchInput(event);
     CHECK(area->offset().y > 0);
     CHECK(parent.navigation == 0);
-    CHECK(parent.raw == 0);
-    event.type = EVENT_KEY_UP;
-    event.key.key = SDLK_RETURN;
-    parent.dispatchInput(event);
-    CHECK(parent.raw == 0);
-    event.key.key = SDLK_X;
-    parent.dispatchInput(event);
-    CHECK(parent.raw == 1);
+}
+
+TEST_CASE("Keyboard and gamepad shortcuts run on release without key collisions",
+    "[ui][coroutine][interactions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView screen(memory, "shortcuts");
+    EngineEvent event{ };
+    int expected{ };
+    SECTION("keyboard")
+    {
+        event.type = EVENT_KEY_DOWN;
+        event.key.key = K_TAB;
+        expected = 1;
+    }
+    SECTION("gamepad")
+    {
+        event.type = EVENT_GAMEPAD_BUTTON_DOWN;
+        event.gbutton.button = GAMEPAD_BUTTON_START;
+        expected = 2;
+    }
+    screen.onShortcut(static_cast<BP_GameControllerButton>(K_TAB), screen.resultAction(99));
+    screen.onShortcut(static_cast<KeyBoard>(GAMEPAD_BUTTON_START), screen.resultAction(99));
+    screen.onShortcut(K_TAB, screen.resultAction(99));
+    screen.onShortcut(K_TAB, screen.resultAction(1));
+    screen.onShortcut(GAMEPAD_BUTTON_START, screen.resultAction(2));
+    int inputs{ };
+    memory.onInput = [&](Widget& target)
+    {
+        if (++inputs > 1)
+        {
+            event.type = expected == 1 ? EVENT_KEY_UP : EVENT_GAMEPAD_BUTTON_UP;
+        }
+        target.dispatchInput(event);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(screen) == expected);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(inputs == 2);
 }
 
 TEST_CASE("Pointer confirmation reaches the first bound ancestor once after dispatch",
@@ -157,7 +185,7 @@ TEST_CASE("Keyboard activation and text entry follow the focused child",
                 });
         }
 
-        bool onEvent(EngineEvent&) override
+        bool onTextInputEvent(EngineEvent&) override
         {
             ++keys;
             return false;

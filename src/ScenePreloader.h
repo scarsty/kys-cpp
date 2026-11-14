@@ -116,7 +116,6 @@ public:
     explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr);
     ~PreloadPrompt() override;
     void draw() override;
-    PointerResult onPointerEvent(const PointerEvent&) override;
 
 private:
     std::string message_;

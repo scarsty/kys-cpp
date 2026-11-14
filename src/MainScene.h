@@ -37,7 +37,6 @@ private:
     void divide2(MapSquareInt& source, MapSquare<Object>& destination);
     void ensureDataLoaded();
     void drawBackground() override;
-    bool onEvent(EngineEvent& event) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void tryWalk(int x, int y);
     bool isBuilding(int x, int y);

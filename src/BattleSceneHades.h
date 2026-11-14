@@ -65,7 +65,6 @@ public:
 
 private:
     void setID(int id);
-    bool onEvent(EngineEvent& event) override;
     void draw() override;
     void drawBackground() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;

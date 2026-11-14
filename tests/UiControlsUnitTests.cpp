@@ -17,16 +17,6 @@ TEST_CASE("Value controls use deferred actions and consume activation while busy
         using TestView::TestView;
         bool dispatching{ };
         int changes{ };
-        int parentConfirms{ };
-
-        bool onEvent(EngineEvent& event) override
-        {
-            if (isPressOK(event))
-            {
-                ++parentConfirms;
-            }
-            return false;
-        }
     } screen(memory, "values");
 
     auto* toggle = screen.addChild<UiToggle>(true);
@@ -66,7 +56,6 @@ TEST_CASE("Value controls use deferred actions and consume activation while busy
     runUi(session, application(), waitForShutdown(ui));
     CHECK_FALSE(toggle->value());
     CHECK(choice->value() == 0);
-    CHECK(screen.parentConfirms == 0);
     CHECK(screen.confirms == 0);
 }
 

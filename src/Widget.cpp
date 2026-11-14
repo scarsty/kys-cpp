@@ -485,11 +485,7 @@ void Widget::drawSelfChilds()
         draw();
         for (const auto& c : childs_)
         {
-            if (c->visible_)
-            {
-                c->drawBackground();
-                c->drawSelfChilds();
-            }
+            c->drawSelfChilds();
         }
     }
 }
@@ -503,7 +499,10 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
     }
     // 文字輸入先處理 IME 按鍵，避免焦點在確認按鈕時將候選字提交成對話框操作。
     const bool textInput = textInputArea().has_value();
-    if (textInput && onEvent(event)) return true;
+    if (textInput && onTextInputEvent(event))
+    {
+        return true;
+    }
     if (auto* child = focusedChild(); child && child->dispatchFocusedInput(event, repeated))
     {
         return true;
@@ -517,19 +516,24 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
             return true;
         }
     }
+    std::optional<ShortcutKey> shortcut;
     if (event.type == EVENT_KEY_UP)
+    {
+        shortcut = static_cast<KeyBoard>(event.key.key);
+    }
+    else if (event.type == EVENT_GAMEPAD_BUTTON_UP)
+    {
+        shortcut = static_cast<BP_GameControllerButton>(event.gbutton.button);
+    }
+    if (shortcut)
     {
         for (const auto& [key, binding] : shortcuts_)
         {
-            if (event.key.key == key && dispatchAction(binding))
+            if (*shortcut == key && dispatchAction(binding))
             {
                 return true;
             }
         }
-    }
-    if (!textInput && onEvent(event))
-    {
-        return true;
     }
     if (isPressOK(event))
     {
@@ -563,7 +567,7 @@ void Widget::dispatchTextEvent(EngineEvent& event)
     {
         return;
     }
-    target->onEvent(event);
+    target->onTextInputEvent(event);
 }
 
 Widget* Widget::textInputTarget()
@@ -634,7 +638,7 @@ void Widget::onOpen(UiAction action)
     open_action_ = std::move(action);
 }
 
-void Widget::onShortcut(Keycode key, UiAction action)
+void Widget::onShortcut(ShortcutKey key, UiAction action)
 {
     for (auto& [registeredKey, registeredAction] : shortcuts_)
     {

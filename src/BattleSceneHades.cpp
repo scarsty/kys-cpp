@@ -454,6 +454,10 @@ BattleSceneHades::BattleSceneHades(KysChess::ChessGameSession& session) :
     })
 {
     setBackgroundPolicy(UiBackground::None);
+    onShortcut(K_O, [this]
+        {
+            toggleCameraMode();
+        });
     rand_.set_seed();
     onBack([this]
         {
@@ -3088,16 +3092,6 @@ void BattleSceneHades::renderExtraRoleInfo(
         Rect r_cd = { barLeft, bar_y, int(perc * ROLE_STATUS_BAR_WIDTH), ROLE_STATUS_BAR_HEIGHT };
         Engine::getInstance()->renderSquareTexture(&r_cd, cd_color, 160);
     }
-}
-
-bool BattleSceneHades::onEvent(EngineEvent& event)
-{
-    if (event.type == EVENT_KEY_UP && event.key.key == K_O)
-    {
-        toggleCameraMode();
-        return true;
-    }
-    return false;
 }
 
 void BattleSceneHades::updateCameraControls()

@@ -5,16 +5,9 @@
 #include "UIRenderer.h"
 #include <algorithm>
 
-void Button::draw()
+void Button::layout()
 {
-    using namespace KysChess::ChessUiStyle;
-    auto state = getState();
-    if (state == NodeNormal && hasKeyboardFocus())
-    {
-        state = NodePass;
-    }
-    // 視情況重新計算尺寸。
-    if (!flat_style_ && w_ * h_ == 0)
+    if (!flat_style_ && (w_ == 0 || h_ == 0))
     {
         auto tex = TextureManager::getInstance()->getTexture(texture_path_, texture_normal_id_);
         if (tex)
@@ -23,7 +16,16 @@ void Button::draw()
             h_ = tex->h;
         }
     }
+}
 
+void Button::draw()
+{
+    using namespace KysChess::ChessUiStyle;
+    auto state = getState();
+    if (state == NodeNormal && hasKeyboardFocus())
+    {
+        state = NodePass;
+    }
     if (flat_style_ || Engine::uiStyle() == 1)
     {
         auto frame = bounds();

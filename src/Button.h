@@ -16,6 +16,7 @@ class Button : public TextBox
         resize_with_text_ = true;
     }
 
+    void layout() override;
     void draw() override;
 
     auto& setFlatStyle(this auto& self, int width, int height)

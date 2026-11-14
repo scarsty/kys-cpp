@@ -18,21 +18,23 @@
 SubScene::SubScene(SceneEntry entry) : initialEvent_(entry.event)
 {
     COORD_COUNT = SUBMAP_COORD_COUNT;
-    onShortcut(K_TAB,
-               [](UiFlow ui)
-               {
-                   return openConsole(std::move(ui));
-               });
+    const UiAction console = [](UiFlow ui)
+    {
+        return openConsole(std::move(ui));
+    };
+    onShortcut(K_TAB, console);
+    onShortcut(GAMEPAD_BUTTON_BACK, console);
     onContextMenu(
         [this](UiFlow ui)
         {
             return openSystemMenu(std::move(ui));
         });
-    onDismiss(
-        [this](UiFlow ui) -> UiTask<void>
-        {
-            co_await openQuickChessMenu(ui);
-        });
+    const UiAction quickMenu = [this](UiFlow ui) -> UiTask<void>
+    {
+        co_await openQuickChessMenu(ui);
+    };
+    onDismiss(quickMenu);
+    onShortcut(GAMEPAD_BUTTON_START, quickMenu);
     onClick(*this,
             [this](UiFlow ui)
             {
@@ -703,21 +705,4 @@ UiTask<void> SubScene::initialize(UiFlow ui)
             co_await view.openQuickChessMenu(ui);
         }
     }
-}
-
-bool SubScene::onEvent(EngineEvent& event)
-{
-    if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK)
-        return activate(
-            [](UiFlow ui)
-            {
-                return openConsole(std::move(ui));
-            });
-    else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
-        return activate(
-            [this](UiFlow ui) -> UiTask<void>
-            {
-                co_await openQuickChessMenu(ui);
-            });
-    return false;
 }

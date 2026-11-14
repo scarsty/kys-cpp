@@ -18,21 +18,23 @@ MainScene::MainScene()
     cloud_group_ = addChild<CloudGroup>();
     cloud_group_->init(100, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
 
-    onShortcut(K_TAB,
-               [](UiFlow ui)
-               {
-                   return openConsole(std::move(ui));
-               });
+    const UiAction console = [](UiFlow ui)
+    {
+        return openConsole(std::move(ui));
+    };
+    onShortcut(K_TAB, console);
+    onShortcut(GAMEPAD_BUTTON_BACK, console);
     onContextMenu(
         [this](UiFlow ui)
         {
             return openSystemMenu(std::move(ui));
         });
-    onDismiss(
-        [this](UiFlow ui)
-        {
-            return openContextMenu(std::move(ui));
-        });
+    const UiAction contextMenu = [this](UiFlow ui)
+    {
+        return openContextMenu(std::move(ui));
+    };
+    onDismiss(contextMenu);
+    onShortcut(GAMEPAD_BUTTON_START, contextMenu);
     //getEntrance();
 }
 
@@ -533,21 +535,4 @@ bool MainScene::isEntrance(int x, int y)
                                    return x == scene->MainEntranceX1 && y == scene->MainEntranceY1 ||
                                           x == scene->MainEntranceX2 && y == scene->MainEntranceY2;
                                });
-}
-
-bool MainScene::onEvent(EngineEvent& event)
-{
-    if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_BACK)
-        return activate(
-            [](UiFlow ui)
-            {
-                return openConsole(std::move(ui));
-            });
-    else if (event.type == EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == GAMEPAD_BUTTON_START)
-        return activate(
-            [this](UiFlow ui)
-            {
-                return openContextMenu(std::move(ui));
-            });
-    return false;
 }
