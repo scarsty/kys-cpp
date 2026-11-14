@@ -9,7 +9,6 @@ struct SceneEntry
     int mapId{ };
     Point position{ };
     int facing{ };
-    int event = -1;
 };
 
 // 主地圖與子場景共用的探索、移動及座標轉換。
@@ -37,9 +36,6 @@ public:
     int getTowards() const { return towards_; }
 
     static int calTowards(int x1, int y1, int x2, int y2);
-
-    [[nodiscard]] UiTask<void> lightScene(UiFlow& ui);
-    [[nodiscard]] UiTask<void> darkScene(UiFlow& ui);
 
     static void setKeyWalkDelay(double delay) { key_walk_delay_ = delay; }
 

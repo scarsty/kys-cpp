@@ -2,17 +2,16 @@
 
 #include "ChessBattleEffectTypes.h"
 #include "ChessDiagnostics.h"
-#include "Types.h"
 
-#include <array>
-#include <functional>
 #include <map>
-#include <span>
 #include <string>
 #include <vector>
 
 namespace KysChess
 {
+
+struct ChessItemDefinition;
+struct ChessMagicDefinition;
 
 struct NeigongDef
 {
@@ -33,8 +32,8 @@ struct NeigongConfig
 
 bool loadChessNeigong(
     const std::string& path,
-    std::span<Item* const> items,
-    const std::function<const Magic*(int)>& findMagic,
+    const std::map<int, ChessItemDefinition>& items,
+    const std::map<int, ChessMagicDefinition>& magics,
     const ChessDiagnosticSink& diagnostics,
     NeigongConfig& config,
     std::vector<NeigongDef>& pool);

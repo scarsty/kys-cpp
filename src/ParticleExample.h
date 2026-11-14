@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "ParticleSystem.h"
 
 class ParticleExample : public ParticleSystem
@@ -8,28 +8,13 @@ public:
 
     virtual ~ParticleExample() { }
 
-    enum PatticleStyle
+    enum ParticleStyle
     {
         NONE,
-        FIRE,
-        FIRE_WORK,
-        SUN,
-        GALAXY,
-        FLOWER,
-        METEOR,
-        SPIRAL,
-        EXPLOSION,
-        SMOKE,
         SNOW,
         RAIN,
     };
 
-    PatticleStyle style_ = NONE;
-    void setStyle(PatticleStyle style);
-    //SDL_Texture* getDefaultTexture()
-    //{
-    //    static SDL_Texture* t = IMG_LoadTexture(_renderer, "fire.png");
-    //    //LOG(SDL_GetError());
-    //    return t;
-    //}
+    ParticleStyle style_ = NONE;
+    void setStyle(ParticleStyle style);
 };

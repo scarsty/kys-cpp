@@ -1,7 +1,6 @@
 ﻿#include "Application.h"
 #include "Audio.h"
 #include "Engine.h"
-#include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "INIReader.h"
@@ -9,7 +8,7 @@
 #include "SystemSettings.h"
 #include "TextureManager.h"
 #include "TitleScene.h"
-#include "Types.h"
+#include "Scene.h"
 #include "UiFlow.h"
 #include "UiLoop.h"
 
@@ -88,7 +87,6 @@ void Application::config()
 {
     auto game = GameUtil::getInstance();
     SystemSettings::getInstance()->load();
-    Event::getInstance()->setUseScript(game->getInt("game", "use_script", 1));
     Font::getInstance()->setStatMessage(game->getInt("game", "stat_font", 0));
     TextureManager::getInstance()->setLoadFromPath(game->getInt("game", "png_from_path", 0));
     TextureManager::getInstance()->setLoadAll(game->getInt("game", "load_all_png", 0));
@@ -99,7 +97,4 @@ void Application::config()
     renderer_ = game->getString("game", "renderer", "");
     title_ = game->getString("game", "title", "All Heroes in Kam Yung Stories");
 
-    Role::setMaxValue();
-    Role::setLevelUpList();
-    Item::setSpecialItems();
 }

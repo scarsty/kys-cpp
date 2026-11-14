@@ -686,14 +686,15 @@ TEST_CASE("internal skill configuration can override legacy names with Tradition
         "  93: 聖火神功\n"
         "效果:\n"
         "  93: []\n");
-    Item item;
-    item.ID = 1;
-    item.ItemType = 2;
-    item.MagicID = 93;
-    Magic magic;
+    ChessItemDefinition item;
+    item.id = 1;
+    item.itemType = 2;
+    item.magicId = 93;
+    ChessMagicDefinition magic;
     magic.ID = 93;
     magic.Name = "舊版名稱";
-    std::vector<Item*> items{&item};
+    const std::map<int, ChessItemDefinition> items{{item.id, item}};
+    const std::map<int, ChessMagicDefinition> magics{{magic.ID, magic}};
     ChessDiagnosticCollector diagnostics;
     NeigongConfig resultConfig;
     std::vector<NeigongDef> pool;
@@ -701,7 +702,7 @@ TEST_CASE("internal skill configuration can override legacy names with Tradition
     REQUIRE(loadChessNeigong(
         config.generic_string(),
         items,
-        [&](int magicId) -> const Magic* { return magicId == magic.ID ? &magic : nullptr; },
+        magics,
         diagnostics.sink(),
         resultConfig,
         pool));

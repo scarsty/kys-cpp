@@ -1,6 +1,7 @@
 #include "ChessNeigong.h"
 
 #include "ChessGameplayEffect.h"
+#include "ChessGameContent.h"
 #include "yaml-cpp/yaml.h"
 
 #include <algorithm>
@@ -12,8 +13,8 @@ namespace KysChess
 
 bool loadChessNeigong(
     const std::string& path,
-    std::span<Item* const> items,
-    const std::function<const Magic*(int)>& findMagic,
+    const std::map<int, ChessItemDefinition>& items,
+    const std::map<int, ChessMagicDefinition>& magics,
     const ChessDiagnosticSink& diagnostics,
     NeigongConfig& config,
     std::vector<NeigongDef>& pool)
@@ -54,11 +55,11 @@ bool loadChessNeigong(
         }
     }
 
-    // Build item lookup: magicId -> itemId for 秘籍 (ItemType==2)
+    // 秘籍物品依武學編號對應內功。
     std::map<int, int> magicToItem;
-    for (auto* item : items)
-        if (item && item->ItemType == 2 && item->MagicID > 0)
-            magicToItem.try_emplace(item->MagicID, item->ID);
+    for (const auto& [id, item] : items)
+        if (item.itemType == 2 && item.magicId > 0)
+            magicToItem.try_emplace(item.magicId, id);
 
     // Parse tier assignments
     std::map<int, int> magicTier;
@@ -77,7 +78,7 @@ bool loadChessNeigong(
         auto itItem = magicToItem.find(magicId);
         if (itItem == magicToItem.end()) continue;
 
-        auto* magic = findMagic(magicId);
+        const auto magic = magics.find(magicId);
         NeigongDef def;
         def.magicId = magicId;
         def.itemId = itItem->second;
@@ -88,7 +89,7 @@ bool loadChessNeigong(
             : YAML::Node{};
         def.name = configuredName
             ? configuredName.as<std::string>()
-            : magic ? magic->Name : std::format("內功{}", magicId);
+            : magic != magics.end() ? magic->second.Name : std::format("內功{}", magicId);
 
         auto effNode = ng["效果"][std::to_string(magicId)];
         if (!parseGameplayEffects(effNode, def.effects, def.rules, nextRuleId,

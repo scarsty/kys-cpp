@@ -17,12 +17,6 @@ namespace KysChess
 
 struct ChessPvpComposition;
 
-enum class ChessStandaloneBattleProfile
-{
-    AutoChess,
-    ClassicHades,
-};
-
 struct ChessStandaloneBattlePiece
 {
     int roleId = -1;
@@ -56,9 +50,7 @@ struct ChessStandaloneBattleRequest
     std::optional<int> mapId;
     std::optional<std::uint32_t> battleSeed;
     std::array<ChessStandaloneBattleTeam, 2> teams;
-    std::map<int, RoleSave> roleOverrides;
     ChessSessionOptions options;
-    ChessStandaloneBattleProfile profile = ChessStandaloneBattleProfile::AutoChess;
     PreparedChessBattleLayout layout = PreparedChessBattleLayout::Standard;
 };
 

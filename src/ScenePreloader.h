@@ -11,6 +11,11 @@
 
 struct TextureWarpper;
 
+namespace KysChess
+{
+struct ChessBattlefieldDefinition;
+}
+
 namespace ScenePreloader
 {
 
@@ -107,7 +112,7 @@ private:
 };
 
 void preloadSubSceneAssets(int submapId);
-std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId);
+std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield);
 [[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads);
 
 class PreloadPrompt : public Widget

@@ -2,6 +2,7 @@
 #include "UIRenderer.h"
 #include "UiFlow.h"
 
+#include "ChessGameContent.h"
 #include "BattleMap.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
@@ -32,20 +33,6 @@ void preloadTexture(const std::string& group, int id)
     }
 }
 
-void collectBattleLayerTextures(MapSquareInt& layer, std::unordered_set<int>& smapIds)
-{
-    for (int y = 0; y < layer.size(); ++y)
-    {
-        for (int x = 0; x < layer.size(); ++x)
-        {
-            int num = layer.data(x, y) / 2;
-            if (num > 0)
-            {
-                smapIds.insert(num);
-            }
-        }
-    }
-}
 
 }
 
@@ -203,29 +190,22 @@ void preloadSubSceneAssets(int submapId)
     }
 }
 
-std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId)
+std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield)
 {
     std::vector<std::pair<std::string, int>> assets;
-    if (battlefieldId < 0)
-    {
-        return assets;
-    }
-
     auto* textureManager = TextureManager::getInstance();
     if (textureManager->getTextureGroupCount("smap") <= 0)
     {
         return assets;
     }
 
-    MapSquareInt earth(BATTLEMAP_COORD_COUNT);
-    MapSquareInt building(BATTLEMAP_COORD_COUNT);
-    BattleMap::getInstance()->copyLayerData(battlefieldId, 0, &earth);
-    BattleMap::getInstance()->copyLayerData(battlefieldId, 1, &building);
-
     std::unordered_set<int> smapIds;
     smapIds.reserve(BATTLEMAP_COORD_COUNT * 2);
-    collectBattleLayerTextures(earth, smapIds);
-    collectBattleLayerTextures(building, smapIds);
+    for (const auto tile : battlefield.layers)
+    {
+        const int id = tile / 2;
+        if (id > 0) smapIds.insert(id);
+    }
 
     for (int id : smapIds)
     {
@@ -234,7 +214,7 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(int battlefieldId)
 
     if (textureManager->getTextureGroup("battle-earth")->getTextureCount() > 0)
     {
-        assets.emplace_back("battle-earth", battlefieldId);
+        assets.emplace_back("battle-earth", battlefield.id);
     }
     return assets;
 }

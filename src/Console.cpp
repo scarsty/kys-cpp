@@ -5,7 +5,6 @@
 #include "ChessGuiSessionAdapter.h"
 #include "ChessStandaloneBattle.h"
 #include "DrawableOnCall.h"
-#include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "InputBox.h"
@@ -94,7 +93,6 @@ bool loadStandaloneTeam(
     }
 
     KysChess::ChessStandaloneBattleRequest request;
-    request.profile = KysChess::ChessStandaloneBattleProfile::AutoChess;
     request.stableBattleId = "console:test";
     if (!loadStandaloneTeam(firstNode(config, {"我方"}), "我方", request.teams[0].pieces)
         || !loadStandaloneTeam(firstNode(config, {"敵方", "敌方"}), "敵方", request.teams[1].pieces))

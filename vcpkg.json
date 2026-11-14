@@ -8,7 +8,6 @@
     "glaze",
     "libiconv",
     "libzip",
-    "lua",
     "opencv",
     "picosha2",
     "sdl3",

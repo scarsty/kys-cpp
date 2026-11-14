@@ -22,7 +22,6 @@ if(KYS_BUILD_GAME OR BUILD_TESTING)
     find_package(SDL3_image CONFIG REQUIRED)
     find_package(SDL3_mixer CONFIG REQUIRED)
     find_package(SDL3_ttf CONFIG REQUIRED)
-    find_package(unofficial-lua CONFIG REQUIRED)
     find_package(FluidSynth CONFIG REQUIRED)
 endif()
 
@@ -41,7 +40,7 @@ set(KYS_COMMON_INCLUDES
     "${KYS_ROOT}/local/include"
 )
 
-set(KYS_COMMON_DEFINITIONS WITH_SMALLPOT1 WITH_NETWORK)
+set(KYS_COMMON_DEFINITIONS WITH_NETWORK)
 if(WIN32)
     list(APPEND KYS_COMMON_DEFINITIONS _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN NOMINMAX)
 endif()
@@ -141,12 +140,10 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
         SDL3_image::SDL3_image
         SDL3_mixer::SDL3_mixer
         SDL3_ttf::SDL3_ttf
-        unofficial::lua::lua
         unofficial::sqlite3::sqlite3
         yaml-cpp::yaml-cpp
         libzip::zip
         FluidSynth::libfluidsynth
-        SmallPot
     )
 endif()
 
@@ -235,6 +232,7 @@ endif()
 if(BUILD_TESTING)
     set(KYS_TEST_SOURCES
     "${KYS_ROOT}/tests/TestMain.cpp"
+    "${KYS_ROOT}/tests/SubMapDataUnitTests.cpp"
     "${KYS_ROOT}/tests/UiLoopUnitTests.cpp"
     "${KYS_ROOT}/tests/UiSessionUnitTests.cpp"
     "${KYS_ROOT}/tests/WidgetUnitTests.cpp"

@@ -1,5 +1,4 @@
 #include "Button.h"
-#include "Head.h"
 #include "InputBox.h"
 #include "Menu.h"
 #include "UiTestSupport.h"
@@ -13,7 +12,7 @@ using namespace UiTests;
 template <class View>
 constexpr bool hasScreenResult = requires { typename View::Decision; };
 
-static_assert(!hasScreenResult<TextBox> && !hasScreenResult<Button> && !hasScreenResult<Head>);
+static_assert(!hasScreenResult<TextBox> && !hasScreenResult<Button>);
 static_assert(!hasScreenResult<TextInput> && !hasScreenResult<MenuList>);
 static_assert(hasScreenResult<DismissibleTextBox> && hasScreenResult<InputBox> && hasScreenResult<MenuText>);
 

@@ -278,11 +278,13 @@ private:
         assert(map != session_.content().battleMaps().end());
         const int battlefield = session_.state().preparedBattle->layout == PreparedChessBattleLayout::PvpArena
             ? ChessPvpMapLayout::BattlefieldId : map->second.battlefieldId;
-        loads_.add("戰場地形", [battlefield, batch = std::optional<TextureLoadBatch>{}]() mutable {
+        const auto terrain = session_.content().battlefields().find(battlefield);
+        assert(terrain != session_.content().battlefields().end());
+        loads_.add("戰場地形", [terrain = &terrain->second, batch = std::optional<TextureLoadBatch>{}]() mutable {
             if (!batch)
             {
                 std::vector<TextureWarpper*> textures;
-                for (const auto& [group, id] : ScenePreloader::battlefieldAssets(battlefield))
+                for (const auto& [group, id] : ScenePreloader::battlefieldAssets(*terrain))
                     textures.push_back(TextureManager::getInstance()->getTexture(group, id));
                 batch.emplace(std::move(textures));
                 return batch->progress();

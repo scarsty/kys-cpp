@@ -17,7 +17,6 @@ private:
 
     std::unique_ptr<MenuText> menu_;
 
-    int battle_mode_ = 0;
     bool hide_title_art_for_external_save_ = false;
 #ifdef __EMSCRIPTEN__
     bool overlay_dismissed_ = false;

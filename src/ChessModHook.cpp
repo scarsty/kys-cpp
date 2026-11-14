@@ -21,10 +21,6 @@ static constexpr int MOD_ENTRY_X = 21;
 static constexpr int MOD_ENTRY_Y = 54;
 static constexpr int MAIN_MAP_X = 358;
 static constexpr int MAIN_MAP_Y = 235;
-static constexpr int SHIP_X = 109;
-static constexpr int SHIP_Y = 100;
-static constexpr int SHIP_X1 = 109;
-static constexpr int SHIP_Y1 = 99;
 static bool needIntro_ = false;
 
 static std::string phaseDescription(ChessSessionPhase phase)
@@ -77,34 +73,21 @@ ChessMod::ChessMod(ChessGameSession& session)
 {
 }
 
-    ChessMod::~ChessMod() = default;
+ChessMod::~ChessMod() = default;
 
 void ChessModHook::initializeSaveState(::Save& save)
 {
     const auto scene = initialSaveSceneState();
-    save.InShip = 0;
     save.InSubMap = scene.inSubMap;
     save.MainMapX = MAIN_MAP_X;
     save.MainMapY = MAIN_MAP_Y;
     save.SubMapX = scene.subMapX;
     save.SubMapY = scene.subMapY;
     save.FaceTowards = scene.faceTowards;
-    save.ShipX = SHIP_X;
-    save.ShipY = SHIP_Y;
-    save.ShipX1 = SHIP_X1;
-    save.ShipY1 = SHIP_Y1;
-    save.Encode = 65001;
 
-    for (int i = 0; i < TEAMMATE_COUNT; ++i)
-    {
-        save.Team[i] = -1;
-    }
+    save.Team.fill(-1);
     save.Team[0] = 0;
 
-    for (int i = 0; i < ITEM_IN_BAG_COUNT; ++i)
-    {
-        save.Items[i] = {};
-    }
 }
 
 ChessSaveSceneState ChessModHook::initialSaveSceneState()
@@ -112,20 +95,17 @@ ChessSaveSceneState ChessModHook::initialSaveSceneState()
     return {MOD_SCENE_ID, MOD_ENTRY_X, MOD_ENTRY_Y, 1};
 }
 
-bool ChessModHook::overrideNewGame(int& scene, int& x, int& y, int& event, Difficulty difficulty, ChessTalentId talent)
+SceneEntry ChessModHook::startNewGame(Difficulty difficulty, ChessTalentId talent)
 {
-    scene = MOD_SCENE_ID;
-    x = MOD_ENTRY_X;
-    y = MOD_ENTRY_Y;
-    event = -1;
     resetApplicationChessSession(difficulty, talent);
     needIntro_ = true;
-    return true;
+    const auto scene = initialSaveSceneState();
+    return { .mapId = scene.inSubMap, .position = { scene.subMapX, scene.subMapY }, .facing = scene.faceTowards };
 }
 
-UiTask<bool> ChessMod::interceptEvent(UiFlow& ui, int submap_id, int event_id)
+UiTask<bool> ChessMod::interact(UiFlow& ui, int submap_id)
 {
-    if (submap_id == MOD_SCENE_ID && event_id > 0)
+    if (submap_id == MOD_SCENE_ID)
     {
         co_await showContextMenu(ui);
         co_return true;

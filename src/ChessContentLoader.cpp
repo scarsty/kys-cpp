@@ -452,52 +452,10 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
             .name = equipment.name});
     }
 
-    std::vector<Item> legacyItems;
-    legacyItems.reserve(data.items.size());
-    for (const auto& [id, source] : data.items)
-    {
-        Item item;
-        item.ID = source.id;
-        item.Name = source.name;
-        item.MagicID = source.magicId;
-        item.EquipType = source.equipType;
-        item.ItemType = source.itemType;
-        item.AddMaxHP = source.addMaxHP;
-        item.AddAttack = source.addAttack;
-        item.AddSpeed = source.addSpeed;
-        item.AddDefence = source.addDefence;
-        item.AddFist = source.addFist;
-        item.AddSword = source.addSword;
-        item.AddKnife = source.addKnife;
-        item.AddUnusual = source.addUnusual;
-        item.AddHiddenWeapon = source.addHiddenWeapon;
-        legacyItems.push_back(std::move(item));
-    }
-    std::vector<Magic> legacyMagics;
-    legacyMagics.reserve(data.magics.size());
-    for (const auto& [id, source] : data.magics)
-    {
-        Magic magic;
-        static_cast<MagicSave&>(magic) = source;
-        legacyMagics.push_back(std::move(magic));
-    }
-    std::vector<Item*> itemPointers;
-    for (auto& item : legacyItems)
-    {
-        itemPointers.push_back(&item);
-    }
-    std::map<int, const Magic*> magicById;
-    for (const auto& magic : legacyMagics)
-    {
-        magicById.emplace(magic.ID, &magic);
-    }
     if (!loadChessNeigong(
             pathToUtf8(configRoot / "chess_neigong.yaml"),
-            itemPointers,
-            [&magicById](int id) {
-                const auto found = magicById.find(id);
-                return found == magicById.end() ? nullptr : found->second;
-            },
+            data.items,
+            data.magics,
             options.diagnostics,
             data.neigongConfig,
             data.neigong))

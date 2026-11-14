@@ -114,15 +114,6 @@ if (Test-Path $vcpkgBin) {
     }
 }
 
-# Copy DLLs from local directory (smallpot)
-$localDlls = @("smallpot.dll")
-foreach ($dll in $localDlls) {
-    $sourcePath = "work\$dll"
-    if (Test-Path $sourcePath) {
-        Copy-Item $sourcePath "$PkgDir\bin\" -Force
-    }
-}
-
 # Step 4: Copy resources
 Write-Host "[4/5] Copying resources..."
 Copy-ReleaseGameAssets -SourceGameDir $GameDir -DestinationGameDir "$PkgDir\game" -Version $Version

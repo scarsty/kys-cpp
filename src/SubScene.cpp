@@ -4,9 +4,8 @@
 #include "ChessModHook.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "Event.h"
+#include "GameUtil.h"
 #include "MainScene.h"
-#include "ParticleExample.h"
 #include "Random.h"
 #include "TextureManager.h"
 #include "UiFlow.h"
@@ -15,7 +14,7 @@
 #include <cassert>
 #include <vector>
 
-SubScene::SubScene(SceneEntry entry) : initialEvent_(entry.event)
+SubScene::SubScene(SceneEntry entry)
 {
     COORD_COUNT = SUBMAP_COORD_COUNT;
     const UiAction console = [](UiFlow ui)
@@ -191,15 +190,7 @@ void SubScene::drawBackground()
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
-                    //当主角的贴图为-1时，表示强制设置贴图号
-                    if (force_man_pic_ == -1)
-                    {
-                        man_pic_ = calManPic();
-                    }
-                    else
-                    {
-                        man_pic_ = force_man_pic_;
-                    }
+                    man_pic_ = calManPic();
                     TextureManager::getInstance()->renderTexture("smap", man_pic_, p.x, p.y - h,
                         TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
                 }
@@ -358,7 +349,7 @@ void SubScene::tryWalk(int x, int y)
     rest_time_ = 0;
 }
 
-UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw /*= None*/, int item_id /*= -1*/)
+UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw)
 {
     getTowardsPosition(man_x_, man_y_, tw, &x, &y);
     int event_index_submap = submap_info_->EventIndex(x, y);
@@ -367,14 +358,7 @@ UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw /*= None*/, i
         int id = 0;
         if (tw != Towards_None)
         {
-            if (item_id < 0)
-            {
-                id = submap_info_->Event(x, y)->Event1;
-            }
-            else
-            {
-                id = submap_info_->Event(x, y)->Event2;
-            }
+            id = submap_info_->Event(x, y)->Event1;
             if (id > 0)
             {
                 step_ = 0;
@@ -386,12 +370,7 @@ UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw /*= None*/, i
         }
         if (id > 0)
         {
-            bool intercepted = co_await chess_mod_->interceptEvent(ui, submap_info_->ID, id);
-            if (intercepted)
-            {
-                co_return true;
-            }
-            co_return co_await Event::getInstance()->callEvent(ui, id, this, submap_info_->ID, item_id, event_index_submap, x, y);
+            co_return co_await chess_mod_->interact(ui, submap_info_->ID);
         }
     }
     co_return false;
@@ -420,15 +399,10 @@ bool SubScene::isWater(int x, int y)
     return false;
 }
 
-//是否是可通过的事件，好像只有硝石使用了
 bool SubScene::isCanPassEvent1(int x, int y)
 {
-    auto e = submap_info_->Event(x, y);
-    if (e && !e->CannotWalk && e->Event1 > 0)
-    {
-        return true;
-    }
-    return false;
+    const auto* event = submap_info_->Event(x, y);
+    return event && !event->CannotWalk && event->Event1 > 0;
 }
 
 bool SubScene::isCannotPassEvent(int x, int y)
@@ -438,17 +412,6 @@ bool SubScene::isCannotPassEvent(int x, int y)
     {
         return true;
     }
-    return false;
-}
-
-//what is this?
-bool SubScene::isFall(int x, int y)
-{
-    //if (abs(Save::getInstance()->m_SceneMapData[scene_id_].Data[4][x][y] -
-    //Save::getInstance()->m_SceneMapData[scene_id_].Data[4][Cx][Cy] > 10))
-    //{
-    //    true;
-    //}
     return false;
 }
 
@@ -490,16 +453,7 @@ bool SubScene::isJumpSubScene(int x, int y)
 
 bool SubScene::canWalk(int x, int y)
 {
-    bool ret = true;
-    if (isOutLine(x, y) || isBuilding(x, y) || isWater(x, y) || isCannotPassEvent(x, y) || isFall(x, y))
-    {
-        ret = false;
-    }
-    //if (isCanPassEvent(x, y))
-    //{
-    //    ret = true;
-    //}
-    return ret;
+    return !isOutLine(x, y) && !isBuilding(x, y) && !isWater(x, y) && !isCannotPassEvent(x, y);
 }
 
 void SubScene::forceExit()
@@ -658,11 +612,6 @@ UiTask<void> SubScene::initialize(UiFlow ui)
         {
             e->CurrentPic = e->BeginPic + e->PicDelay * 2 % (e->EndPic - e->BeginPic);
         }
-    }
-
-    if (view.initialEvent_ >= 0)
-    {
-        co_await Event::getInstance()->callEvent(ui, view.initialEvent_, &view);
     }
 
     //一大块地面的纹理，预先拼好地面，可以减少绘制的次数

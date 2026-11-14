@@ -27,8 +27,6 @@
 #include "UIRenderer.h"
 #include "UISave.h"
 #include "UiFlow.h"
-#include "Video.h"
-#include "Weather.h"
 #include "filefunc.h"
 #include "strfunc.h"
 
@@ -278,7 +276,7 @@ std::string getSlotTitle(int slot)
 
 std::string getSlotSummary(int slot)
 {
-    auto filename = Save::getInstance()->getFilename(slot, '\0');
+    auto filename = Save::getInstance()->getFilename(slot);
     auto timestamp = filefunc::getFileTime(filename);
     if (timestamp.empty())
     {
@@ -292,7 +290,6 @@ std::string getSlotSummary(int slot)
 TitleScene::TitleScene()
 {
     setBackgroundPolicy(UiBackground::None);
-    battle_mode_ = GameUtil::getInstance()->getInt("game", "battle_mode");
     // Text-only menu: 5 items, each 4 CJK chars at size 36 ~= 144px wide.
     auto mt = std::make_unique<MenuText>();
     mt->setFontSize(24);
@@ -318,29 +315,7 @@ TitleScene::TitleScene()
     }
     menu_ = std::move(mt);
 
-    if (battle_mode_ == 2)
-    {
-        // pe1->setStyle(ParticleExample::FIRE);
-        // pe1->setPosition(490, 80);
-        // pe1->setSize(20, 20);
-    }
-    else if (battle_mode_ == 3)
-    {
-        auto* pe1 = addChild<ParticleExample>();
-        pe1->setPosition(Engine::getInstance()->getWindowWidth() * 0.15, 0);
-        pe1->setStyle(ParticleExample::RAIN);    //先设置位置，再设置样式，有var的问题
-        pe1->setTotalParticles(2000);
-        pe1->setPosVar({ float(Engine::getInstance()->getWindowWidth() * 0.85), -50 });
-        pe1->resetSystem();
-        pe1->setEmissionRate(200);
-        pe1->setGravity({200, 50});
-    }
-    //调试用代码
-    //Save::getInstance()->load(5);
-    RandomDouble rand;
-    int k = rand.rand() * 139;
-    k = 1;
-    //Event::getInstance()->tryBattle(k, 0);
+
 }
 
 void TitleScene::drawBackground()
@@ -575,9 +550,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
             {
                 MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
                 MainScene::getInstance()->setTowards(1);
-                int s{ }, x{ }, y{ }, ev = -1;
-                KysChess::ChessModHook::overrideNewGame(s, x, y, ev, difficulty, talent);
-                MainScene::getInstance()->requestSubScene({ .mapId = s, .position = { x, y }, .facing = 1, .event = ev });
+                MainScene::getInstance()->requestSubScene(KysChess::ChessModHook::startNewGame(difficulty, talent));
                 ScenePreloader::preloadSubSceneAssets(53);
             }
         }
@@ -593,8 +566,6 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
         UISave loadMenu(UISave::Mode::Load);
         if (co_await runModalNode(ui, loadMenu) >= 0)
         {
-            //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
-            //Script::getInstance()->runScript(ui, GameUtil::PATH()+"script/0.lua");
             co_await playGame(ui);
         }
     }
@@ -633,8 +604,6 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     uiLoads.addTextureGroup("狀態圖示", "chess-status");
     co_await ScenePreloader::showPromptAndPreload(ui, "正在載入介面…", std::move(uiLoads));
 
-    Video v(Engine::getInstance()->getWindow());
-    v.playVideo(GameUtil::PATH() + "movie/1.mp4");
     Audio::getInstance()->playMusic(16);
 
 #ifdef __EMSCRIPTEN__

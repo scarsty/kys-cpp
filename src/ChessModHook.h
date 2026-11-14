@@ -1,12 +1,12 @@
 #pragma once
 #include "UiFlow.h"
+#include "Scene.h"
 
 #include "ChessBalance.h"
 
 #include <string>
 #include <memory>
 
-class SQLite3Wrapper;
 class Save;
 
 namespace KysChess
@@ -24,7 +24,7 @@ public:
     ~ChessMod();
 
     [[nodiscard]] UiTask<bool> onSubSceneEntrance(UiFlow& ui, int submapId);
-    [[nodiscard]] UiTask<bool> interceptEvent(UiFlow& ui, int submapId, int eventId);
+    [[nodiscard]] UiTask<bool> interact(UiFlow& ui, int submapId);
     bool blockExit(int submapId) const;
     [[nodiscard]] UiTask<void> showContextMenu(UiFlow& ui);
     [[nodiscard]] UiTask<void> showSystemMenu(UiFlow& ui);
@@ -39,7 +39,7 @@ class ChessModHook
 public:
     static void initializeSaveState(::Save& save);
     static ChessSaveSceneState initialSaveSceneState();
-    static bool overrideNewGame(int& scene, int& x, int& y, int& event, Difficulty difficulty, ChessTalentId talent);
+    static SceneEntry startNewGame(Difficulty difficulty, ChessTalentId talent);
     static bool canSaveCheckpoint();
     static ChessSessionCheckpoint exportCheckpoint();
     static bool isCheckpointReadable(

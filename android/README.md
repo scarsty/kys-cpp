@@ -108,9 +108,9 @@ $f = "android/vcpkg_installed/arm64-android/share/SDL3_image/FindWebP.cmake"
     Set-Content $f
 ```
 
-### No Lua on Android
+### Scene and battle logic
 
-Lua scripting is stubbed out on Android (same as WASM) via `#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)` guards in `Script.h`/`Script.cpp`.
+Scene interactions use the native C++ chess flow. Legacy RPG events, Lua scripting, and video playback have been removed on all platforms.
 
 ### No iconv on Android (minSdk < 28)
 

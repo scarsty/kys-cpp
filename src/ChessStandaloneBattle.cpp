@@ -7,86 +7,11 @@
 #include <algorithm>
 #include <climits>
 #include <format>
-#include <tuple>
 
 namespace KysChess
 {
 namespace
 {
-
-RoleSave classicRoleDefinition(RoleSave role)
-{
-    std::vector<std::tuple<int, int, int>> learned;
-    for (int index = 0; index < ROLE_MAGIC_COUNT; ++index)
-    {
-        if (role.MagicID[index] > 0)
-        {
-            learned.emplace_back(role.MagicPower[index], role.MagicID[index], index);
-        }
-        role.MagicID[index] = 0;
-        role.MagicPower[index] = 0;
-    }
-    std::ranges::sort(learned);
-    if (!learned.empty())
-    {
-        role.MagicPower[0] = std::get<0>(learned.front());
-        role.MagicID[0] = std::get<1>(learned.front());
-    }
-    if (learned.size() > 1)
-    {
-        role.MagicPower[1] = std::get<0>(learned.back());
-        role.MagicID[1] = std::get<1>(learned.back());
-    }
-    return role;
-}
-
-std::shared_ptr<const ChessGameContent> contentForRequest(
-    const ChessGameContent& source,
-    const ChessStandaloneBattleRequest& request)
-{
-    if (request.roleOverrides.empty()
-        && request.profile == ChessStandaloneBattleProfile::AutoChess)
-    {
-        return {};
-    }
-
-    ChessGameContentData data;
-    data.difficulty = source.difficulty();
-    data.balance = source.balance();
-    data.roles = source.roles();
-    data.magics = source.magics();
-    data.items = source.items();
-    data.poolRoleIds = source.poolRoleIds();
-    data.combos = source.combos();
-    data.equipment = source.equipment();
-    data.equipmentSynergies = source.equipmentSynergies();
-    data.neigongConfig = source.neigongConfig();
-    data.neigong = source.neigong();
-    data.magicEffects = source.magicEffects();
-    data.battleMaps = source.battleMaps();
-    data.battlefields = source.battlefields();
-
-    for (const auto& [roleId, sourceRole] : request.roleOverrides)
-    {
-        ChessRoleDefinition role;
-        static_cast<RoleSave&>(role) = request.profile == ChessStandaloneBattleProfile::ClassicHades
-            ? classicRoleDefinition(sourceRole)
-            : sourceRole;
-        role.ID = roleId;
-        data.roles[roleId] = std::move(role);
-    }
-
-    if (request.profile == ChessStandaloneBattleProfile::ClassicHades)
-    {
-        data.combos.clear();
-        data.equipment.clear();
-        data.equipmentSynergies.clear();
-        data.neigongConfig = {};
-        data.neigong.clear();
-        data.magicEffects.clear();
-    }
-    return std::make_shared<const ChessGameContent>(std::move(data), source.gameVersion());
-}
 
 bool validatePiece(
     const ChessStandaloneBattlePiece& piece,
@@ -268,10 +193,6 @@ std::optional<ChessStandaloneBattleBuild> ChessStandaloneBattle::prepare(
         return std::nullopt;
     }
 
-    if (auto replacement = contentForRequest(*content, request))
-    {
-        content = std::move(replacement);
-    }
     for (int team = 0; team < 2; ++team)
     {
         const std::string_view teamName = team == 0 ? "我方" : "敵方";
@@ -298,13 +219,10 @@ std::optional<ChessStandaloneBattleBuild> ChessStandaloneBattle::prepare(
     prepared.preparationCheckpoint = random.checkpointPreparation();
     appendTeam(prepared, request.teams[0], 0);
     appendTeam(prepared, request.teams[1], 1);
-    if (request.profile != ChessStandaloneBattleProfile::ClassicHades)
+    for (int team = 0; team < 2; ++team)
     {
-        for (int team = 0; team < 2; ++team)
-        {
-            prepared.obtainedNeigongIdsByTeam[team] = request.teams[team].obtainedNeigongIds;
-            prepared.comboModifiersByTeam[team] = request.teams[team].comboModifiers;
-        }
+        prepared.obtainedNeigongIdsByTeam[team] = request.teams[team].obtainedNeigongIds;
+        prepared.comboModifiersByTeam[team] = request.teams[team].comboModifiers;
     }
 
     const int allyRequiredSlots = BattleSetupFactory::requiredFormationSlots(prepared, 0);

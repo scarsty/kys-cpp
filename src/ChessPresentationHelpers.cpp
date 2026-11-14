@@ -1,18 +1,12 @@
 #include "ChessPresentationHelpers.h"
 
 #include "ChessBalance.h"
-#include "Save.h"
 
 #include <algorithm>
 #include <array>
 
 namespace KysChess
 {
-
-const Item* chessEquipmentDisplayItem(int itemId)
-{
-    return Save::getInstance()->getItem(itemId);
-}
 
 Color chessPieceTierColor(int tier)
 {

@@ -4,7 +4,7 @@
 
 <img src='https://raw.githubusercontent.com/scarsty/kys-cpp/master/pic/title.jpg' />
 
-除了经典的回合制战斗外，还包含半即时战斗（含进度条），以及两种完全即时战斗模式。即模仿黑帝斯和只狼的战斗系统。可以通过修改ini文件中的battle_mode来切换。
+目前以 KYS 自走棋為主要玩法，使用原生 C++ 棋局流程與 YAML 戰鬥效果設定。保留主地圖、子場景與即時戰鬥場景；舊版 RPG 事件指令、Lua 腳本及影片播放已移除。
 
 github：https://github.com/scarsty/kys-cpp
 
@@ -22,7 +22,7 @@ github：https://github.com/scarsty/kys-cpp
 
 Windows下建议先安装vcpkg，并在vcpkg目录中执行：
 ```bat
-.\vcpkg install sdl3 sdl3-image[png] sdl3-mixer[fluidsynth,mpg123] sdl3-ttf lua sqlite3 libiconv asio picosha2 yaml-cpp opencv libzip glaze imgui[sdl3-binding,sdl3-renderer-binding]
+.\vcpkg install sdl3 sdl3-image[png] sdl3-mixer[fluidsynth,mpg123] sdl3-ttf sqlite3 libiconv asio picosha2 yaml-cpp opencv libzip glaze imgui[sdl3-binding,sdl3-renderer-binding]
 Windows/MSVC 默认使用 SDL3_mixer 播放音频，不再依赖 BASS。
 ```
 建议执行：
@@ -40,8 +40,6 @@ git submodule update --remote --rebase
 之后使用Visual Studio（尽量用新版）打开kys.sln，编译即可。工程为x64版本，如需要x86版请自行修改。
 
 目前棋局存檔以 `scene + checkpoint` JSON 保存；離線對戰則直接使用同一份 checkpoint 資料。
-
-上面的方法不含播放视频功能。如需要此功能，例如播放开场动画，则需先编译smallpot的动态库，比较复杂，请与作者联系。
 
 Linux下编译参考doc目录中的文档。需注意没有联机对战部分。
 

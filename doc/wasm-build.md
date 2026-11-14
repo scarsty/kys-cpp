@@ -7,7 +7,7 @@ This document describes how to build kys-cpp as a browser-playable WebAssembly a
 The WASM build uses Emscripten to compile the C++ codebase to WebAssembly. Key differences from the native build:
 
 - **Audio**: Uses SDL3_mixer + FluidSynth with libsndfile/Vorbis support. Supports WAV, MP3, and MIDI with a quality 4 SF3 SoundFont.
-- **Scripting**: Lua is stubbed (unused in the chess mod).
+- **Scene logic**: Native C++ chess flow; legacy RPG events and Lua scripting have been removed.
 - **Networking**: Disabled (`WITH_NETWORK=OFF` equivalent — no network code compiled).
 - **Threading**: Uses `-pthread` with `PROXY_TO_PTHREAD` — `main()` runs on a real worker thread, enabling standard `std::this_thread::sleep_for`.
 - **Filesystem**: Uses WasmFS with fetch backend (on-demand asset loading from HTTP) and OPFS backend (persistent saves).
@@ -476,9 +476,6 @@ All changes are guarded with `#ifdef __EMSCRIPTEN__` / `#ifndef __EMSCRIPTEN__` 
 - MIDI files use FluidSynth with the generated quality 4 `mid.sf3` SoundFont; `synth.lock-memory` is disabled for WASM.
 - WAV and MP3 playback via SDL3_mixer's vendored decoders
 
-### `src/Script.h` / `src/Script.cpp`
-- Full stub class with all methods inlined as no-ops (no Lua dependency)
-
 ### `src/kys.cpp`
 - `mount_wasmfs_backends()` called from `main()` (which runs on a worker thread via `PROXY_TO_PTHREAD`):
   - Creates WasmFS fetch backend and mounts at `/game` for on-demand HTTP asset loading
@@ -531,7 +528,7 @@ All changes are guarded with `#ifdef __EMSCRIPTEN__` / `#ifndef __EMSCRIPTEN__` 
 - **All dependencies must be built with `-pthread`** — the `-pthread` flag (which enables `atomics` and `bulk-memory` features) must be passed to all dependency builds. Without it, `wasm-ld` will error with `--shared-memory is disallowed because it was not compiled with 'atomics' or 'bulk-memory' features`.
 - **Asset manifest** — `wasm/wasm_manifest.inc` must be regenerated (via `wasm/gen_manifest.py`) whenever game assets are added or removed. The WasmFS fetch backend cannot auto-discover files from the server.
 - **Audio** — supported via SDL3_mixer with FluidSynth for MIDI (using quality 4 `mid.sf3`), plus WAV and MP3 decoders. SF3 samples are decompressed during synth initialization; browser and mobile track-start latency should be checked when changing the audio stack.
-- **No Lua scripting** — stubbed. Not needed for the chess mod.
+- **No Lua scripting** — the legacy interpreter and scripting layer have been removed.
 - **WasmFS** — marked experimental in Emscripten. Core functionality is well-tested but edge cases may exist.
 - **Browser requirement** — `SharedArrayBuffer` (pthreads) requires COOP/COEP headers. OPFS requires Chrome 102+, Edge 102+, Firefox 111+. Safari has partial/no OPFS support.
 - **COOP/COEP headers** — all resources on the page must be same-origin or have CORS headers. Cross-origin iframes without proper headers will not work.

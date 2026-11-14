@@ -4,7 +4,6 @@
 #include "ChessTalent.h"
 #include "ChessUiStyle.h"
 #include "DisplayText.h"
-#include "Event.h"
 #include "GameSave.h"
 #include "Save.h"
 #include "UiFlow.h"
@@ -16,7 +15,7 @@ UISave::UISave(Mode mode) : mode_(mode)
     std::vector<std::string> strings;
     auto get_slot_display = [](int i) -> SlotDisplay
     {
-        auto filename = Save::getInstance()->getFilename(i, '\0');
+        auto filename = Save::getInstance()->getFilename(i);
         SlotDisplay display{ .timestamp = filefunc::getFileTime(filename) };
         display.status = display.timestamp.empty() ? "空檔" : "已儲存";
         if (const auto slot = KysChess::readChessSaveSlotFile(filename))
@@ -97,7 +96,6 @@ UiTask<void> UISave::selectSlot(UiFlow ui, int selection)
     }
     else
     {
-        Event::getInstance()->arrangeBag();    // 存檔時整理物品背包。
         saveGame(ui, selection);
         co_await complete(selection);
     }

@@ -1,4 +1,5 @@
 #include "ChessGuiSessionAdapter.h"
+#include "Save.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
 #include "UiScreen.h"
@@ -35,7 +36,6 @@
 #include "ChessUiStyle.h"
 #include "DrawableOnCall.h"
 #include "Engine.h"
-#include "Event.h"
 #include "ExternalJsonFileTransfer.h"
 #include "GameSave.h"
 #include "GameUtil.h"
@@ -1875,7 +1875,6 @@ UiTask<bool> ChessGuiSessionAdapter::runSystemMenu(UiFlow& ui)
             if (co_await confirmReturnToTitle(ui))
             {
                 ui.returnToTitle();
-                Event::getInstance()->forceExit();
                 co_return true;
             }
             break;

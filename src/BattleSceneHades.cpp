@@ -13,7 +13,6 @@
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
-#include "Event.h"
 #include "Find.h"
 #include "Font.h"
 #include "GameUtil.h"

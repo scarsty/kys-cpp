@@ -399,9 +399,10 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
             else if (s->EntranceCondition == 2)
             {
                 //注意进入条件2的设定
-                for (auto r : Save::getInstance()->Team)
+                for (const int roleId : Save::getInstance()->Team)
                 {
-                    if (Save::getInstance()->getRole(r)->Speed >= 70)
+                    if (const auto* role = KysChess::applicationChessSession().content().role(roleId);
+                        role && role->Speed >= 70)
                     {
                         can_enter = true;
                         break;
@@ -532,7 +533,7 @@ bool MainScene::isEntrance(int x, int y)
     return std::ranges::any_of(Save::getInstance()->getSubMapInfos(),
                                [=](const auto& scene)
                                {
-                                   return x == scene->MainEntranceX1 && y == scene->MainEntranceY1 ||
-                                          x == scene->MainEntranceX2 && y == scene->MainEntranceY2;
+                                   return x == scene.MainEntranceX1 && y == scene.MainEntranceY1 ||
+                                          x == scene.MainEntranceX2 && y == scene.MainEntranceY2;
                                });
 }

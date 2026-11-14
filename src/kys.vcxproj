@@ -69,7 +69,7 @@
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
-      <PreprocessorDefinitions>WITH_SMALLPOT1;WIN32;WITH_NETWORK;_DEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;WITH_NETWORK;_DEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../local/include</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
@@ -80,7 +80,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;smallpot.lib;lua.lib;sqlite3.lib;yaml-cppd.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;sqlite3.lib;yaml-cppd.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
       <Profile>true</Profile>
     </Link>
@@ -96,7 +96,7 @@
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <PreprocessorDefinitions>WITH_SMALLPOT1;WITH_NETWORK;WIN32;NDEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WITH_NETWORK;WIN32;NDEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../local/include</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
@@ -110,7 +110,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;smallpot.lib;lua.lib;sqlite3.lib;yaml-cpp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;sqlite3.lib;yaml-cpp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
     </Link>
     <PreBuildEvent>
@@ -128,7 +128,6 @@
     <ClCompile Include="UiSession.cpp" />
     <ClCompile Include="Widget.cpp" />
     <ClCompile Include="UiSdlDriver.cpp" />
-    <ClCompile Include="UiLua.cpp" />
     <ClCompile Include="AtlasManager.cpp" />
     <ClCompile Include="..\mlcc\ZipFile.cpp" />
     <ClCompile Include="Camera.cpp" />
@@ -151,7 +150,6 @@
     <ClCompile Include="..\others\Hanz2Piny.cpp" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Audio.cpp" />
-    <ClCompile Include="BattleMap.cpp" />
     <ClCompile Include="BattleSceneCamera.cpp" />
     <ClCompile Include="BattleSceneFrameApplier.cpp" />
     <ClCompile Include="BattleSceneMapState.cpp" />
@@ -164,13 +162,10 @@
     <ClCompile Include="BattleSceneInspector.cpp" />
     <ClCompile Include="BattleStatsView.cpp" />
     <ClCompile Include="Button.cpp" />
-    <ClCompile Include="ChemistryEngine.cpp" />
     <ClCompile Include="Console.cpp" />
     <ClCompile Include="DrawableOnCall.cpp" />
-    <ClCompile Include="Event.cpp" />
     <ClCompile Include="ExternalJsonFileTransfer.cpp" />
     <ClCompile Include="InputBox.cpp" />
-    <ClCompile Include="NewSave.cpp" />
     <ClCompile Include="Object.cpp" />
     <ClCompile Include="PaperSky.cpp" />
     <ClCompile Include="ParticleExample.cpp" />
@@ -178,12 +173,10 @@
     <ClCompile Include="Cloud.cpp" />
     <ClCompile Include="ChessModHook.cpp" />
     <ClCompile Include="GameUtil.cpp" />
-    <ClCompile Include="Script.cpp" />
     <ClCompile Include="SystemSettings.cpp" />
     <ClCompile Include="Talk.cpp" />
     <ClCompile Include="Font.cpp" />
     <ClCompile Include="UIRenderer.cpp" />
-    <ClCompile Include="Head.cpp" />
     <ClCompile Include="TextBox.cpp" />
     <ClCompile Include="SubScene.cpp" />
     <ClCompile Include="TitleScene.cpp" />
@@ -192,14 +185,12 @@
     <ClCompile Include="Menu.cpp" />
     <ClCompile Include="Point.cpp" />
     <ClCompile Include="Save.cpp" />
+    <ClCompile Include="SubMapData.cpp" />
     <ClCompile Include="GameSave.cpp" />
     <ClCompile Include="ScenePreloader.cpp" />
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="TextureManager.cpp" />
-    <ClCompile Include="Types.cpp" />
     <ClCompile Include="UISave.cpp" />
-    <ClCompile Include="UIShop.cpp" />
-    <ClCompile Include="Video.cpp" />
     <ClCompile Include="Weather.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -260,8 +251,6 @@
     <ClInclude Include="BattlePresentationEffects.h" />
     <ClInclude Include="BattleScenePresentationConstants.h" />
     <ClInclude Include="BattleSceneFrameApplier.h" />
-    <ClInclude Include="UiDrawing.h" />
-    <ClInclude Include="Event.h" />
     <ClInclude Include="ChessBalance.h" />
     <ClInclude Include="ChessNeigong.h" />
     <ClInclude Include="ChessBattleEffectParser.h" />
@@ -310,12 +299,9 @@
     <ClInclude Include="ChessGameGuide.h" />
     <ClInclude Include="ChessTalentUi.h" />
     <ClInclude Include="ChessSystemSettingsMenu.h" />
-    <ClInclude Include="ChemistryEngine.h" />
     <ClInclude Include="Console.h" />
     <ClInclude Include="DrawableOnCall.h" />
-    <ClInclude Include="FunctionTrait.h" />
     <ClInclude Include="InputBox.h" />
-    <ClInclude Include="NewSave.h" />
     <ClInclude Include="Object.h" />
     <ClInclude Include="ParticleExample.h" />
     <ClInclude Include="ParticleSystem.h" />
@@ -327,7 +313,6 @@
     <ClInclude Include="UiTypes.h" />
     <ClInclude Include="UiGeometry.h" />
     <ClInclude Include="TextInputState.h" />
-    <ClInclude Include="UiLua.h" />
     <ClInclude Include="UiTask.h" />
     <ClInclude Include="UiActions.h" />
     <ClInclude Include="UiNavigation.h" />
@@ -348,19 +333,17 @@
     <ClInclude Include="GameUtil.h" />
     <ClInclude Include="GrpIdxFile.h" />
     <ClInclude Include="InMemZipReader.h" />
-    <ClInclude Include="Script.h" />
     <ClInclude Include="SystemSettings.h" />
     <ClInclude Include="Talk.h" />
-    <ClInclude Include="EventMacro.h" />
     <ClInclude Include="Font.h" />
     <ClInclude Include="UIRenderer.h" />
-    <ClInclude Include="Head.h" />
     <ClInclude Include="TextBox.h" />
     <ClInclude Include="TitleScene.h" />
     <ClInclude Include="MainScene.h" />
     <ClInclude Include="Menu.h" />
     <ClInclude Include="Point.h" />
     <ClInclude Include="Save.h" />
+    <ClInclude Include="SubMapData.h" />
     <ClInclude Include="GameSave.h" />
     <ClInclude Include="ScenePreloader.h" />
     <ClInclude Include="Scene.h" />
@@ -368,8 +351,6 @@
     <ClInclude Include="TextureManager.h" />
     <ClInclude Include="Types.h" />
     <ClInclude Include="UISave.h" />
-    <ClInclude Include="UIShop.h" />
-    <ClInclude Include="Video.h" />
     <ClInclude Include="Weather.h" />
   </ItemGroup>
   <ItemGroup>

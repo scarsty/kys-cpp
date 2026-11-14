@@ -151,54 +151,6 @@ TEST_CASE("standalone setup preserves the opening strengthening of both teams", 
     CHECK(input.setup.enemyRoster[0].openingStrengthening == (Battle::BattleStrengthening{2, 4, 37}));
 }
 
-TEST_CASE("ChessStandaloneBattle_ClassicProfileUsesCurrentRoleStatsWithoutAutoChessEffects", "[chess][standalone]")
-{
-    auto request = basicRequest();
-    request.profile = ChessStandaloneBattleProfile::ClassicHades;
-    RoleSave currentRole = *standaloneContent()->role(10);
-    currentRole.MaxHP = 1337;
-    currentRole.Attack = 246;
-    currentRole.MagicID[0] = 101;
-    currentRole.MagicPower[0] = 200;
-    currentRole.MagicID[1] = 102;
-    currentRole.MagicPower[1] = 50;
-    currentRole.MagicID[2] = 103;
-    currentRole.MagicPower[2] = 500;
-    request.roleOverrides.emplace(10, currentRole);
-
-    std::string error;
-    auto built = ChessStandaloneBattle::prepare(standaloneContent(), request, error);
-    REQUIRE(built);
-    CHECK(error.empty());
-    CHECK(built->preparedBattle.kind == PreparedChessBattleKind::Standalone);
-    CHECK(built->preparedBattle.chosenMapId == 7);
-    CHECK(built->preparedBattle.units[0].x == 20);
-    CHECK(built->preparedBattle.units[1].x == 40);
-    CHECK(built->content->combos().empty());
-    CHECK(built->content->equipment().empty());
-
-    const auto* overridden = built->content->role(10);
-    REQUIRE(overridden);
-    CHECK(overridden->MaxHP == 1337);
-    CHECK(overridden->Attack == 246);
-    CHECK(overridden->MagicID[0] == 102);
-    CHECK(overridden->MagicPower[0] == 50);
-    CHECK(overridden->MagicID[1] == 103);
-    CHECK(overridden->MagicPower[1] == 500);
-
-    const auto input = BattleSetupFactory::build(
-        built->preparedBattle,
-        *built->content,
-        kChessBattleFrameLimit);
-    REQUIRE(input.units.size() == 2);
-    CHECK(input.units[0].vitals.maxHp == 1337);
-    CHECK(input.units[0].stats.attack == 246);
-    REQUIRE(input.units[0].actionPlan);
-    CHECK(input.units[0].actionPlan->normalSkill.id == 102);
-    CHECK(input.units[0].actionPlan->ultimateSkill.id == 103);
-    CHECK(input.setup.comboDefinitions.empty());
-}
-
 TEST_CASE("ChessStandaloneBattle_EmptySkillSlotDoesNotEquipMagicZero", "[chess][standalone]")
 {
     std::string error;
