@@ -163,7 +163,6 @@
     <ClCompile Include="BattleStatsView.cpp" />
     <ClCompile Include="Button.cpp" />
     <ClCompile Include="Console.cpp" />
-    <ClCompile Include="DrawableOnCall.cpp" />
     <ClCompile Include="ExternalJsonFileTransfer.cpp" />
     <ClCompile Include="InputBox.cpp" />
     <ClCompile Include="Object.cpp" />
@@ -300,7 +299,6 @@
     <ClInclude Include="ChessTalentUi.h" />
     <ClInclude Include="ChessSystemSettingsMenu.h" />
     <ClInclude Include="Console.h" />
-    <ClInclude Include="DrawableOnCall.h" />
     <ClInclude Include="InputBox.h" />
     <ClInclude Include="Object.h" />
     <ClInclude Include="ParticleExample.h" />

@@ -1,32 +1,14 @@
 #pragma once
-#include "UiScreen.h"
-
 #include "TextBox.h"
 #include "TextInputState.h"
-#include <string>
 
 class TextInput : public TextBox
 {
 public:
-    TextInput() = default;
-    TextInput(const std::string& title, int font_size);
-
-    auto& setTitle(this auto& self, const std::string& title)
-    {
-        static_cast<TextInput&>(self).title_ = title;
-        return self;
-    }
-
-    bool onTextInputEvent(EngineEvent& e) override;
-
+    bool onTextInputEvent(EngineEvent& event) override;
     void onTextInputEnded() override { editing_.reset(); }
 
-    std::optional<UiRect> textInputArea() const override
-    {
-        return UiRect{ text_x_, text_y_, font_size_ * 15, font_size_ };
-    }
-
-    virtual void draw() override;
+    std::optional<UiRect> textInputArea() const override = 0;
 
     auto& setText(this auto& self, const std::string& text)
     {
@@ -36,28 +18,18 @@ public:
         return self;
     }
 
-    void setInputPosition(int x, int y);
-
-    auto& setTextColor(this auto& self, Color color)
-    {
-        static_cast<TextInput&>(self).color_ = color;
-        return self;
-    }
-
 protected:
     void drawInputText(UiRect area, Color color);
     TextInputState editing_;
-    std::string title_;
-    int text_x_ = 0, text_y_ = 0;
-    Color color_ = { 32, 32, 32, 255 };
 };
 
 class InputBox : public UiScreen<int, TextInput>
 {
 public:
-    explicit InputBox(const std::string& title = { }, int fontSize = 20) : UiScreen(title, fontSize)
-    {
-        onClick(*this, resultAction(0));
-        onBack(resultAction(-1));
-    }
+    explicit InputBox(std::string title, int fontSize = 24, std::string confirmLabel = "確認");
+
+private:
+    void draw() override;
+    std::optional<UiRect> textInputArea() const override;
+    std::string title_;
 };

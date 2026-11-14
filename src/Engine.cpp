@@ -1372,11 +1372,6 @@ void Engine::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, in
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
 }
 
-void Engine::initUIStyle()
-{
-    ui_style_ = GameUtil::getInstance()->getInt("game", "ui_style", 0);
-}
-
 void Engine::renderMainTextureToWindow()
 {
     resetRenderTarget();

@@ -15,7 +15,7 @@ private:
 
     virtual void drawBackground() override;
 
-    std::unique_ptr<MenuText> menu_;
+    MenuText menu_;
 
     bool hide_title_art_for_external_save_ = false;
 #ifdef __EMSCRIPTEN__

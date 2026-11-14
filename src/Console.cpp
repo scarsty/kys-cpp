@@ -4,11 +4,9 @@
 #include "ChessBalance.h"
 #include "ChessGuiSessionAdapter.h"
 #include "ChessStandaloneBattle.h"
-#include "DrawableOnCall.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "InputBox.h"
-#include "MainScene.h"
 #include "Save.h"
 #include "TextBox.h"
 #include "TextureManager.h"
@@ -152,7 +150,6 @@ UiTask<void> Console::run(UiFlow& ui)
     std::string code;
     {
         InputBox input("神秘代碼：", 30);
-        input.setInputPosition(350, 300);
         const int inputResult = co_await ui.run(input);
         if (inputResult >= 0)
         {

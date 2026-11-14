@@ -83,9 +83,6 @@
     <ClCompile Include="ChessSystemSettingsMenu.cpp">
       <Filter>ui</Filter>
     </ClCompile>
-    <ClCompile Include="DrawableOnCall.cpp">
-      <Filter>ui</Filter>
-    </ClCompile>
     <ClCompile Include="Object.cpp">
       <Filter>chemistry</Filter>
     </ClCompile>
@@ -238,9 +235,6 @@
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="Console.h">
-      <Filter>ui</Filter>
-    </ClInclude>
-    <ClInclude Include="DrawableOnCall.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="Object.h">

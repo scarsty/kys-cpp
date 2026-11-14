@@ -1,30 +1,14 @@
 ﻿#include "InputBox.h"
+#include "Button.h"
+#include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
 
-TextInput::TextInput(const std::string& title, int font_size) :
-    title_(title)
-{
-    font_size_ = font_size;
-}
-
 bool TextInput::onTextInputEvent(EngineEvent& e)
 {
     return editing_.handle(text_, e) != TextInputState::Change::Ignored;
-}
-
-void TextInput::draw()
-{
-    Color draw_color = color_;
-    if (Engine::uiStyle() == 1 && draw_color.r < 64 && draw_color.g < 64 && draw_color.b < 64)
-    {
-        draw_color = { 240, 230, 210, 255 };
-    }
-    Font::getInstance()->drawWithBox(title_, font_size_, x_, y_, draw_color, 255);
-    Font::getInstance()->drawWithBox(text_ + editing_.composition, font_size_, text_x_, text_y_, draw_color, 0);
-    drawInputText(*textInputArea(), draw_color);
 }
 
 void TextInput::drawInputText(UiRect area, Color draw_color)
@@ -60,10 +44,35 @@ void TextInput::drawInputText(UiRect area, Color draw_color)
     renderer->popClip();
 }
 
-void TextInput::setInputPosition(int x, int y)
+InputBox::InputBox(std::string title, int fontSize, std::string confirmLabel) : title_(std::move(title))
 {
-    x_ = x;
-    y_ = y;
-    text_x_ = x;
-    text_y_ = y + font_size_ * 1.5;
+    using namespace KysChess::ChessUiStyle;
+    setBackgroundPolicy(UiBackground::SceneOnly);
+    setFontSize(fontSize);
+    onClick(*this, resultAction(0));
+    onBack(resultAction(-1));
+    const auto footer = actionFooter(modalFrame());
+    auto* cancel = addChild<Button>();
+    cancel->setText("取消").setFontSize(18).setFlatStyle(footer.leading.w, footer.leading.h).setPosition(footer.leading.x, footer.leading.y);
+    onClick(*cancel, resultAction(-1));
+    auto* confirm = addChild<Button>();
+    confirm->setText(std::move(confirmLabel)).setFontSize(18).setFlatStyle(footer.trailing.w, footer.trailing.h).setPosition(footer.trailing.x, footer.trailing.y).setFlatPrimary(true);
+    onClick(*confirm, resultAction(0));
+    focusChild(1);
+}
+
+void InputBox::draw()
+{
+    using namespace KysChess::ChessUiStyle;
+    const auto frame = modalFrame();
+    UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
+    modalShell(frame, title_);
+    controlSurface({ frame.x + 24, frame.y + 72, frame.w - 48, 56 }, { .focused = true });
+    drawInputText(*textInputArea(), color_normal_);
+}
+
+std::optional<UiRect> InputBox::textInputArea() const
+{
+    const auto frame = KysChess::ChessUiStyle::modalFrame();
+    return UiRect{ frame.x + 40, frame.y + 84, frame.w - 80, font_size_ };
 }

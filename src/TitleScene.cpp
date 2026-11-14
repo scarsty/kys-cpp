@@ -10,7 +10,6 @@
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "DrawableOnCall.h"
 #include "ExternalJsonFileTransfer.h"
 #include "Font.h"
 #include "GameSave.h"
@@ -232,17 +231,6 @@ ChangelogData loadChangelogData()
     return data;
 }
 
-template <class View> [[nodiscard]] UiTask<int> runModalNode(UiFlow& ui, View& node)
-{
-    DrawableOnCall background(
-        []()
-        {
-            UIRenderer::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
-        });
-    auto backdrop = ui.openWithoutInput(background);
-    co_return co_await ui.run(node);
-}
-
 struct ScopedTitleArtHide
 {
     bool& flag;
@@ -287,15 +275,11 @@ std::string getSlotSummary(int slot)
 
 }    // namespace
 
-TitleScene::TitleScene()
+TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲" })
 {
     setBackgroundPolicy(UiBackground::None);
-    // Text-only menu: 5 items, each 4 CJK chars at size 36 ~= 144px wide.
-    auto mt = std::make_unique<MenuText>();
-    mt->setFontSize(24);
-    mt->setStrings({"重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲"});
-    mt->setPosition(120, 520);
-    mt->arrange(0, 0, 212, 0);
+    menu_.setPosition(120, 520);
+    menu_.arrange(0, 0, 212, 0);
     const std::array actionIcons{
         KysChess::ChessUiStyle::Icon::Formation,
         KysChess::ChessUiStyle::Icon::Load,
@@ -304,18 +288,12 @@ TitleScene::TitleScene()
         KysChess::ChessUiStyle::Icon::Close,
     };
     int actionIndex{};
-    for (auto& c : mt->getChilds())
+    for (auto& c : menu_.getChilds())
     {
-        auto* btn = dynamic_cast<Button*>(c.get());
-        if (btn)
-        {
-            btn->setFlatStyle(192, 56).setFlatIcon(actionIcons[actionIndex]).setFlatPrimary(actionIndex == 0);
-        }
+        auto* btn = static_cast<Button*>(c.get());
+        btn->setFlatStyle(192, 56).setFlatIcon(actionIcons[actionIndex]).setFlatPrimary(actionIndex == 0);
         ++actionIndex;
     }
-    menu_ = std::move(mt);
-
-
 }
 
 void TitleScene::drawBackground()
@@ -493,7 +471,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
         KysChess::ChessTalentId talent{ };
         for (;;)
         {
-            const int diff = co_await runModalNode(ui, diffMenu);
+            const int diff = co_await ui.run(diffMenu);
             if (diff < 0)
             {
                 co_return;
@@ -531,7 +509,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
             talentMenu.setTalentMode();
             talentMenu.setSelectedItem(static_cast<int>(std::ranges::find(balance.availableTalents, talent)
                                                         - balance.availableTalents.begin()));
-            const int selected = co_await runModalNode(ui, talentMenu);
+            const int selected = co_await ui.run(talentMenu);
             if (selected < 0)
             {
                 continue;
@@ -563,8 +541,9 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     }
     if (r == 1)
     {
+        ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
         UISave loadMenu(UISave::Mode::Load);
-        if (co_await runModalNode(ui, loadMenu) >= 0)
+        if (co_await ui.run(loadMenu) >= 0)
         {
             co_await playGame(ui);
         }
@@ -623,7 +602,7 @@ UiTask<void> TitleScene::run(UiFlow& ui)
 #endif
     for (;;)
     {
-        const int choice = co_await ui.run(*view.menu_);
+        const int choice = co_await ui.run(view.menu_);
         co_await view.act(ui, choice);
     }
 }

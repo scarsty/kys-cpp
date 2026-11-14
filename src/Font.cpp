@@ -119,22 +119,12 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             y1 = y + (std::max)(1, size / 24);
             if (c > ' ')
             {
-                if (Engine::uiStyle() != 1)
-                {
-                    Engine::getInstance()->setColor(tex, { uint8_t(color.r / 10), uint8_t(color.g / 10), uint8_t(color.b / 10), color.a });
-                    Engine::getInstance()->renderTexture(tex, x1 + 1, y1, draw_w, size);
-                }
                 Engine::getInstance()->setColor(tex, color);
                 Engine::getInstance()->renderTexture(tex, x1, y1, draw_w, size);
             }
         }
         else if (c > ' ')
         {
-            if (Engine::uiStyle() != 1)
-            {
-                Engine::getInstance()->setColor(tex, { uint8_t(color.r / 10), uint8_t(color.g / 10), uint8_t(color.b / 10), color.a });
-                Engine::getInstance()->renderTexture(tex, x1 + 1, y1, -1, -1);
-            }
             Engine::getInstance()->setColor(tex, color);
             Engine::getInstance()->renderTexture(tex, x1, y1, -1, -1);
         }
@@ -146,19 +136,11 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
 void Font::drawWithBox(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, uint8_t alpha_box)
 {
     auto r = getBoxSize(getTextDrawSize(text), size, x, y);
-    if (Engine::uiStyle() == 1)
-    {
-        // Dark translucent rounded box
-        int radius = 6;
-        Color bg = { 0, 0, 0, (uint8_t)(alpha_box * 128 / 255) };
-        Color outline = { 180, 170, 140, (uint8_t)(alpha_box * 200 / 255) };
-        UIRenderer::getInstance()->fillRoundedRect(bg, r.x, r.y, r.w, r.h, radius);
-        UIRenderer::getInstance()->drawRoundedRect(outline, r.x, r.y, r.w, r.h, radius);
-    }
-    else
-    {
-        UIRenderer::getInstance()->drawTexture("title", 126, r.x, r.y, TextureManager::RenderInfo{ { 255, 255, 255, 255 }, alpha_box }, r.w, r.h);
-    }
+    const int radius = 6;
+    const Color background{ 0, 0, 0, uint8_t(alpha_box * 128 / 255) };
+    const Color outline{ 180, 170, 140, uint8_t(alpha_box * 200 / 255) };
+    UIRenderer::getInstance()->fillRoundedRect(background, r.x, r.y, r.w, r.h, radius);
+    UIRenderer::getInstance()->drawRoundedRect(outline, r.x, r.y, r.w, r.h, radius);
     draw(text, size, x, y, color, alpha);
 }
 

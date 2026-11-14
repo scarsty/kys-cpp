@@ -1,63 +1,29 @@
 #include "Menu.h"
 #include "Button.h"
-#include "ChessUiStyle.h"
-#include "UiFlow.h"
-#include <cassert>
 
-void MenuList::arrange(int x, int y, int inc_x, int inc_y)
+MenuText::MenuText(std::vector<std::string> items, int fontSize)
 {
-    for (const auto& c : getChilds())
+    setBackgroundPolicy(UiBackground::PreviousScreen);
+    setFocusNavigation(UiFocusDirection::Spatial);
+    onBack(resultAction(-1));
+    for (int index = 0; index < items.size(); ++index)
     {
-        if (c->getVisible())
-        {
-            c->setPosition(x_ + x, y_ + y);
-            x += inc_x;
-            y += inc_y;
-        }
+        auto* button = addChild<Button>();
+        button->setFontSize(fontSize).setText(std::move(items[index]));
+        onClick(*button, resultAction(index));
     }
+    arrange(0, 0, 0, fontSize + 9);
 }
 
-void MenuList::setStrings(std::vector<std::string> strings)
+void MenuText::arrange(int x, int y, int incrementX, int incrementY)
 {
-    const int previous = focusedIndex();
-    clearChilds();
-    int len = 0;
-
-    // In dark mode, add extra vertical spacing to prevent box overlap
-    int item_spacing = font_size_ + 1;
-    if (Engine::uiStyle() == 1)
+    for (const auto& child : getChilds())
     {
-        item_spacing = font_size_ + 9;
-    }
-
-    for (int i = 0; i < strings.size(); ++i)
-    {
-        const auto& str = strings[i];
-        if (str.length() > len)
+        if (child->getVisible())
         {
-            len = str.length();
+            child->setPosition(x_ + x, y_ + y);
+            x += incrementX;
+            y += incrementY;
         }
-        auto* b = addChild<Button>();
-        b->setPosition(bounds().x + (0), bounds().y + (i * item_spacing)).setText(str).setFontSize(font_size_);
     }
-    if (flat_size_)
-    {
-        setFlatStyle(flat_size_->w, flat_size_->h);
-    }
-    w_ = flat_size_ ? flat_size_->w : 10 * len;
-    h_ = (flat_size_ ? flat_size_->h : item_spacing) * strings.size();
-    focusChild(strings.empty() ? -1 : std::clamp(previous, 0, static_cast<int>(strings.size()) - 1));
-}
-
-void MenuList::setFlatStyle(int width, int rowHeight)
-{
-    flat_size_ = UiSize{ width, rowHeight };
-    setHaveBox(false);
-    for (int i = 0; i < getChildCount(); ++i)
-    {
-        auto button = dynamic_cast<Button*>(getChild(i));
-        assert(button);
-        button->setFlatStyle(width, rowHeight - 4).setPosition(x_, y_ + i * rowHeight);
-    }
-    setSize(width, rowHeight * getChildCount());
 }

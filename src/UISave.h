@@ -1,8 +1,8 @@
 #pragma once
-#include "Menu.h"
+#include "UiScreen.h"
 #include <array>
 
-class UISave final : public MenuText
+class UISave final : public UiScreen<int>
 {
 public:
     enum class Mode

@@ -90,11 +90,6 @@ public:
     bool ownsInput(const Widget& view) const;
     Widget* inputOwner() const;
 
-    void drawScrim()
-    {
-        driver_.drawScrim();
-    }
-
     struct NavigationScope
     {
         UiInput<bool> returnRequested;

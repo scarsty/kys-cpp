@@ -34,7 +34,6 @@
 #include "ChessSystemSettingsMenu.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "DrawableOnCall.h"
 #include "Engine.h"
 #include "ExternalJsonFileTransfer.h"
 #include "GameSave.h"
@@ -753,7 +752,7 @@ void drawOfflineBattlePresentation(
 
 }    // namespace
 
-class ChessOfflineBattleScreenNode : public MenuDialog<>
+class ChessOfflineBattleScreenNode : public UiScreen<int, UiFocusGroup>
 {
 private:
     UiTask<void> selectAction(UiFlow ui, int selected);
@@ -1328,7 +1327,6 @@ std::string invalidPvpBattleSeedMessage()
 [[nodiscard]] UiTask<std::optional<std::uint32_t>> editPvpBattleSeed(UiFlow& ui, std::uint32_t current)
 {
     InputBox input(std::format("目前種子 {}，請輸入新的戰鬥種子：", current), 26);
-    input.setInputPosition(300, 280);
     const int inputResult = co_await ui.run(input);
     if (inputResult < 0)
     {
@@ -1546,6 +1544,7 @@ UiTask<void> ChessGuiSessionAdapter::showEquipmentMenu(UiFlow& ui)
             {
                 co_return;
             }
+            break;
         }
         default:
             assert(false);

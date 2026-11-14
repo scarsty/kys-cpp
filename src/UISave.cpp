@@ -12,7 +12,7 @@
 UISave::UISave(Mode mode) : mode_(mode)
 {
     setBackgroundPolicy(UiBackground::SceneOnly);
-    std::vector<std::string> strings;
+    onBack(resultAction(-1));
     auto get_slot_display = [](int i) -> SlotDisplay
     {
         auto filename = Save::getInstance()->getFilename(i);
@@ -28,35 +28,22 @@ UISave::UISave(Mode mode) : mode_(mode)
         }
         return display;
     };
-    for (int i = 0; i <= 3; i++)
+    const int lastSlot = mode_ == Mode::Load ? Save::AutoSlot : 3;
+    for (int i = 1; i <= lastSlot; ++i)
     {
         slotDisplay_[i] = get_slot_display(i);
-        strings.push_back(std::format("進度{:02}", i));
-    }
-    slotDisplay_[Save::AutoSlot] = get_slot_display(Save::AutoSlot);
-    strings.push_back("自動檔");
-    strings.push_back("返回");
-    setStrings(strings);
-    for (int i = 0; i < getChildCount(); ++i)
-    {
-        onClick(*getChild(i), [this, i](UiFlow ui)
+        auto* button = addChild<Button>();
+        button->setFontSize(24).setFlatStyle(928, 60).setPosition(176, 128 + (i - 1) * 64);
+        button->setText(i == Save::AutoSlot ? "自動檔" : std::format("進度{:02}", i));
+        onClick(*button, [this, i](UiFlow ui)
             {
                 return selectSlot(std::move(ui), i);
             });
     }
 
-    setFontSize(24);
-    setFlatStyle(928, 64);
-    setPosition(176, 128);
-    getChild(0)->setVisible(false);    // 隱藏進度零。
-    getChild(Save::AutoSlot)->setVisible(mode_ == Mode::Load);
-    focusChild(1);
-    arrange(0, 0, 0, 64);
-    auto back = static_cast<Button*>(getChild(getChildCount() - 1));
-    back->setFlatStyle(120, 44)
-        .setFontSize(20)
-        .setFlatIcon(KysChess::ChessUiStyle::Icon::Left)
-        .setPosition(Engine::getInstance()->getUIWidth() - 152, 16);
+    auto* back = addChild<Button>();
+    back->setText("返回").setFlatStyle(120, 44).setFontSize(20).setFlatIcon(KysChess::ChessUiStyle::Icon::Left).setPosition(Engine::getInstance()->getUIWidth() - 152, 16);
+    onClick(*back, resultAction(-1));
 }
 
 void UISave::draw()
@@ -82,11 +69,6 @@ void UISave::draw()
 
 UiTask<void> UISave::selectSlot(UiFlow ui, int selection)
 {
-    if (selection == Save::AutoSlot + 1)
-    {
-        co_await complete(-1);
-        co_return;
-    }
     if (mode_ == Mode::Load)
     {
         if (co_await loadGame(ui, selection))

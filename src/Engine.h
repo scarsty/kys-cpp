@@ -430,11 +430,6 @@ public:
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend = BLENDMODE_BLEND) const;
     void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius, double phase, int dotCount = 2, double dotLength = 0.12, BlendMode blend = BLENDMODE_BLEND) const;
 
-    // UI style: 0 = classic texture boxes, 1 = dark translucent rounded boxes
-    static int uiStyle() { return ui_style_; }
-
-    static void initUIStyle();
-
     void setRenderMainTexture() const { setRenderTarget(tex_); }
 
     void renderMainTextureToWindow();
@@ -598,7 +593,6 @@ private:
 
     static std::unordered_map<Texture*, Color> color_cache_;
 
-    static inline int ui_style_ = 0;    // 0 = classic, 1 = dark translucent
 
     std::optional<PresentLayoutInput> makePresentLayoutInput(Texture* tex) const;
     void commitCurrentPresentPosition(Texture* tex);

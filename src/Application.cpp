@@ -71,9 +71,8 @@ UiTask<void> Application::serveSystemRequests()
 
 UiTask<int> Application::showSystemExit(UiFlow& ui, bool inGame)
 {
-    MenuText menu;
-    menu.setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
-    menu.setFontSize(24).setDimBackground(true);
+    MenuText menu({ "我點錯了", "離開遊戲", "返回開頭" });
+    menu.setDimBackground(true);
     menu.arrange(0, 0, 0, 40);
     menu.setPosition(Engine::getInstance()->getUIWidth() - 150, 20);
     if (!inGame)
@@ -92,7 +91,6 @@ void Application::config()
     TextureManager::getInstance()->setLoadAll(game->getInt("game", "load_all_png", 0));
     Scene::setKeyWalkDelay(game->getInt("game", "walk_speed", 20));
     driver_.setRenderStats(game->getInt("game", "render_message", 0) != 0);
-    Engine::initUIStyle();
 
     renderer_ = game->getString("game", "renderer", "");
     title_ = game->getString("game", "title", "All Heroes in Kam Yung Stories");

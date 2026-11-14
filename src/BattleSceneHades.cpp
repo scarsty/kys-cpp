@@ -16,7 +16,6 @@
 #include "Find.h"
 #include "Font.h"
 #include "GameUtil.h"
-#include "MainScene.h"
 #include "Menu.h"
 #include "PaperCameraControlMath.h"
 #include "SystemSettings.h"

@@ -1043,55 +1043,7 @@ UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
 
 static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std::string& query)
 {
-    class SearchBox : public InputBox
-    {
-    public:
-        SearchBox() : InputBox("搜尋名稱或拼音", 24)
-        {
-            confirm_ = addChild<Button>();
-            cancel_ = addChild<Button>();
-            confirm_->setText("搜尋");
-            cancel_->setText("取消");
-            confirm_->setFlatPrimary(true);
-            onClick(*confirm_, resultAction(0));
-            onClick(*cancel_, resultAction(-1));
-
-            arrangeControls();
-        }
-        void draw() override
-        {
-            UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
-            modalShell(frame_, title_);
-            const int size = 24;
-            const int y = frame_.y + 84;
-            controlSurface({frame_.x + 24, y - 12, frame_.w - 48, 56}, {.focused = true});
-            drawInputText(*textInputArea(), ink);
-        }
-
-        std::optional<UiRect> textInputArea() const override
-        {
-            return UiRect{ frame_.x + 40, frame_.y + 84, frame_.w - 80, 24 };
-        }
-
-    private:
-        void arrangeControls()
-        {
-            frame_ = modalFrame();
-            const auto footer = actionFooter(frame_);
-            const int size = 18;
-            for (const auto& button : {cancel_, confirm_})
-            {
-                button->setFontSize(size).setFlatStyle(footer.leading.w, footer.leading.h);
-            }
-            cancel_->setPosition(footer.leading.x, footer.leading.y);
-            confirm_->setPosition(footer.trailing.x, footer.trailing.y);
-        }
-        Button* confirm_{};
-        Button* cancel_{};
-        UiRect frame_{ };
-    };
-
-    SearchBox box;
+    InputBox box("搜尋名稱或拼音", 24, "搜尋");
     box.setText(query);
     if (co_await ui.run(box) == 0)
     {

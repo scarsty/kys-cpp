@@ -13,7 +13,7 @@ template <class View>
 constexpr bool hasScreenResult = requires { typename View::Decision; };
 
 static_assert(!hasScreenResult<TextBox> && !hasScreenResult<Button>);
-static_assert(!hasScreenResult<TextInput> && !hasScreenResult<MenuList>);
+static_assert(!hasScreenResult<TextInput>);
 static_assert(hasScreenResult<DismissibleTextBox> && hasScreenResult<InputBox> && hasScreenResult<MenuText>);
 
 static_assert(std::same_as<decltype(std::declval<Button&>()
@@ -26,7 +26,6 @@ static_assert(std::same_as<decltype(std::declval<Button&>()
     Button&>);
 static_assert(std::same_as<decltype(std::declval<InputBox&>()
                                    .setPosition(20, 20)
-                                   .setTitle("搜尋")
                                    .setText("內容")
                                    .setTextColor(Color{ 255, 255, 255, 255 })),
     InputBox&>);
