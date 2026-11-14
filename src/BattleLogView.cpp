@@ -98,10 +98,6 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
 
 void BattleLogView::update(BattleLogViewModel model)
 {
-    if (model_.paused != model.paused || model_.finished != model.finished || model_.live != model.live)
-    {
-        ++revision_;
-    }
     std::optional<std::uint64_t> anchor;
     const auto offset = body_->offset();
     if (!followingLatest() && !visible_.empty())
@@ -193,7 +189,6 @@ void BattleLogView::openFilter(int filter)
     popupList_->select(popupSelection);
     popupShield_->setVisible(true);
     popupList_->focus();
-    ++revision_;
 }
 
 void BattleLogView::closeFilter()
@@ -201,7 +196,6 @@ void BattleLogView::closeFilter()
     popup_ = -1;
     popupShield_->setVisible(false);
     actions_->focus();
-    ++revision_;
 }
 
 void BattleLogView::selectFilter(int option)

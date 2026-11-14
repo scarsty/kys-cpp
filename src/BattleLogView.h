@@ -44,11 +44,6 @@ private:
     void draw() override;
     bool onNavigate(UiNavigation navigation) override;
 
-    std::uint64_t controlLayoutRevision() const override
-    {
-        return revision_;
-    }
-
     BattleLogViewModel model_;
     BattleLogFilter filter_;
     UiScrollArea* body_{};
@@ -58,7 +53,6 @@ private:
     UiFocusGroup* actions_{};
     int popup_ = -1;
     std::vector<std::pair<int, std::string>> options_;
-    std::uint64_t revision_{ };
 
     void rebuildEntries();
     UiTask<void> activateControl(int control);

@@ -64,14 +64,55 @@ void UiActionScope::hover(UiHoverAction action)
         return;
     }
     hovered_ = std::move(action);
+    hoverGeneration_ = ui::nextInteractionId();
     hoverChanged_.offer(true);
 }
 
-UiTask<void> UiActionScope::waitForHoverChange(std::uint64_t target)
+void UiActionScope::invalidateHover(const Widget& subtree)
 {
-    while (hovered_.id == target)
+    if (!hovered_.id)
+    {
+        return;
+    }
+    const auto contains = [&](this auto&& visit, const Widget& widget) -> bool
+    {
+        if (widget.hover_action_.id == hovered_.id)
+        {
+            return true;
+        }
+        for (const auto& child : widget.childs_)
+        {
+            if (visit(*child))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (contains(subtree))
+    {
+        hover({ });
+    }
+}
+
+UiTask<void> UiActionScope::waitForHoverChange(std::uint64_t generation)
+{
+    while (hoverGeneration_ == generation)
     {
         co_await hoverChanged_.wait();
+    }
+}
+
+UiTask<void> UiActionScope::invokeHover(UiHoverAction action, std::uint64_t generation)
+{
+    if (action.delay > std::chrono::steady_clock::duration::zero())
+    {
+        co_await flow_.delay(action.delay);
+    }
+    // 即使計時器已排入完成佇列，失效的預覽也不能開始。
+    if (hoverGeneration_ == generation)
+    {
+        co_await action.invoke(flow_);
     }
 }
 
@@ -80,16 +121,15 @@ UiTask<void> UiActionScope::runHover()
     for (;;)
     {
         co_await ui::cancellation_point();
-        const auto target = hovered_.id;
+        const auto generation = hoverGeneration_;
         if (!hovered_.invoke)
         {
-            co_await waitForHoverChange(target);
+            co_await waitForHoverChange(generation);
             continue;
         }
-        auto invoke = hovered_.invoke;
         // 換目標先取消並等待舊預覽清理，再讀取最新目標。
-        co_await boost::cobalt::left_race(invoke(flow_), waitForHoverChange(target));
+        co_await boost::cobalt::left_race(invokeHover(hovered_, generation), waitForHoverChange(generation));
         // 預覽自然結束時，同一個目標不重複執行。
-        co_await waitForHoverChange(target);
+        co_await waitForHoverChange(generation);
     }
 }

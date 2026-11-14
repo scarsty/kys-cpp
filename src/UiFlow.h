@@ -129,6 +129,7 @@ public:
     UiTask<void> runHover();
     bool accept(const UiAction& action);
     void hover(UiHoverAction action);
+    void invalidateHover(const Widget& subtree);
 
     bool busy() const
     {
@@ -140,8 +141,10 @@ private:
     Widget& view_;
     UiInput<UiAction> input_;
     UiHoverAction hovered_;
+    std::uint64_t hoverGeneration_{ };
     UiInput<bool> hoverChanged_;
-    UiTask<void> waitForHoverChange(std::uint64_t target);
+    UiTask<void> waitForHoverChange(std::uint64_t generation);
+    UiTask<void> invokeHover(UiHoverAction action, std::uint64_t generation);
 };
 
 template <class View>

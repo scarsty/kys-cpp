@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UiTask.h"
+#include <chrono>
 #include <concepts>
 #include <cstdint>
 #include <functional>
@@ -54,9 +55,21 @@ private:
     std::function<UiTask<void>(const UiFlow&)> invoke_;
 };
 
+namespace ui
+{
+// 僅由 UI 執行緒配置；零代表未註冊，識別值不重用。
+std::uint64_t nextInteractionId();
+}    //namespace ui
+
+struct UiHoverOptions
+{
+    std::chrono::steady_clock::duration delay{ };
+};
+
 // 識別預覽註冊；工作只複製動作，不延長控制項生命週期。
 struct UiHoverAction
 {
     std::uint64_t id{};
     UiAction invoke;
+    std::chrono::steady_clock::duration delay{ };
 };

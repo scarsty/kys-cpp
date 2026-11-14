@@ -164,8 +164,6 @@ private:
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
-    uint64_t controlLayoutRevision() const override { return revision_; }
-
   UIRenderer::Drawing drawing_;
   void compose();
 
@@ -208,7 +206,6 @@ private:
     bool exitable_ = true;
     bool expanded_{ };
     bool searchEnabled_{ };
-    uint64_t revision_{ };
 
     int pageSize() const { return chessSelectionPageSize(layout_); }
 

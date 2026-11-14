@@ -42,7 +42,6 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
     onOpen([this]
         {
             clicks_.reset();
-            ++revision_;
         });
     onClick(*this, [this](UiFlow ui)
         {
@@ -94,7 +93,7 @@ void ChessSelectionScreen::filter()
     }
     page_ = 0;
     if (!visible_.empty()) select(visible_.front());
-    ++revision_;
+    invalidateInteractions();
 }
 
 void ChessSelectionScreen::select(int index)
@@ -104,7 +103,7 @@ void ChessSelectionScreen::select(int index)
     inspection_.reset();
     resetDetails();
     characterInspector_ = {.expanded = expanded_};
-    ++revision_;
+    invalidateInteractions();
 }
 
 void ChessSelectionScreen::changePage(int step)
@@ -113,7 +112,7 @@ void ChessSelectionScreen::changePage(int step)
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(page_ + step, 0, pages - 1);
     focusChild(-1);
-    ++revision_;
+    invalidateInteractions();
 }
 
 void ChessSelectionScreen::expand(bool value)
@@ -122,7 +121,7 @@ void ChessSelectionScreen::expand(bool value)
     resetDetails();
     characterInspector_ = {.expanded = value};
     focusChild(-1);
-    ++revision_;
+    invalidateInteractions();
 }
 
 ChessSelectionScreen::Control& ChessSelectionScreen::control(UiRect frame, UiAction activate, bool enabled)
@@ -132,7 +131,7 @@ ChessSelectionScreen::Control& ChessSelectionScreen::control(UiRect frame, UiAct
 
 ChessSelectionScreen::Control& ChessSelectionScreen::control(Widget& owner, int& count, UiRect frame, UiAction activate, bool enabled)
 {
-    // 同一個版面槽位保留 widget，讓擷取跨越繪製；內容更換由 revision_ 使舊手勢失效。
+    // 同一個版面槽位保留 widget；切換內容時由畫面結束舊互動，繪製本身不重設按壓。
     auto* target = count < owner.getChildCount() ? static_cast<Control*>(owner.getChild(count)) : owner.addChild<Control>(*this);
     ++count;
     target->setFrame(frame).setVisible(true).setEnabled(enabled);
@@ -222,7 +221,7 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
                 {
                     expanded_ = characterInspector_.expanded;
                 }
-                ++revision_;
+                invalidateInteractions();
             },
             { .icon = itemControl.icon, .selected = itemControl.selected, .action = itemControl.action });
         static_cast<Control*>(getChild(controlCount_ - 1))->tooltip = itemControl.tooltip;
@@ -815,7 +814,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                         inspection_ = inspect();
                         characterInspector_ = { };
                         inspectedRow_ = index;
-                        ++revision_;
+                        invalidateInteractions();
                     }).interaction();
                 state.selected = inspectedRow_ == content.index;
                 controlSurface(area, state);
@@ -923,14 +922,14 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
             if (characterInspector_.expanded)
             {
                 characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-                ++revision_;
+                invalidateInteractions();
             }
             return PointerResult::Handled;
         }
         if (items_[selected_].character && expanded_ && event.uiPosition.x >= 904)
         {
             characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-            ++revision_;
+            invalidateInteractions();
             return PointerResult::Handled;
         }
         if (event.uiPosition.x >= 904 || layout_ == ChessSelectionLayout::Tabbed
@@ -956,7 +955,7 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     if (paging && ((items_[selected_].character && expanded_) || (inspection_ && characterInspector_.expanded)))
     {
         characterInspector_.page += navigation.step();
-        ++revision_;
+        invalidateInteractions();
         return true;
     }
     if (details_->getVisible() && (paging || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last))
@@ -986,7 +985,6 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
             select(visible_[next]);
             page_ = next / pageSize();
             focusChild(-1);
-            ++revision_;
         }
         return true;
     }
@@ -1015,7 +1013,7 @@ void ChessSelectionScreen::closeInspection()
     inspectedRow_ = -1;
     inspection_.reset();
     characterInspector_ = { };
-    ++revision_;
+    invalidateInteractions();
 }
 
 UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
@@ -1025,7 +1023,7 @@ UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
         if (characterInspector_.expanded)
         {
             characterInspector_ = { };
-            ++revision_;
+            invalidateInteractions();
         }
         else
         {

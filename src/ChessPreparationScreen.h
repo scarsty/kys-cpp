@@ -61,8 +61,6 @@ private:
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onPointerInputReset() override;
 
-    uint64_t controlLayoutRevision() const override { return layoutRevision_; }
-
     UiTask<void> dismiss();
     using View = ChessPreparationView;
     using Icon = ChessUiStyle::Icon;
@@ -178,7 +176,6 @@ private:
     int equipmentType_{ };
     int neigongId_ = -1;
     std::string information_;
-    uint64_t layoutRevision_{ };
 
     void rebuild(std::string focus = { });
     void header();
@@ -221,8 +218,8 @@ private:
     std::map<int, UiRect> cardFrames() const;
     void animateCardsFrom(const std::map<int, UiRect>& previous);
     void prose(const std::vector<PanelTextSourceRow>& rows, UiRect frame);
-    UiTask<void> previewControl(UiFlow ui, std::string key, std::uint64_t revision);
-    UiTask<void> clearPreview(UiFlow ui);
+    void previewControl(const std::string& key);
+    void clearPreview();
     void showTooltip(const Control& control);
 
     struct Tooltip

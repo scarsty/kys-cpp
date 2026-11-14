@@ -221,10 +221,11 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
     onHover(*equipmentPopover_, []
         {
         });
-    onHover(*this, [this](UiFlow ui)
+    onHover(*this, [this]
         {
-            return clearPreview(std::move(ui));
-        });
+            clearPreview();
+        },
+        { .delay = std::chrono::milliseconds(240) });
     onBack([this]
         {
             return dismiss();
@@ -343,7 +344,6 @@ void ChessPreparationScreen::rebuild(std::string focus)
     {
         focus = focusKey();
     }
-    ++layoutRevision_;
     controls_->clearChilds();
     guide_->clearChilds();
     guide_->setVisible(guideStep_ >= 0);
@@ -1811,10 +1811,24 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
 
 void ChessPreparationScreen::Control::bindPreview()
 {
-    screen.onHover(*this, [screen = &screen, key = key, revision = screen.layoutRevision_](UiFlow ui)
+    auto delay = std::chrono::milliseconds(325);
+    if (screen.touchInput_ && !screen.hasKeyboardFocus())
+    {
+        delay = std::chrono::milliseconds(350);
+    }
+    else if (equipmentId >= 0)
+    {
+        delay = std::chrono::milliseconds(175);
+    }
+    if (screen.replacementIncomingId_ >= 0 && screen.replacementTargetId_ < 0 && key.starts_with("piece:"))
+    {
+        delay = std::chrono::milliseconds::zero();
+    }
+    screen.onHover(*this, [screen = &screen, key = key]
         {
-            return screen->previewControl(std::move(ui), key, revision);
-        });
+            screen->previewControl(key);
+        },
+        { .delay = delay });
 }
 
 ChessPreparationScreen::Control* ChessPreparationScreen::findControl(const std::string& key) const
@@ -1952,17 +1966,12 @@ void ChessPreparationScreen::dismissEquipmentPopover()
     controls_->focus();
 }
 
-UiTask<void> ChessPreparationScreen::clearPreview(UiFlow ui)
+void ChessPreparationScreen::clearPreview()
 {
     tooltip_.reset();
     if (popoverShield_->getVisible())
     {
-        co_return;
-    }
-    co_await ui.delay(std::chrono::milliseconds(240));
-    if (popoverShield_->getVisible())
-    {
-        co_return;
+        return;
     }
     equipmentPopover_->hide();
     dismissedPopoverId_ = -1;
@@ -2011,13 +2020,13 @@ void ChessPreparationScreen::showTooltip(const Control& control)
     tooltip_ = Tooltip{ frame, std::move(layout) };
 }
 
-UiTask<void> ChessPreparationScreen::previewControl(UiFlow ui, std::string key, std::uint64_t revision)
+void ChessPreparationScreen::previewControl(const std::string& key)
 {
     const bool touch = touchInput_ && !hasKeyboardFocus();
-    if (revision != layoutRevision_ || guideStep_ >= 0 || popoverShield_->getVisible()
+    if (guideStep_ >= 0 || popoverShield_->getVisible()
         || (touch && (!press_.canPreview() || press_.previewTarget() != key)))
     {
-        co_return;
+        return;
     }
     tooltip_.reset();
     if (replacementIncomingId_ >= 0 && replacementTargetId_ < 0 && key.starts_with("piece:"))
@@ -2028,44 +2037,33 @@ UiTask<void> ChessPreparationScreen::previewControl(UiFlow ui, std::string key, 
             replacementPreviewId_ = id;
             rebuild();
         }
-        co_return;
+        return;
     }
-    int equipmentId{ };
+    const auto* control = findControl(key);
+    assert(control);
+    const int equipmentId = control->equipmentId;
+    if (equipmentId != dismissedPopoverId_)
     {
-        const auto* control = findControl(key);
-        assert(control);
-        equipmentId = control->equipmentId;
-        if (equipmentId != dismissedPopoverId_)
-        {
-            dismissedPopoverId_ = -1;
-        }
-        if (equipmentId < 0 || equipmentPopover_->equipmentId != equipmentId)
-        {
-            equipmentPopover_->hide();
-        }
-        if ((equipmentId >= 0 && equipmentId == dismissedPopoverId_)
-            || (equipmentId < 0 && control->tooltip.empty() && control->tooltipRows.empty()))
-        {
-            co_return;
-        }
+        dismissedPopoverId_ = -1;
+    }
+    if (equipmentId < 0 || equipmentPopover_->equipmentId != equipmentId)
+    {
+        equipmentPopover_->hide();
+    }
+    if ((equipmentId >= 0 && equipmentId == dismissedPopoverId_)
+        || (equipmentId < 0 && control->tooltip.empty() && control->tooltipRows.empty()))
+    {
+        return;
     }
     if (equipmentId >= 0 && equipmentPopover_->getVisible() && equipmentPopover_->equipmentId == equipmentId)
     {
-        co_return;
+        return;
     }
     equipmentPopover_->hide();
-    co_await ui.delay(std::chrono::milliseconds(touch ? 350 : equipmentId >= 0 ? 175 :
-                                                                                 325));
-    // 重建可能發生在取消送達之前；暫停期間只保留控制項的值識別。
-    if (revision != layoutRevision_ || popoverShield_->getVisible()
-        || (touch && (!press_.canPreview() || press_.previewTarget() != key)))
-    {
-        co_return;
-    }
     if (equipmentId >= 0)
         equipmentPopover_->show(equipmentId);
     else
-        showTooltip(*findControl(key));
+        showTooltip(*control);
 }
 
 void ChessPreparationScreen::drawTopmostOverlay()

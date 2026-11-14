@@ -170,3 +170,83 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
     };
     runUi(session, application(), waitForShutdown(ui));
 }
+
+TEST_CASE("Restarting the same hover registration invalidates its previous activation", "[ui][coroutine][actions]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    Widget root;
+    UiInput<bool> invoked;
+    int calls{ };
+    UiHoverAction action{
+        ui::nextInteractionId(), [&]
+        {
+            ++calls;
+            CHECK(invoked.offer(true));
+        },
+        1h
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        UiActionScope scope(ui, root);
+        scope.hover(action);
+        const auto restart = [&]() -> UiTask<void>
+        {
+            co_await ui.nextFrame();
+            // 在取消送達前，離開並重新進入同一筆註冊。
+            scope.hover({ });
+            action.delay = 0ms;
+            scope.hover(action);
+            co_await invoked.wait();
+        };
+        co_await boost::cobalt::left_race(restart(), scope.runHover());
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(calls == 1);
+}
+
+TEST_CASE("Framework hover delay discards removed and rebound registrations", "[ui][coroutine][actions]")
+{
+    TestPointer pointer;
+    pointer.move(20, 20);
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    TestView root(memory, "hover replacement");
+    auto* group = root.addChild<Widget>();
+    auto* target = group->addChild<UiRegion>(UiRect{ 0, 0, 50, 50 });
+    int staleCalls{ }, calls{ };
+    bool remove{ };
+    SECTION("remove the target's ancestor") { remove = true; }
+    SECTION("rebind the same widget") { }
+    root.onHover(*target, [&]
+        {
+            ++staleCalls;
+        },
+        { .delay = 1h });
+    memory.onPresent = [&]
+    {
+        if (memory.frames != 2)
+        {
+            return;
+        }
+        if (remove)
+        {
+            root.removeChild(*group);
+            target = root.addChild<UiRegion>(UiRect{ 0, 0, 50, 50 });
+        }
+        root.onHover(*target, [&]
+            {
+                ++calls;
+                return root.complete(3);
+            });
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(root) == 3);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(staleCalls == 0);
+    CHECK(calls == 1);
+}

@@ -2424,11 +2424,7 @@ void BattleSceneHades::setBattlePaused(bool paused)
     {
         return;
     }
-    if (battle_paused_ != paused)
-    {
-        battle_paused_ = paused;
-        ++battle_control_layout_revision_;
-    }
+    battle_paused_ = paused;
     updateFrameApplierContext();
 }
 

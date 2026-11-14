@@ -114,10 +114,12 @@ private:
 
     void layout() override
     {
-        if (laidOutRevision_ == revision_)
+        if (!layoutDirty_)
+        {
             return;
+        }
         const auto focusFrame = focusedChild() ? std::optional{ focusedChild()->bounds() } : std::nullopt;
-        laidOutRevision_ = revision_;
+        layoutDirty_ = false;
         clearChilds();
         proceed_ = nullptr;
         if (!ready_)
@@ -145,7 +147,7 @@ private:
                     {
                         synergyPage_[side] = (synergyPage_[side] + 1)
                             % ((count + Layout::synergiesPerPage - 1) / Layout::synergiesPerPage);
-                        ++revision_;
+                        layoutDirty_ = true;
                     });
             }
         }
@@ -154,7 +156,7 @@ private:
             addControl({ 28, 611, 150, 30 }, [this]
                 {
                     pinned_.reset();
-                    ++revision_;
+                    layoutDirty_ = true;
                 });
         }
         if (detailLines_.size() > 3)
@@ -183,11 +185,6 @@ private:
         if (!focusedChild())
             proceed_->focus();
     }
-    std::uint64_t controlLayoutRevision() const override
-    {
-        return revision_;
-    }
-
     bool onNavigate(UiNavigation navigation) override
     {
         if (!ready_)
@@ -215,8 +212,7 @@ private:
     std::array<int, 2> synergyPage_{};
     ScenePreloader::LoadQueue loads_;
     bool ready_{ };
-    std::uint64_t revision_{ };
-    std::optional<std::uint64_t> laidOutRevision_;
+    bool layoutDirty_ = true;
     UiRegion* proceed_{ };
     std::optional<Target> selected_;
     std::optional<Target> pinned_;
@@ -392,7 +388,7 @@ private:
     {
         if (selected_ == target) return;
         selected_ = target;
-        ++revision_;
+        layoutDirty_ = true;
         detailPage_ = 0;
         detailLines_.clear();
         if (!target) return;
@@ -502,7 +498,7 @@ UiTask<void> BattleOverview::load(UiFlow ui)
         co_await ui.nextFrame();
     }
     ready_ = true;
-    ++revision_;
+    layoutDirty_ = true;
 }
 
 UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)

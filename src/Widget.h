@@ -40,7 +40,7 @@ public:
     // 在建構控制項時註冊；分派輸入時注入所屬畫面的 UiFlow。
     // 動作可擷取畫面或值；可移除的控制項不得被動作跨暫停點借用。
     void onClick(Widget& target, UiAction action);
-    void onHover(Widget& target, UiAction action);
+    void onHover(Widget& target, UiAction action, UiHoverOptions options = { });
     void onDismiss(UiAction action);
     void onContextMenu(UiAction action);
     // 明確將返回鍵與右鍵／選單鍵綁定為相同動作。
@@ -269,11 +269,6 @@ protected:
         return TouchPolicy::PrimaryPointer;
     }
 
-    virtual uint64_t controlLayoutRevision() const
-    {
-        return 0;
-    }
-
     bool isPressOK(EngineEvent& e);
 
     bool isPressCancel(EngineEvent& e);
@@ -292,6 +287,8 @@ protected:
     int h_ = 0;
 
     static void invalidatePointerOwnership();
+    // 重用控制項但更換其內容時，立即結束舊的按壓與預覽。
+    void invalidateInteractions();
 
 private:
     std::vector<std::unique_ptr<Widget>> childs_;

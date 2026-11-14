@@ -73,7 +73,6 @@ private:
     void onPointerInputReset() override;
     TouchPolicy touchPolicy() const override;
 
-    uint64_t controlLayoutRevision() const override { return battle_control_layout_revision_; }
 
     static constexpr int TILE_W = 36;
     static constexpr int TILE_H = 18;
@@ -170,7 +169,6 @@ private:
     float paper_camera_height_ = battleScenePaperCameraDefaults().height;
     BattleControlCapture battle_control_capture_;
     BattleScenePaperCameraTouch paper_camera_touch_;
-    uint64_t battle_control_layout_revision_{ };
 
     struct PieceHitTarget
     {

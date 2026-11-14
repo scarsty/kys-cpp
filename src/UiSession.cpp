@@ -179,12 +179,7 @@ void UiSession::renderFrame()
 {
     if (auto* input = interactiveView())
     {
-        const auto revision = input->controlLayoutRevision();
         input->repeatNavigation();
-        if (input->controlLayoutRevision() != revision)
-        {
-            Widget::cancelPointerCapture();
-        }
     }
     std::vector<UiPresentation*> drawing;
     for (const auto priority : { UiPriority::Content, UiPriority::System })
@@ -268,16 +263,11 @@ void UiSession::dispatchInput()
     auto* owner = inputOwner();
     const auto* current = inputPresentation();
     const bool interactive = interactiveView() != nullptr;
-    const auto revision = owner ? owner->controlLayoutRevision() : 0;
     {
         Widget::InputDispatch dispatch;
         driver_.dispatchInput(*this, owner, interactive, current ? current->inputCutoff_ : 0);
     }
     updateTextInput();
-    if (owner && owner->controlLayoutRevision() != revision)
-    {
-        Widget::cancelPointerCapture();
-    }
 }
 
 void UiSession::requestShutdown()

@@ -18,7 +18,7 @@ Widget::~Widget()
 {
     if (text_input_session_)
         text_input_session_->endTextInput();
-    cancelPointerCaptureForSubtree(this);
+    invalidateInteractions();
     clearChilds();
 }
 
@@ -53,7 +53,7 @@ void Widget::removeChild(Widget& element)
                                              return child.get();
                                          });
     assert(found != childs_.end());
-    cancelPointerCaptureForSubtree(&element);
+    element.invalidateInteractions();
     if (focused_child_ == &element)
     {
         focused_child_ = nullptr;
@@ -68,7 +68,7 @@ void Widget::clearChilds()
     focused_child_ = nullptr;
     for (const auto& child : childs_)
     {
-        cancelPointerCaptureForSubtree(child.get());
+        child->invalidateInteractions();
         child->parent_ = nullptr;
     }
     childs_.clear();
@@ -119,7 +119,7 @@ void Widget::setVisibleImpl(bool visible)
 {
     if (!visible && visible_)
     {
-        cancelPointerCaptureForSubtree(this);
+        invalidateInteractions();
     }
     visible_ = visible;
 }
@@ -131,6 +131,20 @@ void Widget::invalidatePointerOwnership()
     if (auto* owner = input_root_)
     {
         owner->onPointerInputReset();
+    }
+}
+
+void Widget::invalidateInteractions()
+{
+    cancelPointerCaptureForSubtree(this);
+    auto* root = this;
+    while (root->parent_)
+    {
+        root = root->parent_;
+    }
+    if (auto* scope = root->action_scope_)
+    {
+        scope->invalidateHover(*this);
     }
 }
 
@@ -176,7 +190,7 @@ void Widget::cancelPointerCaptureForSubtree(const Widget* subtree)
 void Widget::setEnabledImpl(bool enabled)
 {
     if (!enabled && enabled_)
-        cancelPointerCaptureForSubtree(this);
+        invalidateInteractions();
     enabled_ = enabled;
 }
 
@@ -621,10 +635,10 @@ void Widget::onClick(Widget& target, UiAction action)
     target.click_action_ = std::move(action);
 }
 
-void Widget::onHover(Widget& target, UiAction action)
+void Widget::onHover(Widget& target, UiAction action, UiHoverOptions options)
 {
-    static std::uint64_t nextId{};
-    target.hover_action_ = {++nextId, std::move(action)};
+    target.invalidateInteractions();
+    target.hover_action_ = { ui::nextInteractionId(), std::move(action), options.delay };
 }
 
 void Widget::onDismiss(UiAction action)

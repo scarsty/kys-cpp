@@ -124,8 +124,9 @@
   <ItemGroup>
     <ClCompile Include="UiLoop.cpp" />
     <ClCompile Include="UiFlow.cpp" />
+    <ClCompile Include="UiActions.cpp" />
     <ClCompile Include="UiSession.cpp" />
-    <ClCompile Include="WidgetTree.cpp" />
+    <ClCompile Include="Widget.cpp" />
     <ClCompile Include="UiSdlDriver.cpp" />
     <ClCompile Include="UiLua.cpp" />
     <ClCompile Include="AtlasManager.cpp" />
