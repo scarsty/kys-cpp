@@ -41,9 +41,6 @@ struct MemoryUi
                 }
                 onPresent();
             },
-            .toggleFullscreen = []
-            {
-            },
             .drawScrim = []
             {
             },
@@ -51,7 +48,7 @@ struct MemoryUi
             {
                 ++dismissals;
             },
-            .dispatchInput = [this](Widget* view, bool interactive, std::uint64_t)
+            .dispatchInput = [this](UiSession&, Widget* view, bool interactive, std::uint64_t)
             {
                 if (interactive)
                 {

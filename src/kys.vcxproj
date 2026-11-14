@@ -126,7 +126,7 @@
     <ClCompile Include="UiFlow.cpp" />
     <ClCompile Include="UiSession.cpp" />
     <ClCompile Include="WidgetTree.cpp" />
-    <ClCompile Include="UiSessionSdl.cpp" />
+    <ClCompile Include="UiSdlDriver.cpp" />
     <ClCompile Include="UiLua.cpp" />
     <ClCompile Include="AtlasManager.cpp" />
     <ClCompile Include="..\mlcc\ZipFile.cpp" />
@@ -322,6 +322,7 @@
     <ClInclude Include="Widget.h" />
     <ClInclude Include="UiLoop.h" />
     <ClInclude Include="UiSession.h" />
+    <ClInclude Include="UiSdlDriver.h" />
     <ClInclude Include="UiTypes.h" />
     <ClInclude Include="UiGeometry.h" />
     <ClInclude Include="TextInputState.h" />

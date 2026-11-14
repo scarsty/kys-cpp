@@ -31,6 +31,7 @@ enum class UiFocusDirection
 class Widget
 {
     friend class UiSession;
+    friend class UiSdlDriver;
     friend class UiPresentation;
     friend class UiActionScope;
     friend class UiFlow;

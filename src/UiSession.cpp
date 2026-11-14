@@ -1,4 +1,5 @@
 #include "UiSession.h"
+#include "PointerInput.h"
 #include "UiFlow.h"
 #include "Widget.h"
 #include <algorithm>
@@ -270,7 +271,7 @@ void UiSession::dispatchInput()
     const auto revision = owner ? owner->controlLayoutRevision() : 0;
     {
         Widget::InputDispatch dispatch;
-        driver_.dispatchInput(owner, interactive, current ? current->inputCutoff_ : 0);
+        driver_.dispatchInput(*this, owner, interactive, current ? current->inputCutoff_ : 0);
     }
     updateTextInput();
     if (owner && owner->controlLayoutRevision() != revision)
@@ -310,7 +311,12 @@ void UiSession::endTextInput()
     driver_.textInput(std::nullopt);
 }
 
-void UiSession::toggleFullscreen()
+void UiSession::requestClose()
 {
-    driver_.toggleFullscreen();
+    closeRequests_.offer({ gameNavigation_ });
+}
+
+UiTask<UiSession::CloseRequest> UiSession::waitForCloseRequest()
+{
+    co_return co_await closeRequests_.wait();
 }

@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "UiSession.h"
+#include "UiSdlDriver.h"
 #include <string>
 
 class Application
@@ -7,14 +7,18 @@ class Application
 public:
     void start();
 
-    bool iterate() { return session_.iterate(); }
+    bool iterate();
 
-    void enqueueEvent(const SDL_Event& event) { session_.enqueueEvent(event); }
+    void enqueueEvent(const SDL_Event& event);
 
     void config();
 
     std::string renderer_, title_;
 
 private:
-    UiSession session_;
+    UiSdlDriver driver_;
+    UiSession session_{ driver_.driver() };
+
+    UiTask<void> serveSystemRequests();
+    UiTask<int> showSystemExit(UiFlow& ui, bool inGame);
 };

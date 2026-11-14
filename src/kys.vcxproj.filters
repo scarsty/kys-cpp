@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <ClCompile Include="UiSdlDriver.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
     <ClCompile Include="ChessSelectionScreen.cpp">
       <Filter>ui</Filter>
     </ClCompile>
@@ -264,6 +267,9 @@
     </ClInclude>
     <ClInclude Include="Application.h">
       <Filter>application</Filter>
+    </ClInclude>
+    <ClInclude Include="UiSdlDriver.h">
+      <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="InputBox.h">
       <Filter>ui</Filter>

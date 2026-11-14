@@ -131,7 +131,7 @@ TEST_CASE("Completed actions accept the next event without a frame or screen res
     {
         return pending != 0;
     };
-    driver.dispatchInput = [&](Widget*, bool interactive, std::uint64_t)
+    driver.dispatchInput = [&](UiSession&, Widget*, bool interactive, std::uint64_t)
     {
         if (!interactive || !pending)
         {

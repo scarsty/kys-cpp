@@ -140,7 +140,7 @@ TEST_CASE("SDL input batches let posted actions run between events", "[ui][corou
     {
         return pending != 0;
     };
-    driver.dispatchInput = [&](Widget*, bool, std::uint64_t)
+    driver.dispatchInput = [&](UiSession&, Widget*, bool, std::uint64_t)
     {
         if (pending == 2)
         {
