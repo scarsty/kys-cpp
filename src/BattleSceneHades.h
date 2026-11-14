@@ -89,7 +89,7 @@ protected:
     int render_center_x_{ }, render_center_y_{ };
     int view_width_region_{ }, view_sum_region_{ };
     int man_x_{ }, man_y_{ };
-    Point cellAtPoint(SDL_FPoint point) const;
+    Point cellAtPoint(UiPoint point) const;
     void renderExtraRoleInfo(
         const KysChess::Battle::BattleRuntimeUnit& unit,
         double x,
@@ -104,8 +104,8 @@ protected:
     void drawBattleControls();
     void drawPieceInspector();
     BattleControlLayout battleControlLayout() const;
-    int pieceAtPoint(SDL_FPoint point) const;
-    void selectPieceAtPoint(SDL_FPoint point);
+    int pieceAtPoint(UiPoint point) const;
+    void selectPieceAtPoint(UiPoint point);
     void dismissPieceInspector();
     bool canToggleBattlePause() const;
     void toggleBattlePause();
@@ -179,7 +179,7 @@ protected:
     struct PieceHitTarget
     {
         int unitId{ };
-        SDL_FRect frame{ };
+        UiFloatRect frame{ };
     };
 
     std::vector<PieceHitTarget> piece_hit_targets_;
@@ -187,6 +187,6 @@ protected:
     bool inspector_pinned_{ };
     BattleInspectorLayout inspector_layout_{ };
     std::optional<PointerIdentity> piece_pointer_;
-    SDL_FPoint piece_press_position_{ };
+    UiPoint piece_press_position_{ };
     int pressed_unit_id_ = -1;
 };

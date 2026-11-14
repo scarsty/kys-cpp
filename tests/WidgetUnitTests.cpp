@@ -165,9 +165,9 @@ TEST_CASE("Keyboard activation and text entry follow focus independently of visu
             return false;
         }
 
-        std::optional<SDL_Rect> textInputArea() const override
+        std::optional<UiRect> textInputArea() const override
         {
-            return SDL_Rect{ 0, 0, 100, 20 };
+            return UiRect{ 0, 0, 100, 20 };
         }
     };
 

@@ -22,7 +22,7 @@ public:
             });
     }
 
-    void layout(SDL_Rect viewport, SDL_FPoint content)
+    void layout(UiRect viewport, UiSize content)
     {
         scroll_.layout(viewport, content);
         setPosition(viewport.x, viewport.y).setSize(viewport.w + 20, viewport.h + 20);
@@ -42,17 +42,17 @@ public:
         drawUiScrollbars(scroll_);
     }
 
-    SDL_FPoint offset() const
+    UiPoint offset() const
     {
         return scroll_.offset();
     }
 
-    SDL_FPoint maximum() const
+    UiPoint maximum() const
     {
         return scroll_.maximum();
     }
 
-    void scrollBy(SDL_FPoint delta)
+    void scrollBy(UiPoint delta)
     {
         scroll_.scrollBy(delta);
     }
@@ -73,7 +73,7 @@ public:
 
     bool onNavigate(UiNavigation navigation) override
     {
-        SDL_FPoint delta{ };
+        UiPoint delta{ };
         switch (navigation.action)
         {
         case UiNavigation::Up:
@@ -185,11 +185,11 @@ public:
 private:
     UiScrollState scroll_;
     Keys keys_;
-    SDL_FPoint start_{ };
+    UiPoint start_{ };
     bool dragged_{ };
     bool following_{ };
 
-    void userScroll(SDL_FPoint delta)
+    void userScroll(UiPoint delta)
     {
         following_ = false;
         scroll_.scrollBy(delta);

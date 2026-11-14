@@ -9,7 +9,7 @@ using namespace KysChess;
 
 TEST_CASE("Rectangle sections leave the body between header and reserved actions", "[ui][layout]")
 {
-    auto values = [](SDL_Rect frame)
+    auto values = [](UiRect frame)
     {
         return std::array{ frame.x, frame.y, frame.w, frame.h };
     };
@@ -35,7 +35,7 @@ TEST_CASE("Rectangle sections leave the body between header and reserved actions
 
 TEST_CASE("Equal grid cells preserve gaps and leave integer rounding at the trailing edges", "[ui][layout]")
 {
-    const SDL_Rect frame{ 10, 20, 102, 62 };
+    const UiRect frame{ 10, 20, 102, 62 };
     const auto first = UiGeometry::gridCell(frame, 0, 3, 2, { 4, 3 });
     const auto next = UiGeometry::gridCell(frame, 1, 3, 2, { 4, 3 });
     const auto last = UiGeometry::gridCell(frame, 5, 3, 2, { 4, 3 });
@@ -47,6 +47,48 @@ TEST_CASE("Equal grid cells preserve gaps and leave integer rounding at the trai
     CHECK(last.h == first.h);
     CHECK(last.x + last.w <= frame.x + frame.w);
     CHECK(last.y + last.h <= frame.y + frame.h);
+}
+
+TEST_CASE("UI rectangles use half-open hit bounds and clip without SDL", "[ui][layout]")
+{
+    const UiRect frame{ 10, 20, 30, 40 };
+    CHECK(frame.contains({ 10, 20 }));
+    CHECK(frame.contains({ 39.5f, 59.5f }));
+    CHECK_FALSE(frame.contains({ 40, 30 }));
+    CHECK_FALSE(frame.contains({ 20, 60 }));
+    const UiFloatRect thumb{ 10.5f, 20.5f, 30, 40 };
+    CHECK_FALSE(thumb.contains({ 10, 21 }));
+    CHECK(thumb.contains({ 10.5f, 20.5f }));
+    CHECK(UiGeometry::intersection(frame, { 20, 10, 30, 30 }) == UiRect{ 20, 20, 20, 20 });
+    CHECK_FALSE(UiGeometry::intersection(frame, { 40, 20, 20, 20 }));
+    CHECK_FALSE(UiGeometry::intersection(frame, { 20, 30, 0, 10 }));
+}
+
+TEST_CASE("Table columns share boundaries across headings and variable-height rows", "[ui][layout]")
+{
+    constexpr UiGeometry::TableColumns<4> columns{ { 0, 90, 160, 320 } };
+    const auto heading = columns.cell({ 12, 20, 320, 24 }, 1);
+    const auto row = columns.cell({ 12, 80, 320, 58 }, 1);
+    CHECK(heading == UiRect{ 102, 20, 70, 24 });
+    CHECK(row == UiRect{ 102, 80, 70, 58 });
+    CHECK(columns.cell({ 12, 80, 320, 58 }, 2).x == row.x + row.w);
+}
+
+TEST_CASE("Anchored panels prefer their side, flip when needed, and clamp to the canvas", "[ui][layout]")
+{
+    using namespace UiGeometry;
+    const UiRect canvas{ 12, 12, 1256, 696 };
+    const UiSize size{ 200, 100 };
+    CHECK(placeNear({ 300, 300, 60, 40 }, size, canvas) == UiRect{ 300, 192, 200, 100 });
+    CHECK(placeNear({ 300, 30, 60, 40 }, size, canvas) == UiRect{ 300, 78, 200, 100 });
+    CHECK(placeNear({ 300, 650, 60, 40 }, size, canvas, Side::Below) == UiRect{ 300, 542, 200, 100 });
+    CHECK(placeNear({ 1200, 300, 60, 40 }, size, canvas).x == 1068);
+    CHECK(placeNear({ 300, 300, 60, 40 }, size, canvas, Side::Above, Alignment::Center).x == 230);
+    CHECK(placeNear({ 300, 300, 60, 40 }, size, canvas, Side::Left, Alignment::Center) == UiRect{ 92, 270, 200, 100 });
+    CHECK(placeNear({ 20, 300, 60, 40 }, size, canvas, Side::Left).x == 88);
+    CHECK(placeNear({ 1200, 300, 60, 40 }, size, canvas, Side::Right).x == 992);
+    // 兩側都放不下時仍保留量測尺寸，只限制原點；呼叫端負責內容捲動。
+    CHECK(placeNear({ 20, 20, 20, 20 }, { 400, 200 }, { 12, 12, 300, 100 }) == UiRect{ 12, 12, 400, 200 });
 }
 
 TEST_CASE("ChessSelectionLayout_CatalogueUsesFixedCanvasCapacity", "[chess][ui]")

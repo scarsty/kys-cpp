@@ -115,7 +115,7 @@ struct ControlState
     bool quiet{};
 };
 
-inline void controlSurface(SDL_Rect frame, ControlState state)
+inline void controlSurface(UiRect frame, ControlState state)
 {
     Color fill = quietFill;
     if (state.disabled)
@@ -176,7 +176,7 @@ inline Color controlText(ControlState state)
     return ink;
 }
 
-inline void attentionOutline(SDL_Rect frame, Color color, int thickness = 3)
+inline void attentionOutline(UiRect frame, Color color, int thickness = 3)
 {
     for (int inset = 0; inset < thickness; ++inset)
     {
@@ -186,7 +186,7 @@ inline void attentionOutline(SDL_Rect frame, Color color, int thickness = 3)
     }
 }
 
-inline void bannedOutline(SDL_Rect frame)
+inline void bannedOutline(UiRect frame)
 {
     // 內縮常亮紅框，保留外緣的鍵盤焦點與底部選取標記。
     constexpr int inset = 5;
@@ -246,13 +246,13 @@ inline void label(const std::string& value, int size, int x, int y, Color color,
     }
 }
 
-inline void asset(const std::string& group, int id, SDL_Rect frame, bool bottomAligned = false,
+inline void asset(const std::string& group, int id, UiRect frame, bool bottomAligned = false,
     std::optional<Color> tintOverride = std::nullopt)
 {
     UIRenderer::getInstance()->drawAsset(group, id, frame, bottomAligned, tintOverride);
 }
 
-inline void controlLabel(SDL_Rect frame, const std::string& text, int size, Color color,
+inline void controlLabel(UiRect frame, const std::string& text, int size, Color color,
     std::optional<Icon> symbol = std::nullopt, Color iconColor = gold, int iconSize = 0)
 {
     if (iconSize == 0)
@@ -275,8 +275,8 @@ inline void controlLabel(SDL_Rect frame, const std::string& text, int size, Colo
     }
 }
 
-inline void controlButton(SDL_Rect frame, const std::string& caption, int fontSize, ControlState state,
-                          std::optional<Icon> symbol = std::nullopt, Color color = ink)
+inline void controlButton(UiRect frame, const std::string& caption, int fontSize, ControlState state,
+    std::optional<Icon> symbol = std::nullopt, Color color = ink)
 {
     if (!state.quiet || state.hovered || state.selected || state.focused || state.destructive)
     {
@@ -321,11 +321,11 @@ inline void page(const std::string& title, const std::string& hint = { }, int he
 
 struct ActionFooter
 {
-    SDL_Rect leading{ };
-    SDL_Rect trailing{ };
+    UiRect leading{ };
+    UiRect trailing{ };
 };
 
-inline ActionFooter actionFooter(SDL_Rect frame, int actionWidth = 0, int controlHeight = 0)
+inline ActionFooter actionFooter(UiRect frame, int actionWidth = 0, int controlHeight = 0)
 {
     const int padding = 16;
     const int height = controlHeight > 0 ? controlHeight : 52;
@@ -335,12 +335,12 @@ inline ActionFooter actionFooter(SDL_Rect frame, int actionWidth = 0, int contro
         { frame.x + frame.w - padding - width, y, width, height } };
 }
 
-inline SDL_Rect modalFrame()
+inline UiRect modalFrame()
 {
-    return SDL_Rect{ 328, 234, 624, 252 };
+    return UiRect{ 328, 234, 624, 252 };
 }
 
-inline void modalShell(SDL_Rect frame, const std::string& title)
+inline void modalShell(UiRect frame, const std::string& title)
 {
     panel(frame.x, frame.y, frame.w, frame.h, modalFill);
     label(title, Type::pageTitle, frame.x + 32, frame.y + 28, gold, frame.w - 64);

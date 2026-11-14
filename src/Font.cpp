@@ -14,14 +14,9 @@ Font::Font()
     ccs2t_.init({ GameUtil::PATH() + "cc/STPhrases.txt", GameUtil::PATH() + "cc/STCharacters.txt" });
 }
 
-Rect Font::getBoxSize(int textLen, int size, int x, int y)
+UiRect Font::getBoxSize(int textLen, int size, int x, int y)
 {
-    Rect r;
-    r.x = x - 10;
-    r.y = y - 3;
-    r.w = size * textLen / 2 + 20;
-    r.h = size + 6;
-    return r;
+    return { x - 10, y - 3, size * textLen / 2 + 20, size + 6 };
 }
 
 int Font::utf8CharLength(unsigned char c)

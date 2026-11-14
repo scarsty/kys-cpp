@@ -19,9 +19,9 @@ public:
 
 private:
     UiTask<void> selectAction(UiFlow ui, int action);
-    SDL_Rect actionRect(int action) const;
-    void drawTeam(int side, SDL_Rect frame);
-    void drawTeamSummary(int side, SDL_Rect frame);
+    UiRect actionRect(int action) const;
+    void drawTeam(int side, UiRect frame);
+    void drawTeamSummary(int side, UiRect frame);
 
     BattlePostBattleSummary summary_;
     const BattleReport* report_{ };

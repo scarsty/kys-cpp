@@ -5,7 +5,8 @@
 namespace
 {
 constexpr float PanThreshold = 10.0f;
-SDL_FPoint subtract(SDL_FPoint lhs, SDL_FPoint rhs) { return {lhs.x - rhs.x, lhs.y - rhs.y}; }
+
+UiPoint subtract(UiPoint lhs, UiPoint rhs) { return { lhs.x - rhs.x, lhs.y - rhs.y }; }
 }
 
 std::vector<PaperCameraTouchAction> BattleScenePaperCameraTouch::process(

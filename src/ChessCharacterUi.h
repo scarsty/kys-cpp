@@ -7,7 +7,7 @@
 
 namespace KysChess
 {
-inline void drawChessCharacterIdentity(const ChessCharacterPresentation& character, SDL_Rect frame, int size)
+inline void drawChessCharacterIdentity(const ChessCharacterPresentation& character, UiRect frame, int size)
 {
     using namespace ChessUiStyle;
     const int portrait = frame.h;
@@ -31,7 +31,7 @@ inline void drawChessCharacterIdentity(const ChessCharacterPresentation& charact
     }
 }
 
-inline void drawChessCharacterStats(const ChessCharacterPresentation& character, SDL_Rect frame,
+inline void drawChessCharacterStats(const ChessCharacterPresentation& character, UiRect frame,
     int columns, int count, int size)
 {
     using namespace ChessUiStyle;
@@ -49,7 +49,7 @@ inline void drawChessCharacterStats(const ChessCharacterPresentation& character,
 }
 
 // 摘要與完整資料共用項目識別、圖示、數值及語意色彩；完整效果由各容器分頁。
-inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, SDL_Rect frame, int size, bool stacked = false)
+inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect frame, int size, bool stacked = false)
 {
     using namespace ChessUiStyle;
     const int art = std::min(frame.h - 8, size + 12);
@@ -84,7 +84,7 @@ inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, SDL_Rect f
         (stacked ? frame.x + frame.w - x : valueWidth) - styleWidth);
 }
 
-inline void drawChessCharacterSynergyIcon(const ChessCharacterEntry& entry, SDL_Rect frame)
+inline void drawChessCharacterSynergyIcon(const ChessCharacterEntry& entry, UiRect frame)
 {
     using namespace ChessUiStyle;
     const int iconSize = std::min(28, frame.h - 8);
@@ -96,7 +96,7 @@ inline void drawChessCharacterSynergyIcon(const ChessCharacterEntry& entry, SDL_
 
 struct ChessInspectorControl
 {
-    SDL_Rect frame{ };
+    UiRect frame{ };
     std::string label;
     std::optional<ChessUiStyle::Icon> icon;
     bool selected{ };
@@ -140,8 +140,8 @@ inline void applyChessInspectorControl(ChessCharacterInspectorState& state, cons
 
 // 整備、圖鑑與遠征共用同一個檢視器；容器只負責輸入、焦點及自己的操作按鈕。
 inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacterPresentation& character,
-    SDL_Rect frame, ChessCharacterInspectorState& state,
-    std::optional<SDL_Rect> navigationFrame = std::nullopt)
+    UiRect frame, ChessCharacterInspectorState& state,
+    std::optional<UiRect> navigationFrame = std::nullopt)
 {
     using namespace ChessUiStyle;
     ChessInspectorContent content;
@@ -158,7 +158,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
             const auto growth = *character.growthSummary;
             for (int i = 0; i < (growth.showLuck ? 2 : 1); ++i)
             {
-                const SDL_Rect area{ x + width - 64, y + i * 32, 64, 30 };
+                const UiRect area{ x + width - 64, y + i * 32, 64, 30 };
                 const auto symbol = i == 0 ? Icon::Victory : Icon::Luck;
                 const auto value = std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks);
                 content.controls.push_back({ .frame = area, .section = 0, .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon) : std::format("賭運 {} 層 · 致命傷害時免死機率 {}%", growth.luckStacks, growth.luckChance) });
@@ -174,7 +174,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
             for (int i = 0; i < std::min(2, static_cast<int>(character.abilities.size())); ++i)
             {
                 const int index = i == 1 ? static_cast<int>(character.abilities.size()) - 1 : 0;
-                const SDL_Rect area{ x, abilities.y + i * 44, width, 42 };
+                const UiRect area{ x, abilities.y + i * 44, width, 42 };
                 content.controls.push_back({ .frame = area, .section = 1, .entry = index, .tooltip = character.abilities[index].tooltip });
                 auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
                 drawChessCharacterEntry(character.abilities[index], area, 20, false);
@@ -205,7 +205,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
             const int synergyRowHeight = compactSynergies ? std::min(52, 104 / ((synergyCount + 2) / 3)) : 52;
             for (int i = 0; i < synergyCount; ++i)
             {
-                const SDL_Rect area{ x + i % synergyColumns * (width + 8) / synergyColumns,
+                const UiRect area{ x + i % synergyColumns * (width + 8) / synergyColumns,
                     body.y + i / synergyColumns * synergyRowHeight,
                     (width + 8) / synergyColumns - 8, synergyRowHeight - 2 };
                 content.controls.push_back({ .frame = area, .section = 3, .entry = i, .tooltip = character.synergies[i].tooltip });
@@ -380,7 +380,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     content.controls.push_back({ .frame = { x + buttonWidth + 76, footer.y, buttonWidth, height }, .icon = Icon::Down, .pageStep = 1 });
                 }
             }
-            content.controls.push_back({ .frame = navigationFrame.value_or(SDL_Rect{
+            content.controls.push_back({ .frame = navigationFrame.value_or(UiRect{
                                              x + width - 148, footer.y, 148, 44 }),
                 .label = "角色摘要",
                 .icon = Icon::Collapse,

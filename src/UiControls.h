@@ -88,7 +88,7 @@ public:
             });
     }
 
-    void layoutTrack(SDL_Rect row, int trackX, int trackWidth)
+    void layoutTrack(UiRect row, int trackX, int trackWidth)
     {
         assert(trackWidth > 0);
         setFrame(row);

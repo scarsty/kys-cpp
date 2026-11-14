@@ -25,13 +25,13 @@ enum class BattleControlId
 class BattleControlLayout
 {
 public:
-    void set(BattleControlId id, SDL_Rect rect) { rects_[id] = rect; }
+    void set(BattleControlId id, UiRect rect) { rects_[id] = rect; }
 
-    std::optional<SDL_Rect> rect(BattleControlId id) const;
-    BattleControlId hitTest(SDL_FPoint point) const;
+    std::optional<UiRect> rect(BattleControlId id) const;
+    BattleControlId hitTest(UiPoint point) const;
 
 private:
-    std::map<BattleControlId, SDL_Rect> rects_;
+    std::map<BattleControlId, UiRect> rects_;
 };
 
 BattleControlLayout makeBattleControlLayout(int uiWidth);
@@ -46,15 +46,15 @@ struct BattleInspectorPage
 // 固定邏輯畫布；左欄獨佔垂直空間，底欄不隨效果數量移動。
 struct BattleInspectorLayout
 {
-    static constexpr SDL_Rect summary{ 304, 560, 960, 144 };
+    static constexpr UiRect summary{ 304, 560, 960, 144 };
     // 左下保留瀏覽器浮動視窗控制的位置。
-    static constexpr SDL_Rect previous{ 104, 656, 40, 36 };
-    static constexpr SDL_Rect next{ 240, 656, 40, 36 };
+    static constexpr UiRect previous{ 104, 656, 40, 36 };
+    static constexpr UiRect next{ 240, 656, 40, 36 };
     static constexpr int effectGap = 4;
     static constexpr int effectHeader = 36;
     static constexpr int effectFooter = 52;
     static constexpr int effectCapacity = 688 - effectHeader - effectFooter;
-    SDL_Rect effects{ };
+    UiRect effects{ };
     std::vector<BattleInspectorPage> pages;
     int page{ };
 };
@@ -65,8 +65,8 @@ void addBattleInspectorControls(BattleControlLayout& controls, const BattleInspe
 class BattleControlCapture
 {
 public:
-    BattleControlId onDown(PointerIdentity pointer, SDL_FPoint point, const BattleControlLayout& layout);
-    BattleControlId onUp(PointerIdentity pointer, SDL_FPoint point, const BattleControlLayout& layout);
+    BattleControlId onDown(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout);
+    BattleControlId onUp(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout);
     void cancel(PointerIdentity pointer);
     void reset();
 

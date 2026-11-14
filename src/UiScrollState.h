@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PointerInput.h"
+#include "UiTypes.h"
 #include <algorithm>
 #include <optional>
 
@@ -16,24 +16,23 @@ public:
 
     struct Scrollbar
     {
-        SDL_FRect track;
-        SDL_FRect thumb;
+        UiFloatRect track;
+        UiFloatRect thumb;
     };
 
-    void layout(SDL_Rect viewport, SDL_FPoint content)
+    void layout(UiRect viewport, UiSize content)
     {
         viewport_ = viewport;
-        maximum_ = { std::max(0.0f, content.x - viewport.w), std::max(0.0f, content.y - viewport.h) };
+        maximum_ = { std::max(0.0f, float(content.w - viewport.w)), std::max(0.0f, float(content.h - viewport.h)) };
         scrollBy({ });
     }
 
-    bool contains(SDL_FPoint point) const
+    bool contains(UiPoint point) const
     {
-        return point.x >= viewport_.x && point.x < viewport_.x + viewport_.w
-            && point.y >= viewport_.y && point.y < viewport_.y + viewport_.h;
+        return viewport_.contains(point);
     }
 
-    void scrollBy(SDL_FPoint delta)
+    void scrollBy(UiPoint delta)
     {
         offset_.x = std::clamp(offset_.x + delta.x, 0.0f, maximum_.x);
         offset_.y = std::clamp(offset_.y + delta.y, 0.0f, maximum_.y);
@@ -68,17 +67,17 @@ public:
         const float offset = vertical ? offset_.y : offset_.x;
         const float length = std::min(extent, std::max(32.0f, extent * extent / (extent + maximum)));
         const float start = (extent - length) * offset / maximum;
-        const SDL_FRect track = vertical ? SDL_FRect{ float(viewport_.x + viewport_.w + 4), float(viewport_.y), 16, extent } : SDL_FRect{ float(viewport_.x), float(viewport_.y + viewport_.h + 4), extent, 16 };
-        const SDL_FRect thumb = vertical ? SDL_FRect{ track.x, track.y + start, track.w, length } : SDL_FRect{ track.x + start, track.y, length, track.h };
+        const UiFloatRect track = vertical ? UiFloatRect{ float(viewport_.x + viewport_.w + 4), float(viewport_.y), 16, extent } : UiFloatRect{ float(viewport_.x), float(viewport_.y + viewport_.h + 4), extent, 16 };
+        const UiFloatRect thumb = vertical ? UiFloatRect{ track.x, track.y + start, track.w, length } : UiFloatRect{ track.x + start, track.y, length, track.h };
         return Scrollbar{ track, thumb };
     }
 
-    bool beginScrollbarDrag(SDL_FPoint position)
+    bool beginScrollbarDrag(UiPoint position)
     {
         for (const auto axis : { Axis::Vertical, Axis::Horizontal })
         {
             const auto bar = scrollbar(axis);
-            if (!bar || !SDL_PointInRectFloat(&position, &bar->track))
+            if (!bar || !bar->track.contains(position))
             {
                 continue;
             }
@@ -89,21 +88,21 @@ public:
             const float coordinate = vertical ? position.y : position.x;
             const float start = vertical ? bar->thumb.y : bar->thumb.x;
             const float length = vertical ? bar->thumb.h : bar->thumb.w;
-            grabOffset_ = SDL_PointInRectFloat(&position, &bar->thumb) ? coordinate - start : length / 2;
+            grabOffset_ = bar->thumb.contains(position) ? coordinate - start : length / 2;
             drag(position);
             return true;
         }
         return false;
     }
 
-    void beginDrag(SDL_FPoint position)
+    void beginDrag(UiPoint position)
     {
         scrollbarDrag_.reset();
         dragging_ = true;
         previous_ = position;
     }
 
-    bool drag(SDL_FPoint position)
+    bool drag(UiPoint position)
     {
         if (scrollbarDrag_)
         {
@@ -155,26 +154,26 @@ public:
         return scrollbarDrag_ == axis;
     }
 
-    SDL_FPoint offset() const
+    UiPoint offset() const
     {
         return offset_;
     }
 
-    SDL_FPoint maximum() const
+    UiPoint maximum() const
     {
         return maximum_;
     }
 
-    SDL_Rect viewport() const
+    UiRect viewport() const
     {
         return viewport_;
     }
 
 private:
-    SDL_Rect viewport_{ };
-    SDL_FPoint maximum_{ };
-    SDL_FPoint offset_{ };
-    SDL_FPoint previous_{ };
+    UiRect viewport_{ };
+    UiPoint maximum_{ };
+    UiPoint offset_{ };
+    UiPoint previous_{ };
     bool dragging_{ };
     std::optional<Axis> scrollbarDrag_;
     float grabOffset_{ };

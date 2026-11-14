@@ -7,6 +7,7 @@ This document defines shared design principles and visual conventions. Keep feat
 ## Visuals
 
 - Keep the **1280×720 logical canvas**. All game UI uses this fixed coordinate system, regardless of physical window or device size. The presentation layer scales the complete canvas and maps pointer coordinates; do not add alternate layouts, font sizes, column counts, or pagination based on viewport dimensions. ImGui tooling is exempt.
+- Use `UiRect`, `UiPoint`, and `UiSize` for logical UI geometry. Window coordinates use `WindowPoint`; conversion belongs to the input/presentation boundary. SDL rectangles stay in the rendering backend. Reuse the plain calculations in `UiGeometry.h` for section reservation, equal grids, shared table columns, and anchored panels; scroll state and text measurement remain with their existing controls.
 - Reuse panels, text, icons, and control states from [ChessUiStyle.h](../src/ChessUiStyle.h). Warm charcoal panels reveal the scene beneath. Use the shared panel and scrim opacity values; avoid arbitrary darkening per screen.
 - Use ivory for body text, muted taupe for secondary text, gold for emphasis and primary actions, cyan for contextual information, and green/red for positive/negative states. Preserve semantic colors for piece tiers, stars, gold, experience, and difficulty.
 - Default type sizes: page title 24, section title 22, body 18, metadata 16; dense tables may use 14. Simplify columns and wording before shrinking text.

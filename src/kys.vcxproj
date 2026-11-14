@@ -322,6 +322,7 @@
     <ClInclude Include="Widget.h" />
     <ClInclude Include="UiLoop.h" />
     <ClInclude Include="UiSession.h" />
+    <ClInclude Include="UiTypes.h" />
     <ClInclude Include="UiGeometry.h" />
     <ClInclude Include="TextInputState.h" />
     <ClInclude Include="UiLua.h" />

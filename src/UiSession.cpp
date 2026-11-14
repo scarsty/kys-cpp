@@ -289,10 +289,7 @@ void UiSession::updateTextInput()
     auto* owner = interactiveView();
     auto* target = owner ? owner->textInputTarget() : nullptr;
     const auto area = target ? target->textInputArea() : std::nullopt;
-    const bool sameArea = (!area && !textInputArea_)
-        || (area && textInputArea_ && area->x == textInputArea_->x && area->y == textInputArea_->y
-            && area->w == textInputArea_->w && area->h == textInputArea_->h);
-    if (target == textInputTarget_ && sameArea)
+    if (target == textInputTarget_ && area == textInputArea_)
     {
         return;
     }

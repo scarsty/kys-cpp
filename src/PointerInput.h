@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SDL3/SDL.h"
+#include "UiTypes.h"
 
 #include <compare>
 #include <cstdint>
@@ -9,6 +10,12 @@
 #include <optional>
 #include <set>
 #include <vector>
+
+struct WindowPoint
+{
+    float x{ };
+    float y{ };
+};
 
 enum class PointerPhase
 {
@@ -74,12 +81,12 @@ struct PointerEvent
     std::uint64_t pointerId{ };
     std::uint8_t button{ };
     bool buttonDown{ };
-    SDL_FPoint windowPosition{ };
-    SDL_FPoint windowDelta{ };
-    SDL_FPoint uiPosition{ };
-    SDL_FPoint uiDelta{ };
+    WindowPoint windowPosition{ };
+    WindowPoint windowDelta{ };
+    UiPoint uiPosition{ };
+    UiPoint uiDelta{ };
     bool insidePresent{ };
-    SDL_FPoint wheel{ };
+    UiPoint wheel{ };
     std::uint64_t timestamp{ };
     SDL_WindowID windowId{ };
 };
@@ -107,18 +114,21 @@ struct PresentGeometrySnapshot
     SDL_Rect presentRect{ };
     int uiWidth{ };
     int uiHeight{ };
+
+    UiPoint toUiPosition(WindowPoint point) const;
+    UiPoint toUiDelta(WindowPoint delta) const;
+    bool insidePresent(WindowPoint point) const;
+    SDL_Rect toWindowRect(UiRect frame) const;
 };
 
 struct TouchSample
 {
     TouchPhase phase{ };
     TouchFingerKey key{ };
-    SDL_FPoint normalizedPosition{ };
-    SDL_FPoint normalizedDelta{ };
-    SDL_FPoint windowPosition{ };
-    SDL_FPoint windowDelta{ };
-    SDL_FPoint uiPosition{ };
-    SDL_FPoint uiDelta{ };
+    WindowPoint windowPosition{ };
+    WindowPoint windowDelta{ };
+    UiPoint uiPosition{ };
+    UiPoint uiDelta{ };
     bool insidePresent{ };
     float pressure{ };
     TouchCancelScope cancelScope = TouchCancelScope::Contact;
@@ -214,7 +224,7 @@ public:
     PointerEvent makeTouchPointerEvent(const TouchSample& sample) const;
     std::optional<FingerEventDispatch> processFingerEvent(const SDL_Event& event);
 
-    SDL_FPoint logicalPointerUiPosition() const { return logicalPointerUiPosition_; }
+    UiPoint logicalPointerUiPosition() const { return logicalPointerUiPosition_; }
 
     void resetTouchState();
     void rejectActiveTouchContacts();
@@ -222,17 +232,13 @@ public:
     static bool isPointerEventType(std::uint32_t type);
 
 private:
-    SDL_FPoint toUiPosition(SDL_FPoint windowPosition) const;
-    SDL_FPoint toUiDelta(SDL_FPoint windowDelta) const;
-    bool insidePresent(SDL_FPoint windowPosition) const;
-
     std::deque<QueuedSdlEvent> pending_;
     PresentGeometrySnapshot geometry_{ };
     PrimaryPointerTracker primaryTracker_;
     std::set<TouchFingerKey> physicalContacts_;
     std::set<TouchFingerKey> rejectedPhysicalContacts_;
-    SDL_FPoint mouseWindowPosition_{ };
-    SDL_FPoint logicalPointerUiPosition_{ };
+    WindowPoint mouseWindowPosition_{ };
+    UiPoint logicalPointerUiPosition_{ };
     bool primaryGameSequenceActive_{ };
     std::uint32_t applicationContextMenuEventType_{ };
 };

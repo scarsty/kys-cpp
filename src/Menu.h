@@ -13,7 +13,7 @@ public:
     void setFlatStyle(int width, int rowHeight);
 
 private:
-    std::optional<SDL_Point> flat_size_;
+    std::optional<UiSize> flat_size_;
 };
 
 // 選單內容可以嵌入畫面；只有獨立的選擇對話框持有完成結果。

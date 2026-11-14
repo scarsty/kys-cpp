@@ -7,13 +7,13 @@
 class UiRegion : public Widget
 {
 public:
-    auto& setFrame(this auto& self, SDL_Rect frame)
+    auto& setFrame(this auto& self, UiRect frame)
     {
         static_cast<UiRegion&>(self).setPosition(frame.x, frame.y).setSize(frame.w, frame.h);
         return self;
     }
 
-    explicit UiRegion(SDL_Rect frame = { })
+    explicit UiRegion(UiRect frame = { })
     {
         setFrame(frame);
     }
@@ -22,7 +22,7 @@ public:
     {
         const auto point = PointerInput::instance().logicalPointerUiPosition();
         return {
-            .hovered = enabled() && inSideUi(point.x, point.y), .focused = hasKeyboardFocus(), .disabled = !enabled()
+            .hovered = enabled() && inSideUi(point), .focused = hasKeyboardFocus(), .disabled = !enabled()
         };
     }
 };

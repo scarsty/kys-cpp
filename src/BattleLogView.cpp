@@ -10,12 +10,12 @@
 namespace
 {
 using namespace KysChess::ChessUiStyle;
-constexpr SDL_Rect frame{ 24, 24, 1232, 672 };
-constexpr SDL_Rect body{ 48, 180, 1184, 428 };
-constexpr SDL_Rect viewport{ body.x, body.y, body.w - 20, body.h - 20 };
+constexpr UiRect frame{ 24, 24, 1232, 672 };
+constexpr UiRect body{ 48, 180, 1184, 428 };
+constexpr UiRect viewport{ body.x, body.y, body.w - 20, body.h - 20 };
 constexpr int rowHeight = 28;
 constexpr int popupRowHeight = 40;
-constexpr std::array<SDL_Rect, 7> controls{ { { 48, 124, 312, 44 }, { 372, 124, 312, 44 }, { 696, 124, 312, 44 }, { 1020, 124, 212, 44 }, { 48, 632, 200, 44 }, { 264, 632, 200, 44 }, { 1008, 632, 224, 44 } } };
+constexpr std::array<UiRect, 7> controls{ { { 48, 124, 312, 44 }, { 372, 124, 312, 44 }, { 696, 124, 312, 44 }, { 1020, 124, 212, 44 }, { 48, 632, 200, 44 }, { 264, 632, 200, 44 }, { 1008, 632, 224, 44 } } };
 constexpr std::array categories{
     BattleLogEntryCategory::Any, BattleLogEntryCategory::Damage, BattleLogEntryCategory::Heal,
     BattleLogEntryCategory::Status, BattleLogEntryCategory::Cast, BattleLogEntryCategory::ProjectileCancel,
@@ -70,7 +70,7 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
             });
     }
     actions_->focusChild(6);
-    popupShield_ = addChild<UiRegion>(SDL_Rect{ 0, 0, 1280, 720 });
+    popupShield_ = addChild<UiRegion>(UiRect{ 0, 0, 1280, 720 });
     popupList_ = popupShield_->addChild<UiChoiceList>();
     onClick(*popupShield_, [this]
         {
@@ -145,7 +145,7 @@ void BattleLogView::rebuildEntries()
         visible_.push_back(index);
         width = std::max(width, Font::getTextDrawSize(entry.plainText()) * 9 + 32);
     }
-    body_->layout(viewport, {float(width), float(visible_.size() * rowHeight + 16)});
+    body_->layout(viewport, { width, int(visible_.size()) * rowHeight + 16 });
     for (int index = 0; index < actions_->getChildCount(); ++index)
     {
         auto& button = *actions_->getChild(index);
@@ -153,7 +153,7 @@ void BattleLogView::rebuildEntries()
     }
 }
 
-SDL_Rect BattleLogView::popupFrame() const
+UiRect BattleLogView::popupFrame() const
 {
     assert(popup_ >= 0 && popup_ < 3);
     return { controls[popup_].x, controls[popup_].y + controls[popup_].h + 4,
@@ -323,8 +323,8 @@ void BattleLogView::draw()
         const int hovered = popupList_->indexAt(PointerInput::instance().logicalPointerUiPosition());
         for (int index = first; index < std::min(int(options_.size()), first + 9); ++index)
         {
-            const SDL_Rect option{popup.x, popup.y + index * popupRowHeight - int(popupList_->offset().y), popup.w,
-                                  popupRowHeight};
+            const UiRect option{ popup.x, popup.y + index * popupRowHeight - int(popupList_->offset().y), popup.w,
+                popupRowHeight };
             controlSurface(option, {.hovered = hovered == index, .selected = popupList_->selected() == index});
             controlLabel(option, options_[index].second, 18, ink);
         }

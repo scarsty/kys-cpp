@@ -40,15 +40,18 @@ void MenuList::setStrings(std::vector<std::string> strings)
         auto* b = addChild<Button>();
         b->setPosition(bounds().x + (0), bounds().y + (i * item_spacing)).setText(str).setFontSize(font_size_);
     }
-    if (flat_size_) setFlatStyle(flat_size_->x, flat_size_->y);
-    w_ = flat_size_ ? flat_size_->x : 10 * len;
-    h_ = (flat_size_ ? flat_size_->y : item_spacing) * strings.size();
+    if (flat_size_)
+    {
+        setFlatStyle(flat_size_->w, flat_size_->h);
+    }
+    w_ = flat_size_ ? flat_size_->w : 10 * len;
+    h_ = (flat_size_ ? flat_size_->h : item_spacing) * strings.size();
     focusChild(strings.empty() ? -1 : std::clamp(previous, 0, static_cast<int>(strings.size()) - 1));
 }
 
 void MenuList::setFlatStyle(int width, int rowHeight)
 {
-    flat_size_ = SDL_Point{width, rowHeight};
+    flat_size_ = UiSize{ width, rowHeight };
     setHaveBox(false);
     for (int i = 0; i < getChildCount(); ++i)
     {

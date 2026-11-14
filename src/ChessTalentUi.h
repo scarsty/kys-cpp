@@ -1,5 +1,6 @@
 #pragma once
 #include "UIRenderer.h"
+#include "UiGeometry.h"
 
 #include "ChessBalance.h"
 #include "ChessUiCommon.h"
@@ -23,9 +24,7 @@ struct ChessTalentFactTableMetrics
     int fontSize{ };
     int height{ };
     int headerHeight{ };
-    int categoryWidth{ };
-    int labelWidth{ };
-    int valueWidth{ };
+    UiGeometry::TableColumns<4> columns{ };
 };
 
 inline Color chessTalentFactAccent(ChessTalentFactKind kind)
@@ -56,20 +55,12 @@ inline bool chessTalentPresentationUsesEquipmentTable(
         });
 }
 
-inline int chessTalentFactColumnWidth(int pixelWidth, int column)
+inline UiGeometry::TableColumns<4> chessTalentFactColumns(int width)
 {
-    assert(pixelWidth >= 320);
-    if (column == 0)
-    {
-        return pixelWidth * (pixelWidth >= 800 ? 18 : 27) / 100;
-    }
-    if (column == 1)
-    {
-        return pixelWidth * (pixelWidth >= 800 ? 22 : 27) / 100;
-    }
-    return pixelWidth
-        - chessTalentFactColumnWidth(pixelWidth, 0)
-        - chessTalentFactColumnWidth(pixelWidth, 1);
+    assert(width >= 320);
+    const int category = width * (width >= 800 ? 18 : 27) / 100;
+    const int label = width * (width >= 800 ? 22 : 27) / 100;
+    return { { 0, category, category + label, width } };
 }
 
 inline int chessTalentFactLineCount(
@@ -81,17 +72,13 @@ inline int chessTalentFactLineCount(
     return std::max(1, static_cast<int>(wrapDisplayText(text, units).size()));
 }
 
-inline int chessTalentFactRowHeight(
-    const ChessTalentFactRow& fact,
-    int fontSize,
-    int categoryWidth,
-    int labelWidth,
-    int valueWidth)
+inline int chessTalentFactRowHeight(const ChessTalentFactRow& fact, int fontSize,
+    const UiGeometry::TableColumns<4>& columns)
 {
     const int lineCount = std::max({
-        chessTalentFactLineCount(fact.category, categoryWidth, fontSize),
-        chessTalentFactLineCount(fact.label, labelWidth, fontSize),
-        chessTalentFactLineCount(fact.value, valueWidth, fontSize),
+        chessTalentFactLineCount(fact.category, columns.width(0), fontSize),
+        chessTalentFactLineCount(fact.label, columns.width(1), fontSize),
+        chessTalentFactLineCount(fact.value, columns.width(2), fontSize),
     });
     return lineCount * (fontSize + 4) + 8;
 }
@@ -107,9 +94,7 @@ inline ChessTalentFactTableMetrics measureChessTalentFactTable(
     assert(pixelWidth >= 320);
     assert(pixelHeight > 0);
     assert(preferredFontSize >= minimumFontSize);
-    const int categoryWidth = chessTalentFactColumnWidth(pixelWidth, 0);
-    const int labelWidth = chessTalentFactColumnWidth(pixelWidth, 1);
-    const int valueWidth = chessTalentFactColumnWidth(pixelWidth, 2);
+    const auto columns = chessTalentFactColumns(pixelWidth);
 
     for (int fontSize = preferredFontSize; fontSize >= minimumFontSize; --fontSize)
     {
@@ -120,9 +105,7 @@ inline ChessTalentFactTableMetrics measureChessTalentFactTable(
             height += chessTalentFactRowHeight(
                 fact,
                 fontSize,
-                categoryWidth,
-                labelWidth,
-                valueWidth);
+                columns);
             height += 1;
         }
         if (height <= pixelHeight)
@@ -131,9 +114,7 @@ inline ChessTalentFactTableMetrics measureChessTalentFactTable(
                 fontSize,
                 height,
                 headerHeight,
-                categoryWidth,
-                labelWidth,
-                valueWidth,
+                columns,
             };
         }
     }
@@ -147,18 +128,14 @@ inline ChessTalentFactTableMetrics measureChessTalentFactTable(
         height += chessTalentFactRowHeight(
                       fact,
                       fontSize,
-                      categoryWidth,
-                      labelWidth,
-                      valueWidth)
+                      columns)
             + 1;
     }
     return {
         fontSize,
         height,
         headerHeight,
-        categoryWidth,
-        labelWidth,
-        valueWidth,
+        columns,
     };
 }
 
@@ -166,6 +143,7 @@ inline ChessTalentFactTableMetrics measureChessTalentFactTable(
 inline std::vector<ChessTalentPresentation> paginateChessTalentFacts(
     const ChessTalentPresentation& presentation, int width, int height, int fontSize)
 {
+    const auto columns = chessTalentFactColumns(width);
     const int header = fontSize + 16;
     const int available = height - header;
     const int maxLines = std::max(1, (available - 9) / (fontSize + 4));
@@ -179,7 +157,7 @@ inline std::vector<ChessTalentPresentation> paginateChessTalentFacts(
         int count = 1;
         for (int c = 0; c < 3; ++c)
         {
-            lines[c] = wrapDisplayText(cells[c], displayTextUnitsForPixelWidth(fontSize, chessTalentFactColumnWidth(width, c) - 16));
+            lines[c] = wrapDisplayText(cells[c], displayTextUnitsForPixelWidth(fontSize, columns.width(c) - 16));
             count = std::max(count, static_cast<int>(lines[c].size()));
         }
         for (int start = 0; start < count; start += maxLines)
@@ -194,9 +172,7 @@ inline std::vector<ChessTalentPresentation> paginateChessTalentFacts(
                     *values[c] += lines[c][i];
                 }
             }
-            const int rowHeight = chessTalentFactRowHeight(part, fontSize,
-                                      chessTalentFactColumnWidth(width, 0), chessTalentFactColumnWidth(width, 1), chessTalentFactColumnWidth(width, 2))
-                + 1;
+            const int rowHeight = chessTalentFactRowHeight(part, fontSize, columns) + 1;
             if (used + rowHeight > available && !pages.back().facts.empty())
             {
                 pages.push_back(presentation);
@@ -232,91 +208,44 @@ inline void drawChessTalentFactTable(
     UIRenderer::getInstance()->fillColor(ChessUiStyle::activeFill, x + 1, y + 1, pixelWidth - 2, metrics.headerHeight);
 
     constexpr int padding = 8;
+    const std::array<const char*, 3> headings = equipmentTable ? std::array{ "來源", "關卡", "獎勵內容" } : std::array{ "機制", "條件", "效果" };
+    std::array<Color, 3> headerColors{ Color{ 175, 235, 215, 255 }, Color{ 225, 215, 175, 255 }, Color{ 175, 215, 245, 255 } };
     if (equipmentTable)
     {
-        font->draw("來源", metrics.fontSize, x + padding, y + 5, { 175, 215, 235, 255 });
-        font->draw(
-            "關卡",
-            metrics.fontSize,
-            x + metrics.categoryWidth + padding,
-            y + 5,
-            { 225, 215, 175, 255 });
-        font->draw(
-            "獎勵內容",
-            metrics.fontSize,
-            x + metrics.categoryWidth + metrics.labelWidth + padding,
-            y + 5,
-            { 215, 190, 245, 255 });
+        headerColors[0] = { 175, 215, 235, 255 };
+        headerColors[2] = { 215, 190, 245, 255 };
     }
-    else
+    const auto& columns = metrics.columns;
+    for (int column = 0; column < 3; ++column)
     {
-        font->draw("機制", metrics.fontSize, x + padding, y + 5, { 175, 235, 215, 255 });
-        font->draw(
-            "條件",
-            metrics.fontSize,
-            x + metrics.categoryWidth + padding,
-            y + 5,
-            { 225, 215, 175, 255 });
-        font->draw(
-            "效果",
-            metrics.fontSize,
-            x + metrics.categoryWidth + metrics.labelWidth + padding,
-            y + 5,
-            { 175, 215, 245, 255 });
+        const auto cell = columns.cell({ x, y + 5, pixelWidth, metrics.headerHeight }, column);
+        font->draw(headings[column], metrics.fontSize, cell.x + padding, cell.y, headerColors[column]);
     }
 
     int rowY = y + metrics.headerHeight + 2;
     for (std::size_t index = 0; index < presentation.facts.size(); ++index)
     {
         const auto& fact = presentation.facts[index];
-        const int rowHeight = chessTalentFactRowHeight(
-            fact,
-            metrics.fontSize,
-            metrics.categoryWidth,
-            metrics.labelWidth,
-            metrics.valueWidth);
+        const int rowHeight = chessTalentFactRowHeight(fact, metrics.fontSize, columns);
         const auto accent = chessTalentFactAccent(fact.kind);
         const Color rowFill = index % 2 == 0 ? Color{ 115, 98, 67, 24 } : Color{ 115, 98, 67, 8 };
         UIRenderer::getInstance()->fillColor(rowFill, x + 1, rowY, pixelWidth - 2, rowHeight);
         UIRenderer::getInstance()->fillColor(accent, x + 1, rowY, 5, rowHeight);
 
-        const auto categoryLines = wrapDisplayText(
-            fact.category,
-            displayTextUnitsForPixelWidth(metrics.fontSize, metrics.categoryWidth - 16));
-        const auto labelLines = wrapDisplayText(
-            fact.label,
-            displayTextUnitsForPixelWidth(metrics.fontSize, metrics.labelWidth - 16));
-        const auto valueLines = wrapDisplayText(
-            fact.value,
-            displayTextUnitsForPixelWidth(metrics.fontSize, metrics.valueWidth - 16));
-        const auto drawCell = [&](
-                                  const std::vector<std::string>& lines,
-                                  int cellX,
-                                  Color color)
+        const std::array cells{ fact.category, fact.label, fact.value };
+        const std::array colors{ accent, Color{ 225, 225, 215, 255 }, accent };
+        for (int column = 0; column < 3; ++column)
         {
-            int lineY = rowY + 4;
+            const auto cell = columns.cell({ x, rowY, pixelWidth, rowHeight }, column);
+            const auto lines = wrapDisplayText(cells[column], displayTextUnitsForPixelWidth(metrics.fontSize, cell.w - 16));
+            int lineY = cell.y + 4;
             for (const auto& line : lines)
             {
-                font->draw(line, metrics.fontSize, cellX + padding, lineY, color);
+                font->draw(line, metrics.fontSize, cell.x + padding, lineY, colors[column]);
                 lineY += metrics.fontSize + 4;
             }
-        };
-        drawCell(categoryLines, x, accent);
-        drawCell(
-            labelLines,
-            x + metrics.categoryWidth,
-            { 225, 225, 215, 255 });
-        drawCell(
-            valueLines,
-            x + metrics.categoryWidth + metrics.labelWidth,
-            accent);
-
-        UIRenderer::getInstance()->fillColor(
-            ChessUiStyle::line,
-            x + 1,
-            rowY + rowHeight - 1,
-            pixelWidth - 2,
-            1);
+        }
+        UIRenderer::getInstance()->fillColor(ChessUiStyle::line, x + 1, rowY + rowHeight - 1, pixelWidth - 2, 1);
         rowY += rowHeight + 1;
     }
 }

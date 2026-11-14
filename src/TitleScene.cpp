@@ -57,7 +57,8 @@ void drawTitleEmblem(float centerX)
     const float phase = static_cast<float>(std::fmod(Engine::getTicks(), cycleMs) / cycleMs) * tau;
 
     // 所有路徑使用邏輯座標，交由引擎統一縮放；不載入圖片或額外字形。
-    const auto stroke = [&](FPoint a, FPoint b, Color color, float width = 1.0f) {
+    const auto stroke = [&](UiPoint a, UiPoint b, Color color, float width = 1.0f)
+    {
         const float length = std::hypot(b.x - a.x, b.y - a.y);
         const float nx = -(b.y - a.y) / length * (width - 1.0f) * 0.5f;
         const float ny = (b.x - a.x) / length * (width - 1.0f) * 0.5f;
@@ -67,29 +68,31 @@ void drawTitleEmblem(float centerX)
             UIRenderer::getInstance()->drawLine(color, { centerX + a.x - nx, centerY + a.y - ny },
                 { centerX + b.x - nx, centerY + b.y - ny });
     };
-    const auto path = [&](std::initializer_list<FPoint> points, Color color, float width = 2.0f) {
+    const auto path = [&](std::initializer_list<UiPoint> points, Color color, float width = 2.0f)
+    {
         for (auto point = points.begin() + 1; point != points.end(); ++point)
             stroke(*(point - 1), *point, color, width);
     };
-    const auto curve = [&](FPoint a, FPoint b, FPoint c, FPoint d, Color color, float width = 2.0f) {
-        FPoint previous = a;
+    const auto curve = [&](UiPoint a, UiPoint b, UiPoint c, UiPoint d, Color color, float width = 2.0f)
+    {
+        UiPoint previous = a;
         for (int i = 1; i <= 20; ++i)
         {
             const float t = i / 20.0f, u = 1.0f - t;
-            const FPoint next{u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
-                u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y};
+            const UiPoint next{ u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
+                u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y };
             stroke(previous, next, color, width);
             previous = next;
         }
     };
     const auto arc = [&](float radius, float start, float sweep, Color color, bool tapered) {
         constexpr int segments = 72;
-        FPoint previous{radius * std::cos(start), radius * std::sin(start)};
+        UiPoint previous{ radius * std::cos(start), radius * std::sin(start) };
         for (int i = 1; i <= segments; ++i)
         {
             const float t = i / float(segments);
             const float angle = start + sweep * t;
-            const FPoint next{radius * std::cos(angle), radius * std::sin(angle)};
+            const UiPoint next{ radius * std::cos(angle), radius * std::sin(angle) };
             auto shade = color;
             if (tapered) shade.a = static_cast<uint8_t>(color.a * std::sin(t * std::numbers::pi_v<float>));
             stroke(previous, next, shade);

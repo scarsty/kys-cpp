@@ -184,7 +184,7 @@ void UIRenderer::fillColor(Color color, int x, int y, int w, int h, BlendMode bl
     destination_->emplace_back(FillCommand{ color, x, y, w, h, blend });
 }
 
-void UIRenderer::drawLine(Color color, FPoint start, FPoint end, BlendMode blend)
+void UIRenderer::drawLine(Color color, UiPoint start, UiPoint end, BlendMode blend)
 {
     destination_->emplace_back(LineCommand{ color, start, end, blend });
 }
@@ -222,13 +222,13 @@ void UIRenderer::drawTexture(const std::string& group, int id, int x, int y,
     drawTexture(TextureManager::getInstance()->getTexture(group, id), x, y, info, w, h);
 }
 
-void UIRenderer::drawAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAligned,
+void UIRenderer::drawAsset(const std::string& group, int id, UiRect frame, bool bottomAligned,
     std::optional<Color> tint)
 {
     destination_->emplace_back(AssetCommand{ group, id, frame, bottomAligned, tint });
 }
 
-void UIRenderer::pushClip(SDL_Rect frame)
+void UIRenderer::pushClip(UiRect frame)
 {
     destination_->emplace_back(ClipCommand{ frame });
 }

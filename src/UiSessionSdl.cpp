@@ -39,13 +39,14 @@ UiSession::UiSession() : UiSession(Driver{
                                        {
                                            activationGate_.rejectHeld();
                                        },
-                                       .textInput = [](std::optional<SDL_Rect> area)
+                                       .textInput = [](std::optional<UiRect> area)
                                        {
                                            auto* engine = Engine::getInstance();
                                            engine->stopTextInput();
                                            if (area)
                                            {
-                                               engine->setTextInputArea(area->x, area->y, area->w, area->h);
+                                               const auto frame = PointerInput::instance().presentGeometry().toWindowRect(*area);
+                                               engine->setTextInputArea(frame.x, frame.y, frame.w, frame.h);
                                                engine->startTextInput();
                                            }
                                        },

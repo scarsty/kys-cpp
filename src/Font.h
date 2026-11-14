@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "Engine.h"
 #include "SimpleCC.h"
+#include "UiTypes.h"
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -16,7 +17,7 @@ public:
 
     static int utf8CharLength(unsigned char c);
     static int utf8DisplayWidth(unsigned char c);
-    static Rect getBoxSize(int textLen, int size, int x, int y);
+    static UiRect getBoxSize(int textLen, int size, int x, int y);
 
     void setStatMessage(int s) { stat_message_ = s; }
 

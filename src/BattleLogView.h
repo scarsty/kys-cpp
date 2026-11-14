@@ -35,7 +35,7 @@ public:
         return visible_.size();
     }
 
-    SDL_FPoint scrollOffset() const
+    UiPoint scrollOffset() const
     {
         return body_->offset();
     }
@@ -65,5 +65,5 @@ private:
     void openFilter(int filter);
     void closeFilter();
     void selectFilter(int option);
-    SDL_Rect popupFrame() const;
+    UiRect popupFrame() const;
 };

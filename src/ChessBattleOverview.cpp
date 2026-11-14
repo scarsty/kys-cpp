@@ -30,15 +30,9 @@ namespace
 using namespace ChessUiStyle;
 namespace Layout = ChessBattleOverviewLayout;
 
-bool contains(SDL_Rect frame, SDL_FPoint point)
-{
-    return point.x >= frame.x && point.x < frame.x + frame.w
-        && point.y >= frame.y && point.y < frame.y + frame.h;
-}
-
 using ScenePreloader::TextureLoadBatch;
 
-bool loadedAsset(const std::string& group, int id, SDL_Rect frame)
+bool loadedAsset(const std::string& group, int id, UiRect frame)
 {
     const auto* texture = TextureManager::getInstance()->findTexture(group, id);
     if (!texture || !texture->loaded || !texture->tex[0]) return false;
@@ -178,7 +172,7 @@ public:
             for (const auto& child : getChilds())
             {
                 const auto frame = child->bounds();
-                if (SDL_RectsEqual(&frame, &*focusFrame))
+                if (frame == *focusFrame)
                 {
                     child->focus();
                     break;
@@ -231,7 +225,7 @@ private:
     std::string detailContext_;
     std::vector<std::string> detailLines_;
 
-    UiRegion& addControl(SDL_Rect frame, UiAction action)
+    UiRegion& addControl(UiRect frame, UiAction action)
     {
         auto& region = *addChild<UiRegion>();
         region.setFrame(frame);
@@ -239,7 +233,7 @@ private:
         return region;
     }
 
-    void addTarget(SDL_Rect frame, Target target)
+    void addTarget(UiRect frame, Target target)
     {
         auto& region = addControl(frame, [this, target](UiFlow ui)
             {
@@ -331,9 +325,12 @@ private:
         const int x = frame.x + 12;
         panel(frame.x, frame.y, frame.w, frame.h);
         label(std::format("{} · {} 名", side == 0 ? "我方" : "敵方", teams_[side].size()), 20, x, 88, side == 0 ? positive : negative, 220);
-        const std::array<std::pair<const char*, int>, 7> headers{{{"棋子", 32}, {"星", 170}, {"生命", 218},
-            {"攻擊", 302}, {"防禦", 376}, {"輕功", 450}, {"裝備", 524}}};
-        for (const auto& [title, offset] : headers) label(title, 16, x + offset, 115, muted, 68);
+        const std::array headers{ "棋子", "星", "生命", "攻擊", "防禦", "輕功", "裝備" };
+        for (int column = 0; column < headers.size(); ++column)
+        {
+            const auto cell = Layout::columns.cell({ x, 115, 592, 20 }, column + 1);
+            label(headers[column], 16, cell.x, cell.y, muted, 68);
+        }
         const auto pointer = PointerInput::instance().logicalPointerUiPosition();
         for (int i = 0; i < static_cast<int>(teams_[side].size()); ++i)
         {
@@ -341,19 +338,24 @@ private:
             const auto& stats = *unit.initializedCombatStats;
             const auto row = Layout::row(side, i);
             const bool selected = selected_ && selected_->kind != Kind::Combo && selected_->side == side && selected_->index == i;
-            if (selected || (ready_ && contains(row, pointer)))
+            if (selected || (ready_ && row.contains(pointer)))
             {
                 panel(row.x, row.y, row.w, row.h, activeFill);
             }
             else if (i % 2 == 0) panel(row.x, row.y, row.w, row.h, quietFill);
             loadedAsset("head", unit.headId, {x, row.y + 1, 24, 24});
             const auto* role = session_.content().role(unit.roleId);
-            label(unit.name, 18, x + 32, row.y + 3, chessPieceTierColor(role->Cost), 132);
-            label(std::format("★{}", unit.star), 17, x + 170, row.y + 4, gold, 44);
-            label(std::to_string(stats.maxHp), 18, x + 218, row.y + 3, positive, 78);
-            label(std::to_string(stats.attack), 18, x + 302, row.y + 3, ink, 68);
-            label(std::to_string(stats.defence), 18, x + 376, row.y + 3, ink, 68);
-            label(std::to_string(stats.speed), 18, x + 450, row.y + 3, context, 68);
+            const auto name = Layout::columns.cell(row, 1);
+            const auto star = Layout::columns.cell(row, 2);
+            label(unit.name, 18, name.x, name.y + 3, chessPieceTierColor(role->Cost), name.w - 6);
+            label(std::format("★{}", unit.star), 17, star.x, star.y + 4, gold, star.w - 4);
+            const std::array values{ stats.maxHp, stats.attack, stats.defence, stats.speed };
+            const std::array colors{ positive, ink, ink, context };
+            for (int column = 0; column < values.size(); ++column)
+            {
+                const auto cell = Layout::columns.cell(row, column + 3);
+                label(std::to_string(values[column]), 18, cell.x, cell.y + 3, colors[column], cell.w - 6);
+            }
             for (int slot = 0; slot < 2; ++slot)
             {
                 const int item = slot == 0 ? unit.weaponItemId : unit.armorItemId;
@@ -380,7 +382,7 @@ private:
         if (combos.empty()) label("尚無羈絆啟動", 16, x, Layout::synergyTop + 7, muted, 300);
         if (combos.size() > Layout::synergiesPerPage)
         {
-            const SDL_Rect next{x + 562, Layout::synergyTop, 30, 48};
+            const UiRect next{ x + 562, Layout::synergyTop, 30, 48 };
             label("›", 22, next.x + 5, next.y + 12, gold, 24);
         }
     }

@@ -259,11 +259,11 @@ Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
     }
     if (event.phase == PointerPhase::Motion)
     {
-        state_ = inSideUi(event.uiPosition.x, event.uiPosition.y) ? NodePass : NodeNormal;
+        state_ = inSideUi(event.uiPosition) ? NodePass : NodeNormal;
         return state_ == NodePass ? PointerResult::Handled : PointerResult::Ignored;
     }
     if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonDown
-        && inSideUi(event.uiPosition.x, event.uiPosition.y))
+        && inSideUi(event.uiPosition))
     {
         focus();
         state_ = NodePress;
@@ -273,7 +273,7 @@ Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
         && (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel))
     {
         state_ = event.phase == PointerPhase::ButtonUp
-                && inSideUi(event.uiPosition.x, event.uiPosition.y) ?
+                && inSideUi(event.uiPosition) ?
             NodePass :
             NodeNormal;
         return PointerResult::Released;
@@ -281,14 +281,14 @@ Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
     return PointerResult::Ignored;
 }
 
-Widget* Widget::findPointerTarget(SDL_FPoint uiPoint)
+Widget* Widget::findPointerTarget(UiPoint uiPoint)
 {
     if (!visible_)
     {
         return nullptr;
     }
     if (!enabled_)
-        return inSideUi(uiPoint.x, uiPoint.y) ? this : nullptr;
+        return inSideUi(uiPoint) ? this : nullptr;
     for (int i = static_cast<int>(childs_.size()) - 1; i >= 0; --i)
     {
         if (auto target = childs_[i]->findPointerTarget(uiPoint))
@@ -296,7 +296,7 @@ Widget* Widget::findPointerTarget(SDL_FPoint uiPoint)
             return target;
         }
     }
-    if (inSideUi(uiPoint.x, uiPoint.y))
+    if (inSideUi(uiPoint))
     {
         return this;
     }
@@ -437,7 +437,7 @@ void Widget::dispatchPointerEvent(PointerEvent event)
                 pointer_capture_ = nullptr;
                 if (result == PointerResult::Released
                     && event.phase == PointerPhase::ButtonUp
-                    && captured->inSideUi(event.uiPosition.x, event.uiPosition.y))
+                    && captured->inSideUi(event.uiPosition))
                 {
                     notifyPointerActivationPath(captured);
                 }
@@ -688,7 +688,7 @@ bool Widget::confirmInput()
     return !enabled_ || dispatchAction(click_action_);
 }
 
-Widget* Widget::hoverTarget(SDL_FPoint point)
+Widget* Widget::hoverTarget(UiPoint point)
 {
     auto* target = this;
     if (action_hover_keyboard_)
@@ -705,7 +705,7 @@ Widget* Widget::hoverTarget(SDL_FPoint point)
     return target;
 }
 
-void Widget::updateActionHover(SDL_FPoint point)
+void Widget::updateActionHover(UiPoint point)
 {
     if (!action_scope_)
     {

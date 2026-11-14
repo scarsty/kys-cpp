@@ -5,9 +5,9 @@
 
 namespace
 {
-constexpr SDL_Rect panelFrame{ 96, 28, 1088, 664 };
-constexpr SDL_Rect bodyFrame{ 120, 100, 1020, 508 };
-constexpr SDL_Rect backFrame{ 936, 624, 224, 44 };
+constexpr UiRect panelFrame{ 96, 28, 1088, 664 };
+constexpr UiRect bodyFrame{ 120, 100, 1020, 508 };
+constexpr UiRect backFrame{ 936, 624, 224, 44 };
 }    //namespace
 
 ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
@@ -35,7 +35,7 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
         append(line);
     }
     body_ = addChild<UiScrollArea>();
-    body_->layout(bodyFrame, {float(bodyFrame.w), float(y + 16)});
+    body_->layout(bodyFrame, { bodyFrame.w, y + 16 });
     actions_ = addChild<UiFocusGroup>(UiFocusDirection::Horizontal);
     actions_->focus();
     back_ = actions_->addChild<UiRegion>(backFrame);

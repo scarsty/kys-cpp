@@ -7,12 +7,12 @@
 class UiChoiceList : public UiScrollArea
 {
   public:
-    void layoutChoices(SDL_Rect frame, int count, int rowHeight)
-    {
-        count_ = count;
-        rowHeight_ = rowHeight;
-        UiScrollArea::layout(frame, {float(frame.w), float(count * rowHeight)});
-    }
+      void layoutChoices(UiRect frame, int count, int rowHeight)
+      {
+          count_ = count;
+          rowHeight_ = rowHeight;
+          UiScrollArea::layout(frame, { frame.w, count * rowHeight });
+      }
 
     int selected() const
     {
@@ -22,7 +22,8 @@ class UiChoiceList : public UiScrollArea
     {
         return int(offset().y) / rowHeight_;
     }
-    int indexAt(SDL_FPoint point) const
+
+    int indexAt(UiPoint point) const
     {
         if (!state().contains(point))
             return -1;

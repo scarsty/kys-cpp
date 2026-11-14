@@ -42,7 +42,7 @@ struct Editable : Widget
     std::string text;
     int ends{ };
 
-    std::optional<SDL_Rect> textInputArea() const override { return bounds(); }
+    std::optional<UiRect> textInputArea() const override { return bounds(); }
 
     void onTextInputEnded() override
     {

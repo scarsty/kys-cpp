@@ -3305,7 +3305,7 @@ UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
     }
 }
 
-Point BattleSceneHades::cellAtPoint(SDL_FPoint point) const
+Point BattleSceneHades::cellAtPoint(UiPoint point) const
 {
     const auto* engine = Engine::getInstance();
     const double x = point.x * render_center_x_ * 2.0 / engine->getUIWidth() - render_center_x_;

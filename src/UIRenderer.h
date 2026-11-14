@@ -1,5 +1,7 @@
 #pragma once
 
+#include "UiTypes.h"
+
 #include "Engine.h"
 #include "TextureManager.h"
 #include <optional>
@@ -18,7 +20,7 @@ public:
 
     void drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha);
     void fillColor(Color color, int x, int y, int w, int h, BlendMode blend = BLENDMODE_BLEND);
-    void drawLine(Color color, FPoint start, FPoint end, BlendMode blend = BLENDMODE_BLEND);
+    void drawLine(Color color, UiPoint start, UiPoint end, BlendMode blend = BLENDMODE_BLEND);
     void fillRoundedRect(Color color, int x, int y, int w, int h, int radius,
         BlendMode blend = BLENDMODE_BLEND);
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius,
@@ -29,10 +31,10 @@ public:
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
     void drawTexture(const std::string& group, int id, int x, int y,
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
-    void drawAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAligned,
+    void drawAsset(const std::string& group, int id, UiRect frame, bool bottomAligned,
         std::optional<Color> tint);
     void execute();
-    void pushClip(SDL_Rect frame);
+    void pushClip(UiRect frame);
     void popClip();
 
     class Drawing;
@@ -68,8 +70,8 @@ private:
     struct LineCommand
     {
         Color color;
-        FPoint start;
-        FPoint end;
+        UiPoint start;
+        UiPoint end;
         BlendMode blend;
     };
 
@@ -111,14 +113,14 @@ private:
 
     struct ClipCommand
     {
-        std::optional<SDL_Rect> frame;
+        std::optional<UiRect> frame;
     };
 
     struct AssetCommand
     {
         std::string group;
         int id;
-        SDL_Rect frame;
+        UiRect frame;
         bool bottomAligned;
         std::optional<Color> tint;
     };

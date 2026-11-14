@@ -1,0 +1,35 @@
+#pragma once
+
+// 固定邏輯畫布的幾何值；SDL／視窗座標只在輸入與繪製邊界轉換。
+struct UiPoint
+{
+    float x{ };
+    float y{ };
+    bool operator==(const UiPoint&) const = default;
+};
+
+struct UiSize
+{
+    int w{ };
+    int h{ };
+    bool operator==(const UiSize&) const = default;
+};
+
+template <typename T>
+struct UiRectangle
+{
+    T x{ };
+    T y{ };
+    T w{ };
+    T h{ };
+
+    bool contains(UiPoint point) const
+    {
+        return point.x >= x && point.x < x + w && point.y >= y && point.y < y + h;
+    }
+
+    bool operator==(const UiRectangle&) const = default;
+};
+
+using UiRect = UiRectangle<int>;
+using UiFloatRect = UiRectangle<float>;

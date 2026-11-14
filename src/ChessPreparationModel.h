@@ -3,7 +3,7 @@
 #include "ChessCombo.h"
 #include "ChessManagementRules.h"
 #include "UiGestures.h"
-#include <SDL3/SDL_rect.h>
+#include "UiTypes.h"
 
 #include <algorithm>
 #include <cassert>
@@ -161,14 +161,14 @@ struct ChessPreparationRosterOrder
 
 struct ChessPreparationCardMotion
 {
-    SDL_Rect from{ };
-    SDL_Rect to{ };
+    UiRect from{ };
+    UiRect to{ };
     double startedAt{ };
     static constexpr double duration = 220;
 
     bool active(double now) const { return now < startedAt + duration; }
 
-    SDL_Rect frame(double now) const
+    UiRect frame(double now) const
     {
         const double t = std::clamp((now - startedAt) / duration, 0.0, 1.0);
         const double eased = 1 - (1 - t) * (1 - t) * (1 - t);

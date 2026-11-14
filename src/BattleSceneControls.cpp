@@ -9,24 +9,22 @@ constexpr int ButtonSize = 64;
 constexpr int ButtonGap = 8;
 constexpr int ButtonMargin = 12;
 
-bool pointInRect(SDL_FPoint point, const SDL_Rect& rect)
-{
-    return point.x >= rect.x && point.x < rect.x + rect.w
-        && point.y >= rect.y && point.y < rect.y + rect.h;
-}
 }
 
-std::optional<SDL_Rect> BattleControlLayout::rect(BattleControlId id) const
+std::optional<UiRect> BattleControlLayout::rect(BattleControlId id) const
 {
     const auto it = rects_.find(id);
-    return it == rects_.end() ? std::nullopt : std::optional<SDL_Rect>(it->second);
+    return it == rects_.end() ? std::nullopt : std::optional<UiRect>(it->second);
 }
 
-BattleControlId BattleControlLayout::hitTest(SDL_FPoint point) const
+BattleControlId BattleControlLayout::hitTest(UiPoint point) const
 {
     for (const auto& [id, rect] : rects_)
     {
-        if (pointInRect(point, rect)) return id;
+        if (rect.contains(point))
+        {
+            return id;
+        }
     }
     return BattleControlId::None;
 }
@@ -39,7 +37,7 @@ BattleControlLayout makeBattleControlLayout(int uiWidth)
     const int step = ButtonSize + ButtonGap;
     auto button = [&](int column, int row)
     {
-        return SDL_Rect{right - column * step, ButtonMargin + row * step, ButtonSize, ButtonSize};
+        return UiRect{ right - column * step, ButtonMargin + row * step, ButtonSize, ButtonSize };
     };
     layout.set(BattleControlId::Pause, button(0, 0));
     layout.set(BattleControlId::Log, button(1, 0));
@@ -87,7 +85,7 @@ void addBattleInspectorControls(BattleControlLayout& controls, const BattleInspe
     }
 }
 
-BattleControlId BattleControlCapture::onDown(PointerIdentity pointer, SDL_FPoint point, const BattleControlLayout& layout)
+BattleControlId BattleControlCapture::onDown(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout)
 {
     if (pointer_) return BattleControlId::None;
     const auto hit = layout.hitTest(point);
@@ -99,7 +97,7 @@ BattleControlId BattleControlCapture::onDown(PointerIdentity pointer, SDL_FPoint
     return hit;
 }
 
-BattleControlId BattleControlCapture::onUp(PointerIdentity pointer, SDL_FPoint point, const BattleControlLayout& layout)
+BattleControlId BattleControlCapture::onUp(PointerIdentity pointer, UiPoint point, const BattleControlLayout& layout)
 {
     if (!pointer_ || *pointer_ != pointer) return BattleControlId::None;
     const auto armed = armed_;

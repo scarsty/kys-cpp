@@ -21,9 +21,9 @@ public:
 
     void onTextInputEnded() override { editing_.reset(); }
 
-    std::optional<SDL_Rect> textInputArea() const override
+    std::optional<UiRect> textInputArea() const override
     {
-        return SDL_Rect{ text_x_, text_y_, font_size_ * 15, font_size_ };
+        return UiRect{ text_x_, text_y_, font_size_ * 15, font_size_ };
     }
 
     virtual void draw() override;
@@ -47,7 +47,7 @@ public:
     }
 
 protected:
-    void drawInputText(SDL_Rect area, Color color);
+    void drawInputText(UiRect area, Color color);
     TextInputState editing_;
     std::string title_;
     int text_x_ = 0, text_y_ = 0;

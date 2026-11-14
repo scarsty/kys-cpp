@@ -32,7 +32,7 @@ void TextInput::draw()
     drawInputText(*textInputArea(), draw_color);
 }
 
-void TextInput::drawInputText(SDL_Rect area, Color draw_color)
+void TextInput::drawInputText(UiRect area, Color draw_color)
 {
     auto* font = Font::getInstance();
     auto* renderer = UIRenderer::getInstance();

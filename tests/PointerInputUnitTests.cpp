@@ -8,8 +8,29 @@
 
 #include <functional>
 #include <string>
+#include <type_traits>
 
 using Catch::Approx;
+
+static_assert(!std::is_convertible_v<WindowPoint, UiPoint>);
+static_assert(!std::is_convertible_v<SDL_FPoint, UiPoint>);
+static_assert(!std::is_convertible_v<UiRect, SDL_Rect>);
+
+TEST_CASE("UI and window geometry convert at the input boundary including text-input areas", "[pointer_input]")
+{
+    const PresentGeometrySnapshot geometry{ .windowWidth = 1920, .windowHeight = 1080, .presentRect = { 160, 90, 1600, 900 }, .uiWidth = 1280, .uiHeight = 720 };
+    CHECK(geometry.toUiPosition({ 160, 90 }) == UiPoint{ 0, 0 });
+    CHECK(geometry.toUiPosition({ 960, 540 }) == UiPoint{ 640, 360 });
+    CHECK(geometry.toUiDelta({ 40, 50 }) == UiPoint{ 32, 40 });
+    const auto area = geometry.toWindowRect({ 640, 360, 240, 24 });
+    CHECK(area.x == 960);
+    CHECK(area.y == 540);
+    CHECK(area.w == 300);
+    CHECK(area.h == 30);
+    CHECK_FALSE(geometry.insidePresent({ 159, 540 }));
+    CHECK(geometry.insidePresent({ 160, 90 }));
+    CHECK_FALSE(geometry.insidePresent({ 1760, 990 }));
+}
 
 namespace
 {

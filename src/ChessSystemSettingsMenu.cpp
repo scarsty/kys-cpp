@@ -13,7 +13,7 @@ namespace
 {
 using namespace ChessUiStyle;
 
-constexpr SDL_Rect panelFrame{ 260, 30, 760, 660 };
+constexpr UiRect panelFrame{ 260, 30, 760, 660 };
 constexpr int rowX = panelFrame.x + 36;
 constexpr int rowWidth = panelFrame.w - 72;
 constexpr int rowHeight = 44;
@@ -22,7 +22,7 @@ constexpr int trackInset = 270;
 constexpr int trackWidth = rowWidth - 430;
 constexpr Color trackBackground{ 59, 54, 45, 230 };
 
-SDL_Rect rowFrame(int index)
+UiRect rowFrame(int index)
 {
     return { rowX, panelFrame.y + 82 + index * (rowHeight + rowGap), rowWidth, rowHeight };
 }
@@ -32,7 +32,7 @@ ActionFooter footer()
     return actionFooter({ rowX - 16, panelFrame.y, rowWidth + 32, panelFrame.h - 32 }, (rowWidth - 24) / 2, rowHeight);
 }
 
-int textY(SDL_Rect frame)
+int textY(UiRect frame)
 {
     return frame.y + (frame.h - Type::sectionTitle) / 2;
 }

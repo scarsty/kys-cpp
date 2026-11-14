@@ -37,7 +37,7 @@ public:
 private:
     PointerInput& pointer_ = PointerInput::instance();
     PresentGeometrySnapshot geometry_;
-    SDL_FPoint previous_;
+    UiPoint previous_;
 };
 }    // namespace
 
@@ -108,7 +108,7 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
     UiFlow ui(session);
     TestView root(memory, "delayed hover");
     int waiting{ }, shown{ }, released{ }, stage{ };
-    const auto addTarget = [&](int id, SDL_Rect frame)
+    const auto addTarget = [&](int id, UiRect frame)
     {
         auto* target = root.addChild<UiRegion>();
         target->setFrame(frame);

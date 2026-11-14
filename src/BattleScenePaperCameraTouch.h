@@ -19,7 +19,7 @@ struct PaperCameraTouchAction
 {
     PaperCameraTouchActionType type{ };
     BattleControlId control = BattleControlId::None;
-    SDL_FPoint delta{ };
+    UiPoint delta{ };
     float previousSpan{ };
     float currentSpan{ };
 };
@@ -43,15 +43,15 @@ private:
     struct Contact
     {
         Ownership ownership{ };
-        SDL_FPoint position{ };
+        UiPoint position{ };
         BattleControlId control = BattleControlId::None;
         bool tapEligible = true;
-        SDL_FPoint downPosition{ };
+        UiPoint downPosition{ };
     };
 
     struct PairGeometry
     {
-        SDL_FPoint centroid{ };
+        UiPoint centroid{ };
         float span{ };
     };
 
@@ -67,8 +67,8 @@ private:
     std::optional<TouchFingerKey> armedControlKey_;
     BattleControlId armedControl_ = BattleControlId::None;
     int controlContactCount_{ };
-    SDL_FPoint singleBaseline_{ };
-    SDL_FPoint singlePrevious_{ };
+    UiPoint singleBaseline_{ };
+    UiPoint singlePrevious_{ };
     bool singlePanActive_{ };
     PairGeometry pairPrevious_{ };
     bool pairBaselineValid_{ };

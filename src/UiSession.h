@@ -65,7 +65,7 @@ public:
         std::function<void()> rejectHeldInput = []
         {
         };
-        std::function<void(std::optional<SDL_Rect>)> textInput = [](auto)
+        std::function<void(std::optional<UiRect>)> textInput = [](auto)
         {
         };
     };
@@ -127,7 +127,7 @@ private:
     UiInput<bool> shutdownRequested_;
     UiActivationGate activationGate_;
     Widget* textInputTarget_{ };
-    std::optional<SDL_Rect> textInputArea_;
+    std::optional<UiRect> textInputArea_;
     bool windowInteractive_ = true;
     void updateTextInput();
     void endTextInput();

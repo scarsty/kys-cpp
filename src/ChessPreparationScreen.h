@@ -116,7 +116,7 @@ private:
                 });
     }
 
-    Control& addControl(UiFocusGroup& parent, std::string key, SDL_Rect frame, std::string tooltip, UiAction action);
+    Control& addControl(UiFocusGroup& parent, std::string key, UiRect frame, std::string tooltip, UiAction action);
     Control* findControl(const std::string& key) const;
     UiFocusGroup* controls_{ };
     struct Cards;
@@ -126,7 +126,7 @@ private:
 
     const ChessGameSession& session_;
     ChessGuiSessionAdapter &controller_;
-    std::optional<std::pair<std::string, SDL_Rect>> purchaseOrigin_;
+    std::optional<std::pair<std::string, UiRect>> purchaseOrigin_;
     ChessGameplayObservation observation_;
     ChessPreparationSelection selection_;
     ChessCharacterInspectorState characterInspector_;
@@ -136,7 +136,7 @@ private:
     struct PieceCard
     {
         ChessSessionPiece piece;
-        SDL_Rect frame{ };
+        UiRect frame{ };
         bool compact{ };
     };
 
@@ -147,17 +147,17 @@ private:
     EquipmentPopover* equipmentPopover_{ };
     UiRegion* popoverShield_{ };
     int dismissedPopoverId_ = -1;
-    SDL_Rect team_{ };
-    SDL_Rect bench_{ };
-    SDL_Rect shop_{ };
-    SDL_Rect inspector_{ };
-    SDL_Rect footer_{ };
+    UiRect team_{ };
+    UiRect bench_{ };
+    UiRect shop_{ };
+    UiRect inspector_{ };
+    UiRect footer_{ };
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
     UiPressGesture press_;
     std::string touchHint_;
     std::string notice_;
-    SDL_Rect noticeAnchor_{ };
+    UiRect noticeAnchor_{ };
     double noticeUntil_{ };
     std::vector<int> arrivalIds_;
     double arrivalUntil_{ };
@@ -214,27 +214,27 @@ private:
     void deploy(UiFlow& ui);
     std::string focusKey();
 
-    Control& button(std::string key, SDL_Rect frame, std::string text, UiAction action, ChessPreparationButtonOptions options = { });
-    Control& button(UiFocusGroup& parent, std::string key, SDL_Rect frame, std::string text, UiAction action,
+    Control& button(std::string key, UiRect frame, std::string text, UiAction action, ChessPreparationButtonOptions options = { });
+    Control& button(UiFocusGroup& parent, std::string key, UiRect frame, std::string text, UiAction action,
         ChessPreparationButtonOptions options = { });
-    void panel(SDL_Rect frame);
+    void panel(UiRect frame);
     void text(std::string value, int x, int y, int size = 18,
         Color color = { 236, 232, 214, 255 }, int width = 0, int lines = 1);
-    void image(std::string group, int id, SDL_Rect frame);
-    void icon(Icon icon, SDL_Rect frame, Color color = { 221, 200, 141, 255 });
-    void pieceCard(const ChessSessionPiece& piece, SDL_Rect frame, bool compact);
-    void drawPieceCard(const PieceCard& card, SDL_Rect frame);
-    std::vector<std::pair<int, SDL_Rect>> pieceEquipmentFrames(const PieceCard& card, SDL_Rect frame) const;
-    std::map<int, SDL_Rect> cardFrames() const;
-    void animateCardsFrom(const std::map<int, SDL_Rect>& previous);
-    void prose(const std::vector<PanelTextSourceRow>& rows, SDL_Rect frame);
+    void image(std::string group, int id, UiRect frame);
+    void icon(Icon icon, UiRect frame, Color color = { 221, 200, 141, 255 });
+    void pieceCard(const ChessSessionPiece& piece, UiRect frame, bool compact);
+    void drawPieceCard(const PieceCard& card, UiRect frame);
+    std::vector<std::pair<int, UiRect>> pieceEquipmentFrames(const PieceCard& card, UiRect frame) const;
+    std::map<int, UiRect> cardFrames() const;
+    void animateCardsFrom(const std::map<int, UiRect>& previous);
+    void prose(const std::vector<PanelTextSourceRow>& rows, UiRect frame);
     UiTask<void> previewControl(UiFlow ui, std::string key, std::uint64_t revision);
     UiTask<void> clearPreview(UiFlow ui);
     void showTooltip(const Control& control);
 
     struct Tooltip
     {
-        SDL_Rect frame;
+        UiRect frame;
         PanelTextLayout layout;
     };
 

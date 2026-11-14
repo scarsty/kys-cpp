@@ -142,8 +142,6 @@ TouchSample makeTouchSample(
 #ifdef __ANDROID__
     sample.cancelScope = TouchCancelScope::All;
 #endif
-    sample.normalizedPosition = {normalizedX, normalizedY};
-    sample.normalizedDelta = {normalizedDx, normalizedDy};
     sample.windowPosition = {
         normalizedX * static_cast<float>(geometry.windowWidth - 1),
         normalizedY * static_cast<float>(geometry.windowHeight - 1),
@@ -152,18 +150,9 @@ TouchSample makeTouchSample(
         normalizedDx * static_cast<float>(geometry.windowWidth - 1),
         normalizedDy * static_cast<float>(geometry.windowHeight - 1),
     };
-    sample.uiPosition = {
-        (sample.windowPosition.x - geometry.presentRect.x) * geometry.uiWidth / geometry.presentRect.w,
-        (sample.windowPosition.y - geometry.presentRect.y) * geometry.uiHeight / geometry.presentRect.h,
-    };
-    sample.uiDelta = {
-        sample.windowDelta.x * geometry.uiWidth / geometry.presentRect.w,
-        sample.windowDelta.y * geometry.uiHeight / geometry.presentRect.h,
-    };
-    sample.insidePresent = sample.windowPosition.x >= geometry.presentRect.x
-        && sample.windowPosition.x < geometry.presentRect.x + geometry.presentRect.w
-        && sample.windowPosition.y >= geometry.presentRect.y
-        && sample.windowPosition.y < geometry.presentRect.y + geometry.presentRect.h;
+    sample.uiPosition = geometry.toUiPosition(sample.windowPosition);
+    sample.uiDelta = geometry.toUiDelta(sample.windowDelta);
+    sample.insidePresent = geometry.insidePresent(sample.windowPosition);
     sample.pressure = pressure;
     sample.windowId = windowId;
     sample.timestamp = timestamp;
@@ -315,30 +304,38 @@ QueuedSdlEvent PointerInput::popPending()
     return event;
 }
 
-SDL_FPoint PointerInput::toUiPosition(SDL_FPoint windowPosition) const
+UiPoint PresentGeometrySnapshot::toUiPosition(WindowPoint windowPosition) const
 {
-    assert(geometry_.presentRect.w > 0 && geometry_.presentRect.h > 0);
+    assert(presentRect.w > 0 && presentRect.h > 0);
     return {
-        (windowPosition.x - geometry_.presentRect.x) * geometry_.uiWidth / geometry_.presentRect.w,
-        (windowPosition.y - geometry_.presentRect.y) * geometry_.uiHeight / geometry_.presentRect.h,
+        (windowPosition.x - presentRect.x) * uiWidth / presentRect.w,
+        (windowPosition.y - presentRect.y) * uiHeight / presentRect.h,
     };
 }
 
-SDL_FPoint PointerInput::toUiDelta(SDL_FPoint windowDelta) const
+UiPoint PresentGeometrySnapshot::toUiDelta(WindowPoint windowDelta) const
 {
-    assert(geometry_.presentRect.w > 0 && geometry_.presentRect.h > 0);
+    assert(presentRect.w > 0 && presentRect.h > 0);
     return {
-        windowDelta.x * geometry_.uiWidth / geometry_.presentRect.w,
-        windowDelta.y * geometry_.uiHeight / geometry_.presentRect.h,
+        windowDelta.x * uiWidth / presentRect.w,
+        windowDelta.y * uiHeight / presentRect.h,
     };
 }
 
-bool PointerInput::insidePresent(SDL_FPoint windowPosition) const
+bool PresentGeometrySnapshot::insidePresent(WindowPoint windowPosition) const
 {
-    return windowPosition.x >= geometry_.presentRect.x
-        && windowPosition.x < geometry_.presentRect.x + geometry_.presentRect.w
-        && windowPosition.y >= geometry_.presentRect.y
-        && windowPosition.y < geometry_.presentRect.y + geometry_.presentRect.h;
+    return windowPosition.x >= presentRect.x
+        && windowPosition.x < presentRect.x + presentRect.w
+        && windowPosition.y >= presentRect.y
+        && windowPosition.y < presentRect.y + presentRect.h;
+}
+
+SDL_Rect PresentGeometrySnapshot::toWindowRect(UiRect frame) const
+{
+    assert(uiWidth > 0 && uiHeight > 0);
+    return { presentRect.x + frame.x * presentRect.w / uiWidth,
+        presentRect.y + frame.y * presentRect.h / uiHeight,
+        frame.w * presentRect.w / uiWidth, frame.h * presentRect.h / uiHeight };
 }
 
 PointerEvent PointerInput::makeMousePointerEvent(const SDL_Event& event)
@@ -383,9 +380,9 @@ PointerEvent PointerInput::makeMousePointerEvent(const SDL_Event& event)
     default:
         assert(false);
     }
-    pointer.uiPosition = toUiPosition(pointer.windowPosition);
-    pointer.uiDelta = toUiDelta(pointer.windowDelta);
-    pointer.insidePresent = insidePresent(pointer.windowPosition);
+    pointer.uiPosition = geometry_.toUiPosition(pointer.windowPosition);
+    pointer.uiDelta = geometry_.toUiDelta(pointer.windowDelta);
+    pointer.insidePresent = geometry_.insidePresent(pointer.windowPosition);
     logicalPointerUiPosition_ = pointer.uiPosition;
     return pointer;
 }

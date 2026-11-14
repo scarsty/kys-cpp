@@ -16,7 +16,7 @@ inline void drawUiScrollbars(const UiScrollState& scroll)
         }
         const auto& track = bar->track;
         const auto& thumb = bar->thumb;
-        const bool hovered = SDL_PointInRectFloat(&pointer, &track);
+        const bool hovered = track.contains(pointer);
         panel(int(track.x), int(track.y), int(track.w), int(track.h), quietFill);
         panel(int(thumb.x), int(thumb.y), int(thumb.w), int(thumb.h),
             scroll.draggingScrollbar(axis) ? gold : hovered ? context :

@@ -3,6 +3,7 @@
 #include "UIRenderer.h"
 #include "UiFlow.h"
 #include "UiFocus.h"
+#include "UiGeometry.h"
 
 #include "BattleLogPresenter.h"
 #include "ChessPresentationHelpers.h"
@@ -18,11 +19,11 @@ using namespace KysChess::ChessUiStyle;
 namespace
 {
 // 固定 1280×720 畫布上的共用欄界；兩隊使用相同的一行式表格。
-constexpr std::array<int, 12> columns{0, 112, 140, 204, 252, 316, 352, 416, 514, 730, 853, 976};
+constexpr UiGeometry::TableColumns<12> columns{ { 0, 112, 140, 204, 252, 316, 352, 416, 514, 730, 853, 976 } };
 constexpr int teamHeaderHeight = 20;
 constexpr int summaryWidth = 240;
 
-SDL_Rect resultsFooter(int width, int height)
+UiRect resultsFooter(int width, int height)
 {
     return {Spacing::gutter, height - 68, width - Spacing::gutter * 2, 60};
 }
@@ -97,7 +98,7 @@ void BattleStatsView::setupPostBattle(const BattlePostBattleSummary &summary, co
     actions_->focusChild(0);
 }
 
-SDL_Rect BattleStatsView::actionRect(int action) const
+UiRect BattleStatsView::actionRect(int action) const
 {
     auto *engine = Engine::getInstance();
     const auto footer = resultsFooter(engine->getUIWidth(), engine->getUIHeight());
@@ -107,7 +108,7 @@ SDL_Rect BattleStatsView::actionRect(int action) const
             buttonHeight};
 }
 
-void BattleStatsView::drawTeam(int side, SDL_Rect frame)
+void BattleStatsView::drawTeam(int side, UiRect frame)
 {
     auto *font = Font::getInstance();
     const auto &team = teams_[side];
@@ -139,32 +140,36 @@ void BattleStatsView::drawTeam(int side, SDL_Rect frame)
               unit.dead ? Color{160, 160, 160, 255} : Color{255, 255, 255, 255});
         const auto *role = content_->role(unit.identity.realRoleId);
         assert(role);
-        fittedText(unit.identity.name, 16, x + 22, textY, columns[1] - 30, chessPieceTierColor(role->Cost));
-        font->draw(std::format("{}★", unit.star), 14, x + columns[1], smallTextY, gold);
+        const UiRect rowFrame{ x, textY, width, rowHeight };
+        const auto name = columns.cell(rowFrame, 0);
+        fittedText(unit.identity.name, 16, name.x + 22, textY, name.w - 30, chessPieceTierColor(role->Cost));
+        font->draw(std::format("{}★", unit.star), 14, columns.cell(rowFrame, 1).x, smallTextY, gold);
         const std::array<int, 5> values{entry.damageDealt, entry.dps, entry.damageTaken, entry.kills, unit.cancelDmg};
         const std::array<Color, 5> colors{gold, ink, context, sideColor, context};
         for (int col = 0; col < 5; ++col)
         {
-            fittedText(std::to_string(values[col]), 16, x + columns[col + 2], textY,
-                       columns[col + 3] - columns[col + 2] - 10, colors[col], true);
+            const auto cell = columns.cell(rowFrame, col + 2);
+            fittedText(std::to_string(values[col]), 16, cell.x, cell.y, cell.w - 10, colors[col], true);
         }
         // 目前生命與上限各自靠右；分隔線不隨三位／四位數移動。
-        constexpr int hpHalfWidth = (columns[8] - columns[7] - 20) / 2;
-        fittedText(unit.dead ? "退場" : std::to_string(unit.hpRemaining), 16, x + columns[7], textY, hpHalfWidth,
-                   unit.dead ? muted : positive, true);
+        const auto hp = columns.cell(rowFrame, 7);
+        const int hpHalfWidth = (hp.w - 20) / 2;
+        fittedText(unit.dead ? "退場" : std::to_string(unit.hpRemaining), 16, hp.x, textY, hpHalfWidth,
+            unit.dead ? muted : positive, true);
         if (!unit.dead)
         {
-            font->draw("/", 16, x + columns[7] + hpHalfWidth + 2, textY, muted);
-            fittedText(std::to_string(unit.maxHpRemaining), 16, x + columns[7] + hpHalfWidth + 10, textY, hpHalfWidth,
-                       muted, true);
+            font->draw("/", 16, hp.x + hpHalfWidth + 2, textY, muted);
+            fittedText(std::to_string(unit.maxHpRemaining), 16, hp.x + hpHalfWidth + 10, textY, hpHalfWidth,
+                muted, true);
         }
 
         // 每件裝備預留六個中文字；武學傷害共用欄界，方便逐行比較。
-        constexpr int equipmentWidth = (columns[9] - columns[8]) / 2;
+        const auto equipment = columns.cell(rowFrame, 8);
+        const int equipmentWidth = equipment.w / 2;
         for (int slot = 0; slot < 2; ++slot)
         {
             const int itemId = slot == 0 ? unit.weaponId : unit.armorId;
-            const int itemX = x + columns[8] + slot * equipmentWidth;
+            const int itemX = equipment.x + slot * equipmentWidth;
             if (itemId < 0)
             {
                 font->draw("—", 14, itemX, smallTextY, muted);
@@ -178,19 +183,18 @@ void BattleStatsView::drawTeam(int side, SDL_Rect frame)
         {
             if (entry.skillNames[skill].empty())
                 continue;
-            const int skillX = x + columns[9 + skill];
-            const int skillWidth = columns[10 + skill] - columns[9 + skill];
+            const auto cell = columns.cell(rowFrame, 9 + skill);
             const auto damage = std::to_string(entry.skillDamage[skill]);
-            const int nameWidth = skillWidth - skillDamageWidth - 14;
+            const int nameWidth = cell.w - skillDamageWidth - 14;
             const int nameSize = std::min(14, nameWidth * 2 / Font::getTextDrawSize(entry.skillNames[skill]));
-            font->draw(entry.skillNames[skill], nameSize, skillX, smallTextY, muted);
-            fittedText(damage, 14, skillX + nameWidth + 6, smallTextY, skillDamageWidth, ink, true);
+            font->draw(entry.skillNames[skill], nameSize, cell.x, smallTextY, muted);
+            fittedText(damage, 14, cell.x + nameWidth + 6, smallTextY, skillDamageWidth, ink, true);
         }
         y += rowHeight;
     }
 }
 
-void BattleStatsView::drawTeamSummary(int side, SDL_Rect frame)
+void BattleStatsView::drawTeamSummary(int side, UiRect frame)
 {
     auto *font = Font::getInstance();
     const auto &team = teams_[side];
@@ -261,8 +265,10 @@ void BattleStatsView::draw()
     const std::array<std::string, 11> headings{"棋子", "星",       "輸出", "DPS",         "承傷",       "擊殺",
                                                "抵消", "剩餘生命", "裝備", "武學 · 傷害", "武學 · 傷害"};
     for (std::size_t col = 0; col < headings.size(); ++col)
-        fittedText(headings[col], 14, 26 + columns[col], 44, columns[col + 1] - columns[col] - 10, muted,
-                   col >= 2 && col <= 7);
+    {
+        const auto cell = columns.cell({ 26, 44, tableWidth, 18 }, col);
+        fittedText(headings[col], 14, cell.x, cell.y, cell.w - 10, muted, col >= 2 && col <= 7);
+    }
     const auto footer = resultsFooter(width, height);
     constexpr int teamsTop = 62, teamGap = 6;
     const int teamHeight = (footer.y - Spacing::gap - teamsTop - teamGap) / 2;

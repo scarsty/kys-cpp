@@ -1,7 +1,9 @@
 #pragma once
+
 #include "Engine.h"
 #include "UiActions.h"
 #include "UiNavigation.h"
+#include "UiTypes.h"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -61,7 +63,7 @@ public:
     void dispatchPointerEvent(PointerEvent event);
     void dispatchTextEvent(EngineEvent& event);
 
-    virtual std::optional<SDL_Rect> textInputArea() const
+    virtual std::optional<UiRect> textInputArea() const
     {
         return { };
     }
@@ -143,9 +145,9 @@ public:
         return self;
     }
 
-    bool inSideUi(float x, float y) const
+    bool inSideUi(UiPoint point) const
     {
-        return visible_ && x > x_ && x < x_ + w_ && y > y_ && y < y_ + h_;
+        return visible_ && point.x > x_ && point.x < x_ + w_ && point.y > y_ && point.y < y_ + h_;
     }
 
     bool getVisible() const
@@ -173,7 +175,7 @@ public:
     bool hasKeyboardFocus() const;
     void focus();
 
-    SDL_Rect bounds() const
+    UiRect bounds() const
     {
         return { x_, y_, w_, h_ };
     }
@@ -305,8 +307,8 @@ public:
 protected:
     void notifyValueChanged();
 
-    Widget* hoverTarget(SDL_FPoint point);
-    Widget* findPointerTarget(SDL_FPoint point);
+    Widget* hoverTarget(UiPoint point);
+    Widget* findPointerTarget(UiPoint point);
 
     std::vector<std::unique_ptr<Widget>> childs_;
     bool visible_ = true;
@@ -342,7 +344,7 @@ private:
     bool dispatchAction(const UiAction& action);
     bool confirmInput();
     void repeatNavigation();
-    void updateActionHover(SDL_FPoint point);
+    void updateActionHover(UiPoint point);
 
     static double global_prev_present_ticks_;
     static double refresh_interval_;

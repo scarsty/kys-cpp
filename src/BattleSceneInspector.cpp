@@ -11,7 +11,7 @@ namespace
 {
 namespace Ui = KysChess::ChessUiStyle;
 
-void drawResourceBar(SDL_Rect frame, int value, int maximum, Color color, const char* name)
+void drawResourceBar(UiRect frame, int value, int maximum, Color color, const char* name)
 {
     Ui::label(name, Ui::Type::metadata, frame.x, frame.y, Ui::muted, 56);
     const auto amount = std::format("{} / {}", value, maximum);
@@ -55,7 +55,7 @@ BattleControlLayout BattleSceneHades::battleControlLayout() const
     return layout;
 }
 
-int BattleSceneHades::pieceAtPoint(SDL_FPoint point) const
+int BattleSceneHades::pieceAtPoint(UiPoint point) const
 {
     // 擁擠時選擇最靠近游標的棋子中心，避免以單位編號決定命中。
     int selected = -1;
@@ -63,7 +63,10 @@ int BattleSceneHades::pieceAtPoint(SDL_FPoint point) const
     for (const auto& target : piece_hit_targets_)
     {
         const auto& rect = target.frame;
-        if (point.x < rect.x || point.x >= rect.x + rect.w || point.y < rect.y || point.y >= rect.y + rect.h) continue;
+        if (!rect.contains(point))
+        {
+            continue;
+        }
         const float distance = std::hypot(point.x - rect.x - rect.w / 2, point.y - rect.y - rect.h / 2);
         if (distance < nearest)
         {
@@ -74,7 +77,7 @@ int BattleSceneHades::pieceAtPoint(SDL_FPoint point) const
     return selected;
 }
 
-void BattleSceneHades::selectPieceAtPoint(SDL_FPoint point)
+void BattleSceneHades::selectPieceAtPoint(UiPoint point)
 {
     const int selected = pieceAtPoint(point);
     if (selected < 0) { dismissPieceInspector(); return; }
@@ -132,7 +135,7 @@ void BattleSceneHades::drawPieceInspector()
     inspector_layout_ = makeBattleInspectorLayout(heights, inspector_layout_.page);
     const auto controls = battleControlLayout();
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-    const auto control = [&](BattleControlId id, SDL_Rect frame, Ui::Icon icon, bool disabled)
+    const auto control = [&](BattleControlId id, UiRect frame, Ui::Icon icon, bool disabled)
     {
         const Ui::ControlState state{.hovered = controls.hitTest(pointer) == id, .disabled = disabled};
         Ui::controlSurface(frame, state);

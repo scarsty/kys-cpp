@@ -39,7 +39,7 @@ public:
     std::unique_ptr<KysChess::ChessMod> chess_mod_;
     CloudGroup* cloud_group_{};
 
-    SDL_Rect preparation_button_{ 1032, 20, 216, 60 };
+    UiRect preparation_button_{ 1032, 20, 216, 60 };
 
     SubMapInfo* getMapInfo() { return submap_info_; }
 

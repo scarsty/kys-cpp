@@ -178,7 +178,7 @@ public:
 
     void setSearchEnabled(bool value) { searchEnabled_ = value; }
 
-    void setDetailRenderer(std::function<void(int, SDL_Rect)> renderer) { detailRenderer_ = std::move(renderer); }
+    void setDetailRenderer(std::function<void(int, UiRect)> renderer) { detailRenderer_ = std::move(renderer); }
 
     void layout() override;
     void draw() override;
@@ -212,7 +212,7 @@ private:
     int detailControlCount_{ };
     bool detailsUsed_{ };
     std::optional<float> restoredDetailScroll_;
-    std::function<void(int, SDL_Rect)> detailRenderer_;
+    std::function<void(int, UiRect)> detailRenderer_;
     std::string actionLabel_ = "選擇";
     std::string category_;
     std::string query_;
@@ -245,22 +245,22 @@ private:
     UiTask<void> dismissSelection(UiFlow ui);
     UiTask<void> search(UiFlow ui);
     UiTask<void> showCombo(UiFlow ui, int index, int comboId);
-    Control& control(SDL_Rect frame, UiAction activate, bool enabled = true);
-    Control& control(Widget& owner, int& count, SDL_Rect frame, UiAction activate, bool enabled);
-    Control& detailControl(SDL_Rect frame, UiAction activate);
-    Control& itemControl(SDL_Rect frame, int index);
-    void button(SDL_Rect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
-    void inspector(SDL_Rect frame);
+    Control& control(UiRect frame, UiAction activate, bool enabled = true);
+    Control& control(Widget& owner, int& count, UiRect frame, UiAction activate, bool enabled);
+    Control& detailControl(UiRect frame, UiAction activate);
+    Control& itemControl(UiRect frame, int index);
+    void button(UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
+    void inspector(UiRect frame);
     void resetDetails();
-    void layoutDetails(SDL_Rect viewport, int contentHeight);
+    void layoutDetails(UiRect viewport, int contentHeight);
     void closeInspection();
-    void characterInspector(const ChessCharacterPresentation& character, SDL_Rect frame,
-        std::optional<SDL_Rect> navigationFrame = std::nullopt);
+    void characterInspector(const ChessCharacterPresentation& character, UiRect frame,
+        std::optional<UiRect> navigationFrame = std::nullopt);
     void drawChoice();
     void drawTalent();
     void drawOverview();
     void drawTabbed();
-    void drawOverviewBody(SDL_Rect frame, int fontSize);
+    void drawOverviewBody(UiRect frame, int fontSize);
     std::string confirmationLabel() const;
 };
 }    // namespace KysChess

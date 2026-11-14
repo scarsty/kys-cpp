@@ -200,11 +200,12 @@ std::string lateBloomerBattleFeedback(const ChessGameSession& session, const Che
     co_await showBattleCompletionMessage(ui, session, result, std::format("勝利！獲得${}{}{} 經驗+{}{}{}", gold->primaryId, interestMessage, comboMessage, experience->value, levelMessage, nextInformation));
 }
 
-std::function<void(int, SDL_Rect)> makeBattleMapPreviewPanel(
+std::function<void(int, UiRect)> makeBattleMapPreviewPanel(
     const ChessGameSession& session,
     std::vector<int> mapIds)
 {
-    return [&session, mapIds = std::move(mapIds)](int row, SDL_Rect panelFrame) {
+    return [&session, mapIds = std::move(mapIds)](int row, UiRect panelFrame)
+    {
         if (row < 0 || row >= static_cast<int>(mapIds.size()))
         {
             return;
@@ -441,7 +442,7 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
 [[nodiscard]] UiTask<int> runSelection(UiFlow& ui,
     const std::string& title,
     const SessionMenuData& data,
-    std::function<void(int, SDL_Rect)> detailRenderer = { },
+    std::function<void(int, UiRect)> detailRenderer = { },
     bool exitable = true)
 {
     if (data.cards.empty())
