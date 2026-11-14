@@ -1763,7 +1763,7 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
 {
     if (event.phase == PointerPhase::Cancel)
     {
-        return UiRegion::onPointerEvent(event);
+        return PointerResult::Ignored;
     }
     screen.touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
     if (screen.touchInput_ && event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
@@ -1806,7 +1806,7 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
     {
         screen.press_.reset();
     }
-    return UiRegion::onPointerEvent(event);
+    return PointerResult::Ignored;
 }
 
 void ChessPreparationScreen::Control::bindPreview()
@@ -1880,12 +1880,9 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
 {
     if (event.phase == PointerPhase::ButtonDown)
     {
-        const auto* target = findPointerTarget(event.uiPosition);
-        const auto* control = target && target->parent() == controls_ ? static_cast<const Control*>(target) : nullptr;
-        confirmation_.cancelUnless(control ? control->key : std::string{ });
-        if (confirmation_.armedKey.empty()) touchHint_.clear();
+        confirmation_.reset();
+        touchHint_.clear();
     }
-    if (event.phase == PointerPhase::Cancel) { onPointerInputReset(); return PointerResult::Released; }
     touchInput_ = event.source == PointerSource::Touch || GameUtil::isMobileDevice();
     if (!popoverShield_->getVisible() && event.phase == PointerPhase::Wheel && view_ == View::Piece
         && characterInspector_.expanded && inspector_.contains(event.uiPosition))

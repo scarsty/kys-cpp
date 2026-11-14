@@ -34,6 +34,21 @@ TEST_CASE("Scrollable choices suppress activation after dragging and reset captu
     event.uiPosition.y = -100;
     list.onPointerEvent(event);
     CHECK(list.offset().y == offset.y);
+
+    event.uiPosition = { 30, 60 };
+    const int tapped = list.indexAt(event.uiPosition);
+    event.phase = PointerPhase::ButtonDown;
+    list.onPointerEvent(event);
+    event.phase = PointerPhase::ButtonUp;
+    CHECK(list.onPointerEvent(event) == Widget::PointerResult::Clicked);
+    CHECK(list.selected() == tapped);
+
+    event.phase = PointerPhase::ButtonDown;
+    list.onPointerEvent(event);
+    list.scrollBy({ 0, 25 });
+    event.phase = PointerPhase::ButtonUp;
+    CHECK(list.onPointerEvent(event) == Widget::PointerResult::Handled);
+    CHECK(list.selected() == tapped);
 }
 
 TEST_CASE("Live scroll areas retain reading position and stop following on user input", "[ui][interactions]")

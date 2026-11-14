@@ -54,8 +54,8 @@ public:
     {
         Ignored,
         Handled,
-        Captured,
-        Released,
+        Captured,    // 後續事件只交給此控制項；放開或取消時由框架結束擷取。
+        Clicked,     // 已辨識完整點擊，由框架派送動作。
     };
 
     void dispatchInput(EngineEvent& event);
@@ -224,6 +224,16 @@ public:
     }
 
 protected:
+    // 點擊目標沿用框架的按壓辨識；手勢控制項自行辨識，確認不傳給祖先。
+    enum class PointerBehavior
+    {
+        Passive,
+        Click,
+        Gesture
+    };
+
+    void setPointerBehavior(PointerBehavior behavior) { pointer_behavior_ = behavior; }
+
     virtual void onValueChanged() { }
 
     virtual std::optional<UiRect> textInputArea() const { return { }; }
@@ -253,6 +263,7 @@ protected:
 
     virtual bool onNavigate(UiNavigation navigation);
 
+    // 補充此控制項的手勢；Ignored 交回框架，不需呼叫基底實作。
     virtual PointerResult onPointerEvent(const PointerEvent& event);
 
     virtual void onTouchSample(const TouchSample& sample)
@@ -261,7 +272,6 @@ protected:
 
     virtual void onPointerInputReset()
     {
-        state_ = NodeNormal;
     }
 
     virtual TouchPolicy touchPolicy() const
@@ -293,6 +303,7 @@ protected:
 private:
     std::vector<std::unique_ptr<Widget>> childs_;
     State state_ = NodeNormal;
+    PointerBehavior pointer_behavior_ = PointerBehavior::Passive;
     void setPositionImpl(int x, int y);
     void setVisibleImpl(bool visible);
     void setEnabledImpl(bool enabled);
@@ -341,20 +352,14 @@ private:
     Widget* parent_{ };
     void resetPointerState();
 
-    struct RoutedPointerEvent
-    {
-        Widget* target{ };
-        PointerResult result{ };
-    };
-
     void drawSelfChilds();
     void layoutSelfChilds();
     bool dispatchFocusedInput(EngineEvent& event, bool repeated = false);
-    std::optional<RoutedPointerEvent> routePointerEventToAncestors(
+    PointerResult handlePointerEvent(const PointerEvent& event);
+    void routePointerEventToAncestors(
         Widget* target,
         const PointerEvent& event);
     void notifyPointerActivationPath(Widget* target);
-    void bubblePointerEventPath(Widget* target, const PointerEvent& event);
     void clearPointerHoverSelfChilds();
     static void resetPointerInputForSystemTransition();
     bool containsPointerTarget(const Widget* target) const;

@@ -7,6 +7,7 @@
 
 Head::Head(Role* r)
 {
+    setPointerBehavior(PointerBehavior::Click);
     role_ = r;
     setTextPosition(20, 65).setFontSize(20).setTextColor({ 255, 255, 255, 255 }).setHaveBox(false);
 }

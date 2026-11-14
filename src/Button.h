@@ -12,6 +12,7 @@ class Button : public TextBox
   public:
     Button()
     {
+        setPointerBehavior(PointerBehavior::Click);
         resize_with_text_ = true;
     }
 

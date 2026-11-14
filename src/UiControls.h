@@ -83,9 +83,7 @@ class UiSlider : public UiRegion
 public:
     explicit UiSlider(int value = 0) : value_(std::clamp(value, 0, 100))
     {
-        onClick(*this, []
-            {
-            });
+        setPointerBehavior(PointerBehavior::Gesture);
     }
 
     void layoutTrack(UiRect row, int trackX, int trackWidth)
@@ -134,13 +132,12 @@ public:
             }
             return PointerResult::Handled;
         }
-        return UiRegion::onPointerEvent(event);
+        return PointerResult::Ignored;
     }
 
     void onPointerInputReset() override
     {
         dragging_ = false;
-        UiRegion::onPointerInputReset();
     }
 
 private:

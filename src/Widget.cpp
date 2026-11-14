@@ -76,6 +76,7 @@ void Widget::clearChilds()
 
 void Widget::resetPointerState()
 {
+    state_ = NodeNormal;
     onPointerInputReset();
     for (const auto& child : childs_)
     {
@@ -150,23 +151,21 @@ void Widget::invalidateInteractions()
 
 void Widget::cancelPointerCapture()
 {
-    auto captured = pointer_capture_;
+    auto* captured = std::exchange(pointer_capture_, nullptr);
     if (!captured)
     {
-        pointer_capture_ = nullptr;
         return;
     }
-    pointer_capture_ = nullptr;
     PointerEvent cancel;
     cancel.phase = PointerPhase::Cancel;
     cancel.source = pointer_capture_identity_.source;
     cancel.pointerId = pointer_capture_identity_.pointerId;
     cancel.button = pointer_capture_identity_.button;
     cancel.uiPosition = PointerInput::instance().logicalPointerUiPosition();
-    captured->onPointerEvent(cancel);
+    captured->handlePointerEvent(cancel);
     if (auto* owner = input_root_; owner)
     {
-        owner->bubblePointerEventPath(captured, cancel);
+        owner->onPointerInputReset();
     }
 }
 
@@ -262,32 +261,49 @@ bool Widget::hasKeyboardFocus() const
     return false;
 }
 
-Widget::PointerResult Widget::onPointerEvent(const PointerEvent& event)
+Widget::PointerResult Widget::onPointerEvent(const PointerEvent&)
 {
-    if (focus_direction_)
+    return PointerResult::Ignored;
+}
+
+Widget::PointerResult Widget::handlePointerEvent(const PointerEvent& event)
+{
+    if (!enabled_)
     {
-        return PointerResult::Ignored;
+        return PointerResult::Handled;
+    }
+    const bool inside = inSideUi(event.uiPosition);
+    if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
+    {
+        state_ = event.phase == PointerPhase::ButtonUp && inside ? NodePass : NodeNormal;
+    }
+    else if (event.phase == PointerPhase::Motion && pointer_behavior_ != PointerBehavior::Passive)
+    {
+        state_ = NodeNormal;
+        if (inside)
+        {
+            state_ = pointer_capture_ == this ? NodePress : NodePass;
+        }
+    }
+    const auto result = onPointerEvent(event);
+    if (result != PointerResult::Ignored || pointer_behavior_ != PointerBehavior::Click)
+    {
+        return result;
     }
     if (event.phase == PointerPhase::Motion)
     {
-        state_ = inSideUi(event.uiPosition) ? NodePass : NodeNormal;
-        return state_ == NodePass ? PointerResult::Handled : PointerResult::Ignored;
+        return inside ? PointerResult::Handled : PointerResult::Ignored;
     }
     if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonDown
-        && inSideUi(event.uiPosition))
+        && inside)
     {
         focus();
         state_ = NodePress;
         return PointerResult::Captured;
     }
-    if (event.button == SDL_BUTTON_LEFT
-        && (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel))
+    if (event.button == SDL_BUTTON_LEFT && event.phase == PointerPhase::ButtonUp && inside)
     {
-        state_ = event.phase == PointerPhase::ButtonUp
-                && inSideUi(event.uiPosition) ?
-            NodePass :
-            NodeNormal;
-        return PointerResult::Released;
+        return PointerResult::Clicked;
     }
     return PointerResult::Ignored;
 }
@@ -314,21 +330,32 @@ Widget* Widget::findPointerTarget(UiPoint uiPoint)
     return nullptr;
 }
 
-std::optional<Widget::RoutedPointerEvent> Widget::routePointerEventToAncestors(
+void Widget::routePointerEventToAncestors(
     Widget* target,
     const PointerEvent& event)
 {
     assert(containsPointerTarget(target));
     for (auto* control = target;; control = control->parent_)
     {
-        const auto result = control->enabled_ ? control->onPointerEvent(event) : PointerResult::Handled;
+        const auto result = control->handlePointerEvent(event);
+        if (result == PointerResult::Captured)
+        {
+            assert(event.phase == PointerPhase::ButtonDown);
+            pointer_capture_ = control;
+            pointer_capture_identity_ = { event.source, event.pointerId, event.button };
+            control->state_ = NodePress;
+            if (!control->visible_ || !control->enabled_)
+            {
+                cancelPointerCapture();
+            }
+        }
         if (result != PointerResult::Ignored)
         {
-            return RoutedPointerEvent{ control, result };
+            return;
         }
         if (control == this)
         {
-            return std::nullopt;
+            return;
         }
     }
 }
@@ -341,22 +368,6 @@ void Widget::notifyPointerActivationPath(Widget* target)
         if (control->confirmInput() || control == this)
         {
             return;
-        }
-    }
-}
-
-void Widget::bubblePointerEventPath(Widget* target, const PointerEvent& event)
-{
-    if (!containsPointerTarget(target))
-    {
-        return;
-    }
-    for (auto* control = target; control != this;)
-    {
-        control = control->parent_;
-        if (control->onPointerEvent(event) != PointerResult::Ignored)
-        {
-            break;
         }
     }
 }
@@ -392,7 +403,6 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     {
         action_hover_keyboard_ = false;
     }
-    const PointerIdentity identity{ event.source, event.pointerId, event.button };
     if (event.source == PointerSource::Mouse && event.button == SDL_BUTTON_RIGHT
         && event.phase == PointerPhase::ButtonUp)
     {
@@ -405,66 +415,42 @@ void Widget::dispatchPointerEvent(PointerEvent event)
         clearPointerHoverSelfChilds();
     }
 
-    if (event.phase == PointerPhase::ButtonDown)
+    if (event.phase == PointerPhase::ButtonDown && pointer_capture_)
     {
-        auto target = findPointerTarget(event.uiPosition);
-        if (!target)
-        {
-            target = this;
-        }
-        const auto routed = routePointerEventToAncestors(target, event);
-        if (routed && routed->result == PointerResult::Captured)
-        {
-            pointer_capture_ = routed->target;
-            pointer_capture_identity_ = identity;
-            bubblePointerEventPath(routed->target, event);
-            if (!routed->target->visible_
-                || !containsPointerTarget(routed->target))
-            {
-                cancelPointerCapture();
-            }
-        }
         return;
     }
 
-    if (auto captured = pointer_capture_)
+    if (auto* captured = pointer_capture_; captured && event.phase != PointerPhase::Wheel)
     {
         if (!captured->visible_ || !containsPointerTarget(captured))
         {
             cancelPointerCapture();
             return;
         }
-        if (pointer_capture_identity_.source == identity.source
-            && pointer_capture_identity_.pointerId == identity.pointerId
-            && (event.phase == PointerPhase::Motion || pointer_capture_identity_.button == identity.button))
+        if (pointer_capture_identity_.source != event.source
+            || pointer_capture_identity_.pointerId != event.pointerId
+            || (event.phase != PointerPhase::Motion && pointer_capture_identity_.button != event.button))
         {
-            const auto result = captured->onPointerEvent(event);
-            if (result == PointerResult::Ignored)
-            {
-                bubblePointerEventPath(captured, event);
-            }
-            if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
-            {
-                pointer_capture_ = nullptr;
-                if (result == PointerResult::Released
-                    && event.phase == PointerPhase::ButtonUp
-                    && captured->inSideUi(event.uiPosition))
-                {
-                    notifyPointerActivationPath(captured);
-                }
-            }
             return;
         }
-    }
-
-    if (event.phase == PointerPhase::Wheel)
-    {
-        auto target = findPointerTarget(event.uiPosition);
-        if (!target)
+        if (event.phase == PointerPhase::Cancel)
         {
-            target = this;
+            cancelPointerCapture();
+            return;
         }
-        routePointerEventToAncestors(target, event);
+        if (event.phase == PointerPhase::ButtonUp)
+        {
+            pointer_capture_ = nullptr;
+        }
+        const auto result = captured->handlePointerEvent(event);
+        if (result == PointerResult::Clicked && event.phase == PointerPhase::ButtonUp)
+        {
+            notifyPointerActivationPath(captured);
+        }
+        return;
+    }
+    if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
+    {
         return;
     }
 
@@ -473,11 +459,7 @@ void Widget::dispatchPointerEvent(PointerEvent event)
     {
         target = this;
     }
-    if (target->onPointerEvent(event) == PointerResult::Ignored)
-    {
-        bubblePointerEventPath(target, event);
-    }
-    return;
+    routePointerEventToAncestors(target, event);
 }
 
 void Widget::resetPointerInputForSystemTransition()
@@ -633,6 +615,10 @@ void Widget::checkSelfState(EngineEvent& e)
 void Widget::onClick(Widget& target, UiAction action)
 {
     target.click_action_ = std::move(action);
+    if (target.pointer_behavior_ == PointerBehavior::Passive)
+    {
+        target.pointer_behavior_ = PointerBehavior::Click;
+    }
 }
 
 void Widget::onHover(Widget& target, UiAction action, UiHoverOptions options)
@@ -696,7 +682,7 @@ bool Widget::activate(const UiAction& action)
 
 bool Widget::confirmInput()
 {
-    return !enabled_ || dispatchAction(click_action_);
+    return !enabled_ || dispatchAction(click_action_) || pointer_behavior_ == PointerBehavior::Gesture;
 }
 
 Widget* Widget::hoverTarget(UiPoint point)

@@ -169,8 +169,7 @@ ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(UiRect frame, i
 
 Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const PointerEvent& event)
 {
-    const auto result = UiRegion::onPointerEvent(event);
-    if (result == PointerResult::Released && event.phase == PointerPhase::ButtonUp && inSideUi(event.uiPosition))
+    if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT && inSideUi(event.uiPosition))
     {
         if (screen.doubleClickConfirms_ && itemIndex >= 0 && screen.items_[itemIndex].actionEnabled)
         {
@@ -189,7 +188,7 @@ Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const Pointe
             screen.clicks_.reset();
         }
     }
-    return result;
+    return PointerResult::Ignored;
 }
 
 void ChessSelectionScreen::button(UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options)

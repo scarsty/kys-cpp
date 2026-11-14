@@ -15,6 +15,7 @@ public:
 
     explicit UiRegion(UiRect frame = { })
     {
+        setPointerBehavior(PointerBehavior::Click);
         setFrame(frame);
     }
 

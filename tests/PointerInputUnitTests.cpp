@@ -425,15 +425,15 @@ TEST_CASE("Pointer route offers an ignored wheel to its ancestor exactly once", 
     CHECK(outside.calls == 0);
 }
 
-TEST_CASE("Pointer route keeps a capturing child ahead of its ancestor", "[pointer_routing]")
+TEST_CASE("A captured pointer stays with one child until release or cancellation", "[pointer_routing]")
 {
     PointerRouteProbe root;
     auto* child = root.addChild<PointerRouteProbe>();
     root.setSize(100, 100);
     child->setSize(100, 100);
-    root.handle = child->handle = [](const auto&)
+    root.handle = child->handle = [](const auto& event)
     {
-        return Widget::PointerResult::Captured;
+        return event.phase == PointerPhase::ButtonDown ? Widget::PointerResult::Captured : Widget::PointerResult::Ignored;
     };
     PointerEvent event{ };
     event.phase = PointerPhase::ButtonDown;
@@ -442,12 +442,34 @@ TEST_CASE("Pointer route keeps a capturing child ahead of its ancestor", "[point
     event.uiPosition = { 10, 10 };
     root.dispatchPointerEvent(event);
     CHECK(child->calls == 1);
-    CHECK(root.calls == 1);
+    CHECK(root.calls == 0);
 
+    event.pointerId = 2;
+    root.dispatchPointerEvent(event);
+    event.phase = PointerPhase::ButtonUp;
+    root.dispatchPointerEvent(event);
+    CHECK(child->calls == 1);
+
+    event.pointerId = 0;
     event.phase = PointerPhase::Motion;
     root.dispatchPointerEvent(event);
     CHECK(child->calls == 2);
-    CHECK(root.calls == 1);
+    CHECK(root.calls == 0);
+    event.phase = PointerPhase::ButtonUp;
+    root.dispatchPointerEvent(event);
+    CHECK(child->calls == 3);
+    CHECK(root.calls == 0);
+    CHECK(child->getState() == Widget::NodePass);
+    event.phase = PointerPhase::ButtonDown;
+    root.dispatchPointerEvent(event);
+    event.phase = PointerPhase::Cancel;
+    root.dispatchPointerEvent(event);
+    CHECK(child->calls == 5);
+    CHECK(root.calls == 0);
+    CHECK(child->getState() == Widget::NodeNormal);
+    event.phase = PointerPhase::ButtonUp;
+    root.dispatchPointerEvent(event);
+    CHECK(child->calls == 5);
 }
 
 TEST_CASE("Ignored child lets the 2D camera ancestor capture and drag", "[pointer_routing][battle_camera]")

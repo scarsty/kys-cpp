@@ -2332,7 +2332,7 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
             return PointerResult::Handled;
         }
     }
-    return Widget::onPointerEvent(event);
+    return PointerResult::Ignored;
 }
 
 TouchPolicy BattleSceneHades::touchPolicy() const
@@ -2695,7 +2695,7 @@ public:
         }
         if (event.button != SDL_BUTTON_LEFT)
         {
-            return Widget::onPointerEvent(event);
+            return PointerResult::Ignored;
         }
         if (event.phase == PointerPhase::ButtonDown)
         {

@@ -27,7 +27,7 @@ class UiChoiceList : public UiScrollArea
     {
         if (!state().contains(point))
             return -1;
-        return std::min(count_ - 1, int(point.y - state().viewport().y + offset().y) / rowHeight_);
+        return std::min(count_ - 1, int(contentPoint(point).y) / rowHeight_);
     }
 
     void select(int index)
@@ -53,32 +53,20 @@ class UiChoiceList : public UiScrollArea
         return UiScrollArea::onNavigate(navigation);
     }
 
-    PointerResult onPointerEvent(const PointerEvent &event) override
+protected:
+    bool onTap(UiPoint start, UiPoint end) override
     {
-        if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
+        const int pressed = int(start.y) / rowHeight_;
+        if (pressed < 0 || pressed >= count_ || pressed != int(end.y) / rowHeight_)
         {
-            pressed_ = indexAt(event.uiPosition);
+            return false;
         }
-        const int pressed = pressed_;
-        const auto result = UiScrollArea::onPointerEvent(event);
-        if (result == PointerResult::Released)
-        {
-            if (pressed < 0 || pressed != indexAt(event.uiPosition))
-                return PointerResult::Handled;
-            select(pressed);
-        }
-        return result;
-    }
-
-    void onPointerInputReset() override
-    {
-        UiScrollArea::onPointerInputReset();
-        pressed_ = -1;
+        select(pressed);
+        return true;
     }
 
   private:
     int count_{};
     int rowHeight_ = 1;
     int selected_{};
-    int pressed_ = -1;
 };

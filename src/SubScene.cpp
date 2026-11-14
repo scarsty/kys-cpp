@@ -245,7 +245,7 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
 {
     if (event.button != SDL_BUTTON_LEFT)
     {
-        return Scene::onPointerEvent(event);
+        return PointerResult::Ignored;
     }
     if (event.phase == PointerPhase::ButtonDown)
     {

@@ -17,9 +17,7 @@ public:
 
     explicit UiScrollArea(Keys keys = Keys::All) : keys_(keys)
     {
-        onClick(*this, []
-            {
-            });
+        setPointerBehavior(PointerBehavior::Gesture);
     }
 
     void layout(UiRect viewport, UiSize content)
@@ -123,7 +121,7 @@ public:
         return true;
     }
 
-    PointerResult onPointerEvent(const PointerEvent& event) override
+    PointerResult onPointerEvent(const PointerEvent& event) final
     {
         if (event.phase == PointerPhase::Cancel)
         {
@@ -138,12 +136,9 @@ public:
         }
         if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
         {
-            if (findPointerTarget(event.uiPosition) != this)
-            {
-                return PointerResult::Ignored;
-            }
             focus();
             start_ = event.uiPosition;
+            contentStart_ = contentPoint(event.uiPosition);
             dragged_ = scroll_.beginScrollbarDrag(event.uiPosition);
             if (dragged_)
             {
@@ -169,23 +164,34 @@ public:
         }
         if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT)
         {
-            const bool tap = !dragged_ && scroll_.contains(event.uiPosition);
+            const bool tap = !dragged_ && scroll_.contains(start_) && scroll_.contains(event.uiPosition);
             onPointerInputReset();
-            return tap ? PointerResult::Released : PointerResult::Handled;
+            return tap && onTap(contentStart_, contentPoint(event.uiPosition)) ? PointerResult::Clicked : PointerResult::Handled;
         }
         return PointerResult::Ignored;
     }
 
-    void onPointerInputReset() override
+    void onPointerInputReset() final
     {
         scroll_.cancelDrag();
         dragged_ = false;
+    }
+
+protected:
+    // 使用按下與放開時各自的內容座標，期間捲動不會誤認為同一列。
+    virtual bool onTap(UiPoint start, UiPoint end) { return true; }
+
+    UiPoint contentPoint(UiPoint point) const
+    {
+        const auto viewport = scroll_.viewport();
+        return { point.x - viewport.x + offset().x, point.y - viewport.y + offset().y };
     }
 
 private:
     UiScrollState scroll_;
     Keys keys_;
     UiPoint start_{ };
+    UiPoint contentStart_{ };
     bool dragged_{ };
     bool following_{ };
 
