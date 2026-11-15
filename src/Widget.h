@@ -153,6 +153,14 @@ public:
     bool hasKeyboardFocus() const;
     void focus();
 
+    struct FocusPosition
+    {
+        std::vector<int> children;
+        bool keyboard{ };
+    };
+    FocusPosition focusPosition() const;
+    void restoreFocusPosition(const FocusPosition& position);
+
     UiRect bounds() const
     {
         return { x_, y_, w_, h_ };

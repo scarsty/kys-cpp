@@ -193,6 +193,19 @@ struct ChessPreparationScreen::Cards : Widget
                 }
             }
         }
+        // 商店標記包住完整招募卡，包含下方獨立的價格按鈕。
+        for (const auto& card : screen.shopCards_)
+        {
+            if (card.emphasis.animated)
+            {
+                attentionOutline(card.frame, card.emphasis.color, card.emphasis.thickness);
+            }
+            fill({ card.frame.x + 1, card.frame.y + 3, 3, card.frame.h - 6 }, card.tier);
+            if (card.banned)
+            {
+                bannedOutline(card.frame);
+            }
+        }
     }
 };
 
@@ -301,7 +314,7 @@ ChessPreparationScreen::Control& ChessPreparationScreen::button(UiFocusGroup& pa
     }
     auto& control = addControl(parent, std::move(key), frame, std::move(options.tooltip), std::move(action));
     control.setEnabled(options.enabled);
-    control.appearance = ButtonAppearance{ .label = std::move(label), .selected = options.selected, .treatment = options.treatment, .color = options.color, .icon = options.icon };
+    control.appearance = ButtonAppearance{ .label = std::move(label), .selected = options.selected, .treatment = options.treatment, .color = options.color, .icon = options.icon, .iconSize = options.iconSize };
     return control;
 }
 
@@ -309,7 +322,7 @@ void ChessPreparationScreen::Control::draw()
 {
     if (appearance)
     {
-        const auto& [label, selected, treatment, color, symbol] = *appearance;
+        const auto& [label, selected, treatment, color, symbol, iconSize] = *appearance;
         const auto state = interaction();
         const bool armed = screen.confirmation_.armedKey == key;
         const bool confirming = armed && !confirmationLabel.empty();
@@ -320,7 +333,10 @@ void ChessPreparationScreen::Control::draw()
         }
         const bool highlighted =
             enabled() && ((!screen.touchInput_ && state.hovered) || armed || getState() == NodePress);
-        controlButton(bounds(), *caption, 20,
+        const auto frame = bounds();
+        const int symbolSize = std::min({ iconSize, frame.h - 8,
+            caption->empty() ? frame.w : std::max(24, frame.w - 24 - Font::getTextDrawSize(*caption) * 8) });
+        controlButton(frame, *caption, 20,
                       { .hovered = highlighted,
                         .selected = selected,
                         .focused = (state.focused || armed) && enabled(),
@@ -329,7 +345,7 @@ void ChessPreparationScreen::Control::draw()
                         .action = treatment == Treatment::Action,
                         .destructive = confirming,
                         .quiet = treatment == Treatment::Quiet },
-                      symbol, color);
+                      symbol, color, symbolSize, color);
     }
     UIRenderer::getInstance()->draw(content);
     if (attention)
@@ -359,6 +375,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
     w_ = Engine::getInstance()->getUIWidth();
     h_ = Engine::getInstance()->getUIHeight();
     pieceCards_.clear();
+    shopCards_.clear();
     rosterOrder_.reconcile(session_.state());
     constexpr int gutter = 8;
     UiRect main{ 16, 80, w_ - 32, h_ - 80 - 14 };
@@ -836,17 +853,8 @@ void ChessPreparationScreen::shop()
             text(role->Name, frame.x + (frame.w - nameWidth) / 2, frame.y + frame.h - 62, 18, tier, nameWidth);
             if (emphasis == ChessShopRowEmphasis::Merge)
                 icon(Icon::Up, { frame.x + frame.w - 24, frame.y + 5, 18, 18 }, gold);
-            fill({ frame.x + 1, frame.y + 3, 3, frame.h - 46 }, tier);
-            if (banned)
-            {
-                bannedOutline(offerControl.bounds());
-            }
         }
-        if (emphasisStyle.animated)
-        {
-            offerControl.attention = emphasisStyle.color;
-            offerControl.attentionThickness = emphasisStyle.thickness;
-        }
+        shopCards_.push_back({ frame, tier, emphasisStyle, banned });
         const std::string reason = analysis.purchaseError == ChessRuleErrorCode::InsufficientGold ? "金錢不足"
             : analysis.purchaseError == ChessRuleErrorCode::BenchFull ? "候補已滿" : "購買";
         const bool affordable = analysis.purchaseError == ChessRuleErrorCode::None;
@@ -854,7 +862,7 @@ void ChessPreparationScreen::shop()
             {
                 buy(ui, slot);
             },
-            { .tooltip = reason == "購買" ? "購買此棋子" : reason, .enabled = affordable, .color = gold, .icon = Icon::Coin });
+            { .tooltip = reason == "購買" ? "購買此棋子" : reason, .enabled = affordable, .color = gold, .icon = Icon::Coin, .iconSize = 24 });
     }
 }
 

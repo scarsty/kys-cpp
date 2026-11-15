@@ -86,6 +86,8 @@ struct ChessSelectionPosition
     int selected{ };
     int page{ };
     float detailScroll{ };
+    std::optional<Widget::FocusPosition> focus;
+    bool controlNavigation{ };
 };
 
 struct ChessSelectionButtonOptions
@@ -187,6 +189,7 @@ private:
     int detailControlCount_{ };
     bool detailsUsed_{ };
     std::optional<float> restoredDetailScroll_;
+    std::optional<Widget::FocusPosition> restoredFocus_;
     std::function<void(int, UiRect)> detailRenderer_;
     std::string actionLabel_ = "選擇";
     std::string category_;
@@ -206,6 +209,7 @@ private:
     bool exitable_ = true;
     bool expanded_{ };
     bool searchEnabled_{ };
+    bool controlNavigation_{ };
 
     int pageSize() const { return chessSelectionPageSize(layout_); }
 
@@ -214,6 +218,7 @@ private:
     void filter();
     void select(int index);
     void changePage(int step);
+    bool navigateControls(UiNavigation navigation);
     void expand(bool value);
     UiTask<void> confirmSelection(UiFlow ui);
     UiTask<void> dismissSelection(UiFlow ui);

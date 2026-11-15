@@ -201,6 +201,50 @@ void Widget::focus()
         child->parent_->focused_child_ = child;
 }
 
+Widget::FocusPosition Widget::focusPosition() const
+{
+    FocusPosition position;
+    for (auto* target = this; target->focusedChild(); target = target->focusedChild())
+    {
+        position.children.push_back(target->focusedIndex());
+    }
+    auto* root = this;
+    while (root->parent_)
+    {
+        root = root->parent_;
+    }
+    position.keyboard = root->action_hover_keyboard_;
+    return position;
+}
+
+void Widget::restoreFocusPosition(const FocusPosition& position)
+{
+    auto* root = this;
+    while (root->parent_)
+    {
+        root = root->parent_;
+    }
+    root->action_hover_keyboard_ = position.keyboard;
+    auto* target = this;
+    target->focusChild(-1);
+    for (const int index : position.children)
+    {
+        // 刷新後項目可能消失或停用；不把舊焦點交給不可用的控制項。
+        if (index < 0 || index >= target->getChildCount())
+        {
+            break;
+        }
+        auto* child = target->getChild(index);
+        if (!child->getVisible() || !child->enabled())
+        {
+            break;
+        }
+        target->focusChild(index);
+        target = child;
+        target->focusChild(-1);
+    }
+}
+
 bool Widget::navigateFocus(UiNavigation navigation)
 {
     if (childs_.empty())

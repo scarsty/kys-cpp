@@ -5,6 +5,7 @@
 #include "ChessCharacterPresentation.h"
 #include "ChessContextMenu.h"
 #include "ChessGameSession.h"
+#include "ChessMenuFormatting.h"
 #include "ChessPreparationModel.h"
 #include "ChessUiCommon.h"
 #include "UIRenderer.h"
@@ -44,6 +45,7 @@ struct ChessPreparationButtonOptions
     Treatment treatment = Treatment::Quiet;
     Color color = ChessUiStyle::ink;
     std::optional<ChessUiStyle::Icon> icon;
+    int iconSize = 36;
 };
 
 class ChessPreparationScreen : public UiScreen<int>
@@ -73,6 +75,7 @@ private:
         Treatment treatment{ };
         Color color{ };
         std::optional<Icon> icon;
+        int iconSize{ };
     };
 
     struct Control : UiRegion
@@ -133,6 +136,14 @@ private:
 
     ChessPreparationRosterOrder rosterOrder_;
     std::vector<PieceCard> pieceCards_;
+    struct ShopCard
+    {
+        UiRect frame;
+        Color tier;
+        ChessMenuOutlineStyle emphasis;
+        bool banned{ };
+    };
+    std::vector<ShopCard> shopCards_;
     std::map<int, ChessPreparationCardMotion> cardMotions_;
     struct EquipmentPopover;
     EquipmentPopover* equipmentPopover_{ };

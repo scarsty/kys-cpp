@@ -12,6 +12,7 @@
 UISave::UISave(Mode mode) : mode_(mode)
 {
     setBackgroundPolicy(UiBackground::SceneOnly);
+    setFocusNavigation(UiFocusDirection::Vertical);
     onBack(resultAction(-1));
     auto get_slot_display = [](int i) -> SlotDisplay
     {
@@ -32,9 +33,7 @@ UISave::UISave(Mode mode) : mode_(mode)
     for (int i = 1; i <= lastSlot; ++i)
     {
         slotDisplay_[i] = get_slot_display(i);
-        auto* button = addChild<Button>();
-        button->setFontSize(24).setFlatStyle(928, 60).setPosition(176, 128 + (i - 1) * 64);
-        button->setText(i == Save::AutoSlot ? "自動檔" : std::format("進度{:02}", i));
+        auto* button = addChild<UiRegion>(UiRect{ 176, 128 + (i - 1) * 64, 928, 60 });
         onClick(*button, [this, i](UiFlow ui)
             {
                 return selectSlot(std::move(ui), i);
@@ -58,6 +57,13 @@ void UISave::draw()
             continue;
         }
         const int y = 148 + (i - 1) * 64;
+        const auto& row = static_cast<const UiRegion&>(*getChilds()[i - 1]);
+        auto state = row.interaction();
+        state.hovered = state.hovered || state.focused;
+        KysChess::ChessUiStyle::controlSurface(row.bounds(), state);
+        KysChess::ChessUiStyle::label(i == Save::AutoSlot ? "自動檔" : std::format("進度{:02}", i), 24,
+            row.bounds().x + 14, row.bounds().y + (row.bounds().h - 24) / 2,
+            KysChess::ChessUiStyle::ink, 210);
         KysChess::ChessUiStyle::label(slotDisplay_[i].status, 20,
             420, y,
             slotDisplay_[i].status == "空檔" ? KysChess::ChessUiStyle::muted : KysChess::ChessUiStyle::ink,

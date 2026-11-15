@@ -55,7 +55,8 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return { category_, query_, selected_, page_, restoredDetailScroll_.value_or(details_->offset().y) };
+    return { category_, query_, selected_, page_, restoredDetailScroll_.value_or(details_->offset().y),
+        restoredFocus_.value_or(focusPosition()), controlNavigation_ };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
@@ -68,6 +69,8 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
     page_ = std::clamp(position.page, 0, pages - 1);
     focusChild(-1);
     restoredDetailScroll_ = position.detailScroll;
+    restoredFocus_ = position.focus;
+    controlNavigation_ = position.controlNavigation;
 }
 
 void ChessSelectionScreen::setSelectedItem(int index)
@@ -154,21 +157,22 @@ ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(UiRect frame, i
     auto& target = control(frame, [this, index](UiFlow ui) -> UiTask<void>
         {
             select(index);
-            if (hasKeyboardFocus() || layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog)
+            if ((!controlNavigation_ && hasKeyboardFocus())
+                || layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog)
             {
                 co_await confirmSelection(std::move(ui));
             }
         });
     target.itemIndex = index;
-    if (!focusedChild() && index == selected_)
-    {
-        target.focus();
-    }
     return target;
 }
 
 Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const PointerEvent& event)
 {
+    if (event.phase == PointerPhase::ButtonDown)
+    {
+        screen.controlNavigation_ = false;
+    }
     if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT && inSideUi(event.uiPosition))
     {
         if (screen.doubleClickConfirms_ && itemIndex >= 0 && screen.items_[itemIndex].actionEnabled)
@@ -390,6 +394,10 @@ void ChessSelectionScreen::layout()
     while (getChildCount() > controlCount_)
     {
         removeChild(*getChild(getChildCount() - 1));
+    }
+    if (auto focus = std::exchange(restoredFocus_, std::nullopt))
+    {
+        restoreFocusPosition(*focus);
     }
 }
 
@@ -942,13 +950,32 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
     return PointerResult::Ignored;
 }
 
+bool ChessSelectionScreen::navigateControls(UiNavigation navigation)
+{
+    controlNavigation_ = true;
+    if (!focusedChild())
+    {
+        // 第零項是捲動容器；控制項從返回／第一張卡片開始，Tab 再前往下一項。
+        for (int index = 1; index < getChildCount(); ++index)
+        {
+            auto* child = getChild(index);
+            if (child->getVisible() && child->enabled())
+            {
+                child->focus();
+                break;
+            }
+        }
+    }
+    return navigateFocus(navigation);
+}
+
 bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
 {
     if (navigation.repeated)
         return true;
     if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
     {
-        return navigateFocus(navigation);
+        return navigateControls(navigation);
     }
     const bool paging = navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown;
     if (paging && ((items_[selected_].character && expanded_) || (inspection_ && characterInspector_.expanded)))
@@ -974,10 +1001,11 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     {
         if (layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog)
         {
-            navigateFocus({ navigation.step() < 0 ? UiNavigation::Previous : UiNavigation::Next });
+            navigateControls({ navigation.step() < 0 ? UiNavigation::Previous : UiNavigation::Next });
         }
         else
         {
+            controlNavigation_ = false;
             const auto position = std::ranges::find(visible_, selected_) - visible_.begin();
             const int next =
                 std::clamp(int(position) + navigation.dx() + navigation.dy() * columns(), 0, int(visible_.size()) - 1);

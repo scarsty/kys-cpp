@@ -276,20 +276,22 @@ inline void controlLabel(UiRect frame, const std::string& text, int size, Color 
 }
 
 inline void controlButton(UiRect frame, const std::string& caption, int fontSize, ControlState state,
-    std::optional<Icon> symbol = std::nullopt, Color color = ink)
+    std::optional<Icon> symbol = std::nullopt, Color color = ink, int iconSize = 0,
+    std::optional<Color> iconColor = std::nullopt)
 {
     if (!state.quiet || state.hovered || state.selected || state.focused || state.destructive)
     {
         controlSurface(frame, state);
     }
+    auto symbolColor = iconColor.value_or(gold);
     if (state.disabled || state.primary || state.destructive)
     {
         color = controlText(state);
+        symbolColor = color;
     }
-    int iconSize = 24;
-    if (fontSize >= 28)
+    if (iconSize == 0)
     {
-        iconSize = 36;
+        iconSize = fontSize >= 28 ? 36 : 24;
     }
     iconSize = std::min(iconSize, frame.h - 8);
     int available = frame.w - 16;
@@ -302,7 +304,7 @@ inline void controlButton(UiRect frame, const std::string& caption, int fontSize
     {
         fontSize = std::min(fontSize, std::max(12, available * 2 / units));
     }
-    controlLabel(frame, caption, fontSize, color, symbol, color, iconSize);
+    controlLabel(frame, caption, fontSize, color, symbol, symbolColor, iconSize);
 }
 
 inline void page(const std::string& title, const std::string& hint = { }, int headingSize = Type::pageTitle)
