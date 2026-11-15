@@ -332,7 +332,7 @@ TEST_CASE("BattleSceneFrameApplier_SemanticCuesPlayOnceWithoutStackingOrRestarti
     CHECK(fixture.attackEffects.front().Frame == 0);
 }
 
-TEST_CASE("Death clears attached status accents while keeping attack contact and block effects", "[battle][scene_frame_applier]")
+TEST_CASE("Death clears attached accents, contacts, blocks, and hurt flashes before the corpse flies away", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
     BattleAttackEffect cue;
@@ -351,6 +351,7 @@ TEST_CASE("Death clears attached status accents while keeping attack contact and
     block.FollowUnitId = 1;
     block.VisualEffectId = KysChess::EFT_BLOCK;
     fixture.attackEffects.push_back(block);
+    fixture.hurtFlashTimers[1] = 15;
     BattlePresentationFrame frame;
     frame.gameplayEvents.push_back({.type = BattleGameplayEventType::UnitDied, .targetUnitId = 1});
     BattleVisualEvent lateCue;
@@ -360,10 +361,9 @@ TEST_CASE("Death clears attached status accents while keeping attack contact and
     lateCue.roleEffectType = BattleRoleEffectType::StatusCue;
     frame.visualEvents.push_back(lateCue);
     fixture.applier.apply(frame, fixture.effects);
-    REQUIRE(fixture.attackEffects.size() == 3);
+    REQUIRE(fixture.attackEffects.size() == 1);
     CHECK(fixture.attackEffects[0].FollowUnitId == 0);
-    CHECK(fixture.attackEffects[1].WugongPhase == BattleVfxPhase::Impact);
-    CHECK(fixture.attackEffects[2].VisualEffectId == KysChess::EFT_BLOCK);
+    CHECK_FALSE(fixture.hurtFlashTimers.contains(1));
 }
 
 TEST_CASE("Trial attacks use modern projectiles and independent contact glints", "[battle][scene_frame_applier]")

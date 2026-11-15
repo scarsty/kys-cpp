@@ -24,7 +24,7 @@ void BattleAirTearing::advance()
 void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position)
 {
     using KysChess::Battle::BattleVisualEventType;
-    if (event.type != BattleVisualEventType::ProjectileHit || !event.ultimateCast) return;
+    if (event.type != BattleVisualEventType::ProjectileHit || !event.ultimateCast || event.meleeContact) return;
     const bool strong = event.impactSceneShake > 0;
 
     BattleAirTearingWave incoming;

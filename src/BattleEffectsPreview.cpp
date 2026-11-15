@@ -1,5 +1,6 @@
 #include "BattleEffectsPreview.h"
 #include "BattleVfxRenderer.h"
+#include "BattleGroundSlam.h"
 #include "BattlePresentationEffects.h"
 #include "BattleSceneRenderMath.h"
 #include "Button.h"
@@ -79,10 +80,10 @@ BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content) : co
     button("逐幀", 732, [this] { paused_ = true; step(); });
     button("重新播放", 904, [this] { reset(); });
     button("返回", 1076, resultAction(0));
-    constexpr std::array labels{"近戰短擊", "遠程單發", "三發／六脈齊射", "10 對 10"};
-    constexpr std::array positions{328, 456, 584, 760};
-    constexpr std::array widths{120, 120, 168, 120};
-    for (int i = 0; i < 4; ++i)
+    constexpr std::array labels{"近戰短擊", "近戰絕招", "遠程單發", "三發／六脈齊射", "10 對 10"};
+    constexpr std::array positions{276, 388, 500, 612, 788};
+    constexpr std::array widths{104, 104, 104, 168, 96};
+    for (size_t i = 0; i < mode_buttons_.size(); ++i)
     {
         auto* mode = mode_buttons_[i] = addChild<Button>();
         mode->setText(labels[i]).setFontSize(18).setFlatStyle(widths[i], 36).setPosition(positions[i], 16);
@@ -97,7 +98,7 @@ void BattleEffectsPreview::setMode(Mode mode)
 {
     mode_ = mode;
     statusMode_ = false;
-    for (int i = 0; i < 4; ++i) mode_buttons_[i]->setFlatPrimary(i == static_cast<int>(mode));
+    for (size_t i = 0; i < mode_buttons_.size(); ++i) mode_buttons_[i]->setFlatPrimary(i == static_cast<size_t>(mode));
     // 暫停切換時對齊有出手動作的幀，不跳回看不到特效的第零幀。
     if (paused_)
     {
@@ -187,7 +188,7 @@ void BattleEffectsPreview::drawProjectile(int effectId, int x, int y)
     const auto resolved = battleWugongVfxProfile(effectId);
     assert(resolved);
     const auto& profile = *resolved;
-    const bool melee = mode_ == Mode::Melee;
+    const bool melee = mode_ == Mode::Melee || mode_ == Mode::MeleeUltimate;
     const bool piercing = profile.family == BattleVfxFamily::Finger;
     const auto effect = [&](BattleVfxPhase phase, int age, int duration, Pointf anchor,
         float angle = 0, float reveal = 1.0f, float opacity = 1.0f)
@@ -199,11 +200,21 @@ void BattleEffectsPreview::drawProjectile(int effectId, int x, int y)
             (phase == BattleVfxPhase::Flight ? .3f : 1 - age / float(duration)) * opacity);
         drawBattleWugongSprite(profile, phase, age, duration, anchor, 1, angle, reveal, alpha, piercing);
     };
+    const int meleeAge = frame_ % 48;
+    if (mode_ == Mode::MeleeUltimate && meleeAge >= 16 && meleeAge < 16 + BattleGroundSlamDurationFrames)
+    {
+        BattleGroundSlamWave wave;
+        wave.ageFrames = meleeAge - 16;
+        wave.color = profile.color;
+        drawBattleProjectedVfx(BattleGroundSlam::geometry(wave), [&](Pointf p) -> std::optional<Pointf> {
+            return Pointf{x + 200 + p.x * .6f, y + 70 + (p.y * .5f - p.z) * .6f};
+        });
+    }
     dummy({float(x + (melee ? 166 : 52)), float(y + 70)});
     dummy({float(x + 230), float(y + 70)});
     if (melee)
     {
-        const int age = frame_ % 48;
+        const int age = meleeAge;
         effect(BattleVfxPhase::Cast, age - 8, 12, {float(x + 190), float(y)});
         effect(BattleVfxPhase::Strike, age - 16, 10, {float(x + 218), float(y)});
         return;
@@ -292,6 +303,7 @@ void BattleEffectsPreview::drawBackground()
             font->draw(std::format("{} · {}", magic.ID, magic.Name), 18, x + 16, y + 12, ink);
             drawProjectile(magic.BattleVisualEffectID, x, y + 142);
             font->draw(mode_ == Mode::Melee ? "近戰短擊 · 手前起手／定點接觸"
+                : mode_ == Mode::MeleeUltimate ? "近戰絕招 · 招式短擊／地面氣浪"
                 : mode_ == Mode::Volley ? (magic.BattleVisualEffectID == EFT_MERIDIAN_PROJECTILE ? "六脈六發齊射" : "遠程三發齊射")
                 : frame_ < 16 ? "起手" : frame_ < 48 ? "飛行彈道" : frame_ < 64 ? "接觸／貫穿" : "消散", 14, x + 16, y + 238, muted);
         }

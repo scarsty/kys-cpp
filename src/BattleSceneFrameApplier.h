@@ -205,8 +205,12 @@ void BattleSceneFrameApplier::apply(
         applyVisualEvent(event, effects);
     }
     for (const int unitId : BattleSceneFrameApplierDetail::diedUnitIdsFor(frame.gameplayEvents))
+    {
+        // 命中及起手特效在本幀建立後一併清除，避免跟著屍體飛出並帶走接觸光照。
         std::erase_if(bindings_.attackEffects, [unitId](const auto& effect)
-            { return effect.FollowUnitId == unitId && effect.AccentEftId >= 0; });
+            { return effect.FollowUnitId == unitId; });
+        bindings_.hurtFlashTimers.erase(unitId);
+    }
     applyFrameEffects(frame, effects);
 }
 

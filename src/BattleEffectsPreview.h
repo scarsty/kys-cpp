@@ -13,7 +13,7 @@ public:
     [[nodiscard]] UiTask<void> playback(UiFlow& ui);
 
 private:
-    enum class Mode { Melee, Single, Volley, Crowd };
+    enum class Mode { Melee, MeleeUltimate, Single, Volley, Crowd };
     void drawBackground() override;
     void reset();
     void advance();
@@ -30,7 +30,7 @@ private:
     bool paused_{};
     bool statusMode_{};
     Mode mode_ = Mode::Single;
-    std::array<Button*, 4> mode_buttons_{};
+    std::array<Button*, 5> mode_buttons_{};
 };
 
 [[nodiscard]] UiTask<void> showBattleEffectsPreview(UiFlow& ui);

@@ -80,6 +80,21 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
         angle, reveal, alpha);
 }
 
+void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
+    const std::function<std::optional<Pointf>(Pointf)>& project)
+{
+    BattleVfxGeometry projected;
+    projected.reserve(geometry.size());
+    for (const auto& stroke : geometry)
+    {
+        const auto from = project(stroke.from), to = project(stroke.to);
+        const auto edge = project(stroke.from + Pointf{stroke.width, 0, 0});
+        if (!from || !to || !edge) continue;
+        projected.push_back({*from, *to, stroke.color, std::max(.7f, (*edge - *from).norm())});
+    }
+    drawBattleVfx(projected, {});
+}
+
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor, float scale,
     float angle, float lengthScale, float alpha)
 {

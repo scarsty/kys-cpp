@@ -667,6 +667,7 @@ void BattleSceneHades::initializeSceneRuntime(
     initializeScenePresentationUnits(scene_units_.initialize(runtime));
     resetFogOfWar();
     air_tearing_.clear();
+    ground_slams_.clear();
     status_vfx_.clear();
     std::vector<BattleStatusVfxUnit> statusUnits;
     for (const auto& record : runtime.runtime().units.all()) statusUnits.push_back(snapshotBattleStatusVfx(record));
@@ -892,6 +893,17 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
 bool BattleSceneHades::fogOfWarActive() const
 {
     return SystemSettings::getInstance()->data().battleFogOfWar;
+}
+
+void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project) const
+{
+    for (const auto& wave : ground_slams_.waves())
+    {
+        if (!visibleInFog(wave.position)
+            && (wave.sourceUnitId < 0 || !unitVisibleInFog(wave.sourceUnitId))
+            && (wave.targetUnitId < 0 || !unitVisibleInFog(wave.targetUnitId))) continue;
+        drawBattleProjectedVfx(BattleGroundSlam::geometry(wave), project);
+    }
 }
 
 void BattleSceneHades::drawWugongEffects(
@@ -1323,6 +1335,9 @@ void BattleSceneHades::drawClassicView()
     }
 
     drawClassicFog(rect0, rect1, use_whole_scene);
+    drawGroundSlams([&](Pointf p) -> std::optional<Pointf> {
+        return Pointf{float(renderWorldX(p.x)), float(renderWorldY(renderGroundY(p)))};
+    });
 
     struct DrawInfo
     {
@@ -1980,6 +1995,11 @@ void BattleSceneHades::drawPaperView()
     }
 
     drawPaperFog();
+    drawGroundSlams([&](Pointf p) -> std::optional<Pointf> {
+        if (paper_camera_.getDepth(p) <= paper_camera_.getNearPlane()) return {};
+        const auto point = paper_camera_.getProj({p}).front();
+        return Pointf{point.x, point.y};
+    });
 
     struct PaperSprite
     {
@@ -3261,6 +3281,7 @@ UiTask<void> BattleSceneHades::advanceBattleSimulation(UiFlow& ui)
     advanceBattlePresentationEffects(attack_effects_, true);
     advanceBattleRoleEchoEffects(role_echo_effects_, true);
     air_tearing_.advance();
+    ground_slams_.advance();
     applyBattleAdvance(session_transition_source_->advanceAutomatic(1));
     advanceScenePresentationFrame();
     co_return;
@@ -3301,7 +3322,10 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
     for (const auto& event : frame.visualEvents)
     {
         if (event.type == KysChess::Battle::BattleVisualEventType::ProjectileHit)
+        {
             air_tearing_.addImpact(event, scene_units_.requireRuntimeUnit(event.targetUnitId).motion.position);
+            ground_slams_.addImpact(event);
+        }
     }
     if (active_paper_battle_view_)
     {

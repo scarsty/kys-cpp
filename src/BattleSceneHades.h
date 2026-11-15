@@ -3,6 +3,7 @@
 class BattleLogView;
 #include "BattleLogViewModel.h"
 #include "BattleAirTearing.h"
+#include "BattleGroundSlam.h"
 #include "BattleStatusVfx.h"
 #include "BattleFogOfWar.h"
 #include "BattleMap.h"
@@ -148,6 +149,7 @@ private:
     void drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene);
     void drawPaperFog();
     void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project) const;
+    void drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project) const;
 
     bool use_whole_scene_ = false;
     BattleReportCollector battle_report_;
@@ -165,6 +167,7 @@ private:
     BattleSceneMapState battle_map_;
     BattleFogOfWar fog_;
     BattleAirTearing air_tearing_;
+    BattleGroundSlam ground_slams_;
     BattleStatusVfx status_vfx_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> fog_texture_{nullptr, SDL_DestroyTexture};
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> light_texture_{nullptr, SDL_DestroyTexture};
