@@ -161,6 +161,10 @@
     <ClCompile Include="BattleSceneHades.cpp" />
     <ClCompile Include="BattleFogOfWar.cpp" />
     <ClCompile Include="BattleAirTearing.cpp" />
+    <ClCompile Include="BattleWugongVfx.cpp" />
+    <ClCompile Include="BattleStatusVfx.cpp" />
+    <ClCompile Include="BattleVfxRenderer.cpp" />
+    <ClCompile Include="BattleEffectsPreview.cpp" />
     <ClCompile Include="BattleSceneInspector.cpp" />
     <ClCompile Include="BattleStatsView.cpp" />
     <ClCompile Include="Button.cpp" />
@@ -242,6 +246,10 @@
     <ClInclude Include="BattleSceneHades.h" />
     <ClInclude Include="BattleFogOfWar.h" />
     <ClInclude Include="BattleAirTearing.h" />
+    <ClInclude Include="BattleWugongVfx.h" />
+    <ClInclude Include="BattleStatusVfx.h" />
+    <ClInclude Include="BattleVfxRenderer.h" />
+    <ClInclude Include="BattleEffectsPreview.h" />
     <ClInclude Include="BattleSceneInspector.h" />
     <ClInclude Include="BattleStatsView.h" />
     <ClInclude Include="BattleSceneMapState.h" />

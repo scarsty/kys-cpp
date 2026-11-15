@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Point.h"
+#include "../ChessBattleEffectTypes.h"
 
 #include <cassert>
 #include <cstdint>
@@ -176,6 +177,7 @@ struct BattleLogEvent
     std::string semanticSourceKind;
     std::string semanticSourceName;
     int stackCount{};
+    BattleDamageKind damageKind{};
 };
 
 enum class BattleGameplayEventType : std::uint8_t
@@ -245,6 +247,7 @@ struct BattleVisualEvent
     bool impactRumble = false;
     bool through = false;
     int skillId = -1;
+    int skillMagicType = -1;
 };
 
 enum class BattleAreaVisualStyle : std::uint8_t

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine.h"
+#include "BattleWugongVfx.h"
 #include "ChessEftIds.h"
 #include "Point.h"
 #include "TextureManager.h"
@@ -10,6 +11,7 @@
 #include <cassert>
 #include <deque>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +57,8 @@ struct BattleAttackEffect
     int Through = 0;
     int SourceUnitId = -1;
     int TargetUnitId = -1;
+    std::optional<BattleVfxProfile> WugongVfx;
+    BattleVfxPhase WugongPhase = BattleVfxPhase::Flight;
     bool HasLaunchPose{ };
     Pointf LaunchMuzzle;
     std::deque<BattleProjectileTrailSample> Trail;
@@ -107,7 +111,7 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 
 inline float battleProjectileLengthScale(const BattleAttackEffect& effect, Pointf head)
 {
-    const bool ray = effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
+    const bool ray = effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE;
     if (!effect.HasLaunchPose || !ray) return 1.0f;
     auto direction = effect.RenderDirection;
@@ -115,7 +119,8 @@ inline float battleProjectileLengthScale(const BattleAttackEffect& effect, Point
     // 側翼方向不能用歐氏距離拉長，否則尾端會越過共用的出手平面。
     const auto offset = head - effect.LaunchMuzzle;
     const float distance = offset.x * direction.x + offset.y * direction.y;
-    const float bodyLength = effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180.0f : BattleQiBodyLength;
+    const float bodyLength = effect.WugongVfx ? 146.0f * effect.WugongVfx->size
+        : effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180.0f : BattleQiBodyLength;
     return std::clamp(distance / bodyLength, 0.04f, 1.0f);
 }
 
@@ -141,7 +146,7 @@ struct BattleAttackSpriteSample
 
 inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
 {
-    return effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
+    return effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_QI_IMPACT
         || effect.VisualEffectId == KysChess::EFT_QI_CAST
         || effect.VisualEffectId == KysChess::EFT_PALM_PROJECTILE

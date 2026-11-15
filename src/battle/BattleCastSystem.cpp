@@ -1170,6 +1170,7 @@ void appendCastActionStartOutput(BattleCastResult& result,
         effectEvent.sourceUnitId = input.unit.id;
         effectEvent.targetUnitId = input.unit.id;
         effectEvent.skillId = selectedSkill.id;
+        effectEvent.skillMagicType = selectedSkill.magicType;
         effectEvent.velocity = (input.targetPosition - input.unit.position).normXYTo(1.0f);
         effectEvent.effectId = selectedSkill.visualEffectId;
         effectEvent.visualEffectId = selectedSkill.visualEffectId;

@@ -2021,6 +2021,10 @@ TEST_CASE("BattleFrameRunner_XuanmingSettlesTheCanonicalPoisonSchedule", "[battl
     CHECK(state.movement.frame == 41);
     CHECK(damageLogAmountsFor(result, 1) == std::vector<int>{ 19 });
     CHECK(damageLogSourceIdsFor(result, 1) == std::vector<int>{ 0 });
+    const auto damage = std::ranges::find(result.logEvents, BattleLogEventType::Damage, &BattleLogEvent::type);
+    REQUIRE(damage != result.logEvents.end());
+    CHECK(damage->damageKind == BattleDamageKind::Poison);
+    CHECK(damage->statusId == BattleStatusSemanticId::None);
     CHECK(state.units.requireCore(1).vitals.hp == 82);
     const auto* poisonAfterPayload = state.units.require(1).status.effects.find(BattleStatusKind::Poison);
     REQUIRE(poisonAfterPayload);

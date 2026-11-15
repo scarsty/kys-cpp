@@ -385,6 +385,68 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
     }
 }
 
+TEST_CASE("Inventory projectiles keep their family through piercing contact and cancellation", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent event;
+    event.sourceUnitId = 0;
+    event.targetUnitId = 1;
+    event.skillId = 40;
+    event.skillMagicType = 2;
+    event.visualEffectId = 33;
+    event.velocity = {10, 2};
+    event.position = {40, 0};
+    event.durationFrames = 60;
+    event.through = true;
+    const auto apply = [&] {
+        BattlePresentationFrame frame;
+        frame.visualEvents = {event};
+        fixture.applier.apply(frame, fixture.effects);
+    };
+    event.type = BattleVisualEventType::RoleEffect;
+    event.targetUnitId = 0;
+    apply();
+    REQUIRE(fixture.attackEffects.size() == 1);
+    REQUIRE(fixture.attackEffects.front().WugongVfx);
+    CHECK(fixture.attackEffects.front().WugongPhase == BattleVfxPhase::Cast);
+    CHECK(fixture.attackEffects.front().TotalFrame == 10);
+
+    event.type = BattleVisualEventType::ProjectileSpawned;
+    event.targetUnitId = 1;
+    event.effectId = 42;
+    apply();
+    REQUIRE(fixture.attackEffects.size() == 2);
+    const auto& projectile = fixture.attackEffects[1];
+    REQUIRE(projectile.WugongVfx);
+    CHECK(projectile.WugongVfx->family == BattleVfxFamily::Whip);
+    CHECK(projectile.Path.empty());
+    CHECK(projectile.HasLaunchPose);
+
+    event.type = BattleVisualEventType::ProjectileHit;
+    apply();
+    REQUIRE(fixture.attackEffects.size() == 3);
+    const auto& contact = fixture.attackEffects.back();
+    REQUIRE(contact.WugongVfx);
+    CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
+    CHECK(contact.Through == 1);
+    CHECK(contact.FollowUnitId == 1);
+    CHECK(contact.Path.empty());
+    CHECK(projectile.Frame == 0);
+    CHECK(projectile.TotalFrame == 60);
+
+    event.type = BattleVisualEventType::ProjectileCancelled;
+    event.amount = -1;
+    apply();
+    REQUIRE(fixture.attackEffects.size() == 4);
+    const auto& dissipate = fixture.attackEffects.back();
+    CHECK(dissipate.WugongPhase == BattleVfxPhase::Cancel);
+    CHECK(dissipate.VisualAttackId == -1);
+    CHECK_FALSE(dissipate.HasLaunchPose);
+    CHECK(dissipate.Trail.empty());
+    for (int i = 0; i < 20; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+    CHECK(fixture.attackEffects.empty());
+}
+
 TEST_CASE("Trial caster cues replace legacy columns and clouds without looping", "[battle][scene_frame_applier]")
 {
     for (const int skillId : {17, 49, 22})
@@ -438,7 +500,7 @@ TEST_CASE("Stationary palm attacks retain the caster facing", "[battle][scene_fr
         == fixture.fixture.store.requireRuntimeUnit(0).motion.facing.x);
 }
 
-TEST_CASE("Other skills keep a shared legacy EFT and their original hit presentation", "[battle][scene_frame_applier]")
+TEST_CASE("Other inventory skills replace legacy EFT and random blood with their family contact", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
     BattleVisualEvent event;
@@ -454,10 +516,18 @@ TEST_CASE("Other skills keep a shared legacy EFT and their original hit presenta
     frame.logEvents = {{BattleLogEventType::Damage, 1, 0, 1, 10}};
     fixture.applier.apply(frame, fixture.effects);
     REQUIRE(fixture.attackEffects.size() == 2);
-    CHECK(fixture.attackEffects.front().FollowUnitId == 1);
-    CHECK(fixture.attackEffects.back().VisualEffectId == 33);
-    CHECK(fixture.attackEffects.back().Path == "eft/eft033");
-    CHECK(fixture.attackEffects.back().Frame == 52);
+    const auto& projectile = fixture.attackEffects.front();
+    REQUIRE(projectile.WugongVfx);
+    CHECK(projectile.FollowUnitId == -1);
+    CHECK(projectile.Path.empty());
+    CHECK(projectile.Frame == 52);
+    const auto& contact = fixture.attackEffects.back();
+    REQUIRE(contact.WugongVfx);
+    CHECK(contact.WugongVfx->family == BattleVfxFamily::Sword);
+    CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
+    CHECK(contact.FollowUnitId == 1);
+    CHECK(contact.Path.empty());
+    CHECK(contact.Frame == 0);
 }
 
 TEST_CASE("BattleSceneFrameApplier_HealingRetainsOriginalDurationAndIndependentPlayback", "[battle][scene_frame_applier][effect_cue]")

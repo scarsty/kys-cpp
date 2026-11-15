@@ -1,4 +1,5 @@
 #include "BattleSceneHades.h"
+#include "BattleVfxRenderer.h"
 #include "Audio.h"
 #include "BattleLogPresenter.h"
 #include "BattleLogView.h"
@@ -434,6 +435,20 @@ double renderGroundY(const Pointf& position)
     return position.y / 2.0 - position.z;
 }
 
+Color attackLightColor(const BattleAttackEffect& effect)
+{
+    if (effect.WugongVfx)
+    {
+        const auto color = effect.WugongVfx->color;
+        return {color.r, color.g, color.b, 255};
+    }
+    if (effect.RoleEffectType == KysChess::Battle::BattleRoleEffectType::FireCue) return {255, 152, 64, 255};
+    if (KysChess::isMeridianBattleEffect(effect.VisualEffectId)) return {184, 255, 222, 255};
+    if (effect.VisualEffectId == KysChess::EFT_PALM_PROJECTILE
+        || effect.VisualEffectId == KysChess::EFT_PALM_CAST) return {180, 232, 255, 255};
+    return battleAttackUsesDirectionalSprite(effect) ? Color{255, 222, 160, 255} : Color{160, 212, 255, 255};
+}
+
 double corpseShadowY(const Pointf& position, const TextureWarpper& tex)
 {
     return renderGroundY(position) + tex.dy * CORPSE_SHADOW_Y_OFFSET_RATIO;
@@ -646,6 +661,10 @@ void BattleSceneHades::initializeSceneRuntime(
     initializeScenePresentationUnits(scene_units_.initialize(runtime));
     resetFogOfWar();
     air_tearing_.clear();
+    status_vfx_.clear();
+    std::vector<BattleStatusVfxUnit> statusUnits;
+    for (const auto& record : runtime.runtime().units.all()) statusUnits.push_back(snapshotBattleStatusVfx(record));
+    status_vfx_.synchronize(runtime.runtime().movement.frame, statusUnits, {});
 
     const auto cameraCenter = KysChess::chessGuiInitialBattleCameraCenter(
         runtime.runtimeUnits(),
@@ -868,6 +887,35 @@ bool BattleSceneHades::fogOfWarActive() const
     return SystemSettings::getInstance()->data().battleFogOfWar;
 }
 
+void BattleSceneHades::drawWugongEffects(
+    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project) const
+{
+    for (const auto& unit : scene_units_.runtimeUnits())
+    {
+        if (!unit.alive || !unitVisibleInFog(unit.id)) continue;
+        if (const auto projected = project(unit.motion.position, {1, 0}))
+            drawBattleVfx(status_vfx_.geometry(unit.id), projected->anchor, projected->scale);
+    }
+    for (const auto& effect : attack_effects_)
+    {
+        if (!effect.WugongVfx) continue;
+        Pointf position = effect.Pos;
+        if (effect.FollowUnitId >= 0)
+            position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;
+        const auto geometry = battleWugongVfx(*effect.WugongVfx, effect.WugongPhase,
+            effect.Frame, effect.TotalFrame, effect.Through != 0);
+        for (const auto& sample : battleAttackSpriteSamples(effect, position))
+        {
+            if (!effectVisibleInFog(effect, sample.position)) continue;
+            auto direction = sample.direction;
+            direction.normXYTo(1);
+            if (const auto projected = project(sample.position, direction))
+                drawBattleVfx(geometry, projected->anchor, projected->scale, projected->angle,
+                    sample.lengthScale, sample.alpha / 255.0f);
+        }
+    }
+}
+
 bool BattleSceneHades::visibleInFog(Pointf position) const
 {
     // 佈陣時保留敵方位置，仍以迷霧光照呈現其明暗。
@@ -923,22 +971,13 @@ void BattleSceneHades::updateFogOfWar()
         if (effect.ImpactFrames > 0 && effectVisibleInFog(effect, effect.ImpactPosition))
         {
             const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
-            const Color color = KysChess::isMeridianBattleEffect(effect.VisualEffectId)
-                ? Color{184, 255, 222, 255} : Color{255, 218, 154, 255};
-            lights.push_back({effect.ImpactPosition, TILE_W * 3.0f, color, fade * fade * 0.85f});
+            lights.push_back({effect.ImpactPosition, TILE_W * 3.0f, attackLightColor(effect), fade * fade * 0.85f});
         }
         Pointf position = effect.Pos;
         if (effect.FollowUnitId >= 0)
             position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;
         if (!effectVisibleInFog(effect, position)) continue;
-        const Color color = effect.RoleEffectType == KysChess::Battle::BattleRoleEffectType::FireCue
-            ? Color{255, 152, 64, 255}
-            : KysChess::isMeridianBattleEffect(effect.VisualEffectId)
-            ? Color{184, 255, 222, 255}
-            : effect.VisualEffectId == KysChess::EFT_PALM_PROJECTILE || effect.VisualEffectId == KysChess::EFT_PALM_CAST
-            ? Color{180, 232, 255, 255}
-            : battleAttackUsesDirectionalSprite(effect)
-            ? Color{255, 222, 160, 255} : Color{160, 212, 255, 255};
+        const Color color = attackLightColor(effect);
         const bool qiSprite = battleAttackUsesDirectionalSprite(effect);
         const float radius = TILE_W * (qiSprite ? 1.8f : 3.5f);
         const float strength = qiSprite ? 0.28f : 0.65f;
@@ -1412,6 +1451,7 @@ void BattleSceneHades::drawClassicView()
             {
                 frame = ae.Frame % ae.TotalEffectFrame;
             }
+            if (ae.WugongVfx) continue;
             auto* texture = TextureManager::getInstance()->getTexture(ae.Path, frame);
             if (!texture)
             {
@@ -1593,6 +1633,12 @@ void BattleSceneHades::drawClassicView()
                 float((rect1.y + (renderGroundY(wave.position) - rect0.y) * viewScaleY) * sceneToUiY)}, sizeScale));
     }
     renderRefractedBattleScene(rings);
+
+    drawWugongEffects([&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
+    {
+        return BattleVfxProjection{{float(worldToUiX(position.x)), float(worldToUiY(renderGroundY(position)))},
+            BattleSceneRenderMath::projectedProjectileAngle({0, 0}, {direction.x, direction.y * .5f}), sizeScale};
+    });
 
     for (const auto& info : draw_infos)
     {
@@ -2193,6 +2239,7 @@ void BattleSceneHades::drawPaperView()
 
     for (const auto& effect : attack_effects_)
     {
+        if (effect.WugongVfx) continue;
         const int frame = effect.TotalEffectFrame > 0 ? effect.Frame % effect.TotalEffectFrame : 0;
         auto tex = TextureManager::getInstance()->getTexture(effect.Path, frame);
         if (!tex)
@@ -2489,6 +2536,18 @@ void BattleSceneHades::drawPaperView()
             {projected[0].x * scale.x, projected[0].y * scale.y}, worldToScreen));
     }
     renderRefractedBattleScene(rings);
+
+    drawWugongEffects([&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
+    {
+        if (paper_camera_.getDepth(position) <= paper_camera_.getNearPlane()) return {};
+        const auto points = paper_camera_.getProj({position, position + direction * 24,
+            position + paperRight * 24});
+        const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
+        const FPoint delta{(points[1].x - points[0].x) * scale.x, (points[1].y - points[0].y) * scale.y};
+        return BattleVfxProjection{{points[0].x * scale.x, points[0].y * scale.y},
+            std::atan2(delta.y, delta.x), std::hypot((points[2].x - points[0].x) * scale.x,
+                (points[2].y - points[0].y) * scale.y) / 24};
+    });
 
     /* Temporarily disabled companion labels for the texture-placement diagnostics above.
     for (const auto& [position, label] : roleTextureDebugLabels)
@@ -3200,6 +3259,12 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
     const auto* runtime = activeRuntimeSession();
     assert(runtime);
     battle_report_.consumeFrame(frame, *runtime);
+    if (!advance.frames.empty())
+    {
+        std::vector<BattleStatusVfxUnit> statusUnits;
+        for (const auto& record : runtime->runtime().units.all()) statusUnits.push_back(snapshotBattleStatusVfx(record));
+        status_vfx_.synchronize(frame.frame, statusUnits, frame.logEvents);
+    }
     BattleSceneRuntimeFrameEffects effects;
     updateFrameApplierContext();
     frame_applier_.apply(frame, effects);

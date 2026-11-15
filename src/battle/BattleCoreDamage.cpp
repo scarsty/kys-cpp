@@ -1315,6 +1315,7 @@ void appendFrameDamageOutputEvents(
         }
     }, origin);
     damageLog.type = BattleLogEventType::Damage;
+    damageLog.damageKind = transaction.damageKind;
     damageLog.sourceUnitId = transaction.attacker.id;
     damageLog.targetUnitId = transaction.defender.id;
     damageLog.amount = hpDamage;

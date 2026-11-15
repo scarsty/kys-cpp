@@ -58,7 +58,7 @@ BattleAttackEffect& BattleSceneFrameApplier::createProjectile(
     effect.VisualAttackId = event.effectId;
     effect.VisualOnly = 1;
     effect.Frame = 0;
-    if (KysChess::usesModernBattleEffect(event.skillId))
+    if (event.skillId >= 0)
     {
         const auto& source = bindings_.units.requireRuntimeUnit(event.sourceUnitId);
         auto direction = source.motion.facing;
@@ -76,6 +76,17 @@ void BattleSceneFrameApplier::cancelProjectile(
     if (auto* effect = findProjectile(event.effectId))
     {
         BattleSceneFrameApplierDetail::finishProjectile(*effect, 5);
+        if (effect->WugongVfx)
+        {
+            auto dissipate = *effect;
+            dissipate.WugongPhase = BattleVfxPhase::Cancel;
+            dissipate.Frame = 0;
+            dissipate.TotalFrame = 10;
+            dissipate.VisualAttackId = -1;
+            dissipate.HasLaunchPose = false;
+            dissipate.Trail.clear();
+            bindings_.attackEffects.push_back(std::move(dissipate));
+        }
     }
     const int relatedAttackId = BattleSceneFrameApplierDetail::projectileRelatedAttackIdFor(event);
     if (relatedAttackId >= 0)

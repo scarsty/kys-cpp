@@ -226,7 +226,7 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
         const bool hasModernImpact = std::ranges::any_of(frame.visualEvents, [unitId](const auto& event)
             {
                 return event.type == KysChess::Battle::BattleVisualEventType::ProjectileHit
-                    && event.targetUnitId == unitId && KysChess::usesModernBattleEffect(event.skillId);
+                    && event.targetUnitId == unitId && event.skillId >= 0;
             });
         if (!hasModernImpact)
         {
@@ -383,6 +383,18 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
     effect.RoleEffectType = event.roleEffectType;
     const bool isCue = event.roleEffectType != KysChess::Battle::BattleRoleEffectType::Standard;
+    if (!isCue && event.skillId >= 0 && !KysChess::usesModernBattleEffect(event.skillId))
+    {
+        effect.WugongVfx = battleWugongVfxProfile(event.skillId, event.skillMagicType);
+        effect.WugongPhase = BattleVfxPhase::Cast;
+        effect.RenderDirection = event.velocity;
+        effect.Pos = event.velocity * BattleQiHandReach;
+        effect.TotalFrame = 10;
+        effect.VisualOnly = 1;
+        effect.VisualTeam = unit->team;
+        bindings_.attackEffects.push_back(std::move(effect));
+        return;
+    }
     // 僅合併新增的語意提示；原有治療等 EFT 保留獨立播放。
     if (isCue && std::ranges::any_of(bindings_.attackEffects, [&](const BattleAttackEffect& active)
             {
@@ -395,7 +407,7 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     effect.Tint = BattleSceneFrameApplierDetail::toSceneColor(event.color);
     effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
     effect.TotalFrame = !isCue && event.durationFrames > 0 ? std::max(event.durationFrames, effect.TotalEffectFrame) : std::max(1, effect.TotalEffectFrame);
-    if (KysChess::usesModernBattleEffect(event.skillId))
+    if (!isCue && KysChess::usesModernBattleEffect(event.skillId))
     {
         // 起手提示跟隨手前方，只播一次短閃；不再於施術者身上重播舊彈道。
         effect.RenderDirection = event.velocity;
@@ -480,13 +492,20 @@ void BattleSceneFrameApplier::impactProjectile(
     {
         BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
     }
-    if (KysChess::usesModernBattleEffect(event.skillId))
+    if (event.skillId >= 0)
     {
         // 接觸閃光跟隨受擊者的胸口，貫穿彈體繼續飛行。
         BattleAttackEffect impact;
         impact.VisualEffectId = event.skillId == 49 ? KysChess::EFT_MERIDIAN_IMPACT : KysChess::EFT_QI_IMPACT;
         impact.Path = std::format("eft/eft{:03}", impact.VisualEffectId);
-        impact.TotalEffectFrame = effects.effectFrameCount(impact.Path);
+        if (effect.WugongVfx)
+        {
+            impact.WugongVfx = effect.WugongVfx;
+            impact.WugongPhase = BattleVfxPhase::Impact;
+            impact.TotalEffectFrame = event.impactSceneShake > 0 ? 20 : 16;
+            impact.Path.clear();
+        }
+        else impact.TotalEffectFrame = effects.effectFrameCount(impact.Path);
         impact.TotalFrame = impact.TotalEffectFrame;
         impact.FollowUnitId = event.targetUnitId;
         impact.RenderDirection = effect.RenderDirection;
@@ -494,6 +513,7 @@ void BattleSceneFrameApplier::impactProjectile(
         impact.SourceUnitId = event.sourceUnitId;
         impact.TargetUnitId = event.targetUnitId;
         impact.VisualOnly = 1;
+        impact.Through = effect.Through;
         impact.Tint.a = 255;
         bindings_.attackEffects.push_back(std::move(impact));
     }
@@ -555,9 +575,16 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     effect.Pos = event.position;
     effect.Velocity = event.velocity;
     if (event.velocity.norm() > 0.01f) effect.RenderDirection = event.velocity;
-    else if (KysChess::usesModernBattleEffect(event.skillId) && effect.RenderDirection.norm() == 0.0f)
+    else if (event.skillId >= 0 && effect.RenderDirection.norm() == 0.0f)
         effect.RenderDirection = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
     effect.TotalFrame = std::max(1, event.durationFrames);
+    if (event.skillId >= 0 && !KysChess::usesModernBattleEffect(event.skillId))
+    {
+        effect.WugongVfx = battleWugongVfxProfile(event.skillId, event.skillMagicType);
+        effect.Path.clear();
+        effect.TotalEffectFrame = 1;
+        return;
+    }
     const int visualEffectId = KysChess::battleProjectileEffectId(event.skillId, event.visualEffectId);
     if (visualEffectId >= 0)
     {

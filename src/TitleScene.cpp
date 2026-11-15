@@ -1,6 +1,7 @@
 #include "TitleScene.h"
 #include "Audio.h"
 #include "Button.h"
+#include "BattleEffectsPreview.h"
 #include "ChangelogView.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessBalance.h"
@@ -276,7 +277,7 @@ std::string getSlotSummary(int slot)
 
 }    // namespace
 
-TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲", "彈道特效測試" })
+TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲", "彈道特效測試", "特效預覽" })
 {
     setBackgroundPolicy(UiBackground::None);
     menu_.setPosition(120, 520);
@@ -288,6 +289,7 @@ TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔
         KysChess::ChessUiStyle::Icon::Book,
         KysChess::ChessUiStyle::Icon::Close,
         KysChess::ChessUiStyle::Icon::RangedStrike,
+        KysChess::ChessUiStyle::Icon::Spark,
     };
     int actionIndex{};
     for (auto& c : menu_.getChilds())
@@ -295,7 +297,9 @@ TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔
         auto* btn = static_cast<Button*>(c.get());
         btn->setFlatStyle(192, 56).setFlatIcon(actionIcons[actionIndex]).setFlatPrimary(actionIndex == 0);
         if (actionIndex == 5)
-            btn->setPosition(544, 600);
+            btn->setPosition(432, 600);
+        if (actionIndex == 6)
+            btn->setPosition(656, 600);
         ++actionIndex;
     }
 }
@@ -571,6 +575,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     {
         co_await Console::runProjectileTrial(ui);
     }
+    if (r == 6) co_await showBattleEffectsPreview(ui);
 }
 
 UiTask<void> TitleScene::run(UiFlow& ui)

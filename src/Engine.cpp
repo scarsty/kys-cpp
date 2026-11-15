@@ -751,6 +751,14 @@ void Engine::renderTextureMesh(Texture* t, const std::vector<FPoint>& v, const s
     render_times_++;
 }
 
+void Engine::renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices)
+{
+    if (vertices.empty()) return;
+    SDL_RenderGeometry(renderer_, nullptr, vertices.data(), static_cast<int>(vertices.size()),
+        indices.data(), static_cast<int>(indices.size()));
+    ++render_times_;
+}
+
 void Engine::destroy()
 {
     for (auto& [key, font] : font_cache_)
