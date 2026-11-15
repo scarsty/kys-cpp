@@ -322,6 +322,7 @@ void ChessPreparationScreen::Control::draw()
             enabled() && ((!screen.touchInput_ && state.hovered) || armed || getState() == NodePress);
         controlButton(bounds(), *caption, 20,
                       { .hovered = highlighted,
+                        .pressed = state.pressed,
                         .selected = selected,
                         .focused = (state.focused || armed) && enabled(),
                         .disabled = !enabled(),

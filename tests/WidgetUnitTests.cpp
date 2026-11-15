@@ -56,6 +56,47 @@ TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interact
     CHECK(parent.navigation == 0);
 }
 
+TEST_CASE("Control appearance distinguishes a held press from hover and clears it on release or cancel", "[ui][interactions][pointer]")
+{
+    Widget root;
+    auto* control = root.addChild<UiRegion>(UiRect{ 10, 10, 100, 40 });
+    PointerEvent event;
+    event.source = PointerSource::Mouse;
+    event.button = SDL_BUTTON_LEFT;
+    event.uiPosition = { 30, 30 };
+    event.phase = PointerPhase::Motion;
+    root.dispatchPointerEvent(event);
+    CHECK_FALSE(control->interaction().pressed);
+
+    event.phase = PointerPhase::ButtonDown;
+    root.dispatchPointerEvent(event);
+    CHECK(control->interaction().pressed);
+
+    event.phase = PointerPhase::Motion;
+    event.uiPosition = { 200, 30 };
+    root.dispatchPointerEvent(event);
+    CHECK_FALSE(control->interaction().pressed);
+    event.uiPosition = { 30, 30 };
+    root.dispatchPointerEvent(event);
+    CHECK(control->interaction().pressed);
+
+    SECTION("release")
+    {
+        event.phase = PointerPhase::ButtonUp;
+        root.dispatchPointerEvent(event);
+    }
+    SECTION("cancel")
+    {
+        event.phase = PointerPhase::Cancel;
+        root.dispatchPointerEvent(event);
+    }
+    SECTION("disable")
+    {
+        control->setEnabled(false);
+    }
+    CHECK_FALSE(control->interaction().pressed);
+}
+
 TEST_CASE("Keyboard and gamepad shortcuts run on release without key collisions",
     "[ui][coroutine][interactions]")
 {

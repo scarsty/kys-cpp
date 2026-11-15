@@ -380,7 +380,7 @@ TEST_CASE("preparation moves one piece down and back up when slots are available
 
 TEST_CASE("touch spending requires a second tap on the same action", "[chess][preparation]")
 {
-    ChessPreparationConfirmation confirmation;
+    UiConfirmation confirmation;
     CHECK_FALSE(confirmation.confirm("buy:0"));
     CHECK(confirmation.confirm("buy:0"));
     CHECK_FALSE(confirmation.confirm("buy:0"));
@@ -393,7 +393,7 @@ TEST_CASE("touch spending requires a second tap on the same action", "[chess][pr
 
 TEST_CASE("preparation confirmation cancels outside its exact piece action", "[chess][preparation]")
 {
-    ChessPreparationConfirmation confirmation;
+    UiConfirmation confirmation;
     CHECK_FALSE(confirmation.confirm("sell:1"));
     confirmation.cancelUnless("sell:1");
     CHECK(confirmation.confirm("sell:1"));

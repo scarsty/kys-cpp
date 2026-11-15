@@ -18,6 +18,9 @@ inline constexpr Color panelFill{ 25, 23, 22, 180 };
 inline constexpr Color activeFill{ 115, 98, 67, 90 };
 inline constexpr Color actionFill{ 88, 75, 53, 220 };
 inline constexpr Color actionHoverFill{ 132, 111, 69, 235 };
+inline constexpr Color pressedFill{ 149, 126, 78, 235 };
+inline constexpr Color primaryHoverFill{ 237, 217, 161, 255 };
+inline constexpr Color primaryPressedFill{ 198, 172, 110, 255 };
 inline constexpr Color disabledFill{ 69, 62, 49, 190 };
 inline constexpr Color positive{ 184, 204, 164, 255 };
 inline constexpr Color negative{ 218, 159, 146, 255 };
@@ -106,6 +109,7 @@ inline int iconId(Icon icon) { return static_cast<int>(icon); }
 struct ControlState
 {
     bool hovered{ };
+    bool pressed{ };
     bool selected{ };
     bool focused{ };
     bool disabled{ };
@@ -128,7 +132,11 @@ inline void controlSurface(UiRect frame, ControlState state)
     }
     else if (state.primary)
     {
-        fill = gold;
+        fill = state.pressed ? primaryPressedFill : state.hovered ? primaryHoverFill : gold;
+    }
+    else if (state.pressed)
+    {
+        fill = pressedFill;
     }
     else if (state.action)
     {
@@ -143,11 +151,16 @@ inline void controlSurface(UiRect frame, ControlState state)
         fill = activeFill;
     }
     UIRenderer::getInstance()->fillRoundedRect(fill, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
-    if (state.focused)
+    // 選取框常亮；滑入與按壓仍有獨立回饋，不依賴底色的對比。
+    if (!state.disabled && (state.hovered || state.pressed || state.selected || state.focused))
     {
-        UIRenderer::getInstance()->drawRoundedRect(focusLine, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
-        UIRenderer::getInstance()->drawRoundedRect(focusLine, frame.x + 1, frame.y + 1,
-            frame.w - 2, frame.h - 2, Spacing::controlCorner);
+        const Color outline = state.focused || state.pressed ? focusLine : state.hovered ? gold : focusLine;
+        UIRenderer::getInstance()->drawRoundedRect(outline, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+        if (state.focused || state.pressed || state.selected)
+        {
+            UIRenderer::getInstance()->drawRoundedRect(outline, frame.x + 1, frame.y + 1,
+                frame.w - 2, frame.h - 2, Spacing::controlCorner);
+        }
     }
     if (state.selected && !state.primary)
     {
@@ -278,7 +291,7 @@ inline void controlLabel(UiRect frame, const std::string& text, int size, Color 
 inline void controlButton(UiRect frame, const std::string& caption, int fontSize, ControlState state,
     std::optional<Icon> symbol = std::nullopt, Color color = ink)
 {
-    if (!state.quiet || state.hovered || state.selected || state.focused || state.destructive)
+    if (!state.quiet || state.hovered || state.pressed || state.selected || state.focused || state.destructive)
     {
         controlSurface(frame, state);
     }
@@ -301,6 +314,11 @@ inline void controlButton(UiRect frame, const std::string& caption, int fontSize
     if (units > 0)
     {
         fontSize = std::min(fontSize, std::max(12, available * 2 / units));
+    }
+    if (state.pressed && !state.disabled)
+    {
+        ++frame.x;
+        ++frame.y;
     }
     controlLabel(frame, caption, fontSize, color, symbol, color, iconSize);
 }

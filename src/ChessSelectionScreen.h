@@ -103,8 +103,6 @@ class ChessSelectionScreen : public UiScreen<int>
 public:
     ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items);
 
-    void setDoubleClickConfirms(bool value) { doubleClickConfirms_ = value; }
-
     void setShopMode(bool value) { shopMode_ = value; }
 
     void setBrowseOnly(bool value) { browseOnly_ = value; }
@@ -169,12 +167,7 @@ private:
 
   struct Control : UiRegion
   {
-      explicit Control(ChessSelectionScreen& screen) : screen(screen) { }
-
-      PointerResult onPointerEvent(const PointerEvent& event) override;
-      ChessSelectionScreen& screen;
       std::string tooltip;
-      int itemIndex = -1;
   };
 
     std::string title_;
@@ -200,8 +193,7 @@ private:
     int dialogDestructive_ = -1;
     bool browseOnly_{ };
     bool shopMode_{ };
-    bool doubleClickConfirms_{ };
-    UiClickSequence clicks_;
+    UiConfirmation confirmation_;
     ChessSelectionLayout layout_ = ChessSelectionLayout::Catalogue;
     bool exitable_ = true;
     bool expanded_{ };

@@ -84,7 +84,6 @@ struct SessionMenuData
     bool shortChoice{};
     bool shopMode{};
     bool overviewMode{};
-    bool doubleClickConfirms{};
     std::string actionLabel = "選擇";
     std::string headerNote;
     ChessSelectionPosition* position{};
@@ -420,7 +419,6 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
 {
     menu.setBrowseOnly(data.browseOnly);
     menu.setShopMode(data.shopMode);
-    menu.setDoubleClickConfirms(data.doubleClickConfirms);
     menu.setCommandMode(data.commandMode);
     if (data.shortChoice)
     {
@@ -1418,8 +1416,7 @@ UiTask<void> ChessGuiSessionAdapter::showBanManagement(UiFlow& ui)
             roleIds.push_back(row.roleId);
         data.cards = roleCards(session_, roleIds);
         data.actionLabel = "封禁";
-        data.doubleClickConfirms = true;
-        data.headerNote = std::format("已禁 {}/{} · 剩餘 {} · 雙擊棋子或選取後按封禁 · 本局永久",
+        data.headerNote = std::format("已禁 {}/{} · 剩餘 {} · 點選棋子後再點一次或按封禁 · 本局永久",
             observation.bans.size(), maximum, std::max(0, maximum - static_cast<int>(observation.bans.size())));
         for (int i = 0; i < static_cast<int>(rows.size()); ++i)
         {
@@ -1462,10 +1459,9 @@ UiTask<bool> ChessGuiSessionAdapter::chooseForcedBans(UiFlow& ui)
         data.position = &position;
         data.cards = roleCards(session_, roleIds);
         data.actionLabel = "封禁";
-        data.doubleClickConfirms = true;
         const int remaining = session_.state().pendingRewards.front().parameter;
         data.headerNote = std::format(
-            "≤{}費 · 剩餘 {}/{} · 雙擊棋子或選取後按封禁 · 本局永久",
+            "≤{}費 · 剩餘 {}/{} · 點選棋子後再點一次或按封禁 · 本局永久",
             pending.eligibleTiers.front(), remaining, pending.choiceCount);
         for (auto& card : data.cards)
         {

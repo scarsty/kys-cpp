@@ -86,34 +86,6 @@ struct ChessPreparationSelection
     }
 };
 
-// 第一次點選鎖定操作，第二次才執行。觸控花費與出售共用。
-// 不設時間限制，讓玩家能讀完資訊；切換操作、取消或開啟模態時解除。
-struct ChessPreparationConfirmation
-{
-    std::string armedKey;
-
-    bool confirm(const std::string& key)
-    {
-        if (armedKey == key)
-        {
-            armedKey.clear();
-            return true;
-        }
-        armedKey = key;
-        return false;
-    }
-
-    void reset() { armedKey.clear(); }
-
-    void cancelUnless(const std::string& key)
-    {
-        if (armedKey != key)
-        {
-            reset();
-        }
-    }
-};
-
 enum class ChessPreparationView
 {
     Piece,
