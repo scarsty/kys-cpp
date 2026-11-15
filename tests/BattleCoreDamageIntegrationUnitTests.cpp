@@ -939,7 +939,7 @@ TEST_CASE("Feigned death waits exactly its delay, restores resources, and stuns 
     CHECK(state.units.require(1).status.effects.statuses.front().remainingFrames == 50);
     for (int id : {2, 3, 4, 5})
         CHECK_FALSE(state.units.require(id).status.effects.has(BattleStatusKind::Stun));
-    CHECK(std::ranges::any_of(revived.visualEvents, [](const auto& event) { return event.text == "復甦"; }));
+    CHECK_FALSE(std::ranges::any_of(revived.visualEvents, [](const auto& event) { return event.text == "復甦"; }));
 
     state.nextFrame.queueDamage({.request = {.attackerUnitId = 2, .defenderUnitId = 0,
         .baseDamage = 1000, .preResolvedDamage = true}});

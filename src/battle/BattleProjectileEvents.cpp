@@ -33,6 +33,8 @@ void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState
         presentation.velocity = attack->state.velocity;
         presentation.operationKind = toPresentationOperationKind(attack->state.operationType);
         presentation.through = attack->state.through;
+        presentation.meleeContact = attack->state.delivery == BattleAttackDelivery::contact();
+        presentation.ultimateCast = attack->provenance.cast.ultimate;
     }
 }
 
@@ -78,6 +80,7 @@ void appendVisualEvents(
     applyAttackContext(presentation, world, event.attackId);
     presentation.skillId = event.skillId;
     presentation.skillMagicType = event.skillMagicType;
+    presentation.ultimateCast = event.provenance.cast.ultimate;
 
     switch (event.type)
     {
@@ -112,6 +115,13 @@ void appendVisualEvents(
         break;
     case BattleAttackEventType::Expired:
         presentation.type = BattleVisualEventType::ProjectileExpired;
+        if (const auto* attack = tryFindById(world.attacks, event.attackId);
+            attack && attack->scheduledFinishReason == AttackFinishReason::ProjectileCancelled)
+        {
+            presentation.type = BattleVisualEventType::ProjectileCancelled;
+            presentation.projectileDestroyed = true;
+            presentation.amount = -1;
+        }
         break;
     case BattleAttackEventType::TargetLost:
         presentation.type = BattleVisualEventType::ProjectileTargetLost;
@@ -126,6 +136,8 @@ void appendVisualEvents(
     case BattleAttackEventType::ProjectileCancel:
         presentation.type = BattleVisualEventType::ProjectileCancelled;
         presentation.amount = event.otherAttackId;
+        presentation.projectileDestroyed = requireById(world.attacks, event.attackId).noHurt;
+        presentation.otherProjectileDestroyed = requireById(world.attacks, event.otherAttackId).noHurt;
         break;
     case BattleAttackEventType::BlockedByInvincible:
         return;

@@ -1,4 +1,5 @@
 #include "BattleAirTearing.h"
+#include "ChessEftIds.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -8,19 +9,26 @@
 using KysChess::Battle::BattleVisualEvent;
 using KysChess::Battle::BattleVisualEventType;
 
-TEST_CASE("Air tearing follows selected qi contacts and stronger impacts", "[battle][air_tearing]")
+TEST_CASE("Air tearing is reserved for contacts from ultimate casts", "[battle][air_tearing]")
 {
     BattleAirTearing tearing;
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.skillId = 17;
+    hit.visualEffectId = KysChess::EFT_QI_PROJECTILE;
     hit.through = true;
+    hit.impactSceneShake = 10;
+    tearing.addImpact(hit, {100, 100});
+    CHECK(tearing.waves().empty());
+    hit.ultimateCast = true;
+    hit.impactSceneShake = 0;
     tearing.addImpact(hit, {100, 100});
     REQUIRE(tearing.waves().size() == 1);
     const auto piercing = tearing.waves().front();
     CHECK(piercing.position.z == 78.0f);
 
     hit.skillId = 49;
+    hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
     hit.through = false;
     tearing.addImpact(hit, {200, 100});
     REQUIRE(tearing.waves().size() == 2);
@@ -28,9 +36,12 @@ TEST_CASE("Air tearing follows selected qi contacts and stronger impacts", "[bat
     CHECK(tearing.waves().back().strength > piercing.strength);
 
     hit.skillId = 119;
+    hit.visualEffectId = 249;
+    hit.ultimateCast = false;
     tearing.addImpact(hit, {300, 100});
     CHECK(tearing.waves().size() == 2);
     hit.impactSceneShake = 10;
+    hit.ultimateCast = true;
     tearing.addImpact(hit, {300, 100});
     REQUIRE(tearing.waves().size() == 3);
     CHECK(tearing.waves().back().strength > tearing.waves()[1].strength);
@@ -45,14 +56,16 @@ TEST_CASE("Air tearing coalesces a volley and bounds simultaneous waves", "[batt
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.skillId = 49;
+    hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
     hit.through = true;
+    hit.ultimateCast = true;
     tearing.addImpact(hit, {100, 100});
     tearing.advance();
     hit.impactSceneShake = 10;
     tearing.addImpact(hit, {110, 100});
     REQUIRE(tearing.waves().size() == 1);
     CHECK(tearing.waves().front().ageFrames == 1);
-    CHECK(tearing.waves().front().strength == 10.0f);
+    CHECK(tearing.waves().front().strength == 7.5f);
     for (int i = 0; i < 12; ++i) tearing.addImpact(hit, {200.0f + i * 100, 100});
     REQUIRE(tearing.waves().size() == 8);
     CHECK(tearing.waves().front().position.x == 600);
@@ -66,6 +79,8 @@ TEST_CASE("Air tearing expands and fades only when the battle advances", "[battl
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.skillId = 17;
+    hit.visualEffectId = KysChess::EFT_QI_PROJECTILE;
+    hit.ultimateCast = true;
     tearing.addImpact(hit, {100, 100});
     CHECK(BattleAirTearing::project(tearing.waves().front(), {640, 360}, 1).strength == 0);
     tearing.advance();
@@ -105,7 +120,7 @@ TEST_CASE("Air tearing refracts the ring band with bounded scene sampling", "[ba
 
     std::vector<BattleAirTearingRing> overlapping(8, rings.front());
     const auto bounded = BattleAirTearing::sourceSample({700, 360}, canvas, overlapping);
-    CHECK(bounded.x == Catch::Approx(710));
+    CHECK(bounded.x == Catch::Approx(707.5));
     const auto compression = BattleAirTearing::sourceSample({716, 360}, canvas, rings);
     CHECK(compression.x < 716);
     const std::array edgeRing{BattleAirTearingRing{{60, 360}, 60, 16, 10}};

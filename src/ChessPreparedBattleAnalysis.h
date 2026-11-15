@@ -54,7 +54,8 @@ struct ChessPreparedBattleUnitAnalysis
 struct ChessPreparedBattleAssetIds
 {
     std::vector<int> attackSoundIds;
-    std::vector<int> effectIds;
+    std::vector<int> impactSoundIds;
+    std::vector<int> visualEffectIds;
 };
 
 struct ChessPreparedBattleAnalysis

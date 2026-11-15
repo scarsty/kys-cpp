@@ -128,7 +128,7 @@ Color BattleFogOfWar::terrainShade(Pointf position) const
 {
     const float sight = visibility(position);
     // 戰場一開始便已探索；視野外仍保留可辨識的地形與建物。
-    return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(150.0f, 42.0f, sight))};
+    return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(150.0f, 60.0f, sight))};
 }
 
 float BattleFogOfWar::lightStrength(const BattleFogLight& light, Pointf position) const
@@ -150,14 +150,16 @@ Color BattleFogOfWar::lightGlow(Pointf position) const
     float r{ }, g{ }, b{ };
     for (const auto& light : lights_)
     {
-        const float strength = lightStrength(light, position) * sight * 0.22f;
-        r += light.color.r * strength;
-        g += light.color.g * strength;
-        b += light.color.b * strength;
+        const float strength = lightStrength(light, position) * sight * 0.12f;
+        r = std::max(r, light.color.r * strength);
+        g = std::max(g, light.color.g * strength);
+        b = std::max(b, light.color.b * strength);
     }
-    return {static_cast<std::uint8_t>(std::min(r, 64.0f)),
-        static_cast<std::uint8_t>(std::min(g, 64.0f)),
-        static_cast<std::uint8_t>(std::min(b, 64.0f)), 255};
+    // 重疊光源只取各通道的最強值，再限制曝光，避免多人交戰把地面洗白。
+    const float exposure = 36.0f / std::max({36.0f, r, g, b});
+    return {static_cast<std::uint8_t>(r * exposure),
+        static_cast<std::uint8_t>(g * exposure),
+        static_cast<std::uint8_t>(b * exposure), 255};
 }
 
 Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevealed) const

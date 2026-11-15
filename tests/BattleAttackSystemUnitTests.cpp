@@ -1,4 +1,5 @@
 #include "battle/BattleAttackSystem.h"
+#include "battle/BattleProjectileEvents.h"
 #include "battle/BattleCore.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 
@@ -845,6 +846,15 @@ TEST_CASE("BattleAttackSystem_ProjectileSweepClearsEveryEnemyBeforeContact",
         CHECK(cleared.noHurt);
         CHECK(cleared.scheduledFinishReason == AttackFinishReason::ProjectileCancelled);
         CHECK_FALSE(cleared.pendingContact);
+        const auto expired = std::ranges::find_if(events, [id](const auto& event)
+            { return event.type == BattleAttackEventType::Expired && event.attackId == id; });
+        REQUIRE(expired != events.end());
+        std::vector<BattleVisualEvent> visuals;
+        appendVisualEvents(*expired, world, 1, visuals);
+        REQUIRE(visuals.size() == 1);
+        CHECK(visuals.front().type == BattleVisualEventType::ProjectileCancelled);
+        CHECK(visuals.front().projectileDestroyed);
+        CHECK(visuals.front().amount == -1);
     }
     CHECK_FALSE(world.attacks[5].noHurt);
     CHECK_FALSE(world.attacks[6].noHurt);

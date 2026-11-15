@@ -58,7 +58,7 @@ BattleAttackEffect& BattleSceneFrameApplier::createProjectile(
     effect.VisualAttackId = event.effectId;
     effect.VisualOnly = 1;
     effect.Frame = 0;
-    if (event.skillId >= 0)
+    if (event.sourceUnitId >= 0)
     {
         const auto& source = bindings_.units.requireRuntimeUnit(event.sourceUnitId);
         auto direction = source.motion.facing;
@@ -73,8 +73,10 @@ BattleAttackEffect& BattleSceneFrameApplier::createProjectile(
 void BattleSceneFrameApplier::cancelProjectile(
     const KysChess::Battle::BattleVisualEvent& event) const
 {
-    if (auto* effect = findProjectile(event.effectId))
+    const auto cancel = [&](int attackId, bool destroyed)
     {
+        auto* effect = findProjectile(attackId);
+        if (!effect || !destroyed) return;
         BattleSceneFrameApplierDetail::finishProjectile(*effect, 5);
         if (effect->WugongVfx)
         {
@@ -87,14 +89,13 @@ void BattleSceneFrameApplier::cancelProjectile(
             dissipate.Trail.clear();
             bindings_.attackEffects.push_back(std::move(dissipate));
         }
-    }
+    };
+    cancel(event.effectId, event.projectileDestroyed
+        || event.type == KysChess::Battle::BattleVisualEventType::ProjectileTargetLost);
     const int relatedAttackId = BattleSceneFrameApplierDetail::projectileRelatedAttackIdFor(event);
     if (relatedAttackId >= 0)
     {
-        if (auto* other = findProjectile(relatedAttackId))
-        {
-            BattleSceneFrameApplierDetail::finishProjectile(*other, 5);
-        }
+        cancel(relatedAttackId, event.otherProjectileDestroyed);
     }
 }
 

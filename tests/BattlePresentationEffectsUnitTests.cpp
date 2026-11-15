@@ -151,7 +151,7 @@ TEST_CASE("Directional qi trails keep their old direction and a stable sprite he
     CHECK(effect.Pos.z == 0);
 }
 
-TEST_CASE("Qi grows from the hand while its tip keeps the simulated hit position", "[battle][presentation]")
+TEST_CASE("Qi is revealed from the hand while its tip keeps the simulated hit position", "[battle][presentation]")
 {
     BattleAttackEffect effect;
     effect.VisualEffectId = KysChess::EFT_QI_PROJECTILE;
@@ -162,26 +162,26 @@ TEST_CASE("Qi grows from the hand while its tip keeps the simulated hit position
     effect.RenderDirection = {1, 0};
     auto launch = battleAttackSpriteSamples(effect, effect.Pos).back();
     CHECK(launch.position.x == 72);
-    CHECK(launch.lengthScale < 0.25f);
-    CHECK(launch.lengthScale > 0.2f);
+    CHECK(launch.reveal < 0.25f);
+    CHECK(launch.reveal > 0.2f);
     effect.Pos = {240, 0};
     effect.Frame = 8;
     auto flight = battleAttackSpriteSamples(effect, effect.Pos).back();
     CHECK(flight.position.x == 240);
-    CHECK(flight.lengthScale == 1.0f);
+    CHECK(flight.reveal == 1.0f);
     CHECK(effect.Pos.z == 0);
 }
 
-TEST_CASE("Flank qi cannot stretch its tail behind the shared hand plane", "[battle][presentation]")
+TEST_CASE("Flank qi cannot reveal its tail behind the shared hand plane", "[battle][presentation]")
 {
     BattleAttackEffect effect;
     effect.VisualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
     effect.HasLaunchPose = true;
     effect.LaunchMuzzle = {40, 0};
     effect.RenderDirection = {0, 10};
-    CHECK(battleProjectileLengthScale(effect, {72, 0}) == 0.04f);
-    CHECK(battleProjectileLengthScale(effect, {72, 90}) == 0.5f);
-    CHECK(battleProjectileLengthScale(effect, {72, 180}) == 1.0f);
+    CHECK(battleProjectileReveal(effect, {72, 0}) == 0.0f);
+    CHECK(battleProjectileReveal(effect, {72, 90}) == 0.5f);
+    CHECK(battleProjectileReveal(effect, {72, 180}) == 1.0f);
 }
 
 TEST_CASE("BattleAreaPresentation_FadesInAndOutAcrossExclusiveLifetime", "[battle][presentation][area]")

@@ -178,6 +178,7 @@ struct BattleLogEvent
     std::string semanticSourceName;
     int stackCount{};
     BattleDamageKind damageKind{};
+    int visualEffectId = -1;
 };
 
 enum class BattleGameplayEventType : std::uint8_t
@@ -248,6 +249,10 @@ struct BattleVisualEvent
     bool through = false;
     int skillId = -1;
     int skillMagicType = -1;
+    bool projectileDestroyed{};
+    bool otherProjectileDestroyed{};
+    bool meleeContact{};
+    bool ultimateCast{};
 };
 
 enum class BattleAreaVisualStyle : std::uint8_t

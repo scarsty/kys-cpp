@@ -59,20 +59,6 @@ BattleLogEvent sourceStatusEvent(int sourceUnitId, int targetUnitId, std::string
         BattleLogPerspective::SourceOnly);
 }
 
-BattleVisualEvent floatingTextEvent(int targetUnitId,
-                                          std::string text,
-                                          BattlePresentationColor color,
-                                          int textSize)
-{
-    BattleVisualEvent event;
-    event.type = BattleVisualEventType::FloatingText;
-    event.targetUnitId = targetUnitId;
-    event.text = std::move(text);
-    event.color = color;
-    event.textSize = textSize;
-    return event;
-}
-
 Pointf normalizedFollowUpVelocity(Pointf from, Pointf to, double speed)
 {
     assert(speed > 0.0);
@@ -168,6 +154,7 @@ BattleAttackSpawnRequest makeAreaFollowUpSpawn(
     request.initial.attackSourceUnitId = followUp.sourceUnitId;
     request.initial.preferredTargetUnitId = targetUnitId;
     request.initial.scriptedDamage = followUp.damage;
+    request.initial.skillId = followUp.cast.magicId;
     request.initial.scriptedDamageAppliesModifiers = followUp.appliesDamageModifiers;
     request.initial.scriptedDamageTriggersDefenseEffects = followUp.triggersDefenseEffects;
     request.initial.damageKind = followUp.damageKind;
@@ -670,11 +657,6 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             return;
         }
         result.reflection = makeBattleProjectileReflectionRequest(input);
-        result.visualEvents.push_back(floatingTextEvent(
-            input.defender.id,
-            "彈反",
-            { 180, 150, 255, 255 },
-            24));
         result.logEvents.push_back(sourceStatusEvent(
             input.defender.id,
             input.attacker.id,

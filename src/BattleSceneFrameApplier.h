@@ -78,6 +78,8 @@ private:
     template <class Effects>
     void impactProjectile(const KysChess::Battle::BattleVisualEvent& event, Effects& effects) const;
     template <class Effects>
+    void spawnContact(const BattleAttackEffect& projectile, int targetUnitId, bool strong, Effects& effects) const;
+    template <class Effects>
     void expireProjectile(const KysChess::Battle::BattleVisualEvent& event, Effects& effects) const;
     void cancelProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
     template <class Effects>
@@ -134,19 +136,10 @@ inline std::uint8_t damageTextAlpha(int damage, int maxHp)
     return static_cast<std::uint8_t>(192 + (255 - 192) * impactScale);
 }
 
-inline std::string damageNumberText(int damage, int criticalMultiplier)
+inline std::string damageNumberText(int damage)
 {
     assert(damage > 0);
-    assert(criticalMultiplier == 0 || criticalMultiplier >= 100);
-
-    if (criticalMultiplier == 0)
-    {
-        return std::to_string(-damage);
-    }
-    return std::format(
-        "-{} ({})",
-        damage,
-        KysChess::Battle::criticalMultiplierLabel(criticalMultiplier));
+    return std::to_string(-damage);
 }
 
 inline std::set<int> damagedUnitIdsFor(const std::vector<KysChess::Battle::BattleLogEvent>& logs)
@@ -211,6 +204,9 @@ void BattleSceneFrameApplier::apply(
     {
         applyVisualEvent(event, effects);
     }
+    for (const int unitId : BattleSceneFrameApplierDetail::diedUnitIdsFor(frame.gameplayEvents))
+        std::erase_if(bindings_.attackEffects, [unitId](const auto& effect)
+            { return effect.FollowUnitId == unitId && effect.AccentEftId >= 0; });
     applyFrameEffects(frame, effects);
 }
 
@@ -226,18 +222,30 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
         const bool hasModernImpact = std::ranges::any_of(frame.visualEvents, [unitId](const auto& event)
             {
                 return event.type == KysChess::Battle::BattleVisualEventType::ProjectileHit
-                    && event.targetUnitId == unitId && event.skillId >= 0;
+                    && event.targetUnitId == unitId;
             });
         if (!hasModernImpact)
         {
-            BattleAttackEffect effect;
-            effect.FollowUnitId = unitId;
-            effect.VisualEffectId = KysChess::EFT_HIT[int(bindings_.random.rand() * KysChess::EFT_HIT.size())];
-            effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
-            effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
-            effect.TotalFrame = effect.TotalEffectFrame;
-            effect.VisualOnly = 1;
-            bindings_.attackEffects.push_back(std::move(effect));
+            // 跳毒與流血已有細小狀態脈衝；直接傷害同樣走角色接觸動畫。
+            const auto hit = std::ranges::find_if(frame.logEvents, [unitId](const auto& log)
+                { return log.type == KysChess::Battle::BattleLogEventType::Damage
+                    && log.targetUnitId == unitId && log.amount > 0
+                    && log.damageKind != KysChess::BattleDamageKind::Poison
+                    && log.damageKind != KysChess::BattleDamageKind::Bleed; });
+            if (hit != frame.logEvents.end())
+            {
+                BattleAttackEffect contact;
+                contact.SourceUnitId = hit->sourceUnitId;
+                contact.VisualTeam = resolveVisualTeam(hit->sourceUnitId);
+                contact.WugongVfx = battleWugongVfxProfile(hit->visualEffectId);
+                if (!contact.WugongVfx)
+                    contact.WugongVfx = battleWugongVfxProfile(
+                        battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight));
+                if (hit->sourceUnitId >= 0)
+                    contact.RenderDirection = bindings_.units.requireRuntimeUnit(unitId).motion.position
+                        - bindings_.units.requireRuntimeUnit(hit->sourceUnitId).motion.position;
+                spawnContact(contact, unitId, false, effects);
+            }
         }
         bindings_.hurtFlashTimers[unitId] = HURT_FLASH_DURATION;
     }
@@ -379,43 +387,46 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     effect.SourceUnitId = event.sourceUnitId;
     effect.TargetUnitId = event.targetUnitId;
     effect.Pos = { 0.0f, 0.0f, ROLE_STATUS_EFT_Z_OFFSET };
-    effect.VisualEffectId = KysChess::battleCastEffectId(event.skillId, event.effectId);
+    effect.VisualEffectId = event.effectId;
     effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
     effect.RoleEffectType = event.roleEffectType;
     const bool isCue = event.roleEffectType != KysChess::Battle::BattleRoleEffectType::Standard;
-    if (!isCue && event.skillId >= 0 && !KysChess::usesModernBattleEffect(event.skillId))
+    if (isCue || event.effectId == KysChess::EFT_HEAL
+        || (event.effectId >= KysChess::EFT_CUE_POSITIVE && event.effectId <= KysChess::EFT_CUE_FIRE))
     {
-        effect.WugongVfx = battleWugongVfxProfile(event.skillId, event.skillMagicType);
-        effect.WugongPhase = BattleVfxPhase::Cast;
-        effect.RenderDirection = event.velocity;
-        effect.Pos = event.velocity * BattleQiHandReach;
-        effect.TotalFrame = 10;
+        const int accent = event.effectId == KysChess::EFT_HEAL ? 325
+            : event.effectId == KysChess::EFT_CUE_CLEANSE ? 327 : 328;
+        if (std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
+            { return active.FollowUnitId == event.targetUnitId && active.AccentEftId >= 0
+                && active.Frame < active.TotalFrame; })) return;
+        effect.AccentEftId = accent;
+        effect.Path.clear();
+        effect.TotalFrame = 24;
+        effect.TotalEffectFrame = 24;
+        effect.Tint = {255, 255, 255, 100};
         effect.VisualOnly = 1;
         effect.VisualTeam = unit->team;
         bindings_.attackEffects.push_back(std::move(effect));
         return;
     }
-    // 僅合併新增的語意提示；原有治療等 EFT 保留獨立播放。
-    if (isCue && std::ranges::any_of(bindings_.attackEffects, [&](const BattleAttackEffect& active)
-            {
-                return active.VisualOnly && active.FollowUnitId == event.targetUnitId
-                    && active.RoleEffectType == effect.RoleEffectType && active.Frame < active.TotalFrame;
-            }))
+    effect.WugongVfx = battleWugongVfxProfile(event.visualEffectId);
+    if (effect.WugongVfx)
     {
+        effect.VisualEffectId = battleWugongEftId(*effect.WugongVfx, BattleVfxPhase::Cast);
+        effect.Path.clear();
+        effect.WugongPhase = BattleVfxPhase::Cast;
+        effect.RenderDirection = event.velocity;
+        effect.Pos = event.velocity * BattleQiHandReach;
+        effect.TotalFrame = KysChess::isSignatureBattleEffect(effect.WugongVfx->flightEftId)
+            ? effects.effectFrameCount(std::format("eft/eft{:03}", effect.VisualEffectId)) : 10;
+        effect.VisualOnly = 1;
+        effect.VisualTeam = unit->team;
+        bindings_.attackEffects.push_back(std::move(effect));
         return;
     }
     effect.Tint = BattleSceneFrameApplierDetail::toSceneColor(event.color);
     effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
-    effect.TotalFrame = !isCue && event.durationFrames > 0 ? std::max(event.durationFrames, effect.TotalEffectFrame) : std::max(1, effect.TotalEffectFrame);
-    if (!isCue && KysChess::usesModernBattleEffect(event.skillId))
-    {
-        // 起手提示跟隨手前方，只播一次短閃；不再於施術者身上重播舊彈道。
-        effect.RenderDirection = event.velocity;
-        effect.Pos = event.velocity * BattleQiHandReach;
-        effect.Pos.z = 0.0f;
-        effect.TotalFrame = effect.TotalEffectFrame;
-        effect.Tint.a = 210;
-    }
+    effect.TotalFrame = event.durationFrames > 0 ? std::max(event.durationFrames, effect.TotalEffectFrame) : std::max(1, effect.TotalEffectFrame);
     effect.Frame = 0;
     effect.VisualOnly = 1;
     effect.VisualTeam = unit->team;
@@ -431,14 +442,39 @@ void BattleSceneFrameApplier::spawnDamageNumber(
     assert(unit);
     assert(event.amount > 0);
 
+    // 同一目標短時間內的連擊共用數字；不重設壽命，避免持續受擊時文字不散。
+    const auto recent = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
+        return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0 && text.Frame <= 6;
+    });
+    const int damage = event.amount + (recent == bindings_.textEffects.end() ? 0 : recent->DamageAmount);
+    const int size = BattleSceneFrameApplierDetail::damageTextSize(event.textSize, damage, unit->maxHp)
+        + (event.criticalMultiplier > 0 ? 3 : 0);
+    const auto alpha = BattleSceneFrameApplierDetail::damageTextAlpha(damage, unit->maxHp);
+    if (recent != bindings_.textEffects.end())
+    {
+        recent->DamageAmount = damage;
+        recent->Text = BattleSceneFrameApplierDetail::damageNumberText(damage);
+        recent->Size = std::max(recent->Size, size);
+        recent->color.a = alpha;
+        return;
+    }
+    // 每名棋子最多保留兩個傷害數字，允許重疊，讓大傷害留在上層。
+    int active{};
+    for (const auto& text : bindings_.textEffects)
+        if (text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0) ++active;
+    if (active >= 2)
+        bindings_.textEffects.erase(std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
+            return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0;
+        }));
+
     BattleTextEffect effect;
-    effect.Text = BattleSceneFrameApplierDetail::damageNumberText(event.amount, event.criticalMultiplier);
+    effect.DamageAmount = damage;
+    effect.Text = BattleSceneFrameApplierDetail::damageNumberText(damage);
     effect.color = BattleSceneFrameApplierDetail::toSceneColor(event.color);
     effect.Pos = unit->position;
     effect.FollowUnitId = event.targetUnitId;
-    effect.Size = BattleSceneFrameApplierDetail::damageTextSize(event.textSize, event.amount, unit->maxHp);
-    if (event.criticalMultiplier > 0) effect.Size += 3;
-    effect.color.a = BattleSceneFrameApplierDetail::damageTextAlpha(event.amount, unit->maxHp);
+    effect.Size = size;
+    effect.color.a = alpha;
     bindings_.textEffects.push_back(std::move(effect));
 }
 
@@ -450,16 +486,21 @@ void BattleSceneFrameApplier::spawnProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
-    if (!existing && KysChess::usesModernBattleEffect(event.skillId))
+    if (!existing && !event.meleeContact && event.skillId >= 0)
     {
-        const int castId = KysChess::battleCastEffectId(event.skillId, event.visualEffectId);
+        const int castId = effect.WugongVfx ? battleWugongEftId(*effect.WugongVfx, BattleVfxPhase::Cast)
+            : event.visualEffectId;
         const bool hasRelease = std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
             { return active.FollowUnitId == event.sourceUnitId
-                && active.VisualEffectId == castId && active.Frame <= 1; });
+                && active.Frame <= 1 && (effect.WugongVfx
+                    ? active.WugongVfx && active.WugongPhase == BattleVfxPhase::Cast
+                        && active.WugongVfx->family == effect.WugongVfx->family
+                    : active.VisualEffectId == castId); });
         if (!hasRelease)
         {
             auto cue = event;
             cue.targetUnitId = event.sourceUnitId;
+            cue.effectId = event.visualEffectId;
             cue.velocity = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
             cue.velocity.normXYTo(1.0f);
             spawnRoleEffect(cue, effects);
@@ -492,31 +533,43 @@ void BattleSceneFrameApplier::impactProjectile(
     {
         BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
     }
-    if (event.skillId >= 0)
+    spawnContact(effect, event.targetUnitId, event.impactSceneShake > 0, effects);
+}
+
+template <class Effects>
+void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int targetUnitId,
+    bool strong, Effects& effects) const
+{
+    const auto profile = effect.WugongVfx.value_or(*battleWugongVfxProfile(
+        battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight)));
+    const int impactId = battleWugongEftId(profile, BattleVfxPhase::Impact);
+    // 同幀齊射命中同一人只合成一個接觸亮芯；傷害、彈道與貫穿結算仍各自保留。
+    const bool existingContact = std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
     {
-        // 接觸閃光跟隨受擊者的胸口，貫穿彈體繼續飛行。
-        BattleAttackEffect impact;
-        impact.VisualEffectId = event.skillId == 49 ? KysChess::EFT_MERIDIAN_IMPACT : KysChess::EFT_QI_IMPACT;
-        impact.Path = std::format("eft/eft{:03}", impact.VisualEffectId);
-        if (effect.WugongVfx)
-        {
-            impact.WugongVfx = effect.WugongVfx;
-            impact.WugongPhase = BattleVfxPhase::Impact;
-            impact.TotalEffectFrame = event.impactSceneShake > 0 ? 20 : 16;
-            impact.Path.clear();
-        }
-        else impact.TotalEffectFrame = effects.effectFrameCount(impact.Path);
-        impact.TotalFrame = impact.TotalEffectFrame;
-        impact.FollowUnitId = event.targetUnitId;
-        impact.RenderDirection = effect.RenderDirection;
-        impact.VisualTeam = effect.VisualTeam;
-        impact.SourceUnitId = event.sourceUnitId;
-        impact.TargetUnitId = event.targetUnitId;
-        impact.VisualOnly = 1;
-        impact.Through = effect.Through;
-        impact.Tint.a = 255;
-        bindings_.attackEffects.push_back(std::move(impact));
-    }
+        if (active.FollowUnitId != targetUnitId || active.WugongPhase != BattleVfxPhase::Impact
+            || active.Frame > 2) return false;
+        return active.VisualEffectId == impactId;
+    });
+    if (existingContact) return;
+    // 接觸閃光跟隨受擊者的胸口，貫穿彈體繼續飛行。
+    BattleAttackEffect impact;
+    impact.WugongPhase = BattleVfxPhase::Impact;
+    impact.VisualEffectId = impactId;
+    impact.WugongVfx = profile;
+    impact.TotalEffectFrame = KysChess::isSignatureBattleEffect(profile.flightEftId)
+        ? effects.effectFrameCount(std::format("eft/eft{:03}", impactId)) : strong ? 20 : 16;
+    impact.TotalFrame = impact.TotalEffectFrame;
+    impact.FollowUnitId = targetUnitId;
+    impact.RenderDirection = effect.RenderDirection;
+    impact.VisualTeam = effect.VisualTeam;
+    impact.SourceUnitId = effect.SourceUnitId;
+    impact.TargetUnitId = targetUnitId;
+    impact.ImpactPosition = bindings_.units.requireRuntimeUnit(targetUnitId).motion.position;
+    impact.ImpactFrames = BattleImpactLightFrames;
+    impact.VisualOnly = 1;
+    impact.Through = effect.Through;
+    impact.Tint.a = 255;
+    bindings_.attackEffects.push_back(std::move(impact));
 }
 
 template <class Effects>
@@ -578,14 +631,21 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     else if (event.skillId >= 0 && effect.RenderDirection.norm() == 0.0f)
         effect.RenderDirection = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
     effect.TotalFrame = std::max(1, event.durationFrames);
-    if (event.skillId >= 0 && !KysChess::usesModernBattleEffect(event.skillId))
+    effect.WugongVfx = battleWugongVfxProfile(event.visualEffectId);
+    if (effect.WugongVfx)
     {
-        effect.WugongVfx = battleWugongVfxProfile(event.skillId, event.skillMagicType);
+        effect.WugongPhase = event.meleeContact ? BattleVfxPhase::Strike : BattleVfxPhase::Flight;
+        effect.VisualEffectId = battleWugongEftId(*effect.WugongVfx, effect.WugongPhase);
+        if (event.meleeContact)
+        {
+            effect.HasLaunchPose = false;
+            effect.Trail.clear();
+        }
         effect.Path.clear();
         effect.TotalEffectFrame = 1;
         return;
     }
-    const int visualEffectId = KysChess::battleProjectileEffectId(event.skillId, event.visualEffectId);
+    const int visualEffectId = event.visualEffectId;
     if (visualEffectId >= 0)
     {
         if (effect.VisualEffectId != visualEffectId)

@@ -99,7 +99,7 @@ bool loadDatabaseRecords(
         data.roles.emplace(definition.ID, std::move(definition));
     }
 
-    auto magics = database.query("select * from magic");
+    auto magics = database.query("select 棋戰特效, magic.* from magic");
     if (!magics.isValid())
     {
         emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "武學資料表無效");
@@ -108,19 +108,26 @@ bool loadDatabaseRecords(
     while (magics.step())
     {
         ChessMagicDefinition definition;
-        definition.ID = magics.getColumnInt(0);
-        definition.Name = text(magics, 1);
-        definition.SoundID = magics.getColumnInt(2);
-        definition.MagicType = magics.getColumnInt(3);
-        definition.EffectID = magics.getColumnInt(4);
-        definition.HurtType = magics.getColumnInt(5);
-        definition.AttackAreaType = magics.getColumnInt(6);
-        definition.NeedMP = magics.getColumnInt(7);
-        definition.WithPoison = magics.getColumnInt(8);
-        definition.SelectDistance = magics.getColumnInt(9);
-        definition.AttackDistance = magics.getColumnInt(10);
-        definition.AddMP = magics.getColumnInt(11);
-        definition.HurtMP = magics.getColumnInt(12);
+        definition.BattleVisualEffectID = magics.getColumnInt(0);
+        definition.ID = magics.getColumnInt(1);
+        definition.Name = text(magics, 2);
+        definition.SoundID = magics.getColumnInt(3);
+        definition.MagicType = magics.getColumnInt(4);
+        definition.EffectID = magics.getColumnInt(5);
+        definition.HurtType = magics.getColumnInt(6);
+        definition.AttackAreaType = magics.getColumnInt(7);
+        definition.NeedMP = magics.getColumnInt(8);
+        definition.WithPoison = magics.getColumnInt(9);
+        definition.SelectDistance = magics.getColumnInt(10);
+        definition.AttackDistance = magics.getColumnInt(11);
+        definition.AddMP = magics.getColumnInt(12);
+        definition.HurtMP = magics.getColumnInt(13);
+        if (!definition.Name.empty() && definition.BattleVisualEffectID < 0)
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                std::format("武功 {} 缺少棋戰特效", definition.ID));
+            return false;
+        }
         data.magics.emplace(definition.ID, std::move(definition));
     }
 

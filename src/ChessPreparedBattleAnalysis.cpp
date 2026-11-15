@@ -70,6 +70,7 @@ std::vector<ChessComboMetadata> activeTeamSynergies(
 }
 
 void appendSkillAssets(
+    const ChessGameContent& content,
     ChessPreparedBattleAssetIds& assets,
     std::set<int>& seenMagicIds,
     const Battle::BattleActionSkillSeed& skill)
@@ -84,8 +85,9 @@ void appendSkillAssets(
     }
     if (skill.visualEffectId >= 0)
     {
-        assets.effectIds.push_back(skill.visualEffectId);
+        assets.impactSoundIds.push_back(skill.visualEffectId);
     }
+    assets.visualEffectIds.push_back(content.magic(skill.id)->BattleVisualEffectID);
 }
 
 }  // namespace
@@ -219,17 +221,19 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
         unit->skillNames = setupUnit.skillNames;
         assert(setupUnit.actionPlan);
         appendSkillAssets(
+            content,
             result.presentationAssets,
             seenMagicIds,
             setupUnit.actionPlan->normalSkill);
         appendSkillAssets(
+            content,
             result.presentationAssets,
             seenMagicIds,
             setupUnit.actionPlan->ultimateSkill);
     }
 
     auto creation = Battle::BattleRuntimeSession::createInitialized(std::move(input));
-    std::set<int> seenEffectIds(result.presentationAssets.effectIds.begin(), result.presentationAssets.effectIds.end());
+    std::set<int> seenEffectIds(result.presentationAssets.visualEffectIds.begin(), result.presentationAssets.visualEffectIds.end());
     for (const auto& bound : creation.session.runtime().effectRules.rules())
     {
         for (const auto& action : bound.rule().actions)
@@ -237,7 +241,10 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
             const auto* attack = std::get_if<ModifyAttackAction>(&action.value);
             if (attack && attack->independentProjectile
                 && seenEffectIds.insert(attack->independentProjectile->visualEffectId).second)
-                result.presentationAssets.effectIds.push_back(attack->independentProjectile->visualEffectId);
+            {
+                result.presentationAssets.visualEffectIds.push_back(attack->independentProjectile->visualEffectId);
+                result.presentationAssets.impactSoundIds.push_back(attack->independentProjectile->visualEffectId);
+            }
         }
     }
 

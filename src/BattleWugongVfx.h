@@ -4,20 +4,49 @@
 #include "battle/BattlePresentation.h"
 
 #include <span>
+#include <optional>
 #include <vector>
+
+namespace KysChess { class ChessGameContent; }
 
 enum class BattleVfxFamily
 {
-    Palm, Finger, Sword, Blade, Staff, Whip, Claw, Sound, Fire, Frost, Poison, Taiji, Dragon, Healing, Protection
+    Palm, Finger, Sword, Blade, Staff, Whip, Claw, Sound, Fire, Frost, Poison, Taiji, Dragon, Healing, Protection,
+    SwordSlash, SwordCross
 };
 
-enum class BattleVfxPhase { Cast, Flight, Impact, Cancel };
+enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
+
+inline constexpr int BattleWugongFirstEft = 240;
+inline constexpr int BattleWugongLastEft = 307;
+inline constexpr int BattleStatusFirstEft = 321;
+inline constexpr int BattleStatusLastEft = 328;
+
+constexpr int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
+{
+    return BattleWugongFirstEft + static_cast<int>(family) * 4
+        + static_cast<int>(phase == BattleVfxPhase::Strike ? BattleVfxPhase::Impact : phase);
+}
+
+constexpr float battleWugongBodyLength(BattleVfxFamily family)
+{
+    if (family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordCross) return 138.0f;
+    return family == BattleVfxFamily::Dragon ? 211.0f
+        : family == BattleVfxFamily::Palm || family == BattleVfxFamily::Sound
+        || family == BattleVfxFamily::Taiji || family == BattleVfxFamily::Protection ? 148.0f : 184.0f;
+}
+
+constexpr bool battleWugongUsesSlash(BattleVfxFamily family)
+{
+    return family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordCross;
+}
 
 struct BattleVfxProfile
 {
     BattleVfxFamily family{};
     KysChess::Battle::BattlePresentationColor color;
     float size = 1.0f;
+    int flightEftId{};
 };
 
 struct BattleVfxStroke
@@ -37,9 +66,31 @@ struct BattleVfxProjection
     float scale = 1.0f;
 };
 
-BattleVfxProfile battleWugongVfxProfile(int skillId, int magicType);
-BattleVfxGeometry battleWugongVfx(const BattleVfxProfile& profile, BattleVfxPhase phase,
-    int frame, int duration, bool piercing = false);
+struct BattleVfxSprite
+{
+    int eftId{};
+    int frame{};
+    Pointf offset;
+    float scale = 1.0f;
+    float alpha = 1.0f;
+};
+
+// 長度與橫截面分開控制；齊射時維持亮芯可讀，不以大片光霧遮住棋子。
+struct BattleVfxSpriteAppearance
+{
+    Pointf scale{1, 1};
+    float alpha = 1;
+};
+
+BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId);
+
+std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId);
+int battleWugongEftId(const BattleVfxProfile& profile, BattleVfxPhase phase);
+float battleWugongBodyLength(const BattleVfxProfile& profile);
+// 僅在 GUI 邊界解析武功配置；模擬使用的命中音效與結算資料不變。
+void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
+    const KysChess::ChessGameContent& content);
+KysChess::Battle::BattlePresentationColor battleWugongLightColor(BattleVfxFamily family);
 
 namespace BattleVfxShapes
 {

@@ -1,8 +1,84 @@
 #include "BattleVfxRenderer.h"
 #include "Engine.h"
+#include "BattleSceneRenderMath.h"
+#include "TextureManager.h"
+#include "ChessEftIds.h"
 
 #include <array>
+#include <algorithm>
 #include <cmath>
+#include <format>
+#include <numbers>
+
+void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
+    float angle, float reveal, float alpha)
+{
+    if (reveal <= 0 || alpha <= 0) return;
+    auto* textures = TextureManager::getInstance();
+    const auto path = std::format("eft/eft{:03}", eftId);
+    auto* texture = textures->getTexture(path, frame);
+    texture->load();
+    const auto appearance = battleVfxSpriteAppearance(eftId);
+    alpha *= appearance.alpha;
+    const auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
+        {anchor.x, anchor.y}, {float(texture->w), float(texture->h)},
+        {float(texture->dx), float(texture->dy)},
+        {scale * appearance.scale.x, scale * appearance.scale.y}, angle, reveal);
+    std::vector<Color> colors;
+    for (const float opacity : mesh.opacity)
+        colors.push_back({255, 255, 255, static_cast<uint8_t>(255 * opacity * std::clamp(alpha, 0.0f, 1.0f))});
+    auto* engine = Engine::getInstance();
+    engine->setColor(texture->getTexture(), {255, 255, 255, 255});
+    engine->renderTextureMesh(texture->getTexture(),
+        {mesh.positions.begin(), mesh.positions.end()}, {mesh.source.begin(), mesh.source.end()},
+        colors, {0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4});
+}
+
+void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale)
+{
+    for (const auto& sprite : sprites)
+        drawBattleVfxSprite(sprite.eftId, sprite.frame, anchor + sprite.offset * scale,
+            sprite.scale * scale, 0, 1, sprite.alpha);
+}
+
+void drawBattleVfxLight(Pointf anchor, KysChess::Battle::BattlePresentationColor color,
+    float radius, float strength)
+{
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    vertices.push_back({{anchor.x, anchor.y}, {color.r / 255.0f, color.g / 255.0f,
+        color.b / 255.0f, .3f * strength}, {}});
+    for (int i = 0; i <= 32; ++i)
+    {
+        const float angle = i * 2 * std::numbers::pi_v<float> / 32;
+        vertices.push_back({{anchor.x + std::cos(angle) * radius,
+            anchor.y + std::sin(angle) * radius * .45f},
+            {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 0}, {}});
+        if (i > 0) indices.insert(indices.end(), {0, i, i + 1});
+    }
+    Engine::getInstance()->renderColoredMesh(vertices, indices);
+}
+
+void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phase,
+    int frame, int duration, Pointf anchor, float scale, float angle, float reveal,
+    float alpha, bool piercing)
+{
+    const int eftId = battleWugongEftId(profile, phase);
+    if (phase == BattleVfxPhase::Strike)
+    {
+        if (frame >= 10) return;
+        duration = 10;
+    }
+    const auto path = std::format("eft/eft{:03}", eftId);
+    const int count = TextureManager::getInstance()->getTextureGroupCount(path);
+    assert(count > 0 && duration > 0);
+    const int sprite = phase == BattleVfxPhase::Flight ? frame % count
+        : std::min(frame * count / duration, count - 1);
+    const float contactScale = piercing && phase == BattleVfxPhase::Impact
+        && !KysChess::isSignatureBattleEffect(profile.flightEftId) ? .72f : 1.0f;
+    drawBattleVfxSprite(eftId, sprite, anchor, scale * profile.size * contactScale,
+        angle, reveal, alpha);
+}
 
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor, float scale,
     float angle, float lengthScale, float alpha)

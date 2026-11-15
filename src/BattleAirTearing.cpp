@@ -1,10 +1,14 @@
 #include "BattleAirTearing.h"
-#include "ChessEftIds.h"
 #include "BattlePresentationEffects.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+
+namespace
+{
+constexpr float AirTearingIntensity = 0.75f;
+}
 
 void BattleAirTearing::clear()
 {
@@ -20,9 +24,8 @@ void BattleAirTearing::advance()
 void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position)
 {
     using KysChess::Battle::BattleVisualEventType;
-    if (event.type != BattleVisualEventType::ProjectileHit) return;
+    if (event.type != BattleVisualEventType::ProjectileHit || !event.ultimateCast) return;
     const bool strong = event.impactSceneShake > 0;
-    if (!KysChess::usesModernBattleEffect(event.skillId) && !strong) return;
 
     BattleAirTearingWave incoming;
     incoming.position = position;
@@ -30,7 +33,8 @@ void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& even
     incoming.targetUnitId = event.targetUnitId;
     incoming.durationFrames = strong ? 24 : 18;
     incoming.maxRadius = strong ? (event.through ? 100.0f : 160.0f) : (event.through ? 72.0f : 96.0f);
-    incoming.strength = strong ? (event.through ? 10.0f : 12.0f) : (event.through ? 7.5f : 9.0f);
+    incoming.strength = (strong ? (event.through ? 10.0f : 12.0f) : (event.through ? 7.5f : 9.0f))
+        * AirTearingIntensity;
 
     // 同一輪齊射在身旁連續接觸時共用一個波紋，不疊加成全畫面抖動。
     for (auto& wave : waves_)
@@ -78,7 +82,7 @@ Pointf BattleAirTearing::sourceSample(
         * std::exp(-2.0f * bandDistance * bandDistance);
         displacement += offset * (amplitude / distance);
     }
-    constexpr float MaxDisplacement = 10.0f;
+    constexpr float MaxDisplacement = 10.0f * AirTearingIntensity;
     const float magnitude = displacement.norm();
     if (magnitude > MaxDisplacement) displacement *= MaxDisplacement / magnitude;
     // 邊界固定，避免取樣移出場景而產生黑邊或拉伸。

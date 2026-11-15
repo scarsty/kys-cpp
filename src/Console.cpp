@@ -158,7 +158,8 @@ bool loadStandaloneTeam(
         co_await KysChess::showChessBattleOverview(ui, *session, true);
         std::optional<int> pauseAtFrame;
         if (const auto pause = config["截圖暫停幀"]) pauseAtFrame = pause.as<int>();
-        BattleSceneHades battle(*session, 2, pauseAtFrame);
+        const bool pauseOnDeath = config["死亡暫停"] && config["死亡暫停"].as<bool>();
+        BattleSceneHades battle(*session, 2, pauseAtFrame, pauseOnDeath);
         co_await battle.run(ui);
     }
     else

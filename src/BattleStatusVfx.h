@@ -27,7 +27,7 @@ public:
     void clear();
     void synchronize(int frame, std::span<const BattleStatusVfxUnit> units,
         std::span<const KysChess::Battle::BattleLogEvent> events);
-    BattleVfxGeometry geometry(int unitId) const;
+    std::vector<BattleVfxSprite> sprites(int unitId) const;
 
 private:
     enum class Cue { Applied, Tick, Removed, Guard, Break, Heal, Cleanse, Mana };

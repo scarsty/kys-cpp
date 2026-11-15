@@ -12,22 +12,39 @@ TEST_CASE("Projectile orientation follows the projected screen direction", "[bat
     CHECK(std::abs(projectedProjectileAngle({20, 30}, {10, 30})) == Catch::Approx(3.14159265359));
 }
 
-TEST_CASE("Crowded battle numbers separate within the fixed logical canvas", "[battle][scene_render_math]")
+TEST_CASE("Launching sprites reveal full sized artwork without moving the tip or squeezing the core", "[battle][scene_render_math]")
 {
-    std::vector<UiRect> labels;
+    for (const float angle : {0.0f, .7f, 3.14159265f})
+        for (const float reveal : {.05f, .25f, .75f, 1.0f})
+        for (const float thickness : {.25f, 1.0f, 1.5f})
+        {
+            CAPTURE(angle, reveal, thickness);
+            const auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
+                {400, 300}, {208, 104}, {183, 52}, {1.5f, thickness}, angle, reveal);
+            const auto complete = BattleSceneRenderMath::revealedDirectionalSprite(
+                {400, 300}, {208, 104}, {183, 52}, {1.5f, thickness}, angle, 1);
+            CHECK(mesh.positions[4].x == Catch::Approx(complete.positions[4].x));
+            CHECK(mesh.positions[4].y == Catch::Approx(complete.positions[4].y));
+            // 裁線位於手部平面；貼圖距離與畫面距離保持固定比例，含任意旋轉。
+            CHECK(mesh.source[0].x == Catch::Approx(183 * (1 - reveal)));
+            for (const int i : {0, 2, 4})
+                CHECK(std::hypot(mesh.positions[i + 1].x - mesh.positions[i].x,
+                    mesh.positions[i + 1].y - mesh.positions[i].y) == Catch::Approx(104 * thickness));
+            CHECK(std::hypot(mesh.positions[4].x - mesh.positions[2].x,
+                mesh.positions[4].y - mesh.positions[2].y)
+                == Catch::Approx((mesh.source[4].x - mesh.source[2].x) * 1.5f));
+            CHECK(mesh.opacity[0] == (reveal < 1 ? 0 : 1));
+            CHECK(mesh.opacity[2] == 1);
+        }
+}
+
+TEST_CASE("Crowded battle numbers stay at their character anchor", "[battle][scene_render_math]")
+{
     for (int i = 0; i < 12; ++i)
     {
-        const auto placed = BattleSceneRenderMath::placeFloatingText({610, 380, 60, 22}, labels, {1280, 720});
-        for (const auto& previous : labels)
-        {
-            CHECK((placed.x + placed.w <= previous.x || previous.x + previous.w <= placed.x
-                || placed.y + placed.h <= previous.y || previous.y + previous.h <= placed.y));
-        }
-        CHECK(placed.x >= 16);
-        CHECK(placed.y >= 16);
-        CHECK(placed.x + placed.w <= 1264);
-        CHECK(placed.y + placed.h <= 704);
-        labels.push_back(placed);
+        const auto placed = BattleSceneRenderMath::placeFloatingText({610, 380, 60, 22}, {1280, 720});
+        CHECK(placed.x == 610);
+        CHECK(placed.y == 380);
     }
 }
 
@@ -35,7 +52,7 @@ TEST_CASE("Battle labels remain on screen at the edges", "[battle][scene_render_
 {
     for (const UiRect desired : {UiRect{-80, -20, 100, 24}, UiRect{1260, 710, 100, 24}})
     {
-        const auto placed = BattleSceneRenderMath::placeFloatingText(desired, {}, {1280, 720});
+        const auto placed = BattleSceneRenderMath::placeFloatingText(desired, {1280, 720});
         CHECK(placed.x >= 16);
         CHECK(placed.y >= 16);
         CHECK(placed.x + placed.w <= 1264);

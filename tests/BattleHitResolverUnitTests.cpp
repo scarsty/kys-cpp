@@ -701,6 +701,7 @@ TEST_CASE("BattleProjectileFollowUpResolver applies the configured minimum to ar
         &expanded.commands.front());
     REQUIRE(projectile);
     CHECK(projectile->request.initial.totalFrame == 37);
+    CHECK(projectile->request.initial.skillId == 101);
 }
 
 TEST_CASE("BattleHitResolver emits MP damage for non-HP skills", "[battle][hit_resolver][unit]")

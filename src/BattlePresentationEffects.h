@@ -27,11 +27,11 @@ struct BattleProjectileTrailSample
     Pointf position;
     int age{ };
     Pointf direction;
-    float lengthScale = 1.0f;
+    float reveal = 1.0f;
 };
 
 inline constexpr int BattleProjectileTrailFrames = 6;
-inline constexpr int BattleImpactLightFrames = 6;
+inline constexpr int BattleImpactLightFrames = 10;
 inline constexpr int BattleTextLifetimeFrames = 30;
 inline constexpr float BattleQiHeight = 78.0f;
 inline constexpr float BattleQiHandReach = 40.0f;
@@ -59,6 +59,7 @@ struct BattleAttackEffect
     int TargetUnitId = -1;
     std::optional<BattleVfxProfile> WugongVfx;
     BattleVfxPhase WugongPhase = BattleVfxPhase::Flight;
+    int AccentEftId = -1;
     bool HasLaunchPose{ };
     Pointf LaunchMuzzle;
     std::deque<BattleProjectileTrailSample> Trail;
@@ -98,6 +99,7 @@ struct BattleTextEffect
     int FollowUnitId = -1;
     Color color;
     int Type = 0;
+    int DamageAmount{};
 };
 
 inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
@@ -109,29 +111,30 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
         * std::clamp(float(effect.TotalFrame - effect.Frame) / fadeFrames, 0.0f, 1.0f));
 }
 
-inline float battleProjectileLengthScale(const BattleAttackEffect& effect, Pointf head)
+inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf head)
 {
     const bool ray = effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE;
     if (!effect.HasLaunchPose || !ray) return 1.0f;
     auto direction = effect.RenderDirection;
     direction.normXYTo(1.0f);
-    // 側翼方向不能用歐氏距離拉長，否則尾端會越過共用的出手平面。
+    // 只揭露已離開共用手部平面的部分，側翼方向使用前向投影距離。
     const auto offset = head - effect.LaunchMuzzle;
     const float distance = offset.x * direction.x + offset.y * direction.y;
-    const float bodyLength = effect.WugongVfx ? 146.0f * effect.WugongVfx->size
+    const float bodyLength = effect.WugongVfx ? battleWugongBodyLength(*effect.WugongVfx)
         : effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180.0f : BattleQiBodyLength;
-    return std::clamp(distance / bodyLength, 0.04f, 1.0f);
+    return std::clamp(distance / bodyLength, 0.0f, 1.0f);
 }
 
 inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf position)
 {
+    if (effect.WugongPhase == BattleVfxPhase::Strike) return;
     if (effect.HasLaunchPose && effect.Frame < 4) return;
     if ((position - effect.Pos).norm() > 0.5f)
     {
         const auto head = effect.Pos;
-        effect.Trail.push_front({head, {}, effect.RenderDirection, battleProjectileLengthScale(effect, head)});
-        if (effect.Trail.size() > 4) effect.Trail.pop_back();
+        effect.Trail.push_front({head, {}, effect.RenderDirection, battleProjectileReveal(effect, head)});
+        if (effect.Trail.size() > 2) effect.Trail.pop_back();
     }
 }
 
@@ -141,7 +144,7 @@ struct BattleAttackSpriteSample
     std::uint8_t alpha{ };
     bool trail{ };
     Pointf direction;
-    float lengthScale = 1.0f;
+    float reveal = 1.0f;
 };
 
 inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
@@ -158,17 +161,19 @@ inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
 inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
     const BattleAttackEffect& effect, Pointf position)
 {
-    const auto alpha = battleAttackRenderAlpha(effect);
+    const auto alpha = static_cast<std::uint8_t>(battleAttackRenderAlpha(effect)
+        * (effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 4.0f) : 1.0f));
     std::vector<BattleAttackSpriteSample> samples;
     samples.reserve(effect.Trail.size() + 1);
     for (const auto& trail : effect.Trail)
     {
+        if (effect.WugongVfx && battleWugongUsesSlash(effect.WugongVfx->family)) continue;
         samples.push_back({trail.position, static_cast<std::uint8_t>(alpha
-            * (battleAttackUsesDirectionalSprite(effect) ? 0.18f : 0.22f)
-            * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.lengthScale});
+            * (battleAttackUsesDirectionalSprite(effect) ? 0.045f : 0.22f)
+            * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.reveal});
     }
     const auto head = position;
-    samples.push_back({head, alpha, false, effect.RenderDirection, battleProjectileLengthScale(effect, head)});
+    samples.push_back({head, alpha, false, effect.RenderDirection, battleProjectileReveal(effect, head)});
     if (battleAttackUsesDirectionalSprite(effect))
         for (auto& sample : samples) sample.position.z += BattleQiHeight;
     return samples;

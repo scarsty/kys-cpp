@@ -9,8 +9,6 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
-#include <limits>
-#include <span>
 
 namespace BattleSceneRenderMath
 {
@@ -29,6 +27,36 @@ inline FPoint directionalSpriteRenderPosition(FPoint position, FPoint size, FPoi
         local.x * std::sin(radians) + local.y * std::cos(radians)};
     return {position.x + anchor.x - center.x - rotated.x,
         position.y + anchor.y - center.y - rotated.y};
+}
+
+struct DirectionalSpriteMesh
+{
+    std::array<FPoint, 6> positions{};
+    std::array<FPoint, 6> source{};
+    std::array<float, 6> opacity{};
+};
+
+inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint size,
+    FPoint anchor, FPoint scale, float radians, float reveal)
+{
+    assert(reveal >= 0 && reveal <= 1);
+    DirectionalSpriteMesh mesh;
+    // 由手部平面裁出已飛離的原尺寸圖像；柔化裁線，不擠壓彈芯與尾焰。
+    const float left = anchor.x * (1 - reveal);
+    const float feather = reveal < 1 ? std::min(12.0f, (anchor.x - left) * .4f) : 0;
+    const std::array columns{left, left + feather, size.x};
+    for (int col = 0; col < 3; ++col)
+        for (int row = 0; row < 2; ++row)
+        {
+            const int i = col * 2 + row;
+            mesh.source[i] = {columns[col], row * size.y};
+            const FPoint local{(columns[col] - anchor.x) * scale.x,
+                (row * size.y - anchor.y) * scale.y};
+            mesh.positions[i] = {position.x + local.x * std::cos(radians) - local.y * std::sin(radians),
+                position.y + local.x * std::sin(radians) + local.y * std::cos(radians)};
+            mesh.opacity[i] = col == 0 && reveal < 1 ? 0.0f : 1.0f;
+        }
+    return mesh;
 }
 
 inline constexpr int FightStyleCount = 5;
@@ -202,7 +230,7 @@ inline float paperFloatingTextAnchorZ()
     return 80.0f;
 }
 
-inline UiRect placeFloatingText(UiRect desired, std::span<const UiRect> occupied, UiSize canvas)
+inline UiRect placeFloatingText(UiRect desired, UiSize canvas)
 {
     constexpr int margin = 16;
     assert(canvas.w > margin * 2 && canvas.h > margin * 2);
@@ -213,36 +241,7 @@ inline UiRect placeFloatingText(UiRect desired, std::span<const UiRect> occupied
         rect.y = std::clamp(rect.y, margin, canvas.h - margin - rect.h);
         return rect;
     };
-    desired = clampToCanvas(desired);
-    UiRect best = desired;
-    auto bestScore = std::numeric_limits<long long>::max();
-    // 優先留在事件附近；密集時向上或向兩側排開，不隱藏任何數值。
-    for (int row = 0; row < 6; ++row)
-    {
-        for (const int lane : {0, -1, 1})
-        {
-            auto candidate = clampToCanvas({desired.x + lane * std::min(desired.w + 8, 120),
-                desired.y - row * (desired.h + 4), desired.w, desired.h});
-            long long overlap{ };
-            for (const auto& rect : occupied)
-            {
-                const int width = std::max(0, std::min(candidate.x + candidate.w + 2, rect.x + rect.w + 2)
-                    - std::max(candidate.x - 2, rect.x - 2));
-                const int height = std::max(0, std::min(candidate.y + candidate.h + 2, rect.y + rect.h + 2)
-                    - std::max(candidate.y - 2, rect.y - 2));
-                overlap += width * height;
-            }
-            const auto dx = static_cast<long long>(candidate.x - desired.x);
-            const auto dy = static_cast<long long>(candidate.y - desired.y);
-            const auto score = overlap * 1000000 + dx * dx + dy * dy;
-            if (score < bestScore)
-            {
-                best = candidate;
-                bestScore = score;
-            }
-        }
-    }
-    return best;
+    return clampToCanvas(desired);
 }
 
 }    // namespace BattleSceneRenderMath

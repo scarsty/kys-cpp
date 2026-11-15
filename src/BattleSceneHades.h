@@ -53,7 +53,7 @@ class BattleSceneHades final : public UiScreen<int>
 public:
     explicit BattleSceneHades(
         KysChess::ChessGameSession& session, std::optional<int> playbackSpeed = {},
-        std::optional<int> pauseAtFrame = {});
+        std::optional<int> pauseAtFrame = {}, bool pauseOnDeath = false);
     ~BattleSceneHades() override;
 
     [[nodiscard]] UiTask<int> run(UiFlow& ui);
@@ -136,6 +136,7 @@ private:
     Pointf clampPaperCameraCenter(Pointf center) const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
     Color calculateHurtFlashColor(int unitId, const Color& baseColor) const;
+    uint8_t feignedDeathWhiteOpacity(const KysChess::Battle::BattleRuntimeUnit& unit) const;
     void drawClassicView();
     void drawPaperView();
     void resetFogOfWar();
@@ -174,6 +175,7 @@ private:
     bool half_speed_step_on_next_render_ = true;
     std::optional<int> playback_speed_override_;
     std::optional<int> pause_at_frame_;
+    bool pause_on_death_{};
     bool battle_paused_ = false;
     bool active_paper_battle_view_ = false;
     bool camera_auto_center_{ };

@@ -16,9 +16,9 @@ using namespace KysChess::Battle;
 
 namespace
 {
-constexpr std::array StatusNames{"眩暈", "封內", "中毒", "流血", "寒毒", "護盾與破裂", "治療與回內", "淨化"};
-constexpr std::array StatusKinds{BattleStatusKind::Stun, BattleStatusKind::MpBlocked,
-    BattleStatusKind::Poison, BattleStatusKind::Bleed, BattleStatusKind::ColdPoison};
+constexpr std::array StatusNames{"中毒", "流血", "眩暈", "封內", "寒毒", "枯骨", "七星", "化勁",
+    "刺目", "無影落空", "傷害抵擋", "單次承傷上限", "戰意", "真氣", "毒爆蓄積", "無影",
+    "劍意護身", "下次暴擊（內部提示）", "狂暴", "化功", "護盾與破裂", "治療", "回內", "淨化"};
 
 void dummy(Pointf foot)
 {
@@ -33,6 +33,32 @@ void dummy(Pointf foot)
     line(shape, {3, -34}, {14, 0}, body, 5);
     drawBattleVfx(shape, foot);
 }
+
+void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Pointf direction, float distance)
+{
+    BattleAttackEffect projectile;
+    projectile.Frame = age;
+    projectile.TotalFrame = 120;
+    projectile.HasLaunchPose = true;
+    projectile.RenderDirection = direction;
+    projectile.VisualEffectId = profile.flightEftId;
+    projectile.WugongVfx = profile;
+    projectile.Pos = direction * distance;
+    for (int lag = 2; lag >= 1; --lag)
+    {
+        const auto old = direction * std::max(0.0f, distance - lag * 5);
+        projectile.Trail.push_back({old, lag, direction, battleProjectileReveal(projectile, old)});
+    }
+    const float angle = std::atan2(direction.y, direction.x);
+    for (const auto& sample : battleAttackSpriteSamples(projectile, projectile.Pos))
+    {
+        const Pointf anchor = muzzle + Pointf{sample.position.x, sample.position.y};
+        drawBattleWugongSprite(profile, BattleVfxPhase::Flight, age, 120, anchor,
+            1, angle, sample.reveal, sample.alpha / 255.0f, true);
+    }
+    drawBattleVfxLight(muzzle + projectile.Pos + Pointf{0, 60},
+        profile.color, 42, .2f);
+}
 }
 
 BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content) : content_(content)
@@ -46,16 +72,39 @@ BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content) : co
         b->setText(text).setFlatStyle(160, 48).setPosition(x, 644);
         onClick(*b, std::move(action));
     };
-    button("上一頁", 44, [this] { page_ = (page_ + (static_cast<int>(skills_.size()) + 7) / 8 - 1)
-        % ((static_cast<int>(skills_.size()) + 7) / 8); reset(); });
-    button("下一頁", 216, [this] { page_ = (page_ + 1) % ((static_cast<int>(skills_.size()) + 7) / 8); reset(); });
-    button("武功／狀態", 388, [this] { statusMode_ = !statusMode_; reset(); });
+    button("上一頁", 44, [this] { page_ = (page_ + pageCount() - 1) % pageCount(); reset(); });
+    button("下一頁", 216, [this] { page_ = (page_ + 1) % pageCount(); reset(); });
+    button("武功／狀態", 388, [this] { statusMode_ = !statusMode_; page_ = 0; reset(); });
     button("暫停／播放", 560, [this] { paused_ = !paused_; });
     button("逐幀", 732, [this] { paused_ = true; step(); });
     button("重新播放", 904, [this] { reset(); });
     button("返回", 1076, resultAction(0));
+    constexpr std::array labels{"近戰短擊", "遠程單發", "三發／六脈齊射", "10 對 10"};
+    constexpr std::array positions{328, 456, 584, 760};
+    constexpr std::array widths{120, 120, 168, 120};
+    for (int i = 0; i < 4; ++i)
+    {
+        auto* mode = mode_buttons_[i] = addChild<Button>();
+        mode->setText(labels[i]).setFontSize(18).setFlatStyle(widths[i], 36).setPosition(positions[i], 16);
+        onClick(*mode, [this, i] { setMode(static_cast<Mode>(i)); });
+    }
+    setMode(Mode::Single);
     onBack(resultAction(0));
     reset();
+}
+
+void BattleEffectsPreview::setMode(Mode mode)
+{
+    mode_ = mode;
+    statusMode_ = false;
+    for (int i = 0; i < 4; ++i) mode_buttons_[i]->setFlatPrimary(i == static_cast<int>(mode));
+    // 暫停切換時對齊有出手動作的幀，不跳回看不到特效的第零幀。
+    if (paused_)
+    {
+        frame_ = 20;
+        statuses_.clear();
+        advance();
+    }
 }
 
 void BattleEffectsPreview::reset()
@@ -63,6 +112,11 @@ void BattleEffectsPreview::reset()
     frame_ = 0;
     statuses_.clear();
     advance();
+}
+
+int BattleEffectsPreview::pageCount() const
+{
+    return statusMode_ ? 3 : (static_cast<int>(skills_.size()) + 7) / 8;
 }
 
 void BattleEffectsPreview::advance()
@@ -73,31 +127,32 @@ void BattleEffectsPreview::advance()
     {
         auto& unit = units[i];
         unit.unitId = i;
+        const int index = (statusMode_ ? page_ : 0) * 8 + i;
         if (frame_ >= 12 && frame_ < 78)
         {
-            if (i < 5) unit.marks[static_cast<size_t>(StatusKinds[i])] = i == 2 || i == 3 ? 3 : 1;
-            if (i == 5) { unit.shield = 100; unit.statusShield = 20; unit.staggerShield = 30; }
-            if (i == 7) unit.marks[static_cast<size_t>(BattleStatusKind::Poison)] = 3;
+            if (index < 20) unit.marks[index] = index < 2 ? 3 : 1;
+            if (index == 20) { unit.shield = 100; unit.statusShield = 20; unit.staggerShield = 30; }
+            if (index == 23 && frame_ < 36) unit.marks[static_cast<size_t>(BattleStatusKind::Poison)] = 3;
         }
-        if ((frame_ == 36 || frame_ == 54) && (i == 2 || i == 3))
+        if ((frame_ == 36 || frame_ == 54) && index < 2)
         {
             BattleLogEvent tick;
             tick.type = BattleLogEventType::Damage;
             tick.targetUnitId = i;
             tick.amount = 20;
-            tick.damageKind = i == 2 ? BattleDamageKind::Poison : BattleDamageKind::Bleed;
+            tick.damageKind = index == 0 ? BattleDamageKind::Poison : BattleDamageKind::Bleed;
             logs.push_back(tick);
         }
-        if (frame_ == 78 && (i == 6 || i == 7))
+        if (frame_ == 36 && (index == 21 || index == 23))
         {
             BattleLogEvent heal;
             heal.targetUnitId = i;
             heal.type = BattleLogEventType::Heal;
             heal.amount = 80;
             logs.push_back(heal);
-            if (i == 7) { heal.type = BattleLogEventType::Status; heal.statusId = BattleStatusSemanticId::StatusRemoved; logs.push_back(heal); }
+            if (index == 23) { heal.type = BattleLogEventType::Status; heal.statusId = BattleStatusSemanticId::StatusRemoved; logs.push_back(heal); }
         }
-        if (frame_ == 84 && i == 6)
+        if (frame_ == 36 && index == 22)
         {
             BattleLogEvent mana;
             mana.targetUnitId = i;
@@ -127,41 +182,80 @@ void BattleEffectsPreview::step()
     else advance();
 }
 
-void BattleEffectsPreview::drawProjectile(int skillId, int magicType, int x, int y)
+void BattleEffectsPreview::drawProjectile(int effectId, int x, int y)
 {
-    const auto profile = battleWugongVfxProfile(skillId, magicType);
-    const bool generated = usesModernBattleEffect(skillId);
-    const bool piercing = skillId == 17 || skillId == 49 || skillId == 59 || skillId == 75;
-    const auto effect = [&](BattleVfxPhase phase, int age, int duration, Pointf anchor, float length = 1.0f)
+    const auto resolved = battleWugongVfxProfile(effectId);
+    assert(resolved);
+    const auto& profile = *resolved;
+    const bool melee = mode_ == Mode::Melee;
+    const bool piercing = profile.family == BattleVfxFamily::Finger;
+    const auto effect = [&](BattleVfxPhase phase, int age, int duration, Pointf anchor,
+        float angle = 0, float reveal = 1.0f, float opacity = 1.0f)
     {
         if (age < 0 || age >= duration) return;
-        if (!generated) { drawBattleVfx(battleWugongVfx(profile, phase, age, duration, piercing), anchor, 1, 0, length); return; }
-        const int id = phase == BattleVfxPhase::Cast ? battleCastEffectId(skillId, -1)
-            : phase == BattleVfxPhase::Flight ? battleProjectileEffectId(skillId, -1)
-            : skillId == 49 ? EFT_MERIDIAN_IMPACT : EFT_QI_IMPACT;
-        const auto path = std::format("eft/eft{:03}", id);
-        auto* textures = TextureManager::getInstance();
-        const int frames = textures->getTextureGroupCount(path);
-        const int index = phase == BattleVfxPhase::Flight ? age % frames : std::min(age, frames - 1);
-        auto* tex = textures->getTexture(path, index);
-        const auto command = BattleSceneRenderMath::directionalSpriteRenderPosition(
-            {anchor.x, anchor.y}, {float(tex->w), float(tex->h)}, {float(tex->dx), float(tex->dy)}, {length, 1}, 0);
-        textures->renderTexture(tex, int(command.x), int(command.y),
-            TextureManager::RenderInfo{{255, 255, 255, 255}, 255, length, 1});
+        const float alpha = opacity * (phase == BattleVfxPhase::Flight ? std::min(1.0f, (age + 1) / 4.0f) : 1.0f);
+        drawBattleVfxLight(anchor + Pointf{0, 60}, profile.color,
+            phase == BattleVfxPhase::Flight ? 55 : 85,
+            (phase == BattleVfxPhase::Flight ? .3f : 1 - age / float(duration)) * opacity);
+        drawBattleWugongSprite(profile, phase, age, duration, anchor, 1, angle, reveal, alpha, piercing);
     };
-    effect(BattleVfxPhase::Cast, frame_ - 10, 10, {float(x + 40), float(y)});
-    if (frame_ >= 16 && frame_ < 64)
+    dummy({float(x + (melee ? 166 : 52)), float(y + 70)});
+    dummy({float(x + 230), float(y + 70)});
+    if (melee)
     {
-        const float distance = (frame_ - 16) * 4.6f;
-        BattleAttackEffect projectile;
-        projectile.HasLaunchPose = true;
-        projectile.RenderDirection = {1, 0};
-        projectile.VisualEffectId = battleProjectileEffectId(skillId, -1);
-        if (!generated) projectile.WugongVfx = profile;
-        effect(BattleVfxPhase::Flight, frame_ - 16, 60, {x + 40 + distance, float(y)},
-            battleProjectileLengthScale(projectile, {distance, 0}));
+        const int age = frame_ % 48;
+        effect(BattleVfxPhase::Cast, age - 8, 12, {float(x + 190), float(y)});
+        effect(BattleVfxPhase::Strike, age - 16, 10, {float(x + 218), float(y)});
+        return;
     }
-    effect(BattleVfxPhase::Impact, frame_ - 58, 20, {float(x + 230), float(y)});
+    effect(BattleVfxPhase::Cast, frame_ - 8, 16, {float(x + 78), float(y)});
+    const int count = mode_ == Mode::Volley ? (effectId == EFT_MERIDIAN_PROJECTILE ? 6 : 3) : 1;
+    if (frame_ >= 16 && frame_ < (piercing ? 60 : 48))
+    {
+        for (int shot = 0; shot < count; ++shot)
+        {
+            const float angle = (shot - (count - 1) * .5f) * .10f;
+            const Pointf direction{std::cos(angle), std::sin(angle)};
+            const float distance = (frame_ - 16) * 4.8f;
+            previewFlight(profile, frame_ - 16, {float(x + 78), float(y)}, direction, distance);
+        }
+    }
+    effect(BattleVfxPhase::Impact, frame_ - 48, 16, {float(x + 230), float(y)});
+}
+
+void BattleEffectsPreview::drawCrowd()
+{
+    using namespace ChessUiStyle;
+    auto* engine = Engine::getInstance();
+    engine->fillRoundedRect(panelFill, 16, 72, 1248, 548, Spacing::panelCorner);
+    engine->fillColor({48, 52, 50, 255}, 24, 80, 1232, 532);
+    constexpr std::array skills{17, 22, 49, 40, 59, 26, 66, 80, 47, 5};
+    for (int team = 0; team < 2; ++team)
+        for (int i = 0; i < 10; ++i)
+        {
+            const Pointf foot{float(team == 0 ? 140 + i % 2 * 128 : 1140 - i % 2 * 128),
+                float(208 + i / 2 * 82)};
+            dummy(foot);
+            const int left = int(foot.x) - 24, top = int(foot.y) - 108;
+            engine->fillColor(team == 0 ? positive : negative, left, top, 48, 6);
+            engine->fillColor(context, left, top + 8, 34, 6);
+            engine->fillColor(gold, left, top + 16, 24, 6);
+            const auto profile = battleWugongVfxProfile(content_.magic(skills[i])->BattleVisualEffectID);
+            assert(profile);
+            const int age = (frame_ + i * 7 + team * 19) % 72;
+            if (age < 8 || age >= 64) continue;
+            const int count = profile->flightEftId == EFT_MERIDIAN_PROJECTILE ? 6 : 3;
+            const float forward = team == 0 ? 1.0f : -1.0f;
+            for (int shot = 0; shot < count; ++shot)
+            {
+                const float angle = (team == 0 ? 0.0f : float(M_PI)) + (shot - (count - 1) * .5f) * .07f;
+                const Pointf direction{std::cos(angle), std::sin(angle)};
+                const float distance = (age - 8) * 13.0f;
+                const Pointf muzzle = foot + Pointf{forward * 26, -65};
+                previewFlight(*profile, age - 8, muzzle, direction, distance);
+            }
+        }
+    Font::getInstance()->draw("20 人呈現壓力預覽 · 一般三發／六脈六發 · 使用正式素材與寬度；不作戰鬥結算", 16, 40, 590, ink);
 }
 
 void BattleEffectsPreview::drawBackground()
@@ -169,10 +263,11 @@ void BattleEffectsPreview::drawBackground()
     using namespace ChessUiStyle;
     Engine::getInstance()->fillColor({25, 27, 29, 255}, 0, 0, 1280, 720);
     auto* font = Font::getInstance();
-    font->draw(statusMode_ ? "狀態特效預覽" : "武功彈道與命中預覽", 24, 24, 16, gold);
-    font->draw(std::format("第{}／{}頁 · {}種武功 · {}／120幀 · {}", page_ + 1,
-        (skills_.size() + 7) / 8, skills_.size(), frame_, paused_ ? "已暫停" : "播放中"), 16, 736, 22, muted);
-    for (int i = 0; i < 8; ++i)
+    font->draw(statusMode_ ? "狀態特效預覽" : "武功特效預覽", 24, 24, 16, gold);
+    font->draw(std::format("第{}／{}頁 · {}／120幀 · {}", page_ + 1,
+        pageCount(), frame_, paused_ ? "已暫停" : "播放中"), 14, 904, 26, muted);
+    if (!statusMode_ && mode_ == Mode::Crowd) drawCrowd();
+    else for (int i = 0; i < 8; ++i)
     {
         const int x = 16 + i % 4 * 316, y = 72 + i / 4 * 276;
         // 特效畫在邏輯主紋理，底板也立即提交；文字及控制列仍走 UI 佇列。
@@ -181,9 +276,12 @@ void BattleEffectsPreview::drawBackground()
         Engine::getInstance()->fillColor(light ? Color{111, 104, 90, 255} : Color{33, 39, 45, 255}, x + 8, y + 47, 284, 185);
         if (statusMode_)
         {
-            font->draw(StatusNames[i], 20, x + 16, y + 12, ink);
+            font->draw(StatusNames[page_ * 8 + i], 20, x + 16, y + 12, ink);
             dummy({float(x + 150), float(y + 212)});
-            drawBattleVfx(statuses_.geometry(i), {float(x + 150), float(y + 212)});
+            drawBattleVfxSprites(statuses_.sprites(i), {float(x + 150), float(y + 212)});
+            Engine::getInstance()->fillColor(positive, x + 126, y + 104, 48, 6);
+            Engine::getInstance()->fillColor(context, x + 126, y + 112, 36, 6);
+            Engine::getInstance()->fillColor(gold, x + 126, y + 120, 24, 6);
             font->draw(frame_ < 12 ? "準備" : frame_ < 78 ? "生效／維持／觸發" : "解除／治療／消散", 14, x + 16, y + 238, muted);
         }
         else
@@ -192,9 +290,10 @@ void BattleEffectsPreview::drawBackground()
             if (index >= static_cast<int>(skills_.size())) continue;
             const auto& magic = *content_.magic(skills_[index]);
             font->draw(std::format("{} · {}", magic.ID, magic.Name), 18, x + 16, y + 12, ink);
-            dummy({float(x + 230), float(y + 212)});
-            drawProjectile(magic.ID, magic.MagicType, x, y + 142);
-            font->draw(frame_ < 16 ? "起手" : frame_ < 58 ? "彈道" : frame_ < 78 ? "接觸／貫穿" : "消散", 14, x + 16, y + 238, muted);
+            drawProjectile(magic.BattleVisualEffectID, x, y + 142);
+            font->draw(mode_ == Mode::Melee ? "近戰短擊 · 手前起手／定點接觸"
+                : mode_ == Mode::Volley ? (magic.BattleVisualEffectID == EFT_MERIDIAN_PROJECTILE ? "六脈六發齊射" : "遠程三發齊射")
+                : frame_ < 16 ? "起手" : frame_ < 48 ? "飛行彈道" : frame_ < 64 ? "接觸／貫穿" : "消散", 14, x + 16, y + 238, muted);
         }
     }
     panel(24, 632, 1232, 72);
@@ -205,6 +304,10 @@ UiTask<void> showBattleEffectsPreview(UiFlow& ui)
     auto content = ChessApplicationSessionHost::instance().contentFor(Difficulty::Normal);
     ScenePreloader::LoadQueue loads;
     for (int id = 221; id <= 228; ++id) loads.addTextureGroup("原創彈道", std::format("eft/eft{:03}", id));
+    for (int id = BattleWugongFirstEft; id <= BattleWugongLastEft; ++id)
+        loads.addTextureGroup("原創武功分鏡", std::format("eft/eft{:03}", id));
+    for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id)
+        loads.addTextureGroup("輕量狀態分鏡", std::format("eft/eft{:03}", id));
     co_await ScenePreloader::showPromptAndPreload(ui, "正在載入特效預覽…", std::move(loads));
     BattleEffectsPreview view(*content);
     co_await ui.run(view, view.playback(ui));

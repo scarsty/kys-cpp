@@ -1,0 +1,134 @@
+"""將原創四階段分鏡切格、固定錨點，先以 WebP Q80 編碼才交付遊戲。"""
+
+import argparse
+from io import BytesIO
+import json
+from pathlib import Path
+import zipfile
+
+from PIL import Image, ImageChops
+
+
+FAMILIES = ('palm', 'finger', 'sword', 'blade', 'staff', 'whip', 'claw',
+            'sound', 'fire', 'frost', 'poison', 'taiji', 'dragon', 'healing', 'protection',
+            'sword-slash', 'sword-cross')
+PHASES = ('cast', 'flight', 'impact', 'cancel')
+QUALITY = 80
+
+
+def cell(image, column, row, columns=4, rows=4):
+    w, h = image.size
+    sprite = image.crop((round(column * w / columns), round(row * h / rows),
+                         round((column + 1) * w / columns), round((row + 1) * h / rows)))
+    # 固定格位與內部座標；格邊柔化只清除鄰格低透明暈光。
+    mask = Image.new('L', sprite.size)
+    pixels = mask.load()
+    for y in range(sprite.height):
+        for x in range(sprite.width):
+            edge = min(x, y, sprite.width - 1 - x, sprite.height - 1 - y)
+            pixels[x, y] = round(255 * min(1, edge / 14))
+    alpha = sprite.getchannel('A').point(lambda a: max(0, round((a - 5) * 255 / 250)))
+    sprite.putalpha(ImageChops.multiply(alpha, mask))
+    return sprite
+
+
+def encode(image):
+    output = BytesIO()
+    image.save(output, 'WEBP', lossless=False, quality=QUALITY, method=6, exact=True)
+    return output.getvalue()
+
+
+def pack(destination, eft_id, frames, anchor, provenance):
+    # 完整編碼後才寫入正式資源；建置流程不做壓縮。
+    images = [encode(frame) for frame in frames]
+    target = destination / f'eft{eft_id:03}.zip'
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_STORED) as archive:
+        archive.writestr('index.txt', ''.join(f'{i}: {anchor[0]}, {anchor[1]}\n' for i in range(len(frames))))
+        archive.writestr('art.json', json.dumps(dict(source=provenance, format='WebP', quality=QUALITY,
+                                                    lossless=False, frames=len(frames)), ensure_ascii=False))
+        for i, data in enumerate(images):
+            archive.writestr(f'{i}.webp', data)
+    return dict(id=eft_id, frames=len(frames), bytes=target.stat().st_size, source=provenance)
+
+
+def sequence(keys, duration, loop=False):
+    result = []
+    for i in range(duration):
+        t = i * (4 / duration if loop else 3 / max(1, duration - 1))
+        a = int(t)
+        result.append(Image.blend(keys[a % 4], keys[(a + 1) % 4 if loop else min(a + 1, 3)], t - a))
+    return result
+
+
+def martial(source, destination, name, family):
+    source_name = 'palm-hollow.png' if name == 'palm' else f'{name}.png'
+    atlas = Image.open(source / source_name).convert('RGBA')
+    assert atlas.getchannel('A').getextrema()[0] == 0, name
+    entries = []
+    for phase, label in enumerate(PHASES):
+        size = (112, 112) if phase != 1 else (208, 104)
+        if name in ('palm', 'sound', 'taiji', 'protection') and phase == 1:
+            size = (168, 136)
+        if name == 'dragon' and phase == 1:
+            size = (240, 144)
+        if name in ('sword-slash', 'sword-cross') and phase == 1:
+            size = (184, 168)
+        if phase == 2:
+            size = (152, 152)
+        anchor = (round(size[0] * .88), size[1] // 2) if phase == 1 else (size[0] // 2, size[1] // 2)
+        keys = [cell(atlas, column, phase).resize(size, Image.Resampling.LANCZOS) for column in range(4)]
+        duration = (10, 16, 16, 10)[phase]
+        frames = sequence(keys, duration, phase == 1)
+        if phase != 1:
+            # 結尾透明，避免最後一張原稿仍殘留亮芯時突然切斷。
+            for i, frame in enumerate(frames):
+                fade = min(1, (duration - 1 - i) / 3)
+                frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
+        entries.append(pack(destination, 240 + family * 4 + phase, frames, anchor, f'{source_name}/{label}'))
+    return entries
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, default=Path('../asset-sources/battle-vfx-inventory'))
+    parser.add_argument('--destination', type=Path, default=Path('work/game-dev/resource/eft'))
+    parser.add_argument('--allow-partial', action='store_true')
+    args = parser.parse_args()
+    args.destination.mkdir(parents=True, exist_ok=True)
+    entries = []
+    field_path = args.source / 'fields.png'
+    if field_path.exists():
+        atlas = Image.open(field_path).convert('RGBA')
+        for row in range(3):
+            keys = [cell(atlas, col, row, 4, 3).resize((192, 192), Image.Resampling.LANCZOS) for col in range(4)]
+            entries.append(pack(args.destination, 213 + row, sequence(keys, 16, True), (96, 96), f'fields.png/{row}'))
+    else:
+        assert args.allow_partial, field_path
+    for family, name in enumerate(FAMILIES):
+        if args.allow_partial and not (args.source / f'{name}.png').exists():
+            continue
+        entries.extend(martial(args.source, args.destination, name, family))
+    marks = args.source / 'status-marks.png'
+    assert marks.exists() or args.allow_partial, marks
+    if marks.exists():
+        atlas = Image.open(marks).convert('RGBA')
+        frames = [cell(atlas, i % 5, i // 5, 5, 4).resize((48, 48), Image.Resampling.LANCZOS) for i in range(20)]
+        entries.append(pack(args.destination, 320, frames, (24, 24), marks.name))
+    for sheet, first in (('status-negative', 321), ('status-positive', 325)):
+        path = args.source / f'{sheet}.png'
+        if not path.exists():
+            assert args.allow_partial, path
+            continue
+        atlas = Image.open(path).convert('RGBA')
+        for row in range(4):
+            keys = [cell(atlas, col, row).resize((96, 96), Image.Resampling.LANCZOS) for col in range(4)]
+            frames = sequence(keys, 24)
+            for i, frame in enumerate(frames):
+                frame.putalpha(frame.getchannel('A').point(lambda a: round(a * min(1, (23 - i) / 5))))
+            entries.append(pack(args.destination, first + row, frames, (48, 48), f'{sheet}.png/{row}'))
+    (args.source / 'packed-manifest.json').write_text(json.dumps(entries, indent=2), encoding='utf-8')
+    print(f'Packed {len(entries)} EFT groups, {sum(e["bytes"] for e in entries):,} bytes; all WebP Q{QUALITY}.')
+
+
+if __name__ == '__main__':
+    main()

@@ -406,12 +406,6 @@ void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, 
             .frame = frameNumber, .sourceUnitId = unit.id, .targetUnitId = unit.id,
             .amount = unit.vitals.hp, .statusId = BattleStatusSemanticId::Revived});
         frame.visualEvents.push_back(CoreDetail::roleEffectEvent(unit.id, KysChess::EFT_HEAL, 30));
-        BattleVisualEvent text;
-        text.type = BattleVisualEventType::FloatingText;
-        text.targetUnitId = unit.id;
-        text.text = "復甦";
-        text.color = {160, 255, 210, 255};
-        frame.visualEvents.push_back(std::move(text));
     }
     for (int unitId : revivedUnitIds)
     {

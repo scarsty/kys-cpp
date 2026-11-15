@@ -1411,12 +1411,6 @@ std::vector<int> appendFrameDamageLifecycle(
         if (event.type == BattleDamageEventType::FeignedDeathStarted)
         {
             frame.logEvents.push_back(makeFeignedDeathLog(event));
-            BattleVisualEvent text;
-            text.type = BattleVisualEventType::FloatingText;
-            text.targetUnitId = event.targetUnitId;
-            text.text = "假死";
-            text.color = {230, 240, 255, 255};
-            frame.visualEvents.push_back(std::move(text));
         }
         if (event.type != BattleDamageEventType::UnitDied)
         {

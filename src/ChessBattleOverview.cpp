@@ -5,6 +5,7 @@
 #include "Audio.h"
 #include "ChessBattleOverviewLayout.h"
 #include "ChessEftIds.h"
+#include "BattleWugongVfx.h"
 #include "ChessGameSession.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessPreparedBattleAnalysis.h"
@@ -271,9 +272,18 @@ private:
                 portraits.emplace("chess-synergies", definition->iconId);
             }
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
-        for (const int effect : analysis_.presentationAssets.effectIds)
-            if (effect >= 0) groups.insert(std::format("eft/eft{:03}", effect));
+        const auto addEffect = [&](int effect) {
+            if (const auto profile = battleWugongVfxProfile(effect))
+                for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight,
+                    BattleVfxPhase::Impact, BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
+                    groups.insert(std::format("eft/eft{:03}", battleWugongEftId(*profile, phase)));
+            else if (effect >= 0) groups.insert(std::format("eft/eft{:03}", effect));
+        };
+        for (const int effect : analysis_.presentationAssets.visualEffectIds) addEffect(effect);
+        addEffect(battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight));
         for (const auto effect : EFT_ALL) groups.insert(std::format("eft/eft{:03}", std::to_underlying(effect)));
+        for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id)
+            groups.insert(std::format("eft/eft{:03}", id));
         for (const auto& path : groups) textureGroupLoad(path.starts_with("fight/") ? "棋子動作" : "武學特效", path);
         const auto map = session_.content().battleMaps().find(analysis_.identity.chosenMapId);
         assert(map != session_.content().battleMaps().end());
@@ -295,7 +305,7 @@ private:
         audioLoad("戰場音樂", map->second.musicId, {}, {});
         for (const int id : analysis_.presentationAssets.attackSoundIds)
             audioLoad("攻擊音效", -1, {id}, {});
-        for (const int id : analysis_.presentationAssets.effectIds)
+        for (const int id : analysis_.presentationAssets.impactSoundIds)
             audioLoad("武學音效", -1, {}, {id});
     }
 

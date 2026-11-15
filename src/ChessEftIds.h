@@ -34,35 +34,16 @@ enum Id : int
     EFT_MERIDIAN_CAST = 228,
 };
 
-// 細長指勁共用呈現規則，各自保留白金與青玉色素材。
-inline constexpr bool usesSharedQiProjectile(int magicId)
+inline constexpr bool isSignatureBattleEffect(int effectId)
 {
-    return magicId == 17 || magicId == 49;
-}
-
-inline constexpr bool usesModernBattleEffect(int magicId)
-{
-    return usesSharedQiProjectile(magicId) || magicId == 22;
+    return effectId == EFT_QI_PROJECTILE || effectId == EFT_PALM_PROJECTILE
+        || effectId == EFT_MERIDIAN_PROJECTILE;
 }
 
 inline constexpr bool isMeridianBattleEffect(int effectId)
 {
     return effectId == EFT_MERIDIAN_PROJECTILE || effectId == EFT_MERIDIAN_IMPACT
         || effectId == EFT_MERIDIAN_CAST;
-}
-
-inline constexpr int battleProjectileEffectId(int magicId, int legacyEffectId)
-{
-    if (magicId == 17) return EFT_QI_PROJECTILE;
-    if (magicId == 49) return EFT_MERIDIAN_PROJECTILE;
-    return magicId == 22 ? EFT_PALM_PROJECTILE : legacyEffectId;
-}
-
-inline constexpr int battleCastEffectId(int magicId, int legacyEffectId)
-{
-    if (magicId == 17) return EFT_QI_CAST;
-    if (magicId == 49) return EFT_MERIDIAN_CAST;
-    return magicId == 22 ? EFT_PALM_CAST : legacyEffectId;
 }
 
 inline constexpr std::array EFT_HIT = {

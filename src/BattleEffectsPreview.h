@@ -4,6 +4,7 @@
 #include "UiFlow.h"
 
 namespace KysChess { class ChessGameContent; }
+class Button;
 
 class BattleEffectsPreview final : public UiScreen<int>
 {
@@ -12,11 +13,15 @@ public:
     [[nodiscard]] UiTask<void> playback(UiFlow& ui);
 
 private:
+    enum class Mode { Melee, Single, Volley, Crowd };
     void drawBackground() override;
     void reset();
     void advance();
     void step();
-    void drawProjectile(int skillId, int magicType, int x, int y);
+    int pageCount() const;
+    void drawProjectile(int effectId, int x, int y);
+    void drawCrowd();
+    void setMode(Mode mode);
     std::vector<int> skills_;
     const KysChess::ChessGameContent& content_;
     BattleStatusVfx statuses_;
@@ -24,6 +29,8 @@ private:
     int frame_{};
     bool paused_{};
     bool statusMode_{};
+    Mode mode_ = Mode::Single;
+    std::array<Button*, 4> mode_buttons_{};
 };
 
 [[nodiscard]] UiTask<void> showBattleEffectsPreview(UiFlow& ui);
