@@ -16,7 +16,7 @@ This document defines shared design principles and visual conventions. Keep feat
 
 ## Information and Interaction
 
-- Keep the main list, board, or comparison visible. Hover previews; clicking pins the selection with a persistent outline. In action-selection screens, clicking that card again confirms without a time limit; retain the explicit action button too. Prefer expanding details within the same right-hand inspector (檢視器).
+- Keep the main list, board, or comparison visible. Hover previews; clicking pins the selection. Prefer expanding details within the same right-hand inspector (檢視器).
 - Complex content may open an existing full view, such as the synergy overview. Returning or refreshing after an action should preserve the user's place: selection, page, filters, and keyboard focus. Avoid duplicate subviews.
 - Use readable, color-coded, single-screen tables for comparisons such as talents. Organize long guides and challenges with tab buttons and ample content space.
 - Pair shared icons with short labels. Distinguish Back from Return to Start; show hover, selection, focus, and disabled states clearly.

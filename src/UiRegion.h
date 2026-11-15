@@ -23,9 +23,7 @@ public:
     {
         const auto point = PointerInput::instance().logicalPointerUiPosition();
         return {
-            .hovered = enabled() && inSideUi(point),
-            .pressed = enabled() && getState() == NodePress,
-            .focused = hasKeyboardFocus(), .disabled = !enabled()
+            .hovered = enabled() && inSideUi(point), .focused = hasKeyboardFocus(), .disabled = !enabled()
         };
     }
 };

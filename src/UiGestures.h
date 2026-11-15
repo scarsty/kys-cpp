@@ -5,34 +5,6 @@
 #include <string>
 #include <utility>
 
-// 第一次點選鎖定操作，第二次才執行；不設時限，讓玩家能讀完資訊。
-// 切換操作、取消或重新開啟畫面時解除鎖定。
-struct UiConfirmation
-{
-    std::string armedKey;
-
-    bool confirm(const std::string& key)
-    {
-        if (armedKey == key)
-        {
-            reset();
-            return true;
-        }
-        armedKey = key;
-        return false;
-    }
-
-    void reset() { armedKey.clear(); }
-
-    void cancelUnless(const std::string& key)
-    {
-        if (armedKey != key)
-        {
-            reset();
-        }
-    }
-};
-
 // SDL 的滑鼠雙擊計數搭配穩定控制項身分；觸控沿用相同的 500ms 點擊間隔。
 // 成功派送後吞掉同一串連點，避免移位後誤操作鄰格或把剛上陣的棋子撤回。
 struct UiClickSequence

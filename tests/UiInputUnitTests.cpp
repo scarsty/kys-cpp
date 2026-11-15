@@ -63,25 +63,6 @@ TEST_CASE("Portrait gestures preserve target identity and consume long press rel
     CHECK_FALSE(gesture.canPreview());
 }
 
-TEST_CASE("Selection confirmation waits for another click on the same explicit selection", "[ui][interactions]")
-{
-    UiConfirmation confirmation;
-    // 預設預覽不算點選；確認不依賴 SDL 連擊次數或兩次點選的時間間隔。
-    CHECK(confirmation.armedKey.empty());
-    CHECK_FALSE(confirmation.confirm("talent:0"));
-    CHECK(confirmation.armedKey == "talent:0");
-    CHECK(confirmation.confirm("talent:0"));
-    CHECK(confirmation.armedKey.empty());
-
-    // 換選、回到前一項與重新開啟畫面，都必須重新鎖定。
-    CHECK_FALSE(confirmation.confirm("reward:0"));
-    CHECK_FALSE(confirmation.confirm("reward:1"));
-    CHECK_FALSE(confirmation.confirm("reward:0"));
-    confirmation.reset();
-    CHECK_FALSE(confirmation.confirm("reward:0"));
-    CHECK(confirmation.confirm("reward:0"));
-}
-
 TEST_CASE("Controller navigation repeats and releases through the common input boundary", "[ui][interactions]")
 {
     UiNavigationRepeat repeat;

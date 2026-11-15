@@ -11,7 +11,6 @@ void Button::draw()
     }
     controlButton(frame, text_, font_size_,
         { .hovered = enabled() && getState() != NodeNormal,
-            .pressed = enabled() && getState() == NodePress,
             .focused = hasKeyboardFocus(),
             .disabled = !enabled(),
             .primary = flat_primary_ },

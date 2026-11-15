@@ -144,7 +144,7 @@ private:
     UiRect inspector_{ };
     UiRect footer_{ };
     bool touchInput_{ };
-    UiConfirmation confirmation_;
+    ChessPreparationConfirmation confirmation_;
     UiPressGesture press_;
     std::string touchHint_;
     std::string notice_;

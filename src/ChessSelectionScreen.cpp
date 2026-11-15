@@ -41,7 +41,7 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
     filter();
     onOpen([this]
         {
-            confirmation_.reset();
+            clicks_.reset();
         });
     onClick(*this, [this](UiFlow ui)
         {
@@ -73,7 +73,6 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
 void ChessSelectionScreen::setSelectedItem(int index)
 {
     assert(index >= 0 && index < static_cast<int>(items_.size()));
-    confirmation_.reset();
     selected_ = index;
     const auto found = std::ranges::find(visible_, index);
     if (found != visible_.end()) page_ = static_cast<int>(found - visible_.begin()) / pageSize();
@@ -81,7 +80,7 @@ void ChessSelectionScreen::setSelectedItem(int index)
 
 void ChessSelectionScreen::filter()
 {
-    confirmation_.reset();
+    clicks_.reset();
     visible_.clear();
     const auto query = Font::getInstance()->T2S(query_);
     for (int i = 0; i < static_cast<int>(items_.size()); ++i)
@@ -99,7 +98,6 @@ void ChessSelectionScreen::filter()
 
 void ChessSelectionScreen::select(int index)
 {
-    confirmation_.reset();
     selected_ = index;
     inspectedRow_ = -1;
     inspection_.reset();
@@ -110,7 +108,7 @@ void ChessSelectionScreen::select(int index)
 
 void ChessSelectionScreen::changePage(int step)
 {
-    confirmation_.reset();
+    clicks_.reset();
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(page_ + step, 0, pages - 1);
     focusChild(-1);
@@ -134,10 +132,11 @@ ChessSelectionScreen::Control& ChessSelectionScreen::control(UiRect frame, UiAct
 ChessSelectionScreen::Control& ChessSelectionScreen::control(Widget& owner, int& count, UiRect frame, UiAction activate, bool enabled)
 {
     // 同一個版面槽位保留 widget；切換內容時由畫面結束舊互動，繪製本身不重設按壓。
-    auto* target = count < owner.getChildCount() ? static_cast<Control*>(owner.getChild(count)) : owner.addChild<Control>();
+    auto* target = count < owner.getChildCount() ? static_cast<Control*>(owner.getChild(count)) : owner.addChild<Control>(*this);
     ++count;
     target->setFrame(frame).setVisible(true).setEnabled(enabled);
     target->tooltip.clear();
+    target->itemIndex = -1;
     onClick(*target, std::move(activate));
     return *target;
 }
@@ -154,23 +153,42 @@ ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(UiRect frame, i
 {
     auto& target = control(frame, [this, index](UiFlow ui) -> UiTask<void>
         {
-            if (selected_ != index)
-            {
-                select(index);
-            }
-            const bool immediate = hasKeyboardFocus() || layout_ == ChessSelectionLayout::Command
-                || layout_ == ChessSelectionLayout::Dialog;
-            if (immediate || (!browseOnly_ && items_[index].actionEnabled
-                                 && confirmation_.confirm(std::to_string(index))))
+            select(index);
+            if (hasKeyboardFocus() || layout_ == ChessSelectionLayout::Command || layout_ == ChessSelectionLayout::Dialog)
             {
                 co_await confirmSelection(std::move(ui));
             }
         });
+    target.itemIndex = index;
     if (!focusedChild() && index == selected_)
     {
         target.focus();
     }
     return target;
+}
+
+Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const PointerEvent& event)
+{
+    if (event.phase == PointerPhase::ButtonUp && event.button == SDL_BUTTON_LEFT && inSideUi(event.uiPosition))
+    {
+        if (screen.doubleClickConfirms_ && itemIndex >= 0 && screen.items_[itemIndex].actionEnabled)
+        {
+            if (screen.clicks_.release(std::to_string(itemIndex), event.clicks, event.timestamp,
+                    event.source == PointerSource::Touch || GameUtil::isMobileDevice()))
+            {
+                activate([owner = &screen, index = itemIndex]
+                    {
+                        return owner->complete(index);
+                    });
+                return PointerResult::Handled;
+            }
+        }
+        else
+        {
+            screen.clicks_.reset();
+        }
+    }
+    return PointerResult::Ignored;
 }
 
 void ChessSelectionScreen::button(UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options)
@@ -852,7 +870,7 @@ void ChessSelectionScreen::drawTalent()
         drawChessTalentFactTable(*item.talent, 336, 256, 908, 368, 20, 20);
 
     panel(16, 648, 1248, 64);
-    label("點選天賦後再點一次開始 · 上下切換 · 返回選擇難度", 18, 112, 674, muted, 740);
+    label("上下切換天賦 · 確認開始棋局 · 返回選擇難度", 18, 112, 674, muted, 740);
     button({ 936, 652, 312, 52 }, confirmationLabel(), [this]
         {
             return complete(selected_);
@@ -896,11 +914,6 @@ std::string ChessSelectionScreen::confirmationLabel() const
 
 Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& event)
 {
-    if (event.phase == PointerPhase::Cancel)
-    {
-        confirmation_.reset();
-        return PointerResult::Handled;
-    }
     if (event.phase == PointerPhase::Wheel)
     {
         if (inspection_ && event.uiPosition.x >= (browseOnly_ ? 592 : 852))
