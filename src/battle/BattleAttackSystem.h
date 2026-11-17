@@ -268,6 +268,7 @@ struct BattleAttackState
 {
     int frame = 0;
     double hitRadius{ };
+    double waveTargetRadius{};
     double minimumVectorNorm{ };
     int projectileGraceFrames = 5;
     int nextAttackId = 0;

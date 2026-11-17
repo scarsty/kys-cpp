@@ -12,20 +12,40 @@ namespace KysChess { class ChessGameContent; }
 enum class BattleVfxFamily
 {
     Palm, Finger, Sword, Blade, Staff, Whip, Claw, Sound, Fire, Frost, Poison, Taiji, Dragon, Healing, Protection,
-    SwordSlash, SwordArc, BloodBlade, DuguNineSwords, SevenStar
+    SwordSlash, SwordArc, BloodBlade, DuguNineSwords, SevenStar,
+    ColdPalmWave, ThunderSwordChain, QinSoundRing, SixYangWave, EmptyFistRing,
+    FallenPetalWave, VoidBladeWave, TaijiRing, VajraRing, Count
 };
 
 enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
 
 inline constexpr int BattleWugongFirstEft = 240;
 inline constexpr int BattleWugongLastEft = 319;
+inline constexpr int BattleWugongExtendedFirstEft = 333;
+inline constexpr int BattleWugongExtendedLastEft = 368;
+inline constexpr int BattleWaveFirstEft = 400;
 inline constexpr int BattleStatusFirstEft = 321;
 inline constexpr int BattleStatusLastEft = 328;
 
 constexpr int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
 {
-    return BattleWugongFirstEft + static_cast<int>(family) * 4
+    const int index = static_cast<int>(family);
+    return (index < 20 ? BattleWugongFirstEft + index * 4 : BattleWugongExtendedFirstEft + (index - 20) * 4)
         + static_cast<int>(phase == BattleVfxPhase::Strike ? BattleVfxPhase::Impact : phase);
+}
+
+constexpr int battleWaveEftId(BattleVfxFamily family)
+{
+    return BattleWaveFirstEft + static_cast<int>(family);
+}
+
+constexpr std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId)
+{
+    if (effectId >= BattleWugongFirstEft && effectId <= BattleWugongLastEft)
+        return static_cast<BattleVfxFamily>((effectId - BattleWugongFirstEft) / 4);
+    if (effectId >= BattleWugongExtendedFirstEft && effectId <= BattleWugongExtendedLastEft)
+        return static_cast<BattleVfxFamily>(20 + (effectId - BattleWugongExtendedFirstEft) / 4);
+    return std::nullopt;
 }
 
 constexpr float battleWugongBodyLength(BattleVfxFamily family)
@@ -42,7 +62,8 @@ constexpr float battleWugongBodyLength(BattleVfxFamily family)
 constexpr bool battleWugongUsesSlash(BattleVfxFamily family)
 {
     return family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordArc
-        || family == BattleVfxFamily::BloodBlade || family == BattleVfxFamily::DuguNineSwords;
+        || family == BattleVfxFamily::BloodBlade || family == BattleVfxFamily::DuguNineSwords
+        || family == BattleVfxFamily::ThunderSwordChain || family == BattleVfxFamily::VoidBladeWave;
 }
 
 struct BattleVfxProfile
@@ -107,6 +128,4 @@ void line(BattleVfxGeometry& out, Pointf from, Pointf to,
 void arc(BattleVfxGeometry& out, Pointf center, float radiusX, float radiusY,
     float start, float sweep, KysChess::Battle::BattlePresentationColor color,
     float width = 1.0f, float alpha = 1.0f);
-void spark(BattleVfxGeometry& out, Pointf center, float radius,
-    KysChess::Battle::BattlePresentationColor color, float alpha = 1.0f);
 }

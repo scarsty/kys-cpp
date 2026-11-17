@@ -280,6 +280,9 @@ private:
             else if (effect >= 0) groups.insert(std::format("eft/eft{:03}", effect));
         };
         for (const int effect : analysis_.presentationAssets.visualEffectIds) addEffect(effect);
+        for (const auto& [id, magic] : session_.content().magics())
+            if (Battle::isBattleWave(magic.BattleTravelStyle))
+                groups.insert(std::format("eft/eft{:03}", battleWaveEftId(battleWugongVfxProfile(magic.BattleVisualEffectID)->family)));
         addEffect(battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight));
         for (const auto effect : EFT_ALL) groups.insert(std::format("eft/eft{:03}", std::to_underlying(effect)));
         for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id)

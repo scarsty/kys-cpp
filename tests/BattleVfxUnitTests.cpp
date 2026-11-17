@@ -1,6 +1,7 @@
 #include "BattleWugongVfx.h"
 #include "BattleStatusVfx.h"
 #include "ChessEftIds.h"
+#include "battle/BattleWaveGeometry.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>
@@ -8,6 +9,40 @@
 
 using namespace KysChess;
 using namespace KysChess::Battle;
+
+TEST_CASE("Every registered martial family resolves all phases without entering status asset ranges", "[battle][vfx]")
+{
+    for (int i = 0; i < static_cast<int>(BattleVfxFamily::Count); ++i)
+    {
+        const auto family = static_cast<BattleVfxFamily>(i);
+        for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact, BattleVfxPhase::Cancel})
+        {
+            const int id = battleWugongEftId(family, phase);
+            const auto profile = battleWugongVfxProfile(id);
+            REQUIRE(profile);
+            CHECK(profile->family == family);
+            CHECK(battleWugongEftId(*profile, phase) == id);
+        }
+    }
+    for (int id = 320; id <= 332; ++id) CHECK_FALSE(battleVfxFamilyForEft(id));
+}
+
+TEST_CASE("Rendered wave front follows the same radial and fan contact geometry", "[battle][vfx][wave]")
+{
+    const Pointf origin{140, 220};
+    for (const auto style : {BattleAttackTravelStyle::QiWave, BattleAttackTravelStyle::QiBurst})
+        for (const Pointf direction : {Pointf{1, 0}, Pointf{0, 1}, Pointf{-1, 0}, Pointf{0, -1}})
+            for (int i = 0; i <= 24; ++i)
+            {
+                const auto point = battleWaveFrontPoint(style, origin, direction, 180, i / 24.0f);
+                CHECK(battleWaveContacts(style, origin, direction, 175, 185, .01f, point));
+                CHECK_FALSE(battleWaveContacts(style, origin, direction, 100, 120, 1, point));
+            }
+    CHECK_FALSE(battleWaveContacts(BattleAttackTravelStyle::QiWave, origin, {1, 0}, 175, 185, 1,
+        origin + Pointf{-180, 0}));
+    CHECK_FALSE(battleWaveContacts(BattleAttackTravelStyle::QiWave, origin, {1, 0}, 175, 185, 1,
+        origin + Pointf{140, 110}));
+}
 
 TEST_CASE("EFT asset families choose silhouettes without skill IDs or martial categories", "[battle][vfx]")
 {

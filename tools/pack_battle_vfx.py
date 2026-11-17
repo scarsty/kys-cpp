@@ -3,6 +3,7 @@
 import argparse
 from io import BytesIO
 import json
+import math
 from pathlib import Path
 import shutil
 import zipfile
@@ -12,9 +13,15 @@ from PIL import Image, ImageChops
 
 FAMILIES = ('palm', 'finger', 'sword', 'blade', 'staff', 'whip', 'claw',
             'sound', 'fire', 'frost', 'poison', 'taiji', 'dragon', 'healing', 'protection',
-            'sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords', 'seven-star')
+            'sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords', 'seven-star',
+            'cold-palm-wave', 'thunder-sword-chain', 'qin-sound-ring', 'six-yang-wave',
+            'empty-fist-ring', 'fallen-petal-wave', 'void-blade-wave', 'taiji-ring', 'vajra-ring')
+WAVE_FAMILIES = ('palm', 'sound', 'frost', 'dragon', 'cold-palm-wave', 'qin-sound-ring',
+                 'six-yang-wave', 'empty-fist-ring', 'fallen-petal-wave', 'void-blade-wave', 'taiji-ring', 'vajra-ring')
+RING_FAMILIES = ('sound', 'qin-sound-ring', 'empty-fist-ring', 'taiji-ring', 'vajra-ring')
 PHASES = ('cast', 'flight', 'impact', 'cancel')
-SLASH_FAMILIES = ('sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords')
+SLASH_FAMILIES = ('sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords',
+                  'thunder-sword-chain', 'void-blade-wave')
 QUALITY = 80
 
 
@@ -66,7 +73,7 @@ def ground_effects(source, destination):
     atlas = Image.open(source / 'melee-qi-ground.png').convert('RGBA')
     assert atlas.getchannel('A').getextrema()[0] == 0
     entries = []
-    for row, duration in enumerate((12, 20, 14, 14)):
+    for row, duration in ((0, 12), (1, 20), (3, 14)):
         keys = [cell(atlas, column, row).resize((192, 128), Image.Resampling.LANCZOS) for column in range(4)]
         frames = sequence(keys, duration)
         for i, frame in enumerate(frames):
@@ -102,8 +109,41 @@ def martial(source, destination, name, family):
             for i, frame in enumerate(frames):
                 fade = min(1, (duration - 1 - i) / 3)
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
-        entries.append(pack(destination, 240 + family * 4 + phase, frames, anchor, f'{source_name}/{label}'))
+        first = 240 + family * 4 if family < 20 else 333 + (family - 20) * 4
+        entries.append(pack(destination, first + phase, frames, anchor, f'{source_name}/{label}'))
+    if name in WAVE_FAMILIES:
+        keys = [wave_strip(cell(atlas, column, 1), name in RING_FAMILIES) for column in range(4)]
+        entries.append(pack(destination, 400 + family, sequence(keys, 16, True), (32, 128),
+            f'{source_name}/wave-front; ridge u=0.5, curved in world geometry'))
     return entries
+
+
+def wave_strip(sprite, ring):
+    """只重投影生成原圖：亮脊對齊窄帶中央，圓弧與作用範圍由共用世界幾何決定。"""
+    width, height = sprite.size
+    pixels = sprite.load()
+    def sample(x, y):
+        return pixels[min(width - 1, max(0, round(x))), min(height - 1, max(0, round(y)))]
+    def brightness(p):
+        return p[3] * sum(p[:3])
+    result = Image.new('RGBA', (64, 256))
+    for row in range(256):
+        if ring:
+            angle = row / 255 * math.tau
+            dx, dy = math.cos(angle), math.sin(angle) * .43
+            cx, cy = width * .5, height * .5
+            ridge = max(range(round(width * .23), round(width * .47)),
+                        key=lambda r: brightness(sample(cx + dx * r, cy + dy * r)))
+        else:
+            cx, cy, dx, dy = 0, height * (.28 + .44 * row / 255), 1, 0
+            ridge = max(range(round(width * .4), round(width * .94)),
+                        key=lambda r: brightness(sample(r, cy)))
+        for column in range(64):
+            offset = (column - 31.5) * .8
+            color = sample(cx + dx * (ridge + offset), cy + dy * (ridge + offset))
+            fade = min(1, column / 8, (63 - column) / 8)
+            result.putpixel((column, row), (*color[:3], round(color[3] * fade * .75)))
+    return result
 
 
 def main():

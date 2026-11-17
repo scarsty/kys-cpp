@@ -55,11 +55,6 @@ void arc(BattleVfxGeometry& out, Pointf center, float radiusX, float radiusY,
     }
 }
 
-void spark(BattleVfxGeometry& out, Pointf center, float radius, BattlePresentationColor color, float alpha)
-{
-    line(out, center + Pointf{-radius, 0}, center + Pointf{radius, 0}, color, 1.8f, alpha);
-    line(out, center + Pointf{0, -radius * 0.55f}, center + Pointf{0, radius * 0.55f}, color, 1.4f, alpha);
-}
 }
 
 BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
@@ -76,10 +71,10 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
     case EFT_QI_IMPACT: return {{.82f, .82f}, 1};
     case EFT_MERIDIAN_IMPACT: return {{.72f, .72f}, 1};
     }
-    if (eftId >= BattleWugongFirstEft && eftId <= BattleWugongLastEft)
+    if (const auto resolved = battleVfxFamilyForEft(eftId))
     {
-        const auto family = static_cast<BattleVfxFamily>((eftId - BattleWugongFirstEft) / 4);
-        const int phase = (eftId - BattleWugongFirstEft) % 4;
+        const auto family = *resolved;
+        const int phase = eftId - battleWugongEftId(family, BattleVfxPhase::Cast);
         // 命中短擊有獨立的完整輪廓，不套用飛行彈體的縮薄及低透明度。
         if (phase == static_cast<int>(BattleVfxPhase::Impact))
             return family == BattleVfxFamily::Blade ? BattleVfxSpriteAppearance{{.60f, .60f}, 1}
@@ -120,8 +115,9 @@ std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
         return BattleVfxProfile{Palm, {180, 232, 255, 255}, 1, effectId};
     if (effectId == EFT_SHIELD_BLAST)
         return battleWugongVfxProfile(battleWugongEftId(Protection, BattleVfxPhase::Flight));
-    if (effectId < BattleWugongFirstEft || effectId > BattleWugongLastEft) return std::nullopt;
-    const auto family = static_cast<BattleVfxFamily>((effectId - BattleWugongFirstEft) / 4);
+    const auto resolved = battleVfxFamilyForEft(effectId);
+    if (!resolved) return std::nullopt;
+    const auto family = *resolved;
     return BattleVfxProfile{family, battleWugongLightColor(family), 1,
         battleWugongEftId(family, BattleVfxPhase::Flight)};
 }
@@ -196,14 +192,17 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
 KysChess::Battle::BattlePresentationColor battleWugongLightColor(BattleVfxFamily family)
 {
     // 光照使用彩色邊緣，白色亮芯仍保留在原創貼圖，避免多色全部洗成白光。
-    constexpr std::array<BattlePresentationColor, 20> colors{{
+    constexpr std::array<BattlePresentationColor, static_cast<size_t>(BattleVfxFamily::Count)> colors{{
         {255, 162, 72, 255}, {255, 196, 74, 255}, {82, 154, 255, 255},
         {255, 92, 70, 255}, {166, 112, 255, 255}, {54, 198, 203, 255},
         {219, 88, 255, 255}, {255, 201, 100, 255}, {255, 105, 37, 255},
         {79, 194, 255, 255}, {100, 225, 96, 255}, {95, 181, 255, 255},
         {255, 171, 54, 255}, {69, 222, 151, 255}, {100, 165, 255, 255},
         {134, 183, 228, 255}, {160, 193, 230, 255},
-        {235, 52, 77, 255}, {255, 222, 161, 255}, {160, 218, 235, 255}
+        {235, 52, 77, 255}, {255, 222, 161, 255}, {160, 218, 235, 255},
+        {172, 220, 233, 255}, {183, 202, 250, 255}, {209, 230, 193, 255},
+        {245, 205, 125, 255}, {202, 221, 231, 255}, {215, 181, 233, 255},
+        {150, 195, 235, 255}, {185, 213, 238, 255}, {244, 218, 158, 255}
     }};
     return colors[static_cast<size_t>(family)];
 }

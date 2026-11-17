@@ -200,7 +200,8 @@ TestAttackWorld attackWorld()
 TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attack][wave]")
 {
     auto world = attackWorld();
-    world.hitRadius = 4;
+    world.hitRadius = 64;
+    world.waveTargetRadius = 4;
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 98, 20), unit(3, 1, 98, -20),
         unit(4, 1, 90, 70), unit(5, 1, 200, 0), unit(6, 1, -100, 0), unit(7, 0, 100, 0)});
     auto wave = attack(10, 1, 0, 0);
@@ -236,7 +237,8 @@ TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attac
 TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][attack][wave]")
 {
     auto world = attackWorld();
-    world.hitRadius = 4;
+    world.hitRadius = 64;
+    world.waveTargetRadius = 4;
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, -100, 0), unit(3, 1, 0, 100),
         unit(4, 1, 200, 0), unit(5, 1, 100, 0)});
     units.requireCore(5).invincible = 1;

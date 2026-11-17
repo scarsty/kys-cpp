@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <numbers>
 
 namespace
 {
@@ -36,13 +35,40 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project)
 {
     using KysChess::Battle::BattleAttackTravelStyle;
-    if (effect.TravelStyle == BattleAttackTravelStyle::QiBurst && effect.WugongPhase == BattleVfxPhase::Flight)
+    if (KysChess::Battle::isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight)
     {
+        assert(effect.WugongVfx);
         const float radius = (position - effect.TravelOrigin).norm();
-        const auto point = project(effect.TravelOrigin + Pointf{0, 0, 2}, {1, 0});
-        if (point)
-            drawBattleVfxSprite(KysChess::EFT_GROUND_SLAM, 10 + effect.Frame % 4, point->anchor,
-                point->scale * radius / 82, 0, 1, battleAttackRenderAlpha(effect) / 255.0f);
+        const auto path = std::format("eft/eft{:03}", battleWaveEftId(effect.WugongVfx->family));
+        const int count = TextureManager::getInstance()->getTextureGroupCount(path);
+        assert(count > 0);
+        auto* texture = TextureManager::getInstance()->getTexture(path, effect.Frame % count);
+        texture->load();
+        // 窄帶貼圖的亮脊固定在 u=.5；世界網格中心即正式判定的圓弧波前。
+        constexpr int Columns = 8;
+        const int rows = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 96 : 24;
+        std::vector<FPoint> destination, source;
+        std::vector<int> indices;
+        for (int row = 0; row <= rows; ++row)
+            for (int column = 0; column <= Columns; ++column)
+            {
+                const float u = float(column) / Columns, v = float(row) / rows;
+                const float radial = std::max(0.0f, radius + (u - .5f) * 28);
+                const auto world = KysChess::Battle::battleWaveFrontPoint(effect.TravelStyle,
+                    effect.TravelOrigin, effect.RenderDirection, radial, v) + Pointf{0, 0, 2};
+                const auto point = project(world, effect.RenderDirection);
+                if (!point) return;
+                destination.push_back({point->anchor.x, point->anchor.y});
+                source.push_back({u * texture->w, v * texture->h});
+                if (column < Columns && row < rows)
+                {
+                    const int a = row * (Columns + 1) + column, b = a + Columns + 1;
+                    indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
+                }
+            }
+        Engine::setColor(texture->getTexture(), {255, 255, 255, 255});
+        Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination, source,
+            std::vector<Color>(destination.size(), {255, 255, 255, battleAttackRenderAlpha(effect)}), indices);
         return;
     }
     if (effect.TravelStyle == BattleAttackTravelStyle::Conduction && effect.WugongPhase == BattleVfxPhase::Flight)
@@ -61,41 +87,9 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     {
         auto direction = sample.direction;
         direction.normXYTo(1);
-        if (effect.TravelStyle == BattleAttackTravelStyle::QiWave && effect.WugongPhase == BattleVfxPhase::Flight)
-            sample.position.z -= BattleQiHeight - 24;
         const auto point = project(sample.position, direction);
         if (!point) continue;
-        if (effect.TravelStyle == BattleAttackTravelStyle::QiWave && effect.WugongPhase == BattleVfxPhase::Flight)
-        {
-            if (sample.trail) continue;
-            auto* texture = TextureManager::getInstance()->getTexture("eft/eft331", 5 + effect.Frame % 4);
-            texture->load();
-            auto forward = effect.RenderDirection;
-            forward.normXYTo(1);
-            const Pointf side{-forward.y, forward.x};
-            const float halfWidth = (position - effect.TravelOrigin).norm() * .36f + 24;
-            std::vector<FPoint> destination, source;
-            std::vector<int> indices;
-            constexpr int Columns = 4, Rows = 8;
-            for (int row = 0; row <= Rows; ++row)
-                for (int column = 0; column <= Columns; ++column)
-                {
-                    const float u = float(column) / Columns, v = float(row) / Rows;
-                    const auto p = project(Pointf{position.x, position.y, 2}
-                        + forward * ((u - .83f) * 44) + side * ((v - .65f) * halfWidth * 2.2f), forward);
-                    if (!p) return;
-                    destination.push_back({p->anchor.x, p->anchor.y});
-                    source.push_back({u * texture->w, v * texture->h});
-                    if (column < Columns && row < Rows)
-                    {
-                        const int a = row * (Columns + 1) + column, b = a + Columns + 1;
-                        indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
-                    }
-                }
-            Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination, source,
-                std::vector<Color>(destination.size(), {255, 255, 255, sample.alpha}), indices);
-        }
-        else if (effect.WugongVfx)
+        if (effect.WugongVfx)
             drawBattleWugongSprite(*effect.WugongVfx, effect.WugongPhase, effect.Frame, effect.TotalFrame,
                 point->anchor, point->scale * (effect.UltimateCast && effect.WugongPhase == BattleVfxPhase::Impact ? 1.20f : 1),
                 point->angle, sample.reveal, sample.alpha / 255.0f, effect.Through != 0);
@@ -203,24 +197,6 @@ void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf ancho
         drawBattleVfxSprite(sprite.eftId, frame, anchor + sprite.offset * scale,
             sprite.scale * scale, 0, 1, sprite.alpha);
     }
-}
-
-void drawBattleVfxLight(Pointf anchor, KysChess::Battle::BattlePresentationColor color,
-    float radius, float strength)
-{
-    std::vector<SDL_Vertex> vertices;
-    std::vector<int> indices;
-    vertices.push_back({{anchor.x, anchor.y}, {color.r / 255.0f, color.g / 255.0f,
-        color.b / 255.0f, .3f * strength}, {}});
-    for (int i = 0; i <= 32; ++i)
-    {
-        const float angle = i * 2 * std::numbers::pi_v<float> / 32;
-        vertices.push_back({{anchor.x + std::cos(angle) * radius,
-            anchor.y + std::sin(angle) * radius * .45f},
-            {color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 0}, {}});
-        if (i > 0) indices.insert(indices.end(), {0, i, i + 1});
-    }
-    Engine::getInstance()->renderColoredMesh(vertices, indices);
 }
 
 void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phase,

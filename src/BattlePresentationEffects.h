@@ -7,6 +7,7 @@
 #include "Point.h"
 #include "TextureManager.h"
 #include "battle/BattlePresentation.h"
+#include "battle/BattleWaveGeometry.h"
 
 #include <algorithm>
 #include <cassert>
@@ -191,15 +192,13 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
     if (KysChess::Battle::isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const float radius = (position - effect.TravelOrigin).norm();
-        auto forward = effect.RenderDirection;
-        forward.normXYTo(1);
-        const float start = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 0 : std::atan2(forward.y, forward.x) - .36f;
-        const float sweep = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 6.283185f : .72f;
         const int steps = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 12 : 4;
-        for (int i = 0; i <= steps; ++i)
+        const int samples = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? steps : steps + 1;
+        for (int i = 0; i < samples; ++i)
         {
-            const float angle = start + sweep * i / steps;
-            lights.push_back({effect.TravelOrigin + Pointf{std::cos(angle) * radius, std::sin(angle) * radius, 24},
+            const auto point = KysChess::Battle::battleWaveFrontPoint(effect.TravelStyle,
+                effect.TravelOrigin, effect.RenderDirection, radius, float(i) / steps);
+            lights.push_back({point + Pointf{0, 0, 24},
                 125, color, alpha * .30f, alpha * .75f});
         }
         return lights;

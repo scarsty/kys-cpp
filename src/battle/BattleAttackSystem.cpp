@@ -1,4 +1,5 @@
 #include "BattleAttackSystem.h"
+#include "BattleWaveGeometry.h"
 
 #include "../Find.h"
 #include "BattleMath.h"
@@ -951,17 +952,10 @@ bool BattleAttackState::canContactTarget(
 
     if (isBattleWave(attack.state.travelStyle))
     {
-        const auto relative = target.motion.position - attack.state.travelOrigin;
-        const float distance = relative.norm();
         const float previousRadius = (attack.previousPosition - attack.state.travelOrigin).norm();
         const float radius = (attack.state.position - attack.state.travelOrigin).norm();
-        if (distance < previousRadius - hitRadius || distance > radius + hitRadius) return false;
-        if (attack.state.travelStyle == BattleAttackTravelStyle::QiBurst) return true;
-        auto forward = attack.state.velocity;
-        forward.normXYTo(1);
-        const float along = relative.x * forward.x + relative.y * forward.y;
-        const float across = std::abs(relative.x * forward.y - relative.y * forward.x);
-        return along >= 0 && across <= along * .36f + hitRadius;
+        return battleWaveContacts(attack.state.travelStyle, attack.state.travelOrigin, attack.state.velocity,
+            previousRadius, radius, static_cast<float>(waveTargetRadius), target.motion.position);
     }
     return battlePointSegmentWithinRadius(
         target.motion.position,

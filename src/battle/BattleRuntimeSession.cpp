@@ -21,6 +21,7 @@ void configureAttackWorld(
     const BattleRuntimeRulesConfig& rules)
 {
     world.hitRadius = rules.meleeAttackHitRadius;
+    world.waveTargetRadius = rules.movementConfig.bodyRadius;
     world.minimumVectorNorm = rules.castConfig.minimumFacingNorm;
     world.projectileGraceFrames = ProjectileGraceFrames;
     world.bounceSpawnDistance = rules.projectileFollowUps.areaSpawnDistance;

@@ -598,7 +598,10 @@ UiTask<void> TitleScene::run(UiFlow& ui)
 
 #ifdef __EMSCRIPTEN__
     if (EM_ASM_INT({ return new URLSearchParams(window.location.search).get('vfx-preview') === '1'; }))
-        co_await showBattleEffectsPreview(ui);
+        co_await showBattleEffectsPreview(ui, EM_ASM_INT({
+            const value = Number(new URLSearchParams(window.location.search).get('vfx-skill') ?? -1);
+            return Number.isInteger(value) && value >= 0 && value <= 2147483647 ? value : -1;
+        }));
 #endif
 
     Audio::getInstance()->playMusic(16);

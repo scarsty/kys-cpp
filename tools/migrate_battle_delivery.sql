@@ -6,4 +6,16 @@ UPDATE magic SET 棋戰投遞 = 1, 棋戰彈速 = 180 WHERE "编号" IN (6, 13, 
 UPDATE magic SET 棋戰投遞 = 2 WHERE "编号" = 18; -- 彈指神通：主目標後最多傳導兩名敵人。
 UPDATE magic SET 棋戰投遞 = 3 WHERE "编号" = 92;
 UPDATE magic SET 棋戰彈速 = 240 WHERE "编号" IN (17, 49);
+-- 第一輪：寒霜掌浪、傳導劍氣與琴音環。
+UPDATE magic SET 棋戰特效 = 334, 棋戰投遞 = 1, 棋戰彈速 = 180 WHERE "编号" = 5;
+UPDATE magic SET 棋戰特效 = 338, 棋戰投遞 = 2 WHERE "编号" = 28;
+UPDATE magic SET 棋戰特效 = 342, 棋戰投遞 = 3, 棋戰彈速 = 180 WHERE "编号" = 73;
+-- 第二輪：六陽、空明、落英。
+UPDATE magic SET 棋戰特效 = 346, 棋戰投遞 = 1, 棋戰彈速 = 180 WHERE "编号" = 8;
+UPDATE magic SET 棋戰特效 = 350, 棋戰投遞 = 3, 棋戰彈速 = 180 WHERE "编号" = 15;
+UPDATE magic SET 棋戰特效 = 354, 棋戰投遞 = 1, 棋戰彈速 = 180 WHERE "编号" = 12;
+-- 第三輪：玄虛刀弧、太極環與伏魔金環。
+UPDATE magic SET 棋戰特效 = 358, 棋戰投遞 = 1, 棋戰彈速 = 180 WHERE "编号" = 64;
+UPDATE magic SET 棋戰特效 = 362, 棋戰投遞 = 3, 棋戰彈速 = 180 WHERE "编号" = 16;
+UPDATE magic SET 棋戰特效 = 366, 棋戰投遞 = 3, 棋戰彈速 = 180 WHERE "编号" = 82;
 COMMIT;

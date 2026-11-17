@@ -12,6 +12,7 @@
 
 #include <array>
 #include <format>
+#include <set>
 
 using namespace KysChess;
 using namespace KysChess::Battle;
@@ -72,11 +73,6 @@ void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Poin
     projectile.TravelStyle = style;
     projectile.TravelTarget = direction * 152;
     if (style == BattleAttackTravelStyle::Conduction) projectile.HasLaunchPose = false;
-    for (int lag = 2; lag >= 1; --lag)
-    {
-        const auto old = direction * std::max(0.0f, distance - lag * 5);
-        projectile.Trail.push_back({old, lag, direction, battleProjectileReveal(projectile, old)});
-    }
     drawBattleAttackEffect(projectile, projectile.Pos, [&](Pointf p, Pointf heading) -> std::optional<BattleVfxProjection> {
         return BattleVfxProjection{muzzle + Pointf{p.x, p.y * .5f - p.z + BattleQiHeight},
             std::atan2(heading.y * .5f, heading.x), 1};
@@ -84,22 +80,27 @@ void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Poin
 }
 }
 
-BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content) : content_(content)
+BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content, int initialSkillId) : content_(content)
 {
     setBackgroundPolicy(UiBackground::None);
     for (const auto& [id, magic] : content.magics())
         if (id >= 0 && !magic.Name.empty()) skills_.push_back(id);
+    const bool focused = initialSkillId >= 0 && content.magic(initialSkillId);
+    if (focused) skills_ = {initialSkillId};
     for (int id : content.poolRoleIds())
     {
         const auto& role = *content.role(id);
+        const auto previousCount = casts_.size();
         std::vector<int> seen;
         for (int slot = 0; slot < ROLE_MAGIC_COUNT; ++slot)
         {
             const int magic = role.MagicID[slot];
-            if (magic <= 0 || !content.magic(magic) || std::ranges::find(seen, magic) != seen.end()) continue;
+            if (magic <= 0 || !content.magic(magic) || (focused && magic != initialSkillId)
+                || std::ranges::find(seen, magic) != seen.end()) continue;
             seen.push_back(magic);
             casts_.emplace_back(id, magic);
         }
+        if (casts_.size() == previousCount) continue;
         const auto path = std::format("fight/fight{:03}", role.HeadID);
         const auto text = TextureManager::getInstance()->getTextureGroup(path)->getFileContent("fightframe.txt");
         std::vector<int> values;
@@ -130,7 +131,7 @@ BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content) : co
         mode->setText(labels[i]).setFontSize(18).setFlatStyle(widths[i], 36).setPosition(positions[i], 16);
         onClick(*mode, [this, i] { setMode(static_cast<Mode>(i)); });
     }
-    setMode(Mode::Crowd);
+    setMode(focused ? Mode::Single : Mode::Crowd);
     auto* speed = addChild<Button>();
     speed->setText("速度 1×").setFlatStyle(104, 36).setPosition(896, 16);
     onClick(*speed, [this, speed] {
@@ -166,7 +167,7 @@ void BattleEffectsPreview::reset()
 
 int BattleEffectsPreview::pageCount() const
 {
-    if (!statusMode_ && mode_ == Mode::Crowd) return (static_cast<int>(casts_.size()) + 19) / 20;
+    if (!statusMode_ && mode_ == Mode::Crowd) return std::max(1, (static_cast<int>(casts_.size()) + 19) / 20);
     return statusMode_ ? (static_cast<int>(StatusNames.size()) + 7) / 8 : (static_cast<int>(skills_.size()) + 7) / 8;
 }
 
@@ -305,8 +306,8 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
             return Pointf{x + 200 + p.x * .6f, y + 70 + (p.y * .5f - p.z) * .6f};
         });
     }
-    dummy({float(x + (melee ? 166 : 52)), float(y + 70)});
-    dummy({float(x + 230), float(y + 70)});
+    dummy({float(x + (melee ? 166 : 52)), float(y) + BattleQiHeight});
+    dummy({float(x + 230), float(y) + BattleQiHeight});
     if (melee)
     {
         const int age = meleeAge;
@@ -320,7 +321,7 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
     const int displayFrames = magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? 8 : travelFrames;
     if (frame_ >= 16 && frame_ < 16 + displayFrames)
     {
-        previewFlight(profile, frame_ - 16, {float(x + 78), float(y)}, {1, 0},
+        previewFlight(profile, frame_ - 16, {float(x + (magic.BattleTravelStyle == BattleAttackTravelStyle::QiBurst ? 52 : 78)), float(y)}, {1, 0},
             std::min(152.0f, (frame_ - 16) * speed), magic.BattleTravelStyle, displayFrames);
         if (mode_ == Mode::MultiHit)
             for (float angle : explicitFlankAngles(content_, magic.ID))
@@ -511,6 +512,15 @@ void BattleEffectsPreview::drawBackground()
     font->draw(std::format("{}／{}頁 · {}幀", page_ + 1,
         pageCount(), frame_), 14, 1012, 26, muted);
     if (!statusMode_ && mode_ == Mode::Crowd) drawCrowd();
+    else if (!statusMode_ && skills_.size() == 1)
+    {
+        const auto& magic = *content_.magic(skills_.front());
+        font->draw(std::format("{} · {}", magic.ID, magic.Name), 24, 64, 92, ink);
+        drawProjectile(magic, 420, 310);
+        font->draw("素材時間軸，不執行傷害結算；使用SQL投遞設定及正式渲染器", 18, 64, 554, muted);
+        if (isBattleWave(magic.BattleTravelStyle))
+            font->draw("亮脊代表波前；判定掃過前後幀並計入角色身體半徑，外圍柔光不增加範圍", 18, 64, 582, muted);
+    }
     else for (int i = 0; i < 8; ++i)
     {
         const int x = 16 + i % 4 * 316, y = 72 + i / 4 * 276;
@@ -549,24 +559,38 @@ void BattleEffectsPreview::drawBackground()
     panel(24, 632, 1232, 72);
 }
 
-UiTask<void> showBattleEffectsPreview(UiFlow& ui)
+UiTask<void> showBattleEffectsPreview(UiFlow& ui, int initialSkillId)
 {
     auto content = ChessApplicationSessionHost::instance().contentFor(Difficulty::Normal);
+    if (!content->magic(initialSkillId)) initialSkillId = -1;
     ScenePreloader::LoadQueue loads;
     for (int id : {EFT_HEAL, EFT_BLOCK, EFT_CUE_POSITIVE, EFT_CUE_CLEANSE,
         EFT_CUE_SWORD, EFT_CUE_GUARDIAN, EFT_CUE_FIRE})
         loads.addTextureGroup("角色回饋", std::format("eft/eft{:03}", id));
-    for (int id = 221; id <= 228; ++id) loads.addTextureGroup("原創彈道", std::format("eft/eft{:03}", id));
-    for (int id = BattleWugongFirstEft; id <= BattleWugongLastEft; ++id)
-        loads.addTextureGroup("原創武功分鏡", std::format("eft/eft{:03}", id));
-    for (int id : {EFT_MELEE_CONTACT, EFT_GROUND_SLAM, EFT_QI_WAVE, EFT_SWORD_ERUPTION})
+    std::set<int> effects, waves;
+    for (const auto& [id, magic] : content->magics())
+    {
+        if (initialSkillId >= 0 && id != initialSkillId) continue;
+        const auto profile = battleWugongVfxProfile(magic.BattleVisualEffectID);
+        assert(profile);
+        for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact, BattleVfxPhase::Cancel})
+            effects.insert(battleWugongEftId(*profile, phase));
+        if (isBattleWave(magic.BattleTravelStyle)) waves.insert(battleWaveEftId(profile->family));
+    }
+    for (int id : effects) loads.addTextureGroup("原創武功分鏡", std::format("eft/eft{:03}", id));
+    for (int id : waves) loads.addTextureGroup("武功波前", std::format("eft/eft{:03}", id));
+    for (int id : {EFT_MELEE_CONTACT, EFT_GROUND_SLAM, EFT_SWORD_ERUPTION})
         loads.addTextureGroup("落點與氣浪", std::format("eft/eft{:03}", id));
     loads.addTextureGroup("預覽地面", "battle-earth");
     for (int roleId : content->poolRoleIds())
-        loads.addTextureGroup("棋池角色", std::format("fight/fight{:03}", content->role(roleId)->HeadID));
+    {
+        const auto& role = *content->role(roleId);
+        if (initialSkillId < 0 || std::ranges::find(role.MagicID, initialSkillId) != std::end(role.MagicID))
+            loads.addTextureGroup("棋池角色", std::format("fight/fight{:03}", role.HeadID));
+    }
     for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id)
         loads.addTextureGroup("輕量狀態分鏡", std::format("eft/eft{:03}", id));
     co_await ScenePreloader::showPromptAndPreload(ui, "正在載入特效預覽…", std::move(loads));
-    BattleEffectsPreview view(*content);
+    BattleEffectsPreview view(*content, initialSkillId);
     co_await ui.run(view, view.playback(ui));
 }

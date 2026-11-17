@@ -11,7 +11,7 @@ class Button;
 class BattleEffectsPreview final : public UiScreen<int>
 {
 public:
-    explicit BattleEffectsPreview(const KysChess::ChessGameContent& content);
+    explicit BattleEffectsPreview(const KysChess::ChessGameContent& content, int initialSkillId = -1);
     [[nodiscard]] UiTask<void> playback(UiFlow& ui);
 
 private:
@@ -40,4 +40,4 @@ private:
     std::array<Button*, 5> mode_buttons_{};
 };
 
-[[nodiscard]] UiTask<void> showBattleEffectsPreview(UiFlow& ui);
+[[nodiscard]] UiTask<void> showBattleEffectsPreview(UiFlow& ui, int initialSkillId = -1);

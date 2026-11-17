@@ -35,7 +35,6 @@ enum Id : int
     EFT_BLADE_PROJECTILE = 253,
     EFT_MELEE_CONTACT = 329,
     EFT_GROUND_SLAM = 330,
-    EFT_QI_WAVE = 331,
     EFT_SWORD_ERUPTION = 332,
 };
 
@@ -88,7 +87,6 @@ inline constexpr std::array EFT_ALL = {
     EFT_MERIDIAN_CAST,
     EFT_MELEE_CONTACT,
     EFT_GROUND_SLAM,
-    EFT_QI_WAVE,
     EFT_SWORD_ERUPTION,
 };
 
