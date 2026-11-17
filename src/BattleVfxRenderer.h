@@ -4,6 +4,12 @@
 
 #include <functional>
 
+class BattleFogOfWar;
+struct TextureWarpper;
+
+void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lighting,
+    Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha);
+
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor,
     float scale = 1.0f, float angle = 0.0f, float lengthScale = 1.0f, float alpha = 1.0f);
 void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,

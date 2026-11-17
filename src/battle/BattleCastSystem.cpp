@@ -90,8 +90,6 @@ int advanceOperationCountAfterCommittedCast(int operationCount,
 
 namespace
 {
-constexpr double RangedSideProjectileAngle = BattlePi / 12.0;
-
 BattleSkillState toCombatSkill(const BattleCastSkillState& skill)
 {
     BattleSkillState combatSkill;
@@ -110,114 +108,6 @@ Pointf castFacing(const BattleCastInput& input)
     assert(input.config.minimumFacingNorm > 0.0);
     assert(facing.norm() > input.config.minimumFacingNorm);
     return normalizedTo(facing, 1.0, input.config.minimumFacingNorm);
-}
-
-std::vector<BattleCastProjectileTarget> orderedAlternateProjectileTargets(
-    const BattleCastInput& input,
-    Pointf launchPosition,
-    Pointf baseDirection,
-    double maxTravel)
-{
-    const double baseAngle = deterministicAtan2(baseDirection.y, baseDirection.x);
-    std::vector<BattleCastProjectileTarget> targets;
-    for (const auto& target : input.projectileSpreadTargets)
-    {
-        if (target.unitId == input.targetUnitId)
-        {
-            continue;
-        }
-        if (!battlePointSegmentWithinRadius(
-                target.position,
-                launchPosition,
-                launchPosition,
-                maxTravel))
-        {
-            continue;
-        }
-        targets.push_back(target);
-    }
-
-    std::sort(targets.begin(), targets.end(), [&](const auto& left, const auto& right)
-    {
-        const auto leftDir = left.position - launchPosition;
-        const auto rightDir = right.position - launchPosition;
-        const double leftAngle = leftDir.norm() > input.config.minimumFacingNorm
-            ? deterministicAtan2(leftDir.y, leftDir.x)
-            : baseAngle;
-        const double rightAngle = rightDir.norm() > input.config.minimumFacingNorm
-            ? deterministicAtan2(rightDir.y, rightDir.x)
-            : baseAngle;
-        const double leftDelta = deterministicAngleDelta(leftAngle, baseAngle);
-        const double rightDelta = deterministicAngleDelta(rightAngle, baseAngle);
-        if (leftDelta != rightDelta)
-        {
-            return leftDelta < rightDelta;
-        }
-        const std::uint64_t leftDistanceSquared = battleDistanceSquared2d(left.position, launchPosition);
-        const std::uint64_t rightDistanceSquared = battleDistanceSquared2d(right.position, launchPosition);
-        if (leftDistanceSquared != rightDistanceSquared)
-        {
-            return leftDistanceSquared < rightDistanceSquared;
-        }
-        return left.unitId < right.unitId;
-    });
-    return targets;
-}
-
-void assignProjectileTargetOrSpread(
-    BattleAttackSpawnRequest& request,
-    const BattleCastInput& input,
-    const std::vector<BattleCastProjectileTarget>& alternates,
-    int projectileIndex,
-    int projectileCount,
-    double speed)
-{
-    const BattleCastProjectileTarget* assigned = nullptr;
-    request.initial.requirePreferredTarget = false;
-    if (projectileIndex == 0 && input.targetUnitId >= 0)
-    {
-        request.initial.preferredTargetUnitId = input.targetUnitId;
-        const auto primaryDirection = input.targetPosition - request.initial.position;
-        if (primaryDirection.norm() > input.config.minimumFacingNorm)
-        {
-            request.initial.velocity = normalizedTo(
-                primaryDirection,
-                speed,
-                input.config.minimumFacingNorm);
-        }
-        return;
-    }
-
-    const int alternateIndex = projectileIndex - 1;
-    if (alternateIndex >= 0 && alternateIndex < static_cast<int>(alternates.size()))
-    {
-        assigned = &alternates[alternateIndex];
-    }
-
-    if (assigned)
-    {
-        request.initial.preferredTargetUnitId = assigned->unitId;
-        request.initial.requirePreferredTarget = true;
-        const auto assignedDirection = assigned->position - request.initial.position;
-        if (assignedDirection.norm() > input.config.minimumFacingNorm)
-        {
-            request.initial.velocity = normalizedTo(
-                assignedDirection,
-                speed,
-                input.config.minimumFacingNorm);
-        }
-        return;
-    }
-
-    if (projectileCount > 1)
-    {
-        const auto facing = castFacing(input);
-        const double offset = (projectileIndex - (projectileCount - 1) / 2.0) * RangedSideProjectileAngle;
-        request.initial.velocity = normalizedTo(
-            rotateBattlePoint(facing, offset),
-            speed,
-            input.config.minimumFacingNorm);
-    }
 }
 
 void assertCastSharedConfig(const BattleCastConfig& config)
@@ -345,12 +235,9 @@ double spawnOffsetForOperation(const BattleCastGeometry& geometry, BattleOperati
 }
 
 BattleAttackDelivery deliveryForCastAttack(
-    BattleOperationType operationType,
-    BattleAttackCastSubrequestKind kind)
+    BattleOperationType operationType)
 {
-    if (kind == BattleAttackCastSubrequestKind::MeleeSplash
-        || kind == BattleAttackCastSubrequestKind::ExtraProjectile
-        || operationType == BattleOperationType::RangedProjectile
+    if (operationType == BattleOperationType::RangedProjectile
         || operationType == BattleOperationType::TrackingProjectile)
     {
         return BattleAttackDelivery::projectile();
@@ -367,7 +254,7 @@ BattleAttackSpawnRequest makeBaseRequest(const BattleCastResult& result,
     auto facing = castFacing(input);
 
     BattleAttackSpawnRequest request{ BattleAttackPayload(
-        deliveryForCastAttack(operationType, kind),
+        deliveryForCastAttack(operationType),
         BattleProjectilePayloadClass::combat(),
         BattleAttackReflectionLineageKind::Ordinary) };
     request.initial.attackSourceUnitId = input.unit.id;
@@ -450,127 +337,16 @@ void clearPreferredTarget(BattleAttackSpawnRequest& request)
     request.initial.requirePreferredTarget = false;
 }
 
-void appendExtraProjectiles(std::vector<BattleAttackSpawnRequest>& requests,
-                            const BattleCastInput& input,
-                            const BattleCastSkillState& selectedSkill)
-{
-    assert(selectedSkill.extraProjectileCount >= 0);
-    assert(!requests.empty());
-    const auto prototype = requests.front();
-    const double prototypeSpeed = prototype.initial.velocity.norm();
-    const double speed = prototypeSpeed > input.config.minimumFacingNorm
-        ? prototypeSpeed
-        : projectileSpeedForSkill(input.geometry, selectedSkill);
-    const double maxTravel = speed * std::max(1, prototype.initial.totalFrame - prototype.initialFrame)
-        + input.geometry.projectileSpawnOffset;
-    const auto alternates = orderedAlternateProjectileTargets(
-        input,
-        prototype.initial.position,
-        prototype.initial.velocity,
-        maxTravel);
-    for (int i = 0; i < selectedSkill.extraProjectileCount; ++i)
-    {
-        auto extra = prototype;
-        extra.initial.delivery = BattleAttackDelivery::projectile();
-        extra.initial.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
-        extra.provenance.mainProjectile = false;
-        assignProjectileTargetOrSpread(
-            extra,
-            input,
-            alternates,
-            i + 1,
-            selectedSkill.extraProjectileCount + 1,
-            speed);
-        requests.push_back(extra);
-    }
-}
-
-void appendTrackingProjectileSpread(
-    std::vector<BattleAttackSpawnRequest>& requests,
-    const BattleCastResult& result,
-    const BattleCastInput& input,
-    const BattleCastSkillState& selectedSkill)
-{
-    const int projectileCount = result.decision.ultimate ? 2 : 1;
-    assert(projectileCount > 0);
-
-    auto prototype = makeOperationRequest(
-        result,
-        input,
-        selectedSkill,
-        BattleOperationType::TrackingProjectile,
-        BattleAttackCastSubrequestKind::SkillHit);
-    const double speed = projectileSpeedForSkill(input.geometry, selectedSkill);
-    const double maxTravel = speed * std::max(1, prototype.initial.totalFrame - prototype.initialFrame)
-        + input.geometry.projectileSpawnOffset;
-    const auto alternates = orderedAlternateProjectileTargets(
-        input,
-        prototype.initial.position,
-        castFacing(input),
-        maxTravel);
-    for (int i = 0; i < projectileCount; ++i)
-    {
-        auto request = prototype;
-        request.provenance.mainProjectile = i == 0;
-        request.initialFrame = result.decision.ultimate ? (i * 5) : 0;
-        assignProjectileTargetOrSpread(request, input, alternates, i, projectileCount, speed);
-        requests.push_back(request);
-    }
-}
-
-void appendRangedSideProjectiles(
-    std::vector<BattleAttackSpawnRequest>& requests,
-    const BattleCastResult& result,
-    const BattleCastInput& input,
-    const BattleCastSkillState& selectedSkill)
-{
-    if (selectedSkill.attackAreaType != 1 && selectedSkill.attackAreaType != 2)
-    {
-        return;
-    }
-
-    const int sideCount = result.decision.ultimate ? 3 : 2;
-    const int strengthPct = result.decision.ultimate ? 35 : 20;
-    assert(sideCount > 0);
-
-    const auto facing = castFacing(input);
-    for (int i = 0; i < sideCount; ++i)
-    {
-        const double t = sideCount == 1
-            ? 0.0
-            : static_cast<double>(i) / (sideCount - 1);
-        const double angle = -RangedSideProjectileAngle
-            + t * RangedSideProjectileAngle * 2.0;
-        const double speed = (5.0 - 0.5 / sideCount * 2.0 * i)
-            * selectedSkill.projectileSpeedMultiplierPct / 100.0;
-
-        auto side = makeOperationRequest(
-            result,
-            input,
-            selectedSkill,
-            BattleOperationType::RangedProjectile,
-            BattleAttackCastSubrequestKind::ExtraProjectile);
-        side.initial.velocity = normalizedTo(
-            rotateBattlePoint(facing, angle),
-            speed,
-            input.config.minimumFacingNorm);
-        side.initial.through = true;
-        side.provenance.mainProjectile = false;
-        side.initial.strengthPct = strengthPct;
-        clearPreferredTarget(side);
-        requests.push_back(side);
-    }
-}
-
 std::vector<BattleAttackSpawnRequest> makeTrackingProjectileRequests(
     const BattleCastResult& result,
     const BattleCastInput& input,
     const BattleCastSkillState& selectedSkill)
 {
-    std::vector<BattleAttackSpawnRequest> requests;
-    appendTrackingProjectileSpread(requests, result, input, selectedSkill);
-    appendExtraProjectiles(requests, input, selectedSkill);
-    return requests;
+    auto main = makeOperationRequest(result, input, selectedSkill,
+        BattleOperationType::TrackingProjectile, BattleAttackCastSubrequestKind::SkillHit);
+    main.initial.additionalHitStrengthPcts.assign(
+        selectedSkill.extraProjectileCount + (result.decision.ultimate ? 1 : 0), 100);
+    return {std::move(main)};
 }
 
 std::vector<BattleAttackSpawnRequest> makeRangedProjectileRequests(
@@ -578,18 +354,14 @@ std::vector<BattleAttackSpawnRequest> makeRangedProjectileRequests(
     const BattleCastInput& input,
     const BattleCastSkillState& selectedSkill)
 {
-    std::vector<BattleAttackSpawnRequest> requests = {
-        makeOperationRequest(
-            result,
-            input,
-            selectedSkill,
-            BattleOperationType::RangedProjectile,
-            BattleAttackCastSubrequestKind::SkillHit),
-    };
-    clearPreferredTarget(requests.front());
-    appendExtraProjectiles(requests, input, selectedSkill);
-    appendRangedSideProjectiles(requests, result, input, selectedSkill);
-    return requests;
+    auto main = makeOperationRequest(result, input, selectedSkill,
+        BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::SkillHit);
+    clearPreferredTarget(main);
+    main.initial.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
+    if (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2)
+        main.initial.additionalHitStrengthPcts.insert(main.initial.additionalHitStrengthPcts.end(),
+            result.decision.ultimate ? 3 : 2, result.decision.ultimate ? 35 : 20);
+    return {std::move(main)};
 }
 
 std::vector<BattleAttackSpawnRequest> makeMeleeRequests(
@@ -621,28 +393,8 @@ std::vector<BattleAttackSpawnRequest> makeMeleeRequests(
     }
     requests.push_back(main);
 
-    for (int i = 0; i < selectedSkill.meleeSplashCount; ++i)
-    {
-        auto splash = makeBaseRequest(
-            result,
-            input,
-            selectedSkill,
-            BattleOperationType::Melee,
-            BattleAttackCastSubrequestKind::MeleeSplash);
-        splash.initial.totalFrame = input.config.meleeSplashTotalFrame;
-        splash.initial.track = true;
-        splash.provenance.mainProjectile = false;
-        splash.initialFrame = input.config.meleeSplashInitialFrame;
-        assert(input.geometry.meleeSplashProjectileSpeed > 0.0);
-        splash.initial.velocity = normalizedTo(
-            facing,
-            input.geometry.meleeSplashProjectileSpeed,
-            input.config.minimumFacingNorm);
-        splash.initial.strengthPct = input.config.meleeSplashStrengthPct;
-        requests.push_back(splash);
-    }
-
-    appendExtraProjectiles(requests, input, selectedSkill);
+    requests.front().initial.sharedMeleeSplashCount =
+        selectedSkill.meleeSplashCount + selectedSkill.extraProjectileCount;
     return requests;
 }
 

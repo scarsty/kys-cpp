@@ -75,6 +75,8 @@ void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& sta
     event.track = state.track;
     event.through = state.through;
     event.strengthPct = state.strengthPct;
+    event.additionalHitStrengthPcts = state.additionalHitStrengthPcts;
+    event.sharedMeleeSplashCount = state.sharedMeleeSplashCount;
     event.suppressNearbyTrackingProjectileProc = state.suppressNearbyTrackingProjectileProc;
     event.projectileCancelDamage = state.projectileCancelWeaken;
     event.castSubrequestKind = state.castSubrequestKind;

@@ -75,6 +75,46 @@ const KysChess::Battle::BattleRuntimeUnit& BattleSceneUnitStore::requireRuntimeU
     return runtime_session_->requireRuntimeUnit(unitId);
 }
 
+Pointf BattleSceneUnitStore::presentationPosition(int unitId) const
+{
+    const auto& motion = requirePresentation(unitId).postBattleMotion;
+    return motion ? motion->position : requireRuntimeUnit(unitId).motion.position;
+}
+
+void BattleSceneUnitStore::advancePostBattleMotion()
+{
+    using namespace KysChess::Battle;
+    assert(runtime_session_ && runtime_session_->runtime().result.ended);
+    const auto& physics = runtime_session_->runtime().movementPhysics;
+    BattleMovementPhysicsCollisionWorld collision;
+    collision.tileWidth = physics.terrain.tileWidth;
+    collision.coordCount = physics.terrain.coordCount;
+    collision.walkableCellSource = &physics.terrain.walkableByCell;
+    for (const auto& unit : runtimeUnits())
+    {
+        // 假死與生者保持結束幀；只有真正死亡的屍體延續既有物理。
+        if (unit.alive || unit.feignedDeathFrames > 0) continue;
+        auto& motion = requirePresentation(unit.id).postBattleMotion;
+        if (!motion)
+        {
+            motion.emplace();
+            motion->position = unit.motion.position;
+            motion->velocity = unit.motion.velocity;
+            motion->acceleration = unit.motion.acceleration;
+        }
+        if (!needsCorpsePhysics(false, motion->position, motion->velocity)) continue;
+        BattleMovementPhysicsInput input;
+        input.state = *motion;
+        input.config = physics.config;
+        input.collisionWorld = &collision;
+        input.unitId = unit.id;
+        input.currentPosition = motion->position;
+        input.ignoreUnitCollision = true;
+        input.unitAlive = false;
+        *motion = BattleMovementPhysicsSystem().advance(input);
+    }
+}
+
 std::vector<int> BattleSceneUnitStore::allyUnitIds() const
 {
     assert(runtime_session_);

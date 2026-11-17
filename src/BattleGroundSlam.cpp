@@ -15,21 +15,24 @@ void BattleGroundSlam::advance()
     std::erase_if(waves_, [](const auto& wave) { return wave.ageFrames >= BattleGroundSlamDurationFrames; });
 }
 
-void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& event)
+void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position)
 {
     using KysChess::Battle::BattleVisualEventType;
-    if (event.type != BattleVisualEventType::ProjectileHit || !event.ultimateCast || !event.meleeContact) return;
+    if (event.type != BattleVisualEventType::ProjectileHit || !event.meleeContact
+        || event.visualEffectId < 0) return;
     // 同一接觸範圍命中多人仍共用地面衝擊，不在每名受擊者腳下疊加一圈。
     for (const auto& wave : waves_)
         if (wave.attackId == event.effectId
             || (wave.sourceUnitId == event.sourceUnitId && wave.ageFrames <= 2
-                && std::hypot(wave.position.x - event.position.x, wave.position.y - event.position.y) <= 48.0f)) return;
+                && std::hypot(wave.position.x - position.x, wave.position.y - position.y) <= 48.0f)) return;
 
     BattleGroundSlamWave wave;
-    wave.position = {event.position.x, event.position.y, 2};
+    wave.position = {position.x, position.y, 2};
     wave.attackId = event.effectId;
     wave.sourceUnitId = event.sourceUnitId;
     wave.targetUnitId = event.targetUnitId;
+    wave.ultimate = event.ultimateCast;
+    wave.radius = std::max(event.meleeSplashRadius, event.ultimateCast ? 140.0f : 76.0f);
     const auto profile = battleWugongVfxProfile(event.visualEffectId);
     wave.color = profile ? profile->color : KysChess::Battle::BattlePresentationColor{200, 215, 225, 255};
     constexpr size_t MaxWaves = 8;
@@ -44,7 +47,7 @@ BattleVfxGeometry BattleGroundSlam::geometry(const BattleGroundSlamWave& wave)
     const float t = std::clamp(float(wave.ageFrames) / BattleGroundSlamDurationFrames, 0.0f, 1.0f);
     const float remaining = 1 - t;
     const float expansion = 1 - remaining * remaining * remaining;
-    const float radius = 16 + 124 * expansion;
+    const float radius = 12 + (wave.radius - 12) * expansion;
     const float fade = remaining * remaining;
     const KysChess::Battle::BattlePresentationColor tint{static_cast<uint8_t>((235 * 3 + wave.color.r) / 4),
         static_cast<uint8_t>((240 * 3 + wave.color.g) / 4), static_cast<uint8_t>((245 * 3 + wave.color.b) / 4), 255};
@@ -79,6 +82,18 @@ BattleVfxGeometry BattleGroundSlam::geometry(const BattleGroundSlamWave& wave)
             line(out, point(a), point(b), tint, 1.2f,
                 .28f * fade * std::sin((a + b) * .5f * std::numbers::pi_v<float>));
         }
+    }
+    // 接觸後從地面掀起短促氣刃，保留上方原本的招式定點貼圖。
+    const float rise = std::sin(std::min(1.0f, t * 2) * std::numbers::pi_v<float>);
+    for (int blade = 0; blade < 4; ++blade)
+    {
+        const float angle = blade * Tau / 4 + .38f;
+        const Pointf foot = wave.position + Pointf{std::cos(angle) * 20, std::sin(angle) * 20};
+        const float height = (wave.ultimate ? 70.0f : 48.0f) * rise;
+        const Pointf tip = foot + Pointf{std::cos(angle) * 14, std::sin(angle) * 14, height};
+        line(out, foot, tip, wave.color, 2.2f, .62f * fade * rise);
+        line(out, tip, tip + Pointf{std::cos(angle) * 11, std::sin(angle) * 11, -height * .42f},
+            tint, 1.3f, .55f * fade * rise);
     }
     return out;
 }

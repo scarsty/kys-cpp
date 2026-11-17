@@ -641,16 +641,6 @@ Color BattleSceneHades::calculateHurtFlashColor(int unitId, const Color& baseCol
     return BattleSceneRenderMath::hurtFlashColor(timer, baseColor);
 }
 
-uint8_t BattleSceneHades::feignedDeathWhiteOpacity(const KysChess::Battle::BattleRuntimeUnit& unit) const
-{
-    const auto* runtime = activeRuntimeSession();
-    assert(runtime && unit.feignedDeathFrames > 0);
-    const auto& recovery = runtime->runtime().units.require(unit.id).damage.feignedDeath;
-    assert(recovery && recovery->config.delayFrames > 0);
-    const float remaining = std::clamp(float(unit.feignedDeathFrames) / recovery->config.delayFrames, 0.0f, 1.0f);
-    return static_cast<uint8_t>(255 * remaining * remaining * (3 - 2 * remaining));
-}
-
 void BattleSceneHades::updateFrameApplierContext()
 {
     frame_applier_camera_bounds_ = makeCameraBounds();
@@ -671,7 +661,7 @@ void BattleSceneHades::initializeSceneRuntime(
     status_vfx_.clear();
     std::vector<BattleStatusVfxUnit> statusUnits;
     for (const auto& record : runtime.runtime().units.all()) statusUnits.push_back(snapshotBattleStatusVfx(record));
-    status_vfx_.synchronize(runtime.runtime().movement.frame, statusUnits, {});
+    status_vfx_.synchronize(runtime.runtime().movement.frame, statusUnits, {}, {});
 
     const auto cameraCenter = KysChess::chessGuiInitialBattleCameraCenter(
         runtime.runtimeUnits(),
@@ -917,20 +907,10 @@ void BattleSceneHades::drawWugongEffects(
     }
     for (const auto& effect : attack_effects_)
     {
-        if (!battleAttackUsesDirectionalSprite(effect) && effect.AccentEftId < 0) continue;
+        if (!battleAttackUsesDirectionalSprite(effect)) continue;
         Pointf position = effect.Pos;
         if (effect.FollowUnitId >= 0)
             position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;
-        if (effect.AccentEftId >= 0)
-        {
-            const auto status = status_vfx_.sprites(effect.FollowUnitId);
-            if (!status.empty()) continue;
-            if (effectVisibleInFog(effect, position))
-                if (const auto projected = project(position, {1, 0}))
-                    drawBattleVfxSprite(effect.AccentEftId, effect.Frame, projected->anchor,
-                        projected->scale * .66f, 0, 1, effect.Tint.a / 255.0f);
-            continue;
-        }
         for (const auto& sample : battleAttackSpriteSamples(effect, position))
         {
             if (!effectVisibleInFog(effect, sample.position)) continue;
@@ -963,7 +943,8 @@ bool BattleSceneHades::visibleInFog(Pointf position) const
 bool BattleSceneHades::unitVisibleInFog(int unitId) const
 {
     const auto& unit = scene_units_.requireRuntimeUnit(unitId);
-    return unit.team == 0 || visibleInFog(unit.motion.position) || scene_units_.combatVisible(unitId);
+    return unit.team == 0 || unit.feignedDeathFrames > 0
+        || visibleInFog(scene_units_.presentationPosition(unitId)) || scene_units_.combatVisible(unitId);
 }
 
 bool BattleSceneHades::effectVisibleInFog(const BattleAttackEffect& effect, Pointf position) const
@@ -992,7 +973,6 @@ void BattleSceneHades::resetFogOfWar()
 
 void BattleSceneHades::updateFogOfWar()
 {
-    if (!fogOfWarActive()) return;
     constexpr float sightRadius = TILE_W * 10.0f;
     std::vector<Pointf> allies;
     std::vector<BattleFogLight> lights;
@@ -1002,10 +982,11 @@ void BattleSceneHades::updateFogOfWar()
         allies.push_back(unit.motion.position);
     }
     // 先取得本幀共享視野，再決定哪些特效能照亮地面。
-    fog_.update(allies, sightRadius, {});
+    if (fogOfWarActive()) fog_.update(allies, sightRadius, {});
     for (const auto& effect : attack_effects_)
     {
-        if (effect.FollowUnitId >= 0 && effect.ImpactFrames > 0 && effectVisibleInFog(effect, effect.ImpactPosition))
+        if (effect.WugongPhase == BattleVfxPhase::Impact && effect.ImpactFrames > 0
+            && effectVisibleInFog(effect, effect.ImpactPosition))
         {
             const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
             lights.push_back({effect.ImpactPosition, TILE_W * 3.2f, attackLightColor(effect), fade * fade * 1.25f});
@@ -1017,21 +998,28 @@ void BattleSceneHades::updateFogOfWar()
         const Color color = attackLightColor(effect);
         const bool qiSprite = battleAttackUsesDirectionalSprite(effect);
         const bool melee = effect.WugongVfx && effect.WugongPhase == BattleVfxPhase::Strike;
-        const bool transient = (effect.FollowUnitId >= 0 && qiSprite) || melee;
+        const bool transient = (effect.FollowUnitId >= 0 && qiSprite) || melee
+            || effect.WugongPhase == BattleVfxPhase::Impact;
         const float age = std::min(1.0f, float(effect.Frame) / (melee ? 10 : effect.TotalFrame));
         const float radius = TILE_W * (transient ? 2.7f : qiSprite ? 2.1f : 3.5f);
         const float strength = transient ? .9f * (1 - age) * (1 - age) : qiSprite ? .28f : .35f;
-        lights.push_back({position, radius, color, strength * battleAttackRenderAlpha(effect)
-            / 255.0f * (effect.AccentEftId >= 0 ? .1f : 1.0f)});
+        const float alpha = battleAttackRenderAlpha(effect) / 255.0f;
+        const bool actorLight = qiSprite && effect.WugongPhase != BattleVfxPhase::Cast;
+        // 使用與正式彈體相同的高度及起步淡入，不把地面的大光圈套到身體。
+        if (qiSprite) position.z += BattleQiHeight;
+        const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 4.0f) : 1.0f;
+        lights.push_back({position, radius, color, strength * alpha,
+            actorLight ? .85f * alpha * release * (transient ? 1 - age : 1) : 0.0f});
     }
     for (const auto& area : area_effects_.areas)
     {
-        if (area.style == KysChess::Battle::BattleAreaVisualStyle::Fire && fog_.visible(area.center))
+        if (area.style == KysChess::Battle::BattleAreaVisualStyle::Fire && visibleInFog(area.center))
             lights.push_back({area.center, static_cast<float>((area.radiusTiles + 2) * area.tileWidth),
                 {255, 148, 58, 255}, 0.9f});
     }
     fog_.setLights(lights);
-
+    // 局部受光獨立於迷霧；關閉迷霧只略過地面遮罩的更新。
+    if (!fogOfWarActive()) return;
     const int size = fog_.textureSize();
     auto* engine = Engine::getInstance();
     if (!fog_texture_)
@@ -1395,7 +1383,7 @@ void BattleSceneHades::drawClassicView()
         info.color = { 255, 255, 255, 255 };
         info.alpha = 255;
         info.white = 0;
-        info.p = unit.motion.position;
+        info.p = scene_units_.presentationPosition(unit.id);
         if (result_ == -1 && presentation.shake)
         {
             info.p.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
@@ -1435,12 +1423,12 @@ void BattleSceneHades::drawClassicView()
 
         // 應用受击闪红
         info.color = calculateHurtFlashColor(unit.id, info.color);
-        if (fogOfWarActive()) info.color = fog_.spriteLight(unit.motion.position, info.color,
+        if (fogOfWarActive()) info.color = fog_.spriteLight(info.p, info.color,
             scene_units_.combatVisible(unit.id));
         if (unit.feignedDeathFrames > 0)
         {
             info.alpha = 255;
-            info.white = feignedDeathWhiteOpacity(unit);
+            info.white = 255;
         }
 
         info.shadow = 1;
@@ -1492,7 +1480,7 @@ void BattleSceneHades::drawClassicView()
             {
                 frame = ae.Frame % ae.TotalEffectFrame;
             }
-            if (battleAttackUsesDirectionalSprite(ae) || ae.AccentEftId >= 0) continue;
+            if (battleAttackUsesDirectionalSprite(ae)) continue;
             auto* texture = TextureManager::getInstance()->getTexture(ae.Path, frame);
             if (!texture)
             {
@@ -1507,7 +1495,7 @@ void BattleSceneHades::drawClassicView()
                 info.color = ae.Tint;
                 info.alpha = sample.alpha;
                 info.emissive = true;
-                info.shadow = !sample.trail && ae.FollowUnitId < 0 && !battleAttackUsesDirectionalSprite(ae) ? 1 : 0;
+                info.shadow = 0;
                 draw_infos.push_back(std::move(info));
             }
             //TextureManager::getInstance()->renderTexture(ae.Path, ae.Frame % ae.TotalEffectFrame, ae.X1, ae.Y1 / 2, { 255, 255, 255, 255 }, 192);
@@ -1623,6 +1611,12 @@ void BattleSceneHades::drawClassicView()
             renderPosition.x,
             renderPosition.y,
             TextureManager::RenderInfo{ d.color, d.alpha, scalex, zoomY, static_cast<double>(d.rot), d.white, color_v, {} });
+        if (d.unitId >= 0 && d.white == 0)
+            drawBattleActorLight(*d.tex, fog_, d.p, {1, 0, 0}, [&](Pointf position) -> Pointf
+            {
+                return {float(renderPosition.x) + position.x - d.p.x,
+                    float(renderPosition.y) - position.z + d.p.z, 0};
+            }, d.alpha);
     }
 
     for (const auto& unit : scene_units_.runtimeUnits())
@@ -1696,8 +1690,8 @@ void BattleSceneHades::drawClassicView()
     for (auto it = text_effects_.rbegin(); it != text_effects_.rend(); ++it)
     {
         const auto& text = *it;
-        const auto position = text.FollowUnitId >= 0
-            ? scene_units_.requireRuntimeUnit(text.FollowUnitId).motion.position : text.Pos;
+        const auto position = text.FollowUnitId >= 0 && scene_units_.requireRuntimeUnit(text.FollowUnitId).alive
+            ? scene_units_.presentationPosition(text.FollowUnitId) : text.Pos;
         if (text.FollowUnitId >= 0 ? !unitVisibleInFog(text.FollowUnitId) : !visibleInFog(position)) continue;
         const int rise = text.Type == 0 ? text.Frame : 0;
         textLabels.push_back({&text,
@@ -2206,19 +2200,19 @@ void BattleSceneHades::drawPaperView()
 
         PaperSprite sprite;
         sprite.tex = tex;
-        sprite.anchor = unit.motion.position;
+        sprite.anchor = scene_units_.presentationPosition(unit.id);
         sprite.sortAnchor = sprite.anchor;
         sprite.debugRoleTexture = true;
         sprite.unitId = unit.alive || unit.feignedDeathFrames > 0 ? unit.id : -1;
         sprite.debugHeadId = unit.headId;
         sprite.alpha = presentation.attention ? 255 - presentation.attention * 4 : 255;
         sprite.color = calculateHurtFlashColor(unit.id, sprite.color);
-        if (fogOfWarActive()) sprite.color = fog_.spriteLight(unit.motion.position, sprite.color,
+        if (fogOfWarActive()) sprite.color = fog_.spriteLight(sprite.anchor, sprite.color,
             scene_units_.combatVisible(unit.id));
         if (unit.feignedDeathFrames > 0)
         {
             sprite.alpha = 255;
-            sprite.white = feignedDeathWhiteOpacity(unit);
+            sprite.white = 255;
         }
         roleInfoAnchorZByUnitId[unit.id] = BattleSceneRenderMath::paperRoleInfoAnchorZ(tex->dy);
         if (result_ == -1 && presentation.shake)
@@ -2274,7 +2268,7 @@ void BattleSceneHades::drawPaperView()
 
     for (const auto& effect : attack_effects_)
     {
-        if (battleAttackUsesDirectionalSprite(effect) || effect.AccentEftId >= 0) continue;
+        if (battleAttackUsesDirectionalSprite(effect)) continue;
         const int frame = effect.TotalEffectFrame > 0 ? effect.Frame % effect.TotalEffectFrame : 0;
         auto tex = TextureManager::getInstance()->getTexture(effect.Path, frame);
         if (!tex)
@@ -2441,6 +2435,11 @@ void BattleSceneHades::drawPaperView()
             }
             engine->renderTextureMesh(texture, destination, meshSource,
                 std::vector<Color>(destination.size(), color), indices);
+            if (sprite.unitId >= 0 && sprite.white == 0 && pointsInCameraFront(paper_camera_, world))
+                drawBattleActorLight(*sprite.tex, fog_, sprite.anchor, paperRight, [&](Pointf position) -> Pointf
+                {
+                    return paper_camera_.getProj({position}).front();
+                }, sprite.alpha);
             if (sprite.white > 0)
             {
                 sprite.tex->createWhiteTexture();
@@ -2600,8 +2599,8 @@ void BattleSceneHades::drawPaperView()
     for (auto it = text_effects_.rbegin(); it != text_effects_.rend(); ++it)
     {
         const auto& text = *it;
-        Pointf textWorld = text.FollowUnitId >= 0
-            ? scene_units_.requireRuntimeUnit(text.FollowUnitId).motion.position : text.Pos;
+        Pointf textWorld = text.FollowUnitId >= 0 && scene_units_.requireRuntimeUnit(text.FollowUnitId).alive
+            ? scene_units_.presentationPosition(text.FollowUnitId) : text.Pos;
         if (text.FollowUnitId >= 0 ? !unitVisibleInFog(text.FollowUnitId) : !visibleInFog(textWorld)) continue;
         double screenYOffset = 0.0;
         if (text.Type == 0)
@@ -3282,7 +3281,16 @@ UiTask<void> BattleSceneHades::advanceBattleSimulation(UiFlow& ui)
     advanceBattleRoleEchoEffects(role_echo_effects_, true);
     air_tearing_.advance();
     ground_slams_.advance();
-    applyBattleAdvance(session_transition_source_->advanceAutomatic(1));
+    if (result_ < 0)
+    {
+        applyBattleAdvance(session_transition_source_->advanceAutomatic(1));
+    }
+    else
+    {
+        // 勝負已定後只播放收尾：屍體與特效繼續，假死倒數及正式戰鬥狀態停格。
+        scene_units_.advancePostBattleMotion();
+        status_vfx_.advanceTo(++area_effects_.frame);
+    }
     advanceScenePresentationFrame();
     co_return;
 }
@@ -3304,7 +3312,7 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
     {
         std::vector<BattleStatusVfxUnit> statusUnits;
         for (const auto& record : runtime->runtime().units.all()) statusUnits.push_back(snapshotBattleStatusVfx(record));
-        status_vfx_.synchronize(frame.frame, statusUnits, frame.logEvents);
+        status_vfx_.synchronize(frame.frame, statusUnits, frame.logEvents, frame.visualEvents);
     }
     BattleSceneRuntimeFrameEffects effects;
     updateFrameApplierContext();
@@ -3324,7 +3332,7 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
         if (event.type == KysChess::Battle::BattleVisualEventType::ProjectileHit)
         {
             air_tearing_.addImpact(event, scene_units_.requireRuntimeUnit(event.targetUnitId).motion.position);
-            ground_slams_.addImpact(event);
+            ground_slams_.addImpact(event, scene_units_.requireRuntimeUnit(event.targetUnitId).motion.position);
         }
     }
     if (active_paper_battle_view_)
@@ -3391,11 +3399,7 @@ void BattleSceneHades::renderExtraRoleInfo(
     double x,
     double statusBarY)
 {
-    if (unit.feignedDeathFrames > 0)
-    {
-        return;
-    }
-    if (!unit.alive)
+    if (!unit.alive && unit.feignedDeathFrames == 0)
     {
         return;
     }
@@ -3440,6 +3444,17 @@ void BattleSceneHades::renderExtraRoleInfo(
         // Draw outline
         renderOutline(barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, ROLE_STATUS_BAR_HEIGHT, outline_color, 128 * alpha);
     };
+
+    if (unit.feignedDeathFrames > 0)
+    {
+        const auto* runtime = activeRuntimeSession();
+        assert(runtime);
+        const auto& recovery = runtime->runtime().units.require(unit.id).damage.feignedDeath;
+        assert(recovery && recovery->config.delayFrames > 0);
+        renderBar(extraBarY, unit.feignedDeathFrames, recovery->config.delayFrames,
+            KysChess::ChessUiStyle::ink, KysChess::ChessUiStyle::panelFill);
+        return;
+    }
 
     Color background_color = { 0, 255, 0, 128 };    // 我方綠色
     Color shadow_color = { 64, 64, 64, 128 };       // 背景陰影

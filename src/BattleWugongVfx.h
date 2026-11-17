@@ -12,13 +12,13 @@ namespace KysChess { class ChessGameContent; }
 enum class BattleVfxFamily
 {
     Palm, Finger, Sword, Blade, Staff, Whip, Claw, Sound, Fire, Frost, Poison, Taiji, Dragon, Healing, Protection,
-    SwordSlash, SwordCross
+    SwordSlash, SwordArc, BloodBlade, DuguNineSwords
 };
 
 enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
 
 inline constexpr int BattleWugongFirstEft = 240;
-inline constexpr int BattleWugongLastEft = 307;
+inline constexpr int BattleWugongLastEft = 315;
 inline constexpr int BattleStatusFirstEft = 321;
 inline constexpr int BattleStatusLastEft = 328;
 
@@ -30,7 +30,9 @@ constexpr int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
 
 constexpr float battleWugongBodyLength(BattleVfxFamily family)
 {
-    if (family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordCross) return 138.0f;
+    if (family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordArc) return 138.0f;
+    if (family == BattleVfxFamily::BloodBlade) return 170.0f;
+    if (family == BattleVfxFamily::DuguNineSwords) return 184.0f;
     return family == BattleVfxFamily::Dragon ? 211.0f
         : family == BattleVfxFamily::Palm || family == BattleVfxFamily::Sound
         || family == BattleVfxFamily::Taiji || family == BattleVfxFamily::Protection ? 148.0f : 184.0f;
@@ -38,7 +40,8 @@ constexpr float battleWugongBodyLength(BattleVfxFamily family)
 
 constexpr bool battleWugongUsesSlash(BattleVfxFamily family)
 {
-    return family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordCross;
+    return family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordArc
+        || family == BattleVfxFamily::BloodBlade || family == BattleVfxFamily::DuguNineSwords;
 }
 
 struct BattleVfxProfile
@@ -73,6 +76,7 @@ struct BattleVfxSprite
     Pointf offset;
     float scale = 1.0f;
     float alpha = 1.0f;
+    int durationFrames{};
 };
 
 // 長度與橫截面分開控制；齊射時維持亮芯可讀，不以大片光霧遮住棋子。

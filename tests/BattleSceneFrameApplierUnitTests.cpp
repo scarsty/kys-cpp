@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <deque>
 #include <string>
 #include <unordered_map>
@@ -296,54 +297,52 @@ TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEff
     const auto& contact = fixture.attackEffects.back();
     REQUIRE(contact.WugongVfx.has_value());
     CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
-    CHECK(contact.FollowUnitId == 1);
+    CHECK(contact.FollowUnitId == -1);
     CHECK(contact.ImpactFrames == BattleImpactLightFrames);
 }
 
-TEST_CASE("BattleSceneFrameApplier_SemanticCuesPlayOnceWithoutStackingOrRestarting", "[battle][scene_frame_applier][effect_cue]")
+TEST_CASE("Semantic feedback merges repeats and keeps simultaneous healing independent", "[battle][scene_frame_applier][effect_cue]")
 {
-    ApplierFixture fixture;
-    fixture.effects.frameCount = 10;
-    BattlePresentationFrame frame;
+    BattleStatusVfx feedback;
+    BattleStatusVfxUnit unit;
+    unit.unitId = 1;
+    const std::array units{unit};
     BattleVisualEvent cue;
     cue.type = BattleVisualEventType::RoleEffect;
     cue.targetUnitId = 1;
     cue.effectId = KysChess::EFT_CUE_POSITIVE;
-    cue.roleEffectType = BattleRoleEffectType::StatusCue;
-    cue.durationFrames = 48;
-    frame.visualEvents = { cue, cue };
-    fixture.applier.apply(frame, fixture.effects);
-    REQUIRE(fixture.attackEffects.size() == 1);
-    CHECK(fixture.attackEffects.front().TotalFrame == 24);
-    for (int i = 0; i < 9; ++i)
-        advanceBattlePresentationEffects(fixture.attackEffects, true);
-    // 相同提示換素材也不能繞過合併規則。
-    frame.visualEvents.front().effectId = KysChess::EFT_CUE_CLEANSE;
-    fixture.applier.apply(frame, fixture.effects);
-    REQUIRE(fixture.attackEffects.size() == 1);
-    CHECK(fixture.attackEffects.front().Frame == 9);
-    for (int i = 9; i < 24; ++i)
-        advanceBattlePresentationEffects(fixture.attackEffects, true);
-    CHECK(fixture.attackEffects.empty());
+    const std::array repeated{cue, cue};
+    feedback.synchronize(0, units, {}, repeated);
+    REQUIRE(feedback.sprites(1).size() == 1);
+    feedback.synchronize(9, units, {}, repeated);
+    CHECK(feedback.sprites(1).front().frame == 9);
 
-    frame.visualEvents.resize(1);
-    fixture.applier.apply(frame, fixture.effects);
-    REQUIRE(fixture.attackEffects.size() == 1);
-    CHECK(fixture.attackEffects.front().Frame == 0);
+    cue.effectId = KysChess::EFT_HEAL;
+    const std::array healing{cue};
+    feedback.synchronize(10, units, {}, healing);
+    REQUIRE(feedback.sprites(1).size() == 2);
+    CHECK(feedback.sprites(1).front().frame == 10);
+    CHECK(feedback.sprites(1).back().eftId == KysChess::EFT_HEAL);
+    CHECK(feedback.sprites(1).back().alpha == 1);
+    feedback.synchronize(10, units, {}, healing);
+    CHECK(feedback.sprites(1).back().frame == 0);
+    feedback.synchronize(34, units, {}, {});
+    CHECK(feedback.sprites(1).empty());
 }
 
-TEST_CASE("Death clears attached accents, contacts, blocks, and hurt flashes before the corpse flies away", "[battle][scene_frame_applier]")
+TEST_CASE("Death keeps fixed contacts and removes attached cues and hurt flashes", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
     BattleAttackEffect cue;
     cue.FollowUnitId = 1;
-    cue.AccentEftId = 328;
+    cue.VisualEffectId = KysChess::EFT_CUE_POSITIVE;
     cue.TotalFrame = 24;
     fixture.attackEffects.push_back(cue);
     cue.FollowUnitId = 0;
     fixture.attackEffects.push_back(cue);
     BattleAttackEffect contact;
-    contact.FollowUnitId = 1;
+    contact.TargetUnitId = 1;
+    contact.Pos = {100, 0};
     contact.WugongVfx = battleWugongVfxProfile(KysChess::EFT_MERIDIAN_PROJECTILE);
     contact.WugongPhase = BattleVfxPhase::Impact;
     fixture.attackEffects.push_back(contact);
@@ -361,8 +360,11 @@ TEST_CASE("Death clears attached accents, contacts, blocks, and hurt flashes bef
     lateCue.roleEffectType = BattleRoleEffectType::StatusCue;
     frame.visualEvents.push_back(lateCue);
     fixture.applier.apply(frame, fixture.effects);
-    REQUIRE(fixture.attackEffects.size() == 1);
+    REQUIRE(fixture.attackEffects.size() == 2);
     CHECK(fixture.attackEffects[0].FollowUnitId == 0);
+    CHECK(fixture.attackEffects[1].FollowUnitId == -1);
+    CHECK(fixture.attackEffects[1].TargetUnitId == 1);
+    CHECK(fixture.attackEffects[1].Pos.x == 100);
     CHECK_FALSE(fixture.hurtFlashTimers.contains(1));
 }
 
@@ -407,10 +409,10 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         CHECK(impact.Path.empty());
         CHECK(impact.VisualEffectId == (skillId == 49 ? KysChess::EFT_MERIDIAN_IMPACT : KysChess::EFT_QI_IMPACT));
         CHECK(impact.TotalFrame == 8);
-        CHECK(impact.FollowUnitId == 1);
+        CHECK(impact.FollowUnitId == -1);
         CHECK(impact.VisualAttackId == -1);
         CHECK(impact.VisualTeam == 0);
-        CHECK(impact.Pos.x == 0);
+        CHECK(impact.Pos.x == 40);
         CHECK(impact.RenderDirection.x == 10);
         CHECK(impact.Tint.a == 255);
         CHECK(fixture.attackEffects.front().ImpactFrames == BattleImpactLightFrames);
@@ -421,7 +423,7 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         frame.logEvents.clear();
         fixture.applier.apply(frame, fixture.effects);
         CHECK(fixture.attackEffects.front().Pos.x == 150);
-        CHECK(impact.Pos.x == 0);
+        CHECK(impact.Pos.x == 40);
         advanceBattlePresentationEffects(fixture.attackEffects, false);
         CHECK(impact.Frame == 0);
         for (int i = 0; i < 8; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
@@ -474,7 +476,7 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     REQUIRE(contact.WugongVfx);
     CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
     CHECK(contact.Through == 1);
-    CHECK(contact.FollowUnitId == 1);
+    CHECK(contact.FollowUnitId == -1);
     CHECK(contact.Path.empty());
     CHECK(projectile.Frame == 0);
     CHECK(projectile.TotalFrame == 60);
@@ -516,7 +518,7 @@ TEST_CASE("Direct area damage uses contact art while ongoing damage stays quiet"
             REQUIRE(hit.WugongVfx);
             CHECK(hit.WugongVfx->family == BattleVfxFamily::Dragon);
             CHECK(hit.WugongPhase == BattleVfxPhase::Impact);
-            CHECK(hit.FollowUnitId == 1);
+            CHECK(hit.FollowUnitId == -1);
             CHECK(hit.ImpactFrames > 0);
         }
         else CHECK(fixture.attackEffects.empty());
@@ -552,7 +554,7 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
         fixture.applier.apply(frame, fixture.effects);
         REQUIRE(fixture.attackEffects.size() == 2);
         CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Impact);
-        CHECK(fixture.attackEffects.back().FollowUnitId == 1);
+        CHECK(fixture.attackEffects.back().FollowUnitId == -1);
     }
 }
 
@@ -609,7 +611,8 @@ TEST_CASE("A volley shares one contact flash without consuming its piercing proj
     CHECK(std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
         { return effect.VisualAttackId >= 100 && effect.Frame == 0; }) == 6);
     CHECK(std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
-        { return effect.FollowUnitId == 1 && effect.WugongPhase == BattleVfxPhase::Impact; }) == 1);
+        { return effect.TargetUnitId == 1 && effect.FollowUnitId == -1
+            && effect.WugongPhase == BattleVfxPhase::Impact; }) == 1);
 }
 
 TEST_CASE("Trial caster cues replace legacy columns and clouds without looping", "[battle][scene_frame_applier]")
@@ -694,12 +697,12 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
     REQUIRE(contact.WugongVfx);
     CHECK(contact.WugongVfx->family == BattleVfxFamily::Sword);
     CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
-    CHECK(contact.FollowUnitId == 1);
+    CHECK(contact.FollowUnitId == -1);
     CHECK(contact.Path.empty());
     CHECK(contact.Frame == 0);
 }
 
-TEST_CASE("BattleSceneFrameApplier_QuietGeneratedAccentsCoalesceAndPreserveBlockAndMiss", "[battle][scene_frame_applier][effect_cue]")
+TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "[battle][scene_frame_applier][effect_cue]")
 {
     for (const int id : {0, 216, 217, 218, 219, 220})
     {
@@ -708,21 +711,18 @@ TEST_CASE("BattleSceneFrameApplier_QuietGeneratedAccentsCoalesceAndPreserveBlock
         cue.type = BattleVisualEventType::RoleEffect;
         cue.targetUnitId = 1;
         cue.effectId = id;
-        cue.durationFrames = 48;
         BattlePresentationFrame frame;
         frame.visualEvents = {cue, cue};
         fixture.applier.apply(frame, fixture.effects);
-        REQUIRE(fixture.attackEffects.size() == 1);
-        const auto& accent = fixture.attackEffects.front();
-        CHECK(accent.AccentEftId >= 325);
-        CHECK(accent.AccentEftId <= 328);
-        CHECK(accent.Path.empty());
-        CHECK(accent.TotalFrame == 24);
-        CHECK(accent.Tint.a <= 100);
-        advanceBattlePresentationEffects(fixture.attackEffects, false);
-        CHECK(accent.Frame == 0);
-        for (int i = 0; i < 24; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
         CHECK(fixture.attackEffects.empty());
+        BattleStatusVfx feedback;
+        BattleStatusVfxUnit unit;
+        unit.unitId = 1;
+        const std::array units{unit};
+        feedback.synchronize(0, units, {}, frame.visualEvents);
+        REQUIRE(feedback.sprites(1).size() == 1);
+        CHECK(feedback.sprites(1).front().eftId == id);
+        CHECK(feedback.sprites(1).front().alpha == 1);
     }
     for (const int id : {211, 212})
     {
@@ -735,12 +735,11 @@ TEST_CASE("BattleSceneFrameApplier_QuietGeneratedAccentsCoalesceAndPreserveBlock
         frame.visualEvents = {cue};
         fixture.applier.apply(frame, fixture.effects);
         REQUIRE(fixture.attackEffects.size() == 1);
-        CHECK(fixture.attackEffects.front().AccentEftId == -1);
         CHECK(fixture.attackEffects.front().Path == std::format("eft/eft{:03}", id));
     }
 }
 
-TEST_CASE("BattleSceneFrameApplier_AppliesSemanticCuePathTintAndAreaSnapshot", "[battle][scene_frame_applier][effect_cue][area]")
+TEST_CASE("BattleSceneFrameApplier_DelegatesSemanticCueAndAppliesAreaSnapshot", "[battle][scene_frame_applier][effect_cue][area]")
 {
     ApplierFixture fixture;
     BattlePresentationFrame frame;
@@ -766,13 +765,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesSemanticCuePathTintAndAreaSnapshot", "
 
     fixture.applier.apply(frame, fixture.effects);
 
-    REQUIRE(fixture.attackEffects.size() == 1);
-    const auto& effect = fixture.attackEffects.front();
-    CHECK(effect.FollowUnitId == 1);
-    CHECK(effect.Path.empty());
-    CHECK(effect.AccentEftId == 328);
-    CHECK(effect.VisualEffectId == KysChess::EFT_CUE_POSITIVE);
-    CHECK(effect.Tint.a == 100);
+    CHECK(fixture.attackEffects.empty());
     CHECK(fixture.areaEffects.frame == 10);
     REQUIRE(fixture.areaEffects.areas.size() == 1);
     CHECK(fixture.areaEffects.areas.front().areaId == 7);

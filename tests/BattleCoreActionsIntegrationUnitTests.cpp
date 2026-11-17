@@ -920,9 +920,9 @@ TEST_CASE("BattleFrameRunner_RuntimeCastPopulatesProjectileSpreadTargetsFromAliv
         {
             return event.type == BattleVisualEventType::ProjectileSpawned;
         });
-    REQUIRE(spawned.size() == 2);
+    REQUIRE(spawned.size() == 1);
     CHECK(spawned[0].targetUnitId == 1);
-    CHECK(spawned[1].targetUnitId == 2);
+    CHECK(state.attacks.attacks.front().state.additionalHitStrengthPcts == std::vector<int>{100});
 }
 
 

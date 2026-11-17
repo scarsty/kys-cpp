@@ -253,6 +253,8 @@ struct BattleVisualEvent
     bool otherProjectileDestroyed{};
     bool meleeContact{};
     bool ultimateCast{};
+    bool fixedWorldPosition{};
+    float meleeSplashRadius{};
 };
 
 enum class BattleAreaVisualStyle : std::uint8_t

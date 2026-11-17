@@ -70,6 +70,9 @@ struct BattleAttackPayload
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
     int roleAttackEchoActType = -1;
     int strengthPct = 100;
+    // 同一彈體接觸時依次結算；不再建立散射飛行物。
+    std::vector<int> additionalHitStrengthPcts;
+    int sharedMeleeSplashCount{};
     bool suppressNearbyTrackingProjectileProc = false;
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     std::optional<BattleAttackPotencySnapshot> potencySnapshot;
@@ -236,6 +239,8 @@ struct BattleAttackEvent
     bool track = false;
     bool through = false;
     int strengthPct = 100;
+    std::vector<int> additionalHitStrengthPcts;
+    int sharedMeleeSplashCount{};
     bool suppressNearbyTrackingProjectileProc = false;
     int projectileCancelDamage = 0;
     int otherProjectileCancelDamage = 0;

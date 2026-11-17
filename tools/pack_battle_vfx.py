@@ -4,6 +4,7 @@ import argparse
 from io import BytesIO
 import json
 from pathlib import Path
+import shutil
 import zipfile
 
 from PIL import Image, ImageChops
@@ -11,8 +12,9 @@ from PIL import Image, ImageChops
 
 FAMILIES = ('palm', 'finger', 'sword', 'blade', 'staff', 'whip', 'claw',
             'sound', 'fire', 'frost', 'poison', 'taiji', 'dragon', 'healing', 'protection',
-            'sword-slash', 'sword-cross')
+            'sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords')
 PHASES = ('cast', 'flight', 'impact', 'cancel')
+SLASH_FAMILIES = ('sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords')
 QUALITY = 80
 
 
@@ -61,7 +63,7 @@ def sequence(keys, duration, loop=False):
 
 
 def martial(source, destination, name, family):
-    source_name = 'palm-hollow.png' if name == 'palm' else f'{name}.png'
+    source_name = 'palm-hollow.png' if name == 'palm' else 'dugu-nine-swords-jian.png' if name == 'dugu-nine-swords' else f'{name}.png'
     atlas = Image.open(source / source_name).convert('RGBA')
     assert atlas.getchannel('A').getextrema()[0] == 0, name
     entries = []
@@ -71,15 +73,15 @@ def martial(source, destination, name, family):
             size = (168, 136)
         if name == 'dragon' and phase == 1:
             size = (240, 144)
-        if name in ('sword-slash', 'sword-cross') and phase == 1:
-            size = (184, 168)
+        if name in SLASH_FAMILIES and phase == 1:
+            size = (208, 144) if name in ('blood-blade', 'dugu-nine-swords') else (184, 168)
         if phase == 2:
             size = (152, 152)
-        anchor = (round(size[0] * .88), size[1] // 2) if phase == 1 else (size[0] // 2, size[1] // 2)
+        anchor = (round(size[0] * (.55 if name in SLASH_FAMILIES else .88)), size[1] // 2) if phase == 1 else (size[0] // 2, size[1] // 2)
         keys = [cell(atlas, column, phase).resize(size, Image.Resampling.LANCZOS) for column in range(4)]
         duration = (10, 16, 16, 10)[phase]
         frames = sequence(keys, duration, phase == 1)
-        if phase != 1:
+        if phase in (2, 3):
             # 結尾透明，避免最後一張原稿仍殘留亮芯時突然切斷。
             for i, frame in enumerate(frames):
                 fade = min(1, (duration - 1 - i) / 3)
@@ -96,10 +98,21 @@ def main():
     args = parser.parse_args()
     args.destination.mkdir(parents=True, exist_ok=True)
     entries = []
+    # 火場保留改版前的20幀正式素材，不再由共用場地圖集覆寫。
+    original_fire = args.source / 'area-fire-original.zip'
+    if original_fire.exists():
+        target = args.destination / 'eft213.zip'
+        shutil.copyfile(original_fire, target)
+        with zipfile.ZipFile(target) as archive:
+            frames = sum(name.endswith('.webp') for name in archive.namelist())
+        entries.append(dict(id=213, frames=frames, bytes=target.stat().st_size,
+                            source=original_fire.name))
+    else:
+        assert args.allow_partial, original_fire
     field_path = args.source / 'fields.png'
     if field_path.exists():
         atlas = Image.open(field_path).convert('RGBA')
-        for row in range(3):
+        for row in (1, 2):
             keys = [cell(atlas, col, row, 4, 3).resize((192, 192), Image.Resampling.LANCZOS) for col in range(4)]
             entries.append(pack(args.destination, 213 + row, sequence(keys, 16, True), (96, 96), f'fields.png/{row}'))
     else:

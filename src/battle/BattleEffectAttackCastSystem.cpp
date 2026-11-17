@@ -408,6 +408,8 @@ void applyAttackPayload(
     attack.request.initial.strengthPct = scaledStrength(
         attack.request.initial.strengthPct,
         action.strengthPct);
+    for (auto& strength : attack.request.initial.additionalHitStrengthPcts)
+        strength = scaledStrength(strength, action.strengthPct);
     if (action.through)
     {
         attack.request.initial.through = *action.through;
@@ -546,6 +548,32 @@ void applyCommandGroup(
             BattleProjectilePayloadClass::combat(),
             BattleAttackReflectionLineageKind::Ordinary)}}
         : attacks[prototypeIndex(attacks)];
+    if (!action.independentProjectile
+        && action.pattern.kind == AttackPatternKind::Fan)
+    {
+        const bool melee = prototype.request.initial.delivery == BattleAttackDelivery::contact();
+        if (action.addToBaseAttack)
+        {
+            auto& main = attacks[prototypeIndex(attacks)].request.initial;
+            if (melee) main.sharedMeleeSplashCount += action.pattern.projectileCount;
+            else main.additionalHitStrengthPcts.insert(main.additionalHitStrengthPcts.end(),
+                action.pattern.projectileCount, scaledStrength(main.strengthPct, action.strengthPct));
+        }
+        else
+        {
+            auto merged = prototype;
+            merged.request.initial.additionalHitStrengthPcts.clear();
+            applyPatternGeometry(merged, firstCommand, typed, 0, 1, input);
+            applyAttackPayload(merged, firstCommand, typed, 0,
+                prototype.request.provenance.rootAttack, BattleAttackOriginKind::CastDerived,
+                prototype.request.provenance.parentAttackId);
+            if (melee) merged.request.initial.sharedMeleeSplashCount += action.pattern.projectileCount - 1;
+            else merged.request.initial.additionalHitStrengthPcts.assign(action.pattern.projectileCount - 1,
+                merged.request.initial.strengthPct);
+            attacks = {std::move(merged)};
+        }
+        return;
+    }
     const int excludedTargetUnitId = action.pattern.kind
             == AttackPatternKind::EchoNearestOthers
         ? (prototype.request.initial.preferredTargetUnitId >= 0
@@ -592,6 +620,12 @@ void applyCommandGroup(
     for (int projectileIndex = 0; projectileIndex < projectileCount; ++projectileIndex)
     {
         auto attack = prototype;
+        // 明確配置的側翼仍獨立飛行，但不複製主彈上的通用連擊／近戰濺射。
+        if (action.pattern.kind == AttackPatternKind::Flanks)
+        {
+            attack.request.initial.additionalHitStrengthPcts.clear();
+            attack.request.initial.sharedMeleeSplashCount = 0;
+        }
         const bool preservesPrototypeReservation = !action.addToBaseAttack
             && projectileIndex == 0;
         if (!preservesPrototypeReservation)
@@ -752,6 +786,18 @@ BattleEffectAttackApplyResult applyReplacementPatternToRequests(
     assert(pattern.projectileCount > 0);
     assert(pattern.intervalFrames >= 0);
     assert(!requests.empty());
+
+    if (pattern.kind == AttackPatternKind::Fan)
+    {
+        auto main = std::ranges::find_if(requests, [](const auto& request) { return request.provenance.mainProjectile; });
+        auto merged = main == requests.end() ? requests.front() : *main;
+        merged.initial.additionalHitStrengthPcts.clear();
+        if (merged.initial.delivery == BattleAttackDelivery::contact())
+            merged.initial.sharedMeleeSplashCount += pattern.projectileCount - 1;
+        else merged.initial.additionalHitStrengthPcts.assign(pattern.projectileCount - 1, merged.initial.strengthPct);
+        requests = {std::move(merged)};
+        return {};
+    }
 
     std::vector<WorkingAttack> attacks;
     attacks.reserve(requests.size());

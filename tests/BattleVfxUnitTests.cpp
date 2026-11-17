@@ -1,5 +1,6 @@
 #include "BattleWugongVfx.h"
 #include "BattleStatusVfx.h"
+#include "ChessEftIds.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>
@@ -29,18 +30,18 @@ TEST_CASE("Status cues freeze with simulation frames and expire after real remov
     BattleStatusVfxUnit unit;
     unit.unitId = 0;
     auto units = std::array{unit};
-    vfx.synchronize(0, units, {});
+    vfx.synchronize(0, units, {}, {});
     CHECK(vfx.sprites(0).empty());
     units[0].marks[static_cast<size_t>(BattleStatusKind::Poison)] = 3;
-    vfx.synchronize(1, units, {});
+    vfx.synchronize(1, units, {}, {});
     const auto applied = vfx.sprites(0);
     REQUIRE_FALSE(applied.empty());
-    vfx.synchronize(1, units, {});
+    vfx.synchronize(1, units, {}, {});
     CHECK(vfx.sprites(0).size() == applied.size());
     units[0].marks.fill(0);
-    vfx.synchronize(30, units, {});
+    vfx.synchronize(30, units, {}, {});
     CHECK_FALSE(vfx.sprites(0).empty());
-    vfx.synchronize(54, units, {});
+    vfx.synchronize(54, units, {}, {});
     CHECK(vfx.sprites(0).empty());
 }
 
@@ -50,44 +51,46 @@ TEST_CASE("Poison tick and healing cues use settled event metadata without inven
     BattleStatusVfxUnit unit;
     unit.unitId = 0;
     const auto units = std::array{unit};
-    vfx.synchronize(0, units, {});
+    vfx.synchronize(0, units, {}, {});
     BattleLogEvent damage;
     damage.type = BattleLogEventType::Damage;
     damage.targetUnitId = 0;
     damage.amount = 12;
     auto logs = std::array{damage};
-    vfx.synchronize(1, units, logs);
+    vfx.synchronize(1, units, logs, {});
     CHECK(vfx.sprites(0).empty());
     logs[0].damageKind = BattleDamageKind::Poison;
-    vfx.synchronize(2, units, logs);
+    vfx.synchronize(2, units, logs, {});
     const auto poison = vfx.sprites(0);
     REQUIRE_FALSE(poison.empty());
     logs[0].type = BattleLogEventType::Heal;
     logs[0].statusId = BattleStatusSemanticId::None;
-    vfx.synchronize(3, units, logs);
-    CHECK(vfx.sprites(0).back().eftId == 325);
+    vfx.synchronize(3, units, logs, {});
+    REQUIRE(vfx.sprites(0).size() == 2);
+    CHECK(vfx.sprites(0).back().eftId == EFT_HEAL);
+    CHECK(vfx.sprites(0).back().alpha == 1);
     auto dead = units;
     dead[0].alive = false;
-    vfx.synchronize(4, dead, logs);
+    vfx.synchronize(4, dead, logs, {});
     CHECK(vfx.sprites(0).empty());
 }
 
-TEST_CASE("Dense statuses keep a bounded quiet footprint and coalesce simultaneous application", "[battle][vfx]")
+TEST_CASE("Dense statuses coalesce by channel and keep treatment independent", "[battle][vfx]")
 {
     BattleStatusVfx vfx;
     std::array<BattleStatusVfxUnit, 1> units;
     units[0].unitId = 0;
-    vfx.synchronize(0, units, {});
+    vfx.synchronize(0, units, {}, {});
     units[0].marks.fill(5);
     units[0].shield = 200;
-    vfx.synchronize(1, units, {});
+    vfx.synchronize(1, units, {}, {});
     const auto sprites = vfx.sprites(0);
-    REQUIRE(sprites.size() == 1);
+    REQUIRE(sprites.size() == 2);
     for (const auto& sprite : sprites)
     {
-        CHECK(sprite.scale <= .66f);
-        CHECK(sprite.alpha <= .62f);
+        CHECK(sprite.scale <= 1.2f);
+        CHECK(sprite.alpha == 1);
     }
-    vfx.synchronize(30, units, {});
+    vfx.synchronize(30, units, {}, {});
     CHECK(vfx.sprites(0).empty());
 }

@@ -149,30 +149,14 @@ TEST_CASE("BattleEffectAttackCastSystem expands Wuhu Shanxing into one shared-hi
     const auto applied = BattleEffectAttackCastSystem().applyAttackCommands(
         input, cast, commands, state);
 
-    REQUIRE(cast.attackSpawnRequests.size() == 5);
-    REQUIRE(applied.effectivePattern);
-    CHECK(applied.effectivePattern->kind == AttackPatternKind::Fan);
-    CHECK(applied.effectivePattern->projectileCount == 5);
-    CHECK(cast.attackPattern.kind == AttackPatternKind::Fan);
-    CHECK(cast.attackPattern.projectileCount == 5);
-    CHECK(state.nextSharedHitGroupId == 42);
-    CHECK(applied.hitLimits.size() == 5);
-    CHECK(applied.lifecycle.size() == 5);
-    CHECK(applied.deferred.empty());
-    for (const auto& request : cast.attackSpawnRequests)
-    {
-        CHECK(request.initial.strengthPct == 60);
-        CHECK(request.initial.through);
-        CHECK(request.provenance.mainProjectile);
-        CHECK(request.provenance.sharedHitGroupId == 41);
-    }
-    for (const auto& directive : applied.lifecycle)
-    {
-        CHECK(directive.propagation == CastPropagationPolicy::SourceHitRulesOnly);
-    }
-    checkVelocity(cast.attackSpawnRequests[0].initial.velocity, 8.660254, -5.0);
-    checkVelocity(cast.attackSpawnRequests[2].initial.velocity, 10.0, 0.0);
-    checkVelocity(cast.attackSpawnRequests[4].initial.velocity, 8.660254, 5.0);
+    REQUIRE(cast.attackSpawnRequests.size() == 1);
+    const auto& main = cast.attackSpawnRequests.front();
+    CHECK(main.initial.strengthPct == 60);
+    CHECK(main.initial.through);
+    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{60, 60, 60, 60});
+    CHECK(main.provenance.sharedHitGroupId == 0);
+    CHECK(state.nextSharedHitGroupId == 41);
+    checkVelocity(main.initial.velocity, 10.0, 0.0);
 }
 
 TEST_CASE("BattleEffectAttackCastSystem appends Sanfen yu Liumai ceyi zhu dan",

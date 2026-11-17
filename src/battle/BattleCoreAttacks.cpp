@@ -1061,14 +1061,70 @@ BattleHitSettlementResult settleTypedHit(
     return settlement;
 }
 
-void resolveTypedHitEvent(
+// 追加近戰傷害共用一份已結算的單體預算；整數餘數依單位 ID 分配。
+// 防禦與暴擊只計入預算一次，不因範圍內人數而放大總傷害。
+void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent& event,
+    BattleHitResolutionResult& result)
+{
+    const auto& source = state.units.requireCore(event.sourceUnitId);
+    const auto center = state.units.requireCore(event.unitId).motion.position;
+    std::vector<int> targets;
+    for (const auto& record : state.units.live())
+    {
+        const auto& unit = record.core;
+        if (unit.team != source.team && unit.invincible <= 0
+            && battleDistanceSquared2d(unit.motion.position, center) <= 200 * 200)
+            targets.push_back(unit.id);
+    }
+    if (targets.empty()) return;
+    std::ranges::sort(targets);
+    for (int target : targets) state.castLifecycle.recordHit(event.provenance, target);
+    const auto share = [&](int damage, size_t index) {
+        const int budget = damage * event.sharedMeleeSplashCount;
+        return budget / static_cast<int>(targets.size())
+            + (index < static_cast<size_t>(budget % targets.size()) ? 1 : 0);
+    };
+    const auto originalCommands = result.commands;
+    for (const auto& command : originalCommands)
+    {
+        for (size_t i = 0; i < targets.size(); ++i)
+        {
+            if (const auto* hp = std::get_if<BattleHpDamageCommand>(&command))
+            {
+                auto splash = *hp;
+                splash.damage = share(hp->damage, i);
+                if (splash.damage <= 0) continue;
+                splash.targetUnitId = targets[i];
+                splash.executeThresholdPct = 0;
+                splash.frozenFrames = 0;
+                splash.provenance.mainProjectile = false;
+                splash.segments = battleLogText("近戰分攤濺射", BattleLogTextTone::SkillName);
+                result.commands.push_back(std::move(splash));
+            }
+            else if (const auto* mp = std::get_if<BattleMpDamageCommand>(&command))
+            {
+                auto splash = *mp;
+                splash.damage.mpDamage = share(mp->damage.mpDamage, i);
+                splash.damage.mpOnHit = share(mp->damage.mpOnHit, i);
+                if (splash.damage.mpDamage <= 0) continue;
+                splash.targetUnitId = targets[i];
+                splash.damage.hitstunFrames = 0;
+                splash.provenance.mainProjectile = false;
+                result.commands.push_back(std::move(splash));
+            }
+        }
+    }
+}
+
+bool resolveTypedHitEvent(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
-    const BattleAttackEvent& event)
+    const BattleAttackEvent& event,
+    bool physicalContact = true)
 {
     if (event.type != BattleAttackEventType::Hit)
     {
-        return;
+        return false;
     }
     assert(event.provenance.valid());
     const auto hitEvent = makeHitEffectEvent(
@@ -1081,13 +1137,13 @@ void resolveTypedHitEvent(
         StatusBehaviorDispatchFilter::OutgoingCastSuppressorsOnly);
     if (consumeTypedAttackSuppression(state, frame, event, suppressors.commands))
     {
-        settleTypedHit(
+        if (physicalContact) settleTypedHit(
             state,
             frame,
             event,
             false,
             BattleHitContinuation::Normal);
-        return;
+        return false;
     }
     auto incomingMiss = BattleEffectEventBridge().dispatchActiveStatusBehaviors(
         state,
@@ -1095,25 +1151,25 @@ void resolveTypedHitEvent(
         StatusBehaviorDispatchFilter::IncomingAttackMissOnly);
     if (consumeTypedAttackSuppression(state, frame, event, incomingMiss.commands))
     {
-        settleTypedHit(
+        if (physicalContact) settleTypedHit(
             state,
             frame,
             event,
             false,
             BattleHitContinuation::Normal);
-        return;
+        return false;
     }
     if (event.scriptedDamage <= 0
         && effectAdjustedAttribute(state, event.sourceUnitId, BattleAttribute::GuaranteedHit, 0, event.unitId) <= 0
         && tryResolveDodgeHit(state, event, frame.logEvents, frame.visualEvents))
     {
-        settleTypedHit(
+        if (physicalContact) settleTypedHit(
             state,
             frame,
             event,
             false,
             BattleHitContinuation::Normal);
-        return;
+        return false;
     }
     const bool forceCritical = event.scriptedDamage <= 0
         && consumeNextAttackCritical(state, frame, event.sourceUnitId);
@@ -1166,22 +1222,18 @@ void resolveTypedHitEvent(
     const auto continuation = result.reflection
         ? BattleHitContinuation::Reflected
         : BattleHitContinuation::Normal;
-    auto settlement = settleTypedHit(
-        state,
-        frame,
-        event,
-        true,
-        continuation);
-    if (result.reflection)
+    if (physicalContact)
     {
-        assert(settlement.reflectedProjectile);
-        queueReflectedReturnProjectile(
-            state,
-            frame,
-            event,
-            *result.reflection,
-            std::move(*settlement.reflectedProjectile));
+        auto settlement = settleTypedHit(state, frame, event, true, continuation);
+        if (result.reflection)
+        {
+            assert(settlement.reflectedProjectile);
+            queueReflectedReturnProjectile(state, frame, event, *result.reflection,
+                std::move(*settlement.reflectedProjectile));
+        }
     }
+    if (!result.reflection && event.sharedMeleeSplashCount > 0)
+        appendSharedMeleeSplash(state, event, result);
     for (const auto& activated : result.activatedRuntimeRules)
     {
         state.effectRules.recordRuntimeRuleActivation(
@@ -1211,6 +1263,7 @@ void resolveTypedHitEvent(
         frame.visualEvents.end(),
         result.visualEvents.begin(),
         result.visualEvents.end());
+    return !result.reflection;
 }
 
 }  // namespace
@@ -1261,7 +1314,20 @@ void advanceAttacksAndResolveHits(
     for (std::size_t i = 0; i < attackEvents.size(); ++i)
     {
         const auto event = attackEvents[i];
-        resolveTypedHitEvent(state, frame, event);
+        if (!resolveTypedHitEvent(state, frame, event)) continue;
+        // 只有第一擊完成實體彈道接觸；後續命中沿用同一來源與傷害流程。
+        for (int strengthPct : event.additionalHitStrengthPcts)
+        {
+            auto repeat = event;
+            repeat.additionalHitStrengthPcts.clear();
+            repeat.sharedMeleeSplashCount = 0;
+            repeat.strengthPct = strengthPct;
+            repeat.provenance.mainProjectile = false;
+            repeat.provenance.propagation = CoreDetail::derivedAttackPropagation(event.provenance);
+            repeat.delivery = BattleAttackDelivery::contact();
+            repeat.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
+            resolveTypedHitEvent(state, frame, repeat, false);
+        }
     }
     state.attacks.appendProjectileCancelEvents(state.units, attackEvents);
     applyProjectileCancelDamageResults(state, attackEvents);

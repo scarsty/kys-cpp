@@ -3,7 +3,7 @@
 #include "BattleStatusVfx.h"
 #include "UiFlow.h"
 
-namespace KysChess { class ChessGameContent; }
+namespace KysChess { class ChessGameContent; struct ChessMagicDefinition; }
 class Button;
 
 class BattleEffectsPreview final : public UiScreen<int>
@@ -13,13 +13,13 @@ public:
     [[nodiscard]] UiTask<void> playback(UiFlow& ui);
 
 private:
-    enum class Mode { Melee, MeleeUltimate, Single, Volley, Crowd };
+    enum class Mode { Melee, MeleeUltimate, Single, MultiHit, Crowd };
     void drawBackground() override;
     void reset();
     void advance();
     void step();
     int pageCount() const;
-    void drawProjectile(int effectId, int x, int y);
+    void drawProjectile(const KysChess::ChessMagicDefinition& magic, int x, int y);
     void drawCrowd();
     void setMode(Mode mode);
     std::vector<int> skills_;

@@ -1428,7 +1428,7 @@ TEST_CASE("BattleRuntimeScenario_PiercingFanSpawnsAndDebuffsDefence", "[battle][
             return attack.state.skillId == 59;
         }));
         maximumFiveTigerAttacks = std::max(maximumFiveTigerAttacks, count);
-        return count >= 5;
+        return count >= 1;
     });
     CAPTURE(
         state.movement.frame,
@@ -1452,27 +1452,15 @@ TEST_CASE("BattleRuntimeScenario_PiercingFanSpawnsAndDebuffsDefence", "[battle][
             fan.push_back(&attack);
         }
     }
-    REQUIRE(fan.size() == 5);
+    REQUIRE(fan.size() == 1);
     CHECK(std::ranges::all_of(fan, [](const auto* attack)
     {
         return attack->state.through
             && attack->provenance.mainProjectile
             && attack->state.strengthPct == 60;
     }));
-    REQUIRE(fan.front()->provenance.sharedHitGroupId > 0);
-    CHECK(std::ranges::all_of(fan, [&](const auto* attack)
-    {
-        return attack->provenance.sharedHitGroupId
-            == fan.front()->provenance.sharedHitGroupId;
-    }));
-    std::vector<float> verticalVelocities;
-    for (const auto* attack : fan)
-    {
-        verticalVelocities.push_back(attack->state.velocity.y);
-    }
-    std::ranges::sort(verticalVelocities);
-    CHECK(std::ranges::adjacent_find(verticalVelocities)
-          == verticalVelocities.end());
+    CHECK(fan.front()->state.additionalHitStrengthPcts == std::vector<int>{60, 60, 60, 60});
+    CHECK(fan.front()->provenance.sharedHitGroupId == 0);
 
     const auto debuffed = runUntil(state, 100, [](const auto& runtime, const auto&)
     {

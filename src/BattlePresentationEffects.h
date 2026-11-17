@@ -59,7 +59,6 @@ struct BattleAttackEffect
     int TargetUnitId = -1;
     std::optional<BattleVfxProfile> WugongVfx;
     BattleVfxPhase WugongPhase = BattleVfxPhase::Flight;
-    int AccentEftId = -1;
     bool HasLaunchPose{ };
     Pointf LaunchMuzzle;
     std::deque<BattleProjectileTrailSample> Trail;
@@ -113,6 +112,8 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 
 inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf head)
 {
+    // 劍弧與短刀刃是完整斬擊輪廓，不能用長光束的裁線把起步切成碎片。
+    if (effect.WugongVfx && battleWugongUsesSlash(effect.WugongVfx->family)) return 1;
     const bool ray = effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE;
     if (!effect.HasLaunchPose || !ray) return 1.0f;

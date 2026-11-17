@@ -73,13 +73,12 @@ struct PiercingFan final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "改為{}道貫穿攻擊，每道{}%傷害，展開{}度；每名敵人最多命中一次；可觸發此來源的命中效果",
+                "改為單道貫穿攻擊，接觸時結算{}次命中，每次{}%傷害；近戰追加部分改為半徑200的分攤濺射；可觸發此來源的命中效果",
                 彈道數,
-                傷害百分比,
-                展開角度);
+                傷害百分比);
         }
         return std::format(
-            "改為{}道貫穿攻擊，各{}%傷害，展開{}度；每敵至多命中1次", 彈道數, 傷害百分比, 展開角度);
+            "單道貫穿，接觸{}次，各{}%傷害；近戰追加改為200範圍分攤", 彈道數, 傷害百分比);
     }
 };
 
@@ -1137,8 +1136,8 @@ struct AdditionalUltimateProjectiles final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("絕招：追加{}道彈道", 彈道數);
-        return std::format("絕招追加{}道彈道", 彈道數);
+            return std::format("絕招：遠程接觸追加{}擊；近戰追加{}份分攤濺射", 彈道數, 彈道數);
+        return std::format("遠程絕招共用單一彈體，接觸追加{}次命中；近戰絕招追加{}份單體傷害，於半徑200內分攤", 彈道數, 彈道數);
     }
 };
 

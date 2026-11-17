@@ -137,7 +137,6 @@ private:
     Pointf clampPaperCameraCenter(Pointf center) const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
     Color calculateHurtFlashColor(int unitId, const Color& baseColor) const;
-    uint8_t feignedDeathWhiteOpacity(const KysChess::Battle::BattleRuntimeUnit& unit) const;
     void drawClassicView();
     void drawPaperView();
     void resetFogOfWar();

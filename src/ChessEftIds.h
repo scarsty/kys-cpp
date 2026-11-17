@@ -32,6 +32,7 @@ enum Id : int
     EFT_MERIDIAN_PROJECTILE = 226,
     EFT_MERIDIAN_IMPACT = 227,
     EFT_MERIDIAN_CAST = 228,
+    EFT_BLADE_PROJECTILE = 253,
 };
 
 inline constexpr bool isSignatureBattleEffect(int effectId)

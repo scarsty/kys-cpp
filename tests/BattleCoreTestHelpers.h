@@ -968,9 +968,6 @@ inline BattleCastConfig frameCastConfig()
     config.strengthenedMeleeTotalFrame = 30;
     config.strengthenedMeleeSelectDistanceDivisor = 2.0;
     config.strengthenedMeleeStrengthPct = 200;
-    config.meleeSplashTotalFrame = 60;
-    config.meleeSplashInitialFrame = 5;
-    config.meleeSplashStrengthPct = 50;
     config.trackingProjectileTotalFrame = 120;
     config.dashHitTotalFrame = 30;
     config.strengthenedMeleeOperationCountThreshold = 2;
@@ -986,7 +983,6 @@ inline BattleCastInput frameCastInput(int sourceUnitId, int targetUnitId)
     input.geometry.projectileSpawnOffset = SceneTileWidth * 2.0;
     input.geometry.projectileBaseTravel = SceneTileWidth * 5.0;
     input.geometry.projectileTravelPerSelectDistance = SceneTileWidth;
-    input.geometry.meleeSplashProjectileSpeed = 3.0;
     input.geometry.dashHitPositionSpacing = 2.0;
     input.geometry.dashVelocityMagnitude = SceneTileWidth * 2.0 / 5.0;
     input.geometry.dashHitFrameStep = 3;

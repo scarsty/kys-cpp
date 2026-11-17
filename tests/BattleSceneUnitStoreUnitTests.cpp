@@ -12,6 +12,41 @@
 using BattleSceneTest::StoreFixture;
 using BattleSceneTest::makeSetupUnit;
 
+TEST_CASE("Battle ending moves corpses without advancing feigned death or canonical state", "[battle][scene_unit_store]")
+{
+    using namespace KysChess::Battle;
+    BattleRuntimeState runtime;
+    runtime.result.ended = true;
+    runtime.movementPhysics.terrain = {100, 64, 12, std::vector<std::uint8_t>(64 * 64, 1)};
+    for (int id = 0; id < 3; ++id)
+    {
+        BattleRuntimeUnitRecord record;
+        record.core.id = id;
+        record.core.alive = id == 2;
+        record.core.feignedDeathFrames = id == 1 ? 17 : 0;
+        record.core.motion.position = {3200.0f + id * 100, 3200, 36};
+        record.core.motion.velocity = {10, 0, 6};
+        runtime.units.append(std::move(record));
+    }
+    BattleRuntimeSession session(std::move(runtime));
+    BattleSceneUnitStore store;
+    store.initialize(session);
+    const auto corpse = session.requireRuntimeUnit(0).motion.position;
+    const auto feigned = session.requireRuntimeUnit(1).motion.position;
+    const auto survivor = session.requireRuntimeUnit(2).motion.position;
+    for (int i = 0; i < 4; ++i) store.advancePostBattleMotion();
+    CHECK(store.presentationPosition(0).x > corpse.x);
+    CHECK(session.requireRuntimeUnit(0).motion.position.x == corpse.x);
+    CHECK(session.requireRuntimeUnit(0).motion.position.z == corpse.z);
+    CHECK(store.presentationPosition(1).x == feigned.x);
+    CHECK(store.presentationPosition(1).z == feigned.z);
+    CHECK(session.requireRuntimeUnit(1).feignedDeathFrames == 17);
+    CHECK(store.presentationPosition(2).x == survivor.x);
+    CHECK_FALSE(store.requirePresentation(1).postBattleMotion);
+    CHECK_FALSE(store.requirePresentation(2).postBattleMotion);
+    CHECK(session.runtime().movement.frame == 0);
+}
+
 TEST_CASE("Combat participants stay revealed through windup and projectile flight", "[battle][fog][scene_unit_store]")
 {
     using namespace KysChess::Battle;

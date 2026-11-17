@@ -1471,6 +1471,19 @@ void expandFrameDamageFollowUpCommands(BattleRuntimeState& state, BattleFrameCon
     auto areaFollowUps = frame.drainAreaProjectileFollowUps();
     for (const auto& followUp : areaFollowUps)
     {
+        if (followUp.effectId == EFT_DEATH_BLAST)
+        {
+            BattleVisualEvent burst;
+            burst.type = BattleVisualEventType::RoleEffect;
+            burst.effectId = EFT_DEATH_BLAST;
+            burst.visualEffectId = EFT_DEATH_BLAST;
+            burst.sourceUnitId = followUp.sourceUnitId;
+            burst.targetUnitId = followUp.sourceUnitId;
+            burst.position = state.units.requireCore(followUp.sourceUnitId).motion.position;
+            burst.position.z = 0;
+            burst.fixedWorldPosition = true;
+            frame.visualEvents.push_back(std::move(burst));
+        }
         auto expansion = expandBattleAreaProjectileFollowUp(
             followUp,
             state.projectileFollowUps,

@@ -5,6 +5,7 @@
 
 #include <array>
 #include <map>
+#include <optional>
 #include <span>
 
 namespace KysChess::Battle { struct BattleRuntimeUnitRecord; }
@@ -25,24 +26,37 @@ class BattleStatusVfx
 {
 public:
     void clear();
+    void advanceTo(int frame);
     void synchronize(int frame, std::span<const BattleStatusVfxUnit> units,
-        std::span<const KysChess::Battle::BattleLogEvent> events);
+        std::span<const KysChess::Battle::BattleLogEvent> events,
+        std::span<const KysChess::Battle::BattleVisualEvent> visualEvents);
     std::vector<BattleVfxSprite> sprites(int unitId) const;
+    static bool handlesRoleEffect(const KysChess::Battle::BattleVisualEvent& event);
 
 private:
-    enum class Cue { Applied, Tick, Removed, Guard, Break, Heal, Cleanse, Mana };
+    enum class Cue { Applied, Tick, Removed, Guard, Break, Heal, Cleanse, Mana, Positive, Sword, Guardian, Fire };
+    struct Appearance
+    {
+        int eftId{};
+        Pointf offset;
+        float scale{};
+        size_t channel{};
+        int priority{};
+    };
     struct Pulse
     {
         Cue cue{};
-        KysChess::BattleStatusKind kind{};
         int start{};
     };
     struct Unit
     {
         BattleStatusVfxUnit current;
-        std::vector<Pulse> pulses;
+        // 負面、增益、回內與治療分開播放；各類最多一個，治療不會被跳毒或增益蓋掉。
+        std::array<std::optional<Pulse>, 4> pulses;
     };
-    void pulse(Unit& unit, Cue cue, KysChess::BattleStatusKind kind = {});
+    static Appearance appearance(Cue cue);
+    static std::optional<Cue> roleEffectCue(const KysChess::Battle::BattleVisualEvent& event);
+    void pulse(Unit& unit, Cue cue);
     int frame_ = -1;
     std::map<int, Unit> units_;
 };

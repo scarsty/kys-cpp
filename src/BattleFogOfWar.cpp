@@ -100,7 +100,8 @@ void BattleFogOfWar::update(std::span<const Pointf> allies, float sightRadius,
 void BattleFogOfWar::setLights(std::span<const BattleFogLight> lights)
 {
     lights_.assign(lights.begin(), lights.end());
-    for (const auto& light : lights_) assert(light.radius > 0 && light.strength >= 0);
+    for (const auto& light : lights_)
+        assert(light.radius > 0 && light.strength >= 0 && light.actorStrength >= 0);
 }
 
 float BattleFogOfWar::sample(std::span<const float> values, Pointf position) const
@@ -135,12 +136,17 @@ float BattleFogOfWar::lightStrength(const BattleFogLight& light, Pointf position
 {
     const float distance = std::hypot(light.position.x - position.x, light.position.y - position.y);
     if (distance >= light.radius) return 0;
+    return lightReaches(light, position)
+        ? falloff(distance, 0.0f, light.radius) * light.strength : 0.0f;
+}
+
+bool BattleFogOfWar::lightReaches(const BattleFogLight& light, Pointf position) const
+{
     const int x0 = static_cast<int>(std::round(light.position.x / cellSize_));
     const int y0 = static_cast<int>(std::round(light.position.y / cellSize_));
     const int x1 = static_cast<int>(std::round(position.x / cellSize_));
     const int y1 = static_cast<int>(std::round(position.y / cellSize_));
-    return lineOfSight(x0, y0, x1, y1)
-        ? falloff(distance, 0.0f, light.radius) * light.strength : 0.0f;
+    return lineOfSight(x0, y0, x1, y1);
 }
 
 Color BattleFogOfWar::lightGlow(Pointf position) const
@@ -150,13 +156,13 @@ Color BattleFogOfWar::lightGlow(Pointf position) const
     float r{ }, g{ }, b{ };
     for (const auto& light : lights_)
     {
-        const float strength = lightStrength(light, position) * sight * 0.12f;
+        const float strength = lightStrength(light, position) * sight * 0.08f;
         r = std::max(r, light.color.r * strength);
         g = std::max(g, light.color.g * strength);
         b = std::max(b, light.color.b * strength);
     }
     // 重疊光源只取各通道的最強值，再限制曝光，避免多人交戰把地面洗白。
-    const float exposure = 36.0f / std::max({36.0f, r, g, b});
+    const float exposure = 24.0f / std::max({24.0f, r, g, b});
     return {static_cast<std::uint8_t>(r * exposure),
         static_cast<std::uint8_t>(g * exposure),
         static_cast<std::uint8_t>(b * exposure), 255};
@@ -164,11 +170,40 @@ Color BattleFogOfWar::lightGlow(Pointf position) const
 
 Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevealed) const
 {
-    const auto glow = lightGlow(position);
+    // 本體只接受穩定的環境明暗，彈道的微光另按身體局部座標取樣。
     const float ambient = std::max(combatRevealed ? 0.82f : 0.0f,
         1.0f - terrainShade(position).a / 255.0f);
-    color.r = static_cast<std::uint8_t>(color.r * std::min(1.0f, ambient + glow.r / 128.0f));
-    color.g = static_cast<std::uint8_t>(color.g * std::min(1.0f, ambient + glow.g / 128.0f));
-    color.b = static_cast<std::uint8_t>(color.b * std::min(1.0f, ambient + glow.b / 128.0f));
+    color.r = static_cast<std::uint8_t>(color.r * ambient);
+    color.g = static_cast<std::uint8_t>(color.g * ambient);
+    color.b = static_cast<std::uint8_t>(color.b * ambient);
     return color;
+}
+
+bool BattleFogOfWar::hasActorLights() const
+{
+    return std::ranges::any_of(lights_, [](const auto& light) { return light.actorStrength > 0; });
+}
+
+Color BattleFogOfWar::spriteGlow(Pointf position) const
+{
+    float strongest{};
+    Color tint{};
+    for (const auto& light : lights_)
+    {
+        if (light.actorStrength == 0) continue;
+        const float distance = (light.position - position).norm();
+        if (distance >= BattleActorLightRadius || !lightReaches(light, position)) continue;
+        const float strength = falloff(distance, 0, BattleActorLightRadius) * light.actorStrength;
+        if (strength > strongest)
+        {
+            strongest = strength;
+            tint = light.color;
+        }
+    }
+    // 半徑按身體尺度計算，與地面光圈分開；只取單一最強光源，不讓交戰人數洗白角色。
+    constexpr float PeakBrightness = 24.0f;
+    const float intensity = std::min(1.0f, strongest) * PeakBrightness / 255.0f;
+    return {static_cast<std::uint8_t>(tint.r * intensity),
+        static_cast<std::uint8_t>(tint.g * intensity),
+        static_cast<std::uint8_t>(tint.b * intensity), 255};
 }

@@ -49,7 +49,7 @@ UPDATE magic SET 棋戰特效 = 285 WHERE "编号" = 43; -- 斗轉星移
 UPDATE magic SET 棋戰特效 = 301 WHERE "编号" = 44; -- 苗家劍法
 UPDATE magic SET 棋戰特效 = 301 WHERE "编号" = 45; -- 玄鐵劍法
 UPDATE magic SET 棋戰特效 = 285 WHERE "编号" = 46; -- 太極劍法
-UPDATE magic SET 棋戰特效 = 305 WHERE "编号" = 47; -- 獨孤九劍
+UPDATE magic SET 棋戰特效 = 313 WHERE "编号" = 47; -- 獨孤九劍
 UPDATE magic SET 棋戰特效 = 305 WHERE "编号" = 48; -- 辟邪劍法
 UPDATE magic SET 棋戰特效 = 226 WHERE "编号" = 49; -- 六脈神劍
 UPDATE magic SET 棋戰特效 = 253 WHERE "编号" = 50; -- 柴刀十八路
@@ -65,7 +65,7 @@ UPDATE magic SET 棋戰特效 = 253 WHERE "编号" = 59; -- 五虎斷門刀
 UPDATE magic SET 棋戰特效 = 253 WHERE "编号" = 60; -- 反兩儀刀法
 UPDATE magic SET 棋戰特效 = 273 WHERE "编号" = 61; -- 金烏刀法
 UPDATE magic SET 棋戰特效 = 253 WHERE "编号" = 62; -- 夫妻刀法
-UPDATE magic SET 棋戰特效 = 253 WHERE "编号" = 63; -- 血刀大法
+UPDATE magic SET 棋戰特效 = 309 WHERE "编号" = 63; -- 血刀大法
 UPDATE magic SET 棋戰特效 = 253 WHERE "编号" = 64; -- 玄虛刀法
 UPDATE magic SET 棋戰特效 = 273 WHERE "编号" = 65; -- 燃木刀法
 UPDATE magic SET 棋戰特效 = 273 WHERE "编号" = 66; -- 火焰刀法

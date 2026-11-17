@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cassert>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -18,6 +19,7 @@ struct BattleSceneUnitPresentationState
     int attention = 0;
     std::array<int, 5> fightFrames{ };
     int combatRevealFrames{ };
+    std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;
 };
 
 class BattleSceneUnitStore
@@ -29,6 +31,8 @@ public:
     const BattleSceneUnitPresentationState& requirePresentation(int unitId) const;
     BattleSceneUnitPresentationState& requirePresentation(int unitId);
     const KysChess::Battle::BattleRuntimeUnit& requireRuntimeUnit(int unitId) const;
+    Pointf presentationPosition(int unitId) const;
+    void advancePostBattleMotion();
 
     auto runtimeUnits() const
     {

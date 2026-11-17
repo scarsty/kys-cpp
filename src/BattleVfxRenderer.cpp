@@ -1,6 +1,7 @@
 #include "BattleVfxRenderer.h"
 #include "Engine.h"
 #include "BattleSceneRenderMath.h"
+#include "BattleFogOfWar.h"
 #include "TextureManager.h"
 #include "ChessEftIds.h"
 
@@ -9,6 +10,60 @@
 #include <cmath>
 #include <format>
 #include <numbers>
+
+void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lighting,
+    Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha)
+{
+    if (!lighting.hasActorLights() || alpha == 0) return;
+    // 僅覆蓋本體；排除動作圖的大幅留白與武器，網格細分讓光斑不跨越整個角色。
+    const float left = std::max(-48.0f, -float(texture.dx));
+    const float end = std::min(48.0f, float(texture.w - texture.dx));
+    const float bottom = std::max(0.0f, float(texture.dy - texture.h));
+    const float top = std::min(128.0f, float(texture.dy));
+    if (end <= left || top <= bottom) return;
+    const int columns = static_cast<int>(std::ceil((end - left) / 8));
+    const int rows = static_cast<int>(std::ceil((top - bottom) / 8));
+    std::vector<FPoint> destination, source;
+    std::vector<Color> colors;
+    std::vector<int> indices;
+    destination.reserve((columns + 1) * (rows + 1));
+    source.reserve(destination.capacity());
+    colors.reserve(destination.capacity());
+    indices.reserve(columns * rows * 6);
+    for (int row = 0; row <= rows; ++row)
+        for (int column = 0; column <= columns; ++column)
+        {
+            const float x = std::lerp(left, end, float(column) / columns);
+            const float z = std::lerp(top, bottom, float(row) / rows);
+            const auto position = anchor + right * x + Pointf{0, 0, z};
+            const auto screen = project(position);
+            destination.push_back({screen.x, screen.y});
+            source.push_back({texture.dx + x, texture.dy - z});
+            auto light = lighting.spriteGlow(position);
+            light.a = alpha;
+            colors.push_back(light);
+        }
+    if (std::ranges::none_of(colors, [](const auto& color) { return color.r || color.g || color.b; })) return;
+    for (int row = 0; row < rows; ++row)
+        for (int column = 0; column < columns; ++column)
+        {
+            const int a = row * (columns + 1) + column, b = a + columns + 1;
+            indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
+        }
+    texture.createWhiteTexture();
+    auto* mask = texture.tex_white;
+    assert(mask);
+    SDL_BlendMode previousBlend{};
+    Color previousColor{};
+    SDL_GetTextureBlendMode(mask, &previousBlend);
+    SDL_GetTextureColorMod(mask, &previousColor.r, &previousColor.g, &previousColor.b);
+    SDL_GetTextureAlphaMod(mask, &previousColor.a);
+    SDL_SetTextureBlendMode(mask, SDL_BLENDMODE_ADD);
+    Engine::setColor(mask, {255, 255, 255, 255});
+    Engine::getInstance()->renderTextureMesh(mask, destination, source, colors, indices);
+    SDL_SetTextureBlendMode(mask, previousBlend);
+    Engine::setColor(mask, previousColor);
+}
 
 void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
     float angle, float reveal, float alpha)
@@ -37,8 +92,17 @@ void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
 void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale)
 {
     for (const auto& sprite : sprites)
-        drawBattleVfxSprite(sprite.eftId, sprite.frame, anchor + sprite.offset * scale,
+    {
+        int frame = sprite.frame;
+        if (sprite.durationFrames > 0)
+        {
+            const int count = TextureManager::getInstance()->getTextureGroupCount(std::format("eft/eft{:03}", sprite.eftId));
+            assert(count > 0);
+            frame = std::min(frame * count / sprite.durationFrames, count - 1);
+        }
+        drawBattleVfxSprite(sprite.eftId, frame, anchor + sprite.offset * scale,
             sprite.scale * scale, 0, 1, sprite.alpha);
+    }
 }
 
 void drawBattleVfxLight(Pointf anchor, KysChess::Battle::BattlePresentationColor color,
@@ -72,7 +136,11 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
     const auto path = std::format("eft/eft{:03}", eftId);
     const int count = TextureManager::getInstance()->getTextureGroupCount(path);
     assert(count > 0 && duration > 0);
-    const int sprite = phase == BattleVfxPhase::Flight ? frame % count
+    // 飛行使用已成形的分鏡輕微往返，避免每圈縮回起手大小。
+    const int sprite = phase == BattleVfxPhase::Flight
+        ? (battleWugongUsesSlash(profile.family)
+            ? std::clamp(count - 3 + int(std::round(std::sin(frame * .28f))), 0, count - 1)
+            : frame % count)
         : std::min(frame * count / duration, count - 1);
     const float contactScale = piercing && phase == BattleVfxPhase::Impact
         && !KysChess::isSignatureBattleEffect(profile.flightEftId) ? .72f : 1.0f;

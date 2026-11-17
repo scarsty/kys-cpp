@@ -19,7 +19,29 @@ namespace
 {
 constexpr std::array StatusNames{"中毒", "流血", "眩暈", "封內", "寒毒", "枯骨", "七星", "化勁",
     "刺目", "無影落空", "傷害抵擋", "單次承傷上限", "戰意", "真氣", "毒爆蓄積", "無影",
-    "劍意護身", "下次暴擊（內部提示）", "狂暴", "化功", "護盾與破裂", "治療", "回內", "淨化"};
+    "劍意護身", "下次暴擊（內部提示）", "狂暴", "化功", "護盾與破裂", "治療", "回內", "淨化",
+    "格擋（基準）", "治療＋增益", "治療＋中毒", "治療＋回內", "劍意觸發", "護體觸發", "火勁觸發", "淨化＋治療"};
+
+std::vector<float> explicitFlankAngles(const ChessGameContent& content, int magicId)
+{
+    std::vector<float> angles;
+    for (const auto& definition : content.magicEffects())
+    {
+        if (definition.magicId != magicId) continue;
+        for (const auto& rule : definition.rules)
+            for (const auto& action : rule.actions)
+                if (const auto* attack = std::get_if<ModifyAttackAction>(&action.value);
+                    attack && attack->pattern.kind == AttackPatternKind::Flanks)
+                {
+                    const int count = attack->pattern.projectileCount;
+                    const int pairs = (count + 1) / 2;
+                    for (int i = 0; i < count; ++i)
+                        angles.push_back(float(attack->pattern.spreadDegrees * (i / 2 + 1))
+                            / (pairs * 2) * (i % 2 == 0 ? -1 : 1) * float(M_PI) / 180);
+                }
+    }
+    return angles;
+}
 
 void dummy(Pointf foot)
 {
@@ -57,8 +79,6 @@ void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Poin
         drawBattleWugongSprite(profile, BattleVfxPhase::Flight, age, 120, anchor,
             1, angle, sample.reveal, sample.alpha / 255.0f, true);
     }
-    drawBattleVfxLight(muzzle + projectile.Pos + Pointf{0, 60},
-        profile.color, 42, .2f);
 }
 }
 
@@ -80,7 +100,7 @@ BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content) : co
     button("逐幀", 732, [this] { paused_ = true; step(); });
     button("重新播放", 904, [this] { reset(); });
     button("返回", 1076, resultAction(0));
-    constexpr std::array labels{"近戰短擊", "近戰絕招", "遠程單發", "三發／六脈齊射", "10 對 10"};
+    constexpr std::array labels{"近戰短擊", "近戰絕招", "遠程單發", "連擊／招式側翼", "10 對 10"};
     constexpr std::array positions{276, 388, 500, 612, 788};
     constexpr std::array widths{104, 104, 104, 168, 96};
     for (size_t i = 0; i < mode_buttons_.size(); ++i)
@@ -117,13 +137,14 @@ void BattleEffectsPreview::reset()
 
 int BattleEffectsPreview::pageCount() const
 {
-    return statusMode_ ? 3 : (static_cast<int>(skills_.size()) + 7) / 8;
+    return statusMode_ ? (static_cast<int>(StatusNames.size()) + 7) / 8 : (static_cast<int>(skills_.size()) + 7) / 8;
 }
 
 void BattleEffectsPreview::advance()
 {
     std::array<BattleStatusVfxUnit, 8> units;
     std::vector<BattleLogEvent> logs;
+    std::vector<BattleVisualEvent> visuals;
     for (int i = 0; i < 8; ++i)
     {
         auto& unit = units[i];
@@ -133,7 +154,8 @@ void BattleEffectsPreview::advance()
         {
             if (index < 20) unit.marks[index] = index < 2 ? 3 : 1;
             if (index == 20) { unit.shield = 100; unit.statusShield = 20; unit.staggerShield = 30; }
-            if (index == 23 && frame_ < 36) unit.marks[static_cast<size_t>(BattleStatusKind::Poison)] = 3;
+            if ((index == 23 && frame_ < 36) || index == 26)
+                unit.marks[static_cast<size_t>(BattleStatusKind::Poison)] = 3;
         }
         if ((frame_ == 36 || frame_ == 54) && index < 2)
         {
@@ -162,8 +184,42 @@ void BattleEffectsPreview::advance()
             mana.newAmount = 40;
             logs.push_back(mana);
         }
+        if (frame_ == 36 && index >= 25)
+        {
+            const auto roleCue = [&](int id) {
+                BattleVisualEvent cue;
+                cue.type = BattleVisualEventType::RoleEffect;
+                cue.targetUnitId = i;
+                cue.effectId = id;
+                visuals.push_back(cue);
+            };
+            if (index <= 27 || index == 31) roleCue(EFT_HEAL);
+            if (index == 25) roleCue(EFT_CUE_POSITIVE);
+            if (index == 26)
+            {
+                BattleLogEvent tick;
+                tick.type = BattleLogEventType::Damage;
+                tick.targetUnitId = i;
+                tick.amount = 20;
+                tick.damageKind = BattleDamageKind::Poison;
+                logs.push_back(tick);
+            }
+            if (index == 27)
+            {
+                BattleLogEvent mana;
+                mana.type = BattleLogEventType::Heal;
+                mana.targetUnitId = i;
+                mana.amount = 40;
+                mana.resourceId = BattleResourceSemanticId::MagicPoints;
+                logs.push_back(mana);
+            }
+            if (index == 28) roleCue(EFT_CUE_SWORD);
+            if (index == 29) roleCue(EFT_CUE_GUARDIAN);
+            if (index == 30) roleCue(EFT_CUE_FIRE);
+            if (index == 31) roleCue(EFT_CUE_CLEANSE);
+        }
     }
-    statuses_.synchronize(frame_, units, logs);
+    statuses_.synchronize(frame_, units, logs, visuals);
 }
 
 UiTask<void> BattleEffectsPreview::playback(UiFlow& ui)
@@ -183,8 +239,9 @@ void BattleEffectsPreview::step()
     else advance();
 }
 
-void BattleEffectsPreview::drawProjectile(int effectId, int x, int y)
+void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int x, int y)
 {
+    const int effectId = magic.BattleVisualEffectID;
     const auto resolved = battleWugongVfxProfile(effectId);
     assert(resolved);
     const auto& profile = *resolved;
@@ -195,17 +252,16 @@ void BattleEffectsPreview::drawProjectile(int effectId, int x, int y)
     {
         if (age < 0 || age >= duration) return;
         const float alpha = opacity * (phase == BattleVfxPhase::Flight ? std::min(1.0f, (age + 1) / 4.0f) : 1.0f);
-        drawBattleVfxLight(anchor + Pointf{0, 60}, profile.color,
-            phase == BattleVfxPhase::Flight ? 55 : 85,
-            (phase == BattleVfxPhase::Flight ? .3f : 1 - age / float(duration)) * opacity);
         drawBattleWugongSprite(profile, phase, age, duration, anchor, 1, angle, reveal, alpha, piercing);
     };
     const int meleeAge = frame_ % 48;
-    if (mode_ == Mode::MeleeUltimate && meleeAge >= 16 && meleeAge < 16 + BattleGroundSlamDurationFrames)
+    if (melee && meleeAge >= 16 && meleeAge < 16 + BattleGroundSlamDurationFrames)
     {
         BattleGroundSlamWave wave;
         wave.ageFrames = meleeAge - 16;
         wave.color = profile.color;
+        wave.ultimate = mode_ == Mode::MeleeUltimate;
+        wave.radius = wave.ultimate ? 200 : 76;
         drawBattleProjectedVfx(BattleGroundSlam::geometry(wave), [&](Pointf p) -> std::optional<Pointf> {
             return Pointf{x + 200 + p.x * .6f, y + 70 + (p.y * .5f - p.z) * .6f};
         });
@@ -220,18 +276,19 @@ void BattleEffectsPreview::drawProjectile(int effectId, int x, int y)
         return;
     }
     effect(BattleVfxPhase::Cast, frame_ - 8, 16, {float(x + 78), float(y)});
-    const int count = mode_ == Mode::Volley ? (effectId == EFT_MERIDIAN_PROJECTILE ? 6 : 3) : 1;
     if (frame_ >= 16 && frame_ < (piercing ? 60 : 48))
     {
-        for (int shot = 0; shot < count; ++shot)
-        {
-            const float angle = (shot - (count - 1) * .5f) * .10f;
-            const Pointf direction{std::cos(angle), std::sin(angle)};
-            const float distance = (frame_ - 16) * 4.8f;
-            previewFlight(profile, frame_ - 16, {float(x + 78), float(y)}, direction, distance);
-        }
+        previewFlight(profile, frame_ - 16, {float(x + 78), float(y)}, {1, 0}, (frame_ - 16) * 4.8f);
+        if (mode_ == Mode::MultiHit)
+            for (float angle : explicitFlankAngles(content_, magic.ID))
+                previewFlight(profile, frame_ - 16, {float(x + 78), float(y)},
+                    {std::cos(angle), std::sin(angle)}, (frame_ - 16) * 4.8f);
     }
-    effect(BattleVfxPhase::Impact, frame_ - 48, 16, {float(x + 230), float(y)});
+    const int hits = mode_ == Mode::MultiHit ? 3 : 1;
+    for (int hit = 0; hit < hits; ++hit)
+        effect(BattleVfxPhase::Impact, frame_ - 48 - hit * 3, 10,
+            {float(x + 230), float(y)}, 0, 1, 1.0f / (1 + hit * .35f));
+
 }
 
 void BattleEffectsPreview::drawCrowd()
@@ -255,18 +312,16 @@ void BattleEffectsPreview::drawCrowd()
             assert(profile);
             const int age = (frame_ + i * 7 + team * 19) % 72;
             if (age < 8 || age >= 64) continue;
-            const int count = profile->flightEftId == EFT_MERIDIAN_PROJECTILE ? 6 : 3;
             const float forward = team == 0 ? 1.0f : -1.0f;
-            for (int shot = 0; shot < count; ++shot)
-            {
-                const float angle = (team == 0 ? 0.0f : float(M_PI)) + (shot - (count - 1) * .5f) * .07f;
-                const Pointf direction{std::cos(angle), std::sin(angle)};
-                const float distance = (age - 8) * 13.0f;
-                const Pointf muzzle = foot + Pointf{forward * 26, -65};
-                previewFlight(*profile, age - 8, muzzle, direction, distance);
-            }
+            const Pointf direction{forward, 0};
+            const float distance = (age - 8) * 13.0f;
+            const Pointf muzzle = foot + Pointf{forward * 26, -65};
+            previewFlight(*profile, age - 8, muzzle, direction, distance);
+            for (float angle : explicitFlankAngles(content_, skills[i]))
+                previewFlight(*profile, age - 8, muzzle,
+                    {forward * std::cos(angle), forward * std::sin(angle)}, distance);
         }
-    Font::getInstance()->draw("20 人呈現壓力預覽 · 一般三發／六脈六發 · 使用正式素材與寬度；不作戰鬥結算", 16, 40, 590, ink);
+    Font::getInstance()->draw("20 人呈現壓力預覽 · 單主彈與招式側翼 · 使用正式素材與寬度；不作戰鬥結算", 16, 40, 590, ink);
 }
 
 void BattleEffectsPreview::drawBackground()
@@ -290,6 +345,11 @@ void BattleEffectsPreview::drawBackground()
             font->draw(StatusNames[page_ * 8 + i], 20, x + 16, y + 12, ink);
             dummy({float(x + 150), float(y + 212)});
             drawBattleVfxSprites(statuses_.sprites(i), {float(x + 150), float(y + 212)});
+            if (page_ * 8 + i == 24 && frame_ >= 36 && frame_ < 54)
+            {
+                const std::array block{BattleVfxSprite{EFT_BLOCK, frame_ - 36, {}, 1, 1, 18}};
+                drawBattleVfxSprites(block, {float(x + 150), float(y + 212)});
+            }
             Engine::getInstance()->fillColor(positive, x + 126, y + 104, 48, 6);
             Engine::getInstance()->fillColor(context, x + 126, y + 112, 36, 6);
             Engine::getInstance()->fillColor(gold, x + 126, y + 120, 24, 6);
@@ -301,10 +361,10 @@ void BattleEffectsPreview::drawBackground()
             if (index >= static_cast<int>(skills_.size())) continue;
             const auto& magic = *content_.magic(skills_[index]);
             font->draw(std::format("{} · {}", magic.ID, magic.Name), 18, x + 16, y + 12, ink);
-            drawProjectile(magic.BattleVisualEffectID, x, y + 142);
-            font->draw(mode_ == Mode::Melee ? "近戰短擊 · 手前起手／定點接觸"
-                : mode_ == Mode::MeleeUltimate ? "近戰絕招 · 招式短擊／地面氣浪"
-                : mode_ == Mode::Volley ? (magic.BattleVisualEffectID == EFT_MERIDIAN_PROJECTILE ? "六脈六發齊射" : "遠程三發齊射")
+            drawProjectile(magic, x, y + 142);
+            font->draw(mode_ == Mode::Melee ? "近戰短擊 · 定點招式／地面掀擊"
+                : mode_ == Mode::MeleeUltimate ? "近戰絕招 · 招式／分攤濺射氣浪"
+                : mode_ == Mode::MultiHit ? "主彈連擊 · 保留招式側翼"
                 : frame_ < 16 ? "起手" : frame_ < 48 ? "飛行彈道" : frame_ < 64 ? "接觸／貫穿" : "消散", 14, x + 16, y + 238, muted);
         }
     }
@@ -315,6 +375,9 @@ UiTask<void> showBattleEffectsPreview(UiFlow& ui)
 {
     auto content = ChessApplicationSessionHost::instance().contentFor(Difficulty::Normal);
     ScenePreloader::LoadQueue loads;
+    for (int id : {EFT_HEAL, EFT_BLOCK, EFT_CUE_POSITIVE, EFT_CUE_CLEANSE,
+        EFT_CUE_SWORD, EFT_CUE_GUARDIAN, EFT_CUE_FIRE})
+        loads.addTextureGroup("角色回饋", std::format("eft/eft{:03}", id));
     for (int id = 221; id <= 228; ++id) loads.addTextureGroup("原創彈道", std::format("eft/eft{:03}", id));
     for (int id = BattleWugongFirstEft; id <= BattleWugongLastEft; ++id)
         loads.addTextureGroup("原創武功分鏡", std::format("eft/eft{:03}", id));

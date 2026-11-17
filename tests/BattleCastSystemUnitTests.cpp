@@ -28,12 +28,8 @@ constexpr int TestStrengthenedMeleeTotalFrame = 30;
 constexpr double TestStrengthenedMeleeSelectDistanceDivisor = 2.0;
 constexpr int TestStrengthenedMeleeStrengthPct = 200;
 constexpr int TestStrengthenedMeleeOperationCountThreshold = 2;
-constexpr int TestMeleeSplashTotalFrame = 60;
-constexpr int TestMeleeSplashInitialFrame = 5;
-constexpr int TestMeleeSplashStrengthPct = 50;
 constexpr int TestTrackingProjectileTotalFrame = 120;
 constexpr int TestDashHitTotalFrame = 30;
-constexpr double TestMeleeSplashProjectileSpeed = 3.0;
 constexpr double TestDashHitPositionSpacing = 2.0;
 constexpr int TestDashHitFrameStep = 3;
 
@@ -59,9 +55,6 @@ BattleCastConfig testCastConfig()
     config.strengthenedMeleeTotalFrame = TestStrengthenedMeleeTotalFrame;
     config.strengthenedMeleeSelectDistanceDivisor = TestStrengthenedMeleeSelectDistanceDivisor;
     config.strengthenedMeleeStrengthPct = TestStrengthenedMeleeStrengthPct;
-    config.meleeSplashTotalFrame = TestMeleeSplashTotalFrame;
-    config.meleeSplashInitialFrame = TestMeleeSplashInitialFrame;
-    config.meleeSplashStrengthPct = TestMeleeSplashStrengthPct;
     config.trackingProjectileTotalFrame = TestTrackingProjectileTotalFrame;
     config.dashHitTotalFrame = TestDashHitTotalFrame;
     config.strengthenedMeleeOperationCountThreshold = TestStrengthenedMeleeOperationCountThreshold;
@@ -106,7 +99,6 @@ BattleCastInput basicInput()
     input.geometry.projectileSpawnOffset = SceneTileWidth * 2.0;
     input.geometry.projectileBaseTravel = SceneTileWidth * 5.0;
     input.geometry.projectileTravelPerSelectDistance = SceneTileWidth;
-    input.geometry.meleeSplashProjectileSpeed = TestMeleeSplashProjectileSpeed;
     input.geometry.dashHitPositionSpacing = TestDashHitPositionSpacing;
     input.geometry.dashHitFrameStep = TestDashHitFrameStep;
     input.unit.id = 1;
@@ -669,7 +661,7 @@ TEST_CASE("BattleCastSystem_StrengthenedMeleeSpawnUsesTrackingProjectileShape", 
     CHECK(request.initial.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit);
 }
 
-TEST_CASE("BattleCastSystem_UltimateMeleeCanEmitExplicitSplashAndExtraProjectiles", "[battle][cast]")
+TEST_CASE("BattleCastSystem_UltimateMeleeKeepsOneContactAndSharedSplashBudget", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -683,22 +675,12 @@ TEST_CASE("BattleCastSystem_UltimateMeleeCanEmitExplicitSplashAndExtraProjectile
         true,
         BattleOperationType::Melee);
 
-    REQUIRE(result.decision.operationType == BattleOperationType::Melee);
-    REQUIRE(result.attackSpawnRequests.size() == 4);
-    CHECK(result.attackSpawnRequests[0].initial.strengthPct == 200);
-    CHECK(result.attackSpawnRequests[0].initial.track);
-    CHECK(result.attackSpawnRequests[0].initial.totalFrame == 30);
-
-    CHECK(result.attackSpawnRequests[1].initial.castSubrequestKind == BattleAttackCastSubrequestKind::MeleeSplash);
-    CHECK(result.attackSpawnRequests[1].initial.strengthPct == 50);
-    CHECK(result.attackSpawnRequests[1].initial.track);
-    CHECK_FALSE(result.attackSpawnRequests[1].provenance.mainProjectile);
-    CHECK(result.attackSpawnRequests[1].initial.totalFrame == 60);
-    CHECK(result.attackSpawnRequests[1].initialFrame == 5);
-    CHECK(result.attackSpawnRequests[1].initial.velocity.x == Catch::Approx(TestMeleeSplashProjectileSpeed));
-
-    CHECK(result.attackSpawnRequests[2].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-    CHECK(result.attackSpawnRequests[3].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    const auto& main = result.attackSpawnRequests.front().initial;
+    CHECK(main.delivery == BattleAttackDelivery::contact());
+    CHECK(main.strengthPct == 200);
+    CHECK(main.sharedMeleeSplashCount == 3);
+    CHECK(main.additionalHitStrengthPcts.empty());
 }
 
 TEST_CASE("BattleCastSystem_TrackingProjectileSpawnUsesConfiguredFrameCount", "[battle][cast]")
@@ -724,7 +706,7 @@ TEST_CASE("BattleCastSystem_TrackingProjectileSpawnUsesConfiguredFrameCount", "[
     CHECK(request.initial.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit);
 }
 
-TEST_CASE("BattleCastSystem_RangedCastExpandsExplicitExtraProjectiles", "[battle][cast]")
+TEST_CASE("BattleCastSystem_RangedExtraProjectilesBecomeContactHits", "[battle][cast]")
 {
     auto input = basicInput();
     input.normalSkill = skill(115, 0, 400.0, true);
@@ -737,26 +719,15 @@ TEST_CASE("BattleCastSystem_RangedCastExpandsExplicitExtraProjectiles", "[battle
         false,
         BattleOperationType::RangedProjectile);
 
-    REQUIRE(result.decision.operationType == BattleOperationType::RangedProjectile);
-    REQUIRE(result.attackSpawnRequests.size() == 3);
-    CHECK(result.attackSpawnRequests[0].initial.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit);
-    CHECK(result.attackSpawnRequests[0].initial.operationType == BattleOperationType::RangedProjectile);
-    CHECK(result.attackSpawnRequests[0].initial.totalFrame == 24);
-    CHECK_FALSE(result.attackSpawnRequests[0].initial.through);
-
-    CHECK(result.attackSpawnRequests[1].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-    CHECK(result.attackSpawnRequests[1].initial.operationType == BattleOperationType::RangedProjectile);
-    CHECK(result.attackSpawnRequests[1].initial.totalFrame == 24);
-    CHECK_FALSE(result.attackSpawnRequests[1].initial.through);
-    CHECK_FALSE(result.attackSpawnRequests[1].provenance.mainProjectile);
-    CHECK(result.attackSpawnRequests[1].initial.velocity.x == Catch::Approx(12.0f));
-
-    CHECK(result.attackSpawnRequests[2].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-    CHECK(result.attackSpawnRequests[2].initial.operationType == BattleOperationType::RangedProjectile);
-    CHECK_FALSE(result.attackSpawnRequests[2].provenance.mainProjectile);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    const auto& main = result.attackSpawnRequests.front().initial;
+    CHECK(main.delivery == BattleAttackDelivery::projectile());
+    CHECK(main.strengthPct == 100);
+    CHECK(main.additionalHitStrengthPcts == std::vector<int>{100, 100});
+    CHECK(main.totalFrame == 24);
 }
 
-TEST_CASE("BattleCastSystem_ExtraProjectilesPreferAlternateSpreadTargets", "[battle][cast]")
+TEST_CASE("BattleCastSystem_RangedHitsStayOnOneProjectile", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -777,17 +748,13 @@ TEST_CASE("BattleCastSystem_ExtraProjectilesPreferAlternateSpreadTargets", "[bat
         true,
         BattleOperationType::RangedProjectile);
 
-    REQUIRE(result.decision.ultimate);
-    REQUIRE(result.attackSpawnRequests.size() == 6);
-    CHECK(result.attackSpawnRequests[1].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-    CHECK(result.attackSpawnRequests[1].initial.preferredTargetUnitId == 3);
-    CHECK(result.attackSpawnRequests[1].initial.requirePreferredTarget);
-    CHECK(result.attackSpawnRequests[2].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-    CHECK(result.attackSpawnRequests[2].initial.preferredTargetUnitId == 4);
-    CHECK(result.attackSpawnRequests[2].initial.requirePreferredTarget);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    CHECK(result.attackSpawnRequests.front().initial.additionalHitStrengthPcts
+        == std::vector<int>{100, 100, 35, 35, 35});
+    CHECK(result.attackSpawnRequests.front().initial.preferredTargetUnitId == -1);
 }
 
-TEST_CASE("BattleCastSystem_AlternateSpreadTargetsBreakEqualGeometryByUnitId", "[battle][cast][determinism]")
+TEST_CASE("BattleCastSystem_AlternateTargetsDoNotAddFlyingProjectiles", "[battle][cast][determinism]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -807,12 +774,13 @@ TEST_CASE("BattleCastSystem_AlternateSpreadTargetsBreakEqualGeometryByUnitId", "
         true,
         BattleOperationType::RangedProjectile);
 
-    REQUIRE(result.attackSpawnRequests.size() == 6);
-    CHECK(result.attackSpawnRequests[1].initial.preferredTargetUnitId == 4);
-    CHECK(result.attackSpawnRequests[2].initial.preferredTargetUnitId == 9);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    CHECK(result.attackSpawnRequests.front().initial.additionalHitStrengthPcts
+        == std::vector<int>{100, 100, 35, 35, 35});
+    CHECK(result.attackSpawnRequests.front().initial.preferredTargetUnitId == -1);
 }
 
-TEST_CASE("BattleCastSystem_RangedAreaCastEmitsSideProjectiles", "[battle][cast]")
+TEST_CASE("BattleCastSystem_RangedAreaCastKeepsSideHitStrengths", "[battle][cast]")
 {
     auto input = basicInput();
     input.normalSkill = skill(120, 1, 400.0);
@@ -824,32 +792,12 @@ TEST_CASE("BattleCastSystem_RangedAreaCastEmitsSideProjectiles", "[battle][cast]
         false,
         BattleOperationType::RangedProjectile);
 
-    REQUIRE(result.decision.operationType == BattleOperationType::RangedProjectile);
-    REQUIRE(result.attackSpawnRequests.size() == 3);
-
-    const auto& main = result.attackSpawnRequests[0];
-    CHECK(main.initial.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    const auto& main = result.attackSpawnRequests.front();
     CHECK(main.provenance.mainProjectile);
     CHECK(main.initial.through);
-    CHECK_FALSE(main.initial.track);
+    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{20, 20});
     CHECK(main.initial.preferredTargetUnitId == -1);
-    CHECK_FALSE(main.initial.requirePreferredTarget);
-    CHECK(main.initial.strengthPct == 100);
-
-    for (std::size_t i = 1; i < result.attackSpawnRequests.size(); ++i)
-    {
-        const auto& side = result.attackSpawnRequests[i];
-        CHECK(side.initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-        CHECK(side.initial.operationType == BattleOperationType::RangedProjectile);
-        CHECK(side.initial.through);
-        CHECK_FALSE(side.provenance.mainProjectile);
-        CHECK_FALSE(side.initial.track);
-        CHECK(side.initial.preferredTargetUnitId == -1);
-        CHECK_FALSE(side.initial.requirePreferredTarget);
-        CHECK(side.initial.strengthPct == 20);
-        CHECK(side.initial.velocity.x > 0.0f);
-        CHECK(side.initial.velocity.y != Catch::Approx(0.0f));
-    }
 }
 
 TEST_CASE("BattleCastSystem_RangedSpeedShortensFlightWithoutExtendingTravel", "[battle][cast]")
@@ -866,16 +814,15 @@ TEST_CASE("BattleCastSystem_RangedSpeedShortensFlightWithoutExtendingTravel", "[
         BattleOperationType::RangedProjectile);
 
     REQUIRE(result.decision.operationType == BattleOperationType::RangedProjectile);
-    REQUIRE(result.attackSpawnRequests.size() == 3);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& main = result.attackSpawnRequests[0].initial;
     CHECK(main.velocity.norm() == Catch::Approx(24.0f));
     CHECK(main.totalFrame == 12);
     CHECK(main.velocity.norm() * main.totalFrame == Catch::Approx(288.0f));
-    CHECK(result.attackSpawnRequests[1].initial.velocity.norm() == Catch::Approx(10.0f));
-    CHECK(result.attackSpawnRequests[2].initial.velocity.norm() == Catch::Approx(9.0f));
+    CHECK(result.attackSpawnRequests.front().initial.additionalHitStrengthPcts == std::vector<int>{20, 20});
 }
 
-TEST_CASE("BattleCastSystem_TrackingUltimateEmitsTwoProjectileSpread", "[battle][cast]")
+TEST_CASE("BattleCastSystem_TrackingUltimateUsesOneProjectileAndTwoHits", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -888,20 +835,15 @@ TEST_CASE("BattleCastSystem_TrackingUltimateEmitsTwoProjectileSpread", "[battle]
         true,
         BattleOperationType::TrackingProjectile);
 
-    REQUIRE(result.decision.ultimate);
-    REQUIRE(result.decision.operationType == BattleOperationType::TrackingProjectile);
-    REQUIRE(result.attackSpawnRequests.size() == 2);
-    CHECK(result.attackSpawnRequests[0].provenance.mainProjectile);
-    CHECK_FALSE(result.attackSpawnRequests[1].provenance.mainProjectile);
-    CHECK(result.attackSpawnRequests[0].initialFrame == 0);
-    CHECK(result.attackSpawnRequests[1].initialFrame == 5);
-    CHECK(result.attackSpawnRequests[0].initial.track);
-    CHECK(result.attackSpawnRequests[1].initial.track);
-    CHECK(result.attackSpawnRequests[0].initial.totalFrame == TestTrackingProjectileTotalFrame);
-    CHECK(result.attackSpawnRequests[1].initial.totalFrame == TestTrackingProjectileTotalFrame);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    const auto& main = result.attackSpawnRequests.front();
+    CHECK(main.provenance.mainProjectile);
+    CHECK(main.initial.track);
+    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{100});
+    CHECK(main.initial.totalFrame == TestTrackingProjectileTotalFrame);
 }
 
-TEST_CASE("BattleCastSystem_TrackingUltimateSpreadAssignsAlternateTarget", "[battle][cast]")
+TEST_CASE("BattleCastSystem_TrackingUltimateDoesNotSplitTargets", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -920,12 +862,12 @@ TEST_CASE("BattleCastSystem_TrackingUltimateSpreadAssignsAlternateTarget", "[bat
         true,
         BattleOperationType::TrackingProjectile);
 
-    REQUIRE(result.decision.ultimate);
-    REQUIRE(result.decision.operationType == BattleOperationType::TrackingProjectile);
-    REQUIRE(result.attackSpawnRequests.size() == 2);
-    CHECK(result.attackSpawnRequests[0].initial.preferredTargetUnitId == 2);
-    CHECK(result.attackSpawnRequests[1].initial.preferredTargetUnitId == 3);
-    CHECK(result.attackSpawnRequests[1].initial.requirePreferredTarget);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    const auto& main = result.attackSpawnRequests.front();
+    CHECK(main.provenance.mainProjectile);
+    CHECK(main.initial.track);
+    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{100});
+    CHECK(main.initial.totalFrame == TestTrackingProjectileTotalFrame);
 }
 
 TEST_CASE("BattleCastSystem_ProjectileCastsUseExplicitProjectileSpawnOffset", "[battle][cast]")
@@ -960,13 +902,10 @@ TEST_CASE("BattleCastSystem_ProjectileCastsUseExplicitProjectileSpawnOffset", "[
         false,
         BattleOperationType::RangedProjectile);
 
-    REQUIRE(rangedResult.decision.operationType == BattleOperationType::RangedProjectile);
-    REQUIRE(rangedResult.attackSpawnRequests.size() == 2);
-    CHECK(rangedResult.attackSpawnRequests[0].initial.position.x == Catch::Approx(118.0f));
-    CHECK(rangedResult.attackSpawnRequests[0].initial.position.y == Catch::Approx(20.0f));
-    CHECK(rangedResult.attackSpawnRequests[1].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-    CHECK(rangedResult.attackSpawnRequests[1].initial.position.x == Catch::Approx(118.0f));
-    CHECK(rangedResult.attackSpawnRequests[1].initial.position.y == Catch::Approx(20.0f));
+    REQUIRE(rangedResult.attackSpawnRequests.size() == 1);
+    CHECK(rangedResult.attackSpawnRequests.front().initial.position.x == Catch::Approx(118.0f));
+    CHECK(rangedResult.attackSpawnRequests.front().initial.position.y == Catch::Approx(20.0f));
+    CHECK(rangedResult.attackSpawnRequests.front().initial.additionalHitStrengthPcts == std::vector<int>{100});
 }
 
 TEST_CASE("BattleCastSystem_DashCastUsesDashRecoveryAndHitEffectRequest", "[battle][cast]")
@@ -1446,7 +1385,7 @@ TEST_CASE("BattleCastSystem_TrackedRootCastBindsEveryInitialRequestBeforeSpawn",
         input,
         false,
         BattleOperationType::RangedProjectile);
-    REQUIRE(result.attackSpawnRequests.size() == 3);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
 
     BattleCastLifecycle lifecycle;
     const auto cast = beginTrackedRootCastAttacks(
@@ -1466,9 +1405,5 @@ TEST_CASE("BattleCastSystem_TrackedRootCastBindsEveryInitialRequestBeforeSpawn",
     }
     CHECK(result.attackSpawnRequests[0].provenance.propagation
         == CastPropagationPolicy::SourceRules);
-    CHECK(result.attackSpawnRequests[1].provenance.propagation
-        == CastPropagationPolicy::SourceHitRulesOnly);
-    CHECK(result.attackSpawnRequests[2].provenance.propagation
-        == CastPropagationPolicy::SourceHitRulesOnly);
-    CHECK(lifecycle.outstandingWork(cast.provenance.castId) == 4);
+    CHECK(lifecycle.outstandingWork(cast.provenance.castId) == 2);
 }

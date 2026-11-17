@@ -77,7 +77,6 @@ struct BattleCastGeometry
     double projectileSpawnOffset{ };
     double projectileBaseTravel{ };
     double projectileTravelPerSelectDistance{ };
-    double meleeSplashProjectileSpeed{ };
     double dashHitPositionSpacing{ };
     double dashVelocityMagnitude{ };
     int dashHitFrameStep{ };
@@ -101,9 +100,6 @@ struct BattleCastConfig
     int strengthenedMeleeTotalFrame{ };
     double strengthenedMeleeSelectDistanceDivisor{ };
     int strengthenedMeleeStrengthPct{ };
-    int meleeSplashTotalFrame{ };
-    int meleeSplashInitialFrame{ };
-    int meleeSplashStrengthPct{ };
     int trackingProjectileTotalFrame{ };
     int dashHitTotalFrame{ };
     int strengthenedMeleeOperationCountThreshold{ };

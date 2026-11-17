@@ -44,29 +44,35 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
     using namespace KysChess;
     switch (eftId)
     {
-    case EFT_QI_PROJECTILE: return {{1, 1.5f}, .95f};
-    case EFT_MERIDIAN_PROJECTILE: return {{1, .65f}, 1};
-    case EFT_PALM_PROJECTILE: return {{.85f, .5f}, 1};
+    case EFT_QI_PROJECTILE: return {{.86f, 1.5f}, .95f};
+    case EFT_MERIDIAN_PROJECTILE: return {{.84f, .65f}, 1};
+    case EFT_PALM_PROJECTILE: return {{.74f, .5f}, 1};
     case EFT_QI_CAST: return {{.8f, .8f}, .9f};
     case EFT_MERIDIAN_CAST: return {{.68f, .68f}, .85f};
     case EFT_PALM_CAST: return {{.55f, .55f}, .8f};
-    case EFT_QI_IMPACT: return {{.8f, .8f}, 1};
-    case EFT_MERIDIAN_IMPACT: return {{.62f, .62f}, 1};
+    case EFT_QI_IMPACT: return {{.95f, .95f}, 1};
+    case EFT_MERIDIAN_IMPACT: return {{.85f, .85f}, 1};
     }
     if (eftId >= BattleWugongFirstEft && eftId <= BattleWugongLastEft)
     {
         const auto family = static_cast<BattleVfxFamily>((eftId - BattleWugongFirstEft) / 4);
-        if (family == BattleVfxFamily::Blade) return {};
-        // 劍弧保留曲線輪廓，避免沿用細長彈體的橫截面壓縮。
-        if (battleWugongUsesSlash(family)) return {{.85f, .85f}, .72f};
         const int phase = (eftId - BattleWugongFirstEft) % 4;
+        // 命中短擊有獨立的完整輪廓，不套用飛行彈體的縮薄及低透明度。
+        if (phase == static_cast<int>(BattleVfxPhase::Impact))
+            return family == BattleVfxFamily::Blade ? BattleVfxSpriteAppearance{{.66f, .66f}, 1}
+                : BattleVfxSpriteAppearance{{.86f, .86f}, 1};
+        if (family == BattleVfxFamily::Blade) return {{.78f, .86f}, .82f};
+        if (family == BattleVfxFamily::BloodBlade) return {{.96f, .88f}, .88f};
+        if (family == BattleVfxFamily::DuguNineSwords) return {{.82f, .88f}, .94f};
+        // 劍弧保留曲線輪廓，避免沿用細長彈體的橫截面壓縮。
+        if (battleWugongUsesSlash(family)) return {{.74f, .80f}, .86f};
         if (phase == static_cast<int>(BattleVfxPhase::Flight))
         {
             const float thickness = family == BattleVfxFamily::Finger ? .24f
                 : family == BattleVfxFamily::Palm ? .5f
                 : family == BattleVfxFamily::Protection ? .34f
                 : family == BattleVfxFamily::Sword || family == BattleVfxFamily::Whip ? .38f : .46f;
-            return {{1, thickness}, .86f};
+            return {{.82f, thickness}, .86f};
         }
         return {{.78f, .78f}, 1};
     }
@@ -85,8 +91,6 @@ std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
         return BattleVfxProfile{Palm, {180, 232, 255, 255}, 1, effectId};
     if (effectId == EFT_SHIELD_BLAST)
         return battleWugongVfxProfile(battleWugongEftId(Protection, BattleVfxPhase::Flight));
-    if (effectId == EFT_DEATH_BLAST)
-        return battleWugongVfxProfile(battleWugongEftId(Poison, BattleVfxPhase::Flight));
     if (effectId < BattleWugongFirstEft || effectId > BattleWugongLastEft) return std::nullopt;
     const auto family = static_cast<BattleVfxFamily>((effectId - BattleWugongFirstEft) / 4);
     return BattleVfxProfile{family, battleWugongLightColor(family), 1,
@@ -114,9 +118,10 @@ int battleWugongEftId(const BattleVfxProfile& profile, BattleVfxPhase phase)
 
 float battleWugongBodyLength(const BattleVfxProfile& profile)
 {
-    if (profile.flightEftId == KysChess::EFT_QI_PROJECTILE) return 150;
-    if (profile.flightEftId == KysChess::EFT_MERIDIAN_PROJECTILE) return 180;
-    return battleWugongBodyLength(profile.family) * profile.size;
+    const float length = profile.flightEftId == KysChess::EFT_QI_PROJECTILE ? 150
+        : profile.flightEftId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180
+        : battleWugongBodyLength(profile.family) * profile.size;
+    return length * battleVfxSpriteAppearance(profile.flightEftId).scale.x;
 }
 
 void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
@@ -161,13 +166,14 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
 KysChess::Battle::BattlePresentationColor battleWugongLightColor(BattleVfxFamily family)
 {
     // 光照使用彩色邊緣，白色亮芯仍保留在原創貼圖，避免多色全部洗成白光。
-    constexpr std::array<BattlePresentationColor, 17> colors{{
+    constexpr std::array<BattlePresentationColor, 19> colors{{
         {255, 162, 72, 255}, {255, 196, 74, 255}, {82, 154, 255, 255},
         {255, 92, 70, 255}, {166, 112, 255, 255}, {54, 198, 203, 255},
         {219, 88, 255, 255}, {255, 201, 100, 255}, {255, 105, 37, 255},
         {79, 194, 255, 255}, {100, 225, 96, 255}, {95, 181, 255, 255},
         {255, 171, 54, 255}, {69, 222, 151, 255}, {100, 165, 255, 255},
-        {134, 183, 228, 255}, {121, 206, 192, 255}
+        {134, 183, 228, 255}, {160, 193, 230, 255},
+        {235, 52, 77, 255}, {255, 222, 161, 255}
     }};
     return colors[static_cast<size_t>(family)];
 }
