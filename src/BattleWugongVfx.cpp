@@ -10,6 +10,29 @@
 
 using KysChess::Battle::BattlePresentationColor;
 
+BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
+    BattlePresentationColor color, float alpha)
+{
+    BattleVfxGeometry strokes;
+    const auto direction = to - from;
+    auto side = Pointf{-direction.y, direction.x};
+    side.normXYTo(1);
+    const int count = std::clamp(int(direction.norm() / 24), 3, 20);
+    auto previous = from;
+    for (int i = 1; i <= count; ++i)
+    {
+        const float t = float(i) / count;
+        const auto hash = static_cast<std::uint32_t>(seed * 97 + i * 101 + frame / 2 * 53);
+        const float bend = i == count ? 0 : (int((hash * 2654435761u) >> 26) - 32) / 32.0f * 6;
+        const auto next = from + direction * t + side * bend;
+        BattleVfxShapes::line(strokes, previous, next, color, 3.5f, alpha * .14f);
+        BattleVfxShapes::line(strokes, previous, next, color, 1.3f, alpha * .85f);
+        BattleVfxShapes::line(strokes, previous, next, {230, 242, 255, 255}, .65f, alpha * .7f);
+        previous = next;
+    }
+    return strokes;
+}
+
 namespace BattleVfxShapes
 {
 void line(BattleVfxGeometry& out, Pointf from, Pointf to, BattlePresentationColor color, float width, float alpha)
@@ -44,14 +67,14 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
     using namespace KysChess;
     switch (eftId)
     {
-    case EFT_QI_PROJECTILE: return {{.86f, 1.5f}, .95f};
-    case EFT_MERIDIAN_PROJECTILE: return {{.84f, .65f}, 1};
-    case EFT_PALM_PROJECTILE: return {{.74f, .5f}, 1};
+    case EFT_QI_PROJECTILE: return {{.65f, 1.5f}, .95f};
+    case EFT_MERIDIAN_PROJECTILE: return {{.54f, .48f}, 1};
+    case EFT_PALM_PROJECTILE: return {{.62f, .46f}, 1};
     case EFT_QI_CAST: return {{.8f, .8f}, .9f};
     case EFT_MERIDIAN_CAST: return {{.68f, .68f}, .85f};
     case EFT_PALM_CAST: return {{.55f, .55f}, .8f};
-    case EFT_QI_IMPACT: return {{.95f, .95f}, 1};
-    case EFT_MERIDIAN_IMPACT: return {{.85f, .85f}, 1};
+    case EFT_QI_IMPACT: return {{.82f, .82f}, 1};
+    case EFT_MERIDIAN_IMPACT: return {{.72f, .72f}, 1};
     }
     if (eftId >= BattleWugongFirstEft && eftId <= BattleWugongLastEft)
     {
@@ -59,20 +82,26 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
         const int phase = (eftId - BattleWugongFirstEft) % 4;
         // 命中短擊有獨立的完整輪廓，不套用飛行彈體的縮薄及低透明度。
         if (phase == static_cast<int>(BattleVfxPhase::Impact))
-            return family == BattleVfxFamily::Blade ? BattleVfxSpriteAppearance{{.66f, .66f}, 1}
-                : BattleVfxSpriteAppearance{{.86f, .86f}, 1};
-        if (family == BattleVfxFamily::Blade) return {{.78f, .86f}, .82f};
-        if (family == BattleVfxFamily::BloodBlade) return {{.96f, .88f}, .88f};
-        if (family == BattleVfxFamily::DuguNineSwords) return {{.82f, .88f}, .94f};
+            return family == BattleVfxFamily::Blade ? BattleVfxSpriteAppearance{{.60f, .60f}, 1}
+                : family == BattleVfxFamily::SevenStar ? BattleVfxSpriteAppearance{{.70f, .70f}, .92f}
+                : BattleVfxSpriteAppearance{{.74f, .74f}, 1};
+        if (phase == static_cast<int>(BattleVfxPhase::Cast)) return {{.62f, .62f}, .90f};
+        if (family == BattleVfxFamily::SevenStar)
+            return phase == static_cast<int>(BattleVfxPhase::Flight)
+                ? BattleVfxSpriteAppearance{{.82f, .70f}, .92f}
+                : BattleVfxSpriteAppearance{{.75f, .75f}, .90f};
+        if (family == BattleVfxFamily::Blade) return {{.70f, .82f}, .82f};
+        if (family == BattleVfxFamily::BloodBlade) return {{.64f, .78f}, .88f};
+        if (family == BattleVfxFamily::DuguNineSwords) return {{.56f, .78f}, .94f};
         // 劍弧保留曲線輪廓，避免沿用細長彈體的橫截面壓縮。
-        if (battleWugongUsesSlash(family)) return {{.74f, .80f}, .86f};
+        if (battleWugongUsesSlash(family)) return {{.54f, .74f}, .86f};
         if (phase == static_cast<int>(BattleVfxPhase::Flight))
         {
-            const float thickness = family == BattleVfxFamily::Finger ? .24f
-                : family == BattleVfxFamily::Palm ? .5f
+            const float thickness = family == BattleVfxFamily::Finger ? .30f
+                : family == BattleVfxFamily::Palm ? .46f
                 : family == BattleVfxFamily::Protection ? .34f
                 : family == BattleVfxFamily::Sword || family == BattleVfxFamily::Whip ? .38f : .46f;
-            return {{.82f, thickness}, .86f};
+            return {{.54f, thickness}, .90f};
         }
         return {{.78f, .78f}, 1};
     }
@@ -144,6 +173,7 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
             if (event.effectId != magic.EffectID) break;
             event.effectId = magic.BattleVisualEffectID;
             event.visualEffectId = event.effectId;
+            event.travelStyle = magic.BattleTravelStyle;
             break;
         case BattleVisualEventType::ProjectileSpawned:
         case BattleVisualEventType::ProjectileMoved:
@@ -166,14 +196,14 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
 KysChess::Battle::BattlePresentationColor battleWugongLightColor(BattleVfxFamily family)
 {
     // 光照使用彩色邊緣，白色亮芯仍保留在原創貼圖，避免多色全部洗成白光。
-    constexpr std::array<BattlePresentationColor, 19> colors{{
+    constexpr std::array<BattlePresentationColor, 20> colors{{
         {255, 162, 72, 255}, {255, 196, 74, 255}, {82, 154, 255, 255},
         {255, 92, 70, 255}, {166, 112, 255, 255}, {54, 198, 203, 255},
         {219, 88, 255, 255}, {255, 201, 100, 255}, {255, 105, 37, 255},
         {79, 194, 255, 255}, {100, 225, 96, 255}, {95, 181, 255, 255},
         {255, 171, 54, 255}, {69, 222, 151, 255}, {100, 165, 255, 255},
         {134, 183, 228, 255}, {160, 193, 230, 255},
-        {235, 52, 77, 255}, {255, 222, 161, 255}
+        {235, 52, 77, 255}, {255, 222, 161, 255}, {160, 218, 235, 255}
     }};
     return colors[static_cast<size_t>(family)];
 }

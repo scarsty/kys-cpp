@@ -63,8 +63,8 @@ TEST_CASE("Walls reveal their face and occlude sight and light behind them", "[b
 
     fog.update(allies, 100, lights);
     CHECK(fog.visible({140, 100}));
-    CHECK(fog.lightGlow({100, 100}).r > 0);
-    CHECK(fog.lightGlow({140, 100}).r == 0);
+    CHECK(fog.surfaceLight({100, 100}, true).diffuse.r > 0);
+    CHECK(fog.surfaceLight({140, 100}, true).diffuse.r == 0);
 }
 
 TEST_CASE("A diagonal wall corner cannot leak sight", "[battle][fog]")
@@ -85,10 +85,10 @@ TEST_CASE("Transient light illuminates visible terrain without granting sight", 
     const std::array allies{Pointf{70, 100}};
     const std::array lights{BattleFogLight{{90, 100}, 150, {255, 150, 60, 255}}};
     fog.update(allies, 60, lights);
-    const auto glow = fog.lightGlow({90, 100});
+    const auto glow = fog.surfaceLight({90, 100}, true).diffuse;
     CHECK(glow.r > glow.g);
     CHECK(glow.g > glow.b);
-    CHECK(fog.lightGlow({180, 100}).r == 0);
+    CHECK(fog.surfaceLight({250, 100}, true).diffuse.r == 0);
     CHECK_FALSE(fog.visible({180, 100}));
     const auto lit = fog.spriteLight({90, 100}, {255, 255, 255, 123});
     fog.update(allies, 60, {});
@@ -97,7 +97,7 @@ TEST_CASE("Transient light illuminates visible terrain without granting sight", 
     CHECK(lit.g == ambient.g);
     CHECK(lit.b == ambient.b);
     CHECK(lit.a == 123);
-    CHECK(fog.lightGlow({90, 100}).r == 0);
+    CHECK(fog.surfaceLight({90, 100}, true).diffuse.r == 0);
 }
 
 TEST_CASE("Projectile glow fades across nearby body surfaces with the source color", "[battle][fog][lighting]")
@@ -106,10 +106,10 @@ TEST_CASE("Projectile glow fades across nearby body surfaces with the source col
     const std::array lights{BattleFogLight{{100, 100, 78}, 150, {255, 150, 60, 255}, .28f, .85f}};
     fog.setLights(lights);
     CHECK(fog.hasActorLights());
-    const auto center = fog.spriteGlow({100, 100, 78});
-    const auto near = fog.spriteGlow({100, 100, 89});
-    const auto middle = fog.spriteGlow({100, 100, 100});
-    const auto edge = fog.spriteGlow({100, 100, 111});
+    const auto center = fog.surfaceLight({100, 100, 78}).diffuse;
+    const auto near = fog.surfaceLight({100, 100, 89}).diffuse;
+    const auto middle = fog.surfaceLight({100, 100, 100}).diffuse;
+    const auto edge = fog.surfaceLight({100, 100, 111}).diffuse;
     CHECK(center.r > near.r);
     CHECK(near.r > middle.r);
     CHECK(middle.r > edge.r);
@@ -118,17 +118,17 @@ TEST_CASE("Projectile glow fades across nearby body surfaces with the source col
     CHECK(center.g > center.b);
     CHECK(middle.r > middle.g);
     CHECK(middle.g > middle.b);
-    CHECK(fog.spriteGlow({100, 100, 122}).r == 0);
-    CHECK(fog.spriteGlow({100, 100, 0}).r == 0);
-    CHECK(fog.spriteGlow({145, 100, 78}).r == 0);
+    CHECK(fog.surfaceLight({100, 100, 228}).diffuse.r == 0);
+    CHECK(fog.surfaceLight({100, 100, 0}).diffuse.r > 0);
+    CHECK(fog.surfaceLight({250, 100, 78}).diffuse.r == 0);
     CHECK_FALSE(fog.visible({100, 100}));
 
     const std::array moved{BattleFogLight{{140, 100, 78}, 150, {60, 150, 255, 255}, .28f, .85f}};
     fog.setLights(moved);
-    const auto passing = fog.spriteGlow({140, 100, 78});
+    const auto passing = fog.surfaceLight({140, 100, 78}).diffuse;
     CHECK(passing.b > passing.g);
     CHECK(passing.g > passing.r);
-    CHECK(fog.spriteGlow({100, 100, 78}).r < edge.r);
+    CHECK(passing.b > fog.surfaceLight({100, 100, 78}).diffuse.b);
     CHECK_FALSE(fog.visible({140, 100}));
 }
 
@@ -137,19 +137,19 @@ TEST_CASE("Overlapping projectile lights retain a bounded strongest tint", "[bat
     auto fog = openMap();
     const BattleFogLight warm{{100, 100, 78}, 150, {255, 150, 60, 255}, .28f, .85f};
     fog.setLights(std::array{warm});
-    const auto single = fog.spriteGlow(warm.position);
+    const auto single = fog.surfaceLight(warm.position).diffuse;
     std::vector<BattleFogLight> crowd(20, warm);
     crowd.push_back({warm.position, 150, {60, 150, 255, 255}, .28f, .6f});
     fog.setLights(crowd);
-    const auto overlapping = fog.spriteGlow(warm.position);
-    CHECK(overlapping.r == single.r);
-    CHECK(overlapping.g == single.g);
-    CHECK(overlapping.b == single.b);
+    const auto overlapping = fog.surfaceLight(warm.position).diffuse;
+    CHECK(overlapping.r >= single.r);
+    CHECK(overlapping.g >= single.g);
+    CHECK(overlapping.b >= single.b);
 
     crowd.front().actorStrength = 5;
     fog.setLights(crowd);
-    const auto capped = fog.spriteGlow(warm.position);
-    CHECK(capped.r <= 24);
+    const auto capped = fog.surfaceLight(warm.position).diffuse;
+    CHECK(capped.r <= 220);
     CHECK(capped.r > capped.g);
     CHECK(capped.g > capped.b);
 }
@@ -162,13 +162,13 @@ TEST_CASE("Walls occlude body glow and ground lights do not illuminate bodies", 
     fog.reset(32, 10, blockers);
     const std::array lights{BattleFogLight{{100, 100, 78}, 150, {255, 150, 60, 255}, .28f, .85f}};
     fog.setLights(lights);
-    CHECK(fog.spriteGlow({110, 100, 78}).r > 0);
-    CHECK(fog.spriteGlow({140, 100, 78}).r == 0);
+    CHECK(fog.surfaceLight({110, 100, 78}).diffuse.r > 0);
+    CHECK(fog.surfaceLight({140, 100, 78}).diffuse.r == 0);
 
     const std::array groundOnly{BattleFogLight{{100, 100, 78}, 150, {255, 150, 60, 255}, .28f}};
     fog.setLights(groundOnly);
     CHECK_FALSE(fog.hasActorLights());
-    CHECK(fog.spriteGlow({100, 100, 78}).r == 0);
+    CHECK(fog.surfaceLight({100, 100, 78}).diffuse.r == 0);
     fog.setLights({});
     CHECK_FALSE(fog.hasActorLights());
 }

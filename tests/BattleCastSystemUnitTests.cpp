@@ -613,6 +613,31 @@ TEST_CASE("BattleCastSystem_CommittedCastReturnsAttackSpawnRequest", "[battle][c
     CHECK_FALSE(result.decision.ultimate);
 }
 
+TEST_CASE("BattleCastSystem_WaveRulesApplyOnlyToRangedOperations", "[battle][cast][wave]")
+{
+    auto input = basicInput();
+    input.normalSkill.selectDistance = 6;
+    for (const auto style : {BattleAttackTravelStyle::QiWave, BattleAttackTravelStyle::QiBurst})
+    {
+        input.normalSkill.travelStyle = style;
+        const auto ranged = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::RangedProjectile);
+        REQUIRE(ranged.attackSpawnRequests.size() == 1);
+        const auto& wave = ranged.attackSpawnRequests.front().initial;
+        CHECK(wave.delivery == BattleAttackDelivery::effect());
+        CHECK(wave.travelStyle == style);
+        CHECK_FALSE(wave.track);
+        CHECK(wave.through);
+        CHECK(wave.bounceRemaining == 0);
+        if (style == BattleAttackTravelStyle::QiBurst)
+            CHECK((wave.position - input.unit.position).norm() == Catch::Approx(0));
+
+        const auto melee = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::Melee);
+        REQUIRE(melee.attackSpawnRequests.size() == 1);
+        CHECK(melee.attackSpawnRequests.front().initial.delivery == BattleAttackDelivery::contact());
+        CHECK(melee.attackSpawnRequests.front().initial.travelStyle == BattleAttackTravelStyle::Projectile);
+    }
+}
+
 TEST_CASE("BattleCastSystem_MeleeSpawnUsesConfiguredOriginAndFrameCount", "[battle][cast]")
 {
     auto input = basicInput();

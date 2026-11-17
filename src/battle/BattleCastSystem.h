@@ -63,6 +63,7 @@ struct BattleCastSkillState
     double blinkReach = 0.0;
     bool forceRanged = false;
     bool rangedStyle = false;
+    BattleAttackTravelStyle travelStyle{};
 };
 
 int advanceOperationCountAfterCommittedCast(int operationCount,

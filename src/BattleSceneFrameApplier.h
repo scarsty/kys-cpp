@@ -5,6 +5,7 @@
 #include "BattleSceneCamera.h"
 #include "BattleScenePresentationConstants.h"
 #include "BattleSceneUnitStore.h"
+#include "BattleSceneRenderMath.h"
 #include "BattleStatusVfx.h"
 #include "ChessEftIds.h"
 #include "Point.h"
@@ -101,12 +102,11 @@ private:
 
 namespace BattleSceneFrameApplierDetail
 {
-inline constexpr int HURT_FLASH_DURATION = 15;
+inline constexpr int HURT_FLASH_DURATION = BattleSceneRenderMath::HurtFlashFrames;
 inline constexpr int BLINK_SOUND_EFFECT_ID = 11;
 inline constexpr int CAMERA_DEATH_ZOOM_FRAMES = 30;
 inline constexpr int CAMERA_BATTLE_END_ZOOM_FRAMES = 30;
 inline constexpr int CAMERA_DEATH_SLOW_FRAMES = 10;
-inline constexpr int CAMERA_BATTLE_END_SLOW_FRAMES = 30;
 
 inline Color toSceneColor(KysChess::Battle::BattlePresentationColor color)
 {
@@ -137,10 +137,12 @@ inline std::uint8_t damageTextAlpha(int damage, int maxHp)
     return static_cast<std::uint8_t>(192 + (255 - 192) * impactScale);
 }
 
-inline std::string damageNumberText(int damage)
+inline std::string damageNumberText(int damage, int criticalMultiplier)
 {
     assert(damage > 0);
-    return std::to_string(-damage);
+    assert(criticalMultiplier == 0 || criticalMultiplier >= 100);
+    if (criticalMultiplier == 0) return std::to_string(-damage);
+    return std::format("-{} ({})", damage, KysChess::Battle::criticalMultiplierLabel(criticalMultiplier));
 }
 
 inline std::set<int> damagedUnitIdsFor(const std::vector<KysChess::Battle::BattleLogEvent>& logs)
@@ -211,6 +213,16 @@ void BattleSceneFrameApplier::apply(
         std::erase_if(bindings_.attackEffects, [unitId](const auto& effect)
             { return effect.FollowUnitId == unitId; });
         bindings_.hurtFlashTimers.erase(unitId);
+    }
+    if (std::ranges::any_of(frame.gameplayEvents, [](const auto& event)
+        { return event.type == KysChess::Battle::BattleGameplayEventType::BattleEnded; }))
+    {
+        // 保留最後的接觸與定點招式，清除飛行、起手及附著提示，不延續新的攻擊。
+        std::erase_if(bindings_.attackEffects, [](const auto& effect) {
+            return effect.FollowUnitId >= 0 || (effect.WugongPhase != BattleVfxPhase::Impact
+                && effect.WugongPhase != BattleVfxPhase::Strike);
+        });
+        bindings_.roleEchoEffects.clear();
     }
     applyFrameEffects(frame, effects);
 }
@@ -284,8 +296,8 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
         {
             bindings_.camera.focusOn(bindings_.cameraPosition, CAMERA_BATTLE_END_ZOOM_FRAMES);
         }
-        bindings_.playbackPacing.startHitStop(60, CAMERA_BATTLE_END_SLOW_FRAMES);
-        bindings_.cameraShakeUpdatesRemaining = 60;
+        bindings_.playbackPacing.startBattleEnd();
+        bindings_.cameraShakeUpdatesRemaining = 6;
     }
 }
 
@@ -398,6 +410,7 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     effect.VisualEffectId = event.effectId;
     effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
     effect.RoleEffectType = event.roleEffectType;
+    effect.UltimateCast = event.ultimateCast;
     effect.WugongVfx = battleWugongVfxProfile(event.visualEffectId);
     if (effect.WugongVfx)
     {
@@ -433,7 +446,9 @@ void BattleSceneFrameApplier::spawnDamageNumber(
 
     // 同一目標短時間內的連擊共用數字；不重設壽命，避免持續受擊時文字不散。
     const auto recent = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
-        return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0 && text.Frame <= 6;
+        return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0
+            && text.CriticalMultiplier == event.criticalMultiplier
+            && text.Frame <= BattleDamageMergeFrames;
     });
     const int damage = event.amount + (recent == bindings_.textEffects.end() ? 0 : recent->DamageAmount);
     const int size = BattleSceneFrameApplierDetail::damageTextSize(event.textSize, damage, unit->maxHp)
@@ -443,23 +458,37 @@ void BattleSceneFrameApplier::spawnDamageNumber(
     {
         recent->Pos = unit->position;
         recent->DamageAmount = damage;
-        recent->Text = BattleSceneFrameApplierDetail::damageNumberText(damage);
+        recent->Text = BattleSceneFrameApplierDetail::damageNumberText(damage, event.criticalMultiplier);
         recent->Size = std::max(recent->Size, size);
-        recent->color.a = alpha;
+        recent->color.a = std::max(recent->color.a, alpha);
         return;
     }
-    // 每名棋子最多保留兩個傷害數字，允許重疊，讓大傷害留在上層。
+    // 普通傷害維持一組；重大傷害或暴擊容許第二組，仍可彼此重疊。
+    const bool hasCritical = std::ranges::any_of(bindings_.textEffects, [&](const auto& text) {
+        return text.FollowUnitId == event.targetUnitId && text.CriticalMultiplier > 0;
+    });
+    const int maximum = event.criticalMultiplier > 0 || hasCritical || damage >= unit->maxHp / 5 ? 2 : 1;
     int active{};
     for (const auto& text : bindings_.textEffects)
         if (text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0) ++active;
-    if (active >= 2)
-        bindings_.textEffects.erase(std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
-            return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0;
-        }));
+    for (; active >= maximum; --active)
+    {
+        // 先替換普通數字，避免後續普通命中立刻抹去暴擊倍率。
+        auto oldest = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
+            return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0
+                && text.CriticalMultiplier == 0;
+        });
+        if (oldest == bindings_.textEffects.end())
+            oldest = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
+                return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0;
+            });
+        bindings_.textEffects.erase(oldest);
+    }
 
     BattleTextEffect effect;
     effect.DamageAmount = damage;
-    effect.Text = BattleSceneFrameApplierDetail::damageNumberText(damage);
+    effect.CriticalMultiplier = event.criticalMultiplier;
+    effect.Text = BattleSceneFrameApplierDetail::damageNumberText(damage, event.criticalMultiplier);
     effect.color = BattleSceneFrameApplierDetail::toSceneColor(event.color);
     effect.Pos = unit->position;
     effect.FollowUnitId = event.targetUnitId;
@@ -521,9 +550,9 @@ void BattleSceneFrameApplier::impactProjectile(
     effect.ImpactFrames = BattleImpactLightFrames;
     if (!effect.Through)
     {
-        BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
+        BattleSceneFrameApplierDetail::finishProjectile(effect, 3);
     }
-    spawnContact(effect, event.targetUnitId, event.impactSceneShake > 0, effects);
+    spawnContact(effect, event.targetUnitId, event.ultimateCast || event.impactSceneShake > 0, effects);
 }
 
 template <class Effects>
@@ -533,21 +562,21 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     const auto profile = effect.WugongVfx.value_or(*battleWugongVfxProfile(
         battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight)));
     const int impactId = battleWugongEftId(profile, BattleVfxPhase::Impact);
-    // 同幀齊射命中同一人只合成一個接觸亮芯；傷害、彈道與貫穿結算仍各自保留。
-    const bool existingContact = std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
+    // 同一落點短時間共用一個主接觸，即使不同武功命中亦不疊滿身體。
+    auto existingContact = std::ranges::find_if(bindings_.attackEffects, [&](const auto& active)
     {
         if (active.TargetUnitId != targetUnitId || active.WugongPhase != BattleVfxPhase::Impact
-            || active.Frame > 2) return false;
-        return active.VisualEffectId == impactId;
+            || active.Frame >= 6) return false;
+        return (active.Pos - effect.ImpactPosition).norm() <= 48;
     });
-    if (existingContact) return;
+    if (existingContact != bindings_.attackEffects.end() && (!strong || existingContact->UltimateCast)) return;
     // 接觸閃光固定於命中當下的位置，受擊者及屍體移動不會把它帶走。
     BattleAttackEffect impact;
     impact.WugongPhase = BattleVfxPhase::Impact;
     impact.VisualEffectId = impactId;
     impact.WugongVfx = profile;
-    impact.TotalEffectFrame = KysChess::isSignatureBattleEffect(profile.flightEftId)
-        ? effects.effectFrameCount(std::format("eft/eft{:03}", impactId)) : strong ? 20 : 16;
+    impact.TotalEffectFrame = strong ? 14 : KysChess::isSignatureBattleEffect(profile.flightEftId)
+        ? std::min(10, effects.effectFrameCount(std::format("eft/eft{:03}", impactId))) : 8;
     impact.TotalFrame = impact.TotalEffectFrame;
     impact.Pos = effect.ImpactPosition;
     impact.RenderDirection = effect.RenderDirection;
@@ -558,8 +587,15 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     impact.ImpactFrames = BattleImpactLightFrames;
     impact.VisualOnly = 1;
     impact.Through = effect.Through;
+    impact.UltimateCast = strong;
     impact.Tint.a = 255;
-    bindings_.attackEffects.push_back(std::move(impact));
+    if (existingContact == bindings_.attackEffects.end()) bindings_.attackEffects.push_back(std::move(impact));
+    else
+    {
+        // 絕招可提升普通提示，但不把動畫倒回第一幀。
+        impact.Frame = existingContact->Frame;
+        *existingContact = std::move(impact);
+    }
 }
 
 template <class Effects>
@@ -570,7 +606,7 @@ void BattleSceneFrameApplier::expireProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
-    BattleSceneFrameApplierDetail::finishProjectile(effect, 5);
+    BattleSceneFrameApplierDetail::finishProjectile(effect, 3);
 }
 
 template <class Effects>
@@ -615,12 +651,22 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     effect.Tint = { 255, 255, 255, 255 };
     effect.VisualTeam = resolveVisualTeam(event.sourceUnitId);
     effect.Through = event.through ? 1 : 0;
+    effect.UltimateCast = event.ultimateCast;
+    effect.TravelStyle = event.travelStyle;
+    effect.TravelOrigin = event.travelOrigin;
+    effect.TravelTarget = event.travelTarget;
     effect.Pos = event.position;
     effect.Velocity = event.velocity;
     if (event.velocity.norm() > 0.01f) effect.RenderDirection = event.velocity;
     else if (event.skillId >= 0 && effect.RenderDirection.norm() == 0.0f)
         effect.RenderDirection = bindings_.units.requireRuntimeUnit(event.sourceUnitId).motion.facing;
     effect.TotalFrame = std::max(1, event.durationFrames);
+    if (effect.TravelStyle == KysChess::Battle::BattleAttackTravelStyle::Conduction)
+    {
+        effect.HasLaunchPose = false;
+        effect.TotalFrame = std::max(8, effect.TotalFrame);
+        effect.Trail.clear();
+    }
     effect.WugongVfx = battleWugongVfxProfile(event.visualEffectId);
     if (effect.WugongVfx)
     {

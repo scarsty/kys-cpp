@@ -186,7 +186,7 @@ TEST_CASE("BattleSceneFrameApplier_DoesNotOwnBattleReportMutation", "[battle][sc
     fixture.applier.apply(frame, fixture.effects);
 
     CHECK(fixture.attackEffects.size() == 1);
-    CHECK(fixture.hurtFlashTimers.at(1) == 15);
+    CHECK(fixture.hurtFlashTimers.at(1) == 4);
 }
 
 TEST_CASE("BattleSceneFrameApplier_CoalescesDamageSceneEffectsPerDamagedUnitPerFrame", "[battle][scene_frame_applier]")
@@ -201,9 +201,10 @@ TEST_CASE("BattleSceneFrameApplier_CoalescesDamageSceneEffectsPerDamagedUnitPerF
     fixture.applier.apply(frame, fixture.effects);
 
     REQUIRE(fixture.hurtFlashTimers.size() == 1);
-    CHECK(fixture.hurtFlashTimers.at(1) == 15);
+    CHECK(fixture.hurtFlashTimers.at(1) == 4);
     REQUIRE(fixture.attackEffects.size() == 1);
-    CHECK(fixture.attackEffects[0].FollowUnitId == 1);
+    CHECK(fixture.attackEffects[0].FollowUnitId == -1);
+    CHECK(fixture.attackEffects[0].TargetUnitId == 1);
     const auto& effect = fixture.attackEffects[0];
     REQUIRE(effect.WugongVfx);
     CHECK(effect.WugongPhase == BattleVfxPhase::Impact);
@@ -224,14 +225,17 @@ TEST_CASE("BattleSceneFrameApplier_AppliesUnitDeathCameraFreezeSlowShakeAndBattl
     CHECK(fixture.battleResult == 0);
     CHECK(fixture.playbackPacing.frozen());
     CHECK(fixture.playbackPacing.slowMotionActive());
-    CHECK(fixture.cameraShakeUpdatesRemaining == 60);
+    CHECK(fixture.cameraShakeUpdatesRemaining == 6);
     CHECK(fixture.camera.closeUpFrames() == 30);
 
-    for (int update = 0; update < 60; ++update)
+    for (int update = 0; update < 4; ++update)
         CHECK(fixture.playbackPacing.advance() == BattlePlaybackStep::HitStop);
-    for (int update = 1; update <= 120; ++update)
-        CHECK(fixture.playbackPacing.advance() == (update % 4 == 0
+    for (int update = 1; update <= 48; ++update)
+        CHECK(fixture.playbackPacing.advance() == (update % 2 == 0
             ? BattlePlaybackStep::AdvanceCombat : BattlePlaybackStep::SlowMotionWait));
+    REQUIRE(fixture.playbackPacing.active());
+    for (int update = 0; update < 12; ++update)
+        CHECK(fixture.playbackPacing.advance() == BattlePlaybackStep::HitStop);
     CHECK_FALSE(fixture.playbackPacing.active());
 }
 
@@ -290,7 +294,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEff
     CHECK(effect.Pos.x == 12.0f);
     CHECK(effect.Velocity.x == 2.0f);
     CHECK(effect.TotalFrame == 40);
-    CHECK(effect.Frame == 32);
+    CHECK(effect.Frame == 37);
     CHECK(effect.Tint.r == 255);
     CHECK(effect.Tint.g == 255);
     CHECK(effect.Tint.b == 255);
@@ -692,7 +696,7 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
     REQUIRE(projectile.WugongVfx);
     CHECK(projectile.FollowUnitId == -1);
     CHECK(projectile.Path.empty());
-    CHECK(projectile.Frame == 52);
+    CHECK(projectile.Frame == 57);
     const auto& contact = fixture.attackEffects.back();
     REQUIRE(contact.WugongVfx);
     CHECK(contact.WugongVfx->family == BattleVfxFamily::Sword);
@@ -959,7 +963,7 @@ TEST_CASE("Projectile trails follow sampled turns and impact light stays at the 
     CHECK(projectile.ImpactFrames == 0);
 }
 
-TEST_CASE("BattleSceneFrameApplier_DamageNumberEmphasizesCriticalWithoutExtraText", "[battle][scene_frame_applier]")
+TEST_CASE("BattleSceneFrameApplier_DamageNumberDisplaysCriticalMultiplier", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
     BattlePresentationFrame frame;
@@ -974,7 +978,150 @@ TEST_CASE("BattleSceneFrameApplier_DamageNumberEmphasizesCriticalWithoutExtraTex
     fixture.applier.apply(frame, fixture.effects);
 
     REQUIRE(fixture.textEffects.size() == 1);
-    CHECK(fixture.textEffects.front().Text == "-125");
+    CHECK(fixture.textEffects.front().Text == "-125 (x1.5)");
+    CHECK(fixture.textEffects.front().CriticalMultiplier == 150);
     CHECK(fixture.textEffects.front().Size == BattleSceneFrameApplierDetail::damageTextSize(
         24, 125, fixture.fixture.store.requireRuntimeUnit(1).vitals.maxHp) + 3);
+}
+
+TEST_CASE("Critical multipliers remain distinct when ordinary and critical hits overlap", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    BattlePresentationFrame frame;
+    BattleVisualEvent number;
+    number.type = BattleVisualEventType::DamageNumber;
+    number.targetUnitId = 1;
+    number.amount = 125;
+    number.criticalMultiplier = 150;
+    const auto apply = [&] {
+        frame.visualEvents = {number};
+        fixture.applier.apply(frame, fixture.effects);
+    };
+    apply();
+    fixture.textEffects.front().Frame = 5;
+
+    number.amount = 20;
+    number.criticalMultiplier = 0;
+    apply();
+    REQUIRE(fixture.textEffects.size() == 2);
+    CHECK(fixture.textEffects[0].Text == "-125 (x1.5)");
+    CHECK(fixture.textEffects[1].Text == "-20");
+
+    number.amount = 25;
+    number.criticalMultiplier = 150;
+    apply();
+    REQUIRE(fixture.textEffects.size() == 2);
+    CHECK(fixture.textEffects[0].Text == "-150 (x1.5)");
+    CHECK(fixture.textEffects[0].Frame == 5);
+    CHECK(fixture.textEffects[1].Text == "-20");
+
+    number.amount = 30;
+    number.criticalMultiplier = 200;
+    apply();
+    REQUIRE(fixture.textEffects.size() == 2);
+    CHECK(fixture.textEffects[0].Text == "-150 (x1.5)");
+    CHECK(fixture.textEffects[1].Text == "-30 (x2)");
+
+    number.amount = 40;
+    number.criticalMultiplier = 0;
+    apply();
+    number.amount = 10;
+    apply();
+    REQUIRE(fixture.textEffects.size() == 2);
+    CHECK(fixture.textEffects[0].Text == "-30 (x2)");
+    CHECK(fixture.textEffects[1].Text == "-50");
+}
+
+TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it without restarting", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent hit;
+    hit.type = BattleVisualEventType::ProjectileHit;
+    hit.effectId = 70;
+    hit.sourceUnitId = 0;
+    hit.targetUnitId = 1;
+    hit.position = {100, 0};
+    hit.durationFrames = 60;
+    hit.through = true;
+    hit.visualEffectId = battleWugongEftId(BattleVfxFamily::Sword, BattleVfxPhase::Flight);
+    BattlePresentationFrame frame;
+    frame.visualEvents = {hit};
+    fixture.applier.apply(frame, fixture.effects);
+    for (int i = 0; i < 2; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+    hit.effectId = 71;
+    hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
+    frame.visualEvents = {hit};
+    fixture.applier.apply(frame, fixture.effects);
+    const auto contacts = [&] {
+        return std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
+            { return effect.WugongPhase == BattleVfxPhase::Impact; });
+    };
+    REQUIRE(contacts() == 1);
+    CHECK(std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
+        { return effect.WugongPhase == BattleVfxPhase::Flight; }) == 2);
+    hit.ultimateCast = true;
+    frame.visualEvents = {hit};
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(contacts() == 1);
+    const auto impact = std::ranges::find_if(fixture.attackEffects, [](const auto& effect)
+        { return effect.WugongPhase == BattleVfxPhase::Impact; });
+    REQUIRE(impact != fixture.attackEffects.end());
+    CHECK(impact->UltimateCast);
+    CHECK(impact->VisualEffectId == KysChess::EFT_MERIDIAN_IMPACT);
+    CHECK(impact->Frame == 2);
+    CHECK(impact->Pos.x == 100);
+    CHECK(impact->FollowUnitId == -1);
+}
+
+TEST_CASE("Battle ending keeps final damage and stationary contact but drops travelling and attached cues", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    for (const auto phase : {BattleVfxPhase::Flight, BattleVfxPhase::Cast,
+        BattleVfxPhase::Impact, BattleVfxPhase::Strike, BattleVfxPhase::Cancel})
+    {
+        BattleAttackEffect effect;
+        effect.WugongPhase = phase;
+        effect.FollowUnitId = phase == BattleVfxPhase::Cast ? 0 : -1;
+        fixture.attackEffects.push_back(effect);
+    }
+    BattlePresentationFrame frame;
+    BattleVisualEvent damage;
+    damage.type = BattleVisualEventType::DamageNumber;
+    damage.targetUnitId = 1;
+    damage.amount = 20;
+    frame.visualEvents.push_back(damage);
+    frame.gameplayEvents.push_back({BattleGameplayEventType::BattleEnded, 100, -1, -1, 0});
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.attackEffects.size() == 2);
+    CHECK(fixture.attackEffects[0].WugongPhase == BattleVfxPhase::Impact);
+    CHECK(fixture.attackEffects[1].WugongPhase == BattleVfxPhase::Strike);
+    REQUIRE(fixture.textEffects.size() == 1);
+    CHECK(fixture.textEffects[0].Text == "-20");
+    CHECK(fixture.playbackPacing.ending());
+}
+
+TEST_CASE("Ordinary damage merges across attackers and replaces stale text without resetting its age", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent damage;
+    damage.type = BattleVisualEventType::DamageNumber;
+    damage.targetUnitId = 1;
+    damage.sourceUnitId = 0;
+    damage.amount = 1;
+    damage.textSize = 30;
+    damage.color.a = 255;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {damage};
+    fixture.applier.apply(frame, fixture.effects);
+    fixture.textEffects[0].Frame = 9;
+    frame.visualEvents[0].sourceUnitId = 1;
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.textEffects.size() == 1);
+    CHECK(fixture.textEffects[0].DamageAmount == 2);
+    CHECK(fixture.textEffects[0].Frame == 9);
+    fixture.textEffects[0].Frame = 18;
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.textEffects.size() == 1);
+    CHECK(fixture.textEffects[0].DamageAmount == 1);
+    CHECK(fixture.textEffects[0].Frame == 0);
 }

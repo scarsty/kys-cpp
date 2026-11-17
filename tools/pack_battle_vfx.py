@@ -12,7 +12,7 @@ from PIL import Image, ImageChops
 
 FAMILIES = ('palm', 'finger', 'sword', 'blade', 'staff', 'whip', 'claw',
             'sound', 'fire', 'frost', 'poison', 'taiji', 'dragon', 'healing', 'protection',
-            'sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords')
+            'sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords', 'seven-star')
 PHASES = ('cast', 'flight', 'impact', 'cancel')
 SLASH_FAMILIES = ('sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords')
 QUALITY = 80
@@ -62,6 +62,20 @@ def sequence(keys, duration, loop=False):
     return result
 
 
+def ground_effects(source, destination):
+    atlas = Image.open(source / 'melee-qi-ground.png').convert('RGBA')
+    assert atlas.getchannel('A').getextrema()[0] == 0
+    entries = []
+    for row, duration in enumerate((12, 20, 14, 14)):
+        keys = [cell(atlas, column, row).resize((192, 128), Image.Resampling.LANCZOS) for column in range(4)]
+        frames = sequence(keys, duration)
+        for i, frame in enumerate(frames):
+            fade = min(1, (i + 1) / 2, (duration - 1 - i) / 4)
+            frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
+        entries.append(pack(destination, 329 + row, frames, (96, 100), f'melee-qi-ground.png/{row}'))
+    return entries
+
+
 def martial(source, destination, name, family):
     source_name = 'palm-hollow.png' if name == 'palm' else 'dugu-nine-swords-jian.png' if name == 'dugu-nine-swords' else f'{name}.png'
     atlas = Image.open(source / source_name).convert('RGBA')
@@ -77,6 +91,8 @@ def martial(source, destination, name, family):
             size = (208, 144) if name in ('blood-blade', 'dugu-nine-swords') else (184, 168)
         if phase == 2:
             size = (152, 152)
+        if name == 'seven-star':
+            size = ((96, 96), (156, 104), (120, 120), (96, 96))[phase]
         anchor = (round(size[0] * (.55 if name in SLASH_FAMILIES else .88)), size[1] // 2) if phase == 1 else (size[0] // 2, size[1] // 2)
         keys = [cell(atlas, column, phase).resize(size, Image.Resampling.LANCZOS) for column in range(4)]
         duration = (10, 16, 16, 10)[phase]
@@ -95,9 +111,20 @@ def main():
     parser.add_argument('--source', type=Path, default=Path('../asset-sources/battle-vfx-inventory'))
     parser.add_argument('--destination', type=Path, default=Path('work/game-dev/resource/eft'))
     parser.add_argument('--allow-partial', action='store_true')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--ground-only', action='store_true')
+    selection.add_argument('--family', choices=FAMILIES)
     args = parser.parse_args()
     args.destination.mkdir(parents=True, exist_ok=True)
     entries = []
+    if args.family:
+        entries = martial(args.source, args.destination, args.family, FAMILIES.index(args.family))
+        print(json.dumps(entries, indent=2))
+        return
+    if args.ground_only:
+        entries = ground_effects(args.source, args.destination)
+        print(json.dumps(entries, indent=2))
+        return
     # 火場保留改版前的20幀正式素材，不再由共用場地圖集覆寫。
     original_fire = args.source / 'area-fire-original.zip'
     if original_fire.exists():
@@ -139,6 +166,8 @@ def main():
             for i, frame in enumerate(frames):
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * min(1, (23 - i) / 5))))
             entries.append(pack(args.destination, first + row, frames, (48, 48), f'{sheet}.png/{row}'))
+    if (args.source / 'melee-qi-ground.png').exists():
+        entries.extend(ground_effects(args.source, args.destination))
     (args.source / 'packed-manifest.json').write_text(json.dumps(entries, indent=2), encoding='utf-8')
     print(f'Packed {len(entries)} EFT groups, {sum(e["bytes"] for e in entries):,} bytes; all WebP Q{QUALITY}.')
 

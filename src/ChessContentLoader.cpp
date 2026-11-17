@@ -99,7 +99,7 @@ bool loadDatabaseRecords(
         data.roles.emplace(definition.ID, std::move(definition));
     }
 
-    auto magics = database.query("select 棋戰特效, magic.* from magic");
+    auto magics = database.query("select 棋戰特效, magic.* , 棋戰投遞, 棋戰彈速 from magic");
     if (!magics.isValid())
     {
         emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "武學資料表無效");
@@ -122,6 +122,8 @@ bool loadDatabaseRecords(
         definition.AttackDistance = magics.getColumnInt(11);
         definition.AddMP = magics.getColumnInt(12);
         definition.HurtMP = magics.getColumnInt(13);
+        definition.BattleTravelStyle = static_cast<Battle::BattleAttackTravelStyle>(magics.getColumnInt(magics.getColumnCount() - 2));
+        definition.BattleProjectileSpeedPct = magics.getColumnInt(magics.getColumnCount() - 1);
         if (!definition.Name.empty() && definition.BattleVisualEffectID < 0)
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",

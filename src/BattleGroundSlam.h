@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-inline constexpr int BattleGroundSlamDurationFrames = 26;
+inline constexpr int BattleGroundSlamDurationFrames = 20;
 
 struct BattleGroundSlamWave
 {
@@ -16,6 +16,8 @@ struct BattleGroundSlamWave
     int ageFrames{};
     float radius{};
     bool ultimate{};
+    int eftId{};
+    int durationFrames{};
     KysChess::Battle::BattlePresentationColor color;
 };
 
@@ -27,8 +29,7 @@ public:
     void addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position);
     std::span<const BattleGroundSlamWave> waves() const { return waves_; }
 
-    // 世界座標的中空壓力弧與低矮風絲，兩種視角及預覽共用。
-    static BattleVfxGeometry geometry(const BattleGroundSlamWave& wave);
+    static BattleVfxSprite sprite(const BattleGroundSlamWave& wave);
 
 private:
     std::vector<BattleGroundSlamWave> waves_;

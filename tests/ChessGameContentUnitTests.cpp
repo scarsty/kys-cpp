@@ -459,7 +459,7 @@ TEST_CASE("synthetic content fingerprint includes the current gameplay schema", 
     // 固定測試自有樣本的指紋，玩法結構變更時明確更新。
     const ChessGameContent content(syntheticContentData(Difficulty::Normal), "0.2.20");
     CHECK(chessSha256Hex(content.contentFingerprint())
-        == "059bd3d1d2a3209e315d2a771e0071dc108cd8f693dde46dc5d0e2b380a14f94");
+        == "3d0c09e9dc7e654d9ddeb08ffad136caa1d3fce123053a1424dd8ad15d533895");
 }
 
 TEST_CASE("0.2.22 only accepts 0.2.21 as an older compatible release", "[chess][content][version]")

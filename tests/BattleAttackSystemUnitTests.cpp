@@ -88,16 +88,10 @@ struct TestAttackWorld : BattleAttackState
         std::pmr::memory_resource* memoryResource = std::pmr::get_default_resource())
     {
         auto events = BattleAttackState::tick(units, lifecycle, memoryResource);
-        std::vector<BattleAttackEvent> hits;
-        std::ranges::copy_if(
-            events,
-            std::back_inserter(hits),
-            [](const BattleAttackEvent& event)
-            {
-                return event.type == BattleAttackEventType::Hit;
-            });
-        for (const auto& hit : hits)
+        for (size_t i = 0; i < events.size(); ++i)
         {
+            const auto hit = events[i];
+            if (hit.type != BattleAttackEventType::Hit) continue;
             auto settled = settleHit(
                 {
                     .attackId = hit.attackId,
@@ -203,6 +197,64 @@ TestAttackWorld attackWorld()
 }
 }  // namespace
 
+TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attack][wave]")
+{
+    auto world = attackWorld();
+    world.hitRadius = 4;
+    auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 98, 20), unit(3, 1, 98, -20),
+        unit(4, 1, 90, 70), unit(5, 1, 200, 0), unit(6, 1, -100, 0), unit(7, 0, 100, 0)});
+    auto wave = attack(10, 1, 0, 0);
+    wave.state.delivery = BattleAttackDelivery::effect();
+    wave.state.travelStyle = BattleAttackTravelStyle::QiWave;
+    wave.state.velocity = {100, 0};
+    wave.state.through = true;
+    wave.state.totalFrame = 6;
+    world.addAttack(std::move(wave));
+    const auto first = world.tick(units);
+    CHECK(hasEvent(first, BattleAttackEventType::Hit, 10, 2));
+    CHECK(hasEvent(first, BattleAttackEventType::Hit, 10, 3));
+    for (const auto& event : first)
+    {
+        if (event.type != BattleAttackEventType::Hit) continue;
+        CHECK((event.position - units.requireCore(event.unitId).motion.position).norm() == Catch::Approx(0));
+        std::vector<BattleVisualEvent> visual;
+        appendVisualEvents(event, world, 1, visual);
+        REQUIRE(visual.size() == 1);
+        CHECK((visual.front().position - event.position).norm() == Catch::Approx(0));
+    }
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 4));
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 5));
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 6));
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 7));
+    const auto second = world.tick(units);
+    CHECK(hasEvent(second, BattleAttackEventType::Hit, 10, 5));
+    CHECK_FALSE(hasEvent(second, BattleAttackEventType::Hit, 10, 2));
+    CHECK_FALSE(hasEvent(second, BattleAttackEventType::Hit, 10, 3));
+    CHECK_FALSE(world.attacks.front().pendingContact);
+}
+
+TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][attack][wave]")
+{
+    auto world = attackWorld();
+    world.hitRadius = 4;
+    auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, -100, 0), unit(3, 1, 0, 100),
+        unit(4, 1, 200, 0), unit(5, 1, 100, 0)});
+    units.requireCore(5).invincible = 1;
+    auto wave = attack(10, 1, 0, 0);
+    wave.state.delivery = BattleAttackDelivery::effect();
+    wave.state.travelStyle = BattleAttackTravelStyle::QiBurst;
+    wave.state.velocity = {100, 0};
+    wave.state.through = true;
+    world.addAttack(std::move(wave));
+    const auto first = world.tick(units);
+    CHECK(hasEvent(first, BattleAttackEventType::Hit, 10, 2));
+    CHECK(hasEvent(first, BattleAttackEventType::Hit, 10, 3));
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 4));
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 5));
+    const auto second = world.tick(units);
+    CHECK(hasEvent(second, BattleAttackEventType::Hit, 10, 4));
+}
+
 TEST_CASE("BattleAttackSystem_WorldGeometryStartsEmptyUntilSupplied", "[battle][attack][unit]")
 {
     BattleAttackState world;
@@ -276,6 +328,23 @@ TEST_CASE("BattleAttackSystem_AppliesBouncePrimeOnlyToEligibleRequests", "[battl
     CHECK(request.initial.bounceChancePct == 0);
     CHECK(request.initial.bounceRollPct == 0);
     CHECK(request.initial.bounceRange == 0);
+}
+
+TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionButDoesNotConvertWaves", "[battle][attack][wave]")
+{
+    auto request = spawnRequest();
+    request.initial.travelStyle = BattleAttackTravelStyle::Conduction;
+    request.initial.bounceRemaining = 2;
+    request.initial.bounceChancePct = 100;
+    request.initial.bounceRange = 220;
+    CHECK(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
+    CHECK(request.initial.bounceRemaining == 4);
+    CHECK(request.initial.bounceChancePct == 100);
+    CHECK(request.initial.bounceRange == 220);
+    request.initial.delivery = BattleAttackDelivery::effect();
+    request.initial.travelStyle = BattleAttackTravelStyle::QiWave;
+    CHECK_FALSE(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
+    CHECK(request.initial.bounceRemaining == 4);
 }
 
 TEST_CASE("BattleAttackSystem_SpawnAssignsDeterministicAttackIds", "[battle][attack][unit]")
@@ -1174,11 +1243,13 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     CHECK(bounce.state.attackSourceUnitId == 1);
     CHECK(bounce.state.preferredTargetUnitId == 3);
     CHECK(bounce.state.requirePreferredTarget);
-    CHECK(bounce.state.track);
+    CHECK_FALSE(bounce.state.track);
+    CHECK(bounce.state.travelStyle == BattleAttackTravelStyle::Conduction);
+    CHECK(bounce.state.totalFrame == 2);
     CHECK_FALSE(bounce.state.through);
     CHECK(bounce.state.ignoreProjectileCancel);
     CHECK(bounce.state.bounceRemaining == 1);
-    CHECK(bounce.state.position.x == Catch::Approx(74.0f));
+    CHECK(bounce.state.position.x == Catch::Approx(20.0f));
     CHECK(bounce.state.velocity.x > 0.0f);
 
     REQUIRE(events.back().type == BattleAttackEventType::Bounce);

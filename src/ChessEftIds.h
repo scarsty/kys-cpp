@@ -33,6 +33,10 @@ enum Id : int
     EFT_MERIDIAN_IMPACT = 227,
     EFT_MERIDIAN_CAST = 228,
     EFT_BLADE_PROJECTILE = 253,
+    EFT_MELEE_CONTACT = 329,
+    EFT_GROUND_SLAM = 330,
+    EFT_QI_WAVE = 331,
+    EFT_SWORD_ERUPTION = 332,
 };
 
 inline constexpr bool isSignatureBattleEffect(int effectId)
@@ -82,6 +86,10 @@ inline constexpr std::array EFT_ALL = {
     EFT_MERIDIAN_PROJECTILE,
     EFT_MERIDIAN_IMPACT,
     EFT_MERIDIAN_CAST,
+    EFT_MELEE_CONTACT,
+    EFT_GROUND_SLAM,
+    EFT_QI_WAVE,
+    EFT_SWORD_ERUPTION,
 };
 
 } // namespace KysChess

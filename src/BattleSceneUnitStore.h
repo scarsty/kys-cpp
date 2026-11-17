@@ -18,6 +18,7 @@ struct BattleSceneUnitPresentationState
     int shake = 0;
     int attention = 0;
     std::array<int, 5> fightFrames{ };
+    float roleInfoAnchorZ{};
     int combatRevealFrames{ };
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;
 };

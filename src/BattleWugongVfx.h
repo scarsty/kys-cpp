@@ -12,13 +12,13 @@ namespace KysChess { class ChessGameContent; }
 enum class BattleVfxFamily
 {
     Palm, Finger, Sword, Blade, Staff, Whip, Claw, Sound, Fire, Frost, Poison, Taiji, Dragon, Healing, Protection,
-    SwordSlash, SwordArc, BloodBlade, DuguNineSwords
+    SwordSlash, SwordArc, BloodBlade, DuguNineSwords, SevenStar
 };
 
 enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
 
 inline constexpr int BattleWugongFirstEft = 240;
-inline constexpr int BattleWugongLastEft = 315;
+inline constexpr int BattleWugongLastEft = 319;
 inline constexpr int BattleStatusFirstEft = 321;
 inline constexpr int BattleStatusLastEft = 328;
 
@@ -33,6 +33,7 @@ constexpr float battleWugongBodyLength(BattleVfxFamily family)
     if (family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordArc) return 138.0f;
     if (family == BattleVfxFamily::BloodBlade) return 170.0f;
     if (family == BattleVfxFamily::DuguNineSwords) return 184.0f;
+    if (family == BattleVfxFamily::SevenStar) return 137.0f;
     return family == BattleVfxFamily::Dragon ? 211.0f
         : family == BattleVfxFamily::Palm || family == BattleVfxFamily::Sound
         || family == BattleVfxFamily::Taiji || family == BattleVfxFamily::Protection ? 148.0f : 184.0f;
@@ -61,6 +62,9 @@ struct BattleVfxStroke
 };
 
 using BattleVfxGeometry = std::vector<BattleVfxStroke>;
+
+BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
+    KysChess::Battle::BattlePresentationColor color, float alpha = 1);
 
 struct BattleVfxProjection
 {

@@ -1358,7 +1358,9 @@ TEST_CASE("BattleFrameRunner_RefreshesRuntimeCastTargetAtCommitFrame", "[battle]
         {
             return event.type == BattleVisualEventType::ProjectileSpawned;
         });
-    REQUIRE(spawned.size() == 3);
+    REQUIRE(spawned.size() == 1);
+    REQUIRE(state.attacks.attacks.size() == 1);
+    CHECK(state.attacks.attacks.front().state.additionalHitStrengthPcts == std::vector<int>{20, 20});
     CHECK(spawned[0].velocity.x > 0.0f);
     CHECK(spawned[0].velocity.y > 0.0f);
 }
@@ -1977,11 +1979,10 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CommitsRuntimeAutoUltimateReadyInsideC
 
     auto result = runBattleFrame(state);
 
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 4);
+    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
     CHECK(state.nextFrame.queuedAttacks()[0].initial.attackSourceUnitId == 1);
     CHECK(state.nextFrame.queuedAttacks()[0].initial.skillId == 401);
-    CHECK(state.nextFrame.queuedAttacks()[1].initial.castSubrequestKind == BattleAttackCastSubrequestKind::ExtraProjectile);
-    CHECK(state.nextFrame.queuedAttacks()[1].initial.strengthPct == 35);
+    CHECK(state.nextFrame.queuedAttacks()[0].initial.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
     CHECK(std::any_of(
         result.logEvents.begin(),
         result.logEvents.end(),
@@ -2065,9 +2066,9 @@ TEST_CASE("BattleFrameRunner_AutoUltimateUsesTypedPlanCommitModifiersAndTrackedC
     REQUIRE(state.nextFrame.queuedDamage().size() == 1);
     CHECK(state.nextFrame.queuedDamage()[0].request.defenderUnitId == 1);
     CHECK(state.nextFrame.queuedDamage()[0].request.baseDamage == 9);
-    REQUIRE(state.nextFrame.queuedAttacks().size() == 4);
+    REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
     CHECK(state.nextFrame.queuedAttacks()[0].initial.strengthPct == 33);
-    CHECK(state.nextFrame.queuedAttacks()[1].initial.strengthPct == 11);
+    CHECK(state.nextFrame.queuedAttacks()[0].initial.additionalHitStrengthPcts == std::vector<int>{11, 11, 11});
 
     const auto& root = state.nextFrame.queuedAttacks()[0];
     REQUIRE(root.provenance.valid());
@@ -2090,7 +2091,7 @@ TEST_CASE("BattleFrameRunner_AutoUltimateUsesTypedPlanCommitModifiersAndTrackedC
     CHECK(context->second.originalTargetUnitId == 0);
     CHECK(context->second.skill.id == 401);
     CHECK(context->second.operationType == BattleOperationType::RangedProjectile);
-    CHECK(state.castLifecycle.outstandingWork(root.provenance.cast.castId) == 5);
+    CHECK(state.castLifecycle.outstandingWork(root.provenance.cast.castId) == 2);
     const auto lifecycle = state.castLifecycle.snapshot();
     CHECK(std::ranges::count_if(
         lifecycle.work,

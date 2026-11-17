@@ -42,6 +42,8 @@ private:
         float scale{};
         size_t channel{};
         int priority{};
+        int durationFrames{};
+        int repeatDelayFrames{};
     };
     struct Pulse
     {
@@ -51,8 +53,9 @@ private:
     struct Unit
     {
         BattleStatusVfxUnit current;
-        // 負面、增益、回內與治療分開播放；各類最多一個，治療不會被跳毒或增益蓋掉。
+        // 保留各類事件，但畫面只選一個主要提示加獨立治療，避免四層覆蓋身體。
         std::array<std::optional<Pulse>, 4> pulses;
+        std::array<int, 12> nextAllowedFrames{};
     };
     static Appearance appearance(Cue cue);
     static std::optional<Cue> roleEffectCue(const KysChess::Battle::BattleVisualEvent& event);

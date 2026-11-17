@@ -596,6 +596,11 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     uiLoads.addTextureGroup("狀態圖示", "chess-status");
     co_await ScenePreloader::showPromptAndPreload(ui, "正在載入介面…", std::move(uiLoads));
 
+#ifdef __EMSCRIPTEN__
+    if (EM_ASM_INT({ return new URLSearchParams(window.location.search).get('vfx-preview') === '1'; }))
+        co_await showBattleEffectsPreview(ui);
+#endif
+
     Audio::getInstance()->playMusic(16);
 
 #ifdef __EMSCRIPTEN__

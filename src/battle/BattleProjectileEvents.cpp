@@ -36,6 +36,10 @@ void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState
         presentation.meleeContact = attack->state.delivery == BattleAttackDelivery::contact();
         presentation.ultimateCast = attack->provenance.cast.ultimate;
         presentation.meleeSplashRadius = attack->state.sharedMeleeSplashCount > 0 ? 200.0f : 0.0f;
+        presentation.travelStyle = attack->state.travelStyle;
+        presentation.travelOrigin = attack->state.travelOrigin;
+        presentation.travelTarget = attack->state.position
+            + attack->state.velocity * float(std::max(0, attack->state.totalFrame - attack->frame));
     }
 }
 
@@ -102,6 +106,7 @@ void appendVisualEvents(
     case BattleAttackEventType::Hit:
         presentation.type = BattleVisualEventType::ProjectileHit;
         presentation.targetUnitId = event.unitId;
+        presentation.position = event.position;
         presentation.impactEffectSoundId = event.skillEffectId;
         if (event.scriptedDamage > 0 || event.scriptedStunFrames > 0 || event.scriptedBleedStacks > 0)
         {
@@ -188,6 +193,7 @@ BattleGameplayEvent toGameplayEvent(
     case BattleAttackEventType::Hit:
         gameplay.type = BattleGameplayEventType::ProjectileHit;
         gameplay.targetUnitId = event.unitId;
+        gameplay.position = event.position;
         break;
     case BattleAttackEventType::Expired:
         gameplay.type = BattleGameplayEventType::ProjectileExpired;

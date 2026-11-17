@@ -8,10 +8,44 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace BattleSceneRenderMath
 {
+struct SpriteSurfaceMesh
+{
+    std::vector<Pointf> local;
+    std::vector<FPoint> source;
+    std::vector<int> indices;
+};
+
+inline SpriteSurfaceMesh spriteSurfaceMesh(FPoint size, FPoint anchor, float cellSize)
+{
+    assert(size.x > 0 && size.y > 0 && cellSize > 0);
+    const int columns = static_cast<int>(std::ceil(size.x / cellSize));
+    const int rows = static_cast<int>(std::ceil(size.y / cellSize));
+    SpriteSurfaceMesh mesh;
+    mesh.local.reserve((columns + 1) * (rows + 1));
+    mesh.source.reserve(mesh.local.capacity());
+    mesh.indices.reserve(columns * rows * 6);
+    for (int row = 0; row <= rows; ++row)
+        for (int column = 0; column <= columns; ++column)
+        {
+            const float x = size.x * column / columns;
+            const float y = size.y * row / rows;
+            mesh.local.push_back({x - anchor.x, 0, anchor.y - y});
+            mesh.source.push_back({x, y});
+            if (column < columns && row < rows)
+            {
+                const int a = row * (columns + 1) + column, b = a + columns + 1;
+                mesh.indices.insert(mesh.indices.end(), {a, a + 1, b + 1, b + 1, b, a});
+            }
+        }
+    return mesh;
+}
+
 inline float projectedProjectileAngle(FPoint from, FPoint to)
 {
     return std::atan2(to.y - from.y, to.x - from.x);
@@ -60,7 +94,7 @@ inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint s
 }
 
 inline constexpr int FightStyleCount = 5;
-inline constexpr int HurtFlashPeriod = 3;
+inline constexpr int HurtFlashFrames = 4;
 
 inline float unitShakeOffset(int remainingShakeFrames, int unitId)
 {
@@ -181,12 +215,12 @@ inline Color hurtFlashColor(int timer, const Color& baseColor)
         return baseColor;
     }
 
-    const int phase = timer % HurtFlashPeriod;
-    if (phase < 2)
-    {
-        return { 255, 100, 100, baseColor.a };
-    }
-    return baseColor;
+    // 短暫暖色提亮保留衣服原色；不反覆把整個身體替換成紅色。
+    const float amount = .22f * std::clamp(float(timer) / HurtFlashFrames, 0.0f, 1.0f);
+    const auto lift = [amount](std::uint8_t channel, int highlight) {
+        return static_cast<std::uint8_t>(channel + (255 - channel) * amount * highlight / 255);
+    };
+    return {lift(baseColor.r, 255), lift(baseColor.g, 190), lift(baseColor.b, 150), baseColor.a};
 }
 
 inline bool shouldUseWholeSceneTexture(
@@ -215,14 +249,8 @@ inline Pointf clampPaperCameraCenter(Pointf center, float groundWidth, float gro
 
 inline float paperRoleInfoAnchorZ(int textureDy)
 {
-    constexpr float RoleInfoMinAnchorZ = 42.0f;
-    constexpr float RoleInfoMaxAnchorZ = 64.0f;
-    constexpr float RoleInfoAnchorScale = 0.45f;
-    constexpr float RoleInfoAnchorPadding = 8.0f;
-    return std::clamp(
-        std::max(0.0f, static_cast<float>(textureDy)) * RoleInfoAnchorScale + RoleInfoAnchorPadding,
-        RoleInfoMinAnchorZ,
-        RoleInfoMaxAnchorZ);
+    // 人物網格以原尺寸直立；資訊錨點也使用待機圖頂端的完整高度。
+    return std::max(0.0f, static_cast<float>(textureDy));
 }
 
 inline float paperFloatingTextAnchorZ()

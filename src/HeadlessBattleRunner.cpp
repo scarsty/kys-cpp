@@ -228,6 +228,12 @@ struct HeadlessBattleAttackPayloadDigest
     Battle::BattleAttackReflectionLineageKind reflectionLineage{};
     std::optional<int> potencyEffectiveAttack;
     std::optional<int> potencyMagicPower;
+    Battle::BattleAttackTravelStyle travelStyle{};
+    float travelOriginX{};
+    float travelOriginY{};
+    float travelOriginZ{};
+    std::vector<int> additionalHitStrengthPcts;
+    int sharedMeleeSplashCount{};
 };
 
 struct HeadlessBattleLiveAttackDigest
@@ -258,6 +264,7 @@ struct HeadlessBattleLiveAttackDigest
     std::optional<Battle::AttackFinishReason> scheduledFinishReason;
     std::optional<Battle::AttackFinishReason> finishReason;
     std::optional<int> pendingContactTargetUnitId;
+    std::vector<int> waveContactQueue;
 };
 
 struct HeadlessBattleSharedHitGroupDigest
@@ -624,6 +631,12 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.potencySnapshot
             ? std::optional{ payload.potencySnapshot->magicPower }
             : std::nullopt,
+        payload.travelStyle,
+        payload.travelOrigin.x,
+        payload.travelOrigin.y,
+        payload.travelOrigin.z,
+        payload.additionalHitStrengthPcts,
+        payload.sharedMeleeSplashCount,
     };
 }
 
@@ -672,6 +685,7 @@ HeadlessBattleAttackStateDigest attackStateDigest(
             attack.pendingContact
                 ? std::optional{ attack.pendingContact->targetUnitId }
                 : std::nullopt,
+            attack.waveContactQueue,
         });
     }
     std::ranges::sort(

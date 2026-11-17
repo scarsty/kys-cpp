@@ -4,6 +4,8 @@
 #include "BattleFogOfWar.h"
 #include "TextureManager.h"
 #include "ChessEftIds.h"
+#include "BattleGroundSlam.h"
+#include "BattlePresentationEffects.h"
 
 #include <array>
 #include <algorithm>
@@ -11,58 +13,156 @@
 #include <format>
 #include <numbers>
 
+namespace
+{
+void drawAdditiveTextureMesh(Texture* texture, const std::vector<FPoint>& destination,
+    const std::vector<FPoint>& source, const std::vector<Color>& colors, const std::vector<int>& indices)
+{
+    SDL_BlendMode previousBlend{};
+    Color previousColor{};
+    SDL_GetTextureBlendMode(texture, &previousBlend);
+    SDL_GetTextureColorMod(texture, &previousColor.r, &previousColor.g, &previousColor.b);
+    SDL_GetTextureAlphaMod(texture, &previousColor.a);
+    // setColor 會同步重設混合模式，加光必須在其後設定；還原時也遵守相同順序。
+    Engine::setColor(texture, {255, 255, 255, 255});
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_ADD);
+    Engine::getInstance()->renderTextureMesh(texture, destination, source, colors, indices);
+    Engine::setColor(texture, previousColor);
+    SDL_SetTextureBlendMode(texture, previousBlend);
+}
+}
+
+void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
+    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project)
+{
+    using KysChess::Battle::BattleAttackTravelStyle;
+    if (effect.TravelStyle == BattleAttackTravelStyle::QiBurst && effect.WugongPhase == BattleVfxPhase::Flight)
+    {
+        const float radius = (position - effect.TravelOrigin).norm();
+        const auto point = project(effect.TravelOrigin + Pointf{0, 0, 2}, {1, 0});
+        if (point)
+            drawBattleVfxSprite(KysChess::EFT_GROUND_SLAM, 10 + effect.Frame % 4, point->anchor,
+                point->scale * radius / 82, 0, 1, battleAttackRenderAlpha(effect) / 255.0f);
+        return;
+    }
+    if (effect.TravelStyle == BattleAttackTravelStyle::Conduction && effect.WugongPhase == BattleVfxPhase::Flight)
+    {
+        const auto color = battleAttackLightColor(effect);
+        drawBattleProjectedVfx(battleConductionGeometry(effect.TravelOrigin + Pointf{0, 0, BattleQiHeight},
+            effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, effect.Frame, effect.VisualAttackId,
+            {color.r, color.g, color.b, 255}, battleAttackRenderAlpha(effect) / 255.0f),
+            [&](Pointf p) -> std::optional<Pointf> {
+                const auto point = project(p, {1, 0});
+                return point ? std::optional(point->anchor) : std::nullopt;
+            });
+        return;
+    }
+    for (auto sample : battleAttackSpriteSamples(effect, position))
+    {
+        auto direction = sample.direction;
+        direction.normXYTo(1);
+        if (effect.TravelStyle == BattleAttackTravelStyle::QiWave && effect.WugongPhase == BattleVfxPhase::Flight)
+            sample.position.z -= BattleQiHeight - 24;
+        const auto point = project(sample.position, direction);
+        if (!point) continue;
+        if (effect.TravelStyle == BattleAttackTravelStyle::QiWave && effect.WugongPhase == BattleVfxPhase::Flight)
+        {
+            if (sample.trail) continue;
+            auto* texture = TextureManager::getInstance()->getTexture("eft/eft331", 5 + effect.Frame % 4);
+            texture->load();
+            auto forward = effect.RenderDirection;
+            forward.normXYTo(1);
+            const Pointf side{-forward.y, forward.x};
+            const float halfWidth = (position - effect.TravelOrigin).norm() * .36f + 24;
+            std::vector<FPoint> destination, source;
+            std::vector<int> indices;
+            constexpr int Columns = 4, Rows = 8;
+            for (int row = 0; row <= Rows; ++row)
+                for (int column = 0; column <= Columns; ++column)
+                {
+                    const float u = float(column) / Columns, v = float(row) / Rows;
+                    const auto p = project(Pointf{position.x, position.y, 2}
+                        + forward * ((u - .83f) * 44) + side * ((v - .65f) * halfWidth * 2.2f), forward);
+                    if (!p) return;
+                    destination.push_back({p->anchor.x, p->anchor.y});
+                    source.push_back({u * texture->w, v * texture->h});
+                    if (column < Columns && row < Rows)
+                    {
+                        const int a = row * (Columns + 1) + column, b = a + Columns + 1;
+                        indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
+                    }
+                }
+            Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination, source,
+                std::vector<Color>(destination.size(), {255, 255, 255, sample.alpha}), indices);
+        }
+        else if (effect.WugongVfx)
+            drawBattleWugongSprite(*effect.WugongVfx, effect.WugongPhase, effect.Frame, effect.TotalFrame,
+                point->anchor, point->scale * (effect.UltimateCast && effect.WugongPhase == BattleVfxPhase::Impact ? 1.20f : 1),
+                point->angle, sample.reveal, sample.alpha / 255.0f, effect.Through != 0);
+        else
+            drawBattleVfxSprite(effect.VisualEffectId,
+                effect.FollowUnitId >= 0 ? std::min(effect.Frame, effect.TotalEffectFrame - 1) : effect.Frame % effect.TotalEffectFrame,
+                point->anchor, point->scale, point->angle, sample.reveal, sample.alpha / 255.0f);
+    }
+}
+
+void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
+    const std::function<std::optional<Pointf>(Pointf)>& project)
+{
+    const auto anchor = project(wave.position);
+    const auto x = project(wave.position + Pointf{96, 0, 0});
+    const auto y = project(wave.position + Pointf{0, 96, 0});
+    if (!anchor || !x || !y) return;
+    const float scale = std::max((*x - *anchor).norm(), (*y - *anchor).norm()) / 96;
+    const std::array sprites{BattleGroundSlam::sprite(wave)};
+    drawBattleVfxSprites(sprites, *anchor, scale);
+}
+
+void drawBattleSurfaceLight(Texture* texture, const BattleFogOfWar& lighting,
+    std::span<const Pointf> world, const std::vector<FPoint>& destination,
+    const std::vector<FPoint>& source, const std::vector<int>& indices, bool ground, std::uint8_t alpha)
+{
+    std::vector<Color> colors;
+    colors.reserve(world.size());
+    for (const auto& position : world)
+    {
+        auto color = lighting.surfaceLight(position, ground).diffuse;
+        color.a = alpha;
+        colors.push_back(color);
+    }
+    if (std::ranges::none_of(colors, [](const auto& c) { return c.r || c.g || c.b; })) return;
+    drawAdditiveTextureMesh(texture, destination, source, colors, indices);
+}
+
 void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha)
 {
     if (!lighting.hasActorLights() || alpha == 0) return;
-    // 僅覆蓋本體；排除動作圖的大幅留白與武器，網格細分讓光斑不跨越整個角色。
-    const float left = std::max(-48.0f, -float(texture.dx));
-    const float end = std::min(48.0f, float(texture.w - texture.dx));
-    const float bottom = std::max(0.0f, float(texture.dy - texture.h));
-    const float top = std::min(128.0f, float(texture.dy));
-    if (end <= left || top <= bottom) return;
-    const int columns = static_cast<int>(std::ceil((end - left) / 8));
-    const int rows = static_cast<int>(std::ceil((top - bottom) / 8));
-    std::vector<FPoint> destination, source;
+    // 使用整張動作圖的原始範圍及 alpha，伸出的手臂、衣袖與武器也連續受光。
+    const auto mesh = BattleSceneRenderMath::spriteSurfaceMesh(
+        {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, 8);
+    std::vector<FPoint> destination;
+    std::vector<Pointf> world;
     std::vector<Color> colors;
-    std::vector<int> indices;
-    destination.reserve((columns + 1) * (rows + 1));
-    source.reserve(destination.capacity());
+    destination.reserve(mesh.local.size());
+    world.reserve(mesh.local.size());
     colors.reserve(destination.capacity());
-    indices.reserve(columns * rows * 6);
-    for (int row = 0; row <= rows; ++row)
-        for (int column = 0; column <= columns; ++column)
-        {
-            const float x = std::lerp(left, end, float(column) / columns);
-            const float z = std::lerp(top, bottom, float(row) / rows);
-            const auto position = anchor + right * x + Pointf{0, 0, z};
-            const auto screen = project(position);
-            destination.push_back({screen.x, screen.y});
-            source.push_back({texture.dx + x, texture.dy - z});
-            auto light = lighting.spriteGlow(position);
-            light.a = alpha;
-            colors.push_back(light);
-        }
+    for (const auto& local : mesh.local)
+    {
+        const auto position = anchor + right * local.x + Pointf{0, 0, local.z};
+        world.push_back(position);
+        const auto screen = project(position);
+        destination.push_back({screen.x, screen.y});
+        auto light = lighting.surfaceLight(position).scatter;
+        light.a = alpha;
+        colors.push_back(light);
+    }
     if (std::ranges::none_of(colors, [](const auto& color) { return color.r || color.g || color.b; })) return;
-    for (int row = 0; row < rows; ++row)
-        for (int column = 0; column < columns; ++column)
-        {
-            const int a = row * (columns + 1) + column, b = a + columns + 1;
-            indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
-        }
+    drawBattleSurfaceLight(texture.getTexture(), lighting, world, destination, mesh.source, mesh.indices, false, alpha);
     texture.createWhiteTexture();
     auto* mask = texture.tex_white;
     assert(mask);
-    SDL_BlendMode previousBlend{};
-    Color previousColor{};
-    SDL_GetTextureBlendMode(mask, &previousBlend);
-    SDL_GetTextureColorMod(mask, &previousColor.r, &previousColor.g, &previousColor.b);
-    SDL_GetTextureAlphaMod(mask, &previousColor.a);
-    SDL_SetTextureBlendMode(mask, SDL_BLENDMODE_ADD);
-    Engine::setColor(mask, {255, 255, 255, 255});
-    Engine::getInstance()->renderTextureMesh(mask, destination, source, colors, indices);
-    SDL_SetTextureBlendMode(mask, previousBlend);
-    Engine::setColor(mask, previousColor);
+    drawAdditiveTextureMesh(mask, destination, mesh.source, colors, mesh.indices);
 }
 
 void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,

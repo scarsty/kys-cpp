@@ -328,6 +328,30 @@ BattleAttackSpawnRequest makeOperationRequest(const BattleCastResult& result,
 {
     auto request = makeBaseRequest(result, input, selectedSkill, operationType, kind);
     applyOperationShape(request, input.config, input.geometry, operationType, selectedSkill, castFacing(input));
+    if (request.initial.delivery == BattleAttackDelivery::projectile())
+    {
+        request.initial.travelStyle = selectedSkill.travelStyle;
+        if (isBattleWave(selectedSkill.travelStyle))
+        {
+            request.initial.delivery = BattleAttackDelivery::effect();
+            request.initial.track = false;
+            request.initial.through = true;
+            request.initial.totalFrame = projectileFramesForSelectDistance(input.geometry,
+                selectedSkill.selectDistance, projectileSpeedForSkill(input.geometry, selectedSkill));
+            if (selectedSkill.travelStyle == BattleAttackTravelStyle::QiBurst)
+                request.initial.position = input.unit.position;
+        }
+        if (selectedSkill.travelStyle == BattleAttackTravelStyle::Conduction)
+        {
+            request.initial.velocity = (input.targetPosition - request.initial.position) * .5f;
+            request.initial.totalFrame = 2;
+            request.initial.through = false;
+            request.initial.track = false;
+            request.initial.bounceRemaining = 2;
+            request.initial.bounceRange = 220;
+            request.initial.bounceChancePct = 100;
+        }
+    }
     return request;
 }
 
@@ -356,7 +380,7 @@ std::vector<BattleAttackSpawnRequest> makeRangedProjectileRequests(
 {
     auto main = makeOperationRequest(result, input, selectedSkill,
         BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::SkillHit);
-    clearPreferredTarget(main);
+    if (selectedSkill.travelStyle != BattleAttackTravelStyle::Conduction) clearPreferredTarget(main);
     main.initial.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
     if (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2)
         main.initial.additionalHitStrengthPcts.insert(main.initial.additionalHitStrengthPcts.end(),

@@ -169,7 +169,6 @@ private:
     BattleGroundSlam ground_slams_;
     BattleStatusVfx status_vfx_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> fog_texture_{nullptr, SDL_DestroyTexture};
-    std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> light_texture_{nullptr, SDL_DestroyTexture};
     Pointf pos_;
     BattlePlaybackPacing playback_pacing_;
     int camera_shake_updates_remaining_{ };

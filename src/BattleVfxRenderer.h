@@ -1,11 +1,25 @@
 #pragma once
 
 #include "BattleWugongVfx.h"
+#include "Engine.h"
 
 #include <functional>
 
 class BattleFogOfWar;
 struct TextureWarpper;
+struct BattleGroundSlamWave;
+struct BattleAttackEffect;
+
+void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
+    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project);
+
+void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
+    const std::function<std::optional<Pointf>(Pointf)>& project);
+
+void drawBattleSurfaceLight(Texture* texture, const BattleFogOfWar& lighting,
+    std::span<const Pointf> world, const std::vector<FPoint>& destination,
+    const std::vector<FPoint>& source, const std::vector<int>& indices,
+    bool ground = false, std::uint8_t alpha = 255);
 
 void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha);

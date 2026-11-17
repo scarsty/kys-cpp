@@ -16,7 +16,11 @@ struct BattleFogLight
     float actorStrength{};
 };
 
-inline constexpr float BattleActorLightRadius = 44.0f;
+struct BattleSurfaceLight
+{
+    Color diffuse{0, 0, 0, 255};
+    Color scatter{0, 0, 0, 255};
+};
 
 // 僅供場景呈現使用；視野與光照不參與戰鬥模擬或目標選擇。
 class BattleFogOfWar
@@ -29,9 +33,8 @@ public:
     bool visible(Pointf position) const;
     float visibility(Pointf position) const;
     Color terrainShade(Pointf position) const;
-    Color lightGlow(Pointf position) const;
     Color spriteLight(Pointf position, Color color, bool combatRevealed = false) const;
-    Color spriteGlow(Pointf position) const;
+    BattleSurfaceLight surfaceLight(Pointf position, bool ground = false) const;
     bool hasActorLights() const;
     int textureSize() const { return cells_ + 1; }
     float extent() const { return cells_ * cellSize_; }
@@ -41,7 +44,6 @@ private:
     bool blocked(int x, int y) const;
     bool lineOfSight(int x0, int y0, int x1, int y1) const;
     float sample(std::span<const float> values, Pointf position) const;
-    float lightStrength(const BattleFogLight& light, Pointf position) const;
     bool lightReaches(const BattleFogLight& light, Pointf position) const;
 
     int cells_{ };

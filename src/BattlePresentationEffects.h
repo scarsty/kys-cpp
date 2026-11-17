@@ -2,6 +2,7 @@
 
 #include "Engine.h"
 #include "BattleWugongVfx.h"
+#include "BattleFogOfWar.h"
 #include "ChessEftIds.h"
 #include "Point.h"
 #include "TextureManager.h"
@@ -31,8 +32,9 @@ struct BattleProjectileTrailSample
 };
 
 inline constexpr int BattleProjectileTrailFrames = 6;
-inline constexpr int BattleImpactLightFrames = 10;
+inline constexpr int BattleImpactLightFrames = 8;
 inline constexpr int BattleTextLifetimeFrames = 30;
+inline constexpr int BattleDamageMergeFrames = 10;
 inline constexpr float BattleQiHeight = 78.0f;
 inline constexpr float BattleQiHandReach = 40.0f;
 inline constexpr float BattleQiBodyLength = 150.0f;
@@ -60,6 +62,10 @@ struct BattleAttackEffect
     std::optional<BattleVfxProfile> WugongVfx;
     BattleVfxPhase WugongPhase = BattleVfxPhase::Flight;
     bool HasLaunchPose{ };
+    bool UltimateCast{};
+    KysChess::Battle::BattleAttackTravelStyle TravelStyle{};
+    Pointf TravelOrigin;
+    Pointf TravelTarget;
     Pointf LaunchMuzzle;
     std::deque<BattleProjectileTrailSample> Trail;
     Pointf ImpactPosition;
@@ -99,6 +105,7 @@ struct BattleTextEffect
     Color color;
     int Type = 0;
     int DamageAmount{};
+    int CriticalMultiplier{};
 };
 
 inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
@@ -112,6 +119,7 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 
 inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf head)
 {
+    if (effect.TravelStyle != KysChess::Battle::BattleAttackTravelStyle::Projectile) return 1;
     // 劍弧與短刀刃是完整斬擊輪廓，不能用長光束的裁線把起步切成碎片。
     if (effect.WugongVfx && battleWugongUsesSlash(effect.WugongVfx->family)) return 1;
     const bool ray = effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
@@ -129,7 +137,10 @@ inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf hea
 
 inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf position)
 {
+    if (effect.TravelStyle != KysChess::Battle::BattleAttackTravelStyle::Projectile) return;
     if (effect.WugongPhase == BattleVfxPhase::Strike) return;
+    // 新素材已有短尾，只保留真正彈體；舊素材仍使用位置殘影。
+    if (effect.WugongVfx) return;
     if (effect.HasLaunchPose && effect.Frame < 4) return;
     if ((position - effect.Pos).norm() > 0.5f)
     {
@@ -150,12 +161,68 @@ struct BattleAttackSpriteSample
 
 inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
 {
-    return effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
+    return effect.TravelStyle != KysChess::Battle::BattleAttackTravelStyle::Projectile
+        || effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_QI_IMPACT
         || effect.VisualEffectId == KysChess::EFT_QI_CAST
         || effect.VisualEffectId == KysChess::EFT_PALM_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_PALM_CAST
         || KysChess::isMeridianBattleEffect(effect.VisualEffectId);
+}
+
+inline Color battleAttackLightColor(const BattleAttackEffect& effect)
+{
+    if (effect.WugongVfx)
+    {
+        const auto c = effect.WugongVfx->color;
+        return {c.r, c.g, c.b, 255};
+    }
+    if (effect.RoleEffectType == KysChess::Battle::BattleRoleEffectType::FireCue) return {255, 152, 64, 255};
+    if (KysChess::isMeridianBattleEffect(effect.VisualEffectId)) return {184, 255, 222, 255};
+    return battleAttackUsesDirectionalSprite(effect) ? Color{255, 222, 160, 255} : Color{160, 212, 255, 255};
+}
+
+inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& effect, Pointf position)
+{
+    using KysChess::Battle::BattleAttackTravelStyle;
+    const auto color = battleAttackLightColor(effect);
+    const float alpha = battleAttackRenderAlpha(effect) / 255.0f;
+    std::vector<BattleFogLight> lights;
+    if (KysChess::Battle::isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight)
+    {
+        const float radius = (position - effect.TravelOrigin).norm();
+        auto forward = effect.RenderDirection;
+        forward.normXYTo(1);
+        const float start = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 0 : std::atan2(forward.y, forward.x) - .36f;
+        const float sweep = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 6.283185f : .72f;
+        const int steps = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 12 : 4;
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float angle = start + sweep * i / steps;
+            lights.push_back({effect.TravelOrigin + Pointf{std::cos(angle) * radius, std::sin(angle) * radius, 24},
+                125, color, alpha * .30f, alpha * .75f});
+        }
+        return lights;
+    }
+    if (effect.TravelStyle == BattleAttackTravelStyle::Conduction && effect.WugongPhase == BattleVfxPhase::Flight)
+    {
+        const int steps = std::max(1, int((effect.TravelTarget - effect.TravelOrigin).norm() / 72));
+        for (int i = 0; i <= steps; ++i)
+            lights.push_back({effect.TravelOrigin + (effect.TravelTarget - effect.TravelOrigin) * (float(i) / steps)
+                + Pointf{0, 0, BattleQiHeight}, 135, color, alpha * .35f, alpha * .85f});
+        return lights;
+    }
+    const bool directional = battleAttackUsesDirectionalSprite(effect);
+    const bool melee = effect.WugongPhase == BattleVfxPhase::Strike;
+    const bool transient = effect.FollowUnitId >= 0 || melee || effect.WugongPhase == BattleVfxPhase::Impact;
+    const float age = std::min(1.0f, float(effect.Frame) / (melee ? 10 : effect.TotalFrame));
+    const float strength = transient ? (1 - age) * (1 - age) : .8f;
+    if (directional) position.z += effect.TravelStyle == BattleAttackTravelStyle::QiWave ? 24 : BattleQiHeight;
+    const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 3.0f) : 1.0f;
+    lights.push_back({position, effect.UltimateCast ? 175.0f : 150.0f, color,
+        strength * alpha * (effect.UltimateCast ? .65f : .40f),
+        directional ? .95f * strength * alpha * release : .25f * strength * alpha});
+    return lights;
 }
 
 // 兩種視角共用實際位置殘影；不以速度外推，以免反彈後尾跡穿牆。
@@ -168,7 +235,7 @@ inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
     samples.reserve(effect.Trail.size() + 1);
     for (const auto& trail : effect.Trail)
     {
-        if (effect.WugongVfx && battleWugongUsesSlash(effect.WugongVfx->family)) continue;
+        if (effect.WugongVfx) continue;
         samples.push_back({trail.position, static_cast<std::uint8_t>(alpha
             * (battleAttackUsesDirectionalSprite(effect) ? 0.045f : 0.22f)
             * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.reveal});

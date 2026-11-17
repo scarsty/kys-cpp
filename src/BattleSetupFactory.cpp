@@ -47,6 +47,8 @@ Battle::BattleActionSkillSeed skillSeed(
     result.selectDistance = magic->SelectDistance;
     result.actProperty = actProperty(role, magic->MagicType);
     result.magicPower = power;
+    result.travelStyle = magic->BattleTravelStyle;
+    result.projectileSpeedPct = magic->BattleProjectileSpeedPct;
     return result;
 }
 

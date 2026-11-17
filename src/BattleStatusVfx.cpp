@@ -10,11 +10,6 @@
 using namespace KysChess;
 using namespace KysChess::Battle;
 
-namespace
-{
-constexpr int PulseFrames = 24;
-}
-
 BattleStatusVfxUnit snapshotBattleStatusVfx(const BattleRuntimeUnitRecord& record)
 {
     BattleStatusVfxUnit result;
@@ -46,25 +41,25 @@ void BattleStatusVfx::advanceTo(int frame)
     frame_ = frame;
     for (auto& [id, unit] : units_)
         for (auto& active : unit.pulses)
-            if (active && frame_ - active->start >= PulseFrames) active.reset();
+            if (active && frame_ - active->start >= appearance(active->cue).durationFrames) active.reset();
 }
 
 BattleStatusVfx::Appearance BattleStatusVfx::appearance(Cue cue)
 {
     switch (cue)
     {
-    case Cue::Applied: return {321, {0, -40}, 1.0f, 0, 1};
-    case Cue::Tick: return {322, {0, -40}, .85f, 0, 2};
-    case Cue::Removed: return {323, {0, -40}, .85f, 0, 0};
-    case Cue::Break: return {324, {0, -40}, 1.1f, 0, 4};
-    case Cue::Guard: return {328, {0, -40}, 1.15f, 1, 3};
-    case Cue::Heal: return {EFT_HEAL, {}, 1.0f, 3, 1};
-    case Cue::Cleanse: return {EFT_CUE_CLEANSE, {0, -40}, 1.15f, 1, 6};
-    case Cue::Mana: return {326, {0, -36}, .95f, 2, 1};
-    case Cue::Positive: return {EFT_CUE_POSITIVE, {}, 1.15f, 1, 1};
-    case Cue::Sword: return {EFT_CUE_SWORD, {}, 1.15f, 1, 4};
-    case Cue::Guardian: return {EFT_CUE_GUARDIAN, {0, -40}, 1.2f, 1, 5};
-    case Cue::Fire: return {EFT_CUE_FIRE, {0, -40}, 1.2f, 1, 2};
+    case Cue::Applied: return {321, {0, -36}, .78f, 0, 3, 12, 18};
+    case Cue::Tick: return {322, {0, -36}, .60f, 0, 1, 8, 24};
+    case Cue::Removed: return {323, {0, -36}, .70f, 0, 0, 10, 12};
+    case Cue::Break: return {324, {0, -36}, .90f, 0, 5, 12, 8};
+    case Cue::Guard: return {328, {0, -36}, .90f, 1, 4, 14, 12};
+    case Cue::Heal: return {EFT_HEAL, {}, 1.0f, 3, 1, 18, 6};
+    case Cue::Cleanse: return {EFT_CUE_CLEANSE, {0, -36}, 1.0f, 1, 7, 16, 8};
+    case Cue::Mana: return {326, {0, -32}, .72f, 2, 1, 10, 24};
+    case Cue::Positive: return {EFT_CUE_POSITIVE, {}, .85f, 1, 1, 12, 30};
+    case Cue::Sword: return {EFT_CUE_SWORD, {}, .90f, 1, 4, 14, 18};
+    case Cue::Guardian: return {EFT_CUE_GUARDIAN, {0, -36}, 1.0f, 1, 6, 16, 12};
+    case Cue::Fire: return {EFT_CUE_FIRE, {0, -36}, .90f, 1, 2, 12, 24};
     }
     std::unreachable();
 }
@@ -93,9 +88,12 @@ void BattleStatusVfx::pulse(Unit& unit, Cue cue)
 {
     const auto style = appearance(cue);
     auto& active = unit.pulses[style.channel];
+    auto& nextAllowed = unit.nextAllowedFrames[static_cast<size_t>(cue)];
+    if (frame_ < nextAllowed) return;
     // 同類在一次完整動畫內合併，不從第一幀反覆重播；高優先提示可替換低優先提示。
     if (active && appearance(active->cue).priority >= style.priority) return;
     active = Pulse{cue, frame_};
+    nextAllowed = frame_ + style.durationFrames + style.repeatDelayFrames;
 }
 
 void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit> snapshots,
@@ -160,14 +158,19 @@ std::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId) const
     const auto it = units_.find(unitId);
     if (it == units_.end() || !it->second.current.alive) return out;
     const auto& unit = it->second;
-    for (const auto& active : unit.pulses)
+    const Pulse* primary{};
+    for (size_t channel = 0; channel < 3; ++channel)
+        if (const auto& active = unit.pulses[channel]; active
+            && (!primary || appearance(active->cue).priority > appearance(primary->cue).priority))
+            primary = &*active;
+    for (const auto* active : {primary, unit.pulses[3] ? &*unit.pulses[3] : nullptr})
     {
         if (!active) continue;
         const int age = frame_ - active->start;
         const auto style = appearance(active->cue);
         // 主體維持完整亮度，只在末四幀收尾；錨點放在身體範圍，不再懸在頭頂。
-        const float fade = std::min(1.0f, (PulseFrames - age) / 4.0f);
-        out.push_back({style.eftId, age, style.offset, style.scale, fade, PulseFrames});
+        const float fade = std::min(1.0f, (style.durationFrames - age) / 4.0f);
+        out.push_back({style.eftId, age, style.offset, style.scale, fade, style.durationFrames});
     }
     return out;
 }

@@ -132,14 +132,6 @@ Color BattleFogOfWar::terrainShade(Pointf position) const
     return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(150.0f, 60.0f, sight))};
 }
 
-float BattleFogOfWar::lightStrength(const BattleFogLight& light, Pointf position) const
-{
-    const float distance = std::hypot(light.position.x - position.x, light.position.y - position.y);
-    if (distance >= light.radius) return 0;
-    return lightReaches(light, position)
-        ? falloff(distance, 0.0f, light.radius) * light.strength : 0.0f;
-}
-
 bool BattleFogOfWar::lightReaches(const BattleFogLight& light, Pointf position) const
 {
     const int x0 = static_cast<int>(std::round(light.position.x / cellSize_));
@@ -149,30 +141,11 @@ bool BattleFogOfWar::lightReaches(const BattleFogLight& light, Pointf position) 
     return lineOfSight(x0, y0, x1, y1);
 }
 
-Color BattleFogOfWar::lightGlow(Pointf position) const
-{
-    const float sight = visibility(position);
-    if (sight == 0) return {0, 0, 0, 255};
-    float r{ }, g{ }, b{ };
-    for (const auto& light : lights_)
-    {
-        const float strength = lightStrength(light, position) * sight * 0.08f;
-        r = std::max(r, light.color.r * strength);
-        g = std::max(g, light.color.g * strength);
-        b = std::max(b, light.color.b * strength);
-    }
-    // 重疊光源只取各通道的最強值，再限制曝光，避免多人交戰把地面洗白。
-    const float exposure = 24.0f / std::max({24.0f, r, g, b});
-    return {static_cast<std::uint8_t>(r * exposure),
-        static_cast<std::uint8_t>(g * exposure),
-        static_cast<std::uint8_t>(b * exposure), 255};
-}
-
 Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevealed) const
 {
     // 本體只接受穩定的環境明暗，彈道的微光另按身體局部座標取樣。
-    const float ambient = std::max(combatRevealed ? 0.82f : 0.0f,
-        1.0f - terrainShade(position).a / 255.0f);
+    const float ambient = std::max(combatRevealed ? 0.92f : 0.0f,
+        std::lerp(0.78f, 0.90f, visibility(position)));
     color.r = static_cast<std::uint8_t>(color.r * ambient);
     color.g = static_cast<std::uint8_t>(color.g * ambient);
     color.b = static_cast<std::uint8_t>(color.b * ambient);
@@ -184,26 +157,35 @@ bool BattleFogOfWar::hasActorLights() const
     return std::ranges::any_of(lights_, [](const auto& light) { return light.actorStrength > 0; });
 }
 
-Color BattleFogOfWar::spriteGlow(Pointf position) const
+BattleSurfaceLight BattleFogOfWar::surfaceLight(Pointf position, bool ground) const
 {
     float strongest{};
-    Color tint{};
+    Pointf primary, total;
     for (const auto& light : lights_)
     {
-        if (light.actorStrength == 0) continue;
         const float distance = (light.position - position).norm();
-        if (distance >= BattleActorLightRadius || !lightReaches(light, position)) continue;
-        const float strength = falloff(distance, 0, BattleActorLightRadius) * light.actorStrength;
+        if (distance >= light.radius || !lightReaches(light, position)) continue;
+        const float strength = falloff(distance, 0, light.radius)
+            * (ground ? light.strength : light.actorStrength);
+        const Pointf irradiance{light.color.r * strength, light.color.g * strength, light.color.b * strength};
+        total += irradiance;
         if (strength > strongest)
         {
             strongest = strength;
-            tint = light.color;
+            primary = irradiance;
         }
     }
-    // 半徑按身體尺度計算，與地面光圈分開；只取單一最強光源，不讓交戰人數洗白角色。
-    constexpr float PeakBrightness = 24.0f;
-    const float intensity = std::min(1.0f, strongest) * PeakBrightness / 255.0f;
-    return {static_cast<std::uint8_t>(tint.r * intensity),
-        static_cast<std::uint8_t>(tint.g * intensity),
-        static_cast<std::uint8_t>(tint.b * intensity), 255};
+    // 最強光源保留主色；其餘光源合計只補二成，避免齊射時把材質洗成白色。
+    auto secondary = total - primary;
+    const float secondaryPeak = std::max({secondary.x, secondary.y, secondary.z, 1.0f});
+    secondary *= std::min(1.0f, strongest * 255.0f / secondaryPeak);
+    const auto irradiance = primary + secondary * .20f;
+    const float peak = std::max({irradiance.x, irradiance.y, irradiance.z}) / 255.0f;
+    const float exposure = 1 / (1 + .55f * peak);
+    const auto color = [&](float gain) -> Color {
+        const float scale = exposure * gain * std::min(1.0f, 220 / std::max(1.0f, peak * 255 * exposure * gain));
+        return {static_cast<std::uint8_t>(irradiance.x * scale),
+            static_cast<std::uint8_t>(irradiance.y * scale), static_cast<std::uint8_t>(irradiance.z * scale), 255};
+    };
+    return {color(ground ? 1.0f : 1.05f), color(.060f)};
 }

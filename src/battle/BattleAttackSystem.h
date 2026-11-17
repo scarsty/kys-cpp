@@ -73,6 +73,8 @@ struct BattleAttackPayload
     // 同一彈體接觸時依次結算；不再建立散射飛行物。
     std::vector<int> additionalHitStrengthPcts;
     int sharedMeleeSplashCount{};
+    BattleAttackTravelStyle travelStyle{};
+    Pointf travelOrigin;
     bool suppressNearbyTrackingProjectileProc = false;
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     std::optional<BattleAttackPotencySnapshot> potencySnapshot;
@@ -118,6 +120,7 @@ struct BattleAttackInstance
     std::optional<AttackFinishReason> scheduledFinishReason;
     std::optional<AttackFinishReason> finishReason;
     std::optional<BattlePendingAttackContact> pendingContact;
+    std::vector<int> waveContactQueue;
 
     BattleAttackInstance() = delete;
 

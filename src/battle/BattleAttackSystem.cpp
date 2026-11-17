@@ -131,6 +131,15 @@ BattleAttackEvent makeAttackEvent(
     return event;
 }
 
+BattleAttackEvent makeWaveContactEvent(
+    const BattleAttackInstance& attack,
+    const BattleRuntimeUnit& target)
+{
+    auto event = makeAttackEvent(BattleAttackEventType::Hit, attack, target.id);
+    event.position = target.motion.position;
+    return event;
+}
+
 ProjectileCancelCandidate makeProjectileCancelCandidate(
     const BattleAttackInstance& lhs,
     const BattleAttackInstance& rhs)
@@ -216,29 +225,29 @@ int scaleProjectileCancelDamage(int damage, BattleOperationType operationType)
 void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
 {
     assert(request.initial.attackSourceUnitId >= 0);
-    assert(request.initial.bounceRemaining == 0);
+    assert(request.initial.bounceRemaining >= 0);
     assert(prime.count > 0);
     assert(prime.chancePct >= 0 && prime.chancePct <= 100);
     assert(prime.rollPct >= 0 && prime.rollPct < 100);
     assert(prime.range > 0);
 
-    request.initial.bounceRemaining = prime.count;
-    request.initial.bounceChancePct = prime.chancePct;
+    request.initial.bounceRemaining += prime.count;
+    request.initial.bounceChancePct = std::max(request.initial.bounceChancePct, prime.chancePct);
     request.initial.bounceRollPct = prime.rollPct;
-    request.initial.bounceRange = prime.range;
+    request.initial.bounceRange = std::max(request.initial.bounceRange, prime.range);
 }
 
 bool tryApplyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
 {
     assert(request.initial.attackSourceUnitId >= 0);
-    assert(request.initial.bounceRemaining == 0);
     assert(prime.count > 0);
     assert(prime.chancePct >= 0 && prime.chancePct <= 100);
     assert(prime.rollPct >= 0 && prime.rollPct < 100);
     assert(prime.range > 0);
 
     const auto& attack = request.initial;
-    const bool eligible = attack.scriptedDamage == 0
+    const bool eligible = attack.delivery == BattleAttackDelivery::projectile()
+        && attack.scriptedDamage == 0
         && (attack.track
             || attack.operationType == BattleOperationType::RangedProjectile);
     if (!eligible)
@@ -284,6 +293,7 @@ BattleAttackEvent BattleAttackState::spawn(
     assert(request.castWork.castId == request.provenance.cast.castId);
 
     BattleAttackInstance attack(std::move(request.initial));
+    attack.state.travelOrigin = attack.state.position;
     attack.id = allocateAttackId();
     attack.castWork = std::exchange(request.castWork, {});
     attack.provenance = completeAttackProvenance(
@@ -366,6 +376,27 @@ void BattleAttackState::tick(
     {
         auto& attack = attacks[i];
         events.push_back(makeAttackEvent(BattleAttackEventType::Moved, attack));
+
+        if (isBattleWave(attack.state.travelStyle))
+        {
+            for (const auto& record : units.live())
+                if (canHit(units, attack, record.core)) attack.waveContactQueue.push_back(record.core.id);
+            std::ranges::sort(attack.waveContactQueue);
+            if (!attack.waveContactQueue.empty())
+            {
+                const int id = attack.waveContactQueue.front();
+                attack.waveContactQueue.erase(attack.waveContactQueue.begin());
+                markHit(attack, id);
+                attack.pendingContact = BattlePendingAttackContact{id};
+                events.push_back(makeWaveContactEvent(attack, units.requireCore(id)));
+            }
+            else if (attack.frame >= attack.state.totalFrame)
+            {
+                attack.scheduledFinishReason = AttackFinishReason::Expired;
+                events.push_back(makeAttackEvent(BattleAttackEventType::Expired, attack));
+            }
+            continue;
+        }
 
         const auto* target = selectTarget(units, attack);
         if (!target && attack.state.requirePreferredTarget)
@@ -523,7 +554,15 @@ BattleHitSettlementResult BattleAttackState::settleHit(
     }
 
     attack.pendingContact.reset();
-    if (attack.frame >= attack.state.totalFrame)
+    if (!attack.waveContactQueue.empty())
+    {
+        const int id = attack.waveContactQueue.front();
+        attack.waveContactQueue.erase(attack.waveContactQueue.begin());
+        markHit(attack, id);
+        attack.pendingContact = BattlePendingAttackContact{id};
+        result.events.push_back(makeWaveContactEvent(attack, units.requireCore(id)));
+    }
+    else if (attack.frame >= attack.state.totalFrame)
     {
         if (!attack.scheduledFinishReason)
         {
@@ -869,6 +908,7 @@ void BattleAttackState::moveAttack(BattleAttackInstance& attack) const
     attack.state.position += attack.state.velocity;
     attack.previousPosition = positionBeforeMove;
     if (attack.frame == 1
+        && !isBattleWave(attack.state.travelStyle)
         && attack.state.preferredTargetUnitId >= 0
         && isProjectileOperation(attack.state.operationType))
     {
@@ -909,6 +949,20 @@ bool BattleAttackState::canContactTarget(
         return false;
     }
 
+    if (isBattleWave(attack.state.travelStyle))
+    {
+        const auto relative = target.motion.position - attack.state.travelOrigin;
+        const float distance = relative.norm();
+        const float previousRadius = (attack.previousPosition - attack.state.travelOrigin).norm();
+        const float radius = (attack.state.position - attack.state.travelOrigin).norm();
+        if (distance < previousRadius - hitRadius || distance > radius + hitRadius) return false;
+        if (attack.state.travelStyle == BattleAttackTravelStyle::QiBurst) return true;
+        auto forward = attack.state.velocity;
+        forward.normXYTo(1);
+        const float along = relative.x * forward.x + relative.y * forward.y;
+        const float across = std::abs(relative.x * forward.y - relative.y * forward.x);
+        return along >= 0 && across <= along * .36f + hitRadius;
+    }
     return battlePointSegmentWithinRadius(
         target.motion.position,
         attack.previousPosition,
@@ -1023,7 +1077,7 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
         bounce.provenance.attackId);
     bounce.state.preferredTargetUnitId = nextTarget.id;
     bounce.state.requirePreferredTarget = true;
-    bounce.state.track = true;
+    bounce.state.track = false;
     bounce.state.through = false;
     bounce.noHurt = false;
     bounce.contactsSuppressed = source.contactsSuppressed;
@@ -1031,36 +1085,13 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.frame = 0;
     bounce.state.bounceRemaining = std::max(0, source.state.bounceRemaining - 1);
 
-    double speed = source.state.velocity.norm();
-    if (speed <= minimumVectorNorm)
-    {
-        speed = defaultProjectileSpeed;
-    }
-
-    auto direction = normalizedTo(nextTarget.motion.position - hitTarget.motion.position, 1.0, minimumVectorNorm);
-    if (direction.norm() <= minimumVectorNorm)
-    {
-        direction = normalizedTo(nextTarget.motion.position - source.state.position, 1.0, minimumVectorNorm);
-    }
-    if (direction.norm() <= minimumVectorNorm)
-    {
-        direction = { 1.0f, 0.0f, 0.0f };
-    }
-
-    const auto spawnDistance = static_cast<float>(bounceSpawnDistance);
-    bounce.state.position = hitTarget.motion.position + Pointf{
-        direction.x * spawnDistance,
-        direction.y * spawnDistance,
-        direction.z * spawnDistance,
-    };
-    bounce.state.velocity = normalizedTo(nextTarget.motion.position - bounce.state.position, speed, minimumVectorNorm);
-    if (bounce.state.velocity.norm() <= minimumVectorNorm)
-    {
-        bounce.state.velocity = normalizedTo(direction, speed, minimumVectorNorm);
-    }
-    bounce.state.totalFrame = std::max(
-        minimumBounceTotalFrame,
-        battleTravelFrames2d(bounce.state.position, nextTarget.motion.position, speed) + 20);
+    // 彈射改為兩幀一節的傳導；選敵、反射、命中來源及額外傷害仍走正式結算。
+    bounce.state.travelStyle = BattleAttackTravelStyle::Conduction;
+    bounce.state.travelOrigin = hitTarget.motion.position;
+    bounce.state.position = hitTarget.motion.position;
+    bounce.previousPosition = bounce.state.position;
+    bounce.state.velocity = (nextTarget.motion.position - bounce.state.position) * .5f;
+    bounce.state.totalFrame = 2;
     return bounce;
 }
 

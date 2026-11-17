@@ -3,6 +3,21 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
+TEST_CASE("Actor lighting covers extended poses beyond the old body rectangle", "[battle][scene_render_math][lighting]")
+{
+    const auto mesh = BattleSceneRenderMath::spriteSurfaceMesh({300, 256}, {110, 210}, 8);
+    REQUIRE(mesh.local.size() == mesh.source.size());
+    REQUIRE_FALSE(mesh.local.empty());
+    CHECK(mesh.local.front().x == Catch::Approx(-110));
+    CHECK(mesh.local.front().z == Catch::Approx(210));
+    CHECK(mesh.local.back().x == Catch::Approx(190));
+    CHECK(mesh.local.back().z == Catch::Approx(-46));
+    CHECK(mesh.source.front().x == 0);
+    CHECK(mesh.source.front().y == 0);
+    CHECK(mesh.source.back().x == 300);
+    CHECK(mesh.source.back().y == 256);
+}
+
 TEST_CASE("Projectile orientation follows the projected screen direction", "[battle][scene_render_math]")
 {
     using BattleSceneRenderMath::projectedProjectileAngle;
@@ -123,7 +138,12 @@ TEST_CASE("BattleSceneRenderMath_AppliesHurtFlashColorOnlyDuringActiveTimer", "[
     Color base{ 10, 20, 30, 40 };
 
     CHECK(BattleSceneRenderMath::hurtFlashColor(0, base).r == 10);
-    CHECK(BattleSceneRenderMath::hurtFlashColor(3, base).r == 255);
+    const auto hit = BattleSceneRenderMath::hurtFlashColor(3, base);
+    CHECK(hit.r > base.r);
+    CHECK(hit.r < 70);
+    CHECK(hit.g > base.g);
+    CHECK(hit.b > base.b);
+    CHECK(BattleSceneRenderMath::hurtFlashColor(2, base).r < hit.r);
     CHECK(BattleSceneRenderMath::hurtFlashColor(3, base).a == 40);
 }
 
@@ -146,9 +166,9 @@ TEST_CASE("BattleSceneRenderMath_ClampsPaperCameraWithoutClassicHalfY", "[battle
 
 TEST_CASE("BattleSceneRenderMath_AnchorsPaperRoleInfoAboveSpriteTop", "[battle][scene_render_math]")
 {
-    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(120) == 62.0f);
-    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(-12) == 42.0f);
-    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(300) == 64.0f);
+    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(120) == 120.0f);
+    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(-12) == 0.0f);
+    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(300) == 300.0f);
 }
 
 TEST_CASE("BattleSceneRenderMath_UsesStablePaperFloatingTextHeight", "[battle][scene_render_math]")

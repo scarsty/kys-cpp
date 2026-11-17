@@ -151,6 +151,28 @@ TEST_CASE("Directional qi trails keep their old direction and a stable sprite he
     CHECK(effect.Pos.z == 0);
 }
 
+TEST_CASE("Authored projectile tails draw one actual core and retain local coloured actor light", "[battle][presentation][lighting]")
+{
+    BattleAttackEffect effect;
+    effect.WugongVfx = battleWugongVfxProfile(KysChess::EFT_MERIDIAN_PROJECTILE);
+    effect.TotalFrame = 60;
+    effect.Frame = 10;
+    effect.Pos = {100, 100};
+    effect.RenderDirection = {1, 0};
+    recordBattleProjectilePosition(effect, {120, 100});
+    CHECK(effect.Trail.empty());
+    effect.Trail.push_back({{80, 100}, 1});
+    const auto samples = battleAttackSpriteSamples(effect, effect.Pos);
+    REQUIRE(samples.size() == 1);
+    CHECK_FALSE(samples[0].trail);
+    CHECK(samples[0].alpha == 255);
+    const auto lights = battleAttackLights(effect, effect.Pos);
+    REQUIRE(lights.size() == 1);
+    CHECK(lights[0].actorStrength > lights[0].strength);
+    CHECK(lights[0].position.z == BattleQiHeight);
+    CHECK(lights[0].color.g > lights[0].color.r);
+}
+
 TEST_CASE("Qi is revealed from the hand while its tip keeps the simulated hit position", "[battle][presentation]")
 {
     BattleAttackEffect effect;

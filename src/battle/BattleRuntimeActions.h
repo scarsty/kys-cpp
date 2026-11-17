@@ -28,6 +28,8 @@ struct BattleActionSkillSeed
     int selectDistance = 1;
     int actProperty = 0;
     int magicPower = 0;
+    BattleAttackTravelStyle travelStyle{};
+    int projectileSpeedPct = 100;
 };
 
 struct BattleActionPlanSeed

@@ -85,7 +85,7 @@ TEST_CASE("Dense statuses coalesce by channel and keep treatment independent", "
     units[0].shield = 200;
     vfx.synchronize(1, units, {}, {});
     const auto sprites = vfx.sprites(0);
-    REQUIRE(sprites.size() == 2);
+    REQUIRE(sprites.size() == 1);
     for (const auto& sprite : sprites)
     {
         CHECK(sprite.scale <= 1.2f);
@@ -93,4 +93,39 @@ TEST_CASE("Dense statuses coalesce by channel and keep treatment independent", "
     }
     vfx.synchronize(30, units, {}, {});
     CHECK(vfx.sprites(0).empty());
+}
+
+TEST_CASE("A dense status burst shows one priority cue plus healing and repeat ticks leave a quiet interval", "[battle][vfx]")
+{
+    BattleStatusVfx vfx;
+    std::array<BattleStatusVfxUnit, 1> units;
+    units[0].unitId = 0;
+    vfx.synchronize(0, units, {}, {});
+    units[0].marks.fill(3);
+    units[0].shield = 100;
+    BattleLogEvent heal;
+    heal.type = BattleLogEventType::Heal;
+    heal.targetUnitId = 0;
+    heal.amount = 20;
+    auto mana = heal;
+    mana.resourceId = BattleResourceSemanticId::MagicPoints;
+    vfx.synchronize(1, units, std::array{heal, mana}, {});
+    const auto sprites = vfx.sprites(0);
+    REQUIRE(sprites.size() == 2);
+    CHECK(sprites.back().eftId == EFT_HEAL);
+    CHECK(sprites.back().alpha == 1);
+
+    vfx.clear();
+    vfx.synchronize(0, units, {}, {});
+    BattleLogEvent tick;
+    tick.type = BattleLogEventType::Damage;
+    tick.targetUnitId = 0;
+    tick.amount = 2;
+    tick.damageKind = BattleDamageKind::Poison;
+    vfx.synchronize(1, units, std::array{tick}, {});
+    REQUIRE(vfx.sprites(0).size() == 1);
+    vfx.synchronize(10, units, std::array{tick}, {});
+    CHECK(vfx.sprites(0).empty());
+    vfx.synchronize(34, units, std::array{tick}, {});
+    CHECK(vfx.sprites(0).size() == 1);
 }

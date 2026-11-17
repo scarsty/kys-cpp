@@ -466,7 +466,7 @@ RuntimeCastSkillProfile makeRuntimeCastSkillProfile(
     profile.projectileSpeedMultiplierPct = policies.rangeOverride
             && policies.rangeOverride->projectileSpeedPct > 0
         ? policies.rangeOverride->projectileSpeedPct
-        : 100;
+        : seed.projectileSpeedPct;
     profile.reach = runtimeEffectiveBattleReach(
         effectiveSeed,
         profile.forceRanged,
@@ -522,6 +522,7 @@ BattleCastSkillState makeRuntimeCastSkillState(
     skill.forceRanged = profile.forceRanged;
     skill.rangedStyle = profile.rangedStyle;
     skill.blinkReach = profile.blinkReach;
+    skill.travelStyle = seed.travelStyle;
     return skill;
 }
 

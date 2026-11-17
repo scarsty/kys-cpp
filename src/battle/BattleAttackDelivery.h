@@ -7,6 +7,14 @@
 namespace KysChess::Battle
 {
 
+// 遠程投遞外形與行進節拍；近戰接觸仍由 delivery 獨立決定。
+enum class BattleAttackTravelStyle { Projectile, QiWave, Conduction, QiBurst };
+
+inline constexpr bool isBattleWave(BattleAttackTravelStyle style)
+{
+    return style == BattleAttackTravelStyle::QiWave || style == BattleAttackTravelStyle::QiBurst;
+}
+
 enum class BattleAttackOriginKind;
 
 enum class BattleAttackCastSubrequestKind

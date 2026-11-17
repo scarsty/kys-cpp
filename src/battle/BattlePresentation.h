@@ -2,6 +2,7 @@
 
 #include "../Point.h"
 #include "../ChessBattleEffectTypes.h"
+#include "BattleAttackDelivery.h"
 
 #include <cassert>
 #include <cstdint>
@@ -255,6 +256,9 @@ struct BattleVisualEvent
     bool ultimateCast{};
     bool fixedWorldPosition{};
     float meleeSplashRadius{};
+    BattleAttackTravelStyle travelStyle{};
+    Pointf travelOrigin;
+    Pointf travelTarget;
 };
 
 enum class BattleAreaVisualStyle : std::uint8_t

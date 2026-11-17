@@ -69,6 +69,8 @@ auto magicContentView(const ChessMagicDefinition& magic)
         magic.AttackDistance,
         magic.AddMP,
         magic.HurtMP,
+        magic.BattleTravelStyle,
+        magic.BattleProjectileSpeedPct,
         magic.Name,
     };
 }

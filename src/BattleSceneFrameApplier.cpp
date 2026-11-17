@@ -77,13 +77,13 @@ void BattleSceneFrameApplier::cancelProjectile(
     {
         auto* effect = findProjectile(attackId);
         if (!effect || !destroyed) return;
-        BattleSceneFrameApplierDetail::finishProjectile(*effect, 5);
+        BattleSceneFrameApplierDetail::finishProjectile(*effect, 3);
         if (effect->WugongVfx)
         {
             auto dissipate = *effect;
             dissipate.WugongPhase = BattleVfxPhase::Cancel;
             dissipate.Frame = 0;
-            dissipate.TotalFrame = 10;
+            dissipate.TotalFrame = 6;
             dissipate.VisualAttackId = -1;
             dissipate.HasLaunchPose = false;
             dissipate.Trail.clear();

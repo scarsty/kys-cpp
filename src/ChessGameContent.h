@@ -7,6 +7,7 @@
 #include "ChessNeigong.h"
 #include "ChessReplayHash.h"
 #include "Types.h"
+#include "battle/BattleAttackDelivery.h"
 
 #include <cstdint>
 #include <map>
@@ -29,6 +30,8 @@ struct ChessMagicDefinition : MagicSave
 {
     // 棋戰貼圖獨立配置；資料庫 EffectID 同時用於命中音效，不以新貼圖編號覆寫。
     int BattleVisualEffectID = -1;
+    Battle::BattleAttackTravelStyle BattleTravelStyle{};
+    int BattleProjectileSpeedPct = 100;
 };
 
 struct ChessItemDefinition

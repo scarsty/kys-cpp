@@ -532,7 +532,8 @@ TEST_CASE("BattleEffectAttackCastSystem replacement pattern preserves attack pay
     BattleEffectAttackApplyState state;
     const auto applied = system.applyPreparedCast(input, cast, preparation, state);
 
-    REQUIRE(cast.attackSpawnRequests.size() == 3);
+    REQUIRE(cast.attackSpawnRequests.size() == 1);
+    CHECK(cast.attackSpawnRequests.front().initial.additionalHitStrengthPcts == std::vector<int>{77, 77});
     REQUIRE(applied.effectivePattern);
     CHECK(applied.effectivePattern->kind == AttackPatternKind::Fan);
     CHECK(applied.effectivePattern->projectileCount == 3);
