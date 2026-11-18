@@ -3,6 +3,7 @@
 #include "BattleGroundSlam.h"
 #include "BattlePresentationEffects.h"
 #include "BattleSceneRenderMath.h"
+#include "battle/BattleDamageSystem.h"
 #include "Button.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessGameContent.h"
@@ -72,7 +73,6 @@ void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Poin
     projectile.Pos = direction * distance;
     projectile.TravelStyle = style;
     projectile.TravelTarget = direction * 152;
-    if (style == BattleAttackTravelStyle::Conduction) projectile.HasLaunchPose = false;
     drawBattleAttackEffect(projectile, projectile.Pos, [&](Pointf p, Pointf heading) -> std::optional<BattleVfxProjection> {
         return BattleVfxProjection{muzzle + Pointf{p.x, p.y * .5f - p.z + BattleQiHeight},
             std::atan2(heading.y * .5f, heading.x), 1};
@@ -306,8 +306,9 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
             return Pointf{x + 200 + p.x * .6f, y + 70 + (p.y * .5f - p.z) * .6f};
         });
     }
+    const bool conduction = magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction;
     dummy({float(x + (melee ? 166 : 52)), float(y) + BattleQiHeight});
-    dummy({float(x + 230), float(y) + BattleQiHeight});
+    if (melee || !conduction) dummy({float(x + 230), float(y) + BattleQiHeight});
     if (melee)
     {
         const int age = meleeAge;
@@ -315,18 +316,50 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
         effect(BattleVfxPhase::Strike, age - 16, 10, {float(x + 218), float(y)});
         return;
     }
+    if (conduction)
+    {
+        effect(BattleVfxPhase::Cast, frame_ - 8, 16, {float(x + 78), float(y)});
+        Pointf previous{float(x + 78), float(y) + BattleQiHeight};
+        const int count = magic.BattleConduction.bounceCount;
+        for (int hop = 0; hop <= count; ++hop)
+        {
+            const Pointf target{float(x + 120) + 140.0f * hop / std::max(1, count),
+                float(y) + BattleQiHeight + (hop % 2 == 0 ? 10.0f : -20.0f)};
+            dummy(target);
+            const int reduction = std::min(FinalDamageReductionCapPct, hop * magic.BattleConduction.damageReductionPerBouncePct);
+            Font::getInstance()->draw(std::format("{}%", 100 - reduction), 14,
+                int(target.x) - 16, int(target.y) + 8, ChessUiStyle::muted);
+            const int age = frame_ - 16 - hop * 2;
+            if (age >= 0 && age < 8)
+            {
+                BattleAttackEffect chain;
+                chain.WugongVfx = profile;
+                chain.VisualEffectId = profile.flightEftId;
+                chain.TravelStyle = BattleAttackTravelStyle::Conduction;
+                chain.TravelOrigin = previous;
+                chain.TravelTarget = target;
+                chain.Frame = age;
+                chain.TotalFrame = 8;
+                drawBattleAttackEffect(chain, target, [](Pointf p, Pointf d) -> std::optional<BattleVfxProjection> {
+                    return BattleVfxProjection{{p.x, p.y - p.z}, std::atan2(d.y, d.x), 1};
+                });
+            }
+            effect(BattleVfxPhase::Impact, age - 2, 10, target - Pointf{0, BattleQiHeight});
+            previous = target;
+        }
+        return;
+    }
     effect(BattleVfxPhase::Cast, frame_ - 8, 16, {float(x + 78), float(y)});
     const float speed = 12 * magic.BattleProjectileSpeedPct / 100.0f;
-    const int travelFrames = magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? 2 : int(std::ceil(152 / speed));
-    const int displayFrames = magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? 8 : travelFrames;
-    if (frame_ >= 16 && frame_ < 16 + displayFrames)
+    const int travelFrames = int(std::ceil(152 / speed));
+    if (frame_ >= 16 && frame_ < 16 + travelFrames)
     {
         previewFlight(profile, frame_ - 16, {float(x + (magic.BattleTravelStyle == BattleAttackTravelStyle::QiBurst ? 52 : 78)), float(y)}, {1, 0},
-            std::min(152.0f, (frame_ - 16) * speed), magic.BattleTravelStyle, displayFrames);
+            std::min(152.0f, (frame_ - 16) * speed), magic.BattleTravelStyle, travelFrames);
         if (mode_ == Mode::MultiHit)
             for (float angle : explicitFlankAngles(content_, magic.ID))
                 previewFlight(profile, frame_ - 16, {float(x + 78), float(y)},
-                    {std::cos(angle), std::sin(angle)}, (frame_ - 16) * speed, magic.BattleTravelStyle, displayFrames);
+                    {std::cos(angle), std::sin(angle)}, (frame_ - 16) * speed, magic.BattleTravelStyle, travelFrames);
     }
     const int hits = mode_ == Mode::MultiHit ? 3 : 1;
     for (int hit = 0; hit < hits; ++hit)
@@ -425,7 +458,7 @@ void BattleEffectsPreview::drawCrowd()
             flight.Pos = flight.TravelOrigin + Pointf{sign * std::min(510.0f, flightAge * speed), 0};
             add(flight);
             if (flight.TravelStyle == BattleAttackTravelStyle::Conduction)
-                for (int hop = 1; hop <= 2; ++hop)
+                for (int hop = 1; hop <= magic.BattleConduction.bounceCount; ++hop)
                 {
                     const int hopAge = flightAge - hop * 2;
                     if (hopAge < 0 || hopAge >= 6) continue;
@@ -552,6 +585,7 @@ void BattleEffectsPreview::drawBackground()
             drawProjectile(magic, x, y + 142);
             font->draw(mode_ == Mode::Melee ? "近戰短擊 · 定點招式／地面掀擊"
                 : mode_ == Mode::MeleeUltimate ? "近戰絕招 · 招式／分攤濺射氣浪"
+                : magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? "傳導衰減 · 共用 80% 總減傷上限"
                 : mode_ == Mode::MultiHit ? "主彈連擊 · 保留招式側翼"
                 : frame_ < 16 ? "起手" : frame_ < 48 ? "飛行彈道" : frame_ < 64 ? "接觸／貫穿" : "消散", 14, x + 16, y + 238, muted);
         }

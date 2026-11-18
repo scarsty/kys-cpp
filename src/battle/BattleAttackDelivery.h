@@ -10,6 +10,15 @@ namespace KysChess::Battle
 // 遠程投遞外形與行進節拍；近戰接觸仍由 delivery 獨立決定。
 enum class BattleAttackTravelStyle { Projectile, QiWave, Conduction, QiBurst };
 
+struct BattleConductionConfig
+{
+    int bounceCount = 2;
+    int bounceRange = 220;
+    int damageReductionPerBouncePct = 25;
+
+    auto operator<=>(const BattleConductionConfig&) const = default;
+};
+
 inline constexpr bool isBattleWave(BattleAttackTravelStyle style)
 {
     return style == BattleAttackTravelStyle::QiWave || style == BattleAttackTravelStyle::QiBurst;

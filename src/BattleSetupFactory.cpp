@@ -49,6 +49,7 @@ Battle::BattleActionSkillSeed skillSeed(
     result.magicPower = power;
     result.travelStyle = magic->BattleTravelStyle;
     result.projectileSpeedPct = magic->BattleProjectileSpeedPct;
+    result.conduction = magic->BattleConduction;
     return result;
 }
 

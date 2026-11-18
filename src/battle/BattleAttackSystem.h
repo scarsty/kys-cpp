@@ -55,6 +55,8 @@ struct BattleAttackPayload
     int bounceRange = 0;
     int bounceChancePct = 0;
     int bounceRollPct = 0;
+    int bounceDamageReductionPerBouncePct = 25;
+    int bounceDamageReductionPct{};
     int visualEffectId = -1;
     BattleOperationType operationType = BattleOperationType::None;
     int scriptedDamage = 0;
@@ -243,6 +245,7 @@ struct BattleAttackEvent
     bool through = false;
     int strengthPct = 100;
     std::vector<int> additionalHitStrengthPcts;
+    int bounceDamageReductionPct{};
     int sharedMeleeSplashCount{};
     bool suppressNearbyTrackingProjectileProc = false;
     int projectileCancelDamage = 0;

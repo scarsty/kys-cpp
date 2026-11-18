@@ -91,6 +91,7 @@ struct BattleHpDamageCommand
     BattleAttackProvenance provenance;
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     int combinedDamageReductionBasisPoints{};
+    int finalDamageReductionPct{};
 };
 
 struct BattleMpDamageCommand

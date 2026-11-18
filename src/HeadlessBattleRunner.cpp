@@ -200,6 +200,8 @@ struct HeadlessBattleAttackPayloadDigest
     int bounceRange{};
     int bounceChancePct{};
     int bounceRollPct{};
+    int bounceDamageReductionPerBouncePct = 25;
+    int bounceDamageReductionPct{};
     int visualEffectId = -1;
     Battle::BattleOperationType operationType = Battle::BattleOperationType::None;
     int scriptedDamage{};
@@ -600,6 +602,8 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.bounceRange,
         payload.bounceChancePct,
         payload.bounceRollPct,
+        payload.bounceDamageReductionPerBouncePct,
+        payload.bounceDamageReductionPct,
         payload.visualEffectId,
         payload.operationType,
         payload.scriptedDamage,

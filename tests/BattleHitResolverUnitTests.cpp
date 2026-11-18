@@ -143,6 +143,32 @@ TEST_CASE("BattleHitResolver uses the resolved skill base damage", "[battle][hit
     CHECK(result.finalHpDamage == 70);
 }
 
+TEST_CASE("Conduction reduces final damage after flat modifiers and shares the reduction cap",
+          "[battle][hit_resolver][conduction]")
+{
+    for (const int reduction : {0, 25, 50})
+    {
+        auto input = hitInput();
+        input.skill.resolvedBaseDamage = 500;
+        input.damageModifiers.incomingAfterBase.push_back({KysChess::DamageModifierOperation::FlatAdd, -100});
+        input.attackEvent.bounceDamageReductionPct = reduction;
+        auto result = resolveHit(input);
+        CHECK(result.finalHpDamage == 400 * (100 - reduction) / 100);
+        REQUIRE(firstHpDamageCommand(result));
+        CHECK(firstHpDamageCommand(result)->combinedDamageReductionBasisPoints == reduction * 100);
+    }
+    auto input = hitInput();
+    input.skill.resolvedBaseDamage = 400;
+    input.damageModifiers.incomingBase.push_back({KysChess::DamageModifierOperation::Multiply, 30});
+    input.attackEvent.bounceDamageReductionPct = 50;
+    const auto result = resolveHit(input);
+    CHECK(result.finalHpDamage == 80);
+    CHECK(firstHpDamageCommand(result)->combinedDamageReductionBasisPoints == 8000);
+
+    input.skill.hurtType = 1;
+    CHECK(resolveHit(input).finalMpDamage == 80);
+}
+
 TEST_CASE("BattleHitResolver applies typed damage modifiers in phase order", "[battle][hit_resolver][damage][unit]")
 {
     auto input = hitInput();

@@ -64,6 +64,7 @@ struct BattleCastSkillState
     bool forceRanged = false;
     bool rangedStyle = false;
     BattleAttackTravelStyle travelStyle{};
+    BattleConductionConfig conduction;
 };
 
 int advanceOperationCountAfterCommittedCast(int operationCount,

@@ -74,13 +74,22 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     if (effect.TravelStyle == BattleAttackTravelStyle::Conduction && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const auto color = battleAttackLightColor(effect);
-        drawBattleProjectedVfx(battleConductionGeometry(effect.TravelOrigin + Pointf{0, 0, BattleQiHeight},
+        const auto family = effect.WugongVfx ? effect.WugongVfx->family : BattleVfxFamily::Finger;
+        drawBattleProjectedVfx(battleConductionGeometry(family, effect.TravelOrigin + Pointf{0, 0, BattleQiHeight},
             effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, effect.Frame, effect.VisualAttackId,
             {color.r, color.g, color.b, 255}, battleAttackRenderAlpha(effect) / 255.0f),
             [&](Pointf p) -> std::optional<Pointf> {
                 const auto point = project(p, {1, 0});
                 return point ? std::optional(point->anchor) : std::nullopt;
             });
+        if (effect.WugongVfx)
+        {
+            const auto direction = effect.TravelTarget - effect.TravelOrigin;
+            const auto point = project(effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, direction);
+            if (point)
+                drawBattleWugongSprite(*effect.WugongVfx, BattleVfxPhase::Flight, effect.Frame, effect.TotalFrame,
+                    point->anchor, point->scale * .48f, point->angle, 1, battleAttackRenderAlpha(effect) / 255.0f);
+        }
         return;
     }
     for (auto sample : battleAttackSpriteSamples(effect, position))

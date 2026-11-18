@@ -327,6 +327,7 @@ BattleAttackSpawnRequest makeOperationRequest(const BattleCastResult& result,
                                               BattleAttackCastSubrequestKind kind)
 {
     auto request = makeBaseRequest(result, input, selectedSkill, operationType, kind);
+    request.initial.bounceDamageReductionPerBouncePct = selectedSkill.conduction.damageReductionPerBouncePct;
     applyOperationShape(request, input.config, input.geometry, operationType, selectedSkill, castFacing(input));
     if (request.initial.delivery == BattleAttackDelivery::projectile())
     {
@@ -347,8 +348,8 @@ BattleAttackSpawnRequest makeOperationRequest(const BattleCastResult& result,
             request.initial.totalFrame = 2;
             request.initial.through = false;
             request.initial.track = false;
-            request.initial.bounceRemaining = 2;
-            request.initial.bounceRange = 220;
+            request.initial.bounceRemaining = selectedSkill.conduction.bounceCount;
+            request.initial.bounceRange = selectedSkill.conduction.bounceRange;
             request.initial.bounceChancePct = 100;
         }
     }

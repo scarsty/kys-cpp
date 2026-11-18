@@ -12,6 +12,44 @@ using namespace KysChess::Battle;
 using namespace KysChess;
 using namespace KysChess::Battle::Test;
 
+TEST_CASE("Scripted conduction decay follows normal modifiers and shares protection cap",
+          "[battle][damage][conduction]")
+{
+    BattleDamageTransactionInput input;
+    input.request = {.attackerUnitId = 0, .defenderUnitId = 1, .baseDamage = 400};
+    input.request.finalDamageReductionPct = 50;
+    input.attacker.id = 0;
+    input.attacker.vitals = {1000, 1000, 0, 0};
+    input.defender.id = 1;
+    input.defender.alive = true;
+    input.defender.vitals = {1000, 1000, 0, 0};
+    input.defenderStatus.id = 1;
+    SECTION("ordinary modifiers precede final decay")
+    {
+        input.defenderModifiers.flatDamageReduction = 100;
+        const auto result = BattleDamageSystem().resolveTransaction(input);
+        CHECK(result.finalHpDamage == 150);
+        CHECK(result.combinedDamageReductionBasisPoints == 5000);
+    }
+    SECTION("percentage reductions share the cap")
+    {
+        input.defenderModifiers.damageReductionPct = 70;
+        const auto result = BattleDamageSystem().resolveTransaction(input);
+        CHECK(result.finalHpDamage == 80);
+        CHECK(result.combinedDamageReductionBasisPoints == 8000);
+    }
+    SECTION("pre-resolved reduction and defensive strengthening share the cap")
+    {
+        input.request.baseDamage = 120;
+        input.request.preResolvedDamage = true;
+        input.request.preResolvedDamageReductionBasisPoints = 7000;
+        input.defender.strengthening = {0, 1, 50};
+        const auto result = BattleDamageSystem().resolveTransaction(input);
+        CHECK(result.finalHpDamage == 80);
+        CHECK(result.combinedDamageReductionBasisPoints == 8000);
+    }
+}
+
 TEST_CASE("strengthening has independent finite pools for outgoing and incoming damage", "[battle][damage][talent][backbone]")
 {
     BattleDamageUnitState strengthened;

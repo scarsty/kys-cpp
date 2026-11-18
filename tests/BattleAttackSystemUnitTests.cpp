@@ -1251,6 +1251,7 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     CHECK_FALSE(bounce.state.through);
     CHECK(bounce.state.ignoreProjectileCancel);
     CHECK(bounce.state.bounceRemaining == 1);
+    CHECK(bounce.state.bounceDamageReductionPct == 25);
     CHECK(bounce.state.position.x == Catch::Approx(20.0f));
     CHECK(bounce.state.velocity.x > 0.0f);
 
@@ -1312,6 +1313,25 @@ TEST_CASE("BattleAttackSystem_HitContinuationWaitsForExplicitSettlement",
     CHECK(bounce.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary);
 }
 
+TEST_CASE("Conduction bounce deductions use the original basis", "[battle][attack][conduction]")
+{
+    auto world = attackWorld();
+    auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0),
+        unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0)});
+    auto projectile = attack(10, 1, 0, 0);
+    projectile.state.velocity = {10, 0, 0};
+    projectile.state.bounceRemaining = 3;
+    projectile.state.bounceRange = 70;
+    projectile.state.bounceChancePct = 100;
+    world.addAttack(std::move(projectile));
+    std::vector<int> reductions;
+    for (int frame = 0; frame < 10; ++frame)
+        for (const auto& event : world.tick(units))
+            if (event.type == BattleAttackEventType::Hit)
+                reductions.push_back(event.bounceDamageReductionPct);
+    CHECK(reductions == std::vector<int>{0, 25, 50, 75});
+}
+
 TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectileProperties",
           "[battle][attack][unit][projectile_reflection]")
 {
@@ -1329,6 +1349,8 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     projectile.state.bounceRange = 140;
     projectile.state.bounceChancePct = 75;
     projectile.state.bounceRollPct = 12;
+    projectile.state.bounceDamageReductionPct = 50;
+    projectile.state.bounceDamageReductionPerBouncePct = 20;
     projectile.state.ignoreProjectileCancel = true;
     projectile.state.projectileCancelDamage = 88;
     projectile.state.projectileCancelWeaken = 17;
@@ -1383,6 +1405,8 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     CHECK(snapshot.payload.bounceRange == 140);
     CHECK(snapshot.payload.bounceChancePct == 75);
     CHECK(snapshot.payload.bounceRollPct == 12);
+    CHECK(snapshot.payload.bounceDamageReductionPct == 50);
+    CHECK(snapshot.payload.bounceDamageReductionPerBouncePct == 20);
     CHECK(snapshot.payload.ignoreProjectileCancel);
     CHECK(snapshot.payload.projectileCancelDamage == 88);
     CHECK(snapshot.payload.projectileCancelWeaken == 17);

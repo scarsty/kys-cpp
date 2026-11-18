@@ -10,7 +10,7 @@
 
 using KysChess::Battle::BattlePresentationColor;
 
-BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
+BattleVfxGeometry battleConductionGeometry(BattleVfxFamily family, Pointf from, Pointf to, int frame, int seed,
     BattlePresentationColor color, float alpha)
 {
     BattleVfxGeometry strokes;
@@ -23,7 +23,12 @@ BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, in
     {
         const float t = float(i) / count;
         const auto hash = static_cast<std::uint32_t>(seed * 97 + i * 101 + frame / 2 * 53);
-        const float bend = i == count ? 0 : (int((hash * 2654435761u) >> 26) - 32) / 32.0f * 6;
+        const float jitter = (int((hash * 2654435761u) >> 26) - 32) / 32.0f;
+        const float envelope = std::sin(t * std::numbers::pi_v<float>);
+        const float bend = i == count ? 0
+            : family == BattleVfxFamily::JadeFluteChain ? envelope * std::sin(t * 8 + frame * .16f) * 7
+            : family == BattleVfxFamily::PhantomYinChain ? jitter * 1.5f
+            : family == BattleVfxFamily::SevenStarChain ? jitter * 3 : jitter * 6;
         const auto next = from + direction * t + side * bend;
         BattleVfxShapes::line(strokes, previous, next, color, 3.5f, alpha * .14f);
         BattleVfxShapes::line(strokes, previous, next, color, 1.3f, alpha * .85f);
@@ -202,7 +207,8 @@ KysChess::Battle::BattlePresentationColor battleWugongLightColor(BattleVfxFamily
         {235, 52, 77, 255}, {255, 222, 161, 255}, {160, 218, 235, 255},
         {172, 220, 233, 255}, {183, 202, 250, 255}, {209, 230, 193, 255},
         {245, 205, 125, 255}, {202, 221, 231, 255}, {215, 181, 233, 255},
-        {150, 195, 235, 255}, {185, 213, 238, 255}, {244, 218, 158, 255}
+        {150, 195, 235, 255}, {185, 213, 238, 255}, {244, 218, 158, 255},
+        {246, 215, 142, 255}, {182, 145, 235, 255}, {139, 221, 193, 255}
     }};
     return colors[static_cast<size_t>(family)];
 }

@@ -15,7 +15,8 @@ FAMILIES = ('palm', 'finger', 'sword', 'blade', 'staff', 'whip', 'claw',
             'sound', 'fire', 'frost', 'poison', 'taiji', 'dragon', 'healing', 'protection',
             'sword-slash', 'sword-arc', 'blood-blade', 'dugu-nine-swords', 'seven-star',
             'cold-palm-wave', 'thunder-sword-chain', 'qin-sound-ring', 'six-yang-wave',
-            'empty-fist-ring', 'fallen-petal-wave', 'void-blade-wave', 'taiji-ring', 'vajra-ring')
+            'empty-fist-ring', 'fallen-petal-wave', 'void-blade-wave', 'taiji-ring', 'vajra-ring',
+            'seven-star-chain', 'phantom-yin-chain', 'jade-flute-chain')
 WAVE_FAMILIES = ('palm', 'sound', 'frost', 'dragon', 'cold-palm-wave', 'qin-sound-ring',
                  'six-yang-wave', 'empty-fist-ring', 'fallen-petal-wave', 'void-blade-wave', 'taiji-ring', 'vajra-ring')
 RING_FAMILIES = ('sound', 'qin-sound-ring', 'empty-fist-ring', 'taiji-ring', 'vajra-ring')
@@ -100,7 +101,11 @@ def martial(source, destination, name, family):
             size = (152, 152)
         if name == 'seven-star':
             size = ((96, 96), (156, 104), (120, 120), (96, 96))[phase]
+        if name in ('seven-star-chain', 'phantom-yin-chain', 'jade-flute-chain'):
+            size = ((96, 96), (104, 64), (112, 112), (80, 80))[phase]
         anchor = (round(size[0] * (.55 if name in SLASH_FAMILIES else .88)), size[1] // 2) if phase == 1 else (size[0] // 2, size[1] // 2)
+        if name in ('seven-star-chain', 'phantom-yin-chain', 'jade-flute-chain') and phase == 1:
+            anchor = (size[0] // 2, size[1] // 2)
         keys = [cell(atlas, column, phase).resize(size, Image.Resampling.LANCZOS) for column in range(4)]
         duration = (10, 16, 16, 10)[phase]
         frames = sequence(keys, duration, phase == 1)

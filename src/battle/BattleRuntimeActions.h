@@ -30,6 +30,7 @@ struct BattleActionSkillSeed
     int magicPower = 0;
     BattleAttackTravelStyle travelStyle{};
     int projectileSpeedPct = 100;
+    BattleConductionConfig conduction;
 };
 
 struct BattleActionPlanSeed

@@ -336,6 +336,7 @@ struct BattleDamageRequest
     bool acceptedHit = false;
     bool preResolvedDamage = false;
     int preResolvedDamageReductionBasisPoints = 0;
+    int finalDamageReductionPct{};
     BattlePreResolvedModifierPolicy preResolvedModifierPolicy{ };
     bool usingSkill = false;
     bool ignoreDefense = false;

@@ -2570,6 +2570,7 @@ bool tryAppendFrameDamageTransaction(
     request.preResolvedDamage = command.preResolvedDamage;
     request.preResolvedDamageReductionBasisPoints =
         command.combinedDamageReductionBasisPoints;
+    request.finalDamageReductionPct = command.finalDamageReductionPct;
     request.hitstunFrames = command.frozenFrames;
     request.triggersDefenseEffects = command.triggersDefenseEffects;
 

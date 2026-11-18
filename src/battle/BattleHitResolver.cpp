@@ -709,6 +709,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             };
             command.provenance = input.attackEvent.provenance;
             command.damageKind = input.attackEvent.damageKind;
+            command.finalDamageReductionPct = input.attackEvent.bounceDamageReductionPct;
             result.commands.push_back(std::move(command));
             result.finalHpDamage = input.attackEvent.scriptedDamage;
         }
@@ -858,6 +859,9 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         remainingDamageBasisPoints,
         true);
     shapedDamage = finalDamage.damage;
+    // 傳導在一般傷害算完後衰減，並延續同一份 80% 總減傷預算。
+    applyBattleDamageReduction(shapedDamage,
+        input.attackEvent.bounceDamageReductionPct, remainingDamageBasisPoints);
     result.shapedHpDamage = shapedDamage.toDouble();
     if (finalDamage.maxHitCapped)
     {

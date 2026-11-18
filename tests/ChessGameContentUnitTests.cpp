@@ -234,6 +234,20 @@ TEST_CASE("immutable content carries the exact game version", "[chess][content][
     CHECK(content.gameVersion() == "1.2.3");
 }
 
+TEST_CASE("conduction configuration participates in the content fingerprint", "[chess][content][conduction]")
+{
+    const ChessGameContent original(syntheticContentData(Difficulty::Normal));
+    for (int field = 0; field < 3; ++field)
+    {
+        auto data = syntheticContentData(Difficulty::Normal);
+        auto& conduction = data.magics.at(5).BattleConduction;
+        if (field == 0) ++conduction.bounceCount;
+        if (field == 1) ++conduction.bounceRange;
+        if (field == 2) ++conduction.damageReductionPerBouncePct;
+        CHECK(ChessGameContent(std::move(data)).contentFingerprint() != original.contentFingerprint());
+    }
+}
+
 TEST_CASE("content fingerprint follows semantic rules but not the release label", "[chess][content][fingerprint]")
 {
     auto changedData = syntheticContentData(Difficulty::Normal);
@@ -459,7 +473,7 @@ TEST_CASE("synthetic content fingerprint includes the current gameplay schema", 
     // 固定測試自有樣本的指紋，玩法結構變更時明確更新。
     const ChessGameContent content(syntheticContentData(Difficulty::Normal), "0.2.20");
     CHECK(chessSha256Hex(content.contentFingerprint())
-        == "3d0c09e9dc7e654d9ddeb08ffad136caa1d3fce123053a1424dd8ad15d533895");
+        == "5cf749b90a7aa1eba88fd7b9c104f8d06cd74d13454e3eeb6f11e102d7680714");
 }
 
 TEST_CASE("0.2.22 only accepts 0.2.21 as an older compatible release", "[chess][content][version]")

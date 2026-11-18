@@ -64,6 +64,7 @@ void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& sta
     event.skillEffectId = state.skillEffectId;
     event.skillAttackerActProperty = state.skillAttackerActProperty;
     event.skillMagicPower = state.skillMagicPower;
+    event.bounceDamageReductionPct = state.bounceDamageReductionPct;
     event.operationType = state.operationType;
     event.visualEffectId = state.visualEffectId;
     event.scriptedDamage = state.scriptedDamage;
@@ -1042,6 +1043,8 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     assert(attackId >= 0);
 
     auto bounce = source;
+    assert(source.state.bounceDamageReductionPerBouncePct >= 0
+        && source.state.bounceDamageReductionPerBouncePct <= 100);
     bounce.id = attackId;
     bounce.provenance = {};
     bounce.castWork = {};
@@ -1078,6 +1081,9 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.state.ignoreProjectileCancel = true;
     bounce.frame = 0;
     bounce.state.bounceRemaining = std::max(0, source.state.bounceRemaining - 1);
+    // 按原始傷害累加百分點；100%、75%、50%，不逐跳複乘。
+    bounce.state.bounceDamageReductionPct = std::min(100,
+        source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);
 
     // 彈射改為兩幀一節的傳導；選敵、反射、命中來源及額外傷害仍走正式結算。
     bounce.state.travelStyle = BattleAttackTravelStyle::Conduction;

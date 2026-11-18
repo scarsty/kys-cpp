@@ -283,6 +283,7 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
     assert(input.request.attackerUnitId == input.attacker.id);
     assert(input.request.defenderUnitId == input.defender.id);
     assert(input.request.baseDamage >= 0 && input.request.mpDamage >= 0);
+    assert(input.request.finalDamageReductionPct >= 0 && input.request.finalDamageReductionPct <= 100);
     assert(input.request.preResolvedDamage
         || input.request.preResolvedModifierPolicy == BattlePreResolvedModifierPolicy::None);
     assert(input.request.preResolvedDamageReductionBasisPoints >= 0);
@@ -372,6 +373,8 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
             resolvedDamage,
             input.liveOutgoingDamagePctDelta,
             remainingDamageBasisPoints);
+        applyBattleDamageReduction(resolvedDamage,
+            input.request.finalDamageReductionPct, remainingDamageBasisPoints);
         result.combinedDamageReductionBasisPoints = 10'000 - remainingDamageBasisPoints;
         int resolvedDamageValue = resolvedDamage.toInt();
         result.resolvedDamageBeforeDefense = resolvedDamageValue;

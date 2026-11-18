@@ -523,6 +523,7 @@ BattleCastSkillState makeRuntimeCastSkillState(
     skill.rangedStyle = profile.rangedStyle;
     skill.blinkReach = profile.blinkReach;
     skill.travelStyle = seed.travelStyle;
+    skill.conduction = seed.conduction;
     return skill;
 }
 

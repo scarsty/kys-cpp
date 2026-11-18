@@ -32,6 +32,7 @@ struct ChessMagicDefinition : MagicSave
     int BattleVisualEffectID = -1;
     Battle::BattleAttackTravelStyle BattleTravelStyle{};
     int BattleProjectileSpeedPct = 100;
+    Battle::BattleConductionConfig BattleConduction;
 };
 
 struct ChessItemDefinition

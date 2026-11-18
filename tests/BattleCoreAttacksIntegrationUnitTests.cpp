@@ -18,6 +18,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <filesystem>
@@ -1400,4 +1401,74 @@ TEST_CASE("Seven star combat projectiles respect defence dodge and block", "[bat
     CHECK(damageAgainst(0, {}, 0) < unarmoured);
     CHECK(damageAgainst(0, BattleAttribute::DodgeChance) == 0);
     CHECK(damageAgainst(0, BattleAttribute::BlockChance) == 0);
+}
+
+TEST_CASE("Conduction settles each bounce and its additional hits with final damage decay",
+          "[battle][core][conduction]")
+{
+    const auto damageByTarget = [](int step, bool scripted, int reduction)
+    {
+        BattleRuntimeState state;
+        configureRuntimeMovement(state, worldWith({
+            unit(0, 0, {100, 100, 0}, CombatStyle::Ranged),
+            unit(1, 1, {105, 100, 0}), unit(2, 1, {180, 100, 0}), unit(3, 1, {255, 100, 0}),
+        }));
+        state.attacks = attackWorld();
+        seedRuntimeUnitsFromWorld(state);
+        for (int id = 1; id <= 3; ++id)
+        {
+            state.units.requireCore(id).vitals.hp = 10000;
+            state.units.requireCore(id).vitals.maxHp = 10000;
+            if (reduction > 0)
+                addTypedAttributeModifier(state, id, BattleAttribute::DamageReduction,
+                    AttributeOperation::FlatAdd, reduction);
+        }
+        BattleAttackInstance projectile{ordinaryProjectilePayload()};
+        projectile.id = 10;
+        projectile.state.attackSourceUnitId = 0;
+        projectile.state.skillId = 101;
+        projectile.state.skillMagicPower = 900;
+        projectile.state.preferredTargetUnitId = 1;
+        projectile.state.totalFrame = 30;
+        projectile.state.operationType = BattleOperationType::RangedProjectile;
+        projectile.state.bounceRemaining = 2;
+        projectile.state.bounceRange = 100;
+        projectile.state.bounceChancePct = 100;
+        projectile.state.bounceDamageReductionPerBouncePct = step;
+        projectile.state.additionalHitStrengthPcts = {100};
+        projectile.state.position = {100, 100, 0};
+        projectile.state.velocity = {5, 0, 0};
+        if (scripted)
+        {
+            projectile.state.payloadClass = BattleProjectilePayloadClass::scriptedDamage();
+            projectile.state.scriptedDamage = 400;
+            projectile.state.scriptedDamageAppliesModifiers = true;
+        }
+        appendTrackedAttack(state, std::move(projectile));
+        std::array<int, 3> damage{};
+        for (int frame = 0; frame < 8; ++frame)
+        {
+            const auto result = runBattleFrame(state);
+            for (const auto& log : result.logEvents)
+                if (log.type == BattleLogEventType::Damage && log.sourceUnitId == 0
+                    && log.targetUnitId >= 1 && log.targetUnitId <= 3)
+                    damage[log.targetUnitId - 1] += log.amount;
+        }
+        return damage;
+    };
+    for (bool scripted : {false, true})
+    {
+        const auto original = damageByTarget(0, scripted, 0);
+        const auto decayed = damageByTarget(25, scripted, 0);
+        for (int hop = 0; hop < 3; ++hop)
+        {
+            CAPTURE(scripted, hop);
+            REQUIRE(original[hop] > 0);
+            CHECK(decayed[hop] == Catch::Approx(original[hop] * (100 - hop * 25) / 100.0).margin(2));
+        }
+    }
+    const auto scripted = damageByTarget(25, true, 0);
+    CHECK(scripted == std::array<int, 3>{800, 600, 400});
+    const auto defended = damageByTarget(25, true, 70);
+    CHECK(defended == std::array<int, 3>{240, 180, 160});
 }

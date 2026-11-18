@@ -14,7 +14,8 @@ enum class BattleVfxFamily
     Palm, Finger, Sword, Blade, Staff, Whip, Claw, Sound, Fire, Frost, Poison, Taiji, Dragon, Healing, Protection,
     SwordSlash, SwordArc, BloodBlade, DuguNineSwords, SevenStar,
     ColdPalmWave, ThunderSwordChain, QinSoundRing, SixYangWave, EmptyFistRing,
-    FallenPetalWave, VoidBladeWave, TaijiRing, VajraRing, Count
+    FallenPetalWave, VoidBladeWave, TaijiRing, VajraRing,
+    SevenStarChain, PhantomYinChain, JadeFluteChain, Count
 };
 
 enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
@@ -22,7 +23,7 @@ enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
 inline constexpr int BattleWugongFirstEft = 240;
 inline constexpr int BattleWugongLastEft = 319;
 inline constexpr int BattleWugongExtendedFirstEft = 333;
-inline constexpr int BattleWugongExtendedLastEft = 368;
+inline constexpr int BattleWugongExtendedLastEft = 380;
 inline constexpr int BattleWaveFirstEft = 400;
 inline constexpr int BattleStatusFirstEft = 321;
 inline constexpr int BattleStatusLastEft = 328;
@@ -63,7 +64,8 @@ constexpr bool battleWugongUsesSlash(BattleVfxFamily family)
 {
     return family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordArc
         || family == BattleVfxFamily::BloodBlade || family == BattleVfxFamily::DuguNineSwords
-        || family == BattleVfxFamily::ThunderSwordChain || family == BattleVfxFamily::VoidBladeWave;
+        || family == BattleVfxFamily::ThunderSwordChain || family == BattleVfxFamily::VoidBladeWave
+        || family == BattleVfxFamily::SevenStarChain || family == BattleVfxFamily::JadeFluteChain;
 }
 
 struct BattleVfxProfile
@@ -84,7 +86,7 @@ struct BattleVfxStroke
 
 using BattleVfxGeometry = std::vector<BattleVfxStroke>;
 
-BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
+BattleVfxGeometry battleConductionGeometry(BattleVfxFamily family, Pointf from, Pointf to, int frame, int seed,
     KysChess::Battle::BattlePresentationColor color, float alpha = 1);
 
 struct BattleVfxProjection

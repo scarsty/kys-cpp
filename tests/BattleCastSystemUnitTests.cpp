@@ -638,6 +638,24 @@ TEST_CASE("BattleCastSystem_WaveRulesApplyOnlyToRangedOperations", "[battle][cas
     }
 }
 
+TEST_CASE("Conduction uses skill configuration and preserves stationary melee", "[battle][cast][conduction]")
+{
+    auto input = basicInput();
+    input.normalSkill.travelStyle = BattleAttackTravelStyle::Conduction;
+    input.normalSkill.conduction = {3, 175, 20};
+    const auto ranged = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::RangedProjectile);
+    REQUIRE(ranged.attackSpawnRequests.size() == 1);
+    const auto& payload = ranged.attackSpawnRequests.front().initial;
+    CHECK(payload.bounceRemaining == 3);
+    CHECK(payload.bounceRange == 175);
+    CHECK(payload.bounceDamageReductionPerBouncePct == 20);
+    CHECK(payload.bounceDamageReductionPct == 0);
+    CHECK(payload.preferredTargetUnitId == input.targetUnitId);
+    const auto melee = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::Melee);
+    CHECK(melee.attackSpawnRequests.front().initial.delivery == BattleAttackDelivery::contact());
+    CHECK(melee.attackSpawnRequests.front().initial.bounceRemaining == 0);
+}
+
 TEST_CASE("BattleCastSystem_MeleeSpawnUsesConfiguredOriginAndFrameCount", "[battle][cast]")
 {
     auto input = basicInput();
