@@ -1,7 +1,6 @@
 #include "TitleScene.h"
 #include "Audio.h"
 #include "Button.h"
-#include "BattleEffectsPreview.h"
 #include "ChangelogView.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessBalance.h"
@@ -277,7 +276,7 @@ std::string getSlotSummary(int slot)
 
 }    // namespace
 
-TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲", "彈道特效測試", "特效預覽" })
+TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲", "彈道特效測試" })
 {
     setBackgroundPolicy(UiBackground::None);
     menu_.setPosition(120, 520);
@@ -289,7 +288,6 @@ TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔
         KysChess::ChessUiStyle::Icon::Book,
         KysChess::ChessUiStyle::Icon::Close,
         KysChess::ChessUiStyle::Icon::RangedStrike,
-        KysChess::ChessUiStyle::Icon::Spark,
     };
     int actionIndex{};
     for (auto& c : menu_.getChilds())
@@ -298,8 +296,6 @@ TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔
         btn->setFlatStyle(192, 56).setFlatIcon(actionIcons[actionIndex]).setFlatPrimary(actionIndex == 0);
         if (actionIndex == 5)
             btn->setPosition(432, 600);
-        if (actionIndex == 6)
-            btn->setPosition(656, 600);
         ++actionIndex;
     }
 }
@@ -575,7 +571,6 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     {
         co_await Console::runProjectileTrial(ui);
     }
-    if (r == 6) co_await showBattleEffectsPreview(ui);
 }
 
 UiTask<void> TitleScene::run(UiFlow& ui)
@@ -595,14 +590,6 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     uiLoads.addTextureGroup("羈絆圖示", "chess-synergies");
     uiLoads.addTextureGroup("狀態圖示", "chess-status");
     co_await ScenePreloader::showPromptAndPreload(ui, "正在載入介面…", std::move(uiLoads));
-
-#ifdef __EMSCRIPTEN__
-    if (EM_ASM_INT({ return new URLSearchParams(window.location.search).get('vfx-preview') === '1'; }))
-        co_await showBattleEffectsPreview(ui, EM_ASM_INT({
-            const value = Number(new URLSearchParams(window.location.search).get('vfx-skill') ?? -1);
-            return Number.isInteger(value) && value >= 0 && value <= 2147483647 ? value : -1;
-        }));
-#endif
 
     Audio::getInstance()->playMusic(16);
 
