@@ -10,6 +10,9 @@ struct TextureWarpper;
 struct BattleGroundSlamWave;
 struct BattleAttackEffect;
 
+void drawBattleWave(const BattleAttackEffect& effect,
+    const std::function<std::optional<Pointf>(Pointf)>& project);
+
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project);
 

@@ -213,13 +213,20 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
     }
     const bool directional = battleAttackUsesDirectionalSprite(effect);
     const bool melee = effect.WugongPhase == BattleVfxPhase::Strike;
-    const bool transient = effect.FollowUnitId >= 0 || melee || effect.WugongPhase == BattleVfxPhase::Impact;
+    const bool impact = effect.WugongPhase == BattleVfxPhase::Impact;
+    const bool transient = effect.FollowUnitId >= 0 || melee || impact;
     const float age = std::min(1.0f, float(effect.Frame) / (melee ? 10 : effect.TotalFrame));
     const float strength = transient ? (1 - age) * (1 - age) : .8f;
+    if (impact && effect.ImpactFrames > 0)
+    {
+        // 接觸光固定在命中點，與身體高度的局部受光分開衰減。
+        const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
+        lights.push_back({effect.ImpactPosition, 115.2f, color, 1.25f * fade * fade, 0});
+    }
     if (directional) position.z += effect.TravelStyle == BattleAttackTravelStyle::QiWave ? 24 : BattleQiHeight;
     const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 3.0f) : 1.0f;
     lights.push_back({position, effect.UltimateCast ? 175.0f : 150.0f, color,
-        strength * alpha * (effect.UltimateCast ? .65f : .40f),
+        impact ? 0.0f : strength * alpha * (effect.UltimateCast ? .65f : .40f),
         directional ? .95f * strength * alpha * release : .25f * strength * alpha});
     return lights;
 }

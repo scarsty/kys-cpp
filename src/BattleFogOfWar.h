@@ -32,15 +32,15 @@ public:
 
     bool visible(Pointf position) const;
     float visibility(Pointf position) const;
-    Color terrainShade(Pointf position) const;
+    void writeTerrainShades(std::vector<Color>& shades) const;
     Color spriteLight(Pointf position, Color color, bool combatRevealed = false) const;
     BattleSurfaceLight surfaceLight(Pointf position, bool ground = false) const;
     bool hasLightInBounds(Pointf minimum, Pointf maximum, bool ground = false) const;
     int textureSize() const { return cells_ + 1; }
     float extent() const { return cells_ * cellSize_; }
-    Pointf nodePosition(int x, int y) const;
 
 private:
+    Pointf nodePosition(int x, int y) const;
     bool blocked(int x, int y) const;
     bool lineOfSight(int x0, int y0, int x1, int y1) const;
     float sample(std::span<const float> values, Pointf position) const;

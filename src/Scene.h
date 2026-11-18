@@ -1,5 +1,5 @@
 #pragma once
-#include "Camera.h"
+#include <vector>
 #include "Point.h"
 #include "UiFlow.h"
 #include "UiScreen.h"
@@ -53,7 +53,6 @@ protected:
     int rest_time_{ };
     int COORD_COUNT{ };
     bool completed_{ };
-    Camera camera_;
     std::vector<Point> way_que_;
     static inline double key_walk_delay_ = 20;
     static constexpr int first_step_delay_ = 5;

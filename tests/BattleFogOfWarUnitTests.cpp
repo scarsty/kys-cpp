@@ -32,21 +32,35 @@ TEST_CASE("The entire battlefield starts explored and remains readable without a
 {
     auto fog = openMap();
     const std::array allies{Pointf{70, 100}};
-    const auto explored = fog.terrainShade({70, 100});
+    std::vector<Color> shades;
+    fog.writeTerrainShades(shades);
+    const int nearAlly = 10 * fog.textureSize() + 7;
+    const int farAway = 10 * fog.textureSize() + 24;
+    const auto explored = shades.at(nearAlly);
     CHECK(explored.a > 0);
     CHECK(explored.a < 192);
-    CHECK(fog.terrainShade({240, 100}).a == explored.a);
+    CHECK(shades.at(farAway).a == explored.a);
     fog.update(allies, 60, {});
-    const auto lit = fog.terrainShade({70, 100});
+    fog.writeTerrainShades(shades);
+    const auto lit = shades.at(nearAlly);
+    REQUIRE(shades.size() == fog.textureSize() * fog.textureSize());
+    for (int y = 0; y < fog.textureSize(); ++y)
+        for (int x = 0; x < fog.textureSize(); ++x)
+        {
+            const float sight = fog.visibility({x * 10.0f, y * 10.0f});
+            CHECK(shades[y * fog.textureSize() + x].a == static_cast<std::uint8_t>(std::lerp(150.f, 60.f, sight)));
+        }
     fog.update({}, 60, {});
+    fog.writeTerrainShades(shades);
     CHECK_FALSE(fog.visible({70, 100}));
-    CHECK(fog.terrainShade({70, 100}).a > lit.a);
-    CHECK(fog.terrainShade({70, 100}).a == explored.a);
-    CHECK(fog.terrainShade({240, 100}).a == explored.a);
+    CHECK(shades.at(nearAlly).a > lit.a);
+    CHECK(shades.at(nearAlly).a == explored.a);
+    CHECK(shades.at(farAway).a == explored.a);
 
     fog.reset(32, 10, std::vector<std::uint8_t>(33 * 33));
+    fog.writeTerrainShades(shades);
     CHECK_FALSE(fog.visible({70, 100}));
-    CHECK(fog.terrainShade({70, 100}).a == explored.a);
+    CHECK(shades.at(nearAlly).a == explored.a);
 }
 
 TEST_CASE("Walls reveal their face and occlude sight and light behind them", "[battle][fog]")
@@ -201,12 +215,12 @@ TEST_CASE("Combat reveal keeps an enemy readable without opening terrain sight",
     const std::array allies{Pointf{70, 100}};
     fog.update(allies, 60, {});
     const Pointf enemy{240, 100};
-    const auto shade = fog.terrainShade(enemy);
+    const float sight = fog.visibility(enemy);
     const auto hidden = fog.spriteLight(enemy, {255, 200, 160, 225});
     const auto revealed = fog.spriteLight(enemy, {255, 200, 160, 225}, true);
     CHECK(revealed.r > hidden.r);
     CHECK(revealed.r >= 209);
     CHECK(revealed.a == 225);
     CHECK_FALSE(fog.visible(enemy));
-    CHECK(fog.terrainShade(enemy).a == shade.a);
+    CHECK(fog.visibility(enemy) == sight);
 }

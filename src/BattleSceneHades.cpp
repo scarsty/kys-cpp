@@ -295,7 +295,7 @@ int realTowardsToPaperFaceTowards(const Pointf& dir, const Pointf& viewDir, cons
     return currentFaceTowards;
 }
 
-bool pointsInCameraFront(Camera& camera, const std::vector<Pointf>& points)
+bool pointsInCameraFront(const Camera& camera, const std::vector<Pointf>& points)
 {
     for (const auto& point : points)
     {
@@ -307,7 +307,7 @@ bool pointsInCameraFront(Camera& camera, const std::vector<Pointf>& points)
     return true;
 }
 
-void renderProjectedQuad(Camera& camera, Texture* texture, const std::vector<Pointf>& world,
+void renderProjectedQuad(const Camera& camera, Texture* texture, const std::vector<Pointf>& world,
     const std::vector<FPoint>& source, Color color = {255, 255, 255, 255})
 {
     if (!texture || world.size() != 4 || !pointsInCameraFront(camera, world))
@@ -325,7 +325,7 @@ void renderProjectedQuad(Camera& camera, Texture* texture, const std::vector<Poi
         std::vector<Color>(4, color), {0, 1, 2, 2, 3, 0});
 }
 
-void renderProjectedPlaneMesh(Camera& camera, Texture* texture, const std::vector<Pointf>& world,
+void renderProjectedPlaneMesh(const Camera& camera, Texture* texture, const std::vector<Pointf>& world,
     const std::vector<FPoint>& source, int columns, int rows, Color color = {255, 255, 255, 255},
     const BattleFogOfWar* lighting = nullptr)
 {
@@ -354,7 +354,7 @@ void renderProjectedPlaneMesh(Camera& camera, Texture* texture, const std::vecto
             const Pointf bottom = world[3] * (1.0f - u) + world[2] * u;
             const auto position = top * (1.0f - v) + bottom * v;
             meshWorld.push_back(position);
-            const auto projected = camera.getProj({position}).front();
+            const auto projected = camera.project(position);
             destination.push_back({ projected.x, projected.y });
 
             const FPoint sourceTop = {
@@ -883,11 +883,7 @@ void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>
     {
         if (!KysChess::Battle::isBattleWave(effect.TravelStyle) || effect.WugongPhase != BattleVfxPhase::Flight
             || !effectVisibleInFog(effect, effect.Pos)) continue;
-        drawBattleAttackEffect(effect, effect.Pos, [&](Pointf p, Pointf direction) -> std::optional<BattleVfxProjection> {
-            const auto a = project(p), b = project(p + direction * 96);
-            if (!a || !b) return std::nullopt;
-            return BattleVfxProjection{*a, std::atan2(b->y - a->y, b->x - a->x), (*b - *a).norm() / 96};
-        });
+        drawBattleWave(effect, project);
     }
     for (const auto& wave : ground_slams_.waves())
     {
@@ -1002,16 +998,8 @@ void BattleSceneHades::updateFogOfWar()
         SDL_SetTextureBlendMode(fog_texture_.get(), SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(fog_texture_.get(), SDL_SCALEMODE_LINEAR);
     }
-    std::vector<Color> shades(size * size);
-    for (int y = 0; y < size; ++y)
-    {
-        for (int x = 0; x < size; ++x)
-        {
-            const auto position = fog_.nodePosition(x, y);
-            shades[y * size + x] = fog_.terrainShade(position);
-        }
-    }
-    if (!SDL_UpdateTexture(fog_texture_.get(), nullptr, shades.data(), size * sizeof(Color)))
+    fog_.writeTerrainShades(fog_shades_);
+    if (!SDL_UpdateTexture(fog_texture_.get(), nullptr, fog_shades_.data(), size * sizeof(Color)))
         throw std::runtime_error(SDL_GetError());
 }
 
@@ -1066,7 +1054,7 @@ void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destinatio
     drawBattleSurfaceLight(earth, fog_, world, screen, sourceUv, indices, true);
 }
 
-void BattleSceneHades::drawPaperFog()
+void BattleSceneHades::drawPaperFog(const Camera& camera)
 {
     constexpr int divisions = 96;
     std::vector<Pointf> world;
@@ -1081,7 +1069,7 @@ void BattleSceneHades::drawPaperFog()
             uv.push_back({0.5f + u * (fog_.textureSize() - 1), 0.5f + v * (fog_.textureSize() - 1)});
         }
     }
-    const auto projected = paper_camera_.getProj(world);
+    const auto projected = camera.getProj(world);
     std::vector<FPoint> vertices;
     for (const auto& point : projected) vertices.push_back({point.x, point.y});
     std::vector<int> indices;
@@ -1091,7 +1079,8 @@ void BattleSceneHades::drawPaperFog()
         {
             const int a = y * (divisions + 1) + x;
             const int b = a + 1, c = b + divisions + 1, d = c - 1;
-            if (!pointsInCameraFront(paper_camera_, {world[a], world[b], world[c], world[d]})) continue;
+            if (projected[a].z <= camera.getNearPlane() || projected[b].z <= camera.getNearPlane()
+                || projected[c].z <= camera.getNearPlane() || projected[d].z <= camera.getNearPlane()) continue;
             indices.insert(indices.end(), {a, b, c, c, d, a});
         }
     }
@@ -1721,13 +1710,10 @@ void BattleSceneHades::drawPaperView()
     engine->fillColor({ 72, 94, 118, 255 }, 0, 0, sceneW, sceneH);
     engine->fillColor({ 42, 48, 46, 255 }, 0, sceneH * 2 / 3, sceneW, sceneH / 3);
 
-    paper_camera_.setViewport(static_cast<float>(sceneW), static_cast<float>(sceneH));
-    paper_camera_.setFov(PAPER_CAMERA_FOV);
-    paper_camera_.setNearPlane(8.0f);
-    paper_camera_.center = { pos_.x, pos_.y, 0.0f };
+    Pointf cameraCenter = { pos_.x, pos_.y, 0.0f };
     paper_camera_distance_ = std::clamp(paper_camera_distance_, PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
     paper_camera_height_ = std::clamp(paper_camera_height_, PAPER_CAMERA_MIN_HEIGHT, PAPER_CAMERA_MAX_HEIGHT);
-    paper_camera_.pos = {
+    Pointf cameraPosition = {
         pos_.x + std::cos(paper_camera_angle_) * paper_camera_distance_,
         pos_.y + std::sin(paper_camera_angle_) * paper_camera_distance_,
         paper_camera_height_
@@ -1735,18 +1721,19 @@ void BattleSceneHades::drawPaperView()
 
     if (camera_shake_updates_remaining_ > 0)
     {
-        Pointf viewDir = paper_camera_.center - paper_camera_.pos;
+        Pointf viewDir = cameraCenter - cameraPosition;
         viewDir.z = 0;
         viewDir = normalizeOr(viewDir, { 0, 1, 0 });
         const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
         const Pointf shakeOffset = paperRight * static_cast<float>(x_ * 2) + viewDir * static_cast<float>(y_ * 2);
-        paper_camera_.center += shakeOffset;
-        paper_camera_.pos += shakeOffset;
+        cameraCenter += shakeOffset;
+        cameraPosition += shakeOffset;
     }
 
-    paper_sky_.render(engine, sceneW, sceneH, paper_camera_.pos, paper_camera_.center);
+    const Camera camera(cameraPosition, cameraCenter, float(sceneW), float(sceneH), PAPER_CAMERA_FOV, 8.0f);
+    paper_sky_.render(engine, sceneW, sceneH, cameraPosition, cameraCenter);
 
-    Pointf viewDir = paper_camera_.center - paper_camera_.pos;
+    Pointf viewDir = cameraCenter - cameraPosition;
     viewDir.z = 0;
     viewDir = normalizeOr(viewDir, { 0, 1, 0 });
     const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
@@ -1874,20 +1861,17 @@ void BattleSceneHades::drawPaperView()
             }
         }
 
-        const auto projected = paper_camera_.getProj(world);
+        const auto projected = camera.getProj(world);
         std::vector<FPoint> destination;
-        std::vector<float> depths;
         destination.reserve(projected.size());
-        depths.reserve(world.size());
         for (size_t i = 0; i < world.size(); ++i)
         {
-            const float depth = paper_camera_.getDepth(world[i]);
+            const float depth = projected[i].z;
             const float horizonFade = smoothStep(horizonFadeStart, horizonFadeEnd, depth);
             const float horizonAlpha = PAPER_GROUND_HORIZON_MIN_ALPHA
                 + (255.0f - PAPER_GROUND_HORIZON_MIN_ALPHA) * (1.0f - horizonFade);
             colors[i].a = std::min(colors[i].a, static_cast<uint8_t>(std::clamp(horizonAlpha, 0.0f, 255.0f)));
             destination.push_back({ static_cast<float>(projected[i].x), static_cast<float>(projected[i].y) });
-            depths.push_back(depth);
         }
 
         std::vector<int> indices;
@@ -1904,10 +1888,10 @@ void BattleSceneHades::drawPaperView()
                 const int i1 = indexOf(ix + 1, iy);
                 const int i2 = indexOf(ix + 1, iy + 1);
                 const int i3 = indexOf(ix, iy + 1);
-                if (depths[i0] <= paper_camera_.getNearPlane()
-                    || depths[i1] <= paper_camera_.getNearPlane()
-                    || depths[i2] <= paper_camera_.getNearPlane()
-                    || depths[i3] <= paper_camera_.getNearPlane())
+                if (projected[i0].z <= camera.getNearPlane()
+                    || projected[i1].z <= camera.getNearPlane()
+                    || projected[i2].z <= camera.getNearPlane()
+                    || projected[i3].z <= camera.getNearPlane())
                 {
                     continue;
                 }
@@ -1952,14 +1936,14 @@ void BattleSceneHades::drawPaperView()
             { static_cast<float>(texture->w), static_cast<float>(texture->h) },
             { 0, static_cast<float>(texture->h) },
         };
-        renderProjectedPlaneMesh(paper_camera_, rawTexture, world, source, 6, 6,
+        renderProjectedPlaneMesh(camera, rawTexture, world, source, 6, 6,
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
     }
 
-    drawPaperFog();
+    drawPaperFog(camera);
     drawGroundSlams([&](Pointf p) -> std::optional<Pointf> {
-        if (paper_camera_.getDepth(p) <= paper_camera_.getNearPlane()) return {};
-        const auto point = paper_camera_.getProj({p}).front();
+        const auto point = camera.project(p);
+        if (point.z <= camera.getNearPlane()) return {};
         return Pointf{point.x, point.y};
     });
 
@@ -1995,7 +1979,7 @@ void BattleSceneHades::drawPaperView()
     const int buildingMargin = 8;
     auto paperDepth = [&](const Pointf& point)
     {
-        return paper_camera_.getDepth(point);
+        return camera.getDepth(point);
     };
     auto isPaperWallAt = [&](int x, int y)
     {
@@ -2277,15 +2261,15 @@ void BattleSceneHades::drawPaperView()
     {
         if (sprite.texture && sprite.world.size() == 4 && sprite.source.size() == 4)
         {
-            if (pointsInCameraFront(paper_camera_, sprite.world))
+            if (pointsInCameraFront(camera, sprite.world))
             {
                 if (sprite.usePerspectiveMesh)
                 {
-                    renderProjectedPlaneMesh(paper_camera_, sprite.texture, sprite.world, sprite.source, 8, 8, sprite.color, &fog_);
+                    renderProjectedPlaneMesh(camera, sprite.texture, sprite.world, sprite.source, 8, 8, sprite.color, &fog_);
                 }
                 else
                 {
-                    renderProjectedQuad(paper_camera_, sprite.texture, sprite.world, sprite.source, sprite.color);
+                    renderProjectedQuad(camera, sprite.texture, sprite.world, sprite.source, sprite.color);
                 }
             }
             return;
@@ -2304,7 +2288,7 @@ void BattleSceneHades::drawPaperView()
         const float right = static_cast<float>(sprite.tex->w - sprite.tex->dx);
         const float top = static_cast<float>(sprite.tex->dy);
         const float bottom = static_cast<float>(sprite.tex->dy - sprite.tex->h);
-        const Pointf cameraForward = normalizeOr(paper_camera_.center - paper_camera_.pos, { 0, 1, 0 });
+        const Pointf cameraForward = normalizeOr(cameraCenter - cameraPosition, { 0, 1, 0 });
         const Pointf cameraUp = normalizeOr(
             {
                 paperRight.y * cameraForward.z - paperRight.z * cameraForward.y,
@@ -2334,11 +2318,11 @@ void BattleSceneHades::drawPaperView()
             localPoint(right, bottom),
             localPoint(left, bottom),
         };
-        if (sprite.unitId >= 0 && pointsInCameraFront(paper_camera_, world))
+        if (sprite.unitId >= 0 && pointsInCameraFront(camera, world))
         {
             // 與 2D 共用本體範圍，排除透明留白，並套用目前的相機投影。
             const float bodyTop = std::min(128.0f, top);
-            const auto projected = paper_camera_.getProj({
+            const auto projected = camera.getProj({
                 localPoint(-36, bodyTop), localPoint(36, bodyTop),
                 localPoint(36, -8), localPoint(-36, -8)});
             float minX = projected.front().x, maxX = minX;
@@ -2387,7 +2371,7 @@ void BattleSceneHades::drawPaperView()
                     const float x = left + (right - left) * u;
                     const auto position = localPoint(x, z);
                     meshWorld.push_back(position);
-                    const auto projected = paper_camera_.getProj({position}).front();
+                    const auto projected = camera.project(position);
                     destination.push_back({ projected.x, projected.y });
                     meshSource.push_back({ static_cast<float>(sprite.tex->w) * u, static_cast<float>(sprite.tex->h) * v });
                 }
@@ -2408,10 +2392,10 @@ void BattleSceneHades::drawPaperView()
                 std::vector<Color>(destination.size(), color), indices);
             if (!sprite.faceCamera && !sprite.debugRoleTexture && sprite.rot == 0)
                 drawBattleSurfaceLight(texture, fog_, meshWorld, destination, meshSource, indices, false, sprite.alpha);
-            if (sprite.unitId >= 0 && sprite.white == 0 && pointsInCameraFront(paper_camera_, world))
+            if (sprite.unitId >= 0 && sprite.white == 0 && pointsInCameraFront(camera, world))
                 drawBattleActorLight(*sprite.tex, fog_, sprite.anchor, paperRight, [&](Pointf position) -> Pointf
                 {
-                    return paper_camera_.getProj({position}).front();
+                    return camera.project(position);
                 }, sprite.alpha);
             if (sprite.white > 0)
             {
@@ -2442,22 +2426,22 @@ void BattleSceneHades::drawPaperView()
                     { static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) * t1 },
                     { 0, static_cast<float>(sprite.tex->h) * t1 },
                 };
-                renderProjectedQuad(paper_camera_, texture, segmentWorld, segmentSource, color);
+                renderProjectedQuad(camera, texture, segmentWorld, segmentSource, color);
                 if (sprite.white > 0)
                 {
                     sprite.tex->createWhiteTexture();
-                    renderProjectedQuad(paper_camera_, sprite.tex->tex_white, segmentWorld, segmentSource,
+                    renderProjectedQuad(camera, sprite.tex->tex_white, segmentWorld, segmentSource,
                         {255, 255, 255, sprite.white});
                 }
             }
         }
         else
         {
-            renderProjectedQuad(paper_camera_, texture, world, source, color);
+            renderProjectedQuad(camera, texture, world, source, color);
             if (sprite.white > 0)
             {
                 sprite.tex->createWhiteTexture();
-                renderProjectedQuad(paper_camera_, sprite.tex->tex_white, world, source,
+                renderProjectedQuad(camera, sprite.tex->tex_white, world, source,
                     {255, 255, 255, sprite.white});
             }
         }
@@ -2465,20 +2449,20 @@ void BattleSceneHades::drawPaperView()
         /*
         // Temporarily disabled texture-placement diagnostics. Uncomment this block and the label loop below
         // to inspect the projected canvas, its anchor, and the parsed frame offset again.
-        if (sprite.debugRoleTexture && pointsInCameraFront(paper_camera_, world))
+        if (sprite.debugRoleTexture && pointsInCameraFront(camera, world))
         {
             constexpr int gridDivisions = 4;
             for (int grid = 1; grid < gridDivisions; ++grid)
             {
                 const float t = static_cast<float>(grid) / gridDivisions;
-                const auto gridTop = paper_camera_.getProj({ localPoint(left + (right - left) * t, top) }).front();
-                const auto gridBottom = paper_camera_.getProj({ localPoint(left + (right - left) * t, bottom) }).front();
-                const auto gridLeft = paper_camera_.getProj({ localPoint(left, top + (bottom - top) * t) }).front();
-                const auto gridRight = paper_camera_.getProj({ localPoint(right, top + (bottom - top) * t) }).front();
+                const auto gridTop = camera.project(localPoint(left + (right - left) * t, top));
+                const auto gridBottom = camera.project(localPoint(left + (right - left) * t, bottom));
+                const auto gridLeft = camera.project(localPoint(left, top + (bottom - top) * t));
+                const auto gridRight = camera.project(localPoint(right, top + (bottom - top) * t));
                 engine->drawLine({ 255, 255, 255, 80 }, { gridTop.x, gridTop.y }, { gridBottom.x, gridBottom.y });
                 engine->drawLine({ 255, 255, 255, 80 }, { gridLeft.x, gridLeft.y }, { gridRight.x, gridRight.y });
             }
-            const auto projected = paper_camera_.getProj(world);
+            const auto projected = camera.getProj(world);
             for (int index = 0; index < 4; ++index)
             {
                 const auto& from = projected[index];
@@ -2486,9 +2470,9 @@ void BattleSceneHades::drawPaperView()
                 engine->drawLine({ 255, 255, 255, 180 }, { from.x, from.y }, { to.x, to.y });
             }
 
-            if (paper_camera_.getDepth(sprite.anchor) > paper_camera_.getNearPlane())
+            if (camera.getDepth(sprite.anchor) > camera.getNearPlane())
             {
-                const auto anchor = paper_camera_.getProj({ sprite.anchor }).front();
+                const auto anchor = camera.project(sprite.anchor);
                 constexpr float crossRadius = 7.0f;
                 engine->drawLine({ 255, 64, 64, 255 },
                     { anchor.x - crossRadius, anchor.y }, { anchor.x + crossRadius, anchor.y });
@@ -2523,24 +2507,18 @@ void BattleSceneHades::drawPaperView()
         }
         Pointf barWorld = unit.motion.position;
         barWorld.z += anchorZ->second;
-        if (paper_camera_.getDepth(barWorld) <= paper_camera_.getNearPlane())
-        {
-            continue;
-        }
-        const auto projected = paper_camera_.getProj({ barWorld });
-        if (!projected.empty())
-        {
-            // 條以螢幕像素繪製，留白同樣用螢幕距離，避免遠景時又壓住頭部。
-            renderExtraRoleInfo(unit, projected.front().x, projected.front().y - 26);
-        }
+        const auto projected = camera.project(barWorld);
+        if (projected.z <= camera.getNearPlane()) continue;
+        // 條以螢幕像素繪製，留白同樣用螢幕距離，避免遠景時又壓住頭部。
+        renderExtraRoleInfo(unit, projected.x, projected.y - 26);
     }
 
     std::vector<BattleAirTearingRing> rings;
     for (const auto& wave : air_tearing_.waves())
     {
         if ((!visibleInFog(wave.position) && (wave.targetUnitId < 0 || !unitVisibleInFog(wave.targetUnitId)))
-            || paper_camera_.getDepth(wave.position) <= paper_camera_.getNearPlane()) continue;
-        const auto projected = paper_camera_.getProj({wave.position, wave.position + paperRight * 24.0f});
+            || camera.getDepth(wave.position) <= camera.getNearPlane()) continue;
+        const auto projected = camera.getProj({wave.position, wave.position + paperRight * 24.0f});
         const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
         const float worldToScreen = std::hypot((projected[1].x - projected[0].x) * scale.x,
             (projected[1].y - projected[0].y) * scale.y) / 24.0f;
@@ -2551,8 +2529,8 @@ void BattleSceneHades::drawPaperView()
 
     drawWugongEffects([&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
     {
-        if (paper_camera_.getDepth(position) <= paper_camera_.getNearPlane()) return {};
-        const auto points = paper_camera_.getProj({position, position + direction * 24,
+        if (camera.getDepth(position) <= camera.getNearPlane()) return {};
+        const auto points = camera.getProj({position, position + direction * 24,
             position + paperRight * 24});
         const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
         const FPoint delta{(points[1].x - points[0].x) * scale.x, (points[1].y - points[0].y) * scale.y};
@@ -2582,18 +2560,12 @@ void BattleSceneHades::drawPaperView()
             screenYOffset = -static_cast<double>(text.Frame);
         }
         textWorld.z += BattleSceneRenderMath::paperFloatingTextAnchorZ();
-        if (paper_camera_.getDepth(textWorld) <= paper_camera_.getNearPlane())
-        {
-            continue;
-        }
-        const auto projected = paper_camera_.getProj({ textWorld });
-        if (!projected.empty())
-        {
-            const float scaleX = float(engine->getUIWidth()) / sceneW;
-            const float scaleY = float(engine->getUIHeight()) / sceneH;
-            textLabels.push_back({&text,
-                {projected.front().x * scaleX, projected.front().y * scaleY + float(screenYOffset)}, text.Size});
-        }
+        const auto projected = camera.project(textWorld);
+        if (projected.z <= camera.getNearPlane()) continue;
+        const float scaleX = float(engine->getUIWidth()) / sceneW;
+        const float scaleY = float(engine->getUIHeight()) / sceneH;
+        textLabels.push_back({&text,
+            {projected.x * scaleX, projected.y * scaleY + float(screenYOffset)}, text.Size});
     }
     drawBattleFloatingTexts(textLabels);
 

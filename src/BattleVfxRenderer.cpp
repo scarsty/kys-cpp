@@ -31,46 +31,61 @@ void drawAdditiveTextureMesh(Texture* texture, const std::vector<FPoint>& destin
 }
 }
 
+void drawBattleWave(const BattleAttackEffect& effect,
+    const std::function<std::optional<Pointf>(Pointf)>& project)
+{
+    using namespace KysChess::Battle;
+    assert(effect.WugongVfx && isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight);
+    const float radius = (effect.Pos - effect.TravelOrigin).norm();
+    const auto path = std::format("eft/eft{:03}", battleWaveEftId(effect.WugongVfx->family));
+    auto* textures = TextureManager::getInstance();
+    const int count = textures->getTextureGroupCount(path);
+    assert(count > 0);
+    auto* texture = textures->getTexture(path, effect.Frame % count);
+    texture->load();
+    // 窄帶貼圖的亮脊固定在 u=.5；世界網格中心即正式判定的圓弧波前。
+    constexpr int Columns = 8;
+    const int rows = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 96 : 24;
+    std::array<float, Columns + 1> radii, sourceX;
+    for (int column = 0; column <= Columns; ++column)
+    {
+        const float u = float(column) / Columns;
+        radii[column] = std::max(0.0f, radius + (u - .5f) * 28);
+        sourceX[column] = u * texture->w;
+    }
+    std::vector<FPoint> destination, source;
+    std::vector<int> indices;
+    destination.reserve((rows + 1) * (Columns + 1));
+    source.reserve(destination.capacity());
+    indices.reserve(rows * Columns * 6);
+    const auto origin = effect.TravelOrigin + Pointf{0, 0, 2};
+    for (int row = 0; row <= rows; ++row)
+    {
+        const float v = float(row) / rows;
+        const auto direction = battleWaveFrontDirection(effect.TravelStyle, effect.RenderDirection, v);
+        for (int column = 0; column <= Columns; ++column)
+        {
+            const float radial = radii[column];
+            const auto point = project(origin + Pointf{direction.x * radial, direction.y * radial});
+            if (!point) return;
+            destination.push_back({point->x, point->y});
+            source.push_back({sourceX[column], v * texture->h});
+            if (column < Columns && row < rows)
+            {
+                const int a = row * (Columns + 1) + column, b = a + Columns + 1;
+                indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
+            }
+        }
+    }
+    Engine::setColor(texture->getTexture(), {255, 255, 255, 255});
+    Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination, source,
+        std::vector<Color>(destination.size(), {255, 255, 255, battleAttackRenderAlpha(effect)}), indices);
+}
+
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project)
 {
     using KysChess::Battle::BattleAttackTravelStyle;
-    if (KysChess::Battle::isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight)
-    {
-        assert(effect.WugongVfx);
-        const float radius = (position - effect.TravelOrigin).norm();
-        const auto path = std::format("eft/eft{:03}", battleWaveEftId(effect.WugongVfx->family));
-        const int count = TextureManager::getInstance()->getTextureGroupCount(path);
-        assert(count > 0);
-        auto* texture = TextureManager::getInstance()->getTexture(path, effect.Frame % count);
-        texture->load();
-        // 窄帶貼圖的亮脊固定在 u=.5；世界網格中心即正式判定的圓弧波前。
-        constexpr int Columns = 8;
-        const int rows = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 96 : 24;
-        std::vector<FPoint> destination, source;
-        std::vector<int> indices;
-        for (int row = 0; row <= rows; ++row)
-            for (int column = 0; column <= Columns; ++column)
-            {
-                const float u = float(column) / Columns, v = float(row) / rows;
-                const float radial = std::max(0.0f, radius + (u - .5f) * 28);
-                const auto world = KysChess::Battle::battleWaveFrontPoint(effect.TravelStyle,
-                    effect.TravelOrigin, effect.RenderDirection, radial, v) + Pointf{0, 0, 2};
-                const auto point = project(world, effect.RenderDirection);
-                if (!point) return;
-                destination.push_back({point->anchor.x, point->anchor.y});
-                source.push_back({u * texture->w, v * texture->h});
-                if (column < Columns && row < rows)
-                {
-                    const int a = row * (Columns + 1) + column, b = a + Columns + 1;
-                    indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
-                }
-            }
-        Engine::setColor(texture->getTexture(), {255, 255, 255, 255});
-        Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination, source,
-            std::vector<Color>(destination.size(), {255, 255, 255, battleAttackRenderAlpha(effect)}), indices);
-        return;
-    }
     if (effect.TravelStyle == BattleAttackTravelStyle::Conduction && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const auto color = battleAttackLightColor(effect);
@@ -166,8 +181,10 @@ void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lightin
         diffuse.push_back(light.diffuse);
         scatter.push_back(light.scatter);
     }
-    if (std::ranges::none_of(scatter, [](const auto& color) { return color.r || color.g || color.b; })) return;
+    const auto hasColor = [](Color color) { return color.r || color.g || color.b; };
+    if (std::ranges::none_of(diffuse, hasColor)) return;
     drawAdditiveTextureMesh(texture.getTexture(), destination, mesh.source, diffuse, mesh.indices);
+    if (std::ranges::none_of(scatter, hasColor)) return;
     texture.createWhiteTexture();
     auto* mask = texture.tex_white;
     assert(mask);

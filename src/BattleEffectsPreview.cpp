@@ -73,9 +73,14 @@ void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Poin
     projectile.Pos = direction * distance;
     projectile.TravelStyle = style;
     projectile.TravelTarget = direction * 152;
+    const auto screen = [&](Pointf p) { return muzzle + Pointf{p.x, p.y * .5f - p.z + BattleQiHeight}; };
+    if (isBattleWave(style))
+    {
+        drawBattleWave(projectile, screen);
+        return;
+    }
     drawBattleAttackEffect(projectile, projectile.Pos, [&](Pointf p, Pointf heading) -> std::optional<BattleVfxProjection> {
-        return BattleVfxProjection{muzzle + Pointf{p.x, p.y * .5f - p.z + BattleQiHeight},
-            std::atan2(heading.y * .5f, heading.x), 1};
+        return BattleVfxProjection{screen(p), std::atan2(heading.y * .5f, heading.x), 1};
     });
 }
 }
@@ -478,6 +483,8 @@ void BattleEffectsPreview::drawCrowd()
             impact.Frame = flightAge - flightFrames;
             impact.TotalFrame = 10;
             impact.Pos = target;
+            impact.ImpactPosition = target;
+            impact.ImpactFrames = std::max(0, BattleImpactLightFrames - impact.Frame);
             impact.RenderDirection = {sign, 0};
             add(impact);
         }
@@ -509,7 +516,7 @@ void BattleEffectsPreview::drawCrowd()
         }
     drawBattleSurfaceLight(ground->getTexture(), lighting_, world, positions, uv, indices, true);
     for (const auto& effect : effects)
-        if (isBattleWave(effect.TravelStyle)) drawBattleAttackEffect(effect, effect.Pos, project);
+        if (isBattleWave(effect.TravelStyle)) drawBattleWave(effect, screen);
     for (const auto& slam : slams)
         drawBattleGroundSlam(slam, [&](Pointf p) -> std::optional<Pointf> { return screen(p); });
     std::ranges::sort(actors, {}, [](const Actor& actor) { return actor.foot.y; });

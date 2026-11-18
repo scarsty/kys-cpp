@@ -5,23 +5,16 @@
 class Camera
 {
 public:
-    Pointf pos, center;
+    Camera(Pointf position, Pointf center, float width, float height, float fov, float nearPlane);
 
-    void setViewport(float w, float h);
-
-    void setFov(float fov) { fov_ = fov; }
-
-    void setNearPlane(float near_plane) { near_plane_ = near_plane; }
-
-    float getDepth(const Pointf& p);
+    float getDepth(const Pointf& p) const;
 
     float getNearPlane() const { return near_plane_; }
 
-    std::vector<Pointf> getProj(const std::vector<Pointf>& v);
+    Pointf project(Pointf point) const;
+    std::vector<Pointf> getProj(const std::vector<Pointf>& points) const;
 
 private:
-    float viewport_w_ = 800;
-    float viewport_h_ = 600;
-    float fov_ = 60.0f;
-    float near_plane_ = 1.0f;
+    Pointf position_, forward_, right_, up_;
+    float halfWidth_{}, halfHeight_{}, focal_{}, near_plane_{};
 };

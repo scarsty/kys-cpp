@@ -140,11 +140,13 @@ bool BattleFogOfWar::visible(Pointf position) const
     return visibility(position) >= 0.12f;
 }
 
-Color BattleFogOfWar::terrainShade(Pointf position) const
+void BattleFogOfWar::writeTerrainShades(std::vector<Color>& shades) const
 {
-    const float sight = visibility(position);
     // 戰場一開始便已探索；視野外仍保留可辨識的地形與建物。
-    return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(150.0f, 60.0f, sight))};
+    shades.resize(visible_.size());
+    std::ranges::transform(visible_, shades.begin(), [](float sight) -> Color {
+        return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(150.0f, 60.0f, sight))};
+    });
 }
 
 Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevealed) const

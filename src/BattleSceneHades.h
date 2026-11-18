@@ -146,7 +146,7 @@ private:
     bool unitVisibleInFog(int unitId) const;
     bool effectVisibleInFog(const BattleAttackEffect& effect, Pointf position) const;
     void drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene);
-    void drawPaperFog();
+    void drawPaperFog(const Camera& camera);
     void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project) const;
     void drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project) const;
 
@@ -165,6 +165,7 @@ private:
     BattleAreaEffectSnapshot area_effects_;
     BattleSceneMapState battle_map_;
     BattleFogOfWar fog_;
+    std::vector<Color> fog_shades_;
     BattleAirTearing air_tearing_;
     BattleGroundSlam ground_slams_;
     BattleStatusVfx status_vfx_;
@@ -184,7 +185,6 @@ private:
     BattleSceneCameraBounds frame_applier_camera_bounds_{ };
     bool manual_camera_enabled_{ };
     BattleSceneFrameApplier frame_applier_;
-    Camera paper_camera_;
     PaperSky paper_sky_;
     float paper_camera_angle_ = -2.53f;
     float paper_camera_distance_ = battleScenePaperCameraDefaults().distance;

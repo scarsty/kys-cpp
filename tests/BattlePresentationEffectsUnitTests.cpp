@@ -173,6 +173,39 @@ TEST_CASE("Authored projectile tails draw one actual core and retain local colou
     CHECK(lights[0].color.g > lights[0].color.r);
 }
 
+TEST_CASE("A projectile contact lights the ground at the hit until its timer expires", "[battle][presentation][lighting]")
+{
+    BattleAttackEffect contact;
+    contact.WugongVfx = battleWugongVfxProfile(KysChess::EFT_MERIDIAN_PROJECTILE);
+    contact.WugongPhase = BattleVfxPhase::Impact;
+    contact.ImpactPosition = contact.Pos = {200, 160};
+    contact.TotalFrame = 14;
+    contact.ImpactFrames = BattleImpactLightFrames;
+    contact.VisualOnly = 1;
+    std::deque effects{contact};
+    BattleFogOfWar fog;
+    fog.reset(32, 10, std::vector<std::uint8_t>(33 * 33));
+    const auto updateLights = [&] {
+        const auto& effect = effects.front();
+        fog.setLights(battleAttackLights(effect, effect.Pos));
+    };
+    updateLights();
+    const auto first = fog.surfaceLight(contact.Pos, true).diffuse;
+    CHECK(first.g > first.r);
+    CHECK(first.g > 0);
+    CHECK(fog.surfaceLight({0, 0}, true).diffuse.g == 0);
+    CHECK_FALSE(fog.visible(contact.Pos));
+    for (int i = 0; i < BattleImpactLightFrames / 2; ++i) advanceBattleVisualOnlyEffects(effects);
+    updateLights();
+    const auto fading = fog.surfaceLight(contact.Pos, true).diffuse;
+    CHECK(fading.g < first.g);
+    CHECK(fading.g > 0);
+    for (int i = 0; i < BattleImpactLightFrames / 2; ++i) advanceBattleVisualOnlyEffects(effects);
+    updateLights();
+    CHECK(fog.surfaceLight(contact.Pos, true).diffuse.g == 0);
+    CHECK(fog.surfaceLight(contact.Pos + Pointf{0, 0, BattleQiHeight}).diffuse.g > 0);
+}
+
 TEST_CASE("Qi is revealed from the hand while its tip keeps the simulated hit position", "[battle][presentation]")
 {
     BattleAttackEffect effect;
