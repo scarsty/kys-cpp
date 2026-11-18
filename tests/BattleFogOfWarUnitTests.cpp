@@ -105,7 +105,7 @@ TEST_CASE("Projectile glow fades across nearby body surfaces with the source col
     auto fog = openMap();
     const std::array lights{BattleFogLight{{100, 100, 78}, 150, {255, 150, 60, 255}, .28f, .85f}};
     fog.setLights(lights);
-    CHECK(fog.hasActorLights());
+    CHECK(fog.hasLightInBounds({90, 90, 0}, {110, 110, 100}));
     const auto center = fog.surfaceLight({100, 100, 78}).diffuse;
     const auto near = fog.surfaceLight({100, 100, 89}).diffuse;
     const auto middle = fog.surfaceLight({100, 100, 100}).diffuse;
@@ -167,10 +167,22 @@ TEST_CASE("Walls occlude body glow and ground lights do not illuminate bodies", 
 
     const std::array groundOnly{BattleFogLight{{100, 100, 78}, 150, {255, 150, 60, 255}, .28f}};
     fog.setLights(groundOnly);
-    CHECK_FALSE(fog.hasActorLights());
+    CHECK_FALSE(fog.hasLightInBounds({90, 90, 0}, {110, 110, 100}));
+    CHECK(fog.hasLightInBounds({90, 90, 0}, {110, 110, 100}, true));
     CHECK(fog.surfaceLight({100, 100, 78}).diffuse.r == 0);
     fog.setLights({});
-    CHECK_FALSE(fog.hasActorLights());
+    CHECK_FALSE(fog.hasLightInBounds({90, 90, 0}, {110, 110, 100}, true));
+}
+
+TEST_CASE("Sprite light culling includes a lit edge even when the anchor is far away", "[battle][fog][lighting]")
+{
+    auto fog = openMap();
+    const BattleFogLight light{{100, 100, 80}, 40, {255, 255, 255, 255}, 0, 1};
+    fog.setLights(std::span(&light, 1));
+    CHECK(fog.hasLightInBounds({130, 100, 0}, {280, 100, 90}));
+    CHECK_FALSE(fog.hasLightInBounds({130, 130, 0}, {280, 200, 90}));
+    CHECK_FALSE(fog.hasLightInBounds({80, 80, 120}, {120, 120, 240}));
+    CHECK_FALSE(fog.hasLightInBounds({80, 80, 0}, {120, 120, 90}, true));
 }
 
 TEST_CASE("Map edges and fractional positions retain shared sight", "[battle][fog]")

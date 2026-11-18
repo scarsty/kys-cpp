@@ -1043,6 +1043,7 @@ void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destinatio
     const float x0 = std::max(0.0f, left), x1 = std::min(extent, right);
     const float y0 = std::max(-float(TILE_H * 4), top), y1 = std::min(extent - TILE_H * 4, bottom);
     if (x1 <= x0 || y1 <= y0) return;
+    if (!fog_.hasLightInBounds({x0, y0, 0}, {x1, y1, 0}, true)) return;
     const int columns = std::max(1, int(std::ceil((x1 - x0) / 32)));
     const int rows = std::max(1, int(std::ceil((y1 - y0) / 32)));
     std::vector<Pointf> world;

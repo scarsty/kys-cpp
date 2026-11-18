@@ -35,7 +35,7 @@ public:
     Color terrainShade(Pointf position) const;
     Color spriteLight(Pointf position, Color color, bool combatRevealed = false) const;
     BattleSurfaceLight surfaceLight(Pointf position, bool ground = false) const;
-    bool hasActorLights() const;
+    bool hasLightInBounds(Pointf minimum, Pointf maximum, bool ground = false) const;
     int textureSize() const { return cells_ + 1; }
     float extent() const { return cells_ * cellSize_; }
     Pointf nodePosition(int x, int y) const;
@@ -44,11 +44,18 @@ private:
     bool blocked(int x, int y) const;
     bool lineOfSight(int x0, int y0, int x1, int y1) const;
     float sample(std::span<const float> values, Pointf position) const;
-    bool lightReaches(const BattleFogLight& light, Pointf position) const;
+    struct PreparedLight
+    {
+        BattleFogLight light;
+        float radiusSquared{};
+        float inverseRadius{};
+        int cellX{};
+        int cellY{};
+    };
 
     int cells_{ };
     float cellSize_{ };
     std::vector<std::uint8_t> blockers_;
     std::vector<float> visible_;
-    std::vector<BattleFogLight> lights_;
+    std::vector<PreparedLight> lights_;
 };

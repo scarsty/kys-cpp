@@ -140,32 +140,38 @@ void drawBattleSurfaceLight(Texture* texture, const BattleFogOfWar& lighting,
 void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha)
 {
-    if (!lighting.hasActorLights() || alpha == 0) return;
+    if (alpha == 0) return;
+    const auto left = anchor - right * texture.dx;
+    const auto edge = anchor + right * (texture.w - texture.dx);
+    const Pointf minimum{std::min(left.x, edge.x), std::min(left.y, edge.y),
+        std::min(left.z, edge.z) + texture.dy - texture.h};
+    const Pointf maximum{std::max(left.x, edge.x), std::max(left.y, edge.y),
+        std::max(left.z, edge.z) + texture.dy};
+    if (!lighting.hasLightInBounds(minimum, maximum)) return;
     // 使用整張動作圖的原始範圍及 alpha，伸出的手臂、衣袖與武器也連續受光。
     const auto mesh = BattleSceneRenderMath::spriteSurfaceMesh(
         {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, 8);
     std::vector<FPoint> destination;
-    std::vector<Pointf> world;
-    std::vector<Color> colors;
+    std::vector<Color> diffuse, scatter;
     destination.reserve(mesh.local.size());
-    world.reserve(mesh.local.size());
-    colors.reserve(destination.capacity());
+    diffuse.reserve(mesh.local.size());
+    scatter.reserve(mesh.local.size());
     for (const auto& local : mesh.local)
     {
         const auto position = anchor + right * local.x + Pointf{0, 0, local.z};
-        world.push_back(position);
         const auto screen = project(position);
         destination.push_back({screen.x, screen.y});
-        auto light = lighting.surfaceLight(position).scatter;
-        light.a = alpha;
-        colors.push_back(light);
+        auto light = lighting.surfaceLight(position);
+        light.diffuse.a = light.scatter.a = alpha;
+        diffuse.push_back(light.diffuse);
+        scatter.push_back(light.scatter);
     }
-    if (std::ranges::none_of(colors, [](const auto& color) { return color.r || color.g || color.b; })) return;
-    drawBattleSurfaceLight(texture.getTexture(), lighting, world, destination, mesh.source, mesh.indices, false, alpha);
+    if (std::ranges::none_of(scatter, [](const auto& color) { return color.r || color.g || color.b; })) return;
+    drawAdditiveTextureMesh(texture.getTexture(), destination, mesh.source, diffuse, mesh.indices);
     texture.createWhiteTexture();
     auto* mask = texture.tex_white;
     assert(mask);
-    drawAdditiveTextureMesh(mask, destination, mesh.source, colors, mesh.indices);
+    drawAdditiveTextureMesh(mask, destination, mesh.source, scatter, mesh.indices);
 }
 
 void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
