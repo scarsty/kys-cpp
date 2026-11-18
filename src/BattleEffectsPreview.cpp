@@ -6,6 +6,7 @@
 #include "battle/BattleDamageSystem.h"
 #include "Button.h"
 #include "ChessApplicationSessionHost.h"
+#include "ChessCatalogQueries.h"
 #include "ChessGameContent.h"
 #include "ChessUiStyle.h"
 #include "ScenePreloader.h"
@@ -96,14 +97,16 @@ BattleEffectsPreview::BattleEffectsPreview(const ChessGameContent& content, int 
     {
         const auto& role = *content.role(id);
         const auto previousCount = casts_.size();
-        std::vector<int> seen;
-        for (int slot = 0; slot < ROLE_MAGIC_COUNT; ++slot)
+        std::set<std::pair<int, bool>> seen;
+        for (int star = 1; star <= ROLE_MAGIC_COUNT / SLOTS_PER_STAR; ++star)
         {
-            const int magic = role.MagicID[slot];
-            if (magic <= 0 || !content.magic(magic) || (focused && magic != initialSkillId)
-                || std::ranges::find(seen, magic) != seen.end()) continue;
-            seen.push_back(magic);
-            casts_.emplace_back(id, magic);
+            for (const auto& ability : chessAbilitiesForRoleStar(content, role, star, EffectDescriptionStyle::Compact))
+            {
+                if (focused && ability.magicId != initialSkillId) continue;
+                const bool melee = ability.baseOperation == BattleOperationType::Melee;
+                if (seen.emplace(ability.magicId, melee).second)
+                    casts_.push_back({id, ability.magicId, melee});
+            }
         }
         if (casts_.size() == previousCount) continue;
         const auto path = std::format("fight/fight{:03}", role.HeadID);
@@ -318,7 +321,21 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
     {
         const int age = meleeAge;
         effect(BattleVfxPhase::Cast, age - 8, 12, {float(x + 190), float(y)});
-        effect(BattleVfxPhase::Strike, age - 16, 10, {float(x + 218), float(y)});
+        if (age >= 16 && age < 16 + BattleMeleeStrikeFrames)
+        {
+            BattleAttackEffect strike;
+            strike.WugongVfx = profile;
+            strike.WugongPhase = BattleVfxPhase::Strike;
+            strike.SourceUnitId = 0;
+            strike.LaunchMuzzle = {float(x + 190), float(y)};
+            strike.Pos = {float(x + 218), float(y)};
+            strike.RenderDirection = {1, 0};
+            strike.Frame = age - 16;
+            strike.TotalFrame = BattleMeleeStrikeFrames;
+            drawBattleAttackEffect(strike, strike.Pos, [](Pointf p, Pointf) -> std::optional<BattleVfxProjection> {
+                return BattleVfxProjection{{p.x, p.y + BattleQiHeight - p.z}, 0, 1};
+            });
+        }
         return;
     }
     if (conduction)
@@ -390,12 +407,10 @@ void BattleEffectsPreview::drawCrowd()
     std::vector<Pointf> allies;
     for (int i = 0; i < 20 && page_ * 20 + i < static_cast<int>(casts_.size()); ++i)
     {
-        const auto [roleId, magicId] = casts_[page_ * 20 + i];
+        const auto [roleId, magicId, melee] = casts_[page_ * 20 + i];
         const auto& magic = *content_.magic(magicId);
         const auto profile = *battleWugongVfxProfile(magic.BattleVisualEffectID);
         const int team = i / 10, column = i % 10 / 5, row = i % 5;
-        const bool melee = magic.BattleTravelStyle == BattleAttackTravelStyle::Projectile
-            && magic.AttackAreaType == 0 && magic.SelectDistance <= 1;
         const float sign = team == 0 ? 1.0f : -1.0f;
         const Pointf foot{melee ? 850 - sign * (80 + column * 110.0f) : 850 - sign * (430 + column * 125.0f),
             140 + row * 180.0f};
@@ -428,6 +443,8 @@ void BattleEffectsPreview::drawCrowd()
             hit.Frame = age - 14;
             hit.TotalFrame = 12;
             hit.Pos = target;
+            hit.SourceUnitId = i;
+            hit.LaunchMuzzle = foot + Pointf{sign * BattleQiHandReach, 0};
             hit.RenderDirection = {sign, 0};
             add(hit);
             BattleVisualEvent event;
@@ -590,9 +607,11 @@ void BattleEffectsPreview::drawBackground()
             const auto& magic = *content_.magic(skills_[index]);
             font->draw(std::format("{} · {}", magic.ID, magic.Name), 18, x + 16, y + 12, ink);
             drawProjectile(magic, x, y + 142);
-            font->draw(mode_ == Mode::Melee ? "近戰短擊 · 定點招式／地面掀擊"
-                : mode_ == Mode::MeleeUltimate ? "近戰絕招 · 招式／分攤濺射氣浪"
-                : magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? "傳導衰減 · 共用 80% 總減傷上限"
+            font->draw(mode_ == Mode::Melee ? "近戰短擊 · 手部出招／地面接觸"
+                : mode_ == Mode::MeleeUltimate ? "近戰絕招 · 短擊／地面衝擊"
+                : magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? "連鎖 · 逐跳衰減"
+                : magic.BattleTravelStyle == BattleAttackTravelStyle::QiWave ? "扇形 · 向前掃過"
+                : magic.BattleTravelStyle == BattleAttackTravelStyle::QiBurst ? "環形 · 由自身向外擴張"
                 : mode_ == Mode::MultiHit ? "主彈連擊 · 保留招式側翼"
                 : frame_ < 16 ? "起手" : frame_ < 48 ? "飛行彈道" : frame_ < 64 ? "接觸／貫穿" : "消散", 14, x + 16, y + 238, muted);
         }
@@ -608,18 +627,13 @@ UiTask<void> showBattleEffectsPreview(UiFlow& ui, int initialSkillId)
     for (int id : {EFT_HEAL, EFT_BLOCK, EFT_CUE_POSITIVE, EFT_CUE_CLEANSE,
         EFT_CUE_SWORD, EFT_CUE_GUARDIAN, EFT_CUE_FIRE})
         loads.addTextureGroup("角色回饋", std::format("eft/eft{:03}", id));
-    std::set<int> effects, waves;
+    std::set<int> effects;
     for (const auto& [id, magic] : content->magics())
     {
         if (initialSkillId >= 0 && id != initialSkillId) continue;
-        const auto profile = battleWugongVfxProfile(magic.BattleVisualEffectID);
-        assert(profile);
-        for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact, BattleVfxPhase::Cancel})
-            effects.insert(battleWugongEftId(*profile, phase));
-        if (isBattleWave(magic.BattleTravelStyle)) waves.insert(battleWaveEftId(profile->family));
+        collectBattleVfxAssets(effects, magic.BattleVisualEffectID);
     }
-    for (int id : effects) loads.addTextureGroup("原創武功分鏡", std::format("eft/eft{:03}", id));
-    for (int id : waves) loads.addTextureGroup("武功波前", std::format("eft/eft{:03}", id));
+    for (int id : effects) loads.addTextureGroup("武功分鏡與波前", std::format("eft/eft{:03}", id));
     for (int id : {EFT_MELEE_CONTACT, EFT_GROUND_SLAM, EFT_SWORD_ERUPTION})
         loads.addTextureGroup("落點與氣浪", std::format("eft/eft{:03}", id));
     loads.addTextureGroup("預覽地面", "battle-earth");

@@ -6,6 +6,7 @@
 
 namespace KysChess::Battle
 {
+inline constexpr int DefaultForcedRangedSelectDistance = 6;
 
 struct BattleSkillState
 {

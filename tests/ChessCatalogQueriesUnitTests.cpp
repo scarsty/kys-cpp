@@ -199,7 +199,8 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
     const auto role = chessRoleMetadata(content, 10);
     REQUIRE(role.abilities.size() == 1);
     CHECK(role.abilities.front().powerByStar == std::vector<ChessAbilityStarPower>{{1, 45}, {2, 60}});
-    CHECK(role.abilities.front().geometry == "範圍；可選擇距離 4 格內的中心，影響中心周圍方形半徑 2 格");
+    CHECK(role.abilities.front().shape == "projectile");
+    CHECK(role.abilities.front().geometry.starts_with("遠程，彈道追向目標"));
     CHECK(role.abilities.front().effectNote.empty());
     CHECK(joinEffectDescriptionRows(role.abilities.front().effects).contains("攻擊+4"));
     CHECK(joinEffectDescriptionRows(role.abilities.front().effects).contains("速度+5"));
@@ -442,16 +443,64 @@ TEST_CASE("character presentation preserves owned equipment growth and preview c
     CHECK(state.roster.at(1).star == 2);
 }
 
+TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged conversion", "[chess][catalog]")
+{
+    using enum Battle::BattleAttackTravelStyle;
+    ChessMagicDefinition magic;
+    magic.ID = 22;
+    magic.AttackAreaType = 2;
+    magic.SelectDistance = 4;
+    magic.BattleProjectileSpeedPct = 180;
+    ChessGameContentData data;
+    ChessMagicEffectDefinition conversion;
+    conversion.magicId = magic.ID;
+    conversion.rules.push_back({.event = EffectEvent::CastPlanned,
+        .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}});
+    data.magicEffects.push_back(std::move(conversion));
+    const ChessGameContent content(std::move(data));
+    magic.BattleTravelStyle = QiBurst;
+    const auto ring = chessAbilityMetadata(content, magic, {});
+    CHECK(ring.shape == "ring_wave");
+    CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
+    CHECK(ring.geometry.contains("自身"));
+    CHECK(ring.geometry.contains("281像素"));
+    const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
+    CHECK(ultimateRing.geometry.contains("281像素"));
+    CHECK(ultimateRing.geometry.contains("主擊威力提高30%"));
+    magic.BattleTravelStyle = QiWave;
+    const auto fan = chessAbilityMetadata(content, magic, {});
+    CHECK(fan.shape == "fan_wave");
+    CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
+    CHECK(fan.geometry.contains("身前"));
+    const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
+    CHECK(ultimateFan.geometry.contains("432像素"));
+    magic.BattleTravelStyle = Conduction;
+    magic.BattleConduction = {3, 173, 12};
+    CHECK(chessAbilityMetadata(content, magic, {}).shape == "conduction");
+    magic.AttackAreaType = 0;
+    CHECK(chessAbilityMetadata(content, magic, {}).shape == "melee");
+    const auto chain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
+    CHECK(chain.shape == "conduction");
+    CHECK(chain.selectDistance == Battle::DefaultForcedRangedSelectDistance);
+    const auto& text = chain.geometry;
+    CHECK(text.starts_with("連鎖，"));
+    CHECK(text.contains("首擊威力130%"));
+    CHECK(text.contains("173像素"));
+    CHECK(text.contains("4跳"));
+    CHECK(text.contains("7個百分點"));
+    CHECK_FALSE(text.contains("35%"));
+}
+
 TEST_CASE("character inspector uses chess attacks and limits effects to the ultimate", "[chess][ui][catalog]")
 {
-    for (const auto& [area, style] : std::array<std::pair<int, Battle::BattleOperationType>, 4>{{
-        {0, Battle::BattleOperationType::Melee}, {1, Battle::BattleOperationType::RangedProjectile},
-        {2, Battle::BattleOperationType::RangedProjectile}, {3, Battle::BattleOperationType::TrackingProjectile}}})
+    using enum Battle::BattleAttackForm;
+    for (const auto& [area, style] : std::array<std::pair<int, Battle::BattleAttackForm>, 4>{{
+        {0, Melee}, {1, Ranged}, {2, Ranged}, {3, Ranged}}})
     {
         const auto content = catalogContent(area, true);
         const auto character = buildChessCharacterPresentation(content, {}, 10);
         REQUIRE(character.abilities.size() == 2);
-        CHECK(character.abilities[0].combatOperation == style);
+        CHECK(character.abilities[0].attackForm == style);
         CHECK_FALSE(character.abilities[0].ultimate);
         CHECK(character.abilities[0].details.size() == 1);
         CHECK(character.abilities[1].ultimate);
@@ -464,15 +513,15 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         const int reach = area == 0 ? 99 : area == 3 ? 144 : 306;
         for (const auto& ability : character.abilities)
         {
-            CHECK(ability.tooltip.contains(std::format("射程{}像素", reach)));
+            CHECK(ability.tooltip.contains(std::format("基礎出招距離{}像素", reach)));
             CHECK(ability.attackReachPixels == reach);
             CHECK_FALSE(ability.tooltip.contains(';'));
             CHECK_FALSE(ability.tooltip.contains("；"));
         }
         if (area == 1 || area == 2)
         {
-            CHECK(character.abilities[0].details.back().text.contains("兩枚20%"));
-            CHECK(character.abilities[1].details.back().text.contains("三枚35%"));
+            CHECK(character.abilities[0].details.back().text.contains("兩次20%"));
+            CHECK(character.abilities[1].details.back().text.contains("三次35%"));
             CHECK(character.abilities[1].details.back().text.contains("穿透"));
             CHECK_FALSE(character.abilities[1].details.back().text.contains("抵消或削弱"));
         }
@@ -544,7 +593,7 @@ TEST_CASE("enemy character inspector shares equipment and skills while using ene
     for (int i = 0; i < static_cast<int>(enemy.abilities.size()); ++i)
     {
         CHECK(enemy.abilities[i].value == owned.abilities[i].value);
-        CHECK(enemy.abilities[i].combatOperation == owned.abilities[i].combatOperation);
+        CHECK(enemy.abilities[i].attackForm == owned.abilities[i].attackForm);
         REQUIRE(enemy.abilities[i].details.size() == owned.abilities[i].details.size());
         for (int j = 0; j < static_cast<int>(enemy.abilities[i].details.size()); ++j)
             CHECK(enemy.abilities[i].details[j].text == owned.abilities[i].details[j].text);

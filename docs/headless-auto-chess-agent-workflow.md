@@ -60,7 +60,7 @@ MCP `take_actions` 對應 JSONL `act_batch`，接受 `actions` 陣列及 summary
 
 管理決策可按需使用：`inspect_shop_slot` 分析單格的價格、持有份數、預期合成、羈絆前後計數及當前費用機率；`inspect_shop` 一次分析全部欄位，但機率只列各費用機率及剩餘池數量；`get_shop_odds` 才列出指定或目前等級的完整實際可用角色池；`inspect_chess_instance` 列出實際屬性、裝備、升星進度與羈絆貢獻；`inspect_bans` 列出禁棋、剩餘容量、依費用分組的可選角色及生效時機。
 
-`inspect_role` 預設為 compact：各星威力完全相同時只回傳 `power`，發生變化時才回傳 `power_by_star`；空效果、通用的無額外效果說明及重複距離數字的自然語言幾何會省略，改以 `shape`、`select_distance` 與可選的 `area_radius` 表達。`detail: "full"` 保留完整星級及幾何說明。`inspect_combo` 預設為 summary，只列目前實體／有效計數、已啟用門檻、下一門檻差額及精簡貢獻來源；`detail: "full"` 才列完整成員、所有門檻、逐項解釋及計數說明。`inspect_equipment` 只回傳存在的效果陣列，角色專屬效果不存在時不建立 `character_bonuses`。
+`inspect_role` 預設為 compact：各星威力完全相同時只回傳 `power`，發生變化時才回傳 `power_by_star`；空效果、通用的無額外效果說明及重複距離數字的自然語言幾何會省略，改以 `shape` 表達棋戰投遞類型，`select_distance` 表達武功的選擇距離參數。`detail: "full"` 保留完整星級及幾何說明。`inspect_combo` 預設為 summary，只列目前實體／有效計數、已啟用門檻、下一門檻差額及精簡貢獻來源；`detail: "full"` 才列完整成員、所有門檻、逐項解釋及計數說明。`inspect_equipment` 只回傳存在的效果陣列，角色專屬效果不存在時不建立 `character_bonuses`。
 
 compact 強制禁棋觀察只保留 `pending_reward` 的識別碼、種類與進度摘要；`option_count` 是目前仍可選的角色池數量，`maximum_selections` 與 `remaining_selections` 才是本次最多可選及尚可選的禁棋數。`selection_optional: true` 與 `decision_requirement` 明示「強制」指必須先解決此獨佔決策階段，可以選擇禁棋，也可以放棄；放棄的剩餘次數不會保留。完整候選只由 `legal_actions` 的 `add_ban` 欄位提供，避免同一份大型角色清單重複兩次。其他獎勵仍在 compact 觀察保留選項與效果，因為裝備及內功比較本身就是目前決策所需資訊。若裝備候選超過 12 項，compact 觀察改以 `option_groups` 彙整各階武器／防具並保留 `option_count`，實際完整候選仍由合法操作提供。遠征獎勵的規則本來就是從全部合格裝備中選擇，因此通訊層只分組、不擅自過濾或改變遊戲機制。
 

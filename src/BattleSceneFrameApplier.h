@@ -175,6 +175,18 @@ inline std::vector<int> diedUnitIdsFor(const std::vector<KysChess::Battle::Battl
 
 inline void finishProjectile(BattleAttackEffect& effect, int fadeFrames)
 {
+    if (effect.WugongPhase == BattleVfxPhase::Strike)
+    {
+        // 接觸判定可在出手當幀結束，仍須播完從手部到命中點的短擊。
+        effect.TotalFrame = BattleMeleeStrikeFrames;
+        return;
+    }
+    if (effect.TravelStyle == KysChess::Battle::BattleAttackTravelStyle::Conduction
+        && effect.WugongPhase == BattleVfxPhase::Flight)
+    {
+        effect.TotalFrame = BattleConductionLinkFrames;
+        return;
+    }
     effect.Frame = std::max(effect.Frame, effect.TotalFrame - fadeFrames);
 }
 
@@ -664,7 +676,7 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     if (effect.TravelStyle == KysChess::Battle::BattleAttackTravelStyle::Conduction)
     {
         effect.HasLaunchPose = false;
-        effect.TotalFrame = std::max(8, effect.TotalFrame);
+        effect.TotalFrame = std::max(BattleConductionLinkFrames, effect.TotalFrame);
         effect.Trail.clear();
     }
     effect.WugongVfx = battleWugongVfxProfile(event.visualEffectId);

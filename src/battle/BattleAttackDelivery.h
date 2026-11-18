@@ -9,6 +9,7 @@ namespace KysChess::Battle
 
 // 遠程投遞外形與行進節拍；近戰接觸仍由 delivery 獨立決定。
 enum class BattleAttackTravelStyle { Projectile, QiWave, Conduction, QiBurst };
+inline constexpr int BattleMeleeSplashRadius = 200;
 
 struct BattleConductionConfig
 {

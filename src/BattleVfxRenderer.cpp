@@ -50,7 +50,7 @@ void drawBattleWave(const BattleAttackEffect& effect,
     for (int column = 0; column <= Columns; ++column)
     {
         const float u = float(column) / Columns;
-        radii[column] = std::max(0.0f, radius + (u - .5f) * 28);
+        radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * effect.WugongVfx->size);
         sourceX[column] = u * texture->w;
     }
     std::vector<FPoint> destination, source;
@@ -238,8 +238,8 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
     const int eftId = battleWugongEftId(profile, phase);
     if (phase == BattleVfxPhase::Strike)
     {
-        if (frame >= 10) return;
-        duration = 10;
+        if (frame >= BattleMeleeStrikeFrames) return;
+        duration = BattleMeleeStrikeFrames;
     }
     const auto path = std::format("eft/eft{:03}", eftId);
     const int count = TextureManager::getInstance()->getTextureGroupCount(path);

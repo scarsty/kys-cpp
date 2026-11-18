@@ -1,4 +1,5 @@
 #include "BattleCastSystem.h"
+#include "BattleAttackForm.h"
 
 #include "BattleLogSegments.h"
 #include "../Find.h"
@@ -22,6 +23,12 @@ double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int se
     assert(geometry.projectileTravelPerSelectDistance > 0.0);
     return geometry.projectileBaseTravel
         + (selectDistance - 1) * geometry.projectileTravelPerSelectDistance;
+}
+
+int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed, int travelPct)
+{
+    assert(speed > 0.0);
+    return std::max(1, static_cast<int>(battleProjectileTravelDistance(geometry, selectDistance) * travelPct / (100.0 * speed)));
 }
 
 BattleCastStart beginTrackedRootCastAttacks(
@@ -194,12 +201,6 @@ int mpDeltaForCast(const BattleCastInput& input, bool ultimate)
     return ultimate ? -input.unit.maxMp : input.config.normalCastMpDelta;
 }
 
-int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed)
-{
-    assert(speed > 0.0);
-    return std::max(1, static_cast<int>(battleProjectileTravelDistance(geometry, selectDistance) / speed));
-}
-
 double projectileSpeedForSkill(const BattleCastGeometry& geometry, const BattleCastSkillState& skill)
 {
     assert(geometry.projectileSpeed > 0.0);
@@ -245,14 +246,11 @@ BattleAttackDelivery deliveryForCastAttack(
     return BattleAttackDelivery::contact();
 }
 
-BattleAttackSpawnRequest makeBaseRequest(const BattleCastResult& result,
-                                         const BattleCastInput& input,
+BattleAttackSpawnRequest makeBaseRequest(const BattleCastInput& input,
                                          const BattleCastSkillState& selectedSkill,
                                          BattleOperationType operationType,
-                                         BattleAttackCastSubrequestKind kind)
+                                         BattleAttackCastSubrequestKind kind, Pointf facing)
 {
-    auto facing = castFacing(input);
-
     BattleAttackSpawnRequest request{ BattleAttackPayload(
         deliveryForCastAttack(operationType),
         BattleProjectilePayloadClass::combat(),
@@ -273,154 +271,71 @@ BattleAttackSpawnRequest makeBaseRequest(const BattleCastResult& result,
     return request;
 }
 
-void applyOperationShape(BattleAttackSpawnRequest& request,
-                         const BattleCastConfig& config,
-                         const BattleCastGeometry& geometry,
-                         BattleOperationType operationType,
-                         const BattleCastSkillState& selectedSkill,
-                         Pointf facing)
+BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
+                                         const BattleCastInput& input,
+                                         const BattleCastSkillState& selectedSkill,
+                                         BattleOperationType operationType,
+                                         BattleAttackCastSubrequestKind kind)
 {
-    switch (operationType)
+    const auto facing = castFacing(input);
+    auto request = makeBaseRequest(input, selectedSkill, operationType, kind, facing);
+    auto& hit = request.initial;
+    const auto form = battleAttackForm(operationType, selectedSkill.travelStyle);
+    const bool ultimate = result.decision.ultimate;
+    const bool primary = kind == BattleAttackCastSubrequestKind::SkillHit;
+    if (form == BattleAttackForm::Melee)
     {
-    case BattleOperationType::Melee:
-        request.initial.totalFrame = config.meleeHitTotalFrame;
-        break;
-    case BattleOperationType::TrackingProjectile:
-        request.initial.velocity = normalizedTo(
-            facing,
-            projectileSpeedForSkill(geometry, selectedSkill),
-            config.minimumFacingNorm);
-        request.initial.totalFrame = config.trackingProjectileTotalFrame;
-        request.initial.track = true;
-        break;
-    case BattleOperationType::RangedProjectile:
-        request.initial.velocity = normalizedTo(
-            facing,
-            projectileSpeedForSkill(geometry, selectedSkill),
-            config.minimumFacingNorm);
-        request.initial.totalFrame = projectileFramesForSelectDistance(
-            geometry, selectedSkill.selectDistance, projectileSpeedForSkill(geometry, selectedSkill));
-        request.initial.through = selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2;
-        break;
-    case BattleOperationType::Dash:
-        request.initial.totalFrame = config.dashHitTotalFrame;
-        break;
-    default:
-        assert(false);
-        break;
-    }
-}
-
-bool isStrengthenedMelee(const BattleCastResult& result,
-                         const BattleCastInput& input,
-                         const BattleCastSkillState& selectedSkill)
-{
-    return result.decision.ultimate
-        || input.unit.operationCount >= input.config.strengthenedMeleeOperationCountThreshold
-        || selectedSkill.strengthenedMelee;
-}
-
-BattleAttackSpawnRequest makeOperationRequest(const BattleCastResult& result,
-                                              const BattleCastInput& input,
-                                              const BattleCastSkillState& selectedSkill,
-                                              BattleOperationType operationType,
-                                              BattleAttackCastSubrequestKind kind)
-{
-    auto request = makeBaseRequest(result, input, selectedSkill, operationType, kind);
-    request.initial.bounceDamageReductionPerBouncePct = selectedSkill.conduction.damageReductionPerBouncePct;
-    applyOperationShape(request, input.config, input.geometry, operationType, selectedSkill, castFacing(input));
-    if (request.initial.delivery == BattleAttackDelivery::projectile())
-    {
-        request.initial.travelStyle = selectedSkill.travelStyle;
-        if (isBattleWave(selectedSkill.travelStyle))
+        const bool strengthened = selectedSkill.strengthenedMelee
+            || input.unit.operationCount >= input.config.strengthenedMeleeOperationCountThreshold;
+        hit.totalFrame = input.config.meleeHitTotalFrame;
+        if (ultimate || (primary && strengthened))
         {
-            request.initial.delivery = BattleAttackDelivery::effect();
-            request.initial.track = false;
-            request.initial.through = true;
-            request.initial.totalFrame = projectileFramesForSelectDistance(input.geometry,
-                selectedSkill.selectDistance, projectileSpeedForSkill(input.geometry, selectedSkill));
-            if (selectedSkill.travelStyle == BattleAttackTravelStyle::QiBurst)
-                request.initial.position = input.unit.position;
+            hit.totalFrame = input.config.strengthenedMeleeTotalFrame;
+            hit.track = true;
+            hit.velocity = scaled(facing, strengthenedMeleeSpeed(input.config, selectedSkill));
+            hit.strengthPct = input.config.strengthenedMeleeStrengthPct;
         }
-        if (selectedSkill.travelStyle == BattleAttackTravelStyle::Conduction)
-        {
-            request.initial.velocity = (input.targetPosition - request.initial.position) * .5f;
-            request.initial.totalFrame = 2;
-            request.initial.through = false;
-            request.initial.track = false;
-            request.initial.bounceRemaining = selectedSkill.conduction.bounceCount;
-            request.initial.bounceRange = selectedSkill.conduction.bounceRange;
-            request.initial.bounceChancePct = 100;
-        }
+        hit.sharedMeleeSplashCount = (ultimate ? 1 : 0) + (primary ? selectedSkill.extraProjectileCount : 0);
+        return request;
     }
-    return request;
-}
-
-void clearPreferredTarget(BattleAttackSpawnRequest& request)
-{
-    request.initial.preferredTargetUnitId = -1;
-    request.initial.requirePreferredTarget = false;
-}
-
-std::vector<BattleAttackSpawnRequest> makeTrackingProjectileRequests(
-    const BattleCastResult& result,
-    const BattleCastInput& input,
-    const BattleCastSkillState& selectedSkill)
-{
-    auto main = makeOperationRequest(result, input, selectedSkill,
-        BattleOperationType::TrackingProjectile, BattleAttackCastSubrequestKind::SkillHit);
-    main.initial.additionalHitStrengthPcts.assign(
-        selectedSkill.extraProjectileCount + (result.decision.ultimate ? 1 : 0), 100);
-    return {std::move(main)};
-}
-
-std::vector<BattleAttackSpawnRequest> makeRangedProjectileRequests(
-    const BattleCastResult& result,
-    const BattleCastInput& input,
-    const BattleCastSkillState& selectedSkill)
-{
-    auto main = makeOperationRequest(result, input, selectedSkill,
-        BattleOperationType::RangedProjectile, BattleAttackCastSubrequestKind::SkillHit);
-    if (selectedSkill.travelStyle != BattleAttackTravelStyle::Conduction) clearPreferredTarget(main);
-    main.initial.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
-    if (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2)
-        main.initial.additionalHitStrengthPcts.insert(main.initial.additionalHitStrengthPcts.end(),
-            result.decision.ultimate ? 3 : 2, result.decision.ultimate ? 35 : 20);
-    return {std::move(main)};
-}
-
-std::vector<BattleAttackSpawnRequest> makeMeleeRequests(
-    const BattleCastResult& result,
-    const BattleCastInput& input,
-    const BattleCastSkillState& selectedSkill)
-{
-    auto facing = castFacing(input);
-    std::vector<BattleAttackSpawnRequest> requests;
-    auto main = makeBaseRequest(
-        result,
-        input,
-        selectedSkill,
-        BattleOperationType::Melee,
-        BattleAttackCastSubrequestKind::SkillHit);
-    if (isStrengthenedMelee(result, input, selectedSkill))
+    hit.travelStyle = selectedSkill.travelStyle;
+    hit.bounceDamageReductionPerBouncePct = selectedSkill.conduction.damageReductionPerBouncePct;
+    if (form == BattleAttackForm::Chain)
     {
-        main.initial.totalFrame = input.config.strengthenedMeleeTotalFrame;
-        main.initial.track = true;
-        main.initial.velocity = normalizedTo(
-            facing,
-            strengthenedMeleeSpeed(input.config, selectedSkill),
-            input.config.minimumFacingNorm);
-        main.initial.strengthPct = input.config.strengthenedMeleeStrengthPct;
+        hit.velocity = (input.targetPosition - hit.position) * .5f;
+        hit.totalFrame = 2;
+        hit.bounceRemaining = battleChainBounces(selectedSkill.conduction, ultimate);
+        hit.bounceDamageReductionPerBouncePct = battleChainFalloffPct(selectedSkill.conduction, ultimate);
+        hit.bounceRange = selectedSkill.conduction.bounceRange;
+        hit.bounceChancePct = 100;
     }
     else
     {
-        main.initial.totalFrame = input.config.meleeHitTotalFrame;
+        const double speed = projectileSpeedForSkill(input.geometry, selectedSkill);
+        hit.velocity = scaled(facing, speed);
+        hit.track = form == BattleAttackForm::Ranged && operationType == BattleOperationType::TrackingProjectile;
+        hit.totalFrame = hit.track ? input.config.trackingProjectileTotalFrame
+            : projectileFramesForSelectDistance(input.geometry, selectedSkill.selectDistance, speed,
+                form == BattleAttackForm::Fan ? battleFanTravelPct(ultimate) : 100);
+        hit.through = form == BattleAttackForm::Ranged && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2);
+        if (isBattleWave(hit.travelStyle))
+        {
+            hit.delivery = BattleAttackDelivery::effect();
+            hit.through = true;
+            if (form == BattleAttackForm::Ring)
+            {
+                hit.position = input.unit.position;
+                if (ultimate) hit.strengthPct += BattleRingUltimateBonusPct;
+            }
+        }
+        if (primary && !hit.track) hit.preferredTargetUnitId = -1;
     }
-    requests.push_back(main);
-
-    requests.front().initial.sharedMeleeSplashCount =
-        selectedSkill.meleeSplashCount + selectedSkill.extraProjectileCount;
-    return requests;
+    if (primary) hit.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
+    if (ultimate && form == BattleAttackForm::Ranged)
+        hit.additionalHitStrengthPcts.insert(hit.additionalHitStrengthPcts.end(), 3, 35);
+    else if (primary && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2))
+        hit.additionalHitStrengthPcts.insert(hit.additionalHitStrengthPcts.end(), 2, 20);
+    return request;
 }
 
 std::vector<BattleAttackSpawnRequest> makeDashRequests(
@@ -438,11 +353,10 @@ std::vector<BattleAttackSpawnRequest> makeDashRequests(
 
     std::vector<BattleAttackSpawnRequest> requests;
     auto base = makeBaseRequest(
-        result,
         input,
         selectedSkill,
         BattleOperationType::Dash,
-        BattleAttackCastSubrequestKind::DashHit);
+        BattleAttackCastSubrequestKind::DashHit, castFacing(input));
     assert(input.unit.dashVelocity.norm() > input.config.minimumFacingNorm);
     const auto dashHitOffset = normalizedTo(
         input.unit.dashVelocity,
@@ -460,7 +374,7 @@ std::vector<BattleAttackSpawnRequest> makeDashRequests(
 
     if (input.unit.emitDashFollowUpSkillAttack)
     {
-        requests.push_back(makeOperationRequest(
+        requests.push_back(makeSkillRequest(
             result,
             input,
             selectedSkill,
@@ -478,11 +392,10 @@ std::vector<BattleAttackSpawnRequest> makeAttackSpawnRequests(
     switch (result.decision.operationType)
     {
     case BattleOperationType::Melee:
-        return makeMeleeRequests(result, input, selectedSkill);
     case BattleOperationType::TrackingProjectile:
-        return makeTrackingProjectileRequests(result, input, selectedSkill);
     case BattleOperationType::RangedProjectile:
-        return makeRangedProjectileRequests(result, input, selectedSkill);
+        return {makeSkillRequest(result, input, selectedSkill, result.decision.operationType,
+            BattleAttackCastSubrequestKind::SkillHit)};
     case BattleOperationType::Dash:
         return makeDashRequests(result, input, selectedSkill);
     default:

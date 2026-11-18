@@ -38,6 +38,8 @@ inline constexpr int BattleTextLifetimeFrames = 30;
 inline constexpr int BattleDamageMergeFrames = 10;
 inline constexpr float BattleQiHeight = 78.0f;
 inline constexpr float BattleQiHandReach = 40.0f;
+inline constexpr int BattleMeleeStrikeFrames = 10;
+inline constexpr int BattleConductionLinkFrames = 8;
 inline constexpr float BattleQiBodyLength = 150.0f;
 
 struct BattleAttackEffect
@@ -183,11 +185,19 @@ inline Color battleAttackLightColor(const BattleAttackEffect& effect)
     return battleAttackUsesDirectionalSprite(effect) ? Color{255, 222, 160, 255} : Color{160, 212, 255, 255};
 }
 
+inline Pointf battleStrikePosition(const BattleAttackEffect& effect, Pointf position)
+{
+    if (effect.WugongPhase != BattleVfxPhase::Strike || effect.Frame >= 4 || effect.SourceUnitId < 0)
+        return position;
+    const float t = effect.Frame / 4.0f;
+    return effect.LaunchMuzzle + (position - effect.LaunchMuzzle) * t;
+}
+
 inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& effect, Pointf position)
 {
     using KysChess::Battle::BattleAttackTravelStyle;
     const auto color = battleAttackLightColor(effect);
-    const float alpha = battleAttackRenderAlpha(effect) / 255.0f;
+    const float alpha = battleAttackRenderAlpha(effect) / 255.0f * (effect.WugongVfx ? effect.WugongVfx->size : 1.0f);
     std::vector<BattleFogLight> lights;
     if (KysChess::Battle::isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight)
     {
@@ -213,9 +223,10 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
     }
     const bool directional = battleAttackUsesDirectionalSprite(effect);
     const bool melee = effect.WugongPhase == BattleVfxPhase::Strike;
+    position = battleStrikePosition(effect, position);
     const bool impact = effect.WugongPhase == BattleVfxPhase::Impact;
     const bool transient = effect.FollowUnitId >= 0 || melee || impact;
-    const float age = std::min(1.0f, float(effect.Frame) / (melee ? 10 : effect.TotalFrame));
+    const float age = std::min(1.0f, float(effect.Frame) / (melee ? BattleMeleeStrikeFrames : effect.TotalFrame));
     const float strength = transient ? (1 - age) * (1 - age) : .8f;
     if (impact && effect.ImpactFrames > 0)
     {
@@ -246,7 +257,7 @@ inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
             * (battleAttackUsesDirectionalSprite(effect) ? 0.045f : 0.22f)
             * (BattleProjectileTrailFrames - trail.age) / BattleProjectileTrailFrames), true, trail.direction, trail.reveal});
     }
-    const auto head = position;
+    const auto head = battleStrikePosition(effect, position);
     samples.push_back({head, alpha, false, effect.RenderDirection, battleProjectileReveal(effect, head)});
     if (battleAttackUsesDirectionalSprite(effect))
         for (auto& sample : samples) sample.position.z += BattleQiHeight;

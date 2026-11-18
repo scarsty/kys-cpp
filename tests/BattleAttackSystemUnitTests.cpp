@@ -1315,21 +1315,31 @@ TEST_CASE("BattleAttackSystem_HitContinuationWaitsForExplicitSettlement",
 
 TEST_CASE("Conduction bounce deductions use the original basis", "[battle][attack][conduction]")
 {
+    bool ultimate = false;
+    SECTION("Ordinary opening") {}
+    SECTION("Ultimate opening") { ultimate = true; }
     auto world = attackWorld();
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0),
         unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0)});
     auto projectile = attack(10, 1, 0, 0);
+    projectile.state.travelStyle = BattleAttackTravelStyle::Conduction;
+    projectile.state.bounceDamageReductionPerBouncePct = ultimate ? 15 : 25;
     projectile.state.velocity = {10, 0, 0};
     projectile.state.bounceRemaining = 3;
     projectile.state.bounceRange = 70;
     projectile.state.bounceChancePct = 100;
-    world.addAttack(std::move(projectile));
+    world.addAttack(std::move(projectile), {.cast = {.ultimate = ultimate}});
     std::vector<int> reductions;
+    std::vector<int> strengths;
     for (int frame = 0; frame < 10; ++frame)
         for (const auto& event : world.tick(units))
             if (event.type == BattleAttackEventType::Hit)
+            {
                 reductions.push_back(event.bounceDamageReductionPct);
-    CHECK(reductions == std::vector<int>{0, 25, 50, 75});
+                strengths.push_back(event.strengthPct);
+            }
+    CHECK(reductions == (ultimate ? std::vector<int>{0, 15, 30, 45} : std::vector<int>{0, 25, 50, 75}));
+    CHECK(strengths == std::vector<int>{ultimate ? 130 : 100, 100, 100, 100});
 }
 
 TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectileProperties",

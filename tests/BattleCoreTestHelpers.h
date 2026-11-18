@@ -1024,6 +1024,7 @@ inline BattleActionSkillSeed actionSkillSeedFromCastSkill(const BattleCastSkillS
     seed.attackAreaType = skill.attackAreaType;
     seed.magicType = skill.magicType;
     seed.visualEffectId = skill.visualEffectId;
+    seed.travelStyle = skill.travelStyle;
     seed.selectDistance = skill.selectDistance;
     seed.actProperty = skill.actProperty;
     seed.magicPower = skill.magicPower;

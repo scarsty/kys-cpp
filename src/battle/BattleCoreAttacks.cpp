@@ -1073,7 +1073,7 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
     {
         const auto& unit = record.core;
         if (unit.team != source.team && unit.invincible <= 0
-            && battleDistanceSquared2d(unit.motion.position, center) <= 200 * 200)
+            && battleDistanceSquared2d(unit.motion.position, center) <= BattleMeleeSplashRadius * BattleMeleeSplashRadius)
             targets.push_back(unit.id);
     }
     if (targets.empty()) return;

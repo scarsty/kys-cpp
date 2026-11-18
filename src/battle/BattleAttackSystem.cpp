@@ -1,4 +1,5 @@
 #include "BattleAttackSystem.h"
+#include "BattleAttackForm.h"
 #include "BattleWaveGeometry.h"
 
 #include "../Find.h"
@@ -430,13 +431,15 @@ void BattleAttackState::tick(
         }
         else if (target && canHit(units, attack, *target))
         {
+            auto hit = makeAttackEvent(BattleAttackEventType::Hit, attack, target->id);
+            if (attack.state.travelStyle == BattleAttackTravelStyle::Conduction && attack.hitUnitIds.empty()
+                && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
+                && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
+            {
+                // 僅提高首個接觸事件的威力；後續傳導沿用彈體原本的威力與逐跳衰減。
+                hit.strengthPct = hit.strengthPct * BattleChainUltimateOpeningPct / 100;
+            }
             markHit(attack, target->id);
-            BattleAttackEvent hit;
-            hit.type = BattleAttackEventType::Hit;
-            hit.attackId = attack.id;
-            hit.unitId = target->id;
-            applyAttackInstance(hit, attack);
-            hit.frame = attack.frame;
             events.push_back(std::move(hit));
             attack.pendingContact = BattlePendingAttackContact{ target->id };
         }

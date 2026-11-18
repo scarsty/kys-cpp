@@ -25,7 +25,8 @@ private:
     void drawCrowd();
     void setMode(Mode mode);
     std::vector<int> skills_;
-    std::vector<std::pair<int, int>> casts_;
+    struct PreviewCast { int roleId{}, magicId{}; bool melee{}; };
+    std::vector<PreviewCast> casts_;
     std::map<int, std::array<int, 5>> fight_frames_;
     BattleFogOfWar lighting_;
     const KysChess::ChessGameContent& content_;

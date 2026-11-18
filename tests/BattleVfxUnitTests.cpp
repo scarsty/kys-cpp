@@ -27,6 +27,28 @@ TEST_CASE("Every registered martial family resolves all phases without entering 
     for (int id = 320; id <= 332; ++id) CHECK_FALSE(battleVfxFamilyForEft(id));
 }
 
+TEST_CASE("Preloading follows the renderer through aliased strikes, waves and independent EFTs", "[battle][vfx]")
+{
+    std::set<int> assets;
+    collectBattleVfxAssets(assets, -1);
+    CHECK(assets.empty());
+    collectBattleVfxAssets(assets, EFT_BLOCK);
+    CHECK(assets == std::set<int>{EFT_BLOCK});
+    for (int id : {EFT_QI_PROJECTILE, EFT_MERIDIAN_PROJECTILE, EFT_PALM_PROJECTILE, EFT_SHIELD_BLAST})
+    {
+        const auto profile = battleWugongVfxProfile(id).value();
+        collectBattleVfxAssets(assets, id);
+        CHECK(assets.contains(id));
+        for (auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact,
+            BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
+            CHECK(assets.contains(battleWugongEftId(profile, phase)));
+    }
+    const auto family = BattleVfxFamily::NineYangSun;
+    collectBattleVfxAssets(assets, battleWugongEftId(family, BattleVfxPhase::Flight));
+    CHECK(assets.contains(battleWaveEftId(family)));
+    CHECK_FALSE(assets.contains(battleWaveEftId(BattleVfxFamily::TaijiRing)));
+}
+
 TEST_CASE("Rendered wave front follows the same radial and fan contact geometry", "[battle][vfx][wave]")
 {
     const Pointf origin{140, 220};

@@ -267,10 +267,6 @@ AbilityDto abilityDto(
     dto.mp_cost = metadata.mpCost;
     dto.shape = metadata.shape;
     dto.select_distance = metadata.selectDistance;
-    if (metadata.areaDistance > 0)
-    {
-        dto.area_radius = metadata.areaDistance;
-    }
     if (!compact)
     {
         dto.geometry = metadata.geometry;

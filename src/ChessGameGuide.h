@@ -2,6 +2,7 @@
 
 #include "ChessGameContent.h"
 #include "ChessManagementRules.h"
+#include "battle/BattleAttackForm.h"
 
 #include <algorithm>
 #include <format>
@@ -108,7 +109,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
                 ? std::format("強敵內功獎勵：最多 {} 本免費候選中選一本；選擇額外候選需 {} 金，並非一次取得所有候選", neigong.choiceCount, neigong.additionalOptionCost)
                 : "本難度沒有固定強敵內功獎勵；其他獎勵以各關說明為準"},
             {"內功取得後按其效果生效，不占棋子的裝備欄；整備頂列書本圖示可查看已獲得的內功"},
-            {"棋子詳情顯示棋戰的輕擊、重擊或遠程類型；只有絕招列出額外配置效果，具體觸發條件以說明為準"},
+            {"遠程化後可在射程內停步出招，依武功使用遠程、扇形、環形或連鎖。普攻近戰化只改變普攻"},
         }},
         {"遠征與對戰", {
             {balance.challenges.empty() ? "本局沒有遠征挑戰"
@@ -119,6 +120,9 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {"離線對戰使用獨立戰鬥，不消耗主線進度、不改變金幣，也不累加主線勝場或獎勵"},
         }},
         {"戰鬥與日誌", {
+            {std::format("扇形向前掃，絕招行程延伸50%。環形在比近戰多一格處出招，向四周擴散，絕招波前主擊威力提高{}%", Battle::BattleRingUltimateBonusPct)},
+            {std::format("近戰絕招強化追擊並分攤濺射。連鎖跳向最近的未命中敵人，絕招首擊威力{}%、多一跳，每跳衰減降至原先的六成", Battle::BattleChainUltimateOpeningPct)},
+            {"遠程武功依招式直射或追向目標，絕招命中時追加三次35%傷害"},
             {"佈陣預設開啟；戰前可選「地圖佈陣」或「列表佈陣」，返回後仍可切換另一種方式", Tone::Highlight},
             {"開戰後自動戰鬥，右上圖示可切換速度、視角、鏡頭及暫停"},
             {"日誌隨時可開啟，戰鬥會繼續，內容即時更新；需要仔細閱讀時，可在日誌內暫停戰鬥", Tone::Information},

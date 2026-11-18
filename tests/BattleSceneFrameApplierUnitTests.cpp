@@ -372,6 +372,53 @@ TEST_CASE("Death keeps fixed contacts and removes attached cues and hurt flashes
     CHECK_FALSE(fixture.hurtFlashTimers.contains(1));
 }
 
+TEST_CASE("Immediate contact preserves the opening of a melee strike or conduction link", "[battle][scene_frame_applier]")
+{
+    for (bool melee : {true, false})
+    {
+        ApplierFixture fixture;
+        BattleVisualEvent attack;
+        attack.effectId = 42;
+        attack.sourceUnitId = 0;
+        attack.targetUnitId = 1;
+        attack.skillId = 28;
+        attack.visualEffectId = battleWugongEftId(BattleVfxFamily::ThunderSwordChain, BattleVfxPhase::Flight);
+        attack.position = attack.travelTarget = {180, 120};
+        attack.travelOrigin = {80, 100};
+        attack.durationFrames = melee ? 30 : 2;
+        attack.meleeContact = melee;
+        attack.travelStyle = melee ? BattleAttackTravelStyle::Projectile : BattleAttackTravelStyle::Conduction;
+        BattlePresentationFrame frame;
+        for (const auto type : {BattleVisualEventType::ProjectileSpawned, BattleVisualEventType::ProjectileHit,
+            BattleVisualEventType::ProjectileExpired})
+        {
+            attack.type = type;
+            frame.visualEvents.push_back(attack);
+        }
+        fixture.applier.apply(frame, fixture.effects);
+        const auto effect = std::ranges::find(fixture.attackEffects, attack.effectId, &BattleAttackEffect::VisualAttackId);
+        REQUIRE(effect != fixture.attackEffects.end());
+        CHECK(effect->Frame == 0);
+        CHECK(effect->TotalFrame == (melee ? BattleMeleeStrikeFrames : BattleConductionLinkFrames));
+        CHECK(battleAttackRenderAlpha(*effect) == 255);
+        if (melee)
+        {
+            CHECK(battleAttackSpriteSamples(*effect, effect->Pos).back().position.x == effect->LaunchMuzzle.x);
+            effect->Frame = 2;
+            const auto halfway = battleAttackSpriteSamples(*effect, effect->Pos).back().position;
+            CHECK(halfway.x == std::lerp(effect->LaunchMuzzle.x, effect->Pos.x, .5f));
+            CHECK(battleAttackLights(*effect, effect->Pos).front().position.x == halfway.x);
+            effect->Frame = 4;
+            CHECK(battleAttackSpriteSamples(*effect, effect->Pos).back().position.x == attack.position.x);
+        }
+        else
+        {
+            CHECK(effect->TravelOrigin.x == attack.travelOrigin.x);
+            CHECK(effect->TravelTarget.x == attack.travelTarget.x);
+        }
+    }
+}
+
 TEST_CASE("Trial attacks use modern projectiles and independent contact glints", "[battle][scene_frame_applier]")
 {
     for (const int skillId : {17, 49, 22})

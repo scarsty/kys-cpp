@@ -1,5 +1,6 @@
 #include "BattleGeometry.h"
 #include "BattleCastSystem.h"
+#include "BattleAttackForm.h"
 
 #include <algorithm>
 #include <cassert>
@@ -43,12 +44,16 @@ BattleMovementConfig deriveMovementConfig(const BattleMovementGeometry& geometry
 
 double battleAttackReach(
     BattleOperationType operation,
+    BattleAttackForm form,
     int selectDistance,
     const BattleMovementConfig& movement,
     const BattleCastGeometry& cast,
     double meleeAttackHitRadius,
     double heavyAttackReach)
 {
+    // 環形從施術者身邊擴散；出招時比近戰多留一格，波前仍可越過前排。
+    if (form == BattleAttackForm::Ring)
+        return std::min(movement.maxRangedReach, movement.meleeAttackReach + movement.tileWidth);
     double reach{};
     switch (operation)
     {

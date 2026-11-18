@@ -704,13 +704,56 @@ TEST_CASE("BattleCastSystem_StrengthenedMeleeSpawnUsesTrackingProjectileShape", 
     CHECK(request.initial.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit);
 }
 
+TEST_CASE("The delivered attack determines the ultimate bonus after range conversion", "[battle][cast]")
+{
+    using enum BattleAttackTravelStyle;
+    auto input = basicInput();
+    input.ultimateSkill.selectDistance = 4;
+    input.unit.mp = input.unit.maxMp;
+    const auto cast = [&](BattleOperationType operation, BattleAttackTravelStyle style, bool ultimate) {
+        input.ultimateSkill.travelStyle = style;
+        auto result = BattleCastPlanner().commitSelectedCast(input, input.ultimateSkill, ultimate, operation);
+        REQUIRE(result.attackSpawnRequests.size() == 1);
+        return result.attackSpawnRequests.front().initial;
+    };
+    for (const auto operation : {BattleOperationType::RangedProjectile, BattleOperationType::TrackingProjectile})
+    {
+        input.ultimateSkill.attackAreaType = operation == BattleOperationType::RangedProjectile ? 0 : 3;
+        const auto fan = cast(operation, QiWave, true);
+        CHECK(fan.totalFrame == 36);
+        CHECK(cast(operation, QiWave, false).totalFrame == 24);
+        CHECK_FALSE(fan.track);
+        CHECK(fan.additionalHitStrengthPcts.empty());
+        const auto ring = cast(operation, QiBurst, true);
+        CHECK(ring.totalFrame == 24);
+        CHECK(ring.strengthPct == 130);
+        CHECK(ring.additionalHitStrengthPcts.empty());
+        CHECK(cast(operation, QiBurst, false).strengthPct == 100);
+        const auto chain = cast(operation, Conduction, true);
+        const auto ordinaryChain = cast(operation, Conduction, false);
+        CHECK(chain.bounceRemaining == ordinaryChain.bounceRemaining + 1);
+        CHECK(ordinaryChain.bounceDamageReductionPerBouncePct == 25);
+        CHECK(chain.bounceDamageReductionPerBouncePct == 15);
+        CHECK(chain.additionalHitStrengthPcts.empty());
+    }
+    input.ultimateSkill.attackAreaType = 0;
+    const auto converted = cast(BattleOperationType::RangedProjectile, Projectile, true);
+    CHECK_FALSE(converted.through);
+    CHECK(converted.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
+    input.ultimateSkill.attackAreaType = 2;
+    CHECK(cast(BattleOperationType::RangedProjectile, QiBurst, true).additionalHitStrengthPcts
+        == std::vector<int>{20, 20});
+    const auto melee = cast(BattleOperationType::Melee, Conduction, true);
+    CHECK(melee.sharedMeleeSplashCount == 1);
+    CHECK(melee.bounceRemaining == 0);
+}
+
 TEST_CASE("BattleCastSystem_UltimateMeleeKeepsOneContactAndSharedSplashBudget", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
     input.ultimateSkill = skill(113, 0, 137.5);
     input.ultimateSkill.selectDistance = 6;
-    input.ultimateSkill.meleeSplashCount = 1;
     input.ultimateSkill.extraProjectileCount = 2;
 
     auto result = BattleCastPlanner().commitSelectedCast(
@@ -865,7 +908,7 @@ TEST_CASE("BattleCastSystem_RangedSpeedShortensFlightWithoutExtendingTravel", "[
     CHECK(result.attackSpawnRequests.front().initial.additionalHitStrengthPcts == std::vector<int>{20, 20});
 }
 
-TEST_CASE("BattleCastSystem_TrackingUltimateUsesOneProjectileAndTwoHits", "[battle][cast]")
+TEST_CASE("Homing shots use the ranged ultimate contact hits", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -882,7 +925,7 @@ TEST_CASE("BattleCastSystem_TrackingUltimateUsesOneProjectileAndTwoHits", "[batt
     const auto& main = result.attackSpawnRequests.front();
     CHECK(main.provenance.mainProjectile);
     CHECK(main.initial.track);
-    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{100});
+    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
     CHECK(main.initial.totalFrame == TestTrackingProjectileTotalFrame);
 }
 
@@ -909,7 +952,7 @@ TEST_CASE("BattleCastSystem_TrackingUltimateDoesNotSplitTargets", "[battle][cast
     const auto& main = result.attackSpawnRequests.front();
     CHECK(main.provenance.mainProjectile);
     CHECK(main.initial.track);
-    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{100});
+    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
     CHECK(main.initial.totalFrame == TestTrackingProjectileTotalFrame);
 }
 

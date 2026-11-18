@@ -7,13 +7,99 @@
 #include <cassert>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 using KysChess::Battle::BattlePresentationColor;
+
+namespace
+{
+enum class Link { Jagged, Straight, Ripple, Fine, Star };
+
+struct SpriteShape
+{
+    float x, y, alpha;
+
+    BattleVfxSpriteAppearance appearance() const { return {{x, y}, alpha}; }
+};
+
+struct FamilyDefinition
+{
+    int firstEft;
+    int waveEft;
+    BattlePresentationColor light;
+    float size;
+    float bodyLength;
+    Link link;
+    bool slash;
+    SpriteShape flight, impact, cancel;
+};
+
+constexpr BattlePresentationColor lightColor(unsigned rgb)
+{
+    return {static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb), 255};
+}
+
+constexpr FamilyDefinition Families[] = {
+#define WUGONG_FAMILY(name, ...) {__VA_ARGS__},
+#include "BattleWugongFamilies.inc"
+#undef WUGONG_FAMILY
+};
+
+constexpr const FamilyDefinition& definition(BattleVfxFamily family)
+{
+    return Families[static_cast<size_t>(family)];
+}
+
+// 編譯時建立反查表。戰鬥中只需一次索引，也不依賴目錄的排列或 EFT 編號連續。
+constexpr auto FamilyByEft = [] {
+    constexpr int last = std::ranges::max(Families, {}, &FamilyDefinition::firstEft).firstEft + 3;
+    std::array<BattleVfxFamily, last + 1> result;
+    result.fill(BattleVfxFamily::Count);
+    for (size_t i = 0; i < std::size(Families); ++i)
+        for (int phase = 0; phase < 4; ++phase)
+            result[Families[i].firstEft + phase] = static_cast<BattleVfxFamily>(i);
+    return result;
+}();
+
+}
+
+int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
+{
+    const auto asset = phase == BattleVfxPhase::Strike ? BattleVfxPhase::Impact : phase;
+    return definition(family).firstEft + static_cast<int>(asset);
+}
+
+int battleWaveEftId(BattleVfxFamily family)
+{
+    const int wave = definition(family).waveEft;
+    assert(wave >= 0);
+    return wave;
+}
+
+std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId)
+{
+    if (effectId < 0 || static_cast<size_t>(effectId) >= FamilyByEft.size()) return std::nullopt;
+    const auto family = FamilyByEft[effectId];
+    if (family == BattleVfxFamily::Count) return std::nullopt;
+    return family;
+}
+
+bool battleWugongUsesSlash(BattleVfxFamily family)
+{
+    return definition(family).slash;
+}
 
 BattleVfxGeometry battleConductionGeometry(BattleVfxFamily family, Pointf from, Pointf to, int frame, int seed,
     BattlePresentationColor color, float alpha)
 {
     BattleVfxGeometry strokes;
+    const auto link = definition(family).link;
+    if (link == Link::Straight)
+    {
+        // 以一條棋路及落點棋子辨識傳導。
+        BattleVfxShapes::line(strokes, from, to, color, 1.15f, alpha * .58f);
+        return strokes;
+    }
     const auto direction = to - from;
     auto side = Pointf{-direction.y, direction.x};
     side.normXYTo(1);
@@ -26,9 +112,9 @@ BattleVfxGeometry battleConductionGeometry(BattleVfxFamily family, Pointf from, 
         const float jitter = (int((hash * 2654435761u) >> 26) - 32) / 32.0f;
         const float envelope = std::sin(t * std::numbers::pi_v<float>);
         const float bend = i == count ? 0
-            : family == BattleVfxFamily::JadeFluteChain ? envelope * std::sin(t * 8 + frame * .16f) * 7
-            : family == BattleVfxFamily::PhantomYinChain ? jitter * 1.5f
-            : family == BattleVfxFamily::SevenStarChain ? jitter * 3 : jitter * 6;
+            : link == Link::Ripple ? envelope * std::sin(t * 8 + frame * .16f) * 7
+            : link == Link::Fine ? jitter * 1.5f
+            : link == Link::Star ? jitter * 3 : jitter * 6;
         const auto next = from + direction * t + side * bend;
         BattleVfxShapes::line(strokes, previous, next, color, 3.5f, alpha * .14f);
         BattleVfxShapes::line(strokes, previous, next, color, 1.3f, alpha * .85f);
@@ -79,31 +165,15 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
     if (const auto resolved = battleVfxFamilyForEft(eftId))
     {
         const auto family = *resolved;
-        const int phase = eftId - battleWugongEftId(family, BattleVfxPhase::Cast);
-        // 命中短擊有獨立的完整輪廓，不套用飛行彈體的縮薄及低透明度。
-        if (phase == static_cast<int>(BattleVfxPhase::Impact))
-            return family == BattleVfxFamily::Blade ? BattleVfxSpriteAppearance{{.60f, .60f}, 1}
-                : family == BattleVfxFamily::SevenStar ? BattleVfxSpriteAppearance{{.70f, .70f}, .92f}
-                : BattleVfxSpriteAppearance{{.74f, .74f}, 1};
-        if (phase == static_cast<int>(BattleVfxPhase::Cast)) return {{.62f, .62f}, .90f};
-        if (family == BattleVfxFamily::SevenStar)
-            return phase == static_cast<int>(BattleVfxPhase::Flight)
-                ? BattleVfxSpriteAppearance{{.82f, .70f}, .92f}
-                : BattleVfxSpriteAppearance{{.75f, .75f}, .90f};
-        if (family == BattleVfxFamily::Blade) return {{.70f, .82f}, .82f};
-        if (family == BattleVfxFamily::BloodBlade) return {{.64f, .78f}, .88f};
-        if (family == BattleVfxFamily::DuguNineSwords) return {{.56f, .78f}, .94f};
-        // 劍弧保留曲線輪廓，避免沿用細長彈體的橫截面壓縮。
-        if (battleWugongUsesSlash(family)) return {{.54f, .74f}, .86f};
-        if (phase == static_cast<int>(BattleVfxPhase::Flight))
+        const auto& style = definition(family);
+        switch (static_cast<BattleVfxPhase>(eftId - style.firstEft))
         {
-            const float thickness = family == BattleVfxFamily::Finger ? .30f
-                : family == BattleVfxFamily::Palm ? .46f
-                : family == BattleVfxFamily::Protection ? .34f
-                : family == BattleVfxFamily::Sword || family == BattleVfxFamily::Whip ? .38f : .46f;
-            return {{.54f, thickness}, .90f};
+        case BattleVfxPhase::Cast: return {{.62f, .62f}, .90f};
+        case BattleVfxPhase::Flight: return style.flight.appearance();
+        case BattleVfxPhase::Impact: return style.impact.appearance();
+        case BattleVfxPhase::Cancel: return style.cancel.appearance();
+        default: std::unreachable();
         }
-        return {{.78f, .78f}, 1};
     }
     return {};
 }
@@ -123,7 +193,8 @@ std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
     const auto resolved = battleVfxFamilyForEft(effectId);
     if (!resolved) return std::nullopt;
     const auto family = *resolved;
-    return BattleVfxProfile{family, battleWugongLightColor(family), 1,
+    const auto& spec = definition(family);
+    return BattleVfxProfile{family, spec.light, spec.size,
         battleWugongEftId(family, BattleVfxPhase::Flight)};
 }
 
@@ -150,7 +221,7 @@ float battleWugongBodyLength(const BattleVfxProfile& profile)
 {
     const float length = profile.flightEftId == KysChess::EFT_QI_PROJECTILE ? 150
         : profile.flightEftId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180
-        : battleWugongBodyLength(profile.family) * profile.size;
+        : definition(profile.family).bodyLength * profile.size;
     return length * battleVfxSpriteAppearance(profile.flightEftId).scale.x;
 }
 
@@ -194,21 +265,15 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
             log.visualEffectId = magicFor(log.skillId).BattleVisualEffectID;
 }
 
-KysChess::Battle::BattlePresentationColor battleWugongLightColor(BattleVfxFamily family)
+void collectBattleVfxAssets(std::set<int>& assets, int effectId)
 {
-    // 光照使用彩色邊緣，白色亮芯仍保留在原創貼圖，避免多色全部洗成白光。
-    constexpr std::array<BattlePresentationColor, static_cast<size_t>(BattleVfxFamily::Count)> colors{{
-        {255, 162, 72, 255}, {255, 196, 74, 255}, {82, 154, 255, 255},
-        {255, 92, 70, 255}, {166, 112, 255, 255}, {54, 198, 203, 255},
-        {219, 88, 255, 255}, {255, 201, 100, 255}, {255, 105, 37, 255},
-        {79, 194, 255, 255}, {100, 225, 96, 255}, {95, 181, 255, 255},
-        {255, 171, 54, 255}, {69, 222, 151, 255}, {100, 165, 255, 255},
-        {134, 183, 228, 255}, {160, 193, 230, 255},
-        {235, 52, 77, 255}, {255, 222, 161, 255}, {160, 218, 235, 255},
-        {172, 220, 233, 255}, {183, 202, 250, 255}, {209, 230, 193, 255},
-        {245, 205, 125, 255}, {202, 221, 231, 255}, {215, 181, 233, 255},
-        {150, 195, 235, 255}, {185, 213, 238, 255}, {244, 218, 158, 255},
-        {246, 215, 142, 255}, {182, 145, 235, 255}, {139, 221, 193, 255}
-    }};
-    return colors[static_cast<size_t>(family)];
+    if (effectId < 0) return;
+    assets.insert(effectId);
+    const auto profile = battleWugongVfxProfile(effectId);
+    if (!profile) return;
+    for (auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact,
+        BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
+        assets.insert(battleWugongEftId(*profile, phase));
+    const int wave = definition(profile->family).waveEft;
+    if (wave >= 0) assets.insert(wave);
 }

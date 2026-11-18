@@ -1,0 +1,53 @@
+# 畫面比例依序為橫向、縱向、透明度。未指定的命中使用共用比例。
+# slash 讓飛行中的刀劍弧從出手就完整顯形，在成形的幀之間擺動。
+# cancel 設定消散分鏡的外觀。劍弧預設沿用飛行比例與透明度，其他外觀可填 flight 套用同一規則。
+appearances:
+  Standard:  {flight: [0.54, 0.46, 0.90]}
+  Finger:    {flight: [0.54, 0.30, 0.90]}
+  Slim:      {flight: [0.54, 0.38, 0.90]}
+  Guard:     {flight: [0.54, 0.34, 0.90]}
+  Blade:     {flight: [0.70, 0.82, 0.82], impact: [0.60, 0.60, 1], cancel: flight}
+  Slash:     {flight: [0.54, 0.74, 0.86], slash: true}
+  BloodSlash: {flight: [0.64, 0.78, 0.88], slash: true}
+  DuguSlash: {flight: [0.56, 0.78, 0.94], slash: true}
+  Star:      {flight: [0.82, 0.70, 0.92], impact: [0.70, 0.70, 0.92], cancel: [0.75, 0.75, 0.90]}
+
+# 每組由 first 起連用四個 EFT（起手、飛行、命中、消散）。wave 另列實際存在的波前 EFT。
+# layout 控制打包尺寸與錨點，appearance 控制戰場上的比例與劍弧播放方式。
+families:
+  palm: {first: 240, light: "ffa248", layout: broad, wave: [400, fan], length: 148}
+  finger: {first: 244, light: "ffc44a", appearance: Finger}
+  sword: {first: 248, light: "529aff", appearance: Slim}
+  blade: {first: 252, light: "ff5c46", appearance: Blade}
+  staff: {first: 256, light: "a670ff"}
+  whip: {first: 260, light: "36c6cb", appearance: Slim}
+  claw: {first: 264, light: "db58ff"}
+  sound: {first: 268, light: "ffc964", layout: broad, wave: [407, ring], length: 148}
+  fire: {first: 272, light: "ff6925"}
+  frost: {first: 276, light: "4fc2ff", wave: [409, fan]}
+  poison: {first: 280, light: "64e160"}
+  taiji: {first: 284, light: "5fb5ff", layout: broad, length: 148}
+  dragon: {first: 288, light: "ffab36", layout: dragon, wave: [412, fan], length: 211}
+  healing: {first: 292, light: "45de97"}
+  protection: {first: 296, light: "64a5ff", layout: broad, appearance: Guard, length: 148}
+  sword-slash: {first: 300, light: "86b7e4", layout: slash, appearance: Slash, length: 138}
+  sword-arc: {first: 304, light: "a0c1e6", layout: slash, appearance: Slash, length: 138}
+  blood-blade: {first: 308, light: "eb344d", layout: long-slash, appearance: BloodSlash, length: 170}
+  dugu-nine-swords: {first: 312, light: "ffdea1", layout: long-slash, appearance: DuguSlash}
+  seven-star: {first: 316, light: "a0daeb", layout: star, appearance: Star, length: 137}
+  cold-palm-wave: {first: 333, light: "acdce9", wave: [420, fan]}
+  thunder-sword-chain: {first: 337, light: "b7cafa", layout: slash, appearance: Slash}
+  qin-sound-ring: {first: 341, light: "d1e6c1", wave: [422, ring]}
+  six-yang-wave: {first: 345, light: "f5cd7d", wave: [423, fan]}
+  empty-fist-ring: {first: 349, light: "cadde7", wave: [424, ring]}
+  fallen-petal-wave: {first: 353, light: "d7b5e9", wave: [425, fan]}
+  void-blade-wave: {first: 357, light: "96c3eb", layout: slash, appearance: Slash, wave: [426, fan]}
+  taiji-ring: {first: 361, light: "b9d5ee", wave: [427, ring]}
+  vajra-ring: {first: 365, light: "f4da9e", wave: [428, ring]}
+  seven-star-chain: {first: 369, light: "f6d78e", layout: chain, appearance: Slash, link: Star}
+  phantom-yin-chain: {first: 373, light: "b691eb", layout: chain, link: Fine}
+  jade-flute-chain: {first: 377, light: "8bddc1", layout: chain, appearance: Slash, link: Ripple}
+  bamboo-staff-fan: {first: 381, light: "82b17d", wave: [432, fan], size: 0.72, opacity: [0.8, 0.74, 0.64, 0.58]}
+  snow-fox-blade: {first: 385, light: "94afc4", layout: slash, appearance: Slash, wave: [433, fan], size: 0.72, opacity: [0.86, 0.82, 0.72, 0.64]}
+  nine-yang-sun: {first: 389, light: "ca9452", wave: [434, ring], size: 0.62, opacity: [0.75, 0.67, 0.5, 0.5]}
+  go-stone-chain: {first: 393, light: "a79777", layout: chain, size: 0.8, opacity: [0.85, 0.91, 0.65, 0.58], link: Straight}

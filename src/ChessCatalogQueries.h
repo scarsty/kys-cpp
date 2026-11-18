@@ -3,6 +3,7 @@
 #include "ChessEffectDescription.h"
 #include "ChessGameContent.h"
 #include "ChessSessionTypes.h"
+#include "battle/BattleAttackForm.h"
 
 #include <cstddef>
 #include <optional>
@@ -64,10 +65,11 @@ struct ChessAbilityMetadata
     int mpCost{};
     std::string shape;
     int selectDistance{};
-    int areaDistance{};
     std::string geometry;
     RenderedEffectDescription effects;
     std::string effectNote;
+    Battle::BattleOperationType baseOperation{};
+    Battle::BattleAttackForm form{};
 };
 
 struct ChessRoleMetadata
@@ -210,11 +212,13 @@ ChessCalculatedStats chessStatDelta(
     const ChessCalculatedStats& initialized,
     const ChessCalculatedStats& baseline);
 
+const char* chessAttackFormLabel(Battle::BattleAttackForm form);
 ChessAbilityMetadata chessAbilityMetadata(
     const ChessGameContent& content,
     const ChessMagicDefinition& magic,
     std::vector<ChessAbilityStarPower> powerByStar,
-    EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full);
+    EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full,
+    bool ultimate = false);
 std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
     const ChessGameContent& content,
     const ChessRoleDefinition& role,

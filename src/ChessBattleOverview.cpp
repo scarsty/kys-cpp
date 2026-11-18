@@ -272,21 +272,12 @@ private:
                 portraits.emplace("chess-synergies", definition->iconId);
             }
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
-        const auto addEffect = [&](int effect) {
-            if (const auto profile = battleWugongVfxProfile(effect))
-                for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight,
-                    BattleVfxPhase::Impact, BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
-                    groups.insert(std::format("eft/eft{:03}", battleWugongEftId(*profile, phase)));
-            else if (effect >= 0) groups.insert(std::format("eft/eft{:03}", effect));
-        };
-        for (const int effect : analysis_.presentationAssets.visualEffectIds) addEffect(effect);
-        for (const auto& [id, magic] : session_.content().magics())
-            if (Battle::isBattleWave(magic.BattleTravelStyle))
-                groups.insert(std::format("eft/eft{:03}", battleWaveEftId(battleWugongVfxProfile(magic.BattleVisualEffectID)->family)));
-        addEffect(battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight));
-        for (const auto effect : EFT_ALL) groups.insert(std::format("eft/eft{:03}", std::to_underlying(effect)));
-        for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id)
-            groups.insert(std::format("eft/eft{:03}", id));
+        std::set<int> effects;
+        for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxAssets(effects, id);
+        collectBattleVfxAssets(effects, battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight));
+        for (const auto id : EFT_ALL) collectBattleVfxAssets(effects, id);
+        for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id) effects.insert(id);
+        for (int id : effects) groups.insert(std::format("eft/eft{:03}", id));
         for (const auto& path : groups) textureGroupLoad(path.starts_with("fight/") ? "棋子動作" : "武學特效", path);
         const auto map = session_.content().battleMaps().find(analysis_.identity.chosenMapId);
         assert(map != session_.content().battleMaps().end());
@@ -442,12 +433,9 @@ private:
                 for (std::size_t i = 0; i < unit.abilities.size(); ++i)
                 {
                     const auto& ability = unit.abilities[i];
-                    const auto* magic = session_.content().magic(ability.magicId);
-                    const auto operation = Battle::BattleCombatIntentPlanner().operationTypeForAttackArea(magic->AttackAreaType);
-                    const char* style = operation == Battle::BattleOperationType::Melee ? "輕擊" :
-                        operation == Battle::BattleOperationType::TrackingProjectile ? "重擊" : "遠程";
                     const bool ultimate = i + 1 == unit.abilities.size();
-                    description += std::format("{} · {} · {} · 威力 {}\n", ultimate ? "絕招" : "普攻", ability.name, style, ability.powerByStar.front().power);
+                    description += std::format("{} · {} · 威力 {}\n基礎招式：{}\n", ultimate ? "絕招" : "普攻",
+                        ability.name, ability.powerByStar.front().power, ability.geometry);
                     if (ultimate) description += joinEffectDescriptionRows(ability.effects) + '\n';
                 }
                 description += std::format("武器：{}　防具：{}\n{}", unit.weaponName.empty() ? "無" : unit.weaponName,

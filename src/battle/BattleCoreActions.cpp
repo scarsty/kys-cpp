@@ -2,6 +2,7 @@
 #include "../ChessEftIds.h"
 #include "BattleCoreEffects.h"
 #include "BattleAreaEffectSystem.h"
+#include "BattleAttackForm.h"
 #include "BattleCombatIntent.h"
 #include "BattleEffectAttackCastSystem.h"
 #include "BattleEffectEventBridge.h"
@@ -416,7 +417,8 @@ double runtimeEffectiveBattleReach(
     const auto operation = runtimeProjectileStyleMagic(skill, forceRanged)
         ? BattleOperationType::RangedProjectile
         : skill.attackAreaType == 3 ? BattleOperationType::TrackingProjectile : BattleOperationType::Melee;
-    return battleAttackReach(operation, skill.selectDistance, movementConfig, geometry,
+    return battleAttackReach(operation, battleAttackForm(operation, skill.travelStyle),
+        skill.selectDistance, movementConfig, geometry,
         meleeAttackHitRadius, actionRules.heavyAttackReach);
 }
 
@@ -433,7 +435,6 @@ RuntimeCastSkillProfile makeRuntimeCastSkillProfile(
         return profile;
     }
 
-    constexpr int DefaultForcedRangedSelectDistance = 6;
     const auto queriedPolicies = precomputedPolicies
         ? RuntimeCastPolicies{}
         : runtimeCastPoliciesForSkill(state, unit, seed.id, ultimate);
@@ -475,7 +476,8 @@ RuntimeCastSkillProfile makeRuntimeCastSkillProfile(
         state.action.actionRules,
         state.action.castGeometry);
     profile.rangedStyle = runtimeBattleRangedStyle(effectiveSeed, profile.forceRanged);
-    profile.blinkReach = runtimeBattleBlinkReach(
+    profile.blinkReach = profile.rangedStyle && effectiveSeed.travelStyle == BattleAttackTravelStyle::QiBurst
+        ? profile.reach : runtimeBattleBlinkReach(
         effectiveSeed,
         profile.forceRanged,
         state.movement.config,
@@ -516,7 +518,6 @@ BattleCastSkillState makeRuntimeCastSkillState(
     skill.projectileSpeedMultiplierPct = profile.projectileSpeedMultiplierPct;
     skill.actProperty = seed.actProperty;
     skill.magicPower = seed.magicPower;
-    skill.meleeSplashCount = ultimate && seed.attackAreaType == 0 ? 1 : 0;
     skill.extraProjectileCount = 0;
     skill.reach = profile.reach;
     skill.forceRanged = profile.forceRanged;

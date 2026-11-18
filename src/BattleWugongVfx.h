@@ -3,7 +3,7 @@
 #include "Point.h"
 #include "battle/BattlePresentation.h"
 
-#include <span>
+#include <set>
 #include <optional>
 #include <vector>
 
@@ -11,62 +11,23 @@ namespace KysChess { class ChessGameContent; }
 
 enum class BattleVfxFamily
 {
-    Palm, Finger, Sword, Blade, Staff, Whip, Claw, Sound, Fire, Frost, Poison, Taiji, Dragon, Healing, Protection,
-    SwordSlash, SwordArc, BloodBlade, DuguNineSwords, SevenStar,
-    ColdPalmWave, ThunderSwordChain, QinSoundRing, SixYangWave, EmptyFistRing,
-    FallenPetalWave, VoidBladeWave, TaijiRing, VajraRing,
-    SevenStarChain, PhantomYinChain, JadeFluteChain, Count
+#define WUGONG_FAMILY(name, ...) name,
+#include "BattleWugongFamilies.inc"
+#undef WUGONG_FAMILY
+    Count
 };
 
 enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
 
-inline constexpr int BattleWugongFirstEft = 240;
-inline constexpr int BattleWugongLastEft = 319;
-inline constexpr int BattleWugongExtendedFirstEft = 333;
-inline constexpr int BattleWugongExtendedLastEft = 380;
-inline constexpr int BattleWaveFirstEft = 400;
 inline constexpr int BattleStatusFirstEft = 321;
 inline constexpr int BattleStatusLastEft = 328;
 
-constexpr int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
-{
-    const int index = static_cast<int>(family);
-    return (index < 20 ? BattleWugongFirstEft + index * 4 : BattleWugongExtendedFirstEft + (index - 20) * 4)
-        + static_cast<int>(phase == BattleVfxPhase::Strike ? BattleVfxPhase::Impact : phase);
-}
-
-constexpr int battleWaveEftId(BattleVfxFamily family)
-{
-    return BattleWaveFirstEft + static_cast<int>(family);
-}
-
-constexpr std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId)
-{
-    if (effectId >= BattleWugongFirstEft && effectId <= BattleWugongLastEft)
-        return static_cast<BattleVfxFamily>((effectId - BattleWugongFirstEft) / 4);
-    if (effectId >= BattleWugongExtendedFirstEft && effectId <= BattleWugongExtendedLastEft)
-        return static_cast<BattleVfxFamily>(20 + (effectId - BattleWugongExtendedFirstEft) / 4);
-    return std::nullopt;
-}
-
-constexpr float battleWugongBodyLength(BattleVfxFamily family)
-{
-    if (family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordArc) return 138.0f;
-    if (family == BattleVfxFamily::BloodBlade) return 170.0f;
-    if (family == BattleVfxFamily::DuguNineSwords) return 184.0f;
-    if (family == BattleVfxFamily::SevenStar) return 137.0f;
-    return family == BattleVfxFamily::Dragon ? 211.0f
-        : family == BattleVfxFamily::Palm || family == BattleVfxFamily::Sound
-        || family == BattleVfxFamily::Taiji || family == BattleVfxFamily::Protection ? 148.0f : 184.0f;
-}
-
-constexpr bool battleWugongUsesSlash(BattleVfxFamily family)
-{
-    return family == BattleVfxFamily::SwordSlash || family == BattleVfxFamily::SwordArc
-        || family == BattleVfxFamily::BloodBlade || family == BattleVfxFamily::DuguNineSwords
-        || family == BattleVfxFamily::ThunderSwordChain || family == BattleVfxFamily::VoidBladeWave
-        || family == BattleVfxFamily::SevenStarChain || family == BattleVfxFamily::JadeFluteChain;
-}
+int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase);
+int battleWaveEftId(BattleVfxFamily family);
+std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId);
+bool battleWugongUsesSlash(BattleVfxFamily family);
+// 收集執行時可繪製的分鏡、近戰短擊與波前，也支援獨立單組 EFT。
+void collectBattleVfxAssets(std::set<int>& assets, int effectId);
 
 struct BattleVfxProfile
 {
@@ -121,7 +82,6 @@ float battleWugongBodyLength(const BattleVfxProfile& profile);
 // 僅在 GUI 邊界解析武功配置；模擬使用的命中音效與結算資料不變。
 void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
     const KysChess::ChessGameContent& content);
-KysChess::Battle::BattlePresentationColor battleWugongLightColor(BattleVfxFamily family);
 
 namespace BattleVfxShapes
 {

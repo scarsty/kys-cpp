@@ -59,6 +59,10 @@ if (-not $msbuildPath) {
 }
 
 $exitCode = 0
+if ($Target -contains 'kys_tests') {
+    & python (Join-Path $PSScriptRoot '../tools/pack_battle_vfx.py') --check-catalog
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 foreach ($targetName in $Target) {
     $msbuildArgs = @(
         "$Solution",

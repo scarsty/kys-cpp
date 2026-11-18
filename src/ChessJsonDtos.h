@@ -319,7 +319,6 @@ struct AbilityDto
     int mp_cost{ };
     std::string shape;
     int select_distance{ };
-    std::optional<int> area_radius;
     std::optional<std::string> geometry;
     std::optional<EffectDescriptionDto> effects;
     std::optional<std::string> effect_note;

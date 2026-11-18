@@ -1,6 +1,7 @@
 #include "ChessGameplayEffectsAttack.h"
 
 #include "ChessGameplayEffectInternal.h"
+#include "battle/BattleAttackDelivery.h"
 
 namespace KysChess::GameplayEffects
 {
@@ -73,12 +74,12 @@ struct PiercingFan final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "改為單道貫穿攻擊，接觸時結算{}次命中，每次{}%傷害；近戰追加部分改為半徑200的分攤濺射；可觸發此來源的命中效果",
+                "改為單道貫穿攻擊，接觸時結算{}次命中，每次{}%傷害；近戰追加部分由命中點半徑{}像素內的敵人分攤；可觸發此來源的命中效果",
                 彈道數,
-                傷害百分比);
+                傷害百分比, Battle::BattleMeleeSplashRadius);
         }
         return std::format(
-            "單道貫穿，接觸{}次，各{}%傷害；近戰追加改為200範圍分攤", 彈道數, 傷害百分比);
+            "單道貫穿，接觸{}次，各{}%傷害；近戰追加由命中點{}像素內敵人分攤", 彈道數, 傷害百分比, Battle::BattleMeleeSplashRadius);
     }
 };
 
@@ -125,7 +126,9 @@ struct RangedAttack final : GameplayEffectDefinition
         return {EffectRule{.event = EffectEvent::CastPlanned,
                            .actions = {EffectAction{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override { return "武功改為遠程攻擊";
+    std::string describe(EffectDescriptionStyle) const override
+    {
+        return "改用遠距出招，依武功施放直線彈、扇形、環形或連鎖";
     }
 };
 
@@ -1021,9 +1024,9 @@ struct ChanceHitTrackingAttack final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中時有{}%機率對附近敵人追加追蹤攻擊，造成{}%傷害", 機率百分比, 傷害百分比);
+            return std::format("命中時有{}%機率對命中點{}像素內的敵人追加追蹤攻擊，造成{}%傷害", 機率百分比, 範圍像素, 傷害百分比);
         }
-        return std::format("命中：{}%機率追擊附近敵人，{}%傷害", 機率百分比, 傷害百分比);
+        return std::format("命中：{}%機率追擊命中點{}像素內的敵人，{}%傷害", 機率百分比, 範圍像素, 傷害百分比);
     }
 };
 
@@ -1115,8 +1118,8 @@ struct BouncingAttacks final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：{}%機率彈射至附近另一名敵人，追加至多{}次", 機率百分比, 追加命中次數);
-        return std::format("攻擊命中時有{}%機率彈射至附近另一名敵人，最多追加命中{}次", 機率百分比, 追加命中次數);
+            return std::format("命中：{}%機率傳導至{}像素內最近的未命中敵人，至多追加{}跳", 機率百分比, 範圍像素, 追加命中次數);
+        return std::format("命中時有{}%機率從命中點向{}像素內最近的未命中敵人傳導，最多追加{}跳", 機率百分比, 範圍像素, 追加命中次數);
     }
 };
 
@@ -1136,8 +1139,8 @@ struct AdditionalUltimateProjectiles final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("絕招：遠程接觸追加{}擊；近戰追加{}份分攤濺射", 彈道數, 彈道數);
-        return std::format("遠程絕招共用單一彈體，接觸追加{}次命中；近戰絕招追加{}份單體傷害，於半徑200內分攤", 彈道數, 彈道數);
+            return std::format("絕招：遠程接觸追加{}擊；近戰追加{}份傷害，由命中點{}像素內敵人分攤", 彈道數, 彈道數, Battle::BattleMeleeSplashRadius);
+        return std::format("遠程絕招接觸時追加{}次命中；近戰絕招追加{}份單體傷害，由命中點半徑{}像素內的敵人分攤", 彈道數, 彈道數, Battle::BattleMeleeSplashRadius);
     }
 };
 

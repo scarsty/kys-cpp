@@ -56,7 +56,6 @@ struct BattleCastSkillState
     int projectileSpeedMultiplierPct = 100;
     int actProperty = 0;
     int magicPower = 0;
-    int meleeSplashCount = 0;
     int extraProjectileCount = 0;
     bool strengthenedMelee = false;
     double reach{ };
@@ -85,6 +84,7 @@ struct BattleCastGeometry
 };
 
 double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance);
+int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed, int travelPct = 100);
 
 struct BattleCastConfig
 {

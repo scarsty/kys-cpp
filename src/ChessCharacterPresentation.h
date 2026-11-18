@@ -32,7 +32,7 @@ struct ChessCharacterEntry
     int imageId = -1;
     bool ultimate{ };
     bool active{ };
-    std::optional<Battle::BattleOperationType> combatOperation;
+    std::optional<Battle::BattleAttackForm> attackForm;
     std::optional<double> attackReachPixels;
     std::string tooltip;
     std::vector<PanelTextSourceRow> details;
@@ -139,38 +139,19 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
     for (const auto& ability : abilities)
     {
         ChessCharacterEntry entry{ .id = ability.magicId, .title = ability.name, .value = std::to_string(ability.powerByStar.front().power), .ultimate = &ability == &abilities.back() };
-        const auto* magic = content.magic(ability.magicId);
-        assert(magic);
-        const auto operation = Battle::BattleCombatIntentPlanner().operationTypeForAttackArea(magic->AttackAreaType);
-        entry.combatOperation = operation;
-        std::string_view attackType{ };
-        std::string_view attackDescription{ };
-        switch (operation)
-        {
-        case Battle::BattleOperationType::Melee:
-            attackType = "輕擊";
-            attackDescription = entry.ultimate ? "強化攻擊，追加近身濺射" : "每第三下近戰強化追擊";
-            break;
-        case Battle::BattleOperationType::TrackingProjectile:
-            attackType = "重擊";
-            attackDescription = entry.ultimate ? "發射兩枚追蹤彈" : "發射一枚追蹤彈";
-            break;
-        case Battle::BattleOperationType::RangedProjectile:
-            attackType = "遠程";
-            attackDescription = entry.ultimate ? "穿透，附三枚35%側彈" : "穿透，附兩枚20%側彈";
-            break;
-        default: assert(false); break;
-        }
-        const double reach = Battle::battleAttackReach(operation, magic->SelectDistance,
+        const auto operation = ability.baseOperation;
+        entry.attackForm = ability.form;
+        const auto& attackDescription = ability.geometry;
+        const double reach = Battle::battleAttackReach(operation, ability.form, ability.selectDistance,
             rules.movementConfig, rules.castGeometry, rules.meleeAttackHitRadius, rules.action.heavyAttackReach);
         entry.attackReachPixels = reach;
-        entry.tooltip = std::format("{} · 射程{:.0f}像素，{}", attackType, reach, attackDescription);
+        entry.tooltip = std::format("基礎出招距離{:.0f}像素 · {}", reach, attackDescription);
         if (entry.ultimate)
         {
             const auto effects = panelTextRowsForEffectDescription(ability.effects);
             entry.details.insert(entry.details.end(), effects.begin(), effects.end());
         }
-        entry.details.push_back({ .text = std::format("{} · {}", attackType, attackDescription),
+        entry.details.push_back({ .text = attackDescription,
             .spacingBefore = entry.details.empty() ? 0 : 12 });
         result.abilities.push_back(std::move(entry));
     }
