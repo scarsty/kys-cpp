@@ -61,8 +61,9 @@ struct BattleCastSkillState
     double reach{ };
     double blinkReach = 0.0;
     bool forceRanged = false;
-    bool rangedStyle = false;
-    BattleAttackTravelStyle travelStyle{};
+    BattleAttackForm rangedForm = BattleAttackForm::Ranged;
+    BattleOperationType operation() const { return battleSkillOperation(attackAreaType, forceRanged); }
+    BattleAttackForm form() const { return resolveBattleAttackForm(operation(), rangedForm); }
     BattleConductionConfig conduction;
 };
 

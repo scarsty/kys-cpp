@@ -1010,7 +1010,7 @@ inline BattleCastInput frameCastInput(int sourceUnitId, int targetUnitId)
     input.ultimateSkill.magicType = 1;
     input.ultimateSkill.visualEffectId = 88;
     input.ultimateSkill.reach = 400.0;
-    input.ultimateSkill.rangedStyle = true;
+
     return input;
 }
 
@@ -1024,7 +1024,7 @@ inline BattleActionSkillSeed actionSkillSeedFromCastSkill(const BattleCastSkillS
     seed.attackAreaType = skill.attackAreaType;
     seed.magicType = skill.magicType;
     seed.visualEffectId = skill.visualEffectId;
-    seed.travelStyle = skill.travelStyle;
+    seed.attackForm = skill.rangedForm;
     seed.selectDistance = skill.selectDistance;
     seed.actProperty = skill.actProperty;
     seed.magicPower = skill.magicPower;

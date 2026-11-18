@@ -12,11 +12,11 @@ BattleSkillState skill(int attackAreaType, double reach = 400.0, bool forceRange
     BattleSkillState state;
     state.id = 1;
     state.name = "test";
-    state.attackAreaType = attackAreaType;
+    state.operation = battleSkillOperation(attackAreaType, forceRanged);
     state.magicType = 1;
     state.reach = reach;
-    state.forceRanged = forceRanged;
-    state.rangedStyle = forceRanged || attackAreaType == 1 || attackAreaType == 2 || attackAreaType == 3;
+    state.form = resolveBattleAttackForm(state.operation, BattleAttackForm::Ranged);
+
     return state;
 }
 
@@ -24,12 +24,11 @@ BattleSkillState skill(int attackAreaType, double reach = 400.0, bool forceRange
 
 TEST_CASE("BattleCombatIntent_OperationTypeMapping_MatchesSceneAnimationTypes", "[battle][intent]")
 {
-    BattleCombatIntentPlanner planner;
-    CHECK(planner.operationTypeForAttackArea(0) == BattleOperationType::Melee);
-    CHECK(planner.operationTypeForAttackArea(1) == BattleOperationType::RangedProjectile);
-    CHECK(planner.operationTypeForAttackArea(2) == BattleOperationType::RangedProjectile);
-    CHECK(planner.operationTypeForAttackArea(3) == BattleOperationType::TrackingProjectile);
-    CHECK(planner.operationTypeForAttackArea(99) == BattleOperationType::None);
+    CHECK(battleSkillOperation(0) == BattleOperationType::Melee);
+    CHECK(battleSkillOperation(1) == BattleOperationType::RangedProjectile);
+    CHECK(battleSkillOperation(2) == BattleOperationType::RangedProjectile);
+    CHECK(battleSkillOperation(3) == BattleOperationType::TrackingProjectile);
+    CHECK(battleSkillOperation(99) == BattleOperationType::None);
 }
 
 TEST_CASE("BattleCombatIntent_UltimateEquipsOnlyWhenReadyInputIsSet", "[battle][intent]")

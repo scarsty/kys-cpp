@@ -59,8 +59,8 @@ if (-not $msbuildPath) {
 }
 
 $exitCode = 0
-if ($Target -contains 'kys_tests') {
-    & python (Join-Path $PSScriptRoot '../tools/pack_battle_vfx.py') --check-catalog
+if ($Target -contains 'kys_tests' -and (Test-Path (Join-Path $PSScriptRoot '../work/game-dev/resource/eft'))) {
+    & python (Join-Path $PSScriptRoot '../tools/pack_battle_vfx.py') --check-index
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 foreach ($targetName in $Target) {

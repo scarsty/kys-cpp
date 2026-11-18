@@ -252,11 +252,10 @@ struct BattleVisualEvent
     int skillMagicType = -1;
     bool projectileDestroyed{};
     bool otherProjectileDestroyed{};
-    bool meleeContact{};
     bool ultimateCast{};
     bool fixedWorldPosition{};
     float meleeSplashRadius{};
-    BattleAttackTravelStyle travelStyle{};
+    BattleAttackForm attackForm{};
     Pointf travelOrigin;
     Pointf travelTarget;
 };

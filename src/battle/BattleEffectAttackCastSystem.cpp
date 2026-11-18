@@ -930,7 +930,6 @@ BattleEffectCastPreparation BattleEffectAttackCastSystem::prepareCast(
     {
         auto& skill = selectedSkill(input, ultimate);
         skill.forceRanged = true;
-        skill.rangedStyle = true;
     }
     else if (result.rangeMode == CastRangeMode::Melee)
     {
@@ -938,7 +937,6 @@ BattleEffectCastPreparation BattleEffectAttackCastSystem::prepareCast(
         skill.attackAreaType = 0;
         skill.selectDistance = 1;
         skill.forceRanged = false;
-        skill.rangedStyle = false;
         skill.reach = input.unit.meleeAttackReach;
     }
     return result;

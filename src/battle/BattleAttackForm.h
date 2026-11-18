@@ -1,24 +1,47 @@
 #pragma once
 
-#include "BattleAttackDelivery.h"
+#include "BattleOperation.h"
+
+#include <compare>
 
 namespace KysChess::Battle
 {
-enum class BattleAttackForm { Melee, Ranged, Fan, Ring, Chain };
+// 前四個數值對應武功資料的棋戰投遞欄；實際近戰出手使用 Melee。
+enum class BattleAttackForm { Ranged = 0, Fan = 1, Chain = 2, Ring = 3, Melee = 4 };
 
-inline constexpr BattleAttackForm battleAttackForm(BattleOperationType operation, BattleAttackTravelStyle style)
+inline constexpr BattleOperationType battleSkillOperation(int area, bool forceRanged = false)
 {
-    if (operation == BattleOperationType::Melee) return BattleAttackForm::Melee;
-    assert(operation == BattleOperationType::TrackingProjectile || operation == BattleOperationType::RangedProjectile);
-    switch (style)
+    switch (area)
     {
-    case BattleAttackTravelStyle::QiWave: return BattleAttackForm::Fan;
-    case BattleAttackTravelStyle::QiBurst: return BattleAttackForm::Ring;
-    case BattleAttackTravelStyle::Conduction: return BattleAttackForm::Chain;
-    case BattleAttackTravelStyle::Projectile: return BattleAttackForm::Ranged;
+    case 0: return forceRanged ? BattleOperationType::RangedProjectile : BattleOperationType::Melee;
+    case 1:
+    case 2: return BattleOperationType::RangedProjectile;
+    case 3: return forceRanged ? BattleOperationType::RangedProjectile : BattleOperationType::TrackingProjectile;
+    default: return BattleOperationType::None;
     }
-    assert(false);
-    return {};
+}
+
+inline constexpr BattleAttackForm resolveBattleAttackForm(BattleOperationType operation, BattleAttackForm rangedForm)
+{
+    if (operation == BattleOperationType::Melee || operation == BattleOperationType::Dash) return BattleAttackForm::Melee;
+    assert(operation == BattleOperationType::TrackingProjectile || operation == BattleOperationType::RangedProjectile);
+    return rangedForm;
+}
+
+inline constexpr int BattleMeleeSplashRadius = 200;
+
+struct BattleConductionConfig
+{
+    int bounceCount = 2;
+    int bounceRange = 220;
+    int damageReductionPerBouncePct = 25;
+
+    auto operator<=>(const BattleConductionConfig&) const = default;
+};
+
+inline constexpr bool isBattleWave(BattleAttackForm style)
+{
+    return style == BattleAttackForm::Fan || style == BattleAttackForm::Ring;
 }
 
 inline constexpr int battleFanTravelPct(bool ultimate) { return ultimate ? 150 : 100; }

@@ -881,7 +881,7 @@ void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>
 {
     for (const auto& effect : attack_effects_)
     {
-        if (!KysChess::Battle::isBattleWave(effect.TravelStyle) || effect.WugongPhase != BattleVfxPhase::Flight
+        if (!KysChess::Battle::isBattleWave(effect.AttackForm) || effect.WugongPhase != BattleVfxPhase::Flight
             || !effectVisibleInFog(effect, effect.Pos)) continue;
         drawBattleWave(effect, project);
     }
@@ -906,7 +906,7 @@ void BattleSceneHades::drawWugongEffects(
     for (const auto& effect : attack_effects_)
     {
         if (!battleAttackUsesDirectionalSprite(effect)) continue;
-        if (KysChess::Battle::isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight) continue;
+        if (KysChess::Battle::isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight) continue;
         Pointf position = effect.Pos;
         if (effect.FollowUnitId >= 0)
             position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;

@@ -101,11 +101,10 @@ BattleSkillState toCombatSkill(const BattleCastSkillState& skill)
 {
     BattleSkillState combatSkill;
     combatSkill.id = skill.id;
-    combatSkill.attackAreaType = skill.attackAreaType;
+    combatSkill.operation = skill.operation();
     combatSkill.magicType = skill.magicType;
     combatSkill.reach = skill.reach;
-    combatSkill.forceRanged = skill.forceRanged;
-    combatSkill.rangedStyle = skill.rangedStyle;
+    if (combatSkill.operation != BattleOperationType::None) combatSkill.form = skill.form();
     return combatSkill;
 }
 
@@ -280,7 +279,8 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     const auto facing = castFacing(input);
     auto request = makeBaseRequest(input, selectedSkill, operationType, kind, facing);
     auto& hit = request.initial;
-    const auto form = battleAttackForm(operationType, selectedSkill.travelStyle);
+    const auto form = resolveBattleAttackForm(operationType, selectedSkill.rangedForm);
+    hit.attackForm = form;
     const bool ultimate = result.decision.ultimate;
     const bool primary = kind == BattleAttackCastSubrequestKind::SkillHit;
     if (form == BattleAttackForm::Melee)
@@ -298,7 +298,6 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
         hit.sharedMeleeSplashCount = (ultimate ? 1 : 0) + (primary ? selectedSkill.extraProjectileCount : 0);
         return request;
     }
-    hit.travelStyle = selectedSkill.travelStyle;
     hit.bounceDamageReductionPerBouncePct = selectedSkill.conduction.damageReductionPerBouncePct;
     if (form == BattleAttackForm::Chain)
     {
@@ -318,7 +317,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
             : projectileFramesForSelectDistance(input.geometry, selectedSkill.selectDistance, speed,
                 form == BattleAttackForm::Fan ? battleFanTravelPct(ultimate) : 100);
         hit.through = form == BattleAttackForm::Ranged && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2);
-        if (isBattleWave(hit.travelStyle))
+        if (isBattleWave(hit.attackForm))
         {
             hit.delivery = BattleAttackDelivery::effect();
             hit.through = true;
@@ -860,6 +859,7 @@ void appendCastActionStartOutput(BattleCastResult& result,
         effectEvent.sourceUnitId = input.unit.id;
         effectEvent.targetUnitId = input.unit.id;
         effectEvent.skillId = selectedSkill.id;
+        effectEvent.attackForm = resolveBattleAttackForm(result.decision.operationType, selectedSkill.rangedForm);
         effectEvent.skillMagicType = selectedSkill.magicType;
         effectEvent.velocity = (input.targetPosition - input.unit.position).normXYTo(1.0f);
         effectEvent.effectId = selectedSkill.visualEffectId;

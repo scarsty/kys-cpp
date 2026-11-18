@@ -89,7 +89,7 @@ AttackDeliveryText baseAttackDelivery(const ChessMagicDefinition& magic, Battle:
     int selectDistance, int speedPct, bool ultimate)
 {
     using enum Battle::BattleAttackForm;
-    const auto form = Battle::battleAttackForm(operation, magic.BattleTravelStyle);
+    const auto form = Battle::resolveBattleAttackForm(operation, magic.RangedAttackForm);
     const bool piercing = magic.AttackAreaType == 1 || magic.AttackAreaType == 2;
     AttackDeliveryText result{.form = form};
     result.geometry = chessAttackFormLabel(form);
@@ -100,9 +100,9 @@ AttackDeliveryText baseAttackDelivery(const ChessMagicDefinition& magic, Battle:
         result.geometry += ultimate
             ? std::format("，強化追擊，另將一份單體傷害平分給命中點{}像素內的敵人", Battle::BattleMeleeSplashRadius)
             : "，每第三下強化追擊";
-        if (magic.BattleTravelStyle != Battle::BattleAttackTravelStyle::Projectile)
+        if (magic.RangedAttackForm != Battle::BattleAttackForm::Ranged)
             result.geometry += std::format("。遠程化後改用{}", chessAttackFormLabel(
-                Battle::battleAttackForm(Battle::BattleOperationType::RangedProjectile, magic.BattleTravelStyle)));
+                Battle::resolveBattleAttackForm(Battle::BattleOperationType::RangedProjectile, magic.RangedAttackForm)));
         break;
     case Ranged:
         result.shape = piercing ? "piercing" : "projectile";
@@ -323,7 +323,7 @@ ChessAbilityMetadata chessAbilityMetadata(
     std::vector<ChessAbilityStarPower> powerByStar,
     EffectDescriptionStyle descriptionStyle, bool ultimate)
 {
-    auto operation = Battle::BattleCombatIntentPlanner().operationTypeForAttackArea(magic.AttackAreaType);
+    auto operation = Battle::battleSkillOperation(magic.AttackAreaType);
     int selectDistance = magic.SelectDistance;
     int speedPct = magic.BattleProjectileSpeedPct;
     RenderedEffectDescription effects;

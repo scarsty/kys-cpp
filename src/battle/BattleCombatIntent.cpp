@@ -3,23 +3,6 @@
 namespace KysChess::Battle
 {
 
-BattleOperationType BattleCombatIntentPlanner::operationTypeForAttackArea(int attackAreaType) const
-{
-    if (attackAreaType == 0)
-    {
-        return BattleOperationType::Melee;
-    }
-    if (attackAreaType == 1 || attackAreaType == 2)
-    {
-        return BattleOperationType::RangedProjectile;
-    }
-    if (attackAreaType == 3)
-    {
-        return BattleOperationType::TrackingProjectile;
-    }
-    return BattleOperationType::None;
-}
-
 CombatIntent BattleCombatIntentPlanner::select(const CombatIntentInput& input) const
 {
     CombatIntent intent;
@@ -39,7 +22,7 @@ CombatIntent BattleCombatIntentPlanner::select(const CombatIntentInput& input) c
     }
 
     bool useDashAttack = input.dashAttackEnabled
-        && !input.plannedSkill.rangedStyle
+        && input.plannedSkill.form == BattleAttackForm::Melee
         && input.targetDistance <= input.dashAttackReach
         && input.targetDistance > input.meleeAttackReach;
     if (useDashAttack)
@@ -49,30 +32,10 @@ CombatIntent BattleCombatIntentPlanner::select(const CombatIntentInput& input) c
         return intent;
     }
 
-    if (input.plannedSkill.forceRanged
-        && (input.plannedSkill.attackAreaType == 0 || input.plannedSkill.attackAreaType == 3))
-    {
-        if (input.blinkAttackEnabled || input.targetDistance <= input.plannedSkill.reach)
-        {
-            intent.startAttack = true;
-            intent.operationType = BattleOperationType::RangedProjectile;
-        }
-        return intent;
-    }
-
-    if (input.plannedSkill.attackAreaType == 0)
-    {
-        if (input.blinkAttackEnabled || input.targetDistance <= input.meleeAttackReach)
-        {
-            intent.startAttack = true;
-            intent.operationType = BattleOperationType::Melee;
-        }
-        return intent;
-    }
-
-    BattleOperationType operationType = operationTypeForAttackArea(input.plannedSkill.attackAreaType);
+    const auto operationType = input.plannedSkill.operation;
+    const double reach = input.plannedSkill.form == BattleAttackForm::Melee ? input.meleeAttackReach : input.plannedSkill.reach;
     if (operationType != BattleOperationType::None
-        && (input.blinkAttackEnabled || input.targetDistance <= input.plannedSkill.reach))
+        && (input.blinkAttackEnabled || input.targetDistance <= reach))
     {
         intent.startAttack = true;
         intent.operationType = operationType;

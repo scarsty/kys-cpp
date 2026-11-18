@@ -269,7 +269,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEff
     spawned.position = { 10.0f, 12.0f, 0.0f };
     spawned.velocity = { 2.0f, 0.0f, 0.0f };
     spawned.durationFrames = 30;
-    spawned.visualEffectId = battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight);
+    spawned.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight);
     spawned.through = true;
     frame.visualEvents.push_back(spawned);
 
@@ -382,12 +382,11 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
         attack.sourceUnitId = 0;
         attack.targetUnitId = 1;
         attack.skillId = 28;
-        attack.visualEffectId = battleWugongEftId(BattleVfxFamily::ThunderSwordChain, BattleVfxPhase::Flight);
+        attack.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft338, BattleVfxPhase::Flight);
         attack.position = attack.travelTarget = {180, 120};
         attack.travelOrigin = {80, 100};
         attack.durationFrames = melee ? 30 : 2;
-        attack.meleeContact = melee;
-        attack.travelStyle = melee ? BattleAttackTravelStyle::Projectile : BattleAttackTravelStyle::Conduction;
+        attack.attackForm = melee ? BattleAttackForm::Melee : BattleAttackForm::Chain;
         BattlePresentationFrame frame;
         for (const auto type : {BattleVisualEventType::ProjectileSpawned, BattleVisualEventType::ProjectileHit,
             BattleVisualEventType::ProjectileExpired})
@@ -491,7 +490,7 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     event.targetUnitId = 1;
     event.skillId = 40;
     event.skillMagicType = 2;
-    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Whip, BattleVfxPhase::Flight);
+    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft261, BattleVfxPhase::Flight);
     event.velocity = {10, 2};
     event.position = {40, 0};
     event.durationFrames = 60;
@@ -516,7 +515,7 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     REQUIRE(fixture.attackEffects.size() == 2);
     const auto& projectile = fixture.attackEffects[1];
     REQUIRE(projectile.WugongVfx);
-    CHECK(projectile.WugongVfx->family == BattleVfxFamily::Whip);
+    CHECK(projectile.WugongVfx->family == BattleVfxFamily::Eft261);
     CHECK(projectile.Path.empty());
     CHECK(projectile.HasLaunchPose);
 
@@ -557,7 +556,7 @@ TEST_CASE("Direct area damage uses contact art while ongoing damage stays quiet"
         damage.targetUnitId = 1;
         damage.amount = 25;
         damage.skillId = 103;
-        damage.visualEffectId = battleWugongEftId(BattleVfxFamily::Dragon, BattleVfxPhase::Flight);
+        damage.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft289, BattleVfxPhase::Flight);
         damage.damageKind = kind;
         BattlePresentationFrame frame;
         frame.logEvents = {damage, damage};
@@ -567,7 +566,7 @@ TEST_CASE("Direct area damage uses contact art while ongoing damage stays quiet"
             REQUIRE(fixture.attackEffects.size() == 1);
             const auto& hit = fixture.attackEffects.front();
             REQUIRE(hit.WugongVfx);
-            CHECK(hit.WugongVfx->family == BattleVfxFamily::Dragon);
+            CHECK(hit.WugongVfx->family == BattleVfxFamily::Eft289);
             CHECK(hit.WugongPhase == BattleVfxPhase::Impact);
             CHECK(hit.FollowUnitId == -1);
             CHECK(hit.ImpactFrames > 0);
@@ -590,14 +589,14 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
         event.visualEffectId = KysChess::EFT_SHIELD_BLAST;
         event.velocity = {10, 0};
         event.durationFrames = 60;
-        event.meleeContact = melee;
+        event.attackForm = melee ? BattleAttackForm::Melee : BattleAttackForm::Ranged;
         BattlePresentationFrame frame;
         frame.visualEvents = {event};
         fixture.applier.apply(frame, fixture.effects);
         REQUIRE(fixture.attackEffects.size() == 1);
         const auto& flight = fixture.attackEffects.front();
         REQUIRE(flight.WugongVfx);
-        CHECK(flight.WugongVfx->family == BattleVfxFamily::Protection);
+        CHECK(flight.WugongVfx->family == BattleVfxFamily::Eft297);
         CHECK(flight.WugongPhase == (melee ? BattleVfxPhase::Strike : BattleVfxPhase::Flight));
         CHECK(flight.HasLaunchPose == !melee);
         event.type = BattleVisualEventType::ProjectileHit;
@@ -618,7 +617,7 @@ TEST_CASE("Interception keeps the surviving flight and dissolves only the destro
     event.targetUnitId = 1;
     event.skillId = 40;
     event.skillMagicType = 2;
-    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Whip, BattleVfxPhase::Flight);
+    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft261, BattleVfxPhase::Flight);
     event.durationFrames = 60;
     event.velocity = {10, 0};
     event.effectId = 50;
@@ -732,7 +731,7 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
     event.sourceUnitId = 0;
     event.targetUnitId = 1;
     event.skillId = 119;
-    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Sword, BattleVfxPhase::Flight);
+    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft249, BattleVfxPhase::Flight);
     event.durationFrames = 60;
     BattlePresentationFrame frame;
     frame.visualEvents = {event};
@@ -746,7 +745,7 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
     CHECK(projectile.Frame == 57);
     const auto& contact = fixture.attackEffects.back();
     REQUIRE(contact.WugongVfx);
-    CHECK(contact.WugongVfx->family == BattleVfxFamily::Sword);
+    CHECK(contact.WugongVfx->family == BattleVfxFamily::Eft249);
     CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
     CHECK(contact.FollowUnitId == -1);
     CHECK(contact.Path.empty());
@@ -1090,7 +1089,7 @@ TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it with
     hit.position = {100, 0};
     hit.durationFrames = 60;
     hit.through = true;
-    hit.visualEffectId = battleWugongEftId(BattleVfxFamily::Sword, BattleVfxPhase::Flight);
+    hit.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft249, BattleVfxPhase::Flight);
     BattlePresentationFrame frame;
     frame.visualEvents = {hit};
     fixture.applier.apply(frame, fixture.effects);

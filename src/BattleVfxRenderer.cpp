@@ -35,7 +35,7 @@ void drawBattleWave(const BattleAttackEffect& effect,
     const std::function<std::optional<Pointf>(Pointf)>& project)
 {
     using namespace KysChess::Battle;
-    assert(effect.WugongVfx && isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight);
+    assert(effect.WugongVfx && isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight);
     const float radius = (effect.Pos - effect.TravelOrigin).norm();
     const auto path = std::format("eft/eft{:03}", battleWaveEftId(effect.WugongVfx->family));
     auto* textures = TextureManager::getInstance();
@@ -45,12 +45,12 @@ void drawBattleWave(const BattleAttackEffect& effect,
     texture->load();
     // 窄帶貼圖的亮脊固定在 u=.5；世界網格中心即正式判定的圓弧波前。
     constexpr int Columns = 8;
-    const int rows = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 96 : 24;
+    const int rows = effect.AttackForm == BattleAttackForm::Ring ? 96 : 24;
     std::array<float, Columns + 1> radii, sourceX;
     for (int column = 0; column <= Columns; ++column)
     {
         const float u = float(column) / Columns;
-        radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * effect.WugongVfx->size);
+        radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * battleFormVfxScale(effect.AttackForm));
         sourceX[column] = u * texture->w;
     }
     std::vector<FPoint> destination, source;
@@ -62,7 +62,7 @@ void drawBattleWave(const BattleAttackEffect& effect,
     for (int row = 0; row <= rows; ++row)
     {
         const float v = float(row) / rows;
-        const auto direction = battleWaveFrontDirection(effect.TravelStyle, effect.RenderDirection, v);
+        const auto direction = battleWaveFrontDirection(effect.AttackForm, effect.RenderDirection, v);
         for (int column = 0; column <= Columns; ++column)
         {
             const float radial = radii[column];
@@ -85,12 +85,11 @@ void drawBattleWave(const BattleAttackEffect& effect,
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project)
 {
-    using KysChess::Battle::BattleAttackTravelStyle;
-    if (effect.TravelStyle == BattleAttackTravelStyle::Conduction && effect.WugongPhase == BattleVfxPhase::Flight)
+    using KysChess::Battle::BattleAttackForm;
+    if (effect.AttackForm == BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const auto color = battleAttackLightColor(effect);
-        const auto family = effect.WugongVfx ? effect.WugongVfx->family : BattleVfxFamily::Finger;
-        drawBattleProjectedVfx(battleConductionGeometry(family, effect.TravelOrigin + Pointf{0, 0, BattleQiHeight},
+        drawBattleProjectedVfx(battleConductionGeometry(effect.TravelOrigin + Pointf{0, 0, BattleQiHeight},
             effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, effect.Frame, effect.VisualAttackId,
             {color.r, color.g, color.b, 255}, battleAttackRenderAlpha(effect) / 255.0f),
             [&](Pointf p) -> std::optional<Pointf> {
@@ -103,7 +102,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
             const auto point = project(effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, direction);
             if (point)
                 drawBattleWugongSprite(*effect.WugongVfx, BattleVfxPhase::Flight, effect.Frame, effect.TotalFrame,
-                    point->anchor, point->scale * .48f, point->angle, 1, battleAttackRenderAlpha(effect) / 255.0f);
+                    point->anchor, point->scale * .48f * battleFormVfxScale(effect.AttackForm), point->angle, 1, battleAttackRenderAlpha(effect) / 255.0f);
         }
         return;
     }
@@ -115,7 +114,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         if (!point) continue;
         if (effect.WugongVfx)
             drawBattleWugongSprite(*effect.WugongVfx, effect.WugongPhase, effect.Frame, effect.TotalFrame,
-                point->anchor, point->scale * (effect.UltimateCast && effect.WugongPhase == BattleVfxPhase::Impact ? 1.20f : 1),
+                point->anchor, point->scale * battleFormVfxScale(effect.AttackForm) * (effect.UltimateCast && effect.WugongPhase == BattleVfxPhase::Impact ? 1.20f : 1),
                 point->angle, sample.reveal, sample.alpha / 255.0f, effect.Through != 0);
         else
             drawBattleVfxSprite(effect.VisualEffectId,
@@ -244,15 +243,10 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
     const auto path = std::format("eft/eft{:03}", eftId);
     const int count = TextureManager::getInstance()->getTextureGroupCount(path);
     assert(count > 0 && duration > 0);
-    // 飛行使用已成形的分鏡輕微往返，避免每圈縮回起手大小。
-    const int sprite = phase == BattleVfxPhase::Flight
-        ? (battleWugongUsesSlash(profile.family)
-            ? std::clamp(count - 3 + int(std::round(std::sin(frame * .28f))), 0, count - 1)
-            : frame % count)
-        : std::min(frame * count / duration, count - 1);
+    const int sprite = phase == BattleVfxPhase::Flight ? frame % count : std::min(frame * count / duration, count - 1);
     const float contactScale = piercing && phase == BattleVfxPhase::Impact
         && !KysChess::isSignatureBattleEffect(profile.flightEftId) ? .72f : 1.0f;
-    drawBattleVfxSprite(eftId, sprite, anchor, scale * profile.size * contactScale,
+    drawBattleVfxSprite(eftId, sprite, anchor, scale * contactScale,
         angle, reveal, alpha);
 }
 

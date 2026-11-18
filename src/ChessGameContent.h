@@ -30,7 +30,7 @@ struct ChessMagicDefinition : MagicSave
 {
     // 棋戰貼圖獨立配置；資料庫 EffectID 同時用於命中音效，不以新貼圖編號覆寫。
     int BattleVisualEffectID = -1;
-    Battle::BattleAttackTravelStyle BattleTravelStyle{};
+    Battle::BattleAttackForm RangedAttackForm{};
     int BattleProjectileSpeedPct = 100;
     Battle::BattleConductionConfig BattleConduction;
 };

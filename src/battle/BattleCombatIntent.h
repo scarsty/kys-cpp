@@ -1,6 +1,6 @@
 #pragma once
 
-#include "BattleOperation.h"
+#include "BattleAttackForm.h"
 
 #include <string>
 
@@ -12,11 +12,10 @@ struct BattleSkillState
 {
     int id = -1;
     std::string name;
-    int attackAreaType = -1;
+    BattleOperationType operation = BattleOperationType::None;
     int magicType = -1;
     double reach = 0.0;
-    bool forceRanged = false;
-    bool rangedStyle = false;
+    BattleAttackForm form = BattleAttackForm::Melee;
 };
 
 struct CombatIntentInput
@@ -44,7 +43,6 @@ struct CombatIntent
 class BattleCombatIntentPlanner
 {
 public:
-    BattleOperationType operationTypeForAttackArea(int attackAreaType) const;
     CombatIntent select(const CombatIntentInput& input) const;
 };
 

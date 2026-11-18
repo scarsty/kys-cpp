@@ -70,7 +70,7 @@ BattleCastSkillState skill(int id, int attackAreaType, double reach, bool forceR
     state.reach = reach;
     state.selectDistance = 1;
     state.forceRanged = forceRanged;
-    state.rangedStyle = forceRanged || attackAreaType == 1 || attackAreaType == 2 || attackAreaType == 3;
+
     return state;
 }
 
@@ -617,31 +617,31 @@ TEST_CASE("BattleCastSystem_WaveRulesApplyOnlyToRangedOperations", "[battle][cas
 {
     auto input = basicInput();
     input.normalSkill.selectDistance = 6;
-    for (const auto style : {BattleAttackTravelStyle::QiWave, BattleAttackTravelStyle::QiBurst})
+    for (const auto style : {BattleAttackForm::Fan, BattleAttackForm::Ring})
     {
-        input.normalSkill.travelStyle = style;
+        input.normalSkill.rangedForm = style;
         const auto ranged = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::RangedProjectile);
         REQUIRE(ranged.attackSpawnRequests.size() == 1);
         const auto& wave = ranged.attackSpawnRequests.front().initial;
         CHECK(wave.delivery == BattleAttackDelivery::effect());
-        CHECK(wave.travelStyle == style);
+        CHECK(wave.attackForm == style);
         CHECK_FALSE(wave.track);
         CHECK(wave.through);
         CHECK(wave.bounceRemaining == 0);
-        if (style == BattleAttackTravelStyle::QiBurst)
+        if (style == BattleAttackForm::Ring)
             CHECK((wave.position - input.unit.position).norm() == Catch::Approx(0));
 
         const auto melee = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::Melee);
         REQUIRE(melee.attackSpawnRequests.size() == 1);
         CHECK(melee.attackSpawnRequests.front().initial.delivery == BattleAttackDelivery::contact());
-        CHECK(melee.attackSpawnRequests.front().initial.travelStyle == BattleAttackTravelStyle::Projectile);
+        CHECK(melee.attackSpawnRequests.front().initial.attackForm == BattleAttackForm::Melee);
     }
 }
 
 TEST_CASE("Conduction uses skill configuration and preserves stationary melee", "[battle][cast][conduction]")
 {
     auto input = basicInput();
-    input.normalSkill.travelStyle = BattleAttackTravelStyle::Conduction;
+    input.normalSkill.rangedForm = BattleAttackForm::Chain;
     input.normalSkill.conduction = {3, 175, 20};
     const auto ranged = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::RangedProjectile);
     REQUIRE(ranged.attackSpawnRequests.size() == 1);
@@ -706,12 +706,12 @@ TEST_CASE("BattleCastSystem_StrengthenedMeleeSpawnUsesTrackingProjectileShape", 
 
 TEST_CASE("The delivered attack determines the ultimate bonus after range conversion", "[battle][cast]")
 {
-    using enum BattleAttackTravelStyle;
+    using enum BattleAttackForm;
     auto input = basicInput();
     input.ultimateSkill.selectDistance = 4;
     input.unit.mp = input.unit.maxMp;
-    const auto cast = [&](BattleOperationType operation, BattleAttackTravelStyle style, bool ultimate) {
-        input.ultimateSkill.travelStyle = style;
+    const auto cast = [&](BattleOperationType operation, BattleAttackForm style, bool ultimate) {
+        input.ultimateSkill.rangedForm = style;
         auto result = BattleCastPlanner().commitSelectedCast(input, input.ultimateSkill, ultimate, operation);
         REQUIRE(result.attackSpawnRequests.size() == 1);
         return result.attackSpawnRequests.front().initial;
@@ -719,31 +719,31 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
     for (const auto operation : {BattleOperationType::RangedProjectile, BattleOperationType::TrackingProjectile})
     {
         input.ultimateSkill.attackAreaType = operation == BattleOperationType::RangedProjectile ? 0 : 3;
-        const auto fan = cast(operation, QiWave, true);
+        const auto fan = cast(operation, Fan, true);
         CHECK(fan.totalFrame == 36);
-        CHECK(cast(operation, QiWave, false).totalFrame == 24);
+        CHECK(cast(operation, Fan, false).totalFrame == 24);
         CHECK_FALSE(fan.track);
         CHECK(fan.additionalHitStrengthPcts.empty());
-        const auto ring = cast(operation, QiBurst, true);
+        const auto ring = cast(operation, Ring, true);
         CHECK(ring.totalFrame == 24);
         CHECK(ring.strengthPct == 130);
         CHECK(ring.additionalHitStrengthPcts.empty());
-        CHECK(cast(operation, QiBurst, false).strengthPct == 100);
-        const auto chain = cast(operation, Conduction, true);
-        const auto ordinaryChain = cast(operation, Conduction, false);
+        CHECK(cast(operation, Ring, false).strengthPct == 100);
+        const auto chain = cast(operation, Chain, true);
+        const auto ordinaryChain = cast(operation, Chain, false);
         CHECK(chain.bounceRemaining == ordinaryChain.bounceRemaining + 1);
         CHECK(ordinaryChain.bounceDamageReductionPerBouncePct == 25);
         CHECK(chain.bounceDamageReductionPerBouncePct == 15);
         CHECK(chain.additionalHitStrengthPcts.empty());
     }
     input.ultimateSkill.attackAreaType = 0;
-    const auto converted = cast(BattleOperationType::RangedProjectile, Projectile, true);
+    const auto converted = cast(BattleOperationType::RangedProjectile, Ranged, true);
     CHECK_FALSE(converted.through);
     CHECK(converted.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
     input.ultimateSkill.attackAreaType = 2;
-    CHECK(cast(BattleOperationType::RangedProjectile, QiBurst, true).additionalHitStrengthPcts
+    CHECK(cast(BattleOperationType::RangedProjectile, Ring, true).additionalHitStrengthPcts
         == std::vector<int>{20, 20});
-    const auto melee = cast(BattleOperationType::Melee, Conduction, true);
+    const auto melee = cast(BattleOperationType::Melee, Chain, true);
     CHECK(melee.sharedMeleeSplashCount == 1);
     CHECK(melee.bounceRemaining == 0);
 }

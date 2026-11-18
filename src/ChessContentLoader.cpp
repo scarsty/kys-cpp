@@ -122,7 +122,14 @@ bool loadDatabaseRecords(
         definition.AttackDistance = magics.getColumnInt(11);
         definition.AddMP = magics.getColumnInt(12);
         definition.HurtMP = magics.getColumnInt(13);
-        definition.BattleTravelStyle = static_cast<Battle::BattleAttackTravelStyle>(magics.getColumnInt(magics.getColumnCount() - 5));
+        const int rangedForm = magics.getColumnInt(magics.getColumnCount() - 5);
+        if (rangedForm < 0 || rangedForm > static_cast<int>(Battle::BattleAttackForm::Ring))
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                std::format("武功 {} 棋戰投遞無效：{}", definition.ID, rangedForm));
+            return false;
+        }
+        definition.RangedAttackForm = static_cast<Battle::BattleAttackForm>(rangedForm);
         definition.BattleProjectileSpeedPct = magics.getColumnInt(magics.getColumnCount() - 4);
         definition.BattleConduction.bounceCount = magics.getColumnInt(magics.getColumnCount() - 3);
         definition.BattleConduction.bounceRange = magics.getColumnInt(magics.getColumnCount() - 2);

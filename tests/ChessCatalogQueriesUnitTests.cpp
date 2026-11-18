@@ -445,7 +445,7 @@ TEST_CASE("character presentation preserves owned equipment growth and preview c
 
 TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged conversion", "[chess][catalog]")
 {
-    using enum Battle::BattleAttackTravelStyle;
+    using enum Battle::BattleAttackForm;
     ChessMagicDefinition magic;
     magic.ID = 22;
     magic.AttackAreaType = 2;
@@ -458,7 +458,7 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
         .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}});
     data.magicEffects.push_back(std::move(conversion));
     const ChessGameContent content(std::move(data));
-    magic.BattleTravelStyle = QiBurst;
+    magic.RangedAttackForm = Ring;
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
@@ -467,14 +467,14 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
     CHECK(ultimateRing.geometry.contains("281像素"));
     CHECK(ultimateRing.geometry.contains("主擊威力提高30%"));
-    magic.BattleTravelStyle = QiWave;
+    magic.RangedAttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");
     CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
     CHECK(fan.geometry.contains("身前"));
     const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
     CHECK(ultimateFan.geometry.contains("432像素"));
-    magic.BattleTravelStyle = Conduction;
+    magic.RangedAttackForm = Chain;
     magic.BattleConduction = {3, 173, 12};
     CHECK(chessAbilityMetadata(content, magic, {}).shape == "conduction");
     magic.AttackAreaType = 0;

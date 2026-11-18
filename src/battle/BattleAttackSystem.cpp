@@ -380,7 +380,7 @@ void BattleAttackState::tick(
         auto& attack = attacks[i];
         events.push_back(makeAttackEvent(BattleAttackEventType::Moved, attack));
 
-        if (isBattleWave(attack.state.travelStyle))
+        if (isBattleWave(attack.state.attackForm))
         {
             for (const auto& record : units.live())
                 if (canHit(units, attack, record.core)) attack.waveContactQueue.push_back(record.core.id);
@@ -432,7 +432,7 @@ void BattleAttackState::tick(
         else if (target && canHit(units, attack, *target))
         {
             auto hit = makeAttackEvent(BattleAttackEventType::Hit, attack, target->id);
-            if (attack.state.travelStyle == BattleAttackTravelStyle::Conduction && attack.hitUnitIds.empty()
+            if (attack.state.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.empty()
                 && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
                 && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
             {
@@ -913,7 +913,7 @@ void BattleAttackState::moveAttack(BattleAttackInstance& attack) const
     attack.state.position += attack.state.velocity;
     attack.previousPosition = positionBeforeMove;
     if (attack.frame == 1
-        && !isBattleWave(attack.state.travelStyle)
+        && !isBattleWave(attack.state.attackForm)
         && attack.state.preferredTargetUnitId >= 0
         && isProjectileOperation(attack.state.operationType))
     {
@@ -954,11 +954,11 @@ bool BattleAttackState::canContactTarget(
         return false;
     }
 
-    if (isBattleWave(attack.state.travelStyle))
+    if (isBattleWave(attack.state.attackForm))
     {
         const float previousRadius = (attack.previousPosition - attack.state.travelOrigin).norm();
         const float radius = (attack.state.position - attack.state.travelOrigin).norm();
-        return battleWaveContacts(attack.state.travelStyle, attack.state.travelOrigin, attack.state.velocity,
+        return battleWaveContacts(attack.state.attackForm, attack.state.travelOrigin, attack.state.velocity,
             previousRadius, radius, static_cast<float>(waveTargetRadius), target.motion.position);
     }
     return battlePointSegmentWithinRadius(
@@ -1089,7 +1089,7 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
         source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);
 
     // 彈射改為兩幀一節的傳導；選敵、反射、命中來源及額外傷害仍走正式結算。
-    bounce.state.travelStyle = BattleAttackTravelStyle::Conduction;
+    bounce.state.attackForm = BattleAttackForm::Chain;
     bounce.state.travelOrigin = hitTarget.motion.position;
     bounce.state.position = hitTarget.motion.position;
     bounce.previousPosition = bounce.state.position;

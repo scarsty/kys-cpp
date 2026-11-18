@@ -4,79 +4,97 @@ import argparse
 from io import BytesIO
 import json
 import math
-import re
 from pathlib import Path
 import shutil
+import sqlite3
+from struct import iter_unpack
 import zipfile
 
-import yaml
 from PIL import Image, ImageChops
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG = ROOT / 'config/chess_wugong_vfx.yaml'
 RUNTIME_TABLE = ROOT / 'src/BattleWugongFamilies.inc'
 PHASES = ('cast', 'flight', 'impact', 'cancel')
 QUALITY = 80
-
-# 分鏡尺寸依序為起手、飛行、命中、消散，最後一欄為飛行朝右時的水平錨點。
-LAYOUTS = {
-    'standard': ((112, 112), (208, 104), (152, 152), (112, 112), .88),
-    'broad': ((112, 112), (168, 136), (152, 152), (112, 112), .88),
-    'dragon': ((112, 112), (240, 144), (152, 152), (112, 112), .88),
-    'slash': ((112, 112), (184, 168), (152, 152), (112, 112), .55),
-    'long-slash': ((112, 112), (208, 144), (152, 152), (112, 112), .55),
-    'star': ((96, 96), (156, 104), (120, 120), (96, 96), .88),
-    'chain': ((96, 96), (104, 64), (112, 112), (80, 80), .5),
-}
+FAN, CHAIN, RING = 1, 2, 3  # magic.棋戰投遞
 
 
-def sprite_shape(values):
-    x, y, alpha = values
-    if x <= 0 or y <= 0 or not 0 <= alpha <= 1:
-        raise ValueError(f'無效的分鏡比例或透明度: {values}')
-    return '{' + ', '.join(f'{float(n)}f' for n in values) + '}'
+def sprite_light(frames):
+    """取樣可見彩邊；灰白亮芯與低透明霧光的權重較低。"""
+    total = 0
+    channels = [0, 0, 0]
+    for frame in frames:
+        sample = frame.convert('RGBA').resize((32, 32), Image.Resampling.BOX)
+        for r, g, b, alpha in iter_unpack('4B', sample.tobytes()):
+            chroma = max(r, g, b) - min(r, g, b)
+            weight = alpha ** 2 * (24 + chroma) ** 2
+            total += weight
+            for i, value in enumerate((r, g, b)):
+                channels[i] += value * weight
+    if not total:
+        raise ValueError('飛行素材全透明')
+    return tuple(round(value / total) for value in channels)
 
 
-def runtime_table(catalog):
-    lines = ['// 由 tools/pack_battle_vfx.py 依 config/chess_wugong_vfx.yaml 產生。',
-             '// 名稱、起手與波前 EFT、光色、尺寸、彈身長度、線型、劍弧、飛行、命中、消散']
-    claimed = {}
-    for name, spec in catalog['families'].items():
-        unknown = spec.keys() - {'first', 'light', 'layout', 'appearance', 'wave', 'length', 'size', 'link', 'opacity'}
-        if unknown or spec.get('layout', 'standard') not in LAYOUTS:
-            raise ValueError(f'{name}: 請檢查欄位 {sorted(unknown)} 與 layout')
-        if 'opacity' in spec and (len(spec['opacity']) != len(PHASES) or
-                                  not all(0 <= a <= 1 for a in spec['opacity'])):
-            raise ValueError(f'{name}: opacity 需要四個介於 0 與 1 之間的值')
-        first = spec['first']
-        wave = spec.get('wave')
-        ids = list(range(first, first + 4))
-        if wave:
-            if len(wave) != 2 or wave[1] not in ('ring', 'fan'):
-                raise ValueError(f'{name}: wave 需要 EFT 編號與 ring 或 fan')
-            ids.append(wave[0])
-        for eft in ids:
-            if eft < 240 or 320 <= eft <= 332 or eft in claimed:
-                raise ValueError(f'{name}: EFT {eft} 已屬於 {claimed.get(eft, "遊戲保留素材")}')
-            claimed[eft] = name
-        if not re.fullmatch(r'[a-z][a-z0-9]*(?:-[a-z0-9]+)*', name):
-            raise ValueError(f'武功素材名稱無效: {name}')
-        if not re.fullmatch('[0-9a-fA-F]{6}', spec['light']):
-            raise ValueError(f'{name}: light 需要六位 RGB 色碼')
-        style = catalog['appearances'][spec.get('appearance', 'Standard')]
-        flight = style['flight']
-        impact = style.get('impact', [.74, .74, 1])
-        cancel = style.get('cancel', 'flight' if style.get('slash') else [.78, .78, 1])
-        link = spec.get('link', 'Jagged')
-        if link not in ('Jagged', 'Straight', 'Ripple', 'Fine', 'Star'):
-            raise ValueError(f'{name}: 未知的傳導線型 {link}')
-        family = ''.join(word.capitalize() for word in name.split('-'))
-        lines.append(f"WUGONG_FAMILY({family}, {first}, {wave[0] if wave else -1}, lightColor(0x{spec['light']}), "
-                     f"{float(spec.get('size', 1))}f, {spec.get('length', 184)}, Link::{link}, "
-                     f"{str(style.get('slash', False)).lower()}, {sprite_shape(flight)}, {sprite_shape(impact)}, "
-                     f"{sprite_shape(flight if cancel == 'flight' else cancel)})")
+def packed_families(destination):
+    """從封包辨認分鏡與波前。同一張原畫的四階段共用飛行 EFT。"""
+    families = {}
+    for path in sorted(destination.glob('eft*.zip')):
+        eft = int(path.stem[3:])
+        if eft < 240 or 320 <= eft <= 332:
+            continue
+        with zipfile.ZipFile(path) as archive:
+            if 'art.json' not in archive.namelist():
+                continue
+            source = json.loads(archive.read('art.json'))['source']
+            name, _, phase = source.partition('/')
+            if phase.startswith('wave-front;'):
+                phase = 'wave'
+            if phase not in (*PHASES, 'wave'):
+                continue
+            family = families.setdefault(name, {})
+            if phase in family:
+                raise ValueError(f'{name}: {phase} 分鏡重複')
+            family[phase] = eft
+    result = {}
+    for name, phases in families.items():
+        flight = phases['flight']
+        if any(phases[phase] != flight - 1 + i for i, phase in enumerate(PHASES)):
+            raise ValueError(f'{name}: 分鏡編號不連續')
+        result[flight] = phases
+    return result
+
+
+def runtime_table(destination):
+    lines = ['// 由正式 EFT 封包產生。各列為起手、波前、飛行貼圖取樣光色與錨點長度。']
+    for flight, phases in sorted(packed_families(destination).items()):
+        with zipfile.ZipFile(destination / f'eft{flight:03}.zip') as archive:
+            anchors = archive.read('index.txt').decode().splitlines()
+            indices = [i * len(anchors) // 4 for i in range(4)]
+            frames = [Image.open(BytesIO(archive.read(f'{i}.webp'))) for i in indices]
+            r, g, b = sprite_light(frames)
+            length = int(anchors[0].split(':')[1].split(',')[0])
+        lines.append(f"WUGONG_FAMILY(Eft{flight}, {flight-1}, {phases.get('wave', -1)}, "
+                     f"lightColor(0x{r:02x}{g:02x}{b:02x}), {length})")
+    lines.append('#ifdef WUGONG_SIGNATURE_LIGHT')
+    for eft in (221, 224, 226):
+        path = destination / f'eft{eft}.zip'
+        if not path.exists():
+            continue
+        with zipfile.ZipFile(path) as archive:
+            paths = sorted(n for n in archive.namelist() if n.endswith('.webp'))
+            frames = [Image.open(BytesIO(archive.read(paths[i * len(paths) // 4]))) for i in range(4)]
+            r, g, b = sprite_light(frames)
+        lines.append(f'WUGONG_SIGNATURE_LIGHT({eft}, 0x{r:02x}{g:02x}{b:02x})')
+    lines.append('#endif')
     return '\n'.join(lines) + '\n'
+
+
+def database_forms(database):
+    with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        return {skill: (eft, form) for skill, eft, form in db.execute(
+            'SELECT 编号, 棋戰特效, 棋戰投遞 FROM magic')}
 
 
 def cell(image, column, row, columns=4, rows=4):
@@ -137,21 +155,34 @@ def ground_effects(source, destination):
     return entries
 
 
-def martial(source, destination, name, spec):
-    source_name = f'{name}.png'
-    layout = LAYOUTS[spec.get('layout', 'standard')]
+def martial(source, destination, flight, forms, existing):
+    source_name = f'eft{flight:03}.png'
     atlas = Image.open(source / source_name).convert('RGBA')
-    assert atlas.getchannel('A').getextrema()[0] == 0, name
+    if atlas.getchannel('A').getextrema()[0] != 0:
+        raise ValueError(f'{source_name}: 需要透明背景')
+    first = flight - 1
+    if first < 240 or any(320 <= eft <= 332 for eft in range(first, first + 4)):
+        raise ValueError(f'EFT {flight} 與共用特效編號重疊')
+    phases = existing.get(flight, {})
+    for i, phase in enumerate(PHASES):
+        if phase not in phases and (destination / f'eft{first+i:03}.zip').exists():
+            raise ValueError(f'EFT {first+i} 已屬於其他素材')
+    wave_id = phases.get('wave', 10000 + flight)
+    wave = bool(forms & {FAN, RING})
+    if wave and 'wave' not in phases and (destination / f'eft{wave_id:03}.zip').exists():
+        raise ValueError(f'波前 EFT {wave_id} 已屬於其他素材')
     entries = []
     for phase, label in enumerate(PHASES):
         sprites = [cell(atlas, column, phase) for column in range(4)]
-        if 'opacity' in spec:
-            opacity = spec['opacity'][phase]
-            lut = [round(255 * opacity * (a / 255) ** 2) for a in range(256)]
-            for sprite in sprites:
-                sprite.putalpha(sprite.getchannel('A').point(lut))
-        size = layout[phase]
-        anchor = (round(size[0] * layout[4]) if phase == 1 else size[0] // 2, size[1] // 2)
+        # 共用曲線烘焙透明度，保留實線，壓低多名目標同時命中時的霧光。
+        opacity = (.86, .90, .70, .60)[phase]
+        lut = [round(255 * opacity * (a / 255) ** 1.6) for a in range(256)]
+        for sprite in sprites:
+            sprite.putalpha(sprite.getchannel('A').point(lut))
+        size = ((112, 112), (208, 104), (152, 152), (112, 112))[phase]
+        if forms == {CHAIN}:
+            size = ((96, 96), (104, 64), (112, 112), (80, 80))[phase]
+        anchor = (round(size[0] * .88) if phase == 1 and forms != {CHAIN} else size[0] // 2, size[1] // 2)
         keys = [sprite.resize(size, Image.Resampling.LANCZOS) for sprite in sprites]
         duration = (10, 16, 16, 10)[phase]
         frames = sequence(keys, duration, phase == 1)
@@ -160,10 +191,9 @@ def martial(source, destination, name, spec):
             for i, frame in enumerate(frames):
                 fade = min(1, (duration - 1 - i) / 3)
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
-        entries.append(pack(destination, spec['first'] + phase, frames, anchor, f'{source_name}/{label}'))
-        if phase == 1 and 'wave' in spec:
-            wave_id, shape = spec['wave']
-            strips = [wave_strip(sprite, shape == 'ring') for sprite in sprites]
+        entries.append(pack(destination, first + phase, frames, anchor, f'{source_name}/{label}'))
+        if phase == 1 and (wave or 'wave' in phases):
+            strips = [wave_strip(sprite, RING in forms) for sprite in sprites]
             entries.append(pack(destination, wave_id, sequence(strips, 16, True), (32, 128),
                 f'{source_name}/wave-front; ridge u=0.5, curved in world geometry'))
     return entries
@@ -198,42 +228,59 @@ def wave_strip(sprite, ring):
 
 
 def main():
-    catalog = yaml.safe_load(CATALOG.read_text(encoding='utf-8'))
-    families = catalog['families']
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, default=Path('../asset-sources/battle-vfx-inventory'))
-    parser.add_argument('--destination', type=Path, default=Path('work/game-dev/resource/eft'))
+    parser.add_argument('--source', type=Path, default=ROOT.parent / 'asset-sources/battle-vfx-inventory')
+    parser.add_argument('--destination', type=Path, default=ROOT / 'work/game-dev/resource/eft')
+    parser.add_argument('--database', type=Path, default=ROOT / 'work/game-dev/save/game.db')
     parser.add_argument('--allow-partial', action='store_true')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--ground-only', action='store_true')
-    selection.add_argument('--family', choices=families)
-    selection.add_argument('--catalog-only', action='store_true')
-    selection.add_argument('--check-catalog', action='store_true')
+    selection.add_argument('--skill', type=int, help='武功編號；共用同一 EFT 的武功共用原圖')
+    selection.add_argument('--eft', type=int, help='飛行 EFT 編號，可用於羈絆專屬素材')
+    selection.add_argument('--index-only', action='store_true')
+    selection.add_argument('--check-index', action='store_true')
+    parser.add_argument('--index', type=Path, help='指定產生的 C++ 索引路徑')
     args = parser.parse_args()
-    table = runtime_table(catalog)
-    current = RUNTIME_TABLE.read_text('utf-8') if RUNTIME_TABLE.exists() else ''
-    if args.check_catalog:
-        if table != current:
-            parser.exit(1, '武功目錄已變更，請執行 --catalog-only。\n')
-        return
-    def update_table():
-        if table != current:
-            RUNTIME_TABLE.write_text(table, encoding='utf-8', newline='\n')
+    index = args.index or (RUNTIME_TABLE if args.destination.resolve() == ROOT / 'work/game-dev/resource/eft'
+                           else args.destination / RUNTIME_TABLE.name)
 
-    if args.catalog_only:
-        update_table()
+    def update_index():
+        table = runtime_table(args.destination)
+        if not index.exists() or index.read_text('utf-8') != table:
+            if args.check_index:
+                parser.exit(1, 'EFT 索引已變更，請執行 --index-only。\n')
+            index.write_text(table, encoding='utf-8', newline='\n')
+
+    if args.index_only or args.check_index:
+        update_index()
         return
     args.destination.mkdir(parents=True, exist_ok=True)
-    entries = []
-    if args.family:
-        entries = martial(args.source, args.destination, args.family, families[args.family])
-        update_table()
-        print(json.dumps(entries, indent=2))
-        return
     if args.ground_only:
         entries = ground_effects(args.source, args.destination)
         print(json.dumps(entries, indent=2))
         return
+    skills = database_forms(args.database)
+    forms_by_flight = {}
+    for eft, form in skills.values():
+        # 掌氣的獨立彈體共用一般掌法的波前。
+        flight = 241 if eft == 224 else eft
+        if flight >= 240:
+            forms_by_flight.setdefault(flight, set()).add(form)
+    existing = packed_families(args.destination)
+    if args.skill is not None or args.eft is not None:
+        flight = args.eft
+        if args.skill is not None:
+            if args.skill not in skills:
+                parser.error(f'找不到武功 {args.skill}')
+            eft, _ = skills[args.skill]
+            flight = 241 if eft == 224 else eft
+            if flight not in forms_by_flight:
+                parser.error(f'武功 {args.skill} 使用獨立內建 EFT {eft}')
+        entries = martial(args.source, args.destination, flight, forms_by_flight.get(flight, set()), existing)
+        update_index()
+        print(json.dumps(entries, indent=2))
+        return
+    entries = []
     # 火場保留改版前的20幀正式素材，不再由共用場地圖集覆寫。
     original_fire = args.source / 'area-fire-original.zip'
     if original_fire.exists():
@@ -253,10 +300,14 @@ def main():
             entries.append(pack(args.destination, 213 + row, sequence(keys, 16, True), (96, 96), f'fields.png/{row}'))
     else:
         assert args.allow_partial, field_path
-    for name, spec in families.items():
-        if args.allow_partial and not (args.source / f'{name}.png').exists():
+    # 純羈絆用的分鏡也從同一批原稿打包。
+    for sheet in args.source.glob('eft*.png'):
+        if sheet.stem[3:].isdigit():
+            forms_by_flight.setdefault(int(sheet.stem[3:]), set())
+    for flight, forms in sorted(forms_by_flight.items()):
+        if args.allow_partial and not (args.source / f'eft{flight:03}.png').exists():
             continue
-        entries.extend(martial(args.source, args.destination, name, spec))
+        entries.extend(martial(args.source, args.destination, flight, forms, existing))
     marks = args.source / 'status-marks.png'
     assert marks.exists() or args.allow_partial, marks
     if marks.exists():
@@ -278,7 +329,7 @@ def main():
     if (args.source / 'melee-qi-ground.png').exists():
         entries.extend(ground_effects(args.source, args.destination))
     (args.source / 'packed-manifest.json').write_text(json.dumps(entries, indent=2), encoding='utf-8')
-    update_table()
+    update_index()
     print(f'Packed {len(entries)} EFT groups, {sum(e["bytes"] for e in entries):,} bytes; all WebP Q{QUALITY}.')
 
 

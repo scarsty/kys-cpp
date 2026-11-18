@@ -66,7 +66,7 @@ struct BattleAttackEffect
     BattleVfxPhase WugongPhase = BattleVfxPhase::Flight;
     bool HasLaunchPose{ };
     bool UltimateCast{};
-    KysChess::Battle::BattleAttackTravelStyle TravelStyle{};
+    KysChess::Battle::BattleAttackForm AttackForm{};
     Pointf TravelOrigin;
     Pointf TravelTarget;
     Pointf LaunchMuzzle;
@@ -122,9 +122,7 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 
 inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf head)
 {
-    if (effect.TravelStyle != KysChess::Battle::BattleAttackTravelStyle::Projectile) return 1;
-    // 劍弧與短刀刃是完整斬擊輪廓，不能用長光束的裁線把起步切成碎片。
-    if (effect.WugongVfx && battleWugongUsesSlash(effect.WugongVfx->family)) return 1;
+    if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged) return 1;
     const bool ray = effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE;
     if (!effect.HasLaunchPose || !ray) return 1.0f;
@@ -140,7 +138,7 @@ inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf hea
 
 inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf position)
 {
-    if (effect.TravelStyle != KysChess::Battle::BattleAttackTravelStyle::Projectile) return;
+    if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged) return;
     if (effect.WugongPhase == BattleVfxPhase::Strike) return;
     // 新素材已有短尾，只保留真正彈體；舊素材仍使用位置殘影。
     if (effect.WugongVfx) return;
@@ -164,7 +162,7 @@ struct BattleAttackSpriteSample
 
 inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
 {
-    return effect.TravelStyle != KysChess::Battle::BattleAttackTravelStyle::Projectile
+    return effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged
         || effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_QI_IMPACT
         || effect.VisualEffectId == KysChess::EFT_QI_CAST
@@ -195,25 +193,25 @@ inline Pointf battleStrikePosition(const BattleAttackEffect& effect, Pointf posi
 
 inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& effect, Pointf position)
 {
-    using KysChess::Battle::BattleAttackTravelStyle;
+    using KysChess::Battle::BattleAttackForm;
     const auto color = battleAttackLightColor(effect);
-    const float alpha = battleAttackRenderAlpha(effect) / 255.0f * (effect.WugongVfx ? effect.WugongVfx->size : 1.0f);
+    const float alpha = battleAttackRenderAlpha(effect) / 255.0f * battleFormVfxScale(effect.AttackForm);
     std::vector<BattleFogLight> lights;
-    if (KysChess::Battle::isBattleWave(effect.TravelStyle) && effect.WugongPhase == BattleVfxPhase::Flight)
+    if (KysChess::Battle::isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const float radius = (position - effect.TravelOrigin).norm();
-        const int steps = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? 12 : 4;
-        const int samples = effect.TravelStyle == BattleAttackTravelStyle::QiBurst ? steps : steps + 1;
+        const int steps = effect.AttackForm == BattleAttackForm::Ring ? 12 : 4;
+        const int samples = effect.AttackForm == BattleAttackForm::Ring ? steps : steps + 1;
         for (int i = 0; i < samples; ++i)
         {
-            const auto point = KysChess::Battle::battleWaveFrontPoint(effect.TravelStyle,
+            const auto point = KysChess::Battle::battleWaveFrontPoint(effect.AttackForm,
                 effect.TravelOrigin, effect.RenderDirection, radius, float(i) / steps);
             lights.push_back({point + Pointf{0, 0, 24},
                 125, color, alpha * .30f, alpha * .75f});
         }
         return lights;
     }
-    if (effect.TravelStyle == BattleAttackTravelStyle::Conduction && effect.WugongPhase == BattleVfxPhase::Flight)
+    if (effect.AttackForm == BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const int steps = std::max(1, int((effect.TravelTarget - effect.TravelOrigin).norm() / 72));
         for (int i = 0; i <= steps; ++i)
@@ -234,7 +232,7 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
         const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
         lights.push_back({effect.ImpactPosition, 115.2f, color, 1.25f * fade * fade, 0});
     }
-    if (directional) position.z += effect.TravelStyle == BattleAttackTravelStyle::QiWave ? 24 : BattleQiHeight;
+    if (directional) position.z += effect.AttackForm == BattleAttackForm::Fan ? 24 : BattleQiHeight;
     const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 3.0f) : 1.0f;
     lights.push_back({position, effect.UltimateCast ? 175.0f : 150.0f, color,
         impact ? 0.0f : strength * alpha * (effect.UltimateCast ? .65f : .40f),

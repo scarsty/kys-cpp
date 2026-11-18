@@ -274,7 +274,7 @@ private:
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
         std::set<int> effects;
         for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxAssets(effects, id);
-        collectBattleVfxAssets(effects, battleWugongEftId(BattleVfxFamily::Palm, BattleVfxPhase::Flight));
+        collectBattleVfxAssets(effects, battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight));
         for (const auto id : EFT_ALL) collectBattleVfxAssets(effects, id);
         for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id) effects.insert(id);
         for (int id : effects) groups.insert(std::format("eft/eft{:03}", id));

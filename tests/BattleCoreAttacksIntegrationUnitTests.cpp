@@ -1301,7 +1301,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay",
     CHECK(spawnEvent.sourceUnitId == 0);
     CHECK(spawnEvent.targetUnitId == 2);
     CHECK(spawnEvent.durationFrames == 2);
-    CHECK(spawnEvent.travelStyle == BattleAttackTravelStyle::Conduction);
+    CHECK(spawnEvent.attackForm == BattleAttackForm::Chain);
     CHECK(spawnEvent.visualEffectId == 44);
     CHECK(spawnEvent.position.x != 0.0f);
     CHECK(spawnEvent.velocity.x > 0.0f);

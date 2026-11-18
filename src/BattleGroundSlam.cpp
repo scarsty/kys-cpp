@@ -18,7 +18,7 @@ void BattleGroundSlam::advance()
 void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& event, Pointf position)
 {
     using KysChess::Battle::BattleVisualEventType;
-    if (event.type != BattleVisualEventType::ProjectileHit || !event.meleeContact
+    if (event.type != BattleVisualEventType::ProjectileHit || event.attackForm != KysChess::Battle::BattleAttackForm::Melee
         || event.visualEffectId < 0) return;
     // 範圍命中共用一組落點動畫，避免每名受擊者各疊一個大光圈。
     for (const auto& wave : waves_)
@@ -37,8 +37,7 @@ void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& even
     const auto profile = battleWugongVfxProfile(event.visualEffectId);
     wave.color = profile ? profile->color : KysChess::Battle::BattlePresentationColor{200, 215, 225, 255};
     wave.eftId = event.ultimateCast ? KysChess::EFT_GROUND_SLAM
-        : profile && (battleWugongUsesSlash(profile->family) || profile->family == BattleVfxFamily::Sword)
-            ? KysChess::EFT_SWORD_ERUPTION : KysChess::EFT_MELEE_CONTACT;
+        : KysChess::EFT_MELEE_CONTACT;
     wave.durationFrames = event.ultimateCast ? BattleGroundSlamDurationFrames : 12;
     constexpr size_t MaxWaves = 8;
     if (waves_.size() == MaxWaves) waves_.erase(waves_.begin());

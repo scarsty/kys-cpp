@@ -62,7 +62,7 @@ void dummy(Pointf foot)
 }
 
 void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Pointf direction, float distance,
-    BattleAttackTravelStyle style = BattleAttackTravelStyle::Projectile, int duration = 120)
+    BattleAttackForm style = BattleAttackForm::Ranged, int duration = 120)
 {
     BattleAttackEffect projectile;
     projectile.Frame = age;
@@ -72,7 +72,7 @@ void previewFlight(const BattleVfxProfile& profile, int age, Pointf muzzle, Poin
     projectile.VisualEffectId = profile.flightEftId;
     projectile.WugongVfx = profile;
     projectile.Pos = direction * distance;
-    projectile.TravelStyle = style;
+    projectile.AttackForm = style;
     projectile.TravelTarget = direction * 152;
     const auto screen = [&](Pointf p) { return muzzle + Pointf{p.x, p.y * .5f - p.z + BattleQiHeight}; };
     if (isBattleWave(style))
@@ -290,13 +290,14 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
     assert(resolved);
     const auto& profile = *resolved;
     const bool melee = mode_ == Mode::Melee || mode_ == Mode::MeleeUltimate;
-    const bool piercing = profile.family == BattleVfxFamily::Finger;
+    const bool piercing = !melee && magic.RangedAttackForm == BattleAttackForm::Ranged
+        && (magic.AttackAreaType == 1 || magic.AttackAreaType == 2);
     const auto effect = [&](BattleVfxPhase phase, int age, int duration, Pointf anchor,
         float angle = 0, float reveal = 1.0f, float opacity = 1.0f)
     {
         if (age < 0 || age >= duration) return;
         const float alpha = opacity * (phase == BattleVfxPhase::Flight ? std::min(1.0f, (age + 1) / 4.0f) : 1.0f);
-        drawBattleWugongSprite(profile, phase, age, duration, anchor, 1, angle, reveal, alpha, piercing);
+        drawBattleWugongSprite(profile, phase, age, duration, anchor, battleFormVfxScale(melee ? BattleAttackForm::Melee : magic.RangedAttackForm), angle, reveal, alpha, piercing);
     };
     const int meleeAge = frame_ % 48;
     if (melee && meleeAge >= 16 && meleeAge < 16 + BattleGroundSlamDurationFrames)
@@ -307,14 +308,13 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
         wave.ultimate = mode_ == Mode::MeleeUltimate;
         wave.radius = wave.ultimate ? 118 : 64;
         wave.durationFrames = wave.ultimate ? 20 : 12;
-        wave.eftId = wave.ultimate ? EFT_GROUND_SLAM : battleWugongUsesSlash(profile.family)
-            ? EFT_SWORD_ERUPTION : EFT_MELEE_CONTACT;
+        wave.eftId = wave.ultimate ? EFT_GROUND_SLAM : EFT_MELEE_CONTACT;
         if (wave.ageFrames < wave.durationFrames)
         drawBattleGroundSlam(wave, [&](Pointf p) -> std::optional<Pointf> {
             return Pointf{x + 200 + p.x * .6f, y + 70 + (p.y * .5f - p.z) * .6f};
         });
     }
-    const bool conduction = magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction;
+    const bool conduction = magic.RangedAttackForm == BattleAttackForm::Chain;
     dummy({float(x + (melee ? 166 : 52)), float(y) + BattleQiHeight});
     if (melee || !conduction) dummy({float(x + 230), float(y) + BattleQiHeight});
     if (melee)
@@ -324,6 +324,7 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
         if (age >= 16 && age < 16 + BattleMeleeStrikeFrames)
         {
             BattleAttackEffect strike;
+            strike.AttackForm = BattleAttackForm::Melee;
             strike.WugongVfx = profile;
             strike.WugongPhase = BattleVfxPhase::Strike;
             strike.SourceUnitId = 0;
@@ -357,7 +358,7 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
                 BattleAttackEffect chain;
                 chain.WugongVfx = profile;
                 chain.VisualEffectId = profile.flightEftId;
-                chain.TravelStyle = BattleAttackTravelStyle::Conduction;
+                chain.AttackForm = BattleAttackForm::Chain;
                 chain.TravelOrigin = previous;
                 chain.TravelTarget = target;
                 chain.Frame = age;
@@ -376,12 +377,12 @@ void BattleEffectsPreview::drawProjectile(const ChessMagicDefinition& magic, int
     const int travelFrames = int(std::ceil(152 / speed));
     if (frame_ >= 16 && frame_ < 16 + travelFrames)
     {
-        previewFlight(profile, frame_ - 16, {float(x + (magic.BattleTravelStyle == BattleAttackTravelStyle::QiBurst ? 52 : 78)), float(y)}, {1, 0},
-            std::min(152.0f, (frame_ - 16) * speed), magic.BattleTravelStyle, travelFrames);
+        previewFlight(profile, frame_ - 16, {float(x + (magic.RangedAttackForm == BattleAttackForm::Ring ? 52 : 78)), float(y)}, {1, 0},
+            std::min(152.0f, (frame_ - 16) * speed), magic.RangedAttackForm, travelFrames);
         if (mode_ == Mode::MultiHit)
             for (float angle : explicitFlankAngles(content_, magic.ID))
                 previewFlight(profile, frame_ - 16, {float(x + 78), float(y)},
-                    {std::cos(angle), std::sin(angle)}, (frame_ - 16) * speed, magic.BattleTravelStyle, travelFrames);
+                    {std::cos(angle), std::sin(angle)}, (frame_ - 16) * speed, magic.RangedAttackForm, travelFrames);
     }
     const int hits = mode_ == Mode::MultiHit ? 3 : 1;
     for (int hit = 0; hit < hits; ++hit)
@@ -426,6 +427,7 @@ void BattleEffectsPreview::drawCrowd()
         if (age >= 6 && age < 14)
         {
             BattleAttackEffect cast;
+            cast.AttackForm = melee ? BattleAttackForm::Melee : magic.RangedAttackForm;
             cast.WugongVfx = profile;
             cast.VisualEffectId = magic.BattleVisualEffectID;
             cast.WugongPhase = BattleVfxPhase::Cast;
@@ -438,6 +440,7 @@ void BattleEffectsPreview::drawCrowd()
         if (melee && age >= 14 && age < 26)
         {
             BattleAttackEffect hit;
+            hit.AttackForm = BattleAttackForm::Melee;
             hit.WugongVfx = profile;
             hit.WugongPhase = BattleVfxPhase::Strike;
             hit.Frame = age - 14;
@@ -449,7 +452,7 @@ void BattleEffectsPreview::drawCrowd()
             add(hit);
             BattleVisualEvent event;
             event.type = BattleVisualEventType::ProjectileHit;
-            event.meleeContact = true;
+            event.attackForm = KysChess::Battle::BattleAttackForm::Melee;
             event.effectId = i;
             event.sourceUnitId = i;
             event.visualEffectId = magic.BattleVisualEffectID;
@@ -461,25 +464,25 @@ void BattleEffectsPreview::drawCrowd()
         }
         if (melee || age < 14) continue;
         const float speed = 12 * magic.BattleProjectileSpeedPct / 100.0f;
-        const int flightFrames = magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? 2 : int(std::ceil(510 / speed));
+        const int flightFrames = magic.RangedAttackForm == BattleAttackForm::Chain ? 2 : int(std::ceil(510 / speed));
         const int flightAge = age - 14;
-        if (flightAge < flightFrames || (magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction && flightAge < 8))
+        if (flightAge < flightFrames || (magic.RangedAttackForm == BattleAttackForm::Chain && flightAge < 8))
         {
             BattleAttackEffect flight;
             flight.VisualAttackId = i;
             flight.VisualEffectId = magic.BattleVisualEffectID;
             flight.WugongVfx = profile;
             flight.Frame = flightAge;
-            flight.TotalFrame = magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? 8 : flightFrames;
-            flight.TravelStyle = magic.BattleTravelStyle;
+            flight.TotalFrame = magic.RangedAttackForm == BattleAttackForm::Chain ? 8 : flightFrames;
+            flight.AttackForm = magic.RangedAttackForm;
             flight.RenderDirection = {sign, 0};
-            flight.HasLaunchPose = flight.TravelStyle == BattleAttackTravelStyle::Projectile;
+            flight.HasLaunchPose = flight.AttackForm == BattleAttackForm::Ranged;
             flight.LaunchMuzzle = foot + Pointf{sign * BattleQiHandReach, 0};
-            flight.TravelOrigin = magic.BattleTravelStyle == BattleAttackTravelStyle::QiBurst ? foot : flight.LaunchMuzzle;
+            flight.TravelOrigin = magic.RangedAttackForm == BattleAttackForm::Ring ? foot : flight.LaunchMuzzle;
             flight.TravelTarget = target;
             flight.Pos = flight.TravelOrigin + Pointf{sign * std::min(510.0f, flightAge * speed), 0};
             add(flight);
-            if (flight.TravelStyle == BattleAttackTravelStyle::Conduction)
+            if (flight.AttackForm == BattleAttackForm::Chain)
                 for (int hop = 1; hop <= magic.BattleConduction.bounceCount; ++hop)
                 {
                     const int hopAge = flightAge - hop * 2;
@@ -492,9 +495,10 @@ void BattleEffectsPreview::drawCrowd()
                     add(chain);
                 }
         }
-        if (flightAge >= flightFrames && flightAge < flightFrames + 10 && !isBattleWave(magic.BattleTravelStyle))
+        if (flightAge >= flightFrames && flightAge < flightFrames + 10 && !isBattleWave(magic.RangedAttackForm))
         {
             BattleAttackEffect impact;
+            impact.AttackForm = magic.RangedAttackForm;
             impact.WugongVfx = profile;
             impact.WugongPhase = BattleVfxPhase::Impact;
             impact.Frame = flightAge - flightFrames;
@@ -533,7 +537,7 @@ void BattleEffectsPreview::drawCrowd()
         }
     drawBattleSurfaceLight(ground->getTexture(), lighting_, world, positions, uv, indices, true);
     for (const auto& effect : effects)
-        if (isBattleWave(effect.TravelStyle)) drawBattleWave(effect, screen);
+        if (isBattleWave(effect.AttackForm)) drawBattleWave(effect, screen);
     for (const auto& slam : slams)
         drawBattleGroundSlam(slam, [&](Pointf p) -> std::optional<Pointf> { return screen(p); });
     std::ranges::sort(actors, {}, [](const Actor& actor) { return actor.foot.y; });
@@ -556,7 +560,7 @@ void BattleEffectsPreview::drawCrowd()
             int(anchor.x) - Font::getTextDrawSize(magic.Name) * 7, int(anchor.y) + 4, ink);
     }
     for (const auto& effect : effects)
-        if (!isBattleWave(effect.TravelStyle)) drawBattleAttackEffect(effect, effect.Pos, project);
+        if (!isBattleWave(effect.AttackForm)) drawBattleAttackEffect(effect, effect.Pos, project);
     Font::getInstance()->draw("全棋池逐招輪播 · 共用正式光照與特效渲染 · 素材／呈現預覽", 16, 40, 590, ink);
 }
 
@@ -575,7 +579,7 @@ void BattleEffectsPreview::drawBackground()
         font->draw(std::format("{} · {}", magic.ID, magic.Name), 24, 64, 92, ink);
         drawProjectile(magic, 420, 310);
         font->draw("素材時間軸，不執行傷害結算；使用SQL投遞設定及正式渲染器", 18, 64, 554, muted);
-        if (isBattleWave(magic.BattleTravelStyle))
+        if (isBattleWave(magic.RangedAttackForm))
             font->draw("亮脊代表波前；判定掃過前後幀並計入角色身體半徑，外圍柔光不增加範圍", 18, 64, 582, muted);
     }
     else for (int i = 0; i < 8; ++i)
@@ -609,9 +613,9 @@ void BattleEffectsPreview::drawBackground()
             drawProjectile(magic, x, y + 142);
             font->draw(mode_ == Mode::Melee ? "近戰短擊 · 手部出招／地面接觸"
                 : mode_ == Mode::MeleeUltimate ? "近戰絕招 · 短擊／地面衝擊"
-                : magic.BattleTravelStyle == BattleAttackTravelStyle::Conduction ? "連鎖 · 逐跳衰減"
-                : magic.BattleTravelStyle == BattleAttackTravelStyle::QiWave ? "扇形 · 向前掃過"
-                : magic.BattleTravelStyle == BattleAttackTravelStyle::QiBurst ? "環形 · 由自身向外擴張"
+                : magic.RangedAttackForm == BattleAttackForm::Chain ? "連鎖 · 逐跳衰減"
+                : magic.RangedAttackForm == BattleAttackForm::Fan ? "扇形 · 向前掃過"
+                : magic.RangedAttackForm == BattleAttackForm::Ring ? "環形 · 由自身向外擴張"
                 : mode_ == Mode::MultiHit ? "主彈連擊 · 保留招式側翼"
                 : frame_ < 16 ? "起手" : frame_ < 48 ? "飛行彈道" : frame_ < 64 ? "接觸／貫穿" : "消散", 14, x + 16, y + 238, muted);
         }
@@ -631,10 +635,10 @@ UiTask<void> showBattleEffectsPreview(UiFlow& ui, int initialSkillId)
     for (const auto& [id, magic] : content->magics())
     {
         if (initialSkillId >= 0 && id != initialSkillId) continue;
-        collectBattleVfxAssets(effects, magic.BattleVisualEffectID);
+        collectBattleVfxAssets(effects, magic.BattleVisualEffectID, isBattleWave(magic.RangedAttackForm));
     }
     for (int id : effects) loads.addTextureGroup("武功分鏡與波前", std::format("eft/eft{:03}", id));
-    for (int id : {EFT_MELEE_CONTACT, EFT_GROUND_SLAM, EFT_SWORD_ERUPTION})
+    for (int id : {EFT_MELEE_CONTACT, EFT_GROUND_SLAM})
         loads.addTextureGroup("落點與氣浪", std::format("eft/eft{:03}", id));
     loads.addTextureGroup("預覽地面", "battle-earth");
     for (int roleId : content->poolRoleIds())

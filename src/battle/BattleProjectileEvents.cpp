@@ -33,10 +33,9 @@ void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState
         presentation.velocity = attack->state.velocity;
         presentation.operationKind = toPresentationOperationKind(attack->state.operationType);
         presentation.through = attack->state.through;
-        presentation.meleeContact = attack->state.delivery == BattleAttackDelivery::contact();
         presentation.ultimateCast = attack->provenance.cast.ultimate;
         presentation.meleeSplashRadius = attack->state.sharedMeleeSplashCount > 0 ? float(BattleMeleeSplashRadius) : 0.0f;
-        presentation.travelStyle = attack->state.travelStyle;
+        presentation.attackForm = attack->state.attackForm;
         presentation.travelOrigin = attack->state.travelOrigin;
         presentation.travelTarget = attack->state.position
             + attack->state.velocity * float(std::max(0, attack->state.totalFrame - attack->frame));

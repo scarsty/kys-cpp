@@ -13,25 +13,12 @@ using KysChess::Battle::BattlePresentationColor;
 
 namespace
 {
-enum class Link { Jagged, Straight, Ripple, Fine, Star };
-
-struct SpriteShape
-{
-    float x, y, alpha;
-
-    BattleVfxSpriteAppearance appearance() const { return {{x, y}, alpha}; }
-};
-
 struct FamilyDefinition
 {
     int firstEft;
     int waveEft;
     BattlePresentationColor light;
-    float size;
     float bodyLength;
-    Link link;
-    bool slash;
-    SpriteShape flight, impact, cancel;
 };
 
 constexpr BattlePresentationColor lightColor(unsigned rgb)
@@ -72,8 +59,8 @@ int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
 int battleWaveEftId(BattleVfxFamily family)
 {
     const int wave = definition(family).waveEft;
-    assert(wave >= 0);
-    return wave;
+    // 武功換成波形時可立即使用共用波前，幾何始終由實際標籤決定。
+    return wave >= 0 ? wave : definition(BattleVfxFamily::Eft241).waveEft;
 }
 
 std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId)
@@ -84,22 +71,10 @@ std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId)
     return family;
 }
 
-bool battleWugongUsesSlash(BattleVfxFamily family)
-{
-    return definition(family).slash;
-}
-
-BattleVfxGeometry battleConductionGeometry(BattleVfxFamily family, Pointf from, Pointf to, int frame, int seed,
+BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
     BattlePresentationColor color, float alpha)
 {
     BattleVfxGeometry strokes;
-    const auto link = definition(family).link;
-    if (link == Link::Straight)
-    {
-        // 以一條棋路及落點棋子辨識傳導。
-        BattleVfxShapes::line(strokes, from, to, color, 1.15f, alpha * .58f);
-        return strokes;
-    }
     const auto direction = to - from;
     auto side = Pointf{-direction.y, direction.x};
     side.normXYTo(1);
@@ -110,15 +85,9 @@ BattleVfxGeometry battleConductionGeometry(BattleVfxFamily family, Pointf from, 
         const float t = float(i) / count;
         const auto hash = static_cast<std::uint32_t>(seed * 97 + i * 101 + frame / 2 * 53);
         const float jitter = (int((hash * 2654435761u) >> 26) - 32) / 32.0f;
-        const float envelope = std::sin(t * std::numbers::pi_v<float>);
-        const float bend = i == count ? 0
-            : link == Link::Ripple ? envelope * std::sin(t * 8 + frame * .16f) * 7
-            : link == Link::Fine ? jitter * 1.5f
-            : link == Link::Star ? jitter * 3 : jitter * 6;
+        const float bend = i == count ? 0 : jitter * 3.0f;
         const auto next = from + direction * t + side * bend;
-        BattleVfxShapes::line(strokes, previous, next, color, 3.5f, alpha * .14f);
-        BattleVfxShapes::line(strokes, previous, next, color, 1.3f, alpha * .85f);
-        BattleVfxShapes::line(strokes, previous, next, {230, 242, 255, 255}, .65f, alpha * .7f);
+        BattleVfxShapes::line(strokes, previous, next, color, 1.3f, alpha * .75f);
         previous = next;
     }
     return strokes;
@@ -169,9 +138,9 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
         switch (static_cast<BattleVfxPhase>(eftId - style.firstEft))
         {
         case BattleVfxPhase::Cast: return {{.62f, .62f}, .90f};
-        case BattleVfxPhase::Flight: return style.flight.appearance();
-        case BattleVfxPhase::Impact: return style.impact.appearance();
-        case BattleVfxPhase::Cancel: return style.cancel.appearance();
+        case BattleVfxPhase::Flight: return {{.54f, .46f}, .90f};
+        case BattleVfxPhase::Impact: return {{.74f, .74f}, 1};
+        case BattleVfxPhase::Cancel: return {{.78f, .78f}, .85f};
         default: std::unreachable();
         }
     }
@@ -181,20 +150,27 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
 std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
 {
     using namespace KysChess;
-    using enum BattleVfxFamily;
-    if (effectId == EFT_QI_PROJECTILE)
-        return BattleVfxProfile{Finger, {255, 222, 152, 255}, 1, effectId};
-    if (effectId == EFT_MERIDIAN_PROJECTILE)
-        return BattleVfxProfile{Finger, {184, 255, 222, 255}, 1, effectId};
-    if (effectId == EFT_PALM_PROJECTILE)
-        return BattleVfxProfile{Palm, {180, 232, 255, 255}, 1, effectId};
+    if (isSignatureBattleEffect(effectId))
+    {
+        BattlePresentationColor color{};
+        switch (effectId)
+        {
+#define WUGONG_FAMILY(...)
+#define WUGONG_SIGNATURE_LIGHT(eft, rgb) case eft: color = lightColor(rgb); break;
+#include "BattleWugongFamilies.inc"
+#undef WUGONG_SIGNATURE_LIGHT
+#undef WUGONG_FAMILY
+        }
+        const auto family = effectId == EFT_PALM_PROJECTILE ? BattleVfxFamily::Eft241 : BattleVfxFamily::Eft245;
+        return BattleVfxProfile{family, color, effectId};
+    }
     if (effectId == EFT_SHIELD_BLAST)
-        return battleWugongVfxProfile(battleWugongEftId(Protection, BattleVfxPhase::Flight));
+        return battleWugongVfxProfile(battleWugongEftId(BattleVfxFamily::Eft297, BattleVfxPhase::Flight));
     const auto resolved = battleVfxFamilyForEft(effectId);
     if (!resolved) return std::nullopt;
     const auto family = *resolved;
     const auto& spec = definition(family);
-    return BattleVfxProfile{family, spec.light, spec.size,
+    return BattleVfxProfile{family, spec.light,
         battleWugongEftId(family, BattleVfxPhase::Flight)};
 }
 
@@ -221,7 +197,7 @@ float battleWugongBodyLength(const BattleVfxProfile& profile)
 {
     const float length = profile.flightEftId == KysChess::EFT_QI_PROJECTILE ? 150
         : profile.flightEftId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180
-        : definition(profile.family).bodyLength * profile.size;
+        : definition(profile.family).bodyLength;
     return length * battleVfxSpriteAppearance(profile.flightEftId).scale.x;
 }
 
@@ -245,7 +221,6 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
             if (event.effectId != magic.EffectID) break;
             event.effectId = magic.BattleVisualEffectID;
             event.visualEffectId = event.effectId;
-            event.travelStyle = magic.BattleTravelStyle;
             break;
         case BattleVisualEventType::ProjectileSpawned:
         case BattleVisualEventType::ProjectileMoved:
@@ -265,7 +240,7 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
             log.visualEffectId = magicFor(log.skillId).BattleVisualEffectID;
 }
 
-void collectBattleVfxAssets(std::set<int>& assets, int effectId)
+void collectBattleVfxAssets(std::set<int>& assets, int effectId, bool needsWave)
 {
     if (effectId < 0) return;
     assets.insert(effectId);
@@ -275,5 +250,5 @@ void collectBattleVfxAssets(std::set<int>& assets, int effectId)
         BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
         assets.insert(battleWugongEftId(*profile, phase));
     const int wave = definition(profile->family).waveEft;
-    if (wave >= 0) assets.insert(wave);
+    if (needsWave || wave >= 0) assets.insert(battleWaveEftId(profile->family));
 }

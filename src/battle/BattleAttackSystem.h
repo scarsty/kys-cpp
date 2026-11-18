@@ -75,7 +75,7 @@ struct BattleAttackPayload
     // 同一彈體接觸時依次結算；不再建立散射飛行物。
     std::vector<int> additionalHitStrengthPcts;
     int sharedMeleeSplashCount{};
-    BattleAttackTravelStyle travelStyle{};
+    BattleAttackForm attackForm{};
     Pointf travelOrigin;
     bool suppressNearbyTrackingProjectileProc = false;
     BattleDamageKind damageKind = BattleDamageKind::Physical;
@@ -90,7 +90,8 @@ struct BattleAttackPayload
         BattleProjectilePayloadClass payloadClass,
         BattleAttackReflectionLineageKind reflectionLineage) : delivery(delivery),
                                                                payloadClass(payloadClass),
-                                                               reflectionLineage(reflectionLineage)
+                                                               reflectionLineage(reflectionLineage),
+                                                               attackForm(delivery == BattleAttackDelivery::contact() ? BattleAttackForm::Melee : BattleAttackForm::Ranged)
     {
     }
 };

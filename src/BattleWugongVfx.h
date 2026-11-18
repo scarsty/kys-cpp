@@ -25,17 +25,28 @@ inline constexpr int BattleStatusLastEft = 328;
 int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase);
 int battleWaveEftId(BattleVfxFamily family);
 std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId);
-bool battleWugongUsesSlash(BattleVfxFamily family);
 // 收集執行時可繪製的分鏡、近戰短擊與波前，也支援獨立單組 EFT。
-void collectBattleVfxAssets(std::set<int>& assets, int effectId);
+void collectBattleVfxAssets(std::set<int>& assets, int effectId, bool needsWave = false);
 
 struct BattleVfxProfile
 {
     BattleVfxFamily family{};
     KysChess::Battle::BattlePresentationColor color;
-    float size = 1.0f;
     int flightEftId{};
 };
+
+// 波前與多目標接觸共用較小的顯示比例，以免覆蓋棋子。
+constexpr float battleFormVfxScale(KysChess::Battle::BattleAttackForm form)
+{
+    using enum KysChess::Battle::BattleAttackForm;
+    switch (form)
+    {
+    case Ring: return .62f;
+    case Fan: return .72f;
+    case Chain: return .80f;
+    default: return 1;
+    }
+}
 
 struct BattleVfxStroke
 {
@@ -47,7 +58,7 @@ struct BattleVfxStroke
 
 using BattleVfxGeometry = std::vector<BattleVfxStroke>;
 
-BattleVfxGeometry battleConductionGeometry(BattleVfxFamily family, Pointf from, Pointf to, int frame, int seed,
+BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
     KysChess::Battle::BattlePresentationColor color, float alpha = 1);
 
 struct BattleVfxProjection

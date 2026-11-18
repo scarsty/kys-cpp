@@ -206,7 +206,7 @@ TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attac
         unit(4, 1, 90, 70), unit(5, 1, 200, 0), unit(6, 1, -100, 0), unit(7, 0, 100, 0)});
     auto wave = attack(10, 1, 0, 0);
     wave.state.delivery = BattleAttackDelivery::effect();
-    wave.state.travelStyle = BattleAttackTravelStyle::QiWave;
+    wave.state.attackForm = BattleAttackForm::Fan;
     wave.state.velocity = {100, 0};
     wave.state.through = true;
     wave.state.totalFrame = 6;
@@ -244,7 +244,7 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     units.requireCore(5).invincible = 1;
     auto wave = attack(10, 1, 0, 0);
     wave.state.delivery = BattleAttackDelivery::effect();
-    wave.state.travelStyle = BattleAttackTravelStyle::QiBurst;
+    wave.state.attackForm = BattleAttackForm::Ring;
     wave.state.velocity = {100, 0};
     wave.state.through = true;
     world.addAttack(std::move(wave));
@@ -335,7 +335,7 @@ TEST_CASE("BattleAttackSystem_AppliesBouncePrimeOnlyToEligibleRequests", "[battl
 TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionButDoesNotConvertWaves", "[battle][attack][wave]")
 {
     auto request = spawnRequest();
-    request.initial.travelStyle = BattleAttackTravelStyle::Conduction;
+    request.initial.attackForm = BattleAttackForm::Chain;
     request.initial.bounceRemaining = 2;
     request.initial.bounceChancePct = 100;
     request.initial.bounceRange = 220;
@@ -344,7 +344,7 @@ TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionButDoesNotConvertWaves
     CHECK(request.initial.bounceChancePct == 100);
     CHECK(request.initial.bounceRange == 220);
     request.initial.delivery = BattleAttackDelivery::effect();
-    request.initial.travelStyle = BattleAttackTravelStyle::QiWave;
+    request.initial.attackForm = BattleAttackForm::Fan;
     CHECK_FALSE(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
     CHECK(request.initial.bounceRemaining == 4);
 }
@@ -1246,7 +1246,7 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     CHECK(bounce.state.preferredTargetUnitId == 3);
     CHECK(bounce.state.requirePreferredTarget);
     CHECK_FALSE(bounce.state.track);
-    CHECK(bounce.state.travelStyle == BattleAttackTravelStyle::Conduction);
+    CHECK(bounce.state.attackForm == BattleAttackForm::Chain);
     CHECK(bounce.state.totalFrame == 2);
     CHECK_FALSE(bounce.state.through);
     CHECK(bounce.state.ignoreProjectileCancel);
@@ -1322,7 +1322,7 @@ TEST_CASE("Conduction bounce deductions use the original basis", "[battle][attac
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, 20, 0),
         unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0)});
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.travelStyle = BattleAttackTravelStyle::Conduction;
+    projectile.state.attackForm = BattleAttackForm::Chain;
     projectile.state.bounceDamageReductionPerBouncePct = ultimate ? 15 : 25;
     projectile.state.velocity = {10, 0, 0};
     projectile.state.bounceRemaining = 3;

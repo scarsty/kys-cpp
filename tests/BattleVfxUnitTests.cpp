@@ -43,16 +43,20 @@ TEST_CASE("Preloading follows the renderer through aliased strikes, waves and in
             BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
             CHECK(assets.contains(battleWugongEftId(profile, phase)));
     }
-    const auto family = BattleVfxFamily::NineYangSun;
+    const auto family = BattleVfxFamily::Eft390;
     collectBattleVfxAssets(assets, battleWugongEftId(family, BattleVfxPhase::Flight));
     CHECK(assets.contains(battleWaveEftId(family)));
-    CHECK_FALSE(assets.contains(battleWaveEftId(BattleVfxFamily::TaijiRing)));
+    CHECK_FALSE(assets.contains(battleWaveEftId(BattleVfxFamily::Eft362)));
+
+    assets.clear();
+    collectBattleVfxAssets(assets, battleWugongEftId(BattleVfxFamily::Eft249, BattleVfxPhase::Flight), true);
+    CHECK(assets.contains(battleWaveEftId(BattleVfxFamily::Eft249)));
 }
 
 TEST_CASE("Rendered wave front follows the same radial and fan contact geometry", "[battle][vfx][wave]")
 {
     const Pointf origin{140, 220};
-    for (const auto style : {BattleAttackTravelStyle::QiWave, BattleAttackTravelStyle::QiBurst})
+    for (const auto style : {BattleAttackForm::Fan, BattleAttackForm::Ring})
         for (const Pointf direction : {Pointf{1, 0}, Pointf{0, 1}, Pointf{-1, 0}, Pointf{0, -1}})
             for (int i = 0; i <= 24; ++i)
             {
@@ -60,16 +64,16 @@ TEST_CASE("Rendered wave front follows the same radial and fan contact geometry"
                 CHECK(battleWaveContacts(style, origin, direction, 175, 185, .01f, point));
                 CHECK_FALSE(battleWaveContacts(style, origin, direction, 100, 120, 1, point));
             }
-    CHECK_FALSE(battleWaveContacts(BattleAttackTravelStyle::QiWave, origin, {1, 0}, 175, 185, 1,
+    CHECK_FALSE(battleWaveContacts(BattleAttackForm::Fan, origin, {1, 0}, 175, 185, 1,
         origin + Pointf{-180, 0}));
-    CHECK_FALSE(battleWaveContacts(BattleAttackTravelStyle::QiWave, origin, {1, 0}, 175, 185, 1,
+    CHECK_FALSE(battleWaveContacts(BattleAttackForm::Fan, origin, {1, 0}, 175, 185, 1,
         origin + Pointf{140, 110}));
 }
 
 TEST_CASE("EFT asset families choose silhouettes without skill IDs or martial categories", "[battle][vfx]")
 {
-    for (const auto family : {BattleVfxFamily::Palm, BattleVfxFamily::Sword, BattleVfxFamily::Blade,
-        BattleVfxFamily::Staff, BattleVfxFamily::Dragon, BattleVfxFamily::Whip, BattleVfxFamily::Sound})
+    for (const auto family : {BattleVfxFamily::Eft241, BattleVfxFamily::Eft249, BattleVfxFamily::Eft253,
+        BattleVfxFamily::Eft257, BattleVfxFamily::Eft289, BattleVfxFamily::Eft261, BattleVfxFamily::Eft269})
     {
         const int eft = battleWugongEftId(family, BattleVfxPhase::Flight);
         const auto profile = battleWugongVfxProfile(eft);
@@ -78,7 +82,6 @@ TEST_CASE("EFT asset families choose silhouettes without skill IDs or martial ca
         CHECK(battleWugongEftId(*profile, BattleVfxPhase::Flight) == eft);
     }
     CHECK_FALSE(battleWugongVfxProfile(999));
-    CHECK(battleWugongVfxProfile(226)->color.g > battleWugongVfxProfile(221)->color.g);
 }
 
 TEST_CASE("Status cues freeze with simulation frames and expire after real removal", "[battle][vfx]")

@@ -60,7 +60,7 @@ struct RuntimeCastSkillProfile
     double blinkReach{};
     bool forceRanged = false;
     bool forceMelee{};
-    bool rangedStyle = false;
+    BattleAttackForm form = BattleAttackForm::Melee;
 };
 
 struct BattleActionFrameState
@@ -343,7 +343,7 @@ void refreshMovementSkillProfile(
     movementUnit.reach = skill.reach > 0.0
         ? skill.reach
         : state.movement.config.meleeAttackReach;
-    movementUnit.style = skill.rangedStyle ? CombatStyle::Ranged : CombatStyle::Melee;
+    movementUnit.style = skill.form != BattleAttackForm::Melee ? CombatStyle::Ranged : CombatStyle::Melee;
     movementUnit.taXue = policies.dashAttack;
 }
 
@@ -351,23 +351,6 @@ void refreshMovementSkillProfile(
 bool runtimeForcedRangedMagic(const BattleActionSkillSeed& skill, bool forceRanged)
 {
     return forceRanged && (skill.attackAreaType == 0 || skill.attackAreaType == 3);
-}
-
-bool runtimeProjectileStyleMagic(const BattleActionSkillSeed& skill, bool forceRanged)
-{
-    return skill.id >= 0
-        && (skill.attackAreaType == 1
-            || skill.attackAreaType == 2
-            || runtimeForcedRangedMagic(skill, forceRanged));
-}
-
-bool runtimeBattleRangedStyle(const BattleActionSkillSeed& skill, bool forceRanged)
-{
-    return skill.id >= 0
-        && (skill.attackAreaType == 1
-            || skill.attackAreaType == 2
-            || skill.attackAreaType == 3
-            || runtimeForcedRangedMagic(skill, forceRanged));
 }
 
 double runtimeBattleBlinkReach(
@@ -400,26 +383,6 @@ double runtimeBattleBlinkReach(
     return std::max(
         movementConfig.tileWidth * 3.0,
         static_cast<double>(skill.selectDistance) * movementConfig.tileWidth);
-}
-
-double runtimeEffectiveBattleReach(
-    const BattleActionSkillSeed& skill,
-    bool forceRanged,
-    const BattleMovementConfig& movementConfig,
-    double meleeAttackHitRadius,
-    const BattleActionRulesConfig& actionRules,
-    const BattleCastGeometry& geometry)
-{
-    if (skill.id < 0)
-    {
-        return std::min(movementConfig.maxRangedReach, movementConfig.tileWidth * 2.0);
-    }
-    const auto operation = runtimeProjectileStyleMagic(skill, forceRanged)
-        ? BattleOperationType::RangedProjectile
-        : skill.attackAreaType == 3 ? BattleOperationType::TrackingProjectile : BattleOperationType::Melee;
-    return battleAttackReach(operation, battleAttackForm(operation, skill.travelStyle),
-        skill.selectDistance, movementConfig, geometry,
-        meleeAttackHitRadius, actionRules.heavyAttackReach);
 }
 
 RuntimeCastSkillProfile makeRuntimeCastSkillProfile(
@@ -468,15 +431,12 @@ RuntimeCastSkillProfile makeRuntimeCastSkillProfile(
             && policies.rangeOverride->projectileSpeedPct > 0
         ? policies.rangeOverride->projectileSpeedPct
         : seed.projectileSpeedPct;
-    profile.reach = runtimeEffectiveBattleReach(
-        effectiveSeed,
-        profile.forceRanged,
-        state.movement.config,
-        state.attacks.hitRadius,
-        state.action.actionRules,
-        state.action.castGeometry);
-    profile.rangedStyle = runtimeBattleRangedStyle(effectiveSeed, profile.forceRanged);
-    profile.blinkReach = profile.rangedStyle && effectiveSeed.travelStyle == BattleAttackTravelStyle::QiBurst
+    const auto operation = battleSkillOperation(effectiveSeed.attackAreaType, profile.forceRanged);
+    if (operation == BattleOperationType::None) return profile;
+    profile.form = resolveBattleAttackForm(operation, effectiveSeed.attackForm);
+    profile.reach = battleAttackReach(operation, profile.form, effectiveSeed.selectDistance, state.movement.config,
+        state.action.castGeometry, state.attacks.hitRadius, state.action.actionRules.heavyAttackReach);
+    profile.blinkReach = profile.form == BattleAttackForm::Ring
         ? profile.reach : runtimeBattleBlinkReach(
         effectiveSeed,
         profile.forceRanged,
@@ -521,9 +481,8 @@ BattleCastSkillState makeRuntimeCastSkillState(
     skill.extraProjectileCount = 0;
     skill.reach = profile.reach;
     skill.forceRanged = profile.forceRanged;
-    skill.rangedStyle = profile.rangedStyle;
     skill.blinkReach = profile.blinkReach;
-    skill.travelStyle = seed.travelStyle;
+    skill.rangedForm = seed.attackForm;
     skill.conduction = seed.conduction;
     return skill;
 }
@@ -562,10 +521,7 @@ void refreshPlannedCastExactRuntimePolicies(
     input.unit.blinkAttackEnabled = policies.blinkAttack;
     input.unit.emitDashFollowUpSkillAttack = policies.dashAttack && seed.id >= 0;
     input.unit.dashFollowUpOperationType = seed.id >= 0
-        ? (runtimeForcedRangedMagic(seed, selectedSkill.forceRanged)
-            ? BattleOperationType::RangedProjectile
-            : BattleCombatIntentPlanner().operationTypeForAttackArea(
-                selectedSkill.attackAreaType))
+        ? selectedSkill.operation()
         : BattleOperationType::None;
 }
 
@@ -740,9 +696,7 @@ BattleCastInput makeRuntimeCastInputFromSeed(
     input.unit.dashHitCount = 1;
     input.unit.emitDashFollowUpSkillAttack = input.unit.dashAttackEnabled && selectedSkill.id >= 0;
     input.unit.dashFollowUpOperationType = selectedSkill.id >= 0
-        ? (runtimeForcedRangedMagic(selectedSeed, selectedSkill.forceRanged)
-            ? BattleOperationType::RangedProjectile
-            : BattleCombatIntentPlanner().operationTypeForAttackArea(selectedSkill.attackAreaType))
+        ? selectedSkill.operation()
         : BattleOperationType::None;
     return input;
 }
@@ -792,7 +746,7 @@ Pointf runtimeDashAttackVelocity(
     double dashDistance = state.attacks.hitRadius
         / state.movement.config.dashFrames;
 
-    if (selectedSkill.rangedStyle)
+    if (selectedSkill.operation() != BattleOperationType::None && selectedSkill.form() != BattleAttackForm::Melee)
     {
         const double attackRange = std::min(
             selectedSkill.reach,
@@ -1390,17 +1344,6 @@ int actionRecoveryFrames(const BattleRuntimeState& state, BattleOperationType op
     return state.action.castConfig.recoveryFrames[operationIndex];
 }
 
-BattleOperationType copiedAttackOperationType(const BattleCastSkillState& skill)
-{
-    if (skill.forceRanged
-        && (skill.attackAreaType == 0 || skill.attackAreaType == 3))
-    {
-        return BattleOperationType::RangedProjectile;
-    }
-    return BattleCombatIntentPlanner().operationTypeForAttackArea(
-        skill.attackAreaType);
-}
-
 void queueCopiedAttackDefinitionChildCast(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
@@ -1431,7 +1374,7 @@ void queueCopiedAttackDefinitionChildCast(
         copier.core,
         definitionPlan->ultimateSkill,
         true);
-    const auto operationType = copiedAttackOperationType(copiedSkill);
+    const auto operationType = copiedSkill.operation();
     if (operationType == BattleOperationType::None)
     {
         return;
@@ -2149,8 +2092,8 @@ bool tryCommitAutoUltimate(
         castInput,
         true,
         plannedEffects.commands);
-    const auto operationType = BattleCombatIntentPlanner().operationTypeForAttackArea(
-        castInput.ultimateSkill.attackAreaType);
+    const auto operationType = battleSkillOperation(castInput.ultimateSkill.attackAreaType,
+        effectPreparation.rangeMode == CastRangeMode::Ranged);
     if (operationType == BattleOperationType::None)
     {
         cancelEffectRootCast(state, trackedCast);
@@ -2378,7 +2321,7 @@ std::optional<BattleCastInput> tryMakeRuntimeCastInputForPendingCast(
     }
     input.unit.emitDashFollowUpSkillAttack = input.unit.dashAttackEnabled && provenance.magicId >= 0;
     input.unit.dashFollowUpOperationType = provenance.magicId >= 0
-        ? BattleCombatIntentPlanner().operationTypeForAttackArea(skill.attackAreaType)
+        ? battleSkillOperation(skill.attackAreaType)
         : BattleOperationType::None;
     input.normalSkill = skill;
     input.ultimateSkill = skill;

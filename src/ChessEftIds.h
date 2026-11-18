@@ -87,7 +87,6 @@ inline constexpr std::array EFT_ALL = {
     EFT_MERIDIAN_CAST,
     EFT_MELEE_CONTACT,
     EFT_GROUND_SLAM,
-    EFT_SWORD_ERUPTION,
 };
 
 } // namespace KysChess

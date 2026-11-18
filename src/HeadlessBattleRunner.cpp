@@ -230,7 +230,7 @@ struct HeadlessBattleAttackPayloadDigest
     Battle::BattleAttackReflectionLineageKind reflectionLineage{};
     std::optional<int> potencyEffectiveAttack;
     std::optional<int> potencyMagicPower;
-    Battle::BattleAttackTravelStyle travelStyle{};
+    Battle::BattleAttackForm attackForm{};
     float travelOriginX{};
     float travelOriginY{};
     float travelOriginZ{};
@@ -635,7 +635,7 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.potencySnapshot
             ? std::optional{ payload.potencySnapshot->magicPower }
             : std::nullopt,
-        payload.travelStyle,
+        payload.attackForm,
         payload.travelOrigin.x,
         payload.travelOrigin.y,
         payload.travelOrigin.z,
