@@ -3449,13 +3449,13 @@ void BattleSceneHades::renderExtraRoleInfo(
         if (unit.shield > 0)
         {
             int shieldWidth = std::clamp(
-            static_cast<int>(std::round(ROLE_STATUS_BAR_WIDTH * (static_cast<double>(unit.shield) / unit.vitals.maxHp))),
+                static_cast<int>(std::round(ROLE_STATUS_BAR_WIDTH * (static_cast<double>(unit.shield) / unit.vitals.maxHp))),
                 1,
                 ROLE_STATUS_BAR_WIDTH);
             int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
-            // 護盾只佔上緣，保留血條的敵我色。
-            Rect shieldRect = { barLeft, bar_y, visibleShieldWidth, 2 };
-            Engine::getInstance()->renderSquareTexture(&shieldRect, { 250, 200, 0, 255 }, 255);
+            // 金色半透明覆蓋整段血條，仍可辨識底下的敵我色。
+            Rect shieldRect = { barLeft, bar_y, visibleShieldWidth, ROLE_STATUS_BAR_HEIGHT };
+            Engine::getInstance()->renderSquareTexture(&shieldRect, { 250, 200, 0, 255 }, 136);
         }
 
         const bool hasDamageBlocks = [&]()

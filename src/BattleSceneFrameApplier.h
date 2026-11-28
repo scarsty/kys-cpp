@@ -559,7 +559,9 @@ void BattleSceneFrameApplier::impactProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
-    effect.ImpactPosition = event.position;
+    // 遠程命中檢查整段移動；快速彈的幀末位置可能已越過受擊者。
+    effect.ImpactPosition = event.attackForm == KysChess::Battle::BattleAttackForm::Ranged
+        ? bindings_.units.requireRuntimeUnit(event.targetUnitId).motion.position : event.position;
     effect.ImpactFrames = BattleImpactLightFrames;
     if (!effect.Through)
     {
@@ -578,20 +580,26 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     // 同一落點短時間共用一個主接觸，即使不同武功命中亦不疊滿身體。
     auto existingContact = std::ranges::find_if(bindings_.attackEffects, [&](const auto& active)
     {
-        if (active.TargetUnitId != targetUnitId || active.WugongPhase != BattleVfxPhase::Impact
-            || active.Frame >= 6) return false;
+        if (active.TargetUnitId != targetUnitId || active.WugongPhase != BattleVfxPhase::Impact) return false;
         return (active.Pos - effect.ImpactPosition).norm() <= 48;
     });
-    if (existingContact != bindings_.attackEffects.end() && (!strong || existingContact->UltimateCast)) return;
+    const bool sameVolley = existingContact != bindings_.attackEffects.end() && existingContact->Frame < 6;
+    if (sameVolley && (!strong || existingContact->UltimateCast)) return;
     // 接觸閃光固定於命中當下的位置，受擊者及屍體移動不會把它帶走。
     BattleAttackEffect impact;
     impact.AttackForm = effect.AttackForm;
     impact.WugongPhase = BattleVfxPhase::Impact;
     impact.VisualEffectId = impactId;
     impact.WugongVfx = profile;
-    impact.TotalEffectFrame = strong ? 14 : KysChess::isSignatureBattleEffect(profile.flightEftId)
-        ? std::min(10, effects.effectFrameCount(std::format("eft/eft{:03}", impactId))) : 8;
-    impact.TotalFrame = impact.TotalEffectFrame;
+    impact.TotalEffectFrame = effects.effectFrameCount(std::format("eft/eft{:03}", impactId));
+    impact.TotalFrame = strong ? 14 : 8;
+    if (effect.VisualAttackId >= 0 && effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
+        && !KysChess::isSignatureBattleEffect(profile.flightEftId))
+        impact.TotalFrame = std::max(impact.TotalFrame, impact.TotalEffectFrame);
+    else if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Melee && profile.flightEftId == KysChess::EFT_PALM_PROJECTILE)
+        impact.TotalFrame = strong ? 16 : 14;
+    else if (!strong && KysChess::isSignatureBattleEffect(profile.flightEftId))
+        impact.TotalFrame = std::min(10, impact.TotalEffectFrame);
     impact.Pos = effect.ImpactPosition;
     impact.RenderDirection = effect.RenderDirection;
     impact.VisualTeam = effect.VisualTeam;
@@ -607,7 +615,7 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     else
     {
         // 絕招可提升普通提示，但不把動畫倒回第一幀。
-        impact.Frame = existingContact->Frame;
+        if (sameVolley) impact.Frame = existingContact->Frame;
         *existingContact = std::move(impact);
     }
 }

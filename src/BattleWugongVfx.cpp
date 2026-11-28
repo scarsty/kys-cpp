@@ -79,15 +79,23 @@ BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, in
     auto side = Pointf{-direction.y, direction.x};
     side.normXYTo(1);
     const int count = std::clamp(int(direction.norm() / 24), 3, 20);
+    const BattlePresentationColor core{static_cast<uint8_t>((color.r + 255) / 2),
+        static_cast<uint8_t>((color.g + 255) / 2), static_cast<uint8_t>((color.b + 255) / 2), color.a};
+    // 每跳只讓一段亮芯向落點移動，餘下細線隨原有壽命淡出。
+    const float pulse = (frame + .5f) / 3.0f;
+    strokes.reserve(count * 2);
     auto previous = from;
     for (int i = 1; i <= count; ++i)
     {
         const float t = float(i) / count;
         const auto hash = static_cast<std::uint32_t>(seed * 97 + i * 101 + frame / 2 * 53);
         const float jitter = (int((hash * 2654435761u) >> 26) - 32) / 32.0f;
-        const float bend = i == count ? 0 : jitter * 3.0f;
+        const float bend = i == count ? 0 : jitter * 5.0f;
         const auto next = from + direction * t + side * bend;
-        BattleVfxShapes::line(strokes, previous, next, color, 1.3f, alpha * .75f);
+        BattleVfxShapes::line(strokes, previous, next, color, 2.6f, alpha * .90f);
+        const float highlight = 1.0f - std::abs((i - .5f) / count - pulse) * 3.0f;
+        if (highlight > 0)
+            BattleVfxShapes::line(strokes, previous, next, core, 1.4f, alpha * highlight);
         previous = next;
     }
     return strokes;
@@ -122,13 +130,14 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
     using namespace KysChess;
     switch (eftId)
     {
-    case EFT_QI_PROJECTILE: return {{.65f, 1.5f}, .95f};
+    case EFT_QI_PROJECTILE: return {{.65f, 1.5f}, 1};
     case EFT_MERIDIAN_PROJECTILE: return {{.54f, .48f}, 1};
     case EFT_PALM_PROJECTILE: return {{.62f, .46f}, 1};
     case EFT_QI_CAST: return {{.8f, .8f}, .9f};
     case EFT_MERIDIAN_CAST: return {{.68f, .68f}, .85f};
     case EFT_PALM_CAST: return {{.55f, .55f}, .8f};
     case EFT_QI_IMPACT: return {{.82f, .82f}, 1};
+    case EFT_PALM_IMPACT: return {{.82f, .82f}, 1};
     case EFT_MERIDIAN_IMPACT: return {{.72f, .72f}, 1};
     }
     if (const auto resolved = battleVfxFamilyForEft(eftId))
@@ -138,7 +147,7 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
         switch (static_cast<BattleVfxPhase>(eftId - style.firstEft))
         {
         case BattleVfxPhase::Cast: return {{.62f, .62f}, .90f};
-        case BattleVfxPhase::Flight: return {{.54f, .46f}, .90f};
+        case BattleVfxPhase::Flight: return {{.54f, .46f}, 1};
         case BattleVfxPhase::Impact: return {{.74f, .74f}, 1};
         case BattleVfxPhase::Cancel: return {{.78f, .78f}, .85f};
         default: std::unreachable();
@@ -186,8 +195,8 @@ int battleWugongEftId(const BattleVfxProfile& profile, BattleVfxPhase phase)
     }
     if (phase == BattleVfxPhase::Impact)
     {
-        if (profile.flightEftId == EFT_QI_PROJECTILE || profile.flightEftId == EFT_PALM_PROJECTILE)
-            return EFT_QI_IMPACT;
+        if (profile.flightEftId == EFT_QI_PROJECTILE) return EFT_QI_IMPACT;
+        if (profile.flightEftId == EFT_PALM_PROJECTILE) return EFT_PALM_IMPACT;
         if (profile.flightEftId == EFT_MERIDIAN_PROJECTILE) return EFT_MERIDIAN_IMPACT;
     }
     return battleWugongEftId(profile.family, phase);

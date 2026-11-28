@@ -135,9 +135,10 @@ def pack(destination, eft_id, frames, anchor, provenance):
 def sequence(keys, duration, loop=False):
     result = []
     for i in range(duration):
-        t = i * (4 / duration if loop else 3 / max(1, duration - 1))
+        t = i * (len(keys) / duration if loop else (len(keys) - 1) / max(1, duration - 1))
         a = int(t)
-        result.append(Image.blend(keys[a % 4], keys[(a + 1) % 4 if loop else min(a + 1, 3)], t - a))
+        following = (a + 1) % len(keys) if loop else min(a + 1, len(keys) - 1)
+        result.append(Image.blend(keys[a], keys[following], t - a))
     return result
 
 
@@ -155,7 +156,7 @@ def ground_effects(source, destination):
     return entries
 
 
-def martial(source, destination, flight, forms, existing):
+def martial(source, destination, flight, forms, existing, impact_only=False):
     source_name = f'eft{flight:03}.png'
     atlas = Image.open(source / source_name).convert('RGBA')
     if atlas.getchannel('A').getextrema()[0] != 0:
@@ -164,6 +165,11 @@ def martial(source, destination, flight, forms, existing):
     if first < 240 or any(320 <= eft <= 332 for eft in range(first, first + 4)):
         raise ValueError(f'EFT {flight} 與共用特效編號重疊')
     phases = existing.get(flight, {})
+    family_name = source_name
+    if impact_only:
+        # 單獨更新命中時沿用飛行封包的家族名稱，舊原畫可能使用武功名命名。
+        with zipfile.ZipFile(destination / f'eft{flight:03}.zip') as archive:
+            family_name = json.loads(archive.read('art.json'))['source'].split('/')[0]
     for i, phase in enumerate(PHASES):
         if phase not in phases and (destination / f'eft{first+i:03}.zip').exists():
             raise ValueError(f'EFT {first+i} 已屬於其他素材')
@@ -173,9 +179,20 @@ def martial(source, destination, flight, forms, existing):
         raise ValueError(f'波前 EFT {wave_id} 已屬於其他素材')
     entries = []
     for phase, label in enumerate(PHASES):
-        sprites = [cell(atlas, column, phase) for column in range(4)]
+        if impact_only and label != 'impact':
+            continue
+        contact_sheet = source / f'eft{flight:03}-impact.png'
+        extended_contact = label == 'impact' and contact_sheet.exists()
+        if extended_contact:
+            with Image.open(contact_sheet) as image:
+                contact = image.convert('RGBA')
+            sprites = [cell(contact, i % 4, i // 4, 4, 2) for i in range(8)]
+        else:
+            sprites = [cell(atlas, column, phase) for column in range(4)]
         # 共用曲線烘焙透明度，保留實線，壓低多名目標同時命中時的霧光。
         opacity = (.86, .90, .70, .60)[phase]
+        if extended_contact:
+            opacity = .94
         lut = [round(255 * opacity * (a / 255) ** 1.6) for a in range(256)]
         for sprite in sprites:
             sprite.putalpha(sprite.getchannel('A').point(lut))
@@ -185,13 +202,17 @@ def martial(source, destination, flight, forms, existing):
         anchor = (round(size[0] * .88) if phase == 1 and forms != {CHAIN} else size[0] // 2, size[1] // 2)
         keys = [sprite.resize(size, Image.Resampling.LANCZOS) for sprite in sprites]
         duration = (10, 16, 16, 10)[phase]
-        frames = sequence(keys, duration, phase == 1)
+        if extended_contact:
+            # 預乘透明度後補間，避免刀鋒分離時產生暗邊。
+            frames = [frame.convert('RGBA') for frame in sequence([key.convert('RGBa') for key in keys], duration)]
+        else:
+            frames = sequence(keys, duration, phase == 1)
         if phase in (2, 3):
             # 結尾透明，避免最後一張原稿仍殘留亮芯時突然切斷。
             for i, frame in enumerate(frames):
                 fade = min(1, (duration - 1 - i) / 3)
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
-        entries.append(pack(destination, first + phase, frames, anchor, f'{source_name}/{label}'))
+        entries.append(pack(destination, first + phase, frames, anchor, f'{family_name}/{label}'))
         if phase == 1 and (wave or 'wave' in phases):
             strips = [wave_strip(sprite, RING in forms) for sprite in sprites]
             entries.append(pack(destination, wave_id, sequence(strips, 16, True), (32, 128),
@@ -233,6 +254,7 @@ def main():
     parser.add_argument('--destination', type=Path, default=ROOT / 'work/game-dev/resource/eft')
     parser.add_argument('--database', type=Path, default=ROOT / 'work/game-dev/save/game.db')
     parser.add_argument('--allow-partial', action='store_true')
+    parser.add_argument('--impact-only', action='store_true', help='只重包指定武功或 EFT 的命中動畫')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--ground-only', action='store_true')
     selection.add_argument('--skill', type=int, help='武功編號；共用同一 EFT 的武功共用原圖')
@@ -241,6 +263,8 @@ def main():
     selection.add_argument('--check-index', action='store_true')
     parser.add_argument('--index', type=Path, help='指定產生的 C++ 索引路徑')
     args = parser.parse_args()
+    if args.impact_only and args.skill is None and args.eft is None:
+        parser.error('--impact-only 需要 --skill 或 --eft')
     index = args.index or (RUNTIME_TABLE if args.destination.resolve() == ROOT / 'work/game-dev/resource/eft'
                            else args.destination / RUNTIME_TABLE.name)
 
@@ -276,7 +300,7 @@ def main():
             flight = 241 if eft == 224 else eft
             if flight not in forms_by_flight:
                 parser.error(f'武功 {args.skill} 使用獨立內建 EFT {eft}')
-        entries = martial(args.source, args.destination, flight, forms_by_flight.get(flight, set()), existing)
+        entries = martial(args.source, args.destination, flight, forms_by_flight.get(flight, set()), existing, args.impact_only)
         update_index()
         print(json.dumps(entries, indent=2))
         return

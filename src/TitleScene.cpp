@@ -10,7 +10,6 @@
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "Console.h"
 #include "ExternalJsonFileTransfer.h"
 #include "Font.h"
 #include "GameSave.h"
@@ -276,7 +275,7 @@ std::string getSlotSummary(int slot)
 
 }    // namespace
 
-TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲", "彈道特效測試" })
+TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲" })
 {
     setBackgroundPolicy(UiBackground::None);
     menu_.setPosition(120, 520);
@@ -287,15 +286,12 @@ TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔
         KysChess::ChessUiStyle::Icon::Transfer,
         KysChess::ChessUiStyle::Icon::Book,
         KysChess::ChessUiStyle::Icon::Close,
-        KysChess::ChessUiStyle::Icon::RangedStrike,
     };
     int actionIndex{};
     for (auto& c : menu_.getChilds())
     {
         auto* btn = static_cast<Button*>(c.get());
         btn->setFlatStyle(192, 56).setFlatIcon(actionIcons[actionIndex]).setFlatPrimary(actionIndex == 0);
-        if (actionIndex == 5)
-            btn->setPosition(432, 600);
         ++actionIndex;
     }
 }
@@ -566,10 +562,6 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
         ui.requestShutdown();
         co_return;    // 由應用程式邊界統一關閉工作階段。
         // exit(0);    //强制退出，否则在Android下可能退不完全
-    }
-    if (r == 5)
-    {
-        co_await Console::runProjectileTrial(ui);
     }
 }
 

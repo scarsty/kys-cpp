@@ -2,8 +2,6 @@
 #include "Console.h"
 #include "ChessApplicationSessionHost.h"
 #include "ChessBalance.h"
-#include "BattleSceneHades.h"
-#include "ChessBattleOverview.h"
 #include "ChessGuiSessionAdapter.h"
 #include "ChessStandaloneBattle.h"
 #include "Font.h"
@@ -80,10 +78,9 @@ bool loadStandaloneTeam(
     return true;
 }
 
-[[nodiscard]] UiTask<void> runConfiguredChessBattle(
-    UiFlow& ui, std::string_view filename = "chess_test.yaml", bool projectileTrial = false)
+[[nodiscard]] UiTask<void> runConfiguredChessBattle(UiFlow& ui)
 {
-    const std::string path = GameUtil::PATH() + "config/" + std::string(filename);
+    const std::string path = GameUtil::PATH() + "config/chess_test.yaml";
     YAML::Node config;
     try
     {
@@ -96,7 +93,7 @@ bool loadStandaloneTeam(
     }
 
     KysChess::ChessStandaloneBattleRequest request;
-    request.stableBattleId = projectileTrial ? "projectile-art-trial" : "console:test";
+    request.stableBattleId = "console:test";
     if (!loadStandaloneTeam(firstNode(config, {"我方"}), "我方", request.teams[0].pieces)
         || !loadStandaloneTeam(firstNode(config, {"敵方", "敌方"}), "敵方", request.teams[1].pieces))
     {
@@ -128,21 +125,11 @@ bool loadStandaloneTeam(
         }
     }
 
-    std::shared_ptr<const KysChess::ChessGameContent> content;
-    if (projectileTrial)
-    {
-        content = KysChess::ChessApplicationSessionHost::instance().contentFor(KysChess::Difficulty::Normal);
-        request.options.positionSwapEnabled = false;
-    }
-    else
-    {
-        auto& applicationSession = KysChess::applicationChessSession();
-        content = applicationSession.sharedContent();
-        request.options = applicationSession.state().options;
-    }
+    auto& applicationSession = KysChess::applicationChessSession();
+    request.options = applicationSession.state().options;
     std::string error;
     auto standalone = KysChess::ChessStandaloneBattle::prepare(
-        std::move(content),
+        applicationSession.sharedContent(),
         request,
         error);
     if (!standalone)
@@ -152,28 +139,12 @@ bool loadStandaloneTeam(
     }
 
     auto session = std::move(*standalone).createSession();
-    if (projectileTrial)
-    {
-        // 共用正式資源預載，完成即開戰；半速只影響此場，不改寫玩家速度設定。
-        co_await KysChess::showChessBattleOverview(ui, *session, true);
-        std::optional<int> pauseAtFrame;
-        if (const auto pause = config["截圖暫停幀"]) pauseAtFrame = pause.as<int>();
-        const bool pauseOnDeath = config["死亡暫停"] && config["死亡暫停"].as<bool>();
-        BattleSceneHades battle(*session, 2, pauseAtFrame, pauseOnDeath);
-        co_await battle.run(ui);
-    }
-    else
-        co_await KysChess::ChessGuiSessionAdapter(*session).runPreparedBattle(ui);
+    co_await KysChess::ChessGuiSessionAdapter(*session).runPreparedBattle(ui);
     const bool victory = session->state().lastBattleOutcome
         == KysChess::Battle::BattleOutcome::PlayerVictory;
     std::print("【測試】戰鬥結束，結果：{}\n", victory ? "勝利" : "失敗");
 }
 
-}
-
-UiTask<void> Console::runProjectileTrial(UiFlow& ui)
-{
-    co_await runConfiguredChessBattle(ui, "chess_projectile_test.yaml", true);
 }
 
 UiTask<void> Console::run(UiFlow& ui)

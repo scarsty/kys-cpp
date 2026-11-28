@@ -7,7 +7,7 @@
 
 namespace
 {
-constexpr float AirTearingIntensity = 0.75f;
+constexpr float AirTearingIntensity = 0.60f;
 }
 
 void BattleAirTearing::clear()

@@ -115,7 +115,10 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 {
     if (effect.FollowUnitId >= 0) return effect.Tint.a;
     assert(effect.TotalFrame > 0);
-    const int fadeFrames = std::min(8, effect.TotalFrame);
+    // 遠程命中先讀出武功本身的分鏡，再於末段淡出。六脈沿用原有收光節奏。
+    const bool rangedContact = effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
+        && effect.WugongPhase == BattleVfxPhase::Impact && effect.VisualEffectId != KysChess::EFT_MERIDIAN_IMPACT;
+    const int fadeFrames = std::min(rangedContact ? 3 : 8, effect.TotalFrame);
     return static_cast<std::uint8_t>(effect.Tint.a
         * std::clamp(float(effect.TotalFrame - effect.Frame) / fadeFrames, 0.0f, 1.0f));
 }
@@ -165,6 +168,7 @@ inline bool battleAttackUsesDirectionalSprite(const BattleAttackEffect& effect)
     return effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged
         || effect.WugongVfx.has_value() || effect.VisualEffectId == KysChess::EFT_QI_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_QI_IMPACT
+        || effect.VisualEffectId == KysChess::EFT_PALM_IMPACT
         || effect.VisualEffectId == KysChess::EFT_QI_CAST
         || effect.VisualEffectId == KysChess::EFT_PALM_PROJECTILE
         || effect.VisualEffectId == KysChess::EFT_PALM_CAST

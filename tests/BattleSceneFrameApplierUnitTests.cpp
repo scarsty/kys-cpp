@@ -457,12 +457,15 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         CHECK(fixture.attackEffects.front().Frame == 0);
         const auto& impact = fixture.attackEffects.back();
         CHECK(impact.Path.empty());
-        CHECK(impact.VisualEffectId == (skillId == 49 ? KysChess::EFT_MERIDIAN_IMPACT : KysChess::EFT_QI_IMPACT));
+        const int expectedImpact = skillId == 49 ? KysChess::EFT_MERIDIAN_IMPACT
+            : skillId == 22 ? KysChess::EFT_PALM_IMPACT : KysChess::EFT_QI_IMPACT;
+        CHECK(impact.VisualEffectId == expectedImpact);
         CHECK(impact.TotalFrame == 8);
         CHECK(impact.FollowUnitId == -1);
         CHECK(impact.VisualAttackId == -1);
         CHECK(impact.VisualTeam == 0);
-        CHECK(impact.Pos.x == 40);
+        const auto targetAtContact = fixture.fixture.store.requireRuntimeUnit(event.targetUnitId).motion.position;
+        CHECK(impact.Pos.x == targetAtContact.x);
         CHECK(impact.RenderDirection.x == 10);
         CHECK(impact.Tint.a == 255);
         CHECK(fixture.attackEffects.front().ImpactFrames == BattleImpactLightFrames);
@@ -473,7 +476,7 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         frame.logEvents.clear();
         fixture.applier.apply(frame, fixture.effects);
         CHECK(fixture.attackEffects.front().Pos.x == 150);
-        CHECK(impact.Pos.x == 40);
+        CHECK(impact.Pos.x == targetAtContact.x);
         advanceBattlePresentationEffects(fixture.attackEffects, false);
         CHECK(impact.Frame == 0);
         for (int i = 0; i < 8; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
@@ -663,6 +666,33 @@ TEST_CASE("A volley shares one contact flash without consuming its piercing proj
     CHECK(std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
         { return effect.TargetUnitId == 1 && effect.FollowUnitId == -1
             && effect.WugongPhase == BattleVfxPhase::Impact; }) == 1);
+}
+
+TEST_CASE("Ranged contact plays the packed sequence and a later hit replaces its tail", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    fixture.effects.frameCount = 16;
+    BattleVisualEvent hit;
+    hit.type = BattleVisualEventType::ProjectileHit;
+    hit.sourceUnitId = 0;
+    hit.targetUnitId = 1;
+    hit.effectId = 60;
+    hit.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft301, BattleVfxPhase::Flight);
+    hit.durationFrames = 30;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {hit};
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Impact);
+    CHECK(fixture.attackEffects.back().TotalFrame == 16);
+    for (int i = 0; i < 9; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
+    hit.effectId++;
+    frame.visualEvents = {hit};
+    fixture.applier.apply(frame, fixture.effects);
+    const auto isContact = [](const auto& effect) {
+        return effect.WugongPhase == BattleVfxPhase::Impact;
+    };
+    REQUIRE(std::ranges::count_if(fixture.attackEffects, isContact) == 1);
+    CHECK(std::ranges::find_if(fixture.attackEffects, isContact)->Frame == 0);
 }
 
 TEST_CASE("Trial caster cues replace legacy columns and clouds without looping", "[battle][scene_frame_applier]")
