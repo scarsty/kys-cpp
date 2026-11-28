@@ -7,9 +7,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <cstdint>
 #include <limits>
-#include <queue>
 #include <string>
 #include <utility>
 
@@ -31,176 +29,172 @@ int distanceCells(Point lhs, Point rhs)
     return std::abs(lhs.x - rhs.x) + std::abs(lhs.y - rhs.y);
 }
 
-constexpr int NeighborOffsets[4][2] = {
-    { 1, 0 },
-    { -1, 0 },
-    { 0, 1 },
-    { 0, -1 },
-};
+}  // namespace
 
-struct BattleRescueSearchSpace
+BattleRescueRepositionSystem::BattleRescueRepositionSystem(std::vector<BattleRescueCellSnapshot> cells)
+    : cells_(std::move(cells))
 {
-    BattleRescueSearchSpace(
-        const BattleRescueRepositionInput& input,
+}
+
+int BattleRescueRepositionSystem::cellIndex(Point cell) const
+{
+    const int x = cell.x - minX_;
+    const int y = cell.y - minY_;
+    if (x < 0 || y < 0 || x >= width_ || y >= height_)
+    {
+        return -1;
+    }
+    return (y + 1) * (width_ + 2) + x + 1;
+}
+
+void BattleRescueRepositionSystem::prepareTerrain()
+{
+    if (!terrain_.empty() || cells_.empty())
+    {
+        return;
+    }
+
+    minX_ = cells_.front().x;
+    minY_ = cells_.front().y;
+    int maxX = minX_;
+    int maxY = minY_;
+    for (const auto& cell : cells_)
+    {
+        minX_ = std::min(minX_, cell.x);
+        minY_ = std::min(minY_, cell.y);
+        maxX = std::max(maxX, cell.x);
+        maxY = std::max(maxY, cell.y);
+    }
+    width_ = maxX - minX_ + 1;
+    height_ = maxY - minY_ + 1;
+    const int stride = width_ + 2;
+    terrain_.resize(stride * (height_ + 2));
+    for (int i = 0; i < static_cast<int>(cells_.size()); ++i)
+    {
+        const auto& cell = cells_[i];
+        auto& entry = terrain_[cellIndex({cell.x, cell.y})];
+        assert(entry.snapshotIndex < 0);
+        entry.snapshotIndex = i;
+        entry.component = cell.walkable ? -1 : 0;
+    }
+
+    // 地形固定，僅首次需要挪移時為四向連通區編號。外圍保留一圈不可走的格子。
+    const int neighborOffsets[] = {1, -1, stride, -stride};
+    std::vector<int> frontier;
+    frontier.reserve(cells_.size());
+    for (int index = 0; index < static_cast<int>(terrain_.size()); ++index)
+    {
+        if (terrain_[index].component != -1)
+        {
+            continue;
+        }
+        const int component = ++componentCount_;
+        terrain_[index].component = component;
+        frontier.clear();
+        frontier.push_back(index);
+        for (std::size_t i = 0; i < frontier.size(); ++i)
+        {
+            for (const int offset : neighborOffsets)
+            {
+                const int next = frontier[i] + offset;
+                if (terrain_[next].component == -1)
+                {
+                    terrain_[next].component = component;
+                    frontier.push_back(next);
+                }
+            }
+        }
+    }
+}
+
+struct BattleRescueRepositionSystem::SearchSpace
+{
+    SearchSpace(const BattleRescueRepositionSystem& map, const BattleRescueRepositionInput& input,
         const BattleRescueUnitSnapshot& pulled)
+        : map(map), pulled(pulled), occupants(map.terrain_.size(), -1), activeComponents(map.componentCount_ + 1)
     {
-        if (!input.cells.empty())
-        {
-            buildCellIndex(input.cells);
-        }
-        buildConnectedCells(input, pulled);
-    }
-
-    const BattleRescueCellSnapshot* findCell(Point cell) const
-    {
-        const std::size_t index = findCellIndex(cell);
-        return index == MissingCellIndex ? nullptr : cellsByIndex[index];
-    }
-
-    const BattleRescueCellSnapshot& requireCell(Point cell) const
-    {
-        const std::size_t index = findCellIndex(cell);
-        assert(index != MissingCellIndex);
-        return *cellsByIndex[index];
-    }
-
-    bool legalDestination(const BattleRescueUnitSnapshot& pulled, Point cell) const
-    {
-        if (cell.x == pulled.cell.x && cell.y == pulled.cell.y)
-        {
-            return false;
-        }
-
-        const std::size_t index = findCellIndex(cell);
-        if (index == MissingCellIndex)
-        {
-            return false;
-        }
-        const auto& snapshot = *cellsByIndex[index];
-        if (!snapshot.walkable || connectedCells[index] == 0)
-        {
-            return false;
-        }
-        return !snapshot.occupied || snapshot.occupantUnitId == pulled.id;
-    }
-
-private:
-    void buildCellIndex(const std::vector<BattleRescueCellSnapshot>& cells)
-    {
-        minX = cells.front().x;
-        minY = cells.front().y;
-        int maxX = minX;
-        int maxY = minY;
-        for (const auto& cell : cells)
-        {
-            minX = std::min(minX, cell.x);
-            minY = std::min(minY, cell.y);
-            maxX = std::max(maxX, cell.x);
-            maxY = std::max(maxY, cell.y);
-        }
-
-        width = maxX - minX + 1;
-        height = maxY - minY + 1;
-        cellsByIndex.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), nullptr);
-        connectedCells.assign(cellsByIndex.size(), 0);
-
-        for (const auto& cell : cells)
-        {
-            const std::size_t index = cellIndex({ cell.x, cell.y });
-            assert(cellsByIndex[index] == nullptr);
-            cellsByIndex[index] = &cell;
-        }
-    }
-
-    std::size_t cellIndex(Point cell) const
-    {
-        assert(width > 0);
-        assert(height > 0);
-        assert(cell.x >= minX);
-        assert(cell.y >= minY);
-        assert(cell.x < minX + width);
-        assert(cell.y < minY + height);
-        return static_cast<std::size_t>(cell.x - minX) * static_cast<std::size_t>(height)
-            + static_cast<std::size_t>(cell.y - minY);
-    }
-
-    std::size_t findCellIndex(Point cell) const
-    {
-        if (width <= 0 || height <= 0)
-        {
-            return MissingCellIndex;
-        }
-        if (cell.x < minX || cell.y < minY || cell.x >= minX + width || cell.y >= minY + height)
-        {
-            return MissingCellIndex;
-        }
-        const std::size_t index = cellIndex(cell);
-        return cellsByIndex[index] == nullptr ? MissingCellIndex : index;
-    }
-
-    bool walkable(std::size_t index) const
-    {
-        assert(index != MissingCellIndex);
-        assert(cellsByIndex[index]);
-        return cellsByIndex[index]->walkable;
-    }
-
-    void addConnectedSeed(std::queue<Point>& frontier, Point cell)
-    {
-        const std::size_t index = findCellIndex(cell);
-        if (index == MissingCellIndex || !walkable(index))
-        {
-            return;
-        }
-        if (connectedCells[index] == 0)
-        {
-            connectedCells[index] = 1;
-            frontier.push(cell);
-        }
-    }
-
-    void buildConnectedCells(
-        const BattleRescueRepositionInput& input,
-        const BattleRescueUnitSnapshot& pulled)
-    {
-        std::queue<Point> frontier;
         for (const auto& unit : input.units)
         {
-            if (unit.id == pulled.id || !unit.alive || unit.isSummonedClone)
+            if (!unit.alive)
             {
                 continue;
             }
-            addConnectedSeed(frontier, unit.cell);
-        }
-
-        while (!frontier.empty())
-        {
-            const Point current = frontier.front();
-            frontier.pop();
-
-            for (const auto& [dx, dy] : NeighborOffsets)
+            const int index = map.cellIndex(unit.cell);
+            if (index < 0)
             {
-                Point next{ current.x + dx, current.y + dy };
-                const std::size_t index = findCellIndex(next);
-                if (index == MissingCellIndex || connectedCells[index] != 0 || !walkable(index))
-                {
-                    continue;
-                }
-                connectedCells[index] = 1;
-                frontier.push(next);
+                continue;
+            }
+
+            occupants[index] = unit.id;
+            const int component = map.terrain_[index].component;
+            if (component > 0 && unit.id != pulled.id && !unit.isSummonedClone)
+            {
+                activeComponents[component] = true;
             }
         }
     }
 
-    static constexpr std::size_t MissingCellIndex = std::numeric_limits<std::size_t>::max();
+    const BattleRescueCellSnapshot* legalDestination(Point cell) const
+    {
+        if (cell.x == pulled.cell.x && cell.y == pulled.cell.y)
+        {
+            return nullptr;
+        }
+        const int index = map.cellIndex(cell);
+        if (index < 0)
+        {
+            return nullptr;
+        }
+        const auto& terrain = map.terrain_[index];
+        if (!activeComponents[terrain.component])
+        {
+            return nullptr;
+        }
+        const auto& snapshot = map.cells_[terrain.snapshotIndex];
+        const int liveOccupant = occupants[index];
+        if (liveOccupant >= 0)
+        {
+            return liveOccupant == pulled.id ? &snapshot : nullptr;
+        }
+        return !snapshot.occupied || snapshot.occupantUnitId == pulled.id ? &snapshot : nullptr;
+    }
 
-    int minX{};
-    int minY{};
-    int width{};
-    int height{};
-    std::vector<const BattleRescueCellSnapshot*> cellsByIndex;
-    std::vector<std::uint8_t> connectedCells;
+    const BattleRescueCellSnapshot* executeDestination(const BattleRescueUnitSnapshot& puller) const
+    {
+        const BattleRescueCellSnapshot* best = nullptr;
+        int bestDistance = std::numeric_limits<int>::max();
+        // 依 x、y 順序檢查，與同距離格子的既有優先順序一致。
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            for (int dy = -1; dy <= 1; ++dy)
+            {
+                if (dx == 0 && dy == 0)
+                {
+                    continue;
+                }
+                const Point cell{puller.cell.x + dx, puller.cell.y + dy};
+                const int distance = distanceCells(cell, pulled.cell);
+                if (distance < bestDistance)
+                {
+                    if (const auto* destination = legalDestination(cell))
+                    {
+                        best = destination;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    const BattleRescueRepositionSystem& map;
+    const BattleRescueUnitSnapshot& pulled;
+    std::vector<int> occupants;
+    std::vector<char> activeComponents;
 };
+
+namespace
+{
 
 std::vector<const BattleRescueUnitSnapshot*> pullCandidates(const BattleRescueRepositionInput& input)
 {
@@ -211,80 +205,14 @@ std::vector<const BattleRescueUnitSnapshot*> pullCandidates(const BattleRescueRe
         {
             continue;
         }
-        if (input.mode == BattleRescuePullMode::Execute)
+        const int remaining = input.mode == BattleRescuePullMode::Execute
+            ? unit.forcePullExecuteRemaining : unit.forcePullProtectRemaining;
+        if (remaining > 0)
         {
-            if (!unit.forcePullExecute || unit.forcePullExecuteRemaining <= 0)
-            {
-                continue;
-            }
+            candidates.push_back(&unit);
         }
-        else if (!unit.forcePullProtect || unit.forcePullProtectRemaining <= 0)
-        {
-            continue;
-        }
-        candidates.push_back(&unit);
     }
     return candidates;
-}
-
-std::vector<Point> executeCellsForPuller(
-    const BattleRescueSearchSpace& searchSpace,
-    const BattleRescueUnitSnapshot& pulled,
-    const BattleRescueUnitSnapshot& puller)
-{
-    std::vector<Point> cells;
-    for (int dx = -1; dx <= 1; ++dx)
-    {
-        for (int dy = -1; dy <= 1; ++dy)
-        {
-            if (dx == 0 && dy == 0)
-            {
-                continue;
-            }
-            Point cell{ puller.cell.x + dx, puller.cell.y + dy };
-            if (searchSpace.legalDestination(pulled, cell))
-            {
-                cells.push_back(cell);
-            }
-        }
-    }
-    std::sort(cells.begin(), cells.end(), [&](Point lhs, Point rhs)
-        {
-            const int lhsDistance = distanceCells(lhs, pulled.cell);
-            const int rhsDistance = distanceCells(rhs, pulled.cell);
-            if (lhsDistance != rhsDistance)
-            {
-                return lhsDistance < rhsDistance;
-            }
-            if (lhs.x != rhs.x)
-            {
-                return lhs.x < rhs.x;
-            }
-            return lhs.y < rhs.y;
-        });
-    return cells;
-}
-
-std::vector<Point> protectionCellsForPuller(
-    const BattleRescueSearchSpace& searchSpace,
-    const BattleRescueUnitSnapshot& pulled,
-    const BattleRescueUnitSnapshot& puller)
-{
-    std::vector<Point> cells;
-    cells.reserve(2 * ProtectSearchRadius * ProtectSearchRadius + 2 * ProtectSearchRadius + 1);
-    for (int dx = -ProtectSearchRadius; dx <= ProtectSearchRadius; ++dx)
-    {
-        const int remainingDistance = ProtectSearchRadius - std::abs(dx);
-        for (int dy = -remainingDistance; dy <= remainingDistance; ++dy)
-        {
-            Point cell{ puller.cell.x + dx, puller.cell.y + dy };
-            if (searchSpace.legalDestination(pulled, cell))
-            {
-                cells.push_back(cell);
-            }
-        }
-    }
-    return cells;
 }
 
 struct ProtectionContext
@@ -437,33 +365,6 @@ ProtectionChoice protectionChoiceForCell(
     return choice;
 }
 
-ProtectionChoice resolveProtectionChoice(
-    const BattleRescueRepositionInput& input,
-    const BattleRescueSearchSpace& searchSpace,
-    const BattleRescueUnitSnapshot& pulled,
-    const std::vector<const BattleRescueUnitSnapshot*>& candidates)
-{
-    const auto context = makeProtectionContext(input, pulled);
-    ProtectionChoice best;
-    for (const auto* puller : candidates)
-    {
-        ProtectionChoice bestForPuller;
-        for (const Point cell : protectionCellsForPuller(searchSpace, pulled, *puller))
-        {
-            auto choice = protectionChoiceForCell(context, *puller, cell);
-            if (betterProtectionChoice(choice, bestForPuller))
-            {
-                bestForPuller = choice;
-            }
-        }
-        if (betterProtectionChoice(bestForPuller, best))
-        {
-            best = bestForPuller;
-        }
-    }
-    return best;
-}
-
 BattleVisualEvent floatingTextEvent(int targetUnitId)
 {
     BattleVisualEvent event;
@@ -547,26 +448,25 @@ void commitExecuteResult(
 }  // namespace
 
 BattleRescueRepositionResult BattleRescueRepositionSystem::resolveAdjacent(
-    const BattleRescueRepositionInput& input, int pullerUnitId) const
+    const BattleRescueRepositionInput& input, int pullerUnitId)
 {
     const auto& pulled = requireById(input.units, input.pulledUnitId);
     const auto& puller = requireById(input.units, pullerUnitId);
     assert(pulled.alive && puller.alive);
-    const BattleRescueSearchSpace searchSpace(input, pulled);
-    const auto cells = executeCellsForPuller(searchSpace, pulled, puller);
-    if (cells.empty()) return {};
-
-    const auto& destination = searchSpace.requireCell(cells.front());
+    prepareTerrain();
+    const SearchSpace searchSpace(*this, input, pulled);
+    const auto* destination = searchSpace.executeDestination(puller);
+    if (!destination) return {};
     BattleRescueRepositionResult result;
     result.teleport = BattleRescueTeleportDelta{
-        pulled.id, puller.id, { destination.x, destination.y }, destination.position };
+        pulled.id, puller.id, { destination->x, destination->y }, destination->position };
     result.logEvents.push_back(statusEvent(puller.id, pulled.id, "開場挪移"));
     result.visualEvents.push_back(floatingTextEvent(pulled.id));
     return result;
 }
 
 BattleRescueRepositionResult BattleRescueRepositionSystem::resolve(
-    const BattleRescueRepositionInput& input) const
+    const BattleRescueRepositionInput& input)
 {
     const auto& pulled = requireById(input.units, input.pulledUnitId);
     if (!pulled.alive)
@@ -580,7 +480,8 @@ BattleRescueRepositionResult BattleRescueRepositionSystem::resolve(
         return {};
     }
 
-    BattleRescueSearchSpace searchSpace(input, pulled);
+    prepareTerrain();
+    const SearchSpace searchSpace(*this, input, pulled);
     std::sort(candidates.begin(), candidates.end(), [&](const auto* lhs, const auto* rhs)
         {
             const int lhsDistance = distanceCells(lhs->cell, pulled.cell);
@@ -597,21 +498,41 @@ BattleRescueRepositionResult BattleRescueRepositionSystem::resolve(
     {
         for (const auto* puller : candidates)
         {
-            auto cells = executeCellsForPuller(searchSpace, pulled, *puller);
-            if (cells.empty())
+            if (const auto* destination = searchSpace.executeDestination(*puller))
             {
-                continue;
+                commitExecuteResult(result, pulled, *puller, *destination);
+                break;
             }
-            commitExecuteResult(result, pulled, *puller, searchSpace.requireCell(cells.front()));
-            return result;
         }
         return result;
     }
 
-    auto choice = resolveProtectionChoice(input, searchSpace, pulled, candidates);
-    if (choice.valid)
+    const auto context = makeProtectionContext(input, pulled);
+    ProtectionChoice best;
+    const BattleRescueCellSnapshot* destination = nullptr;
+    for (const auto* puller : candidates)
     {
-        commitProtectionResult(result, pulled, *choice.puller, searchSpace.requireCell(choice.cell));
+        for (int dx = -ProtectSearchRadius; dx <= ProtectSearchRadius; ++dx)
+        {
+            const int remainingDistance = ProtectSearchRadius - std::abs(dx);
+            for (int dy = -remainingDistance; dy <= remainingDistance; ++dy)
+            {
+                const Point cell{puller->cell.x + dx, puller->cell.y + dy};
+                if (const auto* legal = searchSpace.legalDestination(cell))
+                {
+                    const auto choice = protectionChoiceForCell(context, *puller, cell);
+                    if (betterProtectionChoice(choice, best))
+                    {
+                        best = choice;
+                        destination = legal;
+                    }
+                }
+            }
+        }
+    }
+    if (destination)
+    {
+        commitProtectionResult(result, pulled, *best.puller, *destination);
     }
     return result;
 }

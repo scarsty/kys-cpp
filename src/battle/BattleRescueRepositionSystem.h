@@ -24,10 +24,7 @@ struct BattleRescueUnitSnapshot
     bool isSummonedClone = false;
     int hp = 0;
     int maxHp = 0;
-    int invincible = 0;
-    bool forcePullProtect = false;
     int forcePullProtectRemaining = 0;
-    bool forcePullExecute = false;
     int forcePullExecuteRemaining = 0;
     Point cell;
     BattleHealModifierState healModifiers;
@@ -83,7 +80,6 @@ struct BattleRescueRepositionInput
     int pulledUnitId = -1;
     int pullerTeam = 0;
     std::vector<BattleRescueUnitSnapshot> units;
-    std::vector<BattleRescueCellSnapshot> cells;
 };
 
 struct BattleRescueRepositionResult
@@ -100,9 +96,32 @@ struct BattleRescueRepositionResult
 class BattleRescueRepositionSystem
 {
 public:
-    BattleRescueRepositionResult resolve(const BattleRescueRepositionInput& input) const;
+    BattleRescueRepositionSystem() = default;
+    explicit BattleRescueRepositionSystem(std::vector<BattleRescueCellSnapshot> cells);
+
+    BattleRescueRepositionResult resolve(const BattleRescueRepositionInput& input);
     BattleRescueRepositionResult resolveAdjacent(
-        const BattleRescueRepositionInput& input, int pullerUnitId) const;
+        const BattleRescueRepositionInput& input, int pullerUnitId);
+
+private:
+    struct SearchSpace;
+
+    struct TerrainCell
+    {
+        int snapshotIndex = -1;
+        int component{};
+    };
+
+    void prepareTerrain();
+    int cellIndex(Point cell) const;
+
+    std::vector<BattleRescueCellSnapshot> cells_;
+    std::vector<TerrainCell> terrain_;
+    int minX_{};
+    int minY_{};
+    int width_{};
+    int height_{};
+    int componentCount_{};
 };
 
 }  // namespace KysChess::Battle

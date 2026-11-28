@@ -3,7 +3,6 @@
 #include "BattleCoreEffects.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessEftIds.h"
-#include "../Find.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectEventBridge.h"
 #include "BattleFrameContext.h"
@@ -22,7 +21,6 @@
 #include <format>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <memory_resource>
 #include <numeric>
 #include <optional>
@@ -73,69 +71,6 @@ std::string formatStatusValue(const std::string& label, int value, const char* u
         return label;
     }
     return std::format("{}（{}{}）", label, value, unit);
-}
-
-int rescueSnapshotUnitId(const BattleFrameRescueUnitSnapshot& snapshot)
-{
-    return snapshot.unit.id;
-}
-
-std::pair<int, int> rescueCellKey(int x, int y)
-{
-    return { x, y };
-}
-
-std::vector<BattleFrameRescueUnitSnapshot> makeRescueUnitSnapshots(BattleRuntimeState& state)
-{
-    std::vector<BattleFrameRescueUnitSnapshot> snapshots;
-    snapshots.reserve(state.units.size());
-    for (const auto& unit : state.units.all())
-    {
-        BattleFrameRescueUnitSnapshot snapshot;
-        snapshot.unit.id = unit.id();
-        snapshot.unit.team = unit.core.team;
-        snapshot.unit.alive = unit.alive();
-        snapshot.unit.hp = unit.core.vitals.hp;
-        snapshot.unit.maxHp = unit.core.vitals.maxHp;
-        snapshot.unit.invincible = unit.core.invincible;
-        snapshot.unit.cell = unit.core.grid;
-        snapshot.position = unit.core.motion.position;
-        snapshot.unit.isSummonedClone = unit.core.cloneSourceUnitId >= 0;
-        snapshot.unit.forcePullProtect = unit.forcePullProtectRemaining() > 0;
-        snapshot.unit.forcePullExecute = unit.forcePullExecuteRemaining() > 0;
-        snapshot.unit.forcePullProtectRemaining = unit.forcePullProtectRemaining();
-        snapshot.unit.forcePullExecuteRemaining = unit.forcePullExecuteRemaining();
-        snapshot.unit.healModifiers = statusHealModifiers(unit, BattleHealKind::Rescue);
-        snapshots.push_back(std::move(snapshot));
-    }
-    return snapshots;
-}
-
-std::vector<BattleRescueCellSnapshot> makeRescueCellSnapshots(const BattleRuntimeState& state)
-{
-    std::map<std::pair<int, int>, int> occupantByCell;
-    for (const auto& record : state.units.live())
-    {
-        const auto& unit = record.core;
-        occupantByCell[rescueCellKey(unit.grid.x, unit.grid.y)] = unit.id;
-    }
-
-    auto cells = state.rescue.cells;
-    for (auto& cell : cells)
-    {
-        if (!cell.occupied)
-        {
-            cell.occupantUnitId = -1;
-        }
-        const auto occupantIt = occupantByCell.find(rescueCellKey(cell.x, cell.y));
-        if (occupantIt == occupantByCell.end())
-        {
-            continue;
-        }
-        cell.occupied = true;
-        cell.occupantUnitId = occupantIt->second;
-    }
-    return cells;
 }
 
 std::string toStatusText(const BattleDamageEvent& event)
@@ -336,7 +271,6 @@ void applyRescuePositionToRuntimeUnit(BattleRuntimeState& state, int unitId, Poi
 
 BattleRescueRepositionInput makeRescueInput(
     const BattleRuntimeState& state,
-    const std::vector<BattleFrameRescueUnitSnapshot>& units,
     BattleRescuePullMode mode,
     int pulledUnitId,
     int pullerTeam)
@@ -345,30 +279,37 @@ BattleRescueRepositionInput makeRescueInput(
     input.mode = mode;
     input.pulledUnitId = pulledUnitId;
     input.pullerTeam = pullerTeam;
-    input.cells = makeRescueCellSnapshots(state);
-    input.units.reserve(units.size());
-    for (const auto& unit : units)
+    input.units.reserve(state.units.size());
+    for (const auto& unit : state.units.live())
     {
-        input.units.push_back(unit.unit);
+        BattleRescueUnitSnapshot snapshot;
+        snapshot.id = unit.id();
+        snapshot.team = unit.core.team;
+        snapshot.hp = unit.core.vitals.hp;
+        snapshot.maxHp = unit.core.vitals.maxHp;
+        snapshot.cell = unit.core.grid;
+        snapshot.isSummonedClone = unit.core.cloneSourceUnitId >= 0;
+        snapshot.forcePullProtectRemaining = unit.forcePullProtectRemaining();
+        snapshot.forcePullExecuteRemaining = unit.forcePullExecuteRemaining();
+        if (mode == BattleRescuePullMode::Protect && unit.id() == pulledUnitId)
+        {
+            snapshot.healModifiers = statusHealModifiers(unit, BattleHealKind::Rescue);
+        }
+        input.units.push_back(std::move(snapshot));
     }
     return input;
 }
 
 bool rescueUnitUnattendedByTeam(
     const BattleRuntimeState& state,
-    const std::vector<BattleFrameRescueUnitSnapshot>& units,
-    int targetUnitId,
+    Pointf targetPosition,
     int team)
 {
     assert(state.rescue.executeUnattendedRadius > 0.0);
-    const auto& target = requireBy(units, targetUnitId, rescueSnapshotUnitId);
-    for (const auto& unit : units)
+    for (const auto& unit : state.units.live())
     {
-        if (!unit.unit.alive || unit.unit.team != team)
-        {
-            continue;
-        }
-        if (battleDistance2d(unit.position, target.position) <= state.rescue.executeUnattendedRadius)
+        if (unit.core.team == team
+            && battleDistance2d(unit.core.motion.position, targetPosition) <= state.rescue.executeUnattendedRadius)
         {
             return false;
         }
@@ -503,23 +444,19 @@ void commitRescueResultToRuntime(
     }
 }
 
-bool tryApplyRescue(
+void tryApplyRescue(
     BattleRuntimeState& state,
-    const std::vector<BattleFrameRescueUnitSnapshot>& units,
     BattleRescuePullMode mode,
     int pulledUnitId,
     int pullerTeam,
     std::vector<BattleLogEvent>& logEvents,
     std::vector<BattleVisualEvent>& visualEvents)
 {
-    auto rescue = BattleRescueRepositionSystem().resolve(
-        makeRescueInput(state, units, mode, pulledUnitId, pullerTeam));
-    if (!rescue.teleport)
+    const auto rescue = state.rescue.reposition.resolve(makeRescueInput(state, mode, pulledUnitId, pullerTeam));
+    if (rescue.teleport)
     {
-        return false;
+        commitRescueResultToRuntime(state, rescue, logEvents, visualEvents);
     }
-    commitRescueResultToRuntime(state, rescue, logEvents, visualEvents);
-    return true;
 }
 
 int hpBeforeDamage(const BattleDamageTransactionResult& transaction)
@@ -595,39 +532,21 @@ void applyRescueRepositionForDamage(
     const int executePullerTeam = 1 - currentPulledBeforeRescue.team;
     const bool executePullerAvailable = crossedExecuteThreshold
         && rescuePullerAvailable(state, BattleRescuePullMode::Execute, executePullerTeam);
-    if (!protectPullerAvailable && !executePullerAvailable)
-    {
-        return;
-    }
-
-    auto rescueUnits = makeRescueUnitSnapshots(state);
     if (protectPullerAvailable)
     {
-        const bool rescued = tryApplyRescue(state,
-                                            rescueUnits,
-                                            BattleRescuePullMode::Protect,
-                                            transaction.defender.id,
-                                            currentPulledBeforeRescue.team,
-                                            logEvents,
-                                            visualEvents);
-        if (rescued)
-        {
-            rescueUnits = makeRescueUnitSnapshots(state);
-        }
+        tryApplyRescue(state, BattleRescuePullMode::Protect, transaction.defender.id,
+            currentPulledBeforeRescue.team, logEvents, visualEvents);
     }
 
-    const auto& currentPulled = state.units.requireCore(transaction.defender.id);
-    if (executePullerAvailable
-        && currentPulled.vitals.hp * 100 <= transaction.defender.vitals.maxHp * 15
-        && rescueUnitUnattendedByTeam(state, rescueUnits, transaction.defender.id, executePullerTeam))
+    if (executePullerAvailable)
     {
-        tryApplyRescue(state,
-                       rescueUnits,
-                       BattleRescuePullMode::Execute,
-                       transaction.defender.id,
-                       executePullerTeam,
-                       logEvents,
-                       visualEvents);
+        const auto& currentPulled = state.units.requireCore(transaction.defender.id);
+        if (currentPulled.vitals.hp * 100 <= transaction.defender.vitals.maxHp * 15
+            && rescueUnitUnattendedByTeam(state, currentPulled.motion.position, executePullerTeam))
+        {
+            tryApplyRescue(state, BattleRescuePullMode::Execute, transaction.defender.id,
+                executePullerTeam, logEvents, visualEvents);
+        }
     }
 }
 
@@ -2089,12 +2008,11 @@ std::optional<BattleRescueTeleportDelta> applyOpeningRangedReposition(
     std::ranges::sort(enemies);
     std::ranges::sort(members);
     const int enemyId = enemies[state.random.nextInt(static_cast<int>(enemies.size()))];
-    const auto input = makeRescueInput(state, makeRescueUnitSnapshots(state),
-        BattleRescuePullMode::Execute, enemyId, binding.sourceTeam);
+    const auto input = makeRescueInput(state, BattleRescuePullMode::Execute, enemyId, binding.sourceTeam);
     while (!members.empty())
     {
         const int index = state.random.nextInt(static_cast<int>(members.size()));
-        const auto result = BattleRescueRepositionSystem().resolveAdjacent(input, members[index]);
+        const auto result = state.rescue.reposition.resolveAdjacent(input, members[index]);
         if (result.teleport)
         {
             commitRescueResultToRuntime(state, result, frame.logEvents, frame.visualEvents);

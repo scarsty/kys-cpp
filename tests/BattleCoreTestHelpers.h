@@ -1261,12 +1261,12 @@ inline BattleRuntimeState rescueDamageFrameState(int defenderHp, int damage)
     state.units.requireCore(0).grid = { 10, 10 };
     state.units.requireCore(1).grid = { 5, 5 };
     state.units.requireCore(2).grid = { 3, 2 };
-    state.rescue.cells = {
+    state.rescue.reposition = BattleRescueRepositionSystem({
         rescueCell(2, 2, true, true),
         rescueCell(2, 3),
         rescueCell(3, 2),
         rescueCell(5, 5),
-    };
+    });
     state.units.require(0).rescue = { 0, 0 };
     state.units.require(1).rescue = { 0, 0 };
     state.units.require(2).rescue = { 1, 0 };

@@ -28,18 +28,6 @@ BattleRescueCellSnapshot rescueCellLocal(int x, int y, bool occupied = false)
     return { x, y, true, occupied, occupied ? 99 : -1, { static_cast<float>(x * 10), static_cast<float>(y * 10), 0.0f } };
 }
 
-void appendOpenCells(BattleRescueRepositionInput& input, int width, int height)
-{
-    input.cells.reserve(width * height);
-    for (int x = 0; x < width; ++x)
-    {
-        for (int y = 0; y < height; ++y)
-        {
-            input.cells.push_back(rescueCellLocal(x, y));
-        }
-    }
-}
-
 }  // namespace
 
 TEST_CASE("BattleRescueReposition_ProtectionPullSelectsLegalDestination", "[battle][rescue_reposition][unit]")
@@ -53,16 +41,15 @@ TEST_CASE("BattleRescueReposition_ProtectionPullSelectsLegalDestination", "[batt
         rescueUnit(11, 1, { 2, 2 }),
         rescueUnit(20, 0, { 7, 7 }),
     };
-    input.units[1].forcePullProtect = true;
     input.units[1].forcePullProtectRemaining = 1;
-    input.cells = {
+    BattleRescueRepositionSystem reposition({
         rescueCellLocal(2, 2, true),
         rescueCellLocal(2, 3),
         rescueCellLocal(3, 2, true),
         rescueCellLocal(5, 5),
-    };
+    });
 
-    auto result = BattleRescueRepositionSystem().resolve(input);
+    auto result = reposition.resolve(input);
 
     REQUIRE(result.teleport.has_value());
     CHECK(result.teleport->unitId == 10);
@@ -86,20 +73,19 @@ TEST_CASE("BattleRescueReposition_ProtectionHealUsesCommonMinimumAndFullHpRules"
         rescueUnit(10, 1, { 5, 5 }),
         rescueUnit(11, 1, { 2, 2 }),
     };
-    input.units[1].forcePullProtect = true;
     input.units[1].forcePullProtectRemaining = 1;
-    input.cells = {
+    BattleRescueRepositionSystem reposition({
         rescueCellLocal(2, 2, true),
         rescueCellLocal(2, 3),
         rescueCellLocal(5, 5),
-    };
+    });
 
     SECTION("minimum heal survives percentage truncation")
     {
         input.units[0].hp = 0;
         input.units[0].maxHp = 1;
 
-        const auto result = BattleRescueRepositionSystem().resolve(input);
+        const auto result = reposition.resolve(input);
 
         REQUIRE(result.teleport.has_value());
         CHECK(result.heal.amount == 1);
@@ -111,7 +97,7 @@ TEST_CASE("BattleRescueReposition_ProtectionHealUsesCommonMinimumAndFullHpRules"
     {
         input.units[0].hp = input.units[0].maxHp;
 
-        const auto result = BattleRescueRepositionSystem().resolve(input);
+        const auto result = reposition.resolve(input);
 
         REQUIRE(result.teleport.has_value());
         CHECK(result.heal.amount == 0);
@@ -125,7 +111,7 @@ TEST_CASE("BattleRescueReposition_ProtectionHealUsesCommonMinimumAndFullHpRules"
     {
         input.units[0].healModifiers.blocked = true;
 
-        const auto result = BattleRescueRepositionSystem().resolve(input);
+        const auto result = reposition.resolve(input);
 
         REQUIRE(result.teleport.has_value());
         CHECK(result.heal.amount == 0);
@@ -148,9 +134,8 @@ TEST_CASE("BattleRescueReposition_ProtectionPullSkipsDisconnectedWalkableCells",
         rescueUnit(11, 1, { 2, 2 }),
         rescueUnit(20, 0, { 2, 4 }),
     };
-    input.units[1].forcePullProtect = true;
     input.units[1].forcePullProtectRemaining = 1;
-    input.cells = {
+    BattleRescueRepositionSystem reposition({
         rescueCellLocal(2, 1),
         rescueCellLocal(2, 2, true),
         rescueCellLocal(2, 3),
@@ -158,9 +143,9 @@ TEST_CASE("BattleRescueReposition_ProtectionPullSkipsDisconnectedWalkableCells",
         rescueCellLocal(3, 2),
         rescueCellLocal(3, 3),
         rescueCellLocal(7, 7),
-    };
+    });
 
-    auto result = BattleRescueRepositionSystem().resolve(input);
+    auto result = reposition.resolve(input);
 
     REQUIRE(result.teleport.has_value());
     const bool choseDisconnectedCell = result.teleport->destinationCell.x == 7
@@ -179,19 +164,17 @@ TEST_CASE("BattleRescueReposition_ProtectionPullAllowsLivePullerWhenAnotherMembe
         rescueUnit(11, 1, { 2, 2 }),
         rescueUnit(12, 1, { 3, 2 }),
     };
-    input.units[1].forcePullProtect = true;
     input.units[1].forcePullProtectRemaining = 1;
     input.units[2].alive = false;
-    input.units[2].forcePullProtect = true;
     input.units[2].forcePullProtectRemaining = 1;
-    input.cells = {
+    BattleRescueRepositionSystem reposition({
         rescueCellLocal(2, 2, true),
         rescueCellLocal(2, 3),
         rescueCellLocal(3, 2),
         rescueCellLocal(5, 5),
-    };
+    });
 
-    auto result = BattleRescueRepositionSystem().resolve(input);
+    auto result = reposition.resolve(input);
 
     REQUIRE(result.teleport.has_value());
     CHECK(result.teleport->pullerUnitId == 11);
@@ -208,15 +191,14 @@ TEST_CASE("BattleRescueReposition_ExecutePullConsumesExecuteCounterAndRequestsCo
         rescueUnit(10, 1, { 5, 5 }),
         rescueUnit(20, 0, { 8, 8 }),
     };
-    input.units[1].forcePullExecute = true;
     input.units[1].forcePullExecuteRemaining = 2;
-    input.cells = {
+    BattleRescueRepositionSystem reposition({
         rescueCellLocal(7, 8),
         rescueCellLocal(8, 7),
         rescueCellLocal(8, 8, true),
-    };
+    });
 
-    auto result = BattleRescueRepositionSystem().resolve(input);
+    auto result = reposition.resolve(input);
 
     REQUIRE(result.teleport.has_value());
     CHECK(result.teleport->unitId == 10);
@@ -237,19 +219,51 @@ TEST_CASE("BattleRescueReposition_NoCommandWhenNoLegalCellExists", "[battle][res
         rescueUnit(10, 1, { 5, 5 }),
         rescueUnit(11, 1, { 2, 2 }),
     };
-    input.units[1].forcePullProtect = true;
     input.units[1].forcePullProtectRemaining = 1;
-    input.cells = {
+    BattleRescueRepositionSystem reposition({
         rescueCellLocal(2, 2, true),
         { 2, 3, false, false, -1, { 20.0f, 30.0f, 0.0f } },
         rescueCellLocal(5, 5),
-    };
+    });
 
-    auto result = BattleRescueRepositionSystem().resolve(input);
+    auto result = reposition.resolve(input);
 
     CHECK_FALSE(result.teleport.has_value());
     CHECK_FALSE(result.basicCounterAttack.has_value());
     CHECK(result.counterDelta.unitId == -1);
+}
+
+TEST_CASE("BattleRescueReposition_UpdatesOccupancyAndReachabilityBetweenAttempts", "[battle][rescue_reposition][unit]")
+{
+    BattleRescueRepositionSystem reposition({
+        rescueCellLocal(0, 0),
+        { 1, 0, false, false, -1, { 10, 0 } },
+        rescueCellLocal(0, 1),
+        rescueCellLocal(2, 0),
+        rescueCellLocal(2, 1),
+    });
+    BattleRescueRepositionInput input;
+    input.pulledUnitId = 10;
+    input.units = {
+        rescueUnit(10, 1, { 0, 0 }),
+        rescueUnit(11, 0, { 1, 0 }),
+        rescueUnit(20, 1, { 2, 0 }),
+    };
+    auto& other = input.units[2];
+
+    const auto first = reposition.resolveAdjacent(input, 11);
+    REQUIRE(first.teleport);
+    CHECK(first.teleport->destinationCell.x == 2);
+    CHECK(first.teleport->destinationCell.y == 1);
+
+    other.cell = { 2, 1 };
+    const auto second = reposition.resolveAdjacent(input, 11);
+    REQUIRE(second.teleport);
+    CHECK(second.teleport->destinationCell.x == 2);
+    CHECK(second.teleport->destinationCell.y == 0);
+
+    other.isSummonedClone = true;
+    CHECK_FALSE(reposition.resolveAdjacent(input, 11).teleport);
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsProtectRescueInsideDamageLifecycle", "[battle][core][breakthrough]")
@@ -282,11 +296,11 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttac
     state.units.require(0).rescue.forcePullExecuteRemaining = 2;
     state.units.requireCore(0).grid = { 10, 10 };
     state.units.requireCore(1).grid = { 5, 5 };
-    state.rescue.cells = {
+    state.rescue.reposition = BattleRescueRepositionSystem({
         rescueCell(9, 10),
         rescueCell(10, 9),
         rescueCell(10, 10),
-    };
+    });
 
     auto result = runBattleFrame(state);
 
@@ -316,10 +330,10 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsExecuteRescueAndQueuesCounterAttac
 TEST_CASE("BattleFrameRunner_AdvanceFrame_DoesNotEmitRescueDeltaWithoutLegalCell", "[battle][core][breakthrough]")
 {
     auto state = rescueDamageFrameState(50, 30);
-    state.rescue.cells = {
+    state.rescue.reposition = BattleRescueRepositionSystem({
         rescueCell(2, 3, false),
         rescueCell(5, 5),
-    };
+    });
 
     auto result = runBattleFrame(state);
 

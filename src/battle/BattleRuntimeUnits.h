@@ -472,12 +472,6 @@ public:
     }
 };
 
-struct BattleFrameRescueUnitSnapshot
-{
-    BattleRescueUnitSnapshot unit;
-    Pointf position;
-};
-
 struct BattleFrameRescueCounterAttackConfig
 {
     int skillId = -1;
@@ -572,7 +566,7 @@ struct BattleRuntimeState
 
     struct RescueState
     {
-        std::vector<BattleRescueCellSnapshot> cells;
+        BattleRescueRepositionSystem reposition;
         double executeUnattendedRadius = 0.0;
         BattleFrameRescueCounterAttackConfig counterAttack;
     } rescue;
