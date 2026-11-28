@@ -15,6 +15,68 @@ public:
     }
 };
 
+// 依版面順序排列同一容器的動態控制項；保留相同識別值的控制項及其互動。
+template <class Control>
+class UiKeyedControls
+{
+public:
+    using Key = typename Control::Key;
+
+    explicit UiKeyedControls(Widget& owner, int first = 0) : owner_(owner), first_(first) { }
+
+    void beginLayout() { next_ = first_; }
+
+    template <class... Args>
+    Control& place(Key key, UiRect frame, UiAction action, bool enabled, Args&&... args)
+    {
+        int index = first_;
+        for (; index < owner_.getChildCount(); ++index)
+        {
+            if (child(index).key == key)
+            {
+                break;
+            }
+        }
+        assert(index >= next_ && "Each control key must be unique within its group");
+        if (index == owner_.getChildCount())
+        {
+            owner_.addChild<Control>(std::move(key), std::forward<Args>(args)...);
+        }
+        owner_.moveChildTo(index, next_);
+        auto& control = child(next_++);
+        control.setFrame(frame).setEnabled(enabled);
+        control.onClick(std::move(action));
+        return control;
+    }
+
+    void endLayout()
+    {
+        while (owner_.getChildCount() > next_)
+        {
+            owner_.removeChild(*owner_.getChild(owner_.getChildCount() - 1));
+        }
+    }
+
+    Control* find(const Key& key) const
+    {
+        for (int index = first_; index < owner_.getChildCount(); ++index)
+        {
+            if (child(index).key == key)
+            {
+                return &child(index);
+            }
+        }
+        return nullptr;
+    }
+
+private:
+    Control& child(int index) const { return static_cast<Control&>(*owner_.getChild(index)); }
+
+    Widget& owner_;
+    int first_;
+    int next_{ };
+};
+
 // 值編輯是同步操作；只有明確註冊的監聽者收到更新，不沿 widget 樹傳遞。
 template <class Value>
 class UiValueControl : public UiRegion
@@ -56,7 +118,7 @@ class UiToggle : public UiValueControl<bool>
 public:
     explicit UiToggle(bool value = false) : UiValueControl(value)
     {
-        onClick(*this, [this]
+        onClick([this]
             {
                 setValue(!this->value());
             });
@@ -70,7 +132,7 @@ public:
     explicit UiChoice(int count, int selected = 0) : UiValueControl(selected), count_(count)
     {
         assert(count > 0 && selected >= 0 && selected < count);
-        onClick(*this, [this]
+        onClick([this]
             {
                 step(1);
             });

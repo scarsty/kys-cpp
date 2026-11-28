@@ -326,6 +326,7 @@ ChessSelectionItem roleCard(const ChessGameSession& session, int roleId, int sta
         .image = {"head", character.headId},
         .accent = chessPieceTierColor(character.cost),
         .category = std::format("{}費", character.cost),
+        .key = instanceId < 0 ? std::format("role:{}", roleId) : std::format("piece:{}:{}", instanceId, star),
     };
     const auto stats = chessCharacterStats(character.stats);
     for (int i = 0; i < 4; ++i) item.facts.emplace_back(stats[i].first, std::to_string(stats[i].second));
@@ -349,7 +350,7 @@ std::vector<ChessSelectionItem> roleCards(const ChessGameSession& session, const
     return cards;
 }
 
-ChessSelectionItem equipmentCard(const ChessGameSession& session, const EquipmentDef& equipment)
+ChessSelectionItem equipmentCard(const ChessGameSession& session, const EquipmentDef& equipment, int instanceId = -1)
 {
     const auto metadata = chessEquipmentMetadata(session.content(), equipment.itemId, EffectDescriptionStyle::Compact);
     ChessSelectionItem card{
@@ -359,6 +360,7 @@ ChessSelectionItem equipmentCard(const ChessGameSession& session, const Equipmen
         .image = {"item", equipment.itemId},
         .accent = chessRewardTierColor(equipment.tier),
         .category = chessEquipmentTypeName(equipment.equipType),
+        .key = instanceId < 0 ? std::format("item:{}", equipment.itemId) : std::format("equipment:{}", instanceId),
     };
     for (const auto& row : panelTextRowsForEquipment(metadata))
         if (row.fontSizeDelta == 0 && !row.text.empty()) { card.summary = row.text; break; }
@@ -489,7 +491,8 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
         case ChessContextMenuAction::ReturnToTitle: icon = Icon::Home; break;
         default: break;
         }
-        data.cards.push_back({.title = item.label, .image = chessSelectionIcon(icon)});
+        data.cards.push_back({.title = item.label, .image = chessSelectionIcon(icon),
+            .key = std::format("command:{}", static_cast<int>(item.action))});
     }
     const int result = co_await runSelection(ui, title, data);
     if (result < 0)
@@ -812,7 +815,7 @@ public:
         }
         for (int i = 0; i < getChildCount(); ++i)
         {
-            onClick(*getChild(i), [this, i](UiFlow ui)
+            getChild(i)->onClick([this, i](UiFlow ui)
                 {
                     return selectAction(std::move(ui), i);
                 });
@@ -1104,7 +1107,7 @@ public:
         setDimBackground(true);
         auto cancel = addChild<ChessPvpUiButton>("取消驗證", 220, 50, 24);
         cancel->setPosition(530, 635);
-        onClick(*cancel,
+        cancel->onClick(
             [this]
             {
                 return cancelVerification();
@@ -1181,7 +1184,7 @@ public:
     {
         while (!verifier_.finished())
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
             verifier_.step(160, 2400);
         }
         co_await complete(true);
@@ -1327,12 +1330,12 @@ std::string invalidPvpBattleSeedMessage()
 [[nodiscard]] UiTask<std::optional<std::uint32_t>> editPvpBattleSeed(UiFlow& ui, std::uint32_t current)
 {
     InputBox input(std::format("目前種子 {}，請輸入新的戰鬥種子：", current), 26);
-    const int inputResult = co_await ui.run(input);
-    if (inputResult < 0)
+    const auto text = co_await ui.run(input);
+    if (!text)
     {
         co_return std::nullopt;
     }
-    const auto parsed = parsePvpBattleSeed(input.getText());
+    const auto parsed = parsePvpBattleSeed(*text);
     if (!parsed)
     {
         co_await showChessMessage(ui, invalidPvpBattleSeedMessage());
@@ -1526,6 +1529,7 @@ UiTask<void> ChessGuiSessionAdapter::showEquipmentMenu(UiFlow& ui)
                 .title = item.label + (legendary ? std::format(" ${}", session_.content().balance().legendaryShop.price) : ""),
                 .image = chessSelectionIcon(ChessUiStyle::Icon::Book),
                 .accent = legendary ? Color{255, 140, 255, 255} : ChessUiStyle::ink,
+                .key = std::format("command:{}", static_cast<int>(item.action)),
             });
         }
         const int selected = co_await runSelection(ui, std::format("裝備管理　${}", session_.state().money), data);
@@ -1597,7 +1601,7 @@ UiTask<void> ChessGuiSessionAdapter::showEquipmentInventory(UiFlow& ui)
         for (const auto& row : rows)
         {
             const auto* instance = equipmentInstance(session_.state(), row.instanceId);
-            auto card = equipmentCard(session_, *row.definition);
+            auto card = equipmentCard(session_, *row.definition, row.instanceId);
             card.subtitle = !row.owned ? "未持有" : instance && instance->assignedChessInstanceId >= 0 ? "已裝備" : "行囊";
             data.cards.push_back(std::move(card));
         }
@@ -1633,7 +1637,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseEquipment(UiFlow& ui, const ChessLega
         {
             const auto* instance = equipmentInstance(session_.state(), id);
             assert(instance);
-            equipmentData.cards.push_back(equipmentCard(session_, *equipmentDefinition(session_.content(), instance->itemId)));
+            equipmentData.cards.push_back(equipmentCard(session_, *equipmentDefinition(session_.content(), instance->itemId), instance->instanceId));
         }
         const int choice = co_await runSelection(ui, "選擇裝備", equipmentData);
         if (choice < 0)
@@ -2025,6 +2029,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLega
                 .badge = complete ? "已完成" : "未完成",
                 .image = chessSelectionIcon(ChessUiStyle::Icon::Mountain),
                 .accent = complete ? ChessUiStyle::positive : ChessUiStyle::gold,
+                .key = name,
             };
             const auto metadata = chessChallengeMetadata(session_.content(), *found);
             auto analysis = std::make_shared<std::optional<ChessPreparedBattleAnalysis>>();

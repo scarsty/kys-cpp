@@ -25,7 +25,7 @@ TEST_CASE("UI tasks compose on the main executor while frames continue", "[ui][c
         CHECK(std::this_thread::get_id() == thread);
         CHECK(&UiLoop::current() == &loop);
         sequence.push_back(1);
-        co_await loop.nextFrame();
+        co_await loop.nextAnimationTick();
         sequence.push_back(2);
         co_return 42;
     };
@@ -34,7 +34,7 @@ TEST_CASE("UI tasks compose on the main executor while frames continue", "[ui][c
         const int value = co_await child();
         sequence.push_back(3);
         co_await loop.delay(12ms);
-        co_await loop.nextFrame();
+        co_await loop.nextAnimationTick();
         CHECK(std::this_thread::get_id() == thread);
         CHECK(value == 42);
     };
@@ -56,7 +56,7 @@ TEST_CASE("UI frame waits resume on distinct frames", "[ui][coroutine]")
         for (int i = 0; i < 5; ++i)
         {
             const int before = frames;
-            co_await loop.nextFrame();
+            co_await loop.nextAnimationTick();
             CHECK(frames > before);
         }
     };
@@ -96,7 +96,7 @@ TEST_CASE("UI cancellation unwinds suspended child scopes", "[ui][coroutine]")
         {
             for (;;)
             {
-                co_await loop.nextFrame();
+                co_await loop.nextAnimationTick();
             }
         }
         else
@@ -135,7 +135,7 @@ TEST_CASE("Display ticks do not accelerate coroutine animation frames", "[ui][co
     {
         for (;;)
         {
-            co_await loop.nextFrame();
+            co_await loop.nextAnimationTick();
             ++steps;
         }
     };
@@ -166,7 +166,7 @@ TEST_CASE("UI task exceptions propagate to the caller", "[ui][coroutine]")
     };
     auto flow = [&]() -> UiTask<void>
     {
-        co_await loop.nextFrame();
+        co_await loop.nextAnimationTick();
         throw std::runtime_error("task failed");
     };
     CHECK_THROWS_WITH(runUi(loop, flow()), "task failed");
@@ -186,7 +186,7 @@ TEST_CASE("Cobalt propagates frame failures and cancels the application", "[ui][
             {
                 destroyed = true;
             });
-        co_await loop.nextFrame();
+        co_await loop.nextAnimationTick();
     };
     CHECK_THROWS_WITH(runUi(loop, flow()), "frame failed");
     CHECK(destroyed);

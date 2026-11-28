@@ -13,7 +13,7 @@ inline UiTask<void> waitForShutdown(UiFlow& ui)
 {
     for (;;)
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
     }
 }
 
@@ -73,7 +73,7 @@ public:
     TestView(MemoryUi& memory, std::string name) : memory_(memory), name_(std::move(name))
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
-        onClick(*this, [this](UiFlow)
+        onClick([this](UiFlow)
             {
                 ++confirms;
                 return complete(42);

@@ -2909,7 +2909,7 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
     case BattleControlId::Log:
     {
         BattleLogView log(makeInBattleLogModel());
-        log.onClick(log.pauseButton(), [this, &log]
+        log.pauseButton().onClick([this, &log]
             {
                 toggleBattlePause();
                 log.update(makeInBattleLogModel());
@@ -3052,7 +3052,7 @@ public:
             .setFlatIcon(KysChess::ChessUiStyle::Icon::Left)
             .setPosition(bounds().x + (1056), bounds().y + (16));
         auto close = resultAction({ });
-        onClick(*back, close);
+        back->onClick(close);
         onBack(std::move(close));
         back->focus();
     }
@@ -3648,7 +3648,7 @@ UiTask<void> BattleSceneHades::playback(UiFlow ui)
     // 測試場的死亡暫停也保留最後一名角色倒下的畫面，繼續後才結束。
     while (result_ < 0 || playback_pacing_.active() || battle_paused_)
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         if (ui.ownsInput(*this) && !actionRunning())
         {
             updateCameraControls();
@@ -3658,7 +3658,7 @@ UiTask<void> BattleSceneHades::playback(UiFlow ui)
     // 戰鬥結束時保留已開啟的日誌或對話框，關閉後才離開戰場。
     while (!ui.ownsInput(*this) || actionRunning())
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
     }
     completed_scene_run_ = true;
     co_await complete(result_);
@@ -3668,7 +3668,7 @@ UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
 {
     for (;;)
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         log.update(makeInBattleLogModel());
     }
 }

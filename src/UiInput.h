@@ -1,9 +1,12 @@
 #pragma once
 
+#include "UiTask.h"
+#include <algorithm>
 #include <boost/asio/post.hpp>
 #include <boost/cobalt/op.hpp>
 #include <cassert>
 #include <optional>
+#include <vector>
 
 // 同步事件只交付給目前的等待者；排程恢復以完整離開輸入或繪製走訪。
 template <class T>
@@ -80,4 +83,32 @@ public:
     {
         return Wait(*this);
     }
+};
+
+// 每位等待者收到同一個通知；稍後加入的等待者等下一次通知。
+class UiSignal
+{
+public:
+    UiTask<void> wait()
+    {
+        UiInput<bool> ready;
+        waiters_.push_back(&ready);
+        UiScopeExit unregister([&]
+            {
+                std::erase(waiters_, &ready);
+            });
+        co_await ready.wait();
+    }
+
+    void notify()
+    {
+        auto ready = std::exchange(waiters_, { });
+        for (auto* waiter : ready)
+        {
+            waiter->offer(true);
+        }
+    }
+
+private:
+    std::vector<UiInput<bool>*> waiters_;
 };

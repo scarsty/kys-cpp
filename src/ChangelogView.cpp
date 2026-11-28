@@ -41,7 +41,7 @@ ChangelogView::ChangelogView(ChangelogData data) : data_(std::move(data))
     back_ = actions_->addChild<UiRegion>(backFrame);
     actions_->focusChild(0);
     auto close = resultAction(0);
-    onClick(*back_, close);
+    back_->onClick(close);
     onBack(std::move(close));
 }
 

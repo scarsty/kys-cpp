@@ -46,7 +46,7 @@ public:
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
         addChild<UiCanvasRegion>();
-        onClick(*this, resultAction(0));
+        onClick(resultAction(0));
         onBack(resultAction(-1));
     }
 };

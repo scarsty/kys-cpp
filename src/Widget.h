@@ -41,8 +41,8 @@ public:
 
     // 在建構控制項時註冊；分派輸入時注入所屬畫面的 UiFlow。
     // 動作可擷取畫面或值；可移除的控制項不得被動作跨暫停點借用。
-    void onClick(Widget& target, UiAction action);
-    void onHover(Widget& target, UiAction action, UiHoverOptions options = { });
+    void onClick(UiAction action);
+    void onHover(UiAction action, UiHoverOptions options = { });
     void onDismiss(UiAction action);
     void onContextMenu(UiAction action);
     // 明確將返回鍵與右鍵／選單鍵綁定為相同動作。
@@ -102,6 +102,7 @@ public:
     }
 
     void removeChild(Widget& element);
+    void moveChildTo(int from, int to);
     void clearChilds();
 
     Widget* parent() const
@@ -152,14 +153,6 @@ public:
 
     bool hasKeyboardFocus() const;
     void focus();
-
-    struct FocusPosition
-    {
-        std::vector<int> children;
-        bool keyboard{ };
-    };
-    FocusPosition focusPosition() const;
-    void restoreFocusPosition(const FocusPosition& position);
 
     UiRect bounds() const
     {
@@ -234,6 +227,9 @@ public:
     }
 
 protected:
+    bool usesKeyboardFocus() const { return action_hover_keyboard_; }
+    void setKeyboardFocusMode(bool keyboard) { action_hover_keyboard_ = keyboard; }
+
     // 點擊目標沿用框架的按壓辨識；手勢控制項自行辨識，確認不傳給祖先。
     enum class PointerBehavior
     {

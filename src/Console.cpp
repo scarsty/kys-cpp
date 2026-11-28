@@ -152,15 +152,12 @@ UiTask<void> Console::run(UiFlow& ui)
     std::string code;
     {
         InputBox input("神秘代碼：", 30);
-        const int inputResult = co_await ui.run(input);
-        if (inputResult >= 0)
-        {
-            code = input.getText();
-        }
-        else
+        auto text = co_await ui.run(input);
+        if (!text)
         {
             co_return;
         }
+        code = std::move(*text);
     }
     // 捂脸
     code = strfunc::trim(code);

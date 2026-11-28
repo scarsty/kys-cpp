@@ -67,7 +67,7 @@ BattleStatsView::BattleStatsView(BattlePostBattleSummary summary, const BattleRe
     for (int i = 0; i < buttons_.size(); ++i)
     {
         buttons_[i] = actions_->addChild<UiRegion>();
-        onClick(*buttons_[i], [this, i](UiFlow ui) { return selectAction(std::move(ui), i); });
+        buttons_[i]->onClick([this, i](UiFlow ui) { return selectAction(std::move(ui), i); });
     }
     actions_->focusChild(0);
 }

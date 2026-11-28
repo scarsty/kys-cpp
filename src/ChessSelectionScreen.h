@@ -1,15 +1,14 @@
 #pragma once
 #include "UIRenderer.h"
+#include "UiControls.h"
 #include "UiScreen.h"
-#include <variant>
 
 #include "ChessCharacterPresentation.h"
 #include "ChessSelectionLayout.h"
 #include "ChessUiStyle.h"
 #include "UiGestures.h"
-#include "UiRegion.h"
 #include "UiScrollArea.h"
-#include "Widget.h"
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -77,16 +76,39 @@ struct ChessSelectionItem
     std::vector<PanelTextSourceRow> effectRows;
     bool actionEnabled = true;
     std::string actionLabel;
+    std::string key;
+};
+
+struct ChessSelectionControlKey
+{
+    enum Kind
+    {
+        Item, Tab, Category, Back, Search, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
+        Confirm, CloseInspector, Inspector, InspectRow, Synergy
+    };
+
+    Kind kind{ };
+    std::string name;
+    std::array<int, 8> detail{ };
+
+    bool operator==(const ChessSelectionControlKey&) const = default;
+};
+
+struct ChessSelectionFocus
+{
+    std::optional<ChessSelectionControlKey> control;
+    bool details{ };
+    bool keyboard{ };
 };
 
 struct ChessSelectionPosition
 {
     std::string category;
     std::string query;
-    int selected{ };
+    std::string selected;
     int page{ };
     float detailScroll{ };
-    std::optional<Widget::FocusPosition> focus;
+    ChessSelectionFocus focus;
     bool controlNavigation{ };
 };
 
@@ -166,37 +188,40 @@ private:
     bool onNavigate(UiNavigation navigation) override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
 
-  UIRenderer::Drawing drawing_;
-  void compose();
+    UIRenderer::Drawing drawing_;
+    void compose();
 
-  struct Control : UiRegion
-  {
-      explicit Control(ChessSelectionScreen& screen) : screen(screen) { }
+    struct Control : UiRegion
+    {
+        using Key = ChessSelectionControlKey;
+        Control(Key key, ChessSelectionScreen& screen) : key(std::move(key)), screen(screen) { }
 
-      PointerResult onPointerEvent(const PointerEvent& event) override;
-      ChessSelectionScreen& screen;
-      std::string tooltip;
-      int itemIndex = -1;
-  };
+        PointerResult onPointerEvent(const PointerEvent& event) override;
+        const Key key;
+        ChessSelectionScreen& screen;
+        std::string tooltip;
+        int itemIndex = -1;
+    };
 
+    using ControlKey = ChessSelectionControlKey;
     std::string title_;
     std::string headerNote_;
     std::vector<ChessSelectionItem> items_;
     std::vector<int> visible_;
     std::vector<std::string> categories_;
-    int controlCount_{ };
-    UiScrollArea* details_{ };
-    int detailControlCount_{ };
+    UiScrollArea* details_;
+    UiKeyedControls<Control> controls_;
+    UiKeyedControls<Control> detailControls_;
     bool detailsUsed_{ };
     std::optional<float> restoredDetailScroll_;
-    std::optional<Widget::FocusPosition> restoredFocus_;
+    std::optional<ChessSelectionFocus> restoredFocus_;
     std::function<void(int, UiRect)> detailRenderer_;
     std::string actionLabel_ = "選擇";
     std::string category_;
     std::string query_;
     int selected_{ };
     int page_{ };
-    int inspectedRow_ = -1;
+    std::optional<std::pair<int, int>> inspectedRow_;
     std::optional<ChessCharacterPresentation> inspection_;
     ChessCharacterInspectorState characterInspector_;
     int dialogPrimary_ = -1;
@@ -224,11 +249,11 @@ private:
     UiTask<void> dismissSelection(UiFlow ui);
     UiTask<void> search(UiFlow ui);
     UiTask<void> showCombo(UiFlow ui, int index, int comboId);
-    Control& control(UiRect frame, UiAction activate, bool enabled = true);
-    Control& control(Widget& owner, int& count, UiRect frame, UiAction activate, bool enabled);
-    Control& detailControl(UiRect frame, UiAction activate);
+    ChessSelectionFocus selectionFocus() const;
+    void restoreSelectionFocus(const ChessSelectionFocus& focus);
+    Control& detailControl(ControlKey key, UiRect frame, UiAction activate);
     Control& itemControl(UiRect frame, int index);
-    void button(UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
+    Control& button(ControlKey key, UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
     void inspector(UiRect frame);
     void resetDetails();
     void layoutDetails(UiRect viewport, int contentHeight);

@@ -10,7 +10,7 @@ MenuText::MenuText(std::vector<std::string> items, int fontSize)
     {
         auto* button = addChild<Button>();
         button->setFontSize(fontSize).setText(std::move(items[index]));
-        onClick(*button, resultAction(index));
+        button->onClick(resultAction(index));
     }
     arrange(0, 0, 0, fontSize + 9);
 }

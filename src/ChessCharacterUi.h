@@ -105,6 +105,7 @@ struct ChessInspectorControl
     std::optional<int> comboId;
     std::string tooltip;
     std::optional<int> equipmentSlot;
+    int growthIndex = -1;
     UIRenderer::Drawing drawing;
 };
 
@@ -158,7 +159,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                 const UiRect area{ x + width - 64, y + i * 32, 64, 30 };
                 const auto symbol = i == 0 ? Icon::Victory : Icon::Luck;
                 const auto value = std::to_string(i == 0 ? growth.fightsWon : growth.luckStacks);
-                content.controls.push_back({ .frame = area, .section = 0, .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon) : std::format("賭運 {} 層 · 致命傷害時免死機率 {}%", growth.luckStacks, growth.luckChance) });
+                content.controls.push_back({ .frame = area, .section = 0, .tooltip = i == 0 ? std::format("勝場 {} · 已計入屬性成長", growth.fightsWon) : std::format("賭運 {} 層 · 致命傷害時免死機率 {}%", growth.luckStacks, growth.luckChance), .growthIndex = i });
                 auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
                 asset("chess-preparation", iconId(symbol), { area.x, area.y + 3, 24, 24 }, false, gold);
                 label(value, 16, area.x + 28, area.y + 7, ink, area.w - 28);

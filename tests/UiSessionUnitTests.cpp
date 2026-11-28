@@ -64,7 +64,7 @@ TEST_CASE("Session joins both workflows before returning or propagating failure"
         auto screen = ui.open(view);
         if (finish == Finish::Application || finish == Finish::ApplicationFailure)
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
             if (finish == Finish::ApplicationFailure)
             {
                 throw std::runtime_error("application failed");
@@ -84,7 +84,7 @@ TEST_CASE("Session joins both workflows before returning or propagating failure"
             });
         if (finish == Finish::SystemFailure || finish == Finish::SystemReturn)
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
             if (finish == Finish::SystemFailure)
             {
                 throw std::runtime_error("system failed");
@@ -162,7 +162,7 @@ TEST_CASE("SDL input batches let posted actions run between events", "[ui][corou
     UiSession session(std::move(driver), 1ms);
     auto application = [&]() -> UiTask<void>
     {
-        co_await UiLoop::current().nextFrame();
+        co_await UiLoop::current().nextAnimationTick();
     };
     runUi(session, application(), application());
     CHECK(pending == 0);

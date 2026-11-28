@@ -62,6 +62,20 @@ void Widget::removeChild(Widget& element)
     childs_.erase(found);
 }
 
+void Widget::moveChildTo(int from, int to)
+{
+    assert(!input_dispatch_ && "Change controls in a screen action, outside input dispatch");
+    assert(from >= 0 && from < getChildCount() && to >= 0 && to < getChildCount());
+    if (from > to)
+    {
+        std::rotate(childs_.begin() + to, childs_.begin() + from, childs_.begin() + from + 1);
+    }
+    else if (from < to)
+    {
+        std::rotate(childs_.begin() + from, childs_.begin() + from + 1, childs_.begin() + to + 1);
+    }
+}
+
 void Widget::clearChilds()
 {
     assert(!input_dispatch_ && "Change controls in a screen action, outside input dispatch");
@@ -199,50 +213,6 @@ void Widget::focus()
 {
     for (auto *child = this; child->parent_; child = child->parent_)
         child->parent_->focused_child_ = child;
-}
-
-Widget::FocusPosition Widget::focusPosition() const
-{
-    FocusPosition position;
-    for (auto* target = this; target->focusedChild(); target = target->focusedChild())
-    {
-        position.children.push_back(target->focusedIndex());
-    }
-    auto* root = this;
-    while (root->parent_)
-    {
-        root = root->parent_;
-    }
-    position.keyboard = root->action_hover_keyboard_;
-    return position;
-}
-
-void Widget::restoreFocusPosition(const FocusPosition& position)
-{
-    auto* root = this;
-    while (root->parent_)
-    {
-        root = root->parent_;
-    }
-    root->action_hover_keyboard_ = position.keyboard;
-    auto* target = this;
-    target->focusChild(-1);
-    for (const int index : position.children)
-    {
-        // 刷新後項目可能消失或停用；不把舊焦點交給不可用的控制項。
-        if (index < 0 || index >= target->getChildCount())
-        {
-            break;
-        }
-        auto* child = target->getChild(index);
-        if (!child->getVisible() || !child->enabled())
-        {
-            break;
-        }
-        target->focusChild(index);
-        target = child;
-        target->focusChild(-1);
-    }
 }
 
 bool Widget::navigateFocus(UiNavigation navigation)
@@ -647,19 +617,19 @@ void Widget::checkSelfState(EngineEvent& e)
     }
 }
 
-void Widget::onClick(Widget& target, UiAction action)
+void Widget::onClick(UiAction action)
 {
-    target.click_action_ = std::move(action);
-    if (target.pointer_behavior_ == PointerBehavior::Passive)
+    click_action_ = std::move(action);
+    if (pointer_behavior_ == PointerBehavior::Passive)
     {
-        target.pointer_behavior_ = PointerBehavior::Click;
+        pointer_behavior_ = PointerBehavior::Click;
     }
 }
 
-void Widget::onHover(Widget& target, UiAction action, UiHoverOptions options)
+void Widget::onHover(UiAction action, UiHoverOptions options)
 {
-    target.invalidateInteractions();
-    target.hover_action_ = { ui::nextInteractionId(), std::move(action), options.delay };
+    invalidateInteractions();
+    hover_action_ = { ui::nextInteractionId(), std::move(action), options.delay };
 }
 
 void Widget::onDismiss(UiAction action)

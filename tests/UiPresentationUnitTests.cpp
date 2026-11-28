@@ -149,7 +149,7 @@ TEST_CASE("System dialogs and decorations retain priority over later content", "
     UiFlow systemUi(session, UiPriority::System);
     auto system = [&]() -> UiTask<void>
     {
-        co_await systemUi.nextFrame();
+        co_await systemUi.nextAnimationTick();
         {
             auto decoration = systemUi.openWithoutInput(systemDecoration);
             prompt.onOpen(
@@ -202,7 +202,7 @@ TEST_CASE("System dialogs and decorations retain priority over later content", "
         auto content = ui.open(parent);
         for (int frame = 0; frame < 2; ++frame)
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
         }
         CHECK(co_await ui.run(late) == 8);
     };
@@ -210,6 +210,103 @@ TEST_CASE("System dialogs and decorations retain priority over later content", "
     CHECK(childCoveredLate);
     CHECK(promptCoveredLate);
     CHECK(memory.dismissals == 4);
+}
+
+TEST_CASE("A system dialog keeps pointer capture while content opens and closes underneath",
+    "[ui][coroutine][presentation][input]")
+{
+    MemoryUi memory;
+    int inputResets{ };
+    auto driver = memory.driver();
+    driver.rejectHeldInput = [&] { ++inputResets; };
+    UiSession session(std::move(driver), 1h);
+    UiFlow ui(session);
+    UiFlow systemUi(session, UiPriority::System);
+    TestView background(memory, "background"), late(memory, "late"), prompt(memory, "prompt");
+    auto* button = prompt.addChild<UiRegion>(UiRect{ 0, 0, 80, 40 });
+    button->onClick(prompt.resultAction(7));
+    UiInput<bool> pressed;
+    int resetsAtPress{ };
+    int stage{ };
+    bool contentClosed{ };
+    memory.onInput = [&](Widget& view)
+    {
+        REQUIRE(&view == &prompt);
+        PointerEvent event;
+        event.button = SDL_BUTTON_LEFT;
+        event.uiPosition = { 20, 20 };
+        event.insidePresent = true;
+        if (stage == 0)
+        {
+            event.phase = PointerPhase::ButtonDown;
+            view.dispatchPointerEvent(event);
+            REQUIRE(button->getState() == Widget::NodePress);
+            resetsAtPress = inputResets;
+            ++stage;
+            pressed.offer(true);
+        }
+        else if (stage == 1 && contentClosed)
+        {
+            event.phase = PointerPhase::ButtonUp;
+            view.dispatchPointerEvent(event);
+            ++stage;
+        }
+        else if (stage == 2)
+        {
+            prompt.answer(-1);
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        auto world = ui.open(background);
+        co_await pressed.wait();
+        {
+            auto content = ui.open(late);
+            CHECK(button->getState() == Widget::NodePress);
+            co_await content.presented();
+        }
+        CHECK(button->getState() == Widget::NodePress);
+        CHECK(inputResets == resetsAtPress);
+        CHECK(memory.dismissals == 0);
+        contentClosed = true;
+        co_await waitForShutdown(ui);
+    };
+    auto system = [&]() -> UiTask<void>
+    {
+        CHECK(co_await systemUi.run(prompt) == 7);
+    };
+    runUi(session, application(), system());
+    CHECK(stage == 2);
+}
+
+TEST_CASE("Presentation and input advance on display frames between animation ticks",
+    "[ui][coroutine][presentation][input]")
+{
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1h);
+    UiFlow ui(session);
+    TestView message(memory, "message"), dialog(memory, "dialog");
+    memory.onInput = [&](Widget& view)
+    {
+        CHECK(&view == &dialog);
+        dialog.answer(8);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        co_await ui.nextAnimationTick();
+        REQUIRE(memory.frames == 1);
+        {
+            auto loading = ui.open(message);
+            co_await loading.presented();
+            CHECK(memory.frames == 2);
+            CHECK(memory.drawn.back() == "message");
+            co_await loading.presented();
+            CHECK(memory.frames == 2);
+        }
+        CHECK(co_await ui.run(dialog) == 8);
+        CHECK(memory.frames == 3);
+    };
+    runUi(session, application(), waitForShutdown(ui));
 }
 
 TEST_CASE("An action can complete its screen while a passive overlay covers it", "[ui][coroutine][actions]")
@@ -222,7 +319,7 @@ TEST_CASE("An action can complete its screen while a passive overlay covers it",
         [&](UiFlow flow) -> UiTask<void>
         {
             auto modal = flow.open(overlay);
-            co_await flow.nextFrame();
+            co_await flow.nextAnimationTick();
             CHECK(flow.ownsInput(overlay));
             co_await root.complete(4);
         });

@@ -64,11 +64,11 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
             });
         for (;;)
         {
-            co_await flow.nextFrame();
+            co_await flow.nextAnimationTick();
         }
     };
-    root.onHover(*first, effect);
-    root.onHover(*second, effect);
+    first->onHover(effect);
+    second->onHover(effect);
     memory.onPresent = [&]
     {
         if (entered == 1)
@@ -85,7 +85,7 @@ TEST_CASE("Hover retargets and cancels without occupying the foreground gate", "
         CHECK(exited == 1);
         CHECK(root.activate([&](UiFlow flow) -> UiTask<void>
             {
-                co_await flow.nextFrame();
+                co_await flow.nextAnimationTick();
                 CHECK(exited == 1);
                 co_await root.complete(4);
             }));
@@ -112,7 +112,7 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
     {
         auto* target = root.addChild<UiRegion>();
         target->setFrame(frame);
-        root.onHover(*target,
+        target->onHover(
 
             [&, id](UiFlow flow) -> UiTask<void>
             {
@@ -131,7 +131,7 @@ TEST_CASE("Delayed hover follows keyboard focus and releases rebuilt targets", "
                 }
                 for (;;)
                 {
-                    co_await flow.nextFrame();
+                    co_await flow.nextAnimationTick();
                 }
             });
     };
@@ -193,7 +193,7 @@ TEST_CASE("Restarting the same hover registration invalidates its previous activ
         scope.hover(action);
         const auto restart = [&]() -> UiTask<void>
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
             // 在取消送達前，離開並重新進入同一筆註冊。
             scope.hover({ });
             action.delay = 0ms;
@@ -220,7 +220,7 @@ TEST_CASE("Framework hover delay discards removed and rebound registrations", "[
     bool remove{ };
     SECTION("remove the target's ancestor") { remove = true; }
     SECTION("rebind the same widget") { }
-    root.onHover(*target, [&]
+    target->onHover([&]
         {
             ++staleCalls;
         },
@@ -236,7 +236,7 @@ TEST_CASE("Framework hover delay discards removed and rebound registrations", "[
             root.removeChild(*group);
             target = root.addChild<UiRegion>(UiRect{ 0, 0, 50, 50 });
         }
-        root.onHover(*target, [&]
+        target->onHover([&]
             {
                 ++calls;
                 return root.complete(3);

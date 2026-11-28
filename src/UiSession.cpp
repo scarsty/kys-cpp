@@ -6,14 +6,14 @@
 #include <boost/cobalt/race.hpp>
 #include <cassert>
 
-UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration interval) :
+UiSession::UiSession(Driver driver, std::chrono::steady_clock::duration animationInterval) :
     driver_(std::move(driver)),
     loop_(
         [this]
         {
             renderFrame();
         },
-        interval)
+        animationInterval)
 {
 }
 
@@ -37,7 +37,7 @@ UiTask<void> UiSession::serveInput()
             // 每筆事件的走訪結束後，讓動作先恢復，再分派下一筆。
             co_await boost::asio::post(boost::cobalt::use_op);
         } while (driver_.inputPending());
-        co_await loop_.nextFrame();
+        co_await loop_.nextDisplayFrame();
     }
 }
 
@@ -99,7 +99,7 @@ Widget* UiSession::inputOwner() const
 Widget* UiSession::interactiveView() const
 {
     const auto* presentation = inputPresentation();
-    if (!windowInteractive_ || !presentation || !presentation->presented_)
+    if (!windowInteractive_ || !presentation || !inputCutoff_)
     {
         return nullptr;
     }
@@ -135,11 +135,11 @@ void UiSession::inputTransition()
     }
     Widget::invalidatePointerOwnership();
     driver_.rejectHeldInput();
+    inputCutoff_.reset();
     Widget::input_root_ = inputOwner();
-    if (auto* presentation = inputPresentation())
+    if (auto* owner = Widget::input_root_)
     {
-        presentation->presented_ = false;
-        presentation->view_.resetPointerState();
+        owner->resetPointerState();
     }
     updateTextInput();
 }
@@ -152,9 +152,10 @@ void UiSession::attach(UiPresentation& presentation)
         {
             return &other->view_ == &presentation.view_;
         }));
+    const auto* previous = inputPresentation();
     presentation.view_.visible_ = true;
     presentations_.push_back(&presentation);
-    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
+    if (inputPresentation() != previous)
     {
         inputTransition();
     }
@@ -163,12 +164,13 @@ void UiSession::attach(UiPresentation& presentation)
 void UiSession::detach(UiPresentation& presentation)
 {
     assert(!Widget::input_dispatch_);
+    const auto* previous = inputPresentation();
     if (textInputTarget_ && presentation.view_.containsPointerTarget(textInputTarget_))
         endTextInput();
     const auto found = std::ranges::find(presentations_, &presentation);
     assert(found != presentations_.end());
     presentations_.erase(found);
-    if (presentation.inputOwnership_ == UiInputOwnership::Modal)
+    if (inputPresentation() != previous)
     {
         inputTransition();
         driver_.modalDismissed();
@@ -240,12 +242,17 @@ void UiSession::renderFrame()
         input->updateActionHover(PointerInput::instance().logicalPointerUiPosition());
     }
     driver_.present();
-    for (auto* screen : presentations_)
+    if (!inputCutoff_ && inputOwner())
     {
-        if (!screen->presented_)
+        inputCutoff_ = driver_.inputTime();
+    }
+    for (std::size_t index = foreground; index < drawing.size(); ++index)
+    {
+        auto* screen = drawing[index];
+        if (!screen->presented_ && screen->view_.getVisible())
         {
-            screen->inputCutoff_ = driver_.inputTime();
             screen->presented_ = true;
+            screen->firstPresentation_.notify();
         }
     }
     updateTextInput();
@@ -253,20 +260,19 @@ void UiSession::renderFrame()
 
 UiTask<void> UiPresentation::presented()
 {
-    while (!presented_)
+    if (!presented_)
     {
-        co_await ui_.loop_.nextFrame();
+        co_await firstPresentation_.wait();
     }
 }
 
 void UiSession::dispatchInput()
 {
     auto* owner = inputOwner();
-    const auto* current = inputPresentation();
     const bool interactive = interactiveView() != nullptr;
     {
         Widget::InputDispatch dispatch;
-        driver_.dispatchInput(*this, owner, interactive, current ? current->inputCutoff_ : 0);
+        driver_.dispatchInput(*this, owner, interactive, inputCutoff_.value_or(0));
     }
     updateTextInput();
 }

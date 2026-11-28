@@ -139,7 +139,7 @@ TEST_CASE("Composition confirmation and session reset follow focused routing", "
     auto* input = screen.addChild<Editable>();
     input->setSize(300, 24).focus();
     auto* button = input->addChild<UiRegion>();
-    screen.onClick(*button, screen.resultAction(42));
+    button->onClick(screen.resultAction(42));
     button->focus();
     int stage{ };
     memory.onInput = [&](Widget& target)

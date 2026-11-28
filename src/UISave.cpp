@@ -34,7 +34,7 @@ UISave::UISave(Mode mode) : mode_(mode)
     {
         slotDisplay_[i] = get_slot_display(i);
         auto* button = addChild<UiRegion>(UiRect{ 176, 128 + (i - 1) * 64, 928, 60 });
-        onClick(*button, [this, i](UiFlow ui)
+        button->onClick([this, i](UiFlow ui)
             {
                 return selectSlot(std::move(ui), i);
             });
@@ -42,7 +42,7 @@ UISave::UISave(Mode mode) : mode_(mode)
 
     auto* back = addChild<Button>();
     back->setText("返回").setFlatStyle(120, 44).setFontSize(20).setFlatIcon(KysChess::ChessUiStyle::Icon::Left).setPosition(Engine::getInstance()->getUIWidth() - 152, 16);
-    onClick(*back, resultAction(-1));
+    back->onClick(resultAction(-1));
 }
 
 void UISave::draw()

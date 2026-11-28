@@ -46,7 +46,7 @@ TEST_CASE("Action factories run after dispatch and close the gate immediately", 
     {
         CHECK_FALSE(dispatching);
         ++starts;
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         co_await view.complete(9);
     };
     memory.onInput = [&](Widget&)
@@ -183,7 +183,7 @@ TEST_CASE("A nested dialog accepts input while its parent action stays busy", "[
                         {
                             co_return;
                         }));
-                    co_await flow.nextFrame();
+                    co_await flow.nextAnimationTick();
                     afterDialog = true;
                     co_await parent.complete(7);
                 }));
@@ -230,12 +230,12 @@ TEST_CASE("Screen actions can destroy their originating control and then suspend
 
     auto* button = root.addChild<Control>(destroyed);
     button->setSize(50, 50);
-    root.onClick(*button, [&, value = 11](UiFlow flow) -> UiTask<void>
+    button->onClick([&, value = 11](UiFlow flow) -> UiTask<void>
         {
             CHECK_FALSE(dispatching);
             root.clearChilds();
             CHECK(destroyed);
-            co_await flow.nextFrame();
+            co_await flow.nextAnimationTick();
             co_await root.complete(value);
         });
     memory.onInput = [&](Widget&)
@@ -268,7 +268,7 @@ TEST_CASE("Action failure propagates after detaching the screen", "[ui][coroutin
     {
         view.onOpen([](UiFlow flow) -> UiTask<void>
             {
-                co_await flow.nextFrame();
+                co_await flow.nextAnimationTick();
                 throw std::runtime_error("action failed");
             });
     }
@@ -306,7 +306,7 @@ TEST_CASE("Shutdown unwinds an action before detaching its screen", "[ui][corout
                 });
             for (;;)
             {
-                co_await flow.nextFrame();
+                co_await flow.nextAnimationTick();
             }
         });
     memory.onPresent = [&]

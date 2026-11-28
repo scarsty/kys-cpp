@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cassert>
 #include <format>
+#include <unordered_set>
 #include <utility>
 
 namespace KysChess
@@ -30,20 +31,29 @@ void image(const ChessSelectionImage& image, UiRect frame)
 }
 
 ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items)
-    : title_(std::move(title)), items_(std::move(items))
+    : title_(std::move(title)), items_(std::move(items)),
+      details_(addChild<UiScrollArea>(UiScrollArea::Keys::Pages)),
+      controls_(*this, 1), detailControls_(*details_)
 {
     assert(!items_.empty());
-    details_ = addChild<UiScrollArea>(UiScrollArea::Keys::Pages);
     details_->setFocusNavigation(UiFocusDirection::Vertical);
-    for (const auto& item : items_)
+    std::unordered_set<std::string_view> keys;
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i)
+    {
+        auto& item = items_[i];
+        if (item.key.empty())
+            item.key = std::format("#{}", i);
+        const bool unique = keys.insert(item.key).second;
+        assert(unique);
         if (!item.category.empty() && std::ranges::find(categories_, item.category) == categories_.end())
             categories_.push_back(item.category);
+    }
     filter();
     onOpen([this]
         {
             clicks_.reset();
         });
-    onClick(*this, [this](UiFlow ui)
+    onClick([this](UiFlow ui)
         {
             return confirmSelection(std::move(ui));
         });
@@ -55,8 +65,8 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return { category_, query_, selected_, page_, restoredDetailScroll_.value_or(details_->offset().y),
-        restoredFocus_.value_or(focusPosition()), controlNavigation_ };
+    return { category_, query_, items_[selected_].key, page_, restoredDetailScroll_.value_or(details_->offset().y),
+        restoredFocus_.value_or(selectionFocus()), controlNavigation_ };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
@@ -64,13 +74,56 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
     category_ = position.category;
     query_ = position.query;
     filter();
-    if (std::ranges::contains(visible_, position.selected)) select(position.selected);
+    const auto findItem = [&](const std::string& key)
+    {
+        return std::ranges::find(visible_, key, [this](int index) -> const std::string&
+            {
+                return items_[index].key;
+            });
+    };
+    if (const auto selected = findItem(position.selected); selected != visible_.end())
+    {
+        select(*selected);
+    }
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(position.page, 0, pages - 1);
+    const auto& control = position.focus.control;
+    if (control && control->kind == ControlKey::Item)
+    {
+        if (const auto focused = findItem(control->name); focused != visible_.end())
+        {
+            page_ = static_cast<int>(focused - visible_.begin()) / pageSize();
+        }
+    }
     focusChild(-1);
     restoredDetailScroll_ = position.detailScroll;
     restoredFocus_ = position.focus;
     controlNavigation_ = position.controlNavigation;
+}
+
+ChessSelectionFocus ChessSelectionScreen::selectionFocus() const
+{
+    const bool inDetails = focusedChild() == details_;
+    const auto* control = static_cast<const Control*>(inDetails ? details_->focusedChild() : focusedChild());
+    return { control ? std::optional(control->key) : std::nullopt, inDetails, usesKeyboardFocus() };
+}
+
+void ChessSelectionScreen::restoreSelectionFocus(const ChessSelectionFocus& focus)
+{
+    setKeyboardFocusMode(focus.keyboard);
+    auto& group = focus.details ? detailControls_ : controls_;
+    if (focus.details && details_->getVisible())
+    {
+        details_->focus();
+        details_->focusChild(-1);
+    }
+    if (focus.control)
+    {
+        if (auto* control = group.find(*focus.control); control && control->getVisible() && control->enabled())
+        {
+            control->focus();
+        }
+    }
 }
 
 void ChessSelectionScreen::setSelectedItem(int index)
@@ -96,17 +149,15 @@ void ChessSelectionScreen::filter()
     }
     page_ = 0;
     if (!visible_.empty()) select(visible_.front());
-    invalidateInteractions();
 }
 
 void ChessSelectionScreen::select(int index)
 {
     selected_ = index;
-    inspectedRow_ = -1;
+    inspectedRow_.reset();
     inspection_.reset();
     resetDetails();
     characterInspector_ = {.expanded = expanded_};
-    invalidateInteractions();
 }
 
 void ChessSelectionScreen::changePage(int step)
@@ -114,7 +165,7 @@ void ChessSelectionScreen::changePage(int step)
     clicks_.reset();
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(page_ + step, 0, pages - 1);
-    focusChild(-1);
+    // 下一筆已排入的輸入可能先於新版面；翻頁立即取消舊按壓。
     invalidateInteractions();
 }
 
@@ -123,38 +174,19 @@ void ChessSelectionScreen::expand(bool value)
     expanded_ = value;
     resetDetails();
     characterInspector_ = {.expanded = value};
-    focusChild(-1);
-    invalidateInteractions();
 }
 
-ChessSelectionScreen::Control& ChessSelectionScreen::control(UiRect frame, UiAction activate, bool enabled)
-{
-    return control(*this, controlCount_, frame, std::move(activate), enabled);
-}
-
-ChessSelectionScreen::Control& ChessSelectionScreen::control(Widget& owner, int& count, UiRect frame, UiAction activate, bool enabled)
-{
-    // 同一個版面槽位保留 widget；切換內容時由畫面結束舊互動，繪製本身不重設按壓。
-    auto* target = count < owner.getChildCount() ? static_cast<Control*>(owner.getChild(count)) : owner.addChild<Control>(*this);
-    ++count;
-    target->setFrame(frame).setVisible(true).setEnabled(enabled);
-    target->tooltip.clear();
-    target->itemIndex = -1;
-    onClick(*target, std::move(activate));
-    return *target;
-}
-
-ChessSelectionScreen::Control& ChessSelectionScreen::detailControl(UiRect frame, UiAction activate)
+ChessSelectionScreen::Control& ChessSelectionScreen::detailControl(ControlKey key, UiRect frame, UiAction activate)
 {
     const auto hitFrame = UiGeometry::intersection(frame, details_->state().viewport());
-    auto& target = control(*details_, detailControlCount_, hitFrame.value_or(UiRect{ }), std::move(activate), true);
+    auto& target = detailControls_.place(std::move(key), hitFrame.value_or(UiRect{ }), std::move(activate), true, *this);
     target.setVisible(hitFrame.has_value());
     return target;
 }
 
 ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(UiRect frame, int index)
 {
-    auto& target = control(frame, [this, index](UiFlow ui) -> UiTask<void>
+    auto& target = controls_.place({ ControlKey::Item, items_[index].key }, frame, [this, index](UiFlow ui) -> UiTask<void>
         {
             select(index);
             if ((!controlNavigation_ && hasKeyboardFocus())
@@ -162,7 +194,7 @@ ChessSelectionScreen::Control& ChessSelectionScreen::itemControl(UiRect frame, i
             {
                 co_await confirmSelection(std::move(ui));
             }
-        });
+        }, true, *this);
     target.itemIndex = index;
     return target;
 }
@@ -177,7 +209,7 @@ Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const Pointe
     {
         if (screen.doubleClickConfirms_ && itemIndex >= 0 && screen.items_[itemIndex].actionEnabled)
         {
-            if (screen.clicks_.release(std::to_string(itemIndex), event.clicks, event.timestamp,
+            if (screen.clicks_.release(key.name, event.clicks, event.timestamp,
                     event.source == PointerSource::Touch || GameUtil::isMobileDevice()))
             {
                 activate([owner = &screen, index = itemIndex]
@@ -195,13 +227,16 @@ Widget::PointerResult ChessSelectionScreen::Control::onPointerEvent(const Pointe
     return PointerResult::Ignored;
 }
 
-void ChessSelectionScreen::button(UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options)
+ChessSelectionScreen::Control& ChessSelectionScreen::button(ControlKey key, UiRect frame, const std::string& text,
+    UiAction activate, ChessSelectionButtonOptions options)
 {
-    auto state = control(frame, std::move(activate), options.enabled).interaction();
+    auto& control = controls_.place(std::move(key), frame, std::move(activate), options.enabled, *this);
+    auto state = control.interaction();
     state.selected = options.selected;
     state.primary = options.primary;
     state.action = options.action;
     controlButton(frame, text, Type::body, state, options.icon);
+    return control;
 }
 
 void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& character, UiRect frame,
@@ -212,11 +247,16 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
     {
         auto itemControl = std::move(item);
         auto drawing = std::move(itemControl.drawing);
-        button(itemControl.frame, itemControl.label, [this, itemControl](UiFlow ui) -> UiTask<void>
+        const auto [column, row] = inspectedRow_.value_or(std::pair{ -1, -1 });
+        auto& target = button({ ControlKey::Inspector, items_[selected_].key,
+            { column, row, itemControl.section, std::max(itemControl.entry, itemControl.growthIndex),
+                itemControl.entryStep, itemControl.pageStep, itemControl.comboId.value_or(-1),
+                itemControl.icon ? static_cast<int>(*itemControl.icon) : -1 } },
+            itemControl.frame, itemControl.label, [this, itemControl, index = selected_](UiFlow ui) -> UiTask<void>
             {
                 if (itemControl.comboId)
                 {
-                    co_await showCombo(ui, selected_, *itemControl.comboId);
+                    co_await showCombo(ui, index, *itemControl.comboId);
                     co_return;
                 }
                 applyChessInspectorControl(characterInspector_, itemControl);
@@ -224,10 +264,9 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
                 {
                     expanded_ = characterInspector_.expanded;
                 }
-                invalidateInteractions();
             },
             { .icon = itemControl.icon, .selected = itemControl.selected, .action = itemControl.action });
-        static_cast<Control*>(getChild(controlCount_ - 1))->tooltip = itemControl.tooltip;
+        target.tooltip = itemControl.tooltip;
         UIRenderer::getInstance()->draw(drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
@@ -300,7 +339,7 @@ void ChessSelectionScreen::inspector(UiRect frame)
                 renderer->popClip();
                 details_->drawScrollbars();
             }
-            button({ action.x + action.w - 112, action.y, 112, action.h }, "收起", [this]
+            button({ ControlKey::CollapseDetails, item.key }, { action.x + action.w - 112, action.y, 112, action.h }, "收起", [this]
                 {
                     expand(false);
                 },
@@ -330,7 +369,7 @@ void ChessSelectionScreen::inspector(UiRect frame)
                 std::max(1, (body.h - 16) / 24));
             if (hasDetails)
             {
-                button(action, "詳細資料", [this]
+                button({ ControlKey::ExpandDetails, item.key }, action, "詳細資料", [this]
                     {
                         expand(true);
                     },
@@ -342,9 +381,9 @@ void ChessSelectionScreen::inspector(UiRect frame)
     {
         const UiRect action = UiRect{ 920, 588, 328, 52 };
         panel(frame.x, action.y - 4, frame.w, action.h + 12);
-        button(action, confirmationLabel(), [this]
+        button({ ControlKey::Confirm, item.key }, action, confirmationLabel(), [this, index = selected_]
             {
-                return complete(selected_);
+                return complete(index);
             },
             { .primary = true, .enabled = item.actionEnabled });
     }
@@ -378,8 +417,8 @@ void ChessSelectionScreen::drawTopmostOverlay()
 
 void ChessSelectionScreen::layout()
 {
-    controlCount_ = 1;
-    detailControlCount_ = 0;
+    controls_.beginLayout();
+    detailControls_.beginLayout();
     detailsUsed_ = false;
     drawing_ = { };
     {
@@ -387,17 +426,11 @@ void ChessSelectionScreen::layout()
         compose();
     }
     details_->setVisible(detailsUsed_);
-    while (details_->getChildCount() > detailControlCount_)
-    {
-        details_->removeChild(*details_->getChild(details_->getChildCount() - 1));
-    }
-    while (getChildCount() > controlCount_)
-    {
-        removeChild(*getChild(getChildCount() - 1));
-    }
+    detailControls_.endLayout();
+    controls_.endLayout();
     if (auto focus = std::exchange(restoredFocus_, std::nullopt))
     {
-        restoreFocusPosition(*focus);
+        restoreSelectionFocus(*focus);
     }
 }
 
@@ -444,7 +477,7 @@ void ChessSelectionScreen::compose()
         modalShell(dialog, title_);
         if (exitable_)
         {
-            button({ dialog.x + dialog.w - 56, dialog.y + 12, 44, 44 }, { }, [this](UiFlow ui)
+            button({ ControlKey::Back }, { dialog.x + dialog.w - 56, dialog.y + 12, 44, 44 }, { }, [this](UiFlow ui)
                 {
                     return dismissSelection(std::move(ui));
                 },
@@ -472,7 +505,7 @@ void ChessSelectionScreen::compose()
     }
     if (exitable_)
     {
-        button(UiRect{ 1080, 20, 168, 44 }, "返回", [this](UiFlow ui)
+        button({ ControlKey::Back }, { 1080, 20, 168, 44 }, "返回", [this](UiFlow ui)
             {
                 return dismissSelection(std::move(ui));
             },
@@ -527,14 +560,14 @@ void ChessSelectionScreen::compose()
         }
         if (page_ > 0)
         {
-            button(UiRect{ 368, 652, 64, 44 }, { }, [this]
+            button({ ControlKey::PreviousPage }, { 368, 652, 64, 44 }, { }, [this]
                 {
                     changePage(-1);
                 },
                 { .icon = Icon::Left });
         }
         if (first + count < static_cast<int>(items_.size()))
-            button(UiRect{ 824, 652, 64, 44 }, { }, [this]
+            button({ ControlKey::NextPage }, { 824, 652, 64, 44 }, { }, [this]
                 {
                     changePage(1);
                 },
@@ -552,7 +585,7 @@ void ChessSelectionScreen::compose()
         {
             UIRenderer::getInstance()->fillColor(gold, frame.x + 8, frame.y + 40, frame.w - 16, 2);
         }
-        button(frame, caption, [this, category]
+        button({ ControlKey::Category, category }, frame, caption, [this, category]
             {
                 category_ = category;
                 filter();
@@ -567,7 +600,7 @@ void ChessSelectionScreen::compose()
     else label(std::format("{} 項", visible_.size()), 16, 40, 106, muted, 560);
     if (searchEnabled_)
     {
-        button({ 760, 92, 104, 44 }, query_.empty() ? "搜尋" : "搜尋中", [this](UiFlow ui)
+        button({ ControlKey::Search }, { 760, 92, 104, 44 }, query_.empty() ? "搜尋" : "搜尋中", [this](UiFlow ui)
             {
                 return search(ui);
             },
@@ -600,7 +633,7 @@ void ChessSelectionScreen::compose()
     {
         if (page_ > 0)
         {
-            button({ 316, 580, 64, 44 }, { }, [this]
+            button({ ControlKey::PreviousPage }, { 316, 580, 64, 44 }, { }, [this]
                 {
                     changePage(-1);
                 },
@@ -609,7 +642,7 @@ void ChessSelectionScreen::compose()
         label(std::format("{} / {}", page_ + 1, pages), 16, 408, 594, muted, 100);
         if (page_ + 1 < pages)
         {
-            button({ 508, 580, 64, 44 }, { }, [this]
+            button({ ControlKey::NextPage }, { 508, 580, 64, 44 }, { }, [this]
                 {
                     changePage(1);
                 },
@@ -642,7 +675,7 @@ void ChessSelectionScreen::drawOverview()
     const int pages = (static_cast<int>(items_.size()) + pageSize() - 1) / pageSize();
     if (page_ > 0)
     {
-        button({ 28, 648, 52, 44 }, { }, [this]
+        button({ ControlKey::PreviousPage }, { 28, 648, 52, 44 }, { }, [this]
             {
                 changePage(-1);
             },
@@ -651,7 +684,7 @@ void ChessSelectionScreen::drawOverview()
     label(std::format("{} / {}", page_ + 1, pages), 18, 126, 662, muted, 100);
     if (page_ + 1 < pages)
     {
-        button({ 228, 648, 52, 44 }, { }, [this]
+        button({ ControlKey::NextPage }, { 228, 648, 52, 44 }, { }, [this]
             {
                 changePage(1);
             },
@@ -671,7 +704,7 @@ void ChessSelectionScreen::drawOverview()
         {
             panel(592, 80, 672, 624);
             UIRenderer::getInstance()->fillColor(line, 604, 640, 648, 1);
-            button({ 604, 648, 316, 44 }, "返回羈絆", [this]
+            button({ ControlKey::CloseInspector }, { 604, 648, 316, 44 }, "返回羈絆", [this]
                 {
                     closeInspection();
                 },
@@ -688,16 +721,16 @@ void ChessSelectionScreen::drawOverview()
         if (inspection_)
         {
             UIRenderer::getInstance()->fillColor(line, 864, 572, 388, 1);
-            button({ 864, 584, 188, 44 }, "返回獎勵", [this]
+            button({ ControlKey::CloseInspector }, { 864, 584, 188, 44 }, "返回獎勵", [this]
                 {
                     closeInspection();
                 },
                 { .icon = Icon::Left });
             characterInspector(*inspection_, { 852, 80, 412, 496 }, UiRect{ 1064, 584, 188, 44 });
         }
-        button({ 864, 648, 388, 44 }, confirmationLabel(), [this]
+        button({ ControlKey::Confirm, item.key }, { 864, 648, 388, 44 }, confirmationLabel(), [this, index = selected_]
             {
-                return complete(selected_);
+                return complete(index);
             },
             { .primary = true });
     }
@@ -709,7 +742,7 @@ void ChessSelectionScreen::drawTabbed()
     const int count = static_cast<int>(items_.size());
     const UiRect tabs{ 24, 84, 1232, 52 };
     for (int i = 0; i < count; ++i)
-        button(UiGeometry::gridCell(tabs, i, count, 1, { 6, 0 }), items_[i].title, [this, i]
+        button({ ControlKey::Tab, items_[i].key }, UiGeometry::gridCell(tabs, i, count, 1, { 6, 0 }), items_[i].title, [this, i]
             {
                 select(i);
             },
@@ -802,9 +835,10 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 {
                     const auto& entry = content.entries[n];
                     const UiRect area{ x + 64 + n % perLine * 90, y - 3 + n / perLine * 40, 88, 38 };
-                    auto& target = detailControl(area, [this, id = entry.id](UiFlow ui)
+                    auto& target = detailControl({ ControlKey::Synergy, item.key, { i, content.index, entry.id } },
+                        area, [this, index = selected_, id = entry.id](UiFlow ui)
                         {
-                            return showCombo(std::move(ui), selected_, id);
+                            return showCombo(std::move(ui), index, id);
                         });
                     target.tooltip = entry.tooltip;
                     controlSurface(area, target.interaction());
@@ -815,15 +849,15 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
             if (row.inspect)
             {
                 const UiRect area{ x, y - 3, width - 20, content.height + 6 };
-                auto state = detailControl(area,
-                    [this, index = content.index, inspect = row.inspect]
+                const auto rowKey = std::pair{ i, content.index };
+                auto state = detailControl({ ControlKey::InspectRow, item.key, { i, content.index } }, area,
+                    [this, rowKey, inspect = row.inspect]
                     {
                         inspection_ = inspect();
                         characterInspector_ = { };
-                        inspectedRow_ = index;
-                        invalidateInteractions();
+                        inspectedRow_ = rowKey;
                     }).interaction();
-                state.selected = inspectedRow_ == content.index;
+                state.selected = inspectedRow_ == rowKey;
                 controlSurface(area, state);
                 label("›", fontSize, area.x + area.w - 20, y, context, 20);
             }
@@ -879,9 +913,9 @@ void ChessSelectionScreen::drawTalent()
 
     panel(16, 648, 1248, 64);
     label("上下切換天賦 · 確認開始棋局 · 返回選擇難度", 18, 112, 674, muted, 740);
-    button({ 936, 652, 312, 52 }, confirmationLabel(), [this]
+    button({ ControlKey::Confirm, item.key }, { 936, 652, 312, 52 }, confirmationLabel(), [this, index = selected_]
         {
-            return complete(selected_);
+            return complete(index);
         },
         { .primary = true });
 }
@@ -929,14 +963,12 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
             if (characterInspector_.expanded)
             {
                 characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-                invalidateInteractions();
             }
             return PointerResult::Handled;
         }
         if (items_[selected_].character && expanded_ && event.uiPosition.x >= 904)
         {
             characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
-            invalidateInteractions();
             return PointerResult::Handled;
         }
         if (event.uiPosition.x >= 904 || layout_ == ChessSelectionLayout::Tabbed
@@ -981,7 +1013,6 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
     if (paging && ((items_[selected_].character && expanded_) || (inspection_ && characterInspector_.expanded)))
     {
         characterInspector_.page += navigation.step();
-        invalidateInteractions();
         return true;
     }
     if (details_->getVisible() && (paging || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last))
@@ -1037,10 +1068,9 @@ UiTask<void> ChessSelectionScreen::confirmSelection(UiFlow ui)
 
 void ChessSelectionScreen::closeInspection()
 {
-    inspectedRow_ = -1;
+    inspectedRow_.reset();
     inspection_.reset();
     characterInspector_ = { };
-    invalidateInteractions();
 }
 
 UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
@@ -1050,7 +1080,6 @@ UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
         if (characterInspector_.expanded)
         {
             characterInspector_ = { };
-            invalidateInteractions();
         }
         else
         {
@@ -1069,20 +1098,11 @@ UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
     co_return;
 }
 
-static UiTask<std::optional<std::string>> searchSelection(UiFlow& ui, const std::string& query)
-{
-    InputBox box("搜尋名稱或拼音", 24, "搜尋");
-    box.setText(query);
-    if (co_await ui.run(box) == 0)
-    {
-        co_return box.getText();
-    }
-    co_return std::nullopt;
-}
-
 UiTask<void> ChessSelectionScreen::search(UiFlow ui)
 {
-    if (auto query = co_await searchSelection(ui, query_))
+    InputBox box("搜尋名稱或拼音", 24, "搜尋");
+    box.setText(query_);
+    if (auto query = co_await ui.run(box))
     {
         query_ = std::move(*query);
         filter();

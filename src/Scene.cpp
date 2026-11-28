@@ -332,7 +332,7 @@ UiTask<void> Scene::advanceScene(UiFlow ui)
 {
     while (!completed_)
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         if (ui.ownsInput(*this) && !actionRunning())
         {
             co_await advance(ui);

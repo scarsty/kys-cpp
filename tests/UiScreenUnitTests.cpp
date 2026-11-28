@@ -55,7 +55,7 @@ TEST_CASE("Typed output delivery is posted and busy presentations discard additi
         ++received;
         for (int frame = 0; frame < 2; ++frame)
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
         }
         CHECK(published == 1);
         CHECK(view.answer(99) == false);
@@ -102,7 +102,7 @@ TEST_CASE("Screen lifetime work continues beneath a modal and waits for its dism
     {
         while (steps < 8)
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
             if (!paused)
             {
                 ++steps;
@@ -111,12 +111,12 @@ TEST_CASE("Screen lifetime work continues beneath a modal and waits for its dism
         finished = true;
         while (!ui.ownsInput(parent) || parent.actionRunning())
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
         }
         CHECK(dismissed);
         co_await parent.complete(7);
     };
-    parent.onClick(parent, [&](UiFlow flow) -> UiTask<void>
+    parent.onClick([&](UiFlow flow) -> UiTask<void>
         {
             CHECK(co_await flow.run(log) == 5);
             dismissed = true;
@@ -172,7 +172,7 @@ TEST_CASE("Lifetime failures propagate and join action cleanup before detaching"
         });
     auto work = [&]() -> UiTask<void>
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         throw std::runtime_error("lifetime failed");
     };
     auto application = [&]() -> UiTask<void>
@@ -202,7 +202,7 @@ TEST_CASE("Closing joins screen work before detaching the view", "[ui][coroutine
         started = true;
         for (;;)
         {
-            co_await flow.nextFrame();
+            co_await flow.nextAnimationTick();
         }
     };
     memory.onInput = [&](Widget&)

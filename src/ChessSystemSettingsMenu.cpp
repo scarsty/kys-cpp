@@ -108,7 +108,7 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) :
     language_->setFrame(rowFrame(row++));
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     fullscreen_ = addChild<UiRegion>(rowFrame(row++));
-    onClick(*fullscreen_, []
+    fullscreen_->onClick([]
         {
             auto* settings = SystemSettings::getInstance();
             settings->setBorderlessFullscreen(!settings->data().borderlessFullscreen);
@@ -125,7 +125,7 @@ ChessSystemSettingsMenu::ChessSystemSettingsMenu(SystemSettingsData settings) :
             .setFlatStyle(frame.w, frame.h)
             .setPosition(frame.x, frame.y)
             .setFlatPrimary(done);
-        onClick(*button, [this, done]
+        button->onClick([this, done]
             {
                 return complete(done ? std::optional(this->settings()) : std::nullopt);
             });

@@ -168,12 +168,12 @@ TEST_CASE("Popover children scroll and an outside click restores focus without a
     auto* body = popup->addChild<UiScrollArea>();
     body->layout({ 110, 100, 130, 100 }, { 130, 1000 });
     int backgroundClicks{ };
-    screen.onClick(*button, [&](UiFlow) -> UiTask<void>
+    button->onClick([&](UiFlow) -> UiTask<void>
         {
             ++backgroundClicks;
             co_return;
         });
-    screen.onClick(*shield, [&](UiFlow) -> UiTask<void>
+    shield->onClick([&](UiFlow) -> UiTask<void>
         {
             popup->setVisible(false);
             shield->setVisible(false);

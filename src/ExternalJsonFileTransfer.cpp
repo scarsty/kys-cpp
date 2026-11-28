@@ -91,7 +91,7 @@ UiTask<ExternalJsonTransferResult> runWebDialog(UiFlow& ui,
         const int state = pollWebDialog();
         if (state == 0)
         {
-            co_await ui.nextFrame();
+            co_await ui.nextAnimationTick();
             continue;
         }
         if (state == 1)
@@ -283,7 +283,7 @@ private:
                 break;
             }
         }
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
     }
     std::scoped_lock lock(state->mutex);
     co_return std::move(state->result);

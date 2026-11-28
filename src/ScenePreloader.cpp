@@ -235,7 +235,7 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
         {
             loads.advance();
         } while (!loads.complete() && std::chrono::steady_clock::now() < deadline);
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
     }
 }
 

@@ -247,7 +247,7 @@ UiTask<void> MainScene::animate(UiFlow ui)
 {
     for (;;)
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         ++rest_time_;
         const int clouds = cloud_group_->advance(man_x_, man_y_, render_center_x_, render_center_y_);
         Weather::getInstance()->setWeather(inNorth(), clouds);
@@ -412,8 +412,7 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
             if (can_enter)
             {
                 saveGame(ui, Save::AutoSlot);
-                //这里看起来要主动多画一帧，待修
-                co_await ui.nextFrame();
+                co_await ui.nextDisplayFrame();
                 SubScene sub_map({ .mapId = i, .position = { s->EntranceX, s->EntranceY }, .facing = towards_ });
                 co_await sub_map.run(ui);
                 towards_ = sub_map.getTowards();

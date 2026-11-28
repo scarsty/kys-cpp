@@ -5,6 +5,117 @@
 using namespace std::chrono_literals;
 using namespace UiTests;
 
+TEST_CASE("Keyed controls keep focus and dispatch a release only to the row that was pressed",
+    "[ui][coroutine][interactions][focus]")
+{
+    struct Row : UiRegion
+    {
+        using Key = char;
+        explicit Row(Key key) : key(key) { }
+        const Key key;
+    };
+
+    struct Screen : TestView
+    {
+        using TestView::TestView;
+
+        void layout() override
+        {
+            controls.beginLayout();
+            for (int index = 0; index < static_cast<int>(rows.size()); ++index)
+            {
+                const auto key = rows[index];
+                controls.place(key, { index * 100, 0, 80, 40 }, [this, key]
+                    {
+                        activated += key;
+                    }, true);
+            }
+            controls.endLayout();
+        }
+
+        UiKeyedControls<Row> controls{ *this };
+        std::string rows = "AB";
+        std::string activated;
+    };
+
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1h);
+    UiFlow ui(session);
+    Screen screen(memory, "rows");
+    std::string newRows = "BA";
+    float releaseX = 20;
+    std::string expectedClicks;
+    SECTION("release on the row now in the old position") { }
+    SECTION("release on the same row in its new position")
+    {
+        releaseX = 120;
+        expectedClicks = "A";
+    }
+    SECTION("the pressed row disappears")
+    {
+        newRows = "B";
+    }
+
+    Row* pressed{ };
+    int stage{ };
+    memory.onInput = [&](Widget& view)
+    {
+        PointerEvent pointer;
+        pointer.button = SDL_BUTTON_LEFT;
+        pointer.insidePresent = true;
+        switch (stage++)
+        {
+        case 0:
+            pointer.phase = PointerPhase::ButtonDown;
+            pointer.uiPosition = { 20, 20 };
+            pressed = screen.controls.find('A');
+            REQUIRE(pressed);
+            view.dispatchPointerEvent(pointer);
+            CHECK(view.focusedChild() == pressed);
+            screen.rows = newRows;
+            break;
+        case 1:
+            CHECK(view.getChild(0) == screen.controls.find('B'));
+            if (newRows == "BA")
+            {
+                CHECK(view.getChild(1) == pressed);
+                CHECK(view.focusedChild() == pressed);
+            }
+            else
+            {
+                CHECK(screen.controls.find('A') == nullptr);
+                CHECK(view.focusedChild() == nullptr);
+            }
+            pointer.phase = PointerPhase::ButtonUp;
+            pointer.uiPosition = { releaseX, 20 };
+            view.dispatchPointerEvent(pointer);
+            break;
+        case 2:
+            CHECK(screen.activated == expectedClicks);
+            if (newRows == "BA")
+            {
+                EngineEvent key{ };
+                key.type = EVENT_KEY_UP;
+                key.key.key = K_RETURN;
+                view.dispatchInput(key);
+                CHECK(pressed->hasKeyboardFocus());
+                break;
+            }
+            screen.answer(0);
+            break;
+        default:
+            CHECK(screen.activated == expectedClicks + "A");
+            screen.answer(0);
+            break;
+        }
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(screen) == 0);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+}
+
 TEST_CASE("Value controls use deferred actions and consume activation while busy",
     "[ui][coroutine][actions][interactions]")
 {
@@ -115,7 +226,7 @@ TEST_CASE("Finite lifetime work leaves the screen open and preserves slider capt
     int stage{ }, previousFrame{ };
     auto work = [&]() -> UiTask<void>
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         workFinished = true;
     };
     memory.onInput = [&](Widget& view)

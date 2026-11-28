@@ -36,9 +36,14 @@ public:
     template <class View>
     UiTask<typename View::Decision> run(View& view, UiTask<void> work = boost::cobalt::noop{ });
 
-    UiTask<void> nextFrame()
+    UiTask<void> nextAnimationTick()
     {
-        return session_.loop_.nextFrame();
+        return session_.loop_.nextAnimationTick();
+    }
+
+    UiTask<void> nextDisplayFrame()
+    {
+        return session_.loop_.nextDisplayFrame();
     }
 
     UiTask<void> delay(std::chrono::steady_clock::duration duration)

@@ -229,12 +229,12 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
     {
         dismissEquipmentPopover();
     };
-    onClick(*popoverShield_, closePopover);
-    onClick(*equipmentPopover_->close, std::move(closePopover));
-    onHover(*equipmentPopover_, []
+    popoverShield_->onClick(closePopover);
+    equipmentPopover_->close->onClick(std::move(closePopover));
+    equipmentPopover_->onHover([]
         {
         });
-    onHover(*this, [this]
+    onHover([this]
         {
             clearPreview();
         },
@@ -1760,7 +1760,7 @@ ChessPreparationScreen::Control& ChessPreparationScreen::addControl(UiFocusGroup
     control.key = std::move(key);
     control.setFrame(frame);
     control.tooltip = std::move(tooltip);
-    onClick(control, [this, key = control.key, action = std::move(action)](UiFlow ui)
+    control.onClick([this, key = control.key, action = std::move(action)](UiFlow ui)
         {
             return activateControl(std::move(ui), key, action);
         });
@@ -1832,7 +1832,7 @@ void ChessPreparationScreen::Control::bindPreview()
     {
         delay = std::chrono::milliseconds::zero();
     }
-    screen.onHover(*this, [screen = &screen, key = key]
+    onHover([screen = &screen, key = key]
         {
             screen->previewControl(key);
         },

@@ -34,7 +34,7 @@ SubScene::SubScene(SceneEntry entry)
     };
     onDismiss(quickMenu);
     onShortcut(GAMEPAD_BUTTON_START, quickMenu);
-    onClick(*this,
+    onClick(
             [this](UiFlow ui)
             {
                 return interact(std::move(ui));
@@ -305,7 +305,7 @@ UiTask<void> SubScene::animate(UiFlow ui)
     auto nextSprite = Engine::getTicks();
     for (;;)
     {
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
         ++rest_time_;
         if (rest_time_ > 50)
         {

@@ -16,7 +16,7 @@ public:
                 prepareText();
             });
         addChild<UiCanvasRegion>();
-        onClick(*this, [this]
+        onClick([this]
             {
                 return advancePage();
             });

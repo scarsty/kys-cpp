@@ -49,15 +49,20 @@ InputBox::InputBox(std::string title, int fontSize, std::string confirmLabel) : 
     using namespace KysChess::ChessUiStyle;
     setBackgroundPolicy(UiBackground::SceneOnly);
     setFontSize(fontSize);
-    onClick(*this, resultAction(0));
-    onBack(resultAction(-1));
+    const auto accept = [this]
+    {
+        return complete(text_);
+    };
+    const auto dismiss = resultAction(std::nullopt);
+    onClick(accept);
+    onBack(dismiss);
     const auto footer = actionFooter(modalFrame());
     auto* cancel = addChild<Button>();
     cancel->setText("取消").setFontSize(18).setFlatStyle(footer.leading.w, footer.leading.h).setPosition(footer.leading.x, footer.leading.y);
-    onClick(*cancel, resultAction(-1));
+    cancel->onClick(dismiss);
     auto* confirm = addChild<Button>();
     confirm->setText(std::move(confirmLabel)).setFontSize(18).setFlatStyle(footer.trailing.w, footer.trailing.h).setPosition(footer.trailing.x, footer.trailing.y).setFlatPrimary(true);
-    onClick(*confirm, resultAction(0));
+    confirm->onClick(accept);
     focusChild(1);
 }
 

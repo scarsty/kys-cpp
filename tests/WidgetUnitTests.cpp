@@ -56,53 +56,6 @@ TEST_CASE("A child consuming input stops dispatch to its parent", "[ui][interact
     CHECK(parent.navigation == 0);
 }
 
-TEST_CASE("Recreated menus restore nested focus and the input modality", "[ui][interactions][focus]")
-{
-    Widget original;
-    original.addChild<UiRegion>();
-    auto* originalGroup = original.addChild<UiRegion>();
-    originalGroup->addChild<UiRegion>();
-    originalGroup->addChild<UiRegion>()->focus();
-    EngineEvent key{ };
-    key.type = EVENT_KEY_DOWN;
-    key.key.key = K_RIGHT;
-    original.dispatchInput(key);
-    bool keyboard = true;
-    SECTION("keyboard") { }
-    SECTION("pointer")
-    {
-        PointerEvent pointer;
-        pointer.phase = PointerPhase::Motion;
-        original.dispatchPointerEvent(pointer);
-        keyboard = false;
-    }
-    const auto position = original.focusPosition();
-    CHECK(position.children == std::vector<int>{ 1, 1 });
-    CHECK(position.keyboard == keyboard);
-
-    struct RestoredMenu : Widget
-    {
-        using Widget::hoverTarget;
-    } recreated;
-    recreated.addChild<UiRegion>();
-    auto* group = recreated.addChild<UiRegion>();
-    group->addChild<UiRegion>();
-    auto* restored = group->addChild<UiRegion>();
-    recreated.restoreFocusPosition(position);
-    CHECK(recreated.focusedChild() == group);
-    CHECK(group->focusedChild() == restored);
-    Widget* expectedHover = keyboard ? restored : nullptr;
-    CHECK(recreated.hoverTarget({ -1, -1 }) == expectedHover);
-
-    group->removeChild(*restored);
-    recreated.restoreFocusPosition(position);
-    CHECK(recreated.focusedChild() == group);
-    CHECK(group->focusedChild() == nullptr);
-    group->addChild<UiRegion>()->setEnabled(false);
-    recreated.restoreFocusPosition(position);
-    CHECK(group->focusedChild() == nullptr);
-}
-
 TEST_CASE("Keyboard and gamepad shortcuts run on release without key collisions",
     "[ui][coroutine][interactions]")
 {
@@ -162,7 +115,7 @@ TEST_CASE("Pointer confirmation reaches the first bound ancestor once after disp
         expected = 9;
         auto* child = popup.addChild<UiRegion>();
         child->setFrame({ 10, 10, 100, 40 });
-        popup.onClick(*child, [&](UiFlow)
+        child->onClick([&](UiFlow)
             {
                 ++childConfirms;
                 return popup.complete(9);
@@ -225,7 +178,7 @@ TEST_CASE("Keyboard activation and text entry follow the focused child",
 
         InputControl()
         {
-            onClick(*this, [this](UiFlow) -> UiTask<void>
+            onClick([this](UiFlow) -> UiTask<void>
                 {
                     ++confirms;
                     return boost::cobalt::noop{ };

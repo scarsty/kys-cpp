@@ -46,8 +46,8 @@ private:
     Widget& view_;
     UiInputOwnership inputOwnership_;
     UiPriority priority_;
+    UiSignal firstPresentation_;
     bool presented_{ };
-    std::uint64_t inputCutoff_{ };
 };
 
 // 主執行緒的呈現與輸入工作階段；視覺父子關係不參與流程管理。
@@ -71,7 +71,7 @@ public:
         };
     };
 
-    explicit UiSession(Driver driver, std::chrono::steady_clock::duration interval = UiLoop::FrameInterval);
+    explicit UiSession(Driver driver, std::chrono::steady_clock::duration animationInterval = UiLoop::AnimationInterval);
     ~UiSession();
     UiSession(const UiSession&) = delete;
     UiSession& operator=(const UiSession&) = delete;
@@ -118,6 +118,7 @@ private:
     UiInput<bool> shutdownRequested_;
     Widget* textInputTarget_{ };
     std::optional<UiRect> textInputArea_;
+    std::optional<std::uint64_t> inputCutoff_;
     bool windowInteractive_ = true;
     void updateTextInput();
     void endTextInput();

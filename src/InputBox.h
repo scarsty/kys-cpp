@@ -23,7 +23,7 @@ protected:
     TextInputState editing_;
 };
 
-class InputBox : public UiScreen<int, TextInput>
+class InputBox : public UiScreen<std::optional<std::string>, TextInput>
 {
 public:
     explicit InputBox(std::string title, int fontSize = 24, std::string confirmLabel = "確認");

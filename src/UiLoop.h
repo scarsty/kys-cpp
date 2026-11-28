@@ -8,21 +8,21 @@
 #include <chrono>
 #include <functional>
 #include <optional>
-#include <vector>
 
 // 所有介面流程共用主執行緒；只有應用程式入口可以啟動事件迴圈。
 class UiLoop
 {
 public:
-    static constexpr auto FrameInterval = std::chrono::nanoseconds(16'666'666);
+    static constexpr auto AnimationInterval = std::chrono::nanoseconds(16'666'666);
 
     explicit UiLoop(std::function<void()> frame,
-        std::chrono::steady_clock::duration interval = FrameInterval);
+        std::chrono::steady_clock::duration animationInterval = AnimationInterval);
     UiLoop(const UiLoop&) = delete;
     UiLoop& operator=(const UiLoop&) = delete;
 
     static UiLoop& current();
-    [[nodiscard]] UiTask<void> nextFrame();
+    [[nodiscard]] UiTask<void> nextAnimationTick();
+    [[nodiscard]] UiTask<void> nextDisplayFrame();
     [[nodiscard]] UiTask<void> delay(std::chrono::steady_clock::duration duration);
 
     boost::asio::any_io_executor executor()
@@ -35,13 +35,13 @@ public:
     void finish();
 
 private:
-    struct FrameWait;
     static UiLoop* active_;
     boost::asio::io_context context_{ 1 };
-    std::vector<FrameWait*> frames_;
+    UiSignal animationTick_;
+    UiSignal displayFrame_;
     std::function<void()> frame_;
-    std::chrono::steady_clock::duration interval_;
-    std::chrono::steady_clock::time_point nextFrame_;
+    std::chrono::steady_clock::duration animationInterval_;
+    std::chrono::steady_clock::time_point nextAnimationTick_;
     UiInput<bool> frameRequested_;
     std::optional<boost::cobalt::promise<void>> running_;
 

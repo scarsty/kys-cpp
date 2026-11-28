@@ -11,16 +11,11 @@
 
 UiLoop* UiLoop::active_{ };
 
-struct UiLoop::FrameWait
-{
-    UiInput<bool> ready;
-};
-
-UiLoop::UiLoop(std::function<void()> frame, std::chrono::steady_clock::duration interval) :
+UiLoop::UiLoop(std::function<void()> frame, std::chrono::steady_clock::duration animationInterval) :
     frame_(std::move(frame)),
-    interval_(interval)
+    animationInterval_(animationInterval)
 {
-    assert(interval_ > std::chrono::steady_clock::duration::zero());
+    assert(animationInterval_ > std::chrono::steady_clock::duration::zero());
 }
 
 UiLoop& UiLoop::current()
@@ -34,7 +29,7 @@ void UiLoop::start(UiTask<void> task)
     assert(!active_ && "UI event loops cannot nest; use co_await");
     active_ = this;
     context_.restart();
-    nextFrame_ = std::chrono::steady_clock::now();
+    nextAnimationTick_ = std::chrono::steady_clock::now();
     running_.emplace(supervise(std::move(task), boost::asio::executor_arg, executor()));
 }
 
@@ -81,18 +76,18 @@ boost::cobalt::promise<void> UiLoop::supervise(UiTask<void> task, boost::asio::e
     co_await boost::cobalt::left_race(std::move(task), pump());
 }
 
-UiTask<void> UiLoop::nextFrame()
+UiTask<void> UiLoop::nextAnimationTick()
 {
     const auto executor = co_await boost::cobalt::this_coro::executor;
     assert(active_ == this && &executor.context() == &context_);
-    FrameWait wait;
-    frames_.push_back(&wait);
-    UiScopeExit unregister(
-        [&]
-        {
-            std::erase(frames_, &wait);
-        });
-    co_await wait.ready.wait();
+    co_await animationTick_.wait();
+}
+
+UiTask<void> UiLoop::nextDisplayFrame()
+{
+    const auto executor = co_await boost::cobalt::this_coro::executor;
+    assert(active_ == this && &executor.context() == &context_);
+    co_await displayFrame_.wait();
 }
 
 UiTask<void> UiLoop::delay(std::chrono::steady_clock::duration duration)
@@ -109,20 +104,16 @@ UiTask<void> UiLoop::pump()
         co_await frameRequested_.wait();
         frame_();
         const auto now = std::chrono::steady_clock::now();
-        if (now >= nextFrame_)
+        if (now >= nextAnimationTick_)
         {
             // 繪製跟隨 SDL；遊戲動畫維持原有節拍，不隨螢幕更新率加速。
-            nextFrame_ += interval_;
-            if (nextFrame_ <= now)
+            nextAnimationTick_ += animationInterval_;
+            if (nextAnimationTick_ <= now)
             {
-                nextFrame_ = now + interval_;
+                nextAnimationTick_ = now + animationInterval_;
             }
-            auto ready = std::move(frames_);
-            frames_.clear();
-            for (const auto& entry : ready)
-            {
-                entry->ready.offer(true);
-            }
+            animationTick_.notify();
         }
+        displayFrame_.notify();
     }
 }

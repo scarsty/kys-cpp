@@ -58,7 +58,7 @@ public:
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
         prepareLoads();
         onOpen([this](UiFlow ui) { return load(std::move(ui)); });
-        onClick(*this, [this] -> UiTask<void>
+        onClick([this] -> UiTask<void>
             {
                 if (ready_ && tapAnywhereEnabled())
                 {
@@ -227,7 +227,7 @@ private:
     {
         auto& region = *addChild<UiRegion>();
         region.setFrame(frame);
-        onClick(region, std::move(action));
+        region.onClick(std::move(action));
         return region;
     }
 
@@ -237,7 +237,7 @@ private:
             {
                 return activateTarget(std::move(ui), target);
             });
-        onHover(region, [this, target]
+        region.onHover([this, target]
             {
                 if (!pinned_)
                 {
@@ -491,7 +491,7 @@ private:
 
 UiTask<void> BattleOverview::load(UiFlow ui)
 {
-    co_await ui.nextFrame();
+    co_await ui.nextDisplayFrame();
     while (!loads_.complete())
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
@@ -499,7 +499,7 @@ UiTask<void> BattleOverview::load(UiFlow ui)
         {
             loads_.advance();
         } while (!loads_.complete() && std::chrono::steady_clock::now() < deadline);
-        co_await ui.nextFrame();
+        co_await ui.nextAnimationTick();
     }
     ready_ = true;
     layoutDirty_ = true;
