@@ -1410,13 +1410,15 @@ TEST_CASE("BattleHealSystem_DispatchesStatusOnlyHealEventsAndHonorsContributionL
 
 TEST_CASE("BattleRuntimeScenario_PiercingFanSpawnsAndDebuffsDefence", "[battle][scenario][runtime][ultimate-effect][vertical]")
 {
-    auto state = initializedVerticalSliceState(singleUltimateInput(KysChess::Test::parsedMagicDefinition(59, R"(
-- {類型: 扇形貫穿攻擊, 彈道數: 5, 展開角度: 60, 傷害百分比: 60}
+    auto input = singleUltimateInput(KysChess::Test::parsedMagicDefinition(59, R"(
+- {類型: 扇形貫穿攻擊, 彈道數: 5, 展開角度: 180, 傷害百分比: 60}
 - {類型: 命中降低防禦, 防禦百分比: -30, 持續幀數: 90}
 )"),
         1,
         3,
-        { 220, 100, 0 }));
+        { 220, 100, 0 });
+    input.units.push_back(verticalSliceUnit(2, 1, 10000, 10000, 0, {220, 260, 0}));
+    auto state = initializedVerticalSliceState(std::move(input));
 
     std::size_t maximumFiveTigerAttacks{};
     const auto spawned = runUntil(state, 180, [&](const auto& runtime, const auto&)
@@ -1452,27 +1454,45 @@ TEST_CASE("BattleRuntimeScenario_PiercingFanSpawnsAndDebuffsDefence", "[battle][
             fan.push_back(&attack);
         }
     }
-    REQUIRE(fan.size() == 1);
+    REQUIRE(fan.size() == 5);
     CHECK(std::ranges::all_of(fan, [](const auto* attack)
     {
         return attack->state.through
             && attack->provenance.mainProjectile
             && attack->state.strengthPct == 60;
     }));
-    CHECK(fan.front()->state.additionalHitStrengthPcts == std::vector<int>{60, 60, 60, 60});
-    CHECK(fan.front()->provenance.sharedHitGroupId == 0);
+    CHECK(fan.front()->state.additionalHitStrengthPcts.empty());
+    CHECK(fan.front()->provenance.sharedHitGroupId > 0);
 
-    const auto debuffed = runUntil(state, 100, [](const auto& runtime, const auto&)
+    std::map<int, int> bladeByTarget;
+    const auto recordHits = [&](const BattlePresentationFrame& frame)
     {
-        return std::ranges::any_of(
+        for (const auto& hit : frame.visualEvents)
+        {
+            if (hit.type == BattleVisualEventType::ProjectileHit && hit.skillId == 59)
+            {
+                CHECK_FALSE(bladeByTarget.contains(hit.targetUnitId));
+                bladeByTarget[hit.targetUnitId] = hit.effectId;
+            }
+        }
+    };
+    recordHits(*spawned);
+    const auto debuffed = runUntil(state, 100, [&](const auto& runtime, const auto& frame)
+    {
+        recordHits(frame);
+        return std::ranges::count_if(
             runtime.effectCommands.attributeModifiers,
             [](const auto& modifier)
             {
-                return modifier.targetUnitId == 1
+                return (modifier.targetUnitId == 1 || modifier.targetUnitId == 2)
                     && modifier.attribute == BattleAttribute::Defence;
-            });
+            }) == 2;
     });
+    CAPTURE(bladeByTarget);
     REQUIRE(debuffed);
+    REQUIRE(bladeByTarget.contains(1));
+    REQUIRE(bladeByTarget.contains(2));
+    CHECK(bladeByTarget.at(1) != bladeByTarget.at(2));
     const auto& modifier = *std::ranges::find_if(
         state.effectCommands.attributeModifiers,
         [](const auto& candidate)
@@ -1490,6 +1510,34 @@ TEST_CASE("BattleRuntimeScenario_PiercingFanSpawnsAndDebuffsDefence", "[battle][
         .baseValue = 100,
         .frame = state.movement.frame,
     }) == 70);
+}
+
+TEST_CASE("An assisted blade contact identifies both attackers", "[battle][scenario][runtime][ultimate-effect]")
+{
+    auto input = singleUltimateInput(KysChess::Test::parsedMagicDefinition(62,
+        "[{類型: 同武功友軍合擊, 友軍傷害百分比: 75, 自身傷害百分比: 25}]"), 1, 3, {220, 100, 0});
+    auto ally = verticalSliceUnit(2, 0, 1000, 1000, 0, {220, 180, 0});
+    equipVerticalSliceUltimate(input, ally, 62, 3);
+    input.units.push_back(ally);
+    auto state = initializedVerticalSliceState(std::move(input));
+    REQUIRE(runUntil(state, 180, [](const auto&, const auto& frame) {
+        return std::ranges::any_of(frame.visualEvents, [](const auto& e) {
+            return e.type == BattleVisualEventType::ProjectileHit && e.skillId == 62
+                && e.sourceUnitId == 2 && e.jointCasterId == 0 && e.targetUnitId == 1;
+        });
+    }));
+}
+
+TEST_CASE("The bell cord snaps when the pull impulse is accepted", "[battle][scenario][runtime][ultimate-effect]")
+{
+    auto state = initializedVerticalSliceState(singleUltimateInput(KysChess::Test::parsedMagicDefinition(79,
+        "[{類型: 命中牽引眩暈, 敵人數: 3, 半徑格數: 3, 牽引格數: 3, 眩暈幀數: 5}]"), 1, 3, {220, 100, 0}));
+    REQUIRE(runUntil(state, 180, [](const auto&, const auto& frame) {
+        return std::ranges::any_of(frame.visualEvents, [](const auto& e) {
+            return e.type == BattleVisualEventType::PullContact && e.skillId == 79
+                && e.sourceUnitId == 0 && e.targetUnitId == 1 && e.velocity.x > 0;
+        });
+    }));
 }
 
 TEST_CASE("BattleRuntimeScenario_AfterimagesSpawnWithTheRootAttack", "[battle][scenario][runtime][ultimate-effect][vertical]")

@@ -37,6 +37,8 @@ enum Id : int
     EFT_MELEE_CONTACT = 329,
     EFT_GROUND_SLAM = 330,
     EFT_SWORD_ERUPTION = 332,
+    EFT_BELL_PROJECTILE = 457,
+    EFT_TIGER_BLADE = 465,
 };
 
 inline constexpr bool isSignatureBattleEffect(int effectId)

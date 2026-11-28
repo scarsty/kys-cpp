@@ -29,6 +29,9 @@ void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState
         presentation.visualEffectId = attack->state.visualEffectId;
         presentation.skillId = attack->state.skillId;
         presentation.skillMagicType = attack->state.skillMagicType;
+        if (attack->provenance.cast.origin == CastOriginKind::AssistedAttack
+            && attack->provenance.origin == BattleAttackOriginKind::CastDerived)
+            presentation.jointCasterId = attack->state.jointCasterId;
         presentation.position = attack->state.position;
         presentation.velocity = attack->state.velocity;
         presentation.operationKind = toPresentationOperationKind(attack->state.operationType);

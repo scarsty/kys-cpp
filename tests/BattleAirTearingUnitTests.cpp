@@ -65,7 +65,7 @@ TEST_CASE("Air tearing coalesces a volley and bounds simultaneous waves", "[batt
     tearing.addImpact(hit, {110, 100});
     REQUIRE(tearing.waves().size() == 1);
     CHECK(tearing.waves().front().ageFrames == 1);
-    CHECK(tearing.waves().front().strength == Catch::Approx(6.0f));
+    CHECK(tearing.waves().front().strength == Catch::Approx(5.0f));
     for (int i = 0; i < 12; ++i) tearing.addImpact(hit, {200.0f + i * 100, 100});
     REQUIRE(tearing.waves().size() == 8);
     CHECK(tearing.waves().front().position.x == 600);
@@ -120,7 +120,7 @@ TEST_CASE("Air tearing refracts the ring band with bounded scene sampling", "[ba
 
     std::vector<BattleAirTearingRing> overlapping(8, rings.front());
     const auto bounded = BattleAirTearing::sourceSample({700, 360}, canvas, overlapping);
-    CHECK(bounded.x == Catch::Approx(706.0));
+    CHECK(bounded.x == Catch::Approx(705.0));
     const auto compression = BattleAirTearing::sourceSample({716, 360}, canvas, rings);
     CHECK(compression.x < 716);
     const std::array edgeRing{BattleAirTearingRing{{60, 360}, 60, 16, 10}};

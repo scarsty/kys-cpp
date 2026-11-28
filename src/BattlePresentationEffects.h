@@ -72,6 +72,8 @@ struct BattleAttackEffect
     Pointf LaunchMuzzle;
     std::deque<BattleProjectileTrailSample> Trail;
     Pointf ImpactPosition;
+    std::optional<Pointf> CrossCutDirection;
+    bool TautCord{};
     int ImpactFrames{ };
     int SpiralMotion = 0;
     Pointf SpiralCenter;
@@ -111,6 +113,12 @@ struct BattleTextEffect
     int CriticalMultiplier{};
 };
 
+inline bool usesOrdinaryRangedArt(const BattleAttackEffect& effect)
+{
+    return effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged && effect.WugongVfx
+        && !KysChess::isSignatureBattleEffect(effect.WugongVfx->flightEftId);
+}
+
 inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 {
     if (effect.FollowUnitId >= 0) return effect.Tint.a;
@@ -118,7 +126,19 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
     // 遠程命中先讀出武功本身的分鏡，再於末段淡出。六脈沿用原有收光節奏。
     const bool rangedContact = effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
         && effect.WugongPhase == BattleVfxPhase::Impact && effect.VisualEffectId != KysChess::EFT_MERIDIAN_IMPACT;
-    const int fadeFrames = std::min(rangedContact ? 3 : 8, effect.TotalFrame);
+    int fadeFrames = rangedContact ? 3 : 8;
+    if (usesOrdinaryRangedArt(effect))
+    {
+        // 飛行靠手前裁切出招。命中保留頭四幀的亮芯，餘下分鏡逐漸收光。
+        if (effect.WugongPhase == BattleVfxPhase::Flight)
+        {
+            // 單體彈在接觸時交給落點動畫，避免幀末的彈頭穿出受擊者。
+            if (!effect.Through && effect.ImpactFrames > 0) return 0;
+            fadeFrames = 3;
+        }
+        if (effect.WugongPhase == BattleVfxPhase::Impact) fadeFrames = std::max(1, effect.TotalFrame - 4);
+    }
+    fadeFrames = std::min(fadeFrames, effect.TotalFrame);
     return static_cast<std::uint8_t>(effect.Tint.a
         * std::clamp(float(effect.TotalFrame - effect.Frame) / fadeFrames, 0.0f, 1.0f));
 }
@@ -234,7 +254,8 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
     {
         // 接觸光固定在命中點，與身體高度的局部受光分開衰減。
         const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
-        lights.push_back({effect.ImpactPosition, 115.2f, color, 1.25f * fade * fade, 0});
+        const float radius = usesOrdinaryRangedArt(effect) ? 80.0f : 115.2f;
+        lights.push_back({effect.ImpactPosition, radius, color, 1.25f * fade * fade, 0});
     }
     if (directional) position.z += effect.AttackForm == BattleAttackForm::Fan ? 24 : BattleQiHeight;
     const float release = effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 3.0f) : 1.0f;
@@ -248,8 +269,9 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
 inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
     const BattleAttackEffect& effect, Pointf position)
 {
+    const bool fadeIn = effect.HasLaunchPose && !usesOrdinaryRangedArt(effect);
     const auto alpha = static_cast<std::uint8_t>(battleAttackRenderAlpha(effect)
-        * (effect.HasLaunchPose ? std::min(1.0f, (effect.Frame + 1) / 4.0f) : 1.0f));
+        * (fadeIn ? std::min(1.0f, (effect.Frame + 1) / 4.0f) : 1.0f));
     std::vector<BattleAttackSpriteSample> samples;
     samples.reserve(effect.Trail.size() + 1);
     for (const auto& trail : effect.Trail)

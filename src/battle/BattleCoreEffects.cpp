@@ -817,6 +817,18 @@ bool reduceFrameGameplayCommand(
                 knockback->semanticDirection == ForceMoveDirection::TowardSource ? "牽引" : "擊退",
                 log.amount, log.secondaryAmount));
             sinks.logEvents.push_back(std::move(log));
+            if (knockback->semanticDirection == ForceMoveDirection::TowardSource
+                && knockback->effectSource->kind == EffectSourceKind::Magic && knockback->effectSource->sourceId == 79)
+            {
+                BattleVisualEvent pull;
+                pull.type = BattleVisualEventType::PullContact;
+                pull.skillId = knockback->effectSource->sourceId;
+                pull.sourceUnitId = knockback->effectSource->ownerUnitId;
+                pull.targetUnitId = knockback->targetUnitId;
+                pull.position = state.units.requireCore(pull.targetUnitId).motion.position;
+                pull.velocity = knockback->direction * -1.0f;
+                sinks.visualEvents.push_back(std::move(pull));
+            }
         }
         return true;
     }
@@ -2354,6 +2366,8 @@ void reserveEffectAttack(
     std::optional<BattleCastStart> assisted;
     if (request.initial.attackSourceUnitId != parent.sourceUnitId)
     {
+        if (parent.magicId == 62 && request.initial.skillId == parent.magicId && parent.ultimate)
+            request.initial.jointCasterId = parent.sourceUnitId;
         const auto assistedPropagation = request.provenance.propagation
                 == CastPropagationPolicy::NoEffectRules
             ? CastPropagationPolicy::NoEffectRules

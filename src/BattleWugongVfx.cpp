@@ -139,6 +139,9 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
     case EFT_QI_IMPACT: return {{.82f, .82f}, 1};
     case EFT_PALM_IMPACT: return {{.82f, .82f}, 1};
     case EFT_MERIDIAN_IMPACT: return {{.72f, .72f}, 1};
+    case 249: return {{.28f, .28f}, 1}; // 辟邪的直刺
+    case 277: return {{.28f, .34f}, 1}; // 雪山的冰鋒
+    case 261: return {{.54f, .35f}, 1}; // 鞭梢保留彎勢，收窄橫截面
     }
     if (const auto resolved = battleVfxFamilyForEft(eftId))
     {
@@ -225,6 +228,9 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
         const auto& magic = magicFor(event.skillId);
         switch (event.type)
         {
+        case BattleVisualEventType::PullContact:
+            event.visualEffectId = magic.BattleVisualEffectID;
+            break;
         case BattleVisualEventType::RoleEffect:
             if (event.roleEffectType != BattleRoleEffectType::Standard) break;
             if (event.effectId != magic.EffectID) break;

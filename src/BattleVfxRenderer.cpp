@@ -106,6 +106,12 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         }
         return;
     }
+    float spriteScale = battleFormVfxScale(effect.AttackForm);
+    if (effect.WugongPhase == BattleVfxPhase::Impact)
+    {
+        if (usesOrdinaryRangedArt(effect)) spriteScale *= effect.UltimateCast ? .86f : .76f;
+        else if (effect.UltimateCast) spriteScale *= 1.20f;
+    }
     for (auto sample : battleAttackSpriteSamples(effect, position))
     {
         auto direction = sample.direction;
@@ -113,9 +119,29 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         const auto point = project(sample.position, direction);
         if (!point) continue;
         if (effect.WugongVfx)
-            drawBattleWugongSprite(*effect.WugongVfx, effect.WugongPhase, effect.Frame, effect.TotalFrame,
-                point->anchor, point->scale * battleFormVfxScale(effect.AttackForm) * (effect.UltimateCast && effect.WugongPhase == BattleVfxPhase::Impact ? 1.20f : 1),
-                point->angle, sample.reveal, sample.alpha / 255.0f, effect.Through != 0);
+        {
+            auto phase = effect.WugongPhase;
+            if (phase == BattleVfxPhase::Impact && effect.WugongVfx->flightEftId == KysChess::EFT_BELL_PROJECTILE
+                && !effect.TautCord)
+                phase = BattleVfxPhase::Cancel; // 平擊只在鈴口留下一點金光。
+            const auto draw = [&](int frame, float angle, float scale, float opacity) {
+                drawBattleWugongSprite(*effect.WugongVfx, phase, frame, effect.TotalFrame,
+                    point->anchor, point->scale * spriteScale * scale, angle, sample.reveal,
+                    sample.alpha / 255.0f * opacity, effect.Through != 0);
+            };
+            if (phase == BattleVfxPhase::Impact && effect.CrossCutDirection)
+            {
+                auto casterDirection = *effect.CrossCutDirection;
+                casterDirection.normXYTo(1);
+                const auto caster = project(sample.position, casterDirection);
+                const float firstAngle = caster ? caster->angle : point->angle;
+                // 同側夾擊時仍分出兩道刀鋒；從兩側到達時沿用實際投影角度。
+                const float cant = std::abs(std::sin(firstAngle - point->angle)) < .5f ? .55f : 0.0f;
+                draw(effect.Frame + 2, firstAngle - cant, .78f, .72f);
+                draw(effect.Frame, point->angle + cant, .84f, 1);
+            }
+            else draw(effect.Frame, point->angle, 1, 1);
+        }
         else
             drawBattleVfxSprite(effect.VisualEffectId,
                 effect.FollowUnitId >= 0 ? std::min(effect.Frame, effect.TotalEffectFrame - 1) : effect.Frame % effect.TotalEffectFrame,

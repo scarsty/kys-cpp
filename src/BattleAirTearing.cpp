@@ -7,7 +7,7 @@
 
 namespace
 {
-constexpr float AirTearingIntensity = 0.60f;
+constexpr float AirTearingIntensity = 0.50f;
 }
 
 void BattleAirTearing::clear()
@@ -35,6 +35,11 @@ void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& even
     incoming.maxRadius = strong ? (event.through ? 100.0f : 160.0f) : (event.through ? 72.0f : 96.0f);
     incoming.strength = (strong ? (event.through ? 10.0f : 12.0f) : (event.through ? 7.5f : 9.0f))
         * AirTearingIntensity;
+    if (event.visualEffectId == KysChess::EFT_TIGER_BLADE)
+    {
+        incoming.maxRadius *= .60f;
+        incoming.strength *= .50f;
+    }
 
     // 同一輪齊射在身旁連續接觸時共用一個波紋，不疊加成全畫面抖動。
     for (auto& wave : waves_)

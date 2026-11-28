@@ -548,16 +548,13 @@ void applyCommandGroup(
             BattleProjectilePayloadClass::combat(),
             BattleAttackReflectionLineageKind::Ordinary)}}
         : attacks[prototypeIndex(attacks)];
-    if (!action.independentProjectile
-        && action.pattern.kind == AttackPatternKind::Fan)
+    if (!action.independentProjectile && action.pattern.kind == AttackPatternKind::Fan
+        && prototype.request.initial.delivery == BattleAttackDelivery::contact())
     {
-        const bool melee = prototype.request.initial.delivery == BattleAttackDelivery::contact();
         if (action.addToBaseAttack)
         {
             auto& main = attacks[prototypeIndex(attacks)].request.initial;
-            if (melee) main.sharedMeleeSplashCount += action.pattern.projectileCount;
-            else main.additionalHitStrengthPcts.insert(main.additionalHitStrengthPcts.end(),
-                action.pattern.projectileCount, scaledStrength(main.strengthPct, action.strengthPct));
+            main.sharedMeleeSplashCount += action.pattern.projectileCount;
         }
         else
         {
@@ -567,9 +564,7 @@ void applyCommandGroup(
             applyAttackPayload(merged, firstCommand, typed, 0,
                 prototype.request.provenance.rootAttack, BattleAttackOriginKind::CastDerived,
                 prototype.request.provenance.parentAttackId);
-            if (melee) merged.request.initial.sharedMeleeSplashCount += action.pattern.projectileCount - 1;
-            else merged.request.initial.additionalHitStrengthPcts.assign(action.pattern.projectileCount - 1,
-                merged.request.initial.strengthPct);
+            merged.request.initial.sharedMeleeSplashCount += action.pattern.projectileCount - 1;
             attacks = {std::move(merged)};
         }
         return;
@@ -620,8 +615,8 @@ void applyCommandGroup(
     for (int projectileIndex = 0; projectileIndex < projectileCount; ++projectileIndex)
     {
         auto attack = prototype;
-        // 明確配置的側翼仍獨立飛行，但不複製主彈上的通用連擊／近戰濺射。
-        if (action.pattern.kind == AttackPatternKind::Flanks)
+        // 每道扇刃及側翼獨立判定，不複製主彈的額外連擊。
+        if (action.pattern.kind == AttackPatternKind::Flanks || action.pattern.kind == AttackPatternKind::Fan)
         {
             attack.request.initial.additionalHitStrengthPcts.clear();
             attack.request.initial.sharedMeleeSplashCount = 0;
@@ -673,6 +668,11 @@ void applyCommandGroup(
             projectileIndex,
             projectileCount,
             input);
+        if (action.pattern.kind == AttackPatternKind::Fan && action.targets == AttackTargetPolicy::Preserve)
+        {
+            attack.request.initial.preferredTargetUnitId = -1;
+            attack.request.initial.requirePreferredTarget = false;
+        }
         applyAttackPayload(
             attack,
             command,

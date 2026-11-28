@@ -66,6 +66,7 @@ struct PiercingFan final : GameplayEffectDefinition
                                                                                  .spreadDegrees = 展開角度},
                                                         .strengthPct = 傷害百分比,
                                                         .through = true,
+                                                        .tracking = false,
                                                         .sameTargetHitLimit = 1,
                                                         .propagation = CastPropagationPolicy::SourceHitRulesOnly}}}}};
     }
@@ -74,12 +75,11 @@ struct PiercingFan final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "改為單道貫穿攻擊，接觸時結算{}次命中，每次{}%傷害；近戰追加部分由命中點半徑{}像素內的敵人分攤；可觸發此來源的命中效果",
-                彈道數,
-                傷害百分比, Battle::BattleMeleeSplashRadius);
+                "將{}道貫穿攻擊展開{}度，每道造成{}%傷害，同一目標只受擊一次；近戰追加部分由命中點半徑{}像素內的敵人分攤",
+                彈道數, 展開角度, 傷害百分比, Battle::BattleMeleeSplashRadius);
         }
         return std::format(
-            "單道貫穿，接觸{}次，各{}%傷害；近戰追加由命中點{}像素內敵人分攤", 彈道數, 傷害百分比, Battle::BattleMeleeSplashRadius);
+            "{}道扇形貫穿，各{}%傷害，同一目標只受擊一次", 彈道數, 傷害百分比);
     }
 };
 

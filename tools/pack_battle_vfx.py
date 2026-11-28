@@ -181,12 +181,14 @@ def martial(source, destination, flight, forms, existing, impact_only=False):
     for phase, label in enumerate(PHASES):
         if impact_only and label != 'impact':
             continue
-        contact_sheet = source / f'eft{flight:03}-impact.png'
-        extended_contact = label == 'impact' and contact_sheet.exists()
-        if extended_contact:
-            with Image.open(contact_sheet) as image:
-                contact = image.convert('RGBA')
-            sprites = [cell(contact, i % 4, i // 4, 4, 2) for i in range(8)]
+        sheet = source / f'eft{flight:03}-{label}.png'
+        extended_contact = label == 'impact' and sheet.exists()
+        full_flight = label == 'flight' and sheet.exists()
+        if extended_contact or full_flight:
+            rows = 4 if full_flight else 2
+            with Image.open(sheet) as image:
+                phase_atlas = image.convert('RGBA')
+            sprites = [cell(phase_atlas, x, y, 4, rows) for y in range(rows) for x in range(4)]
         else:
             sprites = [cell(atlas, column, phase) for column in range(4)]
         # 共用曲線烘焙透明度，保留實線，壓低多名目標同時命中時的霧光。
@@ -202,7 +204,10 @@ def martial(source, destination, flight, forms, existing, impact_only=False):
         anchor = (round(size[0] * .88) if phase == 1 and forms != {CHAIN} else size[0] // 2, size[1] // 2)
         keys = [sprite.resize(size, Image.Resampling.LANCZOS) for sprite in sprites]
         duration = (10, 16, 16, 10)[phase]
-        if extended_contact:
+        if full_flight:
+            # 使用逐幀飛行原畫，移動的細線在每一幀仍只有一條。
+            frames = keys
+        elif extended_contact:
             # 預乘透明度後補間，避免刀鋒分離時產生暗邊。
             frames = [frame.convert('RGBA') for frame in sequence([key.convert('RGBa') for key in keys], duration)]
         else:

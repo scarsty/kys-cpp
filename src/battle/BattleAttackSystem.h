@@ -37,6 +37,7 @@ struct BattleAttackPayload
     BattleProjectilePayloadClass payloadClass;
     BattleAttackReflectionLineageKind reflectionLineage;
     int attackSourceUnitId = -1;
+    int jointCasterId = -1;
     int skillId = -1;
     std::string skillName;
     int skillHurtType = 0;

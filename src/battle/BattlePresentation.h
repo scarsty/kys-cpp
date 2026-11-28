@@ -153,6 +153,7 @@ enum class BattleVisualEventType
     ProjectileTargetLost,
     ProjectileCancelled,
     ProjectileBounced,
+    PullContact,
 };
 
 struct BattleLogEvent
@@ -254,6 +255,7 @@ struct BattleVisualEvent
     bool otherProjectileDestroyed{};
     bool ultimateCast{};
     bool fixedWorldPosition{};
+    int jointCasterId = -1;
     float meleeSplashRadius{};
     BattleAttackForm attackForm{};
     Pointf travelOrigin;

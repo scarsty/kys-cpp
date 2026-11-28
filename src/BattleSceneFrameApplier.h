@@ -344,6 +344,19 @@ void BattleSceneFrameApplier::applyVisualEvent(
     case BattleVisualEventType::ProjectileHit:
         impactProjectile(event, effects);
         break;
+    case BattleVisualEventType::PullContact:
+    {
+        BattleAttackEffect bell;
+        bell.WugongVfx = battleWugongVfxProfile(event.visualEffectId);
+        bell.AttackForm = KysChess::Battle::BattleAttackForm::Ranged;
+        bell.SourceUnitId = event.sourceUnitId;
+        bell.VisualTeam = resolveVisualTeam(event.sourceUnitId);
+        bell.ImpactPosition = event.position;
+        bell.RenderDirection = event.velocity;
+        bell.TautCord = true;
+        spawnContact(bell, event.targetUnitId, true, effects);
+        break;
+    }
     case BattleVisualEventType::ProjectileExpired:
         expireProjectile(event, effects);
         break;
@@ -563,6 +576,8 @@ void BattleSceneFrameApplier::impactProjectile(
     effect.ImpactPosition = event.attackForm == KysChess::Battle::BattleAttackForm::Ranged
         ? bindings_.units.requireRuntimeUnit(event.targetUnitId).motion.position : event.position;
     effect.ImpactFrames = BattleImpactLightFrames;
+    if (event.jointCasterId >= 0)
+        effect.CrossCutDirection = effect.ImpactPosition - bindings_.units.requireRuntimeUnit(event.jointCasterId).motion.position;
     if (!effect.Through)
     {
         BattleSceneFrameApplierDetail::finishProjectile(effect, 3);
@@ -584,7 +599,9 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
         return (active.Pos - effect.ImpactPosition).norm() <= 48;
     });
     const bool sameVolley = existingContact != bindings_.attackEffects.end() && existingContact->Frame < 6;
-    if (sameVolley && (!strong || existingContact->UltimateCast)) return;
+    const bool accented = effect.TautCord || effect.CrossCutDirection.has_value();
+    if (sameVolley && (existingContact->TautCord || existingContact->CrossCutDirection
+        || (!accented && (!strong || existingContact->UltimateCast)))) return;
     // 接觸閃光固定於命中當下的位置，受擊者及屍體移動不會把它帶走。
     BattleAttackEffect impact;
     impact.AttackForm = effect.AttackForm;
@@ -602,6 +619,8 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
         impact.TotalFrame = std::min(10, impact.TotalEffectFrame);
     impact.Pos = effect.ImpactPosition;
     impact.RenderDirection = effect.RenderDirection;
+    impact.CrossCutDirection = effect.CrossCutDirection;
+    impact.TautCord = effect.TautCord;
     impact.VisualTeam = effect.VisualTeam;
     impact.SourceUnitId = effect.SourceUnitId;
     impact.TargetUnitId = targetUnitId;
@@ -615,7 +634,7 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     else
     {
         // 絕招可提升普通提示，但不把動畫倒回第一幀。
-        if (sameVolley) impact.Frame = existingContact->Frame;
+        if (sameVolley && !accented) impact.Frame = existingContact->Frame;
         *existingContact = std::move(impact);
     }
 }

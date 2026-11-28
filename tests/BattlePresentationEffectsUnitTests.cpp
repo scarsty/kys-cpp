@@ -227,6 +227,24 @@ TEST_CASE("Qi is revealed from the hand while its tip keeps the simulated hit po
     CHECK(effect.Pos.z == 0);
 }
 
+TEST_CASE("Short ranged flights reveal a solid head and hand off to a single contact", "[battle][presentation]")
+{
+    BattleAttackEffect effect;
+    effect.WugongVfx = battleWugongVfxProfile(battleWugongEftId(BattleVfxFamily::Eft301, BattleVfxPhase::Flight));
+    effect.AttackForm = BattleAttackForm::Ranged;
+    effect.HasLaunchPose = true;
+    effect.RenderDirection = {1, 0};
+    effect.TotalFrame = 6;
+    const auto shot = battleAttackSpriteSamples(effect, {15, 0}).back();
+    CHECK(shot.reveal > 0);
+    CHECK(shot.reveal < 1);
+    CHECK(shot.alpha == 255);
+    effect.ImpactFrames = BattleImpactLightFrames;
+    CHECK(battleAttackRenderAlpha(effect) == 0);
+    effect.Through = 1;
+    CHECK(battleAttackRenderAlpha(effect) == 255);
+}
+
 TEST_CASE("Flank qi cannot reveal its tail behind the shared hand plane", "[battle][presentation]")
 {
     BattleAttackEffect effect;

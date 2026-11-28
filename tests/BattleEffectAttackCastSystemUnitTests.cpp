@@ -138,7 +138,7 @@ TEST_CASE("BattleEffectAttackCastSystem expands Wuhu Shanxing into one shared-hi
     ModifyAttackAction action;
     action.pattern.kind = AttackPatternKind::Fan;
     action.pattern.projectileCount = 5;
-    action.pattern.spreadDegrees = 60;
+    action.pattern.spreadDegrees = 180;
     action.strengthPct = 60;
     action.through = true;
     action.mainProjectile = true;
@@ -150,14 +150,21 @@ TEST_CASE("BattleEffectAttackCastSystem expands Wuhu Shanxing into one shared-hi
     const auto applied = BattleEffectAttackCastSystem().applyAttackCommands(
         input, cast, commands, state);
 
-    REQUIRE(cast.attackSpawnRequests.size() == 1);
-    const auto& main = cast.attackSpawnRequests.front();
-    CHECK(main.initial.strengthPct == 60);
-    CHECK(main.initial.through);
-    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{60, 60, 60, 60});
-    CHECK(main.provenance.sharedHitGroupId == 0);
-    CHECK(state.nextSharedHitGroupId == 41);
-    checkVelocity(main.initial.velocity, 10.0, 0.0);
+    REQUIRE(cast.attackSpawnRequests.size() == 5);
+    const auto& blades = cast.attackSpawnRequests;
+    for (const auto& blade : blades)
+    {
+        CHECK(blade.initial.strengthPct == 60);
+        CHECK(blade.initial.through);
+        CHECK(blade.initial.additionalHitStrengthPcts.empty());
+        CHECK(blade.provenance.sharedHitGroupId == 41);
+    }
+    CHECK(state.nextSharedHitGroupId == 42);
+    checkVelocity(blades[0].initial.velocity, 0, -10);
+    checkVelocity(blades[1].initial.velocity, 7.071068, -7.071068);
+    checkVelocity(blades[2].initial.velocity, 10, 0);
+    checkVelocity(blades[3].initial.velocity, 7.071068, 7.071068);
+    checkVelocity(blades[4].initial.velocity, 0, 10);
 }
 
 TEST_CASE("BattleEffectAttackCastSystem appends Sanfen yu Liumai ceyi zhu dan",
