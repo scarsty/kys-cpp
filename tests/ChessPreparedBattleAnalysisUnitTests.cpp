@@ -30,7 +30,11 @@ TEST_CASE("challenge enemy inspection initializes each configured star and equip
     PreparedChessBattle battle;
     battle.kind = PreparedChessBattleKind::Challenge;
     battle.chosenMapId = 6;
-    battle.units = {{1, -1, 10, 1, 1}, {2, -1, 10, 1, 3, 500}, {3, -1, 20, 1, 2}};
+    battle.units = {
+        {.unitId = 1, .roleId = 10, .team = 1, .tier = 1},
+        {.unitId = 2, .roleId = 10, .team = 1, .star = 3, .weaponItemId = 500, .tier = 1},
+        {.unitId = 3, .roleId = 20, .team = 1, .star = 2, .tier = 2},
+    };
     const auto actual = analyzePreparedChessBattle(battle, *content, kChessBattleFrameLimit);
     for (int i = 0; i < 3; ++i)
     {
@@ -45,7 +49,10 @@ TEST_CASE("battle result retains both dense rosters and ranks skill contribution
     const auto content = configuredMapChoiceContent();
     PreparedChessBattle prepared;
     prepared.chosenMapId = 6;
-    prepared.units = {{1, 1, 10, 0, 2, 500}, {2, 2, 20, 1}};
+    prepared.units = {
+        {.unitId = 1, .chessInstanceId = 1, .roleId = 10, .team = 0, .star = 2, .weaponItemId = 500, .tier = 1},
+        {.unitId = 2, .chessInstanceId = 2, .roleId = 20, .team = 1, .tier = 2},
+    };
     BattlePostBattleSummary summary;
     for (int side = 0; side < 2; ++side)
         for (int index = 0; index < 14; ++index)
@@ -102,7 +109,10 @@ TEST_CASE("battle result omits synergies below the first threshold", "[chess][re
     const auto content = configuredMapChoiceContent();
     PreparedChessBattle prepared;
     prepared.chosenMapId = 6;
-    prepared.units = {{1, 1, 10, 0}, {2, 2, 20, 1}};
+    prepared.units = {
+        {.unitId = 1, .chessInstanceId = 1, .roleId = 10, .team = 0, .tier = 1},
+        {.unitId = 2, .chessInstanceId = 2, .roleId = 20, .team = 1, .tier = 2},
+    };
     BattlePostBattleSummary summary;
     BattlePostBattleUnitSummary dead;
     dead.identity = {1, 10, 0, 0, "測試棋子"};
@@ -129,9 +139,9 @@ PreparedChessBattle analysisBattle()
     prepared.mapCandidates = {6, 17};
     prepared.battleSeed = 123;
     prepared.units = {
-        {1, 41, 10, 0, 1, -1, -1, 0},
-        {2, 42, 10, 0, 2, 500, -1, 3},
-        {3, -1, 20, 1, 1, -1, -1, 0},
+        {.unitId = 1, .chessInstanceId = 41, .roleId = 10, .team = 0, .tier = 1},
+        {.unitId = 2, .chessInstanceId = 42, .roleId = 10, .team = 0, .star = 2, .weaponItemId = 500, .fightsWon = 3, .tier = 1},
+        {.unitId = 3, .roleId = 20, .team = 1, .tier = 2},
     };
     prepared.formationSwaps.emplace_back(1, 2);
     return prepared;
@@ -248,7 +258,8 @@ TEST_CASE("prepared battle analysis before map choice exposes identity without i
     CHECK_FALSE(analysis.combatInitialized);
     CHECK(analysis.identity.chosenMapName.empty());
     CHECK(analysis.identity.mapCandidates.size() == 2);
-    CHECK(analysis.allySynergies.empty());
+    REQUIRE(analysis.allySynergies.size() == 1);
+    CHECK(analysis.allySynergies.front().name == "配置選圖羈絆");
     CHECK(std::ranges::all_of(analysis.units, [](const auto& unit) {
         return !unit.initializedCombatStats.has_value();
     }));

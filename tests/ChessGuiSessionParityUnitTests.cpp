@@ -29,13 +29,18 @@ TEST_CASE("GUI adapter and direct session calls produce identical evidence", "[c
     CHECK(gui.evidenceHash == direct.evidenceHash);
 }
 
-TEST_CASE("GUI persistence only replaces a save from the overworld management phase", "[chess][gui][save]")
+TEST_CASE("GUI persistence accepts management and the pending backbone opening", "[chess][gui][save]")
 {
-    CHECK(isChessGuiSavePhaseContinuable(ChessSessionPhase::Management));
-    CHECK_FALSE(isChessGuiSavePhaseContinuable(ChessSessionPhase::BattlePreparation));
-    CHECK_FALSE(isChessGuiSavePhaseContinuable(ChessSessionPhase::BattleResolution));
-    CHECK_FALSE(isChessGuiSavePhaseContinuable(ChessSessionPhase::RewardChoice));
-    CHECK_FALSE(isChessGuiSavePhaseContinuable(ChessSessionPhase::Complete));
+    CHECK(isChessGuiStateContinuable({.phase = ChessSessionPhase::Management}));
+    CHECK_FALSE(isChessGuiStateContinuable({.phase = ChessSessionPhase::BattlePreparation}));
+    CHECK_FALSE(isChessGuiStateContinuable({.phase = ChessSessionPhase::BattleResolution}));
+    CHECK_FALSE(isChessGuiStateContinuable({.phase = ChessSessionPhase::RewardChoice}));
+    CHECK_FALSE(isChessGuiStateContinuable({.phase = ChessSessionPhase::Complete}));
+    ChessSessionState opening{.talent = ChessTalentId::Backbone, .phase = ChessSessionPhase::RewardChoice};
+    opening.pendingRewards.push_back({.kind = ChessRewardKind::BackboneConversion});
+    CHECK(isChessGuiStateContinuable(opening));
+    opening.pendingRewards.front().kind = ChessRewardKind::Equipment;
+    CHECK_FALSE(isChessGuiStateContinuable(opening));
 
     const auto content = managementContent();
     ChessGameSession session(content, 321);

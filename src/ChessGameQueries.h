@@ -86,6 +86,7 @@ struct ChessShopAnalysis
 struct ChessInstanceAnalysis
 {
     ChessSessionPiece piece;
+    int tier{};
     int luckChancePercent{ };
     ChessCalculatedStats currentStats;
     int oneStarEquivalentCopies{ };

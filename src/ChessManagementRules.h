@@ -55,7 +55,7 @@ public:
         const ChessSessionState& state,
         const ChessGameContent& content,
         int tier);
-    static int pieceValue(const ChessGameContent& content, int roleId, int star);
+    static int pieceValue(const ChessSessionState& state, const ChessGameContent& content, int roleId, int star);
     static void resolveLateBloomerEvolution(
         ChessSessionState& state,
         const ChessGameContent& content,

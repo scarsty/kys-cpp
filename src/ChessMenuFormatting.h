@@ -140,10 +140,9 @@ inline std::vector<ChessBanManagementRow> buildChessBanManagementRows(
     roleIds.insert(roleIds.end(), observation.bans.begin(), observation.bans.end());
     std::ranges::sort(roleIds, [&](int leftId, int rightId)
         {
-            const auto* left = content.role(leftId);
-            const auto* right = content.role(rightId);
-            assert(left && right);
-            return left->Cost != right->Cost ? left->Cost < right->Cost : leftId < rightId;
+            const int leftTier = content.effectiveTier(leftId, observation.backboneConvertedRoleId);
+            const int rightTier = content.effectiveTier(rightId, observation.backboneConvertedRoleId);
+            return leftTier != rightTier ? leftTier < rightTier : leftId < rightId;
         });
 
     roleIds.erase(std::unique(roleIds.begin(), roleIds.end()), roleIds.end());

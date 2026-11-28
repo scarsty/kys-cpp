@@ -176,6 +176,12 @@ std::string ChessObservationText::format(
         text += "\n";
     }
     text += std::format("天賦：{}\n{}\n", observation.talentName, observation.talentDescription);
+    if (observation.backboneConvertedRoleId >= 0)
+    {
+        const int id = observation.backboneConvertedRoleId;
+        const auto* role = content.role(id);
+        text += std::format("中堅轉換：{}（{} → {}費）\n", role->Name, role->Cost, content.effectiveTier(id, id));
+    }
     if (observation.talent == ChessTalentId::LateBloomer)
     {
         text += std::format("尚餘{}場可累積勝場的主線與遠征\n", observation.remainingVictoryBattles);
@@ -210,10 +216,11 @@ std::string ChessObservationText::format(
     for (const auto& piece : observation.roster)
     {
         text += std::format(
-            "  #{} {} role={} ★{} {} 勝場={} 武器={} 防具={}\n",
+            "  #{} {} role={} {}費 ★{} {} 勝場={} 武器={} 防具={}\n",
             piece.instanceId,
             roleName(content, piece.roleId),
             piece.roleId,
+            content.effectiveTier(piece.roleId, observation.backboneConvertedRoleId),
             piece.star,
             piece.deployed ? "出戰" : "備戰",
             piece.fightsWon,
@@ -249,6 +256,16 @@ std::string ChessObservationText::format(
         text += std::format("待選獎勵 {}：\n", observation.pendingReward->id);
         for (const auto& option : observation.pendingReward->options)
         {
+            if (option.kind == ChessRewardKind::BackboneConversion)
+            {
+                if (option.value < 0) text += std::format("  {} 維持原棋池\n", option.id);
+                else
+                {
+                    const auto* role = content.role(option.value);
+                    text += std::format("  {} {}（{} → {}費）\n", option.id, role->Name, role->Cost, option.value2);
+                }
+                continue;
+            }
             if (option.goldCost <= observation.money)
             {
                 text += option.goldCost > 0

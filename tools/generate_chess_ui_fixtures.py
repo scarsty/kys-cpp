@@ -65,6 +65,51 @@ def fixture_page(shell, checkpoint, slug, asset_base):
     return page.replace(marker, injection)
 
 
+def write_fixture(output, shell, asset_base, slug, checkpoint):
+    (output / f"{slug}.json").write_text(json.dumps(checkpoint, ensure_ascii=False, indent=2), encoding="utf-8")
+    (output / f"{slug}.html").write_text(fixture_page(shell, checkpoint, slug, asset_base), encoding="utf-8")
+
+
+def backbone_fixtures(cli, data_root, output, shell, asset_base):
+    new_game = {**NEW_GAME, "talent": "backbone"}
+    initial, _, exported = run_cli(cli, data_root, [
+        ("new", new_game), ("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
+    opening = initial["game_state"]
+    if opening["shop"] or opening["pending_reward"]["id"] != "opening_backbone_conversion":
+        raise RuntimeError("中堅開局情境缺少轉換選擇或已生成商店")
+    write_fixture(output, shell, asset_base, "backbone-opening", exported["checkpoint"])
+    choice = next(option for option in opening["pending_reward"]["options"] if option.get("printed_cost") == 5)
+    role_id = choice["role_id"]
+    tier = choice["cost"]
+    _, result, _, exported = run_cli(cli, data_root, [
+        ("new", new_game),
+        ("act", {"action": {"type": "choose_reward", "reward_id": choice["id"]}}),
+        ("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
+    if not result["accepted"]:
+        raise RuntimeError("無法確認中堅轉換")
+    checkpoint = exported["checkpoint"]
+    state = checkpoint["state"]
+    state["shop"][0] = {"roleId": role_id, "tier": tier}
+    state["seenRoleIds"] = sorted(set(state["seenRoleIds"] + [role_id]))
+    state["level"] = 4
+    state["roster"] = {"1": {
+        "instanceId": 1, "roleId": role_id, "star": 2, "deployed": True,
+        "weaponInstanceId": -1, "armorInstanceId": -1, "fightsWon": 2,
+        "luckStacks": 0, "lateBloomerChosen": False}}
+    state["formationSlots"][0] = 1
+    state["nextChessInstanceId"] = 2
+    _, _, _, observed, _, exported = run_cli(cli, data_root, [
+        ("new", new_game), ("import_save", {"slot": "ui", "checkpoint": checkpoint}),
+        ("load_game", {"slot": "ui"}), ("observe", {"detail": "compact"}),
+        ("save_game", {"slot": "ui", "label": "UI 合成測試：中堅轉換"}),
+        ("export_save", {"slot": "ui"})])
+    view = observed["game_state"]
+    if view["shop"][0]["cost"] != tier or view["roster"][0]["cost"] != tier:
+        raise RuntimeError("中堅商店或陣容的費用不符")
+    write_fixture(output, shell, asset_base, "backbone-management", exported["checkpoint"])
+    return [{"case": "backbone-opening"}, {"case": "backbone-management", "role_id": role_id, "tier": tier}]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, default=ROOT / "x64/Debug/kys_chess_cli.exe")
@@ -148,12 +193,12 @@ def main():
         if actual != expected:
             raise RuntimeError(f"{slug} 情境不符：預期 {expected}，實際 {actual}")
         checkpoint = exported["checkpoint"]
-        (output / f"{slug}.json").write_text(json.dumps(checkpoint, ensure_ascii=False, indent=2), encoding="utf-8")
-        (output / f"{slug}.html").write_text(fixture_page(shell, checkpoint, slug, asset_base), encoding="utf-8")
+        write_fixture(output, shell, asset_base, slug, checkpoint)
         summaries.append({"case": slug, "deployed": deployed, "capacity": capacity + bonus,
                           "bonus": bonus, "overflow": actual[3],
                           "bonus_sources": observed["deployment_bonus_sources"]})
         print(f"{slug}: {deployed}/{capacity + bonus}, +{bonus}, 超員 {actual[3]}")
+    summaries.extend(backbone_fixtures(args.cli.resolve(), args.data_root.resolve(), output, shell, asset_base))
     (output / "manifest.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"輸出：{output}")
     print("從專案根目錄啟動 HTTP server，再開啟輸出目錄中的 HTML；選擇繼續棋局進入整備，收起後可按 Q 重開。")

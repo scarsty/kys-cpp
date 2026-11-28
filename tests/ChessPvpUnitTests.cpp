@@ -345,7 +345,8 @@ TEST_CASE("PvP composition resolves deployed equipment instances to item IDs", "
     const auto composition = extractChessPvpComposition(session);
     REQUIRE(composition.pieces.size() == 1);
     CHECK(composition.formationSlots[6] == 7);
-    CHECK(composition.pieces.front() == (ChessPvpPiece{7, 10, 3, 501, 502, 9}));
+    CHECK(composition.pieces.front() == (ChessPvpPiece{.chessInstanceId = 7, .roleId = 10, .star = 3,
+        .weaponItemId = 501, .armorItemId = 502, .fightsWon = 9, .tier = 1}));
 }
 
 TEST_CASE("cooperative replay audit advances by bounded decisions", "[chess][replay][audit]")

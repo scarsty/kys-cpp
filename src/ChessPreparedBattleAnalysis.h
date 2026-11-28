@@ -36,6 +36,7 @@ struct ChessPreparedBattleUnitAnalysis
     std::string name;
     int team = -1;
     int star = 1;
+    int tier{};
     int fightsWon{};
     int x{};
     int y{};

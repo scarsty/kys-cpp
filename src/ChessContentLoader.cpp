@@ -399,6 +399,30 @@ bool loadChessNpcRoles(
     return true;
 }
 
+bool validateChessBackboneConversions(
+    const ChessGameContentData& data,
+    const ChessDiagnosticSink& diagnostics)
+{
+    if (!data.balance.allowsTalent(ChessTalentId::Backbone)) return true;
+
+    const auto& talent = data.balance.talent(ChessTalentId::Backbone);
+    bool valid = true;
+    for (const int roleId : data.poolRoleIds)
+    {
+        const auto found = data.roles.find(roleId);
+        if (found == data.roles.end() || !talent.canConvertTier(found->second.Cost)) continue;
+        const auto& role = found->second;
+        const auto stats = chessRoleCombatBase(role, data.balance, talent.targetTier);
+        if (stats.hp > 0 && stats.attack >= 0 && stats.defence >= 0 && stats.speed >= 0) continue;
+
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "中堅轉換",
+            std::format("角色「{}」 (ID {}) 從{}費轉為{}費後的屬性無效（生命 {}、攻擊 {}、防禦 {}、輕功 {}）。生命須大於零，其餘屬性不得為負值。",
+                role.Name, roleId, role.Cost, talent.targetTier, stats.hp, stats.attack, stats.defence, stats.speed));
+        valid = false;
+    }
+    return valid;
+}
+
 std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadOptions& options)
 {
     const auto root = std::filesystem::weakly_canonical(options.dataRoot);
@@ -441,7 +465,8 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
             pathToUtf8(configRoot / "chess_challenge.yaml"),
             toTraditional,
             options.diagnostics,
-            data.balance))
+            data.balance)
+        || !validateChessBackboneConversions(data, options.diagnostics))
     {
         return std::nullopt;
     }

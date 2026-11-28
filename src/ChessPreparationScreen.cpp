@@ -481,8 +481,9 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
     pieceCards_.push_back({piece, frame, compact});
     const auto* role = session_.content().role(piece.roleId);
     assert(role);
+    const int tier = session_.content().effectiveTier(piece.roleId, session_.state().backboneConvertedRoleId);
     auto& card = addControl(*controls_, std::format("piece:{}", piece.instanceId), frame,
-        std::format("{} {} · {}階；{}{}", role->Name, chessStars(piece.star), role->Cost,
+        std::format("{} {} · {}；{}{}", role->Name, chessStars(piece.star), chessPieceCostLabel(role->Cost, tier),
             singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣"),
         [this, id = piece.instanceId]
         {
@@ -546,7 +547,8 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
     const bool compact = card.compact;
     const auto* role = session_.content().role(piece.roleId);
     assert(role);
-    const Color tier = chessPieceTierColor(role->Cost);
+    const int cost = session_.content().effectiveTier(piece.roleId, session_.state().backboneConvertedRoleId);
+    const Color tier = chessPieceTierColor(cost);
     const auto key = std::format("piece:{}", piece.instanceId);
     const bool moving = cardMotions_.contains(piece.instanceId) && cardMotions_.at(piece.instanceId).active(Engine::getTicks());
     const auto* control = findControl(key);
@@ -567,6 +569,9 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
     if (!compact)
     {
         label(role->Name, 18, frame.x + portraitSize + 10, portraitY + 6, ink, frame.w - portraitSize - 16);
+        if (cost != role->Cost)
+            label(chessPieceCostLabel(role->Cost, cost), 14, frame.x + portraitSize + 10,
+                portraitY + 27, tier, frame.w - portraitSize - 16);
         // 星級留在肖像下緣，裝備固定在右下角，三星與雙裝備也不共用空間。
         const UiRect stars{ frame.x + 6, portraitY + portraitSize - 16, portraitSize, 18 };
         fill(stars, {25, 23, 22, 190}, 3);
@@ -836,12 +841,12 @@ void ChessPreparationScreen::shop()
         const auto emphasis = chessShopRowEmphasis(session_.state(), role->ID);
         const auto emphasisStyle = chessShopRowOutlineStyle(emphasis);
         const bool banned = session_.state().bannedRoleIds.contains(offer.roleId);
-        const Color tier = chessPieceTierColor(role->Cost);
+        const Color tier = chessPieceTierColor(offer.tier);
         auto& offerControl = button(std::format("offer:{}:{}", slot, offer.roleId), { frame.x, frame.y, frame.w, frame.h - 40 }, { }, [this, slot]
             {
                 selectShop(slot);
             },
-            { .tooltip = std::format("{} · {}階；雙擊購買", role->Name, offer.tier), .selected = selection_.shopSlot == slot, .treatment = Treatment::Surface });
+            { .tooltip = std::format("{} · {}；雙擊購買", role->Name, chessPieceCostLabel(role->Cost, offer.tier)), .selected = selection_.shopSlot == slot, .treatment = Treatment::Surface });
         offerControl.shortcut = [this, slot](UiFlow ui)
         {
             buy(ui, slot);
@@ -849,6 +854,12 @@ void ChessPreparationScreen::shop()
         {
             auto recording = UIRenderer::getInstance()->record(offerControl.content);
             image("head", role->HeadID, { frame.x + 12, frame.y + 2, frame.w - 24, frame.h - 66 });
+            if (offer.tier != role->Cost)
+            {
+                const UiRect badge{frame.x + 6, frame.y + 6, 62, 19};
+                fill(badge, panelFill, 3);
+                text(chessPieceCostLabel(role->Cost, offer.tier), badge.x + 3, badge.y + 2, 14, tier, badge.w - 6);
+            }
             const int nameWidth = std::min(frame.w - 16, Font::getTextDrawSize(role->Name) * 9);
             text(role->Name, frame.x + (frame.w - nameWidth) / 2, frame.y + frame.h - 62, 18, tier, nameWidth);
             if (emphasis == ChessShopRowEmphasis::Merge)
@@ -1002,7 +1013,7 @@ void ChessPreparationScreen::pieceInspector()
                 },
                 { .tooltip = chessLateBloomerSelectionDescription(session_.content(), *piece), .enabled = !piece->lateBloomerChosen, .treatment = Treatment::Action });
         }
-        const int price = ChessManagementRules::pieceValue(session_.content(), piece->roleId, piece->star);
+        const int price = ChessManagementRules::pieceValue(session_.state(), session_.content(), piece->roleId, piece->star);
         const int actionWidth = piece->deployed ? width - 136 : (width - 16) / 3;
         button("deployment", { x, bottom, actionWidth, 52 }, piece->deployed ? "下陣" : "上陣", [this](UiFlow ui)
             {

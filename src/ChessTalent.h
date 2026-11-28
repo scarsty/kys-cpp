@@ -11,6 +11,17 @@
 namespace KysChess
 {
 inline constexpr int kChessMaximumGrowthAmplificationPercent = 1000;
+inline constexpr int kChessBackboneTargetTier = 3;
+
+struct ChessBackboneTierTuning
+{
+    double medianHp{};
+    double medianAttack{};
+    double medianDefence{};
+    double medianSpeed{};
+    int normalPowerOffset{};
+    int ultimatePowerOffset{};
+};
 
 enum class ChessTalentId : std::uint8_t
 {
@@ -82,6 +93,7 @@ struct ChessTalentDefinition
     int luckSurvivalHp{ };
     int luckInvincibleFrames{ };
     int targetTier{ };
+    std::array<ChessBackboneTierTuning, 5> backboneTierTuning{};
     int mpPerExtraStar{ };
     int strengtheningChargesPerExtraStar{ };
     int strengtheningDamagePercent{ };
@@ -91,6 +103,12 @@ struct ChessTalentDefinition
     int selectedComboBonus{ };
     int reducedThresholdMinimum{ };
     int thresholdReduction{ };
+
+    bool canConvertTier(int printedTier) const
+    {
+        return printedTier >= 1 && printedTier <= static_cast<int>(backboneTierTuning.size())
+            && printedTier != targetTier;
+    }
 
     int luckChance(int stacks) const
     {

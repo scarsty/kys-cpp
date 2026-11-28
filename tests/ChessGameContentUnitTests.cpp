@@ -133,7 +133,13 @@ constexpr std::string_view talentsFixtureText = R"(棋手天賦:
       無敵幀數: 60
   中堅:
     說明: 測試中堅說明
-    目標費用: 4
+    目標費用: 3
+    各費轉換數值:
+      - {生命中位數: 100.5, 攻擊中位數: 20, 防禦中位數: 10, 輕功中位數: 25, 普攻威力偏移: 5, 絕招威力偏移: 12}
+      - {生命中位數: 200, 攻擊中位數: 30, 防禦中位數: 15, 輕功中位數: 35, 普攻威力偏移: 2, 絕招威力偏移: 8}
+      - {生命中位數: 300, 攻擊中位數: 40, 防禦中位數: 20, 輕功中位數: 45, 普攻威力偏移: 0, 絕招威力偏移: 0}
+      - {生命中位數: 400, 攻擊中位數: 50, 防禦中位數: 25, 輕功中位數: 55, 普攻威力偏移: -3, 絕招威力偏移: -10}
+      - {生命中位數: 500, 攻擊中位數: 60, 防禦中位數: 30, 輕功中位數: 65, 普攻威力偏移: -5, 絕招威力偏移: -15}
     額外星級加成:
       每顆開場內力: 12
       每顆強化次數: 2
@@ -419,7 +425,7 @@ TEST_CASE("hidden combo keeps both shield resources and activates effects on nor
     const ChessGameContent content(std::move(data));
     PreparedChessBattle prepared;
     prepared.kind = PreparedChessBattleKind::Standalone;
-    prepared.units = {{.unitId = 1, .roleId = 20, .team = 1}};
+    prepared.units = {{.unitId = 1, .roleId = 20, .team = 1, .tier = 2}};
     auto input = BattleSetupFactory::build(prepared, content, 100);
     auto creation = Battle::BattleRuntimeSession::createInitialized(std::move(input));
     const auto& runtime = creation.session.runtime().units.require(1);
@@ -473,7 +479,7 @@ TEST_CASE("synthetic content fingerprint includes the current gameplay schema", 
     // 固定測試自有樣本的指紋，玩法結構變更時明確更新。
     const ChessGameContent content(syntheticContentData(Difficulty::Normal), "0.2.20");
     CHECK(chessSha256Hex(content.contentFingerprint())
-        == "5cf749b90a7aa1eba88fd7b9c104f8d06cd74d13454e3eeb6f11e102d7680714");
+        == "3d0d01f13e6dba38b647d8c33f0933744bf556109c3cbe682ee79c58580bd424");
 }
 
 TEST_CASE("0.2.22 only accepts 0.2.21 as an older compatible release", "[chess][content][version]")
@@ -636,6 +642,10 @@ TEST_CASE("talent configuration reads the strengthening parameters for each pool
         [](std::string_view text) { return std::string(text); }, diagnostics.sink(), result));
 
     const auto& talent = result.talent(ChessTalentId::Backbone);
+    CHECK(talent.targetTier == 3);
+    CHECK(talent.backboneTierTuning.front().medianHp == 100.5);
+    CHECK(talent.backboneTierTuning.back().normalPowerOffset == -5);
+    CHECK(talent.backboneTierTuning.back().ultimatePowerOffset == -15);
     CHECK(talent.strengtheningChargesPerExtraStar == 2);
     CHECK(talent.strengtheningDamagePercent == 37);
     CHECK(talent.extraStarCap == 6);
@@ -643,6 +653,59 @@ TEST_CASE("talent configuration reads the strengthening parameters for each pool
     CHECK(alliance.selectedComboBonus == 1);
     CHECK(alliance.reducedThresholdMinimum == 7);
     CHECK(alliance.thresholdReduction == 2);
+}
+
+TEST_CASE("content validation rejects invalid normalized stats for backbone candidates", "[chess][content][talent][backbone]")
+{
+    TemporaryConfigDirectory files;
+    auto talents = YAML::Load(std::string(talentsFixtureText));
+    auto tuning = talents["棋手天賦"]["中堅"]["各費轉換數值"];
+    tuning[2]["生命中位數"] = 200;
+    bool valid{};
+    std::string_view expectedDiagnostic;
+    SECTION("negative life")
+    {
+        tuning[4]["生命中位數"] = 1000;
+        expectedDiagnostic = "生命 -100";
+    }
+    SECTION("life rounds to zero")
+    {
+        tuning[4]["生命中位數"] = 800.5;
+        expectedDiagnostic = "生命 0";
+    }
+    SECTION("negative attack despite positive life")
+    {
+        tuning[4]["攻擊中位數"] = 200;
+        expectedDiagnostic = "攻擊 -45";
+    }
+    SECTION("a candidate with one life is valid even if a role outside the pool would be invalid")
+    {
+        tuning[4]["生命中位數"] = 798;
+        valid = true;
+    }
+    files.write("chess_talents.yaml", YAML::Dump(talents));
+    const auto balance = files.write("balance.yaml", "棋手天賦: {預設: 中堅, 可選: [中堅]}\n玩家裝備獎勵: {基本: [], 天賦額外: {}}\n");
+    const auto challenge = files.write("challenge.yaml", "遠征挑戰: []\n");
+    auto data = syntheticContentData(Difficulty::Hard);
+    data.poolRoleIds = {10};
+    data.roles.at(10).Cost = 5;
+    data.roles.at(20).Cost = 5;
+    data.roles.at(20).MaxHP = 1;
+    REQUIRE(loadBalanceConfig(balance.generic_string(), challenge.generic_string(),
+        [](std::string_view text) { return std::string(text); }, {}, data.balance));
+
+    ChessDiagnosticCollector diagnostics;
+    CHECK(validateChessBackboneConversions(data, diagnostics.sink()) == valid);
+    CHECK(diagnostics.hasErrors() == !valid);
+    if (!valid)
+    {
+        REQUIRE(diagnostics.diagnostics().size() == 1);
+        const auto& diagnostic = diagnostics.diagnostics().front();
+        CHECK(diagnostic.message.contains("角色甲"));
+        CHECK(diagnostic.message.contains("ID 10"));
+        CHECK(diagnostic.message.contains("從5費轉為3費"));
+        CHECK(diagnostic.message.contains(expectedDiagnostic));
+    }
 }
 
 TEST_CASE("pool configuration rejects duplicate role identifiers", "[chess][content][config]")
@@ -779,6 +842,7 @@ TEST_CASE("talent configuration rejects malformed identities ranges and legacy k
     SECTION("stack cap") { talents["棋手天賦"]["賭徒"]["賭運"]["層數上限"] = 0; }
     SECTION("ban range") { talents["棋手天賦"]["賭徒"]["開局額外禁棋"]["最低費用"] = 3; }
     SECTION("zero guarantee count") { talents["棋手天賦"]["中堅"]["刷新保證"]["每次數量"] = 0; }
+    SECTION("backbone destination other than three") { talents["棋手天賦"]["中堅"]["目標費用"] = 4; }
     SECTION("negative strengthening count") { talents["棋手天賦"]["中堅"]["額外星級加成"]["每顆強化次數"] = -1; }
     SECTION("missing strengthening count") { talents["棋手天賦"]["中堅"]["額外星級加成"].remove("每顆強化次數"); }
     SECTION("zero strengthening percentage") { talents["棋手天賦"]["中堅"]["額外星級加成"]["強化傷害百分比"] = 0; }

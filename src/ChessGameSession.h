@@ -69,6 +69,12 @@ public:
     const Battle::BattleRuntimeSession* presentationBattleRuntime() const;
 
 private:
+    ChessGameSession(
+        std::shared_ptr<const ChessGameContent> content,
+        std::uint64_t rootSeed,
+        ChessSessionOptions options,
+        ChessSessionExecutionMode executionMode,
+        PreparedChessBattleKind kind);
     friend struct ChessSessionCheckpoint;
     friend class ChessApplicationSessionHost;
     static ChessReplayHeader makeReplayHeader(

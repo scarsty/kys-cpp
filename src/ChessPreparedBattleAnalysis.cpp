@@ -89,7 +89,7 @@ void populateAbilities(const ChessGameContent& content, const PreparedChessBattl
             loadout.activeComboRules.push_back(combo->thresholds[synergy.activeThresholdIndex].rules);
         }
         unit.abilities = chessAbilitiesForRoleStar(content, *content.role(unit.roleId),
-            unit.star, descriptionStyle, loadout);
+            unit.star, descriptionStyle, loadout, unit.tier);
     }
 }
 
@@ -124,7 +124,8 @@ ChessPreparedBattleAnalysis analyzeChessChallengeEnemies(
     for (const auto& enemy : challenge.enemies)
         preview.units.push_back({.unitId = static_cast<int>(preview.units.size()) + 1,
             .roleId = enemy.roleId, .team = 1, .star = enemy.star,
-            .weaponItemId = enemy.weaponId, .armorItemId = enemy.armorId});
+            .weaponItemId = enemy.weaponId, .armorItemId = enemy.armorId,
+            .tier = content.role(enemy.roleId)->Cost});
     return analyzePreparedChessBattle(preview, content, kChessBattleFrameLimit, EffectDescriptionStyle::Compact);
 }
 
@@ -173,6 +174,7 @@ ChessPreparedBattleAnalysis projectPreparedChessBattle(
         unit.name = role->Name;
         unit.team = source.team;
         unit.star = source.star;
+        unit.tier = source.tier;
         unit.fightsWon = source.fightsWon;
         unit.x = source.x;
         unit.y = source.y;
@@ -204,18 +206,18 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
 
     if (prepared.chosenMapId < 0 && !prepared.mapCandidates.empty())
     {
+        std::array<std::vector<ChessComboResolverUnit>, 2> roster;
+        for (const auto& unit : prepared.units)
+            roster[unit.team].push_back({unit.roleId, unit.star, unit.tier,
+                unit.weaponItemId, unit.armorItemId, unit.unitId});
+        const std::array teamCombos{
+            resolveChessRosterCombos(content, roster[0], prepared.comboModifiersByTeam[0]),
+            resolveChessRosterCombos(content, roster[1], prepared.comboModifiersByTeam[1]),
+        };
+        result.allySynergies = activeTeamSynergies(content, teamCombos[0], descriptionStyle);
+        result.enemySynergies = activeTeamSynergies(content, teamCombos[1], descriptionStyle);
         if (descriptionStyle)
-        {
-            std::array<std::vector<ChessComboResolverUnit>, 2> roster;
-            for (const auto& unit : prepared.units)
-                roster[unit.team].push_back({unit.roleId, unit.star, content.role(unit.roleId)->Cost,
-                    unit.weaponItemId, unit.armorItemId, unit.unitId});
-            const std::array teamCombos{
-                resolveChessRosterCombos(content, roster[0], prepared.comboModifiersByTeam[0]),
-                resolveChessRosterCombos(content, roster[1], prepared.comboModifiersByTeam[1]),
-            };
             populateAbilities(content, prepared, teamCombos, *descriptionStyle, result.units);
-        }
         return result;
     }
 

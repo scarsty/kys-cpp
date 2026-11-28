@@ -413,6 +413,9 @@ inline ChessTalentPresentation buildChessTalentPresentation(
                 talent.luckInvincibleFrames));
         break;
     case ChessTalentId::Backbone:
+        appendMechanic("開局轉換", "棋池選擇",
+            std::format("任選一名非{}費棋子轉為{}費，調整基礎屬性與武功威力；也可維持原棋池",
+                talent.targetTier, talent.targetTier));
         appendMechanic(
             "開場內力",
             "適用對象",
@@ -447,13 +450,13 @@ inline ChessTalentPresentation buildChessTalentPresentation(
             "定向增援",
             "觸發時機",
             std::format(
-                "{}費棋子由1星升至2星時，商店保證{}枚同名棋子",
+                "未封禁的{}費棋子由1星升至2星時，下次刷新保證{}枚同名棋子",
                 talent.targetTier,
                 talent.guaranteeCount));
         appendMechanic(
             "定向增援",
-            "升至3星",
-            "升至3星後取消尚未使用的保證棋子");
+            "取消條件",
+            "封禁或升至3星後，取消尚未出現的保證棋子");
         break;
     case ChessTalentId::Alliance:
         appendMechanic("開局結盟", "選擇羈絆",

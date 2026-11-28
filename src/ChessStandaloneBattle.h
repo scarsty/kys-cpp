@@ -30,6 +30,7 @@ struct ChessStandaloneBattlePiece
     Battle::BattleStrengthening openingStrengthening{};
     std::optional<Battle::BattleLethalRecovery> lethalRecovery;
     int openingStatusShield{};
+    std::optional<int> tier;
 };
 
 struct ChessStandaloneBattleTeam

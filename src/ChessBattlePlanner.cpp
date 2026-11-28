@@ -685,7 +685,18 @@ bool ChessBattlePlanner::preparedRosterIsReady(const ChessSessionState& state, c
     const auto expected = prepareRosterPreview(state, content);
     std::vector<PreparedChessBattleUnit> frozen;
     for (auto unit : battle.units)
-        if (unit.team == 0) { unit.x = unit.y = 0; frozen.push_back(std::move(unit)); }
+    {
+        if (unit.team == 0)
+        {
+            unit.x = unit.y = 0;
+            frozen.push_back(std::move(unit));
+        }
+        else
+        {
+            const auto* role = content.role(unit.roleId);
+            if (unit.team != 1 || !role || unit.tier != role->Cost) return false;
+        }
+    }
     if (frozen != expected.units || battle.comboModifiersByTeam[0] != expected.comboModifiersByTeam[0]) return false;
     const auto maps = ChessBattleMapCatalog::fittingMapIds(content,
         BattleSetupFactory::requiredFormationSlots(battle, 0), BattleSetupFactory::requiredFormationSlots(battle, 1));
@@ -700,20 +711,23 @@ void ChessBattlePlanner::applyPlayerTalents(PreparedChessBattle& battle,
     const auto& talent = content.balance().talent(state.talent);
     battle.comboModifiersByTeam[0] = chessComboModifiers(state, content);
     int extraStars = 0;
-    for (const auto& unit : battle.units)
-        if (unit.team == 0 && content.role(unit.roleId)->Cost != talent.targetTier)
+    for (auto& unit : battle.units)
+    {
+        if (unit.team != 0) continue;
+        unit.tier = content.effectiveTier(unit.roleId, state.backboneConvertedRoleId);
+        if (unit.tier != talent.targetTier)
             extraStars += unit.star - 1;
+    }
     for (auto& unit : battle.units)
     {
         if (unit.team != 0) continue;
         const auto& piece = state.roster.at(unit.chessInstanceId);
-        const int tier = content.role(piece.roleId)->Cost;
         if (piece.lateBloomerChosen && piece.star == 4)
-            unit.openingStatusShield = talent.evolutionStatusShields.at(tier - 1);
+            unit.openingStatusShield = talent.evolutionStatusShields.at(unit.tier - 1);
         if (piece.luckStacks > 0)
             unit.lethalRecovery = Battle::BattleLethalRecovery{
                 talent.luckChance(piece.luckStacks), talent.luckSurvivalHp, talent.luckInvincibleFrames};
-        if (content.role(piece.roleId)->Cost == talent.targetTier)
+        if (state.talent == ChessTalentId::Backbone && unit.tier == talent.targetTier)
         {
             const int contributedStars = std::min(talent.extraStarCap, extraStars);
             unit.openingMp = contributedStars * talent.mpPerExtraStar;
@@ -758,7 +772,9 @@ PreparedChessBattle ChessBattlePlanner::prepareCampaign(
     assert(lineup.stars.size() == slots.size());
     for (int index = 0; index < static_cast<int>(slots.size()); ++index)
     {
-        battle.units.push_back({unitId++, -1, lineup.roleIds[index], 1, lineup.stars[index]});
+        const int roleId = lineup.roleIds[index];
+        battle.units.push_back({.unitId = unitId++, .roleId = roleId, .team = 1,
+            .star = lineup.stars[index], .tier = content.role(roleId)->Cost});
     }
     assignEnemyEquipment(battle, state, content, random);
     finishPreparation(battle, state, content, random);
@@ -782,13 +798,13 @@ PreparedChessBattle ChessBattlePlanner::prepareChallenge(
     for (const auto& enemy : challenge.enemies)
     {
         battle.units.push_back({
-            unitId++,
-            -1,
-            enemy.roleId,
-            1,
-            enemy.star,
-            enemy.weaponId,
-            enemy.armorId,
+            .unitId = unitId++,
+            .roleId = enemy.roleId,
+            .team = 1,
+            .star = enemy.star,
+            .weaponItemId = enemy.weaponId,
+            .armorItemId = enemy.armorId,
+            .tier = content.role(enemy.roleId)->Cost,
         });
     }
     finishPreparation(battle, state, content, random);

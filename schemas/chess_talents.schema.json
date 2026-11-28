@@ -159,9 +159,25 @@
               "minLength": 1
             },
             "目標費用": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 5
+              "const": 3
+            },
+            "各費轉換數值": {
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "生命中位數": {"type": "number", "minimum": 0, "maximum": 100000},
+                  "攻擊中位數": {"type": "number", "minimum": 0, "maximum": 100000},
+                  "防禦中位數": {"type": "number", "minimum": 0, "maximum": 100000},
+                  "輕功中位數": {"type": "number", "minimum": 0, "maximum": 100000},
+                  "普攻威力偏移": {"type": "integer", "minimum": -100000, "maximum": 100000},
+                  "絕招威力偏移": {"type": "integer", "minimum": -100000, "maximum": 100000}
+                },
+                "required": ["生命中位數", "攻擊中位數", "防禦中位數", "輕功中位數", "普攻威力偏移", "絕招威力偏移"],
+                "additionalProperties": false
+              }
             },
             "額外星級加成": {
               "type": "object",
@@ -217,6 +233,7 @@
           "required": [
             "說明",
             "目標費用",
+            "各費轉換數值",
             "額外星級加成",
             "刷新保證"
           ],

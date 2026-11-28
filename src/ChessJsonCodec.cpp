@@ -169,6 +169,7 @@ PieceDto pieceDto(
     dto.deployed = piece.deployed;
     dto.fights_won = piece.fightsWon;
     dto.late_bloomer_chosen = piece.lateBloomerChosen;
+    dto.cost = content.effectiveTier(piece.roleId, observation.backboneConvertedRoleId);
     if (full || observation.talent == ChessTalentId::Gambler)
     {
         dto.luck_stacks = piece.luckStacks;
@@ -178,7 +179,7 @@ PieceDto pieceDto(
     {
         return dto;
     }
-    dto.current_stats = roleStatsDto(chessPieceStats(content, piece));
+    dto.current_stats = roleStatsDto(chessPieceStats(content, piece, dto.cost));
     dto.current_stats_note = "已計入星級與勝場成長；羈絆與裝備特殊效果於開戰時套用";
     return dto;
 }
@@ -624,6 +625,7 @@ PreparedBattleDto preparedBattleDto(
         unitDto.name = unit.name;
         unitDto.team = chessBattleTeamName(unit.team);
         unitDto.star = unit.star;
+        unitDto.cost = unit.tier;
         unitDto.x = unit.x;
         unitDto.y = unit.y;
         if (observationCompact || full)
@@ -681,6 +683,7 @@ std::string rewardKindId(ChessRewardKind kind)
     case ChessRewardKind::StarUpgrade: return "升星";
     case ChessRewardKind::ForcedBan: return "禁棋";
     case ChessRewardKind::Synergy: return "羈絆";
+    case ChessRewardKind::BackboneConversion: return "中堅轉換";
     }
     std::unreachable();
 }
@@ -689,6 +692,7 @@ RewardOptionDto rewardOptionDto(
     const ChessGameContent& content,
     const ChessPendingReward& pending,
     const ChessRewardOption& option,
+    int backboneConvertedRoleId,
     int starUpgradeRoleId = -1,
     EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full)
 {
@@ -757,7 +761,9 @@ RewardOptionDto rewardOptionDto(
         assert(role);
         dto.role_id = option.value;
         dto.label = role->Name;
-        dto.description = std::format("{}費棋子", role->Cost);
+        dto.cost = content.effectiveTier(option.value, backboneConvertedRoleId);
+        dto.printed_cost = role->Cost;
+        dto.description = std::format("{}費棋子", *dto.cost);
     }
     else if (option.kind == ChessRewardKind::StarUpgrade)
     {
@@ -766,6 +772,8 @@ RewardOptionDto rewardOptionDto(
         assert(role);
         dto.chess_instance_id = option.value;
         dto.role_id = starUpgradeRoleId;
+        dto.cost = content.effectiveTier(starUpgradeRoleId, backboneConvertedRoleId);
+        dto.printed_cost = role->Cost;
         dto.label = role->Name;
         dto.description = std::format("升至 {}★", option.value2);
     }
@@ -775,6 +783,24 @@ RewardOptionDto rewardOptionDto(
         assert(combo != content.combos().end());
         dto.label = combo->name;
         dto.description = std::format("永久增加{}羈絆人數", content.balance().talent(ChessTalentId::Alliance).selectedComboBonus);
+    }
+    else if (option.kind == ChessRewardKind::BackboneConversion)
+    {
+        if (option.value < 0)
+        {
+            dto.label = "維持原棋池";
+            dto.description = "確認後開啟商店";
+        }
+        else
+        {
+            const auto* role = content.role(option.value);
+            assert(role);
+            dto.role_id = option.value;
+            dto.label = role->Name;
+            dto.cost = option.value2;
+            dto.printed_cost = role->Cost;
+            dto.description = std::format("{} → {}費；本局永久生效", role->Cost, option.value2);
+        }
     }
     else
     {
@@ -811,7 +837,8 @@ std::set<int> observationRelevantRoleIds(const ChessGameplayObservation& observa
     {
         for (const auto& option : observation.pendingReward->options)
         {
-            if (option.kind == ChessRewardKind::Piece || option.kind == ChessRewardKind::ForcedBan)
+            if (option.kind == ChessRewardKind::Piece || option.kind == ChessRewardKind::ForcedBan
+                || (option.kind == ChessRewardKind::BackboneConversion && option.value >= 0))
             {
                 result.insert(option.value);
             }
@@ -851,6 +878,12 @@ ObservationDto observationDto(
         && content.balance().legendaryShop.unlockFight > 0
         && observation.fight >= content.balance().legendaryShop.unlockFight;
     dto.shop_guarantees = observation.shopGuarantees;
+    if (observation.backboneConvertedRoleId >= 0)
+    {
+        const int id = observation.backboneConvertedRoleId;
+        const auto* role = content.role(id);
+        dto.backbone_conversion = RoleTierDto{id, role->Name, content.effectiveTier(id, id), role->Cost};
+    }
     dto.late_bloomer_selection_used = observation.lateBloomerSelectionUsed;
     dto.evolution_wins = observation.evolutionWins;
     dto.remaining_victory_battles = observation.remainingVictoryBattles;
@@ -910,9 +943,8 @@ ObservationDto observationDto(
         }
         const auto* role = content.role(slot.roleId);
         assert(role);
-        dto.shop.push_back({index, slot.roleId, role->Name, role->Cost});
+        dto.shop.push_back({index, slot.roleId, role->Name, slot.tier});
     }
-    auto relevantRoleIds = observationRelevantRoleIds(observation);
     for (const auto& piece : observation.roster)
     {
         dto.roster.push_back(ProtocolDetail::pieceDto(content, observation, piece, full));
@@ -936,7 +968,8 @@ ObservationDto observationDto(
         {
             const auto* role = content.role(roleId);
             assert(role);
-            dto.bans->push_back({roleId, role->Name});
+            dto.bans->push_back({roleId, role->Name,
+                content.effectiveTier(roleId, observation.backboneConvertedRoleId), role->Cost});
         }
         dto.obtained_internal_skills.emplace();
         for (const int magicId : observation.obtainedNeigongIds)
@@ -988,6 +1021,8 @@ ObservationDto observationDto(
             optionAvailable));
         pending.additional_option_cost = observation.pendingReward->additionalOptionCost;
         pending.eligible_tiers = observation.pendingReward->eligibleTiers;
+        if (observation.pendingReward->kind == ChessRewardKind::BackboneConversion)
+            pending.decision_requirement = "開局確認一名棋子轉為三費，或選擇維持原棋池，然後開啟商店";
         if (observation.pendingReward->kind == ChessRewardKind::ForcedBan)
         {
             pending.option_count_description = "目前仍可選的禁棋候選角色數量，不是剩餘選擇次數";
@@ -1047,6 +1082,7 @@ ObservationDto observationDto(
                     content,
                     *observation.pendingReward,
                     option,
+                    observation.backboneConvertedRoleId,
                     starUpgradeRoleId,
                     full
                         ? EffectDescriptionStyle::Full
@@ -1062,7 +1098,7 @@ ObservationDto observationDto(
             : "complete";
         dto.equipment_metadata_scope = "complete";
         dto.relevant_roles.emplace();
-        for (const int roleId : relevantRoleIds)
+        for (const int roleId : observationRelevantRoleIds(observation))
         {
             dto.relevant_roles->push_back(roleDto(content, roleId));
         }
@@ -1347,12 +1383,12 @@ LegalActionDto legalActionDto(
             const auto& slot = state.shop.at(id);
             const auto* role = content.role(slot.roleId);
             assert(role);
-            const int cost = ChessManagementRules::pieceValue(content, slot.roleId, 1);
+            const int cost = ChessManagementRules::pieceValue(state, content, slot.roleId, 1);
             candidate.label = role->Name;
             candidate.description = std::format(
                 "商店欄位 {}；{}費角色；價格 {} 金幣",
                 id,
-                role->Cost,
+                slot.tier,
                 cost);
             candidate.gold_cost = cost;
             candidate.projected_gold_after = state.money - cost;
@@ -1365,10 +1401,12 @@ LegalActionDto legalActionDto(
             const auto* role = content.role(piece.roleId);
             assert(role);
             candidate.label = role->Name;
-            candidate.description = std::format("棋子實例 {}；{}★{}", id, piece.star, piece.deployed ? "；目前出戰" : "");
+            candidate.description = std::format("棋子實例 {}；{}費；{}★{}", id,
+                content.effectiveTier(piece.roleId, state.backboneConvertedRoleId), piece.star,
+                piece.deployed ? "；目前出戰" : "");
             if (descriptor.type == ChessActionType::SellChess)
             {
-                const int gain = ChessManagementRules::pieceValue(content, piece.roleId, piece.star);
+                const int gain = ChessManagementRules::pieceValue(state, content, piece.roleId, piece.star);
                 candidate.gold_gain = gain;
                 candidate.projected_gold_after = state.money + gain;
                 candidate.description += std::format("；出售獲得 {} 金幣", gain);
@@ -1379,7 +1417,7 @@ LegalActionDto legalActionDto(
             const auto* role = content.role(id);
             assert(role);
             candidate.label = role->Name;
-            candidate.description = std::format("{}費棋子", role->Cost);
+            candidate.description = std::format("{}費棋子", content.effectiveTier(id, state.backboneConvertedRoleId));
         }
         else if (descriptor.type == ChessActionType::Equip)
         {
@@ -1460,6 +1498,7 @@ LegalActionDto legalActionDto(
                 content,
                 state.pendingRewards.front(),
                 *option,
+                state.backboneConvertedRoleId,
                 starUpgradeRoleId);
             candidate.label = reward.label;
             candidate.description = reward.description;
@@ -1718,7 +1757,7 @@ PlanDto planDto(const ChessGameSession& session, std::span<const int> roleIds)
         RoleUpgradeDto progress{};
         progress.role_id = roleId;
         progress.name = role->Name;
-        progress.cost = role->Cost;
+        progress.cost = content.effectiveTier(roleId, state.backboneConvertedRoleId);
         progress.owned_copies = copies.ownedCopies;
         progress.highest_star = copies.highestStar;
         progress.copies_to_three_star = std::max(0, 9 - copies.ownedCopies);
@@ -1728,7 +1767,7 @@ PlanDto planDto(const ChessGameSession& session, std::span<const int> roleIds)
             progress.copies_to_next_star = std::max(0,
                 requiredCopies.at(copies.highestStar) - copies.ownedCopies);
         }
-        const auto& tier = odds.tiers.at(role->Cost - 1);
+        const auto& tier = odds.tiers.at(progress.cost - 1);
         progress.pool_role_count = static_cast<int>(tier.availableRoleIds.size());
         if (std::ranges::contains(tier.availableRoleIds, roleId))
         {
@@ -1794,6 +1833,7 @@ ChessInstanceInspectionDto chessInstanceInspectionDto(
     dto.chess.role_id = analysis.piece.roleId;
     dto.chess.name = role->Name;
     dto.chess.star = analysis.piece.star;
+    dto.chess.cost = analysis.tier;
     dto.chess.deployed = analysis.piece.deployed;
     dto.chess.fights_won = analysis.piece.fightsWon;
     dto.chess.luck_stacks = analysis.piece.luckStacks;
@@ -2122,6 +2162,8 @@ SummaryActionResultDto summaryActionResultDto(
         dto.changes.bans = std::vector<int>(after.bannedRoleIds.begin(), after.bannedRoleIds.end());
     }
     if (dto.changes.reward_changed) dto.changes.pending_reward = compact.pending_reward;
+    if (before.backboneConvertedRoleId != after.backboneConvertedRoleId)
+        dto.changes.backbone_conversion = compact.backbone_conversion;
     if (dto.changes.prepared_battle_changed) dto.changes.prepared_battle = compact.prepared_battle;
     if (dto.changes.roster_changed || dto.changes.equipment_changed || dto.changes.deployment_changed
         || before.selectedTalentComboId != after.selectedTalentComboId)
@@ -2469,6 +2511,7 @@ std::vector<PreparedUnitDto> previewRosterStatsDto(
         dto.name = unit.name;
         dto.team = chessBattleTeamName(unit.team);
         dto.star = unit.star;
+        dto.cost = unit.tier;
         dto.x = unit.x;
         dto.y = unit.y;
         if (unit.weaponItemId >= 0) dto.weapon = unit.weaponName;

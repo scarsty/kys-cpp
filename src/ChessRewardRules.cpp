@@ -217,7 +217,7 @@ bool challengeRewardAvailable(
         return std::ranges::any_of(content.poolRoleIds(), [&](int roleId) {
             const auto* role = content.role(roleId);
             return role
-                && role->Cost <= reward.value
+                && content.effectiveTier(roleId, state.backboneConvertedRoleId) <= reward.value
                 && ChessManagementRules::canGrantPiece(state, content, roleId);
         });
     case RT::GetNeigong:
@@ -230,9 +230,8 @@ bool challengeRewardAvailable(
     {
         const int fromStar = reward.type == RT::StarUp1to2 ? 1 : 2;
         return std::ranges::any_of(state.roster, [&](const auto& entry) {
-            const auto* role = content.role(entry.second.roleId);
-            assert(role);
-            return entry.second.star == fromStar && role->Cost <= reward.value;
+            return entry.second.star == fromStar
+                && content.effectiveTier(entry.second.roleId, state.backboneConvertedRoleId) <= reward.value;
         });
     }
     case RT::GetEquipment:
@@ -278,7 +277,7 @@ bool enqueueNestedChallengeChoice(
         {
             const auto* role = content.role(roleId);
             if (role
-                && role->Cost <= parameter
+                && content.effectiveTier(roleId, state.backboneConvertedRoleId) <= parameter
                 && ChessManagementRules::canGrantPiece(state, content, roleId))
             {
                 pending.options.push_back({std::format("piece:{}", roleId), ChessRewardKind::Piece, roleId});
@@ -306,8 +305,8 @@ bool enqueueNestedChallengeChoice(
         pending.kind = ChessRewardKind::StarUpgrade;
         for (const auto& [instanceId, piece] : state.roster)
         {
-            const auto* role = content.role(piece.roleId);
-            if (piece.star == fromStar && role->Cost <= parameter)
+            if (piece.star == fromStar
+                && content.effectiveTier(piece.roleId, state.backboneConvertedRoleId) <= parameter)
             {
                 pending.options.push_back({
                     std::format("star:{}", instanceId),
@@ -487,8 +486,8 @@ void ChessRewardRules::enqueueForcedBan(
     pending.eligibleTiers = {maximumTier};
     for (const int roleId : content.poolRoleIds())
     {
-        const auto* role = content.role(roleId);
-        if (role && role->Cost >= minimumTier && role->Cost <= maximumTier && !state.bannedRoleIds.contains(roleId))
+        const int tier = content.effectiveTier(roleId, state.backboneConvertedRoleId);
+        if (tier >= minimumTier && tier <= maximumTier && !state.bannedRoleIds.contains(roleId))
         {
             pending.options.push_back({std::format("ban:{}", roleId), ChessRewardKind::ForcedBan, roleId});
         }
@@ -506,6 +505,34 @@ void ChessRewardRules::completePendingReward(
 {
     assert(!state.pendingRewards.empty());
     popReward(state, events);
+}
+
+ChessPendingReward ChessRewardRules::backboneOpeningReward(const ChessGameContent& content)
+{
+    ChessPendingReward pending;
+    pending.id = "opening_backbone_conversion";
+    pending.kind = ChessRewardKind::BackboneConversion;
+    pending.options.push_back({"backbone:keep", pending.kind, -1});
+    const auto& talent = content.balance().talent(ChessTalentId::Backbone);
+    for (const int roleId : content.poolRoleIds())
+    {
+        const int printedTier = content.role(roleId)->Cost;
+        if (talent.canConvertTier(printedTier))
+            pending.options.push_back({std::format("backbone:{}", roleId), pending.kind, roleId, talent.targetTier});
+    }
+    std::ranges::sort(pending.options.begin() + 1, pending.options.end(), {}, [&](const ChessRewardOption& option) {
+        return std::pair{content.role(option.value)->Cost, option.value};
+    });
+    return pending;
+}
+
+void ChessRewardRules::enqueueBackboneOpeningChoice(
+    ChessSessionState& state,
+    const ChessGameContent& content,
+    std::vector<ChessSemanticEvent>& events)
+{
+    state.pendingRewards.push_back(backboneOpeningReward(content));
+    exposeRewardBoundary(state, events);
 }
 
 void ChessRewardRules::enqueueTalentComboChoice(
@@ -608,6 +635,12 @@ void ChessRewardRules::apply(
         state.selectedTalentComboId = selected.value;
         events.push_back({ChessSemanticEventType::TalentComboChosen, selected.value, {},
             content.balance().talent(state.talent).selectedComboBonus, selected.id});
+    }
+    else if (pendingKind == ChessRewardKind::BackboneConversion)
+    {
+        state.backboneConvertedRoleId = selected.value;
+        ChessManagementRules::initializeShop(state, content, random);
+        events.push_back({ChessSemanticEventType::ShopRefreshed});
     }
     else if (pendingKind == ChessRewardKind::ChallengeReward)
     {

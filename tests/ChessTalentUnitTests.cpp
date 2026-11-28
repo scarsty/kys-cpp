@@ -10,6 +10,7 @@
 #include "ChessStandaloneBattle.h"
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessJsonCodec.h"
+#include "ChessCharacterPresentation.h"
 #include "BattleSetupFactory.h"
 #include "BattleStarStats.h"
 #include "battle/BattleDamageSystem.h"
@@ -22,7 +23,7 @@ using namespace KysChess;
 
 namespace
 {
-std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1)
+std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bool conversionFixture = false)
 {
     ChessGameContentData data;
     data.difficulty = Difficulty::Hard;
@@ -62,6 +63,13 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1)
         ChessTalentDefinition{
             .description = "測試中堅",
             .targetTier = 3,
+            .backboneTierTuning = {{
+                {101, 20, 10, 25, 7, 18},
+                {150, 35, 20, 40, 3, 8},
+                {400, 100, 60, 80, 0, 0},
+                {250, 70, 45, 110, -4, -15},
+                {321.5, 80.5, 60.5, 120.5, -11, -70},
+            }},
             .mpPerExtraStar = 15,
             .strengtheningChargesPerExtraStar = 2,
             .strengtheningDamagePercent = 37,
@@ -129,7 +137,62 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1)
         map.enemyY.push_back(40);
     }
     data.battleMaps.emplace(map.id, std::move(map));
+    if (conversionFixture)
+    {
+        data.poolRoleIds = {100, 101, 300, 400, 500};
+        data.balance.minBattleSize = 3;
+        data.balance.enemyTable = {{{5, 1}}};
+        for (auto& weights : data.balance.shopWeights) weights = {1, 0, 40, 2, 40};
+        Test::addCampaignTestMaps(data);
+        data.battleMaps.emplace(ChessPvpMapLayout::BattleId, ChessBattleMapDefinition{
+            .id = ChessPvpMapLayout::BattleId, .battlefieldId = ChessPvpMapLayout::BattlefieldId});
+        ChessBattlefieldDefinition arena;
+        arena.id = ChessPvpMapLayout::BattlefieldId;
+        arena.layers.assign(2 * 64 * 64, 0);
+        data.battlefields.emplace(arena.id, std::move(arena));
+        auto secondMagic = data.magics.at(1);
+        secondMagic.ID = 2;
+        secondMagic.Name = "測試絕招";
+        data.magics.emplace(secondMagic.ID, std::move(secondMagic));
+        data.roles.at(500).Defence = 20;
+        for (int star = 1; star <= 3; ++star)
+        {
+            const int slot = RoleSave::getMagicSlotStart(star);
+            data.roles.at(500).MagicPower[slot] = 60;
+            data.roles.at(500).MagicID[slot + 1] = 0;
+            data.roles.at(100).MagicID[slot] = 2;
+            data.roles.at(100).MagicPower[slot] = 90;
+            data.roles.at(100).MagicPower[slot + 1] = 40;
+        }
+        EffectRule rule;
+        rule.event = EffectEvent::BattleInitialized;
+        ModifyAttributeAction effect;
+        effect.attribute = BattleAttribute::Attack;
+        effect.amount.flat = 17;
+        effect.operation = AttributeOperation::FlatAdd;
+        rule.actions.push_back({EffectActionValue{effect}});
+        data.combos.push_back({.id = 4, .name = "獨行", .memberRoleIds = {400, 500},
+            .thresholds = {{1, "獨行", {rule}, {BattleMapChoiceRule{}}}}, .isAntiCombo = true});
+        BalanceConfig::ChallengeDef challenge;
+        challenge.name = "測試中堅遠征";
+        challenge.enemies = {{500, 1}};
+        using RewardType = BalanceConfig::ChallengeRewardType;
+        challenge.rewards = {{RewardType::GetPiece, 2}, {RewardType::GetPiece, 3},
+            {RewardType::StarUp1to2, 2}, {RewardType::StarUp1to2, 3},
+            {RewardType::StarUp2to3, 2}, {RewardType::StarUp2to3, 3}};
+        data.balance.challenges.push_back(std::move(challenge));
+    }
     return std::make_shared<const ChessGameContent>(std::move(data));
+}
+
+std::shared_ptr<const ChessGameContent> backboneConversionContent()
+{
+    return talentContent(1, true);
+}
+
+ChessAction chooseReward(std::string id)
+{
+    return {.type = ChessActionType::ChooseReward, .rewardId = std::move(id)};
 }
 
 ChessAction action(ChessActionType type) { return {.type = type}; }
@@ -497,7 +560,6 @@ TEST_CASE("backbone grants follow star milestones and preserve six shop draws", 
     ChessManagementRules::upgradePiece(state, *content, id, 2, events);
     REQUIRE(state.shopGuarantees == std::vector<int>{300});
     CHECK(state.shop.empty());
-    state.bannedRoleIds.insert(300);
     for (int i = 1; i <= 7; ++i) ChessManagementRules::grantPiece(state, *content, 300 + i, events, 0, 2);
     CHECK(state.shopGuarantees.size() == 8);
     auto ordinary = state;
@@ -509,7 +571,7 @@ TEST_CASE("backbone grants follow star milestones and preserve six shop draws", 
     for (int i = 0; i < 6; ++i) CHECK(state.shop[i].roleId == 300 + i);
     CHECK(state.shopGuarantees == std::vector<int>{306, 307});
     CHECK(random.streamState(ChessRngStream::Shop) == baseline.streamState(ChessRngStream::Shop));
-    CHECK(ChessManagementRules::pieceValue(*content, state.shop[0].roleId, 1) == 3);
+    CHECK(ChessManagementRules::pieceValue(state, *content, state.shop[0].roleId, 1) == 3);
     ChessManagementRules::refreshShop(state, *content, random, &events);
     CHECK(state.shopGuarantees.empty());
     CHECK(state.shop[0].roleId == 306);
@@ -531,6 +593,453 @@ TEST_CASE("backbone suppresses guarantees after full chain reaches three stars",
     CHECK(state.shopGuarantees.empty());
     CHECK(eventCount(events, ChessSemanticEventType::ShopGuaranteeQueued) == 0);
     CHECK(eventCount(events, ChessSemanticEventType::ShopGuaranteeCancelled) == 2);
+}
+
+TEST_CASE("backbone opening and refresh are deterministic through saves and replay", "[chess][talent][backbone][replay]")
+{
+    const auto content = backboneConversionContent();
+    int convertedRoleId;
+    SECTION("one to three") { convertedRoleId = 100; }
+    SECTION("five to three") { convertedRoleId = 500; }
+    SECTION("keep printed tiers") { convertedRoleId = -1; }
+    CAPTURE(convertedRoleId);
+
+    constexpr std::uint64_t seed = 0x9385;
+    ChessGameSession session(content, seed, {.talent = ChessTalentId::Backbone});
+    const ChessRunRandom untouched(seed);
+    REQUIRE(session.state().phase == ChessSessionPhase::RewardChoice);
+    REQUIRE(session.state().pendingRewards.size() == 1);
+    CHECK(session.state().pendingRewards.front().kind == ChessRewardKind::BackboneConversion);
+    CHECK(session.state().shop.empty());
+    CHECK(session.random().streamState(ChessRngStream::Shop) == untouched.streamState(ChessRngStream::Shop));
+    CHECK_FALSE(session.submitAndDrain(chooseReward("backbone:300")).accepted);
+    CHECK_FALSE(session.submitAndDrain(chooseReward("backbone:501")).accepted);
+    const auto pendingDto = ProtocolDetail::observationDto(session.observe(), *content,
+        ProtocolDetail::ObservationDetail::Full);
+    REQUIRE(pendingDto.pending_reward->options);
+    const auto& options = *pendingDto.pending_reward->options;
+    CHECK(options.front().label == "維持原棋池");
+    const auto five = std::ranges::find(options, "backbone:500", &ProtocolDetail::RewardOptionDto::id);
+    REQUIRE(five != options.end());
+    CHECK(five->cost == 3);
+    CHECK(five->printed_cost == 5);
+    CHECK(pendingDto.role_metadata_scope == "complete");
+    REQUIRE(pendingDto.relevant_roles);
+    CHECK(std::ranges::equal(*pendingDto.relevant_roles, std::array{100, 101, 400, 500},
+        {}, &ProtocolDetail::RoleDto::role_id));
+    const auto fiveMetadata = std::ranges::find(*pendingDto.relevant_roles, 500, &ProtocolDetail::RoleDto::role_id);
+    REQUIRE(fiveMetadata != pendingDto.relevant_roles->end());
+    CHECK(fiveMetadata->cost == 5);
+    CHECK(fiveMetadata->abilities.size() == 2);
+
+    ChessGameSession restored(content, 1);
+    const auto reload = [&](const ChessGameSession& source, int revision) {
+        const auto checkpoint = ChessSessionCheckpoint::capture(source, revision);
+        ChessCheckpointError error;
+        const auto parsed = ChessSessionCheckpoint::parseJson(checkpoint.serializeJson(), error);
+        REQUIRE(parsed);
+        REQUIRE(parsed->restore(restored) == ChessCheckpointError::None);
+        CHECK(restored.state() == source.state());
+        CHECK(restored.random().state() == source.random().state());
+    };
+    reload(session, 1);
+    auto invalid = ChessSessionCheckpoint::capture(session, 1);
+    invalid.state.shop.push_back({100, 1});
+    CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+    invalid = ChessSessionCheckpoint::capture(session, 1);
+    auto altered = untouched;
+    altered.nextRaw(ChessRngStream::Shop);
+    invalid.random = altered.state();
+    CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+    invalid = ChessSessionCheckpoint::capture(session, 1);
+    invalid.state.pendingRewards.clear();
+    invalid.state.phase = ChessSessionPhase::Management;
+    CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+
+    const auto choose = chooseReward(convertedRoleId < 0 ? "backbone:keep" : std::format("backbone:{}", convertedRoleId));
+    REQUIRE(session.submitAndDrain(choose).accepted);
+    REQUIRE(restored.submitAndDrain(choose).accepted);
+    CHECK_FALSE(session.submitAndDrain(choose).accepted);
+    CHECK(session.state().phase == ChessSessionPhase::Management);
+    CHECK(session.state().pendingRewards.empty());
+    CHECK(session.state().roster.empty());
+    CHECK(session.state().backboneConvertedRoleId == convertedRoleId);
+    CHECK(session.state().shop == restored.state().shop);
+    CHECK(session.random().state() == restored.random().state());
+    const auto settledDto = ProtocolDetail::observationDto(session.observe(), *content,
+        ProtocolDetail::ObservationDetail::Compact);
+    if (convertedRoleId >= 0)
+    {
+        REQUIRE(settledDto.backbone_conversion);
+        CHECK(settledDto.backbone_conversion->id == convertedRoleId);
+        CHECK(settledDto.backbone_conversion->cost == 3);
+    }
+    else
+    {
+        CHECK_FALSE(settledDto.backbone_conversion);
+    }
+    const auto firstReplay = ChessReplayVerifier::audit(content, *session.exportReplay());
+    REQUIRE(firstReplay.verification.valid);
+    CHECK(firstReplay.reconstructedSession->state().shop == session.state().shop);
+    CHECK(firstReplay.reconstructedSession->random().state() == session.random().state());
+    reload(session, 2);
+
+    invalid = ChessSessionCheckpoint::capture(session, 2);
+    invalid.state.backboneConvertedRoleId = 300;
+    CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+    invalid = ChessSessionCheckpoint::capture(session, 2);
+    REQUIRE_FALSE(invalid.state.shop.empty());
+    invalid.state.shop.front().tier = 0;
+    CHECK(invalid.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+
+    REQUIRE(session.submitAndDrain(action(ChessActionType::RefreshShop)).accepted);
+    REQUIRE(restored.submitAndDrain(action(ChessActionType::RefreshShop)).accepted);
+    CHECK(restored.state().shop == session.state().shop);
+    CHECK(restored.random().state() == session.random().state());
+    const auto replay = ChessReplayVerifier::audit(content, *restored.exportReplay());
+    REQUIRE(replay.verification.valid);
+    CHECK(replay.reconstructedSession->state() == session.state());
+    CHECK(replay.reconstructedSession->random().state() == session.random().state());
+}
+
+TEST_CASE("backbone prepared saves validate each side against its own tier", "[chess][talent][backbone][save]")
+{
+    const auto content = backboneConversionContent();
+    ChessGameSession session(content, 121, {.talent = ChessTalentId::Backbone});
+    REQUIRE(session.submitAndDrain(chooseReward("backbone:500")).accepted);
+    auto setup = ChessSessionCheckpoint::capture(session, 1);
+    setup.state.roster.emplace(1, ChessSessionPiece{1, 500, 1, true});
+    setup.state.nextChessInstanceId = 2;
+    ChessManagementRules::maintainFormation(setup.state);
+    REQUIRE(setup.restore(session) == ChessCheckpointError::None);
+    SECTION("campaign")
+    {
+        REQUIRE(session.submitAndDrain(action(ChessActionType::PrepareBattle)).accepted);
+    }
+    SECTION("expedition")
+    {
+        REQUIRE(session.submitAndDrain({.type = ChessActionType::StartChallenge,
+            .challengeName = content->balance().challenges.front().name}).accepted);
+    }
+    auto prepared = ChessSessionCheckpoint::capture(session, 2);
+    REQUIRE(prepared.state.preparedBattle->units.size() == 2);
+    const auto& ally = prepared.state.preparedBattle->units.front();
+    auto& enemy = prepared.state.preparedBattle->units.back();
+    CHECK(ally.roleId == 500);
+    CHECK(ally.tier == 3);
+    CHECK(enemy.roleId == 500);
+    CHECK(enemy.tier == 5);
+    ChessGameSession restored(content, 1);
+    ChessCheckpointError error;
+    const auto decoded = ChessSessionCheckpoint::parseJson(prepared.serializeJson(), error);
+    REQUIRE(decoded);
+    REQUIRE(decoded->restore(restored) == ChessCheckpointError::None);
+    CHECK(restored.state() == session.state());
+    enemy.tier = 3;
+    CHECK(prepared.restore(restored) == ChessCheckpointError::UnrepresentableSnapshot);
+}
+
+TEST_CASE("backbone shop, bans and expedition tier limits agree", "[chess][talent][backbone][shop][reward]")
+{
+    int roleId;
+    SECTION("one to three") { roleId = 100; }
+    SECTION("five to three") { roleId = 500; }
+    const auto content = backboneConversionContent();
+    ChessGameSession session(content, 88, {.talent = ChessTalentId::Backbone});
+    REQUIRE(session.submitAndDrain(chooseReward(std::format("backbone:{}", roleId))).accepted);
+    const auto& state = session.state();
+    const auto shopOdds = queryChessShopOdds(state, *content, state.level);
+    for (const auto& tier : shopOdds.tiers)
+        CHECK(std::ranges::contains(tier.availableRoleIds, roleId) == (tier.tier == 3));
+    auto rejected = state;
+    rejected.rejectedRoleIds.insert(roleId);
+    CHECK_FALSE(std::ranges::contains(ChessManagementRules::shopCandidatesForTier(rejected, *content, 3), roleId));
+    CHECK(ChessManagementRules::pieceValue(state, *content, roleId, 1) == 3);
+    CHECK(ChessManagementRules::pieceValue(state, *content, roleId, 2) == 9);
+
+    auto scratch = state;
+    std::vector<ChessSemanticEvent> events;
+    ChessRewardRules::enqueueForcedBan(scratch, *content, 1, 2, events);
+    REQUIRE(scratch.pendingRewards.size() == 1);
+    CHECK_FALSE(std::ranges::contains(scratch.pendingRewards.front().options, roleId, &ChessRewardOption::value));
+    scratch = state;
+    ChessRewardRules::enqueueForcedBan(scratch, *content, 1, 3, events, 3);
+    REQUIRE(scratch.pendingRewards.size() == 1);
+    CHECK(std::ranges::contains(scratch.pendingRewards.front().options, roleId, &ChessRewardOption::value));
+
+    using RewardType = BalanceConfig::ChallengeRewardType;
+    const auto& challenge = content->balance().challenges.front();
+    const auto expectExpeditionChoice = [&](RewardType type, int maximumTier, int value, int star) {
+        auto rewardState = state;
+        if (star > 0)
+            rewardState.roster.emplace(1, ChessSessionPiece{1, roleId, star});
+        ChessRewardRules::enqueueChallengeReward(rewardState, *content, challenge, events);
+        REQUIRE(rewardState.pendingRewards.size() == 1);
+        const auto outer = std::ranges::find_if(rewardState.pendingRewards.front().options, [&](const auto& option) {
+            return option.value == static_cast<int>(type) && option.value2 == maximumTier;
+        });
+        if (star > 0 && maximumTier < 3)
+        {
+            CHECK(outer == rewardState.pendingRewards.front().options.end());
+            return;
+        }
+        REQUIRE(outer != rewardState.pendingRewards.front().options.end());
+        ChessRunRandom random(1);
+        const auto choose = chooseReward(outer->id);
+        ChessRewardRules::apply(rewardState, *content, random, choose, events);
+        REQUIRE(rewardState.pendingRewards.size() == 1);
+        CHECK(std::ranges::contains(rewardState.pendingRewards.front().options, value, &ChessRewardOption::value)
+            == (maximumTier == 3));
+    };
+    for (int maxTier : {2, 3})
+    {
+        expectExpeditionChoice(RewardType::GetPiece, maxTier, roleId, 0);
+        expectExpeditionChoice(RewardType::StarUp1to2, maxTier, 1, 1);
+        expectExpeditionChoice(RewardType::StarUp2to3, maxTier, 1, 2);
+    }
+}
+
+TEST_CASE("banning a converted role cancels guarantees and permits a visible merge", "[chess][talent][backbone][ban]")
+{
+    const auto content = backboneConversionContent();
+    ChessGameSession session(content, 17, {.talent = ChessTalentId::Backbone});
+    REQUIRE(session.submitAndDrain(chooseReward("backbone:500")).accepted);
+    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
+    auto& state = checkpoint.state;
+    state.shop = {{500, 3}};
+    state.seenRoleIds.insert(500);
+    state.roster.emplace(1, ChessSessionPiece{1, 500});
+    state.roster.emplace(2, ChessSessionPiece{2, 500});
+    state.nextChessInstanceId = 3;
+    SECTION("ban cancels a queued copy")
+    {
+        std::vector<ChessSemanticEvent> events;
+        const int upgraded = ChessManagementRules::grantPiece(state, *content, 500, events);
+        CHECK(state.roster.at(upgraded).star == 2);
+        REQUIRE(state.shopGuarantees == std::vector<int>{500});
+        auto invalid = checkpoint;
+        invalid.state.bannedRoleIds.insert(500);
+        CHECK(invalid.restore(session) == ChessCheckpointError::UnrepresentableSnapshot);
+        REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+        const auto result = session.submitAndDrain({.type = ChessActionType::AddBan, .roleId = 500});
+        REQUIRE(result.accepted);
+        CHECK(eventCount(result.events, ChessSemanticEventType::ShopGuaranteeCancelled) == 1);
+        CHECK(session.state().shopGuarantees.empty());
+    }
+    SECTION("visible copy completes a merge without queuing a guarantee")
+    {
+        REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+        REQUIRE(session.submitAndDrain({.type = ChessActionType::AddBan, .roleId = 500}).accepted);
+        REQUIRE(session.state().shopGuarantees.empty());
+        CHECK(session.state().shop.front().roleId == 500);
+        const int money = session.state().money;
+        const auto purchase = session.submitAndDrain(Test::buySlot(0));
+        REQUIRE(purchase.accepted);
+        CHECK(session.state().money == money - 3);
+        REQUIRE(session.state().roster.size() == 1);
+        CHECK(session.state().roster.begin()->second.star == 2);
+        CHECK(session.state().shopGuarantees.empty());
+        CHECK(eventCount(purchase.events, ChessSemanticEventType::ShopGuaranteeQueued) == 0);
+        const auto bans = queryChessBans(session.state(), *content, session.legalActions());
+        REQUIRE(bans.currentBansByCost.size() == 1);
+        CHECK(bans.currentBansByCost.front().cost == 3);
+        const int id = session.state().roster.begin()->first;
+        REQUIRE(session.submitAndDrain({.type = ChessActionType::SellChess, .chessInstanceId = id}).accepted);
+        CHECK(session.state().money == money - 3 + 9);
+    }
+    REQUIRE(session.submitAndDrain(action(ChessActionType::RefreshShop)).accepted);
+    CHECK_FALSE(std::ranges::contains(session.state().shop, 500, &ChessSessionShopSlot::roleId));
+}
+
+TEST_CASE("backbone previews and battle resolve the same stats and authored cast slots", "[chess][talent][backbone][battle]")
+{
+    const auto content = backboneConversionContent();
+    int roleId, expectedHp, expectedAttack, expectedDefence, expectedSpeed, ultimateId, normalPower, ultimatePower;
+    SECTION("one to three with distinct skills")
+    {
+        roleId = 100;
+        expectedHp = 450;
+        expectedAttack = 110;
+        expectedDefence = 55;
+        expectedSpeed = 118;
+        ultimateId = 2;
+        normalPower = 47;
+        ultimatePower = 108;
+    }
+    SECTION("five to three with a single skill and floored ultimate power")
+    {
+        roleId = 500;
+        expectedHp = 339;
+        expectedAttack = 80;
+        expectedDefence = 40;
+        expectedSpeed = 70;
+        ultimateId = 1;
+        normalPower = 49;
+        ultimatePower = 0;
+    }
+    ChessSessionState state;
+    state.talent = ChessTalentId::Backbone;
+    state.backboneConvertedRoleId = roleId;
+    const auto shop = buildChessCharacterPresentation(*content, state, roleId, 1, -1, ChessCharacterContext::Shop);
+    const auto opening = buildChessCharacterPresentation(*content, state, roleId, 1, -1, ChessCharacterContext::BackboneOpening);
+    const auto synergyMember = buildChessCharacterPresentation(*content, state, roleId, 1, -1, ChessCharacterContext::RunPool);
+    CHECK(shop.cost == 3);
+    CHECK(shop.stats == opening.stats);
+    CHECK(synergyMember.cost == shop.cost);
+    CHECK(synergyMember.stats == shop.stats);
+    REQUIRE(synergyMember.abilities.size() == 2);
+    CHECK(synergyMember.abilities.front().value == std::to_string(normalPower));
+    CHECK(synergyMember.abilities.back().value == std::to_string(ultimatePower));
+    CHECK(shop.stats.maxHp == expectedHp);
+    CHECK(shop.stats.attack == expectedAttack);
+    CHECK(shop.stats.defence == expectedDefence);
+    CHECK(shop.stats.speed == expectedSpeed);
+    const auto catalog = chessRoleMetadata(*content, roleId);
+    CHECK(catalog.cost == content->role(roleId)->Cost);
+    CHECK(catalog.baseStats.maxHp == 200);
+
+    for (int star : {1, 2, 3})
+    {
+        CAPTURE(star);
+        state.roster[1] = {.instanceId = 1, .roleId = roleId, .star = star, .deployed = true, .fightsWon = 3};
+        ChessManagementRules::maintainFormation(state);
+        const auto prepared = ChessBattlePlanner::prepareRosterPreview(state, *content);
+        const auto preview = analyzePreparedChessBattle(prepared, *content, 1);
+        const auto owned = buildChessCharacterPresentation(*content, state, roleId, star, 1, ChessCharacterContext::Owned);
+        const auto battle = BattleSetupFactory::build(prepared, *content, 1);
+        const auto& seed = battle.units.front();
+        CHECK(seed.cost == 3);
+        CHECK(seed.vitals.maxHp == expectedHp);
+        CHECK(seed.stats.attack == expectedAttack);
+        CHECK(seed.stats.defence == expectedDefence);
+        CHECK(seed.stats.speed == expectedSpeed);
+        CHECK(preview.units.front().baselineStats == owned.stats);
+        const auto& abilities = preview.units.front().abilities;
+        REQUIRE(abilities.size() == 2);
+        REQUIRE(seed.actionPlan);
+        CHECK(abilities.front().magicId == 1);
+        CHECK(abilities.back().magicId == ultimateId);
+        CHECK(abilities.front().powerByStar.front().power == normalPower);
+        CHECK(abilities.back().powerByStar.front().power == ultimatePower);
+        CHECK(seed.actionPlan->normalSkill.id == abilities.front().magicId);
+        CHECK(seed.actionPlan->ultimateSkill.id == abilities.back().magicId);
+        CHECK(seed.actionPlan->normalSkill.magicPower == normalPower);
+        CHECK(seed.actionPlan->ultimateSkill.magicPower == ultimatePower);
+        CHECK(owned.abilities.front().value == std::to_string(normalPower));
+        CHECK(owned.abilities.back().value == std::to_string(ultimatePower));
+    }
+}
+
+TEST_CASE("verified PvP compositions keep each side's tier under local backbone options", "[chess][talent][backbone][pvp]")
+{
+    const auto content = backboneConversionContent();
+    const auto import = [&](std::string rewardId, int cost) {
+        ChessGameSession session(content, 88, {.talent = ChessTalentId::Backbone});
+        REQUIRE(session.submitAndDrain(chooseReward(std::move(rewardId))).accepted);
+        const auto offer = std::ranges::find(session.state().shop, 500, &ChessSessionShopSlot::roleId);
+        REQUIRE(offer != session.state().shop.end());
+        const auto index = static_cast<int>(offer - session.state().shop.begin());
+        CHECK(offer->tier == cost);
+        REQUIRE(session.submitAndDrain(Test::buySlot(index)).accepted);
+        const auto verified = ChessPvpSaveVerifier::verify(content, ChessSessionCheckpoint::capture(session, 1).serializeJson());
+        INFO(verified.message);
+        REQUIRE(verified.valid);
+        REQUIRE(verified.composition.pieces.size() == 1);
+        CHECK(verified.composition.pieces.front().tier == cost);
+        return chessStandaloneBattleTeam(verified.composition);
+    };
+    ChessStandaloneBattleRequest request;
+    request.layout = PreparedChessBattleLayout::PvpArena;
+    request.options.talent = ChessTalentId::Backbone;
+    request.teams = {import("backbone:500", 3), import("backbone:keep", 5)};
+    std::string error;
+    auto built = ChessStandaloneBattle::prepare(content, request, error);
+    INFO(error);
+    REQUIRE(built);
+    const auto session = std::move(*built).createSession();
+    CHECK(session->state().phase == ChessSessionPhase::BattlePreparation);
+    CHECK(session->state().pendingRewards.empty());
+    CHECK(session->state().shop.empty());
+    const auto& prepared = *session->state().preparedBattle;
+    REQUIRE(prepared.units.size() == 2);
+    CHECK(prepared.units.front().roleId == 500);
+    CHECK(prepared.units.back().roleId == 500);
+    CHECK(prepared.units.front().tier == 3);
+    CHECK(prepared.units.back().tier == 5);
+    const auto preview = analyzePreparedChessBattle(prepared, *content, 1);
+    const auto battle = BattleSetupFactory::build(prepared, *content, 1);
+    CHECK(preview.units.front().tier == 3);
+    CHECK(preview.units.back().tier == 5);
+    CHECK(battle.units.front().cost == 3);
+    CHECK(battle.units.back().cost == 5);
+    CHECK(battle.units.front().actionPlan->ultimateSkill.magicPower == 0);
+    CHECK(battle.units.back().actionPlan->ultimateSkill.magicPower == 60);
+}
+
+TEST_CASE("converted backbone recipients never donate their extra stars", "[chess][talent][backbone][battle]")
+{
+    const auto content = backboneConversionContent();
+    ChessSessionState state;
+    state.talent = ChessTalentId::Backbone;
+    state.backboneConvertedRoleId = 500;
+    state.roster.emplace(1, ChessSessionPiece{1, 500, 2, true});
+    state.roster.emplace(2, ChessSessionPiece{2, 300, 1, true});
+    int donors{};
+    SECTION("only recipients") {}
+    SECTION("one extra star from a non-three-cost donor")
+    {
+        state.roster.emplace(3, ChessSessionPiece{3, 100, 2, true});
+        donors = 1;
+    }
+    ChessManagementRules::maintainFormation(state);
+    const auto battle = ChessBattlePlanner::prepareRosterPreview(state, *content);
+    const auto setup = BattleSetupFactory::build(battle, *content, 1);
+    for (const auto& unit : setup.setup.allyRoster)
+    {
+        if (unit.realRoleId == 100) continue;
+        CHECK(unit.cost == 3);
+        CHECK(unit.openingMp == 15 * donors);
+        CHECK(unit.openingStrengthening.attackCharges == 2 * donors);
+        CHECK(unit.openingStrengthening.defenseCharges == 2 * donors);
+    }
+}
+
+TEST_CASE("effective tiers select the same 獨行 recipient through battle initialization", "[chess][talent][backbone][combo]")
+{
+    const auto content = backboneConversionContent();
+    ChessGameSession session(content, 88, {.talent = ChessTalentId::Backbone});
+    REQUIRE(session.submitAndDrain(chooseReward("backbone:500")).accepted);
+    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
+    checkpoint.state.roster.emplace(1, ChessSessionPiece{1, 500, 1, true});
+    checkpoint.state.roster.emplace(2, ChessSessionPiece{2, 400, 1, true});
+    checkpoint.state.nextChessInstanceId = 3;
+    ChessManagementRules::maintainFormation(checkpoint.state);
+    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+    const auto& loner = content->combos().back();
+    const auto management = evaluateChessComboProgress(session.state(), *content, loner);
+    REQUIRE(management.contributions.size() == 1);
+    CHECK(management.contributions.front().roleId == 400);
+
+    REQUIRE(session.submitAndDrain(action(ChessActionType::PrepareBattle)).accepted);
+    const auto& prepared = *session.state().preparedBattle;
+    REQUIRE(prepared.chosenMapId < 0);
+    const auto beforeMap = analyzePreparedChessBattle(prepared, *content, 1);
+    const auto combo = std::ranges::find(beforeMap.allySynergies, loner.id, &ChessComboMetadata::comboId);
+    REQUIRE(combo != beforeMap.allySynergies.end());
+    REQUIRE(combo->contributions.size() == 1);
+    CHECK(combo->contributions.front().roleId == 400);
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseMap, .mapId = prepared.mapCandidates.front()}).accepted);
+    const auto initialized = analyzePreparedChessBattle(*session.state().preparedBattle, *content, 1);
+    const auto battle = std::ranges::find(initialized.allySynergies, loner.id, &ChessComboMetadata::comboId);
+    REQUIRE(battle != initialized.allySynergies.end());
+    REQUIRE(battle->contributions.size() == 1);
+    CHECK(battle->contributions.front().roleId == 400);
+    for (const auto& unit : initialized.units)
+    {
+        if (unit.team != 0) continue;
+        REQUIRE(unit.initializedStatDelta);
+        CHECK(unit.initializedStatDelta->attack == (unit.roleId == 400 ? 17 : 0));
+    }
 }
 
 TEST_CASE("growth amplification uses integer G S U for every stat", "[chess][talent][growth]")
@@ -720,6 +1229,7 @@ TEST_CASE("PvP extraction preserves backbone opening strengthening", "[chess][ta
 {
     const auto content = talentContent();
     ChessGameSession session(content, 88, {.talent = ChessTalentId::Backbone});
+    REQUIRE(session.submitAndDrain({.type = ChessActionType::ChooseReward, .rewardId = "backbone:keep"}).accepted);
     auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
     checkpoint.state.roster.emplace(1, ChessSessionPiece{1, 300, 2, true});
     checkpoint.state.roster.emplace(2, ChessSessionPiece{2, 100, 3, true});
@@ -832,7 +1342,7 @@ TEST_CASE("late bloomer follows recursive merges and reward upgrades without spr
     const auto copies = queryChessRoleCopies(state, 100);
     CHECK(copies.copiesByStar == std::array{0, 0, 1, 1});
     CHECK(copies.ownedCopies == 18);
-    CHECK(ChessManagementRules::pieceValue(*content, 100, 4) == ChessManagementRules::pieceValue(*content, 100, 3));
+    CHECK(ChessManagementRules::pieceValue(state, *content, 100, 4) == ChessManagementRules::pieceValue(state, *content, 100, 3));
 
     auto& piece = state.roster.at(chosen->first);
     piece.star = 2;

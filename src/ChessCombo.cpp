@@ -44,7 +44,7 @@ std::vector<ChessComboResolverUnit> resolverUnits(
         result.push_back({
             piece.roleId,
             piece.star,
-            role ? std::optional<int>{role->Cost} : std::nullopt,
+            role ? std::optional<int>{content.effectiveTier(piece.roleId, state.backboneConvertedRoleId)} : std::nullopt,
             equipmentItemId(state, piece.weaponInstanceId),
             equipmentItemId(state, piece.armorInstanceId),
             piece.instanceId,

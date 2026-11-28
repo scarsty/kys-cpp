@@ -325,6 +325,7 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
     {
         const auto* role = content.role(preparedUnit.roleId);
         assert(role);
+        const auto base = chessRoleCombatBase(*role, balance, preparedUnit.tier);
         Battle::BattleSetupUnitInput unit;
         unit.unitId = preparedUnit.unitId;
         unit.realRoleId = preparedUnit.roleId;
@@ -338,10 +339,10 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
         unit.motion.acceleration = {0, 0, -4};
         unit.faceTowards = faceTowardsNearestOpponent(preparedUnit, formation);
         unit.motion.facing = Battle::realTowardsFromFaceTowards(unit.faceTowards);
-        unit.vitals = {role->MaxHP, role->MaxHP, 0, role->MaxMP};
-        unit.stats = {role->Attack, role->Defence, role->Speed};
+        unit.vitals = {base.hp, base.hp, 0, role->MaxMP};
+        unit.stats = {base.attack, base.defence, base.speed};
         unit.star = preparedUnit.star;
-        unit.cost = role->Cost;
+        unit.cost = preparedUnit.tier;
         unit.weaponId = preparedUnit.weaponItemId;
         unit.armorId = preparedUnit.armorItemId;
         unit.chessInstanceId = preparedUnit.chessInstanceId;
@@ -359,27 +360,15 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
             role->Knife,
             role->Unusual,
         };
-        const auto magics = chessRoleMagicsForStar(content, *role, preparedUnit.star);
         unit.actionPlan.emplace();
-        for (const auto& magic : magics)
+        if (const auto slots = chessRoleCastSlots(content, *role, preparedUnit.star, preparedUnit.tier))
         {
-            if (!unit.skillNames.empty())
-            {
-                unit.skillNames += " ";
-            }
-            unit.skillNames += magic.first->Name;
-        }
-        if (!magics.empty())
-        {
+            const auto& [normal, ultimate, hasTwoAuthoredSkills] = *slots;
+            unit.skillNames = normal.first->Name;
+            if (hasTwoAuthoredSkills) unit.skillNames += " " + ultimate.first->Name;
             unit.actionPlan->hasEquippedSkill = true;
-            unit.actionPlan->normalSkill = skillSeed(
-                *role,
-                magics.front().first,
-                magics.front().second);
-            unit.actionPlan->ultimateSkill = skillSeed(
-                *role,
-                magics.back().first,
-                magics.back().second);
+            unit.actionPlan->normalSkill = skillSeed(*role, normal.first, normal.second);
+            unit.actionPlan->ultimateSkill = skillSeed(*role, ultimate.first, ultimate.second);
         }
         input.units.push_back(std::move(unit));
     }

@@ -1,4 +1,4 @@
-{"record":"header","magic":"KYS_CHESS_REPLAY","game_version":"dev","content_fingerprint":"695dc760b603530f49f5db8688d27e84b448e39261b1e6e6989bb2c4c76a8113","difficulty":"normal","root_seed":"0x0000000000001234","options":{"position_swap_enabled":true,"battle_frame_limit":99999},"talent":"divine_arms"}
-{"record":"decision","action":{"type":"set_shop_locked","locked":true},"evidence_hash":"5f6975d364122053d4cae2a5a48fb7b2"}
-{"record":"decision","action":{"type":"buy_shop_slot","slot":0},"evidence_hash":"5cbf0639baa2d013d04985d168133a6b"}
-{"record":"footer","status":"in_progress","terminal_evidence_hash":"5cbf0639baa2d013d04985d168133a6b","final_state_hash":"6079a3177dcd0f9435c578435afffda7bc59876fe00830950000738094245520","result":"in_progress","fight_reached":0}
+{"record":"header","magic":"KYS_CHESS_REPLAY","game_version":"dev","content_fingerprint":"dd00f964b71db9051dfbc6dcab6f4cc8b9de7f8e5a8f865602f8d94bae0bdc84","difficulty":"normal","root_seed":"0x0000000000001234","options":{"position_swap_enabled":true,"battle_frame_limit":99999},"talent":"divine_arms"}
+{"record":"decision","action":{"type":"set_shop_locked","locked":true},"evidence_hash":"cdbb221588d44cac9c4e805cccc3beba"}
+{"record":"decision","action":{"type":"buy_shop_slot","slot":0},"evidence_hash":"d3f67c31dc541e89e58a524e8a975d7d"}
+{"record":"footer","status":"in_progress","terminal_evidence_hash":"d3f67c31dc541e89e58a524e8a975d7d","final_state_hash":"c699837e51cd046432be75ac39fa40acc51b242799aff21b702f36b8bf06fb51","result":"in_progress","fight_reached":0}

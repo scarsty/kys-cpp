@@ -50,44 +50,24 @@ ChessPvpComposition extractChessPvpComposition(const ChessGameSession& session)
     result.talent = state.talent;
     result.formationSlots = state.formationSlots;
     result.obtainedNeigongIds = state.obtainedNeigongIds;
-    const auto itemId = [&](int equipmentInstanceId) {
-        if (equipmentInstanceId < 0)
-        {
-            return -1;
-        }
-        const auto found = state.equipmentInventory.find(equipmentInstanceId);
-        assert(found != state.equipmentInventory.end());
-        return found->second.itemId;
-    };
-    for (const int instanceId : state.formationSlots)
-    {
-        if (instanceId < 0)
-        {
-            continue;
-        }
-        const auto& piece = state.roster.at(instanceId);
-        result.pieces.push_back({
-            piece.instanceId,
-            piece.roleId,
-            piece.star,
-            itemId(piece.weaponInstanceId),
-            itemId(piece.armorInstanceId),
-            piece.fightsWon,
-        });
-    }
-    PreparedChessBattle battle;
-    for (const auto& piece : result.pieces)
-        battle.units.push_back({.chessInstanceId = piece.chessInstanceId, .roleId = piece.roleId,
-            .team = 0, .star = piece.star});
-    ChessBattlePlanner::applyPlayerTalents(battle, state, session.content());
+    const auto battle = ChessBattlePlanner::prepareRosterPreview(state, session.content());
     result.comboModifiers = battle.comboModifiersByTeam[0];
-    for (std::size_t i = 0; i < result.pieces.size(); ++i)
+    for (const auto& unit : battle.units)
     {
-        result.pieces[i].amplifiedGrowthPercent = battle.units[i].amplifiedGrowthPercent;
-        result.pieces[i].openingStatusShield = battle.units[i].openingStatusShield;
-        result.pieces[i].openingMp = battle.units[i].openingMp;
-        result.pieces[i].openingStrengthening = battle.units[i].openingStrengthening;
-        result.pieces[i].lethalRecovery = battle.units[i].lethalRecovery;
+        result.pieces.push_back({
+            .chessInstanceId = unit.chessInstanceId,
+            .roleId = unit.roleId,
+            .star = unit.star,
+            .weaponItemId = unit.weaponItemId,
+            .armorItemId = unit.armorItemId,
+            .fightsWon = unit.fightsWon,
+            .amplifiedGrowthPercent = unit.amplifiedGrowthPercent,
+            .openingMp = unit.openingMp,
+            .openingStrengthening = unit.openingStrengthening,
+            .lethalRecovery = unit.lethalRecovery,
+            .openingStatusShield = unit.openingStatusShield,
+            .tier = unit.tier,
+        });
     }
     return result;
 }

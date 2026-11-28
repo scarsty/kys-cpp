@@ -346,10 +346,9 @@ private:
             }
             else if (i % 2 == 0) panel(row.x, row.y, row.w, row.h, quietFill);
             loadedAsset("head", unit.headId, {x, row.y + 1, 24, 24});
-            const auto* role = session_.content().role(unit.roleId);
             const auto name = Layout::columns.cell(row, 1);
             const auto star = Layout::columns.cell(row, 2);
-            label(unit.name, 18, name.x, name.y + 3, chessPieceTierColor(role->Cost), name.w - 6);
+            label(unit.name, 18, name.x, name.y + 3, chessPieceTierColor(unit.tier), name.w - 6);
             label(std::format("★{}", unit.star), 17, star.x, star.y + 4, gold, star.w - 4);
             const std::array values{ stats.maxHp, stats.attack, stats.defence, stats.speed };
             const std::array colors{ positive, ink, ink, context };

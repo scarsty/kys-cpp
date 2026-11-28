@@ -3,6 +3,7 @@
 #include "ChessGameSession.h"
 #include "ChessManagementRules.h"
 #include "ChessBattlePlanner.h"
+#include "ChessRewardRules.h"
 #include <glaze/json.hpp>
 
 #include <cassert>
@@ -70,12 +71,10 @@ ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) 
         return ChessCheckpointError::UnrepresentableSnapshot;
     }
     int chosenCount{};
-    if (state.phase == ChessSessionPhase::BattlePreparation
-        && !ChessBattlePlanner::preparedRosterIsReady(state, *session.content_))
-        return ChessCheckpointError::UnrepresentableSnapshot;
+    const auto& content = *session.content_;
     for (const auto& [id, piece] : state.roster)
     {
-        if (piece.luckStacks < 0
+        if (!content.role(piece.roleId) || piece.luckStacks < 0
             || piece.luckStacks > session.content_->balance().talent(state.talent).luckStackCap
             || (state.talent != ChessTalentId::Gambler && piece.luckStacks != 0))
             return ChessCheckpointError::UnrepresentableSnapshot;
@@ -95,15 +94,60 @@ ChessCheckpointError ChessSessionCheckpoint::restore(ChessGameSession& session) 
             || combo->isAntiCombo || combo->thresholds.empty())
             return ChessCheckpointError::UnrepresentableSnapshot;
     }
+    const bool backbone = state.talent == ChessTalentId::Backbone;
+    const auto& talent = content.balance().talent(state.talent);
+    if (state.backboneConvertedRoleId != -1)
+    {
+        const auto* role = content.role(state.backboneConvertedRoleId);
+        if (!backbone || !role || !talent.canConvertTier(role->Cost)
+            || !std::ranges::contains(content.poolRoleIds(), state.backboneConvertedRoleId))
+            return ChessCheckpointError::UnrepresentableSnapshot;
+    }
+    const bool pendingBackbone = std::ranges::contains(
+        state.pendingRewards, ChessRewardKind::BackboneConversion, &ChessPendingReward::kind);
+    if (pendingBackbone)
+    {
+        constexpr auto shopIndex = static_cast<std::size_t>(ChessRngStream::Shop) - 1;
+        const ChessRunRandom initialRandom(replay.header.rootSeed);
+        if (!backbone || state.phase != ChessSessionPhase::RewardChoice
+            || state.pendingRewards.size() != 1
+            || state.pendingRewards.front() != ChessRewardRules::backboneOpeningReward(content)
+            || state.backboneConvertedRoleId != -1 || !state.shop.empty() || !state.roster.empty()
+            || !state.shopGuarantees.empty() || !state.seenRoleIds.empty()
+            || !state.rejectedRoleIds.empty() || !state.bannedRoleIds.empty() || state.fight != 0
+            || !replay.decisions.empty() || random.rootSeed != replay.header.rootSeed
+            || random.streams[shopIndex] != initialRandom.streamState(ChessRngStream::Shop))
+            return ChessCheckpointError::UnrepresentableSnapshot;
+    }
+    else if (backbone)
+    {
+        const auto opening = ChessRewardRules::backboneOpeningReward(content);
+        const auto choice = std::ranges::find(opening.options, state.backboneConvertedRoleId, &ChessRewardOption::value);
+        if (replay.decisions.empty() || choice == opening.options.end()
+            || replay.decisions.front().action.type != ChessActionType::ChooseReward
+            || replay.decisions.front().action.rewardId != choice->id)
+            return ChessCheckpointError::UnrepresentableSnapshot;
+    }
+    for (const auto& slot : state.shop)
+    {
+        if (slot.roleId >= 0 && (!std::ranges::contains(content.poolRoleIds(), slot.roleId)
+            || !content.role(slot.roleId)
+            || slot.tier != content.effectiveTier(slot.roleId, state.backboneConvertedRoleId)))
+            return ChessCheckpointError::UnrepresentableSnapshot;
+    }
     for (int roleId : state.shopGuarantees)
     {
-        const auto* role = session.content_->role(roleId);
-        if (state.talent != ChessTalentId::Backbone || !role
-            || role->Cost != session.content_->balance().talent(state.talent).targetTier
+        if (!backbone || !content.role(roleId) || state.bannedRoleIds.contains(roleId)
+            || !std::ranges::contains(content.poolRoleIds(), roleId)
+            || content.effectiveTier(roleId, state.backboneConvertedRoleId) != talent.targetTier
             || std::ranges::any_of(state.roster, [&](const auto& entry) {
                 return entry.second.roleId == roleId && entry.second.star == 3;
             })) return ChessCheckpointError::UnrepresentableSnapshot;
     }
+    if (state.phase == ChessSessionPhase::BattlePreparation
+        && (!state.preparedBattle || state.preparedBattle->kind == PreparedChessBattleKind::Standalone
+            || !ChessBattlePlanner::preparedRosterIsReady(state, content)))
+        return ChessCheckpointError::UnrepresentableSnapshot;
     session.state_ = state;
     session.random_.restore(random);
     session.journal_ = ChessReplayJournal(replay);

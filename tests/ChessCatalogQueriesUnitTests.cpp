@@ -199,6 +199,7 @@ TEST_CASE("catalog queries keep map identity and stat scopes authoritative", "[c
 
     PreparedChessBattleUnit unit;
     unit.roleId = 10;
+    unit.tier = 2;
     unit.star = 2;
     unit.fightsWon = 3;
     unit.weaponItemId = 500;
@@ -643,7 +644,7 @@ TEST_CASE("attack form previews honor equipment and active combo casting priorit
 
     PreparedChessBattle prepared;
     prepared.kind = PreparedChessBattleKind::Standalone;
-    prepared.units.push_back({.unitId = 1, .roleId = 10, .team = 0, .weaponItemId = 500});
+    prepared.units.push_back({.unitId = 1, .roleId = 10, .team = 0, .weaponItemId = 500, .tier = 2});
     const auto analysis = analyzePreparedChessBattle(prepared, content, kChessBattleFrameLimit);
     REQUIRE(analysis.units.size() == 1);
     REQUIRE(analysis.units.front().abilities.size() == 2);

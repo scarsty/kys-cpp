@@ -16,6 +16,7 @@ namespace
 {
 
 ChessTournamentSubmission submission(
+    const ChessGameContent& content,
     std::string name,
     int roleId,
     int chessInstanceId)
@@ -25,12 +26,9 @@ ChessTournamentSubmission submission(
     result.source = result.name + ".json";
     result.payloadHash = chessSha256(result.source);
     result.composition.pieces.push_back({
-        chessInstanceId,
-        roleId,
-        1,
-        -1,
-        -1,
-        0,
+        .chessInstanceId = chessInstanceId,
+        .roleId = roleId,
+        .tier = content.role(roleId)->Cost,
     });
     result.composition.formationSlots.assign(kChessFormationSlotCount, -1);
     result.composition.formationSlots.front() = chessInstanceId;
@@ -84,9 +82,9 @@ TEST_CASE("round robin shares every seed and mirrors both sides for every pair",
     const int thirdRoleId = role->first;
 
     std::vector submissions{
-        submission("甲", firstRoleId, 1001),
-        submission("乙", secondRoleId, 2001),
-        submission("丙", thirdRoleId, 3001),
+        submission(*content, "甲", firstRoleId, 1001),
+        submission(*content, "乙", secondRoleId, 2001),
+        submission(*content, "丙", thirdRoleId, 3001),
     };
     ChessTournamentOptions options;
     options.seed = 987654321;
@@ -152,8 +150,8 @@ TEST_CASE("tied leaders are co-champions without additional battles",
     const int roleId = content->roles().begin()->first;
 
     std::vector submissions{
-        submission("甲", roleId, 1001),
-        submission("乙", roleId, 1001),
+        submission(*content, "甲", roleId, 1001),
+        submission(*content, "乙", roleId, 1001),
     };
     ChessTournamentOptions options;
     options.seed = 246813579;
@@ -182,7 +180,7 @@ TEST_CASE("parallel tournament preserves every battle and serializes completed p
     std::vector<ChessTournamentSubmission> submissions;
     for (const auto& [roleId, role] : content->roles())
     {
-        submissions.push_back(submission(role.Name, roleId, 1000 + roleId));
+        submissions.push_back(submission(*content, role.Name, roleId, 1000 + roleId));
         if (submissions.size() == 4) break;
     }
     REQUIRE(submissions.size() >= 3);
@@ -226,9 +224,9 @@ TEST_CASE("parallel tournament propagates preparation failures and callback exce
     const auto content = Test::syntheticContent(Difficulty::Hard);
     const int roleId = content->roles().begin()->first;
     std::vector submissions{
-        submission("甲", roleId, 1001),
-        submission("乙", roleId, 2001),
-        submission("丙", roleId, 3001),
+        submission(*content, "甲", roleId, 1001),
+        submission(*content, "乙", roleId, 2001),
+        submission(*content, "丙", roleId, 3001),
     };
     ChessTournamentOptions options;
     options.workerCount = 4;

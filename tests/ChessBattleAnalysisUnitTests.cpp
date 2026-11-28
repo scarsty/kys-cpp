@@ -76,7 +76,7 @@ TEST_CASE("battle report keeps poison payloads applications and MP drains indepe
     battle.summary.outcome = BattleOutcome::PlayerVictory;
     for (int id : {1, 2, 3})
     {
-        prepared.units.push_back({.unitId = id, .roleId = 10, .team = id == 3 ? 1 : 0});
+        prepared.units.push_back({.unitId = id, .roleId = 10, .team = id == 3 ? 1 : 0, .tier = 1});
         battle.initialization.roleDeltas.push_back({
             .unitId = id, .star = 1, .vitals = {100, 100, 50, 100},
             .stats = {40, 30, 20},

@@ -204,11 +204,12 @@ ChessCalculatedStats chessRoleStats(
     int star,
     int fightsWon,
     int amplifiedGrowthPercent = 0,
-    const FightWinGrowthRule& extraGrowth = {});
+    const FightWinGrowthRule& extraGrowth = {},
+    std::optional<int> tier = std::nullopt);
 ChessCalculatedStats chessPieceStats(
     const ChessGameContent& content,
     const ChessSessionPiece& piece,
-    int amplifiedGrowthPercent = 0);
+    std::optional<int> tier = std::nullopt);
 ChessPieceStatBreakdown chessPieceStatBreakdown(
     const ChessGameContent& content,
     const ChessSessionState& state,
@@ -235,7 +236,8 @@ std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
     const ChessRoleDefinition& role,
     int star,
     EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full,
-    const ChessAbilityLoadout& loadout = {});
+    const ChessAbilityLoadout& loadout = {},
+    std::optional<int> tier = std::nullopt);
 ChessRoleMetadata chessRoleMetadata(
     const ChessGameContent& content,
     int roleId,

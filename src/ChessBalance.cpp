@@ -136,7 +136,7 @@ bool loadBalanceConfig(
             keys(n["賭運"], {"累積截止關卡", "目標最低費用", "目標最高費用", "每次增加層數", "每層觸發機率百分點", "層數上限", "觸發後生命", "無敵幀數"});
             break;
         case ChessTalentId::Backbone:
-            keys(n, {"說明", "目標費用", "額外星級加成", "刷新保證"});
+            keys(n, {"說明", "目標費用", "各費轉換數值", "額外星級加成", "刷新保證"});
             keys(n["額外星級加成"], {"每顆開場內力", "每顆強化次數", "強化傷害百分比", "計算上限"});
             keys(n["刷新保證"], {"觸發星級", "每次數量"});
             break;
@@ -189,7 +189,28 @@ bool loadBalanceConfig(
             break;
         }
         case ChessTalentId::Backbone:
-            def.targetTier = number(n, "目標費用", 1, 5);
+        {
+            def.targetTier = number(n, "目標費用", kChessBackboneTargetTier, kChessBackboneTargetTier);
+            const auto tuning = n["各費轉換數值"];
+            if (!tuning.IsSequence() || tuning.size() != def.backboneTierTuning.size())
+                throw std::runtime_error("各費轉換數值必須包含一至五費的五組數值");
+            const auto median = [](const YAML::Node& row, const char* key) {
+                const double value = row[key].as<double>();
+                if (!(value >= 0 && value <= 100000))
+                    throw std::runtime_error(std::format("天賦欄位「{}」必須介於 0 至 100000", key));
+                return value;
+            };
+            for (std::size_t i = 0; i < tuning.size(); ++i)
+            {
+                const auto row = tuning[i];
+                keys(row, {"生命中位數", "攻擊中位數", "防禦中位數", "輕功中位數", "普攻威力偏移", "絕招威力偏移"});
+                def.backboneTierTuning[i] = {
+                    median(row, "生命中位數"), median(row, "攻擊中位數"),
+                    median(row, "防禦中位數"), median(row, "輕功中位數"),
+                    number(row, "普攻威力偏移", -100000, 100000),
+                    number(row, "絕招威力偏移", -100000, 100000),
+                };
+            }
             def.mpPerExtraStar = number(n["額外星級加成"], "每顆開場內力", 0, 10000);
             def.strengtheningChargesPerExtraStar = number(n["額外星級加成"], "每顆強化次數", 0, 100);
             def.strengtheningDamagePercent = number(n["額外星級加成"], "強化傷害百分比", 1, 100);
@@ -197,6 +218,7 @@ bool loadBalanceConfig(
             def.guaranteeStar = number(n["刷新保證"], "觸發星級", 2, 2);
             def.guaranteeCount = number(n["刷新保證"], "每次數量", 1, 100);
             break;
+        }
         case ChessTalentId::Alliance:
             def.selectedComboBonus = number(n, "開局羈絆加點", 0, 1);
             def.reducedThresholdMinimum = number(n["高階門檻"], "最低門檻", 2, 100);

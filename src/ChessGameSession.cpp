@@ -97,6 +97,16 @@ ChessGameSession::ChessGameSession(
     std::uint64_t rootSeed,
     ChessSessionOptions options,
     ChessSessionExecutionMode executionMode)
+    : ChessGameSession(std::move(content), rootSeed, options, executionMode, PreparedChessBattleKind::Campaign)
+{
+}
+
+ChessGameSession::ChessGameSession(
+    std::shared_ptr<const ChessGameContent> content,
+    std::uint64_t rootSeed,
+    ChessSessionOptions options,
+    ChessSessionExecutionMode executionMode,
+    PreparedChessBattleKind kind)
     : content_(std::move(content)),
       random_(rootSeed),
       journal_(makeReplayHeader(*content_, rootSeed, options)),
@@ -107,17 +117,23 @@ ChessGameSession::ChessGameSession(
     state_.money = content_->balance().initialMoney;
     state_.options = journal_.header().options;
     state_.campaignComplete = content_->balance().totalFights <= 0;
+    if (kind == PreparedChessBattleKind::Standalone) return;
+
+    std::vector<ChessSemanticEvent> initialEvents;
+    if (state_.talent == ChessTalentId::Backbone)
+    {
+        ChessRewardRules::enqueueBackboneOpeningChoice(state_, *content_, initialEvents);
+        return;
+    }
     ChessManagementRules::initializeShop(state_, *content_, random_);
     if (state_.talent == ChessTalentId::Gambler)
     {
         const auto& talent = content_->balance().talent(state_.talent);
-        std::vector<ChessSemanticEvent> initialEvents;
         ChessRewardRules::enqueueForcedBan(state_, *content_, talent.openingBans,
             talent.banMaxTier, initialEvents, talent.banMinTier);
     }
     if (state_.talent == ChessTalentId::Alliance)
     {
-        std::vector<ChessSemanticEvent> initialEvents;
         ChessRewardRules::enqueueTalentComboChoice(state_, *content_, initialEvents);
     }
 }
@@ -130,10 +146,12 @@ std::unique_ptr<ChessGameSession> ChessGameSession::createStandaloneBattle(
 {
     assert(preparedBattle.kind == PreparedChessBattleKind::Standalone);
     assert(preparedBattle.chosenMapId >= 0);
-    auto session = std::make_unique<ChessGameSession>(
+    auto session = std::unique_ptr<ChessGameSession>(new ChessGameSession(
         std::move(content),
         rootSeed,
-        options);
+        options,
+        ChessSessionExecutionMode::Full,
+        PreparedChessBattleKind::Standalone));
     session->state_.phase = ChessSessionPhase::BattlePreparation;
     session->state_.preparedBattle = std::move(preparedBattle);
     session->state_.obtainedNeigongIds = session->state_.preparedBattle->obtainedNeigongIdsByTeam[0];
@@ -205,6 +223,7 @@ ChessGameplayObservation ChessGameSession::observe() const
     observation.options = state_.options;
     observation.talent = state_.talent;
     observation.selectedTalentComboId = state_.selectedTalentComboId;
+    observation.backboneConvertedRoleId = state_.backboneConvertedRoleId;
     observation.shopGuarantees = state_.shopGuarantees;
     observation.lateBloomerSelectionUsed = state_.lateBloomerSelectionUsed;
     observation.evolutionWins = content_->balance().talent(state_.talent).evolutionWins;

@@ -171,16 +171,21 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
     ChessOverviewColumn members{.width = 256};
     members.rows.push_back({"成員 · 出戰標記 ✓", gold, true});
     auto memberRoleIds = combo.memberRoleIds;
-    std::ranges::stable_sort(memberRoleIds, {}, [&](int id) { return content.role(id)->Cost; });
+    const int convertedRoleId = state ? state->backboneConvertedRoleId : -1;
+    const auto tierFor = [&](int id) { return content.effectiveTier(id, convertedRoleId); };
+    std::ranges::stable_sort(memberRoleIds, {}, tierFor);
     for (const int id : memberRoleIds)
     {
         const bool deployed = std::ranges::contains(deployedRoles, id);
         if (!std::ranges::contains(content.poolRoleIds(), id) && !deployed) continue;
         const auto* role = content.role(id);
-        members.rows.push_back({.text = std::format("{} · {}費{}", role->Name, role->Cost, deployed ? " ✓" : ""),
-            .color = chessPieceTierColor(role->Cost),
+        const int tier = tierFor(id);
+        members.rows.push_back({.text = std::format("{} · {}費{}", role->Name, tier, deployed ? " ✓" : ""),
+            .color = chessPieceTierColor(tier),
             .inspect = [&content, state, id] {
-                return buildChessCharacterPresentation(content, state ? *state : ChessSessionState{}, id);
+                if (state)
+                    return buildChessCharacterPresentation(content, *state, id, 1, -1, ChessCharacterContext::RunPool);
+                return buildChessCharacterPresentation(content, ChessSessionState{}, id);
             }});
     }
     ChessOverviewColumn effects{.width = 664};

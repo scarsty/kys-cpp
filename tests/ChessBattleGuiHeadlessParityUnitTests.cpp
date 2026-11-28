@@ -300,8 +300,9 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     prepared.kind = PreparedChessBattleKind::Standalone;
     prepared.chosenMapId = -1;
     prepared.battleSeed = 123;
-    prepared.units.push_back({1, 1, 10, 0, 2, 501, 502});
-    prepared.units.push_back({2, -1, 20, 1});
+    prepared.units.push_back({.unitId = 1, .chessInstanceId = 1, .roleId = 10, .team = 0,
+        .star = 2, .weaponItemId = 501, .armorItemId = 502, .tier = 3});
+    prepared.units.push_back({.unitId = 2, .roleId = 20, .team = 1, .tier = 1});
     const auto input = BattleSetupFactory::build(prepared, content, kChessBattleFrameLimit);
     REQUIRE(input.units.size() == 2);
     CHECK(input.units[0].headId == 77);
@@ -365,7 +366,7 @@ TEST_CASE("equal-power magic tie uses the same highest-ID ultimate in runtime an
     PreparedChessBattle prepared;
     prepared.kind = PreparedChessBattleKind::Standalone;
     prepared.chosenMapId = -1;
-    prepared.units.push_back({1, 1, 10, 0, 1});
+    prepared.units.push_back({.unitId = 1, .chessInstanceId = 1, .roleId = 10, .team = 0, .tier = 1});
     const auto input = BattleSetupFactory::build(prepared, content, kChessBattleFrameLimit);
     REQUIRE(input.units.size() == 1);
     REQUIRE(input.units.front().actionPlan);
@@ -385,9 +386,9 @@ TEST_CASE("incremental GUI drain and headless runner consume identical shared in
     prepared.kind = PreparedChessBattleKind::Standalone;
     prepared.chosenMapId = -1;
     prepared.battleSeed = 123;
-    prepared.units.push_back({1, 1, 10, 0});
-    prepared.units.push_back({2, 2, 11, 0});
-    prepared.units.push_back({3, -1, 20, 1});
+    prepared.units.push_back({.unitId = 1, .chessInstanceId = 1, .roleId = 10, .team = 0, .tier = 1});
+    prepared.units.push_back({.unitId = 2, .chessInstanceId = 2, .roleId = 11, .team = 0, .tier = 1});
+    prepared.units.push_back({.unitId = 3, .roleId = 20, .team = 1, .tier = 1});
     prepared.formationSwaps.emplace_back(1, 2);
     const auto input = BattleSetupFactory::build(prepared, *content, 1);
 

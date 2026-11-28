@@ -28,6 +28,7 @@ struct ChessPvpPiece
     Battle::BattleStrengthening openingStrengthening{ };
     std::optional<Battle::BattleLethalRecovery> lethalRecovery;
     int openingStatusShield{ };
+    int tier{};
 
     auto operator<=>(const ChessPvpPiece&) const = default;
 };

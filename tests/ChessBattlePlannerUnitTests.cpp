@@ -504,7 +504,7 @@ TEST_CASE("normal map selection never falls back to raw map data", "[chess][plan
         for (int team = 0; team < 2; ++team)
             for (int i = 0; i < (arena || team == 0 ? 11 : 10); ++i)
                 battle.units.push_back({.unitId = static_cast<int>(battle.units.size()) + 1,
-                    .roleId = 10, .team = team, .formationSlot = i});
+                    .roleId = 10, .team = team, .formationSlot = i, .tier = 1});
         auto input = BattleSetupFactory::build(battle, content, 1);
         if (!arena)
         {
@@ -522,7 +522,8 @@ TEST_CASE("normal map selection never falls back to raw map data", "[chess][plan
     PreparedChessBattle fewerEnemies;
     fewerEnemies.kind = PreparedChessBattleKind::Standalone;
     fewerEnemies.chosenMapId = 6;
-    fewerEnemies.units = {{.unitId = 1, .roleId = 10, .team = 0}, {.unitId = 2, .roleId = 10, .team = 1}};
+    fewerEnemies.units = {{.unitId = 1, .roleId = 10, .team = 0, .tier = 1},
+        {.unitId = 2, .roleId = 10, .team = 1, .tier = 1}};
     const auto input = BattleSetupFactory::build(fewerEnemies, content, 1);
     const auto firstEnemyCell = std::ranges::find(input.setup.cloneCells, 1, [](const auto& cell) { return cell.team; });
     REQUIRE(firstEnemyCell != input.setup.cloneCells.end());

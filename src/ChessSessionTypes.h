@@ -145,6 +145,7 @@ enum class ChessRewardKind : std::uint16_t
     StarUpgrade,
     ForcedBan,
     Synergy,
+    BackboneConversion,
 };
 
 struct ChessSessionOptions
@@ -271,6 +272,7 @@ struct ChessSessionState
     Difficulty difficulty = Difficulty::Easy;
     ChessTalentId talent = ChessTalentId::DivineArms;
     int selectedTalentComboId = -1;
+    int backboneConvertedRoleId = -1;
     std::vector<int> shopGuarantees;
     bool lateBloomerSelectionUsed = false;
     int money{};
@@ -332,6 +334,7 @@ struct ChessGameplayObservation
     Difficulty difficulty = Difficulty::Easy;
     ChessTalentId talent = ChessTalentId::DivineArms;
     int selectedTalentComboId = -1;
+    int backboneConvertedRoleId = -1;
     std::vector<int> shopGuarantees;
     bool lateBloomerSelectionUsed{};
     int evolutionWins{};

@@ -51,7 +51,7 @@ TEST_CASE("ASCII board preserves coordinates and stable unit tokens", "[chess][t
     prepared.kind = PreparedChessBattleKind::Standalone;
     prepared.stableBattleId = "test";
     prepared.battleSeed = 12;
-    prepared.units.push_back({1, 1, 10, 0, 1});
+    prepared.units.push_back({.unitId = 1, .chessInstanceId = 1, .roleId = 10, .team = 0, .tier = 1});
 
     const auto board = ChessAsciiBoard::render(prepared, *content);
 

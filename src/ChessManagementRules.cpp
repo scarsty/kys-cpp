@@ -67,6 +67,15 @@ int matchingCount(const ChessSessionState& state, int roleId, int star)
 
 struct StarMilestone { int roleId{}; int oldStar{}; int newStar{}; };
 
+void cancelShopGuarantees(ChessSessionState& state, auto shouldCancel, std::vector<ChessSemanticEvent>& events)
+{
+    std::erase_if(state.shopGuarantees, [&](int roleId) {
+        if (!shouldCancel(roleId)) return false;
+        events.push_back({ChessSemanticEventType::ShopGuaranteeCancelled, roleId});
+        return true;
+    });
+}
+
 void resolveStarMilestones(ChessSessionState& state, const ChessGameContent& content,
     const std::vector<StarMilestone>& milestones, std::vector<ChessSemanticEvent>& events)
 {
@@ -77,14 +86,11 @@ void resolveStarMilestones(ChessSessionState& state, const ChessGameContent& con
             return entry.second.roleId == roleId && entry.second.star == 3;
         });
     };
-    std::erase_if(state.shopGuarantees, [&](int roleId) {
-        if (!hasThreeStar(roleId)) return false;
-        events.push_back({ChessSemanticEventType::ShopGuaranteeCancelled, roleId});
-        return true;
-    });
+    cancelShopGuarantees(state, hasThreeStar, events);
     for (const auto& milestone : milestones)
     {
-        if (content.role(milestone.roleId)->Cost != talent.targetTier
+        if (content.effectiveTier(milestone.roleId, state.backboneConvertedRoleId) != talent.targetTier
+            || state.bannedRoleIds.contains(milestone.roleId)
             || milestone.oldStar >= talent.guaranteeStar || milestone.newStar < talent.guaranteeStar
             || hasThreeStar(milestone.roleId)) continue;
         for (int i = 0; i < talent.guaranteeCount; ++i)
@@ -213,7 +219,8 @@ std::vector<int> candidatesForTier(
     for (const int roleId : content.poolRoleIds())
     {
         const auto* role = content.role(roleId);
-        if (!role || role->Cost != tier || state.bannedRoleIds.contains(roleId))
+        if (!role || content.effectiveTier(roleId, state.backboneConvertedRoleId) != tier
+            || state.bannedRoleIds.contains(roleId))
         {
             continue;
         }
@@ -300,7 +307,7 @@ void ChessManagementRules::refreshShop(
     {
         const int roleId = state.shopGuarantees[i];
         if (i == state.shop.size()) state.shop.push_back({});
-        state.shop[i] = {roleId, content.role(roleId)->Cost};
+        state.shop[i] = {roleId, content.effectiveTier(roleId, state.backboneConvertedRoleId)};
         state.seenRoleIds.insert(roleId);
         if (events) events->push_back({ChessSemanticEventType::ShopGuaranteeInjected, roleId, static_cast<int>(i)});
     }
@@ -404,17 +411,16 @@ std::vector<int> ChessManagementRules::shopCandidatesForTier(
     return candidatesForTier(state, content, tier);
 }
 
-int ChessManagementRules::pieceValue(const ChessGameContent& content, int roleId, int star)
+int ChessManagementRules::pieceValue(
+    const ChessSessionState& state, const ChessGameContent& content, int roleId, int star)
 {
-    const auto* role = content.role(roleId);
-    assert(role);
     const auto& balance = content.balance();
     int starMultiplier = 1;
     for (int level = 1; level < std::min(star, 3); ++level)
     {
         starMultiplier *= balance.starCostMult;
     }
-    return balance.tierPrices[role->Cost - 1] * starMultiplier;
+    return balance.tierPrices[content.effectiveTier(roleId, state.backboneConvertedRoleId) - 1] * starMultiplier;
 }
 
 bool ChessManagementRules::formationIsValid(
@@ -679,7 +685,7 @@ void ChessManagementRules::apply(
             std::vector<int> deployedCandidates;
             for (const auto& [id, piece] : state.roster)
             {
-                const int tier = content.role(piece.roleId)->Cost;
+                const int tier = content.effectiveTier(piece.roleId, state.backboneConvertedRoleId);
                 if (tier >= talent.luckMinTier && tier <= talent.luckMaxTier
                     && piece.luckStacks < talent.luckStackCap)
                 {
@@ -713,7 +719,7 @@ void ChessManagementRules::apply(
     case ChessActionType::SellChess:
     {
         const auto piece = state.roster.at(action.chessInstanceId);
-        const int price = pieceValue(content, piece.roleId, piece.star);
+        const int price = pieceValue(state, content, piece.roleId, piece.star);
         state.roster.erase(action.chessInstanceId);
         if (piece.weaponInstanceId >= 0)
         {
@@ -752,6 +758,7 @@ void ChessManagementRules::apply(
     case ChessActionType::AddBan:
         state.bannedRoleIds.insert(action.roleId);
         events.push_back({ChessSemanticEventType::RoleBanned, action.roleId, {}, {}, {}});
+        cancelShopGuarantees(state, [&](int roleId) { return roleId == action.roleId; }, events);
         if (forcedBan)
         {
             ++state.selectedForcedBanCount;
@@ -883,7 +890,7 @@ ChessRuleErrorCode ChessManagementRules::resolvePurchase(
     const int roleId = state.shop[shopSlot].roleId;
     if (roleId < 0) return ChessRuleErrorCode::EmptyShopSlot;
     if (!content.role(roleId)) return ChessRuleErrorCode::InvalidRole;
-    const int cost = pieceValue(content, roleId, 1);
+    const int cost = pieceValue(state, content, roleId, 1);
     if (state.money < cost) return ChessRuleErrorCode::InsufficientGold;
     auto projected = state;
     std::vector<ChessSemanticEvent> projectedEvents;

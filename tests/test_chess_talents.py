@@ -11,6 +11,19 @@ TALENTS = ("divine_arms", "late_bloomer", "gambler", "backbone", "alliance")
 
 
 class ChessTalentSchemaTests(unittest.TestCase):
+    def test_backbone_requires_three_cost_destination(self):
+        path = Path(__file__).resolve().parents[1] / "schemas" / "chess_talents.schema.json"
+        schema = json.loads(path.read_text(encoding="utf-8"))
+        validator = jsonschema.Draft202012Validator(schema["properties"]["棋手天賦"]["properties"]["中堅"])
+        tuning = {"生命中位數": 120.5, "攻擊中位數": 25, "防禦中位數": 15, "輕功中位數": 30,
+                  "普攻威力偏移": -4, "絕招威力偏移": 7}
+        fixture = {"說明": "測試中堅", "目標費用": 3, "各費轉換數值": [tuning] * 5,
+                   "額外星級加成": {"每顆開場內力": 12, "每顆強化次數": 2, "強化傷害百分比": 37, "計算上限": 6},
+                   "刷新保證": {"觸發星級": 2, "每次數量": 2}}
+        validator.validate(fixture)
+        errors = list(validator.iter_errors({**fixture, "目標費用": 4}))
+        self.assertEqual([list(error.path) for error in errors], [["目標費用"]])
+
     def test_alliance_opening_bonus_only_accepts_zero_or_one(self):
         path = Path(__file__).resolve().parents[1] / "schemas" / "chess_talents.schema.json"
         schema = json.loads(path.read_text(encoding="utf-8"))

@@ -354,6 +354,7 @@ struct PieceDto
     bool deployed{ };
     int fights_won{ };
     bool late_bloomer_chosen{ };
+    int cost{};
     std::optional<int> luck_stacks;
     std::optional<int> luck_chance_percent;
     std::optional<RoleStatsDto> current_stats;
@@ -391,6 +392,14 @@ struct NamedIdDto
     std::string name;
 };
 
+struct RoleTierDto
+{
+    int id{};
+    std::string name;
+    int cost{};
+    int printed_cost{};
+};
+
 struct PreparedUnitDto
 {
     int unit_id{ };
@@ -399,6 +408,7 @@ struct PreparedUnitDto
     std::string name;
     std::string team;
     int star{ };
+    int cost{};
     std::optional<std::string> weapon;
     std::optional<std::string> armor;
     int x{ };
@@ -606,6 +616,8 @@ struct RewardOptionDto
     int gold_cost{ };
     int role_id = -1;
     int chess_instance_id = -1;
+    std::optional<int> cost;
+    std::optional<int> printed_cost;
     std::optional<EquipmentInfoDto> equipment;
 };
 
@@ -814,6 +826,7 @@ struct ObservationDto
     std::string talent;
     std::string talent_name;
     std::optional<NamedIdDto> talent_synergy;
+    std::optional<RoleTierDto> backbone_conversion;
     std::optional<std::string> talent_description;
     std::string content_fingerprint;
     bool talent_has_legendary_shop{ };
@@ -865,7 +878,7 @@ struct ObservationDto
     std::optional<std::vector<RoleDto>> relevant_roles;
     std::optional<std::string> equipment_metadata_scope;
     std::vector<EquipmentDto> equipment_inventory;
-    std::optional<std::vector<NamedIdDto>> bans;
+    std::optional<std::vector<RoleTierDto>> bans;
     std::optional<std::vector<NamedIdDto>> obtained_internal_skills;
     std::vector<std::string> completed_challenges;
     std::vector<ComboDto> combos;
@@ -1018,6 +1031,7 @@ struct SummaryActionChangesDto
     std::optional<std::vector<int>> formation_slots;
     std::optional<std::vector<EquipmentDto>> equipment_inventory;
     std::optional<std::vector<int>> bans;
+    std::optional<RoleTierDto> backbone_conversion;
     std::optional<PendingRewardDto> pending_reward;
     std::optional<PreparedBattleDto> prepared_battle;
     std::optional<std::vector<ComboDto>> combos;

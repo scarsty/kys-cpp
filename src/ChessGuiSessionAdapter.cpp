@@ -316,16 +316,20 @@ std::function<void(int, UiRect)> makeBattleMapPreviewPanel(
     };
 }
 
-ChessSelectionItem roleCard(const ChessGameSession& session, int roleId, int star = 1, int instanceId = -1)
+ChessSelectionItem roleCard(const ChessGameSession& session, int roleId, int star = 1, int instanceId = -1,
+    ChessCharacterContext context = ChessCharacterContext::Catalogue)
 {
-    auto character = buildChessCharacterPresentation(session.content(), session.state(), roleId, star, instanceId);
+    auto character = buildChessCharacterPresentation(session.content(), session.state(), roleId, star, instanceId, context);
+    const auto costLabel = chessPieceCostLabel(character.printedCost, character.cost);
     ChessSelectionItem item{
         .title = character.name,
-        .subtitle = character.context,
-        .badge = std::format("{}費 · {}星", character.cost, character.star),
+        .subtitle = context == ChessCharacterContext::BackboneOpening ? std::string{} : character.context,
+        .badge = instanceId < 0 && character.cost != character.printedCost
+            ? costLabel : std::format("{} · {}星", costLabel, character.star),
         .image = {"head", character.headId},
         .accent = chessPieceTierColor(character.cost),
-        .category = std::format("{}費", character.cost),
+        .category = context == ChessCharacterContext::BackboneOpening
+            ? std::format("原{}費", character.printedCost) : std::format("{}費", character.cost),
         .key = instanceId < 0 ? std::format("role:{}", roleId) : std::format("piece:{}:{}", instanceId, star),
     };
     const auto stats = chessCharacterStats(character.stats);
@@ -346,7 +350,8 @@ ChessSelectionItem roleCard(const ChessGameSession& session, int roleId, int sta
 std::vector<ChessSelectionItem> roleCards(const ChessGameSession& session, const std::vector<int>& roles)
 {
     std::vector<ChessSelectionItem> cards;
-    for (const int roleId : roles) cards.push_back(roleCard(session, roleId));
+    for (const int roleId : roles)
+        cards.push_back(roleCard(session, roleId, 1, -1, ChessCharacterContext::RunPool));
     return cards;
 }
 
@@ -2123,6 +2128,12 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
         SessionMenuData data;
         data.actionLabel = "領取";
         data.headerNote = std::format("持有 {} 金", session_.state().money);
+        const bool backboneOpening = pending.kind == ChessRewardKind::BackboneConversion;
+        if (backboneOpening)
+        {
+            data.actionLabel = "確認";
+            data.headerNote = "本局永久生效 · 確認後開啟商店 · 棋子可經商店或符合條件的獎勵取得";
+        }
         if (std::ranges::any_of(availableOptions, [](const auto& option) { return option.goldCost > 0; }))
             data.headerNote += " · 免費候選不扣款，額外候選需付費";
         for (const auto& option : availableOptions)
@@ -2141,7 +2152,16 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
             }
             else if (option.kind == ChessRewardKind::Piece)
             {
-                data.cards.push_back(roleCard(session_, option.value));
+                data.cards.push_back(roleCard(session_, option.value, 1, -1, ChessCharacterContext::RunPool));
+            }
+            else if (backboneOpening)
+            {
+                if (option.value < 0)
+                    data.cards.push_back({.title = "維持原棋池", .image = chessSelectionIcon(ChessUiStyle::Icon::Character),
+                        .key = option.id});
+                else
+                    data.cards.push_back(roleCard(session_, option.value, 1, -1, ChessCharacterContext::BackboneOpening));
+                continue;
             }
             else if (option.kind == ChessRewardKind::Synergy)
             {
@@ -2215,6 +2235,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
         else if (pending.kind == ChessRewardKind::InternalSkill) title = "內功對所有成員自動生效";
         else if (pending.kind == ChessRewardKind::Piece) title = "選擇棋子";
         else if (pending.kind == ChessRewardKind::Synergy) title = "合縱：選擇永久加點羈絆";
+        else if (backboneOpening) title = "中堅開局轉換";
         else if (pending.kind == ChessRewardKind::StarUpgrade)
             title = chessStarUpgradeRewardTitle(session_.state(), pending);
         const int choice = co_await runSelection(ui, title, data, { }, false);

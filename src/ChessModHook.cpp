@@ -49,7 +49,7 @@ static bool isGuiSaveCheckpointReadable(
             GameUtil::VERSION());
         return false;
     }
-    if (!isChessGuiSavePhaseContinuable(checkpoint.state.phase))
+    if (!isChessGuiStateContinuable(checkpoint.state))
     {
         error = std::format(
             "{}階段不能作為圖形介面續玩存檔",

@@ -20,9 +20,19 @@ bool validatePiece(
     int index,
     std::string& error)
 {
-    if (!content.role(piece.roleId))
+    const auto* role = content.role(piece.roleId);
+    if (!role)
     {
         error = std::format("{}第{}名角色 ID {} 不存在", team, index + 1, piece.roleId);
+        return false;
+    }
+    if (piece.tier && *piece.tier != role->Cost
+        && (!content.balance().allowsTalent(ChessTalentId::Backbone)
+            || *piece.tier != content.effectiveTier(piece.roleId, piece.roleId)
+            || !content.balance().talent(ChessTalentId::Backbone).canConvertTier(role->Cost)
+            || !std::ranges::contains(content.poolRoleIds(), piece.roleId)))
+    {
+        error = std::format("{}第{}名角色費用 {} 無效", team, index + 1, *piece.tier);
         return false;
     }
     if (piece.star < 1 || piece.star > 4)
@@ -55,6 +65,7 @@ bool validatePiece(
 
 void appendTeam(
     PreparedChessBattle& prepared,
+    const ChessGameContent& content,
     const ChessStandaloneBattleTeam& source,
     int team)
 {
@@ -75,6 +86,7 @@ void appendTeam(
         unit.openingStrengthening = piece.openingStrengthening;
         unit.lethalRecovery = piece.lethalRecovery;
         unit.openingStatusShield = piece.openingStatusShield;
+        unit.tier = piece.tier.value_or(content.role(piece.roleId)->Cost);
         if (source.formationSlots.empty())
         {
             unit.formationSlot = index;
@@ -162,6 +174,7 @@ ChessStandaloneBattleTeam chessStandaloneBattleTeam(
             piece.openingStrengthening,
             piece.lethalRecovery,
             piece.openingStatusShield,
+            piece.tier,
         });
     }
     return result;
@@ -217,8 +230,8 @@ std::optional<ChessStandaloneBattleBuild> ChessStandaloneBattle::prepare(
         ? "standalone"
         : request.stableBattleId;
     prepared.preparationCheckpoint = random.checkpointPreparation();
-    appendTeam(prepared, request.teams[0], 0);
-    appendTeam(prepared, request.teams[1], 1);
+    appendTeam(prepared, *content, request.teams[0], 0);
+    appendTeam(prepared, *content, request.teams[1], 1);
     for (int team = 0; team < 2; ++team)
     {
         prepared.obtainedNeigongIdsByTeam[team] = request.teams[team].obtainedNeigongIds;

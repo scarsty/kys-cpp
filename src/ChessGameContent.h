@@ -137,6 +137,7 @@ public:
     std::shared_ptr<const ChessGameContent> withGameVersion(std::string gameVersion) const;
 
     const ChessRoleDefinition* role(int roleId) const;
+    int effectiveTier(int roleId, int backboneConvertedRoleId) const;
     const ChessMagicDefinition* magic(int magicId) const;
     const ChessItemDefinition* item(int itemId) const;
 
@@ -150,5 +151,25 @@ std::vector<std::pair<const ChessMagicDefinition*, int>> chessRoleMagicsForStar(
     const ChessGameContent& content,
     const ChessRoleDefinition& role,
     int star);
+
+struct ChessRoleCombatBase
+{
+    int hp{};
+    int attack{};
+    int defence{};
+    int speed{};
+};
+
+ChessRoleCombatBase chessRoleCombatBase(
+    const ChessRoleDefinition& role, const BalanceConfig& balance, int tier);
+
+struct ChessRoleCastSlots
+{
+    std::pair<const ChessMagicDefinition*, int> normal;
+    std::pair<const ChessMagicDefinition*, int> ultimate;
+    bool hasTwoAuthoredSkills{};
+};
+std::optional<ChessRoleCastSlots> chessRoleCastSlots(
+    const ChessGameContent& content, const ChessRoleDefinition& role, int star, int tier);
 
 }    //namespace KysChess

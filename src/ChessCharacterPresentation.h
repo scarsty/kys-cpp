@@ -16,7 +16,9 @@ enum class ChessCharacterContext
 {
     Catalogue,
     Shop,
-    Owned
+    Owned,
+    RunPool,
+    BackboneOpening,
 };
 
 struct ChessCharacterEntry
@@ -69,6 +71,7 @@ struct ChessCharacterPresentation
     int roleId{ };
     int headId{ };
     int cost{ };
+    int printedCost{ };
     int star{ };
     bool showCost = true;
     bool equipmentEditable{ };
@@ -82,6 +85,12 @@ struct ChessCharacterPresentation
     std::array<ChessCharacterEntry, 2> equipment;
     std::vector<ChessCharacterEntry> synergies;
 };
+
+inline std::string chessPieceCostLabel(int printedCost, int cost)
+{
+    return printedCost == cost ? std::format("{}費", cost)
+        : std::format("{} → {}費", printedCost, cost);
+}
 
 inline std::array<std::pair<std::string, int>, 10> chessCharacterStats(const ChessCalculatedStats& stats)
 {
@@ -128,6 +137,7 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
         .roleId = roleId,
         .headId = role->HeadID,
         .cost = role->Cost,
+        .printedCost = role->Cost,
         .star = star,
         .name = role->Name,
     };
@@ -183,6 +193,10 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     assert(instanceId < 0 || (piece && piece->roleId == roleId));
     auto preview = piece ? *piece : ChessSessionPiece{ };
     preview.star = star;
+    const int tier = context == ChessCharacterContext::BackboneOpening
+        ? content.effectiveTier(roleId, roleId)
+        : piece || context != ChessCharacterContext::Catalogue
+            ? content.effectiveTier(roleId, state.backboneConvertedRoleId) : role->Cost;
     ChessAbilityLoadout loadout;
     if (piece)
     {
@@ -214,13 +228,15 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
             EffectDescriptionStyle::Compact, progress.requiredCounts);
         synergies.push_back(chessCharacterSynergyEntry(combo, metadata));
     }
-    const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact, loadout);
+    const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact, loadout, tier);
     auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities);
+    result.cost = tier;
     result.synergies = std::move(synergies);
     result.equipmentEditable = piece && context == ChessCharacterContext::Owned;
     result.banned = state.bannedRoleIds.contains(roleId);
     result.context = piece                     ? (piece->star != star ? "升星預覽" : piece->deployed ? "出戰中" :
                                                                                                        "候補") :
+        context == ChessCharacterContext::BackboneOpening ? "中堅轉換預覽" :
         context == ChessCharacterContext::Shop ? "商店預覽" :
                                                  "圖鑑預覽";
     if (piece)
@@ -233,7 +249,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     }
     else
     {
-        result.stats = chessRoleStats(*role, content.balance(), star, 0);
+        result.stats = chessRoleStats(*role, content.balance(), star, 0, 0, {}, tier);
     }
 
     return result;
@@ -246,6 +262,7 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
     assert(unit.initializedCombatStats);
     auto result = buildChessCharacterContent(content, unit.roleId, unit.star,
         {unit.weaponItemId, unit.armorItemId}, unit.abilities);
+    result.cost = unit.tier;
     result.showCost = false;
     result.context = unit.team == 0 ? "我方陣容" : "敵方陣容";
     result.statsNote = "開戰屬性，含星級、裝備與陣容加成";

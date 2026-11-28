@@ -47,6 +47,7 @@ struct PreparedChessBattleUnit
     Battle::BattleStrengthening openingStrengthening{};
     std::optional<Battle::BattleLethalRecovery> lethalRecovery;
     int openingStatusShield{};
+    int tier{};
 
     auto operator<=>(const PreparedChessBattleUnit&) const = default;
 };

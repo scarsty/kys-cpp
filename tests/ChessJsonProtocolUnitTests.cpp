@@ -950,7 +950,7 @@ TEST_CASE("JSON protocol publishes authoritative action cardinalities",
     prepared.kind = PreparedChessBattleKind::Campaign;
     prepared.stableBattleId = "cardinality";
     prepared.mapCandidates = {6, 17};
-    prepared.units.push_back({3, -1, 20, 1});
+    prepared.units.push_back({.unitId = 3, .roleId = 20, .team = 1, .tier = 2});
     preparedCheckpoint.state.phase = ChessSessionPhase::BattlePreparation;
     preparedCheckpoint.state.options.positionSwapEnabled = true;
     preparedCheckpoint.state.preparedBattle = std::move(prepared);

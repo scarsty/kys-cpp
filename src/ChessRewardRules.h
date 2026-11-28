@@ -16,6 +16,11 @@ std::string chessChallengeRewardDescription(
 class ChessRewardRules
 {
 public:
+    static ChessPendingReward backboneOpeningReward(const ChessGameContent& content);
+    static void enqueueBackboneOpeningChoice(
+        ChessSessionState& state,
+        const ChessGameContent& content,
+        std::vector<ChessSemanticEvent>& events);
     static void enqueueTalentComboChoice(
         ChessSessionState& state,
         const ChessGameContent& content,

@@ -76,7 +76,7 @@ ChessShopSlotAnalysis queryChessShopSlot(
     assert(role);
     result.occupied = true;
     result.roleId = role->ID;
-    result.cost = role->Cost;
+    result.cost = content.effectiveTier(role->ID, state.backboneConvertedRoleId);
     result.shopTier = slot.tier;
     const auto copies = queryChessRoleCopies(state, role->ID);
     result.ownedCopies = copies.ownedCopies;
@@ -84,7 +84,7 @@ ChessShopSlotAnalysis queryChessShopSlot(
     {
         result.copiesByStar.push_back({star, copies.copiesByStar.at(star - 1)});
     }
-    result.goldCost = ChessManagementRules::pieceValue(content, role->ID, 1);
+    result.goldCost = ChessManagementRules::pieceValue(state, content, role->ID, 1);
     result.projectedGoldAfter = state.money - result.goldCost;
     ChessAction purchase;
     purchase.type = ChessActionType::BuyShopSlot;
@@ -153,8 +153,9 @@ ChessInstanceAnalysis queryChessInstance(
     assert(foundPiece != state.roster.end());
     ChessInstanceAnalysis result;
     result.piece = foundPiece->second;
+    result.tier = content.effectiveTier(result.piece.roleId, state.backboneConvertedRoleId);
     result.luckChancePercent = content.balance().talent(state.talent).luckChance(result.piece.luckStacks);
-    result.currentStats = chessPieceStats(content, result.piece);
+    result.currentStats = chessPieceStats(content, result.piece, result.tier);
     const auto copies = queryChessRoleCopies(state, result.piece.roleId);
     result.oneStarEquivalentCopies = copies.ownedCopies;
     result.sameStarCopies = copies.copiesByStar.at(result.piece.star - 1);
@@ -209,9 +210,7 @@ ChessBanAnalysis queryChessBans(
         std::map<int, std::vector<int>> groups;
         for (const int roleId : roleIds)
         {
-            const auto* role = content.role(roleId);
-            assert(role);
-            groups[role->Cost].push_back(roleId);
+            groups[content.effectiveTier(roleId, state.backboneConvertedRoleId)].push_back(roleId);
         }
         std::vector<ChessBanTierGroup> grouped;
         for (auto& [cost, roles] : groups)

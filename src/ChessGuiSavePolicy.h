@@ -7,15 +7,17 @@
 namespace KysChess
 {
 
-constexpr bool isChessGuiSavePhaseContinuable(ChessSessionPhase phase)
+inline bool isChessGuiStateContinuable(const ChessSessionState& state)
 {
-    switch (phase)
+    switch (state.phase)
     {
     case ChessSessionPhase::Management:
         return true;
+    case ChessSessionPhase::RewardChoice:
+        return state.talent == ChessTalentId::Backbone && state.pendingRewards.size() == 1
+            && state.pendingRewards.front().kind == ChessRewardKind::BackboneConversion;
     case ChessSessionPhase::BattlePreparation:
     case ChessSessionPhase::BattleResolution:
-    case ChessSessionPhase::RewardChoice:
     case ChessSessionPhase::Complete:
         return false;
     }
@@ -25,7 +27,7 @@ constexpr bool isChessGuiSavePhaseContinuable(ChessSessionPhase phase)
 inline bool canPersistChessGuiState(const ChessGameSession& session)
 {
     return session.isStableDecisionBoundary()
-        && isChessGuiSavePhaseContinuable(session.state().phase);
+        && isChessGuiStateContinuable(session.state());
 }
 
 }
