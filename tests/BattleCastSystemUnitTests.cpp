@@ -28,7 +28,6 @@ constexpr int TestStrengthenedMeleeTotalFrame = 30;
 constexpr double TestStrengthenedMeleeSelectDistanceDivisor = 2.0;
 constexpr int TestStrengthenedMeleeStrengthPct = 200;
 constexpr int TestStrengthenedMeleeOperationCountThreshold = 2;
-constexpr int TestTrackingProjectileTotalFrame = 120;
 constexpr int TestDashHitTotalFrame = 30;
 constexpr double TestDashHitPositionSpacing = 2.0;
 constexpr int TestDashHitFrameStep = 3;
@@ -55,7 +54,6 @@ BattleCastConfig testCastConfig()
     config.strengthenedMeleeTotalFrame = TestStrengthenedMeleeTotalFrame;
     config.strengthenedMeleeSelectDistanceDivisor = TestStrengthenedMeleeSelectDistanceDivisor;
     config.strengthenedMeleeStrengthPct = TestStrengthenedMeleeStrengthPct;
-    config.trackingProjectileTotalFrame = TestTrackingProjectileTotalFrame;
     config.dashHitTotalFrame = TestDashHitTotalFrame;
     config.strengthenedMeleeOperationCountThreshold = TestStrengthenedMeleeOperationCountThreshold;
     return config;
@@ -716,7 +714,7 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         REQUIRE(result.attackSpawnRequests.size() == 1);
         return result.attackSpawnRequests.front().initial;
     };
-    for (const auto operation : {BattleOperationType::RangedProjectile, BattleOperationType::TrackingProjectile})
+    for (const auto operation : {BattleOperationType::RangedProjectile, BattleOperationType::HeavyCast})
     {
         input.ultimateSkill.attackAreaType = operation == BattleOperationType::RangedProjectile ? 0 : 3;
         const auto fan = cast(operation, Fan, true);
@@ -769,7 +767,7 @@ TEST_CASE("BattleCastSystem_UltimateMeleeKeepsOneContactAndSharedSplashBudget", 
     CHECK(main.additionalHitStrengthPcts.empty());
 }
 
-TEST_CASE("BattleCastSystem_TrackingProjectileSpawnUsesConfiguredFrameCount", "[battle][cast]")
+TEST_CASE("A heavy ranged normal fires straight for its distance-based lifetime", "[battle][cast]")
 {
     auto input = basicInput();
     input.normalSkill = skill(110, 3, 180.0);
@@ -778,16 +776,17 @@ TEST_CASE("BattleCastSystem_TrackingProjectileSpawnUsesConfiguredFrameCount", "[
     auto result = BattleCastPlanner().commitSelectedCast(
         input,
         false,
-        BattleOperationType::TrackingProjectile);
+        BattleOperationType::HeavyCast);
 
-    REQUIRE(result.decision.operationType == BattleOperationType::TrackingProjectile);
+    REQUIRE(result.decision.operationType == BattleOperationType::HeavyCast);
     REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& request = result.attackSpawnRequests[0];
     CHECK(request.initial.position.x == Catch::Approx(82.0f));
     CHECK(request.initial.velocity.x == Catch::Approx(12.0f));
     CHECK(request.initial.velocity.y == Catch::Approx(0.0f));
-    CHECK(request.initial.totalFrame == 120);
-    CHECK(request.initial.track);
+    CHECK(request.initial.totalFrame == 15);
+    CHECK_FALSE(request.initial.track);
+    CHECK(request.initial.preferredTargetUnitId == -1);
     CHECK_FALSE(request.initial.through);
     CHECK(request.initial.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit);
 }
@@ -908,7 +907,7 @@ TEST_CASE("BattleCastSystem_RangedSpeedShortensFlightWithoutExtendingTravel", "[
     CHECK(result.attackSpawnRequests.front().initial.additionalHitStrengthPcts == std::vector<int>{20, 20});
 }
 
-TEST_CASE("Homing shots use the ranged ultimate contact hits", "[battle][cast]")
+TEST_CASE("A heavy ranged ultimate fires straight with the ranged contact hits", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -919,17 +918,18 @@ TEST_CASE("Homing shots use the ranged ultimate contact hits", "[battle][cast]")
     auto result = BattleCastPlanner().commitSelectedCast(
         input,
         true,
-        BattleOperationType::TrackingProjectile);
+        BattleOperationType::HeavyCast);
 
     REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& main = result.attackSpawnRequests.front();
     CHECK(main.provenance.mainProjectile);
-    CHECK(main.initial.track);
+    CHECK_FALSE(main.initial.track);
+    CHECK(main.initial.preferredTargetUnitId == -1);
     CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
-    CHECK(main.initial.totalFrame == TestTrackingProjectileTotalFrame);
+    CHECK(main.initial.totalFrame == 24);
 }
 
-TEST_CASE("BattleCastSystem_TrackingUltimateDoesNotSplitTargets", "[battle][cast]")
+TEST_CASE("A heavy ranged ultimate stays on one firing line with multiple targets nearby", "[battle][cast]")
 {
     auto input = basicInput();
     input.unit.mp = input.unit.maxMp;
@@ -946,14 +946,14 @@ TEST_CASE("BattleCastSystem_TrackingUltimateDoesNotSplitTargets", "[battle][cast
     auto result = BattleCastPlanner().commitSelectedCast(
         input,
         true,
-        BattleOperationType::TrackingProjectile);
+        BattleOperationType::HeavyCast);
 
     REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& main = result.attackSpawnRequests.front();
     CHECK(main.provenance.mainProjectile);
-    CHECK(main.initial.track);
+    CHECK_FALSE(main.initial.track);
     CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
-    CHECK(main.initial.totalFrame == TestTrackingProjectileTotalFrame);
+    CHECK(main.initial.totalFrame == 24);
 }
 
 TEST_CASE("BattleCastSystem_ProjectileCastsUseExplicitProjectileSpawnOffset", "[battle][cast]")
@@ -965,15 +965,15 @@ TEST_CASE("BattleCastSystem_ProjectileCastsUseExplicitProjectileSpawnOffset", "[
     input.normalSkill = skill(116, 3, 180.0);
     input.targetDistance = 150.0;
 
-    auto trackingResult = BattleCastPlanner().commitSelectedCast(
+    auto heavyResult = BattleCastPlanner().commitSelectedCast(
         input,
         false,
-        BattleOperationType::TrackingProjectile);
+        BattleOperationType::HeavyCast);
 
-    REQUIRE(trackingResult.decision.operationType == BattleOperationType::TrackingProjectile);
-    REQUIRE(trackingResult.attackSpawnRequests.size() == 1);
-    CHECK(trackingResult.attackSpawnRequests[0].initial.position.x == Catch::Approx(118.0f));
-    CHECK(trackingResult.attackSpawnRequests[0].initial.position.y == Catch::Approx(20.0f));
+    REQUIRE(heavyResult.decision.operationType == BattleOperationType::HeavyCast);
+    REQUIRE(heavyResult.attackSpawnRequests.size() == 1);
+    CHECK(heavyResult.attackSpawnRequests[0].initial.position.x == Catch::Approx(118.0f));
+    CHECK(heavyResult.attackSpawnRequests[0].initial.position.y == Catch::Approx(20.0f));
 
     input = basicInput();
     input.geometry.meleeAttackEffectOffset = 72.0;
@@ -1110,7 +1110,7 @@ TEST_CASE("BattleCastSystem_AdvanceOperationCountAfterCommittedMeleeCast", "[bat
     CHECK(advanceOperationCountAfterCommittedCast(
               2,
               false,
-              BattleOperationType::TrackingProjectile,
+              BattleOperationType::HeavyCast,
               TestStrengthenedMeleeOperationCountThreshold) == 2);
 }
 

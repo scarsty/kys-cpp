@@ -27,7 +27,7 @@ TEST_CASE("BattleCombatIntent_OperationTypeMapping_MatchesSceneAnimationTypes", 
     CHECK(battleSkillOperation(0) == BattleOperationType::Melee);
     CHECK(battleSkillOperation(1) == BattleOperationType::RangedProjectile);
     CHECK(battleSkillOperation(2) == BattleOperationType::RangedProjectile);
-    CHECK(battleSkillOperation(3) == BattleOperationType::TrackingProjectile);
+    CHECK(battleSkillOperation(3) == BattleOperationType::HeavyCast);
     CHECK(battleSkillOperation(99) == BattleOperationType::None);
 }
 

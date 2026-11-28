@@ -43,15 +43,93 @@ const EquipmentDef& requireEquipment(const ChessGameContent& content, int itemId
     return *found;
 }
 
-const ModifyCastAction* intrinsicRangedCast(const ChessMagicEffectDefinition& definition)
+bool alwaysAppliesOnCast(const EffectRule& rule, bool ultimate)
 {
-    for (const auto& rule : definition.rules)
+    return rule.event == EffectEvent::CastPlanned && rule.chancePct == 100
+        && rule.maxActivations == 0 && rule.everyNthEvent == 0
+        && rule.sharedCooldownFrames == 0 && !rule.activationLimit
+        && std::ranges::all_of(rule.conditions, [ultimate](const auto& condition) {
+            const auto* slot = std::get_if<IsUltimateCondition>(&condition);
+            return slot && slot->expected == ultimate;
+        });
+}
+
+const ModifyCastAction* castRangeOverride(std::span<const EffectRule> rules, bool ultimate)
+{
+    for (const auto& rule : rules)
     {
-        if (rule.event != EffectEvent::CastPlanned || !rule.conditions.empty() || rule.chancePct != 100) continue;
+        if (!alwaysAppliesOnCast(rule, ultimate)) continue;
         for (const auto& action : rule.actions)
         {
             const auto* cast = std::get_if<ModifyCastAction>(&action.value);
-            if (cast && cast->rangeMode == CastRangeMode::Ranged) return cast;
+            if (cast && cast->rangeMode && cast->rangeMode != CastRangeMode::Preserve) return cast;
+        }
+    }
+    return nullptr;
+}
+
+const ChessMagicEffectDefinition* ultimateEffects(const ChessGameContent& content, int magicId)
+{
+    const auto found = std::ranges::find(content.magicEffects(), magicId, &ChessMagicEffectDefinition::magicId);
+    return found == content.magicEffects().end() ? nullptr : &*found;
+}
+
+Battle::BattleSkillDeliverySettings abilityDeliverySettings(const ChessMagicDefinition& magic,
+    const ChessMagicEffectDefinition* effects, const ModifyCastAction* rangeOverride = nullptr)
+{
+    if (!rangeOverride && effects)
+        rangeOverride = castRangeOverride(effects->rules, true);
+    return Battle::battleSkillDeliverySettings(
+        magic.AttackAreaType, magic.SelectDistance, magic.BattleProjectileSpeedPct, rangeOverride);
+}
+
+bool isCloseRangePoolForm(Battle::BattleAttackForm form)
+{
+    return form == Battle::BattleAttackForm::Melee || form == Battle::BattleAttackForm::Ring;
+}
+
+const ModifyAttackAction* replacingProjectileFan(std::span<const EffectRule> rules, bool ultimate)
+{
+    for (const auto& rule : rules)
+    {
+        if (!alwaysAppliesOnCast(rule, ultimate)) continue;
+        for (const auto& action : rule.actions)
+        {
+            const auto* attack = std::get_if<ModifyAttackAction>(&action.value);
+            if (attack && attack->pattern.kind == AttackPatternKind::Fan
+                && !attack->addToBaseAttack && !attack->independentProjectile)
+                return attack;
+        }
+    }
+    return nullptr;
+}
+
+const ModifyCastAction* loadoutRangeOverride(
+    const ChessGameContent& content, int roleId, const ChessAbilityLoadout& loadout, bool ultimate)
+{
+    // 與戰鬥的效果來源優先序相同，只預覽每次固定生效的射程轉換。
+    for (const auto rules : loadout.activeComboRules)
+        if (const auto* cast = castRangeOverride(rules, ultimate)) return cast;
+    for (const int itemId : loadout.equipmentItemIds)
+    {
+        if (itemId < 0) continue;
+        const auto item = std::ranges::find(content.equipment(), itemId, &EquipmentDef::itemId);
+        if (item != content.equipment().end())
+            if (const auto* cast = castRangeOverride(item->rules, ultimate)) return cast;
+    }
+    for (const auto& synergy : content.equipmentSynergies())
+    {
+        if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
+            && std::ranges::contains(synergy.roleIds, roleId))
+            if (const auto* cast = castRangeOverride(synergy.rules, ultimate)) return cast;
+    }
+    if (loadout.neigongIds)
+    {
+        for (const int magicId : *loadout.neigongIds)
+        {
+            const auto found = std::ranges::find(content.neigong(), magicId, &NeigongDef::magicId);
+            assert(found != content.neigong().end());
+            if (const auto* cast = castRangeOverride(found->rules, ultimate)) return cast;
         }
     }
     return nullptr;
@@ -85,12 +163,13 @@ struct AttackDeliveryText
     std::string geometry;
 };
 
-AttackDeliveryText baseAttackDelivery(const ChessMagicDefinition& magic, Battle::BattleOperationType operation,
-    int selectDistance, int speedPct, bool ultimate)
+AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Battle::BattleOperationType operation,
+    const Battle::BattleSkillDeliverySettings& settings, const Battle::BattleCastGeometry& cast,
+    bool ultimate, const ModifyAttackAction* projectileFan)
 {
     using enum Battle::BattleAttackForm;
     const auto form = Battle::resolveBattleAttackForm(operation, magic.RangedAttackForm);
-    const bool piercing = magic.AttackAreaType == 1 || magic.AttackAreaType == 2;
+    const bool piercing = settings.attackAreaType == 1 || settings.attackAreaType == 2;
     AttackDeliveryText result{.form = form};
     result.geometry = chessAttackFormLabel(form);
     switch (form)
@@ -100,14 +179,18 @@ AttackDeliveryText baseAttackDelivery(const ChessMagicDefinition& magic, Battle:
         result.geometry += ultimate
             ? std::format("，強化追擊，另將一份單體傷害平分給命中點{}像素內的敵人", Battle::BattleMeleeSplashRadius)
             : "，每第三下強化追擊";
-        if (magic.RangedAttackForm != Battle::BattleAttackForm::Ranged)
-            result.geometry += std::format("。遠程化後改用{}", chessAttackFormLabel(
-                Battle::resolveBattleAttackForm(Battle::BattleOperationType::RangedProjectile, magic.RangedAttackForm)));
+        if (settings.attackAreaType == magic.AttackAreaType && magic.RangedAttackForm != Ranged)
+            result.geometry += std::format("。遠程化後改用{}", chessAttackFormLabel(magic.RangedAttackForm));
         break;
     case Ranged:
+        if (projectileFan)
+        {
+            result.shape = projectileFan->through.value_or(piercing) ? "piercing" : "projectile";
+            result.geometry += std::format("，向前展開{}度齊射", projectileFan->pattern.spreadDegrees);
+            break;
+        }
         result.shape = piercing ? "piercing" : "projectile";
-        if (operation == Battle::BattleOperationType::TrackingProjectile) result.geometry += "，彈道追向目標";
-        else result.geometry += piercing ? "，直線穿透" : "，直線發射";
+        result.geometry += piercing ? "，直線穿透" : "，直線發射";
         if (ultimate) result.geometry += "，命中時追加三次35%傷害";
         break;
     case Chain:
@@ -124,11 +207,9 @@ AttackDeliveryText baseAttackDelivery(const ChessMagicDefinition& magic, Battle:
     case Ring:
     {
         const bool fan = form == Fan;
-        static const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount);
-        const auto& cast = rules.castGeometry;
-        const double speed = cast.projectileSpeed * speedPct / 100.0;
+        const double speed = cast.projectileSpeed * settings.projectileSpeedPct / 100.0;
         const int travelPct = fan ? Battle::battleFanTravelPct(ultimate) : 100;
-        const double radius = speed * Battle::projectileFramesForSelectDistance(cast, selectDistance, speed, travelPct);
+        const double radius = speed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, travelPct);
         result.shape = fan ? "fan_wave" : "ring_wave";
         result.geometry += std::format("，{}，波前半徑約{:.0f}像素", fan ? "由身前向前方掃過" : "以自身為圓心向四周擴散", radius);
         if (ultimate) result.geometry += fan ? "（絕招延伸50%）"
@@ -136,7 +217,7 @@ AttackDeliveryText baseAttackDelivery(const ChessMagicDefinition& magic, Battle:
         break;
     }
     }
-    if (piercing && !(form == Ranged && ultimate))
+    if (piercing && !projectileFan && !(form == Ranged && ultimate))
         result.geometry += "，接觸時追加兩次20%傷害";
     return result;
 }
@@ -317,64 +398,105 @@ ChessCalculatedStats chessStatDelta(
     };
 }
 
-ChessAbilityMetadata chessAbilityMetadata(
+namespace
+{
+ChessAbilityMetadata abilityMetadata(
     const ChessGameContent& content,
     const ChessMagicDefinition& magic,
     std::vector<ChessAbilityStarPower> powerByStar,
-    EffectDescriptionStyle descriptionStyle, bool ultimate)
+    EffectDescriptionStyle descriptionStyle, bool ultimate, const ModifyCastAction* rangeOverride)
 {
-    auto operation = Battle::battleSkillOperation(magic.AttackAreaType);
-    int selectDistance = magic.SelectDistance;
-    int speedPct = magic.BattleProjectileSpeedPct;
     RenderedEffectDescription effects;
-    const auto definition = std::ranges::find(content.magicEffects(), magic.ID, &ChessMagicEffectDefinition::magicId);
-    if (definition != content.magicEffects().end())
+    const ModifyAttackAction* projectileFan{};
+    const auto* definition = ultimate ? ultimateEffects(content, magic.ID) : nullptr;
+    if (definition)
     {
         effects = describeGameplayEffects(definition->effects, descriptionStyle);
-        if (const auto* cast = ultimate ? intrinsicRangedCast(*definition) : nullptr)
-        {
-            if (cast->selectDistanceOverride > 0) selectDistance = cast->selectDistanceOverride;
-            else if (operation != Battle::BattleOperationType::RangedProjectile)
-                selectDistance = std::max(selectDistance, Battle::DefaultForcedRangedSelectDistance);
-            if (cast->projectileSpeedPct > 0) speedPct = cast->projectileSpeedPct;
-            operation = Battle::BattleOperationType::RangedProjectile;
-        }
+        projectileFan = replacingProjectileFan(definition->rules, ultimate);
     }
+    const auto settings = abilityDeliverySettings(magic, definition, rangeOverride);
+    const auto operation = Battle::battleSkillOperation(settings.attackAreaType, settings.forceRanged);
     const bool hasConfiguredEffects = hasDescriptionRows(effects);
-    auto delivery = baseAttackDelivery(magic, operation, selectDistance, speedPct, ultimate);
+    static const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount);
+    auto delivery = describeAttackDelivery(magic, operation, settings, rules.castGeometry, ultimate, projectileFan);
     return {
         magic.ID,
         magic.Name,
         std::move(powerByStar),
         magic.NeedMP,
         std::move(delivery.shape),
-        selectDistance,
+        settings.selectDistance,
         std::move(delivery.geometry),
         std::move(effects),
-        hasConfiguredEffects
-            ? std::string{}
-            : "沒有額外配置的特殊效果；仍會依威力、角色屬性與範圍造成基礎武學效果",
-        operation,
+        ultimate && !hasConfiguredEffects ? "沒有額外配置的特殊效果" : std::string{},
         delivery.form,
+        Battle::battleAttackReach(operation, delivery.form, settings.selectDistance,
+            rules.movementConfig, rules.castGeometry, rules.meleeAttackHitRadius, rules.action.heavyAttackReach),
+        ultimate,
     };
+}
+}  // namespace
+
+ChessAbilityMetadata chessAbilityMetadata(
+    const ChessGameContent& content,
+    const ChessMagicDefinition& magic,
+    std::vector<ChessAbilityStarPower> powerByStar,
+    EffectDescriptionStyle descriptionStyle, bool ultimate)
+{
+    return abilityMetadata(content, magic, std::move(powerByStar), descriptionStyle, ultimate, nullptr);
+}
+
+bool validateChessPoolAttackForms(const ChessGameContent& content, const ChessDiagnosticSink& diagnostics)
+{
+    bool valid = true;
+    for (const int roleId : content.poolRoleIds())
+    {
+        const auto* role = content.role(roleId);
+        if (!role)
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋池武學",
+                std::format("找不到棋池角色 {}", roleId));
+            valid = false;
+            continue;
+        }
+        for (int star = 1; star <= ROLE_MAGIC_COUNT / SLOTS_PER_STAR; ++star)
+        {
+            const auto skills = chessRoleMagicsForStar(content, *role, star);
+            if (skills.empty()) continue;
+            const auto& normal = *skills.front().first;
+            const auto& ultimate = *skills.back().first;
+            const auto normalForm = Battle::resolveBattleAttackForm(
+                Battle::battleSkillOperation(normal.AttackAreaType), normal.RangedAttackForm);
+            if (isCloseRangePoolForm(normalForm)) continue;
+            const auto delivery = abilityDeliverySettings(ultimate, ultimateEffects(content, ultimate.ID));
+            const auto ultimateForm = Battle::resolveBattleAttackForm(
+                Battle::battleSkillOperation(delivery.attackAreaType, delivery.forceRanged), ultimate.RangedAttackForm);
+            if (!isCloseRangePoolForm(ultimateForm)) continue;
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋池武學",
+                std::format("{}（{}星）的普攻「{}」為{}，絕招「{}」為{}。遠距普攻須搭配遠程、扇形或連鎖絕招",
+                    role->Name, star, normal.Name, chessAttackFormLabel(normalForm),
+                    ultimate.Name, chessAttackFormLabel(ultimateForm)));
+            valid = false;
+        }
+    }
+    return valid;
 }
 
 std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
     const ChessGameContent& content,
     const ChessRoleDefinition& role,
     int star,
-    EffectDescriptionStyle descriptionStyle)
+    EffectDescriptionStyle descriptionStyle,
+    const ChessAbilityLoadout& loadout)
 {
     std::vector<ChessAbilityMetadata> result;
     const auto skills = chessRoleMagicsForStar(content, role, star);
-    for (std::size_t i = 0; i < skills.size(); ++i)
+    if (skills.empty()) return result;
+    for (const bool ultimate : {false, true})
     {
-        const auto& [magic, power] = skills[i];
-        result.push_back(chessAbilityMetadata(
-            content,
-            *magic,
-            {{star, power}},
-            descriptionStyle, i + 1 == skills.size()));
+        const auto& [magic, power] = ultimate ? skills.back() : skills.front();
+        result.push_back(abilityMetadata(content, *magic, {{star, power}}, descriptionStyle, ultimate,
+            loadoutRangeOverride(content, role.ID, loadout, ultimate)));
     }
     return result;
 }
@@ -391,40 +513,18 @@ ChessRoleMetadata chessRoleMetadata(
     result.name = role->Name;
     result.cost = role->Cost;
     result.baseStats = chessBaseRoleStats(*role);
-    std::map<int, std::size_t> abilityIndexes;
-    for (int slot = 0; slot < ROLE_MAGIC_COUNT; ++slot)
+    std::map<std::pair<int, bool>, std::size_t> abilityIndexes;
+    for (int star = 1; star <= ROLE_MAGIC_COUNT / SLOTS_PER_STAR; ++star)
     {
-        const int magicId = role->MagicID[slot];
-        if (magicId <= 0)
+        for (auto& ability : chessAbilitiesForRoleStar(content, *role, star, descriptionStyle))
         {
-            continue;
-        }
-        const int star = slot / SLOTS_PER_STAR + 1;
-        if (const auto found = abilityIndexes.find(magicId); found != abilityIndexes.end())
-        {
-            auto& powerByStar = result.abilities[found->second].powerByStar;
-            const auto existing = std::ranges::find(
-                powerByStar,
-                star,
-                &ChessAbilityStarPower::star);
-            if (existing == powerByStar.end())
-            {
-                powerByStar.push_back({star, role->MagicPower[slot]});
-            }
+            const auto [index, inserted] = abilityIndexes.try_emplace(
+                std::pair{ability.magicId, ability.ultimate}, result.abilities.size());
+            if (inserted)
+                result.abilities.push_back(std::move(ability));
             else
-            {
-                existing->power = std::max(existing->power, role->MagicPower[slot]);
-            }
-            continue;
+                result.abilities[index->second].powerByStar.push_back(ability.powerByStar.front());
         }
-        const auto* magic = content.magic(magicId);
-        assert(magic);
-        abilityIndexes.emplace(magicId, result.abilities.size());
-        result.abilities.push_back(chessAbilityMetadata(
-            content,
-            *magic,
-            {{star, role->MagicPower[slot]}},
-            descriptionStyle));
     }
     for (const auto& combo : content.combos())
     {

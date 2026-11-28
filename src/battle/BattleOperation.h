@@ -9,7 +9,7 @@ enum class BattleOperationType
 {
     None = -1,
     Melee = 0,
-    TrackingProjectile = 1,
+    HeavyCast = 1, // 面型武功的短距出招與重擊係數。
     RangedProjectile = 2,
     Dash = 3,
 };
@@ -17,7 +17,7 @@ enum class BattleOperationType
 inline bool isBattleOperation(BattleOperationType operation)
 {
     return operation == BattleOperationType::Melee
-        || operation == BattleOperationType::TrackingProjectile
+        || operation == BattleOperationType::HeavyCast
         || operation == BattleOperationType::RangedProjectile
         || operation == BattleOperationType::Dash;
 }
@@ -26,7 +26,7 @@ inline int battleOperationDamagePct(BattleOperationType operation)
 {
     switch (operation)
     {
-    case BattleOperationType::TrackingProjectile:
+    case BattleOperationType::HeavyCast:
         return 150;
     default:
         return 100;

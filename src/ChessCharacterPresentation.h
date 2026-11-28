@@ -1,14 +1,10 @@
 #pragma once
 
-#include "BattlefieldData.h"
 #include "ChessGameSession.h"
 #include "ChessMenuFormatting.h"
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessPresentationHelpers.h"
 #include "ChessUiCommon.h"
-#include "battle/BattleCombatIntent.h"
-#include "battle/BattleGeometry.h"
-#include "battle/BattleRuntimeRules.h"
 
 #include <array>
 #include <format>
@@ -123,7 +119,8 @@ inline ChessCharacterEntry chessCharacterSynergyEntry(const ComboDef& combo, con
 }
 
 inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameContent& content,
-    int roleId, int star, const std::array<int, 2>& equipmentItemIds)
+    int roleId, int star, const std::array<int, 2>& equipmentItemIds,
+    std::span<const ChessAbilityMetadata> abilities)
 {
     const auto* role = content.role(roleId);
     assert(role);
@@ -134,24 +131,14 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
         .star = star,
         .name = role->Name,
     };
-    const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact);
-    const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount);
     for (const auto& ability : abilities)
     {
-        ChessCharacterEntry entry{ .id = ability.magicId, .title = ability.name, .value = std::to_string(ability.powerByStar.front().power), .ultimate = &ability == &abilities.back() };
-        const auto operation = ability.baseOperation;
-        entry.attackForm = ability.form;
-        const auto& attackDescription = ability.geometry;
-        const double reach = Battle::battleAttackReach(operation, ability.form, ability.selectDistance,
-            rules.movementConfig, rules.castGeometry, rules.meleeAttackHitRadius, rules.action.heavyAttackReach);
-        entry.attackReachPixels = reach;
-        entry.tooltip = std::format("基礎出招距離{:.0f}像素 · {}", reach, attackDescription);
-        if (entry.ultimate)
-        {
-            const auto effects = panelTextRowsForEffectDescription(ability.effects);
-            entry.details.insert(entry.details.end(), effects.begin(), effects.end());
-        }
-        entry.details.push_back({ .text = attackDescription,
+        ChessCharacterEntry entry{ .id = ability.magicId, .title = ability.name,
+            .value = std::to_string(ability.powerByStar.front().power), .ultimate = ability.ultimate,
+            .attackForm = ability.form, .attackReachPixels = ability.attackReachPixels,
+            .tooltip = std::format("出招距離{:.0f}像素 · {}", ability.attackReachPixels, ability.geometry),
+            .details = panelTextRowsForEffectDescription(ability.effects) };
+        entry.details.push_back({ .text = ability.geometry,
             .spacingBefore = entry.details.empty() ? 0 : 12 });
         result.abilities.push_back(std::move(entry));
     }
@@ -196,18 +183,40 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     assert(instanceId < 0 || (piece && piece->roleId == roleId));
     auto preview = piece ? *piece : ChessSessionPiece{ };
     preview.star = star;
-    std::array<int, 2> equipmentItemIds{ -1, -1 };
+    ChessAbilityLoadout loadout;
     if (piece)
     {
         for (int slot = 0; slot < 2; ++slot)
         {
             if (const auto* equipment = equipmentInstance(state, slot == 0 ? piece->weaponInstanceId : piece->armorInstanceId))
             {
-                equipmentItemIds[slot] = equipment->itemId;
+                loadout.equipmentItemIds[slot] = equipment->itemId;
             }
         }
     }
-    auto result = buildChessCharacterContent(content, roleId, star, equipmentItemIds);
+    if (piece) loadout.neigongIds = &state.obtainedNeigongIds;
+    std::vector<ChessCharacterEntry> synergies;
+    const auto progressByCombo = evaluateChessComboProgresses(state, content);
+    for (std::size_t i = 0; i < content.combos().size(); ++i)
+    {
+        const auto& combo = content.combos()[i];
+        const auto& progress = progressByCombo[i];
+        const bool contributes = piece && std::ranges::any_of(progress.contributions, [&](const auto& contribution)
+            {
+                return std::ranges::contains(contribution.unitIds, piece->instanceId);
+            });
+        if (contributes && progress.active)
+            loadout.activeComboRules.push_back(combo.thresholds[progress.activeThresholdIndex].rules);
+        if (combo.isNpcOnly || (!contributes && !std::ranges::contains(combo.memberRoleIds, roleId)))
+            continue;
+        const auto metadata = chessComboMetadata(content, combo, progress.physicalCount, progress.effectiveCount,
+            progress.activeThresholdIndex, progress.nextThresholdIndex, progress.contributions,
+            EffectDescriptionStyle::Compact, progress.requiredCounts);
+        synergies.push_back(chessCharacterSynergyEntry(combo, metadata));
+    }
+    const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact, loadout);
+    auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities);
+    result.synergies = std::move(synergies);
     result.equipmentEditable = piece && context == ChessCharacterContext::Owned;
     result.banned = state.bannedRoleIds.contains(roleId);
     result.context = piece                     ? (piece->star != star ? "升星預覽" : piece->deployed ? "出戰中" :
@@ -227,26 +236,6 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
         result.stats = chessRoleStats(*role, content.balance(), star, 0);
     }
 
-    for (const auto& combo : content.combos())
-    {
-        if (combo.isNpcOnly)
-        {
-            continue;
-        }
-        const auto progress = evaluateChessComboProgress(state, content, combo);
-        const bool contributes = piece && std::ranges::any_of(progress.contributions, [&](const auto& contribution)
-                                     {
-                                         return std::ranges::contains(contribution.unitIds, piece->instanceId);
-                                     });
-        if (!contributes && !std::ranges::contains(combo.memberRoleIds, roleId))
-        {
-            continue;
-        }
-        const auto metadata = chessComboMetadata(content, combo, progress.physicalCount, progress.effectiveCount,
-            progress.activeThresholdIndex, progress.nextThresholdIndex, progress.contributions,
-            EffectDescriptionStyle::Compact, progress.requiredCounts);
-        result.synergies.push_back(chessCharacterSynergyEntry(combo, metadata));
-    }
     return result;
 }
 
@@ -255,7 +244,8 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
     const ChessPreparedBattleUnitAnalysis& unit, std::span<const ChessComboMetadata> synergies)
 {
     assert(unit.initializedCombatStats);
-    auto result = buildChessCharacterContent(content, unit.roleId, unit.star, { unit.weaponItemId, unit.armorItemId });
+    auto result = buildChessCharacterContent(content, unit.roleId, unit.star,
+        {unit.weaponItemId, unit.armorItemId}, unit.abilities);
     result.showCost = false;
     result.context = unit.team == 0 ? "我方陣容" : "敵方陣容";
     result.statsNote = "開戰屬性，含星級、裝備與陣容加成";

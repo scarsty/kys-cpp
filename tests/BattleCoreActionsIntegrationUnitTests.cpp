@@ -563,7 +563,7 @@ TEST_CASE("BattleFrameRunner_AreaSkillUsesHeavyReachForMovementAndCast", "[battl
     CHECK(caster.motion.position.y == Catch::Approx(20.0));
     auto pending = state.units.require(0).pendingCast();
     REQUIRE(pending != nullptr);
-    CHECK(pending->operationType == BattleOperationType::TrackingProjectile);
+    CHECK(pending->operationType == BattleOperationType::HeavyCast);
     CHECK(pending->skillPlan.reach == Catch::Approx(SceneTileWidth * 4.0));
     CHECK(pending->skillPlan.blinkReach == Catch::Approx(SceneTileWidth * 4.0));
 }
@@ -902,7 +902,7 @@ TEST_CASE("BattleFrameRunner_RuntimeCastStartFacesTargetDirection", "[battle][co
 }
 
 
-TEST_CASE("A homing ranged ultimate keeps all contact hits on one projectile", "[battle][core][runtime]")
+TEST_CASE("A heavy ranged ultimate keeps all contact hits on one straight projectile", "[battle][core][runtime]")
 {
     BattleRuntimeState state;
     configureRuntimeMovement(state, worldWith({
@@ -931,9 +931,9 @@ TEST_CASE("A homing ranged ultimate keeps all contact hits on one projectile", "
 
     auto& caster = state.units.requireCore(0);
     caster.haveAction = true;
-    caster.operationType = BattleOperationType::TrackingProjectile;
+    caster.operationType = BattleOperationType::HeavyCast;
     caster.animation.actType = 1;
-    caster.animation.actFrame = state.action.castConfig.castFrames[battleOperationIndex(BattleOperationType::TrackingProjectile)];
+    caster.animation.actFrame = state.action.castConfig.castFrames[battleOperationIndex(BattleOperationType::HeavyCast)];
     caster.animation.cooldown = 20;
 
     auto result = runBattleFrame(state);
@@ -948,8 +948,8 @@ TEST_CASE("A homing ranged ultimate keeps all contact hits on one projectile", "
             return event.type == BattleVisualEventType::ProjectileSpawned;
         });
     REQUIRE(spawned.size() == 1);
-    CHECK(spawned[0].targetUnitId == 1);
-    CHECK(state.attacks.attacks.front().state.track);
+    CHECK(spawned[0].targetUnitId == -1);
+    CHECK_FALSE(state.attacks.attacks.front().state.track);
     CHECK(state.attacks.attacks.front().state.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
 }
 

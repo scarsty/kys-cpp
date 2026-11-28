@@ -120,10 +120,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         if (!point) continue;
         if (effect.WugongVfx)
         {
-            auto phase = effect.WugongPhase;
-            if (phase == BattleVfxPhase::Impact && effect.WugongVfx->flightEftId == KysChess::EFT_BELL_PROJECTILE
-                && !effect.TautCord)
-                phase = BattleVfxPhase::Cancel; // 平擊只在鈴口留下一點金光。
+            const auto phase = effect.WugongPhase;
             const auto draw = [&](int frame, float angle, float scale, float opacity) {
                 drawBattleWugongSprite(*effect.WugongVfx, phase, frame, effect.TotalFrame,
                     point->anchor, point->scale * spriteScale * scale, angle, sample.reveal,

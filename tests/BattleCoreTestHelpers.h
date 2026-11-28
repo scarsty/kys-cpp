@@ -968,7 +968,6 @@ inline BattleCastConfig frameCastConfig()
     config.strengthenedMeleeTotalFrame = 30;
     config.strengthenedMeleeSelectDistanceDivisor = 2.0;
     config.strengthenedMeleeStrengthPct = 200;
-    config.trackingProjectileTotalFrame = 120;
     config.dashHitTotalFrame = 30;
     config.strengthenedMeleeOperationCountThreshold = 2;
     return config;

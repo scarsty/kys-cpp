@@ -60,7 +60,7 @@ double battleAttackReach(
     case BattleOperationType::Melee:
         reach = movement.meleeAttackReach;
         break;
-    case BattleOperationType::TrackingProjectile:
+    case BattleOperationType::HeavyCast:
         reach = heavyAttackReach;
         break;
     case BattleOperationType::RangedProjectile:

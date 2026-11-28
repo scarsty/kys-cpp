@@ -122,7 +122,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
         {"戰鬥與日誌", {
             {std::format("扇形向前掃，絕招行程延伸50%。環形在比近戰多一格處出招，向四周擴散，絕招波前主擊威力提高{}%", Battle::BattleRingUltimateBonusPct)},
             {std::format("近戰絕招強化追擊並分攤濺射。連鎖跳向最近的未命中敵人，絕招首擊威力{}%、多一跳，每跳衰減降至原先的六成", Battle::BattleChainUltimateOpeningPct)},
-            {"遠程武功依招式直射或追向目標，絕招命中時追加三次35%傷害"},
+            {"遠程武功直射，通常在絕招命中時追加三次35%傷害。追蹤效果見各招式、裝備與羈絆說明"},
             {"佈陣預設開啟；戰前可選「地圖佈陣」或「列表佈陣」，返回後仍可切換另一種方式", Tone::Highlight},
             {"開戰後自動戰鬥，右上圖示可切換速度、視角、鏡頭及暫停"},
             {"日誌隨時可開啟，戰鬥會繼續，內容即時更新；需要仔細閱讀時，可在日誌內暫停戰鬥", Tone::Information},

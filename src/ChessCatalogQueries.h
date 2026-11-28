@@ -5,8 +5,10 @@
 #include "ChessSessionTypes.h"
 #include "battle/BattleAttackForm.h"
 
+#include <array>
 #include <cstddef>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -68,8 +70,16 @@ struct ChessAbilityMetadata
     std::string geometry;
     RenderedEffectDescription effects;
     std::string effectNote;
-    Battle::BattleOperationType baseOperation{};
     Battle::BattleAttackForm form{};
+    double attackReachPixels{};
+    bool ultimate{};
+};
+
+struct ChessAbilityLoadout
+{
+    std::array<int, 2> equipmentItemIds{-1, -1};
+    std::vector<std::span<const EffectRule>> activeComboRules;
+    const std::set<int>* neigongIds{};
 };
 
 struct ChessRoleMetadata
@@ -213,6 +223,7 @@ ChessCalculatedStats chessStatDelta(
     const ChessCalculatedStats& baseline);
 
 const char* chessAttackFormLabel(Battle::BattleAttackForm form);
+bool validateChessPoolAttackForms(const ChessGameContent& content, const ChessDiagnosticSink& diagnostics);
 ChessAbilityMetadata chessAbilityMetadata(
     const ChessGameContent& content,
     const ChessMagicDefinition& magic,
@@ -223,7 +234,8 @@ std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
     const ChessGameContent& content,
     const ChessRoleDefinition& role,
     int star,
-    EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full);
+    EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full,
+    const ChessAbilityLoadout& loadout = {});
 ChessRoleMetadata chessRoleMetadata(
     const ChessGameContent& content,
     int roleId,

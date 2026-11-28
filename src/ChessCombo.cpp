@@ -91,11 +91,12 @@ ChessComboResolverDefinition resolverDefinition(const ComboDef& combo)
     return result;
 }
 
-std::vector<ResolvedChessCombo> resolveRosterCombos(
-    const ChessSessionState& state,
-    const ChessGameContent& content)
+}
+
+std::vector<ResolvedChessCombo> resolveChessRosterCombos(
+    const ChessGameContent& content, std::span<const ChessComboResolverUnit> units,
+    const ChessComboModifiers& modifiers)
 {
-    const auto units = resolverUnits(state, content);
     const auto equipmentRules = resolverEquipmentRules(content);
     std::vector<ChessComboResolverDefinition> definitions;
     definitions.reserve(content.combos().size());
@@ -103,9 +104,15 @@ std::vector<ResolvedChessCombo> resolveRosterCombos(
     {
         definitions.push_back(resolverDefinition(combo));
     }
-    return resolveChessCombos(units, equipmentRules, definitions, chessComboModifiers(state, content));
+    return resolveChessCombos(units, equipmentRules, definitions, modifiers);
 }
 
+namespace
+{
+std::vector<ResolvedChessCombo> resolveRosterCombos(const ChessSessionState& state, const ChessGameContent& content)
+{
+    return resolveChessRosterCombos(content, resolverUnits(state, content), chessComboModifiers(state, content));
+}
 }
 
 ChessComboModifiers chessComboModifiers(

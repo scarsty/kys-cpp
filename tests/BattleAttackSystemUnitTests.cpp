@@ -1013,7 +1013,7 @@ TEST_CASE("BattleAttackSystem_ProjectileCancelEventCarriesSourceIdsAndScaledDama
     auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
     auto lhs = attack(10, 1, 0, 0);
     lhs.frame = 5;
-    lhs.state.operationType = BattleOperationType::TrackingProjectile;
+    lhs.state.operationType = BattleOperationType::HeavyCast;
     lhs.state.projectileCancelDamage = 11;
     auto rhs = attack(11, 2, 20, 0);
     rhs.frame = 5;
@@ -1348,7 +1348,7 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     auto world = attackWorld();
     auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0) });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.operationType = BattleOperationType::TrackingProjectile;
+    projectile.state.operationType = BattleOperationType::HeavyCast;
     projectile.state.preferredTargetUnitId = 2;
     projectile.state.requirePreferredTarget = true;
     projectile.state.velocity = { 9, 0, 0 };
@@ -1405,7 +1405,7 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     CHECK(snapshot.payload.delivery.kind() == BattleAttackDeliveryKind::Projectile);
     CHECK(snapshot.payload.payloadClass.kind() == BattleProjectilePayloadKind::Combat);
     CHECK(snapshot.payload.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary);
-    CHECK(snapshot.payload.operationType == BattleOperationType::TrackingProjectile);
+    CHECK(snapshot.payload.operationType == BattleOperationType::HeavyCast);
     CHECK(snapshot.payload.preferredTargetUnitId == 2);
     CHECK(snapshot.payload.requirePreferredTarget);
     CHECK(snapshot.payload.totalFrame == 90);

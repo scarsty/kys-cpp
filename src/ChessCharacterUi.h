@@ -66,7 +66,9 @@ inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect fra
     const auto title = entry.title + (entry.ultimate && stacked ? " · 絕招" : "");
     const auto& value = entry.value;
     const int valueSize = entry.imageGroup == "chess-synergies" ? size + 2 : size - 2;
-    const int styleWidth = entry.attackForm ? 2 * valueSize + 4 : 0;
+    const int formIconSize = size;
+    const int formIconSpace = formIconSize + 4;
+    const int styleWidth = entry.attackForm ? formIconSpace + 2 * valueSize + 4 : 0;
     const int valueWidth = Font::getTextDrawSize(value) * valueSize / 2 + 12 + styleWidth;
     label(title, size, x, frame.y + 6, color,
         frame.x + frame.w - x - (stacked ? 8 : valueWidth));
@@ -74,7 +76,10 @@ inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect fra
     const int valueY = frame.y + (stacked ? size + 12 : 6);
     if (entry.attackForm)
     {
-        label(chessAttackFormLabel(*entry.attackForm), valueSize, valueX, valueY, muted, styleWidth);
+        asset("chess-preparation", iconId(attackFormIcon(*entry.attackForm)),
+            {valueX, valueY - 1, formIconSize, formIconSize}, false, ink);
+        label(chessAttackFormLabel(*entry.attackForm), valueSize, valueX + formIconSpace, valueY,
+            muted, styleWidth - formIconSpace);
     }
     label(value, valueSize, valueX + styleWidth, valueY,
         entry.imageGroup == "chess-synergies" && entry.active ? positive : muted,
@@ -341,7 +346,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                         rangeRow = rows.size() - 1;
                         const int spacingBefore = std::exchange(rows.back().spacingBefore, 0);
                         rows.insert(rows.end() - 1, {
-                                                        .text = std::format("基礎出招距離 {:.0f}像素", *selected.attackReachPixels),
+                                                        .text = std::format("出招距離 {:.0f}像素", *selected.attackReachPixels),
                                                         .spacingBefore = spacingBefore,
                                                         .spacingAfter = 4,
                                                     });
@@ -354,8 +359,8 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                         const int lineX = body.x + line.indentPixels, lineY = body.y + line.y;
                         if (rangeRow == line.sourceRow)
                         {
-                            const int valueX = lineX + line.fontSize * 6 + 8;
-                            label("基礎出招距離", line.fontSize, lineX, lineY, muted, width - line.indentPixels);
+                            const int valueX = lineX + line.fontSize * 4 + 8;
+                            label("出招距離", line.fontSize, lineX, lineY, muted, width - line.indentPixels);
                             label(std::format("{:.0f}像素", *selected.attackReachPixels), line.fontSize, valueX, lineY, gold, width - (valueX - x));
                         }
                         else

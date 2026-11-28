@@ -103,7 +103,6 @@ struct BattleCastConfig
     int strengthenedMeleeTotalFrame{ };
     double strengthenedMeleeSelectDistanceDivisor{ };
     int strengthenedMeleeStrengthPct{ };
-    int trackingProjectileTotalFrame{ };
     int dashHitTotalFrame{ };
     int strengthenedMeleeOperationCountThreshold{ };
 };

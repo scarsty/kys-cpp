@@ -547,9 +547,12 @@ class ChessCliTests(unittest.TestCase):
                 self.assertIsInstance(row["text"], str)
                 self.assertTrue(row["text"].strip())
 
-        assert_structured_description(role["abilities"][0]["effects"])
-        self.assertNotIn("effect_note", role["abilities"][0])
-        self.assertIn("power_by_star", role["abilities"][0])
+        ultimate = next(ability for ability in role["abilities"] if ability["ultimate"])
+        self.assertTrue(ultimate["attack_form"])
+        self.assertGreater(ultimate["attack_reach_pixels"], 0)
+        assert_structured_description(ultimate["effects"])
+        self.assertNotIn("effect_note", ultimate)
+        self.assertIn("power_by_star", ultimate)
         deployment = legal["result"]
         self.assertEqual(
             deployment["example"],

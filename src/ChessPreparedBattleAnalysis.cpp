@@ -16,12 +16,11 @@ namespace
 
 std::vector<ChessComboMetadata> activeTeamSynergies(
     const ChessGameContent& content,
-    const std::vector<Battle::BattleSetupRosterUnit>& roster,
-    const Battle::BattleRuntimeSetupSeed& setup,
+    std::span<const ResolvedChessCombo> combos,
     std::optional<EffectDescriptionStyle> descriptionStyle)
 {
     std::vector<ChessComboMetadata> result;
-    for (const auto& resolved : Battle::resolveBattleSetupCombos(roster, setup))
+    for (const auto& resolved : combos)
     {
         if (resolved.activeThresholdIndex < 0)
         {
@@ -69,6 +68,31 @@ std::vector<ChessComboMetadata> activeTeamSynergies(
     return result;
 }
 
+void populateAbilities(const ChessGameContent& content, const PreparedChessBattle& prepared,
+    const std::array<std::vector<ResolvedChessCombo>, 2>& teamCombos,
+    EffectDescriptionStyle descriptionStyle, std::span<ChessPreparedBattleUnitAnalysis> units)
+{
+    for (auto& unit : units)
+    {
+        ChessAbilityLoadout loadout{
+            .equipmentItemIds = {unit.weaponItemId, unit.armorItemId},
+            .neigongIds = &prepared.obtainedNeigongIdsByTeam[unit.team],
+        };
+        for (const auto& synergy : teamCombos[unit.team])
+        {
+            if (synergy.activeThresholdIndex < 0
+                || !std::ranges::any_of(synergy.contributions, [&](const auto& contribution) {
+                    return std::ranges::contains(contribution.unitIds, unit.unitId);
+                })) continue;
+            const auto combo = std::ranges::find(content.combos(), synergy.id, &ComboDef::id);
+            assert(combo != content.combos().end());
+            loadout.activeComboRules.push_back(combo->thresholds[synergy.activeThresholdIndex].rules);
+        }
+        unit.abilities = chessAbilitiesForRoleStar(content, *content.role(unit.roleId),
+            unit.star, descriptionStyle, loadout);
+    }
+}
+
 void appendSkillAssets(
     const ChessGameContent& content,
     ChessPreparedBattleAssetIds& assets,
@@ -101,7 +125,7 @@ ChessPreparedBattleAnalysis analyzeChessChallengeEnemies(
         preview.units.push_back({.unitId = static_cast<int>(preview.units.size()) + 1,
             .roleId = enemy.roleId, .team = 1, .star = enemy.star,
             .weaponItemId = enemy.weaponId, .armorItemId = enemy.armorId});
-    return analyzePreparedChessBattle(preview, content, kChessBattleFrameLimit);
+    return analyzePreparedChessBattle(preview, content, kChessBattleFrameLimit, EffectDescriptionStyle::Compact);
 }
 
 std::array<std::vector<ChessComboMetadata>, 2> preparedChessBattleSynergies(
@@ -110,8 +134,8 @@ std::array<std::vector<ChessComboMetadata>, 2> preparedChessBattleSynergies(
 {
     const auto input = BattleSetupFactory::build(prepared, content, kChessBattleFrameLimit);
     return {
-        activeTeamSynergies(content, input.setup.allyRoster, input.setup, std::nullopt),
-        activeTeamSynergies(content, input.setup.enemyRoster, input.setup, std::nullopt),
+        activeTeamSynergies(content, Battle::resolveBattleSetupCombos(input.setup.allyRoster, input.setup), std::nullopt),
+        activeTeamSynergies(content, Battle::resolveBattleSetupCombos(input.setup.enemyRoster, input.setup), std::nullopt),
     };
 }
 
@@ -175,21 +199,23 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
     {
         const auto& source = prepared.units[index];
         auto& unit = result.units[index];
-        const auto* role = content.role(source.roleId);
-        assert(role);
         unit.baselineStats = chessPreparedUnitBaselineStats(content, source);
-        if (descriptionStyle)
-        {
-            unit.abilities = chessAbilitiesForRoleStar(
-                content,
-                *role,
-                source.star,
-                *descriptionStyle);
-        }
     }
 
     if (prepared.chosenMapId < 0 && !prepared.mapCandidates.empty())
     {
+        if (descriptionStyle)
+        {
+            std::array<std::vector<ChessComboResolverUnit>, 2> roster;
+            for (const auto& unit : prepared.units)
+                roster[unit.team].push_back({unit.roleId, unit.star, content.role(unit.roleId)->Cost,
+                    unit.weaponItemId, unit.armorItemId, unit.unitId});
+            const std::array teamCombos{
+                resolveChessRosterCombos(content, roster[0], prepared.comboModifiersByTeam[0]),
+                resolveChessRosterCombos(content, roster[1], prepared.comboModifiersByTeam[1]),
+            };
+            populateAbilities(content, prepared, teamCombos, *descriptionStyle, result.units);
+        }
         return result;
     }
 
@@ -197,16 +223,14 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
         prepared,
         content,
         maximumFrames);
-    result.allySynergies = activeTeamSynergies(
-        content,
-        input.setup.allyRoster,
-        input.setup,
-        descriptionStyle);
-    result.enemySynergies = activeTeamSynergies(
-        content,
-        input.setup.enemyRoster,
-        input.setup,
-        descriptionStyle);
+    const std::array teamCombos{
+        Battle::resolveBattleSetupCombos(input.setup.allyRoster, input.setup),
+        Battle::resolveBattleSetupCombos(input.setup.enemyRoster, input.setup),
+    };
+    result.allySynergies = activeTeamSynergies(content, teamCombos[0], descriptionStyle);
+    result.enemySynergies = activeTeamSynergies(content, teamCombos[1], descriptionStyle);
+    if (descriptionStyle)
+        populateAbilities(content, prepared, teamCombos, *descriptionStyle, result.units);
 
     std::set<int> seenMagicIds;
     for (const auto& setupUnit : input.units)

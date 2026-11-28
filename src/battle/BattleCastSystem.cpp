@@ -223,7 +223,7 @@ BattlePresentationColor ultimateTextColor()
 
 double spawnOffsetForOperation(const BattleCastGeometry& geometry, BattleOperationType operationType)
 {
-    if (operationType == BattleOperationType::TrackingProjectile
+    if (operationType == BattleOperationType::HeavyCast
         || operationType == BattleOperationType::RangedProjectile)
     {
         assert(geometry.projectileSpawnOffset > 0.0);
@@ -238,7 +238,7 @@ BattleAttackDelivery deliveryForCastAttack(
     BattleOperationType operationType)
 {
     if (operationType == BattleOperationType::RangedProjectile
-        || operationType == BattleOperationType::TrackingProjectile)
+        || operationType == BattleOperationType::HeavyCast)
     {
         return BattleAttackDelivery::projectile();
     }
@@ -312,10 +312,8 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     {
         const double speed = projectileSpeedForSkill(input.geometry, selectedSkill);
         hit.velocity = scaled(facing, speed);
-        hit.track = form == BattleAttackForm::Ranged && operationType == BattleOperationType::TrackingProjectile;
-        hit.totalFrame = hit.track ? input.config.trackingProjectileTotalFrame
-            : projectileFramesForSelectDistance(input.geometry, selectedSkill.selectDistance, speed,
-                form == BattleAttackForm::Fan ? battleFanTravelPct(ultimate) : 100);
+        hit.totalFrame = projectileFramesForSelectDistance(input.geometry, selectedSkill.selectDistance, speed,
+            form == BattleAttackForm::Fan ? battleFanTravelPct(ultimate) : 100);
         hit.through = form == BattleAttackForm::Ranged && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2);
         if (isBattleWave(hit.attackForm))
         {
@@ -327,7 +325,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
                 if (ultimate) hit.strengthPct += BattleRingUltimateBonusPct;
             }
         }
-        if (primary && !hit.track) hit.preferredTargetUnitId = -1;
+        if (primary) hit.preferredTargetUnitId = -1;
     }
     if (primary) hit.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
     if (ultimate && form == BattleAttackForm::Ranged)
@@ -347,7 +345,7 @@ std::vector<BattleAttackSpawnRequest> makeDashRequests(
     assert(input.geometry.dashHitFrameStep > 0);
     assert(!input.unit.emitDashFollowUpSkillAttack
         || (input.unit.dashFollowUpOperationType == BattleOperationType::Melee
-            || input.unit.dashFollowUpOperationType == BattleOperationType::TrackingProjectile
+            || input.unit.dashFollowUpOperationType == BattleOperationType::HeavyCast
             || input.unit.dashFollowUpOperationType == BattleOperationType::RangedProjectile));
 
     std::vector<BattleAttackSpawnRequest> requests;
@@ -391,7 +389,7 @@ std::vector<BattleAttackSpawnRequest> makeAttackSpawnRequests(
     switch (result.decision.operationType)
     {
     case BattleOperationType::Melee:
-    case BattleOperationType::TrackingProjectile:
+    case BattleOperationType::HeavyCast:
     case BattleOperationType::RangedProjectile:
         return {makeSkillRequest(result, input, selectedSkill, result.decision.operationType,
             BattleAttackCastSubrequestKind::SkillHit)};

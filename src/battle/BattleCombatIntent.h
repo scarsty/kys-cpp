@@ -4,9 +4,25 @@
 
 #include <string>
 
+namespace KysChess
+{
+struct ModifyCastAction;
+}
+
 namespace KysChess::Battle
 {
 inline constexpr int DefaultForcedRangedSelectDistance = 6;
+
+struct BattleSkillDeliverySettings
+{
+    int attackAreaType{};
+    int selectDistance{};
+    int projectileSpeedPct{};
+    bool forceRanged{};
+};
+
+BattleSkillDeliverySettings battleSkillDeliverySettings(
+    int area, int selectDistance, int projectileSpeedPct, const ModifyCastAction* rangeOverride);
 
 struct BattleSkillState
 {

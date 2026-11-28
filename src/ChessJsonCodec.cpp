@@ -247,6 +247,8 @@ AbilityDto abilityDto(
     AbilityDto dto;
     dto.magic_id = metadata.magicId;
     dto.name = metadata.name;
+    dto.ultimate = metadata.ultimate;
+    dto.attack_form = chessAttackFormLabel(metadata.form);
     const bool compact = detail == CatalogDetail::Compact;
     const bool constantPower = !metadata.powerByStar.empty()
         && std::ranges::all_of(metadata.powerByStar, [&](const auto& power) {
@@ -267,6 +269,7 @@ AbilityDto abilityDto(
     dto.mp_cost = metadata.mpCost;
     dto.shape = metadata.shape;
     dto.select_distance = metadata.selectDistance;
+    dto.attack_reach_pixels = metadata.attackReachPixels;
     if (!compact)
     {
         dto.geometry = metadata.geometry;

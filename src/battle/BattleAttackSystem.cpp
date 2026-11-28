@@ -38,7 +38,7 @@ struct ProjectileCancelSearchCandidate
 bool isProjectileOperation(BattleOperationType operationType)
 {
     return operationType == BattleOperationType::RangedProjectile
-        || operationType == BattleOperationType::TrackingProjectile;
+        || operationType == BattleOperationType::HeavyCast;
 }
 
 bool segmentBoundsCanOverlap(

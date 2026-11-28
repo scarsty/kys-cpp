@@ -75,7 +75,7 @@ struct PiercingFan final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "將{}道貫穿攻擊展開{}度，每道造成{}%傷害，同一目標只受擊一次；近戰追加部分由命中點半徑{}像素內的敵人分攤",
+                "將{}道貫穿攻擊展開{}度，每道造成{}%傷害，同一目標只受擊一次，近戰施放時追加攻擊由命中點半徑{}像素內的敵人分攤",
                 彈道數, 展開角度, 傷害百分比, Battle::BattleMeleeSplashRadius);
         }
         return std::format(
@@ -994,9 +994,10 @@ struct FastRangedAttack final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("武功改為遠程攻擊，彈道速度為{}%，選擇距離為{}格", 彈速百分比, 射程格數);
+            return std::format("普攻與絕招皆可遠距出招，採用武功各自的遠程形態，彈道速度為{}%，選擇距離為{}格",
+                彈速百分比, 射程格數);
         }
-        return std::format("改為遠程：彈速{}%，射程{}格", 彈速百分比, 射程格數);
+        return std::format("普攻與絕招依武功形態遠距出招，彈速{}%，選擇距離{}格", 彈速百分比, 射程格數);
     }
 };
 

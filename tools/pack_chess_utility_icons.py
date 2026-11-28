@@ -11,11 +11,13 @@ from PIL import Image, ImageOps
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "tmp/asset-sources/preparation-icons"
 ATLAS = ROOT.parent / "asset-sources/chess-preparation/chess-utility-atlas.png"
+ATTACK_FORM_ATLAS = ROOT.parent / "asset-sources/chess-preparation/chess-attack-forms-atlas.png"
 ARCHIVE = ROOT / "work/game-dev/resource/chess-preparation.zip"
 PREVIEW = ROOT / "output/preparation-icons/utility-preview.png"
 NAMES = ("character", "formation", "load", "save", "search", "transfer")
 SOURCE_ICONS = {39: "ban", 40: "catalog", 41: "expedition", 42: "duel"}
 CHARACTER_NAMES = ("luck", "victory", "light-strike", "heavy-strike", "ranged-strike")
+ATTACK_FORM_NAMES = ("melee", "ranged", "fan", "ring", "chain")
 CHARACTER_SOURCES = ROOT.parent / "asset-sources/chess-character-icons"
 HELP_SOURCE = ROOT.parent / "asset-sources/chess-help/chess-help.png"
 BATTLE_SOURCES = ROOT / "tmp/asset-sources/battle-controls"
@@ -60,10 +62,12 @@ def main() -> None:
     selection.add_argument("--character-only", action="store_true", help="只更新賭運、勝場與武學類型圖示")
     selection.add_argument("--battle-only", action="store_true", help="只更新戰鬥控制圖示（29–38）")
     selection.add_argument("--help-only", action="store_true", help="只更新操作教學圖示")
+    selection.add_argument("--attack-forms-only", action="store_true", help="只更新武學形態圖示（50–54）")
     parser.add_argument("--character-sources", type=Path, default=CHARACTER_SOURCES,
                         help="角色圖示來源目錄，預設使用儲存庫外的 asset-sources/chess-character-icons")
     args = parser.parse_args()
-    source_only = args.utility_only or args.ban_only or args.navigation_only or args.character_only or args.battle_only or args.help_only
+    source_only = (args.utility_only or args.ban_only or args.navigation_only or args.character_only
+                   or args.battle_only or args.help_only or args.attack_forms_only)
     new_icons = {}
     if args.utility_only or not source_only:
         atlas = Image.open(ATLAS).convert("RGB")
@@ -74,14 +78,15 @@ def main() -> None:
         new_icons.update(mask_atlas_icons(battle_atlas, BATTLE_NAMES, 5, 2, 29))
 
     # 與既有圖示共用 96 像素畫布；保留生成來源的透明度及留白。
-    for icon_id, name in (() if args.utility_only or args.character_only or args.battle_only or args.help_only else SOURCE_ICONS.items()):
-        if args.ban_only and name != "ban" or args.navigation_only and name == "ban":
-            continue
-        glyph = Image.open(SOURCES / f"chess-{name}.webp").convert("RGBA")
-        glyph = ImageOps.contain(glyph, (96, 96), Image.Resampling.LANCZOS)
-        canvas = Image.new("RGBA", (96, 96))
-        canvas.alpha_composite(glyph, ((96 - glyph.width) // 2, (96 - glyph.height) // 2))
-        new_icons[f"{icon_id}.webp"] = encode_icon(canvas)
+    if args.ban_only or args.navigation_only or not source_only:
+        for icon_id, name in SOURCE_ICONS.items():
+            if args.ban_only and name != "ban" or args.navigation_only and name == "ban":
+                continue
+            glyph = Image.open(SOURCES / f"chess-{name}.webp").convert("RGBA")
+            glyph = ImageOps.contain(glyph, (96, 96), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGBA", (96, 96))
+            canvas.alpha_composite(glyph, ((96 - glyph.width) // 2, (96 - glyph.height) // 2))
+            new_icons[f"{icon_id}.webp"] = encode_icon(canvas)
 
     if args.character_only or not source_only:
         atlas = Image.open(args.character_sources / "atlas.png").convert("RGBA")
@@ -110,6 +115,10 @@ def main() -> None:
         canvas.putalpha(mask)
         new_icons["49.webp"] = encode_icon(canvas)
 
+    if args.attack_forms_only or not source_only:
+        with Image.open(ATTACK_FORM_ATLAS) as atlas:
+            new_icons.update(mask_atlas_icons(atlas, ATTACK_FORM_NAMES, 3, 2, 50))
+
     with zipfile.ZipFile(ARCHIVE) as source:
         existing = {entry.filename: source.read(entry) for entry in source.infolist()
                     if entry.filename not in new_icons}
@@ -117,7 +126,7 @@ def main() -> None:
         for name, content in (*existing.items(), *new_icons.items()):
             destination.writestr(name, content)
     packed = existing | new_icons
-    preview_ids = [icon_id for icon_id in (*range(22, 28), *range(29, 39), *SOURCE_ICONS, *range(44, 50)) if f"{icon_id}.webp" in packed]
+    preview_ids = [icon_id for icon_id in (*range(22, 28), *range(29, 39), *SOURCE_ICONS, *range(44, 55)) if f"{icon_id}.webp" in packed]
     preview = Image.new("RGBA", (len(preview_ids) * 112, 112), (25, 23, 22, 255))
     for index, icon_id in enumerate(preview_ids):
         glyph = Image.open(BytesIO(packed[f"{icon_id}.webp"])).convert("RGBA")

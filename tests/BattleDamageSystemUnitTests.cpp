@@ -512,7 +512,7 @@ TEST_CASE("BattleDamageSystem_HitShapeOwnsProjectileFalloffFacingAndOperationDam
     input.impactPosition = { -1.0f, 0.0f, 0.0f };
     input.defenderPosition = { 0.0f, 0.0f, 0.0f };
     input.defenderFacing = { 1.0f, 0.0f, 0.0f };
-    input.operationType = BattleOperationType::TrackingProjectile;
+    input.operationType = BattleOperationType::HeavyCast;
     input.usingSkill = true;
     input.attackerActProperty = 150;
     input.defenderActProperty = 50;

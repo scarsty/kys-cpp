@@ -234,8 +234,7 @@ std::string projectileVariantLabel(const BattleAttackEvent& event)
     {
         return "連鎖彈";
     }
-    if ((event.track || event.operationType == BattleOperationType::TrackingProjectile)
-        && !event.provenance.mainProjectile)
+    if (event.track && !event.provenance.mainProjectile)
     {
         return "追蹤彈";
     }

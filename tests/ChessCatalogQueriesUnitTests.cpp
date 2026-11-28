@@ -3,6 +3,7 @@
 #include "ChessTalentUi.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessUiCommon.h"
+#include "battle/BattleCombatIntent.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -34,7 +35,7 @@ EffectRule attributeRule(BattleAttribute attribute, int amount)
     return rule;
 }
 
-ChessGameContent catalogContent(int attackAreaType = 3, bool twoAbilities = false)
+ChessGameContent catalogContent(int attackAreaType = 3, bool twoAbilities = false, bool rangeEffects = false)
 {
     ChessGameContentData data;
     data.balance.starHPMult = 2.0;
@@ -169,6 +170,22 @@ ChessGameContent catalogContent(int attackAreaType = 3, bool twoAbilities = fals
     challenge.enemies.push_back({role.ID, 2, item.id});
     challenge.rewards.push_back({BalanceConfig::ChallengeRewardType::Gold, 9});
     data.balance.challenges.push_back(std::move(challenge));
+    if (rangeEffects)
+    {
+        data.magics.at(100).RangedAttackForm = Battle::BattleAttackForm::Chain;
+        data.magics.at(101).RangedAttackForm = Battle::BattleAttackForm::Fan;
+        data.magicEffects.back().rules.push_back({.id = EffectRuleId{54}, .event = EffectEvent::CastPlanned,
+            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}});
+        data.equipment.front().rules.push_back({.id = EffectRuleId{51}, .event = EffectEvent::CastPlanned,
+            .conditions = {IsUltimateCondition{false}},
+            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Melee}}}});
+        data.equipmentSynergies.front().rules.push_back({.id = EffectRuleId{52}, .event = EffectEvent::CastPlanned,
+            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged,
+                .projectileSpeedPct = 200, .selectDistanceOverride = 5}}}});
+        data.combos.front().thresholds.front().rules.push_back({.id = EffectRuleId{53}, .event = EffectEvent::CastPlanned,
+            .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged,
+                .projectileSpeedPct = 300, .selectDistanceOverride = 7}}}});
+    }
     return ChessGameContent(std::move(data));
 }
 
@@ -197,13 +214,20 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
 {
     const auto content = catalogContent();
     const auto role = chessRoleMetadata(content, 10);
-    REQUIRE(role.abilities.size() == 1);
-    CHECK(role.abilities.front().powerByStar == std::vector<ChessAbilityStarPower>{{1, 45}, {2, 60}});
-    CHECK(role.abilities.front().shape == "projectile");
-    CHECK(role.abilities.front().geometry.starts_with("遠程，彈道追向目標"));
-    CHECK(role.abilities.front().effectNote.empty());
-    CHECK(joinEffectDescriptionRows(role.abilities.front().effects).contains("攻擊+4"));
-    CHECK(joinEffectDescriptionRows(role.abilities.front().effects).contains("速度+5"));
+    REQUIRE(role.abilities.size() == 2);
+    const auto& normal = role.abilities.front();
+    const auto& ultimate = role.abilities.back();
+    CHECK_FALSE(normal.ultimate);
+    CHECK(normal.powerByStar == std::vector<ChessAbilityStarPower>{{1, 30}, {2, 60}});
+    CHECK(normal.effects.sections.empty());
+    CHECK(ultimate.ultimate);
+    CHECK(ultimate.powerByStar == std::vector<ChessAbilityStarPower>{{1, 45}, {2, 60}});
+    CHECK(ultimate.shape == "projectile");
+    CHECK(ultimate.geometry.starts_with("遠程，直線發射"));
+    CHECK(ultimate.geometry.contains("三次35%"));
+    CHECK(ultimate.effectNote.empty());
+    CHECK(joinEffectDescriptionRows(ultimate.effects).contains("攻擊+4"));
+    CHECK(joinEffectDescriptionRows(ultimate.effects).contains("速度+5"));
     CHECK(role.combos == std::vector<std::string>{"共用羈絆", "隱藏羈絆"});
 
     const auto equipment = chessEquipmentMetadata(content, 500);
@@ -411,9 +435,11 @@ TEST_CASE("character presentation preserves owned equipment growth and preview c
     CHECK(owned.equipment[0].imageId == 500);
     CHECK(owned.equipment[1].value.empty());
     CHECK(owned.equipment[1].title == "防具");
-    REQUIRE(owned.abilities.size() == 1);
-    CHECK(owned.abilities.front().ultimate);
+    REQUIRE(owned.abilities.size() == 2);
+    CHECK_FALSE(owned.abilities.front().ultimate);
     CHECK(owned.abilities.front().value == "60");
+    CHECK(owned.abilities.back().ultimate);
+    CHECK(owned.abilities.back().value == "60");
     REQUIRE(owned.synergies.size() == 1);
     CHECK(owned.synergies.front().title == "共用羈絆");
 
@@ -491,6 +517,52 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     CHECK_FALSE(text.contains("35%"));
 }
 
+TEST_CASE("chess pool ranged normals require a ranged ultimate at every star", "[chess][catalog]")
+{
+    using enum Battle::BattleAttackForm;
+    ChessGameContentData data;
+    const std::array forms{Chain, Ranged, Fan, Melee, Ring, Fan};
+    for (std::size_t index = 0; index < forms.size(); ++index)
+    {
+        ChessMagicDefinition magic;
+        magic.ID = static_cast<int>(index) + 1;
+        magic.Name = std::format("武功{}", magic.ID);
+        magic.AttackAreaType = index == 3 || index == 5 ? 0 : 1;
+        magic.RangedAttackForm = index == 3 ? Ranged : forms[index];
+        data.magics.emplace(magic.ID, std::move(magic));
+    }
+    data.magicEffects.push_back({.magicId = 6, .rules = {{.id = EffectRuleId{1},
+        .event = EffectEvent::CastPlanned, .actions = {{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}}}});
+
+    ChessRoleDefinition mismatched;
+    mismatched.ID = 10;
+    mismatched.Name = "測試棋子";
+    for (int star = 1; star <= 3; ++star)
+    {
+        const int slot = RoleSave::getMagicSlotStart(star);
+        mismatched.MagicID[slot] = star == 2 ? 5 : 4;
+        mismatched.MagicPower[slot] = 200;
+        mismatched.MagicID[slot + 1] = star;
+        mismatched.MagicPower[slot + 1] = 100;
+    }
+    data.roles.emplace(mismatched.ID, mismatched);
+    auto converted = mismatched;
+    converted.ID = 11;
+    for (int star = 1; star <= 3; ++star)
+        converted.MagicID[RoleSave::getMagicSlotStart(star)] = 6;
+    data.roles.emplace(converted.ID, converted);
+
+    data.poolRoleIds = {converted.ID};
+    CHECK(validateChessPoolAttackForms(ChessGameContent(data), {}));
+    data.poolRoleIds.push_back(mismatched.ID);
+    ChessDiagnosticCollector diagnostics;
+    CHECK_FALSE(validateChessPoolAttackForms(ChessGameContent(std::move(data)), diagnostics.sink()));
+    REQUIRE(diagnostics.diagnostics().size() == 3);
+    CHECK(diagnostics.diagnostics()[0].message.contains("連鎖"));
+    CHECK(diagnostics.diagnostics()[1].message.contains("環形"));
+    CHECK(diagnostics.diagnostics()[2].message.contains("扇形"));
+}
+
 TEST_CASE("character inspector uses chess attacks and limits effects to the ultimate", "[chess][ui][catalog]")
 {
     using enum Battle::BattleAttackForm;
@@ -513,7 +585,7 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         const int reach = area == 0 ? 99 : area == 3 ? 144 : 306;
         for (const auto& ability : character.abilities)
         {
-            CHECK(ability.tooltip.contains(std::format("基礎出招距離{}像素", reach)));
+            CHECK(ability.tooltip.contains(std::format("出招距離{}像素", reach)));
             CHECK(ability.attackReachPixels == reach);
             CHECK_FALSE(ability.tooltip.contains(';'));
             CHECK_FALSE(ability.tooltip.contains("；"));
@@ -536,6 +608,73 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         CHECK_FALSE(character.synergies[0].tooltip.empty());
         CHECK(character.synergies[0].id == content.combos().front().id);
     }
+}
+
+TEST_CASE("attack form previews honor equipment and active combo casting priority", "[chess][ui][catalog]")
+{
+    using enum Battle::BattleAttackForm;
+    const auto content = catalogContent(0, true, true);
+    const auto catalog = chessRoleMetadata(content, 10);
+    const auto normal = std::ranges::find_if(catalog.abilities, [](const auto& ability) {
+        return ability.magicId == 100 && !ability.ultimate;
+    });
+    const auto ultimate = std::ranges::find(catalog.abilities, true, &ChessAbilityMetadata::ultimate);
+    REQUIRE(normal != catalog.abilities.end());
+    REQUIRE(ultimate != catalog.abilities.end());
+    CHECK(normal->form == Melee);
+    CHECK(ultimate->form == Chain);
+    CHECK(ultimate->selectDistance == Battle::DefaultForcedRangedSelectDistance);
+
+    ChessSessionState state;
+    state.roster.emplace(1, ChessSessionPiece{.instanceId = 1, .roleId = 10, .weaponInstanceId = 2});
+    state.equipmentInventory.emplace(2, ChessEquipmentInstance{.instanceId = 2, .itemId = 500});
+    const auto equipped = buildChessCharacterPresentation(content, state, 10, 1, 1);
+    REQUIRE(equipped.abilities.size() == 2);
+    CHECK(equipped.abilities.front().attackForm == Melee);
+    CHECK(equipped.abilities.back().attackForm == Chain);
+    CHECK(*equipped.abilities.back().attackReachPixels < ultimate->attackReachPixels);
+
+    state.roster.at(1).deployed = true;
+    const auto deployed = buildChessCharacterPresentation(content, state, 10, 1, 1);
+    CHECK(deployed.abilities.front().attackForm == Fan);
+    CHECK(deployed.abilities.back().attackForm == Chain);
+    CHECK(*deployed.abilities.back().attackReachPixels > ultimate->attackReachPixels);
+    CHECK(deployed.abilities.front().tooltip.contains("扇形"));
+
+    PreparedChessBattle prepared;
+    prepared.kind = PreparedChessBattleKind::Standalone;
+    prepared.units.push_back({.unitId = 1, .roleId = 10, .team = 0, .weaponItemId = 500});
+    const auto analysis = analyzePreparedChessBattle(prepared, content, kChessBattleFrameLimit);
+    REQUIRE(analysis.units.size() == 1);
+    REQUIRE(analysis.units.front().abilities.size() == 2);
+    for (std::size_t i = 0; i < deployed.abilities.size(); ++i)
+    {
+        const auto& ability = analysis.units.front().abilities[i];
+        CHECK(ability.form == deployed.abilities[i].attackForm);
+        CHECK(ability.attackReachPixels == *deployed.abilities[i].attackReachPixels);
+        CHECK(ability.selectDistance == 7);
+    }
+}
+
+TEST_CASE("replacement projectile fans describe their hits without the base ranged follow-ups", "[chess][catalog]")
+{
+    ChessMagicDefinition magic;
+    magic.ID = 22;
+    magic.AttackAreaType = 2;
+    magic.SelectDistance = 4;
+    ChessGameContentData data;
+    data.magicEffects.push_back({.magicId = magic.ID, .rules = {{.id = EffectRuleId{1},
+        .event = EffectEvent::CastPlanned, .actions = {{.value = ModifyAttackAction{
+            .pattern = {.kind = AttackPatternKind::Fan, .projectileCount = 5, .spreadDegrees = 180},
+            .strengthPct = 25, .through = true, .sameTargetHitLimit = 1}}}}}});
+    const ChessGameContent content(std::move(data));
+    const auto normal = chessAbilityMetadata(content, magic, {});
+    CHECK(normal.geometry.contains("兩次20%"));
+    const auto ultimate = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
+    CHECK(ultimate.form == Battle::BattleAttackForm::Ranged);
+    CHECK(ultimate.shape == "piercing");
+    CHECK(ultimate.geometry == "遠程，向前展開180度齊射");
+    CHECK_FALSE(ultimate.geometry.contains("三次35%"));
 }
 
 TEST_CASE("effect pages retain every line and semantic color within their height", "[chess][ui][panel-text]")

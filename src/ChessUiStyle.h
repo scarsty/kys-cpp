@@ -4,9 +4,11 @@
 #include "Engine.h"
 #include "Font.h"
 #include "UIRenderer.h"
+#include "battle/BattleAttackForm.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 namespace KysChess::ChessUiStyle
 {
@@ -103,9 +105,28 @@ enum class Icon : int
     HeavyStrike,
     RangedStrike,
     Help,
+    AttackFormMelee = 50,
+    AttackFormRanged,
+    AttackFormFan,
+    AttackFormRing,
+    AttackFormChain,
 };
 
 inline int iconId(Icon icon) { return static_cast<int>(icon); }
+
+inline Icon attackFormIcon(Battle::BattleAttackForm form)
+{
+    using enum Battle::BattleAttackForm;
+    switch (form)
+    {
+    case Melee: return Icon::AttackFormMelee;
+    case Ranged: return Icon::AttackFormRanged;
+    case Fan: return Icon::AttackFormFan;
+    case Ring: return Icon::AttackFormRing;
+    case Chain: return Icon::AttackFormChain;
+    }
+    std::unreachable();
+}
 
 struct ControlState
 {

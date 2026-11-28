@@ -25,7 +25,6 @@ constexpr int STRENGTHENED_MELEE_TOTAL_FRAME = 30;
 constexpr double STRENGTHENED_MELEE_SELECT_DISTANCE_DIVISOR = 2.0;
 constexpr int STRENGTHENED_MELEE_STRENGTH_PCT = 200;
 constexpr int STRENGTHENED_MELEE_OPERATION_COUNT_THRESHOLD = 2;
-constexpr int TRACKING_PROJECTILE_TOTAL_FRAME = 120;
 constexpr int DASH_HIT_TOTAL_FRAME = 30;
 constexpr double DASH_HIT_POSITION_SPACING = 2.0;
 constexpr int DASH_HIT_FRAME_STEP = 3;
@@ -56,7 +55,6 @@ BattleCastConfig makeHadesBattleCastConfig()
     config.strengthenedMeleeTotalFrame = STRENGTHENED_MELEE_TOTAL_FRAME;
     config.strengthenedMeleeSelectDistanceDivisor = STRENGTHENED_MELEE_SELECT_DISTANCE_DIVISOR;
     config.strengthenedMeleeStrengthPct = STRENGTHENED_MELEE_STRENGTH_PCT;
-    config.trackingProjectileTotalFrame = TRACKING_PROJECTILE_TOTAL_FRAME;
     config.dashHitTotalFrame = DASH_HIT_TOTAL_FRAME;
     config.strengthenedMeleeOperationCountThreshold = STRENGTHENED_MELEE_OPERATION_COUNT_THRESHOLD;
     return config;

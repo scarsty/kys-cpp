@@ -754,7 +754,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileCancelPairWithOtherAt
     first.frame = 5;
     first.state.totalFrame = 30;
     first.state.position = { 500, 500, 0 };
-    first.state.operationType = BattleOperationType::TrackingProjectile;
+    first.state.operationType = BattleOperationType::HeavyCast;
     first.state.projectileCancelDamage = 11;
 
     BattleAttackInstance second{ ordinaryProjectilePayload() };
@@ -1217,7 +1217,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ProjectileCancelLogPutsWinnerOnLeft", 
     second.frame = 5;
     second.state.totalFrame = 30;
     second.state.position = { 500, 500, 0 };
-    second.state.operationType = BattleOperationType::TrackingProjectile;
+    second.state.operationType = BattleOperationType::HeavyCast;
     second.state.projectileCancelDamage = 11;
 
     seedRuntimeUnitsFromWorld(state);

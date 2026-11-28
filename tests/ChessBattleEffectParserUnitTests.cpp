@@ -21,7 +21,9 @@ TEST_CASE("高速遠程攻擊 uses an explicit positive range", "[chess][effects
     CHECK(action.rangeMode == CastRangeMode::Ranged);
     CHECK(action.selectDistanceOverride == 4);
     CHECK(action.projectileSpeedPct == 275);
-    CHECK(effects.front()->describe(EffectDescriptionStyle::Compact).contains("射程4格"));
+    const auto compact = effects.front()->describe(EffectDescriptionStyle::Compact);
+    CHECK(compact.contains("依武功形態遠距出招"));
+    CHECK(compact.contains("選擇距離4格"));
     CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("選擇距離為4格"));
 
     effects.clear();

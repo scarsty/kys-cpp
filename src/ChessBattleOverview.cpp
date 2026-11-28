@@ -17,7 +17,6 @@
 #include "SystemSettings.h"
 #include "UiRegion.h"
 #include "UiScreen.h"
-#include "battle/BattleCombatIntent.h"
 
 #include <array>
 #include <chrono>
@@ -430,13 +429,12 @@ private:
             }
             else
             {
-                for (std::size_t i = 0; i < unit.abilities.size(); ++i)
+                for (const auto& ability : unit.abilities)
                 {
-                    const auto& ability = unit.abilities[i];
-                    const bool ultimate = i + 1 == unit.abilities.size();
-                    description += std::format("{} · {} · 威力 {}\n基礎招式：{}\n", ultimate ? "絕招" : "普攻",
-                        ability.name, ability.powerByStar.front().power, ability.geometry);
-                    if (ultimate) description += joinEffectDescriptionRows(ability.effects) + '\n';
+                    description += std::format("{} · {} · 威力 {} · 出招距離 {:.0f}像素\n{}\n",
+                        ability.ultimate ? "絕招" : "普攻", ability.name, ability.powerByStar.front().power,
+                        ability.attackReachPixels, ability.geometry);
+                    if (!ability.effects.sections.empty()) description += joinEffectDescriptionRows(ability.effects) + '\n';
                 }
                 description += std::format("武器：{}　防具：{}\n{}", unit.weaponName.empty() ? "無" : unit.weaponName,
                     unit.armorName.empty() ? "無" : unit.armorName, analysis_.initializedStatsNote);

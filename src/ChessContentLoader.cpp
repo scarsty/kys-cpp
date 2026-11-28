@@ -2,6 +2,7 @@
 
 #include "BattleMap.h"
 #include "ChessBattleEffectParser.h"
+#include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
 #include "ChessEquipment.h"
 #include "ChessNeigong.h"
@@ -489,8 +490,11 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
         return std::nullopt;
     }
     loadBattleMaps(root, data);
+    ChessGameContent content(std::move(data), loadGameVersion(root));
+    if (!validateChessPoolAttackForms(content, options.diagnostics))
+        return std::nullopt;
     emitChessDiagnostic(options.diagnostics, ChessDiagnosticSeverity::Info, "遊戲內容", "不可變規則內容載入完成");
-    return ChessGameContent(std::move(data), loadGameVersion(root));
+    return content;
 }
 
 }

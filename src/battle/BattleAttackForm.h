@@ -16,7 +16,7 @@ inline constexpr BattleOperationType battleSkillOperation(int area, bool forceRa
     case 0: return forceRanged ? BattleOperationType::RangedProjectile : BattleOperationType::Melee;
     case 1:
     case 2: return BattleOperationType::RangedProjectile;
-    case 3: return forceRanged ? BattleOperationType::RangedProjectile : BattleOperationType::TrackingProjectile;
+    case 3: return forceRanged ? BattleOperationType::RangedProjectile : BattleOperationType::HeavyCast;
     default: return BattleOperationType::None;
     }
 }
@@ -24,7 +24,7 @@ inline constexpr BattleOperationType battleSkillOperation(int area, bool forceRa
 inline constexpr BattleAttackForm resolveBattleAttackForm(BattleOperationType operation, BattleAttackForm rangedForm)
 {
     if (operation == BattleOperationType::Melee || operation == BattleOperationType::Dash) return BattleAttackForm::Melee;
-    assert(operation == BattleOperationType::TrackingProjectile || operation == BattleOperationType::RangedProjectile);
+    assert(operation == BattleOperationType::HeavyCast || operation == BattleOperationType::RangedProjectile);
     return rangedForm;
 }
 

@@ -314,11 +314,14 @@ struct AbilityDto
 
     int magic_id{ };
     std::string name;
+    bool ultimate{};
+    std::string attack_form;
     std::optional<int> power;
     std::optional<std::vector<StarPower>> power_by_star;
     int mp_cost{ };
     std::string shape;
     int select_distance{ };
+    double attack_reach_pixels{};
     std::optional<std::string> geometry;
     std::optional<EffectDescriptionDto> effects;
     std::optional<std::string> effect_note;

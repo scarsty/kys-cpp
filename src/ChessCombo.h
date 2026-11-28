@@ -6,6 +6,7 @@
 #include "battle/ChessComboResolver.h"
 
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,10 @@ ChessComboProgress evaluateChessComboProgress(
     const ChessSessionState& state,
     const ChessGameContent& content,
     const ComboDef& combo);
+
+std::vector<ResolvedChessCombo> resolveChessRosterCombos(
+    const ChessGameContent& content, std::span<const ChessComboResolverUnit> units,
+    const ChessComboModifiers& modifiers);
 
 std::vector<ChessComboProgress> evaluateChessComboProgresses(
     const ChessSessionState& state,
