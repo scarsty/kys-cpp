@@ -131,11 +131,9 @@ void BattleStatsView::drawTeam(int side, UiRect frame)
         const int smallTextY = y + (rowHeight - 14) / 2;
         asset("head", unit.identity.headId, {x, y + (rowHeight - 18) / 2, 18, 18}, false,
               unit.dead ? Color{160, 160, 160, 255} : Color{255, 255, 255, 255});
-        const auto* role = content_.role(unit.identity.realRoleId);
-        assert(role);
         const UiRect rowFrame{ x, textY, width, rowHeight };
         const auto name = columns.cell(rowFrame, 0);
-        fittedText(unit.identity.name, 16, name.x + 22, textY, name.w - 30, chessPieceTierColor(role->Cost));
+        fittedText(unit.identity.name, 16, name.x + 22, textY, name.w - 30, chessPieceTierColor(unit.tier));
         font->draw(std::format("{}★", unit.star), 14, columns.cell(rowFrame, 1).x, smallTextY, gold);
         const std::array<int, 5> values{entry.damageDealt, entry.dps, entry.damageTaken, entry.kills, unit.cancelDmg};
         const std::array<Color, 5> colors{gold, ink, context, sideColor, context};

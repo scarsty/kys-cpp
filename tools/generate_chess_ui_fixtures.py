@@ -70,7 +70,7 @@ def write_fixture(output, shell, asset_base, slug, checkpoint):
     (output / f"{slug}.html").write_text(fixture_page(shell, checkpoint, slug, asset_base), encoding="utf-8")
 
 
-def backbone_fixtures(cli, data_root, output, shell, asset_base):
+def backbone_fixtures(cli, data_root, output, shell, asset_base, combos, pool_roles):
     new_game = {**NEW_GAME, "talent": "backbone"}
     initial, _, exported = run_cli(cli, data_root, [
         ("new", new_game), ("save_game", {"slot": "ui"}), ("export_save", {"slot": "ui"})])
@@ -90,14 +90,23 @@ def backbone_fixtures(cli, data_root, output, shell, asset_base):
     checkpoint = exported["checkpoint"]
     state = checkpoint["state"]
     state["shop"][0] = {"roleId": role_id, "tier": tier}
-    state["seenRoleIds"] = sorted(set(state["seenRoleIds"] + [role_id]))
     state["level"] = 4
-    state["roster"] = {"1": {
-        "instanceId": 1, "roleId": role_id, "star": 2, "deployed": True,
-        "weaponInstanceId": -1, "armorInstanceId": -1, "fightsWon": 2,
-        "luckStacks": 0, "lateBloomerChosen": False}}
-    state["formationSlots"][0] = 1
-    state["nextChessInstanceId"] = 2
+    # 帶齊一個羈絆的成員，讓戰前及戰後畫面都能從同一份整備存檔檢視。
+    pool = set(pool_roles)
+    combo = min((entry for entry in combos
+                 if role_id in entry["成員"] and not entry.get("NPC專用")
+                 and entry["閾值"][0]["人數"] <= min(5, len(pool.intersection(entry["成員"])))),
+                key=lambda entry: entry["閾值"][0]["人數"])
+    companions = [member for member in combo["成員"] if member != role_id and member in pool]
+    team = [role_id] + companions[:combo["閾值"][0]["人數"] - 1]
+    state["seenRoleIds"] = sorted(set(state["seenRoleIds"] + team))
+    for index, member in enumerate(team, 1):
+        state["roster"][str(index)] = {
+            "instanceId": index, "roleId": member, "star": 2 if member == role_id else 1, "deployed": True,
+            "weaponInstanceId": -1, "armorInstanceId": -1, "fightsWon": 2 if member == role_id else 0,
+            "luckStacks": 0, "lateBloomerChosen": False}
+        state["formationSlots"][index - 1] = index
+    state["nextChessInstanceId"] = len(team) + 1
     _, _, _, observed, _, exported = run_cli(cli, data_root, [
         ("new", new_game), ("import_save", {"slot": "ui", "checkpoint": checkpoint}),
         ("load_game", {"slot": "ui"}), ("observe", {"detail": "compact"}),
@@ -198,7 +207,7 @@ def main():
                           "bonus": bonus, "overflow": actual[3],
                           "bonus_sources": observed["deployment_bonus_sources"]})
         print(f"{slug}: {deployed}/{capacity + bonus}, +{bonus}, 超員 {actual[3]}")
-    summaries.extend(backbone_fixtures(args.cli.resolve(), args.data_root.resolve(), output, shell, asset_base))
+    summaries.extend(backbone_fixtures(args.cli.resolve(), args.data_root.resolve(), output, shell, asset_base, combos, roles))
     (output / "manifest.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"輸出：{output}")
     print("從專案根目錄啟動 HTTP server，再開啟輸出目錄中的 HTML；選擇繼續棋局進入整備，收起後可按 Q 重開。")

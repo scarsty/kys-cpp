@@ -8,9 +8,11 @@
 #include "ChessSessionCheckpoint.h"
 #include "ChessPvp.h"
 #include "ChessStandaloneBattle.h"
+#include "ChessBattleResultModel.h"
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessJsonCodec.h"
 #include "ChessCharacterPresentation.h"
+#include "BattleSceneUnitStore.h"
 #include "BattleSetupFactory.h"
 #include "BattleStarStats.h"
 #include "battle/BattleDamageSystem.h"
@@ -967,13 +969,36 @@ TEST_CASE("verified PvP compositions keep each side's tier under local backbone 
     CHECK(prepared.units.front().tier == 3);
     CHECK(prepared.units.back().tier == 5);
     const auto preview = analyzePreparedChessBattle(prepared, *content, 1);
-    const auto battle = BattleSetupFactory::build(prepared, *content, 1);
+    auto battle = BattleSetupFactory::build(prepared, *content, 1);
     CHECK(preview.units.front().tier == 3);
     CHECK(preview.units.back().tier == 5);
     CHECK(battle.units.front().cost == 3);
     CHECK(battle.units.back().cost == 5);
     CHECK(battle.units.front().actionPlan->ultimateSkill.magicPower == 0);
     CHECK(battle.units.back().actionPlan->ultimateSkill.magicPower == 60);
+
+    const auto allyCard = buildChessBattleCharacterPresentation(*content, preview.units.front(), preview.allySynergies);
+    const auto enemyCard = buildChessBattleCharacterPresentation(*content, preview.units.back(), preview.enemySynergies);
+    CHECK(allyCard.cost == 3);
+    CHECK(enemyCard.cost == 5);
+    CHECK(allyCard.stats.maxHp == 339);
+    CHECK(enemyCard.stats.maxHp == 200);
+    REQUIRE(allyCard.abilities.size() == 2);
+    REQUIRE(enemyCard.abilities.size() == 2);
+    CHECK(allyCard.abilities[0].value == "49");
+    CHECK(allyCard.abilities[1].value == "0");
+    CHECK(enemyCard.abilities[0].value == "60");
+    CHECK(enemyCard.abilities[1].value == "60");
+
+    auto creation = Battle::BattleRuntimeSession::createInitialized(std::move(battle));
+    BattleSceneUnitStore scene;
+    scene.initialize(creation.session);
+    const BattleReport report;
+    const auto result = buildChessBattleResultTeams(scene.makePostBattleSummary(report, 0), report, prepared, *content, {});
+    REQUIRE(result[0].units.size() == 1);
+    REQUIRE(result[1].units.size() == 1);
+    CHECK(result[0].units.front().unit.tier == 3);
+    CHECK(result[1].units.front().unit.tier == 5);
 }
 
 TEST_CASE("converted backbone recipients never donate their extra stars", "[chess][talent][backbone][battle]")

@@ -18,9 +18,20 @@
 
 namespace KysChess
 {
+struct ChessPreparedBattleUnitAnalysis;
+
+struct ChessComboBrowseData
+{
+    const ChessGameContent* content{};
+    const ChessSessionState* state{};
+    std::span<const ChessComboMetadata> combos;
+    std::span<const ChessPreparedBattleUnitAnalysis> units;
+    int team{};
+    std::string title;
+};
+
 [[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId = -1);
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, std::span<const ChessComboMetadata> combos,
-    std::span<const int> deployedRoles, int comboId, const std::string& title);
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessComboBrowseData& source, int comboId);
 
 inline const EquipmentDef* equipmentDefinition(const ChessGameContent& content, int itemId)
 {

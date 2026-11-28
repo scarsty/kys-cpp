@@ -506,13 +506,14 @@ UiTask<void> BattleOverview::load(UiFlow ui)
 
 UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)
 {
-    std::vector<int> roles;
-    for (const auto *unit : teams_[side])
-    {
-        roles.push_back(unit->roleId);
-    }
-    co_await showChessComboOverview(ui, session_.content(), synergies(side), roles, comboId,
-                                    side == 0 ? "我方羈絆" : "敵方羈絆");
+    const ChessComboBrowseData source{
+        .content = &session_.content(),
+        .combos = synergies(side),
+        .units = analysis_.units,
+        .team = side,
+        .title = side == 0 ? "我方羈絆" : "敵方羈絆",
+    };
+    co_await showChessComboOverview(ui, source, comboId);
 }
 }
 

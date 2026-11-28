@@ -209,6 +209,7 @@ BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(
         BattlePostBattleUnitSummary unit;
         unit.identity = source.identity();
         unit.star = source.star;
+        unit.tier = source.cost;
         unit.chessInstanceId = source.chessInstanceId;
         unit.hp = source.vitals.maxHp;
         unit.maxHp = source.vitals.maxHp;

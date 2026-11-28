@@ -222,6 +222,7 @@ TEST_CASE("BattleSceneUnitStore_InitializesSummonedClonePlacementAndSummary", "[
     std::vector<KysChess::Battle::BattleSetupUnitInput> units;
     auto source = makeSetupUnit(0, 0, 1, 2, { 10, 20, 0 }, 120);
     source.stats = { 30, 40, 50 };
+    source.cost = 3;
     units.push_back(source);
 
     auto input = BattleSceneTest::makeSessionInput(std::move(units));
@@ -247,7 +248,9 @@ TEST_CASE("BattleSceneUnitStore_InitializesSummonedClonePlacementAndSummary", "[
     BattleReport report;
     const auto summary = store.makePostBattleSummary(report, 0);
     REQUIRE(summary.allies.size() == 2);
+    CHECK(summary.allies[0].tier == 3);
     CHECK(summary.allies[1].identity.battleId == cloneUnitId);
+    CHECK(summary.allies[1].tier == 3);
     CHECK(summary.allies[1].hp == cloneUnit.vitals.maxHp);
     CHECK(summary.allies[1].attack == cloneUnit.stats.attack);
     CHECK(summary.allies[1].defence == cloneUnit.stats.defence);

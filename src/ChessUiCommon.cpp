@@ -152,10 +152,12 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
 
 namespace
 {
-ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const ChessComboMetadata& metadata,
-    std::span<const int> deployedRoles, const std::string& bonusNote = {}, const ChessSessionState* state = nullptr)
+ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const ChessComboMetadata& metadata,
+    std::span<const int> deployedRoles = {}, const std::string& bonusNote = {})
 {
     using namespace ChessUiStyle;
+    const auto& content = *source.content;
+    const auto* state = source.state;
     const auto found = std::ranges::find(content.combos(), metadata.comboId, &ComboDef::id);
     assert(found != content.combos().end());
     const auto& combo = *found;
@@ -164,25 +166,39 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
         .badge = metadata.progressCount,
         .image = {"chess-synergies", combo.iconId}, .accent = metadata.active ? positive : muted,
     };
-    item.comboSource = [&content, state]
-    {
-        return ChessComboBrowseData{ &content, state };
-    };
+    item.comboSource = [source] { return source; };
     ChessOverviewColumn members{.width = 256};
     members.rows.push_back({"成員 · 出戰標記 ✓", gold, true});
     auto memberRoleIds = combo.memberRoleIds;
     const int convertedRoleId = state ? state->backboneConvertedRoleId : -1;
-    const auto tierFor = [&](int id) { return content.effectiveTier(id, convertedRoleId); };
+    const auto battleUnitFor = [&](int roleId) {
+        const ChessPreparedBattleUnitAnalysis* member{};
+        for (const auto& unit : source.units)
+            if (unit.team == source.team && unit.roleId == roleId && (!member || unit.star > member->star))
+                member = &unit;
+        return member;
+    };
+    const auto tierFor = [&](int id) {
+        const auto* unit = battleUnitFor(id);
+        return unit ? unit->tier : content.effectiveTier(id, convertedRoleId);
+    };
     std::ranges::stable_sort(memberRoleIds, {}, tierFor);
     for (const int id : memberRoleIds)
     {
-        const bool deployed = std::ranges::contains(deployedRoles, id);
+        const auto* battleUnit = battleUnitFor(id);
+        const bool deployed = battleUnit || std::ranges::contains(deployedRoles, id);
         if (!std::ranges::contains(content.poolRoleIds(), id) && !deployed) continue;
         const auto* role = content.role(id);
         const int tier = tierFor(id);
         members.rows.push_back({.text = std::format("{} · {}費{}", role->Name, tier, deployed ? " ✓" : ""),
             .color = chessPieceTierColor(tier),
-            .inspect = [&content, state, id] {
+            .inspect = [&content, state, id, battleUnit, combos = source.combos] {
+                if (battleUnit)
+                {
+                    auto member = buildChessBattleCharacterPresentation(content, *battleUnit, combos);
+                    member.showCost = true;
+                    return member;
+                }
                 if (state)
                     return buildChessCharacterPresentation(content, *state, id, 1, -1, ChessCharacterContext::RunPool);
                 return buildChessCharacterPresentation(content, ChessSessionState{}, id);
@@ -214,6 +230,7 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
 
 [[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId)
 {
+    const ChessComboBrowseData source{ .content = &content, .state = &state };
     std::vector<ChessSelectionItem> items;
     std::vector<int> deployedRoles;
     for (const auto& [id, piece] : state.roster) if (piece.deployed) deployedRoles.push_back(piece.roleId);
@@ -228,24 +245,31 @@ ChessSelectionItem comboOverviewItem(const ChessGameContent& content, const Ches
             EffectDescriptionStyle::Full, row.progress.requiredCounts);
         const auto bonusNote = state.selectedTalentComboId == combo.id
             ? std::format("合縱 · 永久 +{}點", content.balance().talent(state.talent).selectedComboBonus) : std::string{};
-        auto item = comboOverviewItem(content, metadata, deployedRoles, bonusNote, &state);
+        auto item = comboOverviewItem(source, metadata, deployedRoles, bonusNote);
         items.push_back(std::move(item));
     }
     co_await runComboOverview(ui, std::move(items), selected, "羈絆一覽");
 }
 
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, std::span<const ChessComboMetadata> combos,
-                                                  std::span<const int> deployedRoles, int comboId, const std::string& title)
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessComboBrowseData& source, int comboId)
 {
-    std::vector<ChessSelectionItem> items;
-    int selected{};
-    for (const auto& combo : combos)
+    const auto selected = std::ranges::find(source.combos, comboId, &ChessComboMetadata::comboId);
+    if (selected == source.combos.end())
     {
-        if (combo.comboId == comboId) selected = static_cast<int>(items.size());
-        auto item = comboOverviewItem(content, combo, deployedRoles);
-        items.push_back(std::move(item));
+        const auto& definitions = source.content->combos();
+        const auto requested = std::ranges::find(definitions, comboId, &ComboDef::id);
+        assert(requested != definitions.end());
+        co_await showChessMessage(ui, std::format("{}尚未啟動「{}」",
+            source.team == 0 ? "我方" : "敵方", requested->name));
+        co_return;
     }
-    co_await runComboOverview(ui, std::move(items), selected, title);
+
+    std::vector<ChessSelectionItem> items;
+    for (const auto& combo : source.combos)
+    {
+        items.push_back(comboOverviewItem(source, combo));
+    }
+    co_await runComboOverview(ui, std::move(items), static_cast<int>(selected - source.combos.begin()), source.title);
 }
 
 void playChessUpgradeSound()

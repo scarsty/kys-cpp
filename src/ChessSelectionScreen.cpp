@@ -1117,13 +1117,9 @@ UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)
     {
         co_await showChessComboOverview(ui, *source.content, *source.state, comboId);
     }
-    else if (source.combos.empty())
-    {
-        co_await showChessMessage(ui, "敵方尚無羈絆啟動");
-    }
     else
     {
-        co_await showChessComboOverview(ui, *source.content, source.combos, source.roles, comboId, source.title);
+        co_await showChessComboOverview(ui, source, comboId);
     }
 }
 

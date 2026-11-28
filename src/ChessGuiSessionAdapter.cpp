@@ -2081,12 +2081,13 @@ UiTask<void> ChessGuiSessionAdapter::chooseChallenge(UiFlow& ui, const ChessLega
             card.comboSource = [this, enemyAnalysis]
             {
                 const auto& battle = enemyAnalysis();
-                ChessComboBrowseData source{ &session_.content(), nullptr, battle.enemySynergies, { }, "敵方羈絆" };
-                for (const auto& unit : battle.units)
-                {
-                    source.roles.push_back(unit.roleId);
-                }
-                return source;
+                return ChessComboBrowseData{
+                    .content = &session_.content(),
+                    .combos = battle.enemySynergies,
+                    .units = battle.units,
+                    .team = 1,
+                    .title = "敵方羈絆",
+                };
             };
             if (!found->enemies.empty())
                 card.image = {"head", session_.content().role(found->enemies.front().roleId)->HeadID};

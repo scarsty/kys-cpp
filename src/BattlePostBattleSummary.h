@@ -10,6 +10,7 @@ struct BattlePostBattleUnitSummary
 {
     BattleUnitIdentity identity;
     int star = 1;
+    int tier{};
     int chessInstanceId = -1;
     int hp = 0;
     int maxHp = 0;

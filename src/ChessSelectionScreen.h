@@ -47,15 +47,6 @@ struct ChessOverviewColumn
 class ChessGameContent;
 struct ChessSessionState;
 
-struct ChessComboBrowseData
-{
-    const ChessGameContent* content{ };
-    const ChessSessionState* state{ };
-    std::vector<ChessComboMetadata> combos;
-    std::vector<int> roles;
-    std::string title;
-};
-
 struct ChessSelectionItem
 {
     std::string title;
