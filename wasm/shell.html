@@ -22,12 +22,17 @@
   const retry = document.getElementById('retry');
   const fullscreen = document.getElementById('fullscreen');
   let running = false;
-  let restoreFailed = false;
+  let startupFailed = false;
   function showStatus(text, onRetry) {
     statusText.textContent = text;
     notice.hidden = !text;
     retry.hidden = !onRetry;
     retry.onclick = onRetry || null;
+  }
+  function failStartup(message) {
+    if (startupFailed) return;
+    startupFailed = true;
+    showStatus(message, () => location.reload());
   }
   fullscreen.hidden = !document.fullscreenEnabled;
   fullscreen.onclick = async () => {
@@ -91,12 +96,10 @@
   var Module = {
     canvas,
     preRun: [function () {
-      const fs = Module.FS;
       Module.addRunDependency('restore-saves');
-      const failed = error => {
-        restoreFailed = true;
-        showStatus('無法讀取瀏覽器存檔：' + error, () => location.reload());
-      };
+      if (startupFailed) return;
+      const fs = Module.FS;
+      const failed = error => failStartup('無法讀取瀏覽器存檔：' + error);
       try {
         fs.mkdir(mount);
         fs.mount(Module.IDBFS, {}, mount);
@@ -114,20 +117,30 @@
     },
     flushStorage: flush,
     storagePending() { return saving || dirty.size > 0; },
-    setStatus(message) { if (message && !running && !restoreFailed) showStatus(message); },
+    setStatus(message) { if (message && !running && !startupFailed) showStatus(message); },
     onRuntimeInitialized() {
       running = true;
       document.body.classList.add('playing');
       showStatus('');
       canvas.focus();
     },
-    onAbort(reason) { showStatus(String(reason)); },
+    onAbort(reason) { if (running) showStatus(String(reason)); else failStartup('無法啟動遊戲：' + reason); },
     onExit() { showStatus('遊戲已結束'); }
   };
   window.addEventListener('beforeunload', event => {
     if (Module.storagePending()) { event.preventDefault(); event.returnValue = ''; }
   });
-  window.addEventListener('error', event => showStatus(event.message));
+  window.addEventListener('error', event => {
+    if (!running && event.target instanceof HTMLScriptElement)
+      failStartup('無法載入遊戲資源：' + event.target.src);
+    else if (event.message) {
+      if (running) showStatus(event.message);
+      else failStartup('無法啟動遊戲：' + event.message);
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', event => {
+    if (!running) failStartup('無法載入遊戲資源：' + (event.reason?.message || event.reason));
+  });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
 </script>
 <script src="game-data.js"></script>

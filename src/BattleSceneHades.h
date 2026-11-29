@@ -22,6 +22,7 @@ public:
     UiTask<void> advance() override;
     unsigned pressedMouseButtons_{};
     void onInputFocus(bool focused) override { if (!focused) pressedMouseButtons_ = 0; }
+    void cancelPointer() override { pressedMouseButtons_ &= ~SDL_BUTTON_MASK(BUTTON_LEFT); RunNode::cancelPointer(); }
     virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
 

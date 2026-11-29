@@ -29,6 +29,8 @@ struct UiSdlInput
         case SDL_EVENT_FINGER_CANCELED:
             contact = {e.tfinger.touchID, e.tfinger.fingerID};
             position = {e.tfinger.x, e.tfinger.y};
+            input.dx = e.tfinger.dx;
+            input.dy = e.tfinger.dy;
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             device = e.gaxis.which;
@@ -64,6 +66,7 @@ struct UiSdlInput
         case SDL_EVENT_MOUSE_MOTION:
             input.type = EVENT_MOUSE_MOTION;
             device = e.motion.which;
+            input.touch = device == SDL_TOUCH_MOUSEID;
             input.x = e.motion.x;
             input.y = e.motion.y;
             input.dx = e.motion.xrel;
@@ -96,12 +99,15 @@ public:
         cutoff_ = now;
         for (auto& [button, accepted] : held_) accepted = false;
         contacts_.clear();
+        pointerContact_.reset();
         for (auto& [axis, sample] : axes_) sample.blocked = sample.value != 0;
     }
 
     bool held(EngineEventType kind, int control, std::optional<Uint32> device = {}) const
     {
         if (!focused_) return false;
+        if (pointerContact_ && kind == EVENT_MOUSE_BUTTON_DOWN && control == SDL_BUTTON_LEFT &&
+            (!device || *device == SDL_TOUCH_MOUSEID)) return true;
         return std::ranges::any_of(held_, [&](const auto& entry) {
             const auto& [type, id, code] = entry.first;
             return entry.second && type == kind && code == control && (!device || id == *device);
@@ -110,22 +116,25 @@ public:
 
     bool accepts(const UiSdlInput& event)
     {
+        // SDL's synthesized mouse-up cannot distinguish a release from a finger cancellation.
+        // Route the original contact once its owner and its actual ending are known.
+        if (event.input.touch || event.contact.first == SDL_MOUSE_TOUCHID || event.contact.first == SDL_PEN_TOUCHID)
+            return false;
         const bool current = focused_ && (!event.timestamp || event.timestamp >= cutoff_);
         if (event.type == SDL_EVENT_FINGER_DOWN)
         {
             if (current) contacts_[event.contact] = event.position;
-            return false;
+            return current;
         }
         if (event.type == SDL_EVENT_FINGER_MOTION)
         {
             auto contact = contacts_.find(event.contact);
             if (current && contact != contacts_.end()) contact->second = event.position;
-            return false;
+            return current && contact != contacts_.end();
         }
         if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
         {
-            contacts_.erase(event.contact);
-            return false;
+            return contacts_.erase(event.contact) && current && event.type == SDL_EVENT_FINGER_UP;
         }
         if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION)
         {
@@ -172,8 +181,38 @@ public:
     }
 
     const auto& contacts() const { return contacts_; }
+    bool hasTouchPointer() const { return pointerContact_.has_value(); }
+
+    std::optional<EngineEvent> touchPointer(const UiSdlInput& event, bool accepted, bool claimed, int width, int height)
+    {
+        EngineEvent pointer{.touch = true};
+        if (event.type == SDL_EVENT_FINGER_DOWN)
+        {
+            if (!accepted || claimed || pointerContact_) return {};
+            pointerContact_ = event.contact;
+            pointer.type = EVENT_MOUSE_BUTTON_DOWN;
+        }
+        else
+        {
+            if (pointerContact_ != event.contact) return {};
+            if (event.type == SDL_EVENT_FINGER_MOTION) pointer.type = EVENT_MOUSE_MOTION;
+            else
+            {
+                pointerContact_.reset();
+                pointer.type = accepted ? EVENT_MOUSE_BUTTON_UP : EVENT_POINTER_CANCEL;
+            }
+            if (!accepted && pointer.type != EVENT_POINTER_CANCEL) return {};
+        }
+        pointer.button = pointer.type == EVENT_MOUSE_MOTION ? 0 : SDL_BUTTON_LEFT;
+        pointer.x = std::clamp(event.position.x * width, 0.f, float(std::max(0, width - 1)));
+        pointer.y = std::clamp(event.position.y * height, 0.f, float(std::max(0, height - 1)));
+        pointer.dx = event.input.dx * width;
+        pointer.dy = event.input.dy * height;
+        return pointer;
+    }
 
 private:
+    std::optional<std::pair<SDL_TouchID, SDL_FingerID>> pointerContact_;
     struct Axis { int value{}; bool blocked{}; };
     std::map<std::pair<Uint32, int>, Axis> axes_;
     std::map<std::pair<SDL_TouchID, SDL_FingerID>, UiSdlInput::Position> contacts_;

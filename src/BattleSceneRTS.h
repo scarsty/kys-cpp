@@ -19,6 +19,7 @@ public:
     //继承自基类的函数
     virtual void draw() override;
     void onInputFocus(bool focused) override { if (!focused) selecting_ = panning_ = false; }
+    void cancelPointer() override { selecting_ = false; RunNode::cancelPointer(); }
     void onWindowResized() override { selecting_ = panning_ = false; BattleSceneAct::onWindowResized(); }
     void onInput(EngineEvent& e, UiActions& actions) override;
     UiTask<void> advance() override;

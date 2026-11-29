@@ -50,6 +50,7 @@ public:
 
     virtual void onWindowResized();
     virtual void onInputFocus(bool) {}
+    virtual void cancelPointer();
 
     static int getShowTimes();
 

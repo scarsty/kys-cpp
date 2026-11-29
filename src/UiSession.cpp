@@ -83,6 +83,7 @@ void UiSession::flushInput()
 {
     ++generation_;
     McpServer::instance().discardPendingInput();
+    if (focusedView_ && driver_.inputFocus().hasTouchPointer()) focusedView_->cancelPointer();
     driver_.inputTransition();
     if (stick_) stick_->cancelGestures();
     auto* top = owner();
@@ -97,12 +98,16 @@ void UiSession::flushInput()
 
 void UiSession::offer(EngineEvent e)
 {
+    if (e.type == EVENT_POINTER_CANCEL)
+    {
+        if (focusedView_) focusedView_->cancelPointer();
+        return;
+    }
     auto* top = owner();
     if (!driver_.focused() || !top || !top->actions_ || top->view_->exit_) return;
     const bool pointer = e.type == EVENT_MOUSE_MOTION || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP;
     Engine::ScopedMousePosition mouse(pointer, int(e.x), int(e.y));
     UiActions actions;
-    if (stick_) stick_->filterPointer(e);
     if (!top->interactive())
     {
         top->view_->onBusyInput(e);

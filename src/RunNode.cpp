@@ -18,6 +18,12 @@ void RunNode::onWindowResized()
     }
 }
 
+void RunNode::cancelPointer()
+{
+    if (state_ == NodePress) state_ = NodeNormal;
+    for (auto& child : childs_) child->cancelPointer();
+}
+
 //添加子节点
 void RunNode::addChild(std::shared_ptr<RunNode> element)
 {

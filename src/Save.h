@@ -40,8 +40,7 @@ public:
         return &s;
     }
 
-    std::string getFilename(int i, char c, bool writing = false);
-    bool checkSaveFileExist(int num);
+    std::string slotFilename(int number) const;
 
 private:
     //注意在读取之后，offset比length尾部会多一个元素，该值即总长度

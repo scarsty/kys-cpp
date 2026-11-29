@@ -48,7 +48,7 @@ void BattleCursor::onInput(EngineEvent& e, UiActions& actions)
                 Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
             }
         }
-        if (e.type == EVENT_MOUSE_MOTION)
+        if (e.type == EVENT_MOUSE_MOTION || (e.touch && (e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP)))
         {
             int mouse_x = 0;
             int mouse_y = 0;

@@ -22,8 +22,21 @@ bool UiSdlDriver::dispatchOne(UiSession& session)
         pending_.pop_front();
     }
     const bool accepted = focus_.accepts(*event);
-    if (event->type == SDL_EVENT_FINGER_CANCELED && session.stick_)
-        session.stick_->cancelContact(event->contact.first, event->contact.second);
+    switch (event->type)
+    {
+    case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
+    {
+        if (event->contact.first == SDL_MOUSE_TOUCHID || event->contact.first == SDL_PEN_TOUCHID) return true;
+        const bool claimed = session.stick_ && session.stick_->handleContact(*event, accepted);
+        int width, height;
+        Engine::getInstance()->getWindowSize(width, height);
+        const bool mouseEnabled = SDL_GetHintBoolean(SDL_HINT_TOUCH_MOUSE_EVENTS, true);
+        if (auto pointer = focus_.touchPointer(*event, accepted, claimed || !mouseEnabled, width, height))
+            session.offer(std::move(*pointer));
+        return true;
+    }
+    }
     if (!handleGlobal(session, event->type) && accepted)
         session.offer(std::move(event->input));
     return true;

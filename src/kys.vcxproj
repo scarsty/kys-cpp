@@ -274,6 +274,7 @@
     <ClInclude Include="Menu.h" />
     <ClInclude Include="Point.h" />
     <ClInclude Include="Save.h" />
+    <ClInclude Include="SaveSlot.h" />
     <ClInclude Include="Scene.h" />
     <ClInclude Include="SubScene.h" />
     <ClInclude Include="Types.h" />

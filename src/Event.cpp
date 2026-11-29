@@ -453,25 +453,19 @@ UiTask<void> Event::addItemWithNotice(int item_id, int count, const std::string&
     int content_height = texture_height + text_gap + font_size;
     int ui_width = Engine::getInstance()->getUIWidth();
     int ui_height = Engine::getInstance()->getUIHeight();
-    text_box_->setPosition(ui_width / 2 - texture_width / 2, ui_height / 2 - content_height / 2);
-    text_box_->setTextPosition(texture_width / 2 - text_width / 2, texture_height + text_gap);
-    text_box_->setText(text);
-    text_box_->setTexture("item", item_id);
-    std::shared_ptr<TextBox> notice_box;
+    auto reward = std::make_shared<TextBox>();
+    reward->setPosition(ui_width / 2 - texture_width / 2, ui_height / 2 - content_height / 2);
+    reward->setTextPosition(texture_width / 2 - text_width / 2, texture_height + text_gap);
+    reward->setText(text);
+    reward->setTexture("item", item_id);
     if (!notice.empty())
     {
-        notice_box = std::make_shared<TextBox>();
+        auto notice_box = reward->addChild<TextBox>();
         notice_box->setText(notice);
         notice_box->setPosition(ui_width / 2 - Font::getTextDrawSize(notice) * font_size / 4,
             ui_height / 2 - content_height / 2 - font_size - text_gap);
-        text_box_->addChild(notice_box);
     }
-    co_await ui().run(text_box_);
-    if (notice_box)
-    {
-        text_box_->removeChild(notice_box);
-    }
-    text_box_->setTexture("item", -1);
+    co_await ui().run(reward);
 }
 
 //修改事件定义

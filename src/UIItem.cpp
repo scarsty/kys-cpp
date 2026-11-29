@@ -288,6 +288,14 @@ void UIItem::updateFocusFromMouse(EngineEvent& e)
     }
 }
 
+void UIItem::cancelPointer()
+{
+    drag_item_->setTexture("item", -1);
+    dropped_item_ = touch_confirm_item_ = nullptr;
+    clear_current_item_after_drag_ok_ = false;
+    RunNode::cancelPointer();
+}
+
 void UIItem::syncFocusState()
 {
     title_->setDealEvent(focus_ == 0);

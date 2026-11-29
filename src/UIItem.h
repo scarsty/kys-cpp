@@ -47,6 +47,7 @@ public:
     virtual void draw() override { showItemProperty(current_item_); }
     void onTick(UiActions& actions) override;
     void onInput(EngineEvent& e, UiActions& actions) override;
+    void cancelPointer() override;
 
     void showItemProperty(Item* item);
     std::vector<std::string> properties_;
