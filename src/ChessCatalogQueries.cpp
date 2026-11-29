@@ -212,9 +212,10 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         const int travelPct = fan ? Battle::battleFanTravelPct(ultimate) : 100;
         const double radius = speed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, travelPct);
         result.shape = fan ? "fan_wave" : "ring_wave";
-        result.geometry += std::format("，{}，波前半徑約{:.0f}像素", fan ? "由身前向前方掃過" : "以自身為圓心向四周擴散", radius);
-        if (ultimate) result.geometry += fan ? "（絕招延伸50%）"
-            : std::format("，絕招波前主擊威力提高{}%", Battle::BattleRingUltimateBonusPct);
+        result.geometry += fan ? std::format("，由身前向前掃，波前半徑約{:.0f}像素", radius)
+                               : std::format("，從自身向外擴散，半徑約{:.0f}像素", radius);
+        if (!fan && ultimate)
+            result.geometry += std::format("，主擊威力+{}%", Battle::BattleRingUltimateBonusPct);
         break;
     }
     }
