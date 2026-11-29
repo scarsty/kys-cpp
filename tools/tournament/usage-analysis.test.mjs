@@ -141,7 +141,7 @@ test('standalone HTML and tournament generator safely embed user-controlled name
   assert.ok(!tournamentOnly.includes('__USAGE_'));
   const usageGenerator=fileURLToPath(new URL('./generate-usage-report.mjs',import.meta.url));
   const usageOutput=execFileSync(process.execPath,[usageGenerator,usage,f.directory],{encoding:'utf8'}).trim();
-  assert.match(path.basename(usageOutput),/^自走棋使用報告-test-engine-\d{4}-\d{2}-\d{2}\.html$/);
+  assert.match(path.basename(usageOutput),/^自走棋战报-統計-test-engine-\d{4}-\d{2}-\d{2}\.html$/);
   assert.ok(fs.existsSync(usageOutput));
   assert.equal(sha256(fs.readFileSync(path.join(f.directory,run.file))),run.sha256);
 });
