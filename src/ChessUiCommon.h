@@ -195,7 +195,7 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
     {
         for (const auto& name : names)
         {
-            appendText(chessNonBattleRuleDescription(CountsAsComboRule{ name }, true), tone);
+            appendText(chessNonBattleRuleDescription(CountsAsComboRule{ name }), tone);
             rows.back().indentUnits = indent;
         }
     };

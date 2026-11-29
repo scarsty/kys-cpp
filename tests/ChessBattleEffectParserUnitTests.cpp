@@ -22,9 +22,10 @@ TEST_CASE("高速遠程攻擊 uses an explicit positive range", "[chess][effects
     CHECK(action.selectDistanceOverride == 4);
     CHECK(action.projectileSpeedPct == 275);
     const auto compact = effects.front()->describe(EffectDescriptionStyle::Compact);
-    CHECK(compact.contains("依武功形態遠距出招"));
-    CHECK(compact.contains("選擇距離4格"));
-    CHECK(effects.front()->describe(EffectDescriptionStyle::Full).contains("選擇距離為4格"));
+    CHECK(compact.contains("普攻與絕招改為遠程"));
+    CHECK(compact.contains("4格內"));
+    CHECK(compact.contains("275%"));
+    CHECK(effects.front()->describe(EffectDescriptionStyle::Full) == compact);
 
     effects.clear();
     rules.clear();
@@ -62,9 +63,8 @@ TEST_CASE("Opening damage blocks share recovery capacity only within their own e
 
     const auto full = effects.front()->describe(EffectDescriptionStyle::Full);
     CHECK(full.contains("每4幀恢復1次，最多2次"));
-    CHECK(full.contains("已有無敵時不消耗次數"));
-    CHECK(full.contains("各來源獨立計算"));
-    CHECK(effects.front()->describe(EffectDescriptionStyle::Compact).contains("每4幀：恢復1次，上限2次"));
+    CHECK(full.contains("抵擋2次非處決傷害"));
+    CHECK(effects.front()->describe(EffectDescriptionStyle::Compact) == full);
 }
 
 TEST_CASE("Opening damage block recovery can be disabled and rejects invalid intervals",

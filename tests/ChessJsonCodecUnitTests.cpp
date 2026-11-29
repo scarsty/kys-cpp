@@ -20,13 +20,12 @@ ChessAction shopLockAction()
 
 }  // namespace
 
-TEST_CASE("JSON codec equipment projection selects description style without rendering identity data",
+TEST_CASE("JSON codec equipment projections share effect wording and omit effects from identity data",
           "[chess][json-codec][projection][equipment]")
 {
     const auto content = syntheticContent();
     REQUIRE(content);
 
-    bool foundStyleDifference{};
     for (const auto& definition : content->equipment())
     {
         const auto compact = writeJson(equipmentInfoDto(
@@ -39,13 +38,8 @@ TEST_CASE("JSON codec equipment projection selects description style without ren
             definition.itemId,
             EquipmentProjection::Detailed,
             EffectDescriptionStyle::Full));
-        if (compact != full)
-        {
-            foundStyleDifference = true;
-            break;
-        }
+        CHECK(compact == full);
     }
-    CHECK(foundStyleDifference);
 
     const int itemId = content->equipment().front().itemId;
     const auto compactIdentity = writeJson(equipmentInfoDto(

@@ -295,10 +295,10 @@ TEST_CASE("equipment panel excludes SQLite bonuses and retains compact configure
     CHECK_FALSE(text.contains("生命+25"));
     CHECK_FALSE(text.contains("攻擊+8"));
     CHECK_FALSE(text.contains("御劍+6"));
-    CHECK(text.contains("+7防"));
-    CHECK(text.contains("計作共用羈絆"));
+    CHECK(text.contains("防禦+7"));
+    CHECK(text.contains("裝備者計作「共用羈絆」羈絆成員"));
     CHECK(text.contains("共用查詢棋子專屬"));
-    CHECK(text.contains("計作角色羈絆"));
+    CHECK(text.contains("裝備者計作「角色羈絆」羈絆成員"));
     CHECK(text.contains("速度+5"));
 }
 

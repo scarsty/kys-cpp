@@ -85,7 +85,7 @@ std::optional<ChessNonBattleRule> parseChessNonBattleRule(
     std::string_view context,
     const ChessDiagnosticSink& diagnostics);
 
-std::string chessNonBattleRuleDescription(const ChessNonBattleRule& rule, bool compact = false);
+std::string chessNonBattleRuleDescription(const ChessNonBattleRule& rule);
 
 std::vector<std::string> countsAsComboNames(std::span<const ChessNonBattleRule> rules);
 

@@ -174,13 +174,13 @@ std::string_view attributeLabel(BattleAttribute attribute)
     case BattleAttribute::DodgeChance: return "閃避率";
     case BattleAttribute::BlockChance: return "格擋率";
     case BattleAttribute::DamageReduction: return "減傷";
-    case BattleAttribute::SkillDamage: return "技能傷害";
+    case BattleAttribute::SkillDamage: return "武功傷害";
     case BattleAttribute::CooldownReduction: return "冷卻減少";
     case BattleAttribute::MpRecoveryBonus: return "回內加成";
     case BattleAttribute::StaggerResistance: return "硬直抗性";
-    case BattleAttribute::ProjectileReflectChance: return "彈道反彈率";
-    case BattleAttribute::SkillReflectPercent: return "技能反彈率";
-    case BattleAttribute::CounterUltimateBlockChance: return "反絕招格擋率";
+    case BattleAttribute::ProjectileReflectChance: return "遠程彈反機率";
+    case BattleAttribute::SkillReflectPercent: return "武功傷害反彈比例";
+    case BattleAttribute::CounterUltimateBlockChance: return "格擋反擊機率";
     case BattleAttribute::CriticalAfterDodge: return "閃避後暴擊率";
     case BattleAttribute::DashChance: return "突進率";
     case BattleAttribute::OutgoingCooldownExtensionChance: return "出招冷卻延長率";

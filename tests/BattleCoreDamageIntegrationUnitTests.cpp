@@ -227,6 +227,41 @@ TEST_CASE("BattleFrameRunner_DamageReductionAttributeAppliesToNormalHitsAndShare
     CHECK(damageWithReduction(50, 50) == cappedDamage);
 }
 
+TEST_CASE("BattleFrameRunner_SkillDamageAttributeBoostsNormalAndUltimateWeaponHits", "[battle][core][skill-damage]")
+{
+    const bool ultimate = GENERATE(false, true);
+    CAPTURE(ultimate);
+    const auto hitDamage = [ultimate](int attributePct, int statusPct, bool scripted = false)
+    {
+        auto frame = hitDamageFrameState(30, 100, ultimate);
+        auto& state = frame.state;
+        state.random = BattleRuntimeRandom(42);
+        addTypedAttributeModifier(state, 0, BattleAttribute::SkillDamage, AttributeOperation::FlatAdd, attributePct);
+        if (statusPct)
+        {
+            state.units.require(0).status.effects.statuses.push_back(boundStatusBehaviorContribution(
+                BattleStatusKind::BattleSpirit, battleSpiritStatusBehavior(statusPct, 0), 0, 9001));
+        }
+        if (scripted)
+        {
+            auto& projectile = state.attacks.attacks.front().state;
+            projectile.payloadClass = BattleProjectilePayloadClass::scriptedDamage();
+            projectile.scriptedDamage = 20;
+            projectile.scriptedDamageAppliesModifiers = true;
+        }
+        runBattleFrame(state);
+        return 100 - state.units.requireCore(1).vitals.hp;
+    };
+
+    const int baseDamage = hitDamage(0, 0);
+    const int boostedDamage = hitDamage(100, 0);
+    CHECK(baseDamage > 0);
+    CHECK(boostedDamage > baseDamage);
+    CHECK(boostedDamage == hitDamage(0, 100));
+    CHECK(hitDamage(40, 60) == boostedDamage);
+    CHECK(hitDamage(100, 0, true) == 20);
+}
+
 TEST_CASE("BattleFrameRunner_DirectDamageMultipliesEachLayerAndSharesTheCap", "[battle][core][reduction]")
 {
     for (const auto perspective : {DamageModifierPerspective::Outgoing, DamageModifierPerspective::Incoming})

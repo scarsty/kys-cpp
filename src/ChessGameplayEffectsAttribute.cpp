@@ -301,10 +301,8 @@ struct DefenceBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Defence,
                                                                           .amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return compactAttributeDescription(BattleAttribute::Defence, 點數, false);
         return std::format("防禦{:+}", 點數);
     }
 };
@@ -323,11 +321,9 @@ struct FlatDamageReduction final : GameplayEffectDefinition
                                                                  .channel = DamageChannel::All,
                                                                  .amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("固定{}傷{}點", 點數 < 0 ? "減" : "增", std::abs(點數));
-        return std::format("每次承受傷害{:+}點，在計算防禦前生效", 點數);
+        return std::format("每次承受傷害{:+}點", 點數);
     }
 };
 
@@ -344,10 +340,8 @@ struct BlockBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::BlockChance,
                                                                           .amount = EffectNumber{.flat = 百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return compactAttributeDescription(BattleAttribute::BlockChance, 百分比, true);
         return std::format("格擋率{:+}%", 百分比);
     }
 };
@@ -365,7 +359,9 @@ struct SkillReflectBonus final : GameplayEffectDefinition
             .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::SkillReflectPercent,
                                                                     .amount = EffectNumber{.flat = 百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override { return std::format("技能反彈{:+}%", 百分比);
+    std::string describe(EffectDescriptionStyle) const override
+    {
+        return std::format("武功傷害反彈比例{:+}%", 百分比);
     }
 };
 
@@ -381,10 +377,8 @@ struct MaxHealthBonus final : GameplayEffectDefinition
         return {EffectRule{.actions
                            = {EffectAction{.value = ModifyAttributeAction{.amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("血上限{:+}", 點數);
         return std::format("最大生命{:+}", 點數);
     }
 };
@@ -403,10 +397,8 @@ struct AttackPercentBonus final : GameplayEffectDefinition
                                                                     .amount = EffectNumber{.flat = 百分比},
                                                                     .operation = AttributeOperation::PercentAdd}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return compactAttributeDescription(BattleAttribute::Attack, 百分比, true);
         return std::format("攻擊{:+}%", 百分比);
     }
 };
@@ -478,11 +470,9 @@ struct MpRecoveryBonus final : GameplayEffectDefinition
                                                               .amount = EffectNumber{.flat = 百分比},
                                                               .operation = AttributeOperation::PercentagePointAdd}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("回內加成{:+}%", 百分比);
-        return std::format("內力回復加成{:+}%", 百分比);
+        return std::format("內力回復量{:+}%", 百分比);
     }
 };
 
@@ -508,16 +498,9 @@ struct HitStackDamage final : GameplayEffectDefinition
                                                                        .stack = EffectStackPolicy::AddStack,
                                                                        .stackLimit = 層數上限}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("命中後技能傷害{:+}%，持續{}幀，最多{}層；在計算防禦後增加技能傷害",
-                               每層增傷百分比,
-                               持續幀數,
-                               層數上限);
-        }
-        return std::format("命中：技能傷害{:+}%，{}幀，上限{}層", 每層增傷百分比, 持續幀數, 層數上限);
+        return std::format("每次命中使攻擊傷害{:+}%，持續{}幀，最多{}層", 每層增傷百分比, 持續幀數, 層數上限);
     }
 };
 
@@ -534,10 +517,8 @@ struct AttackBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
                                                                           .amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return compactAttributeDescription(BattleAttribute::Attack, 點數, false);
         return std::format("攻擊{:+}", 點數);
     }
 };
@@ -557,11 +538,9 @@ struct ComboPointAttackBonus final : GameplayEffectDefinition
                                .amount = EffectNumber{.base = EffectNumberBase::SourceComboPoints,
                                                       .percent = 每點攻擊 * 100}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("攻擊+羈絆值×{}", 每點攻擊);
-        return std::format("開戰時，攻擊增加此羈絆的總羈絆值×{}，包含星級與天賦加點，超出最高門檻仍持續計算", 每點攻擊);
+        return std::format("此羈絆每有1點羈絆值，攻擊{:+}，超出最高門檻仍計入", 每點攻擊);
     }
 };
 
@@ -579,10 +558,8 @@ struct DefencePercentBonus final : GameplayEffectDefinition
                                                                     .amount = EffectNumber{.flat = 百分比},
                                                                     .operation = AttributeOperation::PercentAdd}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return compactAttributeDescription(BattleAttribute::Defence, 百分比, true);
         return std::format("防禦{:+}%", 百分比);
     }
 };
@@ -600,10 +577,8 @@ struct DodgeBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::DodgeChance,
                                                                           .amount = EffectNumber{.flat = 百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return compactAttributeDescription(BattleAttribute::DodgeChance, 百分比, true);
         return std::format("閃避率{:+}%", 百分比);
     }
 };
@@ -619,11 +594,9 @@ struct CriticalAfterDodge final : GameplayEffectDefinition
             .actions = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::CriticalAfterDodge,
                                                                     .amount = EffectNumber{.flat = 1}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return "閃避：下次命中必暴擊";
-        return "成功閃避後，下次命中必定暴擊";
+        return "閃避後，下次命中必定暴擊";
     }
 };
 
@@ -640,10 +613,8 @@ struct MaxHealthPercentBonus final : GameplayEffectDefinition
             .actions = {EffectAction{.value = ModifyAttributeAction{.amount = EffectNumber{.flat = 百分比},
                                                                     .operation = AttributeOperation::PercentAdd}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("血上限{:+}%", 百分比);
         return std::format("最大生命{:+}%", 百分比);
     }
 };
@@ -679,13 +650,10 @@ struct LowHealthAttack final : GameplayEffectDefinition
             .conditions = {SourceHpRatioBelowCondition{.percent = 生命門檻百分比}},
             .actions = std::move(actions)}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        const auto bonus = std::format("{}{}", compactAttributeDescription(BattleAttribute::Attack, 加成, Percent),
-            IncludeDefence ? "、" + compactAttributeDescription(BattleAttribute::Defence, 加成, Percent) : "");
-        if (style == EffectDescriptionStyle::Full)
-            return std::format("生命低於{}%時，{}；離開低血狀態即失去加成", 生命門檻百分比, bonus);
-        return std::format("血量<{}%：{}", 生命門檻百分比, bonus);
+        return std::format("生命低於{}%時，{}{:+}{}", 生命門檻百分比,
+            IncludeDefence ? "攻擊與防禦各" : "攻擊", 加成, Percent ? "%" : "");
     }
 };
 
@@ -702,7 +670,7 @@ struct SkillDamageBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::SkillDamage,
                                                                           .amount = EffectNumber{.flat = 百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override { return std::format("技能傷害{:+}%", 百分比);
+    std::string describe(EffectDescriptionStyle style) const override { return std::format("武功傷害{:+}%", 百分比);
     }
 };
 
@@ -721,11 +689,9 @@ struct KillAttackBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
                                                                           .amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("擊殺：{:+}攻", 點數);
-        return std::format("每次擊殺敵人後，攻擊{:+}", 點數);
+        return std::format("每擊殺一名敵人，攻擊{:+}", 點數);
     }
 };
 
@@ -744,10 +710,9 @@ struct ReceivedDamagePercent final : GameplayEffectDefinition
                                                                  .amount = EffectNumber{.flat = 百分比},
                                                                  .operation = DamageModifierOperation::PercentAdd}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full) { return std::format("承受傷害{:+}%；在計算防禦前生效", 百分比); }
-        return std::format("承傷{:+}%", 百分比);
+        return std::format("承受傷害{:+}%", 百分比);
     }
 };
 
@@ -764,10 +729,8 @@ struct CriticalBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::CriticalChance,
                                                                           .amount = EffectNumber{.flat = 百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return compactAttributeDescription(BattleAttribute::CriticalChance, 百分比, true);
         return std::format("暴擊率{:+}%", 百分比);
     }
 };
@@ -786,10 +749,8 @@ struct MinimumCriticalDamage final : GameplayEffectDefinition
                                                                           .amount = EffectNumber{.flat = 百分比},
                                                                           .operation = AttributeOperation::AtLeast}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("暴傷≥{}%", 百分比);
         return std::format("暴擊傷害至少為{}%", 百分比);
     }
 };
@@ -811,13 +772,9 @@ struct MaxHitDamageCap final : GameplayEffectDefinition
                                             .amount = EffectNumber{.flat = 生命百分比},
                                             .operation = DamageModifierOperation::CapSingleHitAtMaxHpPercent}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("每次承傷不超過最大生命的{}%；在最終傷害階段生效", 生命百分比);
-        }
-        return std::format("單次承傷≤血上限{}%", 生命百分比);
+        return std::format("單次承受傷害不超過自身最大生命的{}%", 生命百分比);
     }
 };
 
@@ -839,11 +796,9 @@ struct LastAliveAttack final : GameplayEffectDefinition
                                                                           .durationFrames = 1,
                                                                           .stack = EffectStackPolicy::Refresh}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("己方僅剩自身：{:+}%攻", 百分比);
-        return std::format("成為己方最後存活角色時，攻擊{:+}%", 百分比);
+        return std::format("我方僅剩自身時，攻擊{:+}%", 百分比);
     }
 };
 
@@ -864,11 +819,9 @@ struct LastAliveBlock final : GameplayEffectDefinition
                                                                           .durationFrames = 1,
                                                                           .stack = EffectStackPolicy::Refresh}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("己方僅剩自身：格擋{:+}%", 百分比);
-        return std::format("成為己方最後存活角色時，格擋率{:+}%", 百分比);
+        return std::format("我方僅剩自身時，格擋率{:+}%", 百分比);
     }
 };
 
@@ -927,7 +880,7 @@ struct MissingHealthFlatReduction final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle) const override
     {
         const auto magnitude = 點數 < 0 ? -點數 : 點數;
-        return std::format("依失血比例{}技能承傷，最多{}點", 點數 < 0 ? "減少" : "增加", magnitude);
+        return std::format("依失血比例{}受到的攻擊傷害，最多{}點", 點數 < 0 ? "減少" : "增加", magnitude);
     }
 };
 
@@ -953,7 +906,7 @@ struct MissingHealthPercentReduction final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle) const override
     {
         const auto magnitude = 百分比 < 0 ? -百分比 : 百分比;
-        return std::format("依失血比例{}技能承傷，最多{}%", 百分比 < 0 ? "減少" : "增加", magnitude);
+        return std::format("依失血比例{}受到的攻擊傷害，最多{}%", 百分比 < 0 ? "減少" : "增加", magnitude);
     }
 };
 
@@ -970,10 +923,8 @@ struct TeamMaxHealthBonus final : GameplayEffectDefinition
                            .actions
                            = {EffectAction{.value = ModifyAttributeAction{.amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("全隊血上限{:+}", 點數);
         return std::format("全隊最大生命{:+}", 點數);
     }
 };
@@ -992,10 +943,8 @@ struct TeamAttackBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Attack,
                                                                           .amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("全隊{:+}攻", 點數);
         return std::format("全隊攻擊{:+}", 點數);
     }
 };
@@ -1014,10 +963,8 @@ struct TeamDefenceBonus final : GameplayEffectDefinition
                            = {EffectAction{.value = ModifyAttributeAction{.attribute = BattleAttribute::Defence,
                                                                           .amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("全隊{:+}防", 點數);
         return std::format("全隊防禦{:+}", 點數);
     }
 };
@@ -1035,8 +982,9 @@ struct BlockCounterChance final : GameplayEffectDefinition
                                .value = ModifyAttributeAction{.attribute = BattleAttribute::CounterUltimateBlockChance,
                                                               .amount = EffectNumber{.flat = 百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
-    { return std::format("格擋反招機率{:+}%", 百分比);
+    std::string describe(EffectDescriptionStyle) const override
+    {
+        return std::format("格擋並施放絕招反擊的機率{:+}%", 百分比);
     }
 };
 
@@ -1054,7 +1002,7 @@ struct ProjectileReflectBonus final : GameplayEffectDefinition
                                                               .amount = EffectNumber{.flat = 百分比}}}}}};
     }
     std::string describe(EffectDescriptionStyle style) const override
-    { return std::format("彈道反射率{:+}%", 百分比);
+    { return std::format("彈反遠程彈道的機率{:+}%", 百分比);
     }
 };
 

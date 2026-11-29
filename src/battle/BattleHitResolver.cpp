@@ -252,7 +252,7 @@ std::string projectileSourceLabel(const BattleAttackEvent& event)
     if (event.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn)
     {
-        return appendDetail("彈道反射", variant);
+        return appendDetail("彈反回擊", variant);
     }
     return variant;
 }
@@ -701,7 +701,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 .targetUnitId = input.defender.id,
                 .damage = input.attackEvent.scriptedDamage,
                 .segments = battleLogText(
-                    "特效傷害",
+                    "效果傷害",
                     BattleLogTextTone::SkillName),
                 .preResolvedDamage = !input.attackEvent.scriptedDamageAppliesModifiers,
                 .triggersDefenseEffects = input.attackEvent.scriptedDamageTriggersDefenseEffects,
@@ -917,7 +917,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 .targetUnitId = input.attacker.id,
                 .damage = reflectedDamage,
                 .segments = battleLogText(
-                    "技能反彈",
+                    "武功傷害反彈",
                     BattleLogTextTone::SkillName),
                 .triggersDefenseEffects = false,
             });

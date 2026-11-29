@@ -21,7 +21,7 @@ std::vector<GameplayEffect> configured(std::string_view yaml)
 }
 }
 
-TEST_CASE("Every registered effect omits full stops and compact effects follow wording conventions", "[chess][effects][description][catalog]")
+TEST_CASE("Effect rows omit terminal punctuation and abbreviated summaries follow wording conventions", "[chess][effects][description][catalog]")
 {
     const std::regex periodicPrefix("^每[0-9]+幀[^：]");
     for (const auto& entry : gameplayEffectCatalog())
@@ -37,21 +37,24 @@ TEST_CASE("Every registered effect omits full stops and compact effects follow w
                 const auto description = effect->describe(style);
                 INFO(entry.name << " | " << description);
                 CHECK_FALSE(description.empty());
-                CHECK_FALSE(description.contains("。"));
+                CHECK_FALSE(description.ends_with("。"));
                 CHECK_FALSE(description.ends_with("；"));
             }
             const auto text = joinEffectDescriptionRows(describeGameplayEffects(
                 std::span<const GameplayEffect>(&effect, 1), EffectDescriptionStyle::Compact));
             INFO(entry.name << " | " << text);
             CHECK_FALSE(text.empty());
+            for (const auto detail : {"至少1", "最低1", "每次最低", "非無敵", "重複施加", "刷新時間", "此來源", "保留當前", "不影響自身", "遇障礙停止"})
+                CHECK_FALSE(text.contains(detail));
+            if (text == effect->describe(EffectDescriptionStyle::Full)) return;
             for (const auto trigger : {"出招", "命中", "技能命中", "主彈命中", "受擊", "擊殺", "開場", "破盾", "陣亡", "絕招"})
             {
                 if (text.starts_with(trigger) && !text.starts_with("出招結束：") && !text.starts_with("絕招就緒："))
                     CHECK(text.starts_with(std::string(trigger) + "："));
             }
             CHECK_FALSE(std::regex_search(text, periodicPrefix));
-            for (const auto detail : {"。", "至少1", "最低1", "每次最低", "重複施加", "刷新時間", "此來源", "保留當前", "不影響自身", "遇障礙停止", "，持續"})
-                CHECK_FALSE(text.contains(detail));
+            CHECK_FALSE(text.contains("。"));
+            CHECK_FALSE(text.contains("，持續"));
         };
         checkDescription();
         for (std::size_t index = 0; index < entry.parameters.size(); ++index)
@@ -71,11 +74,26 @@ TEST_CASE("Descriptions belong to reusable effects and follow their parameters",
 {
     auto first = configured("[{類型: 技能增傷, 百分比: 15}]");
     auto second = configured("[{類型: 技能增傷, 百分比: 25}]");
-    CHECK(first.front()->describe(EffectDescriptionStyle::Compact) == "技能傷害+15%");
-    CHECK(second.front()->describe(EffectDescriptionStyle::Compact) == "技能傷害+25%");
+    CHECK(first.front()->describe(EffectDescriptionStyle::Compact) == "武功傷害+15%");
+    CHECK(second.front()->describe(EffectDescriptionStyle::Compact) == "武功傷害+25%");
     CHECK(joinEffectDescriptionRows(describeGameplayEffects(first, EffectDescriptionStyle::Compact))
-        == "技能傷害+15%");
-    CHECK(first.front()->describe(EffectDescriptionStyle::Full) == "技能傷害+15%");
+        == "武功傷害+15%");
+    CHECK(first.front()->describe(EffectDescriptionStyle::Full) == "武功傷害+15%");
+}
+
+TEST_CASE("Equipment and synergy wording preserves the actual trigger in both views", "[chess][effects][description]")
+{
+    const auto effects = configured(R"(
+- {類型: 出招生成分身, 分身數: 2}
+- {類型: 機率命中眩暈, 機率百分比: 37, 持續幀數: 19}
+- {類型: 命中施毒, 中毒次數: 4, 生命傷害百分比: 3}
+)");
+    const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0].contains("開場時全隊最多生成2個"));
+    CHECK(rows[1] == "主彈命中時有37%機率使目標眩暈19幀");
+    CHECK(rows[2].contains("當前生命3%的傷害，共4次"));
+    CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);
 }
 
 TEST_CASE("Afflicted hit shield descriptions retain the cap and cast limit in one short sentence",
@@ -84,9 +102,9 @@ TEST_CASE("Afflicted hit shield descriptions retain the cap and cast limit in on
     const auto effect = configured(
         "[{類型: 命中負面敵人護盾, 生命百分比: 5, 護盾上限百分比: 20}]").front();
     CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "命中負面狀態敵人獲得最大生命5%護盾，累積上限20%，每招一次");
+        == "命中帶有負面狀態的敵人時，獲得自身最大生命5%的護盾，每招一次，最多累積至最大生命的20%");
     CHECK(effect->describe(EffectDescriptionStyle::Compact)
-        == "命中：負面敵人→護盾+血上限5%，上限20%，每招一次");
+        == effect->describe(EffectDescriptionStyle::Full));
 }
 
 TEST_CASE("Combo point attack descriptions explain total points beyond the highest tier",
@@ -94,8 +112,8 @@ TEST_CASE("Combo point attack descriptions explain total points beyond the highe
 {
     const auto effect = configured("[{類型: 羈絆值攻擊加成, 每點攻擊: 13}]").front();
     CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "開戰時，攻擊增加此羈絆的總羈絆值×13，包含星級與天賦加點，超出最高門檻仍持續計算");
-    CHECK(effect->describe(EffectDescriptionStyle::Compact) == "攻擊+羈絆值×13");
+        == "此羈絆每有1點羈絆值，攻擊+13，超出最高門檻仍計入");
+    CHECK(effect->describe(EffectDescriptionStyle::Compact) == effect->describe(EffectDescriptionStyle::Full));
 }
 
 TEST_CASE("Low health combo attack descriptions specify other members",
@@ -104,10 +122,9 @@ TEST_CASE("Low health combo attack descriptions specify other members",
     const auto effect = configured(
         "[{類型: 成員低血全員增攻, 生命門檻百分比: 50, 攻擊百分比: 23, 持續幀數: 9}]").front();
     CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "任一成員生命首次低於50%時，其他存活的同羈絆友軍攻擊+23%，持續9"
-           "幀；每名成員每場各觸發一次，同來源兩次觸發至少間隔200幀");
+        == "每名成員每戰首次生命低於50%時，其他羈絆成員攻擊+23%，持續9幀");
     CHECK(effect->describe(EffectDescriptionStyle::Compact)
-        == "任一成員首次血量<50%：其他同羈絆友軍+23%攻，9幀");
+        == effect->describe(EffectDescriptionStyle::Full));
 }
 
 TEST_CASE("Xuanming descriptions restrict reapplied poison to poisoned enemies",
@@ -149,11 +166,11 @@ TEST_CASE("Compact cards omit terminal punctuation and retain mechanical qualifi
     const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact));
     REQUIRE(rows.size() == 3);
     for (const auto& row : rows) CHECK_FALSE(row.ends_with("。"));
-    CHECK(rows[0] == "固定減傷15點");
+    CHECK(rows[0] == "每次承受傷害-15點");
     CHECK(rows[1] == "命中：禁療、速度-25%，90幀");
     CHECK(rows[2] == "出招：血比最低5名友軍，下次承傷≤血上限15%");
     const auto full = joinEffectDescriptionRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
-    CHECK(full.find("在計算防禦前生效") != std::string::npos);
+    CHECK(full.contains(rows[0]));
     CHECK(full.find("無法恢復生命且速度降低25%") != std::string::npos);
     CHECK(full.find("每人抵擋一次傷害") != std::string::npos);
 }
@@ -166,22 +183,19 @@ TEST_CASE("Combo threshold descriptions append management rules after battle eff
     const auto full = effectDescriptionTextRows(describeGameplayEffectsAndManagementRules(
         effects, rules, EffectDescriptionStyle::Full));
     REQUIRE(full.size() == 3);
-    CHECK(full[0] == "技能傷害+15%");
-    CHECK(full[1] == "勝利後獲得一次免費商店刷新；尚未使用時不重複累積");
-    CHECK(full[2] == "戰鬥開始前可從合適的戰場中選擇一個");
+    CHECK(full[0] == "武功傷害+15%");
+    CHECK(full[1] == "勝利後可免費刷新商店1次，最多保留1次");
+    CHECK(full[2] == "戰前可選擇戰場");
 
     const auto compact = effectDescriptionTextRows(describeGameplayEffectsAndManagementRules(
         effects, rules, EffectDescriptionStyle::Compact));
-    REQUIRE(compact.size() == 3);
-    CHECK(compact[0] == "技能傷害+15%");
-    CHECK(compact[1] == "勝利：免費刷新1次");
-    CHECK(compact[2] == "戰前：可選戰場");
+    CHECK(compact == full);
 
     const std::vector<ChessNonBattleRule> goldRules{VictoryGoldRule{2}};
     const auto managementOnly = effectDescriptionTextRows(describeGameplayEffectsAndManagementRules(
         {}, goldRules, EffectDescriptionStyle::Compact));
     REQUIRE(managementOnly.size() == 1);
-    CHECK(managementOnly[0] == "勝利：+2×最高存活星級金幣");
+    CHECK(managementOnly[0] == "勝利時若有本羈絆成員存活，依我方存活棋子的最高星級，每星獲得2金幣");
 }
 
 TEST_CASE("Compound effects describe their complete lifecycle without runtime reconstruction", "[chess][effects][description]")
@@ -189,7 +203,7 @@ TEST_CASE("Compound effects describe their complete lifecycle without runtime re
     auto effects = configured("[{類型: 承傷蓄力加傷, 傷害轉換百分比: 75}]");
     const auto compact = effects.front()->describe(EffectDescriptionStyle::Compact);
     const auto full = effects.front()->describe(EffectDescriptionStyle::Full);
-    CHECK(compact.find("最大單次") != std::string::npos);
+    CHECK(compact.find("單次受擊損失生命的最高值") != std::string::npos);
     CHECK(compact.find("75%") != std::string::npos);
     CHECK(full.find("首次命中後消耗") != std::string::npos);
     CHECK(full.find("各來源獨立記錄") != std::string::npos);
@@ -230,13 +244,13 @@ TEST_CASE("Ratio descriptions reflect the actual integer combat result", "[chess
         int fullResult{};
     };
     const Sample samples[]{
-        {"[{類型: 失血固定承傷修正, 點數: -20}]", "依失血比例減少技能承傷，最多20點", 0, -10, -20},
-        {"[{類型: 失血百分比承傷修正, 百分比: -14}]", "依失血比例減少技能承傷，最多14%", 0, -7, -14},
-        {"[{類型: 失血百分比承傷修正, 百分比: -28}]", "依失血比例減少技能承傷，最多28%", 0, -14, -28},
+        {"[{類型: 失血固定承傷修正, 點數: -20}]", "依失血比例減少受到的攻擊傷害，最多20點", 0, -10, -20},
+        {"[{類型: 失血百分比承傷修正, 百分比: -14}]", "依失血比例減少受到的攻擊傷害，最多14%", 0, -7, -14},
+        {"[{類型: 失血百分比承傷修正, 百分比: -28}]", "依失血比例減少受到的攻擊傷害，最多28%", 0, -14, -28},
         {"[{類型: 內力比例技能增傷, 滿內增傷百分比: 35}]",
-            "技能傷害隨內力比例提高，最多+35%", 100, 117, 135},
-        {"[{類型: 失血固定承傷修正, 點數: 1}]", "依失血比例增加技能承傷，最多1點", 0, 0, 1},
-        {"[{類型: 失血百分比承傷修正, 百分比: 3}]", "依失血比例增加技能承傷，最多3%", 0, 1, 3},
+            "攻擊傷害隨內力比例提高，最多+35%", 100, 117, 135},
+        {"[{類型: 失血固定承傷修正, 點數: 1}]", "依失血比例增加受到的攻擊傷害，最多1點", 0, 0, 1},
+        {"[{類型: 失血百分比承傷修正, 百分比: 3}]", "依失血比例增加受到的攻擊傷害，最多3%", 0, 1, 3},
     };
     for (const auto& sample : samples)
     {

@@ -103,7 +103,7 @@ inline std::vector<EffectAction> berserkActions(
 
 inline std::string berserkDescription(int criticalPercent, int cooldownPercent, int lifestealPercent, int frames)
 {
-    return std::format("狂暴：清空冷卻與眩暈，暴擊+{}%、冷卻-{}%、攻擊吸血{}%，{}幀",
+    return std::format("進入狂暴，重置出招冷卻並解除眩暈，暴擊率+{}%、冷卻縮減+{}%、攻擊吸血{}%，持續{}幀",
         criticalPercent, cooldownPercent, lifestealPercent, frames);
 }
 

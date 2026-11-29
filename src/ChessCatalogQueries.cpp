@@ -792,8 +792,7 @@ std::vector<ChessEffectCatalogEntry> chessEffectCatalog(
         {
             RenderedEffectDescription effects;
             appendStandaloneDescriptionRow(effects,
-                chessNonBattleRuleDescription(managementRules[index],
-                    descriptionStyle == EffectDescriptionStyle::Compact));
+                chessNonBattleRuleDescription(managementRules[index]));
             result.push_back({
                 .source = source,
                 .sourceId = sourceId,

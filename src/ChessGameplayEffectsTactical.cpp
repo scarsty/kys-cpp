@@ -37,11 +37,9 @@ struct SevenStarVolley final : GameplayEffectDefinition
                 .independentProjectile = IndependentProjectile{.visualEffectId = 特效編號, .speed = 18, .lifetimeFrames = 120, .magicPower = 武功威力},
                 .activationLog = "七星歸一"}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("同門每出招{}次：全員劍氣合擊，武功威力{}", 出招次數, 武功威力);
-        return std::format("同羈絆成員共同累計出招{}次時，所有存活成員向觸發者的目標各發射一道追蹤劍氣，以發射者自身攻擊力及{}武功威力，依正常攻防公式計算物理傷害，可被閃避與格擋；合擊不打斷動作、不計入出招次數，也不觸發其他出招或命中效果", 出招次數, 武功威力);
+        return std::format("羈絆成員合計每出招{}次，各向同一目標發出一道威力{}的追蹤劍氣，傷害按各自攻擊與目標防禦計算", 出招次數, 武功威力);
     }
 };
 
@@ -62,12 +60,9 @@ struct MemberDeathShield final : GameplayEffectDefinition
                                            .amount = EffectNumber{ .base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比 },
                                            .kind = ResourceChangeKind::Grant } } } } };
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("每{}名同羈絆友軍陣亡：護盾+血上限{}%", 陣亡人數, 生命百分比);
-
-        return std::format("每{}名同羈絆友軍陣亡：自身獲得血上限{}%護盾", 陣亡人數, 生命百分比);
+        return std::format("每有{}名其他羈絆成員陣亡，自身獲得最大生命{}%的護盾", 陣亡人數, 生命百分比);
     }
 };
 
@@ -88,12 +83,9 @@ struct MemberDeathAttribute final : GameplayEffectDefinition
                                            .attribute = 屬性 == 0 ? BattleAttribute::Attack : BattleAttribute::Defence,
                                            .amount = EffectNumber{ .flat = 點數 } } } } } };
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("同羈絆友軍陣亡：{}", compactAttributeDescription(屬性 == 0 ? BattleAttribute::Attack : BattleAttribute::Defence, 點數, false));
-
-        return std::format("同羈絆友軍陣亡：自身{}{:+}", Choices[屬性], 點數);
+        return std::format("每有一名其他羈絆成員陣亡，自身{}{:+}", Choices[屬性], 點數);
     }
 };
 
@@ -119,12 +111,10 @@ struct LastComboMemberBerserk final : GameplayEffectDefinition
             .maxActivations = 1,
             .actions = berserkActions(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數)}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        const auto effect = berserkDescription(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數);
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("同羈絆僅剩自身：{}；每場一次", effect);
-        return std::format("場上只剩最後一名此羈絆的棋子時，獲得「{}」；每場戰鬥觸發一次；吸血按實際造成的生命傷害計算", effect);
+        return std::format("其他羈絆成員陣亡至僅剩自身時，{}，每戰一次",
+            berserkDescription(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數));
     }
 };
 
@@ -345,19 +335,10 @@ struct LowHealthMemberTeamAttack final : GameplayEffectDefinition
                                                                           .operation = AttributeOperation::PercentAdd,
                                                                           .durationFrames = 持續幀數}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "任一成員生命首次低於{}%時，其他存活的同羈絆友軍攻擊{:+}%，持續{}"
-                "幀；每名成員每場各觸發一次，同來源兩次觸發至少間隔200幀",
-                生命門檻百分比,
-                攻擊百分比,
-                持續幀數);
-        }
-        return std::format(
-            "任一成員首次血量<{}%：其他同羈絆友軍{:+}%攻，{}幀", 生命門檻百分比, 攻擊百分比, 持續幀數);
+        return std::format("每名成員每戰首次生命低於{}%時，其他羈絆成員攻擊{:+}%，持續{}幀",
+            生命門檻百分比, 攻擊百分比, 持續幀數);
     }
 };
 
@@ -384,21 +365,11 @@ struct HitOutgoingDamagePenalty final : GameplayEffectDefinition
                                            .durationFrames = 持續幀數,
                                            .stack = BeforeDamage ? EffectStackPolicy::Refresh : EffectStackPolicy::Independent } } } } };
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
         if constexpr (BeforeDamage)
-        {
-            if (style == EffectDescriptionStyle::Compact)
-                return std::format("主彈命中：目標傷害{:+}%，{}幀", 傷害百分比, 持續幀數);
-            return std::format("主彈命中：目標傷害{:+}%，持續{}幀；重複施加刷新時間", 傷害百分比, 持續幀數);
-        }
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("造成生命傷害後，使目標造成傷害{:+}%，持續{}幀；在計算防禦前生效，各次施加獨立",
-                               傷害百分比,
-                               持續幀數);
-        }
-        return std::format("傷血：目標傷害{:+}%，{}幀", 傷害百分比, 持續幀數);
+            return std::format("主彈命中時，目標造成的傷害{:+}%，持續{}幀", 傷害百分比, 持續幀數);
+        return std::format("使目標損失生命時，目標造成的傷害{:+}%，持續{}幀，可疊加", 傷害百分比, 持續幀數);
     }
 };
 
@@ -424,16 +395,10 @@ struct AdaptToAttacker final : GameplayEffectDefinition
                                                                  .stackLimit = 層數上限,
                                                                  .stackScope = EffectStackScope::EventSource}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "每次被命中後，來自該攻擊者的技能傷害{:+}%，最多{}層；每名攻擊者分別累積，只降低持有者受到的傷害",
-                每層承傷百分比,
-                層數上限);
-        }
-        return std::format("受擊：該敵對自身技能傷害{:+}%，上限{}層", 每層承傷百分比, 層數上限);
+        return std::format("每次受擊，該敵人對自身造成的攻擊傷害{:+}%，每名敵人分別累積，最多{}層",
+            每層承傷百分比, 層數上限);
     }
 };
 
@@ -458,11 +423,9 @@ struct ReceivedHitDelayCounter final : GameplayEffectDefinition
                                                                     = BattleAttribute::IncomingCooldownExtensionPercent,
                                                                     .amount = EffectNumber{.flat = 冷卻百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("受擊：{}%機率攻擊者出招冷卻+{}%", 機率百分比, 冷卻百分比);
-        return std::format("受擊時有{}%機率，使攻擊者的出招冷卻延長{}%", 機率百分比, 冷卻百分比);
+        return std::format("受擊時有{}%機率使攻擊者的出招冷卻延長{}%", 機率百分比, 冷卻百分比);
     }
 };
 
@@ -485,11 +448,9 @@ struct HitDelayEnemyCooldown final : GameplayEffectDefinition
                                                                     = BattleAttribute::OutgoingCooldownExtensionPercent,
                                                                     .amount = EffectNumber{.flat = 冷卻百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：{}%機率目標出招冷卻+{}%", 機率百分比, 冷卻百分比);
-        return std::format("攻擊有{}%機率使目標出招冷卻延長{}%", 機率百分比, 冷卻百分比);
+        return std::format("命中時有{}%機率使目標的出招冷卻延長{}%", 機率百分比, 冷卻百分比);
     }
 };
 
@@ -513,14 +474,9 @@ struct AdaptDodgeToAttacker final : GameplayEffectDefinition
                                                                     .stackLimit = 層數上限,
                                                                     .stackScope = EffectStackScope::EventSource}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "每次被命中後，對該攻擊者的閃避率{:+}%，最多{}層；每名攻擊者分別累積", 每層閃避百分比, 層數上限);
-        }
-        return std::format("受擊：對該敵閃避{:+}%，上限{}層", 每層閃避百分比, 層數上限);
+        return std::format("每次受擊，對該敵人的閃避率{:+}%，每名敵人分別累積，最多{}層", 每層閃避百分比, 層數上限);
     }
 };
 
@@ -551,17 +507,9 @@ struct WeakenStrongestEnemies final : GameplayEffectDefinition
                                                                                .stack = EffectStackPolicy::AddStack,
                                                                                .stackLimit = 10}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "持續壓制最強的{}名敵人，使其攻擊{:+}、防禦{:+}；同來源最多累積10層，離開壓制目標後失效",
-                敵人數,
-                攻擊點數,
-                防禦點數);
-        }
-        return std::format("壓制最強{}敵：{:+}攻、{:+}防", 敵人數, 攻擊點數, 防禦點數);
+        return std::format("每名存活成員使最強的{}名敵人攻擊{:+}、防禦{:+}，依敵人費用與星級選定", 敵人數, 攻擊點數, 防禦點數);
     }
 };
 
@@ -580,11 +528,9 @@ struct PeriodicFreeUltimate final : GameplayEffectDefinition
                            .actions = {EffectAction{
                                .value = ModifyCastAction{.autoUltimate = AutoUltimateCastRequest{.announce = true}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("每{}幀：免費絕招", 間隔幀數);
-        return std::format("每{}幀免費施放絕招", 間隔幀數);
+        return std::format("每{}幀免費施放一次絕招", 間隔幀數);
     }
 };
 
@@ -604,11 +550,9 @@ struct OpeningRangedReposition final : GameplayEffectDefinition
             .actions = {EffectAction{.value = StateMachineAction{
                 OpeningRangedRepositionAction{.stunFrames = 眩暈幀數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("開場：隨機遠程敵人挪至隨機同羈絆友軍身旁，眩暈{}幀", 眩暈幀數);
-        return std::format("開場時，全隊共同觸發一次：隨機選擇一名遠程敵人，挪至隨機一名存活同羈絆友軍身旁的空位，並使該敵人眩暈{}幀", 眩暈幀數);
+        return std::format("開場時將一名隨機遠程敵人移至隨機羈絆成員身旁，並使其眩暈{}幀，全隊限一次", 眩暈幀數);
     }
 };
 
@@ -624,12 +568,10 @@ struct RescueReposition final : GameplayEffectDefinition
         return {EffectRule{.actions = {EffectAction{
                                .value = StateMachineAction{ConfigureRescueRepositionAction{.activations = 次數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("友軍受擊血量<25%：移至安全處、回血上限10%、無敵10幀；每場{}次", 次數);
-        return std::format("友軍受擊降至25%生命以下時，將其挪至安全位置，回復10%最大生命並獲得10幀無敵；每場最多{}次",
-                           次數);
+        return std::format("友軍受擊使生命降至25%以下時，將其移至安全處，使其回復最大生命的10%並獲得10幀無敵，每人每戰最多{}次",
+            次數);
     }
 };
 
@@ -646,12 +588,10 @@ struct ExecuteReposition final : GameplayEffectDefinition
             EffectRule{.actions = {EffectAction{.value = StateMachineAction{ConfigureRescueRepositionAction{
                                                     .mode = RescueRepositionMode::Execute, .activations = 次數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("敵人受傷血量<15%、附近無我方：拉近並普攻；每場{}次", 次數);
-        return std::format("敵人受傷降至15%生命以下且附近沒有我方角色時，將其拉至身旁並追加普通攻擊；每場最多{}次",
-                           次數);
+        return std::format("敵人受傷使生命降至15%以下且附近沒有我方棋子時，將其拉到身旁並追加一次普攻，每人每戰最多{}次",
+            次數);
     }
 };
 
@@ -675,12 +615,9 @@ struct RevolvingGuard final : GameplayEffectDefinition
         return {EffectRule{.actions = {EffectAction{.value = StateMachineAction{
             ConfigureGuardChargesAction{開場層數, 層數上限, 減傷百分比, 回復間隔幀數, 每次回復層數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("開場：{}層護身，上限{}；直接受擊耗一層減傷{}%，每{}幀回復{}層，毒與流血不耗層",
-                開場層數, 層數上限, 減傷百分比, 回復間隔幀數, 每次回復層數);
-        return std::format("開場{}層護身，上限{}；直接攻擊造成傷害時耗一層減傷{}%，每{}幀回復{}層；中毒與流血不消耗",
+        return std::format("開場有{}層護身，最多{}層。受到直接攻擊時消耗1層，該次減傷{}%，每{}幀回復{}層",
             開場層數, 層數上限, 減傷百分比, 回復間隔幀數, 每次回復層數);
     }
 };

@@ -757,14 +757,20 @@ void collectHitDamageModifiers(
         }
     }
 
-    const auto attackerStatus = BattleStatusSystem({}).persistentModifiers(
-        state.units.require(event.sourceUnitId).status.effects);
-    if (event.skillId >= 0 && attackerStatus.skillDamagePct != 0)
+    if (input.skill.id >= 0)
     {
-        input.damageModifiers.outgoingBeforeCritical.push_back({
-            DamageModifierOperation::PercentAdd,
-            attackerStatus.skillDamagePct,
-        });
+        const auto attackerStatus = BattleStatusSystem({}).persistentModifiers(
+            state.units.require(event.sourceUnitId).status.effects);
+        const int skillDamagePct = battleSaturatedAdd(
+            effectAdjustedAttribute(state, event.sourceUnitId, BattleAttribute::SkillDamage, 0, event.unitId),
+            attackerStatus.skillDamagePct);
+        if (skillDamagePct != 0)
+        {
+            input.damageModifiers.outgoingBeforeCritical.push_back({
+                DamageModifierOperation::PercentAdd,
+                skillDamagePct,
+            });
+        }
     }
 
     const auto defenderStatus = BattleStatusSystem({}).persistentModifiers(
@@ -1037,7 +1043,7 @@ void queueReflectedReturnProjectile(
 
     frame.queueCommand(BattleProjectileSpawnCommand{
         .request = std::move(request),
-        .reason = "彈道反射回程",
+        .reason = "彈反回擊",
     });
 }
 

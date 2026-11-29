@@ -442,7 +442,7 @@ TEST_CASE("BattleHitResolver reports the full reflected-return lineage",
         const auto result = resolveHit(input);
         const auto* damage = firstHpDamageCommand(result);
         REQUIRE(damage);
-        CHECK(BattleLogTest::joinSegments(damage->segments) == "彈道反射");
+        CHECK(BattleLogTest::joinSegments(damage->segments) == "彈反回擊");
     }
 
     SECTION("回程彈射後代保留兩種來源資訊")
@@ -454,7 +454,7 @@ TEST_CASE("BattleHitResolver reports the full reflected-return lineage",
         const auto* damage = firstHpDamageCommand(result);
         REQUIRE(damage);
         CHECK(BattleLogTest::joinSegments(damage->segments)
-            == "彈道反射、連鎖彈");
+            == "彈反回擊、連鎖彈");
     }
 }
 

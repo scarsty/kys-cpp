@@ -31,13 +31,13 @@ struct HitArmorBreakMarks final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "命中施加{}枚穿甲印記，持續{}幀；友軍技能命中時忽略50%"
+                "命中施加{}枚穿甲印記，持續{}幀；我方攻擊命中時忽略50%"
                 "防禦並消耗1枚，耗盡時眩暈30幀；再次施加會取代原有印記",
                 印記數,
                 持續幀數);
         }
         return std::format(
-            "命中：穿甲印記{}枚，{}幀；友軍技能命中：忽略50%防禦、消耗1枚；耗盡：眩暈30幀", 印記數, 持續幀數);
+            "命中：穿甲印記{}枚，{}幀；我方攻擊命中：忽略50%防禦、消耗1枚；耗盡：眩暈30幀", 印記數, 持續幀數);
     }
 };
 
@@ -704,13 +704,13 @@ struct CastStackDamageAndReduction final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("每次出招增加{}層，最多{}層；每層技能傷害{:+}%、承受傷害{:+}%；此來源獨立累積層數",
+            return std::format("每次出招增加{}層，最多{}層；每層攻擊傷害{:+}%、承受傷害{:+}%；此來源獨立累積層數",
                                每次層數,
                                層數上限,
                                每層增傷百分比,
                                每層承傷百分比);
         }
-        return std::format("出招：疊{}層，上限{}層；每層技能傷害{:+}%、承傷{:+}%",
+        return std::format("出招：疊{}層，上限{}層；每層攻擊傷害{:+}%、承傷{:+}%",
                            每次層數,
                            層數上限,
                            每層增傷百分比,
@@ -792,14 +792,9 @@ struct ReceivedHitStunAttacker final : GameplayEffectDefinition
                                                         .durationFrames = 持續幀數,
                                                         .reapplication = StatusReapplicationPolicy::ExtendDuration}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "受擊後有{}%機率使攻擊者眩暈{}幀；須為有效命中且目標非無敵，重複眩暈延長時間", 機率百分比, 持續幀數);
-        }
-        return std::format("受擊：{}%機率眩暈攻擊者{}幀", 機率百分比, 持續幀數);
+        return std::format("受擊時有{}%機率使攻擊者眩暈{}幀", 機率百分比, 持續幀數);
     }
 };
 
@@ -818,12 +813,10 @@ struct InitialShield final : GameplayEffectDefinition
                                                                    .amount = EffectNumber{.flat = 護盾點數},
                                                                    .kind = ResourceChangeKind::RefreshToAtLeast}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        const auto label = Resource == BattleResource::StatusShield ? "狀態" : "僵直";
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("開場：{}盾≥{}", label, 護盾點數);
-        return std::format("開場時{}護盾至少為{}", label, 護盾點數);
+        const auto label = Resource == BattleResource::StatusShield ? "狀態護盾" : "僵直護盾";
+        return std::format("開場時{}至少為{}點", label, 護盾點數);
     }
 };
 
@@ -842,13 +835,9 @@ struct CastInvincibility final : GameplayEffectDefinition
                                                                    .amount = EffectNumber{.flat = 持續幀數},
                                                                    .kind = ResourceChangeKind::RefreshToAtLeast}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("出招獲得{}幀無敵；已有較長無敵時保留較長時間", 持續幀數);
-        }
-        return std::format("出招：無敵{}幀", 持續幀數);
+        return std::format("出招時獲得{}幀無敵", 持續幀數);
     }
 };
 
@@ -887,23 +876,10 @@ struct HitPoison final : GameplayEffectDefinition
                                                                       .kind = BattleDamageKind::Poison}},
                                EffectAction{.value = ConsumeThisStatusAction{}}}}}})}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "命中施加中毒，持續{}幀；每{}幀造成目標當前生命{}%傷害，共{}"
-                "次；每次最低1傷害；同來源同事件的毒傷合計後與現有相容中毒取較高",
-                中毒次數 * CanonicalPoisonIntervalFrames,
-                CanonicalPoisonIntervalFrames,
-                生命傷害百分比,
-                中毒次數);
-        }
-        return std::format("命中：中毒{}幀，每{}幀傷當前血量{}%，共{}次",
-                           中毒次數 * CanonicalPoisonIntervalFrames,
-                           CanonicalPoisonIntervalFrames,
-                           生命傷害百分比,
-                           中毒次數);
+        return std::format("命中使目標中毒，每{}幀造成其當前生命{}%的傷害，共{}次",
+            CanonicalPoisonIntervalFrames, 生命傷害百分比, 中毒次數);
     }
 };
 
@@ -1025,13 +1001,9 @@ struct KillInvincibility final : GameplayEffectDefinition
                                                                    .amount = EffectNumber{.flat = 持續幀數},
                                                                    .kind = ResourceChangeKind::RefreshToAtLeast}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("擊殺敵人後獲得{}幀無敵；已有較長無敵時保留較長時間", 持續幀數);
-        }
-        return std::format("擊殺：無敵{}幀", 持續幀數);
+        return std::format("擊殺敵人時獲得{}幀無敵", 持續幀數);
     }
 };
 
@@ -1054,16 +1026,9 @@ struct ChanceHitSilence final : GameplayEffectDefinition
                            .actions = {EffectAction{.value = ApplyStatusAction{.status = BattleStatusKind::MpBlocked,
                                                                                .durationFrames = 持續幀數}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "有效命中非無敵目標後，有{}%機率使其封內{}幀，期間無法恢復內力；再次施加保留較長持續時間",
-                機率百分比,
-                持續幀數);
-        }
-        return std::format("命中：{}%機率封內{}幀", 機率百分比, 持續幀數);
+        return std::format("命中時有{}%機率使目標封內，{}幀內無法回復內力", 機率百分比, 持續幀數);
     }
 };
 
@@ -1091,14 +1056,9 @@ struct ChanceHitStun final : GameplayEffectDefinition
                                                         .durationFrames = 持續幀數,
                                                         .reapplication = StatusReapplicationPolicy::ExtendDuration}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "技能有效命中非無敵目標後，有{}%機率使其眩暈{}幀；重複眩暈延長時間", 機率百分比, 持續幀數);
-        }
-        return std::format("技能命中：{}%機率眩暈{}幀", 機率百分比, 持續幀數);
+        return std::format("主彈命中時有{}%機率使目標眩暈{}幀", 機率百分比, 持續幀數);
     }
 };
 
@@ -1127,18 +1087,10 @@ struct ChanceHitBleed final : GameplayEffectDefinition
                                                         .quantity = AddSharedStatusLayers{
                                                             .count = 層數, .targetTotalLimit = 目標層數上限}})}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "技能造成生命傷害後，有{}%機率施加{}層流血，目標最多{}層；流血每層每10幀造成目標最大生命1%"
-                "傷害，每次最低1點；無敵目標不受影響",
-                機率百分比,
-                層數,
-                目標層數上限);
-        }
-        return std::format("技能傷血：{}%機率流血+{}層，上限{}層", 機率百分比, 層數, 目標層數上限);
+        return std::format("攻擊使目標損失生命時，有{}%機率施加{}層流血，最多{}層。每層流血每10幀造成目標最大生命1%的傷害",
+            機率百分比, 層數, 目標層數上限);
     }
 };
 
@@ -1159,11 +1111,9 @@ struct DamageInvincibility final : GameplayEffectDefinition
                                                                    .amount = EffectNumber{.flat = 持續幀數},
                                                                    .kind = ResourceChangeKind::Grant}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("受到血傷：無敵+{}幀", 持續幀數);
-        return std::format("受到生命傷害後，增加{}幀無敵", 持續幀數);
+        return std::format("受擊損失生命時，無敵時間增加{}幀", 持續幀數);
     }
 };
 
@@ -1192,19 +1142,12 @@ struct InitialDamageBlocks final : GameplayEffectDefinition
         }
         return rules;
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            auto description = std::format("開場獲得{}次傷害抵擋", 抵擋次數);
-            if (恢復間隔幀數 > 0)
-                description += std::format("；每{}幀恢復1次，最多{}次", 恢復間隔幀數, 抵擋次數);
-            return description + "；每次抵擋一次大於零的非處決傷害；已有無敵時不消耗次數，各來源獨立計算，每次傷害只消耗一個來源的1次抵擋";
-        }
-        auto description = std::format("開場：抵擋{}次傷害", 抵擋次數);
+        auto text = std::format("開場可抵擋{}次非處決傷害", 抵擋次數);
         if (恢復間隔幀數 > 0)
-            description += std::format("；每{}幀：恢復1次，上限{}次", 恢復間隔幀數, 抵擋次數);
-        return description;
+            text += std::format("，每{}幀恢復1次，最多{}次", 恢復間隔幀數, 抵擋次數);
+        return text;
     }
 };
 
@@ -1226,13 +1169,9 @@ struct PeriodicInvincibility final : GameplayEffectDefinition
                                                                    .amount = EffectNumber{.flat = 持續幀數},
                                                                    .kind = ResourceChangeKind::RefreshToAtLeast}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("每{}幀獲得{}幀無敵；已有較長無敵時保留較長時間", 間隔幀數, 持續幀數);
-        }
-        return std::format("每{}幀：無敵{}幀", 間隔幀數, 持續幀數);
+        return std::format("每{}幀獲得{}幀無敵", 間隔幀數, 持續幀數);
     }
 };
 
@@ -1248,11 +1187,9 @@ struct PreventLethalDamage final : GameplayEffectDefinition
         return {EffectRule{.actions = {EffectAction{
                                .value = StateMachineAction{PreventDeathAction{.invincibilityFrames = 無敵幀數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("首次致命傷：保留1血、無敵{}幀", 無敵幀數);
-        return std::format("首次受到致命傷害時保留1生命，並獲得{}幀無敵", 無敵幀數);
+        return std::format("每戰首次受到致命傷害時，保留1點生命並獲得{}幀無敵", 無敵幀數);
     }
 };
 
@@ -1276,13 +1213,10 @@ struct FeignedDeathRecovery final : GameplayEffectDefinition
                                    .delayFrames = 假死幀數, .hpPercent = 復甦生命百分比,
                                    .stunWidthTiles = 眩暈範圍格數, .stunFrames = 眩暈幀數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionStyle) const override
     {
-        if (style == EffectDescriptionStyle::Compact)
-            return std::format("每戰一次假死{}幀，復甦{}%生命、滿內力，周圍{}×{}格眩暈{}幀",
-                假死幀數, 復甦生命百分比, 眩暈範圍格數, 眩暈範圍格數, 眩暈幀數);
-        return std::format("每戰首次受到致命傷害時假死{}幀，期間無法行動或被選為目標；隨後以{}%生命及全滿內力復甦，並使以自身為中心的{}×{}格內敵人眩暈{}幀",
-            假死幀數, 復甦生命百分比, 眩暈範圍格數, 眩暈範圍格數, 眩暈幀數);
+        return std::format("每戰首次受到致命傷害時假死{0}幀，隨後以{1}%生命及全滿內力復甦，使周圍{2}×{2}格的敵人眩暈{3}幀",
+            假死幀數, 復甦生命百分比, 眩暈範圍格數, 眩暈幀數);
     }
 };
 

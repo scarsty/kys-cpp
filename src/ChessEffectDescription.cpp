@@ -39,7 +39,7 @@ RenderedEffectDescription describeGameplayEffectsAndManagementRules(
     {
         appendStandaloneDescriptionRow(
             result,
-            chessNonBattleRuleDescription(rule, style == EffectDescriptionStyle::Compact));
+            chessNonBattleRuleDescription(rule));
     }
     return result;
 }
