@@ -101,7 +101,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory wasm/build/site
 
 ## MCP（CLI / stdio）
 
-桌面版支持通过 `--mcp-stdio` 启动本地 MCP Server，提供游戏状态、UI 查询、键盘操作、鼠标点击和截图。配置、工具参数、坐标说明和测试方法见 [MCP 使用说明](doc/MCP.md)。
+桌面版支持通过 `--mcp-stdio` 启动本地 MCP Server，提供游戏状态、UI 查询、键盘操作、鼠标点击和截图。配置、工具参数及坐标说明见 [MCP 使用说明](doc/MCP.md)。
 
 ## 授权
 

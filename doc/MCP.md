@@ -53,14 +53,3 @@
 ## 协议和限制
 
 支持 MCP `initialize` / `notifications/initialized`、`ping`、`tools/list` 和 `tools/call`，协议协商提供 `2025-06-18`（兼容 `2024-11-05`）。所有游戏访问在主线程完成，输入以非阻塞方式轮询；单条请求上限 64 KiB。不开放任意脚本、文件访问、存档修改或联机控制。取消通知不会回滚已经接受的按键。
-
-## 验证
-
-Windows 集成冒烟测试（会打开临时游戏窗口，要求已编译及资源就绪）：
-
-```powershell
-.\tools\Test-McpStdio.ps1
-# 也可传 -Executable 和 -GameDirectory
-```
-
-测试覆盖握手、工具列表、状态读取、键盘操作、鼠标左右键、坐标校验、嵌套菜单、PNG 截图、错误请求恢复、日志分离和 stdin 关闭退出。
