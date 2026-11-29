@@ -14,7 +14,6 @@
 
 static UiTask<void> play(UiSession& session)
 {
-    auto eventUi = Event::getInstance()->useUi(session.content);
     auto daylight = DayNightSystem::getInstance();
     auto background = session.content.show(daylight);
     auto title = std::make_shared<TitleScene>();
@@ -72,7 +71,7 @@ void Application::config()
 #ifdef __ANDROID__
     UiSession::current().useVirtualStick(game->getInt("game", "use_virtual_stick", 1));
 #endif
-    RunNode ::setRenderMessage(game->getInt("game", "render_message", 0));
+    session.setRenderMessage(game->getInt("game", "render_message", 0));
     Save::getInstance()->setZipSave(game->getInt("game", "zip_save", 1));
 
     Role::setMaxValue();

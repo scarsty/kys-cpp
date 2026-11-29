@@ -1,6 +1,7 @@
 #pragma once
 #include "UiInput.h"
 #include <boost/cobalt/race.hpp>
+#include <boost/cobalt/join.hpp>
 #include <cstdint>
 #include <functional>
 
@@ -36,9 +37,11 @@ public:
         closed_.offer(true);
     }
 
-    UiTask<void> run(UiTask<void> entrance, const std::uint64_t& generation)
+    UiTask<void> run(UiTask<void> entrance, const std::uint64_t& generation,
+        UiTask<void> work = boost::cobalt::noop{})
     {
-        co_await boost::cobalt::left_race(closed_.wait(), serve(std::move(entrance), generation));
+        co_await boost::cobalt::left_race(closed_.wait(),
+            boost::cobalt::join(serve(std::move(entrance), generation), std::move(work)));
     }
 
     void dispatch(UiActions actions, std::uint64_t generation)

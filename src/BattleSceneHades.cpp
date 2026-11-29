@@ -113,8 +113,8 @@ void BattleSceneHades::layoutTeamHeads()
 void BattleSceneHades::onInput(EngineEvent& e, UiActions& actions)
 {
     BattleSceneAct::onInput(e, actions);
-    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button >= BUTTON_LEFT && e.button.button <= BUTTON_RIGHT)
-        pressedMouseButtons_ |= SDL_BUTTON_MASK(e.button.button);
+    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button >= BUTTON_LEFT && e.button <= BUTTON_RIGHT)
+        pressedMouseButtons_ |= SDL_BUTTON_MASK(e.button);
 }
 
 UiTask<void> BattleSceneHades::advance()

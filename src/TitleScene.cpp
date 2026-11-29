@@ -47,7 +47,6 @@ TitleScene::TitleScene()
     menu_->addChild<Button>(-180, 0)->setTexture("title", 3, 23, 23);
     menu_->addChild<Button>(20, 0)->setTexture("title", 4, 24, 24);
     menu_->addChild<Button>(220, 0)->setTexture("title", 6, 26, 26);
-    //render_message_ = 1;
 
     if (battle_mode_ == 2)
     {
@@ -120,7 +119,7 @@ UiTask<void> TitleScene::play(UiSession& session)
                     int x = GameUtil::getInstance()->getInt("constant", "begin_sx", 19);
                     int y = GameUtil::getInstance()->getInt("constant", "begin_sy", 20);
                     MainScene::getInstance()->forceEnterSubScene(s, x, y, GameUtil::getInstance()->getInt("constant", "begin_event", -1));
-                    co_await session.runGame(ui.run(MainScene::getInstance()));
+                    co_await session.runGame(MainScene::getInstance());
                 }
             }
         }
@@ -130,7 +129,7 @@ UiTask<void> TitleScene::play(UiSession& session)
             if (co_await ui.runAt(load, 500, 300) >= 0)
             {
                 //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
-                co_await session.runGame(ui.run(MainScene::getInstance()));
+                co_await session.runGame(MainScene::getInstance());
             }
         }
         if (choice == Choice::Quit)

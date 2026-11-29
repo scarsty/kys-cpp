@@ -19,7 +19,7 @@ void Menu::onInput(EngineEvent& e, UiActions& actions)
         //此处处理键盘响应
         if (e.type == EVENT_KEY_DOWN)
         {
-            switch (e.key.key)
+            switch (e.key)
             {
             case K_LEFT:
                 direct = DirectLeft;
@@ -42,7 +42,7 @@ void Menu::onInput(EngineEvent& e, UiActions& actions)
     {
         if (e.type == EVENT_KEY_DOWN)
         {
-            switch (e.key.key)
+            switch (e.key)
             {
             case K_PAGEUP:
                 direct = DirectUp;
@@ -57,7 +57,7 @@ void Menu::onInput(EngineEvent& e, UiActions& actions)
     }
     moveSelection(direct);
     if (e.type == EVENT_MOUSE_MOTION
-        || ((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button.button == BUTTON_LEFT))
+        || ((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button == BUTTON_LEFT))
     {
         size_t active_child = active_child_;
         if (active_child_ >= 0 && active_child < childs_.size() && childs_[active_child]->getState() != NodeNormal)

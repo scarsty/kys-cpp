@@ -270,7 +270,7 @@ void UIItem::moveItemCursor(Direct direct)
 void UIItem::updateFocusFromMouse(EngineEvent& e)
 {
     if (e.type != EVENT_MOUSE_MOTION
-        && !((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button.button == BUTTON_LEFT))
+        && !((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button == BUTTON_LEFT))
     {
         return;
     }
@@ -302,8 +302,8 @@ void UIItem::onInput(EngineEvent& e, UiActions& actions)
 {
     auto engine = Engine::getInstance();
     const bool is_touch_tap = e.type == EVENT_MOUSE_BUTTON_UP
-        && e.button.which == TOUCH_MOUSE_ID
-        && e.button.button == BUTTON_LEFT;
+        && e.touch
+        && e.button == BUTTON_LEFT;
     checkCurrentItem();
     const int previous_focus = focus_;
     const int previous_active_child = active_child_;
@@ -311,11 +311,11 @@ void UIItem::onInput(EngineEvent& e, UiActions& actions)
     updateFocusFromMouse(e);
     if (e.type == EVENT_MOUSE_WHEEL)
     {
-        if (e.wheel.y > 0)
+        if (e.wheel > 0)
         {
             leftup_index_ -= item_each_line_;
         }
-        else if (e.wheel.y < 0)
+        else if (e.wheel < 0)
         {
             leftup_index_ += item_each_line_;
         }
@@ -323,7 +323,7 @@ void UIItem::onInput(EngineEvent& e, UiActions& actions)
 
     //拖拽物品
     {
-        if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() < 0)
+        if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() < 0)
         {
             if (current_button_)
             {
@@ -341,7 +341,7 @@ void UIItem::onInput(EngineEvent& e, UiActions& actions)
             drag_item_->setPosition(x - w / 2, y - h / 2);
         }
         //放在获取物品指针后面
-        if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() >= 0)
+        if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() >= 0)
         {
             drag_item_->setTexture("item", -1);
             clear_current_item_after_drag_ok_ = true;
@@ -353,7 +353,7 @@ void UIItem::onInput(EngineEvent& e, UiActions& actions)
     {
         if (e.type == EVENT_KEY_DOWN)
         {
-            switch (e.key.key)
+            switch (e.key)
             {
             case K_LEFT:
             case K_A:
@@ -382,7 +382,7 @@ void UIItem::onInput(EngineEvent& e, UiActions& actions)
     if (focus_ == 0)
     {
         title_->setDealEvent(1);
-        if (e.type == EVENT_KEY_UP && e.key.key == K_DOWN)
+        if (e.type == EVENT_KEY_UP && e.key == K_DOWN)
         {
             focus_ = 1;
         }
@@ -399,7 +399,7 @@ void UIItem::onInput(EngineEvent& e, UiActions& actions)
     if (is_touch_tap)
     {
         const bool tapped_item = current_button_
-            && current_button_->inSide(e.button.x, e.button.y);
+            && current_button_->inSide(e.x, e.y);
         if (tapped_item && touch_confirm_item_ == current_item_)
         {
             touch_confirm_item_ = nullptr;

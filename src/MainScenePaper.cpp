@@ -467,21 +467,21 @@ void MainScenePaper::draw()
 
 void MainScenePaper::onInput(EngineEvent& e, UiActions& actions)
 {
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    if (e.type == EVENT_KEY_UP && e.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_BACK))
     {
         defer(actions, [this] { return Console::openConsole(flow()); });
     }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+    if ((e.type == EVENT_KEY_UP && e.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_RIGHT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_START))
     {
         defer(actions, [this]() -> UiTask<void> { co_await flow().run(UI::getInstance()); });
     }
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_LEFT)
     {
         int x, y;
-        if (!Engine::getInstance()->windowToUISpace(e.button.x, e.button.y, x, y, false)) return;
+        if (!Engine::getInstance()->windowToUISpace(e.x, e.y, x, y, false)) return;
         walkToPointer(x, y);
     }
 }
@@ -554,14 +554,12 @@ UiTask<void> MainScenePaper::advance()
     if (force_submap_ >= 0)
     {
         setVisible(true);
-        auto sub_map = std::make_shared<SubScene>(force_submap_);
+        auto sub_map = std::make_shared<SubScene>(std::exchange(force_submap_, -1));
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
         sub_map->setTowards(towards_);
-        sub_map->setForceBeginEvent(force_event_);
-        co_await flow().run(sub_map);
+        sub_map->setForceBeginEvent(std::exchange(force_event_, -1));
+        co_await flow().runLocation(sub_map);
         towards_ = sub_map->towards_;
-        force_submap_ = -1;
-        force_event_ = -1;
     }
 
     if (engine->checkKeyPress(K_LEFT))

@@ -5,7 +5,7 @@
 #include <string>
 
 class RunNode;
-union SDL_Event;
+struct EngineEvent;
 
 class McpServer
 {
@@ -14,7 +14,7 @@ public:
     bool start();
     bool enabled() const { return output_ != nullptr; }
     void pump(RunNode* current, bool interactive);
-    bool takeEvent(SDL_Event& event);
+    bool takeEvent(EngineEvent& event);
     void discardPendingInput()
     {
         pending_key_ = 0;

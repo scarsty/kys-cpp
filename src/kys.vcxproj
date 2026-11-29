@@ -246,6 +246,9 @@
     <ClInclude Include="UiLoop.h" />
     <ClInclude Include="UiSession.h" />
     <ClInclude Include="UiSdlDriver.h" />
+    <ClInclude Include="UiSdlInput.h" />
+    <ClInclude Include="EngineEvent.h" />
+    <ClInclude Include="UiLayers.h" />
     <ClInclude Include="CifaWorkflow.h" />
     <ClInclude Include="RunNode.h" />
     <ClInclude Include="GameUtil.h" />

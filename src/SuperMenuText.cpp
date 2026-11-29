@@ -223,7 +223,7 @@ void SuperMenuText::onInput(EngineEvent& e, UiActions& actions)
     {
     case EVENT_TEXT_INPUT:
     {
-        auto converted = Font::getInstance()->T2S(e.text.text);
+        auto converted = Font::getInstance()->T2S(e.text);
         //converted = PotConv::conv(converted, "utf-8", "cp936");
         text_ += converted;
         research = true;
@@ -235,7 +235,7 @@ void SuperMenuText::onInput(EngineEvent& e, UiActions& actions)
     }
     case EVENT_KEY_DOWN:
     {
-        if (e.key.key == K_BACKSPACE)
+        if (e.key == K_BACKSPACE)
         {
             if (text_.size() >= 1)
             {
@@ -252,7 +252,7 @@ void SuperMenuText::onInput(EngineEvent& e, UiActions& actions)
     }
     case EVENT_KEY_UP:
     {
-        switch (e.key.key)
+        switch (e.key)
         {
         case K_PAGEUP:
         {
@@ -269,11 +269,11 @@ void SuperMenuText::onInput(EngineEvent& e, UiActions& actions)
     }
     case EVENT_MOUSE_WHEEL:
     {
-        if (e.wheel.y > 0)
+        if (e.wheel > 0)
         {
             flipPage(-1);
         }
-        else if (e.wheel.y < 0)
+        else if (e.wheel < 0)
         {
             flipPage(1);
         }

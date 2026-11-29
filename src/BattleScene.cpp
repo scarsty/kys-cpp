@@ -415,14 +415,19 @@ void BattleScene::handlePaperCameraInput(EngineEvent& e)
         return;
     }
 
-    if (e.type == EVENT_MOUSE_WHEEL && e.wheel.y != 0)
+    if (e.type == EVENT_MOUSE_WHEEL && e.wheel != 0)
     {
-        paper_camera_distance_ = std::clamp(paper_camera_distance_ - e.wheel.y * PaperCameraWheelZoomStep,
+        paper_camera_distance_ = std::clamp(paper_camera_distance_ - e.wheel * PaperCameraWheelZoomStep,
             PaperCameraMinDistance, PaperCameraMaxDistance);
     }
     if (e.type == EVENT_MOUSE_MOTION && Engine::checkMouseButtonPress(BUTTON_RIGHT))
     {
-        Engine::getInstance()->setTouchCameraPan(-e.motion.xrel, -e.motion.yrel);
+        auto engine = Engine::getInstance();
+        paper_camera_angle_ -= e.dx / engine->getUIWidth() * M_PI;
+        paper_camera_pitch_ = std::clamp(paper_camera_pitch_ + e.dy / engine->getUIHeight()
+            * (PaperCameraMaxHeight - PaperCameraMinHeight) / paper_camera_distance_,
+            std::atan(PaperCameraMinHeight / paper_camera_distance_),
+            std::atan(PaperCameraMaxHeight / paper_camera_distance_));
     }
 }
 
@@ -772,7 +777,8 @@ void BattleScene::onExit()
 void BattleScene::backRun()
 {
     if (network_) network_->poll();
-    handlePaperCameraEvent();
+    if (flow().ownsInput(*this) || (battle_cursor_ && flow().ownsInput(*battle_cursor_)))
+        handlePaperCameraEvent();
 
     // 战场不画云。
     //if (cloud_group_)
@@ -3031,7 +3037,7 @@ UiTask<void> BattleScene::showNumberAnimation(int delay, bool floating, const st
         {
             break;
         }
-        auto drawNumber = [&]
+        auto overlay = flow().show(std::make_shared<DrawableOnCall>([&](DrawableOnCall*)
         {
             for (auto r : battle_roles_)
             {
@@ -3082,19 +3088,17 @@ UiTask<void> BattleScene::showNumberAnimation(int delay, bool floating, const st
                     }
                 }
             }
-            // 渐变
-            for (auto& change : animated_changes)
+        }));
+        for (int subframe = 0; subframe < delay && !exit_; ++subframe)
+        {
+            co_await waitAnimation();
+            const int tick = i_frame * delay + subframe;
+            for (auto& [value, delta] : animated_changes)
             {
-                change.first += change.second / total_frames;
+                const auto cumulative = [=](int t) { return int(int64_t(delta) * t / total_frames); };
+                value += cumulative(tick + 1) - cumulative(tick);
             }
-        };
-        co_await waitAnimation(delay, drawNumber);
-    }
-
-    // 渐变不能被整除，所以加回来，再重新算
-    for (auto& change : animated_changes)
-    {
-        change.first += change.second - total_frames * (change.second / total_frames);
+        }
     }
 }
 

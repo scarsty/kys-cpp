@@ -303,11 +303,11 @@ void BattleSceneAct::initializePaperPresentation()
 void BattleSceneAct::onInput(EngineEvent& e, UiActions& actions)
 {
     handlePaperPresentationEvent(e);
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_TAB)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    if ((e.type == EVENT_KEY_UP && e.key == K_TAB)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_BACK))
         role_->Auto = !role_->Auto;
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+    if ((e.type == EVENT_KEY_UP && e.key == K_ESCAPE)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_START))
         defer(actions, [this] { return confirmSurrender(); });
 }
 
@@ -335,27 +335,30 @@ void BattleSceneAct::handlePaperPresentationEvent(EngineEvent& e)
     }
 
     auto engine = Engine::getInstance();
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_Q)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_MIDDLE)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_RIGHT_STICK))
+    if ((e.type == EVENT_KEY_UP && e.key == K_Q)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_MIDDLE)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_RIGHT_STICK))
     {
         camera_locked_ = !camera_locked_;
         if (!camera_locked_)
         {
-            camera_distance_ = free_camera_distance_ > 0 ? free_camera_distance_ : PAPER_CAMERA_DEFAULT_DISTANCE;
-            free_camera_pitch_ = std::atan(camera_height_ / camera_distance_);
+            free_camera_pitch_ = std::atan(camera_height_ / free_camera_distance_);
         }
     }
-    if (!camera_locked_ && e.type == EVENT_MOUSE_WHEEL && e.wheel.y != 0)
+    if (!camera_locked_ && e.type == EVENT_MOUSE_WHEEL && e.wheel != 0)
     {
-        free_camera_distance_ = std::clamp(free_camera_distance_ - e.wheel.y * PAPER_CAMERA_WHEEL_ZOOM_STEP,
+        free_camera_distance_ = std::clamp(free_camera_distance_ - e.wheel * PAPER_CAMERA_WHEEL_ZOOM_STEP,
             PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
     }
     if (!camera_locked_
         && e.type == EVENT_MOUSE_MOTION
         && engine->checkMouseButtonPress(BUTTON_RIGHT))
     {
-        engine->setTouchCameraPan(-e.motion.xrel, -e.motion.yrel);
+        camera_angle_ -= e.dx / engine->getUIWidth() * M_PI;
+        free_camera_pitch_ = std::clamp(free_camera_pitch_ + e.dy / engine->getUIHeight()
+            * (PAPER_CAMERA_MAX_HEIGHT - PAPER_CAMERA_MIN_HEIGHT) / free_camera_distance_,
+            std::atan(PAPER_CAMERA_MIN_HEIGHT / free_camera_distance_),
+            std::atan(PAPER_CAMERA_MAX_HEIGHT / free_camera_distance_));
     }
 }
 
@@ -397,7 +400,6 @@ void BattleSceneAct::updatePaperCameraControls()
             std::atan(PAPER_CAMERA_MIN_HEIGHT / free_camera_distance_),
             std::atan(PAPER_CAMERA_MAX_HEIGHT / free_camera_distance_));
         camera_height_ = free_camera_distance_ * std::tan(free_camera_pitch_);
-        camera_distance_ = free_camera_distance_;
     }
 }
 Pointf BattleSceneAct::getPaperMoveDirection(float input_right, float input_forward) const
@@ -480,19 +482,13 @@ void BattleSceneAct::updatePaperCamera()
             }
         }
         camera_dir.normTo(PAPER_CAMERA_DEFAULT_DISTANCE);
-        camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
         camera_angle_ = std::atan2(camera_dir.y, camera_dir.x);
         camera_pos_ = { role_->Pos.x + camera_dir.x, role_->Pos.y + camera_dir.y, camera_height_ };
     }
     else
     {
-        if (camera_distance_ <= 0)
-        {
-            camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
-        }
-        free_camera_distance_ = camera_distance_;
-        camera_height_ = camera_distance_ * std::tan(free_camera_pitch_);
-        camera_dir = { std::cos(camera_angle_) * camera_distance_, std::sin(camera_angle_) * camera_distance_, 0 };
+        camera_height_ = free_camera_distance_ * std::tan(free_camera_pitch_);
+        camera_dir = { std::cos(camera_angle_) * free_camera_distance_, std::sin(camera_angle_) * free_camera_distance_, 0 };
         camera_pos_ = { camera_focus_.x + camera_dir.x, camera_focus_.y + camera_dir.y, camera_height_ };
     }
     camera_.center = camera_focus_;
@@ -506,12 +502,6 @@ void BattleSceneAct::updatePaperCamera()
         paper_shake_--;
     }
     camera_height_ = camera_pos_.z;
-    if (!camera_locked_)
-    {
-        camera_distance_ = Pointf{ camera_pos_.x - camera_focus_.x, camera_pos_.y - camera_focus_.y, 0 }.norm();
-        free_camera_distance_ = camera_distance_;
-    }
-    camera_angle_ = std::atan2(camera_pos_.y - camera_focus_.y, camera_pos_.x - camera_focus_.x);
     camera_.setFov(PaperSky::CameraFov);
     camera_.setViewport(float(render_center_x_ * 2), float(render_center_y_ * 2));
 }

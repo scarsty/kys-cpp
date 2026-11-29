@@ -1,6 +1,8 @@
 #include "CifaWorkflow.h"
 #include "UiLoop.h"
 #include "UiActions.h"
+#include "UiSdlInput.h"
+#include "UiLayers.h"
 #include <memory>
 #include <boost/cobalt/race.hpp>
 #include <stdexcept>
@@ -76,6 +78,109 @@ void testScreenActions()
     scope.close();
     require(!loop.poll() && released && observer.expired() && steps == 3,
         "screen teardown did not join its dialog and release captures in order");
+}
+
+void testModalFocus()
+{
+    enum class Screen { Title, Load, Close, Overlay };
+    UiLayers<Screen> stack;
+    UiInputFocus focus;
+    Screen title = Screen::Title, load = Screen::Load, close = Screen::Close, overlay = Screen::Overlay;
+    Uint64 now = 10;
+    auto enter = [&](Screen& screen, UiPriority priority) {
+        require(stack.mount(screen, UiLayer::Screen, priority), "modal failed to take focus");
+        focus.transition(++now);
+    };
+    auto leave = [&](Screen& screen) {
+        require(stack.unmount(screen), "dismissing the modal did not restore focus");
+        focus.transition(++now);
+    };
+    auto key = [&](SDL_EventType type, SDL_Scancode code, bool repeat = false) {
+        SDL_Event event{};
+        event.key.type = type;
+        event.key.timestamp = ++now;
+        event.key.scancode = code;
+        event.key.repeat = repeat;
+        return focus.accepts(UiSdlInput(event));
+    };
+    enter(title, UiPriority::Content);
+    enter(load, UiPriority::Content);
+    require(key(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_RETURN), "load key was lost");
+    enter(close, UiPriority::System);
+    require(!stack.mount(overlay, UiLayer::Decoration, UiPriority::Content) && stack.owner() == &close,
+        "overlay captured the system dialog's input");
+    require(!focus.held(EVENT_KEY_DOWN, SDL_SCANCODE_RETURN) &&
+        !key(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_RETURN, true) && !key(SDL_EVENT_KEY_UP, SDL_SCANCODE_RETURN),
+        "held activation reached the close dialog");
+    require(key(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_ESCAPE) && key(SDL_EVENT_KEY_UP, SDL_SCANCODE_ESCAPE),
+        "fresh dismissal was lost");
+    leave(close);
+    require(stack.owner() == &load && !key(SDL_EVENT_KEY_UP, SDL_SCANCODE_ESCAPE),
+        "one dismissal also closed Load");
+    require(key(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_ESCAPE) && key(SDL_EVENT_KEY_UP, SDL_SCANCODE_ESCAPE),
+        "restored Load could not be cancelled");
+    leave(load);
+    require(stack.owner() == &title && !stack.unmount(overlay), "title did not regain focus");
+
+    SDL_Event pointer{};
+    pointer.button.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    pointer.button.button = SDL_BUTTON_LEFT;
+    pointer.button.timestamp = now - 1;
+    require(!focus.accepts(UiSdlInput(pointer)), "stale queued pointer reached Title");
+    pointer.button.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    pointer.button.timestamp = ++now;
+    require(!focus.accepts(UiSdlInput(pointer)), "release of stale press reached Title");
+    focus.setFocused(false);
+    focus.transition(++now);
+    require(!key(SDL_EVENT_KEY_DOWN, SDL_SCANCODE_RETURN), "unfocused window accepted keyboard input");
+    focus.setFocused(true);
+    focus.transition(++now);
+    require(!key(SDL_EVENT_KEY_UP, SDL_SCANCODE_RETURN), "blurred press activated the resumed window");
+
+    SDL_Event axis{};
+    axis.gaxis.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    axis.gaxis.which = 2;
+    axis.gaxis.axis = SDL_GAMEPAD_AXIS_LEFTX;
+    auto sample = [&](Sint16 value) {
+        axis.gaxis.value = value;
+        axis.gaxis.timestamp = ++now;
+        focus.accepts(UiSdlInput(axis));
+        return focus.axis(axis.gaxis.which, axis.gaxis.axis);
+    };
+    require(sample(18000) == 18000, "gamepad axis was lost");
+    focus.transition(++now);
+    require(sample(20000) == 0 && sample(0) == 0 && sample(18000) == 18000,
+        "held gamepad axis crossed a modal or failed to rearm at neutral");
+    SDL_Event finger{};
+    finger.tfinger.type = SDL_EVENT_FINGER_DOWN;
+    finger.tfinger.touchID = 2;
+    finger.tfinger.fingerID = 4;
+    finger.tfinger.timestamp = ++now;
+    focus.accepts(UiSdlInput(finger));
+    require(focus.contactActive(2, 4), "touch did not reach the current virtual stick");
+    focus.transition(++now);
+    require(!focus.contactActive(2, 4), "old touch activated the next screen's virtual stick");
+}
+
+void testSceneWork()
+{
+    UiLoop loop;
+    UiActionScope screen;
+    UiInput<bool> suspended;
+    std::uint64_t generation = 1;
+    bool acted = false, joined = false;
+    auto scene = [&]() -> UiTask<void> {
+        UiScopeExit release([&] { joined = true; });
+        co_await suspended.wait();
+    };
+    loop.start(screen.run(boost::cobalt::noop{}, generation, scene()));
+    require(loop.poll() && suspended.waiting() && screen.ready(), "scene work occupied the input action");
+    UiActions input;
+    input.add([&]() -> UiTask<void> { acted = true; co_return; });
+    screen.dispatch(std::move(input), generation);
+    require(loop.poll() && acted && suspended.waiting(), "input displaced the scene task");
+    screen.close();
+    require(!loop.poll() && joined && !suspended.waiting(), "closing the scene did not join its work");
 }
 
 void testFrameSignals()
@@ -163,6 +268,8 @@ struct Fixture
 int main()
 {
     testScreenActions();
+    testModalFocus();
+    testSceneWork();
     testFrameSignals();
     testShutdown(true);
     testShutdown(false);

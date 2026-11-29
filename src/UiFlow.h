@@ -1,10 +1,12 @@
 #pragma once
-#include "UiTask.h"
+#include "UiInput.h"
+#include "UiLayers.h"
 #include <memory>
 class RunNode;
 class UiSession;
-enum class UiPriority { Content, System };
-enum class UiLayer { Screen, InputOnly, Decoration };
+class Scene;
+class MainScene;
+class SubScene;
 
 // A presentation is attached for exactly the lifetime of its caller's scope.
 class UiPresentation
@@ -19,19 +21,33 @@ private:
     friend class UiFlow;
     UiSession& session_;
     std::shared_ptr<RunNode> view_;
-    UiLayer layer_;
-    UiPriority priority_;
     class UiActionScope* actions_{};
+    UiInput<bool> sceneTick_;
+    bool advancing_{};
+    bool interactive() const;
 };
 
 class UiFlow
 {
 public:
+    struct GameContext
+    {
+        MainScene& world;
+        SubScene* location{};
+    };
     UiFlow(UiSession& session, UiPriority priority) : session_(session), priority_(priority) {}
+    UiFlow(UiSession& session, GameContext& game) : session_(session), priority_(UiPriority::Content), game_(&game) {}
+    GameContext* game() const { return game_; }
+    bool ownsInput(const RunNode& view) const;
     [[nodiscard]] UiTask<int> run(std::shared_ptr<RunNode> view, UiLayer layer = UiLayer::Screen);
+    [[nodiscard]] UiTask<int> runScene(std::shared_ptr<Scene> scene);
+    [[nodiscard]] UiTask<int> runLocation(std::shared_ptr<SubScene> location);
     [[nodiscard]] UiTask<int> runAt(std::shared_ptr<RunNode> view, int x, int y);
     [[nodiscard]] UiPresentation show(std::shared_ptr<RunNode> view);
 private:
+    UiTask<int> runScreen(std::shared_ptr<RunNode> view, UiLayer layer, Scene* scene);
+    UiTask<void> advanceScene(Scene& scene, UiPresentation& presentation);
     UiSession& session_;
     UiPriority priority_;
+    GameContext* game_{};
 };

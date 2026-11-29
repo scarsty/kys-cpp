@@ -101,12 +101,12 @@ void UIShop::draw()
 void UIShop::onInput(EngineEvent& e, UiActions& actions)
 {
     static int first_press = 0;
-    if (e.type == EVENT_KEY_DOWN && (e.key.key == K_LEFT || e.key.key == K_RIGHT) && active_child_ < SHOP_ITEM_COUNT)
+    if (e.type == EVENT_KEY_DOWN && (e.key == K_LEFT || e.key == K_RIGHT) && active_child_ < SHOP_ITEM_COUNT)
     {
         if (first_press == 0 || first_press > 5)    //按一下的时候只走一格
         {
             int index = active_child_;
-            if (e.key.key == K_LEFT)
+            if (e.key == K_LEFT)
             {
                 if (plan_buy_[index] > 0)
                 {

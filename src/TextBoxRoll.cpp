@@ -45,7 +45,7 @@ void TextBoxRoll::onInput(EngineEvent& e, UiActions& actions)
     switch (e.type)
     {
     case EVENT_MOUSE_WHEEL:
-        if (e.wheel.y < 0)
+        if (e.wheel < 0)
         {
             begin_line_++;
         }

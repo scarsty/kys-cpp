@@ -1,6 +1,5 @@
 ﻿#include "UISave.h"
 #include "UiFlow.h"
-#include "UiSession.h"
 #include "Event.h"
 #include "MainScene.h"
 #include "Save.h"
@@ -70,7 +69,7 @@ UiTask<void> UISave::confirmSelection(UiFlow& ui)
         if (mode_ == 1)
         {
             Event::getInstance()->arrangeBag();    //存档时会整理物品背包
-            save(result_);
+            save(ui, result_);
             setExit(true);
         }
     }
@@ -78,12 +77,12 @@ UiTask<void> UISave::confirmSelection(UiFlow& ui)
 
 UiTask<bool> UISave::loadSlot(UiFlow& ui, int r)
 {
-    auto sub_scene = UiSession::current().findView<SubScene>();    //可以知道在不在子场景中
+    auto* sub_scene = ui.game() ? ui.game()->location : nullptr;
     auto save = Save::getInstance();
-    auto main_scene = MainScene::getInstance();
+    auto& main_scene = ui.game() ? ui.game()->world : *MainScene::getInstance();
     if (save->load(r))
     {
-        main_scene->setManPosition(save->MainMapX, save->MainMapY);
+        main_scene.setManPosition(save->MainMapX, save->MainMapY);
         if (save->InSubMap >= 0)
         {
             if (sub_scene)
@@ -92,7 +91,7 @@ UiTask<bool> UISave::loadSlot(UiFlow& ui, int r)
             }
             else
             {
-                main_scene->forceEnterSubScene(save->InSubMap, save->SubMapX, save->SubMapY);
+                main_scene.forceEnterSubScene(save->InSubMap, save->SubMapX, save->SubMapY);
             }
         }
         else
@@ -116,12 +115,12 @@ UiTask<bool> UISave::loadSlot(UiFlow& ui, int r)
     co_return false;
 }
 
-void UISave::save(int r)
+void UISave::save(UiFlow& ui, int r)
 {
-    auto sub_scene = UiSession::current().findView<SubScene>();    //可以知道在不在子场景中
+    auto* sub_scene = ui.game() ? ui.game()->location : nullptr;
     auto save = Save::getInstance();
-    auto main_scene = MainScene::getInstance();
-    main_scene->getManPosition(save->MainMapX, save->MainMapY);
+    auto& main_scene = ui.game() ? ui.game()->world : *MainScene::getInstance();
+    main_scene.getManPosition(save->MainMapX, save->MainMapY);
     if (sub_scene)
     {
         sub_scene->getManPosition(save->SubMapX, save->SubMapY);

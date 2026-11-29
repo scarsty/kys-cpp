@@ -17,7 +17,6 @@ private:
     friend class UiFlow;
     UiActionScope* scope_{};
     UiFlow* flow_{};
-    static double global_prev_present_ticks_;
     std::uint64_t lastUpdate_{};
 
 protected:
@@ -44,8 +43,6 @@ protected:
 
     int tag_;
 
-    static int render_message_;
-
     int deal_event_ = 1;
 
 public:
@@ -55,8 +52,6 @@ public:
     virtual void onInputFocus(bool) {}
 
     static int getShowTimes();
-
-    static void setRenderMessage(int m) { render_message_ = m; }
 
     void addChild(std::shared_ptr<RunNode> element);
     void addChild(std::shared_ptr<RunNode> element, int x, int y);
@@ -230,7 +225,6 @@ public:
 
 private:
 
-    static void present();
     void checkFrame();
     void drawSelfChilds();
     void routeInput(EngineEvent& event, UiActions& actions, UiFlow& ui);

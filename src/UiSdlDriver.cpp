@@ -1,45 +1,34 @@
 #include "UiSdlDriver.h"
 #include "Audio.h"
+#include "Font.h"
+#include "McpServer.h"
 #include "Engine.h"
 #include "UiSession.h"
 
-SDL_Event& UiEvent::unpack()
-{
-    if (event.type == SDL_EVENT_TEXT_INPUT) event.text.text = text.c_str();
-    if (event.type == SDL_EVENT_TEXT_EDITING) event.edit.text = text.c_str();
-    return event;
-}
-
 void UiSdlDriver::enqueue(const SDL_Event& event)
 {
-    // Joysticks are sampled by the scene each tick. Axis traffic must not queue ahead of buttons.
-    if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) return;
-    UiEvent copy{event};
-    if (event.type == SDL_EVENT_TEXT_INPUT && event.text.text) copy.text = event.text.text;
-    if (event.type == SDL_EVENT_TEXT_EDITING && event.edit.text) copy.text = event.edit.text;
     std::lock_guard lock(mutex_);
-    if (event.type == SDL_EVENT_MOUSE_MOTION && !pending_.empty() && pending_.back().event.type == event.type)
-        pending_.back() = std::move(copy);
-    else
-        pending_.push_back(std::move(copy));
+    pending_.emplace_back(event);
 }
 
 bool UiSdlDriver::dispatchOne(UiSession& session)
 {
-    UiEvent input;
+    std::optional<UiSdlInput> event;
     {
         std::lock_guard lock(mutex_);
         if (pending_.empty()) return false;
-        input = std::move(pending_.front());
+        event.emplace(std::move(pending_.front()));
         pending_.pop_front();
     }
-    if (!handleGlobal(session, input.event) && eligible(input.event)) session.offer(std::move(input));
+    const bool accepted = focus_.accepts(*event);
+    if (!handleGlobal(session, event->type) && accepted)
+        session.offer(std::move(event->input));
     return true;
 }
 
-bool UiSdlDriver::handleGlobal(UiSession& session, const SDL_Event& event)
+bool UiSdlDriver::handleGlobal(UiSession& session, Uint32 type)
 {
-    switch (event.type)
+    switch (type)
     {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -60,15 +49,14 @@ bool UiSdlDriver::handleGlobal(UiSession& session, const SDL_Event& event)
         Audio::getInstance()->pauseMusic();
         [[fallthrough]];
     case SDL_EVENT_WINDOW_FOCUS_LOST:
-        focused_ = false;
-        held_.clear();
+        focus_.setFocused(false);
         session.flushInput();
         break;
     case SDL_EVENT_DID_ENTER_FOREGROUND:
         Audio::getInstance()->resumeMusic();
         [[fallthrough]];
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
-        focused_ = true;
+        focus_.setFocused(true);
         session.flushInput();
         break;
     default:
@@ -77,48 +65,24 @@ bool UiSdlDriver::handleGlobal(UiSession& session, const SDL_Event& event)
     return true;
 }
 
-void UiSdlDriver::inputTransition()
+void UiSdlDriver::present()
 {
-    cutoff_ = SDL_GetTicksNS();
-    rejected_ = held_;
-}
-
-bool UiSdlDriver::eligible(const SDL_Event& e)
-{
-    const bool current = focused_ && (!e.common.timestamp || e.common.timestamp >= cutoff_);
-    Button button;
-    bool down;
-    switch (e.type)
+    auto t = Engine::getTicks() - lastPresent_;
+    auto e = Engine::getInstance();
+    if (renderMessage_)
     {
-    case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_KEY_UP:
-        down = e.type == SDL_EVENT_KEY_DOWN;
-        button = {SDL_EVENT_KEY_DOWN, e.key.which, e.key.scancode};
-        break;
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_UP:
-        down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-        button = {SDL_EVENT_MOUSE_BUTTON_DOWN, e.button.which, e.button.button};
-        break;
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-    case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        down = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-        button = {SDL_EVENT_GAMEPAD_BUTTON_DOWN, e.gbutton.which, e.gbutton.button};
-        break;
-    case SDL_EVENT_MOUSE_MOTION:
-    case SDL_EVENT_MOUSE_WHEEL:
-    case SDL_EVENT_TEXT_INPUT:
-    case SDL_EVENT_TEXT_EDITING:
-        return current;
-    default:
-        return false;
+        int w = e->getPresentWidth();
+        int h = e->getPresentHeight();
+        Font::getInstance()->draw(std::format("Render one frame in {:.3f} ms", t), 20, w - 300, h - 60);
+        Font::getInstance()->draw(std::format("Render texture time is {}", Engine::getInstance()->getRenderTimes()), 20, w - 300, h - 35);
+        e->resetRenderTimes();
     }
-    if (down)
-    {
-        held_.insert(button);
-        if (!current) rejected_.insert(button);
-        return current && !rejected_.contains(button);
-    }
-    held_.erase(button);
-    return !rejected_.erase(button) && current;
+    e->resetRenderTarget();
+    e->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1, BLENDMODE_NONE);
+    e->renderMainTextureToWindow();
+    Font::getInstance()->executeDrawCalls();
+    McpServer::instance().captureFrame();
+    e->renderPresent();
+    e->setRenderMainTexture();
+    lastPresent_ = Engine::getTicks();
 }

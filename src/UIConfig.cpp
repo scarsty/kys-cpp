@@ -243,11 +243,11 @@ void UIConfig::draw()
 void UIConfig::onInput(EngineEvent& e, UiActions& actions)
 {
     static int first_press = 0;
-    if (e.type == EVENT_KEY_DOWN && isConfigItemActive() && (e.key.key == K_LEFT || e.key.key == K_RIGHT))
+    if (e.type == EVENT_KEY_DOWN && isConfigItemActive() && (e.key == K_LEFT || e.key == K_RIGHT))
     {
         if (first_press == 0 || first_press > 5)
         {
-            changeOption(active_child_, e.key.key == K_LEFT ? -1 : 1);
+            changeOption(active_child_, e.key == K_LEFT ? -1 : 1);
         }
         first_press++;
     }
@@ -256,7 +256,7 @@ void UIConfig::onInput(EngineEvent& e, UiActions& actions)
         Menu::onInput(e, actions);
     }
 
-    if (e.type == EVENT_KEY_UP && (e.key.key == K_LEFT || e.key.key == K_RIGHT))
+    if (e.type == EVENT_KEY_UP && (e.key == K_LEFT || e.key == K_RIGHT))
     {
         first_press = 0;
     }

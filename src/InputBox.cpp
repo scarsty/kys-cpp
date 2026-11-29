@@ -24,10 +24,10 @@ void InputBox::onInput(EngineEvent& e, UiActions& actions)
     {
     case EVENT_TEXT_INPUT:
     {
-        //auto converted = Font::getInstance()->T2S(e.text.text);
+        //auto converted = Font::getInstance()->T2S(e.text);
         //converted = PotConv::conv(converted, "utf-8", "cp936");
         //LOG("input %s\n", converted.c_str());
-        text_ += e.text.text;
+        text_ += e.text;
         break;
     }
     case EVENT_TEXT_EDITING:
@@ -40,7 +40,7 @@ void InputBox::onInput(EngineEvent& e, UiActions& actions)
         break;
     }
     case EVENT_KEY_DOWN:
-        if (e.key.key == K_BACKSPACE)
+        if (e.key == K_BACKSPACE)
         {
             if (text_.size() >= 1)
             {
@@ -55,7 +55,7 @@ void InputBox::onInput(EngineEvent& e, UiActions& actions)
         }
         break;
     case EVENT_KEY_UP:
-        if (e.key.key == K_RETURN)
+        if (e.key == K_RETURN)
         {
             result_ = 0;
             setExit(true);

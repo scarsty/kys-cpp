@@ -1,0 +1,178 @@
+#pragma once
+#include "EngineEvent.h"
+#include <SDL3/SDL_events.h>
+#include <algorithm>
+#include <cstdlib>
+#include <map>
+#include <optional>
+#include <tuple>
+
+struct UiSdlInput
+{
+    Uint32 type{};
+    Uint64 timestamp{};
+    Uint32 device{};
+    int control{};
+    int axisValue{};
+    std::pair<SDL_TouchID, SDL_FingerID> contact{};
+    bool repeat{};
+    EngineEvent input;
+
+    explicit UiSdlInput(const SDL_Event& e) : type(e.type), timestamp(e.common.timestamp)
+    {
+        switch (type)
+        {
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED:
+            contact = {e.tfinger.touchID, e.tfinger.fingerID};
+            break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            device = e.gaxis.which;
+            control = e.gaxis.axis;
+            axisValue = e.gaxis.value;
+            break;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            device = e.gdevice.which;
+            break;
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            input.type = type == SDL_EVENT_KEY_DOWN ? EVENT_KEY_DOWN : EVENT_KEY_UP;
+            input.key = e.key.key;
+            device = e.key.which;
+            control = e.key.scancode;
+            repeat = e.key.repeat;
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            input.type = type == SDL_EVENT_MOUSE_BUTTON_DOWN ? EVENT_MOUSE_BUTTON_DOWN : EVENT_MOUSE_BUTTON_UP;
+            device = e.button.which;
+            input.touch = device == SDL_TOUCH_MOUSEID;
+            input.button = control = e.button.button;
+            input.x = e.button.x;
+            input.y = e.button.y;
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            input.type = type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? EVENT_GAMEPAD_BUTTON_DOWN : EVENT_GAMEPAD_BUTTON_UP;
+            device = e.gbutton.which;
+            input.button = control = e.gbutton.button;
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            input.type = EVENT_MOUSE_MOTION;
+            device = e.motion.which;
+            input.x = e.motion.x;
+            input.y = e.motion.y;
+            input.dx = e.motion.xrel;
+            input.dy = e.motion.yrel;
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            input.type = EVENT_MOUSE_WHEEL;
+            input.wheel = e.wheel.y;
+            break;
+        case SDL_EVENT_TEXT_INPUT:
+            input.type = EVENT_TEXT_INPUT;
+            if (e.text.text) input.text = e.text.text;
+            break;
+        case SDL_EVENT_TEXT_EDITING:
+            input.type = EVENT_TEXT_EDITING;
+            if (e.edit.text) input.text = e.edit.text;
+            break;
+        }
+    }
+};
+
+class UiInputFocus
+{
+public:
+    void setFocused(bool focused) { focused_ = focused; }
+    bool focused() const { return focused_; }
+
+    void transition(Uint64 now)
+    {
+        cutoff_ = now;
+        for (auto& [button, accepted] : held_) accepted = false;
+        for (auto& [contact, accepted] : contacts_) accepted = false;
+        for (auto& [axis, sample] : axes_) sample.blocked = std::abs(sample.value) >= 6000;
+    }
+
+    bool held(EngineEventType kind, int control, std::optional<Uint32> device = {}) const
+    {
+        if (!focused_) return false;
+        return std::ranges::any_of(held_, [&](const auto& entry) {
+            const auto& [type, id, code] = entry.first;
+            return entry.second && type == kind && code == control && (!device || id == *device);
+        });
+    }
+
+    bool accepts(const UiSdlInput& event)
+    {
+        const bool current = focused_ && (!event.timestamp || event.timestamp >= cutoff_);
+        if (event.type == SDL_EVENT_FINGER_DOWN)
+        {
+            contacts_[event.contact] = current;
+            return false;
+        }
+        if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+        {
+            contacts_.erase(event.contact);
+            return false;
+        }
+        if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION)
+        {
+            auto& sample = axes_[{event.device, event.control}];
+            sample.value = event.axisValue;
+            if (std::abs(sample.value) < 6000) sample.blocked = false;
+            else if (!current) sample.blocked = true;
+            return false;
+        }
+        if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
+        {
+            std::erase_if(axes_, [&](const auto& entry) { return entry.first.first == event.device; });
+            std::erase_if(held_, [&](const auto& entry) {
+                const auto& [kind, device, code] = entry.first;
+                return kind == EVENT_GAMEPAD_BUTTON_DOWN && device == event.device;
+            });
+            return false;
+        }
+        auto kind = event.input.type;
+        bool down = true;
+        switch (kind)
+        {
+        case EVENT_KEY_UP: kind = EVENT_KEY_DOWN; down = false; break;
+        case EVENT_MOUSE_BUTTON_UP: kind = EVENT_MOUSE_BUTTON_DOWN; down = false; break;
+        case EVENT_GAMEPAD_BUTTON_UP: kind = EVENT_GAMEPAD_BUTTON_DOWN; down = false; break;
+        case EVENT_KEY_DOWN: case EVENT_MOUSE_BUTTON_DOWN: case EVENT_GAMEPAD_BUTTON_DOWN: break;
+        default: return kind != EVENT_FIRST && current;
+        }
+        const auto button = std::tuple{kind, event.device, event.control};
+        if (down)
+        {
+            // A non-repeat press starts a fresh gesture even if SDL lost the prior release on blur.
+            if (!event.repeat) held_[button] = current;
+            return current && held_[button];
+        }
+        auto gesture = held_.extract(button);
+        return current && !gesture.empty() && gesture.mapped();
+    }
+
+    int axis(Uint32 device, int control) const
+    {
+        auto it = axes_.find({device, control});
+        return focused_ && it != axes_.end() && !it->second.blocked ? it->second.value : 0;
+    }
+
+    bool contactActive(SDL_TouchID device, SDL_FingerID finger) const
+    {
+        auto it = contacts_.find({device, finger});
+        return focused_ && it != contacts_.end() && it->second;
+    }
+
+private:
+    struct Axis { int value{}; bool blocked{}; };
+    std::map<std::pair<Uint32, int>, Axis> axes_;
+    std::map<std::pair<SDL_TouchID, SDL_FingerID>, bool> contacts_;
+    std::map<std::tuple<EngineEventType, Uint32, int>, bool> held_;
+    Uint64 cutoff_{};
+    bool focused_{true};
+};

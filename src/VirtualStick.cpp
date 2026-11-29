@@ -91,6 +91,17 @@ void VirtualStick::updateLayout()
     axis_radius_ = t->w / 2;
 }
 
+void VirtualStick::cancelGestures()
+{
+    previous_pinch_distance_ = 0;
+    a_touch_pressed_ = b_touch_pressed_ = menu_touch_pressed_ = view_touch_pressed_ = false;
+    auto* engine = Engine::getInstance();
+    engine->clearGameControllerButton();
+    engine->clearGameControllerAxis();
+    engine->setTouchPinchScale(1);
+    engine->setTouchCameraPan(0, 0);
+}
+
 void VirtualStick::sample()
 {
     auto battle_act = UiSession::current().findView<BattleSceneAct>();
@@ -149,6 +160,7 @@ void VirtualStick::sample()
         for (int i = 0; i < fingers; i++)
         {
             auto s = finger_pp[i];
+            if (!UiSession::current().inputFocus().contactActive(touch[i_device], s->id)) continue;
             //LOG("{}: {} {} ", i, s->x * w_, s->y * h_);
             int windowW = 0;
             int windowH = 0;
@@ -263,11 +275,7 @@ void VirtualStick::sample()
 
     auto sendGamepadButtonUp = [&](int button)
     {
-        EngineEvent event{};
-        event.type = EVENT_GAMEPAD_BUTTON_UP;
-        event.common.timestamp = SDL_GetTicksNS();
-        event.gbutton.button = button;
-        UiSession::current().enqueue(event);
+        UiSession::current().releaseVirtualButton(button);
     };
     if (show_exp && a_just_released)
     {

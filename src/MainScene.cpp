@@ -260,27 +260,27 @@ void MainScene::backRun()
 
 void MainScene::onInput(EngineEvent& e, UiActions& actions)
 {
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    if (e.type == EVENT_KEY_UP && e.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_BACK))
     {
         cancelWalking();
         way_que_.clear();
         setMouseEventPoint(-1, -1);
         defer(actions, [this] { return Console::openConsole(flow()); });
     }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+    if ((e.type == EVENT_KEY_UP && e.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_RIGHT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_START))
     {
         cancelWalking();
         way_que_.clear();
         setMouseEventPoint(-1, -1);
         defer(actions, [this]() -> UiTask<void> { co_await flow().run(UI::getInstance()); });
     }
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_LEFT)
     {
         int x, y;
-        if (!Engine::getInstance()->windowToUISpace(e.button.x, e.button.y, x, y, false)) return;
+        if (!Engine::getInstance()->windowToUISpace(e.x, e.y, x, y, false)) return;
         walkToPointer(x, y);
     }
 }
@@ -383,7 +383,7 @@ UiTask<void> MainScene::advance()
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
         sub_map->setTowards(towards_);
         sub_map->setForceBeginEvent(std::exchange(force_event_, -1));
-        co_await flow().run(sub_map);
+        co_await flow().runLocation(sub_map);
         towards_ = sub_map->towards_;
     }
 
@@ -604,12 +604,12 @@ UiTask<bool> MainScene::checkEntrance(int x, int y)
         cancelWalking();
         way_que_.clear();
         setMouseEventPoint(-1, -1);
-        UISave::autoSave();
+        UISave::autoSave(flow());
         //这里看起来要主动多画一帧，待修
         co_await waitAnimation();
         auto sub_map = std::make_shared<SubScene>(i);
         sub_map->setManViewPosition(s->EntranceX, s->EntranceY);
-        co_await flow().run(sub_map);
+        co_await flow().runLocation(sub_map);
         towards_ = sub_map->towards_;
         co_return true;
     }

@@ -298,7 +298,7 @@ int ScriptCifa::registerEventFunctions()
 
     cifa_.register_function("autosave", [](cifa::ObjectVector&) -> cifa::Object
     {
-        UISave::autoSave();
+        UISave::autoSave(Event::getInstance()->ui());
         return {};
     });
 
@@ -379,7 +379,7 @@ int ScriptCifa::registerEventFunctions()
             {
                 if (e.type == EVENT_KEY_UP)
                 {
-                    switch (e.key.key)
+                    switch (e.key)
                     {
                     case SDLK_Y: node->exitWithResult(1); break;
                     case SDLK_SPACE:
@@ -390,18 +390,14 @@ int ScriptCifa::registerEventFunctions()
                 }
                 else if (e.type == EVENT_MOUSE_BUTTON_UP)
                 {
-                    if (e.button.button == BUTTON_LEFT)
+                    if (e.button == BUTTON_LEFT)
                     {
                         node->exitWithResult(1);
                     }
-                    else if (e.button.button == BUTTON_RIGHT)
+                    else if (e.button == BUTTON_RIGHT)
                     {
                         node->exitWithResult(0);
                     }
-                }
-                else if (e.type == EVENT_QUIT || e.type == EVENT_WINDOW_CLOSE_REQUESTED)
-                {
-                    node->exitWithResult(0);
                 }
             });
 

@@ -46,7 +46,7 @@ private:
     RandomDouble rand_;
 
 public:
-    // Cifa host functions share the content flow for the lifetime of the RPG application.
+    // Cifa host functions share the active game flow until its scene work unwinds.
     auto useUi(UiFlow& ui)
     {
         auto previous = std::exchange(ui_, &ui);

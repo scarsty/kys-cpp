@@ -409,6 +409,15 @@
     <ClInclude Include="UiSdlDriver.h">
       <Filter>runnode</Filter>
     </ClInclude>
+    <ClInclude Include="UiSdlInput.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="EngineEvent.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiLayers.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
     <ClInclude Include="UiSession.h">
       <Filter>runnode</Filter>
     </ClInclude>

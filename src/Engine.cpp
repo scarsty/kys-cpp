@@ -3,6 +3,7 @@
 #include "GameUtil.h"
 #include "SDL3_image/SDL_image.h"
 #include "UIRenderer.h"
+#include "UiSession.h"
 #include "strfunc.h"
 #ifdef __ANDROID__
 #include "ZipFile2.h"
@@ -1234,10 +1235,12 @@ void Engine::getMouseStateInStartWindow(int& x, int& y) const
 
 bool Engine::checkKeyPress(Keycode key)
 {
-    int num = 0;
-    SDL_GetKeyboardState(&num);
-    auto s = SDL_GetScancodeFromKey(key, nullptr);
-    return SDL_GetKeyboardState(&num)[SDL_GetScancodeFromKey(key, nullptr)];
+    return UiSession::current().inputFocus().held(EVENT_KEY_DOWN, SDL_GetScancodeFromKey(key, nullptr));
+}
+
+bool Engine::checkMouseButtonPress(MouseButton button)
+{
+    return UiSession::current().inputFocus().held(EVENT_MOUSE_BUTTON_DOWN, button);
 }
 
 bool Engine::gameControllerGetButton(int key)
@@ -1250,14 +1253,15 @@ bool Engine::gameControllerGetButton(int key)
         {
             if (gc)
             {
+                int physical = key;
                 if (nintendo_switch_[i])
                 {
-                    if (key == GAMEPAD_BUTTON_SOUTH) { key = GAMEPAD_BUTTON_EAST; }
-                    else if (key == GAMEPAD_BUTTON_EAST) { key = GAMEPAD_BUTTON_SOUTH; }
-                    else if (key == GAMEPAD_BUTTON_WEST) { key = GAMEPAD_BUTTON_NORTH; }
-                    else if (key == GAMEPAD_BUTTON_NORTH) { key = GAMEPAD_BUTTON_WEST; }
+                    if (key == GAMEPAD_BUTTON_SOUTH) { physical = GAMEPAD_BUTTON_EAST; }
+                    else if (key == GAMEPAD_BUTTON_EAST) { physical = GAMEPAD_BUTTON_SOUTH; }
+                    else if (key == GAMEPAD_BUTTON_WEST) { physical = GAMEPAD_BUTTON_NORTH; }
+                    else if (key == GAMEPAD_BUTTON_NORTH) { physical = GAMEPAD_BUTTON_WEST; }
                 }
-                pressed = SDL_GetGamepadButton(gc, SDL_GamepadButton(key));
+                pressed = UiSession::current().inputFocus().held(EVENT_GAMEPAD_BUTTON_DOWN, physical, SDL_GetGamepadID(gc));
                 if (pressed)
                 {
                     cur_game_controller_ = gc;
@@ -1283,7 +1287,7 @@ int16_t Engine::gameControllerGetAxis(int axis)
     {
         if (gc)
         {
-            ret = SDL_GetGamepadAxis(gc, SDL_GamepadAxis(axis));
+            ret = UiSession::current().inputFocus().axis(SDL_GetGamepadID(gc), axis);
         }
         if (ret)
         {

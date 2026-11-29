@@ -528,27 +528,27 @@ UiTask<bool> Event::tryBattle(int battle_id, int get_exp)
         battle->setExpedition33(expedition33);
         battle->setID(battle_id);
         battle->setHaveFailExp(get_exp);
-        result = co_await ui().run(battle);
+        result = co_await ui().runScene(battle);
     }
     else if (battle_mode == 2)
     {
         auto battle = std::make_shared<BattleSceneHades>();
         battle->setID(battle_id);
         //battle->setHaveFailExp(get_exp);
-        result = co_await ui().run(battle);
+        result = co_await ui().runScene(battle);
     }
     else if (battle_mode == 3)
     {
         auto battle = std::make_shared<BattleSceneSekiro>();
         battle->setID(battle_id);
         //battle->setHaveFailExp(get_exp);
-        result = co_await ui().run(battle);
+        result = co_await ui().runScene(battle);
     }
     else if (battle_mode == 4)
     {
         auto battle = std::make_shared<BattleSceneRTS>();
         battle->setID(battle_id);
-        result = co_await ui().run(battle);
+        result = co_await ui().runScene(battle);
     }
     clearTalkBox();
     co_return result == 0;

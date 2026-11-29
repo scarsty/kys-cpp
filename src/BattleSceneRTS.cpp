@@ -136,21 +136,21 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
         panning_ = false;
         return;
     }
-    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == BUTTON_RIGHT)
+    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button == BUTTON_RIGHT)
     {
         selecting_ = false;
         panning_ = true;
         pan_dragged_ = false;
-        pan_start_ = { int(e.button.x), int(e.button.y) };
+        pan_start_ = { int(e.x), int(e.y) };
     }
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_RIGHT)
     {
         if (panning_ && !pan_dragged_)
         {
             int mx = 0;
             int my = 0;
             auto engine = Engine::getInstance();
-            if (engine->windowToUISpace(e.button.x, e.button.y, mx, my))
+            if (engine->windowToUISpace(e.x, e.y, mx, my))
             {
                 Role* target = nullptr;
                 float nearest = 30.0f;
@@ -179,7 +179,7 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
     }
     if (e.type == EVENT_MOUSE_MOTION && panning_)
     {
-        if (!pan_dragged_ && std::hypot(e.motion.x - pan_start_.x, e.motion.y - pan_start_.y) < 5)
+        if (!pan_dragged_ && std::hypot(e.x - pan_start_.x, e.y - pan_start_.y) < 5)
         {
             return;
         }
@@ -197,8 +197,8 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
             return;
         }
         constexpr float pan_speed = 2.0f;
-        pos_.x -= e.motion.xrel * (2 * render_center_x_) / float(viewport_width) * pan_speed;
-        pos_.y -= e.motion.yrel * (4 * render_center_y_) / float(viewport_height) * pan_speed;
+        pos_.x -= e.dx * (2 * render_center_x_) / float(viewport_width) * pan_speed;
+        pos_.y -= e.dy * (4 * render_center_y_) / float(viewport_height) * pan_speed;
         clampCameraPosition();
         return;
     }
@@ -208,13 +208,13 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
     }
     int mx = 0;
     int my = 0;
-    int wx = e.type == EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
-    int wy = e.type == EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
+    int wx = e.x;
+    int wy = e.y;
     if (!Engine::getInstance()->windowToUISpace(wx, wy, mx, my, selecting_))
     {
         return;
     }
-    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == BUTTON_LEFT && !panning_)
+    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button == BUTTON_LEFT && !panning_)
     {
         for (auto& head : heads_)
         {
@@ -239,7 +239,7 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
         return;
     }
     selection_end_ = { mx, my };
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_LEFT)
     {
         auto rect = selectionRect();
         selected_roles_.clear();
@@ -337,7 +337,7 @@ void BattleSceneRTS::layoutTeamHeads()
 void BattleSceneRTS::onInput(EngineEvent& e, UiActions& actions)
 {
     handleSelectionEvent(e);
-    if (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+    if (e.type == EVENT_KEY_UP && e.key == K_ESCAPE)
         defer(actions, [this] { return confirmSurrender(); });
 }
 

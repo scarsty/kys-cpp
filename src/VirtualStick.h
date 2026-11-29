@@ -40,6 +40,7 @@ private:
 public:
     VirtualStick();
     void sample();
+    void cancelGestures();
     void filterPointer(EngineEvent& e) const;
     virtual void draw() override;
     virtual void onWindowResized() override;

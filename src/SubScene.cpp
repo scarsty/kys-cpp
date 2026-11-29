@@ -260,16 +260,16 @@ void SubScene::draw()
 
 void SubScene::onInput(EngineEvent& e, UiActions& actions)
 {
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    if (e.type == EVENT_KEY_UP && e.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_BACK))
     {
         //Event::getInstance()->tryBattle(1, 0);
         stopWalking();
         defer(actions, [this] { return Console::openConsole(flow()); });
     }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+    if ((e.type == EVENT_KEY_UP && e.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_RIGHT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_START))
     {
         stopWalking();
         defer(actions, [this]() -> UiTask<void> {
@@ -285,18 +285,18 @@ void SubScene::onInput(EngineEvent& e, UiActions& actions)
         });
     }
     //检查触发剧情事件
-    if ((e.type == EVENT_KEY_UP && (e.key.key == K_RETURN || e.key.key == K_SPACE))
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH))
+    if ((e.type == EVENT_KEY_UP && (e.key == K_RETURN || e.key == K_SPACE))
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_SOUTH))
     {
         stopWalking();
         defer(actions, [this]() -> UiTask<void> {
             if (co_await checkEvent1(man_x_, man_y_, towards_)) step_ = 0;
         });
     }
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_LEFT)
     {
         int x, y;
-        if (!Engine::getInstance()->windowToUISpace(e.button.x, e.button.y, x, y, false)) return;
+        if (!Engine::getInstance()->windowToUISpace(e.x, e.y, x, y, false)) return;
         walkToPointer(x, y);
     }
 }

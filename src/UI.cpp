@@ -64,7 +64,7 @@ void UI::onInput(EngineEvent& e, UiActions&)
     int cb = current_button_;
     if (e.type == EVENT_KEY_UP)
     {
-        switch (e.key.key)
+        switch (e.key)
         {
         case K_1:
             cb = 0;

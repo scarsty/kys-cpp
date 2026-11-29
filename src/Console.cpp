@@ -1,7 +1,6 @@
 ﻿#include "Console.h"
 #include "UiFlow.h"
 #include "UISave.h"
-#include "UiSession.h"
 #include "BattleNetwork.h"
 #include "BattleScene.h"
 #include "DrawableOnCall.h"
@@ -59,7 +58,7 @@ UiTask<void> Console::openConsole(UiFlow& ui)
         int id = smt->getResult();
         LOG("result {}\n", id);
     }
-    else if (UiSession::current().findView<SubScene>() == nullptr
+    else if (!ui.game()->location
         && (code == "chuansong" || code == "teleport" || code == "mache" || code == ""))
     {
         std::vector<std::pair<int, std::string>> locs;
@@ -223,7 +222,7 @@ UiTask<void> Console::openConsole(UiFlow& ui)
     }*/
     else if (splits.size() > 1 && splits[0] == "host")
     {
-        UISave::autoSave();
+        UISave::autoSave(ui);
 
         auto host = co_await BattleNetworkFactory::MakeHost(ui, splits[1]);
         if (!host)
@@ -233,13 +232,13 @@ UiTask<void> Console::openConsole(UiFlow& ui)
 
         auto battle = std::make_shared<BattleScene>();
         battle->setupNetwork(std::move(host));
-        co_await ui.run(battle);
+        co_await ui.runScene(battle);
 
         Save::getInstance()->load(11);
     }
     else if (splits.size() > 1 && splits[0] == "client")
     {
-        UISave::autoSave();
+        UISave::autoSave(ui);
 
         auto client = co_await BattleNetworkFactory::MakeClient(ui, splits[1]);
         if (!client)
@@ -249,7 +248,7 @@ UiTask<void> Console::openConsole(UiFlow& ui)
 
         auto battle = std::make_shared<BattleScene>();
         battle->setupNetwork(std::move(client));
-        co_await ui.run(battle);
+        co_await ui.runScene(battle);
 
         Save::getInstance()->load(11);
     }

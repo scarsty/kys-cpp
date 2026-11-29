@@ -532,7 +532,7 @@ void McpServer::handle(const std::string& message, RunNode* current, bool intera
     send(encode(response(id, toolResult(result))));
 }
 
-bool McpServer::takeEvent(SDL_Event& event)
+bool McpServer::takeEvent(EngineEvent& event)
 {
     if (pending_mouse_button_)
     {
@@ -542,17 +542,15 @@ bool McpServer::takeEvent(SDL_Event& event)
         if (pending_mouse_phase_ == 0)
         {
             event.type = EVENT_MOUSE_MOTION;
-            event.motion.x = float(x);
-            event.motion.y = float(y);
+            event.x = float(x);
+            event.y = float(y);
         }
         else
         {
             event.type = pending_mouse_phase_ == 1 ? EVENT_MOUSE_BUTTON_DOWN : EVENT_MOUSE_BUTTON_UP;
-            event.button.button = Uint8(pending_mouse_button_);
-            event.button.down = pending_mouse_phase_ == 1;
-            event.button.clicks = 1;
-            event.button.x = float(x);
-            event.button.y = float(y);
+            event.button = Uint8(pending_mouse_button_);
+            event.x = float(x);
+            event.y = float(y);
         }
         if (++pending_mouse_phase_ == 3) { pending_mouse_button_ = 0; }
         return true;
@@ -560,8 +558,7 @@ bool McpServer::takeEvent(SDL_Event& event)
     if (!pending_key_) { return false; }
     event = {};
     event.type = pending_down_ ? EVENT_KEY_DOWN : EVENT_KEY_UP;
-    event.key.key = pending_key_;
-    event.key.down = pending_down_;
+    event.key = pending_key_;
     if (!pending_down_) { pending_key_ = 0; }
     pending_down_ = false;
     return true;

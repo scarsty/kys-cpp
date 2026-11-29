@@ -1,20 +1,28 @@
 #include "UiFlow.h"
 #include "UiSession.h"
 #include "RunNode.h"
+#include "SubScene.h"
+
+bool UiPresentation::interactive() const
+{
+    return !advancing_ && actions_ && actions_->ready();
+}
+
+bool UiFlow::ownsInput(const RunNode& view) const
+{
+    auto* top = session_.owner();
+    return session_.driver_.focused() && top && top->view_.get() == &view;
+}
 
 UiPresentation::UiPresentation(UiSession& session, std::shared_ptr<RunNode> view, UiLayer layer, UiPriority priority)
-    : session_(session), view_(std::move(view)), layer_(layer), priority_(priority)
+    : session_(session), view_(std::move(view))
 {
-    auto* previous = session_.owner();
-    session_.presentations_.push_back(this);
-    if (previous != session_.owner()) session_.flushInput();
+    if (session_.layers_.mount(*this, layer, priority)) session_.flushInput();
 }
 
 UiPresentation::~UiPresentation()
 {
-    const bool owned = session_.owner() == this;
-    std::erase(session_.presentations_, this);
-    if (owned) session_.flushInput();
+    if (session_.layers_.unmount(*this)) session_.flushInput();
 }
 
 UiPresentation UiFlow::show(std::shared_ptr<RunNode> view)
@@ -29,6 +37,37 @@ UiTask<int> UiFlow::runAt(std::shared_ptr<RunNode> view, int x, int y)
 }
 
 UiTask<int> UiFlow::run(std::shared_ptr<RunNode> view, UiLayer layer)
+{
+    return runScreen(std::move(view), layer, nullptr);
+}
+
+UiTask<int> UiFlow::runScene(std::shared_ptr<Scene> scene)
+{
+    auto* controller = scene.get();
+    return runScreen(std::move(scene), UiLayer::Screen, controller);
+}
+
+UiTask<int> UiFlow::runLocation(std::shared_ptr<SubScene> location)
+{
+    assert(game_);
+    auto previous = std::exchange(game_->location, location.get());
+    UiScopeExit restore([&] { game_->location = previous; });
+    co_return co_await runScene(std::move(location));
+}
+
+UiTask<void> UiFlow::advanceScene(Scene& scene, UiPresentation& presentation)
+{
+    for (;;)
+    {
+        co_await presentation.sceneTick_.wait();
+        if (session_.owner() != &presentation || !presentation.interactive() || scene.exit_) continue;
+        presentation.advancing_ = true;
+        UiScopeExit done([&] { presentation.advancing_ = false; });
+        co_await scene.advance();
+    }
+}
+
+UiTask<int> UiFlow::runScreen(std::shared_ptr<RunNode> view, UiLayer layer, Scene* scene)
 {
     UiPresentation presentation(session_, view, layer, priority_);
     UiActionScope actions;
@@ -49,6 +88,7 @@ UiTask<int> UiFlow::run(std::shared_ptr<RunNode> view, UiLayer layer)
         view->running_ = true;
         presentation.actions_ = &actions;
     };
-    co_await actions.run(enter(), session_.generation_);
+    auto work = scene ? advanceScene(*scene, presentation) : UiTask<void>(boost::cobalt::noop{});
+    co_await actions.run(enter(), session_.generation_, std::move(work));
     co_return view->result_;
 }

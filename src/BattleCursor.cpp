@@ -37,7 +37,7 @@ void BattleCursor::onInput(EngineEvent& e, UiActions& actions)
         int x = -1, y = -1;
         if (e.type == EVENT_KEY_DOWN)
         {
-            int tw = battle_scene_->getTowardsByKey(e.key.key);
+            int tw = battle_scene_->getTowardsByKey(e.key);
             //线型的特殊处理一下
             if (magic_ && magic_->AttackAreaType == 1)
             {
@@ -52,7 +52,7 @@ void BattleCursor::onInput(EngineEvent& e, UiActions& actions)
         {
             int mouse_x = 0;
             int mouse_y = 0;
-            if (engine->windowToUISpace(e.motion.x, e.motion.y, mouse_x, mouse_y, false))
+            if (engine->windowToUISpace(e.x, e.y, mouse_x, mouse_y, false))
             {
                 //线型的特殊处理一下
                 if (magic_ && magic_->AttackAreaType == 1)

@@ -1,11 +1,7 @@
 ﻿#include "RunNode.h"
 #include "UiSession.h"
-#include "Font.h"
 #include "GameUtil.h"
-#include "McpServer.h"
 
-double RunNode::global_prev_present_ticks_ = 0;
-int RunNode::render_message_ = 0;
 int RunNode::getShowTimes()
 {
     return static_cast<int>(UiLoop::current().animationFrame());
@@ -204,17 +200,17 @@ void RunNode::checkFrame()
 
 bool RunNode::isPressOK(EngineEvent& e)
 {
-    bool ret = (e.type == EVENT_KEY_UP && (e.key.key == K_RETURN || e.key.key == K_SPACE))
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH);
+    bool ret = (e.type == EVENT_KEY_UP && (e.key == K_RETURN || e.key == K_SPACE))
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_LEFT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_SOUTH);
     return ret;
 }
 
 bool RunNode::isPressCancel(EngineEvent& e)
 {
-    bool ret = (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_EAST);
+    bool ret = (e.type == EVENT_KEY_UP && e.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_RIGHT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.button == GAMEPAD_BUTTON_EAST);
     return ret;
 }
 
@@ -305,7 +301,7 @@ void RunNode::checkSelfState(EngineEvent& e)
     //LOG("{} ", e.type);
     if (e.type == EVENT_MOUSE_MOTION)
     {
-        if (inSide(e.motion.x, e.motion.y))
+        if (inSide(e.x, e.y))
         {
             state_ = NodePass;
         }
@@ -314,9 +310,9 @@ void RunNode::checkSelfState(EngineEvent& e)
             state_ = NodeNormal;
         }
     }
-    if ((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button.button == BUTTON_LEFT)
+    if ((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button == BUTTON_LEFT)
     {
-        if (inSide(e.button.x, e.button.y))
+        if (inSide(e.x, e.y))
         {
             state_ = NodePress;
         }
@@ -325,7 +321,7 @@ void RunNode::checkSelfState(EngineEvent& e)
             state_ = NodeNormal;
         }
     }
-    if ((e.type == EVENT_KEY_DOWN || e.type == EVENT_KEY_UP) && (e.key.key == K_RETURN || e.key.key == K_SPACE))
+    if ((e.type == EVENT_KEY_DOWN || e.type == EVENT_KEY_UP) && (e.key == K_RETURN || e.key == K_SPACE))
     {
         //按下键盘的空格或者回车时，将pass的按键改为press
         if (state_ == NodePass)
@@ -333,7 +329,7 @@ void RunNode::checkSelfState(EngineEvent& e)
             state_ = NodePress;
         }
     }
-    if ((e.type == EVENT_GAMEPAD_BUTTON_DOWN || e.type == EVENT_GAMEPAD_BUTTON_UP) && e.gbutton.button == GAMEPAD_BUTTON_SOUTH)
+    if ((e.type == EVENT_GAMEPAD_BUTTON_DOWN || e.type == EVENT_GAMEPAD_BUTTON_UP) && e.button == GAMEPAD_BUTTON_SOUTH)
     {
         //int x, y;
         //Engine::getInstance()->getMouseState(x, y);
@@ -342,26 +338,4 @@ void RunNode::checkSelfState(EngineEvent& e)
             state_ = NodePress;
         }
     }
-}
-
-void RunNode::present()
-{
-    auto t = Engine::getTicks() - global_prev_present_ticks_;
-    auto e = Engine::getInstance();
-    if (render_message_)
-    {
-        int w = e->getPresentWidth();
-        int h = e->getPresentHeight();
-        Font::getInstance()->draw(std::format("Render one frame in {:.3f} ms", t), 20, w - 300, h - 60);
-        Font::getInstance()->draw(std::format("Render texture time is {}", Engine::getInstance()->getRenderTimes()), 20, w - 300, h - 35);
-        e->resetRenderTimes();
-    }
-    e->resetRenderTarget();
-    e->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1, BLENDMODE_NONE);
-    e->renderMainTextureToWindow();
-    Font::getInstance()->executeDrawCalls();
-    McpServer::instance().captureFrame();
-    e->renderPresent();
-    e->setRenderMainTexture();
-    global_prev_present_ticks_ = Engine::getTicks();
 }

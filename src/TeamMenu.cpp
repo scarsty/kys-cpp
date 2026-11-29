@@ -185,7 +185,7 @@ void TeamMenu::onInput(EngineEvent& e, UiActions& actions)
     refreshSelection();
     if (e.type == EVENT_KEY_UP)
     {
-        if (e.key.key == K_A)
+        if (e.key == K_A)
         {
             for (auto h : heads_)
             {
@@ -193,13 +193,13 @@ void TeamMenu::onInput(EngineEvent& e, UiActions& actions)
             }
             button_all_->setState(NodePress);
             button_ok_->setState(NodeNormal);
-            e.key.key = K_RETURN;
+            e.key = K_RETURN;
         }
-        if (e.key.key == K_O)
+        if (e.key == K_O)
         {
             button_all_->setState(NodeNormal);
             button_ok_->setState(NodePress);
-            e.key.key = K_RETURN;
+            e.key = K_RETURN;
         }
     }
 }
