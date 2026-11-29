@@ -39,6 +39,7 @@ wasm/node_modules
 wasm/.wrangler
 
 .github/
+/.agents/skills/
 
 **/__pycache__
 

@@ -14,38 +14,7 @@ github：https://github.com/scarsty/kys-cpp
 
 这是一个以SDL为基础实现的2D游戏框架，同时相当于提供了一个使用该框架制作DOS游戏《金庸群侠传》移植版的范例。
 
-目前的开发分支为“纸片金庸”，即利用2D贴图做出3D体验的尝试。可以参考“纸片马力欧”和“饥荒”的的效果。
-
-## 如何编译
-
-建议使用C++23。
-
-Windows下建议先安装vcpkg，并在vcpkg目录中执行：
-```bat
-.\vcpkg install sdl3 sdl3-image[png] sdl3-mixer[fluidsynth,mpg123] sdl3-ttf sqlite3 libiconv asio picosha2 yaml-cpp opencv libzip glaze imgui[sdl3-binding,sdl3-renderer-binding]
-Windows/MSVC 默认使用 SDL3_mixer 播放音频，不再依赖 BASS。
-```
-建议执行：
-```bat
-.\vcpkg.exe integrate install
-```
-获取子模块mlcc：
-
-```shell
-git submodule init
-git submodule update
-# 可选
-git submodule update --remote --rebase
-```
-之后使用Visual Studio（尽量用新版）打开kys.sln，编译即可。工程为x64版本，如需要x86版请自行修改。
-
-目前棋局存檔以 `scene + checkpoint` JSON 保存；離線對戰則直接使用同一份 checkpoint 資料。
-
-Linux下编译参考doc目录中的文档。需注意没有联机对战部分。
-
-对依赖的详细解释见doc目录中的“依赖库.md”。
-
-简繁转换的词汇表取自OpenCC，但因为这个库的依赖太复杂，没有直接使用，而是自编了一个SimpleCC代替。
+版本變更見[更新日誌](docs/更新日志.md)。
 
 ## 授权
 
