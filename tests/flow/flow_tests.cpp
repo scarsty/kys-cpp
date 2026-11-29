@@ -20,7 +20,7 @@ void testShutdown(bool beforeFirstFrame)
     if (!beforeFirstFrame) loop.iterate();
     boost::asio::post(loop.executor(), [&] { stop.offer(true); });
     loop.finish();
-    if (!completed) throw std::runtime_error("shutdown failed to retire the active timer");
+    if (!completed || loop.iterate()) throw std::runtime_error("shutdown failed to retire the active timer");
 }
 
 struct Fixture
@@ -35,7 +35,12 @@ struct Fixture
     {
         script.register_function("frame", [this](cifa::ObjectVector&) -> cifa::Object
         {
-            return cifa::Object(CifaWorkflow::wait(frame()));
+            return cifa::Object(CifaWorkflow::wait(frameNumber()));
+        });
+        script.register_function("pause", [this](cifa::ObjectVector&) -> cifa::Object
+        {
+            CifaWorkflow::wait(frame());
+            return {};
         });
         script.register_function("nested", [this](cifa::ObjectVector&) -> cifa::Object
         {
@@ -49,11 +54,16 @@ struct Fixture
         });
     }
 
-    UiTask<int> frame()
+    UiTask<void> frame()
     {
         ++visits;
         UiScopeExit cleanup([this] { unwound = true; });
         co_await loop.nextDisplayFrame();
+    }
+
+    UiTask<int> frameNumber()
+    {
+        co_await frame();
         co_return visits;
     }
 
@@ -64,7 +74,8 @@ struct Fixture
             throw std::runtime_error("nested script did not resume with its host results");
 
         unwound = false;
-        co_await boost::cobalt::left_race(cancel.wait(), CifaWorkflow::run(script, "frame(); record(99);"));
+        co_await boost::cobalt::left_race(cancel.wait(), CifaWorkflow::run(script,
+            R"(run_string("pause(); record(98);"); record(99);)"));
         if (!unwound || result != 3 || visits != 3)
             throw std::runtime_error("cancelled script continued or leaked its suspended frame");
         co_await CifaWorkflow::run(script, "record(frame());");

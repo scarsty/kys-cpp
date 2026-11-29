@@ -46,6 +46,7 @@ private:
     Presentation* owner() const;
     void offer(UiEvent input);
     void render();
+    void windowResized();
     UiTask<void> supervise(UiTask<void> application);
     UiTask<void> systemDialogs();
     UiTask<void> serveInput();

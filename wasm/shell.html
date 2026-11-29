@@ -41,12 +41,57 @@
     fullscreen.textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕';
   });
   let saving = false;
-  let dirty = false;
+  const dirty = new Set();
+  const mount = '/kys-@KYS_SAVE_ID@';
+
+  function flush() {
+    if (saving || !dirty.size) return;
+    saving = true;
+    const files = [...dirty];
+    dirty.clear();
+    showStatus('正在儲存…');
+    const failed = error => {
+      saving = false;
+      for (const path of files) dirty.add(path);
+      const reason = error.message || (error.errno ? 'FS errno ' + error.errno : String(error));
+      showStatus('儲存失敗：' + reason, () => { canvas.focus(); flush(); });
+    };
+    const idb = Module.IDBFS;
+    idb.getDB(mount, (error, db) => {
+      if (error) return failed(error);
+      let tx;
+      try {
+        // Store only this save's files. A whole-mount sync can delete slots written by another tab.
+        const fs = Module.FS;
+        const paths = files.some(path => path.startsWith(mount + '/save/'))
+          ? [mount + '/save', ...files] : files;
+        const records = paths.map(path => {
+          const stat = fs.stat(path);
+          const entry = { timestamp: stat.mtime, mode: stat.mode };
+          if (fs.isFile(stat.mode)) entry.contents = fs.readFile(path);
+          return [path, entry];
+        });
+        tx = db.transaction(idb.DB_STORE_NAME, 'readwrite');
+        tx.onabort = () => failed(tx.error || '交易中止');
+        tx.oncomplete = () => {
+          saving = false;
+          if (dirty.size) flush();
+          else showStatus('');
+        };
+        const store = tx.objectStore(idb.DB_STORE_NAME);
+        for (const [path, entry] of records) store.put(entry, path);
+      } catch (error) {
+        if (tx) {
+          tx.onabort = () => failed(error);
+          tx.abort();
+        } else failed(error);
+      }
+    });
+  }
   var Module = {
     canvas,
     preRun: [function () {
       const fs = Module.FS;
-      const mount = '/kys-@KYS_SAVE_ID@';
       Module.addRunDependency('restore-saves');
       const failed = error => {
         restoreFailed = true;
@@ -64,30 +109,11 @@
         });
       } catch (error) { failed(error); }
     }],
-    flushStorage() {
-      dirty = true;
-      if (saving) return;
-      saving = true;
-      function flush() {
-        dirty = false;
-        showStatus('正在儲存…');
-        const completed = error => {
-          if (error) {
-            saving = false;
-            dirty = true;
-            showStatus('儲存失敗：' + error, () => { canvas.focus(); Module.flushStorage(); });
-          } else if (dirty) {
-            flush();
-          } else {
-            saving = false;
-            showStatus('');
-          }
-        };
-        try { Module.FS.syncfs(false, completed); }
-        catch (error) { completed(error); }
-      }
-      flush();
+    queueStorageFile(path) {
+      dirty.add(mount + path.slice('/persist'.length));
     },
+    flushStorage: flush,
+    storagePending() { return saving || dirty.size > 0; },
     setStatus(message) { if (message && !running && !restoreFailed) showStatus(message); },
     onRuntimeInitialized() {
       running = true;
@@ -96,10 +122,10 @@
       canvas.focus();
     },
     onAbort(reason) { showStatus(String(reason)); },
-    onExit() { if (!saving && !dirty) showStatus('遊戲已結束'); }
+    onExit() { showStatus('遊戲已結束'); }
   };
   window.addEventListener('beforeunload', event => {
-    if (saving || dirty) { event.preventDefault(); event.returnValue = ''; }
+    if (Module.storagePending()) { event.preventDefault(); event.returnValue = ''; }
   });
   window.addEventListener('error', event => showStatus(event.message));
   canvas.addEventListener('contextmenu', event => event.preventDefault());

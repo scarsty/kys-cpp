@@ -156,6 +156,13 @@ UiTask<int> UiSession::runView(std::shared_ptr<RunNode> view, bool draw, UiPrior
     co_return view->result_;
 }
 
+void UiSession::windowResized()
+{
+    RunNode::notifyWindowResized();
+    for (auto* presentation : presentations_)
+        if (presentation->priority == UiPriority::System) presentation->view.onWindowResized();
+}
+
 void UiSession::render()
 {
     RunNode::drawAll();

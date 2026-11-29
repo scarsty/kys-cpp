@@ -31,7 +31,8 @@ void UiLoop::start(UiTask<void> task)
 
 bool UiLoop::iterate()
 {
-    assert(active_ == this && running_);
+    if (!running_) return false;
+    assert(active_ == this);
     context_.poll();
     if (!running_->ready())
     {

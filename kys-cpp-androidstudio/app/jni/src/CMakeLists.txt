@@ -262,4 +262,8 @@ foreach(_inc IN LISTS _thirdparty_include_candidates)
 endforeach()
 
 target_link_directories(kys_cpp PRIVATE "${VCPKG_DYNAMIC_LIB_DIR}" "${KYS_ANDROID_LIB_DIR}")
-target_link_libraries(kys_cpp PRIVATE boost_cobalt boost_context SDL3::SDL3 sqlite3 yaml-cpp iconv ${_sdl_optional_libs} m log)
+# Gradle stages shared libraries from the imported targets and their dependencies.
+list(PREPEND CMAKE_FIND_ROOT_PATH "${VCPKG_INSTALLED_DYNAMIC_DIR}" "${VCPKG_INSTALLED_ARM64_DIR}")
+list(PREPEND CMAKE_PREFIX_PATH "${VCPKG_INSTALLED_DYNAMIC_DIR}" "${VCPKG_INSTALLED_ARM64_DIR}")
+find_package(Boost CONFIG REQUIRED COMPONENTS cobalt context)
+target_link_libraries(kys_cpp PRIVATE Boost::cobalt Boost::context SDL3::SDL3 sqlite3 yaml-cpp iconv ${_sdl_optional_libs} m log)

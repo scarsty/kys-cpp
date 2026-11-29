@@ -2,6 +2,7 @@
 #include "Engine.h"
 #include "GameUtil.h"
 #include "McpServer.h"
+#include "WebStorage.h"
 #ifndef _WIN32
 #include <csignal>
 #endif
@@ -60,7 +61,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char* argv[])
 
 SDL_AppResult SDL_AppIterate(void* state)
 {
-    return static_cast<Application*>(state)->session.iterate() ? SDL_APP_CONTINUE : SDL_APP_SUCCESS;
+    if (static_cast<Application*>(state)->session.iterate()) return SDL_APP_CONTINUE;
+#ifdef __EMSCRIPTEN__
+    if (webStoragePending()) return SDL_APP_CONTINUE;
+#endif
+    return SDL_APP_SUCCESS;
 }
 
 SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event)

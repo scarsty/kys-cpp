@@ -41,7 +41,6 @@ bool Application::start()
         LOG("Engine initialization failed: {}\n", SDL_GetError());
         return false;
     }
-    SDL_SetRenderVSync(engine->getRenderer(), 1);
     engine->setWindowTitle(game->getString("game", "title", "All Heroes in Kam Yung Stories"));
     //引擎初始化之后才能创建纹理
     int render_width = (std::max)(1, game->getInt("game", "render_width", UI_WIDTH));

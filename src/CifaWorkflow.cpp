@@ -12,6 +12,7 @@ namespace
 {
 struct Invocation;
 thread_local Invocation* currentScript{};
+struct HostCallAborted {};
 
 struct Invocation
 {
@@ -19,7 +20,6 @@ struct Invocation
     const std::string& content;
     std::optional<UiTask<cifa::Object>> pending;
     cifa::Object result;
-    bool stopping{};
     std::exception_ptr failure;
 #ifdef __EMSCRIPTEN__
     emscripten_fiber_t caller{}, script{};
@@ -56,6 +56,7 @@ struct Invocation
     void execute()
     {
         try { interpreter.run_script(content); }
+        catch (const HostCallAborted&) {} // The caller retains the original host exception.
         catch (const std::exception&) { failure = std::current_exception(); }
     }
 
@@ -90,15 +91,7 @@ UiTask<void> CifaWorkflow::run(cifa::Cifa& interpreter, const std::string& conte
         auto operation = std::move(*invocation.pending);
         invocation.pending.reset();
         try { invocation.result = co_await std::move(operation); }
-        catch (...)
-        {
-            // Let Cifa leave its execution context and destroy its locals before
-            // propagating cancellation or the host error to the calling scene.
-            invocation.stopping = true;
-            interpreter.request_exit();
-            invocation.resume();
-            throw;
-        }
+        catch (...) { invocation.failure = std::current_exception(); }
         invocation.resume();
     }
     if (invocation.failure) { std::rethrow_exception(invocation.failure); }
@@ -108,8 +101,9 @@ cifa::Object CifaWorkflow::await(UiTask<cifa::Object> operation)
 {
     assert(currentScript);
     auto& invocation = *currentScript;
-    if (invocation.stopping) { return {}; }
     invocation.pending.emplace(std::move(operation));
     invocation.yield();
+    // Unwind every interpreter context on this fiber, including run_string/run_file.
+    if (invocation.failure) { throw HostCallAborted{}; }
     return std::exchange(invocation.result, cifa::Object{});
 }

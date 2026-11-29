@@ -21,7 +21,7 @@ GameUtil::~GameUtil()
 void GameUtil::saveConfig()
 {
 #ifdef __EMSCRIPTEN__
-    FlushWebStorage flush;
+    WebStorageWrite flush{{"/persist/kysmod.ini"}};
     saveFile("/persist/kysmod.ini");
 #else
     saveFile(GameUtil::PATH() + "config/kysmod.ini");

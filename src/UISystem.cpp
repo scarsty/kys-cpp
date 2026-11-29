@@ -6,6 +6,19 @@
 #include "UIConfig.h"
 #include "UISave.h"
 
+namespace
+{
+class WindowCloseMenu : public MenuText
+{
+public:
+    void onWindowResized() override
+    {
+        setPosition(Engine::getInstance()->getUIWidth() - 150, 20);
+        MenuText::onWindowResized();
+    }
+};
+}
+
 UISystem::UISystem()
 {
     title_ = std::make_shared<MenuText>();
@@ -60,19 +73,17 @@ UiTask<int> UISystem::askExit(int mode)
     {
         asking = true;
         UiScopeExit reset([&] { asking = false; });
-        auto menu = std::make_shared<MenuText>();
+        std::shared_ptr<MenuText> menu = mode == 1 ? std::make_shared<WindowCloseMenu>() : std::make_shared<MenuText>();
         menu->setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
         menu->getChild(2)->setVisible(UiSession::current().inGame());
         menu->setFontSize(24);
-        int x = 760, y = 100;
+        menu->arrange(0, 0, 0, 40);
         if (mode == 1)
         {
-            x = Engine::getInstance()->getUIWidth() - 150;
-            y = 20;
+            menu->onWindowResized();
             menu->setIsDark(1);
         }
-        menu->arrange(0, 0, 0, 40);
-        menu->setPosition(x, y);
+        else menu->setPosition(760, 100);
         int r = co_await UiSession::current().runView(menu, true,
             mode == 1 ? UiPriority::System : UiPriority::Content);
         if (r == 1)

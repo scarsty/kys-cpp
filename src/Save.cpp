@@ -56,7 +56,8 @@ std::string Save::getFilename(int i, char c, bool writing)
         filename = std::format("{}save/{}.zip", GameUtil::PATH(), i);
     }
 #ifdef __EMSCRIPTEN__
-    if (i != 99 && !filename.empty())
+    // Slot 0 belongs to the shipped edition. Slot 99 is scratch space for zip saves.
+    if (i > 0 && i != 99 && !filename.empty())
     {
         auto local = "/persist/" + filename.substr(GameUtil::PATH().size());
         if (writing || filefunc::fileExist(local)) { return local; }
@@ -173,20 +174,23 @@ bool Save::load(int num)
 bool Save::save(int num)
 {
 #ifdef __EMSCRIPTEN__
-    FlushWebStorage flush;
+    WebStorageWrite flush;
 #endif
+    auto destination = [&](char kind)
+    {
+        auto path = getFilename(num, kind, true);
+#ifdef __EMSCRIPTEN__
+        flush.files.push_back(path);
+#endif
+        return path;
+    };
     ZipFile2 zip;
     if (ZIP_SAVE)
     {
-        zip.create(getFilename(num, 'z', true));
+        zip.create(destination('z'));
     }
 
-    auto filenamedb = getFilename(num, 'r', true);
-
-    if (ZIP_SAVE)
-    {
-        filenamedb = getFilename(99, 'r');
-    }
+    auto filenamedb = ZIP_SAVE ? getFilename(99, 'r') : destination('r');
 
     SQLite3Wrapper db(filenamedb);
     saveRToDB(db);
@@ -234,8 +238,8 @@ bool Save::save(int num)
         else
         {
             //保存到文件中
-            GrpIdxFile::writeFile(getFilename(num, 's', true), sdata.data(), sdata.size());
-            GrpIdxFile::writeFile(getFilename(num, 'd', true), ddata.data(), ddata.size());
+            GrpIdxFile::writeFile(destination('s'), sdata.data(), sdata.size());
+            GrpIdxFile::writeFile(destination('d'), ddata.data(), ddata.size());
         }
     }
     //最后处理db文件

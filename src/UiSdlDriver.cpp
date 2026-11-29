@@ -1,6 +1,6 @@
 #include "UiSdlDriver.h"
 #include "Audio.h"
-#include "RunNode.h"
+#include "Engine.h"
 #include "UiSession.h"
 
 SDL_Event& UiEvent::unpack()
@@ -12,6 +12,8 @@ SDL_Event& UiEvent::unpack()
 
 void UiSdlDriver::enqueue(const SDL_Event& event)
 {
+    // Joysticks are sampled by the scene each tick. Axis traffic must not queue ahead of buttons.
+    if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) return;
     UiEvent copy{event};
     if (event.type == SDL_EVENT_TEXT_INPUT && event.text.text) copy.text = event.text.text;
     if (event.type == SDL_EVENT_TEXT_EDITING && event.edit.text) copy.text = event.edit.text;
@@ -49,7 +51,7 @@ bool UiSdlDriver::handleGlobal(UiSession& session, const SDL_Event& event)
     case SDL_EVENT_WINDOW_MAXIMIZED:
     case SDL_EVENT_WINDOW_RESTORED:
         Engine::getInstance()->resizeRenderTexturesToWindow();
-        RunNode::notifyWindowResized();
+        session.windowResized();
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
     case SDL_EVENT_GAMEPAD_REMOVED:
@@ -106,7 +108,6 @@ bool UiSdlDriver::eligible(const SDL_Event& e)
         break;
     case SDL_EVENT_MOUSE_MOTION:
     case SDL_EVENT_MOUSE_WHEEL:
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
     case SDL_EVENT_TEXT_INPUT:
     case SDL_EVENT_TEXT_EDITING:
         return current;
