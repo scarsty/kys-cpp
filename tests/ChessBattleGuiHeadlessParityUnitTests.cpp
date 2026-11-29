@@ -385,14 +385,35 @@ TEST_CASE("incremental GUI drain and headless runner consume identical shared in
     PreparedChessBattle prepared;
     prepared.kind = PreparedChessBattleKind::Standalone;
     prepared.chosenMapId = -1;
-    prepared.battleSeed = 123;
+    prepared.battleSeed = 2;
     prepared.units.push_back({.unitId = 1, .chessInstanceId = 1, .roleId = 10, .team = 0, .tier = 1});
     prepared.units.push_back({.unitId = 2, .chessInstanceId = 2, .roleId = 11, .team = 0, .tier = 1});
     prepared.units.push_back({.unitId = 3, .roleId = 20, .team = 1, .tier = 1});
     prepared.formationSwaps.emplace_back(1, 2);
-    const auto input = BattleSetupFactory::build(prepared, *content, 1);
+    SECTION("zero luck") {}
+    SECTION("partial luck") { prepared.units.front().lethalRecovery = Battle::BattleLethalRecovery{40, 1, 120}; }
+    SECTION("full luck") { prepared.units.front().lethalRecovery = Battle::BattleLethalRecovery{100, 1, 120}; }
+    auto input = BattleSetupFactory::build(prepared, *content, 1);
+    Battle::BattleSetupComboDefinition combo;
+    combo.id = 23;
+    combo.name = "琴棋書畫";
+    combo.memberRoleIds = {10};
+    ChangeResourceAction shield;
+    shield.resource = BattleResource::Shield;
+    shield.kind = ResourceChangeKind::Grant;
+    shield.amount.flat = 10;
+    EffectRule rule;
+    rule.id = {1};
+    rule.event = EffectEvent::FrameAdvanced;
+    rule.selector.kind = EffectSelectorKind::Self;
+    rule.chancePct = 30;
+    rule.actions = {{shield}};
+    combo.thresholds.push_back({.count = 1, .rules = {rule}});
+    input.setup.comboDefinitions.push_back(combo);
 
     const auto headless = HeadlessBattleRunner::run(input);
+    CHECK(headless.finalRuntime.units.requireCore(1).shield
+        == (prepared.units.front().lethalRecovery ? 10 : 0));
     auto creation = Battle::BattleRuntimeSession::createInitialized(input);
     BattleReportCollector collector;
     collector.consumeInitialization(creation.initialization, creation.session);
@@ -419,4 +440,5 @@ TEST_CASE("incremental GUI drain and headless runner consume identical shared in
     gui.summary = guiSummary;
     gui.finalRuntime = creation.session.runtime();
     CHECK(HeadlessBattleRunner::digest(gui) == headless.digest);
+    CHECK(HeadlessBattleRunner::run(input).digest == headless.digest);
 }

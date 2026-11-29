@@ -1107,6 +1107,12 @@ void rewriteObservedOwner(const BoundEffectRuleView& bound,
     context.scope.owner = owner;
 }
 
+int effectOwnerLuckChancePct(const BoundEffectRuleView& bound, const EffectEventContext& context)
+{
+    const auto* owner = context.scope.owner;
+    return bound.binding.ownerUnitId >= 0 && owner ? owner->luckChancePct : 0;
+}
+
 bool castScopeMatches(const BoundEffectRuleView& bound,
                       const EffectEventContext& context)
 {
@@ -2576,6 +2582,7 @@ bool BattleEffectRuleStore::tryActivateRuntimeRule(
     const EffectSourceBinding& binding,
     EffectRuleId ruleId,
     int frame,
+    int luckChancePct,
     BattleRuntimeRandom& random)
 {
     if (!canActivateRuntimeRule(binding, ruleId, frame))
@@ -2583,7 +2590,7 @@ bool BattleEffectRuleStore::tryActivateRuntimeRule(
         return false;
     }
     const auto& bound = rules_[ruleIndexByKey_.at(runtimeKey(binding, ruleId))];
-    if (!random.chance(bound.rule().chancePct))
+    if (!random.combatChance(bound.rule().chancePct, luckChancePct))
     {
         return false;
     }
@@ -3573,6 +3580,7 @@ std::pmr::vector<EffectExactRuntimeRuleMatch> BattleEffectSystem::queryExactRunt
         const auto selectedIds = selectTargetsWithResource(bound->rule().selector, ruleContext, random, {}, &memory);
         EffectExactRuntimeRuleMatch match{
             .bound = bound,
+            .luckChancePct = effectOwnerLuckChancePct(*bound, ruleContext),
             .targetUnitIds = std::pmr::vector<int>{ memoryResource },
         };
         match.targetUnitIds.reserve(selectedIds.size());
@@ -3735,6 +3743,7 @@ void evaluateOrdinaryRule(
 
     std::pmr::vector<const EffectUnitSnapshot*> activationTargets(&memory);
     activationTargets.reserve(eligibleTargets.size());
+    const int luckChancePct = effectOwnerLuckChancePct(bound, *ruleContext);
     if (bound.rule().activationLimit)
     {
         const auto* cast = effectCastProvenance(*ruleContext);
@@ -3759,12 +3768,12 @@ void evaluateOrdinaryRule(
                 {
                     continue;
                 }
-                // 先佔用本次判定，機率失敗後同一施放不得重擲。
+                // 原始判定與賭運重擲共用一次評估額度。
                 ++evaluationCount;
                 break;
             }
             }
-            if (random.chance(bound.rule().chancePct))
+            if (random.combatChance(bound.rule().chancePct, luckChancePct))
             {
                 activationTargets.push_back(target);
             }
@@ -3772,7 +3781,7 @@ void evaluateOrdinaryRule(
     }
     else
     {
-        if (!random.chance(bound.rule().chancePct))
+        if (!random.combatChance(bound.rule().chancePct, luckChancePct))
         {
             return;
         }

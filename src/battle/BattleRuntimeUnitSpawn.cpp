@@ -47,11 +47,6 @@ BattleStatusRuntimeUnit makeInitialStatusRuntimeUnit(
     return makeBattleStatusRuntimeUnit(makeBattleStatusUnitState(unit));
 }
 
-BattleDamageRuntimeUnit makeInitialDamageRuntimeUnit()
-{
-    return {};
-}
-
 BattleMovementAgentState makeInitialMovementAgent(
     const BattleRuntimeUnit& unit)
 {
@@ -68,7 +63,7 @@ void refreshRuntimeUnitSpawnDerivedState(BattleRuntimeUnitSpawn& spawn)
     assert(spawn.unit.id >= 0);
 
     spawn.status = makeInitialStatusRuntimeUnit(spawn.unit);
-    spawn.damage = makeInitialDamageRuntimeUnit();
+    spawn.damage = BattleDamageRuntimeUnit{.lethalRecovery = std::move(spawn.damage.lethalRecovery)};
     spawn.rescue = {};
     spawn.movement = makeInitialMovementAgent(spawn.unit);
 }

@@ -67,6 +67,7 @@ struct EffectUnitSnapshot
     int statusShield{ };
     int staggerShield{ };
     int attack{ };
+    int luckChancePct{};
     Pointf position;
     EffectMartialCategory martialCategory = EffectMartialCategory::None;
     int ultimateMagicId = -1;
@@ -813,6 +814,7 @@ public:
     bool tryActivateRuntimeRule(const EffectSourceBinding& binding,
         EffectRuleId ruleId,
         int frame,
+        int luckChancePct,
         BattleRuntimeRandom& random);
     void recordRuntimeRuleActivation(const EffectSourceBinding& binding,
         EffectRuleId ruleId,
@@ -894,6 +896,7 @@ struct StatusBehaviorDispatchLiveness
 struct EffectExactRuntimeRuleMatch
 {
     const BoundEffectRule* bound{ };
+    int luckChancePct{};
     std::pmr::vector<int> targetUnitIds;
 };
 

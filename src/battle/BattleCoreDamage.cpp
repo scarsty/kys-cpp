@@ -1681,14 +1681,14 @@ bool applyFrameDefenderBlockCommands(
     assert(request.attackerUnitId >= 0);
     assert(request.defenderUnitId >= 0);
 
+    const int luckChancePct = state.units.require(request.defenderUnitId).damage.luckChancePct();
     const int counterUltimateBlockChancePct = effectAdjustedAttribute(
         state,
         request.defenderUnitId,
         BattleAttribute::CounterUltimateBlockChance,
         0,
         request.attackerUnitId);
-    const bool counterUltimateBlock = counterUltimateBlockChancePct > 0
-        && (counterUltimateBlockChancePct >= 100 || state.random.chance(counterUltimateBlockChancePct));
+    const bool counterUltimateBlock = state.random.combatChance(counterUltimateBlockChancePct, luckChancePct);
     const int blockChancePct = combineBattleBlockChancePct(
         effectAdjustedAttribute(
             state,
@@ -1697,8 +1697,7 @@ bool applyFrameDefenderBlockCommands(
             0,
             request.attackerUnitId),
         areaAttributeDelta(state, request.defenderUnitId, BattleAttribute::BlockChance));
-    const bool block = blockChancePct > 0
-        && (blockChancePct >= 100 || state.random.chance(blockChancePct));
+    const bool block = state.random.combatChance(blockChancePct, luckChancePct);
     if (!counterUltimateBlock && !block)
     {
         return false;

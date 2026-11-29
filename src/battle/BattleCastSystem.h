@@ -15,6 +15,8 @@
 namespace KysChess::Battle
 {
 
+class BattleRuntimeRandom;
+
 class BattleRuntimeUnits;
 
 struct BattleCastUnitState
@@ -263,7 +265,8 @@ class BattleActionCommitSystem
 {
 public:
     BattleActionCommitResult commit(const BattleActionCommitInput& input,
-        const BattleRuntimeUnits& units) const;
+        const BattleRuntimeUnits& units,
+        BattleRuntimeRandom& random) const;
 };
 
 }    // namespace KysChess::Battle

@@ -34,6 +34,7 @@ struct BattleHitUnitSnapshot
     int invincible = 0;
     bool haveAction = false;
     BattleOperationType operationType = BattleOperationType::None;
+    int luckChancePct{};
 };
 
 struct BattleHitSkillSnapshot
@@ -194,6 +195,7 @@ struct BattleRuntimeEffectRuleHandle
 struct BattleKnockbackProcDescriptor
 {
     int chancePct{};
+    int luckChancePct{};
     ForceMoveAction action;
 };
 
@@ -201,6 +203,7 @@ struct BattleNearbyTrackingProcDescriptor
 {
     BattleRuntimeEffectRuleHandle rule;
     int chancePct{};
+    int luckChancePct{};
     NearbyTrackingAttackBehavior behavior;
 };
 

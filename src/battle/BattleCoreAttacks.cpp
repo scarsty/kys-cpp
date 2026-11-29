@@ -59,6 +59,7 @@ RuntimeMainHitPolicies runtimeMainHitPolicies(
             {
                 result.knockbackProcs.push_back({
                     .chancePct = bound.rule().chancePct,
+                    .luckChancePct = match.luckChancePct,
                     .action = *movement,
                 });
                 continue;
@@ -74,6 +75,7 @@ RuntimeMainHitPolicies runtimeMainHitPolicies(
                 result.nearbyTrackingProcs.push_back({
                     .rule = { bound.binding, bound.rule().id },
                     .chancePct = bound.rule().chancePct,
+                    .luckChancePct = match.luckChancePct,
                     .behavior = *nearby,
                 });
             }
@@ -82,8 +84,9 @@ RuntimeMainHitPolicies runtimeMainHitPolicies(
     return result;
 }
 
-BattleHitUnitSnapshot makeHitUnitSnapshot(const BattleRuntimeUnit& unit)
+BattleHitUnitSnapshot makeHitUnitSnapshot(const BattleRuntimeUnitRecord& record)
 {
+    const auto& unit = record.core;
     BattleHitUnitSnapshot snapshot;
     snapshot.id = unit.id;
     snapshot.team = unit.team;
@@ -95,6 +98,7 @@ BattleHitUnitSnapshot makeHitUnitSnapshot(const BattleRuntimeUnit& unit)
     snapshot.invincible = unit.invincible;
     snapshot.haveAction = unit.haveAction;
     snapshot.operationType = unit.operationType;
+    snapshot.luckChancePct = record.damage.luckChancePct();
     return snapshot;
 }
 
@@ -257,8 +261,8 @@ BattleHitResolutionInput makeHitResolutionInput(
 
     BattleHitResolutionInput input;
     input.attackEvent = event;
-    input.attacker = makeHitUnitSnapshot(attacker.core);
-    input.defender = makeHitUnitSnapshot(defender.core);
+    input.attacker = makeHitUnitSnapshot(attacker);
+    input.defender = makeHitUnitSnapshot(defender);
     input.attacker.stats.attack = effectAdjustedAttribute(
         state,
         attacker.id(),
@@ -368,12 +372,16 @@ bool tryResolveDodgeHit(
             areaAttributeDelta(state, event.unitId, BattleAttribute::DodgeChance)),
         0,
         kBattleDodgeChanceCapPct);
-    if (dodgeChancePct <= 0 || roll >= dodgeChancePct)
+    auto& defender = state.units.require(event.unitId);
+    if (dodgeChancePct <= 0 || !state.random.combatChanceAfterRoll(
+            roll < dodgeChancePct, defender.damage.luckChancePct(), [&]
+            {
+                return state.random.nextPercent() < dodgeChancePct;
+            }))
     {
         return false;
     }
 
-    auto& defender = state.units.require(event.unitId);
     const int criticalAfterDodge = effectAdjustedAttribute(
         state,
         event.unitId,
@@ -442,7 +450,8 @@ void applyAttackSpawnAttackerDualWieldBlockGain(
     {
         return;
     }
-    if (!state.random.chance(request.attackerDualWieldBlockGainChancePct))
+    if (!state.random.combatChance(
+            request.attackerDualWieldBlockGainChancePct, attacker.damage.luckChancePct()))
     {
         return;
     }

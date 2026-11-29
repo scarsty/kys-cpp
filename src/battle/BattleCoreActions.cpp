@@ -166,6 +166,7 @@ int collectRuntimeUltimateExtraProjectileCount(
                     bound->binding,
                     bound->rule().id,
                     state.movement.frame,
+                    match.luckChancePct,
                     state.random))
             {
                 result += action->additionalProjectiles;
@@ -655,14 +656,9 @@ BattleCastInput makeRuntimeCastInputFromSeed(
     return input;
 }
 
-double nextRuntimeUnitRoll(BattleRuntimeState& state)
-{
-    return state.random.nextPercent() / 100.0;
-}
-
 int rollRuntimeDashHitCount(
     BattleRuntimeState& state,
-    const BattleRuntimeUnit& unit,
+    const BattleRuntimeUnitRecord& unit,
     const BattleCastSkillState& selectedSkill)
 {
     int dashHitCount = 1;
@@ -671,12 +667,19 @@ int rollRuntimeDashHitCount(
         return dashHitCount;
     }
 
-    const double multiHitScore = (unit.stats.speed + selectedSkill.actProperty) / 180.0;
-    if (nextRuntimeUnitRoll(state) < multiHitScore)
+    const int luckChancePct = unit.damage.luckChancePct();
+    const auto rollsExtraHit = [&](double threshold)
+    {
+        const auto roll = [&] { return state.random.nextPercent() / 100.0 < threshold; };
+        const bool succeeded = roll();
+        return threshold > 0.0 && state.random.combatChanceAfterRoll(succeeded, luckChancePct, roll);
+    };
+    const double multiHitScore = (unit.core.stats.speed + selectedSkill.actProperty) / 180.0;
+    if (rollsExtraHit(multiHitScore))
     {
         ++dashHitCount;
     }
-    if (nextRuntimeUnitRoll(state) < multiHitScore * 0.5)
+    if (rollsExtraHit(multiHitScore * 0.5))
     {
         ++dashHitCount;
     }
@@ -840,7 +843,7 @@ void refreshRuntimeDashAttackDetails(
         return;
     }
     const auto& skill = CoreDetail::selectedCastSkill(input, ultimate);
-    input.unit.dashHitCount = rollRuntimeDashHitCount(state, unit, skill);
+    input.unit.dashHitCount = rollRuntimeDashHitCount(state, state.units.require(unit.id), skill);
     input.unit.dashVelocity = runtimeDashAttackVelocity(state, unit, input, skill);
 }
 
@@ -1166,7 +1169,7 @@ std::optional<BattleActionCommitInput> tryMakeRuntimeActionCommitInput(
 
     if (pending.operationType == BattleOperationType::Dash)
     {
-        castInput->unit.dashHitCount = rollRuntimeDashHitCount(state, unit, selectedSkill);
+        castInput->unit.dashHitCount = rollRuntimeDashHitCount(state, state.units.require(unit.id), selectedSkill);
         castInput->unit.dashVelocity = committedRuntimeDashAttackVelocity(
             state,
             unit,
@@ -1810,7 +1813,7 @@ void advanceActionFrameUnits(
                 {
                     actionInput = std::move(*maybeActionInput);
                     unit.motion.facing = actionInput.committedFacing;
-                    actionResult = BattleActionCommitSystem().commit(actionInput, state.units);
+                    actionResult = BattleActionCommitSystem().commit(actionInput, state.units, state.random);
                     if (actionResult.advanceBlinkTargetMode)
                     {
                         state.effectRules.advanceBlinkAttackTargetMode(unit.id);
@@ -2113,7 +2116,7 @@ bool tryCommitAutoUltimate(
         cancelEffectRootCast(state, trackedCast);
         return true;
     }
-    auto actionResult = BattleActionCommitSystem().commit(actionInput, state.units);
+    auto actionResult = BattleActionCommitSystem().commit(actionInput, state.units, state.random);
     if (actionResult.advanceBlinkTargetMode)
     {
         state.effectRules.advanceBlinkAttackTargetMode(unitId);

@@ -65,3 +65,46 @@ TEST_CASE("BattleRuntimeRandom_ChanceHandlesGuaranteedOutcomes", "[battle][rando
     BattleRuntimeRandom second(99u);
     CHECK(first.chance(50) == second.chance(50));
 }
+
+TEST_CASE("combat chance retries one original failure using the owner's luck", "[battle][random][gambler]")
+{
+    BattleRuntimeRandom random(1);
+    SECTION("first success and certain outcomes spend no extra draws")
+    {
+        CHECK(random.combatChance(70, 100));
+        CHECK_FALSE(random.combatChance(0, 100));
+        CHECK(random.combatChance(100, 100));
+        CHECK(random.rawDrawCount() == 1);
+    }
+    SECTION("zero luck preserves the raw decision and stream")
+    {
+        BattleRuntimeRandom original(1);
+        for (int i = 0; i < 10; ++i)
+        {
+            CHECK(random.combatChance(30, 0) == original.chance(30));
+        }
+        CHECK(random.rawDrawCount() == original.rawDrawCount());
+        CHECK(random.nextPercent() == original.nextPercent());
+    }
+    SECTION("partial luck can deny or grant a retry")
+    {
+        CHECK_FALSE(random.combatChance(30, 20));
+        CHECK(random.rawDrawCount() == 2);
+        random.restore(0);
+        CHECK(random.combatChance(30, 70));
+        CHECK(random.rawDrawCount() == 3);
+    }
+    SECTION("a failed retry ends the decision")
+    {
+        CHECK_FALSE(random.combatChance(30, 100));
+        CHECK(random.rawDrawCount() == 2);
+        CHECK(random.nextPercent() == 1.24);
+    }
+    SECTION("consecutive original failures can both get a retry")
+    {
+        random.restore(1);
+        CHECK(random.combatChance(30, 100));
+        CHECK(random.combatChance(30, 100));
+        CHECK(random.rawDrawCount() == 5);
+    }
+}

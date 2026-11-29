@@ -56,6 +56,18 @@ bool BattleRuntimeRandom::chance(int chancePct)
     return nextPercent() < static_cast<double>(chancePct);
 }
 
+bool BattleRuntimeRandom::combatChance(int chancePct, int luckChancePct)
+{
+    if (chancePct <= 0 || chancePct >= 100)
+    {
+        return chancePct >= 100;
+    }
+    return combatChanceAfterRoll(chance(chancePct), luckChancePct, [&]
+    {
+        return chance(chancePct);
+    });
+}
+
 int BattleRuntimeRandom::symmetricInt(int exclusiveBound)
 {
     assert(exclusiveBound > 0);

@@ -258,19 +258,6 @@ std::string projectileSourceLabel(const BattleAttackEvent& event)
     return variant;
 }
 
-bool passesPercentChance(BattleRuntimeRandom& random, int chancePct)
-{
-    if (chancePct <= 0)
-    {
-        return false;
-    }
-    if (chancePct >= 100)
-    {
-        return true;
-    }
-    return random.chance(chancePct);
-}
-
 std::int64_t effectiveModifierAmount(const BattleHitDamageModifier& modifier)
 {
     return static_cast<std::int64_t>(modifier.amount) * modifier.stackCount;
@@ -652,7 +639,8 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     const auto tryCommitProjectileReflection = [&]
     {
         if (!reflectableProjectile
-            || !passesPercentChance(random, input.defenderProjectileReflectChancePct))
+            || !random.combatChance(
+                input.defenderProjectileReflectChancePct, input.defender.luckChancePct))
         {
             return;
         }
@@ -766,7 +754,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         remainingDamageBasisPoints);
 
     result.critical = input.forceCritical
-        || passesPercentChance(random, input.attackerCriticalChancePct);
+        || random.combatChance(input.attackerCriticalChancePct, input.attacker.luckChancePct);
     if (result.critical)
     {
         result.criticalMultiplier = std::max(100, input.attackerCriticalMultiplierPct);
@@ -782,7 +770,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     {
         for (const auto& proc : input.knockbackProcs)
         {
-            if (!random.chance(proc.chancePct))
+            if (!random.combatChance(proc.chancePct, proc.luckChancePct))
             {
                 continue;
             }
@@ -814,9 +802,8 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         }
     }
 
-    const int offensiveCooldownExtendPct = passesPercentChance(
-        random,
-        input.attackerCooldownExtensionChancePct)
+    const int offensiveCooldownExtendPct = random.combatChance(
+        input.attackerCooldownExtensionChancePct, input.attacker.luckChancePct)
         ? input.attackerCooldownExtensionPct
         : 0;
     if (offensiveCooldownExtendPct > 0)
@@ -871,9 +858,8 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             std::format("單次承傷封頂{}%最大生命", finalDamage.maxHitPct)));
     }
 
-    const int defensiveCooldownExtendPct = passesPercentChance(
-        random,
-        input.defenderCooldownExtensionChancePct)
+    const int defensiveCooldownExtendPct = random.combatChance(
+        input.defenderCooldownExtensionChancePct, input.defender.luckChancePct)
         ? input.defenderCooldownExtensionPct
         : 0;
     if (defensiveCooldownExtendPct > 0)
@@ -932,7 +918,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             : 0.0;
         for (const auto& proc : input.nearbyTrackingProcs)
         {
-            if (!random.chance(proc.chancePct))
+            if (!random.combatChance(proc.chancePct, proc.luckChancePct))
             {
                 continue;
             }

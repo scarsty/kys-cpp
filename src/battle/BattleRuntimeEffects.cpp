@@ -330,6 +330,7 @@ EffectUnitSnapshot makeEffectUnitAttributeSnapshot(
         record.status.effects,
         record.actionPlan(),
         memoryResource);
+    result.luckChancePct = record.damage.luckChancePct();
     result.maxHp = effectAdjustedAttribute(
         runtime,
         unit.id,

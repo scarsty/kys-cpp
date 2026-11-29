@@ -405,6 +405,10 @@ inline ChessTalentPresentation buildChessTalentPresentation(
                 talent.luckStackCap,
                 talent.luckChance(talent.luckStackCap)));
         appendMechanic(
+            "賭運",
+            "戰鬥重擲",
+            "棋子的戰鬥機率判定失敗時，依賭運觸發機率，以原本的成功率重擲一次");
+        appendMechanic(
             "致命傷害",
             "成功效果",
             std::format(

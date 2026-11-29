@@ -6,6 +6,36 @@ using namespace KysChess::Battle::Test;
 using namespace KysChess;
 using namespace BattlePresentationTest;
 
+TEST_CASE("內勁高手 and equipment use the same final reflection odds and draw count",
+    "[battle][core][projectile_reflection][gambler]")
+{
+    const auto run = [](int comboPct, int equipmentPct, bool saveUsed)
+    {
+        auto frame = hitDamageFrameState(40, 100);
+        auto& state = frame.state;
+        state.random = BattleRuntimeRandom(1);
+        state.units.require(1).damage.lethalRecovery = BattleLethalRecovery{100, 1, 120, saveUsed};
+        const auto addReflection = [&](EffectSourceKind source, int amount)
+        {
+            if (amount == 0) return;
+            addTypedAttributeModifier(state, 1, BattleAttribute::ProjectileReflectChance,
+                AttributeOperation::FlatAdd, amount);
+            state.effectCommands.attributeModifiers.back().binding = {
+                .kind = source, .sourceId = 35, .ownerUnitId = 1, .sourceTeam = 1,
+            };
+        };
+        addReflection(EffectSourceKind::Combo, comboPct);
+        addReflection(EffectSourceKind::Equipment, equipmentPct);
+        runBattleFrame(state);
+        return std::pair{state.nextFrame.queuedAttacks().size(), state.random.rawDrawCount()};
+    };
+    const auto combo = run(30, 0, false);
+    CHECK(combo.first == 1);
+    CHECK(run(0, 30, false) == combo);
+    CHECK(run(15, 15, false) == combo);
+    CHECK(run(30, 0, true) == combo);
+}
+
 TEST_CASE("BattleFrameRunner_ProjectileReflectionCreatesOwnedReturnAfterNormalDamage",
           "[battle][core][runtime][projectile_reflection]")
 {

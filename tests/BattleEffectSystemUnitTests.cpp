@@ -3001,6 +3001,50 @@ TEST_CASE("BattleEffectSystem limits chance evaluation once per cast and target 
     CHECK(failedRandom.rawDrawCount() == 1);
 }
 
+TEST_CASE("琴棋書畫 shares a team roll and retains independent per-target checks",
+    "[battle][effect][gambler]")
+{
+    auto owner = makeUnit(1, 0, 60, 100);
+    owner.luckChancePct = 100;
+    const std::vector units{owner, makeUnit(2, 0, 60, 100), makeUnit(3, 1, 100, 100)};
+    EffectSourceBinding binding{
+        .kind = EffectSourceKind::Combo, .sourceId = 23, .ownerUnitId = 1, .sourceTeam = 0,
+    };
+    ChangeResourceAction heal;
+    heal.resource = BattleResource::Hp;
+    heal.kind = ResourceChangeKind::Restore;
+    heal.amount.flat = 10;
+    auto rule = makeRule(1, EffectEvent::AttackCommitted,
+        EffectSelector{.kind = EffectSelectorKind::Allies}, {effectAction(heal)});
+    rule.chancePct = 30;
+    int expectedDraws = 3;
+    int expectedRecipients = 2;
+    SECTION("shared team activation") {}
+    SECTION("one check for each target")
+    {
+        rule.activationLimit = EffectActivationLimit{
+            .scope = EffectActivationScope::PerCastPerTarget, .maxEvaluations = 1,
+        };
+        expectedDraws = 5;
+    }
+    SECTION("ownerless rule uses the original roll")
+    {
+        binding.ownerUnitId = -1;
+        expectedDraws = 2;
+        expectedRecipients = 0;
+    }
+
+    BattleEffectRuleStore store;
+    store.append(binding, rule);
+    BattleRuntimeRandom rng(1);
+    rng.restore(1);
+    const auto context = makeContext(EffectEvent::AttackCommitted, binding, owner, units,
+        CastCommitEventData{.provenance = castProvenance(59), .targetUnitId = 3});
+    const auto result = BattleEffectSystem().dispatch(store, context, rng);
+    CHECK(result.commands.size() == expectedRecipients);
+    CHECK(rng.rawDrawCount() == expectedDraws);
+}
+
 TEST_CASE("BattleEffectSystem distinguishes damage dealt from damage received", "[battle][effect]")
 {
     const auto owner = makeUnit(1, 0, 1000, 1000);

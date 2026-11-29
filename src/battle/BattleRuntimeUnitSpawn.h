@@ -28,8 +28,6 @@ struct BattleRuntimeUnitSpawn
 BattleStatusRuntimeUnit makeInitialStatusRuntimeUnit(
     const BattleRuntimeUnit& unit);
 
-BattleDamageRuntimeUnit makeInitialDamageRuntimeUnit();
-
 BattleMovementAgentState makeInitialMovementAgent(
     const BattleRuntimeUnit& unit);
 

@@ -6,6 +6,7 @@
 #include "BattleMath.h"
 #include "BattleCombatIntent.h"
 #include "BattleProjectileTargetingSystem.h"
+#include "BattleRuntimeRandom.h"
 #include "BattleRuntimeUnits.h"
 
 #include <algorithm>
@@ -899,13 +900,15 @@ void BattleCastPlanner::appendCommittedCastOutput(BattleCastResult& result,
 
 BattleActionCommitResult BattleActionCommitSystem::commit(
     const BattleActionCommitInput& input,
-    const BattleRuntimeUnits& units) const
+    const BattleRuntimeUnits& units,
+    BattleRuntimeRandom& random) const
 {
     assert(input.sourceUnitId >= 0);
     assert(input.blinkRandomRoll >= 0);
     assert(input.strengthenedMeleeOperationCountThreshold > 0);
 
-    const auto& source = units.requireCore(input.sourceUnitId);
+    const auto& record = units.require(input.sourceUnitId);
+    const auto& source = record.core;
     assert(source.operationCount >= 0);
 
     BattleActionCommitResult result;
@@ -926,9 +929,32 @@ BattleActionCommitResult BattleActionCommitSystem::commit(
     }
     if (input.projectileBouncePrime.count > 0)
     {
+        const auto prime = input.projectileBouncePrime;
+        std::optional<int> retryRoll;
         for (auto& request : result.attackSpawnRequests)
         {
-            tryApplyProjectileBouncePrime(request, input.projectileBouncePrime);
+            if (!tryApplyProjectileBouncePrime(request, prime))
+            {
+                continue;
+            }
+            const int chancePct = request.initial.bounceChancePct;
+            if (chancePct <= 0 || prime.rollPct < chancePct)
+            {
+                continue;
+            }
+            // 同一次施放只取一次重擲樣本，各彈體依自己的機率門檻判定。
+            if (!retryRoll)
+            {
+                retryRoll = random.combatChanceRetry(
+                    record.damage.luckChancePct(), prime.rollPct, [&]
+                    {
+                        return random.nextInt(100);
+                    });
+            }
+            if (*retryRoll < chancePct)
+            {
+                request.initial.bounceRollPct = *retryRoll;
+            }
         }
     }
 

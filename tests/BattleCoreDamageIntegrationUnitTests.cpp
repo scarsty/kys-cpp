@@ -816,6 +816,49 @@ TEST_CASE("A team loses when its last living ally dies during feigned death", "[
 }
 
 
+TEST_CASE("賭運 can reroll from the first frame and after a lethal save is spent",
+    "[battle][core][gambler]")
+{
+    BattleRuntimeState state;
+    configureRuntimeMovement(state, worldWith({
+        unit(0, 0, {100, 100, 0}), unit(1, 1, {200, 100, 0}),
+    }));
+    state.attacks = attackWorld();
+    for (auto& record : state.units.all())
+    {
+        record.core.canAttack = false;
+        record.core.stats.speed = 0;
+    }
+    auto& owner = state.units.require(1);
+    owner.damage.lethalRecovery = BattleLethalRecovery{100, 1, 120};
+    ChangeResourceAction grantShield;
+    grantShield.resource = BattleResource::Shield;
+    grantShield.kind = ResourceChangeKind::Grant;
+    grantShield.amount.flat = 10;
+    addTestOwnerRule(state, 1, 5400, 5400, EffectEvent::FrameAdvanced, grantShield, 30);
+
+    state.random = BattleRuntimeRandom(1);
+    state.random.restore(1);
+    runBattleFrame(state);
+    CHECK(owner.core.shield == 10);
+    CHECK(state.random.rawDrawCount() == 3);
+
+    state.nextFrame.queueDamage({.request = {.attackerUnitId = 0, .defenderUnitId = 1,
+        .baseDamage = 1000, .preResolvedDamage = true}});
+    runBattleFrame(state);
+    REQUIRE(owner.core.alive);
+    REQUIRE(owner.damage.lethalRecovery->used);
+    CHECK(state.talentRandom.rawDrawCount() == 1);
+    CHECK(state.random.rawDrawCount() == 5);
+
+    const int shieldBefore = owner.core.shield;
+    state.random.restore(1);
+    runBattleFrame(state);
+    CHECK(owner.core.shield == shieldBefore + 10);
+    CHECK(state.random.rawDrawCount() == 3);
+    CHECK(state.talentRandom.rawDrawCount() == 1);
+}
+
 TEST_CASE("Immediate lethal saves precede feigned death and remain spent after revival", "[battle][core][feigned-death][talent]")
 {
     const int recoveryChance = GENERATE(0, 100);

@@ -17,6 +17,20 @@ public:
     double nextPercent();
     int nextInt(int upperBound);
     bool chance(int chancePct);
+    bool combatChance(int chancePct, int luckChancePct);
+
+    template <typename Result, typename Retry>
+    Result combatChanceRetry(int luckChancePct, Result original, Retry retry)
+    {
+        return chance(luckChancePct) ? retry() : original;
+    }
+
+    template <typename Retry>
+    bool combatChanceAfterRoll(bool succeeded, int luckChancePct, Retry retry)
+    {
+        return succeeded || combatChanceRetry(luckChancePct, false, retry);
+    }
+
     int symmetricInt(int exclusiveBound);
 
 private:

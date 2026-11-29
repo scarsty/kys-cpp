@@ -68,6 +68,11 @@ struct BattleDamageRuntimeUnit
     std::optional<BattleFeignedDeath> feignedDeath;
     std::optional<BattleLethalRecovery> lethalRecovery;
 
+    int luckChancePct() const
+    {
+        return lethalRecovery ? lethalRecovery->chancePercent : 0;
+    }
+
     bool operator==(const BattleDamageRuntimeUnit&) const = default;
 };
 

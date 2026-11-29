@@ -555,6 +555,68 @@ TEST_CASE("BattleHitResolver emits typed skill-reflect damage without defence si
     CHECK_FALSE(damage.triggersDefenseEffects);
 }
 
+TEST_CASE("內勁高手 reflection retries only with the reflector's luck and an eligible projectile",
+    "[battle][hit_resolver][gambler]")
+{
+    auto input = hitInput();
+    input.attackEvent.operationType = BattleOperationType::RangedProjectile;
+    input.attackEvent.delivery = BattleAttackDelivery::projectile();
+    input.defenderProjectileReflectChancePct = 30;
+    input.attacker.luckChancePct = 100;
+    BattleRuntimeRandom rng(1);
+    rng.restore(1);
+    CHECK_FALSE(BattleHitResolver().resolve(input, rng).reflection);
+    CHECK(rng.rawDrawCount() == 2);
+
+    input.attacker.luckChancePct = 0;
+    input.defender.luckChancePct = 100;
+    rng.restore(1);
+    const auto reflected = BattleHitResolver().resolve(input, rng).reflection;
+    REQUIRE(reflected);
+    CHECK(reflected->reflectorUnitId == input.defender.id);
+    CHECK(rng.rawDrawCount() == 3);
+
+    input.attackEvent.reflectionLineage = BattleAttackReflectionLineageKind::ReflectedReturn;
+    rng.restore(1);
+    CHECK_FALSE(BattleHitResolver().resolve(input, rng).reflection);
+    CHECK(rng.rawDrawCount() == 1);
+}
+
+TEST_CASE("紅顏 cooldown extension uses the side that owns each roll", "[battle][hit_resolver][gambler]")
+{
+    auto input = hitInput();
+    bool offensive = true;
+    SECTION("on attack")
+    {
+        input.attackerCooldownExtensionChancePct = 30;
+        input.attackerCooldownExtensionPct = 70;
+    }
+    SECTION("on defense")
+    {
+        offensive = false;
+        input.defenderCooldownExtensionChancePct = 30;
+        input.defenderCooldownExtensionPct = 50;
+    }
+    auto& owner = offensive ? input.attacker : input.defender;
+    auto& other = offensive ? input.defender : input.attacker;
+    other.luckChancePct = 100;
+    BattleRuntimeRandom rng(1);
+    rng.restore(1);
+    CHECK_FALSE(firstAcceptedHitCommand(BattleHitResolver().resolve(input, rng)));
+    CHECK(rng.rawDrawCount() == 2);
+
+    owner.luckChancePct = 100;
+    other.luckChancePct = 0;
+    rng.restore(1);
+    const auto result = BattleHitResolver().resolve(input, rng);
+    const auto* extension = firstAcceptedHitCommand(result);
+    REQUIRE(extension);
+    CHECK(extension->sourceUnitId == owner.id);
+    CHECK(extension->targetUnitId == other.id);
+    CHECK(extension->damage.cooldownExtendPct == (offensive ? 70 : 50));
+    CHECK(rng.rawDrawCount() == 3);
+}
+
 TEST_CASE("BattleHitResolver commits projectile and skill reflection independently",
           "[battle][hit_resolver][typed-attribute][projectile_reflection]")
 {

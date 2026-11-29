@@ -1,5 +1,6 @@
 #include "ChessBattleEffectTypes.h"
 #include "battle/BattleCastSystem.h"
+#include "battle/BattleRuntimeRandom.h"
 #include "BattleLogTestHelpers.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 
@@ -68,7 +69,8 @@ TEST_CASE("BattleActionCommit_DoesNotReplayCastVisualEvents", "[battle][action_c
     input.cast.visualEvents.push_back(std::move(textEvent));
 
     auto units = actionUnits();
-    auto result = BattleActionCommitSystem().commit(input, units);
+    BattleRuntimeRandom rng;
+    auto result = BattleActionCommitSystem().commit(input, units, rng);
 
     CHECK(result.visualEvents.empty());
 }
@@ -83,8 +85,9 @@ TEST_CASE("BattleActionCommit_BlinkAttackUsesExternallySelectedWeakestAndRandomI
         { 1, 0, { 100, 20, 0 }, true, false },
     };
     auto units = actionUnits();
+    BattleRuntimeRandom rng;
 
-    auto weakest = BattleActionCommitSystem().commit(input, units);
+    auto weakest = BattleActionCommitSystem().commit(input, units, rng);
 
     REQUIRE(weakest.blinkTeleports.size() == 1);
     CHECK(weakest.blinkTeleports[0].unitId == 0);
@@ -99,7 +102,7 @@ TEST_CASE("BattleActionCommit_BlinkAttackUsesExternallySelectedWeakestAndRandomI
 
     input.blinkRandomRoll = 1;
     input.blinkUseWeakestTarget = false;
-    auto random = BattleActionCommitSystem().commit(input, units);
+    auto random = BattleActionCommitSystem().commit(input, units, rng);
 
     REQUIRE(random.blinkTeleports.size() == 1);
     CHECK(random.blinkTeleports[0].targetUnitId == 2);
@@ -140,8 +143,9 @@ TEST_CASE("BattleActionCommit_BlinkAttackResolvesDestinationFromGeometry", "[bat
         { 5, 1, { 140, 20, 0 }, true, true },
     };
     auto units = actionUnits();
+    BattleRuntimeRandom rng;
 
-    auto result = BattleActionCommitSystem().commit(input, units);
+    auto result = BattleActionCommitSystem().commit(input, units, rng);
 
     REQUIRE(result.blinkTeleports.size() == 1);
     const auto& teleport = result.blinkTeleports[0];
@@ -165,7 +169,8 @@ TEST_CASE("BattleActionCommit_CommittedMeleeCastAdvancesOperationCount", "[battl
     input.hasCast = true;
     input.cast = committedCast(false, BattleOperationType::Melee);
     auto units = actionUnits();
-    auto result = BattleActionCommitSystem().commit(input, units);
+    BattleRuntimeRandom rng;
+    auto result = BattleActionCommitSystem().commit(input, units, rng);
 
     CHECK(result.operationCount == 1);
 }
@@ -191,7 +196,8 @@ TEST_CASE("BattleActionCommit_DualWieldAddsDelayedSecondaryTargetFollowUpAndBloc
     input.cast.attackSpawnRequests.push_back(main);
     input.delayedAlternateAttack = KysChess::DelayedAlternateAttackBehavior{ 6, 45, 50 };
     auto units = actionUnits();
-    auto result = BattleActionCommitSystem().commit(input, units);
+    BattleRuntimeRandom rng;
+    auto result = BattleActionCommitSystem().commit(input, units, rng);
 
     REQUIRE(result.attackSpawnRequests.size() == 2);
     const auto& followUp = result.attackSpawnRequests[1];
@@ -229,8 +235,86 @@ TEST_CASE("BattleActionCommit_DualWieldFallsBackToPrimaryTarget", "[battle][acti
         unit(1, 1, 90, 0, { 100.0f, 20.0f, 0.0f }),
     });
 
-    auto result = BattleActionCommitSystem().commit(input, units);
+    BattleRuntimeRandom rng;
+    auto result = BattleActionCommitSystem().commit(input, units, rng);
 
     REQUIRE(result.attackSpawnRequests.size() == 2);
     CHECK(result.attackSpawnRequests[1].initial.preferredTargetUnitId == 1);
+}
+
+TEST_CASE("Projectile bounce shares one luck retry across the cast", "[battle][action_commit][gambler]")
+{
+    auto input = basicActionInput();
+    input.hasCast = true;
+    input.cast = committedCast(false, BattleOperationType::RangedProjectile);
+    input.projectileBouncePrime = {.count = 2, .chancePct = 50, .rollPct = 80, .range = 100};
+    BattleAttackSpawnRequest projectile{BattleAttackPayload(
+        BattleAttackDelivery::projectile(),
+        BattleProjectilePayloadClass::combat(),
+        BattleAttackReflectionLineageKind::Ordinary)};
+    projectile.initial.attackSourceUnitId = 0;
+    projectile.initial.operationType = BattleOperationType::RangedProjectile;
+    input.cast.attackSpawnRequests = {projectile, projectile};
+
+    auto units = actionUnits();
+    units.require(0).damage.lethalRecovery = BattleLethalRecovery{100, 1, 120};
+    BattleRuntimeRandom rng(1);
+    const auto result = BattleActionCommitSystem().commit(input, units, rng);
+
+    REQUIRE(result.attackSpawnRequests.size() == 2);
+    for (const auto& request : result.attackSpawnRequests)
+    {
+        CHECK(request.initial.bounceRollPct == 45);
+        CHECK(request.initial.bounceChancePct == 50);
+        CHECK(request.initial.bounceRemaining == 2);
+    }
+    CHECK(rng.rawDrawCount() == 1);
+}
+
+TEST_CASE("Projectile bounce compares a shared retry against each projectile's threshold",
+    "[battle][action_commit][gambler]")
+{
+    auto input = basicActionInput();
+    input.hasCast = true;
+    input.cast = committedCast(false, BattleOperationType::RangedProjectile);
+    input.projectileBouncePrime = {.count = 2, .chancePct = 30, .rollPct = 80, .range = 100};
+    BattleAttackSpawnRequest lowerChance{BattleAttackPayload(
+        BattleAttackDelivery::projectile(),
+        BattleProjectilePayloadClass::combat(),
+        BattleAttackReflectionLineageKind::Ordinary)};
+    lowerChance.initial.attackSourceUnitId = 0;
+    lowerChance.initial.operationType = BattleOperationType::RangedProjectile;
+    auto higherChance = lowerChance;
+    higherChance.initial.bounceChancePct = 60;
+
+    bool higherFirst{};
+    int expectedHigherRoll = 45;
+    SECTION("the lower threshold fails before the higher threshold passes") {}
+    SECTION("the higher threshold passes before the lower threshold fails")
+    {
+        higherFirst = true;
+    }
+    SECTION("an original success keeps its sample and leaves the retry available for a sibling")
+    {
+        higherFirst = true;
+        input.projectileBouncePrime.rollPct = 55;
+        expectedHigherRoll = 55;
+    }
+    input.cast.attackSpawnRequests = higherFirst
+        ? std::vector{higherChance, lowerChance}
+        : std::vector{lowerChance, higherChance};
+
+    auto units = actionUnits();
+    units.require(0).damage.lethalRecovery = BattleLethalRecovery{100, 1, 120};
+    BattleRuntimeRandom rng(1);
+    const auto result = BattleActionCommitSystem().commit(input, units, rng);
+
+    REQUIRE(result.attackSpawnRequests.size() == 2);
+    const auto& lower = result.attackSpawnRequests[higherFirst ? 1 : 0].initial;
+    const auto& higher = result.attackSpawnRequests[higherFirst ? 0 : 1].initial;
+    CHECK(lower.bounceChancePct == 30);
+    CHECK(lower.bounceRollPct == input.projectileBouncePrime.rollPct);
+    CHECK(higher.bounceChancePct == 60);
+    CHECK(higher.bounceRollPct == expectedHigherRoll);
+    CHECK(rng.rawDrawCount() == 1);
 }
