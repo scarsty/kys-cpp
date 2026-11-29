@@ -29,6 +29,7 @@ public:
     virtual void onPressedCancel() override;
 
 protected:
+    SDL_MouseButtonFlags pending_mouse_attacks_ = 0;
     std::shared_ptr<Menu> menu_;
     std::vector<std::shared_ptr<Button>> button_magics_;
     std::shared_ptr<Button> button_item_;

@@ -17,7 +17,7 @@ void Button::dealEvent(EngineEvent& e)
     result_ = -1;
     if (e.type == EVENT_MOUSE_BUTTON_UP)
     {
-        if (inSide(e.motion.x, e.motion.y))
+        if (inSide(e.button.x, e.button.y))
         {
             result_ = 0;
         }
@@ -32,6 +32,7 @@ void Button::draw()
         auto tex = TextureManager::getInstance()->getTexture(texture_path_, texture_normal_id_);
         if (tex)
         {
+            tex->load();
             w_ = tex->w;
             h_ = tex->h;
         }

@@ -46,6 +46,7 @@ protected:
     static int use_virtual_stick_;
 
     int deal_event_ = 1;
+    bool advance_event_frame_ = true;
 
 public:
     RunNode() {}
@@ -242,9 +243,10 @@ public:
 
 private:
     void drawSelfChilds();
-    void checkStateSelfChilds(EngineEvent& e, bool check_event = false);
+    void checkStateSelfChilds(EngineEvent& e, bool check_event, bool advance_frame);
     void backRunSelfChilds();
     void dealEventSelfChilds(bool check_event = false);
+    void dispatchEvent(EngineEvent& e, bool check_event, bool event_mouse, bool advance_frame = true);
 
     bool isSpecialEvent(EngineEvent& e);    //是否为游戏需要处理的类型
     int checkChildState();

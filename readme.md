@@ -91,7 +91,8 @@ python -m http.server 8765 --bind 127.0.0.1 --directory wasm/build/site
 
 版本启用 `use_script=1` 时，需要对应的 `script/event-cifa` 脚本。如果五合一数据目录只有 `script/event/ka*.lua`，请在游戏数据的副本中加入[对应版本的 Cifa 脚本](https://github.com/scarsty/kys-script-dataset/tree/7632d749bce5b42a30602e18fe8209b896354a67/game/script/event-cifa)，然后把 `-GameDir` 指向副本。
 
-打开 `http://127.0.0.1:8765/kys.html`。发布时将 `kys.html`、`kys.js`、`kys.wasm`、`game-data.js` 和 `game.data` 放在同一目录。资源包包含所选游戏目录的文件。
+打开 `http://127.0.0.1:8765/kys.html`。发布时一起上传 `kys.html`、`kys.js`、`kys.wasm` 和 `assets/`。浏览器按需下载资源包，并显示当前资源的下载进度。浏览器需要支持 WebAssembly 和 `DecompressionStream`。
+为每个发布版本使用独立的 `-BuildDir` 和 `-SaveId`。同一版本更新时保留旧的哈希资源包，已打开的页面可能仍会请求它们。
 
 浏览器将存档和配置保存在 IndexedDB 中。存档按站点（含端口）和版本标识隔离。版本标识默认取游戏目录名，也可以通过 `-SaveId` 指定。新版沿用相同站点和标识即可继续使用之前的存档。新游戏从资源包读取初始存档，退出游戏时会等浏览器写完待处理的存档和配置。
 

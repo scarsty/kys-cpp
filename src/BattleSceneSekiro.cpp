@@ -90,6 +90,11 @@ void BattleSceneSekiro::drawClassicExtraEffects()
 void BattleSceneSekiro::dealEvent(EngineEvent& e)
 {
     handlePaperPresentationEvent(e);
+    if (!advance_event_frame_)
+    {
+        if (!frozen_) { handleActionBattleShortcuts(e); }
+        return;
+    }
     auto engine = Engine::getInstance();
     auto r = role_;
     //LOG("{},{}, {},{}\n", r->Velocity.x, r->Velocity.y, r->Acceleration.x, r->Acceleration.y);
@@ -130,35 +135,7 @@ void BattleSceneSekiro::dealEvent(EngineEvent& e)
 
     Pointf pos = r->Pos;
     double speed = std::min(4.0, r->Speed / 30.0);
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK)
-    {
-        if (r->Auto == 0) { r->Auto = 1; }
-        else
-        {
-            r->Auto = 0;
-        }
-    }
-    if (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE
-        || e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START)
-    {
-        auto menu2 = std::make_shared<MenuText>();
-        menu2->setStrings({ "確認", "取消" });
-        menu2->setPosition(400, 300);
-        menu2->setFontSize(24);
-        menu2->setHaveBox(true);
-        menu2->setText("認輸？");
-        menu2->arrange(0, 50, 150, 0);
-        if (menu2->run() == 0)
-        {
-            result_ = 1;
-            for (auto r : friends_)
-            {
-                r->ExpGot = 0;
-            }
-            setExit(true);
-        }
-    }
+    handleActionBattleShortcuts(e);
     if (r->Dead == 0)
     {
         if (r->Frozen == 0 && r->CoolDown == 0 && r->Breathless == 0)

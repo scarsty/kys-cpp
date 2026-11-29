@@ -298,16 +298,21 @@ void VirtualStick::dealEvent(EngineEvent& e)
     {
         prev_press_ = engine->getTicks();
     }
-    //一定时间内忽略鼠标事件
-    if ((e.type == EVENT_MOUSE_BUTTON_UP || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_MOTION)
-        && engine->getTicks() - prev_press_ < 500)
-    {
-        e.type = EVENT_FIRST;
-    }
+    filterPointerEvent(e);
     if (!pinch_active)
     {
         previous_pinch_distance_ = 0;
         previous_pinch_center_ = {};
+    }
+}
+
+void VirtualStick::filterPointerEvent(EngineEvent& e) const
+{
+    //一定时间内忽略鼠标事件
+    if ((e.type == EVENT_MOUSE_BUTTON_UP || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_MOTION)
+        && Engine::getTicks() - prev_press_ < 500)
+    {
+        e.type = EVENT_FIRST;
     }
 }
 

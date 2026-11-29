@@ -439,7 +439,7 @@ void BattleScene::handlePaperCameraInput(EngineEvent& e)
         paper_camera_distance_ = std::clamp(paper_camera_distance_ - e.wheel.y * PaperCameraWheelZoomStep,
             PaperCameraMinDistance, PaperCameraMaxDistance);
     }
-    if (e.type == EVENT_MOUSE_MOTION && Engine::checkMouseButtonPress(BUTTON_RIGHT))
+    if (e.type == EVENT_MOUSE_MOTION && (e.motion.state & SDL_BUTTON_RMASK))
     {
         Engine::getInstance()->setTouchCameraPan(-e.motion.xrel, -e.motion.yrel);
     }
@@ -634,6 +634,7 @@ void BattleScene::draw()
 void BattleScene::dealEvent(EngineEvent& e)
 {
     handlePaperCameraInput(e);
+    if (!advance_event_frame_) { return; }
 
     if (battle_roles_.empty())
     {

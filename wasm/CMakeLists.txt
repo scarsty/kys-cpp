@@ -38,21 +38,23 @@ configure_file(shell.html "${CMAKE_CURRENT_BINARY_DIR}/shell.html" @ONLY)
 # Preserve the nested RunNode and Cifa call stacks across browser frame waits.
 target_link_options(kys PRIVATE -fexceptions -sASYNCIFY -sASYNCIFY_STACK_SIZE=262144
     -sSTACK_SIZE=1048576 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728
-    -sCASE_INSENSITIVE_FS=1 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1
-    -lidbfs.js -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,FS_createPath,FS_createDataFile,addRunDependency,removeRunDependency
+    -sCASE_INSENSITIVE_FS=1 -sEXIT_RUNTIME=1 -sFORCE_FILESYSTEM=1 -sASYNCIFY_IMPORTS=__syscall_openat
+    -lidbfs.js -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,addRunDependency,removeRunDependency,UTF8ToString,stringToNewUTF8
+    "--pre-js" "${CMAKE_CURRENT_SOURCE_DIR}/game_assets.js"
     "--shell-file" "${CMAKE_CURRENT_BINARY_DIR}/shell.html")
-set_property(TARGET kys APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/shell.html")
+set_property(TARGET kys APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_BINARY_DIR}/shell.html" "${CMAKE_CURRENT_SOURCE_DIR}/game_assets.js")
 
 # Keep data packaging independent of C++ relinks and track edits to loose game files.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-get_filename_component(emscripten_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
 file(GLOB_RECURSE assets CONFIGURE_DEPENDS LIST_DIRECTORIES false "${GAME_DIR}/*")
-add_custom_command(OUTPUT "${site}/game.data" "${site}/game-data.js"
-    COMMAND "${Python3_EXECUTABLE}" "${emscripten_bin}/tools/file_packager.py"
-        game.data --preload "${GAME_DIR}@/game" --js-output=game-data.js
-    DEPENDS ${assets} "${CMAKE_CURRENT_BINARY_DIR}/asset-directory.txt"
-    WORKING_DIRECTORY "${site}"
+add_custom_command(OUTPUT "${site}/assets/manifest.json"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/package_assets.py" "${GAME_DIR}" "${site}/assets"
+    DEPENDS ${assets} "${CMAKE_CURRENT_SOURCE_DIR}/package_assets.py" "${CMAKE_CURRENT_BINARY_DIR}/asset-directory.txt"
     VERBATIM)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/asset-directory.txt" CONTENT "${GAME_DIR}\n${assets}\n")
-add_custom_target(game_data DEPENDS "${site}/game.data" "${site}/game-data.js")
+add_custom_target(game_data
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/package_assets.py" "${GAME_DIR}" "${site}/assets" --ensure
+    DEPENDS "${site}/assets/manifest.json"
+    VERBATIM)
 add_dependencies(kys game_data)
