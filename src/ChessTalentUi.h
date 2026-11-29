@@ -84,43 +84,10 @@ inline int chessTalentFactRowHeight(const ChessTalentFactRow& fact, int fontSize
 }
 
 inline ChessTalentFactTableMetrics measureChessTalentFactTable(
-    const ChessTalentPresentation& presentation,
-    int pixelWidth,
-    int pixelHeight,
-    int preferredFontSize = 16,
-    int minimumFontSize = 12)
+    const ChessTalentPresentation& presentation, int pixelWidth, int fontSize)
 {
     assert(!presentation.facts.empty());
-    assert(pixelWidth >= 320);
-    assert(pixelHeight > 0);
-    assert(preferredFontSize >= minimumFontSize);
     const auto columns = chessTalentFactColumns(pixelWidth);
-
-    for (int fontSize = preferredFontSize; fontSize >= minimumFontSize; --fontSize)
-    {
-        const int headerHeight = fontSize + 14;
-        int height = headerHeight + 2;
-        for (const auto& fact : presentation.facts)
-        {
-            height += chessTalentFactRowHeight(
-                fact,
-                fontSize,
-                columns);
-            height += 1;
-        }
-        if (height <= pixelHeight)
-        {
-            return {
-                fontSize,
-                height,
-                headerHeight,
-                columns,
-            };
-        }
-    }
-
-    assert(false && "棋手天賦事實表無法在最小字級容納");
-    const int fontSize = minimumFontSize;
     const int headerHeight = fontSize + 14;
     int height = headerHeight + 2;
     for (const auto& fact : presentation.facts)
@@ -190,17 +157,9 @@ inline void drawChessTalentFactTable(
     const ChessTalentPresentation& presentation,
     int x,
     int y,
-    int pixelWidth,
-    int pixelHeight,
-    int preferredFontSize = 16,
-    int minimumFontSize = 12)
+    const ChessTalentFactTableMetrics& metrics)
 {
-    const auto metrics = measureChessTalentFactTable(
-        presentation,
-        pixelWidth,
-        pixelHeight,
-        preferredFontSize,
-        minimumFontSize);
+    const int pixelWidth = metrics.columns.boundaries.back();
     auto* font = Font::getInstance();
     const bool equipmentTable = chessTalentPresentationUsesEquipmentTable(presentation);
 

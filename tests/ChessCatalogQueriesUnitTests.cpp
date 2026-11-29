@@ -852,7 +852,7 @@ TEST_CASE("talent tables paginate long cells without shrinking or dropping text"
         std::string recovered;
         for (const auto& page : pages)
         {
-            const auto metrics = measureChessTalentFactTable(page, width, height, size, size);
+            const auto metrics = measureChessTalentFactTable(page, width, size);
             CHECK(metrics.fontSize == size);
             CHECK(metrics.height <= height);
             for (const auto& row : page.facts) recovered += row.value;

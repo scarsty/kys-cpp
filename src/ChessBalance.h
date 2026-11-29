@@ -373,46 +373,30 @@ inline ChessTalentPresentation buildChessTalentPresentation(
                 talent.banMaxTier));
         appendMechanic(
             "賭運",
-            "取得方式",
+            "付費刷新",
             std::format(
-                "第1～{}關付費刷新商店時累積；免費刷新及之後的刷新不增加",
-                talent.luckLastFight));
-        appendMechanic(
-            "賭運",
-            "目標棋子",
-            std::format(
-                "隨機選1枚已持有的{}～{}費、未滿{}層棋子，增加{}層；不是全隊增加",
+                "前{}關隨機一枚未滿層的{}～{}費棋子 +{}層，上場優先",
+                talent.luckLastFight,
                 talent.luckMinTier,
                 talent.luckMaxTier,
-                talent.luckStackCap,
                 talent.luckPerRefresh));
         appendMechanic(
             "賭運",
-            "上場優先",
-            "優先從符合條件的上場棋子隨機選；沒有時才選候補，全隊皆不符合時不增加");
-        appendMechanic(
-            "賭運",
-            "購買與升星",
+            "層數與機率",
             std::format(
-                "新買棋子不自帶賭運；升星合併已有層數，上限{}層",
-                talent.luckStackCap));
-        appendMechanic(
-            "賭運",
-            "觸發機率",
-            std::format(
-                "每層 +{}%，最多{}層（{}%）",
-                talent.luckChancePerStack,
+                "升星合併賭運，最多{}層。每層 +{}%，最高{}%",
                 talent.luckStackCap,
+                talent.luckChancePerStack,
                 talent.luckChance(talent.luckStackCap)));
         appendMechanic(
-            "賭運",
             "戰鬥重擲",
-            "棋子的戰鬥機率判定失敗時，依賭運觸發機率，以原本的成功率重擲一次");
+            "機率判定失敗",
+            "依賭運，用原成功率重擲一次");
         appendMechanic(
+            "免死",
             "致命傷害",
-            "成功效果",
             std::format(
-                "保留{}生命，無敵{}幀",
+                "每戰判定一次，成功保留{}生命、無敵{}幀，並嘗試施放絕招",
                 talent.luckSurvivalHp,
                 talent.luckInvincibleFrames));
         break;

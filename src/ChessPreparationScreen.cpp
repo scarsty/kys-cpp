@@ -1375,7 +1375,8 @@ void ChessPreparationScreen::informationInspector()
         const int height = inspector_.h - 150 - shopSpace;
         const auto pages = paginateChessTalentFacts(presentation, width, height, 18);
         textPage_ = std::clamp(textPage_, 0, static_cast<int>(pages.size()) - 1);
-        drawChessTalentFactTable(pages[textPage_], x, y + 64, width, height, 18, 18);
+        const auto& page = pages[textPage_];
+        drawChessTalentFactTable(page, x, y + 64, measureChessTalentFactTable(page, width, 18));
         const int bottom = inspector_.y + inspector_.h - 60 - shopSpace;
         button("talent-prev", { x, bottom, 44, 44 }, "", [this]
             {

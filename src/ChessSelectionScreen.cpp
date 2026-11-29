@@ -974,7 +974,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
 
 void ChessSelectionScreen::drawTalent()
 {
-    // 固定 1280 × 720 畫布：選項、說明與完整表格同屏呈現。
+    // 固定 1280 × 720 畫布，超出可視區域的天賦細節可捲動。
     panel(16, 80, 288, 560);
     for (int index = 0; index < static_cast<int>(items_.size()); ++index)
     {
@@ -992,12 +992,25 @@ void ChessSelectionScreen::drawTalent()
     panel(316, 80, 948, 560);
     image(item.image, {336, 100, 144, 144});
     label(item.title, 32, 504, 104, gold, 720);
-    const auto description = wrapLines(item.talent->description,
-        displayTextUnitsForPixelWidth(21, 736));
-    for (int i = 0; i < static_cast<int>(description.size()); ++i)
-        label(description[i], 21, 504, 154 + i * 27, ink, 736);
+    label(item.talent->description, 21, 504, 154, ink, 736, 4, 6);
     if (!item.talent->facts.empty())
-        drawChessTalentFactTable(*item.talent, 336, 256, 908, 368, 20, 20);
+    {
+        const auto frame = chessTalentSelectionTableFrame;
+        const auto metrics = measureChessTalentFactTable(*item.talent, frame.w, chessTalentSelectionTableFontSize);
+        if (metrics.height <= frame.h)
+        {
+            drawChessTalentFactTable(*item.talent, frame.x, frame.y, metrics);
+        }
+        else
+        {
+            layoutDetails(frame, metrics.height);
+            auto* renderer = UIRenderer::getInstance();
+            renderer->pushClip(frame);
+            drawChessTalentFactTable(*item.talent, frame.x, frame.y - int(details_->offset().y), metrics);
+            renderer->popClip();
+            details_->drawScrollbars();
+        }
+    }
 
     panel(16, 648, 1248, 64);
     label("上下切換天賦 · 確認開始棋局 · 返回選擇難度", 18, 112, 674, muted, 740);

@@ -1,8 +1,10 @@
 #include "ChessMenuFormatting.h"
 #include "ChessGameGuide.h"
 #include "ChessGameSession.h"
+#include "ChessSelectionLayout.h"
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
+#include "UiScrollState.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -113,6 +115,23 @@ TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][gl
     CHECK(annotated.lines.front().text == "彈道回擊機率+15%");
 }
 
+TEST_CASE("talent selection can scroll facts that exceed its logical viewport",
+          "[chess][menu-formatting][talent]")
+{
+    ChessTalentPresentation presentation;
+    presentation.facts.assign(16, {"賭運", "戰鬥重擲", "依賭運，用原成功率重擲一次",
+        ChessTalentFactKind::Mechanic});
+    const auto frame = chessTalentSelectionTableFrame;
+    const auto metrics = measureChessTalentFactTable(presentation, frame.w, chessTalentSelectionTableFontSize);
+    REQUIRE(metrics.height > frame.h);
+
+    UiScrollState scroll;
+    scroll.layout(frame, {frame.w, metrics.height});
+    scroll.followBottom();
+    CHECK(scroll.offset().y == metrics.height - frame.h);
+    CHECK(frame.y - scroll.offset().y + metrics.height == frame.y + frame.h);
+}
+
 TEST_CASE("talent presentation exposes an equipment reward table and descriptive mechanics",
           "[chess][menu-formatting][talent]")
 {
@@ -204,15 +223,19 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     CHECK_FALSE(latePresentation.description.contains("神兵商店"));
 
     const auto gamblerPresentation = buildChessTalentPresentation(balance, ChessTalentId::Gambler);
-    REQUIRE(gamblerPresentation.facts.size() == 8);
+    REQUIRE(gamblerPresentation.facts.size() == 5);
     CHECK(fact(gamblerPresentation, "開局", "額外禁棋").value == "8枚（1～4費）");
-    CHECK(fact(gamblerPresentation, "賭運", "取得方式").value
-        == "第1～19關付費刷新商店時累積；免費刷新及之後的刷新不增加");
-    CHECK(fact(gamblerPresentation, "賭運", "觸發機率").value == "每層 +11%，最多7層（77%）");
-    CHECK(fact(gamblerPresentation, "賭運", "戰鬥重擲").value
-        == "棋子的戰鬥機率判定失敗時，依賭運觸發機率，以原本的成功率重擲一次");
-    CHECK(fact(gamblerPresentation, "致命傷害", "成功效果").value == "保留2生命，無敵121幀");
+    CHECK(fact(gamblerPresentation, "賭運", "付費刷新").value
+        == "前19關隨機一枚未滿層的2～5費棋子 +3層，上場優先");
+    CHECK(fact(gamblerPresentation, "賭運", "層數與機率").value
+        == "升星合併賭運，最多7層。每層 +11%，最高77%");
+    CHECK(fact(gamblerPresentation, "戰鬥重擲", "機率判定失敗").value
+        == "依賭運，用原成功率重擲一次");
+    CHECK(fact(gamblerPresentation, "免死", "致命傷害").value
+        == "每戰判定一次，成功保留2生命、無敵121幀，並嘗試施放絕招");
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(gamblerPresentation));
+    CHECK(measureChessTalentFactTable(gamblerPresentation, chessTalentSelectionTableFrame.w,
+        chessTalentSelectionTableFontSize).height <= chessTalentSelectionTableFrame.h);
 
     const auto backbonePresentation = buildChessTalentPresentation(balance, ChessTalentId::Backbone);
     REQUIRE(backbonePresentation.facts.size() == 7);

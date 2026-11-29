@@ -1,9 +1,13 @@
 #pragma once
+#include "UiTypes.h"
 
 namespace KysChess
 {
 
 enum class ChessSelectionLayout { Catalogue, ShortChoice, Talent, Overview, Tabbed, Command, Dialog };
+
+inline constexpr UiRect chessTalentSelectionTableFrame{ 336, 256, 908, 368 };
+inline constexpr int chessTalentSelectionTableFontSize = 20;
 
 inline int chessSelectionColumns(ChessSelectionLayout layout)
 {
