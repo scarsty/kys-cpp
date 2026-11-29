@@ -1,4 +1,5 @@
 ﻿#include "BattleScene.h"
+#include "UiFlow.h"
 #include "UiSession.h"
 #include "Audio.h"
 #include "BattleNetwork.h"    //必须在Audio之前
@@ -241,27 +242,6 @@ void BattleScene::drawPaperPresentation()
 
     std::vector<PaperRenderSprite> sprites;
     sprites.reserve(battle_roles_.size());
-    auto cal_paper_role_pic = [](Role* role, int visible_face)
-    {
-        int style = role->ActType;
-        if (style < 0 || style >= 5 || role->FightFrame[style] <= 0)
-        {
-            for (int index = 0; index < 5; index++)
-            {
-                if (role->FightFrame[index] > 0)
-                {
-                    return role->FightFrame[index] * visible_face;
-                }
-            }
-            return visible_face;
-        }
-        int total = 0;
-        for (int index = 0; index < style; index++)
-        {
-            total += role->FightFrame[index] * 4;
-        }
-        return total + role->FightFrame[style] * visible_face + role->ActFrame;
-    };
     for (auto role : battle_roles_)
     {
         if (!role)
@@ -293,7 +273,7 @@ void BattleScene::drawPaperPresentation()
             visible_face = forward >= 0 ? Towards_LeftUp : Towards_LeftDown;
         }
         sprite.tex = TextureManager::getInstance()->getTexture(
-            std::format("fight/fight{:03}", role->HeadID), cal_paper_role_pic(role, visible_face));
+            std::format("fight/fight{:03}", role->HeadID), calRolePic(role, role->ActType, role->ActFrame, visible_face));
         sprite.anchor = position;
         sprite.alpha = role->HP <= 0 ? dead_alpha_ : 255;
         if (battle_cursor_->isRunning() && acting_role_ && !acting_role_->isAuto())
@@ -321,7 +301,7 @@ void BattleScene::drawPaperPresentation()
                 int texture_frame = effect_frame_ - distance;
                 if (effect_attack_area_type_ == 3)
                 {
-                    texture_frame += rand_.rand_int(3) - rand_.rand_int(3);
+                    texture_frame += (current_frame_ + x * 7 + y * 11) % 5 - 2;
                 }
                 sprite.tex = TextureManager::getInstance()->getTexture(path, texture_frame);
                 if (!sprite.tex)
@@ -597,7 +577,7 @@ void BattleScene::draw()
                     num = effect_frame_ - dis;
                     if (effect_attack_area_type_ == 3)
                     {
-                        num += rand_.rand_int(3) - rand_.rand_int(3);
+                        num += (current_frame_ + ix * 7 + iy * 11) % 5 - 2;
                     }
                     TextureManager::getInstance()->renderTexture(path, num, p.x, p.y,
                         { { 255, 255, 255, 255 }, 224, 1, 1, 0, 0, {}, { 0.5f, 0, 0, 0 } });
@@ -632,13 +612,32 @@ void BattleScene::draw()
     //LOG("Battle scene drawn\n");
 }
 
-UiTask<void> BattleScene::dealEvent(EngineEvent& e)
+void BattleScene::onInput(EngineEvent& e, UiActions& actions)
 {
     handlePaperCameraInput(e);
+    onBusyInput(e);
+}
 
+void BattleScene::onBusyInput(EngineEvent& e)
+{
+    if (isPressCancel(e))
+    {
+        for (auto r : battle_roles_)
+        {
+            if (r->Team == 0 && r->Auto == 1)    //注意：auto为其他值的不能取消
+            {
+                r->Auto = 0;
+            }
+        }
+    }
+}
+
+UiTask<void> BattleScene::advance()
+{
     if (battle_roles_.empty())
     {
         exitWithResult(0);
+        co_return;
     }
 
     Role* role = nullptr;
@@ -727,19 +726,6 @@ UiTask<void> BattleScene::dealEvent(EngineEvent& e)
     }
 }
 
-void BattleScene::dealEvent2(EngineEvent& e)
-{
-    if (isPressCancel(e))
-    {
-        for (auto r : battle_roles_)
-        {
-            if (r->Team == 0 && r->Auto == 1)    //注意：auto为其他值的不能取消
-            {
-                r->Auto = 0;
-            }
-        }
-    }
-}
 
 UiTask<void> BattleScene::onEntrance()
 {
@@ -900,7 +886,7 @@ UiTask<void> BattleScene::readBattleInfo()
         {
             auto team_menu = std::make_shared<TeamMenu>();
             team_menu->setMode(1);
-            co_await team_menu->run();
+            co_await flow().run(team_menu);
             friends_ = team_menu->getRoles();
         }
         //队友
@@ -1070,9 +1056,10 @@ int BattleScene::calMoveStep(Role* r)
     return speed / 15 + 1;
 }
 
-int BattleScene::calRolePic(Role* r, int style, int frame)
+int BattleScene::calRolePic(Role* r, int style, int frame, int facing)
 {
-    if (r->FightFrame[style] <= 0)
+    if (facing < 0) facing = r->FaceTowards;
+    if (style < 0 || style >= 5 || r->FightFrame[style] <= 0)
     {
         style = -1;
     }
@@ -1082,7 +1069,7 @@ int BattleScene::calRolePic(Role* r, int style, int frame)
         {
             if (r->FightFrame[i] > 0)
             {
-                return r->FightFrame[i] * r->FaceTowards;
+                return r->FightFrame[i] * facing;
             }
         }
     }
@@ -1093,12 +1080,12 @@ int BattleScene::calRolePic(Role* r, int style, int frame)
         {
             if (i == style)
             {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
+                return total + r->FightFrame[style] * facing + frame;
             }
             total += r->FightFrame[i] * 4;
         }
     }
-    return r->FaceTowards;
+    return facing;
 }
 
 void BattleScene::calSelectLayer(int x, int y, int team, int mode, int step /*= 0*/)
@@ -1407,7 +1394,7 @@ UiTask<void> BattleScene::action(Role* r)
     else
     {
         // 己方行动
-        co_await battle_menu_->runAsRole(r);
+        co_await battle_menu_->runAsRole(flow(), r);
     }
 
     r->Network_Action = battle_menu_->getResult();
@@ -1494,7 +1481,7 @@ UiTask<void> BattleScene::actMove(Role* r)
     calSelectLayer(r, 0, step);
     battle_cursor_->setRoleAndMagic(r);
     battle_cursor_->setMode(BattleCursor::Move);
-    if (co_await battle_cursor_->run() == 0)
+    if (co_await flow().run(battle_cursor_) == 0)
     {
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 2, 0, Role::getMaxValue()->PhysicalPower);
         r->setPrevPosition(r->X(), r->Y());
@@ -1533,7 +1520,7 @@ UiTask<void> BattleScene::actUseMagic(Role* r)
             }
             else
             {
-                co_await magic_menu->runAsRole(r);
+                co_await magic_menu->runAsRole(flow(), r);
                 magic = magic_menu->getMagic();
                 r->SelectedMagic = magic_menu->getResult();
             }
@@ -1549,7 +1536,7 @@ UiTask<void> BattleScene::actUseMagic(Role* r)
         //选择目标
         battle_cursor_->setMode(BattleCursor::Action);
         battle_cursor_->setRoleAndMagic(r, magic, level_index);
-        int selected = co_await battle_cursor_->run();
+        int selected = co_await flow().run(battle_cursor_);
         //取消选择目标则重新进入选武功
         if (selected < 0)
         {
@@ -1798,7 +1785,7 @@ UiTask<void> BattleScene::actUsePoison(Role* r)
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 1;
-    int selected = co_await battle_cursor_->run();
+    int selected = co_await flow().run(battle_cursor_);
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1826,7 +1813,7 @@ UiTask<void> BattleScene::actDetoxification(Role* r)
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 0;
-    int selected = co_await battle_cursor_->run();
+    int selected = co_await flow().run(battle_cursor_);
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1854,7 +1841,7 @@ UiTask<void> BattleScene::actMedicine(Role* r)
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 0;
-    int selected = co_await battle_cursor_->run();
+    int selected = co_await flow().run(battle_cursor_);
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1882,7 +1869,7 @@ UiTask<void> BattleScene::actUseHiddenWeapon(Role* r)
     auto item_menu = std::make_shared<BattleItemMenu>();
     item_menu->setRole(r);
     item_menu->setForceItemType({ 4 });
-    co_await item_menu->runAtPosition(300, 0);
+    co_await flow().runAt(item_menu, 300, 0);
     auto item = item_menu->getCurrentItem();
     if (item)
     {
@@ -1890,7 +1877,7 @@ UiTask<void> BattleScene::actUseHiddenWeapon(Role* r)
         battle_cursor_->setMode(BattleCursor::Action);
         battle_cursor_->setRoleAndMagic(r);
         r->ActTeam = 1;
-        int selected = co_await battle_cursor_->run();
+        int selected = co_await flow().run(battle_cursor_);
         if (selected >= 0)
         {
             auto r2 = getSelectedRole();
@@ -1991,7 +1978,7 @@ UiTask<void> BattleScene::actUseDrug(Role* r)
     auto item_menu = std::make_shared<BattleItemMenu>();
     item_menu->setForceItemType({ 3 });
     item_menu->setRole(r);
-    co_await item_menu->runAtPosition(300, 0);
+    co_await flow().runAt(item_menu, 300, 0);
     auto item = item_menu->getCurrentItem();
     if (item)
     {
@@ -2006,7 +1993,7 @@ UiTask<void> BattleScene::actUseDrug(Role* r)
             df->setShowHead(false);
             df->setPosition(250, 220);
             df->setStayFrame(40);
-            co_await df->run();
+            co_await flow().run(df);
         };
     }
 }
@@ -2042,7 +2029,7 @@ UiTask<void> BattleScene::actStatus(Role* r)
     calSelectLayer(r, 2, 0);
     battle_cursor_->setRoleAndMagic(r);
     battle_cursor_->setMode(BattleCursor::Check);
-    co_await battle_cursor_->run();
+    co_await flow().run(battle_cursor_);
 }
 
 void BattleScene::actAuto(Role* r)
@@ -2114,7 +2101,7 @@ UiTask<void> BattleScene::moveAnimation(Role* r, int x, int y)
         r->setPosition(way[i].x, way[i].y);
         man_x_ = r->X();
         man_y_ = r->Y();
-        co_await drawAndPresent(2);
+        co_await waitAnimation(2);
     }
     r->setPosition(x, y);
     man_x_ = r->X();
@@ -2199,7 +2186,7 @@ UiTask<bool> BattleScene::actionAnimation(Role* r, int style, int effect_id, int
         constexpr int success_prompt_frames = 5;
         for (int j = 0; j < success_prompt_frames; j++)
         {
-            co_await drawAndPresent(animation_delay_, drawSuccess);
+            co_await waitAnimation(animation_delay_, drawSuccess);
         }
     };
     for (int i = 0; i < cycles; i++)
@@ -2279,7 +2266,7 @@ UiTask<bool> BattleScene::actionAnimation(Role* r, int style, int effect_id, int
                 renderAttackTimingCircle(i + 1, frame_count, block_roles);
                 renderBlockPrompt(in_block_window ? TimingPromptState::Press : TimingPromptState::Ready);
             };
-            co_await drawAndPresent(animation_delay_, drawAttackCircle);
+            co_await waitAnimation(animation_delay_, drawAttackCircle);
             if (!in_block_window)
             {
                 checkEnemyAttackBlockInput();
@@ -2313,7 +2300,7 @@ UiTask<bool> BattleScene::actionAnimation(Role* r, int style, int effect_id, int
         }
         else
         {
-            co_await drawAndPresent(animation_delay_);
+            co_await waitAnimation(animation_delay_);
             if (expedition33_ && r->Team == 1 && in_block_window && !blocked && (easy_block_ || checkEnemyAttackBlockInput()))
             {
                 co_await drawSuccessPrompt(i);
@@ -2557,7 +2544,7 @@ UiTask<void> BattleScene::blockAnimation(Role* attacker, const std::vector<Role*
             r->FaceTowards = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
         }
         block_light_overlay_ = { valid_roles, frame, total_frames };
-        co_await drawAndPresent(1);
+        co_await waitAnimation(1);
     }
     block_light_overlay_ = {};
     block_role_offsets_.clear();
@@ -2602,7 +2589,7 @@ UiTask<void> BattleScene::blockAnimation(Role* attacker, const std::vector<Role*
             }
             r->ActFrame = frame % frame_count;
         }
-        co_await drawAndPresent(1);
+        co_await waitAnimation(1);
     }
     for (int frame = 0; frame < rush_frames; frame++)
     {
@@ -2638,7 +2625,7 @@ UiTask<void> BattleScene::blockAnimation(Role* attacker, const std::vector<Role*
             }
             r->ActFrame = frame % frame_count;
         }
-        co_await drawAndPresent(1);
+        co_await waitAnimation(1);
     }
     for (int frame = 0; frame < attack_frames; frame++)
     {
@@ -2661,7 +2648,7 @@ UiTask<void> BattleScene::blockAnimation(Role* attacker, const std::vector<Role*
         }
         point_magic_overlay_.frame = frame;
         point_magic_overlay_.total_frames = attack_frames;
-        co_await drawAndPresent(counter_effect_delay);
+        co_await waitAnimation(counter_effect_delay);
     }
     point_magic_overlay_ = {};
     block_role_offsets_.clear();
@@ -2752,7 +2739,7 @@ UiTask<void> BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* ma
         block_role_offsets_[attacker] = { int(dx / length * back_dis * progress), int(dy / length * back_dis * progress) };
         int frame_count = act_type >= 0 ? (std::max)(1, attacker->FightFrame[act_type]) : 1;
         attacker->ActFrame = frame % frame_count;
-        co_await drawAndPresent(1);
+        co_await waitAnimation(1);
     }
     for (int frame = 0; frame < rush_frames; frame++)
     {
@@ -2776,7 +2763,7 @@ UiTask<void> BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* ma
         block_role_offsets_[attacker] = { int(back_x + (target_x - back_x) * progress), int(back_y + (target_y - back_y) * progress) };
         int frame_count = act_type >= 0 ? (std::max)(1, attacker->FightFrame[act_type]) : 1;
         attacker->ActFrame = frame % frame_count;
-        co_await drawAndPresent(1);
+        co_await waitAnimation(1);
     }
     auto path = std::format("eft/eft{:03}", magic->EffectID);
     int effect_count = TextureManager::getInstance()->getTextureGroupCount(path);
@@ -2793,7 +2780,7 @@ UiTask<void> BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* ma
             attacker->ActFrame = frame * role_frame_count / effect_frames;
         }
         layer_magic_overlay_ = { magic, frame, effect_frames };
-        co_await drawAndPresent(1);
+        co_await waitAnimation(1);
     }
     layer_magic_overlay_ = {};
     attacker->ActFrame = 0;
@@ -3006,7 +2993,7 @@ UiTask<void> BattleScene::showMagicName(std::string name)
     magic_name->setPosition(x, 150);
     magic_name->setFontSize(20);
     magic_name->setStayFrame(40);
-    co_await magic_name->run();
+    co_await flow().run(magic_name);
 }
 
 //显示数字，同时显示打退进度条
@@ -3101,7 +3088,7 @@ UiTask<void> BattleScene::showNumberAnimation(int delay, bool floating, const st
                 change.first += change.second / total_frames;
             }
         };
-        co_await drawAndPresent(delay, drawNumber);
+        co_await waitAnimation(delay, drawNumber);
     }
 
     // 渐变不能被整除，所以加回来，再重新算
@@ -3226,7 +3213,7 @@ UiTask<void> BattleScene::clearDead()
         {
             dead_alpha_ = 0;
         }
-        co_await drawAndPresent(animation_delay_);
+        co_await waitAnimation(animation_delay_);
     }
     dead_alpha_ = 255;
 
@@ -3340,7 +3327,7 @@ UiTask<void> BattleScene::calExpGot()
     }
     show_exp->setRoles(alive_teammate);
     UiSession::current().flushInput();
-    co_await show_exp->run();
+    co_await flow().run(show_exp);
 
     //升级，修炼物品
     auto diff = std::make_shared<ShowRoleDifference>();
@@ -3394,7 +3381,7 @@ UiTask<void> BattleScene::calExpGot()
         {
             diff->setTwinRole(&r0, r);
             diff->setText("升級");
-            co_await diff->run();
+            co_await flow().run(diff);
         }
 
         //修炼秘笈
@@ -3411,7 +3398,7 @@ UiTask<void> BattleScene::calExpGot()
             {
                 diff->setTwinRole(&r0, r);
                 diff->setText(std::format("修煉{}成功", item->Name));
-                co_await diff->run();
+                co_await flow().run(diff);
             }
             if (item->MakeItem[0] >= 0 && r->ExpForMakeItem >= item->NeedExpForMakeItem && Event::getInstance()->haveItemBool(item->NeedMaterial))
             {
@@ -3470,7 +3457,7 @@ UiTask<void> BattleScene::receiveAction(Role* r)
     };
     // 打开后既开始获取数据
     network_->getOpponentAction(*packet, std::move(completed));
-    if (co_await waitThis->run() != 1)
+    if (co_await flow().run(waitThis) != 1)
     {
         setExit(true);
         co_return;

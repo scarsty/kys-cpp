@@ -1,4 +1,6 @@
 #include "ScriptCifa.h"
+#include "UiFlow.h"
+#include "UISave.h"
 #include "DrawableOnCall.h"
 #include "Event.h"
 #include "EventMacro.h"
@@ -296,7 +298,7 @@ int ScriptCifa::registerEventFunctions()
 
     cifa_.register_function("autosave", [](cifa::ObjectVector&) -> cifa::Object
     {
-        Save::getInstance()->save(11);
+        UISave::autoSave();
         return {};
     });
 
@@ -403,7 +405,7 @@ int ScriptCifa::registerEventFunctions()
                 }
             });
 
-        return cifa::Object(double(CifaWorkflow::wait(node->run())));
+        return cifa::Object(double(CifaWorkflow::wait(Event::getInstance()->ui().run(node))));
     });
 
     cifa_.register_function("drawlength", [](cifa::ObjectVector& args) -> cifa::Object
@@ -483,7 +485,7 @@ int ScriptCifa::registerEventFunctions()
         auto menu = std::make_shared<MenuText>();
         menu->setStrings(items);
         menu->setPosition(x, y);
-        return cifa::Object(double(CifaWorkflow::wait(menu->run()) + 1));
+        return cifa::Object(double(CifaWorkflow::wait(Event::getInstance()->ui().run(menu)) + 1));
     });
 
     cifa_.register_function("getitemamount", [](cifa::ObjectVector& args) -> cifa::Object

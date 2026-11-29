@@ -17,7 +17,7 @@ private:
 
 public:
     virtual void draw() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
     void setTexts(TextColorLines texts) { texts_ = texts; }
     void setRollLine(int rl) { roll_line_ = rl; }
 };

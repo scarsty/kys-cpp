@@ -19,9 +19,10 @@ public:
     std::shared_ptr<Button> button_ok_, button_cancel_, button_clear_;
 
     virtual void draw() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
     virtual UiTask<void> onEntrance() override;
-    virtual UiTask<void> onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
+    UiTask<void> confirmSelection(UiFlow& ui);
     int calNeedMoney();
 
     DEFAULT_CANCEL_EXIT;

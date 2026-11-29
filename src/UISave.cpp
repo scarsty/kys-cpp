@@ -1,4 +1,6 @@
 ﻿#include "UISave.h"
+#include "UiFlow.h"
+#include "UiSession.h"
 #include "Event.h"
 #include "MainScene.h"
 #include "Save.h"
@@ -51,14 +53,19 @@ UiTask<void> UISave::onEntrance()
     return boost::cobalt::noop{};
 }
 
-UiTask<void> UISave::onPressedOK()
+void UISave::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
+}
+
+UiTask<void> UISave::confirmSelection(UiFlow& ui)
 {
     checkActiveToResult();
     if (result_ >= 0)
     {
         if (mode_ == 0)
         {
-            setExit(co_await loadSlot(result_));
+            setExit(co_await loadSlot(ui, result_));
         }
         if (mode_ == 1)
         {
@@ -69,9 +76,9 @@ UiTask<void> UISave::onPressedOK()
     }
 }
 
-UiTask<bool> UISave::loadSlot(int r)
+UiTask<bool> UISave::loadSlot(UiFlow& ui, int r)
 {
-    auto sub_scene = getPointerFromRoot<SubScene>();    //可以知道在不在子场景中
+    auto sub_scene = UiSession::current().findView<SubScene>();    //可以知道在不在子场景中
     auto save = Save::getInstance();
     auto main_scene = MainScene::getInstance();
     if (save->load(r))
@@ -104,14 +111,14 @@ UiTask<bool> UISave::loadSlot(int r)
         text->setText("存檔讀取失敗!");
         text->setFontSize(24);
         text->setTextColor({255, 0, 0});
-        co_await text->runAtPosition(Engine::getInstance()->getUIWidth() / 2 - 100, 620);
+        co_await ui.runAt(text, Engine::getInstance()->getUIWidth() / 2 - 100, 620);
     }
     co_return false;
 }
 
 void UISave::save(int r)
 {
-    auto sub_scene = getPointerFromRoot<SubScene>();    //可以知道在不在子场景中
+    auto sub_scene = UiSession::current().findView<SubScene>();    //可以知道在不在子场景中
     auto save = Save::getInstance();
     auto main_scene = MainScene::getInstance();
     main_scene->getManPosition(save->MainMapX, save->MainMapY);

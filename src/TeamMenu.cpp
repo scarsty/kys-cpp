@@ -103,7 +103,7 @@ void TeamMenu::draw()
     TextBox::draw();
 }
 
-UiTask<void> TeamMenu::onPressedOK()
+void TeamMenu::onConfirm(UiActions&, UiFlow&)
 {
     if (mode_ == 0)
     {
@@ -166,7 +166,7 @@ UiTask<void> TeamMenu::onPressedOK()
             }
         }
     }
-    return boost::cobalt::noop{};
+    return;
 }
 
 void TeamMenu::onPressedCancel()
@@ -179,22 +179,39 @@ void TeamMenu::onPressedCancel()
     }
 }
 
-UiTask<void> TeamMenu::dealEvent(EngineEvent& e)
+void TeamMenu::onInput(EngineEvent& e, UiActions& actions)
 {
-    co_await Menu::dealEvent(e);
-    if (mode_ == 0)
+    Menu::onInput(e, actions);
+    refreshSelection();
+    if (e.type == EVENT_KEY_UP)
     {
-        if (item_)
+        if (e.key.key == K_A)
         {
             for (auto h : heads_)
             {
-                //if (h->getState() != NodeNormal && !GameUtil::canUseItem(h->getRole(), item_))
-                //{
-                //    h->setState(NodeNormal);
-                //}
+                h->setState(NodeNormal);
             }
+            button_all_->setState(NodePress);
+            button_ok_->setState(NodeNormal);
+            e.key.key = K_RETURN;
+        }
+        if (e.key.key == K_O)
+        {
+            button_all_->setState(NodeNormal);
+            button_ok_->setState(NodePress);
+            e.key.key = K_RETURN;
         }
     }
+}
+
+void TeamMenu::onTick(UiActions& actions)
+{
+    Menu::onTick(actions);
+    refreshSelection();
+}
+
+void TeamMenu::refreshSelection()
+{
     if (mode_ == 1)
     {
         for (auto h : heads_)
@@ -215,24 +232,5 @@ UiTask<void> TeamMenu::dealEvent(EngineEvent& e)
     if (force_main_ && !heads_.empty())
     {
         heads_[0]->setResult(0);
-    }
-    if (e.type == EVENT_KEY_UP)
-    {
-        if (e.key.key == K_A)
-        {
-            for (auto h : heads_)
-            {
-                h->setState(NodeNormal);
-            }
-            button_all_->setState(NodePress);
-            button_ok_->setState(NodeNormal);
-            e.key.key = K_RETURN;
-        }
-        if (e.key.key == K_O)
-        {
-            button_all_->setState(NodeNormal);
-            button_ok_->setState(NodePress);
-            e.key.key = K_RETURN;
-        }
     }
 }

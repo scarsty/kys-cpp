@@ -1,9 +1,12 @@
 ﻿#pragma once
 #include "Engine.h"
 #include "UiTask.h"
+#include "UiActions.h"
 #include <functional>
 #include <memory>
 #include <vector>
+
+class UiFlow;
 
 //游戏执行和绘制的基础类，凡需要显示画面或者处理事件的，均继承自此
 //为了避免纠结，子类全部使用共享指针
@@ -11,10 +14,14 @@ class RunNode : public std::enable_shared_from_this<RunNode>
 {
 private:
     friend class UiSession;
-    static std::vector<std::shared_ptr<RunNode>> root_;    //所有需要绘制的内容都存储在这个静态向量中
+    friend class UiFlow;
+    UiActionScope* scope_{};
+    UiFlow* flow_{};
     static double global_prev_present_ticks_;
+    std::uint64_t lastUpdate_{};
 
 protected:
+    UiFlow& flow() const { assert(flow_); return *flow_; }
     std::vector<std::shared_ptr<RunNode>> childs_;
     bool visible_ = true;
     int result_ = -1;
@@ -38,7 +45,6 @@ protected:
     int tag_;
 
     static int render_message_;
-    static int use_virtual_stick_;
 
     int deal_event_ = 1;
 
@@ -51,14 +57,6 @@ public:
     static int getShowTimes();
 
     static void setRenderMessage(int m) { render_message_ = m; }
-
-    static void setUseVirtualStick(int u) { use_virtual_stick_ = u; }
-
-    static void notifyWindowResized();
-
-    static void addIntoDrawTop(std::shared_ptr<RunNode> element) { root_.push_back(element); }
-
-    static void removeFromDraw(const std::shared_ptr<RunNode>& element);
 
     void addChild(std::shared_ptr<RunNode> element);
     void addChild(std::shared_ptr<RunNode> element, int x, int y);
@@ -177,14 +175,18 @@ public:
     int findNextVisibleChild(int i0, Direct direct);
     int findFristVisibleChild();
 
-    void setExit(bool e) { exit_ = e; }
+    void setExit(bool e)
+    {
+        exit_ = e;
+        if (e && scope_) scope_->close();
+    }
 
     bool isRunning() { return running_; }
 
     void exitWithResult(int r)
     {
-        setExit(true);
         result_ = r;
+        setExit(true);
     }
 
     int getActiveChildIndex() { return active_child_; }
@@ -199,21 +201,24 @@ public:
 
     void checkActiveToResult();
 
-    //通常来说，部分与操作无关的逻辑放入draw和dealEvent都问题不大，但是建议draw中仅有绘图相关的操作
-
     virtual void backRun() {}    //节点在root中就运行，可以放入总计数器
 
     virtual void draw() {}    //如何画本节点
 
-    virtual UiTask<void> dealEvent(EngineEvent& e) { return boost::cobalt::noop{}; }    //处理事件，会一直执行，相当于主循环体
+    virtual void onInput(EngineEvent&, UiActions&) {}
+    virtual void onBusyInput(EngineEvent&) {}
+    virtual void onTick(UiActions&) {}
 
-    virtual void dealEvent2(EngineEvent& e) {}    //处理事件，执行模式和动画模式都会被执行，可用于制动
+    template<class Factory> void defer(UiActions& actions, Factory factory)
+    {
+        actions.add([keepAlive = shared_from_this(), factory = std::move(factory)] { return factory(); });
+    }
 
     virtual UiTask<void> onEntrance() { return boost::cobalt::noop{}; }    //进入本节点的事件，例如亮屏等
 
     virtual void onExit() {}    //离开本节点的事件，例如黑屏等
 
-    virtual UiTask<void> onPressedOK() { return boost::cobalt::noop{}; }    //按下回车或鼠标左键的事件，子类视情况继承或者留空
+    virtual void onConfirm(UiActions&, UiFlow&) {}    //按下回车或鼠标左键的事件，子类视情况继承或者留空
 
     virtual void onPressedCancel() {}    //按下esc或鼠标右键的事件，子类视情况继承或者留空
 
@@ -224,42 +229,22 @@ public:
     bool isPressCancel(EngineEvent& e);
 
 private:
-    static void drawAll();
+
     static void present();
     void checkFrame();
     void drawSelfChilds();
-    UiTask<void> checkStateSelfChilds(EngineEvent& e, bool check_event);
-    void backRunSelfChilds();
-    UiTask<void> dispatch(EngineEvent& event, bool interactive, bool synthetic = false);
+    void routeInput(EngineEvent& event, UiActions& actions, UiFlow& ui);
+    void tickControls(UiActions& actions);
+    void backRunSelfChilds(std::uint64_t tick);
     int checkChildState();
     void checkSelfState(EngineEvent& e);
 public:
-    UiTask<int> run(bool in_root = true);    //执行本层
-
-    UiTask<int> runAtPosition(int x = 0, int y = 0, bool in_root = true)
-    {
-        setPosition(x, y);
-        co_return co_await run(in_root);
-    }
-
-    UiTask<void> drawAndPresent(int times = 1, std::function<void()> overlay = {});
-
-    template <class T>
-    static std::shared_ptr<T> getPointerFromRoot()
-    {
-        for (int i = root_.size() - 1; i >= 0; i--)
-        {
-            std::shared_ptr<T> ptr = std::dynamic_pointer_cast<T>(root_[i]);
-            if (ptr) { return ptr; }
-        }
-        return nullptr;
-    }
 
     //每个节点应自行定义返回值，
     //需要普通退出功能的子节点，请使用下面两个宏，如退出的形式不同请自行实现
     //注意子类的子类可能会出现继承关系，需视情况处理
 #define DEFAULT_OK_EXIT \
-    virtual UiTask<void> onPressedOK() override { exitWithResult(0); return boost::cobalt::noop{}; }
+    void onConfirm(UiActions&, UiFlow&) override { exitWithResult(0); }
 #define DEFAULT_CANCEL_EXIT \
     virtual void onPressedCancel() override { exitWithResult(-1); }
 };

@@ -1,4 +1,5 @@
 ﻿#include "VirtualStick.h"
+#include "UiSession.h"
 #include "Button.h"
 #include "GameUtil.h"
 #include "Menu.h"
@@ -90,18 +91,18 @@ void VirtualStick::updateLayout()
     axis_radius_ = t->w / 2;
 }
 
-UiTask<void> VirtualStick::dealEvent(EngineEvent& e)
+void VirtualStick::sample()
 {
-    auto battle_act = RunNode::getPointerFromRoot<BattleSceneAct>();
-    auto battle = RunNode::getPointerFromRoot<BattleScene>();
-    auto main_paper = RunNode::getPointerFromRoot<MainScenePaper>();
-    auto show_exp = RunNode::getPointerFromRoot<ShowExp>();
+    auto battle_act = UiSession::current().findView<BattleSceneAct>();
+    auto battle = UiSession::current().findView<BattleScene>();
+    auto main_paper = UiSession::current().findView<MainScenePaper>();
+    auto show_exp = UiSession::current().findView<ShowExp>();
     bool is_action = battle_act != nullptr;
     bool is_paper = is_action && battle_act->usePaperPresentation();
     bool is_turn_based_paper = battle && !is_action
         && GameUtil::getInstance()->getInt("game", "battle_presentation", 0) != 0;
     bool is_any_paper = is_paper || is_turn_based_paper || main_paper != nullptr;
-    bool is_menu_active = RunNode::getPointerFromRoot<MenuText>() != nullptr;
+    bool is_menu_active = UiSession::current().findView<MenuText>() != nullptr;
     setStyle(is_action ? 1 : 0);
     int num = 0;
     auto engine = Engine::getInstance();
@@ -262,8 +263,11 @@ UiTask<void> VirtualStick::dealEvent(EngineEvent& e)
 
     auto sendGamepadButtonUp = [&](int button)
     {
-        e.type = EVENT_GAMEPAD_BUTTON_UP;
-        e.gbutton.button = button;
+        EngineEvent event{};
+        event.type = EVENT_GAMEPAD_BUTTON_UP;
+        event.common.timestamp = SDL_GetTicksNS();
+        event.gbutton.button = button;
+        UiSession::current().enqueue(event);
     };
     if (show_exp && a_just_released)
     {
@@ -298,18 +302,21 @@ UiTask<void> VirtualStick::dealEvent(EngineEvent& e)
     {
         prev_press_ = engine->getTicks();
     }
-    //一定时间内忽略鼠标事件
-    if ((e.type == EVENT_MOUSE_BUTTON_UP || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_MOTION)
-        && engine->getTicks() - prev_press_ < 500)
-    {
-        e.type = EVENT_FIRST;
-    }
     if (!pinch_active)
     {
         previous_pinch_distance_ = 0;
         previous_pinch_center_ = {};
     }
-    return boost::cobalt::noop{};
+}
+
+void VirtualStick::filterPointer(EngineEvent& e) const
+{
+    //一定时间内忽略鼠标事件
+    if ((e.type == EVENT_MOUSE_BUTTON_UP || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_MOTION)
+        && Engine::getTicks() - prev_press_ < 500)
+    {
+        e.type = EVENT_FIRST;
+    }
 }
 
 void VirtualStick::draw()

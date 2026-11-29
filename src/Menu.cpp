@@ -10,9 +10,9 @@ Menu::~Menu()
 {
 }
 
-UiTask<void> Menu::dealEvent(EngineEvent& e)
+void Menu::onInput(EngineEvent& e, UiActions& actions)
 {
-    if (deal_event_ == 0) { return boost::cobalt::noop{}; }
+    if (deal_event_ == 0) { return; }
     Direct direct = DIrectNone;
     if (ud_style_ == 0)
     {
@@ -55,86 +55,47 @@ UiTask<void> Menu::dealEvent(EngineEvent& e)
             }
         }
     }
-    //if (ud_style_ == 0)    //检查这个事件的反应比较慢
-    //{
-    //    if (e.type == EVENT_GAMEPAD_BUTTON_UP)
-    //    {
-    //        auto engine = Engine::getInstance();
-    //        if (lr_style_ == 0)
-    //        {
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_UP)
-    //            {
-    //                direct = DirectUp;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_DOWN)
-    //            {
-    //                direct = DirectDown;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_LEFT)
-    //            {
-    //                direct = DirectLeft;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_DPAD_RIGHT)
-    //            {
-    //                direct = DirectRight;
-    //            }
-    //        }
-    //        if (lr_style_ == 1)
-    //        {
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_RIGHT_SHOULDER)
-    //            {
-    //                direct = DirectRight;
-    //            }
-    //            if (e.gbutton.button == GAMEPAD_BUTTON_LEFT_SHOULDER)
-    //            {
-    //                direct = DirectLeft;
-    //            }
-    //        }
-    //    }
-    //}
-    if (ud_style_ == 0)
+    moveSelection(direct);
+    if (e.type == EVENT_MOUSE_MOTION
+        || ((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button.button == BUTTON_LEFT))
     {
-        //if (e.type == EVENT_GAMEPAD_BUTTON_DOWN)
+        size_t active_child = active_child_;
+        if (active_child_ >= 0 && active_child < childs_.size() && childs_[active_child]->getState() != NodeNormal)
         {
-            auto engine = Engine::getInstance();
-            if (lr_style_ == 0)
+            for (size_t i = 0; i < childs_.size(); i++)
             {
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
+                if (i != active_child && childs_[i]->getState() != NodeNormal)
                 {
-                    direct = DirectUp;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-                {
-                    direct = DirectDown;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-                {
-                    direct = DirectLeft;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-                {
-                    direct = DirectRight;
-                    engine->setInterValControllerPress(200);
-                }
-            }
-            if (lr_style_ == 1)
-            {
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_RIGHT_SHOULDER))
-                {
-                    direct = DirectRight;
-                    engine->setInterValControllerPress(200);
-                }
-                if (engine->gameControllerGetButton(GAMEPAD_BUTTON_LEFT_SHOULDER))
-                {
-                    direct = DirectLeft;
-                    engine->setInterValControllerPress(200);
+                    childs_[i]->setState(NodeNormal);
                 }
             }
         }
     }
+}
+
+void Menu::onTick(UiActions&)
+{
+    if (ud_style_ != 0) return;
+    auto engine = Engine::getInstance();
+    Direct direct = DIrectNone;
+    if (lr_style_ == 0)
+    {
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP)) direct = DirectUp;
+        else if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN)) direct = DirectDown;
+        else if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT)) direct = DirectLeft;
+        else if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT)) direct = DirectRight;
+    }
+    else if (lr_style_ == 1)
+    {
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_RIGHT_SHOULDER)) direct = DirectRight;
+        else if (engine->gameControllerGetButton(GAMEPAD_BUTTON_LEFT_SHOULDER)) direct = DirectLeft;
+    }
+    if (direct != DIrectNone) engine->setInterValControllerPress(200);
+    moveSelection(direct);
+}
+
+void Menu::moveSelection(Direct direct)
+{
     if (direct != DIrectNone)
     {
         //如果全都没被选中，一般是鼠标漂到外边，则先选中上次的
@@ -154,22 +115,6 @@ UiTask<void> Menu::dealEvent(EngineEvent& e)
         }
         forceActiveChild();
     }
-    if (e.type == EVENT_MOUSE_MOTION
-        || ((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button.button == BUTTON_LEFT))
-    {
-        size_t active_child = active_child_;
-        if (active_child_ >= 0 && active_child < childs_.size() && childs_[active_child]->getState() != NodeNormal)
-        {
-            for (size_t i = 0; i < childs_.size(); i++)
-            {
-                if (i != active_child && childs_[i]->getState() != NodeNormal)
-                {
-                    childs_[i]->setState(NodeNormal);
-                }
-            }
-        }
-    }
-    return boost::cobalt::noop{};
 }
 
 void Menu::arrange(int x, int y, int inc_x, int inc_y)
@@ -185,19 +130,19 @@ void Menu::arrange(int x, int y, int inc_x, int inc_y)
     }
 }
 
-UiTask<void> Menu::onPressedOK()
+void Menu::onConfirm(UiActions&, UiFlow&)
 {
     if (checkAllNormal())
     {
         result_ = -1;
-        return boost::cobalt::noop{};
+        return;
     }
     checkActiveToResult();
     if (result_ >= 0)
     {
         setExit(true);
     }
-    return boost::cobalt::noop{};
+    return;
 }
 
 void Menu::onPressedCancel()
@@ -247,15 +192,6 @@ bool Menu::checkAllMouseNotIn()
     }
     return all_not_in;
 }
-
-//void Menu::onPressedOK()
-//{
-//    pressToResult();
-//    if (result_ >= 0)
-//    {
-//        setExit(true);
-//    }
-//}
 
 MenuText::MenuText(std::vector<std::string> items) :
     MenuText()

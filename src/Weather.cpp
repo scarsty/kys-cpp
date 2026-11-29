@@ -4,17 +4,14 @@
 void Weather::draw()
 {
     auto tex = Engine::getInstance()->getTexture("scene");
-    uint8_t v = 255;
-    if (slash_)
-    {
-        v = 64 + rand() % 192;
-    }
-    Engine::getInstance()->setColor(tex, { v, v, v, 255 });
+    Engine::getInstance()->setColor(tex, { brightness_, brightness_, brightness_, 255 });
     particle_.draw();
 }
 
 void Weather::backRun()
 {
+    brightness_ = slash_ ? 64 + rand() % 192 : 255;
+    particle_.backRun();
 }
 
 void Weather::setWeather(bool north, int rain_count)

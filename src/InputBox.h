@@ -14,7 +14,7 @@ public:
     virtual ~InputBox();
     void setTitle(const std::string& t) { title_ = t; }
 
-    UiTask<void> dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
 
     virtual void draw() override;
     void setText(const std::string& text) { text_ = text; }
@@ -24,7 +24,7 @@ public:
     void setTextColor(Color c) { color_ = c; }
 
     virtual void onPressedCancel() override { exitWithResult(-1); }
-    virtual UiTask<void> onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
     virtual UiTask<void> onEntrance() override;
     void onInputFocus(bool focused) override;
 

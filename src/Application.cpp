@@ -1,4 +1,5 @@
 ﻿#include "Application.h"
+#include "UiSession.h"
 #include "Audio.h"
 #include "DayNightSystem.h"
 #include "Engine.h"
@@ -11,13 +12,13 @@
 #include "UIKeyConfig.h"
 #include <algorithm>
 
-static UiTask<void> play()
+static UiTask<void> play(UiSession& session)
 {
+    auto eventUi = Event::getInstance()->useUi(session.content);
     auto daylight = DayNightSystem::getInstance();
-    RunNode::addIntoDrawTop(daylight);
-    UiScopeExit cleanup([&] { RunNode::removeFromDraw(daylight); });
+    auto background = session.content.show(daylight);
     auto title = std::make_shared<TitleScene>();
-    co_await title->run();
+    co_await title->play(session);
 }
 
 bool Application::start()
@@ -50,7 +51,7 @@ bool Application::start()
     config();
 
     engine->setRenderMainTexture();
-    session.start(play());
+    session.start(play(session));
     return true;
 }
 
@@ -66,10 +67,10 @@ void Application::config()
     TextureManager::getInstance()->setLoadAll(game->getInt("game", "load_all_png", 0));
     UIKeyConfig::readFromString(game->getString("game", "key", ""));
     Scene::setKeyWalkDealy(game->getInt("game", "walk_speed", 20));
-    RunNode::setUseVirtualStick(game->getInt("game", "use_virtual_stick", 0));
+    UiSession::current().useVirtualStick(game->getInt("game", "use_virtual_stick", 0));
     Scene::setTileScale(game->getInt("game", "tile_scale", 1));
 #ifdef __ANDROID__
-    RunNode::setUseVirtualStick(game->getInt("game", "use_virtual_stick", 1));
+    UiSession::current().useVirtualStick(game->getInt("game", "use_virtual_stick", 1));
 #endif
     RunNode ::setRenderMessage(game->getInt("game", "render_message", 0));
     Save::getInstance()->setZipSave(game->getInt("game", "zip_save", 1));

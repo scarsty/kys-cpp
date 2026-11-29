@@ -212,6 +212,7 @@ add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/UiLoop.cpp"
         "${KYS_SRC_DIR}/UiSdlDriver.cpp"
         "${KYS_SRC_DIR}/UiSession.cpp"
+        "${KYS_SRC_DIR}/UiFlow.cpp"
         "${KYS_SRC_DIR}/UIConfig.cpp"
         "${KYS_SRC_DIR}/UIItem.cpp"
         "${KYS_SRC_DIR}/UIKeyConfig.cpp"

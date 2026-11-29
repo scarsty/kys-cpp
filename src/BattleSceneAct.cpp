@@ -1,4 +1,6 @@
 #include "BattleSceneAct.h"
+#include "UiFlow.h"
+#include "Menu.h"
 #include "GameUtil.h"
 #include "filefunc.h"
 #include <limits>
@@ -13,11 +15,6 @@ void BattleSceneAct::drawClassicPresentation()
     Engine::getInstance()->setRenderTarget("scene");
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, render_center_x_ * 2, render_center_y_ * 2);
 
-    {
-        auto p = pos90To45(pos_.x, pos_.y);
-        man_x_ = p.x;
-        man_y_ = p.y;
-    }
 
     auto whole_scene = Engine::getInstance()->getTexture("whole_scene");
     if (!whole_scene)
@@ -130,13 +127,13 @@ void BattleSceneAct::drawClassicPresentation()
         info.p = r->Pos;
         if (result_ == -1 && r->Shake)
         {
-            info.p.x += -2.5 + rand_.rand() * 5;
+            info.p.x += 2.5 * std::sin(double(current_frame_) * 2.4 + r->ID);
         }
-        r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-        info.num = calRolePic(r, r->ActType, r->ActFrame);
+        const int facing = realTowardsToFaceTowards(r->RealTowards);
+        info.num = calRolePic(r, r->ActType, r->ActFrame, facing);
         if (r->Dead)
         {
-            info.rot = r->FaceTowards >= 2 ? 90 : 270;
+            info.rot = facing >= 2 ? 90 : 270;
             info.draw_turn = 0;
         }
         if (r->Attention)
@@ -300,7 +297,34 @@ void BattleSceneAct::initializePaperPresentation()
                                                                });
     camera_focus_ = paper_presentation_.initialFocus();
     free_camera_pitch_ = std::atan(camera_height_ / free_camera_distance_);
-    camera_pos_ = camera_focus_ + Pointf{ std::cos(camera_angle_) * free_camera_distance_, std::sin(camera_angle_) * free_camera_distance_, camera_height_ };
+    updatePaperCamera();
+}
+
+void BattleSceneAct::onInput(EngineEvent& e, UiActions& actions)
+{
+    handlePaperPresentationEvent(e);
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_TAB)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+        role_->Auto = !role_->Auto;
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+        defer(actions, [this] { return confirmSurrender(); });
+}
+
+UiTask<void> BattleSceneAct::confirmSurrender()
+{
+    auto menu = std::make_shared<MenuText>();
+    menu->setStrings({ "確認", "取消" });
+    menu->setPosition(400, 300);
+    menu->setFontSize(24);
+    menu->setHaveBox(true);
+    menu->setText("認輸？");
+    menu->arrange(0, 50, 150, 0);
+    if (co_await flow().run(menu) == 0)
+    {
+        for (auto role : friends_) role->ExpGot = 0;
+        exitWithResult(1);
+    }
 }
 
 void BattleSceneAct::handlePaperPresentationEvent(EngineEvent& e)
@@ -333,7 +357,12 @@ void BattleSceneAct::handlePaperPresentationEvent(EngineEvent& e)
     {
         engine->setTouchCameraPan(-e.motion.xrel, -e.motion.yrel);
     }
-    if (!camera_locked_)
+}
+
+void BattleSceneAct::updatePaperCameraControls()
+{
+    auto engine = Engine::getInstance();
+    if (usePaperPresentation() && !camera_locked_)
     {
         if (engine->checkKeyPress(K_Z)) { free_camera_distance_ += PAPER_CAMERA_ZOOM_STEP; }
         if (engine->checkKeyPress(K_X)) { free_camera_distance_ -= PAPER_CAMERA_ZOOM_STEP; }
@@ -412,6 +441,81 @@ void BattleSceneAct::setID(int id)
     BattleMap::getInstance()->copyLayerData(info_->BattleFieldID, 1, &building_layer_);
 }
 
+void BattleSceneAct::backRun()
+{
+    auto p = pos90To45(pos_.x, pos_.y);
+    man_x_ = p.x;
+    man_y_ = p.y;
+    if (usePaperPresentation()) updatePaperCamera();
+}
+
+void BattleSceneAct::updatePaperCamera()
+{
+    auto x1 = float(COORD_COUNT * TILE_W);
+    auto y1 = float(COORD_COUNT * TILE_W);
+    if (camera_focus_.norm() == 0)
+    {
+        camera_focus_ = { x1, y1, 0 };
+    }
+    Role* locked_role = role_ && camera_locked_ ? findNearestEnemy(role_->Team, role_->Pos) : nullptr;
+    if (locked_role)
+    {
+        camera_focus_ = { locked_role->Pos.x, locked_role->Pos.y, 0 };
+    }
+    else if (role_)
+    {
+        camera_focus_ = { role_->Pos.x, role_->Pos.y, 0 };
+    }
+    Pointf camera_dir;
+    if (camera_locked_ && role_)
+    {
+        camera_dir = Pointf{ role_->Pos.x - camera_focus_.x, role_->Pos.y - camera_focus_.y, 0 };
+        if (camera_dir.norm() == 0)
+        {
+            camera_dir = role_->RealTowards;
+            camera_dir.z = 0;
+            if (camera_dir.norm() == 0)
+            {
+                camera_dir = { 0, 1, 0 };
+            }
+        }
+        camera_dir.normTo(PAPER_CAMERA_DEFAULT_DISTANCE);
+        camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
+        camera_angle_ = std::atan2(camera_dir.y, camera_dir.x);
+        camera_pos_ = { role_->Pos.x + camera_dir.x, role_->Pos.y + camera_dir.y, camera_height_ };
+    }
+    else
+    {
+        if (camera_distance_ <= 0)
+        {
+            camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
+        }
+        free_camera_distance_ = camera_distance_;
+        camera_height_ = camera_distance_ * std::tan(free_camera_pitch_);
+        camera_dir = { std::cos(camera_angle_) * camera_distance_, std::sin(camera_angle_) * camera_distance_, 0 };
+        camera_pos_ = { camera_focus_.x + camera_dir.x, camera_focus_.y + camera_dir.y, camera_height_ };
+    }
+    camera_.center = camera_focus_;
+    camera_.pos = camera_pos_;
+    if (paper_shake_ > 0)
+    {
+        Pointf shake_offset = { float(rand_.rand_int(3) - rand_.rand_int(3)) * 2.0f,
+            float(rand_.rand_int(3) - rand_.rand_int(3)) * 2.0f, 0 };
+        camera_.center += shake_offset;
+        camera_.pos += shake_offset;
+        paper_shake_--;
+    }
+    camera_height_ = camera_pos_.z;
+    if (!camera_locked_)
+    {
+        camera_distance_ = Pointf{ camera_pos_.x - camera_focus_.x, camera_pos_.y - camera_focus_.y, 0 }.norm();
+        free_camera_distance_ = camera_distance_;
+    }
+    camera_angle_ = std::atan2(camera_pos_.y - camera_focus_.y, camera_pos_.x - camera_focus_.x);
+    camera_.setFov(PaperSky::CameraFov);
+    camera_.setViewport(float(render_center_x_ * 2), float(render_center_y_ * 2));
+}
+
 void BattleSceneAct::drawPaperPresentation()
 {
     //在这个模式下，使用的是直角坐标
@@ -419,11 +523,6 @@ void BattleSceneAct::drawPaperPresentation()
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, render_center_x_ * 2, render_center_y_ * 2);
 
     //以下是计算出需要画的区域，先画到一个大图上，再转贴到窗口
-    {
-        auto p = pos90To45(pos_.x, pos_.y);
-        man_x_ = p.x;
-        man_y_ = p.y;
-    }
     //一整块地面
     auto earth_texture = Engine::getInstance()->getTexture("earth");
     auto earth_texture2 = Engine::getInstance()->getTexture("earth2");
@@ -469,69 +568,7 @@ void BattleSceneAct::drawPaperPresentation()
             }
             float ground_source_offset_x = std::max(0.0f, (ground_texture_wf - wf) * 0.5f);
             float ground_source_offset_y = std::max(0.0f, (ground_texture_hf - hf) * 0.5f);
-            auto x1 = wf / 2;
-            auto y1 = hf / 2;
-            if (camera_focus_.norm() == 0)
-            {
-                camera_focus_ = { x1, y1, 0 };
-            }
             Role* locked_role = role_ && camera_locked_ ? findNearestEnemy(role_->Team, role_->Pos) : nullptr;
-            if (locked_role)
-            {
-                camera_focus_ = { locked_role->Pos.x, locked_role->Pos.y, 0 };
-            }
-            else if (role_)
-            {
-                camera_focus_ = { role_->Pos.x, role_->Pos.y, 0 };
-            }
-            Pointf camera_dir;
-            if (camera_locked_)
-            {
-                camera_dir = Pointf{ role_->Pos.x - camera_focus_.x, role_->Pos.y - camera_focus_.y, 0 };
-                if (camera_dir.norm() == 0)
-                {
-                    camera_dir = role_->RealTowards;
-                    camera_dir.z = 0;
-                    if (camera_dir.norm() == 0)
-                    {
-                        camera_dir = { 0, 1, 0 };
-                    }
-                }
-                camera_dir.normTo(PAPER_CAMERA_DEFAULT_DISTANCE);
-                camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
-                camera_angle_ = std::atan2(camera_dir.y, camera_dir.x);
-                camera_pos_ = { role_->Pos.x + camera_dir.x, role_->Pos.y + camera_dir.y, camera_height_ };
-            }
-            else
-            {
-                if (camera_distance_ <= 0)
-                {
-                    camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
-                }
-                free_camera_distance_ = camera_distance_;
-                camera_height_ = camera_distance_ * std::tan(free_camera_pitch_);
-                camera_dir = { std::cos(camera_angle_) * camera_distance_, std::sin(camera_angle_) * camera_distance_, 0 };
-                camera_pos_ = { camera_focus_.x + camera_dir.x, camera_focus_.y + camera_dir.y, camera_height_ };
-            }
-            camera_.center = camera_focus_;
-            camera_.pos = camera_pos_;
-            if (paper_shake_ > 0)
-            {
-                Pointf shake_offset = { float(rand_.rand_int(3) - rand_.rand_int(3)) * 2.0f,
-                    float(rand_.rand_int(3) - rand_.rand_int(3)) * 2.0f, 0 };
-                camera_.center += shake_offset;
-                camera_.pos += shake_offset;
-                paper_shake_--;
-            }
-            camera_height_ = camera_pos_.z;
-            if (!camera_locked_)
-            {
-                camera_distance_ = Pointf{ camera_pos_.x - camera_focus_.x, camera_pos_.y - camera_focus_.y, 0 }.norm();
-                free_camera_distance_ = camera_distance_;
-            }
-            camera_angle_ = std::atan2(camera_pos_.y - camera_focus_.y, camera_pos_.x - camera_focus_.x);
-            camera_.setFov(PaperSky::CameraFov);
-            camera_.setViewport(float(render_center_x_ * 2), float(render_center_y_ * 2));
             Pointf view_dir = camera_.center - camera_.pos;
             view_dir.z = 0;
             if (view_dir.norm() == 0)
@@ -567,17 +604,14 @@ void BattleSceneAct::drawPaperPresentation()
                     continue;
                 }
                 PaperSprite sprite;
-                if (r->RealTowards.norm() > 0.001)
-                {
-                    r->FaceTowards = realTowardsToCameraFaceTowards(r->RealTowards, view_dir, paper_right, r->FaceTowards);
-                }
-                sprite.tex = TextureManager::getInstance()->getTexture(std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActType, r->ActFrame));
+                const int facing = realTowardsToCameraFaceTowards(r->RealTowards, view_dir, paper_right, r->FaceTowards);
+                sprite.tex = TextureManager::getInstance()->getTexture(std::format("fight/fight{:03}", r->HeadID), calRolePic(r, r->ActType, r->ActFrame, facing));
                 sprite.anchor = to_paper_anchor(r->Pos);
                 sprite.alpha = r->Attention ? 255 - r->Attention * 4 : 255;
                 sprite.turn = r->Dead ? 0 : 1;
                 if (r->Dead || r->HP <= 0)
                 {
-                    sprite.rotation = r->FaceTowards >= 2 ? 90 : 270;
+                    sprite.rotation = facing >= 2 ? 90 : 270;
                     sprite.turn = 0;
                 }
                 if (battle_cursor_->isRunning() && !acting_role_->isAuto())
@@ -586,7 +620,7 @@ void BattleSceneAct::drawPaperPresentation()
                 }
                 if (result_ == -1 && r->Shake)
                 {
-                    sprite.anchor.x += -2.5 + rand_.rand() * 5;
+                    sprite.anchor.x += 2.5 * std::sin(double(current_frame_) * 2.4 + r->ID);
                 }
                 sprite.depth = calc_depth(sprite.anchor);
                 push_sprite(std::move(sprite));
@@ -721,10 +755,10 @@ void BattleSceneAct::drawPaperPresentation()
             info.p = r->Pos;
             if (result_ == -1 && r->Shake)
             {
-                info.p.x += -2.5 + rand_.rand() * 5;
+                info.p.x += 2.5 * std::sin(double(current_frame_) * 2.4 + r->ID);
             }
-            r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-            info.num = calRolePic(r, r->ActType, r->ActFrame);
+            const int facing = realTowardsToFaceTowards(r->RealTowards);
+            info.num = calRolePic(r, r->ActType, r->ActFrame, facing);
             //if (r->HurtFrame)
             //{
             //    if (r->HurtFrame % 2 == 1)
@@ -1002,4 +1036,49 @@ int BattleSceneAct::realTowardsToCameraFaceTowards(const Pointf& dir, const Poin
     if (right < 0 && forward >= 0) { return Towards_LeftUp; }
     if (right < 0 && forward < 0) { return Towards_LeftDown; }
     return Towards_None;
+}
+
+int BattleSceneAct::calRolePic(Role* r, int style, int frame, int facing)
+{
+    if (facing < 0) facing = r->FaceTowards;
+    if (style < 0 || style >= 5)
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            if (r->FightFrame[i] > 0)
+            {
+                return r->FightFrame[i] * facing;
+            }
+        }
+        return facing;
+    }
+    if (r->FightFrame[style] <= 0)
+    {
+        //改为选一个存在的动作，否则看不出是在攻击
+        for (int i = 0; i < 5; i++)
+        {
+            if (r->FightFrame[i] > 0)
+            {
+                style = i;
+            }
+        }
+    }
+    int total = 0;
+    for (int i = 0; i < 5; i++)
+    {
+        if (i == style)
+        {
+            //停留在最后一帧
+            if (frame < r->FightFrame[style] - 2)
+            {
+                return total + r->FightFrame[style] * facing + frame;
+            }
+            else
+            {
+                return total + r->FightFrame[style] * facing + r->FightFrame[style] - 2;
+            }
+        }
+        total += r->FightFrame[i] * 4;
+    }
+    return facing;
 }

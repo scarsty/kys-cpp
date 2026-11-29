@@ -1,7 +1,7 @@
 ﻿#include "MainScene.h"
+#include "UiFlow.h"
 #include "Console.h"
 #include "DayNightSystem.h"
-#include "Fade.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "GrpIdxFile.h"
@@ -258,7 +258,99 @@ void MainScene::backRun()
     Weather::getInstance()->setWeather(inNorth(), view_cloud_);
 }
 
-UiTask<void> MainScene::dealEvent(EngineEvent& e)
+void MainScene::onInput(EngineEvent& e, UiActions& actions)
+{
+    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        cancelWalking();
+        way_que_.clear();
+        setMouseEventPoint(-1, -1);
+        defer(actions, [this] { return Console::openConsole(flow()); });
+    }
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+    {
+        cancelWalking();
+        way_que_.clear();
+        setMouseEventPoint(-1, -1);
+        defer(actions, [this]() -> UiTask<void> { co_await flow().run(UI::getInstance()); });
+    }
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    {
+        int x, y;
+        if (!Engine::getInstance()->windowToUISpace(e.button.x, e.button.y, x, y, false)) return;
+        walkToPointer(x, y);
+    }
+}
+
+void MainScene::walkToPointer(int mx, int my)
+{
+    setMouseEventPoint(-1, -1);
+    Point p = getWalkingMousePosition(mx, my);
+    int x = walking_ ? walk_to_.x : man_x_;
+    int y = walking_ ? walk_to_.y : man_y_;
+    way_que_.clear();
+    if (canWalk(p.x, p.y) /* && !isOutScreen(p.x, p.y)*/)
+    {
+        FindWay(x, y, p.x, p.y);
+    }
+    //如果是建筑，在此建筑的附近试图查找入口
+    if (isBuilding(p.x, p.y))
+    {
+        int buiding_x = build_x_layer_.data(p.x, p.y);
+        int buiding_y = build_y_layer_.data(p.x, p.y);
+        bool found_entrance = false;
+        for (int ix = buiding_x + 1; ix > buiding_x - 9; ix--)
+        {
+            for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
+            {
+                if (!isOutLine(ix, iy) && build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && findEntrance(ix, iy) >= 0)
+                {
+                    p.x = ix;
+                    p.y = iy;    //p的值变化了
+                    found_entrance = true;
+                    break;
+                }
+            }
+            if (found_entrance)
+            {
+                break;
+            }
+        }
+        if (found_entrance)
+        {
+            //在入口四周查找一个可以走到的地方
+            std::vector<Point> ps;
+            if (canWalk(p.x - 1, p.y))
+            {
+                ps.push_back({ p.x - 1, p.y });
+            }
+            if (canWalk(p.x + 1, p.y))
+            {
+                ps.push_back({ p.x + 1, p.y });
+            }
+            if (canWalk(p.x, p.y - 1))
+            {
+                ps.push_back({ p.x, p.y - 1 });
+            }
+            if (canWalk(p.x, p.y + 1))
+            {
+                ps.push_back({ p.x, p.y + 1 });
+            }
+            if (!ps.empty())
+            {
+                RandomDouble r;
+                int i = r.rand_int(ps.size());
+                FindWay(x, y, ps[i].x, ps[i].y);
+                setMouseEventPoint(p.x, p.y);
+            }
+        }
+    }
+}
+
+UiTask<void> MainScene::advance()
 {
     auto engine = Engine::getInstance();
     bool arrived = updateWalking();
@@ -291,30 +383,10 @@ UiTask<void> MainScene::dealEvent(EngineEvent& e)
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
         sub_map->setTowards(towards_);
         sub_map->setForceBeginEvent(std::exchange(force_event_, -1));
-        co_await sub_map->run();
+        co_await flow().run(sub_map);
         towards_ = sub_map->towards_;
-        //Fade::fadeIn(8);
     }
 
-    // Tab激活控制台
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        cancelWalking();
-        way_que_.clear();
-        setMouseEventPoint(-1, -1);
-        co_await Console::openConsole();
-    }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        //|| (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START)
-        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
-    {
-        cancelWalking();
-        way_que_.clear();
-        setMouseEventPoint(-1, -1);
-        co_await UI::getInstance()->run();
-    }
     //LOG("{} {} {}\n",current_frame_, Engine::getTicks(), Timer::getNowAsString());
     int x = man_x_, y = man_y_;
     if (!walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
@@ -410,73 +482,7 @@ UiTask<void> MainScene::dealEvent(EngineEvent& e)
     cursor_x_ = cursor.x;
     cursor_y_ = cursor.y;
 
-    //鼠标寻路
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
-    {
-        setMouseEventPoint(-1, -1);
-        int mx, my;
-        Engine::getInstance()->getMouseStateInStartWindow(mx, my);
-        Point p = getWalkingMousePosition(mx, my);
-        x = walking_ ? walk_to_.x : man_x_;
-        y = walking_ ? walk_to_.y : man_y_;
-        way_que_.clear();
-        if (canWalk(p.x, p.y) /* && !isOutScreen(p.x, p.y)*/)
-        {
-            FindWay(x, y, p.x, p.y);
-        }
-        //如果是建筑，在此建筑的附近试图查找入口
-        if (isBuilding(p.x, p.y))
-        {
-            int buiding_x = build_x_layer_.data(p.x, p.y);
-            int buiding_y = build_y_layer_.data(p.x, p.y);
-            bool found_entrance = false;
-            for (int ix = buiding_x + 1; ix > buiding_x - 9; ix--)
-            {
-                for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
-                {
-                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && co_await checkEntrance(ix, iy, true))
-                    {
-                        p.x = ix;
-                        p.y = iy;    //p的值变化了
-                        found_entrance = true;
-                        break;
-                    }
-                }
-                if (found_entrance)
-                {
-                    break;
-                }
-            }
-            if (found_entrance)
-            {
-                //在入口四周查找一个可以走到的地方
-                std::vector<Point> ps;
-                if (canWalk(p.x - 1, p.y))
-                {
-                    ps.push_back({ p.x - 1, p.y });
-                }
-                if (canWalk(p.x + 1, p.y))
-                {
-                    ps.push_back({ p.x + 1, p.y });
-                }
-                if (canWalk(p.x, p.y - 1))
-                {
-                    ps.push_back({ p.x, p.y - 1 });
-                }
-                if (canWalk(p.x, p.y + 1))
-                {
-                    ps.push_back({ p.x, p.y + 1 });
-                }
-                if (!ps.empty())
-                {
-                    RandomDouble r;
-                    int i = r.rand_int(ps.size());
-                    FindWay(x, y, ps[i].x, ps[i].y);
-                    setMouseEventPoint(p.x, p.y);
-                }
-            }
-        }
-    }
+
     if (!walking_) { walk_next_started_ = -1; }
 }
 
@@ -496,9 +502,6 @@ void MainScene::onExit()
 {
 }
 
-void MainScene::onPressedCancel()
-{
-}
 
 void MainScene::tryWalk(int x, int y)
 {
@@ -561,50 +564,54 @@ bool MainScene::canWalk(int x, int y)
     }
 }
 
-UiTask<bool> MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)
+int MainScene::findEntrance(int x, int y) const
 {
     for (int i = 0; i < Save::getInstance()->getSubMapInfos().size(); i++)
     {
         auto s = Save::getInstance()->getSubMapInfo(i);
         if (x == s->MainEntranceX1 && y == s->MainEntranceY1 || x == s->MainEntranceX2 && y == s->MainEntranceY2)
         {
-            bool can_enter = false;
-            if (s->EntranceCondition == 0)
+            return i;
+        }
+    }
+    return -1;
+}
+
+UiTask<bool> MainScene::checkEntrance(int x, int y)
+{
+    int i = findEntrance(x, y);
+    if (i < 0) co_return false;
+    auto s = Save::getInstance()->getSubMapInfo(i);
+    bool can_enter = false;
+    if (s->EntranceCondition == 0)
+    {
+        can_enter = true;
+    }
+    else if (s->EntranceCondition == 2)
+    {
+        //注意进入条件2的设定
+        for (auto r : Save::getInstance()->Team)
+        {
+            if (auto role = Save::getInstance()->getRole(r); role && role->Speed >= 70)
             {
                 can_enter = true;
-            }
-            else if (s->EntranceCondition == 2)
-            {
-                //注意进入条件2的设定
-                for (auto r : Save::getInstance()->Team)
-                {
-                    if (Save::getInstance()->getRole(r)->Speed >= 70)
-                    {
-                        can_enter = true;
-                        break;
-                    }
-                }
-            }
-            if (only_check)
-            {
-                co_return true;
-            }
-            if (can_enter)
-            {
-                cancelWalking();
-                way_que_.clear();
-                setMouseEventPoint(-1, -1);
-                UISave::autoSave();
-                //这里看起来要主动多画一帧，待修
-                co_await drawAndPresent();
-                auto sub_map = std::make_shared<SubScene>(i);
-                sub_map->setManViewPosition(s->EntranceX, s->EntranceY);
-                co_await sub_map->run();
-                towards_ = sub_map->towards_;
-                //Fade::fadeIn(8);
-                co_return true;
+                break;
             }
         }
+    }
+    if (can_enter)
+    {
+        cancelWalking();
+        way_que_.clear();
+        setMouseEventPoint(-1, -1);
+        UISave::autoSave();
+        //这里看起来要主动多画一帧，待修
+        co_await waitAnimation();
+        auto sub_map = std::make_shared<SubScene>(i);
+        sub_map->setManViewPosition(s->EntranceX, s->EntranceY);
+        co_await flow().run(sub_map);
+        towards_ = sub_map->towards_;
+        co_return true;
     }
     co_return false;
 }

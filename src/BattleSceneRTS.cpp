@@ -1,4 +1,5 @@
 ﻿#include "BattleSceneRTS.h"
+#include "UiFlow.h"
 #include "Audio.h"
 #include "Event.h"
 #include "Font.h"
@@ -134,11 +135,6 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
         selecting_ = false;
         panning_ = false;
         return;
-    }
-    if (e.type == EVENT_WINDOW_FOCUS_LOST || e.type == EVENT_WINDOW_RESIZED)
-    {
-        selecting_ = false;
-        panning_ = false;
     }
     if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == BUTTON_RIGHT)
     {
@@ -338,30 +334,16 @@ void BattleSceneRTS::layoutTeamHeads()
     }
 }
 
-UiTask<void> BattleSceneRTS::dealEvent(EngineEvent& e)
+void BattleSceneRTS::onInput(EngineEvent& e, UiActions& actions)
 {
     handleSelectionEvent(e);
-    updateEdgeScroll();
     if (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-    {
-        auto menu = std::make_shared<MenuText>();
-        menu->setStrings({ "確認", "取消" });
-        menu->setPosition(400, 300);
-        menu->setFontSize(24);
-        menu->setHaveBox(true);
-        menu->setText("認輸？");
-        menu->arrange(0, 50, 150, 0);
-        if (co_await menu->run() == 0)
-        {
-            result_ = 1;
-            for (auto r : friends_)
-            {
-                r->ExpGot = 0;
-            }
-            setExit(true);
-            co_return;
-        }
-    }
+        defer(actions, [this] { return confirmSurrender(); });
+}
+
+UiTask<void> BattleSceneRTS::advance()
+{
+    updateEdgeScroll();
     simulation_tick_ = (simulation_tick_ + 1) % 2;
     if (simulation_tick_ != 0)
     {
@@ -388,9 +370,6 @@ UiTask<void> BattleSceneRTS::dealEvent(EngineEvent& e)
     co_await backRun1();
 }
 
-void BattleSceneRTS::dealEvent2(EngineEvent& e)
-{
-}
 
 UiTask<void> BattleSceneRTS::onEntrance()
 {
@@ -494,7 +473,7 @@ UiTask<void> BattleSceneRTS::onEntrance()
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setMode(1);
         team_menu->setForceMainRole(true);
-        co_await team_menu->run();
+        co_await flow().run(team_menu);
 
         for (auto r : team_menu->getRoles())
         {
@@ -1720,48 +1699,6 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
     //LOG("{} attack {} with {} as {}, hurt {}\n", ae.Attacker->Name, r->Name, ae.UsingMagic->Name, ae.OperationType, int(hurt));
 }
 
-int BattleSceneRTS::calRolePic(Role* r, int style, int frame)
-{
-    if (style < 0 || style >= 5)
-    {
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                return r->FightFrame[i] * r->FaceTowards;
-            }
-        }
-    }
-    if (r->FightFrame[style] <= 0)
-    {
-        //改为选一个存在的动作，否则看不出是在攻击
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                style = i;
-            }
-        }
-    }
-    int total = 0;
-    for (int i = 0; i < 5; i++)
-    {
-        if (i == style)
-        {
-            //停留在最后一帧
-            if (frame < r->FightFrame[style] - 2)
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
-            }
-            else
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + r->FightFrame[style] - 2;
-            }
-        }
-        total += r->FightFrame[i] * 4;
-    }
-    return r->FaceTowards;
-}
 
 void BattleSceneRTS::makeSpecialMagicEffect()
 {

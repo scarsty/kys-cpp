@@ -17,9 +17,10 @@ public:
     void setMode(int m) { mode_ = m; }
 
     UiTask<void> onEntrance() override;
-    virtual UiTask<void> onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
+    UiTask<void> confirmSelection(UiFlow& ui);
 
-    static UiTask<bool> loadSlot(int r);
+    static UiTask<bool> loadSlot(UiFlow& ui, int r);
     static void save(int r);
     static void autoSave() { save(AUTO_SAVE_ID); }
 };

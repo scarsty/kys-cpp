@@ -1,4 +1,5 @@
 ﻿#include "BattleSceneSekiro.h"
+#include "UiFlow.h"
 #include "Audio.h"
 #include "Event.h"
 #include "GameUtil.h"
@@ -87,9 +88,9 @@ void BattleSceneSekiro::drawClassicExtraEffects()
     }
 }
 
-UiTask<void> BattleSceneSekiro::dealEvent(EngineEvent& e)
+UiTask<void> BattleSceneSekiro::advance()
 {
-    handlePaperPresentationEvent(e);
+    updatePaperCameraControls();
     auto engine = Engine::getInstance();
     auto r = role_;
     //LOG("{},{}, {},{}\n", r->Velocity.x, r->Velocity.y, r->Acceleration.x, r->Acceleration.y);
@@ -130,35 +131,6 @@ UiTask<void> BattleSceneSekiro::dealEvent(EngineEvent& e)
 
     Pointf pos = r->Pos;
     double speed = std::min(4.0, r->Speed / 30.0);
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK)
-    {
-        if (r->Auto == 0) { r->Auto = 1; }
-        else
-        {
-            r->Auto = 0;
-        }
-    }
-    if (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE
-        || e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START)
-    {
-        auto menu2 = std::make_shared<MenuText>();
-        menu2->setStrings({ "確認", "取消" });
-        menu2->setPosition(400, 300);
-        menu2->setFontSize(24);
-        menu2->setHaveBox(true);
-        menu2->setText("認輸？");
-        menu2->arrange(0, 50, 150, 0);
-        if (co_await menu2->run() == 0)
-        {
-            result_ = 1;
-            for (auto r : friends_)
-            {
-                r->ExpGot = 0;
-            }
-            setExit(true);
-        }
-    }
     if (r->Dead == 0)
     {
         if (r->Frozen == 0 && r->CoolDown == 0 && r->Breathless == 0)
@@ -381,9 +353,6 @@ UiTask<void> BattleSceneSekiro::dealEvent(EngineEvent& e)
     co_await backRun1();
 }
 
-void BattleSceneSekiro::dealEvent2(EngineEvent& e)
-{
-}
 
 UiTask<void> BattleSceneSekiro::onEntrance()
 {
@@ -481,7 +450,7 @@ UiTask<void> BattleSceneSekiro::onEntrance()
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setMode(1);
         team_menu->setForceMainRole(true);
-        co_await team_menu->run();
+        co_await flow().run(team_menu);
 
         for (auto r : team_menu->getRoles())
         {
@@ -1711,47 +1680,4 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
         }
     }
     //LOG("{} attack {} with {} as {}, hurt {}\n", ae.Attacker->Name, r->Name, ae.UsingMagic->Name, ae.OperationType, int(hurt));
-}
-
-int BattleSceneSekiro::calRolePic(Role* r, int style, int frame)
-{
-    if (style < 0 || style >= 5)
-    {
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                return r->FightFrame[i] * r->FaceTowards;
-            }
-        }
-    }
-    if (r->FightFrame[style] <= 0)
-    {
-        //改为选一个存在的动作，否则看不出是在攻击
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                style = i;
-            }
-        }
-    }
-    int total = 0;
-    for (int i = 0; i < 5; i++)
-    {
-        if (i == style)
-        {
-            //停留在最后一帧
-            if (frame < r->FightFrame[style] - 2)
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
-            }
-            else
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + r->FightFrame[style] - 2;
-            }
-        }
-        total += r->FightFrame[i] * 4;
-    }
-    return r->FaceTowards;
 }

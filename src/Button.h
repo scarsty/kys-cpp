@@ -14,7 +14,7 @@ public:
     virtual ~Button();
 
     //void InitMumber();
-    UiTask<void> dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
     void draw() override;
 
     int getTexutreID() { return texture_normal_id_; }
@@ -29,9 +29,9 @@ class ButtonGetKey : public Button
 {
 public:
     virtual ~ButtonGetKey();
-    UiTask<void> dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
 
-    virtual UiTask<void> onPressedOK() override { return boost::cobalt::noop{}; }
+    virtual void onConfirm(UiActions&, UiFlow&) override { }
 
     virtual void onPressedCancel() override {}
 };

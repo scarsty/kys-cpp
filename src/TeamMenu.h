@@ -27,9 +27,11 @@ public:
 
     virtual UiTask<void> onEntrance() override;
     virtual void draw() override;
-    virtual UiTask<void> onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
     virtual void onPressedCancel() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    void refreshSelection();
+    void onTick(UiActions& actions) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
 
     Role* getRole();
     std::vector<Role*> getRoles();

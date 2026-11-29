@@ -39,8 +39,9 @@ public:
 
     //继承自基类的函数
     virtual void draw() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;     //战场主循环
-    virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    UiTask<void> advance() override;
+    void onBusyInput(EngineEvent& e) override;
     virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
     virtual void backRun() override;
@@ -177,7 +178,7 @@ public:
     virtual void resetRolesAct();                                           //设置所有人未行动过
     virtual int calMoveStep(Role* r);                                       //计算可移动步数(考虑装备)
     virtual int calActionStep(int ability) { return ability / 15 + 1; }     //依据能力值计算行动的范围步数
-    virtual int calRolePic(Role* r, int style = -1, int frame = 0);         //依据动作帧数计算角色的贴图编号
+    virtual int calRolePic(Role* r, int style = -1, int frame = 0, int facing = -1);         //依据动作帧数计算角色的贴图编号
 
     //计算可以被选择的范围，会改写选择层
     //mode含义：0-移动，受步数和障碍影响；1攻击用毒医疗等仅受步数影响；2查看状态，全都能选；3仅能选直线的格子；4仅能选自己

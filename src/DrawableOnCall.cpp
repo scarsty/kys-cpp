@@ -20,11 +20,10 @@ void DrawableOnCall::draw()
     draw_(this);
 }
 
-UiTask<void> DrawableOnCall::dealEvent(EngineEvent& e)
+void DrawableOnCall::onInput(EngineEvent& e, UiActions& actions)
 {
     if (deal_event_)
     {
         deal_event_(this, e);
     }
-    return boost::cobalt::noop{};
 }

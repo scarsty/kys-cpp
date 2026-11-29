@@ -3,22 +3,12 @@
 #include "Font.h"
 #include "GameUtil.h"
 #include "McpServer.h"
-#include "VirtualStick.h"
 
-std::vector<std::shared_ptr<RunNode>> RunNode::root_;
 double RunNode::global_prev_present_ticks_ = 0;
 int RunNode::render_message_ = 0;
-int RunNode::use_virtual_stick_ = 0;
-
-static std::shared_ptr<VirtualStick>& virtual_stick()
-{
-    static std::shared_ptr<VirtualStick> v = std::make_shared<VirtualStick>();
-    return v;
-}
-
 int RunNode::getShowTimes()
 {
-    return static_cast<int>(std::chrono::duration<double, std::milli>(global_prev_present_ticks_) / UiLoop::AnimationInterval);
+    return static_cast<int>(UiLoop::current().animationFrame());
 }
 
 void RunNode::onWindowResized()
@@ -29,53 +19,6 @@ void RunNode::onWindowResized()
         {
             child->onWindowResized();
         }
-    }
-}
-
-void RunNode::notifyWindowResized()
-{
-    for (auto& node : root_)
-    {
-        if (node)
-        {
-            node->onWindowResized();
-        }
-    }
-    if (use_virtual_stick_)
-    {
-        virtual_stick()->onWindowResized();
-    }
-}
-
-void RunNode::drawAll()
-{
-    //从最后一个独占屏幕的场景开始画
-    int begin_base = 0;
-    for (int i = 0; i < root_.size(); i++)    //记录最后一个全屏的层
-    {
-        root_[i]->backRunSelfChilds();
-        if (root_[i]->full_window_)
-        {
-            begin_base = i;
-        }
-    }
-    for (int i = begin_base; i < root_.size(); i++)    //从最后一个全屏层开始画
-    {
-        root_[i]->drawSelfChilds();
-    }
-    if (use_virtual_stick_)
-    {
-        virtual_stick()->drawSelfChilds();
-    }
-}
-
-//从绘制的根节点移除
-void RunNode::removeFromDraw(const std::shared_ptr<RunNode>& element)
-{
-    auto it = std::find(root_.begin(), root_.end(), element);
-    if (it != root_.end())
-    {
-        root_.erase(it);
     }
 }
 
@@ -255,7 +198,7 @@ void RunNode::checkFrame()
 {
     if (stay_frame_ > 0 && current_frame_ >= stay_frame_)
     {
-        exit_ = true;
+        setExit(true);
     }
 }
 
@@ -299,56 +242,38 @@ void RunNode::drawSelfChilds()
 //处理自身的事件响应
 //只处理当前的节点和当前节点的子节点，检测鼠标是否在范围内
 //注意全屏类的节点要一直接受事件
-UiTask<void> RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event)
+void RunNode::routeInput(EngineEvent& event, UiActions& actions, UiFlow& ui)
 {
-    //if (exit_) { return; }
-    if (visible_ || full_window_)
-    {
-        const auto generation = UiSession::current().inputGeneration();
-        // A callback can replace its siblings or suspend in a nested modal.
-        const auto children = childs_;
-        for (int i = static_cast<int>(children.size()) - 1; i >= 0; --i)
-        {
-            co_await children[i]->checkStateSelfChilds(e, check_event);
-            if (generation != UiSession::current().inputGeneration()) co_return;
-        }
-        if (check_event)
-        {
-            checkSelfState(e);
-            int r = checkChildState();
-            if (r >= 0)
-            {
-                active_child_ = r;
-            }
-            //可以在dealEvent中改变原有状态，强制设置某些情况
-            if (deal_event_)
-            {
-                co_await dealEvent(e);
-                if (generation != UiSession::current().inputGeneration()) co_return;
-                //为简化代码，将按下回车和ESC的操作写在此处
-                if (isPressOK(e))
-                {
-                    co_await onPressedOK();
-                    //setAllChildState(Normal);
-                }
-                if (isPressCancel(e))
-                {
-                    onPressedCancel();
-                    //setAllChildState(Normal);
-                }
-            }
-        }
-        dealEvent2(e);
-    }
-    else
-    {
-        state_ = NodeNormal;
-    }
+    if (!visible_ && !full_window_) { state_ = NodeNormal; return; }
+    // A synchronous selection change may replace controls during dispatch.
+    const auto children = childs_;
+    for (auto it = children.rbegin(); it != children.rend(); ++it)
+        (*it)->routeInput(event, actions, ui);
+    checkSelfState(event);
+    const int active = checkChildState();
+    if (active >= 0) active_child_ = active;
+    if (!deal_event_) return;
+    onInput(event, actions);
+    if (isPressOK(event)) onConfirm(actions, ui);
+    if (isPressCancel(event)) onPressedCancel();
 }
 
-void RunNode::backRunSelfChilds()
+void RunNode::tickControls(UiActions& actions)
 {
-    for (const auto& child : childs_) child->backRunSelfChilds();
+    if (!visible_ && !full_window_) return;
+    const auto children = childs_;
+    for (auto it = children.rbegin(); it != children.rend(); ++it)
+        (*it)->tickControls(actions);
+    const int active = checkChildState();
+    if (active >= 0) active_child_ = active;
+    if (deal_event_) onTick(actions);
+}
+
+void RunNode::backRunSelfChilds(std::uint64_t tick)
+{
+    if (lastUpdate_ == tick) return;
+    lastUpdate_ = tick;
+    for (const auto& child : childs_) child->backRunSelfChilds(tick);
     std::erase_if(childs_, [](const auto& child)
     {
         return child->stay_frame_ > 0 && child->current_frame_ > child->stay_frame_;
@@ -358,16 +283,6 @@ void RunNode::backRunSelfChilds()
 }
 
 //检测事件
-UiTask<void> RunNode::dispatch(EngineEvent& e, bool interactive, bool synthetic)
-{
-    const bool motion = e.type == EVENT_MOUSE_MOTION;
-    const bool pointer = motion || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP;
-    const int x = pointer ? int(motion ? e.motion.x : e.button.x) : 0;
-    const int y = pointer ? int(motion ? e.motion.y : e.button.y) : 0;
-    Engine::ScopedMousePosition mouse(synthetic && pointer, x, y);
-    if (use_virtual_stick_) co_await virtual_stick()->dealEvent(e);
-    co_await checkStateSelfChilds(e, interactive);
-}
 
 //获取子节点的状态
 int RunNode::checkChildState()
@@ -449,25 +364,4 @@ void RunNode::present()
     e->renderPresent();
     e->setRenderMainTexture();
     global_prev_present_ticks_ = Engine::getTicks();
-}
-
-//运行本节点，参数为是否在root中运行，为真则参与绘制，为假则不会被画出
-UiTask<int> RunNode::run(bool in_root /*= true*/)
-{
-    return UiSession::current().runView(shared_from_this(), in_root);
-}
-
-UiTask<void> RunNode::drawAndPresent(int times, std::function<void()> overlay)
-{
-    auto presentation = UiSession::current().overlay(std::move(overlay));
-    for (int i = 0; i < std::min(times, 100); i++)
-    {
-        EngineEvent idle{};
-        co_await dispatch(idle, false);
-        co_await UiLoop::current().nextAnimationTick();
-        if (exit_)
-        {
-            break;
-        }
-    }
 }

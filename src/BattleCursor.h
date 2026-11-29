@@ -41,12 +41,13 @@ public:
 
     BattleScene* battle_scene_ = nullptr;
 
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    void onTick(UiActions& actions) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
 
     void setCursor(int x, int y);
 
     virtual UiTask<void> onEntrance() override;
 
-    virtual UiTask<void> onPressedOK() override { exitWithResult(0);  return boost::cobalt::noop{}; }
+    virtual void onConfirm(UiActions&, UiFlow&) override { exitWithResult(0); }
     virtual void onPressedCancel() override { exitWithResult(-1); }
 };

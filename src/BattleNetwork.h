@@ -153,11 +153,11 @@ class BattleNetworkFactory
 {
 public:
     // 等待连接
-    static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(const std::string& id);
-    static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(const std::string& id);
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(UiFlow& ui, const std::string& id);
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(UiFlow& ui, const std::string& id);
 
 private:
-    static UiTask<bool> UI(BattleNetwork* net);
+    static UiTask<bool> UI(UiFlow& ui, BattleNetwork* net);
 };
 #else
 //假的Network
@@ -186,7 +186,7 @@ class BattleNetworkFactory
 {
 public:
     // 等待连接
-    static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(const std::string& id) { co_return nullptr; }
-    static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(const std::string& id) { co_return nullptr; }
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(UiFlow& ui, const std::string& id) { co_return nullptr; }
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(UiFlow& ui, const std::string& id) { co_return nullptr; }
 };
 #endif

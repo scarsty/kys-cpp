@@ -1,4 +1,5 @@
 ﻿#include "BattleNetwork.h"
+#include "UiFlow.h"
 
 #ifdef WITH_NETWORK
 #include "DrawableOnCall.h"
@@ -403,32 +404,32 @@ void BattleClient::rDataHandshake()
         });
 }
 
-UiTask<std::unique_ptr<BattleNetwork>> BattleNetworkFactory::MakeHost(const std::string& id)
+UiTask<std::unique_ptr<BattleNetwork>> BattleNetworkFactory::MakeHost(UiFlow& ui, const std::string& id)
 {
     auto host = std::make_unique<BattleHost>(id, "31111");
-    if (!co_await UI(host.get()))
+    if (!co_await UI(ui, host.get()))
     {
         co_return nullptr;
     }
     co_return std::move(host);
 }
 
-UiTask<std::unique_ptr<BattleNetwork>> BattleNetworkFactory::MakeClient(const std::string& id)
+UiTask<std::unique_ptr<BattleNetwork>> BattleNetworkFactory::MakeClient(UiFlow& ui, const std::string& id)
 {
     auto client = std::make_unique<BattleClient>(id, "31112");
-    if (!co_await UI(client.get()))
+    if (!co_await UI(ui, client.get()))
     {
         co_return nullptr;
     }
     co_return std::move(client);
 }
 
-UiTask<bool> BattleNetworkFactory::UI(BattleNetwork* net)
+UiTask<bool> BattleNetworkFactory::UI(UiFlow& ui, BattleNetwork* net)
 {
     // 选择队友
     auto team = std::make_shared<TeamMenu>();
     team->setMode(1);
-    co_await team->run();
+    co_await ui.run(team);
     auto friends = team->getRoles();
 
     std::vector<RoleSave> serializableRoles;
@@ -465,13 +466,19 @@ UiTask<bool> BattleNetworkFactory::UI(BattleNetwork* net)
         Font::getInstance()->draw("等待对方玩家连接...", 40, 30, 30, { 200, 200, 50, 255 });
     };
 
-    auto waitThis = std::make_shared<DrawableOnCall>(f, [net](DrawableOnCall*, EngineEvent&) { net->poll(); });
+    struct ConnectionWait : DrawableOnCall
+    {
+        ConnectionWait(decltype(f) draw, BattleNetwork& net) : DrawableOnCall(draw), net(net) {}
+        void backRun() override { net.poll(); }
+        BattleNetwork& net;
+    };
+    auto waitThis = std::make_shared<ConnectionWait>(f, *net);
     auto completed = [view = std::weak_ptr(waitThis)](std::error_code err)
     {
         LOG("recv {}\n", err.message());
         if (auto wait = view.lock()) wait->exitWithResult(err ? 0 : 1);
     };
     net->handshake(std::move(serializableRoles), std::move(completed));
-    co_return co_await waitThis->run() == 1;
+    co_return co_await ui.run(waitThis) == 1;
 }
 #endif

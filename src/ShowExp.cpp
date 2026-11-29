@@ -14,7 +14,7 @@ ShowExp::~ShowExp()
 {
 }
 
-UiTask<void> ShowExp::dealEvent(EngineEvent& e)
+void ShowExp::onInput(EngineEvent& e, UiActions& actions)
 {
     if (!ok_enabled_)
     {
@@ -33,22 +33,21 @@ UiTask<void> ShowExp::dealEvent(EngineEvent& e)
             if (Engine::getInstance()->getTicks() - entered_ticks_ >= 150)
             {
                 ok_enabled_ = true;
-                return boost::cobalt::noop{};
+                return;
             }
             ok_enabled_ = true;
             e.type = EVENT_FIRST;
         }
     }
-    return boost::cobalt::noop{};
 }
 
-UiTask<void> ShowExp::onPressedOK()
+void ShowExp::onConfirm(UiActions&, UiFlow&)
 {
     if (ok_enabled_)
     {
         exitWithResult(0);
     }
-    return boost::cobalt::noop{};
+    return;
 }
 
 void ShowExp::draw()

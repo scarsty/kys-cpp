@@ -148,6 +148,9 @@
     <ClCompile Include="UiSession.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
+    <ClCompile Include="UiFlow.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
     <ClCompile Include="CifaWorkflow.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
@@ -391,6 +394,12 @@
     <ClInclude Include="UiTask.h">
       <Filter>runnode</Filter>
     </ClInclude>
+    <ClInclude Include="UiActions.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiFlow.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
     <ClInclude Include="UiInput.h">
       <Filter>runnode</Filter>
     </ClInclude>
@@ -468,9 +477,6 @@
     </ClInclude>
     <ClInclude Include="..\mlcc\SQLite3Wrapper.h">
       <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="Fade.h">
-      <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ScriptCifa.h">
       <Filter>script</Filter>

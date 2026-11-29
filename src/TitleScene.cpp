@@ -1,4 +1,5 @@
 ﻿#include "TitleScene.h"
+#include "UiFlow.h"
 #include "UiSession.h"
 #include "Audio.h"
 #include "BattleScene.h"
@@ -68,15 +69,6 @@ TitleScene::TitleScene()
         pe1->setGravity({ 200, 50 });
         addChild(pe1);
     }
-    //调试用代码
-    //Save::getInstance()->load(5);
-    RandomDouble rand;
-    int k = rand.rand() * 139;
-    k = 1;
-    //Event::getInstance()->tryBattle(k, 0);
-
-    //auto  p=std::make_shared<RunNodeFromJson>("../game/Scene.json");
-    //addChild(p);
 }
 
 TitleScene::~TitleScene()
@@ -89,75 +81,61 @@ void TitleScene::draw()
     int title_texture_id = getTitleTextureID(battle_mode_);
     TextureManager::getInstance()->renderTexture("title", title_texture_id, 0, getTitleTextureY(title_texture_id));
     Font::getInstance()->draw(GameUtil::VERSION(), 28, 0, 0);
-    return;
-    //屏蔽随机头像
-    int count = count_ / 20;
-    int alpha = 255 - abs(255 - count_ % 510);
-    count_++;
-    if (alpha == 0)
-    {
-        RandomDouble r;
-        head_id_ = r.rand_int(115);
-        head_x_ = r.rand_int(1280 - 150);
-        head_y_ = r.rand_int(800 - 150);
-    }
-    TextureManager::getInstance()->renderTexture("head", head_id_, head_x_, head_y_, { { 255, 255, 255, 255 }, uint8_t(alpha) });
-    //TextureManager::getInstance()->renderTexture("title", 150, 240, 150, { 255,255,255,255 }, 255, 0.3, 0.3);
 }
 
-UiTask<void> TitleScene::dealEvent(EngineEvent& e)
+UiTask<void> TitleScene::play(UiSession& session)
 {
-    int r = co_await menu_->run();
-    if (r == 0)
+    auto& ui = session.content;
+    auto title = ui.show(shared_from_this());
+    Video(Engine::getInstance()->getWindow()).playVideo(GameUtil::PATH() + "movie/1.mp4");
+    Audio::getInstance()->playMusic(16);
+    enum class Choice { NewGame, LoadGame, Quit };
+    for (;;)
     {
-        Engine::getInstance()->gameControllerRumble(50, 50, 500);
-        Save::getInstance()->load(0);
-        std::string name = "";
-        auto input = std::make_shared<InputBox>("請輸入姓名：", 30);
-        input->setInputPosition(350, 300);
-        input->setActionButtons(true);
-        input->setText(Save::getInstance()->getRole(0)->Name);
-        co_await input->run();
-        if (input->getResult() >= 0)
+        const auto choice = static_cast<Choice>(co_await ui.run(menu_));
+        if (choice == Choice::NewGame)
         {
-            name = input->getText();
-        }
-        if (!name.empty())
-        {
-            auto random_role = std::make_shared<RandomRole>();
-            random_role->setRole(Save::getInstance()->getRole(0));
-            random_role->setRoleName(name);
-            if (co_await random_role->runAtPosition(300, 0) == 0)
+            Engine::getInstance()->gameControllerRumble(50, 50, 500);
+            Save::getInstance()->load(0);
+            std::string name = "";
+            auto input = std::make_shared<InputBox>("請輸入姓名：", 30);
+            input->setInputPosition(350, 300);
+            input->setActionButtons(true);
+            input->setText(Save::getInstance()->getRole(0)->Name);
+            co_await ui.run(input);
+            if (input->getResult() >= 0)
             {
-                MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
-                MainScene::getInstance()->setTowards(1);
-                int s = GameUtil::getInstance()->getInt("constant", "begin_scene", 70);
-                int x = GameUtil::getInstance()->getInt("constant", "begin_sx", 19);
-                int y = GameUtil::getInstance()->getInt("constant", "begin_sy", 20);
-                MainScene::getInstance()->forceEnterSubScene(s, x, y, GameUtil::getInstance()->getInt("constant", "begin_event", -1));
-                co_await UiSession::current().runGame(MainScene::getInstance()->run());
+                name = input->getText();
+            }
+            if (!name.empty())
+            {
+                auto random_role = std::make_shared<RandomRole>();
+                random_role->setRole(Save::getInstance()->getRole(0));
+                random_role->setRoleName(name);
+                if (co_await ui.runAt(random_role, 300, 0) == 0)
+                {
+                    MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
+                    MainScene::getInstance()->setTowards(1);
+                    int s = GameUtil::getInstance()->getInt("constant", "begin_scene", 70);
+                    int x = GameUtil::getInstance()->getInt("constant", "begin_sx", 19);
+                    int y = GameUtil::getInstance()->getInt("constant", "begin_sy", 20);
+                    MainScene::getInstance()->forceEnterSubScene(s, x, y, GameUtil::getInstance()->getInt("constant", "begin_event", -1));
+                    co_await session.runGame(ui.run(MainScene::getInstance()));
+                }
             }
         }
-    }
-    if (r == 1)
-    {
-        auto load = std::make_shared<UISave>();
-        if (co_await load->runAtPosition(500, 300) >= 0)
+        if (choice == Choice::LoadGame)
         {
-            //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
-            co_await UiSession::current().runGame(MainScene::getInstance()->run());
+            auto load = std::make_shared<UISave>();
+            if (co_await ui.runAt(load, 500, 300) >= 0)
+            {
+                //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
+                co_await session.runGame(ui.run(MainScene::getInstance()));
+            }
+        }
+        if (choice == Choice::Quit)
+        {
+            co_return;
         }
     }
-    if (r == 2)
-    {
-        setExit(true);
-    }
-}
-
-UiTask<void> TitleScene::onEntrance()
-{
-    Video v(Engine::getInstance()->getWindow());
-    v.playVideo(GameUtil::PATH() + "movie/1.mp4");
-    Audio::getInstance()->playMusic(16);
-    return boost::cobalt::noop{};
 }

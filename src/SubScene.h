@@ -39,11 +39,12 @@ public:
     void setManViewPosition(int x, int y) { setManPosition(x, y); setViewPosition(x, y); arrival_pending_ = true; }
 
     virtual void draw() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    UiTask<void> advance() override;
+    void walkToPointer(int mx, int my);
     virtual void backRun() override;
     virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
-    virtual void onPressedCancel() override;
 
     void tryWalk(int x, int y);
 

@@ -155,6 +155,7 @@
     <ClCompile Include="Cloud.cpp" />
     <ClCompile Include="UiLoop.cpp" />
     <ClCompile Include="UiSession.cpp" />
+    <ClCompile Include="UiFlow.cpp" />
     <ClCompile Include="UiSdlDriver.cpp" />
     <ClCompile Include="CifaWorkflow.cpp" />
     <ClCompile Include="RunNode.cpp" />
@@ -219,7 +220,6 @@
     <ClInclude Include="BattleSceneSekiro.h" />
     <ClInclude Include="DrawNode.h" />
     <ClInclude Include="Event.h" />
-    <ClInclude Include="Fade.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="Application.h" />
     <ClInclude Include="Audio.h" />
@@ -240,6 +240,8 @@
     <ClInclude Include="ParticleSystem.h" />
     <ClInclude Include="Cloud.h" />
     <ClInclude Include="UiTask.h" />
+    <ClInclude Include="UiActions.h" />
+    <ClInclude Include="UiFlow.h" />
     <ClInclude Include="UiInput.h" />
     <ClInclude Include="UiLoop.h" />
     <ClInclude Include="UiSession.h" />

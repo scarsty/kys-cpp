@@ -200,7 +200,7 @@ void SuperMenuText::updateMaxPages()
     maxPages_ = std::ceil((searchResultIndices_.size() / (double)itemsPerPage_));
 }
 
-UiTask<void> SuperMenuText::dealEvent(EngineEvent& e)
+void SuperMenuText::onInput(EngineEvent& e, UiActions& actions)
 {
     // get不到result 为何
     // 不知道这玩意儿在干嘛，瞎搞即可
@@ -318,5 +318,4 @@ UiTask<void> SuperMenuText::dealEvent(EngineEvent& e)
         }
         setExit(true);
     }
-    return boost::cobalt::noop{};
 }

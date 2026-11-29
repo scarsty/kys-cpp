@@ -10,8 +10,7 @@ class BattleSceneSekiro : public BattleSceneAct
 public:
     BattleSceneSekiro();
     virtual void draw() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;     //战场主循环
-    virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
+    UiTask<void> advance() override;
     virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
 
@@ -31,7 +30,6 @@ public:
     int calCoolDown(int act_type, int operation_type, Role* r);
 
     void defaultMagicEffect(AttackEffect& ae, Role* r);
-    virtual int calRolePic(Role* r, int style, int frame) override;
 
 protected:
     void adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info) override;

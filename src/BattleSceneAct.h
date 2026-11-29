@@ -120,11 +120,17 @@ public:
 
     void setID(int id);
 
-    void backRun() override {}
+    int calRolePic(Role* r, int style, int frame, int facing = -1) override;
 
     bool usePaperPresentation() const;
     void initializePaperPresentation();
     void drawPaperPresentation();
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    void onBusyInput(EngineEvent&) override {}
+    UiTask<void> confirmSurrender();
+    void updatePaperCameraControls();
+    void updatePaperCamera();
+    void backRun() override;
     void handlePaperPresentationEvent(EngineEvent& e);
     Role* findNearestEnemy(int team, Pointf p);
 

@@ -18,7 +18,7 @@ InputBox::~InputBox()
 {
 }
 
-UiTask<void> InputBox::dealEvent(EngineEvent& e)
+void InputBox::onInput(EngineEvent& e, UiActions& actions)
 {
     switch (e.type)
     {
@@ -58,11 +58,10 @@ UiTask<void> InputBox::dealEvent(EngineEvent& e)
         if (e.key.key == K_RETURN)
         {
             result_ = 0;
-            exit_ = true;
+            setExit(true);
         }
         break;
     }
-    return boost::cobalt::noop{};
 }
 
 void InputBox::draw()
@@ -98,11 +97,11 @@ void InputBox::setActionButtons(bool enabled)
     setInputPosition(x_, y_);
 }
 
-UiTask<void> InputBox::onPressedOK()
+void InputBox::onConfirm(UiActions&, UiFlow&)
 {
     if (!action_menu_ || exit_)
     {
-        return boost::cobalt::noop{};
+        return;
     }
 
     int action = action_menu_->getResult();
@@ -114,7 +113,7 @@ UiTask<void> InputBox::onPressedOK()
     {
         exitWithResult(-1);
     }
-    return boost::cobalt::noop{};
+    return;
 }
 
 UiTask<void> InputBox::onEntrance()

@@ -1,10 +1,10 @@
 ﻿#include "SubScene.h"
+#include "UiFlow.h"
 #include "Audio.h"
 #include "BattleScene.h"
 #include "Console.h"
 #include "DayNightSystem.h"
 #include "Event.h"
-#include "Fade.h"
 #include "Font.h"
 #include "MainScene.h"
 #include "ParticleExample.h"
@@ -258,7 +258,78 @@ void SubScene::draw()
     //LOG("%g\n", t0.getElapsedTime());
 }
 
-UiTask<void> SubScene::dealEvent(EngineEvent& e)
+void SubScene::onInput(EngineEvent& e, UiActions& actions)
+{
+    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        //Event::getInstance()->tryBattle(1, 0);
+        stopWalking();
+        defer(actions, [this] { return Console::openConsole(flow()); });
+    }
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+    {
+        stopWalking();
+        defer(actions, [this]() -> UiTask<void> {
+            co_await flow().run(UI::getInstance());
+            auto item = UI::getInstance()->getUsedItem();
+            if (item && item->ItemType == 0)
+            {
+                if (co_await checkEvent2(man_x_, man_y_, towards_, item->ID))
+                {
+                    step_ = 0;
+                }
+            }
+        });
+    }
+    //检查触发剧情事件
+    if ((e.type == EVENT_KEY_UP && (e.key.key == K_RETURN || e.key.key == K_SPACE))
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH))
+    {
+        stopWalking();
+        defer(actions, [this]() -> UiTask<void> {
+            if (co_await checkEvent1(man_x_, man_y_, towards_)) step_ = 0;
+        });
+    }
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    {
+        int x, y;
+        if (!Engine::getInstance()->windowToUISpace(e.button.x, e.button.y, x, y, false)) return;
+        walkToPointer(x, y);
+    }
+}
+
+void SubScene::walkToPointer(int mx, int my)
+{
+    setMouseEventPoint(-1, -1);
+    Point p = getWalkingMousePosition(mx, my, view_x_, view_y_);
+    if (isOutLine(p.x, p.y)) return;
+    int x = walking_ ? walk_to_.x : man_x_;
+    int y = walking_ ? walk_to_.y : man_y_;
+    way_que_.clear();
+    if (isCannotPassEvent(p.x, p.y))    //存在事件点则仅会走到倒数第二格
+    {
+        FindWay(x, y, p.x, p.y);
+        if (way_que_.size() >= 1)
+        {
+            way_que_ = std::vector<Point>(way_que_.begin() + 1, way_que_.end());
+            setMouseEventPoint(p.x, p.y);
+        }
+    }
+    else if (isCanPassEvent1(p.x, p.y) && calDistance(p.x, p.y, x, y) == 1)    //身边的特殊事件点，仅用于硝石
+    {
+        FindWay(x, y, x, y);
+        setMouseEventPoint(p.x, p.y);
+    }
+    else if (canWalk(p.x, p.y) /* && !isOutScreen(p.x, p.y)*/)
+    {
+        FindWay(x, y, p.x, p.y);
+    }
+}
+
+UiTask<void> SubScene::advance()
 {
     auto engine = Engine::getInstance();
     updateWalking();
@@ -279,31 +350,6 @@ UiTask<void> SubScene::dealEvent(EngineEvent& e)
         walk_next_started_ = -1;
     }
     int x = man_x_, y = man_y_;
-    // Tab激活控制台
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        //Event::getInstance()->tryBattle(1, 0);
-        stopWalking();
-        co_await Console::openConsole();
-    }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        //|| (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START)
-        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
-    {
-        stopWalking();
-        co_await UI::getInstance()->run();
-        auto item = UI::getInstance()->getUsedItem();
-        if (item && item->ItemType == 0)
-        {
-            if (co_await checkEvent2(man_x_, man_y_, towards_, item->ID))
-            {
-                step_ = 0;
-            }
-        }
-    }
-
     //键盘走路部分，检测4个方向键
     if (!walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
     {
@@ -392,53 +438,13 @@ UiTask<void> SubScene::dealEvent(EngineEvent& e)
             //if (isExit(x, y)) { way_que_.clear(); }
         }
     }
-    //检查触发剧情事件
-    if ((e.type == EVENT_KEY_UP && (e.key.key == K_RETURN || e.key.key == K_SPACE))
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH))
-    {
-        stopWalking();
-        if (co_await checkEvent1(man_x_, man_y_, towards_))
-        {
-            //clearEvent(e);
-            step_ = 0;
-        }
-    }
-
     int cursor_mx, cursor_my;
     engine->getMouseStateInStartWindow(cursor_mx, cursor_my);
     auto cursor = getWalkingMousePosition(cursor_mx, cursor_my, view_x_, view_y_);
     cursor_x_ = cursor.x;
     cursor_y_ = cursor.y;
 
-    //鼠标寻路
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
-    {
-        setMouseEventPoint(-1, -1);
-        int mx, my;
-        Engine::getInstance()->getMouseStateInStartWindow(mx, my);
-        Point p = getWalkingMousePosition(mx, my, view_x_, view_y_);
-        x = walking_ ? walk_to_.x : man_x_;
-        y = walking_ ? walk_to_.y : man_y_;
-        way_que_.clear();
-        if (isCannotPassEvent(p.x, p.y))    //存在事件点则仅会走到倒数第二格
-        {
-            FindWay(x, y, p.x, p.y);
-            if (way_que_.size() >= 1)
-            {
-                way_que_ = std::vector<Point>(way_que_.begin() + 1, way_que_.end());
-                setMouseEventPoint(p.x, p.y);
-            }
-        }
-        else if (isCanPassEvent1(p.x, p.y) && calDistance(p.x, p.y, x, y) == 1)    //身边的特殊事件点，仅用于硝石
-        {
-            FindWay(x, y, x, y);
-            setMouseEventPoint(p.x, p.y);
-        }
-        else if (canWalk(p.x, p.y) /* && !isOutScreen(p.x, p.y)*/)
-        {
-            FindWay(x, y, p.x, p.y);
-        }
-    }
+
     if (!walking_) { walk_next_started_ = -1; }
 }
 
@@ -502,7 +508,6 @@ UiTask<void> SubScene::onEntrance()
     Engine::getInstance()->createRenderedTexture("searth", COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
     reDrawEarthTexture();
     //Engine::getInstance()->saveTexture(earth_texture, std::format("{}.bmp", submap_id_).c_str());
-    //Fade::fadeIn(8);
     auto scene_name = std::make_shared<TextBox>();
     scene_name->setFontSize(24);
     scene_name->setText(submap_info_->Name);
@@ -516,9 +521,6 @@ void SubScene::onExit()
     Audio::getInstance()->playMusic(exit_music_);
 }
 
-void SubScene::onPressedCancel()
-{
-}
 
 //冗余过多待清理
 void SubScene::tryWalk(int x, int y)
@@ -539,6 +541,7 @@ void SubScene::tryWalk(int x, int y)
 UiTask<bool> SubScene::checkEvent(int x, int y, int tw /*= None*/, int item_id /*= -1*/)
 {
     getTowardsPosition(man_x_, man_y_, tw, &x, &y);
+    if (isOutLine(x, y)) co_return false;
     int event_index_submap = submap_info_->EventIndex(x, y);
     if (event_index_submap >= 0)
     {
@@ -768,7 +771,7 @@ UiTask<void> SubScene::walkScriptStep(int x, int y)
     tryWalk(x, y);
     do
     {
-        co_await drawAndPresent();
+        co_await waitAnimation();
         updateWalking();
     } while (walking_);
     walk_next_started_ = -1;

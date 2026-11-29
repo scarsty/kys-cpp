@@ -1,4 +1,5 @@
 ﻿#include "UIKeyConfig.h"
+#include "UiFlow.h"
 
 #include "Button.h"
 #include "INIReader.h"
@@ -28,7 +29,12 @@ UIKeyConfig::UIKeyConfig()
 
 }
 
-UiTask<void> UIKeyConfig::onPressedOK()
+void UIKeyConfig::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
+}
+
+UiTask<void> UIKeyConfig::confirmSelection(UiFlow& ui)
 {
     checkActiveToResult();
     if (result_ >= 0 && result_ < 9)
@@ -37,7 +43,7 @@ UiTask<void> UIKeyConfig::onPressedOK()
         int x, y;
         childs_[result_]->getPosition(x, y);
         button->setText("按下一個鍵");
-        co_await button->runAtPosition(x + 20, y + 20);
+        co_await ui.runAt(button, x + 20, y + 20);
         int r = button->getResult();
 
         auto b = (Button*)childs_[result_].get();

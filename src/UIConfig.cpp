@@ -1,4 +1,5 @@
 ﻿#include "UIConfig.h"
+#include "UiSession.h"
 
 #include "Audio.h"
 #include "Engine.h"
@@ -182,7 +183,7 @@ void UIConfig::saveConfig()
     }
     if (auto item = findOption("game", "use_virtual_stick"))
     {
-        RunNode::setUseVirtualStick(item->value);
+        UiSession::current().useVirtualStick(item->value);
     }
 }
 
@@ -239,7 +240,7 @@ void UIConfig::draw()
     }
 }
 
-UiTask<void> UIConfig::dealEvent(EngineEvent& e)
+void UIConfig::onInput(EngineEvent& e, UiActions& actions)
 {
     static int first_press = 0;
     if (e.type == EVENT_KEY_DOWN && isConfigItemActive() && (e.key.key == K_LEFT || e.key.key == K_RIGHT))
@@ -250,7 +251,20 @@ UiTask<void> UIConfig::dealEvent(EngineEvent& e)
         }
         first_press++;
     }
-    else if (isConfigItemActive() && Engine::getInstance()->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+    else
+    {
+        Menu::onInput(e, actions);
+    }
+
+    if (e.type == EVENT_KEY_UP && (e.key.key == K_LEFT || e.key.key == K_RIGHT))
+    {
+        first_press = 0;
+    }
+}
+
+void UIConfig::onTick(UiActions& actions)
+{
+    if (isConfigItemActive() && Engine::getInstance()->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
     {
         changeOption(active_child_, -1);
         Engine::getInstance()->setInterValControllerPress(200);
@@ -260,30 +274,22 @@ UiTask<void> UIConfig::dealEvent(EngineEvent& e)
         changeOption(active_child_, 1);
         Engine::getInstance()->setInterValControllerPress(200);
     }
-    else
-    {
-        co_await Menu::dealEvent(e);
-    }
-
-    if (e.type == EVENT_KEY_UP && (e.key.key == K_LEFT || e.key.key == K_RIGHT))
-    {
-        first_press = 0;
-    }
+    else Menu::onTick(actions);
 }
 
-UiTask<void> UIConfig::onPressedOK()
+void UIConfig::onConfirm(UiActions&, UiFlow&)
 {
     for (int i = 0; i < items_.size(); i++)
     {
         if (buttons_left_[i]->getState() == NodePress)
         {
             changeOption(i, -1);
-            return boost::cobalt::noop{};
+            return;
         }
         if (buttons_right_[i]->getState() == NodePress)
         {
             changeOption(i, 1);
-            return boost::cobalt::noop{};
+            return;
         }
     }
 
@@ -292,12 +298,12 @@ UiTask<void> UIConfig::onPressedOK()
         saveConfig();
         GameUtil::getInstance()->saveConfig();
         exitWithResult(-1);
-        return boost::cobalt::noop{};
+        return;
     }
     if (button_cancel_->getState() == NodePress)
     {
         exitWithResult(-1);
-        return boost::cobalt::noop{};
+        return;
     }
 
     checkActiveToResult();
@@ -306,5 +312,5 @@ UiTask<void> UIConfig::onPressedOK()
         changeOption(result_, 1);
         result_ = -1;
     }
-    return boost::cobalt::noop{};
+    return;
 }

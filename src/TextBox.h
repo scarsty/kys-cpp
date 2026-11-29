@@ -46,6 +46,6 @@ public:
     virtual void draw() override;
     void setHaveBox(bool h) { have_box_ = h; }
 
-    virtual UiTask<void> onPressedOK() override { exitWithResult(0);  return boost::cobalt::noop{}; }
+    virtual void onConfirm(UiActions&, UiFlow&) override { exitWithResult(0); }
     virtual void onPressedCancel() override { exitWithResult(-1); }
 };

@@ -399,8 +399,8 @@ void McpServer::handle(const std::string& message, RunNode* current, bool intera
         return;
     }
     auto result = object();
-    auto scene = RunNode::getPointerFromRoot<Scene>();
-    auto battle = RunNode::getPointerFromRoot<BattleScene>();
+    auto scene = UiSession::current().findView<Scene>();
+    auto battle = UiSession::current().findView<BattleScene>();
     if (name == "get_game_state")
     {
         result["context"] = nodeType(current);

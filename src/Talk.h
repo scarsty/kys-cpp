@@ -15,8 +15,7 @@ public:
     virtual ~Talk() { }
 
     virtual void draw() override;
-    //virtual void dealEvent(BP_Event& e) override;
-    virtual UiTask<void> onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
 
 private:
     std::string content_;

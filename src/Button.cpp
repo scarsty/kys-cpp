@@ -12,7 +12,7 @@ Button::~Button()
 {
 }
 
-UiTask<void> Button::dealEvent(EngineEvent& e)
+void Button::onInput(EngineEvent& e, UiActions& actions)
 {
     result_ = -1;
     if (e.type == EVENT_MOUSE_BUTTON_UP)
@@ -22,7 +22,6 @@ UiTask<void> Button::dealEvent(EngineEvent& e)
             result_ = 0;
         }
     }
-    return boost::cobalt::noop{};
 }
 
 void Button::draw()
@@ -94,12 +93,11 @@ ButtonGetKey::~ButtonGetKey()
 {
 }
 
-UiTask<void> ButtonGetKey::dealEvent(EngineEvent& e)
+void ButtonGetKey::onInput(EngineEvent& e, UiActions& actions)
 {
     if (e.type == EVENT_KEY_UP)
     {
         result_ = e.key.key;
         setExit(true);
     }
-    return boost::cobalt::noop{};
 }

@@ -10,10 +10,6 @@
 
 UiLoop* UiLoop::active_{ };
 
-UiLoop::UiLoop(std::function<void()> frame) : frame_(std::move(frame))
-{
-}
-
 UiLoop& UiLoop::current()
 {
     assert(active_);
@@ -29,17 +25,19 @@ void UiLoop::start(UiTask<void> task)
     running_.emplace(supervise(std::move(task), boost::asio::executor_arg, executor()));
 }
 
-bool UiLoop::iterate()
+bool UiLoop::poll()
 {
     if (!running_) return false;
     assert(active_ == this);
     context_.poll();
-    if (!running_->ready())
-    {
-        frameRequested_.offer(true);
-        context_.poll();
-    }
     return collectResult();
+}
+
+bool UiLoop::iterate(std::chrono::steady_clock::time_point now)
+{
+    if (!poll()) return false;
+    frameRequested_.offer(now);
+    return poll();
 }
 
 void UiLoop::finish()
@@ -98,8 +96,7 @@ UiTask<void> UiLoop::pump()
 {
     for (;;)
     {
-        co_await frameRequested_.wait();
-        const auto now = std::chrono::steady_clock::now();
+        const auto now = co_await frameRequested_.wait();
         if (now >= nextAnimationTick_)
         {
             // 繪製跟隨 SDL；遊戲動畫維持原有節拍，不隨螢幕更新率加速。
@@ -108,7 +105,7 @@ UiTask<void> UiLoop::pump()
             {
                 nextAnimationTick_ = now + AnimationInterval;
             }
-            frame_();
+            ++animationFrame_;
             animationTick_.notify();
         }
         displayFrame_.notify();

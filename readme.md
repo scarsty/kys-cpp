@@ -89,6 +89,8 @@ $env:VCPKG_ROOT = 'D:\projects\vcpkg'
 python -m http.server 8765 --bind 127.0.0.1 --directory wasm/build/site
 ```
 
+使用五合一原版 `game` 数据且启用了 `use_script=1` 时，请先确认所选数据目录包含 `script/event-cifa/691.cifa`（开场事件）。如果只有 `script/event/ka*.lua`，可以复制一份游戏数据，将[对应版本的 Cifa 脚本](https://github.com/scarsty/kys-script-dataset/tree/7632d749bce5b42a30602e18fe8209b896354a67/game/script/event-cifa)放入副本的 `script/event-cifa`，然后把 `-GameDir` 指向副本并传入 `-SaveId game`。其他版本需要各自匹配的脚本。
+
 打开 `http://127.0.0.1:8765/kys.html`。发布时只需同目录的 `kys.html`、`kys.js`、`kys.wasm`、`game-data.js` 和 `game.data`。数据包包含所选目录的全部资源和已有存档。打包其他版本时请指定对应的数据目录。
 
 浏览器启动时先从 IndexedDB 恢复存档和配置。首次读取的存档来自数据包，玩家保存后由浏览器中的版本覆盖。存档按站点（含端口）和版本标识隔离。版本标识默认取数据目录名，可用 `-SaveId` 指定。后续更新需沿用同一站点和标识才能继承进度。清除站点数据会删除浏览器中的存档。

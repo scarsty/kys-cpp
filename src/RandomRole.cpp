@@ -61,7 +61,12 @@ void RandomRole::randomizeRole()
     }
 }
 
-UiTask<void> RandomRole::onPressedOK()
+void RandomRole::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this] { return confirmSelection(); });
+}
+
+UiTask<void> RandomRole::confirmSelection()
 {
     int action = action_menu_->getResult();
     if (action < 0)

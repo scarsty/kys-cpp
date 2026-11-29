@@ -9,9 +9,10 @@ public:
     virtual ~Menu();
 
 public:
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    void onTick(UiActions& actions) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
     void arrange(int x, int y, int inc_x, int inc_y);
-    virtual UiTask<void> onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
     virtual void onPressedCancel() override;
     virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
@@ -27,6 +28,7 @@ public:
     bool checkAllMouseNotIn();
 
 protected:
+    void moveSelection(Direct direct);
     int start_ = 0;
     int lr_style_ = 0;    //左右切换的方式，十字键或肩键
     int ud_style_ = 0;    //上下切换的方式，若为1，只接受翻页键

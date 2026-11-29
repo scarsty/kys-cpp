@@ -1,4 +1,5 @@
 ﻿#include "UISystem.h"
+#include "UiFlow.h"
 #include "UiSession.h"
 #include "Engine.h"
 #include "Event.h"
@@ -33,7 +34,12 @@ UISystem::~UISystem()
 {
 }
 
-UiTask<void> UISystem::onPressedOK()
+void UISystem::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
+}
+
+UiTask<void> UISystem::confirmSelection(UiFlow& ui)
 {
     result_ = -1;
     int x = 400 + 120 * title_->getResult();
@@ -43,7 +49,7 @@ UiTask<void> UISystem::onPressedOK()
         auto ui_load = std::make_shared<UISave>();
         ui_load->setMode(0);
         ui_load->setFontSize(22);
-        result_ = co_await ui_load->runAtPosition(x, 100);
+        result_ = co_await ui.runAt(ui_load, x, 100);
     }
     else if (title_->getResult() == 1)
     {
@@ -51,21 +57,21 @@ UiTask<void> UISystem::onPressedOK()
         auto ui_save = std::make_shared<UISave>();
         ui_save->setMode(1);
         ui_save->setFontSize(22);
-        result_ = co_await ui_save->runAtPosition(x, 100);
+        result_ = co_await ui.runAt(ui_save, x, 100);
     }
     else if (title_->getResult() == 2)
     {
         auto menu = std::make_shared<UIConfig>();
-        result_ = co_await menu->runAtPosition(x, 100);
+        result_ = co_await ui.runAt(menu, x, 100);
     }
     else if (title_->getResult() == title_->getChildCount() - 1)
     {
-        result_ = co_await askExit();
+        result_ = co_await askExit(ui);
     }
     title_->setResult(-1);
 }
 
-UiTask<int> UISystem::askExit(int mode)
+UiTask<int> UISystem::askExit(UiFlow& ui, bool windowClose)
 {
     static bool asking = false;
     int ret = -1;
@@ -73,24 +79,24 @@ UiTask<int> UISystem::askExit(int mode)
     {
         asking = true;
         UiScopeExit reset([&] { asking = false; });
-        std::shared_ptr<MenuText> menu = mode == 1 ? std::make_shared<WindowCloseMenu>() : std::make_shared<MenuText>();
+        std::shared_ptr<MenuText> menu = windowClose ? std::make_shared<WindowCloseMenu>() : std::make_shared<MenuText>();
         menu->setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
         menu->getChild(2)->setVisible(UiSession::current().inGame());
         menu->setFontSize(24);
         menu->arrange(0, 0, 0, 40);
-        if (mode == 1)
+        if (windowClose)
         {
             menu->onWindowResized();
             menu->setIsDark(1);
         }
         else menu->setPosition(760, 100);
-        int r = co_await UiSession::current().runView(menu, true,
-            mode == 1 ? UiPriority::System : UiPriority::Content);
-        if (r == 1)
+        enum class Choice { Resume, Quit, Title };
+        const auto choice = static_cast<Choice>(co_await ui.run(menu));
+        if (choice == Choice::Quit)
         {
             UiSession::current().requestShutdown();
         }
-        else if (r == 2)
+        else if (choice == Choice::Title)
         {
             UiSession::current().returnToTitle();
             Event::getInstance()->forceExit();

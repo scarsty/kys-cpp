@@ -9,6 +9,10 @@ class Scene : public RunNode
 public:
     Scene();
     virtual ~Scene();
+    UiTask<void> waitAnimation(int ticks = 1);
+    UiTask<void> waitAnimation(int ticks, std::function<void()> draw);
+    virtual UiTask<void> advance() { return boost::cobalt::noop{}; }
+    void onTick(UiActions& actions) override { defer(actions, [this] { return advance(); }); }
 
     virtual void onWindowResized() override
     {

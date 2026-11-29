@@ -1,4 +1,5 @@
 ﻿#include "UIStatus.h"
+#include "UiFlow.h"
 #include "BattleMenu.h"
 #include "Engine.h"
 #include "Event.h"
@@ -368,12 +369,13 @@ void UIStatus::draw()
     }
 }
 
-UiTask<void> UIStatus::dealEvent(EngineEvent& e)
+
+void UIStatus::onConfirm(UiActions& actions, UiFlow& ui)
 {
-    return boost::cobalt::noop{};
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
 }
 
-UiTask<void> UIStatus::onPressedOK()
+UiTask<void> UIStatus::confirmSelection(UiFlow& ui)
 {
     if (role_ == nullptr)
     {
@@ -384,7 +386,7 @@ UiTask<void> UIStatus::onPressedOK()
     {
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setText(std::format("{}要為誰醫療", role_->Name));
-        co_await team_menu->run();
+        co_await ui.run(team_menu);
         auto role = team_menu->getRole();
         if (role)
         {
@@ -392,14 +394,14 @@ UiTask<void> UIStatus::onPressedOK()
             role_->medicine(role);
             auto df = std::make_shared<ShowRoleDifference>(&r, role);
             df->setText(std::format("{}接受{}醫療", role->Name, role_->Name));
-            co_await df->run();
+            co_await ui.run(df);
         }
     }
     else if (menu_->getResult() == 1)
     {
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setText(std::format("{}要為誰解毒", role_->Name));
-        co_await team_menu->run();
+        co_await ui.run(team_menu);
         auto role = team_menu->getRole();
         if (role)
         {
@@ -407,7 +409,7 @@ UiTask<void> UIStatus::onPressedOK()
             role_->detoxification(role);
             auto df = std::make_shared<ShowRoleDifference>(&r, role);
             df->setText(std::format("{}接受{}解毒", role->Name, role_->Name));
-            co_await df->run();
+            co_await ui.run(df);
         }
     }
     else if (menu_->getResult() == 2)
@@ -423,7 +425,7 @@ UiTask<void> UIStatus::onPressedOK()
         //role_->Auto = 0;    //.....
         //role_->Team = 0;
         menu->setPosition(730, 630 - 30 * role_->getLearnedMagicCount());
-        co_await menu->run();
+        co_await ui.run(menu);
         if (menu->getMagic())
         {
             int id = menu->getMagic()->ID;
@@ -439,7 +441,7 @@ UiTask<void> UIStatus::onPressedOK()
         auto menu = std::make_shared<BattleEquipItemMenu>();
         menu->setRole(role_);
         menu->setPosition(730, 630 - 30 * menu->getChildCount());
-        co_await menu->run();
+        co_await ui.run(menu);
         if (menu->getItem())
         {
             int id = menu->getItem()->ID;
@@ -447,7 +449,7 @@ UiTask<void> UIStatus::onPressedOK()
         }
     }
 
-    auto uiitem_for_role = [this](const std::set<int>& f) -> UiTask<void>
+    auto uiitem_for_role = [this, &ui](const std::set<int>& f) -> UiTask<void>
     {
         UI::getInstance()->setVisible(false);
         auto menu = std::make_shared<UIItem>();
@@ -461,7 +463,7 @@ UiTask<void> UIStatus::onPressedOK()
         menu->addChild(head);
         menu->setPosition(300, 0);
         setVisible(false);
-        co_await menu->runAtPosition(300, 0);
+        co_await ui.runAt(menu, 300, 0);
         setVisible(true);
         if (menu->getUsedItem())
         {

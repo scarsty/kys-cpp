@@ -1,4 +1,5 @@
 ﻿#include "Event.h"
+#include "UiFlow.h"
 #include "UiSession.h"
 #include "Audio.h"
 #include "BattleScene.h"
@@ -71,7 +72,7 @@ UiTask<void> Event::showTextNotice(const std::string& text)
     text_box_->setPosition(ui_width / 2 - text_width / 2, ui_height / 2 - font_size / 2);
     text_box_->setTextPosition(0, 0);
     text_box_->setText(text);
-    co_await text_box_->run();
+    co_await ui().run(text_box_);
 }
 
 bool Event::loadEventData()
@@ -156,14 +157,12 @@ UiTask<bool> Event::callEvent(int event_id, RunNode* subscene, int supmap_id, in
 
     talk_box_->setExit(false);
     talk_box_->setVisible(true);
-    RunNode::addIntoDrawTop(event_node_);
-    RunNode::addIntoDrawTop(talk_box_);
+    auto graphics = ui().show(event_node_);
+    auto dialogue = ui().show(talk_box_);
     UiScopeExit cleanup([&]
     {
-        RunNode::removeFromDraw(talk_box_);
         clearTalkBox();
 
-        RunNode::removeFromDraw(event_node_);
         event_node_->clear();
 
         if (subscene_)
@@ -426,7 +425,7 @@ UiTask<void> Event::newTalk(const std::string& talk_content, int head_id, int st
             Audio::getInstance()->playVoice(voice);
         }
     }
-    co_await talk->run(false);
+    co_await ui().run(talk, UiLayer::InputOnly);
 }
 
 //获得物品，有提示（仅底层，无提示框）
@@ -467,7 +466,7 @@ UiTask<void> Event::addItemWithNotice(int item_id, int count, const std::string&
             ui_height / 2 - content_height / 2 - font_size - text_gap);
         text_box_->addChild(notice_box);
     }
-    co_await text_box_->run();
+    co_await ui().run(text_box_);
     if (notice_box)
     {
         text_box_->removeChild(notice_box);
@@ -508,7 +507,7 @@ UiTask<bool> Event::askBattle()
 {
     layoutEventUI();
     menu2_->setText("是否與之過招？");
-    co_return co_await menu2_->run() == 0;
+    co_return co_await ui().run(menu2_) == 0;
 }
 
 UiTask<bool> Event::tryBattle(int battle_id, int get_exp)
@@ -529,27 +528,27 @@ UiTask<bool> Event::tryBattle(int battle_id, int get_exp)
         battle->setExpedition33(expedition33);
         battle->setID(battle_id);
         battle->setHaveFailExp(get_exp);
-        result = co_await battle->run();
+        result = co_await ui().run(battle);
     }
     else if (battle_mode == 2)
     {
         auto battle = std::make_shared<BattleSceneHades>();
         battle->setID(battle_id);
         //battle->setHaveFailExp(get_exp);
-        result = co_await battle->run();
+        result = co_await ui().run(battle);
     }
     else if (battle_mode == 3)
     {
         auto battle = std::make_shared<BattleSceneSekiro>();
         battle->setID(battle_id);
         //battle->setHaveFailExp(get_exp);
-        result = co_await battle->run();
+        result = co_await ui().run(battle);
     }
     else if (battle_mode == 4)
     {
         auto battle = std::make_shared<BattleSceneRTS>();
         battle->setID(battle_id);
-        result = co_await battle->run();
+        result = co_await ui().run(battle);
     }
     clearTalkBox();
     co_return result == 0;
@@ -567,7 +566,7 @@ UiTask<bool> Event::askJoin()
 {
     layoutEventUI();
     menu2_->setText("是否要求加入？");
-    co_return co_await menu2_->run() == 0;
+    co_return co_await ui().run(menu2_) == 0;
 }
 
 //角色加入，同时获得对方身上的物品
@@ -598,7 +597,7 @@ UiTask<bool> Event::askRest()
 {
     layoutEventUI();
     menu2_->setText("請選擇是或否？");
-    co_return co_await menu2_->run() == 0;
+    co_return co_await ui().run(menu2_) == 0;
 }
 
 void Event::rest()
@@ -725,7 +724,7 @@ UiTask<void> Event::subMapViewFromTo(int x0, int y0, int x1, int y1)
         for (int i = x0; i != x1; i += incx)
         {
             subscene_->setViewPosition(i, y0);
-            co_await subscene_->drawAndPresent();
+            co_await subscene_->waitAnimation();
         }
     }
     if (incy)
@@ -733,7 +732,7 @@ UiTask<void> Event::subMapViewFromTo(int x0, int y0, int x1, int y1)
         for (int i = y0; i != y1; i += incy)
         {
             subscene_->setViewPosition(x1, i);
-            co_await subscene_->drawAndPresent();
+            co_await subscene_->waitAnimation();
         }
     }
     subscene_->setViewPosition(x1, y1);
@@ -760,10 +759,10 @@ UiTask<void> Event::playAnimation(int event_index, int begin_pic, int end_pic)
         for (int i = begin_pic / 2; i != end_pic / 2; i += inc)
         {
             subscene_->forceManPic(i);
-            co_await subscene_->drawAndPresent();
+            co_await subscene_->waitAnimation();
         }
         subscene_->forceManPic(end_pic / 2);
-        co_await subscene_->drawAndPresent();
+        co_await subscene_->waitAnimation();
         //subscene_->forceManPic(-1);
     }
     else
@@ -775,7 +774,7 @@ UiTask<void> Event::playAnimation(int event_index, int begin_pic, int end_pic)
             for (int i = begin_pic; i != end_pic; i += inc)
             {
                 e->setPic(i);
-                co_await subscene_->drawAndPresent();
+                co_await subscene_->waitAnimation();
             }
             e->setPic(end_pic);
         }
@@ -803,13 +802,13 @@ UiTask<void> Event::walkFromTo(int x0, int y0, int x1, int y1)
         {
             subscene_->tryWalk(x, y0);
             subscene_->setTowards(subscene_->calTowards(x0, y0, x, y0));
-            co_await subscene_->drawAndPresent();
+            co_await subscene_->waitAnimation();
         }
         for (int y = y0; y != y1; y += incy)
         {
             subscene_->tryWalk(x1, y);
             subscene_->setTowards(subscene_->calTowards(x1, y0, x1, y));
-            co_await subscene_->drawAndPresent();
+            co_await subscene_->waitAnimation();
         }
         subscene_->setManViewPosition(x1, y1);
         co_return;
@@ -1028,7 +1027,7 @@ UiTask<void> Event::play2Amination(int event_index1, int begin_pic1, int end_pic
         {
             e1->setPic(begin_pic1 + i);
             e2->setPic(begin_pic2 + i);
-            co_await subscene_->drawAndPresent();
+            co_await subscene_->waitAnimation();
         }
         e1->setPic(end_pic1);
         e2->setPic(begin_pic2 + end_pic1 - begin_pic1);
@@ -1048,7 +1047,7 @@ UiTask<void> Event::play3Amination(int event_index1, int begin_pic1, int end_pic
             e1->setPic(begin_pic1 + i);
             e2->setPic(begin_pic2 + i);
             e3->setPic(begin_pic3 + i);
-            co_await subscene_->drawAndPresent();
+            co_await subscene_->waitAnimation();
         }
         e1->setPic(end_pic1);
         e2->setPic(begin_pic2 + end_pic1 - begin_pic1);
@@ -1241,7 +1240,7 @@ UiTask<void> Event::shop()
     co_await oldTalk(0xB9E, 0x6F, 0);
     auto shop = std::make_shared<UIShop>();
     shop->setShopID(rand_.rand_int(5));
-    int result = co_await shop->run();
+    int result = co_await ui().run(shop);
     if (result < 0)
     {
     }
@@ -1326,7 +1325,7 @@ UiTask<int> Event::getEventKey()
 {
     text_box_->setText("");
     text_box_->setTexture("", 0);
-    const int key = co_await text_box_->run();
+    const int key = co_await ui().run(text_box_);
     event_node_->clear();
     switch (key)
     {
@@ -1604,7 +1603,7 @@ UiTask<void> Event::instruct_50e(int code, int e1, int e2, int e3, int e4, int e
     case 35:    //暂停等待按键
         text_box_->setText("");
         text_box_->setTexture("", 0);
-        x50[e1] = co_await text_box_->run();
+        x50[e1] = co_await ui().run(text_box_);
         event_node_->clear();
         switch (x50[e1])
         {
@@ -1622,7 +1621,7 @@ UiTask<void> Event::instruct_50e(int code, int e1, int e2, int e3, int e4, int e
         talk_box_up_->setContent(char_ptr);
         talk_box_up_->setHeadID(-1);
         talk_box_up_->setHeadStyle(2);
-        x50[0x7000] = co_await talk_box_up_->run();
+        x50[0x7000] = co_await ui().run(talk_box_up_);
         break;
     case 37:    //延时
         co_await UiLoop::current().delay(std::chrono::milliseconds(e2 = e_GetValue(0, e1, e2)));
@@ -1645,7 +1644,7 @@ UiTask<void> Event::instruct_50e(int code, int e1, int e2, int e3, int e4, int e
         auto menu = std::make_shared<MenuText>();
         menu->setStrings(strs);
         menu->setPosition(e5, e6);
-        x50[e4] = co_await menu->run() + 1;
+        x50[e4] = co_await ui().run(menu) + 1;
     }
     break;
     case 41:    //画一张图

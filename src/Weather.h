@@ -7,6 +7,7 @@ class Weather : public RunNode
 private:
     ParticleExample particle_;
 
+    uint8_t brightness_ = 255;
     int slash_ = 0;
 
 public:

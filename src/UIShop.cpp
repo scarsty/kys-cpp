@@ -1,4 +1,5 @@
 ﻿#include "UIShop.h"
+#include "UiFlow.h"
 #include "Event.h"
 #include "Font.h"
 #include "PotConv.h"
@@ -97,7 +98,7 @@ void UIShop::draw()
     font->draw(str, 24, x + SHOP_MONEY_X, y + 30 + (SHOP_ITEM_COUNT + 1) * SHOP_ROW_HEIGHT, c);
 }
 
-UiTask<void> UIShop::dealEvent(EngineEvent& e)
+void UIShop::onInput(EngineEvent& e, UiActions& actions)
 {
     static int first_press = 0;
     if (e.type == EVENT_KEY_DOWN && (e.key.key == K_LEFT || e.key.key == K_RIGHT) && active_child_ < SHOP_ITEM_COUNT)
@@ -124,7 +125,7 @@ UiTask<void> UIShop::dealEvent(EngineEvent& e)
     }
     else
     {
-        co_await Menu::dealEvent(e);
+        Menu::onInput(e, actions);
     }
     if (e.type == EVENT_KEY_UP)
     {
@@ -133,7 +134,12 @@ UiTask<void> UIShop::dealEvent(EngineEvent& e)
     //LOG("%d ", first_press);
 }
 
-UiTask<void> UIShop::onPressedOK()
+void UIShop::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
+}
+
+UiTask<void> UIShop::confirmSelection(UiFlow& ui)
 {
     for (int i = 0; i < SHOP_ITEM_COUNT * 2; i++)
     {
@@ -169,7 +175,7 @@ UiTask<void> UIShop::onPressedOK()
             menu->setHaveBox(true);
             menu->setText("確認購買？");
             menu->arrange(0, 50, 150, 0);
-            if (co_await menu->run() == 0)
+            if (co_await ui.run(menu) == 0)
             {
                 for (int i = 0; i < SHOP_ITEM_COUNT; i++)
                 {
@@ -186,7 +192,7 @@ UiTask<void> UIShop::onPressedOK()
             text->setText("銀兩不足");
             text->setFontSize(24);
             text->setTextColor(SHOP_MONEY_WARNING_COLOR);
-            co_await text->runAtPosition(Engine::getInstance()->getUIWidth() / 2 - 60,
+            co_await ui.runAt(text, Engine::getInstance()->getUIWidth() / 2 - 60,
                 Engine::getInstance()->getUIHeight() / 2 - 12);
         }
     }

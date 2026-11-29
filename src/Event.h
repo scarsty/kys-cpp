@@ -46,11 +46,19 @@ private:
     RandomDouble rand_;
 
 public:
+    // Cifa host functions share the content flow for the lifetime of the RPG application.
+    auto useUi(UiFlow& ui)
+    {
+        auto previous = std::exchange(ui_, &ui);
+        return UiScopeExit([this, previous] { ui_ = previous; });
+    }
+    UiFlow& ui() const { assert(ui_); return *ui_; }
     bool loadEventData();    //加载事件数据
     //这里再设计
     UiTask<bool> callEvent(int event_id, RunNode* subscene = nullptr, int supmap_id = -1, int item_id = -1, int event_index = -1, int x = -1, int y = -1);    //调用指令的内容写这里
 
 private:
+    UiFlow* ui_{};
     SubScene* subscene_{};
     int submap_id_{-1};
     int x_{-1}, y_{-1};

@@ -20,8 +20,10 @@ private:
 
 public:
     UiTask<void> onEntrance() override;
-    void draw() override;
-    UiTask<void> dealEvent(EngineEvent& e) override;
+    void onTick(UiActions& actions) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    void selectTab(int index);
+    void refreshParty();
     void backRun() override;
 
     static std::shared_ptr<UI> getInstance()
@@ -38,7 +40,7 @@ public:
     std::shared_ptr<UISystem> ui_system_;
     int item_id_ = -1;
 
-    UiTask<void> onPressedOK() override;
+    void onConfirm(UiActions& actions, UiFlow& ui) override;
     DEFAULT_CANCEL_EXIT;
     Item* getUsedItem() { return ui_item_->getUsedItem(); }
 

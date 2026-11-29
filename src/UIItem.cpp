@@ -1,4 +1,5 @@
 ﻿#include "UIItem.h"
+#include "UiFlow.h"
 #include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -297,7 +298,7 @@ void UIItem::syncFocusState()
     cursor_->setVisible(focus_ == 1 && current_button_ != nullptr);
 }
 
-UiTask<void> UIItem::dealEvent(EngineEvent& e)
+void UIItem::onInput(EngineEvent& e, UiActions& actions)
 {
     auto engine = Engine::getInstance();
     const bool is_touch_tap = e.type == EVENT_MOUSE_BUTTON_UP
@@ -386,33 +387,6 @@ UiTask<void> UIItem::dealEvent(EngineEvent& e)
             focus_ = 1;
         }
     }
-    if (focus_ == 1)
-    {
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-        {
-            moveItemCursor(DirectLeft);
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-        {
-            moveItemCursor(DirectRight);
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-        {
-            moveItemCursor(DirectUp);
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-        {
-            moveItemCursor(DirectDown);
-            engine->setInterValControllerPress(100);
-            forceActiveChild();
-        }
-    }
     if (focus_ != previous_focus && focus_ == 1)
     {
         forceActiveChild();
@@ -445,7 +419,40 @@ UiTask<void> UIItem::dealEvent(EngineEvent& e)
         touch_confirm_item_ = nullptr;
     }
     syncFocusState();
-    return boost::cobalt::noop{};
+}
+
+void UIItem::onTick(UiActions&)
+{
+    auto engine = Engine::getInstance();
+    if (focus_ == 1)
+    {
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+        {
+            moveItemCursor(DirectLeft);
+            engine->setInterValControllerPress(100);
+            forceActiveChild();
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
+        {
+            moveItemCursor(DirectRight);
+            engine->setInterValControllerPress(100);
+            forceActiveChild();
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
+        {
+            moveItemCursor(DirectUp);
+            engine->setInterValControllerPress(100);
+            forceActiveChild();
+        }
+        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
+        {
+            moveItemCursor(DirectDown);
+            engine->setInterValControllerPress(100);
+            forceActiveChild();
+        }
+    }
+    if (drag_item_->getTexutreID() < 0) checkCurrentItem();
+    syncFocusState();
 }
 
 void UIItem::showItemProperty(Item* item)
@@ -651,7 +658,12 @@ int UIItem::showAddedProperty(int size, Color c, int x, int y)
     return line;
 }
 
-UiTask<void> UIItem::onPressedOK()
+void UIItem::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
+}
+
+UiTask<void> UIItem::confirmSelection(UiFlow& ui)
 {
     /*current_item_ = nullptr;
     for (int i = 0; i < item_buttons_.size(); i++)
@@ -695,7 +707,7 @@ UiTask<void> UIItem::onPressedOK()
                 auto team_menu = std::make_shared<TeamMenu>();
                 team_menu->setItem(current_item_);
                 team_menu->setText(std::format("誰要使用{}", current_item_->Name));
-                co_await team_menu->run();
+                co_await ui.run(team_menu);
                 role = team_menu->getRole();
             }
             if (role && role->canUseItem(current_item_))
@@ -704,7 +716,7 @@ UiTask<void> UIItem::onPressedOK()
                 role->useItem(current_item_);
                 auto df = std::make_shared<ShowRoleDifference>(&r, role);
                 df->setText(std::format("{}服用{}", role->Name, current_item_->Name));
-                co_await df->run();
+                co_await ui.run(df);
                 Event::getInstance()->addItemWithoutHint(current_item_->ID, -1);
             }
         }
@@ -720,7 +732,7 @@ UiTask<void> UIItem::onPressedOK()
                     format_str = "誰要裝備{}";
                 }
                 team_menu->setText(std::format(std::runtime_format(format_str), current_item_->Name));
-                co_await team_menu->run();
+                co_await ui.run(team_menu);
                 role = team_menu->getRole();
             }
             if (role && role->canUseItem(current_item_))

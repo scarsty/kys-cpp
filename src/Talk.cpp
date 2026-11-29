@@ -45,7 +45,7 @@ void Talk::draw()
     }
 }
 
-UiTask<void> Talk::onPressedOK()
+void Talk::onConfirm(UiActions&, UiFlow&)
 {
     Engine::getInstance()->setInterValControllerPress(200);
     if (current_line_ + height_ >= content_lines_.size())
@@ -58,7 +58,7 @@ UiTask<void> Talk::onPressedOK()
     }
     //e.type = BP_FIRSTEVENT;
     result_ = 0;
-    return boost::cobalt::noop{};
+    return;
 }
 
 UiTask<void> Talk::onEntrance()

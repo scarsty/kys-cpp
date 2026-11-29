@@ -1,5 +1,7 @@
 #include "CifaWorkflow.h"
 #include "UiLoop.h"
+#include "UiActions.h"
+#include <memory>
 #include <boost/cobalt/race.hpp>
 #include <stdexcept>
 
@@ -13,7 +15,7 @@ UiTask<void> waitForShutdown(UiInput<bool>& stop, bool& completed)
 
 void testShutdown(bool beforeFirstFrame)
 {
-    UiLoop loop{[] {}};
+    UiLoop loop;
     UiInput<bool> stop;
     bool completed = false;
     loop.start(waitForShutdown(stop, completed));
@@ -23,9 +25,83 @@ void testShutdown(bool beforeFirstFrame)
     if (!completed || loop.iterate()) throw std::runtime_error("shutdown failed to retire the active timer");
 }
 
+void require(bool value, const char* message)
+{
+    if (!value) throw std::runtime_error(message);
+}
+
+void testScreenActions()
+{
+    UiLoop loop;
+    UiActionScope scope, nested;
+    std::uint64_t generation = 1;
+    int steps = 0;
+    bool released = false;
+    loop.start(scope.run(boost::cobalt::noop{}, generation));
+    require(loop.poll() && scope.ready(), "screen did not become interactive");
+
+    UiActions stale;
+    stale.add([&]() -> UiTask<void> { ++steps; co_return; });
+    scope.dispatch(std::move(stale), generation++);
+    require(loop.poll() && !steps && scope.ready(), "stale input reached a new owner");
+
+    UiActions actions;
+    actions.add([&]() -> UiTask<void> {
+        ++steps;
+        ++generation;
+        co_await nested.run(boost::cobalt::noop{}, generation);
+        ++generation;
+        ++steps;
+    });
+    actions.add([&]() -> UiTask<void> { ++steps; co_return; });
+    scope.dispatch(std::move(actions), generation);
+    require(steps == 0 && !scope.ready(), "action ran during input traversal");
+    require(loop.poll() && steps == 1 && nested.ready(), "nested screen did not take focus");
+    nested.close();
+    require(loop.poll() && scope.ready() && steps == 3, "parent did not consume the child's result");
+
+    auto lifetime = std::make_shared<int>(4);
+    std::weak_ptr<int> observer = lifetime;
+    UiActions suspended;
+    suspended.add([&, lifetime]() -> UiTask<void> {
+        UiScopeExit unwind([&] { released = !observer.expired(); });
+        UiActionScope dialog;
+        co_await dialog.run(boost::cobalt::noop{}, generation);
+        steps = 99;
+    });
+    suspended.add([&]() -> UiTask<void> { steps = 100; co_return; });
+    lifetime.reset();
+    scope.dispatch(std::move(suspended), generation);
+    require(loop.poll() && !scope.ready(), "suspended action accepted a second input");
+    scope.close();
+    require(!loop.poll() && released && observer.expired() && steps == 3,
+        "screen teardown did not join its dialog and release captures in order");
+}
+
+void testFrameSignals()
+{
+    UiLoop loop;
+    int draws = 0, ticks = 0;
+    auto display = [&]() -> UiTask<void> {
+        while (draws < 4) { co_await loop.nextDisplayFrame(); ++draws; }
+    };
+    auto update = [&]() -> UiTask<void> {
+        for (;;) { co_await loop.nextAnimationTick(); ++ticks; }
+    };
+    auto run = [&]() -> UiTask<void> { co_await boost::cobalt::left_race(display(), update()); };
+    loop.start(run());
+    require(loop.poll() && draws == 0 && ticks == 0, "poll advanced the game clock");
+    auto now = std::chrono::steady_clock::now();
+    require(loop.iterate(now) && loop.iterate(now) && loop.iterate(now), "display stopped early");
+    require(draws == 3 && ticks == 1, "extra display requests advanced simulation");
+    require(!loop.iterate(now + UiLoop::AnimationInterval), "unfinished display task");
+    require(draws == 4 && ticks == 2 && ticks == loop.animationFrame(),
+        "display and animation observers received the wrong clock");
+}
+
 struct Fixture
 {
-    UiLoop loop{[] {}};
+    UiLoop loop;
     cifa::Cifa script;
     UiInput<bool> cancel;
     int visits{}, result{};
@@ -86,6 +162,8 @@ struct Fixture
 
 int main()
 {
+    testScreenActions();
+    testFrameSignals();
     testShutdown(true);
     testShutdown(false);
     Fixture test;

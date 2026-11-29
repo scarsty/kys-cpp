@@ -18,8 +18,10 @@ public:
 
     //继承自基类的函数
     virtual void draw() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;     //战场主循环
-    virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    UiTask<void> advance() override;
+    unsigned pressedMouseButtons_{};
+    void onInputFocus(bool focused) override { if (!focused) pressedMouseButtons_ = 0; }
     virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
 
@@ -47,7 +49,6 @@ protected:
     int calCoolDown(int act_type, int operation_type, Role* r);
 
     void defaultMagicEffect(AttackEffect& ae, Role* r);
-    virtual int calRolePic(Role* r, int style, int frame) override;
 
     int calMagicHurt(Role* r1, Role* r2, Magic* magic, int dis = -1) override
     {

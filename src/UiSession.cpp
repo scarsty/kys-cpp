@@ -1,13 +1,14 @@
 #include "UiSession.h"
 #include "McpServer.h"
 #include "RunNode.h"
+#include "VirtualStick.h"
 #include "UISystem.h"
 #include <boost/cobalt/race.hpp>
 #include <cassert>
 
 UiSession* UiSession::active_{};
 
-UiSession::UiSession() : loop_([this] { render(); })
+UiSession::UiSession()
 {
     assert(!active_);
     active_ = this;
@@ -34,7 +35,7 @@ void UiSession::start(UiTask<void> application)
 
 UiTask<void> UiSession::supervise(UiTask<void> application)
 {
-    co_await boost::cobalt::left_race(shutdown_.wait(), systemDialogs(), std::move(application), serveInput());
+    co_await boost::cobalt::left_race(shutdown_.wait(), systemDialogs(), std::move(application), tick(), display());
 }
 
 UiTask<void> UiSession::systemDialogs()
@@ -42,28 +43,29 @@ UiTask<void> UiSession::systemDialogs()
     for (;;)
     {
         co_await close_.wait();
-        co_await UISystem::askExit(1);
+        co_await UISystem::askExit(system, true);
     }
 }
 
-UiTask<void> UiSession::serveInput()
+bool UiSession::iterate()
 {
+    if (!loop_.poll()) return false;
+    while (driver_.dispatchOne(*this))
+        if (!loop_.poll()) return false;
+
     auto& mcp = McpServer::instance();
-    for (;;)
+    if (auto* top = owner(); top && mcp.enabled())
     {
-        driver_.dispatch(*this);
-        if (auto* top = owner(); top && mcp.enabled())
+        const bool interactive = top->actions_ && top->actions_->ready();
+        mcp.pump(top->view_.get(), interactive);
+        UiEvent input;
+        if (interactive && mcp.takeEvent(input.event))
         {
-            mcp.pump(&top->view, top->interactive);
-            UiEvent input;
-            if (top->interactive && mcp.takeEvent(input.event))
-            {
-                input.synthetic = true;
-                offer(std::move(input));
-            }
+            input.synthetic = true;
+            offer(std::move(input));
         }
-        co_await loop_.nextDisplayFrame();
     }
+    return loop_.iterate();
 }
 
 void UiSession::requestShutdown() { shutdown_.offer(true); }
@@ -75,21 +77,21 @@ UiTask<void> UiSession::runGame(UiTask<int> game)
     co_await boost::cobalt::left_race(leaveGame_.wait(), std::move(game));
 }
 
-UiSession::Presentation* UiSession::owner() const
+UiPresentation* UiSession::owner() const
 {
-    for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
-        if ((*it)->priority == UiPriority::System) return *it;
-    return presentations_.empty() ? nullptr : presentations_.back();
+    for (auto priority : {UiPriority::System, UiPriority::Content})
+        for (auto it = presentations_.rbegin(); it != presentations_.rend(); ++it)
+            if ((*it)->priority_ == priority && (*it)->layer_ != UiLayer::Decoration) return *it;
+    return nullptr;
 }
 
 void UiSession::flushInput()
 {
     ++generation_;
-    for (auto* presentation : presentations_) presentation->events.clear();
     McpServer::instance().discardPendingInput();
     driver_.inputTransition();
     auto* top = owner();
-    auto* focused = top && driver_.focused() ? &top->view : nullptr;
+    auto* focused = top && driver_.focused() ? top->view_.get() : nullptr;
     if (focused != focusedView_)
     {
         if (focusedView_) focusedView_->onInputFocus(false);
@@ -100,81 +102,74 @@ void UiSession::flushInput()
 
 void UiSession::offer(UiEvent input)
 {
-    if (auto* top = owner(); top && top->interactive)
+    auto* top = owner();
+    if (!top || !top->actions_ || top->view_->exit_) return;
+    auto& e = input.unpack();
+    const bool motion = e.type == EVENT_MOUSE_MOTION;
+    const bool pointer = motion || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP;
+    Engine::ScopedMousePosition mouse(input.synthetic && pointer,
+        pointer ? int(motion ? e.motion.x : e.button.x) : 0,
+        pointer ? int(motion ? e.motion.y : e.button.y) : 0);
+    UiActions actions;
+    if (stick_) stick_->filterPointer(e);
+    if (!top->actions_->ready())
     {
-        auto& events = top->events;
-        if (!events.empty() && input.event.type == SDL_EVENT_MOUSE_MOTION &&
-            events.back().event.type == SDL_EVENT_MOUSE_MOTION)
-            events.back() = std::move(input);
-        else
-            events.push_back(std::move(input));
+        top->view_->onBusyInput(e);
+        return;
     }
+    top->view_->routeInput(e, actions, *top->view_->flow_);
+    top->actions_->dispatch(std::move(actions), generation_);
 }
 
-UiTask<int> UiSession::runView(std::shared_ptr<RunNode> view, bool draw, UiPriority priority)
+void UiSession::useVirtualStick(bool enabled)
 {
-    const bool system = priority == UiPriority::System;
-    if (!system && !RunNode::root_.empty() && RunNode::root_.back()->exit_) co_return 1;
-    Presentation presentation{*view, priority};
-    auto* previous = owner();
-    presentations_.push_back(&presentation);
-    if (previous != owner()) flushInput();
-    if (draw && !system) RunNode::addIntoDrawTop(view);
-    view->exit_ = false;
-    view->visible_ = true;
-    UiScopeExit cleanup([&]
-    {
-        view->running_ = false;
-        view->onExit();
-        if (draw && !system) RunNode::removeFromDraw(view);
-        const bool owned = owner() == &presentation;
-        std::erase(presentations_, &presentation);
-        if (owned) flushInput();
-    });
-    // A nested modal must read its own pointer position, including during entrance.
-    Engine::ScopedMousePosition mouse(false, 0, 0);
-    co_await view->onEntrance();
-    view->running_ = true;
-    while (!view->exit_)
-    {
-        presentation.interactive = true;
-        // Original scene controllers advance combat and movement once per tick.
-        // Input bursts must not advance their simulation multiple times in one frame.
-        co_await presentation.wake.wait();
-        presentation.interactive = false;
-        if (view->exit_) break;
-        if (owner() != &presentation) continue;
-        UiEvent input;
-        if (!presentation.events.empty())
-        {
-            input = std::move(presentation.events.front());
-            presentation.events.pop_front();
-        }
-        co_await view->dispatch(input.unpack(), true, input.synthetic);
-        view->checkFrame();
-    }
-    co_return view->result_;
+    if (enabled && !stick_) stick_ = std::make_shared<VirtualStick>();
+    if (!enabled) stick_.reset();
 }
 
 void UiSession::windowResized()
 {
-    RunNode::notifyWindowResized();
-    for (auto* presentation : presentations_)
-        if (presentation->priority == UiPriority::System) presentation->view.onWindowResized();
+    for (auto* p : presentations_)
+        if (p->layer_ != UiLayer::InputOnly) p->view_->onWindowResized();
+    if (stick_) stick_->onWindowResized();
+}
+
+UiTask<void> UiSession::tick()
+{
+    for (;;)
+    {
+        co_await loop_.nextAnimationTick();
+        for (auto* p : presentations_)
+            if (p->layer_ != UiLayer::InputOnly) p->view_->backRunSelfChilds(loop_.animationFrame());
+        auto* top = owner();
+        if (!top || !driver_.focused()) continue;
+        if (stick_) stick_->sample();
+        top->view_->checkFrame();
+        if (!top->actions_ || !top->actions_->ready() || top->view_->exit_) continue;
+        UiActions work;
+        top->view_->tickControls(work);
+        top->actions_->dispatch(std::move(work), generation_);
+    }
+}
+
+UiTask<void> UiSession::display()
+{
+    for (;;)
+    {
+        co_await loop_.nextDisplayFrame();
+        render();
+    }
 }
 
 void UiSession::render()
 {
-    RunNode::drawAll();
-    if (overlay_) overlay_();
-    for (auto* presentation : presentations_)
-    {
-        if (presentation->priority == UiPriority::System)
-        {
-            presentation->view.backRunSelfChilds();
-            presentation->view.drawSelfChilds();
-        }
-    }
+    auto begin = presentations_.begin();
+    for (auto it = begin; it != presentations_.end(); ++it)
+        if ((*it)->priority_ == UiPriority::Content && (*it)->layer_ != UiLayer::InputOnly && (*it)->view_->full_window_) begin = it;
+    for (auto it = begin; it != presentations_.end(); ++it)
+        if ((*it)->priority_ == UiPriority::Content && (*it)->layer_ != UiLayer::InputOnly) (*it)->view_->drawSelfChilds();
+    if (stick_) stick_->drawSelfChilds();
+    for (auto* p : presentations_)
+        if (p->priority_ == UiPriority::System && p->layer_ != UiLayer::InputOnly) p->view_->drawSelfChilds();
     RunNode::present();
-    if (auto* top = owner(); top && driver_.focused()) top->wake.offer(true);
 }

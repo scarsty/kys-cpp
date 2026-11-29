@@ -8,8 +8,7 @@
 
 class UiSession;
 
-// Text in SDL_AppEvent is borrowed. Keep its storage alongside the event until
-// the handler (including any modal it awaits) returns.
+// SDL owns text pointers only during AppEvent. Copy text until synchronous routing.
 struct UiEvent
 {
     SDL_Event event{};
@@ -22,7 +21,7 @@ class UiSdlDriver
 {
 public:
     void enqueue(const SDL_Event& event);
-    void dispatch(UiSession& session);
+    bool dispatchOne(UiSession& session);
     void inputTransition();
     bool focused() const { return focused_; }
 

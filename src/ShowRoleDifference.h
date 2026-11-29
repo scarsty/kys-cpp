@@ -23,7 +23,7 @@ public:
         role2_ = r2;
     }
 
-    virtual UiTask<void> onPressedOK() override { exitWithResult(0);  return boost::cobalt::noop{}; }
+    virtual void onConfirm(UiActions&, UiFlow&) override { exitWithResult(0); }
 
     virtual void onPressedCancel() override { exitWithResult(-1); }
 

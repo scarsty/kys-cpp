@@ -24,18 +24,17 @@ void UiSdlDriver::enqueue(const SDL_Event& event)
         pending_.push_back(std::move(copy));
 }
 
-void UiSdlDriver::dispatch(UiSession& session)
+bool UiSdlDriver::dispatchOne(UiSession& session)
 {
-    std::deque<UiEvent> events;
+    UiEvent input;
     {
         std::lock_guard lock(mutex_);
-        events.swap(pending_);
+        if (pending_.empty()) return false;
+        input = std::move(pending_.front());
+        pending_.pop_front();
     }
-    for (auto& input : events)
-    {
-        if (!handleGlobal(session, input.event) && eligible(input.event))
-            session.offer(std::move(input));
-    }
+    if (!handleGlobal(session, input.event) && eligible(input.event)) session.offer(std::move(input));
+    return true;
 }
 
 bool UiSdlDriver::handleGlobal(UiSession& session, const SDL_Event& event)

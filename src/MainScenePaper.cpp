@@ -1,4 +1,5 @@
 #include "MainScenePaper.h"
+#include "UiFlow.h"
 #include "Console.h"
 #include "DayNightSystem.h"
 #include "Engine.h"
@@ -464,7 +465,90 @@ void MainScenePaper::draw()
     engine->renderTextureToMain("scene");
 }
 
-UiTask<void> MainScenePaper::dealEvent(EngineEvent& e)
+void MainScenePaper::onInput(EngineEvent& e, UiActions& actions)
+{
+    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        defer(actions, [this] { return Console::openConsole(flow()); });
+    }
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START))
+    {
+        defer(actions, [this]() -> UiTask<void> { co_await flow().run(UI::getInstance()); });
+    }
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    {
+        int x, y;
+        if (!Engine::getInstance()->windowToUISpace(e.button.x, e.button.y, x, y, false)) return;
+        walkToPointer(x, y);
+    }
+}
+
+void MainScenePaper::walkToPointer(int mx, int my)
+{
+    int x = man_x_, y = man_y_;
+    setMouseEventPoint(-1, -1);
+    Point p = getMousePosition(mx, my, x, y);
+    way_que_.clear();
+    if (canWalk(p.x, p.y))
+    {
+        FindWay(x, y, p.x, p.y);
+    }
+    if (isBuilding(p.x, p.y))
+    {
+        int buiding_x = build_x_layer_.data(p.x, p.y);
+        int buiding_y = build_y_layer_.data(p.x, p.y);
+        bool found_entrance = false;
+        for (int ix = buiding_x + 1; ix > buiding_x - 9; ix--)
+        {
+            for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
+            {
+                if (!isOutLine(ix, iy) && build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && findEntrance(ix, iy) >= 0)
+                {
+                    p.x = ix;
+                    p.y = iy;
+                    found_entrance = true;
+                    break;
+                }
+            }
+            if (found_entrance)
+            {
+                break;
+            }
+        }
+        if (found_entrance)
+        {
+            std::vector<Point> ps;
+            if (canWalk(p.x - 1, p.y))
+            {
+                ps.push_back({ p.x - 1, p.y });
+            }
+            if (canWalk(p.x + 1, p.y))
+            {
+                ps.push_back({ p.x + 1, p.y });
+            }
+            if (canWalk(p.x, p.y - 1))
+            {
+                ps.push_back({ p.x, p.y - 1 });
+            }
+            if (canWalk(p.x, p.y + 1))
+            {
+                ps.push_back({ p.x, p.y + 1 });
+            }
+            if (!ps.empty())
+            {
+                RandomDouble r;
+                int i = r.rand_int(ps.size());
+                FindWay(x, y, ps[i].x, ps[i].y);
+                setMouseEventPoint(p.x, p.y);
+            }
+        }
+    }
+}
+
+UiTask<void> MainScenePaper::advance()
 {
     auto engine = Engine::getInstance();
     if (force_submap_ >= 0)
@@ -474,22 +558,10 @@ UiTask<void> MainScenePaper::dealEvent(EngineEvent& e)
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
         sub_map->setTowards(towards_);
         sub_map->setForceBeginEvent(force_event_);
-        co_await sub_map->run();
+        co_await flow().run(sub_map);
         towards_ = sub_map->towards_;
         force_submap_ = -1;
         force_event_ = -1;
-    }
-
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        co_await Console::openConsole();
-    }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
-    {
-        co_await UI::getInstance()->run();
     }
 
     if (engine->checkKeyPress(K_LEFT))
@@ -618,67 +690,4 @@ UiTask<void> MainScenePaper::dealEvent(EngineEvent& e)
         }
     }
     calCursorPosition(man_x_, man_y_);
-
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
-    {
-        setMouseEventPoint(-1, -1);
-        int mx, my;
-        Engine::getInstance()->getMouseStateInStartWindow(mx, my);
-        Point p = getMousePosition(mx, my, x, y);
-        way_que_.clear();
-        if (canWalk(p.x, p.y))
-        {
-            FindWay(x, y, p.x, p.y);
-        }
-        if (isBuilding(p.x, p.y))
-        {
-            int buiding_x = build_x_layer_.data(p.x, p.y);
-            int buiding_y = build_y_layer_.data(p.x, p.y);
-            bool found_entrance = false;
-            for (int ix = buiding_x + 1; ix > buiding_x - 9; ix--)
-            {
-                for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
-                {
-                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && co_await checkEntrance(ix, iy, true))
-                    {
-                        p.x = ix;
-                        p.y = iy;
-                        found_entrance = true;
-                        break;
-                    }
-                }
-                if (found_entrance)
-                {
-                    break;
-                }
-            }
-            if (found_entrance)
-            {
-                std::vector<Point> ps;
-                if (canWalk(p.x - 1, p.y))
-                {
-                    ps.push_back({ p.x - 1, p.y });
-                }
-                if (canWalk(p.x + 1, p.y))
-                {
-                    ps.push_back({ p.x + 1, p.y });
-                }
-                if (canWalk(p.x, p.y - 1))
-                {
-                    ps.push_back({ p.x, p.y - 1 });
-                }
-                if (canWalk(p.x, p.y + 1))
-                {
-                    ps.push_back({ p.x, p.y + 1 });
-                }
-                if (!ps.empty())
-                {
-                    RandomDouble r;
-                    int i = r.rand_int(ps.size());
-                    FindWay(x, y, ps[i].x, ps[i].y);
-                    setMouseEventPoint(p.x, p.y);
-                }
-            }
-        }
-    }
 }

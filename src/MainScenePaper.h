@@ -8,7 +8,9 @@ public:
     MainScenePaper();
 
     virtual void draw() override;
-    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    UiTask<void> advance() override;
+    void walkToPointer(int mx, int my);
     virtual UiTask<void> onEntrance() override;
 
 protected:
