@@ -152,24 +152,15 @@ bool Save::load(int num)
 bool Save::save(int num)
 {
     auto slot = bundledSlot(num);
-#ifdef __EMSCRIPTEN__
-    if (num > 0 && num != 99) slot.directory = playerDirectory;
+    if (!playerDirectory.empty() && num > 0 && num != 99) { slot.directory = playerDirectory; }
     WebStorageWrite flush;
-#endif
-    auto destination = [&](std::string path)
-    {
-#ifdef __EMSCRIPTEN__
-        flush.files.push_back(path);
-#endif
-        return path;
-    };
     ZipFile2 zip;
     if (ZIP_SAVE)
     {
-        zip.create(destination(slot.archive()));
+        zip.create(flush.track(slot.archive()));
     }
 
-    auto filenamedb = ZIP_SAVE ? bundledSlot(99).database() : destination(slot.database());
+    auto filenamedb = ZIP_SAVE ? bundledSlot(99).database() : flush.track(slot.database());
 
     SQLite3Wrapper db(filenamedb);
     saveRToDB(db);
@@ -217,8 +208,8 @@ bool Save::save(int num)
         else
         {
             //保存到文件中
-            GrpIdxFile::writeFile(destination(slot.layers()), sdata.data(), sdata.size());
-            GrpIdxFile::writeFile(destination(slot.events()), ddata.data(), ddata.size());
+            GrpIdxFile::writeFile(flush.track(slot.layers()), sdata.data(), sdata.size());
+            GrpIdxFile::writeFile(flush.track(slot.events()), ddata.data(), ddata.size());
         }
     }
     //最后处理db文件

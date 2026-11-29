@@ -246,7 +246,7 @@ private:
     void checkStateSelfChilds(EngineEvent& e, bool check_event, bool advance_frame);
     void backRunSelfChilds();
     void dealEventSelfChilds(bool check_event = false);
-    void dispatchEvent(EngineEvent& e, bool check_event, bool event_mouse, bool advance_frame = true);
+    void dispatchEvent(EngineEvent& e, bool check_event, bool advance_frame = true);
 
     bool isSpecialEvent(EngineEvent& e);    //是否为游戏需要处理的类型
     int checkChildState();

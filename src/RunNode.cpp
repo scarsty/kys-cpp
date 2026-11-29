@@ -12,9 +12,9 @@ double RunNode::refresh_interval_ = 16.666666;
 int RunNode::render_message_ = 0;
 int RunNode::use_virtual_stick_ = 0;
 
-#ifdef __EMSCRIPTEN__
 static uint64_t run_generation = 0;
 
+#ifdef __EMSCRIPTEN__
 extern "C" EMSCRIPTEN_KEEPALIVE void webBack()
 {
     EngineEvent event{};
@@ -393,21 +393,13 @@ void RunNode::backRunSelfChilds()
     current_frame_++;    //此处统计帧数
 }
 
-void RunNode::dispatchEvent(EngineEvent& e, bool check_event, bool event_mouse, bool advance_frame)
+void RunNode::dispatchEvent(EngineEvent& e, bool check_event, bool advance_frame)
 {
-    if (e.type == EVENT_DID_ENTER_BACKGROUND
-#ifdef __EMSCRIPTEN__
-        || e.type == SDL_EVENT_WINDOW_HIDDEN
-#endif
-       )
+    if (e.type == EVENT_DID_ENTER_BACKGROUND)
     {
         Audio::getInstance()->pauseMusic();
     }
-    if (e.type == EVENT_DID_ENTER_FOREGROUND
-#ifdef __EMSCRIPTEN__
-        || e.type == SDL_EVENT_WINDOW_SHOWN
-#endif
-       )
+    if (e.type == EVENT_DID_ENTER_FOREGROUND)
     {
         Audio::getInstance()->resumeMusic();
     }
@@ -423,7 +415,6 @@ void RunNode::dispatchEvent(EngineEvent& e, bool check_event, bool event_mouse, 
     {
         notifyWindowResized();
     }
-#ifdef __EMSCRIPTEN__
     EngineEvent touch{};
     if (use_virtual_stick_)
     {
@@ -431,14 +422,8 @@ void RunNode::dispatchEvent(EngineEvent& e, bool check_event, bool event_mouse, 
         virtual_stick()->filterPointerEvent(e);
     }
     const auto generation = run_generation;
-#else
-    if (use_virtual_stick_)
-    {
-        virtual_stick()->dealEvent(e);
-    }
-#endif
     bool motion = e.type == EVENT_MOUSE_MOTION;
-    bool use_position = event_mouse && (motion || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP);
+    bool use_position = motion || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP;
     int mouse_x = use_position ? int(motion ? e.motion.x : e.button.x) : 0;
     int mouse_y = use_position ? int(motion ? e.motion.y : e.button.y) : 0;
     Engine::ScopedMousePosition mouse_position(use_position, mouse_x, mouse_y);
@@ -447,30 +432,35 @@ void RunNode::dispatchEvent(EngineEvent& e, bool check_event, bool event_mouse, 
     {
         UISystem::askExit(1);
     }
-#ifdef __EMSCRIPTEN__
     if (!exit_ && generation == run_generation && touch.type != EVENT_FIRST && (check_event || isPressCancel(touch)))
     {
         Engine::ScopedMousePosition real_mouse_position(false, 0, 0);
         checkStateSelfChilds(touch, check_event, false);
     }
-#endif
 }
 
 //检测事件
 void RunNode::dealEventSelfChilds(bool check_event)
 {
-    McpServer::instance().pump(this, check_event);
-    if (McpServer::instance().enabled() && exit_) { return; }
-#ifdef __EMSCRIPTEN__
+    auto& mcp = McpServer::instance();
+    mcp.pump(this, check_event);
+    if (exit_) { return; }
+
+    EngineEvent e{};
+    if (check_event && mcp.takeEvent(e))
+    {
+        // Keep synthetic input phases on separate frames for MCP callers.
+        dispatchEvent(e, true);
+        return;
+    }
+
     auto engine = Engine::getInstance();
     const auto generation = run_generation;
     bool first = true;
-    EngineEvent e;
     while (!exit_ && engine->pollEvent(e))
     {
-        if (!isSpecialEvent(e) || e.type == EVENT_GAMEPAD_AXIS_MOTION)
+        if (!isSpecialEvent(e))
         {
-            // Held axes are read directly from SDL; button events stay in order.
             continue;
         }
         // Scripted animations take cancel and lifecycle input only.
@@ -481,85 +471,28 @@ void RunNode::dealEventSelfChilds(bool check_event)
         {
             continue;
         }
-        if (e.type == EVENT_MOUSE_MOTION)
+        if (e.type == EVENT_MOUSE_MOTION && e.motion.state == 0)
         {
-            // Leave the next discrete event in SDL's queue for a nested run() if needed.
+            // Collapse hover updates. Drag handlers need the path to detect thresholds.
             EngineEvent next;
             while (SDL_PeepEvents(&next, 1, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1
                 && next.type == EVENT_MOUSE_MOTION && next.motion.which == e.motion.which
-                && next.motion.state == e.motion.state && engine->pollEvent(next))
+                && next.motion.windowID == e.motion.windowID && next.motion.state == 0 && engine->pollEvent(next))
             {
                 next.motion.xrel += e.motion.xrel;
                 next.motion.yrel += e.motion.yrel;
                 e = next;
             }
         }
-        dispatchEvent(e, check_event, true, first);
+        dispatchEvent(e, check_event, first);
         if (run_generation != generation) { return; }
         first = false;
     }
     if (first && !exit_)
     {
         EngineEvent idle{};
-        dispatchEvent(idle, check_event, false);
+        dispatchEvent(idle, check_event);
     }
-#else
-    if (check_event)
-    {
-        EngineEvent e;
-        e.type = EVENT_FIRST;
-        //此处这样设计的原因是某些系统下会连续生成一大串事件，如果每个循环仅处理一个会造成响应慢
-        bool mcp_event = McpServer::instance().takeEvent(e);
-        while (!mcp_event && Engine::getInstance()->pollEvent(e))
-        {
-            if (isSpecialEvent(e))
-            {
-                break;
-            }
-        }
-        if (e.type == EVENT_GAMEPAD_AXIS_MOTION)
-        {
-            //摇杆移动会产生大量事件，暂时不处理
-            EngineEvent e1;
-            while (Engine::getInstance()->pollEvent(e1)) {};
-            //右摇杆控制鼠标，手感有问题，待处理
-            //if (e.caxis.axis == SDL_GAMEPAD_AXIS_RIGHTX || e.caxis.axis == SDL_GAMEPAD_AXIS_RIGHTY)
-            //{
-            //    auto axis_x = Engine::getInstance()->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTX);
-            //    auto axis_y = Engine::getInstance()->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTY);
-            //
-            //    //LOG("{} {}  ", axis_x, axis_y);
-            //    if (abs(axis_x) < 10000) { axis_x = 0; }
-            //    if (abs(axis_y) < 10000) { axis_y = 0; }
-            //    if (axis_x != 0 || axis_y != 0)
-            //    {
-            //        axis_x = GameUtil::clamp(axis_x, -30000, 30000);
-            //        axis_y = GameUtil::clamp(axis_y, -30000, 30000);
-            //        int x, y;
-            //        Engine::getInstance()->getMouseStateInStartWindow(x, y);
-            //        x += axis_x / 3000;
-            //        y += axis_y / 3000;
-            //        int w, h;
-            //        Engine::getInstance()->getUISize(w, h);
-            //        if (x >= w) { x = w - 1; }
-            //        if (x < 0) { x = 0; }
-            //        if (y >= h) { y = h - 1; }
-            //        if (y < 0) { y = 0; }
-            //        Engine::getInstance()->setMouseStateInStartWindow(x, y);
-            //        e.type = EVENT_MOUSE_MOTION;
-            //        e.motion.x = x;
-            //        e.motion.y = y;
-            //    }
-            //}
-        }
-        dispatchEvent(e, true, mcp_event);
-    }
-    else
-    {
-        EngineEvent e{};
-        dispatchEvent(e, false, false);
-    }
-#endif
 }
 
 //是否为游戏需要处理的类型，避免丢失一些操作
@@ -576,7 +509,6 @@ bool RunNode::isSpecialEvent(EngineEvent& e)
         || e.type == EVENT_MOUSE_BUTTON_DOWN
         || e.type == EVENT_MOUSE_BUTTON_UP
         || e.type == EVENT_MOUSE_WHEEL
-        || e.type == EVENT_GAMEPAD_AXIS_MOTION
         || e.type == EVENT_GAMEPAD_BUTTON_DOWN
         || e.type == EVENT_GAMEPAD_BUTTON_UP
         || e.type == EVENT_DID_ENTER_BACKGROUND
@@ -585,10 +517,6 @@ bool RunNode::isSpecialEvent(EngineEvent& e)
         || e.type == EVENT_GAMEPAD_ADDED
         || e.type == EVENT_GAMEPAD_REMOVED
         || e.type == EVENT_WINDOW_RESIZED
-#ifdef __EMSCRIPTEN__
-        || e.type == SDL_EVENT_WINDOW_HIDDEN
-        || e.type == SDL_EVENT_WINDOW_SHOWN
-#endif
         || e.type == EVENT_WINDOW_PIXEL_SIZE_CHANGED
         || e.type == EVENT_WINDOW_FOCUS_LOST
         || e.type == EVENT_WINDOW_MAXIMIZED
@@ -686,9 +614,7 @@ void RunNode::present()
 int RunNode::run(bool in_root /*= true*/)
 {
     if (!root_.empty() && root_.back()->exit_) { return 1; }    //若当前根节点已经退出，则不再运行
-#ifdef __EMSCRIPTEN__
     ++run_generation;
-#endif
     exit_ = false;
     visible_ = true;
     if (in_root)
