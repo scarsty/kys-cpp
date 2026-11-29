@@ -1,9 +1,8 @@
 ﻿#include "RunNode.h"
-#include "Audio.h"
+#include "UiSession.h"
 #include "Font.h"
 #include "GameUtil.h"
 #include "McpServer.h"
-#include "UISystem.h"
 #include "VirtualStick.h"
 
 std::vector<std::shared_ptr<RunNode>> RunNode::root_;
@@ -317,15 +316,18 @@ void RunNode::drawSelfChilds()
 //处理自身的事件响应
 //只处理当前的节点和当前节点的子节点，检测鼠标是否在范围内
 //注意全屏类的节点要一直接受事件
-void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event)
+UiTask<void> RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event)
 {
     //if (exit_) { return; }
     if (visible_ || full_window_)
     {
-        //注意这里是反向
-        for (int i = childs_.size() - 1; i >= 0; i--)
+        const auto generation = UiSession::current().inputGeneration();
+        // A callback can replace its siblings or suspend in a nested modal.
+        const auto children = childs_;
+        for (int i = static_cast<int>(children.size()) - 1; i >= 0; --i)
         {
-            childs_[i]->checkStateSelfChilds(e, check_event);
+            co_await children[i]->checkStateSelfChilds(e, check_event);
+            if (generation != UiSession::current().inputGeneration()) co_return;
         }
         if (check_event)
         {
@@ -338,11 +340,12 @@ void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event)
             //可以在dealEvent中改变原有状态，强制设置某些情况
             if (deal_event_)
             {
-                dealEvent(e);
+                co_await dealEvent(e);
+                if (generation != UiSession::current().inputGeneration()) co_return;
                 //为简化代码，将按下回车和ESC的操作写在此处
                 if (isPressOK(e))
                 {
-                    onPressedOK();
+                    co_await onPressedOK();
                     //setAllChildState(Normal);
                 }
                 if (isPressCancel(e))
@@ -362,151 +365,25 @@ void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event)
 
 void RunNode::backRunSelfChilds()
 {
-    for (auto c : childs_)
+    for (const auto& child : childs_) child->backRunSelfChilds();
+    std::erase_if(childs_, [](const auto& child)
     {
-        c->backRunSelfChilds();
-        if (c->stay_frame_ > 0 && c->current_frame_ > c->stay_frame_)
-        {
-            removeChild(c);
-        }
-    }
+        return child->stay_frame_ > 0 && child->current_frame_ > child->stay_frame_;
+    });
     backRun();
     current_frame_++;    //此处统计帧数
 }
 
 //检测事件
-void RunNode::dealEventSelfChilds(bool check_event)
+UiTask<void> RunNode::dispatch(EngineEvent& e, bool interactive, bool synthetic)
 {
-    McpServer::instance().pump(this, check_event);
-    if (McpServer::instance().enabled() && exit_) { return; }
-    if (check_event)
-    {
-        EngineEvent e;
-        e.type = EVENT_FIRST;
-        //此处这样设计的原因是某些系统下会连续生成一大串事件，如果每个循环仅处理一个会造成响应慢
-        bool mcp_event = McpServer::instance().takeEvent(e);
-        while (!mcp_event && Engine::getInstance()->pollEvent(e))
-        {
-            if (isSpecialEvent(e))
-            {
-                break;
-            }
-        }
-        if (e.type == EVENT_GAMEPAD_AXIS_MOTION)
-        {
-            //摇杆移动会产生大量事件，暂时不处理
-            EngineEvent e1;
-            while (Engine::getInstance()->pollEvent(e1)) {};
-            //右摇杆控制鼠标，手感有问题，待处理
-            //if (e.caxis.axis == SDL_GAMEPAD_AXIS_RIGHTX || e.caxis.axis == SDL_GAMEPAD_AXIS_RIGHTY)
-            //{
-            //    auto axis_x = Engine::getInstance()->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTX);
-            //    auto axis_y = Engine::getInstance()->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTY);
-            //
-            //    //LOG("{} {}  ", axis_x, axis_y);
-            //    if (abs(axis_x) < 10000) { axis_x = 0; }
-            //    if (abs(axis_y) < 10000) { axis_y = 0; }
-            //    if (axis_x != 0 || axis_y != 0)
-            //    {
-            //        axis_x = GameUtil::clamp(axis_x, -30000, 30000);
-            //        axis_y = GameUtil::clamp(axis_y, -30000, 30000);
-            //        int x, y;
-            //        Engine::getInstance()->getMouseStateInStartWindow(x, y);
-            //        x += axis_x / 3000;
-            //        y += axis_y / 3000;
-            //        int w, h;
-            //        Engine::getInstance()->getUISize(w, h);
-            //        if (x >= w) { x = w - 1; }
-            //        if (x < 0) { x = 0; }
-            //        if (y >= h) { y = h - 1; }
-            //        if (y < 0) { y = 0; }
-            //        Engine::getInstance()->setMouseStateInStartWindow(x, y);
-            //        e.type = EVENT_MOUSE_MOTION;
-            //        e.motion.x = x;
-            //        e.motion.y = y;
-            //    }
-            //}
-        }
-        //SDL3中，这两个事件需要在AddEventWatch处理
-        if (e.type == EVENT_DID_ENTER_BACKGROUND)
-        {
-            //暂停音频
-            Audio::getInstance()->pauseMusic();
-        }
-        if (e.type == EVENT_DID_ENTER_FOREGROUND)
-        {
-            //恢复音频
-            Audio::getInstance()->resumeMusic();
-        }
-        if (e.type == EVENT_GAMEPAD_ADDED || e.type == EVENT_GAMEPAD_REMOVED)
-        {
-            LOG("Controllers changed\n");
-            Engine::getInstance()->checkGameControllers();
-        }
-        if (e.type == EVENT_WINDOW_RESIZED
-            || e.type == EVENT_WINDOW_PIXEL_SIZE_CHANGED
-            || e.type == EVENT_WINDOW_MAXIMIZED
-            || e.type == EVENT_WINDOW_RESTORED)
-        {
-            notifyWindowResized();
-        }
-        if (use_virtual_stick_)
-        {
-            virtual_stick()->dealEvent(e);
-        }
-        bool synthetic_mouse = mcp_event && (e.type == EVENT_MOUSE_MOTION || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP);
-        int mouse_x = 0, mouse_y = 0;
-        if (synthetic_mouse)
-        {
-            mouse_x = int(e.type == EVENT_MOUSE_MOTION ? e.motion.x : e.button.x);
-            mouse_y = int(e.type == EVENT_MOUSE_MOTION ? e.motion.y : e.button.y);
-        }
-        Engine::ScopedMousePosition mouse_position(synthetic_mouse, mouse_x, mouse_y);
-        checkStateSelfChilds(e, check_event);
-        if (e.type == EVENT_QUIT
-            || (e.type == EVENT_WINDOW_CLOSE_REQUESTED))
-        {
-            UISystem::askExit(1);
-        }
-    }
-    else
-    {
-        EngineEvent e{};
-        Engine::ScopedMousePosition mouse_position(false, 0, 0);
-        e.type = EVENT_FIRST;
-        if (use_virtual_stick_)
-        {
-            virtual_stick()->dealEvent(e);
-        }
-        checkStateSelfChilds(e, check_event);
-    }
-}
-
-//是否为游戏需要处理的类型，避免丢失一些操作
-bool RunNode::isSpecialEvent(EngineEvent& e)
-{
-    //LOG("type = {}\n", e.type);
-    return e.type == EVENT_QUIT
-        || e.type == EVENT_WINDOW_CLOSE_REQUESTED
-        || e.type == EVENT_KEY_DOWN
-        || e.type == EVENT_KEY_UP
-        || e.type == EVENT_TEXT_EDITING
-        || e.type == EVENT_TEXT_INPUT
-        || e.type == EVENT_MOUSE_MOTION
-        || e.type == EVENT_MOUSE_BUTTON_DOWN
-        || e.type == EVENT_MOUSE_BUTTON_UP
-        || e.type == EVENT_MOUSE_WHEEL
-        || e.type == EVENT_GAMEPAD_AXIS_MOTION
-        || e.type == EVENT_GAMEPAD_BUTTON_DOWN
-        || e.type == EVENT_GAMEPAD_BUTTON_UP
-        || e.type == EVENT_DID_ENTER_BACKGROUND
-        || e.type == EVENT_WILL_ENTER_FOREGROUND
-        || e.type == EVENT_GAMEPAD_ADDED
-        || e.type == EVENT_GAMEPAD_REMOVED
-        || e.type == EVENT_WINDOW_RESIZED
-        || e.type == EVENT_WINDOW_PIXEL_SIZE_CHANGED
-        || e.type == EVENT_WINDOW_MAXIMIZED
-        || e.type == EVENT_WINDOW_RESTORED;
+    const bool motion = e.type == EVENT_MOUSE_MOTION;
+    const bool pointer = motion || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP;
+    const int x = pointer ? int(motion ? e.motion.x : e.button.x) : 0;
+    const int y = pointer ? int(motion ? e.motion.y : e.button.y) : 0;
+    Engine::ScopedMousePosition mouse(synthetic && pointer, x, y);
+    if (use_virtual_stick_) co_await virtual_stick()->dealEvent(e);
+    co_await checkStateSelfChilds(e, interactive);
 }
 
 //获取子节点的状态
@@ -588,75 +465,22 @@ void RunNode::present()
     McpServer::instance().captureFrame();
     e->renderPresent();
     e->setRenderMainTexture();
-    auto t_delay = refresh_interval_ - t;
-    if (t_delay > refresh_interval_)
-    {
-        t_delay = refresh_interval_;
-    }
-    //LOG("{}/{}/{} ", t, t_delay, global_prev_present_ticks_);
-    if (t_delay > 0)
-    {
-        Engine::delay(t_delay);
-    }
     global_prev_present_ticks_ = Engine::getTicks();
 }
 
 //运行本节点，参数为是否在root中运行，为真则参与绘制，为假则不会被画出
-int RunNode::run(bool in_root /*= true*/)
+UiTask<int> RunNode::run(bool in_root /*= true*/)
 {
-    if (!root_.empty() && root_.back()->exit_) { return 1; }    //若当前根节点已经退出，则不再运行
-    exit_ = false;
-    visible_ = true;
-    if (in_root)
-    {
-        addIntoDrawTop(shared_from_this());
-    }
-    onEntrance();
-    running_ = true;
-    while (true)
-    {
-        if (root_.empty())
-        {
-            break;
-        }
-        if (exit_)
-        {
-            break;
-        }
-        dealEventSelfChilds(true);
-        if (exit_)
-        {
-            break;
-        }
-        drawAll();
-        checkFrame();
-        present();
-    }
-    running_ = false;
-    onExit();
-    if (in_root)
-    {
-        removeFromDraw(shared_from_this());
-    }
-    return result_;
-}
-
-void RunNode::exitAll(int begin)
-{
-    for (int i = begin; i < root_.size(); i++)
-    {
-        root_[i]->exit_ = true;
-        root_[i]->visible_ = false;
-    }
+    return UiSession::current().runView(shared_from_this(), in_root);
 }
 
 //专门用来某些情况下动画的显示和延时
 //中间可以插入一个函数补充些什么，想不到更好的方法了
-int RunNode::drawAndPresent(int times, std::function<void(void*)> func, void* data)
+UiTask<int> RunNode::drawAndPresent(int times, std::function<void(void*)> func, void* data)
 {
     if (times < 1)
     {
-        return 0;
+        co_return 0;
     }
     if (times > 100)
     {
@@ -664,17 +488,14 @@ int RunNode::drawAndPresent(int times, std::function<void(void*)> func, void* da
     }
     for (int i = 0; i < times; i++)
     {
-        dealEventSelfChilds(false);
-        drawAll();
-        if (func)
-        {
-            func(data);
-        }
-        present();
+        EngineEvent idle{};
+        co_await dispatch(idle, false);
+        auto overlay = UiSession::current().overlay(func, data);
+        co_await UiLoop::current().nextAnimationTick();
         if (exit_)
         {
             break;
         }
     }
-    return times;
+    co_return times;
 }

@@ -19,7 +19,16 @@ Application::~Application()
 {
 }
 
-int Application::run()
+static UiTask<void> play()
+{
+    auto daylight = DayNightSystem::getInstance();
+    RunNode::addIntoDrawTop(daylight);
+    UiScopeExit cleanup([&] { RunNode::removeFromDraw(daylight); });
+    auto title = std::make_shared<TitleScene>();
+    co_await title->run();
+}
+
+bool Application::start()
 {
 #ifdef __ANDROID__
     // 首次运行时将 assets/game.zip 解压到默认游戏目录，引擎初始化前完成。
@@ -36,29 +45,13 @@ int Application::run()
 
     auto engine = Engine::getInstance();
     engine->setUISize(UI_WIDTH, UI_HEIGHT);
-    engine->init(nullptr, 0, 0, renderer_, fullscreen);
+    if (engine->init(nullptr, 0, 0, renderer_, fullscreen) != 0)
+    {
+        LOG("Engine initialization failed: {}\n", SDL_GetError());
+        return false;
+    }
+    SDL_SetRenderVSync(engine->getRenderer(), 1);
     engine->setWindowTitle(title_);
-    engine->addEventWatch([](void*, EngineEvent* e) -> bool
-        {
-            if (e->type == EVENT_QUIT)
-            {
-                //退出游戏
-                return false;
-            }
-            if (e->type == EVENT_DID_ENTER_BACKGROUND)
-            {
-                //暂停音频
-                Audio::getInstance()->pauseMusic();
-            }
-            if (e->type == EVENT_DID_ENTER_FOREGROUND)
-            {
-                //恢复音频
-                Audio::getInstance()->resumeMusic();
-            }
-            return true;
-        },
-        nullptr);
-
     //引擎初始化之后才能创建纹理
     int render_width = (std::max)(1, game->getInt("game", "render_width", UI_WIDTH));
     int render_height = (std::max)(1, game->getInt("game", "render_height", UI_HEIGHT));
@@ -66,11 +59,9 @@ int Application::run()
 
     config();
 
-    RunNode::addIntoDrawTop(DayNightSystem::getInstance());
-    auto s = std::make_shared<TitleScene>();    //开始界面
-    s->run();
-
-    return 0;
+    engine->setRenderMainTexture();
+    session.start(play());
+    return true;
 }
 
 void Application::config()

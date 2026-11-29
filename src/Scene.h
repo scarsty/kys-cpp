@@ -12,7 +12,7 @@ public:
 
     virtual void draw() override {}
 
-    virtual void dealEvent(EngineEvent& e) override {}
+    virtual UiTask<void> dealEvent(EngineEvent& e) override { return boost::cobalt::noop{}; }
 
     virtual void onWindowResized() override
     {
@@ -119,8 +119,8 @@ public:
 
     void FindWay(int Mx, int My, int Fx, int Fy);
 
-    void lightScene();
-    void darkScene();
+    UiTask<void> lightScene();
+    UiTask<void> darkScene();
 
     bool isOutLine(int x, int y);
 

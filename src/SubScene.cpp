@@ -257,14 +257,14 @@ void SubScene::draw()
     //LOG("%g\n", t0.getElapsedTime());
 }
 
-void SubScene::dealEvent(EngineEvent& e)
+UiTask<void> SubScene::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     updateWalking();
     if (!walking_ && (!walkingDuration() || arrival_pending_))
     {
         arrival_pending_ = false;
-        if (checkArrival() && walkingDuration()) { return; }
+        if (co_await checkArrival() && walkingDuration()) { co_return; }
     }
     if (!walking_ && way_que_.empty() && mouse_event_x_ >= 0)
     {
@@ -273,7 +273,7 @@ void SubScene::dealEvent(EngineEvent& e)
         if (calDistance(man_x_, man_y_, target.x, target.y) == 1)
         {
             towards_ = calTowards(man_x_, man_y_, target.x, target.y);
-            checkEvent1(man_x_, man_y_, towards_);
+            co_await checkEvent1(man_x_, man_y_, towards_);
         }
         walk_next_started_ = -1;
     }
@@ -284,7 +284,7 @@ void SubScene::dealEvent(EngineEvent& e)
     {
         //Event::getInstance()->tryBattle(1, 0);
         stopWalking();
-        Console c;
+        co_await Console::openConsole();
     }
     if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
         || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
@@ -292,11 +292,11 @@ void SubScene::dealEvent(EngineEvent& e)
         || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
     {
         stopWalking();
-        UI::getInstance()->run();
+        co_await UI::getInstance()->run();
         auto item = UI::getInstance()->getUsedItem();
         if (item && item->ItemType == 0)
         {
-            if (checkEvent2(man_x_, man_y_, towards_, item->ID))
+            if (co_await checkEvent2(man_x_, man_y_, towards_, item->ID))
             {
                 step_ = 0;
             }
@@ -380,7 +380,7 @@ void SubScene::dealEvent(EngineEvent& e)
                     {
                         towards_ = tw;
                     }
-                    checkEvent1(man_x_, man_y_, towards_);
+                    co_await checkEvent1(man_x_, man_y_, towards_);
                     setMouseEventPoint(-1, -1);
                 }
             }
@@ -396,7 +396,7 @@ void SubScene::dealEvent(EngineEvent& e)
         || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH))
     {
         stopWalking();
-        if (checkEvent1(man_x_, man_y_, towards_))
+        if (co_await checkEvent1(man_x_, man_y_, towards_))
         {
             //clearEvent(e);
             step_ = 0;
@@ -472,7 +472,7 @@ void SubScene::backRun()
     //}
 }
 
-void SubScene::onEntrance()
+UiTask<void> SubScene::onEntrance()
 {
     calViewRegion();
     towards_ = MainScene::getInstance()->towards_;
@@ -488,7 +488,7 @@ void SubScene::onEntrance()
 
     if (force_begin_event_ >= 0)
     {
-        Event::getInstance()->callEvent(force_begin_event_, this);
+        co_await Event::getInstance()->callEvent(force_begin_event_, this);
     }
     //setManViewPosition(submap_info_->EntranceX, submap_info_->EntranceY);
     //RunElement::addOnRootTop(MainScene::getInstance()->getWeather());
@@ -534,7 +534,7 @@ void SubScene::tryWalk(int x, int y)
     rest_time_ = 0;
 }
 
-bool SubScene::checkEvent(int x, int y, int tw /*= None*/, int item_id /*= -1*/)
+UiTask<bool> SubScene::checkEvent(int x, int y, int tw /*= None*/, int item_id /*= -1*/)
 {
     getTowardsPosition(man_x_, man_y_, tw, &x, &y);
     int event_index_submap = submap_info_->EventIndex(x, y);
@@ -563,10 +563,10 @@ bool SubScene::checkEvent(int x, int y, int tw /*= None*/, int item_id /*= -1*/)
         if (id > 0)
         {
             stopWalking();
-            return Event::getInstance()->callEvent(id, this, submap_info_->ID, item_id, event_index_submap, x, y);
+            co_return co_await Event::getInstance()->callEvent(id, this, submap_info_->ID, item_id, event_index_submap, x, y);
         }
     }
-    return false;
+    co_return false;
 }
 
 bool SubScene::isBuilding(int x, int y)
@@ -750,23 +750,23 @@ void SubScene::stopWalking()
     total_step_ = 0;
 }
 
-bool SubScene::checkArrival()
+UiTask<bool> SubScene::checkArrival()
 {
-    bool event = checkEvent3(man_x_, man_y_);
+    bool event = co_await checkEvent3(man_x_, man_y_);
     if (isExit(man_x_, man_y_) || isJumpSubScene(man_x_, man_y_))
     {
         stopWalking();
-        return true;
+        co_return true;
     }
-    return event;
+    co_return event;
 }
 
-void SubScene::walkScriptStep(int x, int y)
+UiTask<void> SubScene::walkScriptStep(int x, int y)
 {
     tryWalk(x, y);
     do
     {
-        drawAndPresent();
+        co_await drawAndPresent();
         updateWalking();
     } while (walking_);
     walk_next_started_ = -1;

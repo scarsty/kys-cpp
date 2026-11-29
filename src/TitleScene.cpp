@@ -1,4 +1,5 @@
 ﻿#include "TitleScene.h"
+#include "UiSession.h"
 #include "Audio.h"
 #include "BattleScene.h"
 #include "Button.h"
@@ -45,8 +46,6 @@ TitleScene::TitleScene()
     menu_->addChild<Button>(-180, 0)->setTexture("title", 3, 23, 23);
     menu_->addChild<Button>(20, 0)->setTexture("title", 4, 24, 24);
     menu_->addChild<Button>(220, 0)->setTexture("title", 6, 26, 26);
-    menu_load_ = std::make_shared<UISave>();
-    menu_load_->setPosition(500, 300);
     //render_message_ = 1;
 
     if (battle_mode_ == 2)
@@ -106,9 +105,9 @@ void TitleScene::draw()
     //TextureManager::getInstance()->renderTexture("title", 150, 240, 150, { 255,255,255,255 }, 255, 0.3, 0.3);
 }
 
-void TitleScene::dealEvent(EngineEvent& e)
+UiTask<void> TitleScene::dealEvent(EngineEvent& e)
 {
-    int r = menu_->run();
+    int r = co_await menu_->run();
     if (r == 0)
     {
         Engine::getInstance()->gameControllerRumble(50, 50, 500);
@@ -118,7 +117,7 @@ void TitleScene::dealEvent(EngineEvent& e)
         input->setInputPosition(350, 300);
         input->setActionButtons(true);
         input->setText(Save::getInstance()->getRole(0)->Name);
-        input->run();
+        co_await input->run();
         if (input->getResult() >= 0)
         {
             name = input->getText();
@@ -128,7 +127,7 @@ void TitleScene::dealEvent(EngineEvent& e)
             auto random_role = std::make_shared<RandomRole>();
             random_role->setRole(Save::getInstance()->getRole(0));
             random_role->setRoleName(name);
-            if (random_role->runAtPosition(300, 0) == 0)
+            if (co_await random_role->runAtPosition(300, 0) == 0)
             {
                 MainScene::getInstance()->setManPosition(Save::getInstance()->MainMapX, Save::getInstance()->MainMapY);
                 MainScene::getInstance()->setTowards(1);
@@ -136,28 +135,29 @@ void TitleScene::dealEvent(EngineEvent& e)
                 int x = GameUtil::getInstance()->getInt("constant", "begin_sx", 19);
                 int y = GameUtil::getInstance()->getInt("constant", "begin_sy", 20);
                 MainScene::getInstance()->forceEnterSubScene(s, x, y, GameUtil::getInstance()->getInt("constant", "begin_event", -1));
-                MainScene::getInstance()->run();
+                co_await UiSession::current().runGame(MainScene::getInstance()->run());
             }
         }
     }
     if (r == 1)
     {
-        if (menu_load_->run() >= 0)
+        auto load = std::make_shared<UISave>();
+        if (co_await load->runAtPosition(500, 300) >= 0)
         {
             //Save::getInstance()->getRole(0)->MagicLevel[0] = 900;    //测试用
-            MainScene::getInstance()->run();
+            co_await UiSession::current().runGame(MainScene::getInstance()->run());
         }
     }
     if (r == 2)
     {
         setExit(true);
-        exit(0);    //强制退出，否则在Android下可能退不完全
     }
 }
 
-void TitleScene::onEntrance()
+UiTask<void> TitleScene::onEntrance()
 {
     Video v(Engine::getInstance()->getWindow());
     v.playVideo(GameUtil::PATH() + "movie/1.mp4");
     Audio::getInstance()->playMusic(16);
+    return boost::cobalt::noop{};
 }

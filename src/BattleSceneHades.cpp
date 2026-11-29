@@ -109,7 +109,7 @@ void BattleSceneHades::layoutTeamHeads()
     }
 }
 
-void BattleSceneHades::dealEvent(EngineEvent& e)
+UiTask<void> BattleSceneHades::dealEvent(EngineEvent& e)
 {
     handlePaperPresentationEvent(e);
     auto engine = Engine::getInstance();
@@ -126,7 +126,7 @@ void BattleSceneHades::dealEvent(EngineEvent& e)
     {
         frozen_--;
         engine->gameControllerRumble(100, 100, 50);
-        return;
+        co_return;
     }
     decreaseToZero(close_up_);
     if (close_up_ == 0)
@@ -166,7 +166,7 @@ void BattleSceneHades::dealEvent(EngineEvent& e)
         menu2->setHaveBox(true);
         menu2->setText("認輸？");
         menu2->arrange(0, 50, 150, 0);
-        if (menu2->run() == 0)
+        if (co_await menu2->run() == 0)
         {
             result_ = 1;
             for (auto r : friends_)
@@ -376,14 +376,14 @@ void BattleSceneHades::dealEvent(EngineEvent& e)
             }
         }
     }
-    backRun1();
+    co_await backRun1();
 }
 
 void BattleSceneHades::dealEvent2(EngineEvent& e)
 {
 }
 
-void BattleSceneHades::onEntrance()
+UiTask<void> BattleSceneHades::onEntrance()
 {
     calViewRegion();
     Audio::getInstance()->playMusic(info_->Music);
@@ -479,7 +479,7 @@ void BattleSceneHades::onEntrance()
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setMode(1);
         team_menu->setForceMainRole(true);
-        team_menu->run();
+        co_await team_menu->run();
 
         for (auto r : team_menu->getRoles())
         {
@@ -549,13 +549,14 @@ void BattleSceneHades::onEntrance()
 
 void BattleSceneHades::onExit()
 {
+    BattleScene::onExit();
 }
 
-void BattleSceneHades::backRun1()
+UiTask<void> BattleSceneHades::backRun1()
 {
     if (slow_ > 0)
     {
-        if (current_frame_ % 4) { return; }
+        if (current_frame_ % 4) { co_return; }
         //x_ = rand_.rand_int(2) - rand_.rand_int(2);
         //y_ = rand_.rand_int(2) - rand_.rand_int(2);
         slow_--;
@@ -881,7 +882,7 @@ void BattleSceneHades::backRun1()
             if (slow_ == 0 && (result_ == 0 || result_ == 1))
             {
                 menu_->setVisible(false);
-                calExpGot();
+                co_await calExpGot();
                 setExit(true);
             }
         }

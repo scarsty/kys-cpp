@@ -1,4 +1,5 @@
 ﻿#include "BattleScene.h"
+#include "UiSession.h"
 #include "Audio.h"
 #include "BattleNetwork.h"    //必须在Audio之前
 #include "DrawableOnCall.h"
@@ -631,7 +632,7 @@ void BattleScene::draw()
     //LOG("Battle scene drawn\n");
 }
 
-void BattleScene::dealEvent(EngineEvent& e)
+UiTask<void> BattleScene::dealEvent(EngineEvent& e)
 {
     handlePaperCameraInput(e);
 
@@ -672,7 +673,7 @@ void BattleScene::dealEvent(EngineEvent& e)
             {
                 r->Progress += r->Speed / 4;
             }
-            return;
+            co_return;
         }
     }
 
@@ -687,7 +688,7 @@ void BattleScene::dealEvent(EngineEvent& e)
     head_self_->setState(RunNode::NodePass);
 
     //行动
-    action(role);
+    co_await action(role);
 
     //如果此人成功行动过，则放到队尾
     if (role->Acted)
@@ -709,7 +710,7 @@ void BattleScene::dealEvent(EngineEvent& e)
     }
 
     //清除被击退的人物
-    clearDead();
+    co_await clearDead();
 
     //检测战斗结果
     int battle_result = checkResult();
@@ -720,7 +721,7 @@ void BattleScene::dealEvent(EngineEvent& e)
         result_ = battle_result;
         if (result_ == 0 || result_ == 1 && fail_exp_)
         {
-            calExpGot();
+            co_await calExpGot();
         }
         setExit(true);
     }
@@ -740,7 +741,7 @@ void BattleScene::dealEvent2(EngineEvent& e)
     }
 }
 
-void BattleScene::onEntrance()
+UiTask<void> BattleScene::onEntrance()
 {
     calViewRegion();
 
@@ -760,7 +761,7 @@ void BattleScene::onEntrance()
         makeEarthTexture();    //先生成地面，可以减少一些画图次数，不使用
     }
 
-    readBattleInfo();
+    co_await readBattleInfo();
     //初始状态
     for (auto r : battle_roles_)
     {
@@ -784,6 +785,7 @@ void BattleScene::onExit()
 
 void BattleScene::backRun()
 {
+    if (network_) network_->poll();
     handlePaperCameraEvent();
 
     // 战场不画云。
@@ -794,7 +796,7 @@ void BattleScene::backRun()
 }
 
 //读取战斗信息，确定是选人物还是自动人物
-void BattleScene::readBattleInfo()
+UiTask<void> BattleScene::readBattleInfo()
 {
     man_x_ = COORD_COUNT / 2;
     man_y_ = COORD_COUNT / 2;
@@ -898,7 +900,7 @@ void BattleScene::readBattleInfo()
         {
             auto team_menu = std::make_shared<TeamMenu>();
             team_menu->setMode(1);
-            team_menu->run();
+            co_await team_menu->run();
             friends_ = team_menu->getRoles();
         }
         //队友
@@ -1390,7 +1392,7 @@ Role* BattleScene::getSelectedRole()
     return role_layer_.data(select_x_, select_y_);
 }
 
-void BattleScene::action(Role* r)
+UiTask<void> BattleScene::action(Role* r)
 {
     actionAnimation_ = nullptr;
     resetBattleAnimationState();
@@ -1399,13 +1401,13 @@ void BattleScene::action(Role* r)
     {
         // 网络连接，并且是对方行动
         // 获取对方行动
-        receiveAction(r);
+        co_await receiveAction(r);
         battle_menu_->setResult(r->Network_Action);
     }
     else
     {
         // 己方行动
-        battle_menu_->runAsRole(r);
+        co_await battle_menu_->runAsRole(r);
     }
 
     r->Network_Action = battle_menu_->getResult();
@@ -1414,31 +1416,31 @@ void BattleScene::action(Role* r)
     //这里如果用整型表示返回，添加新项就太复杂了
     if (str == "移動")
     {
-        actMove(r);
+        co_await actMove(r);
     }
     else if (str == "武學")
     {
-        actUseMagic(r);
+        co_await actUseMagic(r);
     }
     else if (str == "用毒")
     {
-        actUsePoison(r);
+        co_await actUsePoison(r);
     }
     else if (str == "解毒")
     {
-        actDetoxification(r);
+        co_await actDetoxification(r);
     }
     else if (str == "醫療")
     {
-        actMedicine(r);
+        co_await actMedicine(r);
     }
     else if (str == "暗器")
     {
-        actUseHiddenWeapon(r);
+        co_await actUseHiddenWeapon(r);
     }
     else if (str == "藥品")
     {
-        actUseDrug(r);
+        co_await actUseDrug(r);
     }
     else if (str == "等待")
     {
@@ -1446,7 +1448,7 @@ void BattleScene::action(Role* r)
     }
     else if (str == "狀態")
     {
-        actStatus(r);
+        co_await actStatus(r);
     }
     else if (str == "自動")
     {
@@ -1474,7 +1476,7 @@ void BattleScene::action(Role* r)
     // 跑动画
     if (actionAnimation_)
     {
-        actionAnimation_();
+        co_await actionAnimation_();
     }
 
     // 播放完动画，清空显示
@@ -1486,13 +1488,13 @@ void BattleScene::action(Role* r)
     resetBattleAnimationState();
 }
 
-void BattleScene::actMove(Role* r)
+UiTask<void> BattleScene::actMove(Role* r)
 {
     int step = calMoveStep(r);
     calSelectLayer(r, 0, step);
     battle_cursor_->setRoleAndMagic(r);
     battle_cursor_->setMode(BattleCursor::Move);
-    if (battle_cursor_->run() == 0)
+    if (co_await battle_cursor_->run() == 0)
     {
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 2, 0, Role::getMaxValue()->PhysicalPower);
         r->setPrevPosition(r->X(), r->Y());
@@ -1503,15 +1505,15 @@ void BattleScene::actMove(Role* r)
         int move_x = select_x_;
         int move_y = select_y_;
         int move_step = step;
-        actionAnimation_ = [this, r, move_x, move_y, move_step]()
+        actionAnimation_ = [this, r, move_x, move_y, move_step]() -> UiTask<void>
         {
             calSelectLayer(r, 0, move_step);
-            moveAnimation(r, move_x, move_y);
+            co_await moveAnimation(r, move_x, move_y);
         };
     }
 }
 
-void BattleScene::actUseMagic(Role* r)
+UiTask<void> BattleScene::actUseMagic(Role* r)
 {
     auto magic_menu = std::make_shared<BattleMagicMenu>();
     while (true)
@@ -1531,7 +1533,7 @@ void BattleScene::actUseMagic(Role* r)
             }
             else
             {
-                magic_menu->runAsRole(r);
+                co_await magic_menu->runAsRole(r);
                 magic = magic_menu->getMagic();
                 r->SelectedMagic = magic_menu->getResult();
             }
@@ -1547,7 +1549,7 @@ void BattleScene::actUseMagic(Role* r)
         //选择目标
         battle_cursor_->setMode(BattleCursor::Action);
         battle_cursor_->setRoleAndMagic(r, magic, level_index);
-        int selected = battle_cursor_->run();
+        int selected = co_await battle_cursor_->run();
         //取消选择目标则重新进入选武功
         if (selected < 0)
         {
@@ -1620,12 +1622,12 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
     r->Acted = 1;
 
     // multi_shows需要复制，因为已经离开此栈
-    actionAnimation_ = [this, r, magic, multi_shows, show_roles, block_roles]() mutable
+    actionAnimation_ = [this, r, magic, multi_shows, show_roles, block_roles]() mutable -> UiTask<void>
     {
         for (int i = 0; i < multi_shows.size(); i++)
         {
             // 播放攻击画面
-            showMagicName(magic->Name);
+            co_await showMagicName(magic->Name);
             std::vector<BlockCounterInfo> counters;
             for (auto r2 : block_roles[i])
             {
@@ -1645,10 +1647,10 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                 }
             }
             bool timing_success = false;
-            bool blocked = useMagicAnimation(r, magic, &block_roles[i], &counters, &timing_success);
+            bool blocked = co_await useMagicAnimation(r, magic, &block_roles[i], &counters, &timing_success);
             if (expedition33_ && r->Team == 0 && timing_success && magic->HurtType == 0)
             {
-                attackTimingSuccessAnimation(r, magic, block_roles[i]);
+                co_await attackTimingSuccessAnimation(r, magic, block_roles[i]);
             }
             std::vector<int> base_hurts;
             base_hurts.reserve(multi_shows[i].size());
@@ -1784,19 +1786,19 @@ void BattleScene::actUseMagicSub(Role* r, Magic* magic)
                 animated_changes.emplace_back(r2->HP, -r2->Show.BattleHurt);
                 animated_changes.emplace_back(r2->Progress, r2->Show.ProgressChange);
             }
-            showNumberAnimation(2, true, animated_changes);
-            clearDead();
+            co_await showNumberAnimation(2, true, animated_changes);
+            co_await clearDead();
         }
     };
 }
 
-void BattleScene::actUsePoison(Role* r)
+UiTask<void> BattleScene::actUsePoison(Role* r)
 {
     calSelectLayer(r, 1, calActionStep(r->UsePoison));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 1;
-    int selected = battle_cursor_->run();
+    int selected = co_await battle_cursor_->run();
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1810,21 +1812,21 @@ void BattleScene::actUsePoison(Role* r)
         }
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 3, 0, Role::getMaxValue()->PhysicalPower);
         r->Acted = 1;
-        actionAnimation_ = [this, r]()
+        actionAnimation_ = [this, r]() -> UiTask<void>
         {
-            actionAnimation(r, 0, 30);
-            showNumberAnimation();
+            co_await actionAnimation(r, 0, 30);
+            co_await showNumberAnimation();
         };
     }
 }
 
-void BattleScene::actDetoxification(Role* r)
+UiTask<void> BattleScene::actDetoxification(Role* r)
 {
     calSelectLayer(r, 1, calActionStep(r->Detoxification));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 0;
-    int selected = battle_cursor_->run();
+    int selected = co_await battle_cursor_->run();
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1838,21 +1840,21 @@ void BattleScene::actDetoxification(Role* r)
         }
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
         r->Acted = 1;
-        actionAnimation_ = [this, r]()
+        actionAnimation_ = [this, r]() -> UiTask<void>
         {
-            actionAnimation(r, 0, 36);
-            showNumberAnimation();
+            co_await actionAnimation(r, 0, 36);
+            co_await showNumberAnimation();
         };
     }
 }
 
-void BattleScene::actMedicine(Role* r)
+UiTask<void> BattleScene::actMedicine(Role* r)
 {
     calSelectLayer(r, 1, calActionStep(r->Medicine));
     battle_cursor_->setMode(BattleCursor::Action);
     battle_cursor_->setRoleAndMagic(r);
     r->ActTeam = 0;
-    int selected = battle_cursor_->run();
+    int selected = co_await battle_cursor_->run();
     if (selected >= 0)
     {
         r->Network_ActionX = select_x_;
@@ -1866,21 +1868,21 @@ void BattleScene::actMedicine(Role* r)
         }
         r->PhysicalPower = GameUtil::clamp(r->PhysicalPower - 5, 0, Role::getMaxValue()->PhysicalPower);
         r->Acted = 1;
-        actionAnimation_ = [this, r]()
+        actionAnimation_ = [this, r]() -> UiTask<void>
         {
-            actionAnimation(r, 0, 0);
-            showNumberAnimation();
+            co_await actionAnimation(r, 0, 0);
+            co_await showNumberAnimation();
         };
     }
 }
 
-void BattleScene::actUseHiddenWeapon(Role* r)
+UiTask<void> BattleScene::actUseHiddenWeapon(Role* r)
 {
     // 网络交流，不管物品
     auto item_menu = std::make_shared<BattleItemMenu>();
     item_menu->setRole(r);
     item_menu->setForceItemType({ 4 });
-    item_menu->runAtPosition(300, 0);
+    co_await item_menu->runAtPosition(300, 0);
     auto item = item_menu->getCurrentItem();
     if (item)
     {
@@ -1888,7 +1890,7 @@ void BattleScene::actUseHiddenWeapon(Role* r)
         battle_cursor_->setMode(BattleCursor::Action);
         battle_cursor_->setRoleAndMagic(r);
         r->ActTeam = 1;
-        int selected = battle_cursor_->run();
+        int selected = co_await battle_cursor_->run();
         if (selected >= 0)
         {
             auto r2 = getSelectedRole();
@@ -1903,9 +1905,9 @@ void BattleScene::actUseHiddenWeapon(Role* r)
             item_menu->addItem(item, -1);
             r->ExpGot += v;
             r->Acted = 1;
-            actionAnimation_ = [this, item, r, r2]()
+            actionAnimation_ = [this, item, r, r2]() -> UiTask<void>
             {
-                showMagicName(item->Name);
+                co_await showMagicName(item->Name);
                 std::vector<Role*> block_roles;
                 std::vector<BlockCounterInfo> counters;
                 if (r2 != nullptr && r2->Show.BattleHurt > 0)
@@ -1926,7 +1928,7 @@ void BattleScene::actUseHiddenWeapon(Role* r)
                         counters.push_back({ r2, counter_magic });
                     }
                 }
-                bool blocked = actionAnimation(r, 0, item->HiddenWeaponEffectID, 0, &block_roles, &counters);
+                bool blocked = co_await actionAnimation(r, 0, item->HiddenWeaponEffectID, 0, &block_roles, &counters);
                 if (blocked && r2 != nullptr)
                 {
                     int reflect_hurt = r2->Show.BattleHurt;
@@ -1976,20 +1978,20 @@ void BattleScene::actUseHiddenWeapon(Role* r)
                     animated_changes.emplace_back(r->HP, -r->Show.BattleHurt);
                     animated_changes.emplace_back(r->Progress, r->Show.ProgressChange);
                 }
-                showNumberAnimation(2, true, animated_changes);
-                clearDead();
+                co_await showNumberAnimation(2, true, animated_changes);
+                co_await clearDead();
             };
         }
     }
 }
 
-void BattleScene::actUseDrug(Role* r)
+UiTask<void> BattleScene::actUseDrug(Role* r)
 {
     // 网络交流，不管物品
     auto item_menu = std::make_shared<BattleItemMenu>();
     item_menu->setForceItemType({ 3 });
     item_menu->setRole(r);
-    item_menu->runAtPosition(300, 0);
+    co_await item_menu->runAtPosition(300, 0);
     auto item = item_menu->getCurrentItem();
     if (item)
     {
@@ -1997,14 +1999,14 @@ void BattleScene::actUseDrug(Role* r)
         r->useItem(item);
         item_menu->addItem(item, -1);
         r->Acted = 1;
-        actionAnimation_ = [this, r, r0, item]() mutable
+        actionAnimation_ = [this, r, r0, item]() mutable -> UiTask<void>
         {
             auto df = std::make_shared<ShowRoleDifference>(&r0, r);
             df->setText(std::format("{}服用{}", r->Name, item->Name));
             df->setShowHead(false);
             df->setPosition(250, 220);
             df->setStayFrame(40);
-            df->run();
+            co_await df->run();
         };
     }
 }
@@ -2022,8 +2024,17 @@ void BattleScene::actWait(Role* r)
     }
 }
 
-void BattleScene::actStatus(Role* r)
+UiTask<void> BattleScene::actStatus(Role* r)
 {
+    const bool head = head_self_->getVisible();
+    const bool target = battle_cursor_->getHead()->getVisible();
+    const bool status = battle_cursor_->getUIStatus()->getVisible();
+    UiScopeExit restore([&]
+    {
+        head_self_->setVisible(head);
+        battle_cursor_->getHead()->setVisible(target);
+        battle_cursor_->getUIStatus()->setVisible(status);
+    });
     head_self_->setVisible(false);
     battle_cursor_->getHead()->setVisible(false);
     battle_cursor_->getUIStatus()->setVisible(true);
@@ -2031,11 +2042,7 @@ void BattleScene::actStatus(Role* r)
     calSelectLayer(r, 2, 0);
     battle_cursor_->setRoleAndMagic(r);
     battle_cursor_->setMode(BattleCursor::Check);
-    battle_cursor_->run();
-
-    head_self_->setVisible(true);
-    battle_cursor_->getHead()->setVisible(true);
-    battle_cursor_->getUIStatus()->setVisible(false);
+    co_await battle_cursor_->run();
 }
 
 void BattleScene::actAuto(Role* r)
@@ -2054,7 +2061,7 @@ void BattleScene::actRest(Role* r)
     r->Acted = 1;
 }
 
-void BattleScene::moveAnimation(Role* r, int x, int y)
+UiTask<void> BattleScene::moveAnimation(Role* r, int x, int y)
 {
     struct CameraFollowGuard
     {
@@ -2107,7 +2114,7 @@ void BattleScene::moveAnimation(Role* r, int x, int y)
         r->setPosition(way[i].x, way[i].y);
         man_x_ = r->X();
         man_y_ = r->Y();
-        drawAndPresent(2);
+        co_await drawAndPresent(2);
     }
     r->setPosition(x, y);
     man_x_ = r->X();
@@ -2117,18 +2124,18 @@ void BattleScene::moveAnimation(Role* r, int x, int y)
 }
 
 //使用武学动画
-bool BattleScene::useMagicAnimation(Role* r, Magic* m, const std::vector<Role*>* block_roles, const std::vector<BlockCounterInfo>* counters, bool* timing_success)
+UiTask<bool> BattleScene::useMagicAnimation(Role* r, Magic* m, const std::vector<Role*>* block_roles, const std::vector<BlockCounterInfo>* counters, bool* timing_success)
 {
     if (r && m)
     {
         Audio::getInstance()->playASound(m->SoundID);    //这里播放音效严格说不正确，不管了
-        return actionAnimation(r, m->MagicType, m->EffectID, r->Attack / 20,
+        co_return co_await actionAnimation(r, m->MagicType, m->EffectID, r->Attack / 20,
             block_roles, counters, timing_success, m->AttackAreaType);
     }
-    return false;
+    co_return false;
 }
 
-bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /*= 0*/, const std::vector<Role*>* block_roles /*= nullptr*/, const std::vector<BlockCounterInfo>* counters /*= nullptr*/, bool* timing_success /*= nullptr*/, int attack_area_type /*= -1*/)
+UiTask<bool> BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /*= 0*/, const std::vector<Role*>* block_roles /*= nullptr*/, const std::vector<BlockCounterInfo>* counters /*= nullptr*/, bool* timing_success /*= nullptr*/, int attack_area_type /*= -1*/)
 {
     bool blocked = false;
     if (timing_success != nullptr)
@@ -2182,7 +2189,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
     // 动作做到一半时，显示特效
     int cycles = frame_count / 2 + effect_count + max_dis - min_dis + 1;
     r->ActFrame = 0;
-    auto drawSuccessPrompt = [this, frame_count, block_roles](int frame) -> void
+    auto drawSuccessPrompt = [this, frame_count, block_roles](int frame) -> UiTask<void>
     {
         auto drawSuccess = [this, frame, frame_count, block_roles](void*) -> void
         {
@@ -2192,7 +2199,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
         constexpr int success_prompt_frames = 5;
         for (int j = 0; j < success_prompt_frames; j++)
         {
-            drawAndPresent(animation_delay_, drawSuccess);
+            co_await drawAndPresent(animation_delay_, drawSuccess);
         }
     };
     for (int i = 0; i < cycles; i++)
@@ -2208,7 +2215,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
             Audio::getInstance()->playASound(r->ActType);
             if (r->Show.Effect != -1 || !r->Show.ShowStrings.empty())
             {
-                showNumberAnimation(2, false);
+                co_await showNumberAnimation(2, false);
                 r->Show.clear();
                 //r->ActFrame = 0;
                 continue;
@@ -2272,59 +2279,59 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
                 renderAttackTimingCircle(i + 1, frame_count, block_roles);
                 renderBlockPrompt(in_block_window ? TimingPromptState::Press : TimingPromptState::Ready);
             };
-            drawAndPresent(animation_delay_, drawAttackCircle);
+            co_await drawAndPresent(animation_delay_, drawAttackCircle);
             if (!in_block_window)
             {
                 checkEnemyAttackBlockInput();
             }
             else if (r->Team == 1 && !blocked && (easy_block_ || checkEnemyAttackBlockInput()))
             {
-                drawSuccessPrompt(i);
+                co_await drawSuccessPrompt(i);
                 if (block_roles != nullptr)
                 {
                     if (counters != nullptr)
                     {
-                        blockAnimation(r, *block_roles, *counters);
+                        co_await blockAnimation(r, *block_roles, *counters);
                     }
                     else
                     {
-                        blockAnimation(r, *block_roles);
+                        co_await blockAnimation(r, *block_roles);
                     }
                     blocked = true;
                 }
                 else
                 {
-                    blockAnimation(r, getBlockingRoles(r));
+                    co_await blockAnimation(r, getBlockingRoles(r));
                     blocked = true;
                 }
             }
             else if (r->Team == 0 && in_block_window && timing_success != nullptr && !*timing_success && (easy_block_ || checkEnemyAttackBlockInput()))
             {
-                drawSuccessPrompt(i);
+                co_await drawSuccessPrompt(i);
                 *timing_success = true;
             }
         }
         else
         {
-            drawAndPresent(animation_delay_);
+            co_await drawAndPresent(animation_delay_);
             if (expedition33_ && r->Team == 1 && in_block_window && !blocked && (easy_block_ || checkEnemyAttackBlockInput()))
             {
-                drawSuccessPrompt(i);
+                co_await drawSuccessPrompt(i);
                 if (block_roles != nullptr)
                 {
                     if (counters != nullptr)
                     {
-                        blockAnimation(r, *block_roles, *counters);
+                        co_await blockAnimation(r, *block_roles, *counters);
                     }
                     else
                     {
-                        blockAnimation(r, *block_roles);
+                        co_await blockAnimation(r, *block_roles);
                     }
                     blocked = true;
                 }
                 else
                 {
-                    blockAnimation(r, getBlockingRoles(r));
+                    co_await blockAnimation(r, getBlockingRoles(r));
                     blocked = true;
                 }
             }
@@ -2338,7 +2345,7 @@ bool BattleScene::actionAnimation(Role* r, int style, int effect_id, int shake /
     effect_attack_area_type_ = -1;
     x_ = 0;
     y_ = 0;
-    return blocked;
+    co_return blocked;
 }
 
 void BattleScene::renderAttackTimingCircle(int frame, int frame_count, const std::vector<Role*>* target_roles)
@@ -2490,7 +2497,7 @@ std::vector<Role*> BattleScene::getBlockingRoles(Role* attacker)
     return roles;
 }
 
-void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles, const std::vector<BlockCounterInfo>& counters)
+UiTask<void> BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles, const std::vector<BlockCounterInfo>& counters)
 {
     std::vector<Role*> valid_roles;
     for (auto r : roles)
@@ -2502,7 +2509,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
     }
     if (attacker == nullptr || valid_roles.empty() || std::find(battle_roles_.begin(), battle_roles_.end(), attacker) == battle_roles_.end())
     {
-        return;
+        co_return;
     }
     struct BlockOffsetGuard
     {
@@ -2520,7 +2527,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
     auto tex = TextureManager::getInstance()->getTexture("title", block_pic);
     if (tex == nullptr)
     {
-        return;
+        co_return;
     }
     tex->load();
     Audio::getInstance()->playASound(10);
@@ -2550,7 +2557,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             r->FaceTowards = calTowards(r->X(), r->Y(), attacker->X(), attacker->Y());
         }
         block_light_overlay_ = { valid_roles, frame, total_frames };
-        drawAndPresent(1);
+        co_await drawAndPresent(1);
     }
     block_light_overlay_ = {};
     block_role_offsets_.clear();
@@ -2595,7 +2602,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             }
             r->ActFrame = frame % frame_count;
         }
-        drawAndPresent(1);
+        co_await drawAndPresent(1);
     }
     for (int frame = 0; frame < rush_frames; frame++)
     {
@@ -2631,7 +2638,7 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
             }
             r->ActFrame = frame % frame_count;
         }
-        drawAndPresent(1);
+        co_await drawAndPresent(1);
     }
     for (int frame = 0; frame < attack_frames; frame++)
     {
@@ -2654,17 +2661,17 @@ void BattleScene::blockAnimation(Role* attacker, const std::vector<Role*>& roles
         }
         point_magic_overlay_.frame = frame;
         point_magic_overlay_.total_frames = attack_frames;
-        drawAndPresent(counter_effect_delay);
+        co_await drawAndPresent(counter_effect_delay);
     }
     point_magic_overlay_ = {};
     block_role_offsets_.clear();
 }
 
-void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, const std::vector<Role*>& roles)
+UiTask<void> BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, const std::vector<Role*>& roles)
 {
     if (attacker == nullptr || magic == nullptr || std::find(battle_roles_.begin(), battle_roles_.end(), attacker) == battle_roles_.end())
     {
-        return;
+        co_return;
     }
     std::vector<Role*> valid_roles;
     for (auto r : roles)
@@ -2745,7 +2752,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         block_role_offsets_[attacker] = { int(dx / length * back_dis * progress), int(dy / length * back_dis * progress) };
         int frame_count = act_type >= 0 ? (std::max)(1, attacker->FightFrame[act_type]) : 1;
         attacker->ActFrame = frame % frame_count;
-        drawAndPresent(1);
+        co_await drawAndPresent(1);
     }
     for (int frame = 0; frame < rush_frames; frame++)
     {
@@ -2769,7 +2776,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
         block_role_offsets_[attacker] = { int(back_x + (target_x - back_x) * progress), int(back_y + (target_y - back_y) * progress) };
         int frame_count = act_type >= 0 ? (std::max)(1, attacker->FightFrame[act_type]) : 1;
         attacker->ActFrame = frame % frame_count;
-        drawAndPresent(1);
+        co_await drawAndPresent(1);
     }
     auto path = std::format("eft/eft{:03}", magic->EffectID);
     int effect_count = TextureManager::getInstance()->getTextureGroupCount(path);
@@ -2786,7 +2793,7 @@ void BattleScene::attackTimingSuccessAnimation(Role* attacker, Magic* magic, con
             attacker->ActFrame = frame * role_frame_count / effect_frames;
         }
         layer_magic_overlay_ = { magic, frame, effect_frames };
-        drawAndPresent(1);
+        co_await drawAndPresent(1);
     }
     layer_magic_overlay_ = {};
     attacker->ActFrame = 0;
@@ -2991,7 +2998,7 @@ int BattleScene::calHiddenWeaponHurt(Role* r1, Role* r2, Item* item, int dis)
     return v;
 }
 
-void BattleScene::showMagicName(std::string name)
+UiTask<void> BattleScene::showMagicName(std::string name)
 {
     auto magic_name = std::make_shared<TextBox>();
     magic_name->setText(name);
@@ -2999,7 +3006,7 @@ void BattleScene::showMagicName(std::string name)
     magic_name->setPosition(x, 150);
     magic_name->setFontSize(20);
     magic_name->setStayFrame(40);
-    magic_name->run();
+    co_await magic_name->run();
 }
 
 //显示数字，同时显示打退进度条
@@ -3007,7 +3014,7 @@ void BattleScene::showMagicName(std::string name)
 // floating: 数字是否漂浮
 // std::vector<std::pair<int&, int>> 渐变
 // first为渐变对象，second为渐变数值
-void BattleScene::showNumberAnimation(int delay, bool floating, const std::vector<std::pair<int&, int>>& animated_changes)
+UiTask<void> BattleScene::showNumberAnimation(int delay, bool floating, const std::vector<std::pair<int&, int>>& animated_changes)
 {
     //判断是否有需要显示的数字
     bool need_show = false;
@@ -3028,7 +3035,7 @@ void BattleScene::showNumberAnimation(int delay, bool floating, const std::vecto
     }
     if (!need_show)
     {
-        return;
+        co_return;
     }
     int total_frames = single_loop_frames * delay;
     for (int i_frame = 0; i_frame < single_loop_frames; i_frame++)
@@ -3094,7 +3101,7 @@ void BattleScene::showNumberAnimation(int delay, bool floating, const std::vecto
                 change.first += change.second / total_frames;
             }
         };
-        drawAndPresent(delay, drawNumber);
+        co_await drawAndPresent(delay, drawNumber);
     }
 
     // 渐变不能被整除，所以加回来，再重新算
@@ -3168,7 +3175,7 @@ void BattleScene::renderShieldInfo(Role* r, int hp_x, int hp_y, int hp_max_w, do
     }
 }
 
-void BattleScene::clearDead()
+UiTask<void> BattleScene::clearDead()
 {
     resetBattleAnimationState();
 
@@ -3197,7 +3204,7 @@ void BattleScene::clearDead()
     }
     if (!found_dead)
     {
-        return;
+        co_return;
     }
 
     for (auto r : roles_to_check)
@@ -3219,7 +3226,7 @@ void BattleScene::clearDead()
         {
             dead_alpha_ = 0;
         }
-        drawAndPresent(animation_delay_);
+        co_await drawAndPresent(animation_delay_);
     }
     dead_alpha_ = 255;
 
@@ -3291,7 +3298,7 @@ int BattleScene::checkResult()
     return -1;
 }
 
-void BattleScene::calExpGot()
+UiTask<void> BattleScene::calExpGot()
 {
     head_self_->setVisible(false);
 
@@ -3332,8 +3339,8 @@ void BattleScene::calExpGot()
         show_exp->setText("失敗也有經驗");
     }
     show_exp->setRoles(alive_teammate);
-    Engine::flushEvent();
-    show_exp->run();
+    UiSession::current().flushInput();
+    co_await show_exp->run();
 
     //升级，修炼物品
     auto diff = std::make_shared<ShowRoleDifference>();
@@ -3387,7 +3394,7 @@ void BattleScene::calExpGot()
         {
             diff->setTwinRole(&r0, r);
             diff->setText("升級");
-            diff->run();
+            co_await diff->run();
         }
 
         //修炼秘笈
@@ -3404,7 +3411,7 @@ void BattleScene::calExpGot()
             {
                 diff->setTwinRole(&r0, r);
                 diff->setText(std::format("修煉{}成功", item->Name));
-                diff->run();
+                co_await diff->run();
             }
             if (item->MakeItem[0] >= 0 && r->ExpForMakeItem >= item->NeedExpForMakeItem && Event::getInstance()->haveItemBool(item->NeedMaterial))
             {
@@ -3417,7 +3424,7 @@ void BattleScene::calExpGot()
                     }
                 }
                 int index = rand_.rand_int(make_item.size());
-                Event::getInstance()->addItemWithNotice(make_item[index].ItemID, make_item[index].Count,
+                co_await Event::getInstance()->addItemWithNotice(make_item[index].ItemID, make_item[index].Count,
                     std::format("{}修煉{}製藥成功", r->Name, item->Name));
                 Event::getInstance()->addItemWithoutHint(item->NeedMaterial, -1);
                 r->ExpForMakeItem = 0;
@@ -3445,32 +3452,30 @@ void BattleScene::setupRolePosition(Role* r, int team, int x, int y)
     battle_roles_.push_back(r);
 }
 
-void BattleScene::receiveAction(Role* r)
+UiTask<void> BattleScene::receiveAction(Role* r)
 {
     // 如果是敌人，则获取敌人行动，假装敌人是个AI
     // 己方行动的时候也要同时记录AI
-    BattleNetwork::SerializableBattleAction action;
+    auto packet = std::make_shared<BattleNetwork::SerializableBattleAction>();
     auto f = [](DrawableOnCall* d)
     {
         Font::getInstance()->draw("等待对方玩家行动...", 40, 30, 30, { 200, 200, 50, 255 });
     };
     auto waitThis = std::make_shared<DrawableOnCall>(f);
     // getOpponentAction读取完毕会调用此函数关闭显示
-    auto exit = [&waitThis, this](std::error_code err, std::size_t bytes)
+    auto completed = [view = std::weak_ptr(waitThis), packet](std::error_code err, std::size_t bytes)
     {
         LOG("recv {}\n", err.message());
-        waitThis->setExit(true);
-        if (err)
-        {
-            this->setExit(true);
-        }
+        if (auto wait = view.lock()) wait->exitWithResult(err ? 0 : 1);
     };
     // 打开后既开始获取数据
-    waitThis->setEntrance([this, &action, exit]()
-        {
-            network_->getOpponentAction(action, exit);
-        });
-    waitThis->run();
+    network_->getOpponentAction(*packet, std::move(completed));
+    if (co_await waitThis->run() != 1)
+    {
+        setExit(true);
+        co_return;
+    }
+    auto& action = *packet;
     // 这里返回后，就已经获得action
     action.print();
     r->Network_Action = action.Action;

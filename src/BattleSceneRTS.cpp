@@ -338,7 +338,7 @@ void BattleSceneRTS::layoutTeamHeads()
     }
 }
 
-void BattleSceneRTS::dealEvent(EngineEvent& e)
+UiTask<void> BattleSceneRTS::dealEvent(EngineEvent& e)
 {
     handleSelectionEvent(e);
     updateEdgeScroll();
@@ -351,7 +351,7 @@ void BattleSceneRTS::dealEvent(EngineEvent& e)
         menu->setHaveBox(true);
         menu->setText("認輸？");
         menu->arrange(0, 50, 150, 0);
-        if (menu->run() == 0)
+        if (co_await menu->run() == 0)
         {
             result_ = 1;
             for (auto r : friends_)
@@ -359,13 +359,13 @@ void BattleSceneRTS::dealEvent(EngineEvent& e)
                 r->ExpGot = 0;
             }
             setExit(true);
-            return;
+            co_return;
         }
     }
     simulation_tick_ = (simulation_tick_ + 1) % 2;
     if (simulation_tick_ != 0)
     {
-        return;
+        co_return;
     }
     simulation_frame_++;
     if (shake_ > 0)
@@ -382,17 +382,17 @@ void BattleSceneRTS::dealEvent(EngineEvent& e)
     if (frozen_ > 0)
     {
         frozen_--;
-        return;
+        co_return;
     }
     decreaseToZero(close_up_);
-    backRun1();
+    co_await backRun1();
 }
 
 void BattleSceneRTS::dealEvent2(EngineEvent& e)
 {
 }
 
-void BattleSceneRTS::onEntrance()
+UiTask<void> BattleSceneRTS::onEntrance()
 {
     camera_update_ticks_ = Engine::getTicks();
     simulation_tick_ = 0;
@@ -494,7 +494,7 @@ void BattleSceneRTS::onEntrance()
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setMode(1);
         team_menu->setForceMainRole(true);
-        team_menu->run();
+        co_await team_menu->run();
 
         for (auto r : team_menu->getRoles())
         {
@@ -566,13 +566,14 @@ void BattleSceneRTS::onEntrance()
 
 void BattleSceneRTS::onExit()
 {
+    BattleScene::onExit();
 }
 
-void BattleSceneRTS::backRun1()
+UiTask<void> BattleSceneRTS::backRun1()
 {
     if (slow_ > 0)
     {
-        if (simulation_frame_ % 4) { return; }
+        if (simulation_frame_ % 4) { co_return; }
         slow_--;
     }
     for (auto r : battle_roles_)
@@ -898,7 +899,7 @@ void BattleSceneRTS::backRun1()
             if (slow_ == 0 && (result_ == 0 || result_ == 1))
             {
                 menu_->setVisible(false);
-                calExpGot();
+                co_await calExpGot();
                 setExit(true);
             }
         }

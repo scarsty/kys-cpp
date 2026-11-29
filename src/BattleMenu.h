@@ -16,13 +16,13 @@ public:
 
     Role* role_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
+    UiTask<int> runAsRole(Role* r)
     {
         setRole(r);
-        return run();    //据说这里有潜在问题
+        co_return co_await run();    //据说这里有潜在问题
     }
 
-    void dealEvent(EngineEvent& e) override;
+    UiTask<void> dealEvent(EngineEvent& e) override;
 
     BattleScene* battle_scene_ = nullptr;
 
@@ -70,16 +70,16 @@ public:
     Role* role_ = nullptr;
     Magic* magic_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
+    UiTask<int> runAsRole(Role* r)
     {
         setRole(r);
-        return run();
+        co_return co_await run();
     }
 
     Magic* getMagic() { return magic_; }
-    void onEntrance() override;
+    UiTask<void> onEntrance() override;
 
-    virtual void onPressedOK() override;
+    virtual UiTask<void> onPressedOK() override;
     virtual void onPressedCancel() override
     {
         magic_ = nullptr;
@@ -96,16 +96,16 @@ public:
     Role* role_ = nullptr;
     Item* item_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
+    UiTask<int> runAsRole(Role* r)
     {
         setRole(r);
-        return run();
+        co_return co_await run();
     }
 
     Item* getItem() { return item_; }
-    void onEntrance() override;
+    UiTask<void> onEntrance() override;
 
-    virtual void onPressedOK() override;
+    virtual UiTask<void> onPressedOK() override;
     virtual void onPressedCancel() override
     {
         item_ = nullptr;
@@ -128,7 +128,7 @@ public:
 
     void addItem(Item* item, int count);
 
-    void onEntrance() override;
+    UiTask<void> onEntrance() override;
 
     std::vector<Item*> getAvaliableItems();
     static std::vector<Item*> getAvaliableItems(Role* role, int type);

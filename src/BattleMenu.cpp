@@ -75,11 +75,11 @@ void BattleActionMenu::setRole(Role* r)
     }    //设置为未计算过ai的行动
 }
 
-void BattleActionMenu::dealEvent(EngineEvent& e)
+UiTask<void> BattleActionMenu::dealEvent(EngineEvent& e)
 {
     if (battle_scene_ == nullptr)
     {
-        return;
+        co_return;
     }
     battle_scene_->handlePaperCameraInput(e);
     //如果是ai，计算行动，不再进入其他循环
@@ -91,9 +91,9 @@ void BattleActionMenu::dealEvent(EngineEvent& e)
         childs_[act]->setState(NodePress);
         setExit(true);
         setVisible(false);    //AI不画菜单了，太乱
-        return;
+        co_return;
     }
-    Menu::dealEvent(e);
+    co_await Menu::dealEvent(e);
 }
 
 //"0移動", "1武學", "2用毒", "3解毒", "4醫療", "5暗器", "6藥品", "7等待", "8狀態", "9自動", "10結束"
@@ -565,11 +565,11 @@ void BattleMagicMenu::setRole(Role* r)
     arrange(0, 0, 0, 30);
 }
 
-void BattleMagicMenu::onEntrance()
+UiTask<void> BattleMagicMenu::onEntrance()
 {
     if (role_ == nullptr)
     {
-        return;
+        return boost::cobalt::noop{};
     }
     //if (role_->isAuto())
     //{
@@ -581,9 +581,10 @@ void BattleMagicMenu::onEntrance()
     //    return;
     //}
     forceActiveChild();
+    return boost::cobalt::noop{};
 }
 
-void BattleMagicMenu::onPressedOK()
+UiTask<void> BattleMagicMenu::onPressedOK()
 {
     checkActiveToResult();
     magic_ = Save::getInstance()->getRoleLearnedMagic(role_, result_);
@@ -591,6 +592,7 @@ void BattleMagicMenu::onPressedOK()
     {
         setExit(true);
     }
+    return boost::cobalt::noop{};
 }
 
 void BattleEquipItemMenu::setRole(Role* r)
@@ -626,11 +628,12 @@ void BattleEquipItemMenu::setRole(Role* r)
     arrange(0, 0, 0, 30);
 }
 
-void BattleEquipItemMenu::onEntrance()
+UiTask<void> BattleEquipItemMenu::onEntrance()
 {
+    return boost::cobalt::noop{};
 }
 
-void BattleEquipItemMenu::onPressedOK()
+UiTask<void> BattleEquipItemMenu::onPressedOK()
 {
     checkActiveToResult();
     if (result_ >= 0)
@@ -644,6 +647,7 @@ void BattleEquipItemMenu::onPressedOK()
     {
         setExit(true);
     }
+    return boost::cobalt::noop{};
 }
 
 BattleItemMenu::BattleItemMenu()
@@ -663,11 +667,11 @@ void BattleItemMenu::addItem(Item* item, int count)
     }
 }
 
-void BattleItemMenu::onEntrance()
+UiTask<void> BattleItemMenu::onEntrance()
 {
     if (role_ == nullptr)
     {
-        return;
+        return boost::cobalt::noop{};
     }
     if (role_->isAuto())
     {
@@ -678,6 +682,7 @@ void BattleItemMenu::onEntrance()
             setVisible(false);
         }
     }
+    return boost::cobalt::noop{};
 }
 
 std::vector<Item*> BattleItemMenu::getAvaliableItems()

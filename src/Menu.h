@@ -9,11 +9,11 @@ public:
     virtual ~Menu();
 
 public:
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual UiTask<void> dealEvent(EngineEvent& e) override;
     void arrange(int x, int y, int inc_x, int inc_y);
-    virtual void onPressedOK() override;
+    virtual UiTask<void> onPressedOK() override;
     virtual void onPressedCancel() override;
-    virtual void onEntrance() override;
+    virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
 
     void setStartItem(int s) { start_ = s; }

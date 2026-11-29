@@ -12,9 +12,9 @@ public:
     UIConfig();
     ~UIConfig() override;
 
-    void dealEvent(EngineEvent& e) override;
+    UiTask<void> dealEvent(EngineEvent& e) override;
     void draw() override;
-    void onPressedOK() override;
+    UiTask<void> onPressedOK() override;
     void onPressedCancel() override { exitWithResult(-1); }
 
 private:

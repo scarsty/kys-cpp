@@ -50,11 +50,12 @@ void UIShop::setShopID(int id)
     shop_ = Save::getInstance()->getShop(id);
 }
 
-void UIShop::onEntrance()
+UiTask<void> UIShop::onEntrance()
 {
     int ui_width = Engine::getInstance()->getUIWidth();
     int ui_height = Engine::getInstance()->getUIHeight();
     setPosition(ui_width / 2 - SHOP_BOX_WIDTH / 2, ui_height / 2 - SHOP_PANEL_HEIGHT / 2);
+    return boost::cobalt::noop{};
 }
 
 void UIShop::draw()
@@ -96,7 +97,7 @@ void UIShop::draw()
     font->draw(str, 24, x + SHOP_MONEY_X, y + 30 + (SHOP_ITEM_COUNT + 1) * SHOP_ROW_HEIGHT, c);
 }
 
-void UIShop::dealEvent(EngineEvent& e)
+UiTask<void> UIShop::dealEvent(EngineEvent& e)
 {
     static int first_press = 0;
     if (e.type == EVENT_KEY_DOWN && (e.key.key == K_LEFT || e.key.key == K_RIGHT) && active_child_ < SHOP_ITEM_COUNT)
@@ -123,7 +124,7 @@ void UIShop::dealEvent(EngineEvent& e)
     }
     else
     {
-        Menu::dealEvent(e);
+        co_await Menu::dealEvent(e);
     }
     if (e.type == EVENT_KEY_UP)
     {
@@ -132,7 +133,7 @@ void UIShop::dealEvent(EngineEvent& e)
     //LOG("%d ", first_press);
 }
 
-void UIShop::onPressedOK()
+UiTask<void> UIShop::onPressedOK()
 {
     for (int i = 0; i < SHOP_ITEM_COUNT * 2; i++)
     {
@@ -168,7 +169,7 @@ void UIShop::onPressedOK()
             menu->setHaveBox(true);
             menu->setText("確認購買？");
             menu->arrange(0, 50, 150, 0);
-            if (menu->run() == 0)
+            if (co_await menu->run() == 0)
             {
                 for (int i = 0; i < SHOP_ITEM_COUNT; i++)
                 {
@@ -185,7 +186,7 @@ void UIShop::onPressedOK()
             text->setText("銀兩不足");
             text->setFontSize(24);
             text->setTextColor(SHOP_MONEY_WARNING_COLOR);
-            text->runAtPosition(Engine::getInstance()->getUIWidth() / 2 - 60,
+            co_await text->runAtPosition(Engine::getInstance()->getUIWidth() / 2 - 60,
                 Engine::getInstance()->getUIHeight() / 2 - 12);
         }
     }

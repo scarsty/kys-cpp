@@ -10,8 +10,8 @@ public:
 
     std::vector<Role*> roles_;
 
-    virtual void dealEvent(EngineEvent& e) override;
-    virtual void onPressedOK() override;
+    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    virtual UiTask<void> onPressedOK() override;
     virtual void onPressedCancel() override { exitWithResult(-1); }
     virtual void draw() override;
     void setRoles(std::vector<Role*> r) { roles_ = r; }

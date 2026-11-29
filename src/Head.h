@@ -25,7 +25,7 @@ public:
     void setStyle(int i) { style_ = i; }
     void setAlwaysLight(int i) { always_light_ = i; }
     int getWidth() { return width_; }
-    virtual void onPressedOK() override {}
+    virtual UiTask<void> onPressedOK() override { return boost::cobalt::noop{}; }
     virtual void onPressedCancel() override {}
     virtual void backRun() override;
 };

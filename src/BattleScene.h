@@ -39,9 +39,9 @@ public:
 
     //继承自基类的函数
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;     //战场主循环
+    virtual UiTask<void> dealEvent(EngineEvent& e) override;     //战场主循环
     virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
-    virtual void onEntrance() override;
+    virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
     virtual void backRun() override;
     void handlePaperCameraInput(EngineEvent& e);
@@ -87,7 +87,7 @@ protected:
     static const int animation_delay_ = 2;
 
     // 动画，或者需要多写一坨if else等
-    std::function<void()> actionAnimation_ = nullptr;
+    std::function<UiTask<void>()> actionAnimation_ = nullptr;
 
     bool fail_exp_ = false;    //输后是否有经验
 
@@ -169,7 +169,7 @@ public:
     virtual void setSemiReal(bool b) { semi_real_ = b; }
     virtual void setExpedition33(bool b) { expedition33_ = b; }
 
-    virtual void readBattleInfo();                                          //读取战场人物的数据
+    virtual UiTask<void> readBattleInfo();                                          //读取战场人物的数据
     virtual void setRoleInitState(Role* r);                                 //初始化人物的属性
     virtual void setFaceTowardsNearest(Role* r, bool in_effect = false);    //以离得最近的敌人设置面向，参数为是否敌人在自己行动效果中
     virtual void readFightFrame(Role* r);                                   //读取人物行动帧数
@@ -214,34 +214,34 @@ public:
 
     virtual Role* getSelectedRole();    //获取恰好在选择点的角色
 
-    virtual void action(Role* r);    //行动主控
+    virtual UiTask<void> action(Role* r);    //行动主控
 
-    virtual void actMove(Role* r);                         //移动
-    virtual void actUseMagic(Role* r);                     //武学
+    virtual UiTask<void> actMove(Role* r);                         //移动
+    virtual UiTask<void> actUseMagic(Role* r);                     //武学
     virtual void actUseMagicSub(Role* r, Magic* magic);    //选择武功后，使用
-    virtual void actUsePoison(Role* r);                    //用毒
-    virtual void actDetoxification(Role* r);               //解毒
-    virtual void actMedicine(Role* r);                     //医疗
-    virtual void actUseHiddenWeapon(Role* r);              //暗器
-    virtual void actUseDrug(Role* r);                      //吃药
+    virtual UiTask<void> actUsePoison(Role* r);                    //用毒
+    virtual UiTask<void> actDetoxification(Role* r);               //解毒
+    virtual UiTask<void> actMedicine(Role* r);                     //医疗
+    virtual UiTask<void> actUseHiddenWeapon(Role* r);              //暗器
+    virtual UiTask<void> actUseDrug(Role* r);                      //吃药
     virtual void actWait(Role* r);                         //等待
-    virtual void actStatus(Role* r);                       //状态
+    virtual UiTask<void> actStatus(Role* r);                       //状态
     virtual void actAuto(Role* r);                         //自动
     virtual void actRest(Role* r);                         //休息
 
-    virtual void moveAnimation(Role* r, int x, int y);                                                                                                                                                                                                      //移动动画
-    virtual bool useMagicAnimation(Role* r, Magic* m, const std::vector<Role*>* block_roles = nullptr, const std::vector<BlockCounterInfo>* counters = nullptr, bool* timing_success = nullptr);                                                            //使用武学动画
-    virtual bool actionAnimation(Role* r, int style, int effect_id, int shake = 0, const std::vector<Role*>* block_roles = nullptr, const std::vector<BlockCounterInfo>* counters = nullptr, bool* timing_success = nullptr, int attack_area_type = -1);    //行动动画
+    virtual UiTask<void> moveAnimation(Role* r, int x, int y);                                                                                                                                                                                                      //移动动画
+    virtual UiTask<bool> useMagicAnimation(Role* r, Magic* m, const std::vector<Role*>* block_roles = nullptr, const std::vector<BlockCounterInfo>* counters = nullptr, bool* timing_success = nullptr);                                                            //使用武学动画
+    virtual UiTask<bool> actionAnimation(Role* r, int style, int effect_id, int shake = 0, const std::vector<Role*>* block_roles = nullptr, const std::vector<BlockCounterInfo>* counters = nullptr, bool* timing_success = nullptr, int attack_area_type = -1);    //行动动画
 
     virtual int calMagicHurt(Role* r1, Role* r2, Magic* magic, int dis = -1);           //计算武学对单人的伤害
     virtual int calMagiclHurtAllEnemies(Role* r, Magic* m, bool simulation = false);    //计算全部人物的伤害
 
     virtual int calHiddenWeaponHurt(Role* r1, Role* r2, Item* item, int dis = -1);    //计算暗器伤害
 
-    virtual void showMagicName(std::string name);    //显示武学名
+    virtual UiTask<void> showMagicName(std::string name);    //显示武学名
 
     //显示数字
-    virtual void showNumberAnimation(
+    virtual UiTask<void> showNumberAnimation(
         int delay = animation_delay_,                                       // 跑几次
         bool floating = true,                                               // 文字是否悬浮
         const std::vector<std::pair<int&, int>>& animated_changes = {});    // 是否渐变某些变量
@@ -253,22 +253,22 @@ public:
     virtual void renderBattleSceneOverlays();
     virtual bool checkEnemyAttackBlockInput();
     virtual std::vector<Role*> getBlockingRoles(Role* attacker);
-    virtual void blockAnimation(Role* attacker, const std::vector<Role*>& roles, const std::vector<BlockCounterInfo>& counters = {});
-    virtual void attackTimingSuccessAnimation(Role* attacker, Magic* magic, const std::vector<Role*>& roles);
+    virtual UiTask<void> blockAnimation(Role* attacker, const std::vector<Role*>& roles, const std::vector<BlockCounterInfo>& counters = {});
+    virtual UiTask<void> attackTimingSuccessAnimation(Role* attacker, Magic* magic, const std::vector<Role*>& roles);
     virtual void resetBattleAnimationState();
     virtual void syncBattleRolesFromLayer();
 
-    virtual void clearDead();              //清除被击退的角色
+    virtual UiTask<void> clearDead();              //清除被击退的角色
     virtual void poisonEffect(Role* r);    //中毒效果
 
     virtual int getTeamMateCount(int team);    //获取队员数目
     virtual int checkResult();                 //检查结果
-    virtual void calExpGot();                  //计算经验
+    virtual UiTask<void> calExpGot();                  //计算经验
 
     //设置网络连接
     virtual void setupNetwork(std::unique_ptr<BattleNetwork> net, int battle_id = 67);
     virtual void setupRolePosition(Role* r, int team, int x, int y);
-    virtual void receiveAction(Role* r);
+    virtual UiTask<void> receiveAction(Role* r);
     virtual void sendAction(Role* r);
 
     //以下是45度和90度坐标转换相关

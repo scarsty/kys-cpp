@@ -87,7 +87,7 @@ void BattleSceneSekiro::drawClassicExtraEffects()
     }
 }
 
-void BattleSceneSekiro::dealEvent(EngineEvent& e)
+UiTask<void> BattleSceneSekiro::dealEvent(EngineEvent& e)
 {
     handlePaperPresentationEvent(e);
     auto engine = Engine::getInstance();
@@ -104,7 +104,7 @@ void BattleSceneSekiro::dealEvent(EngineEvent& e)
     {
         frozen_--;
         engine->gameControllerRumble(100, 100, 50);
-        return;
+        co_return;
     }
     decreaseToZero(close_up_);
     decreaseToZero(sword_light_);
@@ -149,7 +149,7 @@ void BattleSceneSekiro::dealEvent(EngineEvent& e)
         menu2->setHaveBox(true);
         menu2->setText("認輸？");
         menu2->arrange(0, 50, 150, 0);
-        if (menu2->run() == 0)
+        if (co_await menu2->run() == 0)
         {
             result_ = 1;
             for (auto r : friends_)
@@ -378,14 +378,14 @@ void BattleSceneSekiro::dealEvent(EngineEvent& e)
             //LOG("{},p\n", r->OperationCount);
         }
     }
-    backRun1();
+    co_await backRun1();
 }
 
 void BattleSceneSekiro::dealEvent2(EngineEvent& e)
 {
 }
 
-void BattleSceneSekiro::onEntrance()
+UiTask<void> BattleSceneSekiro::onEntrance()
 {
     calViewRegion();
     Audio::getInstance()->playMusic(info_->Music);
@@ -481,7 +481,7 @@ void BattleSceneSekiro::onEntrance()
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setMode(1);
         team_menu->setForceMainRole(true);
-        team_menu->run();
+        co_await team_menu->run();
 
         for (auto r : team_menu->getRoles())
         {
@@ -548,13 +548,14 @@ void BattleSceneSekiro::onEntrance()
 
 void BattleSceneSekiro::onExit()
 {
+    BattleScene::onExit();
 }
 
-void BattleSceneSekiro::backRun1()
+UiTask<void> BattleSceneSekiro::backRun1()
 {
     if (slow_ > 0)
     {
-        if (current_frame_ % 4) { return; }
+        if (current_frame_ % 4) { co_return; }
         //Engine::delay(100);    //此处不加延迟好像会有闪烁，目前原因不清楚
         //x_ = rand_.rand_int(2) - rand_.rand_int(2);
         //y_ = rand_.rand_int(2) - rand_.rand_int(2);
@@ -876,7 +877,7 @@ void BattleSceneSekiro::backRun1()
             if (slow_ == 0 && (result_ == 0 || result_ == 1))
             {
                 //menu_->setVisible(false);
-                calExpGot();
+                co_await calExpGot();
                 setExit(true);
             }
         }

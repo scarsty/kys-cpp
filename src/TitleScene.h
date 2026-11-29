@@ -10,12 +10,11 @@ public:
     ~TitleScene();
 
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual UiTask<void> dealEvent(EngineEvent& e) override;
 
-    virtual void onEntrance() override;
+    virtual UiTask<void> onEntrance() override;
 
     std::shared_ptr<Menu> menu_;
-    std::shared_ptr<UISave> menu_load_;
 
     int count_ = 0;
     int head_id_ = 0;

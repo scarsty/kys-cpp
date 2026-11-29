@@ -8,6 +8,7 @@
 #include "SubScene.h"
 #include "Talk.h"
 #include "TitleScene.h"
+#include "UiSession.h"
 #include <SDL3_image/SDL_image.h>
 #include <array>
 #include <glaze/glaze.hpp>
@@ -286,8 +287,7 @@ void McpServer::pump(RunNode* current, bool interactive)
     {
         pending_key_ = 0;
         pending_mouse_button_ = 0;
-        RunNode::exitAll();
-        current->setExit(true);
+        UiSession::current().requestShutdown();
         return;
     }
     for (int i = 0; i < 8 && !requests_.empty(); ++i)

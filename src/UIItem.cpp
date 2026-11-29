@@ -50,10 +50,11 @@ UIItem::~UIItem()
 {
 }
 
-void UIItem::onEntrance()
+UiTask<void> UIItem::onEntrance()
 {
     used_item_ = nullptr;
     touch_confirm_item_ = nullptr;
+    return boost::cobalt::noop{};
 }
 
 void UIItem::setForceItemType(std::set<int> f)
@@ -296,7 +297,7 @@ void UIItem::syncFocusState()
     cursor_->setVisible(focus_ == 1 && current_button_ != nullptr);
 }
 
-void UIItem::dealEvent(EngineEvent& e)
+UiTask<void> UIItem::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     const bool is_touch_tap = e.type == EVENT_MOUSE_BUTTON_UP
@@ -444,6 +445,7 @@ void UIItem::dealEvent(EngineEvent& e)
         touch_confirm_item_ = nullptr;
     }
     syncFocusState();
+    return boost::cobalt::noop{};
 }
 
 void UIItem::showItemProperty(Item* item)
@@ -649,7 +651,7 @@ int UIItem::showAddedProperty(int size, Color c, int x, int y)
     return line;
 }
 
-void UIItem::onPressedOK()
+UiTask<void> UIItem::onPressedOK()
 {
     /*current_item_ = nullptr;
     for (int i = 0; i < item_buttons_.size(); i++)
@@ -664,11 +666,11 @@ void UIItem::onPressedOK()
 
     if (current_item_ == nullptr)
     {
-        return;
+        co_return;
     }
     if (current_button_ == nullptr && current_item_ == dropped_item_)
     {
-        return;
+        co_return;
     }
 
     used_item_ = current_item_;
@@ -693,7 +695,7 @@ void UIItem::onPressedOK()
                 auto team_menu = std::make_shared<TeamMenu>();
                 team_menu->setItem(current_item_);
                 team_menu->setText(std::format("誰要使用{}", current_item_->Name));
-                team_menu->run();
+                co_await team_menu->run();
                 role = team_menu->getRole();
             }
             if (role && role->canUseItem(current_item_))
@@ -702,7 +704,7 @@ void UIItem::onPressedOK()
                 role->useItem(current_item_);
                 auto df = std::make_shared<ShowRoleDifference>(&r, role);
                 df->setText(std::format("{}服用{}", role->Name, current_item_->Name));
-                df->run();
+                co_await df->run();
                 Event::getInstance()->addItemWithoutHint(current_item_->ID, -1);
             }
         }
@@ -718,7 +720,7 @@ void UIItem::onPressedOK()
                     format_str = "誰要裝備{}";
                 }
                 team_menu->setText(std::format(std::runtime_format(format_str), current_item_->Name));
-                team_menu->run();
+                co_await team_menu->run();
                 role = team_menu->getRole();
             }
             if (role && role->canUseItem(current_item_))

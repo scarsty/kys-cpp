@@ -1,7 +1,8 @@
 #pragma once
+#include "UiTask.h"
 
 class Console 
 {
 public:
-    Console();
+    static UiTask<void> openConsole();
 };

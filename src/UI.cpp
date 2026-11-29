@@ -49,8 +49,9 @@ UI::~UI()
 {
 }
 
-void UI::onEntrance()
+UiTask<void> UI::onEntrance()
 {
+    return boost::cobalt::noop{};
 }
 
 void UI::draw()
@@ -58,7 +59,7 @@ void UI::draw()
     //Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
 }
 
-void UI::dealEvent(EngineEvent& e)
+UiTask<void> UI::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     for (int i = 0; i < TEAMMATE_COUNT; i++)
@@ -181,6 +182,7 @@ void UI::dealEvent(EngineEvent& e)
         }
         ui_item_->setTryRole(r);
     }
+    return boost::cobalt::noop{};
 }
 
 void UI::backRun()
@@ -205,7 +207,7 @@ void UI::backRun()
     }
 }
 
-void UI::onPressedOK()
+UiTask<void> UI::onPressedOK()
 {
     //按钮的响应
     if (button_status_->getState() == NodePress)
@@ -213,21 +215,21 @@ void UI::onPressedOK()
         childs_[ui_index_] = ui_status_;
         current_button_ = button_status_->getTag();
         ui_item_->clearUsedItem();
-        return;
+        return boost::cobalt::noop{};
     }
     if (button_item_->getState() == NodePress)
     {
         childs_[ui_index_] = ui_item_;
         current_button_ = button_item_->getTag();
         ui_item_->clearUsedItem();
-        return;
+        return boost::cobalt::noop{};
     }
     if (button_system_->getState() == NodePress)
     {
         childs_[ui_index_] = ui_system_;
         current_button_ = button_system_->getTag();
         ui_item_->clearUsedItem();
-        return;
+        return boost::cobalt::noop{};
     }
 
     //这里检测是否使用了物品，返回物品的id
@@ -237,7 +239,7 @@ void UI::onPressedOK()
         if (item && item->ItemType == 0)
         {
             setExit(true);
-            return;
+            return boost::cobalt::noop{};
         }
     }
 
@@ -246,9 +248,10 @@ void UI::onPressedOK()
         if (ui_system_->getResult() == 0)
         {
             setExit(true);
-            return;
+            return boost::cobalt::noop{};
         }
     }
 
     //current_button_ = childs_[0]->getTag();
+    return boost::cobalt::noop{};
 }

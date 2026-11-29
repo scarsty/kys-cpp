@@ -9,7 +9,6 @@
 #include <array>
 #include <memory>
 #include <system_error>
-#include <thread>
 #include <type_traits>
 
 // 使用方法
@@ -26,25 +25,14 @@ public:
     static const std::size_t VALSIZE = 32;
 
     // , strand_(io_context_)
-    BattleNetwork(const std::string& strID, const std::string& port) : socket_(io_context_), resolver_(io_context_), work_(io_context_), strID_(strID), port_(port), query_(GameUtil::getInstance()->getString("network", "server", "138.197.200.52"), port_) {}
+    BattleNetwork(const std::string& strID, const std::string& port) : resolver_(io_context_), socket_(io_context_), strID_(strID), port_(port), query_(GameUtil::getInstance()->getString("network", "server", "138.197.200.52"), port_) {}
 
-    virtual ~BattleNetwork()
-    {
-        io_context_.stop();
-        if (worker_.joinable())
-        {
-            worker_.join();
-        }
-    }
+    virtual ~BattleNetwork() = default;
 
-    void asyncRun()
+    void poll()
     {
-        worker_ = std::thread([this]
-            {
-                LOG("spawning thread\n");
-                io_context_.run();
-                LOG("threading is done\n");
-            });
+        if (io_context_.stopped()) io_context_.restart();
+        io_context_.poll();
     }
 
     struct SerializableBattleAction
@@ -116,12 +104,9 @@ protected:
     asio::io_context io_context_;
     asio::ip::tcp::resolver resolver_;
     asio::ip::tcp::socket socket_;
-    asio::io_service::work work_;
-    // asio::io_context::strand strand_;
 
     bool is_host_;
 
-    std::thread worker_;
     std::string strID_;
     std::string port_;
     asio::ip::tcp::resolver::query query_;
@@ -169,17 +154,18 @@ class BattleNetworkFactory
 {
 public:
     // 等待连接
-    static std::unique_ptr<BattleNetwork> MakeHost(const std::string& id);
-    static std::unique_ptr<BattleNetwork> MakeClient(const std::string& id);
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(const std::string& id);
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(const std::string& id);
 
 private:
-    static bool UI(BattleNetwork* net);
+    static UiTask<bool> UI(BattleNetwork* net);
 };
 #else
 //假的Network
 class BattleNetwork
 {
 public:
+    void poll() {}
     static const std::size_t VALSIZE = 32;
     struct SerializableBattleAction
     {
@@ -201,7 +187,7 @@ class BattleNetworkFactory
 {
 public:
     // 等待连接
-    static std::unique_ptr<BattleNetwork> MakeHost(const std::string& id) { return nullptr; }
-    static std::unique_ptr<BattleNetwork> MakeClient(const std::string& id) { return nullptr; }
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeHost(const std::string& id) { co_return nullptr; }
+    static UiTask<std::unique_ptr<BattleNetwork>> MakeClient(const std::string& id) { co_return nullptr; }
 };
 #endif

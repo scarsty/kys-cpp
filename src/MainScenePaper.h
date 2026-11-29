@@ -8,8 +8,8 @@ public:
     MainScenePaper();
 
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;
-    virtual void onEntrance() override;
+    virtual UiTask<void> dealEvent(EngineEvent& e) override;
+    virtual UiTask<void> onEntrance() override;
 
 protected:
     bool usesSmoothWalking() const override { return false; }

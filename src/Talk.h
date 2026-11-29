@@ -16,7 +16,7 @@ public:
 
     virtual void draw() override;
     //virtual void dealEvent(BP_Event& e) override;
-    virtual void onPressedOK() override;
+    virtual UiTask<void> onPressedOK() override;
 
 private:
     std::string content_;
@@ -32,7 +32,7 @@ public:
     const std::string& getContent() const { return content_; }
     void setHeadID(int h) { head_id_ = h; }
     void setHeadStyle(int s) { head_style_ = s; }
-    virtual void onEntrance() override;
+    virtual UiTask<void> onEntrance() override;
 
     DEFAULT_CANCEL_EXIT;
 };

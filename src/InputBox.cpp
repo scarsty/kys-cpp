@@ -18,7 +18,7 @@ InputBox::~InputBox()
 {
 }
 
-void InputBox::dealEvent(EngineEvent& e)
+UiTask<void> InputBox::dealEvent(EngineEvent& e)
 {
     switch (e.type)
     {
@@ -62,13 +62,13 @@ void InputBox::dealEvent(EngineEvent& e)
         }
         break;
     }
+    return boost::cobalt::noop{};
 }
 
 void InputBox::draw()
 {
     Font::getInstance()->drawWithBox(title_, font_size_, x_, y_, color_, 255);
     Font::getInstance()->drawWithBox(text_ + "_", font_size_, text_x_, text_y_, color_, 255);
-    Engine::getInstance()->setTextInputArea(text_x_, text_y_, font_size_ * 15, font_size_);
 }
 
 void InputBox::setInputPosition(int x, int y)
@@ -98,11 +98,11 @@ void InputBox::setActionButtons(bool enabled)
     setInputPosition(x_, y_);
 }
 
-void InputBox::onPressedOK()
+UiTask<void> InputBox::onPressedOK()
 {
     if (!action_menu_ || exit_)
     {
-        return;
+        return boost::cobalt::noop{};
     }
 
     int action = action_menu_->getResult();
@@ -114,18 +114,24 @@ void InputBox::onPressedOK()
     {
         exitWithResult(-1);
     }
+    return boost::cobalt::noop{};
 }
 
-void InputBox::onEntrance()
+UiTask<void> InputBox::onEntrance()
 {
-    Engine::getInstance()->startTextInput();
     if (action_menu_)
     {
-        action_menu_->onEntrance();
+        co_await action_menu_->onEntrance();
     }
 }
 
-void InputBox::onExit()
+void InputBox::onInputFocus(bool focused)
 {
-    Engine::getInstance()->stopTextInput();
+    auto* engine = Engine::getInstance();
+    if (focused)
+    {
+        engine->setTextInputArea(text_x_, text_y_, font_size_ * 15, font_size_);
+        engine->startTextInput();
+    }
+    else engine->stopTextInput();
 }

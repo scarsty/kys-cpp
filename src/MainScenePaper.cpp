@@ -137,9 +137,9 @@ void MainScenePaper::renderGroundPatch3D(Texture* texture, float world_x0, float
     }
 }
 
-void MainScenePaper::onEntrance()
+UiTask<void> MainScenePaper::onEntrance()
 {
-    MainScene::onEntrance();
+    co_await MainScene::onEntrance();
     camera_.setViewport(float(render_center_x_ * 2), float(render_center_y_ * 2));
     paper_sky_.reset();
     paper_sky_.generateClouds();
@@ -464,7 +464,7 @@ void MainScenePaper::draw()
     engine->renderTextureToMain("scene");
 }
 
-void MainScenePaper::dealEvent(EngineEvent& e)
+UiTask<void> MainScenePaper::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     if (force_submap_ >= 0)
@@ -474,7 +474,7 @@ void MainScenePaper::dealEvent(EngineEvent& e)
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
         sub_map->setTowards(towards_);
         sub_map->setForceBeginEvent(force_event_);
-        sub_map->run();
+        co_await sub_map->run();
         towards_ = sub_map->towards_;
         force_submap_ = -1;
         force_event_ = -1;
@@ -483,13 +483,13 @@ void MainScenePaper::dealEvent(EngineEvent& e)
     if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
         || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
     {
-        Console c;
+        co_await Console::openConsole();
     }
     if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
         || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
         || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
     {
-        UI::getInstance()->run();
+        co_await UI::getInstance()->run();
     }
 
     if (engine->checkKeyPress(K_LEFT))
@@ -588,7 +588,7 @@ void MainScenePaper::dealEvent(EngineEvent& e)
             if (rest_time_ > 2) { total_step_ = 0; }
         }
 
-        if (pressed && checkEntrance(x, y))
+        if (pressed && co_await checkEntrance(x, y))
         {
             way_que_.clear();
             total_step_ = 0;
@@ -609,7 +609,7 @@ void MainScenePaper::dealEvent(EngineEvent& e)
             if (way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
             {
                 towards_ = calTowards(man_x_, man_y_, mouse_event_x_, mouse_event_y_);
-                if (checkEntrance(mouse_event_x_, mouse_event_y_))
+                if (co_await checkEntrance(mouse_event_x_, mouse_event_y_))
                 {
                     way_que_.clear();
                     setMouseEventPoint(-1, -1);
@@ -639,7 +639,7 @@ void MainScenePaper::dealEvent(EngineEvent& e)
             {
                 for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
                 {
-                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && checkEntrance(ix, iy, true))
+                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && co_await checkEntrance(ix, iy, true))
                     {
                         p.x = ix;
                         p.y = iy;

@@ -21,20 +21,20 @@
 #include <utility>
 #include <vector>
 
-Console::Console()
+UiTask<void> Console::openConsole()
 {
     std::string code;
     {
         auto input = std::make_shared<InputBox>("神秘代碼：", 30);
         input->setInputPosition(350, 300);
-        input->run();
+        co_await input->run();
         if (input->getResult() >= 0)
         {
             code = input->getText();
         }
         else
         {
-            return;
+            co_return;
         }
     }
     // 捂脸
@@ -52,7 +52,7 @@ Console::Console()
         }
         auto smt = std::make_shared<SuperMenuText>("少廢話", 28, generated, 10);
         smt->setInputPosition(180, 80);
-        smt->run();
+        co_await smt->run();
         int id = smt->getResult();
         LOG("result {}\n", id);
     }
@@ -155,7 +155,7 @@ Console::Console()
         smt->setInputPosition(dx, dy);
         smt->addDrawableOnCall(doc);
 
-        smt->run();
+        co_await smt->run();
         int id = smt->getResult();
         if (id != -1)
         {
@@ -222,15 +222,15 @@ Console::Console()
     {
         Save::getInstance()->save(11);
 
-        auto host = BattleNetworkFactory::MakeHost(splits[1]);
+        auto host = co_await BattleNetworkFactory::MakeHost(splits[1]);
         if (!host)
         {
-            return;
+            co_return;
         }
 
         auto battle = std::make_shared<BattleScene>();
         battle->setupNetwork(std::move(host));
-        battle->run();
+        co_await battle->run();
 
         Save::getInstance()->load(11);
     }
@@ -238,15 +238,15 @@ Console::Console()
     {
         Save::getInstance()->save(11);
 
-        auto client = BattleNetworkFactory::MakeClient(splits[1]);
+        auto client = co_await BattleNetworkFactory::MakeClient(splits[1]);
         if (!client)
         {
-            return;
+            co_return;
         }
 
         auto battle = std::make_shared<BattleScene>();
         battle->setupNetwork(std::move(client));
-        battle->run();
+        co_await battle->run();
 
         Save::getInstance()->load(11);
     }
@@ -254,7 +254,7 @@ Console::Console()
     {
         //Save::getInstance()->save(11);
         int k = atoi(splits[1].c_str());
-        Event::getInstance()->tryBattle(k, 0);
+        co_await Event::getInstance()->tryBattle(k, 0);
         //Save::getInstance()->load(11);
     }
 }

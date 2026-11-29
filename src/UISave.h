@@ -16,10 +16,10 @@ private:
 public:
     void setMode(int m) { mode_ = m; }
 
-    void onEntrance() override;
-    virtual void onPressedOK() override;
+    UiTask<void> onEntrance() override;
+    virtual UiTask<void> onPressedOK() override;
 
-    static bool load(int r);
+    static UiTask<bool> loadSlot(int r);
     static void save(int r);
     static void autoSave() { save(AUTO_SAVE_ID); }
 };

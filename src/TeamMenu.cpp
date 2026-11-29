@@ -31,7 +31,7 @@ TeamMenu::~TeamMenu()
 {
 }
 
-void TeamMenu::onEntrance()
+UiTask<void> TeamMenu::onEntrance()
 {
     int visible_index = 0;
     bool has_usable_role = false;
@@ -76,6 +76,7 @@ void TeamMenu::onEntrance()
             setText("隊中無人可用");
         }
     }
+    return boost::cobalt::noop{};
 }
 
 Role* TeamMenu::getRole()
@@ -102,7 +103,7 @@ void TeamMenu::draw()
     TextBox::draw();
 }
 
-void TeamMenu::onPressedOK()
+UiTask<void> TeamMenu::onPressedOK()
 {
     if (mode_ == 0)
     {
@@ -165,6 +166,7 @@ void TeamMenu::onPressedOK()
             }
         }
     }
+    return boost::cobalt::noop{};
 }
 
 void TeamMenu::onPressedCancel()
@@ -177,9 +179,9 @@ void TeamMenu::onPressedCancel()
     }
 }
 
-void TeamMenu::dealEvent(EngineEvent& e)
+UiTask<void> TeamMenu::dealEvent(EngineEvent& e)
 {
-    Menu::dealEvent(e);
+    co_await Menu::dealEvent(e);
     if (mode_ == 0)
     {
         if (item_)

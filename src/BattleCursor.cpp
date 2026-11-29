@@ -25,12 +25,12 @@ void BattleCursor::setRoleAndMagic(Role* r, Magic* m /*= nullptr*/, int l /*= 0*
     head_selected_->setRole(r);
 }
 
-void BattleCursor::dealEvent(EngineEvent& e)
+UiTask<void> BattleCursor::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     if (battle_scene_ == nullptr)
     {
-        return;
+        return boost::cobalt::noop{};
     }
     if (!role_->isAuto())
     {
@@ -90,6 +90,7 @@ void BattleCursor::dealEvent(EngineEvent& e)
         }
         setCursor(x, y);
     }
+    return boost::cobalt::noop{};
 }
 
 void BattleCursor::setCursor(int x, int y)
@@ -116,13 +117,13 @@ void BattleCursor::setCursor(int x, int y)
     }
 }
 
-void BattleCursor::onEntrance()
+UiTask<void> BattleCursor::onEntrance()
 {
     if (battle_scene_ == nullptr)
     {
         setExit(true);
         setVisible(!exit_);
-        return;
+        return boost::cobalt::noop{};
     }
 
     int w, h;
@@ -170,4 +171,5 @@ void BattleCursor::onEntrance()
         setVisible(!exit_);
         setCursor(x, y);
     }
+    return boost::cobalt::noop{};
 }

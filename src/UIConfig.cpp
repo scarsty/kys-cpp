@@ -239,7 +239,7 @@ void UIConfig::draw()
     }
 }
 
-void UIConfig::dealEvent(EngineEvent& e)
+UiTask<void> UIConfig::dealEvent(EngineEvent& e)
 {
     static int first_press = 0;
     if (e.type == EVENT_KEY_DOWN && isConfigItemActive() && (e.key.key == K_LEFT || e.key.key == K_RIGHT))
@@ -262,7 +262,7 @@ void UIConfig::dealEvent(EngineEvent& e)
     }
     else
     {
-        Menu::dealEvent(e);
+        co_await Menu::dealEvent(e);
     }
 
     if (e.type == EVENT_KEY_UP && (e.key.key == K_LEFT || e.key.key == K_RIGHT))
@@ -271,19 +271,19 @@ void UIConfig::dealEvent(EngineEvent& e)
     }
 }
 
-void UIConfig::onPressedOK()
+UiTask<void> UIConfig::onPressedOK()
 {
     for (int i = 0; i < items_.size(); i++)
     {
         if (buttons_left_[i]->getState() == NodePress)
         {
             changeOption(i, -1);
-            return;
+            return boost::cobalt::noop{};
         }
         if (buttons_right_[i]->getState() == NodePress)
         {
             changeOption(i, 1);
-            return;
+            return boost::cobalt::noop{};
         }
     }
 
@@ -292,12 +292,12 @@ void UIConfig::onPressedOK()
         saveConfig();
         GameUtil::getInstance()->saveConfig();
         exitWithResult(-1);
-        return;
+        return boost::cobalt::noop{};
     }
     if (button_cancel_->getState() == NodePress)
     {
         exitWithResult(-1);
-        return;
+        return boost::cobalt::noop{};
     }
 
     checkActiveToResult();
@@ -306,4 +306,5 @@ void UIConfig::onPressedOK()
         changeOption(result_, 1);
         result_ = -1;
     }
+    return boost::cobalt::noop{};
 }

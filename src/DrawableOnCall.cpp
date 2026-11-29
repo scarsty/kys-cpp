@@ -24,10 +24,11 @@ void DrawableOnCall::draw()
     draw_(this);
 }
 
-void DrawableOnCall::dealEvent(EngineEvent& e)
+UiTask<void> DrawableOnCall::dealEvent(EngineEvent& e)
 {
     if (deal_event_)
     {
         deal_event_(this, e);
     }
+    return boost::cobalt::noop{};
 }

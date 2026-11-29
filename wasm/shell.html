@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>金庸群俠傳</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; }
+  body { display: grid; place-items: center; }
+  canvas { display: block; width: min(100vw, 177.7778dvh); height: min(56.25vw, 100dvh); outline: none; touch-action: none; }
+  #notice { position: fixed; padding: .6em 1em; border-radius: .4em; background: #171514ed; font: 16px system-ui; }
+  body.playing #notice { bottom: max(12px, env(safe-area-inset-bottom)); }
+  button { padding: .5em .8em; border: 1px solid #968774; border-radius: .4em; background: #25211e; color: inherit; cursor: pointer; }
+  #fullscreen { position: fixed; right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); }
+</style>
+<canvas id="canvas" tabindex="0" width="1280" height="720" aria-label="金庸群俠傳"></canvas>
+<div id="notice"><span id="status" role="status">載入中…</span> <button id="retry" hidden>重試</button></div>
+<button id="fullscreen" hidden>全螢幕</button>
+<script>
+  const canvas = document.getElementById('canvas');
+  const statusText = document.getElementById('status');
+  const notice = document.getElementById('notice');
+  const retry = document.getElementById('retry');
+  const fullscreen = document.getElementById('fullscreen');
+  let running = false;
+  let restoreFailed = false;
+  function showStatus(text, onRetry) {
+    statusText.textContent = text;
+    notice.hidden = !text;
+    retry.hidden = !onRetry;
+    retry.onclick = onRetry || null;
+  }
+  fullscreen.hidden = !document.fullscreenEnabled;
+  fullscreen.onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+      canvas.focus();
+    } catch (error) { showStatus(String(error)); }
+  };
+  document.addEventListener('fullscreenchange', () => {
+    fullscreen.textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕';
+  });
+  let saving = false;
+  let dirty = false;
+  var Module = {
+    canvas,
+    preRun: [function () {
+      const fs = Module.FS;
+      const mount = '/kys-@KYS_SAVE_ID@';
+      Module.addRunDependency('restore-saves');
+      const failed = error => {
+        restoreFailed = true;
+        showStatus('無法讀取瀏覽器存檔：' + error, () => location.reload());
+      };
+      try {
+        fs.mkdir(mount);
+        fs.mount(Module.IDBFS, {}, mount);
+        fs.symlink(mount, '/persist');
+        fs.syncfs(true, error => {
+          if (error) return failed(error);
+          try { fs.mkdirTree('/persist/save'); }
+          catch (error) { return failed(error); }
+          Module.removeRunDependency('restore-saves');
+        });
+      } catch (error) { failed(error); }
+    }],
+    flushStorage() {
+      dirty = true;
+      if (saving) return;
+      saving = true;
+      function flush() {
+        dirty = false;
+        showStatus('正在儲存…');
+        const completed = error => {
+          if (error) {
+            saving = false;
+            dirty = true;
+            showStatus('儲存失敗：' + error, () => { canvas.focus(); Module.flushStorage(); });
+          } else if (dirty) {
+            flush();
+          } else {
+            saving = false;
+            showStatus('');
+          }
+        };
+        try { Module.FS.syncfs(false, completed); }
+        catch (error) { completed(error); }
+      }
+      flush();
+    },
+    setStatus(message) { if (message && !running && !restoreFailed) showStatus(message); },
+    onRuntimeInitialized() {
+      running = true;
+      document.body.classList.add('playing');
+      showStatus('');
+      canvas.focus();
+    },
+    onAbort(reason) { showStatus(String(reason)); },
+    onExit() { if (!saving && !dirty) showStatus('遊戲已結束'); }
+  };
+  window.addEventListener('beforeunload', event => {
+    if (saving || dirty) { event.preventDefault(); event.returnValue = ''; }
+  });
+  window.addEventListener('error', event => showStatus(event.message));
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+</script>
+<script src="game-data.js"></script>
+{{{ SCRIPT }}}
+</html>

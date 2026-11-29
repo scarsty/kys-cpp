@@ -45,7 +45,7 @@ void Talk::draw()
     }
 }
 
-void Talk::onPressedOK()
+UiTask<void> Talk::onPressedOK()
 {
     Engine::getInstance()->setInterValControllerPress(200);
     if (current_line_ + height_ >= content_lines_.size())
@@ -58,9 +58,10 @@ void Talk::onPressedOK()
     }
     //e.type = BP_FIRSTEVENT;
     result_ = 0;
+    return boost::cobalt::noop{};
 }
 
-void Talk::onEntrance()
+UiTask<void> Talk::onEntrance()
 {
     int w = Engine::getInstance()->getPresentWidth();
     //width_ = (w - 400) / 12;    // 每行宽度
@@ -95,4 +96,5 @@ void Talk::onEntrance()
         content_lines_.push_back(line);
         i = j;
     }
+    return boost::cobalt::noop{};
 }

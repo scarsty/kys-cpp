@@ -258,12 +258,12 @@ void MainScene::backRun()
     Weather::getInstance()->setWeather(inNorth(), view_cloud_);
 }
 
-void MainScene::dealEvent(EngineEvent& e)
+UiTask<void> MainScene::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
     bool arrived = updateWalking();
     if (arrived
-        && checkEntrance(man_x_, man_y_))
+        && co_await checkEntrance(man_x_, man_y_))
     {
         way_que_.clear();
         setMouseEventPoint(-1, -1);
@@ -276,7 +276,7 @@ void MainScene::dealEvent(EngineEvent& e)
         if (calDistance(man_x_, man_y_, target.x, target.y) == 1)
         {
             towards_ = calTowards(man_x_, man_y_, target.x, target.y);
-            checkEntrance(target.x, target.y);
+            co_await checkEntrance(target.x, target.y);
         }
         walk_next_started_ = -1;
     }
@@ -287,15 +287,13 @@ void MainScene::dealEvent(EngineEvent& e)
         way_que_.clear();
         setMouseEventPoint(-1, -1);
         setVisible(true);
-        auto sub_map = std::make_shared<SubScene>(force_submap_);
+        auto sub_map = std::make_shared<SubScene>(std::exchange(force_submap_, -1));
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
         sub_map->setTowards(towards_);
-        sub_map->setForceBeginEvent(force_event_);
-        sub_map->run();
+        sub_map->setForceBeginEvent(std::exchange(force_event_, -1));
+        co_await sub_map->run();
         towards_ = sub_map->towards_;
         //Fade::fadeIn(8);
-        force_submap_ = -1;
-        force_event_ = -1;
     }
 
     // Tab激活控制台
@@ -305,7 +303,7 @@ void MainScene::dealEvent(EngineEvent& e)
         cancelWalking();
         way_que_.clear();
         setMouseEventPoint(-1, -1);
-        Console c;
+        co_await Console::openConsole();
     }
     if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
         || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
@@ -315,7 +313,7 @@ void MainScene::dealEvent(EngineEvent& e)
         cancelWalking();
         way_que_.clear();
         setMouseEventPoint(-1, -1);
-        UI::getInstance()->run();
+        co_await UI::getInstance()->run();
     }
     //LOG("{} {} {}\n",current_frame_, Engine::getTicks(), Timer::getNowAsString());
     int x = man_x_, y = man_y_;
@@ -377,7 +375,7 @@ void MainScene::dealEvent(EngineEvent& e)
             if (rest_time_ > 2) { total_step_ = 0; }    //虚拟按键中间可能出现空白帧，此处减少清空的情况，为了第一步可以不连续
         }
 
-        if (pressed && !walking_ && checkEntrance(x, y))
+        if (pressed && !walking_ && co_await checkEntrance(x, y))
         {
             way_que_.clear();
             total_step_ = 0;
@@ -398,7 +396,7 @@ void MainScene::dealEvent(EngineEvent& e)
             if (!walking_ && way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
             {
                 towards_ = calTowards(man_x_, man_y_, mouse_event_x_, mouse_event_y_);
-                if (checkEntrance(mouse_event_x_, mouse_event_y_))
+                if (co_await checkEntrance(mouse_event_x_, mouse_event_y_))
                 {
                     way_que_.clear();
                     setMouseEventPoint(-1, -1);
@@ -436,7 +434,7 @@ void MainScene::dealEvent(EngineEvent& e)
             {
                 for (int iy = buiding_y + 1; iy > buiding_y - 9; iy--)
                 {
-                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && checkEntrance(ix, iy, true))
+                    if (build_x_layer_.data(ix, iy) == buiding_x && build_y_layer_.data(ix, iy) == buiding_y && co_await checkEntrance(ix, iy, true))
                     {
                         p.x = ix;
                         p.y = iy;    //p的值变化了
@@ -482,7 +480,7 @@ void MainScene::dealEvent(EngineEvent& e)
     if (!walking_) { walk_next_started_ = -1; }
 }
 
-void MainScene::onEntrance()
+UiTask<void> MainScene::onEntrance()
 {
     calViewRegion();
     //if (force_submap_ >= 0)
@@ -491,6 +489,7 @@ void MainScene::onEntrance()
     //}
     //一大块地面的纹理
     //earth_texture = Engine::getInstance()->createRenderedTexture(COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
+    return boost::cobalt::noop{};
 }
 
 void MainScene::onExit()
@@ -562,7 +561,7 @@ bool MainScene::canWalk(int x, int y)
     }
 }
 
-bool MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)
+UiTask<bool> MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)
 {
     for (int i = 0; i < Save::getInstance()->getSubMapInfos().size(); i++)
     {
@@ -588,7 +587,7 @@ bool MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)
             }
             if (only_check)
             {
-                return true;
+                co_return true;
             }
             if (can_enter)
             {
@@ -597,17 +596,17 @@ bool MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)
                 setMouseEventPoint(-1, -1);
                 UISave::autoSave();
                 //这里看起来要主动多画一帧，待修
-                drawAndPresent();
+                co_await drawAndPresent();
                 auto sub_map = std::make_shared<SubScene>(i);
                 sub_map->setManViewPosition(s->EntranceX, s->EntranceY);
-                sub_map->run();
+                co_await sub_map->run();
                 towards_ = sub_map->towards_;
                 //Fade::fadeIn(8);
-                return true;
+                co_return true;
             }
         }
     }
-    return false;
+    co_return false;
 }
 
 void MainScene::forceEnterSubScene(int submap_id, int x, int y, int event)

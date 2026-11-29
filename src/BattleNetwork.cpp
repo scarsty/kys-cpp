@@ -136,7 +136,8 @@ bool BattleNetwork::sendMyAction(const BattleNetwork::SerializableBattleAction& 
 {
     // 错误不管
     LOG("sendMyAction\n");
-    asio::async_write(socket_, asio::buffer(&action, sizeof(action)), [](std::error_code err, std::size_t bytes)
+    auto packet = std::make_shared<SerializableBattleAction>(action);
+    asio::async_write(socket_, asio::buffer(packet.get(), sizeof(action)), [packet](std::error_code err, std::size_t bytes)
         {
             LOG("send {}\n", err.message());
         });
@@ -402,34 +403,32 @@ void BattleClient::rDataHandshake()
         });
 }
 
-std::unique_ptr<BattleNetwork> BattleNetworkFactory::MakeHost(const std::string& id)
+UiTask<std::unique_ptr<BattleNetwork>> BattleNetworkFactory::MakeHost(const std::string& id)
 {
     auto host = std::make_unique<BattleHost>(id, "31111");
-    host->asyncRun();
-    if (!UI(host.get()))
+    if (!co_await UI(host.get()))
     {
-        return nullptr;
+        co_return nullptr;
     }
-    return std::move(host);
+    co_return std::move(host);
 }
 
-std::unique_ptr<BattleNetwork> BattleNetworkFactory::MakeClient(const std::string& id)
+UiTask<std::unique_ptr<BattleNetwork>> BattleNetworkFactory::MakeClient(const std::string& id)
 {
     auto client = std::make_unique<BattleClient>(id, "31112");
-    client->asyncRun();
-    if (!UI(client.get()))
+    if (!co_await UI(client.get()))
     {
-        return nullptr;
+        co_return nullptr;
     }
-    return std::move(client);
+    co_return std::move(client);
 }
 
-bool BattleNetworkFactory::UI(BattleNetwork* net)
+UiTask<bool> BattleNetworkFactory::UI(BattleNetwork* net)
 {
     // 选择队友
     auto team = std::make_shared<TeamMenu>();
     team->setMode(1);
-    team->run();
+    co_await team->run();
     auto friends = team->getRoles();
 
     std::vector<RoleSave> serializableRoles;
@@ -444,7 +443,7 @@ bool BattleNetworkFactory::UI(BattleNetwork* net)
     std::string verStr(GameUtil::VERSION());
     if (verStr.size() > BattleNetwork::VALSIZE)
     {
-        return false;
+        co_return false;
     }
     std::memcpy(&version[0], &verStr[0], verStr.size());
     net->addValidation(std::move(version));
@@ -466,20 +465,14 @@ bool BattleNetworkFactory::UI(BattleNetwork* net)
         Font::getInstance()->draw("等待对方玩家连接...", 40, 30, 30, { 200, 200, 50, 255 });
     };
 
-    bool ok = false;
     auto waitThis = std::make_shared<DrawableOnCall>(f);
-    auto exit = [&waitThis, &ok](std::error_code err)
+    waitThis->setDealEvent([net](DrawableOnCall*, EngineEvent&) { net->poll(); });
+    auto completed = [view = std::weak_ptr(waitThis)](std::error_code err)
     {
         LOG("recv {}\n", err.message());
-        ok = !err;
-        waitThis->setExit(true);
+        if (auto wait = view.lock()) wait->exitWithResult(err ? 0 : 1);
     };
-    waitThis->setEntrance([&net, &serializableRoles, exit]()
-        {
-            net->handshake(std::move(serializableRoles), exit);
-        });
-
-    waitThis->run();
-    return ok;
+    net->handshake(std::move(serializableRoles), std::move(completed));
+    co_return co_await waitThis->run() == 1;
 }
 #endif

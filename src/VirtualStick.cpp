@@ -90,7 +90,7 @@ void VirtualStick::updateLayout()
     axis_radius_ = t->w / 2;
 }
 
-void VirtualStick::dealEvent(EngineEvent& e)
+UiTask<void> VirtualStick::dealEvent(EngineEvent& e)
 {
     auto battle_act = RunNode::getPointerFromRoot<BattleSceneAct>();
     auto battle = RunNode::getPointerFromRoot<BattleScene>();
@@ -309,6 +309,7 @@ void VirtualStick::dealEvent(EngineEvent& e)
         previous_pinch_distance_ = 0;
         previous_pinch_center_ = {};
     }
+    return boost::cobalt::noop{};
 }
 
 void VirtualStick::draw()

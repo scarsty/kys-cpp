@@ -41,23 +41,24 @@ UISave::~UISave()
 {
 }
 
-void UISave::onEntrance()
+UiTask<void> UISave::onEntrance()
 {
     //存档时屏蔽自动档
     if (mode_ == 1)
     {
         childs_.back()->setVisible(false);
     }
+    return boost::cobalt::noop{};
 }
 
-void UISave::onPressedOK()
+UiTask<void> UISave::onPressedOK()
 {
     checkActiveToResult();
     if (result_ >= 0)
     {
         if (mode_ == 0)
         {
-            setExit(load(result_));
+            setExit(co_await loadSlot(result_));
         }
         if (mode_ == 1)
         {
@@ -68,7 +69,7 @@ void UISave::onPressedOK()
     }
 }
 
-bool UISave::load(int r)
+UiTask<bool> UISave::loadSlot(int r)
 {
     auto sub_scene = getPointerFromRoot<SubScene>();    //可以知道在不在子场景中
     auto save = Save::getInstance();
@@ -95,7 +96,7 @@ bool UISave::load(int r)
             }
         }
         UI::getInstance()->setExit(true);
-        return true;
+        co_return true;
     }
     else
     {
@@ -103,9 +104,9 @@ bool UISave::load(int r)
         text->setText("存檔讀取失敗!");
         text->setFontSize(24);
         text->setTextColor({255, 0, 0});
-        text->runAtPosition(Engine::getInstance()->getUIWidth() / 2 - 100, 620);
+        co_await text->runAtPosition(Engine::getInstance()->getUIWidth() / 2 - 100, 620);
     }
-    return false;
+    co_return false;
 }
 
 void UISave::save(int r)

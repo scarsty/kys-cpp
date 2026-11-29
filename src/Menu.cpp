@@ -10,9 +10,9 @@ Menu::~Menu()
 {
 }
 
-void Menu::dealEvent(EngineEvent& e)
+UiTask<void> Menu::dealEvent(EngineEvent& e)
 {
-    if (deal_event_ == 0) { return; }
+    if (deal_event_ == 0) { return boost::cobalt::noop{}; }
     Direct direct = DIrectNone;
     if (ud_style_ == 0)
     {
@@ -169,6 +169,7 @@ void Menu::dealEvent(EngineEvent& e)
             }
         }
     }
+    return boost::cobalt::noop{};
 }
 
 void Menu::arrange(int x, int y, int inc_x, int inc_y)
@@ -184,18 +185,19 @@ void Menu::arrange(int x, int y, int inc_x, int inc_y)
     }
 }
 
-void Menu::onPressedOK()
+UiTask<void> Menu::onPressedOK()
 {
     if (checkAllNormal())
     {
         result_ = -1;
-        return;
+        return boost::cobalt::noop{};
     }
     checkActiveToResult();
     if (result_ >= 0)
     {
         setExit(true);
     }
+    return boost::cobalt::noop{};
 }
 
 void Menu::onPressedCancel()
@@ -203,13 +205,14 @@ void Menu::onPressedCancel()
     exitWithResult(-1);
 }
 
-void Menu::onEntrance()
+UiTask<void> Menu::onEntrance()
 {
     if (!checkAllNormal())
     {
         active_child_ = start_;
     }
     forceActiveChild();
+    return boost::cobalt::noop{};
 }
 
 void Menu::onExit()

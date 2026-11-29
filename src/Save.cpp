@@ -1,4 +1,5 @@
 ﻿#include "Save.h"
+#include "WebStorage.h"
 #include "GameUtil.h"
 #include "GrpIdxFile.h"
 #include "NewSave.h"
@@ -14,7 +15,7 @@ Save::~Save()
 {
 }
 
-std::string Save::getFilename(int i, char c)
+std::string Save::getFilename(int i, char c, bool writing)
 {
     std::string filename;
 
@@ -54,6 +55,13 @@ std::string Save::getFilename(int i, char c)
     {
         filename = std::format("{}save/{}.zip", GameUtil::PATH(), i);
     }
+#ifdef __EMSCRIPTEN__
+    if (i != 99 && !filename.empty())
+    {
+        auto local = "/persist/" + filename.substr(GameUtil::PATH().size());
+        if (writing || filefunc::fileExist(local)) { return local; }
+    }
+#endif
     return filename;
 }
 
@@ -164,13 +172,16 @@ bool Save::load(int num)
 
 bool Save::save(int num)
 {
+#ifdef __EMSCRIPTEN__
+    FlushWebStorage flush;
+#endif
     ZipFile2 zip;
     if (ZIP_SAVE)
     {
-        zip.create(getFilename(num, 'z'));
+        zip.create(getFilename(num, 'z', true));
     }
 
-    auto filenamedb = getFilename(num, 'r');
+    auto filenamedb = getFilename(num, 'r', true);
 
     if (ZIP_SAVE)
     {
@@ -223,8 +234,8 @@ bool Save::save(int num)
         else
         {
             //保存到文件中
-            GrpIdxFile::writeFile(getFilename(num, 's'), sdata.data(), sdata.size());
-            GrpIdxFile::writeFile(getFilename(num, 'd'), ddata.data(), ddata.size());
+            GrpIdxFile::writeFile(getFilename(num, 's', true), sdata.data(), sdata.size());
+            GrpIdxFile::writeFile(getFilename(num, 'd', true), ddata.data(), ddata.size());
         }
     }
     //最后处理db文件

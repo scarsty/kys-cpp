@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "Engine.h"
+#include "UiTask.h"
 #include <functional>
 #include <memory>
 #include <vector>
@@ -11,6 +12,7 @@
 class RunNode : public std::enable_shared_from_this<RunNode>
 {
 private:
+    friend class UiSession;
     static std::vector<std::shared_ptr<RunNode>> root_;    //所有需要绘制的内容都存储在这个静态向量中
     static double global_prev_present_ticks_;
     static double refresh_interval_;
@@ -53,6 +55,7 @@ public:
     virtual ~RunNode();
 
     virtual void onWindowResized();
+    virtual void onInputFocus(bool) {}
 
     static void setRefreshInterval(double i) { refresh_interval_ = i; }
 
@@ -220,15 +223,15 @@ public:
 
     virtual void draw() {}    //如何画本节点
 
-    virtual void dealEvent(EngineEvent& e) {}    //处理事件，会一直执行，相当于主循环体
+    virtual UiTask<void> dealEvent(EngineEvent& e) { return boost::cobalt::noop{}; }    //处理事件，会一直执行，相当于主循环体
 
     virtual void dealEvent2(EngineEvent& e) {}    //处理事件，执行模式和动画模式都会被执行，可用于制动
 
-    virtual void onEntrance() {}    //进入本节点的事件，例如亮屏等
+    virtual UiTask<void> onEntrance() { return boost::cobalt::noop{}; }    //进入本节点的事件，例如亮屏等
 
     virtual void onExit() {}    //离开本节点的事件，例如黑屏等
 
-    virtual void onPressedOK() {}    //按下回车或鼠标左键的事件，子类视情况继承或者留空
+    virtual UiTask<void> onPressedOK() { return boost::cobalt::noop{}; }    //按下回车或鼠标左键的事件，子类视情况继承或者留空
 
     virtual void onPressedCancel() {}    //按下esc或鼠标右键的事件，子类视情况继承或者留空
 
@@ -242,26 +245,23 @@ public:
 
 private:
     void drawSelfChilds();
-    void checkStateSelfChilds(EngineEvent& e, bool check_event = false);
+    UiTask<void> checkStateSelfChilds(EngineEvent& e, bool check_event = false);
     void backRunSelfChilds();
-    void dealEventSelfChilds(bool check_event = false);
-
-    bool isSpecialEvent(EngineEvent& e);    //是否为游戏需要处理的类型
+    UiTask<void> dispatch(EngineEvent& event, bool interactive, bool synthetic = false);
     int checkChildState();
     void checkSelfState(EngineEvent& e);
+public:
     static void present();
 
-public:
-    int run(bool in_root = true);    //执行本层
+    UiTask<int> run(bool in_root = true);    //执行本层
 
-    int runAtPosition(int x = 0, int y = 0, bool in_root = true)
+    UiTask<int> runAtPosition(int x = 0, int y = 0, bool in_root = true)
     {
         setPosition(x, y);
-        return run(in_root);
+        co_return co_await run(in_root);
     }
 
-    static void exitAll(int begin = 0);    //设置从begin开始的全部节点状态为退出
-    int drawAndPresent(int times = 1, std::function<void(void*)> func = nullptr, void* data = nullptr);
+    UiTask<int> drawAndPresent(int times = 1, std::function<void(void*)> func = nullptr, void* data = nullptr);
 
     template <class T>
     static std::shared_ptr<T> getPointerFromRoot()
@@ -297,7 +297,7 @@ public:
     //需要普通退出功能的子节点，请使用下面两个宏，如退出的形式不同请自行实现
     //注意子类的子类可能会出现继承关系，需视情况处理
 #define DEFAULT_OK_EXIT \
-    virtual void onPressedOK() override { exitWithResult(0); }
+    virtual UiTask<void> onPressedOK() override { exitWithResult(0); return boost::cobalt::noop{}; }
 #define DEFAULT_CANCEL_EXIT \
     virtual void onPressedCancel() override { exitWithResult(-1); }
 };

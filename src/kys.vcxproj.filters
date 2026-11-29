@@ -139,6 +139,18 @@
     <ClCompile Include="Types.cpp">
       <Filter>types</Filter>
     </ClCompile>
+    <ClCompile Include="UiLoop.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
+    <ClCompile Include="UiSdlDriver.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
+    <ClCompile Include="UiSession.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
+    <ClCompile Include="CifaWorkflow.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
     <ClCompile Include="RunNode.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
@@ -375,6 +387,24 @@
     </ClInclude>
     <ClInclude Include="Types.h">
       <Filter>types</Filter>
+    </ClInclude>
+    <ClInclude Include="UiTask.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiInput.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiLoop.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiSdlDriver.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiSession.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="CifaWorkflow.h">
+      <Filter>runnode</Filter>
     </ClInclude>
     <ClInclude Include="RunNode.h">
       <Filter>runnode</Filter>

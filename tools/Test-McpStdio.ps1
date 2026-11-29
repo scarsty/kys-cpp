@@ -73,6 +73,23 @@ try {
     $response = Send-Request 'load-ui' 'tools/call' @{ name = 'get_ui_state'; arguments = @{} }
     $ui = $response.result.content[0].text | ConvertFrom-Json
     Assert ($ui.type -eq 'menu' -and $ui.children.Count -gt 3) 'Nested load menu unavailable'
+    if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
+        # The platform close request has priority over the suspended load menu.
+        Assert ($process.CloseMainWindow()) 'Could not request SDL window close'
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $response = Send-Request 'close-ui' 'tools/call' @{ name = 'get_ui_state'; arguments = @{} }
+            $dialog = $response.result.content[0].text | ConvertFrom-Json
+        } until ($dialog.children.Count -eq 2 -or [DateTime]::UtcNow -ge $deadline)
+        Assert ($dialog.children.Count -eq 2) 'System close dialog did not take input'
+        $null = Send-Request 'dismiss-close' 'tools/call' @{ name = 'press_key'; arguments = @{ key = 'cancel' } }
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $response = Send-Request 'resumed-ui' 'tools/call' @{ name = 'get_ui_state'; arguments = @{} }
+            $resumed = $response.result.content[0].text | ConvertFrom-Json
+        } until ($resumed.children.Count -eq $ui.children.Count -or [DateTime]::UtcNow -ge $deadline)
+        Assert ($resumed.children.Count -eq $ui.children.Count -and $resumed.selected -eq $ui.selected) 'Load menu did not resume after dismissing close'
+    }
     $response = Send-Request 'load-cancel' 'tools/call' @{ name = 'click_mouse'; arguments = @{ x = 10; y = 10; button = 'right' } }
     Assert (-not $response.result.isError) 'Right mouse click rejected'
     Start-Sleep -Milliseconds 200

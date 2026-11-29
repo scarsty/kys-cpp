@@ -34,17 +34,17 @@ public:
         setExit(false);
     }
 
-    static void fadeIn(int total)
+    static UiTask<void> fadeIn(int total)
     {
         auto f = std::make_shared<Fade>();
         f->set(total, 255, 0);
-        f->run();
+        co_await f->run();
     }
 
-    static void fadeOut(int total)
+    static UiTask<void> fadeOut(int total)
     {
         auto f = std::make_shared<Fade>();
         f->set(total, 0, 255);
-        f->run();
+        co_await f->run();
     }
 };

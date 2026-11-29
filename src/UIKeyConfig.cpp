@@ -28,7 +28,7 @@ UIKeyConfig::UIKeyConfig()
 
 }
 
-void UIKeyConfig::onPressedOK()
+UiTask<void> UIKeyConfig::onPressedOK()
 {
     checkActiveToResult();
     if (result_ >= 0 && result_ < 9)
@@ -37,7 +37,7 @@ void UIKeyConfig::onPressedOK()
         int x, y;
         childs_[result_]->getPosition(x, y);
         button->setText("按下一個鍵");
-        button->runAtPosition(x + 20, y + 20);
+        co_await button->runAtPosition(x + 20, y + 20);
         int r = button->getResult();
 
         auto b = (Button*)childs_[result_].get();

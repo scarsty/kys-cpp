@@ -39,7 +39,7 @@ private:
 
 public:
     VirtualStick();
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual UiTask<void> dealEvent(EngineEvent& e) override;
     virtual void draw() override;
     virtual void onWindowResized() override;
     void setStyle(int style);    //0-使用方向键，1-使用左摇杆

@@ -36,11 +36,11 @@ void TextBoxRoll::draw()
     }
 }
 
-void TextBoxRoll::dealEvent(EngineEvent& e)
+UiTask<void> TextBoxRoll::dealEvent(EngineEvent& e)
 {
     if (roll_line_ <= 0)
     {
-        return;
+        return boost::cobalt::noop{};
     }
     switch (e.type)
     {
@@ -58,4 +58,5 @@ void TextBoxRoll::dealEvent(EngineEvent& e)
         break;
     }
     begin_line_ = GameUtil::clamp(begin_line_, 0, int(texts_.size() - roll_line_));
+    return boost::cobalt::noop{};
 }

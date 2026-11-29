@@ -10,9 +10,9 @@ public:
 
     std::shared_ptr<MenuText> title_;
 
-    virtual void onPressedOK() override;
+    virtual UiTask<void> onPressedOK() override;
     virtual void onPressedCancel() override { exitWithResult(-1); }
 
-    static int askExit(int mode = 0);
+    static UiTask<int> askExit(int mode = 0);
 };
 

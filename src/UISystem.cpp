@@ -1,4 +1,5 @@
 ﻿#include "UISystem.h"
+#include "UiSession.h"
 #include "Engine.h"
 #include "Event.h"
 #include "GameUtil.h"
@@ -19,7 +20,7 @@ UISystem::~UISystem()
 {
 }
 
-void UISystem::onPressedOK()
+UiTask<void> UISystem::onPressedOK()
 {
     result_ = -1;
     int x = 400 + 120 * title_->getResult();
@@ -29,7 +30,7 @@ void UISystem::onPressedOK()
         auto ui_load = std::make_shared<UISave>();
         ui_load->setMode(0);
         ui_load->setFontSize(22);
-        result_ = ui_load->runAtPosition(x, 100);
+        result_ = co_await ui_load->runAtPosition(x, 100);
     }
     else if (title_->getResult() == 1)
     {
@@ -37,55 +38,53 @@ void UISystem::onPressedOK()
         auto ui_save = std::make_shared<UISave>();
         ui_save->setMode(1);
         ui_save->setFontSize(22);
-        result_ = ui_save->runAtPosition(x, 100);
+        result_ = co_await ui_save->runAtPosition(x, 100);
     }
     else if (title_->getResult() == 2)
     {
         auto menu = std::make_shared<UIConfig>();
-        result_ = menu->runAtPosition(x, 100);
+        result_ = co_await menu->runAtPosition(x, 100);
     }
     else if (title_->getResult() == title_->getChildCount() - 1)
     {
-        result_ = askExit();
+        result_ = co_await askExit();
     }
     title_->setResult(-1);
 }
 
-int UISystem::askExit(int mode)
+UiTask<int> UISystem::askExit(int mode)
 {
     static bool asking = false;
     int ret = -1;
     if (!asking)
     {
         asking = true;
+        UiScopeExit reset([&] { asking = false; });
         auto menu = std::make_shared<MenuText>();
         menu->setStrings({ "我點錯了", "離開遊戲", "返回開頭" });
+        menu->getChild(2)->setVisible(UiSession::current().inGame());
         menu->setFontSize(24);
         int x = 760, y = 100;
         if (mode == 1)
         {
-            //menu->getChild(1)->setVisible(false);
             x = Engine::getInstance()->getUIWidth() - 150;
             y = 20;
             menu->setIsDark(1);
         }
         menu->arrange(0, 0, 0, 40);
-        int r = menu->runAtPosition(x, y);
+        menu->setPosition(x, y);
+        int r = co_await UiSession::current().runView(menu, true,
+            mode == 1 ? UiPriority::System : UiPriority::Content);
         if (r == 1)
         {
-            //exitAll();
-            //Event::getInstance()->forceExit();
-            //ret = 0;
-            //Engine::getInstance()->destroy();
-            exit(0);    //爱咋咋地
+            UiSession::current().requestShutdown();
         }
         else if (r == 2)
         {
-            exitAll(1);
+            UiSession::current().returnToTitle();
             Event::getInstance()->forceExit();
             ret = 0;
         }
-        asking = false;
     }
-    return ret;
+    co_return ret;
 }

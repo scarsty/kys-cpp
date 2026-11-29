@@ -25,11 +25,11 @@ public:
     void setMode(int m) { mode_ = m; }
     void setForceMainRole(bool f) { force_main_ = f; }
 
-    virtual void onEntrance() override;
+    virtual UiTask<void> onEntrance() override;
     virtual void draw() override;
-    virtual void onPressedOK() override;
+    virtual UiTask<void> onPressedOK() override;
     virtual void onPressedCancel() override;
-    virtual void dealEvent(EngineEvent& e) override;
+    virtual UiTask<void> dealEvent(EngineEvent& e) override;
 
     Role* getRole();
     std::vector<Role*> getRoles();

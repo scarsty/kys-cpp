@@ -40,7 +40,7 @@ public:
         return &s;
     }
 
-    std::string getFilename(int i, char c);
+    std::string getFilename(int i, char c, bool writing = false);
     bool checkSaveFileExist(int num);
 
 private:

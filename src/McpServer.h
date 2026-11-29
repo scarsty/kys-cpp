@@ -15,6 +15,11 @@ public:
     bool enabled() const { return output_ != nullptr; }
     void pump(RunNode* current, bool interactive);
     bool takeEvent(SDL_Event& event);
+    void discardPendingInput()
+    {
+        pending_key_ = 0;
+        pending_mouse_button_ = 0;
+    }
     void captureFrame();
 
 private:
