@@ -2,14 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {parseArgs} from 'node:util';
-import {readJson, readSave, scriptJson, talentNames} from './report-common.mjs';
+import {readJson, readSave, reportOutputPath, scriptJson, talentNames} from './report-common.mjs';
 import {selectUsageForTournament} from './usage-analysis.mjs';
 import {usageScript, usageTabs} from './usage-report.mjs';
 
 const {values, positionals} = parseArgs({allowPositionals:true, options:{usage:{type:'string'}}});
-const [sourcePath, outputPath, saveDirectory, cliPath = "kys_chess_cli.exe", dataRootArg, configRootArg] = positionals;
-if (!sourcePath || !outputPath || !saveDirectory || positionals.length > 6) {
-  throw new Error("用法：node generate-tournament-report.mjs <results.json> <report.html> <存檔目錄> [CLI] [資料目錄] [配置目錄] [--usage usage.json]");
+const [sourcePath, destination, saveDirectory, cliArg, dataRootArg, configRootArg] = positionals;
+if (!sourcePath || !destination || !saveDirectory || positionals.length > 6) {
+  throw new Error("用法：node generate-tournament-report.mjs <results.json> <輸出目錄|report.html> <存檔目錄> [CLI] [資料目錄] [配置目錄] [--usage usage.json]");
 }
 
 const source = readJson(sourcePath);
@@ -17,6 +17,8 @@ if (source.format !== "full_round_robin_mirrored") {
   throw new Error(`Unsupported tournament format: ${source.format}`);
 }
 const metadata = source.run_metadata ?? {};
+const outputPath = reportOutputPath(destination, '自走棋战报', metadata.game_version, metadata.run_date);
+const cliPath = cliArg || metadata.cli_path || "kys_chess_cli.exe";
 const dataRoot = dataRootArg || metadata.data_root;
 if (!dataRoot) throw new Error("Provide data-root so replay commands use the tournament's game data.");
 const configRoot = configRootArg || metadata.config_root || path.join(dataRoot, "config");
