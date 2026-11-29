@@ -249,7 +249,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     }
     else
     {
-        result.stats = chessRoleStats(*role, content.balance(), star, 0, 0, {}, tier);
+        result.stats = chessRoleStats(*role, content, star, 0, 0, {}, tier);
     }
 
     return result;

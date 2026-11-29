@@ -42,7 +42,7 @@ bool loadChessNpcRoles(
     const ChessDiagnosticSink& diagnostics = {});
 
 bool validateChessBackboneConversions(
-    const ChessGameContentData& data,
+    const ChessGameContent& content,
     const ChessDiagnosticSink& diagnostics = {});
 
 ChessContentRoots chessContentRootsForDataRoot(const std::filesystem::path& dataRoot);

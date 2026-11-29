@@ -325,7 +325,7 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
     {
         const auto* role = content.role(preparedUnit.roleId);
         assert(role);
-        const auto base = chessRoleCombatBase(*role, balance, preparedUnit.tier);
+        const auto base = content.roleCombatBase(*role, preparedUnit.tier);
         Battle::BattleSetupUnitInput unit;
         unit.unitId = preparedUnit.unitId;
         unit.realRoleId = preparedUnit.roleId;
@@ -361,7 +361,7 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
             role->Unusual,
         };
         unit.actionPlan.emplace();
-        if (const auto slots = chessRoleCastSlots(content, *role, preparedUnit.star, preparedUnit.tier))
+        if (const auto slots = content.roleCastSlots(*role, preparedUnit.star, preparedUnit.tier))
         {
             const auto& [normal, ultimate, hasTwoAuthoredSkills] = *slots;
             unit.skillNames = normal.first->Name;

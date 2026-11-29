@@ -451,7 +451,7 @@ TEST_CASE("character presentation preserves owned equipment growth and preview c
     CHECK_FALSE(shop.growthSummary);
     CHECK_FALSE(catalogue.growthSummary);
     CHECK(catalogue.context == "圖鑑預覽");
-    CHECK(shop.stats == chessRoleStats(*content.role(10), content.balance(), 1, 0));
+    CHECK(shop.stats == chessRoleStats(*content.role(10), content, 1, 0));
     CHECK(shop.equipment[0].id == -1);
     CHECK(shop.star == 1);
     CHECK(owned.star == 2);

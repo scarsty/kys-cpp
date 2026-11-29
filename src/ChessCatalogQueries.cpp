@@ -266,14 +266,15 @@ ChessCalculatedStats chessBaseRoleStats(const ChessRoleDefinition& role)
 
 ChessCalculatedStats chessRoleStats(
     const ChessRoleDefinition& role,
-    const BalanceConfig& balance,
+    const ChessGameContent& content,
     int star,
     int fightsWon,
     int amplifiedGrowthPercent,
     const FightWinGrowthRule& extraGrowth,
     std::optional<int> tier)
 {
-    const auto base = chessRoleCombatBase(role, balance, tier.value_or(role.Cost));
+    const auto& balance = content.balance();
+    const auto base = content.roleCombatBase(role, tier.value_or(role.Cost));
     const auto stats = computeStarBoostedStats(
         {
             base.hp,
@@ -324,7 +325,7 @@ ChessCalculatedStats chessPieceStats(
 {
     const auto* role = content.role(piece.roleId);
     assert(role);
-    return chessRoleStats(*role, content.balance(), piece.star, piece.fightsWon, 0, {}, tier);
+    return chessRoleStats(*role, content, piece.star, piece.fightsWon, 0, {}, tier);
 }
 
 ChessPieceStatBreakdown chessPieceStatBreakdown(
@@ -351,10 +352,9 @@ ChessPieceStatBreakdown chessPieceStatBreakdown(
     }
     const auto* role = content.role(piece.roleId);
     assert(role);
-    const auto& balance = content.balance();
     const int tier = content.effectiveTier(piece.roleId, state.backboneConvertedRoleId);
-    const auto total = chessRoleStats(*role, balance, piece.star, piece.fightsWon, 0, extraGrowth, tier);
-    const auto withoutWins = chessRoleStats(*role, balance, piece.star, 0, 0, extraGrowth, tier);
+    const auto total = chessRoleStats(*role, content, piece.star, piece.fightsWon, 0, extraGrowth, tier);
+    const auto withoutWins = chessRoleStats(*role, content, piece.star, 0, 0, extraGrowth, tier);
     return {total, chessStatDelta(total, withoutWins)};
 }
 
@@ -364,7 +364,7 @@ ChessCalculatedStats chessPreparedUnitBaselineStats(
 {
     const auto* role = content.role(unit.roleId);
     assert(role);
-    return chessRoleStats(*role, content.balance(), unit.star, unit.fightsWon, unit.amplifiedGrowthPercent, {}, unit.tier);
+    return chessRoleStats(*role, content, unit.star, unit.fightsWon, unit.amplifiedGrowthPercent, {}, unit.tier);
 }
 
 ChessCalculatedStats chessInitializedCombatStats(
@@ -495,7 +495,7 @@ std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
     std::optional<int> tier)
 {
     std::vector<ChessAbilityMetadata> result;
-    const auto slots = chessRoleCastSlots(content, role, star, tier.value_or(role.Cost));
+    const auto slots = content.roleCastSlots(role, star, tier.value_or(role.Cost));
     if (!slots) return result;
     for (const bool ultimate : {false, true})
     {

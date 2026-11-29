@@ -134,12 +134,12 @@ constexpr std::string_view talentsFixtureText = R"(棋手天賦:
   中堅:
     說明: 測試中堅說明
     目標費用: 3
-    各費轉換數值:
-      - {生命中位數: 100.5, 攻擊中位數: 20, 防禦中位數: 10, 輕功中位數: 25, 普攻威力偏移: 5, 絕招威力偏移: 12}
-      - {生命中位數: 200, 攻擊中位數: 30, 防禦中位數: 15, 輕功中位數: 35, 普攻威力偏移: 2, 絕招威力偏移: 8}
-      - {生命中位數: 300, 攻擊中位數: 40, 防禦中位數: 20, 輕功中位數: 45, 普攻威力偏移: 0, 絕招威力偏移: 0}
-      - {生命中位數: 400, 攻擊中位數: 50, 防禦中位數: 25, 輕功中位數: 55, 普攻威力偏移: -3, 絕招威力偏移: -10}
-      - {生命中位數: 500, 攻擊中位數: 60, 防禦中位數: 30, 輕功中位數: 65, 普攻威力偏移: -5, 絕招威力偏移: -15}
+    各費武功威力偏移:
+      - {普攻威力偏移: 5, 絕招威力偏移: 12}
+      - {普攻威力偏移: 2, 絕招威力偏移: 8}
+      - {普攻威力偏移: 0, 絕招威力偏移: 0}
+      - {普攻威力偏移: -3, 絕招威力偏移: -10}
+      - {普攻威力偏移: -5, 絕招威力偏移: -15}
     額外星級加成:
       每顆開場內力: 12
       每顆強化次數: 2
@@ -479,7 +479,7 @@ TEST_CASE("synthetic content fingerprint includes the current gameplay schema", 
     // 固定測試自有樣本的指紋，玩法結構變更時明確更新。
     const ChessGameContent content(syntheticContentData(Difficulty::Normal), "0.2.20");
     CHECK(chessSha256Hex(content.contentFingerprint())
-        == "3d0d01f13e6dba38b647d8c33f0933744bf556109c3cbe682ee79c58580bd424");
+        == "2da5879520dd2c8c0cc073a03e0ba71012ef2eecf3919788844d7f0e61384c55");
 }
 
 TEST_CASE("0.2.22 only accepts 0.2.21 as an older compatible release", "[chess][content][version]")
@@ -643,9 +643,9 @@ TEST_CASE("talent configuration reads the strengthening parameters for each pool
 
     const auto& talent = result.talent(ChessTalentId::Backbone);
     CHECK(talent.targetTier == 3);
-    CHECK(talent.backboneTierTuning.front().medianHp == 100.5);
-    CHECK(talent.backboneTierTuning.back().normalPowerOffset == -5);
-    CHECK(talent.backboneTierTuning.back().ultimatePowerOffset == -15);
+    CHECK(talent.backbonePowerOffsets.front().normalPowerOffset == 5);
+    CHECK(talent.backbonePowerOffsets.back().normalPowerOffset == -5);
+    CHECK(talent.backbonePowerOffsets.back().ultimatePowerOffset == -15);
     CHECK(talent.strengtheningChargesPerExtraStar == 2);
     CHECK(talent.strengtheningDamagePercent == 37);
     CHECK(talent.extraStarCap == 6);
@@ -655,56 +655,71 @@ TEST_CASE("talent configuration reads the strengthening parameters for each pool
     CHECK(alliance.thresholdReduction == 2);
 }
 
-TEST_CASE("content validation rejects invalid normalized stats for backbone candidates", "[chess][content][talent][backbone]")
+TEST_CASE("content validates the backbone stats derived from the active pool", "[chess][content][talent][backbone]")
 {
-    TemporaryConfigDirectory files;
-    auto talents = YAML::Load(std::string(talentsFixtureText));
-    auto tuning = talents["棋手天賦"]["中堅"]["各費轉換數值"];
-    tuning[2]["生命中位數"] = 200;
-    bool valid{};
-    std::string_view expectedDiagnostic;
+    auto data = syntheticContentData(Difficulty::Hard);
+    data.balance.availableTalents.push_back(ChessTalentId::Backbone);
+    data.balance.talents.emplace(ChessTalentId::Backbone, ChessTalentDefinition{.targetTier = 3});
+    data.poolRoleIds = {10, 20, 30, 40};
+    data.roles.at(10).Cost = 5;
+    data.roles.at(20).Cost = 3;
+    data.roles.at(20).MaxHP = 200;
+    auto& sourcePeer = data.roles[30];
+    sourcePeer.ID = 30;
+    sourcePeer.Cost = 5;
+    sourcePeer.MaxHP = 400;
+    sourcePeer.Attack = 30;
+    auto& targetPeer = data.roles[40];
+    targetPeer = data.roles.at(20);
+    targetPeer.ID = 40;
+    targetPeer.MaxHP = 201;
+    auto& outsidePool = data.roles[50];
+    outsidePool.ID = 50;
+    outsidePool.Cost = 5;
+    outsidePool.MaxHP = 1600;
+    outsidePool.Attack = 200;
+    std::string_view diagnosticText;
     SECTION("negative life")
     {
-        tuning[4]["生命中位數"] = 1000;
-        expectedDiagnostic = "生命 -100";
+        sourcePeer.MaxHP = 1206;
+        diagnosticText = "生命 -1";
     }
-    SECTION("life rounds to zero")
+    SECTION("life rounds to zero after using both fractional medians")
     {
-        tuning[4]["生命中位數"] = 800.5;
-        expectedDiagnostic = "生命 0";
+        sourcePeer.MaxHP = 1201;
+        diagnosticText = "生命 0";
     }
     SECTION("negative attack despite positive life")
     {
-        tuning[4]["攻擊中位數"] = 200;
-        expectedDiagnostic = "攻擊 -45";
+        sourcePeer.Attack = 194;
+        diagnosticText = "攻擊 -1";
     }
-    SECTION("a candidate with one life is valid even if a role outside the pool would be invalid")
+    SECTION("roles outside the pool do not affect the medians")
     {
-        tuning[4]["生命中位數"] = 798;
-        valid = true;
+        sourcePeer.MaxHP = 1199;
     }
-    files.write("chess_talents.yaml", YAML::Dump(talents));
-    const auto balance = files.write("balance.yaml", "棋手天賦: {預設: 中堅, 可選: [中堅]}\n玩家裝備獎勵: {基本: [], 天賦額外: {}}\n");
-    const auto challenge = files.write("challenge.yaml", "遠征挑戰: []\n");
-    auto data = syntheticContentData(Difficulty::Hard);
-    data.poolRoleIds = {10};
-    data.roles.at(10).Cost = 5;
-    data.roles.at(20).Cost = 5;
-    data.roles.at(20).MaxHP = 1;
-    REQUIRE(loadBalanceConfig(balance.generic_string(), challenge.generic_string(),
-        [](std::string_view text) { return std::string(text); }, {}, data.balance));
+    SECTION("a pool with candidates needs a target tier")
+    {
+        data.poolRoleIds = {10, 30};
+        diagnosticText = "棋池缺少3費棋子";
+    }
 
+    const ChessGameContent content(std::move(data));
     ChessDiagnosticCollector diagnostics;
-    CHECK(validateChessBackboneConversions(data, diagnostics.sink()) == valid);
-    CHECK(diagnostics.hasErrors() == !valid);
-    if (!valid)
+    CHECK(validateChessBackboneConversions(content, diagnostics.sink()) == diagnosticText.empty());
+    if (diagnosticText.empty())
+    {
+        REQUIRE(content.backboneCombatBase(10));
+        CHECK(content.backboneCombatBase(10)->hp == 1);
+        CHECK_FALSE(content.backboneCombatBase(20));
+        CHECK_FALSE(content.backboneCombatBase(50));
+        CHECK_FALSE(diagnostics.hasErrors());
+    }
+    else
     {
         REQUIRE(diagnostics.diagnostics().size() == 1);
-        const auto& diagnostic = diagnostics.diagnostics().front();
-        CHECK(diagnostic.message.contains("角色甲"));
-        CHECK(diagnostic.message.contains("ID 10"));
-        CHECK(diagnostic.message.contains("從5費轉為3費"));
-        CHECK(diagnostic.message.contains(expectedDiagnostic));
+        CHECK(diagnostics.hasErrors());
+        CHECK(diagnostics.diagnostics().front().message.contains(diagnosticText));
     }
 }
 

@@ -1,3 +1,3 @@
-{"record":"header","magic":"KYS_CHESS_REPLAY","game_version":"dev","content_fingerprint":"b77976b06ab698d720b09385d77f30420dfaf072089101371292f6ad23e2c188","difficulty":"normal","root_seed":"0x0000000000005678","options":{"position_swap_enabled":true,"battle_frame_limit":99999},"talent":"divine_arms"}
-{"record":"decision","action":{"type":"finish_run"},"evidence_hash":"b5e28b209320920f071c31a83a57ad09"}
-{"record":"footer","status":"complete","terminal_evidence_hash":"b5e28b209320920f071c31a83a57ad09","final_state_hash":"3b242ddfc0dbd11c4605a206f410d240a89feddcf2739f09bad307077c7c11d1","result":"campaign_complete","fight_reached":0}
+{"record":"header","magic":"KYS_CHESS_REPLAY","game_version":"dev","content_fingerprint":"1f3284a5dabb3e27b3cb0f6f86d52d56406a1e20912b61b0a55aef94a553b2e1","difficulty":"normal","root_seed":"0x0000000000005678","options":{"position_swap_enabled":true,"battle_frame_limit":99999},"talent":"divine_arms"}
+{"record":"decision","action":{"type":"finish_run"},"evidence_hash":"ae9f3aff50f3dcdebca7250cacc63f89"}
+{"record":"footer","status":"complete","terminal_evidence_hash":"ae9f3aff50f3dcdebca7250cacc63f89","final_state_hash":"3b242ddfc0dbd11c4605a206f410d240a89feddcf2739f09bad307077c7c11d1","result":"campaign_complete","fight_reached":0}

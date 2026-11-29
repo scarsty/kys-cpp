@@ -13,12 +13,8 @@ namespace KysChess
 inline constexpr int kChessMaximumGrowthAmplificationPercent = 1000;
 inline constexpr int kChessBackboneTargetTier = 3;
 
-struct ChessBackboneTierTuning
+struct ChessBackbonePowerOffsets
 {
-    double medianHp{};
-    double medianAttack{};
-    double medianDefence{};
-    double medianSpeed{};
     int normalPowerOffset{};
     int ultimatePowerOffset{};
 };
@@ -93,7 +89,7 @@ struct ChessTalentDefinition
     int luckSurvivalHp{ };
     int luckInvincibleFrames{ };
     int targetTier{ };
-    std::array<ChessBackboneTierTuning, 5> backboneTierTuning{};
+    std::array<ChessBackbonePowerOffsets, 5> backbonePowerOffsets{};
     int mpPerExtraStar{ };
     int strengtheningChargesPerExtraStar{ };
     int strengtheningDamagePercent{ };
@@ -106,7 +102,7 @@ struct ChessTalentDefinition
 
     bool canConvertTier(int printedTier) const
     {
-        return printedTier >= 1 && printedTier <= static_cast<int>(backboneTierTuning.size())
+        return printedTier >= 1 && printedTier <= static_cast<int>(backbonePowerOffsets.size())
             && printedTier != targetTier;
     }
 

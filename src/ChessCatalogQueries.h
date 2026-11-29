@@ -200,7 +200,7 @@ std::string chessItemDisplayName(const ChessGameContent& content, int itemId);
 ChessCalculatedStats chessBaseRoleStats(const ChessRoleDefinition& role);
 ChessCalculatedStats chessRoleStats(
     const ChessRoleDefinition& role,
-    const BalanceConfig& balance,
+    const ChessGameContent& content,
     int star,
     int fightsWon,
     int amplifiedGrowthPercent = 0,

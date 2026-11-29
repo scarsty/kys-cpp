@@ -65,12 +65,12 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
         ChessTalentDefinition{
             .description = "測試中堅",
             .targetTier = 3,
-            .backboneTierTuning = {{
-                {101, 20, 10, 25, 7, 18},
-                {150, 35, 20, 40, 3, 8},
-                {400, 100, 60, 80, 0, 0},
-                {250, 70, 45, 110, -4, -15},
-                {321.5, 80.5, 60.5, 120.5, -11, -70},
+            .backbonePowerOffsets = {{
+                {7, 18},
+                {3, 8},
+                {0, 0},
+                {-4, -15},
+                {-11, -70},
             }},
             .mpPerExtraStar = 15,
             .strengtheningChargesPerExtraStar = 2,
@@ -156,15 +156,25 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
         secondMagic.ID = 2;
         secondMagic.Name = "測試絕招";
         data.magics.emplace(secondMagic.ID, std::move(secondMagic));
+        auto& sourcePeer = data.roles.at(101);
+        sourcePeer.MaxHP = 203;
+        sourcePeer.Attack = 51;
+        sourcePeer.Defence = 8;
+        sourcePeer.Speed = 119;
+        auto& target = data.roles.at(300);
+        target.MaxHP = 400;
+        target.Attack = 100;
+        target.Defence = 60;
+        target.Speed = 80;
         data.roles.at(500).Defence = 20;
         for (int star = 1; star <= 3; ++star)
         {
             const int slot = RoleSave::getMagicSlotStart(star);
-            data.roles.at(500).MagicPower[slot] = 60;
+            data.roles.at(500).MagicPower[slot] = 59 + star;
             data.roles.at(500).MagicID[slot + 1] = 0;
             data.roles.at(100).MagicID[slot] = 2;
-            data.roles.at(100).MagicPower[slot] = 90;
-            data.roles.at(100).MagicPower[slot + 1] = 40;
+            data.roles.at(100).MagicPower[slot] = 88 + 2 * star;
+            data.roles.at(100).MagicPower[slot + 1] = 39 + star;
         }
         EffectRule rule;
         rule.event = EffectEvent::BattleInitialized;
@@ -860,10 +870,10 @@ TEST_CASE("backbone previews and battle resolve the same stats and authored cast
     SECTION("one to three with distinct skills")
     {
         roleId = 100;
-        expectedHp = 450;
-        expectedAttack = 110;
-        expectedDefence = 55;
-        expectedSpeed = 118;
+        expectedHp = 399;
+        expectedAttack = 97;
+        expectedDefence = 58;
+        expectedSpeed = 75;
         ultimateId = 2;
         normalPower = 47;
         ultimatePower = 108;
@@ -871,10 +881,10 @@ TEST_CASE("backbone previews and battle resolve the same stats and authored cast
     SECTION("five to three with a single skill and floored ultimate power")
     {
         roleId = 500;
-        expectedHp = 339;
-        expectedAttack = 80;
-        expectedDefence = 40;
-        expectedSpeed = 70;
+        expectedHp = 400;
+        expectedAttack = 100;
+        expectedDefence = 60;
+        expectedSpeed = 80;
         ultimateId = 1;
         normalPower = 49;
         ultimatePower = 0;
@@ -887,6 +897,10 @@ TEST_CASE("backbone previews and battle resolve the same stats and authored cast
     const auto synergyMember = buildChessCharacterPresentation(*content, state, roleId, 1, -1, ChessCharacterContext::RunPool);
     CHECK(shop.cost == 3);
     CHECK(shop.stats == opening.stats);
+    CHECK(opening.cost == shop.cost);
+    REQUIRE(opening.abilities.size() == 2);
+    CHECK(opening.abilities.front().value == std::to_string(normalPower));
+    CHECK(opening.abilities.back().value == std::to_string(ultimatePower));
     CHECK(synergyMember.cost == shop.cost);
     CHECK(synergyMember.stats == shop.stats);
     REQUIRE(synergyMember.abilities.size() == 2);
@@ -903,6 +917,8 @@ TEST_CASE("backbone previews and battle resolve the same stats and authored cast
     for (int star : {1, 2, 3})
     {
         CAPTURE(star);
+        const int expectedNormalPower = normalPower + star - 1;
+        const int expectedUltimatePower = ultimateId == 2 ? ultimatePower + 2 * (star - 1) : 0;
         state.roster[1] = {.instanceId = 1, .roleId = roleId, .star = star, .deployed = true, .fightsWon = 3};
         ChessManagementRules::maintainFormation(state);
         const auto prepared = ChessBattlePlanner::prepareRosterPreview(state, *content);
@@ -921,15 +937,22 @@ TEST_CASE("backbone previews and battle resolve the same stats and authored cast
         REQUIRE(seed.actionPlan);
         CHECK(abilities.front().magicId == 1);
         CHECK(abilities.back().magicId == ultimateId);
-        CHECK(abilities.front().powerByStar.front().power == normalPower);
-        CHECK(abilities.back().powerByStar.front().power == ultimatePower);
+        CHECK(abilities.front().powerByStar.front().power == expectedNormalPower);
+        CHECK(abilities.back().powerByStar.front().power == expectedUltimatePower);
         CHECK(seed.actionPlan->normalSkill.id == abilities.front().magicId);
         CHECK(seed.actionPlan->ultimateSkill.id == abilities.back().magicId);
-        CHECK(seed.actionPlan->normalSkill.magicPower == normalPower);
-        CHECK(seed.actionPlan->ultimateSkill.magicPower == ultimatePower);
-        CHECK(owned.abilities.front().value == std::to_string(normalPower));
-        CHECK(owned.abilities.back().value == std::to_string(ultimatePower));
+        CHECK(seed.actionPlan->normalSkill.magicPower == expectedNormalPower);
+        CHECK(seed.actionPlan->ultimateSkill.magicPower == expectedUltimatePower);
+        CHECK(owned.abilities.front().value == std::to_string(expectedNormalPower));
+        CHECK(owned.abilities.back().value == std::to_string(expectedUltimatePower));
     }
+    const auto& role = *content->role(roleId);
+    const auto threeStarSlots = content->roleCastSlots(role, 3, 3);
+    const auto fourStarSlots = content->roleCastSlots(role, 4, 3);
+    REQUIRE(threeStarSlots);
+    REQUIRE(fourStarSlots);
+    CHECK(fourStarSlots->normal == threeStarSlots->normal);
+    CHECK(fourStarSlots->ultimate == threeStarSlots->ultimate);
 }
 
 TEST_CASE("verified PvP compositions keep each side's tier under local backbone options", "[chess][talent][backbone][pvp]")
@@ -981,7 +1004,7 @@ TEST_CASE("verified PvP compositions keep each side's tier under local backbone 
     const auto enemyCard = buildChessBattleCharacterPresentation(*content, preview.units.back(), preview.enemySynergies);
     CHECK(allyCard.cost == 3);
     CHECK(enemyCard.cost == 5);
-    CHECK(allyCard.stats.maxHp == 339);
+    CHECK(allyCard.stats.maxHp == 400);
     CHECK(enemyCard.stats.maxHp == 200);
     REQUIRE(allyCard.abilities.size() == 2);
     REQUIRE(enemyCard.abilities.size() == 2);

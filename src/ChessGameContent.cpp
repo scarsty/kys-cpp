@@ -798,6 +798,7 @@ bool statusBehaviorsEquivalent(
 
 ChessGameContent::ChessGameContent(ChessGameContentData data, std::string gameVersion)
     : data_(std::make_shared<const ChessGameContentData>(std::move(data))),
+      backboneConversions_(std::make_shared<const BackboneConversions>(buildBackboneConversions())),
       contentFingerprint_(chessContentFingerprint(*data_)),
       gameVersion_(std::move(gameVersion))
 {
@@ -863,42 +864,103 @@ std::vector<std::pair<const ChessMagicDefinition*, int>> chessRoleMagicsForStar(
     return result;
 }
 
-ChessRoleCombatBase chessRoleCombatBase(
-    const ChessRoleDefinition& role, const BalanceConfig& balance, int tier)
+namespace
 {
-    if (tier == role.Cost)
-        return {role.MaxHP, role.Attack, role.Defence, role.Speed};
-
-    const auto& backbone = balance.talent(ChessTalentId::Backbone);
-    assert(tier == backbone.targetTier);
-    const auto& source = backbone.backboneTierTuning.at(role.Cost - 1);
-    const auto& target = backbone.backboneTierTuning.at(tier - 1);
-    const auto normalize = [](int base, double originalMedian, double targetMedian) {
-        return static_cast<int>(std::lround(targetMedian + 0.5 * (base - originalMedian)));
-    };
-    return {
-        normalize(role.MaxHP, source.medianHp, target.medianHp),
-        normalize(role.Attack, source.medianAttack, target.medianAttack),
-        normalize(role.Defence, source.medianDefence, target.medianDefence),
-        normalize(role.Speed, source.medianSpeed, target.medianSpeed),
-    };
+ChessRoleCombatBase authoredRoleCombatBase(const ChessRoleDefinition& role)
+{
+    return {role.MaxHP, role.Attack, role.Defence, role.Speed};
 }
 
-std::optional<ChessRoleCastSlots> chessRoleCastSlots(
-    const ChessGameContent& content, const ChessRoleDefinition& role, int star, int tier)
+std::optional<ChessRoleCastSlots> authoredRoleCastSlots(
+    const ChessGameContent& content, const ChessRoleDefinition& role, int star)
 {
     const auto authored = chessRoleMagicsForStar(content, role, star);
     if (authored.empty()) return std::nullopt;
-    ChessRoleCastSlots slots{authored.front(), authored.back(), authored.size() == 2};
-    if (tier != role.Cost)
+    return ChessRoleCastSlots{authored.front(), authored.back(), authored.size() == 2};
+}
+}
+
+ChessGameContent::BackboneConversions ChessGameContent::buildBackboneConversions() const
+{
+    BackboneConversions conversions;
+    if (!balance().allowsTalent(ChessTalentId::Backbone)) return conversions;
+
+    const auto& backbone = balance().talent(ChessTalentId::Backbone);
+    constexpr std::array attributes{&ChessRoleCombatBase::hp, &ChessRoleCombatBase::attack,
+        &ChessRoleCombatBase::defence, &ChessRoleCombatBase::speed};
+    std::array<std::vector<ChessRoleCombatBase>, 5> statsByTier;
+    for (const int roleId : poolRoleIds())
     {
-        const auto& backbone = content.balance().talent(ChessTalentId::Backbone);
-        assert(tier == backbone.targetTier);
-        const auto& tuning = backbone.backboneTierTuning.at(role.Cost - 1);
-        slots.normal.second = std::max(0, slots.normal.second + tuning.normalPowerOffset);
-        slots.ultimate.second = std::max(0, slots.ultimate.second + tuning.ultimatePowerOffset);
+        const auto* definition = role(roleId);
+        if (definition && (definition->Cost == backbone.targetTier || backbone.canConvertTier(definition->Cost)))
+            statsByTier.at(definition->Cost - 1).push_back(authoredRoleCombatBase(*definition));
     }
-    return slots;
+    const auto targetIndex = backbone.targetTier - 1;
+    if (statsByTier.at(targetIndex).empty()) return conversions;
+
+    std::array<std::array<double, attributes.size()>, statsByTier.size()> medians{};
+    for (std::size_t tier = 0; tier < statsByTier.size(); ++tier)
+    {
+        auto& stats = statsByTier[tier];
+        if (stats.empty()) continue;
+        for (std::size_t i = 0; i < attributes.size(); ++i)
+        {
+            const auto attribute = attributes[i];
+            std::ranges::sort(stats, {}, attribute);
+            const double lower = stats[(stats.size() - 1) / 2].*attribute;
+            const double upper = stats[stats.size() / 2].*attribute;
+            medians[tier][i] = (lower + upper) * 0.5;
+        }
+    }
+
+    const auto& target = medians[targetIndex];
+    for (const int roleId : poolRoleIds())
+    {
+        const auto* definition = role(roleId);
+        if (!definition || !backbone.canConvertTier(definition->Cost)) continue;
+
+        auto& conversion = conversions[roleId];
+        conversion.stats = authoredRoleCombatBase(*definition);
+        const auto sourceIndex = definition->Cost - 1;
+        const auto& source = medians[sourceIndex];
+        for (std::size_t i = 0; i < attributes.size(); ++i)
+        {
+            auto& value = conversion.stats.*attributes[i];
+            value = static_cast<int>(std::lround(target[i] + 0.5 * (value - source[i])));
+        }
+
+        const auto& offsets = backbone.backbonePowerOffsets[sourceIndex];
+        for (std::size_t i = 0; i < conversion.castSlots.size(); ++i)
+        {
+            auto& slots = conversion.castSlots[i];
+            slots = authoredRoleCastSlots(*this, *definition, static_cast<int>(i) + 1);
+            if (!slots) continue;
+            slots->normal.second = std::max(0, slots->normal.second + offsets.normalPowerOffset);
+            slots->ultimate.second = std::max(0, slots->ultimate.second + offsets.ultimatePowerOffset);
+        }
+    }
+    return conversions;
+}
+
+const ChessRoleCombatBase* ChessGameContent::backboneCombatBase(int roleId) const
+{
+    const auto found = backboneConversions_->find(roleId);
+    return found == backboneConversions_->end() ? nullptr : &found->second.stats;
+}
+
+ChessRoleCombatBase ChessGameContent::roleCombatBase(const ChessRoleDefinition& role, int tier) const
+{
+    if (tier == role.Cost) return authoredRoleCombatBase(role);
+    assert(tier == balance().talent(ChessTalentId::Backbone).targetTier);
+    return backboneConversions_->at(role.ID).stats;
+}
+
+std::optional<ChessRoleCastSlots> ChessGameContent::roleCastSlots(
+    const ChessRoleDefinition& role, int star, int tier) const
+{
+    if (tier == role.Cost) return authoredRoleCastSlots(*this, role, star);
+    assert(tier == balance().talent(ChessTalentId::Backbone).targetTier);
+    return backboneConversions_->at(role.ID).castSlots[RoleSave::normalizeMagicStar(star) - 1];
 }
 
 }
