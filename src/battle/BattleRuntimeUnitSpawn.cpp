@@ -63,7 +63,7 @@ void refreshRuntimeUnitSpawnDerivedState(BattleRuntimeUnitSpawn& spawn)
     assert(spawn.unit.id >= 0);
 
     spawn.status = makeInitialStatusRuntimeUnit(spawn.unit);
-    spawn.damage = BattleDamageRuntimeUnit{.lethalRecovery = std::move(spawn.damage.lethalRecovery)};
+    spawn.damage = {};
     spawn.rescue = {};
     spawn.movement = makeInitialMovementAgent(spawn.unit);
 }

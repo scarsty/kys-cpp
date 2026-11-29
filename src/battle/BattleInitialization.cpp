@@ -460,11 +460,6 @@ void BattleStartInitializationRun::initializeSeededUnits()
     {
         auto& spawn = this->spawn(seed.unitId);
         auto& unit = spawn.unit;
-        if (const auto* rosterUnit = tryFindBy(rosterForTeam(seed.team), seed.unitId,
-                &BattleSetupRosterUnit::unitId))
-        {
-            spawn.damage.lethalRecovery = rosterUnit->lethalRecovery;
-        }
         auto& comboFacts = spawn.comboFacts;
         const auto& resolved = resolvedForTeam(seed.team);
         const auto matchesMember = [&](const auto& combo)
@@ -614,13 +609,11 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
         {
             const auto& seededSpawn = spawn(unitId);
             const auto& unit = seededSpawn.unit;
-            auto snapshot = makeEffectUnitSnapshot(
+            result.push_back(makeEffectUnitSnapshot(
                 unit,
                 seededSpawn.comboFacts,
                 seededSpawn.status.effects,
-                seededSpawn.actionPlan());
-            snapshot.luckChancePct = seededSpawn.damage.luckChancePct();
-            result.push_back(std::move(snapshot));
+                seededSpawn.actionPlan()));
         }
         std::ranges::sort(result, {}, &EffectUnitSnapshot::id);
         return result;
@@ -865,6 +858,7 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
         if (const auto* rosterUnit = tryFindBy(rosterForTeam(seededSpawn.unit.team), unitId,
                 &BattleSetupRosterUnit::unitId))
         {
+            seededSpawn.damage.lethalRecovery = rosterUnit->lethalRecovery;
             seededSpawn.damage.strengthening = rosterUnit->openingStrengthening;
             seededSpawn.status.effects.statusShield += rosterUnit->openingStatusShield;
             if (rosterUnit->openingStatusShield > 0)

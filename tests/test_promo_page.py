@@ -69,8 +69,12 @@ class PromoPageTests(unittest.TestCase):
 
     def test_ultimate_uses_shared_effect_text_and_escapes_content(self):
         effects = {"sections": [{"blocks": [{"rows": [{"text": "護盾 <120> & 70幀"}]}]}]}
+        abilities = promo.ultimate_abilities([
+            {"abilities": [{"magic_id": 7, "ultimate": True, "effects": effects}]},
+            {"abilities": [{"magic_id": 7, "ultimate": False}]},
+        ])
         result = promo.render_ultimate({"武功": 7, "名稱": "測試<劍>"},
-                                       {7: {"effects": effects}}, {7: [{"name": "甲&乙", "stars": [2, 3]}]}, identity)
+                                       abilities, {7: [{"name": "甲&乙", "stars": [2, 3]}]}, identity)
         self.assertIn("測試&lt;劍&gt;", result)
         self.assertIn("甲&amp;乙", result)
         self.assertIn("絕招使用者", result)
@@ -80,7 +84,7 @@ class PromoPageTests(unittest.TestCase):
 
     def test_ultimate_without_selected_casters_is_explicit(self):
         result = promo.render_ultimate({"武功": 7, "名稱": "測試"},
-                                       {7: {"effects": {"sections": []}}}, {}, identity)
+                                       {}, {}, identity)
         self.assertIn("目前棋池無絕招使用者", result)
 
     def test_talent_visuals_use_fixture_values_instead_of_long_descriptions(self):
@@ -109,6 +113,9 @@ class PromoPageTests(unittest.TestCase):
         self.assertIn('1費：800幀狀態護盾', result)
         self.assertNotIn('勝場成長也享受星級加成', result)
         self.assertIn('class="luck-ladder"', result)
+        self.assertIn('戰鬥重擲', result)
+        self.assertIn('層數 → 重擲與免死機率', result)
+        self.assertIn('可依賭運以原成功率重擲一次', result)
         self.assertNotIn("長篇說明", result)
 
     def test_talent_availability_and_defaults_follow_fixture(self):

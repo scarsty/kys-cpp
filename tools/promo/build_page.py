@@ -188,6 +188,11 @@ def ultimate_owners(roles):
     return owners
 
 
+def ultimate_abilities(roles):
+    return {ability["magic_id"]: ability for role in roles for ability in role["abilities"]
+            if ability["ultimate"]}
+
+
 def highlighted_text(text, convert_text):
     parts = re.split(r"([+-]?\d+(?:\.\d+)?(?:%|幀|格|層|次)?)", convert_text(text))
     return "".join(f'<strong>{html_escape(part)}</strong>' if index % 2 else html_escape(part)
@@ -203,7 +208,7 @@ def effect_paragraphs(effects, convert_text):
 
 def render_ultimate(definition, abilities, owners, convert_text):
     magic_id = definition["武功"]
-    ability = abilities[magic_id]
+    effects = abilities.get(magic_id, {}).get("effects")
     name = html_escape(convert_text(definition["名稱"]))
     caster_chips = []
     for owner in owners.get(magic_id, []):
@@ -217,7 +222,7 @@ def render_ultimate(definition, abilities, owners, convert_text):
     return (
         f'<article class="card ultimate-card"><h3>{name}</h3>'
         + casters
-        + effect_paragraphs(ability["effects"], convert_text)
+        + (effect_paragraphs(effects, convert_text) if effects else "")
         + '</article>'
     )
 
@@ -264,19 +269,19 @@ def render_talents(talents, balances, convert_text):
                                      for tier, shield in enumerate(definition["各費開場狀態護盾"], 1) if shield], text)
             content += f'<p class="talent-note">{text("四星沿用一般升星加成；選擇隨合成保留，不套用另一枚同名棋子。突破後每戰開場獲得對應護盾。")}</p>'
         elif name == "賭徒":
-            route = "低費免死"
+            route = "戰鬥重擲"
             bans, luck = definition["開局額外禁棋"], definition["賭運"]
             content = render_metrics([(f'+{bans["次數"]}', "開局禁棋"),
                                       (f'{luck["目標最低費用"]}～{luck["目標最高費用"]}費', "賭運棋子"),
                                       (f'{luck["累積截止關卡"]}關', "累積截止")], text)
-            content += render_flow(["付費刷新", f'+{luck["每次增加層數"]}層賭運', "致命時免死判定"], text)
-            content += f'<div class="talent-caption">{text("層數 → 免死機率")}</div><div class="luck-ladder">'
+            content += render_flow(["付費刷新", "優先上場棋子", f'+{luck["每次增加層數"]}層賭運'], text)
+            content += f'<div class="talent-caption">{text("層數 → 重擲與免死機率")}</div><div class="luck-ladder">'
             for stack in range(1, luck["層數上限"] + 1):
                 chance = min(100, stack * luck["每層觸發機率百分點"])
                 content += f'<div><b>{chance}%</b><span>{text(f"{stack}層")}</span></div>'
-            content += '</div>' + render_chips([f'{luck["觸發後生命"]}生命', f'{luck["無敵幀數"]}幀無敵', "嘗試絕招"], text)
-            ban_note = f'禁棋限{bans["最低費用"]}～{bans["最高費用"]}費；賭運優先上場棋子'
-            content += f'<p class="talent-note">{text(ban_note)}</p>'
+            content += '</div>' + render_chips([f'免死後{luck["觸發後生命"]}生命', f'{luck["無敵幀數"]}幀無敵', "嘗試絕招"], text)
+            note = f'戰鬥機率判定失敗時，可依賭運以原成功率重擲一次。額外禁棋限{bans["最低費用"]}～{bans["最高費用"]}費。'
+            content += f'<p class="talent-note">{text(note)}</p>'
         elif name == "中堅":
             route = "三費核心"
             tier = definition["目標費用"]
@@ -384,7 +389,7 @@ def main() -> None:
     ultimates = load_yaml(config_dir, "chess_magic_effects.yaml")["絕招"]
     catalogs = load_catalog(args.cli.resolve(), game_dir, config_dir,
                             dict.fromkeys(pool["角色"] + pool_easy["角色"]))
-    abilities = {ability["magic_id"]: ability for role in catalogs["compact"]["roles"] for ability in role["abilities"]}
+    abilities = ultimate_abilities(catalogs["compact"]["roles"])
     owners = ultimate_owners(catalogs["full"]["roles"])
     ultimate_by_id = {entry["武功"]: entry for entry in ultimates}
 
