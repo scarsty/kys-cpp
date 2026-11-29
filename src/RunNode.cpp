@@ -7,7 +7,6 @@
 
 std::vector<std::shared_ptr<RunNode>> RunNode::root_;
 double RunNode::global_prev_present_ticks_ = 0;
-double RunNode::refresh_interval_ = 16.666666;
 int RunNode::render_message_ = 0;
 int RunNode::use_virtual_stick_ = 0;
 
@@ -17,8 +16,9 @@ static std::shared_ptr<VirtualStick>& virtual_stick()
     return v;
 }
 
-RunNode::~RunNode()
+int RunNode::getShowTimes()
 {
+    return static_cast<int>(std::chrono::duration<double, std::milli>(global_prev_present_ticks_) / UiLoop::AnimationInterval);
 }
 
 void RunNode::onWindowResized()
@@ -70,30 +70,13 @@ void RunNode::drawAll()
 }
 
 //从绘制的根节点移除
-std::shared_ptr<RunNode> RunNode::removeFromDraw(std::shared_ptr<RunNode> element)
+void RunNode::removeFromDraw(const std::shared_ptr<RunNode>& element)
 {
-    if (element == nullptr)
+    auto it = std::find(root_.begin(), root_.end(), element);
+    if (it != root_.end())
     {
-        if (!root_.empty())
-        {
-            element = root_.back();
-            root_.pop_back();
-            return element;
-        }
+        root_.erase(it);
     }
-    else
-    {
-        for (int i = 0; i < root_.size(); i++)
-        {
-            if (root_[i] == element)
-            {
-                root_.erase(root_.begin() + i);
-                return element;
-                break;
-            }
-        }
-    }
-    return nullptr;
 }
 
 //添加子节点
@@ -474,28 +457,17 @@ UiTask<int> RunNode::run(bool in_root /*= true*/)
     return UiSession::current().runView(shared_from_this(), in_root);
 }
 
-//专门用来某些情况下动画的显示和延时
-//中间可以插入一个函数补充些什么，想不到更好的方法了
-UiTask<int> RunNode::drawAndPresent(int times, std::function<void(void*)> func, void* data)
+UiTask<void> RunNode::drawAndPresent(int times, std::function<void()> overlay)
 {
-    if (times < 1)
-    {
-        co_return 0;
-    }
-    if (times > 100)
-    {
-        times = 100;
-    }
-    for (int i = 0; i < times; i++)
+    auto presentation = UiSession::current().overlay(std::move(overlay));
+    for (int i = 0; i < std::min(times, 100); i++)
     {
         EngineEvent idle{};
         co_await dispatch(idle, false);
-        auto overlay = UiSession::current().overlay(func, data);
         co_await UiLoop::current().nextAnimationTick();
         if (exit_)
         {
             break;
         }
     }
-    co_return times;
 }

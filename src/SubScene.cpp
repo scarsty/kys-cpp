@@ -12,6 +12,7 @@
 #include "Random.h"
 #include "Timer.h"
 #include "UI.h"
+#include "UiLoop.h"
 #include "Weather.h"
 #include <algorithm>
 #include <cmath>
@@ -449,7 +450,8 @@ void SubScene::backRun()
     {
         step_ = 0;
     }
-    if (current_frame_ % int(200 / RunNode::getRefreshInterval()) == 0)
+    constexpr int framesPerUpdate = std::chrono::milliseconds(200) / UiLoop::AnimationInterval;
+    if (current_frame_ % framesPerUpdate == 0)
     {
         for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
         {

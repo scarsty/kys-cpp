@@ -5,8 +5,6 @@
 #include <memory>
 #include <vector>
 
-#define CONNECT(a, b) a##b
-
 //游戏执行和绘制的基础类，凡需要显示画面或者处理事件的，均继承自此
 //为了避免纠结，子类全部使用共享指针
 class RunNode : public std::enable_shared_from_this<RunNode>
@@ -15,11 +13,6 @@ private:
     friend class UiSession;
     static std::vector<std::shared_ptr<RunNode>> root_;    //所有需要绘制的内容都存储在这个静态向量中
     static double global_prev_present_ticks_;
-    static double refresh_interval_;
-
-private:
-    bool is_private_ = false;
-    double prev_present_ticks_ = 0;
 
 protected:
     std::vector<std::shared_ptr<RunNode>> childs_;
@@ -50,30 +43,22 @@ protected:
     int deal_event_ = 1;
 
 public:
-    RunNode() {}
-
-    virtual ~RunNode();
+    virtual ~RunNode() = default;
 
     virtual void onWindowResized();
     virtual void onInputFocus(bool) {}
 
-    static void setRefreshInterval(double i) { refresh_interval_ = i; }
-
-    static double getRefreshInterval() { return refresh_interval_; }
-
-    static int getShowTimes() { return global_prev_present_ticks_ / refresh_interval_; }
+    static int getShowTimes();
 
     static void setRenderMessage(int m) { render_message_ = m; }
 
     static void setUseVirtualStick(int u) { use_virtual_stick_ = u; }
 
-    static void drawAll();
-
     static void notifyWindowResized();
 
     static void addIntoDrawTop(std::shared_ptr<RunNode> element) { root_.push_back(element); }
 
-    static std::shared_ptr<RunNode> removeFromDraw(std::shared_ptr<RunNode> element);
+    static void removeFromDraw(const std::shared_ptr<RunNode>& element);
 
     void addChild(std::shared_ptr<RunNode> element);
     void addChild(std::shared_ptr<RunNode> element, int x, int y);
@@ -186,9 +171,6 @@ public:
 
     void setTag(int t) { tag_ = t; }
 
-    //static void clearEvent(BP_Event& e) { e.type = BP_FIRSTEVENT; }
-    static std::shared_ptr<RunNode> getCurrentTopDraw() { return root_.back(); }
-
     void setAllChildState(int s);
     void setAllChildVisible(bool v);
 
@@ -237,22 +219,21 @@ public:
 
     void setStayFrame(int s) { stay_frame_ = s; }
 
-    void checkFrame();
-
     bool isPressOK(EngineEvent& e);
 
     bool isPressCancel(EngineEvent& e);
 
 private:
+    static void drawAll();
+    static void present();
+    void checkFrame();
     void drawSelfChilds();
-    UiTask<void> checkStateSelfChilds(EngineEvent& e, bool check_event = false);
+    UiTask<void> checkStateSelfChilds(EngineEvent& e, bool check_event);
     void backRunSelfChilds();
     UiTask<void> dispatch(EngineEvent& event, bool interactive, bool synthetic = false);
     int checkChildState();
     void checkSelfState(EngineEvent& e);
 public:
-    static void present();
-
     UiTask<int> run(bool in_root = true);    //执行本层
 
     UiTask<int> runAtPosition(int x = 0, int y = 0, bool in_root = true)
@@ -261,7 +242,7 @@ public:
         co_return co_await run(in_root);
     }
 
-    UiTask<int> drawAndPresent(int times = 1, std::function<void(void*)> func = nullptr, void* data = nullptr);
+    UiTask<void> drawAndPresent(int times = 1, std::function<void()> overlay = {});
 
     template <class T>
     static std::shared_ptr<T> getPointerFromRoot()
@@ -272,25 +253,6 @@ public:
             if (ptr) { return ptr; }
         }
         return nullptr;
-    }
-
-    template <class T>
-    static bool topIsType()
-    {
-        std::shared_ptr<T> ptr = std::dynamic_pointer_cast<T>(root_.back());
-        if (ptr) { return true; }
-        return false;
-    }
-
-    bool checkPrevTimeElapsed(int64_t ms)
-    {
-        auto t = Engine::getTicks();
-        if (t - prev_present_ticks_ >= ms)
-        {
-            prev_present_ticks_ = t;
-            return true;
-        }
-        return false;
     }
 
     //每个节点应自行定义返回值，

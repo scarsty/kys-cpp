@@ -15,8 +15,7 @@ class UiLoop
 public:
     static constexpr auto AnimationInterval = std::chrono::nanoseconds(16'666'666);
 
-    explicit UiLoop(std::function<void()> frame,
-        std::chrono::steady_clock::duration animationInterval = AnimationInterval);
+    explicit UiLoop(std::function<void()> frame);
     UiLoop(const UiLoop&) = delete;
     UiLoop& operator=(const UiLoop&) = delete;
 
@@ -40,7 +39,6 @@ private:
     UiSignal animationTick_;
     UiSignal displayFrame_;
     std::function<void()> frame_;
-    std::chrono::steady_clock::duration animationInterval_;
     std::chrono::steady_clock::time_point nextAnimationTick_;
     UiInput<bool> frameRequested_;
     std::optional<boost::cobalt::promise<void>> running_;

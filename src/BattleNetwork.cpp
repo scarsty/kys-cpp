@@ -465,8 +465,7 @@ UiTask<bool> BattleNetworkFactory::UI(BattleNetwork* net)
         Font::getInstance()->draw("等待对方玩家连接...", 40, 30, 30, { 200, 200, 50, 255 });
     };
 
-    auto waitThis = std::make_shared<DrawableOnCall>(f);
-    waitThis->setDealEvent([net](DrawableOnCall*, EngineEvent&) { net->poll(); });
+    auto waitThis = std::make_shared<DrawableOnCall>(f, [net](DrawableOnCall*, EngineEvent&) { net->poll(); });
     auto completed = [view = std::weak_ptr(waitThis)](std::error_code err)
     {
         LOG("recv {}\n", err.message());

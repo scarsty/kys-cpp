@@ -8,6 +8,7 @@
 #include "ZipFile2.h"
 #endif
 #include <cmath>
+#include <print>
 #include <vector>
 #ifdef _MSC_VER
 #include <windows.h>
@@ -1229,13 +1230,6 @@ void Engine::getMouseStateInStartWindow(int& x, int& y) const
 {
     getMouseState(x, y);
     windowToUISpace(x, y, x, y, true);
-}
-
-void Engine::setMouseStateInStartWindow(int x, int y) const
-{
-    int wx, wy;
-    uiToWindowSpace(x, y, wx, wy);
-    SDL_WarpMouseInWindow(window_, wx, wy);
 }
 
 bool Engine::checkKeyPress(Keycode key)

@@ -25,11 +25,10 @@ public:
     bool inGame() const { return leaveGame_.waiting(); }
     std::uint64_t inputGeneration() const { return generation_; }
 
-    auto overlay(const std::function<void(void*)>& draw, void* data)
+    auto overlay(std::function<void()> draw)
     {
-        auto previous = std::move(overlay_);
-        overlay_ = [draw, data] { if (draw) draw(data); };
-        return UiScopeExit([this, previous = std::move(previous)] { overlay_ = previous; });
+        auto previous = std::exchange(overlay_, std::move(draw));
+        return UiScopeExit([this, previous = std::move(previous)]() mutable { overlay_ = std::move(previous); });
     }
 
 private:

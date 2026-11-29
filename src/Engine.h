@@ -11,10 +11,9 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
-#include <print>
 #include <string>
-#include <thread>
 #include <unordered_map>
+#include <vector>
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
@@ -517,27 +516,10 @@ public:
 
     static void putAudioStreamCallback(void* userdata, SDL_AudioStream* stream, int additional_amount, int total_amount);
 
-    //事件相关
-private:
-    uint64_t time_;
-
-public:
-
-
     static double getTicks()
     {
         static auto start = std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()).time_since_epoch().count();
         return 1e-6 * (std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()).time_since_epoch().count() - start);
-    }
-
-    uint64_t tic() { return time_ = getTicks(); }
-
-    void toc()
-    {
-        if (getTicks() != time_)
-        {
-            std::print("{}\n", getTicks() - time_);
-        }
     }
 
     static void getMouseState(int& x, int& y);
@@ -553,22 +535,12 @@ public:
         ScopedMousePosition& operator=(const ScopedMousePosition&) = delete;
     };
     void getMouseStateInStartWindow(int& x, int& y) const;
-    void setMouseState(int x, int y) const;
-    void setMouseStateInStartWindow(int x, int y) const;
-    static int pushEvent(EngineEvent& e) { return SDL_PushEvent(&e); }
-
-    static void free(void* mem) { SDL_free(mem); }
 
     static bool checkKeyPress(Keycode key);
 
     static bool checkMouseButtonPress(MouseButton button)
     {
         return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MASK(button);
-    }
-
-    static void addEventWatch(SDL_EventFilter filter, void* userdata)
-    {
-        SDL_AddEventWatch(filter, userdata);
     }
 
 private:

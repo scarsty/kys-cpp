@@ -505,7 +505,7 @@ UiTask<void> Scene::lightScene()
         {
             break;
         }
-        auto fill = [&](void*) -> void
+        auto fill = [&]
         {
             uint8_t alpha = GameUtil::clamp(i * 25, 0, 255);
             Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
@@ -522,7 +522,7 @@ UiTask<void> Scene::darkScene()
         {
             break;
         }
-        auto fill = [&](void*) -> void
+        auto fill = [&]
         {
             uint8_t alpha = GameUtil::clamp(i * 25, 0, 255);
             Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);

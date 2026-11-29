@@ -2191,7 +2191,7 @@ UiTask<bool> BattleScene::actionAnimation(Role* r, int style, int effect_id, int
     r->ActFrame = 0;
     auto drawSuccessPrompt = [this, frame_count, block_roles](int frame) -> UiTask<void>
     {
-        auto drawSuccess = [this, frame, frame_count, block_roles](void*) -> void
+        auto drawSuccess = [this, frame, frame_count, block_roles]
         {
             renderAttackTimingCircle(frame + 1, frame_count, block_roles);
             renderBlockPrompt(TimingPromptState::Success);
@@ -2274,7 +2274,7 @@ UiTask<bool> BattleScene::actionAnimation(Role* r, int style, int effect_id, int
             || (r->Team == 0 && timing_success != nullptr && !*timing_success);
         if (expedition33_ && can_timing_action && i <= frame_count + timing_window)
         {
-            auto drawAttackCircle = [this, i, frame_count, block_roles, in_block_window](void*) -> void
+            auto drawAttackCircle = [this, i, frame_count, block_roles, in_block_window]
             {
                 renderAttackTimingCircle(i + 1, frame_count, block_roles);
                 renderBlockPrompt(in_block_window ? TimingPromptState::Press : TimingPromptState::Ready);
@@ -3044,7 +3044,7 @@ UiTask<void> BattleScene::showNumberAnimation(int delay, bool floating, const st
         {
             break;
         }
-        auto drawNumber = [&](void*) -> void
+        auto drawNumber = [&]
         {
             for (auto r : battle_roles_)
             {

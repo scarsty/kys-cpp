@@ -11,14 +11,6 @@
 #include "UIKeyConfig.h"
 #include <algorithm>
 
-Application::Application()
-{
-}
-
-Application::~Application()
-{
-}
-
 static UiTask<void> play()
 {
     auto daylight = DayNightSystem::getInstance();
@@ -39,19 +31,18 @@ bool Application::start()
     static constexpr int UI_HEIGHT = 720;
 
     auto game = GameUtil::getInstance();
-    renderer_ = game->getString("game", "renderer", "");
-    title_ = game->getString("game", "title", "All Heroes in Kam Yung Stories");
+    const auto renderer = game->getString("game", "renderer", "");
     int fullscreen = game->getInt("game", "fullscreen", 0);
 
     auto engine = Engine::getInstance();
     engine->setUISize(UI_WIDTH, UI_HEIGHT);
-    if (engine->init(nullptr, 0, 0, renderer_, fullscreen) != 0)
+    if (engine->init(nullptr, 0, 0, renderer, fullscreen) != 0)
     {
         LOG("Engine initialization failed: {}\n", SDL_GetError());
         return false;
     }
     SDL_SetRenderVSync(engine->getRenderer(), 1);
-    engine->setWindowTitle(title_);
+    engine->setWindowTitle(game->getString("game", "title", "All Heroes in Kam Yung Stories"));
     //引擎初始化之后才能创建纹理
     int render_width = (std::max)(1, game->getInt("game", "render_width", UI_WIDTH));
     int render_height = (std::max)(1, game->getInt("game", "render_height", UI_HEIGHT));
@@ -67,7 +58,6 @@ bool Application::start()
 void Application::config()
 {
     auto game = GameUtil::getInstance();
-    //RunNode::setRefreshInterval(game->getReal("game", "refresh_interval", 16));
     Audio::getInstance()->setVolume(game->getInt("music", "volume", 50));
     Audio::getInstance()->setVolumeWav(game->getInt("music", "volumewav", 50));
     Event::getInstance()->setUseScript(game->getInt("game", "use_script", 1));

@@ -24,7 +24,6 @@ class BattleNetwork
 public:
     static const std::size_t VALSIZE = 32;
 
-    // , strand_(io_context_)
     BattleNetwork(const std::string& strID, const std::string& port) : resolver_(io_context_), socket_(io_context_), strID_(strID), port_(port), query_(GameUtil::getInstance()->getString("network", "server", "138.197.200.52"), port_) {}
 
     virtual ~BattleNetwork() = default;

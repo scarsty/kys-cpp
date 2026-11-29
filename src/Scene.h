@@ -10,10 +10,6 @@ public:
     Scene();
     virtual ~Scene();
 
-    virtual void draw() override {}
-
-    virtual UiTask<void> dealEvent(EngineEvent& e) override { return boost::cobalt::noop{}; }
-
     virtual void onWindowResized() override
     {
         calViewRegion();

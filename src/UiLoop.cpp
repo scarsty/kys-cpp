@@ -1,5 +1,4 @@
 #include "UiLoop.h"
-#include "UiInput.h"
 
 #include <algorithm>
 #include <boost/asio/executor_work_guard.hpp>
@@ -11,11 +10,8 @@
 
 UiLoop* UiLoop::active_{ };
 
-UiLoop::UiLoop(std::function<void()> frame, std::chrono::steady_clock::duration animationInterval) :
-    frame_(std::move(frame)),
-    animationInterval_(animationInterval)
+UiLoop::UiLoop(std::function<void()> frame) : frame_(std::move(frame))
 {
-    assert(animationInterval_ > std::chrono::steady_clock::duration::zero());
 }
 
 UiLoop& UiLoop::current()
@@ -106,10 +102,10 @@ UiTask<void> UiLoop::pump()
         if (now >= nextAnimationTick_)
         {
             // 繪製跟隨 SDL；遊戲動畫維持原有節拍，不隨螢幕更新率加速。
-            nextAnimationTick_ += animationInterval_;
+            nextAnimationTick_ += AnimationInterval;
             if (nextAnimationTick_ <= now)
             {
-                nextAnimationTick_ = now + animationInterval_;
+                nextAnimationTick_ = now + AnimationInterval;
             }
             frame_();
             animationTick_.notify();
