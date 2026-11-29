@@ -16,6 +16,10 @@
 #include <thread>
 #include <unordered_map>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -522,7 +526,14 @@ private:
     uint64_t time_;
 
 public:
-    static void delay(double t) { std::this_thread::sleep_for(std::chrono::nanoseconds(int64_t(t * 1e6))); }
+    static void delay(double t)
+    {
+#ifdef __EMSCRIPTEN__
+        emscripten_sleep(static_cast<unsigned int>(std::max(0.0, t)));
+#else
+        if (t > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(int64_t(t * 1e6)));
+#endif
+    }
 
     static double getTicks()
     {

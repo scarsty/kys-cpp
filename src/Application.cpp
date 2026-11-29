@@ -36,7 +36,11 @@ int Application::run()
 
     auto engine = Engine::getInstance();
     engine->setUISize(UI_WIDTH, UI_HEIGHT);
-    engine->init(nullptr, 0, 0, renderer_, fullscreen);
+    if (engine->init(nullptr, 0, 0, renderer_, fullscreen) != 0)
+    {
+        LOG("Engine initialization failed: {}\n", SDL_GetError());
+        return 1;
+    }
     engine->setWindowTitle(title_);
     engine->addEventWatch([](void*, EngineEvent* e) -> bool
         {

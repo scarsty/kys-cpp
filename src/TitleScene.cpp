@@ -151,7 +151,7 @@ void TitleScene::dealEvent(EngineEvent& e)
     if (r == 2)
     {
         setExit(true);
-        exit(0);    //强制退出，否则在Android下可能退不完全
+        GameUtil::quit();
     }
 }
 

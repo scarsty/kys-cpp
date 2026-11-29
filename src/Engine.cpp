@@ -112,7 +112,9 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     inited_ = true;
     texture_top_left_highlight_enabled_ = GameUtil::getInstance()->getInt("game", "texture_top_left_highlight", 1) != 0;
 
-#ifdef __ANDROID__
+#ifdef __EMSCRIPTEN__
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+#elif defined(__ANDROID__)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
 
@@ -265,8 +267,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     max_x_ = r.right - w;
     max_y_ = r.bottom - h;
 #else
-    Rect r;
-    SDL_GetDisplayBounds(0, &r);
+    Rect r{0, 0, ui_w_, ui_h_};
+    SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &r);
     min_x_ = r.x;
     min_y_ = r.y;
     max_x_ = r.w + r.x;
@@ -569,7 +571,9 @@ void Engine::renderPresent() const
 {
     //renderMainTextureToWindow();
     SDL_RenderPresent(renderer_);
+#ifndef __EMSCRIPTEN__
     SDL_RenderClear(renderer_);
+#endif
     //setRenderMainTexture();
 }
 

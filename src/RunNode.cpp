@@ -588,16 +588,8 @@ void RunNode::present()
     McpServer::instance().captureFrame();
     e->renderPresent();
     e->setRenderMainTexture();
-    auto t_delay = refresh_interval_ - t;
-    if (t_delay > refresh_interval_)
-    {
-        t_delay = refresh_interval_;
-    }
-    //LOG("{}/{}/{} ", t, t_delay, global_prev_present_ticks_);
-    if (t_delay > 0)
-    {
-        Engine::delay(t_delay);
-    }
+    // Yield to the browser after presenting, including when a frame runs late.
+    Engine::delay(std::min(refresh_interval_, refresh_interval_ - t));
     global_prev_present_ticks_ = Engine::getTicks();
 }
 

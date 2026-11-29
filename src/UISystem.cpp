@@ -77,7 +77,7 @@ int UISystem::askExit(int mode)
             //Event::getInstance()->forceExit();
             //ret = 0;
             //Engine::getInstance()->destroy();
-            exit(0);    //爱咋咋地
+            GameUtil::quit();
         }
         else if (r == 2)
         {
