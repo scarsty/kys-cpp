@@ -393,6 +393,7 @@ BattleLogEvent healEvent(int sourceUnitId, int targetUnitId, int amount)
     event.sourceUnitId = sourceUnitId;
     event.targetUnitId = targetUnitId;
     event.amount = amount;
+    event.resourceId = BattleResourceSemanticId::HitPoints;
     event.segments = battleLogText("保護挪移", BattleLogTextTone::SkillName);
     return event;
 }

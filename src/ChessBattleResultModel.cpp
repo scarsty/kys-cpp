@@ -39,6 +39,7 @@ std::array<ChessBattleResultTeam, 2> buildChessBattleResultTeams(
                 const auto& stats = found->second;
                 entry.damageDealt = stats.damageDealt;
                 entry.damageTaken = stats.damageTaken;
+                entry.healingDone = stats.healingDone;
                 entry.kills = stats.kills;
                 const int lastActiveFrame = stats.lastActiveFrame > 0 ? stats.lastActiveFrame : report.battleEndFrame();
                 if (lastActiveFrame > 0)

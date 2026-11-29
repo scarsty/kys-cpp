@@ -91,6 +91,7 @@ TEST_CASE("BattleRescueReposition_ProtectionHealUsesCommonMinimumAndFullHpRules"
         CHECK(result.heal.amount == 1);
         REQUIRE_FALSE(result.logEvents.empty());
         CHECK(result.logEvents.front().type == BattleLogEventType::Heal);
+        CHECK(result.logEvents.front().resourceId == BattleResourceSemanticId::HitPoints);
     }
 
     SECTION("full target has no applied heal event")

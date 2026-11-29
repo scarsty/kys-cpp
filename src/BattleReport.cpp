@@ -98,7 +98,12 @@ void BattleReportBuilder::recordHeal(
 
     if (source)
     {
-        report_.stats_[source->id].lastActiveFrame = frame;
+        auto& stats = report_.stats_[source->id];
+        stats.lastActiveFrame = frame;
+        if (resourceId == KysChess::Battle::BattleResourceSemanticId::HitPoints)
+        {
+            stats.healingDone += amount;
+        }
     }
     if (!retainEvents_)
     {

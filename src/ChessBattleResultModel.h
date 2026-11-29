@@ -12,6 +12,7 @@ struct ChessBattleResultUnit
     BattlePostBattleUnitSummary unit;
     int damageDealt{};
     int damageTaken{};
+    int healingDone{};
     int kills{};
     int dps{};
     std::string weaponName;

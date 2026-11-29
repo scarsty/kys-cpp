@@ -68,10 +68,15 @@ TEST_CASE("battle result retains both dense rosters and ranks skill contribution
         }
     auto attacker = BattleLogTest::reportUnit(1, 10, 0, 0, "測試棋子");
     auto defender = BattleLogTest::reportUnit(100, 20, 1, 0, "測試棋子");
-    BattleReportBuilder builder;
+    auto healer = BattleLogTest::reportUnit(0, 10, 0, 0, "測試棋子");
+    BattleReportBuilder builder(false);
     builder.recordDamage(&attacker, &defender, 10, "第一招", 30, {}, 1);
+    builder.recordHeal(&attacker, &attacker, 15, {}, 30);
     builder.recordDamage(&attacker, &defender, 30, "第二招", 60, {}, 2);
+    builder.recordHeal(&attacker, &attacker, 40, {}, 60, Battle::BattleResourceSemanticId::MagicPoints);
     builder.recordDamage(&attacker, &defender, 20, "第三招", 90, {}, 3);
+    builder.recordHeal(&healer, &attacker, 25, {}, 90);
+    builder.recordHeal(&defender, &defender, 12, {}, 90);
     builder.recordDamage(&attacker, &defender, 25, "第一招", 120, {}, 1);
     builder.recordKill(&attacker, &defender, 120);
     builder.recordDeath(&attacker, 180);
@@ -91,12 +96,16 @@ TEST_CASE("battle result retains both dense rosters and ranks skill contribution
     CHECK(first.unit.dead);
     CHECK(first.unit.star == 3);
     CHECK(first.damageDealt == 85);
+    CHECK(first.healingDone == 15);
     CHECK(first.dps == 28);
     CHECK(first.kills == 1);
     CHECK(first.skillNames[0] == "快速測試武學");
     CHECK(first.skillDamage == std::array<int, 2>{35, 30});
     CHECK(teams[0].damageDealt == 85);
+    CHECK(teams[0].units[1].unit.identity.battleId == 0);
+    CHECK(teams[0].units[1].healingDone == 25);
     CHECK(teams[1].units.front().damageTaken == 85);
+    CHECK(teams[1].units.front().healingDone == 12);
     REQUIRE(teams[0].synergies.size() == 1);
     CHECK(teams[0].synergies[0].active);
     CHECK(teams[0].synergies[0].effectiveCount == 2);
@@ -122,6 +131,7 @@ TEST_CASE("battle result omits synergies below the first threshold", "[chess][re
     CHECK(teams[0].survivors == 0);
     CHECK(teams[0].synergies.empty());
     CHECK(teams[0].units[0].dps == 0);
+    CHECK(teams[0].units[0].healingDone == 0);
     CHECK(teams[0].units[0].skillNames[0].empty());
 }
 

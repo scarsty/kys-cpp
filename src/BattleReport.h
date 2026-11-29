@@ -15,6 +15,7 @@ struct BattleReportUnitStats
 {
     int damageDealt = 0;
     int damageTaken = 0;
+    int healingDone{};
     int kills = 0;
     std::map<int, int> damagePerSkillId;
     int firstDamageFrame = 0;
