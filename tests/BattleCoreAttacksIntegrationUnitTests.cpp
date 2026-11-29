@@ -739,59 +739,75 @@ TEST_CASE("BattleFrameRunner_PrunesPendingCastWhenCasterDiesDuringDamageLifecycl
 
 
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileCancelPairWithOtherAttackId", "[battle][core]")
+TEST_CASE("A disruption area can make enemy attacks miss", "[battle][core][area]")
 {
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 900, 900, 0 }, CombatStyle::Ranged),
+    auto fixture = hitDamageFrameState(25, 100);
+    auto& state = fixture.state;
+    auto operation = BattleOperationType::RangedProjectile;
+    int areaOwner = 1;
+    Pointf center = state.units.requireCore(0).motion.position;
+    bool expectedMiss = true;
+    bool through = false;
+
+    SECTION("敵方遠程攻擊落空") {}
+    SECTION("敵方近戰攻擊落空") { operation = BattleOperationType::Melee; }
+    SECTION("落空的貫穿彈道繼續飛行") { through = true; }
+    SECTION("友軍不受影響")
+    {
+        areaOwner = 0;
+        expectedMiss = false;
+    }
+    SECTION("區域外的敵人不受影響")
+    {
+        center = { 800, 800, 0 };
+        expectedMiss = false;
+    }
+    SECTION("必中攻擊不受影響")
+    {
+        addTypedAttributeModifier(state, 0, BattleAttribute::GuaranteedHit, AttributeOperation::FlatAdd, 1);
+        expectedMiss = false;
+    }
+
+    auto& attack = state.attacks.attacks.front();
+    attack.state.operationType = operation;
+    attack.state.through = through;
+    if (operation == BattleOperationType::Melee)
+    {
+        attack.state.delivery = BattleAttackDelivery::contact();
+    }
+    const auto definition = KysChess::Test::parsedMagicDefinition(74,
+        "[{類型: 命中減速干擾區域, 半徑格數: 1, 持續幀數: 100, 速度百分比: -25, 彈速百分比: -35, 落空機率百分比: 100}]");
+    const auto& effect = std::get<CreateAreaAction>(definition.rules.front().actions.front().value);
+    BattleAreaCreateRequest area;
+    area.source = { .kind = EffectSourceKind::Magic, .sourceId = 74, .ownerUnitId = areaOwner,
+        .sourceTeam = state.units.requireCore(areaOwner).team };
+    area.currentFrame = state.movement.frame;
+    area.durationFrames = effect.durationFrames.flat;
+    area.geometry = { .shape = AreaShape::Circle, .radiusTiles = effect.radiusTiles.flat };
+    area.anchor = { .kind = BattleAreaAnchorKind::FixedWorldPosition, .fixedPosition = center };
+    area.modifiers = effect.modifiers;
+    BattleAreaEffectSystem::create(state.areas, std::move(area));
+
+    const auto frame = runBattleFrame(state);
+
+    CHECK(damageLogsFor(frame).empty() == expectedMiss);
+    const auto contactType = expectedMiss
+        ? BattleGameplayEventType::AttackMissed
+        : BattleGameplayEventType::ProjectileHit;
+    CHECK(std::ranges::any_of(frame.gameplayEvents, [&](const BattleGameplayEvent& event)
+    {
+        return event.type == contactType && event.sourceUnitId == 0 && event.targetUnitId == 1;
     }));
-    state.attacks = attackWorld();
-
-    BattleAttackInstance first{ ordinaryProjectilePayload() };
-    first.id = 10;
-    first.state.attackSourceUnitId = 0;
-    first.frame = 5;
-    first.state.totalFrame = 30;
-    first.state.position = { 500, 500, 0 };
-    first.state.operationType = BattleOperationType::HeavyCast;
-    first.state.projectileCancelDamage = 11;
-
-    BattleAttackInstance second{ ordinaryProjectilePayload() };
-    second.id = 20;
-    second.state.attackSourceUnitId = 1;
-    second.frame = 5;
-    second.state.totalFrame = 30;
-    second.state.position = { 500, 500, 0 };
-    second.state.operationType = BattleOperationType::RangedProjectile;
-    second.state.projectileCancelDamage = 10;
-
-    seedRuntimeUnitsFromWorld(state);
-    appendTrackedAttack(state, std::move(first));
-    appendTrackedAttack(state, std::move(second));
-
-    auto result = runBattleFrame(state);
-
-    REQUIRE(result.gameplayEvents.size() >= 3);
-    CHECK(result.gameplayEvents[2].type == BattleGameplayEventType::ProjectileCancelled);
-    CHECK(result.gameplayEvents[2].effectId == 10);
-    CHECK(result.gameplayEvents[2].otherAttackId == 20);
-    CHECK(result.gameplayEvents[2].amount == 0);
-    CHECK(result.visualEvents[2].type == BattleVisualEventType::ProjectileCancelled);
-    CHECK(result.visualEvents[2].amount == 20);
-    REQUIRE(result.logEvents.size() == 1);
-    CHECK(result.logEvents[0].type == BattleLogEventType::Status);
-    CHECK(result.logEvents[0].sourceUnitId == 0);
-    CHECK(result.logEvents[0].targetUnitId == 1);
-    CHECK(result.logEvents[0].amount == 17);
-    CHECK(BattleLogTest::textOf(result.logEvents[0]) == "抵消彈道 #10 vs #20（17 - 10 = 7）");
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], "#10", BattleLogTextTone::ProjectileId));
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], "#20", BattleLogTextTone::ProjectileId));
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], " - ", BattleLogTextTone::FormulaValue));
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], " = ", BattleLogTextTone::FormulaValue));
+    CHECK(hasVisualEvent(frame, BattleVisualEventType::ProjectileHit) == !expectedMiss);
+    CHECK(hasVisualEvent(frame, BattleVisualEventType::ProjectileExpired) == (expectedMiss && !through));
+    CHECK(std::ranges::any_of(frame.logEvents, [](const BattleLogEvent& event)
+    {
+        return event.sourceUnitId == 0 && event.targetUnitId == 1
+            && BattleLogTest::textOf(event) == "攻擊落空";
+    }) == expectedMiss);
 }
 
-TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsTargetLostCancellationWithoutPairedAttack", "[battle][core]")
+TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsProjectileTargetLost", "[battle][core]")
 {
     BattleRuntimeState state;
     configureRuntimeMovement(state, worldWith({
@@ -825,14 +841,12 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsTargetLostCancellationWithoutPa
         result.gameplayEvents.end(),
         [](const BattleGameplayEvent& event)
         {
-            return event.type == BattleGameplayEventType::ProjectileCancelled
+            return event.type == BattleGameplayEventType::ProjectileTargetLost
                 && event.effectId == 10;
         }));
     CHECK(result.gameplayEvents[1].effectId == 10);
     CHECK(result.gameplayEvents[1].targetUnitId == -1);
-    CHECK(result.gameplayEvents[1].otherAttackId == -1);
     CHECK(result.visualEvents[1].type == BattleVisualEventType::ProjectileTargetLost);
-    CHECK(result.visualEvents[1].amount == -1);
     CHECK(result.logEvents[0].type == BattleLogEventType::Status);
     CHECK(result.logEvents[0].sourceUnitId == 0);
     CHECK(result.logEvents[0].targetUnitId == -1);
@@ -1133,7 +1147,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_LabelsChainedProjectileTargetLost", "[
         result.gameplayEvents.end(),
         [](const BattleGameplayEvent& event)
         {
-            return event.type == BattleGameplayEventType::ProjectileCancelled
+            return event.type == BattleGameplayEventType::ProjectileTargetLost
                 && event.effectId == 10;
         }));
     CHECK(std::any_of(
@@ -1190,51 +1204,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CoalescesSameFrameChainedProjectileSto
             return BattleLogTest::textOf(event) == "連鎖彈道停止：2枚原目標失效";
         }));
     CHECK(stopLogCount == 1);
-}
-
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_ProjectileCancelLogPutsWinnerOnLeft", "[battle][core]")
-{
-    BattleRuntimeState state;
-    configureRuntimeMovement(state, worldWith({
-        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
-        unit(1, 1, { 900, 900, 0 }, CombatStyle::Ranged),
-    }));
-    state.attacks = attackWorld();
-
-    BattleAttackInstance first{ ordinaryProjectilePayload() };
-    first.id = 10;
-    first.state.attackSourceUnitId = 0;
-    first.frame = 5;
-    first.state.totalFrame = 30;
-    first.state.position = { 500, 500, 0 };
-    first.state.operationType = BattleOperationType::RangedProjectile;
-    first.state.projectileCancelDamage = 10;
-
-    BattleAttackInstance second{ ordinaryProjectilePayload() };
-    second.id = 20;
-    second.state.attackSourceUnitId = 1;
-    second.frame = 5;
-    second.state.totalFrame = 30;
-    second.state.position = { 500, 500, 0 };
-    second.state.operationType = BattleOperationType::HeavyCast;
-    second.state.projectileCancelDamage = 11;
-
-    seedRuntimeUnitsFromWorld(state);
-    appendTrackedAttack(state, std::move(first));
-    appendTrackedAttack(state, std::move(second));
-
-    auto result = runBattleFrame(state);
-
-    REQUIRE(result.logEvents.size() == 1);
-    CHECK(result.logEvents[0].sourceUnitId == 1);
-    CHECK(result.logEvents[0].targetUnitId == 0);
-    CHECK(result.logEvents[0].amount == 17);
-    CHECK(BattleLogTest::textOf(result.logEvents[0]) == "抵消彈道 #20 vs #10（17 - 10 = 7）");
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], "#20", BattleLogTextTone::ProjectileId));
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], "#10", BattleLogTextTone::ProjectileId));
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], " - ", BattleLogTextTone::FormulaValue));
-    CHECK(BattleLogTest::hasSegment(result.logEvents[0], " = ", BattleLogTextTone::FormulaValue));
 }
 
 

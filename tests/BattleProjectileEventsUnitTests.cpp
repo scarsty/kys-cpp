@@ -84,7 +84,7 @@ TEST_CASE("BattleProjectileEvents_CoalescesStopLogsBySourceAndReason", "[battle]
     }
 
     std::vector<BattleLogEvent> logEvents;
-    appendProjectileCancellationLogEvents(world, events, logEvents, false);
+    appendProjectileStatusLogEvents(world, events, logEvents, false);
 
     REQUIRE(logEvents.size() == 1);
     CHECK(logEvents[0].sourceUnitId == 9);

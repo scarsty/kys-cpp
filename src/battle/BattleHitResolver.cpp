@@ -99,7 +99,6 @@ BattleAttackSpawnRequest makeNearbyFollowUpSpawn(
     request.initial.track = true;
     request.initial.operationType = BattleOperationType::RangedProjectile;
     request.initial.visualEffectId = command.prototype.visualEffectId;
-    request.initial.ignoreProjectileCancel = command.prototype.skillId < 0;
     request.initial.scriptedDamage = command.prototype.scriptedDamage;
     request.initial.scriptedStunFrames = command.prototype.scriptedStunFrames;
     request.initial.scriptedBleedStacks = command.prototype.scriptedBleedStacks;
@@ -162,7 +161,6 @@ BattleAttackSpawnRequest makeAreaFollowUpSpawn(
     request.initial.scriptedStunFrames = followUp.stunFrames;
     request.initial.track = true;
     request.initial.operationType = BattleOperationType::RangedProjectile;
-    request.initial.ignoreProjectileCancel = true;
     request.initial.visualEffectId = followUp.effectId;
     request.initial.position = sourcePosition + spawnOffset;
     request.initial.velocity = normalizedFollowUpVelocity(
@@ -712,7 +710,6 @@ BattleHitResolutionResult BattleHitResolver::resolve(
 
     BattleHitShapeInput shapeInput;
     shapeInput.baseDamage = input.skill.resolvedBaseDamage;
-    shapeInput.projectileCancelDamage = input.attackEvent.projectileCancelDamage;
     shapeInput.strengthPct = input.attackEvent.strengthPct;
     shapeInput.frame = input.attackEvent.frame;
     shapeInput.totalFrame = input.attackEvent.totalFrame;

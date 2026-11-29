@@ -17,7 +17,7 @@ enum class BattleVfxFamily
     Count
 };
 
-enum class BattleVfxPhase { Cast, Flight, Impact, Cancel, Strike };
+enum class BattleVfxPhase { Cast, Flight, Impact, Dissipate, Strike };
 
 inline constexpr int BattleStatusFirstEft = 321;
 inline constexpr int BattleStatusLastEft = 328;

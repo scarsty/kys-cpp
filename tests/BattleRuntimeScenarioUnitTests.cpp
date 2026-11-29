@@ -544,42 +544,6 @@ TEST_CASE("BattleRuntimeScenario_ActionProjectileDamageClearsCastState", "[battl
     CHECK(finalDigest.pendingAttackSpawnCount == 0);
 }
 
-TEST_CASE("BattleRuntimeScenario_ProjectileCancellationDigest", "[battle][scenario][runtime]")
-{
-    BattleRuntimeState state;
-    seedScenarioRuntimeUnits(state, {
-        scenarioRuntimeUnit(0, 0, 100, { 100, 100, 0 }),
-        scenarioRuntimeUnit(1, 1, 100, { 900, 900, 0 }),
-    });
-    state.units.requireCore(0).style = CombatStyle::Ranged;
-    state.units.requireCore(1).style = CombatStyle::Ranged;
-    appendScenarioTrackedRootAttack(
-        state,
-        scenarioCancelProjectile(10, 0, 25));
-    appendScenarioTrackedRootAttack(
-        state,
-        scenarioCancelProjectile(20, 1, 12));
-
-    BattleRuntimeSession session(std::move(state));
-
-    auto result = session.runFrame();
-    auto digest = digestScenarioFrame(session.runtime(), result);
-
-    CHECK(digest.attackTypes == std::vector<BattleGameplayEventType>{
-        BattleGameplayEventType::ProjectileMoved,
-        BattleGameplayEventType::ProjectileMoved,
-        BattleGameplayEventType::ProjectileCancelled,
-    });
-    CHECK(std::ranges::find(
-        digest.gameplayTypes,
-        BattleGameplayEventType::ProjectileCancelled) != digest.gameplayTypes.end());
-    CHECK(digestHasLogText(digest, "抵消彈道 #10 vs #20（25 - 12 = 13）"));
-    CHECK(digest.activeAttackCount == 2);
-    CHECK(digest.activeAttackIds == std::vector<int>{ 10, 20 });
-    CHECK(digest.projectileCancelWeakenByAttackId.at(10) == 12);
-    CHECK(digest.projectileCancelWeakenByAttackId.at(20) == 25);
-}
-
 TEST_CASE("BattleRuntimeScenario_ConfiguredHealTargetsLowestHpRatioAlly", "[battle][scenario][runtime][ultimate-effect][vertical]")
 {
     BattleRuntimeSessionCreationInput input;

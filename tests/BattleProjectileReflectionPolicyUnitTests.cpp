@@ -451,38 +451,6 @@ TEST_CASE("BattleFrameRunner_ReflectionChildRejectsAttackSpawnedObserversButKeep
         }) == 1);
 }
 
-TEST_CASE("BattleFrameRunner_ReflectedReturnAppliesInheritedProjectileCancelWeaken",
-          "[battle][core][runtime][projectile_reflection][projectile_cancel]")
-{
-    const auto reflectedDamage = [](int projectileCancelWeaken)
-    {
-        auto frame = hitDamageFrameState(40, 100);
-        auto& state = frame.state;
-        state.attacks.attacks.front().state.projectileCancelWeaken =
-            projectileCancelWeaken;
-        addTypedAttributeModifier(
-            state,
-            1,
-            BattleAttribute::ProjectileReflectChance,
-            AttributeOperation::FlatAdd,
-            100);
-
-        runBattleFrame(state);
-        REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
-        const auto& queuedReturn = state.nextFrame.queuedAttacks().front();
-        CHECK(queuedReturn.initial.projectileCancelWeaken == projectileCancelWeaken);
-        CHECK(queuedReturn.initialFrame == 0);
-
-        const auto returnFrame = runBattleFrame(state);
-        const auto damage = damageLogsFor(returnFrame, 0);
-        REQUIRE(damage.size() == 1);
-        CHECK(damage.front().sourceUnitId == 1);
-        return damage.front().amount;
-    };
-
-    CHECK(reflectedDamage(15) < reflectedDamage(0));
-}
-
 TEST_CASE("BattleFrameRunner_ReflectedReturnUsesItsOwnFlightFramesForDecay",
           "[battle][core][runtime][projectile_reflection][flight]")
 {

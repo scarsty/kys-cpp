@@ -178,12 +178,8 @@ bool stronger(const AreaModifier& candidate, const AreaModifier& current)
         return std::abs(candidate.percent) > std::abs(current.percent);
     case AreaModifierKind::AttackSpawn:
     {
-        const int candidateStrength = std::max(
-            candidate.speedPct ? percentStrength(*candidate.speedPct) : 0,
-            candidate.projectilePressurePct ? percentStrength(*candidate.projectilePressurePct) : 0);
-        const int currentStrength = std::max(
-            current.speedPct ? percentStrength(*current.speedPct) : 0,
-            current.projectilePressurePct ? percentStrength(*current.projectilePressurePct) : 0);
+        const int candidateStrength = candidate.speedPct ? percentStrength(*candidate.speedPct) : 0;
+        const int currentStrength = current.speedPct ? percentStrength(*current.speedPct) : 0;
         return candidateStrength > currentStrength;
     }
     case AreaModifierKind::PeriodicDamage:
@@ -559,7 +555,6 @@ BattleAreaAttackSpawnModifiers BattleAreaEffectSystem::collectAreaAttackSpawnMod
     const auto& source = units.requireCore(sourceUnitId);
     BattleAreaAttackSpawnModifiers result;
     PercentAccumulator speed;
-    PercentAccumulator pressure;
 
     for (const auto ref : areasContainingUnit(
              state,
@@ -590,18 +585,9 @@ BattleAreaAttackSpawnModifiers BattleAreaEffectSystem::collectAreaAttackSpawnMod
                 assert(modifier.speedOverlap);
                 mergePercent(speed, *modifier.speedPct, *modifier.speedOverlap);
             }
-            if (modifier.projectilePressurePct)
-            {
-                assert(modifier.projectilePressureOverlap);
-                mergePercent(
-                    pressure,
-                    *modifier.projectilePressurePct,
-                    *modifier.projectilePressureOverlap);
-            }
         }
     }
     result.speedPct = finishPercent(speed);
-    result.projectilePressurePct = finishPercent(pressure);
     return result;
 }
 

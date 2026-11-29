@@ -393,7 +393,7 @@ inline bool hasProjectilePresentationEvent(const BattlePresentationFrame& frame)
         || hasVisualEvent(frame, BattleVisualEventType::ProjectileHit)
         || hasVisualEvent(frame, BattleVisualEventType::ProjectileExpired)
         || hasVisualEvent(frame, BattleVisualEventType::ProjectileTargetLost)
-        || hasVisualEvent(frame, BattleVisualEventType::ProjectileCancelled)
+        || hasVisualEvent(frame, BattleVisualEventType::ProjectileCleared)
         || hasVisualEvent(frame, BattleVisualEventType::ProjectileBounced);
 }
 

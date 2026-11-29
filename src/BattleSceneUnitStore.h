@@ -10,8 +10,6 @@
 #include <span>
 #include <vector>
 
-class BattleReport;
-
 struct BattleSceneUnitPresentationState
 {
     int unitId = -1;
@@ -48,7 +46,7 @@ public:
     void decreaseTransientPresentationState();
     void updateCombatVisibility(std::span<const KysChess::Battle::BattleGameplayEvent> events);
     bool combatVisible(int unitId) const;
-    BattlePostBattleSummary makePostBattleSummary(const BattleReport& report, int battleResult) const;
+    BattlePostBattleSummary makePostBattleSummary(int battleResult) const;
 
 private:
     const KysChess::Battle::BattleRuntimeSession* runtime_session_ = nullptr;

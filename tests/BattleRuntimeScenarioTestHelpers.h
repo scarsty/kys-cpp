@@ -43,7 +43,6 @@ struct BattleScenarioFrameDigest
     std::vector<int> committedHpDamage;
     std::vector<BattleGameplayEventType> attackTypes;
     std::vector<int> activeAttackIds;
-    std::map<int, int> projectileCancelWeakenByAttackId;
     std::vector<int> roleEffectTargetUnitIds;
 };
 
@@ -136,52 +135,6 @@ inline BattlePendingDamageIntent scenarioPreResolvedDamage(int attackerUnitId, i
     return intent;
 }
 
-inline BattleAttackInstance scenarioCancelProjectile(int id, int attackerUnitId, int cancelDamage)
-{
-    BattleAttackInstance attack{ BattleAttackPayload(
-        BattleAttackDelivery::projectile(),
-        BattleProjectilePayloadClass::combat(),
-        BattleAttackReflectionLineageKind::Ordinary) };
-    attack.id = id;
-    attack.state.attackSourceUnitId = attackerUnitId;
-    attack.frame = 5;
-    attack.state.totalFrame = 30;
-    attack.state.position = { 500, 500, 0 };
-    attack.state.operationType = BattleOperationType::RangedProjectile;
-    attack.state.projectileCancelDamage = cancelDamage;
-    return attack;
-}
-
-inline void appendScenarioTrackedRootAttack(
-    BattleRuntimeState& state,
-    BattleAttackInstance attack)
-{
-    assert(attack.id >= 0);
-    assert(!attack.provenance.valid());
-    assert(!attack.castWork.valid());
-    const auto cast = state.castLifecycle.beginRootCast({
-        .sourceUnitId = attack.state.attackSourceUnitId,
-        .magicId = attack.state.skillId,
-    });
-    const auto reservation = state.castLifecycle.reserveAttack(
-        cast.provenance.castId,
-        { .rootAttack = true });
-    attack.provenance = completeAttackProvenance(
-        reservation.provenance,
-        battleAttackIdFromRuntimeId(attack.id));
-    attack.castWork = reservation.work;
-    state.castLifecycle.transferToLiveAttack(
-        attack.castWork,
-        attack.provenance.attackId);
-    state.effectIntegration.casts.emplace(
-        cast.provenance.castId,
-        BattleEffectCastRuntimeContext{
-            .originalTargetUnitId = attack.state.preferredTargetUnitId,
-        });
-    state.castLifecycle.completeWork(cast.commitBarrier);
-    state.attacks.attacks.push_back(std::move(attack));
-}
-
 inline BattleRescueCellSnapshot scenarioRescueCell(int x, int y, bool walkable = true, bool occupied = false)
 {
     BattleRescueCellSnapshot cell;
@@ -226,9 +179,6 @@ inline BattleScenarioFrameDigest digestScenarioFrame(
     for (const auto& attack : runtime.attacks.attacks)
     {
         digest.activeAttackIds.push_back(attack.id);
-        digest.projectileCancelWeakenByAttackId.emplace(
-            attack.id,
-            attack.state.projectileCancelWeaken);
     }
     std::ranges::sort(digest.activeAttackIds);
 
@@ -241,7 +191,8 @@ inline BattleScenarioFrameDigest digestScenarioFrame(
         case BattleGameplayEventType::ProjectileMoved:
         case BattleGameplayEventType::ProjectileHit:
         case BattleGameplayEventType::ProjectileExpired:
-        case BattleGameplayEventType::ProjectileCancelled:
+        case BattleGameplayEventType::ProjectileTargetLost:
+        case BattleGameplayEventType::ProjectileCleared:
             digest.attackTypes.push_back(event.type);
             break;
         default:

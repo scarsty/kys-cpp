@@ -861,7 +861,6 @@ BattleHitShapeResult BattleDamageSystem::shapeHitDamage(const BattleHitShapeInpu
     assert(input.strengthPct >= 0);
 
     BattleFixed damage = input.baseDamage;
-    damage -= BattleFixed::fromInteger(input.projectileCancelDamage);
     damage = damage.scaled(input.strengthPct, 100);
     const int falloffNumerator = input.totalFrame * 10 - input.frame * 3;
     assert(falloffNumerator >= 0);

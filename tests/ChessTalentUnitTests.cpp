@@ -1017,7 +1017,7 @@ TEST_CASE("verified PvP compositions keep each side's tier under local backbone 
     BattleSceneUnitStore scene;
     scene.initialize(creation.session);
     const BattleReport report;
-    const auto result = buildChessBattleResultTeams(scene.makePostBattleSummary(report, 0), report, prepared, *content, {});
+    const auto result = buildChessBattleResultTeams(scene.makePostBattleSummary(0), report, prepared, *content, {});
     REQUIRE(result[0].units.size() == 1);
     REQUIRE(result[1].units.size() == 1);
     CHECK(result[0].units.front().unit.tier == 3);

@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -17,38 +16,10 @@ namespace KysChess::Battle
 
 namespace
 {
-struct ProjectileCancelCandidate
-{
-    BattleAttackEvent event;
-    int totalDamage = 0;
-    int strongestDamage = 0;
-    int weakestDamage = 0;
-};
-
-struct ProjectileCancelSearchCandidate
-{
-    const BattleAttackInstance* attack{};
-    int team{};
-    double minX{};
-    double maxX{};
-    double minY{};
-    double maxY{};
-};
-
 bool isProjectileOperation(BattleOperationType operationType)
 {
     return operationType == BattleOperationType::RangedProjectile
         || operationType == BattleOperationType::HeavyCast;
-}
-
-bool segmentBoundsCanOverlap(
-    const ProjectileCancelSearchCandidate& lhs,
-    const ProjectileCancelSearchCandidate& rhs)
-{
-    return lhs.minX <= rhs.maxX
-        && rhs.minX <= lhs.maxX
-        && lhs.minY <= rhs.maxY
-        && rhs.minY <= lhs.maxY;
 }
 
 void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& state)
@@ -81,7 +52,6 @@ void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& sta
     event.additionalHitStrengthPcts = state.additionalHitStrengthPcts;
     event.sharedMeleeSplashCount = state.sharedMeleeSplashCount;
     event.suppressNearbyTrackingProjectileProc = state.suppressNearbyTrackingProjectileProc;
-    event.projectileCancelDamage = state.projectileCancelWeaken;
     event.castSubrequestKind = state.castSubrequestKind;
     event.roleAttackEchoActType = state.roleAttackEchoActType;
     event.damageKind = state.damageKind;
@@ -96,28 +66,6 @@ void applyAttackInstance(BattleAttackEvent& event, const BattleAttackInstance& a
     assert(attack.provenance.valid());
     event.provenance = attack.provenance;
     applyAttackPayload(event, attack.state);
-}
-
-BattleAttackEvent makeProjectileCancelEvent(const BattleAttackInstance& lhs, const BattleAttackInstance& rhs)
-{
-    BattleAttackEvent event;
-    event.type = BattleAttackEventType::ProjectileCancel;
-    event.attackId = lhs.id;
-    event.otherAttackId = rhs.id;
-    event.preferredTargetUnitId = lhs.state.preferredTargetUnitId;
-    event.sourceUnitId = lhs.state.attackSourceUnitId;
-    event.otherSourceUnitId = rhs.state.attackSourceUnitId;
-    event.projectileCancelDamage = scaleProjectileCancelDamage(
-        lhs.state.projectileCancelDamage,
-        lhs.state.operationType);
-    event.otherProjectileCancelDamage = scaleProjectileCancelDamage(
-        rhs.state.projectileCancelDamage,
-        rhs.state.operationType);
-    assert(lhs.provenance.valid());
-    assert(rhs.provenance.valid());
-    event.provenance = lhs.provenance;
-    event.otherProvenance = rhs.provenance;
-    return event;
 }
 
 BattleAttackEvent makeAttackEvent(
@@ -143,87 +91,12 @@ BattleAttackEvent makeWaveContactEvent(
     return event;
 }
 
-ProjectileCancelCandidate makeProjectileCancelCandidate(
-    const BattleAttackInstance& lhs,
-    const BattleAttackInstance& rhs)
-{
-    ProjectileCancelCandidate candidate;
-    candidate.event = makeProjectileCancelEvent(lhs, rhs);
-    candidate.totalDamage = candidate.event.projectileCancelDamage + candidate.event.otherProjectileCancelDamage;
-    candidate.strongestDamage = std::max(
-        candidate.event.projectileCancelDamage,
-        candidate.event.otherProjectileCancelDamage);
-    candidate.weakestDamage = std::min(
-        candidate.event.projectileCancelDamage,
-        candidate.event.otherProjectileCancelDamage);
-    return candidate;
-}
-
-bool betterProjectileCancelCandidate(
-    const ProjectileCancelCandidate& lhs,
-    const ProjectileCancelCandidate& rhs)
-{
-    if (lhs.totalDamage != rhs.totalDamage)
-    {
-        return lhs.totalDamage > rhs.totalDamage;
-    }
-    if (lhs.strongestDamage != rhs.strongestDamage)
-    {
-        return lhs.strongestDamage > rhs.strongestDamage;
-    }
-    if (lhs.weakestDamage != rhs.weakestDamage)
-    {
-        return lhs.weakestDamage > rhs.weakestDamage;
-    }
-    if (lhs.event.attackId != rhs.event.attackId)
-    {
-        return lhs.event.attackId < rhs.event.attackId;
-    }
-    return lhs.event.otherAttackId < rhs.event.otherAttackId;
-}
-
-ProjectileCancelSearchCandidate makeProjectileCancelSearchCandidate(
-    const BattleAttackInstance& attack,
-    int team,
-    double hitRadius)
-{
-    ProjectileCancelSearchCandidate candidate;
-    candidate.attack = &attack;
-    candidate.team = team;
-    candidate.minX = std::min(attack.previousPosition.x, attack.state.position.x) - hitRadius;
-    candidate.maxX = std::max(attack.previousPosition.x, attack.state.position.x) + hitRadius;
-    candidate.minY = std::min(attack.previousPosition.y, attack.state.position.y) - hitRadius;
-    candidate.maxY = std::max(attack.previousPosition.y, attack.state.position.y) + hitRadius;
-    return candidate;
-}
-
-bool projectileCancelSearchCandidateLess(
-    const ProjectileCancelSearchCandidate& lhs,
-    const ProjectileCancelSearchCandidate& rhs)
-{
-    if (lhs.minX != rhs.minX)
-    {
-        return lhs.minX < rhs.minX;
-    }
-    return lhs.attack->id < rhs.attack->id;
-}
-
 bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
 {
     return isProjectileOperation(attack.operationType);
 }
 
 }  // namespace
-
-int scaleProjectileCancelDamage(int damage, BattleOperationType operationType)
-{
-    if (damage <= 0)
-    {
-        return 0;
-    }
-
-    return std::max(1, (damage * battleOperationDamagePct(operationType) + 99) / 100);
-}
 
 void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
 {
@@ -288,7 +161,6 @@ BattleAttackEvent BattleAttackState::spawn(
     assert(request.initial.bounceRange >= 0);
     assert(request.initial.bounceChancePct >= 0 && request.initial.bounceChancePct <= 100);
     assert(request.initial.bounceRollPct >= 0 && request.initial.bounceRollPct < 100);
-    assert(request.initial.projectilePressurePct >= 0);
     assert(request.initial.projectileClearRadiusPct == 0
         || request.initial.projectileClearRadiusPct >= 100);
     assert(request.provenance.valid());
@@ -348,7 +220,6 @@ void BattleAttackState::tick(
 {
     assert(hitRadius > 0.0);
     assert(minimumVectorNorm > 0.0);
-    assert(projectileGraceFrames >= 0);
     assert(bounceSpawnDistance > 0.0);
     assert(defaultProjectileSpeed > 0.0);
     assert(minimumBounceTotalFrame > 0);
@@ -379,6 +250,12 @@ void BattleAttackState::tick(
     {
         auto& attack = attacks[i];
         events.push_back(makeAttackEvent(BattleAttackEventType::Moved, attack));
+
+        if (attack.scheduledFinishReason == AttackFinishReason::ProjectileCleared)
+        {
+            events.push_back(makeAttackEvent(BattleAttackEventType::ProjectileCleared, attack));
+            continue;
+        }
 
         if (isBattleWave(attack.state.attackForm))
         {
@@ -612,39 +489,13 @@ void BattleAttackState::clearProjectilesAlongPaths(const BattleRuntimeUnits& uni
             }
         }
     }
-    // Collect first so opposing sweeps cancel each other independently of spawn order.
+    // 先收集命中的彈道，讓雙方的掃掠不受生成順序影響。
     for (const size_t i : cleared)
     {
         auto& target = attacks[i];
         target.noHurt = true;
         target.frame = target.state.totalFrame;
-        target.scheduledFinishReason = AttackFinishReason::ProjectileCancelled;
-    }
-}
-
-void BattleAttackState::applyProjectileCancelDamage(const BattleAttackEvent& event)
-{
-    assert(event.type == BattleAttackEventType::ProjectileCancel);
-    assert(event.attackId >= 0);
-    assert(event.otherAttackId >= 0);
-    assert(event.projectileCancelDamage >= 0);
-    assert(event.otherProjectileCancelDamage >= 0);
-
-    auto& lhs = requireById(attacks, event.attackId);
-    auto& rhs = requireById(attacks, event.otherAttackId);
-    lhs.state.projectileCancelWeaken += event.otherProjectileCancelDamage;
-    rhs.state.projectileCancelWeaken += event.projectileCancelDamage;
-    if (lhs.state.projectileCancelWeaken > event.projectileCancelDamage)
-    {
-        lhs.noHurt = true;
-        lhs.frame = std::max(lhs.state.totalFrame - 5, lhs.frame);
-        lhs.scheduledFinishReason = AttackFinishReason::ProjectileCancelled;
-    }
-    if (rhs.state.projectileCancelWeaken > event.otherProjectileCancelDamage)
-    {
-        rhs.noHurt = true;
-        rhs.frame = std::max(rhs.state.totalFrame - 5, rhs.frame);
-        rhs.scheduledFinishReason = AttackFinishReason::ProjectileCancelled;
+        target.scheduledFinishReason = AttackFinishReason::ProjectileCleared;
     }
 }
 
@@ -1081,7 +932,6 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.state.through = false;
     bounce.noHurt = false;
     bounce.contactsSuppressed = source.contactsSuppressed;
-    bounce.state.ignoreProjectileCancel = true;
     bounce.frame = 0;
     bounce.state.bounceRemaining = std::max(0, source.state.bounceRemaining - 1);
     // 按原始傷害累加百分點；100%、75%、50%，不逐跳複乘。
@@ -1115,87 +965,6 @@ void BattleAttackState::finishAttack(
         attack.castWork,
         CastWorkResult::attackFinished(reason));
     attack.castWork = {};
-}
-
-void BattleAttackState::appendProjectileCancelEvents(
-    const BattleRuntimeUnits& units,
-    std::pmr::vector<BattleAttackEvent>& events) const
-{
-    assert(std::ranges::none_of(
-        attacks,
-        [](const BattleAttackInstance& attack)
-        {
-            return attack.pendingContact.has_value();
-        }));
-
-    auto* memoryResource = events.get_allocator().resource();
-    std::pmr::vector<ProjectileCancelSearchCandidate> searchCandidates(memoryResource);
-    searchCandidates.reserve(attacks.size());
-    for (const auto& attack : attacks)
-    {
-        if (attack.noHurt
-            || attack.state.ignoreProjectileCancel
-            || attack.frame < projectileGraceFrames
-            || attack.provenance.cast.ultimate)
-        {
-            continue;
-        }
-        const auto& attacker = units.requireCore(attack.state.attackSourceUnitId);
-        searchCandidates.push_back(makeProjectileCancelSearchCandidate(attack, attacker.team, hitRadius));
-    }
-    if (searchCandidates.size() < 2)
-    {
-        return;
-    }
-
-    std::sort(searchCandidates.begin(), searchCandidates.end(), projectileCancelSearchCandidateLess);
-
-    std::pmr::vector<ProjectileCancelCandidate> candidates(memoryResource);
-    for (size_t i = 0; i + 1 < searchCandidates.size(); ++i)
-    {
-        const auto& lhs = searchCandidates[i];
-        for (size_t j = i + 1; j < searchCandidates.size(); ++j)
-        {
-            const auto& rhs = searchCandidates[j];
-            if (rhs.minX > lhs.maxX)
-            {
-                break;
-            }
-            if (lhs.team == rhs.team)
-            {
-                continue;
-            }
-            if (!segmentBoundsCanOverlap(lhs, rhs))
-            {
-                continue;
-            }
-            if (battleSegmentsWithinRadius(
-                    lhs.attack->previousPosition,
-                    lhs.attack->state.position,
-                    rhs.attack->previousPosition,
-                    rhs.attack->state.position,
-                    hitRadius,
-                    false))
-            {
-                candidates.push_back(makeProjectileCancelCandidate(*lhs.attack, *rhs.attack));
-            }
-        }
-    }
-
-    std::sort(candidates.begin(), candidates.end(), betterProjectileCancelCandidate);
-    std::pmr::unordered_set<int> usedAttackIds(memoryResource);
-    usedAttackIds.reserve(candidates.size() * 2);
-    for (auto& candidate : candidates)
-    {
-        if (usedAttackIds.contains(candidate.event.attackId)
-            || usedAttackIds.contains(candidate.event.otherAttackId))
-        {
-            continue;
-        }
-        usedAttackIds.insert(candidate.event.attackId);
-        usedAttackIds.insert(candidate.event.otherAttackId);
-        events.push_back(std::move(candidate.event));
-    }
 }
 
 }  // namespace KysChess::Battle

@@ -55,7 +55,7 @@ TEST_CASE("BattleLogPresenter_PreservesEffectNamesAlongsideCharacterLabels", "[b
     BattleReportBuilder builder;
     builder.recordStatus(&source, &target, BattleLogCategory::Status, BattleLogPerspective::Targeted,
         battleLogText("眩暈（70幀）"), 12, BattleStatusSemanticId::Stun,
-        BattleResourceSemanticId::None, 70, 0, 0, 0, -1, -1, 0, "magic", "獅子吼");
+        BattleResourceSemanticId::None, 70, 0, 0, 0, -1, 0, "magic", "獅子吼");
     builder.recordHeal(&source, &source, 50, battleLogText("效果治療"), 13,
         BattleResourceSemanticId::HitPoints, 0, "magic", "九陽神功");
     builder.recordDamage(&source, &target, 18, "九陽神功", 14, {}, 106, 0, "magic", "九陽神功");
@@ -153,13 +153,12 @@ TEST_CASE("BattleLogPresenter_FiltersByParticipantAndCategory", "[battle][log_pr
     CHECK_FALSE(battleLogEntryMatchesFilter(model.entries[1], filter));
 }
 
-TEST_CASE("BattleLogPresenter_ClassifiesCastCancelAndLifecycleCategories", "[battle][log_presenter]")
+TEST_CASE("BattleLogPresenter_ClassifiesCastAndLifecycleCategories", "[battle][log_presenter]")
 {
     auto attacker = BattleLogTest::reportUnit(101, 1, 0, 11, "段譽");
     auto defender = BattleLogTest::reportUnit(202, 2, 1, 12, "岳不群");
     BattleReportBuilder builder;
     builder.recordStatus(&attacker, &defender, KysChess::Battle::BattleLogCategory::Cast, KysChess::Battle::BattleLogPerspective::Targeted, KysChess::Battle::battleLogText("施放六脈神劍"), 10);
-    builder.recordStatus(&attacker, &defender, KysChess::Battle::BattleLogCategory::ProjectileCancel, KysChess::Battle::BattleLogPerspective::Targeted, KysChess::Battle::battleLogText("抵消彈道 #34 vs #29（100 - 65 = 35）"), 11);
     builder.recordKill(&attacker, &defender, 12);
     builder.recordDeath(&defender, 12);
 
@@ -169,38 +168,29 @@ TEST_CASE("BattleLogPresenter_ClassifiesCastCancelAndLifecycleCategories", "[bat
 
     auto model = BattleLogPresenter().present(summary, builder.report());
 
-    REQUIRE(model.entries.size() == 4);
+    REQUIRE(model.entries.size() == 3);
     CHECK(model.entries[0].category == BattleLogEntryCategory::Cast);
-    CHECK(model.entries[1].category == BattleLogEntryCategory::ProjectileCancel);
+    CHECK(model.entries[1].category == BattleLogEntryCategory::Lifecycle);
     CHECK(model.entries[2].category == BattleLogEntryCategory::Lifecycle);
-    CHECK(model.entries[3].category == BattleLogEntryCategory::Lifecycle);
 
     BattleLogFilter castFilter;
     castFilter.category = BattleLogEntryCategory::Cast;
     CHECK(battleLogEntryMatchesFilter(model.entries[0], castFilter));
     CHECK_FALSE(battleLogEntryMatchesFilter(model.entries[1], castFilter));
 
-    BattleLogFilter cancelFilter;
-    cancelFilter.category = BattleLogEntryCategory::ProjectileCancel;
-    CHECK_FALSE(battleLogEntryMatchesFilter(model.entries[0], cancelFilter));
-    CHECK(battleLogEntryMatchesFilter(model.entries[1], cancelFilter));
-
     BattleLogFilter lifecycleFilter;
     lifecycleFilter.category = BattleLogEntryCategory::Lifecycle;
     CHECK_FALSE(battleLogEntryMatchesFilter(model.entries[0], lifecycleFilter));
-    CHECK_FALSE(battleLogEntryMatchesFilter(model.entries[1], lifecycleFilter));
+    CHECK(battleLogEntryMatchesFilter(model.entries[1], lifecycleFilter));
     CHECK(battleLogEntryMatchesFilter(model.entries[2], lifecycleFilter));
-    CHECK(battleLogEntryMatchesFilter(model.entries[3], lifecycleFilter));
 }
 
-TEST_CASE("BattleLogPresenter_ColorsFramesDurationsProjectileIdsAndFormulas", "[battle][log_presenter]")
+TEST_CASE("BattleLogPresenter_ColorsFramesAndDurations", "[battle][log_presenter]")
 {
     using KysChess::Battle::BattleLogTextSegment;
     using KysChess::Battle::BattleLogTextTone;
     constexpr auto durationTone = BattleLogTextTone::DurationValue;
     constexpr auto frameTone = BattleLogTextTone::FrameValue;
-    constexpr auto formulaTone = BattleLogTextTone::FormulaValue;
-    constexpr auto projectileTone = BattleLogTextTone::ProjectileId;
 
     auto attacker = BattleLogTest::reportUnit(101, 1, 0, 11, "段譽");
     auto defender = BattleLogTest::reportUnit(202, 2, 1, 12, "岳不群");
@@ -211,25 +201,14 @@ TEST_CASE("BattleLogPresenter_ColorsFramesDurationsProjectileIdsAndFormulas", "[
         { "幀", BattleLogTextTone::DurationValue },
         { "）", BattleLogTextTone::SkillName },
     }, 13);
-    builder.recordStatus(&attacker, &defender, KysChess::Battle::BattleLogCategory::ProjectileCancel, KysChess::Battle::BattleLogPerspective::Targeted, {
-        { "抵消彈道 ", BattleLogTextTone::SkillName },
-        { "#34", BattleLogTextTone::ProjectileId },
-        { " vs ", BattleLogTextTone::SkillName },
-        { "#29", BattleLogTextTone::ProjectileId },
-        { "（", BattleLogTextTone::SkillName },
-        { "100 - 65 = 35", BattleLogTextTone::FormulaValue },
-        { "）", BattleLogTextTone::SkillName },
-    }, 14);
-
     BattlePostBattleSummary summary;
     summary.allies.push_back(summaryUnit(101, 0, "段譽"));
     summary.enemies.push_back(summaryUnit(202, 1, "岳不群"));
 
     auto model = BattleLogPresenter().present(summary, builder.report());
 
-    REQUIRE(model.entries.size() == 2);
+    REQUIRE(model.entries.size() == 1);
     CHECK(model.entries[0].plainText() == "[  13F] 段譽 對 岳不群：眩暈（12幀）");
-    CHECK(model.entries[1].plainText() == "[  14F] 段譽 對 岳不群：抵消彈道 #34 vs #29（100 - 65 = 35）");
 
     auto hasSegment = [](const BattleLogEntryView& entry, std::string_view text, BattleLogTextTone tone)
     {
@@ -245,9 +224,6 @@ TEST_CASE("BattleLogPresenter_ColorsFramesDurationsProjectileIdsAndFormulas", "[
     CHECK(hasSegment(model.entries[0], "  13F", frameTone));
     CHECK(hasSegment(model.entries[0], "12", durationTone));
     CHECK(hasSegment(model.entries[0], "幀", durationTone));
-    CHECK(hasSegment(model.entries[1], "#34", projectileTone));
-    CHECK(hasSegment(model.entries[1], "#29", projectileTone));
-    CHECK(hasSegment(model.entries[1], "100 - 65 = 35", formulaTone));
 }
 
 TEST_CASE("BattleLogPresenter_SourceOnlyStatusUsesSourceFocusedOrdering", "[battle][log_presenter]")

@@ -83,7 +83,7 @@ private:
     void spawnContact(const BattleAttackEffect& projectile, int targetUnitId, bool strong, Effects& effects) const;
     template <class Effects>
     void expireProjectile(const KysChess::Battle::BattleVisualEvent& event, Effects& effects) const;
-    void cancelProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
+    void dissipateProjectile(const KysChess::Battle::BattleVisualEvent& event) const;
     template <class Effects>
     void bounceProjectile(const KysChess::Battle::BattleVisualEvent& event, Effects& effects) const;
     template <class Effects>
@@ -190,17 +190,6 @@ inline void finishProjectile(BattleAttackEffect& effect, int fadeFrames)
     effect.Frame = std::max(effect.Frame, effect.TotalFrame - fadeFrames);
 }
 
-inline int projectileRelatedAttackIdFor(const KysChess::Battle::BattleVisualEvent& event)
-{
-    switch (event.type)
-    {
-    case KysChess::Battle::BattleVisualEventType::ProjectileCancelled:
-    case KysChess::Battle::BattleVisualEventType::ProjectileBounced:
-        return event.amount;
-    default:
-        return -1;
-    }
-}
 }    // namespace BattleSceneFrameApplierDetail
 
 template <class Effects>
@@ -361,8 +350,8 @@ void BattleSceneFrameApplier::applyVisualEvent(
         expireProjectile(event, effects);
         break;
     case BattleVisualEventType::ProjectileTargetLost:
-    case BattleVisualEventType::ProjectileCancelled:
-        cancelProjectile(event);
+    case BattleVisualEventType::ProjectileCleared:
+        dissipateProjectile(event);
         break;
     case BattleVisualEventType::ProjectileBounced:
         bounceProjectile(event, effects);

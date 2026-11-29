@@ -64,7 +64,6 @@ TEST_CASE("battle result retains both dense rosters and ranks skill contribution
             unit.dead = index != 0;
             unit.hpRemaining = index == 0 ? 77 : 0;
             unit.maxHpRemaining = 200;
-            unit.cancelDmg = index;
             (side == 0 ? summary.allies : summary.enemies).push_back(unit);
         }
     auto attacker = BattleLogTest::reportUnit(1, 10, 0, 0, "測試棋子");
@@ -90,7 +89,6 @@ TEST_CASE("battle result retains both dense rosters and ranks skill contribution
     const auto& first = teams[0].units.front();
     CHECK(first.unit.identity.battleId == 1);
     CHECK(first.unit.dead);
-    CHECK(first.unit.cancelDmg == 1);
     CHECK(first.unit.star == 3);
     CHECK(first.damageDealt == 85);
     CHECK(first.dps == 28);

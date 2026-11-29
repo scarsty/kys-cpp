@@ -1,7 +1,5 @@
 #include "BattleReportCollector.h"
 
-#include <algorithm>
-
 namespace
 {
 
@@ -67,12 +65,6 @@ void BattleReportCollector::consumeLog(
             event.semanticSourceName);
         return;
     case BattleLogEventType::Status:
-        if (event.category == KysChess::Battle::BattleLogCategory::ProjectileCancel)
-        {
-            const int cancelledPotentialDamage = std::min(event.amount, event.secondaryAmount);
-            builder_.recordProjectileCancel(event.sourceUnitId, cancelledPotentialDamage);
-            builder_.recordProjectileCancel(event.targetUnitId, cancelledPotentialDamage);
-        }
         builder_.recordStatus(
             resolveUnit(session, event.sourceUnitId),
             resolveUnit(session, event.targetUnitId),
@@ -87,7 +79,6 @@ void BattleReportCollector::consumeLog(
             event.previousAmount,
             event.newAmount,
             event.effectId,
-            event.otherEffectId,
             event.semanticSourceTeam,
             event.semanticSourceKind,
             event.semanticSourceName,

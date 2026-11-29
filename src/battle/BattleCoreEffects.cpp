@@ -173,6 +173,7 @@ std::string_view attributeLabel(BattleAttribute attribute)
     case BattleAttribute::CriticalChance: return "暴擊率";
     case BattleAttribute::CriticalDamage: return "暴擊傷害";
     case BattleAttribute::DodgeChance: return "閃避率";
+    case BattleAttribute::MissChance: return "落空率";
     case BattleAttribute::BlockChance: return "格擋率";
     case BattleAttribute::DamageReduction: return "減傷";
     case BattleAttribute::SkillDamage: return "武功傷害";

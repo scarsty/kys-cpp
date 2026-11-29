@@ -1,5 +1,4 @@
 #include "BattleSceneUnitStore.h"
-#include "BattleReport.h"
 #include "BattleSceneTestRuntimeFixture.h"
 
 #include "ChessBattleEffectTypes.h"
@@ -245,8 +244,7 @@ TEST_CASE("BattleSceneUnitStore_InitializesSummonedClonePlacementAndSummary", "[
     CHECK(cloneUnit.grid.x == 3);
     CHECK(cloneUnit.grid.y == 4);
 
-    BattleReport report;
-    const auto summary = store.makePostBattleSummary(report, 0);
+    const auto summary = store.makePostBattleSummary(0);
     REQUIRE(summary.allies.size() == 2);
     CHECK(summary.allies[0].tier == 3);
     CHECK(summary.allies[1].identity.battleId == cloneUnitId);

@@ -54,8 +54,6 @@ struct ChessBattleUnitAnalysis
     int magicPointsRestored{};
     int magicPointsDrained{};
     int magicPointsDrainEvents{};
-    int projectilePotentialDamageCancelled{};
-    int projectileCancellations{};
     int blocks{};
     int dodges{};
     int poisonPayloadEvents{};
@@ -107,13 +105,6 @@ struct ChessBattleEffectActivation
     std::optional<std::string> abilityName;
     std::optional<int> poisonPercent;
     std::optional<int> scheduledTicks;
-    std::optional<int> sourceProjectileId;
-    std::optional<int> opposingProjectileId;
-    std::optional<int> sourceValueBefore;
-    std::optional<int> opposingValueBefore;
-    std::optional<int> cancelledPotentialDamage;
-    std::optional<int> sourceValueAfter;
-    std::optional<int> opposingValueAfter;
     std::optional<int> stackCount;
 };
 

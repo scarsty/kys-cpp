@@ -1,6 +1,5 @@
 #include "BattleSceneUnitStore.h"
 
-#include "BattleReport.h"
 #include "BattleSceneRenderMath.h"
 
 #include <cassert>
@@ -195,16 +194,14 @@ bool BattleSceneUnitStore::combatVisible(int unitId) const
     return requirePresentation(unitId).combatRevealFrames > 0;
 }
 
-BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(
-    const BattleReport& report,
-    int battleResult) const
+BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(int battleResult) const
 {
     assert(runtime_session_);
     BattlePostBattleSummary summary;
     summary.outcome = runtime_session_->runtime().result.outcome;
     summary.battleResult = battleResult;
 
-    auto append = [this, &report](const KysChess::Battle::BattleRuntimeUnit& source, std::vector<BattlePostBattleUnitSummary>& target)
+    const auto append = [](const KysChess::Battle::BattleRuntimeUnit& source, std::vector<BattlePostBattleUnitSummary>& target)
     {
         BattlePostBattleUnitSummary unit;
         unit.identity = source.identity();
@@ -222,7 +219,6 @@ BattlePostBattleSummary BattleSceneUnitStore::makePostBattleSummary(
         unit.hpRemaining = source.vitals.hp;
         unit.maxHpRemaining = source.vitals.maxHp;
         unit.dead = !source.alive;
-        unit.cancelDmg = report.projectilePotentialDamageCancelledForUnit(source.id);
         target.push_back(std::move(unit));
     };
 

@@ -142,7 +142,6 @@ struct BattleAttackPotencySnapshot
 struct BattleHitShapeInput
 {
     BattleFixed baseDamage;
-    int projectileCancelDamage = 0;
     int strengthPct = 100;
     int frame = 0;
     int totalFrame = 1;

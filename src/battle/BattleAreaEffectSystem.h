@@ -145,7 +145,6 @@ struct BattleAreaAttackSpawnModifiers
 {
     std::optional<bool> tracking;
     std::optional<int> speedPct;
-    std::optional<int> projectilePressurePct;
 };
 
 struct BattleAreaDamageRedirect

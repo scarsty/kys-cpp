@@ -152,7 +152,7 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
         case BattleVfxPhase::Cast: return {{.62f, .62f}, .90f};
         case BattleVfxPhase::Flight: return {{.54f, .46f}, 1};
         case BattleVfxPhase::Impact: return {{.74f, .74f}, 1};
-        case BattleVfxPhase::Cancel: return {{.78f, .78f}, .85f};
+        case BattleVfxPhase::Dissipate: return {{.78f, .78f}, .85f};
         default: std::unreachable();
         }
     }
@@ -262,7 +262,7 @@ void collectBattleVfxAssets(std::set<int>& assets, int effectId, bool needsWave)
     const auto profile = battleWugongVfxProfile(effectId);
     if (!profile) return;
     for (auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact,
-        BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
+        BattleVfxPhase::Dissipate, BattleVfxPhase::Strike})
         assets.insert(battleWugongEftId(*profile, phase));
     const int wave = definition(profile->family).waveEft;
     if (needsWave || wave >= 0) assets.insert(battleWaveEftId(profile->family));

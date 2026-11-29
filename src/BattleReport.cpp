@@ -22,18 +22,6 @@ void assignTarget(BattleReportEvent& event, const KysChess::Battle::BattleRuntim
 }
 }  // namespace
 
-int BattleReport::projectilePotentialDamageCancelledForUnit(int unitId) const
-{
-    const auto it = projectilePotentialDamageCancelledByUnit_.find(unitId);
-    return it == projectilePotentialDamageCancelledByUnit_.end() ? 0 : it->second;
-}
-
-int BattleReport::projectileCancellationCountForUnit(int unitId) const
-{
-    const auto it = projectileCancellationCountByUnit_.find(unitId);
-    return it == projectileCancellationCountByUnit_.end() ? 0 : it->second;
-}
-
 void BattleReportBuilder::recordDamage(
     const KysChess::Battle::BattleRuntimeUnit* attacker,
     const KysChess::Battle::BattleRuntimeUnit* defender,
@@ -157,7 +145,6 @@ void BattleReportBuilder::recordStatus(
     int previousValue,
     int newValue,
     int effectId,
-    int secondaryEffectId,
     int semanticSourceTeam,
     std::string semanticSourceKind,
     std::string semanticSourceName,
@@ -191,7 +178,6 @@ void BattleReportBuilder::recordStatus(
     event.previousValue = previousValue;
     event.newValue = newValue;
     event.effectId = effectId;
-    event.secondaryEffectId = secondaryEffectId;
     event.sourceKind = std::move(semanticSourceKind);
     event.skillName = std::move(skillName);
     event.skillId = skillId;
@@ -264,14 +250,6 @@ void BattleReportBuilder::recordDeath(const KysChess::Battle::BattleRuntimeUnit*
     event.frame = frame;
     assignTarget(event, *unit);
     report_.events_.push_back(std::move(event));
-}
-
-void BattleReportBuilder::recordProjectileCancel(int unitId, int damage)
-{
-    assert(unitId >= 0);
-    assert(damage >= 0);
-    report_.projectilePotentialDamageCancelledByUnit_[unitId] += damage;
-    ++report_.projectileCancellationCountByUnit_[unitId];
 }
 
 void BattleReportBuilder::recordBattleEnd(int frame, int battleResult)

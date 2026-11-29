@@ -18,10 +18,10 @@ constexpr int popupRowHeight = 40;
 constexpr std::array<UiRect, 7> controls{ { { 48, 124, 312, 44 }, { 372, 124, 312, 44 }, { 696, 124, 312, 44 }, { 1020, 124, 212, 44 }, { 48, 632, 200, 44 }, { 264, 632, 200, 44 }, { 1008, 632, 224, 44 } } };
 constexpr std::array categories{
     BattleLogEntryCategory::Any, BattleLogEntryCategory::Damage, BattleLogEntryCategory::Heal,
-    BattleLogEntryCategory::Status, BattleLogEntryCategory::Cast, BattleLogEntryCategory::ProjectileCancel,
+    BattleLogEntryCategory::Status, BattleLogEntryCategory::Cast,
     BattleLogEntryCategory::Lifecycle, BattleLogEntryCategory::BattleEnd
 };
-constexpr std::array categoryLabels{ "全部類型", "傷害", "治療", "狀態", "施放", "彈道取消", "擊倒", "戰鬥結束" };
+constexpr std::array categoryLabels{ "全部類型", "傷害", "治療", "狀態", "施放", "擊倒", "戰鬥結束" };
 
 Color segmentColor(KysChess::Battle::BattleLogTextTone tone)
 {
@@ -37,7 +37,6 @@ Color segmentColor(KysChess::Battle::BattleLogTextTone tone)
         return negative;
     case Tone::SkillName:
     case Tone::ResourceValue:
-    case Tone::ProjectileId:
         return context;
     case Tone::DamageValue:
     case Tone::FormulaValue:

@@ -70,32 +70,22 @@ BattleAttackEffect& BattleSceneFrameApplier::createProjectile(
     return bindings_.attackEffects.back();
 }
 
-void BattleSceneFrameApplier::cancelProjectile(
+void BattleSceneFrameApplier::dissipateProjectile(
     const KysChess::Battle::BattleVisualEvent& event) const
 {
-    const auto cancel = [&](int attackId, bool destroyed)
+    auto* effect = findProjectile(event.effectId);
+    if (!effect) return;
+    BattleSceneFrameApplierDetail::finishProjectile(*effect, 3);
+    if (effect->WugongVfx)
     {
-        auto* effect = findProjectile(attackId);
-        if (!effect || !destroyed) return;
-        BattleSceneFrameApplierDetail::finishProjectile(*effect, 3);
-        if (effect->WugongVfx)
-        {
-            auto dissipate = *effect;
-            dissipate.WugongPhase = BattleVfxPhase::Cancel;
-            dissipate.Frame = 0;
-            dissipate.TotalFrame = 6;
-            dissipate.VisualAttackId = -1;
-            dissipate.HasLaunchPose = false;
-            dissipate.Trail.clear();
-            bindings_.attackEffects.push_back(std::move(dissipate));
-        }
-    };
-    cancel(event.effectId, event.projectileDestroyed
-        || event.type == KysChess::Battle::BattleVisualEventType::ProjectileTargetLost);
-    const int relatedAttackId = BattleSceneFrameApplierDetail::projectileRelatedAttackIdFor(event);
-    if (relatedAttackId >= 0)
-    {
-        cancel(relatedAttackId, event.otherProjectileDestroyed);
+        auto dissipate = *effect;
+        dissipate.WugongPhase = BattleVfxPhase::Dissipate;
+        dissipate.Frame = 0;
+        dissipate.TotalFrame = 6;
+        dissipate.VisualAttackId = -1;
+        dissipate.HasLaunchPose = false;
+        dissipate.Trail.clear();
+        bindings_.attackEffects.push_back(std::move(dissipate));
     }
 }
 

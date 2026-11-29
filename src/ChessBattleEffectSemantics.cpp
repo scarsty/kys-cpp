@@ -404,6 +404,7 @@ bool battleAttributeUsesPercentagePoints(BattleAttribute attribute)
     case BattleAttribute::CriticalChance:
     case BattleAttribute::CriticalDamage:
     case BattleAttribute::DodgeChance:
+    case BattleAttribute::MissChance:
     case BattleAttribute::BlockChance:
     case BattleAttribute::DamageReduction:
     case BattleAttribute::SkillDamage:

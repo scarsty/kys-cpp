@@ -15,7 +15,7 @@ TEST_CASE("Every registered martial family resolves all phases without entering 
     for (int i = 0; i < static_cast<int>(BattleVfxFamily::Count); ++i)
     {
         const auto family = static_cast<BattleVfxFamily>(i);
-        for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact, BattleVfxPhase::Cancel})
+        for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact, BattleVfxPhase::Dissipate})
         {
             const int id = battleWugongEftId(family, phase);
             const auto profile = battleWugongVfxProfile(id);
@@ -40,7 +40,7 @@ TEST_CASE("Preloading follows the renderer through aliased strikes, waves and in
         collectBattleVfxAssets(assets, id);
         CHECK(assets.contains(id));
         for (auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact,
-            BattleVfxPhase::Cancel, BattleVfxPhase::Strike})
+            BattleVfxPhase::Dissipate, BattleVfxPhase::Strike})
             CHECK(assets.contains(battleWugongEftId(profile, phase)));
     }
     const auto family = BattleVfxFamily::Eft390;

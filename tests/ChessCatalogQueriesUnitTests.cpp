@@ -593,7 +593,6 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
             CHECK(character.abilities[0].details.back().text.contains("追加2次20%傷害"));
             CHECK(character.abilities[1].details.back().text.contains("三次35%"));
             CHECK(character.abilities[1].details.back().text.contains("穿透"));
-            CHECK_FALSE(character.abilities[1].details.back().text.contains("抵消或削弱"));
         }
         for (const auto& ability : character.abilities)
             for (const auto& row : ability.details)

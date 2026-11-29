@@ -271,12 +271,10 @@ ChessSha256 areaModifierContentHash(const AreaModifier& modifier)
         static_cast<int>(modifier.damageChannel),
         modifier.tracking,
         modifier.speedPct,
-        modifier.projectilePressurePct,
         modifier.blockedDirection,
         static_cast<int>(modifier.overlap),
         modifier.trackingOverlap,
-        modifier.speedOverlap,
-        modifier.projectilePressureOverlap);
+        modifier.speedOverlap);
 }
 
 std::vector<ChessSha256> areaModifierContentHashes(

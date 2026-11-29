@@ -68,8 +68,6 @@ BattleLogEntryCategory toEntryCategory(BattleLogCategory category)
     {
     case BattleLogCategory::Cast:
         return BattleLogEntryCategory::Cast;
-    case BattleLogCategory::ProjectileCancel:
-        return BattleLogEntryCategory::ProjectileCancel;
     case BattleLogCategory::Status:
         return BattleLogEntryCategory::Status;
     }
@@ -264,7 +262,6 @@ void appendRoleRows(
         auto label = labels.find(unit.identity.battleId);
         row.name = label != labels.end() ? label->second : unit.identity.name;
         row.team = unit.identity.team;
-        row.cancelDmg = unit.cancelDmg;
         row.hpRemaining = unit.hpRemaining;
         row.maxHp = unit.maxHpRemaining;
         row.dead = unit.dead;

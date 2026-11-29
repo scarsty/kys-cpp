@@ -2296,13 +2296,6 @@ BattleEffectActivationDto battleEffectActivationDto(
     dto.ability_name = activation.abilityName;
     dto.poison_percent = activation.poisonPercent;
     dto.scheduled_ticks = activation.scheduledTicks;
-    dto.source_projectile_id = activation.sourceProjectileId;
-    dto.opposing_projectile_id = activation.opposingProjectileId;
-    dto.source_value_before = activation.sourceValueBefore;
-    dto.opposing_value_before = activation.opposingValueBefore;
-    dto.cancelled_potential_damage = activation.cancelledPotentialDamage;
-    dto.source_value_after = activation.sourceValueAfter;
-    dto.opposing_value_after = activation.opposingValueAfter;
     dto.stack_count = activation.stackCount;
     return dto;
 }
@@ -2362,10 +2355,6 @@ BattleUnitStatsDto battleUnitStatsDto(
     assignMetric(dto.magic_points_restored, analysis.magicPointsRestored);
     assignMetric(dto.magic_points_drained, analysis.magicPointsDrained);
     assignMetric(dto.magic_points_drain_events, analysis.magicPointsDrainEvents);
-    assignMetric(
-        dto.projectile_potential_damage_cancelled,
-        analysis.projectilePotentialDamageCancelled);
-    assignMetric(dto.projectile_cancellations, analysis.projectileCancellations);
     assignMetric(dto.blocks, analysis.blocks);
     assignMetric(dto.dodges, analysis.dodges);
     assignMetric(dto.poison_payload_events, analysis.poisonPayloadEvents);

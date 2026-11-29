@@ -26,7 +26,7 @@ BattleGameplayEvent toGameplayEvent(
     const BattleAttackEvent& event,
     const BattleAttackState& world);
 
-void appendProjectileCancellationLogEvents(
+void appendProjectileStatusLogEvents(
     const BattleAttackState& world,
     std::span<const BattleAttackEvent> events,
     std::vector<BattleLogEvent>& logEvents,

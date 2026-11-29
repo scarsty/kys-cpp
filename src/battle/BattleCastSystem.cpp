@@ -650,7 +650,6 @@ void appendDualWieldFollowUp(
     followUp.provenance.origin = BattleAttackOriginKind::FollowUp;
     followUp.provenance.parentAttackId.reset();
     followUp.provenance.sharedHitGroupId = 0;
-    followUp.initial.ignoreProjectileCancel = true;
     followUp.initial.suppressNearbyTrackingProjectileProc = true;
     followUp.initial.bounceRemaining = 0;
     followUp.initial.bounceRange = 0;

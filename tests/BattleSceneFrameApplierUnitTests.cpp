@@ -174,15 +174,6 @@ TEST_CASE("BattleSceneFrameApplier_DoesNotOwnBattleReportMutation", "[battle][sc
         { BattleLogEventType::UnitDied, 221, 0, 1 },
         { BattleLogEventType::BattleEnded, 221, -1, -1, 0 },
     };
-    BattleLogEvent cancelLog;
-    cancelLog.type = BattleLogEventType::Status;
-    cancelLog.sourceUnitId = 0;
-    cancelLog.targetUnitId = 1;
-    cancelLog.amount = 35;
-    cancelLog.secondaryAmount = 20;
-    cancelLog.category = BattleLogCategory::ProjectileCancel;
-    frame.logEvents.push_back(cancelLog);
-
     fixture.applier.apply(frame, fixture.effects);
 
     CHECK(fixture.attackEffects.size() == 1);
@@ -485,7 +476,7 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
     }
 }
 
-TEST_CASE("Inventory projectiles keep their family through piercing contact and cancellation", "[battle][scene_frame_applier]")
+TEST_CASE("Inventory projectiles keep their family through piercing contact and path clearing", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
     BattleVisualEvent event;
@@ -534,13 +525,11 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     CHECK(projectile.Frame == 0);
     CHECK(projectile.TotalFrame == 60);
 
-    event.type = BattleVisualEventType::ProjectileCancelled;
-    event.projectileDestroyed = true;
-    event.amount = -1;
+    event.type = BattleVisualEventType::ProjectileCleared;
     apply();
     REQUIRE(fixture.attackEffects.size() == 4);
     const auto& dissipate = fixture.attackEffects.back();
-    CHECK(dissipate.WugongPhase == BattleVfxPhase::Cancel);
+    CHECK(dissipate.WugongPhase == BattleVfxPhase::Dissipate);
     CHECK(dissipate.VisualAttackId == -1);
     CHECK_FALSE(dissipate.HasLaunchPose);
     CHECK(dissipate.Trail.empty());
@@ -611,7 +600,7 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
     }
 }
 
-TEST_CASE("Interception keeps the surviving flight and dissolves only the destroyed projectile", "[battle][scene_frame_applier]")
+TEST_CASE("Path clearing dissipates only the projectile that was cleared", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
     BattleVisualEvent event;
@@ -629,18 +618,14 @@ TEST_CASE("Interception keeps the surviving flight and dissolves only the destro
     event.effectId = 51;
     frame.visualEvents.push_back(event);
     fixture.applier.apply(frame, fixture.effects);
-    event.type = BattleVisualEventType::ProjectileCancelled;
-    event.effectId = 50;
-    event.amount = 51;
-    event.projectileDestroyed = false;
-    event.otherProjectileDestroyed = true;
+    event.type = BattleVisualEventType::ProjectileCleared;
     frame.visualEvents = {event};
     fixture.applier.apply(frame, fixture.effects);
     REQUIRE(fixture.attackEffects.size() == 4);
     CHECK(fixture.attackEffects[0].Frame == 0);
     CHECK(fixture.attackEffects[0].TotalFrame == 60);
     CHECK(fixture.attackEffects[0].WugongPhase == BattleVfxPhase::Flight);
-    CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Cancel);
+    CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Dissipate);
 }
 
 TEST_CASE("A volley shares one contact flash without consuming its piercing projectiles", "[battle][scene_frame_applier]")
@@ -1153,7 +1138,7 @@ TEST_CASE("Battle ending keeps final damage and stationary contact but drops tra
 {
     ApplierFixture fixture;
     for (const auto phase : {BattleVfxPhase::Flight, BattleVfxPhase::Cast,
-        BattleVfxPhase::Impact, BattleVfxPhase::Strike, BattleVfxPhase::Cancel})
+        BattleVfxPhase::Impact, BattleVfxPhase::Strike, BattleVfxPhase::Dissipate})
     {
         BattleAttackEffect effect;
         effect.WugongPhase = phase;

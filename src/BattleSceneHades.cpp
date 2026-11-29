@@ -3030,7 +3030,7 @@ UiTask<void> BattleSceneHades::advanceBattleStep(UiFlow& ui)
 
 BattlePostBattleSummary BattleSceneHades::makePostBattleSummary() const
 {
-    return scene_units_.makePostBattleSummary(battle_report_.report(), result_);
+    return scene_units_.makePostBattleSummary(result_);
 }
 
 struct PositionSwapDecision

@@ -63,7 +63,7 @@ TEST_CASE("BattleReportBuilder_AggregatesSkillDamageByStableIdNotLocalizedName",
     CHECK(bySkill.at(91) == 50);
 }
 
-TEST_CASE("BattleReportBuilder_RecordsLifecycleAndProjectileCancelStats", "[battle][report]")
+TEST_CASE("BattleReportBuilder_RecordsLifecycleEvents", "[battle][report]")
 {
     auto killer = BattleLogTest::reportUnit(101, 1, 0, 11, "段譽");
     auto victim = BattleLogTest::reportUnit(202, 2, 1, 12, "岳不群");
@@ -71,16 +71,10 @@ TEST_CASE("BattleReportBuilder_RecordsLifecycleAndProjectileCancelStats", "[batt
     BattleReportBuilder builder;
     builder.recordKill(&killer, &victim, 20);
     builder.recordDeath(&victim, 20);
-    builder.recordProjectileCancel(101, 77);
-    builder.recordProjectileCancel(101, 23);
 
     const auto& report = builder.report();
     REQUIRE(report.stats().contains(101));
     CHECK(report.stats().at(101).kills == 1);
-    CHECK(report.projectilePotentialDamageCancelledForUnit(101) == 100);
-    CHECK(report.projectileCancellationCountForUnit(101) == 2);
-    CHECK(report.projectilePotentialDamageCancelledForUnit(202) == 0);
-    CHECK(report.projectileCancellationCountForUnit(202) == 0);
 
     const auto& events = report.events();
     REQUIRE(events.size() == 2);

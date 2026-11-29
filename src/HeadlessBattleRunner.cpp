@@ -195,7 +195,6 @@ struct HeadlessBattleAttackPayloadDigest
     bool track = false;
     bool through = false;
     bool executeCanHitInvincible = false;
-    bool ignoreProjectileCancel = false;
     int bounceRemaining{};
     int bounceRange{};
     int bounceChancePct{};
@@ -209,9 +208,6 @@ struct HeadlessBattleAttackPayloadDigest
     bool scriptedDamageTriggersDefenseEffects{};
     int scriptedStunFrames{};
     int scriptedBleedStacks{};
-    int projectileCancelDamage{};
-    int projectileCancelWeaken{};
-    int projectilePressurePct = 100;
     int projectileClearRadiusPct{};
     Battle::BattleAttackCastSubrequestKind castSubrequestKind
         = Battle::BattleAttackCastSubrequestKind::None;
@@ -280,7 +276,6 @@ struct HeadlessBattleAttackStateDigest
     int frame{};
     double hitRadius{};
     double minimumVectorNorm{};
-    int projectileGraceFrames = 5;
     int nextAttackId{};
     double bounceSpawnDistance{};
     double defaultProjectileSpeed{};
@@ -597,7 +592,6 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.track,
         payload.through,
         payload.executeCanHitInvincible,
-        payload.ignoreProjectileCancel,
         payload.bounceRemaining,
         payload.bounceRange,
         payload.bounceChancePct,
@@ -611,9 +605,6 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.scriptedDamageTriggersDefenseEffects,
         payload.scriptedStunFrames,
         payload.scriptedBleedStacks,
-        payload.projectileCancelDamage,
-        payload.projectileCancelWeaken,
-        payload.projectilePressurePct,
         payload.projectileClearRadiusPct,
         payload.castSubrequestKind,
         payload.roleAttackEchoActType,
@@ -651,7 +642,6 @@ HeadlessBattleAttackStateDigest attackStateDigest(
     result.frame = state.frame;
     result.hitRadius = state.hitRadius;
     result.minimumVectorNorm = state.minimumVectorNorm;
-    result.projectileGraceFrames = state.projectileGraceFrames;
     result.nextAttackId = state.nextAttackId;
     result.bounceSpawnDistance = state.bounceSpawnDistance;
     result.defaultProjectileSpeed = state.defaultProjectileSpeed;

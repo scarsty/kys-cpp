@@ -99,7 +99,8 @@ inline BattleEffectIcon battleInspectorAttributeIcon(BattleAttribute attribute)
     case BattleAttribute::CriticalChance:
     case BattleAttribute::CriticalDamage:
     case BattleAttribute::CriticalAfterDodge: return BattleEffectIcon::Critical;
-    case BattleAttribute::DodgeChance: return BattleEffectIcon::Shadowless;
+    case BattleAttribute::DodgeChance:
+    case BattleAttribute::MissChance: return BattleEffectIcon::Shadowless;
     case BattleAttribute::BlockChance:
     case BattleAttribute::DamageReduction:
     case BattleAttribute::StaggerResistance: return BattleEffectIcon::Shield;
@@ -131,6 +132,7 @@ inline std::string_view battleInspectorAttributeLabel(BattleAttribute attribute)
     case BattleAttribute::CriticalChance: return "暴擊率";
     case BattleAttribute::CriticalDamage: return "暴擊傷害";
     case BattleAttribute::DodgeChance: return "閃避率";
+    case BattleAttribute::MissChance: return "落空率";
     case BattleAttribute::BlockChance: return "格擋率";
     case BattleAttribute::DamageReduction: return "減傷";
     case BattleAttribute::SkillDamage: return "武功傷害";

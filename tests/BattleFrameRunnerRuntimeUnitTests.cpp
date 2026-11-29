@@ -256,18 +256,6 @@ void queueForceMoveEffect(
         } }, { .frame = state.movement.frame + 1 }) });
 }
 
-BattleAttackInstance cancelProjectile(int id, int attackerUnitId)
-{
-    BattleAttackInstance attack{ ordinaryProjectilePayload() };
-    attack.id = id;
-    attack.frame = 5;
-    attack.state.attackSourceUnitId = attackerUnitId;
-    attack.state.totalFrame = 30;
-    attack.state.operationType = BattleOperationType::RangedProjectile;
-    attack.state.position = { 500, 500, 0 };
-    return attack;
-}
-
 void registerEffectCastContext(
     BattleRuntimeState& state,
     const BattleCastStart& cast,
@@ -2841,44 +2829,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DecrementsInvincibility", "[battle][fr
     runBattleFrame(state);
 
     CHECK(state.units.requireCore(0).invincible == 2);
-}
-
-TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesProjectileCancelDamageCommand", "[battle][frame_runner][runtime][unit]")
-{
-    auto state = runtimeFrameState();
-    appendTrackedRootAttack(state, cancelProjectile(10, 0));
-    appendTrackedRootAttack(state, cancelProjectile(20, 1));
-    state.attacks.attacks[0].state.projectileCancelDamage = 25;
-    state.attacks.attacks[1].state.projectileCancelDamage = 12;
-    auto result = runBattleFrame(state);
-
-    REQUIRE(result.gameplayEvents.size() == 3);
-    CHECK(result.gameplayEvents[2].type == BattleGameplayEventType::ProjectileCancelled);
-    CHECK(result.gameplayEvents[2].effectId == 10);
-    CHECK(result.gameplayEvents[2].otherAttackId == 20);
-    REQUIRE_FALSE(result.visualEvents.empty());
-    CHECK(std::ranges::all_of(result.gameplayEvents, [&](const BattleGameplayEvent& event)
-        {
-            return event.frame == result.frame;
-        }));
-    CHECK(std::ranges::all_of(result.visualEvents, [&](const BattleVisualEvent& event)
-        {
-            return event.frame == result.frame;
-        }));
-
-    REQUIRE(state.attacks.attacks.size() == 2);
-    CHECK(state.attacks.attacks[0].state.projectileCancelWeaken == 12);
-    CHECK(state.attacks.attacks[1].state.projectileCancelWeaken == 25);
-
-    REQUIRE(result.logEvents.size() == 1);
-    const auto& log = result.logEvents[0];
-    CHECK(log.type == BattleLogEventType::Status);
-    CHECK(log.category == BattleLogCategory::ProjectileCancel);
-    CHECK(log.sourceUnitId == 0);
-    CHECK(log.targetUnitId == 1);
-    CHECK(log.amount == 25);
-    CHECK(log.secondaryAmount == 12);
-    CHECK(log.frame == result.frame);
 }
 
 TEST_CASE("Huagong follows actual poison ticks and expires after one hundred frames",

@@ -203,14 +203,14 @@ struct HitDisruptionArea final : GameplayEffectDefinition
     int 持續幀數{};
     int 速度百分比{};
     int 彈速百分比{};
-    int 彈道壓制百分比{};
+    int 落空機率百分比{};
     static constexpr std::string_view Name = "命中減速干擾區域";
     static constexpr auto Parameters = std::array<Parameter<HitDisruptionArea>, 5>{
         {Parameter<HitDisruptionArea>{{"半徑格數", 1, 1000000}, &HitDisruptionArea::半徑格數},
          Parameter<HitDisruptionArea>{{"持續幀數", 1, 1000000}, &HitDisruptionArea::持續幀數},
          Parameter<HitDisruptionArea>{{"速度百分比", -1000000, 1000000}, &HitDisruptionArea::速度百分比},
          Parameter<HitDisruptionArea>{{"彈速百分比", -1000000, 1000000}, &HitDisruptionArea::彈速百分比},
-         Parameter<HitDisruptionArea>{{"彈道壓制百分比", -1000000, 1000000}, &HitDisruptionArea::彈道壓制百分比}}};
+         Parameter<HitDisruptionArea>{{"落空機率百分比", 0, 100}, &HitDisruptionArea::落空機率百分比}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
@@ -234,23 +234,25 @@ struct HitDisruptionArea final : GameplayEffectDefinition
                                                .relation = EffectTeamFilter::Enemy,
                                                .speedPct = 彈速百分比,
                                                .speedOverlap = AreaOverlapPolicy::KeepStrongest},
-                                  AreaModifier{.kind = AreaModifierKind::AttackSpawn,
-                                               .relation = EffectTeamFilter::Enemy,
-                                               .projectilePressurePct = 彈道壓制百分比,
-                                               .projectilePressureOverlap = AreaOverlapPolicy::KeepStrongest}}}}}}};
+                                  AreaModifier{.relation = EffectTeamFilter::Enemy,
+                                               .attribute = BattleAttribute::MissChance,
+                                               .amount = EffectNumber{.flat = 落空機率百分比},
+                                               .overlap = AreaOverlapPolicy::KeepStrongest}}}}}}};
     }
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：半徑{}格，{}幀；敵人速度{:+}%，敵方彈速{:+}%、彈道壓制{:+}%、禁止追蹤", 半徑格數, 持續幀數, 速度百分比, 彈速百分比, 彈道壓制百分比);
+            return std::format(
+                "命中：半徑{}格，{}幀內敵人速度{:+}%、彈速{:+}%並禁止追蹤，可被閃避的攻擊有{}%機率落空",
+                半徑格數, 持續幀數, 速度百分比, 彈速百分比, 落空機率百分比);
 
         return std::format(
-            "命中建立半徑{}格的區域，持續{}幀；敵人速度{:+}%，敵方彈速{:+}%、彈道壓制{:+}%，並禁止追蹤",
+            "命中建立半徑{}格的區域，持續{}幀。區域內敵人速度{:+}%，敵方彈速{:+}%，並禁止追蹤。區域內敵人可被閃避的攻擊有{}%機率落空",
             半徑格數,
             持續幀數,
             速度百分比,
             彈速百分比,
-            彈道壓制百分比);
+            落空機率百分比);
     }
 };
 

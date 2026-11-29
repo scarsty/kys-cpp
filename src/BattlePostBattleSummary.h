@@ -23,7 +23,6 @@ struct BattlePostBattleUnitSummary
     int hpRemaining = 0;
     int maxHpRemaining = 0;
     bool dead = false;
-    int cancelDmg = 0;
 };
 
 struct BattlePostBattleSummary

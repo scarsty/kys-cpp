@@ -178,36 +178,6 @@ int resolveHitAttackPotencyAgainstDefender(
         state.random.symmetricInt(10));
 }
 
-int resolveProjectileCancelDamage(
-    BattleRuntimeState& state,
-    const BattleAttackInstance& attack,
-    const BattleAttackInstance& otherAttack,
-    int currentDamage)
-{
-    const auto& attacker = state.units.requireCore(attack.state.attackSourceUnitId);
-    int damage = currentDamage;
-    if (attack.state.skillId >= 0 || attack.state.potencySnapshot)
-    {
-        const auto& defender = state.units.requireCore(otherAttack.state.attackSourceUnitId);
-        BattleAttackEvent event;
-        event.sourceUnitId = attack.state.attackSourceUnitId;
-        event.skillId = attack.state.skillId;
-        event.skillMagicPower = attack.state.skillMagicPower;
-        event.potencySnapshot = attack.state.potencySnapshot;
-        const auto potency = snapshotHitAttackPotency(state, event, attacker);
-        damage = scaleProjectileCancelDamage(
-            resolveHitAttackPotencyAgainstDefender(
-                state,
-                potency,
-                defender),
-            attack.state.operationType);
-    }
-
-    return BattleFixed::fromInteger(damage)
-        .scaled(attack.state.projectilePressurePct, 100)
-        .toInt();
-}
-
 BattleLogEvent dodgeStatusEvent(int defenderUnitId, int attackerUnitId)
 {
     BattleLogEvent event;
@@ -217,37 +187,6 @@ BattleLogEvent dodgeStatusEvent(int defenderUnitId, int attackerUnitId)
     event.perspective = BattleLogPerspective::SourceOnly;
     event.segments = battleLogText("閃避了來襲攻擊", BattleLogTextTone::SkillName);
     return event;
-}
-
-void applyProjectileCancelDamageResults(
-    BattleRuntimeState& state,
-    std::pmr::vector<BattleAttackEvent>& events)
-{
-    for (auto& event : events)
-    {
-        if (event.type != BattleAttackEventType::ProjectileCancel)
-        {
-            continue;
-        }
-
-        assert(event.attackId >= 0);
-        assert(event.otherAttackId >= 0);
-        const auto& attack = requireById(state.attacks.attacks, event.attackId);
-        const auto& otherAttack = requireById(state.attacks.attacks, event.otherAttackId);
-
-        event.projectileCancelDamage = resolveProjectileCancelDamage(
-            state,
-            attack,
-            otherAttack,
-            event.projectileCancelDamage);
-        event.otherProjectileCancelDamage = resolveProjectileCancelDamage(
-            state,
-            otherAttack,
-            attack,
-            event.otherProjectileCancelDamage);
-
-        state.attacks.applyProjectileCancelDamage(event);
-    }
 }
 
 BattleHitResolutionInput makeHitResolutionInput(
@@ -353,6 +292,20 @@ BattleHitResolutionInput makeHitResolutionInput(
         input.skill.potency = *event.potencySnapshot;
     }
     return input;
+}
+
+bool tryResolveAreaMiss(
+    BattleRuntimeState& state,
+    const BattleAttackEvent& event,
+    std::vector<BattleLogEvent>& logEvents)
+{
+    const int missChancePct = areaAttributeDelta(state, event.sourceUnitId, BattleAttribute::MissChance);
+    if (!state.random.chance(missChancePct))
+    {
+        return false;
+    }
+    CoreDetail::appendStatusEventLog(logEvents, event.sourceUnitId, event.unitId, "攻擊落空");
+    return true;
 }
 
 bool tryResolveDodgeHit(
@@ -491,13 +444,6 @@ void applyAreaAttackSpawnModifiers(
         request.initial.totalFrame = std::max(
             1,
             (request.initial.totalFrame * 100 + scalePct - 1) / scalePct);
-    }
-    if (modifiers.projectilePressurePct)
-    {
-        const int scalePct = 100 + *modifiers.projectilePressurePct;
-        assert(scalePct >= 0);
-        request.initial.projectilePressurePct =
-            request.initial.projectilePressurePct * scalePct / 100;
     }
 }
 
@@ -1132,7 +1078,14 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
     }
 }
 
-bool resolveTypedHitEvent(
+enum class TypedHitResult
+{
+    NoFollowUp,
+    AllowFollowUp,
+    AreaMiss,
+};
+
+TypedHitResult resolveTypedHitEvent(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
     const BattleAttackEvent& event,
@@ -1140,7 +1093,7 @@ bool resolveTypedHitEvent(
 {
     if (event.type != BattleAttackEventType::Hit)
     {
-        return false;
+        return TypedHitResult::NoFollowUp;
     }
     assert(event.provenance.valid());
     const auto hitEvent = makeHitEffectEvent(
@@ -1159,7 +1112,7 @@ bool resolveTypedHitEvent(
             event,
             false,
             BattleHitContinuation::Normal);
-        return false;
+        return TypedHitResult::NoFollowUp;
     }
     auto incomingMiss = BattleEffectEventBridge().dispatchActiveStatusBehaviors(
         state,
@@ -1173,11 +1126,12 @@ bool resolveTypedHitEvent(
             event,
             false,
             BattleHitContinuation::Normal);
-        return false;
+        return TypedHitResult::NoFollowUp;
     }
-    if (event.scriptedDamage <= 0
-        && effectAdjustedAttribute(state, event.sourceUnitId, BattleAttribute::GuaranteedHit, 0, event.unitId) <= 0
-        && tryResolveDodgeHit(state, event, frame.logEvents, frame.visualEvents))
+    const bool canMiss = event.scriptedDamage <= 0
+        && effectAdjustedAttribute(state, event.sourceUnitId, BattleAttribute::GuaranteedHit, 0, event.unitId) <= 0;
+    const bool areaMiss = canMiss && tryResolveAreaMiss(state, event, frame.logEvents);
+    if (areaMiss || (canMiss && tryResolveDodgeHit(state, event, frame.logEvents, frame.visualEvents)))
     {
         if (physicalContact) settleTypedHit(
             state,
@@ -1185,7 +1139,7 @@ bool resolveTypedHitEvent(
             event,
             false,
             BattleHitContinuation::Normal);
-        return false;
+        return areaMiss ? TypedHitResult::AreaMiss : TypedHitResult::NoFollowUp;
     }
     const bool forceCritical = event.scriptedDamage <= 0
         && consumeNextAttackCritical(state, frame, event.sourceUnitId);
@@ -1279,7 +1233,7 @@ bool resolveTypedHitEvent(
         frame.visualEvents.end(),
         result.visualEvents.begin(),
         result.visualEvents.end());
-    return !result.reflection;
+    return result.reflection ? TypedHitResult::NoFollowUp : TypedHitResult::AllowFollowUp;
 }
 
 }  // namespace
@@ -1330,7 +1284,12 @@ void advanceAttacksAndResolveHits(
     for (std::size_t i = 0; i < attackEvents.size(); ++i)
     {
         const auto event = attackEvents[i];
-        if (!resolveTypedHitEvent(state, frame, event)) continue;
+        const auto hitResult = resolveTypedHitEvent(state, frame, event);
+        if (hitResult == TypedHitResult::AreaMiss)
+        {
+            attackEvents[i].type = BattleAttackEventType::Missed;
+        }
+        if (hitResult != TypedHitResult::AllowFollowUp) continue;
         // 只有第一擊完成實體彈道接觸；後續命中沿用同一來源與傷害流程。
         for (int strengthPct : event.additionalHitStrengthPcts)
         {
@@ -1345,9 +1304,7 @@ void advanceAttacksAndResolveHits(
             resolveTypedHitEvent(state, frame, repeat, false);
         }
     }
-    state.attacks.appendProjectileCancelEvents(state.units, attackEvents);
-    applyProjectileCancelDamageResults(state, attackEvents);
-    appendProjectileCancellationLogEvents(state.attacks, attackEvents, logEvents, false);
+    appendProjectileStatusLogEvents(state.attacks, attackEvents, logEvents, false);
     reduceCommandsAfterAttackHits(state, frame);
 }
 

@@ -505,7 +505,6 @@ TEST_CASE("BattleDamageSystem_HitShapeOwnsProjectileFalloffFacingAndOperationDam
 {
     BattleHitShapeInput input;
     input.baseDamage = 100.0;
-    input.projectileCancelDamage = 10;
     input.strengthPct = 200;
     input.frame = 5;
     input.totalFrame = 10;
@@ -519,7 +518,7 @@ TEST_CASE("BattleDamageSystem_HitShapeOwnsProjectileFalloffFacingAndOperationDam
 
     auto result = BattleDamageSystem().shapeHitDamage(input);
 
-    CHECK(result.damage.toDouble() == Catch::Approx(395.8875));
+    CHECK(result.damage.toDouble() == Catch::Approx(439.875));
     CHECK(result.knockbackStrength == Catch::Approx(2.0));
     CHECK(result.knockbackVelocityCap == Catch::Approx(3.0));
     CHECK(result.frozenFrames == 0);

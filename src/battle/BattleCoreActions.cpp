@@ -1510,7 +1510,6 @@ void applySpiralBleedCastEffect(
         request.initial.scriptedBleedStacks = bleedStacks;
         request.initial.scriptedBleedProducer =
             BattleEffectCommandSystem::statusProducerProvenance(producerMetadata);
-        request.initial.ignoreProjectileCancel = true;
         request.initial.through = true;
         request.spiralMotion = true;
         request.spiralCenter = sourcePosition;

@@ -14,8 +14,6 @@ namespace KysChess::Battle
 {
 namespace
 {
-constexpr int ProjectileGraceFrames = 5;
-
 void configureAttackWorld(
     BattleAttackState& world,
     const BattleRuntimeRulesConfig& rules)
@@ -23,7 +21,6 @@ void configureAttackWorld(
     world.hitRadius = rules.meleeAttackHitRadius;
     world.waveTargetRadius = rules.movementConfig.bodyRadius;
     world.minimumVectorNorm = rules.castConfig.minimumFacingNorm;
-    world.projectileGraceFrames = ProjectileGraceFrames;
     world.bounceSpawnDistance = rules.projectileFollowUps.areaSpawnDistance;
     world.defaultProjectileSpeed = rules.projectileFollowUps.projectileSpeed;
     world.spendNonThroughOnHit = true;

@@ -51,7 +51,6 @@ struct BattleAttackPayload
     bool track = false;
     bool through = false;
     bool executeCanHitInvincible = false;
-    bool ignoreProjectileCancel = false;
     int bounceRemaining = 0;
     int bounceRange = 0;
     int bounceChancePct = 0;
@@ -66,9 +65,6 @@ struct BattleAttackPayload
     int scriptedStunFrames = 0;
     int scriptedBleedStacks = 0;
     std::optional<BattleStatusProducerProvenance> scriptedBleedProducer;
-    int projectileCancelDamage = 0;
-    int projectileCancelWeaken = 0;
-    int projectilePressurePct = 100;
     int projectileClearRadiusPct = 0;
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
     int roleAttackEchoActType = -1;
@@ -209,7 +205,8 @@ enum class BattleAttackEventType
     TargetLost,
     ChainEnded,
     ChainNoTargetInRange,
-    ProjectileCancel,
+    ProjectileCleared,
+    Missed,
     BlockedByInvincible,
     Bounce
 };
@@ -222,7 +219,6 @@ struct BattleAttackEvent
     int unitId = -1;
     int preferredTargetUnitId = OptionalPreferredTargetUnitId;
     int sourceUnitId = -1;
-    int otherSourceUnitId = -1;
     int skillId = -1;
     std::string skillName;
     int skillHurtType = 0;
@@ -250,8 +246,6 @@ struct BattleAttackEvent
     int bounceDamageReductionPct{};
     int sharedMeleeSplashCount{};
     bool suppressNearbyTrackingProjectileProc = false;
-    int projectileCancelDamage = 0;
-    int otherProjectileCancelDamage = 0;
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
     int roleAttackEchoActType = -1;
     BattleAttackProvenance provenance;
@@ -275,7 +269,6 @@ struct BattleAttackState
     double hitRadius{ };
     double waveTargetRadius{};
     double minimumVectorNorm{ };
-    int projectileGraceFrames = 5;
     int nextAttackId = 0;
     double bounceSpawnDistance{ };
     double defaultProjectileSpeed{ };
@@ -300,10 +293,6 @@ struct BattleAttackState
         const BattleHitSettlement& settlement,
         const BattleRuntimeUnits& units,
         BattleCastLifecycle& castLifecycle);
-    void appendProjectileCancelEvents(
-        const BattleRuntimeUnits& units,
-        std::pmr::vector<BattleAttackEvent>& events) const;
-    void applyProjectileCancelDamage(const BattleAttackEvent& event);
     bool contactsSuppressed(int attackId) const;
     void suppressContacts(int attackId);
     bool castContactsSuppressed(BattleCastId castId) const;
@@ -356,6 +345,5 @@ private:
         BattleCastLifecycle& castLifecycle);
 };
 
-int scaleProjectileCancelDamage(int damage, BattleOperationType operationType);
 
 }    // namespace KysChess::Battle

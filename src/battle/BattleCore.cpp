@@ -574,7 +574,7 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
     state.nextFrame.recycleDamage(frame.drainCurrentFrameDamage());
     if (state.result.ended)
     {
-        appendProjectileCancellationLogEvents(
+        appendProjectileStatusLogEvents(
             state.attacks,
             frame.attackEvents,
             frame.logEvents,
@@ -586,7 +586,7 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
         return consumeBattleFrameContext(std::move(frame));
     }
     // Chain terminal logs are emitted after damage so the projectile visibly lands before the chain result.
-    appendProjectileCancellationLogEvents(state.attacks, frame.attackEvents, frame.logEvents, true);
+    appendProjectileStatusLogEvents(state.attacks, frame.attackEvents, frame.logEvents, true);
     CoreDetail::applyLateFrameMpRestores(state, frame);
     for (auto& batch : deferredFrameEffectBatches)
     {

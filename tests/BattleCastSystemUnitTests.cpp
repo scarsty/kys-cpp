@@ -193,7 +193,6 @@ void checkSpawnRequestEquals(const BattleAttackSpawnRequest& lhs, const BattleAt
     CHECK(lhs.initial.track == rhs.initial.track);
     CHECK(lhs.initial.requirePreferredTarget == rhs.initial.requirePreferredTarget);
     CHECK(lhs.initial.executeCanHitInvincible == rhs.initial.executeCanHitInvincible);
-    CHECK(lhs.initial.ignoreProjectileCancel == rhs.initial.ignoreProjectileCancel);
     CHECK(lhs.provenance.sharedHitGroupId == rhs.provenance.sharedHitGroupId);
     CHECK(lhs.initial.bounceRemaining == rhs.initial.bounceRemaining);
     CHECK(lhs.initial.bounceRange == rhs.initial.bounceRange);
@@ -218,7 +217,6 @@ void checkGameplayEventEquals(const BattleGameplayEvent& lhs, const BattleGamepl
     CHECK(lhs.resourceId == rhs.resourceId);
     checkPoint(lhs.position, rhs.position);
     CHECK(lhs.text == rhs.text);
-    CHECK(lhs.otherAttackId == rhs.otherAttackId);
 }
 
 void checkVisualEventEquals(const BattleVisualEvent& lhs, const BattleVisualEvent& rhs)

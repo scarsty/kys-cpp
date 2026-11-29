@@ -53,7 +53,6 @@ struct BattleReportEvent
     int previousValue{ };
     int newValue{ };
     int effectId = -1;
-    int secondaryEffectId = -1;
     std::vector<KysChess::Battle::BattleLogTextSegment> segments;
     int stackCount{ };
 };
@@ -69,15 +68,11 @@ public:
 
     int battleResult() const { return battleResult_; }
 
-    int projectilePotentialDamageCancelledForUnit(int unitId) const;
-    int projectileCancellationCountForUnit(int unitId) const;
 
 private:
     friend class BattleReportBuilder;
 
     std::map<int, BattleReportUnitStats> stats_;
-    std::map<int, int> projectilePotentialDamageCancelledByUnit_;
-    std::map<int, int> projectileCancellationCountByUnit_;
     std::vector<BattleReportEvent> events_;
     int battleEndFrame_ = 0;
     int battleResult_ = -1;
@@ -125,7 +120,6 @@ public:
         int previousValue = 0,
         int newValue = 0,
         int effectId = -1,
-        int secondaryEffectId = -1,
         int semanticSourceTeam = -1,
         std::string semanticSourceKind = { },
         std::string semanticSourceName = { },
@@ -134,7 +128,6 @@ public:
         int stackCount = 0);
     void recordKill(const KysChess::Battle::BattleRuntimeUnit* killer, const KysChess::Battle::BattleRuntimeUnit* victim, int frame);
     void recordDeath(const KysChess::Battle::BattleRuntimeUnit* unit, int frame);
-    void recordProjectileCancel(int unitId, int damage);
     void recordBattleEnd(int frame, int battleResult);
 
     const BattleReport& report() const { return report_; }

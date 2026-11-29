@@ -40,7 +40,7 @@ TEST_CASE("battle analysis exports effect lifecycle types and stack attribution"
     {
         builder.recordStatus(&source, &target, BattleLogCategory::Status,
             BattleLogPerspective::Targeted, battleLogText("效果記錄"), 12, status,
-            BattleResourceSemanticId::None, 5, 0, 0, 0, -1, -1, 0, "magic", "測試絕招", {}, -1, 3);
+            BattleResourceSemanticId::None, 5, 0, 0, 0, -1, 0, "magic", "測試絕招", {}, -1, 3);
     }
     battle.report = builder.report();
     const auto analysis = analyzeChessBattleResult(*content, prepared, battle);

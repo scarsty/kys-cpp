@@ -484,8 +484,6 @@ struct BattleUnitStatsDto
     std::optional<int> magic_points_restored;
     std::optional<int> magic_points_drained;
     std::optional<int> magic_points_drain_events;
-    std::optional<int> projectile_potential_damage_cancelled;
-    std::optional<int> projectile_cancellations;
     std::optional<int> blocks;
     std::optional<int> dodges;
     std::optional<int> poison_payload_events;
@@ -537,13 +535,6 @@ struct BattleEffectActivationDto
     std::optional<std::string> ability_name;
     std::optional<int> poison_percent;
     std::optional<int> scheduled_ticks;
-    std::optional<int> source_projectile_id;
-    std::optional<int> opposing_projectile_id;
-    std::optional<int> source_value_before;
-    std::optional<int> opposing_value_before;
-    std::optional<int> cancelled_potential_damage;
-    std::optional<int> source_value_after;
-    std::optional<int> opposing_value_after;
     std::optional<int> stack_count;
 };
 

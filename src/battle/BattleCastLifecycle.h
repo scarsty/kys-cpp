@@ -133,7 +133,7 @@ enum class AttackFinishReason
     SpentOnHit,
     Expired,
     TargetLost,
-    ProjectileCancelled,
+    ProjectileCleared,
     ChainEnded,
     NoBounceTarget,
     ExplicitlyCancelled,

@@ -20,7 +20,6 @@ struct BattleDigestEvent
     int skillId = -1;
     BattleStatusSemanticId statusId = BattleStatusSemanticId::None;
     BattleResourceSemanticId resourceId = BattleResourceSemanticId::None;
-    int relatedAttackId = -1;
 
     auto operator<=>(const BattleDigestEvent&) const = default;
 };
@@ -44,7 +43,6 @@ inline std::vector<BattleDigestEvent> battleDigestEvents(const BattlePresentatio
             event.skillId,
             event.statusId,
             event.resourceId,
-            event.otherAttackId,
         });
     }
     return result;

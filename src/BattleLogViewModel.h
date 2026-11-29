@@ -21,7 +21,6 @@ enum class BattleLogEntryCategory
     Heal,
     Status,
     Cast,
-    ProjectileCancel,
     Lifecycle,
     BattleEnd
 };
@@ -48,7 +47,6 @@ struct BattleLogRoleFilterRow
     int damageDealt = 0;
     int damageTaken = 0;
     int kills = 0;
-    int cancelDmg = 0;
     int hpRemaining = 0;
     int maxHp = 0;
     bool dead = false;

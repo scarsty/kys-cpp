@@ -106,7 +106,6 @@ struct TestAttackWorld : BattleAttackState
                 std::make_move_iterator(settled.events.begin()),
                 std::make_move_iterator(settled.events.end()));
         }
-        appendProjectileCancelEvents(units, events);
         return events;
     }
 
@@ -377,7 +376,6 @@ TEST_CASE("BattleAttackSystem_SpawnStoresCoreAttackPayload", "[battle][attack][u
     request.initial.bounceChancePct = 80;
     request.initial.bounceRollPct = 30;
     request.initial.executeCanHitInvincible = true;
-    request.initial.ignoreProjectileCancel = true;
     request.initial.scriptedDamage = 33;
     request.initial.scriptedDamageAppliesModifiers = true;
     request.initial.scriptedDamageTriggersDefenseEffects = true;
@@ -388,9 +386,6 @@ TEST_CASE("BattleAttackSystem_SpawnStoresCoreAttackPayload", "[battle][attack][u
         KysChess::EffectRuleId{ 71 },
         5);
     request.initial.payloadClass = BattleProjectilePayloadClass::scriptedControl();
-    request.initial.projectileCancelDamage = 90;
-    request.initial.projectileCancelWeaken = 13;
-    request.initial.projectilePressurePct = 65;
     request.initial.strengthPct = 200;
     request.initial.suppressNearbyTrackingProjectileProc = true;
     request.initialFrame = 4;
@@ -427,7 +422,6 @@ TEST_CASE("BattleAttackSystem_SpawnStoresCoreAttackPayload", "[battle][attack][u
     CHECK(attack.state.bounceChancePct == 80);
     CHECK(attack.state.bounceRollPct == 30);
     CHECK(attack.state.executeCanHitInvincible);
-    CHECK(attack.state.ignoreProjectileCancel);
     CHECK(attack.state.scriptedDamage == 33);
     CHECK(attack.state.scriptedDamageAppliesModifiers);
     CHECK(attack.state.scriptedDamageTriggersDefenseEffects);
@@ -435,9 +429,6 @@ TEST_CASE("BattleAttackSystem_SpawnStoresCoreAttackPayload", "[battle][attack][u
     CHECK(attack.state.scriptedBleedStacks == 4);
     CHECK(attack.state.payloadClass.kind()
         == BattleProjectilePayloadKind::ScriptedControl);
-    CHECK(attack.state.projectileCancelDamage == 90);
-    CHECK(attack.state.projectileCancelWeaken == 13);
-    CHECK(attack.state.projectilePressurePct == 65);
     CHECK(attack.state.strengthPct == 200);
     CHECK(attack.state.suppressNearbyTrackingProjectileProc);
     CHECK_FALSE(attack.provenance.mainProjectile);
@@ -551,7 +542,6 @@ TEST_CASE("BattleAttackSystem_HitEventCarriesDamageRequestPayload", "[battle][at
         5);
     projectile.state.payloadClass = BattleProjectilePayloadClass::scriptedControl();
     projectile.state.executeCanHitInvincible = true;
-    projectile.state.projectileCancelWeaken = 6;
     projectile.state.strengthPct = 175;
     projectile.state.suppressNearbyTrackingProjectileProc = true;
     projectile.state.track = true;
@@ -582,7 +572,6 @@ TEST_CASE("BattleAttackSystem_HitEventCarriesDamageRequestPayload", "[battle][at
     CHECK(hit->scriptedStunFrames == 12);
     CHECK(hit->scriptedBleedStacks == 4);
     CHECK(hit->executeCanHitInvincible);
-    CHECK(hit->projectileCancelDamage == 6);
     CHECK(hit->strengthPct == 175);
     CHECK(hit->suppressNearbyTrackingProjectileProc);
     CHECK_FALSE(hit->provenance.mainProjectile);
@@ -882,8 +871,6 @@ TEST_CASE("BattleAttackSystem_ProjectileSweepClearsEveryEnemyBeforeContact",
     for (int id = 11; id <= 14; ++id)
     {
         auto target = attack(id, 2, 20 * (id - 10), 0);
-        target.state.projectileCancelDamage = 10000;
-        target.state.ignoreProjectileCancel = true;
         if (id == 12)
         {
             target.state.position = { 50, -100, 0 };
@@ -912,20 +899,18 @@ TEST_CASE("BattleAttackSystem_ProjectileSweepClearsEveryEnemyBeforeContact",
     for (int id = 11; id <= 14; ++id)
     {
         CHECK_FALSE(hasEvent(events, BattleAttackEventType::Hit, id, 1));
-        CHECK(hasEvent(events, BattleAttackEventType::Expired, id));
+        CHECK(hasEvent(events, BattleAttackEventType::ProjectileCleared, id));
         const auto& cleared = world.attacks[id - 10];
         CHECK(cleared.noHurt);
-        CHECK(cleared.scheduledFinishReason == AttackFinishReason::ProjectileCancelled);
+        CHECK(cleared.scheduledFinishReason == AttackFinishReason::ProjectileCleared);
         CHECK_FALSE(cleared.pendingContact);
-        const auto expired = std::ranges::find_if(events, [id](const auto& event)
-            { return event.type == BattleAttackEventType::Expired && event.attackId == id; });
-        REQUIRE(expired != events.end());
+        const auto clearEvent = std::ranges::find_if(events, [id](const auto& event)
+            { return event.type == BattleAttackEventType::ProjectileCleared && event.attackId == id; });
+        REQUIRE(clearEvent != events.end());
         std::vector<BattleVisualEvent> visuals;
-        appendVisualEvents(*expired, world, 1, visuals);
+        appendVisualEvents(*clearEvent, world, 1, visuals);
         REQUIRE(visuals.size() == 1);
-        CHECK(visuals.front().type == BattleVisualEventType::ProjectileCancelled);
-        CHECK(visuals.front().projectileDestroyed);
-        CHECK(visuals.front().amount == -1);
+        CHECK(visuals.front().type == BattleVisualEventType::ProjectileCleared);
     }
     CHECK_FALSE(world.attacks[5].noHurt);
     CHECK_FALSE(world.attacks[6].noHurt);
@@ -934,7 +919,7 @@ TEST_CASE("BattleAttackSystem_ProjectileSweepClearsEveryEnemyBeforeContact",
     world.completeFinished(world.lifecycle);
     for (int i = 1; i <= 4; ++i)
     {
-        CHECK(world.attacks[i].finishReason == AttackFinishReason::ProjectileCancelled);
+        CHECK(world.attacks[i].finishReason == AttackFinishReason::ProjectileCleared);
         CHECK_FALSE(world.attacks[i].castWork.valid());
     }
     world.eraseFinished();
@@ -961,12 +946,12 @@ TEST_CASE("BattleAttackSystem_ProjectileSweepRadiusAndContinuedTravel",
     world.addAttack(attack(12, 2, 50, radiusPct / 10.0 + 1));
     world.addAttack(attack(13, 2, 175, 0));
     const auto first = world.tick(units);
-    CHECK(hasEvent(first, BattleAttackEventType::Expired, 11));
-    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Expired, 12));
-    CHECK_FALSE(hasEvent(first, BattleAttackEventType::Expired, 13));
+    CHECK(hasEvent(first, BattleAttackEventType::ProjectileCleared, 11));
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::ProjectileCleared, 12));
+    CHECK_FALSE(hasEvent(first, BattleAttackEventType::ProjectileCleared, 13));
     world.pruneFinished(world.lifecycle);
     const auto second = world.tick(units);
-    CHECK(hasEvent(second, BattleAttackEventType::Expired, 13));
+    CHECK(hasEvent(second, BattleAttackEventType::ProjectileCleared, 13));
     CHECK_FALSE(world.attacks.front().noHurt);
 }
 
@@ -982,235 +967,10 @@ TEST_CASE("BattleAttackSystem_OpposingProjectileSweepsClearEachOther",
         world.addAttack(std::move(sweep));
     }
     const auto events = world.tick(units);
-    CHECK(hasEvent(events, BattleAttackEventType::Expired, 1));
-    CHECK(hasEvent(events, BattleAttackEventType::Expired, 2));
+    CHECK(hasEvent(events, BattleAttackEventType::ProjectileCleared, 1));
+    CHECK(hasEvent(events, BattleAttackEventType::ProjectileCleared, 2));
     world.pruneFinished(world.lifecycle);
     CHECK(world.attacks.empty());
-}
-
-TEST_CASE("BattleAttackSystem_ProjectileCancelEventsAreDeterministic", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    world.projectileGraceFrames = 5;
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    auto lhs = attack(10, 1, 0, 0);
-    lhs.frame = 5;
-    auto rhs = attack(11, 2, 20, 0);
-    rhs.frame = 5;
-    world.setAttacks({ lhs, rhs });
-
-    auto events = world.tick(units);
-
-    REQUIRE(events.back().type == BattleAttackEventType::ProjectileCancel);
-    CHECK(events.back().attackId == 10);
-    CHECK(events.back().otherAttackId == 11);
-}
-
-TEST_CASE("BattleAttackSystem_ProjectileCancelEventCarriesSourceIdsAndScaledDamage", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    world.projectileGraceFrames = 5;
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    auto lhs = attack(10, 1, 0, 0);
-    lhs.frame = 5;
-    lhs.state.operationType = BattleOperationType::HeavyCast;
-    lhs.state.projectileCancelDamage = 11;
-    auto rhs = attack(11, 2, 20, 0);
-    rhs.frame = 5;
-    rhs.state.operationType = BattleOperationType::RangedProjectile;
-    rhs.state.projectileCancelDamage = 10;
-    world.setAttacks({ lhs, rhs });
-
-    auto events = world.tick(units);
-
-    REQUIRE(events.back().type == BattleAttackEventType::ProjectileCancel);
-    CHECK(events.back().attackId == 10);
-    CHECK(events.back().otherAttackId == 11);
-    CHECK(events.back().sourceUnitId == 1);
-    CHECK(events.back().otherSourceUnitId == 2);
-    CHECK(events.back().projectileCancelDamage == 17);
-    CHECK(events.back().otherProjectileCancelDamage == 10);
-}
-
-TEST_CASE("BattleAttackSystem_OngoingProjectilesCanCancelAfterSourceDies", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    units.requireCore(1).alive = false;
-    auto first = attack(10, 1, 0, 0);
-    first.state.operationType = BattleOperationType::RangedProjectile;
-    first.frame = world.projectileGraceFrames;
-    first.state.projectileCancelDamage = 10;
-    auto second = attack(11, 2, 20, 0);
-    second.state.operationType = BattleOperationType::RangedProjectile;
-    second.frame = world.projectileGraceFrames;
-    second.state.projectileCancelDamage = 10;
-    world.setAttacks({ first, second });
-
-    auto events = world.tick(units);
-
-    CHECK(hasEvent(events, BattleAttackEventType::ProjectileCancel, 10));
-}
-
-TEST_CASE("BattleAttackSystem_ProjectileCancelUsesEachProjectileOncePerFrame", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    world.projectileGraceFrames = 5;
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    for (int i = 0; i < 3; ++i)
-    {
-        auto lhs = attack(10 + i, 1, 0, 0);
-        lhs.frame = 5;
-        lhs.state.projectileCancelDamage = 100 - i;
-        world.addAttack(std::move(lhs));
-
-        auto rhs = attack(20 + i, 2, 0, 0);
-        rhs.frame = 5;
-        rhs.state.projectileCancelDamage = 90 - i;
-        world.addAttack(std::move(rhs));
-    }
-
-    auto events = world.tick(units);
-
-    std::vector<int> usedAttackIds;
-    int cancelCount = 0;
-    for (const auto& event : events)
-    {
-        if (event.type != BattleAttackEventType::ProjectileCancel)
-        {
-            continue;
-        }
-        ++cancelCount;
-        CHECK(std::count(usedAttackIds.begin(), usedAttackIds.end(), event.attackId) == 0);
-        usedAttackIds.push_back(event.attackId);
-        CHECK(std::count(usedAttackIds.begin(), usedAttackIds.end(), event.otherAttackId) == 0);
-        usedAttackIds.push_back(event.otherAttackId);
-    }
-    CHECK(cancelCount == 3);
-}
-
-TEST_CASE("BattleAttackSystem_ProjectileCancelMatchesHighestStrengthPairsFirst", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    world.projectileGraceFrames = 5;
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    auto weakLeft = attack(10, 1, 0, 0);
-    weakLeft.frame = 5;
-    weakLeft.state.projectileCancelDamage = 10;
-    auto strongLeft = attack(11, 1, 0, 0);
-    strongLeft.frame = 5;
-    strongLeft.state.projectileCancelDamage = 100;
-    auto strongRight = attack(20, 2, 0, 0);
-    strongRight.frame = 5;
-    strongRight.state.projectileCancelDamage = 90;
-    auto weakRight = attack(21, 2, 0, 0);
-    weakRight.frame = 5;
-    weakRight.state.projectileCancelDamage = 20;
-    world.setAttacks({ weakLeft, strongLeft, strongRight, weakRight });
-
-    auto events = world.tick(units);
-
-    std::vector<BattleAttackEvent> cancels;
-    std::copy_if(
-        events.begin(),
-        events.end(),
-        std::back_inserter(cancels),
-        [](const BattleAttackEvent& event)
-        {
-            return event.type == BattleAttackEventType::ProjectileCancel;
-        });
-    REQUIRE(cancels.size() == 2);
-    CHECK(cancels[0].attackId == 11);
-    CHECK(cancels[0].otherAttackId == 20);
-    CHECK(cancels[1].attackId == 10);
-    CHECK(cancels[1].otherAttackId == 21);
-}
-
-TEST_CASE("BattleAttackSystem_FastProjectilesCancelWhenCrossingBetweenFrames", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    world.hitRadius = 10.0;
-    world.projectileGraceFrames = 5;
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    auto lhs = attack(10, 1, 0, 0);
-    lhs.frame = 5;
-    lhs.state.velocity = { 100, 0, 0 };
-    auto rhs = attack(11, 2, 120, 0);
-    rhs.frame = 5;
-    rhs.state.velocity = { -100, 0, 0 };
-    world.setAttacks({ lhs, rhs });
-
-    auto events = world.tick(units);
-
-    REQUIRE(events.back().type == BattleAttackEventType::ProjectileCancel);
-    CHECK(events.back().attackId == 10);
-    CHECK(events.back().otherAttackId == 11);
-}
-
-TEST_CASE("BattleAttackSystem_ApplyProjectileCancelDamageCommitsWeakenRules", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    auto lhs = attack(10, 1, 0, 0);
-    lhs.frame = 8;
-    lhs.state.totalFrame = 30;
-    lhs.state.projectileCancelWeaken = 6;
-    auto rhs = attack(11, 2, 20, 0);
-    rhs.frame = 9;
-    rhs.state.totalFrame = 35;
-    world.setAttacks({ lhs, rhs });
-
-    BattleAttackEvent event;
-    event.type = BattleAttackEventType::ProjectileCancel;
-    event.attackId = 10;
-    event.otherAttackId = 11;
-    event.projectileCancelDamage = 6;
-    event.otherProjectileCancelDamage = 7;
-
-    world.applyProjectileCancelDamage(event);
-
-    REQUIRE(world.attacks.size() == 2);
-    CHECK(world.attacks[0].state.projectileCancelWeaken == 13);
-    CHECK(world.attacks[0].frame == 25);
-    CHECK(world.attacks[0].noHurt);
-    CHECK(world.attacks[1].state.projectileCancelWeaken == 6);
-    CHECK(world.attacks[1].frame == 9);
-    CHECK_FALSE(world.attacks[1].noHurt);
-}
-
-TEST_CASE("BattleAttackSystem_UltimateProjectileDoesNotCancel", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    world.projectileGraceFrames = 5;
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    auto lhs = attack(10, 1, 0, 0);
-    lhs.frame = 5;
-    auto rhs = attack(11, 2, 20, 0);
-    rhs.frame = 5;
-    world.addAttack(std::move(lhs), {
-        .cast = { .ultimate = true },
-    });
-    world.addAttack(std::move(rhs));
-
-    auto events = world.tick(units);
-
-    CHECK(!hasEvent(events, BattleAttackEventType::ProjectileCancel, 10));
-}
-
-TEST_CASE("BattleAttackSystem_IgnoredProjectileDoesNotCancel", "[battle][attack][unit]")
-{
-    auto world = attackWorld();
-    world.projectileGraceFrames = 5;
-    auto units = runtimeUnits({ unit(1, 0, -1000, 0), unit(2, 1, 1000, 0) });
-    auto lhs = attack(10, 1, 0, 0);
-    lhs.frame = 5;
-    lhs.state.ignoreProjectileCancel = true;
-    auto rhs = attack(11, 2, 20, 0);
-    rhs.frame = 5;
-    world.setAttacks({ lhs, rhs });
-
-    auto events = world.tick(units);
-
-    CHECK(!hasEvent(events, BattleAttackEventType::ProjectileCancel, 10));
 }
 
 TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTarget", "[battle][attack][unit]")
@@ -1249,7 +1009,6 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     CHECK(bounce.state.attackForm == BattleAttackForm::Chain);
     CHECK(bounce.state.totalFrame == 2);
     CHECK_FALSE(bounce.state.through);
-    CHECK(bounce.state.ignoreProjectileCancel);
     CHECK(bounce.state.bounceRemaining == 1);
     CHECK(bounce.state.bounceDamageReductionPct == 25);
     CHECK(bounce.state.position.x == Catch::Approx(20.0f));
@@ -1361,10 +1120,6 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     projectile.state.bounceRollPct = 12;
     projectile.state.bounceDamageReductionPct = 50;
     projectile.state.bounceDamageReductionPerBouncePct = 20;
-    projectile.state.ignoreProjectileCancel = true;
-    projectile.state.projectileCancelDamage = 88;
-    projectile.state.projectileCancelWeaken = 17;
-    projectile.state.projectilePressurePct = 64;
     projectile.state.strengthPct = 175;
     projectile.acceleration = { 1, 2, 3 };
     projectile.spiralMotion = true;
@@ -1417,10 +1172,6 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     CHECK(snapshot.payload.bounceRollPct == 12);
     CHECK(snapshot.payload.bounceDamageReductionPct == 50);
     CHECK(snapshot.payload.bounceDamageReductionPerBouncePct == 20);
-    CHECK(snapshot.payload.ignoreProjectileCancel);
-    CHECK(snapshot.payload.projectileCancelDamage == 88);
-    CHECK(snapshot.payload.projectileCancelWeaken == 17);
-    CHECK(snapshot.payload.projectilePressurePct == 64);
     CHECK(snapshot.payload.strengthPct == 175);
     CHECK(snapshot.acceleration.x == Catch::Approx(1.0f));
     CHECK(snapshot.acceleration.y == Catch::Approx(2.0f));
@@ -1431,90 +1182,6 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     CHECK(snapshot.spiralRadiusGrowth == Catch::Approx(0.5f));
     CHECK(snapshot.spiralAngle == Catch::Approx(0.0f));
     CHECK(snapshot.spiralAngularVelocity == Catch::Approx(0.0f));
-}
-
-TEST_CASE("BattleAttackSystem_ProjectileCancellationRunsAfterHitSettlement",
-          "[battle][attack][unit][projectile_reflection][projectile_cancel]")
-{
-    bool through{};
-    auto continuation = BattleHitContinuation::Normal;
-    bool expectCancellation{};
-    auto expectedFinishReason = AttackFinishReason::SpentOnHit;
-
-    SECTION("普通非貫穿命中先消耗彈道")
-    {
-    }
-
-    SECTION("普通貫穿命中仍可在同幀互消")
-    {
-        through = true;
-        expectCancellation = true;
-        expectedFinishReason = AttackFinishReason::ProjectileCancelled;
-    }
-
-    SECTION("反射結算停止原本可貫穿的來襲彈道")
-    {
-        through = true;
-        continuation = BattleHitContinuation::Reflected;
-        expectedFinishReason = AttackFinishReason::ReflectedAtHit;
-    }
-
-    auto world = attackWorld();
-    world.hitRadius = 2.0;
-    world.projectileGraceFrames = 0;
-    auto units = runtimeUnits({
-        unit(1, 0, -100, 0),
-        unit(2, 1, 1, 0),
-    });
-
-    auto contacting = attack(10, 1, 0, 0);
-    contacting.state.operationType = BattleOperationType::RangedProjectile;
-    contacting.state.velocity = { 1, 0, 0 };
-    contacting.state.through = through;
-    contacting.state.projectileCancelDamage = 5;
-    world.addAttack(std::move(contacting));
-
-    auto overlapping = attack(11, 2, 0, 0);
-    overlapping.state.operationType = BattleOperationType::RangedProjectile;
-    overlapping.state.projectileCancelDamage = 20;
-    world.addAttack(std::move(overlapping));
-
-    auto events = world.BattleAttackState::tick(
-        units,
-        world.lifecycle,
-        std::pmr::get_default_resource());
-    REQUIRE(hasEvent(events, BattleAttackEventType::Hit, 10, 2));
-    CHECK_FALSE(hasEvent(events, BattleAttackEventType::ProjectileCancel, 10));
-
-    const auto settlement = world.settleHit(
-        {
-            .attackId = 10,
-            .targetUnitId = 2,
-            .accepted = true,
-            .continuation = continuation,
-        },
-        units,
-        world.lifecycle);
-    CHECK(settlement.reflectedProjectile.has_value()
-        == (continuation == BattleHitContinuation::Reflected));
-
-    world.appendProjectileCancelEvents(units, events);
-    const auto cancellation = std::ranges::find_if(
-        events,
-        [](const BattleAttackEvent& event)
-        {
-            return event.type == BattleAttackEventType::ProjectileCancel;
-        });
-    CHECK((cancellation != events.end()) == expectCancellation);
-    if (cancellation != events.end())
-    {
-        world.applyProjectileCancelDamage(*cancellation);
-    }
-
-    const auto& source = world.attacks.front();
-    CHECK(source.id == 10);
-    REQUIRE(source.scheduledFinishReason);
-    CHECK(*source.scheduledFinishReason == expectedFinishReason);
 }
 
 TEST_CASE("BattleAttackSystem_BounceChanceMissConsumesSourceWithoutSpawning", "[battle][attack][unit]")

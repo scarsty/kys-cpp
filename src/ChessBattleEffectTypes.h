@@ -433,6 +433,7 @@ enum class BattleAttribute
     IncomingCooldownExtensionChance,
     IncomingCooldownExtensionPercent,
     GuaranteedHit,
+    MissChance,
 };
 
 enum class AttributeOperation
@@ -979,12 +980,10 @@ struct AreaModifier
     DamageChannel damageChannel = DamageChannel::All;
     std::optional<bool> tracking;
     std::optional<int> speedPct;
-    std::optional<int> projectilePressurePct;
     std::optional<ForceMoveDirection> blockedDirection;
     AreaOverlapPolicy overlap = AreaOverlapPolicy::KeepStrongest;
     std::optional<AreaOverlapPolicy> trackingOverlap;
     std::optional<AreaOverlapPolicy> speedOverlap;
-    std::optional<AreaOverlapPolicy> projectilePressureOverlap;
 };
 
 struct CreateAreaAction

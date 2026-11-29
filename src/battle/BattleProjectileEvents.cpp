@@ -121,31 +121,23 @@ void appendVisualEvents(
             presentation.impactRumble = event.operationType != BattleOperationType::None;
         }
         break;
+    case BattleAttackEventType::Missed:
+        if (event.through) return;
+        [[fallthrough]];
     case BattleAttackEventType::Expired:
         presentation.type = BattleVisualEventType::ProjectileExpired;
-        if (const auto* attack = tryFindById(world.attacks, event.attackId);
-            attack && attack->scheduledFinishReason == AttackFinishReason::ProjectileCancelled)
-        {
-            presentation.type = BattleVisualEventType::ProjectileCancelled;
-            presentation.projectileDestroyed = true;
-            presentation.amount = -1;
-        }
+        break;
+    case BattleAttackEventType::ProjectileCleared:
+        presentation.type = BattleVisualEventType::ProjectileCleared;
         break;
     case BattleAttackEventType::TargetLost:
         presentation.type = BattleVisualEventType::ProjectileTargetLost;
         presentation.targetUnitId = event.unitId;
-        presentation.amount = -1;
         break;
     case BattleAttackEventType::ChainEnded:
     case BattleAttackEventType::ChainNoTargetInRange:
         presentation.type = BattleVisualEventType::ProjectileExpired;
         presentation.targetUnitId = event.unitId;
-        break;
-    case BattleAttackEventType::ProjectileCancel:
-        presentation.type = BattleVisualEventType::ProjectileCancelled;
-        presentation.amount = event.otherAttackId;
-        presentation.projectileDestroyed = requireById(world.attacks, event.attackId).noHurt;
-        presentation.otherProjectileDestroyed = requireById(world.attacks, event.otherAttackId).noHurt;
         break;
     case BattleAttackEventType::BlockedByInvincible:
         return;
@@ -197,21 +189,25 @@ BattleGameplayEvent toGameplayEvent(
         gameplay.targetUnitId = event.unitId;
         gameplay.position = event.position;
         break;
+    case BattleAttackEventType::Missed:
+        gameplay.type = BattleGameplayEventType::AttackMissed;
+        gameplay.targetUnitId = event.unitId;
+        gameplay.position = event.position;
+        break;
     case BattleAttackEventType::Expired:
         gameplay.type = BattleGameplayEventType::ProjectileExpired;
         break;
+    case BattleAttackEventType::ProjectileCleared:
+        gameplay.type = BattleGameplayEventType::ProjectileCleared;
+        break;
     case BattleAttackEventType::TargetLost:
-        gameplay.type = BattleGameplayEventType::ProjectileCancelled;
+        gameplay.type = BattleGameplayEventType::ProjectileTargetLost;
         gameplay.targetUnitId = event.unitId;
         break;
     case BattleAttackEventType::ChainEnded:
     case BattleAttackEventType::ChainNoTargetInRange:
         gameplay.type = BattleGameplayEventType::ProjectileExpired;
         gameplay.targetUnitId = event.unitId;
-        break;
-    case BattleAttackEventType::ProjectileCancel:
-        gameplay.type = BattleGameplayEventType::ProjectileCancelled;
-        gameplay.otherAttackId = event.otherAttackId;
         break;
     case BattleAttackEventType::BlockedByInvincible:
         gameplay.type = BattleGameplayEventType::StatusApplied;
@@ -258,42 +254,6 @@ struct ProjectileInvincibleBlockLogBucket
     int unitId = -1;
     int count = 0;
 };
-
-std::vector<BattleLogTextSegment> formatProjectileCancelLogSegments(
-    int leftAttackId,
-    int leftDamage,
-    int rightAttackId,
-    int rightDamage)
-{
-    const int remaining = leftDamage - rightDamage;
-    if (remaining == 0)
-    {
-        return logSegments<BattleLogTextTone::SkillName>(
-            "抵消彈道 ",
-            std::pair{ BattleLogTextTone::ProjectileId, std::format("#{}", leftAttackId) },
-            " vs ",
-            std::pair{ BattleLogTextTone::ProjectileId, std::format("#{}", rightAttackId) },
-            "（",
-            std::pair{ BattleLogTextTone::DamageValue, leftDamage },
-            std::pair{ BattleLogTextTone::FormulaValue, " - " },
-            std::pair{ BattleLogTextTone::DamageValue, rightDamage },
-            std::pair{ BattleLogTextTone::FormulaValue, " = " },
-            std::pair{ BattleLogTextTone::DamageValue, 0 },
-            "，雙方互消）");
-    }
-    return logSegments<BattleLogTextTone::SkillName>(
-        "抵消彈道 ",
-        std::pair{ BattleLogTextTone::ProjectileId, std::format("#{}", leftAttackId) },
-        " vs ",
-        std::pair{ BattleLogTextTone::ProjectileId, std::format("#{}", rightAttackId) },
-        "（",
-        std::pair{ BattleLogTextTone::DamageValue, leftDamage },
-        std::pair{ BattleLogTextTone::FormulaValue, " - " },
-        std::pair{ BattleLogTextTone::DamageValue, rightDamage },
-        std::pair{ BattleLogTextTone::FormulaValue, " = " },
-        std::pair{ BattleLogTextTone::DamageValue, remaining },
-        "）");
-}
 
 void addProjectileStopLog(
     std::vector<ProjectileStopLogBucket>& buckets,
@@ -354,7 +314,7 @@ std::string formatProjectileStopLogText(const ProjectileStopLogBucket& bucket)
 
 }  // namespace
 
-void appendProjectileCancellationLogEvents(
+void appendProjectileStatusLogEvents(
     const BattleAttackState& world,
     std::span<const BattleAttackEvent> events,
     std::vector<BattleLogEvent>& logEvents,
@@ -379,32 +339,6 @@ void appendProjectileCancellationLogEvents(
                 attack && attack->provenance.parentAttackId.has_value()
                     ? ProjectileStopLogReason::ChainTargetLost
                     : ProjectileStopLogReason::TargetLost);
-            break;
-        }
-        case BattleAttackEventType::ProjectileCancel:
-        {
-            if (chainedProjectileLogs)
-            {
-                break;
-            }
-            const bool otherWins = event.otherProjectileCancelDamage > event.projectileCancelDamage;
-            const int leftAttackId = otherWins ? event.otherAttackId : event.attackId;
-            const int rightAttackId = otherWins ? event.attackId : event.otherAttackId;
-            const int leftSourceUnitId = otherWins ? event.otherSourceUnitId : event.sourceUnitId;
-            const int rightSourceUnitId = otherWins ? event.sourceUnitId : event.otherSourceUnitId;
-            const int leftDamage = otherWins ? event.otherProjectileCancelDamage : event.projectileCancelDamage;
-            const int rightDamage = otherWins ? event.projectileCancelDamage : event.otherProjectileCancelDamage;
-            BattleLogEvent log;
-            log.type = BattleLogEventType::Status;
-            log.sourceUnitId = leftSourceUnitId;
-            log.targetUnitId = rightSourceUnitId;
-            log.amount = leftDamage;
-            log.secondaryAmount = rightDamage;
-            log.effectId = leftAttackId;
-            log.otherEffectId = rightAttackId;
-            log.category = BattleLogCategory::ProjectileCancel;
-            log.segments = formatProjectileCancelLogSegments(leftAttackId, leftDamage, rightAttackId, rightDamage);
-            logEvents.push_back(std::move(log));
             break;
         }
         case BattleAttackEventType::ChainEnded:
@@ -435,7 +369,9 @@ void appendProjectileCancellationLogEvents(
         case BattleAttackEventType::AttackSpawned:
         case BattleAttackEventType::Moved:
         case BattleAttackEventType::Hit:
+        case BattleAttackEventType::Missed:
         case BattleAttackEventType::Expired:
+        case BattleAttackEventType::ProjectileCleared:
         case BattleAttackEventType::Bounce:
             break;
         }

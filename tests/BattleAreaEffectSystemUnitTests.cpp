@@ -224,13 +224,6 @@ TEST_CASE("BattleAreaEffectSystem_QueriesSortByIdAndApplyStrongestOrSemantics", 
         projectileSpeed.overlap = AreaOverlapPolicy::KeepStrongest;
         projectileSpeed.speedOverlap = AreaOverlapPolicy::KeepStrongest;
 
-        AreaModifier projectilePressure;
-        projectilePressure.kind = AreaModifierKind::AttackSpawn;
-        projectilePressure.relation = EffectTeamFilter::Enemy;
-        projectilePressure.projectilePressurePct = projectilePct;
-        projectilePressure.overlap = AreaOverlapPolicy::KeepStrongest;
-        projectilePressure.projectilePressureOverlap = AreaOverlapPolicy::KeepStrongest;
-
         AreaModifier forceMove;
         forceMove.kind = AreaModifierKind::ForcedMoveImmunity;
         forceMove.relation = EffectTeamFilter::Ally;
@@ -241,7 +234,6 @@ TEST_CASE("BattleAreaEffectSystem_QueriesSortByIdAndApplyStrongestOrSemantics", 
             outgoing,
             tracking,
             projectileSpeed,
-            projectilePressure,
             forceMove,
         };
     };
@@ -299,7 +291,6 @@ TEST_CASE("BattleAreaEffectSystem_QueriesSortByIdAndApplyStrongestOrSemantics", 
     REQUIRE(attackSpawn.tracking.has_value());
     CHECK_FALSE(*attackSpawn.tracking);
     CHECK(attackSpawn.speedPct == 65);
-    CHECK(attackSpawn.projectilePressurePct == 65);
     CHECK(BattleAreaEffectSystem::blocksForcedMovement(
         state,
         transform,

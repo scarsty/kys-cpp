@@ -51,7 +51,6 @@ enum class BattleLogCategory
 {
     Status,
     Cast,
-    ProjectileCancel,
 };
 
 enum class BattleLogPerspective
@@ -73,7 +72,6 @@ enum class BattleLogTextTone
     DurationValue,
     FrameValue,
     FormulaValue,
-    ProjectileId,
     SystemAccent,
     Positive,
     Negative,
@@ -151,7 +149,7 @@ enum class BattleVisualEventType
     ProjectileHit,
     ProjectileExpired,
     ProjectileTargetLost,
-    ProjectileCancelled,
+    ProjectileCleared,
     ProjectileBounced,
     PullContact,
 };
@@ -171,7 +169,6 @@ struct BattleLogEvent
     int previousAmount = 0;
     int newAmount = 0;
     int effectId = -1;
-    int otherEffectId = -1;
     int skillId = -1;
     BattleStatusSemanticId statusId = BattleStatusSemanticId::None;
     BattleResourceSemanticId resourceId = BattleResourceSemanticId::None;
@@ -190,12 +187,14 @@ enum class BattleGameplayEventType : std::uint8_t
     ProjectileMoved,
     ProjectileHit,
     ProjectileExpired,
-    ProjectileCancelled,
+    ProjectileTargetLost,
     DamageApplied,
     StatusApplied,
     ResourceChanged,
     UnitDied,
     BattleEnded,
+    ProjectileCleared,
+    AttackMissed,
 };
 
 struct BattleGameplayEvent
@@ -208,7 +207,6 @@ struct BattleGameplayEvent
     int effectId = -1;
     Pointf position;
     std::string text;
-    int otherAttackId = -1;
     int skillId = -1;
     BattleStatusSemanticId statusId = BattleStatusSemanticId::None;
     BattleResourceSemanticId resourceId = BattleResourceSemanticId::None;
@@ -251,8 +249,6 @@ struct BattleVisualEvent
     bool through = false;
     int skillId = -1;
     int skillMagicType = -1;
-    bool projectileDestroyed{};
-    bool otherProjectileDestroyed{};
     bool ultimateCast{};
     bool fixedWorldPosition{};
     int jointCasterId = -1;

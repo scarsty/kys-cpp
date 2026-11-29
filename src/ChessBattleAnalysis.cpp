@@ -133,7 +133,6 @@ std::string battleEffectType(const BattleReportEvent& event)
 {
     const auto label = battleEventText(event);
     if (event.category == Battle::BattleLogCategory::Cast) return "ability_cast";
-    if (event.category == Battle::BattleLogCategory::ProjectileCancel) return "projectile_cancelled";
     if (event.type == BattleReportEventType::Heal
         && event.resourceId == Battle::BattleResourceSemanticId::MagicPoints)
     {
@@ -230,17 +229,6 @@ ChessBattleEffectActivation battleEffectActivation(const BattleReportEvent& even
     else if (event.statusId == Battle::BattleStatusSemanticId::Poison)
     {
         result.poisonPercent = event.value;
-    }
-    if (event.category == Battle::BattleLogCategory::ProjectileCancel)
-    {
-        result.sourceProjectileId = event.effectId;
-        result.opposingProjectileId = event.secondaryEffectId;
-        result.sourceValueBefore = event.value;
-        result.opposingValueBefore = event.secondaryValue;
-        result.cancelledPotentialDamage = std::min(event.value, event.secondaryValue);
-        result.sourceValueAfter = std::max(0, event.value - event.secondaryValue);
-        result.opposingValueAfter = std::max(0, event.secondaryValue - event.value);
-        return result;
     }
     if (event.statusId == Battle::BattleStatusSemanticId::EnemyTopAttackDebuff
         || event.statusId == Battle::BattleStatusSemanticId::EnemyTopDefenceDebuff)
@@ -473,10 +461,6 @@ ChessBattleResultAnalysis analyzeChessBattleResult(
                 });
             }
         }
-        stats.projectilePotentialDamageCancelled =
-            battle.report.projectilePotentialDamageCancelledForUnit(unit.unitId);
-        stats.projectileCancellations =
-            battle.report.projectileCancellationCountForUnit(unit.unitId);
         const UnitCombatAggregate emptyAggregate;
         const auto aggregateIt = combatByUnit.find(unit.unitId);
         const auto& aggregate = aggregateIt != combatByUnit.end()
@@ -553,16 +537,6 @@ ChessBattleResultAnalysis analyzeChessBattleResult(
                 stats.enemyDefenceDebuff);
             result.importantEffects.push_back(std::move(effect));
         }
-        appendSourceImportantEffect(
-            "projectile_cancellation",
-            stats.projectileCancellations,
-            stats.projectilePotentialDamageCancelled,
-            std::format(
-                "[{}] {}抵消 {} 點潛在彈道傷害（{} 次碰撞）",
-                chessBattleTeamName(unit.team),
-                role->Name,
-                stats.projectilePotentialDamageCancelled,
-                stats.projectileCancellations));
         appendSourceImportantEffect(
             "magic_points_drained",
             stats.magicPointsDrainEvents,
