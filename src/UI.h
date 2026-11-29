@@ -15,6 +15,7 @@ public:
 private:
     int current_head_ = 0;
     int current_button_ = 0;
+    double next_controller_tab_change_ticks_ = 0;
 
     int ui_index_ = 0;
 

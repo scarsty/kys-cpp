@@ -15,15 +15,6 @@ int RunNode::use_virtual_stick_ = 0;
 static uint64_t run_generation = 0;
 
 #ifdef __EMSCRIPTEN__
-extern "C" EMSCRIPTEN_KEEPALIVE void webBack()
-{
-    EngineEvent event{};
-    event.type = EVENT_KEY_UP;
-    event.key.key = K_ESCAPE;
-    event.key.scancode = SDL_SCANCODE_ESCAPE;
-    SDL_PushEvent(&event);
-}
-
 extern "C" EMSCRIPTEN_KEEPALIVE void webReleaseKeys()
 {
     SDL_ResetKeyboard();

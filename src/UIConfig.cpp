@@ -147,42 +147,51 @@ void UIConfig::loadConfig()
     {
         item->value = GameUtil::getInstance()->getInt("game", "battle_debug_win", 0) != 0 ? 1 : 0;
     }
+    for (auto& item : items_)
+    {
+        item.initial_value = item.value;
+    }
 }
 
 void UIConfig::saveConfig()
 {
-    for (auto& item : items_)
+    auto game = GameUtil::getInstance();
+    for (const auto& item : items_)
     {
         int value = item.value;
         if (item.section == "music" && (item.key == "volume" || item.key == "volumewav"))
         {
             value *= 10;
         }
-        GameUtil::getInstance()->setKey(item.section, item.key, std::to_string(value));
-    }
-    if (auto item = findOption("music", "volume"))
-    {
-        Audio::getInstance()->setVolume(item->value * 10);
-    }
-    if (auto item = findOption("music", "volumewav"))
-    {
-        Audio::getInstance()->setVolumeWav(item->value * 10);
-    }
-    if (auto item = findOption("game", "simplified_chinese"))
-    {
-        Font::getInstance()->setSimplified(item->value);
-    }
-    if (auto item = findOption("game", "fullscreen"))
-    {
-        Engine::getInstance()->setFullScreen(item->value != 0);
-    }
-    if (auto item = findOption("game", "texture_top_left_highlight"))
-    {
-        Engine::getInstance()->setTextureTopLeftHighlightEnabled(item->value != 0);
-    }
-    if (auto item = findOption("game", "use_virtual_stick"))
-    {
-        RunNode::setUseVirtualStick(item->value);
+        if (!game->setPlayerPreference(item.section, item.key, std::to_string(value), item.value != item.initial_value))
+        {
+            continue;
+        }
+
+        if (item.section == "music" && item.key == "volume")
+        {
+            Audio::getInstance()->setVolume(value);
+        }
+        else if (item.section == "music" && item.key == "volumewav")
+        {
+            Audio::getInstance()->setVolumeWav(value);
+        }
+        else if (item.section == "game" && item.key == "simplified_chinese")
+        {
+            Font::getInstance()->setSimplified(value);
+        }
+        else if (item.section == "game" && item.key == "fullscreen")
+        {
+            Engine::getInstance()->setFullScreen(value != 0);
+        }
+        else if (item.section == "game" && item.key == "texture_top_left_highlight")
+        {
+            Engine::getInstance()->setTextureTopLeftHighlightEnabled(value != 0);
+        }
+        else if (item.section == "game" && item.key == "use_virtual_stick")
+        {
+            RunNode::setUseVirtualStick(value);
+        }
     }
 }
 

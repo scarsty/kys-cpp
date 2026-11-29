@@ -152,6 +152,7 @@ protected:
     float paper_camera_distance_ = 510.0f;
     float paper_camera_pitch_ = 0.47f;
     float paper_camera_height_ = 260.0f;
+    SDL_FPoint paper_camera_mouse_pan_{};
 
 public:
     void setSelectPosition(int x, int y)    //设置选择的坐标

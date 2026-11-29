@@ -15,6 +15,8 @@ private:
     ~GameUtil();
 
 public:
+    bool setPlayerPreference(const std::string& section, const std::string& key,
+        const std::string& value, bool changed);
     void saveConfig();
     [[noreturn]] static void quit();
 

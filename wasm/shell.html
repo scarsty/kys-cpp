@@ -27,14 +27,12 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { #spinner { animation: none; } }
   button { font: inherit; padding: .5em .8em; border: 1px solid #968774; border-radius: .4em; background: #25211e; color: inherit; cursor: pointer; }
-  .game-control {
+  #fullscreen {
     position: fixed; display: grid; place-items: center; width: 44px; height: 44px;
     bottom: max(6px, env(safe-area-inset-bottom)); padding: 0; border-radius: 50%;
+    left: max(6px, env(safe-area-inset-left));
     border-color: #b19e7840; background: #191716a6; font-size: 1.25rem; touch-action: manipulation;
   }
-  #fullscreen { left: max(6px, env(safe-area-inset-left)); }
-  #back { right: max(6px, env(safe-area-inset-right)); display: none; }
-  @media (any-pointer: coarse) { #back { display: grid; } }
   dialog {
     box-sizing: border-box; width: min(24rem, calc(100% - 2rem)); padding: 1.25rem;
     border: 1px solid #968774; border-radius: .5rem; background: #1d1916; color: inherit;
@@ -46,8 +44,7 @@
 </style>
 <div id="wrap" inert>
   <canvas id="canvas" tabindex="0" width="1280" height="720" aria-label="金庸群俠傳" aria-keyshortcuts="Shift+Escape"></canvas>
-  <button id="fullscreen" class="game-control" hidden>⛶</button>
-  <button id="back" class="game-control" aria-label="返回或開啟選單" hidden>✕</button>
+  <button id="fullscreen" hidden>⛶</button>
 </div>
 <div id="loading">
   <div id="spinner" aria-hidden="true"></div>
@@ -81,7 +78,6 @@
   const loadingRetry = document.getElementById('loading-retry');
   const spinner = document.getElementById('spinner');
   const fullscreen = document.getElementById('fullscreen');
-  const back = document.getElementById('back');
   const nameDialog = document.getElementById('name-dialog');
   const nameForm = document.getElementById('name-form');
   const playerName = document.getElementById('player-name');
@@ -138,12 +134,6 @@
       fullscreen.focus();
     }
   });
-  back.addEventListener('click', () => {
-    if (!running) return;
-    canvas.focus();
-    Module._webBack();
-  });
-
   let pendingNameKey = '';
   let composingName = false;
   let nameCompositionEnd = -Infinity;
@@ -276,16 +266,15 @@
       document.body.classList.add('playing');
       updateFullscreenControl();
       fullscreen.hidden = false;
-      back.hidden = false;
     },
     onAbort(reason) {
       running = false;
-      back.hidden = fullscreen.hidden = true;
+      fullscreen.hidden = true;
       failStartup('遊戲執行失敗：' + reason);
     },
     onExit(status) {
       running = false;
-      back.hidden = fullscreen.hidden = true;
+      fullscreen.hidden = true;
       loading.hidden = true;
       if (status) failStartup('遊戲啟動失敗，請重試');
       else showStatus('遊戲已結束');

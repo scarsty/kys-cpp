@@ -107,6 +107,21 @@ void UI::dealEvent(EngineEvent& e)
     //快捷键切换
     {
         int cb = current_button_;
+        if (advance_event_frame_ && Engine::getTicks() >= next_controller_tab_change_ticks_)
+        {
+            if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
+            {
+                cb = GameUtil::clamp(cb - 1, 0, 2);
+            }
+            if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
+            {
+                cb = GameUtil::clamp(cb + 1, 0, 2);
+            }
+            if (cb != current_button_)
+            {
+                next_controller_tab_change_ticks_ = Engine::getTicks() + 200;
+            }
+        }
         if (e.type == EVENT_KEY_UP)
         {
             switch (e.key.key)
@@ -125,16 +140,6 @@ void UI::dealEvent(EngineEvent& e)
             }
         }
 
-        if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
-        {
-            cb = GameUtil::clamp(cb - 1, 0, 3);
-            engine->setInterValControllerPress(200);
-        }
-        if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
-        {
-            cb = GameUtil::clamp(cb + 1, 0, 3);
-            engine->setInterValControllerPress(200);
-        }
         if (cb != current_button_)
         {
             current_button_ = cb;
