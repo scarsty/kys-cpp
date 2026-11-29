@@ -161,9 +161,21 @@ void testModalFocus()
     finger.tfinger.fingerID = 4;
     finger.tfinger.timestamp = ++now;
     focus.accepts(UiSdlInput(finger));
-    require(focus.contactActive(2, 4), "touch did not reach the current virtual stick");
+    require(focus.contacts().contains({2, 4}), "touch did not reach the current virtual stick");
+    finger.tfinger.type = SDL_EVENT_FINGER_MOTION;
+    finger.tfinger.x = 0.75f;
+    focus.accepts(UiSdlInput(finger));
+    require(focus.contacts().at({2, 4}).x == 0.75f, "queued contact position did not update");
+    finger.tfinger.type = SDL_EVENT_FINGER_CANCELED;
+    focus.accepts(UiSdlInput(finger));
+    require(focus.contacts().empty(), "cancelled contact persisted into virtual-stick sampling");
+    finger.tfinger.type = SDL_EVENT_FINGER_DOWN;
+    focus.accepts(UiSdlInput(finger));
     focus.transition(++now);
-    require(!focus.contactActive(2, 4), "old touch activated the next screen's virtual stick");
+    finger.tfinger.type = SDL_EVENT_FINGER_MOTION;
+    finger.tfinger.timestamp = ++now;
+    focus.accepts(UiSdlInput(finger));
+    require(focus.contacts().empty(), "held touch motion activated the next screen's virtual stick");
 }
 
 void testSceneWork()

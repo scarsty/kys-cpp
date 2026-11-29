@@ -38,7 +38,7 @@ public:
     UiFlow(UiSession& session, UiPriority priority) : session_(session), priority_(priority) {}
     UiFlow(UiSession& session, GameContext& game) : session_(session), priority_(UiPriority::Content), game_(&game) {}
     GameContext* game() const { return game_; }
-    bool ownsInput(const RunNode& view) const;
+    bool ownsInput() const;
     [[nodiscard]] UiTask<int> run(std::shared_ptr<RunNode> view, UiLayer layer = UiLayer::Screen);
     [[nodiscard]] UiTask<int> runScene(std::shared_ptr<Scene> scene);
     [[nodiscard]] UiTask<int> runLocation(std::shared_ptr<SubScene> location);

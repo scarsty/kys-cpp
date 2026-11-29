@@ -15,6 +15,7 @@ struct UiSdlInput
     int control{};
     int axisValue{};
     std::pair<SDL_TouchID, SDL_FingerID> contact{};
+    struct Position { float x{}, y{}; } position;
     bool repeat{};
     EngineEvent input;
 
@@ -23,9 +24,11 @@ struct UiSdlInput
         switch (type)
         {
         case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED:
             contact = {e.tfinger.touchID, e.tfinger.fingerID};
+            position = {e.tfinger.x, e.tfinger.y};
             break;
         case SDL_EVENT_GAMEPAD_AXIS_MOTION:
             device = e.gaxis.which;
@@ -92,7 +95,7 @@ public:
     {
         cutoff_ = now;
         for (auto& [button, accepted] : held_) accepted = false;
-        for (auto& [contact, accepted] : contacts_) accepted = false;
+        contacts_.clear();
         for (auto& [axis, sample] : axes_) sample.blocked = sample.value != 0;
     }
 
@@ -110,7 +113,13 @@ public:
         const bool current = focused_ && (!event.timestamp || event.timestamp >= cutoff_);
         if (event.type == SDL_EVENT_FINGER_DOWN)
         {
-            contacts_[event.contact] = current;
+            if (current) contacts_[event.contact] = event.position;
+            return false;
+        }
+        if (event.type == SDL_EVENT_FINGER_MOTION)
+        {
+            auto contact = contacts_.find(event.contact);
+            if (current && contact != contacts_.end()) contact->second = event.position;
             return false;
         }
         if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
@@ -162,16 +171,12 @@ public:
         return focused_ && it != axes_.end() && !it->second.blocked ? it->second.value : 0;
     }
 
-    bool contactActive(SDL_TouchID device, SDL_FingerID finger) const
-    {
-        auto it = contacts_.find({device, finger});
-        return focused_ && it != contacts_.end() && it->second;
-    }
+    const auto& contacts() const { return contacts_; }
 
 private:
     struct Axis { int value{}; bool blocked{}; };
     std::map<std::pair<Uint32, int>, Axis> axes_;
-    std::map<std::pair<SDL_TouchID, SDL_FingerID>, bool> contacts_;
+    std::map<std::pair<SDL_TouchID, SDL_FingerID>, UiSdlInput::Position> contacts_;
     std::map<std::tuple<EngineEventType, Uint32, int>, bool> held_;
     Uint64 cutoff_{};
     bool focused_{true};

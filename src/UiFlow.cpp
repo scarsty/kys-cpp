@@ -2,16 +2,17 @@
 #include "UiSession.h"
 #include "RunNode.h"
 #include "SubScene.h"
+#include "Event.h"
 
 bool UiPresentation::interactive() const
 {
     return !advancing_ && actions_ && actions_->ready();
 }
 
-bool UiFlow::ownsInput(const RunNode& view) const
+bool UiFlow::ownsInput() const
 {
     auto* top = session_.owner();
-    return session_.driver_.focused() && top && top->view_.get() == &view;
+    return session_.driver_.focused() && top && top->view_->flow_ == this;
 }
 
 UiPresentation::UiPresentation(UiSession& session, std::shared_ptr<RunNode> view, UiLayer layer, UiPriority priority)
@@ -43,8 +44,11 @@ UiTask<int> UiFlow::run(std::shared_ptr<RunNode> view, UiLayer layer)
 
 UiTask<int> UiFlow::runScene(std::shared_ptr<Scene> scene)
 {
+    // Child screens share this scene's input scope until another scene or a system dialog takes focus.
+    UiFlow sceneFlow(*this);
+    auto eventUi = Event::getInstance()->useUi(sceneFlow);
     auto* controller = scene.get();
-    return runScreen(std::move(scene), UiLayer::Screen, controller);
+    co_return co_await sceneFlow.runScreen(std::move(scene), UiLayer::Screen, controller);
 }
 
 UiTask<int> UiFlow::runLocation(std::shared_ptr<SubScene> location)

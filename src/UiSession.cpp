@@ -3,7 +3,6 @@
 #include "RunNode.h"
 #include "VirtualStick.h"
 #include "UISystem.h"
-#include "Event.h"
 #include "MainScene.h"
 #include <boost/cobalt/race.hpp>
 #include <cassert>
@@ -77,7 +76,6 @@ UiTask<void> UiSession::runGame(std::shared_ptr<MainScene> world)
 {
     UiFlow::GameContext game{*world};
     UiFlow flow(*this, game);
-    auto eventUi = Event::getInstance()->useUi(flow);
     co_await boost::cobalt::left_race(leaveGame_.wait(), flow.runScene(std::move(world)));
 }
 

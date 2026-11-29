@@ -1,7 +1,6 @@
 ﻿#pragma once
 #include "Button.h"
 #include "RunNode.h"
-#include <unordered_map>
 #include <map>
 
 class VirtualStick : public RunNode
@@ -13,12 +12,6 @@ private:
         button_lb_, button_rb_,
         button_view_, button_menu_, button_left_axis_, button_right_axis_;
     int prev_press_ = 0;
-
-    struct Interval
-    {
-        int interval = 20;
-        int prev_press = 0;
-    };
 
     int left_axis_center_x_ = 0;
     int left_axis_center_y_ = 0;
@@ -33,8 +26,6 @@ private:
     FPoint previous_pinch_center_{};
     using Contact = std::pair<SDL_TouchID, SDL_FingerID>;
     std::multimap<int, Contact> pressedContacts_;
-
-    std::unordered_map<std::shared_ptr<Button>, Interval> button_interval_;
 
 public:
     VirtualStick();

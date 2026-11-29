@@ -777,7 +777,7 @@ void BattleScene::onExit()
 void BattleScene::backRun()
 {
     if (network_) network_->poll();
-    if (flow().ownsInput(*this) || flow().ownsInput(*battle_cursor_) || flow().ownsInput(*battle_menu_))
+    if (flow().ownsInput())
         handlePaperCameraEvent();
 
     // 战场不画云。
