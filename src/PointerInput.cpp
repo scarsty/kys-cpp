@@ -384,6 +384,7 @@ PointerEvent PointerInput::makeMousePointerEvent(const SDL_Event& event)
     pointer.uiDelta = geometry_.toUiDelta(pointer.windowDelta);
     pointer.insidePresent = geometry_.insidePresent(pointer.windowPosition);
     logicalPointerUiPosition_ = pointer.uiPosition;
+    mouseHover_ = pointer.insidePresent;
     return pointer;
 }
 
@@ -487,6 +488,7 @@ std::optional<FingerEventDispatch> PointerInput::processFingerEvent(const SDL_Ev
 
     if (primary)
     {
+        clearMouseHover();
         logicalPointerUiPosition_ = dispatch.sample.uiPosition;
     }
     if (phase == TouchPhase::Up || phase == TouchPhase::Canceled)

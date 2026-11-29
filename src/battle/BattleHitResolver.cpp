@@ -1,5 +1,6 @@
 #include "BattleHitResolver.h"
 
+#include "../ChessBattleTerms.h"
 #include "BattleLogSegments.h"
 #include "BattleMath.h"
 #include "BattleProjectileReflectionPolicy.h"
@@ -252,7 +253,7 @@ std::string projectileSourceLabel(const BattleAttackEvent& event)
     if (event.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn)
     {
-        return appendDetail("彈反回擊", variant);
+        return appendDetail(BattleTerms::projectileCounter, variant);
     }
     return variant;
 }
@@ -659,7 +660,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         result.logEvents.push_back(sourceStatusEvent(
             input.defender.id,
             input.attacker.id,
-            "彈反了遠程攻擊"));
+            "發出回擊彈道"));
     };
 
     const bool scriptedImpact = scriptedInput;
@@ -917,7 +918,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 .targetUnitId = input.attacker.id,
                 .damage = reflectedDamage,
                 .segments = battleLogText(
-                    "武功傷害反彈",
+                    BattleTerms::skillDamageReturn,
                     BattleLogTextTone::SkillName),
                 .triggersDefenseEffects = false,
             });

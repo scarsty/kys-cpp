@@ -19,6 +19,11 @@ public:
         setFrame(frame);
     }
 
+    void setPointerClick(bool enabled)
+    {
+        setPointerBehavior(enabled ? PointerBehavior::Click : PointerBehavior::Passive);
+    }
+
     KysChess::ChessUiStyle::ControlState interaction() const
     {
         const auto point = PointerInput::instance().logicalPointerUiPosition();

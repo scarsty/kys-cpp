@@ -104,6 +104,8 @@ struct PanelTextSourceRow
     int spacingAfter{ };
     DisplayTextWrapping wrapping{ };
     PanelTextTone tone{ };
+    std::vector<ChessTermSpan> terms;
+    std::string glossaryText;
 };
 
 struct PanelTextPhysicalLine
@@ -114,6 +116,7 @@ struct PanelTextPhysicalLine
     int indentPixels{ };
     int y{ };
     PanelTextTone tone{ };
+    std::vector<ChessTermSpan> terms;
 };
 
 struct PanelTextLayout
@@ -121,6 +124,7 @@ struct PanelTextLayout
     int baseFontSize{ };
     int height{ };
     std::vector<PanelTextPhysicalLine> lines;
+    std::vector<ChessTerm> terms;
 };
 
 inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
@@ -158,6 +162,8 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
                         0,
                     .spacingAfter = extraSpacing,
                     .wrapping = row.wrapping,
+                    .terms = row.terms,
+                    .glossaryText = row.glossaryText,
                 });
                 firstRow = false;
             }
@@ -233,7 +239,8 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEquipment(
 inline PanelTextLayout layoutPanelText(
     std::span<const PanelTextSourceRow> rows,
     int pixelWidth,
-    int baseFontSize);
+    int baseFontSize,
+    bool glossary = false);
 
 [[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32, bool highlightValues = false);
 enum class ChessChoiceStyle
@@ -261,7 +268,8 @@ inline int displayTextUnitsForPixelWidth(int fontSize, int pixelWidth, int inden
 inline PanelTextLayout layoutPanelText(
     std::span<const PanelTextSourceRow> rows,
     int pixelWidth,
-    int baseFontSize)
+    int baseFontSize,
+    bool glossary)
 {
     assert(pixelWidth > 0);
     assert(baseFontSize > 0);
@@ -271,7 +279,9 @@ inline PanelTextLayout layoutPanelText(
     for (std::size_t rowIndex = 0; rowIndex < rows.size(); ++rowIndex)
     {
         const auto& row = rows[rowIndex];
-        assert(!row.text.empty());
+        const bool useGlossaryText = glossary && !row.glossaryText.empty();
+        const auto& source = useGlossaryText ? row.glossaryText : row.text;
+        assert(!source.empty());
         const int fontSize = baseFontSize + row.fontSizeDelta;
         assert(fontSize > 0);
         const int indentPixels = row.indentUnits * fontSize / 2;
@@ -279,25 +289,59 @@ inline PanelTextLayout layoutPanelText(
             fontSize,
             pixelWidth,
             indentPixels);
-        const auto wrapped = wrapDisplayText(row.text, displayWidth, true, row.wrapping);
-        assert(!wrapped.empty());
-        result.height += row.spacingBefore;
-        for (std::size_t lineIndex = 0; lineIndex < wrapped.size(); ++lineIndex)
+        std::vector<ChessTermSpan> firstOccurrences;
+        std::vector<DisplayTextRange> unbreakable;
+        if (glossary)
         {
-            result.lines.push_back({
-                .sourceRow = rowIndex,
-                .text = wrapped[lineIndex],
-                .fontSize = fontSize,
-                .indentPixels = indentPixels,
-                .y = result.height,
-                .tone = row.tone,
-            });
-            result.height += fontSize;
-            if (rowIndex + 1 < rows.size() || lineIndex + 1 < wrapped.size())
+            const auto alternatives = useGlossaryText ? chessEffectTerms(source) : std::vector<ChessTermSpan>{};
+            for (const auto& term : useGlossaryText ? alternatives : row.terms)
             {
-                result.height += row.spacingAfter;
+                if (std::ranges::contains(result.terms, term.term))
+                    continue;
+                result.terms.push_back(term.term);
+                firstOccurrences.push_back(term);
+                unbreakable.push_back({term.start, term.end});
             }
         }
+        const auto lineCount = result.lines.size();
+        for (std::size_t paragraph = source.find_first_not_of('\n'); paragraph < source.size();)
+        {
+            const auto newline = source.find('\n', paragraph);
+            const auto section = source.substr(paragraph, newline - paragraph);
+            const auto sectionEnd = paragraph + section.size();
+            std::vector<DisplayTextRange> ranges;
+            for (const auto& range : unbreakable)
+            {
+                if (range.start >= paragraph && range.end <= sectionEnd)
+                    ranges.push_back({range.start - paragraph, range.end - paragraph});
+            }
+            const auto wrapped = wrapDisplayText(section, displayWidth, true, row.wrapping, ranges);
+            std::size_t start = paragraph;
+            for (const auto& text : wrapped)
+            {
+                result.height += result.lines.size() == lineCount ?
+                    (paragraph == 0 ? row.spacingBefore : 0) : row.spacingAfter;
+                const auto end = start + text.size();
+                result.lines.push_back({
+                    .sourceRow = rowIndex,
+                    .text = text,
+                    .fontSize = fontSize,
+                    .indentPixels = indentPixels,
+                    .y = result.height,
+                    .tone = row.tone,
+                });
+                for (const auto& occurrence : firstOccurrences)
+                {
+                    if (occurrence.start >= start && occurrence.end <= end)
+                        result.lines.back().terms.push_back({occurrence.term, occurrence.start - start, occurrence.end - start});
+                }
+                start = source.find_first_not_of(' ', end);
+                result.height += fontSize;
+            }
+            paragraph = source.find_first_not_of('\n', sectionEnd);
+        }
+        if (rowIndex + 1 < rows.size() && result.lines.size() != lineCount)
+            result.height += row.spacingAfter;
     }
     return result;
 }

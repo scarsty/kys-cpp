@@ -43,7 +43,8 @@ target_include_directories(main PRIVATE
     "${KYS_ROOT}/others"
 )
 
-target_compile_definitions(main PRIVATE NDEBUG)
+# Match the Android vcpkg triplet for Boost.Asio's inline allocation functions.
+target_compile_definitions(main PRIVATE NDEBUG BOOST_ASIO_DISABLE_STD_ALIGNED_ALLOC)
 target_compile_options(main PRIVATE -O2 -fexceptions -frtti)
 kys_enable_deterministic_floating_point(main)
 

@@ -212,7 +212,7 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
         effects.rows.push_back({std::format("{}點 · {} · {}", threshold.requiredCount, threshold.name,
             threshold.active ? "已啟動" : "未啟動"), threshold.active ? positive : gold, true});
         for (const auto& line : panelTextRowsForEffectDescription(threshold.effects))
-            effects.rows.push_back({line.text, ink});
+            effects.rows.push_back({.text = line.text, .color = ink, .terms = line.terms, .glossaryText = line.glossaryText});
     }
     item.overview = {std::move(members), std::move(effects)};
     return item;

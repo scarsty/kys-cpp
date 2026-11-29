@@ -815,7 +815,7 @@ struct InitialShield final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        const auto label = Resource == BattleResource::StatusShield ? "狀態護盾" : "僵直護盾";
+        const auto label = Resource == BattleResource::StatusShield ? "狀態護盾" : "硬直護盾";
         return std::format("開場時{}至少為{}點", label, 護盾點數);
     }
 };

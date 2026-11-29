@@ -18,7 +18,8 @@ public:
         return &renderer;
     }
 
-    void drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha);
+    void drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha,
+        bool logicalAdvances = false);
     void fillColor(Color color, int x, int y, int w, int h, BlendMode blend = BLENDMODE_BLEND);
     void drawLine(Color color, UiPoint start, UiPoint end, BlendMode blend = BLENDMODE_BLEND);
     void fillRoundedRect(Color color, int x, int y, int w, int h, int radius,
@@ -55,6 +56,7 @@ private:
         int y;
         Color color;
         uint8_t alpha;
+        bool logicalAdvances;
     };
 
     struct FillCommand

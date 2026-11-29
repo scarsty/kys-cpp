@@ -208,6 +208,14 @@ def main():
                           "bonus_sources": observed["deployment_bonus_sources"]})
         print(f"{slug}: {deployed}/{capacity + bonus}, +{bonus}, 超員 {actual[3]}")
     summaries.extend(backbone_fixtures(args.cli.resolve(), args.data_root.resolve(), output, shell, asset_base, combos, roles))
+    glossary = deepcopy(base)
+    glossary["state"]["obtainedNeigongIds"] = [97, 102]
+    _, _, _, _, export = run_cli(args.cli.resolve(), args.data_root.resolve(), [
+        ("new", NEW_GAME), ("import_save", {"slot": "ui", "checkpoint": glossary}),
+        ("load_game", {"slot": "ui"}), ("save_game", {"slot": "ui", "label": "UI 合成測試：詞條說明"}),
+        ("export_save", {"slot": "ui"})])
+    write_fixture(output, shell, asset_base, "glossary-neigong", export["checkpoint"])
+    summaries.append({"case": "glossary-neigong"})
     (output / "manifest.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"輸出：{output}")
     print("從專案根目錄啟動 HTTP server，再開啟輸出目錄中的 HTML；選擇繼續棋局進入整備，收起後可按 Q 重開。")

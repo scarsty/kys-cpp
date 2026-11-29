@@ -225,6 +225,8 @@ public:
     std::optional<FingerEventDispatch> processFingerEvent(const SDL_Event& event);
 
     UiPoint logicalPointerUiPosition() const { return logicalPointerUiPosition_; }
+    bool hasMouseHover() const { return mouseHover_; }
+    void clearMouseHover() { mouseHover_ = false; }
 
     void resetTouchState();
     void rejectActiveTouchContacts();
@@ -240,5 +242,6 @@ private:
     WindowPoint mouseWindowPosition_{ };
     UiPoint logicalPointerUiPosition_{ };
     bool primaryGameSequenceActive_{ };
+    bool mouseHover_{};
     std::uint32_t applicationContextMenuEventType_{ };
 };

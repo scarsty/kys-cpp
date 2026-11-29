@@ -2,6 +2,7 @@
 #include "BattleCoreActions.h"
 #include "BattleCoreDamage.h"
 #include "../ChessBattleEffectSemantics.h"
+#include "../ChessBattleTerms.h"
 #include "../ChessEftIds.h"
 #include "BattleAreaEffectSystem.h"
 #include "BattleEffectAttackCastSystem.h"
@@ -178,8 +179,8 @@ std::string_view attributeLabel(BattleAttribute attribute)
     case BattleAttribute::CooldownReduction: return "冷卻減少";
     case BattleAttribute::MpRecoveryBonus: return "回內加成";
     case BattleAttribute::StaggerResistance: return "硬直抗性";
-    case BattleAttribute::ProjectileReflectChance: return "遠程彈反機率";
-    case BattleAttribute::SkillReflectPercent: return "武功傷害反彈比例";
+    case BattleAttribute::ProjectileReflectChance: return BattleTerms::projectileCounterChance;
+    case BattleAttribute::SkillReflectPercent: return BattleTerms::skillDamageReturnRatio;
     case BattleAttribute::CounterUltimateBlockChance: return "格擋反擊機率";
     case BattleAttribute::CriticalAfterDodge: return "閃避後暴擊率";
     case BattleAttribute::DashChance: return "突進率";

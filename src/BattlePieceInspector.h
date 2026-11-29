@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessBattleEffectSemantics.h"
+#include "ChessBattleTerms.h"
 #include "battle/BattleRuntimeEffects.h"
 #include "battle/BattleRuntimeSession.h"
 
@@ -136,8 +137,8 @@ inline std::string_view battleInspectorAttributeLabel(BattleAttribute attribute)
     case BattleAttribute::CooldownReduction: return "冷卻縮減";
     case BattleAttribute::MpRecoveryBonus: return "回內加成";
     case BattleAttribute::StaggerResistance: return "硬直抗性";
-    case BattleAttribute::ProjectileReflectChance: return "遠程彈反機率";
-    case BattleAttribute::SkillReflectPercent: return "武功傷害反彈比例";
+    case BattleAttribute::ProjectileReflectChance: return BattleTerms::projectileCounterChance;
+    case BattleAttribute::SkillReflectPercent: return BattleTerms::skillDamageReturnRatio;
     case BattleAttribute::CounterUltimateBlockChance: return "格擋反擊機率";
     case BattleAttribute::CriticalAfterDodge: return "閃避後暴擊";
     case BattleAttribute::DashChance: return "突進率";

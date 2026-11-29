@@ -69,7 +69,7 @@ TEST_CASE("BattleFrameRunner_ProjectileReflectionCreatesOwnedReturnAfterNormalDa
     CHECK(state.units.requireCore(0).vitals.hp < originalAttackerHpBefore);
     const auto reflectedDamageLogs = damageLogsFor(returnFrame, 0);
     REQUIRE(reflectedDamageLogs.size() == 1);
-    CHECK(BattleLogTest::textOf(reflectedDamageLogs.front()) == "彈反回擊");
+    CHECK(BattleLogTest::textOf(reflectedDamageLogs.front()) == "彈道回擊");
     CHECK(state.nextFrame.queuedAttacks().empty());
     const auto reflected = std::ranges::find_if(
         state.attacks.attacks,
@@ -611,7 +611,7 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     const auto bounceDamageLogs = damageLogsFor(bounceFrame, 2);
     REQUIRE(bounceDamageLogs.size() == 1);
     CHECK(BattleLogTest::textOf(bounceDamageLogs.front())
-        == "彈反回擊、連鎖彈");
+        == "彈道回擊、連鎖彈");
     CHECK(state.nextFrame.queuedAttacks().empty());
     CHECK(reflectedBounce->state.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn);

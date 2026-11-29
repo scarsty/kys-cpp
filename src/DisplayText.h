@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,6 +14,12 @@ enum class DisplayTextWrapping
 {
     Semantic,
     Prose,
+};
+
+struct DisplayTextRange
+{
+    std::size_t start;
+    std::size_t end;
 };
 
 inline int utf8DisplayTextCharacterLength(unsigned char value)
@@ -60,6 +67,18 @@ inline int displayTextWidth(std::string_view text)
     return result;
 }
 
+inline int displayTextAdvance(std::string_view text, int size)
+{
+    int result{};
+    for (std::size_t index = 0; index < text.size();)
+    {
+        const auto byte = static_cast<unsigned char>(text[index]);
+        result += byte < 128 ? size / 2 : size;
+        index += utf8DisplayTextCharacterLength(byte);
+    }
+    return result;
+}
+
 inline void alignDisplayTextRows(std::vector<std::string>& rows)
 {
     int maximumWidth{ };
@@ -77,7 +96,8 @@ inline std::vector<std::string> wrapDisplayText(
     const std::string& text,
     int maximumWidth,
     bool allowGlyphBreaks = true,
-    DisplayTextWrapping wrapping = DisplayTextWrapping::Semantic)
+    DisplayTextWrapping wrapping = DisplayTextWrapping::Semantic,
+    std::span<const DisplayTextRange> unbreakable = {})
 {
     if (text.empty() || maximumWidth <= 0)
     {
@@ -90,6 +110,7 @@ inline std::vector<std::string> wrapDisplayText(
         int width{ };
         bool preferredBreakAfter = false;
         bool cannotStartLine{ };
+        bool insideTerm{};
     };
 
     std::vector<Glyph> glyphs;
@@ -98,6 +119,10 @@ inline std::vector<std::string> wrapDisplayText(
         const auto value = static_cast<unsigned char>(text[index]);
         const int characterLength = utf8DisplayTextCharacterLength(value);
         auto glyph = text.substr(index, characterLength);
+        const bool insideTerm = std::ranges::any_of(unbreakable, [index](DisplayTextRange range)
+        {
+            return index > range.start && index < range.end;
+        });
         index += characterLength;
         const bool preferredBreak = glyph == " " || glyph == ":" || glyph == "："
             || glyph == "(" || glyph == ")" || glyph == "（" || glyph == "）"
@@ -113,6 +138,7 @@ inline std::vector<std::string> wrapDisplayText(
             .width = utf8DisplayTextCharacterWidth(value),
             .preferredBreakAfter = preferredBreak,
             .cannotStartLine = cannotStartLine,
+            .insideTerm = insideTerm,
         });
     }
 
@@ -180,6 +206,12 @@ inline std::vector<std::string> wrapDisplayText(
                 }
             }
         }
+
+        auto breakAt = lineEnd;
+        while (breakAt > start && breakAt < glyphs.size() && glyphs[breakAt].insideTerm)
+            --breakAt;
+        if (breakAt > start)
+            lineEnd = breakAt;
 
         std::string line;
         for (std::size_t index = start; index < lineEnd; ++index)

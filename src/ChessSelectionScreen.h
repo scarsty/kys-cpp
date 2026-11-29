@@ -7,7 +7,7 @@
 #include "ChessSelectionLayout.h"
 #include "ChessUiStyle.h"
 #include "UiGestures.h"
-#include "UiScrollArea.h"
+#include "ChessGlossaryUi.h"
 #include <array>
 #include <functional>
 #include <optional>
@@ -36,6 +36,8 @@ struct ChessOverviewRow
     std::function<ChessCharacterPresentation()> inspect;
     std::function<std::vector<ChessCharacterEntry>()> synergies;
     std::optional<std::pair<std::string, Color>> prefix;
+    std::vector<ChessTermSpan> terms;
+    std::string glossaryText;
 };
 
 struct ChessOverviewColumn
@@ -65,6 +67,7 @@ struct ChessSelectionItem
     std::vector<ChessOverviewColumn> overview;
     std::function<ChessComboBrowseData()> comboSource;
     std::vector<PanelTextSourceRow> effectRows;
+    bool expandEffectRows{};
     bool actionEnabled = true;
     std::string actionLabel;
     std::string key;
@@ -75,7 +78,7 @@ struct ChessSelectionControlKey
     enum Kind
     {
         Item, Tab, Category, Back, Search, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
-        Confirm, CloseInspector, Inspector, InspectRow, Synergy
+        Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm, Glossary
     };
 
     Kind kind{ };
@@ -200,7 +203,7 @@ private:
     std::vector<ChessSelectionItem> items_;
     std::vector<int> visible_;
     std::vector<std::string> categories_;
-    UiScrollArea* details_;
+    ChessGlossaryScrollArea* details_;
     UiKeyedControls<Control> controls_;
     UiKeyedControls<Control> detailControls_;
     bool detailsUsed_{ };
@@ -226,6 +229,7 @@ private:
     bool expanded_{ };
     bool searchEnabled_{ };
     bool controlNavigation_{ };
+    std::vector<ChessTermTarget> glossaryTargets_;
 
     int pageSize() const { return chessSelectionPageSize(layout_); }
 
@@ -246,6 +250,7 @@ private:
     Control& itemControl(UiRect frame, int index);
     Control& button(ControlKey key, UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
     void inspector(UiRect frame);
+    void addGlossary(const ChessGlossaryCard& card, bool inScroll = false);
     void resetDetails();
     void layoutDetails(UiRect viewport, int contentHeight);
     void closeInspection();

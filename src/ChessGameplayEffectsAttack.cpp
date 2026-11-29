@@ -213,7 +213,7 @@ struct MissingHealthPureDamage final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：純粹加傷=攻×失血比例×{}%", 攻擊轉換百分比);
+            return std::format("命中：追加純粹傷害=攻×失血比例×{}%", 攻擊轉換百分比);
         return std::format("命中追加純粹傷害，等於攻擊×已損生命比例×{}%", 攻擊轉換百分比);
     }
 };
@@ -281,12 +281,12 @@ struct ChanceExecuteWounded final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "命中生命不高於{}%的敵人時，有{}%機率造成其最大生命{}%的處決傷害；同一次出招對每名敵人只判定一次",
+                "低血追加傷害：命中生命不高於{}%的敵人時，有{}%機率追加其最大生命{}%的傷害；同一次出招對每名敵人只判定一次",
                 生命門檻百分比,
                 機率百分比,
                 處決生命百分比);
         }
-        return std::format("命中：血量≤{}%敵人，{}%機率處決其血上限{}%",
+        return std::format("低血追加傷害：命中生命≤{}%的敵人，{}%機率追加其最大生命{}%的傷害",
                            生命門檻百分比,
                            機率百分比,
                            處決生命百分比);
@@ -811,7 +811,7 @@ struct ChanceExecuteAfterDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("主彈命中後，若目標生命低於{}%，有{}%機率處決目標", 生命門檻百分比, 機率百分比);
+        return std::format("主彈命中的預計傷害若會使目標生命低於{}%，有{}%機率處決目標", 生命門檻百分比, 機率百分比);
     }
 };
 

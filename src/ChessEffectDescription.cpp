@@ -15,6 +15,7 @@ RenderedEffectDescription describeGameplayEffects(std::span<const GameplayEffect
         assert(effect);
         auto text = effect->describe(style);
         assert(!text.empty());
+        auto terms = chessEffectTerms(text);
         RenderedEffectDescriptionBlock block;
         block.rows.push_back({
             .kind = EffectDescriptionRowKind::Prose,
@@ -22,6 +23,8 @@ RenderedEffectDescription describeGameplayEffects(std::span<const GameplayEffect
             .breakBefore
             = section.blocks.empty() ? EffectDescriptionSemanticBreak::None : EffectDescriptionSemanticBreak::Block,
             .wrapping = DisplayTextWrapping::Prose,
+            .terms = std::move(terms),
+            .glossaryText = effect->describeWithGlossary(),
         });
         section.blocks.push_back(std::move(block));
     }

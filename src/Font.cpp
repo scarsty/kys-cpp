@@ -68,7 +68,8 @@ std::string Font::localize(const std::string& str)
 
 //实际执行渲染，在当前渲染目标上绘制文字
 //size 为渲染目标像素尺寸，(x, y) 为渲染目标坐标
-int Font::renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)
+int Font::renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha,
+    int logicalAdvanceSize, float advanceScale)
 {
     if (text.empty() || size <= 0 || alpha == 0)
     {
@@ -78,7 +79,8 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
     int p = 0;
     color.a = alpha;
     std::string text1;
-    int x0 = x;
+    const int advanceSize = logicalAdvanceSize ? logicalAdvanceSize : size;
+    int advance{};
     const std::string* textp = &text;
     if (simplified_)
     {
@@ -97,7 +99,7 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
         if (c == '\n')
         {
             y += h;
-            x = x0;
+            advance = 0;
             line++;
             continue;
         }
@@ -107,7 +109,7 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             buffer_[c][size] = Engine::getInstance()->createTextTexture(fontname, glyph, size, { 255, 255, 255, 255 });
         }
         auto tex = buffer_[c][size];
-        int x1 = x;
+        int x1 = x + static_cast<int>(advance * advanceScale);
         int y1 = y;
         if (c < 128)
         {
@@ -128,7 +130,7 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
             Engine::getInstance()->setColor(tex, color);
             Engine::getInstance()->renderTexture(tex, x1, y1, -1, -1);
         }
-        x += w;
+        advance += c < 128 ? advanceSize / 2 : advanceSize;
     }
     return line;
 }

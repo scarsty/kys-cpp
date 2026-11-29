@@ -160,6 +160,7 @@
       <Filter>mlcc</Filter>
     </ClCompile>
     <ClCompile Include="ChessUiCommon.cpp" />
+    <ClCompile Include="ChessGlossaryUi.cpp" />
     <ClCompile Include="UIRoleStatusMenu.cpp" />
     <ClCompile Include="TempStore.cpp" />
     <ClCompile Include="SystemSettings.cpp">

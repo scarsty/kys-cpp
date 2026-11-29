@@ -5,6 +5,7 @@
 
 #include "BattleMath.h"
 #include "BattleLimits.h"
+#include "../ChessBattleTerms.h"
 #include "../ChessEftIds.h"
 #include "../Find.h"
 #include "BattleAreaEffectSystem.h"
@@ -1043,7 +1044,7 @@ void queueReflectedReturnProjectile(
 
     frame.queueCommand(BattleProjectileSpawnCommand{
         .request = std::move(request),
-        .reason = "彈反回擊",
+        .reason = BattleTerms::projectileCounter,
     });
 }
 

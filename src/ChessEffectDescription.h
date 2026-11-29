@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessGameplayEffect.h"
+#include "ChessGlossary.h"
 #include "ChessNonBattleRules.h"
 #include "DisplayText.h"
 
@@ -33,6 +34,8 @@ struct RenderedEffectDescriptionRow
     int indent{ };
     EffectDescriptionSemanticBreak breakBefore{ };
     DisplayTextWrapping wrapping{ };
+    std::vector<ChessTermSpan> terms;
+    std::string glossaryText;
 };
 
 struct RenderedEffectDescriptionBlock

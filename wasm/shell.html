@@ -98,7 +98,8 @@
         <div id="status">Loading...</div>
     </div>
     <div id="wrap">
-        <canvas id="canvas" width="1280" height="720" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+        <canvas id="canvas" width="1280" height="720" oncontextmenu="event.preventDefault()" tabindex="0"
+            aria-label="金群自走棋" aria-keyshortcuts="Shift+Escape"></canvas>
         <button id="context-menu-btn" aria-label="Back or system menu">✕</button>
         <button id="fs-btn" aria-label="Expand viewport">⛶</button>
     </div>
@@ -541,8 +542,19 @@
             var dialog = Module.kysExternalSave;
             var inDialog = dialog && dialog.root.style.display === 'flex' && dialog.root.contains(event.target);
             var contextMenu = document.getElementById('context-menu-btn');
-            return inDialog || (contextMenu && contextMenu.contains(event.target));
+            var fullscreen = document.getElementById('fs-btn');
+            return inDialog || (contextMenu && contextMenu.contains(event.target)) ||
+                (fullscreen && fullscreen.contains(event.target));
         };
+
+        // Tab 在遊戲內循環，Shift+Escape 可返回網頁按鈕。
+        Module.canvas.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && e.shiftKey) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                document.getElementById('fs-btn').focus();
+            }
+        }, true);
 
         document.addEventListener('touchmove', function(e) {
             if (!isExcludedDomEvent(e)) {
@@ -561,12 +573,17 @@
         });
 
         var contextMenuBtn = document.getElementById('context-menu-btn');
-        contextMenuBtn.addEventListener('pointerdown', function(e) {
+        function requestContextMenu(e) {
             e.preventDefault();
             e.stopPropagation();
             if (Module.ccall) {
+                Module.canvas.focus();
                 Module.ccall('request_context_menu', null, [], []);
             }
+        }
+        contextMenuBtn.addEventListener('pointerdown', requestContextMenu);
+        contextMenuBtn.addEventListener('click', function(e) {
+            if (e.detail === 0) requestContextMenu(e);
         });
 
         // Desktop: viewport expand button. Mobile: explicit browser fullscreen.
@@ -661,7 +678,7 @@
                 var doc = document.documentElement;
                 var req = doc.requestFullscreen || doc.webkitRequestFullscreen;
                 if (!req) return;
-                req.call(doc).then(function() {
+                Promise.resolve(req.call(doc)).then(function() {
                     if (screen.orientation && screen.orientation.lock) {
                         return screen.orientation.lock('landscape').catch(function() {});
                     }
@@ -691,6 +708,8 @@
         fsBtn.addEventListener('click', function(e) {
             if (!isMobileDevice) {
                 toggleViewportExpand(e);
+            } else if (e.detail === 0) {
+                toggleMobileFullscreen(e);
             }
         });
 

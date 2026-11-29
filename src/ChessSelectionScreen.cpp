@@ -32,11 +32,10 @@ void image(const ChessSelectionImage& image, UiRect frame)
 
 ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items)
     : title_(std::move(title)), items_(std::move(items)),
-      details_(addChild<UiScrollArea>(UiScrollArea::Keys::Pages)),
+      details_(addChild<ChessGlossaryScrollArea>(UiScrollArea::Keys::Pages)),
       controls_(*this, 1), detailControls_(*details_)
 {
     assert(!items_.empty());
-    details_->setFocusNavigation(UiFocusDirection::Vertical);
     std::unordered_set<std::string_view> keys;
     for (int i = 0; i < static_cast<int>(items_.size()); ++i)
     {
@@ -242,7 +241,7 @@ ChessSelectionScreen::Control& ChessSelectionScreen::button(ControlKey key, UiRe
 void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& character, UiRect frame,
     std::optional<UiRect> navigationFrame)
 {
-    auto content = composeChessCharacterInspector(character, frame, characterInspector_, navigationFrame);
+    auto content = composeChessCharacterInspector(character, frame, characterInspector_, navigationFrame, true);
     for (auto& item : content.controls)
     {
         auto itemControl = std::move(item);
@@ -270,6 +269,35 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
         UIRenderer::getInstance()->draw(drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
+    addGlossary(content.glossary);
+}
+
+void ChessSelectionScreen::addGlossary(const ChessGlossaryCard& card, bool inScroll)
+{
+    if (card.terms.empty()) return;
+    const auto [column, row] = inspectedRow_.value_or(std::pair{-1, -1});
+    const auto& key = items_[selected_].key;
+    for (const auto& mark : card.marks)
+    {
+        if (inScroll && !UiGeometry::intersection(mark.frame, details_->state().viewport()))
+            continue;
+        auto action = chessGlossaryAction(*this, card.frame, {}, mark.term);
+        ControlKey termKey{ControlKey::GlossaryTerm, key,
+            {column, row, static_cast<int>(mark.term), characterInspector_.section, characterInspector_.entry}};
+        if (inScroll)
+        {
+            auto& target = detailControl(std::move(termKey), mark.frame, {});
+            details_->addTerm(target, std::move(action));
+            glossaryTargets_.push_back({mark.term, &target});
+        }
+        else
+        {
+            auto& target = controls_.place(std::move(termKey), mark.frame, std::move(action), true, *this);
+            glossaryTargets_.push_back({mark.term, &target});
+        }
+    }
+    button({ControlKey::Glossary, key, {column, row, characterInspector_.section, characterInspector_.entry}},
+        card.button, "詞條說明", chessGlossaryAction(*this, card.frame, card.terms));
 }
 
 void ChessSelectionScreen::inspector(UiRect frame)
@@ -298,23 +326,39 @@ void ChessSelectionScreen::inspector(UiRect frame)
             const auto subtitle = takeTop(body, 48);
             label(item.subtitle, 17, x, subtitle.y, muted, width, 2);
         }
-        const bool hasDetails = detailRenderer_ || !item.description.empty();
-        if (!item.effectRows.empty())
+        const bool hasDetails = detailRenderer_ || !item.description.empty() || !item.effectRows.empty();
+        const auto collapseButton = [&](UiRect action)
         {
+            button({ ControlKey::CollapseDetails, item.key }, { action.x + action.w - 112, action.y, 112, action.h }, "收起", [this]
+                {
+                    expand(false);
+                },
+                { .icon = Icon::Collapse });
+        };
+        if (!item.effectRows.empty() && (!item.expandEffectRows || expanded_))
+        {
+            const auto collapse = item.expandEffectRows ? std::optional{takeBottom(body, 44, 12)} : std::nullopt;
             const int fontSize = 18;
             auto viewport = body;
             viewport.w -= 20;
-            const auto text = layoutPanelText(item.effectRows, viewport.w, fontSize);
+            const auto text = layoutPanelText(item.effectRows, viewport.w, fontSize, true);
+            ChessGlossaryCard glossary{.frame = body, .terms = text.terms};
+            if (!glossary.terms.empty())
+                glossary.button = takeBottom(viewport, 44, 8);
             layoutDetails(viewport, text.height);
             auto* renderer = UIRenderer::getInstance();
             renderer->pushClip(viewport);
             for (const auto& row : text.lines)
             {
-                Font::getInstance()->draw(row.text, row.fontSize, x + row.indentPixels,
-                    viewport.y + row.y - int(details_->offset().y), panelTextColor(row.tone));
+                const int y = viewport.y + row.y - int(details_->offset().y);
+                if (y >= viewport.y + viewport.h || y + row.fontSize <= viewport.y) continue;
+                auto marks = drawChessTermLine(row, x + row.indentPixels, y, panelTextColor(row.tone));
+                glossary.marks.insert(glossary.marks.end(), marks.begin(), marks.end());
             }
             renderer->popClip();
             details_->drawScrollbars();
+            addGlossary(glossary, true);
+            if (collapse) collapseButton(*collapse);
         }
         else if (expanded_ && hasDetails)
         {
@@ -339,11 +383,7 @@ void ChessSelectionScreen::inspector(UiRect frame)
                 renderer->popClip();
                 details_->drawScrollbars();
             }
-            button({ ControlKey::CollapseDetails, item.key }, { action.x + action.w - 112, action.y, 112, action.h }, "收起", [this]
-                {
-                    expand(false);
-                },
-                { .icon = Icon::Collapse });
+            collapseButton(action);
         }
         else
         {
@@ -391,11 +431,17 @@ void ChessSelectionScreen::inspector(UiRect frame)
 
 void ChessSelectionScreen::drawTopmostOverlay()
 {
-    if (!isInputOwner() || GameUtil::isMobileDevice())
+    if (!isInputOwner())
     {
         return;
     }
-    auto* target = hoverTarget(PointerInput::instance().logicalPointerUiPosition());
+    for (const auto& link : glossaryTargets_)
+        drawChessTermFocus(*link.control);
+    auto& pointer = PointerInput::instance();
+    auto* target = hoverTarget(pointer.logicalPointerUiPosition());
+    if ((usesKeyboardFocus() || pointer.hasMouseHover()) && drawChessTermPreview(glossaryTargets_, target))
+        return;
+    if (GameUtil::isMobileDevice()) return;
     if (!target || target == this || target == details_)
     {
         return;
@@ -419,6 +465,8 @@ void ChessSelectionScreen::layout()
 {
     controls_.beginLayout();
     detailControls_.beginLayout();
+    details_->clearTerms();
+    glossaryTargets_.clear();
     detailsUsed_ = false;
     drawing_ = { };
     {
@@ -436,6 +484,8 @@ void ChessSelectionScreen::layout()
 
 void ChessSelectionScreen::resetDetails()
 {
+    details_->clearTerms();
+    details_->invalidateContentGesture();
     restoredDetailScroll_.reset();
     details_->scroll({ UiNavigation::First });
 }
@@ -767,11 +817,14 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         int y;
         int height{ };
         std::vector<std::string> lines;
+        std::vector<PanelTextPhysicalLine> termLines;
         std::vector<ChessCharacterEntry> entries;
     };
 
     std::vector<std::vector<Row>> columns;
     int contentHeight{ };
+    ChessGlossaryCard glossary;
+    int columnX = frame.x;
     for (const auto& column : item.overview)
     {
         std::vector<Row> rows;
@@ -793,15 +846,36 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
             }
             else
             {
-                content.lines = wrapDisplayText((row.prefix ? row.prefix->first : "") + row.text,
-                    (column.width - (row.inspect ? 48 : 16)) * 2 / fontSize, true, DisplayTextWrapping::Prose);
-                content.height = static_cast<int>(content.lines.size()) * lineHeight;
+                const int width = column.width - (row.inspect ? 48 : 16);
+                if (!row.terms.empty() && !inspection_)
+                {
+                    const bool useShortText = !row.glossaryText.empty();
+                    PanelTextSourceRow annotated{.text = useShortText ? row.glossaryText : row.text,
+                        .spacingAfter = 6, .wrapping = DisplayTextWrapping::Prose};
+                    const auto alternatives = useShortText ? chessEffectTerms(annotated.text) : std::vector<ChessTermSpan>{};
+                    for (const auto& term : useShortText ? alternatives : row.terms)
+                        if (!std::ranges::contains(glossary.terms, term.term))
+                            annotated.terms.push_back(term);
+                    auto laidOut = layoutPanelText(std::span(&annotated, 1), width, fontSize, true);
+                    if (glossary.terms.empty())
+                        glossary.frame = {columnX, frame.y, width, frame.h};
+                    glossary.terms.insert(glossary.terms.end(), laidOut.terms.begin(), laidOut.terms.end());
+                    content.termLines = std::move(laidOut.lines);
+                    content.height = static_cast<int>(content.termLines.size()) * lineHeight;
+                }
+                else
+                {
+                    content.lines = wrapDisplayText((row.prefix ? row.prefix->first : "") + row.text,
+                        width * 2 / fontSize, true, DisplayTextWrapping::Prose);
+                    content.height = static_cast<int>(content.lines.size()) * lineHeight;
+                }
             }
             y += content.height + 8;
             rows.push_back(std::move(content));
         }
         contentHeight = std::max(contentHeight, y);
         columns.push_back(std::move(rows));
+        columnX += column.width;
     }
     // 檢視角色時只遮住右欄；完整內容高度保留原本的閱讀位置。
     if (inspection_)
@@ -811,6 +885,12 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     if (layout_ == ChessSelectionLayout::Overview && !browseOnly_)
     {
         frame.h = 448;
+    }
+    if (!glossary.terms.empty())
+    {
+        glossary.frame.h = frame.h;
+        const auto footer = UiGeometry::takeBottom(frame, 44, 8);
+        glossary.button = {glossary.frame.x, footer.y, glossary.frame.w, footer.h};
     }
     layoutDetails(frame, contentHeight);
     auto* renderer = UIRenderer::getInstance();
@@ -861,6 +941,13 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 controlSurface(area, state);
                 label("›", fontSize, area.x + area.w - 20, y, context, 20);
             }
+            for (const auto& line : content.termLines)
+            {
+                const int lineY = y + line.y;
+                if (lineY >= frame.y + frame.h || lineY + line.fontSize <= frame.y) continue;
+                auto marks = drawChessTermLine(line, x, lineY, row.color);
+                glossary.marks.insert(glossary.marks.end(), marks.begin(), marks.end());
+            }
             for (int index = 0; index < static_cast<int>(content.lines.size()); ++index)
             {
                 int textX = x + (row.inspect ? 6 : 0);
@@ -882,6 +969,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     }
     renderer->popClip();
     details_->drawScrollbars();
+    addGlossary(glossary, true);
 }
 
 void ChessSelectionScreen::drawTalent()

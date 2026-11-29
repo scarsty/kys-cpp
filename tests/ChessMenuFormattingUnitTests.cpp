@@ -76,6 +76,43 @@ TEST_CASE("card prose wrapping preserves punctuation and avoids orphaned introdu
     CHECK(layout.lines.front().text == wrapDisplayText(text, 24, true, DisplayTextWrapping::Prose).front());
 }
 
+TEST_CASE("Glossary marks survive card wrapping and pagination without repeating", "[chess][ui][glossary]")
+{
+    const std::string text = "ABC 武功傷害返還+32%\n必中、狀態護盾";
+    const std::string later = "必中、護盾、低血追加傷害、非處決傷害、處決";
+    const std::vector<PanelTextSourceRow> rows{
+        {.text = text, .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(text)},
+        {.text = later, .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(later)},
+    };
+    const auto layout = layoutPanelText(rows, 145, 19, true);
+    CHECK(layout.terms == std::vector{
+        ChessTerm::DamageReturn, ChessTerm::GuaranteedHit, ChessTerm::StatusShield,
+        ChessTerm::Shield, ChessTerm::LowHpDamage, ChessTerm::Execute});
+    const auto pages = paginatePanelText(layout, 38);
+    REQUIRE(pages.size() > 1);
+    std::vector<std::string> marked;
+    for (const auto& page : pages)
+        for (const auto& row : page)
+            for (const auto& term : row.terms)
+                marked.push_back(row.text.substr(term.start, term.end - term.start));
+    CHECK(marked == std::vector<std::string>{
+        "武功傷害返還", "必中", "狀態護盾", "護盾", "低血追加傷害", "處決"});
+}
+
+TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][glossary]")
+{
+    const std::string text = "受遠程彈道命中時，發出回擊彈道的機率+15%";
+    const std::vector<PanelTextSourceRow> rows{{.text = text, .terms = chessEffectTerms(text),
+        .glossaryText = "彈道回擊機率+15%"}};
+    const auto plain = layoutPanelText(rows, 600, 18);
+    CHECK(plain.terms.empty());
+    CHECK(plain.lines.front().text == text);
+    const auto annotated = layoutPanelText(rows, 600, 18, true);
+    CHECK(annotated.terms == std::vector{ChessTerm::ProjectileCounter});
+    REQUIRE(annotated.lines.front().terms.size() == 1);
+    CHECK(annotated.lines.front().text == "彈道回擊機率+15%");
+}
+
 TEST_CASE("talent presentation exposes an equipment reward table and descriptive mechanics",
           "[chess][menu-formatting][talent]")
 {

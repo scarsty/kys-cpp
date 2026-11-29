@@ -5,6 +5,7 @@
 #include "ChessCharacterPresentation.h"
 #include "ChessContextMenu.h"
 #include "ChessGameSession.h"
+#include "ChessGlossaryUi.h"
 #include "ChessMenuFormatting.h"
 #include "ChessPreparationModel.h"
 #include "ChessUiCommon.h"
@@ -240,6 +241,8 @@ private:
     };
 
     std::optional<Tooltip> tooltip_;
+    std::vector<ChessTermTarget> glossaryTargets_;
+    void addGlossary(const ChessGlossaryCard& card, const std::string& key);
     void pinEquipment(int equipmentId);
     void drawActionFeedback();
     void dismissEquipmentPopover();

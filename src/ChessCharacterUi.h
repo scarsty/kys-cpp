@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ChessGlossaryUi.h"
+
 #include "ChessCharacterPresentation.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
@@ -118,6 +120,7 @@ struct ChessInspectorContent
 {
     UIRenderer::Drawing drawing;
     std::vector<ChessInspectorControl> controls;
+    ChessGlossaryCard glossary;
 };
 
 inline void applyChessInspectorControl(ChessCharacterInspectorState& state, const ChessInspectorControl& control)
@@ -144,7 +147,7 @@ inline void applyChessInspectorControl(ChessCharacterInspectorState& state, cons
 // 整備、圖鑑與遠征共用同一個檢視器；容器只負責輸入、焦點及自己的操作按鈕。
 inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacterPresentation& character,
     UiRect frame, ChessCharacterInspectorState& state,
-    std::optional<UiRect> navigationFrame = std::nullopt)
+    std::optional<UiRect> navigationFrame = std::nullopt, bool glossary = false)
 {
     using namespace ChessUiStyle;
     ChessInspectorContent content;
@@ -321,6 +324,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                             .tooltip = std::string("下一項") + names[state.section] });
                     }
                     drawChessCharacterEntry(selected, { x + navWidth + 4, heading.y, width - navWidth * 2 - 8, heading.h }, 20, true);
+                    const UiRect glossaryFrame{body.x, body.y, body.w, footer.y + footer.h - body.y};
                     body.h -= 8;    // 與底部分頁及收合按鈕保留間距。
                     if (state.section == 2 && character.equipmentEditable)
                     {
@@ -351,7 +355,14 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                                                         .spacingAfter = 4,
                                                     });
                     }
-                    const auto pages = paginatePanelText(rows, body.w - 8, textSize, body.h);
+                    auto layout = layoutPanelText(rows, body.w - 8, textSize, glossary);
+                    if (!layout.terms.empty())
+                    {
+                        content.glossary.frame = glossaryFrame;
+                        content.glossary.button = UiGeometry::takeBottom(body, 44, 8);
+                        content.glossary.terms = std::move(layout.terms);
+                    }
+                    const auto pages = paginatePanelText(layout, body.h);
                     pageCount = static_cast<int>(pages.size());
                     state.page = std::clamp(state.page, 0, pageCount - 1);
                     for (const auto& line : pages[state.page])
@@ -365,7 +376,8 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                         }
                         else
                         {
-                            label(line.text, line.fontSize, lineX, lineY, panelTextColor(line.tone), width - line.indentPixels);
+                            auto marks = drawChessTermLine(line, lineX, lineY, panelTextColor(line.tone));
+                            content.glossary.marks.insert(content.glossary.marks.end(), marks.begin(), marks.end());
                         }
                     }
                 }

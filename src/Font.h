@@ -25,7 +25,8 @@ public:
     void drawWithBox(const std::string& text, int size, int x, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255, uint8_t alpha_box = 255);
     void drawWithBoxCentered(const std::string& text, int size, int y, Color color = { 255, 255, 255, 255 }, uint8_t alpha = 255, uint8_t alpha_box = 255);
     // 直接繪製到目前的 SDL 目標，供場景與 UI 後端使用。
-    int renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha);
+    int renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha,
+        int logicalAdvanceSize = 0, float advanceScale = 1);
     void clearBuffer();
     int getBufferSize();
     static int getTextDrawSize(const std::string& text);

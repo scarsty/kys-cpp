@@ -400,6 +400,7 @@ ChessSelectionItem comboCard(const ChessGameSession& session, const ComboDef& co
         .accent = progress.active ? ChessUiStyle::positive : ChessUiStyle::muted,
         .category = progress.active ? "已啟動" : "未啟動",
         .relatedTitle = "羈絆成員",
+        .expandEffectRows = true,
     };
     const int threshold = progress.activeThresholdIndex >= 0 ? progress.activeThresholdIndex : 0;
     if (!combo.thresholds.empty())
@@ -413,13 +414,18 @@ ChessSelectionItem comboCard(const ChessGameSession& session, const ComboDef& co
         if (const auto* role = session.content().role(id)) card.related.push_back({"head", role->HeadID});
     for (const auto& tier : combo.thresholds)
     {
-        card.description += std::format("{} 人 · {}\n", tier.count, tier.name);
-        card.description += joinEffectDescriptionRows(describeGameplayEffectsAndManagementRules(
-            tier.effects, tier.managementRules, EffectDescriptionStyle::Full)) + "\n\n";
+        card.effectRows.push_back({.text = std::format("{} 人 · {}", tier.count, tier.name),
+            .spacingBefore = 8, .spacingAfter = 4, .tone = PanelTextTone::Heading});
+        auto rows = panelTextRowsForEffectDescription(describeGameplayEffectsAndManagementRules(
+            tier.effects, tier.managementRules, EffectDescriptionStyle::Full));
+        card.effectRows.insert(card.effectRows.end(), std::make_move_iterator(rows.begin()), std::make_move_iterator(rows.end()));
     }
-    card.description += "羈絆成員\n";
+    card.effectRows.push_back({.text = "羈絆成員", .spacingBefore = 8, .spacingAfter = 4, .tone = PanelTextTone::Heading});
+    std::string members;
     for (const int id : combo.memberRoleIds)
-        if (const auto* role = session.content().role(id)) card.description += role->Name + "　";
+        if (const auto* role = session.content().role(id)) members += role->Name + "　";
+    if (!members.empty())
+        card.effectRows.push_back({.text = std::move(members), .wrapping = DisplayTextWrapping::Prose});
     return card;
 }
 

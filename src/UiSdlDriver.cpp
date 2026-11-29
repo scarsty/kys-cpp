@@ -88,6 +88,9 @@ bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
     }
     switch (event.type)
     {
+    case EVENT_WINDOW_MOUSE_LEAVE:
+        PointerInput::instance().clearMouseHover();
+        return true;
     case EVENT_WINDOW_RESIZED:
         Engine::getInstance()->commitPresentPosition(Engine::getInstance()->getMainTexture(), event);
         [[fallthrough]];
@@ -104,6 +107,7 @@ bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
     case EVENT_WILL_ENTER_FOREGROUND:
     case EVENT_DID_ENTER_FOREGROUND:
         activationGate_.reset();
+        PointerInput::instance().clearMouseHover();
         session.windowInteractive_ = event.type == EVENT_WINDOW_FOCUS_GAINED || event.type == EVENT_DID_ENTER_FOREGROUND;
         session.inputTransition();
         PointerInput::instance().resetTouchState();

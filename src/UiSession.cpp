@@ -136,7 +136,7 @@ void UiSession::inputTransition()
     Widget::invalidatePointerOwnership();
     driver_.rejectHeldInput();
     inputCutoff_.reset();
-    Widget::input_root_ = inputOwner();
+    Widget::input_root_ = windowInteractive_ ? inputOwner() : nullptr;
     if (auto* owner = Widget::input_root_)
     {
         owner->resetPointerState();

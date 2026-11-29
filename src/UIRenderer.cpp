@@ -174,9 +174,9 @@ int scaleRadius(int radius, float sx, float sy)
 }
 }
 
-void UIRenderer::drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)
+void UIRenderer::drawText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, bool logicalAdvances)
 {
-    destination_->emplace_back(TextCommand{ text, size, x, y, color, alpha });
+    destination_->emplace_back(TextCommand{ text, size, x, y, color, alpha, logicalAdvances });
 }
 
 void UIRenderer::fillColor(Color color, int x, int y, int w, int h, BlendMode blend)
@@ -268,7 +268,7 @@ void UIRenderer::execute()
             {
                 Font::getInstance()->renderText(draw.text, (std::max)(1, int(draw.size * sx)),
                     scalePosition(presentX, draw.x, sx), scalePosition(presentY, draw.y, sy),
-                    draw.color, draw.alpha);
+                    draw.color, draw.alpha, draw.logicalAdvances ? draw.size : 0, draw.logicalAdvances ? sx : 1);
             }
             else if constexpr (std::is_same_v<T, FillCommand>)
             {

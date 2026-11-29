@@ -1,5 +1,6 @@
 #include "ChessGameplayEffectsAttribute.h"
 
+#include "ChessBattleTerms.h"
 #include "ChessGameplayEffectInternal.h"
 
 namespace KysChess::GameplayEffects
@@ -141,6 +142,10 @@ struct SwordAlliesSureHit final : GameplayEffectDefinition
                 持續幀數);
         }
         return std::format("出招：御劍友軍必中{}幀", 持續幀數);
+    }
+    std::string describeWithGlossary() const override
+    {
+        return std::format("出招時，友方御劍角色獲得必中，持續{}幀；重複觸發刷新時間", 持續幀數);
     }
 };
 
@@ -361,7 +366,7 @@ struct SkillReflectBonus final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("武功傷害反彈比例{:+}%", 百分比);
+        return std::format("{}{:+}%", BattleTerms::skillDamageReturnRatio, 百分比);
     }
 };
 
@@ -984,7 +989,11 @@ struct BlockCounterChance final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("格擋並施放絕招反擊的機率{:+}%", 百分比);
+        return std::format("格擋並嘗試施放絕招反擊的機率{:+}%", 百分比);
+    }
+    std::string describeWithGlossary() const override
+    {
+        return std::format("格擋反擊機率{:+}%", 百分比);
     }
 };
 
@@ -1002,7 +1011,11 @@ struct ProjectileReflectBonus final : GameplayEffectDefinition
                                                               .amount = EffectNumber{.flat = 百分比}}}}}};
     }
     std::string describe(EffectDescriptionStyle style) const override
-    { return std::format("彈反遠程彈道的機率{:+}%", 百分比);
+    { return std::format("受遠程彈道命中時，發出回擊彈道的機率{:+}%", 百分比);
+    }
+    std::string describeWithGlossary() const override
+    {
+        return std::format("{}{:+}%", BattleTerms::projectileCounterChance, 百分比);
     }
 };
 

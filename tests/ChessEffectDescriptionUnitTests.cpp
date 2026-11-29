@@ -96,6 +96,20 @@ TEST_CASE("Equipment and synergy wording preserves the actual trigger in both vi
     CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);
 }
 
+TEST_CASE("Reflection descriptions distinguish the damage ratio from the projectile chance", "[chess][effects][description]")
+{
+    const auto effects = configured(R"(
+- {類型: 技能反彈加成, 百分比: 32}
+- {類型: 彈道反射, 百分比: 15}
+)");
+    const std::vector<std::string> expected{
+        "武功傷害返還比例+32%",
+        "受遠程彈道命中時，發出回擊彈道的機率+15%",
+    };
+    for (const auto style : { EffectDescriptionStyle::Compact, EffectDescriptionStyle::Full })
+        CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, style)) == expected);
+}
+
 TEST_CASE("Afflicted hit shield descriptions retain the cap and cast limit in one short sentence",
           "[chess][effects][description][afflicted-shield]")
 {

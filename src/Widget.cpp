@@ -6,7 +6,9 @@
 void Widget::dispatchInput(EngineEvent& event)
 {
     InputDispatch dispatch;
-    action_hover_keyboard_ = true;
+    if (event.type == EVENT_KEY_DOWN || event.type == EVENT_KEY_UP
+        || event.type == EVENT_GAMEPAD_BUTTON_DOWN || event.type == EVENT_GAMEPAD_BUTTON_UP)
+        action_hover_keyboard_ = true;
     navigation_repeat_.observe(event, Engine::getTicks());
     dispatchFocusedInput(event);
 }

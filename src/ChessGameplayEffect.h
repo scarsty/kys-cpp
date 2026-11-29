@@ -30,6 +30,7 @@ public:
     virtual std::string_view name() const = 0;
     virtual std::vector<EffectRule> buildRules() const = 0;
     virtual std::string describe(EffectDescriptionStyle style) const = 0;
+    virtual std::string describeWithGlossary() const { return {}; }
 };
 
 struct GameplayEffectParameter

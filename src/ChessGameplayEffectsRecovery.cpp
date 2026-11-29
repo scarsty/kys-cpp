@@ -51,7 +51,7 @@ struct CastShield final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle ) const override
     {
         const auto label = Resource == BattleResource::Shield ? "護盾"
-            : Resource == BattleResource::StatusShield ? "狀態盾" : "僵直盾";
+            : Resource == BattleResource::StatusShield ? "狀態護盾" : "硬直護盾";
         return std::format("出招：{}{}+{}", Team ? "全隊" : "", label,
             recoveryDescription(固定護盾, 每星護盾, 生命護盾百分比));
     }
@@ -364,10 +364,11 @@ struct SkillLifeSteal final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("攻擊使目標損失生命時，回復該損失量的{}%；護盾吸收部分不計入治療量", 吸血百分比);
+            return std::format("攻擊吸血{}%，生命回復量按目標實際損失的生命計算", 吸血百分比);
         }
         return std::format("攻擊吸血{}%", 吸血百分比);
     }
+    std::string describeWithGlossary() const override { return describe(EffectDescriptionStyle::Compact); }
 };
 
 
