@@ -434,7 +434,6 @@ void ParticleSystem::setTexture(const std::string& path, int num)
 
 void ParticleSystem::draw()
 {
-    int count = 0;
     for (int i = 0; i < _particleCount; i++)
     {
         auto& p = particle_data_[i];
@@ -446,10 +445,7 @@ void ParticleSystem::draw()
         Color c = { uint8_t(p.colorR * 255), uint8_t(p.colorG * 255), uint8_t(p.colorB * 255), uint8_t(p.colorA * 255) };
         auto tex = TextureManager::getInstance()->getTexture(path_, num_);
         TextureManager::getInstance()->renderTexture(tex, r.x, r.y, { c, c.a, 1, 1, p.rotation }, r.w, r.h);
-        count++;
     }
-    update();
-    return;
 }
 
 //SDL_Texture* ParticleSystem::getTexture()

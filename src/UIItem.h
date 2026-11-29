@@ -43,9 +43,11 @@ public:
     void geItemsByType(int item_type);
 
     void checkCurrentItem();
-    virtual void onEntrance() override;
+    virtual UiTask<void> onEntrance() override;
     virtual void draw() override { showItemProperty(current_item_); }
-    virtual void dealEvent(EngineEvent& e) override;
+    void onTick(UiActions& actions) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    void cancelPointer() override;
 
     void showItemProperty(Item* item);
     std::vector<std::string> properties_;
@@ -66,7 +68,8 @@ public:
     Item* getUsedItem() { return used_item_; }
     void clearUsedItem() { used_item_ = nullptr; }
 
-    virtual void onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
+    UiTask<void> confirmSelection(UiFlow& ui);
     virtual void onPressedCancel() override;
 
     Role* role_ = nullptr;

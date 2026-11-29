@@ -1,4 +1,5 @@
 ﻿#include "UISave.h"
+#include "UiFlow.h"
 #include "Event.h"
 #include "MainScene.h"
 #include "Save.h"
@@ -11,12 +12,7 @@ UISave::UISave()
     std::vector<std::string> strings;
     auto get_save_time = [](int i) -> std::string
     {
-        //获取存档文件名，如果zip文件不存在，则获取r文件名
-        auto filename = Save::getInstance()->getFilename(i, '\0');
-        if (!filefunc::fileExist(filename))
-        {
-            filename = Save::getInstance()->getFilename(i, 'r');
-        }
+        auto filename = Save::getInstance()->slotFilename(i);
         auto str = filefunc::getFileTime(filename);
         if (str.empty())
         {
@@ -41,41 +37,47 @@ UISave::~UISave()
 {
 }
 
-void UISave::onEntrance()
+UiTask<void> UISave::onEntrance()
 {
     //存档时屏蔽自动档
     if (mode_ == 1)
     {
         childs_.back()->setVisible(false);
     }
+    return boost::cobalt::noop{};
 }
 
-void UISave::onPressedOK()
+void UISave::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
+}
+
+UiTask<void> UISave::confirmSelection(UiFlow& ui)
 {
     checkActiveToResult();
     if (result_ >= 0)
     {
         if (mode_ == 0)
         {
-            setExit(load(result_));
+            setExit(co_await loadSlot(ui, result_));
         }
         if (mode_ == 1)
         {
             Event::getInstance()->arrangeBag();    //存档时会整理物品背包
-            save(result_);
+            save(ui, result_);
             setExit(true);
         }
     }
 }
 
-bool UISave::load(int r)
+UiTask<bool> UISave::loadSlot(UiFlow& ui, int r)
 {
-    auto sub_scene = getPointerFromRoot<SubScene>();    //可以知道在不在子场景中
+    auto* sub_scene = ui.game() ? ui.game()->location : nullptr;
     auto save = Save::getInstance();
-    auto main_scene = MainScene::getInstance();
+    auto& main_scene = ui.game() ? ui.game()->world : *MainScene::getInstance();
     if (save->load(r))
     {
-        main_scene->setManPosition(save->MainMapX, save->MainMapY);
+        main_scene.setManPosition(save->MainMapX, save->MainMapY);
         if (save->InSubMap >= 0)
         {
             if (sub_scene)
@@ -84,7 +86,7 @@ bool UISave::load(int r)
             }
             else
             {
-                main_scene->forceEnterSubScene(save->InSubMap, save->SubMapX, save->SubMapY);
+                main_scene.forceEnterSubScene(save->InSubMap, save->SubMapX, save->SubMapY);
             }
         }
         else
@@ -95,7 +97,7 @@ bool UISave::load(int r)
             }
         }
         UI::getInstance()->setExit(true);
-        return true;
+        co_return true;
     }
     else
     {
@@ -103,17 +105,17 @@ bool UISave::load(int r)
         text->setText("存檔讀取失敗!");
         text->setFontSize(24);
         text->setTextColor({255, 0, 0});
-        text->runAtPosition(Engine::getInstance()->getUIWidth() / 2 - 100, 620);
+        co_await ui.runAt(text, Engine::getInstance()->getUIWidth() / 2 - 100, 620);
     }
-    return false;
+    co_return false;
 }
 
-void UISave::save(int r)
+void UISave::save(UiFlow& ui, int r)
 {
-    auto sub_scene = getPointerFromRoot<SubScene>();    //可以知道在不在子场景中
+    auto* sub_scene = ui.game() ? ui.game()->location : nullptr;
     auto save = Save::getInstance();
-    auto main_scene = MainScene::getInstance();
-    main_scene->getManPosition(save->MainMapX, save->MainMapY);
+    auto& main_scene = ui.game() ? ui.game()->world : *MainScene::getInstance();
+    main_scene.getManPosition(save->MainMapX, save->MainMapY);
     if (sub_scene)
     {
         sub_scene->getManPosition(save->SubMapX, save->SubMapY);

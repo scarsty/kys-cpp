@@ -139,6 +139,21 @@
     <ClCompile Include="Types.cpp">
       <Filter>types</Filter>
     </ClCompile>
+    <ClCompile Include="UiLoop.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
+    <ClCompile Include="UiSdlDriver.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
+    <ClCompile Include="UiSession.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
+    <ClCompile Include="UiFlow.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
+    <ClCompile Include="CifaWorkflow.cpp">
+      <Filter>runnode</Filter>
+    </ClCompile>
     <ClCompile Include="RunNode.cpp">
       <Filter>runnode</Filter>
     </ClCompile>
@@ -274,6 +289,9 @@
     <ClInclude Include="Save.h">
       <Filter>save</Filter>
     </ClInclude>
+    <ClInclude Include="SaveSlot.h">
+      <Filter>save</Filter>
+    </ClInclude>
     <ClInclude Include="GrpIdxFile.h">
       <Filter>save</Filter>
     </ClInclude>
@@ -376,6 +394,39 @@
     <ClInclude Include="Types.h">
       <Filter>types</Filter>
     </ClInclude>
+    <ClInclude Include="UiTask.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiActions.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiFlow.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiInput.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiLoop.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiSdlDriver.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiSdlInput.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="EngineEvent.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiLayers.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="UiSession.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
+    <ClInclude Include="CifaWorkflow.h">
+      <Filter>runnode</Filter>
+    </ClInclude>
     <ClInclude Include="RunNode.h">
       <Filter>runnode</Filter>
     </ClInclude>
@@ -438,9 +489,6 @@
     </ClInclude>
     <ClInclude Include="..\mlcc\SQLite3Wrapper.h">
       <Filter>mlcc</Filter>
-    </ClInclude>
-    <ClInclude Include="Fade.h">
-      <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ScriptCifa.h">
       <Filter>script</Filter>

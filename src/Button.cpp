@@ -12,12 +12,12 @@ Button::~Button()
 {
 }
 
-void Button::dealEvent(EngineEvent& e)
+void Button::onInput(EngineEvent& e, UiActions& actions)
 {
     result_ = -1;
     if (e.type == EVENT_MOUSE_BUTTON_UP)
     {
-        if (inSide(e.motion.x, e.motion.y))
+        if (inSide(e.x, e.y))
         {
             result_ = 0;
         }
@@ -93,11 +93,11 @@ ButtonGetKey::~ButtonGetKey()
 {
 }
 
-void ButtonGetKey::dealEvent(EngineEvent& e)
+void ButtonGetKey::onInput(EngineEvent& e, UiActions& actions)
 {
     if (e.type == EVENT_KEY_UP)
     {
-        result_ = e.key.key;
+        result_ = e.key;
         setExit(true);
     }
 }

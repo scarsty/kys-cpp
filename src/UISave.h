@@ -16,11 +16,12 @@ private:
 public:
     void setMode(int m) { mode_ = m; }
 
-    void onEntrance() override;
-    virtual void onPressedOK() override;
+    UiTask<void> onEntrance() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
+    UiTask<void> confirmSelection(UiFlow& ui);
 
-    static bool load(int r);
-    static void save(int r);
-    static void autoSave() { save(AUTO_SAVE_ID); }
+    static UiTask<bool> loadSlot(UiFlow& ui, int r);
+    static void save(UiFlow& ui, int r);
+    static void autoSave(UiFlow& ui) { save(ui, AUTO_SAVE_ID); }
 };
 

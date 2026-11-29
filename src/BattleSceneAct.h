@@ -120,11 +120,17 @@ public:
 
     void setID(int id);
 
-    void backRun() override {}
+    int calRolePic(Role* r, int style, int frame, int facing = -1) override;
 
     bool usePaperPresentation() const;
     void initializePaperPresentation();
     void drawPaperPresentation();
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    void onBusyInput(EngineEvent&) override {}
+    UiTask<void> confirmSurrender();
+    void updatePaperCameraControls();
+    void updatePaperCamera();
+    void backRun() override;
     void handlePaperPresentationEvent(EngineEvent& e);
     Role* findNearestEnemy(int team, Pointf p);
 
@@ -207,8 +213,7 @@ protected:
     Pointf camera_pos_ = { 1500, 1500, 200 };
     Pointf camera_focus_ = { 1500, 1500, 0 };
     float camera_angle_ = M_PI / 2;
-    float camera_distance_ = 0;
-    float free_camera_distance_ = 400;
+    float free_camera_distance_ = PAPER_CAMERA_DEFAULT_DISTANCE;
     float free_camera_pitch_ = std::atan(200.0f / 400.0f);
     float camera_height_ = 200;
     bool camera_locked_ = false;

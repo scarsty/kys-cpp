@@ -24,7 +24,7 @@ github：https://github.com/scarsty/kys-cpp
 
 Windows下建议先安装vcpkg，并在vcpkg目录中执行：
 ```bat
-.\vcpkg install sdl3 sdl3-ttf sdl3-mixer[fluidsynth,mpg123] sdl3-image[png,webp] sqlite3 libiconv asio picosha2 yaml-cpp glaze
+.\vcpkg install sdl3 sdl3-ttf sdl3-mixer[fluidsynth,mpg123] sdl3-image[png,webp] sqlite3 libiconv asio picosha2 yaml-cpp glaze boost-cobalt boost-context
 ```
 建议执行：
 ```bat
@@ -42,7 +42,7 @@ git submodule update --remote --rebase --recursive
 
 macOS下可使用Homebrew安装依赖：
 ```shell
-brew install cmake sdl3 sdl3_image sdl3_ttf sdl3_mixer sqlite yaml-cpp glaze
+brew install cmake sdl3 sdl3_image sdl3_ttf sdl3_mixer sqlite yaml-cpp glaze boost
 ```
 
 同样建议先获取子模块：
@@ -78,9 +78,30 @@ Linux下编译参考doc目录中的文档。需注意没有联机对战部分。
 
 简繁转换的词汇表取自OpenCC，但因为这个库的依赖太复杂，没有直接使用，而是自编了一个SimpleCC代替。
 
+## WebAssembly
+
+先按上文初始化子模块。Windows 需要 Emscripten SDK、vcpkg、Python 3、CMake 和 Ninja。以五合一的 `game` 版本为例，在仓库根目录执行以下命令。首次构建会按 `wasm/vcpkg.json` 安装浏览器版本的依赖。
+
+```powershell
+$env:EMSDK = 'D:\projects\emsdk'
+$env:VCPKG_ROOT = 'D:\projects\vcpkg'
+.\wasm\build.ps1 -GameDir 'D:\games\kys-cpp-5in1\game'
+python -m http.server 8765 --bind 127.0.0.1 --directory wasm/build/site
+```
+
+使用五合一原版 `game` 数据且启用了 `use_script=1` 时，请先确认所选数据目录包含 `script/event-cifa/691.cifa`（开场事件）。如果只有 `script/event/ka*.lua`，可以复制一份游戏数据，将[对应版本的 Cifa 脚本](https://github.com/scarsty/kys-script-dataset/tree/7632d749bce5b42a30602e18fe8209b896354a67/game/script/event-cifa)放入副本的 `script/event-cifa`，然后把 `-GameDir` 指向副本并传入 `-SaveId game`。其他版本需要各自匹配的脚本。
+
+打开 `http://127.0.0.1:8765/kys.html`。发布时只需同目录的 `kys.html`、`kys.js`、`kys.wasm`、`game-data.js` 和 `game.data`。数据包包含所选目录的全部资源和已有存档。打包其他版本时请指定对应的数据目录。
+
+浏览器启动时先从 IndexedDB 恢复存档和配置。首次读取的存档来自数据包，玩家保存后由浏览器中的版本覆盖。存档按站点（含端口）和版本标识隔离。版本标识默认取数据目录名，可用 `-SaveId` 指定。后续更新需沿用同一站点和标识才能继承进度。清除站点数据会删除浏览器中的存档。
+
+新游戏始终读取本次发布的初始存档。多个标签页可以分别保存到不同槽位；写入同一槽位时，以最后提交的存档为准。从游戏菜单退出会等待待写入的存档完成，写入失败时可点击「重試」。
+
+原生和浏览器共用 SDL3 的应用回调及 Boost.Cobalt 的 UI 流程。SDL 提交事件、推进界面并绘制，场景、对话、战斗和脚本可以在同一线程等待选择、动画帧或定时器。Cifa 在调用异步游戏操作时保留解释器调用栈。桌面用 Boost.Context，浏览器用 Emscripten fiber。
+
 ## MCP（CLI / stdio）
 
-桌面版支持通过 `--mcp-stdio` 启动本地 MCP Server，提供游戏状态、UI 查询、键盘操作、鼠标点击和截图。配置、工具参数、坐标说明和测试方法见 [MCP 使用说明](doc/MCP.md)。
+桌面版支持通过 `--mcp-stdio` 启动本地 MCP Server，提供游戏状态、UI 查询、键盘操作、鼠标点击和截图。配置、工具参数及坐标说明见 [MCP 使用说明](doc/MCP.md)。
 
 ## 授权
 

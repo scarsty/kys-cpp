@@ -23,10 +23,10 @@ RandomRole::~RandomRole()
 {
 }
 
-void RandomRole::onEntrance()
+UiTask<void> RandomRole::onEntrance()
 {
     randomizeRole();
-    action_menu_->onEntrance();
+    co_await action_menu_->onEntrance();
 }
 
 void RandomRole::randomizeRole()
@@ -61,12 +61,17 @@ void RandomRole::randomizeRole()
     }
 }
 
-void RandomRole::onPressedOK()
+void RandomRole::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this] { return confirmSelection(); });
+}
+
+UiTask<void> RandomRole::confirmSelection()
 {
     int action = action_menu_->getResult();
     if (action < 0)
     {
-        return;
+        co_return;
     }
 
     action_menu_->setExit(false);
@@ -74,7 +79,7 @@ void RandomRole::onPressedOK()
     if (action == 0)
     {
         randomizeRole();
-        action_menu_->onEntrance();
+        co_await action_menu_->onEntrance();
     }
     else if (action == 1)
     {

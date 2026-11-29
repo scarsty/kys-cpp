@@ -31,7 +31,7 @@ TeamMenu::~TeamMenu()
 {
 }
 
-void TeamMenu::onEntrance()
+UiTask<void> TeamMenu::onEntrance()
 {
     int visible_index = 0;
     bool has_usable_role = false;
@@ -76,6 +76,7 @@ void TeamMenu::onEntrance()
             setText("隊中無人可用");
         }
     }
+    return boost::cobalt::noop{};
 }
 
 Role* TeamMenu::getRole()
@@ -102,7 +103,7 @@ void TeamMenu::draw()
     TextBox::draw();
 }
 
-void TeamMenu::onPressedOK()
+void TeamMenu::onConfirm(UiActions&, UiFlow&)
 {
     if (mode_ == 0)
     {
@@ -165,6 +166,7 @@ void TeamMenu::onPressedOK()
             }
         }
     }
+    return;
 }
 
 void TeamMenu::onPressedCancel()
@@ -177,22 +179,39 @@ void TeamMenu::onPressedCancel()
     }
 }
 
-void TeamMenu::dealEvent(EngineEvent& e)
+void TeamMenu::onInput(EngineEvent& e, UiActions& actions)
 {
-    Menu::dealEvent(e);
-    if (mode_ == 0)
+    Menu::onInput(e, actions);
+    refreshSelection();
+    if (e.type == EVENT_KEY_UP)
     {
-        if (item_)
+        if (e.key == K_A)
         {
             for (auto h : heads_)
             {
-                //if (h->getState() != NodeNormal && !GameUtil::canUseItem(h->getRole(), item_))
-                //{
-                //    h->setState(NodeNormal);
-                //}
+                h->setState(NodeNormal);
             }
+            button_all_->setState(NodePress);
+            button_ok_->setState(NodeNormal);
+            e.key = K_RETURN;
+        }
+        if (e.key == K_O)
+        {
+            button_all_->setState(NodeNormal);
+            button_ok_->setState(NodePress);
+            e.key = K_RETURN;
         }
     }
+}
+
+void TeamMenu::onTick(UiActions& actions)
+{
+    Menu::onTick(actions);
+    refreshSelection();
+}
+
+void TeamMenu::refreshSelection()
+{
     if (mode_ == 1)
     {
         for (auto h : heads_)
@@ -213,24 +232,5 @@ void TeamMenu::dealEvent(EngineEvent& e)
     if (force_main_ && !heads_.empty())
     {
         heads_[0]->setResult(0);
-    }
-    if (e.type == EVENT_KEY_UP)
-    {
-        if (e.key.key == K_A)
-        {
-            for (auto h : heads_)
-            {
-                h->setState(NodeNormal);
-            }
-            button_all_->setState(NodePress);
-            button_ok_->setState(NodeNormal);
-            e.key.key = K_RETURN;
-        }
-        if (e.key.key == K_O)
-        {
-            button_all_->setState(NodeNormal);
-            button_ok_->setState(NodePress);
-            e.key.key = K_RETURN;
-        }
     }
 }

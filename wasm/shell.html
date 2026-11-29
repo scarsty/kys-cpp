@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>金庸群俠傳</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; }
+  body { display: grid; place-items: center; }
+  canvas { display: block; width: min(100vw, 177.7778dvh); height: min(56.25vw, 100dvh); outline: none; touch-action: none; }
+  #notice { position: fixed; padding: .6em 1em; border-radius: .4em; background: #171514ed; font: 16px system-ui; }
+  body.playing #notice { bottom: max(12px, env(safe-area-inset-bottom)); }
+  button { padding: .5em .8em; border: 1px solid #968774; border-radius: .4em; background: #25211e; color: inherit; cursor: pointer; }
+  #fullscreen { position: fixed; right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); }
+</style>
+<canvas id="canvas" tabindex="0" width="1280" height="720" aria-label="金庸群俠傳"></canvas>
+<div id="notice"><span id="status" role="status">載入中…</span> <button id="retry" hidden>重試</button></div>
+<button id="fullscreen" hidden>全螢幕</button>
+<script>
+  const canvas = document.getElementById('canvas');
+  const statusText = document.getElementById('status');
+  const notice = document.getElementById('notice');
+  const retry = document.getElementById('retry');
+  const fullscreen = document.getElementById('fullscreen');
+  let running = false;
+  let startupFailed = false;
+  function showStatus(text, onRetry) {
+    statusText.textContent = text;
+    notice.hidden = !text;
+    retry.hidden = !onRetry;
+    retry.onclick = onRetry || null;
+  }
+  function failStartup(message) {
+    if (startupFailed) return;
+    startupFailed = true;
+    showStatus(message, () => location.reload());
+  }
+  fullscreen.hidden = !document.fullscreenEnabled;
+  fullscreen.onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+      canvas.focus();
+    } catch (error) { showStatus(String(error)); }
+  };
+  document.addEventListener('fullscreenchange', () => {
+    fullscreen.textContent = document.fullscreenElement ? '離開全螢幕' : '全螢幕';
+  });
+  let saving = false;
+  const dirty = new Set();
+  const mount = '/kys-@KYS_SAVE_ID@';
+
+  function flush() {
+    if (saving || !dirty.size) return;
+    saving = true;
+    const files = [...dirty];
+    dirty.clear();
+    showStatus('正在儲存…');
+    const failed = error => {
+      saving = false;
+      for (const path of files) dirty.add(path);
+      const reason = error.message || (error.errno ? 'FS errno ' + error.errno : String(error));
+      showStatus('儲存失敗：' + reason, () => { canvas.focus(); flush(); });
+    };
+    const idb = Module.IDBFS;
+    idb.getDB(mount, (error, db) => {
+      if (error) return failed(error);
+      let tx;
+      try {
+        // Store only this save's files. A whole-mount sync can delete slots written by another tab.
+        const fs = Module.FS;
+        const paths = files.some(path => path.startsWith(mount + '/save/'))
+          ? [mount + '/save', ...files] : files;
+        const records = paths.map(path => {
+          const stat = fs.stat(path);
+          const entry = { timestamp: stat.mtime, mode: stat.mode };
+          if (fs.isFile(stat.mode)) entry.contents = fs.readFile(path);
+          return [path, entry];
+        });
+        tx = db.transaction(idb.DB_STORE_NAME, 'readwrite');
+        tx.onabort = () => failed(tx.error || '交易中止');
+        tx.oncomplete = () => {
+          saving = false;
+          if (dirty.size) flush();
+          else showStatus('');
+        };
+        const store = tx.objectStore(idb.DB_STORE_NAME);
+        for (const [path, entry] of records) store.put(entry, path);
+      } catch (error) {
+        if (tx) {
+          tx.onabort = () => failed(error);
+          tx.abort();
+        } else failed(error);
+      }
+    });
+  }
+  var Module = {
+    canvas,
+    preRun: [function () {
+      Module.addRunDependency('restore-saves');
+      if (startupFailed) return;
+      const fs = Module.FS;
+      const failed = error => failStartup('無法讀取瀏覽器存檔：' + error);
+      try {
+        fs.mkdir(mount);
+        fs.mount(Module.IDBFS, {}, mount);
+        fs.symlink(mount, '/persist');
+        fs.syncfs(true, error => {
+          if (error) return failed(error);
+          try { fs.mkdirTree('/persist/save'); }
+          catch (error) { return failed(error); }
+          Module.removeRunDependency('restore-saves');
+        });
+      } catch (error) { failed(error); }
+    }],
+    queueStorageFile(path) {
+      dirty.add(mount + path.slice('/persist'.length));
+    },
+    flushStorage: flush,
+    storagePending() { return saving || dirty.size > 0; },
+    setStatus(message) { if (message && !running && !startupFailed) showStatus(message); },
+    onRuntimeInitialized() {
+      running = true;
+      document.body.classList.add('playing');
+      showStatus('');
+      canvas.focus();
+    },
+    onAbort(reason) { if (running) showStatus(String(reason)); else failStartup('無法啟動遊戲：' + reason); },
+    onExit() { showStatus('遊戲已結束'); }
+  };
+  window.addEventListener('beforeunload', event => {
+    if (Module.storagePending()) { event.preventDefault(); event.returnValue = ''; }
+  });
+  window.addEventListener('error', event => {
+    if (!running && event.target instanceof HTMLScriptElement)
+      failStartup('無法載入遊戲資源：' + event.target.src);
+    else if (event.message) {
+      if (running) showStatus(event.message);
+      else failStartup('無法啟動遊戲：' + event.message);
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', event => {
+    if (!running) failStartup('無法載入遊戲資源：' + (event.reason?.message || event.reason));
+  });
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+</script>
+<script src="game-data.js"></script>
+{{{ SCRIPT }}}
+</html>

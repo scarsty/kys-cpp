@@ -3,11 +3,13 @@
 #include "GameUtil.h"
 #include "SDL3_image/SDL_image.h"
 #include "UIRenderer.h"
+#include "UiSession.h"
 #include "strfunc.h"
 #ifdef __ANDROID__
 #include "ZipFile2.h"
 #endif
 #include <cmath>
+#include <print>
 #include <vector>
 #ifdef _MSC_VER
 #include <windows.h>
@@ -112,6 +114,9 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     inited_ = true;
     texture_top_left_highlight_enabled_ = GameUtil::getInstance()->getInt("game", "texture_top_left_highlight", 1) != 0;
 
+#ifdef __EMSCRIPTEN__
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+#endif
 #ifdef __ANDROID__
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
@@ -265,8 +270,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     max_x_ = r.right - w;
     max_y_ = r.bottom - h;
 #else
-    Rect r;
-    SDL_GetDisplayBounds(0, &r);
+    Rect r{0, 0, ui_w_, ui_h_};
+    SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &r);
     min_x_ = r.x;
     min_y_ = r.y;
     max_x_ = r.w + r.x;
@@ -569,7 +574,6 @@ void Engine::renderPresent() const
 {
     //renderMainTextureToWindow();
     SDL_RenderPresent(renderer_);
-    SDL_RenderClear(renderer_);
     //setRenderMainTexture();
 }
 
@@ -1229,35 +1233,14 @@ void Engine::getMouseStateInStartWindow(int& x, int& y) const
     windowToUISpace(x, y, x, y, true);
 }
 
-void Engine::setMouseStateInStartWindow(int x, int y) const
-{
-    int wx, wy;
-    uiToWindowSpace(x, y, wx, wy);
-    SDL_WarpMouseInWindow(window_, wx, wy);
-}
-
-int Engine::pollEvent(EngineEvent& e)
-{
-    int r = SDL_PollEvent(&e);
-    if (r)
-    {
-        if (e.type == EVENT_WINDOW_RESIZED
-            || e.type == EVENT_WINDOW_PIXEL_SIZE_CHANGED
-            || e.type == EVENT_WINDOW_MAXIMIZED
-            || e.type == EVENT_WINDOW_RESTORED)
-        {
-            resizeRenderTexturesToWindow();
-        }
-    }
-    return r;
-}
-
 bool Engine::checkKeyPress(Keycode key)
 {
-    int num = 0;
-    SDL_GetKeyboardState(&num);
-    auto s = SDL_GetScancodeFromKey(key, nullptr);
-    return SDL_GetKeyboardState(&num)[SDL_GetScancodeFromKey(key, nullptr)];
+    return UiSession::current().inputFocus().held(EVENT_KEY_DOWN, SDL_GetScancodeFromKey(key, nullptr));
+}
+
+bool Engine::checkMouseButtonPress(MouseButton button)
+{
+    return UiSession::current().inputFocus().held(EVENT_MOUSE_BUTTON_DOWN, button);
 }
 
 bool Engine::gameControllerGetButton(int key)
@@ -1270,14 +1253,15 @@ bool Engine::gameControllerGetButton(int key)
         {
             if (gc)
             {
+                int physical = key;
                 if (nintendo_switch_[i])
                 {
-                    if (key == GAMEPAD_BUTTON_SOUTH) { key = GAMEPAD_BUTTON_EAST; }
-                    else if (key == GAMEPAD_BUTTON_EAST) { key = GAMEPAD_BUTTON_SOUTH; }
-                    else if (key == GAMEPAD_BUTTON_WEST) { key = GAMEPAD_BUTTON_NORTH; }
-                    else if (key == GAMEPAD_BUTTON_NORTH) { key = GAMEPAD_BUTTON_WEST; }
+                    if (key == GAMEPAD_BUTTON_SOUTH) { physical = GAMEPAD_BUTTON_EAST; }
+                    else if (key == GAMEPAD_BUTTON_EAST) { physical = GAMEPAD_BUTTON_SOUTH; }
+                    else if (key == GAMEPAD_BUTTON_WEST) { physical = GAMEPAD_BUTTON_NORTH; }
+                    else if (key == GAMEPAD_BUTTON_NORTH) { physical = GAMEPAD_BUTTON_WEST; }
                 }
-                pressed = SDL_GetGamepadButton(gc, SDL_GamepadButton(key));
+                pressed = UiSession::current().inputFocus().held(EVENT_GAMEPAD_BUTTON_DOWN, physical, SDL_GetGamepadID(gc));
                 if (pressed)
                 {
                     cur_game_controller_ = gc;
@@ -1303,7 +1287,7 @@ int16_t Engine::gameControllerGetAxis(int axis)
     {
         if (gc)
         {
-            ret = SDL_GetGamepadAxis(gc, SDL_GamepadAxis(axis));
+            ret = UiSession::current().inputFocus().axis(SDL_GetGamepadID(gc), axis);
         }
         if (ret)
         {

@@ -1,7 +1,10 @@
 #pragma once
+#include "UiTask.h"
+
+class UiFlow;
 
 class Console 
 {
 public:
-    Console();
+    static UiTask<void> openConsole(UiFlow& ui);
 };

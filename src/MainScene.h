@@ -37,10 +37,11 @@ public:
 
     virtual void draw() override;
     virtual void backRun() override;
-    virtual void dealEvent(EngineEvent& e) override;
-    virtual void onEntrance() override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
+    UiTask<void> advance() override;
+    void walkToPointer(int mx, int my);
+    virtual UiTask<void> onEntrance() override;
     virtual void onExit() override;
-    virtual void onPressedCancel() override;
 
     void tryWalk(int x, int y);
     void setEntrance();
@@ -51,7 +52,8 @@ public:
     virtual bool isOutScreen(int x, int y) override;
     virtual bool canWalk(int x, int y) override;
 
-    bool checkEntrance(int x, int y, bool only_check = false);    //主地图主要是检测入口
+    int findEntrance(int x, int y) const;
+    UiTask<bool> checkEntrance(int x, int y);    //主地图主要是检测入口
 
     void forceEnterSubScene(int submap_id, int x, int y, int event = -1);    //在下一个事件循环会强制进入某场景，用于开始和读取存档
 

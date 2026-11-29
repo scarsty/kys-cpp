@@ -1,4 +1,5 @@
 ﻿#include "BattleSceneRTS.h"
+#include "UiFlow.h"
 #include "Audio.h"
 #include "Event.h"
 #include "Font.h"
@@ -135,26 +136,21 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
         panning_ = false;
         return;
     }
-    if (e.type == EVENT_WINDOW_FOCUS_LOST || e.type == EVENT_WINDOW_RESIZED)
-    {
-        selecting_ = false;
-        panning_ = false;
-    }
-    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == BUTTON_RIGHT)
+    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button == BUTTON_RIGHT)
     {
         selecting_ = false;
         panning_ = true;
         pan_dragged_ = false;
-        pan_start_ = { int(e.button.x), int(e.button.y) };
+        pan_start_ = { int(e.x), int(e.y) };
     }
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_RIGHT)
     {
         if (panning_ && !pan_dragged_)
         {
             int mx = 0;
             int my = 0;
             auto engine = Engine::getInstance();
-            if (engine->windowToUISpace(e.button.x, e.button.y, mx, my))
+            if (engine->windowToUISpace(e.x, e.y, mx, my))
             {
                 Role* target = nullptr;
                 float nearest = 30.0f;
@@ -183,7 +179,7 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
     }
     if (e.type == EVENT_MOUSE_MOTION && panning_)
     {
-        if (!pan_dragged_ && std::hypot(e.motion.x - pan_start_.x, e.motion.y - pan_start_.y) < 5)
+        if (!pan_dragged_ && std::hypot(e.x - pan_start_.x, e.y - pan_start_.y) < 5)
         {
             return;
         }
@@ -201,8 +197,8 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
             return;
         }
         constexpr float pan_speed = 2.0f;
-        pos_.x -= e.motion.xrel * (2 * render_center_x_) / float(viewport_width) * pan_speed;
-        pos_.y -= e.motion.yrel * (4 * render_center_y_) / float(viewport_height) * pan_speed;
+        pos_.x -= e.dx * (2 * render_center_x_) / float(viewport_width) * pan_speed;
+        pos_.y -= e.dy * (4 * render_center_y_) / float(viewport_height) * pan_speed;
         clampCameraPosition();
         return;
     }
@@ -212,13 +208,13 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
     }
     int mx = 0;
     int my = 0;
-    int wx = e.type == EVENT_MOUSE_MOTION ? e.motion.x : e.button.x;
-    int wy = e.type == EVENT_MOUSE_MOTION ? e.motion.y : e.button.y;
+    int wx = e.x;
+    int wy = e.y;
     if (!Engine::getInstance()->windowToUISpace(wx, wy, mx, my, selecting_))
     {
         return;
     }
-    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == BUTTON_LEFT && !panning_)
+    if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button == BUTTON_LEFT && !panning_)
     {
         for (auto& head : heads_)
         {
@@ -243,7 +239,7 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
         return;
     }
     selection_end_ = { mx, my };
-    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
+    if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == BUTTON_LEFT)
     {
         auto rect = selectionRect();
         selected_roles_.clear();
@@ -338,34 +334,20 @@ void BattleSceneRTS::layoutTeamHeads()
     }
 }
 
-void BattleSceneRTS::dealEvent(EngineEvent& e)
+void BattleSceneRTS::onInput(EngineEvent& e, UiActions& actions)
 {
     handleSelectionEvent(e);
+    if (e.type == EVENT_KEY_UP && e.key == K_ESCAPE)
+        defer(actions, [this] { return confirmSurrender(); });
+}
+
+UiTask<void> BattleSceneRTS::advance()
+{
     updateEdgeScroll();
-    if (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-    {
-        auto menu = std::make_shared<MenuText>();
-        menu->setStrings({ "確認", "取消" });
-        menu->setPosition(400, 300);
-        menu->setFontSize(24);
-        menu->setHaveBox(true);
-        menu->setText("認輸？");
-        menu->arrange(0, 50, 150, 0);
-        if (menu->run() == 0)
-        {
-            result_ = 1;
-            for (auto r : friends_)
-            {
-                r->ExpGot = 0;
-            }
-            setExit(true);
-            return;
-        }
-    }
     simulation_tick_ = (simulation_tick_ + 1) % 2;
     if (simulation_tick_ != 0)
     {
-        return;
+        co_return;
     }
     simulation_frame_++;
     if (shake_ > 0)
@@ -382,17 +364,14 @@ void BattleSceneRTS::dealEvent(EngineEvent& e)
     if (frozen_ > 0)
     {
         frozen_--;
-        return;
+        co_return;
     }
     decreaseToZero(close_up_);
-    backRun1();
+    co_await backRun1();
 }
 
-void BattleSceneRTS::dealEvent2(EngineEvent& e)
-{
-}
 
-void BattleSceneRTS::onEntrance()
+UiTask<void> BattleSceneRTS::onEntrance()
 {
     camera_update_ticks_ = Engine::getTicks();
     simulation_tick_ = 0;
@@ -494,7 +473,7 @@ void BattleSceneRTS::onEntrance()
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setMode(1);
         team_menu->setForceMainRole(true);
-        team_menu->run();
+        co_await flow().run(team_menu);
 
         for (auto r : team_menu->getRoles())
         {
@@ -566,13 +545,14 @@ void BattleSceneRTS::onEntrance()
 
 void BattleSceneRTS::onExit()
 {
+    BattleScene::onExit();
 }
 
-void BattleSceneRTS::backRun1()
+UiTask<void> BattleSceneRTS::backRun1()
 {
     if (slow_ > 0)
     {
-        if (simulation_frame_ % 4) { return; }
+        if (simulation_frame_ % 4) { co_return; }
         slow_--;
     }
     for (auto r : battle_roles_)
@@ -898,7 +878,7 @@ void BattleSceneRTS::backRun1()
             if (slow_ == 0 && (result_ == 0 || result_ == 1))
             {
                 menu_->setVisible(false);
-                calExpGot();
+                co_await calExpGot();
                 setExit(true);
             }
         }
@@ -1719,48 +1699,6 @@ void BattleSceneRTS::defaultMagicEffect(AttackEffect& ae, Role* r)
     //LOG("{} attack {} with {} as {}, hurt {}\n", ae.Attacker->Name, r->Name, ae.UsingMagic->Name, ae.OperationType, int(hurt));
 }
 
-int BattleSceneRTS::calRolePic(Role* r, int style, int frame)
-{
-    if (style < 0 || style >= 5)
-    {
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                return r->FightFrame[i] * r->FaceTowards;
-            }
-        }
-    }
-    if (r->FightFrame[style] <= 0)
-    {
-        //改为选一个存在的动作，否则看不出是在攻击
-        for (int i = 0; i < 5; i++)
-        {
-            if (r->FightFrame[i] > 0)
-            {
-                style = i;
-            }
-        }
-    }
-    int total = 0;
-    for (int i = 0; i < 5; i++)
-    {
-        if (i == style)
-        {
-            //停留在最后一帧
-            if (frame < r->FightFrame[style] - 2)
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + frame;
-            }
-            else
-            {
-                return total + r->FightFrame[style] * r->FaceTowards + r->FightFrame[style] - 2;
-            }
-        }
-        total += r->FightFrame[i] * 4;
-    }
-    return r->FaceTowards;
-}
 
 void BattleSceneRTS::makeSpecialMagicEffect()
 {

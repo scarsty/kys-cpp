@@ -25,7 +25,7 @@ void BattleCursor::setRoleAndMagic(Role* r, Magic* m /*= nullptr*/, int l /*= 0*
     head_selected_->setRole(r);
 }
 
-void BattleCursor::dealEvent(EngineEvent& e)
+void BattleCursor::onInput(EngineEvent& e, UiActions& actions)
 {
     auto engine = Engine::getInstance();
     if (battle_scene_ == nullptr)
@@ -37,7 +37,7 @@ void BattleCursor::dealEvent(EngineEvent& e)
         int x = -1, y = -1;
         if (e.type == EVENT_KEY_DOWN)
         {
-            int tw = battle_scene_->getTowardsByKey(e.key.key);
+            int tw = battle_scene_->getTowardsByKey(e.key);
             //线型的特殊处理一下
             if (magic_ && magic_->AttackAreaType == 1)
             {
@@ -48,11 +48,11 @@ void BattleCursor::dealEvent(EngineEvent& e)
                 Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
             }
         }
-        if (e.type == EVENT_MOUSE_MOTION)
+        if (e.type == EVENT_MOUSE_MOTION || (e.touch && (e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP)))
         {
             int mouse_x = 0;
             int mouse_y = 0;
-            if (engine->windowToUISpace(e.motion.x, e.motion.y, mouse_x, mouse_y, false))
+            if (engine->windowToUISpace(e.x, e.y, mouse_x, mouse_y, false))
             {
                 //线型的特殊处理一下
                 if (magic_ && magic_->AttackAreaType == 1)
@@ -68,28 +68,36 @@ void BattleCursor::dealEvent(EngineEvent& e)
                 }
             }
         }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_UP);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_DOWN);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_LEFT);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_RIGHT);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
         setCursor(x, y);
     }
+}
+
+void BattleCursor::onTick(UiActions&)
+{
+    if (!battle_scene_ || role_->isAuto()) return;
+    auto engine = Engine::getInstance();
+    int x = -1, y = -1;
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_UP);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_DOWN);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_LEFT);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_RIGHT);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    setCursor(x, y);
 }
 
 void BattleCursor::setCursor(int x, int y)
@@ -116,13 +124,13 @@ void BattleCursor::setCursor(int x, int y)
     }
 }
 
-void BattleCursor::onEntrance()
+UiTask<void> BattleCursor::onEntrance()
 {
     if (battle_scene_ == nullptr)
     {
         setExit(true);
         setVisible(!exit_);
-        return;
+        return boost::cobalt::noop{};
     }
 
     int w, h;
@@ -170,4 +178,5 @@ void BattleCursor::onEntrance()
         setVisible(!exit_);
         setCursor(x, y);
     }
+    return boost::cobalt::noop{};
 }

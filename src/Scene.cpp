@@ -1,4 +1,7 @@
 ﻿#include "Scene.h"
+#include "DrawableOnCall.h"
+#include "UiFlow.h"
+#include "UiLoop.h"
 #include "DayNightSystem.h"
 #include "GameUtil.h"
 #include "TextureManager.h"
@@ -497,7 +500,20 @@ void Scene::FindWay(int Mx, int My, int Fx, int Fy)
     //LOG("Found a way in {} times, {} steps\n", s_num, way_que_.size());
 }
 
-void Scene::lightScene()
+UiTask<void> Scene::waitAnimation(int ticks)
+{
+    for (int i = 0; i < ticks && !exit_; ++i)
+        co_await UiLoop::current().nextAnimationTick();
+}
+
+UiTask<void> Scene::waitAnimation(int ticks, std::function<void()> draw)
+{
+    auto overlay = flow().show(std::make_shared<DrawableOnCall>(
+        [draw = std::move(draw)](DrawableOnCall*) { draw(); }));
+    co_await waitAnimation(ticks);
+}
+
+UiTask<void> Scene::lightScene()
 {
     for (int i = 10; i >= 0; i--)
     {
@@ -505,16 +521,16 @@ void Scene::lightScene()
         {
             break;
         }
-        auto fill = [&](void*) -> void
+        auto fill = [&]
         {
             uint8_t alpha = GameUtil::clamp(i * 25, 0, 255);
             Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
         };
-        drawAndPresent(1, fill);
+        co_await waitAnimation(1, fill);
     }
 }
 
-void Scene::darkScene()
+UiTask<void> Scene::darkScene()
 {
     for (int i = 0; i <= 10; i++)
     {
@@ -522,12 +538,12 @@ void Scene::darkScene()
         {
             break;
         }
-        auto fill = [&](void*) -> void
+        auto fill = [&]
         {
             uint8_t alpha = GameUtil::clamp(i * 25, 0, 255);
             Engine::getInstance()->fillColor({ 0, 0, 0, alpha }, 0, 0, -1, -1);
         };
-        drawAndPresent(1, fill);
+        co_await waitAnimation(1, fill);
     }
 }
 

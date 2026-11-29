@@ -1,10 +1,13 @@
 ﻿#include "Save.h"
+#include "WebStorage.h"
+#include "SaveSlot.h"
 #include "GameUtil.h"
 #include "GrpIdxFile.h"
 #include "NewSave.h"
 #include "PotConv.h"
 #include "ZipFile2.h"
 #include "filefunc.h"
+#include <filesystem>
 
 Save::Save()
 {
@@ -14,53 +17,35 @@ Save::~Save()
 {
 }
 
-std::string Save::getFilename(int i, char c)
+namespace
 {
-    std::string filename;
+SaveSlot bundledSlot(int number) { return {GameUtil::PATH() + "save", number}; }
+#ifdef __EMSCRIPTEN__
+const std::string playerDirectory = "/persist/save";
+#else
+const std::string playerDirectory;
+#endif
 
-    //自动决定
-    if (c == 0)
-    {
-        c = ZIP_SAVE ? 'z' : 'r';
-    }
-
-    if (i > 0)
-    {
-        if (c == 'r')
-        {
-            filename = std::format("{}save/{}.db", GameUtil::PATH(), i);
-        }
-        else
-        {
-            filename = std::format("{}save/{}{}.grp", GameUtil::PATH(), c, i);
-        }
-    }
-    else
-    {
-        if (c == 'r')
-        {
-            filename = GameUtil::PATH() + "save/0.db";
-        }
-        else if (c == 's')
-        {
-            filename = GameUtil::PATH() + "save/allsin.grp";
-        }
-        else if (c == 'd')
-        {
-            filename = GameUtil::PATH() + "save/alldef.grp";
-        }
-    }
-    if (c == 'z')
-    {
-        filename = std::format("{}save/{}.zip", GameUtil::PATH(), i);
-    }
-    return filename;
+std::optional<std::filesystem::file_time_type> fileTime(const std::string& filename)
+{
+    std::error_code error;
+    const std::filesystem::path path(std::u8string(filename.begin(), filename.end()));
+    if (!std::filesystem::is_regular_file(path, error)) return {};
+    auto modified = std::filesystem::last_write_time(path, error);
+    if (error) return {};
+    return modified;
 }
 
-bool Save::checkSaveFileExist(int num)
+auto resolveSlot(int number, bool zipEnabled)
 {
-    return (ZIP_SAVE == 1 && filefunc::fileExist(getFilename(num, 'z')))
-        || filefunc::fileExist(getFilename(num, 'r')) && filefunc::fileExist(getFilename(num, 's')) && filefunc::fileExist(getFilename(num, 'd'));
+    return findSaveSlot(bundledSlot(number), playerDirectory, zipEnabled, fileTime);
+}
+}
+
+std::string Save::slotFilename(int number) const
+{
+    auto slot = resolveSlot(number, ZIP_SAVE);
+    return slot ? slot->primaryFile() : std::string{};
 }
 
 void Save::updateAllPtrVector()
@@ -74,22 +59,24 @@ void Save::updateAllPtrVector()
 
 bool Save::load(int num)
 {
-    if (!checkSaveFileExist(num))
+    auto slot = resolveSlot(num, ZIP_SAVE);
+    if (!slot)
     {
         return false;
     }
 
     ZipFile2 zip;
-    if (ZIP_SAVE)
+    if (slot->zipped)
     {
-        zip.openRead(getFilename(num, 'z'));
+        zip.openRead(slot->archive());
+        if (!zip.opened() && !slot->hasLooseFiles(filefunc::fileExist)) return false;
     }
 
-    auto filenamedb = getFilename(num, 'r');
+    auto filenamedb = slot->database();
     if (zip.opened())
     {
         //临时使用99号文件名，避免覆盖原来的文件
-        filenamedb = getFilename(99, 'r');
+        filenamedb = bundledSlot(99).database();
         filefunc::writeStringToFile(zip.readFile("1.db"), filenamedb);
     }
 
@@ -135,8 +122,8 @@ bool Save::load(int num)
         }
         else
         {
-            GrpIdxFile::readFile(getFilename(num, 's'), sdata.data(), submap_count * sdata_length_);
-            GrpIdxFile::readFile(getFilename(num, 'd'), ddata.data(), submap_count * ddata_length_);
+            GrpIdxFile::readFile(slot->layers(), sdata.data(), submap_count * sdata_length_);
+            GrpIdxFile::readFile(slot->events(), ddata.data(), submap_count * ddata_length_);
         }
         for (int i = 0; i < submap_count; i++)
         {
@@ -151,7 +138,7 @@ bool Save::load(int num)
     makeMapsAndRepairID();
     //saveRToDB(num);    //临时转换
     db.close();
-    filefunc::removeFile(getFilename(99, 'r'));    //删除临时文件
+    if (zip.opened()) filefunc::removeFile(filenamedb);
 
     if (ZIP_SAVE && !zip.opened())
     {
@@ -164,18 +151,25 @@ bool Save::load(int num)
 
 bool Save::save(int num)
 {
+    auto slot = bundledSlot(num);
+#ifdef __EMSCRIPTEN__
+    if (num > 0 && num != 99) slot.directory = playerDirectory;
+    WebStorageWrite flush;
+#endif
+    auto destination = [&](std::string path)
+    {
+#ifdef __EMSCRIPTEN__
+        flush.files.push_back(path);
+#endif
+        return path;
+    };
     ZipFile2 zip;
     if (ZIP_SAVE)
     {
-        zip.create(getFilename(num, 'z'));
+        zip.create(destination(slot.archive()));
     }
 
-    auto filenamedb = getFilename(num, 'r');
-
-    if (ZIP_SAVE)
-    {
-        filenamedb = getFilename(99, 'r');
-    }
+    auto filenamedb = ZIP_SAVE ? bundledSlot(99).database() : destination(slot.database());
 
     SQLite3Wrapper db(filenamedb);
     saveRToDB(db);
@@ -223,8 +217,8 @@ bool Save::save(int num)
         else
         {
             //保存到文件中
-            GrpIdxFile::writeFile(getFilename(num, 's'), sdata.data(), sdata.size());
-            GrpIdxFile::writeFile(getFilename(num, 'd'), ddata.data(), ddata.size());
+            GrpIdxFile::writeFile(destination(slot.layers()), sdata.data(), sdata.size());
+            GrpIdxFile::writeFile(destination(slot.events()), ddata.data(), ddata.size());
         }
     }
     //最后处理db文件

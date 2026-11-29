@@ -1,4 +1,5 @@
 ﻿#include "UIStatus.h"
+#include "UiFlow.h"
 #include "BattleMenu.h"
 #include "Engine.h"
 #include "Event.h"
@@ -368,22 +369,24 @@ void UIStatus::draw()
     }
 }
 
-void UIStatus::dealEvent(EngineEvent& e)
+
+void UIStatus::onConfirm(UiActions& actions, UiFlow& ui)
 {
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
 }
 
-void UIStatus::onPressedOK()
+UiTask<void> UIStatus::confirmSelection(UiFlow& ui)
 {
     if (role_ == nullptr)
     {
-        return;
+        co_return;
     }
 
     if (menu_->getResult() == 0)
     {
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setText(std::format("{}要為誰醫療", role_->Name));
-        team_menu->run();
+        co_await ui.run(team_menu);
         auto role = team_menu->getRole();
         if (role)
         {
@@ -391,14 +394,14 @@ void UIStatus::onPressedOK()
             role_->medicine(role);
             auto df = std::make_shared<ShowRoleDifference>(&r, role);
             df->setText(std::format("{}接受{}醫療", role->Name, role_->Name));
-            df->run();
+            co_await ui.run(df);
         }
     }
     else if (menu_->getResult() == 1)
     {
         auto team_menu = std::make_shared<TeamMenu>();
         team_menu->setText(std::format("{}要為誰解毒", role_->Name));
-        team_menu->run();
+        co_await ui.run(team_menu);
         auto role = team_menu->getRole();
         if (role)
         {
@@ -406,12 +409,12 @@ void UIStatus::onPressedOK()
             role_->detoxification(role);
             auto df = std::make_shared<ShowRoleDifference>(&r, role);
             df->setText(std::format("{}接受{}解毒", role->Name, role_->Name));
-            df->run();
+            co_await ui.run(df);
         }
     }
     else if (menu_->getResult() == 2)
     {
-        Event::getInstance()->callLeaveEvent(role_);
+        co_await Event::getInstance()->callLeaveEvent(role_);
         //role_ = nullptr;
     }
     if (menu_->getResult() >= 3 && menu_->getResult() < 7)
@@ -422,7 +425,7 @@ void UIStatus::onPressedOK()
         //role_->Auto = 0;    //.....
         //role_->Team = 0;
         menu->setPosition(730, 630 - 30 * role_->getLearnedMagicCount());
-        menu->run();
+        co_await ui.run(menu);
         if (menu->getMagic())
         {
             int id = menu->getMagic()->ID;
@@ -438,7 +441,7 @@ void UIStatus::onPressedOK()
         auto menu = std::make_shared<BattleEquipItemMenu>();
         menu->setRole(role_);
         menu->setPosition(730, 630 - 30 * menu->getChildCount());
-        menu->run();
+        co_await ui.run(menu);
         if (menu->getItem())
         {
             int id = menu->getItem()->ID;
@@ -446,9 +449,8 @@ void UIStatus::onPressedOK()
         }
     }
 
-    auto uiitem_for_role = [this](const std::set<int>& f)
+    auto uiitem_for_role = [this, &ui](const std::set<int>& f) -> UiTask<void>
     {
-        UI::getInstance()->setVisible(false);
         auto menu = std::make_shared<UIItem>();
         menu->setIsDark(1);
         menu->setRole(role_);
@@ -459,26 +461,32 @@ void UIStatus::onPressedOK()
         head->setAlwaysLight(1);
         menu->addChild(head);
         menu->setPosition(300, 0);
+        auto party_ui = UI::getInstance();
+        const bool party_visible = party_ui->getVisible();
+        const bool status_visible = getVisible();
+        UiScopeExit restore_visibility([this, party_ui, party_visible, status_visible] {
+            setVisible(status_visible);
+            party_ui->setVisible(party_visible);
+        });
+        party_ui->setVisible(false);
         setVisible(false);
-        menu->runAtPosition(300, 0);
-        setVisible(true);
+        co_await ui.runAt(menu, 300, 0);
         if (menu->getUsedItem())
         {
             role_->equip(menu->getUsedItem());
         }
-        UI::getInstance()->setVisible(true);
     };
     if (menu_->getResult() == 8)
     {
-        uiitem_for_role({ 1 });
+        co_await uiitem_for_role({ 1 });
     }
     if (menu_->getResult() == 9)
     {
-        uiitem_for_role({ 2 });
+        co_await uiitem_for_role({ 2 });
     }
     if (menu_->getResult() == 10)
     {
-        uiitem_for_role({ 5, 6, 7, 8, 9 });
+        co_await uiitem_for_role({ 5, 6, 7, 8, 9 });
     }
 }
 

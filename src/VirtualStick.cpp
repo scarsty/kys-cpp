@@ -1,4 +1,5 @@
 ﻿#include "VirtualStick.h"
+#include "UiSession.h"
 #include "Button.h"
 #include "GameUtil.h"
 #include "Menu.h"
@@ -18,6 +19,11 @@ VirtualStick::VirtualStick()
         b = std::make_shared<Button>("title", id);
         b->setAlpha(128);
         b->button_id_ = buttonid;
+        if (auto texture = TextureManager::getInstance()->getTexture("title", id))
+        {
+            texture->load();
+            b->setSize(texture->w, texture->h);
+        }
         addChild(b, x, y);
     };
 
@@ -50,6 +56,7 @@ VirtualStick::VirtualStick()
     addButton(button_view_, 310, w_ * 0.4 - 25, h_ * 0.9, GAMEPAD_BUTTON_BACK);
     addButton(button_menu_, 308, w_ * 0.6 - 25, h_ * 0.9, GAMEPAD_BUTTON_START);
     updateLayout();
+    setStyle(UiSession::current().findView<BattleSceneAct>() ? 1 : 0);
 }
 
 void VirtualStick::onWindowResized()
@@ -82,28 +89,106 @@ void VirtualStick::updateLayout()
     button_view_->setPosition(static_cast<int>(w_ * 0.4 - 25), static_cast<int>(h_ * 0.9));
     button_menu_->setPosition(static_cast<int>(w_ * 0.6 - 25), static_cast<int>(h_ * 0.9));
 
-    auto t = TextureManager::getInstance()->getTexture("title", 320);
-    left_axis_center_x_ = static_cast<int>(t->w / 2 + w_ * 0.04);
-    left_axis_center_y_ = static_cast<int>(t->h / 2 + h_ * 0.5);
-    right_axis_center_x_ = static_cast<int>(t->w / 2 + w_ * 0.82);
-    right_axis_center_y_ = static_cast<int>(t->h / 2 + h_ * 0.08);
-    axis_radius_ = t->w / 2;
+    int width, height;
+    button_left_axis_->getSize(width, height);
+    left_axis_center_x_ = static_cast<int>(width / 2 + w_ * 0.04);
+    left_axis_center_y_ = static_cast<int>(height / 2 + h_ * 0.5);
+    right_axis_center_x_ = static_cast<int>(width / 2 + w_ * 0.82);
+    right_axis_center_y_ = static_cast<int>(height / 2 + h_ * 0.08);
+    axis_radius_ = width / 2;
 }
 
-void VirtualStick::dealEvent(EngineEvent& e)
+void VirtualStick::cancelGestures()
 {
-    auto battle_act = RunNode::getPointerFromRoot<BattleSceneAct>();
-    auto battle = RunNode::getPointerFromRoot<BattleScene>();
-    auto main_paper = RunNode::getPointerFromRoot<MainScenePaper>();
-    auto show_exp = RunNode::getPointerFromRoot<ShowExp>();
+    previous_pinch_distance_ = 0;
+    captured_.clear();
+    taps_.clear();
+    setStyle(UiSession::current().findView<BattleSceneAct>() ? 1 : 0);
+    auto* engine = Engine::getInstance();
+    engine->clearGameControllerButton();
+    engine->clearGameControllerAxis();
+    engine->setTouchPinchScale(1);
+    engine->setTouchCameraPan(0, 0);
+}
+
+Button* VirtualStick::controlAt(int x, int y) const
+{
+    for (const auto& child : childs_)
+    {
+        auto* button = static_cast<Button*>(child.get());
+        if (!button->getVisible()) continue;
+        if (button == button_left_axis_.get() || button == button_right_axis_.get())
+        {
+            bool left = button == button_left_axis_.get();
+            if (std::hypot(x - (left ? left_axis_center_x_ : right_axis_center_x_),
+                           y - (left ? left_axis_center_y_ : right_axis_center_y_)) < axis_radius_ * 1.5)
+                return button;
+        }
+        else
+        {
+            int bx, by, width, height;
+            button->getPosition(bx, by);
+            button->getSize(width, height);
+            if (x >= bx && x < bx + width && y >= by && y < by + height) return button;
+        }
+    }
+    return nullptr;
+}
+
+bool VirtualStick::handleContact(const UiSdlInput& event, bool accepted)
+{
+    if (!accepted)
+    {
+        if (event.type == SDL_EVENT_FINGER_CANCELED || event.type == SDL_EVENT_FINGER_UP)
+        {
+            captured_.erase(event.contact);
+            previous_pinch_distance_ = 0;
+        }
+        return false;
+    }
+    auto* engine = Engine::getInstance();
+    int w, h, x, y;
+    engine->getWindowSize(w, h);
+    auto* button = engine->windowToUISpace(int(event.position.x * w), int(event.position.y * h), x, y, false)
+        ? controlAt(x, y) : nullptr;
+    if (event.type == SDL_EVENT_FINGER_DOWN)
+    {
+        if (button) captured_[event.contact] = {button, button};
+        return button != nullptr;
+    }
+    auto it = captured_.find(event.contact);
+    if (it == captured_.end()) return false;
+    auto& press = it->second;
+    if (button != press.button) press = {press.origin, button};
+    if (event.type != SDL_EVENT_FINGER_UP) return true;
+    const bool sampled = press.sampled;
+    const bool releasedOrigin = button == press.origin;
+    captured_.erase(it);
+    if (!button || !releasedOrigin || button == button_left_axis_.get() || button == button_right_axis_.get()) return true;
+    if (std::ranges::any_of(captured_, [button](const auto& entry) { return entry.second.button == button; })) return true;
+
+    auto& session = UiSession::current();
+    const bool confirm = button == button_a_.get();
+    const bool cancel = button == button_b_.get();
+    if (button == button_menu_.get() || button == button_view_.get() ||
+        ((confirm || cancel) && (!session.findView<BattleSceneAct>() || session.findView<MenuText>() ||
+                                 (confirm && session.findView<ShowExp>()))))
+        session.releaseVirtualButton(button->button_id_);
+    if (!sampled)
+        taps_.insert(button->button_id_); // A tap between ticks still reaches held-button gameplay for one tick.
+    return true;
+}
+
+void VirtualStick::sample()
+{
+    auto battle_act = UiSession::current().findView<BattleSceneAct>();
+    auto battle = UiSession::current().findView<BattleScene>();
+    auto main_paper = UiSession::current().findView<MainScenePaper>();
     bool is_action = battle_act != nullptr;
     bool is_paper = is_action && battle_act->usePaperPresentation();
     bool is_turn_based_paper = battle && !is_action
         && GameUtil::getInstance()->getInt("game", "battle_presentation", 0) != 0;
     bool is_any_paper = is_paper || is_turn_based_paper || main_paper != nullptr;
-    bool is_menu_active = RunNode::getPointerFromRoot<MenuText>() != nullptr;
-    setStyle(is_action ? 1 : 0);
-    int num = 0;
     auto engine = Engine::getInstance();
     engine->setTouchPinchScale(1.0f);
     engine->setTouchCameraPan(0, 0);
@@ -113,125 +198,50 @@ void VirtualStick::dealEvent(EngineEvent& e)
     left_axis_y_ = 0;
     right_axis_x_ = 0;
     right_axis_y_ = 0;
-    if (axis_radius_ == 0)
-    {
-        auto t = TextureManager::getInstance()->getTexture("title", 320);
-        left_axis_center_x_ = t->w / 2 + w_ * 0.04;
-        left_axis_center_y_ = t->h / 2 + h_ * 0.5;
-        right_axis_center_x_ = t->w / 2 + w_ * 0.82;
-        right_axis_center_y_ = t->h / 2 + h_ * 0.08;
-        axis_radius_ = t->w / 2;
-    }
-    //LOG("{}", "clear button");
-    for (auto c : childs_)
-    {
-        auto b = std::dynamic_pointer_cast<Button>(c);
-        b->state_ = NodeNormal;
-    }
-    auto touch = SDL_GetTouchDevices(&num);
+    for (auto& child : childs_) child->state_ = NodeNormal;
+    for (int button : taps_) engine->setGameControllerButton(button, 1);
+    taps_.clear();
     bool pinch_active = false;
-    bool is_press = false;
-    bool is_press2 = false;    //将按键范围扩大一点，避免按到键中间被当成鼠标操作
     std::vector<std::pair<int, int>> pinch_points;
-    for (int i_device = 0; i_device < num; i_device++)
+    int windowW, windowH;
+    engine->getWindowSize(windowW, windowH);
+    for (const auto& [contact, position] : UiSession::current().inputFocus().contacts())
     {
-        if (!touch)
-        {
-            break;
-        }
-        int fingers = 0;
-        auto finger_pp = SDL_GetTouchFingers(touch[i_device], &fingers);
-        if (!finger_pp)
+        int x = 0;
+        int y = 0;
+        if (!engine->windowToUISpace(
+            static_cast<int>(position.x * windowW),
+            static_cast<int>(position.y * windowH),
+            x,
+            y,
+            false))
         {
             continue;
         }
-        for (int i = 0; i < fingers; i++)
+        auto it = captured_.find(contact);
+        if (it == captured_.end())
         {
-            auto s = finger_pp[i];
-            //LOG("{}: {} {} ", i, s->x * w_, s->y * h_);
-            int windowW = 0;
-            int windowH = 0;
-            engine->getWindowSize(windowW, windowH);
-            int x = 0;
-            int y = 0;
-            if (!engine->windowToUISpace(
-                static_cast<int>(s->x * windowW),
-                static_cast<int>(s->y * windowH),
-                x,
-                y,
-                false))
-            {
-                continue;
-            }
-            bool finger_in_control = false;
-            for (auto c : childs_)
-            {
-                auto b = std::dynamic_pointer_cast<Button>(c);
-                int x2, y2, w2, h2;
-                b->getPosition(x2, y2);
-                b->getSize(w2, h2);
-                bool in_button = x >= x2 && x < x2 + w2
-                    && y >= y2 && y < y2 + h2;
-                bool in_control = in_button;
-                is_press2 = is_press2 || in_control;
-                finger_in_control = finger_in_control || in_control;
-                if (b != button_left_axis_ && b != button_right_axis_)
-                {
-                    if (in_button)
-                    {
-                        b->state_ = NodePress;
-                        engine->setGameControllerButton(b->button_id_, 1);
-                        is_press = true;
-                    }
-                }
-                else if (b == button_left_axis_ || b == button_right_axis_)
-                {
-                    if (b->getVisible())
-                    {
-                        bool is_left_axis = b == button_left_axis_;
-                        int center_x = is_left_axis ? left_axis_center_x_ : right_axis_center_x_;
-                        int center_y = is_left_axis ? left_axis_center_y_ : right_axis_center_y_;
-                        double r = sqrt((x - center_x) * (x - center_x) + (y - center_y) * (y - center_y));
-                        //LOG("{}", r);
-                        auto& intval = button_interval_[b];
-                        if (r < axis_radius_ * 1.5)
-                        {
-                            int axis_x = GameUtil::clamp((x - center_x) * 30000 / axis_radius_, -30000, 30000);
-                            int axis_y = GameUtil::clamp((y - center_y) * 30000 / axis_radius_, -30000, 30000);
-                            if (is_left_axis)
-                            {
-                                left_axis_x_ = x;
-                                left_axis_y_ = y;
-                                engine->setGameControllerAxis(SDL_GAMEPAD_AXIS_LEFTX, axis_x);
-                                engine->setGameControllerAxis(SDL_GAMEPAD_AXIS_LEFTY, axis_y);
-                            }
-                            else
-                            {
-                                right_axis_x_ = x;
-                                right_axis_y_ = y;
-                                engine->setGameControllerAxis(SDL_GAMEPAD_AXIS_RIGHTX, axis_x);
-                                engine->setGameControllerAxis(SDL_GAMEPAD_AXIS_RIGHTY, axis_y);
-                            }
-                            button_interval_[b].prev_press = engine->getTicks();
-                            is_press = true;
-                            b->state_ = NodePress;
-                            intval.interval = 0;
-                            if (is_action || is_paper || is_turn_based_paper)
-                            {
-                                intval.interval = 0;
-                            }
-                        }
-                    }
-                }
-            }
-            if (!finger_in_control)
-            {
-                pinch_points.emplace_back(x, y);
-            }
+            pinch_points.emplace_back(x, y);
+            continue;
         }
-        SDL_free(finger_pp);
+        auto* button = it->second.button;
+        if (!button) continue;
+        button->state_ = NodePress;
+        it->second.sampled = true;
+        if (button == button_left_axis_.get() || button == button_right_axis_.get())
+        {
+            const bool left = button == button_left_axis_.get();
+            int cx = left ? left_axis_center_x_ : right_axis_center_x_;
+            int cy = left ? left_axis_center_y_ : right_axis_center_y_;
+            engine->setGameControllerAxis(left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX,
+                GameUtil::clamp((x - cx) * 30000 / axis_radius_, -30000, 30000));
+            engine->setGameControllerAxis(left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY,
+                GameUtil::clamp((y - cy) * 30000 / axis_radius_, -30000, 30000));
+            (left ? left_axis_x_ : right_axis_x_) = x;
+            (left ? left_axis_y_ : right_axis_y_) = y;
+        }
+        else engine->setGameControllerButton(button->button_id_, 1);
     }
-    SDL_free(touch);
     if (is_any_paper && pinch_points.size() >= 2)
     {
         auto [x0, y0] = pinch_points[0];
@@ -246,63 +256,6 @@ void VirtualStick::dealEvent(EngineEvent& e)
         previous_pinch_distance_ = distance;
         previous_pinch_center_ = center;
         pinch_active = true;
-    }
-    bool a_pressed = button_a_->state_ == NodePress;
-    bool b_pressed = button_b_->state_ == NodePress;
-    bool menu_pressed = button_menu_->state_ == NodePress;
-    bool view_pressed = button_view_->state_ == NodePress;
-    bool a_just_released = !a_pressed && a_touch_pressed_;
-    bool b_just_released = !b_pressed && b_touch_pressed_;
-    bool menu_just_released = !menu_pressed && menu_touch_pressed_;
-    bool view_just_released = !view_pressed && view_touch_pressed_;
-    a_touch_pressed_ = a_pressed;
-    b_touch_pressed_ = b_pressed;
-    menu_touch_pressed_ = menu_pressed;
-    view_touch_pressed_ = view_pressed;
-
-    auto sendGamepadButtonUp = [&](int button)
-    {
-        e.type = EVENT_GAMEPAD_BUTTON_UP;
-        e.gbutton.button = button;
-    };
-    if (show_exp && a_just_released)
-    {
-        sendGamepadButtonUp(GAMEPAD_BUTTON_SOUTH);
-    }
-    else if (is_menu_active && (a_just_released || b_just_released))
-    {
-        sendGamepadButtonUp(a_just_released ? GAMEPAD_BUTTON_SOUTH : GAMEPAD_BUTTON_EAST);
-    }
-    else if (menu_just_released)
-    {
-        sendGamepadButtonUp(GAMEPAD_BUTTON_START);
-    }
-    else if (view_just_released)
-    {
-        sendGamepadButtonUp(GAMEPAD_BUTTON_BACK);
-    }
-    else if (!is_action && !is_paper)
-    {
-        if (a_just_released)
-        {
-            sendGamepadButtonUp(GAMEPAD_BUTTON_SOUTH);
-            button_interval_[button_a_].interval = 100;
-        }
-        else if (b_just_released)
-        {
-            sendGamepadButtonUp(GAMEPAD_BUTTON_EAST);
-            button_interval_[button_b_].interval = 100;
-        }
-    }
-    if (is_press2)
-    {
-        prev_press_ = engine->getTicks();
-    }
-    //一定时间内忽略鼠标事件
-    if ((e.type == EVENT_MOUSE_BUTTON_UP || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_MOTION)
-        && engine->getTicks() - prev_press_ < 500)
-    {
-        e.type = EVENT_FIRST;
     }
     if (!pinch_active)
     {

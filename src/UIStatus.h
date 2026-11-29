@@ -22,8 +22,8 @@ protected:
 
 public:
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;
-    virtual void onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
+    UiTask<void> confirmSelection(UiFlow& ui);
 
     void setShowButton(bool b) { show_button_ = b; }
     void setShowRandomProperties(bool b) { show_random_properties_ = b; }

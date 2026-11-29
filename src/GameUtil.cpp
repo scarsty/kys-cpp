@@ -1,8 +1,16 @@
 ﻿#include "GameUtil.h"
+#include "WebStorage.h"
 #include "strfunc.h"
 
 GameUtil::GameUtil()
 {
+#ifdef __EMSCRIPTEN__
+    if (filefunc::fileExist("/persist/kysmod.ini"))
+    {
+        loadFile("/persist/kysmod.ini");
+        return;
+    }
+#endif
     loadFile(GameUtil::PATH() + "config/kysmod.ini");
 }
 
@@ -12,7 +20,12 @@ GameUtil::~GameUtil()
 
 void GameUtil::saveConfig()
 {
+#ifdef __EMSCRIPTEN__
+    WebStorageWrite flush{{"/persist/kysmod.ini"}};
+    saveFile("/persist/kysmod.ini");
+#else
     saveFile(GameUtil::PATH() + "config/kysmod.ini");
+#endif
 }
 
 void GameUtil::selectAndroidGamePath()

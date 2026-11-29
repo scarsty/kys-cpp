@@ -1,13 +1,12 @@
 ﻿#pragma once
-#include <string>
+#include "UiSession.h"
 
 class Application
 {
 public:
-    Application();
-    virtual ~Application();
-    int run();
-    void config();
+    bool start();
+    UiSession session;
 
-    std::string renderer_, title_;
+private:
+    void config();
 };

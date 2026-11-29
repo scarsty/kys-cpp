@@ -8,8 +8,9 @@ public:
     RandomRole();
     virtual ~RandomRole();
 
-    virtual void onEntrance() override;
-    virtual void onPressedOK() override;
+    virtual UiTask<void> onEntrance() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
+    UiTask<void> confirmSelection();
     virtual void onPressedCancel() override { exitWithResult(-1); }
     virtual void draw() override;
 

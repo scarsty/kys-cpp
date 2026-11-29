@@ -9,10 +9,9 @@ class Scene : public RunNode
 public:
     Scene();
     virtual ~Scene();
-
-    virtual void draw() override {}
-
-    virtual void dealEvent(EngineEvent& e) override {}
+    UiTask<void> waitAnimation(int ticks = 1);
+    UiTask<void> waitAnimation(int ticks, std::function<void()> draw);
+    virtual UiTask<void> advance() { return boost::cobalt::noop{}; }
 
     virtual void onWindowResized() override
     {
@@ -119,8 +118,8 @@ public:
 
     void FindWay(int Mx, int My, int Fx, int Fy);
 
-    void lightScene();
-    void darkScene();
+    UiTask<void> lightScene();
+    UiTask<void> darkScene();
 
     bool isOutLine(int x, int y);
 

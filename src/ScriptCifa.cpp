@@ -1,4 +1,6 @@
 #include "ScriptCifa.h"
+#include "UiFlow.h"
+#include "UISave.h"
 #include "DrawableOnCall.h"
 #include "Event.h"
 #include "EventMacro.h"
@@ -73,24 +75,24 @@ ScriptCifa::ScriptCifa()
     registerEventFunctions();
 }
 
-int ScriptCifa::runScript(const std::string& filename)
+UiTask<int> ScriptCifa::runScript(const std::string& filename)
 {
     std::string content = filefunc::readFileToString(filename);
     //LOG("{}\n", content);
     std::transform(content.begin(), content.end(), content.begin(), ::tolower);
-    return runScriptString(content);
+    co_return co_await runScriptString(content);
 }
 
-int ScriptCifa::runScriptString(const std::string& content)
+UiTask<int> ScriptCifa::runScriptString(const std::string& content)
 {
     cifa_.set_output_error(true);
     cifa_.register_vector("x", std::vector<int>(0x10000));
-    cifa_.run_script(content);
+    co_await CifaWorkflow::run(cifa_, content);
     if (cifa_.has_error() || cifa_.has_runtime_error())
     {
-        return 1;
+        co_return 1;
     }
-    return 0;
+    co_return 0;
 }
 
 int ScriptCifa::registerEventFunctions()
@@ -113,7 +115,7 @@ int ScriptCifa::registerEventFunctions()
             {
                 return cifa::Object(false);
             }
-            return cifa::Object(Event::getInstance()->callEvent(int(args[0])));
+            return cifa::Object(CifaWorkflow::wait(Event::getInstance()->callEvent(int(args[0]))));
         });
 
     REGISTER_CIFA(oldTalk);
@@ -260,7 +262,7 @@ int ScriptCifa::registerEventFunctions()
         {
             iargs[i] = int(args[i]);
         }
-        Event::getInstance()->instruct_50e(iargs[0], iargs[1], iargs[2], iargs[3], iargs[4], iargs[5], iargs[6], &p50_32_pos_c, &p50_32_value_c);
+        CifaWorkflow::wait(Event::getInstance()->instruct_50e(iargs[0], iargs[1], iargs[2], iargs[3], iargs[4], iargs[5], iargs[6], &p50_32_pos_c, &p50_32_value_c));
         return {};
     });
 
@@ -282,7 +284,7 @@ int ScriptCifa::registerEventFunctions()
             }
         }
         if (str.empty() && !args.empty()) { str = std::string(args[0]); }
-        Event::getInstance()->newTalk(str, iargs[1], iargs[2], iargs[3]);
+        CifaWorkflow::wait(Event::getInstance()->newTalk(str, iargs[1], iargs[2], iargs[3]));
         return {};
     };
     cifa_.register_function("newtalk", newTalkFunc);
@@ -296,7 +298,7 @@ int ScriptCifa::registerEventFunctions()
 
     cifa_.register_function("autosave", [](cifa::ObjectVector&) -> cifa::Object
     {
-        Save::getInstance()->save(11);
+        UISave::autoSave(Event::getInstance()->ui());
         return {};
     });
 
@@ -377,7 +379,7 @@ int ScriptCifa::registerEventFunctions()
             {
                 if (e.type == EVENT_KEY_UP)
                 {
-                    switch (e.key.key)
+                    switch (e.key)
                     {
                     case SDLK_Y: node->exitWithResult(1); break;
                     case SDLK_SPACE:
@@ -388,22 +390,18 @@ int ScriptCifa::registerEventFunctions()
                 }
                 else if (e.type == EVENT_MOUSE_BUTTON_UP)
                 {
-                    if (e.button.button == BUTTON_LEFT)
+                    if (e.button == BUTTON_LEFT)
                     {
                         node->exitWithResult(1);
                     }
-                    else if (e.button.button == BUTTON_RIGHT)
+                    else if (e.button == BUTTON_RIGHT)
                     {
                         node->exitWithResult(0);
                     }
                 }
-                else if (e.type == EVENT_QUIT || e.type == EVENT_WINDOW_CLOSE_REQUESTED)
-                {
-                    node->exitWithResult(0);
-                }
             });
 
-        return cifa::Object(double(node->run()));
+        return cifa::Object(double(CifaWorkflow::wait(Event::getInstance()->ui().run(node))));
     });
 
     cifa_.register_function("drawlength", [](cifa::ObjectVector& args) -> cifa::Object
@@ -483,7 +481,7 @@ int ScriptCifa::registerEventFunctions()
         auto menu = std::make_shared<MenuText>();
         menu->setStrings(items);
         menu->setPosition(x, y);
-        return cifa::Object(double(menu->run() + 1));
+        return cifa::Object(double(CifaWorkflow::wait(Event::getInstance()->ui().run(menu)) + 1));
     });
 
     cifa_.register_function("getitemamount", [](cifa::ObjectVector& args) -> cifa::Object
@@ -515,10 +513,10 @@ int ScriptCifa::registerEventFunctions()
     {
         return args.size() >= 4 ? cifa::Object(double(Event::getInstance()->getSubMapLayerData(int(args[0]), int(args[1]), int(args[2]), int(args[3])))) : cifa::Object(0.0);
     });
-    cifa_.register_function("getkey", [](cifa::ObjectVector&) -> cifa::Object { return cifa::Object(double(Event::getInstance()->getEventKey())); });
+    cifa_.register_function("getkey", [](cifa::ObjectVector&) -> cifa::Object { return cifa::Object(double(CifaWorkflow::wait(Event::getInstance()->getEventKey()))); });
     cifa_.register_function("delay", [](cifa::ObjectVector& args) -> cifa::Object
     {
-        if (!args.empty()) { Event::getInstance()->delayEvent(int(args[0])); }
+        if (!args.empty()) { CifaWorkflow::wait(Event::getInstance()->delayEvent(int(args[0]))); }
         return {};
     });
     cifa_.register_function("drawmainimage", [](cifa::ObjectVector& args) -> cifa::Object

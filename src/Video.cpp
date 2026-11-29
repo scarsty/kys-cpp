@@ -2,6 +2,9 @@
 
 #if defined(_WIN32) && defined(WITH_SMALLPOT)
 #include "PotDll.h"
+#ifdef _MSC_VER
+#pragma comment(lib, "smallpot.lib")
+#endif
 #endif
 
 Video::Video(Window* w)

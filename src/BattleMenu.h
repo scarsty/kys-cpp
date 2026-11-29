@@ -1,5 +1,6 @@
 #pragma once
 #include "Head.h"
+#include "UiFlow.h"
 #include "Menu.h"
 #include "UIItem.h"
 
@@ -12,17 +13,17 @@ public:
     BattleActionMenu(BattleScene* b);
     virtual ~BattleActionMenu();
 
-    //virtual void onEntrance() override;
+    UiTask<void> onEntrance() override;
 
     Role* role_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
+    UiTask<int> runAsRole(UiFlow& ui, Role* r)
     {
         setRole(r);
-        return run();    //据说这里有潜在问题
+        co_return co_await ui.run(shared_from_this());    //据说这里有潜在问题
     }
 
-    void dealEvent(EngineEvent& e) override;
+    void onInput(EngineEvent& e, UiActions& actions) override;
 
     BattleScene* battle_scene_ = nullptr;
 
@@ -70,16 +71,16 @@ public:
     Role* role_ = nullptr;
     Magic* magic_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
+    UiTask<int> runAsRole(UiFlow& ui, Role* r)
     {
         setRole(r);
-        return run();
+        co_return co_await ui.run(shared_from_this());
     }
 
     Magic* getMagic() { return magic_; }
-    void onEntrance() override;
+    UiTask<void> onEntrance() override;
 
-    virtual void onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
     virtual void onPressedCancel() override
     {
         magic_ = nullptr;
@@ -96,16 +97,16 @@ public:
     Role* role_ = nullptr;
     Item* item_ = nullptr;
     void setRole(Role* r);
-    int runAsRole(Role* r)
+    UiTask<int> runAsRole(UiFlow& ui, Role* r)
     {
         setRole(r);
-        return run();
+        co_return co_await ui.run(shared_from_this());
     }
 
     Item* getItem() { return item_; }
-    void onEntrance() override;
+    UiTask<void> onEntrance() override;
 
-    virtual void onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
     virtual void onPressedCancel() override
     {
         item_ = nullptr;
@@ -128,7 +129,7 @@ public:
 
     void addItem(Item* item, int count);
 
-    void onEntrance() override;
+    UiTask<void> onEntrance() override;
 
     std::vector<Item*> getAvaliableItems();
     static std::vector<Item*> getAvaliableItems(Role* role, int type);

@@ -160,10 +160,12 @@ add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/BattleScene.cpp"
         "${KYS_SRC_DIR}/BattleSceneAct.cpp"
         "${KYS_SRC_DIR}/BattleSceneHades.cpp"
+        "${KYS_SRC_DIR}/BattleSceneRTS.cpp"
         "${KYS_SRC_DIR}/BattleSceneSekiro.cpp"
         "${KYS_SRC_DIR}/Button.cpp"
         "${KYS_SRC_DIR}/Camera.cpp"
         "${KYS_SRC_DIR}/ChemistryEngine.cpp"
+        "${KYS_SRC_DIR}/CifaWorkflow.cpp"
         "${KYS_SRC_DIR}/Cloud.cpp"
         "${KYS_SRC_DIR}/Console.cpp"
         "${KYS_SRC_DIR}/DayNightDisplay.cpp"
@@ -179,6 +181,7 @@ add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/InputBox.cpp"
         "${KYS_SRC_DIR}/kys.cpp"
         "${KYS_SRC_DIR}/MainScene.cpp"
+        "${KYS_SRC_DIR}/McpServer.cpp"
         "${KYS_SRC_DIR}/MainScenePaper.cpp"
         "${KYS_SRC_DIR}/Menu.cpp"
         "${KYS_SRC_DIR}/NewSave.cpp"
@@ -206,6 +209,10 @@ add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/TitleScene.cpp"
         "${KYS_SRC_DIR}/Types.cpp"
         "${KYS_SRC_DIR}/UI.cpp"
+        "${KYS_SRC_DIR}/UiLoop.cpp"
+        "${KYS_SRC_DIR}/UiSdlDriver.cpp"
+        "${KYS_SRC_DIR}/UiSession.cpp"
+        "${KYS_SRC_DIR}/UiFlow.cpp"
         "${KYS_SRC_DIR}/UIConfig.cpp"
         "${KYS_SRC_DIR}/UIItem.cpp"
         "${KYS_SRC_DIR}/UIKeyConfig.cpp"
@@ -256,4 +263,8 @@ foreach(_inc IN LISTS _thirdparty_include_candidates)
 endforeach()
 
 target_link_directories(kys_cpp PRIVATE "${VCPKG_DYNAMIC_LIB_DIR}" "${KYS_ANDROID_LIB_DIR}")
-target_link_libraries(kys_cpp PRIVATE SDL3::SDL3 sqlite3 yaml-cpp iconv ${_sdl_optional_libs} m log)
+# Gradle stages shared libraries from the imported targets and their dependencies.
+list(PREPEND CMAKE_FIND_ROOT_PATH "${VCPKG_INSTALLED_DYNAMIC_DIR}" "${VCPKG_INSTALLED_ARM64_DIR}")
+list(PREPEND CMAKE_PREFIX_PATH "${VCPKG_INSTALLED_DYNAMIC_DIR}" "${VCPKG_INSTALLED_ARM64_DIR}")
+find_package(Boost CONFIG REQUIRED COMPONENTS cobalt context)
+target_link_libraries(kys_cpp PRIVATE Boost::cobalt Boost::context SDL3::SDL3 sqlite3 yaml-cpp iconv ${_sdl_optional_libs} m log)

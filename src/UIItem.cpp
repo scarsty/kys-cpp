@@ -1,4 +1,5 @@
 ﻿#include "UIItem.h"
+#include "UiFlow.h"
 #include "Event.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -50,10 +51,11 @@ UIItem::~UIItem()
 {
 }
 
-void UIItem::onEntrance()
+UiTask<void> UIItem::onEntrance()
 {
     used_item_ = nullptr;
     touch_confirm_item_ = nullptr;
+    return boost::cobalt::noop{};
 }
 
 void UIItem::setForceItemType(std::set<int> f)
@@ -268,7 +270,7 @@ void UIItem::moveItemCursor(Direct direct)
 void UIItem::updateFocusFromMouse(EngineEvent& e)
 {
     if (e.type != EVENT_MOUSE_MOTION
-        && !((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button.button == BUTTON_LEFT))
+        && !((e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP) && e.button == BUTTON_LEFT))
     {
         return;
     }
@@ -286,6 +288,14 @@ void UIItem::updateFocusFromMouse(EngineEvent& e)
     }
 }
 
+void UIItem::cancelPointer()
+{
+    drag_item_->setTexture("item", -1);
+    dropped_item_ = touch_confirm_item_ = nullptr;
+    clear_current_item_after_drag_ok_ = false;
+    RunNode::cancelPointer();
+}
+
 void UIItem::syncFocusState()
 {
     title_->setDealEvent(focus_ == 0);
@@ -296,12 +306,12 @@ void UIItem::syncFocusState()
     cursor_->setVisible(focus_ == 1 && current_button_ != nullptr);
 }
 
-void UIItem::dealEvent(EngineEvent& e)
+void UIItem::onInput(EngineEvent& e, UiActions& actions)
 {
     auto engine = Engine::getInstance();
     const bool is_touch_tap = e.type == EVENT_MOUSE_BUTTON_UP
-        && e.button.which == TOUCH_MOUSE_ID
-        && e.button.button == BUTTON_LEFT;
+        && e.touch
+        && e.button == BUTTON_LEFT;
     checkCurrentItem();
     const int previous_focus = focus_;
     const int previous_active_child = active_child_;
@@ -309,11 +319,11 @@ void UIItem::dealEvent(EngineEvent& e)
     updateFocusFromMouse(e);
     if (e.type == EVENT_MOUSE_WHEEL)
     {
-        if (e.wheel.y > 0)
+        if (e.wheel > 0)
         {
             leftup_index_ -= item_each_line_;
         }
-        else if (e.wheel.y < 0)
+        else if (e.wheel < 0)
         {
             leftup_index_ += item_each_line_;
         }
@@ -321,7 +331,7 @@ void UIItem::dealEvent(EngineEvent& e)
 
     //拖拽物品
     {
-        if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() < 0)
+        if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() < 0)
         {
             if (current_button_)
             {
@@ -339,7 +349,7 @@ void UIItem::dealEvent(EngineEvent& e)
             drag_item_->setPosition(x - w / 2, y - h / 2);
         }
         //放在获取物品指针后面
-        if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() >= 0)
+        if (e.type == EVENT_MOUSE_BUTTON_UP && e.button == SDL_BUTTON_LEFT && drag_item_->getTexutreID() >= 0)
         {
             drag_item_->setTexture("item", -1);
             clear_current_item_after_drag_ok_ = true;
@@ -351,7 +361,7 @@ void UIItem::dealEvent(EngineEvent& e)
     {
         if (e.type == EVENT_KEY_DOWN)
         {
-            switch (e.key.key)
+            switch (e.key)
             {
             case K_LEFT:
             case K_A:
@@ -380,11 +390,48 @@ void UIItem::dealEvent(EngineEvent& e)
     if (focus_ == 0)
     {
         title_->setDealEvent(1);
-        if (e.type == EVENT_KEY_UP && e.key.key == K_DOWN)
+        if (e.type == EVENT_KEY_UP && e.key == K_DOWN)
         {
             focus_ = 1;
         }
     }
+    if (focus_ != previous_focus && focus_ == 1)
+    {
+        forceActiveChild();
+    }
+    if (drag_item_->getTexutreID() < 0
+        && (focus_ != previous_focus || active_child_ != previous_active_child || leftup_index_ != previous_leftup_index))
+    {
+        checkCurrentItem();
+    }
+    if (is_touch_tap)
+    {
+        const bool tapped_item = current_button_
+            && current_button_->inSide(e.x, e.y);
+        if (tapped_item && touch_confirm_item_ == current_item_)
+        {
+            touch_confirm_item_ = nullptr;
+        }
+        else if (tapped_item)
+        {
+            touch_confirm_item_ = current_item_;
+            e.type = EVENT_FIRST;
+        }
+        else
+        {
+            touch_confirm_item_ = nullptr;
+        }
+    }
+    else if (touch_confirm_item_ != current_item_)
+    {
+        touch_confirm_item_ = nullptr;
+    }
+    syncFocusState();
+}
+
+void UIItem::onTick(UiActions&)
+{
+    auto engine = Engine::getInstance();
     if (focus_ == 1)
     {
         if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
@@ -412,37 +459,7 @@ void UIItem::dealEvent(EngineEvent& e)
             forceActiveChild();
         }
     }
-    if (focus_ != previous_focus && focus_ == 1)
-    {
-        forceActiveChild();
-    }
-    if (drag_item_->getTexutreID() < 0
-        && (focus_ != previous_focus || active_child_ != previous_active_child || leftup_index_ != previous_leftup_index))
-    {
-        checkCurrentItem();
-    }
-    if (is_touch_tap)
-    {
-        const bool tapped_item = current_button_
-            && current_button_->inSide(e.button.x, e.button.y);
-        if (tapped_item && touch_confirm_item_ == current_item_)
-        {
-            touch_confirm_item_ = nullptr;
-        }
-        else if (tapped_item)
-        {
-            touch_confirm_item_ = current_item_;
-            e.type = EVENT_FIRST;
-        }
-        else
-        {
-            touch_confirm_item_ = nullptr;
-        }
-    }
-    else if (touch_confirm_item_ != current_item_)
-    {
-        touch_confirm_item_ = nullptr;
-    }
+    if (drag_item_->getTexutreID() < 0) checkCurrentItem();
     syncFocusState();
 }
 
@@ -649,7 +666,12 @@ int UIItem::showAddedProperty(int size, Color c, int x, int y)
     return line;
 }
 
-void UIItem::onPressedOK()
+void UIItem::onConfirm(UiActions& actions, UiFlow& ui)
+{
+    defer(actions, [this, &ui] { return confirmSelection(ui); });
+}
+
+UiTask<void> UIItem::confirmSelection(UiFlow& ui)
 {
     /*current_item_ = nullptr;
     for (int i = 0; i < item_buttons_.size(); i++)
@@ -664,11 +686,11 @@ void UIItem::onPressedOK()
 
     if (current_item_ == nullptr)
     {
-        return;
+        co_return;
     }
     if (current_button_ == nullptr && current_item_ == dropped_item_)
     {
-        return;
+        co_return;
     }
 
     used_item_ = current_item_;
@@ -693,7 +715,7 @@ void UIItem::onPressedOK()
                 auto team_menu = std::make_shared<TeamMenu>();
                 team_menu->setItem(current_item_);
                 team_menu->setText(std::format("誰要使用{}", current_item_->Name));
-                team_menu->run();
+                co_await ui.run(team_menu);
                 role = team_menu->getRole();
             }
             if (role && role->canUseItem(current_item_))
@@ -702,7 +724,7 @@ void UIItem::onPressedOK()
                 role->useItem(current_item_);
                 auto df = std::make_shared<ShowRoleDifference>(&r, role);
                 df->setText(std::format("{}服用{}", role->Name, current_item_->Name));
-                df->run();
+                co_await ui.run(df);
                 Event::getInstance()->addItemWithoutHint(current_item_->ID, -1);
             }
         }
@@ -718,7 +740,7 @@ void UIItem::onPressedOK()
                     format_str = "誰要裝備{}";
                 }
                 team_menu->setText(std::format(std::runtime_format(format_str), current_item_->Name));
-                team_menu->run();
+                co_await ui.run(team_menu);
                 role = team_menu->getRole();
             }
             if (role && role->canUseItem(current_item_))

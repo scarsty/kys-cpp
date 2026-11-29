@@ -49,18 +49,88 @@ UI::~UI()
 {
 }
 
-void UI::onEntrance()
+UiTask<void> UI::onEntrance()
 {
+    auto save = Save::getInstance();
+    if (!save->getTeamMate(current_head_)) current_head_ = 0;
+    ui_status_->setRole(save->getTeamMate(current_head_));
+    refreshParty();
+    return boost::cobalt::noop{};
 }
 
-void UI::draw()
+
+void UI::onInput(EngineEvent& e, UiActions&)
 {
-    //Engine::getInstance()->fillColor({ 0, 0, 0, 128 }, 0, 0, -1, -1);
+    int cb = current_button_;
+    if (e.type == EVENT_KEY_UP)
+    {
+        switch (e.key)
+        {
+        case K_1:
+            cb = 0;
+            break;
+        case K_2:
+            cb = 1;
+            break;
+        case K_3:
+            cb = 2;
+            break;
+        default:
+            break;
+        }
+    }
+    selectTab(cb);
+    refreshParty();
 }
 
-void UI::dealEvent(EngineEvent& e)
+void UI::onTick(UiActions&)
 {
     auto engine = Engine::getInstance();
+    int cb = current_button_;
+    if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
+    {
+        cb = GameUtil::clamp(cb - 1, 0, 2);
+        engine->setInterValControllerPress(200);
+    }
+    if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
+    {
+        cb = GameUtil::clamp(cb + 1, 0, 2);
+        engine->setInterValControllerPress(200);
+    }
+    selectTab(cb);
+    refreshParty();
+}
+
+void UI::selectTab(int cb)
+{
+    if (cb != current_button_)
+    {
+        current_button_ = cb;
+        switch (current_button_)
+        {
+        case 0:
+            childs_[ui_index_] = ui_status_;
+            setAllChildState(NodeNormal);
+            button_status_->setState(NodePress);
+            break;
+        case 1:
+            childs_[ui_index_] = ui_item_;
+            setAllChildState(NodeNormal);
+            button_item_->setState(NodePress);
+            break;
+        case 2:
+            childs_[ui_index_] = ui_system_;
+            setAllChildState(NodeNormal);
+            button_system_->setState(NodePress);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void UI::refreshParty()
+{
     for (int i = 0; i < TEAMMATE_COUNT; i++)
     {
         std::shared_ptr<Head> head = std::dynamic_pointer_cast<Head>(heads_->getChild(i));
@@ -103,63 +173,6 @@ void UI::dealEvent(EngineEvent& e)
         //heads_->getChild(current_head_)->setState(NodePass);
     }
     childs_[current_button_]->setState(NodePass);
-
-    //快捷键切换
-    {
-        int cb = current_button_;
-        if (e.type == EVENT_KEY_UP)
-        {
-            switch (e.key.key)
-            {
-            case K_1:
-                cb = 0;
-                break;
-            case K_2:
-                cb = 1;
-                break;
-            case K_3:
-                cb = 2;
-                break;
-            default:
-                break;
-            }
-        }
-
-        if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
-        {
-            cb = GameUtil::clamp(cb - 1, 0, 3);
-            engine->setInterValControllerPress(200);
-        }
-        if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
-        {
-            cb = GameUtil::clamp(cb + 1, 0, 3);
-            engine->setInterValControllerPress(200);
-        }
-        if (cb != current_button_)
-        {
-            current_button_ = cb;
-            switch (current_button_)
-            {
-            case 0:
-                childs_[ui_index_] = ui_status_;
-                setAllChildState(NodeNormal);
-                button_status_->setState(NodePress);
-                break;
-            case 1:
-                childs_[ui_index_] = ui_item_;
-                setAllChildState(NodeNormal);
-                button_item_->setState(NodePress);
-                break;
-            case 2:
-                childs_[ui_index_] = ui_system_;
-                setAllChildState(NodeNormal);
-                button_system_->setState(NodePress);
-                break;
-            default:
-                break;
-            }
-        }
-    }
 
     heads_->setDealEvent(0);
     //仅在状态部分，左侧头像才接收事件
@@ -205,7 +218,7 @@ void UI::backRun()
     }
 }
 
-void UI::onPressedOK()
+void UI::onConfirm(UiActions& actions, UiFlow& ui)
 {
     //按钮的响应
     if (button_status_->getState() == NodePress)
@@ -230,25 +243,15 @@ void UI::onPressedOK()
         return;
     }
 
-    //这里检测是否使用了物品，返回物品的id
-    if (childs_[ui_index_] == ui_item_)
-    {
-        auto item = ui_item_->getUsedItem();
-        if (item && item->ItemType == 0)
+    // The child action may have to await a modal before its result is available.
+    defer(actions, [this]() -> UiTask<void> {
+        if (childs_[ui_index_] == ui_item_)
         {
-            setExit(true);
-            return;
+            auto item = ui_item_->getUsedItem();
+            if (item && item->ItemType == 0) setExit(true);
         }
-    }
-
-    if (childs_[ui_index_] == ui_system_)
-    {
-        if (ui_system_->getResult() == 0)
-        {
+        if (childs_[ui_index_] == ui_system_ && ui_system_->getResult() == 0)
             setExit(true);
-            return;
-        }
-    }
-
-    //current_button_ = childs_[0]->getTag();
+        co_return;
+    });
 }

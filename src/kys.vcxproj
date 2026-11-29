@@ -72,14 +72,14 @@
       <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../cifa</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
-      <AdditionalOptions>/source-charset:utf-8 /execution-charset:utf-8 /wd4244 /wd4267 /wd4305 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/Zc:sizedDealloc- /source-charset:utf-8 /execution-charset:utf-8 /wd4244 /wd4267 /wd4305 %(AdditionalOptions)</AdditionalOptions>
       <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
       <TranslateIncludes>false</TranslateIncludes>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>smallpot.lib;sdl3_mixer.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sdl3_mixer.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>../local/lib/x64</AdditionalLibraryDirectories>
       <Profile>true</Profile>
     </Link>
@@ -96,7 +96,7 @@
       <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../cifa</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpplatest</LanguageStandard>
-      <AdditionalOptions>/source-charset:utf-8 /execution-charset:utf-8 /wd4244 /wd4267 /wd4305 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/Zc:sizedDealloc- /source-charset:utf-8 /execution-charset:utf-8 /wd4244 /wd4267 /wd4305 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <ScanSourceForModuleDependencies>false</ScanSourceForModuleDependencies>
       <TranslateIncludes>false</TranslateIncludes>
@@ -106,7 +106,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>sdl3.lib;sdl3_ttf.lib;sdl3_mixer.lib;iconv.lib;smallpot.lib;sqlite3.lib;yaml-cpp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>sdl3.lib;sdl3_ttf.lib;sdl3_mixer.lib;iconv.lib;sqlite3.lib;yaml-cpp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
     </Link>
     <PreBuildEvent>
@@ -153,6 +153,11 @@
     <ClCompile Include="ParticleExample.cpp" />
     <ClCompile Include="ParticleSystem.cpp" />
     <ClCompile Include="Cloud.cpp" />
+    <ClCompile Include="UiLoop.cpp" />
+    <ClCompile Include="UiSession.cpp" />
+    <ClCompile Include="UiFlow.cpp" />
+    <ClCompile Include="UiSdlDriver.cpp" />
+    <ClCompile Include="CifaWorkflow.cpp" />
     <ClCompile Include="RunNode.cpp" />
     <ClCompile Include="GameUtil.cpp" />
     <ClCompile Include="GrpIdxFile.cpp" />
@@ -215,7 +220,6 @@
     <ClInclude Include="BattleSceneSekiro.h" />
     <ClInclude Include="DrawNode.h" />
     <ClInclude Include="Event.h" />
-    <ClInclude Include="Fade.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="Application.h" />
     <ClInclude Include="Audio.h" />
@@ -235,6 +239,17 @@
     <ClInclude Include="ParticleExample.h" />
     <ClInclude Include="ParticleSystem.h" />
     <ClInclude Include="Cloud.h" />
+    <ClInclude Include="UiTask.h" />
+    <ClInclude Include="UiActions.h" />
+    <ClInclude Include="UiFlow.h" />
+    <ClInclude Include="UiInput.h" />
+    <ClInclude Include="UiLoop.h" />
+    <ClInclude Include="UiSession.h" />
+    <ClInclude Include="UiSdlDriver.h" />
+    <ClInclude Include="UiSdlInput.h" />
+    <ClInclude Include="EngineEvent.h" />
+    <ClInclude Include="UiLayers.h" />
+    <ClInclude Include="CifaWorkflow.h" />
     <ClInclude Include="RunNode.h" />
     <ClInclude Include="GameUtil.h" />
     <ClInclude Include="GrpIdxFile.h" />
@@ -259,6 +274,7 @@
     <ClInclude Include="Menu.h" />
     <ClInclude Include="Point.h" />
     <ClInclude Include="Save.h" />
+    <ClInclude Include="SaveSlot.h" />
     <ClInclude Include="Scene.h" />
     <ClInclude Include="SubScene.h" />
     <ClInclude Include="Types.h" />

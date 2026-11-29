@@ -18,16 +18,16 @@ InputBox::~InputBox()
 {
 }
 
-void InputBox::dealEvent(EngineEvent& e)
+void InputBox::onInput(EngineEvent& e, UiActions& actions)
 {
     switch (e.type)
     {
     case EVENT_TEXT_INPUT:
     {
-        //auto converted = Font::getInstance()->T2S(e.text.text);
+        //auto converted = Font::getInstance()->T2S(e.text);
         //converted = PotConv::conv(converted, "utf-8", "cp936");
         //LOG("input %s\n", converted.c_str());
-        text_ += e.text.text;
+        text_ += e.text;
         break;
     }
     case EVENT_TEXT_EDITING:
@@ -40,7 +40,7 @@ void InputBox::dealEvent(EngineEvent& e)
         break;
     }
     case EVENT_KEY_DOWN:
-        if (e.key.key == K_BACKSPACE)
+        if (e.key == K_BACKSPACE)
         {
             if (text_.size() >= 1)
             {
@@ -55,10 +55,10 @@ void InputBox::dealEvent(EngineEvent& e)
         }
         break;
     case EVENT_KEY_UP:
-        if (e.key.key == K_RETURN)
+        if (e.key == K_RETURN)
         {
             result_ = 0;
-            exit_ = true;
+            setExit(true);
         }
         break;
     }
@@ -68,7 +68,6 @@ void InputBox::draw()
 {
     Font::getInstance()->drawWithBox(title_, font_size_, x_, y_, color_, 255);
     Font::getInstance()->drawWithBox(text_ + "_", font_size_, text_x_, text_y_, color_, 255);
-    Engine::getInstance()->setTextInputArea(text_x_, text_y_, font_size_ * 15, font_size_);
 }
 
 void InputBox::setInputPosition(int x, int y)
@@ -98,7 +97,7 @@ void InputBox::setActionButtons(bool enabled)
     setInputPosition(x_, y_);
 }
 
-void InputBox::onPressedOK()
+void InputBox::onConfirm(UiActions&, UiFlow&)
 {
     if (!action_menu_ || exit_)
     {
@@ -114,18 +113,24 @@ void InputBox::onPressedOK()
     {
         exitWithResult(-1);
     }
+    return;
 }
 
-void InputBox::onEntrance()
+UiTask<void> InputBox::onEntrance()
 {
-    Engine::getInstance()->startTextInput();
     if (action_menu_)
     {
-        action_menu_->onEntrance();
+        co_await action_menu_->onEntrance();
     }
 }
 
-void InputBox::onExit()
+void InputBox::onInputFocus(bool focused)
 {
-    Engine::getInstance()->stopTextInput();
+    auto* engine = Engine::getInstance();
+    if (focused)
+    {
+        engine->setTextInputArea(text_x_, text_y_, font_size_ * 15, font_size_);
+        engine->startTextInput();
+    }
+    else engine->stopTextInput();
 }

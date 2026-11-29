@@ -13,7 +13,8 @@ public:
 
     UIKeyConfig();
     virtual ~UIKeyConfig() {};
-    virtual void onPressedOK() override;
+    virtual void onConfirm(UiActions& actions, UiFlow& ui) override;
+    UiTask<void> confirmSelection(UiFlow& ui);
     virtual void onPressedCancel() override;
 
     static Keys* getKeyConfig()

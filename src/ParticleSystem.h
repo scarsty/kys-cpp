@@ -577,7 +577,8 @@ public:
     void setOpacityModifyRGB(bool opacityModifyRGB) { _opacityModifyRGB = opacityModifyRGB; }
     bool isOpacityModifyRGB() const { return _opacityModifyRGB; }
 
-    void draw();
+    void draw() override;
+    void backRun() override { update(); }
     void update();
 
     ParticleSystem();

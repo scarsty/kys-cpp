@@ -1,0 +1,4 @@
+# Unified diffs retain a space on empty context lines.
+ports/**/*.patch text eol=lf whitespace=-blank-at-eol
+ports/**/*.diff text eol=lf whitespace=-blank-at-eol
+triplets/*.cmake text eol=lf

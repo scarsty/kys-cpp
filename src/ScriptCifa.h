@@ -1,6 +1,6 @@
 #pragma once
 #include "FunctionTrait.h"
-#include "Cifa.h"
+#include "CifaWorkflow.h"
 #include <array>
 #include <string>
 #include <type_traits>
@@ -19,9 +19,9 @@ public:
         return &s;
     }
 
-    int runScript(const std::string& filename);
+    UiTask<int> runScript(const std::string& filename);
 
-    int runScriptString(const std::string& content);
+    UiTask<int> runScriptString(const std::string& content);
 
     int registerEventFunctions();
 
@@ -32,17 +32,13 @@ public:
     }
 
     template <typename F, typename C>
-        requires check_return_type<F, C, void>::value
     static cifa::Object runner(F f, C* c, const cifa::ObjectVector& args)
     {
-        runner_impl(f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{});
-        return {};
-    }
-
-    template <typename F, typename C>
-        requires check_return_type<F, C, bool>::value
-    static cifa::Object runner(F f, C* c, const cifa::ObjectVector& args)
-    {
-        return cifa::Object(runner_impl(f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{}));
+        auto invoke = [&] { return runner_impl(f, c, args, std::make_index_sequence<arg_counter<F, C>::value>{}); };
+        using Result = decltype(invoke());
+        if constexpr (std::is_void_v<Result>) { invoke(); return {}; }
+        else if constexpr (std::is_same_v<Result, bool>) { return cifa::Object(invoke()); }
+        else if constexpr (std::is_same_v<Result, UiTask<void>>) { CifaWorkflow::wait(invoke()); return {}; }
+        else { return cifa::Object(CifaWorkflow::wait(invoke())); }
     }
 };
