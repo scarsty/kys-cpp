@@ -2,6 +2,7 @@
 #include "Button.h"
 #include "RunNode.h"
 #include <unordered_map>
+#include <map>
 
 class VirtualStick : public RunNode
 {
@@ -30,10 +31,8 @@ private:
     double axis_radius_ = 0;
     double previous_pinch_distance_ = 0;
     FPoint previous_pinch_center_{};
-    bool a_touch_pressed_ = false;
-    bool b_touch_pressed_ = false;
-    bool view_touch_pressed_ = false;
-    bool menu_touch_pressed_ = false;
+    using Contact = std::pair<SDL_TouchID, SDL_FingerID>;
+    std::multimap<int, Contact> pressedContacts_;
 
     std::unordered_map<std::shared_ptr<Button>, Interval> button_interval_;
 
@@ -41,6 +40,7 @@ public:
     VirtualStick();
     void sample();
     void cancelGestures();
+    void cancelContact(SDL_TouchID device, SDL_FingerID finger);
     void filterPointer(EngineEvent& e) const;
     virtual void draw() override;
     virtual void onWindowResized() override;

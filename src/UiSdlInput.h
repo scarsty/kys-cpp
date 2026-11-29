@@ -93,7 +93,7 @@ public:
         cutoff_ = now;
         for (auto& [button, accepted] : held_) accepted = false;
         for (auto& [contact, accepted] : contacts_) accepted = false;
-        for (auto& [axis, sample] : axes_) sample.blocked = std::abs(sample.value) >= 6000;
+        for (auto& [axis, sample] : axes_) sample.blocked = sample.value != 0;
     }
 
     bool held(EngineEventType kind, int control, std::optional<Uint32> device = {}) const
@@ -121,8 +121,8 @@ public:
         if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION)
         {
             auto& sample = axes_[{event.device, event.control}];
-            sample.value = event.axisValue;
-            if (std::abs(sample.value) < 6000) sample.blocked = false;
+            sample.value = std::abs(event.axisValue) < 6000 ? 0 : event.axisValue;
+            if (sample.value == 0) sample.blocked = false;
             else if (!current) sample.blocked = true;
             return false;
         }

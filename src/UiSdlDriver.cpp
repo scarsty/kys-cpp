@@ -4,6 +4,7 @@
 #include "McpServer.h"
 #include "Engine.h"
 #include "UiSession.h"
+#include "VirtualStick.h"
 
 void UiSdlDriver::enqueue(const SDL_Event& event)
 {
@@ -21,6 +22,8 @@ bool UiSdlDriver::dispatchOne(UiSession& session)
         pending_.pop_front();
     }
     const bool accepted = focus_.accepts(*event);
+    if (event->type == SDL_EVENT_FINGER_CANCELED && session.stick_)
+        session.stick_->cancelContact(event->contact.first, event->contact.second);
     if (!handleGlobal(session, event->type) && accepted)
         session.offer(std::move(event->input));
     return true;

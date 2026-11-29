@@ -151,6 +151,10 @@ void testModalFocus()
     focus.transition(++now);
     require(sample(20000) == 0 && sample(0) == 0 && sample(18000) == 18000,
         "held gamepad axis crossed a modal or failed to rearm at neutral");
+    axis.gaxis.axis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    require(sample(3000) == 0, "partially held trigger activated a menu inside the dead zone");
+    focus.transition(++now);
+    require(focus.axis(axis.gaxis.which, axis.gaxis.axis) == 0, "partial trigger leaked into the new screen");
     SDL_Event finger{};
     finger.tfinger.type = SDL_EVENT_FINGER_DOWN;
     finger.tfinger.touchID = 2;

@@ -94,12 +94,18 @@ void VirtualStick::updateLayout()
 void VirtualStick::cancelGestures()
 {
     previous_pinch_distance_ = 0;
-    a_touch_pressed_ = b_touch_pressed_ = menu_touch_pressed_ = view_touch_pressed_ = false;
+    pressedContacts_.clear();
     auto* engine = Engine::getInstance();
     engine->clearGameControllerButton();
     engine->clearGameControllerAxis();
     engine->setTouchPinchScale(1);
     engine->setTouchCameraPan(0, 0);
+}
+
+void VirtualStick::cancelContact(SDL_TouchID device, SDL_FingerID finger)
+{
+    std::erase_if(pressedContacts_, [&](const auto& entry) { return entry.second == Contact{device, finger}; });
+    previous_pinch_distance_ = 0;
 }
 
 void VirtualStick::sample()
@@ -145,6 +151,7 @@ void VirtualStick::sample()
     bool is_press = false;
     bool is_press2 = false;    //将按键范围扩大一点，避免按到键中间被当成鼠标操作
     std::vector<std::pair<int, int>> pinch_points;
+    auto previouslyPressed = std::exchange(pressedContacts_, {});
     for (int i_device = 0; i_device < num; i_device++)
     {
         if (!touch)
@@ -194,6 +201,7 @@ void VirtualStick::sample()
                     {
                         b->state_ = NodePress;
                         engine->setGameControllerButton(b->button_id_, 1);
+                        pressedContacts_.emplace(b->button_id_, Contact{touch[i_device], s->id});
                         is_press = true;
                     }
                 }
@@ -260,18 +268,11 @@ void VirtualStick::sample()
         previous_pinch_center_ = center;
         pinch_active = true;
     }
-    bool a_pressed = button_a_->state_ == NodePress;
-    bool b_pressed = button_b_->state_ == NodePress;
-    bool menu_pressed = button_menu_->state_ == NodePress;
-    bool view_pressed = button_view_->state_ == NodePress;
-    bool a_just_released = !a_pressed && a_touch_pressed_;
-    bool b_just_released = !b_pressed && b_touch_pressed_;
-    bool menu_just_released = !menu_pressed && menu_touch_pressed_;
-    bool view_just_released = !view_pressed && view_touch_pressed_;
-    a_touch_pressed_ = a_pressed;
-    b_touch_pressed_ = b_pressed;
-    menu_touch_pressed_ = menu_pressed;
-    view_touch_pressed_ = view_pressed;
+    auto released = [&](const auto& button) {
+        return previouslyPressed.contains(button->button_id_) && !pressedContacts_.contains(button->button_id_);
+    };
+    const bool a_just_released = released(button_a_);
+    const bool b_just_released = released(button_b_);
 
     auto sendGamepadButtonUp = [&](int button)
     {
@@ -285,11 +286,11 @@ void VirtualStick::sample()
     {
         sendGamepadButtonUp(a_just_released ? GAMEPAD_BUTTON_SOUTH : GAMEPAD_BUTTON_EAST);
     }
-    else if (menu_just_released)
+    else if (released(button_menu_))
     {
         sendGamepadButtonUp(GAMEPAD_BUTTON_START);
     }
-    else if (view_just_released)
+    else if (released(button_view_))
     {
         sendGamepadButtonUp(GAMEPAD_BUTTON_BACK);
     }
