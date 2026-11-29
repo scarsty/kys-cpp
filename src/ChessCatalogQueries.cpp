@@ -165,7 +165,7 @@ struct AttackDeliveryText
 
 AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Battle::BattleOperationType operation,
     const Battle::BattleSkillDeliverySettings& settings, const Battle::BattleCastGeometry& cast,
-    bool ultimate, const ModifyAttackAction* projectileFan)
+    bool ultimate, const ModifyAttackAction* projectileFan, EffectDescriptionStyle descriptionStyle)
 {
     using enum Battle::BattleAttackForm;
     const auto form = Battle::resolveBattleAttackForm(operation, magic.RangedAttackForm);
@@ -198,9 +198,10 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         const auto& chain = magic.BattleConduction;
         result.shape = "conduction";
         if (ultimate) result.geometry += std::format("，首擊威力{}%", Battle::BattleChainUltimateOpeningPct);
-        result.geometry += std::format("，從命中點跳至{}像素內最近的未命中敵人，最多{}跳{}，每跳傷害降低{}個百分點",
-            chain.bounceRange, Battle::battleChainBounces(chain, ultimate), ultimate ? "（絕招多一跳）" : "",
-            Battle::battleChainFalloffPct(chain, ultimate));
+        result.geometry += std::format("，最多{}跳", Battle::battleChainBounces(chain, ultimate));
+        if (descriptionStyle == EffectDescriptionStyle::Full)
+            result.geometry += std::format("。每跳選{}像素內最近的未命中敵人，傷害降低{}個百分點",
+                chain.bounceRange, Battle::battleChainFalloffPct(chain, ultimate));
         break;
     }
     case Fan:
@@ -218,7 +219,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
     }
     }
     if (piercing && !projectileFan && !(form == Ranged && ultimate))
-        result.geometry += "，接觸時追加兩次20%傷害";
+        result.geometry += "，命中追加2次20%傷害";
     return result;
 }
 
@@ -421,7 +422,7 @@ ChessAbilityMetadata abilityMetadata(
     const auto operation = Battle::battleSkillOperation(settings.attackAreaType, settings.forceRanged);
     const bool hasConfiguredEffects = hasDescriptionRows(effects);
     static const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount);
-    auto delivery = describeAttackDelivery(magic, operation, settings, rules.castGeometry, ultimate, projectileFan);
+    auto delivery = describeAttackDelivery(magic, operation, settings, rules.castGeometry, ultimate, projectileFan, descriptionStyle);
     return {
         magic.ID,
         magic.Name,

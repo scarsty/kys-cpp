@@ -563,7 +563,7 @@ NonBattleRuleContentView nonBattleRuleContentView(const ChessNonBattleRule& rule
                 return {
                     static_cast<int>(ChessNonBattleRuleKind::VictoryGold),
                     {},
-                    typed.perHighestSurvivorStar,
+                    typed.perHighestMemberStar,
                     0,
                     0,
                 };

@@ -128,29 +128,29 @@ std::optional<ChessNonBattleRule> parseChessNonBattleRule(
         {
             static constexpr std::array allowed{
                 std::string_view{"類型"},
-                std::string_view{"每最高存活星級"},
+                std::string_view{"每星金幣"},
             };
             if (!rejectUnknownFields(node, allowed, context, diagnostics))
             {
                 return std::nullopt;
             }
-            if (!node["每最高存活星級"])
+            if (!node["每星金幣"])
             {
                 emitChessDiagnostic(
                     diagnostics,
                     ChessDiagnosticSeverity::Error,
                     "非戰鬥規則",
-                    std::format("{}的「勝利金幣」缺少「每最高存活星級」", context));
+                    std::format("{}的「勝利金幣」缺少「每星金幣」", context));
                 return std::nullopt;
             }
-            const int value = node["每最高存活星級"].as<int>();
+            const int value = node["每星金幣"].as<int>();
             if (value <= 0)
             {
                 emitChessDiagnostic(
                     diagnostics,
                     ChessDiagnosticSeverity::Error,
                     "非戰鬥規則",
-                    std::format("{}的「每最高存活星級」必須大於0", context));
+                    std::format("{}的「每星金幣」必須大於0", context));
                 return std::nullopt;
             }
             return VictoryGoldRule{value};
@@ -244,8 +244,8 @@ std::string chessNonBattleRuleDescription(const ChessNonBattleRule& rule)
             }
             if constexpr (std::is_same_v<T, VictoryGoldRule>)
             {
-                return std::format("勝利時若有本羈絆成員存活，依我方存活棋子的最高星級，每星獲得{}金幣",
-                    value.perHighestSurvivorStar);
+                return std::format("勝利時若有成員存活，按出戰成員的最高星級，每星獲得{}金幣",
+                    value.perHighestMemberStar);
             }
             if constexpr (std::is_same_v<T, FreeShopRefreshRule>)
             {

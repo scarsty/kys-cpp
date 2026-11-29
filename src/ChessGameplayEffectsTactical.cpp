@@ -113,7 +113,7 @@ struct LastComboMemberBerserk final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("其他羈絆成員陣亡至僅剩自身時，{}，每戰一次",
+        return std::format("每戰首次成為最後存活的羈絆成員時，{}",
             berserkDescription(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數));
     }
 };
@@ -397,7 +397,7 @@ struct AdaptToAttacker final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每次受擊，該敵人對自身造成的攻擊傷害{:+}%，每名敵人分別累積，最多{}層",
+        return std::format("每次受擊，自身受到該敵人的攻擊傷害{:+}%，每名敵人最多{}層",
             每層承傷百分比, 層數上限);
     }
 };
@@ -476,7 +476,7 @@ struct AdaptDodgeToAttacker final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每次受擊，對該敵人的閃避率{:+}%，每名敵人分別累積，最多{}層", 每層閃避百分比, 層數上限);
+        return std::format("每次受擊，對攻擊者的閃避率{:+}%，每名敵人最多{}層", 每層閃避百分比, 層數上限);
     }
 };
 
@@ -570,7 +570,7 @@ struct RescueReposition final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("友軍受擊使生命降至25%以下時，將其移至安全處，使其回復最大生命的10%並獲得10幀無敵，每人每戰最多{}次",
+        return std::format("友軍受擊降至25%生命以下時，將其移至安全處，回復其最大生命的10%並使其無敵10幀，每人每戰最多{}次",
             次數);
     }
 };
@@ -590,7 +590,7 @@ struct ExecuteReposition final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("敵人受傷使生命降至15%以下且附近沒有我方棋子時，將其拉到身旁並追加一次普攻，每人每戰最多{}次",
+        return std::format("敵人受傷降至15%生命以下且附近無我方棋子時，將其拉到身旁並追加一次普攻，每人每戰最多{}次",
             次數);
     }
 };
@@ -617,7 +617,7 @@ struct RevolvingGuard final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("開場有{}層護身，最多{}層。受到直接攻擊時消耗1層，該次減傷{}%，每{}幀回復{}層",
+        return std::format("開場獲得{}層護身，上限{}層。受到直接攻擊時消耗1層減傷{}%，每{}幀回復{}層",
             開場層數, 層數上限, 減傷百分比, 回復間隔幀數, 每次回復層數);
     }
 };

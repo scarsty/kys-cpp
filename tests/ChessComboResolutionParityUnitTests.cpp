@@ -367,7 +367,7 @@ TEST_CASE("victory gold requires a surviving qualifying equipment instance",
 {
     const std::vector<TestPiece> pieces{
         {1, 10, 1, 1},
-        {2, 20, 1, 1, 500},
+        {2, 20, 2, 1, 500},
         {3, 20, 3, 1},
     };
     ComboDef combo;
@@ -381,9 +381,9 @@ TEST_CASE("victory gold requires a surviving qualifying equipment instance",
     const auto state = sessionState(pieces);
 
     CHECK(calculateChessComboGoldBonus(state, *content, {3}) == 0);
-    CHECK(calculateChessComboGoldBonus(state, *content, {2}) == 2);
-    CHECK(calculateChessComboGoldBonus(state, *content, {2, 3}) == 6);
-    CHECK(calculateChessComboGoldBonus(state, *content, {1, 3}) == 6);
+    CHECK(calculateChessComboGoldBonus(state, *content, {2}) == 4);
+    CHECK(calculateChessComboGoldBonus(state, *content, {2, 3}) == 4);
+    CHECK(calculateChessComboGoldBonus(state, *content, {1, 3}) == 4);
 }
 
 TEST_CASE("anti-combo resolution selects the same highest-cost deterministic member in both paths",
@@ -416,13 +416,13 @@ TEST_CASE("anti-combo resolution selects the same highest-cost deterministic mem
     CHECK(requireSpawn(spawns, 3).unit.vitals.maxHp == 100);
 }
 
-TEST_CASE("configured combo gold uses the highest active coefficient and surviving star",
+TEST_CASE("one surviving member earns victory gold at the highest deployed member's star",
           "[chess][combo][gold][progression]")
 {
     const std::vector<TestPiece> pieces{
         {1, 10, 1, 1},
-        {2, 20, 1, 1},
-        {3, 30, 1, 1},
+        {2, 20, 2, 1},
+        {3, 30, 3, 1},
         {4, 40, 1, 1},
         {5, 50, 3, 1},
     };
@@ -433,10 +433,12 @@ TEST_CASE("configured combo gold uses the highest active coefficient and survivi
     combo.thresholds.push_back({2, "測試門檻", {}, {VictoryGoldRule{1}}});
     combo.thresholds.push_back({4, "高階獎勵", {}, {VictoryGoldRule{2}}});
     const auto content = testContent(pieces, combo);
-    const auto state = sessionState(pieces);
+    auto state = sessionState(pieces);
 
     const ChessComboGoldBonus expectedBonus{6, 10};
-    CHECK(resolveChessComboGoldBonus(state, *content, {1, 5}) == expectedBonus);
+    CHECK(resolveChessComboGoldBonus(state, *content, {1, 2, 5}) == expectedBonus);
     CHECK(calculateChessComboGoldBonus(state, *content, {1, 5}) == 6);
     CHECK(calculateChessComboGoldBonus(state, *content, {5}) == 0);
+    state.roster.at(3).deployed = false;
+    CHECK(calculateChessComboGoldBonus(state, *content, {1, 5}) == 2);
 }

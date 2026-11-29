@@ -510,12 +510,11 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     CHECK(chain.shape == "conduction");
     CHECK(chain.selectDistance == Battle::DefaultForcedRangedSelectDistance);
     const auto& text = chain.geometry;
-    CHECK(text.starts_with("連鎖，"));
-    CHECK(text.contains("首擊威力130%"));
-    CHECK(text.contains("173像素"));
-    CHECK(text.contains("4跳"));
-    CHECK(text.contains("7個百分點"));
-    CHECK_FALSE(text.contains("35%"));
+    CHECK(text == "連鎖，首擊威力130%，最多4跳");
+    const auto fullChain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
+    CHECK(fullChain.geometry.starts_with(text));
+    CHECK(fullChain.geometry.contains("173像素內最近的未命中敵人"));
+    CHECK(fullChain.geometry.contains("傷害降低7個百分點"));
 }
 
 TEST_CASE("chess pool ranged normals require a ranged ultimate at every star", "[chess][catalog]")
@@ -593,7 +592,7 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         }
         if (area == 1 || area == 2)
         {
-            CHECK(character.abilities[0].details.back().text.contains("兩次20%"));
+            CHECK(character.abilities[0].details.back().text.contains("追加2次20%傷害"));
             CHECK(character.abilities[1].details.back().text.contains("三次35%"));
             CHECK(character.abilities[1].details.back().text.contains("穿透"));
             CHECK_FALSE(character.abilities[1].details.back().text.contains("抵消或削弱"));
@@ -670,7 +669,7 @@ TEST_CASE("replacement projectile fans describe their hits without the base rang
             .strengthPct = 25, .through = true, .sameTargetHitLimit = 1}}}}}});
     const ChessGameContent content(std::move(data));
     const auto normal = chessAbilityMetadata(content, magic, {});
-    CHECK(normal.geometry.contains("兩次20%"));
+    CHECK(normal.geometry.contains("追加2次20%傷害"));
     const auto ultimate = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(ultimate.form == Battle::BattleAttackForm::Ranged);
     CHECK(ultimate.shape == "piercing");

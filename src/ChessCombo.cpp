@@ -387,12 +387,7 @@ ChessComboGoldBonus resolveChessComboGoldBonus(
     const ChessGameContent& content,
     const std::set<int>& survivingChessInstanceIds)
 {
-    int maximumSurvivorStar = 0;
-    for (const int instanceId : survivingChessInstanceIds)
-    {
-        maximumSurvivorStar = std::max(maximumSurvivorStar, state.roster.at(instanceId).star);
-    }
-    if (maximumSurvivorStar == 0)
+    if (survivingChessInstanceIds.empty())
     {
         return {};
     }
@@ -416,16 +411,19 @@ ChessComboGoldBonus resolveChessComboGoldBonus(
             {
                 continue;
             }
-            const bool comboMemberSurvived = std::ranges::any_of(
-                active.contributions,
-                [&](const auto& contribution) {
-                    return std::ranges::any_of(contribution.unitIds, [&](int instanceId) {
-                        return survivingChessInstanceIds.contains(instanceId);
-                    });
-                });
-            if (comboMemberSurvived)
+            int highestMemberStar = 0;
+            bool memberSurvived = false;
+            for (const auto& contribution : active.contributions)
             {
-                return {maximumSurvivorStar * gold->perHighestSurvivorStar, combo.id};
+                for (const int instanceId : contribution.unitIds)
+                {
+                    highestMemberStar = std::max(highestMemberStar, state.roster.at(instanceId).star);
+                    memberSurvived = memberSurvived || survivingChessInstanceIds.contains(instanceId);
+                }
+            }
+            if (memberSurvived)
+            {
+                return {highestMemberStar * gold->perHighestMemberStar, combo.id};
             }
         }
     }

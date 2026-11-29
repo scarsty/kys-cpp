@@ -102,7 +102,7 @@ TEST_CASE("Afflicted hit shield descriptions retain the cap and cast limit in on
     const auto effect = configured(
         "[{類型: 命中負面敵人護盾, 生命百分比: 5, 護盾上限百分比: 20}]").front();
     CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "命中帶有負面狀態的敵人時，獲得自身最大生命5%的護盾，每招一次，最多累積至最大生命的20%");
+        == "每招首次命中有負面狀態的敵人時，獲得最大生命5%的護盾，上限為最大生命的20%");
     CHECK(effect->describe(EffectDescriptionStyle::Compact)
         == effect->describe(EffectDescriptionStyle::Full));
 }
@@ -195,7 +195,7 @@ TEST_CASE("Combo threshold descriptions append management rules after battle eff
     const auto managementOnly = effectDescriptionTextRows(describeGameplayEffectsAndManagementRules(
         {}, goldRules, EffectDescriptionStyle::Compact));
     REQUIRE(managementOnly.size() == 1);
-    CHECK(managementOnly[0] == "勝利時若有本羈絆成員存活，依我方存活棋子的最高星級，每星獲得2金幣");
+    CHECK(managementOnly[0] == "勝利時若有成員存活，按出戰成員的最高星級，每星獲得2金幣");
 }
 
 TEST_CASE("Compound effects describe their complete lifecycle without runtime reconstruction", "[chess][effects][description]")

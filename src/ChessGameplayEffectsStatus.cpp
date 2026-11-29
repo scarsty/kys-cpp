@@ -1089,7 +1089,7 @@ struct ChanceHitBleed final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("攻擊使目標損失生命時，有{}%機率施加{}層流血，最多{}層。每層流血每10幀造成目標最大生命1%的傷害",
+        return std::format("攻擊使目標損失生命時，有{}%機率施加{}層流血，上限{}層。每層每10幀造成目標最大生命1%的傷害",
             機率百分比, 層數, 目標層數上限);
     }
 };

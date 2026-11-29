@@ -23,7 +23,7 @@ TEST_CASE("高速遠程攻擊 uses an explicit positive range", "[chess][effects
     CHECK(action.projectileSpeedPct == 275);
     const auto compact = effects.front()->describe(EffectDescriptionStyle::Compact);
     CHECK(compact.contains("普攻與絕招改為遠程"));
-    CHECK(compact.contains("4格內"));
+    CHECK(compact.contains("射程4格"));
     CHECK(compact.contains("275%"));
     CHECK(effects.front()->describe(EffectDescriptionStyle::Full) == compact);
 

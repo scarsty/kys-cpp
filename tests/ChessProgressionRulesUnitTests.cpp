@@ -252,14 +252,14 @@ TEST_CASE("configured victory economy grants combo gold and one persisted free r
 
     ChessProgressionRules::applyBattleResult(state, content, random, battle, events);
 
-    CHECK(state.money == 9);
+    CHECK(state.money == 5);
     CHECK(state.freeShopRefreshAvailable);
     CHECK(state.freeShopRefreshGrantedFight == 1);
     const auto gold = std::ranges::find(events, ChessSemanticEventType::GoldAwarded, &ChessSemanticEvent::type);
     REQUIRE(gold != events.end());
     CHECK(gold->primaryId == 3);
     CHECK(gold->secondaryId == 0);
-    CHECK(gold->value == 9);
+    CHECK(gold->value == 5);
     CHECK(gold->stableId == "combo:7");
 
     state.money = 0;

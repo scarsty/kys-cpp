@@ -686,7 +686,7 @@ struct DelayedAlternateFollowup final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("出招{}幀後以{}%傷害追擊，優先攻擊附近其他敵人。追擊時有{}%機率獲得1次傷害抵擋，最多保留1次",
+        return std::format("出招{}幀後以{}%傷害追擊，優先選附近其他敵人。追擊有{}%機率獲得傷害抵擋，限存1次",
             延遲幀數, 傷害百分比, 抵擋機率百分比);
     }
 };
@@ -857,7 +857,7 @@ struct SlidingAttack final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return "近戰時可滑步接敵，沿途攻擊並追加一次武功攻擊";
+        return "近戰滑步接敵，沿途攻擊並追加一招。遠程遇敵逼近時滑步拉開距離";
     }
 };
 
@@ -935,7 +935,7 @@ struct FastRangedAttack final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("普攻與絕招改為遠程，可對{}格內的敵人出招，彈速為原本的{}%", 射程格數, 彈速百分比);
+        return std::format("普攻與絕招改為遠程，射程{}格，彈速為原本的{}%", 射程格數, 彈速百分比);
     }
 };
 
@@ -1045,7 +1045,7 @@ struct BouncingAttacks final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("命中時有{}%機率彈向{}像素內最近的未命中敵人，最多彈射{}次", 機率百分比, 範圍像素, 追加命中次數);
+        return std::format("命中有{}%機率彈向{}像素內最近的未命中敵人，最多{}跳", 機率百分比, 範圍像素, 追加命中次數);
     }
 };
 
@@ -1099,7 +1099,7 @@ struct DeathExplosionTracking final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("陣亡時追擊周圍{}格內最近的{}名敵人及擊殺者，各造成自身最大生命{}%的傷害，無視防禦並眩暈{}幀",
+        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的傷害，無視防禦並眩暈{}幀",
             範圍格數, 目標數, 生命傷害百分比, 眩暈幀數);
     }
 };

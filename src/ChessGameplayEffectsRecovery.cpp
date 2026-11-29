@@ -459,7 +459,7 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        auto text = std::format("每戰首次生命低於{}%時，回復自身最大生命的{}%", 生命門檻百分比, 治療生命百分比);
+        auto text = std::format("每戰生命首次低於{}%時，回復最大生命的{}%", 生命門檻百分比, 治療生命百分比);
         if constexpr (Berserk)
             text += "，" + berserkDescription(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數);
         return text;
@@ -668,7 +668,7 @@ struct HitAfflictedShield final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("命中帶有負面狀態的敵人時，獲得自身最大生命{}%的護盾，每招一次，最多累積至最大生命的{}%",
+        return std::format("每招首次命中有負面狀態的敵人時，獲得最大生命{}%的護盾，上限為最大生命的{}%",
             生命百分比, 護盾上限百分比);
     }
 };
@@ -873,7 +873,7 @@ struct WitheringBloomMeditation final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("自主施放絕招時，交替觸發枯、榮。首次為枯，自身減傷{}%，持續{}幀。榮使自身與生命比例最低的另一名友軍各回復最大生命的{}%",
+        return std::format("自主絕招交替觸發枯、榮。枯先觸發，減傷{}%持續{}幀。榮使自身與生命比例最低的另一名友軍各回復最大生命的{}%",
             減傷百分比, 持續幀數, 生命治療百分比);
     }
 };
@@ -908,7 +908,7 @@ struct YangFingerSalvation final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("自主出招結束時，為我方生命比例最低者治療（含自身）。每命中一名不同敵人，回復目標最大生命的{}%，最多計入{}名",
+        return std::format("自主出招結束時，為我方生命比例最低者回血。每命中一名不同敵人，回復受療者最大生命的{}%，最多計{}名",
             每名敵人治療百分比, 敵人數上限);
     }
 };

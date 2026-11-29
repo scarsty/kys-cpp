@@ -23,7 +23,7 @@ struct CountsAsComboRule
 
 struct VictoryGoldRule
 {
-    int perHighestSurvivorStar{};
+    int perHighestMemberStar{};
 
     bool operator==(const VictoryGoldRule&) const = default;
 };
