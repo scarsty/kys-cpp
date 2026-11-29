@@ -1,0 +1,48 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -897,9 +897,11 @@
+ 
+ # Process subdirectories
+ add_subdirectory ( src )
+-add_subdirectory ( test )
+-add_subdirectory ( doc )
++if ( NOT EMSCRIPTEN )
++  add_subdirectory ( test )
++  add_subdirectory ( doc )
++endif ()
+ 
+ # pkg-config support
+ set ( prefix "${CMAKE_INSTALL_PREFIX}" )
+ set ( exec_prefix "\${prefix}" )
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -509,6 +509,11 @@
+     ${VersionFilesOutputVariable}
+ )
+ 
++# The CLI depends on pthread symbols unavailable in this browser build.
++if ( EMSCRIPTEN )
++  set_target_properties ( fluidsynth PROPERTIES EXCLUDE_FROM_ALL TRUE )
++endif ()
++
+ set_target_properties ( fluidsynth
+     PROPERTIES IMPORT_PREFIX "" )
+ 
+@@ -574,9 +579,11 @@
+   )
+ else ( MACOSX_FRAMEWORK )
+-  install ( TARGETS fluidsynth 
+-    EXPORT FluidSynthTargets
+-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${PACKAGE}_program
+-  )
++  if ( NOT EMSCRIPTEN )
++    install ( TARGETS fluidsynth
++      EXPORT FluidSynthTargets
++      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${PACKAGE}_program
++    )
++  endif ()
+   install ( TARGETS libfluidsynth
+     EXPORT FluidSynthTargets
+     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT ${PACKAGE}_runtime

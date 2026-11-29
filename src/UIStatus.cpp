@@ -451,7 +451,6 @@ UiTask<void> UIStatus::confirmSelection(UiFlow& ui)
 
     auto uiitem_for_role = [this, &ui](const std::set<int>& f) -> UiTask<void>
     {
-        UI::getInstance()->setVisible(false);
         auto menu = std::make_shared<UIItem>();
         menu->setIsDark(1);
         menu->setRole(role_);
@@ -462,14 +461,20 @@ UiTask<void> UIStatus::confirmSelection(UiFlow& ui)
         head->setAlwaysLight(1);
         menu->addChild(head);
         menu->setPosition(300, 0);
+        auto party_ui = UI::getInstance();
+        const bool party_visible = party_ui->getVisible();
+        const bool status_visible = getVisible();
+        UiScopeExit restore_visibility([this, party_ui, party_visible, status_visible] {
+            setVisible(status_visible);
+            party_ui->setVisible(party_visible);
+        });
+        party_ui->setVisible(false);
         setVisible(false);
         co_await ui.runAt(menu, 300, 0);
-        setVisible(true);
         if (menu->getUsedItem())
         {
             role_->equip(menu->getUsedItem());
         }
-        UI::getInstance()->setVisible(true);
     };
     if (menu_->getResult() == 8)
     {

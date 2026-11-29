@@ -8,6 +8,7 @@ vcpkg_from_github(
         fix-gcem.patch
         cxx-linkage-pkgconfig.diff
         emscripten-no-pthread.patch
+        emscripten-library-only.patch
         skip-fake-filename-stat.patch
 )
 # Do not use or install FindSndFileLegacy.cmake and its deps
@@ -75,82 +76,17 @@ vcpkg_cmake_configure(
         -DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=ON
     MAYBE_UNUSED_VARIABLES
         ${OPTIONS_TO_DISABLE}
+        CMAKE_DISABLE_FIND_PACKAGE_Doxygen
         enable-coverage
         enable-framework
         enable-ubsan
 )
 
-if(VCPKG_TARGET_IS_EMSCRIPTEN)
-    # On Emscripten the CLI tool cannot link (missing pthread symbols).
-    # Build only the library, then do a manual install.
-    vcpkg_cmake_build(TARGET libfluidsynth)
-
-    # Install library
-    file(GLOB _dbg_lib "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-dbg/src/libfluidsynth.a")
-    file(GLOB _rel_lib "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/src/libfluidsynth.a")
-    if(_rel_lib)
-        file(INSTALL ${_rel_lib} DESTINATION "${CURRENT_PACKAGES_DIR}/lib")
-    endif()
-    if(_dbg_lib)
-        file(INSTALL ${_dbg_lib} DESTINATION "${CURRENT_PACKAGES_DIR}/debug/lib")
-    endif()
-
-    # Install headers: source headers + generated fluidsynth.h and version.h
-    file(INSTALL "${SOURCE_PATH}/include/fluidsynth/" DESTINATION "${CURRENT_PACKAGES_DIR}/include/fluidsynth"
-         FILES_MATCHING PATTERN "*.h")
-    # Generated headers are in the build dir
-    file(GLOB _gen_h "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/include/fluidsynth.h")
-    if(_gen_h)
-        file(INSTALL ${_gen_h} DESTINATION "${CURRENT_PACKAGES_DIR}/include")
-    endif()
-    file(GLOB _version_h "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/include/fluidsynth/version.h")
-    if(_version_h)
-        file(INSTALL ${_version_h} DESTINATION "${CURRENT_PACKAGES_DIR}/include/fluidsynth")
-    endif()
-
-    # Install cmake config
-    if(EXISTS "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/FluidSynthConfig.cmake")
-        file(INSTALL "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/FluidSynthConfig.cmake"
-             DESTINATION "${CURRENT_PACKAGES_DIR}/share/fluidsynth")
-    endif()
-
-    # SDL3_mixer uses pkg-config to link static FluidSynth and its dependencies.
-    set(_private_requires "")
-    if("sndfile" IN_LIST FEATURES)
-        set(_private_requires "sndfile")
-    endif()
-    file(MAKE_DIRECTORY "${CURRENT_PACKAGES_DIR}/lib/pkgconfig")
-    file(WRITE "${CURRENT_PACKAGES_DIR}/lib/pkgconfig/fluidsynth.pc"
-"prefix=\${pcfiledir}/../..
-libdir=\${prefix}/lib
-includedir=\${prefix}/include
-
-Name: FluidSynth
-Description: Software synthesizer based on the SoundFont 2 spec
-Version: ${VERSION}
-Requires.private: ${_private_requires}
-Libs: -L\${libdir} -lfluidsynth
-Cflags: -I\${includedir}
-")
-    file(MAKE_DIRECTORY "${CURRENT_PACKAGES_DIR}/debug/lib/pkgconfig")
-    file(WRITE "${CURRENT_PACKAGES_DIR}/debug/lib/pkgconfig/fluidsynth.pc"
-"prefix=\${pcfiledir}/../../..
-libdir=\${prefix}/debug/lib
-includedir=\${prefix}/include
-
-Name: FluidSynth
-Description: Software synthesizer based on the SoundFont 2 spec
-Version: ${VERSION}
-Requires.private: ${_private_requires}
-Libs: -L\${libdir} -lfluidsynth
-Cflags: -I\${includedir}
-")
-    vcpkg_fixup_pkgconfig()
-else()
-    vcpkg_cmake_install()
-    vcpkg_copy_pdbs()
-    vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/fluidsynth)
-    vcpkg_fixup_pkgconfig()
+vcpkg_cmake_install()
+vcpkg_copy_pdbs()
+vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/fluidsynth)
+vcpkg_fixup_pkgconfig()
+if(NOT VCPKG_TARGET_IS_EMSCRIPTEN)
     vcpkg_copy_tools(TOOL_NAMES fluidsynth AUTO_CLEAN)
 endif()
 
