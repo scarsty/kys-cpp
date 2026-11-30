@@ -464,34 +464,9 @@ void MainScenePaper::draw()
     engine->renderTextureToMain("scene");
 }
 
-void MainScenePaper::dealEvent(EngineEvent& e)
+void MainScenePaper::updateCameraFromInput()
 {
     auto engine = Engine::getInstance();
-    if (force_submap_ >= 0)
-    {
-        setVisible(true);
-        auto sub_map = std::make_shared<SubScene>(force_submap_);
-        sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
-        sub_map->setTowards(towards_);
-        sub_map->setForceBeginEvent(force_event_);
-        sub_map->run();
-        towards_ = sub_map->towards_;
-        force_submap_ = -1;
-        force_event_ = -1;
-    }
-
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        Console c;
-    }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
-    {
-        UI::getInstance()->run();
-    }
-
     if (engine->checkKeyPress(K_LEFT))
     {
         camera_yaw_ += CameraRotateStep;
@@ -539,9 +514,40 @@ void MainScenePaper::dealEvent(EngineEvent& e)
     {
         camera_yaw_ += float(M_PI) * 2.0f;
     }
+}
+
+void MainScenePaper::dealEvent(EngineEvent& e)
+{
+    auto engine = Engine::getInstance();
+    if (force_submap_ >= 0)
+    {
+        setVisible(true);
+        auto sub_map = std::make_shared<SubScene>(force_submap_);
+        sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
+        sub_map->setTowards(towards_);
+        sub_map->setForceBeginEvent(force_event_);
+        sub_map->run();
+        towards_ = sub_map->towards_;
+        force_submap_ = -1;
+        force_event_ = -1;
+    }
+
+    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        Console c;
+    }
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
+        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
+    {
+        UI::getInstance()->run();
+    }
+
+    if (advance_event_frame_) { updateCameraFromInput(); }
 
     int x = man_x_, y = man_y_;
-    if (engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_)
+    if (advance_event_frame_ && engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_)
     {
         int pressed = 0;
         pre_pressed_ticks_ = engine->getTicks();

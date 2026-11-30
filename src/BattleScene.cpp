@@ -410,9 +410,12 @@ void BattleScene::handlePaperCameraEvent()
     if (engine->checkKeyPress(K_Z)) { paper_camera_distance_ += PaperCameraZoomStep; }
     if (engine->checkKeyPress(K_X)) { paper_camera_distance_ -= PaperCameraZoomStep; }
     paper_camera_distance_ /= engine->consumeTouchPinchScale();
-    auto touch_pan = engine->consumeTouchCameraPan();
-    paper_camera_angle_ += touch_pan.x / engine->getUIWidth() * M_PI;
-    paper_camera_pitch_ = std::clamp(paper_camera_pitch_ - touch_pan.y / engine->getUIHeight() * (PaperCameraMaxHeight - PaperCameraMinHeight) / paper_camera_distance_,
+    auto pan = engine->consumeTouchCameraPan();
+    pan.x += paper_camera_mouse_pan_.x;
+    pan.y += paper_camera_mouse_pan_.y;
+    paper_camera_mouse_pan_ = {};
+    paper_camera_angle_ += pan.x / engine->getUIWidth() * M_PI;
+    paper_camera_pitch_ = std::clamp(paper_camera_pitch_ - pan.y / engine->getUIHeight() * (PaperCameraMaxHeight - PaperCameraMinHeight) / paper_camera_distance_,
         std::atan(PaperCameraMinHeight / paper_camera_distance_),
         std::atan(PaperCameraMaxHeight / paper_camera_distance_));
     auto left_trigger = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER);
@@ -439,9 +442,10 @@ void BattleScene::handlePaperCameraInput(EngineEvent& e)
         paper_camera_distance_ = std::clamp(paper_camera_distance_ - e.wheel.y * PaperCameraWheelZoomStep,
             PaperCameraMinDistance, PaperCameraMaxDistance);
     }
-    if (e.type == EVENT_MOUSE_MOTION && Engine::checkMouseButtonPress(BUTTON_RIGHT))
+    if (e.type == EVENT_MOUSE_MOTION && (e.motion.state & SDL_BUTTON_RMASK))
     {
-        Engine::getInstance()->setTouchCameraPan(-e.motion.xrel, -e.motion.yrel);
+        paper_camera_mouse_pan_.x -= e.motion.xrel;
+        paper_camera_mouse_pan_.y -= e.motion.yrel;
     }
 }
 
@@ -634,6 +638,7 @@ void BattleScene::draw()
 void BattleScene::dealEvent(EngineEvent& e)
 {
     handlePaperCameraInput(e);
+    if (!advance_event_frame_) { return; }
 
     if (battle_roles_.empty())
     {
@@ -742,6 +747,7 @@ void BattleScene::dealEvent2(EngineEvent& e)
 
 void BattleScene::onEntrance()
 {
+    paper_camera_mouse_pan_ = {};
     calViewRegion();
 
     Audio::getInstance()->playMusic(info_->Music);

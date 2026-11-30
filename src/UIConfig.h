@@ -25,6 +25,7 @@ private:
         std::string key;
         std::vector<std::string> options;
         int value = 0;
+        int initial_value = 0;
         std::shared_ptr<Button> row;
     };
 

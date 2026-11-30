@@ -260,13 +260,13 @@ void SubScene::draw()
 void SubScene::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
-    updateWalking();
-    if (!walking_ && (!walkingDuration() || arrival_pending_))
+    if (advance_event_frame_) { updateWalking(); }
+    if (advance_event_frame_ && !walking_ && (!walkingDuration() || arrival_pending_))
     {
         arrival_pending_ = false;
         if (checkArrival() && walkingDuration()) { return; }
     }
-    if (!walking_ && way_que_.empty() && mouse_event_x_ >= 0)
+    if (advance_event_frame_ && !walking_ && way_que_.empty() && mouse_event_x_ >= 0)
     {
         auto target = Point{ mouse_event_x_, mouse_event_y_ };
         setMouseEventPoint(-1, -1);
@@ -304,7 +304,7 @@ void SubScene::dealEvent(EngineEvent& e)
     }
 
     //键盘走路部分，检测4个方向键
-    if (!walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
+    if (advance_event_frame_ && !walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
     {
         int64_t pressed = 0;
         pre_pressed_ticks_ = engine->getTicks();

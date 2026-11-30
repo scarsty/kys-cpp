@@ -126,6 +126,7 @@ public:
     void initializePaperPresentation();
     void drawPaperPresentation();
     void handlePaperPresentationEvent(EngineEvent& e);
+    void handleActionBattleShortcuts(const EngineEvent& e);
     Role* findNearestEnemy(int team, Pointf p);
 
     bool canWalk45(int x, int y)

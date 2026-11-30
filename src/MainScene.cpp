@@ -261,7 +261,7 @@ void MainScene::backRun()
 void MainScene::dealEvent(EngineEvent& e)
 {
     auto engine = Engine::getInstance();
-    bool arrived = updateWalking();
+    bool arrived = advance_event_frame_ && updateWalking();
     if (arrived
         && checkEntrance(man_x_, man_y_))
     {
@@ -269,7 +269,7 @@ void MainScene::dealEvent(EngineEvent& e)
         setMouseEventPoint(-1, -1);
         total_step_ = 0;
     }
-    if (!walking_ && way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
+    if (advance_event_frame_ && !walking_ && way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
     {
         auto target = Point{ mouse_event_x_, mouse_event_y_ };
         setMouseEventPoint(-1, -1);
@@ -319,7 +319,7 @@ void MainScene::dealEvent(EngineEvent& e)
     }
     //LOG("{} {} {}\n",current_frame_, Engine::getTicks(), Timer::getNowAsString());
     int x = man_x_, y = man_y_;
-    if (!walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
+    if (advance_event_frame_ && !walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
     {
         //键盘走路部分，检测4个方向键
         int pressed = 0;

@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>金庸群俠傳</title>
+<style>
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: #000; color: #ece8d6; font: 16px system-ui; }
+  #wrap { position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; }
+  canvas { display: block; width: min(100vw, 177.7778dvh); height: min(56.25vw, 100dvh); outline: none; touch-action: none; }
+  body.contained canvas { max-width: 1280px; max-height: 720px; }
+  #loading {
+    position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+    gap: .75em; padding: 1rem; text-align: center; background: #000; z-index: 3;
+  }
+  body.playing #loading { background: #000c; }
+  #loading-progress { width: min(16rem, 65vw); height: .4rem; accent-color: #4a9eff; }
+  #notice {
+    position: fixed; z-index: 2; inset: auto 0 max(12px, env(safe-area-inset-bottom));
+    width: fit-content; max-width: calc(100% - 124px); margin: auto; padding: .6em 1em;
+    text-align: center; border-radius: .4em; background: #171514ed;
+  }
+  #spinner {
+    width: 32px; height: 32px; border: 3px solid #333; border-top-color: #4a9eff;
+    border-radius: 50%; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #spinner { animation: none; } }
+  button { font: inherit; padding: .5em .8em; border: 1px solid #968774; border-radius: .4em; background: #25211e; color: inherit; cursor: pointer; }
+  #fullscreen {
+    position: fixed; display: grid; place-items: center; width: 44px; height: 44px;
+    bottom: max(6px, env(safe-area-inset-bottom)); padding: 0; border-radius: 50%;
+    left: max(6px, env(safe-area-inset-left));
+    border-color: #b19e7840; background: #191716a6; font-size: 1.25rem; touch-action: manipulation;
+  }
+  dialog {
+    box-sizing: border-box; width: min(24rem, calc(100% - 2rem)); padding: 1.25rem;
+    border: 1px solid #968774; border-radius: .5rem; background: #1d1916; color: inherit;
+  }
+  dialog::backdrop { background: #0009; }
+  #name-form { display: grid; gap: .75rem; }
+  #player-name { min-width: 0; padding: .6em; font: inherit; color: inherit; background: #0e0c0a; border: 1px solid #968774; border-radius: .3rem; }
+  .actions { display: flex; justify-content: flex-end; gap: .6em; }
+</style>
+<div id="wrap" inert>
+  <canvas id="canvas" tabindex="0" width="1280" height="720" aria-label="金庸群俠傳" aria-keyshortcuts="Shift+Escape"></canvas>
+  <button id="fullscreen" hidden>⛶</button>
+</div>
+<div id="loading">
+  <div id="spinner" aria-hidden="true"></div>
+  <span id="loading-text" role="status">載入中…</span>
+  <progress id="loading-progress" aria-label="下載進度" max="1" hidden></progress>
+  <button id="loading-retry" hidden>重試</button>
+</div>
+<div id="notice" hidden>
+  <span id="status" role="status"></span>
+  <button id="retry" hidden>重試</button>
+</div>
+<dialog id="name-dialog" aria-labelledby="name-label">
+  <form id="name-form" method="dialog">
+    <label id="name-label" for="player-name">請輸入姓名</label>
+    <input id="player-name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" autofocus>
+    <div class="actions">
+      <button id="accept-name" value="accept">確定</button>
+      <button id="cancel-name" value="cancel">取消</button>
+    </div>
+  </form>
+</dialog>
+<script>
+  const canvas = document.getElementById('canvas');
+  const wrap = document.getElementById('wrap');
+  const statusText = document.getElementById('status');
+  const notice = document.getElementById('notice');
+  const retry = document.getElementById('retry');
+  const loading = document.getElementById('loading');
+  const loadingText = document.getElementById('loading-text');
+  const loadingProgress = document.getElementById('loading-progress');
+  const loadingRetry = document.getElementById('loading-retry');
+  const spinner = document.getElementById('spinner');
+  const fullscreen = document.getElementById('fullscreen');
+  const nameDialog = document.getElementById('name-dialog');
+  const nameForm = document.getElementById('name-form');
+  const playerName = document.getElementById('player-name');
+  const acceptName = document.getElementById('accept-name');
+  let running = false;
+  let startupFailed = false;
+  function showStatus(text, onRetry) {
+    statusText.textContent = text;
+    notice.hidden = !text;
+    retry.hidden = !onRetry;
+    retry.onclick = onRetry || null;
+  }
+  function showLoading(text, progress, onRetry) {
+    if (loading.hidden) wrap.inert = true;
+    loading.hidden = false;
+    if (loadingText.textContent !== text) loadingText.textContent = text;
+    loadingProgress.hidden = typeof progress !== 'number';
+    if (!loadingProgress.hidden) loadingProgress.value = progress;
+    spinner.hidden = !!onRetry;
+    loadingRetry.hidden = !onRetry;
+    loadingRetry.onclick = onRetry || null;
+  }
+  function failStartup(message) {
+    if (startupFailed) return;
+    startupFailed = true;
+    showLoading(message, null, () => location.reload());
+  }
+  const touchControls = matchMedia('(any-pointer: coarse)');
+  function updateFullscreenControl() {
+    const label = touchControls.matches && document.fullscreenEnabled
+      ? (document.fullscreenElement ? '離開全螢幕' : '全螢幕')
+      : (document.body.classList.contains('contained') ? '放大畫面' : '縮至原始大小');
+    fullscreen.setAttribute('aria-label', label);
+    fullscreen.title = label;
+  }
+  fullscreen.onclick = async () => {
+    try {
+      if (!touchControls.matches || !document.fullscreenEnabled)
+        document.body.classList.toggle('contained');
+      else if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch (error) { showStatus(String(error)); }
+    updateFullscreenControl();
+    canvas.focus();
+  };
+  document.addEventListener('fullscreenchange', updateFullscreenControl);
+  touchControls.addEventListener('change', updateFullscreenControl);
+  canvas.addEventListener('pointerdown', () => canvas.focus());
+  canvas.addEventListener('blur', () => { if (running) Module._webReleaseKeys(); });
+  canvas.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && event.shiftKey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      fullscreen.focus();
+    }
+  });
+  let pendingNameKey = '';
+  let composingName = false;
+  let nameCompositionEnd = -Infinity;
+  nameForm.addEventListener('keydown', event => {
+    if (event.isComposing || composingName || event.keyCode === 229) return;
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      if (event.key === 'Enter' && performance.now() - nameCompositionEnd < 50) return;
+      pendingNameKey = event.key;
+    }
+  });
+  nameForm.addEventListener('keyup', event => {
+    if (event.key !== pendingNameKey) return;
+    pendingNameKey = '';
+    if (event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (event.key === 'Escape') nameDialog.close('cancel');
+    else nameForm.requestSubmit(event.target instanceof HTMLButtonElement ? event.target : acceptName);
+  });
+  playerName.addEventListener('compositionstart', () => {
+    pendingNameKey = '';
+    composingName = true;
+  });
+  playerName.addEventListener('compositionend', () => {
+    composingName = false;
+    nameCompositionEnd = performance.now();
+  });
+  nameForm.addEventListener('submit', event => {
+    if (composingName || (event.submitter === acceptName && performance.now() - nameCompositionEnd < 50))
+      event.preventDefault();
+  });
+  function readPlayerName(defaultName) {
+    pendingNameKey = '';
+    composingName = false;
+    nameCompositionEnd = -Infinity;
+    playerName.value = defaultName;
+    nameDialog.returnValue = '';
+    return new Promise(resolve => {
+      nameDialog.addEventListener('close', () => {
+        canvas.focus();
+        resolve(nameDialog.returnValue === 'accept' ? playerName.value : null);
+      }, {once: true});
+      nameDialog.showModal();
+      playerName.select();
+    });
+  }
+  let saving = false;
+  const dirty = new Set();
+  const mount = '/kys-@KYS_SAVE_ID@';
+
+  function flush() {
+    if (saving || !dirty.size) return;
+    saving = true;
+    const files = [...dirty];
+    dirty.clear();
+    showStatus('正在儲存…');
+    const failed = error => {
+      saving = false;
+      for (const path of files) dirty.add(path);
+      const reason = error.message || (error.errno ? 'FS errno ' + error.errno : String(error));
+      showStatus('儲存失敗：' + reason, () => { canvas.focus(); flush(); });
+    };
+    const idb = Module.IDBFS;
+    idb.getDB(mount, (error, db) => {
+      if (error) return failed(error);
+      let tx;
+      try {
+        // Store only this save's files. A whole-mount sync can delete slots written by another tab.
+        const fs = Module.FS;
+        const paths = files.some(path => path.startsWith(mount + '/save/'))
+          ? [mount + '/save', ...files] : files;
+        const records = paths.map(path => {
+          const stat = fs.stat(path);
+          const entry = { timestamp: stat.mtime, mode: stat.mode };
+          if (fs.isFile(stat.mode)) entry.contents = fs.readFile(path);
+          return [path, entry];
+        });
+        tx = db.transaction(idb.DB_STORE_NAME, 'readwrite');
+        tx.onabort = () => failed(tx.error || '交易中止');
+        tx.oncomplete = () => {
+          saving = false;
+          if (dirty.size) flush();
+          else showStatus('');
+        };
+        const store = tx.objectStore(idb.DB_STORE_NAME);
+        for (const [path, entry] of records) store.put(entry, path);
+      } catch (error) {
+        if (tx) {
+          tx.onabort = () => failed(error);
+          tx.abort();
+        } else failed(error);
+      }
+    });
+  }
+  var Module = {
+    canvas,
+    readPlayerName,
+    showLoading,
+    gamePresented() {
+      if (!loading.hidden && !startupFailed) {
+        loading.hidden = true;
+        wrap.inert = false;
+        if (document.activeElement === document.body) canvas.focus();
+      }
+    },
+    preRun: [function () {
+      Module.addRunDependency('game-files');
+      (async () => {
+        if (startupFailed) return;
+        if (!window.DecompressionStream) throw new Error('請使用支援 gzip 解壓縮的瀏覽器。');
+        await Module.installGameAssets();
+        showLoading('正在讀取瀏覽器存檔…');
+        const fs = Module.FS;
+        fs.mkdir(mount);
+        fs.mount(Module.IDBFS, {}, mount);
+        fs.symlink(mount, '/persist');
+        await new Promise((resolve, reject) => fs.syncfs(true, error => error ? reject(error) : resolve()));
+        fs.mkdirTree('/persist/save');
+        Module.removeRunDependency('game-files');
+      })().catch(error => failStartup('無法準備遊戲檔案：' + error));
+    }],
+    queueStorageFile(path) {
+      dirty.add(mount + path.slice('/persist'.length));
+    },
+    flushStorage: flush,
+    storagePending() { return saving || dirty.size > 0; },
+    setStatus(message) { if (message && !running && !startupFailed) showLoading('正在準備遊戲…'); },
+    onRuntimeInitialized() {
+      running = true;
+      document.body.classList.add('playing');
+      updateFullscreenControl();
+      fullscreen.hidden = false;
+    },
+    onAbort(reason) {
+      running = false;
+      fullscreen.hidden = true;
+      failStartup('遊戲執行失敗：' + reason);
+    },
+    onExit(status) {
+      running = false;
+      fullscreen.hidden = true;
+      loading.hidden = true;
+      if (status) failStartup('遊戲啟動失敗，請重試');
+      else showStatus('遊戲已結束');
+    }
+  };
+  window.addEventListener('beforeunload', event => {
+    if (Module.storagePending()) { event.preventDefault(); event.returnValue = ''; }
+  });
+  window.addEventListener('error', event => {
+    if (!running && event.target instanceof HTMLScriptElement)
+      failStartup('無法載入遊戲資源：' + event.target.src);
+    else if (event.message) {
+      if (running) showStatus(event.message);
+      else failStartup('無法啟動遊戲：' + event.message);
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', event => {
+    if (!running) failStartup('無法載入遊戲資源：' + (event.reason?.message || event.reason));
+  });
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+</script>
+{{{ SCRIPT }}}
+</html>

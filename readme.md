@@ -78,6 +78,26 @@ Linux下编译参考doc目录中的文档。需注意没有联机对战部分。
 
 简繁转换的词汇表取自OpenCC，但因为这个库的依赖太复杂，没有直接使用，而是自编了一个SimpleCC代替。
 
+## WebAssembly
+
+先初始化子模块。Windows 需要 Emscripten SDK、vcpkg、Python 3、CMake 和 Ninja。在仓库根目录执行以下命令，`-GameDir` 指向含有 `config/kysmod.ini` 的游戏目录。
+
+```powershell
+$env:EMSDK = 'D:\projects\emsdk'
+$env:VCPKG_ROOT = 'D:\projects\vcpkg'
+.\wasm\build.ps1 -GameDir 'D:\games\kys-cpp-5in1\game'
+python -m http.server 8765 --bind 127.0.0.1 --directory wasm/build/site
+```
+
+版本启用 `use_script=1` 时，需要对应的 `script/event-cifa` 脚本。如果五合一数据目录只有 `script/event/ka*.lua`，请在游戏数据的副本中加入[对应版本的 Cifa 脚本](https://github.com/scarsty/kys-script-dataset/tree/7632d749bce5b42a30602e18fe8209b896354a67/game/script/event-cifa)，然后把 `-GameDir` 指向副本。
+
+打开 `http://127.0.0.1:8765/kys.html`。发布时一起上传 `kys.html`、`kys.js`、`kys.wasm` 和 `assets/`。浏览器按需下载资源包，并显示当前资源的下载进度。浏览器需要支持 WebAssembly 和 `DecompressionStream`。
+为每个发布版本使用独立的 `-BuildDir` 和 `-SaveId`。同一版本更新时保留旧的哈希资源包，已打开的页面可能仍会请求它们。
+
+浏览器将存档和配置保存在 IndexedDB 中。存档按站点（含端口）和版本标识隔离。版本标识默认取游戏目录名，也可以通过 `-SaveId` 指定。新版沿用相同站点和标识即可继续使用之前的存档。新游戏从资源包读取初始存档，退出游戏时会等浏览器写完待处理的存档和配置。
+
+桌面和浏览器共用原有的 `RunNode::run()` 流程。浏览器版在每帧绘制后经由 Emscripten Asyncify 让出控制权，等待期间保留菜单、场景与 Cifa 脚本的调用栈。
+
 ## MCP（CLI / stdio）
 
 桌面版支持通过 `--mcp-stdio` 启动本地 MCP Server，提供游戏状态、UI 查询、键盘操作、鼠标点击和截图。配置、工具参数、坐标说明和测试方法见 [MCP 使用说明](doc/MCP.md)。

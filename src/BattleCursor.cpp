@@ -68,22 +68,22 @@ void BattleCursor::dealEvent(EngineEvent& e)
                 }
             }
         }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
+        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
         {
             int tw = battle_scene_->getTowardsByKey(K_UP);
             Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
         }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
+        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
         {
             int tw = battle_scene_->getTowardsByKey(K_DOWN);
             Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
         }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
         {
             int tw = battle_scene_->getTowardsByKey(K_LEFT);
             Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
         }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
+        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
         {
             int tw = battle_scene_->getTowardsByKey(K_RIGHT);
             Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);

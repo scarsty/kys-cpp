@@ -16,6 +16,13 @@
 #include "Weather.h"
 #include <cstdlib>
 
+#ifdef __EMSCRIPTEN__
+EM_ASYNC_JS(char*, readBrowserName, (const char* default_name), {
+    const name = await Module['readPlayerName'](UTF8ToString(default_name));
+    return name === null ? 0 : stringToNewUTF8(name);
+});
+#endif
+
 int TitleScene::getTitleTextureID(int battle_mode)
 {
     if (battle_mode == 2)
@@ -113,7 +120,14 @@ void TitleScene::dealEvent(EngineEvent& e)
     {
         Engine::getInstance()->gameControllerRumble(50, 50, 500);
         Save::getInstance()->load(0);
-        std::string name = "";
+        std::string name;
+#ifdef __EMSCRIPTEN__
+        if (char* entered = readBrowserName(Save::getInstance()->getRole(0)->Name.c_str()))
+        {
+            name = entered;
+            std::free(entered);
+        }
+#else
         auto input = std::make_shared<InputBox>("請輸入姓名：", 30);
         input->setInputPosition(350, 300);
         input->setActionButtons(true);
@@ -123,6 +137,7 @@ void TitleScene::dealEvent(EngineEvent& e)
         {
             name = input->getText();
         }
+#endif
         if (!name.empty())
         {
             auto random_role = std::make_shared<RandomRole>();
@@ -151,7 +166,7 @@ void TitleScene::dealEvent(EngineEvent& e)
     if (r == 2)
     {
         setExit(true);
-        exit(0);    //强制退出，否则在Android下可能退不完全
+        GameUtil::quit();
     }
 }
 

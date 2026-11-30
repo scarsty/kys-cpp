@@ -15,6 +15,7 @@ protected:
     bool usesSmoothWalking() const override { return false; }
 
 private:
+    void updateCameraFromInput();
     static constexpr float CameraRotateStep = 0.06f;
     static constexpr float CameraHeightStep = 8.0f;
     static constexpr float ControllerCameraRotateSpeed = 0.035f;

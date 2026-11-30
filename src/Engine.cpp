@@ -112,7 +112,9 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     inited_ = true;
     texture_top_left_highlight_enabled_ = GameUtil::getInstance()->getInt("game", "texture_top_left_highlight", 1) != 0;
 
-#ifdef __ANDROID__
+#ifdef __EMSCRIPTEN__
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+#elif defined(__ANDROID__)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
 
@@ -265,8 +267,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     max_x_ = r.right - w;
     max_y_ = r.bottom - h;
 #else
-    Rect r;
-    SDL_GetDisplayBounds(0, &r);
+    Rect r{0, 0, ui_w_, ui_h_};
+    SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &r);
     min_x_ = r.x;
     min_y_ = r.y;
     max_x_ = r.w + r.x;
@@ -567,10 +569,7 @@ void Engine::unlockTexture(Texture* t)
 
 void Engine::renderPresent() const
 {
-    //renderMainTextureToWindow();
     SDL_RenderPresent(renderer_);
-    SDL_RenderClear(renderer_);
-    //setRenderMainTexture();
 }
 
 void Engine::renderTexture(Texture* t /*= nullptr*/, double angle)
@@ -1241,6 +1240,11 @@ int Engine::pollEvent(EngineEvent& e)
     int r = SDL_PollEvent(&e);
     if (r)
     {
+#ifdef __EMSCRIPTEN__
+        // SDL's browser backend reports document visibility as window show/hide.
+        if (e.type == EVENT_WINDOW_HIDDEN) e.type = EVENT_DID_ENTER_BACKGROUND;
+        else if (e.type == EVENT_WINDOW_SHOWN) e.type = EVENT_DID_ENTER_FOREGROUND;
+#endif
         if (e.type == EVENT_WINDOW_RESIZED
             || e.type == EVENT_WINDOW_PIXEL_SIZE_CHANGED
             || e.type == EVENT_WINDOW_MAXIMIZED

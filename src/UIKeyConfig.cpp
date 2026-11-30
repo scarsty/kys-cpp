@@ -57,8 +57,10 @@ void UIKeyConfig::onPressedOK()
     }
     if (result_ == 9)
     {
+        auto previous = toString();
         *getKeyConfig() = key_;
-        GameUtil::getInstance()->setKey("game", "key", toString());
+        auto bindings = toString();
+        GameUtil::getInstance()->setPlayerPreference("game", "key", bindings, bindings != previous);
         GameUtil::getInstance()->saveConfig();
         setExit(true);
     }

@@ -341,7 +341,7 @@ void BattleSceneRTS::layoutTeamHeads()
 void BattleSceneRTS::dealEvent(EngineEvent& e)
 {
     handleSelectionEvent(e);
-    updateEdgeScroll();
+    if (advance_event_frame_) { updateEdgeScroll(); }
     if (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
     {
         auto menu = std::make_shared<MenuText>();
@@ -362,6 +362,7 @@ void BattleSceneRTS::dealEvent(EngineEvent& e)
             return;
         }
     }
+    if (!advance_event_frame_) { return; }
     simulation_tick_ = (simulation_tick_ + 1) % 2;
     if (simulation_tick_ != 0)
     {

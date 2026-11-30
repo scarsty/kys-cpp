@@ -40,6 +40,7 @@ private:
 public:
     VirtualStick();
     virtual void dealEvent(EngineEvent& e) override;
+    void filterPointerEvent(EngineEvent& e) const;
     virtual void draw() override;
     virtual void onWindowResized() override;
     void setStyle(int style);    //0-使用方向键，1-使用左摇杆
