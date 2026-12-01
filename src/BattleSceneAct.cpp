@@ -311,7 +311,6 @@ void BattleSceneAct::handlePaperPresentationEvent(EngineEvent& e)
         return;
     }
 
-    auto engine = Engine::getInstance();
     if ((e.type == EVENT_KEY_UP && e.key.key == K_Q)
         || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_MIDDLE)
         || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_RIGHT_STICK))
@@ -332,51 +331,53 @@ void BattleSceneAct::handlePaperPresentationEvent(EngineEvent& e)
         && e.type == EVENT_MOUSE_MOTION
         && (e.motion.state & SDL_BUTTON_RMASK))
     {
-        engine->setTouchCameraPan(-e.motion.xrel, -e.motion.yrel);
+        panPaperCamera({ -e.motion.xrel, -e.motion.yrel });
     }
-    if (!camera_locked_)
-    {
-        if (advance_event_frame_)
-        {
-            if (engine->checkKeyPress(K_Z)) { free_camera_distance_ += PAPER_CAMERA_ZOOM_STEP; }
-            if (engine->checkKeyPress(K_X)) { free_camera_distance_ -= PAPER_CAMERA_ZOOM_STEP; }
-            free_camera_distance_ /= engine->consumeTouchPinchScale();
-        }
-        auto touch_pan = engine->consumeTouchCameraPan();
-        camera_angle_ += touch_pan.x / engine->getUIWidth() * M_PI;
-        free_camera_pitch_ -= touch_pan.y / engine->getUIHeight()
-            * (PAPER_CAMERA_MAX_HEIGHT - PAPER_CAMERA_MIN_HEIGHT) / free_camera_distance_;
-        float height_delta = 0;
-        if (advance_event_frame_)
-        {
-            auto left_trigger = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER);
-            auto right_trigger = engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER);
-            if (left_trigger > 6000) { free_camera_distance_ += PAPER_CAMERA_ZOOM_STEP * GameUtil::clamp(left_trigger, 0, 20000) / 20000.0f; }
-            if (right_trigger > 6000) { free_camera_distance_ -= PAPER_CAMERA_ZOOM_STEP * GameUtil::clamp(right_trigger, 0, 20000) / 20000.0f; }
+}
 
-            float rotate = 0;
-            if (engine->checkKeyPress(K_LEFT)) { rotate += 1; }
-            if (engine->checkKeyPress(K_RIGHT)) { rotate -= 1; }
-            if (engine->checkKeyPress(K_UP)) { height_delta -= 1; }
-            if (engine->checkKeyPress(K_DOWN)) { height_delta += 1; }
-            auto right_axis_x = engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTX);
-            auto right_axis_y = engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTY);
-            if (std::abs(right_axis_x) >= 6000) { rotate -= GameUtil::clamp(right_axis_x, -20000, 20000) / 20000.0f; }
-            if (std::abs(right_axis_y) >= 6000)
-            {
-                free_camera_pitch_ += GameUtil::clamp(right_axis_y, -20000, 20000) / 20000.0f
-                    * PAPER_FREE_CAMERA_ROTATE_SPEED;
-            }
-            camera_angle_ += rotate * PAPER_FREE_CAMERA_ROTATE_SPEED;
-        }
-        free_camera_distance_ = std::clamp(free_camera_distance_, PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
-        free_camera_pitch_ += height_delta * PAPER_FREE_CAMERA_HEIGHT_SPEED / free_camera_distance_;
-        free_camera_pitch_ = std::clamp(free_camera_pitch_,
-            std::atan(PAPER_CAMERA_MIN_HEIGHT / free_camera_distance_),
-            std::atan(PAPER_CAMERA_MAX_HEIGHT / free_camera_distance_));
-        camera_height_ = free_camera_distance_ * std::tan(free_camera_pitch_);
-        camera_distance_ = free_camera_distance_;
+void BattleSceneAct::panPaperCamera(FPoint delta)
+{
+    auto engine = Engine::getInstance();
+    camera_angle_ += delta.x / engine->getUIWidth() * M_PI;
+    free_camera_pitch_ -= delta.y / engine->getUIHeight()
+        * (PAPER_CAMERA_MAX_HEIGHT - PAPER_CAMERA_MIN_HEIGHT) / free_camera_distance_;
+}
+
+void BattleSceneAct::updatePaperCamera()
+{
+    if (!usePaperPresentation() || camera_locked_) { return; }
+    auto engine = Engine::getInstance();
+    if (engine->checkKeyPress(K_Z)) { free_camera_distance_ += PAPER_CAMERA_ZOOM_STEP; }
+    if (engine->checkKeyPress(K_X)) { free_camera_distance_ -= PAPER_CAMERA_ZOOM_STEP; }
+    free_camera_distance_ /= engine->consumeTouchPinchScale();
+    panPaperCamera(engine->consumeTouchCameraPan());
+    float height_delta = 0;
+    auto left_trigger = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER);
+    auto right_trigger = engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER);
+    if (left_trigger > 6000) { free_camera_distance_ += PAPER_CAMERA_ZOOM_STEP * GameUtil::clamp(left_trigger, 0, 20000) / 20000.0f; }
+    if (right_trigger > 6000) { free_camera_distance_ -= PAPER_CAMERA_ZOOM_STEP * GameUtil::clamp(right_trigger, 0, 20000) / 20000.0f; }
+
+    float rotate = 0;
+    if (engine->checkKeyPress(K_LEFT)) { rotate += 1; }
+    if (engine->checkKeyPress(K_RIGHT)) { rotate -= 1; }
+    if (engine->checkKeyPress(K_UP)) { height_delta -= 1; }
+    if (engine->checkKeyPress(K_DOWN)) { height_delta += 1; }
+    auto right_axis_x = engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTX);
+    auto right_axis_y = engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHTY);
+    if (std::abs(right_axis_x) >= 6000) { rotate -= GameUtil::clamp(right_axis_x, -20000, 20000) / 20000.0f; }
+    if (std::abs(right_axis_y) >= 6000)
+    {
+        free_camera_pitch_ += GameUtil::clamp(right_axis_y, -20000, 20000) / 20000.0f
+            * PAPER_FREE_CAMERA_ROTATE_SPEED;
     }
+    camera_angle_ += rotate * PAPER_FREE_CAMERA_ROTATE_SPEED;
+    free_camera_distance_ = std::clamp(free_camera_distance_, PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
+    free_camera_pitch_ += height_delta * PAPER_FREE_CAMERA_HEIGHT_SPEED / free_camera_distance_;
+    free_camera_pitch_ = std::clamp(free_camera_pitch_,
+        std::atan(PAPER_CAMERA_MIN_HEIGHT / free_camera_distance_),
+        std::atan(PAPER_CAMERA_MAX_HEIGHT / free_camera_distance_));
+    camera_height_ = free_camera_distance_ * std::tan(free_camera_pitch_);
+    camera_distance_ = free_camera_distance_;
 }
 
 void BattleSceneAct::handleActionBattleShortcuts(const EngineEvent& e)

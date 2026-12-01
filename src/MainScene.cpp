@@ -258,18 +258,18 @@ void MainScene::backRun()
     Weather::getInstance()->setWeather(inNorth(), view_cloud_);
 }
 
-void MainScene::dealEvent(EngineEvent& e)
+bool MainScene::updateWalkingAndCheckEntrance()
+{
+    if (!updateWalking() || !checkEntrance(man_x_, man_y_)) { return false; }
+    total_step_ = 0;
+    return true;
+}
+
+void MainScene::updateFrame()
 {
     auto engine = Engine::getInstance();
-    bool arrived = advance_event_frame_ && updateWalking();
-    if (arrived
-        && checkEntrance(man_x_, man_y_))
-    {
-        way_que_.clear();
-        setMouseEventPoint(-1, -1);
-        total_step_ = 0;
-    }
-    if (advance_event_frame_ && !walking_ && way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
+    if (updateWalkingAndCheckEntrance()) { return; }
+    if (!walking_ && way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
     {
         auto target = Point{ mouse_event_x_, mouse_event_y_ };
         setMouseEventPoint(-1, -1);
@@ -298,28 +298,11 @@ void MainScene::dealEvent(EngineEvent& e)
         force_event_ = -1;
     }
 
-    // Tab激活控制台
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        cancelWalking();
-        way_que_.clear();
-        setMouseEventPoint(-1, -1);
-        Console c;
-    }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        //|| (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START)
-        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
-    {
-        cancelWalking();
-        way_que_.clear();
-        setMouseEventPoint(-1, -1);
-        UI::getInstance()->run();
-    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_START)) { openGameMenu(); }
+
     //LOG("{} {} {}\n",current_frame_, Engine::getTicks(), Timer::getNowAsString());
     int x = man_x_, y = man_y_;
-    if (advance_event_frame_ && !walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
+    if (!walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
     {
         //键盘走路部分，检测4个方向键
         int pressed = 0;
@@ -406,8 +389,26 @@ void MainScene::dealEvent(EngineEvent& e)
             }
         }
     }
+    if (!walking_) { walk_next_started_ = -1; }
+}
+
+void MainScene::dealEvent(EngineEvent& e)
+{
+    // Tab激活控制台
+    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        if (!interruptWalking()) { return; }
+        Console c;
+    }
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT))
+    {
+        openGameMenu();
+    }
+
     int cursor_mx, cursor_my;
-    engine->getMouseStateInStartWindow(cursor_mx, cursor_my);
+    Engine::getInstance()->getMouseStateInStartWindow(cursor_mx, cursor_my);
     auto cursor = getWalkingMousePosition(cursor_mx, cursor_my);
     cursor_x_ = cursor.x;
     cursor_y_ = cursor.y;
@@ -419,8 +420,8 @@ void MainScene::dealEvent(EngineEvent& e)
         int mx, my;
         Engine::getInstance()->getMouseStateInStartWindow(mx, my);
         Point p = getWalkingMousePosition(mx, my);
-        x = walking_ ? walk_to_.x : man_x_;
-        y = walking_ ? walk_to_.y : man_y_;
+        int x = walking_ ? walk_to_.x : man_x_;
+        int y = walking_ ? walk_to_.y : man_y_;
         way_que_.clear();
         if (canWalk(p.x, p.y) /* && !isOutScreen(p.x, p.y)*/)
         {
@@ -479,7 +480,21 @@ void MainScene::dealEvent(EngineEvent& e)
             }
         }
     }
-    if (!walking_) { walk_next_started_ = -1; }
+}
+
+bool MainScene::interruptWalking()
+{
+    if (updateWalkingAndCheckEntrance()) { return false; }
+    cancelWalking();
+    way_que_.clear();
+    setMouseEventPoint(-1, -1);
+    return true;
+}
+
+void MainScene::openGameMenu()
+{
+    if (!interruptWalking()) { return; }
+    UI::getInstance()->run();
 }
 
 void MainScene::onEntrance()

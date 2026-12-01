@@ -638,8 +638,10 @@ void BattleScene::draw()
 void BattleScene::dealEvent(EngineEvent& e)
 {
     handlePaperCameraInput(e);
-    if (!advance_event_frame_) { return; }
+}
 
+void BattleScene::updateFrame()
+{
     if (battle_roles_.empty())
     {
         exitWithResult(0);

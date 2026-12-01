@@ -40,6 +40,7 @@ public:
     //继承自基类的函数
     virtual void draw() override;
     virtual void dealEvent(EngineEvent& e) override;     //战场主循环
+    void updateFrame() override;
     virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
     virtual void onEntrance() override;
     virtual void onExit() override;

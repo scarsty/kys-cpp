@@ -90,11 +90,12 @@ void BattleSceneSekiro::drawClassicExtraEffects()
 void BattleSceneSekiro::dealEvent(EngineEvent& e)
 {
     handlePaperPresentationEvent(e);
-    if (!advance_event_frame_)
-    {
-        if (!frozen_) { handleActionBattleShortcuts(e); }
-        return;
-    }
+    if (!frozen_) { handleActionBattleShortcuts(e); }
+}
+
+void BattleSceneSekiro::updateFrame()
+{
+    updatePaperCamera();
     auto engine = Engine::getInstance();
     auto r = role_;
     //LOG("{},{}, {},{}\n", r->Velocity.x, r->Velocity.y, r->Acceleration.x, r->Acceleration.y);
@@ -135,7 +136,6 @@ void BattleSceneSekiro::dealEvent(EngineEvent& e)
 
     Pointf pos = r->Pos;
     double speed = std::min(4.0, r->Speed / 30.0);
-    handleActionBattleShortcuts(e);
     if (r->Dead == 0)
     {
         if (r->Frozen == 0 && r->CoolDown == 0 && r->Breathless == 0)

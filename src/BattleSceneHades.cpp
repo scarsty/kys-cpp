@@ -116,11 +116,12 @@ void BattleSceneHades::dealEvent(EngineEvent& e)
     {
         pending_mouse_attacks_ |= SDL_BUTTON_MASK(e.button.button);
     }
-    if (!advance_event_frame_)
-    {
-        if (!frozen_) { handleActionBattleShortcuts(e); }
-        return;
-    }
+    if (!frozen_) { handleActionBattleShortcuts(e); }
+}
+
+void BattleSceneHades::updateFrame()
+{
+    updatePaperCamera();
     auto mouse_attacks = pending_mouse_attacks_;
     pending_mouse_attacks_ = 0;
     auto engine = Engine::getInstance();
@@ -161,7 +162,6 @@ void BattleSceneHades::dealEvent(EngineEvent& e)
 
     Pointf pos = r->Pos;
     double speed = std::min(4.0, r->Speed / 30.0);
-    handleActionBattleShortcuts(e);
     if (r->Dead == 0)
     {
         if (r->Frozen == 0 && r->CoolDown == 0)

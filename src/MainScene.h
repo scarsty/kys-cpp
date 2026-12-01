@@ -38,6 +38,7 @@ public:
     virtual void draw() override;
     virtual void backRun() override;
     virtual void dealEvent(EngineEvent& e) override;
+    void updateFrame() override;
     virtual void onEntrance() override;
     virtual void onExit() override;
     virtual void onPressedCancel() override;
@@ -60,6 +61,9 @@ public:
     int getViewCloud() { return view_cloud_; }
 
 protected:
+    bool updateWalkingAndCheckEntrance();
+    bool interruptWalking();
+    void openGameMenu();
     virtual bool usesSmoothWalking() const { return true; }
 
 };

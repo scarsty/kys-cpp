@@ -46,7 +46,6 @@ protected:
     static int use_virtual_stick_;
 
     int deal_event_ = 1;
-    bool advance_event_frame_ = true;
 
 public:
     RunNode() {}
@@ -221,7 +220,9 @@ public:
 
     virtual void draw() {}    //如何画本节点
 
-    virtual void dealEvent(EngineEvent& e) {}    //处理事件，会一直执行，相当于主循环体
+    virtual void dealEvent(EngineEvent& e) {}    //逐个处理输入，空闲时收到 EVENT_FIRST
+
+    virtual void updateFrame() {}    //仅在当前交互场景处理完输入后，每帧执行一次
 
     virtual void dealEvent2(EngineEvent& e) {}    //处理事件，执行模式和动画模式都会被执行，可用于制动
 
@@ -243,12 +244,12 @@ public:
 
 private:
     void drawSelfChilds();
-    void checkStateSelfChilds(EngineEvent& e, bool check_event, bool advance_frame);
+    void checkStateSelfChilds(EngineEvent& e, bool check_event);
+    void updateFrameSelfChilds();
     void backRunSelfChilds();
     void dealEventSelfChilds(bool check_event = false);
-    void dispatchEvent(EngineEvent& e, bool check_event, bool advance_frame = true);
+    void dispatchEvent(EngineEvent& e, bool check_event);
 
-    bool isSpecialEvent(EngineEvent& e);    //是否为游戏需要处理的类型
     int checkChildState();
     void checkSelfState(EngineEvent& e);
     static void present();

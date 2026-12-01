@@ -68,28 +68,43 @@ void BattleCursor::dealEvent(EngineEvent& e)
                 }
             }
         }
-        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_UP);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
-        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_DOWN);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
-        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_LEFT);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
-        if (advance_event_frame_ && engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
-        {
-            int tw = battle_scene_->getTowardsByKey(K_RIGHT);
-            Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
-        }
         setCursor(x, y);
     }
+}
+
+void BattleCursor::onPressedOK()
+{
+    // Confirm exits the cursor before its end-of-frame update.
+    moveWithDpad();
+    exitWithResult(0);
+}
+
+void BattleCursor::moveWithDpad()
+{
+    if (!battle_scene_ || role_->isAuto()) { return; }
+    auto engine = Engine::getInstance();
+    int x = -1, y = -1;
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_UP);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_DOWN);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_LEFT);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT))
+    {
+        int tw = battle_scene_->getTowardsByKey(K_RIGHT);
+        Scene::getTowardsPosition(battle_scene_->selectX(), battle_scene_->selectY(), tw, &x, &y);
+    }
+    if (x >= 0 && y >= 0) { setCursor(x, y); }
 }
 
 void BattleCursor::setCursor(int x, int y)

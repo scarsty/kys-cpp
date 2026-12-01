@@ -126,6 +126,8 @@ public:
     void initializePaperPresentation();
     void drawPaperPresentation();
     void handlePaperPresentationEvent(EngineEvent& e);
+    void updatePaperCamera();
+    void panPaperCamera(FPoint delta);
     void handleActionBattleShortcuts(const EngineEvent& e);
     Role* findNearestEnemy(int team, Pointf p);
 

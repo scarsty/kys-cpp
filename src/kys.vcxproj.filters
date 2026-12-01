@@ -166,6 +166,9 @@
     <ClCompile Include="Engine.cpp">
       <Filter>engine</Filter>
     </ClCompile>
+    <ClCompile Include="GameEventQueue.cpp">
+      <Filter>engine</Filter>
+    </ClCompile>
     <ClCompile Include="VirtualStick.cpp">
       <Filter>virtualstick</Filter>
     </ClCompile>
@@ -404,6 +407,9 @@
       <Filter>mlcc</Filter>
     </ClInclude>
     <ClInclude Include="Engine.h">
+      <Filter>engine</Filter>
+    </ClInclude>
+    <ClInclude Include="GameEventQueue.h">
       <Filter>engine</Filter>
     </ClInclude>
     <ClInclude Include="VirtualStick.h">

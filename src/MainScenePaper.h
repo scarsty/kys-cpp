@@ -9,6 +9,7 @@ public:
 
     virtual void draw() override;
     virtual void dealEvent(EngineEvent& e) override;
+    void updateFrame() override;
     virtual void onEntrance() override;
 
 protected:

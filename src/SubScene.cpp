@@ -257,16 +257,19 @@ void SubScene::draw()
     //LOG("%g\n", t0.getElapsedTime());
 }
 
-void SubScene::dealEvent(EngineEvent& e)
+bool SubScene::updateWalkingAndCheckArrival()
+{
+    updateWalking();
+    if (walking_ || (walkingDuration() && !arrival_pending_)) { return false; }
+    arrival_pending_ = false;
+    return checkArrival() && walkingDuration();
+}
+
+void SubScene::updateFrame()
 {
     auto engine = Engine::getInstance();
-    if (advance_event_frame_) { updateWalking(); }
-    if (advance_event_frame_ && !walking_ && (!walkingDuration() || arrival_pending_))
-    {
-        arrival_pending_ = false;
-        if (checkArrival() && walkingDuration()) { return; }
-    }
-    if (advance_event_frame_ && !walking_ && way_que_.empty() && mouse_event_x_ >= 0)
+    if (updateWalkingAndCheckArrival()) { return; }
+    if (!walking_ && way_que_.empty() && mouse_event_x_ >= 0)
     {
         auto target = Point{ mouse_event_x_, mouse_event_y_ };
         setMouseEventPoint(-1, -1);
@@ -277,34 +280,11 @@ void SubScene::dealEvent(EngineEvent& e)
         }
         walk_next_started_ = -1;
     }
-    int x = man_x_, y = man_y_;
-    // Tab激活控制台
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        //Event::getInstance()->tryBattle(1, 0);
-        stopWalking();
-        Console c;
-    }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        //|| (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_START)
-        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
-    {
-        stopWalking();
-        UI::getInstance()->run();
-        auto item = UI::getInstance()->getUsedItem();
-        if (item && item->ItemType == 0)
-        {
-            if (checkEvent2(man_x_, man_y_, towards_, item->ID))
-            {
-                step_ = 0;
-            }
-        }
-    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_START)) { openGameMenu(); }
 
+    int x = man_x_, y = man_y_;
     //键盘走路部分，检测4个方向键
-    if (advance_event_frame_ && !walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
+    if (!walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
     {
         int64_t pressed = 0;
         pre_pressed_ticks_ = engine->getTicks();
@@ -391,11 +371,30 @@ void SubScene::dealEvent(EngineEvent& e)
             //if (isExit(x, y)) { way_que_.clear(); }
         }
     }
+    if (!walking_) { walk_next_started_ = -1; }
+}
+
+void SubScene::dealEvent(EngineEvent& e)
+{
+    // Tab激活控制台
+    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        //Event::getInstance()->tryBattle(1, 0);
+        if (!interruptWalking()) { return; }
+        Console c;
+    }
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT))
+    {
+        openGameMenu();
+    }
+
     //检查触发剧情事件
     if ((e.type == EVENT_KEY_UP && (e.key.key == K_RETURN || e.key.key == K_SPACE))
         || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_SOUTH))
     {
-        stopWalking();
+        if (!interruptWalking()) { return; }
         if (checkEvent1(man_x_, man_y_, towards_))
         {
             //clearEvent(e);
@@ -404,7 +403,7 @@ void SubScene::dealEvent(EngineEvent& e)
     }
 
     int cursor_mx, cursor_my;
-    engine->getMouseStateInStartWindow(cursor_mx, cursor_my);
+    Engine::getInstance()->getMouseStateInStartWindow(cursor_mx, cursor_my);
     auto cursor = getWalkingMousePosition(cursor_mx, cursor_my, view_x_, view_y_);
     cursor_x_ = cursor.x;
     cursor_y_ = cursor.y;
@@ -416,8 +415,8 @@ void SubScene::dealEvent(EngineEvent& e)
         int mx, my;
         Engine::getInstance()->getMouseStateInStartWindow(mx, my);
         Point p = getWalkingMousePosition(mx, my, view_x_, view_y_);
-        x = walking_ ? walk_to_.x : man_x_;
-        y = walking_ ? walk_to_.y : man_y_;
+        int x = walking_ ? walk_to_.x : man_x_;
+        int y = walking_ ? walk_to_.y : man_y_;
         way_que_.clear();
         if (isCannotPassEvent(p.x, p.y))    //存在事件点则仅会走到倒数第二格
         {
@@ -438,7 +437,20 @@ void SubScene::dealEvent(EngineEvent& e)
             FindWay(x, y, p.x, p.y);
         }
     }
-    if (!walking_) { walk_next_started_ = -1; }
+}
+
+void SubScene::openGameMenu()
+{
+    if (!interruptWalking()) { return; }
+    UI::getInstance()->run();
+    auto item = UI::getInstance()->getUsedItem();
+    if (item && item->ItemType == 0)
+    {
+        if (checkEvent2(man_x_, man_y_, towards_, item->ID))
+        {
+            step_ = 0;
+        }
+    }
 }
 
 void SubScene::backRun()
@@ -740,6 +752,13 @@ void SubScene::reDrawEarthTexture()
         }
     }
     Engine::getInstance()->resetRenderTarget();
+}
+
+bool SubScene::interruptWalking()
+{
+    if (walkingDuration() && updateWalkingAndCheckArrival()) { return false; }
+    stopWalking();
+    return true;
 }
 
 void SubScene::stopWalking()

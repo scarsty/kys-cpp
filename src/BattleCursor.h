@@ -42,11 +42,15 @@ public:
     BattleScene* battle_scene_ = nullptr;
 
     virtual void dealEvent(EngineEvent& e) override;
+    void updateFrame() override { moveWithDpad(); }
 
     void setCursor(int x, int y);
 
     virtual void onEntrance() override;
 
-    virtual void onPressedOK() override { exitWithResult(0); }
+    void onPressedOK() override;
     virtual void onPressedCancel() override { exitWithResult(-1); }
+
+private:
+    void moveWithDpad();
 };
