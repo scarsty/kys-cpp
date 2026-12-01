@@ -61,8 +61,8 @@ public:
     int getViewCloud() { return view_cloud_; }
 
 protected:
-    bool updateWalkingAndCheckEntrance();
-    bool interruptWalking();
+    bool handleFrameStart() override;
+    void stopWalking();
     void openGameMenu();
     virtual bool usesSmoothWalking() const { return true; }
 

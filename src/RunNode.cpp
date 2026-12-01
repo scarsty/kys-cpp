@@ -435,6 +435,13 @@ void RunNode::dispatchEvent(EngineEvent& e, bool check_event)
     }
 }
 
+static bool isSystemEvent(Uint32 type)
+{
+    return (type >= SDL_EVENT_WINDOW_FIRST && type <= SDL_EVENT_WINDOW_LAST)
+        || type == EVENT_QUIT || type == EVENT_DID_ENTER_BACKGROUND || type == EVENT_WILL_ENTER_FOREGROUND
+        || type == EVENT_DID_ENTER_FOREGROUND || type == EVENT_GAMEPAD_ADDED || type == EVENT_GAMEPAD_REMOVED;
+}
+
 //检测事件
 void RunNode::dealEventSelfChilds(bool check_event)
 {
@@ -461,7 +468,15 @@ void RunNode::dealEventSelfChilds(bool check_event)
         }
     };
     EngineEvent input{};
-    if (check_event && mcp.takeEvent(input))
+    const bool synthetic = check_event && mcp.takeEvent(input);
+    // Reserve the triggering event before an arrival can open a nested input loop.
+    auto next = synthetic ? std::nullopt : queue.pop();
+    if (check_event && (handleFrameStart() || exit_ || generation != run_generation))
+    {
+        if (next && isSystemEvent(next->event.type)) { dispatchEvent(next->event, false); }
+        return;
+    }
+    if (synthetic)
     {
         // Keep synthetic input phases on separate frames for MCP callers.
         dispatch(input);
@@ -469,14 +484,11 @@ void RunNode::dealEventSelfChilds(bool check_event)
     else
     {
         bool dispatched = false;
-        while (auto next = queue.pop())
+        for (; next; next = queue.pop())
         {
             auto& e = next->event;
             // Scripted animations take cancel and lifecycle input only.
-            if (!check_event && !isPressCancel(e)
-                && !(e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST)
-                && e.type != EVENT_QUIT && e.type != EVENT_DID_ENTER_BACKGROUND && e.type != EVENT_DID_ENTER_FOREGROUND
-                && e.type != EVENT_GAMEPAD_ADDED && e.type != EVENT_GAMEPAD_REMOVED)
+            if (!check_event && !isPressCancel(e) && !isSystemEvent(e.type))
             {
                 continue;
             }

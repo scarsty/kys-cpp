@@ -87,9 +87,7 @@ protected:
     bool usesSmoothWalking() const override { return true; }
     void commitWalkingView() override { view_x_ = man_x_; view_y_ = man_y_; arrival_pending_ = true; }
     bool arrival_pending_ = true;
-    bool checkArrival();
-    bool updateWalkingAndCheckArrival();
-    bool interruptWalking();
+    bool handleFrameStart() override;
     void stopWalking();
 };
 

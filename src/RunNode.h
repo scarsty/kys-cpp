@@ -222,6 +222,9 @@ public:
 
     virtual void dealEvent(EngineEvent& e) {}    //逐个处理输入，空闲时收到 EVENT_FIRST
 
+    // Called once on the active root. Return true if a scene action consumed the frame.
+    virtual bool handleFrameStart() { return false; }
+
     virtual void updateFrame() {}    //仅在当前交互场景处理完输入后，每帧执行一次
 
     virtual void dealEvent2(EngineEvent& e) {}    //处理事件，执行模式和动画模式都会被执行，可用于制动

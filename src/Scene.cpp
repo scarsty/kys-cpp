@@ -304,6 +304,60 @@ int Scene::calTowards(int x1, int y1, int x2, int y2)
     return Towards_None;
 }
 
+namespace
+{
+constexpr struct WalkBinding
+{
+    Keycode arrow, letter;
+    int button, towards;
+} walk_bindings[] = {
+    { K_LEFT, K_A, GAMEPAD_BUTTON_DPAD_LEFT, Towards_LeftUp },
+    { K_DOWN, K_S, GAMEPAD_BUTTON_DPAD_DOWN, Towards_LeftDown },
+    { K_RIGHT, K_D, GAMEPAD_BUTTON_DPAD_RIGHT, Towards_RightDown },
+    { K_UP, K_W, GAMEPAD_BUTTON_DPAD_UP, Towards_RightUp },
+};
+}
+
+Keycode Scene::walkKeyDown(const EngineEvent& event)
+{
+    for (auto& binding : walk_bindings)
+    {
+        if (event.type == EVENT_KEY_DOWN && (event.key.key == binding.arrow || event.key.key == binding.letter)) { return binding.arrow; }
+        if (event.type == EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == binding.button) { return binding.arrow; }
+    }
+    return K_UNKNOWN;
+}
+
+Keycode Scene::heldWalkKey()
+{
+    auto engine = Engine::getInstance();
+    auto x = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
+    auto y = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
+    if (std::abs(x) < 10000) { x = 0; }
+    if (std::abs(y) < 10000) { y = 0; }
+    int towards = realTowardsToFaceTowards({ float(x), float(y) });
+    Keycode pressed = K_UNKNOWN;
+    for (auto& binding : walk_bindings)
+    {
+        if (towards == binding.towards) { pressed = binding.arrow; }
+    }
+    for (auto& binding : walk_bindings)
+    {
+        if (engine->gameControllerGetButton(binding.button)) { pressed = binding.arrow; }
+    }
+    for (auto& binding : walk_bindings)
+    {
+        if (engine->checkKeyPress(binding.letter)) { pressed = binding.arrow; }
+    }
+    for (Keycode key = K_RIGHT; key <= K_UP; ++key)
+    {
+        if (key != pre_pressed_ && engine->checkKeyPress(key)) { pressed = key; }
+    }
+    if (!pressed && engine->checkKeyPress(pre_pressed_)) { pressed = pre_pressed_; }
+    pre_pressed_ = pressed;
+    return pressed;
+}
+
 void Scene::changeTowardsByKey(Keycode key)
 {
     int tw = getTowardsByKey(key);
@@ -315,23 +369,11 @@ void Scene::changeTowardsByKey(Keycode key)
 
 int Scene::getTowardsByKey(Keycode key)
 {
-    int tw = Towards_None;
-    switch (key)
+    for (auto& binding : walk_bindings)
     {
-    case K_LEFT:
-        tw = Towards_LeftUp;
-        break;
-    case K_RIGHT:
-        tw = Towards_RightDown;
-        break;
-    case K_UP:
-        tw = Towards_RightUp;
-        break;
-    case K_DOWN:
-        tw = Towards_LeftDown;
-        break;
+        if (key == binding.arrow) { return binding.towards; }
     }
-    return tw;
+    return Towards_None;
 }
 
 int Scene::getTowardsByMouse(int mouse_x, int mouse_y)

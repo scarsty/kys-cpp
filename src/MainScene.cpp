@@ -258,7 +258,7 @@ void MainScene::backRun()
     Weather::getInstance()->setWeather(inNorth(), view_cloud_);
 }
 
-bool MainScene::updateWalkingAndCheckEntrance()
+bool MainScene::handleFrameStart()
 {
     if (!updateWalking() || !checkEntrance(man_x_, man_y_)) { return false; }
     total_step_ = 0;
@@ -268,7 +268,6 @@ bool MainScene::updateWalkingAndCheckEntrance()
 void MainScene::updateFrame()
 {
     auto engine = Engine::getInstance();
-    if (updateWalkingAndCheckEntrance()) { return; }
     if (!walking_ && way_que_.empty() && mouse_event_x_ >= 0 && mouse_event_y_ >= 0)
     {
         auto target = Point{ mouse_event_x_, mouse_event_y_ };
@@ -283,9 +282,7 @@ void MainScene::updateFrame()
     //强制进入，通常用于开始
     if (force_submap_ >= 0)
     {
-        cancelWalking();
-        way_que_.clear();
-        setMouseEventPoint(-1, -1);
+        stopWalking();
         setVisible(true);
         auto sub_map = std::make_shared<SubScene>(force_submap_);
         sub_map->setManViewPosition(force_submap_x_, force_submap_y_);
@@ -305,42 +302,8 @@ void MainScene::updateFrame()
     if (!walking_ && (walkingDuration() || engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_))
     {
         //键盘走路部分，检测4个方向键
-        int pressed = 0;
         pre_pressed_ticks_ = engine->getTicks();
-        auto axis_x = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTX);
-        auto axis_y = engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFTY);
-        if (abs(axis_x) < 10000) { axis_x = 0; }
-        if (abs(axis_y) < 10000) { axis_y = 0; }
-        if (axis_x != 0 || axis_y != 0)
-        {
-            Pointf axis{ float(axis_x), float(axis_y) };
-            auto to = realTowardsToFaceTowards(axis);
-            if (to == Towards_LeftUp) { pressed = K_LEFT; }
-            if (to == Towards_LeftDown) { pressed = K_DOWN; }
-            if (to == Towards_RightDown) { pressed = K_RIGHT; }
-            if (to == Towards_RightUp) { pressed = K_UP; }
-        }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_LEFT)) { pressed = K_LEFT; }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_DOWN)) { pressed = K_DOWN; }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_RIGHT)) { pressed = K_RIGHT; }
-        if (engine->gameControllerGetButton(GAMEPAD_BUTTON_DPAD_UP)) { pressed = K_UP; }
-        if (engine->checkKeyPress(K_A)) { pressed = K_LEFT; }
-        if (engine->checkKeyPress(K_S)) { pressed = K_DOWN; }
-        if (engine->checkKeyPress(K_D)) { pressed = K_RIGHT; }
-        if (engine->checkKeyPress(K_W)) { pressed = K_UP; }
-
-        for (auto i = int(K_RIGHT); i <= int(K_UP); i++)
-        {
-            if (i != pre_pressed_ && engine->checkKeyPress(i))
-            {
-                pressed = i;
-            }
-        }
-        if (pressed == 0 && engine->checkKeyPress(pre_pressed_))
-        {
-            pressed = pre_pressed_;
-        }
-        pre_pressed_ = pressed;
+        auto pressed = heldWalkKey();
 
         if (pressed)
         {
@@ -398,7 +361,7 @@ void MainScene::dealEvent(EngineEvent& e)
     if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
         || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
     {
-        if (!interruptWalking()) { return; }
+        stopWalking();
         Console c;
     }
     if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
@@ -482,18 +445,16 @@ void MainScene::dealEvent(EngineEvent& e)
     }
 }
 
-bool MainScene::interruptWalking()
+void MainScene::stopWalking()
 {
-    if (updateWalkingAndCheckEntrance()) { return false; }
     cancelWalking();
     way_que_.clear();
     setMouseEventPoint(-1, -1);
-    return true;
 }
 
 void MainScene::openGameMenu()
 {
-    if (!interruptWalking()) { return; }
+    stopWalking();
     UI::getInstance()->run();
 }
 
@@ -607,9 +568,7 @@ bool MainScene::checkEntrance(int x, int y, bool only_check /*= false*/)
             }
             if (can_enter)
             {
-                cancelWalking();
-                way_que_.clear();
-                setMouseEventPoint(-1, -1);
+                stopWalking();
                 UISave::autoSave();
                 //这里看起来要主动多画一帧，待修
                 drawAndPresent();

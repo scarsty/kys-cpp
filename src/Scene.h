@@ -143,6 +143,8 @@ public:
     void finishWalking();
 
 protected:
+    static Keycode walkKeyDown(const EngineEvent& event);
+    Keycode heldWalkKey();
     std::vector<Color> wallLanternColors(int number, int x, int y, Point position, Point lamp, bool along_x);
     void renderLanternScene(Point position);
     virtual bool usesSmoothWalking() const { return false; }
