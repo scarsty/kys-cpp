@@ -1,5 +1,6 @@
 #include "GameEventQueue.h"
 #include <cstring>
+#include <utility>
 
 GameEventQueue::Entry::Entry(SDL_Event e) : event(e)
 {
@@ -9,10 +10,8 @@ GameEventQueue::Entry::Entry(SDL_Event e) : event(e)
     if (e.type == SDL_EVENT_TEXT_EDITING) { text = &event.edit.text; }
     if (text && *text)
     {
-        const auto size = std::strlen(*text) + 1;
-        text_ = std::make_unique<char[]>(size);
-        std::memcpy(text_.get(), *text, size);
-        *text = text_.get();
+        text_.assign(*text, *text + std::strlen(*text) + 1);
+        *text = text_.data();
     }
 }
 

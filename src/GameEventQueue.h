@@ -2,8 +2,8 @@
 
 #include "SDL3/SDL_events.h"
 #include <deque>
-#include <memory>
 #include <optional>
+#include <vector>
 
 class GameEventQueue
 {
@@ -11,10 +11,12 @@ public:
     struct Entry
     {
         explicit Entry(SDL_Event e);
+        Entry(Entry&&) noexcept = default;
+        Entry& operator=(Entry&&) noexcept = default;
         SDL_Event event;
 
     private:
-        std::unique_ptr<char[]> text_;
+        std::vector<char> text_;
     };
 
     static GameEventQueue& instance();
