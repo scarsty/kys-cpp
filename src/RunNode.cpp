@@ -2,6 +2,7 @@
 #include "Audio.h"
 #include "Font.h"
 #include "GameUtil.h"
+#include "GameEventQueue.h"
 #include "McpServer.h"
 #include "UISystem.h"
 #include "VirtualStick.h"
@@ -326,7 +327,7 @@ void RunNode::drawSelfChilds()
 //处理自身的事件响应
 //只处理当前的节点和当前节点的子节点，检测鼠标是否在范围内
 //注意全屏类的节点要一直接受事件
-void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event, bool advance_frame)
+void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event)
 {
     //if (exit_) { return; }
     if (visible_ || full_window_)
@@ -334,7 +335,7 @@ void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event, bool advanc
         //注意这里是反向
         for (int i = childs_.size() - 1; i >= 0; i--)
         {
-            childs_[i]->checkStateSelfChilds(e, check_event, advance_frame);
+            childs_[i]->checkStateSelfChilds(e, check_event);
         }
         if (check_event)
         {
@@ -347,7 +348,6 @@ void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event, bool advanc
             //可以在dealEvent中改变原有状态，强制设置某些情况
             if (deal_event_)
             {
-                advance_event_frame_ = advance_frame;
                 dealEvent(e);
                 //为简化代码，将按下回车和ESC的操作写在此处
                 if (isPressOK(e))
@@ -370,6 +370,18 @@ void RunNode::checkStateSelfChilds(EngineEvent& e, bool check_event, bool advanc
     }
 }
 
+void RunNode::updateFrameSelfChilds()
+{
+    if (!visible_ && !full_window_) { return; }
+    const auto generation = run_generation;
+    for (int i = int(childs_.size()) - 1; i >= 0; --i)
+    {
+        childs_[i]->updateFrameSelfChilds();
+        if (exit_ || generation != run_generation) { return; }
+    }
+    if (deal_event_) { updateFrame(); }
+}
+
 void RunNode::backRunSelfChilds()
 {
     for (auto c : childs_)
@@ -384,7 +396,7 @@ void RunNode::backRunSelfChilds()
     current_frame_++;    //此处统计帧数
 }
 
-void RunNode::dispatchEvent(EngineEvent& e, bool check_event, bool advance_frame)
+void RunNode::dispatchEvent(EngineEvent& e, bool check_event)
 {
     if (e.type == EVENT_DID_ENTER_BACKGROUND)
     {
@@ -404,30 +416,30 @@ void RunNode::dispatchEvent(EngineEvent& e, bool check_event, bool advance_frame
         || e.type == EVENT_WINDOW_MAXIMIZED
         || e.type == EVENT_WINDOW_RESTORED)
     {
+        Engine::getInstance()->resizeRenderTexturesToWindow();
         notifyWindowResized();
     }
-    EngineEvent touch{};
     if (use_virtual_stick_)
     {
-        if (advance_frame) { virtual_stick()->dealEvent(touch); }
         virtual_stick()->filterPointerEvent(e);
     }
-    const auto generation = run_generation;
     bool motion = e.type == EVENT_MOUSE_MOTION;
     bool use_position = motion || e.type == EVENT_MOUSE_BUTTON_DOWN || e.type == EVENT_MOUSE_BUTTON_UP;
     int mouse_x = use_position ? int(motion ? e.motion.x : e.button.x) : 0;
     int mouse_y = use_position ? int(motion ? e.motion.y : e.button.y) : 0;
     Engine::ScopedMousePosition mouse_position(use_position, mouse_x, mouse_y);
-    checkStateSelfChilds(e, check_event, advance_frame);
+    checkStateSelfChilds(e, check_event);
     if (e.type == EVENT_QUIT || e.type == EVENT_WINDOW_CLOSE_REQUESTED)
     {
         UISystem::askExit(1);
     }
-    if (!exit_ && generation == run_generation && touch.type != EVENT_FIRST && (check_event || isPressCancel(touch)))
-    {
-        Engine::ScopedMousePosition real_mouse_position(false, 0, 0);
-        checkStateSelfChilds(touch, check_event, false);
-    }
+}
+
+static bool isSystemEvent(Uint32 type)
+{
+    return (type >= SDL_EVENT_WINDOW_FIRST && type <= SDL_EVENT_WINDOW_LAST)
+        || type == EVENT_QUIT || type == EVENT_DID_ENTER_BACKGROUND || type == EVENT_WILL_ENTER_FOREGROUND
+        || type == EVENT_DID_ENTER_FOREGROUND || type == EVENT_GAMEPAD_ADDED || type == EVENT_GAMEPAD_REMOVED;
 }
 
 //检测事件
@@ -437,81 +449,60 @@ void RunNode::dealEventSelfChilds(bool check_event)
     mcp.pump(this, check_event);
     if (exit_) { return; }
 
-    EngineEvent e{};
-    if (check_event && mcp.takeEvent(e))
+    Engine::ScopedMousePosition real_mouse_position(false, 0, 0);
+    auto& queue = GameEventQueue::instance();
+    queue.pump();
+    EngineEvent touch{};
+    if (use_virtual_stick_) { virtual_stick()->dealEvent(touch); }
+
+    const auto generation = run_generation;
+    auto dispatch = [&](EngineEvent& event)
     {
-        // Keep synthetic input phases on separate frames for MCP callers.
-        dispatchEvent(e, true);
+        dispatchEvent(event, check_event);
+        // The virtual stick release belongs to the scene that sampled it.
+        if (!exit_ && generation == run_generation && touch.type != EVENT_FIRST
+            && (check_event || isPressCancel(touch)))
+        {
+            dispatchEvent(touch, check_event);
+            touch.type = EVENT_FIRST;
+        }
+    };
+    EngineEvent input{};
+    const bool synthetic = check_event && mcp.takeEvent(input);
+    // Reserve the triggering event before an arrival can open a nested input loop.
+    auto next = synthetic ? std::nullopt : queue.pop();
+    if (check_event && (handleFrameStart() || exit_ || generation != run_generation))
+    {
+        if (next && isSystemEvent(next->event.type)) { dispatchEvent(next->event, false); }
         return;
     }
-
-    auto engine = Engine::getInstance();
-    const auto generation = run_generation;
-    bool first = true;
-    while (!exit_ && engine->pollEvent(e))
+    if (synthetic)
     {
-        if (!isSpecialEvent(e))
+        // Keep synthetic input phases on separate frames for MCP callers.
+        dispatch(input);
+    }
+    else
+    {
+        bool dispatched = false;
+        for (; next; next = queue.pop())
         {
-            continue;
-        }
-        // Scripted animations take cancel and lifecycle input only.
-        if (!check_event && !isPressCancel(e)
-            && !(e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST)
-            && e.type != EVENT_QUIT && e.type != EVENT_DID_ENTER_BACKGROUND && e.type != EVENT_DID_ENTER_FOREGROUND
-            && e.type != EVENT_GAMEPAD_ADDED && e.type != EVENT_GAMEPAD_REMOVED)
-        {
-            continue;
-        }
-        if (e.type == EVENT_MOUSE_MOTION && e.motion.state == 0)
-        {
-            // Collapse hover updates. Drag handlers need the path to detect thresholds.
-            EngineEvent next;
-            while (SDL_PeepEvents(&next, 1, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1
-                && next.type == EVENT_MOUSE_MOTION && next.motion.which == e.motion.which
-                && next.motion.windowID == e.motion.windowID && next.motion.state == 0 && engine->pollEvent(next))
+            auto& e = next->event;
+            // Scripted animations take cancel and lifecycle input only.
+            if (!check_event && !isPressCancel(e) && !isSystemEvent(e.type))
             {
-                next.motion.xrel += e.motion.xrel;
-                next.motion.yrel += e.motion.yrel;
-                e = next;
+                continue;
             }
+            dispatch(e);
+            if (exit_ || generation != run_generation) { return; }
+            dispatched = true;
         }
-        dispatchEvent(e, check_event, first);
-        if (run_generation != generation) { return; }
-        first = false;
+        if (!dispatched) { dispatch(input); }
     }
-    if (first && !exit_)
-    {
-        EngineEvent idle{};
-        dispatchEvent(idle, check_event);
-    }
-}
 
-//是否为游戏需要处理的类型，避免丢失一些操作
-bool RunNode::isSpecialEvent(EngineEvent& e)
-{
-    //LOG("type = {}\n", e.type);
-    return e.type == EVENT_QUIT
-        || e.type == EVENT_WINDOW_CLOSE_REQUESTED
-        || e.type == EVENT_KEY_DOWN
-        || e.type == EVENT_KEY_UP
-        || e.type == EVENT_TEXT_EDITING
-        || e.type == EVENT_TEXT_INPUT
-        || e.type == EVENT_MOUSE_MOTION
-        || e.type == EVENT_MOUSE_BUTTON_DOWN
-        || e.type == EVENT_MOUSE_BUTTON_UP
-        || e.type == EVENT_MOUSE_WHEEL
-        || e.type == EVENT_GAMEPAD_BUTTON_DOWN
-        || e.type == EVENT_GAMEPAD_BUTTON_UP
-        || e.type == EVENT_DID_ENTER_BACKGROUND
-        || e.type == EVENT_WILL_ENTER_FOREGROUND
-        || e.type == EVENT_DID_ENTER_FOREGROUND
-        || e.type == EVENT_GAMEPAD_ADDED
-        || e.type == EVENT_GAMEPAD_REMOVED
-        || e.type == EVENT_WINDOW_RESIZED
-        || e.type == EVENT_WINDOW_PIXEL_SIZE_CHANGED
-        || e.type == EVENT_WINDOW_FOCUS_LOST
-        || e.type == EVENT_WINDOW_MAXIMIZED
-        || e.type == EVENT_WINDOW_RESTORED;
+    if (check_event && !exit_ && generation == run_generation)
+    {
+        updateFrameSelfChilds();
+    }
 }
 
 //获取子节点的状态

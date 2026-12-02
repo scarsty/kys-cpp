@@ -516,7 +516,7 @@ void MainScenePaper::updateCameraFromInput()
     }
 }
 
-void MainScenePaper::dealEvent(EngineEvent& e)
+void MainScenePaper::updateFrame()
 {
     auto engine = Engine::getInstance();
     if (force_submap_ >= 0)
@@ -532,22 +532,12 @@ void MainScenePaper::dealEvent(EngineEvent& e)
         force_event_ = -1;
     }
 
-    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
-        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
-    {
-        Console c;
-    }
-    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
-        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT)
-        || engine->gameControllerGetButton(GAMEPAD_BUTTON_START))
-    {
-        UI::getInstance()->run();
-    }
+    if (engine->gameControllerGetButton(GAMEPAD_BUTTON_START)) { UI::getInstance()->run(); }
 
-    if (advance_event_frame_) { updateCameraFromInput(); }
+    updateCameraFromInput();
 
     int x = man_x_, y = man_y_;
-    if (advance_event_frame_ && engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_)
+    if (engine->getTicks() - pre_pressed_ticks_ > key_walk_delay_)
     {
         int pressed = 0;
         pre_pressed_ticks_ = engine->getTicks();
@@ -623,6 +613,21 @@ void MainScenePaper::dealEvent(EngineEvent& e)
             }
         }
     }
+}
+
+void MainScenePaper::dealEvent(EngineEvent& e)
+{
+    if (e.type == EVENT_KEY_UP && e.key.key == K_TAB
+        || (e.type == EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == GAMEPAD_BUTTON_BACK))
+    {
+        Console c;
+    }
+    if ((e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
+        || (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_RIGHT))
+    {
+        UI::getInstance()->run();
+    }
+
     calCursorPosition(man_x_, man_y_);
 
     if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
@@ -630,6 +635,7 @@ void MainScenePaper::dealEvent(EngineEvent& e)
         setMouseEventPoint(-1, -1);
         int mx, my;
         Engine::getInstance()->getMouseStateInStartWindow(mx, my);
+        int x = man_x_, y = man_y_;
         Point p = getMousePosition(mx, my, x, y);
         way_que_.clear();
         if (canWalk(p.x, p.y))

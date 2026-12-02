@@ -18,11 +18,13 @@ private:
     double next_controller_tab_change_ticks_ = 0;
 
     int ui_index_ = 0;
+    void selectTab(int tab);
 
 public:
     void onEntrance() override;
     void draw() override;
     void dealEvent(EngineEvent& e) override;
+    void updateFrame() override;
     void backRun() override;
 
     static std::shared_ptr<UI> getInstance()

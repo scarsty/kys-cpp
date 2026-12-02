@@ -1,5 +1,6 @@
 ﻿#include "Engine.h"
 
+#include "GameEventQueue.h"
 #include "GameUtil.h"
 #include "SDL3_image/SDL_image.h"
 #include "UIRenderer.h"
@@ -1235,25 +1236,9 @@ void Engine::setMouseStateInStartWindow(int x, int y) const
     SDL_WarpMouseInWindow(window_, wx, wy);
 }
 
-int Engine::pollEvent(EngineEvent& e)
+void Engine::flushEvent()
 {
-    int r = SDL_PollEvent(&e);
-    if (r)
-    {
-#ifdef __EMSCRIPTEN__
-        // SDL's browser backend reports document visibility as window show/hide.
-        if (e.type == EVENT_WINDOW_HIDDEN) e.type = EVENT_DID_ENTER_BACKGROUND;
-        else if (e.type == EVENT_WINDOW_SHOWN) e.type = EVENT_DID_ENTER_FOREGROUND;
-#endif
-        if (e.type == EVENT_WINDOW_RESIZED
-            || e.type == EVENT_WINDOW_PIXEL_SIZE_CHANGED
-            || e.type == EVENT_WINDOW_MAXIMIZED
-            || e.type == EVENT_WINDOW_RESTORED)
-        {
-            resizeRenderTexturesToWindow();
-        }
-    }
-    return r;
+    GameEventQueue::instance().flush();
 }
 
 bool Engine::checkKeyPress(Keycode key)

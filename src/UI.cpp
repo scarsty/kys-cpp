@@ -60,7 +60,6 @@ void UI::draw()
 
 void UI::dealEvent(EngineEvent& e)
 {
-    auto engine = Engine::getInstance();
     for (int i = 0; i < TEAMMATE_COUNT; i++)
     {
         std::shared_ptr<Head> head = std::dynamic_pointer_cast<Head>(heads_->getChild(i));
@@ -104,65 +103,13 @@ void UI::dealEvent(EngineEvent& e)
     }
     childs_[current_button_]->setState(NodePass);
 
-    //快捷键切换
+    if (e.type == EVENT_KEY_UP)
     {
-        int cb = current_button_;
-        if (advance_event_frame_ && Engine::getTicks() >= next_controller_tab_change_ticks_)
+        switch (e.key.key)
         {
-            if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
-            {
-                cb = GameUtil::clamp(cb - 1, 0, 2);
-            }
-            if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
-            {
-                cb = GameUtil::clamp(cb + 1, 0, 2);
-            }
-            if (cb != current_button_)
-            {
-                next_controller_tab_change_ticks_ = Engine::getTicks() + 200;
-            }
-        }
-        if (e.type == EVENT_KEY_UP)
-        {
-            switch (e.key.key)
-            {
-            case K_1:
-                cb = 0;
-                break;
-            case K_2:
-                cb = 1;
-                break;
-            case K_3:
-                cb = 2;
-                break;
-            default:
-                break;
-            }
-        }
-
-        if (cb != current_button_)
-        {
-            current_button_ = cb;
-            switch (current_button_)
-            {
-            case 0:
-                childs_[ui_index_] = ui_status_;
-                setAllChildState(NodeNormal);
-                button_status_->setState(NodePress);
-                break;
-            case 1:
-                childs_[ui_index_] = ui_item_;
-                setAllChildState(NodeNormal);
-                button_item_->setState(NodePress);
-                break;
-            case 2:
-                childs_[ui_index_] = ui_system_;
-                setAllChildState(NodeNormal);
-                button_system_->setState(NodePress);
-                break;
-            default:
-                break;
-            }
+        case K_1: selectTab(0); break;
+        case K_2: selectTab(1); break;
+        case K_3: selectTab(2); break;
         }
     }
 
@@ -185,6 +132,52 @@ void UI::dealEvent(EngineEvent& e)
             }
         }
         ui_item_->setTryRole(r);
+    }
+}
+
+void UI::selectTab(int tab)
+{
+    if (tab == current_button_) { return; }
+    current_button_ = tab;
+    switch (current_button_)
+    {
+    case 0:
+        childs_[ui_index_] = ui_status_;
+        setAllChildState(NodeNormal);
+        button_status_->setState(NodePress);
+        break;
+    case 1:
+        childs_[ui_index_] = ui_item_;
+        setAllChildState(NodeNormal);
+        button_item_->setState(NodePress);
+        break;
+    case 2:
+        childs_[ui_index_] = ui_system_;
+        setAllChildState(NodeNormal);
+        button_system_->setState(NodePress);
+        break;
+    default:
+        break;
+    }
+}
+
+void UI::updateFrame()
+{
+    if (Engine::getTicks() < next_controller_tab_change_ticks_) { return; }
+    auto engine = Engine::getInstance();
+    int cb = current_button_;
+    if (engine->gameControllerGetAxis(GAMEPAD_AXIS_LEFT_TRIGGER))
+    {
+        cb = GameUtil::clamp(cb - 1, 0, 2);
+    }
+    if (engine->gameControllerGetAxis(GAMEPAD_AXIS_RIGHT_TRIGGER))
+    {
+        cb = GameUtil::clamp(cb + 1, 0, 2);
+    }
+    if (cb != current_button_)
+    {
+        selectTab(cb);
+        next_controller_tab_change_ticks_ = Engine::getTicks() + 200;
     }
 }
 

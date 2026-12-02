@@ -171,6 +171,7 @@ add_library(kys_cpp SHARED
         "${KYS_SRC_DIR}/DrawableOnCall.cpp"
         "${KYS_SRC_DIR}/DrawNode.cpp"
         "${KYS_SRC_DIR}/Engine.cpp"
+        "${KYS_SRC_DIR}/GameEventQueue.cpp"
         "${KYS_SRC_DIR}/Event.cpp"
         "${KYS_SRC_DIR}/Font.cpp"
         "${KYS_SRC_DIR}/GameUtil.cpp"

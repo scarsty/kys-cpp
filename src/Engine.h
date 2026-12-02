@@ -566,13 +566,9 @@ public:
     void getMouseStateInStartWindow(int& x, int& y) const;
     void setMouseState(int x, int y) const;
     void setMouseStateInStartWindow(int x, int y) const;
-    int pollEvent(EngineEvent& e);
-
-    static int pollEvent() { return SDL_PollEvent(nullptr); }
-
     static int pushEvent(EngineEvent& e) { return SDL_PushEvent(&e); }
 
-    static void flushEvent() { SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST); }
+    static void flushEvent();
 
     static void free(void* mem) { SDL_free(mem); }
 

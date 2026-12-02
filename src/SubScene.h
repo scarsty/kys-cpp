@@ -40,6 +40,7 @@ public:
 
     virtual void draw() override;
     virtual void dealEvent(EngineEvent& e) override;
+    void updateFrame() override;
     virtual void backRun() override;
     virtual void onEntrance() override;
     virtual void onExit() override;
@@ -82,10 +83,11 @@ public:
     void walkScriptStep(int x, int y);
 
 protected:
+    void openGameMenu();
     bool usesSmoothWalking() const override { return true; }
     void commitWalkingView() override { view_x_ = man_x_; view_y_ = man_y_; arrival_pending_ = true; }
     bool arrival_pending_ = true;
-    bool checkArrival();
+    bool handleFrameStart() override;
     void stopWalking();
 };
 
