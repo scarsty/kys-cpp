@@ -246,14 +246,16 @@ struct BurningArea final : GameplayEffectDefinition
     int 基礎持續幀數{};
     int 每星持續幀數{};
     int 每星傷害{};
+    int 每星目標生命上限百分比{};
     int 間隔幀數{};
     static constexpr std::string_view Name = "持續傷害區域";
-    static constexpr auto Parameters = std::array<Parameter<BurningArea>, 6>{
+    static constexpr auto Parameters = std::array<Parameter<BurningArea>, 7>{
         {Parameter<BurningArea>{{"基礎半徑格數", 1, 1000000}, &BurningArea::基礎半徑格數},
          Parameter<BurningArea>{{"每星半徑格數", 0, 1000000}, &BurningArea::每星半徑格數},
          Parameter<BurningArea>{{"基礎持續幀數", 1, 1000000}, &BurningArea::基礎持續幀數},
          Parameter<BurningArea>{{"每星持續幀數", 0, 1000000}, &BurningArea::每星持續幀數},
          Parameter<BurningArea>{{"每星傷害", 0, 1000000}, &BurningArea::每星傷害},
+         Parameter<BurningArea>{{"每星目標生命上限百分比", 0, 100}, &BurningArea::每星目標生命上限百分比},
          Parameter<BurningArea>{{"間隔幀數", 1, 1000000}, &BurningArea::間隔幀數}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
@@ -272,6 +274,8 @@ struct BurningArea final : GameplayEffectDefinition
                                                                                .relation = EffectTeamFilter::Enemy,
                                                                                .amount = EffectNumber{.base = EffectNumberBase::SourceStar,
                                                                                                       .percent = 每星傷害 * 100},
+                                                                               .targetMaxHpPercent = {.base = EffectNumberBase::SourceStar,
+                                                                                                      .percent = 每星目標生命上限百分比 * 100},
                                                                                .intervalFrames = 間隔幀數,
                                                                                .overlap = AreaOverlapPolicy::Add}}}}}}};
     }
@@ -281,14 +285,15 @@ struct BurningArea final : GameplayEffectDefinition
         const auto duration = recoveryDescription(基礎持續幀數, 每星持續幀數, 0);
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中時在目標位置建立半徑（{}）格的火區，持續（{}）幀；每{}幀對區域內敵人造成{}×星級傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
+            return std::format("命中時在目標位置建立半徑（{}）格的火區，持續（{}）幀；每{}幀對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
                                radius,
                                duration,
                                間隔幀數,
-                               每星傷害);
+                               每星傷害, 每星目標生命上限百分比);
         }
         return std::format(
-            "命中：火陣半徑（{}）格，（{}）幀；每{}幀傷敵{}×星級，可疊加、死亡後保留", radius, duration, 間隔幀數, 每星傷害);
+            "命中：火陣半徑（{}）格，（{}）幀；每{}幀傷敵（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
+            radius, duration, 間隔幀數, 每星傷害, 每星目標生命上限百分比);
     }
 };
 

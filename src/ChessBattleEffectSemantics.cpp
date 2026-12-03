@@ -603,7 +603,11 @@ void visitActionNumbers(
         {
             visitor(typed.radiusTiles);
             visitor(typed.durationFrames);
-            for (auto& modifier : typed.modifiers) visitor(modifier.amount);
+            for (auto& modifier : typed.modifiers)
+            {
+                visitor(modifier.amount);
+                if (modifier.kind == AreaModifierKind::PeriodicDamage) visitor(modifier.targetMaxHpPercent);
+            }
         }
         else if constexpr (std::is_same_v<T, ModifyCastAction>)
         {

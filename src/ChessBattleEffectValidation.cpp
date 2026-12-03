@@ -1488,7 +1488,10 @@ bool validateActionPayload(
                 {
                     if (!validateEffectNumberAtEvent(modifier.amount, event, context, error)) return false;
                     if (modifier.kind == AreaModifierKind::PeriodicDamage
+                        && !validateEffectNumberAtEvent(modifier.targetMaxHpPercent, event, context, error)) return false;
+                    if (modifier.kind == AreaModifierKind::PeriodicDamage
                         && (modifier.intervalFrames <= 0 || !effectNumberCannotBeNegative(modifier.amount)
+                            || !effectNumberCannotBeNegative(modifier.targetMaxHpPercent)
                             || modifier.relation != EffectTeamFilter::Enemy || modifier.overlap != AreaOverlapPolicy::Add))
                         return reject("週期傷害需要非負數值、正間隔、敵方關係與相加重疊");
                     if (modifier.kind == AreaModifierKind::DamageRedirect

@@ -9,6 +9,7 @@
 #include "BattleEffectEventBridge.h"
 #include "BattleFrameContext.h"
 #include "BattleLogSegments.h"
+#include "BattleMath.h"
 #include "BattlePresentationVisuals.h"
 #include "BattleProjectileEvents.h"
 #include "BattleResourceRules.h"
@@ -1768,7 +1769,9 @@ void appendAreaDamagePulses(BattleRuntimeState& state, BattleFrameContext& frame
                 BattleDamageRequest damage;
                 damage.attackerUnitId = area.source.ownerUnitId;
                 damage.defenderUnitId = unit.id();
-                damage.baseDamage = modifier.amount.flat;
+                const auto hpDamage = static_cast<std::int64_t>(unit.core.vitals.maxHp)
+                    * modifier.targetMaxHpPercent.flat / 100;
+                damage.baseDamage = battleSaturatedInt(modifier.amount.flat + hpDamage);
                 damage.damageKind = BattleDamageKind::Effect;
                 damage.triggersDefenseEffects = false;
                 appendFramePendingDamage(state, frame.currentFrameDamage(), damage,

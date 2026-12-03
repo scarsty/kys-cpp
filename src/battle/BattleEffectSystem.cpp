@@ -1974,12 +1974,14 @@ struct CommandEmitter
                 }
                 for (auto& modifier : request.modifiers)
                 {
-                    const int amount = evaluate(modifier.amount, target);
                     if (modifier.kind == AreaModifierKind::Attribute
                         || modifier.kind == AreaModifierKind::PeriodicDamage)
                     {
-                        modifier.amount = {};
-                        modifier.amount.flat = amount;
+                        modifier.amount = {.flat = evaluate(modifier.amount, target)};
+                    }
+                    if (modifier.kind == AreaModifierKind::PeriodicDamage)
+                    {
+                        modifier.targetMaxHpPercent = {.flat = evaluate(modifier.targetMaxHpPercent, target)};
                     }
                 }
                 append(metadata, CreateAreaEffectCommand{ std::move(request) });

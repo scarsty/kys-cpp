@@ -40,19 +40,19 @@ void checkDefensiveReactionVisual(const BattlePresentationFrame& frame, int effe
     CHECK(effect->durationFrames == 18);
 }
 
-BattleRuntimeState auraBattleState()
+BattleRuntimeState auraBattleState(int teamForUnit1 = 0)
 {
     BattleRuntimeState state;
     state.gridTransform = {SceneTileWidth, 64};
     configureRuntimeMovement(state, worldWith({
         unit(0, 0, {100, 100, 0}),
-        unit(1, 0, {120, 100, 0}),
+        unit(1, teamForUnit1, {120, 100, 0}),
         unit(2, 1, {140, 100, 0}),
     }));
     state.attacks = attackWorld();
     seedRuntimeUnits(state, {
         runtimeUnitSnapshot(0, 0, 1000, {100, 100, 0}),
-        runtimeUnitSnapshot(1, 0, 1000, {120, 100, 0}),
+        runtimeUnitSnapshot(1, teamForUnit1, 1000, {120, 100, 0}),
         runtimeUnitSnapshot(2, 1, 1000, {140, 100, 0}),
     });
     for (int id = 0; id < 3; ++id)
@@ -128,11 +128,13 @@ TEST_CASE("BattleFrameRunner_AuraPulsesUseElapsedFramesAndRespectImmunity", "[ba
 TEST_CASE("Independent ground fire keeps damaging after caster death until each area expires",
           "[battle][area][fire][regression]")
 {
-    auto state = auraBattleState();
+    auto state = auraBattleState(1);
+    state.units.requireCore(1).vitals.maxHp = 2249;
+    state.units.requireCore(2).vitals.maxHp = 1000;
     auto request = fixedCircleAreaRequest(0, 0, {1}, {140, 100, 0}, 0, 45,
         AreaMergePolicy::Independent);
     request.modifiers = {{.kind = AreaModifierKind::PeriodicDamage,
-        .relation = EffectTeamFilter::Enemy, .amount = {.flat = 45},
+        .relation = EffectTeamFilter::Enemy, .amount = {.flat = 25}, .targetMaxHpPercent = {.flat = 2},
         .intervalFrames = 20, .overlap = AreaOverlapPolicy::Add}};
     BattleAreaEffectSystem::create(state.areas, request);
     request.durationFrames = 25;
@@ -143,12 +145,15 @@ TEST_CASE("Independent ground fire keeps damaging after caster death until each 
     CHECK_FALSE(state.units.requireCore(0).alive);
     REQUIRE(state.areas.areas.size() == 2);
     for (int i = 1; i < 20; ++i) runBattleFrame(state);
+    CHECK(state.units.requireCore(1).vitals.hp == 862);
     CHECK(state.units.requireCore(2).vitals.hp == 910);
     for (int i = 20; i < 40; ++i) runBattleFrame(state);
+    CHECK(state.units.requireCore(1).vitals.hp == 793);
     CHECK(state.units.requireCore(2).vitals.hp == 865);
     REQUIRE(state.areas.areas.size() == 1);
     CHECK(state.areas.areas.front().anchor.fixedPosition.x == 140);
     for (int i = 40; i < 60; ++i) runBattleFrame(state);
+    CHECK(state.units.requireCore(1).vitals.hp == 793);
     CHECK(state.units.requireCore(2).vitals.hp == 865);
     CHECK(state.areas.areas.empty());
 }

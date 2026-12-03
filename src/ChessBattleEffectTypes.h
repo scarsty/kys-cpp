@@ -975,6 +975,7 @@ struct AreaModifier
     EffectTeamFilter relation{ };
     BattleAttribute attribute{ };
     EffectNumber amount;
+    EffectNumber targetMaxHpPercent;
     int percent = 0;
     int intervalFrames{ };
     DamageChannel damageChannel = DamageChannel::All;
