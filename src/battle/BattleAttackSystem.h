@@ -79,6 +79,9 @@ struct BattleAttackPayload
     std::optional<BattleAttackPotencySnapshot> potencySnapshot;
     Pointf position;
     Pointf velocity;
+    std::optional<double> skillProjectileSpeed;
+
+    double derivedProjectileSpeed() const;
 
     BattleAttackPayload() = delete;
 
@@ -254,6 +257,7 @@ struct BattleAttackEvent
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     Pointf position;
     Pointf velocity;
+    double trackingProjectileSpeed{};
     int frame = 0;
     int totalFrame = 0;
 

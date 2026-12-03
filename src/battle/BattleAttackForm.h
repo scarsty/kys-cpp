@@ -46,7 +46,10 @@ inline constexpr bool isBattleWave(BattleAttackForm style)
 }
 
 inline constexpr int battleFanTravelPct(bool ultimate) { return ultimate ? 150 : 100; }
-inline constexpr int battleRingRadiusPct(bool ultimate) { return ultimate ? 100 : 80; }
+inline constexpr double battleAttackTravelSpeed(BattleAttackForm form, bool ultimate, double projectileSpeed)
+{
+    return form == BattleAttackForm::Ring && !ultimate ? projectileSpeed * 0.8 : projectileSpeed;
+}
 inline constexpr int battleTravelDecayTenths(BattleAttackForm form) { return form == BattleAttackForm::Ring ? 5 : 3; }
 inline constexpr int BattleRingEdgeStrengthPct = 100 - 10 * battleTravelDecayTenths(BattleAttackForm::Ring);
 inline constexpr std::pair<int, int> battleTravelStrengthRatio(BattleAttackForm form, int frame, int totalFrames)

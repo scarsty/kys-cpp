@@ -233,6 +233,7 @@ struct HeadlessBattleAttackPayloadDigest
     float travelOriginZ{};
     std::vector<int> additionalHitStrengthPcts;
     int sharedMeleeSplashCount{};
+    std::optional<double> skillProjectileSpeed;
 };
 
 struct HeadlessBattleLiveAttackDigest
@@ -634,6 +635,7 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.travelOrigin.z,
         payload.additionalHitStrengthPcts,
         payload.sharedMeleeSplashCount,
+        payload.skillProjectileSpeed,
     };
 }
 

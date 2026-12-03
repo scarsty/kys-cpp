@@ -285,7 +285,8 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     wave.state.delivery = BattleAttackDelivery::effect();
     wave.state.attackForm = BattleAttackForm::Ring;
     wave.state.totalFrame = 3;
-    wave.state.velocity = {100, 0};
+    wave.state.velocity = {static_cast<float>(step), 0};
+    wave.state.skillProjectileSpeed = 100;
     wave.state.through = true;
     world.addAttack(std::move(wave), pending);
     const auto first = world.tick(units);
@@ -297,7 +298,8 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
         if (event.type == BattleAttackEventType::Hit)
         {
             CHECK(event.attackForm == BattleAttackForm::Ring);
-            CHECK(event.velocity.norm() == Catch::Approx(100));
+            CHECK(event.velocity.norm() == Catch::Approx(step));
+            CHECK(event.trackingProjectileSpeed == Catch::Approx(100));
         }
     const auto second = world.tick(units);
     CHECK(hasEvent(second, BattleAttackEventType::Hit, 10, 4));

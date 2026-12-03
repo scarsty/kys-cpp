@@ -1648,10 +1648,20 @@ TEST_CASE("BattleFrameRunner_TypedSpiralBleedCarriesCastLineageAndWork", "[battl
     };
     state.effectRules.append(spiralBinding, spiralRule);
 
-    configureRuntimeActionPlan(state, frameCastInput(0, 1));
+    auto cast = frameCastInput(0, 1);
     auto pending = framePendingCastAction();
     pending.skillPlan.id = 301;
-    setTrackedPendingCast(state, 0, std::move(pending), true);
+    bool ultimate = true;
+    SECTION("ultimate projectile") {}
+    SECTION("a normal ring shrinks its wavefront and preserves spiral growth")
+    {
+        ultimate = false;
+        cast.geometry.projectileSpeed = 10;
+        cast.normalSkill.rangedForm = BattleAttackForm::Ring;
+        pending.skillPlan = cast.normalSkill;
+    }
+    configureRuntimeActionPlan(state, cast);
+    setTrackedPendingCast(state, 0, std::move(pending), ultimate);
 
     runBattleFrame(state);
 
@@ -1664,6 +1674,16 @@ TEST_CASE("BattleFrameRunner_TypedSpiralBleedCarriesCastLineageAndWork", "[battl
             return attack.state.scriptedBleedStacks == 2;
     });
     REQUIRE(spiralIt != attacks.end());
+    CHECK(spiralIt->spiralRadiusGrowth == Catch::Approx(cast.geometry.projectileSpeed * 0.9));
+    if (!ultimate)
+    {
+        const auto wave = std::ranges::find_if(attacks, [](const BattleAttackInstance& attack)
+        {
+            return attack.state.attackForm == BattleAttackForm::Ring;
+        });
+        REQUIRE(wave != attacks.end());
+        CHECK(wave->state.velocity.norm() == Catch::Approx(8));
+    }
     REQUIRE(spiralIt->provenance.valid());
     CHECK(spiralIt->provenance.cast.magicId == 301);
     CHECK_FALSE(spiralIt->provenance.rootAttack);

@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <format>
 #include <limits>
 #include <utility>
@@ -18,14 +17,6 @@ namespace KysChess::Battle
 {
 namespace
 {
-double pointMagnitude(const Pointf& point)
-{
-    return std::sqrt(
-        static_cast<double>(point.x) * point.x
-        + static_cast<double>(point.y) * point.y
-        + static_cast<double>(point.z) * point.z);
-}
-
 BattleLogEvent statusEvent(int sourceUnitId, int targetUnitId, std::string text)
 {
     BattleLogEvent event;
@@ -79,7 +70,7 @@ BattleAttackSpawnRequest makeNearbyFollowUpSpawn(
 {
     assert(command.prototype.provenance.valid());
     const auto targetPosition = target.motion.position;
-    const double projectileSpeed = command.projectileSpeed > 0.0
+    const double projectileSpeed = command.projectileSpeed > 0.01
         ? command.projectileSpeed
         : context.projectileSpeed;
     BattleAttackSpawnRequest request{ BattleAttackPayload(
@@ -910,9 +901,6 @@ BattleHitResolutionResult BattleHitResolver::resolve(
 
     if (!input.attackEvent.suppressNearbyTrackingProjectileProc)
     {
-        const double attackerProjectileSpeed = pointMagnitude(input.attackEvent.velocity) > 0.01
-            ? pointMagnitude(input.attackEvent.velocity)
-            : 0.0;
         for (const auto& proc : input.nearbyTrackingProcs)
         {
             if (!random.combatChance(proc.chancePct, proc.luckChancePct))
@@ -926,7 +914,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 input.defender.id,
                 proc.behavior.rangePixels,
                 proc.behavior.damagePct,
-                attackerProjectileSpeed,
+                input.attackEvent.trackingProjectileSpeed,
             });
             result.activatedRuntimeRules.push_back(proc.rule);
         }

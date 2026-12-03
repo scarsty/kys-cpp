@@ -728,7 +728,7 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         CHECK(normalRing.strengthPct == 100);
         CHECK(ring.velocity.norm() == Catch::Approx(input.geometry.projectileSpeed));
         CHECK(normalRing.totalFrame == ring.totalFrame);
-        CHECK(normalRing.velocity.norm() == Catch::Approx(input.geometry.projectileSpeed));
+        CHECK(normalRing.velocity.norm() == Catch::Approx(0.8 * input.geometry.projectileSpeed));
         const auto chain = cast(operation, Chain, true);
         const auto ordinaryChain = cast(operation, Chain, false);
         CHECK(chain.bounceRemaining == ordinaryChain.bounceRemaining + 1);

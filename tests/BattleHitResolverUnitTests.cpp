@@ -652,7 +652,8 @@ TEST_CASE("BattleHitResolver emits typed nearby tracking follow-up and activatio
 {
     auto input = hitInput();
     input.attackEvent.attackForm = BattleAttackForm::Ring;
-    input.attackEvent.velocity = { 4.0f, 0.0f, 0.0f };
+    input.attackEvent.velocity = { 3.2f, 0.0f, 0.0f };
+    input.attackEvent.trackingProjectileSpeed = 4.0;
     input.nearbyTrackingProcs.push_back(nearbyTrackingProc());
 
     const auto result = resolveHit(input);

@@ -1066,22 +1066,51 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
         EffectEvent::MainProjectileBeforeDamage,
         EffectActionValue{ nearbyTracking });
 
-    BattleAttackInstance projectile{ ordinaryProjectilePayload() };
-    projectile.id = 10;
-    projectile.state.attackSourceUnitId = 0;
-    projectile.state.skillId = 101;
-    projectile.state.skillMagicPower = 480;
-    projectile.state.totalFrame = 30;
-    projectile.state.operationType = BattleOperationType::RangedProjectile;
-    projectile.state.visualEffectId = 44;
-    projectile.state.position = { 100, 100, 0 };
-    projectile.state.velocity = { 5, 0, 0 };
-    appendTrackedAttack(state, std::move(projectile));
-
-    auto result = runBattleFrame(state);
+    BattlePresentationFrame result;
+    double expectedTrackingSpeed = 5;
+    SECTION("a projectile without a skill launch speed passes on its contact speed")
+    {
+        BattleAttackInstance projectile{ ordinaryProjectilePayload() };
+        projectile.id = 10;
+        projectile.state.attackSourceUnitId = 0;
+        projectile.state.skillId = 101;
+        projectile.state.skillMagicPower = 480;
+        projectile.state.totalFrame = 30;
+        projectile.state.operationType = BattleOperationType::RangedProjectile;
+        projectile.state.visualEffectId = 44;
+        projectile.state.position = { 100, 100, 0 };
+        projectile.state.velocity = { 5, 0, 0 };
+        appendTrackedAttack(state, std::move(projectile));
+        result = runBattleFrame(state);
+    }
+    SECTION("a normal ring reports its actual endpoint and launches tracking shots at skill speed")
+    {
+        auto input = frameCastInput(0, 1);
+        input.unit.position = {100, 100, 0};
+        input.targetPosition = {105, 100, 0};
+        input.normalSkill.rangedForm = BattleAttackForm::Ring;
+        input.normalSkill.forceRanged = true;
+        input.normalSkill.magicPower = 480;
+        input.geometry.projectileSpeed = 10;
+        input.geometry.projectileBaseTravel = 100;
+        auto cast = BattleCastPlanner().commitSelectedCast(input, false, input.normalSkill.operation());
+        REQUIRE(cast.attackSpawnRequests.size() == 1);
+        queueTrackedAttack(state, std::move(cast.attackSpawnRequests.front()));
+        state.attacks.waveTargetRadius = 4;
+        result = runBattleFrame(state);
+        const auto moved = std::ranges::find(result.visualEvents, BattleVisualEventType::ProjectileMoved,
+            &BattleVisualEvent::type);
+        REQUIRE(moved != result.visualEvents.end());
+        CHECK(moved->velocity.x == Catch::Approx(8));
+        CHECK(moved->position.x == Catch::Approx(108));
+        CHECK(moved->travelTarget.x == Catch::Approx(180));
+        expectedTrackingSpeed = 10;
+    }
 
     CHECK(damageLogAmountsFor(result, 1).size() == 1);
     REQUIRE(state.nextFrame.queuedAttacks().size() == 2);
+    for (const auto& request : state.nextFrame.queuedAttacks())
+        CHECK(request.initial.velocity.norm() == Catch::Approx(expectedTrackingSpeed));
     CHECK(state.nextFrame.queuedAttacks()[0].initial.attackSourceUnitId == 0);
     CHECK(state.nextFrame.queuedAttacks()[0].initial.preferredTargetUnitId == 1);
     CHECK(state.nextFrame.queuedAttacks()[0].initial.suppressNearbyTrackingProjectileProc);

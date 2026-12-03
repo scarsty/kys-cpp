@@ -858,7 +858,7 @@ double committedCastProjectileSpeed(const BattleActionCommitResult& result, doub
     assert(fallbackSpeed >= 0.0);
     for (const auto& request : result.attackSpawnRequests)
     {
-        const double speed = request.initial.velocity.norm();
+        const double speed = request.initial.derivedProjectileSpeed();
         if (speed > 0.01)
         {
             return speed;

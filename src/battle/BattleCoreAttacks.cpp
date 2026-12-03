@@ -441,7 +441,10 @@ void applyAreaAttackSpawnModifiers(
     {
         const int scalePct = 100 + *modifiers.speedPct;
         assert(scalePct > 0);
-        request.initial.velocity *= static_cast<float>(scalePct) / 100.0f;
+        const float speedScale = static_cast<float>(scalePct) / 100.0f;
+        request.initial.velocity *= speedScale;
+        if (request.initial.skillProjectileSpeed)
+            *request.initial.skillProjectileSpeed *= speedScale;
         request.initial.totalFrame = std::max(
             1,
             (request.initial.totalFrame * 100 + scalePct - 1) / scalePct);

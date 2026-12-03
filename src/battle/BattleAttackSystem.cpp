@@ -80,6 +80,10 @@ BattleAttackEvent makeAttackEvent(
     event.unitId = unitId;
     applyAttackInstance(event, attack);
     event.frame = attack.frame;
+    if (type == BattleAttackEventType::Hit)
+    {
+        event.trackingProjectileSpeed = attack.state.derivedProjectileSpeed();
+    }
     return event;
 }
 
@@ -98,6 +102,12 @@ bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
 }
 
 }  // namespace
+
+double BattleAttackPayload::derivedProjectileSpeed() const
+{
+    if (skillProjectileSpeed) return *skillProjectileSpeed;
+    return Point_<double>{velocity.x, velocity.y, velocity.z}.norm();
+}
 
 std::int64_t BattleAttackEvent::hitPotencyBasisPoints() const
 {
@@ -770,11 +780,7 @@ void BattleAttackState::moveAttack(BattleAttackInstance& attack) const
     }
 
     attack.state.velocity += attack.acceleration;
-    // 縮短環形波前行程；命中衍生的追蹤彈沿用武功原本的彈速。
-    if (attack.state.attackForm == BattleAttackForm::Ring)
-        attack.state.position += attack.state.velocity * (battleRingRadiusPct(attack.provenance.cast.ultimate) / 100.0f);
-    else
-        attack.state.position += attack.state.velocity;
+    attack.state.position += attack.state.velocity;
     attack.previousPosition = positionBeforeMove;
     if (attack.frame == 1
         && !isBattleWave(attack.state.attackForm)
@@ -953,6 +959,7 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
 
     // 彈射改為兩幀一節的傳導；選敵、反射、命中來源及額外傷害仍走正式結算。
     bounce.state.attackForm = BattleAttackForm::Chain;
+    bounce.state.skillProjectileSpeed.reset();
     bounce.state.travelOrigin = hitTarget.motion.position;
     bounce.state.position = hitTarget.motion.position;
     bounce.previousPosition = bounce.state.position;

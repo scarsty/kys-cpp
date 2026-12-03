@@ -312,7 +312,8 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     else
     {
         const double speed = projectileSpeedForSkill(input.geometry, selectedSkill);
-        hit.velocity = scaled(facing, speed);
+        hit.skillProjectileSpeed = speed;
+        hit.velocity = scaled(facing, battleAttackTravelSpeed(form, ultimate, speed));
         hit.totalFrame = projectileFramesForSelectDistance(input.geometry, selectedSkill.selectDistance, speed,
             form == BattleAttackForm::Fan ? battleFanTravelPct(ultimate) : 100);
         hit.through = form == BattleAttackForm::Ranged && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2);

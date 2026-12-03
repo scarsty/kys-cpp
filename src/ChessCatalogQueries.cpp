@@ -210,7 +210,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         const bool fan = form == Fan;
         const double speed = cast.projectileSpeed * settings.projectileSpeedPct / 100.0;
         const int travelPct = fan ? Battle::battleFanTravelPct(ultimate) : 100;
-        const double waveSpeed = fan ? speed : speed * Battle::battleRingRadiusPct(ultimate) / 100.0;
+        const double waveSpeed = Battle::battleAttackTravelSpeed(form, ultimate, speed);
         const double radius = waveSpeed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, travelPct);
         result.shape = fan ? "fan_wave" : "ring_wave";
         result.geometry += fan ? std::format("，由身前向前掃，波前半徑約{:.0f}像素", radius)
