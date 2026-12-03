@@ -244,6 +244,7 @@ struct BattleAttackEvent
     int strengthPct = 100;
     std::vector<int> additionalHitStrengthPcts;
     int bounceDamageReductionPct{};
+    BattleAttackForm attackForm{};
     int sharedMeleeSplashCount{};
     bool suppressNearbyTrackingProjectileProc = false;
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
@@ -255,6 +256,9 @@ struct BattleAttackEvent
     Pointf velocity;
     int frame = 0;
     int totalFrame = 0;
+
+    bool isScriptedImpact() const { return scriptedDamage > 0 || scriptedStunFrames > 0 || scriptedBleedStacks > 0; }
+    int hitPotencyBasisPoints() const;
 };
 
 struct BattleHitSettlementResult

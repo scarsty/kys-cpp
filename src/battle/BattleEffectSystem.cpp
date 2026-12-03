@@ -2592,7 +2592,7 @@ bool BattleEffectRuleStore::tryActivateRuntimeRule(
         return false;
     }
     const auto& bound = rules_[ruleIndexByKey_.at(runtimeKey(binding, ruleId))];
-    if (!random.combatChance(bound.rule().chancePct, luckChancePct))
+    if (!random.combatChance(bound.rule().chancePct.value_or(100), luckChancePct))
     {
         return false;
     }
@@ -3649,6 +3649,23 @@ BattleEffectDispatchResult BattleEffectSystem::dispatch(BattleEffectRuleStore& s
 
 namespace
 {
+double effectActivationChancePct(const EffectRule& rule, const EffectEventContext& context)
+{
+    if (!rule.chancePct) return 100.0;
+    if (const auto* hit = std::get_if<HitEventData>(&context.payload);
+        hit && hit->provenance.cast.sourceUnitId == context.scope.owner->id)
+    {
+        return hit->provenance.hitProcChancePct(rule.chancePct);
+    }
+    if (const auto* damage = std::get_if<DamageResultEventData>(&context.payload);
+        damage && damage->attackerBefore && damage->attackerBefore->id == context.scope.owner->id)
+    {
+        if (const auto* attack = std::get_if<EffectAttackDamageOrigin>(&damage->origin))
+            return attack->provenance.hitProcChancePct(rule.chancePct);
+    }
+    return *rule.chancePct;
+}
+
 void evaluateOrdinaryRule(
     EffectStateAccess state,
     std::span<const BoundEffectRule> rules,
@@ -3746,6 +3763,7 @@ void evaluateOrdinaryRule(
     std::pmr::vector<const EffectUnitSnapshot*> activationTargets(&memory);
     activationTargets.reserve(eligibleTargets.size());
     const int luckChancePct = effectOwnerLuckChancePct(bound, *ruleContext);
+    const double chancePct = effectActivationChancePct(bound.rule(), *ruleContext);
     if (bound.rule().activationLimit)
     {
         const auto* cast = effectCastProvenance(*ruleContext);
@@ -3775,7 +3793,7 @@ void evaluateOrdinaryRule(
                 break;
             }
             }
-            if (random.combatChance(bound.rule().chancePct, luckChancePct))
+            if (random.combatChance(chancePct, luckChancePct))
             {
                 activationTargets.push_back(target);
             }
@@ -3783,7 +3801,7 @@ void evaluateOrdinaryRule(
     }
     else
     {
-        if (!random.combatChance(bound.rule().chancePct, luckChancePct))
+        if (!random.combatChance(chancePct, luckChancePct))
         {
             return;
         }

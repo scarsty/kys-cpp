@@ -604,9 +604,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     BattleRuntimeRandom& random) const
 {
     assert(input.defender.id >= 0);
-    const bool scriptedInput = input.attackEvent.scriptedDamage > 0
-        || input.attackEvent.scriptedStunFrames > 0
-        || input.attackEvent.scriptedBleedStacks > 0;
+    const bool scriptedInput = input.attackEvent.isScriptedImpact();
     assert(input.attacker.id >= 0 || scriptedInput);
 
     BattleHitResolutionResult result;
@@ -711,6 +709,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     BattleHitShapeInput shapeInput;
     shapeInput.baseDamage = input.skill.resolvedBaseDamage;
     shapeInput.strengthPct = input.attackEvent.strengthPct;
+    shapeInput.attackForm = input.attackEvent.attackForm;
     shapeInput.frame = input.attackEvent.frame;
     shapeInput.totalFrame = input.attackEvent.totalFrame;
     shapeInput.impactPosition = input.attackEvent.position;
@@ -800,7 +799,8 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     }
 
     const int offensiveCooldownExtendPct = random.combatChance(
-        input.attackerCooldownExtensionChancePct, input.attacker.luckChancePct)
+        input.attackEvent.provenance.hitProcChancePct(input.attackerCooldownExtensionChancePct),
+        input.attacker.luckChancePct)
         ? input.attackerCooldownExtensionPct
         : 0;
     if (offensiveCooldownExtendPct > 0)

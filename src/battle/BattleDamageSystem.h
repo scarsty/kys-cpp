@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Point.h"
+#include "BattleAttackForm.h"
 #include "BattleFixed.h"
 #include "BattleHealSystem.h"
 #include "BattleLethalRecovery.h"
@@ -143,6 +144,7 @@ struct BattleHitShapeInput
 {
     BattleFixed baseDamage;
     int strengthPct = 100;
+    BattleAttackForm attackForm{};
     int frame = 0;
     int totalFrame = 1;
     Pointf impactPosition;

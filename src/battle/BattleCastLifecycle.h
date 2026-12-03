@@ -110,6 +110,10 @@ struct BattleAttackProvenance
     bool rootAttack = false;
     bool mainProjectile = true;
     SharedHitGroupId sharedHitGroupId{ };
+    // 命中時結算；近戰濺射先分攤威力，再將觸發倍率封頂於一倍。
+    int hitPotencyBasisPoints = 10'000;
+
+    double hitProcChancePct(std::optional<int> baseChancePct) const;
 
     bool valid() const { return cast.valid() && attackId.valid(); }
 };

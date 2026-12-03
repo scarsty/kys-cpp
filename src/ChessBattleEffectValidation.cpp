@@ -467,7 +467,7 @@ bool isPeriodicStatusRule(const EffectRule& rule)
 
 bool hasDefaultStatusTriggerAccounting(const EffectRule& rule)
 {
-    return rule.chancePct == 100
+    return rule.chancePct.value_or(100) == 100
         && rule.maxActivations == 0
         && rule.sharedCooldownFrames == 0
         && rule.everyNthEvent == 0
@@ -616,7 +616,7 @@ bool validatePersistentStatusRule(const EffectRule& rule, std::string& error)
         return false;
     }
     if (!rule.conditions.empty()
-        || rule.chancePct != 100
+        || rule.chancePct.value_or(100) != 100
         || rule.maxActivations != 0
         || rule.sharedCooldownFrames != 0
         || rule.intervalFrames != 0
@@ -2062,7 +2062,7 @@ bool validateBattleInitializedRule(const EffectRule& rule, std::string& error)
         error = "戰鬥初始化不提供施放識別";
         return false;
     }
-    if (rule.chancePct != 100
+    if (rule.chancePct.value_or(100) != 100
         || rule.maxActivations != 0
         || rule.sharedCooldownFrames != 0
         || rule.intervalFrames != 0
@@ -2194,7 +2194,7 @@ bool validateEffectRule(
         error = "觀察範圍不支援此時機或作者脈絡";
         return false;
     }
-    if (rule.chancePct < 0 || rule.chancePct > 100)
+    if (rule.chancePct.value_or(100) < 0 || rule.chancePct.value_or(100) > 100)
     {
         error = "觸發機率必須介於 0 與 100";
         return false;
@@ -2348,7 +2348,7 @@ bool validateEffectRule(
                 {
                     return !std::holds_alternative<IsMainProjectileCondition>(condition);
                 })
-            || rule.chancePct != 100
+            || rule.chancePct.value_or(100) != 100
             || rule.maxActivations != 0
             || rule.sharedCooldownFrames != 0
             || rule.intervalFrames != 0
@@ -2405,7 +2405,7 @@ bool validateEffectRule(
     const bool exactRuntimeChanceIsConsumed = rule.actions.size() == 1
         && exactRuntimeActionConsumesRuleChance(rule.actions.front());
     if (hasExactRuntimeAction
-        && ((rule.chancePct != 100 && !exactRuntimeChanceIsConsumed)
+        && ((rule.chancePct.value_or(100) != 100 && !exactRuntimeChanceIsConsumed)
             || rule.everyNthEvent > 0
             || rule.repetitionCount
             || rule.activationLimit

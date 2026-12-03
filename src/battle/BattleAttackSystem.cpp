@@ -49,6 +49,7 @@ void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& sta
     event.track = state.track;
     event.through = state.through;
     event.strengthPct = state.strengthPct;
+    event.attackForm = state.attackForm;
     event.additionalHitStrengthPcts = state.additionalHitStrengthPcts;
     event.sharedMeleeSplashCount = state.sharedMeleeSplashCount;
     event.suppressNearbyTrackingProjectileProc = state.suppressNearbyTrackingProjectileProc;
@@ -97,6 +98,14 @@ bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
 }
 
 }  // namespace
+
+int BattleAttackEvent::hitPotencyBasisPoints() const
+{
+    const int bounceStrengthPct = 100 - bounceDamageReductionPct;
+    if (isScriptedImpact()) return 100 * bounceStrengthPct;
+    const auto [numerator, denominator] = battleTravelStrengthRatio(attackForm, frame, totalFrame);
+    return static_cast<int>(static_cast<std::int64_t>(strengthPct) * bounceStrengthPct * numerator / denominator);
+}
 
 void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
 {

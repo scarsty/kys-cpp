@@ -465,7 +465,7 @@ std::optional<CanonicalPoisonDamageCapability> canonicalPoisonDamageCapability(
             && rule.castMatch == EffectCastMatch::BoundMagic
             && rule.selector == holder
             && rule.conditions.empty()
-            && rule.chancePct == 100
+            && rule.chancePct.value_or(100) == 100
             && rule.maxActivations == 0
             && rule.sharedCooldownFrames == 0
             && rule.intervalFrames == CanonicalPoisonIntervalFrames

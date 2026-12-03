@@ -41,7 +41,7 @@ int BattleRuntimeRandom::nextInt(int upperBound)
     return static_cast<int>(rand_() % static_cast<std::uint32_t>(upperBound));
 }
 
-bool BattleRuntimeRandom::chance(int chancePct)
+bool BattleRuntimeRandom::chance(double chancePct)
 {
     assert(chancePct >= 0);
     assert(chancePct <= 100);
@@ -53,10 +53,10 @@ bool BattleRuntimeRandom::chance(int chancePct)
     {
         return true;
     }
-    return nextPercent() < static_cast<double>(chancePct);
+    return nextPercent() < chancePct;
 }
 
-bool BattleRuntimeRandom::combatChance(int chancePct, int luckChancePct)
+bool BattleRuntimeRandom::combatChance(double chancePct, int luckChancePct)
 {
     if (chancePct <= 0 || chancePct >= 100)
     {

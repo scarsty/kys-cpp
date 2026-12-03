@@ -16,8 +16,8 @@ public:
     void restore(std::uint64_t rawDrawCount);
     double nextPercent();
     int nextInt(int upperBound);
-    bool chance(int chancePct);
-    bool combatChance(int chancePct, int luckChancePct);
+    bool chance(double chancePct);
+    bool combatChance(double chancePct, int luckChancePct);
 
     template <typename Result, typename Retry>
     Result combatChanceRetry(int luckChancePct, Result original, Retry retry)

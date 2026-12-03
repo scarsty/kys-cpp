@@ -850,15 +850,16 @@ struct HitPoison final : GameplayEffectDefinition
         {Parameter<HitPoison>{{"中毒次數", 1, 1000}, &HitPoison::中毒次數},
          Parameter<HitPoison>{{"生命傷害百分比", 0, 1000000}, &HitPoison::生命傷害百分比}}};
     std::string_view name() const override { return Name; }
-    std::vector<EffectRule> buildRules() const override
+    static EffectRule rule(int ticks, int damagePct, std::optional<int> chancePct = std::nullopt)
     {
-        return {EffectRule{
+        return EffectRule{
             .event = EffectEvent::HitBeforeDamage,
             .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .chancePct = chancePct,
             .actions = {EffectAction{
                 .value = ApplyStatusAction{
-                    .durationFrames = 中毒次數 * CanonicalPoisonIntervalFrames,
-                    .quantity = SetStatusTriggerCharges{.count = 中毒次數},
+                    .durationFrames = ticks * CanonicalPoisonIntervalFrames,
+                    .quantity = SetStatusTriggerCharges{.count = ticks},
                     .reapplication = StatusReapplicationPolicy::KeepHigherDamage,
                     .poisonSameEventMerge = PoisonSameEventMerge::SumDamagePercent,
                     .behavior = std::make_shared<StatusBehaviorDefinition>(StatusBehaviorDefinition{
@@ -871,15 +872,41 @@ struct HitPoison final : GameplayEffectDefinition
                             .actions
                             = {EffectAction{.value = DealDamageAction{.amount
                                                                       = EffectNumber{.base = EffectNumberBase::TargetCurrentHp,
-                                                                                     .percent = 生命傷害百分比,
+                                                                                     .percent = damagePct,
                                                                                      .minimum = 1},
                                                                       .kind = BattleDamageKind::Poison}},
-                               EffectAction{.value = ConsumeThisStatusAction{}}}}}})}}}}};
+                               EffectAction{.value = ConsumeThisStatusAction{}}}}}})}}}};
+    }
+    std::vector<EffectRule> buildRules() const override
+    {
+        return {rule(中毒次數, 生命傷害百分比)};
     }
     std::string describe(EffectDescriptionStyle) const override
     {
         return std::format("命中使目標中毒，每{}幀造成其當前生命{}%的傷害，共{}次",
             CanonicalPoisonIntervalFrames, 生命傷害百分比, 中毒次數);
+    }
+};
+
+struct ChanceHitPoison final : GameplayEffectDefinition
+{
+    int 機率百分比{};
+    int 中毒次數{};
+    int 生命傷害百分比{};
+    static constexpr std::string_view Name = "機率命中施毒";
+    static constexpr auto Parameters = std::array<Parameter<ChanceHitPoison>, 3>{{
+        {{"機率百分比", 0, 100}, &ChanceHitPoison::機率百分比},
+        {{"中毒次數", 1, 1000}, &ChanceHitPoison::中毒次數},
+        {{"生命傷害百分比", 0, 1000000}, &ChanceHitPoison::生命傷害百分比}}};
+    std::string_view name() const override { return Name; }
+    std::vector<EffectRule> buildRules() const override
+    {
+        return {HitPoison::rule(中毒次數, 生命傷害百分比, 機率百分比)};
+    }
+    std::string describe(EffectDescriptionStyle) const override
+    {
+        return std::format("命中施毒基礎機率{}%（依命中威力調整），每{}幀造成目標當前生命{}%的傷害，共{}次",
+            機率百分比, CanonicalPoisonIntervalFrames, 生命傷害百分比, 中毒次數);
     }
 };
 
@@ -1247,6 +1274,7 @@ void appendStatusEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<InitialShield<BattleResource::StaggerShield>>());
     entries.push_back(registration<CastInvincibility>());
     entries.push_back(registration<HitPoison>());
+    entries.push_back(registration<ChanceHitPoison>());
     entries.push_back(registration<HitSpreadPoison>());
     entries.push_back(registration<HitHuagong>());
     entries.push_back(registration<KillInvincibility>());

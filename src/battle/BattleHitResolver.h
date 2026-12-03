@@ -194,7 +194,7 @@ struct BattleRuntimeEffectRuleHandle
 
 struct BattleKnockbackProcDescriptor
 {
-    int chancePct{};
+    double chancePct{};
     int luckChancePct{};
     ForceMoveAction action;
 };
@@ -202,7 +202,7 @@ struct BattleKnockbackProcDescriptor
 struct BattleNearbyTrackingProcDescriptor
 {
     BattleRuntimeEffectRuleHandle rule;
-    int chancePct{};
+    double chancePct{};
     int luckChancePct{};
     NearbyTrackingAttackBehavior behavior;
 };

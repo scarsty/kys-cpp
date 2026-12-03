@@ -45,7 +45,8 @@ struct RuntimeMainHitPolicies
 };
 
 RuntimeMainHitPolicies runtimeMainHitPolicies(
-    std::span<const EffectExactRuntimeRuleMatch> matches)
+    std::span<const EffectExactRuntimeRuleMatch> matches,
+    const BattleAttackProvenance& hit)
 {
     RuntimeMainHitPolicies result;
     for (const auto& match : matches)
@@ -58,7 +59,7 @@ RuntimeMainHitPolicies runtimeMainHitPolicies(
                 movement && movement->distancePixels > 0)
             {
                 result.knockbackProcs.push_back({
-                    .chancePct = bound.rule().chancePct,
+                    .chancePct = hit.hitProcChancePct(bound.rule().chancePct),
                     .luckChancePct = match.luckChancePct,
                     .action = *movement,
                 });
@@ -74,7 +75,7 @@ RuntimeMainHitPolicies runtimeMainHitPolicies(
             {
                 result.nearbyTrackingProcs.push_back({
                     .rule = { bound.binding, bound.rule().id },
-                    .chancePct = bound.rule().chancePct,
+                    .chancePct = hit.hitProcChancePct(bound.rule().chancePct),
                     .luckChancePct = match.luckChancePct,
                     .behavior = *nearby,
                 });
@@ -1047,6 +1048,8 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
             + (index < static_cast<size_t>(budget % targets.size()) ? 1 : 0);
     };
     const auto originalCommands = result.commands;
+    const int splashPotency = static_cast<int>(static_cast<std::int64_t>(event.provenance.hitPotencyBasisPoints)
+        * event.sharedMeleeSplashCount / static_cast<int>(targets.size()));
     for (const auto& command : originalCommands)
     {
         for (size_t i = 0; i < targets.size(); ++i)
@@ -1060,6 +1063,7 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
                 splash.executeThresholdPct = 0;
                 splash.frozenFrames = 0;
                 splash.provenance.mainProjectile = false;
+                splash.provenance.hitPotencyBasisPoints = splashPotency;
                 splash.segments = battleLogText("近戰分攤濺射", BattleLogTextTone::SkillName);
                 result.commands.push_back(std::move(splash));
             }
@@ -1072,6 +1076,7 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
                 splash.targetUnitId = targets[i];
                 splash.damage.hitstunFrames = 0;
                 splash.provenance.mainProjectile = false;
+                splash.provenance.hitPotencyBasisPoints = splashPotency;
                 result.commands.push_back(std::move(splash));
             }
         }
@@ -1088,7 +1093,7 @@ enum class TypedHitResult
 TypedHitResult resolveTypedHitEvent(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
-    const BattleAttackEvent& event,
+    BattleAttackEvent& event,
     bool physicalContact = true)
 {
     if (event.type != BattleAttackEventType::Hit)
@@ -1096,6 +1101,7 @@ TypedHitResult resolveTypedHitEvent(
         return TypedHitResult::NoFollowUp;
     }
     assert(event.provenance.valid());
+    event.provenance.hitPotencyBasisPoints = event.hitPotencyBasisPoints();
     const auto hitEvent = makeHitEffectEvent(
         state,
         event,
@@ -1171,7 +1177,7 @@ TypedHitResult resolveTypedHitEvent(
             state.effectRules,
             owned.context(),
             state.random);
-        mainHitPolicies = runtimeMainHitPolicies(exactMatches);
+        mainHitPolicies = runtimeMainHitPolicies(exactMatches, event.provenance);
         reduceDispatched(BattleEffectEventBridge().dispatch(state, owned));
     }
     auto hitDispatched = BattleEffectEventBridge().dispatch(state, hitEvent);
@@ -1283,7 +1289,7 @@ void advanceAttacksAndResolveHits(
     state.attacks.tick(state.units, state.castLifecycle, attackEvents);
     for (std::size_t i = 0; i < attackEvents.size(); ++i)
     {
-        const auto event = attackEvents[i];
+        auto event = attackEvents[i];
         const auto hitResult = resolveTypedHitEvent(state, frame, event);
         if (hitResult == TypedHitResult::AreaMiss)
         {

@@ -3045,6 +3045,39 @@ TEST_CASE("琴棋書畫 shares a team roll and retains independent per-target ch
     CHECK(rng.rawDrawCount() == expectedDraws);
 }
 
+TEST_CASE("Direct outgoing hit rolls scale with potency and preserve unconditional effects", "[battle][effect][potency]")
+{
+    const auto owner = makeUnit(1, 0, 1000, 1000);
+    const auto enemy = makeUnit(2, 1, 1000, 1000);
+    const std::vector units{owner, enemy};
+    const auto binding = magicBinding();
+    auto hit = attackProvenance(59);
+    hit.hitPotencyBasisPoints = 2500;
+    auto postHit = DamageResultEventData{
+        .origin = EffectAttackDamageOrigin{hit}, .attackerBefore = owner, .defenderBefore = enemy, .defenderAfter = enemy};
+    const auto checkRolls = [&](EffectEventData event, std::optional<int> chance, double expectedPct) {
+        auto rule = makeRule(1, event.event, selfSelector(), {effectAction(ChangeResourceAction{})});
+        rule.chancePct = chance;
+        BattleEffectRuleStore store;
+        store.append(binding, rule);
+        BattleRuntimeRandom actual(1234), expected(1234);
+        for (int i = 0; i < 128; ++i)
+        {
+            const auto result = BattleEffectSystem{}.dispatch(store, event, actual);
+            REQUIRE(!result.activations.empty() == expected.chance(expectedPct));
+        }
+        CHECK(actual.rawDrawCount() == expected.rawDrawCount());
+    };
+    checkRolls(makeContext(EffectEvent::DamageResolved, binding, owner, units, postHit), 15, 3.75);
+    checkRolls(makeContext(EffectEvent::DamageResolved, binding, owner, units, postHit), std::nullopt, 100);
+    const auto preHit = makeContext(EffectEvent::HitBeforeDamage, binding, owner, units,
+        HitEventData{.provenance = hit, .targetUnitId = enemy.id, .originalTargetUnitId = enemy.id});
+    checkRolls(preHit, 100, 25);
+    postHit.attackerBefore = enemy;
+    postHit.defenderBefore = postHit.defenderAfter = owner;
+    checkRolls(makeContext(EffectEvent::DamageResolved, binding, owner, units, postHit), 15, 15);
+}
+
 TEST_CASE("BattleEffectSystem distinguishes damage dealt from damage received", "[battle][effect]")
 {
     const auto owner = makeUnit(1, 0, 1000, 1000);

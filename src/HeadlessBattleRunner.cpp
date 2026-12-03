@@ -109,6 +109,7 @@ struct HeadlessBattleAttackProvenanceDigest
     bool rootAttack = false;
     bool mainProjectile = true;
     Battle::SharedHitGroupId sharedHitGroupId{};
+    int hitPotencyBasisPoints = 10'000;
 };
 
 struct HeadlessBattleCastAttackAggregateDigest
@@ -484,6 +485,7 @@ HeadlessBattleAttackProvenanceDigest attackProvenanceDigest(
         provenance.sharedHitGroupId,
     });
     result.attackId = provenance.attackId.value();
+    result.hitPotencyBasisPoints = provenance.hitPotencyBasisPoints;
     return result;
 }
 

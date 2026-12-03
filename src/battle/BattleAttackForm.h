@@ -3,6 +3,7 @@
 #include "BattleOperation.h"
 
 #include <compare>
+#include <utility>
 
 namespace KysChess::Battle
 {
@@ -45,6 +46,17 @@ inline constexpr bool isBattleWave(BattleAttackForm style)
 }
 
 inline constexpr int battleFanTravelPct(bool ultimate) { return ultimate ? 150 : 100; }
+inline constexpr int battleRingRadiusPct(bool ultimate) { return ultimate ? 100 : 80; }
+inline constexpr int battleTravelDecayTenths(BattleAttackForm form) { return form == BattleAttackForm::Ring ? 5 : 3; }
+inline constexpr int BattleRingEdgeStrengthPct = 100 - 10 * battleTravelDecayTenths(BattleAttackForm::Ring);
+inline constexpr std::pair<int, int> battleTravelStrengthRatio(BattleAttackForm form, int frame, int totalFrames)
+{
+    assert(totalFrames > 0 && frame >= 0);
+    const int denominator = totalFrames * 10;
+    const int numerator = denominator - frame * battleTravelDecayTenths(form);
+    assert(numerator >= 0);
+    return {numerator, denominator};
+}
 inline constexpr int BattleRingUltimateBonusPct = 30;
 inline constexpr int BattleChainUltimateOpeningPct = 130;
 inline constexpr int battleChainFalloffPct(const BattleConductionConfig& chain, bool ultimate)

@@ -862,9 +862,8 @@ BattleHitShapeResult BattleDamageSystem::shapeHitDamage(const BattleHitShapeInpu
 
     BattleFixed damage = input.baseDamage;
     damage = damage.scaled(input.strengthPct, 100);
-    const int falloffNumerator = input.totalFrame * 10 - input.frame * 3;
-    assert(falloffNumerator >= 0);
-    damage = damage.scaled(falloffNumerator, input.totalFrame * 10);
+    const auto [numerator, denominator] = battleTravelStrengthRatio(input.attackForm, input.frame, input.totalFrame);
+    damage = damage.scaled(numerator, denominator);
 
     const auto facingArc = classifyBattleFacing(
         input.impactPosition - input.defenderPosition,

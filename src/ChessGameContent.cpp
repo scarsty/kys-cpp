@@ -483,7 +483,7 @@ using RuleContentView = std::tuple<
     int,
     ChessSha256,
     std::vector<ChessSha256>,
-    int,
+    std::optional<int>,
     int,
     int,
     int,

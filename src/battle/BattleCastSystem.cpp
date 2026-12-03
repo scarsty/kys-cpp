@@ -323,6 +323,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
             if (form == BattleAttackForm::Ring)
             {
                 hit.position = input.unit.position;
+                hit.velocity = scaled(hit.velocity, battleRingRadiusPct(ultimate) / 100.0);
                 if (ultimate) hit.strengthPct += BattleRingUltimateBonusPct;
             }
         }

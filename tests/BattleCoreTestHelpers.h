@@ -684,7 +684,7 @@ inline void addTestOwnerRule(
     int ruleId,
     EffectEvent event,
     EffectActionValue action,
-    int chancePct = 100,
+    std::optional<int> chancePct = std::nullopt,
     int intervalFrames = 0)
 {
     EffectRule rule;

@@ -1372,6 +1372,59 @@ TEST_CASE("Seven star combat projectiles respect defence dodge and block", "[bat
     CHECK(damageAgainst(0, BattleAttribute::BlockChance) == 0);
 }
 
+TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump's own potency",
+          "[battle][core][poison][potency]")
+{
+    auto state = attackSuppressionFrameState();
+    const auto definition = KysChess::Test::parsedMagicDefinition(101,
+        "[{類型: 機率命中施毒, 機率百分比: 100, 中毒次數: 3, 生命傷害百分比: 7}]");
+    const auto binding = testOwnerRuleBinding(state, 0, 777);
+    const auto& rule = KysChess::Test::ruleWithEvent(definition, EffectEvent::HitBeforeDamage);
+    REQUIRE(rule.chancePct == 100);
+    state.effectRules.append(binding, rule);
+    for (int id : {1, 2})
+        state.units.requireCore(id).vitals.hp = state.units.requireCore(id).vitals.maxHp = 10000;
+
+    BattleAttackInstance projectile{ordinaryProjectilePayload()};
+    projectile.id = 10;
+    auto& hit = projectile.state;
+    hit.attackSourceUnitId = 0;
+    hit.skillId = 101;
+    hit.skillMagicPower = 900;
+    hit.preferredTargetUnitId = 1;
+    hit.operationType = BattleOperationType::RangedProjectile;
+    hit.position = {100, 100, 0};
+    hit.velocity = {5, 0, 0};
+    hit.totalFrame = 30;
+    bool expectBounce{};
+    SECTION("only the strong ranged follow-up applies poison")
+    {
+        hit.strengthPct = 0;
+        hit.additionalHitStrengthPcts = {200, 0};
+    }
+    SECTION("the opening chain hit poisons and its fully decayed bounce still hits")
+    {
+        hit.attackForm = BattleAttackForm::Chain;
+        hit.strengthPct = 200;
+        hit.bounceRemaining = 1;
+        hit.bounceRange = 100;
+        hit.bounceChancePct = 100;
+        hit.bounceDamageReductionPerBouncePct = 100;
+        expectBounce = true;
+    }
+    appendTrackedAttack(state, std::move(projectile));
+    bool secondTargetDamaged{};
+    for (int frame = 0; frame < 4; ++frame)
+    {
+        const auto result = runBattleFrame(state);
+        secondTargetDamaged |= !damageLogAmountsFor(result, 2).empty();
+    }
+    CHECK(secondTargetDamaged == expectBounce);
+    CHECK(state.effectRules.activationCount(binding, rule.id) == 1);
+    CHECK(state.units.require(1).status.effects.has(BattleStatusKind::Poison));
+    CHECK_FALSE(state.units.require(2).status.effects.has(BattleStatusKind::Poison));
+}
+
 TEST_CASE("Conduction settles each bounce and its additional hits with final damage decay",
           "[battle][core][conduction]")
 {

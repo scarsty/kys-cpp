@@ -45,7 +45,7 @@ const EquipmentDef& requireEquipment(const ChessGameContent& content, int itemId
 
 bool alwaysAppliesOnCast(const EffectRule& rule, bool ultimate)
 {
-    return rule.event == EffectEvent::CastPlanned && rule.chancePct == 100
+    return rule.event == EffectEvent::CastPlanned && rule.chancePct.value_or(100) == 100
         && rule.maxActivations == 0 && rule.everyNthEvent == 0
         && rule.sharedCooldownFrames == 0 && !rule.activationLimit
         && std::ranges::all_of(rule.conditions, [ultimate](const auto& condition) {
@@ -210,10 +210,11 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         const bool fan = form == Fan;
         const double speed = cast.projectileSpeed * settings.projectileSpeedPct / 100.0;
         const int travelPct = fan ? Battle::battleFanTravelPct(ultimate) : 100;
-        const double radius = speed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, travelPct);
+        const double waveSpeed = fan ? speed : speed * Battle::battleRingRadiusPct(ultimate) / 100.0;
+        const double radius = waveSpeed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, travelPct);
         result.shape = fan ? "fan_wave" : "ring_wave";
         result.geometry += fan ? std::format("，由身前向前掃，波前半徑約{:.0f}像素", radius)
-                               : std::format("，從自身向外擴散，半徑約{:.0f}像素", radius);
+                               : std::format("，從自身向外擴散，半徑約{:.0f}像素，隨擴散逐漸減弱至{}%", radius, Battle::BattleRingEdgeStrengthPct);
         if (!fan && ultimate)
             result.geometry += std::format("，主擊威力+{}%", Battle::BattleRingUltimateBonusPct);
         break;

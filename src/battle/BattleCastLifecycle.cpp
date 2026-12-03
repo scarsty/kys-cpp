@@ -35,6 +35,13 @@ void updateDamageAggregate(CastAttackAggregate& attack, CastAggregate& cast, int
 }
 }  // namespace
 
+double BattleAttackProvenance::hitProcChancePct(std::optional<int> baseChancePct) const
+{
+    if (!baseChancePct) return 100.0;
+    assert(hitPotencyBasisPoints >= 0);
+    return *baseChancePct * std::min(hitPotencyBasisPoints, 10'000) / 10'000.0;
+}
+
 BattleAttackProvenance completeAttackProvenance(
     const BattlePendingAttackProvenance& pending,
     BattleAttackId attackId)

@@ -489,9 +489,9 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
-    CHECK(ring.geometry == "環形，從自身向外擴散，半徑約281像素，命中追加2次20%傷害");
+    CHECK(ring.geometry == "環形，從自身向外擴散，半徑約225像素，隨擴散逐漸減弱至50%，命中追加2次20%傷害");
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry == "環形，從自身向外擴散，半徑約281像素，主擊威力+30%，命中追加2次20%傷害");
+    CHECK(ultimateRing.geometry == "環形，從自身向外擴散，半徑約281像素，隨擴散逐漸減弱至50%，主擊威力+30%，命中追加2次20%傷害");
     magic.RangedAttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");

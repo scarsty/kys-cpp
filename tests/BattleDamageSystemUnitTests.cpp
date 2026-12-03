@@ -557,6 +557,24 @@ TEST_CASE("BattleDamageSystem_PointBlankHitHasNoDirectionalDamageBonus", "[battl
     CHECK(result.damage.toDouble() == Catch::Approx(100.0));
 }
 
+TEST_CASE("Ring main hits and follow-ups decay to half over the wave lifetime", "[battle][damage][wave]")
+{
+    BattleHitShapeInput input;
+    input.baseDamage = 100;
+    input.totalFrame = 20;
+    input.defenderFacing = {1, 0};
+    input.attackForm = BattleAttackForm::Ring;
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(100));
+    input.frame = 10;
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(75));
+    input.frame = input.totalFrame;
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(50));
+    input.strengthPct = 130;
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(65));
+    input.strengthPct = 20;
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(10));
+}
+
 TEST_CASE("BattleDamageSystem_ScriptedHitRequestCarriesAcceptedStatusPayloads", "[battle][damage][unit]")
 {
     BattleScriptedHitRequestInput input;

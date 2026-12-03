@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <span>
+#include <tuple>
 #include <utility>
 
 using namespace KysChess::Battle;
@@ -233,17 +234,39 @@ TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attac
     CHECK_FALSE(world.attacks.front().pendingContact);
 }
 
+TEST_CASE("Hit potency combines follow-up strength, travel and chain falloff before capping proc odds", "[battle][attack][potency]")
+{
+    BattleAttackEvent hit;
+    hit.totalFrame = 20;
+    hit.attackForm = BattleAttackForm::Ring;
+    for (const auto [strength, frame, expectedChance] : {
+             std::tuple{100, 0, 15.0}, {130, 0, 15.0}, {130, 20, 9.75},
+             {100, 20, 7.5}, {20, 20, 1.5}, {0, 10, 0.0}})
+    {
+        hit.strengthPct = strength;
+        hit.frame = frame;
+        hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
+        CHECK(hit.provenance.hitProcChancePct(15) == Catch::Approx(expectedChance));
+    }
+    hit.attackForm = BattleAttackForm::Chain;
+    hit.frame = 10;
+    hit.strengthPct = 20;
+    hit.bounceDamageReductionPct = 25;
+    CHECK(hit.hitPotencyBasisPoints() == 1275);
+}
+
 TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][attack][wave]")
 {
     auto world = attackWorld();
     world.hitRadius = 64;
     world.waveTargetRadius = 4;
     auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, -100, 0), unit(3, 1, 0, 100),
-        unit(4, 1, 200, 0), unit(5, 1, 100, 0)});
+        unit(4, 1, 200, 0), unit(5, 1, 100, 0), unit(6, 1, 302, 0), unit(7, 1, 305, 0)});
     units.requireCore(5).invincible = 1;
     auto wave = attack(10, 1, 0, 0);
     wave.state.delivery = BattleAttackDelivery::effect();
     wave.state.attackForm = BattleAttackForm::Ring;
+    wave.state.totalFrame = 3;
     wave.state.velocity = {100, 0};
     wave.state.through = true;
     world.addAttack(std::move(wave));
@@ -252,8 +275,13 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     CHECK(hasEvent(first, BattleAttackEventType::Hit, 10, 3));
     CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 4));
     CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 5));
+    for (const auto& event : first)
+        if (event.type == BattleAttackEventType::Hit) CHECK(event.attackForm == BattleAttackForm::Ring);
     const auto second = world.tick(units);
     CHECK(hasEvent(second, BattleAttackEventType::Hit, 10, 4));
+    const auto third = world.tick(units);
+    CHECK(hasEvent(third, BattleAttackEventType::Hit, 10, 6));
+    CHECK_FALSE(hasEvent(third, BattleAttackEventType::Hit, 10, 7));
 }
 
 TEST_CASE("BattleAttackSystem_WorldGeometryStartsEmptyUntilSupplied", "[battle][attack][unit]")

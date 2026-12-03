@@ -1321,7 +1321,8 @@ struct EffectRule
     EffectCastMatch castMatch = EffectCastMatch::BoundMagic;
     EffectSelector selector;
     std::vector<EffectCondition> conditions;
-    int chancePct = 100;
+    // 未設定代表必定執行；明訂 100% 的命中機率仍受命中威力影響。
+    std::optional<int> chancePct;
     int maxActivations = 0;
     bool bindOncePerTeam = false;
     // Rules bound once per eligible owner can share a source-scoped cooldown.
