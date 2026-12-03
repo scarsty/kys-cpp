@@ -128,7 +128,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {std::format("近戰絕招強化追擊並分攤濺射。連鎖跳向最近的未命中敵人，絕招首擊威力{}%、多一跳，每跳衰減降至原先的六成", Battle::BattleChainUltimateOpeningPct)},
             {"近戰護身：" + meleeGuardDescription},
             {"攻擊者的命中觸發機率隨該擊威力等比例降低，最高為原機率。必定生效的命中效果照常觸發"},
-            {"遠程武功直射，通常在絕招命中時追加三次35%傷害。追蹤效果見各招式、裝備與羈絆說明"},
+            {"遠程武功直射，絕招通常在命中時追加 3 擊，每擊威力 35%。追蹤效果見各招式、裝備與羈絆說明"},
             {"佈陣預設開啟；戰前可選「地圖佈陣」或「列表佈陣」，返回後仍可切換另一種方式", Tone::Highlight},
             {"開戰後自動戰鬥，右上圖示可切換速度、視角、鏡頭及暫停"},
             {"日誌隨時可開啟，戰鬥會繼續，內容即時更新；需要仔細閱讀時，可在日誌內暫停戰鬥", Tone::Information},

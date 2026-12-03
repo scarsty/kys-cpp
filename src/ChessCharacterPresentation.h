@@ -146,10 +146,10 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
         ChessCharacterEntry entry{ .id = ability.magicId, .title = ability.name,
             .value = std::to_string(ability.powerByStar.front().power), .ultimate = ability.ultimate,
             .attackForm = ability.form, .attackReachPixels = ability.attackReachPixels,
-            .tooltip = std::format("出招距離{:.0f}像素 · {}", ability.attackReachPixels, ability.geometry),
-            .details = panelTextRowsForEffectDescription(ability.effects) };
+            .tooltip = std::format("出招距離 {:.0f} 像素 · {}", ability.attackReachPixels, ability.geometry),
+            .details = panelTextRowsForEffectDescription(ability.effects, 0, 6) };
         entry.details.push_back({ .text = ability.geometry,
-            .spacingBefore = entry.details.empty() ? 0 : 12, .spacingAfter = 4, .wrapping = DisplayTextWrapping::Prose,
+            .spacingBefore = entry.details.empty() ? 0 : ChessUiStyle::Spacing::gap, .spacingAfter = 6, .wrapping = DisplayTextWrapping::Prose,
             .terms = chessEffectTerms(ability.geometry) });
         result.abilities.push_back(std::move(entry));
     }

@@ -193,7 +193,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         }
         result.shape = piercing ? "piercing" : "projectile";
         result.geometry += piercing ? "，直線穿透" : "，直線發射";
-        if (ultimate) result.geometry += "，命中時追加三次35%傷害";
+        if (ultimate) result.geometry += "。命中追加 3 擊，每擊威力 35%";
         break;
     case Chain:
     {
@@ -223,7 +223,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
     }
     }
     if (piercing && !projectileFan && !(form == Ranged && ultimate))
-        result.geometry += "，命中追加2次20%傷害";
+        result.geometry += "。命中追加 2 擊，每擊威力 20%";
     if (form == Melee && damagesHp)
         result.geometry += std::format("。主擊使目標損失生命即獲近戰護身，{}幀內受到其他敵人的物理傷害降低{}%",
             Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct);

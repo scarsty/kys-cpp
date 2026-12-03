@@ -302,7 +302,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
             {
                 const std::span<const ChessCharacterEntry> entries = state.section == 1 ? std::span(character.abilities) : state.section == 3 ? std::span(character.synergies) :
                                                                                                                                                 std::span<const ChessCharacterEntry>(character.equipment);
-                const int textSize = 19;
+                const int textSize = state.section == 1 ? Type::body : 19;
                 state.entry = std::clamp(state.entry, 0, std::max(0, static_cast<int>(entries.size()) - 1));
                 if (entries.empty())
                 {
@@ -347,15 +347,18 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     }
                     auto rows = selected.details;
                     std::optional<std::size_t> rangeRow;
+                    std::string rangeValue;
                     if (selected.attackReachPixels)
                     {
                         assert(!rows.empty());
                         rangeRow = rows.size() - 1;
+                        rangeValue = std::format("{:.0f} 像素", *selected.attackReachPixels);
                         const int spacingBefore = std::exchange(rows.back().spacingBefore, 0);
                         rows.insert(rows.end() - 1, {
-                                                        .text = std::format("出招距離 {:.0f}像素", *selected.attackReachPixels),
+                                                        .text = "出招距離 " + rangeValue,
+                                                        .fontSizeDelta = Type::metadata - textSize,
                                                         .spacingBefore = spacingBefore,
-                                                        .spacingAfter = 4,
+                                                        .spacingAfter = 8,
                                                     });
                     }
                     auto layout = layoutPanelText(rows, body.w - 8, textSize, glossary);
@@ -367,9 +370,9 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                         const int lineX = body.x + line.indentPixels, lineY = body.y + line.y;
                         if (rangeRow == line.sourceRow)
                         {
-                            const int valueX = lineX + line.fontSize * 4 + 8;
+                            const int valueX = lineX + displayTextAdvance("出招距離", line.fontSize) + Spacing::gap;
                             label("出招距離", line.fontSize, lineX, lineY, muted, width - line.indentPixels);
-                            label(std::format("{:.0f}像素", *selected.attackReachPixels), line.fontSize, valueX, lineY, gold, width - (valueX - x));
+                            label(rangeValue, line.fontSize, valueX, lineY, gold, width - (valueX - x));
                         }
                         else
                         {
