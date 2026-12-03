@@ -716,6 +716,7 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
     {
         input.ultimateSkill.attackAreaType = operation == BattleOperationType::RangedProjectile ? 0 : 3;
         const auto fan = cast(operation, Fan, true);
+        CHECK(fan.damageKind == KysChess::BattleDamageKind::Skill);
         CHECK(fan.totalFrame == 36);
         CHECK(cast(operation, Fan, false).totalFrame == 24);
         CHECK_FALSE(fan.track);

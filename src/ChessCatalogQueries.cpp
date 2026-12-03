@@ -171,7 +171,9 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
     const auto form = Battle::resolveBattleAttackForm(operation, magic.RangedAttackForm);
     const bool piercing = settings.attackAreaType == 1 || settings.attackAreaType == 2;
     AttackDeliveryText result{.form = form};
-    result.geometry = chessAttackFormLabel(form);
+    const bool damagesHp = magic.HurtType == 0;
+    result.geometry = std::format("{}（{}）", chessAttackFormLabel(form),
+        damagesHp ? chessTermDefinition(ChessTerm::PhysicalDamage).label : "扣除內力");
     switch (form)
     {
     case Melee:
@@ -222,6 +224,9 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
     }
     if (piercing && !projectileFan && !(form == Ranged && ultimate))
         result.geometry += "，命中追加2次20%傷害";
+    if (form == Melee && damagesHp)
+        result.geometry += std::format("。主擊使目標損失生命即獲近戰護身，{}幀內受到其他敵人的物理傷害降低{}%",
+            Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct);
     return result;
 }
 

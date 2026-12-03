@@ -1,4 +1,6 @@
 #include "BattleLogPresenter.h"
+
+#include "ChessGlossary.h"
 #include "ChessBattleAnalysis.h"
 
 #include <format>
@@ -146,7 +148,8 @@ BattleLogEntryView buildBattleLogEntry(
         appendTextSegment(entry, event.targetName, teamToTextTone(event.targetTeam));
         appendTextSegment(entry, "，造成 ");
         appendTextSegment(entry, std::to_string(event.value), BattleLogTextTone::DamageValue);
-        appendTextSegment(entry, " 點傷害");
+        appendTextSegment(entry, std::format(" 點{}",
+            KysChess::chessTermDefinition(KysChess::chessDamageTerm(event.damageKind)).label));
         if (hasVisibleTextSegment(event.segments))
         {
             appendTextSegment(entry, "（");

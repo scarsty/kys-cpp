@@ -69,7 +69,6 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         : screen(screen), body(addChild<ChessGlossaryScrollArea>()), termControls(*body)
     {
         close = addChild<UiRegion>();
-        glossary = addChild<UiRegion>();
         setVisible(false);
     }
 
@@ -93,8 +92,7 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         constexpr int width = 500;
         text = layoutPanelText(panelTextRowsForEquipment(metadata, recipient ? std::optional{ recipient->roleId } : std::nullopt),
             width - 60, 17, pinned);
-        const int minimumHeight = pinned && !text.terms.empty() ? 356 : 200;
-        const int height = std::min(screen.bounds().h - 144, std::max(minimumHeight, text.height + 154));
+        const int height = std::min(screen.bounds().h - 144, std::max(200, text.height + 154));
         const auto frame = UiGeometry::placeNear(screen.inspector_, { width, height },
             { 16, 80, screen.bounds().w - 32, screen.bounds().h - 152 },
             UiGeometry::Side::Left, UiGeometry::Alignment::Center);
@@ -102,7 +100,6 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         setPosition(x, y).setSize(width, height);
         body->layout({ x + 20, y + 84, width - 60, height - 154 }, { width - 60, text.height });
         close->setFrame({ x + width - 52, y + 8, 44, 44 });
-        glossary->setFrame({ x + width - 146, y + height - 57, 126, 44 });
         setVisible(true);
     }
 
@@ -122,11 +119,6 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         targets.clear();
         textDrawing = {};
         const bool interactive = screen.popoverShield_->getVisible() && !text.terms.empty();
-        glossary->setVisible(interactive);
-        const auto frame = bounds();
-        const UiRect detail{frame.x + 12, frame.y + 76, frame.w - 24, frame.h - 88};
-        if (interactive)
-            glossary->onClick(chessGlossaryAction(screen, detail, text.terms));
         const auto viewport = body->state().viewport();
         auto recording = UIRenderer::getInstance()->record(textDrawing);
         UIRenderer::getInstance()->pushClip(viewport);
@@ -143,7 +135,7 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
             {
                 if (const auto clipped = UiGeometry::intersection(mark.frame, viewport))
                 {
-                    auto action = chessGlossaryAction(screen, detail, {}, mark.term);
+                    auto action = chessGlossaryAction(screen, *clipped, mark.term);
                     auto& control = termControls.place(mark.term, *clipped, {}, true);
                     body->addTerm(control, std::move(action));
                     targets.push_back({mark.term, &control});
@@ -168,8 +160,6 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         screen.icon(Icon::Close, { button.x + 12, button.y + 12, 20, 20 }, muted);
         UIRenderer::getInstance()->draw(textDrawing);
         body->drawScrollbars();
-        if (glossary->getVisible())
-            controlButton(glossary->bounds(), "詞條說明", 18, glossary->interaction());
         Font::getInstance()->draw(body->maximum().y > 0 ? "滾輪／拖曳／Page Up、Down 捲動" : screen.popoverShield_->getVisible() ? "已固定 · 點外側或按 Esc 關閉" :
                                                                                                                                               "點選裝備可固定說明",
             14, frame.x + 20, frame.y + frame.h - 30, muted);
@@ -189,7 +179,6 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
     ChessGlossaryScrollArea* body;
     UiKeyedControls<EquipmentGlossaryTerm> termControls;
     UiRegion* close{ };
-    UiRegion* glossary{};
     std::vector<ChessTermTarget> targets;
     UIRenderer::Drawing textDrawing;
     int equipmentId{ };
@@ -1027,7 +1016,7 @@ void ChessPreparationScreen::pieceInspector()
         controls().back().content = std::move(drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
-    addGlossary(content.glossary, std::format("character:{}:{}:{}", roleId, characterInspector_.section, characterInspector_.entry));
+    addGlossary(content.glossaryMarks, std::format("character:{}:{}:{}", roleId, characterInspector_.section, characterInspector_.entry));
     const int bottom = inspector_.y + inspector_.h - 64;
     if (piece)
     {
@@ -1094,9 +1083,7 @@ void ChessPreparationScreen::pieceInspector()
 void ChessPreparationScreen::prose(const std::vector<PanelTextSourceRow>& rows, UiRect frame)
 {
     const auto layout = layoutPanelText(rows, frame.w, 19, true);
-    ChessGlossaryCard glossary{.frame = frame, .terms = layout.terms};
-    if (!glossary.terms.empty())
-        glossary.button = UiGeometry::takeBottom(frame, 44, 8);
+    std::vector<ChessTermMark> glossaryMarks;
     const int pageHeight = std::max(24, frame.h - 46);
     // 依完整行分頁，不裁斷長裝備效果，也不把字縮到無法閱讀。
     const auto pages = paginatePanelText(layout, pageHeight);
@@ -1104,9 +1091,9 @@ void ChessPreparationScreen::prose(const std::vector<PanelTextSourceRow>& rows, 
     for (const auto& row : pages[textPage_])
     {
         auto marks = drawChessTermLine(row, frame.x + row.indentPixels, frame.y + row.y, panelTextColor(row.tone));
-        glossary.marks.insert(glossary.marks.end(), marks.begin(), marks.end());
+        glossaryMarks.insert(glossaryMarks.end(), marks.begin(), marks.end());
     }
-    addGlossary(glossary, std::format("prose:{}:{}", static_cast<int>(view_), neigongId_));
+    addGlossary(glossaryMarks, std::format("prose:{}:{}", static_cast<int>(view_), neigongId_));
     if (pages.size() > 1)
     {
         button("text-prev", { frame.x, frame.y + frame.h - 44, 64, 44 }, "<", [this]
@@ -1125,16 +1112,14 @@ void ChessPreparationScreen::prose(const std::vector<PanelTextSourceRow>& rows, 
     }
 }
 
-void ChessPreparationScreen::addGlossary(const ChessGlossaryCard& card, const std::string& key)
+void ChessPreparationScreen::addGlossary(std::span<const ChessTermMark> marks, const std::string& key)
 {
-    if (card.terms.empty()) return;
-    for (const auto& mark : card.marks)
+    for (const auto& mark : marks)
     {
         auto& term = addControl(*controls_, std::format("glossary:{}:{}", key, static_cast<int>(mark.term)),
-            mark.frame, {}, chessGlossaryAction(*this, card.frame, {}, mark.term));
+            mark.frame, {}, chessGlossaryAction(*this, mark.frame, mark.term));
         glossaryTargets_.push_back({mark.term, &term});
     }
-    button("glossary:" + key, card.button, "詞條說明", chessGlossaryAction(*this, card.frame, card.terms));
 }
 
 void ChessPreparationScreen::equipmentInspector()
@@ -2160,8 +2145,7 @@ void ChessPreparationScreen::drawTopmostOverlay()
         return;
     }
     const auto &[frame, layout] = *tooltip_;
-    fill(frame, {29, 26, 23, 250}, 6);
-    outline(frame, line, 6);
+    tooltipSurface(frame);
     for (const auto& row : layout.lines)
         Font::getInstance()->draw(row.text, row.fontSize, frame.x + 12 + row.indentPixels, frame.y + 10 + row.y,
             panelTextColor(row.tone));

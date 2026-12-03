@@ -93,6 +93,8 @@ struct BattleHpDamageCommand
     BattleDamageKind damageKind = BattleDamageKind::Physical;
     int combinedDamageReductionBasisPoints{};
     int finalDamageReductionPct{};
+    bool primaryMeleeContact{};
+    std::optional<EffectSourceBinding> damageSource;
 };
 
 struct BattleMpDamageCommand
@@ -174,6 +176,7 @@ struct BattleAreaProjectileFollowUp
     int stunFrames{};
     std::string reason;
     std::string logText;
+    std::optional<EffectSourceBinding> damageSource;
 };
 
 using BattleGameplayCommand = std::variant<

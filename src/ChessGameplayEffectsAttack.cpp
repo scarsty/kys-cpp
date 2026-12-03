@@ -281,12 +281,12 @@ struct ChanceExecuteWounded final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "低血追加傷害：命中生命不高於{}%的敵人時，有{}%機率追加其最大生命{}%的傷害；同一次出招對每名敵人只判定一次",
+                "低血追加傷害：命中生命不高於{}%的敵人時，有{}%機率追加其最大生命{}%的處決傷害；同一次出招對每名敵人只判定一次",
                 生命門檻百分比,
                 機率百分比,
                 處決生命百分比);
         }
-        return std::format("低血追加傷害：命中生命≤{}%的敵人，{}%機率追加其最大生命{}%的傷害",
+        return std::format("低血追加傷害：命中生命≤{}%的敵人，{}%機率追加其最大生命{}%的處決傷害",
                            生命門檻百分比,
                            機率百分比,
                            處決生命百分比);
@@ -840,7 +840,7 @@ struct ChanceCastEnemyHealthDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("出招時有{}%機率對所有敵人各造成其當前生命{}%的傷害", 機率百分比, 生命百分比);
+        return std::format("出招時有{}%機率對所有敵人各造成其當前生命{}%的效果傷害", 機率百分比, 生命百分比);
     }
 };
 
@@ -1099,7 +1099,7 @@ struct DeathExplosionTracking final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的傷害，無視防禦並眩暈{}幀",
+        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的物理傷害，無視防禦並眩暈{}幀",
             範圍格數, 目標數, 生命傷害百分比, 眩暈幀數);
     }
 };
@@ -1133,7 +1133,7 @@ struct FiveWheelVolley final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每自主出招{}次，向最近的{}名敵人各發一輪，每輪按自身攻擊與目標防禦計算傷害，倍率{}%", 出招次數, 目標數, 傷害百分比);
+        return std::format("每自主出招{}次，向最近的{}名敵人各發一輪，每輪按自身攻擊與目標防禦計算物理傷害，倍率{}%", 出招次數, 目標數, 傷害百分比);
     }
 };
 

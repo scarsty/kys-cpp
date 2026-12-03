@@ -118,6 +118,12 @@ struct BattleSourceShield
     int amount{ };
 };
 
+struct BattleMeleeGuard
+{
+    int opponentId{};
+    int expiresFrameExclusive{};
+};
+
 struct BattleRuntimeUnitRecord
 {
     BattleRuntimeUnit core;
@@ -128,6 +134,7 @@ struct BattleRuntimeUnitRecord
     BattleRescueUnitRuntime rescue;
     BattleRuntimeUnitActionState action;
     std::vector<BattleSourceShield> sourceShields;
+    std::optional<BattleMeleeGuard> meleeGuard;
 
     int id() const { return core.id; }
 

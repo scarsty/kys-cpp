@@ -2,6 +2,7 @@
 #include "battle/BattleCoreDamage.h"
 #include "battle/BattleFrameContext.h"
 #include "BattleCoreTestHelpers.h"
+#include "BattleReportCollector.h"
 #include "ChessEftIds.h"
 
 #include "BattleLogTestHelpers.h"
@@ -174,10 +175,23 @@ TEST_CASE("BattleFrameRunner_GuardianReducesTransferredDamageWithoutRecursion", 
     damage.defenderUnitId = 1;
     damage.baseDamage = 100;
     damage.preResolvedDamage = true;
+    int expectedLoss = 60;
+    SECTION("the guardian takes the reduced damage") {}
+    SECTION("only the recipient's melee guard applies to transferred damage")
+    {
+        state.units.require(1).meleeGuard = {3, 45};
+        state.units.require(0).meleeGuard = {3, 45};
+        expectedLoss = 48;
+    }
+    SECTION("the guardian takes full transferred damage from its own opponent")
+    {
+        state.units.require(1).meleeGuard = {3, 45};
+        state.units.require(0).meleeGuard = {2, 45};
+    }
     state.nextFrame.queueDamage({.request = damage});
     runBattleFrame(state);
     CHECK(state.units.requireCore(1).vitals.hp == 1000);
-    CHECK(state.units.requireCore(0).vitals.hp == 940);
+    CHECK(state.units.requireCore(0).vitals.hp == 1000 - expectedLoss);
 }
 
 TEST_CASE("BattleFrameRunner_GuardianTransferSharesThePercentageReductionCap", "[battle][area][reduction]")
@@ -1259,10 +1273,17 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_DeathAoeProjectileDamagesOnNextFrame",
         {
             return event.type == BattleLogEventType::Damage
                 && event.targetUnitId == 0
-                && event.amount == 50;
+                && event.skillName == "殉爆" && event.semanticSourceKind == "combo" && event.amount == 50;
         }));
     CHECK(state.units.requireCore(0).vitals.hp == 50);
     CHECK(state.units.requireCore(3).vitals.hp == 50);
+    BattleReportCollector collector;
+    collector.consumeFrame(result, BattleRuntimeSession(std::move(state)));
+    CHECK(std::ranges::any_of(collector.report().events(), [](const BattleReportEvent& event) {
+        return event.type == BattleReportEventType::Damage && event.targetId == 0
+            && event.skillName == "殉爆" && event.sourceKind == "combo" && event.skillId == -1
+            && event.value == 50;
+    }));
 }
 
 
@@ -2081,7 +2102,7 @@ TEST_CASE("Poison conversion shares a rolling healing budget across victims and 
             CHECK(log->amount == healed);
             CHECK(log->previousAmount == before);
             CHECK(log->newAmount == before + healed);
-            CHECK(BattleLogTest::textOf(*log).contains(std::format("毒傷轉化{}", healed)));
+            CHECK(BattleLogTest::textOf(*log).contains(std::format("回復{}，中毒傷害", healed)));
         }
     };
     SECTION("共用上限與滑動窗口")

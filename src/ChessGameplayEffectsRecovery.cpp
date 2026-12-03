@@ -932,7 +932,7 @@ struct PoisonConversion final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("將自身造成毒傷的{}%轉為回血，毒傷扣除實際回復量。任意{}幀內最多回復自身最大生命的{}%",
+        return std::format("將自身造成的中毒傷害按{}%轉為回血，該次傷害扣除實際回復量。任意{}幀內最多回復自身最大生命的{}%",
             毒傷轉化百分比, 治療上限窗口幀數, 治療上限生命百分比);
     }
 };

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <limits>
+#include <utility>
 
 namespace KysChess::Battle
 {
@@ -359,6 +360,11 @@ void BattleCastLifecycle::recordHit(
     aggregate.attackId = provenance.attackId;
     aggregate.attackOrdinal = provenance.attackOrdinal;
     aggregate.hitUnitIds.insert(targetUnitId);
+}
+
+bool BattleCastLifecycle::tryGrantMeleeGuard(BattleCastId castId)
+{
+    return !std::exchange(requireRuntime(castId).runtime.grantedMeleeGuard, true);
 }
 
 void BattleCastLifecycle::recordActualHpDamage(

@@ -583,7 +583,7 @@ int currentHitIgnoreDefensePct(
             || damage->perspective != DamageModifierPerspective::Outgoing
             || damage->stage != DamageModifierStage::BeforeDefense
             || (damage->channel != DamageChannel::All
-                && damage->channel != CoreDetail::effectDamageChannel(event.damageKind))
+                && damage->channel != battleDamageChannel(event.damageKind))
             || damage->operation != DamageModifierOperation::IgnoreDefensePercent)
         {
             continue;
@@ -596,7 +596,7 @@ int currentHitIgnoreDefensePct(
                  .unitId = event.sourceUnitId,
                  .eventSourceUnitId = event.unitId,
                  .perspective = DamageModifierPerspective::Outgoing,
-                 .channel = CoreDetail::effectDamageChannel(event.damageKind),
+                 .channel = battleDamageChannel(event.damageKind),
                  .stage = DamageModifierStage::BeforeDefense,
                  .frame = state.movement.frame,
              }))
@@ -655,7 +655,7 @@ void collectHitDamageModifiers(
     std::span<const BattleEffectReductionEntry> reductions,
     BattleHitResolutionInput& input)
 {
-    const DamageChannel channel = CoreDetail::effectDamageChannel(event.damageKind);
+    const DamageChannel channel = battleDamageChannel(event.damageKind);
     for (const auto& reduction : reductions)
     {
         const auto* routed = std::get_if<

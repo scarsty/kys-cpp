@@ -123,6 +123,127 @@ void applySwordGuard(BattleRuntimeState& state, int targetUnitId)
 
 }
 
+TEST_CASE("Melee guard is earned by a damaging primary melee hit", "[battle][melee-guard]")
+{
+    auto fixture = hitDamageFrameState(20, 100, true);
+    auto& state = fixture.state;
+    auto& attack = state.attacks.attacks.front();
+    state.damage.sortPendingDamageByDefenderMagnitude = true;
+    attack.state.delivery = BattleAttackDelivery::contact();
+    attack.state.attackForm = BattleAttackForm::Melee;
+    attack.state.operationType = BattleOperationType::Melee;
+    attack.state.sharedMeleeSplashCount = 2;
+    SECTION("the ultimate grants one guard even with splash and repeated hits")
+    {
+        attack.state.additionalHitStrengthPcts = {35};
+        const auto frame = runBattleFrame(state);
+        const auto& guard = state.units.require(0).meleeGuard;
+        REQUIRE(guard);
+        CHECK(guard->opponentId == 1);
+        CHECK(guard->expiresFrameExclusive == state.movement.frame + 1 + BattleMeleeGuardFrames);
+        CHECK(std::ranges::count_if(frame.logEvents, [](const auto& e) {
+            return std::ranges::any_of(e.segments, [](const auto& s) { return s.text.starts_with("近戰護身"); });
+        }) == 1);
+    }
+    SECTION("a larger splash against a wounded target still follows the main strike")
+    {
+        state.units.requireCore(1).vitals.hp = 30;
+        const auto frame = runBattleFrame(state);
+        REQUIRE(state.units.require(0).meleeGuard);
+        CHECK_FALSE(state.units.requireCore(1).alive);
+        const auto damage = std::ranges::find(frame.logEvents, BattleLogEventType::Damage, &BattleLogEvent::type);
+        REQUIRE(damage != frame.logEvents.end());
+        CHECK(std::ranges::none_of(damage->segments, [](const auto& s) { return s.text.contains("濺射"); }));
+    }
+    SECTION("the concluding melee strike of a dash can grant guard")
+    {
+        attack.provenance.rootAttack = false;
+        attack.provenance.origin = BattleAttackOriginKind::CastDerived;
+        attack.state.castSubrequestKind = BattleAttackCastSubrequestKind::DashFollowUpSkill;
+        runBattleFrame(state);
+        CHECK(state.units.require(0).meleeGuard.has_value());
+    }
+    SECTION("a contact along the dash path cannot grant guard")
+    {
+        attack.state.operationType = BattleOperationType::Dash;
+        attack.state.castSubrequestKind = BattleAttackCastSubrequestKind::DashHit;
+        runBattleFrame(state);
+        CHECK_FALSE(state.units.require(0).meleeGuard);
+    }
+    SECTION("absorbed damage cannot grant guard")
+    {
+        state.units.require(1).setShield(1000);
+        runBattleFrame(state);
+        CHECK_FALSE(state.units.require(0).meleeGuard);
+    }
+    SECTION("a ranged hit at the same distance cannot grant guard")
+    {
+        attack.state.attackForm = BattleAttackForm::Ranged;
+        attack.state.operationType = BattleOperationType::RangedProjectile;
+        attack.state.sharedMeleeSplashCount = 0;
+        runBattleFrame(state);
+        CHECK_FALSE(state.units.require(0).meleeGuard);
+    }
+}
+
+TEST_CASE("Melee guard starts after simultaneous hits settle regardless of unit IDs", "[battle][melee-guard]")
+{
+    for (int fighter : {0, 1})
+    {
+        auto state = attackSuppressionFrameState();
+        state.damage.sortPendingDamageByDefenderMagnitude = true;
+        const int target = 1 - fighter;
+        state.units.requireCore(2).team = state.units.requireCore(target).team;
+        BattleAttackInstance strike{BattleAttackPayload(BattleAttackDelivery::contact(),
+            BattleProjectilePayloadClass::combat(), BattleAttackReflectionLineageKind::Ordinary)};
+        strike.id = 10;
+        strike.state.attackSourceUnitId = fighter;
+        strike.state.preferredTargetUnitId = target;
+        strike.state.skillId = 101;
+        strike.state.skillMagicPower = 120;
+        strike.state.totalFrame = 1;
+        strike.state.operationType = BattleOperationType::Melee;
+        strike.state.position = state.units.requireCore(target).motion.position;
+        appendTrackedAttack(state, std::move(strike));
+        const BattleDamageRequest incoming{.attackerUnitId = 2, .defenderUnitId = fighter,
+            .baseDamage = 10, .preResolvedDamage = true};
+        const int before = state.units.requireCore(fighter).vitals.hp;
+        state.nextFrame.queueDamage({.request = incoming});
+        runBattleFrame(state);
+        REQUIRE(state.units.require(fighter).meleeGuard);
+        CHECK(state.units.requireCore(fighter).vitals.hp == before - 10);
+        state.nextFrame.queueDamage({.request = incoming});
+        runBattleFrame(state);
+        CHECK(state.units.requireCore(fighter).vitals.hp == before - 18);
+    }
+}
+
+TEST_CASE("Melee guard reduces only physical damage from other enemies during its window", "[battle][melee-guard]")
+{
+    auto state = attackSuppressionFrameState();
+    state.units.require(0).meleeGuard = {1, 50};
+    state.movement.frame = 48;
+    BattleDamageRequest hit{.attackerUnitId = 2, .defenderUnitId = 0, .baseDamage = 50, .preResolvedDamage = true};
+    int expected = 50;
+    SECTION("other opponent on the final protected frame") { expected = 40; }
+    SECTION("skill impact also belongs to physical damage") { hit.usingSkill = true; expected = 40; }
+    SECTION("marked opponent") { hit.attackerUnitId = 1; }
+    SECTION("expiry is exclusive") { ++state.movement.frame; }
+    SECTION("the guardian taking transferred damage receives its own protection") { hit.redirected = true; expected = 40; }
+    SECTION("effects have their own types")
+    {
+        for (auto kind : {BattleDamageKind::Poison, BattleDamageKind::Bleed, BattleDamageKind::Effect,
+                          BattleDamageKind::Pure, BattleDamageKind::Execute})
+        {
+            DYNAMIC_SECTION("kind " << static_cast<int>(kind)) { hit.damageKind = kind; }
+        }
+    }
+    state.nextFrame.queueDamage({.request = hit});
+    const int before = state.units.requireCore(0).vitals.hp;
+    runBattleFrame(state);
+    CHECK(before - state.units.requireCore(0).vitals.hp == expected);
+}
+
 TEST_CASE("Sword guard reduces and consumes only on the next direct attack",
           "[battle][core][sword-guard][integration]")
 {

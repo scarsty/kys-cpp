@@ -149,7 +149,8 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
             .tooltip = std::format("出招距離{:.0f}像素 · {}", ability.attackReachPixels, ability.geometry),
             .details = panelTextRowsForEffectDescription(ability.effects) };
         entry.details.push_back({ .text = ability.geometry,
-            .spacingBefore = entry.details.empty() ? 0 : 12 });
+            .spacingBefore = entry.details.empty() ? 0 : 12, .spacingAfter = 4, .wrapping = DisplayTextWrapping::Prose,
+            .terms = chessEffectTerms(ability.geometry) });
         result.abilities.push_back(std::move(entry));
     }
     for (int slot = 0; slot < 2; ++slot)

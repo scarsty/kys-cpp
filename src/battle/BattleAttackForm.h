@@ -30,6 +30,8 @@ inline constexpr BattleAttackForm resolveBattleAttackForm(BattleOperationType op
 }
 
 inline constexpr int BattleMeleeSplashRadius = 200;
+inline constexpr int BattleMeleeGuardFrames = 45;
+inline constexpr int BattleMeleeGuardReductionPct = 20;
 
 struct BattleConductionConfig
 {

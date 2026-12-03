@@ -184,25 +184,7 @@ int effectAndAreaAdjustedSpeed(const BattleRuntimeState& state, int unitId, int 
 
 bool areaDamageChannelMatches(BattleDamageKind kind, DamageChannel channel)
 {
-    if (channel == DamageChannel::All)
-    {
-        return true;
-    }
-    switch (kind)
-    {
-    case BattleDamageKind::Physical:
-    case BattleDamageKind::Skill:
-        return channel == DamageChannel::Skill;
-    case BattleDamageKind::Poison:
-    case BattleDamageKind::Bleed:
-        return channel == DamageChannel::Dot;
-    case BattleDamageKind::Pure:
-    case BattleDamageKind::Effect:
-    case BattleDamageKind::Execute:
-        return channel == DamageChannel::Effect;
-    }
-    assert(false);
-    return false;
+    return channel == DamageChannel::All || channel == battleDamageChannel(kind);
 }
 
 int areaOutgoingDamagePctDelta(

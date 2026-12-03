@@ -89,7 +89,7 @@ TEST_CASE("Glossary marks survive card wrapping and pagination without repeating
     const auto layout = layoutPanelText(rows, 145, 19, true);
     CHECK(layout.terms == std::vector{
         ChessTerm::DamageReturn, ChessTerm::GuaranteedHit, ChessTerm::StatusShield,
-        ChessTerm::Shield, ChessTerm::LowHpDamage, ChessTerm::Execute});
+        ChessTerm::Shield, ChessTerm::LowHpDamage, ChessTerm::ExecuteDamage, ChessTerm::Execute});
     const auto pages = paginatePanelText(layout, 38);
     REQUIRE(pages.size() > 1);
     std::vector<std::string> marked;
@@ -98,7 +98,26 @@ TEST_CASE("Glossary marks survive card wrapping and pagination without repeating
             for (const auto& term : row.terms)
                 marked.push_back(row.text.substr(term.start, term.end - term.start));
     CHECK(marked == std::vector<std::string>{
-        "武功傷害返還", "必中", "狀態護盾", "護盾", "低血追加傷害", "處決"});
+        "武功傷害返還", "必中", "狀態護盾", "護盾", "低血追加傷害", "處決傷害", "處決"});
+}
+
+TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][glossary]")
+{
+    using enum BattleDamageKind;
+    for (const auto& [kind, label] : std::array<std::pair<BattleDamageKind, std::string_view>, 7>{{
+        {Physical, "物理傷害"}, {Skill, "物理傷害"}, {Poison, "中毒傷害"}, {Bleed, "流血傷害"},
+        {Effect, "效果傷害"}, {Pure, "純粹傷害"}, {Execute, "處決傷害"}}})
+    {
+        const auto term = chessDamageTerm(kind);
+        CHECK(chessTermDefinition(term).label == label);
+        const auto spans = chessEffectTerms(label);
+        REQUIRE(spans.size() == 1);
+        CHECK(spans.front().term == term);
+        CHECK(spans.front().end == label.size());
+    }
+    const auto dot = chessEffectTerms("持續傷害");
+    REQUIRE(dot.size() == 1);
+    CHECK(dot.front().term == ChessTerm::DamageOverTime);
 }
 
 TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][glossary]")

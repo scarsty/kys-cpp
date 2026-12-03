@@ -26,6 +26,7 @@ void BattleReportBuilder::recordDamage(
     const KysChess::Battle::BattleRuntimeUnit* attacker,
     const KysChess::Battle::BattleRuntimeUnit* defender,
     int damage,
+    KysChess::BattleDamageKind damageKind,
     const std::string& skillName,
     int frame,
     std::vector<KysChess::Battle::BattleLogTextSegment> segments,
@@ -61,6 +62,7 @@ void BattleReportBuilder::recordDamage(
     event.type = BattleReportEventType::Damage;
     event.frame = frame;
     event.value = damage;
+    event.damageKind = damageKind;
     if (attacker)
     {
         assignSource(event, *attacker);

@@ -363,6 +363,12 @@ struct BattleDamageRequest
     bool triggersDefenseEffects = true;
     // 轉移傷害已結算原目標減傷，不可再次轉移或重算攻擊加成。
     bool redirected = false;
+    bool grantsMeleeGuardOnHpDamage{};
+
+    BattleDamageKind resolvedKind() const
+    {
+        return damageKind == BattleDamageKind::Physical && usingSkill ? BattleDamageKind::Skill : damageKind;
+    }
 };
 
 struct BattleUnitDelta
@@ -379,6 +385,7 @@ struct BattleUnitDelta
 
 struct BattleDamageTransactionInput
 {
+    bool protectedByMeleeGuard{};
     int guardReductionPct{ };
     // 防禦與護盾結算後，以實際可能扣除的生命傷害進行毒傷轉化。
     std::function<BattleHealResult(int)> convertPoisonDamage;

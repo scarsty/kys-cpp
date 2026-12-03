@@ -10,7 +10,7 @@ TEST_CASE("BattleReportBuilder_RecordsDamageStatsAndOrderedEvents", "[battle][re
     auto defender = BattleLogTest::reportUnit(202, 2, 1, 12, "岳不群");
 
     BattleReportBuilder builder;
-    builder.recordDamage(&attacker, &defender, 152, "六脈神劍", 221, KysChess::Battle::battleLogText("連擊增傷 +42%（3層）"), 91);
+    builder.recordDamage(&attacker, &defender, 152, KysChess::BattleDamageKind::Skill, "六脈神劍", 221, KysChess::Battle::battleLogText("連擊增傷 +42%（3層）"), 91);
     builder.recordBattleEnd(221, 0);
 
     const auto& report = builder.report();
@@ -41,7 +41,7 @@ TEST_CASE("BattleReportBuilder_BattleEndDoesNotSuppressAlreadyOrderedLaterEvents
 
     BattleReportBuilder builder;
     builder.recordBattleEnd(221, 0);
-    builder.recordDamage(&attacker, &defender, 1, "收尾", 221);
+    builder.recordDamage(&attacker, &defender, 1, KysChess::BattleDamageKind::Skill, "收尾", 221);
 
     const auto& events = builder.report().events();
     REQUIRE(events.size() == 2);
@@ -55,8 +55,8 @@ TEST_CASE("BattleReportBuilder_AggregatesSkillDamageByStableIdNotLocalizedName",
     auto defender = BattleLogTest::reportUnit(202, 2, 1, 12, "岳不群");
     BattleReportBuilder builder;
 
-    builder.recordDamage(&attacker, &defender, 20, "顯示名稱甲", 10, {}, 91);
-    builder.recordDamage(&attacker, &defender, 30, "顯示名稱乙", 11, {}, 91);
+    builder.recordDamage(&attacker, &defender, 20, KysChess::BattleDamageKind::Skill, "顯示名稱甲", 10, {}, 91);
+    builder.recordDamage(&attacker, &defender, 30, KysChess::BattleDamageKind::Skill, "顯示名稱乙", 11, {}, 91);
 
     const auto& bySkill = builder.report().stats().at(101).damagePerSkillId;
     REQUIRE(bySkill.size() == 1);

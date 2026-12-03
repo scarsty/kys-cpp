@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cassert>
 #include <compare>
 #include <cstdint>
 #include <memory>
@@ -739,6 +740,31 @@ enum class BattleDamageKind
     Effect,
     Execute,
 };
+
+inline constexpr DamageChannel battleDamageChannel(BattleDamageKind kind)
+{
+    switch (kind)
+    {
+    case BattleDamageKind::Physical:
+    case BattleDamageKind::Skill:
+        return DamageChannel::Skill;
+    case BattleDamageKind::Poison:
+    case BattleDamageKind::Bleed:
+        return DamageChannel::Dot;
+    case BattleDamageKind::Pure:
+    case BattleDamageKind::Effect:
+    case BattleDamageKind::Execute:
+        return DamageChannel::Effect;
+    }
+    assert(false);
+    return DamageChannel::All;
+}
+
+// 物理是一般與招式打擊的統稱，與近戰、遠程等投遞形態無關。
+inline constexpr bool isPhysicalDamage(BattleDamageKind kind)
+{
+    return battleDamageChannel(kind) == DamageChannel::Skill;
+}
 
 enum class DamageAreaKind
 {

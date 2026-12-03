@@ -18,19 +18,10 @@ struct ChessTermTarget
     UiRegion* control;
 };
 
-struct ChessGlossaryCard
-{
-    UiRect frame{};
-    UiRect button{};
-    std::vector<ChessTerm> terms;
-    std::vector<ChessTermMark> marks;
-};
-
 std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color);
 bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget* target);
 void drawChessTermFocus(const UiRegion& control);
-UiAction chessGlossaryAction(const Widget& owner, UiRect frame, std::vector<ChessTerm> terms,
-    std::optional<ChessTerm> selected = std::nullopt);
+UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term);
 
 class ChessGlossaryScrollArea : public UiScrollArea
 {

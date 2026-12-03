@@ -253,7 +253,9 @@ void applyDamageResultToFrameState(
     commitDamageDefenderStatusToRuntime(state, transaction);
     if (transaction.killed || transaction.feignedDeathStarted)
     {
-        state.units.require(unit.id).clearFrozen();
+        auto& defeated = state.units.require(unit.id);
+        defeated.clearFrozen();
+        defeated.meleeGuard.reset();
     }
 }
 
@@ -594,6 +596,7 @@ BattleDamagePresentationInput makeFrameDamagePresentation(
     presentation.criticalMultiplier = command.criticalMultiplier;
     presentation.ultimate = command.provenance.valid()
         && command.provenance.cast.ultimate;
+    presentation.damageSource = command.damageSource;
     presentation.skillName = command.skillName;
     presentation.skillId = command.skillId;
     presentation.segments = command.segments;
@@ -739,6 +742,7 @@ void appendAreaProjectileDamageOutput(
         followUp.appliesDamageModifiers = !output.request.preResolvedDamage;
         followUp.triggersDefenseEffects = output.request.triggersDefenseEffects;
         followUp.stunFrames = delivery.stunFrames;
+        followUp.damageSource = output.source;
         followUp.reason = presentation.reason;
         followUp.logText = areaProjectileLogText(
             output,
@@ -970,7 +974,7 @@ BattleDamageModifierState runtimeDamageModifierState(
                      .unitId = unitId,
                      .eventSourceUnitId = eventSourceUnitId,
                      .perspective = perspective,
-                     .channel = CoreDetail::effectDamageChannel(request.damageKind),
+                     .channel = battleDamageChannel(request.damageKind),
                      .stage = stage,
                      .frame = state.movement.frame,
                  }))
@@ -1089,6 +1093,10 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
     {
         assert(request.attackerUnitId >= 0);
         const auto& attacker = state.units.require(request.attackerUnitId);
+        const auto& guard = defender.meleeGuard;
+        transaction.protectedByMeleeGuard = guard
+            && attacker.core.team != defender.core.team && guard->opponentId != attacker.id()
+            && state.movement.frame < guard->expiresFrameExclusive;
         transaction.attacker = attacker.damageState(
             CoreDetail::mpRecoveryBonusPct(state, attacker.id()));
         transaction.attackerModifiers = runtimeDamageModifierState(
@@ -1114,18 +1122,10 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
         transaction.attacker.id = OptionalDamageAttackerUnitId;
     }
 
-    auto damageKind = request.damageKind;
-    if (damageKind == BattleDamageKind::Physical)
-    {
-        if (request.usingSkill)
-        {
-            damageKind = BattleDamageKind::Skill;
-        }
-    }
     transaction.liveOutgoingDamagePctDelta = areaOutgoingDamagePctDelta(
         state,
         request.attackerUnitId,
-        damageKind);
+        request.resolvedKind());
     transaction.absorptionLayers = BattleEffectCommandSystem::queryDamageAbsorptions(
         state,
         request.defenderUnitId,
@@ -1220,19 +1220,20 @@ void appendFrameDamageOutputEvents(
     }
 
     BattleLogEvent damageLog;
-    std::visit([&](const auto& effect)
+    const auto setSource = [&](const EffectSourceBinding& binding)
     {
-        if constexpr (requires { effect.binding; })
+        damageLog = CoreDetail::makeEffectLogEvent(state, binding, transaction.defender.id, state.movement.frame);
+        damageLog.skillName = damageLog.semanticSourceName;
+        if (binding.kind == EffectSourceKind::Magic && battleDamageChannel(transaction.damageKind) != DamageChannel::Dot)
+            damageLog.skillId = binding.sourceId;
+    };
+    if (presentation.damageSource)
+        setSource(*presentation.damageSource);
+    else
+        std::visit([&](const auto& effect)
         {
-            damageLog = CoreDetail::makeEffectLogEvent(state, effect.binding,
-                transaction.defender.id, state.movement.frame);
-            damageLog.skillName = damageLog.semanticSourceName;
-            if (effect.binding.kind == EffectSourceKind::Magic
-                && transaction.damageKind != BattleDamageKind::Poison
-                && transaction.damageKind != BattleDamageKind::Bleed)
-                damageLog.skillId = effect.binding.sourceId;
-        }
-    }, origin);
+            if constexpr (requires { effect.binding; }) setSource(effect.binding);
+        }, origin);
     damageLog.type = BattleLogEventType::Damage;
     damageLog.damageKind = transaction.damageKind;
     damageLog.sourceUnitId = transaction.attacker.id;
@@ -2150,6 +2151,7 @@ void applyDamageAndLifecycle(
 
     bool unitDied = false;
 
+    BattleFrameVector<std::pair<int, int>> newMeleeGuards(frame.frameMemoryResource());
     std::vector<int> deadUnitIds;
     std::vector<bool> processedDamage(pendingDamage.size(), false);
     for (;;)
@@ -2170,7 +2172,23 @@ void applyDamageAndLifecycle(
         {
             break;
         }
-        const std::size_t pendingIndex = *next;
+        auto pendingIndex = *next;
+        const auto& hit = pendingDamage[pendingIndex];
+        // 同一近戰命中的濺射、連擊須在主擊後結算，即使追加傷害較高。
+        if (!hit.provenance.mainProjectile && hit.provenance.valid())
+        {
+            for (std::size_t i = 0; i < pendingIndex; ++i)
+            {
+                const auto& primary = pendingDamage[i];
+                if (!processedDamage[i] && primary.request.grantsMeleeGuardOnHpDamage
+                    && primary.provenance.attackId == hit.provenance.attackId
+                    && primary.request.defenderUnitId == hit.request.defenderUnitId)
+                {
+                    pendingIndex = i;
+                    break;
+                }
+            }
+        }
         processedDamage[pendingIndex] = true;
         const auto intent = pendingDamage[pendingIndex];
         const auto completeIntentDescendantWork = [&]
@@ -2214,6 +2232,7 @@ void applyDamageAndLifecycle(
                 state.units, request.defenderUnitId, state.movement.frame);
         auto transactionInput = makeFrameDamageTransactionInput(state, request);
         transactionInput.redirectHpDamage = redirect.has_value();
+        if (redirect) transactionInput.protectedByMeleeGuard = false;
         if (request.redirected) transactionInput.liveOutgoingDamagePctDelta = 0;
         auto guard = state.effectCommands.guardCharges.find(request.defenderUnitId);
         if (guard != state.effectCommands.guardCharges.end())
@@ -2256,7 +2275,7 @@ void applyDamageAndLifecycle(
                     log.previousAmount = result.hpBefore;
                     log.newAmount = result.hpAfter;
                     log.segments = battleLogText(
-                        std::format("化毒養身（毒傷轉化{}，毒傷{}→{}）",
+                        std::format("化毒養身（回復{}，中毒傷害{}→{}）",
                             result.appliedAmount, hpDamage, hpDamage - result.appliedAmount),
                         BattleLogTextTone::SkillName);
                     frame.logEvents.push_back(std::move(log));
@@ -2339,6 +2358,11 @@ void applyDamageAndLifecycle(
         }
         applyFrameDamageTakenMpGain(transaction);
         applyDamageResultToFrameState(state, transaction, frameStartMotion);
+        if (request.grantsMeleeGuardOnHpDamage && transaction.finalHpDamage > 0 && transaction.attacker.alive
+            && state.castLifecycle.tryGrantMeleeGuard(intent.provenance.cast.castId))
+        {
+            newMeleeGuards.emplace_back(request.attackerUnitId, request.defenderUnitId);
+        }
         if (transaction.defenseStatusConsumed)
         {
             appendStatusConsumptionLog(state, frame.logEvents,
@@ -2401,6 +2425,17 @@ void applyDamageAndLifecycle(
         cancelDeadRuntimeActions(state);
     }
 
+    // 本幀的所有傷害沿用舊護身，新對象從下一幀起生效。
+    for (const auto& [sourceId, opponentId] : newMeleeGuards)
+    {
+        auto& source = state.units.require(sourceId);
+        if (!source.core.alive || source.core.feignedDeathFrames > 0) continue;
+        source.meleeGuard = {opponentId, state.movement.frame + 1 + BattleMeleeGuardFrames};
+        appendStatusEventLog(frame.logEvents, sourceId, sourceId,
+            std::format("近戰護身：與{}交手，接下來{}幀受到其他敵人的物理傷害降低{}%",
+                state.units.requireCore(opponentId).name, BattleMeleeGuardFrames, BattleMeleeGuardReductionPct));
+        frame.logEvents.back().skillName = "近戰護身";
+    }
     updateFrameBattleResultAfterDamage(state, frame);
     expandFrameDamageFollowUpCommands(state, frame);
 }
@@ -2490,6 +2525,10 @@ bool tryAppendFrameDamageTransaction(
     request.finalDamageReductionPct = command.finalDamageReductionPct;
     request.hitstunFrames = command.frozenFrames;
     request.triggersDefenseEffects = command.triggersDefenseEffects;
+    const auto& provenance = command.provenance;
+    request.grantsMeleeGuardOnHpDamage = command.primaryMeleeContact
+        && provenance.mainProjectile && (provenance.cast.origin == CastOriginKind::Normal
+            || provenance.cast.origin == CastOriginKind::Ultimate);
 
     appendFramePendingDamage(
         state,
@@ -2768,25 +2807,6 @@ void writeBattleDamageRuntimeUnitImpl(BattleDamageRuntimeUnit& runtime, const Ba
     runtime.deathPreventionFrames = unit.deathPreventionFrames;
     runtime.feignedDeath = unit.feignedDeath;
     runtime.lethalRecovery = unit.lethalRecovery;
-}
-
-DamageChannel effectDamageChannel(BattleDamageKind kind)
-{
-    switch (kind)
-    {
-    case BattleDamageKind::Physical:
-    case BattleDamageKind::Skill:
-        return DamageChannel::Skill;
-    case BattleDamageKind::Poison:
-    case BattleDamageKind::Bleed:
-        return DamageChannel::Dot;
-    case BattleDamageKind::Pure:
-    case BattleDamageKind::Effect:
-    case BattleDamageKind::Execute:
-        return DamageChannel::Effect;
-    }
-    assert(false);
-    return DamageChannel::All;
 }
 
 }  // namespace CoreDetail

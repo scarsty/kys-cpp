@@ -56,6 +56,7 @@ struct BattleReportEvent
     int effectId = -1;
     std::vector<KysChess::Battle::BattleLogTextSegment> segments;
     int stackCount{ };
+    KysChess::BattleDamageKind damageKind{};
 };
 
 class BattleReport
@@ -90,6 +91,7 @@ public:
         const KysChess::Battle::BattleRuntimeUnit* attacker,
         const KysChess::Battle::BattleRuntimeUnit* defender,
         int damage,
+        KysChess::BattleDamageKind damageKind,
         const std::string& skillName,
         int frame,
         std::vector<KysChess::Battle::BattleLogTextSegment> segments = { },

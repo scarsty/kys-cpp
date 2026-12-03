@@ -86,19 +86,6 @@ std::vector<StatusDamageInterceptor> statusDamageInterceptors(
     return result;
 }
 
-BattleDamageKind effectiveDamageKind(const BattleDamageRequest& request)
-{
-    if (request.damageKind != BattleDamageKind::Physical)
-    {
-        return request.damageKind;
-    }
-    if (request.usingSkill)
-    {
-        return BattleDamageKind::Skill;
-    }
-    return BattleDamageKind::Physical;
-}
-
 }  // namespace
 
 int cappedBattleDamageRemainingBasisPoints(int remainingDamageBasisPoints, int reductionPct)
@@ -297,7 +284,7 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
     result.defender = input.defender;
     result.defenderStatus = input.defenderStatus;
     result.defenderCooldown = input.defenderCooldown;
-    result.damageKind = effectiveDamageKind(input.request);
+    result.damageKind = input.request.resolvedKind();
     bool acceptedHit = input.request.acceptedHit;
 
     if (input.request.baseDamage > 0)
@@ -375,6 +362,8 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
             remainingDamageBasisPoints);
         applyBattleDamageReduction(resolvedDamage,
             input.request.finalDamageReductionPct, remainingDamageBasisPoints);
+        if (input.protectedByMeleeGuard && isPhysicalDamage(result.damageKind))
+            applyBattleDamageReduction(resolvedDamage, BattleMeleeGuardReductionPct, remainingDamageBasisPoints);
         result.combinedDamageReductionBasisPoints = 10'000 - remainingDamageBasisPoints;
         int resolvedDamageValue = resolvedDamage.toInt();
         result.resolvedDamageBeforeDefense = resolvedDamageValue;

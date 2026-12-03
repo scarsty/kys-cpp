@@ -1970,8 +1970,12 @@ UiTask<void> ChessGuiSessionAdapter::viewEffects(UiFlow& ui)
             .accent = effectCatalogSourceColor(entry.source),
             .category = chessEffectCatalogSourceLabel(entry.source),
             .summary = joinEffectDescriptionRows(entry.effects, " · "),
-            .description = entry.sourceContext + "\n\n" + joinEffectDescriptionRows(entry.effects),
+            .effectRows = panelTextRowsForEffectDescription(entry.effects),
+            .expandEffectRows = true,
         });
+        if (!entry.sourceContext.empty())
+            data.cards.back().effectRows.insert(data.cards.back().effectRows.begin(),
+                {.text = entry.sourceContext, .spacingAfter = 8});
     }
     co_await runSelection(ui, "效果全覽", data);
 }
@@ -1987,8 +1991,9 @@ UiTask<void> ChessGuiSessionAdapter::showGameGuide(UiFlow& ui)
                 chessTalentName(session_.state().talent))};
         ChessOverviewColumn column{.width = 1200};
         for (const auto& line : section.lines)
-            column.rows.push_back({line.text, line.tone == ChessGameGuideLineTone::Highlight ? ChessUiStyle::gold
-                : line.tone == ChessGameGuideLineTone::Information ? ChessUiStyle::context : ChessUiStyle::ink});
+            column.rows.push_back({.text = line.text, .color = line.tone == ChessGameGuideLineTone::Highlight ? ChessUiStyle::gold
+                : line.tone == ChessGameGuideLineTone::Information ? ChessUiStyle::context : ChessUiStyle::ink,
+                .terms = chessEffectTerms(line.text)});
         item.overview.push_back(std::move(column));
         items.push_back(std::move(item));
     }

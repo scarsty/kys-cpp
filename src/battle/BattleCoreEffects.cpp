@@ -2316,6 +2316,8 @@ void applyEffectAttackDirectives(
     for (const auto& damage : result.damage)
     {
         assert(damage.requestIndex < requests.size());
+        if (damage.overrideStoredInScriptedDamage)
+            requests[damage.requestIndex].initial.scriptedDamageSource = damage.metadata.binding;
         if (damage.damageKind)
         {
             requests[damage.requestIndex].initial.damageKind = *damage.damageKind;

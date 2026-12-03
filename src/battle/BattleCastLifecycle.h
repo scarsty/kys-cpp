@@ -194,6 +194,7 @@ struct BattleCastRuntime
     int outstandingWork{ };
     CastAggregate aggregate;
     bool cancelledBeforeCommit = false;
+    bool grantedMeleeGuard{};
     bool continuationDispatched = false;
     bool settlementQueued = false;
     bool settledDispatched = false;
@@ -363,6 +364,7 @@ public:
     void completeWork(CastWorkToken token, CastWorkResult result = { });
 
     void recordHit(const BattleAttackProvenance& provenance, int targetUnitId);
+    bool tryGrantMeleeGuard(BattleCastId castId);
     void recordActualHpDamage(
         const BattleAttackProvenance& provenance,
         int targetUnitId,

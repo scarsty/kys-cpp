@@ -53,6 +53,7 @@ struct HeadlessBattleDigestUnit
     Battle::BattleUnitStats stats;
     int star{};
     int chessInstanceId{};
+    std::optional<Battle::BattleMeleeGuard> meleeGuard;
 };
 
 struct HeadlessBattleAreaDigest
@@ -136,6 +137,7 @@ struct HeadlessBattleCastRuntimeDigest
     int outstandingWork{};
     HeadlessBattleCastAggregateDigest aggregate;
     bool cancelledBeforeCommit = false;
+    bool grantedMeleeGuard{};
     bool continuationDispatched = false;
     bool settlementQueued = false;
     bool settledDispatched = false;
@@ -205,6 +207,7 @@ struct HeadlessBattleAttackPayloadDigest
     int visualEffectId = -1;
     Battle::BattleOperationType operationType = Battle::BattleOperationType::None;
     int scriptedDamage{};
+    std::optional<EffectSourceBinding> scriptedDamageSource;
     bool scriptedDamageAppliesModifiers{};
     bool scriptedDamageTriggersDefenseEffects{};
     int scriptedStunFrames{};
@@ -525,6 +528,7 @@ HeadlessBattleCastRuntimeDigest castRuntimeDigest(
         runtime.outstandingWork,
         castAggregateDigest(runtime.aggregate),
         runtime.cancelledBeforeCommit,
+        runtime.grantedMeleeGuard,
         runtime.continuationDispatched,
         runtime.settlementQueued,
         runtime.settledDispatched,
@@ -604,6 +608,7 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.visualEffectId,
         payload.operationType,
         payload.scriptedDamage,
+        payload.scriptedDamageSource,
         payload.scriptedDamageAppliesModifiers,
         payload.scriptedDamageTriggersDefenseEffects,
         payload.scriptedStunFrames,
@@ -857,6 +862,7 @@ ChessSha256 HeadlessBattleRunner::digest(const HeadlessBattleResult& result)
             unit.stats,
             unit.star,
             unit.chessInstanceId,
+            record.meleeGuard,
         });
         statuses.push_back(statusDigest(unit.id, record.status.effects));
     }

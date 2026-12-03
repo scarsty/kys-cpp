@@ -1,9 +1,7 @@
 #include "ChessGlossaryUi.h"
 
-#include "UiChoiceList.h"
 #include "UiFlow.h"
 #include "UiGeometry.h"
-#include <cmath>
 
 namespace KysChess
 {
@@ -11,125 +9,90 @@ namespace
 {
 using namespace ChessUiStyle;
 
-auto definitionLines(ChessTerm term, int width)
+Color termColor(ChessTerm term)
 {
-    return wrapDisplayText(std::string(chessTermDefinition(term).description), width * 2 / 17,
-        true, DisplayTextWrapping::Prose);
-}
-
-void definition(ChessTerm selected, std::span<const std::string> rows, UiPoint position)
-{
-    const auto& entry = chessTermDefinition(selected);
-    auto* font = Font::getInstance();
-    const int x = static_cast<int>(position.x), y = static_cast<int>(position.y);
-    font->draw(std::string(entry.label), 20, x, y, context);
-    for (std::size_t i = 0; i < rows.size(); ++i)
-        font->draw(rows[i], 17, x, y + 28 + static_cast<int>(i) * 21, ink);
-}
-
-class GlossaryChoices : public UiChoiceList
-{
-    bool onNavigate(UiNavigation navigation) override
+    using enum ChessTerm;
+    switch (term)
     {
-        if (navigation.action == UiNavigation::Next || navigation.action == UiNavigation::Previous)
-            return false;
-        return UiChoiceList::onNavigate(navigation);
+    case PhysicalDamage:
+    case SkillDamage: return gold;
+    case DamageOverTime:
+    case PoisonDamage:
+    case BleedDamage: return negative;
+    case EffectDamage:
+    case PureDamage:
+    case ExecuteDamage:
+    case Execute:
+    case LowHpDamage: return exclusive;
+    case MeleeGuard:
+    case Shield:
+    case StatusShield:
+    case StaggerShield:
+    case Lifesteal: return positive;
+    default: return context;
+    }
+}
+
+struct DefinitionCard
+{
+    static constexpr int rowHeight = Type::body + 6;
+    ChessTerm term;
+    std::vector<std::string> rows;
+    UiRect frame;
+
+    DefinitionCard(ChessTerm selected, UiRect anchor) : term(selected)
+    {
+        constexpr int width = 360;
+        rows = wrapDisplayText(std::string(chessTermDefinition(term).description),
+            (width - 2 * Spacing::gutter) * 2 / Type::body, true, DisplayTextWrapping::Prose);
+        frame = UiGeometry::placeNear(anchor,
+            {width, 2 * Spacing::gutter + Type::sectionTitle + Spacing::gap + Type::body
+                + (static_cast<int>(rows.size()) - 1) * rowHeight},
+            {Spacing::gutter, Spacing::gutter, 1280 - 2 * Spacing::gutter, 720 - 2 * Spacing::gutter});
+    }
+
+    void draw() const
+    {
+        tooltipSurface(frame);
+        const int x = frame.x + Spacing::gutter;
+        int y = frame.y + Spacing::gutter;
+        auto* font = Font::getInstance();
+        font->draw(std::string(chessTermDefinition(term).label), Type::sectionTitle, x, y, termColor(term));
+        y += Type::sectionTitle + Spacing::gap;
+        for (const auto& row : rows)
+        {
+            font->draw(row, Type::body, x, y, ink);
+            y += rowHeight;
+        }
     }
 };
 
 class GlossaryView : public UiScreen<int>
 {
 public:
-    GlossaryView(UiRect frame, const std::vector<ChessTerm>& terms, std::optional<ChessTerm> selected, bool keyboard)
-        : frame_(frame), terms_(terms), selected_(selected)
+    GlossaryView(ChessTerm term, UiRect anchor, bool keyboard) : card_(term, anchor)
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
-        setFocusNavigation(UiFocusDirection::Vertical);
         setKeyboardFocusMode(keyboard);
-        auto body = UiGeometry::inset(frame_, 12);
-        const auto footer = UiGeometry::takeBottom(body, 44, 8);
-        if (!selected_)
-        {
-            choices_ = addChild<GlossaryChoices>();
-            UiRect list;
-            if (body.w >= 440)
-            {
-                list = {body.x, body.y, 162, body.h};
-                body.x += 174;
-                body.w -= 174;
-            }
-            else
-            {
-                const int height = std::min(static_cast<int>(terms_.size()) * 44, std::max(44, body.h / 2));
-                list = UiGeometry::takeTop(body, height, 8);
-            }
-            choices_->layoutChoices({list.x, list.y, list.w - 20, list.h}, static_cast<int>(terms_.size()), 44);
-        }
-        definitionFrame_ = {body.x, body.y, body.w - 20, body.h};
-        definitionScroll_ = addChild<UiScrollArea>();
-        back_ = addChild<UiRegion>(UiRect{footer.x + footer.w - 96, footer.y, 96, 44});
-        back_->onClick(resultAction(0));
+        addChild<UiCanvasRegion>()->onClick(resultAction(0));
+        const auto frame = card_.frame;
+        close_ = addChild<UiRegion>(UiRect{frame.x + frame.w - 48, frame.y + 4, 44, 44});
+        close_->onClick(resultAction(0));
         onBack(resultAction(0));
-        if (choices_)
-            choices_->focus();
-        else
-            back_->focus();
+        close_->focus();
     }
 
 private:
-    void layout() override
-    {
-        const auto term = selected_ ? *selected_ : terms_[choices_->selected()];
-        if (definitionTerm_ == term) return;
-        definitionTerm_ = term;
-        definitionLines_ = definitionLines(term, definitionFrame_.w);
-        definitionScroll_->scroll({UiNavigation::First});
-        const int height = 28 + static_cast<int>(definitionLines_.size()) * 21;
-        definitionScroll_->layout(definitionFrame_, {definitionFrame_.w, height});
-        definitionScroll_->setVisible(height > definitionFrame_.h);
-    }
-
     void draw() override
     {
-        auto background = panelFill;
-        background.a = 255;
-        panel(frame_.x, frame_.y, frame_.w, frame_.h, background);
-        if (choices_)
-        {
-            const auto viewport = choices_->state().viewport();
-            auto* renderer = UIRenderer::getInstance();
-            renderer->pushClip(viewport);
-            for (int i = choices_->firstVisible(); i < static_cast<int>(terms_.size()); ++i)
-            {
-                const auto y = viewport.y + i * 44 - static_cast<int>(choices_->offset().y);
-                if (y >= viewport.y + viewport.h) break;
-                const UiRect frame{viewport.x, y, viewport.w, 44};
-                controlButton(frame, std::string(chessTermDefinition(terms_[i]).label), 18,
-                    {.hovered = PointerInput::instance().hasMouseHover() && frame.contains(PointerInput::instance().logicalPointerUiPosition()),
-                     .selected = choices_->selected() == i, .focused = choices_->hasKeyboardFocus() && choices_->selected() == i});
-            }
-            renderer->popClip();
-            choices_->drawScrollbars();
-        }
-        auto* renderer = UIRenderer::getInstance();
-        renderer->pushClip(definitionFrame_);
-        definition(*definitionTerm_, definitionLines_,
-            {float(definitionFrame_.x), definitionFrame_.y - definitionScroll_->offset().y});
-        renderer->popClip();
-        if (definitionScroll_->getVisible())
-            definitionScroll_->drawScrollbars();
-        controlButton(back_->bounds(), "返回", 18, back_->interaction());
+        card_.draw();
+        auto style = close_->interaction();
+        style.quiet = true;
+        controlButton(close_->bounds(), {}, Type::body, style, Icon::Close, ink, 18, muted);
     }
 
-    UiRect frame_;
-    const std::vector<ChessTerm>& terms_;
-    std::optional<ChessTerm> selected_;
-    UiRect definitionFrame_{};
-    std::optional<ChessTerm> definitionTerm_;
-    std::vector<std::string> definitionLines_;
-    GlossaryChoices* choices_{};
-    UiScrollArea* definitionScroll_{};
-    UiRegion* back_{};
+    DefinitionCard card_;
+    UiRegion* close_{};
 };
 }
 
@@ -143,19 +106,30 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
     }
     std::vector<ChessTermMark> marks;
     auto* renderer = UIRenderer::getInstance();
-    // 以完整行轉換用字，並在輸出縮放前計算字形與詞條位置。
-    renderer->drawText(line.text, line.fontSize, x, y, color, 255, true);
     const std::string_view text = line.text;
+    std::size_t cursor{};
+    int left = x;
+    const auto drawRun = [&](std::string_view run, Color tone)
+    {
+        if (!run.empty())
+        {
+            renderer->drawText(std::string(run), line.fontSize, left, y, tone, 255, true);
+            left += displayTextAdvance(run, line.fontSize);
+        }
+    };
     for (const auto& term : line.terms)
     {
-        const int left = x + displayTextAdvance(text.substr(0, term.start), line.fontSize);
-        const auto word = text.substr(term.start, term.end - term.start);
-        const int width = displayTextAdvance(word, line.fontSize);
-        const int bottom = y + line.fontSize - 1;
-        for (int dot = 1; dot < width - 2; dot += 5)
-            renderer->drawLine(muted, {float(left + dot), float(bottom)}, {float(left + dot + 2), float(bottom)});
-        marks.push_back({term.term, {left, y, width, line.fontSize}});
+        drawRun(text.substr(cursor, term.start - cursor), color);
+        const int start = left;
+        const auto accent = termColor(term.term);
+        drawRun(text.substr(term.start, term.end - term.start), accent);
+        const int bottom = y + line.fontSize;
+        for (int dot = start + 1; dot < left - 2; dot += 5)
+            renderer->drawLine(accent, {float(dot), float(bottom)}, {float(dot + 2), float(bottom)});
+        marks.push_back({term.term, {start, y, left - start, line.fontSize + 1}});
+        cursor = term.end;
     }
+    drawRun(text.substr(cursor), color);
     return marks;
 }
 
@@ -163,12 +137,7 @@ bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget
 {
     const auto found = std::ranges::find(targets, target, &ChessTermTarget::control);
     if (found == targets.end()) return false;
-    constexpr int width = 360;
-    const auto lines = definitionLines(found->term, width - 24);
-    const auto frame = UiGeometry::placeNear(found->control->bounds(),
-        {width, 52 + static_cast<int>(lines.size()) * 21}, {12, 12, 1256, 696});
-    panel(frame.x, frame.y, frame.w, frame.h, {29, 26, 23, 250});
-    definition(found->term, lines, {float(frame.x + 12), float(frame.y + 12)});
+    DefinitionCard(found->term, found->control->bounds()).draw();
     return true;
 }
 
@@ -176,16 +145,15 @@ void drawChessTermFocus(const UiRegion& control)
 {
     if (!control.hasKeyboardFocus()) return;
     const auto frame = control.bounds();
-    UIRenderer::getInstance()->drawRoundedRect(ChessUiStyle::context, frame.x, frame.y, frame.w, frame.h, 3);
+    UIRenderer::getInstance()->drawRoundedRect(ChessUiStyle::focusLine, frame.x - 1, frame.y - 1, frame.w + 2, frame.h + 2, 3);
 }
 
-UiAction chessGlossaryAction(const Widget& owner, UiRect frame, std::vector<ChessTerm> terms,
-    std::optional<ChessTerm> selected)
+UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term)
 {
-    return [&owner, frame, terms = std::move(terms), selected](UiFlow ui) -> UiTask<void>
+    return [&owner, anchor, term](UiFlow ui) -> UiTask<void>
     {
         // 保留原檢視器的頁數、捲動位置和焦點，詞條畫面只接管輸入。
-        GlossaryView view(frame, terms, selected, owner.hasKeyboardFocus());
+        GlossaryView view(term, anchor, owner.hasKeyboardFocus());
         co_await ui.run(view);
     };
 }

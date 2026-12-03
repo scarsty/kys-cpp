@@ -92,7 +92,7 @@ TEST_CASE("Equipment and synergy wording preserves the actual trigger in both vi
     REQUIRE(rows.size() == 3);
     CHECK(rows[0].contains("開場時全隊最多生成2個"));
     CHECK(rows[1] == "主彈命中時有37%機率使目標眩暈19幀");
-    CHECK(rows[2].contains("當前生命3%的傷害，共4次"));
+    CHECK(rows[2].contains("當前生命3%的中毒傷害，共4次"));
     CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);
 }
 
@@ -148,9 +148,9 @@ TEST_CASE("Xuanming descriptions restrict reapplied poison to poisoned enemies",
         "[{類型: 全體引毒再施毒, 中毒次數: 3, 生命傷害百分比: 4}]").front();
     CHECK(effect->describe(EffectDescriptionStyle::Full)
         == "出招立即結算所有中毒敵人的剩餘中毒傷害，僅對這些敵人再施加持續90幀的中毒；"
-           "新中毒每30幀造成目標當前生命4%傷害，最低1點，共3次；取代原有中毒");
+           "新中毒每30幀造成目標當前生命4%的中毒傷害，最低1點，共3次；取代原有中毒");
     CHECK(effect->describe(EffectDescriptionStyle::Compact)
-        == "出招：結算全敵剩餘毒傷，僅對中毒者再施毒90幀");
+        == "出招：結算全敵剩餘中毒傷害，僅對中毒者再施毒90幀");
 }
 
 TEST_CASE("Descriptions distinguish damage channels and explain debuff consequences", "[chess][effects][description]")

@@ -19,6 +19,7 @@ struct BattleDamagePresentationInput
     int criticalMultiplier = 0;
     bool ultimate = false;
     bool executed = false;
+    std::optional<EffectSourceBinding> damageSource;
     std::string skillName;
     int skillId = -1;
     std::vector<BattleLogTextSegment> segments;

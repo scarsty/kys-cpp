@@ -78,7 +78,7 @@ struct ChessSelectionControlKey
     enum Kind
     {
         Item, Tab, Category, Back, Search, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
-        Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm, Glossary
+        Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm
     };
 
     Kind kind{ };
@@ -250,7 +250,7 @@ private:
     Control& itemControl(UiRect frame, int index);
     Control& button(ControlKey key, UiRect frame, const std::string& text, UiAction activate, ChessSelectionButtonOptions options = { });
     void inspector(UiRect frame);
-    void addGlossary(const ChessGlossaryCard& card, bool inScroll = false);
+    void addGlossary(std::span<const ChessTermMark> marks, bool inScroll = false);
     void resetDetails();
     void layoutDetails(UiRect viewport, int contentHeight);
     void closeInspection();

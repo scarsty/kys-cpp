@@ -742,18 +742,22 @@ void randomizeTieGroups(std::span<const EffectUnitSnapshot*> candidates,
 
 bool matchesDamageKindLabel(BattleDamageKind kind, std::string_view label)
 {
+    if (label == "物理" || label == "Physical")
+        return isPhysicalDamage(kind);
+    if (label == "效果" || label == "Effect") return battleDamageChannel(kind) == DamageChannel::Effect;
+    if (label == "持續" || label == "Dot") return battleDamageChannel(kind) == DamageChannel::Dot;
     if (label == "全部" || label == "All")
     {
         return true;
     }
     switch (kind)
     {
-    case BattleDamageKind::Physical: return label == "物理" || label == "Physical";
+    case BattleDamageKind::Physical: return label == "一般打擊";
     case BattleDamageKind::Skill: return label == "招式" || label == "技能" || label == "Skill";
     case BattleDamageKind::Pure: return label == "純粹" || label == "Pure";
-    case BattleDamageKind::Poison: return label == "中毒" || label == "持續" || label == "Poison";
-    case BattleDamageKind::Bleed: return label == "流血" || label == "持續" || label == "Bleed";
-    case BattleDamageKind::Effect: return label == "效果" || label == "Effect";
+    case BattleDamageKind::Poison: return label == "中毒" || label == "Poison";
+    case BattleDamageKind::Bleed: return label == "流血" || label == "Bleed";
+    case BattleDamageKind::Effect: return false;
     case BattleDamageKind::Execute: return label == "處決" || label == "Execute";
     }
     return false;
@@ -1437,20 +1441,8 @@ DamageChannel currentDamageChannel(const EffectEventContext& context)
     {
         return DamageChannel::All;
     }
-    switch (*kind)
-    {
-    case BattleDamageKind::Physical:
-    case BattleDamageKind::Skill:
-        return isAttackDamageOrigin(context) ? DamageChannel::Skill : DamageChannel::Effect;
-    case BattleDamageKind::Poison:
-    case BattleDamageKind::Bleed:
-        return DamageChannel::Dot;
-    case BattleDamageKind::Pure:
-    case BattleDamageKind::Effect:
-    case BattleDamageKind::Execute:
-        return DamageChannel::Effect;
-    }
-    return DamageChannel::All;
+    const DamageChannel channel = battleDamageChannel(*kind);
+    return channel == DamageChannel::Skill && !isAttackDamageOrigin(context) ? DamageChannel::Effect : channel;
 }
 
 bool channelMatches(DamageChannel expected, DamageChannel actual)

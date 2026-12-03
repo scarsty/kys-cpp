@@ -70,14 +70,14 @@ TEST_CASE("battle result retains both dense rosters and ranks skill contribution
     auto defender = BattleLogTest::reportUnit(100, 20, 1, 0, "測試棋子");
     auto healer = BattleLogTest::reportUnit(0, 10, 0, 0, "測試棋子");
     BattleReportBuilder builder(false);
-    builder.recordDamage(&attacker, &defender, 10, "第一招", 30, {}, 1);
+    builder.recordDamage(&attacker, &defender, 10, KysChess::BattleDamageKind::Skill, "第一招", 30, {}, 1);
     builder.recordHeal(&attacker, &attacker, 15, {}, 30);
-    builder.recordDamage(&attacker, &defender, 30, "第二招", 60, {}, 2);
+    builder.recordDamage(&attacker, &defender, 30, KysChess::BattleDamageKind::Skill, "第二招", 60, {}, 2);
     builder.recordHeal(&attacker, &attacker, 40, {}, 60, Battle::BattleResourceSemanticId::MagicPoints);
-    builder.recordDamage(&attacker, &defender, 20, "第三招", 90, {}, 3);
+    builder.recordDamage(&attacker, &defender, 20, KysChess::BattleDamageKind::Skill, "第三招", 90, {}, 3);
     builder.recordHeal(&healer, &attacker, 25, {}, 90);
     builder.recordHeal(&defender, &defender, 12, {}, 90);
-    builder.recordDamage(&attacker, &defender, 25, "第一招", 120, {}, 1);
+    builder.recordDamage(&attacker, &defender, 25, KysChess::BattleDamageKind::Skill, "第一招", 120, {}, 1);
     builder.recordKill(&attacker, &defender, 120);
     builder.recordDeath(&attacker, 180);
     builder.recordBattleEnd(600, 0);

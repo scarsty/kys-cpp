@@ -25,7 +25,7 @@ TEST_CASE("BattleLogPresenter_BuildsRowsAndFormattedEntries", "[battle][log_pres
     auto attacker = BattleLogTest::reportUnit(101, 1, 0, 11, "段譽");
     auto defender = BattleLogTest::reportUnit(202, 2, 1, 12, "岳不群");
     BattleReportBuilder builder;
-    builder.recordDamage(&attacker, &defender, 20, "六脈神劍", 12, KysChess::Battle::battleLogText("連擊增傷 +20%"));
+    builder.recordDamage(&attacker, &defender, 20, KysChess::BattleDamageKind::Skill, "六脈神劍", 12, KysChess::Battle::battleLogText("連擊增傷 +20%"));
     builder.recordBattleEnd(30, 0);
 
     BattlePostBattleSummary summary;
@@ -44,7 +44,7 @@ TEST_CASE("BattleLogPresenter_BuildsRowsAndFormattedEntries", "[battle][log_pres
     CHECK(model.enemies[0].damageTaken == 20);
     REQUIRE(model.entries.size() == 2);
     CHECK(model.entries[0].category == BattleLogEntryCategory::Damage);
-    CHECK(model.entries[0].plainText() == "[  12F] 段譽 施放 六脈神劍 命中 岳不群，造成 20 點傷害（連擊增傷 +20%）");
+    CHECK(model.entries[0].plainText() == "[  12F] 段譽 施放 六脈神劍 命中 岳不群，造成 20 點物理傷害（連擊增傷 +20%）");
 }
 
 TEST_CASE("BattleLogPresenter_PreservesEffectNamesAlongsideCharacterLabels", "[battle][log_presenter][logging]")
@@ -58,7 +58,7 @@ TEST_CASE("BattleLogPresenter_PreservesEffectNamesAlongsideCharacterLabels", "[b
         BattleResourceSemanticId::None, 70, 0, 0, 0, -1, 0, "magic", "獅子吼");
     builder.recordHeal(&source, &source, 50, battleLogText("效果治療"), 13,
         BattleResourceSemanticId::HitPoints, 0, "magic", "九陽神功");
-    builder.recordDamage(&source, &target, 18, "九陽神功", 14, {}, 106, 0, "magic", "九陽神功");
+    builder.recordDamage(&source, &target, 18, KysChess::BattleDamageKind::Pure, "九陽神功", 14, {}, 106, 0, "magic", "九陽神功");
     BattlePostBattleSummary summary;
     summary.allies.push_back(summaryUnit(101, 0, "張無忌"));
     summary.enemies.push_back(summaryUnit(202, 1, "岳不群"));
@@ -67,7 +67,7 @@ TEST_CASE("BattleLogPresenter_PreservesEffectNamesAlongsideCharacterLabels", "[b
     CHECK(model.entries[0].plainText() == "[  12F] 張無忌 對 岳不群：【獅子吼】眩暈（70幀）");
     CHECK(model.entries[1].plainText().find("張無忌") != std::string::npos);
     CHECK(model.entries[1].plainText().find("【九陽神功】") != std::string::npos);
-    CHECK(model.entries[2].plainText() == "[  14F] 張無忌 施放 九陽神功 命中 岳不群，造成 18 點傷害");
+    CHECK(model.entries[2].plainText() == "[  14F] 張無忌 施放 九陽神功 命中 岳不群，造成 18 點純粹傷害");
     CHECK(model.entries[0].sourceId == 101);
     CHECK(builder.report().stats().at(101).damageDealt == 18);
 }
@@ -136,7 +136,7 @@ TEST_CASE("BattleLogPresenter_FiltersByParticipantAndCategory", "[battle][log_pr
     auto attacker = BattleLogTest::reportUnit(101, 1, 0, 11, "段譽");
     auto defender = BattleLogTest::reportUnit(202, 2, 1, 12, "岳不群");
     BattleReportBuilder builder;
-    builder.recordDamage(&attacker, &defender, 20, "六脈神劍", 12);
+    builder.recordDamage(&attacker, &defender, 20, KysChess::BattleDamageKind::Skill, "六脈神劍", 12);
     builder.recordStatus(&attacker, &defender, KysChess::Battle::BattleLogCategory::Status, KysChess::Battle::BattleLogPerspective::Targeted, KysChess::Battle::battleLogText("眩暈（12幀）"), 13);
 
     BattlePostBattleSummary summary;
@@ -257,7 +257,7 @@ TEST_CASE("BattleLogPresenter_OmitsDamageDetailParensWhenSegmentsHaveNoVisibleTe
     builder.recordDamage(
         &attacker,
         &defender,
-        205,
+        205, KysChess::BattleDamageKind::Skill,
         "滅劍絕劍",
         252,
         { { "", KysChess::Battle::BattleLogTextTone::SkillName } });
@@ -269,5 +269,5 @@ TEST_CASE("BattleLogPresenter_OmitsDamageDetailParensWhenSegmentsHaveNoVisibleTe
     auto model = BattleLogPresenter().present(summary, builder.report());
 
     REQUIRE(model.entries.size() == 1);
-    CHECK(model.entries[0].plainText() == "[ 252F] 郭襄 施放 滅劍絕劍 命中 玄慈，造成 205 點傷害");
+    CHECK(model.entries[0].plainText() == "[ 252F] 郭襄 施放 滅劍絕劍 命中 玄慈，造成 205 點物理傷害");
 }

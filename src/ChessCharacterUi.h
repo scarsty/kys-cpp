@@ -120,7 +120,7 @@ struct ChessInspectorContent
 {
     UIRenderer::Drawing drawing;
     std::vector<ChessInspectorControl> controls;
-    ChessGlossaryCard glossary;
+    std::vector<ChessTermMark> glossaryMarks;
 };
 
 inline void applyChessInspectorControl(ChessCharacterInspectorState& state, const ChessInspectorControl& control)
@@ -237,6 +237,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
         }
         else
         {
+            const auto summaryButton = navigationFrame.value_or(UiRect{x + width - 148, footer.y, 148, 44});
             const auto tabs = UiGeometry::takeTop(body, 44, 16);
             constexpr std::array names{ "屬性", "武學", "裝備", "羈絆" };
             for (int i = 0; i < 4; ++i)
@@ -327,7 +328,6 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                             .tooltip = std::string("下一項") + names[state.section] });
                     }
                     drawChessCharacterEntry(selected, { x + navWidth + 4, heading.y, width - navWidth * 2 - 8, heading.h }, 20, true);
-                    const UiRect glossaryFrame{body.x, body.y, body.w, footer.y + footer.h - body.y};
                     body.h -= 8;    // 與底部分頁及收合按鈕保留間距。
                     if (state.section == 2 && character.equipmentEditable)
                     {
@@ -359,12 +359,6 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                                                     });
                     }
                     auto layout = layoutPanelText(rows, body.w - 8, textSize, glossary);
-                    if (!layout.terms.empty())
-                    {
-                        content.glossary.frame = glossaryFrame;
-                        content.glossary.button = UiGeometry::takeBottom(body, 44, 8);
-                        content.glossary.terms = std::move(layout.terms);
-                    }
                     const auto pages = paginatePanelText(layout, body.h);
                     pageCount = static_cast<int>(pages.size());
                     state.page = std::clamp(state.page, 0, pageCount - 1);
@@ -380,7 +374,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                         else
                         {
                             auto marks = drawChessTermLine(line, lineX, lineY, panelTextColor(line.tone));
-                            content.glossary.marks.insert(content.glossary.marks.end(), marks.begin(), marks.end());
+                            content.glossaryMarks.insert(content.glossaryMarks.end(), marks.begin(), marks.end());
                         }
                     }
                 }
@@ -398,8 +392,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     content.controls.push_back({ .frame = { x + buttonWidth + 76, footer.y, buttonWidth, height }, .icon = Icon::Down, .pageStep = 1 });
                 }
             }
-            content.controls.push_back({ .frame = navigationFrame.value_or(UiRect{
-                                             x + width - 148, footer.y, 148, 44 }),
+            content.controls.push_back({ .frame = summaryButton,
                 .label = "角色摘要",
                 .icon = Icon::Collapse,
                 .action = true });

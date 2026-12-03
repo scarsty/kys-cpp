@@ -44,6 +44,7 @@ void BattleReportCollector::consumeLog(
             resolveUnit(session, event.sourceUnitId),
             resolveUnit(session, event.targetUnitId),
             event.amount,
+            event.damageKind,
             event.skillName,
             event.frame,
             event.segments,

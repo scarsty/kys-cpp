@@ -51,8 +51,6 @@ void reserveTrackedProjectileFollowUps(
     BattleRuntimeState& state,
     BattleProjectileFollowUpExpansion& expansion);
 
-DamageChannel effectDamageChannel(BattleDamageKind kind);
-
 // Damage owns materialization of typed gameplay damage commands because HP
 // command conversion also builds Damage-owned presentation styling.
 bool tryAppendFrameDamageTransaction(

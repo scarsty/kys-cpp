@@ -269,24 +269,25 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
         UIRenderer::getInstance()->draw(drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
-    addGlossary(content.glossary);
+    addGlossary(content.glossaryMarks);
 }
 
-void ChessSelectionScreen::addGlossary(const ChessGlossaryCard& card, bool inScroll)
+void ChessSelectionScreen::addGlossary(std::span<const ChessTermMark> marks, bool inScroll)
 {
-    if (card.terms.empty()) return;
+    if (marks.empty()) return;
     const auto [column, row] = inspectedRow_.value_or(std::pair{-1, -1});
     const auto& key = items_[selected_].key;
-    for (const auto& mark : card.marks)
+    for (const auto& mark : marks)
     {
-        if (inScroll && !UiGeometry::intersection(mark.frame, details_->state().viewport()))
-            continue;
-        auto action = chessGlossaryAction(*this, card.frame, {}, mark.term);
+        const auto frame = inScroll ? UiGeometry::intersection(mark.frame, details_->state().viewport())
+                                    : std::optional{mark.frame};
+        if (!frame) continue;
+        auto action = chessGlossaryAction(*this, *frame, mark.term);
         ControlKey termKey{ControlKey::GlossaryTerm, key,
             {column, row, static_cast<int>(mark.term), characterInspector_.section, characterInspector_.entry}};
         if (inScroll)
         {
-            auto& target = detailControl(std::move(termKey), mark.frame, {});
+            auto& target = detailControl(std::move(termKey), *frame, {});
             details_->addTerm(target, std::move(action));
             glossaryTargets_.push_back({mark.term, &target});
         }
@@ -296,8 +297,6 @@ void ChessSelectionScreen::addGlossary(const ChessGlossaryCard& card, bool inScr
             glossaryTargets_.push_back({mark.term, &target});
         }
     }
-    button({ControlKey::Glossary, key, {column, row, characterInspector_.section, characterInspector_.entry}},
-        card.button, "詞條說明", chessGlossaryAction(*this, card.frame, card.terms));
 }
 
 void ChessSelectionScreen::inspector(UiRect frame)
@@ -342,9 +341,7 @@ void ChessSelectionScreen::inspector(UiRect frame)
             auto viewport = body;
             viewport.w -= 20;
             const auto text = layoutPanelText(item.effectRows, viewport.w, fontSize, true);
-            ChessGlossaryCard glossary{.frame = body, .terms = text.terms};
-            if (!glossary.terms.empty())
-                glossary.button = takeBottom(viewport, 44, 8);
+            std::vector<ChessTermMark> glossaryMarks;
             layoutDetails(viewport, text.height);
             auto* renderer = UIRenderer::getInstance();
             renderer->pushClip(viewport);
@@ -353,11 +350,11 @@ void ChessSelectionScreen::inspector(UiRect frame)
                 const int y = viewport.y + row.y - int(details_->offset().y);
                 if (y >= viewport.y + viewport.h || y + row.fontSize <= viewport.y) continue;
                 auto marks = drawChessTermLine(row, x + row.indentPixels, y, panelTextColor(row.tone));
-                glossary.marks.insert(glossary.marks.end(), marks.begin(), marks.end());
+                glossaryMarks.insert(glossaryMarks.end(), marks.begin(), marks.end());
             }
             renderer->popClip();
             details_->drawScrollbars();
-            addGlossary(glossary, true);
+            addGlossary(glossaryMarks, true);
             if (collapse) collapseButton(*collapse);
         }
         else if (expanded_ && hasDetails)
@@ -456,7 +453,7 @@ void ChessSelectionScreen::drawTopmostOverlay()
     const auto lines = wrapLines(item->tooltip, (width - 24) * 2 / size);
     const int height = static_cast<int>(lines.size()) * (size + 4) + 24;
     const auto tooltip = UiGeometry::placeNear(frame, { width, height }, { 12, 12, 1256, 696 });
-    panel(tooltip.x, tooltip.y, width, height, { 29, 26, 23, 245 });
+    tooltipSurface(tooltip);
     for (int i = 0; i < static_cast<int>(lines.size()); ++i)
         label(lines[i], size, tooltip.x + 12, tooltip.y + 12 + i * (size + 4), ink, width - 24);
 }
@@ -823,8 +820,8 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
 
     std::vector<std::vector<Row>> columns;
     int contentHeight{ };
-    ChessGlossaryCard glossary;
-    int columnX = frame.x;
+    std::vector<ChessTermMark> glossaryMarks;
+    std::vector<ChessTerm> linkedTerms;
     for (const auto& column : item.overview)
     {
         std::vector<Row> rows;
@@ -854,12 +851,10 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                         .spacingAfter = 6, .wrapping = DisplayTextWrapping::Prose};
                     const auto alternatives = useShortText ? chessEffectTerms(annotated.text) : std::vector<ChessTermSpan>{};
                     for (const auto& term : useShortText ? alternatives : row.terms)
-                        if (!std::ranges::contains(glossary.terms, term.term))
+                        if (!std::ranges::contains(linkedTerms, term.term))
                             annotated.terms.push_back(term);
                     auto laidOut = layoutPanelText(std::span(&annotated, 1), width, fontSize, true);
-                    if (glossary.terms.empty())
-                        glossary.frame = {columnX, frame.y, width, frame.h};
-                    glossary.terms.insert(glossary.terms.end(), laidOut.terms.begin(), laidOut.terms.end());
+                    linkedTerms.insert(linkedTerms.end(), laidOut.terms.begin(), laidOut.terms.end());
                     content.termLines = std::move(laidOut.lines);
                     content.height = static_cast<int>(content.termLines.size()) * lineHeight;
                 }
@@ -875,7 +870,6 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         }
         contentHeight = std::max(contentHeight, y);
         columns.push_back(std::move(rows));
-        columnX += column.width;
     }
     // 檢視角色時只遮住右欄；完整內容高度保留原本的閱讀位置。
     if (inspection_)
@@ -885,12 +879,6 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     if (layout_ == ChessSelectionLayout::Overview && !browseOnly_)
     {
         frame.h = 448;
-    }
-    if (!glossary.terms.empty())
-    {
-        glossary.frame.h = frame.h;
-        const auto footer = UiGeometry::takeBottom(frame, 44, 8);
-        glossary.button = {glossary.frame.x, footer.y, glossary.frame.w, footer.h};
     }
     layoutDetails(frame, contentHeight);
     auto* renderer = UIRenderer::getInstance();
@@ -946,7 +934,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 const int lineY = y + line.y;
                 if (lineY >= frame.y + frame.h || lineY + line.fontSize <= frame.y) continue;
                 auto marks = drawChessTermLine(line, x, lineY, row.color);
-                glossary.marks.insert(glossary.marks.end(), marks.begin(), marks.end());
+                glossaryMarks.insert(glossaryMarks.end(), marks.begin(), marks.end());
             }
             for (int index = 0; index < static_cast<int>(content.lines.size()); ++index)
             {
@@ -969,7 +957,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     }
     renderer->popClip();
     details_->drawScrollbars();
-    addGlossary(glossary, true);
+    addGlossary(glossaryMarks, true);
 }
 
 void ChessSelectionScreen::drawTalent()
@@ -1158,7 +1146,12 @@ UiTask<void> ChessSelectionScreen::confirmSelection(UiFlow ui)
     }
     else if (!visible_.empty())
     {
-        if (browseOnly_) { if (items_[selected_].character || detailRenderer_ || !items_[selected_].description.empty()) expand(true); }
+        if (browseOnly_)
+        {
+            const auto& item = items_[selected_];
+            if (item.character || detailRenderer_ || !item.description.empty() || item.expandEffectRows)
+                expand(true);
+        }
         else if (items_[selected_].actionEnabled)
         {
             co_await complete(selected_);

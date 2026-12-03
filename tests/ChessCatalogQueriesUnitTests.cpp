@@ -224,7 +224,7 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
     CHECK(ultimate.ultimate);
     CHECK(ultimate.powerByStar == std::vector<ChessAbilityStarPower>{{1, 45}, {2, 60}});
     CHECK(ultimate.shape == "projectile");
-    CHECK(ultimate.geometry.starts_with("遠程，直線發射"));
+    CHECK(ultimate.geometry.starts_with("遠程（物理傷害），直線發射"));
     CHECK(ultimate.geometry.contains("三次35%"));
     CHECK(ultimate.effectNote.empty());
     CHECK(joinEffectDescriptionRows(ultimate.effects).contains("攻擊+4"));
@@ -489,26 +489,31 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
-    CHECK(ring.geometry == "環形，從自身向外擴散，半徑約225像素，隨擴散逐漸減弱至50%，命中追加2次20%傷害");
+    CHECK(ring.geometry == "環形（物理傷害），從自身向外擴散，半徑約225像素，隨擴散逐漸減弱至50%，命中追加2次20%傷害");
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry == "環形，從自身向外擴散，半徑約281像素，隨擴散逐漸減弱至50%，主擊威力+30%，命中追加2次20%傷害");
+    CHECK(ultimateRing.geometry == "環形（物理傷害），從自身向外擴散，半徑約281像素，隨擴散逐漸減弱至50%，主擊威力+30%，命中追加2次20%傷害");
     magic.RangedAttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");
     CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
     CHECK(fan.geometry.contains("身前"));
     const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateFan.geometry == "扇形，由身前向前掃，波前半徑約432像素，命中追加2次20%傷害");
+    CHECK(ultimateFan.geometry == "扇形（物理傷害），由身前向前掃，波前半徑約432像素，命中追加2次20%傷害");
     magic.RangedAttackForm = Chain;
     magic.BattleConduction = {3, 173, 12};
     CHECK(chessAbilityMetadata(content, magic, {}).shape == "conduction");
     magic.AttackAreaType = 0;
     CHECK(chessAbilityMetadata(content, magic, {}).shape == "melee");
+    auto drainsMp = magic;
+    drainsMp.HurtType = 1;
+    const auto drain = chessAbilityMetadata(content, drainsMp, {});
+    CHECK(drain.geometry.starts_with("近戰（扣除內力）"));
+    CHECK_FALSE(drain.geometry.contains("近戰護身"));
     const auto chain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
     CHECK(chain.shape == "conduction");
     CHECK(chain.selectDistance == Battle::DefaultForcedRangedSelectDistance);
     const auto& text = chain.geometry;
-    CHECK(text == "連鎖，首擊威力130%，最多4跳");
+    CHECK(text == "連鎖（物理傷害），首擊威力130%，最多4跳");
     const auto fullChain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(fullChain.geometry.starts_with(text));
     CHECK(fullChain.geometry.contains("173像素內最近的未命中敵人"));
@@ -585,6 +590,16 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         {
             CHECK(ability.tooltip.contains(std::format("出招距離{}像素", reach)));
             CHECK(ability.attackReachPixels == reach);
+            CHECK(ability.tooltip.contains("近戰護身") == (style == Melee));
+            const auto& geometry = ability.details.back();
+            const auto layout = layoutPanelText(std::span(&geometry, 1), 280, 18, true);
+            CHECK(std::ranges::contains(layout.terms, ChessTerm::PhysicalDamage));
+            if (style == Melee)
+            {
+                CHECK(ability.tooltip.contains(std::format("{}幀內受到其他敵人的物理傷害降低{}%",
+                    Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct)));
+                CHECK(std::ranges::contains(layout.terms, ChessTerm::MeleeGuard));
+            }
             CHECK_FALSE(ability.tooltip.contains(';'));
             CHECK_FALSE(ability.tooltip.contains("；"));
         }
@@ -670,7 +685,7 @@ TEST_CASE("replacement projectile fans describe their hits without the base rang
     const auto ultimate = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(ultimate.form == Battle::BattleAttackForm::Ranged);
     CHECK(ultimate.shape == "piercing");
-    CHECK(ultimate.geometry == "遠程，向前展開180度齊射");
+    CHECK(ultimate.geometry == "遠程（物理傷害），向前展開180度齊射");
     CHECK_FALSE(ultimate.geometry.contains("三次35%"));
 }
 

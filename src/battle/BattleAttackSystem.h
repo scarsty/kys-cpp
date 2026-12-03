@@ -60,6 +60,7 @@ struct BattleAttackPayload
     int visualEffectId = -1;
     BattleOperationType operationType = BattleOperationType::None;
     int scriptedDamage = 0;
+    std::optional<EffectSourceBinding> scriptedDamageSource;
     bool scriptedDamageAppliesModifiers = false;
     bool scriptedDamageTriggersDefenseEffects = false;
     int scriptedStunFrames = 0;
@@ -236,6 +237,7 @@ struct BattleAttackEvent
     std::optional<BattleAttackPotencySnapshot> potencySnapshot;
     int visualEffectId = -1;
     int scriptedDamage = 0;
+    std::optional<EffectSourceBinding> scriptedDamageSource;
     bool scriptedDamageAppliesModifiers = false;
     bool scriptedDamageTriggersDefenseEffects = false;
     int scriptedStunFrames = 0;

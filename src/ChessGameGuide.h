@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessGameContent.h"
+#include "ChessGlossary.h"
 #include "ChessManagementRules.h"
 #include "battle/BattleAttackForm.h"
 
@@ -120,8 +121,12 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {"離線對戰使用獨立戰鬥，不消耗主線進度、不改變金幣，也不累加主線勝場或獎勵"},
         }},
         {"戰鬥與日誌", {
+            {"物理傷害：一般打擊與武功傷害。五種出招形態都能造成"},
+            {"持續傷害：中毒傷害與流血傷害"},
+            {"效果傷害：例如火焰刀法的火區。純粹傷害與處決傷害也屬於此類"},
             {std::format("扇形向前掃，絕招行程延伸50%。環形比近戰多一格出招，隨擴散逐漸減弱至{}%。環形絕招半徑較大，主擊威力提高{}%", Battle::BattleRingEdgeStrengthPct, Battle::BattleRingUltimateBonusPct)},
             {std::format("近戰絕招強化追擊並分攤濺射。連鎖跳向最近的未命中敵人，絕招首擊威力{}%、多一跳，每跳衰減降至原先的六成", Battle::BattleChainUltimateOpeningPct)},
+            {"近戰護身：" + meleeGuardDescription},
             {"攻擊者的命中觸發機率隨該擊威力等比例降低，最高為原機率。必定生效的命中效果照常觸發"},
             {"遠程武功直射，通常在絕招命中時追加三次35%傷害。追蹤效果見各招式、裝備與羈絆說明"},
             {"佈陣預設開啟；戰前可選「地圖佈陣」或「列表佈陣」，返回後仍可切換另一種方式", Tone::Highlight},

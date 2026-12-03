@@ -224,6 +224,13 @@ inline void panel(int x, int y, int w, int h, Color fill = panelFill)
     UIRenderer::getInstance()->fillRoundedRect(fill, x, y, w, h, Spacing::panelCorner);
 }
 
+inline void tooltipSurface(UiRect frame)
+{
+    constexpr Color fill{29, 26, 23, 250};
+    panel(frame.x, frame.y, frame.w, frame.h, fill);
+    UIRenderer::getInstance()->drawRoundedRect(line, frame.x, frame.y, frame.w, frame.h, Spacing::panelCorner);
+}
+
 inline std::vector<std::string> wrapLines(const std::string& value, int width)
 {
     std::vector<std::string> rows;

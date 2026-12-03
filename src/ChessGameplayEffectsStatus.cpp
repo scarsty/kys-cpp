@@ -287,8 +287,8 @@ struct StackDeathPoisonExplosion final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "每次出招累積{}層，最多{}層；死亡時逐層引爆，對{}格內敵人每層造成每星{}傷害並施毒；中毒持續{}幀，共{}"
-                "次，每{}幀造成目標當前生命{}%傷害",
+                "每次出招累積{}層，最多{}層；死亡時逐層引爆，對{}格內敵人每層造成每星{}純粹傷害並施毒；中毒持續{}幀，共{}"
+                "次，每{}幀造成目標當前生命{}%的中毒傷害",
                 每次層數,
                 層數上限,
                 半徑格數,
@@ -298,7 +298,7 @@ struct StackDeathPoisonExplosion final : GameplayEffectDefinition
                 CanonicalPoisonIntervalFrames,
                 中毒生命百分比);
         }
-        return std::format("出招：疊{}層，上限{}層；陣亡：逐層引爆{}格，每層每星{}傷害並施毒",
+        return std::format("出招：疊{}層，上限{}層；陣亡：逐層引爆{}格，每層每星{}純粹傷害並施毒",
                            每次層數,
                            層數上限,
                            半徑格數,
@@ -470,13 +470,13 @@ struct DetonateAndPoisonEnemies final : GameplayEffectDefinition
         {
             return std::format(
                 "出招立即結算所有中毒敵人的剩餘中毒傷害，僅對這些敵人再施加持續{}幀的中毒；新中毒每{}幀造成目標當前生命{}%"
-                "傷害，最低1點，共{}次；取代原有中毒",
+                "的中毒傷害，最低1點，共{}次；取代原有中毒",
                 中毒次數 * CanonicalPoisonIntervalFrames,
                 CanonicalPoisonIntervalFrames,
                 生命傷害百分比,
                 中毒次數);
         }
-        return std::format("出招：結算全敵剩餘毒傷，僅對中毒者再施毒{}幀", 中毒次數 * CanonicalPoisonIntervalFrames);
+        return std::format("出招：結算全敵剩餘中毒傷害，僅對中毒者再施毒{}幀", 中毒次數 * CanonicalPoisonIntervalFrames);
     }
 };
 
@@ -883,7 +883,7 @@ struct HitPoison final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("命中使目標中毒，每{}幀造成其當前生命{}%的傷害，共{}次",
+        return std::format("命中使目標中毒，每{}幀造成其當前生命{}%的中毒傷害，共{}次",
             CanonicalPoisonIntervalFrames, 生命傷害百分比, 中毒次數);
     }
 };
@@ -905,7 +905,7 @@ struct ChanceHitPoison final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("命中施毒基礎機率{}%（依命中威力調整），每{}幀造成目標當前生命{}%的傷害，共{}次",
+        return std::format("命中施毒基礎機率{}%（依命中威力調整），每{}幀造成目標當前生命{}%的中毒傷害，共{}次",
             機率百分比, CanonicalPoisonIntervalFrames, 生命傷害百分比, 中毒次數);
     }
 };
@@ -942,9 +942,9 @@ struct HitSpreadPoison final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：施毒{}%×{}次，每招傳至{}格內最近{}敵，已有毒取較強、不連鎖",
+            return std::format("命中：中毒傷害為當前生命{}%×{}次，每招傳至{}格內最近{}名敵人，已有中毒取較強者，不連鎖",
                 生命傷害百分比, 中毒次數, 半徑格數, 敵人數);
-        return std::format("命中施毒{}%×{}次；每次出招首次命中，將目標中毒傳至{}格內最近{}名其他敵人，沿用毒傷比例、剩餘次數及跳傷時間；已有中毒取較強，不連鎖",
+        return std::format("命中施毒{}%×{}次；每次出招首次命中，將目標中毒傳至{}格內最近{}名其他敵人，沿用中毒傷害比例、剩餘次數及下次發作時間；已有中毒取較強，不連鎖",
             生命傷害百分比, 中毒次數, 半徑格數, 敵人數);
     }
 };
@@ -1005,9 +1005,9 @@ struct HitHuagong final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("主彈命中：施毒{}%×{}次、化功{}幀；毒跳扣{}內，攻擊者回血（{}－目標內力）×自身星級",
+            return std::format("主彈命中：中毒傷害為當前生命{}%×{}次，化功{}幀，毒發時扣{}內力，攻擊者回血（{}－目標內力）×自身星級",
                 生命傷害百分比, 中毒次數, 持續幀數, 每次扣內, 治療內力基準);
-        return std::format("僅主彈命中施毒{}%×{}次，並施加化功{}幀；期間每次中毒跳傷扣{}內力；任何角色直接攻擊有效命中化功目標，回復（{}－目標內力）×攻擊者星級的生命，最低0點；化功可淨化，重複施加刷新時間、不疊加",
+        return std::format("主彈命中施毒，中毒傷害為目標當前生命{}%×{}次，並施加化功{}幀。期間中毒定時發作時另扣{}內力；任何角色直接攻擊有效命中化功目標，回復（{}－目標內力）×攻擊者星級的生命，最低0點；化功可淨化，重複施加刷新時間、不疊加",
             生命傷害百分比, 中毒次數, 持續幀數, 每次扣內, 治療內力基準);
     }
 };
@@ -1116,7 +1116,7 @@ struct ChanceHitBleed final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("攻擊使目標損失生命時，有{}%機率施加{}層流血，上限{}層。每層每10幀造成目標最大生命1%的傷害",
+        return std::format("攻擊使目標損失生命時，有{}%機率施加{}層流血，上限{}層。每層每10幀造成目標最大生命1%的流血傷害",
             機率百分比, 層數, 目標層數上限);
     }
 };

@@ -91,6 +91,7 @@ BattleAttackSpawnRequest makeNearbyFollowUpSpawn(
     request.initial.operationType = BattleOperationType::RangedProjectile;
     request.initial.visualEffectId = command.prototype.visualEffectId;
     request.initial.scriptedDamage = command.prototype.scriptedDamage;
+    request.initial.scriptedDamageSource = command.prototype.scriptedDamageSource;
     request.initial.scriptedStunFrames = command.prototype.scriptedStunFrames;
     request.initial.scriptedBleedStacks = command.prototype.scriptedBleedStacks;
     request.initial.scriptedBleedProducer = command.prototype.scriptedBleedProducer;
@@ -146,6 +147,8 @@ BattleAttackSpawnRequest makeAreaFollowUpSpawn(
     request.initial.preferredTargetUnitId = targetUnitId;
     request.initial.scriptedDamage = followUp.damage;
     request.initial.skillId = followUp.cast.magicId;
+    request.initial.skillName = followUp.reason;
+    request.initial.scriptedDamageSource = followUp.damageSource;
     request.initial.scriptedDamageAppliesModifiers = followUp.appliesDamageModifiers;
     request.initial.scriptedDamageTriggersDefenseEffects = followUp.triggersDefenseEffects;
     request.initial.damageKind = followUp.damageKind;
@@ -676,12 +679,11 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 .sourceUnitId = input.attacker.id,
                 .targetUnitId = input.defender.id,
                 .damage = input.attackEvent.scriptedDamage,
-                .segments = battleLogText(
-                    "效果傷害",
-                    BattleLogTextTone::SkillName),
+                .skillName = input.attackEvent.skillName,
                 .preResolvedDamage = !input.attackEvent.scriptedDamageAppliesModifiers,
                 .triggersDefenseEffects = input.attackEvent.scriptedDamageTriggersDefenseEffects,
             };
+            command.damageSource = input.attackEvent.scriptedDamageSource;
             command.provenance = input.attackEvent.provenance;
             command.damageKind = input.attackEvent.damageKind;
             command.finalDamageReductionPct = input.attackEvent.bounceDamageReductionPct;
@@ -942,6 +944,11 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             command.criticalMultiplier = result.criticalMultiplier;
             command.skillId = input.skill.id;
             command.damageKind = input.attackEvent.damageKind;
+            const auto& hit = input.attackEvent;
+            command.primaryMeleeContact = hit.delivery == BattleAttackDelivery::contact()
+                && hit.operationType == BattleOperationType::Melee && hit.attackForm == BattleAttackForm::Melee
+                && (hit.provenance.rootAttack || (hit.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill
+                    && hit.provenance.origin == BattleAttackOriginKind::CastDerived));
             command.combinedDamageReductionBasisPoints =
                 10'000 - remainingDamageBasisPoints;
             command.provenance = input.attackEvent.provenance;

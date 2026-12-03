@@ -135,8 +135,8 @@ TEST_CASE("battle digest excludes localized report names", "[battle][headless][d
     auto defender = BattleLogTest::reportUnit(2, 20, 1, 2, "敵人");
     BattleReportBuilder firstReport;
     BattleReportBuilder secondReport;
-    firstReport.recordDamage(&firstAttacker, &defender, 50, "武學甲", 10, {}, 77);
-    secondReport.recordDamage(&secondAttacker, &defender, 50, "武學乙", 10, {}, 77);
+    firstReport.recordDamage(&firstAttacker, &defender, 50, KysChess::BattleDamageKind::Skill, "武學甲", 10, {}, 77);
+    secondReport.recordDamage(&secondAttacker, &defender, 50, KysChess::BattleDamageKind::Skill, "武學乙", 10, {}, 77);
 
     HeadlessBattleResult first;
     first.summary.outcome = BattleOutcome::PlayerVictory;

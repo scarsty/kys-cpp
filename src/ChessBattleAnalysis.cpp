@@ -88,7 +88,7 @@ void addDamageCategory(
     const ChessGameContent& content)
 {
     const auto text = battleEventText(event);
-    if (containsText(text, "中毒"))
+    if (event.damageKind == BattleDamageKind::Poison)
     {
         ++aggregate.poisonTicks;
         aggregate.poisonDamage += event.value;
@@ -100,9 +100,19 @@ void addDamageCategory(
     }
     aggregate.nonSkillDamageSources[text] += event.value;
     ++aggregate.nonSkillDamageSourceCounts[text];
-    if (containsText(text, "中毒") || containsText(text, "流血"))
+    if (event.damageKind == BattleDamageKind::Poison || event.damageKind == BattleDamageKind::Bleed)
     {
         aggregate.damage.status += event.value;
+        return;
+    }
+    if (!event.sourceKind.empty())
+    {
+        if (event.sourceKind == "combo")
+            aggregate.damage.combo += event.value;
+        else if (event.sourceKind == "equipment" || event.sourceKind == "equipment_synergy")
+            aggregate.damage.equipment += event.value;
+        else
+            aggregate.damage.other += event.value;
         return;
     }
     if (containsText(text, "殉爆")
@@ -552,7 +562,7 @@ ChessBattleResultAnalysis analyzeChessBattleResult(
             stats.poisonPayloadEvents,
             0,
             std::format(
-                "[{}] {}送出 {} 次施毒效果，成功套用或強化 {} 次，觸發 {} 次毒傷，共 {} 點",
+                "[{}] {}送出 {} 次施毒效果，成功套用或強化 {} 次，造成 {} 次中毒傷害，共 {} 點",
                 chessBattleTeamName(unit.team),
                 role->Name,
                 stats.poisonPayloadEvents,

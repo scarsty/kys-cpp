@@ -258,6 +258,7 @@ BattleAttackSpawnRequest makeBaseRequest(const BattleCastInput& input,
     request.initial.attackSourceUnitId = input.unit.id;
     request.initial.skillId = selectedSkill.id;
     request.initial.skillName = selectedSkill.name;
+    request.initial.damageKind = BattleDamageKind::Skill;
     request.initial.skillHurtType = selectedSkill.hurtType;
     request.initial.skillMagicType = selectedSkill.magicType;
     request.initial.skillEffectId = selectedSkill.visualEffectId;
