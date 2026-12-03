@@ -258,7 +258,7 @@ struct BattleAttackEvent
     int totalFrame = 0;
 
     bool isScriptedImpact() const { return scriptedDamage > 0 || scriptedStunFrames > 0 || scriptedBleedStacks > 0; }
-    int hitPotencyBasisPoints() const;
+    std::int64_t hitPotencyBasisPoints() const;
 };
 
 struct BattleHitSettlementResult

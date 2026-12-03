@@ -651,6 +651,7 @@ TEST_CASE("BattleHitResolver commits projectile and skill reflection independent
 TEST_CASE("BattleHitResolver emits typed nearby tracking follow-up and activation", "[battle][hit_resolver][typed-effect]")
 {
     auto input = hitInput();
+    input.attackEvent.attackForm = BattleAttackForm::Ring;
     input.attackEvent.velocity = { 4.0f, 0.0f, 0.0f };
     input.nearbyTrackingProcs.push_back(nearbyTrackingProc());
 
@@ -667,6 +668,7 @@ TEST_CASE("BattleHitResolver emits typed nearby tracking follow-up and activatio
     CHECK(command.centerTargetUnitId == 2);
     CHECK(command.rangePixels == 80);
     CHECK(command.damagePct == 45);
+    CHECK(command.projectileSpeed == Catch::Approx(4.0));
     REQUIRE(result.activatedRuntimeRules.size() == 1);
     CHECK(result.activatedRuntimeRules.front().ruleId == KysChess::EffectRuleId{ 77 });
 }

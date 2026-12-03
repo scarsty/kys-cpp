@@ -1045,7 +1045,7 @@ struct BouncingAttacks final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("命中有{}%機率彈向{}像素內最近的未命中敵人，最多{}跳", 機率百分比, 範圍像素, 追加命中次數);
+        return std::format("出招時有{}%機率獲得彈射；命中後彈向{}像素內最近的未命中敵人，最多追加{}跳", 機率百分比, 範圍像素, 追加命中次數);
     }
 };
 

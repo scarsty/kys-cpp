@@ -1048,8 +1048,8 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
             + (index < static_cast<size_t>(budget % targets.size()) ? 1 : 0);
     };
     const auto originalCommands = result.commands;
-    const int splashPotency = static_cast<int>(static_cast<std::int64_t>(event.provenance.hitPotencyBasisPoints)
-        * event.sharedMeleeSplashCount / static_cast<int>(targets.size()));
+    const auto splashPotency = event.provenance.hitPotencyBasisPoints
+        * event.sharedMeleeSplashCount / static_cast<std::int64_t>(targets.size());
     for (const auto& command : originalCommands)
     {
         for (size_t i = 0; i < targets.size(); ++i)

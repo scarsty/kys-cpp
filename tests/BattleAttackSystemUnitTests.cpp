@@ -253,6 +253,16 @@ TEST_CASE("Hit potency combines follow-up strength, travel and chain falloff bef
     hit.strengthPct = 20;
     hit.bounceDamageReductionPct = 25;
     CHECK(hit.hitPotencyBasisPoints() == 1275);
+    hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
+    CHECK(hit.provenance.hitProcChancePct(150) == Catch::Approx(12.75));
+    CHECK(hit.provenance.hitProcChancePct(-10) == 0.0);
+    hit.strengthPct = 30'000'000;
+    hit.bounceDamageReductionPct = 0;
+    hit.frame = 1;
+    hit.totalFrame = 10;
+    hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
+    CHECK(hit.provenance.hitPotencyBasisPoints == 2'910'000'000LL);
+    CHECK(hit.provenance.hitProcChancePct(15) == 15.0);
 }
 
 TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][attack][wave]")
@@ -260,8 +270,16 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     auto world = attackWorld();
     world.hitRadius = 64;
     world.waveTargetRadius = 4;
-    auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, -100, 0), unit(3, 1, 0, 100),
-        unit(4, 1, 200, 0), unit(5, 1, 100, 0), unit(6, 1, 302, 0), unit(7, 1, 305, 0)});
+    BattlePendingAttackProvenance pending;
+    int step = 80;
+    SECTION("normal rings advance at 80% of projectile speed") {}
+    SECTION("ultimate rings advance at full projectile speed")
+    {
+        pending.cast.ultimate = true;
+        step = 100;
+    }
+    auto units = runtimeUnits({unit(1, 0, 0, 0), unit(2, 1, -step, 0), unit(3, 1, 0, step),
+        unit(4, 1, 2 * step, 0), unit(5, 1, step, 0), unit(6, 1, 3 * step + 2, 0), unit(7, 1, 3 * step + 5, 0)});
     units.requireCore(5).invincible = 1;
     auto wave = attack(10, 1, 0, 0);
     wave.state.delivery = BattleAttackDelivery::effect();
@@ -269,14 +287,18 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     wave.state.totalFrame = 3;
     wave.state.velocity = {100, 0};
     wave.state.through = true;
-    world.addAttack(std::move(wave));
+    world.addAttack(std::move(wave), pending);
     const auto first = world.tick(units);
     CHECK(hasEvent(first, BattleAttackEventType::Hit, 10, 2));
     CHECK(hasEvent(first, BattleAttackEventType::Hit, 10, 3));
     CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 4));
     CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 5));
     for (const auto& event : first)
-        if (event.type == BattleAttackEventType::Hit) CHECK(event.attackForm == BattleAttackForm::Ring);
+        if (event.type == BattleAttackEventType::Hit)
+        {
+            CHECK(event.attackForm == BattleAttackForm::Ring);
+            CHECK(event.velocity.norm() == Catch::Approx(100));
+        }
     const auto second = world.tick(units);
     CHECK(hasEvent(second, BattleAttackEventType::Hit, 10, 4));
     const auto third = world.tick(units);

@@ -99,12 +99,12 @@ bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
 
 }  // namespace
 
-int BattleAttackEvent::hitPotencyBasisPoints() const
+std::int64_t BattleAttackEvent::hitPotencyBasisPoints() const
 {
     const int bounceStrengthPct = 100 - bounceDamageReductionPct;
     if (isScriptedImpact()) return 100 * bounceStrengthPct;
     const auto [numerator, denominator] = battleTravelStrengthRatio(attackForm, frame, totalFrame);
-    return static_cast<int>(static_cast<std::int64_t>(strengthPct) * bounceStrengthPct * numerator / denominator);
+    return static_cast<std::int64_t>(strengthPct) * bounceStrengthPct * numerator / denominator;
 }
 
 void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
@@ -770,7 +770,11 @@ void BattleAttackState::moveAttack(BattleAttackInstance& attack) const
     }
 
     attack.state.velocity += attack.acceleration;
-    attack.state.position += attack.state.velocity;
+    // 縮短環形波前行程；命中衍生的追蹤彈沿用武功原本的彈速。
+    if (attack.state.attackForm == BattleAttackForm::Ring)
+        attack.state.position += attack.state.velocity * (battleRingRadiusPct(attack.provenance.cast.ultimate) / 100.0f);
+    else
+        attack.state.position += attack.state.velocity;
     attack.previousPosition = positionBeforeMove;
     if (attack.frame == 1
         && !isBattleWave(attack.state.attackForm)

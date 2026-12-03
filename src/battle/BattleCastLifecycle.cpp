@@ -39,7 +39,8 @@ double BattleAttackProvenance::hitProcChancePct(std::optional<int> baseChancePct
 {
     if (!baseChancePct) return 100.0;
     assert(hitPotencyBasisPoints >= 0);
-    return *baseChancePct * std::min(hitPotencyBasisPoints, 10'000) / 10'000.0;
+    const int potency = static_cast<int>(std::min<std::int64_t>(hitPotencyBasisPoints, 10'000));
+    return std::clamp(*baseChancePct, 0, 100) * potency / 10'000.0;
 }
 
 BattleAttackProvenance completeAttackProvenance(
