@@ -4,6 +4,7 @@
 #include "../ChessBattleEffectValidation.h"
 #include "../Point.h"
 #include "BattleAreaEffectSystem.h"
+#include "BattleAttackDelivery.h"
 #include "BattleCastLifecycle.h"
 #include "BattleHealSystem.h"
 #include "BattleStatusSystem.h"
@@ -919,7 +920,7 @@ public:
         const BattleEffectRuleStore& store,
         const EffectEventData& event,
         int ownerUnitId) const;
-    bool hasInvincibilityPiercingExecuteRule(
+    BattleExecuteContact executeContactForAttack(
         const BattleEffectRuleStore& store,
         const EffectEventContext& context) const;
     std::pmr::vector<EffectExactRuntimeRuleMatch> queryExactRuntimeRules(

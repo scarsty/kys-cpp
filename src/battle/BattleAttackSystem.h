@@ -31,6 +31,15 @@ struct BattleAttackUnit
     Pointf position;
 };
 
+struct BattleAttackBounceCounts
+{
+    int native{};
+    int bonus{};
+
+    int total() const { return native + bonus; }
+    bool operator==(const BattleAttackBounceCounts&) const = default;
+};
+
 struct BattleAttackPayload
 {
     BattleAttackDelivery delivery;
@@ -50,8 +59,8 @@ struct BattleAttackPayload
     int totalFrame = 1;
     bool track = false;
     bool through = false;
-    bool executeCanHitInvincible = false;
-    int bounceRemaining = 0;
+    BattleExecuteContact executeContact;
+    BattleAttackBounceCounts bounces;
     int bounceRange = 0;
     int bounceChancePct = 0;
     int bounceRollPct = 0;

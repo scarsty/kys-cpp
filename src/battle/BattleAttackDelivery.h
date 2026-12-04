@@ -27,6 +27,15 @@ enum class BattleAttackDeliveryKind
     Effect,
 };
 
+struct BattleExecuteContact
+{
+    bool mainHit{};
+    bool secondaryHit{};
+
+    bool allows(bool mainProjectile) const { return mainProjectile ? mainHit : secondaryHit; }
+    bool operator==(const BattleExecuteContact&) const = default;
+};
+
 enum class BattleProjectilePayloadKind
 {
     Combat,

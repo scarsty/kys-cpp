@@ -1723,12 +1723,13 @@ TEST_CASE("BattleFrameRunner consumes neutralize-force only when an attack hits 
 
     performCast(false);
     CHECK(stacks(0, BattleStatusKind::NeutralizeForce) == 1);
-    CHECK(state.units.requireCore(1).vitals.mp == 57);
+    // 每次有效命中回復37點化勁內力，並因失去25%生命上限回復23點內力。
+    CHECK(state.units.requireCore(1).vitals.mp == 62);
     CHECK(state.units.requireCore(1).vitals.hp == 75);
 
     performCast(false);
     CHECK(stacks(0, BattleStatusKind::NeutralizeForce) == 0);
-    CHECK(state.units.requireCore(1).vitals.mp == 112);
+    CHECK(state.units.requireCore(1).vitals.mp == 122);
     CHECK(state.units.requireCore(1).vitals.hp == 50);
 }
 
@@ -1740,7 +1741,7 @@ TEST_CASE("BattleFrameRunner_SourceSuppressionPropagatesThroughBounceDescendants
     request.initial.preferredTargetUnitId = 1;
     request.initial.requirePreferredTarget = true;
     request.initial.through = false;
-    request.initial.bounceRemaining = 1;
+    request.initial.bounces.native = 1;
     request.initial.bounceRange = 120;
     request.initial.bounceChancePct = 100;
     request.initial.bounceRollPct = 0;

@@ -485,6 +485,25 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
         REQUIRE(damage);
         CHECK(BattleLogTest::joinSegments(damage->segments) == "連鎖彈");
     }
+
+    SECTION("絕招的實體彈射與同一彈體的追加擊分開顯示")
+    {
+        input.attackEvent.provenance.cast.ultimate = true;
+        input.attackEvent.attackForm = BattleAttackForm::Chain;
+        input.attackEvent.delivery = BattleAttackDelivery::projectile();
+        input.attackEvent.castSubrequestKind = BattleAttackCastSubrequestKind::SkillHit;
+        const auto bounce = resolveHit(input);
+        const auto* bounceDamage = firstHpDamageCommand(bounce);
+        REQUIRE(bounceDamage);
+        CHECK(BattleLogTest::joinSegments(bounceDamage->segments) == "連鎖彈");
+
+        input.attackEvent.delivery = BattleAttackDelivery::contact();
+        input.attackEvent.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
+        const auto repeat = resolveHit(input);
+        const auto* repeatDamage = firstHpDamageCommand(repeat);
+        REQUIRE(repeatDamage);
+        CHECK(BattleLogTest::joinSegments(repeatDamage->segments) == "絕招追加彈");
+    }
 }
 
 TEST_CASE("BattleHitResolver builds payload-dependent projectile reflection requests",

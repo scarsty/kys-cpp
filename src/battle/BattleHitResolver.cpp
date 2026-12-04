@@ -211,6 +211,13 @@ std::string projectileVariantLabel(const BattleAttackEvent& event)
     {
         return "滑步";
     }
+    if (event.provenance.origin == BattleAttackOriginKind::Bounce
+        && (event.reflectionLineage == BattleAttackReflectionLineageKind::ReflectedReturn
+            || (!event.provenance.mainProjectile && event.delivery == BattleAttackDelivery::projectile()
+                && event.attackForm == BattleAttackForm::Chain)))
+    {
+        return "連鎖彈";
+    }
     if (event.provenance.cast.ultimate
         && event.track
         && !event.provenance.mainProjectile)
@@ -220,12 +227,6 @@ std::string projectileVariantLabel(const BattleAttackEvent& event)
     if (event.provenance.cast.ultimate && !event.provenance.mainProjectile)
     {
         return "絕招追加彈";
-    }
-    if (event.reflectionLineage
-            == BattleAttackReflectionLineageKind::ReflectedReturn
-        && event.provenance.origin == BattleAttackOriginKind::Bounce)
-    {
-        return "連鎖彈";
     }
     if (event.track && !event.provenance.mainProjectile)
     {

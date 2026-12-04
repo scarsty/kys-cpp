@@ -1141,8 +1141,9 @@ void applyFrameDamageTakenMpGain(BattleDamageTransactionResult& transaction)
         return;
     }
 
+    constexpr int MpPerMaxHpLost = 95;
     const int baseGain = static_cast<int>(
-        static_cast<double>(transaction.finalHpDamage) / transaction.defender.vitals.maxHp * 75.0);
+        static_cast<std::int64_t>(transaction.finalHpDamage) * MpPerMaxHpLost / transaction.defender.vitals.maxHp);
     const int mpGain = adjustedMpRestore(
         transaction.defender.mpBlocked,
         transaction.defender.mpRecoveryBonusPct,

@@ -266,7 +266,7 @@ TEST_CASE("Projectile bounce shares one luck retry across the cast", "[battle][a
     {
         CHECK(request.initial.bounceRollPct == 45);
         CHECK(request.initial.bounceChancePct == 50);
-        CHECK(request.initial.bounceRemaining == 2);
+        CHECK(request.initial.bounces == BattleAttackBounceCounts{ 0, 2 });
     }
     CHECK(rng.rawDrawCount() == 1);
 }

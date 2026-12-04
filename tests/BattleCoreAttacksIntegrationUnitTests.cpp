@@ -1075,6 +1075,85 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ExecutePiercesInvincibility", "[battle
         }));
 }
 
+TEST_CASE("Bounces contact invincible targets only when their hit can execute", "[battle][core][execute]")
+{
+    BattleRuntimeState state;
+    configureRuntimeMovement(state, worldWith({
+        unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
+        unit(1, 1, { 105, 100, 0 }),
+        unit(2, 1, { 160, 100, 0 }),
+        unit(3, 1, { 215, 100, 0 }),
+    }));
+    state.attacks = attackWorld();
+    seedRuntimeUnitsFromWorld(state);
+    auto& protectedTarget = state.units.requireCore(2);
+    protectedTarget.vitals.hp = protectedTarget.vitals.maxHp / 5;
+    protectedTarget.invincible = 30;
+
+    DealDamageAction execute;
+    execute.amount.base = EffectNumberBase::TargetMaxHp;
+    execute.amount.percent = 100;
+    execute.kind = BattleDamageKind::Execute;
+    EffectRule rule;
+    rule.id = { 1 };
+    rule.event = EffectEvent::MainProjectileBeforeDamage;
+    rule.selector.kind = EffectSelectorKind::HitTarget;
+    rule.conditions = { TargetHpRatioAtMostCondition{ 50 } };
+    rule.actions = { EffectAction{ .value = execute } };
+
+    auto request = attackSpawnRequest();
+    request.initial.preferredTargetUnitId = 1;
+    request.initial.requirePreferredTarget = true;
+    request.initial.through = false;
+    request.initial.skillMagicPower = 240;
+    request.initial.position = { 100, 100, 0 };
+    request.initial.velocity = { 5, 0, 0 };
+    request.provenance.mainProjectile = true;
+
+    bool expectContact{};
+    SECTION("A main-hit execute cannot open a bonus bounce") {}
+    SECTION("An explicit main-hit condition cannot open a bonus bounce")
+    {
+        rule.event = EffectEvent::HitBeforeDamage;
+        rule.conditions.push_back(IsMainProjectileCondition{});
+    }
+    SECTION("A conditional main-hit execute cannot open a bonus bounce")
+    {
+        rule.event = EffectEvent::HitBeforeDamage;
+        auto conditional = std::make_shared<ConditionalEffectAction>();
+        conditional->conditions = { IsMainProjectileCondition{} };
+        conditional->whenTrue = std::move(rule.actions);
+        rule.actions = { EffectAction{ .value = std::move(conditional) } };
+    }
+    SECTION("An ordinary on-hit execute can open a bonus bounce")
+    {
+        rule.event = EffectEvent::HitBeforeDamage;
+        expectContact = true;
+    }
+    SECTION("A built-in bounce from the main hit can still execute")
+    {
+        request.initial.bounces.native = 1;
+        expectContact = true;
+    }
+
+    state.effectRules.append(testOwnerRuleBinding(state, 0, 9150), std::move(rule));
+    applyProjectileBouncePrime(request, { 2, 100, 0, 80 });
+    queueTrackedAttack(state, std::move(request));
+
+    std::vector<int> targets;
+    for (int frame = 0; frame < 6; ++frame)
+    {
+        for (const auto& event : runBattleFrame(state).gameplayEvents)
+        {
+            if (event.type == BattleGameplayEventType::ProjectileHit && event.sourceUnitId == 0)
+                targets.push_back(event.targetUnitId);
+        }
+    }
+    const std::vector<int> expectedTargets = expectContact ? std::vector{ 1, 2, 3 } : std::vector{ 1 };
+    CHECK(targets == expectedTargets);
+    CHECK(state.units.requireCore(2).alive == !expectContact);
+}
+
 TEST_CASE("BattleFrameRunner_PrunesFinishedRuntimeAttacksAfterFrame", "[battle][core][runtime]")
 {
     BattleRuntimeState state;
@@ -1376,7 +1455,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay",
     projectile.state.totalFrame = 30;
     projectile.state.visualEffectId = 44;
     projectile.state.operationType = BattleOperationType::RangedProjectile;
-    projectile.state.bounceRemaining = 1;
+    projectile.state.bounces.native = 1;
     projectile.state.bounceRange = 500;
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1446,7 +1525,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_LogsBounceChainTerminalReasons", "[bat
     projectile.state.preferredTargetUnitId = 1;
     projectile.state.totalFrame = 30;
     projectile.state.operationType = BattleOperationType::RangedProjectile;
-    projectile.state.bounceRemaining = 2;
+    projectile.state.bounces.native = 2;
     projectile.state.bounceRange = 90;
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1556,7 +1635,7 @@ TEST_CASE("Chance-based poison uses each ranged contact hit and each chain jump'
     {
         hit.attackForm = BattleAttackForm::Chain;
         hit.strengthPct = 200;
-        hit.bounceRemaining = 1;
+        hit.bounces.native = 1;
         hit.bounceRange = 100;
         hit.bounceChancePct = 100;
         hit.bounceDamageReductionPerBouncePct = 100;
@@ -1603,7 +1682,7 @@ TEST_CASE("Conduction settles each bounce and its additional hits with final dam
         projectile.state.preferredTargetUnitId = 1;
         projectile.state.totalFrame = 30;
         projectile.state.operationType = BattleOperationType::RangedProjectile;
-        projectile.state.bounceRemaining = 2;
+        projectile.state.bounces.native = 2;
         projectile.state.bounceRange = 100;
         projectile.state.bounceChancePct = 100;
         projectile.state.bounceDamageReductionPerBouncePct = step;

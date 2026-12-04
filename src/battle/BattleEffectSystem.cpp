@@ -1476,7 +1476,14 @@ bool requiresExactRuntimePhaseQuery(const EffectRule& rule)
     });
 }
 
-bool actionContainsExecute(const EffectAction& action)
+bool isMainProjectileCondition(const EffectCondition& condition)
+{
+    return std::holds_alternative<IsMainProjectileCondition>(condition);
+}
+
+bool actionsContainExecute(std::span<const EffectAction> actions, bool mainProjectile);
+
+bool actionContainsExecute(const EffectAction& action, bool mainProjectile)
 {
     if (const auto* damage = std::get_if<DealDamageAction>(&action.value))
     {
@@ -1493,17 +1500,21 @@ bool actionContainsExecute(const EffectAction& action)
         return false;
     }
     assert(*conditional);
-    const auto containsExecute = [](const std::vector<EffectAction>& actions)
-    {
-        return std::ranges::any_of(actions, actionContainsExecute);
-    };
-    return containsExecute((*conditional)->whenTrue)
-        || containsExecute((*conditional)->whenFalse);
+    const auto& branch = **conditional;
+    const bool failsMainCondition = !mainProjectile
+        && std::ranges::any_of(branch.conditions, isMainProjectileCondition);
+    const bool canTakeFalse = failsMainCondition
+        || !std::ranges::all_of(branch.conditions, isMainProjectileCondition);
+    return (!failsMainCondition && actionsContainExecute(branch.whenTrue, mainProjectile))
+        || (canTakeFalse && actionsContainExecute(branch.whenFalse, mainProjectile));
 }
 
-bool ruleContainsExecute(const EffectRule& rule)
+bool actionsContainExecute(std::span<const EffectAction> actions, bool mainProjectile)
 {
-    return std::ranges::any_of(rule.actions, actionContainsExecute);
+    return std::ranges::any_of(actions, [&](const EffectAction& action)
+    {
+        return actionContainsExecute(action, mainProjectile);
+    });
 }
 
 std::uint64_t authoredActionLeafCount(const EffectAction& action)
@@ -3598,18 +3609,27 @@ std::pmr::vector<EffectExactRuntimeRuleMatch> BattleEffectSystem::queryExactRunt
     return result;
 }
 
-bool BattleEffectSystem::hasInvincibilityPiercingExecuteRule(
+BattleExecuteContact BattleEffectSystem::executeContactForAttack(
     const BattleEffectRuleStore& store,
     const EffectEventContext& context) const
 {
     // 接觸判定早於命中規則；此處只辨識目前施放可觀察到的處決規則，
-    // 實際目標條件、次數限制與機率仍在命中事件中照常判定。
+    // 主、副命中的資格分別保留；目標條件、次數限制與機率留待命中時判定。
+    BattleExecuteContact contact;
     for (const auto& bound : store.rules_)
     {
-        if ((bound.rule().event != EffectEvent::MainProjectileBeforeDamage
-                && bound.rule().event != EffectEvent::HitBeforeDamage)
-            || !ruleContainsExecute(bound.rule())
-            || !ruleObservesEvent(bound, context)
+        const auto& rule = bound.rule();
+        if (rule.event != EffectEvent::MainProjectileBeforeDamage
+            && rule.event != EffectEvent::HitBeforeDamage)
+        {
+            continue;
+        }
+        const bool mainHit = !contact.mainHit && actionsContainExecute(rule.actions, true);
+        const bool secondaryHit = !contact.secondaryHit
+            && rule.event == EffectEvent::HitBeforeDamage
+            && !std::ranges::any_of(rule.conditions, isMainProjectileCondition)
+            && actionsContainExecute(rule.actions, false);
+        if ((!mainHit && !secondaryHit) || !ruleObservesEvent(bound, context)
             || !castScopeMatches(bound, context))
         {
             continue;
@@ -3618,13 +3638,16 @@ bool BattleEffectSystem::hasInvincibilityPiercingExecuteRule(
         auto ruleContext = context;
         rewriteObservedOwner(bound, ruleContext);
         rewriteScopedRuleContext(bound, ruleContext);
-        if (ruleAllowedByPropagation(bound, ruleContext)
-            && ruleMatchesMagicCast(bound, ruleContext))
+        if (!ruleAllowedByPropagation(bound, ruleContext)
+            || !ruleMatchesMagicCast(bound, ruleContext))
         {
-            return true;
+            continue;
         }
+        contact.mainHit |= mainHit;
+        contact.secondaryHit |= secondaryHit;
+        if (contact.mainHit && contact.secondaryHit) break;
     }
-    return false;
+    return contact;
 }
 
 BattleEffectDispatchResult BattleEffectSystem::dispatch(BattleEffectRuleStore& store,

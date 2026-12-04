@@ -192,9 +192,9 @@ void checkSpawnRequestEquals(const BattleAttackSpawnRequest& lhs, const BattleAt
     CHECK(lhs.initial.through == rhs.initial.through);
     CHECK(lhs.initial.track == rhs.initial.track);
     CHECK(lhs.initial.requirePreferredTarget == rhs.initial.requirePreferredTarget);
-    CHECK(lhs.initial.executeCanHitInvincible == rhs.initial.executeCanHitInvincible);
+    CHECK(lhs.initial.executeContact == rhs.initial.executeContact);
     CHECK(lhs.provenance.sharedHitGroupId == rhs.provenance.sharedHitGroupId);
-    CHECK(lhs.initial.bounceRemaining == rhs.initial.bounceRemaining);
+    CHECK(lhs.initial.bounces == rhs.initial.bounces);
     CHECK(lhs.initial.bounceRange == rhs.initial.bounceRange);
     CHECK(lhs.initial.bounceChancePct == rhs.initial.bounceChancePct);
     CHECK(lhs.initial.bounceRollPct == rhs.initial.bounceRollPct);
@@ -623,7 +623,7 @@ TEST_CASE("BattleCastSystem_WaveRulesApplyOnlyToRangedOperations", "[battle][cas
         CHECK(wave.attackForm == style);
         CHECK_FALSE(wave.track);
         CHECK(wave.through);
-        CHECK(wave.bounceRemaining == 0);
+        CHECK(wave.bounces == BattleAttackBounceCounts{});
         if (style == BattleAttackForm::Ring)
             CHECK((wave.position - input.unit.position).norm() == Catch::Approx(0));
 
@@ -642,14 +642,14 @@ TEST_CASE("Conduction uses skill configuration and preserves stationary melee", 
     const auto ranged = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::RangedProjectile);
     REQUIRE(ranged.attackSpawnRequests.size() == 1);
     const auto& payload = ranged.attackSpawnRequests.front().initial;
-    CHECK(payload.bounceRemaining == 3);
+    CHECK(payload.bounces == BattleAttackBounceCounts{ 3, 0 });
     CHECK(payload.bounceRange == 175);
     CHECK(payload.bounceDamageReductionPerBouncePct == 20);
     CHECK(payload.bounceDamageReductionPct == 0);
     CHECK(payload.preferredTargetUnitId == input.targetUnitId);
     const auto melee = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::Melee);
     CHECK(melee.attackSpawnRequests.front().initial.delivery == BattleAttackDelivery::contact());
-    CHECK(melee.attackSpawnRequests.front().initial.bounceRemaining == 0);
+    CHECK(melee.attackSpawnRequests.front().initial.bounces == BattleAttackBounceCounts{});
 }
 
 TEST_CASE("BattleCastSystem_MeleeSpawnUsesConfiguredOriginAndFrameCount", "[battle][cast]")
@@ -732,7 +732,7 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         CHECK(normalRing.velocity.norm() == Catch::Approx(0.8 * input.geometry.projectileSpeed));
         const auto chain = cast(operation, Chain, true);
         const auto ordinaryChain = cast(operation, Chain, false);
-        CHECK(chain.bounceRemaining == ordinaryChain.bounceRemaining + 1);
+        CHECK(chain.bounces.native == ordinaryChain.bounces.native + 1);
         CHECK(ordinaryChain.bounceDamageReductionPerBouncePct == 25);
         CHECK(chain.bounceDamageReductionPerBouncePct == 15);
         CHECK(chain.additionalHitStrengthPcts.empty());
@@ -746,7 +746,7 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         == std::vector<int>{20, 20});
     const auto melee = cast(BattleOperationType::Melee, Chain, true);
     CHECK(melee.sharedMeleeSplashCount == 1);
-    CHECK(melee.bounceRemaining == 0);
+    CHECK(melee.bounces == BattleAttackBounceCounts{});
 }
 
 TEST_CASE("BattleCastSystem_UltimateMeleeKeepsOneContactAndSharedSplashBudget", "[battle][cast]")

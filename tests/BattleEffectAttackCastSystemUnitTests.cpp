@@ -583,7 +583,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     auto input = castInput();
     auto original = baseAttack();
     original.initial.delivery = BattleAttackDelivery::contact();
-    original.initial.bounceRemaining = 4;
+    original.initial.bounces = { 3, 1 };
     original.initial.scriptedBleedStacks = 3;
     original.initial.through = true;
     original.initial.strengthPct = 300;
@@ -605,7 +605,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     const auto result = BattleEffectAttackCastSystem{}.applyAttackCommands(input, requests, commands, state);
     REQUIRE(requests.size() == 2);
     const auto& shot = requests[1];
-    CHECK(requests[0].initial.bounceRemaining == 4);
+    CHECK(requests[0].initial.bounces == BattleAttackBounceCounts{ 3, 1 });
     CHECK(shot.initial.delivery == BattleAttackDelivery::projectile());
     CHECK(shot.initial.attackSourceUnitId == 5);
     CHECK(shot.initial.preferredTargetUnitId == 2);
@@ -618,7 +618,7 @@ TEST_CASE("Independent volley projectiles discard the triggering skill payload",
     REQUIRE(shot.initial.potencySnapshot);
     CHECK(shot.initial.potencySnapshot->effectiveAttack == 240);
     CHECK(shot.initial.potencySnapshot->magicPower == 300);
-    CHECK(shot.initial.bounceRemaining == 0);
+    CHECK(shot.initial.bounces == BattleAttackBounceCounts{});
     CHECK(shot.initial.scriptedBleedStacks == 0);
     CHECK_FALSE(shot.initial.through);
     CHECK_FALSE(shot.spiralMotion);
@@ -640,7 +640,7 @@ TEST_CASE("Five wheel projectiles stay independent and do not concentrate on few
     const auto& wheel = std::get<ModifyAttackAction>(rules.front().actions.front().value);
     auto input = castInput();
     auto original = baseAttack();
-    original.initial.bounceRemaining = 3;
+    original.initial.bounces = { 2, 1 };
     original.initial.scriptedBleedStacks = 4;
     original.initial.strengthPct = 300;
     std::vector<BattleAttackSpawnRequest> requests{original};
@@ -656,7 +656,7 @@ TEST_CASE("Five wheel projectiles stay independent and do not concentrate on few
     {
         const auto& shot = requests[i];
         CHECK(shot.initial.strengthPct == 40);
-        CHECK(shot.initial.bounceRemaining == 0);
+        CHECK(shot.initial.bounces == BattleAttackBounceCounts{});
         CHECK(shot.initial.scriptedBleedStacks == 0);
         REQUIRE(shot.initial.potencySnapshot);
         CHECK(shot.initial.potencySnapshot->effectiveAttack == 200);

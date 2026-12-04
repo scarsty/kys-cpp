@@ -197,8 +197,10 @@ struct HeadlessBattleAttackPayloadDigest
     int totalFrame = 1;
     bool track = false;
     bool through = false;
-    bool executeCanHitInvincible = false;
-    int bounceRemaining{};
+    bool mainExecuteContact{};
+    bool secondaryExecuteContact{};
+    int nativeBouncesRemaining{};
+    int bonusBouncesRemaining{};
     int bounceRange{};
     int bounceChancePct{};
     int bounceRollPct{};
@@ -598,8 +600,10 @@ HeadlessBattleAttackPayloadDigest attackPayloadDigest(
         payload.totalFrame,
         payload.track,
         payload.through,
-        payload.executeCanHitInvincible,
-        payload.bounceRemaining,
+        payload.executeContact.mainHit,
+        payload.executeContact.secondaryHit,
+        payload.bounces.native,
+        payload.bounces.bonus,
         payload.bounceRange,
         payload.bounceChancePct,
         payload.bounceRollPct,

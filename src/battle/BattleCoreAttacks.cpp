@@ -788,7 +788,7 @@ BattleEffectOwnedEvent makeHitEffectEvent(
 struct AttackSpawnedEffectDispatch
 {
     BattleEffectDispatchResult result;
-    bool canExecuteInvincibleTarget{};
+    BattleExecuteContact executeContact;
 };
 
 AttackSpawnedEffectDispatch dispatchAttackSpawnedEffects(
@@ -816,7 +816,7 @@ AttackSpawnedEffectDispatch dispatchAttackSpawnedEffects(
         EffectEvent::AttackSpawned,
         std::move(payload));
     AttackSpawnedEffectDispatch result;
-    result.canExecuteInvincibleTarget = BattleEffectSystem().hasInvincibilityPiercingExecuteRule(
+    result.executeContact = BattleEffectSystem().executeContactForAttack(
         state.effectRules,
         owned.context());
     result.result = BattleEffectEventBridge().dispatch(state, owned);
@@ -861,9 +861,9 @@ void applyAttackSpawnedEffects(
         event.attackId,
         &BattleAttackInstance::id);
     assert(liveAttack != state.attacks.attacks.end());
-    liveAttack->state.executeCanHitInvincible =
-        liveAttack->state.executeCanHitInvincible
-        || spawned.canExecuteInvincibleTarget;
+    auto& executeContact = liveAttack->state.executeContact;
+    executeContact.mainHit |= spawned.executeContact.mainHit;
+    executeContact.secondaryHit |= spawned.executeContact.secondaryHit;
 
     auto& dispatched = spawned.result;
     if (dispatched.commands.empty())

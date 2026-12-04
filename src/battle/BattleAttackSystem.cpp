@@ -46,7 +46,7 @@ void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& sta
     event.scriptedStunFrames = state.scriptedStunFrames;
     event.scriptedBleedStacks = state.scriptedBleedStacks;
     event.scriptedBleedProducer = state.scriptedBleedProducer;
-    event.executeCanHitInvincible = state.executeCanHitInvincible;
+    event.executeCanHitInvincible = state.executeContact.allows(event.provenance.mainProjectile);
     event.track = state.track;
     event.through = state.through;
     event.strengthPct = state.strengthPct;
@@ -121,13 +121,13 @@ std::int64_t BattleAttackEvent::hitPotencyBasisPoints() const
 void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
 {
     assert(request.initial.attackSourceUnitId >= 0);
-    assert(request.initial.bounceRemaining >= 0);
+    assert(request.initial.bounces.bonus >= 0);
     assert(prime.count > 0);
     assert(prime.chancePct >= 0 && prime.chancePct <= 100);
     assert(prime.rollPct >= 0 && prime.rollPct < 100);
     assert(prime.range > 0);
 
-    request.initial.bounceRemaining += prime.count;
+    request.initial.bounces.bonus += prime.count;
     request.initial.bounceChancePct = std::max(request.initial.bounceChancePct, prime.chancePct);
     request.initial.bounceRollPct = prime.rollPct;
     request.initial.bounceRange = std::max(request.initial.bounceRange, prime.range);
@@ -177,7 +177,7 @@ BattleAttackEvent BattleAttackState::spawn(
     assert(request.initialFrame >= 0);
     assert(request.spawnDelayFrames == 0);
     assert(request.initial.totalFrame > 0);
-    assert(request.initial.bounceRemaining >= 0);
+    assert(request.initial.bounces.native >= 0 && request.initial.bounces.bonus >= 0);
     assert(request.initial.bounceRange >= 0);
     assert(request.initial.bounceChancePct >= 0 && request.initial.bounceChancePct <= 100);
     assert(request.initial.bounceRollPct >= 0 && request.initial.bounceRollPct < 100);
@@ -250,7 +250,7 @@ void BattleAttackState::tick(
         auto& attack = attacks[i];
         assert(attack.id >= 0);
         assert(attack.state.totalFrame > 0);
-        assert(attack.state.bounceRemaining >= 0);
+        assert(attack.state.bounces.native >= 0 && attack.state.bounces.bonus >= 0);
         assert(attack.state.bounceRange >= 0);
         assert(attack.state.bounceChancePct >= 0 && attack.state.bounceChancePct <= 100);
         assert(attack.state.bounceRollPct >= 0 && attack.state.bounceRollPct < 100);
@@ -388,7 +388,7 @@ BattleHitSettlementResult BattleAttackState::settleHit(
     else
     {
         const bool bounceAttack = attack.provenance.origin == BattleAttackOriginKind::Bounce;
-        if (bounceAttack && attack.state.bounceRemaining == 0)
+        if (bounceAttack && attack.state.bounces.total() == 0)
         {
             if (!attack.scheduledFinishReason)
             {
@@ -399,14 +399,14 @@ BattleHitSettlementResult BattleAttackState::settleHit(
                 attack,
                 hitTarget.id));
         }
-        else if (attack.state.bounceRemaining > 0)
+        else if (attack.state.bounces.total() > 0)
         {
             auto bounceSource = attack;
             const auto* nextTarget = attack.state.bounceChancePct > 0
                 && attack.state.bounceRollPct < attack.state.bounceChancePct
                 ? selectBounceTarget(units, attack, hitTarget)
                 : nullptr;
-            attack.state.bounceRemaining = 0;
+            attack.state.bounces = {};
             attack.noHurt = true;
             attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
             if (nextTarget)
@@ -845,7 +845,7 @@ bool BattleAttackState::contactBlockedByInvincible(
     const BattleRuntimeUnit& target) const
 {
     return target.invincible > 0
-        && !attack.state.executeCanHitInvincible
+        && !attack.state.executeContact.allows(attack.provenance.mainProjectile)
         && !hasInvincibleBlockedUnit(attack, target.id)
         && canContactTarget(units, attack, target);
 }
@@ -855,7 +855,7 @@ bool BattleAttackState::canHit(
     const BattleAttackInstance& attack,
     const BattleRuntimeUnit& target) const
 {
-    if (target.invincible > 0 && !attack.state.executeCanHitInvincible)
+    if (target.invincible > 0 && !attack.state.executeContact.allows(attack.provenance.mainProjectile))
     {
         return false;
     }
@@ -868,7 +868,7 @@ const BattleRuntimeUnit* BattleAttackState::selectBounceTarget(
     const BattleAttackInstance& attack,
     const BattleRuntimeUnit& hitTarget) const
 {
-    assert(attack.state.bounceRemaining > 0);
+    assert(attack.state.bounces.total() > 0);
     assert(attack.state.bounceRange > 0);
 
     const auto& attacker = units.requireCore(attack.state.attackSourceUnitId);
@@ -915,6 +915,7 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     BattleCastLifecycle& castLifecycle) const
 {
     assert(attackId >= 0);
+    assert(source.state.bounces.total() > 0);
 
     auto bounce = source;
     assert(source.state.bounceDamageReductionPerBouncePct >= 0
@@ -927,10 +928,16 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.pendingContact.reset();
     assert(source.provenance.valid());
     assert(source.castWork.valid());
+    // 優先消耗武功自帶的連鎖跳數，效果追加的彈射屬於次要命中。
+    const bool nativeBounce = bounce.state.bounces.native > 0;
+    if (nativeBounce)
+        --bounce.state.bounces.native;
+    else
+        --bounce.state.bounces.bonus;
     BattleAttackReservationRequest request;
     request.parentAttackId = source.provenance.attackId;
     request.origin = BattleAttackOriginKind::Bounce;
-    request.mainProjectile = source.provenance.mainProjectile;
+    request.mainProjectile = nativeBounce && source.provenance.mainProjectile;
     request.sharedHitGroupId = source.provenance.sharedHitGroupId;
     request.propagation = source.provenance.propagation
             == CastPropagationPolicy::SourceRules
@@ -953,7 +960,6 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.noHurt = false;
     bounce.contactsSuppressed = source.contactsSuppressed;
     bounce.frame = 0;
-    bounce.state.bounceRemaining = std::max(0, source.state.bounceRemaining - 1);
     // 按原始傷害累加百分點；100%、75%、50%，不逐跳複乘。
     bounce.state.bounceDamageReductionPct = std::min(100,
         source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);

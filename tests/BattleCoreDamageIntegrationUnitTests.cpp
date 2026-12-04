@@ -1684,12 +1684,13 @@ TEST_CASE("BattleFrameRunner_ExpiredAbsorptionWithoutLivingEnemyClearsWithoutRan
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesDamageTakenMpGainInsideRuntime", "[battle][core][breakthrough]")
 {
+    const int maxMp = GENERATE(100, 150);
     auto frame = hitDamageFrameState(70, 100);
     auto& state = frame.state;
     state.movement.frame = 1;
     auto& defender = state.units.requireCore(1);
     defender.vitals.mp = 5;
-    defender.vitals.maxMp = 100;
+    defender.vitals.maxMp = maxMp;
     addTypedAttributeModifier(
         state,
         1,
@@ -1701,10 +1702,9 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesDamageTakenMpGainInsideRuntime"
 
     const auto damageAmounts = damageLogAmountsFor(result, 1);
     REQUIRE(damageAmounts.size() == 1);
-    const int baseGain = static_cast<int>(
-        static_cast<double>(damageAmounts[0]) / state.units.requireCore(1).vitals.maxHp * 75.0);
+    const int baseGain = damageAmounts[0] * 95 / state.units.requireCore(1).vitals.maxHp;
     const int expectedGain = static_cast<int>(baseGain * 1.5);
-    CHECK(state.units.requireCore(1).vitals.mp == 5 + expectedGain);
+    CHECK(state.units.requireCore(1).vitals.mp == std::min(maxMp, 5 + expectedGain));
 }
 
 
@@ -1751,10 +1751,8 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AccumulatesDamageTakenMpGainAcrossSame
 
     const auto damageAmounts = damageLogAmountsFor(result, 1);
     CHECK(damageAmounts == std::vector<int>{ 20, 20 });
-    const int baseGain = static_cast<int>(20.0 / 100.0 * 75.0);
-    const int expectedGainPerHit = static_cast<int>(baseGain * 1.5);
-    CHECK(expectedGainPerHit > 0);
-    CHECK(state.units.requireCore(1).vitals.mp == 5 + expectedGainPerHit * 2);
+    // 每次失去20%生命上限回復19內力，套用50%回內加成後各回復28內力。
+    CHECK(state.units.requireCore(1).vitals.mp == 61);
 }
 
 

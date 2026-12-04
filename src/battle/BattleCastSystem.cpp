@@ -305,7 +305,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     {
         hit.velocity = (input.targetPosition - hit.position) * .5f;
         hit.totalFrame = 2;
-        hit.bounceRemaining = battleChainBounces(selectedSkill.conduction, ultimate);
+        hit.bounces.native = battleChainBounces(selectedSkill.conduction, ultimate);
         hit.bounceDamageReductionPerBouncePct = battleChainFalloffPct(selectedSkill.conduction, ultimate);
         hit.bounceRange = selectedSkill.conduction.bounceRange;
         hit.bounceChancePct = 100;
@@ -653,7 +653,7 @@ void appendDualWieldFollowUp(
     followUp.provenance.parentAttackId.reset();
     followUp.provenance.sharedHitGroupId = 0;
     followUp.initial.suppressNearbyTrackingProjectileProc = true;
-    followUp.initial.bounceRemaining = 0;
+    followUp.initial.bounces = {};
     followUp.initial.bounceRange = 0;
     followUp.initial.bounceChancePct = 0;
     followUp.initial.bounceRollPct = 0;

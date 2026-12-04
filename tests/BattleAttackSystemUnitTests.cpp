@@ -363,7 +363,7 @@ TEST_CASE("BattleAttackSystem_AppliesAuthorizedBouncePrimeToSpawnRequest", "[bat
 
     applyProjectileBouncePrime(request, { 2, 80, 30, 120 });
 
-    CHECK(request.initial.bounceRemaining == 2);
+    CHECK(request.initial.bounces == BattleAttackBounceCounts{ 0, 2 });
     CHECK(request.initial.bounceChancePct == 80);
     CHECK(request.initial.bounceRollPct == 30);
     CHECK(request.initial.bounceRange == 120);
@@ -377,7 +377,7 @@ TEST_CASE("BattleAttackSystem_AppliesBouncePrimeOnlyToEligibleRequests", "[battl
 
     CHECK_FALSE(tryApplyProjectileBouncePrime(request, { 2, 80, 30, 120 }));
 
-    CHECK(request.initial.bounceRemaining == 0);
+    CHECK(request.initial.bounces == BattleAttackBounceCounts{});
     CHECK(request.initial.bounceChancePct == 0);
     CHECK(request.initial.bounceRollPct == 0);
     CHECK(request.initial.bounceRange == 0);
@@ -387,17 +387,49 @@ TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionButDoesNotConvertWaves
 {
     auto request = spawnRequest();
     request.initial.attackForm = BattleAttackForm::Chain;
-    request.initial.bounceRemaining = 2;
+    request.initial.bounces.native = 2;
     request.initial.bounceChancePct = 100;
     request.initial.bounceRange = 220;
     CHECK(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
-    CHECK(request.initial.bounceRemaining == 4);
+    CHECK(request.initial.bounces == BattleAttackBounceCounts{ 2, 2 });
     CHECK(request.initial.bounceChancePct == 100);
     CHECK(request.initial.bounceRange == 220);
     request.initial.delivery = BattleAttackDelivery::effect();
     request.initial.attackForm = BattleAttackForm::Fan;
     CHECK_FALSE(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
-    CHECK(request.initial.bounceRemaining == 4);
+    CHECK(request.initial.bounces == BattleAttackBounceCounts{ 2, 2 });
+}
+
+TEST_CASE("Effect-added bounces resolve as secondary hits after native chain hops", "[battle][attack][conduction]")
+{
+    auto request = spawnRequest();
+    request.initial.position = { 0, 0, 0 };
+    request.initial.velocity = { 10, 0, 0 };
+    request.provenance.mainProjectile = true;
+    std::vector<bool> expectedMainHits{ true, false, false };
+    SECTION("Only bonus bounces") {}
+    SECTION("Native chain extended by bonus bounces")
+    {
+        request.initial.attackForm = BattleAttackForm::Chain;
+        request.initial.bounces.native = 2;
+        expectedMainHits = { true, true, true, false, false };
+    }
+    REQUIRE(tryApplyProjectileBouncePrime(request, { 2, 100, 0, 70 }));
+
+    auto world = attackWorld();
+    world.spawn(std::move(request));
+    const auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0),
+        unit(3, 1, 80, 0), unit(4, 1, 140, 0), unit(5, 1, 200, 0), unit(6, 1, 260, 0) });
+    std::vector<bool> mainHits;
+    for (int frame = 0; frame < 12; ++frame)
+    {
+        for (const auto& event : world.tick(units))
+        {
+            if (event.type == BattleAttackEventType::Hit)
+                mainHits.push_back(event.provenance.mainProjectile);
+        }
+    }
+    CHECK(mainHits == expectedMainHits);
 }
 
 TEST_CASE("BattleAttackSystem_SpawnAssignsDeterministicAttackIds", "[battle][attack][unit]")
@@ -423,11 +455,11 @@ TEST_CASE("BattleAttackSystem_SpawnStoresCoreAttackPayload", "[battle][attack][u
     request.initial.through = true;
     request.initial.track = true;
     request.initial.requirePreferredTarget = true;
-    request.initial.bounceRemaining = 2;
+    request.initial.bounces.native = 2;
     request.initial.bounceRange = 120;
     request.initial.bounceChancePct = 80;
     request.initial.bounceRollPct = 30;
-    request.initial.executeCanHitInvincible = true;
+    request.initial.executeContact = { .mainHit = true, .secondaryHit = true };
     request.initial.scriptedDamage = 33;
     request.initial.scriptedDamageAppliesModifiers = true;
     request.initial.scriptedDamageTriggersDefenseEffects = true;
@@ -469,11 +501,11 @@ TEST_CASE("BattleAttackSystem_SpawnStoresCoreAttackPayload", "[battle][attack][u
     CHECK(attack.state.track);
     CHECK(attack.provenance.sharedHitGroupId == 7);
     CHECK(attack.state.requirePreferredTarget);
-    CHECK(attack.state.bounceRemaining == 2);
+    CHECK(attack.state.bounces.native == 2);
     CHECK(attack.state.bounceRange == 120);
     CHECK(attack.state.bounceChancePct == 80);
     CHECK(attack.state.bounceRollPct == 30);
-    CHECK(attack.state.executeCanHitInvincible);
+    CHECK(attack.state.executeContact == BattleExecuteContact{ true, true });
     CHECK(attack.state.scriptedDamage == 33);
     CHECK(attack.state.scriptedDamageAppliesModifiers);
     CHECK(attack.state.scriptedDamageTriggersDefenseEffects);
@@ -593,7 +625,7 @@ TEST_CASE("BattleAttackSystem_HitEventCarriesDamageRequestPayload", "[battle][at
         KysChess::EffectRuleId{ 71 },
         5);
     projectile.state.payloadClass = BattleProjectilePayloadClass::scriptedControl();
-    projectile.state.executeCanHitInvincible = true;
+    projectile.state.executeContact.secondaryHit = true;
     projectile.state.strengthPct = 175;
     projectile.state.suppressNearbyTrackingProjectileProc = true;
     projectile.state.track = true;
@@ -1038,7 +1070,7 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     });
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.velocity = { 10, 0, 0 };
-    projectile.state.bounceRemaining = 2;
+    projectile.state.bounces.native = 2;
     projectile.state.bounceRange = 120;
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1050,7 +1082,7 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     REQUIRE(world.attacks.size() == 2);
     const auto& source = world.attacks[0];
     CHECK(source.noHurt);
-    CHECK(source.state.bounceRemaining == 0);
+    CHECK(source.state.bounces == BattleAttackBounceCounts{});
 
     const auto& bounce = world.attacks[1];
     CHECK(bounce.id == 20);
@@ -1061,7 +1093,7 @@ TEST_CASE("BattleAttackSystem_BounceSpawnsTrackingProjectileAtNearestEligibleTar
     CHECK(bounce.state.attackForm == BattleAttackForm::Chain);
     CHECK(bounce.state.totalFrame == 2);
     CHECK_FALSE(bounce.state.through);
-    CHECK(bounce.state.bounceRemaining == 1);
+    CHECK(bounce.state.bounces.native == 1);
     CHECK(bounce.state.bounceDamageReductionPct == 25);
     CHECK(bounce.state.position.x == Catch::Approx(20.0f));
     CHECK(bounce.state.velocity.x > 0.0f);
@@ -1084,7 +1116,7 @@ TEST_CASE("BattleAttackSystem_HitContinuationWaitsForExplicitSettlement",
     });
     auto projectile = attack(10, 1, 0, 0);
     projectile.state.velocity = { 10, 0, 0 };
-    projectile.state.bounceRemaining = 2;
+    projectile.state.bounces.native = 2;
     projectile.state.bounceRange = 120;
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1101,7 +1133,7 @@ TEST_CASE("BattleAttackSystem_HitContinuationWaitsForExplicitSettlement",
     REQUIRE(pending.pendingContact);
     CHECK(pending.pendingContact->targetUnitId == 2);
     CHECK_FALSE(pending.noHurt);
-    CHECK(pending.state.bounceRemaining == 2);
+    CHECK(pending.state.bounces.native == 2);
     CHECK_FALSE(hasEvent(events, BattleAttackEventType::Bounce, 10, 3));
 
     const auto settlement = world.settleHit(
@@ -1118,9 +1150,9 @@ TEST_CASE("BattleAttackSystem_HitContinuationWaitsForExplicitSettlement",
     REQUIRE(world.attacks.size() == 2);
     CHECK_FALSE(world.attacks[0].pendingContact);
     CHECK(world.attacks[0].noHurt);
-    CHECK(world.attacks[0].state.bounceRemaining == 0);
+    CHECK(world.attacks[0].state.bounces == BattleAttackBounceCounts{});
     const auto& bounce = world.attacks[1];
-    CHECK(bounce.state.bounceRemaining == 1);
+    CHECK(bounce.state.bounces.native == 1);
     CHECK(bounce.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary);
 }
 
@@ -1136,7 +1168,7 @@ TEST_CASE("Conduction bounce deductions use the original basis", "[battle][attac
     projectile.state.attackForm = BattleAttackForm::Chain;
     projectile.state.bounceDamageReductionPerBouncePct = ultimate ? 15 : 25;
     projectile.state.velocity = {10, 0, 0};
-    projectile.state.bounceRemaining = 3;
+    projectile.state.bounces.native = 3;
     projectile.state.bounceRange = 70;
     projectile.state.bounceChancePct = 100;
     world.addAttack(std::move(projectile), {.cast = {.ultimate = ultimate}});
@@ -1166,7 +1198,7 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     projectile.state.totalFrame = 90;
     projectile.state.through = true;
     projectile.state.track = true;
-    projectile.state.bounceRemaining = 3;
+    projectile.state.bounces = { 2, 1 };
     projectile.state.bounceRange = 140;
     projectile.state.bounceChancePct = 75;
     projectile.state.bounceRollPct = 12;
@@ -1218,7 +1250,7 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     CHECK(snapshot.payload.totalFrame == 90);
     CHECK(snapshot.payload.through);
     CHECK(snapshot.payload.track);
-    CHECK(snapshot.payload.bounceRemaining == 3);
+    CHECK(snapshot.payload.bounces == BattleAttackBounceCounts{ 2, 1 });
     CHECK(snapshot.payload.bounceRange == 140);
     CHECK(snapshot.payload.bounceChancePct == 75);
     CHECK(snapshot.payload.bounceRollPct == 12);
@@ -1241,7 +1273,7 @@ TEST_CASE("BattleAttackSystem_BounceChanceMissConsumesSourceWithoutSpawning", "[
     auto world = attackWorld();
     auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 80, 0) });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.bounceRemaining = 1;
+    projectile.state.bounces.native = 1;
     projectile.state.bounceRange = 120;
     projectile.state.bounceChancePct = 30;
     projectile.state.bounceRollPct = 30;
@@ -1251,7 +1283,7 @@ TEST_CASE("BattleAttackSystem_BounceChanceMissConsumesSourceWithoutSpawning", "[
 
     REQUIRE(world.attacks.size() == 1);
     CHECK(world.attacks[0].noHurt);
-    CHECK(world.attacks[0].state.bounceRemaining == 0);
+    CHECK(world.attacks[0].state.bounces == BattleAttackBounceCounts{});
     CHECK(!hasEvent(events, BattleAttackEventType::Bounce, 10, 3));
 }
 
@@ -1260,7 +1292,6 @@ TEST_CASE("BattleAttackSystem_BounceLastHitReportsChainEnded", "[battle][attack]
     auto world = attackWorld();
     auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0) });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.bounceRemaining = 0;
     projectile.state.bounceRange = 120;
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1279,7 +1310,7 @@ TEST_CASE("BattleAttackSystem_BounceReportsNoTargetInRangeBeforeChainEnds", "[ba
     auto world = attackWorld();
     auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 260, 0) });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.bounceRemaining = 2;
+    projectile.state.bounces.native = 2;
     projectile.state.bounceRange = 120;
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1297,7 +1328,7 @@ TEST_CASE("BattleAttackSystem_BounceDoesNotSelectPreviouslyHitTarget", "[battle]
     auto world = attackWorld();
     auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 80, 0) });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.bounceRemaining = 2;
+    projectile.state.bounces.native = 2;
     projectile.state.bounceRange = 120;
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1320,7 +1351,7 @@ TEST_CASE("BattleAttackSystem_BounceCannotTriggerWithoutHitEvent", "[battle][att
         unit(3, 1, SceneHitRadius + SceneBounceSpawnDistance, 0),
     });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.bounceRemaining = 1;
+    projectile.state.bounces.native = 1;
     projectile.state.bounceRange = static_cast<int>(SceneTileWidth * 4);
     projectile.state.bounceChancePct = 100;
     projectile.state.bounceRollPct = 0;
@@ -1331,7 +1362,7 @@ TEST_CASE("BattleAttackSystem_BounceCannotTriggerWithoutHitEvent", "[battle][att
     CHECK(!hasEvent(events, BattleAttackEventType::Hit, 10, 2));
     CHECK(!hasEvent(events, BattleAttackEventType::Bounce, 10, 3));
     REQUIRE(world.attacks.size() == 1);
-    CHECK(world.attacks[0].state.bounceRemaining == 1);
+    CHECK(world.attacks[0].state.bounces.native == 1);
     CHECK_FALSE(world.attacks[0].noHurt);
 }
 
@@ -1384,7 +1415,7 @@ TEST_CASE("BattleAttackSystem_BounceReservesDerivedLineageBeforePublishingAttack
     });
     auto request = spawnRequest();
     request.initial.preferredTargetUnitId = 2;
-    request.initial.bounceRemaining = 1;
+    request.initial.bounces.native = 1;
     request.initial.bounceRange = 120;
     request.initial.bounceChancePct = 100;
     request.initial.bounceRollPct = 0;
