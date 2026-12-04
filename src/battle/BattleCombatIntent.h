@@ -18,11 +18,12 @@ struct BattleSkillDeliverySettings
     int attackAreaType{};
     int selectDistance{};
     int projectileSpeedPct{};
+    BattleAttackForm rangedForm{};
     bool forceRanged{};
 };
 
 BattleSkillDeliverySettings battleSkillDeliverySettings(
-    int area, int selectDistance, int projectileSpeedPct, const ModifyCastAction* rangeOverride);
+    int area, int selectDistance, int projectileSpeedPct, BattleAttackForm rangedForm, const ModifyCastAction* rangeOverride);
 
 struct BattleSkillState
 {

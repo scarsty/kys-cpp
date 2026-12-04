@@ -9,7 +9,7 @@
 
 namespace KysChess::Battle
 {
-// 前四個數值對應武功資料的棋戰投遞欄；實際近戰出手使用 Melee。
+// 遠程、連鎖、環形的數值對應棋戰投遞欄。扇形由出招效果指定。
 enum class BattleAttackForm { Ranged = 0, Fan = 1, Chain = 2, Ring = 3, Melee = 4 };
 
 inline constexpr BattleOperationType battleSkillOperation(int area, bool forceRanged = false)

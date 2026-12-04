@@ -125,7 +125,8 @@ bool loadDatabaseRecords(
         definition.AddMP = magics.getColumnInt(12);
         definition.HurtMP = magics.getColumnInt(13);
         const int rangedForm = magics.getColumnInt(magics.getColumnCount() - 5);
-        if (rangedForm < 0 || rangedForm > static_cast<int>(Battle::BattleAttackForm::Ring))
+        if (rangedForm < 0 || rangedForm > static_cast<int>(Battle::BattleAttackForm::Ring)
+            || rangedForm == static_cast<int>(Battle::BattleAttackForm::Fan))
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
                 std::format("武功 {} 棋戰投遞無效：{}", definition.ID, rangedForm));

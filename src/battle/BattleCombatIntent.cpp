@@ -8,15 +8,20 @@ namespace KysChess::Battle
 {
 
 BattleSkillDeliverySettings battleSkillDeliverySettings(
-    int area, int selectDistance, int projectileSpeedPct, const ModifyCastAction* rangeOverride)
+    int area, int selectDistance, int projectileSpeedPct, BattleAttackForm rangedForm, const ModifyCastAction* rangeOverride)
 {
-    BattleSkillDeliverySettings settings{area, selectDistance, projectileSpeedPct};
+    BattleSkillDeliverySettings settings{area, selectDistance, projectileSpeedPct, rangedForm};
     if (!rangeOverride)
         return settings;
     if (rangeOverride->rangeMode == CastRangeMode::Melee)
     {
         settings.attackAreaType = 0;
         settings.selectDistance = 1;
+    }
+    else if (rangeOverride->rangeMode == CastRangeMode::Fan)
+    {
+        settings.forceRanged = true;
+        settings.rangedForm = BattleAttackForm::Fan;
     }
     else if (rangeOverride->rangeMode == CastRangeMode::Ranged)
     {

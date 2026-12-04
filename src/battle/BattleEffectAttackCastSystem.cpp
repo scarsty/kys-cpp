@@ -926,7 +926,13 @@ BattleEffectCastPreparation BattleEffectAttackCastSystem::prepareCast(
         }
     }
 
-    if (result.rangeMode == CastRangeMode::Ranged)
+    if (result.rangeMode == CastRangeMode::Fan)
+    {
+        auto& skill = selectedSkill(input, ultimate);
+        skill.forceRanged = true;
+        skill.rangedForm = BattleAttackForm::Fan;
+    }
+    else if (result.rangeMode == CastRangeMode::Ranged)
     {
         auto& skill = selectedSkill(input, ultimate);
         skill.forceRanged = true;

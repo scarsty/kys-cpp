@@ -931,6 +931,25 @@ struct FastRangedAttack final : GameplayEffectDefinition
     }
 };
 
+struct FanWaveCast final : GameplayEffectDefinition
+{
+    int 彈速百分比{};
+    static constexpr std::string_view Name = "扇形氣浪";
+    static constexpr auto Parameters = std::array<Parameter<FanWaveCast>, 1>{
+        {Parameter<FanWaveCast>{{"彈速百分比", 1, 1000000}, &FanWaveCast::彈速百分比}}};
+    std::string_view name() const override { return Name; }
+    std::vector<EffectRule> buildRules() const override
+    {
+        return {EffectRule{.event = EffectEvent::CastPlanned,
+            .actions = {EffectAction{.value = ModifyCastAction{
+                .rangeMode = CastRangeMode::Fan, .projectileSpeedPct = 彈速百分比}}}}};
+    }
+    std::string describe(EffectDescriptionStyle) const override
+    {
+        return std::format("普攻與絕招改為扇形氣浪，沿用各招射程，波速為基礎彈速的{}%", 彈速百分比);
+    }
+};
+
 struct ChanceHitTrackingAttack final : GameplayEffectDefinition
 {
     int 機率百分比{};
@@ -1166,6 +1185,7 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<MissingHealthAttackDamage>());
     entries.push_back(registration<ChanceSpiralBleedAttack>());
     entries.push_back(registration<FastRangedAttack>());
+    entries.push_back(registration<FanWaveCast>());
     entries.push_back(registration<ChanceHitTrackingAttack>());
     entries.push_back(registration<BlinkAttack>());
     entries.push_back(registration<CastClones>());

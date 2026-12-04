@@ -80,7 +80,7 @@ Battle::BattleSkillDeliverySettings abilityDeliverySettings(const ChessMagicDefi
     if (!rangeOverride && effects)
         rangeOverride = castRangeOverride(effects->rules, true);
     return Battle::battleSkillDeliverySettings(
-        magic.AttackAreaType, magic.SelectDistance, magic.BattleProjectileSpeedPct, rangeOverride);
+        magic.AttackAreaType, magic.SelectDistance, magic.BattleProjectileSpeedPct, magic.RangedAttackForm, rangeOverride);
 }
 
 bool isCloseRangePoolForm(Battle::BattleAttackForm form)
@@ -168,7 +168,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
     const Battle::BattleAttackTagConfig& tags, bool ultimate, const ModifyAttackAction* projectileFan)
 {
     using enum Battle::BattleAttackForm;
-    const auto form = Battle::resolveBattleAttackForm(operation, magic.RangedAttackForm);
+    const auto form = Battle::resolveBattleAttackForm(operation, settings.rangedForm);
     const bool hasAreaFollowUpHits = settings.attackAreaType == 1 || settings.attackAreaType == 2;
     AttackDeliveryText result{.form = form};
     const bool damagesHp = magic.HurtType == 0;
@@ -487,7 +487,7 @@ bool validateChessPoolAttackForms(const ChessGameContent& content, const ChessDi
             if (isCloseRangePoolForm(normalForm)) continue;
             const auto delivery = abilityDeliverySettings(ultimate, ultimateEffects(content, ultimate.ID));
             const auto ultimateForm = Battle::resolveBattleAttackForm(
-                Battle::battleSkillOperation(delivery.attackAreaType, delivery.forceRanged), ultimate.RangedAttackForm);
+                Battle::battleSkillOperation(delivery.attackAreaType, delivery.forceRanged), delivery.rangedForm);
             if (!isCloseRangePoolForm(ultimateForm)) continue;
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋池武學",
                 std::format("{}（{}星）的普攻「{}」為{}，絕招「{}」為{}。遠距普攻須搭配遠程、扇形或連鎖絕招",

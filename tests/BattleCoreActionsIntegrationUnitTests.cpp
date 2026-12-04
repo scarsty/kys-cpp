@@ -190,6 +190,55 @@ TEST_CASE("BattleFrameRunner_ForcedRangedMeleeUsesDefaultProjectileProfileWithou
     CHECK(projectile->durationFrames == 30);
 }
 
+TEST_CASE("Equipment fan waves keep the selected skill's range through cast commitment",
+          "[battle][core][runtime][lore-equipment][fan-wave]")
+{
+    bool ultimate{};
+    SECTION("normal attack") {}
+    SECTION("ultimate") { ultimate = true; }
+
+    BattleRuntimeState state;
+    configureRuntimeMovement(state, worldWith({
+        unit(0, 0, { 10, 20, 0 }, CombatStyle::Melee),
+        unit(1, 1, { 260, 20, 0 }),
+    }));
+    state.attacks = attackWorld();
+    seedRuntimeUnitsFromWorld(state);
+    auto cast = frameCastInput(0, 1);
+    cast.normalSkill.selectDistance = 3;
+    cast.ultimateSkill.selectDistance = 4;
+    configureRuntimeActionPlan(state, cast);
+
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextId = 100;
+    REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 扇形氣浪, 彈速百分比: 250}]"),
+        effects, rules, nextId, "扇形氣浪測試"));
+    for (const auto& rule : rules)
+        state.effectRules.append({.kind = EffectSourceKind::Equipment,
+            .sourceId = 900, .ownerUnitId = 0, .sourceTeam = 0}, rule);
+
+    auto& caster = state.units.requireCore(0);
+    caster.vitals.mp = ultimate ? caster.vitals.maxMp : 20;
+    caster.animation.cooldown = 0;
+    runBattleFrame(state);
+    const auto* pending = state.units.require(0).pendingCast();
+    REQUIRE(pending != nullptr);
+    CHECK(pending->operationType == BattleOperationType::RangedProjectile);
+    CHECK(pending->skillPlan.rangedForm == BattleAttackForm::Fan);
+    CHECK(pending->skillPlan.selectDistance == (ultimate ? 4 : 3));
+    CHECK(pending->skillPlan.projectileSpeedMultiplierPct == 250);
+
+    preparePendingCastCommitFrame(state, 0);
+    runBattleFrame(state);
+    REQUIRE(state.attacks.attacks.size() == 1);
+    const auto& attack = state.attacks.attacks.front().state;
+    CHECK(attack.attackForm == BattleAttackForm::Fan);
+    CHECK(attack.delivery == BattleAttackDelivery::effect());
+    CHECK(attack.velocity.norm() == Catch::Approx(30.0));
+    CHECK(attack.totalFrame == (ultimate ? 14 : 8));
+}
+
 TEST_CASE("Melee normal conversion changes approach and attack delivery while preserving ultimates",
           "[battle][core][lore-equipment][unarmed-gloves]")
 {
@@ -2151,8 +2200,12 @@ TEST_CASE("BattleFrameRunner_AutoUltimateUsesTypedPlanCommitModifiersAndTrackedC
 }
 
 
-TEST_CASE("BattleFrameRunner_AutoUltimatePreservesConfiguredAttackAreaOperationWhenForcedRanged", "[battle][core][effect][auto-ultimate]")
+TEST_CASE("Auto ultimates preserve their native operation and honor equipment fan waves", "[battle][core][effect][auto-ultimate]")
 {
+    bool equipmentFan{};
+    SECTION("ordinary ranged conversion") {}
+    SECTION("equipment fan wave") { equipmentFan = true; }
+
     auto frame = hitDamageFrameState(70, 100);
     auto& state = frame.state;
     auto cast = frameCastInput(1, 0);
@@ -2162,13 +2215,13 @@ TEST_CASE("BattleFrameRunner_AutoUltimatePreservesConfiguredAttackAreaOperationW
     addTestPeriodicAutoUltimateRule(state, 1);
 
     const EffectSourceBinding binding{
-        .kind = EffectSourceKind::Magic,
-        .sourceId = 401,
+        .kind = equipmentFan ? EffectSourceKind::EquipmentSynergy : EffectSourceKind::Magic,
+        .sourceId = equipmentFan ? 49 : 401,
         .ownerUnitId = 1,
         .sourceTeam = 1,
     };
     ModifyCastAction forceRanged;
-    forceRanged.rangeMode = CastRangeMode::Ranged;
+    forceRanged.rangeMode = equipmentFan ? CastRangeMode::Fan : CastRangeMode::Ranged;
     EffectRule rule;
     rule.id = { 1 };
     rule.event = EffectEvent::CastPlanned;
@@ -2180,8 +2233,9 @@ TEST_CASE("BattleFrameRunner_AutoUltimatePreservesConfiguredAttackAreaOperationW
 
     CHECK(state.effectRules.activationCount(binding, { 1 }) == 0);
     REQUIRE_FALSE(state.nextFrame.queuedAttacks().empty());
-    CHECK(state.nextFrame.queuedAttacks()[0].initial.operationType
-          == BattleOperationType::Melee);
+    const auto& attack = state.nextFrame.queuedAttacks().front().initial;
+    CHECK(attack.operationType == (equipmentFan ? BattleOperationType::RangedProjectile : BattleOperationType::Melee));
+    CHECK(attack.attackForm == (equipmentFan ? BattleAttackForm::Fan : BattleAttackForm::Melee));
 }
 
 TEST_CASE("BattleFrameRunner launches allied seven star swords without interrupting the ally", "[battle][core][seven-star]")

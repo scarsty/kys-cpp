@@ -1030,6 +1030,7 @@ enum class CastRangeMode
     Preserve,
     Ranged,
     Melee,
+    Fan,
 };
 
 enum class CastMobilityPolicy
