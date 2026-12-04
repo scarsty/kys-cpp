@@ -239,9 +239,10 @@ TEST_CASE("Hit potency combines follow-up strength, travel and chain falloff bef
     BattleAttackEvent hit;
     hit.totalFrame = 20;
     hit.attackForm = BattleAttackForm::Ring;
+    hit.travelDecayPct = 80;
     for (const auto [strength, frame, expectedChance] : {
-             std::tuple{100, 0, 15.0}, {130, 0, 15.0}, {130, 20, 9.75},
-             {100, 20, 7.5}, {20, 20, 1.5}, {0, 10, 0.0}})
+             std::tuple{100, 0, 15.0}, {130, 0, 15.0}, {130, 20, 3.9},
+             {100, 20, 3.0}, {20, 20, 0.6}, {0, 10, 0.0}})
     {
         hit.strengthPct = strength;
         hit.frame = frame;
@@ -249,6 +250,7 @@ TEST_CASE("Hit potency combines follow-up strength, travel and chain falloff bef
         CHECK(hit.provenance.hitProcChancePct(15) == Catch::Approx(expectedChance));
     }
     hit.attackForm = BattleAttackForm::Chain;
+    hit.travelDecayPct = 30;
     hit.frame = 10;
     hit.strengthPct = 20;
     hit.bounceDamageReductionPct = 25;
@@ -270,6 +272,7 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     auto world = attackWorld();
     world.hitRadius = 64;
     world.waveTargetRadius = 4;
+    world.tagConfig.ring.travelDecayPct = 77;
     BattlePendingAttackProvenance pending;
     int step = 80;
     SECTION("normal rings advance at 80% of projectile speed") {}
@@ -306,6 +309,9 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     const auto third = world.tick(units);
     CHECK(hasEvent(third, BattleAttackEventType::Hit, 10, 6));
     CHECK_FALSE(hasEvent(third, BattleAttackEventType::Hit, 10, 7));
+    for (const auto& event : third)
+        if (event.type == BattleAttackEventType::Hit)
+            CHECK(event.hitPotencyBasisPoints() == 2300);
 }
 
 TEST_CASE("BattleAttackSystem_WorldGeometryStartsEmptyUntilSupplied", "[battle][attack][unit]")

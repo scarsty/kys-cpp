@@ -6,6 +6,7 @@ namespace KysChess::Battle
 {
 
 struct BattleCastGeometry;
+struct BattleAttackTagConfig;
 enum class BattleOperationType;
 enum class BattleAttackForm;
 
@@ -15,6 +16,7 @@ double battleAttackReach(
     int selectDistance,
     const BattleMovementConfig& movement,
     const BattleCastGeometry& cast,
+    const BattleAttackTagConfig& tags,
     double meleeAttackHitRadius,
     double heavyAttackReach);
 

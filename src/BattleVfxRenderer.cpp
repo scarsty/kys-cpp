@@ -62,7 +62,7 @@ void drawBattleWave(const BattleAttackEffect& effect,
     for (int row = 0; row <= rows; ++row)
     {
         const float v = float(row) / rows;
-        const auto direction = battleWaveFrontDirection(effect.AttackForm, effect.RenderDirection, v);
+        const auto direction = battleWaveFrontDirection(effect.AttackForm, effect.RenderDirection, v, effect.FanSlope);
         for (int column = 0; column <= Columns; ++column)
         {
             const float radial = radii[column];

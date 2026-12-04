@@ -2,8 +2,10 @@
 
 #include "BattleOperation.h"
 
+#include <algorithm>
 #include <compare>
-#include <utility>
+#include <cstdint>
+#include <limits>
 
 namespace KysChess::Battle
 {
@@ -29,10 +31,6 @@ inline constexpr BattleAttackForm resolveBattleAttackForm(BattleOperationType op
     return rangedForm;
 }
 
-inline constexpr int BattleMeleeSplashRadius = 200;
-inline constexpr int BattleMeleeGuardFrames = 45;
-inline constexpr int BattleMeleeGuardReductionPct = 20;
-
 struct BattleConductionConfig
 {
     int bounceCount = 2;
@@ -42,35 +40,120 @@ struct BattleConductionConfig
     auto operator<=>(const BattleConductionConfig&) const = default;
 };
 
+struct BattleAttackFollowUpConfig
+{
+    int count{};
+    int strengthPct{};
+};
+
+struct BattleAttackTagConfig
+{
+    struct Melee
+    {
+        int travelDecayPct = 30;
+        int strengthenedInterval = 3;
+        int strengthenedStrengthPct = 200;
+        int splashRadius = 200;
+        int guardFrames = 45;
+        int guardReductionPct = 20;
+
+        constexpr bool guardEnabled() const { return guardFrames > 0 && guardReductionPct > 0; }
+    } melee;
+
+    struct Ranged
+    {
+        int travelDecayPct = 30;
+        BattleAttackFollowUpConfig ultimateFollowUp{3, 35};
+    } ranged;
+
+    struct Fan
+    {
+        int travelDecayPct = 30;
+        int normalTravelPct = 100;
+        int ultimateTravelPct = 150;
+        float slope = 0.36f;
+    } fan;
+
+    struct Ring
+    {
+        int travelDecayPct = 80;
+        int travelPct = 100;
+        int normalSpeedPct = 80;
+        int ultimateBonusPct = 30;
+        double extraReachTiles = 1.0;
+    } ring;
+
+    struct Chain
+    {
+        int travelDecayPct = 30;
+        int bounceCountOffset = 0;
+        int rangeMultiplierPct = 100;
+        int falloffMultiplierPct = 100;
+        int ultimateExtraBounces = 1;
+        int ultimateFalloffMultiplierPct = 60;
+        int ultimateOpeningStrengthPct = 130;
+    } chain;
+
+    BattleAttackFollowUpConfig areaFollowUp{2, 20};
+
+    constexpr int travelDecayPct(BattleAttackForm form) const
+    {
+        switch (form)
+        {
+        case BattleAttackForm::Melee: return melee.travelDecayPct;
+        case BattleAttackForm::Ranged: return ranged.travelDecayPct;
+        case BattleAttackForm::Fan: return fan.travelDecayPct;
+        case BattleAttackForm::Ring: return ring.travelDecayPct;
+        case BattleAttackForm::Chain: return chain.travelDecayPct;
+        }
+        assert(false);
+        return 0;
+    }
+
+    constexpr BattleAttackFollowUpConfig followUp(BattleAttackForm form, bool ultimate, bool hasAreaHits) const
+    {
+        if (form == BattleAttackForm::Melee) return {};
+        if (form == BattleAttackForm::Ranged && ultimate) return ranged.ultimateFollowUp;
+        return hasAreaHits ? areaFollowUp : BattleAttackFollowUpConfig{};
+    }
+};
+
 inline constexpr bool isBattleWave(BattleAttackForm style)
 {
     return style == BattleAttackForm::Fan || style == BattleAttackForm::Ring;
 }
 
-inline constexpr int battleFanTravelPct(bool ultimate) { return ultimate ? 150 : 100; }
-inline constexpr double battleAttackTravelSpeed(BattleAttackForm form, bool ultimate, double projectileSpeed)
+inline constexpr int battleAttackTravelPct(const BattleAttackTagConfig& tags, BattleAttackForm form, bool ultimate)
 {
-    return form == BattleAttackForm::Ring && !ultimate ? projectileSpeed * 0.8 : projectileSpeed;
+    if (form == BattleAttackForm::Fan) return ultimate ? tags.fan.ultimateTravelPct : tags.fan.normalTravelPct;
+    if (form == BattleAttackForm::Ring) return tags.ring.travelPct;
+    return 100;
 }
-inline constexpr int battleTravelDecayTenths(BattleAttackForm form) { return form == BattleAttackForm::Ring ? 5 : 3; }
-inline constexpr int BattleRingEdgeStrengthPct = 100 - 10 * battleTravelDecayTenths(BattleAttackForm::Ring);
-inline constexpr std::pair<int, int> battleTravelStrengthRatio(BattleAttackForm form, int frame, int totalFrames)
+
+inline constexpr double battleAttackTravelSpeed(const BattleAttackTagConfig& tags, BattleAttackForm form,
+    bool ultimate, double projectileSpeed)
 {
-    assert(totalFrames > 0 && frame >= 0);
-    const int denominator = totalFrames * 10;
-    const int numerator = denominator - frame * battleTravelDecayTenths(form);
-    assert(numerator >= 0);
-    return {numerator, denominator};
+    return form == BattleAttackForm::Ring && !ultimate ? projectileSpeed * (tags.ring.normalSpeedPct / 100.0) : projectileSpeed;
 }
-inline constexpr int BattleRingUltimateBonusPct = 30;
-inline constexpr int BattleChainUltimateOpeningPct = 130;
-inline constexpr int battleChainFalloffPct(const BattleConductionConfig& chain, bool ultimate)
+
+inline constexpr std::int64_t battleTravelStrength(std::int64_t strength, int decayPct, int frame, int totalFrames)
 {
-    // 絕招各跳保留原衰減的六成，四捨五入至整數百分點。
-    return ultimate ? (chain.damageReductionPerBouncePct * 3 + 2) / 5 : chain.damageReductionPerBouncePct;
+    assert(totalFrames > 0 && frame >= 0 && decayPct >= 0 && decayPct <= 100);
+    assert(totalFrames <= std::numeric_limits<int>::max() / 100);
+    const int denominator = totalFrames * 100;
+    const int numerator = denominator - std::min(frame, totalFrames) * decayPct;
+    // 先拆出商與餘數，避免定點傷害乘上整個分子時溢位。
+    return (strength / denominator) * numerator + (strength % denominator) * numerator / denominator;
 }
-inline constexpr int battleChainBounces(const BattleConductionConfig& chain, bool ultimate)
+
+inline constexpr BattleConductionConfig battleChainDelivery(const BattleAttackTagConfig::Chain& tags,
+    const BattleConductionConfig& skill, bool ultimate)
 {
-    return chain.bounceCount + (ultimate ? 1 : 0);
+    const int ultimateFalloffPct = ultimate ? tags.ultimateFalloffMultiplierPct : 100;
+    return {
+        std::max(0, skill.bounceCount + tags.bounceCountOffset) + (ultimate ? tags.ultimateExtraBounces : 0),
+        std::max(1, (skill.bounceRange * tags.rangeMultiplierPct + 50) / 100),
+        std::min(100, (skill.damageReductionPerBouncePct * tags.falloffMultiplierPct * ultimateFalloffPct + 5000) / 10000),
+    };
 }
 }

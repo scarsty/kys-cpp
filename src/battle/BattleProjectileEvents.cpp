@@ -37,7 +37,8 @@ void applyAttackContext(BattleVisualEvent& presentation, const BattleAttackState
         presentation.operationKind = toPresentationOperationKind(attack->state.operationType);
         presentation.through = attack->state.through;
         presentation.ultimateCast = attack->provenance.cast.ultimate;
-        presentation.meleeSplashRadius = attack->state.sharedMeleeSplashCount > 0 ? float(BattleMeleeSplashRadius) : 0.0f;
+        presentation.meleeSplashRadius = attack->state.sharedMeleeSplashCount > 0 ? float(world.tagConfig.melee.splashRadius) : 0.0f;
+        presentation.fanSlope = world.tagConfig.fan.slope;
         presentation.attackForm = attack->state.attackForm;
         presentation.travelOrigin = attack->state.travelOrigin;
         presentation.travelTarget = attack->state.position

@@ -684,6 +684,7 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     effect.UltimateCast = event.ultimateCast;
     effect.AttackForm = event.attackForm;
     effect.TravelOrigin = event.travelOrigin;
+    effect.FanSlope = event.fanSlope;
     effect.TravelTarget = event.travelTarget;
     effect.Pos = event.position;
     effect.Velocity = event.velocity;

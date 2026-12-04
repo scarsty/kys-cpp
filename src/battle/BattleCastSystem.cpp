@@ -83,7 +83,7 @@ int advanceOperationCountAfterCommittedCast(int operationCount,
                                             int strengthenedMeleeOperationCountThreshold)
 {
     assert(operationCount >= 0);
-    assert(strengthenedMeleeOperationCountThreshold > 0);
+    assert(strengthenedMeleeOperationCountThreshold >= 0);
 
     if (operationType != BattleOperationType::Melee)
     {
@@ -285,6 +285,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     hit.attackForm = form;
     const bool ultimate = result.decision.ultimate;
     const bool primary = kind == BattleAttackCastSubrequestKind::SkillHit;
+    const auto& tags = input.attackTags;
     if (form == BattleAttackForm::Melee)
     {
         const bool strengthened = selectedSkill.strengthenedMelee
@@ -303,20 +304,21 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     hit.bounceDamageReductionPerBouncePct = selectedSkill.conduction.damageReductionPerBouncePct;
     if (form == BattleAttackForm::Chain)
     {
+        const auto chain = battleChainDelivery(tags.chain, selectedSkill.conduction, ultimate);
         hit.velocity = (input.targetPosition - hit.position) * .5f;
         hit.totalFrame = 2;
-        hit.bounces.native = battleChainBounces(selectedSkill.conduction, ultimate);
-        hit.bounceDamageReductionPerBouncePct = battleChainFalloffPct(selectedSkill.conduction, ultimate);
-        hit.bounceRange = selectedSkill.conduction.bounceRange;
+        hit.bounces.native = chain.bounceCount;
+        hit.bounceDamageReductionPerBouncePct = chain.damageReductionPerBouncePct;
+        hit.bounceRange = chain.bounceRange;
         hit.bounceChancePct = 100;
     }
     else
     {
         const double speed = projectileSpeedForSkill(input.geometry, selectedSkill);
         hit.skillProjectileSpeed = speed;
-        hit.velocity = scaled(facing, battleAttackTravelSpeed(form, ultimate, speed));
+        hit.velocity = scaled(facing, battleAttackTravelSpeed(tags, form, ultimate, speed));
         hit.totalFrame = projectileFramesForSelectDistance(input.geometry, selectedSkill.selectDistance, speed,
-            form == BattleAttackForm::Fan ? battleFanTravelPct(ultimate) : 100);
+            battleAttackTravelPct(tags, form, ultimate));
         hit.through = form == BattleAttackForm::Ranged && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2);
         if (isBattleWave(hit.attackForm))
         {
@@ -325,16 +327,15 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
             if (form == BattleAttackForm::Ring)
             {
                 hit.position = input.unit.position;
-                if (ultimate) hit.strengthPct += BattleRingUltimateBonusPct;
+                if (ultimate) hit.strengthPct += tags.ring.ultimateBonusPct;
             }
         }
         if (primary) hit.preferredTargetUnitId = -1;
     }
     if (primary) hit.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
-    if (ultimate && form == BattleAttackForm::Ranged)
-        hit.additionalHitStrengthPcts.insert(hit.additionalHitStrengthPcts.end(), 3, 35);
-    else if (primary && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2))
-        hit.additionalHitStrengthPcts.insert(hit.additionalHitStrengthPcts.end(), 2, 20);
+    const auto followUp = tags.followUp(form, ultimate,
+        primary && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2));
+    hit.additionalHitStrengthPcts.insert(hit.additionalHitStrengthPcts.end(), followUp.count, followUp.strengthPct);
     return request;
 }
 
@@ -906,7 +907,7 @@ BattleActionCommitResult BattleActionCommitSystem::commit(
 {
     assert(input.sourceUnitId >= 0);
     assert(input.blinkRandomRoll >= 0);
-    assert(input.strengthenedMeleeOperationCountThreshold > 0);
+    assert(input.strengthenedMeleeOperationCountThreshold >= 0);
 
     const auto& record = units.require(input.sourceUnitId);
     const auto& source = record.core;

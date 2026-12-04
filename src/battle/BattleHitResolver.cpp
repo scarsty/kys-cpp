@@ -703,7 +703,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     BattleHitShapeInput shapeInput;
     shapeInput.baseDamage = input.skill.resolvedBaseDamage;
     shapeInput.strengthPct = input.attackEvent.strengthPct;
-    shapeInput.attackForm = input.attackEvent.attackForm;
+    shapeInput.travelDecayPct = input.attackEvent.travelDecayPct;
     shapeInput.frame = input.attackEvent.frame;
     shapeInput.totalFrame = input.attackEvent.totalFrame;
     shapeInput.impactPosition = input.attackEvent.position;

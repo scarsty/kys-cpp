@@ -253,6 +253,7 @@ struct BattleVisualEvent
     bool fixedWorldPosition{};
     int jointCasterId = -1;
     float meleeSplashRadius{};
+    float fanSlope = BattleAttackTagConfig{}.fan.slope;
     BattleAttackForm attackForm{};
     Pointf travelOrigin;
     Pointf travelTarget;

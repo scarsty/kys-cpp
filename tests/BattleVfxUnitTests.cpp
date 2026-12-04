@@ -56,18 +56,19 @@ TEST_CASE("Preloading follows the renderer through aliased strikes, waves and in
 TEST_CASE("Rendered wave front follows the same radial and fan contact geometry", "[battle][vfx][wave]")
 {
     const Pointf origin{140, 220};
+    const float fanSlope = 0.5f;
     for (const auto style : {BattleAttackForm::Fan, BattleAttackForm::Ring})
         for (const Pointf direction : {Pointf{1, 0}, Pointf{0, 1}, Pointf{-1, 0}, Pointf{0, -1}})
             for (int i = 0; i <= 24; ++i)
             {
-                const auto point = battleWaveFrontPoint(style, origin, direction, 180, i / 24.0f);
-                CHECK(battleWaveContacts(style, origin, direction, 175, 185, .01f, point));
-                CHECK_FALSE(battleWaveContacts(style, origin, direction, 100, 120, 1, point));
+                const auto point = battleWaveFrontPoint(style, origin, direction, 180, i / 24.0f, fanSlope);
+                CHECK(battleWaveContacts(style, origin, direction, 175, 185, .01f, point, fanSlope));
+                CHECK_FALSE(battleWaveContacts(style, origin, direction, 100, 120, 1, point, fanSlope));
             }
     CHECK_FALSE(battleWaveContacts(BattleAttackForm::Fan, origin, {1, 0}, 175, 185, 1,
-        origin + Pointf{-180, 0}));
+        origin + Pointf{-180, 0}, fanSlope));
     CHECK_FALSE(battleWaveContacts(BattleAttackForm::Fan, origin, {1, 0}, 175, 185, 1,
-        origin + Pointf{140, 110}));
+        origin + Pointf{140, 110}, fanSlope));
 }
 
 TEST_CASE("EFT asset families choose silhouettes without skill IDs or martial categories", "[battle][vfx]")

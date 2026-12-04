@@ -259,6 +259,7 @@ struct BattleAttackEvent
     std::vector<int> additionalHitStrengthPcts;
     int bounceDamageReductionPct{};
     BattleAttackForm attackForm{};
+    int travelDecayPct = BattleAttackTagConfig{}.ranged.travelDecayPct;
     int sharedMeleeSplashCount{};
     bool suppressNearbyTrackingProjectileProc = false;
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
@@ -284,6 +285,7 @@ struct BattleHitSettlementResult
 
 struct BattleAttackState
 {
+    BattleAttackTagConfig tagConfig;
     int frame = 0;
     double hitRadius{ };
     double waveTargetRadius{};
@@ -324,6 +326,8 @@ struct BattleAttackState
     void cancelAllForBattleEnd(BattleCastLifecycle& castLifecycle);
 
 private:
+    BattleAttackEvent makeAttackEvent(BattleAttackEventType type, const BattleAttackInstance& attack, int unitId = -1) const;
+    BattleAttackEvent makeWaveContactEvent(const BattleAttackInstance& attack, const BattleRuntimeUnit& target) const;
     void clearProjectilesAlongPaths(const BattleRuntimeUnits& units);
     int allocateAttackId();
     const BattleRuntimeUnit* selectTarget(

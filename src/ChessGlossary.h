@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ChessBattleEffectTypes.h"
-#include "battle/BattleAttackForm.h"
 #include "battle/BattleLimits.h"
 
 #include <array>
@@ -30,9 +29,8 @@ struct ChessTermDefinition
     std::string_view alternate{};
 };
 
-inline const std::string meleeGuardDescription = std::format(
-    "主擊扣除目標生命後，{}幀內受到其他敵人的物理傷害降低{}%。每招限一次，再次觸發更新目標與時間。",
-    Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct);
+inline const std::string meleeGuardDescription =
+    "主擊扣除目標生命後，短時間內受到其他敵人的物理傷害降低。每招限一次，再次觸發更新目標與時間。";
 
 inline const std::string dodgeDescription = std::format(
     "讓來襲攻擊落空，避免該擊的傷害與命中效果。單次判定的閃避率上限為{}%。",

@@ -144,7 +144,7 @@ struct BattleHitShapeInput
 {
     BattleFixed baseDamage;
     int strengthPct = 100;
-    BattleAttackForm attackForm{};
+    int travelDecayPct = BattleAttackTagConfig{}.ranged.travelDecayPct;
     int frame = 0;
     int totalFrame = 1;
     Pointf impactPosition;
@@ -385,7 +385,7 @@ struct BattleUnitDelta
 
 struct BattleDamageTransactionInput
 {
-    bool protectedByMeleeGuard{};
+    int meleeGuardReductionPct{};
     int guardReductionPct{ };
     // 防禦與護盾結算後，以實際可能扣除的生命傷害進行毒傷轉化。
     std::function<BattleHealResult(int)> convertPoisonDamage;

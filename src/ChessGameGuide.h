@@ -3,7 +3,6 @@
 #include "ChessGameContent.h"
 #include "ChessGlossary.h"
 #include "ChessManagementRules.h"
-#include "battle/BattleAttackForm.h"
 
 #include <algorithm>
 #include <format>
@@ -124,10 +123,10 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
             {"物理傷害：五種出招形態都可造成的直接打擊傷害"},
             {"持續傷害：中毒傷害與流血傷害"},
             {"效果傷害：例如火焰刀法的火區。純粹傷害與處決傷害也屬於此類"},
-            {"扇形向前掃，環形從自身向外擴散。兩者的威力隨行程減弱"},
-            {"連鎖跳向範圍內最近的未命中敵人。威力每跳累減固定百分點，絕招強化首擊、多一跳、每跳衰減較少"},
+            {"扇形向前掃，環形從自身向外擴散。武功說明列出波前行程與威力衰減"},
+            {"連鎖跳向範圍內最近的未命中敵人。武功說明列出跳數、距離與逐跳衰減"},
             {"近戰絕招強化追擊，並由命中點附近的敵人分攤追加傷害"},
-            {"近戰護身：" + meleeGuardDescription},
+            {content.attackTags().melee.guardEnabled() ? "近戰護身：" + meleeGuardDescription : "本局未啟用近戰護身"},
             {"攻擊者的命中觸發機率隨該擊威力等比例降低，最高為原機率。必定生效的命中效果照常觸發"},
             {"遠程以彈道攻擊。標有貫穿的彈道命中後繼續飛行，可擊中後方敵人"},
             {"佈陣預設開啟；戰前可選「地圖佈陣」或「列表佈陣」，返回後仍可切換另一種方式", Tone::Highlight},

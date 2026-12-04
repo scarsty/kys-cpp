@@ -754,6 +754,7 @@ ChessSha256 chessContentFingerprint(const ChessGameContentData& data)
         "KYS_CHESS_CONTENT",
         data.difficulty,
         data.balance,
+        data.attackTags,
         roles,
         magics,
         data.items,

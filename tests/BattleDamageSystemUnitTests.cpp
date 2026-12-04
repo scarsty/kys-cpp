@@ -557,22 +557,34 @@ TEST_CASE("BattleDamageSystem_PointBlankHitHasNoDirectionalDamageBonus", "[battl
     CHECK(result.damage.toDouble() == Catch::Approx(100.0));
 }
 
-TEST_CASE("Ring main hits and follow-ups decay to half over the wave lifetime", "[battle][damage][wave]")
+TEST_CASE("Travel decay scales both the main hit and follow-ups", "[battle][damage][wave]")
 {
     BattleHitShapeInput input;
     input.baseDamage = 100;
     input.totalFrame = 20;
     input.defenderFacing = {1, 0};
-    input.attackForm = BattleAttackForm::Ring;
+    input.travelDecayPct = 80;
     CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(100));
     input.frame = 10;
-    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(75));
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(60));
     input.frame = input.totalFrame;
-    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(50));
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(20));
     input.strengthPct = 130;
-    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(65));
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(26));
     input.strengthPct = 20;
-    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(10));
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.toDouble() == Catch::Approx(4));
+}
+
+TEST_CASE("Travel decay preserves large fixed-point damage values", "[battle][damage][regression]")
+{
+    BattleHitShapeInput input;
+    input.baseDamage = std::numeric_limits<int>::max();
+    input.travelDecayPct = 30;
+    input.frame = 1;
+    input.totalFrame = 50;
+    input.defenderFacing = {1, 0};
+
+    CHECK(BattleDamageSystem().shapeHitDamage(input).damage.raw() == 2'134'598'745'118'000LL);
 }
 
 TEST_CASE("BattleDamageSystem_ScriptedHitRequestCarriesAcceptedStatusPayloads", "[battle][damage][unit]")

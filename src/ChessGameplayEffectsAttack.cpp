@@ -75,8 +75,8 @@ struct PiercingFan final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "將{}道貫穿攻擊展開{}度，每道造成{}%傷害，同一目標只受擊一次，近戰施放時追加攻擊由命中點半徑{}像素內的敵人分攤",
-                彈道數, 展開角度, 傷害百分比, Battle::BattleMeleeSplashRadius);
+                "將{}道貫穿攻擊展開{}度，每道造成{}%傷害，同一目標只受擊一次，近戰施放時追加攻擊由命中點附近的敵人分攤",
+                彈道數, 展開角度, 傷害百分比);
         }
         return std::format(
             "{}道扇形貫穿，各{}%傷害，同一目標只受擊一次", 彈道數, 傷害百分比);
@@ -1056,8 +1056,8 @@ struct AdditionalUltimateProjectiles final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("遠程絕招命中時追加{0}擊，近戰絕招追加{0}份傷害，由命中點{1}像素內的敵人分攤",
-            彈道數, Battle::BattleMeleeSplashRadius);
+        return std::format("遠程絕招命中時追加{0}擊，近戰絕招追加{0}份傷害，由命中點附近的敵人分攤",
+            彈道數);
     }
 };
 

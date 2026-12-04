@@ -18,6 +18,7 @@ struct BattleRuntimeRulesConfig
     BattleMovementPhysicsCollisionWorld movementCollisionWorld;
     BattleCastConfig castConfig;
     BattleCastGeometry castGeometry;
+    BattleAttackTagConfig attackTags;
     BattleFrameRescueCounterAttackConfig rescueCounterAttack;
     BattleProjectileFollowUpContext projectileFollowUps;
     BattleActionRulesConfig action;
@@ -26,6 +27,7 @@ struct BattleRuntimeRulesConfig
     int maximumFrames = kBattleFrameLimit;
 };
 
-BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coordCount);
+BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coordCount,
+    const BattleAttackTagConfig& attackTags = {});
 
 }  // namespace KysChess::Battle

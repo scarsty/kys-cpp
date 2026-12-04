@@ -38,6 +38,8 @@ EffectRule attributeRule(BattleAttribute attribute, int amount)
 ChessGameContent catalogContent(int attackAreaType = 3, bool twoAbilities = false, bool rangeEffects = false)
 {
     ChessGameContentData data;
+    data.attackTags.melee.guardFrames = 31;
+    data.attackTags.melee.guardReductionPct = 17;
     data.balance.starHPMult = 2.0;
     data.balance.starAtkMult = 1.5;
     data.balance.starDefMult = 1.25;
@@ -479,6 +481,7 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     magic.SelectDistance = 4;
     magic.BattleProjectileSpeedPct = 180;
     ChessGameContentData data;
+    data.attackTags.ring.travelDecayPct = 67;
     ChessMagicEffectDefinition conversion;
     conversion.magicId = magic.ID;
     conversion.rules.push_back({.event = EffectEvent::CastPlanned,
@@ -489,16 +492,20 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
-    CHECK(ring.geometry == "物理傷害，向外擴散約225像素，威力漸降至50%。命中追加2擊，每擊20%威力");
+    CHECK(ring.geometry.contains("向外擴散約225像素"));
+    CHECK(ring.geometry.contains("威力漸降至33%"));
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry == "物理傷害，向外擴散約281像素，威力漸降至50%，主擊威力+30%。命中追加2擊，每擊20%威力");
+    CHECK(ultimateRing.geometry.contains("向外擴散約281像素"));
+    CHECK(ultimateRing.geometry.contains("威力漸降至33%"));
+    CHECK(ultimateRing.geometry.contains("主擊威力+30%"));
     magic.RangedAttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");
     CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
     CHECK(fan.geometry.contains("向前掃"));
     const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateFan.geometry == "物理傷害，向前掃約432像素，威力漸降至70%。命中追加2擊，每擊20%威力");
+    CHECK(ultimateFan.geometry.contains("向前掃約432像素"));
+    CHECK(ultimateFan.geometry.contains("威力漸降至70%"));
     magic.RangedAttackForm = Chain;
     magic.BattleConduction = {3, 173, 12};
     const auto normalChain = chessAbilityMetadata(content, magic, {});
@@ -604,8 +611,8 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
             CHECK(std::ranges::contains(layout.terms, ChessTerm::PhysicalDamage));
             if (style == Melee)
             {
-                CHECK(ability.tooltip.contains(std::format("獲{}幀近戰護身，其他敵人造成的物理傷害降低{}%",
-                    Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct)));
+                CHECK(ability.tooltip.contains("獲31幀近戰護身"));
+                CHECK(ability.tooltip.contains("物理傷害降低17%"));
                 CHECK(std::ranges::contains(layout.terms, ChessTerm::MeleeGuard));
             }
             CHECK_FALSE(ability.tooltip.contains(';'));

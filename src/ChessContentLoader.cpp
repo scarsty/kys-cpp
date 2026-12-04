@@ -21,6 +21,7 @@
 #include <format>
 #include <map>
 #include <set>
+#include <stdexcept>
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -428,6 +429,68 @@ bool validateChessBackboneConversions(
     return valid;
 }
 
+static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
+    const std::filesystem::path& path,
+    const ChessDiagnosticSink& diagnostics)
+{
+    try
+    {
+        const auto root = YAML::LoadFile(pathToUtf8(path));
+        const auto read = [&]<typename T>(const char* group, const char* key, T& output, T minimum, T maximum) {
+            const auto section = root[group];
+            const auto value = section.IsMap() ? section[key] : YAML::Node{};
+            if (!value.IsScalar())
+                throw std::runtime_error(std::format("缺少數值「{}.{}」", group, key));
+            try
+            {
+                output = value.as<T>();
+            }
+            catch (const YAML::Exception&)
+            {
+                throw std::runtime_error(std::format("「{}.{}」須為數值", group, key));
+            }
+            if (!(output >= minimum && output <= maximum))
+                throw std::runtime_error(std::format("「{}.{}」須介於 {} 與 {}", group, key, minimum, maximum));
+        };
+
+        Battle::BattleAttackTagConfig tags;
+        read("近戰", "末段衰減百分比", tags.melee.travelDecayPct, 0, 100);
+        read("近戰", "強化追擊間隔", tags.melee.strengthenedInterval, 1, 1000);
+        read("近戰", "強化追擊威力百分比", tags.melee.strengthenedStrengthPct, 0, 1000);
+        read("近戰", "濺射半徑像素", tags.melee.splashRadius, 0, 10000);
+        read("近戰", "護身幀數", tags.melee.guardFrames, 0, 10000);
+        read("近戰", "護身減傷百分比", tags.melee.guardReductionPct, 0, 100);
+        read("遠程", "末段衰減百分比", tags.ranged.travelDecayPct, 0, 100);
+        read("遠程", "絕招追加擊數", tags.ranged.ultimateFollowUp.count, 0, 100);
+        read("遠程", "絕招追加每擊威力百分比", tags.ranged.ultimateFollowUp.strengthPct, 0, 1000);
+        read("扇形", "末段衰減百分比", tags.fan.travelDecayPct, 0, 100);
+        read("扇形", "普攻行程倍率百分比", tags.fan.normalTravelPct, 1, 1000);
+        read("扇形", "絕招行程倍率百分比", tags.fan.ultimateTravelPct, 1, 1000);
+        read("扇形", "半寬與距離比", tags.fan.slope, 0.0f, 10.0f);
+        read("環形", "末段衰減百分比", tags.ring.travelDecayPct, 0, 100);
+        read("環形", "行程倍率百分比", tags.ring.travelPct, 1, 1000);
+        read("環形", "普攻波速倍率百分比", tags.ring.normalSpeedPct, 1, 1000);
+        read("環形", "絕招主擊威力加成百分比", tags.ring.ultimateBonusPct, 0, 1000);
+        read("環形", "出招距離額外格數", tags.ring.extraReachTiles, 0.0, 100.0);
+        read("連鎖", "末段衰減百分比", tags.chain.travelDecayPct, 0, 100);
+        read("連鎖", "基礎跳數調整", tags.chain.bounceCountOffset, -100, 100);
+        read("連鎖", "跳躍距離倍率百分比", tags.chain.rangeMultiplierPct, 1, 1000);
+        read("連鎖", "每跳衰減倍率百分比", tags.chain.falloffMultiplierPct, 0, 1000);
+        read("連鎖", "絕招額外跳數", tags.chain.ultimateExtraBounces, 0, 100);
+        read("連鎖", "絕招每跳衰減倍率百分比", tags.chain.ultimateFalloffMultiplierPct, 0, 1000);
+        read("連鎖", "絕招首擊威力百分比", tags.chain.ultimateOpeningStrengthPct, 0, 1000);
+        read("範圍追加", "擊數", tags.areaFollowUp.count, 0, 100);
+        read("範圍追加", "每擊威力百分比", tags.areaFollowUp.strengthPct, 0, 1000);
+        return tags;
+    }
+    catch (const std::runtime_error& ex)
+    {
+        emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "攻擊形態",
+            std::format("無法讀取攻擊形態配置 {}: {}", pathToUtf8(path), ex.what()));
+        return std::nullopt;
+    }
+}
+
 std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadOptions& options)
 {
     const auto root = std::filesystem::weakly_canonical(options.dataRoot);
@@ -453,6 +516,9 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
     const auto configRoot = options.configRoot.empty()
         ? root / "config"
         : std::filesystem::weakly_canonical(options.configRoot);
+    const auto attackTags = loadChessAttackTags(configRoot / "chess_attack_tags.yaml", options.diagnostics);
+    if (!attackTags) return std::nullopt;
+    data.attackTags = *attackTags;
     const auto poolPath = configRoot /
         (options.difficulty == Difficulty::Easy ? "chess_pool_easy.yaml" : "chess_pool.yaml");
     if (!loadChessPoolRoleIds(poolPath, data.poolRoleIds, options.diagnostics))

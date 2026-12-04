@@ -397,7 +397,7 @@ RuntimeCastSkillProfile makeRuntimeCastSkillProfile(
     if (operation == BattleOperationType::None) return profile;
     profile.form = resolveBattleAttackForm(operation, seed.attackForm);
     profile.reach = battleAttackReach(operation, profile.form, delivery.selectDistance, state.movement.config,
-        state.action.castGeometry, state.attacks.hitRadius, state.action.actionRules.heavyAttackReach);
+        state.action.castGeometry, state.attacks.tagConfig, state.attacks.hitRadius, state.action.actionRules.heavyAttackReach);
     profile.blinkReach = profile.form == BattleAttackForm::Ring ? profile.reach :
         runtimeBattleBlinkReach(delivery, state.movement.config, state.action.actionRules, state.action.castGeometry);
     return profile;
@@ -591,6 +591,7 @@ BattleCastInput makeRuntimeCastInputFromSeed(
     BattleCastInput input(frameMemoryResource);
     input.config = state.action.castConfig;
     input.geometry = state.action.castGeometry;
+    input.attackTags = state.attacks.tagConfig;
     input.unit.id = unit.id();
     input.unit.position = unit.core.motion.position;
     input.unit.facing = unit.core.motion.facing;
@@ -2238,6 +2239,7 @@ std::optional<BattleCastInput> tryMakeRuntimeCastInputForPendingCast(
     BattleCastInput input(frameMemoryResource);
     input.config = state.action.castConfig;
     input.geometry = state.action.castGeometry;
+    input.attackTags = state.attacks.tagConfig;
     input.unit.id = unit.id;
     input.unit.position = unit.motion.position;
     input.unit.facing = unit.motion.facing;

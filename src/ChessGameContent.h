@@ -85,6 +85,7 @@ struct ChessGameContentData
 {
     Difficulty difficulty = Difficulty::Easy;
     BalanceConfig balance;
+    Battle::BattleAttackTagConfig attackTags;
     std::map<int, ChessRoleDefinition> roles;
     std::map<int, ChessMagicDefinition> magics;
     std::map<int, ChessItemDefinition> items;
@@ -122,6 +123,7 @@ public:
     Difficulty difficulty() const { return data_->difficulty; }
 
     const BalanceConfig& balance() const { return data_->balance; }
+    const Battle::BattleAttackTagConfig& attackTags() const { return data_->attackTags; }
 
     const std::map<int, ChessRoleDefinition>& roles() const { return data_->roles; }
 

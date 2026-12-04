@@ -165,7 +165,7 @@ struct AttackDeliveryText
 
 AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Battle::BattleOperationType operation,
     const Battle::BattleSkillDeliverySettings& settings, const Battle::BattleRuntimeRulesConfig& rules,
-    bool ultimate, const ModifyAttackAction* projectileFan)
+    const Battle::BattleAttackTagConfig& tags, bool ultimate, const ModifyAttackAction* projectileFan)
 {
     using enum Battle::BattleAttackForm;
     const auto form = Battle::resolveBattleAttackForm(operation, magic.RangedAttackForm);
@@ -179,10 +179,10 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         result.shape = "melee";
         if (ultimate)
             result.geometry += std::format("，強化追擊。命中點{}像素內的敵人分攤一份傷害",
-                Battle::BattleMeleeSplashRadius);
+                tags.melee.splashRadius);
         else
             result.geometry += std::format("，每{}次出招強化追擊一次",
-                rules.castConfig.strengthenedMeleeOperationCountThreshold + 1);
+                tags.melee.strengthenedInterval);
         break;
     case Ranged:
     {
@@ -195,16 +195,16 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
             break;
         }
         result.geometry += through ? "，直線貫穿" : "，單體直射";
-        if (ultimate) result.geometry += "。命中追加3擊，每擊35%威力";
         break;
     }
     case Chain:
     {
-        const auto& chain = magic.BattleConduction;
+        const auto chain = Battle::battleChainDelivery(tags.chain, magic.BattleConduction, ultimate);
         result.shape = "conduction";
         result.geometry += std::format("，最多{}跳，威力每跳累減{}個百分點",
-            Battle::battleChainBounces(chain, ultimate), Battle::battleChainFalloffPct(chain, ultimate));
-        if (ultimate) result.geometry += std::format("，首擊威力+{}%", Battle::BattleChainUltimateOpeningPct - 100);
+            chain.bounceCount, chain.damageReductionPerBouncePct);
+        if (ultimate && tags.chain.ultimateOpeningStrengthPct != 100)
+            result.geometry += std::format("，首擊威力{:+}%", tags.chain.ultimateOpeningStrengthPct - 100);
         result.geometry += std::format("。跳向{}像素內最近的未命中敵人", chain.bounceRange);
         break;
     }
@@ -214,23 +214,24 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         const bool fan = form == Fan;
         const auto& cast = rules.castGeometry;
         const double speed = cast.projectileSpeed * settings.projectileSpeedPct / 100.0;
-        const int travelPct = fan ? Battle::battleFanTravelPct(ultimate) : 100;
-        const double waveSpeed = Battle::battleAttackTravelSpeed(form, ultimate, speed);
+        const int travelPct = Battle::battleAttackTravelPct(tags, form, ultimate);
+        const double waveSpeed = Battle::battleAttackTravelSpeed(tags, form, ultimate, speed);
         const double radius = waveSpeed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, travelPct);
         result.shape = fan ? "fan_wave" : "ring_wave";
-        const int edgeStrength = 100 - 10 * Battle::battleTravelDecayTenths(form);
-        result.geometry += std::format("，{}約{:.0f}像素，威力漸降至{}%",
-            fan ? "向前掃" : "向外擴散", radius, edgeStrength);
-        if (!fan && ultimate)
-            result.geometry += std::format("，主擊威力+{}%", Battle::BattleRingUltimateBonusPct);
+        const int edgeStrength = 100 - tags.travelDecayPct(form);
+        result.geometry += std::format("，{}約{:.0f}像素", fan ? "向前掃" : "向外擴散", radius);
+        if (edgeStrength < 100) result.geometry += std::format("，威力漸降至{}%", edgeStrength);
+        if (!fan && ultimate && tags.ring.ultimateBonusPct > 0)
+            result.geometry += std::format("，主擊威力+{}%", tags.ring.ultimateBonusPct);
         break;
     }
     }
-    if (hasAreaFollowUpHits && !projectileFan && !(form == Ranged && ultimate))
-        result.geometry += "。命中追加2擊，每擊20%威力";
-    if (form == Melee && damagesHp)
+    const auto followUp = tags.followUp(form, ultimate, hasAreaFollowUpHits);
+    if (!projectileFan && followUp.count > 0)
+        result.geometry += std::format("。命中追加{}擊，每擊{}%威力", followUp.count, followUp.strengthPct);
+    if (form == Melee && damagesHp && tags.melee.guardEnabled())
         result.geometry += std::format("。主擊扣血後獲{}幀近戰護身，其他敵人造成的物理傷害降低{}%",
-            Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct);
+            tags.melee.guardFrames, tags.melee.guardReductionPct);
     return result;
 }
 
@@ -433,7 +434,8 @@ ChessAbilityMetadata abilityMetadata(
     const auto operation = Battle::battleSkillOperation(settings.attackAreaType, settings.forceRanged);
     const bool hasConfiguredEffects = hasDescriptionRows(effects);
     static const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount);
-    auto delivery = describeAttackDelivery(magic, operation, settings, rules, ultimate, projectileFan);
+    const auto& tags = content.attackTags();
+    auto delivery = describeAttackDelivery(magic, operation, settings, rules, tags, ultimate, projectileFan);
     return {
         magic.ID,
         magic.Name,
@@ -446,7 +448,7 @@ ChessAbilityMetadata abilityMetadata(
         ultimate && !hasConfiguredEffects ? "沒有額外配置的特殊效果" : std::string{},
         delivery.form,
         Battle::battleAttackReach(operation, delivery.form, settings.selectDistance,
-            rules.movementConfig, rules.castGeometry, rules.meleeAttackHitRadius, rules.action.heavyAttackReach),
+            rules.movementConfig, rules.castGeometry, tags, rules.meleeAttackHitRadius, rules.action.heavyAttackReach),
         ultimate,
     };
 }

@@ -70,16 +70,24 @@ void applyAttackInstance(BattleAttackEvent& event, const BattleAttackInstance& a
     applyAttackPayload(event, attack.state);
 }
 
-BattleAttackEvent makeAttackEvent(
+bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
+{
+    return isProjectileOperation(attack.operationType);
+}
+
+}  // namespace
+
+BattleAttackEvent BattleAttackState::makeAttackEvent(
     BattleAttackEventType type,
     const BattleAttackInstance& attack,
-    int unitId = -1)
+    int unitId) const
 {
     BattleAttackEvent event;
     event.type = type;
     event.attackId = attack.id;
     event.unitId = unitId;
     applyAttackInstance(event, attack);
+    event.travelDecayPct = tagConfig.travelDecayPct(event.attackForm);
     event.frame = attack.frame;
     if (type == BattleAttackEventType::Hit)
     {
@@ -88,21 +96,14 @@ BattleAttackEvent makeAttackEvent(
     return event;
 }
 
-BattleAttackEvent makeWaveContactEvent(
+BattleAttackEvent BattleAttackState::makeWaveContactEvent(
     const BattleAttackInstance& attack,
-    const BattleRuntimeUnit& target)
+    const BattleRuntimeUnit& target) const
 {
     auto event = makeAttackEvent(BattleAttackEventType::Hit, attack, target.id);
     event.position = target.motion.position;
     return event;
 }
-
-bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
-{
-    return isProjectileOperation(attack.operationType);
-}
-
-}  // namespace
 
 double BattleAttackPayload::derivedProjectileSpeed() const
 {
@@ -114,8 +115,8 @@ std::int64_t BattleAttackEvent::hitPotencyBasisPoints() const
 {
     const int bounceStrengthPct = 100 - bounceDamageReductionPct;
     if (isScriptedImpact()) return 100 * bounceStrengthPct;
-    const auto [numerator, denominator] = battleTravelStrengthRatio(attackForm, frame, totalFrame);
-    return static_cast<std::int64_t>(strengthPct) * bounceStrengthPct * numerator / denominator;
+    return battleTravelStrength(static_cast<std::int64_t>(strengthPct) * bounceStrengthPct,
+        travelDecayPct, frame, totalFrame);
 }
 
 void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)
@@ -212,14 +213,8 @@ BattleAttackEvent BattleAttackState::spawn(
     attacks.push_back(std::move(attack));
     const auto& spawned = attacks.back();
 
-    BattleAttackEvent event;
-    event.type = BattleAttackEventType::AttackSpawned;
-    event.attackId = spawned.id;
-    event.unitId = spawned.state.preferredTargetUnitId;
-    applyAttackInstance(event, spawned);
-    event.position = spawned.state.position;
-    event.velocity = spawned.state.velocity;
-    event.totalFrame = spawned.state.totalFrame;
+    auto event = makeAttackEvent(BattleAttackEventType::AttackSpawned, spawned, spawned.state.preferredTargetUnitId);
+    event.frame = 0;
     return event;
 }
 
@@ -318,13 +313,7 @@ void BattleAttackState::tick(
         if (target && contactBlockedByInvincible(units, attack, *target))
         {
             markInvincibleBlocked(attack, target->id);
-            BattleAttackEvent blocked;
-            blocked.type = BattleAttackEventType::BlockedByInvincible;
-            blocked.attackId = attack.id;
-            blocked.unitId = target->id;
-            applyAttackInstance(blocked, attack);
-            blocked.frame = attack.frame;
-            events.push_back(std::move(blocked));
+            events.push_back(makeAttackEvent(BattleAttackEventType::BlockedByInvincible, attack, target->id));
         }
         else if (target && canHit(units, attack, *target))
         {
@@ -334,7 +323,7 @@ void BattleAttackState::tick(
                 && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
             {
                 // 僅提高首個接觸事件的威力；後續傳導沿用彈體原本的威力與逐跳衰減。
-                hit.strengthPct = hit.strengthPct * BattleChainUltimateOpeningPct / 100;
+                hit.strengthPct = hit.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
             }
             markHit(attack, target->id);
             events.push_back(std::move(hit));
@@ -830,7 +819,7 @@ bool BattleAttackState::canContactTarget(
         const float previousRadius = (attack.previousPosition - attack.state.travelOrigin).norm();
         const float radius = (attack.state.position - attack.state.travelOrigin).norm();
         return battleWaveContacts(attack.state.attackForm, attack.state.travelOrigin, attack.state.velocity,
-            previousRadius, radius, static_cast<float>(waveTargetRadius), target.motion.position);
+            previousRadius, radius, static_cast<float>(waveTargetRadius), target.motion.position, tagConfig.fan.slope);
     }
     return battlePointSegmentWithinRadius(
         target.motion.position,

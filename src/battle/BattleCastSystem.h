@@ -124,6 +124,7 @@ struct BattleCastInput
 
     BattleCastConfig config;
     BattleCastGeometry geometry;
+    BattleAttackTagConfig attackTags;
     BattleCastUnitState unit;
     BattleCastSkillState normalSkill;
     BattleCastSkillState ultimateSkill;

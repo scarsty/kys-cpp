@@ -1034,12 +1034,13 @@ void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent&
 {
     const auto& source = state.units.requireCore(event.sourceUnitId);
     const auto center = state.units.requireCore(event.unitId).motion.position;
+    const auto splashRadius = state.attacks.tagConfig.melee.splashRadius;
     std::vector<int> targets;
     for (const auto& record : state.units.live())
     {
         const auto& unit = record.core;
         if (unit.team != source.team && unit.invincible <= 0
-            && battleDistanceSquared2d(unit.motion.position, center) <= BattleMeleeSplashRadius * BattleMeleeSplashRadius)
+            && battleDistanceSquared2d(unit.motion.position, center) <= splashRadius * splashRadius)
             targets.push_back(unit.id);
     }
     if (targets.empty()) return;

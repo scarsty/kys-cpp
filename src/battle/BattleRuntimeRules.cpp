@@ -23,8 +23,6 @@ constexpr int MAXIMUM_SPEED_COOLDOWN_REDUCTION_PCT = 50;
 constexpr int MELEE_HIT_TOTAL_FRAME = 10;
 constexpr int STRENGTHENED_MELEE_TOTAL_FRAME = 30;
 constexpr double STRENGTHENED_MELEE_SELECT_DISTANCE_DIVISOR = 2.0;
-constexpr int STRENGTHENED_MELEE_STRENGTH_PCT = 200;
-constexpr int STRENGTHENED_MELEE_OPERATION_COUNT_THRESHOLD = 2;
 constexpr int DASH_HIT_TOTAL_FRAME = 30;
 constexpr double DASH_HIT_POSITION_SPACING = 2.0;
 constexpr int DASH_HIT_FRAME_STEP = 3;
@@ -33,7 +31,7 @@ constexpr double MAX_EFFECTIVE_BATTLE_REACH = 480.0;
 constexpr double BLINK_WEAK_TARGET_DEF_WEIGHT = 4.0;
 constexpr int PROJECTILE_BOUNCE_RANGE = 90;
 
-BattleCastConfig makeHadesBattleCastConfig()
+BattleCastConfig makeHadesBattleCastConfig(const BattleAttackTagConfig::Melee& melee)
 {
     BattleCastConfig config;
     config.castFrames = DEFAULT_CAST_FRAMES;
@@ -54,9 +52,9 @@ BattleCastConfig makeHadesBattleCastConfig()
     config.meleeHitTotalFrame = MELEE_HIT_TOTAL_FRAME;
     config.strengthenedMeleeTotalFrame = STRENGTHENED_MELEE_TOTAL_FRAME;
     config.strengthenedMeleeSelectDistanceDivisor = STRENGTHENED_MELEE_SELECT_DISTANCE_DIVISOR;
-    config.strengthenedMeleeStrengthPct = STRENGTHENED_MELEE_STRENGTH_PCT;
+    config.strengthenedMeleeStrengthPct = melee.strengthenedStrengthPct;
     config.dashHitTotalFrame = DASH_HIT_TOTAL_FRAME;
-    config.strengthenedMeleeOperationCountThreshold = STRENGTHENED_MELEE_OPERATION_COUNT_THRESHOLD;
+    config.strengthenedMeleeOperationCountThreshold = melee.strengthenedInterval - 1;
     return config;
 }
 
@@ -79,7 +77,8 @@ BattleCastGeometry makeHadesBattleCastGeometry(
 
 }  // namespace
 
-BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coordCount)
+BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coordCount,
+    const BattleAttackTagConfig& attackTags)
 {
     assert(tileWidth > 0.0);
     assert(coordCount > 0);
@@ -90,6 +89,7 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
 
     BattleRuntimeRulesConfig rules;
     rules.gridTransform = { tileWidth, coordCount };
+    rules.attackTags = attackTags;
 
     BattleMovementGeometry movementGeometry;
     movementGeometry.tileWidth = tileWidth;
@@ -109,7 +109,7 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
     rules.rescueCounterAttack.minimumTotalFrames = 20;
     rules.rescueCounterAttack.totalFramePadding = 15;
 
-    rules.castConfig = makeHadesBattleCastConfig();
+    rules.castConfig = makeHadesBattleCastConfig(attackTags.melee);
     rules.castGeometry = makeHadesBattleCastGeometry(tileWidth, meleeAttackEffectOffset, meleeAttackHitRadius);
     rules.movementPhysicsConfig.postDashSpreadFrames = POST_DASH_SPREAD_FRAMES;
 

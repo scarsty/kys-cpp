@@ -48,12 +48,13 @@ double battleAttackReach(
     int selectDistance,
     const BattleMovementConfig& movement,
     const BattleCastGeometry& cast,
+    const BattleAttackTagConfig& tags,
     double meleeAttackHitRadius,
     double heavyAttackReach)
 {
-    // 環形從施術者身邊擴散；出招時比近戰多留一格，波前仍可越過前排。
+    // 環形從施術者身邊擴散，出招距離以近戰為基準，波前可越過前排。
     if (form == BattleAttackForm::Ring)
-        return std::min(movement.maxRangedReach, movement.meleeAttackReach + movement.tileWidth);
+        return std::min(movement.maxRangedReach, movement.meleeAttackReach + movement.tileWidth * tags.ring.extraReachTiles);
     double reach{};
     switch (operation)
     {

@@ -67,6 +67,7 @@ struct BattleAttackEffect
     bool HasLaunchPose{ };
     bool UltimateCast{};
     KysChess::Battle::BattleAttackForm AttackForm{};
+    float FanSlope = KysChess::Battle::BattleAttackTagConfig{}.fan.slope;
     Pointf TravelOrigin;
     Pointf TravelTarget;
     Pointf LaunchMuzzle;
@@ -229,7 +230,7 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
         for (int i = 0; i < samples; ++i)
         {
             const auto point = KysChess::Battle::battleWaveFrontPoint(effect.AttackForm,
-                effect.TravelOrigin, effect.RenderDirection, radius, float(i) / steps);
+                effect.TravelOrigin, effect.RenderDirection, radius, float(i) / steps, effect.FanSlope);
             lights.push_back({point + Pointf{0, 0, 24},
                 125, color, alpha * .30f, alpha * .75f});
         }

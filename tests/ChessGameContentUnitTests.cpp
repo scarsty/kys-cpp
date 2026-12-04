@@ -254,6 +254,15 @@ TEST_CASE("conduction configuration participates in the content fingerprint", "[
     }
 }
 
+TEST_CASE("attack tag tuning participates in the content fingerprint", "[chess][content][fingerprint]")
+{
+    auto data = syntheticContentData(Difficulty::Normal);
+    data.attackTags.ring.travelDecayPct = 80;
+    const ChessGameContent original(data);
+    data.attackTags.ring.travelDecayPct = 50;
+    CHECK(ChessGameContent(std::move(data)).contentFingerprint() != original.contentFingerprint());
+}
+
 TEST_CASE("content fingerprint follows semantic rules but not the release label", "[chess][content][fingerprint]")
 {
     auto changedData = syntheticContentData(Difficulty::Normal);
@@ -479,7 +488,7 @@ TEST_CASE("synthetic content fingerprint includes the current gameplay schema", 
     // 固定測試自有樣本的指紋，玩法結構變更時明確更新。
     const ChessGameContent content(syntheticContentData(Difficulty::Normal), "0.2.20");
     CHECK(chessSha256Hex(content.contentFingerprint())
-        == "dcc291e75de8db0e302e454f0bf6d460b7f0ec83546ebb10ac5e3dfef73e2469");
+        == "015ca3e63a3ced7fde13044c8f5d62ac0e560d660376c40f1829afff220d3ff1");
 }
 
 TEST_CASE("0.2.22 only accepts 0.2.21 as an older compatible release", "[chess][content][version]")

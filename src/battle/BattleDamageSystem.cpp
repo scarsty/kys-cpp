@@ -363,8 +363,8 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
             remainingDamageBasisPoints);
         applyBattleDamageReduction(resolvedDamage,
             input.request.finalDamageReductionPct, remainingDamageBasisPoints);
-        if (input.protectedByMeleeGuard && isPhysicalDamage(result.damageKind))
-            applyBattleDamageReduction(resolvedDamage, BattleMeleeGuardReductionPct, remainingDamageBasisPoints);
+        if (input.meleeGuardReductionPct > 0 && isPhysicalDamage(result.damageKind))
+            applyBattleDamageReduction(resolvedDamage, input.meleeGuardReductionPct, remainingDamageBasisPoints);
         result.combinedDamageReductionBasisPoints = 10'000 - remainingDamageBasisPoints;
         int resolvedDamageValue = resolvedDamage.toInt();
         result.resolvedDamageBeforeDefense = resolvedDamageValue;
@@ -852,8 +852,7 @@ BattleHitShapeResult BattleDamageSystem::shapeHitDamage(const BattleHitShapeInpu
 
     BattleFixed damage = input.baseDamage;
     damage = damage.scaled(input.strengthPct, 100);
-    const auto [numerator, denominator] = battleTravelStrengthRatio(input.attackForm, input.frame, input.totalFrame);
-    damage = damage.scaled(numerator, denominator);
+    damage = BattleFixed::fromRaw(battleTravelStrength(damage.raw(), input.travelDecayPct, input.frame, input.totalFrame));
 
     const auto facingArc = classifyBattleFacing(
         input.impactPosition - input.defenderPosition,

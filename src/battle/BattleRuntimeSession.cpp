@@ -18,6 +18,7 @@ void configureAttackWorld(
     BattleAttackState& world,
     const BattleRuntimeRulesConfig& rules)
 {
+    world.tagConfig = rules.attackTags;
     world.hitRadius = rules.meleeAttackHitRadius;
     world.waveTargetRadius = rules.movementConfig.bodyRadius;
     world.minimumVectorNorm = rules.castConfig.minimumFacingNorm;

@@ -290,7 +290,8 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
     input.randomSeed = prepared.battleSeed;
     input.rules = Battle::makeHadesBattleRuntimeRules(
         BattlefieldData::TileWidth,
-        BattlefieldData::CoordinateCount);
+        BattlefieldData::CoordinateCount,
+        content.attackTags());
     input.rules.maximumFrames = maximumFrames;
     input.rules.movementCollisionWorld.walkableByCell.assign(
         BattlefieldData::CoordinateCount * BattlefieldData::CoordinateCount,

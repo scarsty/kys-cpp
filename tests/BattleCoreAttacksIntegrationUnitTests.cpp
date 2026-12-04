@@ -140,7 +140,7 @@ TEST_CASE("Melee guard is earned by a damaging primary melee hit", "[battle][mel
         const auto& guard = state.units.require(0).meleeGuard;
         REQUIRE(guard);
         CHECK(guard->opponentId == 1);
-        CHECK(guard->expiresFrameExclusive == state.movement.frame + 1 + BattleMeleeGuardFrames);
+        CHECK(guard->expiresFrameExclusive == state.movement.frame + 1 + state.attacks.tagConfig.melee.guardFrames);
         CHECK(std::ranges::count_if(frame.logEvents, [](const auto& e) {
             return std::ranges::any_of(e.segments, [](const auto& s) { return s.text.starts_with("近戰護身"); });
         }) == 1);

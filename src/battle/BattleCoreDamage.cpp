@@ -1094,9 +1094,10 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
         assert(request.attackerUnitId >= 0);
         const auto& attacker = state.units.require(request.attackerUnitId);
         const auto& guard = defender.meleeGuard;
-        transaction.protectedByMeleeGuard = guard
+        if (guard
             && attacker.core.team != defender.core.team && guard->opponentId != attacker.id()
-            && state.movement.frame < guard->expiresFrameExclusive;
+            && state.movement.frame < guard->expiresFrameExclusive)
+            transaction.meleeGuardReductionPct = state.attacks.tagConfig.melee.guardReductionPct;
         transaction.attacker = attacker.damageState(
             CoreDetail::mpRecoveryBonusPct(state, attacker.id()));
         transaction.attackerModifiers = runtimeDamageModifierState(
@@ -2233,7 +2234,7 @@ void applyDamageAndLifecycle(
                 state.units, request.defenderUnitId, state.movement.frame);
         auto transactionInput = makeFrameDamageTransactionInput(state, request);
         transactionInput.redirectHpDamage = redirect.has_value();
-        if (redirect) transactionInput.protectedByMeleeGuard = false;
+        if (redirect) transactionInput.meleeGuardReductionPct = 0;
         if (request.redirected) transactionInput.liveOutgoingDamagePctDelta = 0;
         auto guard = state.effectCommands.guardCharges.find(request.defenderUnitId);
         if (guard != state.effectCommands.guardCharges.end())
@@ -2359,7 +2360,8 @@ void applyDamageAndLifecycle(
         }
         applyFrameDamageTakenMpGain(transaction);
         applyDamageResultToFrameState(state, transaction, frameStartMotion);
-        if (request.grantsMeleeGuardOnHpDamage && transaction.finalHpDamage > 0 && transaction.attacker.alive
+        if (request.grantsMeleeGuardOnHpDamage && state.attacks.tagConfig.melee.guardEnabled()
+            && transaction.finalHpDamage > 0 && transaction.attacker.alive
             && state.castLifecycle.tryGrantMeleeGuard(intent.provenance.cast.castId))
         {
             newMeleeGuards.emplace_back(request.attackerUnitId, request.defenderUnitId);
@@ -2427,14 +2429,15 @@ void applyDamageAndLifecycle(
     }
 
     // 本幀的所有傷害沿用舊護身，新對象從下一幀起生效。
+    const auto& melee = state.attacks.tagConfig.melee;
     for (const auto& [sourceId, opponentId] : newMeleeGuards)
     {
         auto& source = state.units.require(sourceId);
         if (!source.core.alive || source.core.feignedDeathFrames > 0) continue;
-        source.meleeGuard = {opponentId, state.movement.frame + 1 + BattleMeleeGuardFrames};
+        source.meleeGuard = {opponentId, state.movement.frame + 1 + melee.guardFrames};
         appendStatusEventLog(frame.logEvents, sourceId, sourceId,
             std::format("近戰護身：與{}交手，接下來{}幀受到其他敵人的物理傷害降低{}%",
-                state.units.requireCore(opponentId).name, BattleMeleeGuardFrames, BattleMeleeGuardReductionPct));
+                state.units.requireCore(opponentId).name, melee.guardFrames, melee.guardReductionPct));
         frame.logEvents.back().skillName = "近戰護身";
     }
     updateFrameBattleResultAfterDamage(state, frame);
