@@ -128,7 +128,7 @@ struct RangedAttack final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return "改用遠距出招，依武功施放直線彈、扇形、環形或連鎖";
+        return "改用遠距出招";
     }
 };
 
@@ -187,8 +187,8 @@ struct HitFlatSkillDamage final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("主彈命中：傷害+{}點", 傷害點數);
-        return std::format("主彈命中附加{}點傷害", 傷害點數);
+            return std::format("主擊命中：傷害+{}點", 傷害點數);
+        return std::format("主擊命中附加{}點傷害", 傷害點數);
     }
 };
 
@@ -213,8 +213,8 @@ struct MissingHealthPureDamage final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("命中：追加純粹傷害=攻×失血比例×{}%", 攻擊轉換百分比);
-        return std::format("命中追加純粹傷害，等於攻擊×已損生命比例×{}%", 攻擊轉換百分比);
+            return std::format("主擊命中：追加純粹傷害=攻擊×失血比例×{}%", 攻擊轉換百分比);
+        return std::format("主擊命中追加純粹傷害，等於攻擊×已損生命比例×{}%", 攻擊轉換百分比);
     }
 };
 
@@ -278,18 +278,10 @@ struct ChanceExecuteWounded final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle style) const override
     {
+        auto text = std::format("主擊命中：敵人生命≤{}%時，{}%機率處決", 生命門檻百分比, 機率百分比);
         if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format(
-                "低血追加傷害：命中生命不高於{}%的敵人時，有{}%機率追加其最大生命{}%的處決傷害；同一次出招對每名敵人只判定一次",
-                生命門檻百分比,
-                機率百分比,
-                處決生命百分比);
-        }
-        return std::format("低血追加傷害：命中生命≤{}%的敵人，{}%機率追加其最大生命{}%的處決傷害",
-                           生命門檻百分比,
-                           機率百分比,
-                           處決生命百分比);
+            text += "。每招對每名敵人只判定一次";
+        return text;
     }
 };
 
@@ -715,7 +707,7 @@ struct ChanceHitKnockback final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("主彈命中時有{}%機率將敵人擊退{}像素，限制移動{}幀", 機率百分比, 距離像素, 鎖定幀數);
+        return std::format("主擊命中時有{}%機率擊退敵人{}像素，限制移動{}幀", 機率百分比, 距離像素, 鎖定幀數);
     }
 };
 
@@ -811,7 +803,7 @@ struct ChanceExecuteAfterDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("主彈命中的預計傷害若會使目標生命低於{}%，有{}%機率處決目標", 生命門檻百分比, 機率百分比);
+        return std::format("若主擊會使敵人生命低於{}%，有{}%機率處決", 生命門檻百分比, 機率百分比);
     }
 };
 
@@ -961,7 +953,7 @@ struct ChanceHitTrackingAttack final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("主彈命中時有{}%機率追擊命中點{}像素內的敵人，各造成{}%傷害", 機率百分比, 範圍像素, 傷害百分比);
+        return std::format("主擊命中時有{}%機率追擊命中點{}像素內的敵人，各{}%威力", 機率百分比, 範圍像素, 傷害百分比);
     }
 };
 

@@ -2,6 +2,7 @@
 
 #include "ChessBattleEffectTypes.h"
 #include "battle/BattleAttackForm.h"
+#include "battle/BattleLimits.h"
 
 #include <array>
 #include <cstddef>
@@ -16,8 +17,9 @@ namespace KysChess
 enum class ChessTerm
 {
     DamageReturn, ProjectileCounter, BlockCounter, SkillDamage, GuaranteedHit, PureDamage,
-    Shield, StatusShield, StaggerShield, Lifesteal, Pierce, ClearProjectile, Execute, LowHpDamage,
-    PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, ExecuteDamage, MeleeGuard, DamageOverTime,
+    Shield, StatusShield, StaggerShield, Lifesteal, Pierce, ClearProjectile, ExecuteDamage,
+    PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, Stun,
+    Block, Dodge,
     Count
 };
 
@@ -29,31 +31,41 @@ struct ChessTermDefinition
 };
 
 inline const std::string meleeGuardDescription = std::format(
-    "近戰主擊使目標損失生命後，接下來{}幀受到其他敵人的物理傷害降低{}%。每招限一次，再次觸發會更新目標與時間。",
+    "主擊扣除目標生命後，{}幀內受到其他敵人的物理傷害降低{}%。每招限一次，再次觸發更新目標與時間。",
     Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct);
 
+inline const std::string dodgeDescription = std::format(
+    "讓來襲攻擊落空，避免該擊的傷害與命中效果。單次判定的閃避率上限為{}%。",
+    Battle::kBattleDodgeChanceCapPct);
+
+inline const std::string blockDescription = std::format(
+    "命中後判定，成功時抵銷該擊的傷害。已觸發的命中效果照常生效。單次判定的格擋率上限為{}%。",
+    Battle::kBattleBlockChanceCapPct);
+
 inline const std::array chessGlossary{
-    ChessTermDefinition{"武功傷害返還", "受到武功命中時，依本次計算出的武功傷害，按比例對攻擊者造成物理傷害。"},
-    ChessTermDefinition{"彈道回擊", "受到符合條件的遠程彈道命中時，向攻擊者發出回擊彈道。來襲彈道的這次命中照常結算，回擊彈道命中後才造成傷害。", "回擊彈道"},
-    ChessTermDefinition{"格擋反擊", "受到可格擋的攻擊時，有機率格擋這次攻擊，並嘗試施放自己的絕招。", "格擋並嘗試施放絕招反擊"},
-    ChessTermDefinition{"武功傷害", "武功直接打擊造成的物理傷害。武功另外施加的中毒或火區等效果各有自己的傷害類別。"},
-    ChessTermDefinition{"必中", "武功命中時略過閃避及格擋判定。無敵與護盾仍可保護目標。"},
-    ChessTermDefinition{"純粹傷害", "一種略過固定防禦扣減的效果傷害。百分比減傷與護盾仍可影響最後損失的生命。"},
-    ChessTermDefinition{"護盾", "先用護盾值吸收傷害，剩餘的傷害才由生命承受。"},
-    ChessTermDefinition{"狀態護盾", "消耗護盾值來縮短或抵擋負面狀態。有持續時間的效果，每點護盾抵銷一幀。"},
+    ChessTermDefinition{"武功傷害返還", "按來襲武功傷害的比例，對攻擊者造成物理傷害。"},
+    ChessTermDefinition{"彈道回擊", "受符合條件的彈道命中時，向攻擊者發出回擊彈道。來襲命中照常結算。", "回擊彈道"},
+    ChessTermDefinition{"格擋反擊", "有機率格擋可格擋的攻擊，並嘗試施放絕招反擊。", "格擋並嘗試施放絕招反擊"},
+    ChessTermDefinition{"武功傷害", "武功直接打擊造成的物理傷害。"},
+    ChessTermDefinition{"必中", "略過閃避與格擋判定。無敵與護盾仍可保護目標。"},
+    ChessTermDefinition{"純粹傷害", "略過固定防禦扣減的效果傷害，仍受百分比減傷與護盾影響。"},
+    ChessTermDefinition{"護盾", "優先吸收傷害，剩餘傷害由生命承受。"},
+    ChessTermDefinition{"狀態護盾", "消耗盾值抵擋或縮短負面狀態。每點可抵銷1幀持續時間。"},
     ChessTermDefinition{"硬直護盾", "每點護盾抵銷一幀眩暈或受擊硬直。"},
     ChessTermDefinition{"吸血", "依目標實際損失的生命回復自身。遭護盾吸收的部分不計入。"},
-    ChessTermDefinition{"貫穿", "攻擊命中後可繼續穿過敵人，並可命中後方的目標。"},
-    ChessTermDefinition{"清除彈道", "移除清除範圍內符合條件的敵方彈道。清除範圍與可清除的彈道由各招式決定。", "清除敵方彈道"},
-    ChessTermDefinition{"處決", "這次命中的預計傷害若會使目標生命低於效果門檻，可直接扣盡其剩餘生命。"},
-    ChessTermDefinition{"低血追加傷害", "目標符合生命門檻時，按其最大生命的一定比例追加處決傷害。"},
-    ChessTermDefinition{"物理傷害", "一般打擊與武功打擊造成的傷害。五種出招形態都能造成物理傷害。"},
-    ChessTermDefinition{"中毒傷害", "中毒狀態造成的持續傷害。每次傷害與發作次數依施毒效果而定。"},
+    ChessTermDefinition{"貫穿", "命中後繼續飛行，可擊中後方敵人。"},
+    ChessTermDefinition{"清除彈道", "移除招式範圍內符合條件的敵方彈道。", "清除敵方彈道"},
+    ChessTermDefinition{"處決傷害", "觸發時扣盡目標剩餘生命，略過護盾、傷害抵擋與無敵。", "處決"},
+    ChessTermDefinition{"物理傷害", "攻擊直接打擊造成的傷害，五種出招形態都可造成。"},
+    ChessTermDefinition{"中毒傷害", "中毒後定期發作的傷害。威力與次數依施毒效果而定。"},
     ChessTermDefinition{"流血傷害", "流血狀態造成的持續傷害。每次傷害按流血層數與目標最大生命計算。"},
-    ChessTermDefinition{"效果傷害", "由效果另行結算，例如火焰刀法的火區。若有特殊結算方式，會標明純粹傷害或處決傷害。"},
-    ChessTermDefinition{"處決傷害", "一種依招式的斬殺條件結算的效果傷害。低血追加傷害按目標最大生命計算，觸發斬殺線則扣盡剩餘生命。"},
+    ChessTermDefinition{"效果傷害", "由附加效果另行結算，例如火焰刀法留下的火區。"},
     ChessTermDefinition{"近戰護身", meleeGuardDescription},
     ChessTermDefinition{"持續傷害", "中毒傷害與流血傷害的統稱。通常按固定間隔結算，也有招式能使中毒提前發作。"},
+    ChessTermDefinition{"殘影", "出手時一同發出的額外攻擊，沿用原招式的特效。命中時不觸發攻擊者的追加效果。"},
+    ChessTermDefinition{"眩暈", "期間無法自行移動或出招。狀態護盾與硬直護盾可縮短或抵擋眩暈。"},
+    ChessTermDefinition{"格擋", blockDescription, "格擋率"},
+    ChessTermDefinition{"閃避", dodgeDescription, "閃避率"},
 };
 static_assert(chessGlossary.size() == static_cast<std::size_t>(ChessTerm::Count));
 

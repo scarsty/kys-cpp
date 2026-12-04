@@ -1584,6 +1584,16 @@ TEST_CASE("BattleRuntimeScenario_AfterimagesSpawnWithTheRootAttack", "[battle][s
                 && event.effectId == echo->id;
         });
     }));
+    for (const auto* echo : echoes)
+    {
+        const auto visual = std::ranges::find_if(spawned->visualEvents, [&](const auto& event)
+        {
+            return event.type == BattleVisualEventType::ProjectileSpawned && event.effectId == echo->id;
+        });
+        REQUIRE(visual != spawned->visualEvents.end());
+        CHECK(visual->visualEffectId == (*root)->state.visualEffectId);
+        CHECK(visual->velocity.norm() > 0.0f);
+    }
 }
 
 TEST_CASE("BattleRuntimeScenario_CopyAttackCastsSelectedUltimateOnceWithoutMpOrRuleRecursion", "[battle][scenario][runtime][ultimate-effect][copy]")

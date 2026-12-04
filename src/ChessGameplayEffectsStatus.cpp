@@ -184,11 +184,10 @@ struct HitStun final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle style) const override
     {
+        auto text = std::format("主擊命中：眩暈{}幀", 持續幀數);
         if (style == EffectDescriptionStyle::Full)
-        {
-            return std::format("命中使目標眩暈{}幀；再次施加保留較長持續時間", 持續幀數);
-        }
-        return std::format("命中：眩暈{}幀", 持續幀數);
+            text += "，重複施加時保留較長時間";
+        return text;
     }
 };
 
@@ -392,9 +391,10 @@ struct CastAfterimages final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Compact)
         {
-            return std::format("出招：{}幀內攻擊對最近{}敵各加{}道{}%殘影", 持續幀數, 敵人數, 殘影數, 殘影傷害百分比);
+            return std::format("出招：{}幀內，每次出手向最近{}敵中的其他目標發出最多{}道殘影，每道{}%威力",
+                持續幀數, 敵人數, 殘影數, 殘影傷害百分比);
         }
-        return std::format("出招：{}幀內攻擊向最近{}名敵人各追加{}道殘影，每道{}%傷害；殘影不觸發追加效果，重複施加刷新時間",
+        return std::format("出招後{}幀內，每次出手從最近{}名敵人中略過原目標，向其餘敵人各發1道殘影，最多{}道，每道{}%威力。再次施放刷新時間",
             持續幀數, 敵人數, 殘影數, 殘影傷害百分比);
     }
 };
@@ -1005,9 +1005,9 @@ struct HitHuagong final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("主彈命中：中毒傷害為當前生命{}%×{}次，化功{}幀，毒發時扣{}內力，攻擊者回血（{}－目標內力）×自身星級",
+            return std::format("主擊命中：中毒傷害為當前生命{}%×{}次，化功{}幀，毒發時扣{}內力，攻擊者回血（{}－目標內力）×自身星級",
                 生命傷害百分比, 中毒次數, 持續幀數, 每次扣內, 治療內力基準);
-        return std::format("主彈命中施毒，中毒傷害為目標當前生命{}%×{}次，並施加化功{}幀。期間中毒定時發作時另扣{}內力；任何角色直接攻擊有效命中化功目標，回復（{}－目標內力）×攻擊者星級的生命，最低0點；化功可淨化，重複施加刷新時間、不疊加",
+        return std::format("主擊命中施毒，中毒傷害為目標當前生命{}%×{}次，並施加化功{}幀。期間毒發時另扣{}內力。任何角色直接命中化功目標，回復（{}－目標內力）×攻擊者星級的生命，最低0點。化功可淨化，重複施加刷新時間",
             生命傷害百分比, 中毒次數, 持續幀數, 每次扣內, 治療內力基準);
     }
 };
@@ -1085,7 +1085,7 @@ struct ChanceHitStun final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("主彈命中時有{}%機率使目標眩暈{}幀", 機率百分比, 持續幀數);
+        return std::format("主擊命中時有{}%機率使目標眩暈{}幀", 機率百分比, 持續幀數);
     }
 };
 

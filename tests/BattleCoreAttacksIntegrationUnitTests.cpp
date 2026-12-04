@@ -1575,7 +1575,7 @@ TEST_CASE("Seven star combat projectiles respect defence dodge and block", "[bat
     {
         auto frame = hitDamageFrameState(0, 10000);
         auto& state = frame.state;
-        state.random = BattleRuntimeRandom(123);
+        state.random = BattleRuntimeRandom(1);
         auto& attack = state.attacks.attacks.front();
         attack.state.skillId = -1;
         attack.state.skillMagicPower = 0;

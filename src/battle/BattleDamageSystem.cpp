@@ -3,6 +3,7 @@
 #include "../ChessBattleEffectTypes.h"
 #include "BattleEffectSystem.h"
 #include "BattleHealSystem.h"
+#include "BattleLimits.h"
 #include "BattleMath.h"
 #include "BattleResourceRules.h"
 
@@ -1206,7 +1207,7 @@ BattleStatusApplyResult BattleDamageSystem::applyBleed(
 
 int combineBattleBlockChancePct(int baseChancePct, int liveAreaChancePct)
 {
-    return std::clamp(baseChancePct + liveAreaChancePct, 0, 100);
+    return std::clamp(battleSaturatedAdd(baseChancePct, liveAreaChancePct), 0, kBattleBlockChanceCapPct);
 }
 
 }  // namespace KysChess::Battle

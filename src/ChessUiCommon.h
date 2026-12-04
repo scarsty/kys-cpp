@@ -135,6 +135,15 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
 {
     std::vector<PanelTextSourceRow> result;
     bool firstRow = true;
+    const auto formatEffectRow = [](std::string text) {
+        for (const std::string_view separator : {"。", "；"})
+        {
+            for (auto pos = text.find(separator); pos != std::string::npos; pos = text.find(separator, pos))
+                text.replace(pos, separator.size(), "\n");
+        }
+        while (text.ends_with('\n')) text.pop_back();
+        return text;
+    };
     for (const auto& section : rendered.sections)
     {
         if (section.heading)
@@ -152,8 +161,10 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
         {
             for (const auto& row : block.rows)
             {
+                auto text = formatEffectRow(row.text);
+                auto terms = text == row.text ? row.terms : chessEffectTerms(text);
                 result.push_back({
-                    .text = row.text,
+                    .text = std::move(text),
                     .fontSizeDelta = fontSizeDelta,
                     .indentUnits = baseIndentUnits + row.indent * 2,
                     .spacingBefore = !firstRow
@@ -162,8 +173,8 @@ inline std::vector<PanelTextSourceRow> panelTextRowsForEffectDescription(
                         0,
                     .spacingAfter = extraSpacing,
                     .wrapping = row.wrapping,
-                    .terms = row.terms,
-                    .glossaryText = row.glossaryText,
+                    .terms = std::move(terms),
+                    .glossaryText = formatEffectRow(row.glossaryText),
                 });
                 firstRow = false;
             }

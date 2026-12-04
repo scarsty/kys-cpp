@@ -18,12 +18,14 @@ Color termColor(ChessTerm term)
     case SkillDamage: return gold;
     case DamageOverTime:
     case PoisonDamage:
-    case BleedDamage: return negative;
+    case BleedDamage:
+    case Stun: return negative;
     case EffectDamage:
     case PureDamage:
     case ExecuteDamage:
-    case Execute:
-    case LowHpDamage: return exclusive;
+    case Afterimage: return exclusive;
+    case Block:
+    case Dodge:
     case MeleeGuard:
     case Shield:
     case StatusShield:

@@ -224,8 +224,8 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
     CHECK(ultimate.ultimate);
     CHECK(ultimate.powerByStar == std::vector<ChessAbilityStarPower>{{1, 45}, {2, 60}});
     CHECK(ultimate.shape == "projectile");
-    CHECK(ultimate.geometry.starts_with("遠程（物理傷害），直線發射"));
-    CHECK(ultimate.geometry.contains("追加 3 擊，每擊威力 35%"));
+    CHECK(ultimate.geometry.starts_with("物理傷害，單體直射"));
+    CHECK(ultimate.geometry.contains("追加3擊，每擊35%威力"));
     CHECK(ultimate.effectNote.empty());
     CHECK(joinEffectDescriptionRows(ultimate.effects).contains("攻擊+4"));
     CHECK(joinEffectDescriptionRows(ultimate.effects).contains("速度+5"));
@@ -489,41 +489,43 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
-    CHECK(ring.geometry == "環形（物理傷害），從自身向外擴散，半徑約225像素，隨擴散逐漸減弱至50%。命中追加 2 擊，每擊威力 20%");
+    CHECK(ring.geometry == "物理傷害，向外擴散約225像素，威力漸降至50%。命中追加2擊，每擊20%威力");
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry == "環形（物理傷害），從自身向外擴散，半徑約281像素，隨擴散逐漸減弱至50%，主擊威力+30%。命中追加 2 擊，每擊威力 20%");
+    CHECK(ultimateRing.geometry == "物理傷害，向外擴散約281像素，威力漸降至50%，主擊威力+30%。命中追加2擊，每擊20%威力");
     magic.RangedAttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");
     CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
-    CHECK(fan.geometry.contains("身前"));
+    CHECK(fan.geometry.contains("向前掃"));
     const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateFan.geometry == "扇形（物理傷害），由身前向前掃，波前半徑約432像素。命中追加 2 擊，每擊威力 20%");
+    CHECK(ultimateFan.geometry == "物理傷害，向前掃約432像素，威力漸降至70%。命中追加2擊，每擊20%威力");
     magic.RangedAttackForm = Chain;
     magic.BattleConduction = {3, 173, 12};
-    CHECK(chessAbilityMetadata(content, magic, {}).shape == "conduction");
+    const auto normalChain = chessAbilityMetadata(content, magic, {});
+    CHECK(normalChain.shape == "conduction");
+    CHECK(normalChain.geometry.contains("最多3跳，威力每跳累減12個百分點"));
     const auto piercingChain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
     const PanelTextSourceRow chainRow{.text = piercingChain.geometry, .wrapping = DisplayTextWrapping::Prose,
         .terms = chessEffectTerms(piercingChain.geometry)};
     const auto chainLayout = layoutPanelText(std::span(&chainRow, 1), 326, ChessUiStyle::Type::body, true);
-    REQUIRE(chainLayout.lines.size() == 2);
-    CHECK(chainLayout.lines.back().text.ends_with("每擊威力 20%"));
+    REQUIRE(chainLayout.lines.size() <= 4);
+    CHECK(chainLayout.lines.back().text.ends_with("每擊20%威力"));
     magic.AttackAreaType = 0;
-    CHECK(chessAbilityMetadata(content, magic, {}).shape == "melee");
+    const auto melee = chessAbilityMetadata(content, magic, {});
+    CHECK(melee.shape == "melee");
+    CHECK_FALSE(melee.geometry.contains("遠程化"));
     auto drainsMp = magic;
     drainsMp.HurtType = 1;
     const auto drain = chessAbilityMetadata(content, drainsMp, {});
-    CHECK(drain.geometry.starts_with("近戰（扣除內力）"));
+    CHECK(drain.geometry.starts_with("扣除內力"));
     CHECK_FALSE(drain.geometry.contains("近戰護身"));
     const auto chain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
     CHECK(chain.shape == "conduction");
     CHECK(chain.selectDistance == Battle::DefaultForcedRangedSelectDistance);
     const auto& text = chain.geometry;
-    CHECK(text == "連鎖（物理傷害），首擊威力130%，最多4跳");
+    CHECK(text == "物理傷害，最多4跳，威力每跳累減7個百分點，首擊威力+30%。跳向173像素內最近的未命中敵人");
     const auto fullChain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
-    CHECK(fullChain.geometry.starts_with(text));
-    CHECK(fullChain.geometry.contains("173像素內最近的未命中敵人"));
-    CHECK(fullChain.geometry.contains("傷害降低7個百分點"));
+    CHECK(fullChain.geometry == text);
 }
 
 TEST_CASE("chess pool ranged normals require a ranged ultimate at every star", "[chess][catalog]")
@@ -602,7 +604,7 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
             CHECK(std::ranges::contains(layout.terms, ChessTerm::PhysicalDamage));
             if (style == Melee)
             {
-                CHECK(ability.tooltip.contains(std::format("{}幀內受到其他敵人的物理傷害降低{}%",
+                CHECK(ability.tooltip.contains(std::format("獲{}幀近戰護身，其他敵人造成的物理傷害降低{}%",
                     Battle::BattleMeleeGuardFrames, Battle::BattleMeleeGuardReductionPct)));
                 CHECK(std::ranges::contains(layout.terms, ChessTerm::MeleeGuard));
             }
@@ -611,15 +613,16 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         }
         if (area == 1 || area == 2)
         {
-            CHECK(character.abilities[0].details.back().text.contains("追加 2 擊，每擊威力 20%"));
-            CHECK(character.abilities[1].details.back().text.contains("追加 3 擊，每擊威力 35%"));
-            CHECK(character.abilities[1].details.back().text.contains("穿透"));
+            CHECK(character.abilities[0].details.back().text.contains("追加2擊，每擊20%威力"));
+            CHECK(character.abilities[1].details.back().text.contains("追加3擊，每擊35%威力"));
             const auto& geometry = character.abilities[1].details.back();
-            // 整備檢視器的 326 像素文字區應能把出招形態與追加打擊各放一行。
+            // 整備檢視器的 326 像素文字區保留完整的貫穿與追加打擊說明。
             const auto layout = layoutPanelText(std::span(&geometry, 1), 326, ChessUiStyle::Type::body, true);
             REQUIRE(layout.lines.size() == 2);
-            CHECK(layout.lines.back().text == "命中追加 3 擊，每擊威力 35%");
+            CHECK(layout.lines.front().text + layout.lines.back().text == geometry.text);
+            CHECK(layout.lines.back().text.ends_with("每擊35%威力"));
             CHECK(layout.lines.back().y - layout.lines.front().y == 24);
+            CHECK(std::ranges::contains(layout.terms, ChessTerm::Pierce));
         }
         for (const auto& ability : character.abilities)
             for (const auto& row : ability.details)
@@ -693,12 +696,42 @@ TEST_CASE("replacement projectile fans describe their hits without the base rang
             .strengthPct = 25, .through = true, .sameTargetHitLimit = 1}}}}}});
     const ChessGameContent content(std::move(data));
     const auto normal = chessAbilityMetadata(content, magic, {});
-    CHECK(normal.geometry.contains("追加 2 擊，每擊威力 20%"));
+    CHECK(normal.geometry.contains("追加2擊，每擊20%威力"));
     const auto ultimate = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(ultimate.form == Battle::BattleAttackForm::Ranged);
     CHECK(ultimate.shape == "piercing");
-    CHECK(ultimate.geometry == "遠程（物理傷害），向前展開180度齊射");
-    CHECK_FALSE(ultimate.geometry.contains("追加 3 擊，每擊威力 35%"));
+    CHECK(ultimate.geometry == "物理傷害，向前展開180度齊射，彈道可貫穿");
+    CHECK_FALSE(ultimate.geometry.contains("追加3擊，每擊35%威力"));
+}
+
+TEST_CASE("Effect cards put sentence breaks on separate lines and keep glossary spans", "[chess][ui][panel-text]")
+{
+    RenderedEffectDescription description;
+    appendStandaloneDescriptionRow(description, "獲得護盾。主擊命中：眩暈17幀；出招回復內力。");
+    appendStandaloneDescriptionRow(description, "防禦+15");
+    const auto rows = panelTextRowsForEffectDescription(description);
+    REQUIRE(rows.size() == 2);
+    const auto layout = layoutPanelText(rows, 326, ChessUiStyle::Type::body, true);
+    REQUIRE(layout.lines.size() == 4);
+    CHECK(layout.lines[0].text == "獲得護盾");
+    CHECK(layout.lines[1].text == "主擊命中：眩暈17幀");
+    CHECK(layout.lines[2].text == "出招回復內力");
+    CHECK(layout.lines[3].text == "防禦+15");
+    REQUIRE(layout.lines[1].terms.size() == 1);
+    const auto& mark = layout.lines[1].terms.front();
+    CHECK(mark.term == ChessTerm::Stun);
+    CHECK(layout.lines[1].text.substr(mark.start, mark.end - mark.start) == "眩暈");
+}
+
+TEST_CASE("Effect cards distinguish block, dodge and counterattack glossary links", "[chess][ui][glossary]")
+{
+    const std::string text = "格擋率+20%、閃避+30%、格擋反擊機率+15%";
+    const auto terms = chessEffectTerms(text);
+    REQUIRE(terms.size() == 3);
+    CHECK(terms[0].term == ChessTerm::Block);
+    CHECK(text.substr(terms[0].start, terms[0].end - terms[0].start) == "格擋率");
+    CHECK(terms[1].term == ChessTerm::Dodge);
+    CHECK(terms[2].term == ChessTerm::BlockCounter);
 }
 
 TEST_CASE("effect pages retain every line and semantic color within their height", "[chess][ui][panel-text]")

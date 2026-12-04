@@ -370,7 +370,7 @@ struct HitOutgoingDamagePenalty final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle) const override
     {
         if constexpr (BeforeDamage)
-            return std::format("主彈命中時，目標造成的傷害{:+}%，持續{}幀", 傷害百分比, 持續幀數);
+            return std::format("主擊命中時，目標造成的傷害{:+}%，持續{}幀", 傷害百分比, 持續幀數);
         return std::format("使目標損失生命時，目標造成的傷害{:+}%，持續{}幀，可疊加", 傷害百分比, 持續幀數);
     }
 };

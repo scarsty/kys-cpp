@@ -47,7 +47,7 @@ TEST_CASE("Effect rows omit terminal punctuation and abbreviated summaries follo
             for (const auto detail : {"至少1", "最低1", "每次最低", "非無敵", "重複施加", "刷新時間", "此來源", "保留當前", "不影響自身", "遇障礙停止"})
                 CHECK_FALSE(text.contains(detail));
             if (text == effect->describe(EffectDescriptionStyle::Full)) return;
-            for (const auto trigger : {"出招", "命中", "技能命中", "主彈命中", "受擊", "擊殺", "開場", "破盾", "陣亡", "絕招"})
+            for (const auto trigger : {"出招", "命中", "技能命中", "主擊命中", "受擊", "擊殺", "開場", "破盾", "陣亡", "絕招"})
             {
                 if (text.starts_with(trigger) && !text.starts_with("出招結束：") && !text.starts_with("絕招就緒："))
                     CHECK(text.starts_with(std::string(trigger) + "："));
@@ -81,6 +81,20 @@ TEST_CASE("Descriptions belong to reusable effects and follow their parameters",
     CHECK(first.front()->describe(EffectDescriptionStyle::Full) == "武功傷害+15%");
 }
 
+TEST_CASE("Execute and afterimage summaries describe the actual outcomes", "[chess][effects][description][glossary]")
+{
+    const auto effects = configured(R"(
+- {類型: 低血機率處決, 機率百分比: 37, 生命門檻百分比: 45, 處決生命百分比: 100}
+- {類型: 出招殘影攻擊, 持續幀數: 90, 敵人數: 4, 殘影數: 3, 殘影傷害百分比: 45}
+)");
+    const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact));
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0] == "主擊命中：敵人生命≤45%時，37%機率處決");
+    CHECK(rows[1] == "出招：90幀內，每次出手向最近4敵中的其他目標發出最多3道殘影，每道45%威力");
+    CHECK(effects[0]->describe(EffectDescriptionStyle::Full).contains("每招對每名敵人只判定一次"));
+    CHECK(effects[1]->describe(EffectDescriptionStyle::Full).contains("向其餘敵人各發1道殘影，最多3道"));
+}
+
 TEST_CASE("Equipment and synergy wording preserves the actual trigger in both views", "[chess][effects][description]")
 {
     const auto effects = configured(R"(
@@ -91,7 +105,7 @@ TEST_CASE("Equipment and synergy wording preserves the actual trigger in both vi
     const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
     REQUIRE(rows.size() == 3);
     CHECK(rows[0].contains("開場時全隊最多生成2個"));
-    CHECK(rows[1] == "主彈命中時有37%機率使目標眩暈19幀");
+    CHECK(rows[1] == "主擊命中時有37%機率使目標眩暈19幀");
     CHECK(rows[2].contains("當前生命3%的中毒傷害，共4次"));
     CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);
 }

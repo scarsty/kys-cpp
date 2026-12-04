@@ -430,10 +430,11 @@ private:
             {
                 for (const auto& ability : unit.abilities)
                 {
-                    description += std::format("{} · {} · 威力 {} · 出招距離 {:.0f}像素\n{}\n",
-                        ability.ultimate ? "絕招" : "普攻", ability.name, ability.powerByStar.front().power,
-                        ability.attackReachPixels, ability.geometry);
-                    if (!ability.effects.sections.empty()) description += joinEffectDescriptionRows(ability.effects) + '\n';
+                    description += std::format("{} · {} · {} · 威力 {} · 出招距離 {:.0f} 像素\n{}\n",
+                        ability.ultimate ? "絕招" : "普攻", ability.name, chessAttackFormLabel(ability.form),
+                        ability.powerByStar.front().power, ability.attackReachPixels, ability.geometry);
+                    for (const auto& row : panelTextRowsForEffectDescription(ability.effects))
+                        description += row.text + '\n';
                 }
                 description += std::format("武器：{}　防具：{}\n{}", unit.weaponName.empty() ? "無" : unit.weaponName,
                     unit.armorName.empty() ? "無" : unit.armorName, analysis_.initializedStatsNote);

@@ -598,6 +598,33 @@ TEST_CASE("BattleFrameRunner_DodgeChanceCapsAtEightyPercentAfterAllBonuses", "[b
     CHECK((state.units.requireCore(1).vitals.hp == 100) == expectedDodge);
 }
 
+TEST_CASE("BattleFrameRunner_BlockChanceCapsAtEightyPercentAfterAllBonuses", "[battle][core][block][boundary]")
+{
+    auto frame = hitDamageFrameState(30, 100);
+    auto& state = frame.state;
+    const bool expectedBlock = GENERATE(true, false);
+    state.random = BattleRuntimeRandom(expectedBlock ? 5662 : 7681);
+    auto probe = state.random;
+    probe.nextPercent();  // 接觸時先判定閃避。
+    REQUIRE(probe.nextPercent() == (expectedBlock ? 79.99 : 80.0));
+
+    addTypedAttributeModifier(state, 1, BattleAttribute::BlockChance,
+        AttributeOperation::PercentagePointAdd, std::numeric_limits<int>::max());
+    auto area = fixedCircleAreaRequest(0, 0, {1}, {105, 100, 0}, 0, 60);
+    area.modifiers = {{.kind = AreaModifierKind::Attribute,
+        .relation = EffectTeamFilter::Enemy, .attribute = BattleAttribute::BlockChance,
+        .amount = {.flat = 50}}};
+    BattleAreaEffectSystem::create(state.areas, area);
+
+    const auto result = runBattleFrame(state);
+
+    CHECK(std::ranges::any_of(result.logEvents, [](const BattleLogEvent& event)
+    {
+        return BattleLogTest::textOf(event) == "格擋了本次攻擊";
+    }) == expectedBlock);
+    CHECK((state.units.requireCore(1).vitals.hp == 100) == expectedBlock);
+}
+
 TEST_CASE("BattleFrameRunner_GuaranteedHitOnlyBypassesDodgeAndBlock", "[battle][core][ultimate]")
 {
     auto frame = hitDamageFrameState(30, 100);

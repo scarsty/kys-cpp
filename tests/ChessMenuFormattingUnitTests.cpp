@@ -81,7 +81,7 @@ TEST_CASE("card prose wrapping preserves punctuation and avoids orphaned introdu
 TEST_CASE("Glossary marks survive card wrapping and pagination without repeating", "[chess][ui][glossary]")
 {
     const std::string text = "ABC 武功傷害返還+32%\n必中、狀態護盾";
-    const std::string later = "必中、護盾、低血追加傷害、非處決傷害、處決";
+    const std::string later = "必中、護盾、殘影、非處決傷害、處決";
     const std::vector<PanelTextSourceRow> rows{
         {.text = text, .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(text)},
         {.text = later, .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(later)},
@@ -89,7 +89,7 @@ TEST_CASE("Glossary marks survive card wrapping and pagination without repeating
     const auto layout = layoutPanelText(rows, 145, 19, true);
     CHECK(layout.terms == std::vector{
         ChessTerm::DamageReturn, ChessTerm::GuaranteedHit, ChessTerm::StatusShield,
-        ChessTerm::Shield, ChessTerm::LowHpDamage, ChessTerm::ExecuteDamage, ChessTerm::Execute});
+        ChessTerm::Shield, ChessTerm::Afterimage, ChessTerm::ExecuteDamage});
     const auto pages = paginatePanelText(layout, 38);
     REQUIRE(pages.size() > 1);
     std::vector<std::string> marked;
@@ -98,7 +98,7 @@ TEST_CASE("Glossary marks survive card wrapping and pagination without repeating
             for (const auto& term : row.terms)
                 marked.push_back(row.text.substr(term.start, term.end - term.start));
     CHECK(marked == std::vector<std::string>{
-        "武功傷害返還", "必中", "狀態護盾", "護盾", "低血追加傷害", "處決傷害", "處決"});
+        "武功傷害返還", "必中", "狀態護盾", "護盾", "殘影", "處決傷害"});
 }
 
 TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][glossary]")
@@ -118,6 +118,9 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
     const auto dot = chessEffectTerms("持續傷害");
     REQUIRE(dot.size() == 1);
     CHECK(dot.front().term == ChessTerm::DamageOverTime);
+    const auto execute = chessEffectTerms("處決");
+    REQUIRE(execute.size() == 1);
+    CHECK(execute.front().term == chessDamageTerm(Execute));
 }
 
 TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][glossary]")
