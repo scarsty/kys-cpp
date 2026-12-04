@@ -1570,6 +1570,12 @@ void BattleSceneHades::drawClassicView()
     }
     for (auto& d : draw_infos)
     {
+        d.tex->load();
+        if (!d.tex->getTexture())
+        {
+            continue;
+        }
+
         double scaley = 1;
         if (fogOfWarActive() && d.shadow == 0 && d.unitId < 0 && !d.emissive)
             d.color = fog_.spriteLight(d.p, d.color);
