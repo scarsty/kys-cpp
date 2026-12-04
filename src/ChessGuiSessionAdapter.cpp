@@ -2445,6 +2445,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
                 "少俠果然不凡！珍瓏棋局已破。若有興趣，可嘗試「遠征挑戰」，那裡有更強的對手等著你。"
                 "當然，你也可以嘗試其他羈絆組合，探索更多可能。",
                 115);
+            outro.setBackgroundPolicy(UiBackground::SceneOnly);
             co_await ui.run(outro);
         }
     }
