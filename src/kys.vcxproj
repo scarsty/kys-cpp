@@ -340,6 +340,7 @@
     <ClInclude Include="UiScrollState.h" />
     <ClInclude Include="UiScrollBar.h" />
     <ClInclude Include="BattleLogView.h" />
+    <ClInclude Include="ChangelogData.h" />
     <ClInclude Include="ChangelogView.h" />
     <ClInclude Include="GameUtil.h" />
     <ClInclude Include="GrpIdxFile.h" />

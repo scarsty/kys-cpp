@@ -18,6 +18,11 @@ class UiChoiceList : public UiScrollArea
     {
         return selected_;
     }
+
+    int choiceCount() const
+    {
+        return count_;
+    }
     int firstVisible() const
     {
         return int(offset().y) / rowHeight_;

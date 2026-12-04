@@ -12,6 +12,7 @@ public:
     enum class Keys
     {
         All,
+        Vertical,
         Pages
     };
 
@@ -72,7 +73,7 @@ public:
     // 畫面的捲動快捷操作也使用此命令，不重新分派子控制項的輸入。
     bool scroll(UiNavigation navigation)
     {
-        if (keys_ == Keys::Pages && (navigation.dx() || navigation.dy()))
+        if ((keys_ != Keys::All && navigation.dx()) || (keys_ == Keys::Pages && navigation.dy()))
         {
             return false;
         }

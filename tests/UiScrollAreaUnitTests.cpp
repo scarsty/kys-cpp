@@ -78,6 +78,19 @@ TEST_CASE("Live scroll areas retain reading position and stop following on user 
     CHECK(area.offset().y == 1900);
 }
 
+TEST_CASE("Vertical scroll areas leave horizontal keys available to the parent", "[ui][focus]")
+{
+    UiScrollArea area(UiScrollArea::Keys::Vertical);
+    area.layout({ 10, 20, 200, 100 }, { 200, 500 });
+
+    CHECK_FALSE(area.scroll({ UiNavigation::Left }));
+    CHECK_FALSE(area.scroll({ UiNavigation::Right }));
+    CHECK(area.scroll({ UiNavigation::Down }));
+    CHECK(area.offset().y == 30);
+    CHECK(area.scroll({ UiNavigation::Last }));
+    CHECK(area.offset().y == area.maximum().y);
+}
+
 TEST_CASE("Scroll areas keep child clicks separate from viewport dragging", "[ui][interactions]")
 {
     Widget screen;

@@ -1,26 +1,9 @@
 #pragma once
 
-#include "UiControls.h"
+#include "ChangelogData.h"
+#include "UiChoiceList.h"
 #include "UiRegion.h"
 #include "UiScreen.h"
-#include "UiScrollArea.h"
-#include <string>
-#include <vector>
-
-struct ChangelogLine
-{
-    int headingLevel{ };
-    int bulletIndent = -1;
-    std::string text;
-};
-
-struct ChangelogData
-{
-    std::string title;
-    std::string sourcePath;
-    std::string error;
-    std::vector<ChangelogLine> lines;
-};
 
 class ChangelogView final : public UiScreen<int>
 {
@@ -28,24 +11,24 @@ public:
     explicit ChangelogView(ChangelogData data);
 
 private:
+    void layout() override;
     void draw() override;
-    bool onNavigate(UiNavigation navigation) override
-    {
-        return body_->scroll(navigation);
-    }
+    void drawVersions();
+    void drawRelease();
+
+    class VersionList;
 
     struct Row
     {
-        std::string text;
-        int size{ };
-        int indent{ };
-        int y{ };
-        bool heading{ };
+        ChangelogLineKind kind{};
+        std::vector<std::string> lines;
+        UiRect frame{};
     };
 
     ChangelogData data_;
     std::vector<Row> rows_;
+    int displayedRelease_ = -1;
+    VersionList* versions_{};
     UiScrollArea* body_{};
     UiRegion* back_{};
-    UiFocusGroup* actions_{};
 };

@@ -27,7 +27,6 @@
 #include "UISave.h"
 #include "UiFlow.h"
 #include "filefunc.h"
-#include "strfunc.h"
 
 #include <algorithm>
 #include <array>
@@ -36,7 +35,6 @@
 #include <format>
 #include <initializer_list>
 #include <numbers>
-#include <sstream>
 #include <vector>
 
 #ifdef __EMSCRIPTEN__
@@ -148,9 +146,6 @@ int rightAlignTextX(const std::string& text, int textSize, int rightMargin, int 
 
 ChangelogData loadChangelogData()
 {
-    ChangelogData data;
-    data.title = "更新日誌";
-
     const std::vector<std::string> candidates = {
         GameUtil::PATH() + "config/changelog.md",
         GameUtil::PATH() + "config/更新日志.md",
@@ -158,77 +153,18 @@ ChangelogData loadChangelogData()
         "../docs/更新日志.md",
     };
 
-    std::string content;
     for (const auto& path : candidates)
     {
         if (!filefunc::fileExist(path))
         {
             continue;
         }
-        content = filefunc::readFileToString(path);
-        if (!content.empty())
+        if (auto content = filefunc::readFileToString(path); !content.empty())
         {
-            data.sourcePath = path;
-            break;
+            return parseChangelog(Font::getInstance()->S2T(content));
         }
     }
-
-    if (content.empty())
-    {
-        data.error = "找不到更新日誌。請確認 docs/更新日志.md 已複製到 game/config/changelog.md。";
-        return data;
-    }
-
-    if (content.size() >= 3 && static_cast<uint8_t>(content[0]) == 0xEF && static_cast<uint8_t>(content[1]) == 0xBB && static_cast<uint8_t>(content[2]) == 0xBF)
-    {
-        content.erase(0, 3);
-    }
-
-    std::istringstream input(content);
-    std::string line;
-    while (std::getline(input, line))
-    {
-        if (!line.empty() && line.back() == '\r')
-        {
-            line.pop_back();
-        }
-
-        const size_t firstText = line.find_first_not_of(" \t");
-        const int leadingSpaces = firstText == std::string::npos ? 0 : static_cast<int>(firstText);
-        auto trimmed = strfunc::trim(line);
-        if (trimmed.empty())
-        {
-            data.lines.push_back({});
-            continue;
-        }
-
-        if (trimmed[0] == '#')
-        {
-            int hashes = 0;
-            while (hashes < static_cast<int>(trimmed.size()) && trimmed[hashes] == '#')
-            {
-                ++hashes;
-            }
-            auto heading = strfunc::trim(trimmed.substr(hashes));
-            if (heading == "更新日志" || heading == "更新日誌")
-            {
-                data.title = "更新日誌";
-                continue;
-            }
-            data.lines.push_back(ChangelogLine{std::max(1, std::min(hashes, 2)), -1, heading});
-            continue;
-        }
-
-        if (trimmed.rfind("- ", 0) == 0)
-        {
-            data.lines.push_back(ChangelogLine{0, leadingSpaces / 4, strfunc::trim(trimmed.substr(2))});
-            continue;
-        }
-
-        data.lines.push_back(ChangelogLine{0, -1, trimmed});
-    }
-
-    return data;
+    return { .error = "找不到更新日誌。" };
 }
 
 struct ScopedTitleArtHide
