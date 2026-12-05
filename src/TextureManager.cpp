@@ -167,43 +167,43 @@ static bool trimIconGroup(const std::string& path)
 }
 
 // Try loading an image by base name, preferring .webp over .png.
-static Texture* loadFromZip(GroupInfo* gi, const std::string& base, int as_white = 0)
+static Texture* loadFromZip(GroupInfo* gi, const std::string& base, int as_white = 0, Rect* alphaBounds = nullptr)
 {
     const bool trim = trimIconGroup(gi->path);
     auto content = gi->zip.readFile(base + ".webp");
     if (!content.empty())
     {
-        if (auto t = Engine::getInstance()->loadImageFromMemory(content, as_white, trim))
+        if (auto t = Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds))
             return t;
     }
     content = gi->zip.readFile(base + ".png");
     if (!content.empty())
-        return Engine::getInstance()->loadImageFromMemory(content, as_white, trim);
+        return Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds);
     return nullptr;
 }
 
-static Texture* loadFromAtlas(GroupInfo* gi, const std::string& base, int as_white = 0)
+static Texture* loadFromAtlas(GroupInfo* gi, const std::string& base, int as_white = 0, Rect* alphaBounds = nullptr)
 {
     const bool trim = trimIconGroup(gi->path);
     auto content = gi->atlas.readFile(base + ".webp");
     if (!content.empty())
     {
-        if (auto t = Engine::getInstance()->loadImageFromMemory(content, as_white, trim))
+        if (auto t = Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds))
             return t;
     }
     content = gi->atlas.readFile(base + ".png");
     if (!content.empty())
-        return Engine::getInstance()->loadImageFromMemory(content, as_white, trim);
+        return Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds);
     return nullptr;
 }
 
-static Texture* loadFromDisk(const std::string& dir, const std::string& base, int as_white = 0)
+static Texture* loadFromDisk(const std::string& dir, const std::string& base, int as_white = 0, Rect* alphaBounds = nullptr)
 {
     auto path = dir + "/" + base;
     const bool trim = trimIconGroup(dir);
-    if (auto t = Engine::getInstance()->loadImage(path + ".webp", as_white, trim))
+    if (auto t = Engine::getInstance()->loadImage(path + ".webp", as_white, trim, alphaBounds))
         return t;
-    return Engine::getInstance()->loadImage(path + ".png", as_white, trim);
+    return Engine::getInstance()->loadImage(path + ".png", as_white, trim, alphaBounds);
 }
 
 void TextureWarpper::load()
@@ -213,22 +213,15 @@ void TextureWarpper::load()
         loaded = true;
         //LOG("Load texture {}, {}\n", group_info_->path, num_);
         auto base = std::to_string(num_);
-        if (group_info_->zip.opened())
+        auto* alphaBounds = group_info_->path.contains("/fight/") ? &alpha_bounds_.emplace() : nullptr;
+        const auto loadFrame = [&](const std::string& name, Rect* bounds) -> Texture*
         {
-            tex[0] = loadFromZip(group_info_, base);
-        }
-        else if (group_info_->atlas.opened())
-        {
-            tex[0] = loadFromAtlas(group_info_, base);
-            if (!tex[0])
-            {
-                tex[0] = loadFromDisk(group_info_->path, base);
-            }
-        }
-        else
-        {
-            tex[0] = loadFromDisk(group_info_->path, base);
-        }
+            if (group_info_->zip.opened()) return loadFromZip(group_info_, name, 0, bounds);
+            if (group_info_->atlas.opened())
+                if (auto* texture = loadFromAtlas(group_info_, name, 0, bounds)) return texture;
+            return loadFromDisk(group_info_->path, name, 0, bounds);
+        };
+        tex[0] = loadFrame(base, alphaBounds);
         if (tex[0])
         {
             count = 1;
@@ -238,22 +231,7 @@ void TextureWarpper::load()
             for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; i++)
             {
                 auto sub = base + "_" + std::to_string(i);
-                if (group_info_->zip.opened())
-                {
-                    tex[i] = loadFromZip(group_info_, sub);
-                }
-                else if (group_info_->atlas.opened())
-                {
-                    tex[i] = loadFromAtlas(group_info_, sub);
-                    if (!tex[i])
-                    {
-                        tex[i] = loadFromDisk(group_info_->path, sub);
-                    }
-                }
-                else
-                {
-                    tex[i] = loadFromDisk(group_info_->path, sub);
-                }
+                tex[i] = loadFrame(sub, i == 0 ? alphaBounds : nullptr);
                 if (tex[i] == nullptr)
                 {
                     count = i;
@@ -306,6 +284,7 @@ void TextureWarpper::createWhiteTexture()
 
 void TextureWarpper::destory()
 {
+    alpha_bounds_.reset();
     for (int i = 0; i < SUB_TEXTURE_COUNT; i++)
     {
         if (tex[i])

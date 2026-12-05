@@ -47,11 +47,20 @@ if (-not $dumpbin) {
     exit 1
 }
 
-& $msbuild kys.sln /p:Configuration=Release /p:Platform=x64 /m "/t:kys;kys_chess_cli"
+$buildProperties = @('/p:Configuration=Release', '/p:Platform=x64')
+& $msbuild kys.sln @buildProperties /m "/t:kys;kys_chess_cli"
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Build failed!"
     exit 1
 }
+
+$gameProject = Join-Path $PSScriptRoot 'src\kys.vcxproj'
+$vcpkgTripletDir = & $msbuild $gameProject @buildProperties -nologo -getProperty:_ZVcpkgCurrentInstalledDir
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($vcpkgTripletDir)) {
+    throw 'MSBuild could not resolve the Release vcpkg installation.'
+}
+$vcpkgBin = Join-Path $vcpkgTripletDir 'bin'
+Ensure-PathExists -Path $vcpkgBin -Message "Release vcpkg dependencies not found: $vcpkgBin"
 
 # Step 2: Create package structure
 Write-Host "[2/5] Creating package structure..."
@@ -72,44 +81,41 @@ foreach ($executableName in $packageExecutableNames) {
     $packageExecutablePaths += $destinationPath
 }
 
-# Copy direct dependencies from the workspace vcpkg manifest tree
-$vcpkgBin = Join-Path $PSScriptRoot 'vcpkg_installed\x64-windows\bin'
-if (Test-Path $vcpkgBin) {
-    $processedDlls = @{}
-    $scannedFiles = @{}
-    $toScan = @($packageExecutablePaths)
-    $maxIterations = 5000
-    $iteration = 0
+# Resolve the dependency closure from the vcpkg tree used to link the executable.
+$processedDlls = @{}
+$scannedFiles = @{}
+$toScan = @($packageExecutablePaths)
+$maxIterations = 5000
+$iteration = 0
 
-    while ($toScan.Count -gt 0 -and $iteration -lt $maxIterations) {
-        $iteration++
-        $currentFile = $toScan[0]
-        if ($toScan.Count -eq 1) {
-            $toScan = @()
-        } else {
-            $toScan = $toScan[1..($toScan.Count-1)]
+while ($toScan.Count -gt 0 -and $iteration -lt $maxIterations) {
+    $iteration++
+    $currentFile = $toScan[0]
+    if ($toScan.Count -eq 1) {
+        $toScan = @()
+    } else {
+        $toScan = $toScan[1..($toScan.Count-1)]
+    }
+
+    if ($scannedFiles.ContainsKey($currentFile)) { continue }
+    $scannedFiles[$currentFile] = $true
+
+    $dumpOutput = & $dumpbin /dependents $currentFile 2>$null
+    $dlls = $dumpOutput | Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim() }
+
+    foreach ($dll in $dlls) {
+        if ($processedDlls.ContainsKey($dll)) { continue }
+        $processedDlls[$dll] = $true
+
+        if ($dll -match '^(KERNEL32|USER32|WS2_32|ADVAPI32|SHELL32|ole32|OLEAUT32|GDI32|msvcrt|VCRUNTIME|ucrtbase|api-ms-)') {
+            continue
         }
 
-        if ($scannedFiles.ContainsKey($currentFile)) { continue }
-        $scannedFiles[$currentFile] = $true
-
-        $dumpOutput = & $dumpbin /dependents $currentFile 2>$null
-        $dlls = $dumpOutput | Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim() }
-
-        foreach ($dll in $dlls) {
-            if ($processedDlls.ContainsKey($dll)) { continue }
-            $processedDlls[$dll] = $true
-
-            if ($dll -match '^(KERNEL32|USER32|WS2_32|ADVAPI32|SHELL32|ole32|OLEAUT32|GDI32|msvcrt|VCRUNTIME|ucrtbase|api-ms-)') {
-                continue
-            }
-
-            $sourcePath = Join-Path $vcpkgBin $dll
-            if (Test-Path $sourcePath) {
-                $targetPath = "$PkgDir\bin\$dll"
-                Copy-Item $sourcePath $targetPath -Force
-                $toScan += $targetPath
-            }
+        $sourcePath = Join-Path $vcpkgBin $dll
+        if (Test-Path $sourcePath) {
+            $targetPath = "$PkgDir\bin\$dll"
+            Copy-Item $sourcePath $targetPath -Force
+            $toScan += $targetPath
         }
     }
 }

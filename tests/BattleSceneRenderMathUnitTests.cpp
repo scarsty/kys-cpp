@@ -3,6 +3,18 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
+TEST_CASE("Additive lighting retains every triangle connected to a lit vertex", "[battle][scene_render_math][lighting]")
+{
+    std::array colors{Color{0, 0, 0, 255}, Color{0, 0, 0, 255}, Color{0, 0, 0, 255}, Color{24, 18, 6, 255}};
+    constexpr std::array indices{0, 1, 2, 2, 1, 3, 0, 2, 3};
+    std::vector<int> visible;
+    BattleSceneRenderMath::collectLitTriangles(colors, indices, visible);
+    CHECK((visible == std::vector{2, 1, 3, 0, 2, 3}));
+    colors.back().r = colors.back().g = colors.back().b = 0;
+    BattleSceneRenderMath::collectLitTriangles(colors, indices, visible);
+    CHECK(visible.empty());
+}
+
 TEST_CASE("Actor lighting covers extended poses beyond the old body rectangle", "[battle][scene_render_math][lighting]")
 {
     const auto mesh = BattleSceneRenderMath::spriteSurfaceMesh({300, 256}, {110, 210}, 8);
@@ -16,6 +28,22 @@ TEST_CASE("Actor lighting covers extended poses beyond the old body rectangle", 
     CHECK(mesh.source.front().y == 0);
     CHECK(mesh.source.back().x == 300);
     CHECK(mesh.source.back().y == 256);
+}
+
+TEST_CASE("Actor lighting clips transparent padding at the original mesh boundaries", "[battle][scene_render_math][lighting]")
+{
+    using BattleSceneRenderMath::spriteSurfaceMesh;
+    const auto full = spriteSurfaceMesh({45, 31}, {24, 26}, 8);
+    const auto clipped = spriteSurfaceMesh({45, 31}, {24, 26}, 8, Rect{16, 9, 13, 12});
+    REQUIRE(clipped.source.size() == 9);
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 3; ++x)
+        {
+            CHECK(clipped.source[y * 3 + x].x == full.source[(y + 1) * 7 + x + 2].x);
+            CHECK(clipped.source[y * 3 + x].y == full.source[(y + 1) * 7 + x + 2].y);
+        }
+    CHECK(clipped.indices.size() == 24);
+    CHECK(spriteSurfaceMesh({45, 31}, {24, 26}, 8, Rect{}).indices.empty());
 }
 
 TEST_CASE("Projectile orientation follows the projected screen direction", "[battle][scene_render_math]")

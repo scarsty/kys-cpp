@@ -1,8 +1,12 @@
 <Project>
-  <Target Name="CopyCobaltRuntime" AfterTargets="Build" Condition="'$(TargetName)' == 'kys' Or '$(TargetName)' == 'kys_tests'">
+  <Target Name="CopyKysRuntimeLibraries" AfterTargets="Build" Condition="'$(TargetName)' == 'kys' Or '$(TargetName)' == 'kys_tests'">
+    <PropertyGroup>
+      <KysRuntimeBinDir>$(_ZVcpkgCurrentInstalledDir)$(_ZVcpkgConfigSubdir)bin\</KysRuntimeBinDir>
+    </PropertyGroup>
     <ItemGroup>
-      <CobaltRuntime Include="$(_ZVcpkgCurrentInstalledDir)$(_ZVcpkgConfigSubdir)bin\boost_cobalt*.dll" />
+      <KysRuntimeLibrary Include="$(KysRuntimeBinDir)boost_cobalt*.dll;$(KysRuntimeBinDir)SDL3*.dll" Condition="'$(TargetName)' == 'kys'" />
+      <KysRuntimeLibrary Include="$(KysRuntimeBinDir)*.dll" Condition="'$(TargetName)' == 'kys_tests'" />
     </ItemGroup>
-    <Copy SourceFiles="@(CobaltRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(KysRuntimeLibrary)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

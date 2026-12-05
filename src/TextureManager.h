@@ -7,6 +7,7 @@
 #include "ZipFile.h"
 #endif
 #include <map>
+#include <optional>
 #include <vector>
 
 //图片纹理类，用字串和编号来索引
@@ -58,9 +59,11 @@ struct TextureWarpper
 
     void load();
     void createWhiteTexture();
+    const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
 
 private:
     void destory();
+    std::optional<Rect> alpha_bounds_;
 };
 
 struct TextureGroup

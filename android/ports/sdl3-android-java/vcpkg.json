@@ -1,0 +1,14 @@
+{
+  "name": "sdl3-android-java",
+  "version": "3.4.22",
+  "description": "SDL Android Java bindings for the matching native SDL release",
+  "homepage": "https://www.libsdl.org/",
+  "license": "Zlib",
+  "supports": "android",
+  "dependencies": [
+    {
+      "name": "sdl3",
+      "version>=": "3.4.22"
+    }
+  ]
+}

@@ -136,3 +136,29 @@ TEST_CASE("Air tearing refracts the ring band with bounded scene sampling", "[ba
             CHECK(source.y <= canvas.y);
         }
 }
+
+TEST_CASE("Air tearing only subdivides tiles near a visible ring", "[battle][air_tearing]")
+{
+    constexpr SDL_FPoint canvas{1280, 720};
+    constexpr SDL_FPoint textureSize{640, 360};
+    std::array rings{BattleAirTearingRing{{640, 360}, 60, 16, 0}};
+    BattleAirTearingMesh mesh;
+    CHECK_FALSE(mesh.build(canvas, textureSize, rings));
+    rings.front().strength = 3;
+    REQUIRE(mesh.build(canvas, textureSize, rings));
+    REQUIRE(mesh.destination.size() == mesh.source.size());
+    CHECK(mesh.destination.size() < 4000);
+    bool distorted{};
+    for (std::size_t i = 0; i < mesh.destination.size(); ++i)
+    {
+        const auto point = mesh.destination[i];
+        const auto sample = BattleAirTearing::sourceSample({point.x, point.y}, {canvas.x, canvas.y}, rings);
+        CHECK(mesh.source[i].x == Catch::Approx(sample.x * .5f));
+        CHECK(mesh.source[i].y == Catch::Approx(sample.y * .5f));
+        distorted |= mesh.source[i].x != point.x * .5f || mesh.source[i].y != point.y * .5f;
+    }
+    CHECK(distorted);
+    rings.front().center = {-500, 300};
+    CHECK_FALSE(mesh.build(canvas, textureSize, rings));
+    CHECK(mesh.indices.empty());
+}

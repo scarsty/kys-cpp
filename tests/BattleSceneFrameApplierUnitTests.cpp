@@ -397,7 +397,10 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
             effect->Frame = 2;
             const auto halfway = battleAttackSpriteSamples(*effect, effect->Pos).back().position;
             CHECK(halfway.x == std::lerp(effect->LaunchMuzzle.x, effect->Pos.x, .5f));
-            CHECK(battleAttackLights(*effect, effect->Pos).front().position.x == halfway.x);
+            std::vector<BattleFogLight> lights;
+            appendBattleAttackLights(lights, *effect, effect->Pos);
+            REQUIRE_FALSE(lights.empty());
+            CHECK(lights.front().position.x == halfway.x);
             effect->Frame = 4;
             CHECK(battleAttackSpriteSamples(*effect, effect->Pos).back().position.x == attack.position.x);
         }

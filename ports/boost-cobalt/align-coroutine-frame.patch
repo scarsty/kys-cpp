@@ -1,0 +1,78 @@
+--- a/include/boost/cobalt/this_coro.hpp
++++ b/include/boost/cobalt/this_coro.hpp
+@@ -336,22 +336,32 @@
+   using allocator_type = pmr::polymorphic_allocator<void>;
+   allocator_type get_allocator() const {return allocator_type{resource};}
+ 
++  // MSVC may emit aligned vector stores in coroutine frames. On Windows x64,
++  // max_align_t is only 8-byte aligned but default new provides 16 bytes.
++  static constexpr std::size_t frame_alignment =
++      alignof(std::max_align_t) < __STDCPP_DEFAULT_NEW_ALIGNMENT__
++          ? __STDCPP_DEFAULT_NEW_ALIGNMENT__ : alignof(std::max_align_t);
++
++  template<typename Header>
++  static constexpr std::size_t frame_header_size =
++      (sizeof(Header) + frame_alignment - 1) / frame_alignment * frame_alignment;
++
+ #if defined(__cpp_sized_deallocation)
+   template<typename ... Args>
+   static void * operator new(const std::size_t size, Args & ... args)
+   {
+     auto res = detail::get_memory_resource_from_args(args...);
+-    const auto p = res->allocate(size + sizeof(std::max_align_t));
++    const auto p = res->allocate(size + frame_header_size<pmr::memory_resource*>, frame_alignment);
+     auto pp = static_cast<pmr::memory_resource**>(p);
+     *pp = res;
+-    return static_cast<std::max_align_t *>(p) + 1;
++    return static_cast<char*>(p) + frame_header_size<pmr::memory_resource*>;
+   }
+ 
+   static void operator delete(void * raw, const std::size_t size) noexcept
+   {
+-    const auto p = static_cast<std::max_align_t *>(raw) - 1;
++    const auto p = static_cast<char*>(raw) - frame_header_size<pmr::memory_resource*>;
+     pmr::memory_resource * res = *reinterpret_cast<pmr::memory_resource**>(p);
+-    res->deallocate(p, size + sizeof(std::max_align_t));
++    res->deallocate(p, size + frame_header_size<pmr::memory_resource*>, frame_alignment);
+   }
+ #else
+   template<typename ... Args>
+@@ -360,14 +370,13 @@
+     using tt = std::pair<pmr::memory_resource *, std::size_t>;
+ 
+     // | memory_resource | size_t | <padding> | coroutine.
+-    constexpr auto block_size =  sizeof(tt) / sizeof(std::max_align_t)
+-                              + (sizeof(tt) % sizeof(std::max_align_t) ? 1 : 0);
++    constexpr auto header_size = frame_header_size<tt>;
+ 
+ 
+     auto res = detail::get_memory_resource_from_args(args...);
+-    const auto p = res->allocate(size + (block_size * sizeof(std::max_align_t)));
++    const auto p = res->allocate(size + header_size, frame_alignment);
+     new (p) tt(res, size);
+-    return static_cast<std::max_align_t*>(p) + block_size;
++    return static_cast<char*>(p) + header_size;
+   }
+ 
+   static void operator delete(void * raw) noexcept
+@@ -375,16 +384,15 @@
+     using tt = std::pair<pmr::memory_resource *, std::size_t>;
+ 
+     // | memory_resource | size_t | <padding> | coroutine.
+-    constexpr auto block_size =  sizeof(tt) / sizeof(std::max_align_t)
+-                              + (sizeof(tt) % sizeof(std::max_align_t) ? 1 : 0);
+-
+-    const auto p = static_cast<std::max_align_t*>(raw) - block_size;
++    constexpr auto header_size = frame_header_size<tt>;
++
++    const auto p = static_cast<char*>(raw) - header_size;
+ 
+     const auto tp = *reinterpret_cast<tt*>(p);
+     const auto res = tp.first;
+     const auto size = tp.second;
+ 
+-    res->deallocate(p, size +  (block_size * sizeof(std::max_align_t)));
++    res->deallocate(p, size + header_size, frame_alignment);
+   }
+ #endif
+ 

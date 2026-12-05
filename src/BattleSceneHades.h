@@ -90,7 +90,7 @@ private:
     int view_width_region_{ }, view_sum_region_{ };
     int man_x_{ }, man_y_{ };
     Point cellAtPoint(UiPoint point) const;
-    void renderExtraRoleInfo(
+    void collectRoleStatusBars(
         const KysChess::Battle::BattleRuntimeUnit& unit,
         double x,
         double statusBarY);
@@ -138,6 +138,7 @@ private:
     Pointf clampCameraCenterForActiveView(Pointf center) const;
     Color calculateHurtFlashColor(int unitId, const Color& baseColor) const;
     void drawClassicView();
+    void updateClassicBuildings();
     void drawPaperView();
     void resetFogOfWar();
     void updateFogOfWar();
@@ -146,11 +147,30 @@ private:
     bool unitVisibleInFog(int unitId) const;
     bool effectVisibleInFog(const BattleAttackEffect& effect, Pointf position) const;
     void drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene);
+    void drawPaperGround(const Camera& camera, Texture* texture);
+    void renderPaperGroundMesh(const Camera& camera, Texture* texture);
     void drawPaperFog(const Camera& camera);
-    void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project) const;
+    void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
+        const std::function<std::optional<Pointf>(Pointf)>& projectPoint) const;
     void drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project) const;
 
     bool use_whole_scene_ = false;
+    struct ClassicDrawInfo
+    {
+        int unitId = -1;
+        TextureWarpper* tex{};
+        Pointf p;
+        Color color{255, 255, 255, 255};
+        std::uint8_t alpha = 255;
+        int rot{};
+        int shadow{};
+        std::uint8_t white{};
+        bool corpse{};
+        bool emissive{};
+    };
+    std::vector<ClassicDrawInfo> classic_buildings_;
+    std::vector<ClassicDrawInfo> classic_draw_infos_;
+    std::optional<Point> classic_building_center_;
     BattleReportCollector battle_report_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;
     std::optional<KysChess::ChessActionResult> completed_action_result_;
@@ -165,8 +185,11 @@ private:
     BattleAreaEffectSnapshot area_effects_;
     BattleSceneMapState battle_map_;
     BattleFogOfWar fog_;
+    std::vector<Pointf> fog_allies_;
+    std::vector<BattleFogLight> battle_lights_;
     std::vector<Color> fog_shades_;
     BattleAirTearing air_tearing_;
+    BattleAirTearingMesh air_tearing_mesh_;
     BattleGroundSlam ground_slams_;
     BattleStatusVfx status_vfx_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> fog_texture_{nullptr, SDL_DestroyTexture};
@@ -186,6 +209,23 @@ private:
     bool manual_camera_enabled_{ };
     BattleSceneFrameApplier frame_applier_;
     PaperSky paper_sky_;
+    struct PaperGroundGrid
+    {
+        int stride{};
+        float horizonFadeStart{};
+        float horizonFadeEnd{};
+        std::vector<Pointf> positions;
+        std::vector<FPoint> uv;
+        std::vector<std::uint8_t> alpha;
+    } paper_ground_grid_;
+    std::optional<Camera> paper_ground_projection_;
+    std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> paper_ground_layer_{nullptr, SDL_DestroyTexture};
+    bool paper_ground_layer_ready_{};
+    std::vector<Pointf> paper_fog_grid_;
+    std::vector<FPoint> paper_mesh_destination_, paper_mesh_uv_;
+    std::vector<int> paper_mesh_indices_;
+    std::vector<Color> paper_mesh_colors_;
+    std::vector<Pointf> paper_fog_visible_vertices_;
     float paper_camera_angle_ = -2.53f;
     float paper_camera_distance_ = battleScenePaperCameraDefaults().distance;
     float paper_camera_height_ = battleScenePaperCameraDefaults().height;
@@ -193,6 +233,7 @@ private:
     BattleScenePaperCameraTouch paper_camera_touch_;
 
     std::vector<BattleScenePieceHitTarget> piece_hit_targets_;
+    std::vector<Engine::SquareTextureDraw> status_bar_draws_;
     int inspected_unit_id_ = -1;
     bool inspector_pinned_{ };
     BattleInspectorLayout inspector_layout_{ };

@@ -2,8 +2,40 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
+#if defined(_MSC_VER) && defined(_M_X64)
+#include <coroutine>
+#include <cstdint>
+#endif
+
 using namespace std::chrono_literals;
 using namespace UiTests;
+
+#if defined(_MSC_VER) && defined(_M_X64)
+TEST_CASE("UI coroutine frame has default new alignment on MSVC x64", "[ui][coroutine][session]")
+{
+    struct FrameAddress
+    {
+        bool await_ready() const noexcept { return false; }
+        bool await_suspend(std::coroutine_handle<> self) noexcept
+        {
+            address = reinterpret_cast<std::uintptr_t>(self.address());
+            return false;
+        }
+        std::uintptr_t await_resume() const noexcept { return address; }
+        std::uintptr_t address{};
+    };
+
+    MemoryUi memory;
+    UiSession session(memory.driver(), 1ms);
+    UiFlow ui(session);
+    const auto application = []() -> UiTask<void>
+    {
+        const auto address = co_await FrameAddress{};
+        CHECK(address % __STDCPP_DEFAULT_NEW_ALIGNMENT__ == 0);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+}
+#endif
 
 TEST_CASE("Session joins both workflows before returning or propagating failure", "[ui][coroutine][session]")
 {

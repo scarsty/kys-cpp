@@ -77,8 +77,7 @@
       <AdditionalLibraryDirectories>$(SolutionDir)vcpkg_installed\x64-windows\x64-windows\debug\lib;$(SolutionDir)vcpkg_installed\x64-windows\x64-windows\debug\lib\manual-link;$(VCPKG_LIB_PATH)\x64-windows\debug\lib;$(VCPKG_LIB_PATH)\x64-windows\lib;../local/lib/x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /y /d "$(SolutionDir)vcpkg_installed\x64-windows\debug\bin\*.dll" "$(OutDir)"
-for /f "delims=" %%d in ('dir /b /ad "$(VCTargetsPath)..\..\..\..\VC\Redist\MSVC"') do if exist "$(VCTargetsPath)..\..\..\..\VC\Redist\MSVC\%%d\debug_nonredist\x64\Microsoft.VC145.DebugCRT\msvcp140d.dll" xcopy /y /d "$(VCTargetsPath)..\..\..\..\VC\Redist\MSVC\%%d\debug_nonredist\x64\Microsoft.VC145.DebugCRT\*.dll" "$(OutDir)"
+      <Command>for /f "delims=" %%d in ('dir /b /ad "$(VCTargetsPath)..\..\..\..\VC\Redist\MSVC"') do if exist "$(VCTargetsPath)..\..\..\..\VC\Redist\MSVC\%%d\debug_nonredist\x64\Microsoft.VC145.DebugCRT\msvcp140d.dll" xcopy /y /d "$(VCTargetsPath)..\..\..\..\VC\Redist\MSVC\%%d\debug_nonredist\x64\Microsoft.VC145.DebugCRT\*.dll" "$(OutDir)"
 for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$(UniversalCRTSdkDir)bin\%%d\x64\ucrt\ucrtbased.dll" xcopy /y /d "$(UniversalCRTSdkDir)bin\%%d\x64\ucrt\ucrtbased.dll" "$(OutDir)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
@@ -106,9 +105,6 @@ for /f "delims=" %%d in ('dir /b /ad "$(UniversalCRTSdkDir)bin"') do if exist "$
       <AdditionalDependencies>Catch2.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)vcpkg_installed\x64-windows\x64-windows\lib;$(SolutionDir)vcpkg_installed\x64-windows\x64-windows\lib\manual-link;$(VCPKG_LIB_PATH)\x64-windows\lib;../local/lib/x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
-    <PostBuildEvent>
-      <Command>xcopy /y /d "$(SolutionDir)vcpkg_installed\x64-windows\bin\*.dll" "$(OutDir)"</Command>
-    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\src\UiLoop.cpp" />

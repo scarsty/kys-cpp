@@ -166,7 +166,8 @@ TEST_CASE("Authored projectile tails draw one actual core and retain local colou
     REQUIRE(samples.size() == 1);
     CHECK_FALSE(samples[0].trail);
     CHECK(samples[0].alpha == 255);
-    const auto lights = battleAttackLights(effect, effect.Pos);
+    std::vector<BattleFogLight> lights;
+    appendBattleAttackLights(lights, effect, effect.Pos);
     REQUIRE(lights.size() == 1);
     CHECK(lights[0].actorStrength > lights[0].strength);
     CHECK(lights[0].position.z == BattleQiHeight);
@@ -187,7 +188,9 @@ TEST_CASE("A projectile contact lights the ground at the hit until its timer exp
     fog.reset(32, 10, std::vector<std::uint8_t>(33 * 33));
     const auto updateLights = [&] {
         const auto& effect = effects.front();
-        fog.setLights(battleAttackLights(effect, effect.Pos));
+        std::vector<BattleFogLight> lights;
+        appendBattleAttackLights(lights, effect, effect.Pos);
+        fog.setLights(lights);
     };
     updateLights();
     const auto first = fog.surfaceLight(contact.Pos, true).diffuse;

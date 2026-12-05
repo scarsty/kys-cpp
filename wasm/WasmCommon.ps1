@@ -68,7 +68,6 @@ function Install-WasmDependencies
     Ensure-PathExists -Path $manifestFile -Message "WASM vcpkg manifest not found at $manifestFile"
 
     $overlayTriplets = Join-Path $Paths.WasmDir 'triplets'
-    $sdlOverlayPorts = Join-Path $Paths.ProjectDir 'android\ports'
     $wasmOverlayPorts = Join-Path $Paths.WasmDir 'ports'
 
     Write-Host '=== Installing WASM dependencies ==='
@@ -82,11 +81,6 @@ function Install-WasmDependencies
         '--triplet=wasm32-emscripten',
         "--overlay-triplets=$overlayTriplets"
     )
-
-    if (Test-Path $sdlOverlayPorts)
-    {
-        $arguments += "--overlay-ports=$sdlOverlayPorts"
-    }
 
     if (Test-Path $wasmOverlayPorts)
     {

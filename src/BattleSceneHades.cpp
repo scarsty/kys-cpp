@@ -61,7 +61,7 @@ constexpr int ROLE_STATUS_BAR_MP_Y = ROLE_STATUS_BAR_Y + 8;
 constexpr int ROLE_STATUS_BAR_FROZEN_Y = ROLE_STATUS_BAR_Y + 16;
 constexpr double BATTLE_FRAME_PROFILE_SLOW_MS = 4.0;
 
-void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings)
+void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings, BattleAirTearingMesh& mesh)
 {
     auto* engine = Engine::getInstance();
     if (rings.empty())
@@ -69,51 +69,42 @@ void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings)
         engine->renderTextureToMain("scene");
         return;
     }
-    const Pointf canvas{float(engine->getUIWidth()), float(engine->getUIHeight())};
+    const FPoint canvas{float(engine->getUIWidth()), float(engine->getUIHeight())};
     auto* texture = engine->getTexture("scene");
     int textureW{}, textureH{};
     Engine::getTextureSize(texture, textureW, textureH);
-    constexpr int Columns = 160;
-    constexpr int Rows = 90;
-    std::vector<FPoint> vertices;
-    std::vector<FPoint> samples;
-    std::vector<int> indices;
-    vertices.reserve((Columns + 1) * (Rows + 1));
-    samples.reserve(vertices.capacity());
-    indices.reserve(Columns * Rows * 6);
-    for (int y = 0; y <= Rows; ++y)
+    if (!mesh.build(canvas, {float(textureW), float(textureH)}, rings))
     {
-        for (int x = 0; x <= Columns; ++x)
-        {
-            const Pointf destination{canvas.x * x / Columns, canvas.y * y / Rows};
-            const auto source = BattleAirTearing::sourceSample(destination, canvas, rings);
-            vertices.push_back({destination.x, destination.y});
-            samples.push_back({source.x * textureW / canvas.x, source.y * textureH / canvas.y});
-            if (x < Columns && y < Rows)
-            {
-                const int a = y * (Columns + 1) + x;
-                const int b = a + Columns + 1;
-                indices.insert(indices.end(), {a, a + 1, b, a + 1, b + 1, b});
-            }
-        }
+        engine->renderTextureToMain("scene");
+        return;
     }
     engine->setRenderMainTexture();
-    engine->renderTextureMesh(texture, vertices, samples, {}, indices);
+    engine->renderTextureMesh(texture, mesh.destination, mesh.source, {}, mesh.indices);
     // 折射在純色地面上缺少參照，補上兩段短暫光學亮邊，仍保留中心的透明穿透感。
+    static const auto arcDirections = [] {
+        std::array<std::array<FPoint, 21>, 2> directions;
+        const std::array starts{-2.6f, .45f};
+        for (std::size_t arc = 0; arc < starts.size(); ++arc)
+            for (std::size_t i = 0; i < directions[arc].size(); ++i)
+            {
+                const float angle = starts[arc] + i * .065f;
+                directions[arc][i] = {std::cos(angle), std::sin(angle)};
+            }
+        return directions;
+    }();
+    auto* renderer = engine->getRenderer();
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     for (const auto& ring : rings)
     {
         const auto alpha = static_cast<uint8_t>(std::clamp(ring.strength * 10.0f, 0.0f, 95.0f));
         if (alpha == 0) continue;
-        for (const float start : {-2.6f, 0.45f})
+        SDL_SetRenderDrawColor(renderer, 225, 255, 250, alpha);
+        for (const auto& directions : arcDirections)
         {
-            for (int i = 0; i < 20; ++i)
-            {
-                const float a = start + i * 0.065f;
-                const float b = a + 0.065f;
-                engine->drawLine({225, 255, 250, alpha},
-                    {ring.center.x + std::cos(a) * ring.radius, ring.center.y + std::sin(a) * ring.radius},
-                    {ring.center.x + std::cos(b) * ring.radius, ring.center.y + std::sin(b) * ring.radius});
-            }
+            auto points = directions;
+            for (auto& point : points)
+                point = {ring.center.x + point.x * ring.radius, ring.center.y + point.y * ring.radius};
+            SDL_RenderLines(renderer, points.data(), static_cast<int>(points.size()));
         }
     }
 }
@@ -172,7 +163,45 @@ constexpr float PAPER_GROUND_HORIZON_FADE_END_RATIO = 1.35f;
 constexpr float PAPER_GROUND_RADIAL_FADE_START_RATIO = 0.34f;
 constexpr float PAPER_GROUND_RADIAL_FADE_END_RATIO = 0.48f;
 constexpr uint8_t PAPER_GROUND_EDGE_MIN_ALPHA = 0;
-constexpr uint8_t PAPER_GROUND_HORIZON_MIN_ALPHA = 0;
+
+void projectVisibleGroundTiles(const Camera& camera, std::span<const Pointf> grid, int stride,
+    std::vector<FPoint>& destination, std::vector<int>& indices, auto appendVertex)
+{
+    constexpr int TileCells = 8;
+    destination.clear();
+    indices.clear();
+    const int columns = stride - 1;
+    const int rows = static_cast<int>(grid.size()) / stride - 1;
+    for (int y = 0; y < rows; y += TileCells)
+        for (int x = 0; x < columns; x += TileCells)
+        {
+            const int right = std::min(x + TileCells, columns), bottom = std::min(y + TileCells, rows);
+            if (!camera.groundRectMayBeVisible(grid[y * stride + x], grid[bottom * stride + right])) continue;
+
+            const int base = static_cast<int>(destination.size());
+            const int tileStride = right - x + 1;
+            std::array<bool, (TileCells + 1) * (TileCells + 1)> inFront;
+            int next{};
+            for (int row = y; row <= bottom; ++row)
+                for (int col = x; col <= right; ++col)
+                {
+                    const int vertex = row * stride + col;
+                    const auto projected = camera.project(grid[vertex]);
+                    inFront[next++] = projected.z > camera.getNearPlane();
+                    destination.push_back({projected.x, projected.y});
+                    appendVertex(vertex, projected.z);
+                }
+
+            for (int row = 0; row < bottom - y; ++row)
+                for (int col = 0; col < right - x; ++col)
+                {
+                    const int a = row * tileStride + col;
+                    const int b = a + 1, c = b + tileStride, d = a + tileStride;
+                    if (inFront[a] && inFront[b] && inFront[c] && inFront[d])
+                        indices.insert(indices.end(), {base + a, base + b, base + c, base + c, base + d, base + a});
+                }
+        }
+}
 
 void zoomPaperCameraKeepingPitch(float& distance, float& height, float targetDistance)
 {
@@ -322,7 +351,7 @@ void renderProjectedQuad(const Camera& camera, Texture* texture, const std::vect
         destination.push_back({ static_cast<float>(point.x), static_cast<float>(point.y) });
     }
     Engine::getInstance()->renderTextureMesh(texture, destination, source,
-        std::vector<Color>(4, color), {0, 1, 2, 2, 3, 0});
+        std::array{color, color, color, color}, std::array{0, 1, 2, 2, 3, 0});
 }
 
 void renderProjectedPlaneMesh(const Camera& camera, Texture* texture, const std::vector<Pointf>& world,
@@ -758,6 +787,7 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
 void BattleSceneHades::drawBackground()
 {
     piece_hit_targets_.clear();
+    status_bar_draws_.clear();
     updateFogOfWar();
     if (active_paper_battle_view_)
     {
@@ -769,6 +799,17 @@ void BattleSceneHades::drawBackground()
 
 void BattleSceneHades::draw()
 {
+    if (!formation_preview_runtime_)
+    {
+        using namespace KysChess::ChessUiStyle;
+        const int frame = activeRuntimeSession()->runtime().movement.frame;
+        const double fps = Engine::getInstance()->presentedFps();
+        panel(Spacing::gutter, Spacing::gutter, 192, 32);
+        auto* font = Font::getInstance();
+        font->draw("戰鬥幀", Type::metadata, 26, 24, ink);
+        font->draw(std::to_string(frame), Type::metadata, 82, 24, ink);
+        font->draw(std::format("{:.0f} FPS", fps), Type::metadata, 128, 24, muted);
+    }
     drawBattleControls();
     drawPieceInspector();
 }
@@ -895,13 +936,16 @@ void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>
 }
 
 void BattleSceneHades::drawWugongEffects(
-    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project) const
+    const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
+    const std::function<std::optional<Pointf>(Pointf)>& projectPoint) const
 {
     for (const auto& unit : scene_units_.runtimeUnits())
     {
         if (!unit.alive || !unitVisibleInFog(unit.id)) continue;
+        const auto sprites = status_vfx_.sprites(unit.id);
+        if (sprites.empty()) continue;
         if (const auto projected = project(unit.motion.position, {1, 0}))
-            drawBattleVfxSprites(status_vfx_.sprites(unit.id), projected->anchor, projected->scale);
+            drawBattleVfxSprites(sprites, projected->anchor, projected->scale);
     }
     for (const auto& effect : attack_effects_)
     {
@@ -910,7 +954,7 @@ void BattleSceneHades::drawWugongEffects(
         Pointf position = effect.Pos;
         if (effect.FollowUnitId >= 0)
             position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;
-        if (effectVisibleInFog(effect, position)) drawBattleAttackEffect(effect, position, project);
+        if (effectVisibleInFog(effect, position)) drawBattleAttackEffect(effect, position, project, projectPoint);
     }
 }
 
@@ -954,40 +998,39 @@ void BattleSceneHades::resetFogOfWar()
 void BattleSceneHades::updateFogOfWar()
 {
     constexpr float sightRadius = TILE_W * 10.0f;
-    std::vector<Pointf> allies;
-    std::vector<BattleFogLight> lights;
-    for (const auto& unit : scene_units_.runtimeUnits())
+    bool sightChanged{};
+    if (fogOfWarActive())
     {
-        if (unit.team != 0 || !unit.alive) continue;
-        allies.push_back(unit.motion.position);
+        fog_allies_.clear();
+        for (const auto& unit : scene_units_.runtimeUnits())
+            if (unit.team == 0 && unit.alive) fog_allies_.push_back(unit.motion.position);
+        // 先取得本幀共享視野，再決定哪些特效能照亮地面。
+        sightChanged = fog_.updateVisibility(fog_allies_, sightRadius);
     }
-    // 先取得本幀共享視野，再決定哪些特效能照亮地面。
-    if (fogOfWarActive()) fog_.update(allies, sightRadius, {});
+    battle_lights_.clear();
     for (const auto& effect : attack_effects_)
     {
         Pointf position = effect.Pos;
         if (effect.FollowUnitId >= 0)
             position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;
         if (!effectVisibleInFog(effect, position)) continue;
-        const auto sources = battleAttackLights(effect, position);
-        lights.insert(lights.end(), sources.begin(), sources.end());
+        appendBattleAttackLights(battle_lights_, effect, position);
     }
     for (const auto& wave : ground_slams_.waves())
     {
         if (!visibleInFog(wave.position)) continue;
         const float fade = 1 - float(wave.ageFrames) / wave.durationFrames;
-        lights.push_back({wave.position + Pointf{0, 0, 20}, wave.ultimate ? 150.0f : 115.0f,
+        battle_lights_.push_back({wave.position + Pointf{0, 0, 20}, wave.ultimate ? 150.0f : 115.0f,
             {wave.color.r, wave.color.g, wave.color.b, 255}, (wave.ultimate ? .35f : .20f) * fade, .65f * fade});
     }
     for (const auto& area : area_effects_.areas)
     {
         if (area.style == KysChess::Battle::BattleAreaVisualStyle::Fire && visibleInFog(area.center))
-            lights.push_back({area.center, static_cast<float>((area.radiusTiles + 2) * area.tileWidth),
+            battle_lights_.push_back({area.center, static_cast<float>((area.radiusTiles + 2) * area.tileWidth),
                 {255, 148, 58, 255}, 0.35f, .55f});
     }
-    fog_.setLights(lights);
-    // 局部受光獨立於迷霧；關閉迷霧只略過地面遮罩的更新。
-    if (!fogOfWarActive()) return;
+    fog_.setLights(battle_lights_);
+    if (!sightChanged) return;
     const int size = fog_.textureSize();
     auto* engine = Engine::getInstance();
     if (!fog_texture_)
@@ -1021,7 +1064,7 @@ void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destinatio
     };
     const std::vector<FPoint> uv{texel(left, top), texel(right, top), texel(right, bottom), texel(left, bottom)};
     if (fogOfWarActive())
-        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), vertices, uv, {}, {0, 1, 2, 2, 3, 0});
+        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), vertices, uv, {}, std::array{0, 1, 2, 2, 3, 0});
     auto* earth = Engine::getInstance()->getTexture("earth_base");
     if (!earth) return;
     int width{}, height{};
@@ -1056,45 +1099,64 @@ void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destinatio
 
 void BattleSceneHades::drawPaperFog(const Camera& camera)
 {
+    const bool showFog = fogOfWarActive();
+    const bool hasGroundLight = fog_.hasLightInBounds({0, 0, .5f}, {fog_.extent(), fog_.extent(), .5f}, true);
+    if (!showFog && !hasGroundLight) return;
     constexpr int divisions = 96;
-    std::vector<Pointf> world;
-    std::vector<FPoint> uv;
-    for (int y = 0; y <= divisions; ++y)
+    constexpr int stride = divisions + 1;
+    if (paper_fog_grid_.empty())
     {
-        for (int x = 0; x <= divisions; ++x)
-        {
-            const float u = static_cast<float>(x) / divisions;
-            const float v = static_cast<float>(y) / divisions;
-            world.push_back({u * fog_.extent(), v * fog_.extent(), 0.5f});
-            uv.push_back({0.5f + u * (fog_.textureSize() - 1), 0.5f + v * (fog_.textureSize() - 1)});
-        }
+        paper_fog_grid_.reserve(stride * stride);
+        for (int y = 0; y <= divisions; ++y)
+            for (int x = 0; x <= divisions; ++x)
+                paper_fog_grid_.push_back({float(x) / divisions * fog_.extent(),
+                    float(y) / divisions * fog_.extent(), .5f});
     }
-    const auto projected = camera.getProj(world);
-    std::vector<FPoint> vertices;
-    for (const auto& point : projected) vertices.push_back({point.x, point.y});
-    std::vector<int> indices;
-    for (int y = 0; y < divisions; ++y)
-    {
-        for (int x = 0; x < divisions; ++x)
-        {
-            const int a = y * (divisions + 1) + x;
-            const int b = a + 1, c = b + divisions + 1, d = c - 1;
-            if (projected[a].z <= camera.getNearPlane() || projected[b].z <= camera.getNearPlane()
-                || projected[c].z <= camera.getNearPlane() || projected[d].z <= camera.getNearPlane()) continue;
-            indices.insert(indices.end(), {a, b, c, c, d, a});
-        }
-    }
-    if (fogOfWarActive())
-        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), vertices, uv, {}, indices);
+    auto& uv = paper_mesh_uv_;
+    auto& world = paper_fog_visible_vertices_;
+    uv.clear();
+    world.clear();
+    const float fogTexelsPerCell = float(fog_.textureSize() - 1) / divisions;
+    projectVisibleGroundTiles(camera, paper_fog_grid_, stride, paper_mesh_destination_, paper_mesh_indices_,
+        [&](int index, float) {
+            if (showFog) uv.push_back({.5f + index % stride * fogTexelsPerCell, .5f + index / stride * fogTexelsPerCell});
+            if (hasGroundLight) world.push_back(paper_fog_grid_[index]);
+        });
+    if (showFog)
+        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), paper_mesh_destination_, uv, {}, paper_mesh_indices_);
+    if (!hasGroundLight) return;
     auto* earth = Engine::getInstance()->getTexture("earth");
     if (!earth) return;
     int width{}, height{};
     Engine::getTextureSize(earth, width, height);
     const float offsetX = std::max(0.0f, (width - fog_.extent()) * .5f);
     const float offsetY = std::max(0.0f, (height - fog_.extent()) * .5f);
+    uv.resize(world.size());
     for (size_t i = 0; i < world.size(); ++i)
         uv[i] = {world[i].x + offsetX, world[i].y + offsetY};
-    drawBattleSurfaceLight(earth, fog_, world, vertices, uv, indices, true);
+    drawBattleSurfaceLight(earth, fog_, world, paper_mesh_destination_, uv, paper_mesh_indices_, true);
+}
+
+void BattleSceneHades::updateClassicBuildings()
+{
+    if (classic_building_center_ && classic_building_center_->x == man_x_ && classic_building_center_->y == man_y_) return;
+    classic_building_center_ = Point{man_x_, man_y_};
+    classic_buildings_.clear();
+    auto* textures = TextureManager::getInstance();
+    for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
+        for (int i = -view_width_region_; i <= view_width_region_; ++i)
+        {
+            const int x = man_x_ + i + sum / 2;
+            const int y = man_y_ - i + sum - sum / 2;
+            if (battle_map_.isOutLine(x, y)) continue;
+            const int tile = battle_map_.buildingLayer().data(x, y) / 2;
+            if (tile <= 0) continue;
+            if (auto* texture = textures->getTexture("smap", tile))
+            {
+                const auto position = battle_map_.pos45To90(x, y);
+                classic_buildings_.push_back({.tex = texture, .p = {float(position.x), float(position.y)}});
+            }
+        }
 }
 
 void BattleSceneHades::drawClassicView()
@@ -1284,9 +1346,10 @@ void BattleSceneHades::drawClassicView()
             std::max(1, bottom - top));
     }
 
-    for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
+    if (!earth_tex || swapSelectedCell || swapHoverCell_)
     {
-        for (int i = -view_width_region_; i <= view_width_region_; i++)
+        for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
+        for (int i = -view_width_region_; i <= view_width_region_; ++i)
         {
             int ix = man_x_ + i + (sum / 2);
             int iy = man_y_ - i + (sum - sum / 2);
@@ -1319,56 +1382,14 @@ void BattleSceneHades::drawClassicView()
         return Pointf{float(renderWorldX(p.x)), float(renderWorldY(renderGroundY(p)))};
     });
 
-    struct DrawInfo
-    {
-        int unitId = -1;
-        TextureWarpper* tex = nullptr;
-        Pointf p;
-        Color color{ 255, 255, 255, 255 };
-        uint8_t alpha = 255;
-        int rot = 0;
-        int shadow = 0;
-        uint8_t white = 0;
-        bool corpse = false;
-        bool emissive = false;
-    };
-
-    std::vector<DrawInfo> draw_infos;
-    draw_infos.reserve(10000);
-
-    for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
-    {
-        for (int i = -view_width_region_; i <= view_width_region_; i++)
-        {
-            int ix = man_x_ + i + (sum / 2);
-            int iy = man_y_ - i + (sum - sum / 2);
-            auto p = battle_map_.pos45To90(ix, iy);
-            if (!battle_map_.isOutLine(ix, iy))
-            {
-                int num = battle_map_.buildingLayer().data(ix, iy) / 2;
-                if (num > 0)
-                {
-                    // TODO: Browser fallback path only
-                    // TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y/2);
-                    DrawInfo info;
-                    info.tex = TextureManager::getInstance()->getTexture("smap", num);
-                    if (!info.tex)
-                    {
-                        continue;
-                    }
-                    info.p.x = float(p.x);
-                    info.p.y = float(p.y);
-                    info.shadow = 0;
-                    draw_infos.emplace_back(std::move(info));
-                }
-            }
-        }
-    }
+    updateClassicBuildings();
+    auto& draw_infos = classic_draw_infos_;
+    draw_infos = classic_buildings_;
     for (const auto& unit : scene_units_.runtimeUnits())
     {
         //if (r->Dead) { continue; }
         if (!unitVisibleInFog(unit.id)) continue;
-        DrawInfo info;
+        ClassicDrawInfo info;
         const auto& presentation = scene_units_.requirePresentation(unit.id);
         info.unitId = unit.alive || unit.feignedDeathFrames > 0 ? unit.id : -1;
         auto path = std::format("fight/fight{:03}", unit.headId);
@@ -1436,7 +1457,7 @@ void BattleSceneHades::drawClassicView()
             continue;
         }
         const auto& presentation = scene_units_.requirePresentation(echo.SourceUnitId);
-        DrawInfo info;
+        ClassicDrawInfo info;
         info.p = render->position;
         info.tex = TextureManager::getInstance()->getTexture(
             std::format("fight/fight{:03}", render->source->headId),
@@ -1481,7 +1502,7 @@ void BattleSceneHades::drawClassicView()
             for (const auto& sample : battleAttackSpriteSamples(ae, effect_pos))
             {
                 if (!effectVisibleInFog(ae, sample.position)) continue;
-                DrawInfo info;
+                ClassicDrawInfo info;
                 info.tex = texture;
                 info.p = sample.position;
                 info.color = ae.Tint;
@@ -1494,7 +1515,7 @@ void BattleSceneHades::drawClassicView()
         }
     }
 
-    auto sort_building = [](const DrawInfo& d1, const DrawInfo& d2)
+    auto sort_building = [](const ClassicDrawInfo& d1, const ClassicDrawInfo& d2)
     {
         const auto& p1 = d1.p;
         const auto& p2 = d2.p;
@@ -1583,11 +1604,6 @@ void BattleSceneHades::drawClassicView()
         {
             scaley = CORPSE_BODY_SCALE_X;
         }
-        std::vector<Color> color_v;
-        //color_v[0] = { 128, 128, 64, 255 };
-        std::vector<float> brightness_v(4, 0);
-        brightness_v[0] = 0.5;
-        brightness_v[2] = 0;
         const double scalex = scaley;
         const double zoomY = d.rot ? CORPSE_BODY_SCALE_Y : 1.0;
         Point renderPosition = rotatedAnchorRenderPosition(
@@ -1608,7 +1624,7 @@ void BattleSceneHades::drawClassicView()
         TextureManager::getInstance()->renderTexture(d.tex,
             renderPosition.x,
             renderPosition.y,
-            TextureManager::RenderInfo{ d.color, d.alpha, scalex, zoomY, static_cast<double>(d.rot), d.white, color_v, {} });
+            TextureManager::RenderInfo{ d.color, d.alpha, scalex, zoomY, static_cast<double>(d.rot), d.white });
         if (!d.emissive && !d.corpse && d.white == 0)
             drawBattleActorLight(*d.tex, fog_, d.p, {1, 0, 0}, [&](Pointf position) -> Pointf
             {
@@ -1622,12 +1638,13 @@ void BattleSceneHades::drawClassicView()
         if (unitVisibleInFog(unit.id)
             && is_visible_world(unit.motion.position.x, unit.motion.position.y / 2.0))
         {
-            renderExtraRoleInfo(
+            collectRoleStatusBars(
                 unit,
                 renderWorldX(unit.motion.position.x),
                 renderWorldY(unit.motion.position.y / 2.0) + ROLE_STATUS_BAR_Y);
         }
     }
+    engine->renderSquareTextures(status_bar_draws_);
 
     if (use_whole_scene)
     {
@@ -1661,13 +1678,17 @@ void BattleSceneHades::drawClassicView()
             {(rect1.x + (wave.position.x - rect0.x) * viewScaleX) * sceneToUiX,
                 float((rect1.y + (renderGroundY(wave.position) - rect0.y) * viewScaleY) * sceneToUiY)}, sizeScale));
     }
-    renderRefractedBattleScene(rings);
+    renderRefractedBattleScene(rings, air_tearing_mesh_);
 
+    const auto projectUiPoint = [&](Pointf position) -> Pointf
+    {
+        return {float(worldToUiX(position.x)), float(worldToUiY(renderGroundY(position)))};
+    };
     drawWugongEffects([&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
     {
-        return BattleVfxProjection{{float(worldToUiX(position.x)), float(worldToUiY(renderGroundY(position)))},
+        return BattleVfxProjection{projectUiPoint(position),
             BattleSceneRenderMath::projectedProjectileAngle({0, 0}, {direction.x, direction.y * .5f}), sizeScale};
-    });
+    }, projectUiPoint);
 
     for (const auto& info : draw_infos)
     {
@@ -1701,57 +1722,64 @@ void BattleSceneHades::drawClassicView()
 
 }
 
-void BattleSceneHades::drawPaperView()
+void BattleSceneHades::drawPaperGround(const Camera& camera, Texture* texture)
 {
-    auto* engine = Engine::getInstance();
-    const int sceneW = render_center_x_ * 2;
-    const int sceneH = render_center_y_ * 2;
-
-    if (camera_auto_center_ && !battle_paused_)
+    auto* renderer = Engine::getInstance()->getRenderer();
+    Engine::setColor(texture, {255, 255, 255, 255});
+    if (!paper_ground_projection_ || !camera.sameProjection(*paper_ground_projection_))
     {
-        updatePaperCameraAutoCenter(false);
+        // 鏡頭移動時只畫本幀網格，等畫面穩定才建立地面快取。
+        paper_ground_projection_ = camera;
+        paper_ground_layer_ready_ = false;
+        renderPaperGroundMesh(camera, texture);
+        return;
     }
-
-    engine->setRenderTarget("scene");
-    engine->fillColor({ 72, 94, 118, 255 }, 0, 0, sceneW, sceneH);
-    engine->fillColor({ 42, 48, 46, 255 }, 0, sceneH * 2 / 3, sceneW, sceneH / 3);
-
-    Pointf cameraCenter = { pos_.x, pos_.y, 0.0f };
-    paper_camera_distance_ = std::clamp(paper_camera_distance_, PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
-    paper_camera_height_ = std::clamp(paper_camera_height_, PAPER_CAMERA_MIN_HEIGHT, PAPER_CAMERA_MAX_HEIGHT);
-    Pointf cameraPosition = {
-        pos_.x + std::cos(paper_camera_angle_) * paper_camera_distance_,
-        pos_.y + std::sin(paper_camera_angle_) * paper_camera_distance_,
-        paper_camera_height_
-    };
-
-    if (camera_shake_updates_remaining_ > 0)
+    if (!paper_ground_layer_ready_)
     {
-        Pointf viewDir = cameraCenter - cameraPosition;
-        viewDir.z = 0;
-        viewDir = normalizeOr(viewDir, { 0, 1, 0 });
-        const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
-        const Pointf shakeOffset = paperRight * static_cast<float>(x_ * 2) + viewDir * static_cast<float>(y_ * 2);
-        cameraCenter += shakeOffset;
-        cameraPosition += shakeOffset;
+        if (!paper_ground_layer_)
+        {
+            paper_ground_layer_.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32,
+                SDL_TEXTUREACCESS_TARGET, render_center_x_ * 2, render_center_y_ * 2));
+            if (!paper_ground_layer_ || !SDL_SetTextureBlendMode(paper_ground_layer_.get(), SDL_BLENDMODE_BLEND)
+                || !SDL_SetTextureScaleMode(paper_ground_layer_.get(), SDL_SCALEMODE_NEAREST))
+            {
+                paper_ground_layer_.reset();
+                renderPaperGroundMesh(camera, texture);
+                return;
+            }
+        }
+        auto* target = SDL_GetRenderTarget(renderer);
+        if (!SDL_SetRenderTarget(renderer, paper_ground_layer_.get()))
+        {
+            renderPaperGroundMesh(camera, texture);
+            return;
+        }
+        Color drawColor;
+        SDL_GetRenderDrawColor(renderer, &drawColor.r, &drawColor.g, &drawColor.b, &drawColor.a);
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+        SDL_RenderClear(renderer);
+        SDL_SetRenderDrawColor(renderer, drawColor.r, drawColor.g, drawColor.b, drawColor.a);
+
+        // 儲存未混合的地面 RGBA，貼到場景時才與本幀天空及雲層混合。
+        SDL_BlendMode previousBlend;
+        SDL_GetTextureBlendMode(texture, &previousBlend);
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
+        renderPaperGroundMesh(camera, texture);
+        SDL_SetTextureBlendMode(texture, previousBlend);
+        SDL_SetRenderTarget(renderer, target);
+        paper_ground_layer_ready_ = true;
     }
+    SDL_RenderTexture(renderer, paper_ground_layer_.get(), nullptr, nullptr);
+}
 
-    const Camera camera(cameraPosition, cameraCenter, float(sceneW), float(sceneH), PAPER_CAMERA_FOV, 8.0f);
-    paper_sky_.render(engine, sceneW, sceneH, cameraPosition, cameraCenter);
-
-    Pointf viewDir = cameraCenter - cameraPosition;
-    viewDir.z = 0;
-    viewDir = normalizeOr(viewDir, { 0, 1, 0 });
-    const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
-
-    auto earthTexture = engine->getTexture("earth");
-    if (earthTexture)
+void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* texture)
+{
+    auto& grid = paper_ground_grid_;
+    if (grid.positions.empty())
     {
-        Engine::setColor(earthTexture, { 255, 255, 255, 255 });
-
         int earthW = 0;
         int earthH = 0;
-        Engine::getTextureSize(earthTexture, earthW, earthH);
+        Engine::getTextureSize(texture, earthW, earthH);
         const float originalW = static_cast<float>(BATTLE_COORD_COUNT * TILE_W * 2);
         const float originalH = static_cast<float>(BATTLE_COORD_COUNT * TILE_W * 2);
         const float textureW = static_cast<float>(std::max(1, earthW));
@@ -1826,23 +1854,20 @@ void BattleSceneHades::drawPaperView()
 
         const auto meshXLines = makeGroundMeshLines(minX, maxX, originalW);
         const auto meshYLines = makeGroundMeshLines(minY, maxY, originalH);
-        const int meshX = static_cast<int>(meshXLines.size()) - 1;
-        const int meshY = static_cast<int>(meshYLines.size()) - 1;
+        grid.stride = static_cast<int>(meshXLines.size());
         const float groundEdgeFadeDistance = static_cast<float>(TILE_W) * PAPER_GROUND_EDGE_FADE_TILE_COUNT;
-        const float horizonFadeStart = std::max(groundEdgeFadeDistance, originalW * PAPER_GROUND_HORIZON_FADE_START_RATIO);
-        const float horizonFadeEnd = std::max(horizonFadeStart + groundEdgeFadeDistance, originalW * PAPER_GROUND_HORIZON_FADE_END_RATIO);
+        grid.horizonFadeStart = std::max(groundEdgeFadeDistance, originalW * PAPER_GROUND_HORIZON_FADE_START_RATIO);
+        grid.horizonFadeEnd = std::max(grid.horizonFadeStart + groundEdgeFadeDistance, originalW * PAPER_GROUND_HORIZON_FADE_END_RATIO);
         const float groundCenterX = textureW * 0.5f;
         const float groundCenterY = textureH * 0.5f;
         const float groundRadialBase = std::min(textureW, textureH);
         const float groundRadialFadeStart = groundRadialBase * PAPER_GROUND_RADIAL_FADE_START_RATIO;
         const float groundRadialFadeEnd = groundRadialBase * PAPER_GROUND_RADIAL_FADE_END_RATIO;
 
-        std::vector<Pointf> world;
-        std::vector<FPoint> source;
-        std::vector<Color> colors;
-        world.reserve(meshXLines.size() * meshYLines.size());
-        source.reserve(meshXLines.size() * meshYLines.size());
-        colors.reserve(meshXLines.size() * meshYLines.size());
+        const auto vertexCount = meshXLines.size() * meshYLines.size();
+        grid.positions.reserve(vertexCount);
+        grid.uv.reserve(vertexCount);
+        grid.alpha.reserve(vertexCount);
 
         for (float sourceY : meshYLines)
         {
@@ -1861,52 +1886,69 @@ void BattleSceneHades::drawPaperView()
                 const float radialFade = 1.0f - smoothStep(groundRadialFadeStart, groundRadialFadeEnd, centerDistance);
                 alpha = std::min(alpha, 255.0f * radialFade);
 
-                world.push_back({ sourceX, sourceY, 0 });
-                source.push_back({ clampedSourceX, clampedSourceY });
-                colors.push_back({ 255, 255, 255, static_cast<uint8_t>(std::clamp(alpha, 0.0f, 255.0f)) });
+                grid.positions.push_back({sourceX, sourceY, 0});
+                grid.uv.push_back({clampedSourceX, clampedSourceY});
+                grid.alpha.push_back(static_cast<uint8_t>(std::clamp(alpha, 0.0f, 255.0f)));
             }
         }
-
-        const auto projected = camera.getProj(world);
-        std::vector<FPoint> destination;
-        destination.reserve(projected.size());
-        for (size_t i = 0; i < world.size(); ++i)
-        {
-            const float depth = projected[i].z;
-            const float horizonFade = smoothStep(horizonFadeStart, horizonFadeEnd, depth);
-            const float horizonAlpha = PAPER_GROUND_HORIZON_MIN_ALPHA
-                + (255.0f - PAPER_GROUND_HORIZON_MIN_ALPHA) * (1.0f - horizonFade);
-            colors[i].a = std::min(colors[i].a, static_cast<uint8_t>(std::clamp(horizonAlpha, 0.0f, 255.0f)));
-            destination.push_back({ static_cast<float>(projected[i].x), static_cast<float>(projected[i].y) });
-        }
-
-        std::vector<int> indices;
-        indices.reserve(meshX * meshY * 6);
-        auto indexOf = [&](int ix, int iy)
-        {
-            return iy * (meshX + 1) + ix;
-        };
-        for (int iy = 0; iy < meshY; ++iy)
-        {
-            for (int ix = 0; ix < meshX; ++ix)
-            {
-                const int i0 = indexOf(ix, iy);
-                const int i1 = indexOf(ix + 1, iy);
-                const int i2 = indexOf(ix + 1, iy + 1);
-                const int i3 = indexOf(ix, iy + 1);
-                if (projected[i0].z <= camera.getNearPlane()
-                    || projected[i1].z <= camera.getNearPlane()
-                    || projected[i2].z <= camera.getNearPlane()
-                    || projected[i3].z <= camera.getNearPlane())
-                {
-                    continue;
-                }
-                indices.insert(indices.end(), { i0, i1, i2, i2, i3, i0 });
-            }
-        }
-
-        engine->renderTextureMesh(earthTexture, destination, source, colors, indices);
     }
+    paper_mesh_uv_.clear();
+    paper_mesh_colors_.clear();
+    projectVisibleGroundTiles(camera, grid.positions, grid.stride, paper_mesh_destination_, paper_mesh_indices_,
+        [&](int index, float depth) {
+            const float fade = smoothStep(grid.horizonFadeStart, grid.horizonFadeEnd, depth);
+            const auto horizonAlpha = static_cast<std::uint8_t>(255 * (1.0f - fade));
+            paper_mesh_uv_.push_back(grid.uv[index]);
+            paper_mesh_colors_.push_back({255, 255, 255, std::min(grid.alpha[index], horizonAlpha)});
+        });
+    Engine::getInstance()->renderTextureMesh(texture, paper_mesh_destination_, paper_mesh_uv_,
+        paper_mesh_colors_, paper_mesh_indices_);
+}
+
+void BattleSceneHades::drawPaperView()
+{
+    auto* engine = Engine::getInstance();
+    const int sceneW = render_center_x_ * 2;
+    const int sceneH = render_center_y_ * 2;
+
+    if (camera_auto_center_ && !battle_paused_)
+    {
+        updatePaperCameraAutoCenter(false);
+    }
+
+    engine->setRenderTarget("scene");
+    engine->fillColor({ 72, 94, 118, 255 }, 0, 0, sceneW, sceneH);
+    engine->fillColor({ 42, 48, 46, 255 }, 0, sceneH * 2 / 3, sceneW, sceneH / 3);
+
+    Pointf cameraCenter = { pos_.x, pos_.y, 0.0f };
+    paper_camera_distance_ = std::clamp(paper_camera_distance_, PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
+    paper_camera_height_ = std::clamp(paper_camera_height_, PAPER_CAMERA_MIN_HEIGHT, PAPER_CAMERA_MAX_HEIGHT);
+    Pointf cameraPosition = {
+        pos_.x + std::cos(paper_camera_angle_) * paper_camera_distance_,
+        pos_.y + std::sin(paper_camera_angle_) * paper_camera_distance_,
+        paper_camera_height_
+    };
+
+    if (camera_shake_updates_remaining_ > 0)
+    {
+        Pointf viewDir = cameraCenter - cameraPosition;
+        viewDir.z = 0;
+        viewDir = normalizeOr(viewDir, { 0, 1, 0 });
+        const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
+        const Pointf shakeOffset = paperRight * static_cast<float>(x_ * 2) + viewDir * static_cast<float>(y_ * 2);
+        cameraCenter += shakeOffset;
+        cameraPosition += shakeOffset;
+    }
+
+    const Camera camera(cameraPosition, cameraCenter, float(sceneW), float(sceneH), PAPER_CAMERA_FOV, 8.0f);
+    paper_sky_.render(engine, sceneW, sceneH, cameraPosition, cameraCenter);
+
+    Pointf viewDir = cameraCenter - cameraPosition;
+    viewDir.z = 0;
+    viewDir = normalizeOr(viewDir, { 0, 1, 0 });
+    const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
+
+    if (auto* earth = engine->getTexture("earth")) drawPaperGround(camera, earth);
 
     for (const auto& area : area_effects_.areas)
     {
@@ -2516,8 +2558,9 @@ void BattleSceneHades::drawPaperView()
         const auto projected = camera.project(barWorld);
         if (projected.z <= camera.getNearPlane()) continue;
         // 條以螢幕像素繪製，留白同樣用螢幕距離，避免遠景時又壓住頭部。
-        renderExtraRoleInfo(unit, projected.x, projected.y - 26);
+        collectRoleStatusBars(unit, projected.x, projected.y - 26);
     }
+    engine->renderSquareTextures(status_bar_draws_);
 
     std::vector<BattleAirTearingRing> rings;
     for (const auto& wave : air_tearing_.waves())
@@ -2531,18 +2574,22 @@ void BattleSceneHades::drawPaperView()
         rings.push_back(BattleAirTearing::project(wave,
             {projected[0].x * scale.x, projected[0].y * scale.y}, worldToScreen));
     }
-    renderRefractedBattleScene(rings);
+    renderRefractedBattleScene(rings, air_tearing_mesh_);
 
+    const Pointf uiScale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
     drawWugongEffects([&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
     {
-        if (camera.getDepth(position) <= camera.getNearPlane()) return {};
-        const auto points = camera.getProj({position, position + direction * 24,
-            position + paperRight * 24});
-        const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
-        const FPoint delta{(points[1].x - points[0].x) * scale.x, (points[1].y - points[0].y) * scale.y};
-        return BattleVfxProjection{{points[0].x * scale.x, points[0].y * scale.y},
-            std::atan2(delta.y, delta.x), std::hypot((points[2].x - points[0].x) * scale.x,
-                (points[2].y - points[0].y) * scale.y) / 24};
+        const auto anchor = camera.project(position);
+        if (anchor.z <= camera.getNearPlane()) return {};
+        const auto tip = camera.project(position + direction * 24);
+        const auto edge = camera.project(position + paperRight * 24);
+        const float x = (edge.x - anchor.x) * uiScale.x, y = (edge.y - anchor.y) * uiScale.y;
+        return BattleVfxProjection{{anchor.x * uiScale.x, anchor.y * uiScale.y},
+            std::atan2((tip.y - anchor.y) * uiScale.y, (tip.x - anchor.x) * uiScale.x), std::sqrt(x * x + y * y) / 24};
+    }, [&](Pointf position) -> std::optional<Pointf> {
+        const auto projected = camera.project(position);
+        if (projected.z <= camera.getNearPlane()) return {};
+        return Pointf{projected.x * uiScale.x, projected.y * uiScale.y};
     });
 
     /* Temporarily disabled companion labels for the texture-placement diagnostics above.
@@ -3348,7 +3395,7 @@ void BattleSceneHades::advanceScenePresentationFrame()
     }
 }
 
-void BattleSceneHades::renderExtraRoleInfo(
+void BattleSceneHades::collectRoleStatusBars(
     const KysChess::Battle::BattleRuntimeUnit& unit,
     double x,
     double statusBarY)
@@ -3365,39 +3412,32 @@ void BattleSceneHades::renderExtraRoleInfo(
     const int mpBarY = hpBarY + (ROLE_STATUS_BAR_MP_Y - ROLE_STATUS_BAR_Y);
     const int extraBarY = hpBarY + (ROLE_STATUS_BAR_FROZEN_Y - ROLE_STATUS_BAR_Y);
 
-    auto renderOutline = [&](int bar_x, int bar_y, int width, int height, Color color, int alpha)
+    const auto addRectangle = [&](Rect rect, Color color, std::uint8_t alpha)
     {
-        Rect top = { bar_x - 1, bar_y - 1, width + 2, 1 };
-        Rect bottom = { bar_x - 1, bar_y + height, width + 2, 1 };
-        Rect left = { bar_x - 1, bar_y, 1, height };
-        Rect right = { bar_x + width, bar_y, 1, height };
-        Engine::getInstance()->renderSquareTexture(&top, color, alpha);
-        Engine::getInstance()->renderSquareTexture(&bottom, color, alpha);
-        Engine::getInstance()->renderSquareTexture(&left, color, alpha);
-        Engine::getInstance()->renderSquareTexture(&right, color, alpha);
+        if (rect.w <= 0) return;
+        color.a = alpha;
+        status_bar_draws_.push_back({rect, color});
+    };
+    const auto addOutline = [&](int bar_x, int bar_y, int width, int height, Color color, std::uint8_t alpha)
+    {
+        addRectangle({bar_x - 1, bar_y - 1, width + 2, 1}, color, alpha);
+        addRectangle({bar_x - 1, bar_y + height, width + 2, 1}, color, alpha);
+        addRectangle({bar_x - 1, bar_y, 1, height}, color, alpha);
+        addRectangle({bar_x + width, bar_y, 1, height}, color, alpha);
     };
 
     auto renderBar = [&](int bar_y, int cur, int max, Color background_color, Color shadow_color,
-        int height = ROLE_STATUS_BAR_HEIGHT, int fillAlpha = 192)
+        int height = ROLE_STATUS_BAR_HEIGHT, std::uint8_t fillAlpha = 192)
     {
         if (max <= 0)
         {
             return;
         }
 
-        double perc = std::clamp(static_cast<double>(cur) / max, 0.0, 1.0);
-        double alpha = 1;
-
-        // Draw full background bar (max HP/MP) - shadow
-        Rect r_bg = { barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, height };
-        Engine::getInstance()->renderSquareTexture(&r_bg, shadow_color, 128 * alpha);
-
-        // Draw current HP/MP bar on top (percentage of max)
-        Rect r1 = { barLeft, bar_y, int(perc * ROLE_STATUS_BAR_WIDTH), height };
-        Engine::getInstance()->renderSquareTexture(&r1, background_color, fillAlpha * alpha);
-
-        // Draw outline
-        if (height > 2) renderOutline(barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, height, outline_color, 128 * alpha);
+        const double fraction = std::clamp(static_cast<double>(cur) / max, 0.0, 1.0);
+        addRectangle({barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, height}, shadow_color, 128);
+        addRectangle({barLeft, bar_y, int(fraction * ROLE_STATUS_BAR_WIDTH), height}, background_color, fillAlpha);
+        if (height > 2) addOutline(barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, height, outline_color, 128);
     };
 
     if (unit.feignedDeathFrames > 0)
@@ -3433,8 +3473,7 @@ void BattleSceneHades::renderExtraRoleInfo(
             const int spacing = ROLE_STATUS_BAR_WIDTH / bound.rule().everyNthEvent;
             for (int star = 0; star < bound.rule().everyNthEvent; ++star)
             {
-                Rect point{barLeft + star * spacing, hpBarY - 3, 3, 2};
-                Engine::getInstance()->renderSquareTexture(&point,
+                addRectangle({barLeft + star * spacing, hpBarY - 3, 3, 2},
                     star < count ? Color{255, 225, 130, 255} : Color{75, 75, 90, 255}, 255);
             }
             break;
@@ -3460,8 +3499,7 @@ void BattleSceneHades::renderExtraRoleInfo(
                 ROLE_STATUS_BAR_WIDTH);
             int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
             // 金色半透明覆蓋整段血條，仍可辨識底下的敵我色。
-            Rect shieldRect = { barLeft, bar_y, visibleShieldWidth, ROLE_STATUS_BAR_HEIGHT };
-            Engine::getInstance()->renderSquareTexture(&shieldRect, { 250, 200, 0, 255 }, 136);
+            addRectangle({barLeft, bar_y, visibleShieldWidth, ROLE_STATUS_BAR_HEIGHT}, {250, 200, 0, 255}, 136);
         }
 
         const bool hasDamageBlocks = [&]()
@@ -3484,7 +3522,7 @@ void BattleSceneHades::renderExtraRoleInfo(
             Color protectionColor = hasDamageBlocks
                 ? Color{ 135, 215, 255, 255 }
                 : Color{ 255, 170, 95, 255 };
-            renderOutline(barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, ROLE_STATUS_BAR_HEIGHT, protectionColor, 220);
+            addOutline(barLeft, bar_y, ROLE_STATUS_BAR_WIDTH, ROLE_STATUS_BAR_HEIGHT, protectionColor, 220);
         }
     }
 

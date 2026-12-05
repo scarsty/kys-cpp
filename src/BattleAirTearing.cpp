@@ -8,6 +8,21 @@
 namespace
 {
 constexpr float AirTearingIntensity = 0.50f;
+constexpr float BandCutoff = 3.0f;
+
+bool intersects(const BattleAirTearingRing& ring, Pointf minimum, Pointf maximum)
+{
+    if (ring.strength == 0) return false;
+    const float nearX = ring.center.x - std::clamp(ring.center.x, minimum.x, maximum.x);
+    const float nearY = ring.center.y - std::clamp(ring.center.y, minimum.y, maximum.y);
+    const float outer = ring.radius + BandCutoff * ring.width;
+    if (nearX * nearX + nearY * nearY > outer * outer) return false;
+    const float inner = ring.radius - BandCutoff * ring.width;
+    if (inner <= 0) return true;
+    const float farX = std::max(std::abs(ring.center.x - minimum.x), std::abs(ring.center.x - maximum.x));
+    const float farY = std::max(std::abs(ring.center.y - minimum.y), std::abs(ring.center.y - maximum.y));
+    return farX * farX + farY * farY >= inner * inner;
+}
 }
 
 void BattleAirTearing::clear()
@@ -67,7 +82,7 @@ BattleAirTearingRing BattleAirTearing::project(
     const float radius = wave.maxRadius * (1.0f - remaining * remaining);
     const float onset = std::min(1.0f, wave.ageFrames / 2.0f);
     return {center, radius * worldToScreenScale, (14.0f + radius * 0.14f) * worldToScreenScale,
-        wave.strength * worldToScreenScale * onset * std::pow(remaining, 1.5f)};
+        wave.strength * worldToScreenScale * onset * remaining * std::sqrt(remaining)};
 }
 
 Pointf BattleAirTearing::sourceSample(
@@ -77,23 +92,79 @@ Pointf BattleAirTearing::sourceSample(
     Pointf displacement;
     for (const auto& ring : rings)
     {
-        const Pointf offset = destination - ring.center;
-        const float distance = std::hypot(offset.x, offset.y);
-        if (distance == 0.0f || ring.strength == 0.0f) continue;
+        if (ring.strength == 0.0f) continue;
         assert(ring.width > 0.0f);
+        const float x = destination.x - ring.center.x;
+        const float y = destination.y - ring.center.y;
+        const float distanceSquared = x * x + y * y;
+        const float outer = ring.radius + BandCutoff * ring.width;
+        const float inner = std::max(0.0f, ring.radius - BandCutoff * ring.width);
+        if (distanceSquared == 0 || distanceSquared > outer * outer || distanceSquared < inner * inner) continue;
+        const float distance = std::sqrt(distanceSquared);
         const float bandDistance = (distance - ring.radius) / ring.width;
-        if (std::abs(bandDistance) > 3.0f) continue;
-    const float amplitude = ring.strength * (1.0f - 2.0f * bandDistance)
-        * std::exp(-2.0f * bandDistance * bandDistance);
-        displacement += offset * (amplitude / distance);
+        const float amplitude = ring.strength * (1.0f - 2.0f * bandDistance)
+            * std::exp(-2.0f * bandDistance * bandDistance) / distance;
+        displacement.x += x * amplitude;
+        displacement.y += y * amplitude;
     }
+    if (displacement.x == 0 && displacement.y == 0) return destination;
     constexpr float MaxDisplacement = 10.0f * AirTearingIntensity;
-    const float magnitude = displacement.norm();
-    if (magnitude > MaxDisplacement) displacement *= MaxDisplacement / magnitude;
+    const float magnitudeSquared = displacement.x * displacement.x + displacement.y * displacement.y;
+    if (magnitudeSquared > MaxDisplacement * MaxDisplacement)
+        displacement *= MaxDisplacement / std::sqrt(magnitudeSquared);
     // 邊界固定，避免取樣移出場景而產生黑邊或拉伸。
     const float edgeDistance = std::min({destination.x, destination.y,
         canvas.x - destination.x, canvas.y - destination.y});
     displacement *= std::clamp(edgeDistance / 24.0f, 0.0f, 1.0f);
     const auto source = destination + displacement;
     return {std::clamp(source.x, 0.0f, canvas.x), std::clamp(source.y, 0.0f, canvas.y)};
+}
+
+bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
+    std::span<const BattleAirTearingRing> rings)
+{
+    destination.clear();
+    source.clear();
+    indices.clear();
+    const Pointf bounds{canvas.x, canvas.y};
+    if (std::ranges::none_of(rings, [&](const auto& ring) { return intersects(ring, {}, bounds); })) return false;
+
+    // 只細分與折射波帶相交的區塊，其餘區塊用原始取樣座標繪製。
+    constexpr int Columns = 160;
+    constexpr int Rows = 90;
+    constexpr int TileCells = 8;
+    const float stepX = canvas.x / Columns, stepY = canvas.y / Rows;
+    const float textureScaleX = textureSize.x / canvas.x, textureScaleY = textureSize.y / canvas.y;
+    std::vector<BattleAirTearingRing> localRings;
+    localRings.reserve(rings.size());
+    for (int y = 0; y < Rows; y += TileCells)
+        for (int x = 0; x < Columns; x += TileCells)
+        {
+            const int cellsX = std::min(TileCells, Columns - x), cellsY = std::min(TileCells, Rows - y);
+            const Pointf minimum{x * stepX, y * stepY};
+            const Pointf maximum{(x + cellsX) * stepX, (y + cellsY) * stepY};
+            localRings.clear();
+            for (const auto& ring : rings)
+                if (intersects(ring, minimum, maximum)) localRings.push_back(ring);
+
+            const bool distort = !localRings.empty();
+            const int columns = distort ? cellsX : 1, rows = distort ? cellsY : 1;
+            const int strideX = distort ? 1 : cellsX, strideY = distort ? 1 : cellsY;
+            const int base = static_cast<int>(destination.size());
+            for (int row = 0; row <= rows; ++row)
+                for (int column = 0; column <= columns; ++column)
+                {
+                    const Pointf point{(x + column * strideX) * stepX, (y + row * strideY) * stepY};
+                    const auto sample = distort ? BattleAirTearing::sourceSample(point, bounds, localRings) : point;
+                    destination.push_back({point.x, point.y});
+                    source.push_back({sample.x * textureScaleX, sample.y * textureScaleY});
+                    if (row < rows && column < columns)
+                    {
+                        const int a = base + row * (columns + 1) + column;
+                        const int b = a + columns + 1;
+                        indices.insert(indices.end(), {a, a + 1, b, a + 1, b + 1, b});
+                    }
+                }
+        }
+    return true;
 }

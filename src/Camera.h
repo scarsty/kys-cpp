@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "Point.h"
+#include <array>
 #include <vector>
 
 class Camera
@@ -13,8 +14,11 @@ public:
 
     Pointf project(Pointf point) const;
     std::vector<Pointf> getProj(const std::vector<Pointf>& points) const;
+    bool groundRectMayBeVisible(Pointf minimum, Pointf maximum) const;
+    bool sameProjection(const Camera& other) const;
 
 private:
     Pointf position_, forward_, right_, up_;
+    std::array<Pointf, 4> sides_;
     float halfWidth_{}, halfHeight_{}, focal_{}, near_plane_{};
 };

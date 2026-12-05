@@ -3,6 +3,15 @@
 Debug/*
 Release/*
 work/*
+!/work/game-dev/
+/work/game-dev/*
+!/work/game-dev/resource/
+/work/game-dev/resource/*
+!/work/game-dev/resource/sky/
+/work/game-dev/resource/sky/*
+!/work/game-dev/resource/sky/paper-sky/
+/work/game-dev/resource/sky/paper-sky/*
+!/work/game-dev/resource/sky/paper-sky/0.webp
 *.tlog
 *.idb
 *.iobj

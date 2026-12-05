@@ -1,6 +1,13 @@
 {
   "overlay-ports": [
-    "../android/ports",
     "ports"
+  ],
+  "registries": [
+    {
+      "kind": "git",
+      "repository": "https://github.com/microsoft/vcpkg",
+      "baseline": "82a12286b87933ba253617ab98a0494671317cc3",
+      "packages": ["sdl3", "sdl3-image", "sdl3-mixer", "sdl3-ttf"]
+    }
   ]
 }

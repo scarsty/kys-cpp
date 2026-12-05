@@ -216,12 +216,11 @@ inline Pointf battleStrikePosition(const BattleAttackEffect& effect, Pointf posi
     return effect.LaunchMuzzle + (position - effect.LaunchMuzzle) * t;
 }
 
-inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& effect, Pointf position)
+inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const BattleAttackEffect& effect, Pointf position)
 {
     using KysChess::Battle::BattleAttackForm;
     const auto color = battleAttackLightColor(effect);
     const float alpha = battleAttackRenderAlpha(effect) / 255.0f * battleFormVfxScale(effect.AttackForm);
-    std::vector<BattleFogLight> lights;
     if (KysChess::Battle::isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight)
     {
         const float radius = (position - effect.TravelOrigin).norm();
@@ -234,7 +233,7 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
             lights.push_back({point + Pointf{0, 0, 24},
                 125, color, alpha * .30f, alpha * .75f});
         }
-        return lights;
+        return;
     }
     if (effect.AttackForm == BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight)
     {
@@ -242,7 +241,7 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
         for (int i = 0; i <= steps; ++i)
             lights.push_back({effect.TravelOrigin + (effect.TravelTarget - effect.TravelOrigin) * (float(i) / steps)
                 + Pointf{0, 0, BattleQiHeight}, 135, color, alpha * .35f, alpha * .85f});
-        return lights;
+        return;
     }
     const bool directional = battleAttackUsesDirectionalSprite(effect);
     const bool melee = effect.WugongPhase == BattleVfxPhase::Strike;
@@ -263,7 +262,6 @@ inline std::vector<BattleFogLight> battleAttackLights(const BattleAttackEffect& 
     lights.push_back({position, effect.UltimateCast ? 175.0f : 150.0f, color,
         impact ? 0.0f : strength * alpha * (effect.UltimateCast ? .65f : .40f),
         directional ? .95f * strength * alpha * release : .25f * strength * alpha});
-    return lights;
 }
 
 // 兩種視角共用實際位置殘影；不以速度外推，以免反彈後尾跡穿牆。

@@ -74,6 +74,9 @@ android {
     sourceSets {
         main {
             assets.srcDirs = ['src/main/assets']
+            java.srcDir '../vcpkg_installed/arm64-android/share/sdl3-android-java/java'
+            // SDL 的 Java 與原生函式庫必須使用相同版本。
+            java.exclude { it.file.toPath().startsWith(file('src/main/java/org/libsdl').toPath()) }
         }
     }
 }

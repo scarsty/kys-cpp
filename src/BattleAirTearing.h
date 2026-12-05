@@ -3,6 +3,7 @@
 #include "Point.h"
 #include "battle/BattlePresentation.h"
 
+#include <SDL3/SDL_rect.h>
 #include <span>
 #include <vector>
 
@@ -22,6 +23,15 @@ struct BattleAirTearingRing
     float radius{};
     float width{};
     float strength{};
+};
+
+struct BattleAirTearingMesh
+{
+    std::vector<SDL_FPoint> destination;
+    std::vector<SDL_FPoint> source;
+    std::vector<int> indices;
+
+    bool build(SDL_FPoint canvas, SDL_FPoint textureSize, std::span<const BattleAirTearingRing> rings);
 };
 
 class BattleAirTearing

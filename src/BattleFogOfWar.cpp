@@ -7,6 +7,9 @@
 
 namespace
 {
+constexpr float LightBucketSize = 144.0f;
+constexpr unsigned SightCacheBits = 13;
+
 float falloff(float t)
 {
     return 1.0f - t * t * (3.0f - 2.0f * t);
@@ -25,8 +28,14 @@ void BattleFogOfWar::reset(int cells, float cellSize, std::vector<std::uint8_t> 
     cells_ = cells;
     cellSize_ = cellSize;
     blockers_ = std::move(blockers);
+    sight_cache_.assign(1u << SightCacheBits, 0);
     visible_.assign(blockers_.size(), 0.0f);
+    sight_allies_.clear();
+    sight_radius_ = 0;
     lights_.clear();
+    light_bucket_width_ = 1 + static_cast<int>(extent() / LightBucketSize);
+    light_buckets_.clear();
+    light_buckets_.resize(light_bucket_width_ * light_bucket_width_);
 }
 
 Pointf BattleFogOfWar::nodePosition(int x, int y) const
@@ -41,6 +50,25 @@ bool BattleFogOfWar::blocked(int x, int y) const
 }
 
 bool BattleFogOfWar::lineOfSight(int x0, int y0, int x1, int y1) const
+{
+    if (x0 == x1 && y0 == y1) return true;
+    if (x0 < 0 || y0 < 0 || x1 < 0 || y1 < 0 || x0 > cells_ || y0 > cells_ || x1 > cells_ || y1 > cells_)
+        return traceLineOfSight(x0, y0, x1, y1);
+
+    // 地圖遮擋固定，同一格內的彈道與受光網格共用射線結果。
+    // 目標牆面仍可見，因此來源與目標的順序也要保留。
+    const auto from = std::uint64_t(y0 * textureSize() + x0);
+    const auto to = std::uint64_t(y1 * textureSize() + x1);
+    const auto key = 1 + from * blockers_.size() + to;
+    const auto slot = key * 0x9e3779b97f4a7c15ULL >> (64 - SightCacheBits);
+    auto& entry = sight_cache_[slot];
+    if (entry >> 1 == key) return (entry & 1) != 0;
+    const bool sight = traceLineOfSight(x0, y0, x1, y1);
+    entry = (key << 1) | static_cast<std::uint64_t>(sight);
+    return sight;
+}
+
+bool BattleFogOfWar::traceLineOfSight(int x0, int y0, int x1, int y1) const
 {
     const int dx = std::abs(x1 - x0);
     const int dy = std::abs(y1 - y0);
@@ -76,14 +104,18 @@ bool BattleFogOfWar::lineOfSight(int x0, int y0, int x1, int y1) const
     return true;
 }
 
-void BattleFogOfWar::update(std::span<const Pointf> allies, float sightRadius,
-    std::span<const BattleFogLight> lights)
+bool BattleFogOfWar::updateVisibility(std::span<const Pointf> allies, float sightRadius)
 {
     assert(cells_ > 0 && sightRadius > 0);
+    if (sightRadius == sight_radius_ && std::ranges::equal(allies, sight_allies_,
+        [](Pointf a, Pointf b) { return a.x == b.x && a.y == b.y; })) return false;
+    sight_radius_ = sightRadius;
+    sight_allies_.assign(allies.begin(), allies.end());
     std::fill(visible_.begin(), visible_.end(), 0.0f);
     const int radius = static_cast<int>(std::ceil(sightRadius / cellSize_));
     const float radiusSquared = sightRadius * sightRadius;
     const float inner = sightRadius * 0.65f;
+    const float innerSquared = inner * inner;
     const float inverseFadeWidth = 1.0f / (sightRadius - inner);
     for (const auto& ally : allies)
     {
@@ -96,26 +128,43 @@ void BattleFogOfWar::update(std::span<const Pointf> allies, float sightRadius,
                 const auto position = nodePosition(x, y);
                 const float dx = position.x - ally.x, dy = position.y - ally.y;
                 const float distanceSquared = dx * dx + dy * dy;
-                if (distanceSquared >= radiusSquared || !lineOfSight(cx, cy, x, y)) continue;
                 const auto index = y * textureSize() + x;
-                const float t = std::clamp((std::sqrt(distanceSquared) - inner) * inverseFadeWidth, 0.0f, 1.0f);
-                visible_[index] = std::max(visible_[index], falloff(t));
+                if (visible_[index] == 1.0f || distanceSquared >= radiusSquared) continue;
+                const float sight = distanceSquared <= innerSquared ? 1.0f
+                    : falloff(std::clamp((std::sqrt(distanceSquared) - inner) * inverseFadeWidth, 0.0f, 1.0f));
+                if (sight > visible_[index] && lineOfSight(cx, cy, x, y)) visible_[index] = sight;
             }
         }
     }
-    setLights(lights);
+    return true;
+}
+
+int BattleFogOfWar::lightBucketCoordinate(float position) const
+{
+    return std::clamp(static_cast<int>(position * (1.0f / LightBucketSize)), 0, light_bucket_width_ - 1);
 }
 
 void BattleFogOfWar::setLights(std::span<const BattleFogLight> lights)
 {
     lights_.clear();
     lights_.reserve(lights.size());
+    for (auto& bucket : light_buckets_) bucket.clear();
     for (const auto& light : lights)
     {
         assert(light.radius > 0 && light.strength >= 0 && light.actorStrength >= 0);
+        if (light.strength == 0 && light.actorStrength == 0) continue;
+        const auto index = lights_.size();
         lights_.push_back({light, light.radius * light.radius, 1.0f / light.radius,
             static_cast<int>(std::round(light.position.x / cellSize_)),
             static_cast<int>(std::round(light.position.y / cellSize_))});
+        // 軸對齊範圍只用於粗篩，取樣時仍檢查實際距離及牆面遮擋。
+        const int x0 = lightBucketCoordinate(light.position.x - light.radius);
+        const int x1 = lightBucketCoordinate(light.position.x + light.radius);
+        const int y0 = lightBucketCoordinate(light.position.y - light.radius);
+        const int y1 = lightBucketCoordinate(light.position.y + light.radius);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+                light_buckets_[y * light_bucket_width_ + x].push_back(index);
     }
 }
 
@@ -174,17 +223,22 @@ bool BattleFogOfWar::hasLightInBounds(Pointf minimum, Pointf maximum, bool groun
 
 BattleSurfaceLight BattleFogOfWar::surfaceLight(Pointf position, bool ground) const
 {
+    if (lights_.empty()) return {};
+    const auto& bucket = light_buckets_[lightBucketCoordinate(position.y) * light_bucket_width_
+        + lightBucketCoordinate(position.x)];
+    if (bucket.empty()) return {};
+    const int cellX = static_cast<int>(std::round(position.x / cellSize_));
+    const int cellY = static_cast<int>(std::round(position.y / cellSize_));
     float strongest{};
     Pointf primary, total;
-    for (const auto& prepared : lights_)
+    for (const auto index : bucket)
     {
+        const auto& prepared = lights_[index];
         const auto& light = prepared.light;
         const float gain = ground ? light.strength : light.actorStrength;
+        if (gain == 0) continue;
         const float distanceSquared = lengthSquared(light.position - position);
-        if (gain == 0 || distanceSquared >= prepared.radiusSquared) continue;
-        const int cellX = static_cast<int>(std::round(position.x / cellSize_));
-        const int cellY = static_cast<int>(std::round(position.y / cellSize_));
-        if (!lineOfSight(prepared.cellX, prepared.cellY, cellX, cellY)) continue;
+        if (distanceSquared >= prepared.radiusSquared || !lineOfSight(prepared.cellX, prepared.cellY, cellX, cellY)) continue;
         const float strength = falloff(std::sqrt(distanceSquared) * prepared.inverseRadius) * gain;
         const Pointf irradiance{light.color.r * strength, light.color.g * strength, light.color.b * strength};
         total += irradiance;

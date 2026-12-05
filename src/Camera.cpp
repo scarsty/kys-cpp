@@ -37,6 +37,9 @@ Camera::Camera(Pointf position, Pointf center, float width, float height, float 
     up_ = cross(right_, forward_);
     const float fovRadians = fov * std::numbers::pi_v<float> / 180.0f;
     focal_ = halfHeight_ / std::tan(fovRadians * 0.5f);
+    const auto horizontal = forward_ * (halfWidth_ / focal_);
+    const auto vertical = forward_ * (halfHeight_ / focal_);
+    sides_ = {horizontal + right_, horizontal - right_, vertical + up_, vertical - up_};
 }
 
 float Camera::getDepth(const Pointf& p) const
@@ -48,8 +51,9 @@ Pointf Camera::project(Pointf point) const
 {
     const auto relative = point - position_;
     const float z = std::max(dot(relative, forward_), near_plane_);
-    return {halfWidth_ + dot(relative, right_) * focal_ / z,
-        halfHeight_ - dot(relative, up_) * focal_ / z, z};
+    const float scale = focal_ / z;
+    return {halfWidth_ + dot(relative, right_) * scale,
+        halfHeight_ - dot(relative, up_) * scale, z};
 }
 
 std::vector<Pointf> Camera::getProj(const std::vector<Pointf>& points) const
@@ -58,4 +62,26 @@ std::vector<Pointf> Camera::getProj(const std::vector<Pointf>& points) const
     out.reserve(points.size());
     for (const auto& point : points) out.push_back(project(point));
     return out;
+}
+
+bool Camera::groundRectMayBeVisible(Pointf minimum, Pointf maximum) const
+{
+    const auto center = (minimum + maximum) * .5f - position_;
+    const float halfX = (maximum.x - minimum.x) * .5f;
+    const float halfY = (maximum.y - minimum.y) * .5f;
+    // 只在整個區塊位於同一裁切平面外時捨棄，跨越近裁面或畫面邊緣的區塊照常處理。
+    const auto outside = [&](Pointf normal, float boundary) {
+        constexpr float tolerance = .01f;
+        const float farthest = dot(center, normal) + halfX * std::abs(normal.x) + halfY * std::abs(normal.y);
+        return farthest < boundary - tolerance;
+    };
+    return !outside(forward_, near_plane_) && std::ranges::none_of(sides_, [&](Pointf side) { return outside(side, 0); });
+}
+
+bool Camera::sameProjection(const Camera& other) const
+{
+    const auto samePoint = [](Pointf a, Pointf b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    return samePoint(position_, other.position_) && samePoint(forward_, other.forward_)
+        && halfWidth_ == other.halfWidth_ && halfHeight_ == other.halfHeight_ && focal_ == other.focal_
+        && near_plane_ == other.near_plane_;
 }

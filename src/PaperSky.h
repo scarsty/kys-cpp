@@ -3,12 +3,14 @@
 #include "Point.h"
 #include "Types.h"
 
+#include <memory>
 #include <vector>
 
 class PaperSky
 {
 public:
     static constexpr float CameraFov = 60.0f;
+    static constexpr const char* PanoramaGroup = "sky/paper-sky";
 
     void reset();
     void generateClouds();
@@ -37,14 +39,14 @@ private:
     };
 
     static constexpr float Pi = 3.14159265358979323846f;
-    static constexpr const char* TexturePath = "resource/sky/paper-sky.png";
     static constexpr float HorizonRatio = 0.74f;
 
     float yaw_ = 0.0f;
     bool yaw_initialized_ = false;
     SkyMode sky_mode_ = SkyMode::Day;
-    Texture* texture_ = nullptr;
-    bool texture_tried_ = false;
+    std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> gradient_{nullptr, SDL_DestroyTexture};
+    int gradient_height_{};
+    int gradient_source_height_{};
     std::vector<Cloud> clouds_;
 
     static float smoothStep(float edge0, float edge1, float value);
@@ -52,15 +54,8 @@ private:
     float normalizeAngle(float angle) const;
     float horizontalFovRadians(int viewportWidth, int viewportHeight) const;
     int destinationHeight(int horizonY, int viewportHeight) const;
-    Texture* texture();
-    void fillDisk(Engine* engine, int centerX, int centerY, int radius,
-        Color innerColor, Color outerColor) const;
-    void fillVerticalGradient(Engine* engine, int width, int y0, int y1,
-        Color topColor, Color bottomColor, int bandHeight) const;
-    void fillStretchedVerticalGradient(Engine* engine, int width, int y0, int visibleY1, int gradientY1,
-        Color topColor, Color bottomColor, int bandHeight) const;
-    void renderFallbackGradient(Engine* engine, int viewportWidth, int viewportHeight, int horizonY) const;
-    void renderTextureBackdrop(Engine* engine, int viewportWidth, int viewportHeight) const;
+    static Texture* texture();
+    void renderGradient(Engine* engine, int width, int height, int sourceHeight);
     void renderTextureQuad(Engine* engine, Texture* texture, float x, float y, float w, float h,
         float sourceX, float sourceY, float sourceW, float sourceH, Color color) const;
     void renderWrappedTexture(Engine* engine, Texture* skyTexture, int viewportWidth, int viewportHeight,
@@ -69,6 +64,4 @@ private:
         float pitch, float yaw, float horizontalFov) const;
     void renderStars(Engine* engine, int viewportWidth, int viewportHeight, int horizonY,
         float yaw, float horizontalFov) const;
-    void renderProgramSky(Engine* engine, int viewportWidth, int viewportHeight, int horizonY,
-        float pitch, float yaw, float horizontalFov) const;
 };

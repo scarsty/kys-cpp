@@ -10,10 +10,31 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace BattleSceneRenderMath
 {
+inline bool hasLightColor(Color color)
+{
+    return (color.r | color.g | color.b) != 0;
+}
+
+inline void collectLitTriangles(std::span<const Color> colors, std::span<const int> indices,
+    std::vector<int>& litIndices)
+{
+    assert(indices.size() % 3 == 0);
+    litIndices.clear();
+    litIndices.reserve(indices.size());
+    for (std::size_t i = 0; i < indices.size(); i += 3)
+    {
+        const int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+        // 保留受光與陰影之間的插值，只省略三個角都沒有加光的三角形。
+        if (hasLightColor(colors[a]) || hasLightColor(colors[b]) || hasLightColor(colors[c]))
+            litIndices.insert(litIndices.end(), {a, b, c});
+    }
+}
+
 struct SpriteSurfaceMesh
 {
     std::vector<Pointf> local;
@@ -21,11 +42,24 @@ struct SpriteSurfaceMesh
     std::vector<int> indices;
 };
 
-inline SpriteSurfaceMesh spriteSurfaceMesh(FPoint size, FPoint anchor, float cellSize)
+inline SpriteSurfaceMesh spriteSurfaceMesh(FPoint size, FPoint anchor, float cellSize,
+    const std::optional<Rect>& alphaBounds = std::nullopt)
 {
     assert(size.x > 0 && size.y > 0 && cellSize > 0);
-    const int columns = static_cast<int>(std::ceil(size.x / cellSize));
-    const int rows = static_cast<int>(std::ceil(size.y / cellSize));
+    const int fullColumns = static_cast<int>(std::ceil(size.x / cellSize));
+    const int fullRows = static_cast<int>(std::ceil(size.y / cellSize));
+    int firstColumn = 0, firstRow = 0;
+    int columns = fullColumns, rows = fullRows;
+    if (alphaBounds)
+    {
+        const auto& [x, y, w, h] = *alphaBounds;
+        if (w == 0 || h == 0) return {};
+        // 保留原網格的取樣位置及一個像素的濾波邊界。
+        firstColumn = static_cast<int>(std::max(0, x - 1) * fullColumns / size.x);
+        firstRow = static_cast<int>(std::max(0, y - 1) * fullRows / size.y);
+        columns = std::min(fullColumns, static_cast<int>(std::ceil((x + w + 1) * fullColumns / size.x))) - firstColumn;
+        rows = std::min(fullRows, static_cast<int>(std::ceil((y + h + 1) * fullRows / size.y))) - firstRow;
+    }
     SpriteSurfaceMesh mesh;
     mesh.local.reserve((columns + 1) * (rows + 1));
     mesh.source.reserve(mesh.local.capacity());
@@ -33,8 +67,8 @@ inline SpriteSurfaceMesh spriteSurfaceMesh(FPoint size, FPoint anchor, float cel
     for (int row = 0; row <= rows; ++row)
         for (int column = 0; column <= columns; ++column)
         {
-            const float x = size.x * column / columns;
-            const float y = size.y * row / rows;
+            const float x = size.x * (firstColumn + column) / fullColumns;
+            const float y = size.y * (firstRow + row) / fullRows;
             mesh.local.push_back({x - anchor.x, 0, anchor.y - y});
             mesh.source.push_back({x, y});
             if (column < columns && row < rows)
@@ -57,8 +91,8 @@ inline FPoint directionalSpriteRenderPosition(FPoint position, FPoint size, FPoi
 {
     const FPoint center{float(int(size.x * scale.x)) / 2, float(int(size.y * scale.y)) / 2};
     const FPoint local{anchor.x * scale.x - center.x, anchor.y * scale.y - center.y};
-    const FPoint rotated{local.x * std::cos(radians) - local.y * std::sin(radians),
-        local.x * std::sin(radians) + local.y * std::cos(radians)};
+    const float cos = std::cos(radians), sin = std::sin(radians);
+    const FPoint rotated{local.x * cos - local.y * sin, local.x * sin + local.y * cos};
     return {position.x + anchor.x - center.x - rotated.x,
         position.y + anchor.y - center.y - rotated.y};
 }
@@ -79,6 +113,7 @@ inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint s
     const float left = anchor.x * (1 - reveal);
     const float feather = reveal < 1 ? std::min(12.0f, (anchor.x - left) * .4f) : 0;
     const std::array columns{left, left + feather, size.x};
+    const float cos = std::cos(radians), sin = std::sin(radians);
     for (int col = 0; col < 3; ++col)
         for (int row = 0; row < 2; ++row)
         {
@@ -86,8 +121,8 @@ inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint s
             mesh.source[i] = {columns[col], row * size.y};
             const FPoint local{(columns[col] - anchor.x) * scale.x,
                 (row * size.y - anchor.y) * scale.y};
-            mesh.positions[i] = {position.x + local.x * std::cos(radians) - local.y * std::sin(radians),
-                position.y + local.x * std::sin(radians) + local.y * std::cos(radians)};
+            mesh.positions[i] = {position.x + local.x * cos - local.y * sin,
+                position.y + local.x * sin + local.y * cos};
             mesh.opacity[i] = col == 0 && reveal < 1 ? 0.0f : 1.0f;
         }
     return mesh;

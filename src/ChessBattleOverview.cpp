@@ -13,6 +13,7 @@
 #include "ChessPvp.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
+#include "PaperSky.h"
 #include "ScenePreloader.h"
 #include "SystemSettings.h"
 #include "UiRegion.h"
@@ -271,6 +272,7 @@ private:
                 portraits.emplace("chess-synergies", definition->iconId);
             }
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
+        if (SystemSettings::getInstance()->data().paperBattleView) textureLoad("戰場天空", PaperSky::PanoramaGroup, 0);
         std::set<int> effects;
         for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxAssets(effects, id);
         collectBattleVfxAssets(effects, battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight));

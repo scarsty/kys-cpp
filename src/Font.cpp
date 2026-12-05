@@ -3,6 +3,7 @@
 #include "DisplayText.h"
 #include "TextureManager.h"
 #include "UIRenderer.h"
+#include <algorithm>
 #include <iostream>
 #include <cstring>
 
@@ -53,7 +54,7 @@ int Font::draw(const std::string& text, int size, int x, int y, Color color, uin
 
 std::string Font::localize(const std::string& str)
 {
-    if (!simplified_ || str.empty())
+    if (!simplified_ || std::ranges::all_of(str, [](unsigned char c) { return c < 128; }))
     {
         return str;
     }

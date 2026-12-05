@@ -3,6 +3,7 @@
 #include "Color.h"
 #include "Point.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -27,7 +28,7 @@ class BattleFogOfWar
 {
 public:
     void reset(int cells, float cellSize, std::vector<std::uint8_t> blockers);
-    void update(std::span<const Pointf> allies, float sightRadius, std::span<const BattleFogLight> lights);
+    bool updateVisibility(std::span<const Pointf> allies, float sightRadius);
     void setLights(std::span<const BattleFogLight> lights);
 
     bool visible(Pointf position) const;
@@ -43,7 +44,9 @@ private:
     Pointf nodePosition(int x, int y) const;
     bool blocked(int x, int y) const;
     bool lineOfSight(int x0, int y0, int x1, int y1) const;
+    bool traceLineOfSight(int x0, int y0, int x1, int y1) const;
     float sample(std::span<const float> values, Pointf position) const;
+    int lightBucketCoordinate(float position) const;
     struct PreparedLight
     {
         BattleFogLight light;
@@ -56,6 +59,11 @@ private:
     int cells_{ };
     float cellSize_{ };
     std::vector<std::uint8_t> blockers_;
+    mutable std::vector<std::uint64_t> sight_cache_;
     std::vector<float> visible_;
+    std::vector<Pointf> sight_allies_;
+    float sight_radius_{};
     std::vector<PreparedLight> lights_;
+    int light_bucket_width_{};
+    std::vector<std::vector<std::size_t>> light_buckets_;
 };

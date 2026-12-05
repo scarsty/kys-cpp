@@ -353,6 +353,7 @@ public:
     void renderPresent();
 
     double presentedTicks() const { return presented_ticks_; }
+    double presentedFps() const { return presented_fps_; }
 
     void renderClear() const { SDL_RenderClear(renderer_); }
 
@@ -386,8 +387,8 @@ public:
     void renderTexture(Texture* t, int x, int y, int w = 0, int h = 0, double angle = 0, int inPresent = 0);
     void renderTexture(Texture* t, Rect* rect0, Rect* rect1, double angle = 0, int inPresent = 0);
     void renderTexture(Texture* t, Rect* rect0, const std::vector<FPoint>& v, const std::vector<FPoint>& v2);
-    void renderTextureMesh(Texture* t, const std::vector<FPoint>& v, const std::vector<FPoint>& v2,
-        const std::vector<Color>& colors, const std::vector<int>& indices);
+    void renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<const FPoint> v2,
+        std::span<const Color> colors, std::span<const int> indices);
     void renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, const std::vector<Color>& colors,
         const std::vector<float>& brightness_v = { }, double angle = 0);
     void destroy();
@@ -412,9 +413,10 @@ public:
     bool isFullScreen() const;
     bool setFullscreen(bool enabled);
     void toggleFullscreen();
-    Texture* loadImage(const std::string& filename, int as_white = 0, bool trimTransparent = false);
-    Texture* loadImageFromMemory(const std::string& content, int as_white = 0, bool trimTransparent = false) const;
-    static void toWhite(Surface* sur);
+    Texture* loadImage(const std::string& filename, int as_white = 0, bool trimTransparent = false,
+        Rect* alphaBounds = nullptr);
+    Texture* loadImageFromMemory(const std::string& content, int as_white = 0, bool trimTransparent = false,
+        Rect* alphaBounds = nullptr) const;
     bool setKeepRatio(bool b);
     Texture* transRGBABitmapToTexture(const uint8_t* src, uint32_t color, int w, int h, int stride) const;
 
@@ -545,7 +547,12 @@ public:
     // UI 相關
     Texture* createTextTexture(const std::string& fontname, const std::string& text, int size, Color c);
     int showMessage(const std::string& content) const;
-    void renderSquareTexture(Rect* rect, Color color, uint8_t alpha);
+    struct SquareTextureDraw
+    {
+        Rect rectangle;
+        Color color;
+    };
+    void renderSquareTextures(std::span<const SquareTextureDraw> draws);
 
     //标题;
     std::string title_;
@@ -585,7 +592,12 @@ private:
     double ratio_x_ = 1, ratio_y_ = 1;
 
     int render_times_ = 0;
+    std::vector<SDL_Vertex> texture_mesh_vertices_;
+    std::vector<int> square_mesh_indices_;
     double presented_ticks_{ };
+    double fps_sample_start_{ };
+    double presented_fps_{ };
+    int fps_sample_frames_{ };
 
     int window_mode_ = 0;    //0-窗口和渲染器自行创建，1-窗口和渲染器由外部创建
     bool renderer_self_ = false;

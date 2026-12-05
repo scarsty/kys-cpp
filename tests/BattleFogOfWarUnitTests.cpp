@@ -18,7 +18,7 @@ TEST_CASE("Allies share circular sight with a soft edge", "[battle][fog]")
 {
     auto fog = openMap();
     const std::array allies{Pointf{70, 100}, Pointf{240, 100}};
-    fog.update(allies, 60, {});
+    fog.updateVisibility(allies, 60);
     CHECK(fog.visible(allies[0]));
     CHECK(fog.visible(allies[1]));
     CHECK_FALSE(fog.visible({160, 100}));
@@ -40,7 +40,7 @@ TEST_CASE("The entire battlefield starts explored and remains readable without a
     CHECK(explored.a > 0);
     CHECK(explored.a < 192);
     CHECK(shades.at(farAway).a == explored.a);
-    fog.update(allies, 60, {});
+    fog.updateVisibility(allies, 60);
     fog.writeTerrainShades(shades);
     const auto lit = shades.at(nearAlly);
     REQUIRE(shades.size() == fog.textureSize() * fog.textureSize());
@@ -50,7 +50,7 @@ TEST_CASE("The entire battlefield starts explored and remains readable without a
             const float sight = fog.visibility({x * 10.0f, y * 10.0f});
             CHECK(shades[y * fog.textureSize() + x].a == static_cast<std::uint8_t>(std::lerp(150.f, 60.f, sight)));
         }
-    fog.update({}, 60, {});
+    fog.updateVisibility({}, 60);
     fog.writeTerrainShades(shades);
     CHECK_FALSE(fog.visible({70, 100}));
     CHECK(shades.at(nearAlly).a > lit.a);
@@ -71,14 +71,19 @@ TEST_CASE("Walls reveal their face and occlude sight and light behind them", "[b
     fog.reset(32, 10, blockers);
     const std::array allies{Pointf{80, 100}, Pointf{160, 100}};
     const std::array lights{BattleFogLight{{80, 100}, 150, {255, 150, 60, 255}}};
-    fog.update(std::span(allies).first(1), 100, lights);
+    fog.updateVisibility(std::span(allies).first(1), 100);
+    fog.setLights(lights);
     CHECK(fog.visible({120, 100}));
     CHECK_FALSE(fog.visible({140, 100}));
 
-    fog.update(allies, 100, lights);
+    fog.updateVisibility(allies, 100);
     CHECK(fog.visible({140, 100}));
     CHECK(fog.surfaceLight({100, 100}, true).diffuse.r > 0);
     CHECK(fog.surfaceLight({140, 100}, true).diffuse.r == 0);
+
+    fog.reset(32, 10, std::vector<std::uint8_t>(33 * 33));
+    fog.setLights(lights);
+    CHECK(fog.surfaceLight({140, 100}, true).diffuse.r > 0);
 }
 
 TEST_CASE("A diagonal wall corner cannot leak sight", "[battle][fog]")
@@ -89,7 +94,7 @@ TEST_CASE("A diagonal wall corner cannot leak sight", "[battle][fog]")
     blockers[11 * 33 + 10] = 1;
     fog.reset(32, 10, blockers);
     const std::array allies{Pointf{100, 100}};
-    fog.update(allies, 100, {});
+    fog.updateVisibility(allies, 100);
     CHECK_FALSE(fog.visible({120, 120}));
 }
 
@@ -98,14 +103,15 @@ TEST_CASE("Transient light illuminates visible terrain without granting sight", 
     auto fog = openMap();
     const std::array allies{Pointf{70, 100}};
     const std::array lights{BattleFogLight{{90, 100}, 150, {255, 150, 60, 255}}};
-    fog.update(allies, 60, lights);
+    fog.updateVisibility(allies, 60);
+    fog.setLights(lights);
     const auto glow = fog.surfaceLight({90, 100}, true).diffuse;
     CHECK(glow.r > glow.g);
     CHECK(glow.g > glow.b);
     CHECK(fog.surfaceLight({250, 100}, true).diffuse.r == 0);
     CHECK_FALSE(fog.visible({180, 100}));
     const auto lit = fog.spriteLight({90, 100}, {255, 255, 255, 123});
-    fog.update(allies, 60, {});
+    fog.setLights({});
     const auto ambient = fog.spriteLight({90, 100}, {255, 255, 255, 123});
     CHECK(lit.r == ambient.r);
     CHECK(lit.g == ambient.g);
@@ -203,7 +209,7 @@ TEST_CASE("Map edges and fractional positions retain shared sight", "[battle][fo
 {
     auto fog = openMap();
     const std::array allies{Pointf{0, 0}, Pointf{320, 320}, Pointf{125, 125}};
-    fog.update(allies, 60, {});
+    fog.updateVisibility(allies, 60);
     for (const auto& ally : allies) CHECK(fog.visible(ally));
     CHECK(fog.visibility({126, 125}) > 0.9f);
     CHECK_FALSE(fog.visible({321, 320}));
@@ -213,7 +219,7 @@ TEST_CASE("Combat reveal keeps an enemy readable without opening terrain sight",
 {
     auto fog = openMap();
     const std::array allies{Pointf{70, 100}};
-    fog.update(allies, 60, {});
+    fog.updateVisibility(allies, 60);
     const Pointf enemy{240, 100};
     const float sight = fog.visibility(enemy);
     const auto hidden = fog.spriteLight(enemy, {255, 200, 160, 225});
@@ -223,4 +229,37 @@ TEST_CASE("Combat reveal keeps an enemy readable without opening terrain sight",
     CHECK(revealed.a == 225);
     CHECK_FALSE(fog.visible(enemy));
     CHECK(fog.visibility(enemy) == sight);
+}
+
+TEST_CASE("Fog reuses visibility until an ally moves on the ground or sight changes", "[battle][fog]")
+{
+    auto fog = openMap();
+    std::array allies{Pointf{100, 100}};
+    CHECK(fog.updateVisibility(allies, 60));
+    allies.front().z = 20;
+    CHECK_FALSE(fog.updateVisibility(allies, 60));
+    allies.front().x = 140;
+    CHECK(fog.updateVisibility(allies, 60));
+    CHECK_FALSE(fog.visible({65, 100}));
+    CHECK(fog.updateVisibility(allies, 100));
+    CHECK(fog.visible({65, 100}));
+    CHECK(fog.updateVisibility({}, 100));
+    CHECK_FALSE(fog.visible(allies.front()));
+    fog.reset(32, 10, std::vector<std::uint8_t>(33 * 33));
+    CHECK(fog.updateVisibility({}, 100));
+}
+
+TEST_CASE("Lights remain continuous across bucket boundaries and move between buckets", "[battle][fog][lighting]")
+{
+    auto fog = openMap();
+    BattleFogLight light{{140, 140, 50}, 42, {255, 150, 60, 255}, 1, 1};
+    fog.setLights(std::span(&light, 1));
+    const auto left = fog.surfaceLight({135, 140, 50}).diffuse;
+    const auto right = fog.surfaceLight({145, 140, 50}).diffuse;
+    CHECK(left.r > 0);
+    CHECK(right.r == left.r);
+    light.position = {310, 310, 50};
+    fog.setLights(std::span(&light, 1));
+    CHECK(fog.surfaceLight({145, 140, 50}).diffuse.r == 0);
+    CHECK(fog.surfaceLight({320, 320, 50}).diffuse.r > 0);
 }

@@ -183,6 +183,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
 #endif
 
     square_ = createRectTexture(100, 100, 0);
+    SDL_SetTextureScaleMode(square_, SDL_SCALEMODE_PIXELART);
 
     std::print("maximum width and height are: {}, {}\n", max_x_, max_y_);
 
@@ -480,8 +481,22 @@ void Engine::unlockTexture(Texture* t)
 
 void Engine::renderPresent()
 {
-    SDL_RenderPresent(renderer_);
+    const bool presented = SDL_RenderPresent(renderer_);
     presented_ticks_ = getTicks();
+    if (!presented) return;
+    if (fps_sample_start_ == 0)
+    {
+        fps_sample_start_ = presented_ticks_;
+        return;
+    }
+    ++fps_sample_frames_;
+    const auto elapsed = presented_ticks_ - fps_sample_start_;
+    if (elapsed >= 500.0)
+    {
+        presented_fps_ = fps_sample_frames_ * 1000.0 / elapsed;
+        fps_sample_start_ = presented_ticks_;
+        fps_sample_frames_ = 0;
+    }
 }
 
 void Engine::renderTexture(Texture* t /*= nullptr*/, double angle)
@@ -714,8 +729,8 @@ void Engine::renderTexture(Texture* t, Rect* rect0, const std::vector<FPoint>& v
     render_times_++;
 }
 
-void Engine::renderTextureMesh(Texture* t, const std::vector<FPoint>& v, const std::vector<FPoint>& v2,
-    const std::vector<Color>& colors, const std::vector<int>& indices)
+void Engine::renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<const FPoint> v2,
+    std::span<const Color> colors, std::span<const int> indices)
 {
     if (!t || v.empty() || v.size() != v2.size() || indices.empty())
     {
@@ -726,12 +741,14 @@ void Engine::renderTextureMesh(Texture* t, const std::vector<FPoint>& v, const s
     float th = 1.0f;
     SDL_GetTextureSize(t, &tw, &th);
 
-    std::vector<SDL_Vertex> vertices(v.size());
+    const float inverseWidth = 1.0f / tw, inverseHeight = 1.0f / th;
+    auto& vertices = texture_mesh_vertices_;
+    vertices.resize(v.size());
     const bool useVertexColors = colors.size() == v.size();
     for (size_t i = 0; i < v.size(); ++i)
     {
         vertices[i].position = v[i];
-        vertices[i].tex_coord = { v2[i].x / tw, v2[i].y / th };
+        vertices[i].tex_coord = { v2[i].x * inverseWidth, v2[i].y * inverseHeight };
         if (useVertexColors)
         {
             vertices[i].color = {
@@ -857,7 +874,7 @@ Surface* trimIconSurface(Surface* surface)
 }
 }
 
-Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimTransparent)
+Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimTransparent, Rect* alphaBounds)
 {
     //std::print("%s", filename.c_str());
     //屏蔽libpng的错误输出
@@ -869,8 +886,8 @@ Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimT
         return nullptr;
     }
     if (trimTransparent) sur = trimIconSurface(sur);
-    if (as_white) { toWhite(sur); }
-    auto tex = createNormalizedTextureFromSurface(renderer_, sur);
+    if (as_white) { whitenTextureSurface(sur); }
+    auto tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
     if (!tex)
     {
         LOG("SDL_CreateTextureFromSurface failed: {} ({}x{}, {})\n", filename, sur->w, sur->h, SDL_GetError());
@@ -879,7 +896,7 @@ Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimT
     return tex;
 }
 
-Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, bool trimTransparent) const
+Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, bool trimTransparent, Rect* alphaBounds) const
 {
     auto rw = SDL_IOFromConstMem(content.data(), content.size());
     auto sur = IMG_Load_IO(rw, 1);
@@ -889,30 +906,14 @@ Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, b
         return nullptr;
     }
     if (trimTransparent) sur = trimIconSurface(sur);
-    if (as_white) { toWhite(sur); }
-    auto tex = createNormalizedTextureFromSurface(renderer_, sur);
+    if (as_white) { whitenTextureSurface(sur); }
+    auto tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
     if (!tex)
     {
         LOG("SDL_CreateTextureFromSurface failed from memory: {} bytes ({}x{}, {})\n", content.size(), sur->w, sur->h, SDL_GetError());
     }
     SDL_DestroySurface(sur);
     return tex;
-}
-
-void Engine::toWhite(Surface* sur)
-{
-    for (int y = 0; y < sur->h; y++)
-    {
-        for (int x = 0; x < sur->w; x++)
-        {
-            uint8_t r, g, b, a;
-            if (!SDL_ReadSurfacePixel(sur, x, y, &r, &g, &b, &a))
-            {
-                continue;
-            }
-            SDL_WriteSurfacePixel(sur, x, y, 255, 255, 255, a);
-        }
-    }
 }
 
 bool Engine::setKeepRatio(bool b)
@@ -1705,11 +1706,33 @@ int Engine::showMessage(const std::string& content) const
     return buttonid;
 }
 
-void Engine::renderSquareTexture(Rect* rect, Color color, uint8_t alpha)
+void Engine::renderSquareTextures(std::span<const SquareTextureDraw> draws)
 {
-    color.a = alpha;
-    setColor(square_, color);
-    renderTexture(square_, nullptr, rect);
+    if (draws.empty()) return;
+    auto& vertices = texture_mesh_vertices_;
+    vertices.resize(draws.size() * 4);
+    auto& indices = square_mesh_indices_;
+    indices.reserve(draws.size() * 6);
+    for (std::size_t i = indices.size() / 6; i < draws.size(); ++i)
+    {
+        const int base = static_cast<int>(i * 4);
+        indices.insert(indices.end(), {base, base + 1, base + 2, base + 2, base + 3, base});
+    }
+    for (std::size_t i = 0; i < draws.size(); ++i)
+    {
+        const auto& [rect, tint] = draws[i];
+        const SDL_FColor color{tint.r / 255.0f, tint.g / 255.0f, tint.b / 255.0f, tint.a / 255.0f};
+        const float left = float(rect.x), top = float(rect.y);
+        const float right = float(rect.x + rect.w), bottom = float(rect.y + rect.h);
+        auto* quad = vertices.data() + i * 4;
+        quad[0] = {{left, top}, color, {0, 0}};
+        quad[1] = {{right, top}, color, {1, 0}};
+        quad[2] = {{right, bottom}, color, {1, 1}};
+        quad[3] = {{left, bottom}, color, {0, 1}};
+    }
+    SDL_RenderGeometry(renderer_, square_, vertices.data(), static_cast<int>(vertices.size()),
+        indices.data(), static_cast<int>(draws.size() * 6));
+    ++render_times_;
 }
 
 int Engine::saveScreen(const char* filename) const

@@ -184,3 +184,49 @@ TEST_CASE("texture normalization retains source color management", "[render][tex
         CHECK(SDL_GetFloatProperty(props, SDL_PROP_SURFACE_HDR_HEADROOM_FLOAT, 0) == 2.0f);
     }
 }
+
+TEST_CASE("Texture upload records the bounds of even faint sprite pixels", "[render][texture]")
+{
+    UploadFixture fixture;
+    SurfacePtr pixels{SDL_CreateSurface(6, 7, SDL_PIXELFORMAT_BGRA32), SDL_DestroySurface};
+    REQUIRE(pixels);
+    REQUIRE(SDL_FillSurfaceRect(pixels.get(), nullptr, SDL_MapSurfaceRGBA(pixels.get(), 250, 250, 250, 0)));
+    REQUIRE(SDL_WriteSurfacePixel(pixels.get(), 1, 3, 40, 50, 60, 1));
+    REQUIRE(SDL_WriteSurfacePixel(pixels.get(), 4, 2, 40, 50, 60, 255));
+    REQUIRE(SDL_WriteSurfacePixel(pixels.get(), 3, 5, 40, 50, 60, 255));
+    SDL_Rect bounds{};
+    TexturePtr uploaded{createNormalizedTextureFromSurface(fixture.renderer.get(), pixels.get(), &bounds),
+        SDL_DestroyTexture};
+    REQUIRE(uploaded);
+    CHECK(bounds.x == 1);
+    CHECK(bounds.y == 2);
+    CHECK(bounds.w == 4);
+    CHECK(bounds.h == 4);
+}
+
+TEST_CASE("White sprite masks retain alpha and leave padded rows intact", "[render][texture]")
+{
+    for (auto format : {SDL_PIXELFORMAT_RGBA32, SDL_PIXELFORMAT_BGRA32})
+    {
+        constexpr int pitch = 16;
+        std::array<Uint8, pitch * 2> bytes{};
+        bytes.fill(0x5a);
+        SurfacePtr surface{SDL_CreateSurfaceFrom(3, 2, format, bytes.data(), pitch), SDL_DestroySurface};
+        REQUIRE(surface);
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 3; ++x)
+                REQUIRE(SDL_WriteSurfacePixel(surface.get(), x, y, 12, 34, 56, (y * 3 + x) * 51));
+
+        whitenTextureSurface(surface.get());
+        for (int y = 0; y < 2; ++y)
+        {
+            for (int x = 0; x < 3; ++x)
+            {
+                Uint8 r, g, b, a;
+                REQUIRE(SDL_ReadSurfacePixel(surface.get(), x, y, &r, &g, &b, &a));
+                CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 255, 255, Uint8((y * 3 + x) * 51)}));
+            }
+            for (int padding = 12; padding < pitch; ++padding) CHECK(bytes[y * pitch + padding] == 0x5a);
+        }
+    }
+}

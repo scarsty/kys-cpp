@@ -1,12 +1,14 @@
 {
   "name": "kys-cpp-android",
   "version-string": "0.1.0",
+  "builtin-baseline": "d90a9b159c08169f39adcd1b0f1ac0ca12c4b96c",
   "dependencies": [
     "boost-cobalt",
     "glaze",
     "picosha2",
     "libzip",
     "sdl3",
+    "sdl3-android-java",
     {
       "name": "sdl3-image",
       "features": [

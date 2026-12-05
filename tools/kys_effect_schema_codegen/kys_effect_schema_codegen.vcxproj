@@ -25,17 +25,14 @@
     <VcpkgAutoLink>true</VcpkgAutoLink>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)'=='Debug'">
-    <SchemaCodegenRuntimeBinDir>$(SolutionDir)vcpkg_installed\x64-windows\debug\bin\</SchemaCodegenRuntimeBinDir>
     <SchemaCodegenYamlDll>yaml-cppd.dll</SchemaCodegenYamlDll>
     <SchemaCodegenDebugCrtDir>$(VCInstallDir)Redist\MSVC\$(VCToolsVersion)\debug_nonredist\x64\Microsoft.VC145.DebugCRT\</SchemaCodegenDebugCrtDir>
     <SchemaCodegenDebugUcrtDir>$(UniversalCRTSdkDir)bin\$(TargetUniversalCRTVersion)\x64\ucrt\</SchemaCodegenDebugUcrtDir>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)'=='Release'">
-    <SchemaCodegenRuntimeBinDir>$(SolutionDir)vcpkg_installed\x64-windows\bin\</SchemaCodegenRuntimeBinDir>
     <SchemaCodegenYamlDll>yaml-cpp.dll</SchemaCodegenYamlDll>
   </PropertyGroup>
   <ItemGroup>
-    <SchemaCodegenRuntimeDll Include="$(SchemaCodegenRuntimeBinDir)$(SchemaCodegenYamlDll)" />
     <SchemaCodegenRuntimeDll Include="$(SchemaCodegenDebugCrtDir)*.dll" Condition="'$(Configuration)'=='Debug'" />
     <SchemaCodegenRuntimeDll Include="$(SchemaCodegenDebugUcrtDir)ucrtbased.dll" Condition="'$(Configuration)'=='Debug'" />
   </ItemGroup>
@@ -63,6 +60,9 @@
     <SchemaCodegenStamp>$(IntDir)schema_codegen.stamp</SchemaCodegenStamp>
   </PropertyGroup>
   <Target Name="StageSchemaCodegenRuntime" BeforeTargets="GenerateChessEffectSchemas">
+    <ItemGroup>
+      <SchemaCodegenRuntimeDll Include="$(_ZVcpkgCurrentInstalledDir)$(_ZVcpkgConfigSubdir)bin\$(SchemaCodegenYamlDll)" />
+    </ItemGroup>
     <Copy SourceFiles="@(SchemaCodegenRuntimeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="GenerateChessEffectSchemas"

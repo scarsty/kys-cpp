@@ -25,3 +25,16 @@ diff --git a/src/utils/fluid_sys.c b/src/utils/fluid_sys.c
  #else /* POSIX stuff..  Nice POSIX..  Good POSIX. */
  
  void
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -509,5 +509,9 @@
+     ${VersionFilesOutputVariable}
+ )
+
++if ( EMSCRIPTEN )
++  set_target_properties ( fluidsynth PROPERTIES EXCLUDE_FROM_ALL TRUE )
++endif ()
++
+ set_target_properties ( fluidsynth
+     PROPERTIES IMPORT_PREFIX "" )
