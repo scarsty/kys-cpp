@@ -8,7 +8,6 @@
 #endif
 #include <map>
 #include <optional>
-#include <span>
 #include <vector>
 
 //图片纹理类，用字串和编号来索引
@@ -49,6 +48,7 @@ struct TextureWarpper
     Texture* tex_white = nullptr;
     int w = 0, h = 0, dx = 0, dy = 0;
     bool loaded = false;
+    bool hasImage{};
     int count = 1;
     int prev_show = -1;
     void setTex(Texture* t);
@@ -61,7 +61,6 @@ struct TextureWarpper
     void load();
     void createWhiteTexture();
     const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
-    bool writeLightingAlpha(std::span<Uint8> page, int pitch, SDL_Rect frame, SDL_Point sourceOrigin) const;
 
 private:
     void destory();
@@ -88,6 +87,10 @@ protected:
     void init(const std::string& path, int load_from_path, int load_all);
     //void loadTexture(int num, Texture* t);
     //void loadTextureWhite(int num, Texture* t);
+
+private:
+    void openZip(const std::string& filename);
+    bool zipChecked_{};
 };
 
 class TextureManager
@@ -101,8 +104,10 @@ public:
         Ready
     };
 
-    // 瀏覽器在背景下載資料；就緒前不初始化群組或解碼圖片。
-    Availability prepareTexture(const std::string& group, int id) const;
+    // 瀏覽器在背景下載資料，確認壓縮檔可用後才初始化群組或解碼圖片。
+    Availability prepareTexture(const std::string& group, int id, bool retry = false);
+    Availability prepareTexture(const TextureWarpper& texture, bool retry) const;
+    void prefetchTexture(int encounter, const std::string& group, int id) const;
 
     static TextureManager* getInstance()
     {

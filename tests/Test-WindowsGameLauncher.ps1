@@ -13,8 +13,46 @@ $ErrorActionPreference = 'Stop'
 
 function Assert-Launcher
 {
-    param([string]$Package, [string]$WorkingDirectory, [string]$LauncherName)
-    Start-Process -FilePath (Join-Path $Package $LauncherName) -WorkingDirectory $WorkingDirectory -Wait
+    param([string]$Package, [string]$WorkingDirectory, [string]$LauncherName, [string]$Renderer,
+        [int]$PromptButton = 0, [switch]$Remember, [switch]$Rechoose, [scriptblock]$BeforeChoice)
+    $options = @{
+        FilePath = Join-Path $Package $LauncherName
+        WorkingDirectory = $WorkingDirectory
+        WindowStyle = 'Hidden'
+        PassThru = $true
+    }
+    if ($Rechoose) { $options['ArgumentList'] = @('--choose-renderer') }
+    $launcher = Start-Process @options
+    try
+    {
+        if ($PromptButton -ne 0)
+        {
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
+            do
+            {
+                $dialog = [LauncherProbe]::FindDialog($launcher.Id)
+                if ($dialog -ne [IntPtr]::Zero)
+                {
+                    if ($BeforeChoice) { & $BeforeChoice }
+                    if (-not [LauncherProbe]::ChooseRenderer($dialog, $PromptButton, $Remember.IsPresent))
+                    {
+                        throw "Could not select renderer '$Renderer'"
+                    }
+                    break
+                }
+                if ($launcher.HasExited -or [DateTime]::UtcNow -ge $deadline)
+                {
+                    throw "Renderer dialog did not open for '$Package' (choice $Renderer, rechoose $Rechoose)"
+                }
+                Start-Sleep -Milliseconds 50
+            } while ($true)
+        }
+        if (-not $launcher.WaitForExit(10000) -or $launcher.ExitCode -ne 0) { throw 'Launcher did not exit successfully' }
+    }
+    finally
+    {
+        if (-not $launcher.HasExited) { Stop-Process -Id $launcher.Id }
+    }
     $resultPath = Join-Path $Package 'bin\kys.exe.txt'
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     while (-not (Test-Path -LiteralPath $resultPath) -and [DateTime]::UtcNow -lt $deadline)
@@ -22,10 +60,16 @@ function Assert-Launcher
         Start-Sleep -Milliseconds 50
     }
     $result = [System.IO.File]::ReadAllLines($resultPath)
-    if ($result.Count -ne 4 -or $result[0] -ne $Package -or $result[1] -ne '1' -or
-        $result[2] -ne 'game' -or $result[3] -ne 'no-console')
+    if ($result.Count -eq 6)
     {
-        throw "Launcher used the wrong executable, working directory, arguments, or console mode: $Package"
+        try { $game = [System.Diagnostics.Process]::GetProcessById([int]$result[5]) }
+        catch [ArgumentException] { $game = $null }
+        if ($game -and -not $game.WaitForExit(10000)) { throw 'Launcher game probe did not exit' }
+    }
+    if ($result.Count -ne 6 -or $result[0] -ne $Package -or $result[1] -ne '1' -or
+        $result[2] -ne 'game' -or $result[3] -ne 'no-console' -or $result[4] -ne $Renderer)
+    {
+        throw "Launcher used the wrong executable, working directory, arguments, console mode, or renderer: $Package"
     }
     Remove-Item -LiteralPath $resultPath
 }
@@ -36,17 +80,50 @@ try
 {
     $original = Join-Path $testRoot 'original'
     New-Item -ItemType Directory -Path (Join-Path $original 'bin') | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $original 'game') | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $original 'game\config') | Out-Null
     # Use a console application to verify the real game's launch mode too.
     $probeSource = @'
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 public class LauncherProbe
 {
+    private delegate bool WindowVisitor(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(WindowVisitor callback, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetClassNameW(IntPtr window, StringBuilder buffer, int maxCount);
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    public static IntPtr FindDialog(int process)
+    {
+        IntPtr dialog = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr window, IntPtr data) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            var windowClass = new StringBuilder(32);
+            if (owner != (uint)process || GetClassNameW(window, windowClass, windowClass.Capacity) == 0
+                || windowClass.ToString() != "#32770") return true;
+            dialog = window;
+            return false;
+        }, IntPtr.Zero);
+        return dialog;
+    }
+
+    public static bool ChooseRenderer(IntPtr dialog, int button, bool remember)
+    {
+        return PostMessageW(dialog, 0x400 + 113, remember ? new IntPtr(1) : IntPtr.Zero, IntPtr.Zero)
+            && PostMessageW(dialog, 0x400 + 102, new IntPtr(button), IntPtr.Zero);
+    }
+
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetConsoleWindow();
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -104,7 +181,8 @@ public class LauncherProbe
         string result = Assembly.GetExecutingAssembly().Location + ".txt";
         File.WriteAllLines(result + ".tmp", new[] {
             Environment.CurrentDirectory, args.Length.ToString(), args[0],
-            GetConsoleWindow() == IntPtr.Zero ? "no-console" : "console" });
+            GetConsoleWindow() == IntPtr.Zero ? "no-console" : "console",
+            Environment.GetEnvironmentVariable("KYS_RENDERER_PREFERENCE"), Process.GetCurrentProcess().Id.ToString() });
         File.Move(result + ".tmp", result);
     }
 }
@@ -128,6 +206,19 @@ public class LauncherProbe
 
     $launcherName = '金群自走棋.exe'
     Copy-Item -LiteralPath $LauncherPath -Destination (Join-Path $original $launcherName)
+    $preferences = Join-Path $original 'game\config\kysmod.ini'
+    Set-Content -LiteralPath $preferences -Encoding UTF8 -Value @('[game]', 'title = 金群自走棋', 'RENDERER = 0', '[other]', 'setting = 1')
+    $before = Get-Content -LiteralPath $preferences -Raw
+    Assert-Launcher -Package $original -WorkingDirectory $testRoot -LauncherName $launcherName -Renderer 'direct3d12' -PromptButton 101
+    if ((Get-Content -LiteralPath $preferences -Raw) -cne $before) { throw 'Unremembered choice changed the game settings' }
+    Assert-Launcher -Package $original -WorkingDirectory $testRoot -LauncherName $launcherName -Renderer 'opengl' -PromptButton 100 -Remember -BeforeChoice {
+        Set-Content -LiteralPath $preferences -Encoding UTF8 -Value ($before.Replace('金群自走棋', '金群自走棋測試'))
+    }
+    $updated = Get-Content -LiteralPath $preferences -Raw
+    if ($updated -notmatch '(?m)^renderer\s*=\s*opengl\s*$' -or $updated -notmatch 'title\s*=\s*金群自走棋測試' -or $updated -notmatch '\[other\]\s*setting\s*=\s*1')
+    {
+        throw 'Remembered choice did not update the shared renderer key while preserving other settings'
+    }
     $zip = Join-Path $testRoot 'package.zip'
     New-ZipFromDirectory -SourceDir $original -ZipPath $zip
     $extracted = Join-Path $testRoot '解壓 空格 & (test) !'
@@ -135,15 +226,24 @@ public class LauncherProbe
 
     foreach ($package in @($original, $extracted))
     {
-        Assert-Launcher -Package $package -WorkingDirectory $testRoot -LauncherName $launcherName
+        Assert-Launcher -Package $package -WorkingDirectory $testRoot -LauncherName $launcherName -Renderer 'opengl'
     }
 
     # Relocate both packages so the original absolute target no longer exists.
     $relocated = Join-Path $testRoot 'relocated'
     Move-Item -LiteralPath $extracted -Destination $relocated
     Move-Item -LiteralPath $original -Destination (Join-Path $testRoot 'old-original')
-    Assert-Launcher -Package $relocated -WorkingDirectory $testRoot -LauncherName $launcherName
-    Write-Host 'Windows launcher tests passed (matching icons, no console, original, extracted alongside original, relocated).'
+    $relocatedPreferences = Join-Path $relocated 'game\config\kysmod.ini'
+    Set-Content -LiteralPath $relocatedPreferences -Value @('[Game]', 'Renderer = Direct3D12')
+    Assert-Launcher -Package $relocated -WorkingDirectory $testRoot -LauncherName $launcherName -Renderer 'direct3d12'
+    Assert-Launcher -Package $relocated -WorkingDirectory $testRoot -LauncherName $launcherName -Renderer 'opengl' -PromptButton 100 -Rechoose
+    if ((Get-Content -LiteralPath $relocatedPreferences -Raw) -notmatch '^\[Game\]\s+Renderer\s*=\s*0\s*$')
+    {
+        throw 'Clearing the saved renderer did not leave a usable game section'
+    }
+    Assert-Launcher -Package $relocated -WorkingDirectory $testRoot -LauncherName $launcherName -Renderer 'direct3d12' -PromptButton 101 -Remember
+    Assert-Launcher -Package $relocated -WorkingDirectory $testRoot -LauncherName $launcherName -Renderer 'direct3d12'
+    Write-Host 'Windows launcher tests passed (matching icons, no console, renderer preference, original and relocated packages).'
 }
 finally
 {
@@ -153,5 +253,5 @@ finally
     {
         throw "Test cleanup escaped temporary directory: $resolvedRoot"
     }
-    Remove-Item -LiteralPath $resolvedRoot -Recurse -Force
+    Remove-Item -LiteralPath $resolvedRoot -Recurse
 }

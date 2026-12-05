@@ -44,7 +44,7 @@
     </ResourceCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>user32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>comctl32.lib;user32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OptimizeReferences Condition="'$(Configuration)'=='Release'">true</OptimizeReferences>
       <EnableCOMDATFolding Condition="'$(Configuration)'=='Release'">true</EnableCOMDATFolding>
     </Link>
@@ -52,7 +52,7 @@
   <ItemGroup>
     <ClCompile Include="main.cpp" />
     <ResourceCompile Include="..\..\src\kys.rc" />
-    <Manifest Include="..\..\src\kys_utf8.manifest" />
+    <Manifest Include="launcher.manifest" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

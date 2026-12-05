@@ -1,8 +1,6 @@
 #include "TextureUpload.h"
 
 #include <algorithm>
-#include <cassert>
-#include <memory>
 
 namespace
 {
@@ -52,53 +50,6 @@ void whitenTextureSurface(SDL_Surface* surface)
             if (SDL_ReadSurfacePixel(surface, x, y, &r, &g, &b, &a))
                 SDL_WriteSurfacePixel(surface, x, y, 255, 255, 255, a);
         }
-}
-
-bool writeTextureAlphaIndices(SDL_Surface& surface, SDL_Rect bounds, std::span<Uint8> page,
-    int pitch, SDL_Rect frame, SDL_Point sourceOrigin)
-{
-    if (SDL_SurfaceHasColorKey(&surface) || SDL_MUSTLOCK(&surface)
-        || SDL_GetSurfaceColorspace(&surface) != SDL_COLORSPACE_SRGB) return false;
-    SDL_BlendMode blend{};
-    Uint8 r{}, g{}, b{}, a{};
-    SDL_GetSurfaceBlendMode(&surface, &blend);
-    SDL_GetSurfaceColorMod(&surface, &r, &g, &b);
-    SDL_GetSurfaceAlphaMod(&surface, &a);
-    if (blend != SDL_BLENDMODE_BLEND || r != 255 || g != 255 || b != 255 || a != 255) return false;
-
-    // 常見的解碼格式都將 alpha 放在每像素的第四個位元組。
-    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> converted{nullptr, SDL_DestroySurface};
-    if (surface.format != SDL_PIXELFORMAT_RGBA32 && surface.format != SDL_PIXELFORMAT_BGRA32)
-    {
-        converted.reset(SDL_ConvertSurface(&surface, SDL_PIXELFORMAT_RGBA32));
-        if (!converted) return false;
-    }
-    const auto& source = converted ? *converted : surface;
-    const auto actualBounds = textureAlphaBounds(source);
-    if (!SDL_RectsEqual(&actualBounds, &bounds)) return false;
-
-    const int alphaX = bounds.x - sourceOrigin.x, alphaY = bounds.y - sourceOrigin.y;
-    assert(bounds.w > 0 && bounds.h > 0 && alphaX >= 0 && alphaY >= 0);
-    assert(alphaX + bounds.w <= frame.w && alphaY + bounds.h <= frame.h);
-    assert(frame.x > 0 && frame.y > 0 && frame.x + frame.w < pitch);
-    assert(std::size_t(frame.y + frame.h + 1) * pitch <= page.size());
-    const auto row = [&](int y) { return page.data() + (frame.y + y) * pitch + frame.x; };
-    for (int y = 0; y < bounds.h; ++y)
-    {
-        const auto* pixels = static_cast<const Uint8*>(source.pixels) + (bounds.y + y) * source.pitch + bounds.x * 4;
-        auto* alpha = row(alphaY + y) + alphaX;
-        for (int x = 0; x < bounds.w; ++x)
-            alpha[x] = pixels[x * 4 + 3];
-    }
-    for (int y = 0; y < frame.h; ++y)
-    {
-        auto* pixels = row(y);
-        pixels[-1] = pixels[0];
-        pixels[frame.w] = pixels[frame.w - 1];
-    }
-    std::copy_n(row(0) - 1, frame.w + 2, row(-1) - 1);
-    std::copy_n(row(frame.h - 1) - 1, frame.w + 2, row(frame.h) - 1);
-    return true;
 }
 
 SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* surface,

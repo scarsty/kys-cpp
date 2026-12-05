@@ -1,15 +1,14 @@
 ﻿#include "TextureManager.h"
 #include "GameUtil.h"
-#include "TextureUpload.h"
 #include "filefunc.h"
 #include "strfunc.h"
 
-#include <cassert>
-#include <memory>
-
 #ifdef __EMSCRIPTEN__
-EM_JS(int, prepare_ui_texture, (const char* path, int id), {
-    return Module.kysLazyAssets.prepareTexture(UTF8ToString(path), id);
+EM_JS(int, prepare_texture_fallback, (const char* path, int id, int retry, int looseOnly, int loadAll), {
+    return Module.kysLazyAssets.prepareTextureFallback(UTF8ToString(path), id, retry, looseOnly, loadAll);
+});
+EM_JS(void, prefetch_texture, (int encounter, const char* path, int id, int looseOnly), {
+    Module.kysLazyAssets.prefetchTexture(encounter, UTF8ToString(path), id, looseOnly);
 });
 #endif
 
@@ -65,9 +64,9 @@ std::vector<std::string> collectGroupFiles(const GroupInfo& info)
     return files;
 }
 
-int findMaxTextureIndex(const std::vector<std::string>& files)
+std::vector<bool> textureIndices(const std::vector<std::string>& files)
 {
-    int max_num = -1;
+    std::vector<bool> indices;
     for (const auto& file : files)
     {
         const auto normalized = normalizeGroupFilename(file);
@@ -78,12 +77,14 @@ int findMaxTextureIndex(const std::vector<std::string>& files)
 
         auto name = filefunc::getFileMainNameWithoutPath(normalized);
         auto numbers = strfunc::findNumbers<int>(name);
-        if (!numbers.empty())
+        if (!numbers.empty() && numbers.front() >= 0)
         {
-            max_num = (std::max)(max_num, numbers[0]);
+            const auto index = static_cast<std::size_t>(numbers.front());
+            if (index >= indices.size()) indices.resize(index + 1);
+            indices[index] = true;
         }
     }
-    return max_num;
+    return indices;
 }
 
 std::string readRootTextFile(const GroupInfo& info, const std::string& filename)
@@ -162,6 +163,7 @@ void TextureWarpper::setTex(Texture* t)
     tex[0] = t;
     count = 1;
     loaded = true;
+    hasImage = t != nullptr;
     Engine::getInstance()->getTextureSize(t, w, h);
 }
 
@@ -178,27 +180,20 @@ static auto loadImageVariant(const std::string& base, const Load& load)
     return load(base + ".png");
 }
 
-template <typename LoadMemory, typename LoadFile>
-static auto loadFrame(GroupInfo& group, const std::string& base, const LoadMemory& fromMemory, const LoadFile& fromFile)
+static Texture* loadFrameTexture(GroupInfo& group, const std::string& base, bool white, Rect* bounds = nullptr)
 {
+    auto* engine = Engine::getInstance();
+    const bool trim = trimIconGroup(group.path);
     const auto loadArchive = [&](auto& archive) {
         return loadImageVariant(base, [&](const std::string& filename) {
             auto bytes = archive.readFile(filename);
-            return bytes.empty() ? nullptr : fromMemory(bytes);
+            return bytes.empty() ? nullptr : engine->loadImageFromMemory(bytes, white, trim, bounds);
         });
     };
     if (group.zip.opened()) return loadArchive(group.zip);
     if (group.atlas.opened())
         if (auto* image = loadArchive(group.atlas)) return image;
-    return loadImageVariant(group.path + "/" + base, fromFile);
-}
-
-static Texture* loadFrameTexture(GroupInfo& group, const std::string& base, bool white, Rect* bounds = nullptr)
-{
-    auto* engine = Engine::getInstance();
-    const bool trim = trimIconGroup(group.path);
-    return loadFrame(group, base,
-        [&](const std::string& bytes) { return engine->loadImageFromMemory(bytes, white, trim, bounds); },
+    return loadImageVariant(group.path + "/" + base,
         [&](const std::string& filename) { return engine->loadImage(filename, white, trim, bounds); });
 }
 
@@ -255,18 +250,6 @@ void TextureWarpper::createWhiteTexture()
     }
 }
 
-bool TextureWarpper::writeLightingAlpha(std::span<Uint8> page, int pitch, SDL_Rect frame, SDL_Point sourceOrigin) const
-{
-    assert(alpha_bounds_);
-    // 每次只解碼一張圖，光罩圖集上傳後不保留 CPU 像素。
-    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
-        loadFrame(*group_info_, std::to_string(num_),
-            [](const std::string& bytes) { return IMG_Load_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true); },
-            [](const std::string& filename) { return IMG_Load(filename.c_str()); }), SDL_DestroySurface};
-    return surface && surface->w == w && surface->h == h
-        && writeTextureAlphaIndices(*surface, *alpha_bounds_, page, pitch, frame, sourceOrigin);
-}
-
 void TextureWarpper::destory()
 {
     alpha_bounds_.reset();
@@ -312,6 +295,13 @@ std::string TextureGroup::getFileContent(const std::string& filename)
     return filefunc::readFileToString(info_.path + "/" + filename);
 }
 
+void TextureGroup::openZip(const std::string& filename)
+{
+    if (zipChecked_) return;
+    info_.zip.openRead(filename);
+    zipChecked_ = true;
+}
+
 void TextureGroup::init(const std::string& path, int load_from_path, int load_all)
 {
     //纹理组信息
@@ -321,7 +311,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         info_.path = path;
         if (!load_from_path)
         {
-            info_.zip.openRead(path + ".zip");
+            openZip(path + ".zip");
             if (!info_.zip.opened())
             {
                 info_.atlas.openRead(path);
@@ -332,7 +322,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
         const bool has_index_txt = hasRootFile(files, "index.txt");
         const bool has_index_ka = hasRootFile(files, "index.ka");
 
-        const int max_texture_num = findMaxTextureIndex(files);
+        const auto indices = textureIndices(files);
         int max_index_num = -1;
         std::vector<TextOffsetEntry> text_offsets;
         std::vector<short> binary_offsets;
@@ -347,8 +337,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             max_index_num = static_cast<int>(binary_offsets.size() / 2) - 1;
         }
 
-        const int group_count = (std::max)(max_texture_num, max_index_num) + 1;
-        group_.resize((std::max)(0, group_count));
+        group_.resize(std::max(indices.size(), static_cast<std::size_t>(max_index_num + 1)));
         for (int i = 0; i < group_.size(); i++)
         {
             group_[i] = new TextureWarpper();
@@ -356,6 +345,7 @@ void TextureGroup::init(const std::string& path, int load_from_path, int load_al
             group_[i]->dy = 0;
             group_[i]->group_info_ = &info_;
             group_[i]->num_ = i;
+            group_[i]->hasImage = i < indices.size() && indices[i];
         }
 
         if (has_index_txt)
@@ -418,14 +408,51 @@ TextureManager::~TextureManager()
     }
 }
 
-TextureManager::Availability TextureManager::prepareTexture(const std::string& group, int id) const
+TextureManager::Availability TextureManager::prepareTexture(const std::string& group, int id, bool retry)
 {
 #ifdef __EMSCRIPTEN__
-    const auto* cached = findTexture(group, id);
-    if (!cached || !cached->loaded)
-        return static_cast<Availability>(prepare_ui_texture((path_ + group).c_str(), id));
+    const auto* initialized = findTextureGroup(group);
+    if (initialized)
+    {
+        if (initialized->info_.zip.opened()) return Availability::Ready;
+        const auto* cached = findTexture(group, id);
+        if (cached && cached->tex[0]) return Availability::Ready;
+    }
+
+    const auto path = path_ + group;
+    if (!initialized && !load_from_path_)
+    {
+        const auto archive = path + ".zip";
+        const auto readiness = GameUtil::prepareAssetFile(archive, retry);
+        if (readiness == AssetReadiness::Loading) return Availability::Loading;
+        if (readiness == AssetReadiness::Failed) return Availability::Failed;
+        if (readiness == AssetReadiness::Ready)
+        {
+            auto& pending = map_[group];
+            pending.openZip(archive);
+            if (pending.info_.zip.opened()) return Availability::Ready;
+        }
+    }
+    const bool loadAll = load_all_ && !initialized;
+    return static_cast<Availability>(prepare_texture_fallback(path.c_str(), id, retry, load_from_path_, loadAll));
 #endif
     return Availability::Ready;
+}
+
+TextureManager::Availability TextureManager::prepareTexture(const TextureWarpper& texture, bool retry) const
+{
+#ifdef __EMSCRIPTEN__
+    if (!texture.tex[0] && !texture.group_info_->zip.opened())
+        return static_cast<Availability>(prepare_texture_fallback(texture.group_info_->path.c_str(), texture.num_, retry, load_from_path_, false));
+#endif
+    return Availability::Ready;
+}
+
+void TextureManager::prefetchTexture(int encounter, const std::string& group, int id) const
+{
+#ifdef __EMSCRIPTEN__
+    prefetch_texture(encounter, (path_ + group).c_str(), id, load_from_path_);
+#endif
 }
 
 void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const RenderInfo& info, int w, int h)

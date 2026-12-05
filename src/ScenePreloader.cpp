@@ -18,6 +18,24 @@
 
 namespace
 {
+using Readiness = TextureManager::Availability;
+using ScenePreloader::LoadProgress;
+using ScenePreloader::LoadState;
+
+LoadProgress loadPreparedTexture(TextureWarpper* texture, bool retry)
+{
+    if (!texture || !texture->hasImage || texture->getTexture()) return {1, 1};
+    if (retry) texture->loaded = false;
+    const auto readiness = TextureManager::getInstance()->prepareTexture(*texture, retry);
+    if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
+    if (readiness == Readiness::Ready)
+    {
+        texture->load();
+        if (texture->getTexture()) return {1, 1};
+    }
+    return {.state = LoadState::Failed,
+        .failedAsset = std::format("{}/{}", texture->group_info_->path, texture->num_)};
+}
 
 void preloadTexture(const std::string& group, int id)
 {
@@ -86,15 +104,17 @@ void PreloadPrompt::draw()
 TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures)
     : pending_(std::move(textures)), total_(pending_.size())
 {
-    std::erase_if(pending_, [](const auto* texture) { return !texture || texture->loaded; });
+    std::erase_if(pending_, [](const auto* texture) { return !texture || !texture->hasImage || texture->tex[0]; });
 }
 
 LoadProgress TextureLoadBatch::progress() const { return {total_ - pending_.size() + index_, total_}; }
 
-LoadProgress TextureLoadBatch::advance()
+LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
 {
     assert(index_ < pending_.size());
-    pending_[index_++]->load();
+    auto result = loadPreparedTexture(pending_[index_], retry);
+    if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !allowFailure)) return result;
+    ++index_;
     return progress();
 }
 
@@ -102,24 +122,33 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
 {
     if (id < 0) return;
     const auto* cached = TextureManager::getInstance()->findTexture(group, id);
-    add(label, [group, id] {
-        preloadTexture(group, id);
-        return LoadProgress{1, 1};
-    }, {cached && cached->loaded ? 1u : 0u, 1});
+    add(label, [group, id](bool retry) {
+        auto* textures = TextureManager::getInstance();
+        const auto readiness = textures->prepareTexture(group, id, retry);
+        if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
+        if (readiness == Readiness::Failed)
+            return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, id)};
+        return loadPreparedTexture(textures->getTexture(group, id), retry);
+    }, {cached && cached->tex[0] ? 1u : 0u, 1});
 }
 
-void LoadQueue::addTextureGroup(const std::string& label, const std::string& group)
+void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, bool allowFailure)
 {
     std::optional<TextureLoadBatch> batch;
     if (const auto* cached = TextureManager::getInstance()->findTextureGroup(group)) batch.emplace(cached->group_);
     const auto progress = batch ? batch->progress() : LoadProgress{};
-    add(label, [group, batch = std::move(batch)]() mutable {
+    add(label, [group, allowFailure, batch = std::move(batch)](bool retry) mutable {
         if (!batch)
         {
-            batch.emplace(TextureManager::getInstance()->getTextureGroup(group)->group_);
+            auto* textures = TextureManager::getInstance();
+            const auto readiness = textures->prepareTexture(group, -1, retry);
+            if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
+            if (readiness == Readiness::Failed)
+                return allowFailure ? LoadProgress{1, 1} : LoadProgress{.state = LoadState::Failed, .failedAsset = group};
+            batch.emplace(textures->getTextureGroup(group)->group_);
             return batch->progress();
         }
-        return batch->advance();
+        return batch->advance(retry, allowFailure);
     }, progress);
 }
 
@@ -193,12 +222,6 @@ void preloadSubSceneAssets(int submapId)
 std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield)
 {
     std::vector<std::pair<std::string, int>> assets;
-    auto* textureManager = TextureManager::getInstance();
-    if (textureManager->getTextureGroupCount("smap") <= 0)
-    {
-        return assets;
-    }
-
     std::unordered_set<int> smapIds;
     smapIds.reserve(BATTLEMAP_COORD_COUNT * 2);
     for (const auto tile : battlefield.layers)
@@ -212,10 +235,7 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
         assets.emplace_back("smap", id);
     }
 
-    if (textureManager->getTextureGroup("battle-earth")->getTextureCount() > 0)
-    {
-        assets.emplace_back("battle-earth", battlefield.id);
-    }
+    assets.emplace_back("battle-earth", battlefield.id);
     return assets;
 }
 
@@ -233,7 +253,7 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
         do
         {
-            loads.advance();
+            if (loads.advance() != LoadState::Advanced) break;
         } while (!loads.complete() && std::chrono::steady_clock::now() < deadline);
         co_await ui.nextAnimationTick();
     }

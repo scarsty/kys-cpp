@@ -11,7 +11,6 @@ struct TextureWarpper;
 struct BattleGroundSlamWave;
 struct BattleAttackEffect;
 class Camera;
-class BattleLightingMasks;
 
 class BattleWaveRenderer
 {
@@ -36,7 +35,6 @@ void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
 class BattleLightingRenderer
 {
 public:
-    void useMasks(const BattleLightingMasks* masks);
     void drawSurface(Texture* texture, const BattleFogOfWar& lighting,
         std::span<const Pointf> world, std::span<const FPoint> destination,
         std::span<const FPoint> source, std::span<const int> indices,
@@ -53,7 +51,6 @@ private:
         const Project& project, std::uint8_t alpha, float cellSize);
 
     BattleSceneRenderMath::SpriteSurfaceMesh actor_mesh_;
-    const BattleLightingMasks* masks_{};
     BattleFogOfWar::ActorLightColumn actor_light_column_;
     std::vector<FPoint> actor_destination_;
     std::vector<Color> diffuse_, scatter_;

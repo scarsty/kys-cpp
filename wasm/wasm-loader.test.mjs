@@ -49,7 +49,7 @@ function lazyAssets(paths, fetchAsset) {
         if (!node) throw new Error('ENOENT');
         return {node};
     }};
-    const create = vm.runInNewContext(source + '\ncreateLazyAssetLoader;', {fetch: fetchAsset, Uint8Array});
+    const create = vm.runInNewContext(source + '\ncreateLazyAssetLoader;', {fetch: fetchAsset, Uint8Array, setTimeout});
     return {assets: create(FS), nodes};
 }
 
@@ -61,11 +61,11 @@ test('portraits stay pending without blocking and share a request with a file op
         return new Promise(resolve => { finishes.push(resolve); });
     });
     const path = '/game/resource/head';
-    assert.equal(assets.prepareTexture(path, 7), 0);
+    assert.equal(assets.prepareTextureFallback(path, 7), 0);
     const node = nodes.get(path + '/7.webp');
     const pending = assets.load(node);
     assert.equal(assets.load(node), pending);
-    assert.equal(assets.prepareTexture(path, 7), 0);
+    assert.equal(assets.prepareTextureFallback(path, 7), 0);
     assert.equal(requests.length, 2);
     assert.equal(node._loaded, undefined);
     finishes[1](new Response(new Uint8Array([1, 2, 3])));
@@ -74,10 +74,10 @@ test('portraits stay pending without blocking and share a request with a file op
     assert.equal(node.usedBytes, 3);
     assert.equal(node._loaded, true);
     // The index is still pending, so group initialization must still wait.
-    assert.equal(assets.prepareTexture(path, 7), 0);
+    assert.equal(assets.prepareTextureFallback(path, 7), 0);
     finishes[0](new Response('index'));
     await assets.load(nodes.get(path + '/index.ka'));
-    assert.equal(assets.prepareTexture(path, 7), 1);
+    assert.equal(assets.prepareTextureFallback(path, 7), 1);
 });
 
 test('ready portraits and their indices are reused without further fetches', async () => {
@@ -86,26 +86,43 @@ test('ready portraits and their indices are reused without further fetches', asy
         requests++;
         return new Response('image');
     });
-    assert.equal(assets.prepareTexture('/head', 2), 0);
+    assert.equal(assets.prepareTextureFallback('/head', 2), 0);
     await Promise.all([...nodes.values()].map(node => assets.load(node)));
-    assert.equal(assets.prepareTexture('/head', 2), 1);
-    assert.equal(assets.prepareTexture('/head', 2), 1);
+    assert.equal(assets.prepareTextureFallback('/head', 2), 1);
+    assert.equal(assets.prepareTextureFallback('/head', 2), 1);
     assert.equal(requests, 2);
 });
 
-test('packed groups share their archive and atlas groups prepare their metadata and disk fallback', async () => {
-    for (const files of [['/icons.zip'], ['/icons.atlas', '/icons.atlas.json', '/icons/1.webp']]) {
-        const requests = [];
-        const {assets, nodes} = lazyAssets(files, async url => {
-            requests.push(url);
-            return new Response('asset');
-        });
-        assert.equal(assets.prepareTexture('/icons', 1), 0);
-        await Promise.all([...nodes.values()].map(node => assets.load(node)));
-        assert.equal(assets.prepareTexture('/icons', 1), 1);
-        assert.equal(assets.prepareTexture('/icons', 2), 1);
-        assert.deepEqual(requests, files.map(path => 'kys' + path));
-    }
+test('ZIP prefetch uses the archive even when loose files and an atlas coexist', async () => {
+    const requests = [];
+    const files = ['/icons.zip', '/icons.atlas', '/icons.atlas.json', '/icons/index.txt', '/icons/1.webp'];
+    const {assets, nodes} = lazyAssets(files, async url => {
+        requests.push(url);
+        return url.endsWith('.zip') ? new Response('asset') : new Response('unavailable', {status: 503});
+    });
+    for (const node of nodes.values()) node._lazySize = 5;
+    const encounter = assets.beginPrefetch();
+    assets.prefetchTexture(encounter, '/icons', 1);
+    assets.prefetchTexture(encounter, '/icons', 2);
+    await waitForRequests(requests, 1);
+    await nodes.get('/icons.zip')._loadPromise;
+    assert.equal(assets.prepareFile('/icons.zip'), 1);
+    assert.deepEqual(requests, ['kys/icons.zip']);
+});
+
+test('fallback preparation fetches atlas metadata and disk files', async () => {
+    const requests = [];
+    const files = ['/icons.atlas', '/icons.atlas.json', '/icons/1.webp'];
+    const {assets, nodes} = lazyAssets(files, async url => {
+        requests.push(url);
+        return new Response('asset');
+    });
+    assert.equal(assets.prepareFile('/icons.zip'), 2);
+    assert.equal(assets.prepareTextureFallback('/icons', 1), 0);
+    await Promise.all([...nodes.values()].map(node => assets.load(node)));
+    assert.equal(assets.prepareTextureFallback('/icons', 1), 1);
+    assert.equal(assets.prepareTextureFallback('/icons', 2), 1);
+    assert.deepEqual(requests, files.map(path => 'kys' + path));
 });
 
 test('failed background images report failure without decoding empty data or refetching every frame', async () => {
@@ -115,10 +132,10 @@ test('failed background images report failure without decoding empty data or ref
             requests++;
             return result();
         });
-        assert.equal(assets.prepareTexture('/head', 1), 0);
+        assert.equal(assets.prepareTextureFallback('/head', 1), 0);
         const node = nodes.get('/head/1.webp');
         await assert.rejects(assets.load(node), /HTTP 404|offline/);
-        assert.equal(assets.prepareTexture('/head', 1), -1);
+        assert.equal(assets.prepareTextureFallback('/head', 1), -1);
         assert.equal(node._loaded, undefined);
         assert.equal(node.contents, undefined);
         assert.equal(requests, 1);
@@ -127,5 +144,162 @@ test('failed background images report failure without decoding empty data or ref
 
 test('absent optional images do not fetch nonexistent files', () => {
     const {assets} = lazyAssets([], () => assert.fail('unexpected fetch'));
-    assert.equal(assets.prepareTexture('/optional', 10), 1);
+    assert.equal(assets.prepareTextureFallback('/optional', 10), 1);
+});
+
+test('battle preparation shares ready files and retries a failed download only on request', async () => {
+    const requests = [];
+    const {assets, nodes} = lazyAssets(['/fight.zip', '/terrain/7.webp', '/sound/atk01.wav'], async url => {
+        requests.push(url);
+        if (url.endsWith('atk01.wav') && requests.filter(path => path === url).length === 1)
+            return new Response('try again', {status: 503});
+        return new Response('asset');
+    });
+    assert.equal(assets.prepareFile('/fight.zip'), 0);
+    assert.equal(assets.prepareTextureFallback('/terrain', -1), 1);
+    assert.equal(assets.prepareTextureFallback('/terrain', 7), 0);
+    assert.equal(assets.prepareFile('/sound/atk01.wav'), 0);
+    assert.equal(assets.prepareFile('/sound/optional.wav'), 2);
+    await assert.rejects(assets.load(nodes.get('/sound/atk01.wav')), /HTTP 503/);
+    assert.equal(assets.prepareFile('/sound/atk01.wav'), -1);
+    assert.equal(assets.prepareFile('/sound/atk01.wav', true), 0);
+    await Promise.all([...nodes.values()].map(node => assets.load(node)));
+    assert.equal(assets.prepareFile('/sound/atk01.wav'), 1);
+    assert.equal(assets.prepareFile('/fight.zip'), 1);
+    assert.deepEqual(requests, ['kys/fight.zip', 'kys/terrain/7.webp', 'kys/sound/atk01.wav', 'kys/sound/atk01.wav']);
+});
+
+async function waitForRequests(requests, count) {
+    for (let turn = 0; requests.length < count && turn < 100; ++turn)
+        await new Promise(resolve => setTimeout(resolve, 1));
+    assert.equal(requests.length, count);
+}
+
+test('roster prefetch yields to foreground demand, shares in-flight packs, and drops queued work on exit', async () => {
+    const requests = [];
+    const replies = new Map();
+    const {assets, nodes} = lazyAssets(['/icon.webp', '/a.zip', '/b.zip', '/c.zip'], (url, options) => {
+        requests.push([url, options.priority]);
+        return new Promise(resolve => replies.set(url, resolve));
+    });
+    for (const node of nodes.values()) node._lazySize = 2;
+    const encounter = assets.beginPrefetch();
+    for (const group of ['/a', '/b', '/c']) assets.prefetchTexture(encounter, group, -1);
+    const icon = assets.load(nodes.get('/icon.webp'));
+    await waitForRequests(requests, 1);
+    assert.deepEqual(requests, [['kys/icon.webp', 'auto']]);
+    replies.get('kys/icon.webp')(new Response('ok'));
+    await icon;
+    await waitForRequests(requests, 3);
+    assert.deepEqual(requests.slice(1), [['kys/a.zip', 'low'], ['kys/b.zip', 'low']]);
+
+    const existing = nodes.get('/a.zip')._loadPromise;
+    assert.equal(assets.load(nodes.get('/a.zip')), existing);
+    assets.endPrefetch(encounter);
+    replies.get('kys/a.zip')(new Response('ok'));
+    replies.get('kys/b.zip')(new Response('ok'));
+    await existing;
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(requests.length, 3);
+    assert.equal(nodes.get('/c.zip')._loadPromise, undefined);
+});
+
+test('prefetch counts retained compressed bytes across encounters until ordinary loading uses them', async () => {
+    const requests = [];
+    const size = 5 * 1024 * 1024;
+    const {assets, nodes} = lazyAssets(['/large.zip', '/next.zip', '/small.zip', '/unknown.zip'], async url => {
+        requests.push(url);
+        return new Response(url.endsWith('/large.zip') ? new Uint8Array(size) : 'ok');
+    });
+    nodes.get('/large.zip')._lazySize = size;
+    nodes.get('/next.zip')._lazySize = 4 * 1024 * 1024;
+    nodes.get('/small.zip')._lazySize = 2;
+    const oldEncounter = assets.beginPrefetch();
+    assets.prefetchTexture(oldEncounter, '/large', -1);
+    await waitForRequests(requests, 1);
+    await nodes.get('/large.zip')._loadPromise;
+
+    const encounter = assets.beginPrefetch();
+    assets.prefetchTexture(encounter, '/next', -1);
+    assets.prefetchTexture(encounter, '/small', -1);
+    assets.prefetchTexture(encounter, '/unknown', -1);
+    assets.endPrefetch(oldEncounter);
+    await waitForRequests(requests, 2);
+    assert.deepEqual(requests, ['kys/large.zip', 'kys/small.zip']);
+
+    assert.equal(assets.prepareFile('/large.zip'), 1);
+    await waitForRequests(requests, 3);
+    assert.equal(requests.at(-1), 'kys/next.zip');
+});
+
+test('an overestimated pack releases its unused reservation and retains only the received bytes', async () => {
+    const requests = [];
+    const {assets, nodes} = lazyAssets(['/small.zip', '/next.zip'], async url => {
+        requests.push(url);
+        return new Response('ok');
+    });
+    const small = nodes.get('/small.zip');
+    small._lazySize = 8 * 1024 * 1024;
+    nodes.get('/next.zip')._lazySize = 4 * 1024 * 1024;
+    const encounter = assets.beginPrefetch();
+    assets.prefetchTexture(encounter, '/small', -1);
+    assets.prefetchTexture(encounter, '/next', -1);
+    await waitForRequests(requests, 2);
+    assert.equal(small.usedBytes, 2);
+    assert.equal(small.contents.buffer.byteLength, 2);
+});
+
+test('a speculative failure or stale size can be followed by a normal required fetch', async () => {
+    for (const firstResponse of [new Response('missing', {status: 503}), new Response('longer than declared')]) {
+        const requests = [];
+        let respond;
+        const {assets, nodes} = lazyAssets(['/fight.zip'], (url, options) => {
+            requests.push(options.priority);
+            return requests.length === 1 ? new Promise(resolve => { respond = resolve; }) : Promise.resolve(new Response('valid'));
+        });
+        const node = nodes.get('/fight.zip');
+        node._lazySize = 2;
+        assets.prefetchTexture(assets.beginPrefetch(), '/fight', -1);
+        await waitForRequests(requests, 1);
+        const failedPrefetch = node._loadPromise;
+        respond(firstResponse);
+        await assert.rejects(failedPrefetch, /503|exceeds/);
+        assert.equal(node._loadError, undefined);
+        assert.equal(node._loaded, undefined);
+        assert.equal(assets.prepareFile('/fight.zip'), 0);
+        await node._loadPromise;
+        assert.deepEqual(requests, ['low', 'auto']);
+        assert.equal(node.usedBytes, 5);
+    }
+});
+
+test('foreground demand starts a fresh request while an oversized prefetch is cancelling', async () => {
+    const requests = [];
+    let releaseCancel;
+    let startedCancel;
+    const cancelling = new Promise(resolve => { startedCancel = resolve; });
+    const cancelled = new Promise(resolve => { releaseCancel = resolve; });
+    let respond;
+    const {assets, nodes} = lazyAssets(['/fight.zip'], (url, options) => {
+        requests.push(options.priority);
+        return requests.length === 1 ? new Promise(resolve => { respond = resolve; }) : Promise.resolve(new Response('valid'));
+    });
+    const node = nodes.get('/fight.zip');
+    node._lazySize = 2;
+    assets.prefetchTexture(assets.beginPrefetch(), '/fight', -1);
+    await waitForRequests(requests, 1);
+    const failedPrefetch = node._loadPromise;
+    respond(new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array(5)); },
+        cancel() { startedCancel(); return cancelled; }
+    })));
+    await cancelling;
+    assert.equal(assets.prepareFile('/fight.zip'), 0);
+    await node._loadPromise;
+    releaseCancel();
+    await assert.rejects(failedPrefetch, /exceeds/);
+    assert.equal(assets.prepareFile('/fight.zip'), 1);
+    assert.equal(node._loadError, undefined);
+    assert.equal(node.usedBytes, 5);
+    assert.deepEqual(requests, ['low', 'auto']);
 });

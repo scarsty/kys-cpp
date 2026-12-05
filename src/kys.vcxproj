@@ -166,7 +166,6 @@
     <ClCompile Include="BattleWugongVfx.cpp" />
     <ClCompile Include="BattleStatusVfx.cpp" />
     <ClCompile Include="BattleVfxRenderer.cpp" />
-    <ClCompile Include="BattleLightingMasks.cpp" />
     <ClCompile Include="BattleSceneInspector.cpp" />
     <ClCompile Include="BattleStatsView.cpp" />
     <ClCompile Include="Button.cpp" />

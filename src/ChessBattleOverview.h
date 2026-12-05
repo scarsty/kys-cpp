@@ -1,10 +1,30 @@
 #pragma once
-#include "BattleLightingMasks.h"
 #include "UiFlow.h"
+#include <set>
+#include <string>
 
 namespace KysChess
 {
 class ChessGameSession;
-[[nodiscard]] UiTask<BattleLightingMasks> showChessBattleOverview(
-    UiFlow& ui, const ChessGameSession& session, bool startWhenReady = false);
+
+class BattleAssetPrefetch
+{
+public:
+    explicit BattleAssetPrefetch(const ChessGameSession& session);
+    ~BattleAssetPrefetch();
+    BattleAssetPrefetch(const BattleAssetPrefetch&) = delete;
+    BattleAssetPrefetch& operator=(const BattleAssetPrefetch&) = delete;
+
+    void texture(const std::string& group, int id = -1) const;
+    void effects(const std::set<int>& effectIds) const;
+
+private:
+#ifdef __EMSCRIPTEN__
+    int encounter_{};
+#endif
+};
+
+[[nodiscard]] UiTask<void> showChessBattleOverview(
+    UiFlow& ui, const ChessGameSession& session, bool startWhenReady = false,
+    const BattleAssetPrefetch* prefetch = nullptr);
 }

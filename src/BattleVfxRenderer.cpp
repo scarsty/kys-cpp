@@ -3,7 +3,6 @@
 #include "TextureManager.h"
 #include "ChessEftIds.h"
 #include "BattleGroundSlam.h"
-#include "BattleLightingMasks.h"
 #include "BattlePresentationEffects.h"
 #include "Camera.h"
 
@@ -164,11 +163,6 @@ void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
     drawBattleVfxSprites(sprites, *anchor, scale);
 }
 
-void BattleLightingRenderer::useMasks(const BattleLightingMasks* masks)
-{
-    masks_ = masks && masks->hasRegions() ? masks : nullptr;
-}
-
 void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar& lighting,
     std::span<const Pointf> world, std::span<const FPoint> destination,
     std::span<const FPoint> source, std::span<const int> indices, bool ground, std::uint8_t alpha)
@@ -223,16 +217,6 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     if (std::ranges::none_of(diffuse_, BattleSceneRenderMath::hasLightColor)) return;
     drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, mesh.source, diffuse_, mesh.indices, lit_indices_);
     if (std::ranges::none_of(scatter_, BattleSceneRenderMath::hasLightColor)) return;
-    if (const auto* region = masks_ && !texture.tex_white ? masks_->find(texture) : nullptr)
-    {
-        for (auto& source : actor_mesh_.source)
-        {
-            source.x += region->origin.x;
-            source.y += region->origin.y;
-        }
-        drawAdditiveTextureMesh(region->texture, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);
-        return;
-    }
     texture.createWhiteTexture();
     if (auto* mask = texture.tex_white)
         drawAdditiveTextureMesh(mask, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);

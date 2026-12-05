@@ -17,9 +17,12 @@
 
 //此类中是一些游戏中的公式，例如使用物品的效果，伤害公式等
 //通常来说应该全部是静态函数
+enum class AssetReadiness { Failed = -1, Loading, Ready, Absent };
+
 class GameUtil : public INIReaderNormal
 {
 public:
+    static AssetReadiness prepareAssetFile(const std::string& path, bool retry);
     static GameUtil* getInstance()
     {
         static GameUtil gu;
@@ -179,7 +182,6 @@ public:
 
 private:
     GameUtil();
-    ~GameUtil();
 
     static std::string& versionStorage()
     {

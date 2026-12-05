@@ -110,7 +110,7 @@ TEST_CASE("prebattle loading credits cached assets ahead of pending work and ski
     ScenePreloader::LoadQueue queue;
     std::vector<int> loaded;
     const auto load = [&](int id) {
-        return [&, id] { loaded.push_back(id); return ScenePreloader::LoadProgress{1, 1}; };
+        return [&, id](bool) { loaded.push_back(id); return ScenePreloader::LoadProgress{1, 1}; };
     };
     queue.add("cached portrait", load(1), {1, 1});
     queue.add("missing equipment", load(2));
@@ -136,8 +136,8 @@ TEST_CASE("prebattle loading advances within partially cached animation groups",
 {
     ScenePreloader::LoadQueue queue;
     std::size_t frame = 2;
-    queue.add("animation", [&] { return ScenePreloader::LoadProgress{++frame, 4}; }, {frame, 4});
-    queue.add("cached portrait", [] { FAIL("Cached portrait must not be loaded again"); return ScenePreloader::LoadProgress{}; }, {1, 1});
+    queue.add("animation", [&](bool) { return ScenePreloader::LoadProgress{++frame, 4}; }, {frame, 4});
+    queue.add("cached portrait", [](bool) { FAIL("Cached portrait must not be loaded again"); return ScenePreloader::LoadProgress{}; }, {1, 1});
 
     CHECK(queue.fraction() == Catch::Approx(0.75));
     queue.advance();
@@ -153,9 +153,9 @@ TEST_CASE("prebattle loading discovers uncached groups incrementally without red
 {
     ScenePreloader::LoadQueue queue;
     std::size_t calls{};
-    queue.add("cached icon", [] { return ScenePreloader::LoadProgress{1, 1}; }, {1, 1});
-    queue.add("undiscovered group", [&] { return ScenePreloader::LoadProgress{calls++, 3}; });
-    queue.add("empty group", [] { return ScenePreloader::LoadProgress{0, 0}; });
+    queue.add("cached icon", [](bool) { return ScenePreloader::LoadProgress{1, 1}; }, {1, 1});
+    queue.add("undiscovered group", [&](bool) { return ScenePreloader::LoadProgress{calls++, 3}; });
+    queue.add("empty group", [](bool) { return ScenePreloader::LoadProgress{0, 0}; });
 
     CHECK(queue.fraction() == Catch::Approx(1.0 / 3));
     queue.advance();
@@ -169,6 +169,31 @@ TEST_CASE("prebattle loading discovers uncached groups incrementally without red
     queue.advance();
     CHECK(queue.complete());
     CHECK(queue.fraction() == 1.0);
+}
+
+TEST_CASE("a waiting or failed battle download preserves completed work for retry",
+          "[chess][battle][gui][preview][loading]")
+{
+    using namespace ScenePreloader;
+    LoadQueue queue;
+    auto state = LoadState::Waiting;
+    queue.add("loaded", [](bool) { return LoadProgress{1, 1}; });
+    queue.add("battle effect", [&](bool retry) {
+        if (retry) return LoadProgress{1, 1};
+        if (state == LoadState::Waiting) return LoadProgress{.state = state};
+        return LoadProgress{.state = state, .failedAsset = "effect.zip"};
+    });
+
+    REQUIRE(queue.advance() == LoadState::Advanced);
+    CHECK(queue.advance() == LoadState::Waiting);
+    CHECK(queue.fraction() == 0.5);
+    state = LoadState::Failed;
+    CHECK(queue.advance() == LoadState::Failed);
+    CHECK(queue.failedAsset() == "effect.zip");
+    CHECK(queue.fraction() == 0.5);
+    CHECK(queue.advance(true) == LoadState::Advanced);
+    CHECK(queue.complete());
+    CHECK(queue.failedAsset().empty());
 }
 
 TEST_CASE("GUI battle captures completion after terminal presentation sets its result",

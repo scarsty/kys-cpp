@@ -7,6 +7,8 @@
 
 using MUSIC = MIX_Audio*;
 using WAV = MIX_Audio*;
+enum class AssetReadiness;
+enum class BattleAudio { Music, Attack, Effect };
 
 class Audio
 {
@@ -34,8 +36,7 @@ public:
 
     int getCurrentMusic() const { return current_music_index_; }
 
-    void preloadBattleAudio(int music_id, const std::vector<int>& atk_ids, const std::vector<int>& eff_ids);
-    bool isBattleAudioPreloaded(int music_id, const std::vector<int>& atk_ids, const std::vector<int>& eff_ids) const;
+    AssetReadiness preloadBattleAudio(BattleAudio kind, int id, bool retry);
 
 private:
     Audio();

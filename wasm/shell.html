@@ -260,7 +260,9 @@
                     var parent = parts.join('/') || '/';
                     try {
                         FS.createDataFile(parent, name, new Uint8Array(0), true, false);
-                        FS.lookupPath(path).node._lazyUrl = 'kys' + path;
+                        var node = FS.lookupPath(path).node;
+                        node._lazyUrl = 'kys' + path;
+                        node._lazySize = m.sizes?.[i];
                         files++;
                     } catch(e) {
                         console.error('[kys] register ' + path, e);
@@ -275,8 +277,10 @@
                     if (node && node._lazyUrl) {
                         if (!node._loaded) {
                             Asyncify.handleAsync(function() { return lazyAssets.load(node); });
-                        } else if (typeof Asyncify !== 'undefined' && Asyncify.state === 2) {
-                            Asyncify.handleAsync(function() { return Promise.resolve(); });
+                        } else {
+                            lazyAssets.releaseReservation(node);
+                            if (typeof Asyncify !== 'undefined' && Asyncify.state === 2)
+                                Asyncify.handleAsync(function() { return Promise.resolve(); });
                         }
                     }
                     return origOpen.call(this, path, flags, mode);

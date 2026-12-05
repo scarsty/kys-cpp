@@ -1,5 +1,4 @@
 #include "BattleSceneHades.h"
-#include "BattleLightingMasks.h"
 #include "Audio.h"
 #include "BattleLogPresenter.h"
 #include "BattleLogView.h"
@@ -3605,15 +3604,13 @@ void BattleSceneHades::updateCameraControls()
     }
 }
 
-UiTask<int> BattleSceneHades::run(UiFlow& ui, BattleLightingMasks lightingMasks)
+UiTask<int> BattleSceneHades::run(UiFlow& ui)
 {
     auto& view = *this;
-    view.battle_lighting_renderer_.useMasks(&lightingMasks);
     UiScopeExit cleanup([&]
         {
             Engine::getInstance()->destroyTexture("whole_scene");
             view.use_whole_scene_ = false;
-            view.battle_lighting_renderer_.useMasks(nullptr);
         });
 
     assert(view.session_transition_source_);

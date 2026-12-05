@@ -2344,15 +2344,18 @@ UiTask<void> ChessGuiSessionAdapter::chooseMap(UiFlow& ui, const ChessLegalActio
 
 UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
 {
+    std::optional<BattleAssetPrefetch> prefetch;
     while (session_.state().phase == ChessSessionPhase::BattlePreparation)
     {
+        if (!prefetch) prefetch.emplace(session_);
         const auto legal = session_.legalActions();
         if (const auto map = std::ranges::find(legal, ChessActionType::ChooseMap, &ChessLegalActionDescriptor::type); map != legal.end())
         {
             co_await chooseMap(ui, *map);
             continue;
         }
-        auto lightingMasks = co_await showChessBattleOverview(ui, session_);
+        co_await showChessBattleOverview(ui, session_, false, &*prefetch);
+        prefetch.reset();
         assert(session_.state().preparedBattle);
         const auto prepared = *session_.state().preparedBattle;
         const bool repeatedChallenge = prepared.kind == PreparedChessBattleKind::Challenge
@@ -2362,7 +2365,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         ChessActionResult actionResult{ };
         {
             BattleSceneHades battle(session_);
-            co_await battle.run(ui, std::move(lightingMasks));
+            co_await battle.run(ui);
             assert(chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()));
             assert(!session_.transitionPending());
             auto talents = teamTalents_;

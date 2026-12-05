@@ -52,8 +52,11 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     inited_ = true;
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
 #ifdef _WIN32
-    std::string renderer_turn = "direct3d12, opengl, vulkan, direct3d11, direct3d, opengles2, opengles, metal, gpu, software";
-    if (!str.empty())
+    const auto* launcherPreference = SDL_getenv("KYS_RENDERER_PREFERENCE");
+    const std::string_view preferred = launcherPreference ? launcherPreference : "";
+    std::string renderer_turn = preferred == "direct3d12" ? "direct3d12,opengl" : "opengl,direct3d12";
+    renderer_turn += ",vulkan,direct3d11,direct3d,opengles2,opengles,metal,gpu,software";
+    if (preferred != "direct3d12" && preferred != "opengl" && !str.empty())
     {
         auto str1 = strfunc::toLowerCase(str);
         for (auto s : strfunc::splitString(renderer_turn, ","))
@@ -65,7 +68,8 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
             }
         }
     }
-    SDL_SetHint(SDL_HINT_RENDER_DRIVER, renderer_turn.c_str());
+    SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, renderer_turn.c_str(),
+        preferred == "direct3d12" || preferred == "opengl" ? SDL_HINT_OVERRIDE : SDL_HINT_NORMAL);
 #endif
 #ifdef __ANDROID__
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");

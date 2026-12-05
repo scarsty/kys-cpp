@@ -58,7 +58,7 @@ public:
         std::optional<int> pauseAtFrame = {}, bool pauseOnDeath = false);
     ~BattleSceneHades() override;
 
-    [[nodiscard]] UiTask<int> run(UiFlow& ui, BattleLightingMasks lightingMasks);
+    [[nodiscard]] UiTask<int> run(UiFlow& ui);
 
     const BattleReport& getBattleReport() const { return battle_report_.report(); }
 

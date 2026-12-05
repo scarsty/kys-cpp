@@ -19,10 +19,14 @@ struct ChessBattlefieldDefinition;
 namespace ScenePreloader
 {
 
+enum class LoadState { Advanced, Waiting, Failed };
+
 struct LoadProgress
 {
     std::size_t completed{ };
     std::size_t total = 1;
+    LoadState state = LoadState::Advanced;
+    std::string failedAsset;
 
     double fraction() const
     {
@@ -36,23 +40,33 @@ class LoadQueue
 {
 public:
     void addTexture(const std::string& label, const std::string& group, int id);
-    void addTextureGroup(const std::string& label, const std::string& group);
+    void addTextureGroup(const std::string& label, const std::string& group, bool allowFailure = false);
 
-    void add(std::string label, std::function<LoadProgress()> advance, LoadProgress progress = { })
+    void add(std::string label, std::function<LoadProgress(bool)> advance, LoadProgress progress = { })
     {
         steps_.push_back({ std::move(label), std::move(advance), progress });
         skipCompleted();
     }
 
-    void advance()
+    LoadState advance(bool retry = false)
     {
         assert(!complete());
         auto& step = steps_[index_];
-        const auto progress = step.advance();
+        auto progress = step.advance(retry);
+        const auto state = progress.state;
+        if (state != LoadState::Advanced)
+        {
+            failedAsset_ = std::move(progress.failedAsset);
+            return state;
+        }
         assert(progress.fraction() >= step.progress.fraction());
-        step.progress = progress;
+        step.progress = std::move(progress);
+        failedAsset_.clear();
         skipCompleted();
+        return state;
     }
+
+    const std::string& failedAsset() const { return failedAsset_; }
 
     bool complete() const
     {
@@ -83,12 +97,13 @@ private:
     struct Step
     {
         std::string label;
-        std::function<LoadProgress()> advance;
+        std::function<LoadProgress(bool)> advance;
         LoadProgress progress;
     };
 
     std::vector<Step> steps_;
     std::size_t index_{ };
+    std::string failedAsset_;
 
     void skipCompleted()
     {
@@ -103,7 +118,7 @@ struct TextureLoadBatch
 {
     explicit TextureLoadBatch(std::vector<TextureWarpper*> textures);
     LoadProgress progress() const;
-    LoadProgress advance();
+    LoadProgress advance(bool retry, bool allowFailure);
 
 private:
     std::vector<TextureWarpper*> pending_;
