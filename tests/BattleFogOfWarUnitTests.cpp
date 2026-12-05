@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <utility>
 
 namespace
 {
@@ -203,6 +204,35 @@ TEST_CASE("Sprite light culling includes a lit edge even when the anchor is far 
     CHECK_FALSE(fog.hasLightInBounds({130, 130, 0}, {280, 200, 90}));
     CHECK_FALSE(fog.hasLightInBounds({80, 80, 120}, {120, 120, 240}));
     CHECK_FALSE(fog.hasLightInBounds({80, 80, 0}, {120, 120, 90}, true));
+}
+
+TEST_CASE("Prepared actor light columns preserve point samples across heights and walls", "[battle][fog][lighting]")
+{
+    BattleFogOfWar fog;
+    std::vector<std::uint8_t> blockers(33 * 33);
+    for (int y = 0; y <= 32; ++y) blockers[y * 33 + 12] = 1;
+    fog.reset(32, 10, std::move(blockers));
+    const std::array lights{
+        BattleFogLight{{100, 100, 60}, 70, {255, 150, 60, 255}, .2f, .85f},
+        BattleFogLight{{100, 100, 60}, 70, {60, 150, 255, 255}, .3f, .85f},
+        BattleFogLight{{150, 100, 110}, 52, {150, 255, 60, 255}, 0, .65f},
+        BattleFogLight{{144, 100, 0}, 80, {255, 255, 255, 255}, 1, 0},
+        BattleFogLight{{144, 100, 300}, 100, {255, 255, 255, 255}, 0, 1},
+    };
+    fog.setLights(lights);
+    BattleFogOfWar::ActorLightColumn column;
+    const auto channels = [](Color c) { return std::array{c.r, c.g, c.b, c.a}; };
+    for (float x : {-1.0f, 100.0f, 119.5f, 120.0f, 143.5f, 144.0f, 175.0f, 325.0f})
+    {
+        fog.prepareActorLightColumn(x, 100, -20, 150, column);
+        for (float z = -20; z <= 150; z += 2.5f)
+        {
+            const auto expected = fog.surfaceLight({x, 100, z});
+            const auto actual = column.sample(z);
+            CHECK(channels(actual.diffuse) == channels(expected.diffuse));
+            CHECK(channels(actual.scatter) == channels(expected.scatter));
+        }
+    }
 }
 
 TEST_CASE("Map edges and fractional positions retain shared sight", "[battle][fog]")

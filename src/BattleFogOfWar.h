@@ -27,6 +27,25 @@ struct BattleSurfaceLight
 class BattleFogOfWar
 {
 public:
+    class ActorLightColumn
+    {
+    public:
+        BattleSurfaceLight sample(float z) const;
+
+    private:
+        friend class BattleFogOfWar;
+        struct Light
+        {
+            float z;
+            float horizontalDistanceSquared;
+            float radiusSquared;
+            float inverseRadius;
+            float strength;
+            Color color;
+        };
+        std::vector<Light> lights_;
+    };
+
     void reset(int cells, float cellSize, std::vector<std::uint8_t> blockers);
     bool updateVisibility(std::span<const Pointf> allies, float sightRadius);
     void setLights(std::span<const BattleFogLight> lights);
@@ -36,6 +55,7 @@ public:
     void writeTerrainShades(std::vector<Color>& shades) const;
     Color spriteLight(Pointf position, Color color, bool combatRevealed = false) const;
     BattleSurfaceLight surfaceLight(Pointf position, bool ground = false) const;
+    void prepareActorLightColumn(float x, float y, float minZ, float maxZ, ActorLightColumn& column) const;
     bool hasLightInBounds(Pointf minimum, Pointf maximum, bool ground = false) const;
     int textureSize() const { return cells_ + 1; }
     float extent() const { return cells_ * cellSize_; }

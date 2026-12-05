@@ -1,6 +1,5 @@
 #include "BattleVfxRenderer.h"
 #include "Engine.h"
-#include "BattleFogOfWar.h"
 #include "TextureManager.h"
 #include "ChessEftIds.h"
 #include "BattleGroundSlam.h"
@@ -199,19 +198,25 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, 8, texture.alphaBounds());
     const auto& mesh = actor_mesh_;
     const auto size = mesh.local.size();
+    if (size == 0) return;
     actor_destination_.resize(size);
     diffuse_.resize(size);
     scatter_.resize(size);
-    for (std::size_t i = 0; i < size; ++i)
+    for (std::size_t column = 0; column < mesh.stride; ++column)
     {
-        const auto& local = mesh.local[i];
-        const auto position = anchor + right * local.x + Pointf{0, 0, local.z};
-        const auto screen = project(position);
-        actor_destination_[i] = {screen.x, screen.y};
-        auto light = lighting.surfaceLight(position);
-        light.diffuse.a = light.scatter.a = alpha;
-        diffuse_[i] = light.diffuse;
-        scatter_[i] = light.scatter;
+        const auto base = anchor + right * mesh.local[column].x;
+        lighting.prepareActorLightColumn(base.x, base.y, base.z + mesh.local.back().z,
+            base.z + mesh.local.front().z, actor_light_column_);
+        for (std::size_t i = column; i < size; i += mesh.stride)
+        {
+            const auto position = base + Pointf{0, 0, mesh.local[i].z};
+            const auto screen = project(position);
+            actor_destination_[i] = {screen.x, screen.y};
+            auto light = actor_light_column_.sample(position.z);
+            light.diffuse.a = light.scatter.a = alpha;
+            diffuse_[i] = light.diffuse;
+            scatter_[i] = light.scatter;
+        }
     }
     if (std::ranges::none_of(diffuse_, BattleSceneRenderMath::hasLightColor)) return;
     drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, mesh.source, diffuse_, mesh.indices, lit_indices_);

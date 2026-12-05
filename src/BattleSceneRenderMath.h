@@ -60,6 +60,7 @@ struct SpriteSurfaceMesh
     std::vector<Pointf> local;
     std::vector<FPoint> source;
     std::vector<int> indices;
+    std::size_t stride{};
 
     void build(FPoint size, FPoint anchor, float cellSize,
         const std::optional<Rect>& alphaBounds = std::nullopt);
@@ -81,6 +82,7 @@ inline void SpriteSurfaceMesh::build(FPoint size, FPoint anchor, float cellSize,
             local.clear();
             source.clear();
             indices.clear();
+            stride = 0;
             return;
         }
         // 保留原網格的取樣位置及一個像素的濾波邊界。
@@ -89,7 +91,8 @@ inline void SpriteSurfaceMesh::build(FPoint size, FPoint anchor, float cellSize,
         columns = std::min(fullColumns, static_cast<int>(std::ceil((x + w + 1) * fullColumns / size.x))) - firstColumn;
         rows = std::min(fullRows, static_cast<int>(std::ceil((y + h + 1) * fullRows / size.y))) - firstRow;
     }
-    const int vertexCount = (columns + 1) * (rows + 1);
+    stride = columns + 1;
+    const auto vertexCount = stride * (rows + 1);
     local.resize(vertexCount);
     source.resize(vertexCount);
     for (int row = 0; row <= rows; ++row)
@@ -97,7 +100,7 @@ inline void SpriteSurfaceMesh::build(FPoint size, FPoint anchor, float cellSize,
         const float y = size.y * (firstRow + row) / fullRows;
         for (int column = 0; column <= columns; ++column)
         {
-            const int index = row * (columns + 1) + column;
+            const auto index = row * stride + column;
             const float x = size.x * (firstColumn + column) / fullColumns;
             local[index] = {x - anchor.x, 0, anchor.y - y};
             source[index] = {x, y};

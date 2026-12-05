@@ -19,6 +19,41 @@ float lengthSquared(Pointf d)
 {
     return d.x * d.x + d.y * d.y + d.z * d.z;
 }
+
+struct SurfaceLightMix
+{
+    void add(Color color, float strength)
+    {
+        const Pointf irradiance{color.r * strength, color.g * strength, color.b * strength};
+        total += irradiance;
+        if (strength > strongest)
+        {
+            strongest = strength;
+            primary = irradiance;
+        }
+    }
+
+    BattleSurfaceLight finish(float diffuseGain) const
+    {
+        if (strongest == 0) return {};
+        // 最強光源保留主色；其餘光源合計只補二成，避免齊射時把材質洗成白色。
+        auto secondary = total - primary;
+        const float secondaryPeak = std::max({secondary.x, secondary.y, secondary.z, 1.0f});
+        secondary *= std::min(1.0f, strongest * 255.0f / secondaryPeak);
+        const auto irradiance = primary + secondary * .20f;
+        const float peak = std::max({irradiance.x, irradiance.y, irradiance.z}) / 255.0f;
+        const float exposure = 1 / (1 + .55f * peak);
+        const auto color = [&](float gain) -> Color {
+            const float scale = exposure * gain * std::min(1.0f, 220 / std::max(1.0f, peak * 255 * exposure * gain));
+            return {static_cast<std::uint8_t>(irradiance.x * scale),
+                static_cast<std::uint8_t>(irradiance.y * scale), static_cast<std::uint8_t>(irradiance.z * scale), 255};
+        };
+        return {color(diffuseGain), color(.060f)};
+    }
+
+    float strongest{};
+    Pointf primary, total;
+};
 }
 
 void BattleFogOfWar::reset(int cells, float cellSize, std::vector<std::uint8_t> blockers)
@@ -229,8 +264,7 @@ BattleSurfaceLight BattleFogOfWar::surfaceLight(Pointf position, bool ground) co
     if (bucket.empty()) return {};
     const int cellX = static_cast<int>(std::round(position.x / cellSize_));
     const int cellY = static_cast<int>(std::round(position.y / cellSize_));
-    float strongest{};
-    Pointf primary, total;
+    SurfaceLightMix mix;
     for (const auto index : bucket)
     {
         const auto& prepared = lights_[index];
@@ -239,27 +273,45 @@ BattleSurfaceLight BattleFogOfWar::surfaceLight(Pointf position, bool ground) co
         if (gain == 0) continue;
         const float distanceSquared = lengthSquared(light.position - position);
         if (distanceSquared >= prepared.radiusSquared || !lineOfSight(prepared.cellX, prepared.cellY, cellX, cellY)) continue;
-        const float strength = falloff(std::sqrt(distanceSquared) * prepared.inverseRadius) * gain;
-        const Pointf irradiance{light.color.r * strength, light.color.g * strength, light.color.b * strength};
-        total += irradiance;
-        if (strength > strongest)
-        {
-            strongest = strength;
-            primary = irradiance;
-        }
+        mix.add(light.color, falloff(std::sqrt(distanceSquared) * prepared.inverseRadius) * gain);
     }
-    if (strongest == 0) return {};
-    // 最強光源保留主色；其餘光源合計只補二成，避免齊射時把材質洗成白色。
-    auto secondary = total - primary;
-    const float secondaryPeak = std::max({secondary.x, secondary.y, secondary.z, 1.0f});
-    secondary *= std::min(1.0f, strongest * 255.0f / secondaryPeak);
-    const auto irradiance = primary + secondary * .20f;
-    const float peak = std::max({irradiance.x, irradiance.y, irradiance.z}) / 255.0f;
-    const float exposure = 1 / (1 + .55f * peak);
-    const auto color = [&](float gain) -> Color {
-        const float scale = exposure * gain * std::min(1.0f, 220 / std::max(1.0f, peak * 255 * exposure * gain));
-        return {static_cast<std::uint8_t>(irradiance.x * scale),
-            static_cast<std::uint8_t>(irradiance.y * scale), static_cast<std::uint8_t>(irradiance.z * scale), 255};
-    };
-    return {color(ground ? 1.0f : 1.05f), color(.060f)};
+    return mix.finish(ground ? 1.0f : 1.05f);
+}
+
+void BattleFogOfWar::prepareActorLightColumn(float x, float y, float minZ, float maxZ, ActorLightColumn& column) const
+{
+    assert(minZ <= maxZ);
+    column.lights_.clear();
+    const auto& bucket = light_buckets_[lightBucketCoordinate(y) * light_bucket_width_ + lightBucketCoordinate(x)];
+    if (bucket.empty()) return;
+    column.lights_.reserve(bucket.size());
+    const int cellX = static_cast<int>(std::round(x / cellSize_));
+    const int cellY = static_cast<int>(std::round(y / cellSize_));
+    // 同一欄的頂點只改變高度，共用平面距離及牆面遮擋。
+    for (const auto index : bucket)
+    {
+        const auto& prepared = lights_[index];
+        const auto& light = prepared.light;
+        if (light.actorStrength == 0) continue;
+        const float dx = light.position.x - x, dy = light.position.y - y;
+        const float horizontalDistanceSquared = dx * dx + dy * dy;
+        const float dz = light.position.z - std::clamp(light.position.z, minZ, maxZ);
+        if (horizontalDistanceSquared + dz * dz >= prepared.radiusSquared ||
+            !lineOfSight(prepared.cellX, prepared.cellY, cellX, cellY)) continue;
+        column.lights_.push_back({light.position.z, horizontalDistanceSquared, prepared.radiusSquared,
+            prepared.inverseRadius, light.actorStrength, light.color});
+    }
+}
+
+BattleSurfaceLight BattleFogOfWar::ActorLightColumn::sample(float z) const
+{
+    SurfaceLightMix mix;
+    for (const auto& light : lights_)
+    {
+        const float dz = light.z - z;
+        const float distanceSquared = light.horizontalDistanceSquared + dz * dz;
+        if (distanceSquared >= light.radiusSquared) continue;
+        mix.add(light.color, falloff(std::sqrt(distanceSquared) * light.inverseRadius) * light.strength);
+    }
+    return mix.finish(1.05f);
 }
