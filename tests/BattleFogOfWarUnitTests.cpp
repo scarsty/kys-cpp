@@ -279,6 +279,22 @@ TEST_CASE("Fog reuses visibility until an ally moves on the ground or sight chan
     CHECK(fog.updateVisibility({}, 100));
 }
 
+TEST_CASE("Fog skips visibility rebuilds when ally motion stays within tolerance", "[battle][fog]")
+{
+    auto fog = openMap();
+    std::array allies{Pointf{100, 100}};
+    CHECK(fog.updateVisibility(allies, 60, 4.0f));
+    allies.front().x = 103.0f;
+    allies.front().y = 102.0f;
+    CHECK_FALSE(fog.updateVisibility(allies, 60, 4.0f));
+    allies.front().x = 105.0f;
+    CHECK(fog.updateVisibility(allies, 60, 4.0f));
+    CHECK_FALSE(fog.hasLights());
+    BattleFogOfWar::ActorLightColumn column;
+    fog.prepareActorLightColumn(100, 100, 0, 100, column);
+    CHECK(column.empty());
+}
+
 TEST_CASE("Lights remain continuous across bucket boundaries and move between buckets", "[battle][fog][lighting]")
 {
     auto fog = openMap();

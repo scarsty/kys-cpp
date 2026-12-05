@@ -6,7 +6,9 @@
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <limits>
 #include <string_view>
 #include <vector>
 #ifdef __EMSCRIPTEN__
@@ -52,24 +54,21 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     inited_ = true;
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
 #ifdef _WIN32
-    const auto* launcherPreference = SDL_getenv("KYS_RENDERER_PREFERENCE");
-    const std::string_view preferred = launcherPreference ? launcherPreference : "";
-    std::string renderer_turn = preferred == "direct3d12" ? "direct3d12,opengl" : "opengl,direct3d12";
-    renderer_turn += ",vulkan,direct3d11,direct3d,opengles2,opengles,metal,gpu,software";
-    if (preferred != "direct3d12" && preferred != "opengl" && !str.empty())
+    std::string renderer_turn = "direct3d11,opengl,direct3d12,vulkan,direct3d,opengles2,opengles,metal,gpu,software";
+    if (!str.empty())
     {
         auto str1 = strfunc::toLowerCase(str);
         for (auto s : strfunc::splitString(renderer_turn, ","))
         {
-            if (str1 == strfunc::trim(s))
+            s = strfunc::trim(s);
+            if (s == str1)
             {
                 renderer_turn = str1;
                 break;
             }
         }
     }
-    SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, renderer_turn.c_str(),
-        preferred == "direct3d12" || preferred == "opengl" ? SDL_HINT_OVERRIDE : SDL_HINT_NORMAL);
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, renderer_turn.c_str());
 #endif
 #ifdef __ANDROID__
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -141,6 +140,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
 
     const char* rendererName = SDL_GetRendererName(renderer_);
     software_renderer_ = rendererName && std::string_view(rendererName) == SDL_SOFTWARE_RENDERER;
+    SDL_SetDefaultTextureScaleMode(renderer_, SDL_SCALEMODE_PIXELART);
     std::print("Renderer name: {}\n", rendererName);
 
     //SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");    // SDL2 only; SDL3 uses SDL_SetTextureScaleMode per-texture
@@ -512,7 +512,6 @@ void Engine::renderTexture(Texture* t /*= nullptr*/, double angle)
     FRect rectf;
     SDL_RectToFRect(&rect_, &rectf);
     SDL_RenderTextureRotated(renderer_, t, nullptr, &rectf, angle, nullptr, SDL_FLIP_NONE);
-    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_PIXELART);
     render_times_++;
 }
 
@@ -552,12 +551,11 @@ void Engine::renderTexture(Texture* t, Rect* rect0, Rect* rect1, double angle, i
         rect1f_ptr = &rect1f;
     }
     SDL_RenderTextureRotated(renderer_, t, rect0f_ptr, rect1f_ptr, angle, nullptr, SDL_FLIP_NONE);
-    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_PIXELART);
     render_times_++;
 }
 
-void Engine::renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, const std::vector<Color>& colors,
-    const std::vector<float>& brightness_v, double angle)
+void Engine::renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, std::span<const Color> colors,
+    std::span<const float> brightness_v, double angle)
 {
     if (!t || !rect1)
     {
@@ -678,8 +676,6 @@ void Engine::renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, const std:
 
         SDL_SetTextureBlendMode(t, previous_blend);
     }
-
-    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_PIXELART);
 }
 
 void Engine::renderTexture(Texture* t, Rect* rect0, const std::vector<FPoint>& v, const std::vector<FPoint>& v2)
@@ -794,6 +790,46 @@ void Engine::renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<
     render_times_++;
 }
 
+void Engine::renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<const FPoint> v2,
+    Color color, std::span<const int> indices)
+{
+    if (!t || v.empty() || v.size() != v2.size() || indices.empty())
+    {
+        return;
+    }
+
+    float tw = 1.0f;
+    float th = 1.0f;
+    SDL_GetTextureSize(t, &tw, &th);
+    const float inverseWidth = 1.0f / tw, inverseHeight = 1.0f / th;
+    const SDL_FColor fcolor{
+        color.r / 255.0f,
+        color.g / 255.0f,
+        color.b / 255.0f,
+        color.a / 255.0f
+    };
+
+    if (software_renderer_)
+    {
+        auto& vertices = texture_mesh_vertices_;
+        vertices.resize(v.size());
+        for (size_t i = 0; i < v.size(); ++i)
+            vertices[i] = {v[i], fcolor, {v2[i].x * inverseWidth, v2[i].y * inverseHeight}};
+        renderSoftwareTextureGeometry(renderer_, t, vertices, indices);
+    }
+    else
+    {
+        auto& uv = texture_mesh_uv_;
+        uv.resize(v2.size());
+        for (size_t i = 0; i < v2.size(); ++i)
+            uv[i] = {v2[i].x * inverseWidth, v2[i].y * inverseHeight};
+        SDL_RenderGeometryRaw(renderer_, t, &v.front().x, sizeof(FPoint), &fcolor, 0,
+            &uv.front().x, sizeof(FPoint), static_cast<int>(v.size()),
+            indices.data(), static_cast<int>(indices.size()), sizeof(int));
+    }
+    render_times_++;
+}
+
 void Engine::renderNormalizedTextureMesh(Texture* texture, std::span<const FPoint> positions,
     std::span<const FPoint> uv, std::span<const int> indices)
 {
@@ -825,6 +861,17 @@ void Engine::renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<c
     if (vertices.empty()) return;
     SDL_RenderGeometry(renderer_, nullptr, vertices.data(), static_cast<int>(vertices.size()),
         indices.data(), static_cast<int>(indices.size()));
+    ++render_times_;
+}
+
+void Engine::renderTexturedGeometry(Texture* texture, std::span<const SDL_Vertex> vertices, std::span<const int> indices)
+{
+    if (!texture || vertices.empty() || indices.empty()) return;
+    if (software_renderer_)
+        renderSoftwareTextureGeometry(renderer_, texture, vertices, indices);
+    else
+        SDL_RenderGeometry(renderer_, texture, vertices.data(), static_cast<int>(vertices.size()),
+            indices.data(), static_cast<int>(indices.size()));
     ++render_times_;
 }
 
@@ -927,9 +974,8 @@ Surface* trimIconSurface(Surface* surface)
 }
 
 Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimTransparent,
-    Rect* alphaBounds)
+    Rect* alphaBounds, Texture** whiteOut)
 {
-    //std::print("%s", filename.c_str());
     //屏蔽libpng的错误输出
     DisableStream d(stderr);
     auto sur = IMG_Load(filename.c_str());
@@ -939,8 +985,17 @@ Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimT
         return nullptr;
     }
     if (trimTransparent) sur = trimIconSurface(sur);
-    if (as_white) { whitenTextureSurface(sur); }
-    auto tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
+    Texture* tex{};
+    if (as_white)
+    {
+        tex = createWhiteMaskTextureFromSurface(renderer_, sur);
+    }
+    else
+    {
+        tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
+        if (tex && whiteOut && !*whiteOut)
+            *whiteOut = createWhiteMaskTextureFromSurface(renderer_, sur);
+    }
     if (!tex)
     {
         LOG("SDL_CreateTextureFromSurface failed: {} ({}x{}, {})\n", filename, sur->w, sur->h, SDL_GetError());
@@ -950,7 +1005,7 @@ Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimT
 }
 
 Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, bool trimTransparent,
-    Rect* alphaBounds) const
+    Rect* alphaBounds, Texture** whiteOut) const
 {
     auto rw = SDL_IOFromConstMem(content.data(), content.size());
     auto sur = IMG_Load_IO(rw, 1);
@@ -960,8 +1015,17 @@ Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, b
         return nullptr;
     }
     if (trimTransparent) sur = trimIconSurface(sur);
-    if (as_white) { whitenTextureSurface(sur); }
-    auto tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
+    Texture* tex{};
+    if (as_white)
+    {
+        tex = createWhiteMaskTextureFromSurface(renderer_, sur);
+    }
+    else
+    {
+        tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
+        if (tex && whiteOut && !*whiteOut)
+            *whiteOut = createWhiteMaskTextureFromSurface(renderer_, sur);
+    }
     if (!tex)
     {
         LOG("SDL_CreateTextureFromSurface failed from memory: {} bytes ({}x{}, {})\n", content.size(), sur->w, sur->h, SDL_GetError());
@@ -1098,44 +1162,43 @@ void Engine::fillRoundedRect(Color color, int x, int y, int w, int h, int radius
     SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, color.a);
     SDL_SetRenderDrawBlendMode(renderer_, blend);
 
-    // Scanline approach: draw each row exactly once to avoid alpha overlap artifacts
-    // Top cap (rows 0..radius-1): curved edges from corner arcs
+    // 單次批次提交所有掃描線，重用暫存緩衝避免每幀配置。
+    auto& rects = rounded_rect_fills_;
+    rects.clear();
+
     for (int row = 0; row < radius; row++)
     {
-        int dy = radius - row;
-        int dx = (int)std::sqrt((double)(radius * radius - dy * dy));
-        float left = (float)(x + radius - dx);
-        float right_end = (float)(x + w - radius + dx);
-        float row_y = (float)(y + row);
-        float row_w = right_end - left;
+        const int dy = radius - row;
+        const int dx = static_cast<int>(std::sqrt(static_cast<double>(radius * radius - dy * dy)));
+        const float left = static_cast<float>(x + radius - dx);
+        const float right_end = static_cast<float>(x + w - radius + dx);
+        const float row_w = right_end - left;
         if (row_w > 0)
         {
-            FRect rf = { left, row_y, row_w, 1.0f };
-            SDL_RenderFillRect(renderer_, &rf);
+            rects.push_back({ left, static_cast<float>(y + row), row_w, 1.0f });
         }
     }
-    // Middle band (rows radius..h-radius-1): full width
     if (h - 2 * radius > 0)
     {
-        FRect rf = { (float)x, (float)(y + radius), (float)w, (float)(h - 2 * radius) };
-        SDL_RenderFillRect(renderer_, &rf);
+        rects.push_back({ static_cast<float>(x), static_cast<float>(y + radius), static_cast<float>(w), static_cast<float>(h - 2 * radius) });
     }
-    // Bottom cap (rows h-radius..h-1): curved edges from corner arcs
     for (int row = 0; row < radius; row++)
     {
-        int dy = row + 1;
-        int dx = (int)std::sqrt((double)(radius * radius - dy * dy));
-        float left = (float)(x + radius - dx);
-        float right_end = (float)(x + w - radius + dx);
-        float row_y = (float)(y + h - radius + row);
-        float row_w = right_end - left;
+        const int dy = row + 1;
+        const int dx = static_cast<int>(std::sqrt(static_cast<double>(radius * radius - dy * dy)));
+        const float left = static_cast<float>(x + radius - dx);
+        const float right_end = static_cast<float>(x + w - radius + dx);
+        const float row_w = right_end - left;
         if (row_w > 0)
         {
-            FRect rf = { left, row_y, row_w, 1.0f };
-            SDL_RenderFillRect(renderer_, &rf);
+            rects.push_back({ left, static_cast<float>(y + h - radius + row), row_w, 1.0f });
         }
     }
 
+    if (!rects.empty())
+    {
+        SDL_RenderFillRects(renderer_, rects.data(), static_cast<int>(rects.size()));
+    }
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
 }
 
@@ -1150,59 +1213,45 @@ void Engine::drawRoundedRect(Color color, int x, int y, int w, int h, int radius
     SDL_SetRenderDrawBlendMode(renderer_, blend);
 
     // Draw four straight edges
-    // Top edge
     SDL_RenderLine(renderer_, (float)(x + radius), (float)y, (float)(x + w - radius - 1), (float)y);
-    // Bottom edge
     SDL_RenderLine(renderer_, (float)(x + radius), (float)(y + h - 1), (float)(x + w - radius - 1), (float)(y + h - 1));
-    // Left edge
     SDL_RenderLine(renderer_, (float)x, (float)(y + radius), (float)x, (float)(y + h - radius - 1));
-    // Right edge
     SDL_RenderLine(renderer_, (float)(x + w - 1), (float)(y + radius), (float)(x + w - 1), (float)(y + h - radius - 1));
 
-    // Draw four corner arcs using Bresenham-like circle algorithm
-    auto drawCornerArc = [&](int cx, int cy, int quadrant)
+    // 一次收集四個圓角點並批次提交，重用暫存緩衝。
+    auto& points = rounded_rect_points_;
+    points.clear();
+    const int tlx = x + radius, tly = y + radius;
+    const int trx = x + w - radius - 1, try_ = y + radius;
+    const int blx = x + radius, bly = y + h - radius - 1;
+    const int brx = x + w - radius - 1, bry = y + h - radius - 1;
+    int px = radius, py = 0;
+    int d = 1 - radius;
+    while (px >= py)
     {
-        int px = radius, py = 0;
-        int d = 1 - radius;
-        while (px >= py)
+        points.push_back({static_cast<float>(tlx - px), static_cast<float>(tly - py)});
+        points.push_back({static_cast<float>(tlx - py), static_cast<float>(tly - px)});
+        points.push_back({static_cast<float>(trx + px), static_cast<float>(try_ - py)});
+        points.push_back({static_cast<float>(trx + py), static_cast<float>(try_ - px)});
+        points.push_back({static_cast<float>(blx - px), static_cast<float>(bly + py)});
+        points.push_back({static_cast<float>(blx - py), static_cast<float>(bly + px)});
+        points.push_back({static_cast<float>(brx + px), static_cast<float>(bry + py)});
+        points.push_back({static_cast<float>(brx + py), static_cast<float>(bry + px)});
+        py++;
+        if (d < 0)
         {
-            // Map octant points to the correct quadrant
-            switch (quadrant)
-            {
-            case 0:    // top-left
-                SDL_RenderPoint(renderer_, (float)(cx - px), (float)(cy - py));
-                SDL_RenderPoint(renderer_, (float)(cx - py), (float)(cy - px));
-                break;
-            case 1:    // top-right
-                SDL_RenderPoint(renderer_, (float)(cx + px), (float)(cy - py));
-                SDL_RenderPoint(renderer_, (float)(cx + py), (float)(cy - px));
-                break;
-            case 2:    // bottom-left
-                SDL_RenderPoint(renderer_, (float)(cx - px), (float)(cy + py));
-                SDL_RenderPoint(renderer_, (float)(cx - py), (float)(cy + px));
-                break;
-            case 3:    // bottom-right
-                SDL_RenderPoint(renderer_, (float)(cx + px), (float)(cy + py));
-                SDL_RenderPoint(renderer_, (float)(cx + py), (float)(cy + px));
-                break;
-            }
-            py++;
-            if (d < 0)
-            {
-                d += 2 * py + 1;
-            }
-            else
-            {
-                px--;
-                d += 2 * (py - px) + 1;
-            }
+            d += 2 * py + 1;
         }
-    };
-    drawCornerArc(x + radius, y + radius, 0);                        // top-left
-    drawCornerArc(x + w - radius - 1, y + radius, 1);                // top-right
-    drawCornerArc(x + radius, y + h - radius - 1, 2);                // bottom-left
-    drawCornerArc(x + w - radius - 1, y + h - radius - 1, 3);        // bottom-right
-
+        else
+        {
+            px--;
+            d += 2 * (py - px) + 1;
+        }
+    }
+    if (!points.empty())
+    {
+        SDL_RenderPoints(renderer_, points.data(), static_cast<int>(points.size()));
+    }
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
 }
 
@@ -1213,226 +1262,134 @@ void Engine::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, in
     if (radius > w / 2) { radius = w / 2; }
     if (radius > h / 2) { radius = h / 2; }
 
-    // Calculate perimeter segments
-    double topLen = w - 2 * radius;
-    double rightLen = h - 2 * radius;
-    double bottomLen = w - 2 * radius;
-    double leftLen = h - 2 * radius;
-    double arcLen = 0.5 * M_PI * radius;  // quarter circle arc length
-    double totalPerimeter = topLen + rightLen + bottomLen + leftLen + 4 * arcLen;
+    const double topLen = w - 2 * radius;
+    const double rightLen = h - 2 * radius;
+    const double bottomLen = w - 2 * radius;
+    const double leftLen = h - 2 * radius;
+    const double arcLen = 0.5 * M_PI * radius;
+    const double totalPerimeter = topLen + rightLen + bottomLen + leftLen + 4 * arcLen;
     if (totalPerimeter <= 0) { return; }
 
-    SDL_SetRenderDrawBlendMode(renderer_, blend);
-
-    // Helper: compute brightness at a given perimeter position
-    auto brightness = [&](double pos) -> double
+    const auto brightness = [&](double pos) -> double
     {
-        double frac = pos / totalPerimeter;  // 0..1 position
+        const double frac = pos / totalPerimeter;
         double maxBright = 0.0;
         for (int d = 0; d < dotCount; d++)
         {
-            double dotPos = std::fmod(phase + (double)d / dotCount, 1.0);
-            // Circular distance
+            const double dotPos = std::fmod(phase + static_cast<double>(d) / dotCount, 1.0);
             double dist = std::abs(frac - dotPos);
             if (dist > 0.5) dist = 1.0 - dist;
-            // Smooth falloff within dotLength
             if (dist < dotLength)
             {
-                double t = 1.0 - (dist / dotLength);
-                double b = t * t * (3.0 - 2.0 * t);  // smoothstep
+                const double t = 1.0 - (dist / dotLength);
+                const double b = t * t * (3.0 - 2.0 * t);
                 if (b > maxBright) maxBright = b;
             }
         }
         return maxBright;
     };
 
-    // Helper: draw a single pixel with brightness modulation
-    auto drawPixel = [&](int px, int py, double perimPos)
+    // 以單一幾何批次提交所有邊框像素，重用頂點與矩形索引緩衝。
+    auto& vertices = texture_mesh_vertices_;
+    vertices.clear();
+
+    const auto emitPixel = [&](float px, float py, double perimPos)
     {
-        double b = brightness(perimPos);
-        uint8_t a = (uint8_t)(color.a * (0.15 + 0.85 * b));  // min 15% alpha
-        uint8_t r = (uint8_t)std::min(255.0, color.r * (0.4 + 0.6 * b));
-        uint8_t g = (uint8_t)std::min(255.0, color.g * (0.4 + 0.6 * b));
-        uint8_t bl = (uint8_t)std::min(255.0, color.b * (0.4 + 0.6 * b));
-        SDL_SetRenderDrawColor(renderer_, r, g, bl, a);
-        SDL_RenderPoint(renderer_, (float)px, (float)py);
+        const double b = brightness(perimPos);
+        const float a = static_cast<float>(color.a * (0.15 + 0.85 * b) / 255.0);
+        const float r = static_cast<float>(std::min(255.0, color.r * (0.4 + 0.6 * b)) / 255.0);
+        const float g = static_cast<float>(std::min(255.0, color.g * (0.4 + 0.6 * b)) / 255.0);
+        const float bl = static_cast<float>(std::min(255.0, color.b * (0.4 + 0.6 * b)) / 255.0);
+        const SDL_FColor fc{r, g, bl, a};
+        vertices.push_back({{px, py}, fc, {}});
+        vertices.push_back({{px + 1.0f, py}, fc, {}});
+        vertices.push_back({{px + 1.0f, py + 1.0f}, fc, {}});
+        vertices.push_back({{px, py + 1.0f}, fc, {}});
+    };
+
+    const auto emitArc = [&](double cx, double cy, double startAngle, double endAngle, double startPos)
+    {
+        if (radius <= 0) return;
+        const int steps = std::max(2, static_cast<int>(std::ceil(arcLen)));
+        int lastPx = std::numeric_limits<int>::min(), lastPy = std::numeric_limits<int>::min();
+        for (int i = 0; i <= steps; ++i)
+        {
+            const double frac = static_cast<double>(i) / steps;
+            const double angle = startAngle + (endAngle - startAngle) * frac;
+            const int px = static_cast<int>(std::round(cx + std::cos(angle) * radius));
+            const int py = static_cast<int>(std::round(cy + std::sin(angle) * radius));
+            if (px == lastPx && py == lastPy) continue;
+            lastPx = px;
+            lastPy = py;
+            emitPixel(static_cast<float>(px), static_cast<float>(py), startPos + frac * arcLen);
+        }
     };
 
     double pos = 0.0;
-
-    // Segment 1: Top edge (left to right)
     if (topLen > 0)
     {
-        int x0 = x + radius, x1 = x + w - radius - 1;
-        for (int i = x0; i <= x1; i++)
+        const int x0 = x + radius, x1 = x + w - radius - 1;
+        for (int i = x0; i <= x1; ++i)
         {
-            double frac = (topLen > 1) ? (double)(i - x0) / (x1 - x0) : 0;
-            drawPixel(i, y, pos + frac * topLen);
+            const double frac = topLen > 1 ? static_cast<double>(i - x0) / (x1 - x0) : 0.0;
+            emitPixel(static_cast<float>(i), static_cast<float>(y), pos + frac * topLen);
         }
     }
     pos += topLen;
 
-    // Segment 2: Top-right arc
-    {
-        int cx = x + w - radius - 1;
-        int cy = y + radius;
-        // Collect arc points sorted by angle
-        std::vector<std::pair<int, int>> arcPoints;
-        int px2 = radius, py2 = 0;
-        int d = 1 - radius;
-        while (px2 >= py2)
-        {
-            arcPoints.push_back({cx + py2, cy - px2});  // octant 1 → angle ~0 to 45° from top
-            arcPoints.push_back({cx + px2, cy - py2});  // octant 2 → angle ~45° to 90° from top
-            py2++;
-            if (d < 0) { d += 2 * py2 + 1; }
-            else { px2--; d += 2 * (py2 - px2) + 1; }
-        }
-        // Sort by angle (clockwise from top: right direction first)
-        std::sort(arcPoints.begin(), arcPoints.end(), [&](auto& a, auto& b) {
-            double aa = std::atan2(a.second - cy, a.first - cx);
-            double ab = std::atan2(b.second - cy, b.first - cx);
-            return aa < ab;
-        });
-        // Remove duplicates
-        arcPoints.erase(std::unique(arcPoints.begin(), arcPoints.end()), arcPoints.end());
-        for (int i = 0; i < arcPoints.size(); i++)
-        {
-            double frac = arcPoints.size() > 1 ? (double)i / (arcPoints.size() - 1) : 0;
-            drawPixel(arcPoints[i].first, arcPoints[i].second, pos + frac * arcLen);
-        }
-    }
+    emitArc(x + w - radius - 1, y + radius, -0.5 * M_PI, 0.0, pos);
     pos += arcLen;
 
-    // Segment 3: Right edge (top to bottom)
     if (rightLen > 0)
     {
-        int y0 = y + radius, y1 = y + h - radius - 1;
-        for (int i = y0; i <= y1; i++)
+        const int y0 = y + radius, y1 = y + h - radius - 1;
+        for (int i = y0; i <= y1; ++i)
         {
-            double frac = (rightLen > 1) ? (double)(i - y0) / (y1 - y0) : 0;
-            drawPixel(x + w - 1, i, pos + frac * rightLen);
+            const double frac = rightLen > 1 ? static_cast<double>(i - y0) / (y1 - y0) : 0.0;
+            emitPixel(static_cast<float>(x + w - 1), static_cast<float>(i), pos + frac * rightLen);
         }
     }
     pos += rightLen;
 
-    // Segment 4: Bottom-right arc
-    {
-        int cx = x + w - radius - 1;
-        int cy = y + h - radius - 1;
-        std::vector<std::pair<int, int>> arcPoints;
-        int px2 = radius, py2 = 0;
-        int d = 1 - radius;
-        while (px2 >= py2)
-        {
-            arcPoints.push_back({cx + px2, cy + py2});
-            arcPoints.push_back({cx + py2, cy + px2});
-            py2++;
-            if (d < 0) { d += 2 * py2 + 1; }
-            else { px2--; d += 2 * (py2 - px2) + 1; }
-        }
-        std::sort(arcPoints.begin(), arcPoints.end(), [&](auto& a, auto& b) {
-            double aa = std::atan2(a.second - cy, a.first - cx);
-            double ab = std::atan2(b.second - cy, b.first - cx);
-            return aa < ab;
-        });
-        arcPoints.erase(std::unique(arcPoints.begin(), arcPoints.end()), arcPoints.end());
-        for (int i = 0; i < arcPoints.size(); i++)
-        {
-            double frac = arcPoints.size() > 1 ? (double)i / (arcPoints.size() - 1) : 0;
-            drawPixel(arcPoints[i].first, arcPoints[i].second, pos + frac * arcLen);
-        }
-    }
+    emitArc(x + w - radius - 1, y + h - radius - 1, 0.0, 0.5 * M_PI, pos);
     pos += arcLen;
 
-    // Segment 5: Bottom edge (right to left)
     if (bottomLen > 0)
     {
-        int x0 = x + w - radius - 1, x1 = x + radius;
-        for (int i = x0; i >= x1; i--)
+        const int x0 = x + w - radius - 1, x1 = x + radius;
+        for (int i = x0; i >= x1; --i)
         {
-            double frac = (bottomLen > 1) ? (double)(x0 - i) / (x0 - x1) : 0;
-            drawPixel(i, y + h - 1, pos + frac * bottomLen);
+            const double frac = bottomLen > 1 ? static_cast<double>(x0 - i) / (x0 - x1) : 0.0;
+            emitPixel(static_cast<float>(i), static_cast<float>(y + h - 1), pos + frac * bottomLen);
         }
     }
     pos += bottomLen;
 
-    // Segment 6: Bottom-left arc
-    {
-        int cx = x + radius;
-        int cy = y + h - radius - 1;
-        std::vector<std::pair<int, int>> arcPoints;
-        int px2 = radius, py2 = 0;
-        int d = 1 - radius;
-        while (px2 >= py2)
-        {
-            arcPoints.push_back({cx - py2, cy + px2});
-            arcPoints.push_back({cx - px2, cy + py2});
-            py2++;
-            if (d < 0) { d += 2 * py2 + 1; }
-            else { px2--; d += 2 * (py2 - px2) + 1; }
-        }
-        // Sort clockwise (for bottom-left: going from bottom to left, angle π/2 to π)
-        std::sort(arcPoints.begin(), arcPoints.end(), [&](auto& a, auto& b) {
-            double aa = std::atan2(a.second - cy, a.first - cx);
-            double ab = std::atan2(b.second - cy, b.first - cx);
-            // We need angles in range (0, π), atan2 gives (-π, π)
-            if (aa < 0) aa += 2 * M_PI;
-            if (ab < 0) ab += 2 * M_PI;
-            return aa < ab;
-        });
-        arcPoints.erase(std::unique(arcPoints.begin(), arcPoints.end()), arcPoints.end());
-        for (int i = 0; i < arcPoints.size(); i++)
-        {
-            double frac = arcPoints.size() > 1 ? (double)i / (arcPoints.size() - 1) : 0;
-            drawPixel(arcPoints[i].first, arcPoints[i].second, pos + frac * arcLen);
-        }
-    }
+    emitArc(x + radius, y + h - radius - 1, 0.5 * M_PI, M_PI, pos);
     pos += arcLen;
 
-    // Segment 7: Left edge (bottom to top)
     if (leftLen > 0)
     {
-        int y0 = y + h - radius - 1, y1 = y + radius;
-        for (int i = y0; i >= y1; i--)
+        const int y0 = y + h - radius - 1, y1 = y + radius;
+        for (int i = y0; i >= y1; --i)
         {
-            double frac = (leftLen > 1) ? (double)(y0 - i) / (y0 - y1) : 0;
-            drawPixel(x, i, pos + frac * leftLen);
+            const double frac = leftLen > 1 ? static_cast<double>(y0 - i) / (y0 - y1) : 0.0;
+            emitPixel(static_cast<float>(x), static_cast<float>(i), pos + frac * leftLen);
         }
     }
     pos += leftLen;
 
-    // Segment 8: Top-left arc
-    {
-        int cx = x + radius;
-        int cy = y + radius;
-        std::vector<std::pair<int, int>> arcPoints;
-        int px2 = radius, py2 = 0;
-        int d = 1 - radius;
-        while (px2 >= py2)
-        {
-            arcPoints.push_back({cx - px2, cy - py2});
-            arcPoints.push_back({cx - py2, cy - px2});
-            py2++;
-            if (d < 0) { d += 2 * py2 + 1; }
-            else { px2--; d += 2 * (py2 - px2) + 1; }
-        }
-        // Sort clockwise: angle π to 3π/2 (using atan2 in -π to π range)
-        std::sort(arcPoints.begin(), arcPoints.end(), [&](auto& a, auto& b) {
-            double aa = std::atan2(a.second - cy, a.first - cx);
-            double ab = std::atan2(b.second - cy, b.first - cx);
-            // angles in range (-π, -π/2), need descending for clockwise
-            return aa > ab;
-        });
-        arcPoints.erase(std::unique(arcPoints.begin(), arcPoints.end()), arcPoints.end());
-        for (int i = 0; i < arcPoints.size(); i++)
-        {
-            double frac = arcPoints.size() > 1 ? (double)i / (arcPoints.size() - 1) : 0;
-            drawPixel(arcPoints[i].first, arcPoints[i].second, pos + frac * arcLen);
-        }
-    }
+    emitArc(x + radius, y + radius, M_PI, 1.5 * M_PI, pos);
 
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    if (!vertices.empty())
+    {
+        const std::size_t quads = vertices.size() / 4;
+        ensureQuadIndices(quads);
+        SDL_SetRenderDrawBlendMode(renderer_, blend);
+        SDL_RenderGeometry(renderer_, nullptr, vertices.data(), static_cast<int>(vertices.size()),
+            square_mesh_indices_.data(), static_cast<int>(quads * 6));
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    }
 }
 
 void Engine::renderMainTextureToWindow()
@@ -1706,7 +1663,7 @@ Texture* Engine::createRectTexture(int w, int h, int style) const
     return square;
 }
 
-Texture* Engine::createTextTexture(const std::string& fontname, const std::string& text, int size, Color c)
+Surface* Engine::createTextSurface(const std::string& fontname, const std::string& text, int size, Color c)
 {
     auto key = std::make_pair(fontname, size);
     auto& font = font_cache_[key];
@@ -1719,11 +1676,7 @@ Texture* Engine::createTextTexture(const std::string& fontname, const std::strin
             return nullptr;
         }
     }
-    auto text_s = TTF_RenderText_Blended(font, text.c_str(), 0, SDL_Color{ c.r, c.g, c.b, c.a });
-    auto text_t = createNormalizedTextureFromSurface(renderer_, text_s);
-    SDL_SetTextureScaleMode(text_t, SDL_SCALEMODE_LINEAR);
-    SDL_DestroySurface(text_s);
-    return text_t;
+    return TTF_RenderText_Blended(font, text.c_str(), 0, SDL_Color{ c.r, c.g, c.b, c.a });
 }
 
 int Engine::showMessage(const std::string& content) const
@@ -1760,18 +1713,24 @@ int Engine::showMessage(const std::string& content) const
     return buttonid;
 }
 
+void Engine::ensureQuadIndices(std::size_t quads) const
+{
+    auto& indices = square_mesh_indices_;
+    if (indices.size() >= quads * 6) return;
+    indices.reserve(quads * 6);
+    for (std::size_t i = indices.size() / 6; i < quads; ++i)
+    {
+        const int base = static_cast<int>(i * 4);
+        indices.insert(indices.end(), {base, base + 1, base + 2, base + 2, base + 3, base});
+    }
+}
+
 void Engine::renderSquareTextures(std::span<const SquareTextureDraw> draws)
 {
     if (draws.empty()) return;
     auto& vertices = texture_mesh_vertices_;
     vertices.resize(draws.size() * 4);
-    auto& indices = square_mesh_indices_;
-    indices.reserve(draws.size() * 6);
-    for (std::size_t i = indices.size() / 6; i < draws.size(); ++i)
-    {
-        const int base = static_cast<int>(i * 4);
-        indices.insert(indices.end(), {base, base + 1, base + 2, base + 2, base + 3, base});
-    }
+    ensureQuadIndices(draws.size());
     for (std::size_t i = 0; i < draws.size(); ++i)
     {
         const auto& [rect, tint] = draws[i];
@@ -1785,7 +1744,7 @@ void Engine::renderSquareTextures(std::span<const SquareTextureDraw> draws)
         quad[3] = {{left, bottom}, color, {0, 1}};
     }
     SDL_RenderGeometry(renderer_, square_, vertices.data(), static_cast<int>(vertices.size()),
-        indices.data(), static_cast<int>(draws.size() * 6));
+        square_mesh_indices_.data(), static_cast<int>(draws.size() * 6));
     ++render_times_;
 }
 

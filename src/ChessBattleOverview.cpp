@@ -60,6 +60,7 @@ private:
 
 public:
     UiTask<void> load(UiFlow ui);
+    int battleMusicId() const { return battleMusicId_; }
     BattleOverview(const ChessGameSession& session, bool startWhenReady, const BattleAssetPrefetch& prefetch)
         : session_(session), analysis_(analyzePreparedChessBattle(*session.state().preparedBattle,
               session.content(), session.state().options.battleFrameLimit)), startRequested_(startWhenReady)
@@ -222,6 +223,7 @@ private:
     };
     const ChessGameSession& session_;
     ChessPreparedBattleAnalysis analysis_;
+    int battleMusicId_ = -1;
     bool startRequested_{};
     bool retryRequested_{};
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
@@ -305,7 +307,10 @@ private:
             prefetch.texture(group, id);
             textureLoad("戰場地形", group, id);
         }
-        audioLoad("戰場音樂", BattleAudio::Music, map->second.musicId);
+        battleMusicId_ = session_.state().preparedBattle->kind == PreparedChessBattleKind::Standalone
+            ? map->second.musicId
+            : getRandomBattleMusic();
+        audioLoad("戰場音樂", BattleAudio::Music, battleMusicId_);
         for (const int id : analysis_.presentationAssets.attackSoundIds)
             audioLoad("攻擊音效", BattleAudio::Attack, id);
         for (const int id : analysis_.presentationAssets.impactSoundIds)
@@ -575,12 +580,13 @@ void BattleAssetPrefetch::effects(const std::set<int>& effectIds) const
 #endif
 }
 
-[[nodiscard]] UiTask<void> showChessBattleOverview(
+[[nodiscard]] UiTask<int> showChessBattleOverview(
     UiFlow& ui, const ChessGameSession& session, bool startWhenReady, const BattleAssetPrefetch* prefetch)
 {
     std::optional<BattleAssetPrefetch> localPrefetch;
     if (!prefetch) prefetch = &localPrefetch.emplace(session);
     BattleOverview view(session, startWhenReady, *prefetch);
     co_await ui.run(view, view.load(ui));
+    co_return view.battleMusicId();
 }
 }

@@ -84,10 +84,8 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
         }
     }
     const auto indexCount = static_cast<std::size_t>(rows * Columns * 6);
-    colors_.assign(vertexCount, {255, 255, 255, battleAttackRenderAlpha(effect)});
-    Engine::setColor(texture->getTexture(), {255, 255, 255, 255});
-    Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_, colors_,
-        std::span{indices}.first(indexCount));
+    Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_,
+        Color{255, 255, 255, battleAttackRenderAlpha(effect)}, std::span{indices}.first(indexCount));
 }
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
@@ -167,14 +165,28 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
     std::span<const Pointf> world, std::span<const FPoint> destination,
     std::span<const FPoint> source, std::span<const int> indices, bool ground, std::uint8_t alpha)
 {
+    if (alpha == 0 || world.empty() || !lighting.hasLights()) return;
+    Pointf minimum = world.front(), maximum = world.front();
+    for (const auto& point : world)
+    {
+        minimum.x = std::min(minimum.x, point.x);
+        minimum.y = std::min(minimum.y, point.y);
+        minimum.z = std::min(minimum.z, point.z);
+        maximum.x = std::max(maximum.x, point.x);
+        maximum.y = std::max(maximum.y, point.y);
+        maximum.z = std::max(maximum.z, point.z);
+    }
+    if (!lighting.hasLightInBounds(minimum, maximum, ground)) return;
     diffuse_.resize(world.size());
+    bool anyDiffuse{};
     for (std::size_t i = 0; i < world.size(); ++i)
     {
         auto color = lighting.surfaceLight(world[i], ground).diffuse;
         color.a = alpha;
         diffuse_[i] = color;
+        if (BattleSceneRenderMath::hasLightColor(color)) anyDiffuse = true;
     }
-    if (std::ranges::none_of(diffuse_, BattleSceneRenderMath::hasLightColor)) return;
+    if (!anyDiffuse) return;
     drawAdditiveTextureMesh(texture, destination, source, diffuse_, indices, lit_indices_);
 }
 
@@ -182,13 +194,24 @@ template <typename Project>
 void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize)
 {
-    if (alpha == 0) return;
-    const auto left = anchor - right * texture.dx;
-    const auto edge = anchor + right * (texture.w - texture.dx);
+    if (alpha == 0 || !lighting.hasLights()) return;
+    float minLocalX = -float(texture.dx), maxLocalX = float(texture.w - texture.dx);
+    float minLocalZ = float(texture.dy - texture.h), maxLocalZ = float(texture.dy);
+    if (const auto& bounds = texture.alphaBounds())
+    {
+        if (bounds->w == 0 || bounds->h == 0) return;
+        const float pad = cellSize + 1.0f;
+        minLocalX = std::max(minLocalX, float(bounds->x - texture.dx) - pad);
+        maxLocalX = std::min(maxLocalX, float(bounds->x + bounds->w - texture.dx) + pad);
+        minLocalZ = std::max(minLocalZ, float(texture.dy - (bounds->y + bounds->h)) - pad);
+        maxLocalZ = std::min(maxLocalZ, float(texture.dy - bounds->y) + pad);
+    }
+    const auto left = anchor + right * minLocalX;
+    const auto edge = anchor + right * maxLocalX;
     const Pointf minimum{std::min(left.x, edge.x), std::min(left.y, edge.y),
-        std::min(left.z, edge.z) + texture.dy - texture.h};
+        std::min(left.z, edge.z) + minLocalZ};
     const Pointf maximum{std::max(left.x, edge.x), std::max(left.y, edge.y),
-        std::max(left.z, edge.z) + texture.dy};
+        std::max(left.z, edge.z) + maxLocalZ};
     if (!lighting.hasLightInBounds(minimum, maximum)) return;
     // 保留手臂、衣袖與武器的受光範圍，只略過全透明的留白。
     actor_mesh_.build(
@@ -199,11 +222,23 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     actor_destination_.resize(size);
     diffuse_.resize(size);
     scatter_.resize(size);
+    bool anyDiffuse{}, anyScatter{};
     for (std::size_t column = 0; column < mesh.stride; ++column)
     {
         const auto base = anchor + right * mesh.local[column].x;
         lighting.prepareActorLightColumn(base.x, base.y, base.z + mesh.local.back().z,
             base.z + mesh.local.front().z, actor_light_column_);
+        if (actor_light_column_.empty())
+        {
+            const Color dark{0, 0, 0, alpha};
+            for (std::size_t i = column; i < size; i += mesh.stride)
+            {
+                actor_destination_[i] = project(base + Pointf{0, 0, mesh.local[i].z});
+                diffuse_[i] = dark;
+                scatter_[i] = dark;
+            }
+            continue;
+        }
         for (std::size_t i = column; i < size; i += mesh.stride)
         {
             const auto position = base + Pointf{0, 0, mesh.local[i].z};
@@ -212,11 +247,13 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
             light.diffuse.a = light.scatter.a = alpha;
             diffuse_[i] = light.diffuse;
             scatter_[i] = light.scatter;
+            if (BattleSceneRenderMath::hasLightColor(light.diffuse)) anyDiffuse = true;
+            if (BattleSceneRenderMath::hasLightColor(light.scatter)) anyScatter = true;
         }
     }
-    if (std::ranges::none_of(diffuse_, BattleSceneRenderMath::hasLightColor)) return;
+    if (!anyDiffuse) return;
     drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, mesh.source, diffuse_, mesh.indices, lit_indices_);
-    if (std::ranges::none_of(scatter_, BattleSceneRenderMath::hasLightColor)) return;
+    if (!anyScatter) return;
     texture.createWhiteTexture();
     if (auto* mask = texture.tex_white)
         drawAdditiveTextureMesh(mask, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);
@@ -239,14 +276,14 @@ void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const Battl
     }, alpha, BattleSceneRenderMath::PaperActorLightCellSize);
 }
 
-void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
+namespace
+{
+void drawBattleVfxSpriteTexture(TextureWarpper* texture, int eftId, Pointf anchor, float scale,
     float angle, float reveal, float alpha)
 {
-    if (reveal <= 0 || alpha <= 0) return;
-    auto* textures = TextureManager::getInstance();
-    const auto path = std::format("eft/eft{:03}", eftId);
-    auto* texture = textures->getTexture(path, frame);
+    if (!texture || reveal <= 0 || alpha <= 0) return;
     texture->load();
+    if (!texture->getTexture()) return;
     const auto appearance = battleVfxSpriteAppearance(eftId);
     alpha *= appearance.alpha;
     const auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
@@ -258,24 +295,35 @@ void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
     const float opacityScale = 255 * std::clamp(alpha, 0.0f, 1.0f);
     for (std::size_t i = 0; i < colors.size(); ++i)
         colors[i] = {255, 255, 255, static_cast<uint8_t>(mesh.opacity[i] * opacityScale)};
-    auto* engine = Engine::getInstance();
-    engine->setColor(texture->getTexture(), {255, 255, 255, 255});
-    engine->renderTextureMesh(texture->getTexture(), mesh.positions, mesh.source, colors, indices);
+    Engine::getInstance()->renderTextureMesh(texture->getTexture(), mesh.positions, mesh.source, colors, indices);
+}
+}
+
+void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
+    float angle, float reveal, float alpha)
+{
+    if (reveal <= 0 || alpha <= 0) return;
+    const auto path = std::format("eft/eft{:03}", eftId);
+    drawBattleVfxSpriteTexture(TextureManager::getInstance()->getTexture(path, frame),
+        eftId, anchor, scale, angle, reveal, alpha);
 }
 
 void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale)
 {
+    auto* textures = TextureManager::getInstance();
     for (const auto& sprite : sprites)
     {
+        auto* group = textures->getTextureGroup(std::format("eft/eft{:03}", sprite.eftId));
+        const int count = group->getTextureCount();
         int frame = sprite.frame;
         if (sprite.durationFrames > 0)
         {
-            const int count = TextureManager::getInstance()->getTextureGroupCount(std::format("eft/eft{:03}", sprite.eftId));
             assert(count > 0);
             frame = std::min(frame * count / sprite.durationFrames, count - 1);
         }
-        drawBattleVfxSprite(sprite.eftId, frame, anchor + sprite.offset * scale,
-            sprite.scale * scale, 0, 1, sprite.alpha);
+        if (frame >= 0 && frame < count)
+            drawBattleVfxSpriteTexture(group->group_[frame], sprite.eftId, anchor + sprite.offset * scale,
+                sprite.scale * scale, 0, 1, sprite.alpha);
     }
 }
 
@@ -289,13 +337,13 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
         if (frame >= BattleMeleeStrikeFrames) return;
         duration = BattleMeleeStrikeFrames;
     }
-    const auto path = std::format("eft/eft{:03}", eftId);
-    const int count = TextureManager::getInstance()->getTextureGroupCount(path);
+    auto* group = TextureManager::getInstance()->getTextureGroup(std::format("eft/eft{:03}", eftId));
+    const int count = group->getTextureCount();
     assert(count > 0 && duration > 0);
     const int sprite = phase == BattleVfxPhase::Flight ? frame % count : std::min(frame * count / duration, count - 1);
     const float contactScale = piercing && phase == BattleVfxPhase::Impact
         && !KysChess::isSignatureBattleEffect(profile.flightEftId) ? .72f : 1.0f;
-    drawBattleVfxSprite(eftId, sprite, anchor, scale * contactScale,
+    drawBattleVfxSpriteTexture(group->group_[sprite], eftId, anchor, scale * contactScale,
         angle, reveal, alpha);
 }
 

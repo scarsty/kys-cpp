@@ -9,7 +9,8 @@ class BattleSceneMapState
 public:
     void initialize(int coordCount);
     void loadBattlefield(const KysChess::ChessBattlefieldDefinition& battlefield);
-    void makeEarthTexture(int renderCenterX, int renderCenterY);
+    void makeEarthTexture(int renderCenterX, int renderCenterY, bool extendedForPaper = false);
+    bool ensurePaperEarthTexture(int renderCenterX, int renderCenterY);
 
     bool isOutLine(int x, int y);
     bool isBuilding(int x, int y);
@@ -31,6 +32,7 @@ private:
 
     int coordCount_ = 0;
     int battlefieldId_ = -1;
+    bool earth_extended_for_paper_{};
     MapSquareInt earthLayer_;
     MapSquareInt buildingLayer_;
 };

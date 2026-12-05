@@ -4,8 +4,9 @@
 #include "TextureManager.h"
 #include "UIRenderer.h"
 #include <algorithm>
-#include <iostream>
 #include <cstring>
+#include <iostream>
+#include <memory>
 
 Font::Font()
 {
@@ -67,8 +68,102 @@ std::string Font::localize(const std::string& str)
     return cached;
 }
 
-//实际执行渲染，在当前渲染目标上绘制文字
-//size 为渲染目标像素尺寸，(x, y) 为渲染目标坐标
+Font::AtlasPage* Font::allocateAtlasPage(int minWidth, int minHeight)
+{
+    auto* engine = Engine::getInstance();
+    const int maxTex = engine->getMaxTextureSize();
+    const int defaultSize = maxTex > 0 ? std::min(1024, maxTex) : 1024;
+    const int pageW = std::max(defaultSize, minWidth);
+    const int pageH = std::max(defaultSize, minHeight);
+    auto* texture = SDL_CreateTexture(engine->getRenderer(), SDL_PIXELFORMAT_RGBA32,
+        SDL_TEXTUREACCESS_STATIC, pageW, pageH);
+    if (!texture) return nullptr;
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+    // 清零圖集透明背景，確保線性濾波在字形邊界不滲色。
+    std::vector<uint8_t> zeros(static_cast<std::size_t>(pageW) * pageH * 4, 0);
+    SDL_UpdateTexture(texture, nullptr, zeros.data(), pageW * 4);
+    atlas_pages_.push_back({texture, pageW, pageH});
+    return &atlas_pages_.back();
+}
+
+const Font::GlyphEntry* Font::getOrInsertGlyph(uint32_t code, int size, std::string_view glyph)
+{
+    const uint64_t key = (static_cast<uint64_t>(code) << 16) | static_cast<uint16_t>(std::clamp(size, 0, 65535));
+    if (const auto found = glyphs_.find(key); found != glyphs_.end())
+    {
+        return &found->second;
+    }
+
+    auto* engine = Engine::getInstance();
+    const auto& fontname = (code < 128) ? fontnamee_ : fontnamec_;
+    std::unique_ptr<Surface, decltype(&SDL_DestroySurface)> raw{
+        engine->createTextSurface(fontname, std::string(glyph), size, { 255, 255, 255, 255 }),
+        SDL_DestroySurface};
+    if (!raw || raw->w <= 0 || raw->h <= 0)
+    {
+        auto [it, _] = glyphs_.emplace(key, GlyphEntry{});
+        return &it->second;
+    }
+
+    std::unique_ptr<Surface, decltype(&SDL_DestroySurface)> converted{nullptr, SDL_DestroySurface};
+    if (raw->format != SDL_PIXELFORMAT_RGBA32)
+    {
+        converted.reset(SDL_ConvertSurface(raw.get(), SDL_PIXELFORMAT_RGBA32));
+        if (!converted) return nullptr;
+    }
+    const auto& surface = converted ? *converted : *raw;
+
+    const int paddedW = surface.w + 1;
+    const int paddedH = surface.h + 1;
+    AtlasPage* page = nullptr;
+    for (auto& candidate : atlas_pages_)
+    {
+        if (candidate.nextX + paddedW <= candidate.width && candidate.nextY + paddedH <= candidate.height)
+        {
+            page = &candidate;
+            break;
+        }
+        if (1 + paddedW <= candidate.width && candidate.nextY + candidate.shelfHeight + paddedH <= candidate.height)
+        {
+            candidate.nextX = 1;
+            candidate.nextY += candidate.shelfHeight;
+            candidate.shelfHeight = 0;
+            page = &candidate;
+            break;
+        }
+    }
+    if (!page)
+    {
+        page = allocateAtlasPage(surface.w + 2, surface.h + 2);
+        if (!page) return nullptr;
+    }
+
+    const SDL_Rect dst{page->nextX, page->nextY, surface.w, surface.h};
+    if (!SDL_UpdateTexture(page->texture, &dst, surface.pixels, surface.pitch))
+    {
+        return nullptr;
+    }
+
+    const float invW = 1.0f / page->width;
+    const float invH = 1.0f / page->height;
+    GlyphEntry entry{
+        page->texture,
+        dst.x * invW,
+        dst.y * invH,
+        (dst.x + dst.w) * invW,
+        (dst.y + dst.h) * invH,
+        surface.w,
+        surface.h
+    };
+    page->nextX += paddedW;
+    page->shelfHeight = std::max(page->shelfHeight, paddedH);
+    auto [it, _] = glyphs_.emplace(key, entry);
+    return &it->second;
+}
+
+// 實際執行渲染，在當前渲染目標上批次繪製文字
+// size 為渲染目標像素尺寸，(x, y) 為渲染目標座標
 int Font::renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha,
     int logicalAdvanceSize, float advanceScale)
 {
@@ -77,8 +172,7 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
         return 0;
     }
     int line = 1;
-    int p = 0;
-    color.a = alpha;
+    std::size_t p = 0;
     std::string text1;
     const int advanceSize = logicalAdvanceSize ? logicalAdvanceSize : size;
     int advance{};
@@ -88,51 +182,77 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
         text1 = localize(text);
         textp = &text1;
     }
+
+    auto* engine = Engine::getInstance();
+    const SDL_FColor fcolor{
+        color.r / 255.0f,
+        color.g / 255.0f,
+        color.b / 255.0f,
+        alpha / 255.0f
+    };
+
+    Texture* activePage = nullptr;
+    batch_vertices_.clear();
+    batch_indices_.clear();
+    const auto flushBatch = [&] {
+        if (activePage && !batch_vertices_.empty())
+        {
+            engine->renderTexturedGeometry(activePage, batch_vertices_, batch_indices_);
+            batch_vertices_.clear();
+            batch_indices_.clear();
+        }
+    };
+
     while (p < textp->size())
     {
-        int w = size, h = size;
         const auto first = static_cast<unsigned char>((*textp)[p]);
         const int length = utf8CharLength(first);
         uint32_t c{ };
         std::memcpy(&c, textp->data() + p, length);
-        const auto glyph = textp->substr(p, length);
-        p += length;
+        const std::string_view glyph(textp->data() + p, static_cast<std::size_t>(length));
+        p += static_cast<std::size_t>(length);
         if (c == '\n')
         {
-            y += h;
+            y += size;
             advance = 0;
             line++;
             continue;
         }
-        if (buffer_[c].count(size) == 0)
+        if (c > ' ')
         {
-            auto fontname = (c < 128) ? fontnamee_ : fontnamec_;
-            buffer_[c][size] = Engine::getInstance()->createTextTexture(fontname, glyph, size, { 255, 255, 255, 255 });
-        }
-        auto tex = buffer_[c][size];
-        int x1 = x + static_cast<int>(advance * advanceScale);
-        int y1 = y;
-        if (c < 128)
-        {
-            w = size / 2;
-            int native_w, native_h;
-            Engine::getInstance()->getTextureSize(tex, native_w, native_h);
-            int draw_w = (std::min)(native_w, w);
-            x1 += (w - draw_w) / 2;
-            y1 = y + (std::max)(1, size / 24);
-            if (c > ' ')
+            if (const auto* entry = getOrInsertGlyph(c, size, glyph); entry && entry->page)
             {
-                Engine::getInstance()->setColor(tex, color);
-                Engine::getInstance()->renderTexture(tex, x1, y1, draw_w, size);
+                if (activePage && activePage != entry->page) flushBatch();
+                activePage = entry->page;
+
+                int x1 = x + static_cast<int>(advance * advanceScale);
+                int y1 = y;
+                int drawW = entry->w;
+                int drawH = entry->h;
+                if (c < 128)
+                {
+                    const int w = size / 2;
+                    drawW = (std::min)(entry->w, w);
+                    drawH = size;
+                    x1 += (w - drawW) / 2;
+                    y1 = y + (std::max)(1, size / 24);
+                }
+
+                const float left = static_cast<float>(x1);
+                const float top = static_cast<float>(y1);
+                const float right = left + static_cast<float>(drawW);
+                const float bottom = top + static_cast<float>(drawH);
+                const int base = static_cast<int>(batch_vertices_.size());
+                batch_vertices_.push_back({{left, top}, fcolor, {entry->u0, entry->v0}});
+                batch_vertices_.push_back({{right, top}, fcolor, {entry->u1, entry->v0}});
+                batch_vertices_.push_back({{right, bottom}, fcolor, {entry->u1, entry->v1}});
+                batch_vertices_.push_back({{left, bottom}, fcolor, {entry->u0, entry->v1}});
+                batch_indices_.insert(batch_indices_.end(), {base, base + 1, base + 2, base + 2, base + 3, base});
             }
-        }
-        else if (c > ' ')
-        {
-            Engine::getInstance()->setColor(tex, color);
-            Engine::getInstance()->renderTexture(tex, x1, y1, -1, -1);
         }
         advance += c < 128 ? advanceSize / 2 : advanceSize;
     }
+    flushBatch();
     return line;
 }
 
@@ -156,24 +276,17 @@ void Font::drawWithBoxCentered(const std::string& text, int size, int y, Color c
 
 void Font::clearBuffer()
 {
-    for (auto& f : buffer_)
+    for (auto& page : atlas_pages_)
     {
-        for (auto& s : f.second)
-        {
-            Engine::getInstance()->destroyTexture(s.second);
-        }
+        Engine::destroyTexture(page.texture);
     }
-    buffer_.clear();
+    atlas_pages_.clear();
+    glyphs_.clear();
 }
 
 int Font::getBufferSize()
 {
-    int sum = 0;
-    for (auto& f : buffer_)
-    {
-        sum += static_cast<int>(f.second.size());
-    }
-    return sum;
+    return static_cast<int>(glyphs_.size());
 }
 
 int Font::getTextDrawSize(const std::string& text)

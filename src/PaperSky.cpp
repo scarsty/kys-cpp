@@ -122,21 +122,20 @@ void PaperSky::renderTextureQuad(Engine* engine, Texture* texture, float x, floa
         return;
     }
 
-    std::vector<FPoint> destination = {
-        { x, y },
-        { x + w, y },
-        { x + w, y + h },
-        { x, y + h },
+    const std::array<FPoint, 4> destination{
+        FPoint{ x, y },
+        FPoint{ x + w, y },
+        FPoint{ x + w, y + h },
+        FPoint{ x, y + h },
     };
-    std::vector<FPoint> source = {
-        { sourceX, sourceY },
-        { sourceX + sourceW, sourceY },
-        { sourceX + sourceW, sourceY + sourceH },
-        { sourceX, sourceY + sourceH },
+    const std::array<FPoint, 4> source{
+        FPoint{ sourceX, sourceY },
+        FPoint{ sourceX + sourceW, sourceY },
+        FPoint{ sourceX + sourceW, sourceY + sourceH },
+        FPoint{ sourceX, sourceY + sourceH },
     };
-    std::vector<Color> colors(4, color);
-    std::vector<int> indices = { 0, 1, 2, 2, 3, 0 };
-    engine->renderTextureMesh(texture, destination, source, colors, indices);
+    constexpr std::array<int, 6> indices{ 0, 1, 2, 2, 3, 0 };
+    engine->renderTextureMesh(texture, destination, source, color, indices);
 }
 
 void PaperSky::renderWrappedTexture(Engine* engine, Texture* skyTexture, int viewportWidth, int viewportHeight,
@@ -263,7 +262,9 @@ void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportH
     const float focal = viewportHeight * 0.5f / std::tan(CameraFov * Pi / 180.0f * 0.5f);
     const float margin = horizontalFov * 0.55f;
     const float time = static_cast<float>(Engine::getInstance()->presentedTicks() / 1000.0);
-    auto textureManager = TextureManager::getInstance();
+    auto* cloudGroup = TextureManager::getInstance()->getTextureGroup("cloud");
+    const int cloudTextureCount = cloudGroup ? cloudGroup->getTextureCount() : 0;
+    if (cloudTextureCount <= 0) return;
 
     for (const auto& cloud : clouds_)
     {
@@ -273,7 +274,9 @@ void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportH
             continue;
         }
 
-        auto tex = textureManager->getTexture("cloud", cloud.texture_id);
+        auto tex = (cloud.texture_id >= 0 && cloud.texture_id < cloudTextureCount)
+            ? cloudGroup->group_[cloud.texture_id]
+            : nullptr;
         if (!tex)
         {
             continue;
@@ -284,6 +287,7 @@ void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportH
         {
             continue;
         }
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
 
         const float drawW = viewportWidth * cloud.width_ratio;
         const float drawH = drawW * static_cast<float>(tex->h) / std::max(1.0f, static_cast<float>(tex->w));

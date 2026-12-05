@@ -10,12 +10,15 @@
 #include <span>
 #include <vector>
 
+struct TextureGroup;
+
 struct BattleSceneUnitPresentationState
 {
     int unitId = -1;
     int shake = 0;
     int attention = 0;
     std::array<int, 5> fightFrames{ };
+    TextureGroup* fightGroup{};
     float roleInfoAnchorZ{};
     int combatRevealFrames{ };
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;

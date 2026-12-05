@@ -180,21 +180,22 @@ static auto loadImageVariant(const std::string& base, const Load& load)
     return load(base + ".png");
 }
 
-static Texture* loadFrameTexture(GroupInfo& group, const std::string& base, bool white, Rect* bounds = nullptr)
+static Texture* loadFrameTexture(GroupInfo& group, const std::string& base, bool white,
+    Rect* bounds = nullptr, Texture** whiteOut = nullptr)
 {
     auto* engine = Engine::getInstance();
     const bool trim = trimIconGroup(group.path);
     const auto loadArchive = [&](auto& archive) {
         return loadImageVariant(base, [&](const std::string& filename) {
             auto bytes = archive.readFile(filename);
-            return bytes.empty() ? nullptr : engine->loadImageFromMemory(bytes, white, trim, bounds);
+            return bytes.empty() ? nullptr : engine->loadImageFromMemory(bytes, white, trim, bounds, whiteOut);
         });
     };
     if (group.zip.opened()) return loadArchive(group.zip);
     if (group.atlas.opened())
         if (auto* image = loadArchive(group.atlas)) return image;
     return loadImageVariant(group.path + "/" + base,
-        [&](const std::string& filename) { return engine->loadImage(filename, white, trim, bounds); });
+        [&](const std::string& filename) { return engine->loadImage(filename, white, trim, bounds, whiteOut); });
 }
 
 void TextureWarpper::load()
@@ -202,10 +203,11 @@ void TextureWarpper::load()
     if (!loaded)
     {
         loaded = true;
-        //LOG("Load texture {}, {}\n", group_info_->path, num_);
         auto base = std::to_string(num_);
-        auto* alphaBounds = group_info_->path.contains("/fight/") ? &alpha_bounds_.emplace() : nullptr;
-        tex[0] = loadFrameTexture(*group_info_, base, false, alphaBounds);
+        const bool fightSprite = group_info_->path.contains("/fight/");
+        auto* alphaBounds = fightSprite ? &alpha_bounds_.emplace() : nullptr;
+        Texture** whiteOut = fightSprite ? &tex_white : nullptr;
+        tex[0] = loadFrameTexture(*group_info_, base, false, alphaBounds, whiteOut);
         if (tex[0])
         {
             count = 1;
@@ -215,7 +217,8 @@ void TextureWarpper::load()
             for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; i++)
             {
                 auto sub = base + "_" + std::to_string(i);
-                tex[i] = loadFrameTexture(*group_info_, sub, false, i == 0 ? alphaBounds : nullptr);
+                tex[i] = loadFrameTexture(*group_info_, sub, false, i == 0 ? alphaBounds : nullptr,
+                    i == 0 ? whiteOut : nullptr);
                 if (tex[i] == nullptr)
                 {
                     count = i;

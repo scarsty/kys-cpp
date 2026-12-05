@@ -16,13 +16,12 @@ class BattleWaveRenderer
 {
 public:
     explicit BattleWaveRenderer(std::pmr::memory_resource* frameMemory)
-        : destination_(frameMemory), source_(frameMemory), colors_(frameMemory) {}
+        : destination_(frameMemory), source_(frameMemory) {}
 
     void draw(const BattleAttackEffect& effect, const std::function<std::optional<Pointf>(Pointf)>& project);
 
 private:
     std::pmr::vector<FPoint> destination_, source_;
-    std::pmr::vector<Color> colors_;
 };
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,

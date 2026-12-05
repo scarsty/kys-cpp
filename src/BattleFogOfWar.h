@@ -30,6 +30,7 @@ public:
     class ActorLightColumn
     {
     public:
+        bool empty() const { return lights_.empty(); }
         BattleSurfaceLight sample(float z) const;
 
     private:
@@ -47,8 +48,9 @@ public:
     };
 
     void reset(int cells, float cellSize, std::vector<std::uint8_t> blockers);
-    bool updateVisibility(std::span<const Pointf> allies, float sightRadius);
+    bool updateVisibility(std::span<const Pointf> allies, float sightRadius, float positionTolerance = 0.0f);
     void setLights(std::span<const BattleFogLight> lights);
+    bool hasLights() const { return !lights_.empty(); }
 
     bool visible(Pointf position) const;
     float visibility(Pointf position) const;

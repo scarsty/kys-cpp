@@ -390,10 +390,12 @@ public:
     void renderTexture(Texture* t, Rect* rect0, const std::vector<FPoint>& v, const std::vector<FPoint>& v2);
     void renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<const FPoint> v2,
         std::span<const Color> colors, std::span<const int> indices);
+    void renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<const FPoint> v2,
+        Color color, std::span<const int> indices);
     void renderNormalizedTextureMesh(Texture* texture, std::span<const FPoint> positions,
         std::span<const FPoint> uv, std::span<const int> indices);
-    void renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, const std::vector<Color>& colors,
-        const std::vector<float>& brightness_v = { }, double angle = 0);
+    void renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, std::span<const Color> colors,
+        std::span<const float> brightness_v = { }, double angle = 0);
     void destroy();
 
     static constexpr bool supportsDesktopFullscreen()
@@ -417,9 +419,9 @@ public:
     bool setFullscreen(bool enabled);
     void toggleFullscreen();
     Texture* loadImage(const std::string& filename, int as_white = 0, bool trimTransparent = false,
-        Rect* alphaBounds = nullptr);
+        Rect* alphaBounds = nullptr, Texture** whiteOut = nullptr);
     Texture* loadImageFromMemory(const std::string& content, int as_white = 0, bool trimTransparent = false,
-        Rect* alphaBounds = nullptr) const;
+        Rect* alphaBounds = nullptr, Texture** whiteOut = nullptr) const;
     bool setKeepRatio(bool b);
     Texture* transRGBABitmapToTexture(const uint8_t* src, uint32_t color, int w, int h, int stride) const;
 
@@ -433,6 +435,7 @@ public:
     void fillColor(Color color, int x, int y, int w, int h, BlendMode blend = BLENDMODE_BLEND) const;
     void drawLine(Color color, FPoint start, FPoint end, BlendMode blend = BLENDMODE_BLEND) const;
     void renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices);
+    void renderTexturedGeometry(Texture* texture, std::span<const SDL_Vertex> vertices, std::span<const int> indices);
     void fillRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend = BLENDMODE_BLEND) const;
     void drawRoundedRect(Color color, int x, int y, int w, int h, int radius, BlendMode blend = BLENDMODE_BLEND) const;
     void drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, int radius, double phase, int dotCount = 2, double dotLength = 0.12, BlendMode blend = BLENDMODE_BLEND) const;
@@ -548,7 +551,7 @@ public:
     void checkGameControllers();
 
     // UI 相關
-    Texture* createTextTexture(const std::string& fontname, const std::string& text, int size, Color c);
+    Surface* createTextSurface(const std::string& fontname, const std::string& text, int size, Color c);
     int showMessage(const std::string& content) const;
     struct SquareTextureDraw
     {
@@ -595,8 +598,11 @@ private:
     double ratio_x_ = 1, ratio_y_ = 1;
 
     int render_times_ = 0;
-    std::vector<SDL_Vertex> texture_mesh_vertices_;
-    std::vector<int> square_mesh_indices_;
+    mutable std::vector<SDL_Vertex> texture_mesh_vertices_;
+    std::vector<FPoint> texture_mesh_uv_;
+    mutable std::vector<int> square_mesh_indices_;
+    mutable std::vector<FRect> rounded_rect_fills_;
+    mutable std::vector<FPoint> rounded_rect_points_;
     double presented_ticks_{ };
     double fps_sample_start_{ };
     double presented_fps_{ };
@@ -615,6 +621,7 @@ private:
     std::optional<PresentLayoutInput> makePresentLayoutInput(Texture* tex) const;
     void commitCurrentPresentPosition(Texture* tex);
     void commitPresentLayout(PresentLayoutInput input);
+    void ensureQuadIndices(std::size_t quads) const;
 
     Texture* createTexture(PixelFormat pix_fmt, TextureAccess a, int w, int h) const;
     Texture* createYUVTexture(int w, int h) const;

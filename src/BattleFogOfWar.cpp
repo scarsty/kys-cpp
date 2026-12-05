@@ -139,11 +139,16 @@ bool BattleFogOfWar::traceLineOfSight(int x0, int y0, int x1, int y1) const
     return true;
 }
 
-bool BattleFogOfWar::updateVisibility(std::span<const Pointf> allies, float sightRadius)
+bool BattleFogOfWar::updateVisibility(std::span<const Pointf> allies, float sightRadius, float positionTolerance)
 {
-    assert(cells_ > 0 && sightRadius > 0);
+    assert(cells_ > 0 && sightRadius > 0 && positionTolerance >= 0.0f);
+    const float toleranceSquared = positionTolerance * positionTolerance;
     if (sightRadius == sight_radius_ && std::ranges::equal(allies, sight_allies_,
-        [](Pointf a, Pointf b) { return a.x == b.x && a.y == b.y; })) return false;
+        [toleranceSquared](Pointf a, Pointf b) {
+            if (toleranceSquared == 0.0f) return a.x == b.x && a.y == b.y;
+            const float dx = a.x - b.x, dy = a.y - b.y;
+            return dx * dx + dy * dy <= toleranceSquared;
+        })) return false;
     sight_radius_ = sightRadius;
     sight_allies_.assign(allies.begin(), allies.end());
     std::fill(visible_.begin(), visible_.end(), 0.0f);

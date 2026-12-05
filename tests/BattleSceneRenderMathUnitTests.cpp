@@ -206,13 +206,22 @@ TEST_CASE("BattleSceneRenderMath_UsesStablePaperFloatingTextHeight", "[battle][s
     CHECK(BattleSceneRenderMath::paperFloatingTextAnchorZ() == 80.0f);
 }
 
-TEST_CASE("BattleSceneRenderMath_WholeSceneTextureRespectsBrowserAndRendererLimits", "[battle][scene_render_math]")
+TEST_CASE("BattleSceneRenderMath_MapsClassicZoomSubRectIntoSceneTexture", "[battle][scene_render_math]")
 {
-    CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(true, 8192, 4096, 4096));
-    CHECK(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 0, 4096, 4096));
-    CHECK(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4096, 4096, 4096));
-    CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4095, 4096, 4095));
-    CHECK_FALSE(BattleSceneRenderMath::shouldUseWholeSceneTexture(false, 4095, 4095, 4096));
+    const Rect base{500, 300, 1280, 720};
+    const Rect zoomed{820, 460, 640, 360};
+    const Rect dest{0, 0, 1280, 720};
+    const auto src = BattleSceneRenderMath::classicZoomSourceRect(base, zoomed, dest, 1280, 720);
+    CHECK(src.x == 320);
+    CHECK(src.y == 160);
+    CHECK(src.w == 640);
+    CHECK(src.h == 360);
+
+    const auto clamped = BattleSceneRenderMath::classicZoomSourceRect(base, {400, 200, 1500, 900}, dest, 1280, 720);
+    CHECK(clamped.x == 0);
+    CHECK(clamped.y == 0);
+    CHECK(clamped.w == 1280);
+    CHECK(clamped.h == 720);
 }
 TEST_CASE("Scaled directional sprites keep the tip anchored in every direction", "[battle][scene_render_math]")
 {

@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -229,4 +230,65 @@ TEST_CASE("White sprite masks retain alpha and leave padded rows intact", "[rend
             for (int padding = 12; padding < pitch; ++padding) CHECK(bytes[y * pitch + padding] == 0x5a);
         }
     }
+}
+
+TEST_CASE("White mask upload preserves alpha and matches whitened RGBA rendering", "[render][texture]")
+{
+    UploadFixture fixture;
+    SurfacePtr surface{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_BGRA32), SDL_DestroySurface};
+    REQUIRE(surface);
+    for (int x = 0; x < 4; ++x)
+        REQUIRE(SDL_WriteSurfacePixel(surface.get(), x, 0, 20 + x * 40, 80, 150, x * 85));
+    const auto before = snapshot(surface.get());
+
+    TexturePtr mask{createWhiteMaskTextureFromSurface(fixture.renderer.get(), surface.get()), SDL_DestroyTexture};
+    REQUIRE(mask);
+    CHECK(snapshot(surface.get()) == before);
+
+    SurfacePtr whitened{SDL_ConvertSurface(surface.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(whitened);
+    whitenTextureSurface(whitened.get());
+    TexturePtr reference{createNormalizedTextureFromSurface(fixture.renderer.get(), whitened.get()), SDL_DestroyTexture};
+    REQUIRE(reference);
+    SDL_SetTextureBlendMode(reference.get(), SDL_BLENDMODE_BLEND);
+
+    // 軟體渲染器的 SDL_RenderTexture 對 INDEX8 調色盤混合採 >> 8 近似（誤差至多 1），
+    // 而幾何加光與一般繪製路徑上四個通道皆須與白色 RGBA32 紋理完全一致。
+    const auto maskBlit = fixture.draw(mask.get(), SDL_PIXELFORMAT_RGBA32, 0);
+    const auto refBlit = fixture.draw(reference.get(), SDL_PIXELFORMAT_RGBA32, 0);
+    REQUIRE(maskBlit.size() == refBlit.size());
+    for (std::size_t i = 0; i < maskBlit.size(); i += 4)
+    {
+        for (int c = 0; c < 3; ++c)
+            CHECK(std::abs(int(maskBlit[i + c]) - int(refBlit[i + c])) <= 1);
+    }
+
+    // 幾何加光與一般繪製路徑上，四個通道皆須與白色 RGBA32 紋理完全一致。
+    const auto drawGeometry = [&](SDL_Texture* texture, SDL_BlendMode blend) {
+        REQUIRE(SDL_SetRenderTarget(fixture.renderer.get(), nullptr));
+        REQUIRE(SDL_SetRenderDrawColor(fixture.renderer.get(), 83, 61, 37, 101));
+        REQUIRE(SDL_RenderClear(fixture.renderer.get()));
+        REQUIRE(SDL_SetTextureBlendMode(texture, blend));
+        const SDL_FColor tint{0.8f, 0.5f, 0.25f, 1.0f};
+        const SDL_Vertex vertices[4] = {
+            {{0, 0}, tint, {0, 0}},
+            {{4, 0}, tint, {1, 0}},
+            {{4, 1}, tint, {1, 1}},
+            {{0, 1}, tint, {0, 1}},
+        };
+        const int indices[6] = {0, 1, 2, 2, 3, 0};
+        REQUIRE(SDL_RenderGeometry(fixture.renderer.get(), texture, vertices, 4, indices, 6));
+        SurfacePtr pixels{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
+        REQUIRE(pixels);
+        std::vector<Uint8> result;
+        for (int x = 0; x < 4; ++x)
+        {
+            Uint8 r{}, g{}, b{}, a{};
+            REQUIRE(SDL_ReadSurfacePixel(pixels.get(), x, 0, &r, &g, &b, &a));
+            result.insert(result.end(), {r, g, b, a});
+        }
+        return result;
+    };
+    CHECK(drawGeometry(mask.get(), SDL_BLENDMODE_BLEND) == drawGeometry(reference.get(), SDL_BLENDMODE_BLEND));
+    CHECK(drawGeometry(mask.get(), SDL_BLENDMODE_ADD) == drawGeometry(reference.get(), SDL_BLENDMODE_ADD));
 }

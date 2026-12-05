@@ -37,6 +37,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <format>
 #include <numeric>
 #include <set>
@@ -61,22 +62,50 @@ constexpr int ROLE_STATUS_BAR_FROZEN_Y = ROLE_STATUS_BAR_Y + 16;
 constexpr double BATTLE_FRAME_PROFILE_SLOW_MS = 4.0;
 
 void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings, BattleAirTearingMesh& mesh,
-    std::pmr::memory_resource* frameMemory)
+    std::pmr::memory_resource* frameMemory, std::optional<Rect> sceneSource = std::nullopt)
 {
     auto* engine = Engine::getInstance();
+    auto* scene = engine->getTexture("scene");
+    const auto blitSceneToMain = [&] {
+        if (!sceneSource)
+        {
+            engine->renderTextureToMain("scene");
+            return;
+        }
+        engine->setRenderMainTexture();
+        Rect src = *sceneSource;
+        engine->renderTexture(scene, &src, nullptr);
+    };
     if (rings.empty())
     {
-        engine->renderTextureToMain("scene");
+        blitSceneToMain();
         return;
     }
     const FPoint canvas{float(engine->getUIWidth()), float(engine->getUIHeight())};
     if (!mesh.build(canvas, rings, frameMemory))
     {
-        engine->renderTextureToMain("scene");
+        blitSceneToMain();
         return;
     }
+    if (sceneSource)
+    {
+        int sceneW{}, sceneH{};
+        Engine::getTextureSize(scene, sceneW, sceneH);
+        if (sceneW > 0 && sceneH > 0)
+        {
+            const float u0 = float(sceneSource->x) / sceneW;
+            const float v0 = float(sceneSource->y) / sceneH;
+            const float uScale = float(sceneSource->w) / sceneW;
+            const float vScale = float(sceneSource->h) / sceneH;
+            for (auto& uv : mesh.uv)
+            {
+                uv.x = u0 + uv.x * uScale;
+                uv.y = v0 + uv.y * vScale;
+            }
+        }
+    }
     engine->setRenderMainTexture();
-    engine->renderNormalizedTextureMesh(engine->getTexture("scene"), mesh.destination, mesh.uv, mesh.indices);
+    engine->renderNormalizedTextureMesh(scene, mesh.destination, mesh.uv, mesh.indices);
     // 折射在純色地面上缺少參照，補上兩段短暫光學亮邊，仍保留中心的透明穿透感。
     static const auto arcDirections = [] {
         std::array<std::array<FPoint, 21>, 2> directions;
@@ -321,7 +350,7 @@ int realTowardsToPaperFaceTowards(const Pointf& dir, const Pointf& viewDir, cons
     return currentFaceTowards;
 }
 
-bool pointsInCameraFront(const Camera& camera, const std::vector<Pointf>& points)
+bool pointsInCameraFront(const Camera& camera, std::span<const Pointf> points)
 {
     for (const auto& point : points)
     {
@@ -333,85 +362,21 @@ bool pointsInCameraFront(const Camera& camera, const std::vector<Pointf>& points
     return true;
 }
 
-void renderProjectedQuad(const Camera& camera, Texture* texture, const std::vector<Pointf>& world,
-    const std::vector<FPoint>& source, Color color = {255, 255, 255, 255})
-{
-    if (!texture || world.size() != 4 || !pointsInCameraFront(camera, world))
-    {
-        return;
-    }
-    auto projected = camera.getProj(world);
-    std::vector<FPoint> destination;
-    destination.reserve(projected.size());
-    for (const auto& point : projected)
-    {
-        destination.push_back({ static_cast<float>(point.x), static_cast<float>(point.y) });
-    }
-    Engine::getInstance()->renderTextureMesh(texture, destination, source,
-        std::array{color, color, color, color}, std::array{0, 1, 2, 2, 3, 0});
-}
-
-void renderProjectedPlaneMesh(const Camera& camera, Texture* texture, const std::vector<Pointf>& world,
-    const std::vector<FPoint>& source, int columns, int rows, BattleLightingRenderer& lightingRenderer, Color color,
-    const BattleFogOfWar* lighting = nullptr)
+void renderProjectedQuad(const Camera& camera, Texture* texture, std::span<const Pointf> world,
+    std::span<const FPoint> source, Color color = {255, 255, 255, 255})
 {
     if (!texture || world.size() != 4 || source.size() != 4 || !pointsInCameraFront(camera, world))
     {
         return;
     }
-
-    columns = std::clamp(columns, 1, 32);
-    rows = std::clamp(rows, 1, 32);
-    std::vector<FPoint> destination;
-    std::vector<FPoint> meshSource;
-    std::vector<Pointf> meshWorld;
-    std::vector<int> indices;
-    destination.reserve((columns + 1) * (rows + 1));
-    meshSource.reserve((columns + 1) * (rows + 1));
-    indices.reserve(columns * rows * 6);
-
-    for (int row = 0; row <= rows; ++row)
+    std::array<FPoint, 4> destination;
+    for (std::size_t i = 0; i < 4; ++i)
     {
-        const float v = static_cast<float>(row) / rows;
-        for (int column = 0; column <= columns; ++column)
-        {
-            const float u = static_cast<float>(column) / columns;
-            const Pointf top = world[0] * (1.0f - u) + world[1] * u;
-            const Pointf bottom = world[3] * (1.0f - u) + world[2] * u;
-            const auto position = top * (1.0f - v) + bottom * v;
-            meshWorld.push_back(position);
-            const auto projected = camera.project(position);
-            destination.push_back({ projected.x, projected.y });
-
-            const FPoint sourceTop = {
-                source[0].x + (source[1].x - source[0].x) * u,
-                source[0].y + (source[1].y - source[0].y) * u,
-            };
-            const FPoint sourceBottom = {
-                source[3].x + (source[2].x - source[3].x) * u,
-                source[3].y + (source[2].y - source[3].y) * u,
-            };
-            meshSource.push_back({
-                sourceTop.x + (sourceBottom.x - sourceTop.x) * v,
-                sourceTop.y + (sourceBottom.y - sourceTop.y) * v,
-            });
-        }
+        const auto point = camera.project(world[i]);
+        destination[i] = { point.x, point.y };
     }
-
-    for (int row = 0; row < rows; ++row)
-    {
-        for (int column = 0; column < columns; ++column)
-        {
-            const int topLeft = row * (columns + 1) + column;
-            const int topRight = topLeft + 1;
-            const int bottomLeft = topLeft + columns + 1;
-            const int bottomRight = bottomLeft + 1;
-            indices.insert(indices.end(), { topLeft, topRight, bottomRight, bottomRight, bottomLeft, topLeft });
-        }
-    }
-    Engine::getInstance()->renderTextureMesh(texture, destination, meshSource,
-        std::vector<Color>(destination.size(), color), indices);
-    if (lighting) lightingRenderer.drawSurface(texture, *lighting, meshWorld, destination, meshSource, indices, false, color.a);
+    constexpr std::array<int, 6> indices{ 0, 1, 2, 2, 3, 0 };
+    Engine::getInstance()->renderTextureMesh(texture, destination, source, color, indices);
 }
 
 float smoothStep(float edge0, float edge1, float value)
@@ -504,11 +469,11 @@ Point rotatedAnchorRenderPosition(const TextureWarpper& tex, int anchorX, int an
     };
 }
 
-std::array<int, 5> readBattleFightFramesForHeadId(int headId)
+std::array<int, 5> readBattleFightFramesForGroup(TextureGroup* group)
 {
     std::array<int, 5> fightFrames{};
-    const auto textGroup = std::format("fight/fight{:03}", headId);
-    const auto frameText = TextureManager::getInstance()->getTextureGroup(textGroup)->getFileContent("fightframe.txt");
+    if (!group) return fightFrames;
+    const auto frameText = group->getFileContent("fightframe.txt");
     std::vector<int> frames;
     strfunc::findNumbers(frameText, &frames);
     for (int index = 0; index < static_cast<int>(frames.size()) / 2; ++index)
@@ -516,6 +481,12 @@ std::array<int, 5> readBattleFightFramesForHeadId(int headId)
         fightFrames[frames[index * 2]] = frames[index * 2 + 1];
     }
     return fightFrames;
+}
+
+TextureWarpper* fightGroupTexture(TextureGroup* group, int index)
+{
+    if (!group || index < 0 || index >= group->getTextureCount()) return nullptr;
+    return group->group_[index];
 }
 
 struct BattleSceneRuntimeFrameEffects
@@ -698,14 +669,18 @@ void BattleSceneHades::initializeSceneRuntime(
 
 void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& unitIds)
 {
+    auto* textures = TextureManager::getInstance();
     for (const int unitId : unitIds)
     {
         const auto& unit = scene_units_.requireRuntimeUnit(unitId);
-        scene_units_.setFightFrames(unitId, readBattleFightFramesForHeadId(unit.headId));
-        auto* idle = TextureManager::getInstance()->getTexture(std::format("fight/fight{:03}", unit.headId), 0);
+        auto* group = textures->getTextureGroup(std::format("fight/fight{:03}", unit.headId));
+        auto& presentation = scene_units_.requirePresentation(unitId);
+        presentation.fightGroup = group;
+        scene_units_.setFightFrames(unitId, readBattleFightFramesForGroup(group));
+        auto* idle = fightGroupTexture(group, 0);
         assert(idle);
         idle->load();
-        scene_units_.requirePresentation(unitId).roleInfoAnchorZ = BattleSceneRenderMath::paperRoleInfoAnchorZ(idle->dy);
+        presentation.roleInfoAnchorZ = BattleSceneRenderMath::paperRoleInfoAnchorZ(idle->dy);
     }
 }
 
@@ -894,6 +869,12 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
     y_ = 0;
     if (paperView)
     {
+        if (battle_map_.ensurePaperEarthTexture(render_center_x_, render_center_y_))
+        {
+            paper_ground_grid_.positions.clear();
+            paper_ground_projection_.reset();
+            paper_ground_layer_ready_ = false;
+        }
         if (auto angle = defaultPaperCameraAngleFromRuntimeUnits())
         {
             paper_camera_angle_ = *angle;
@@ -1003,7 +984,8 @@ void BattleSceneHades::updateFogOfWar()
         for (const auto& unit : scene_units_.runtimeUnits())
             if (unit.team == 0 && unit.alive) fog_allies_.push_back(unit.motion.position);
         // 先取得本幀共享視野，再決定哪些特效能照亮地面。
-        sightChanged = fog_.updateVisibility(fog_allies_, sightRadius);
+        constexpr float FogPositionTolerance = 4.0f;
+        sightChanged = fog_.updateVisibility(fog_allies_, sightRadius, FogPositionTolerance);
     }
     battle_lights_.clear();
     for (const auto& effect : attack_effects_)
@@ -1040,18 +1022,29 @@ void BattleSceneHades::updateFogOfWar()
         SDL_SetTextureScaleMode(fog_texture_.get(), SDL_SCALEMODE_LINEAR);
     }
     fog_.writeTerrainShades(fog_shades_);
-    if (!SDL_UpdateTexture(fog_texture_.get(), nullptr, fog_shades_.data(), size * sizeof(Color)))
+    void* lockedPixels{};
+    int lockedPitch{};
+    if (SDL_LockTexture(fog_texture_.get(), nullptr, &lockedPixels, &lockedPitch))
+    {
+        const auto rowBytes = static_cast<std::size_t>(size) * sizeof(Color);
+        auto* dst = static_cast<std::uint8_t*>(lockedPixels);
+        const auto* src = reinterpret_cast<const std::uint8_t*>(fog_shades_.data());
+        for (int row = 0; row < size; ++row)
+            std::memcpy(dst + row * lockedPitch, src + row * rowBytes, rowBytes);
+        SDL_UnlockTexture(fog_texture_.get());
+    }
+    else if (!SDL_UpdateTexture(fog_texture_.get(), nullptr, fog_shades_.data(), size * sizeof(Color)))
+    {
         throw std::runtime_error(SDL_GetError());
+    }
 }
 
-void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene)
+void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destination)
 {
     const float extent = fog_.extent();
     auto project = [&](float x, float y) -> FPoint
     {
-        if (wholeScene) return {x, y * 0.5f};
-        return {destination.x + (x - source.x) * destination.w / source.w,
-            destination.y + (y * 0.5f - source.y) * destination.h / source.h};
+        return {destination.x + (x - source.x), destination.y + (y * 0.5f - source.y)};
     };
     const float left = static_cast<float>(source.x), right = static_cast<float>(source.x + source.w);
     const float top = source.y * 2.0f, bottom = (source.y + source.h) * 2.0f;
@@ -1063,7 +1056,7 @@ void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destinatio
             return {0.5f + x / extent * (fog_.textureSize() - 1), 0.5f + y / extent * (fog_.textureSize() - 1)};
         };
         const std::array uv{texel(left, top), texel(right, top), texel(right, bottom), texel(left, bottom)};
-        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), vertices, uv, {}, std::array{0, 1, 2, 2, 3, 0});
+        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), vertices, uv, Color{255, 255, 255, 255}, std::array{0, 1, 2, 2, 3, 0});
     }
     auto* earth = Engine::getInstance()->getTexture("earth_base");
     if (!earth) return;
@@ -1133,17 +1126,17 @@ void BattleSceneHades::drawPaperFog(const Camera& camera)
             if (hasGroundLight) world.push_back(paper_fog_grid_[index]);
         });
     if (showFog)
-        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), paper_mesh_destination_, uv, {}, paper_mesh_indices_);
+        Engine::getInstance()->renderTextureMesh(fog_texture_.get(), paper_mesh_destination_, uv, Color{255, 255, 255, 255}, paper_mesh_indices_);
     if (!hasGroundLight) return;
-    auto* earth = Engine::getInstance()->getTexture("earth");
+    auto* earth = Engine::getInstance()->getTexture("earth_base");
     if (!earth) return;
     int width{}, height{};
     Engine::getTextureSize(earth, width, height);
     const float offsetX = std::max(0.0f, (width - fog_.extent()) * .5f);
-    const float offsetY = std::max(0.0f, (height - fog_.extent()) * .5f);
+    const float offsetY = std::max(0.0f, (height - fog_.extent() * .5f) * .5f);
     uv.resize(world.size());
     for (size_t i = 0; i < world.size(); ++i)
-        uv[i] = {world[i].x + offsetX, world[i].y + offsetY};
+        uv[i] = {world[i].x + offsetX, world[i].y * .5f + offsetY};
     battle_lighting_renderer_.drawSurface(earth, fog_, world, paper_mesh_destination_, uv, paper_mesh_indices_, true);
 }
 
@@ -1177,42 +1170,40 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     int w = render_center_x_ * 2;
     int h = render_center_y_ * 2;
 
-    //在这个模式下，使用的是直角坐标
+    // 在這個模式下，直接以 1:1 世界偏移繪製到場景貼圖，省去 4608x2304 中繼目標。
     engine->setRenderTarget("scene");
-    engine->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h);
+    engine->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h, BLENDMODE_NONE);
 
-    //以下是计算出需要画的区域，先画到一个大图上，再转贴到窗口
     {
         auto p = battle_map_.pos90To45(pos_.x, pos_.y);
         man_x_ = p.x;
         man_y_ = p.y;
     }
 
-    Rect rect0 = { int(pos_.x - render_center_x_ - x_), int(pos_.y / 2 - render_center_y_ - y_), w, h };
+    Rect baseRect0 = { int(pos_.x - render_center_x_ - x_), int(pos_.y / 2 - render_center_y_ - y_), w, h };
     Rect rect1 = { 0, 0, w, h };
-    if (rect0.x < 0)
+    if (baseRect0.x < 0)
     {
-        rect1.x = -rect0.x;
-        rect0.x = 0;
-        rect0.w = w - rect1.x;
+        rect1.x = -baseRect0.x;
+        baseRect0.x = 0;
+        baseRect0.w = w - rect1.x;
     }
-    if (rect0.y < 0)
+    if (baseRect0.y < 0)
     {
-        rect1.y = -rect0.y;
-        rect0.y = 0;
-        rect0.h = h - rect1.y;
+        rect1.y = -baseRect0.y;
+        baseRect0.y = 0;
+        baseRect0.h = h - rect1.y;
     }
-    rect0.w = std::min(rect0.w, COORD_COUNT * TILE_W * 2 - rect0.x);
-    rect0.h = std::min(rect0.h, COORD_COUNT * TILE_H * 2 - rect0.y);
+    baseRect0.w = std::min(baseRect0.w, COORD_COUNT * TILE_W * 2 - baseRect0.x);
+    baseRect0.h = std::min(baseRect0.h, COORD_COUNT * TILE_H * 2 - baseRect0.y);
 
-    auto whole_scene = engine->getTexture("whole_scene");
-    bool use_whole_scene = use_whole_scene_ && whole_scene != nullptr;
-    float zoomBlend = use_whole_scene ? cameraZoomBlend(camera_.closeUpFrames(), camera_.closeUpTotalFrames()) : 0.0f;
+    Rect rect0 = baseRect0;
+    const float zoomBlend = cameraZoomBlend(camera_.closeUpFrames(), camera_.closeUpTotalFrames());
     if (zoomBlend > 0.0f)
     {
-        float zoomScale = 1.0f + (CAMERA_DEATH_ZOOM_SCALE - 1.0f) * zoomBlend;
-        int zoomedW = std::max(1, int(rect0.w * zoomScale + 0.5f));
-        int zoomedH = std::max(1, int(rect0.h * zoomScale + 0.5f));
+        const float zoomScale = 1.0f + (CAMERA_DEATH_ZOOM_SCALE - 1.0f) * zoomBlend;
+        const int zoomedW = std::max(1, int(rect0.w * zoomScale + 0.5f));
+        const int zoomedH = std::max(1, int(rect0.h * zoomScale + 0.5f));
         rect0.x += (rect0.w - zoomedW) / 2;
         rect0.y += (rect0.h - zoomedH) / 2 - int(20.0f * zoomBlend);
         rect0.w = zoomedW;
@@ -1222,51 +1213,30 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     }
 
     Rect clear_rect = {
-        rect0.x - kCullMargin,
-        rect0.y - kCullMargin,
-        rect0.w + kCullMargin * 2,
-        rect0.h + kCullMargin * 2
+        baseRect0.x - kCullMargin,
+        baseRect0.y - kCullMargin,
+        baseRect0.w + kCullMargin * 2,
+        baseRect0.h + kCullMargin * 2
     };
     clear_rect.x = std::max(0, clear_rect.x);
     clear_rect.y = std::max(0, clear_rect.y);
     clear_rect.w = std::min(clear_rect.w, COORD_COUNT * TILE_W * 2 - clear_rect.x);
     clear_rect.h = std::min(clear_rect.h, COORD_COUNT * TILE_H * 2 - clear_rect.y);
 
-    if (use_whole_scene)
-    {
-        engine->setRenderTarget(whole_scene);
-        if (clear_rect.w > 0 && clear_rect.h > 0)
-        {
-            engine->fillColor({ 0, 0, 0, 255 }, clear_rect.x, clear_rect.y, clear_rect.w, clear_rect.h);
-        }
-    }
-    else
-    {
-        engine->setRenderTarget("scene");
-    }
-
     auto is_visible_world = [&](double world_x, double world_y) -> bool
     {
         return world_x >= clear_rect.x && world_x <= clear_rect.x + clear_rect.w
             && world_y >= clear_rect.y && world_y <= clear_rect.y + clear_rect.h;
     };
-    float viewScaleX = (rect0.w > 0) ? float(rect1.w) / rect0.w : 1.0f;
-    float viewScaleY = (rect0.h > 0) ? float(rect1.h) / rect0.h : 1.0f;
+    const float viewScaleX = (rect0.w > 0) ? float(rect1.w) / rect0.w : 1.0f;
+    const float viewScaleY = (rect0.h > 0) ? float(rect1.h) / rect0.h : 1.0f;
     auto renderWorldX = [&](double world_x) -> int
     {
-        if (use_whole_scene)
-        {
-            return int(world_x);
-        }
-        return int(rect1.x + (world_x - rect0.x) * viewScaleX);
+        return rect1.x + int(world_x - baseRect0.x);
     };
     auto renderWorldY = [&](double world_y) -> int
     {
-        if (use_whole_scene)
-        {
-            return int(world_y);
-        }
-        return int(rect1.y + (world_y - rect0.y) * viewScaleY);
+        return rect1.y + int(world_y - baseRect0.y);
     };
     std::optional<Point> swapSelectedCell;
     if (swapSelectedUnitId_ >= 0)
@@ -1275,9 +1245,10 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         swapSelectedCell = Point{selected.grid.x, selected.grid.y};
     }
 
-    auto earth_tex = Engine::getInstance()->getTexture("earth_base");
+    auto earth_tex = engine->getTexture("earth_base");
     if (earth_tex)
     {
+        SDL_SetTextureScaleMode(earth_tex, SDL_SCALEMODE_PIXELART);
         Color c = { 255, 255, 255, 255 };
         engine->setColor(earth_tex, c);
         int earthTextureW = COORD_COUNT * TILE_W * 2;
@@ -1285,8 +1256,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         Engine::getTextureSize(earth_tex, earthTextureW, earthTextureH);
         const int earthOffsetX = std::max(0, (earthTextureW - COORD_COUNT * TILE_W * 2) / 2);
         const int earthOffsetY = std::max(0, (earthTextureH - COORD_COUNT * TILE_H * 2) / 2);
-        Rect earth_src = rect0;
-        Rect earth_dst = use_whole_scene ? rect0 : rect1;
+        Rect earth_src = baseRect0;
+        Rect earth_dst = { rect1.x, rect1.y, baseRect0.w, baseRect0.h };
         earth_src.y += TILE_H * 2;
         if (earth_src.x < 0)
         {
@@ -1312,15 +1283,12 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         earth_src.y += earthOffsetY;
         if (earth_src.w > 0 && earth_src.h > 0 && earth_dst.w > 0 && earth_dst.h > 0)
         {
-            if (use_whole_scene)
-            {
-                std::vector<Color> color_v(4, { 255, 255, 255, 255 });
-                engine->renderTextureLight(earth_tex, &earth_src, &earth_dst, color_v, { 0.25f, 0.0f, 0.0f, 0.0f });
-            }
-            else
-            {
-                engine->renderTexture(earth_tex, &earth_src, &earth_dst);
-            }
+            constexpr std::array<Color, 4> whiteCorners{
+                Color{255, 255, 255, 255}, Color{255, 255, 255, 255},
+                Color{255, 255, 255, 255}, Color{255, 255, 255, 255}
+            };
+            constexpr std::array<float, 4> cornerLight{0.25f, 0.0f, 0.0f, 0.0f};
+            engine->renderTextureLight(earth_tex, &earth_src, &earth_dst, whiteCorners, cornerLight);
         }
     }
 
@@ -1387,7 +1355,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         }
     }
 
-    drawClassicFog(rect0, rect1, use_whole_scene);
+    drawClassicFog(baseRect0, rect1);
     drawGroundSlams([&](Pointf p) -> std::optional<Pointf> {
         return Pointf{float(renderWorldX(p.x)), float(renderWorldY(renderGroundY(p)))};
     }, frameMemory);
@@ -1397,12 +1365,10 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     draw_infos = classic_buildings_;
     for (const auto& unit : scene_units_.runtimeUnits())
     {
-        //if (r->Dead) { continue; }
         if (!unitVisibleInFog(unit.id)) continue;
         ClassicDrawInfo info;
         const auto& presentation = scene_units_.requirePresentation(unit.id);
         info.unitId = unit.alive || unit.feignedDeathFrames > 0 ? unit.id : -1;
-        auto path = std::format("fight/fight{:03}", unit.headId);
         info.color = { 255, 255, 255, 255 };
         info.alpha = 255;
         info.white = 0;
@@ -1413,8 +1379,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         }
         const int renderActType = unit.alive ? unit.animation.actType : -1;
         const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
-        info.tex = TextureManager::getInstance()->getTexture(
-            path,
+        info.tex = fightGroupTexture(
+            presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(
                 presentation.fightFrames,
                 unit.motion.facing,
@@ -1469,8 +1435,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         const auto& presentation = scene_units_.requirePresentation(echo.SourceUnitId);
         ClassicDrawInfo info;
         info.p = render->position;
-        info.tex = TextureManager::getInstance()->getTexture(
-            std::format("fight/fight{:03}", render->source->headId),
+        info.tex = fightGroupTexture(
+            presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(
                 presentation.fightFrames,
                 render->facing,
@@ -1653,13 +1619,6 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     }
     engine->renderSquareTextures(status_bar_draws_);
 
-    if (use_whole_scene)
-    {
-        Color c = { 255, 255, 255, 255 };
-        engine->setColor(whole_scene, c);
-        engine->setRenderTarget("scene");
-        engine->renderTexture(whole_scene, &rect0, &rect1, 0);
-    }
     // World→UI coordinate transform for deferred text rendering.
     // world coords live on the battle map; rect0→rect1 maps them to the scene texture (w x h).
     // The scene texture is then stretched to fill the main texture (ui_w x ui_h).
@@ -1686,7 +1645,10 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             {(rect1.x + (wave.position.x - rect0.x) * viewScaleX) * sceneToUiX,
                 float((rect1.y + (renderGroundY(wave.position) - rect0.y) * viewScaleY) * sceneToUiY)}, sizeScale));
     }
-    renderRefractedBattleScene(rings, air_tearing_mesh_, frameMemory);
+    const std::optional<Rect> zoomSource = zoomBlend > 0.0f
+        ? std::optional{BattleSceneRenderMath::classicZoomSourceRect(baseRect0, rect0, rect1, w, h)}
+        : std::nullopt;
+    renderRefractedBattleScene(rings, air_tearing_mesh_, frameMemory, zoomSource);
 
     const auto projectUiPoint = [&](Pointf position) -> Pointf
     {
@@ -1701,8 +1663,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     for (const auto& info : draw_infos)
     {
         if (info.unitId < 0) continue;
-        const float scaleX = (use_whole_scene ? viewScaleX : 1.0f) * sceneToUiX;
-        const float scaleY = (use_whole_scene ? viewScaleY : 1.0f) * sceneToUiY;
+        const float scaleX = viewScaleX * sceneToUiX;
+        const float scaleY = viewScaleY * sceneToUiY;
         // 動作圖含有大片透明留白與武器特效；命中區域只涵蓋棋子本體。
         const float height = std::min(128.0f, float(info.tex->dy));
         piece_hit_targets_.push_back({info.unitId,
@@ -1733,6 +1695,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
 void BattleSceneHades::drawPaperGround(const Camera& camera, Texture* texture)
 {
     auto* renderer = Engine::getInstance()->getRenderer();
+    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
     Engine::setColor(texture, {255, 255, 255, 255});
     if (!paper_ground_projection_ || !camera.sameProjection(*paper_ground_projection_))
     {
@@ -1785,13 +1748,14 @@ void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* text
     auto& grid = paper_ground_grid_;
     if (grid.positions.empty())
     {
-        int earthW = 0;
-        int earthH = 0;
-        Engine::getTextureSize(texture, earthW, earthH);
+        int earthBaseW = 0;
+        int earthBaseH = 0;
+        Engine::getTextureSize(texture, earthBaseW, earthBaseH);
+        // earth_base 以 2:1 等距比例儲存；紙片地面直接取樣並將 V 乘以 0.5，免除 13824x13824 複本。
         const float originalW = static_cast<float>(BATTLE_COORD_COUNT * TILE_W * 2);
         const float originalH = static_cast<float>(BATTLE_COORD_COUNT * TILE_W * 2);
-        const float textureW = static_cast<float>(std::max(1, earthW));
-        const float textureH = static_cast<float>(std::max(1, earthH));
+        const float textureW = static_cast<float>(std::max(1, earthBaseW));
+        const float textureH = static_cast<float>(std::max(1, earthBaseH * 2));
         const float groundSourceOffsetX = std::max(0.0f, (textureW - originalW) * 0.5f);
         const float groundSourceOffsetY = std::max(0.0f, (textureH - originalH) * 0.5f);
         const float minX = -groundSourceOffsetX;
@@ -1895,7 +1859,7 @@ void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* text
                 alpha = std::min(alpha, 255.0f * radialFade);
 
                 grid.positions.push_back({sourceX, sourceY, 0});
-                grid.uv.push_back({clampedSourceX, clampedSourceY});
+                grid.uv.push_back({clampedSourceX, clampedSourceY * 0.5f});
                 grid.alpha.push_back(static_cast<uint8_t>(std::clamp(alpha, 0.0f, 255.0f)));
             }
         }
@@ -1911,6 +1875,195 @@ void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* text
         });
     Engine::getInstance()->renderTextureMesh(texture, paper_mesh_destination_, paper_mesh_uv_,
         paper_mesh_colors_, paper_mesh_indices_);
+}
+
+void BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* texture,
+    std::span<const Pointf> world, std::span<const FPoint> source, int columns, int rows,
+    Color color, const BattleFogOfWar* lighting)
+{
+    if (!texture || world.size() != 4 || source.size() != 4)
+    {
+        return;
+    }
+
+    columns = std::clamp(columns, 1, 32);
+    rows = std::clamp(rows, 1, 32);
+    const std::size_t vertexCount = static_cast<std::size_t>(columns + 1) * (rows + 1);
+    paper_plane_world_.resize(vertexCount);
+    paper_plane_destination_.resize(vertexCount);
+    paper_plane_source_.resize(vertexCount);
+
+    std::size_t next = 0;
+    for (int row = 0; row <= rows; ++row)
+    {
+        const float v = static_cast<float>(row) / rows;
+        for (int column = 0; column <= columns; ++column)
+        {
+            const float u = static_cast<float>(column) / columns;
+            const Pointf top = world[0] * (1.0f - u) + world[1] * u;
+            const Pointf bottom = world[3] * (1.0f - u) + world[2] * u;
+            const auto position = top * (1.0f - v) + bottom * v;
+            paper_plane_world_[next] = position;
+            const auto projected = camera.project(position);
+            paper_plane_destination_[next] = { projected.x, projected.y };
+
+            const FPoint sourceTop = {
+                source[0].x + (source[1].x - source[0].x) * u,
+                source[0].y + (source[1].y - source[0].y) * u,
+            };
+            const FPoint sourceBottom = {
+                source[3].x + (source[2].x - source[3].x) * u,
+                source[3].y + (source[2].y - source[3].y) * u,
+            };
+            paper_plane_source_[next] = {
+                sourceTop.x + (sourceBottom.x - sourceTop.x) * v,
+                sourceTop.y + (sourceBottom.y - sourceTop.y) * v,
+            };
+            ++next;
+        }
+    }
+
+    const std::array gridSize{columns, rows};
+    if (paper_plane_grid_size_ != gridSize)
+    {
+        paper_plane_indices_.resize(static_cast<std::size_t>(columns) * rows * 6);
+        BattleSceneRenderMath::writeGridIndices(columns, rows, paper_plane_indices_);
+        paper_plane_grid_size_ = gridSize;
+    }
+    Engine::getInstance()->renderTextureMesh(texture, paper_plane_destination_, paper_plane_source_,
+        color, paper_plane_indices_);
+    if (lighting)
+        battle_lighting_renderer_.drawSurface(texture, *lighting, paper_plane_world_,
+            paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a);
+}
+
+TextureWarpper* BattleSceneHades::getPaperWallTexture(int tile)
+{
+    auto it = paper_wall_texture_cache_.find(tile);
+    if (it != paper_wall_texture_cache_.end())
+    {
+        return it->second;
+    }
+
+    TextureWarpper* tex = nullptr;
+    const auto filename = GameUtil::PATH() + "resource/paper-wall-texture/" + std::to_string(tile) + ".png";
+    if (filefunc::fileExist(filename))
+    {
+        tex = TextureManager::getInstance()->getTexture("paper-wall-texture", tile);
+        if (tex)
+        {
+            tex->load();
+            if (!tex->getTexture())
+            {
+                tex = nullptr;
+            }
+        }
+    }
+    paper_wall_texture_cache_[tile] = tex;
+    return tex;
+}
+
+void BattleSceneHades::updatePaperBuildings(Point cameraCell)
+{
+    auto* engine = Engine::getInstance();
+    auto* wallTexture = engine->getTexture("paper-wall-edge");
+    if (!paper_wall_edge_ready_ || !wallTexture)
+    {
+        engine->createRenderedTexture("paper-wall-edge", 16, 16);
+        wallTexture = engine->getTexture("paper-wall-edge");
+        if (wallTexture)
+        {
+            auto previousTarget = engine->getRenderTarget();
+            engine->setRenderTarget(wallTexture);
+            engine->fillColor({ 70, 62, 50, 235 }, 0, 0, 16, 16, BLENDMODE_NONE);
+            engine->fillColor({ 94, 84, 66, 235 }, 0, 1, 16, 1, BLENDMODE_NONE);
+            engine->fillColor({ 47, 42, 35, 235 }, 0, 4, 16, 1, BLENDMODE_NONE);
+            engine->fillColor({ 88, 78, 61, 235 }, 0, 8, 16, 1, BLENDMODE_NONE);
+            engine->fillColor({ 42, 37, 31, 235 }, 0, 12, 16, 1, BLENDMODE_NONE);
+            engine->fillColor({ 104, 92, 72, 210 }, 0, 15, 16, 1, BLENDMODE_NONE);
+            engine->setRenderTarget(previousTarget);
+            paper_wall_edge_ready_ = true;
+        }
+    }
+
+    if (paper_building_center_ && paper_building_center_->x == cameraCell.x && paper_building_center_->y == cameraCell.y)
+    {
+        return;
+    }
+    paper_building_center_ = cameraCell;
+    paper_static_sprites_.clear();
+
+    const int buildingMargin = 8;
+    auto isPaperWallAt = [&](int x, int y)
+    {
+        return !battle_map_.isOutLine(x, y)
+            && isPaperWallTile(battle_map_.buildingLayer().data(x, y) / 2);
+    };
+    auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile)
+    {
+        constexpr float wallHeight = 80.0f;
+        PaperSprite sprite;
+        if (auto* tex = getPaperWallTexture(tile))
+        {
+            sprite.texture = tex->getTexture();
+            sprite.source = {
+                FPoint{ 0, 0 },
+                FPoint{ static_cast<float>(tex->w), 0 },
+                FPoint{ static_cast<float>(tex->w), static_cast<float>(tex->h) },
+                FPoint{ 0, static_cast<float>(tex->h) },
+            };
+        }
+        else
+        {
+            sprite.texture = wallTexture;
+            sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, 16 }, FPoint{ 0, 16 } };
+        }
+        sprite.world = {
+            Pointf{ a.x, a.y, wallHeight },
+            Pointf{ b.x, b.y, wallHeight },
+            Pointf{ b.x, b.y, 0.0f },
+            Pointf{ a.x, a.y, 0.0f },
+        };
+        sprite.hasQuad = true;
+        sprite.sortAnchor = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, wallHeight * 0.5f };
+        sprite.usePerspectiveMesh = true;
+        paper_static_sprites_.push_back(sprite);
+    };
+
+    auto* textures = TextureManager::getInstance();
+    for (int sum = -view_sum_region_ - buildingMargin; sum <= view_sum_region_ + 15 + buildingMargin; ++sum)
+    {
+        for (int i = -view_width_region_ - buildingMargin; i <= view_width_region_ + buildingMargin; ++i)
+        {
+            const int ix = cameraCell.x + i + (sum / 2);
+            const int iy = cameraCell.y - i + (sum - sum / 2);
+            if (battle_map_.isOutLine(ix, iy)) continue;
+            const int tile = battle_map_.buildingLayer().data(ix, iy) / 2;
+            if (tile <= 0) continue;
+            if (isPaperWallTile(tile))
+            {
+                const auto p00 = battle_map_.pos45To90(ix, iy);
+                const auto p10 = battle_map_.pos45To90(ix + 1, iy);
+                const auto p01 = battle_map_.pos45To90(ix, iy + 1);
+                const auto p11 = battle_map_.pos45To90(ix + 1, iy + 1);
+                if (!isPaperWallAt(ix, iy - 1)) addWallEdge(p00, p10, tile);
+                if (!isPaperWallAt(ix + 1, iy)) addWallEdge(p10, p11, tile);
+                if (!isPaperWallAt(ix, iy + 1)) addWallEdge(p11, p01, tile);
+                if (!isPaperWallAt(ix - 1, iy)) addWallEdge(p01, p00, tile);
+                continue;
+            }
+            if (auto* tex = textures->getTexture("smap", tile))
+            {
+                const auto anchor = battle_map_.pos45To90(ix, iy);
+                PaperSprite sprite;
+                sprite.tex = tex;
+                sprite.anchor = anchor;
+                sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
+                sprite.usePerspectiveMesh = true;
+                paper_static_sprites_.push_back(sprite);
+            }
+        }
+    }
 }
 
 void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
@@ -1955,44 +2108,45 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
     viewDir.z = 0;
     viewDir = normalizeOr(viewDir, { 0, 1, 0 });
     const Pointf paperRight = normalizeOr({ viewDir.y, -viewDir.x, 0 }, { 1, 0, 0 });
+    const Pointf cameraForward = normalizeOr(cameraCenter - cameraPosition, { 0, 1, 0 });
+    const Pointf cameraUp = normalizeOr(
+        {
+            paperRight.y * cameraForward.z - paperRight.z * cameraForward.y,
+            paperRight.z * cameraForward.x - paperRight.x * cameraForward.z,
+            paperRight.x * cameraForward.y - paperRight.y * cameraForward.x,
+        },
+        { 0, 0, 1 });
 
-    if (auto* earth = engine->getTexture("earth")) drawPaperGround(camera, earth);
+    if (auto* earth = engine->getTexture("earth_base")) drawPaperGround(camera, earth);
 
     for (const auto& area : area_effects_.areas)
     {
         const auto path = std::format("eft/eft{:03}", KysChess::Battle::battleAreaEffectId(area.style));
-        const int frameCount = TextureManager::getInstance()->getTextureGroupCount(path);
-        if (frameCount <= 0)
-        {
-            continue;
-        }
+        auto* group = TextureManager::getInstance()->getTextureGroup(path);
+        const int frameCount = group ? group->getTextureCount() : 0;
+        if (frameCount <= 0) continue;
         const int frame = std::max(0, area_effects_.frame - area.createdFrame) % frameCount;
-        auto* texture = TextureManager::getInstance()->getTexture(path, frame);
-        if (!texture)
-        {
-            continue;
-        }
+        auto* texture = group->group_[frame];
+        if (!texture) continue;
         texture->load();
         auto* rawTexture = texture->getTexture();
-        if (!rawTexture)
-        {
-            continue;
-        }
+        if (!rawTexture) continue;
         const float radius = static_cast<float>(area.radiusTiles * area.tileWidth);
         constexpr float GroundOffset = 1.25f;
-        const std::vector<Pointf> world = {
-            { area.center.x - radius, area.center.y - radius, GroundOffset },
-            { area.center.x + radius, area.center.y - radius, GroundOffset },
-            { area.center.x + radius, area.center.y + radius, GroundOffset },
-            { area.center.x - radius, area.center.y + radius, GroundOffset },
+        const std::array<Pointf, 4> world{
+            Pointf{ area.center.x - radius, area.center.y - radius, GroundOffset },
+            Pointf{ area.center.x + radius, area.center.y - radius, GroundOffset },
+            Pointf{ area.center.x + radius, area.center.y + radius, GroundOffset },
+            Pointf{ area.center.x - radius, area.center.y + radius, GroundOffset },
         };
-        const std::vector<FPoint> source = {
-            { 0, 0 },
-            { static_cast<float>(texture->w), 0 },
-            { static_cast<float>(texture->w), static_cast<float>(texture->h) },
-            { 0, static_cast<float>(texture->h) },
+        if (!pointsInCameraFront(camera, world)) continue;
+        const std::array<FPoint, 4> source{
+            FPoint{ 0, 0 },
+            FPoint{ static_cast<float>(texture->w), 0 },
+            FPoint{ static_cast<float>(texture->w), static_cast<float>(texture->h) },
+            FPoint{ 0, static_cast<float>(texture->h) },
         };
-        renderProjectedPlaneMesh(camera, rawTexture, world, source, 6, 6, battle_lighting_renderer_,
+        renderPaperProjectedPlane(camera, rawTexture, world, source, 6, 6,
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
     }
 
@@ -2003,180 +2157,13 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         return Pointf{point.x, point.y};
     }, frameMemory);
 
-    struct PaperSprite
-    {
-        int unitId = -1;
-        Texture* texture = nullptr;
-        TextureWarpper* tex = nullptr;
-        Pointf anchor;
-        Pointf sortAnchor;
-        std::vector<Pointf> world;
-        std::vector<FPoint> source;
-        Color color{ 255, 255, 255, 255 };
-        uint8_t alpha = 255;
-        int rot = 0;
-        int turn = 1;
-        bool subdivideVertical = false;
-        bool faceCamera = false;
-        bool usePerspectiveMesh = false;
-        bool debugRoleTexture = false;
-        uint8_t white{};
-        int debugHeadId = -1;
-    };
-
-    std::vector<PaperSprite> sprites;
-    sprites.reserve(scene_units_.runtimeUnits().size() + role_echo_effects_.size() + attack_effects_.size() + 512);
-    std::vector<std::pair<FPoint, std::string>> roleTextureDebugLabels;
-    roleTextureDebugLabels.reserve(scene_units_.runtimeUnits().size());
-    std::unordered_map<int, float> roleInfoAnchorZByUnitId;
-    roleInfoAnchorZByUnitId.reserve(scene_units_.runtimeUnits().size());
-
     const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
-    const int buildingMargin = 8;
-    auto paperDepth = [&](const Pointf& point)
-    {
-        return camera.getDepth(point);
-    };
-    auto isPaperWallAt = [&](int x, int y)
-    {
-        return !battle_map_.isOutLine(x, y)
-            && isPaperWallTile(battle_map_.buildingLayer().data(x, y) / 2);
-    };
+    updatePaperBuildings(cameraCell);
 
-    bool needDrawWallTexture = true;
-    if (auto oldWallTexture = engine->getTexture("paper-wall-edge"))
-    {
-        int oldW = 0;
-        int oldH = 0;
-        Engine::getTextureSize(oldWallTexture, oldW, oldH);
-        needDrawWallTexture = oldW != 16 || oldH != 16;
-    }
-    engine->createRenderedTexture("paper-wall-edge", 16, 16);
-    auto wallTexture = engine->getTexture("paper-wall-edge");
-    if (needDrawWallTexture)
-    {
-        auto previousTarget = engine->getRenderTarget();
-        engine->setRenderTarget(wallTexture);
-        engine->fillColor({ 70, 62, 50, 235 }, 0, 0, 16, 16, BLENDMODE_NONE);
-        engine->fillColor({ 94, 84, 66, 235 }, 0, 1, 16, 1, BLENDMODE_NONE);
-        engine->fillColor({ 47, 42, 35, 235 }, 0, 4, 16, 1, BLENDMODE_NONE);
-        engine->fillColor({ 88, 78, 61, 235 }, 0, 8, 16, 1, BLENDMODE_NONE);
-        engine->fillColor({ 42, 37, 31, 235 }, 0, 12, 16, 1, BLENDMODE_NONE);
-        engine->fillColor({ 104, 92, 72, 210 }, 0, 15, 16, 1, BLENDMODE_NONE);
-        engine->setRenderTarget(previousTarget);
-    }
-
-    std::unordered_map<int, TextureWarpper*> paperWallTextureCache;
-    auto getPaperWallTexture = [&](int tile) -> TextureWarpper*
-    {
-        auto it = paperWallTextureCache.find(tile);
-        if (it != paperWallTextureCache.end())
-        {
-            return it->second;
-        }
-
-        TextureWarpper* tex = nullptr;
-        const auto filename = GameUtil::PATH() + "resource/paper-wall-texture/" + std::to_string(tile) + ".png";
-        if (filefunc::fileExist(filename))
-        {
-            tex = TextureManager::getInstance()->getTexture("paper-wall-texture", tile);
-            if (tex)
-            {
-                tex->load();
-                if (!tex->getTexture())
-                {
-                    tex = nullptr;
-                }
-            }
-        }
-        paperWallTextureCache[tile] = tex;
-        return tex;
-    };
-
-    auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile)
-    {
-        constexpr float wallHeight = 80.0f;
-        const std::vector<Pointf> world = {
-            { a.x, a.y, wallHeight },
-            { b.x, b.y, wallHeight },
-            { b.x, b.y, 0.0f },
-            { a.x, a.y, 0.0f },
-        };
-        PaperSprite sprite;
-        if (auto tex = getPaperWallTexture(tile))
-        {
-            sprite.texture = tex->getTexture();
-            sprite.source = {
-                { 0, 0 },
-                { static_cast<float>(tex->w), 0 },
-                { static_cast<float>(tex->w), static_cast<float>(tex->h) },
-                { 0, static_cast<float>(tex->h) },
-            };
-        }
-        else
-        {
-            sprite.texture = wallTexture;
-            sprite.source = { { 0, 0 }, { 16, 0 }, { 16, 16 }, { 0, 16 } };
-        }
-        sprite.world = world;
-        sprite.sortAnchor = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, wallHeight * 0.5f };
-        sprite.usePerspectiveMesh = true;
-        sprites.emplace_back(std::move(sprite));
-    };
-
-    for (int sum = -view_sum_region_ - buildingMargin; sum <= view_sum_region_ + 15 + buildingMargin; ++sum)
-    {
-        for (int i = -view_width_region_ - buildingMargin; i <= view_width_region_ + buildingMargin; ++i)
-        {
-            const int ix = cameraCell.x + i + (sum / 2);
-            const int iy = cameraCell.y - i + (sum - sum / 2);
-            if (battle_map_.isOutLine(ix, iy))
-            {
-                continue;
-            }
-            const int tile = battle_map_.buildingLayer().data(ix, iy) / 2;
-            if (tile <= 0)
-            {
-                continue;
-            }
-            if (isPaperWallTile(tile))
-            {
-                auto p00 = battle_map_.pos45To90(ix, iy);
-                auto p10 = battle_map_.pos45To90(ix + 1, iy);
-                auto p01 = battle_map_.pos45To90(ix, iy + 1);
-                auto p11 = battle_map_.pos45To90(ix + 1, iy + 1);
-                if (!isPaperWallAt(ix, iy - 1))
-                {
-                    addWallEdge(p00, p10, tile);
-                }
-                if (!isPaperWallAt(ix + 1, iy))
-                {
-                    addWallEdge(p10, p11, tile);
-                }
-                if (!isPaperWallAt(ix, iy + 1))
-                {
-                    addWallEdge(p11, p01, tile);
-                }
-                if (!isPaperWallAt(ix - 1, iy))
-                {
-                    addWallEdge(p01, p00, tile);
-                }
-                continue;
-            }
-            auto tex = TextureManager::getInstance()->getTexture("smap", tile);
-            if (!tex)
-            {
-                continue;
-            }
-            auto anchor = battle_map_.pos45To90(ix, iy);
-            PaperSprite sprite;
-            sprite.tex = tex;
-            sprite.anchor = anchor;
-            sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
-            sprite.usePerspectiveMesh = true;
-            sprites.push_back(std::move(sprite));
-        }
-    }
+    auto& sprites = paper_sprites_;
+    sprites = paper_static_sprites_;
+    auto& roleInfoAnchorZByUnitId = paper_role_info_anchor_z_;
+    roleInfoAnchorZByUnitId.clear();
 
     for (const auto& unit : scene_units_.runtimeUnits())
     {
@@ -2189,22 +2176,16 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             realTowardsToFaceTowards(unit.motion.facing));
         const int renderActType = unit.alive ? unit.animation.actType : -1;
         const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
-        auto tex = TextureManager::getInstance()->getTexture(
-            std::format("fight/fight{:03}", unit.headId),
+        auto* tex = fightGroupTexture(
+            presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(
                 presentation.fightFrames,
                 BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards),
                 renderActType,
                 renderActFrame));
-        if (!tex)
-        {
-            continue;
-        }
+        if (!tex) continue;
         tex->load();
-        if (!tex->getTexture())
-        {
-            continue;
-        }
+        if (!tex->getTexture()) continue;
 
         PaperSprite sprite;
         sprite.tex = tex;
@@ -2232,38 +2213,29 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             sprite.rot = faceTowards >= 2 ? 90 : 270;
             sprite.turn = 0;
         }
-        sprites.push_back(std::move(sprite));
+        sprites.push_back(sprite);
     }
 
     for (const auto& echo : role_echo_effects_)
     {
         const auto render = roleEchoRenderState(scene_units_, echo);
-        if (!render || !unitVisibleInFog(echo.SourceUnitId))
-        {
-            continue;
-        }
+        if (!render || !unitVisibleInFog(echo.SourceUnitId)) continue;
         const auto& presentation = scene_units_.requirePresentation(echo.SourceUnitId);
         const int faceTowards = realTowardsToPaperFaceTowards(
             render->facing,
             viewDir,
             paperRight,
             realTowardsToFaceTowards(render->facing));
-        auto tex = TextureManager::getInstance()->getTexture(
-            std::format("fight/fight{:03}", render->source->headId),
+        auto* tex = fightGroupTexture(
+            presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(
                 presentation.fightFrames,
                 BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards),
                 echo.ActType,
                 echo.Frame));
-        if (!tex)
-        {
-            continue;
-        }
+        if (!tex) continue;
         tex->load();
-        if (!tex->getTexture())
-        {
-            continue;
-        }
+        if (!tex->getTexture()) continue;
 
         PaperSprite sprite;
         sprite.tex = tex;
@@ -2271,18 +2243,15 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         sprite.sortAnchor = render->position;
         sprite.alpha = static_cast<uint8_t>(std::clamp(battleRoleEchoRenderAlpha(echo), 0, 255));
         sprite.color = battleRoleEchoTint();
-        sprites.push_back(std::move(sprite));
+        sprites.push_back(sprite);
     }
 
     for (const auto& effect : attack_effects_)
     {
         if (battleAttackUsesDirectionalSprite(effect)) continue;
         const int frame = effect.TotalEffectFrame > 0 ? effect.Frame % effect.TotalEffectFrame : 0;
-        auto tex = TextureManager::getInstance()->getTexture(effect.Path, frame);
-        if (!tex)
-        {
-            continue;
-        }
+        auto* tex = TextureManager::getInstance()->getTexture(effect.Path, frame);
+        if (!tex) continue;
         Pointf effectPosition = effect.Pos;
         if (effect.FollowUnitId >= 0)
         {
@@ -2298,31 +2267,33 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             sprite.faceCamera = true;
             sprite.color = effect.Tint;
             sprite.alpha = sample.alpha;
-            sprites.push_back(std::move(sprite));
+            sprites.push_back(sprite);
         }
     }
 
-    std::stable_sort(sprites.begin(), sprites.end(), [&](const PaperSprite& lhs, const PaperSprite& rhs)
+    for (auto& sprite : sprites)
+    {
+        sprite.sortDepth = camera.getDepth(sprite.sortAnchor);
+    }
+    std::stable_sort(sprites.begin(), sprites.end(), [](const PaperSprite& lhs, const PaperSprite& rhs)
         {
-            const float leftDepth = paperDepth(lhs.sortAnchor);
-            const float rightDepth = paperDepth(rhs.sortAnchor);
-            if (leftDepth != rightDepth)
+            if (lhs.sortDepth != rhs.sortDepth)
             {
-                return leftDepth > rightDepth;
+                return lhs.sortDepth > rhs.sortDepth;
             }
             return lhs.turn < rhs.turn;
         });
 
     auto renderPaperTexture = [&](const PaperSprite& sprite)
     {
-        if (sprite.texture && sprite.world.size() == 4 && sprite.source.size() == 4)
+        if (sprite.texture && sprite.hasQuad)
         {
             if (pointsInCameraFront(camera, sprite.world))
             {
                 if (sprite.usePerspectiveMesh)
                 {
-                    renderProjectedPlaneMesh(camera, sprite.texture, sprite.world, sprite.source, 8, 8,
-                        battle_lighting_renderer_, sprite.color, &fog_);
+                    renderPaperProjectedPlane(camera, sprite.texture, sprite.world, sprite.source, 8, 8,
+                        sprite.color, &fog_);
                 }
                 else
                 {
@@ -2331,28 +2302,14 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             }
             return;
         }
-        if (!sprite.tex)
-        {
-            return;
-        }
+        if (!sprite.tex) return;
         sprite.tex->load();
         auto* texture = sprite.tex->getTexture();
-        if (!texture)
-        {
-            return;
-        }
+        if (!texture) return;
         const float left = -static_cast<float>(sprite.tex->dx);
         const float right = static_cast<float>(sprite.tex->w - sprite.tex->dx);
         const float top = static_cast<float>(sprite.tex->dy);
         const float bottom = static_cast<float>(sprite.tex->dy - sprite.tex->h);
-        const Pointf cameraForward = normalizeOr(cameraCenter - cameraPosition, { 0, 1, 0 });
-        const Pointf cameraUp = normalizeOr(
-            {
-                paperRight.y * cameraForward.z - paperRight.z * cameraForward.y,
-                paperRight.z * cameraForward.x - paperRight.x * cameraForward.z,
-                paperRight.x * cameraForward.y - paperRight.y * cameraForward.x,
-            },
-            { 0, 0, 1 });
         auto localPoint = [&](float x, float z)
         {
             if (sprite.faceCamera)
@@ -2369,7 +2326,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             }
             return sprite.anchor + paperRight * x + Pointf{ 0, 0, z };
         };
-        const std::vector<Pointf> world = {
+        const std::array<Pointf, 4> world{
             localPoint(left, top),
             localPoint(right, top),
             localPoint(right, bottom),
@@ -2379,13 +2336,15 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         {
             // 與 2D 共用本體範圍，排除透明留白，並套用目前的相機投影。
             const float bodyTop = std::min(128.0f, top);
-            const auto projected = camera.getProj({
+            const std::array<Pointf, 4> corners{
                 localPoint(-36, bodyTop), localPoint(36, bodyTop),
-                localPoint(36, -8), localPoint(-36, -8)});
-            float minX = projected.front().x, maxX = minX;
-            float minY = projected.front().y, maxY = minY;
-            for (const auto& point : projected)
+                localPoint(36, -8), localPoint(-36, -8)
+            };
+            const auto first = camera.project(corners[0]);
+            float minX = first.x, maxX = first.x, minY = first.y, maxY = first.y;
+            for (std::size_t i = 1; i < 4; ++i)
             {
+                const auto point = camera.project(corners[i]);
                 minX = std::min(minX, point.x);
                 maxX = std::max(maxX, point.x);
                 minY = std::min(minY, point.y);
@@ -2396,67 +2355,32 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             piece_hit_targets_.push_back({sprite.unitId,
                 {minX * scaleX, minY * scaleY, (maxX - minX) * scaleX, (maxY - minY) * scaleY}});
         }
-        const std::vector<FPoint> source = {
-            { 0, 0 },
-            { static_cast<float>(sprite.tex->w), 0 },
-            { static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) },
-            { 0, static_cast<float>(sprite.tex->h) },
+        const std::array<FPoint, 4> source{
+            FPoint{ 0, 0 },
+            FPoint{ static_cast<float>(sprite.tex->w), 0 },
+            FPoint{ static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) },
+            FPoint{ 0, static_cast<float>(sprite.tex->h) },
         };
         Color color = sprite.color;
         color.a = sprite.alpha;
-        Engine::setColor(texture, color);
         if (sprite.debugRoleTexture || sprite.usePerspectiveMesh)
         {
             constexpr int maxCellSize = 32;
             const int columnCount = std::clamp((sprite.tex->w + maxCellSize - 1) / maxCellSize, 1, 32);
             const int rowCount = std::clamp((sprite.tex->h + maxCellSize - 1) / maxCellSize, 1, 32);
-            std::vector<FPoint> destination;
-            std::vector<FPoint> meshSource;
-            std::vector<Pointf> meshWorld;
-            std::vector<int> indices;
-            destination.reserve((columnCount + 1) * (rowCount + 1));
-            meshSource.reserve((columnCount + 1) * (rowCount + 1));
-            indices.reserve(columnCount * rowCount * 6);
-
-            for (int row = 0; row <= rowCount; ++row)
-            {
-                const float v = static_cast<float>(row) / rowCount;
-                const float z = top + (bottom - top) * v;
-                for (int column = 0; column <= columnCount; ++column)
-                {
-                    const float u = static_cast<float>(column) / columnCount;
-                    const float x = left + (right - left) * u;
-                    const auto position = localPoint(x, z);
-                    meshWorld.push_back(position);
-                    const auto projected = camera.project(position);
-                    destination.push_back({ projected.x, projected.y });
-                    meshSource.push_back({ static_cast<float>(sprite.tex->w) * u, static_cast<float>(sprite.tex->h) * v });
-                }
-            }
-
-            for (int row = 0; row < rowCount; ++row)
-            {
-                for (int column = 0; column < columnCount; ++column)
-                {
-                    const int topLeft = row * (columnCount + 1) + column;
-                    const int topRight = topLeft + 1;
-                    const int bottomLeft = topLeft + columnCount + 1;
-                    const int bottomRight = bottomLeft + 1;
-                    indices.insert(indices.end(), { topLeft, topRight, bottomRight, bottomRight, bottomLeft, topLeft });
-                }
-            }
-            engine->renderTextureMesh(texture, destination, meshSource,
-                std::vector<Color>(destination.size(), color), indices);
-            if (!sprite.faceCamera && !sprite.debugRoleTexture && sprite.rot == 0)
-                battle_lighting_renderer_.drawSurface(texture, fog_, meshWorld, destination, meshSource, indices, false, sprite.alpha);
+            const BattleFogOfWar* surfaceLighting = (!sprite.faceCamera && !sprite.debugRoleTexture && sprite.rot == 0)
+                ? &fog_ : nullptr;
+            renderPaperProjectedPlane(camera, texture, world, source, columnCount, rowCount, color, surfaceLighting);
             if (sprite.unitId >= 0 && sprite.white == 0 && pointsInCameraFront(camera, world))
                 battle_lighting_renderer_.drawPaperActor(*sprite.tex, fog_, sprite.anchor, paperRight, camera, sprite.alpha);
             if (sprite.white > 0)
             {
                 sprite.tex->createWhiteTexture();
-                Engine::setColor(sprite.tex->tex_white, {255, 255, 255, sprite.white});
-                engine->renderTextureMesh(sprite.tex->tex_white, destination, meshSource,
-                    std::vector<Color>(destination.size(), {255, 255, 255, sprite.white}), indices);
+                if (sprite.tex->tex_white)
+                {
+                    engine->renderTextureMesh(sprite.tex->tex_white, paper_plane_destination_, paper_plane_source_,
+                        Color{255, 255, 255, sprite.white}, paper_plane_indices_);
+                }
             }
         }
         else if (sprite.subdivideVertical && sprite.tex->h > 64)
@@ -2468,17 +2392,17 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
                 const float t1 = static_cast<float>(segment + 1) / segmentCount;
                 const float z0 = top + (bottom - top) * t0;
                 const float z1 = top + (bottom - top) * t1;
-                const std::vector<Pointf> segmentWorld = {
+                const std::array<Pointf, 4> segmentWorld{
                     localPoint(left, z0),
                     localPoint(right, z0),
                     localPoint(right, z1),
                     localPoint(left, z1),
                 };
-                const std::vector<FPoint> segmentSource = {
-                    { 0, static_cast<float>(sprite.tex->h) * t0 },
-                    { static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) * t0 },
-                    { static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) * t1 },
-                    { 0, static_cast<float>(sprite.tex->h) * t1 },
+                const std::array<FPoint, 4> segmentSource{
+                    FPoint{ 0, static_cast<float>(sprite.tex->h) * t0 },
+                    FPoint{ static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) * t0 },
+                    FPoint{ static_cast<float>(sprite.tex->w), static_cast<float>(sprite.tex->h) * t1 },
+                    FPoint{ 0, static_cast<float>(sprite.tex->h) * t1 },
                 };
                 renderProjectedQuad(camera, texture, segmentWorld, segmentSource, color);
                 if (sprite.white > 0)
@@ -2499,46 +2423,6 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
                     {255, 255, 255, sprite.white});
             }
         }
-
-        /*
-        // Temporarily disabled texture-placement diagnostics. Uncomment this block and the label loop below
-        // to inspect the projected canvas, its anchor, and the parsed frame offset again.
-        if (sprite.debugRoleTexture && pointsInCameraFront(camera, world))
-        {
-            constexpr int gridDivisions = 4;
-            for (int grid = 1; grid < gridDivisions; ++grid)
-            {
-                const float t = static_cast<float>(grid) / gridDivisions;
-                const auto gridTop = camera.project(localPoint(left + (right - left) * t, top));
-                const auto gridBottom = camera.project(localPoint(left + (right - left) * t, bottom));
-                const auto gridLeft = camera.project(localPoint(left, top + (bottom - top) * t));
-                const auto gridRight = camera.project(localPoint(right, top + (bottom - top) * t));
-                engine->drawLine({ 255, 255, 255, 80 }, { gridTop.x, gridTop.y }, { gridBottom.x, gridBottom.y });
-                engine->drawLine({ 255, 255, 255, 80 }, { gridLeft.x, gridLeft.y }, { gridRight.x, gridRight.y });
-            }
-            const auto projected = camera.getProj(world);
-            for (int index = 0; index < 4; ++index)
-            {
-                const auto& from = projected[index];
-                const auto& to = projected[(index + 1) % 4];
-                engine->drawLine({ 255, 255, 255, 180 }, { from.x, from.y }, { to.x, to.y });
-            }
-
-            if (camera.getDepth(sprite.anchor) > camera.getNearPlane())
-            {
-                const auto anchor = camera.project(sprite.anchor);
-                constexpr float crossRadius = 7.0f;
-                engine->drawLine({ 255, 64, 64, 255 },
-                    { anchor.x - crossRadius, anchor.y }, { anchor.x + crossRadius, anchor.y });
-                engine->drawLine({ 255, 64, 64, 255 },
-                    { anchor.x, anchor.y - crossRadius }, { anchor.x, anchor.y + crossRadius });
-                roleTextureDebugLabels.emplace_back(
-                    FPoint{ anchor.x + 10.0f, anchor.y + 10.0f },
-                    std::format("H{} {}x{} d{},{}", sprite.debugHeadId, sprite.tex->w, sprite.tex->h,
-                        sprite.tex->dx, sprite.tex->dy));
-            }
-        }
-        */
     };
 
     for (auto& sprite : sprites)
@@ -3604,13 +3488,12 @@ void BattleSceneHades::updateCameraControls()
     }
 }
 
-UiTask<int> BattleSceneHades::run(UiFlow& ui)
+UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
 {
     auto& view = *this;
     UiScopeExit cleanup([&]
         {
-            Engine::getInstance()->destroyTexture("whole_scene");
-            view.use_whole_scene_ = false;
+            Engine::getInstance()->destroyTexture("earth_base");
         });
 
     assert(view.session_transition_source_);
@@ -3627,30 +3510,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
     view.render_center_y_ /= 2;
     view.view_width_region_ = view.render_center_x_ / TILE_W / 2 + 3;
     view.view_sum_region_ = view.render_center_y_ / TILE_H + 2;
-    view.battle_map_.makeEarthTexture(view.render_center_x_, view.render_center_y_);
-
-    auto* engine = Engine::getInstance();
-    const int wholeSceneWidth = view.COORD_COUNT * view.TILE_W * 2;
-    const int wholeSceneHeight = view.COORD_COUNT * view.TILE_H * 2;
-    const int maximumTextureSize = engine->getMaxTextureSize();
-    const bool browserNeedsFallback = GameUtil::isLegacyBrowser();
-    view.use_whole_scene_ = BattleSceneRenderMath::shouldUseWholeSceneTexture(
-        browserNeedsFallback,
-        maximumTextureSize,
-        wholeSceneWidth,
-        wholeSceneHeight);
-    if (view.use_whole_scene_)
-    {
-        engine->createRenderedTexture("whole_scene", wholeSceneWidth, wholeSceneHeight);
-    }
-    else
-    {
-        LOG("whole_scene disabled: browser_fallback={}, required={}x{}, renderer max={}\n",
-            browserNeedsFallback,
-            wholeSceneWidth,
-            wholeSceneHeight,
-            maximumTextureSize);
-    }
+    view.battle_map_.makeEarthTexture(view.render_center_x_, view.render_center_y_, view.active_paper_battle_view_);
 
     if (view.session_transition_source_->state().phase == KysChess::ChessSessionPhase::BattlePreparation)
     {
@@ -3680,16 +3540,23 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui)
         // Preserve the classic-view center selected during runtime initialization.
         view.camera_auto_center_ = battlePaperCameraAutoCenterAfterEntry();
     }
-    const auto& prepared = *view.session_transition_source_->lastBattlePrepared();
-    if (prepared.kind == KysChess::PreparedChessBattleKind::Standalone)
+    if (battleMusicId)
     {
-        const auto map = view.session_transition_source_->content().battleMaps().find(view.battle_id_);
-        assert(map != view.session_transition_source_->content().battleMaps().end());
-        Audio::getInstance()->playMusic(map->second.musicId);
+        Audio::getInstance()->playMusic(*battleMusicId);
     }
     else
     {
-        Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
+        const auto& prepared = *view.session_transition_source_->lastBattlePrepared();
+        if (prepared.kind == KysChess::PreparedChessBattleKind::Standalone)
+        {
+            const auto map = view.session_transition_source_->content().battleMaps().find(view.battle_id_);
+            assert(map != view.session_transition_source_->content().battleMaps().end());
+            Audio::getInstance()->playMusic(map->second.musicId);
+        }
+        else
+        {
+            Audio::getInstance()->playMusic(KysChess::getRandomBattleMusic());
+        }
     }
     co_return co_await ui.run(view, playback(ui));
 }

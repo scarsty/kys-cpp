@@ -11,6 +11,7 @@
 #include "UiFlow.h"
 #include "Weather.h"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <vector>
 
@@ -112,8 +113,12 @@ void SubScene::drawBackground()
             rect1.y = -rect0.y;
             rect0.y = 0;
         }
-        std::vector<Color> color_v(4, { 255, 255, 255, 255 });
-        Engine::getInstance()->renderTextureLight(earth_texture, &rect0, &rect1, color_v, { 0.25f, 0.0f, 0.0f, 0.0f });
+        constexpr std::array<Color, 4> color_v{
+            Color{ 255, 255, 255, 255 }, Color{ 255, 255, 255, 255 },
+            Color{ 255, 255, 255, 255 }, Color{ 255, 255, 255, 255 }
+        };
+        constexpr std::array<float, 4> brightness_v{ 0.25f, 0.0f, 0.0f, 0.0f };
+        Engine::getInstance()->renderTextureLight(earth_texture, &rect0, &rect1, color_v, brightness_v);
     }
     else
     {

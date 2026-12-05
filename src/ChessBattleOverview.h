@@ -24,7 +24,7 @@ private:
 #endif
 };
 
-[[nodiscard]] UiTask<void> showChessBattleOverview(
+[[nodiscard]] UiTask<int> showChessBattleOverview(
     UiFlow& ui, const ChessGameSession& session, bool startWhenReady = false,
     const BattleAssetPrefetch* prefetch = nullptr);
 }

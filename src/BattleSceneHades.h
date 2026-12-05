@@ -58,7 +58,7 @@ public:
         std::optional<int> pauseAtFrame = {}, bool pauseOnDeath = false);
     ~BattleSceneHades() override;
 
-    [[nodiscard]] UiTask<int> run(UiFlow& ui);
+    [[nodiscard]] UiTask<int> run(UiFlow& ui, std::optional<int> battleMusicId = std::nullopt);
 
     const BattleReport& getBattleReport() const { return battle_report_.report(); }
 
@@ -147,16 +147,19 @@ private:
     bool visibleInFog(Pointf position) const;
     bool unitVisibleInFog(int unitId) const;
     bool effectVisibleInFog(const BattleAttackEffect& effect, Pointf position) const;
-    void drawClassicFog(const Rect& source, const Rect& destination, bool wholeScene);
+    void drawClassicFog(const Rect& source, const Rect& destination);
+    void updatePaperBuildings(Point cameraCell);
+    TextureWarpper* getPaperWallTexture(int tile);
     void drawPaperGround(const Camera& camera, Texture* texture);
     void renderPaperGroundMesh(const Camera& camera, Texture* texture);
     void drawPaperFog(const Camera& camera);
+    void renderPaperProjectedPlane(const Camera& camera, Texture* texture, std::span<const Pointf> world,
+        std::span<const FPoint> source, int columns, int rows, Color color, const BattleFogOfWar* lighting = nullptr);
     void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
         const std::function<std::optional<Pointf>(Pointf)>& projectPoint) const;
     void drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project,
         std::pmr::memory_resource* frameMemory) const;
 
-    bool use_whole_scene_ = false;
     struct ClassicDrawInfo
     {
         int unitId = -1;
@@ -170,9 +173,41 @@ private:
         bool corpse{};
         bool emissive{};
     };
+    struct PaperSprite
+    {
+        int unitId = -1;
+        Texture* texture{};
+        TextureWarpper* tex{};
+        Pointf anchor;
+        Pointf sortAnchor;
+        float sortDepth{};
+        std::array<Pointf, 4> world{};
+        std::array<FPoint, 4> source{};
+        bool hasQuad{};
+        Color color{255, 255, 255, 255};
+        std::uint8_t alpha = 255;
+        int rot{};
+        int turn = 1;
+        bool subdivideVertical{};
+        bool faceCamera{};
+        bool usePerspectiveMesh{};
+        bool debugRoleTexture{};
+        std::uint8_t white{};
+        int debugHeadId = -1;
+    };
     std::vector<ClassicDrawInfo> classic_buildings_;
     std::vector<ClassicDrawInfo> classic_draw_infos_;
     std::optional<Point> classic_building_center_;
+    std::unordered_map<int, TextureWarpper*> paper_wall_texture_cache_;
+    bool paper_wall_edge_ready_{};
+    std::optional<Point> paper_building_center_;
+    std::vector<PaperSprite> paper_static_sprites_;
+    std::vector<PaperSprite> paper_sprites_;
+    std::vector<FPoint> paper_plane_destination_, paper_plane_source_;
+    std::vector<Pointf> paper_plane_world_;
+    std::vector<int> paper_plane_indices_;
+    std::array<int, 2> paper_plane_grid_size_{};
+    std::unordered_map<int, float> paper_role_info_anchor_z_;
     BattleReportCollector battle_report_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;
     std::optional<KysChess::ChessActionResult> completed_action_result_;

@@ -2,9 +2,11 @@
 #include "Engine.h"
 #include "SimpleCC.h"
 #include "UiTypes.h"
-#include <map>
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
 
 class Font
 {
@@ -42,7 +44,26 @@ public:
     std::string S2T(const std::string& str) { return ccs2t_.conv(str); }
 
 private:
+    struct AtlasPage
+    {
+        Texture* texture{};
+        int width{};
+        int height{};
+        int nextX = 1;
+        int nextY = 1;
+        int shelfHeight{};
+    };
+
+    struct GlyphEntry
+    {
+        Texture* page{};
+        float u0{}, v0{}, u1{}, v1{};
+        int w{}, h{};
+    };
+
     Font();
+    const GlyphEntry* getOrInsertGlyph(uint32_t code, int size, std::string_view glyph);
+    AtlasPage* allocateAtlasPage(int minWidth, int minHeight);
 
     std::string fontnamec_;
     std::string fontnamee_;
@@ -51,9 +72,12 @@ private:
 
     int simplified_ = 1;
 
-    std::map<uint32_t, std::map<int, Texture*>> buffer_;    //缓存画过的字体
+    std::vector<AtlasPage> atlas_pages_;
+    std::unordered_map<uint64_t, GlyphEntry> glyphs_;
+    std::vector<SDL_Vertex> batch_vertices_;
+    std::vector<int> batch_indices_;
 
-    std::unordered_map<std::string, std::string> t2s_buffer_;    //缓存繁体转简体的结果
+    std::unordered_map<std::string, std::string> t2s_buffer_;    // 緩存繁體轉簡體的結果
 
     SimpleCC cct2s_;
     SimpleCC ccs2t_;

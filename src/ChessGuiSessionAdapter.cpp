@@ -2354,7 +2354,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
             co_await chooseMap(ui, *map);
             continue;
         }
-        co_await showChessBattleOverview(ui, session_, false, &*prefetch);
+        const int battleMusicId = co_await showChessBattleOverview(ui, session_, false, &*prefetch);
         prefetch.reset();
         assert(session_.state().preparedBattle);
         const auto prepared = *session_.state().preparedBattle;
@@ -2365,7 +2365,7 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         ChessActionResult actionResult{ };
         {
             BattleSceneHades battle(session_);
-            co_await battle.run(ui);
+            co_await battle.run(ui, battleMusicId);
             assert(chessGuiBattleReadyForPostBattle(battle.completedSceneRun(), battle.completedActionResult()));
             assert(!session_.transitionPending());
             auto talents = teamTalents_;

@@ -306,18 +306,13 @@ inline Color hurtFlashColor(int timer, const Color& baseColor)
     return {lift(baseColor.r, 255), lift(baseColor.g, 190), lift(baseColor.b, 150), baseColor.a};
 }
 
-inline bool shouldUseWholeSceneTexture(
-    bool legacyBrowser,
-    int maximumTextureSize,
-    int requiredWidth,
-    int requiredHeight)
+inline Rect classicZoomSourceRect(Rect baseWorld, Rect zoomedWorld, Rect sceneDestination, int sceneW, int sceneH)
 {
-    assert(requiredWidth > 0);
-    assert(requiredHeight > 0);
-    return !legacyBrowser
-        && (maximumTextureSize <= 0
-            || (requiredWidth <= maximumTextureSize
-                && requiredHeight <= maximumTextureSize));
+    const int x = std::clamp(sceneDestination.x + (zoomedWorld.x - baseWorld.x), 0, std::max(0, sceneW - 1));
+    const int y = std::clamp(sceneDestination.y + (zoomedWorld.y - baseWorld.y), 0, std::max(0, sceneH - 1));
+    const int w = std::clamp(zoomedWorld.w, 1, std::max(1, sceneW - x));
+    const int h = std::clamp(zoomedWorld.h, 1, std::max(1, sceneH - y));
+    return {x, y, w, h};
 }
 
 inline Pointf clampPaperCameraCenter(Pointf center, float groundWidth, float groundHeight)

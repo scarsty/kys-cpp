@@ -92,45 +92,43 @@ Point BattleSceneMapState::positionOnWholeEarth(int x, int y, int renderCenterX,
     return p;
 }
 
-void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY)
+void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY, bool extendedForPaper)
 {
     assert(coordCount_ > 0);
     assert(battlefieldId_ >= 0);
 
+    auto* engine = Engine::getInstance();
     if (GameUtil::isLegacyBrowser())
     {
-        Engine::getInstance()->destroyTexture("earth_base");
-        Engine::getInstance()->destroyTexture("earth");
+        engine->destroyTexture("earth_base");
+        earth_extended_for_paper_ = false;
         return;
     }
 
-    auto* engine = Engine::getInstance();
     auto* textureManager = TextureManager::getInstance();
     const int baseEarthW = coordCount_ * Scene::TILE_W * 2;
     const int baseEarthH = coordCount_ * Scene::TILE_H * 2;
-    const int paperEarthW = coordCount_ * Scene::TILE_W * 2;
-    const int paperEarthH = coordCount_ * Scene::TILE_W * 2;
+    const int maxTextureSize = engine->getMaxTextureSize();
 
     Texture* earthBaseTexture = nullptr;
-    Texture* earthTexture = nullptr;
     int requestedBaseEarthW = baseEarthW;
     int requestedBaseEarthH = baseEarthH;
-    int requestedPaperEarthW = paperEarthW;
-    int requestedPaperEarthH = paperEarthH;
-    int requestedGroundExtensionMargin = std::max(0, static_cast<int>(std::round(coordCount_ * PAPER_GROUND_EXTENSION_MARGIN_RATIO)));
+    int requestedGroundExtensionMargin = extendedForPaper
+        ? std::max(0, static_cast<int>(std::round(coordCount_ * PAPER_GROUND_EXTENSION_MARGIN_RATIO)))
+        : 0;
     for (int groundExtensionMargin = requestedGroundExtensionMargin; groundExtensionMargin >= 0;)
     {
         requestedBaseEarthW = baseEarthW + groundExtensionMargin * Scene::TILE_W * 4;
         requestedBaseEarthH = baseEarthH + groundExtensionMargin * Scene::TILE_H * 4;
-        requestedPaperEarthW = paperEarthW + groundExtensionMargin * Scene::TILE_W * 4;
-        requestedPaperEarthH = paperEarthH + groundExtensionMargin * Scene::TILE_W * 4;
-        engine->createRenderedTexture("earth_base", requestedBaseEarthW, requestedBaseEarthH);
-        engine->createRenderedTexture("earth", requestedPaperEarthW, requestedPaperEarthH);
-        earthBaseTexture = engine->getTexture("earth_base");
-        earthTexture = engine->getTexture("earth");
-        if (earthBaseTexture && earthTexture)
+        if (maxTextureSize <= 0
+            || (requestedBaseEarthW <= maxTextureSize && requestedBaseEarthH <= maxTextureSize))
         {
-            break;
+            engine->createRenderedTexture("earth_base", requestedBaseEarthW, requestedBaseEarthH);
+            earthBaseTexture = engine->getTexture("earth_base");
+            if (earthBaseTexture)
+            {
+                break;
+            }
         }
         if (groundExtensionMargin == 0)
         {
@@ -139,8 +137,10 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY)
         groundExtensionMargin /= 2;
     }
 
-    if (!earthBaseTexture || !earthTexture)
+    if (!earthBaseTexture)
     {
+        engine->destroyTexture("earth_base");
+        earth_extended_for_paper_ = false;
         engine->resetRenderTarget();
         return;
     }
@@ -148,16 +148,11 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY)
     int baseEarthTextureW = requestedBaseEarthW;
     int baseEarthTextureH = requestedBaseEarthH;
     engine->getTextureSize(earthBaseTexture, baseEarthTextureW, baseEarthTextureH);
-    int paperEarthTextureW = requestedPaperEarthW;
-    int paperEarthTextureH = requestedPaperEarthH;
-    engine->getTextureSize(earthTexture, paperEarthTextureW, paperEarthTextureH);
     const int baseEarthOffsetX = std::max(0, (baseEarthTextureW - baseEarthW) / 2);
     const int baseEarthOffsetY = std::max(0, (baseEarthTextureH - baseEarthH) / 2);
 
     Engine::setTextureBlendMode(earthBaseTexture);
-    Engine::setTextureBlendMode(earthTexture);
-    SDL_SetTextureScaleMode(earthBaseTexture, SDL_SCALEMODE_PIXELART);
-    SDL_SetTextureScaleMode(earthTexture, SDL_SCALEMODE_LINEAR);
+    SDL_SetTextureScaleMode(earthBaseTexture, extendedForPaper ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
     engine->setRenderTarget(earthBaseTexture);
     engine->fillColor({ 0, 0, 0, 0 }, 0, 0, baseEarthTextureW, baseEarthTextureH, BLENDMODE_NONE);
 
@@ -405,12 +400,16 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY)
         }
     }
 
-    engine->setRenderTarget(earthTexture);
-    engine->fillColor({ 0, 0, 0, 0 }, 0, 0, paperEarthTextureW, paperEarthTextureH, BLENDMODE_NONE);
-    Engine::setColor(earthBaseTexture, { 255, 255, 255, 255 });
-    Rect baseSourceRect = { 0, 0, baseEarthTextureW, baseEarthTextureH };
-    Rect paperDestinationRect = { 0, 0, paperEarthTextureW, paperEarthTextureH };
-    engine->renderTexture(earthBaseTexture, &baseSourceRect, &paperDestinationRect);
-
+    earth_extended_for_paper_ = extendedForPaper;
     engine->resetRenderTarget();
+}
+
+bool BattleSceneMapState::ensurePaperEarthTexture(int renderCenterX, int renderCenterY)
+{
+    if (earth_extended_for_paper_ && Engine::getInstance()->getTexture("earth_base"))
+    {
+        return false;
+    }
+    makeEarthTexture(renderCenterX, renderCenterY, true);
+    return true;
 }
