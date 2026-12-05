@@ -137,7 +137,7 @@ bool UiSdlDriver::handleGlobalEvent(UiSession& session, SDL_Event event)
 
 void UiSdlDriver::enqueueEvent(UiSession& session, const SDL_Event& event)
 {
-    // SDL 的生命週期事件也可能來自其他執行緒；複製資料後交回唯一的 UI 執行器。
+    // SDL lifecycle events may arrive from another thread; copy the payload and post it to the single UI executor.
     boost::asio::post(session.loop_.executor(), [queued = QueuedSdlEvent(event)]() mutable
         {
             PointerInput::instance().enqueue(std::move(queued));

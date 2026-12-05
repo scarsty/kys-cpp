@@ -115,7 +115,7 @@ double spreadAngleRadians(const AttackPattern& pattern, int index, int count)
     assert(index >= 0 && index < count);
     if (pattern.kind == AttackPatternKind::Flanks)
     {
-        // 側翼不占用零度的既有主彈方向；由近至遠左右交錯，奇數時末枚落在負角側。
+        // Flank projectiles avoid the 0-degree main projectile axis, alternating outward left/right with an odd final shot on the negative side.
         const int pairCount = (count + 1) / 2;
         const int pairIndex = index / 2 + 1;
         const double magnitudeDegrees = pattern.spreadDegrees
@@ -615,7 +615,7 @@ void applyCommandGroup(
     for (int projectileIndex = 0; projectileIndex < projectileCount; ++projectileIndex)
     {
         auto attack = prototype;
-        // 每道扇刃及側翼獨立判定，不複製主彈的額外連擊。
+        // Each fan blade and flank projectile resolves independently without copying the main projectile's additional hits.
         if (action.pattern.kind == AttackPatternKind::Flanks || action.pattern.kind == AttackPatternKind::Fan)
         {
             attack.request.initial.additionalHitStrengthPcts.clear();
@@ -637,7 +637,7 @@ void applyCommandGroup(
         if (projectileCommand.independentProjectile)
         {
             const auto& projectile = *projectileCommand.independentProjectile;
-            // 獨立 prototype 不繼承觸發招式的近戰、彈射、流血或延遲。
+            // Independent prototypes do not inherit melee, bounce, bleed, or delay properties from the triggering cast.
             assert(projectileCommand.source);
             attack.request.initial.potencySnapshot = BattleDamageSystem().snapshotAttackPotency(
                 projectileCommand.source->attack, projectile.magicPower);

@@ -34,7 +34,7 @@ inline void collectLitTriangles(std::span<const Color> colors, std::span<const i
     for (std::size_t i = 0; i < indices.size(); i += 3)
     {
         const int a = indices[i], b = indices[i + 1], c = indices[i + 2];
-        // 保留受光與陰影之間的插值，只省略三個角都沒有加光的三角形。
+        // Preserve interpolation between lit and shadowed areas; skip only triangles where all three vertices are unlit.
         if (hasLightColor(colors[a]) || hasLightColor(colors[b]) || hasLightColor(colors[c]))
         {
             litIndices[litIndexCount++] = a;
@@ -93,7 +93,7 @@ inline void SpriteSurfaceMesh::build(FPoint size, FPoint anchor, float cellSize,
             stride = 0;
             return;
         }
-        // 保留原網格的取樣位置及一個像素的濾波邊界。
+        // Preserve original mesh sample positions plus a 1-pixel filter margin.
         firstColumn = static_cast<int>(std::max(0, x - 1) * fullColumns / size.x);
         firstRow = static_cast<int>(std::max(0, y - 1) * fullRows / size.y);
         columns = std::min(fullColumns, static_cast<int>(std::ceil((x + w + 1) * fullColumns / size.x))) - firstColumn;
@@ -133,7 +133,7 @@ inline float projectedProjectileAngle(FPoint from, FPoint to)
     return std::atan2(to.y - from.y, to.x - from.x);
 }
 
-// TextureManager 會減去未縮放的索引錨點；先補償它，讓縮放及旋轉後的彈尖仍落在指定位置。
+// TextureManager subtracts the unscaled index anchor; pre-compensate so the scaled, rotated tip still lands at the target point.
 inline FPoint directionalSpriteRenderPosition(FPoint position, FPoint size, FPoint anchor,
     FPoint scale, float radians)
 {
@@ -157,7 +157,7 @@ inline DirectionalSpriteMesh revealedDirectionalSprite(FPoint position, FPoint s
 {
     assert(reveal >= 0 && reveal <= 1);
     DirectionalSpriteMesh mesh;
-    // 由手部平面裁出已飛離的原尺寸圖像；柔化裁線，不擠壓彈芯與尾焰。
+    // Clip the full-size sprite from the hand plane as it leaves; feather the cut edge without squashing the core or tail.
     const float left = anchor.x * (1 - reveal);
     const float feather = reveal < 1 ? std::min(12.0f, (anchor.x - left) * .4f) : 0;
     const std::array columns{left, left + feather, size.x};
@@ -181,7 +181,7 @@ inline constexpr int HurtFlashFrames = 4;
 
 inline float unitShakeOffset(int remainingShakeFrames, int unitId)
 {
-    // 抖動跟隨受擊效果自己的剩餘幀，停格與慢動作時也會同步停留。
+    // Shake tracks the hit effect's own remaining frames so it pauses in sync during hitstop and slow motion.
     uint32_t state = static_cast<uint32_t>(remainingShakeFrames)
         ^ (static_cast<uint32_t>(unitId) * 0x9e3779b9u);
     state ^= state >> 16;
@@ -298,7 +298,7 @@ inline Color hurtFlashColor(int timer, const Color& baseColor)
         return baseColor;
     }
 
-    // 短暫暖色提亮保留衣服原色；不反覆把整個身體替換成紅色。
+    // Brief warm highlight preserves outfit colors instead of repeatedly washing the whole body in red.
     const float amount = .22f * std::clamp(float(timer) / HurtFlashFrames, 0.0f, 1.0f);
     const auto lift = [amount](std::uint8_t channel, int highlight) {
         return static_cast<std::uint8_t>(channel + (255 - channel) * amount * highlight / 255);
@@ -356,7 +356,7 @@ inline Pointf clampPaperCameraCenter(Pointf center, float groundWidth, float gro
 
 inline float paperRoleInfoAnchorZ(int textureDy)
 {
-    // 人物網格以原尺寸直立；資訊錨點也使用待機圖頂端的完整高度。
+    // Character meshes stand upright at full scale; overhead anchors also use the full idle-sprite top height.
     return std::max(0.0f, static_cast<float>(textureDy));
 }
 

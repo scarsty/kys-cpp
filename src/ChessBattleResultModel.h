@@ -31,7 +31,7 @@ struct ChessBattleResultTeam
     int survivors{};
 };
 
-// 保留開戰陣容的羈絆與棋手身分；戰後存活數不影響羈絆摘要。
+// Preserve starting-lineup combos and player identity; post-battle survivor count does not alter the combo summary.
 std::array<ChessBattleResultTeam, 2> buildChessBattleResultTeams(
     const BattlePostBattleSummary& summary,
     const BattleReport& report,

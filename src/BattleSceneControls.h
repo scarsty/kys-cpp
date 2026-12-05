@@ -43,11 +43,11 @@ struct BattleInspectorPage
     int height{ };
 };
 
-// 固定邏輯畫布；左欄獨佔垂直空間，底欄不隨效果數量移動。
+// Fixed logical canvas; the left column owns its vertical space and the bottom bar does not shift with effect count.
 struct BattleInspectorLayout
 {
     static constexpr UiRect summary{ 304, 560, 960, 144 };
-    // 左下保留瀏覽器浮動視窗控制的位置。
+    // Reserve the bottom-left corner for browser floating window controls.
     static constexpr UiRect previous{ 104, 656, 40, 36 };
     static constexpr UiRect next{ 240, 656, 40, 36 };
     static constexpr int effectGap = 4;

@@ -55,7 +55,7 @@ std::string loadGameVersion(const std::filesystem::path& dataRoot)
 
 bool chessGameVersionsCompatible(std::string_view savedVersion, std::string_view currentVersion)
 {
-    // 正式版相容範圍須經舊重播驗證後明確擴充，不依版本號自動放行。
+    // Release compatibility must be expanded explicitly after verifying older replays, never inferred automatically from version numbers.
     return savedVersion == currentVersion
         || savedVersion == "dev"
         || currentVersion == "dev"

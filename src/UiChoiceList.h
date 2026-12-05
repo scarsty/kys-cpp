@@ -3,7 +3,7 @@
 #include "UiFocus.h"
 #include "UiScrollArea.h"
 
-// 等高選項的捲動與選取；拖曳結束不會同時提交選項。
+// Scrolling and selection for fixed-height items; ending a drag does not also commit an item.
 class UiChoiceList : public UiScrollArea
 {
   public:

@@ -50,8 +50,8 @@ struct StatusContributionFilter
     bool operator==(const StatusContributionFilter&) const = default;
 };
 
-// C++ 戰鬥指令：玩法定義在此組合事件、目標、條件與動作。
-// 配置與玩家描述使用具名玩法效果，不直接使用此執行層格式。
+// C++ battle instructions: gameplay definitions compose events, targets, conditions, and actions here.
+// Config files and player descriptions use named gameplay effects rather than this runtime format directly.
 enum class EffectEvent
 {
     BattleInitialized,
@@ -760,7 +760,7 @@ inline constexpr DamageChannel battleDamageChannel(BattleDamageKind kind)
     return DamageChannel::All;
 }
 
-// 物理是一般與招式打擊的統稱，與近戰、遠程等投遞形態無關。
+// Physical covers both basic attacks and martial-art hits, regardless of melee, ranged, or other delivery form.
 inline constexpr bool isPhysicalDamage(BattleDamageKind kind)
 {
     return battleDamageChannel(kind) == DamageChannel::Skill;
@@ -1114,8 +1114,8 @@ struct SettleDamageAbsorptionAction
     bool clearAfterSettle = true;
 };
 
-// 可借用規則的安全 action 類別。複製與借用本身刻意不在
-// 這個封閉集合內，因此 filter 無法放行遞迴狀態機。
+// Safe action categories permitted in borrowed rules. Copy and borrow actions are intentionally excluded
+// from this closed set so filters cannot allow recursive state machines.
 enum class BorrowedRuleActionCategory
 {
     AttributeModifier,
@@ -1341,14 +1341,14 @@ struct EffectActivationLimit
 struct EffectRule
 {
     EffectRuleId id;
-    // 同一效果的不同觸發規則可共用指定規則的狀態容量，來源與執行順序仍各自保留。
+    // Separate trigger rules of the same effect can share another rule's status capacity while keeping their own source and execution order.
     std::optional<EffectRuleId> statusProducerFamilyRuleId;
     EffectEvent event{ };
     EffectObservationScope observation = EffectObservationScope::Owner;
     EffectCastMatch castMatch = EffectCastMatch::BoundMagic;
     EffectSelector selector;
     std::vector<EffectCondition> conditions;
-    // 未設定代表必定執行；明訂 100% 的命中機率仍受命中威力影響。
+    // Unset means guaranteed execution; an explicit 100% chance is still affected by hit-chance potency.
     std::optional<int> chancePct;
     int maxActivations = 0;
     bool bindOncePerTeam = false;
@@ -1356,8 +1356,8 @@ struct EffectRule
     // This preserves group triggers such as one combo member starting a buff
     // window for every member without collapsing per-owner activation counts.
     int sharedCooldownFrames = 0;
-    // 週期規則共用再生與光環效果採用的戰鬥幀序號；當 periodOrdinal
-    // 可被週期間隔整除時觸發。
+    // Periodic rules share the battle frame ordinal used by regeneration and aura effects, triggering when periodOrdinal
+    // is divisible by the interval.
     int intervalFrames = 0;
     // Every-N activation counts otherwise eligible observed events per bound
     // rule. Zero means every event; N activates on N, 2N, and so on.

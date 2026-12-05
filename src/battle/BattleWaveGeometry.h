@@ -8,7 +8,7 @@
 
 namespace KysChess::Battle
 {
-// 判定、貼圖網格及光源共用同一條名義波前；bodyRadius 是單位身體的接觸容差。
+// Hit detection, textured mesh, and lighting share the same nominal wave front; bodyRadius is the unit body contact tolerance.
 inline Pointf battleWaveFrontDirection(BattleAttackForm style, Pointf forward, float fraction, float fanSlope)
 {
     const float angle = style == BattleAttackForm::Ring

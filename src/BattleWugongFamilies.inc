@@ -1,4 +1,4 @@
-// 由正式 EFT 封包產生。各列為起手、波前、飛行貼圖取樣光色與錨點長度。
+// Generated from packed EFT archives. Each entry gives startup, wave, sampled flight light color, and anchor length.
 WUGONG_FAMILY(Eft241, 240, 400, lightColor(0xa69479), 148)
 WUGONG_FAMILY(Eft245, 244, -1, lightColor(0xd5bb8a), 183)
 WUGONG_FAMILY(Eft249, 248, -1, lightColor(0x93abe8), 183)

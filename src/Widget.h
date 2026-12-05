@@ -27,7 +27,7 @@ enum class UiFocusDirection
     Spatial
 };
 
-// 視覺控制項：只管理繪製、包含關係與同步輸入，不啟動介面流程。
+// Visual widget: manages drawing, containment, and synchronous input without launching UI flows.
 class Widget
 {
     friend class UiSession;
@@ -39,13 +39,13 @@ class Widget
 public:
     using ShortcutKey = std::variant<KeyBoard, BP_GameControllerButton>;
 
-    // 在建構控制項時註冊；分派輸入時注入所屬畫面的 UiFlow。
-    // 動作可擷取畫面或值；可移除的控制項不得被動作跨暫停點借用。
+    // Registered during widget construction; the owning screen's UiFlow is injected on input dispatch.
+    // Actions may capture screens or values; removable widgets must not be borrowed across suspension points.
     void onClick(UiAction action);
     void onHover(UiAction action, UiHoverOptions options = { });
     void onDismiss(UiAction action);
     void onContextMenu(UiAction action);
-    // 明確將返回鍵與右鍵／選單鍵綁定為相同動作。
+    // Explicitly binds both back and right-click/context-menu to the same action.
     void onBack(UiAction action);
     void onOpen(UiAction action);
     void onShortcut(ShortcutKey key, UiAction action);
@@ -56,8 +56,8 @@ public:
     {
         Ignored,
         Handled,
-        Captured,    // 後續事件只交給此控制項；放開或取消時由框架結束擷取。
-        Clicked,     // 已辨識完整點擊，由框架派送動作。
+        Captured,    // Route subsequent events exclusively to this widget until release or cancel ends capture.
+        Clicked,     // Complete click recognized; the framework dispatches the action.
     };
 
     void dispatchInput(EngineEvent& event);
@@ -187,7 +187,7 @@ public:
         return self;
     }
 
-    //状态
+    // Widget state
     enum State
     {
         NodeNormal,
@@ -230,7 +230,7 @@ protected:
     bool usesKeyboardFocus() const { return action_hover_keyboard_; }
     void setKeyboardFocusMode(bool keyboard) { action_hover_keyboard_ = keyboard; }
 
-    // 點擊目標沿用框架的按壓辨識；手勢控制項自行辨識，確認不傳給祖先。
+    // Click targets reuse framework press recognition; gesture widgets recognize gestures themselves without bubbling confirmation to ancestors.
     enum class PointerBehavior
     {
         Passive,
@@ -244,34 +244,34 @@ protected:
 
     virtual void onTextInputEnded() { }
 
-    // 繪製前準備自身幾何與子控制項；框架接著準備子控制項。
+    // Prepares own geometry and children before drawing; the framework then prepares child widgets.
     virtual void layout()
     {
     }
 
-    // 僅由呈現堆疊呼叫根控制項；覆蓋畫面可保留場景，隱藏一般內容。
+    // Called only on root widgets by the presentation stack; overlays may keep the scene visible while hiding regular content.
     virtual void drawBackground() { }
 
-    // 只繪製自身，子控制項由框架依序繪製；尺寸應在繪製前確定。
+    // Draws only itself while the framework draws children in order; bounds should be finalized before drawing.
     virtual void draw()
     {
     }
 
-    // 僅對可見的呈現根控制項呼叫，在所有一般內容完成後補畫提示或淡入淡出。
+    // Called only on visible presentation roots after regular content to draw tooltips or fades on top.
     virtual void drawTopmostOverlay()
     {
     }
 
-    // 僅供文字輸入控制項處理文字與 IME 按鍵，優先於子控制項的確認／取消。
+    // For text-input widgets to handle text and IME keys before child confirm/cancel handling.
     virtual bool onTextInputEvent(EngineEvent& e)
     {
         return false;
     }
 
-    // 自訂導航未處理時，由框架繼續既有的焦點導航，不需呼叫基底實作。
+    // If custom navigation does not handle the event, the framework continues default focus navigation; no need to call base.
     virtual bool onNavigate(UiNavigation navigation) { return false; }
 
-    // 補充此控制項的手勢；Ignored 交回框架，不需呼叫基底實作。
+    // Adds custom gestures for this widget; returning Ignored hands back to the framework without calling base.
     virtual PointerResult onPointerEvent(const PointerEvent& event);
 
     virtual void onTouchSample(const TouchSample& sample)
@@ -299,7 +299,7 @@ protected:
     int h_ = 0;
 
     static void invalidatePointerOwnership();
-    // 重用控制項但更換其內容時，立即結束舊的按壓與預覽。
+    // Immediately ends active presses and hover previews when reusing a widget for different content.
     void invalidateInteractions();
 
 private:

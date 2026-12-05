@@ -20,7 +20,7 @@ void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& even
     using KysChess::Battle::BattleVisualEventType;
     if (event.type != BattleVisualEventType::ProjectileHit || event.attackForm != KysChess::Battle::BattleAttackForm::Melee
         || event.visualEffectId < 0) return;
-    // 範圍命中共用一組落點動畫，避免每名受擊者各疊一個大光圈。
+    // Area hits share a single impact animation so each hit unit does not stack another large ring.
     for (const auto& wave : waves_)
         if (wave.attackId == event.effectId
             || (wave.sourceUnitId == event.sourceUnitId && wave.ageFrames <= 2
@@ -32,7 +32,7 @@ void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& even
     wave.sourceUnitId = event.sourceUnitId;
     wave.targetUnitId = event.targetUnitId;
     wave.ultimate = event.ultimateCast;
-    // 傷害半徑不等於裝飾大小；普通濺射不再撐開整張大砸地。
+    // Damage radius does not dictate decal size; ordinary splashes no longer stretch into a full ground slam.
     wave.radius = event.ultimateCast ? 118.0f : 64.0f;
     const auto profile = battleWugongVfxProfile(event.visualEffectId);
     wave.color = profile ? profile->color : KysChess::Battle::BattlePresentationColor{200, 215, 225, 255};

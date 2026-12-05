@@ -9,7 +9,7 @@
 
 namespace KysChess::Battle
 {
-// 遠程、連鎖、環形的數值對應棋戰投遞欄。扇形由出招效果指定。
+// Values for Ranged, Chain, and Ring map to the chess delivery column; Fan is specified by cast effects.
 enum class BattleAttackForm { Ranged = 0, Fan = 1, Chain = 2, Ring = 3, Melee = 4 };
 
 inline constexpr BattleOperationType battleSkillOperation(int area, bool forceRanged = false)
@@ -142,7 +142,7 @@ inline constexpr std::int64_t battleTravelStrength(std::int64_t strength, int de
     assert(totalFrames <= std::numeric_limits<int>::max() / 100);
     const int denominator = totalFrames * 100;
     const int numerator = denominator - std::min(frame, totalFrames) * decayPct;
-    // 先拆出商與餘數，避免定點傷害乘上整個分子時溢位。
+    // Split into quotient and remainder first to avoid overflow when multiplying fixed-point damage by the full numerator.
     return (strength / denominator) * numerator + (strength % denominator) * numerator / denominator;
 }
 

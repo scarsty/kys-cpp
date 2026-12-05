@@ -5,7 +5,7 @@
 #include <functional>
 #include <type_traits>
 
-// 焦點容器使用視覺子項作為唯一順序，不另存控制項索引或焦點旗標。
+// Focus groups use visual child order as the single source of truth without storing separate indices or focus flags.
 class UiFocusGroup : public Widget
 {
 public:
@@ -15,7 +15,7 @@ public:
     }
 };
 
-// 依版面順序排列同一容器的動態控制項；保留相同識別值的控制項及其互動。
+// Orders dynamic controls in a container by layout order while preserving existing controls and interactions with matching IDs.
 template <class Control>
 class UiKeyedControls
 {
@@ -77,7 +77,7 @@ private:
     int next_{ };
 };
 
-// 值編輯是同步操作；只有明確註冊的監聽者收到更新，不沿 widget 樹傳遞。
+// Value editing is synchronous; only explicitly registered listeners receive updates instead of bubbling through the widget tree.
 template <class Value>
 class UiValueControl : public UiRegion
 {
@@ -125,7 +125,7 @@ public:
     }
 };
 
-// 單一選項欄位：確認或方向鍵循環切換，與滑桿使用相同的變更操作。
+// Single-choice field: confirm or directional keys cycle values, using the same change action as sliders.
 class UiChoice : public UiValueControl<int>
 {
 public:

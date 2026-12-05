@@ -177,7 +177,7 @@ inline void finishProjectile(BattleAttackEffect& effect, int fadeFrames)
 {
     if (effect.WugongPhase == BattleVfxPhase::Strike)
     {
-        // 接觸判定可在出手當幀結束，仍須播完從手部到命中點的短擊。
+        // Contact checks may finish on the cast frame, but the melee strike still plays out from hand to impact point.
         effect.TotalFrame = BattleMeleeStrikeFrames;
         return;
     }
@@ -210,7 +210,7 @@ void BattleSceneFrameApplier::apply(
     }
     for (const int unitId : BattleSceneFrameApplierDetail::diedUnitIdsFor(frame.gameplayEvents))
     {
-        // 起手及護罩不附著屍體；命中已固定在接觸位置，保留完整收尾。
+        // Do not keep cast or barrier effects attached to corpses; impacts are already world-anchored and finish naturally.
         std::erase_if(bindings_.attackEffects, [unitId](const auto& effect)
             { return effect.FollowUnitId == unitId; });
         bindings_.hurtFlashTimers.erase(unitId);
@@ -218,7 +218,7 @@ void BattleSceneFrameApplier::apply(
     if (std::ranges::any_of(frame.gameplayEvents, [](const auto& event)
         { return event.type == KysChess::Battle::BattleGameplayEventType::BattleEnded; }))
     {
-        // 保留最後的接觸與定點招式，清除飛行、起手及附著提示，不延續新的攻擊。
+        // Keep final impacts and melee strikes while clearing in-flight, cast, and attached cues so no new attacks linger.
         std::erase_if(bindings_.attackEffects, [](const auto& effect) {
             return effect.FollowUnitId >= 0 || (effect.WugongPhase != BattleVfxPhase::Impact
                 && effect.WugongPhase != BattleVfxPhase::Strike);
@@ -244,7 +244,7 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
             });
         if (!hasModernImpact)
         {
-            // 跳毒與流血已有細小狀態脈衝；直接傷害同樣走角色接觸動畫。
+            // Poison and bleed ticks already have subtle status pulses; direct damage uses the unit contact animation as well.
             const auto hit = std::ranges::find_if(frame.logEvents, [unitId](const auto& log)
                 { return log.type == KysChess::Battle::BattleLogEventType::Damage
                     && log.targetUnitId == unitId && log.amount > 0
@@ -411,7 +411,7 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     const KysChess::Battle::BattleVisualEvent& event,
     Effects& effects) const
 {
-    // 角色回饋由狀態呈現層統一播放，與格擋一樣保留完整動畫及角色錨點。
+    // Status presentation layer plays unit feedback uniformly, preserving full animation and unit anchoring like block cues.
     if (BattleStatusVfx::handlesRoleEffect(event)) return;
     auto unit = resolveUnitView(event.targetUnitId);
     assert(unit);
@@ -459,7 +459,7 @@ void BattleSceneFrameApplier::spawnDamageNumber(
     assert(unit);
     assert(event.amount > 0);
 
-    // 同一目標短時間內的連擊共用數字；不重設壽命，避免持續受擊時文字不散。
+    // Rapid hits on the same target merge into one number without resetting lifetime, so continuous damage does not keep text stuck onscreen.
     const auto recent = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
         return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0
             && text.CriticalMultiplier == event.criticalMultiplier
@@ -478,7 +478,7 @@ void BattleSceneFrameApplier::spawnDamageNumber(
         recent->color.a = std::max(recent->color.a, alpha);
         return;
     }
-    // 普通傷害維持一組；重大傷害或暴擊容許第二組，仍可彼此重疊。
+    // Keep one slot for normal damage; heavy or critical hits allow a second slot that may overlap.
     const bool hasCritical = std::ranges::any_of(bindings_.textEffects, [&](const auto& text) {
         return text.FollowUnitId == event.targetUnitId && text.CriticalMultiplier > 0;
     });
@@ -488,7 +488,7 @@ void BattleSceneFrameApplier::spawnDamageNumber(
         if (text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0) ++active;
     for (; active >= maximum; --active)
     {
-        // 先替換普通數字，避免後續普通命中立刻抹去暴擊倍率。
+        // Replace normal numbers first so a follow-up normal hit does not immediately overwrite a critical callout.
         auto oldest = std::ranges::find_if(bindings_.textEffects, [&](const auto& text) {
             return text.FollowUnitId == event.targetUnitId && text.DamageAmount > 0
                 && text.CriticalMultiplier == 0;
@@ -561,7 +561,7 @@ void BattleSceneFrameApplier::impactProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
-    // 遠程命中檢查整段移動；快速彈的幀末位置可能已越過受擊者。
+    // Check the entire swept segment for ranged hits; fast projectiles may already have passed the target by frame end.
     effect.ImpactPosition = event.attackForm == KysChess::Battle::BattleAttackForm::Ranged
         ? bindings_.units.requireRuntimeUnit(event.targetUnitId).motion.position : event.position;
     effect.ImpactFrames = BattleImpactLightFrames;
@@ -581,7 +581,7 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     const auto profile = effect.WugongVfx.value_or(*battleWugongVfxProfile(
         battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight)));
     const int impactId = battleWugongEftId(profile, BattleVfxPhase::Impact);
-    // 同一落點短時間共用一個主接觸，即使不同武功命中亦不疊滿身體。
+    // Coalesce recent hits at the same spot into one primary contact so even mixed martial arts do not bury the unit.
     auto existingContact = std::ranges::find_if(bindings_.attackEffects, [&](const auto& active)
     {
         if (active.TargetUnitId != targetUnitId || active.WugongPhase != BattleVfxPhase::Impact) return false;
@@ -591,7 +591,7 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     const bool accented = effect.TautCord || effect.CrossCutDirection.has_value();
     if (sameVolley && (existingContact->TautCord || existingContact->CrossCutDirection
         || (!accented && (!strong || existingContact->UltimateCast)))) return;
-    // 接觸閃光固定於命中當下的位置，受擊者及屍體移動不會把它帶走。
+    // Anchor the contact flash at the impact position so target or corpse motion does not drag it along.
     BattleAttackEffect impact;
     impact.AttackForm = effect.AttackForm;
     impact.WugongPhase = BattleVfxPhase::Impact;
@@ -622,7 +622,7 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     if (existingContact == bindings_.attackEffects.end()) bindings_.attackEffects.push_back(std::move(impact));
     else
     {
-        // 絕招可提升普通提示，但不把動畫倒回第一幀。
+        // Ultimates can upgrade an existing normal cue without rewinding its animation to frame zero.
         if (sameVolley && !accented) impact.Frame = existingContact->Frame;
         *existingContact = std::move(impact);
     }

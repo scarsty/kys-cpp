@@ -7,7 +7,7 @@
 #include <boost/cobalt/join.hpp>
 #include <boost/cobalt/race.hpp>
 
-// 流程持有工作階段及取消範圍；視覺父子關係不決定流程的生命週期。
+// Owns the session reference and cancellation scope; visual parent-child relationships do not govern flow lifetime.
 class UiFlow
 {
 public:
@@ -124,7 +124,7 @@ private:
     UiPriority priority_ = UiPriority::Content;
 };
 
-// 每次 run 的區域變數；返回前取消並等待所有工作。
+// Local scope per run; cancels and awaits all spawned tasks before returning.
 class UiActionScope
 {
 public:

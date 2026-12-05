@@ -64,7 +64,7 @@ void refreshEffectStatusSnapshot(
     EffectUnitSnapshot& snapshot,
     const BattleStatusEffectState& effects);
 
-// 事件生命週期內的快照與內層容器共用堆疊 arena；禁止移動以固定 allocator 位址。
+// Snapshots and nested containers share a stack arena for the event lifetime; non-movable to pin the allocator address.
 class BattleEffectRuntimeSnapshot
 {
 public:

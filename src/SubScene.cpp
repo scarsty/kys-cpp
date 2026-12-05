@@ -70,7 +70,7 @@ void SubScene::setID(int id)
     submap_id_ = id;
     submap_info_ = Save::getInstance()->getSubMapInfo(submap_id_);
     assert(submap_info_);
-    //submap_info_->ID = submap_id_;    //这句是修正存档中可能存在的错误
+    //submap_info_->ID = submap_id_;    // Workaround for potential ID mismatch in save data
     exit_music_ = submap_info_->ExitMusic;
     Audio::getInstance()->playMusic(KysChess::getRandomChessMusic());
     LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
@@ -93,15 +93,15 @@ void SubScene::drawBackground()
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h);
 
     //Timer t0;
-    //一整块地面
-    //如果没有创建地面，那么这个值是空，即使用之前的画法
+    // Pre-baked whole-ground texture
+    // If no ground texture was created, fall back to tile-by-tile rendering.
     auto earth_texture = Engine::getInstance()->getTexture("searth");
     if (earth_texture)
     {
         auto p = getPositionOnWholeEarth(view_x_, view_y_);
         int w = render_center_x_ * 2;
         int h = render_center_y_ * 2;
-        //获取的是中心位置，如贴图应减掉屏幕尺寸的一半
+        // Position is the center; subtract half the viewport size for blitting.
         Rect rect0 = { p.x - render_center_x_, p.y - render_center_y_, w, h }, rect1 = { 0, 0, w, h };
         if (rect0.x < 0)
         {
@@ -136,7 +136,7 @@ void SubScene::drawBackground()
                 {
                     int h = submap_info_->BuildingHeight(ix, iy);
                     int num = submap_info_->Earth(ix, iy) / 2;
-                    //低高度地面
+                    // Low-elevation ground
                     if (num > 0 && h <= 2)
                     {
                         if (earth_texture == nullptr)
@@ -146,7 +146,7 @@ void SubScene::drawBackground()
                         else
                         {
                             auto tex = TextureManager::getInstance()->getTexture("smap", num);
-                            //用大图画时的闪烁地面
+                            // Animated ground tiles drawn over the pre-baked ground
                             if (tex->count > 1)
                             {
                                 TextureManager::getInstance()->renderTexture(tex, p.x, p.y);
@@ -170,23 +170,23 @@ void SubScene::drawBackground()
             p.y += y_;
             if (!isOutLine(ix, iy))
             {
-                //有高度地面
-                int rate = TILE_W / 18;                                 //高清模式要乘以倍率
-                int h = submap_info_->BuildingHeight(ix, iy) * rate;    //高清模式要乘以倍率
+                // Elevated ground
+                int rate = TILE_W / 18;                                 // Scale factor for HD mode
+                int h = submap_info_->BuildingHeight(ix, iy) * rate;    // Scale height for HD mode
                 int num = submap_info_->Earth(ix, iy) / 2;
                 // TODO: Browser fallback path only
                 if (GameUtil::isLegacyBrowser() || (num > 0 && h > 2 && !earth_texture))
                 {
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y);
                 }
-                //鼠标位置
+                // Mouse cursor highlight
                 if (ix == cursor_x_ && iy == cursor_y_)
                 {
                     renderMouseCursorFloor(p.x, p.y - h);
                 }
                 std::vector<Color> color_v(4, { 255, 255, 255, 255 });
                 std::vector<float> brightness_v = { 0.0f, 0.0f, 0.0f, 0.0f };
-                //建筑和主角
+                // Buildings and player
                 num = submap_info_->Building(ix, iy) / 2;
                 if (num > 0)
                 {
@@ -199,7 +199,7 @@ void SubScene::drawBackground()
                     TextureManager::getInstance()->renderTexture("smap", man_pic_, p.x, p.y - h,
                         TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
                 }
-                //事件
+                // Events
                 auto event = submap_info_->Event(ix, iy);
                 if (event)
                 {
@@ -211,7 +211,7 @@ void SubScene::drawBackground()
                             TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
                     }
                 }
-                //装饰
+                // Decorations
                 num = submap_info_->Decoration(ix, iy) / 2;
                 if (num > 0)
                 {
@@ -299,7 +299,7 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
 
 UiTask<void> SubScene::openQuickChessMenu(UiFlow& ui)
 {
-    // 整備是操作層，重新開啟時保留人物、相機與場景動畫。
+    // Preparation is an overlay layer; preserve character, camera, and scene animations when reopening.
     way_que_.clear();
     setMouseEventPoint(-1, -1);
     co_await chess_mod_->showContextMenu(ui);
@@ -413,7 +413,7 @@ bool SubScene::isCanPassEvent1(int x, int y)
 bool SubScene::isCannotPassEvent(int x, int y)
 {
     auto e = submap_info_->Event(x, y);
-    if (e && (e->CannotWalk || isBuilding(x, y)))    //这里加上判断建筑可能是不对
+    if (e && (e->CannotWalk || isBuilding(x, y)))    // Checking isBuilding here might not be right.
     {
         return true;
     }
@@ -440,13 +440,13 @@ bool SubScene::isJumpSubScene(int x, int y)
         auto new_submap = Save::getInstance()->getSubMapInfo(submap_info_->JumpSubMap);
         if (submap_info_->MainEntranceX1 != 0)
         {
-            //若原场景在大地图上有正常入口，则设置人物位置为新场景入口位置
+            // If the previous scene has a normal main-map entrance, place the player at the new scene's entrance.
             x = new_submap->EntranceX;
             y = new_submap->EntranceY;
         }
         else
         {
-            //若原场景无法从大地图上进入，则设置人物在跳转返回位置
+            // If the previous scene cannot be entered from the main map, place the player at the jump-return position.
             x = new_submap->JumpReturnX;
             y = new_submap->JumpReturnY;
         }
@@ -490,7 +490,7 @@ void SubScene::reDrawEarthTexture()
     }
     else
     {
-        //二者之差是屏幕中心与大纹理的中心的距离
+        // The difference is the offset between the screen center and the full-map texture center.
         for (int i1 = 0; i1 < COORD_COUNT; i1++)
         {
             for (int i2 = 0; i2 < COORD_COUNT; i2++)
@@ -498,7 +498,7 @@ void SubScene::reDrawEarthTexture()
                 auto p = getPositionOnWholeEarth(i1, i2);
                 int h = submap_info_->BuildingHeight(i1, i2);
                 int num = submap_info_->Earth(i1, i2) / 2;
-                //无高度地面
+                // Flat ground
                 if (num > 0 && h <= 2)
                 {
                     TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y);
@@ -534,7 +534,7 @@ UiTask<void> SubScene::advance(UiFlow ui)
         view.way_que_.clear();
         view.total_step_ = 0;
     }
-    //键盘走路部分，检测4个方向键
+    // Keyboard movement: check the 4 directional keys.
     if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
     {
         view.pre_pressed_ticks_ = engine->getTicks();
@@ -619,8 +619,8 @@ UiTask<void> SubScene::initialize(UiFlow ui)
         }
     }
 
-    //一大块地面的纹理，预先拼好地面，可以减少绘制的次数
-    //暂时不使用这种方法，地面的动态效果会消失
+    // Pre-bake the entire ground into one texture to reduce draw calls
+    // (skipped on legacy browsers; animated ground tiles are drawn on top).
     if (GameUtil::isLegacyBrowser())
     {
         Engine::getInstance()->destroyTexture("searth");
@@ -642,7 +642,7 @@ UiTask<void> SubScene::initialize(UiFlow ui)
     {
         if (newChessGame)
         {
-            // 擂鼓山第零號事件是蘇星河；沿既有尋路動畫走到身旁，再觸發整備。
+            // Event 0 on Leigu Mountain is Su Xinghe; walk next to him via existing pathfinding, then open preparation.
             const auto* host = view.submap_info_->Event(0);
             assert(host && host->Event1 > 0);
             const int hostX = view.submap_info_->Event(0)->X(), hostY = view.submap_info_->Event(0)->Y();

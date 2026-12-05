@@ -473,8 +473,8 @@ BattleHealResult BattleHealSystem::recordResolved(
         && result.outcome != BattleHealOutcome::IneligibleSource
         && result.outcome != BattleHealOutcome::IneligibleTarget)
     {
-        // 數值已在傷害 snapshot 中套用過 typed status modifier；
-        // 此處只發出同一筆 HealAttempted 的 runtime 事件。
+        // Typed status modifiers were already applied to the amount in the damage snapshot;
+        // emit only the runtime event for the same HealAttempted here.
         BattleHealModifierState ignoredModifiers;
         appendAttemptedEffectModifiers(
             state,

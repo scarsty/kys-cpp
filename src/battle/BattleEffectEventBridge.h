@@ -70,7 +70,7 @@ private:
     EffectEventData data_;
 };
 
-// 生產 dispatch 與測試使用相同的 reducer；不維護第二套命令模擬器。
+// Production dispatch and tests share the same reducer; do not maintain a second command simulator.
 class BattleEffectDispatchPrediction
 {
 public:

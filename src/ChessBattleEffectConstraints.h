@@ -190,7 +190,7 @@ inline constexpr std::array effectNumberBaseCatalog{
     EffectNumberBaseCatalogEntry{ EffectNumberBase::TargetCurrentShield, "目標目前護盾", StatusNumberBindingPhase::EventLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::TargetCurrentShield, effectCapability(EffectEventCapability::CurrentShield) },
     EffectNumberBaseCatalogEntry{ EffectNumberBase::TargetCurrentCooldown, "目標目前冷卻", StatusNumberBindingPhase::EventLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::TargetCurrentCooldown, effectCapability(EffectEventCapability::CurrentCooldown) },
     EffectNumberBaseCatalogEntry{ EffectNumberBase::FinalHpDamage, "實際生命傷害", StatusNumberBindingPhase::EventLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::FinalHpDamage, effectCapability(EffectEventCapability::Damage) },
-    // 來源狀態數量有自己的「來源狀態數量」作者欄位；已綁定比例只存在於 runtime。
+    // SourceStatusQuantity has its own authored field; BoundRatio exists only at runtime.
     EffectNumberBaseCatalogEntry{ EffectNumberBase::SourceStatusQuantity, { }, StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::SourceStatusQuantity, EffectNumberEvaluationKind::SourceStatusQuantity },
     EffectNumberBaseCatalogEntry{ EffectNumberBase::CurrentContributionQuantity, "此狀態貢獻數量", StatusNumberBindingPhase::ContributionLive, ApplicationBaseBindingKind::None, EffectNumberEvaluationKind::CurrentContributionQuantity, { }, EffectNumberAuthoringScope::StatusBehaviorOnly },
     EffectNumberBaseCatalogEntry{ EffectNumberBase::StoredStateValue, "狀態槽值", StatusNumberBindingPhase::ApplicationBound, ApplicationBaseBindingKind::StoredStateValue, EffectNumberEvaluationKind::StoredStateValue },

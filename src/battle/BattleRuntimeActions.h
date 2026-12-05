@@ -46,7 +46,7 @@ struct BattlePendingCastAction
     BattleOperationType operationType = BattleOperationType::None;
     int castFrame{};
     Pointf dashVelocity;
-    // 武功身分只由 effectCast.provenance.magicId 保存；此快照僅保留規劃機制。
+    // Skill identity is held solely by effectCast.provenance.magicId; this snapshot retains only planning mechanics.
     BattleCastSkillState skillPlan;
     BattleCastStart effectCast{};
     BattleEffectCastPreparation effectPreparation;

@@ -24,7 +24,7 @@ Widget::~Widget()
     clearChilds();
 }
 
-// 添加子节点
+// Add child widget
 Widget& Widget::addChild(std::unique_ptr<Widget> element)
 {
     assert(!input_dispatch_ && "Change controls in a screen action, outside input dispatch");
@@ -38,7 +38,7 @@ Widget& Widget::addChild(std::unique_ptr<Widget> element)
     return *childs_.back();
 }
 
-// 添加节点并同时设置子节点的位置
+// Add child widget and set its position
 Widget& Widget::addChild(std::unique_ptr<Widget> element, int x, int y)
 {
     auto& child = addChild(std::move(element));
@@ -99,7 +99,7 @@ void Widget::resetPointerState()
     }
 }
 
-//设置位置，会改变子节点的位置
+// Set position and shift child widgets accordingly
 void Widget::setPositionImpl(int x, int y)
 {
     for (const auto& c : childs_)
@@ -110,7 +110,7 @@ void Widget::setPositionImpl(int x, int y)
     y_ = y;
 }
 
-//检测
+// Input helpers
 
 bool Widget::isPressOK(EngineEvent& e)
 {
@@ -181,7 +181,7 @@ bool Widget::cancelPointerCapture()
     captured->handlePointerEvent(cancel);
     if (auto* owner = input_root_; owner && owner != captured)
     {
-        // 根畫面也可能持有直接觸控或共用手勢，不將取消廣播到其他子項。
+        // Root screens may also hold direct touch or shared gestures; do not broadcast cancellation to other children.
         owner->handlePointerEvent(cancel);
     }
     return true;
@@ -493,7 +493,7 @@ void Widget::layoutSelfChilds()
     }
 }
 
-//画出自身和子节点
+// Draw this widget and its children
 void Widget::drawSelfChilds()
 {
     if (visible_)
@@ -513,7 +513,7 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
         state_ = NodeNormal;
         return false;
     }
-    // 文字輸入先處理 IME 按鍵，避免焦點在確認按鈕時將候選字提交成對話框操作。
+    // Let text inputs handle IME keys first so committing a candidate does not trigger a focused confirm button.
     const bool textInput = textInputArea().has_value();
     if (textInput && onTextInputEvent(event))
     {
@@ -604,7 +604,7 @@ void Widget::checkSelfState(EngineEvent& e)
 {
     if ((e.type == EVENT_KEY_DOWN || e.type == EVENT_KEY_UP) && (e.key.key == K_RETURN || e.key.key == K_SPACE))
     {
-        //按下键盘的空格或者回车时，将pass的按键改为press
+        // When Space or Enter is pressed, transition a hovered (NodePass) widget to NodePress.
         if (state_ == NodePass || state_ == NodePress)
         {
             state_ = e.type == EVENT_KEY_DOWN ? NodePress : NodePass;

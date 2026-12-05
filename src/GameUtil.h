@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "INIReader.h"
 #include "filefunc.h"
-#include "runtime_format.h"    //支持std::format的运行时格式化，c++26前暂时凑合用
+#include "runtime_format.h"    // Runtime std::format helper until C++26.
 #include <cmath>
 #include <cstdint>
 #include <print>
@@ -15,8 +15,8 @@
 #include <android/log.h>
 #endif
 
-//此类中是一些游戏中的公式，例如使用物品的效果，伤害公式等
-//通常来说应该全部是静态函数
+// Game utility formulas and helpers (e.g., item effects, damage formulas).
+// Generally all static functions.
 enum class AssetReadiness { Failed = -1, Loading, Ready, Absent };
 
 class GameUtil : public INIReaderNormal
@@ -76,7 +76,7 @@ public:
         return 0;
     }
 
-    //返回限制值
+    // Return clamped value
     template <typename T, typename T2>
     static T limit(T current, T2 min_value, T2 max_value)
     {
@@ -91,7 +91,7 @@ public:
         return current;
     }
 
-    //limit2是直接修改引用值，有两个重载
+    // limit2 clamps the referenced value in place (two overloads)
     static void limit2(int& current, int min_value, int max_value)
     {
         current = limit(current, min_value, max_value);
@@ -157,7 +157,7 @@ public:
 #endif
     }
 
-    //计算某个数值的位数
+    // Count the number of decimal digits in an integer
     static int digit(int x)
     {
         int n = floor(log10(0.5 + abs(x)));

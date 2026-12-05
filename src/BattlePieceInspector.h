@@ -10,7 +10,7 @@
 
 namespace KysChess
 {
-// 與 chess-status 圖示包的固定編號一致。
+// Matches fixed icon indices in the chess-status icon pack.
 enum class BattleEffectIcon
 {
     Poison,
@@ -39,7 +39,7 @@ enum class BattleEffectIcon
     Speed,
 };
 
-// 顯示優先序：有時限的效果、可消耗的護盾／次數、持續修正。
+// Display priority: timed effects, consumable shields/charges, persistent modifiers.
 enum class BattleEffectLifetime
 {
     Timed,
@@ -169,7 +169,7 @@ inline std::string battleInspectorAttributeAmount(BattleAttribute attribute, Att
     std::unreachable();
 }
 
-// 幀數直接使用戰鬥時鐘，暫停與倍速不會改變顯示的持續時間語義。
+// Frame counts use the battle clock directly; pausing or playback speed does not alter displayed durations.
 inline std::string battleInspectorDuration(std::optional<std::int64_t> frames)
 {
     return frames ? std::format("剩 {} 幀", *frames) : "持續生效";

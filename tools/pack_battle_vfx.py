@@ -67,7 +67,7 @@ def packed_families(destination):
 
 
 def runtime_table(destination):
-    lines = ['// 由正式 EFT 封包產生。各列為起手、波前、飛行貼圖取樣光色與錨點長度。']
+    lines = ['// Generated from packed EFT archives. Each entry gives startup, wave, sampled flight light color, and anchor length.']
     for flight, phases in sorted(packed_families(destination).items()):
         with zipfile.ZipFile(destination / f'eft{flight:03}.zip') as archive:
             anchors = archive.read('index.txt').decode().splitlines()

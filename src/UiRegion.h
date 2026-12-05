@@ -3,7 +3,7 @@
 #include "ChessUiStyle.h"
 #include "Widget.h"
 
-// 不繪製外觀的互動目標；自繪畫面沿用一般控制項的命中與操作範圍。
+// Invisible interactive hit target allowing custom-drawn screens to reuse standard widget hit-testing and interaction bounds.
 class UiRegion : public Widget
 {
 public:
@@ -33,7 +33,7 @@ public:
     }
 };
 
-// 放在其他控制項後方，讓畫面空白處使用相同的點擊擷取與確認路徑。
+// Placed behind other widgets so empty screen areas share the same pointer capture and click-commit path.
 class UiCanvasRegion : public UiRegion
 {
 public:

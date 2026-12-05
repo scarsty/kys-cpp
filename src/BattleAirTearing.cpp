@@ -82,7 +82,7 @@ Pointf sampleRefraction(Pointf destination, Pointf canvas, auto&& rings)
     const float magnitudeSquared = displacement.x * displacement.x + displacement.y * displacement.y;
     if (magnitudeSquared > MaxDisplacement * MaxDisplacement)
         displacement *= MaxDisplacement / std::sqrt(magnitudeSquared);
-    // 邊界固定，避免取樣移出場景而產生黑邊或拉伸。
+    // Pin the outer border so sampling never shifts off-scene and causes black edges or stretching.
     const float edgeDistance = std::min({destination.x, destination.y,
         canvas.x - destination.x, canvas.y - destination.y});
     displacement *= std::clamp(edgeDistance / 24.0f, 0.0f, 1.0f);
@@ -122,7 +122,7 @@ void BattleAirTearing::addImpact(const KysChess::Battle::BattleVisualEvent& even
         incoming.strength *= .50f;
     }
 
-    // 同一輪齊射在身旁連續接觸時共用一個波紋，不疊加成全畫面抖動。
+    // Consecutive nearby hits from the same volley share one ripple instead of stacking into full-screen jitter.
     for (auto& wave : waves_)
     {
         if (wave.ageFrames <= 2 && (wave.position - incoming.position).norm() <= 24.0f)
@@ -179,7 +179,7 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTea
         return false;
     }
 
-    // 只細分與折射波帶相交的區塊，其餘區塊用原始取樣座標繪製。
+    // Subdivide only cells intersecting the refraction band; draw remaining cells with original sample coordinates.
     constexpr int Columns = 160;
     constexpr int Rows = 90;
     constexpr int TileCells = 8;
@@ -238,7 +238,7 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTea
             for (const auto& ring : visibleRings)
                 if (intersects(ring, minimum, maximum)) localRings.push_back(ring);
             if (localRings.empty()) continue;
-            // 沒有折射的連續區塊共用一張矩形，受影響的區塊保留原取樣密度。
+            // Merge contiguous unrefracted cells into one quad while keeping full sample density for affected cells.
             if (plainStart < x) appendTile(plainStart, y, x - plainStart, cellsY, {});
             appendTile(x, y, cellsX, cellsY, localRings);
             plainStart = x + cellsX;

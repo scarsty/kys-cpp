@@ -5,7 +5,7 @@
 #include <SDL3/SDL_keycode.h>
 #include <array>
 
-// 單行尾端輸入；預編輯與已提交的文字分開保存，不處理游標移動或字素叢集。
+// Single-line append input; pre-edit and committed text are stored separately without cursor movement or grapheme cluster handling.
 struct TextInputState
 {
     std::string composition;
@@ -25,7 +25,7 @@ struct TextInputState
         {
             ended_ = ended_ || (!composition.empty() && !*event.edit.text);
             composition = event.edit.text;
-            // SDL 3 的 start/length 是字元數；-1 表示未提供位置。
+            // SDL 3 start/length are character counts; -1 means no position was provided.
             cursor = byteOffset(composition, event.edit.start < 0 ? int(composition.size()) : event.edit.start);
             selectionEnd = byteOffset(composition, std::max(0, event.edit.length), cursor);
             return Change::Editing;
@@ -98,6 +98,6 @@ private:
 
     static constexpr std::array<SDL_Keycode, 4> keys_{ SDLK_RETURN, SDLK_SPACE, SDLK_ESCAPE, SDLK_BACKSPACE };
     std::array<bool, keys_.size()> suppressed_{ };
-    // Windows 的 IME 可能吃掉 key-down，只留下提交／清除事件後的 key-up。
+    // Windows IME may swallow key-down, leaving only a key-up after a commit/clear event.
     bool ended_{ };
 };

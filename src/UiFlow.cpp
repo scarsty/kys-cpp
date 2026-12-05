@@ -109,7 +109,7 @@ UiTask<void> UiActionScope::invokeHover(UiHoverAction action, std::uint64_t gene
     {
         co_await flow_.delay(action.delay);
     }
-    // 即使計時器已排入完成佇列，失效的預覽也不能開始。
+    // Even if the timer is already queued for completion, a stale hover preview must not start.
     if (hoverGeneration_ == generation)
     {
         co_await action.invoke(flow_);
@@ -127,9 +127,9 @@ UiTask<void> UiActionScope::runHover()
             co_await waitForHoverChange(generation);
             continue;
         }
-        // 換目標先取消並等待舊預覽清理，再讀取最新目標。
+        // When the target changes, cancel and await cleanup of the previous preview before reading the new target.
         co_await boost::cobalt::left_race(invokeHover(hovered_, generation), waitForHoverChange(generation));
-        // 預覽自然結束時，同一個目標不重複執行。
+        // Do not re-run the preview for the same target after it ends naturally.
         co_await waitForHoverChange(generation);
     }
 }

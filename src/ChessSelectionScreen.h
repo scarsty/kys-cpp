@@ -115,7 +115,7 @@ struct ChessSelectionButtonOptions
     bool enabled = true;
 };
 
-// 棋局共用的卡片與檢視器；選取只更新預覽，明確操作才提交結果。
+// Shared cards and inspector; selection only updates the preview, and only an explicit action commits.
 class ChessSelectionScreen : public UiScreen<int>
 {
 public:

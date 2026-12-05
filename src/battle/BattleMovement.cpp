@@ -1019,7 +1019,7 @@ std::optional<MovementDecision> trySkirmishStep(
         return std::nullopt;
     }
 
-    // 短暫錯開退步，留下追上與交手的時間；同一段步法不逐幀換向。
+    // Briefly stagger backsteps to leave windows to close in and engage; do not reverse direction every frame within a step.
     const auto phase = static_cast<std::int64_t>(world.frame)
         + static_cast<std::int64_t>(unit.id) * 23;
     if (phase % SkirmishCycleFrames >= SkirmishStepFrames)

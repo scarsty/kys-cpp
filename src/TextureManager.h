@@ -11,9 +11,9 @@
 #include <optional>
 #include <vector>
 
-//图片纹理类，用字串和编号来索引
-//一个纹理最多可以包含10张子纹理，会随机被贴出，模拟动态效果
-//每组图片的偏移用两个int16[n][2]来保存，需要注意的是，UI元素使用的图片最好其偏移都设为0，否则计算鼠标范围时会有一些问题，使用起来也比较麻烦
+// Image texture manager indexed by group name and numeric ID.
+// A texture entry can hold up to 10 sub-textures, rendered randomly/cyclically for animation effects.
+// Per-group image offsets are stored as int16[n][2]; UI element images should keep zero offset to simplify mouse hit-testing.
 
 struct GroupInfo
 {
@@ -152,6 +152,6 @@ private:
     TextureManager();
     virtual ~TextureManager();
     std::string path_;
-    int load_from_path_ = 0;    //0 - 先尝试读取zip/atlas，如没有则读取目录；1 - 不尝试读取zip或atlas，直接读取目录
+    int load_from_path_ = 0;    // 0: try zip/atlas first, fall back to directory; 1: load directly from directory
     std::map<const std::string, TextureGroup> map_;
 };

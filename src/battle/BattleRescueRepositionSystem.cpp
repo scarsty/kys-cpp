@@ -78,7 +78,7 @@ void BattleRescueRepositionSystem::prepareTerrain()
         entry.component = cell.walkable ? -1 : 0;
     }
 
-    // 地形固定，僅首次需要挪移時為四向連通區編號。外圍保留一圈不可走的格子。
+    // Terrain is fixed; label 4-connected regions lazily on the first reposition. Keep a one-cell unwalkable border around the perimeter.
     const int neighborOffsets[] = {1, -1, stride, -stride};
     std::vector<int> frontier;
     frontier.reserve(cells_.size());
@@ -163,7 +163,7 @@ struct BattleRescueRepositionSystem::SearchSpace
     {
         const BattleRescueCellSnapshot* best = nullptr;
         int bestDistance = std::numeric_limits<int>::max();
-        // 依 x、y 順序檢查，與同距離格子的既有優先順序一致。
+        // Check in (x, y) order to match existing tie-breaking priority for equidistant cells.
         for (int dx = -1; dx <= 1; ++dx)
         {
             for (int dy = -1; dy <= 1; ++dy)

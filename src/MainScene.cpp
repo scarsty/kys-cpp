@@ -118,7 +118,7 @@ void MainScene::drawBackground()
     //TextureManager::getInstance()->renderTexture("mmap", 0, 0, 0);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, -1, -1);
 
-    //新的画地面方法
+    // Pre-baked ground rendering path
     if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() > 0)
     {
         const int earth_size = 17280;
@@ -155,7 +155,7 @@ void MainScene::drawBackground()
         Engine::getInstance()->renderTextureLight(temp_texture, nullptr, &r, color_v, brightness_v);
     }
 
-    //下面的15是下方较高贴图的余量，其余场景同
+    // Extra +15 margin covers tall sprites below the viewport (same in other scenes).
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
     {
         for (int i = -view_width_region_; i <= view_width_region_; i++)
@@ -168,10 +168,10 @@ void MainScene::drawBackground()
             //auto p = getMapPoint(ix, iy, *_Mx, *_My);
             if (!isOutLine(ix, iy))
             {
-                //共分3层，地面，表面，建筑，主角包括在建筑中
+                // Three layers: earth, surface, and buildings (the player is rendered with buildings).
                 if (TextureManager::getInstance()->getTextureGroup("mmap-earth")->getTextureCount() == 0)
                 {
-                    //调试模式下不画出地面，图的数量太多占用CPU很大--取消
+                    // Previously skipped ground in debug mode due to high CPU cost (disabled).
                     if (earth_layer_.data(ix, iy).getTexture())
                     {
                         TextureManager::getInstance()->renderTexture(earth_layer_.data(ix, iy).getTexture(), p.x, p.y);
@@ -183,9 +183,9 @@ void MainScene::drawBackground()
                 }
                 if (building_layer_.data(ix, iy).getTexture())
                 {
-                    //根据图片的宽度计算图的中点, 为避免出现小数, 实际是中点坐标的2倍
-                    //次要排序依据是y坐标
-                    //直接设置z轴
+                    // Compute sprite midpoint from its width; doubled to avoid fractions.
+                    // Secondary sort key is the y-coordinate.
+                    // Set z-order directly.
                     auto tex = building_layer_.data(ix, iy).getTexture();
                     auto w = tex->w;
                     auto h = tex->h;
@@ -202,7 +202,7 @@ void MainScene::drawBackground()
                     }
                     else
                     {
-                        man_pic_ = MAN_PIC_0 + Scene::towards_ * MAN_PIC_COUNT + step_;    //每个方向的第一张是静止图
+                        man_pic_ = MAN_PIC_0 + Scene::towards_ * MAN_PIC_COUNT + step_;    // The first frame in each direction is the idle pose.
                         if (rest_time_ >= BEGIN_REST_TIME)
                         {
                             man_pic_ = REST_PIC_0 + Scene::towards_ * REST_PIC_COUNT + (rest_time_ - BEGIN_REST_TIME) / REST_INTERVAL % REST_PIC_COUNT;
@@ -372,7 +372,7 @@ int MainScene::isWater(int x, int y)
 bool MainScene::canWalk(int x, int y)
 {
     ensureDataLoaded();
-    //这里不需要加，实际上入口都是无法走到的
+    // No extra check needed here; entrances are not directly walkable.
     if (isOutLine(x, y) || isBuilding(x, y))    // || isWater(x, y))
     {
         return false;
@@ -398,7 +398,7 @@ UiTask<bool> MainScene::checkEntrance(UiFlow& ui, int x, int y)
             }
             else if (s->EntranceCondition == 2)
             {
-                //注意进入条件2的设定
+                // Check entrance condition 2 (requires a party member with Speed >= 70).
                 for (const int roleId : Save::getInstance()->Team)
                 {
                     if (const auto* role = KysChess::applicationChessSession().content().role(roleId);
@@ -459,13 +459,13 @@ UiTask<void> MainScene::advance(UiFlow ui)
     int x = view.man_x_, y = view.man_y_;
     if (engine->getTicks() - view.pre_pressed_ticks_ > view.key_walk_delay_)
     {
-        //键盘走路部分，检测4个方向键
+        // Keyboard movement: check the 4 directional keys.
         view.pre_pressed_ticks_ = engine->getTicks();
         const auto pressed = view.readMovementKey();
 
         if (pressed)
         {
-            //注意，中间空出几个步数是为了可以单步行动，子场景同
+            // Pause briefly after the first step to allow single-tile movement (same in sub-scenes).
             if (view.total_step_ < 1 || view.total_step_ >= view.first_step_delay_)
             {
                 view.changeTowardsByKey(pressed);
@@ -479,7 +479,7 @@ UiTask<void> MainScene::advance(UiFlow ui)
             if (view.rest_time_ > 2)
             {
                 view.total_step_ = 0;
-            }    //虚拟按键中间可能出现空白帧，此处减少清空的情况，为了第一步可以不连续
+            }    // Virtual buttons may have empty frames between taps; delay reset so initial steps remain responsive.
         }
 
         if (pressed && co_await view.checkEntrance(ui, x, y))
@@ -518,7 +518,7 @@ UiTask<int> MainScene::run(UiFlow& ui)
 {
     completed_ = false;
     calViewRegion();
-    // 新局或讀檔先進入實際所在地，避免在切換前呈現一幀主地圖。
+    // On a new game or load, enter the actual location immediately to avoid flashing one frame of the main map.
     if (pendingEntry_)
     {
         co_await enterPendingSubScene(ui);

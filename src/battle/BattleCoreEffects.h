@@ -80,8 +80,8 @@ void appendAreaLifecycleLogs(
     std::span<const BattleAreaLifecycleEvent> events,
     int frame);
 
-// 消耗紀錄的視角覆寫。狀態被消耗往往是持有者自身行為的結果（例如刺目攔下出招），
-// 預設紀錄歸因於效果來源；需要以實際行為者呈現時覆寫來源、承受者與動作說明。
+// Perspective override for consumption logs. Status consumption often results from the holder's own action
+// (e.g., Blind blocking a cast); logs default to the effect source, so override source, target, and action text to attribute the actor.
 struct StatusConsumptionLogOverride
 {
     std::optional<int> sourceUnitId;

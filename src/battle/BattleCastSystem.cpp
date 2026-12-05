@@ -944,7 +944,7 @@ BattleActionCommitResult BattleActionCommitSystem::commit(
             {
                 continue;
             }
-            // 同一次施放只取一次重擲樣本，各彈體依自己的機率門檻判定。
+            // Draw one retry sample per cast; each projectile tests against its own probability threshold.
             if (!retryRoll)
             {
                 retryRoll = random.combatChanceRetry(

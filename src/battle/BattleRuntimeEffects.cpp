@@ -126,7 +126,7 @@ int effectAdjustedAttribute(
             .frame = runtime.movement.frame,
             .eventSourceUnitId = eventSourceUnitId,
         });
-    // 攻防減益可以超過基礎值；完整結算修正後，實際攻防最低為零。
+    // Attack and defense debuffs may exceed base stats; after all modifiers resolve, effective values clamp to a minimum of zero.
     return attribute == BattleAttribute::Attack || attribute == BattleAttribute::Defence
         ? std::max(0, adjusted) : adjusted;
 }
@@ -350,7 +350,7 @@ std::pmr::vector<EffectUnitSnapshot> makeEffectUnitSnapshots(
     }
     if (!std::ranges::is_sorted(result, {}, &EffectUnitSnapshot::id))
         std::ranges::sort(result, {}, &EffectUnitSnapshot::id);
-    // 全場快照只掃描一次規則；單位已按 ID 排序，可直接定位擁有者。
+    // Full-battle snapshot scans rules once; units are sorted by ID so owners can be looked up directly.
     for (const auto& bound : runtime.effectRules.rules())
     {
         if (!isPersistentMagicRule(bound)) continue;

@@ -8,7 +8,7 @@
 #include <optional>
 #include <vector>
 
-// 同步事件只交付給目前的等待者；排程恢復以完整離開輸入或繪製走訪。
+// Delivers synchronous events only to the current waiter, scheduling resumption so input/render traversal finishes cleanly first.
 template <class T>
 class UiInput
 {
@@ -85,7 +85,7 @@ public:
     }
 };
 
-// 每位等待者收到同一個通知；稍後加入的等待者等下一次通知。
+// All current waiters receive the same notification; waiters added later wait for the next one.
 class UiSignal
 {
 public:

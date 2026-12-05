@@ -29,7 +29,7 @@ namespace
 using namespace ChessUiStyle;
 constexpr Color equipmentContext = context;
 
-// Engine 的 UI 固定為 1280×720；畫布與觸控座標的縮放由共用呈現層處理。
+// Engine UI is fixed at 1280x720; the shared presentation layer scales canvas and touch coordinates.
 void fill(UiRect frame, Color color, int radius = 0)
 {
     UIRenderer::getInstance()->fillRoundedRect(color, frame.x, frame.y, frame.w, frame.h, radius);
@@ -197,7 +197,7 @@ struct ChessPreparationScreen::Cards : Widget
     void draw() override
     {
         const auto now = Engine::getTicks();
-        // 靜止卡片先畫，移動卡片置頂；導覽仍由後面的子項繪製。
+        // Draw stationary cards first and moving cards on top; tutorial overlays are still drawn by later children.
         for (const bool moving : { false, true })
         {
             for (const auto& card : screen.pieceCards_)
@@ -210,7 +210,7 @@ struct ChessPreparationScreen::Cards : Widget
                 }
             }
         }
-        // 商店標記包住完整招募卡，包含下方獨立的價格按鈕。
+        // Shop highlight encloses the full recruit card including the separate price button below it.
         for (const auto& card : screen.shopCards_)
         {
             if (card.emphasis.animated)
@@ -286,7 +286,7 @@ ChessPreparationScreen::ChessPreparationScreen(const ChessGameSession &session, 
             }
             co_return;
         });
-    // 保留擂鼓山及天氣的繪製；場景動畫由場景生命週期持續執行。
+    // Keep rendering Leigu Mountain and weather; scene animations continue running through the scene lifecycle.
 }
 
 void ChessPreparationScreen::panel(UiRect frame)
@@ -590,7 +590,7 @@ void ChessPreparationScreen::drawPieceCard(const PieceCard& card, UiRect frame)
         if (cost != role->Cost)
             label(chessPieceCostLabel(role->Cost, cost), 14, frame.x + portraitSize + 10,
                 portraitY + 27, tier, frame.w - portraitSize - 16);
-        // 星級留在肖像下緣，裝備固定在右下角，三星與雙裝備也不共用空間。
+        // Keep stars along the bottom edge of the portrait and equipment in the bottom-right so 3-star badges and 2 items never overlap.
         const UiRect stars{ frame.x + 6, portraitY + portraitSize - 16, portraitSize, 18 };
         fill(stars, {25, 23, 22, 190}, 3);
         Font::getInstance()->draw(chessStars(piece.star), 14, stars.x + (stars.w - piece.star * 14) / 2, stars.y + 1, gold);
@@ -1085,7 +1085,7 @@ void ChessPreparationScreen::prose(const std::vector<PanelTextSourceRow>& rows, 
     const auto layout = layoutPanelText(rows, frame.w, 19, true);
     std::vector<ChessTermMark> glossaryMarks;
     const int pageHeight = std::max(24, frame.h - 46);
-    // 依完整行分頁，不裁斷長裝備效果，也不把字縮到無法閱讀。
+    // Paginate by whole lines without truncating long equipment effects or shrinking text past readability.
     const auto pages = paginatePanelText(layout, pageHeight);
     textPage_ = std::clamp(textPage_, 0, static_cast<int>(pages.size()) - 1);
     for (const auto& row : pages[textPage_])
@@ -1167,7 +1167,7 @@ void ChessPreparationScreen::equipmentInspector()
     constexpr int rows = 3;
     constexpr int pageSize = columns * rows;
     constexpr int gap = 6;
-    // 保留九件總覽；緊湊卡片也為超員底列、替換提示及裝備按鈕留下間距。
+    // Keep the 9-item overview; compact cards still leave room for the overflow footer, replace hint, and equip button.
     constexpr int cellHeight = 52;
     const auto grid = UiGeometry::takeTop(body, rows * cellHeight + (rows - 1) * gap, 8);
     const auto pagination = UiGeometry::takeTop(body, 44, 12);
@@ -1508,14 +1508,14 @@ bool ChessPreparationScreen::guideAllows(const std::string& key) const
 void ChessPreparationScreen::guide()
 {
     auto recording = UIRenderer::getInstance()->record(guide_->content);
-    // 導覽直接標示整備中的真實控制項，不建立另一套棋盤或示範棋子。
+    // Tutorial highlights real controls in management rather than building a separate demo board or dummy units.
     for (auto& control : controls())
         control.setEnabled(control.enabled() && guideAllows(control.key));
     const UiRect spotlight = guideStep_ == 1 ? UiRect{ team_.x, team_.y, team_.w, bench_.y + bench_.h - team_.y } : guideStep_ == 3 ? footer_ :
                                                                                                                                       shop_;
     const UiRect popup = guideStep_ == 1 ? shop_ : UiRect{ (w_ - 800) / 2, 154, 800, 242 };
     {
-        // 留出正在講解的真實區域；其餘畫面使用共用遮罩。
+        // Cut out the live region being explained and dim the rest of the screen with the shared backdrop.
         fill({0, 0, w_, spotlight.y}, canvasScrim);
         fill({0, spotlight.y, spotlight.x, spotlight.h}, canvasScrim);
         fill({spotlight.x + spotlight.w, spotlight.y, w_ - spotlight.x - spotlight.w, spotlight.h}, canvasScrim);
@@ -1566,7 +1566,7 @@ void ChessPreparationScreen::guide()
             }
         },
         { .treatment = Treatment::Primary });
-    // 直接框選價格／模式／常用操作，讓玩家把說明對應到真正的按鈕。
+    // Frame real price, mode, and common action buttons directly so players can match explanations to actual controls.
     for (const auto& control : controls())
     {
         const bool marked = guideStep_ == 0 ? control.key.starts_with("buy:")
@@ -2042,7 +2042,7 @@ void ChessPreparationScreen::drawActionFeedback()
     {
         const auto* control = findControl(confirmation_.armedKey);
         if (!control)
-            return; // 預覽重建後，原操作可能已不在這一頁。
+            return; // After rebuilding the preview, the original action may no longer be on this page.
         anchor = control->bounds();
     }
     const auto& message = confirming ? touchHint_ : notice_;
@@ -2051,7 +2051,7 @@ void ChessPreparationScreen::drawActionFeedback()
     const int height = static_cast<int>(rows.size()) * 20 + 16;
     const auto frame = UiGeometry::placeNear(anchor, { width, height }, { 16, 80, w_ - 32, h_ - 88 },
         UiGeometry::Side::Above, UiGeometry::Alignment::Center);
-    // 回饋緊鄰來源操作；成功訊息短暫顯示，觸控二次確認則保留至操作結束。
+    // Place feedback next to the source action; success toasts fade quickly while touch two-tap confirmations stay until resolved.
     const double opacity = confirming ? 1.0 : std::clamp((noticeUntil_ - Engine::getTicks()) / 450.0, 0.0, 1.0);
     fill(frame, { 29, 26, 23, static_cast<uint8_t>(246 * opacity) }, 5);
     const Color color{gold.r, gold.g, gold.b, static_cast<uint8_t>(255 * opacity)};

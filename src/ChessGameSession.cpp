@@ -177,7 +177,7 @@ bool ChessGameSession::isPostBattleAutosavePoint(ChessSessionPhase previousPhase
     {
         return false;
     }
-    // 開局天賦也有獎勵選擇；只有戰後獎勵回到整備時才自動存檔。
+    // Opening talents also use reward selection; auto-save only when returning to management from post-battle rewards.
     return previousPhase == ChessSessionPhase::BattlePreparation
         || previousPhase == ChessSessionPhase::RewardChoice;
 }

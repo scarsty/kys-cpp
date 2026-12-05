@@ -1507,8 +1507,8 @@ void applyRuntimeAntiComboTransfer(
     std::vector<BattleLogEvent>& logEvents)
 {
     const auto& deadRecord = state.units.require(deadUnitId);
-    // 分身保留已生效羈絆供 selector 與自身 runtime rule 使用，但不是
-    // roster 成員，死亡時不可把同一份反羈絆效果再次轉移。
+    // Clones retain active bonds for selectors and their own runtime rules, but are not
+    // roster members and must not transfer the same reverse-bond effect again on death.
     if (deadRecord.core.cloneSourceUnitId >= 0)
     {
         return;
@@ -1957,8 +1957,8 @@ static void updateFrameBattleResultAfterDamage(BattleRuntimeState& state, Battle
         aliveTeam = record.core.team;
     }
 
-    // Accepted contact 已承諾的回程彈道仍可能改變最後存活隊伍；即使反射者
-    // 已被來襲傷害擊敗，也必須讓該彈道及其延續完成。
+    // A reflected return projectile committed on accepted contact can still change the last surviving team;
+    // even if the reflector dies to the incoming hit, that projectile and its follow-ups must finish.
     if (hasCommittedReflectedReturn(state))
     {
         return;
@@ -2176,7 +2176,7 @@ void applyDamageAndLifecycle(
         }
         auto pendingIndex = *next;
         const auto& hit = pendingDamage[pendingIndex];
-        // 同一近戰命中的濺射、連擊須在主擊後結算，即使追加傷害較高。
+        // Splash and follow-up hits from the same melee strike must resolve after the primary hit, even if their damage is higher.
         if (!hit.provenance.mainProjectile && hit.provenance.valid())
         {
             for (std::size_t i = 0; i < pendingIndex; ++i)
@@ -2263,7 +2263,7 @@ void applyDamageAndLifecycle(
                 healing.source = runtime.binding;
                 healing.kind = BattleHealKind::Lifesteal;
                 healing.amount = fixedHealAmount(converted);
-                // 增療不能超出毒傷轉化比例或共用窗口上限。
+                // Healing boosts cannot exceed the poison conversion ratio or the shared window cap.
                 healing.maximumAppliedAmount = std::min(converted, allowance);
                 const auto result = BattleHealSystem().commit(state, healing);
                 if (result.appliedAmount > 0)
@@ -2339,7 +2339,7 @@ void applyDamageAndLifecycle(
             redirected.damageKind = request.damageKind;
             redirected.preResolvedDamage = true;
             redirected.redirected = true;
-            // 承傷沿用攻擊者記帳，但不是另一次攻擊，不重複觸發命中規則。
+            // Redirected damage keeps attacker attribution but is not a separate attack and does not re-trigger on-hit rules.
             appendFramePendingDamage(state, pendingDamage, redirected, presentation,
                 0, false, {}, EffectEnvironmentDamageOrigin{});
             auto guardCue = roleEffectEvent(redirect->guardianUnitId, KysChess::EFT_CUE_GUARDIAN, 12);
@@ -2428,7 +2428,7 @@ void applyDamageAndLifecycle(
         cancelDeadRuntimeActions(state);
     }
 
-    // 本幀的所有傷害沿用舊護身，新對象從下一幀起生效。
+    // All damage this frame uses existing melee guards; newly acquired targets take effect next frame.
     const auto& melee = state.attacks.tagConfig.melee;
     for (const auto& [sourceId, opponentId] : newMeleeGuards)
     {
@@ -2575,7 +2575,7 @@ bool tryAppendFrameDamageTransaction(
     request.defenderUnitId = command.targetUnitId;
     request.acceptedHit = true;
 
-    // 受擊反制可作用於原攻擊者；保留觸發來源，但不把非傷害副作用計入命中傷害。
+    // On-hit retaliation can target the original attacker; preserve trigger provenance without counting non-damage side effects as hit damage.
     assert(request.baseDamage == 0 && request.mpDamage == 0);
     appendFramePendingDamage(
         state,

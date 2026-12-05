@@ -45,7 +45,7 @@ inline int utf8DisplayTextCharacterLength(unsigned char value)
 
 inline int utf8DisplayTextCharacterWidth(unsigned char value)
 {
-    // Font::renderText 對 ASCII 前進半格，其餘字元（包括「·」）皆前進一整格。
+    // Font::renderText advances half a cell for ASCII and a full cell for all other characters (including '·').
     return value < 0x80 ? 1 : 2;
 }
 
@@ -182,7 +182,7 @@ inline std::vector<std::string> wrapDisplayText(
         }
         if (wrapping == DisplayTextWrapping::Prose && lineEnd < glyphs.size())
         {
-            // 換行只處理排版：標點與前字同行，不把短引句拆成標題。
+            // Line wrapping handles layout only: keep punctuation with the preceding character, and do not split short quotes into headings.
             while (lineEnd > start + 1 && glyphs[lineEnd].cannotStartLine)
             {
                 --lineEnd;

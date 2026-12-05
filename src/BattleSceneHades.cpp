@@ -106,7 +106,7 @@ void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings, Bat
     }
     engine->setRenderMainTexture();
     engine->renderNormalizedTextureMesh(scene, mesh.destination, mesh.uv, mesh.indices);
-    // 折射在純色地面上缺少參照，補上兩段短暫光學亮邊，仍保留中心的透明穿透感。
+    // Refraction lacks visual cues on flat ground; add two brief optical highlight arcs while keeping the center transparent.
     static const auto arcDirections = [] {
         std::array<std::array<FPoint, 21>, 2> directions;
         const std::array starts{-2.6f, .45f};
@@ -919,7 +919,7 @@ void BattleSceneHades::drawWugongEffects(
 
 bool BattleSceneHades::visibleInFog(Pointf position) const
 {
-    // 佈陣時保留敵方位置，仍以迷霧光照呈現其明暗。
+    // Keep enemy positions visible during deployment while shading them with fog-of-war lighting.
     return formation_preview_runtime_.has_value() || !fogOfWarActive() || fog_.visible(position);
 }
 
@@ -963,7 +963,7 @@ void BattleSceneHades::updateFogOfWar()
         fog_allies_.clear();
         for (const auto& unit : scene_units_.runtimeUnits())
             if (unit.team == 0 && unit.alive) fog_allies_.push_back(unit.motion.position);
-        // 先取得本幀共享視野，再決定哪些特效能照亮地面。
+        // Compute this frame's shared vision first before deciding which effects can illuminate the ground.
         constexpr float FogPositionTolerance = 4.0f;
         sightChanged = fog_.updateVisibility(fog_allies_, sightRadius, FogPositionTolerance);
     }
@@ -1388,7 +1388,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             info.alpha = 255 - presentation.attention * 4;
         }
 
-        // 應用受击闪红
+        // Apply hit flash tint
         info.color = calculateHurtFlashColor(unit.id, info.color);
         if (fogOfWarActive()) info.color = fog_.spriteLight(info.p, info.color,
             scene_units_.combatVisible(unit.id));
@@ -1484,7 +1484,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     };
     std::stable_sort(draw_infos.begin(), draw_infos.end(), sort_building);
 
-    //影子
+    // Shadows
     for (auto& d : draw_infos)
     {
         if (d.shadow)
@@ -1632,7 +1632,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     {
         if (info.unitId < 0) continue;
         const auto anchor = overlay.worldToUi(info.p.x, renderGroundY(info.p));
-        // 動作圖含有大片透明留白與武器特效；命中區域只涵蓋棋子本體。
+        // Action sprites contain large transparent margins and weapon VFX; hit bounds cover only the unit body.
         const float height = std::min(128.0f, float(info.tex->dy));
         piece_hit_targets_.push_back({info.unitId,
             {anchor.x - 36 * overlay.scale.x,
@@ -1665,7 +1665,7 @@ void BattleSceneHades::drawPaperGround(const Camera& camera, Texture* texture)
     Engine::setColor(texture, {255, 255, 255, 255});
     if (!paper_ground_projection_ || !camera.sameProjection(*paper_ground_projection_))
     {
-        // 鏡頭移動時只畫本幀網格，等畫面穩定才建立地面快取。
+        // Draw only the current frame's mesh while the camera moves; build the ground cache once the view settles.
         paper_ground_projection_ = camera;
         paper_ground_layer_ready_ = false;
         renderPaperGroundMesh(camera, texture);
@@ -1697,7 +1697,7 @@ void BattleSceneHades::drawPaperGround(const Camera& camera, Texture* texture)
         SDL_RenderClear(renderer);
         SDL_SetRenderDrawColor(renderer, drawColor.r, drawColor.g, drawColor.b, drawColor.a);
 
-        // 儲存未混合的地面 RGBA，貼到場景時才與本幀天空及雲層混合。
+        // Store unblended ground RGBA and composite it over this frame's sky and clouds when blitting to the scene.
         SDL_BlendMode previousBlend;
         SDL_GetTextureBlendMode(texture, &previousBlend);
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
@@ -2479,7 +2479,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         };
         if (sprite.unitId >= 0 && pointsInCameraFront(camera, world))
         {
-            // 與 2D 共用本體範圍，排除透明留白，並套用目前的相機投影。
+            // Share the 2D body bounds, excluding transparent margins, and apply the current camera projection.
             const float bodyTop = std::min(128.0f, top);
             const std::array<Pointf, 4> corners{
                 localPoint(-36, bodyTop), localPoint(36, bodyTop),
@@ -2627,7 +2627,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         barWorld.z += entry.anchorZ;
         const auto projected = camera.project(barWorld);
         if (projected.z <= camera.getNearPlane()) continue;
-        // 條以螢幕像素繪製，留白同樣用螢幕距離，避免遠景時又壓住頭部。
+        // Status bars are drawn in screen pixels, so use screen-space padding to avoid overlapping the head when zoomed out.
         collectRoleStatusBars(*entry.unit, projected.x, projected.y - 26);
     }
     engine->renderSquareTextures(status_bar_draws_);
@@ -2782,7 +2782,7 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
         dismissPieceInspector();
     }
 
-    // 已在戰場開始的拖曳仍須收到放開事件，避免移入面板後卡住相機。
+    // Drags started on the battlefield must still receive mouse-up events so moving into a panel does not stick the camera.
     if (controls.hitTest(event.uiPosition) != BattleControlId::None && !camera_.manualDragging())
         return PointerResult::Handled;
 
@@ -3113,7 +3113,7 @@ UiTask<void> BattleSceneHades::advanceBattleStep(UiFlow& ui)
 {
     auto* engine = Engine::getInstance();
     const auto step = playback_pacing_.advance();
-    // 收尾只用同一呈現幀推進屍體、數字、接觸與鏡頭；最後定格時全部保持。
+    // Settle advances corpses, numbers, impacts, and camera on the same presentation frame; everything freezes on the final hold.
     if (result_ >= 0 && step != BattlePlaybackStep::AdvanceCombat) co_return;
     if (camera_shake_updates_remaining_ > 0)
     {
@@ -3358,7 +3358,7 @@ UiTask<void> BattleSceneHades::advanceBattleSimulation(UiFlow& ui)
     }
     else
     {
-        // 僅接觸／倒地及數字延續收尾；假死倒數、場地與正式戰鬥狀態停格。
+        // Only impacts, knockdowns, and damage numbers continue settling; feigned-death timers, ground, and battle state stay frozen.
         scene_units_.advancePostBattleMotion();
     }
     advanceScenePresentationFrame();
@@ -3426,7 +3426,7 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
 
 void BattleSceneHades::ageHurtFlashTimers()
 {
-    // 更新受擊閃紅計時器
+    // Update hit flash timers
     for (auto it = hurt_flash_timers_.begin(); it != hurt_flash_timers_.end();)
     {
         it->second--;
@@ -3445,7 +3445,7 @@ void BattleSceneHades::advanceScenePresentationFrame()
 {
     scene_units_.decreaseTransientPresentationState();
 
-    // 處理文字
+    // Update floating text
     {
         for (auto& te : text_effects_)
         {
@@ -3475,7 +3475,7 @@ void BattleSceneHades::collectRoleStatusBars(
         return;
     }
 
-    // 畫個血條
+    // Draw health and status bars
     Color outline_color = { 0, 0, 0, 128 };
     const int barLeft = int(std::round(x - ROLE_STATUS_BAR_WIDTH / 2.0));
     const int hpBarY = static_cast<int>(std::round(statusBarY));
@@ -3525,7 +3525,7 @@ void BattleSceneHades::collectRoleStatusBars(
     Color shadow_color = KysChess::ChessUiStyle::panelFill;
     if (unit.team == 1)
     {
-        // 敵方紅色
+        // Red for enemy team
         background_color = KysChess::ChessUiStyle::enemyHealth;
     }
 
@@ -3568,7 +3568,7 @@ void BattleSceneHades::collectRoleStatusBars(
                 1,
                 ROLE_STATUS_BAR_WIDTH);
             int visibleShieldWidth = std::min(shieldWidth, hpFillWidth);
-            // 金色半透明覆蓋整段血條，仍可辨識底下的敵我色。
+            // Translucent gold overlay spans the health bar while keeping the underlying team color recognizable.
             addRectangle({barLeft, bar_y, visibleShieldWidth, ROLE_STATUS_BAR_HEIGHT}, {250, 200, 0, 255}, 136);
         }
 
@@ -3599,7 +3599,7 @@ void BattleSceneHades::collectRoleStatusBars(
     renderBar(mpBarY, unit.vitals.mp, unit.vitals.maxMp,
         KysChess::ChessUiStyle::mana, shadow_color, ROLE_STATUS_BAR_HEIGHT, 255);
 
-    // 控制優先，否則顯示出手冷卻；沿用共同的尺寸與錨點。
+    // Crowd control takes priority, otherwise show action cooldown; reuse the shared size and anchor.
     const auto frozen = runtimeFrozenStatusForUnit(activeRuntimeSession(), unit.id);
     if (frozen.frames > 0 && frozen.maxFrames > 0)
     {
@@ -3742,7 +3742,7 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
 
 UiTask<void> BattleSceneHades::playback(UiFlow ui)
 {
-    // 測試場的死亡暫停也保留最後一名角色倒下的畫面，繼續後才結束。
+    // Arena death-pause also holds on the final fallen unit and finishes only after resuming.
     while (result_ < 0 || playback_pacing_.active() || battle_paused_)
     {
         co_await ui.nextAnimationTick();
@@ -3752,7 +3752,7 @@ UiTask<void> BattleSceneHades::playback(UiFlow ui)
         }
         co_await advanceBattlePlayback(ui);
     }
-    // 戰鬥結束時保留已開啟的日誌或對話框，關閉後才離開戰場。
+    // Keep any open battle log or dialog after combat ends; exit the battlefield once it closes.
     while (!ui.ownsInput(*this) || actionRunning())
     {
         co_await ui.nextAnimationTick();

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <set>
 
-// 實體按壓序列獨立於介面世代；舊介面的放開事件不能確認新介面。
+// Physical press sequences are independent of UI generations; a release from a previous screen cannot confirm a new screen.
 class UiActivationGate
 {
 public:

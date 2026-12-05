@@ -532,7 +532,7 @@ void TextureGroup::openZip(const std::string& filename)
 
 void TextureGroup::init(const std::string& path, int load_from_path)
 {
-    //纹理组信息
+    // Initialize texture group metadata
     if (!inited_)
     {
         inited_ = 1;

@@ -21,7 +21,7 @@ void Scene::calViewRegion()
     view_sum_region_ = render_center_y_ / TILE_H + 2;
 }
 
-//后面两个参数是当前屏幕中心位置的游戏坐标，通常是人的坐标
+// The last two parameters are the map coordinates at screen center (typically the player's position).
 Point Scene::getPositionOnRender(int x, int y, int view_x, int view_y)
 {
     Point p;
@@ -32,7 +32,7 @@ Point Scene::getPositionOnRender(int x, int y, int view_x, int view_y)
     return p;
 }
 
-//角色处于x1，y1，朝向x2，y2时，脸的方向
+// Facing direction for a character at (x1, y1) looking toward (x2, y2).
 int Scene::calTowards(int x1, int y1, int x2, int y2)
 {
     int d1, d2, dm;
@@ -181,7 +181,7 @@ void Scene::getTowardsPosition(int x0, int y0, int tw, int* x1, int* y1)
     }
 }
 
-//从鼠标的位置反推出在游戏地图上的坐标
+// Convert screen mouse coordinates back to map coordinates.
 Point Scene::getMousePosition(int mouse_x, int mouse_y, int view_x, int view_y)
 {
     int w, h;
@@ -216,7 +216,7 @@ void Scene::renderMouseCursorFloor(int x, int y)
 
 void Scene::calCursorPosition(int x, int y)
 {
-    //光标的位置
+    // Cursor position
     auto p = getMousePosition(x, y);
     cursor_x_ = p.x;
     cursor_y_ = p.y;
@@ -259,9 +259,9 @@ void Scene::FindWay(int Mx, int My, int Fx, int Fy)
     };
 
     way_que_.clear();
-    std::map<std::pair<int, int>, PointAStar> point_map;                                    //已经访问过的点的指针(关闭列表)
-    Point dirs[4] = { { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, 0 } };                           //四个方向
-    std::priority_queue<PointAStar*, std::vector<PointAStar*>, PointAStar::Compare> que;    //最小优先级队列(开启列表)
+    std::map<std::pair<int, int>, PointAStar> point_map;                                    // Visited nodes (closed set)
+    Point dirs[4] = { { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, 0 } };                           // Four cardinal directions
+    std::priority_queue<PointAStar*, std::vector<PointAStar*>, PointAStar::Compare> que;    // Min-priority queue (open set)
     //RandomDouble rand;
 
     PointAStar begin_point(Mx, My);
@@ -272,7 +272,7 @@ void Scene::FindWay(int Mx, int My, int Fx, int Fy)
     int s_num = 0;
     while (!que.empty() && s_num <= 4096)
     {
-        auto t = que.top();    //选择目前最好的点
+        auto t = que.top();    // Pick the best candidate node
         que.pop();
         s_num++;
         if (t->x == Fx && t->y == Fy)
@@ -312,7 +312,7 @@ Point Scene::getPositionOnWholeEarth(int x, int y)
 {
     auto p = getPositionOnRender(x, y, 0, 0);
     p.x += COORD_COUNT * TILE_W - render_center_x_;
-    p.y += 2 * TILE_H - render_center_y_;    //这里多加了2个TILE_H，使坐标0也画完整
+    p.y += 2 * TILE_H - render_center_y_;    // Add 2 * TILE_H so coordinate 0 renders without clipping.
     //p.y -= render_center_y_;
     return p;
 }

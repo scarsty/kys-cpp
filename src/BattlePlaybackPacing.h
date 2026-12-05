@@ -26,7 +26,7 @@ public:
 
     void startBattleEnd()
     {
-        // 最後接觸短停、完整受力收尾、最後定格；沿用死亡近拍及其開關。
+        // Brief hitstop on the final impact, full knockback settle, then final freeze; reuses death zoom and its toggle.
         startHitStop(4, 24);
         slowMotionInterval_ = 2;
         updatesUntilCombat_ = slowMotionInterval_;
@@ -70,7 +70,7 @@ public:
     bool ending() const { return ending_; }
 
 private:
-    // 停格結束後，每四次播放更新推進一個戰鬥幀；節奏從效果開始時計算。
+    // After hitstop ends, advance one battle frame every four playback ticks; cadence starts when the effect begins.
     static constexpr int SlowMotionInterval = 4;
     int freezeUpdatesRemaining_{ };
     int slowCombatFramesRemaining_{ };

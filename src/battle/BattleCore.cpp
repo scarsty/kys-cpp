@@ -317,7 +317,7 @@ BattleTickResult commitFrameMovement(
         const Pointf syncedPosition = action == MovementAction::Hold
             ? runtimeUnit.motion.position
             : decision.destination;
-        // 位移保留戰鬥朝向，由出招與瞬移設定面向。
+        // Movement preserves combat facing; casts and teleports update facing direction.
         state.units.setPosition(unitId, syncedPosition, state.gridTransform);
         runtimeUnit.motion.velocity = syncedVelocity;
 
@@ -391,7 +391,7 @@ void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, 
         unit.animation = {};
         unit.animation.actType = -1;
         record.clearFrozen();
-        // 僅重設效果規則次數；賭運與假死本身的每戰使用狀態保留。
+        // Reset only effect rule activation counts; preserve per-battle usage state for luck retry and feign death.
         state.effectRules.resetOwnerBattleActivationCounts(unit.id);
 
         auto log = CoreDetail::makeEffectLogEvent(state, recovery.binding, unit.id, frameNumber);
@@ -564,7 +564,7 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
     // action for this frame, then reduced before any resulting attack spawns.
     CoreDetail::reduceEffectCommandBatches(state, frame, frame.currentFrameDamage());
     CoreDetail::completeCastCommitBarriers(state, frame);
-    // Reduce cast-release effects, e.g. 出手回內、全隊盾、當前生命傷害, before attacks/damage apply.
+    // Reduce cast-release effects (e.g., on-cast MP restore, team shield, current-HP damage) before attacks/damage apply.
     CoreDetail::reduceCommandsBeforeAttacks(state, frame);
     // Spawn/tick attacks and resolve hits; hit commands are reduced immediately into damage/effect queues.
     CoreDetail::advanceAttacksAndResolveHits(state, frame);
@@ -592,7 +592,7 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
     {
         frame.queueEffectCommands(std::move(batch.commands));
     }
-    // 週期自動絕招固定在延後效果批次階段執行。
+    // Periodic auto-ultimates always execute during the deferred effect batch phase.
     CoreDetail::reduceEffectCommandBatches(
         state,
         frame,

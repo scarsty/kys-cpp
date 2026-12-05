@@ -72,7 +72,7 @@ struct EffectUnitSnapshot
     Pointf position;
     EffectMartialCategory martialCategory = EffectMartialCategory::None;
     int ultimateMagicId = -1;
-    // 事件快照可使用自己的 arena；複製建構採用預設資源，複製指派保留目的端資源。
+    // Event snapshots may use their own arena; copy construction uses the default resource, while copy assignment preserves the destination resource.
     std::pmr::vector<int> magicIds;
     std::pmr::vector<int> comboIds;
     std::pmr::vector<EffectStatusSnapshot> statusDetails;
@@ -352,7 +352,7 @@ struct EffectEventHeader
     BattleEffectReadView battle;
     EffectFormulaInputs formulaInputs;
     std::optional<EffectStatusContributionContext> statusContribution;
-    // 事件可攜帶已結算的施放來源，但不能替已退役的施放保留工作。
+    // Events may carry a resolved cast provenance, but cannot retain work for a retired cast.
     bool retainCastUntilDamageDescendants = true;
     std::optional<int> executionFrame;
 };
@@ -380,7 +380,7 @@ struct EffectEvaluationScope
     std::optional<BattleAttackProvenance> attack;
 };
 
-// 借用不可變事件；只有規則的觀察者、公式輸入與有效來源可被覆寫。
+// Borrows an immutable event; only the rule observer, formula inputs, and effective provenance may be overridden.
 struct EffectEventContext
 {
     EffectEventContext(const EffectEventData& data) : event(data.event), header(data.header), payload(data.payload), scope{ data.header.binding, data.header.owner, data.header.formulaInputs, data.header.statusContribution }
@@ -398,14 +398,14 @@ const BattleAttackProvenance* effectEventAttackProvenance(const EffectEventPaylo
 const BattleCastProvenance* effectCastProvenance(const EffectEventContext& context);
 const BattleAttackProvenance* effectAttackProvenance(const EffectEventContext& context);
 
-// 只有已接受的接觸可授予命中傷害記帳；觸發來源本身不代表命中。
+// Only an accepted contact grants hit-damage credit; trigger provenance alone does not imply a hit.
 struct EffectHitDamageCredit
 {
     BattleAttackProvenance provenance;
     int targetUnitId{ };
 };
 
-// 求值後由命令持有；來源事件的 lineage 與規則 binding 各自保留原本語義。
+// Owned by commands after evaluation; the source event's lineage and rule binding each preserve their original semantics.
 struct EffectExecutionInputs
 {
     int frame{ };
@@ -499,7 +499,7 @@ struct ModifyDamageEffectCommand
 ModifyDamageEffectCommand prepareModifyDamage(
     const ModifyDamageAction& action, int amount);
 
-// 初始化資源須在基礎屬性完成後才求值；與一般命令的固定數值互斥。
+// Initialization resources must be evaluated after base attributes finalize; mutually exclusive with fixed amounts on regular commands.
 struct InitializationResourceAmount
 {
     EffectNumber formula;
@@ -662,7 +662,7 @@ struct ModifyCastEffectCommand
 ModifyCastEffectCommand prepareModifyCast(
     const ModifyCastAction& action, std::optional<int> mpCost = { });
 
-// 保留已完成求值的命令位置，維持排序、借用規則及 reduction 回執的邊界。
+// Preserves evaluated command positions to maintain ordering, borrowed rules, and reduction receipt boundaries.
 struct EvaluatedStateEffectCommand
 {
 };
@@ -736,7 +736,7 @@ struct EffectCommand
 struct BoundEffectRule
 {
     EffectSourceBinding binding;
-    // 定義在綁定後不再改動；預測分支只需複製各自的執行狀態。
+    // Definition is immutable after binding; prediction branches only need to copy their own runtime state.
     std::shared_ptr<const EffectRule> definition;
     std::uint32_t order{ };
     std::optional<BattleCastId> castScope;
@@ -879,7 +879,7 @@ enum class StatusBehaviorDispatchFilter
     ExcludeAttackInterceptors,
 };
 
-// 需要狀態存活判定的 dispatch 必須提供共用的 reducer-backed prediction。
+// Dispatches requiring status-liveness checks must provide a shared reducer-backed prediction.
 struct StatusBehaviorDispatchLiveness
 {
     std::function<std::optional<int>(
@@ -910,12 +910,12 @@ struct BattleEffectDispatchResult
 class BattleEffectSystem
 {
 public:
-    // 只排除事件或擁有者不可能匹配的規則；完整條件仍由實際查詢判定。
+    // Only filters out rules that cannot match by event or owner; full conditions are still evaluated during actual lookup.
     bool hasExactRuntimeRuleCandidates(
         const BattleEffectRuleStore& store,
         EffectEvent event,
         int ownerUnitId) const;
-    // 只讀事件 metadata；篩選後才建立用於目標與條件求值的完整快照。
+    // Reads only event metadata; build the full snapshot for target and condition evaluation only after filtering.
     bool hasExactRuntimeRuleCandidates(
         const BattleEffectRuleStore& store,
         const EffectEventData& event,

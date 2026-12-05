@@ -545,7 +545,7 @@ bool consumeTypedAttackSuppression(
                 frame.currentFrameDamage(),
                 grantShieldCommand);
         }
-        // 刺目攔下的是持有者自己的出招，紀錄以持有者視角呈現才讀得懂。
+        // Blind blocks the holder's own cast, so log from the holder's perspective for readability.
         consume(command, CoreDetail::StatusConsumptionLogOverride{
             .sourceUnitId = command.metadata.statusContribution->holderUnitId,
             .targetUnitId = event.unitId,
@@ -1027,8 +1027,8 @@ BattleHitSettlementResult settleTypedHit(
     return settlement;
 }
 
-// 追加近戰傷害共用一份已結算的單體預算；整數餘數依單位 ID 分配。
-// 防禦與暴擊只計入預算一次，不因範圍內人數而放大總傷害。
+// Additional melee splash shares a single resolved single-target damage budget; integer remainders are distributed by unit ID.
+// Defense and crits are applied once to the budget so total damage does not scale with target count in range.
 void appendSharedMeleeSplash(BattleRuntimeState& state, const BattleAttackEvent& event,
     BattleHitResolutionResult& result)
 {
@@ -1300,7 +1300,7 @@ void advanceAttacksAndResolveHits(
             attackEvents[i].type = BattleAttackEventType::Missed;
         }
         if (hitResult != TypedHitResult::AllowFollowUp) continue;
-        // 只有第一擊完成實體彈道接觸；後續命中沿用同一來源與傷害流程。
+        // Only the first hit performs physical projectile contact; follow-up hits reuse the same provenance and damage pipeline.
         for (int strengthPct : event.additionalHitStrengthPcts)
         {
             auto repeat = event;

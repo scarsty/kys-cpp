@@ -18,14 +18,14 @@ const std::vector<ChessBattleMapCatalogEntry>& ChessBattleMapCatalog::entries()
             "迷洞巷戰",
             {{23, 35}, {24, 35}, {24, 37}},
         },
-        // 暫停輪替：敵軍從四面包圍我方，開局過於困難。
+        // Disabled from rotation: enemies surround the player on all sides, making the opening too punishing.
         // {
         //     13,
         //     20,
         //     {{25, 27}, {24, 27}, {25, 28}, {24, 28}, {25, 25}, {24, 25},
         //      {25, 26}, {24, 26}, {25, 29}, {24, 29}},
         //     {{26, 25}, {26, 26}, {26, 27}},
-        //     "十面埋伏",
+        //     "Ambush from All Sides",
         // },
         {
             17,

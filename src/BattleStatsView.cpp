@@ -18,7 +18,7 @@ using namespace KysChess::ChessUiStyle;
 
 namespace
 {
-// 固定 1280×720 畫布上的共用欄界；兩隊使用相同的一行式表格。
+// Shared column boundaries on the fixed 1280x720 canvas; both teams use the same single-row table layout.
 constexpr UiGeometry::TableColumns<12> columns{ { 0, 112, 140, 204, 252, 316, 352, 416, 514, 730, 853, 976 } };
 constexpr int teamHeaderHeight = 20;
 constexpr int summaryWidth = 240;
@@ -142,7 +142,7 @@ void BattleStatsView::drawTeam(int side, UiRect frame)
             const auto cell = columns.cell(rowFrame, col + 2);
             fittedText(std::to_string(values[col]), 16, cell.x, cell.y, cell.w - 10, colors[col], true);
         }
-        // 目前生命與上限各自靠右；分隔線不隨三位／四位數移動。
+        // Right-align current and max HP independently so the slash does not shift between 3- and 4-digit values.
         const auto hp = columns.cell(rowFrame, 7);
         const int hpHalfWidth = (hp.w - 20) / 2;
         fittedText(unit.dead ? "退場" : std::to_string(unit.hpRemaining), 16, hp.x, textY, hpHalfWidth,
@@ -154,7 +154,7 @@ void BattleStatsView::drawTeam(int side, UiRect frame)
                 muted, true);
         }
 
-        // 每件裝備預留六個中文字；武學傷害共用欄界，方便逐行比較。
+        // Reserve six CJK characters per equipment item; align martial-art damage columns for row-by-row comparison.
         const auto equipment = columns.cell(rowFrame, 8);
         const int equipmentWidth = equipment.w / 2;
         for (int slot = 0; slot < 2; ++slot)
@@ -209,7 +209,7 @@ void BattleStatsView::drawTeamSummary(int side, UiRect frame)
         return;
     }
 
-    // 已啟動項目較多時改為多欄圖示與門檻，所有羈絆仍留在同一畫面。
+    // Switch to multi-column icons and thresholds when many combos are active so all fit on one screen.
     const int count = static_cast<int>(team.synergies.size());
     const int availableRows = (frame.y + frame.h - 8 - y) / 20;
     assert(availableRows > 0);

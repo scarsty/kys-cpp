@@ -22,7 +22,7 @@ enum class EffectDescriptionStyle
     Compact
 };
 
-// 不可變的玩法定義。編譯後的規則交給既有戰鬥排程；描述只讀取此定義。
+// Immutable gameplay definition. Compiled rules feed the existing battle scheduler; descriptions read only this definition.
 class GameplayEffectDefinition
 {
 public:

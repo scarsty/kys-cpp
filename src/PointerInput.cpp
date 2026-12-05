@@ -269,7 +269,7 @@ void PointerInput::discardPendingUserInput()
             || event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION
             || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
     });
-    // 載入期間按住的觸控，必須先放開才能在下一個畫面操作。
+    // Touch contacts held during loading must be released before interacting with the next screen.
     rejectActiveTouchContacts();
 }
 

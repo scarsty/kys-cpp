@@ -5,8 +5,8 @@
 #include <string>
 #include <utility>
 
-// SDL 的滑鼠雙擊計數搭配穩定控制項身分；觸控沿用相同的 500ms 點擊間隔。
-// 成功派送後吞掉同一串連點，避免移位後誤操作鄰格或把剛上陣的棋子撤回。
+// Combines SDL mouse click counts with stable widget identity; touch reuses the same 500ms tap interval.
+// Consumes the rest of the same multi-click burst after dispatch to avoid hitting an adjacent tile or recalling a newly placed piece.
 struct UiClickSequence
 {
     std::string key;
@@ -34,7 +34,7 @@ struct UiClickSequence
     }
 };
 
-// 長按只顯示說明；放開或移出後不執行按鈕，即使移回原位置也不執行。
+// Long press only opens details; releasing or leaving cancels button activation even if the pointer moves back.
 struct UiLongPress
 {
     std::string key;
@@ -98,7 +98,7 @@ struct UiPressResult
     bool touch{};
 };
 
-// 以穩定目標辨識完整手勢；移出、長按及連點不會再次提交普通點擊。
+// Recognizes complete gestures against a stable target; leaving, long-pressing, or multi-clicking suppresses normal click commit.
 class UiPressGesture
 {
   public:

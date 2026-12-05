@@ -3,7 +3,7 @@
 #include "Widget.h"
 #include <boost/cobalt/channel.hpp>
 
-// 一般畫面只描述內容與操作；結果及原始裝置輸入的邊界由框架提供。
+// Standard screens describe only content and actions; the framework handles results and raw device input boundaries.
 template <class Result, class Content = Widget>
 class UiScreen : public Content
 {

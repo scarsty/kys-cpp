@@ -100,7 +100,7 @@ struct ChessTournamentResult
     auto operator<=>(const ChessTournamentResult&) const = default;
 };
 
-// 回呼依完成順序序列化執行；多執行緒賽事會在工作執行緒呼叫。
+// Callbacks execute serialized in completion order; multi-threaded tournaments invoke them on worker threads.
 using ChessTournamentProgressCallback = std::function<void(
     std::size_t completedBattleCount,
     const ChessTournamentBattleRecord& battle)>;

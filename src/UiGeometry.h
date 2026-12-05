@@ -18,7 +18,7 @@ inline UiRect inset(UiRect frame, int padding)
     return inset(frame, padding, padding);
 }
 
-// 切出一段並扣除間距；呼叫端只為實際存在的區段保留空間。
+// Slices a strip and subtracts the gap; callers reserve space only for sections that are actually present.
 inline UiRect takeTop(UiRect& remaining, int height, int gap = 0)
 {
     const UiRect section{ remaining.x, remaining.y, remaining.w, height };
@@ -41,7 +41,7 @@ inline UiRect takeRight(UiRect& remaining, int width, int gap = 0)
     return section;
 }
 
-// 固定行列的等寬等高格子；最後一列可以只填部分項目。
+// Uniform-size cells in a fixed grid; the final row may be partially filled.
 inline UiRect gridCell(UiRect frame, int index, int columns, int rows, UiSize gap = { })
 {
     const int width = (frame.w - (columns - 1) * gap.w) / columns;
@@ -60,7 +60,7 @@ inline std::optional<UiRect> intersection(UiRect a, UiRect b)
     return UiRect{ x, y, right - x, bottom - y };
 }
 
-// 標題及資料列共用欄界；欄內的圖示、對齊與留白由呼叫端決定。
+// Shared column bounds for headers and rows; callers control icons, alignment, and padding inside each column.
 template <std::size_t N>
 struct TableColumns
 {
@@ -92,7 +92,7 @@ enum class Alignment
     Center
 };
 
-// 優先放在指定方向；放不下則換到另一側，最後限制在可用區域。
+// Prefers the requested side; flips to the opposite side if it does not fit, then clamps to the available area.
 inline UiRect placeNear(UiRect anchor, UiSize size, UiRect area, Side side = Side::Above,
     Alignment alignment = Alignment::Start, int gap = 8)
 {

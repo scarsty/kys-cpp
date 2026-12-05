@@ -837,7 +837,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         remainingDamageBasisPoints,
         true);
     shapedDamage = finalDamage.damage;
-    // 傳導在一般傷害算完後衰減，並延續同一份 80% 總減傷預算。
+    // Chain bounce decay applies after standard damage calculation and shares the same 80% total reduction budget.
     applyBattleDamageReduction(shapedDamage,
         input.attackEvent.bounceDamageReductionPct, remainingDamageBasisPoints);
     result.shapedHpDamage = shapedDamage.toDouble();

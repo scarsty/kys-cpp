@@ -508,7 +508,7 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnRequiresPositiveHpDamageForGusuMuron
         BattleAttribute::ProjectileReflectChance,
         AttributeOperation::FlatAdd,
         100);
-    const auto murong = addShippedGusuMurongDamageDebuffRule(state, 1);
+    const auto murong = addHitOutgoingDamageDebuffRule(state, 1);
     runBattleFrame(state);
     REQUIRE(state.nextFrame.queuedAttacks().size() == 1);
 
@@ -543,7 +543,7 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnRequiresPositiveHpDamageForGusuMuron
     CHECK(state.units.requireCore(0).vitals.hp == hpBeforeReturn);
     CHECK(damageLogAmountsFor(returnFrame, 0).empty());
     CHECK(state.effectRules.activationCount(murong.binding, murong.ruleId) == 0);
-    CHECK_FALSE(hasGusuMurongDamageDebuff(state, 1, 0));
+    CHECK_FALSE(hasHitOutgoingDamageDebuff(state, 1, 0));
 }
 
 TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflection",
@@ -576,7 +576,7 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
         BattleAttribute::ProjectileReflectChance,
         AttributeOperation::FlatAdd,
         100);
-    const auto murong = addShippedGusuMurongDamageDebuffRule(state, 1);
+    const auto murong = addHitOutgoingDamageDebuffRule(state, 1);
 
     runBattleFrame(state);
 
@@ -614,8 +614,8 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnPreservesBounceBudgetWithoutRereflec
     CHECK(reflectedBounce->state.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn);
     CHECK(state.effectRules.activationCount(murong.binding, murong.ruleId) == 2);
-    CHECK(hasGusuMurongDamageDebuff(state, 1, 0));
-    CHECK(hasGusuMurongDamageDebuff(state, 1, 2));
+    CHECK(hasHitOutgoingDamageDebuff(state, 1, 0));
+    CHECK(hasHitOutgoingDamageDebuff(state, 1, 2));
 }
 
 TEST_CASE("BattleFrameRunner_LethalContactPreservesDeadReflectorReturnAndHitRules",

@@ -361,7 +361,7 @@ struct BattleDamageRequest
     int bleedMaxStacks = 0;
     std::optional<BattleStatusProducerProvenance> bleedProducer;
     bool triggersDefenseEffects = true;
-    // 轉移傷害已結算原目標減傷，不可再次轉移或重算攻擊加成。
+    // Redirected damage already applied the original target's reductions and must not be redirected again or re-apply attack bonuses.
     bool redirected = false;
     bool grantsMeleeGuardOnHpDamage{};
 
@@ -387,7 +387,7 @@ struct BattleDamageTransactionInput
 {
     int meleeGuardReductionPct{};
     int guardReductionPct{ };
-    // 防禦與護盾結算後，以實際可能扣除的生命傷害進行毒傷轉化。
+    // Converts poison damage based on actual potential HP loss after defense and shield resolution.
     std::function<BattleHealResult(int)> convertPoisonDamage;
     bool redirectHpDamage = false;
     BattleDamageRequest request;

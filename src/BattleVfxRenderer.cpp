@@ -21,7 +21,7 @@ void drawAdditiveTextureMesh(Texture* texture, std::span<const FPoint> destinati
     if (litIndices.empty()) return;
     SDL_BlendMode previousBlend{};
     SDL_GetTextureBlendMode(texture, &previousBlend);
-    // SDL 的幾何繪製已使用頂點顏色，無須改變貼圖的色調及透明度。
+    // SDL geometry rendering already uses vertex colors, so texture color and alpha modulation are unnecessary.
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_ADD);
     Engine::getInstance()->renderTextureMesh(texture, destination, source, colors, litIndices);
     SDL_SetTextureBlendMode(texture, previousBlend);
@@ -40,7 +40,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     assert(count > 0);
     auto* texture = textures->getTexture(path, effect.Frame % count);
     texture->load();
-    // 窄帶貼圖的亮脊固定在 u=.5；世界網格中心即正式判定的圓弧波前。
+    // The ribbon texture's bright ridge sits at u=0.5; the world mesh center matches the authoritative arc wavefront.
     constexpr int Columns = 4;
     constexpr int RingRows = 96;
     const bool ring = effect.AttackForm == BattleAttackForm::Ring;
@@ -137,7 +137,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
                 casterDirection.normXYTo(1);
                 const auto caster = project(sample.position, casterDirection);
                 const float firstAngle = caster ? caster->angle : point->angle;
-                // 同側夾擊時仍分出兩道刀鋒；從兩側到達時沿用實際投影角度。
+                // Keep two distinct blade arcs for same-side pincers; use actual projected angles when arriving from opposite sides.
                 const float cant = std::abs(std::sin(firstAngle - point->angle)) < .5f ? .55f : 0.0f;
                 draw(effect.Frame + 2, firstAngle - cant, .78f, .72f);
                 draw(effect.Frame, point->angle + cant, .84f, 1);
@@ -216,7 +216,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     const Pointf maximum{std::max(left.x, edge.x), std::max(left.y, edge.y),
         std::max(left.z, edge.z) + maxLocalZ};
     if (!lighting.hasLightInBounds(minimum, maximum)) return;
-    // 保留手臂、衣袖與武器的受光範圍，只略過全透明的留白。
+    // Keep arms, sleeves, and weapons inside the lit mesh, skipping only fully transparent padding.
     actor_mesh_.build(
         {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, cellSize, texture.alphaBounds());
     const auto& mesh = actor_mesh_;

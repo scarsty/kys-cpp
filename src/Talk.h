@@ -40,6 +40,6 @@ private:
     std::string content_;
     int head_id_ = -1;
     int current_line_ = 0;
-    const int height_ = 4;    //每页行数
+    const int height_ = 4;    // Lines per page
     std::vector<std::string> content_lines_;
 };

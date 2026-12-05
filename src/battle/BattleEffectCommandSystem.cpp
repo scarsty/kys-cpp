@@ -205,7 +205,7 @@ std::int64_t damageStrength(DamageModifierOperation operation, int amount)
     case DamageModifierOperation::Multiply:
         return std::abs(static_cast<std::int64_t>(amount) - 100);
     case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
-        // 承傷上限越低越強；其餘數值運算以偏離中性值的幅度比較。
+        // Lower single-hit damage caps are stronger; other numeric operations compare magnitude of deviation from their neutral value.
         return -static_cast<std::int64_t>(amount);
     case DamageModifierOperation::ExecuteBelowMaxHpPercent:
         return static_cast<std::int64_t>(amount);
@@ -642,7 +642,7 @@ BattleDamageModifierEffectResult applyDamageModifier(
     return result;
 }
 
-// 狀態與保護轉移只依賴單位、持續修正與狀態規則；真實執行和 prediction 共用此邊界。
+// Status and protection transitions depend only on units, persistent modifiers, and status rules; live execution and prediction share this boundary.
 struct StatusProtectionState
 {
     BattleRuntimeUnits& units;
@@ -1044,7 +1044,7 @@ BattlePoisonSpreadResult spreadPoison(
     BattlePoisonSpreadResult result{.effectId = action.effectId};
     const auto& primary = state.units.require(metadata.targetUnitId);
     const auto* active = primary.status.effects.find(BattleStatusKind::Poison);
-    if (!active) return result; // 主目標可能以狀態護盾擋下施毒。
+    if (!active) return result; // The primary target may have blocked poison with a status shield.
     const auto poison = *active;
     const auto center = primary.core.motion.position;
     const double radius = action.radiusTiles * state.gridTransform.tileWidth;
@@ -1072,7 +1072,7 @@ BattlePoisonSpreadResult spreadPoison(
         auto applied = applyStatus(statusProtectionState(state), targetMetadata, command, context);
         if (applied.status.applied)
         {
-            // 傳毒保留原本的下一跳倒數，不重新啟動完整中毒週期。
+            // Poison spread preserves the original next-tick countdown instead of restarting a full poison cycle.
             auto* contribution = applied.status.target.effects.find(BattleStatusKind::Poison);
             assert(contribution);
             contribution->behaviorRuntime = poison.behaviorRuntime;
@@ -1676,7 +1676,7 @@ BattleEffectDamageRequestOutput BattleEffectCommandSystem::prepareDamageOutput(
     request.damageKind = command.kind;
     request.preResolvedDamage = !command.appliesDamageModifiers;
     request.triggersDefenseEffects = command.triggersHurtInvincibility;
-    // 「處決」動作本身代表直接斬殺；生命門檻等規則條件已在命令產生前篩選。
+    // The Execute action itself means an immediate kill; rule conditions like HP thresholds are already filtered before command emission.
     request.canExecute = command.canExecute;
     request.executeThresholdPct = request.canExecute ? 100 : 0;
     request.preResolvedModifierPolicy = command.applyDefenderTypedStatuses
@@ -1726,7 +1726,7 @@ bool BattleEffectCommandSystem::actionMayAffectStatusLiveness(const EffectAction
         }
         else if constexpr (std::is_same_v<T, ChangeResourceAction>)
         {
-            // MP 與一般護盾不影響 contribution 數量或狀態保護；HP 補血可能巢狀 dispatch。
+            // MP and regular shield do not affect contribution counts or status protection; HP healing may trigger nested dispatches.
             return value.resource != BattleResource::Mp && value.resource != BattleResource::Shield;
         }
         else if constexpr (std::is_same_v<T, DealDamageAction>
@@ -1738,12 +1738,12 @@ bool BattleEffectCommandSystem::actionMayAffectStatusLiveness(const EffectAction
             || std::is_same_v<T, MakeIncomingAttackMissAction>
             || std::is_same_v<T, BlockPositiveDamageAction>)
         {
-            // 這些命令只路由或準備後續傷害，不會在 prediction reducer 內修改狀態存活。
+            // These commands only route or prepare subsequent damage and do not alter status liveness inside the prediction reducer.
             return false;
         }
         else
         {
-            // 新動作預設走完整 reducer；漏分類只影響效能，不會略過必要的狀態預測。
+            // New actions default to the full reducer; an unclassified action only costs performance and never skips required status prediction.
             return true;
         }
     }, action.value);
@@ -1753,8 +1753,8 @@ BattleRuntimeState BattleEffectCommandSystem::copyDispatchState(
     const BattleRuntimeState& source,
     std::pmr::memory_resource* memoryResource)
 {
-    // 完整 reducer 仍處理補血和區域；補血可能巢狀 dispatch，不能只複製狀態陣列。
-    // 不複製攻擊世界、物理地形、救援搜尋或未執行的佇列，也不複製已輸出的事件。
+    // The full reducer still handles healing and areas; healing may trigger nested dispatches, so copying status arrays alone is insufficient.
+    // Omit the attack world, physics terrain, rescue search, pending queues, and already-emitted events.
     BattleRuntimeState state{
         .castLifecycle = BattleCastLifecycle(BattleCastExecutionState(
             source.castLifecycle.executionState(), memoryResource)),
@@ -2039,8 +2039,8 @@ void BattleEffectCommandSystem::inheritCloneEffectModifiers(
             std::make_move_iterator(clonedInstances.end()));
     };
 
-    // 分身在 BattleInitialized 完成後立即建立；直接複製來源單位的
-    // 屬性與傷害修正，不依賴反向羈絆初始化記錄。
+    // Clones are spawned right after BattleInitialized completes; copy the source unit's
+    // attribute and damage modifiers directly without relying on reverse-bond initialization records.
     cloneUnitScopedInstances(
         runtime.attributeModifiers,
         runtime.nextAttributeSequence);

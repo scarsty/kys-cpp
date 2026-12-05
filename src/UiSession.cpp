@@ -34,7 +34,7 @@ UiTask<void> UiSession::serveInput()
         do
         {
             dispatchInput();
-            // 每筆事件的走訪結束後，讓動作先恢復，再分派下一筆。
+            // After each event traversal, yield so triggered actions resume before dispatching the next event.
             co_await boost::asio::post(boost::cobalt::use_op);
         } while (driver_.inputPending());
         co_await loop_.nextDisplayFrame();
@@ -43,7 +43,7 @@ UiTask<void> UiSession::serveInput()
 
 void UiSession::stop()
 {
-    // 啟動流程先取得等待者，再處理 SDL 在第一個 tick 前送來的結束通知。
+    // Let startup flows register waiters before handling any shutdown notice SDL sends before the first tick.
     boost::asio::post(loop_.executor(), [this]
         {
             requestShutdown();

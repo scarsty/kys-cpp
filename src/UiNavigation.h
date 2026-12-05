@@ -37,7 +37,7 @@ struct UiNavigation
     }
 };
 
-// 裝置按鍵只在輸入邊界轉換；控制項與畫面使用相同的導航意圖。
+// Raw device keys are translated only at the input boundary; widgets and screens share the same navigation intents.
 enum class UiNavigationKeys
 {
     Arrows,
@@ -113,7 +113,7 @@ inline std::optional<UiNavigation> uiNavigation(const SDL_Event &event,
     return {};
 }
 
-// 控制器沒有鍵盤式重複事件；在輸入邊界補上同一個導航事件。
+// Gamepads lack keyboard-style key repeat; synthesize matching navigation repeats at the input boundary.
 class UiNavigationRepeat
 {
   public:

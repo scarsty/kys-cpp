@@ -164,7 +164,7 @@ void ChessSelectionScreen::changePage(int step)
     clicks_.reset();
     const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
     page_ = std::clamp(page_ + step, 0, pages - 1);
-    // 下一筆已排入的輸入可能先於新版面；翻頁立即取消舊按壓。
+    // A queued input may arrive before the new layout; cancel active presses immediately on page turn.
     invalidateInteractions();
 }
 
@@ -504,7 +504,7 @@ void ChessSelectionScreen::draw()
 
 void ChessSelectionScreen::compose()
 {
-    // 與整備共用場景底圖及一層半透明表面，避免重複疊加遮罩。
+    // Share the scene backdrop and a single translucent surface with management to avoid double-dimming.
     if (layout_ == ChessSelectionLayout::Dialog)
     {
         const int dialogColumns = 2;
@@ -871,7 +871,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
         contentHeight = std::max(contentHeight, y);
         columns.push_back(std::move(rows));
     }
-    // 檢視角色時只遮住右欄；完整內容高度保留原本的閱讀位置。
+    // Dim only the right column when inspecting a unit; full content height preserves the previous scroll position.
     if (inspection_)
     {
         frame.w = item.overview.front().width - (browseOnly_ ? 20 : 32);
@@ -962,7 +962,7 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
 
 void ChessSelectionScreen::drawTalent()
 {
-    // 固定 1280 × 720 畫布，超出可視區域的天賦細節可捲動。
+    // Fixed 1280x720 canvas; talent details overflowing the viewport are scrollable.
     panel(16, 80, 288, 560);
     for (int index = 0; index < static_cast<int>(items_.size()); ++index)
     {
@@ -1076,7 +1076,7 @@ bool ChessSelectionScreen::navigateControls(UiNavigation navigation)
     controlNavigation_ = true;
     if (!focusedChild())
     {
-        // 第零項是捲動容器；控制項從返回／第一張卡片開始，Tab 再前往下一項。
+        // Index 0 is the scroll container; focusable controls start at Back / the first card, with Tab advancing from there.
         for (int index = 1; index < getChildCount(); ++index)
         {
             auto* child = getChild(index);

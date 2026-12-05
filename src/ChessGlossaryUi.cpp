@@ -154,7 +154,7 @@ UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term)
 {
     return [&owner, anchor, term](UiFlow ui) -> UiTask<void>
     {
-        // 保留原檢視器的頁數、捲動位置和焦點，詞條畫面只接管輸入。
+        // Preserve the underlying inspector's page, scroll offset, and focus; the glossary overlay only captures input.
         GlossaryView view(term, anchor, owner.hasKeyboardFocus());
         co_await ui.run(view);
     };

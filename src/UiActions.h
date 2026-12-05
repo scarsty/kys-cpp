@@ -9,8 +9,8 @@
 
 class UiFlow;
 
-// 同步及協程動作都由畫面工作延後呼叫；執行期間保留整個閉包。
-// 可省略 UiFlow 參數，回傳 void 或 UiTask<void>。
+// Both synchronous and coroutine actions are invoked lazily by screen tasks; the closure stays alive while running.
+// May omit the UiFlow parameter and return void or UiTask<void>.
 class UiAction
 {
 public:
@@ -57,7 +57,7 @@ private:
 
 namespace ui
 {
-// 僅由 UI 執行緒配置；零代表未註冊，識別值不重用。
+// Allocated on the UI thread only; 0 means unregistered and IDs are never reused.
 std::uint64_t nextInteractionId();
 }    //namespace ui
 
@@ -66,7 +66,7 @@ struct UiHoverOptions
     std::chrono::steady_clock::duration delay{ };
 };
 
-// 識別預覽註冊；工作只複製動作，不延長控制項生命週期。
+// Identifies a hover-preview registration; tasks copy the action without extending widget lifetime.
 struct UiHoverAction
 {
     std::uint64_t id{};

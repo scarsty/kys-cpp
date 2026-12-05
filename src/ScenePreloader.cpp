@@ -171,7 +171,7 @@ namespace ScenePreloader
 PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads) : message_(std::move(message)), loads_(loads)
 {
     setBackgroundPolicy(UiBackground::None);
-    // 固定已呈現的背景，避免底層畫面在提示出現前觸發另一筆延遲載入。
+    // Keep the already-presented background frozen so the underlying screen does not trigger another lazy load before the prompt appears.
 
     auto* engine = Engine::getInstance();
     auto* target = engine->getRenderTarget();
@@ -196,7 +196,7 @@ void PreloadPrompt::draw()
     engine->renderTexture(engine->getTexture(background_), 0, 0, engine->getUIWidth(), engine->getUIHeight());
     UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, engine->getUIWidth(), engine->getUIHeight());
     panel(360, 264, 560, 192);
-    // 提示本身只用文字與幾何圖形，不依賴尚未下載的圖示。
+    // The prompt uses only text and primitives, without depending on icons that have not been downloaded yet.
     label(message_, Type::pageTitle, 384, 288, context, 512);
     if (loads_)
     {

@@ -8,28 +8,28 @@ namespace KysChess
 
 struct BattleStarStatInputs
 {
-    int maxHp = 0;
-    int attack = 0;
-    int defence = 0;
-    int speed = 0;
-    int fist = 0;
-    int sword = 0;
-    int knife = 0;
-    int unusual = 0;
-    int hiddenWeapon = 0;
+    int maxHp{};
+    int attack{};
+    int defence{};
+    int speed{};
+    int fist{};
+    int sword{};
+    int knife{};
+    int unusual{};
+    int hiddenWeapon{};
 };
 
 struct StarBoostedStats
 {
-    int hp = 0;
-    int atk = 0;
-    int def = 0;
-    int spd = 0;
-    int fist = 0;
-    int sword = 0;
-    int knife = 0;
-    int unusual = 0;
-    int hidden = 0;
+    int hp{};
+    int atk{};
+    int def{};
+    int spd{};
+    int fist{};
+    int sword{};
+    int knife{};
+    int unusual{};
+    int hidden{};
 };
 
 struct BattleStarGrowthConfig

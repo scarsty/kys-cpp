@@ -91,7 +91,7 @@ void BattleSceneUnitStore::advancePostBattleMotion()
     collision.walkableCellSource = &physics.terrain.walkableByCell;
     for (const auto& unit : runtimeUnits())
     {
-        // 假死與生者保持結束幀；只有真正死亡的屍體延續既有物理。
+        // Living and feigned-death units hold the ending frame; only truly dead corpses continue knockback physics.
         if (unit.alive || unit.feignedDeathFrames > 0) continue;
         auto& motion = requirePresentation(unit.id).postBattleMotion;
         if (!motion)
@@ -150,7 +150,7 @@ void BattleSceneUnitStore::decreaseTransientPresentationState()
 void BattleSceneUnitStore::updateCombatVisibility(
     std::span<const KysChess::Battle::BattleGameplayEvent> events)
 {
-    // 揭露參戰棋子本身；不擴大地形視野，也不讓屍體提供視線。
+    // Reveal active units themselves without expanding terrain vision or letting corpses grant sight.
     for (auto& state : presentation_)
         BattleSceneRenderMath::decreaseToZero(state.combatRevealFrames);
     auto reveal = [this](int unitId)

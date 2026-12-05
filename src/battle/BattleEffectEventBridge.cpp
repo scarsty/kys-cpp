@@ -138,10 +138,10 @@ bool livenessReductionStartsDamageContinuation(
 BattleEffectDispatchPrediction::BattleEffectDispatchPrediction(const BattleRuntimeState& source, bool needsReduction)
     : source_(source)
 {
-    // 可能修改狀態存活時在事件開始就複製，保留規則計時器供巢狀 dispatch 使用。
+    // Copy at event start when status liveness may change so rule timers are preserved for nested dispatches.
     if (needsReduction)
     {
-        // 直接初始化以保證省略暫存值的移動；MSVC 的 map 移動仍會分配空節點。
+        // Direct-initialize for guaranteed copy elision; moving an MSVC map still allocates a sentinel node.
         runtime_.reset(new BattleRuntimeState(
             BattleEffectCommandSystem::copyDispatchState(source, &memory_)));
     }
@@ -164,7 +164,7 @@ BattleEffectDispatchPrediction::~BattleEffectDispatchPrediction() = default;
 
 void BattleEffectDispatchPrediction::reduceRuleCommands(std::span<const EffectCommand> commands)
 {
-    // 已證明本次事件不能修改狀態存活時，quantity 直接讀取未被 reducer 改動的來源。
+    // When this event is proven unable to alter status liveness, quantity reads directly from the unmodified source.
     if (commands.empty() || !runtime_) return;
     std::size_t actionBegin{};
     while (actionBegin < commands.size())
@@ -216,7 +216,7 @@ BattleEffectOwnedEvent::BattleEffectOwnedEvent(
 
     if (const auto* cast = effectEventCastProvenance(data_.payload))
     {
-        // 規劃階段尚未分配施放 ID，結算後也不再持有可保留的工作。
+        // No cast ID is assigned during planning, and no retainable work remains after resolution.
         data_.header.retainCastUntilDamageDescendants =
             runtime.castLifecycle.containsCast(cast->castId);
     }

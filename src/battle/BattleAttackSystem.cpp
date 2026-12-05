@@ -322,7 +322,7 @@ void BattleAttackState::tick(
                 && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
                 && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
             {
-                // 僅提高首個接觸事件的威力；後續傳導沿用彈體原本的威力與逐跳衰減。
+                // Boost only the first contact event's potency; subsequent bounces use the projectile's original potency and per-bounce decay.
                 hit.strengthPct = hit.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
             }
             markHit(attack, target->id);
@@ -498,7 +498,7 @@ void BattleAttackState::clearProjectilesAlongPaths(const BattleRuntimeUnits& uni
             }
         }
     }
-    // 先收集命中的彈道，讓雙方的掃掠不受生成順序影響。
+    // Collect intercepted projectiles first so sweeps on both sides are independent of spawn order.
     for (const size_t i : cleared)
     {
         auto& target = attacks[i];
@@ -917,7 +917,7 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.pendingContact.reset();
     assert(source.provenance.valid());
     assert(source.castWork.valid());
-    // 優先消耗武功自帶的連鎖跳數，效果追加的彈射屬於次要命中。
+    // Consume the skill's native chain bounces first; effect-granted bounces count as secondary hits.
     const bool nativeBounce = bounce.state.bounces.native > 0;
     if (nativeBounce)
         --bounce.state.bounces.native;
@@ -949,11 +949,11 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
     bounce.noHurt = false;
     bounce.contactsSuppressed = source.contactsSuppressed;
     bounce.frame = 0;
-    // 按原始傷害累加百分點；100%、75%、50%，不逐跳複乘。
+    // Accumulate percentage points against base damage (100%, 75%, 50%), rather than compounding per bounce.
     bounce.state.bounceDamageReductionPct = std::min(100,
         source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);
 
-    // 彈射改為兩幀一節的傳導；選敵、反射、命中來源及額外傷害仍走正式結算。
+    // Bounces travel as two-frame chain segments; target selection, reflection, hit provenance, and bonus damage still go through standard resolution.
     bounce.state.attackForm = BattleAttackForm::Chain;
     bounce.state.skillProjectileSpeed.reset();
     bounce.state.travelOrigin = hitTarget.motion.position;

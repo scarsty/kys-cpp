@@ -16,7 +16,7 @@
 namespace KysChess
 {
 
-static constexpr int MOD_SCENE_ID = 53;    // 擂鼓山
+static constexpr int MOD_SCENE_ID = 53;    // Leigu Mountain
 static constexpr int MOD_ENTRY_X = 21;
 static constexpr int MOD_ENTRY_Y = 54;
 static constexpr int MAIN_MAP_X = 358;

@@ -9,7 +9,7 @@
 #include <functional>
 #include <optional>
 
-// 所有介面流程共用主執行緒；只有應用程式入口可以啟動事件迴圈。
+// All UI flows share the main thread; only the application entry point may drive the event loop.
 class UiLoop
 {
 public:

@@ -1,6 +1,6 @@
 #pragma once
 
-// 固定邏輯畫布的幾何值；SDL／視窗座標只在輸入與繪製邊界轉換。
+// Geometry types in fixed logical canvas coordinates; SDL/window coordinates are converted only at input and render boundaries.
 struct UiPoint
 {
     float x{ };

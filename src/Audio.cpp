@@ -60,7 +60,7 @@ Audio::Audio()
 
 Audio::~Audio()
 {
-    // 如使用SDL_Mixer播放音频，则销毁应该在SDL_Quit之前，此处的单例设计无法保证，故暂时不处理
+    // If SDL_Mixer is used, teardown must happen before SDL_Quit; this singleton cannot guarantee that order, so skip cleanup here.
 }
 
 void Audio::init()

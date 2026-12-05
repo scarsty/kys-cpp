@@ -93,7 +93,7 @@ private:
         drawTeam(1);
         drawDetails();
         panel(16, 652, 1248, 60);
-        // 左下角留給網頁與手機的平台按鈕。
+        // Reserve the bottom-left corner for web and mobile platform buttons.
         constexpr int statusX = 96;
         constexpr int statusWidth = 876;
         const bool failed = !loads_.failedAsset().empty();

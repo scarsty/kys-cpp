@@ -315,13 +315,13 @@ struct BattleRemainingPoisonDamageInput
 int projectRemainingPoisonDamage(
     const BattleRemainingPoisonDamageInput& input);
 
-// 中毒傷害屬於貢獻所攜帶的行為，不再另存匿名 potency。
-// 需要顯示或執行中毒語義的路徑必須從同一份已綁定行為讀取。
+// Poison damage belongs to the behavior carried by the contribution rather than an anonymous potency field.
+// Paths displaying or executing poison semantics must read from the same bound behavior.
 int poisonDamagePercent(
     const std::shared_ptr<const StatusBehaviorDefinition>& behavior);
 
-// 擴張螺旋的流血由攻擊 runtime 直接產生；這份具名工廠讓該路徑仍建立
-// 完整、可獨立排程的貢獻行為，而不是退回匿名欄位。
+// Expanding spiral bleed is spawned directly by the attack runtime; this named factory ensures
+// it constructs a complete, independently schedulable contribution behavior rather than falling back to anonymous fields.
 std::shared_ptr<const StatusBehaviorDefinition> makeRuntimeBleedStatusBehavior();
 
 enum class BattleStatusApplyOutcome

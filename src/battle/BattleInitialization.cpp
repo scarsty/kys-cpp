@@ -298,8 +298,8 @@ BattleRuntimeUnitSpawn makeInitializedCloneSpawn(
     const BattleGridTransform& gridTransform,
     const BattleInitializationCloneSpawnCell& cell)
 {
-    // 來源是 BattleInitialized 完成後、任何戰鬥 frame 開始前擷取的
-    // 不可變快照。先完整複製，新增的 unit runtime 欄位即可自然繼承。
+    // Source is an immutable snapshot captured after BattleInitialized completes and before any battle frame starts.
+    // Copy it in full first so newly added unit runtime fields are inherited automatically.
     auto clone = initializedSource;
     clone.unit = makeCloneRuntimeUnit(
         initializedSource.unit,
@@ -810,8 +810,8 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
         return unit.stats.attack;
     };
 
-    // 初始化固定值先合計，再以同一份基準合計百分比並只取整一次。
-    // 基準與合計會保留到 runtime，供反向羈絆轉移時沿用同一算法。
+    // Sum flat initialization bonuses first, then sum percentage bonuses against the same base and round once.
+    // Both the base and totals are retained into runtime so reverse-bond transfers use the exact same calculation.
     constexpr std::array initializedCoreAttributes{
         BattleAttribute::MaxHp,
         BattleAttribute::Attack,
@@ -900,8 +900,8 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
         }
     }
 
-    // 百分比初始資源必須讀取完成固定／百分比兩階段後的最大生命；
-    // refreshRuntimeUnitSpawnDerivedState 會覆寫護盾與狀態資源，因此也必須先完成。
+    // Percentage initial resources must read max HP after both flat and percentage phases complete;
+    // refreshRuntimeUnitSpawnDerivedState overwrites shields and status resources, so it must also run first.
     snapshots = makeSnapshots();
     const BattleEffectReadView resourceReadView(
         snapshots,
@@ -919,8 +919,8 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
             }
 
             auto initializedStatus = *status;
-            // BattleEffectSystem 的 command emitter 已在套用邊界綁定狀態行為
-            // 與解析持續時間；初始化不得另行降低成匿名數值槽。
+            // BattleEffectSystem's command emitter already binds status behaviors and resolves durations
+            // at the application boundary; initialization must not downgrade them to anonymous value slots.
 
             auto& targetSpawn = spawn(command.metadata.targetUnitId);
             auto targetStatus = makeBattleStatusUnitState(

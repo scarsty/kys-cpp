@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <optional>
 
-// 邏輯畫布座標的捲動狀態；內容與繪製由原生檢視持有。
+// Scroll state in logical canvas coordinates; content and rendering are owned by the host view.
 class UiScrollState
 {
 public:
@@ -36,7 +36,7 @@ public:
     {
         offset_.x = std::clamp(offset_.x + delta.x, 0.0f, maximum_.x);
         offset_.y = std::clamp(offset_.y + delta.y, 0.0f, maximum_.y);
-        // 即時內容改變時保留閱讀位置，並以最後的指標位置重新建立拖曳基準。
+        // Preserves reading position when live content changes and re-anchors scrollbar dragging from the latest pointer position.
         if (scrollbarDrag_)
         {
             if (const auto bar = scrollbar(*scrollbarDrag_))

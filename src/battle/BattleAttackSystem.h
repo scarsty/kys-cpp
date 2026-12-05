@@ -79,7 +79,7 @@ struct BattleAttackPayload
     BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
     int roleAttackEchoActType = -1;
     int strengthPct = 100;
-    // 同一彈體接觸時依次結算；不再建立散射飛行物。
+    // Resolved sequentially on the same projectile's contact instead of spawning scattered projectiles.
     std::vector<int> additionalHitStrengthPcts;
     int sharedMeleeSplashCount{};
     BattleAttackForm attackForm{};

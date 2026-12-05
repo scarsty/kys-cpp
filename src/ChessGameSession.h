@@ -42,7 +42,7 @@ public:
     ChessAutomaticAdvanceResult advanceAutomatic(int frameBudget);
     ChessAutomaticAdvanceResult surrenderBattle();
     ChessActionResult submitAndDrain(const ChessAction& action);
-    // 明確的作弊入口：改寫目前狀態但不寫入日誌，讓顯式驗證偵測差異。
+    // Explicit cheat entry point: mutates live state without logging so explicit verification detects the mismatch.
     void grantUnjournaledCheatMoney(int amount);
     std::optional<ChessReplay> exportReplay() const;
 

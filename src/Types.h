@@ -22,7 +22,7 @@ struct MapSquare
         }
     }
 
-    //不会保留原始数据
+    // Does not preserve existing data.
     void resize(int x)
     {
         if (data_)
@@ -77,8 +77,8 @@ enum
     SUBMAP_COORD_COUNT = 64,
     SUBMAP_LAYER_COUNT = 6,
     MAINMAP_COORD_COUNT = 480,
-    SUBMAP_EVENT_COUNT = 200,    //单场景最大事件数
-    TEAMMATE_COUNT = 6,          //最大队伍人员数
+    SUBMAP_EVENT_COUNT = 200,    // Max events per sub-map
+    TEAMMATE_COUNT = 6,          // Max party size
 };
 
 enum
@@ -87,16 +87,16 @@ enum
     SLOTS_PER_STAR = 2,
 };
 
-//成员函数若是开头大写，并且无下划线，则可以直接访问并修改
+// Capitalized member functions without underscores provide direct mutable access.
 
-//存档中的角色数据 — Chess Mod: persisted base template (no leveling/equipment/inventory)
+// Saved role data — Chess Mod: persisted base template (no leveling/equipment/inventory)
 struct RoleSave
 {
 public:
     int ID = 0;
     int HeadID = 0;
     int Cost = -1;
-    int Sexual = 0;    //性别 0-男 1-女 2-其他
+    int Sexual = 0;    // Gender: 0-Male, 1-Female, 2-Other
     int MaxHP = 0;
     int MPType = 0, MaxMP = 0;
     int Attack = 0, Speed = 0, Defence = 0;
@@ -139,15 +139,15 @@ public:
     static int getAvailableMagicSlots(int stars) { return (stars * 2 < ROLE_MAGIC_COUNT) ? stars * 2 : ROLE_MAGIC_COUNT; }
 };
 
-//存档中的武学数据 — Chess Mod: single values, no level arrays
+// Saved martial-art data — Chess Mod: single values, no level arrays
 struct MagicSave
 {
     int ID = 0;
     int SoundID = 0;
-    int MagicType = 0;    //1-拳，2-剑，3-刀，4-特殊
+    int MagicType = 0;    // 1-Fist, 2-Sword, 3-Blade, 4-Special
     int EffectID = 0;
-    int HurtType = 0;          //0-普通，1-吸取MP
-    int AttackAreaType = 0;    //0-点，1-线，2-十字，3-面
+    int HurtType = 0;          // 0-Normal, 1-Drain MP
+    int AttackAreaType = 0;    // 0-Point, 1-Line, 2-Cross, 3-Area
     int NeedMP = 0, WithPoison = 0;
     int SelectDistance = 0;    // move range
     int AttackDistance = 0;    // AoE size
@@ -156,8 +156,8 @@ struct MagicSave
     std::string Name;
 };
 
-//存档中的子场景数据
-//约定：Scene表示游戏中运行的某个Element实例，而Map表示存储的数据
+// Saved sub-map data
+// Convention: Scene denotes a live runtime instance, whereas Map denotes stored data.
 struct SubMapInfoSave
 {
     int ID;
@@ -170,10 +170,10 @@ struct SubMapInfoSave
     std::string Name;
 };
 
-//场景事件数据
+// Sub-map event data
 struct SubMapEvent
 {
-    //event1为主动触发，event2为物品触发，event3为经过触发
+    // Event1: interact trigger, Event2: item trigger, Event3: step-on trigger
     MAP_INT CannotWalk, Index, Event1, Event2, Event3, CurrentPic, EndPic, BeginPic, PicDelay;
 
 public:
@@ -185,7 +185,7 @@ private:
     MAP_INT X_, Y_;
 };
 
-//实际的场景数据
+// Runtime sub-map data
 struct SubMapInfo : public SubMapInfoSave
 {
 public:

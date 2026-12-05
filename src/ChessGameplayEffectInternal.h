@@ -13,8 +13,8 @@
 namespace KysChess::GameplayEffects
 {
 
-// 簡述統一為「觸發：效果」；機率放在冒號後，持續時間寫「，N幀」。
-// 攻防用「+N攻／+N防」，其他屬性用「名稱+N」；執行細節只放完整說明。
+// Compact descriptions follow "<trigger>: <effect>", with chance after the colon and duration as ", N frames".
+// Use "+N ATK / +N DEF" style for attack/defense and "<stat>+N" for others; keep runtime details in full descriptions only.
 inline std::string compactAttributeDescription(BattleAttribute attribute, int amount, bool percent)
 {
     const auto unit = percent ? "%" : "";
@@ -31,20 +31,20 @@ inline std::string compactAttributeDescription(BattleAttribute attribute, int am
     }
 }
 
-// 欄位只描述數值與有限的玩法選項，不暴露執行期觸發、條件或狀態機。
+// Fields describe only numeric values and bounded gameplay options, never exposing runtime triggers, conditions, or state machines.
 template <class T>
 struct Parameter
 {
     GameplayEffectParameter info;
     int T::* member;
-    // 只標記效果強度；觸發門檻、週期與選項不隨內功翻倍改變。
+    // Marks effect magnitude only; trigger thresholds, intervals, and options are not scaled by neigong doubling.
     bool doubled = false;
 };
 
 template <class T>
 GameplayEffectRegistration registration()
 {
-    // 每個效果型別只有一份登錄資料。
+    // Each effect type has a single registration entry.
     static constexpr auto parameters = []
     {
         std::array<GameplayEffectParameter, T::Parameters.size()> result{ };
@@ -94,7 +94,7 @@ inline std::vector<EffectAction> berserkActions(
                           .amount = EffectNumber{ .base = EffectNumberBase::TargetCurrentCooldown, .percent = 100 },
                           .kind = ResourceChangeKind::Remove } },
         EffectAction{ .value = RemoveStatusAction{ .statuses = { BattleStatusKind::Stun } } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CriticalChance, .amount = EffectNumber{ .flat = criticalPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CooldownReduction, .amount = EffectNumber{ .flat = cooldownPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ApplyStatusAction{ .status = BattleStatusKind::Berserk,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        // 每幀開始的效果會在同幀遞減狀態計時，補回該次 tick，與屬性到期幀一致。
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        // Frame-start effects decrement status timers on the same frame; add 1 tick back so expiry matches the attribute modifier.
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         .durationFrames = frames + (appliedBeforeStatusTick ? 1 : 0),
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         .reapplication = StatusReapplicationPolicy::RefreshDuration,
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         .behavior = std::move(behavior) } }

@@ -70,7 +70,7 @@ void PaperSky::renderGradient(Engine* engine, int width, int height, int sourceH
     auto* renderer = engine->getRenderer();
     if (!gradient_ || gradient_height_ != height || gradient_source_height_ != sourceHeight)
     {
-        // 每一列保留原漸層色帶的整數像素，整個天空底色只需貼一次。
+        // Each row preserves the integer pixels of the original gradient bands so the sky backdrop blits in one draw.
         std::vector<Color> rows(height);
         const auto fill = [&](int start, int end, int gradientEnd, Color top, Color bottom, int bandHeight) {
             for (int row = start; row < end; row += bandHeight)

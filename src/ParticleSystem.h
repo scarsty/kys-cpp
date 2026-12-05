@@ -1,6 +1,6 @@
 #pragma once
 
-//移植自Cocos2dx，版权声明请查看licenses文件夹
+// Ported from Cocos2d-x; see the licenses directory for copyright notices.
 
 #include "Widget.h"
 #include <string>

@@ -107,7 +107,7 @@ const ModifyAttackAction* replacingProjectileFan(std::span<const EffectRule> rul
 const ModifyCastAction* loadoutRangeOverride(
     const ChessGameContent& content, int roleId, const ChessAbilityLoadout& loadout, bool ultimate)
 {
-    // 與戰鬥的效果來源優先序相同，只預覽每次固定生效的射程轉換。
+    // Matches battle effect-source priority, previewing only unconditional range conversions.
     for (const auto rules : loadout.activeComboRules)
         if (const auto* cast = castRangeOverride(rules, ultimate)) return cast;
     for (const int itemId : loadout.equipmentItemIds)
@@ -355,7 +355,7 @@ ChessPieceStatBreakdown chessPieceStatBreakdown(
             if (!progress.active || !std::ranges::any_of(progress.contributions, [&](const auto& contribution) {
                     return std::ranges::contains(contribution.unitIds, piece.instanceId);
                 })) continue;
-            // 與戰鬥初始化相同，只取目前門檻，裝備轉職也沿用羈絆貢獻者判定。
+            // Matches battle initialization: use only the active threshold, including equipment-granted combo contributors.
             const auto growth = sumFightWinGrowth(content.combos()[i].thresholds[progress.activeThresholdIndex].managementRules);
             extraGrowth.maxHp += growth.maxHp;
             extraGrowth.attack += growth.attack;
@@ -850,8 +850,8 @@ std::vector<ChessEffectCatalogEntry> chessEffectCatalog(
         appendRules(
             ChessEffectCatalogSource::EquipmentSynergy,
             synergy.equipmentId,
-            // 目錄名只取裝備名：成員角色會隨配置增長，交由 sourceContext 呈現，
-            // 以免一覽選單的欄寬跟著角色數爆掉。
+            // Use only the equipment name as the catalog title; member roles grow with config and are shown via sourceContext
+            // so the overview menu column width does not blow up with role count.
             chessItemDisplayName(content, synergy.equipmentId),
             std::format("{}專屬 · {} · {} · 裝備 ID {}",
                 roles,

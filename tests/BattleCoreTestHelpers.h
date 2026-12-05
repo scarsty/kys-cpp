@@ -5,8 +5,8 @@
 #include "BattlePresentationTestHelpers.h"
 #include "BattleRuntimeRecordTestHelpers.h"
 #include "BattleRuntimeStateTestHelpers.h"
-#include "ChessCombo.h"
 #include "ChessEftIds.h"
+#include "ChessGameplayEffect.h"
 #include "Find.h"
 #include "battle/BattleAreaEffectSystem.h"
 #include "battle/BattleCore.h"
@@ -18,11 +18,12 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <filesystem>
+#include <format>
 #include <limits>
 #include <map>
 #include <optional>
@@ -749,48 +750,24 @@ inline void addTestIgnoreDefenseRule(BattleRuntimeState& state, int ownerUnitId,
         EffectActionValue{ action });
 }
 
-inline EffectRule shippedGusuMurongDamageDebuffRule()
+inline EffectRule hitOutgoingDamageDebuffRule(
+    int amountPercent = -45,
+    int durationFrames = 70)
 {
-    ChessDiagnosticCollector diagnostics;
-    const auto identity = [](std::string_view text)
-    {
-        return std::string(text);
-    };
-    const auto combos = loadChessCombos(
-        (std::filesystem::current_path() / "config" / "chess_combos.yaml").string(),
-        identity,
-        diagnostics.sink());
-    INFO("姑蘇慕容配置載入診斷數量: " << diagnostics.diagnostics().size());
-    REQUIRE_FALSE(combos.empty());
-    const auto combo = std::ranges::find_if(combos, [](const ComboDef& candidate)
-        {
-            return std::ranges::find(candidate.memberRoleIds, 113)
-                != candidate.memberRoleIds.end();
-        });
-    REQUIRE(combo != combos.end());
-    const auto threshold = std::ranges::find(
-        combo->thresholds,
-        4,
-        &ComboThreshold::count);
-    REQUIRE(threshold != combo->thresholds.end());
-    const auto rule = std::ranges::find_if(threshold->rules, [](const EffectRule& candidate)
-        {
-            if (candidate.event != EffectEvent::DamageResolved)
-            {
-                return false;
-            }
-            return std::ranges::any_of(candidate.actions, [](const EffectAction& action)
-                {
-                    const auto* damage = std::get_if<ModifyDamageAction>(&action.value);
-                    return damage
-                        && damage->perspective == DamageModifierPerspective::Outgoing
-                        && damage->operation == DamageModifierOperation::PercentAdd
-                        && damage->amount.flat == -45
-                        && damage->durationFrames == 70;
-                });
-        });
-    REQUIRE(rule != threshold->rules.end());
-    return *rule;
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextRuleId = 1;
+    REQUIRE(parseGameplayEffects(
+        YAML::Load(std::format(
+            "[{{類型: 命中削弱敵方傷害, 傷害百分比: {}, 持續幀數: {}}}]",
+            amountPercent,
+            durationFrames)),
+        effects,
+        rules,
+        nextRuleId,
+        "命中削弱敵方傷害測試"));
+    REQUIRE(rules.size() == 1);
+    return rules.front();
 }
 
 struct TestEffectRuleHandle
@@ -799,9 +776,11 @@ struct TestEffectRuleHandle
     EffectRuleId ruleId;
 };
 
-inline TestEffectRuleHandle addShippedGusuMurongDamageDebuffRule(
+inline TestEffectRuleHandle addHitOutgoingDamageDebuffRule(
     BattleRuntimeState& state,
-    int ownerUnitId)
+    int ownerUnitId,
+    int amountPercent = -45,
+    int durationFrames = 70)
 {
     const EffectSourceBinding binding{
         .kind = EffectSourceKind::Combo,
@@ -809,15 +788,17 @@ inline TestEffectRuleHandle addShippedGusuMurongDamageDebuffRule(
         .ownerUnitId = ownerUnitId,
         .sourceTeam = state.units.requireCore(ownerUnitId).team,
     };
-    const auto rule = shippedGusuMurongDamageDebuffRule();
+    const auto rule = hitOutgoingDamageDebuffRule(amountPercent, durationFrames);
     state.effectRules.append(binding, rule);
     return { binding, rule.id };
 }
 
-inline bool hasGusuMurongDamageDebuff(
+inline bool hasHitOutgoingDamageDebuff(
     const BattleRuntimeState& state,
     int ownerUnitId,
-    int targetUnitId)
+    int targetUnitId,
+    int amountPercent = -45,
+    int durationFrames = 70)
 {
     return std::ranges::any_of(
         state.effectCommands.damageModifiers,
@@ -827,9 +808,9 @@ inline bool hasGusuMurongDamageDebuff(
                 && modifier.targetUnitId == targetUnitId
                 && modifier.perspective == DamageModifierPerspective::Outgoing
                 && modifier.operation == DamageModifierOperation::PercentAdd
-                && modifier.amount == -45
+                && modifier.amount == amountPercent
                 && modifier.expiresFrameExclusive
-                == static_cast<std::int64_t>(modifier.appliedFrame) + 70;
+                == static_cast<std::int64_t>(modifier.appliedFrame) + durationFrames;
         });
 }
 

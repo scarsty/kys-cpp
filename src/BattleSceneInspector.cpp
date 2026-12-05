@@ -21,7 +21,7 @@ void drawResourceBar(UiRect frame, int value, int maximum, Color color, const ch
     Ui::label(amount, Ui::Type::body, frame.x + frame.w - width, frame.y, Ui::ink, width);
     const int barY = frame.y + 24;
     UIRenderer::getInstance()->fillRoundedRect(Ui::quietFill, frame.x, barY, frame.w, 12, 3);
-    // 無內力上限的棋子仍保留空的內力條與數值。
+    // Units with zero max MP still display an empty MP bar and numeric readout.
     const int fill = maximum > 0 ? int(std::int64_t(frame.w) * std::clamp(value, 0, maximum) / maximum) : 0;
     if (fill > 0)
     {
@@ -51,7 +51,7 @@ struct EffectCard
 
 int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> targets, UiPoint point)
 {
-    // 擁擠時選擇最靠近游標的棋子中心，避免以單位編號決定命中。
+    // In crowded clusters, pick the unit center closest to the cursor instead of breaking ties by unit ID.
     int selected = -1;
     float nearest = std::numeric_limits<float>::max();
     for (const auto& target : targets)
@@ -127,7 +127,7 @@ void drawBattleSceneInspector(
 
     const auto summary = BattleInspectorLayout::summary;
     Ui::panel(summary.x, summary.y, summary.w, summary.h);
-    // 共用面板與分隔線；資源、屬性與戰報數字各自對齊，避免多種卡片樣式並列。
+    // Share panel and dividers; align resource, attribute, and combat-stat columns cleanly instead of mixing card styles.
     UIRenderer::getInstance()->fillColor(Ui::line, 624, 576, 1, 112);
     UIRenderer::getInstance()->fillColor(Ui::line, 936, 576, 1, 112);
     Ui::asset("head", unit.headId, {320, 576, 64, 64});
@@ -170,7 +170,7 @@ void drawBattleSceneInspector(
     stat("防禦", effectAdjustedAttribute(runtime, unit.id, BattleAttribute::Defence, unit.stats.defence), 1056, 576, 88, Ui::ink);
     stat("輕功", effectAndAreaAdjustedSpeed(runtime, unit.id, unit.stats.speed), 1156, 576, 92, Ui::ink);
     const auto found = report.stats().find(unit.id);
-    // 尚未造成或承受傷害的棋子還沒有戰報項目。
+    // Units that have neither dealt nor taken damage have no combat-stat entry yet.
     const int dealt = found == report.stats().end() ? 0 : found->second.damageDealt;
     const int taken = found == report.stats().end() ? 0 : found->second.damageTaken;
     stat("造成傷害", dealt, 956, 648, 140, Ui::gold);

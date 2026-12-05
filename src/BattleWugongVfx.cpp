@@ -37,7 +37,7 @@ constexpr const FamilyDefinition& definition(BattleVfxFamily family)
     return Families[static_cast<size_t>(family)];
 }
 
-// 編譯時建立反查表。戰鬥中只需一次索引，也不依賴目錄的排列或 EFT 編號連續。
+// Build reverse lookup table at compile time for O(1) runtime lookup without relying on catalog order or contiguous EFT IDs.
 constexpr auto FamilyByEft = [] {
     constexpr int last = std::ranges::max(Families, {}, &FamilyDefinition::firstEft).firstEft + 3;
     std::array<BattleVfxFamily, last + 1> result;
@@ -59,7 +59,7 @@ int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
 int battleWaveEftId(BattleVfxFamily family)
 {
     const int wave = definition(family).waveEft;
-    // 武功換成波形時可立即使用共用波前，幾何始終由實際標籤決定。
+    // Switching a martial art to wave form immediately uses the shared wavefront; geometry is always driven by the active tag.
     return wave >= 0 ? wave : definition(BattleVfxFamily::Eft241).waveEft;
 }
 
@@ -81,7 +81,7 @@ BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, in
     const int count = std::clamp(int(direction.norm() / 24), 3, 20);
     const BattlePresentationColor core{static_cast<uint8_t>((color.r + 255) / 2),
         static_cast<uint8_t>((color.g + 255) / 2), static_cast<uint8_t>((color.b + 255) / 2), color.a};
-    // 每跳只讓一段亮芯向落點移動，餘下細線隨原有壽命淡出。
+    // Each bounce sends one bright core toward the target while the remaining thin filament fades over its normal lifetime.
     const float pulse = (frame + .5f) / 3.0f;
     strokes.reserve(count * 2);
     auto previous = from;
@@ -139,9 +139,9 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
     case EFT_QI_IMPACT: return {{.82f, .82f}, 1};
     case EFT_PALM_IMPACT: return {{.82f, .82f}, 1};
     case EFT_MERIDIAN_IMPACT: return {{.72f, .72f}, 1};
-    case 249: return {{.28f, .28f}, 1}; // 辟邪的直刺
-    case 277: return {{.28f, .34f}, 1}; // 雪山的冰鋒
-    case 261: return {{.54f, .35f}, 1}; // 鞭梢保留彎勢，收窄橫截面
+    case 249: return {{.28f, .28f}, 1}; // Bixie Sword straight thrust
+    case 277: return {{.28f, .34f}, 1}; // Xueshan icy blade
+    case 261: return {{.54f, .35f}, 1}; // Keep whip-tip curvature with a narrower cross-section
     }
     if (const auto resolved = battleVfxFamilyForEft(eftId))
     {
@@ -243,7 +243,7 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
         case BattleVisualEventType::ProjectileExpired:
         case BattleVisualEventType::ProjectileTargetLost:
         case BattleVisualEventType::ProjectileBounced:
-            // 獨立彈道已有明確 EFT，不覆寫成觸發武功的貼圖。
+            // Standalone projectiles already specify an explicit EFT; do not overwrite with the triggering martial art's texture.
             if (event.visualEffectId == magic.EffectID)
                 event.visualEffectId = magic.BattleVisualEffectID;
             break;

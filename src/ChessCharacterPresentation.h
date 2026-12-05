@@ -257,7 +257,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     return result;
 }
 
-// 戰鬥角色沿用整備／圖鑑的武學與裝備資料，數值與羈絆取自所屬陣容。
+// Battle units reuse management/compendium martial-art and equipment data, while stats and combos come from their lineup.
 inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const ChessGameContent& content,
     const ChessPreparedBattleUnitAnalysis& unit, std::span<const ChessComboMetadata> synergies)
 {

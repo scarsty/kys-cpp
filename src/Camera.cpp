@@ -69,7 +69,7 @@ bool Camera::groundRectMayBeVisible(Pointf minimum, Pointf maximum) const
     const auto center = (minimum + maximum) * .5f - position_;
     const float halfX = (maximum.x - minimum.x) * .5f;
     const float halfY = (maximum.y - minimum.y) * .5f;
-    // 只在整個區塊位於同一裁切平面外時捨棄，跨越近裁面或畫面邊緣的區塊照常處理。
+    // Discard only when the entire region lies outside a single clipping plane; regions straddling the near plane or viewport edge are still processed.
     const auto outside = [&](Pointf normal, float boundary) {
         constexpr float tolerance = .01f;
         const float farthest = dot(center, normal) + halfX * std::abs(normal.x) + halfY * std::abs(normal.y);

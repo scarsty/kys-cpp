@@ -768,7 +768,7 @@ ChessSha256 chessContentFingerprint(const ChessGameContentData& data)
         data.battleMaps,
         data.battlefields);
 
-    // 未使用 NPC 專用羈絆時維持 0.2.19 的規則指紋；啟用時仍須納入可選性差異。
+    // Preserve the 0.2.19 rule fingerprint when no NPC-only combos are used, while still hashing them when enabled.
     std::vector<int> npcOnlyComboIds;
     for (const auto& combo : data.combos)
     {

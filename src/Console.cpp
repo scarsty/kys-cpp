@@ -17,7 +17,6 @@
 #include <cstdint>
 #include <format>
 #include <functional>
-#include <initializer_list>
 #include <iostream>
 #include <print>
 #include <sstream>
@@ -32,18 +31,6 @@ namespace
 {
 
 constexpr int kShowMeTheMoneyGold = 100;
-
-YAML::Node firstNode(const YAML::Node& root, std::initializer_list<const char*> keys)
-{
-    for (const auto* key : keys)
-    {
-        if (const auto node = root[key])
-        {
-            return node;
-        }
-    }
-    return {};
-}
 
 bool loadStandaloneTeam(
     const YAML::Node& node,
@@ -94,19 +81,19 @@ bool loadStandaloneTeam(
 
     KysChess::ChessStandaloneBattleRequest request;
     request.stableBattleId = "console:test";
-    if (!loadStandaloneTeam(firstNode(config, {"我方"}), "我方", request.teams[0].pieces)
-        || !loadStandaloneTeam(firstNode(config, {"敵方", "敌方"}), "敵方", request.teams[1].pieces))
+    if (!loadStandaloneTeam(config["我方"], "我方", request.teams[0].pieces)
+        || !loadStandaloneTeam(config["敵方"], "敵方", request.teams[1].pieces))
     {
         co_return;
     }
 
-    const auto mapNode = firstNode(config, {"戰場ID", "战场ID"});
+    const auto mapNode = config["戰場ID"];
     const int mapId = mapNode ? mapNode.as<int>(-1) : -1;
     if (mapId >= 0)
     {
         request.mapId = mapId;
     }
-    const auto seedNode = firstNode(config, {"隨機種子", "随机种子"});
+    const auto seedNode = config["隨機種子"];
     const int configuredSeed = seedNode ? seedNode.as<int>(-1) : -1;
     request.rootSeed = configuredSeed >= 0
         ? static_cast<std::uint64_t>(configuredSeed)
@@ -117,7 +104,7 @@ bool loadStandaloneTeam(
         request.battleSeed = static_cast<std::uint32_t>(configuredSeed);
     }
 
-    if (const auto neigong = firstNode(config, {"內功", "内功"}))
+    if (const auto neigong = config["內功"])
     {
         for (const auto& magicId : neigong)
         {
@@ -159,7 +146,6 @@ UiTask<void> Console::run(UiFlow& ui)
         }
         code = std::move(*text);
     }
-    // 捂脸
     code = strfunc::trim(code);
     auto splits = strfunc::splitString(code, " ");
     if (splits.empty())

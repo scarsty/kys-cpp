@@ -67,7 +67,7 @@ BattleInspectorLayout makeBattleInspectorLayout(std::span<const int> cardHeights
         ++current->rowCount;
     }
     layout.page = std::clamp(page, 0, int(layout.pages.size()) - 1);
-    // 多頁時保持欄高，換頁不會讓游標下的控制位置跳動。
+    // Keep column height fixed across pages so paging does not shift controls under the cursor.
     const int height = layout.pages.size() > 1 ? 688
         : BattleInspectorLayout::effectHeader + std::max(28, layout.pages.front().height) + 12;
     layout.effects = {16, 704 - height, 276, height};

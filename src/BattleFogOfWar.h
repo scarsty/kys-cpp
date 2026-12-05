@@ -23,7 +23,7 @@ struct BattleSurfaceLight
     Color scatter{0, 0, 0, 255};
 };
 
-// 僅供場景呈現使用；視野與光照不參與戰鬥模擬或目標選擇。
+// Presentation only; vision and lighting never affect battle simulation or target selection.
 class BattleFogOfWar
 {
 public:

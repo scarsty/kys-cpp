@@ -90,7 +90,7 @@ void BattleStatusVfx::pulse(Unit& unit, Cue cue)
     auto& active = unit.pulses[style.channel];
     auto& nextAllowed = unit.nextAllowedFrames[static_cast<size_t>(cue)];
     if (frame_ < nextAllowed) return;
-    // 同類在一次完整動畫內合併，不從第一幀反覆重播；高優先提示可替換低優先提示。
+    // Merge same-category cues within one full animation instead of restarting at frame zero; higher-priority cues replace lower ones.
     if (active && appearance(active->cue).priority >= style.priority) return;
     active = Pulse{cue, frame_};
     nextAllowed = frame_ + style.durationFrames + style.repeatDelayFrames;
@@ -120,7 +120,7 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
             if (snapshot.shield > unit.current.shield || snapshot.statusShield > unit.current.statusShield
                 || snapshot.staggerShield > unit.current.staggerShield) pulse(unit, Cue::Guard);
             if (unit.current.shield > 0 && snapshot.shield == 0) pulse(unit, Cue::Break);
-            // 抵擋、落空沿用既有命中呈現，不在每次消耗時疊加大型護罩。
+            // Blocks and misses reuse existing hit presentation rather than stacking a large barrier on every charge spent.
         }
         unit.current = snapshot;
         if (!snapshot.alive) unit.pulses = {};
@@ -141,7 +141,7 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
         if (event.resourceId == BattleResourceSemanticId::MagicPoints && event.newAmount > event.previousAmount
             && event.statusId == BattleStatusSemanticId::ResourceChanged) pulse(unit, Cue::Mana);
     }
-    // 正式角色特效與結算記錄共用同一播放佇列，避免雙層提示互相抑制或重複播放。
+    // Unit VFX events and resolution logs share one playback queue so dual cues never suppress or duplicate each other.
     for (const auto& event : visualEvents)
     {
         const auto cue = roleEffectCue(event);
@@ -168,7 +168,7 @@ std::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId) const
         if (!active) continue;
         const int age = frame_ - active->start;
         const auto style = appearance(active->cue);
-        // 主體維持完整亮度，只在末四幀收尾；錨點放在身體範圍，不再懸在頭頂。
+        // Hold full brightness until the final four frames; anchor over the unit body rather than floating above the head.
         const float fade = std::min(1.0f, (style.durationFrames - age) / 4.0f);
         out.push_back({style.eftId, age, style.offset, style.scale, fade, style.durationFrames});
     }

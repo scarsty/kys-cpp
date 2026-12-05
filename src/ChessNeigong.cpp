@@ -55,7 +55,7 @@ bool loadChessNeigong(
         }
     }
 
-    // 秘籍物品依武學編號對應內功。
+    // Manual items map to neigong by martial-art ID.
     std::map<int, int> magicToItem;
     for (const auto& [id, item] : items)
         if (item.itemType == 2 && item.magicId > 0)

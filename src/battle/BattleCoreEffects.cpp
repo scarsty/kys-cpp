@@ -1057,7 +1057,7 @@ void reduceEffectCommandImpl(
                 entry.metadata.targetUnitId,
                 BattleSemanticCueFamily::Protection);
         }
-        // 逐幀維持的一幀屬性不播放通知；到期重建不代表重新獲得增益。
+        // Suppress cues for 1-frame attributes refreshed every frame; expiring and reapplying is not a new buff.
         else if (modifierApplicationShouldCue(
                      attribute->outcome,
                      attribute->modifier.stackCount)
@@ -1704,7 +1704,7 @@ void appendStatusConsumptionLog(
     int frame,
     const StatusConsumptionLogOverride& logOverride)
 {
-    // 中毒每次扣次數已有毒傷事件，不再重複寫一筆消耗。
+    // Each poison charge decrement already logs a poison damage event; skip a duplicate consumption entry.
     if (receipt.contribution.kind == BattleStatusKind::Poison)
         return;
     const auto& status = receipt.contribution;

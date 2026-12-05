@@ -273,16 +273,6 @@ void appendRoleRows(
 }
 }  // namespace
 
-std::string BattleLogEntryView::plainText() const
-{
-    std::string text;
-    for (const auto& segment : segments)
-    {
-        text += segment.text;
-    }
-    return text;
-}
-
 BattleLogViewModel BattleLogPresenter::present(
     const BattlePostBattleSummary& summary,
     const BattleReport& report) const
@@ -361,7 +351,7 @@ BattleLogViewModel BattleLogPresenter::present(
         {
             event.targetName = resolveRoleLabel(event.targetTeam, event.targetId, event.targetName);
         }
-        // 角色名稱消歧後仍保留效果來源；傷害已用武功名稱標示時不重複。
+        // Preserve the effect source after role-name disambiguation; skip if already shown as the skill name.
         if (!effectSourceName.empty() && effectSourceName != event.sourceName
             && effectSourceName != event.skillName)
         {

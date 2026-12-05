@@ -50,7 +50,7 @@ inline void drawChessCharacterStats(const ChessCharacterPresentation& character,
     }
 }
 
-// 摘要與完整資料共用項目識別、圖示、數值及語意色彩；完整效果由各容器分頁。
+// Summary and full views share item IDs, icons, values, and semantic colors; each container paginates full effects.
 inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect frame, int size, bool stacked = false)
 {
     using namespace ChessUiStyle;
@@ -144,7 +144,7 @@ inline void applyChessInspectorControl(ChessCharacterInspectorState& state, cons
     }
 }
 
-// 整備、圖鑑與遠征共用同一個檢視器；容器只負責輸入、焦點及自己的操作按鈕。
+// Management, compendium, and expedition share one inspector; each container only handles input, focus, and its own action buttons.
 inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacterPresentation& character,
     UiRect frame, ChessCharacterInspectorState& state,
     std::optional<UiRect> navigationFrame = std::nullopt, bool glossary = false)
@@ -328,7 +328,7 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                             .tooltip = std::string("下一項") + names[state.section] });
                     }
                     drawChessCharacterEntry(selected, { x + navWidth + 4, heading.y, width - navWidth * 2 - 8, heading.h }, 20, true);
-                    body.h -= 8;    // 與底部分頁及收合按鈕保留間距。
+                    body.h -= 8;    // Leave spacing above the bottom pagination and collapse buttons.
                     if (state.section == 2 && character.equipmentEditable)
                     {
                         content.controls.push_back({ .frame = UiGeometry::takeBottom(body, 44, 8),

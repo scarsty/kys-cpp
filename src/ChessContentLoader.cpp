@@ -557,7 +557,7 @@ std::optional<ChessGameContent> ChessContentLoader::load(const ChessContentLoadO
         return std::nullopt;
     }
 
-    // 具名棋戰裝備由配置提供物品定義，不依賴外部資料庫新增記錄。
+    // Named chess equipment gets its item definition from config without requiring extra records in the external database.
     for (const auto& equipment : data.equipment)
     {
         if (equipment.name.empty()) continue;

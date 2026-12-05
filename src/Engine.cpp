@@ -103,7 +103,7 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
         {
             //window_ = SDL_CreateWindowFrom(handle);
             Prop props;
-            props.set(SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, handle);    //未测试
+            props.set(SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, handle);    // Untested
             SDL_CreateWindowWithProperties(props.id());
         }
         else
@@ -146,12 +146,12 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
     //SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");    // SDL2 only; SDL3 uses SDL_SetTextureScaleMode per-texture
     //SDL_EventState(SDL_EVENT_DROP_FILE, SDL_ENABLE);
 
-    //屏蔽触摸板
+    // Ignore touchpad events
     //SDL_EventState(SDL_EVENT_FINGER_UP, SDL_DISABLE);
     //SDL_EventState(SDL_EVENT_FINGER_DOWN, SDL_DISABLE);
     //SDL_EventState(SDL_EVENT_FINGER_MOTION, SDL_DISABLE);
 
-    //手柄
+    // Game controllers
     checkGameControllers();
 
     int num_touch = 0;
@@ -315,7 +315,7 @@ void Engine::resizeMainTexture(int w, int h) const
     }
 }
 
-//创建一个专用于画场景的，后期放大
+// Create a dedicated render target for drawing scenes before upscaling.
 void Engine::createAssistTexture(const std::string& name, int w, int h)
 {
     //tex_ = createYUVTexture(w, h);
@@ -738,7 +738,7 @@ namespace
 void renderSoftwareTextureGeometry(SDL_Renderer* renderer, Texture* texture,
     std::span<const SDL_Vertex> vertices, std::span<const int> indices)
 {
-    // 軟體渲染器將部分網格轉成矩形，過程中會修改貼圖調色。
+    // The software renderer converts some meshes to quads, mutating the texture color modulation.
     SDL_FColor modulation;
     SDL_GetTextureColorModFloat(texture, &modulation.r, &modulation.g, &modulation.b);
     SDL_GetTextureAlphaModFloat(texture, &modulation.a);
@@ -841,7 +841,7 @@ void Engine::renderNormalizedTextureMesh(Texture* texture, std::span<const FPoin
     const int indexCount = static_cast<int>(indices.size());
     if (software_renderer_)
     {
-        // SDL 軟體渲染器偵測矩形時，會用顏色的步距讀取 UV。
+        // When detecting quads, the SDL software renderer reads UVs using the color stride.
         auto& vertices = texture_mesh_vertices_;
         vertices.resize(positions.size());
         for (std::size_t i = 0; i < positions.size(); ++i)
@@ -913,7 +913,7 @@ bool Engine::setFullscreen(bool enabled)
         return true;
     }
 
-    // SDL 預設使用桌面無邊框全螢幕，並保留原來的視窗位置、尺寸及最大化狀態。
+    // SDL defaults to borderless desktop fullscreen and preserves the previous window position, size, and maximized state.
     if (!SDL_SetWindowFullscreen(window_, enabled) || !SDL_SyncWindow(window_))
     {
         LOG("Changing fullscreen mode failed: {}\n", SDL_GetError());
@@ -945,7 +945,7 @@ void Engine::toggleFullscreen()
 Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimTransparent,
     Rect* alphaBounds, Texture** whiteOut)
 {
-    //屏蔽libpng的错误输出
+    // Suppress libpng stderr warnings
     DisableStream d(stderr);
     const auto decoded = decodeSpriteFromFile(filename, trimTransparent, alphaBounds != nullptr, false);
     if (!decoded.rgba)
@@ -1571,7 +1571,7 @@ void Engine::checkGameControllers()
     }
     else
     {
-        //按照游戏控制器打开
+        // Open as a game controller
         std::print("Found {} game controller(s)\n", num_joysticks);
         game_controllers_.resize(num_joysticks);
         nintendo_switch_.resize(game_controllers_.size());

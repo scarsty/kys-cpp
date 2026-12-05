@@ -1074,7 +1074,7 @@ bool ruleObservesEvent(const BoundEffectRuleView& bound,
     case EffectObservationScope::StatusHolderEventTarget:
     {
         const auto* target = transactionTargetSnapshot(context);
-        // 傷害結算分別派送攻擊者與防守者事件；持有者受擊行為只在防守者那次派送執行。
+        // Damage resolution dispatches separate attacker and defender events; holder on-hit behaviors run only on the defender dispatch.
         return context.scope.statusContribution
             && target
             && (context.event != EffectEvent::DamageResolved
@@ -1242,8 +1242,8 @@ bool ruleMatchesMagicCast(const BoundEffectRuleView& bound,
     }
     if (cast->origin == CastOriginKind::Reflection)
     {
-        // 反射 child cast 沒有武功身分；來襲武功只保留在 attack payload
-        // 作為呈現與威力 metadata，任何武功綁定規則都不可觀察此 synthetic cast。
+        // Reflected child casts have no skill identity; the incoming skill remains only in the attack payload
+        // as presentation and potency metadata, and no skill-bound rule may observe this synthetic cast.
         return false;
     }
     if (bound.rule().observation != EffectObservationScope::Owner)
@@ -3071,7 +3071,7 @@ std::vector<int> BattleEffectSystem::selectTargets(const EffectSelector& selecto
     std::array<std::byte, 4096> buffer;
     std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
     const auto targets = selectTargetsWithResource(selector, context, random, candidateFilter, &memory);
-    // 公開結果可被命令持有；不可將查詢的短期 arena 帶出此邊界。
+    // Public results may be retained by commands; do not leak the query's short-lived arena past this boundary.
     return { targets.begin(), targets.end() };
 }
 
@@ -3443,7 +3443,7 @@ const BattleCastProvenance* effectEventCastProvenance(const EffectEventPayload& 
 const BattleCastProvenance* effectCastProvenance(const EffectEventContext& context)
 {
     if (context.scope.cast) return &*context.scope.cast;
-    // 治療的施放來源只用於後續命令歸因，不限制受療者的武功規則。
+    // Cast provenance on heals is only for downstream command attribution and does not restrict the healed unit's skill rules.
     if (std::holds_alternative<HealRequestEventData>(context.payload)
         || std::holds_alternative<HealResultEventData>(context.payload)) return nullptr;
     return effectEventCastProvenance(context.payload);
@@ -3613,8 +3613,8 @@ BattleExecuteContact BattleEffectSystem::executeContactForAttack(
     const BattleEffectRuleStore& store,
     const EffectEventContext& context) const
 {
-    // 接觸判定早於命中規則；此處只辨識目前施放可觀察到的處決規則，
-    // 主、副命中的資格分別保留；目標條件、次數限制與機率留待命中時判定。
+    // Contact detection runs before hit rules; only identify execute rules observable by the current cast here,
+    // tracking primary and secondary hit eligibility separately; target conditions, activation limits, and chance are evaluated on hit.
     BattleExecuteContact contact;
     for (const auto& bound : store.rules_)
     {
@@ -3803,7 +3803,7 @@ void evaluateOrdinaryRule(
                 {
                     continue;
                 }
-                // 原始判定與賭運重擲共用一次評估額度。
+                // The initial roll and luck retry share a single evaluation quota.
                 ++evaluationCount;
                 break;
             }
@@ -4015,7 +4015,7 @@ bool BattleEffectSystem::rulesNeedStatusPrediction(
         rewriteScopedRuleContext(bound, ruleContext);
         if (!ruleAllowedByPropagation(bound, ruleContext) || !ruleMatchesMagicCast(bound, ruleContext))
             return false;
-        // 隨機選擇保守地視為可能執行；預檢不可消耗 RNG 或改變規則計時器。
+        // Treat random tie-breaks conservatively as potentially executable; preflight must not consume RNG or mutate rule timers.
         if (bound.rule().selector.tieBreak == EffectTieBreak::BattleRandom) return true;
         const auto drawsBefore = random.rawDrawCount();
         const auto targets = selectTargetsWithResource(bound.rule().selector, ruleContext, random, {}, &memory);
@@ -4104,7 +4104,7 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
             pendingCapacity += behavior.behavior->rules.size();
     }
     pendingRules.reserve(pendingCapacity);
-    // 明確保留相同 order 的插入順序，排序不再需要 stable_sort 的暫存配置。
+    // Explicitly preserve insertion order for equal orders so sorting avoids stable_sort's temporary allocation.
     const auto pendingOrderLess = [](const PendingRule& lhs, const PendingRule& rhs)
     {
         return std::tie(lhs.order, lhs.insertionOrder) < std::tie(rhs.order, rhs.insertionOrder);
@@ -4221,7 +4221,7 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
         const auto quantity = reducerLiveness->contributionQuantity(
             behavior.holderUnitId, behavior.appliedSequence, behavior.kind);
         if (!quantity) return std::nullopt;
-        // 共用層數存活時沿用事件開始的數量；本次新增層數不能追溯觸發既有 tick。
+        // While shared layers remain live, use the event-start count; newly added layers must not retroactively trigger existing ticks.
         if (statusCatalogEntry(behavior.kind).storage == StatusStorageModel::SharedLayerDebuff)
             return behavior.quantity;
         return quantity;
@@ -4266,7 +4266,7 @@ BattleEffectDispatchResult BattleEffectSystem::dispatchMerged(
             const auto ruleOrder = pending.behaviorRuleOrder;
             const auto& rule = behavior.behavior->rules[ruleOrder];
 
-            // 狀態行為的啟用狀態屬於 contribution；狀態槽維持原本每次規則求值的生命期。
+            // Status behavior activation state belongs to the contribution; state slots keep their per-rule-evaluation lifetime.
             std::pmr::map<EffectStateKey, std::int64_t> statusStateValues(&memory);
             auto& statusRuntime = (*behavior.runtime)[ruleOrder];
             auto statusContext = context;

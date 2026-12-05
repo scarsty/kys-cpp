@@ -3,7 +3,7 @@
 #include "UiActivationGate.h"
 #include "UiSession.h"
 
-// SDL 輸入、呈現與裝置狀態；由 Application 持有，生命週期涵蓋工作階段。
+// SDL input, presentation, and device state; owned by Application across the session lifetime.
 class UiSdlDriver
 {
 public:

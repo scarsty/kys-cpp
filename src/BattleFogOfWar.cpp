@@ -36,7 +36,7 @@ struct SurfaceLightMix
     BattleSurfaceLight finish(float diffuseGain) const
     {
         if (strongest == 0) return {};
-        // 最強光源保留主色；其餘光源合計只補二成，避免齊射時把材質洗成白色。
+        // Keep the strongest light's hue and cap combined secondary lights at 20% so volleys do not wash textures white.
         auto secondary = total - primary;
         const float secondaryPeak = std::max({secondary.x, secondary.y, secondary.z, 1.0f});
         secondary *= std::min(1.0f, strongest * 255.0f / secondaryPeak);
@@ -90,8 +90,8 @@ bool BattleFogOfWar::lineOfSight(int x0, int y0, int x1, int y1) const
     if (x0 < 0 || y0 < 0 || x1 < 0 || y1 < 0 || x0 > cells_ || y0 > cells_ || x1 > cells_ || y1 > cells_)
         return traceLineOfSight(x0, y0, x1, y1);
 
-    // 地圖遮擋固定，同一格內的彈道與受光網格共用射線結果。
-    // 目標牆面仍可見，因此來源與目標的順序也要保留。
+    // Map occlusion is static, so projectiles and lit meshes in the same tile share raycast results.
+    // Target walls remain visible, so source-to-target ordering must be preserved.
     const auto from = std::uint64_t(y0 * textureSize() + x0);
     const auto to = std::uint64_t(y1 * textureSize() + x1);
     const auto key = 1 + from * blockers_.size() + to;
@@ -115,7 +115,7 @@ bool BattleFogOfWar::traceLineOfSight(int x0, int y0, int x1, int y1) const
         const int decision = (1 + 2 * ix) * dy - (1 + 2 * iy) * dx;
         if (decision == 0)
         {
-            // 視線不可從兩堵牆的交角穿過。
+            // Line of sight cannot squeeze through the corner where two walls meet.
             if (blocked(x0 + sx, y0) || blocked(x0, y0 + sy)) return false;
             x0 += sx;
             y0 += sy;
@@ -132,7 +132,7 @@ bool BattleFogOfWar::traceLineOfSight(int x0, int y0, int x1, int y1) const
             y0 += sy;
             ++iy;
         }
-        // 遮擋物本身可見，其後方不可見。
+        // The occluder itself is visible; tiles behind it are not.
         if (x0 == x1 && y0 == y1) return true;
         if (blocked(x0, y0)) return false;
     }
@@ -203,7 +203,7 @@ void BattleFogOfWar::setLights(std::span<const BattleFogLight> lights)
         lights_.push_back({light, light.radius * light.radius, 1.0f / light.radius,
             static_cast<int>(std::round(light.position.x / cellSize_)),
             static_cast<int>(std::round(light.position.y / cellSize_))});
-        // 軸對齊範圍只用於粗篩，取樣時仍檢查實際距離及牆面遮擋。
+        // Axis-aligned bounds are only a broad-phase filter; sampling still checks exact distance and wall occlusion.
         const int x0 = lightBucketCoordinate(light.position.x - light.radius);
         const int x1 = lightBucketCoordinate(light.position.x + light.radius);
         const int y0 = lightBucketCoordinate(light.position.y - light.radius);
@@ -237,7 +237,7 @@ bool BattleFogOfWar::visible(Pointf position) const
 
 void BattleFogOfWar::writeTerrainShades(std::vector<Color>& shades) const
 {
-    // 戰場一開始便已探索；視野外仍保留可辨識的地形與建物。
+    // The battlefield starts explored; terrain and structures outside vision remain recognizable.
     shades.resize(visible_.size());
     std::ranges::transform(visible_, shades.begin(), [](float sight) -> Color {
         return {12, 17, 26, static_cast<std::uint8_t>(std::lerp(150.0f, 60.0f, sight))};
@@ -246,7 +246,7 @@ void BattleFogOfWar::writeTerrainShades(std::vector<Color>& shades) const
 
 Color BattleFogOfWar::spriteLight(Pointf position, Color color, bool combatRevealed) const
 {
-    // 本體只接受穩定的環境明暗，彈道的微光另按身體局部座標取樣。
+    // The base sprite uses steady ambient lighting; subtle projectile glow is sampled separately in local body coordinates.
     const float ambient = std::max(combatRevealed ? 0.92f : 0.0f,
         std::lerp(0.78f, 0.90f, visibility(position)));
     color.r = static_cast<std::uint8_t>(color.r * ambient);
@@ -298,7 +298,7 @@ void BattleFogOfWar::prepareActorLightColumn(float x, float y, float minZ, float
     column.lights_.reserve(bucket.size());
     const int cellX = static_cast<int>(std::round(x / cellSize_));
     const int cellY = static_cast<int>(std::round(y / cellSize_));
-    // 同一欄的頂點只改變高度，共用平面距離及牆面遮擋。
+    // Vertices in the same column vary only in height and share planar distance and wall occlusion.
     for (const auto index : bucket)
     {
         const auto& prepared = lights_[index];

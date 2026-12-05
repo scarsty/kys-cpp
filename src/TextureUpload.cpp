@@ -273,7 +273,7 @@ void whitenTextureSurface(SDL_Surface* surface)
     const bool rgbaBytes = surface->format == SDL_PIXELFORMAT_RGBA32 || surface->format == SDL_PIXELFORMAT_BGRA32;
     if (rgbaBytes && !SDL_SurfaceHasColorKey(surface) && !SDL_MUSTLOCK(surface))
     {
-        // 常見戰鬥圖的 RGB 為前三個位元組，直接保留解碼後的 alpha 與行距。
+        // Common battle sprites store RGB in the first three bytes; preserve decoded alpha and row pitch directly.
         auto* row = static_cast<Uint8*>(surface->pixels);
         for (int y = 0; y < surface->h; ++y, row += surface->pitch)
             for (int x = 0; x < surface->w; ++x)
@@ -295,7 +295,7 @@ void whitenTextureSurface(SDL_Surface* surface)
 SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* surface,
     SDL_Rect* alphaBounds)
 {
-    // 字型產生或解碼失敗時，沿用 SDL 的錯誤處理。
+    // Fall back to SDL's error handling when font rendering or decoding fails.
     if (!surface)
     {
         return SDL_CreateTextureFromSurface(renderer, surface);
@@ -319,7 +319,7 @@ SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surf
         }
     }
 
-    // SDL 處理色鍵轉透明度及最終紋理色彩空間；轉換不將調色烘入像素。
+    // Let SDL handle color-key transparency and final texture colorspace without baking modulation into pixels.
     auto* upload = converted ? converted : surface;
     if (alphaBounds)
     {
@@ -329,7 +329,7 @@ SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surf
             analyzeRgbaAlpha(*upload, alphaBounds, nullptr);
     }
     auto* texture = SDL_CreateTextureFromSurface(renderer, upload);
-    // 格式轉換會重設混合模式，必須恢復原始上傳的有效狀態。
+    // Format conversion resets the blend mode; restore the effective state from the original upload.
     if (texture && (!SDL_SetTextureBlendMode(texture, hasColorKey ? SDL_BLENDMODE_BLEND : blendMode)
         || !SDL_SetTextureColorMod(texture, r, g, b)
         || !SDL_SetTextureAlphaMod(texture, a)))

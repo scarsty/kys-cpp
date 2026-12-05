@@ -93,7 +93,7 @@ void renderAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAl
     }
     if (group == "chess-preparation" && id == iconId(Icon::Formation))
     {
-        // 編隊以三枚棋子的剪影表示，與其餘工具圖示共用留白，不內嵌按鈕外框。
+        // Roster icon depicts three chess-piece silhouettes, sharing tool-icon padding without an embedded button frame.
         const int unit = std::min(frame.w, frame.h);
         const int left = frame.x + (frame.w - unit) / 2, top = frame.y + (frame.h - unit) / 2;
         for (int i = 0; i < 3; ++i)

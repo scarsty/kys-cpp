@@ -35,10 +35,10 @@
 #define M_PI 3.1415926535897
 #endif
 
-//这里是底层部分，将SDL的函数均封装了一次
-//如需更换底层，则要重新实现下面的全部功能，并重新定义全部常数和类型
+// Low-level wrapper layer encapsulating SDL functions.
+// Replacing the backend requires reimplementing everything below and redefining all constants and types.
 
-//每个SDL的函数和结构通常仅出现一次，其余的均用别名
+// Each SDL function or struct typically appears once; everything else uses aliases.
 
 using AudioCallback = std::function<void(uint8_t*, int)>;
 using Renderer = SDL_Renderer;
@@ -63,20 +63,20 @@ enum Align
 
 #define WINDOWPOS_CENTERED SDL_WINDOWPOS_CENTERED
 
-//声音类型在其他文件中未使用
+// Audio spec type is unused in other files.
 using AudioSpec = SDL_AudioSpec;
-//这里直接使用SDL的事件结构
+// Use SDL's event struct directly.
 using EngineEvent = SDL_Event;
 
-//这里直接照搬SDL
-//更换底层需自己定义一套
-//好像是瞎折腾
+// Copied directly from SDL.
+// Redefine these when switching backends.
+// Probably over-abstracted.
 enum EngineEventType
 {
     EVENT_FIRST = SDL_EVENT_FIRST,
-    //按关闭按钮
+    // Quit / close button
     EVENT_QUIT = SDL_EVENT_QUIT,
-    //app事件
+    // App events
     EVENT_WILL_ENTER_BACKGROUND = SDL_EVENT_WILL_ENTER_BACKGROUND,
     EVENT_DID_ENTER_BACKGROUND = SDL_EVENT_DID_ENTER_BACKGROUND,
     EVENT_WILL_ENTER_FOREGROUND = SDL_EVENT_WILL_ENTER_FOREGROUND,
@@ -85,17 +85,17 @@ enum EngineEventType
     //window
     //BP_WINDOWEVENT = SDL_WINDOWEVENT,
     //BP_SYSWMEVENT = SDL_SYSWMEVENT,
-    //键盘
+    // Keyboard
     EVENT_KEY_DOWN = SDL_EVENT_KEY_DOWN,
     EVENT_KEY_UP = SDL_EVENT_KEY_UP,
     EVENT_TEXT_EDITING = SDL_EVENT_TEXT_EDITING,
     EVENT_TEXT_INPUT = SDL_EVENT_TEXT_INPUT,
-    //鼠标
+    // Mouse
     EVENT_MOUSE_MOTION = SDL_EVENT_MOUSE_MOTION,
     EVENT_MOUSE_BUTTON_DOWN = SDL_EVENT_MOUSE_BUTTON_DOWN,
     EVENT_MOUSE_BUTTON_UP = SDL_EVENT_MOUSE_BUTTON_UP,
     EVENT_MOUSE_WHEEL = SDL_EVENT_MOUSE_WHEEL,
-    //手柄
+    // Joystick
     EVENT_JOYSTICK_AXIS_MOTION = SDL_EVENT_JOYSTICK_AXIS_MOTION,
     EVENT_JOYSTICK_BALL_MOTION = SDL_EVENT_JOYSTICK_BALL_MOTION,
     EVENT_JOYSTICK_HAT_MOTION = SDL_EVENT_JOYSTICK_HAT_MOTION,
@@ -103,27 +103,27 @@ enum EngineEventType
     EVENT_JOYSTICK_BUTTON_UP = SDL_EVENT_JOYSTICK_BUTTON_UP,
     EVENT_JOYSTICK_ADDED = SDL_EVENT_JOYSTICK_ADDED,
     EVENT_JOYSTICK_REMOVED = SDL_EVENT_JOYSTICK_REMOVED,
-    //游戏控制器
+    // Gamepad
     EVENT_GAMEPAD_AXIS_MOTION = SDL_EVENT_GAMEPAD_AXIS_MOTION,
     EVENT_GAMEPAD_BUTTON_DOWN = SDL_EVENT_GAMEPAD_BUTTON_DOWN,
     EVENT_GAMEPAD_BUTTON_UP = SDL_EVENT_GAMEPAD_BUTTON_UP,
     EVENT_GAMEPAD_ADDED = SDL_EVENT_GAMEPAD_ADDED,
     EVENT_GAMEPAD_REMOVED = SDL_EVENT_GAMEPAD_REMOVED,
     EVENT_GAMEPAD_REMAPPED = SDL_EVENT_GAMEPAD_REMAPPED,
-    //触摸
+    // Touch
     EVENT_FINGER_DOWN = SDL_EVENT_FINGER_DOWN,
     EVENT_FINGER_UP = SDL_EVENT_FINGER_UP,
     EVENT_FINGER_MOTION = SDL_EVENT_FINGER_MOTION,
     EVENT_FINGER_CANCELED = SDL_EVENT_FINGER_CANCELED,
 
-    //剪贴板
+    // Clipboard
     EVENT_CLIPBOARD_UPDATE = SDL_EVENT_CLIPBOARD_UPDATE,
-    //拖放文件
+    // Drag and drop
     EVENT_DROP_FILE = SDL_EVENT_DROP_FILE,
-    //渲染改变
+    // Render events
     EVENT_RENDER_TARGETS_RESET = SDL_EVENT_RENDER_TARGETS_RESET,
 
-    //窗口事件
+    // Window events
     EVENT_WINDOW_SHOWN = SDL_EVENT_WINDOW_SHOWN,
     EVENT_WINDOW_HIDDEN = SDL_EVENT_WINDOW_HIDDEN,
     EVENT_WINDOW_EXPOSED = SDL_EVENT_WINDOW_EXPOSED,
@@ -273,7 +273,7 @@ public:
         return &e;
     }
 
-    // 圖形相關
+    // Graphics
     int init(void* handle = nullptr, int handle_type = 0, int maximized = 0, const std::string& str = "");
 
     Window* getWindow() const { return window_; }
@@ -320,7 +320,7 @@ public:
     void resizeMainTexture(int w, int h) const;
     void createAssistTexture(const std::string& name, int w, int h);
     Texture* cloneTexture(Texture* source) const;
-    void setPresentPosition(Texture* tex);    //設定貼圖的位置
+    void setPresentPosition(Texture* tex);    // Set presentation position for texture
     void commitPresentPosition(Texture* tex, const EngineEvent& event);
 
     //void getPresentSize(int& w, int& h) { w = rect_.w; h = rect_.h; }
@@ -452,7 +452,7 @@ public:
 
     int getRenderTimes() const { return render_times_; }
 
-    //除了纹理管理器和字体管理器，其余的类都只能使用string来标识纹理，避免泄露
+    // Classes other than TextureManager and Font should identify textures by string name to avoid leaks.
     void createRenderedTexture(const std::string& name, int w, int h);
     void destroyTexture(const std::string& name);
     void renderTextureToMain(const std::string& name);
@@ -461,7 +461,7 @@ public:
 
     void setRenderTarget(const std::string& name) { setRenderTarget(tex_map_[name]); }
 
-    // 聲音相關
+    // Audio
     void pauseAudio(int pause) const
     {
         if (pause)
@@ -496,7 +496,7 @@ public:
 
     static void putAudioStreamCallback(void* userdata, SDL_AudioStream* stream, int additional_amount, int total_amount);
 
-    // 事件相關
+    // Events
     static void delay(double t)
     {
 #ifdef __EMSCRIPTEN__
@@ -552,7 +552,7 @@ public:
 
     void checkGameControllers();
 
-    // UI 相關
+    // UI
     Surface* createTextSurface(const std::string& fontname, const std::string& text, int size, Color c);
     int showMessage(const std::string& content) const;
     struct SquareTextureDraw
@@ -562,13 +562,13 @@ public:
     };
     void renderSquareTextures(std::span<const SquareTextureDraw> draws);
 
-    //标题;
+    // Window title
     std::string title_;
 
     int saveScreen(const char* filename) const;
     int saveTexture(Texture* tex, const char* filename) const;
 
-    //输入相关
+    // Text input
     void startTextInput() { SDL_StartTextInput(window_); }
 
     void stopTextInput() { SDL_StopTextInput(window_); }
@@ -610,7 +610,7 @@ private:
     double presented_fps_{ };
     int fps_sample_frames_{ };
 
-    int window_mode_ = 0;    //0-窗口和渲染器自行创建，1-窗口和渲染器由外部创建
+    int window_mode_ = 0;    // 0: window/renderer created internally; 1: provided externally
     bool renderer_self_ = false;
     bool software_renderer_{};
 

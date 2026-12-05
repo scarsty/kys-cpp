@@ -8,7 +8,7 @@ void Button::draw()
     const bool hovered = enabled() && (getState() != NodeNormal || focused);
     if (resize_with_text_ && !text_.empty())
     {
-        // 文字選單保留獨立的懸停邊框；固定尺寸的棋局按鈕沿用平面樣式。
+        // Text menu items keep a distinct hover border; fixed-size chess buttons use the flat style.
         const bool pressed = enabled() && getState() == NodePress;
         const int x = x_ + (pressed ? 2 : hovered ? 1 : 0);
         const int y = y_ + (pressed ? 2 : 0);

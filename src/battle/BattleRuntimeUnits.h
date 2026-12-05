@@ -144,7 +144,7 @@ struct BattleRuntimeUnitRecord
     {
         assert(amount >= 0);
         int consumed = std::max(0, core.shield - amount);
-        // 有上限的來源護盾優先承傷，消耗後可由該來源重新補充。
+        // Capped source shields absorb damage first and can be replenished by their source after depletion.
         for (auto& shield : sourceShields)
         {
             const int absorbed = std::min(consumed, shield.amount);

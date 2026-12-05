@@ -71,7 +71,7 @@ bool UiLoop::collectResult()
 boost::cobalt::promise<void> UiLoop::supervise(UiTask<void> task, boost::asio::executor_arg_t, boost::asio::any_io_executor)
 {
     auto work = boost::asio::make_work_guard(context_);
-    // 等 SDL_AppInit 返回並啟動平台迴圈後，才執行介面流程。
+    // Defer starting UI flows until SDL_AppInit returns and the platform loop is running.
     co_await boost::asio::post(boost::cobalt::use_op);
     co_await boost::cobalt::left_race(std::move(task), pump());
 }
@@ -106,7 +106,7 @@ UiTask<void> UiLoop::pump()
         const auto now = std::chrono::steady_clock::now();
         if (now >= nextAnimationTick_)
         {
-            // 繪製跟隨 SDL；遊戲動畫維持原有節拍，不隨螢幕更新率加速。
+            // Rendering follows SDL; game animation keeps its fixed cadence regardless of display refresh rate.
             nextAnimationTick_ += animationInterval_;
             if (nextAnimationTick_ <= now)
             {

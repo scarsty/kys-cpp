@@ -128,7 +128,7 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
             auto effect = found->create(values);
             auto compiled = effect->buildRules();
             assert(!compiled.empty());
-            // 玩法定義使用效果內的規則 ID；綁定前將容量參照轉成全域規則 ID。
+            // Gameplay definitions use effect-local rule IDs; remap capacity references to global rule IDs before binding.
             for (auto& rule : compiled)
             {
                 if (!rule.statusProducerFamilyRuleId) continue;

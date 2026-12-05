@@ -127,8 +127,8 @@ struct BattleHealResult
     int appliedAmount{};
 };
 
-// 傷害交易在自己的 snapshot 內已完成的治療。runtime 邊界只負責
-// 登記 transaction ID 與發出 typed 事件，不可再次改寫 HP。
+// Healing already completed inside a damage transaction's own snapshot. The runtime boundary
+// only registers the transaction ID and emits typed events without modifying HP again.
 struct BattleResolvedHealTransaction
 {
     BattleHealResult result;

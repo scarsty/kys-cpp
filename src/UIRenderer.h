@@ -140,7 +140,7 @@ class UIRenderer::Drawing
     std::vector<Command> commands_;
 };
 
-// 將同步繪製直接記錄到指定內容；離開範圍後恢復外層的繪製目的地。
+// Records synchronous draw calls directly into the target surface/context and restores the outer destination on scope exit.
 class UIRenderer::Recording
 {
 public:

@@ -106,7 +106,7 @@ inline ChessTalentFactTableMetrics measureChessTalentFactTable(
     };
 }
 
-// 固定可讀字級，按完整資料列分頁；過長的單列按文字行延續。
+// Fixed readable font size paginated by full rows; overly long single rows wrap across text lines.
 inline std::vector<ChessTalentPresentation> paginateChessTalentFacts(
     const ChessTalentPresentation& presentation, int width, int height, int fontSize)
 {

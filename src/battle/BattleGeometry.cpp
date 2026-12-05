@@ -52,7 +52,7 @@ double battleAttackReach(
     double meleeAttackHitRadius,
     double heavyAttackReach)
 {
-    // 環形從施術者身邊擴散，出招距離以近戰為基準，波前可越過前排。
+    // Rings expand from around the caster; cast range is based on melee reach while the wave front can pass over the frontline.
     if (form == BattleAttackForm::Ring)
         return std::min(movement.maxRangedReach, movement.meleeAttackReach + movement.tileWidth * tags.ring.extraReachTiles);
     double reach{};

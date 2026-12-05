@@ -31,8 +31,8 @@ int Font::utf8DisplayWidth(unsigned char c)
     return KysChess::utf8DisplayTextCharacterWidth(c);
 }
 
-//此处仅接受utf8，将绘制调用加入延迟队列
-//返回值为估算的行数
+// Accepts UTF-8 only and queues draw calls for deferred rendering.
+// Returns the estimated line count.
 int Font::draw(const std::string& text, int size, int x, int y, Color color, uint8_t alpha)
 {
     if (text.empty() || size <= 0 || alpha == 0)

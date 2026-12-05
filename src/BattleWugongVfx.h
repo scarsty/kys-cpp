@@ -25,7 +25,7 @@ inline constexpr int BattleStatusLastEft = 328;
 int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase);
 int battleWaveEftId(BattleVfxFamily family);
 std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId);
-// 收集執行時可繪製的分鏡、近戰短擊與波前，也支援獨立單組 EFT。
+// Collects renderable runtime frames, melee strikes, and wavefronts, as well as standalone single-EFT effects.
 void collectBattleVfxAssets(std::set<int>& assets, int effectId, bool needsWave = false);
 
 struct BattleVfxProfile
@@ -35,7 +35,7 @@ struct BattleVfxProfile
     int flightEftId{};
 };
 
-// 波前與多目標接觸共用較小的顯示比例，以免覆蓋棋子。
+// Wavefronts and multi-target contacts share a smaller scale so they do not obscure units.
 constexpr float battleFormVfxScale(KysChess::Battle::BattleAttackForm form)
 {
     using enum KysChess::Battle::BattleAttackForm;
@@ -78,7 +78,7 @@ struct BattleVfxSprite
     int durationFrames{};
 };
 
-// 長度與橫截面分開控制；齊射時維持亮芯可讀，不以大片光霧遮住棋子。
+// Control length and cross-section separately so volleys keep a crisp bright core without burying units in glow.
 struct BattleVfxSpriteAppearance
 {
     Pointf scale{1, 1};
@@ -90,7 +90,7 @@ BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId);
 std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId);
 int battleWugongEftId(const BattleVfxProfile& profile, BattleVfxPhase phase);
 float battleWugongBodyLength(const BattleVfxProfile& profile);
-// 僅在 GUI 邊界解析武功配置；模擬使用的命中音效與結算資料不變。
+// Resolve martial-art visual config only at the GUI boundary; simulation hit sounds and resolution data stay unchanged.
 void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
     const KysChess::ChessGameContent& content);
 

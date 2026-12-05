@@ -11,7 +11,7 @@ struct SceneEntry
     int facing{ };
 };
 
-// 主地圖與子場景共用的探索、移動及座標轉換。
+// Shared exploration, movement, and coordinate conversion for the main map and sub-scenes.
 class Scene : public UiScreen<int>
 {
 public:

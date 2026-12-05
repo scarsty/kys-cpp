@@ -94,7 +94,7 @@ struct ChessTermSpan
     std::size_t end{};
 };
 
-// 同一位置優先完整詞條，例如「處決傷害」或「狀態護盾」。
+// Prefer the longest matching term at a given offset (e.g., compound terms over shorter prefixes).
 inline std::vector<ChessTermSpan> chessEffectTerms(std::string_view text)
 {
     std::vector<ChessTermSpan> terms;

@@ -50,7 +50,7 @@ struct BattlePendingDamageIntent
     BattleAttackProvenance provenance;
     CastWorkToken delayedCastWork;
     EffectDamageOrigin effectOrigin = EffectEnvironmentDamageOrigin{};
-    // 非零時，這筆傷害完成後會釋放同一效果動作序列的後續命令。
+    // When non-zero, completing this damage releases subsequent commands in the same effect action sequence.
     std::uint64_t effectCommandContinuationId{};
 };
 

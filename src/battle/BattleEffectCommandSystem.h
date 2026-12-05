@@ -135,7 +135,7 @@ struct BattlePoisonConversion
 {
     ConfigurePoisonConversionAction config{};
     EffectSourceBinding binding;
-    // 保留實際治療回執，所有目標共用滑動幀窗口。
+    // Retains actual heal receipts across a sliding frame window shared by all targets.
     std::vector<std::pair<int, int>> healingHistory;
 
     int remainingAllowance(int frame, int maxHp);
@@ -362,8 +362,8 @@ public:
         const BattleEffectCommandRuntimeState& runtime,
         const BattleAttributeQuery& query);
 
-    // 戰鬥初始化尚未建立 BattleRuntimeState；持久屬性仍須沿用與
-    // runtime 完全相同的疊加與 sequence 規則。
+    // BattleRuntimeState does not exist yet during battle initialization; persistent attributes
+    // must still follow the exact same stacking and sequence rules as runtime.
     static BattleAttributeEffectResult applyPersistentAttributeModifier(
         BattleEffectCommandRuntimeState& runtime,
         const EffectCommandMetadata& metadata,
@@ -410,7 +410,7 @@ public:
         int frame,
         std::uint64_t* nextNegativeEffectSequence = nullptr);
 
-    // 回傳順序固定為 instance sequence；All channel 可符合任何實際傷害種類。
+    // Returned in fixed instance sequence order; the All channel matches any concrete damage kind.
     static std::vector<BattleDamageModifierInstance> queryDamageModifiers(
         const BattleRuntimeState& state,
         const BattleDamageModifierQuery& query);
@@ -423,7 +423,7 @@ public:
         BattleRuntimeState& state,
         int frame);
 
-    // 查詢與回執皆依穩定 sequence 排序；吸收值是在格擋／單次上限後、護盾前結算。
+    // Queries and receipts are ordered by stable sequence; absorption applies after block/single-hit cap and before shields.
     static std::vector<BattleDamageAbsorptionLayer> queryDamageAbsorptions(
         const BattleRuntimeState& state,
         int targetUnitId,

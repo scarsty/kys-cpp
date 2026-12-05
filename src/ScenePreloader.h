@@ -36,7 +36,7 @@ struct LoadProgress
     }
 };
 
-// 各階段保留固定比重，群組內依逐張貼圖更新；查閱進度不觸發資源 I/O。
+// Each stage keeps a fixed weight and updates per texture within a group; querying progress does not trigger asset I/O.
 class LoadQueue
 {
 public:
@@ -194,7 +194,7 @@ private:
     std::string background_;
 };
 
-// 載入提示的生命週期由呼叫端的區域變數持有，資料操作直接順序執行。
+// The loading prompt lifetime is owned by a caller local variable; data operations run sequentially.
 class Loading
 {
 public:

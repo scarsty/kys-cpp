@@ -5,7 +5,7 @@
 #include "Widget.h"
 #include <cmath>
 
-// 自繪內容也能使用的捲動控制項；擷取、拖曳及鍵盤行為由控制項持有。
+// Scrollable widget usable with custom-drawn content; owns capture, dragging, and keyboard scrolling.
 class UiScrollArea : public Widget
 {
 public:
@@ -70,7 +70,7 @@ public:
         }
     }
 
-    // 畫面的捲動快捷操作也使用此命令，不重新分派子控制項的輸入。
+    // Screen scroll shortcuts invoke this command directly without redispatching child input.
     bool scroll(UiNavigation navigation)
     {
         if ((keys_ != Keys::All && navigation.dx()) || (keys_ == Keys::Pages && navigation.dy()))
@@ -164,7 +164,7 @@ public:
 protected:
     bool onNavigate(UiNavigation navigation) override { return scroll(navigation); }
 
-    // 使用按下與放開時各自的內容座標，期間捲動不會誤認為同一列。
+    // Receives content coordinates at press and release separately so intermediate scrolling does not misidentify a row.
     virtual bool onTap(UiPoint start, UiPoint end) { return true; }
 
     UiPoint contentPoint(UiPoint point) const

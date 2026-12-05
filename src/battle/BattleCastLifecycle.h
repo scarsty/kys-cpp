@@ -77,7 +77,7 @@ struct BattleCastProvenance
     int magicId = -1;
     bool ultimate = false;
     CastOriginKind origin = CastOriginKind::Normal;
-    // 施放層級的預設政策；個別攻擊可在下方 provenance 覆寫。
+    // Cast-level default policy; individual attacks may override this in their provenance below.
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
 
     bool valid() const { return rootCastId.valid() && castId.valid(); }
@@ -86,7 +86,7 @@ struct BattleCastProvenance
 struct BattlePendingAttackProvenance
 {
     BattleCastProvenance cast;
-    // 此攻擊的實際政策，不必與 cast 的預設政策相同。
+    // Effective policy for this attack; need not match the cast's default policy.
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
     BattleAttackOriginKind origin = BattleAttackOriginKind::CastDerived;
     std::optional<BattleAttackId> parentAttackId;
@@ -101,7 +101,7 @@ struct BattlePendingAttackProvenance
 struct BattleAttackProvenance
 {
     BattleCastProvenance cast;
-    // 此攻擊的實際政策，不必與 cast 的預設政策相同。
+    // Effective policy for this attack; need not match the cast's default policy.
     CastPropagationPolicy propagation = CastPropagationPolicy::SourceRules;
     BattleAttackOriginKind origin = BattleAttackOriginKind::CastDerived;
     BattleAttackId attackId;
@@ -110,7 +110,7 @@ struct BattleAttackProvenance
     bool rootAttack = false;
     bool mainProjectile = true;
     SharedHitGroupId sharedHitGroupId{ };
-    // 命中時結算；近戰濺射先分攤威力，再將觸發倍率封頂於一倍。
+    // Resolved on hit; melee splash splits potency first, then caps the proc multiplier at 1x.
     std::int64_t hitPotencyBasisPoints = 10'000;
 
     double hitProcChancePct(std::optional<int> baseChancePct) const;
@@ -292,7 +292,7 @@ struct BattleCastLifecycleSnapshot
     std::vector<BattleCastWorkSnapshot> work;
 };
 
-// 預測的值邊界包含全部可執行狀態；報告歷史由 lifecycle 另外持有。
+// Value boundary for prediction covering all executable state; report history is held separately by lifecycle.
 class BattleCastExecutionState
 {
 public:
@@ -353,7 +353,7 @@ public:
         BattleCastId parentCastId,
         const BattleChildCastRequest& request);
     void cancelPlannedCast(const BattleCastStart& start, int frame);
-    // 攻擊與跨幀佇列應先完成各自 token；此函式會終止其餘工作並永久丟棄事件。
+    // Attacks and cross-frame queues should complete their tokens first; this cancels remaining work and permanently discards events.
     void cancelOutstandingForBattleEnd(int frame);
 
     BattleAttackReservation reserveAttack(

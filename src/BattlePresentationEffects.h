@@ -19,7 +19,7 @@
 
 struct BattleAreaEffectSnapshot
 {
-    // 與區域壽命使用相同的模擬幀；不隨死亡停格或慢動作的場景更新前進。
+    // Uses the same simulation frames as area lifetimes; does not advance during death hitstop or slow-motion scene ticks.
     int frame{ };
     std::vector<KysChess::Battle::BattleAreaPresentation> areas;
 };
@@ -124,16 +124,16 @@ inline std::uint8_t battleAttackRenderAlpha(const BattleAttackEffect& effect)
 {
     if (effect.FollowUnitId >= 0) return effect.Tint.a;
     assert(effect.TotalFrame > 0);
-    // 遠程命中先讀出武功本身的分鏡，再於末段淡出。六脈沿用原有收光節奏。
+    // Ranged impacts play through the martial art's own frames before fading at the end; Six-Meridian keeps its original fade cadence.
     const bool rangedContact = effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
         && effect.WugongPhase == BattleVfxPhase::Impact && effect.VisualEffectId != KysChess::EFT_MERIDIAN_IMPACT;
     int fadeFrames = rangedContact ? 3 : 8;
     if (usesOrdinaryRangedArt(effect))
     {
-        // 飛行靠手前裁切出招。命中保留頭四幀的亮芯，餘下分鏡逐漸收光。
+        // Flight reveals by clipping ahead of the hand plane; impact holds a bright core for the first four frames, then fades across the rest.
         if (effect.WugongPhase == BattleVfxPhase::Flight)
         {
-            // 單體彈在接觸時交給落點動畫，避免幀末的彈頭穿出受擊者。
+            // Hand single-target projectiles off to the impact animation on contact so the tip does not poke through the target.
             if (!effect.Through && effect.ImpactFrames > 0) return 0;
             fadeFrames = 3;
         }
@@ -152,7 +152,7 @@ inline float battleProjectileReveal(const BattleAttackEffect& effect, Pointf hea
     if (!effect.HasLaunchPose || !ray) return 1.0f;
     auto direction = effect.RenderDirection;
     direction.normXYTo(1.0f);
-    // 只揭露已離開共用手部平面的部分，側翼方向使用前向投影距離。
+    // Reveal only the portion past the shared hand plane, using forward-projected distance for flanking angles.
     const auto offset = head - effect.LaunchMuzzle;
     const float distance = offset.x * direction.x + offset.y * direction.y;
     const float bodyLength = effect.WugongVfx ? battleWugongBodyLength(*effect.WugongVfx)
@@ -164,7 +164,7 @@ inline void recordBattleProjectilePosition(BattleAttackEffect& effect, Pointf po
 {
     if (effect.AttackForm != KysChess::Battle::BattleAttackForm::Ranged) return;
     if (effect.WugongPhase == BattleVfxPhase::Strike) return;
-    // 新素材已有短尾，只保留真正彈體；舊素材仍使用位置殘影。
+    // New assets already include a short tail so only the actual projectile is drawn; legacy assets still use positional afterimages.
     if (effect.WugongVfx) return;
     if (effect.HasLaunchPose && effect.Frame < 4) return;
     if ((position - effect.Pos).norm() > 0.5f)
@@ -252,7 +252,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
     const float strength = transient ? (1 - age) * (1 - age) : .8f;
     if (impact && effect.ImpactFrames > 0)
     {
-        // 接觸光固定在命中點，與身體高度的局部受光分開衰減。
+        // Contact flash stays anchored at the impact point and decays separately from body-height local lighting.
         const float fade = float(effect.ImpactFrames) / BattleImpactLightFrames;
         const float radius = usesOrdinaryRangedArt(effect) ? 80.0f : 115.2f;
         lights.push_back({effect.ImpactPosition, radius, color, 1.25f * fade * fade, 0});
@@ -264,7 +264,7 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
         directional ? .95f * strength * alpha * release : .25f * strength * alpha});
 }
 
-// 兩種視角共用實際位置殘影；不以速度外推，以免反彈後尾跡穿牆。
+// Both views share actual-position trails rather than extrapolating by velocity, preventing tails from clipping through walls after a bounce.
 inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
     const BattleAttackEffect& effect, Pointf position)
 {

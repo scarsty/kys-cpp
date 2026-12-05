@@ -23,7 +23,7 @@ inline constexpr Color actionHoverFill{ 132, 111, 69, 235 };
 inline constexpr Color disabledFill{ 69, 62, 49, 190 };
 inline constexpr Color positive{ 184, 204, 164, 255 };
 inline constexpr Color negative{ 218, 159, 146, 255 };
-// 戰場血條同時負責敵我辨識，保留比介面提示更鮮明的綠／紅。
+// Battlefield health bars also distinguish teams, so keep more vivid green/red than general UI cues.
 inline constexpr Color allyHealth{ 0, 255, 0, 255 };
 inline constexpr Color enemyHealth{ 255, 0, 0, 255 };
 inline constexpr Color mana{ 55, 125, 255, 255 };
@@ -213,7 +213,7 @@ inline void attentionOutline(UiRect frame, Color color, int thickness = 3)
 
 inline void bannedOutline(UiRect frame)
 {
-    // 內縮常亮紅框，保留外緣的鍵盤焦點與底部選取標記。
+    // Inset steady red border so the outer keyboard focus ring and bottom selection marker remain visible.
     constexpr int inset = 5;
     UIRenderer::getInstance()->drawRoundedRect(negative, frame.x + inset, frame.y + inset,
         frame.w - inset * 2, frame.h - inset * 2, Spacing::controlCorner);

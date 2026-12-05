@@ -34,7 +34,7 @@ inline ChangelogData parseChangelog(std::string_view markdown)
     {
         markdown.remove_prefix(3);
     }
-    // 歷史版本的標題層級不一致，以日期及版本號區分版本與分類。
+    // Historical releases use inconsistent heading levels; distinguish releases from sections by date and version.
     static const std::regex releaseHeading(
         R"(^(?:(\d{4}-\d{2}-\d{2})[ \t]+)?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?(?:[ \t]+.*)?)$)");
     ChangelogData data;

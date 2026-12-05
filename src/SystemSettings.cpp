@@ -63,7 +63,7 @@ void SystemSettings::clamp(SystemSettingsData& data)
 void SystemSettings::applyRuntime()
 {
     auto* engine = Engine::getInstance();
-    // 設定先於視窗載入；初始化完成後再套用桌面全螢幕模式。
+    // Settings load before the window exists; apply desktop fullscreen after initialization.
     if (Engine::supportsDesktopFullscreen() && engine->getWindow())
     {
         if (!engine->setFullscreen(data_.borderlessFullscreen))

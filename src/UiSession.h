@@ -50,11 +50,11 @@ private:
     bool presented_{ };
 };
 
-// 主執行緒的呈現與輸入工作階段；視覺父子關係不參與流程管理。
+// Main-thread presentation and input session; visual parent-child hierarchy does not participate in flow management.
 class UiSession
 {
 public:
-    // 平台邊界：正式工作階段使用 SDL；測試可提供記憶體中的輸入與呈現器。
+    // Platform boundary: production sessions use SDL, while tests supply in-memory input and rendering.
     struct Driver
     {
         std::function<void()> present;
@@ -76,7 +76,7 @@ public:
     UiSession(const UiSession&) = delete;
     UiSession& operator=(const UiSession&) = delete;
 
-    // 僅限應用程式入口；流程結束或收到關閉通知後，取消並等待其餘工作。
+    // Application entry point only; cancels and awaits remaining tasks once the flow finishes or shutdown is requested.
     void start(UiTask<void> application, UiTask<void> system);
 
     bool iterate() { return loop_.iterate(); }

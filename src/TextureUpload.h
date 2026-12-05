@@ -38,7 +38,7 @@ DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source);
 SDL_Palette* whiteAlphaPalette();
 bool rendererSupportsNativeIndex8(SDL_Renderer* renderer);
 
-// 借用表面，以統一格式上傳；保留原始上傳的色彩與混合語意。
+// Upload a borrowed surface in a normalized format while preserving the original color and blend semantics.
 SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* surface,
     SDL_Rect* alphaBounds = nullptr);
 // Create a white-tinted alpha mask texture (INDEX8 if natively supported, else RGBA32), reusing pre-extracted alpha bytes.

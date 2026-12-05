@@ -1647,7 +1647,7 @@ bool validateActionPayload(
                         }
                         else if constexpr (std::is_same_v<M, RecordMaximumDamageAction>)
                         {
-                            // 只有封閉 enum 欄位，沒有額外數值限制。
+                            // Only closed enum fields; no additional numeric constraints.
                         }
                         else
                         {
@@ -1672,7 +1672,7 @@ bool validateActionPayload(
             else if constexpr (std::is_same_v<T, MakeIncomingAttackMissAction>
                 || std::is_same_v<T, BlockPositiveDamageAction>)
             {
-                // 純旗標動作，沒有 payload 可驗證。
+                // Pure flag action with no payload to validate.
             }
             else
             {

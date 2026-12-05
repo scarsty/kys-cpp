@@ -8,7 +8,7 @@ namespace KysChess::GameplayEffects
 namespace
 {
 
-// 屬性以有限名稱選擇；加成運算由屬性語意決定。
+// Attributes are selected from a fixed set of names; bonus operation is determined by attribute semantics.
 constexpr std::array<std::string_view, 7> AttributeNames{
     "攻擊", "防禦", "速度", "格擋率", "閃避率", "暴擊率", "暴擊傷害"
 };

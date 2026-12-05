@@ -32,8 +32,8 @@ struct ChessReplayAuditResult
     std::unique_ptr<ChessGameSession> reconstructedSession;
 };
 
-// 序號 0 為初始局面，其餘回呼只發生在操作證據通過驗證之後。
-// 完整重播及存檔快照是否有效，仍須以最終驗證結果為準。
+// Index 0 is the initial state; subsequent callbacks fire only after each action's proof passes verification.
+// Overall validity of the full replay and save snapshot is determined by the final verification result.
 using ChessReplayObserver = std::function<void(std::size_t, const ChessGameSession&)>;
 
 class ChessReplayAudit

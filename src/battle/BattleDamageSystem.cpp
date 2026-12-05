@@ -110,7 +110,7 @@ void applyBattleDamageReduction(
     }
     const int cappedRemaining = cappedBattleDamageRemainingBasisPoints(
         remainingDamageBasisPoints, reductionPct);
-    // 先除後乘，保留餘數，避免極大傷害乘以基點時溢位。
+    // Divide before multiplying while preserving the remainder to avoid overflow when scaling huge damage by basis points.
     damage = BattleFixed::fromRaw(
         damage.raw() / remainingDamageBasisPoints * cappedRemaining
         + damage.raw() % remainingDamageBasisPoints * cappedRemaining
@@ -750,7 +750,7 @@ BattleDamageModifierResult BattleDamageSystem::applyModifiers(const BattleDamage
     {
         damage -= BattleFixed::fromInteger(input.defender.flatDamageReduction);
     }
-    // 固定減傷可完全抵消傷害，後續倍率不可放大負值。
+    // Flat damage reduction can fully negate damage; subsequent multipliers must not amplify negative values.
     damage = std::max(BattleFixed{}, damage);
     if (input.defender.damageReductionPct > 0)
     {

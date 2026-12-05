@@ -12,8 +12,8 @@
 namespace KysChess::Battle
 {
 
-inline constexpr int YellowSandWhipMagicId = 78;       // 黃沙萬里鞭
-inline constexpr int DemonSubduingStaffMagicId = 86;   // 伏魔杖法
+inline constexpr int YellowSandWhipMagicId = 78;       // Yellow Sand Whip
+inline constexpr int DemonSubduingStaffMagicId = 86;   // Demon-Subduing Staff
 
 inline constexpr std::optional<BattleAreaVisualStyle> battleAreaVisualStyleForMagicId(int magicId)
 {
@@ -21,8 +21,8 @@ inline constexpr std::optional<BattleAreaVisualStyle> battleAreaVisualStyleForMa
     {
     case YellowSandWhipMagicId: return BattleAreaVisualStyle::Sand;
     case DemonSubduingStaffMagicId: return BattleAreaVisualStyle::ProtectiveWard;
-    case 96: return BattleAreaVisualStyle::ProtectiveWard; // 羅漢伏魔功
-    case 66: return BattleAreaVisualStyle::Fire; // 火焰刀法
+    case 96: return BattleAreaVisualStyle::ProtectiveWard; // Arhat Demon-Subduing Art
+    case 66: return BattleAreaVisualStyle::Fire; // Flame Saber
     default: return std::nullopt;
     }
 }

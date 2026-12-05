@@ -38,7 +38,7 @@ struct ChessPreparationCombo
     ChessComboProgress progress;
 };
 
-// 摘要與完整清單共用排序；未啟動的高計數羈絆不擠走已啟動項目。
+// Summary and full list share sorting so high-count inactive combos never displace active ones.
 inline std::vector<ChessPreparationCombo> chessPreparationCombos(
     const ChessSessionState& state, const ChessGameContent& content)
 {
@@ -62,7 +62,7 @@ inline std::vector<ChessPreparationCombo> chessPreparationCombos(
     return result;
 }
 
-// 整備只保存穩定識別碼；出售、合成或刷新後，不把舊選取轉給同一格的新棋子。
+// Management stores only stable IDs; selling, merging, or refreshing never transfers an old selection to a new unit in the same slot.
 struct ChessPreparationSelection
 {
     int instanceId = -1;
@@ -86,8 +86,8 @@ struct ChessPreparationSelection
     }
 };
 
-// 第一次點選鎖定操作，第二次才執行。觸控花費與出售共用。
-// 不設時間限制，讓玩家能讀完資訊；切換操作、取消或開啟模態時解除。
+// First tap arms the action, second tap commits it; shared by touch purchases and sells.
+// No timeout so players can finish reading; cleared on action switch, cancel, or opening a modal.
 struct ChessPreparationConfirmation
 {
     std::string armedKey;
@@ -123,8 +123,8 @@ enum class ChessPreparationView
     Neigong
 };
 
-// 整備的顯示順序保留原有位置，新上／下陣的棋子排在目的地末尾。
-// 戰場站位仍由 formationSlots 管理，不因整備動畫而改動。
+// Management display order preserves existing slots, appending newly deployed or benched units at the destination end.
+// Battlefield placement remains managed by formationSlots and is unaffected by management animations.
 struct ChessPreparationRosterOrder
 {
     std::vector<int> deployed;
@@ -181,7 +181,7 @@ struct ChessPreparationCardMotion
     }
 };
 
-// 滑過只預覽；釘選後移動游標不會換物品，捲動亦不影響裝備選取。
+// Hover only previews; once pinned, cursor movement does not switch items and scrolling preserves the equipment selection.
 struct ChessPreparationNavigationContext
 {
     ChessPreparationView view{ };

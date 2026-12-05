@@ -52,7 +52,7 @@ void drawTitleEmblem(float centerX)
     constexpr double cycleMs = 18000.0;
     const float phase = static_cast<float>(std::fmod(Engine::getTicks(), cycleMs) / cycleMs) * tau;
 
-    // 所有路徑使用邏輯座標，交由引擎統一縮放；不載入圖片或額外字形。
+    // All paths use logical coordinates scaled by the engine; no images or extra fonts are loaded.
     const auto stroke = [&](UiPoint a, UiPoint b, Color color, float width = 1.0f)
     {
         const float length = std::hypot(b.x - a.x, b.y - a.y);
@@ -96,7 +96,7 @@ void drawTitleEmblem(float centerX)
         }
     };
 
-    // 月輪與緩慢流轉的劍氣；固定輪廓在動畫的每一刻都清晰可辨。
+    // Moon ring and slow-orbiting sword aura; fixed silhouette stays legible at every animation frame.
     arc(128, 0, tau, line, false);
     auto aura = gold;
     aura.a = 120;
@@ -105,7 +105,7 @@ void drawTitleEmblem(float centerX)
     path({{-178, 0}, {-150, 0}}, line, 1);
     path({{150, 0}, {178, 0}}, line, 1);
 
-    // 以劍為冠、束腰為身、雙層棋座的武俠棋子。
+    // Wuxia chess piece with a sword crest, tapered waist, and double-tiered base.
     path({{0, -112}, {-9, -88}, {-7, -55}, {7, -55}, {9, -88}, {0, -112}}, gold);
     path({{0, -96}, {0, -61}}, ink, 1);
     path({{-26, -62}, {-20, -54}, {20, -54}, {26, -62}}, gold);
@@ -124,7 +124,7 @@ void drawTitleEmblem(float centerX)
     path({{-43, 81}, {-55, 94}, {-55, 102}, {55, 102}, {55, 94}, {43, 81}}, gold);
     path({{-46, 94}, {46, 94}}, gold, 1);
 
-    // 劍穗隨風輕擺，使用連續曲線而非粒子或貼圖。
+    // Sword tassel swaying gently in the wind, drawn with continuous curves instead of particles or sprites.
     const float breeze = std::sin(phase * 4) * 5.0f;
     auto silk = gold;
     silk.a = 165;
@@ -496,8 +496,8 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
     if (r == 4)
     {
         ui.requestShutdown();
-        co_return;    // 由應用程式邊界統一關閉工作階段。
-        // exit(0);    //强制退出，否则在Android下可能退不完全
+        co_return;    // Let the application boundary shut down the session.
+        // exit(0);    // Force exit; otherwise Android may not terminate cleanly
     }
 }
 
@@ -506,7 +506,7 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     auto& view = *this;
     auto presentation = ui.open(view);
 #ifdef __EMSCRIPTEN__
-    // 字型已可用，讓不依賴圖片的載入介面接手開機遮罩。
+    // Fonts are ready; let the image-free loading UI replace the boot splash overlay.
     if (!view.overlay_dismissed_)
     {
         view.overlay_dismissed_ = true;

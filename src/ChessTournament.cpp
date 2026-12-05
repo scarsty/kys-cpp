@@ -262,7 +262,7 @@ std::optional<ChessTournamentRoundRobinResult> runRoundRobin(
             {
                 return taskError;
             }
-            // 戰鬥在鎖外執行，完成後寫入固定位置並序列化進度回呼。
+            // Run battles outside the lock, write results into fixed slots on completion, and serialize progress callbacks.
             const std::lock_guard lock(resultMutex);
             result.battles[index] = std::move(*battle);
             ++completed;

@@ -53,7 +53,7 @@ private:
     struct Unit
     {
         BattleStatusVfxUnit current;
-        // 保留各類事件，但畫面只選一個主要提示加獨立治療，避免四層覆蓋身體。
+        // Retain all event categories, but render at most one primary cue plus an independent heal so four layers never stack over a unit.
         std::array<std::optional<Pulse>, 4> pulses;
         std::array<int, 12> nextAllowedFrames{};
     };

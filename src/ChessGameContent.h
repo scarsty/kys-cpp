@@ -30,7 +30,7 @@ struct ChessRoleDefinition : RoleSave
 
 struct ChessMagicDefinition : MagicSave
 {
-    // 棋戰貼圖獨立配置；資料庫 EffectID 同時用於命中音效，不以新貼圖編號覆寫。
+    // Configure chess VFX textures separately; database EffectID is also used for hit SFX, so do not overwrite it with new texture IDs.
     int BattleVisualEffectID = -1;
     Battle::BattleAttackForm RangedAttackForm{};
     int BattleProjectileSpeedPct = 100;
