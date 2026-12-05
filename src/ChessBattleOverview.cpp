@@ -23,6 +23,7 @@
 #include <chrono>
 #include <format>
 #include <set>
+#include <span>
 
 namespace KysChess
 {
@@ -71,6 +72,8 @@ public:
                 select({ });
             });
     }
+
+    BattleLightingMasks takeLightingMasks() { return std::move(lighting_masks_); }
 
 private:
     void draw() override
@@ -213,6 +216,7 @@ private:
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
     std::array<int, 2> synergyPage_{};
     ScenePreloader::LoadQueue loads_;
+    BattleLightingMasks lighting_masks_;
     bool ready_{ };
     bool layoutDirty_ = true;
     UiRegion* proceed_{ };
@@ -297,11 +301,43 @@ private:
             }
             return batch->advance();
         });
+        preloadLightingMasks(std::move(groups), terrain->second);
         audioLoad("戰場音樂", map->second.musicId, {}, {});
         for (const int id : analysis_.presentationAssets.attackSoundIds)
             audioLoad("攻擊音效", -1, {id}, {});
         for (const int id : analysis_.presentationAssets.impactSoundIds)
             audioLoad("武學音效", -1, {}, {id});
+    }
+
+    void preloadLightingMasks(std::set<std::string> groups, const ChessBattlefieldDefinition& terrain)
+    {
+        auto* renderer = Engine::getInstance()->getRenderer();
+        if (!BattleLightingMasks::useAtlas(renderer)) return;
+        std::erase_if(groups, [](const std::string& group) { return !group.starts_with("fight/"); });
+        // 地圖資料的後半部為建物層。棋子與建物的光罩均在預覽備妥。
+        std::set<int> buildings;
+        for (const auto tile : std::span(terrain.layers).subspan(terrain.layers.size() / 2))
+            if (tile / 2 > 0) buildings.insert(tile / 2);
+        loads_.add("棋子動作", [this, renderer, groups = std::move(groups), buildings = std::move(buildings), planned = false]() mutable {
+            if (!planned)
+            {
+                planned = true;
+                auto* textures = TextureManager::getInstance();
+                std::vector<TextureWarpper*> sprites;
+                for (const auto& group : groups)
+                {
+                    const auto& frames = textures->getTextureGroup(group)->group_;
+                    sprites.insert(sprites.end(), frames.begin(), frames.end());
+                }
+                for (int id : buildings) sprites.push_back(textures->getTexture("smap", id));
+                lighting_masks_.prepare(renderer, sprites);
+            }
+            else
+            {
+                lighting_masks_.uploadNext();
+            }
+            return ScenePreloader::LoadProgress{lighting_masks_.completed(), lighting_masks_.total()};
+        });
     }
 
     void textureLoad(const std::string& title, const std::string& group, int id)
@@ -520,10 +556,11 @@ UiTask<void> BattleOverview::showCombo(UiFlow ui, int side, int comboId)
 }
 }
 
-[[nodiscard]] UiTask<void> showChessBattleOverview(
+[[nodiscard]] UiTask<BattleLightingMasks> showChessBattleOverview(
     UiFlow& ui, const ChessGameSession& session, bool startWhenReady)
 {
     BattleOverview view(session, startWhenReady);
     co_await ui.run(view);
+    co_return view.takeLightingMasks();
 }
 }

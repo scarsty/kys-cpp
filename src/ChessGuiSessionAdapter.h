@@ -61,7 +61,6 @@ private:
     [[nodiscard]] UiTask<void> chooseMap(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);
     [[nodiscard]] UiTask<void> drainPreparedBattle(UiFlow& ui);
     [[nodiscard]] UiTask<void> drainRewards(UiFlow& ui, bool stopBeforeForcedBan = false);
-    [[nodiscard]] UiTask<void> showBattlePreview(UiFlow& ui) const;
 
     ChessGameSession& session_;
     std::array<std::optional<ChessTalentId>, 2> teamTalents_;

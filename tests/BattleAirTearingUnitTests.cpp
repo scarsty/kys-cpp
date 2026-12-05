@@ -152,6 +152,15 @@ TEST_CASE("Air tearing only subdivides tiles near a visible ring", "[battle][air
     REQUIRE(mesh.build(canvas, rings, &frameMemory));
     REQUIRE(mesh.destination.size() == mesh.uv.size());
     CHECK(mesh.destination.size() < 4000);
+    double coveredArea{};
+    for (std::size_t triangle = 0; triangle < mesh.indices.size(); triangle += 3)
+    {
+        const auto a = mesh.destination[mesh.indices[triangle]];
+        const auto b = mesh.destination[mesh.indices[triangle + 1]];
+        const auto c = mesh.destination[mesh.indices[triangle + 2]];
+        coveredArea += ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * .5;
+    }
+    CHECK(coveredArea == canvas.x * canvas.y);
     bool distorted{};
     for (std::size_t i = 0; i < mesh.destination.size(); ++i)
     {

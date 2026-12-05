@@ -1,4 +1,5 @@
 #include "BattleSceneHades.h"
+#include "BattleLightingMasks.h"
 #include "Audio.h"
 #include "BattleLogPresenter.h"
 #include "BattleLogView.h"
@@ -1636,11 +1637,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             renderPosition.y,
             TextureManager::RenderInfo{ d.color, d.alpha, scalex, zoomY, static_cast<double>(d.rot), d.white });
         if (!d.emissive && !d.corpse && d.white == 0)
-            battle_lighting_renderer_.drawActor(*d.tex, fog_, d.p, {1, 0, 0}, [&](Pointf position) -> Pointf
-            {
-                return {float(renderPosition.x) + position.x - d.p.x,
-                    float(renderPosition.y) - position.z + d.p.z, 0};
-            }, d.alpha);
+            battle_lighting_renderer_.drawClassicActor(*d.tex, fog_, d.p,
+                {float(renderPosition.x), float(renderPosition.y)}, d.alpha);
     }
 
     for (const auto& unit : scene_units_.runtimeUnits())
@@ -2453,10 +2451,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             if (!sprite.faceCamera && !sprite.debugRoleTexture && sprite.rot == 0)
                 battle_lighting_renderer_.drawSurface(texture, fog_, meshWorld, destination, meshSource, indices, false, sprite.alpha);
             if (sprite.unitId >= 0 && sprite.white == 0 && pointsInCameraFront(camera, world))
-                battle_lighting_renderer_.drawActor(*sprite.tex, fog_, sprite.anchor, paperRight, [&](Pointf position) -> Pointf
-                {
-                    return camera.project(position);
-                }, sprite.alpha);
+                battle_lighting_renderer_.drawPaperActor(*sprite.tex, fog_, sprite.anchor, paperRight, camera, sprite.alpha);
             if (sprite.white > 0)
             {
                 sprite.tex->createWhiteTexture();
@@ -3610,13 +3605,15 @@ void BattleSceneHades::updateCameraControls()
     }
 }
 
-UiTask<int> BattleSceneHades::run(UiFlow& ui)
+UiTask<int> BattleSceneHades::run(UiFlow& ui, BattleLightingMasks lightingMasks)
 {
     auto& view = *this;
+    view.battle_lighting_renderer_.useMasks(&lightingMasks);
     UiScopeExit cleanup([&]
         {
             Engine::getInstance()->destroyTexture("whole_scene");
             view.use_whole_scene_ = false;
+            view.battle_lighting_renderer_.useMasks(nullptr);
         });
 
     assert(view.session_transition_source_);

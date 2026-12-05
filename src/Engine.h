@@ -262,6 +262,7 @@ enum BlendMode
     BLENDMODE_INVALID = SDL_BLENDMODE_INVALID
 };
 
+
 class Engine
 {
 public:

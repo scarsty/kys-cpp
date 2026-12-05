@@ -17,6 +17,9 @@
 
 namespace BattleSceneRenderMath
 {
+inline constexpr int ClassicActorLightCellSize = 16;
+inline constexpr int PaperActorLightCellSize = 8;
+
 inline bool hasLightColor(Color color)
 {
     return (color.r | color.g | color.b) != 0;
@@ -26,15 +29,20 @@ inline void collectLitTriangles(std::span<const Color> colors, std::span<const i
     std::vector<int>& litIndices)
 {
     assert(indices.size() % 3 == 0);
-    litIndices.clear();
-    litIndices.reserve(indices.size());
+    litIndices.resize(indices.size());
+    std::size_t litIndexCount{};
     for (std::size_t i = 0; i < indices.size(); i += 3)
     {
         const int a = indices[i], b = indices[i + 1], c = indices[i + 2];
         // 保留受光與陰影之間的插值，只省略三個角都沒有加光的三角形。
         if (hasLightColor(colors[a]) || hasLightColor(colors[b]) || hasLightColor(colors[c]))
-            litIndices.insert(litIndices.end(), {a, b, c});
+        {
+            litIndices[litIndexCount++] = a;
+            litIndices[litIndexCount++] = b;
+            litIndices[litIndexCount++] = c;
+        }
     }
+    litIndices.resize(litIndexCount);
 }
 
 constexpr void writeGridIndices(int columns, int rows, std::span<int> indices)
@@ -91,23 +99,33 @@ inline void SpriteSurfaceMesh::build(FPoint size, FPoint anchor, float cellSize,
         columns = std::min(fullColumns, static_cast<int>(std::ceil((x + w + 1) * fullColumns / size.x))) - firstColumn;
         rows = std::min(fullRows, static_cast<int>(std::ceil((y + h + 1) * fullRows / size.y))) - firstRow;
     }
+    const auto previousStride = stride;
     stride = columns + 1;
     const auto vertexCount = stride * (rows + 1);
     local.resize(vertexCount);
     source.resize(vertexCount);
+    for (int column = 0; column <= columns; ++column)
+    {
+        const float x = size.x * (firstColumn + column) / fullColumns;
+        local[column].x = x - anchor.x;
+        source[column].x = x;
+    }
     for (int row = 0; row <= rows; ++row)
     {
         const float y = size.y * (firstRow + row) / fullRows;
         for (int column = 0; column <= columns; ++column)
         {
             const auto index = row * stride + column;
-            const float x = size.x * (firstColumn + column) / fullColumns;
-            local[index] = {x - anchor.x, 0, anchor.y - y};
-            source[index] = {x, y};
+            local[index] = {local[column].x, 0, anchor.y - y};
+            source[index] = {source[column].x, y};
         }
     }
-    indices.resize(columns * rows * 6);
-    writeGridIndices(columns, rows, indices);
+    const auto indexCount = std::size_t(columns) * rows * 6;
+    if (previousStride != stride || indices.size() != indexCount)
+    {
+        indices.resize(indexCount);
+        writeGridIndices(columns, rows, indices);
+    }
 }
 
 inline float projectedProjectileAngle(FPoint from, FPoint to)

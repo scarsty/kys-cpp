@@ -1,7 +1,11 @@
 ﻿#include "TextureManager.h"
 #include "GameUtil.h"
+#include "TextureUpload.h"
 #include "filefunc.h"
 #include "strfunc.h"
+
+#include <cassert>
+#include <memory>
 
 #ifdef __EMSCRIPTEN__
 EM_JS(int, prepare_ui_texture, (const char* path, int id), {
@@ -167,43 +171,35 @@ static bool trimIconGroup(const std::string& path)
 }
 
 // Try loading an image by base name, preferring .webp over .png.
-static Texture* loadFromZip(GroupInfo* gi, const std::string& base, int as_white = 0, Rect* alphaBounds = nullptr)
+template <typename Load>
+static auto loadImageVariant(const std::string& base, const Load& load)
 {
-    const bool trim = trimIconGroup(gi->path);
-    auto content = gi->zip.readFile(base + ".webp");
-    if (!content.empty())
-    {
-        if (auto t = Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds))
-            return t;
-    }
-    content = gi->zip.readFile(base + ".png");
-    if (!content.empty())
-        return Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds);
-    return nullptr;
+    if (auto* image = load(base + ".webp")) return image;
+    return load(base + ".png");
 }
 
-static Texture* loadFromAtlas(GroupInfo* gi, const std::string& base, int as_white = 0, Rect* alphaBounds = nullptr)
+template <typename LoadMemory, typename LoadFile>
+static auto loadFrame(GroupInfo& group, const std::string& base, const LoadMemory& fromMemory, const LoadFile& fromFile)
 {
-    const bool trim = trimIconGroup(gi->path);
-    auto content = gi->atlas.readFile(base + ".webp");
-    if (!content.empty())
-    {
-        if (auto t = Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds))
-            return t;
-    }
-    content = gi->atlas.readFile(base + ".png");
-    if (!content.empty())
-        return Engine::getInstance()->loadImageFromMemory(content, as_white, trim, alphaBounds);
-    return nullptr;
+    const auto loadArchive = [&](auto& archive) {
+        return loadImageVariant(base, [&](const std::string& filename) {
+            auto bytes = archive.readFile(filename);
+            return bytes.empty() ? nullptr : fromMemory(bytes);
+        });
+    };
+    if (group.zip.opened()) return loadArchive(group.zip);
+    if (group.atlas.opened())
+        if (auto* image = loadArchive(group.atlas)) return image;
+    return loadImageVariant(group.path + "/" + base, fromFile);
 }
 
-static Texture* loadFromDisk(const std::string& dir, const std::string& base, int as_white = 0, Rect* alphaBounds = nullptr)
+static Texture* loadFrameTexture(GroupInfo& group, const std::string& base, bool white, Rect* bounds = nullptr)
 {
-    auto path = dir + "/" + base;
-    const bool trim = trimIconGroup(dir);
-    if (auto t = Engine::getInstance()->loadImage(path + ".webp", as_white, trim, alphaBounds))
-        return t;
-    return Engine::getInstance()->loadImage(path + ".png", as_white, trim, alphaBounds);
+    auto* engine = Engine::getInstance();
+    const bool trim = trimIconGroup(group.path);
+    return loadFrame(group, base,
+        [&](const std::string& bytes) { return engine->loadImageFromMemory(bytes, white, trim, bounds); },
+        [&](const std::string& filename) { return engine->loadImage(filename, white, trim, bounds); });
 }
 
 void TextureWarpper::load()
@@ -214,14 +210,7 @@ void TextureWarpper::load()
         //LOG("Load texture {}, {}\n", group_info_->path, num_);
         auto base = std::to_string(num_);
         auto* alphaBounds = group_info_->path.contains("/fight/") ? &alpha_bounds_.emplace() : nullptr;
-        const auto loadFrame = [&](const std::string& name, Rect* bounds) -> Texture*
-        {
-            if (group_info_->zip.opened()) return loadFromZip(group_info_, name, 0, bounds);
-            if (group_info_->atlas.opened())
-                if (auto* texture = loadFromAtlas(group_info_, name, 0, bounds)) return texture;
-            return loadFromDisk(group_info_->path, name, 0, bounds);
-        };
-        tex[0] = loadFrame(base, alphaBounds);
+        tex[0] = loadFrameTexture(*group_info_, base, false, alphaBounds);
         if (tex[0])
         {
             count = 1;
@@ -231,7 +220,7 @@ void TextureWarpper::load()
             for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; i++)
             {
                 auto sub = base + "_" + std::to_string(i);
-                tex[i] = loadFrame(sub, i == 0 ? alphaBounds : nullptr);
+                tex[i] = loadFrameTexture(*group_info_, sub, false, i == 0 ? alphaBounds : nullptr);
                 if (tex[i] == nullptr)
                 {
                     count = i;
@@ -262,24 +251,20 @@ void TextureWarpper::createWhiteTexture()
 {
     if (tex_white == nullptr)
     {
-        auto base = std::to_string(num_);
-        if (group_info_->zip.opened())
-        {
-            tex_white = loadFromZip(group_info_, base, 1);
-        }
-        else if (group_info_->atlas.opened())
-        {
-            tex_white = loadFromAtlas(group_info_, base, 1);
-            if (!tex_white)
-            {
-                tex_white = loadFromDisk(group_info_->path, base, 1);
-            }
-        }
-        else
-        {
-            tex_white = loadFromDisk(group_info_->path, base, 1);
-        }
+        tex_white = loadFrameTexture(*group_info_, std::to_string(num_), true);
     }
+}
+
+bool TextureWarpper::writeLightingAlpha(std::span<Uint8> page, int pitch, SDL_Rect frame, SDL_Point sourceOrigin) const
+{
+    assert(alpha_bounds_);
+    // 每次只解碼一張圖，光罩圖集上傳後不保留 CPU 像素。
+    std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
+        loadFrame(*group_info_, std::to_string(num_),
+            [](const std::string& bytes) { return IMG_Load_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true); },
+            [](const std::string& filename) { return IMG_Load(filename.c_str()); }), SDL_DestroySurface};
+    return surface && surface->w == w && surface->h == h
+        && writeTextureAlphaIndices(*surface, *alpha_bounds_, page, pitch, frame, sourceOrigin);
 }
 
 void TextureWarpper::destory()

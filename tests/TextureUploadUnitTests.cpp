@@ -121,6 +121,28 @@ void checkUpload(UploadFixture& fixture, SDL_Surface* surface)
 }
 }
 
+TEST_CASE("lighting atlas preserves cropped alpha and copies its edge into the gutter", "[render][texture]")
+{
+    for (const auto format : {SDL_PIXELFORMAT_BGRA32, SDL_PIXELFORMAT_RGBA32, SDL_PIXELFORMAT_ARGB32})
+    {
+        SurfacePtr surface{SDL_CreateSurface(4, 2, format), SDL_DestroySurface};
+        REQUIRE(surface);
+        REQUIRE(SDL_FillSurfaceRect(surface.get(), nullptr, SDL_MapSurfaceRGBA(surface.get(), 0, 0, 0, 0)));
+        REQUIRE(SDL_SetSurfaceBlendMode(surface.get(), SDL_BLENDMODE_BLEND));
+        REQUIRE(SDL_WriteSurfacePixel(surface.get(), 1, 0, 255, 255, 255, 31));
+        REQUIRE(SDL_WriteSurfacePixel(surface.get(), 2, 1, 255, 255, 255, 179));
+        std::array<Uint8, 24> page{};
+        CHECK_FALSE(writeTextureAlphaIndices(*surface, {0, 0, 2, 2}, page, 6, {2, 1, 2, 2}, {1, 0}));
+        CHECK(page == (std::array<Uint8, 24>{}));
+        REQUIRE(writeTextureAlphaIndices(*surface, {1, 0, 2, 2}, page, 6, {2, 1, 2, 2}, {1, 0}));
+        CHECK(page == (std::array<Uint8, 24>{
+            0, 31, 31, 0, 0, 0,
+            0, 31, 31, 0, 0, 0,
+            0, 0, 0, 179, 179, 0,
+            0, 0, 0, 179, 179, 0}));
+    }
+}
+
 TEST_CASE("texture normalization preserves pixels and effective upload state", "[render][texture]")
 {
     UploadFixture fixture;

@@ -8,6 +8,7 @@
 #endif
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
 //图片纹理类，用字串和编号来索引
@@ -60,6 +61,7 @@ struct TextureWarpper
     void load();
     void createWhiteTexture();
     const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
+    bool writeLightingAlpha(std::span<Uint8> page, int pitch, SDL_Rect frame, SDL_Point sourceOrigin) const;
 
 private:
     void destory();

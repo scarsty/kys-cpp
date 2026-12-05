@@ -188,52 +188,63 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTea
     std::pmr::vector<RefractionRing> localRings(frameMemory);
     localRings.reserve(visibleRings.size());
     int vertexCount{}, indexCount{};
+    const auto appendTile = [&](int x, int y, int cellsX, int cellsY, std::span<const RefractionRing> tileRings) {
+        const bool distort = !tileRings.empty();
+        const int columns = distort ? cellsX : 1, rows = distort ? cellsY : 1;
+        const int strideX = distort ? 1 : cellsX, strideY = distort ? 1 : cellsY;
+        const int base = vertexCount;
+        vertexCount += (columns + 1) * (rows + 1);
+        if (vertexCount > static_cast<int>(destination.size()))
+        {
+            destination.resize(vertexCount);
+            uv.resize(vertexCount);
+        }
+        for (int row = 0; row <= rows; ++row)
+            for (int column = 0; column <= columns; ++column)
+            {
+                const int index = base + row * (columns + 1) + column;
+                const Pointf point{(x + column * strideX) * stepX, (y + row * strideY) * stepY};
+                const auto sample = distort ? sampleRefraction(point, bounds, tileRings) : point;
+                destination[index] = {point.x, point.y};
+                uv[index] = {sample.x * inverseWidth, sample.y * inverseHeight};
+            }
+
+        const int firstIndex = indexCount;
+        indexCount += rows * columns * 6;
+        if (indexCount > static_cast<int>(indices.size())) indices.resize(indexCount);
+        auto* next = indices.data() + firstIndex;
+        for (int row = 0; row < rows; ++row)
+            for (int column = 0; column < columns; ++column)
+            {
+                const int a = base + row * (columns + 1) + column, b = a + columns + 1;
+                *next++ = a;
+                *next++ = a + 1;
+                *next++ = b;
+                *next++ = a + 1;
+                *next++ = b + 1;
+                *next++ = b;
+            }
+    };
     for (int y = 0; y < Rows; y += TileCells)
+    {
+        const int cellsY = std::min(TileCells, Rows - y);
+        int plainStart = 0;
         for (int x = 0; x < Columns; x += TileCells)
         {
-            const int cellsX = std::min(TileCells, Columns - x), cellsY = std::min(TileCells, Rows - y);
+            const int cellsX = std::min(TileCells, Columns - x);
             const Pointf minimum{x * stepX, y * stepY};
             const Pointf maximum{(x + cellsX) * stepX, (y + cellsY) * stepY};
             localRings.clear();
             for (const auto& ring : visibleRings)
                 if (intersects(ring, minimum, maximum)) localRings.push_back(ring);
-
-            const bool distort = !localRings.empty();
-            const int columns = distort ? cellsX : 1, rows = distort ? cellsY : 1;
-            const int strideX = distort ? 1 : cellsX, strideY = distort ? 1 : cellsY;
-            const int base = vertexCount;
-            vertexCount += (columns + 1) * (rows + 1);
-            if (vertexCount > static_cast<int>(destination.size()))
-            {
-                destination.resize(vertexCount);
-                uv.resize(vertexCount);
-            }
-            for (int row = 0; row <= rows; ++row)
-                for (int column = 0; column <= columns; ++column)
-                {
-                    const int index = base + row * (columns + 1) + column;
-                    const Pointf point{(x + column * strideX) * stepX, (y + row * strideY) * stepY};
-                    const auto sample = distort ? sampleRefraction(point, bounds, localRings) : point;
-                    destination[index] = {point.x, point.y};
-                    uv[index] = {sample.x * inverseWidth, sample.y * inverseHeight};
-                }
-
-            const int firstIndex = indexCount;
-            indexCount += rows * columns * 6;
-            if (indexCount > static_cast<int>(indices.size())) indices.resize(indexCount);
-            auto* next = indices.data() + firstIndex;
-            for (int row = 0; row < rows; ++row)
-                for (int column = 0; column < columns; ++column)
-                {
-                    const int a = base + row * (columns + 1) + column, b = a + columns + 1;
-                    *next++ = a;
-                    *next++ = a + 1;
-                    *next++ = b;
-                    *next++ = a + 1;
-                    *next++ = b + 1;
-                    *next++ = b;
-                }
+            if (localRings.empty()) continue;
+            // 沒有折射的連續區塊共用一張矩形，受影響的區塊保留原取樣密度。
+            if (plainStart < x) appendTile(plainStart, y, x - plainStart, cellsY, {});
+            appendTile(x, y, cellsX, cellsY, localRings);
+            plainStart = x + cellsX;
         }
+        if (plainStart < Columns) appendTile(plainStart, y, Columns - plainStart, cellsY, {});
+    }
     destination.resize(vertexCount);
     uv.resize(vertexCount);
     indices.resize(indexCount);

@@ -3,7 +3,9 @@
 #include "TextureManager.h"
 #include "ChessEftIds.h"
 #include "BattleGroundSlam.h"
+#include "BattleLightingMasks.h"
 #include "BattlePresentationEffects.h"
+#include "Camera.h"
 
 #include <array>
 #include <algorithm>
@@ -19,15 +21,10 @@ void drawAdditiveTextureMesh(Texture* texture, std::span<const FPoint> destinati
     BattleSceneRenderMath::collectLitTriangles(colors, indices, litIndices);
     if (litIndices.empty()) return;
     SDL_BlendMode previousBlend{};
-    Color previousColor{};
     SDL_GetTextureBlendMode(texture, &previousBlend);
-    SDL_GetTextureColorMod(texture, &previousColor.r, &previousColor.g, &previousColor.b);
-    SDL_GetTextureAlphaMod(texture, &previousColor.a);
-    // setColor 會同步重設混合模式，加光必須在其後設定；還原時也遵守相同順序。
-    Engine::setColor(texture, {255, 255, 255, 255});
+    // SDL 的幾何繪製已使用頂點顏色，無須改變貼圖的色調及透明度。
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_ADD);
     Engine::getInstance()->renderTextureMesh(texture, destination, source, colors, litIndices);
-    Engine::setColor(texture, previousColor);
     SDL_SetTextureBlendMode(texture, previousBlend);
 }
 }
@@ -167,6 +164,11 @@ void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
     drawBattleVfxSprites(sprites, *anchor, scale);
 }
 
+void BattleLightingRenderer::useMasks(const BattleLightingMasks* masks)
+{
+    masks_ = masks && masks->hasRegions() ? masks : nullptr;
+}
+
 void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar& lighting,
     std::span<const Pointf> world, std::span<const FPoint> destination,
     std::span<const FPoint> source, std::span<const int> indices, bool ground, std::uint8_t alpha)
@@ -182,8 +184,9 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
     drawAdditiveTextureMesh(texture, destination, source, diffuse_, indices, lit_indices_);
 }
 
+template <typename Project>
 void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-    Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha)
+    Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize)
 {
     if (alpha == 0) return;
     const auto left = anchor - right * texture.dx;
@@ -193,9 +196,9 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     const Pointf maximum{std::max(left.x, edge.x), std::max(left.y, edge.y),
         std::max(left.z, edge.z) + texture.dy};
     if (!lighting.hasLightInBounds(minimum, maximum)) return;
-    // 手臂、衣袖與武器維持原本的受光取樣，只略過全透明的留白。
+    // 保留手臂、衣袖與武器的受光範圍，只略過全透明的留白。
     actor_mesh_.build(
-        {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, 8, texture.alphaBounds());
+        {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, cellSize, texture.alphaBounds());
     const auto& mesh = actor_mesh_;
     const auto size = mesh.local.size();
     if (size == 0) return;
@@ -210,8 +213,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         for (std::size_t i = column; i < size; i += mesh.stride)
         {
             const auto position = base + Pointf{0, 0, mesh.local[i].z};
-            const auto screen = project(position);
-            actor_destination_[i] = {screen.x, screen.y};
+            actor_destination_[i] = project(position);
             auto light = actor_light_column_.sample(position.z);
             light.diffuse.a = light.scatter.a = alpha;
             diffuse_[i] = light.diffuse;
@@ -221,10 +223,36 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     if (std::ranges::none_of(diffuse_, BattleSceneRenderMath::hasLightColor)) return;
     drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, mesh.source, diffuse_, mesh.indices, lit_indices_);
     if (std::ranges::none_of(scatter_, BattleSceneRenderMath::hasLightColor)) return;
+    if (const auto* region = masks_ && !texture.tex_white ? masks_->find(texture) : nullptr)
+    {
+        for (auto& source : actor_mesh_.source)
+        {
+            source.x += region->origin.x;
+            source.y += region->origin.y;
+        }
+        drawAdditiveTextureMesh(region->texture, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);
+        return;
+    }
     texture.createWhiteTexture();
-    auto* mask = texture.tex_white;
-    assert(mask);
-    drawAdditiveTextureMesh(mask, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);
+    if (auto* mask = texture.tex_white)
+        drawAdditiveTextureMesh(mask, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);
+}
+
+void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
+    Pointf anchor, FPoint screenAnchor, std::uint8_t alpha)
+{
+    drawActor(texture, lighting, anchor, {1, 0, 0}, [=](Pointf point) -> FPoint {
+        return {screenAnchor.x + point.x - anchor.x, screenAnchor.y - point.z + anchor.z};
+    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize);
+}
+
+void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
+    Pointf anchor, Pointf right, const Camera& camera, std::uint8_t alpha)
+{
+    drawActor(texture, lighting, anchor, right, [&](Pointf point) -> FPoint {
+        const auto screen = camera.project(point);
+        return {screen.x, screen.y};
+    }, alpha, BattleSceneRenderMath::PaperActorLightCellSize);
 }
 
 void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,

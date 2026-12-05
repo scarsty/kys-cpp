@@ -31,6 +31,10 @@ void Application::start()
     engine->init(nullptr, 0, 0, renderer_);
     engine->setWindowTitle(title_);
     SDL_SetRenderVSync(engine->getRenderer(), 1);
+#ifdef __EMSCRIPTEN__
+    // SDL 的主迴圈已透過 requestAnimationFrame 交還瀏覽器，不必在呈現時再暫停。
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
+#endif
 
     // 引擎初始化之後才能建立紋理。
     engine->createAssistTexture("scene", 1280, 720);

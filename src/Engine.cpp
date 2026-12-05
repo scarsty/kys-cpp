@@ -733,6 +733,21 @@ void Engine::renderTexture(Texture* t, Rect* rect0, const std::vector<FPoint>& v
     render_times_++;
 }
 
+namespace
+{
+void renderSoftwareTextureGeometry(SDL_Renderer* renderer, Texture* texture,
+    std::span<const SDL_Vertex> vertices, std::span<const int> indices)
+{
+    // 軟體渲染器將部分網格轉成矩形，過程中會修改貼圖調色。
+    SDL_FColor modulation;
+    SDL_GetTextureColorModFloat(texture, &modulation.r, &modulation.g, &modulation.b);
+    SDL_GetTextureAlphaModFloat(texture, &modulation.a);
+    SDL_RenderGeometry(renderer, texture, vertices.data(), int(vertices.size()), indices.data(), int(indices.size()));
+    SDL_SetTextureColorModFloat(texture, modulation.r, modulation.g, modulation.b);
+    SDL_SetTextureAlphaModFloat(texture, modulation.a);
+}
+}
+
 void Engine::renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<const FPoint> v2,
     std::span<const Color> colors, std::span<const int> indices)
 {
@@ -768,7 +783,10 @@ void Engine::renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<
         }
     }
 
-    SDL_RenderGeometry(renderer_, t, vertices.data(), static_cast<int>(vertices.size()), indices.data(), static_cast<int>(indices.size()));
+    if (software_renderer_)
+        renderSoftwareTextureGeometry(renderer_, t, vertices, indices);
+    else
+        SDL_RenderGeometry(renderer_, t, vertices.data(), static_cast<int>(vertices.size()), indices.data(), static_cast<int>(indices.size()));
     render_times_++;
 }
 
@@ -788,7 +806,7 @@ void Engine::renderNormalizedTextureMesh(Texture* texture, std::span<const FPoin
         vertices.resize(positions.size());
         for (std::size_t i = 0; i < positions.size(); ++i)
             vertices[i] = {positions[i], White, uv[i]};
-        SDL_RenderGeometry(renderer_, texture, vertices.data(), vertexCount, indices.data(), indexCount);
+        renderSoftwareTextureGeometry(renderer_, texture, vertices, indices);
     }
     else
     {
@@ -904,7 +922,8 @@ Surface* trimIconSurface(Surface* surface)
 }
 }
 
-Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimTransparent, Rect* alphaBounds)
+Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimTransparent,
+    Rect* alphaBounds)
 {
     //std::print("%s", filename.c_str());
     //屏蔽libpng的错误输出
@@ -926,7 +945,8 @@ Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimT
     return tex;
 }
 
-Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, bool trimTransparent, Rect* alphaBounds) const
+Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, bool trimTransparent,
+    Rect* alphaBounds) const
 {
     auto rw = SDL_IOFromConstMem(content.data(), content.size());
     auto sur = IMG_Load_IO(rw, 1);
