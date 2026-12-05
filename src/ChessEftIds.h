@@ -88,8 +88,11 @@ inline constexpr std::array EFT_ALL = {
     EFT_MERIDIAN_IMPACT,
     EFT_MERIDIAN_CAST,
     EFT_PALM_IMPACT,
+    EFT_BLADE_PROJECTILE,
     EFT_MELEE_CONTACT,
     EFT_GROUND_SLAM,
+    EFT_SWORD_ERUPTION,
+    EFT_TIGER_BLADE,
 };
 
 } // namespace KysChess

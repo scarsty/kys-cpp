@@ -7,14 +7,24 @@
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
+#include "PointerInput.h"
 #include "Widget.h"
 #include "Save.h"
 #include "TextureManager.h"
 
+#include <algorithm>
 #include <chrono>
+#include <deque>
 #include <format>
 #include <optional>
 #include <unordered_set>
+#include <utility>
+#ifndef __EMSCRIPTEN__
+#include <condition_variable>
+#include <future>
+#include <mutex>
+#include <thread>
+#endif
 
 namespace
 {
@@ -51,7 +61,106 @@ void preloadTexture(const std::string& group, int id)
     }
 }
 
+enum class PendingInput
+{
+    None,
+    Motion,
+    Action,
+};
 
+PendingInput pendingUserInput()
+{
+    if (!PointerInput::instance().empty()) return PendingInput::Action;
+#ifndef __EMSCRIPTEN__
+    SDL_PumpEvents();
+    if (SDL_HasEvent(SDL_EVENT_MOUSE_BUTTON_DOWN)
+        || SDL_HasEvent(SDL_EVENT_MOUSE_BUTTON_UP)
+        || SDL_HasEvent(SDL_EVENT_MOUSE_WHEEL)
+        || SDL_HasEvent(SDL_EVENT_KEY_DOWN)
+        || SDL_HasEvent(SDL_EVENT_FINGER_DOWN))
+    {
+        return PendingInput::Action;
+    }
+    if (SDL_HasEvent(SDL_EVENT_MOUSE_MOTION))
+    {
+        return PendingInput::Motion;
+    }
+#endif
+    return PendingInput::None;
+}
+
+#ifndef __EMSCRIPTEN__
+class SpriteDecodePool
+{
+public:
+    static SpriteDecodePool& instance()
+    {
+        static SpriteDecodePool pool;
+        return pool;
+    }
+
+    std::future<DecodedSpriteSurface> enqueue(TextureWarpper::RawSource source)
+    {
+        std::packaged_task<DecodedSpriteSurface()> task([src = std::move(source)]() {
+            return TextureWarpper::decodeRawSource(src);
+        });
+        auto future = task.get_future();
+        {
+            std::lock_guard lock(mutex_);
+            tasks_.push_back(std::move(task));
+        }
+        cv_.notify_one();
+        return future;
+    }
+
+private:
+    SpriteDecodePool()
+    {
+        const unsigned hw = std::thread::hardware_concurrency();
+        const unsigned count = std::clamp(hw / 2, 2u, 6u);
+        workers_.reserve(count);
+        for (unsigned i = 0; i < count; ++i)
+        {
+            workers_.emplace_back([this]() { run(); });
+        }
+    }
+
+    ~SpriteDecodePool()
+    {
+        {
+            std::lock_guard lock(mutex_);
+            stopping_ = true;
+        }
+        cv_.notify_all();
+        for (auto& worker : workers_)
+        {
+            if (worker.joinable()) worker.join();
+        }
+    }
+
+    void run()
+    {
+        for (;;)
+        {
+            std::packaged_task<DecodedSpriteSurface()> task;
+            {
+                std::unique_lock lock(mutex_);
+                cv_.wait(lock, [this]() { return stopping_ || !tasks_.empty(); });
+                if (stopping_ && tasks_.empty()) return;
+                task = std::move(tasks_.front());
+                tasks_.pop_front();
+            }
+            task();
+        }
+    }
+
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::deque<std::packaged_task<DecodedSpriteSurface()>> tasks_;
+    std::vector<std::thread> workers_;
+    bool stopping_{};
+};
+#endif
 }
 
 namespace ScenePreloader
@@ -101,10 +210,30 @@ void PreloadPrompt::draw()
     label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
 }
 
+struct TextureLoadBatch::ParallelDecodeState
+{
+#ifndef __EMSCRIPTEN__
+    static constexpr std::size_t Lookahead = 32;
+    struct PendingDecode
+    {
+        std::size_t pendingIndex{};
+        std::optional<std::future<DecodedSpriteSurface>> future;
+    };
+    std::size_t queuedUntil{};
+    std::deque<PendingDecode> inflight;
+#endif
+};
+
 TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures)
     : pending_(std::move(textures)), total_(pending_.size())
 {
     std::erase_if(pending_, [](const auto* texture) { return !texture || !texture->hasImage || texture->tex[0]; });
+#ifndef __EMSCRIPTEN__
+    if (pending_.size() > 1)
+    {
+        parallel_ = std::make_shared<ParallelDecodeState>();
+    }
+#endif
 }
 
 LoadProgress TextureLoadBatch::progress() const { return {total_ - pending_.size() + index_, total_}; }
@@ -112,10 +241,75 @@ LoadProgress TextureLoadBatch::progress() const { return {total_ - pending_.size
 LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
 {
     assert(index_ < pending_.size());
+#ifndef __EMSCRIPTEN__
+    if (parallel_ && !retry)
+    {
+        auto& state = *parallel_;
+        if (state.queuedUntil < index_) state.queuedUntil = index_;
+        const std::size_t limit = std::min(pending_.size(), index_ + ParallelDecodeState::Lookahead);
+        while (state.queuedUntil < limit)
+        {
+            auto* nextTex = pending_[state.queuedUntil];
+            ParallelDecodeState::PendingDecode entry{state.queuedUntil, std::nullopt};
+            if (nextTex && !nextTex->loaded && !nextTex->getTexture())
+            {
+                if (auto raw = nextTex->readPrimarySource())
+                {
+                    entry.future = SpriteDecodePool::instance().enqueue(std::move(*raw));
+                }
+            }
+            state.inflight.push_back(std::move(entry));
+            ++state.queuedUntil;
+        }
+        while (!state.inflight.empty() && state.inflight.front().pendingIndex < index_)
+        {
+            state.inflight.pop_front();
+        }
+        if (!state.inflight.empty() && state.inflight.front().pendingIndex == index_)
+        {
+            auto entry = std::move(state.inflight.front());
+            state.inflight.pop_front();
+            auto* texture = pending_[index_];
+            if (entry.future)
+            {
+                const auto decoded = entry.future->get();
+                if (decoded.rgba)
+                {
+                    texture->applyPrimaryDecoded(decoded);
+                    if (texture->getTexture())
+                    {
+                        ++index_;
+                        return progress();
+                    }
+                }
+            }
+        }
+    }
+#endif
     auto result = loadPreparedTexture(pending_[index_], retry);
     if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !allowFailure)) return result;
     ++index_;
     return progress();
+}
+
+void advanceForFrame(LoadQueue& loads, bool& retryRequested)
+{
+    if (loads.complete()) return;
+#ifdef __EMSCRIPTEN__
+    constexpr auto IdleBudget = std::chrono::milliseconds(11);
+#else
+    constexpr auto IdleBudget = std::chrono::milliseconds(12);
+#endif
+    constexpr auto MotionBudget = std::chrono::milliseconds(5);
+    const auto start = std::chrono::steady_clock::now();
+    do
+    {
+        if (loads.advance(std::exchange(retryRequested, false)) != LoadState::Advanced) break;
+        const auto input = pendingUserInput();
+        if (input == PendingInput::Action) break;
+        const auto budget = input == PendingInput::Motion ? MotionBudget : IdleBudget;
+        if (std::chrono::steady_clock::now() - start >= budget) break;
+    } while (!loads.complete());
 }
 
 void LoadQueue::addTexture(const std::string& label, const std::string& group, int id)
@@ -224,6 +418,7 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
     std::vector<std::pair<std::string, int>> assets;
     std::unordered_set<int> smapIds;
     smapIds.reserve(BATTLEMAP_COORD_COUNT * 2);
+    smapIds.insert(1);
     for (const auto tile : battlefield.layers)
     {
         const int id = tile / 2;
@@ -248,13 +443,10 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
     PreloadPrompt prompt(message, &loads);
     auto presentation = ui.open(prompt);
     co_await presentation.presented();
+    bool retry{};
     while (!loads.complete())
     {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
-        do
-        {
-            if (loads.advance() != LoadState::Advanced) break;
-        } while (!loads.complete() && std::chrono::steady_clock::now() < deadline);
+        advanceForFrame(loads, retry);
         co_await ui.nextAnimationTick();
     }
 }

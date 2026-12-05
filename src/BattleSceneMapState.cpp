@@ -344,9 +344,9 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
         }
         Engine::setColor(texture, { 255, 255, 255, 255 });
         const auto basePosition = positionOnWholeEarth(drawTile.ix, drawTile.iy, renderCenterX, renderCenterY);
-        const int drawX = basePosition.x + baseEarthOffsetX;
-        const int drawY = basePosition.y + baseEarthOffsetY;
-        engine->renderTexture(texture, drawX, drawY, tex->w, tex->h);
+        Rect src = tex->sourceRect();
+        Rect dst = { basePosition.x + baseEarthOffsetX, basePosition.y + baseEarthOffsetY, tex->w, tex->h };
+        engine->renderTexture(texture, &src, &dst);
     };
     for (const auto& tile : groundDrawTiles)
     {

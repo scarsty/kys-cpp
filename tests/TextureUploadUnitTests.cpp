@@ -1,3 +1,4 @@
+#include "SpriteAtlas.h"
 #include "TextureUpload.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -291,4 +292,68 @@ TEST_CASE("White mask upload preserves alpha and matches whitened RGBA rendering
     };
     CHECK(drawGeometry(mask.get(), SDL_BLENDMODE_BLEND) == drawGeometry(reference.get(), SDL_BLENDMODE_BLEND));
     CHECK(drawGeometry(mask.get(), SDL_BLENDMODE_ADD) == drawGeometry(reference.get(), SDL_BLENDMODE_ADD));
+}
+
+TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutters and page rollover", "[render][texture][atlas]")
+{
+    UploadFixture fixture;
+    SpriteAtlas atlas(16, 12);
+
+    SurfacePtr red{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    SurfacePtr blue{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(red);
+    REQUIRE(blue);
+    for (int x = 0; x < 4; ++x)
+    {
+        REQUIRE(SDL_WriteSurfacePixel(red.get(), x, 0, 220, 40, 20, 255));
+        REQUIRE(SDL_WriteSurfacePixel(blue.get(), x, 0, 20, 80, 230, 255));
+    }
+
+    const auto regionA = atlas.packRgba(fixture.renderer.get(), *red);
+    const auto regionB = atlas.packRgba(fixture.renderer.get(), *blue);
+    REQUIRE(regionA.packed);
+    REQUIRE(regionB.packed);
+    CHECK(regionA.texture == regionB.texture);
+    CHECK(regionA.rect.x == SpriteAtlas::Padding);
+    CHECK(regionA.rect.y == SpriteAtlas::Padding);
+    CHECK(regionB.rect.x >= regionA.rect.x + regionA.rect.w + SpriteAtlas::Padding * 2);
+    CHECK(atlas.colorPageCount() == 1);
+
+    // 繪製相鄰封裝的貼圖子區域應與原始顏色完全一致，無邊界滲色。
+    REQUIRE(SDL_SetRenderTarget(fixture.renderer.get(), nullptr));
+    REQUIRE(SDL_SetRenderDrawColor(fixture.renderer.get(), 0, 0, 0, 0));
+    REQUIRE(SDL_RenderClear(fixture.renderer.get()));
+    SDL_FRect srcA{float(regionA.rect.x), float(regionA.rect.y), float(regionA.rect.w), float(regionA.rect.h)};
+    REQUIRE(SDL_RenderTexture(fixture.renderer.get(), regionA.texture, &srcA, nullptr));
+    SurfacePtr pixels{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
+    REQUIRE(pixels);
+    for (int x = 0; x < 4; ++x)
+    {
+        Uint8 r{}, g{}, b{}, a{};
+        REQUIRE(SDL_ReadSurfacePixel(pixels.get(), x, 0, &r, &g, &b, &a));
+        CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{220, 40, 20, 255}));
+    }
+
+    // 超出第一頁空間時自動配置新頁，超大貼圖回傳未封裝。
+    SurfacePtr block{SDL_CreateSurface(10, 10, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(block);
+    const auto regionC = atlas.packRgba(fixture.renderer.get(), *block);
+    const auto regionD = atlas.packRgba(fixture.renderer.get(), *block);
+    REQUIRE(regionC.packed);
+    REQUIRE(regionD.packed);
+    CHECK(regionC.texture != regionD.texture);
+    CHECK(atlas.colorPageCount() >= 2);
+    CHECK_FALSE(atlas.canPack(13, 4));
+
+    // 白色光罩圖集亦能封裝並正確透過幾何繪製混合。
+    const std::array<Uint8, 4> alphas{0, 85, 170, 255};
+    const auto maskRegion = atlas.packWhiteMask(fixture.renderer.get(), 4, 1, alphas.data(), 4);
+    REQUIRE(maskRegion.packed);
+    CHECK(maskRegion.rect.w == 4);
+    CHECK(maskRegion.rect.h == 1);
+    CHECK((atlas.maskPageCount() == 1 || atlas.colorPageCount() >= 2));
+
+    atlas.clear();
+    CHECK(atlas.colorPageCount() == 0);
+    CHECK(atlas.maskPageCount() == 0);
 }

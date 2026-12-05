@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "AtlasManager.h"
 #include "Engine.h"
+#include "TextureUpload.h"
 #ifdef __EMSCRIPTEN__
 #include "InMemZipReader.h"
 #else
@@ -46,6 +47,10 @@ struct TextureWarpper
 
     Texture* tex[SUB_TEXTURE_COUNT] = { nullptr };
     Texture* tex_white = nullptr;
+    Rect tex_rect[SUB_TEXTURE_COUNT]{};
+    Rect tex_white_rect{};
+    bool owns_tex[SUB_TEXTURE_COUNT]{};
+    bool owns_tex_white{};
     int w = 0, h = 0, dx = 0, dy = 0;
     bool loaded = false;
     bool hasImage{};
@@ -54,9 +59,26 @@ struct TextureWarpper
     void setTex(Texture* t);
 
     Texture* getTexture(int i = 0) { return tex[i]; }
+    Rect sourceRect(int i = 0) const { return tex_rect[i].w > 0 ? tex_rect[i] : Rect{0, 0, w, h}; }
+    FPoint sourceOrigin(int i = 0) const { return {static_cast<float>(tex_rect[i].x), static_cast<float>(tex_rect[i].y)}; }
+    Rect whiteSourceRect() const { return tex_white_rect.w > 0 ? tex_white_rect : Rect{0, 0, w, h}; }
+    FPoint whiteSourceOrigin() const { return {static_cast<float>(tex_white_rect.x), static_cast<float>(tex_white_rect.y)}; }
 
     GroupInfo* group_info_ = nullptr;
     int num_ = -1;
+
+    struct RawSource
+    {
+        std::string bytes;
+        std::string filename;
+        bool trimTransparent{};
+        bool fightSprite{};
+    };
+
+    // 主執行緒讀取單幀原始壓縮位元組（不解碼），可交由背景執行緒純 CPU 解碼。
+    std::optional<RawSource> readPrimarySource() const;
+    static DecodedSpriteSurface decodeRawSource(const RawSource& source);
+    void applyPrimaryDecoded(const DecodedSpriteSurface& decoded);
 
     void load();
     void createWhiteTexture();

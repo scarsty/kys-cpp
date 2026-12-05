@@ -52,6 +52,7 @@ private:
     BattleSceneRenderMath::SpriteSurfaceMesh actor_mesh_;
     BattleFogOfWar::ActorLightColumn actor_light_column_;
     std::vector<FPoint> actor_destination_;
+    std::vector<FPoint> actor_source_;
     std::vector<Color> diffuse_, scatter_;
     std::vector<int> lit_indices_;
 };

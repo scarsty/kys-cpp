@@ -1,5 +1,7 @@
 #include "TextureUpload.h"
 
+#include <SDL3_image/SDL_image.h>
+
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -7,24 +9,6 @@
 
 namespace
 {
-SDL_Palette* whiteAlphaPalette()
-{
-    static std::unique_ptr<SDL_Palette, decltype(&SDL_DestroyPalette)> palette{[] {
-        auto* p = SDL_CreatePalette(256);
-        if (!p) return p;
-        std::array<SDL_Color, 256> colors;
-        for (std::size_t i = 0; i < colors.size(); ++i)
-            colors[i] = {255, 255, 255, static_cast<Uint8>(i)};
-        if (!SDL_SetPaletteColors(p, colors.data(), 0, static_cast<int>(colors.size())))
-        {
-            SDL_DestroyPalette(p);
-            return static_cast<SDL_Palette*>(nullptr);
-        }
-        return p;
-    }(), SDL_DestroyPalette};
-    return palette.get();
-}
-
 SDL_Rect textureAlphaBounds(const SDL_Surface& surface)
 {
     if (SDL_MUSTLOCK(&surface))
@@ -47,6 +31,111 @@ SDL_Rect textureAlphaBounds(const SDL_Surface& surface)
     if (bottom == 0) return {};
     return {left, top, right - left, bottom - top};
 }
+
+// 圖示以可見內容決定尺寸；只在載入時掃描，不放大按鈕或改變命中範圍。
+SDL_Surface* trimIconSurface(SDL_Surface* surface)
+{
+    int left = surface->w, top = surface->h, right = -1, bottom = -1;
+    for (int y = 0; y < surface->h; ++y)
+        for (int x = 0; x < surface->w; ++x)
+        {
+            Uint8 r{}, g{}, b{}, a{};
+            if (SDL_ReadSurfacePixel(surface, x, y, &r, &g, &b, &a) && a >= 16)
+            {
+                left = std::min(left, x);
+                top = std::min(top, y);
+                right = std::max(right, x);
+                bottom = std::max(bottom, y);
+            }
+        }
+    if (right < left || (left == 0 && top == 0 && right == surface->w - 1 && bottom == surface->h - 1))
+        return surface;
+    SDL_Rect bounds{left, top, right - left + 1, bottom - top + 1};
+    auto* trimmed = SDL_CreateSurface(bounds.w, bounds.h, SDL_PIXELFORMAT_RGBA32);
+    if (!trimmed) return surface;
+    SDL_SetSurfaceBlendMode(surface, SDL_BLENDMODE_NONE);
+    if (!SDL_BlitSurface(surface, &bounds, trimmed, nullptr))
+    {
+        SDL_DestroySurface(trimmed);
+        return surface;
+    }
+    SDL_DestroySurface(surface);
+    return trimmed;
+}
+
+DecodedSpriteSurface finalizeDecodedSurface(SDL_Surface* raw, bool trimTransparent,
+    bool computeAlphaBounds, bool extractWhiteAlpha)
+{
+    DecodedSpriteSurface result;
+    if (!raw) return result;
+    if (trimTransparent) raw = trimIconSurface(raw);
+
+    const bool hasColorKey = SDL_SurfaceHasColorKey(raw);
+    if (raw->format != SDL_PIXELFORMAT_RGBA32 || hasColorKey)
+    {
+        auto* converted = SDL_ConvertSurfaceAndColorspace(raw, SDL_PIXELFORMAT_RGBA32, nullptr,
+            SDL_GetSurfaceColorspace(raw), SDL_GetSurfaceProperties(raw));
+        SDL_DestroySurface(raw);
+        if (!converted) return result;
+        result.rgba.reset(converted);
+    }
+    else
+    {
+        result.rgba.reset(raw);
+    }
+
+    const auto& rgba = *result.rgba;
+    if (computeAlphaBounds)
+    {
+        result.alphaBounds = hasColorKey ? SDL_Rect{0, 0, rgba.w, rgba.h} : textureAlphaBounds(rgba);
+    }
+    if (extractWhiteAlpha && !SDL_MUSTLOCK(&rgba))
+    {
+        result.whiteAlpha.resize(static_cast<std::size_t>(rgba.w) * rgba.h);
+        const auto* row = static_cast<const Uint8*>(rgba.pixels);
+        for (int y = 0; y < rgba.h; ++y, row += rgba.pitch)
+        {
+            auto* dst = result.whiteAlpha.data() + static_cast<std::size_t>(y) * rgba.w;
+            for (int x = 0; x < rgba.w; ++x)
+                dst[x] = row[x * 4 + 3];
+        }
+    }
+    return result;
+}
+}
+
+SDL_Palette* whiteAlphaPalette()
+{
+    static std::unique_ptr<SDL_Palette, decltype(&SDL_DestroyPalette)> palette{[] {
+        auto* p = SDL_CreatePalette(256);
+        if (!p) return p;
+        std::array<SDL_Color, 256> colors;
+        for (std::size_t i = 0; i < colors.size(); ++i)
+            colors[i] = {255, 255, 255, static_cast<Uint8>(i)};
+        if (!SDL_SetPaletteColors(p, colors.data(), 0, static_cast<int>(colors.size())))
+        {
+            SDL_DestroyPalette(p);
+            return static_cast<SDL_Palette*>(nullptr);
+        }
+        return p;
+    }(), SDL_DestroyPalette};
+    return palette.get();
+}
+
+DecodedSpriteSurface decodeSpriteFromMemory(std::span<const char> bytes, bool trimTransparent,
+    bool computeAlphaBounds, bool extractWhiteAlpha)
+{
+    if (bytes.empty()) return {};
+    auto* rw = SDL_IOFromConstMem(bytes.data(), bytes.size());
+    if (!rw) return {};
+    return finalizeDecodedSurface(IMG_Load_IO(rw, true), trimTransparent, computeAlphaBounds, extractWhiteAlpha);
+}
+
+DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trimTransparent,
+    bool computeAlphaBounds, bool extractWhiteAlpha)
+{
+    if (filename.empty()) return {};
+    return finalizeDecodedSurface(IMG_Load(filename.c_str()), trimTransparent, computeAlphaBounds, extractWhiteAlpha);
 }
 
 void whitenTextureSurface(SDL_Surface* surface)

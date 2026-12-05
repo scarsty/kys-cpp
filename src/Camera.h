@@ -11,6 +11,8 @@ public:
     float getDepth(const Pointf& p) const;
 
     float getNearPlane() const { return near_plane_; }
+    float viewportWidth() const { return halfWidth_ * 2.0f; }
+    float viewportHeight() const { return halfHeight_ * 2.0f; }
 
     Pointf project(Pointf point) const;
     std::vector<Pointf> getProj(const std::vector<Pointf>& points) const;

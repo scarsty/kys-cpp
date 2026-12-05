@@ -887,6 +887,7 @@ void Engine::destroy()
     {
         destroyTexture(tex);
     }
+    sprite_atlas_.clear();
     if (renderer_self_)
     {
         SDL_DestroyRenderer(renderer_);
@@ -941,96 +942,61 @@ void Engine::toggleFullscreen()
     }
 }
 
-namespace
-{
-// 圖示以可見內容決定尺寸；只在載入時掃描，不放大按鈕或改變命中範圍。
-Surface* trimIconSurface(Surface* surface)
-{
-    int left = surface->w, top = surface->h, right = -1, bottom = -1;
-    for (int y = 0; y < surface->h; ++y)
-        for (int x = 0; x < surface->w; ++x)
-        {
-            uint8_t r{}, g{}, b{}, a{};
-            if (SDL_ReadSurfacePixel(surface, x, y, &r, &g, &b, &a) && a >= 16)
-            {
-                left = std::min(left, x); top = std::min(top, y);
-                right = std::max(right, x); bottom = std::max(bottom, y);
-            }
-        }
-    if (right < left || (left == 0 && top == 0 && right == surface->w - 1 && bottom == surface->h - 1))
-        return surface;
-    SDL_Rect bounds{left, top, right - left + 1, bottom - top + 1};
-    auto* trimmed = SDL_CreateSurface(bounds.w, bounds.h, SDL_PIXELFORMAT_RGBA32);
-    if (!trimmed) return surface;
-    SDL_SetSurfaceBlendMode(surface, SDL_BLENDMODE_NONE);
-    if (!SDL_BlitSurface(surface, &bounds, trimmed, nullptr))
-    {
-        SDL_DestroySurface(trimmed);
-        return surface;
-    }
-    SDL_DestroySurface(surface);
-    return trimmed;
-}
-}
-
 Texture* Engine::loadImage(const std::string& filename, int as_white, bool trimTransparent,
     Rect* alphaBounds, Texture** whiteOut)
 {
     //屏蔽libpng的错误输出
     DisableStream d(stderr);
-    auto sur = IMG_Load(filename.c_str());
-    if (!sur)
+    const auto decoded = decodeSpriteFromFile(filename, trimTransparent, alphaBounds != nullptr, false);
+    if (!decoded.rgba)
     {
         LOG("IMG_Load failed: {} ({})\n", filename, SDL_GetError());
         return nullptr;
     }
-    if (trimTransparent) sur = trimIconSurface(sur);
+    if (alphaBounds) *alphaBounds = decoded.alphaBounds;
     Texture* tex{};
     if (as_white)
     {
-        tex = createWhiteMaskTextureFromSurface(renderer_, sur);
+        tex = createWhiteMaskTextureFromSurface(renderer_, decoded.rgba.get());
     }
     else
     {
-        tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
+        tex = createNormalizedTextureFromSurface(renderer_, decoded.rgba.get());
         if (tex && whiteOut && !*whiteOut)
-            *whiteOut = createWhiteMaskTextureFromSurface(renderer_, sur);
+            *whiteOut = createWhiteMaskTextureFromSurface(renderer_, decoded.rgba.get());
     }
     if (!tex)
     {
-        LOG("SDL_CreateTextureFromSurface failed: {} ({}x{}, {})\n", filename, sur->w, sur->h, SDL_GetError());
+        LOG("SDL_CreateTextureFromSurface failed: {} ({}x{}, {})\n", filename, decoded.rgba->w, decoded.rgba->h, SDL_GetError());
     }
-    SDL_DestroySurface(sur);
     return tex;
 }
 
 Texture* Engine::loadImageFromMemory(const std::string& content, int as_white, bool trimTransparent,
     Rect* alphaBounds, Texture** whiteOut) const
 {
-    auto rw = SDL_IOFromConstMem(content.data(), content.size());
-    auto sur = IMG_Load_IO(rw, 1);
-    if (!sur)
+    const auto decoded = decodeSpriteFromMemory(content, trimTransparent, alphaBounds != nullptr, false);
+    if (!decoded.rgba)
     {
         LOG("IMG_Load_IO failed: {} bytes ({})\n", content.size(), SDL_GetError());
         return nullptr;
     }
-    if (trimTransparent) sur = trimIconSurface(sur);
+    if (alphaBounds) *alphaBounds = decoded.alphaBounds;
     Texture* tex{};
     if (as_white)
     {
-        tex = createWhiteMaskTextureFromSurface(renderer_, sur);
+        tex = createWhiteMaskTextureFromSurface(renderer_, decoded.rgba.get());
     }
     else
     {
-        tex = createNormalizedTextureFromSurface(renderer_, sur, alphaBounds);
+        tex = createNormalizedTextureFromSurface(renderer_, decoded.rgba.get());
         if (tex && whiteOut && !*whiteOut)
-            *whiteOut = createWhiteMaskTextureFromSurface(renderer_, sur);
+            *whiteOut = createWhiteMaskTextureFromSurface(renderer_, decoded.rgba.get());
     }
     if (!tex)
     {
-        LOG("SDL_CreateTextureFromSurface failed from memory: {} bytes ({}x{}, {})\n", content.size(), sur->w, sur->h, SDL_GetError());
+        LOG("SDL_CreateTextureFromSurface failed from memory: {} bytes ({}x{}, {})\n", content.size(), decoded.rgba->w, decoded.rgba->h, SDL_GetError());
     }
-    SDL_DestroySurface(sur);
     return tex;
 }
 

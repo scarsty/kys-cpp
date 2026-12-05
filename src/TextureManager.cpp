@@ -161,10 +161,12 @@ void TextureWarpper::setTex(Texture* t)
 {
     destory();
     tex[0] = t;
+    owns_tex[0] = t != nullptr;
     count = 1;
     loaded = true;
     hasImage = t != nullptr;
     Engine::getInstance()->getTextureSize(t, w, h);
+    tex_rect[0] = {0, 0, w, h};
 }
 
 static bool trimIconGroup(const std::string& path)
@@ -172,30 +174,122 @@ static bool trimIconGroup(const std::string& path)
     return path.ends_with("chess-preparation") || path.ends_with("chess-synergies");
 }
 
-// Try loading an image by base name, preferring .webp over .png.
-template <typename Load>
-static auto loadImageVariant(const std::string& base, const Load& load)
+static bool allowSpriteAtlasGroup(const std::string& path)
 {
-    if (auto* image = load(base + ".webp")) return image;
-    return load(base + ".png");
+    // 天空與雲朵維持獨立紋理以保留線性取樣與超大尺寸；其餘小型精靈與特效皆封裝入 GPU 圖集。
+    return !path.ends_with("/cloud") && !path.contains("/sky/") && !path.ends_with("/battle-earth");
 }
 
-static Texture* loadFrameTexture(GroupInfo& group, const std::string& base, bool white,
-    Rect* bounds = nullptr, Texture** whiteOut = nullptr)
+static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,
+    bool fightSprite)
 {
-    auto* engine = Engine::getInstance();
     const bool trim = trimIconGroup(group.path);
-    const auto loadArchive = [&](auto& archive) {
-        return loadImageVariant(base, [&](const std::string& filename) {
-            auto bytes = archive.readFile(filename);
-            return bytes.empty() ? nullptr : engine->loadImageFromMemory(bytes, white, trim, bounds, whiteOut);
-        });
+    const auto readArchive = [&](auto& archive) -> std::optional<TextureWarpper::RawSource> {
+        for (const char* ext : {".webp", ".png"})
+        {
+            auto bytes = archive.readFile(base + ext);
+            if (!bytes.empty())
+                return TextureWarpper::RawSource{std::move(bytes), {}, trim, fightSprite};
+        }
+        return std::nullopt;
     };
-    if (group.zip.opened()) return loadArchive(group.zip);
+    if (group.zip.opened()) return readArchive(group.zip);
     if (group.atlas.opened())
-        if (auto* image = loadArchive(group.atlas)) return image;
-    return loadImageVariant(group.path + "/" + base,
-        [&](const std::string& filename) { return engine->loadImage(filename, white, trim, bounds, whiteOut); });
+        if (auto found = readArchive(group.atlas)) return found;
+    for (const char* ext : {".webp", ".png"})
+    {
+        std::string filename = group.path + "/" + base + ext;
+        if (filefunc::fileExist(filename))
+            return TextureWarpper::RawSource{{}, std::move(filename), trim, fightSprite};
+    }
+    return std::nullopt;
+}
+
+static bool uploadDecodedFrame(const DecodedSpriteSurface& decoded, bool allowAtlas, bool uploadWhite,
+    Texture*& outTex, Rect& outRect, bool& outOwned,
+    Texture*& outWhite, Rect& outWhiteRect, bool& outWhiteOwned)
+{
+    if (!decoded.rgba) return false;
+    auto* engine = Engine::getInstance();
+    auto* renderer = engine->getRenderer();
+    const auto& rgba = *decoded.rgba;
+    if (allowAtlas)
+    {
+        const auto region = engine->spriteAtlas().packRgba(renderer, rgba);
+        if (region.packed)
+        {
+            outTex = region.texture;
+            outRect = region.rect;
+            outOwned = false;
+        }
+    }
+    if (!outTex)
+    {
+        outTex = createNormalizedTextureFromSurface(renderer, decoded.rgba.get());
+        if (!outTex) return false;
+        Engine::setTextureBlendMode(outTex);
+        outRect = {0, 0, rgba.w, rgba.h};
+        outOwned = true;
+    }
+    if (uploadWhite && !outWhite)
+    {
+        if (allowAtlas && !decoded.whiteAlpha.empty())
+        {
+            const auto maskRegion = engine->spriteAtlas().packWhiteMask(
+                renderer, rgba.w, rgba.h, decoded.whiteAlpha.data(), rgba.w);
+            if (maskRegion.packed)
+            {
+                outWhite = maskRegion.texture;
+                outWhiteRect = maskRegion.rect;
+                outWhiteOwned = false;
+            }
+        }
+        if (!outWhite)
+        {
+            outWhite = createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
+            if (outWhite)
+            {
+                outWhiteRect = {0, 0, rgba.w, rgba.h};
+                outWhiteOwned = true;
+            }
+        }
+    }
+    return true;
+}
+
+std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource() const
+{
+    if (!group_info_) return std::nullopt;
+    const bool fightSprite = group_info_->path.contains("/fight/");
+    return readFrameSource(*group_info_, std::to_string(num_), fightSprite);
+}
+
+DecodedSpriteSurface TextureWarpper::decodeRawSource(const RawSource& source)
+{
+    if (!source.bytes.empty())
+    {
+        return decodeSpriteFromMemory(source.bytes, source.trimTransparent, source.fightSprite, source.fightSprite);
+    }
+    return decodeSpriteFromFile(source.filename, source.trimTransparent, source.fightSprite, source.fightSprite);
+}
+
+void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded)
+{
+    if (loaded || !decoded.rgba) return;
+    loaded = true;
+    const bool fightSprite = group_info_->path.contains("/fight/");
+    const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
+    if (fightSprite) alpha_bounds_ = decoded.alphaBounds;
+    if (!uploadDecodedFrame(decoded, allowAtlas, fightSprite,
+            tex[0], tex_rect[0], owns_tex[0], tex_white, tex_white_rect, owns_tex_white))
+    {
+        w = 0;
+        h = 0;
+        return;
+    }
+    count = 1;
+    w = decoded.rgba->w;
+    h = decoded.rgba->h;
 }
 
 void TextureWarpper::load()
@@ -205,10 +299,26 @@ void TextureWarpper::load()
         loaded = true;
         auto base = std::to_string(num_);
         const bool fightSprite = group_info_->path.contains("/fight/");
-        auto* alphaBounds = fightSprite ? &alpha_bounds_.emplace() : nullptr;
-        Texture** whiteOut = fightSprite ? &tex_white : nullptr;
-        tex[0] = loadFrameTexture(*group_info_, base, false, alphaBounds, whiteOut);
-        if (tex[0])
+        const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
+
+        auto loadSlot = [&](const std::string& name, int slot, bool captureMeta) -> bool {
+            const auto source = readFrameSource(*group_info_, name, captureMeta && fightSprite);
+            if (!source) return false;
+            const auto decoded = decodeRawSource(*source);
+            if (!decoded.rgba) return false;
+            if (captureMeta && fightSprite) alpha_bounds_ = decoded.alphaBounds;
+            if (!uploadDecodedFrame(decoded, allowAtlas, captureMeta && fightSprite,
+                    tex[slot], tex_rect[slot], owns_tex[slot], tex_white, tex_white_rect, owns_tex_white))
+                return false;
+            if (slot == 0)
+            {
+                w = decoded.rgba->w;
+                h = decoded.rgba->h;
+            }
+            return true;
+        };
+
+        if (loadSlot(base, 0, true))
         {
             count = 1;
         }
@@ -217,9 +327,7 @@ void TextureWarpper::load()
             for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; i++)
             {
                 auto sub = base + "_" + std::to_string(i);
-                tex[i] = loadFrameTexture(*group_info_, sub, false, i == 0 ? alphaBounds : nullptr,
-                    i == 0 ? whiteOut : nullptr);
-                if (tex[i] == nullptr)
+                if (!loadSlot(sub, i, i == 0))
                 {
                     count = i;
                     break;
@@ -233,23 +341,38 @@ void TextureWarpper::load()
             LOG("Failed to load texture {}/{}: {}\n", group_info_->path, num_, SDL_GetError());
             return;
         }
-
-        Engine::getInstance()->getTextureSize(tex[0], w, h);
-        for (auto* t : tex)
-        {
-            if (t)
-            {
-                Engine::getInstance()->setTextureBlendMode(t);
-            }
-        }
     }
 }
 
 void TextureWarpper::createWhiteTexture()
 {
-    if (tex_white == nullptr)
+    if (tex_white == nullptr && group_info_)
     {
-        tex_white = loadFrameTexture(*group_info_, std::to_string(num_), true);
+        const auto source = readFrameSource(*group_info_, std::to_string(num_), true);
+        if (!source) return;
+        const auto decoded = decodeRawSource(*source);
+        if (!decoded.rgba) return;
+        auto* engine = Engine::getInstance();
+        auto* renderer = engine->getRenderer();
+        const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
+        if (allowAtlas && !decoded.whiteAlpha.empty())
+        {
+            const auto maskRegion = engine->spriteAtlas().packWhiteMask(
+                renderer, decoded.rgba->w, decoded.rgba->h, decoded.whiteAlpha.data(), decoded.rgba->w);
+            if (maskRegion.packed)
+            {
+                tex_white = maskRegion.texture;
+                tex_white_rect = maskRegion.rect;
+                owns_tex_white = false;
+                return;
+            }
+        }
+        tex_white = createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
+        if (tex_white)
+        {
+            tex_white_rect = {0, 0, decoded.rgba->w, decoded.rgba->h};
+            owns_tex_white = true;
+        }
     }
 }
 
@@ -258,17 +381,21 @@ void TextureWarpper::destory()
     alpha_bounds_.reset();
     for (int i = 0; i < SUB_TEXTURE_COUNT; i++)
     {
-        if (tex[i])
+        if (tex[i] && owns_tex[i])
         {
             Engine::destroyTexture(tex[i]);
-            tex[i] = nullptr;
         }
+        tex[i] = nullptr;
+        tex_rect[i] = {};
+        owns_tex[i] = false;
     }
-    if (tex_white)
+    if (tex_white && owns_tex_white)
     {
         Engine::destroyTexture(tex_white);
-        tex_white = nullptr;
     }
+    tex_white = nullptr;
+    tex_white_rect = {};
+    owns_tex_white = false;
     loaded = false;
     count = 1;
 }
@@ -497,17 +624,17 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
 
     Color c = info.c;
     c.a = info.alpha;
-    Rect r = { x, y, rw, rh };
+    Rect src = tex->sourceRect(i);
+    Rect dst = { x - tex->dx, y - tex->dy, rw, rh };
     if (info.color_v.empty() && info.brightness_v.empty())
     {
         engine->setColor(tex->tex[i], c);
-        engine->renderTexture(tex->tex[i], r.x - tex->dx, r.y - tex->dy, r.w, r.h, info.angle);
+        engine->renderTexture(tex->tex[i], &src, &dst, info.angle);
     }
     else
     {
         engine->setColor(tex->tex[i], { 255, 255, 255, info.alpha });
-        Rect r1 = { r.x - tex->dx, r.y - tex->dy, r.w, r.h };
-        engine->renderTextureLight(tex->tex[i], nullptr, &r1, info.color_v, info.brightness_v, info.angle);
+        engine->renderTextureLight(tex->tex[i], &src, &dst, info.color_v, info.brightness_v, info.angle);
     }
 
     if (info.white)
@@ -515,8 +642,9 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
         tex->createWhiteTexture();
         if (tex->tex_white)
         {
+            Rect whiteSrc = tex->whiteSourceRect();
             engine->setColor(tex->tex_white, { 255, 255, 255, info.white });
-            engine->renderTexture(tex->tex_white, r.x - tex->dx, r.y - tex->dy, r.w, r.h, info.angle);
+            engine->renderTexture(tex->tex_white, &whiteSrc, &dst, info.angle);
         }
     }
 }

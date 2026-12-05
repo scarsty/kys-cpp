@@ -287,13 +287,15 @@ private:
                 portraits.emplace("chess-synergies", definition->iconId);
             }
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
+        textureGroupLoad("介面圖示", "chess-preparation");
         if (SystemSettings::getInstance()->data().paperBattleView) textureLoad("戰場天空", PaperSky::PanoramaGroup, 0);
+        textureGroupLoad("戰場雲層", "cloud", true);
         std::set<int> effects;
-        for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxAssets(effects, id);
-        prefetch.effects(effects);
-        collectBattleVfxAssets(effects, battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight));
-        for (const auto id : EFT_ALL) collectBattleVfxAssets(effects, id);
+        for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxAssets(effects, id, true);
+        collectBattleVfxAssets(effects, battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight), true);
+        for (const auto id : EFT_ALL) collectBattleVfxAssets(effects, id, true);
         for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id) effects.insert(id);
+        prefetch.effects(effects);
         for (int id : effects) groups.insert(std::format("eft/eft{:03}", id));
         for (const auto& path : groups) textureGroupLoad(path.starts_with("fight/") ? "棋子動作" : "武學特效", path);
         const auto map = session_.content().battleMaps().find(analysis_.identity.chosenMapId);
@@ -322,9 +324,9 @@ private:
         loads_.addTexture(title, group, id);
     }
 
-    void textureGroupLoad(const std::string& title, const std::string& path)
+    void textureGroupLoad(const std::string& title, const std::string& path, bool allowFailure = false)
     {
-        loads_.addTextureGroup(title, path);
+        loads_.addTextureGroup(title, path, allowFailure);
     }
 
     void audioLoad(const std::string& title, BattleAudio kind, int id)
@@ -514,11 +516,7 @@ UiTask<void> BattleOverview::load(UiFlow ui)
             co_await ui.nextAnimationTick();
             continue;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
-        do
-        {
-            if (loads_.advance(std::exchange(retryRequested_, false)) != LoadState::Advanced) break;
-        } while (!loads_.complete() && std::chrono::steady_clock::now() < deadline);
+        ScenePreloader::advanceForFrame(loads_, retryRequested_);
         if (!loads_.complete()) co_await ui.nextAnimationTick();
     }
     while (!startRequested_ || !ui.ownsInput(*this) || actionRunning())

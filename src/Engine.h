@@ -2,6 +2,7 @@
 
 #include "Color.h"
 #include "PointerInput.h"
+#include "SpriteAtlas.h"
 
 #include "SDL3/SDL.h"
 #include "SDL3_image/SDL_image.h"
@@ -313,6 +314,7 @@ public:
     void setWindowTitle(const std::string& str) const { SDL_SetWindowTitle(window_, str.c_str()); }
 
     Renderer* getRenderer() const { return renderer_; }
+    SpriteAtlas& spriteAtlas() { return sprite_atlas_; }
 
     void createMainTexture(int w, int h);
     void resizeMainTexture(int w, int h) const;
@@ -614,6 +616,7 @@ private:
 
     std::unordered_map<std::string, Texture*> tex_map_;
     std::map<std::pair<std::string, int>, TTF_Font*> font_cache_;
+    SpriteAtlas sprite_atlas_;
 
     static std::unordered_map<Texture*, Color> color_cache_;
 

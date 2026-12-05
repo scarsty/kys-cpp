@@ -56,12 +56,13 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
             directions[row] = battleWaveFrontDirection(BattleAttackForm::Ring, {}, float(row) / RingRows, 0);
         return directions;
     }();
+    const auto atlasOrigin = texture->sourceOrigin();
     std::array<float, Columns + 1> radii, sourceX;
     for (int column = 0; column <= Columns; ++column)
     {
         const float u = float(column) / Columns;
         radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * battleFormVfxScale(effect.AttackForm));
-        sourceX[column] = u * texture->w;
+        sourceX[column] = atlasOrigin.x + u * texture->w;
     }
     const int vertexCount = (rows + 1) * (Columns + 1);
     destination_.resize(vertexCount);
@@ -72,7 +73,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
         const float v = float(row) / rows;
         const auto direction = ring ? ringDirections[row]
             : battleWaveFrontDirection(effect.AttackForm, effect.RenderDirection, v, effect.FanSlope);
-        const float sourceY = v * texture->h;
+        const float sourceY = atlasOrigin.y + v * texture->h;
         for (int column = 0; column <= Columns; ++column)
         {
             const float radial = radii[column];
@@ -252,11 +253,20 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         }
     }
     if (!anyDiffuse) return;
-    drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, mesh.source, diffuse_, mesh.indices, lit_indices_);
+    const auto offsetSource = [&](FPoint origin) -> std::span<const FPoint> {
+        if (origin.x == 0.0f && origin.y == 0.0f) return mesh.source;
+        actor_source_.resize(mesh.source.size());
+        for (std::size_t i = 0; i < mesh.source.size(); ++i)
+            actor_source_[i] = {mesh.source[i].x + origin.x, mesh.source[i].y + origin.y};
+        return actor_source_;
+    };
+    drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, offsetSource(texture.sourceOrigin()),
+        diffuse_, mesh.indices, lit_indices_);
     if (!anyScatter) return;
     texture.createWhiteTexture();
     if (auto* mask = texture.tex_white)
-        drawAdditiveTextureMesh(mask, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);
+        drawAdditiveTextureMesh(mask, actor_destination_, offsetSource(texture.whiteSourceOrigin()),
+            scatter_, mesh.indices, lit_indices_);
 }
 
 void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
@@ -286,10 +296,19 @@ void drawBattleVfxSpriteTexture(TextureWarpper* texture, int eftId, Pointf ancho
     if (!texture->getTexture()) return;
     const auto appearance = battleVfxSpriteAppearance(eftId);
     alpha *= appearance.alpha;
-    const auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
+    auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
         {anchor.x, anchor.y}, {float(texture->w), float(texture->h)},
         {float(texture->dx), float(texture->dy)},
         {scale * appearance.scale.x, scale * appearance.scale.y}, angle, reveal);
+    const auto atlasOrigin = texture->sourceOrigin();
+    if (atlasOrigin.x != 0.0f || atlasOrigin.y != 0.0f)
+    {
+        for (auto& uv : mesh.source)
+        {
+            uv.x += atlasOrigin.x;
+            uv.y += atlasOrigin.y;
+        }
+    }
     constexpr std::array indices{0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4};
     std::array<Color, 6> colors;
     const float opacityScale = 255 * std::clamp(alpha, 0.0f, 1.0f);
@@ -365,11 +384,11 @@ void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor, float scale,
     float angle, float lengthScale, float alpha)
 {
-    // 每段使用透明羽化邊的彩色四邊形，一次提交，避免大量單像素線與貼圖資源。
-    std::vector<SDL_Vertex> vertices;
-    std::vector<int> indices;
-    vertices.reserve(geometry.size() * 8);
-    indices.reserve(geometry.size() * 18);
+    // 每段使用透明羽化邊的彩色四邊形，一次提交，重用暫存緩衝避免每幀配置。
+    static std::vector<SDL_Vertex> vertices;
+    static std::vector<int> indices;
+    vertices.clear();
+    indices.clear();
     const float cos = std::cos(angle), sin = std::sin(angle);
     const auto project = [&](Pointf p)
     {

@@ -142,6 +142,7 @@
     <ClCompile Include="ChessUiCommon.cpp" />
     <ClCompile Include="ChessGlossaryUi.cpp" />
     <ClCompile Include="Engine.cpp" />
+    <ClCompile Include="SpriteAtlas.cpp" />
     <ClCompile Include="TextureUpload.cpp" />
     <ClCompile Include="PointerInput.cpp" />
     <ClCompile Include="BattleSceneControls.cpp" />

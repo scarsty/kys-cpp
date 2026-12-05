@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,10 +122,15 @@ struct TextureLoadBatch
     LoadProgress advance(bool retry, bool allowFailure);
 
 private:
+    struct ParallelDecodeState;
     std::vector<TextureWarpper*> pending_;
     std::size_t total_{ };
     std::size_t index_{ };
+    std::shared_ptr<ParallelDecodeState> parallel_;
 };
+
+// 在單幀預算內推進預載佇列，偵測到使用者輸入時立即讓出以保持介面互動流暢。
+void advanceForFrame(LoadQueue& loads, bool& retryRequested);
 
 void preloadSubSceneAssets(int submapId);
 std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield);

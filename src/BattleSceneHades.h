@@ -153,7 +153,7 @@ private:
     void drawPaperGround(const Camera& camera, Texture* texture);
     void renderPaperGroundMesh(const Camera& camera, Texture* texture);
     void drawPaperFog(const Camera& camera);
-    void renderPaperProjectedPlane(const Camera& camera, Texture* texture, std::span<const Pointf> world,
+    bool renderPaperProjectedPlane(const Camera& camera, Texture* texture, std::span<const Pointf> world,
         std::span<const FPoint> source, int columns, int rows, Color color, const BattleFogOfWar* lighting = nullptr);
     void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
         const std::function<std::optional<Pointf>(Pointf)>& projectPoint) const;
