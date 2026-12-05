@@ -29,10 +29,10 @@ struct BattleAirTearingRing
 struct BattleAirTearingMesh
 {
     std::vector<SDL_FPoint> destination;
-    std::vector<SDL_FPoint> source;
+    std::vector<SDL_FPoint> uv;
     std::vector<int> indices;
 
-    bool build(SDL_FPoint canvas, SDL_FPoint textureSize, std::span<const BattleAirTearingRing> rings,
+    bool build(SDL_FPoint canvas, std::span<const BattleAirTearingRing> rings,
         std::pmr::memory_resource* frameMemory);
 };
 

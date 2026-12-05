@@ -2,26 +2,92 @@
 #include "BattlePresentationEffects.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <ranges>
 
 namespace
 {
 constexpr float AirTearingIntensity = 0.50f;
-constexpr float BandCutoff = 3.0f;
+constexpr int BandCutoff = 3;
+constexpr int BandSamplesPerUnit = 64;
+constexpr int BandLastSample = 2 * BandCutoff * BandSamplesPerUnit;
 
-bool intersects(const BattleAirTearingRing& ring, Pointf minimum, Pointf maximum)
+const auto RefractionBand = [] {
+    std::array<float, BandLastSample + 2> samples;
+    for (int i = 0; i <= BandLastSample; ++i)
+    {
+        const float distance = float(i) / BandSamplesPerUnit - BandCutoff;
+        samples[i] = (1.0f - 2.0f * distance) * std::exp(-2.0f * distance * distance);
+    }
+    samples.back() = samples[BandLastSample];
+    return samples;
+}();
+
+struct RefractionRing
 {
-    if (ring.strength == 0) return false;
+    Pointf center;
+    float radius;
+    float inverseWidth;
+    float innerSquared;
+    float outerSquared;
+    float strength;
+};
+
+RefractionRing prepareRing(const BattleAirTearingRing& ring)
+{
+    assert(ring.width > 0.0f);
+    const float outer = ring.radius + BandCutoff * ring.width;
+    const float inner = std::max(0.0f, ring.radius - BandCutoff * ring.width);
+    return {ring.center, ring.radius, 1.0f / ring.width, inner * inner, outer * outer, ring.strength};
+}
+
+bool hasRefraction(const BattleAirTearingRing& ring)
+{
+    return ring.strength != 0.0f;
+}
+
+bool intersects(const RefractionRing& ring, Pointf minimum, Pointf maximum)
+{
     const float nearX = ring.center.x - std::clamp(ring.center.x, minimum.x, maximum.x);
     const float nearY = ring.center.y - std::clamp(ring.center.y, minimum.y, maximum.y);
-    const float outer = ring.radius + BandCutoff * ring.width;
-    if (nearX * nearX + nearY * nearY > outer * outer) return false;
-    const float inner = ring.radius - BandCutoff * ring.width;
-    if (inner <= 0) return true;
+    if (nearX * nearX + nearY * nearY > ring.outerSquared) return false;
+    if (ring.innerSquared == 0) return true;
     const float farX = std::max(std::abs(ring.center.x - minimum.x), std::abs(ring.center.x - maximum.x));
     const float farY = std::max(std::abs(ring.center.y - minimum.y), std::abs(ring.center.y - maximum.y));
-    return farX * farX + farY * farY >= inner * inner;
+    return farX * farX + farY * farY >= ring.innerSquared;
+}
+
+Pointf sampleRefraction(Pointf destination, Pointf canvas, auto&& rings)
+{
+    Pointf displacement;
+    for (const auto& ring : rings)
+    {
+        const float x = destination.x - ring.center.x;
+        const float y = destination.y - ring.center.y;
+        const float distanceSquared = x * x + y * y;
+        if (distanceSquared == 0 || distanceSquared > ring.outerSquared || distanceSquared < ring.innerSquared) continue;
+        const float distance = std::sqrt(distanceSquared);
+        const float bandDistance = (distance - ring.radius) * ring.inverseWidth;
+        const float sample = std::clamp((bandDistance + BandCutoff) * BandSamplesPerUnit, 0.0f, float(BandLastSample));
+        const int i = static_cast<int>(sample);
+        const float band = RefractionBand[i] + (RefractionBand[i + 1] - RefractionBand[i]) * (sample - i);
+        const float amplitude = ring.strength * band / distance;
+        displacement.x += x * amplitude;
+        displacement.y += y * amplitude;
+    }
+    if (displacement.x == 0 && displacement.y == 0) return destination;
+    constexpr float MaxDisplacement = 10.0f * AirTearingIntensity;
+    const float magnitudeSquared = displacement.x * displacement.x + displacement.y * displacement.y;
+    if (magnitudeSquared > MaxDisplacement * MaxDisplacement)
+        displacement *= MaxDisplacement / std::sqrt(magnitudeSquared);
+    // 邊界固定，避免取樣移出場景而產生黑邊或拉伸。
+    const float edgeDistance = std::min({destination.x, destination.y,
+        canvas.x - destination.x, canvas.y - destination.y});
+    displacement *= std::clamp(edgeDistance / 24.0f, 0.0f, 1.0f);
+    const auto source = destination + displacement;
+    return {std::clamp(source.x, 0.0f, canvas.x), std::clamp(source.y, 0.0f, canvas.y)};
 }
 }
 
@@ -89,45 +155,26 @@ Pointf BattleAirTearing::sourceSample(
     Pointf destination, Pointf canvas, std::span<const BattleAirTearingRing> rings)
 {
     assert(canvas.x > 0.0f && canvas.y > 0.0f);
-    Pointf displacement;
-    for (const auto& ring : rings)
-    {
-        if (ring.strength == 0.0f) continue;
-        assert(ring.width > 0.0f);
-        const float x = destination.x - ring.center.x;
-        const float y = destination.y - ring.center.y;
-        const float distanceSquared = x * x + y * y;
-        const float outer = ring.radius + BandCutoff * ring.width;
-        const float inner = std::max(0.0f, ring.radius - BandCutoff * ring.width);
-        if (distanceSquared == 0 || distanceSquared > outer * outer || distanceSquared < inner * inner) continue;
-        const float distance = std::sqrt(distanceSquared);
-        const float bandDistance = (distance - ring.radius) / ring.width;
-        const float amplitude = ring.strength * (1.0f - 2.0f * bandDistance)
-            * std::exp(-2.0f * bandDistance * bandDistance) / distance;
-        displacement.x += x * amplitude;
-        displacement.y += y * amplitude;
-    }
-    if (displacement.x == 0 && displacement.y == 0) return destination;
-    constexpr float MaxDisplacement = 10.0f * AirTearingIntensity;
-    const float magnitudeSquared = displacement.x * displacement.x + displacement.y * displacement.y;
-    if (magnitudeSquared > MaxDisplacement * MaxDisplacement)
-        displacement *= MaxDisplacement / std::sqrt(magnitudeSquared);
-    // 邊界固定，避免取樣移出場景而產生黑邊或拉伸。
-    const float edgeDistance = std::min({destination.x, destination.y,
-        canvas.x - destination.x, canvas.y - destination.y});
-    displacement *= std::clamp(edgeDistance / 24.0f, 0.0f, 1.0f);
-    const auto source = destination + displacement;
-    return {std::clamp(source.x, 0.0f, canvas.x), std::clamp(source.y, 0.0f, canvas.y)};
+    auto prepared = rings | std::views::filter(hasRefraction) | std::views::transform(prepareRing);
+    return sampleRefraction(destination, canvas, prepared);
 }
 
-bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
-    std::span<const BattleAirTearingRing> rings, std::pmr::memory_resource* frameMemory)
+bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTearingRing> rings,
+    std::pmr::memory_resource* frameMemory)
 {
+    assert(canvas.x > 0.0f && canvas.y > 0.0f);
     const Pointf bounds{canvas.x, canvas.y};
-    if (std::ranges::none_of(rings, [&](const auto& ring) { return intersects(ring, {}, bounds); }))
+    std::pmr::vector<RefractionRing> visibleRings(frameMemory);
+    visibleRings.reserve(rings.size());
+    for (const auto& ring : rings | std::views::filter(hasRefraction))
+    {
+        const auto prepared = prepareRing(ring);
+        if (intersects(prepared, {}, bounds)) visibleRings.push_back(prepared);
+    }
+    if (visibleRings.empty())
     {
         destination.clear();
-        source.clear();
+        uv.clear();
         indices.clear();
         return false;
     }
@@ -137,9 +184,9 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
     constexpr int Rows = 90;
     constexpr int TileCells = 8;
     const float stepX = canvas.x / Columns, stepY = canvas.y / Rows;
-    const float textureScaleX = textureSize.x / canvas.x, textureScaleY = textureSize.y / canvas.y;
-    std::pmr::vector<BattleAirTearingRing> localRings(frameMemory);
-    localRings.reserve(rings.size());
+    const float inverseWidth = 1.0f / canvas.x, inverseHeight = 1.0f / canvas.y;
+    std::pmr::vector<RefractionRing> localRings(frameMemory);
+    localRings.reserve(visibleRings.size());
     int vertexCount{}, indexCount{};
     for (int y = 0; y < Rows; y += TileCells)
         for (int x = 0; x < Columns; x += TileCells)
@@ -148,7 +195,7 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
             const Pointf minimum{x * stepX, y * stepY};
             const Pointf maximum{(x + cellsX) * stepX, (y + cellsY) * stepY};
             localRings.clear();
-            for (const auto& ring : rings)
+            for (const auto& ring : visibleRings)
                 if (intersects(ring, minimum, maximum)) localRings.push_back(ring);
 
             const bool distort = !localRings.empty();
@@ -159,16 +206,16 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
             if (vertexCount > static_cast<int>(destination.size()))
             {
                 destination.resize(vertexCount);
-                source.resize(vertexCount);
+                uv.resize(vertexCount);
             }
             for (int row = 0; row <= rows; ++row)
                 for (int column = 0; column <= columns; ++column)
                 {
                     const int index = base + row * (columns + 1) + column;
                     const Pointf point{(x + column * strideX) * stepX, (y + row * strideY) * stepY};
-                    const auto sample = distort ? BattleAirTearing::sourceSample(point, bounds, localRings) : point;
+                    const auto sample = distort ? sampleRefraction(point, bounds, localRings) : point;
                     destination[index] = {point.x, point.y};
-                    source[index] = {sample.x * textureScaleX, sample.y * textureScaleY};
+                    uv[index] = {sample.x * inverseWidth, sample.y * inverseHeight};
                 }
 
             const int firstIndex = indexCount;
@@ -188,7 +235,7 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
                 }
         }
     destination.resize(vertexCount);
-    source.resize(vertexCount);
+    uv.resize(vertexCount);
     indices.resize(indexCount);
     return true;
 }

@@ -70,16 +70,13 @@ void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings, Bat
         return;
     }
     const FPoint canvas{float(engine->getUIWidth()), float(engine->getUIHeight())};
-    auto* texture = engine->getTexture("scene");
-    int textureW{}, textureH{};
-    Engine::getTextureSize(texture, textureW, textureH);
-    if (!mesh.build(canvas, {float(textureW), float(textureH)}, rings, frameMemory))
+    if (!mesh.build(canvas, rings, frameMemory))
     {
         engine->renderTextureToMain("scene");
         return;
     }
     engine->setRenderMainTexture();
-    engine->renderTextureMesh(texture, mesh.destination, mesh.source, {}, mesh.indices);
+    engine->renderNormalizedTextureMesh(engine->getTexture("scene"), mesh.destination, mesh.uv, mesh.indices);
     // 折射在純色地面上缺少參照，補上兩段短暫光學亮邊，仍保留中心的透明穿透感。
     static const auto arcDirections = [] {
         std::array<std::array<FPoint, 21>, 2> directions;

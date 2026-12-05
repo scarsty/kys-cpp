@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <memory_resource>
 
@@ -142,27 +143,42 @@ TEST_CASE("Air tearing refracts the ring band with bounded scene sampling", "[ba
 TEST_CASE("Air tearing only subdivides tiles near a visible ring", "[battle][air_tearing]")
 {
     constexpr SDL_FPoint canvas{1280, 720};
-    constexpr SDL_FPoint textureSize{640, 360};
     std::array rings{BattleAirTearingRing{{640, 360}, 60, 16, 0}};
     BattleAirTearingMesh mesh;
     std::array<std::byte, 1024> frameBuffer;
     std::pmr::monotonic_buffer_resource frameMemory(frameBuffer.data(), frameBuffer.size());
-    CHECK_FALSE(mesh.build(canvas, textureSize, rings, &frameMemory));
+    CHECK_FALSE(mesh.build(canvas, rings, &frameMemory));
     rings.front().strength = 3;
-    REQUIRE(mesh.build(canvas, textureSize, rings, &frameMemory));
-    REQUIRE(mesh.destination.size() == mesh.source.size());
+    REQUIRE(mesh.build(canvas, rings, &frameMemory));
+    REQUIRE(mesh.destination.size() == mesh.uv.size());
     CHECK(mesh.destination.size() < 4000);
     bool distorted{};
     for (std::size_t i = 0; i < mesh.destination.size(); ++i)
     {
         const auto point = mesh.destination[i];
         const auto sample = BattleAirTearing::sourceSample({point.x, point.y}, {canvas.x, canvas.y}, rings);
-        CHECK(mesh.source[i].x == Catch::Approx(sample.x * .5f));
-        CHECK(mesh.source[i].y == Catch::Approx(sample.y * .5f));
-        distorted |= mesh.source[i].x != point.x * .5f || mesh.source[i].y != point.y * .5f;
+        CHECK(mesh.uv[i].x == Catch::Approx(sample.x / canvas.x));
+        CHECK(mesh.uv[i].y == Catch::Approx(sample.y / canvas.y));
+        distorted |= std::abs(mesh.uv[i].x - point.x / canvas.x) > 0.000001f
+            || std::abs(mesh.uv[i].y - point.y / canvas.y) > 0.000001f;
     }
     CHECK(distorted);
     rings.front().center = {-500, 300};
-    CHECK_FALSE(mesh.build(canvas, textureSize, rings, &frameMemory));
+    CHECK_FALSE(mesh.build(canvas, rings, &frameMemory));
     CHECK(mesh.indices.empty());
+}
+
+TEST_CASE("Air tearing lookup stays within a hundredth of a pixel of the analytic band", "[battle][air_tearing]")
+{
+    const Pointf canvas{1280, 720};
+    const std::array rings{BattleAirTearingRing{{640, 360}, 60, 16, 3}};
+    for (int i = -768; i <= 768; ++i)
+    {
+        const float bandDistance = i / 256.0f;
+        const float x = 700.0f + bandDistance * 16;
+        const float shift = 3 * (1 - 2 * bandDistance) * std::exp(-2 * bandDistance * bandDistance);
+        const auto sample = BattleAirTearing::sourceSample({x, 360}, canvas, rings);
+        CHECK(sample.x == Catch::Approx(x + shift).margin(.01f));
+        CHECK(sample.y == 360);
+    }
 }

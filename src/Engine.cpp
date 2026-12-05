@@ -6,6 +6,8 @@
 #define _USE_MATH_DEFINES
 #include <cmath>
 #include <algorithm>
+#include <cassert>
+#include <string_view>
 #include <vector>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -133,7 +135,9 @@ int Engine::init(void* handle /*= nullptr*/, int handle_type /*= 0*/, int maximi
         renderer_self_ = true;
     }
 
-    std::print("Renderer name: {}\n", SDL_GetRendererName(renderer_));
+    const char* rendererName = SDL_GetRendererName(renderer_);
+    software_renderer_ = rendererName && std::string_view(rendererName) == SDL_SOFTWARE_RENDERER;
+    std::print("Renderer name: {}\n", rendererName);
 
     //SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");    // SDL2 only; SDL3 uses SDL_SetTextureScaleMode per-texture
     //SDL_EventState(SDL_EVENT_DROP_FILE, SDL_ENABLE);
@@ -766,6 +770,32 @@ void Engine::renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<
 
     SDL_RenderGeometry(renderer_, t, vertices.data(), static_cast<int>(vertices.size()), indices.data(), static_cast<int>(indices.size()));
     render_times_++;
+}
+
+void Engine::renderNormalizedTextureMesh(Texture* texture, std::span<const FPoint> positions,
+    std::span<const FPoint> uv, std::span<const int> indices)
+{
+    if (!texture || positions.empty() || indices.empty()) return;
+    assert(uv.size() == positions.size());
+
+    constexpr SDL_FColor White{1.0f, 1.0f, 1.0f, 1.0f};
+    const int vertexCount = static_cast<int>(positions.size());
+    const int indexCount = static_cast<int>(indices.size());
+    if (software_renderer_)
+    {
+        // SDL 軟體渲染器偵測矩形時，會用顏色的步距讀取 UV。
+        auto& vertices = texture_mesh_vertices_;
+        vertices.resize(positions.size());
+        for (std::size_t i = 0; i < positions.size(); ++i)
+            vertices[i] = {positions[i], White, uv[i]};
+        SDL_RenderGeometry(renderer_, texture, vertices.data(), vertexCount, indices.data(), indexCount);
+    }
+    else
+    {
+        SDL_RenderGeometryRaw(renderer_, texture, &positions.front().x, sizeof(FPoint), &White, 0,
+            &uv.front().x, sizeof(FPoint), vertexCount, indices.data(), indexCount, sizeof(int));
+    }
+    ++render_times_;
 }
 
 void Engine::renderColoredMesh(std::span<const SDL_Vertex> vertices, std::span<const int> indices)

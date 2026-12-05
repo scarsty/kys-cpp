@@ -389,6 +389,8 @@ public:
     void renderTexture(Texture* t, Rect* rect0, const std::vector<FPoint>& v, const std::vector<FPoint>& v2);
     void renderTextureMesh(Texture* t, std::span<const FPoint> v, std::span<const FPoint> v2,
         std::span<const Color> colors, std::span<const int> indices);
+    void renderNormalizedTextureMesh(Texture* texture, std::span<const FPoint> positions,
+        std::span<const FPoint> uv, std::span<const int> indices);
     void renderTextureLight(Texture* t, Rect* rect0, Rect* rect1, const std::vector<Color>& colors,
         const std::vector<float>& brightness_v = { }, double angle = 0);
     void destroy();
@@ -601,6 +603,7 @@ private:
 
     int window_mode_ = 0;    //0-窗口和渲染器自行创建，1-窗口和渲染器由外部创建
     bool renderer_self_ = false;
+    bool software_renderer_{};
 
     std::unordered_map<std::string, Texture*> tex_map_;
     std::map<std::pair<std::string, int>, TTF_Font*> font_cache_;
