@@ -290,13 +290,14 @@ private:
         textureGroupLoad("介面圖示", "chess-preparation", true);
         if (SystemSettings::getInstance()->data().paperBattleView) textureLoad("戰場天空", PaperSky::PanoramaGroup, 0);
         textureGroupLoad("戰場雲層", "cloud", true);
-        std::set<int> effects;
-        for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxAssets(effects, id, true);
-        collectBattleVfxAssets(effects, battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight), true);
-        for (const auto id : EFT_ALL) collectBattleVfxAssets(effects, id, true);
-        for (int id = BattleStatusFirstEft; id <= BattleStatusLastEft; ++id) effects.insert(id);
-        prefetch.effects(effects);
-        for (int id : effects) groups.insert(std::format("eft/eft{:03}", id));
+        std::set<std::string> vfxGroups;
+        vfxGroups.emplace(BattleCommonVfxGroup);
+        collectBattleVfxGroups(vfxGroups, EFT_DEFAULT_WUGONG);
+        collectBattleVfxGroups(vfxGroups, EFT_SHIELD_BLAST_VFX);
+        collectBattleVfxGroups(vfxGroups, EFT_BLADE_PROJECTILE);
+        for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxGroups(vfxGroups, id);
+        prefetch.groups(vfxGroups);
+        groups.insert(vfxGroups.begin(), vfxGroups.end());
         for (const auto& path : groups) textureGroupLoad(path.starts_with("fight/") ? "棋子動作" : "武學特效", path);
         const auto map = session_.content().battleMaps().find(analysis_.identity.chosenMapId);
         assert(map != session_.content().battleMaps().end());
@@ -580,10 +581,10 @@ void BattleAssetPrefetch::texture(const std::string& group, int id) const
 #endif
 }
 
-void BattleAssetPrefetch::effects(const std::set<int>& effectIds) const
+void BattleAssetPrefetch::groups(const std::set<std::string>& groupPaths) const
 {
 #ifdef __EMSCRIPTEN__
-    for (int id : effectIds) texture(std::format("eft/eft{:03}", id));
+    for (const auto& path : groupPaths) texture(path);
 #endif
 }
 

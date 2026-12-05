@@ -879,7 +879,8 @@ void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>
     BattleWaveRenderer waveRenderer(frameMemory);
     for (const auto& effect : attack_effects_)
     {
-        if (!KysChess::Battle::isBattleWave(effect.AttackForm) || effect.WugongPhase != BattleVfxPhase::Flight
+        if (!effect.WugongVfx || !KysChess::Battle::isBattleWave(effect.AttackForm)
+            || effect.WugongPhase != BattleVfxPhase::Flight
             || !effectVisibleInFog(effect, effect.Pos)) continue;
         waveRenderer.draw(effect, project);
     }
@@ -1272,14 +1273,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
 
     for (const auto& area : area_effects_.areas)
     {
-        const auto path = std::format("eft/eft{:03}", KysChess::Battle::battleAreaEffectId(area.style));
-        const int frameCount = TextureManager::getInstance()->getTextureGroupCount(path);
-        if (frameCount <= 0)
-        {
-            continue;
-        }
-        const int frame = std::max(0, area_effects_.frame - area.createdFrame) % frameCount;
-        auto* texture = TextureManager::getInstance()->getTexture(path, frame);
+        auto* texture = battleCommonVfxTexture(battleAreaCommonVfx(area.style),
+            std::max(0, area_effects_.frame - area.createdFrame));
         if (!texture)
         {
             continue;
@@ -1447,8 +1442,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             {
                 frame = ae.Frame % ae.TotalEffectFrame;
             }
-            if (battleAttackUsesDirectionalSprite(ae)) continue;
-            auto* texture = TextureManager::getInstance()->getTexture(ae.Path, frame);
+            if (battleAttackUsesDirectionalSprite(ae) || !ae.CommonVfx) continue;
+            auto* texture = battleCommonVfxTexture(*ae.CommonVfx, frame);
             if (!texture)
             {
                 continue;
@@ -2257,12 +2252,8 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
 
     for (const auto& area : area_effects_.areas)
     {
-        const auto path = std::format("eft/eft{:03}", KysChess::Battle::battleAreaEffectId(area.style));
-        auto* group = TextureManager::getInstance()->getTextureGroup(path);
-        const int frameCount = group ? group->getTextureCount() : 0;
-        if (frameCount <= 0) continue;
-        const int frame = std::max(0, area_effects_.frame - area.createdFrame) % frameCount;
-        auto* texture = group->group_[frame];
+        auto* texture = battleCommonVfxTexture(battleAreaCommonVfx(area.style),
+            std::max(0, area_effects_.frame - area.createdFrame));
         if (!texture) continue;
         texture->load();
         auto* rawTexture = texture->getTexture();
@@ -2395,9 +2386,9 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
 
     for (const auto& effect : attack_effects_)
     {
-        if (battleAttackUsesDirectionalSprite(effect)) continue;
+        if (battleAttackUsesDirectionalSprite(effect) || !effect.CommonVfx) continue;
         const int frame = effect.TotalEffectFrame > 0 ? effect.Frame % effect.TotalEffectFrame : 0;
-        auto* tex = TextureManager::getInstance()->getTexture(effect.Path, frame);
+        auto* tex = battleCommonVfxTexture(*effect.CommonVfx, frame);
         if (!tex) continue;
         Pointf effectPosition = effect.Pos;
         if (effect.FollowUnitId >= 0)

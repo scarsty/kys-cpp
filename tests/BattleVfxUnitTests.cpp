@@ -1,56 +1,211 @@
 #include "BattleWugongVfx.h"
 #include "BattleStatusVfx.h"
 #include "ChessEftIds.h"
+#include "ChessGameContent.h"
 #include "battle/BattleWaveGeometry.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cmath>
+#include <string>
 
 using namespace KysChess;
 using namespace KysChess::Battle;
 
-TEST_CASE("Every registered martial family resolves all phases without entering status asset ranges", "[battle][vfx]")
+namespace
 {
-    for (int i = 0; i < static_cast<int>(BattleVfxFamily::Count); ++i)
-    {
-        const auto family = static_cast<BattleVfxFamily>(i);
-        for (const auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact, BattleVfxPhase::Dissipate})
-        {
-            const int id = battleWugongEftId(family, phase);
-            const auto profile = battleWugongVfxProfile(id);
-            REQUIRE(profile);
-            CHECK(profile->family == family);
-            CHECK(battleWugongEftId(*profile, phase) == id);
-        }
-    }
-    for (int id = 320; id <= 332; ++id) CHECK_FALSE(battleVfxFamilyForEft(id));
+struct ScopedVfxCatalogReset
+{
+    ScopedVfxCatalogReset() { setBattleVfxMetadataReader({}); }
+    ~ScopedVfxCatalogReset() { setBattleVfxMetadataReader({}); }
+};
+
+constexpr std::string_view kSampleWugongJson = R"({
+  "version": 1,
+  "signature": false,
+  "light": [166, 148, 121],
+  "bodyLength": 148,
+  "phases": {
+    "cast":      { "start": 0,  "count": 10, "scale": [0.62, 0.62], "alpha": 0.90 },
+    "flight":    { "start": 10, "count": 16, "scale": [0.54, 0.46], "alpha": 1.00 },
+    "impact":    { "start": 26, "count": 16, "scale": [0.74, 0.74], "alpha": 1.00 },
+    "dissipate": { "start": 42, "count": 10, "scale": [0.78, 0.78], "alpha": 0.85 },
+    "wave":      { "start": 52, "count": 16, "scale": [1.00, 1.00], "alpha": 1.00 }
+  }
+})";
+
+constexpr std::string_view kSampleCommonJson = R"({
+  "version": 1,
+  "clips": {
+    "block":          { "start": 0,   "count": 18 },
+    "evade":          { "start": 18,  "count": 18 },
+    "death_blast":    { "start": 36,  "count": 14 },
+    "rescue_counter": { "start": 50,  "count": 14 },
+    "five_wheel":     { "start": 64,  "count": 13 },
+    "poison_spread":  { "start": 77,  "count": 18 },
+    "area_fire":      { "start": 95,  "count": 20 },
+    "area_sand":      { "start": 115, "count": 16 },
+    "area_ward":      { "start": 131, "count": 16 },
+    "melee_contact":  { "start": 147, "count": 12 },
+    "ground_slam":    { "start": 159, "count": 20 },
+    "status_applied": { "start": 179, "count": 24 },
+    "status_tick":    { "start": 203, "count": 24 },
+    "status_removed": { "start": 227, "count": 24 },
+    "status_break":   { "start": 251, "count": 24 },
+    "status_mana":    { "start": 275, "count": 24 },
+    "status_guard":   { "start": 299, "count": 24 },
+    "cue_heal":       { "start": 323, "count": 10 },
+    "cue_positive":   { "start": 333, "count": 15 },
+    "cue_cleanse":    { "start": 348, "count": 15 },
+    "cue_sword":      { "start": 363, "count": 12 },
+    "cue_guardian":   { "start": 375, "count": 12 },
+    "cue_fire":       { "start": 387, "count": 12 },
+    "default_wave":   { "start": 399, "count": 16 }
+  }
+})";
+
+constexpr std::string_view kSignatureWithStrikeJson = R"({
+  "version": 1,
+  "signature": true,
+  "light": [204, 169, 108],
+  "bodyLength": 150,
+  "phases": {
+    "cast":      { "start": 0,  "count": 8,  "scale": [0.80, 0.80], "alpha": 0.90 },
+    "flight":    { "start": 8,  "count": 8,  "scale": [0.65, 1.50], "alpha": 1.00 },
+    "impact":    { "start": 16, "count": 10, "scale": [0.82, 0.82], "alpha": 1.00 },
+    "dissipate": { "start": 26, "count": 10, "scale": [0.78, 0.78], "alpha": 0.85 },
+    "strike":    { "start": 36, "count": 16, "scale": [0.74, 0.74], "alpha": 1.00 }
+  }
+})";
+} // namespace
+
+TEST_CASE("Self-contained VFX package JSON parses phases, optional wave, light color, and body length", "[battle][vfx]")
+{
+    const auto profile = parseBattleVfxProfile(241, kSampleWugongJson);
+    REQUIRE(profile);
+    CHECK(profile->id == 241);
+    CHECK_FALSE(profile->signature);
+    CHECK(profile->color.r == 166);
+    CHECK(profile->color.g == 148);
+    CHECK(profile->color.b == 121);
+    CHECK(profile->cast.start == 0);
+    CHECK(profile->cast.count == 10);
+    CHECK(profile->flight.start == 10);
+    CHECK(profile->flight.count == 16);
+    CHECK(profile->impact.start == 26);
+    CHECK(profile->dissipate.start == 42);
+    REQUIRE(profile->wave);
+    CHECK(profile->wave->start == 52);
+    CHECK(profile->wave->count == 16);
+    CHECK(battleWugongClip(*profile, BattleVfxPhase::Strike).start == profile->impact.start);
+    CHECK(std::abs(battleWugongBodyLength(*profile) - 148.0f * 0.54f) < 0.01f);
+
+    CHECK_FALSE(parseBattleVfxProfile(241, "{}"));
+    CHECK_FALSE(parseBattleVfxProfile(241, ""));
+    // Reject out-of-range clip bounds when frameCount is provided.
+    CHECK(parseBattleVfxProfile(241, kSampleWugongJson, 68).has_value());
+    CHECK_FALSE(parseBattleVfxProfile(241, kSampleWugongJson, 67).has_value());
+
+    const auto sig = parseBattleVfxProfile(EFT_QI_PROJECTILE, kSignatureWithStrikeJson, 52);
+    REQUIRE(sig);
+    CHECK(sig->signature);
+    CHECK(battleWugongClip(*sig, BattleVfxPhase::Impact).start == 16);
+    CHECK(battleWugongClip(*sig, BattleVfxPhase::Strike).start == 36);
+    CHECK(battleWugongClip(*sig, BattleVfxPhase::Strike).count == 16);
+
+    const auto common = parseBattleCommonVfxPackage(kSampleCommonJson, 415);
+    REQUIRE(common);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::Block)].start == 0);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::Block)].count == 18);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::RescueCounter)].count == 14);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::FiveWheel)].count == 13);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::PoisonSpread)].count == 18);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::DefaultWave)].start == 399);
+    CHECK(common->clips[static_cast<size_t>(BattleCommonVfx::DefaultWave)].count == 16);
+    CHECK_FALSE(parseBattleCommonVfxPackage(kSampleCommonJson, 414));
+    CHECK_FALSE(parseBattleCommonVfxPackage("{}"));
 }
 
-TEST_CASE("Preloading follows the renderer through aliased strikes, waves and independent EFTs", "[battle][vfx]")
+TEST_CASE("Runtime metadata reader loads and caches wugong and common packages on demand", "[battle][vfx]")
 {
-    std::set<int> assets;
-    collectBattleVfxAssets(assets, -1);
-    CHECK(assets.empty());
-    collectBattleVfxAssets(assets, EFT_BLOCK);
-    CHECK(assets == std::set<int>{EFT_BLOCK});
-    for (int id : {EFT_QI_PROJECTILE, EFT_MERIDIAN_PROJECTILE, EFT_PALM_PROJECTILE, EFT_SHIELD_BLAST})
-    {
-        const auto profile = battleWugongVfxProfile(id).value();
-        collectBattleVfxAssets(assets, id);
-        CHECK(assets.contains(id));
-        for (auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact,
-            BattleVfxPhase::Dissipate, BattleVfxPhase::Strike})
-            CHECK(assets.contains(battleWugongEftId(profile, phase)));
-    }
-    const auto family = BattleVfxFamily::Eft390;
-    collectBattleVfxAssets(assets, battleWugongEftId(family, BattleVfxPhase::Flight));
-    CHECK(assets.contains(battleWaveEftId(family)));
-    CHECK_FALSE(assets.contains(battleWaveEftId(BattleVfxFamily::Eft362)));
+    ScopedVfxCatalogReset guard;
+    int reads = 0;
+    setBattleVfxMetadataReader([&](std::string_view groupPath) -> BattleVfxMetadata {
+        ++reads;
+        if (groupPath == BattleCommonVfxGroup) return {std::string(kSampleCommonJson), 415};
+        if (groupPath == "battle_vfx/297") return {std::string(kSampleWugongJson), 68};
+        return {};
+    });
 
-    assets.clear();
-    collectBattleVfxAssets(assets, battleWugongEftId(BattleVfxFamily::Eft249, BattleVfxPhase::Flight), true);
-    CHECK(assets.contains(battleWaveEftId(BattleVfxFamily::Eft249)));
+    const auto shield = battleWugongVfxProfile(EFT_SHIELD_BLAST);
+    REQUIRE(shield);
+    CHECK(shield->id == EFT_SHIELD_BLAST_VFX);
+    CHECK(reads == 1);
+
+    // Second lookup hits cache without reading again.
+    CHECK(battleWugongVfxProfile(EFT_SHIELD_BLAST_VFX).has_value());
+    CHECK(reads == 1);
+
+    // Common effects never resolve as wugong profiles and do not touch the reader.
+    CHECK_FALSE(battleWugongVfxProfile(EFT_BLOCK));
+    CHECK_FALSE(battleWugongVfxProfile(EFT_HEAL));
+    CHECK_FALSE(battleWugongVfxProfile(EFT_RESCUE_COUNTER));
+    CHECK_FALSE(battleWugongVfxProfile(EFT_FIVE_WHEEL));
+    CHECK_FALSE(battleWugongVfxProfile(EFT_POISON_SPREAD));
+    CHECK(reads == 1);
+
+    // Unknown martial-art IDs return nullopt cleanly.
+    CHECK_FALSE(battleWugongVfxProfile(999));
+
+    const auto wave = battleCommonVfxClip(BattleCommonVfx::DefaultWave);
+    CHECK(wave.start == 399);
+    CHECK(wave.count == 16);
+}
+
+TEST_CASE("Preloading maps martial arts to single packages and non-wugong cues to the shared common pack", "[battle][vfx]")
+{
+    std::set<std::string> groups;
+    collectBattleVfxGroups(groups, -1);
+    CHECK(groups.empty());
+
+    collectBattleVfxGroups(groups, EFT_BLOCK);
+    collectBattleVfxGroups(groups, EFT_HEAL);
+    collectBattleVfxGroups(groups, EFT_AREA_FIRE);
+    collectBattleVfxGroups(groups, EFT_RESCUE_COUNTER);
+    collectBattleVfxGroups(groups, EFT_FIVE_WHEEL);
+    collectBattleVfxGroups(groups, EFT_POISON_SPREAD);
+    CHECK(groups == std::set<std::string>{std::string(BattleCommonVfxGroup)});
+
+    groups.clear();
+    collectBattleVfxGroups(groups, EFT_QI_PROJECTILE);
+    collectBattleVfxGroups(groups, EFT_SHIELD_BLAST);
+    collectBattleVfxGroups(groups, 390);
+    CHECK(groups == std::set<std::string>{"battle_vfx/221", "battle_vfx/297", "battle_vfx/390"});
+}
+
+TEST_CASE("mapBattleWugongVisuals resolves both BattleVisualEffectID and HitSoundID at the GUI boundary", "[battle][vfx]")
+{
+    ChessGameContentData data;
+    ChessMagicDefinition magic;
+    magic.ID = 130;
+    magic.Name = "寧式劍訣";
+    magic.EffectID = 209;
+    magic.BattleVisualEffectID = 305;
+    magic.HitSoundID = 35;
+    data.magics.emplace(magic.ID, magic);
+    ChessGameContent content(std::move(data));
+
+    BattlePresentationFrame frame;
+    BattleVisualEvent hit;
+    hit.type = BattleVisualEventType::ProjectileHit;
+    hit.skillId = 130;
+    hit.visualEffectId = 209;
+    hit.impactEffectSoundId = 209;
+    frame.visualEvents.push_back(hit);
+
+    mapBattleWugongVisuals(frame, content);
+    CHECK(frame.visualEvents.front().visualEffectId == 305);
+    CHECK(frame.visualEvents.front().impactEffectSoundId == 35);
 }
 
 TEST_CASE("Rendered wave front follows the same radial and fan contact geometry", "[battle][vfx][wave]")
@@ -69,20 +224,6 @@ TEST_CASE("Rendered wave front follows the same radial and fan contact geometry"
         origin + Pointf{-180, 0}, fanSlope));
     CHECK_FALSE(battleWaveContacts(BattleAttackForm::Fan, origin, {1, 0}, 175, 185, 1,
         origin + Pointf{140, 110}, fanSlope));
-}
-
-TEST_CASE("EFT asset families choose silhouettes without skill IDs or martial categories", "[battle][vfx]")
-{
-    for (const auto family : {BattleVfxFamily::Eft241, BattleVfxFamily::Eft249, BattleVfxFamily::Eft253,
-        BattleVfxFamily::Eft257, BattleVfxFamily::Eft289, BattleVfxFamily::Eft261, BattleVfxFamily::Eft269})
-    {
-        const int eft = battleWugongEftId(family, BattleVfxPhase::Flight);
-        const auto profile = battleWugongVfxProfile(eft);
-        REQUIRE(profile);
-        CHECK(profile->family == family);
-        CHECK(battleWugongEftId(*profile, BattleVfxPhase::Flight) == eft);
-    }
-    CHECK_FALSE(battleWugongVfxProfile(999));
 }
 
 TEST_CASE("Status cues freeze with simulation frames and expire after real removal", "[battle][vfx]")
@@ -128,7 +269,7 @@ TEST_CASE("Poison tick and healing cues use settled event metadata without inven
     logs[0].statusId = BattleStatusSemanticId::None;
     vfx.synchronize(3, units, logs, {});
     REQUIRE(vfx.sprites(0).size() == 2);
-    CHECK(vfx.sprites(0).back().eftId == EFT_HEAL);
+    CHECK(vfx.sprites(0).back().clip == BattleCommonVfx::CueHeal);
     CHECK(vfx.sprites(0).back().alpha == 1);
     auto dead = units;
     dead[0].alive = false;
@@ -173,7 +314,7 @@ TEST_CASE("A dense status burst shows one priority cue plus healing and repeat t
     vfx.synchronize(1, units, std::array{heal, mana}, {});
     const auto sprites = vfx.sprites(0);
     REQUIRE(sprites.size() == 2);
-    CHECK(sprites.back().eftId == EFT_HEAL);
+    CHECK(sprites.back().clip == BattleCommonVfx::CueHeal);
     CHECK(sprites.back().alpha == 1);
 
     vfx.clear();

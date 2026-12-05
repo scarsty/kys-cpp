@@ -48,18 +48,18 @@ BattleStatusVfx::Appearance BattleStatusVfx::appearance(Cue cue)
 {
     switch (cue)
     {
-    case Cue::Applied: return {321, {0, -36}, .78f, 0, 3, 12, 18};
-    case Cue::Tick: return {322, {0, -36}, .60f, 0, 1, 8, 24};
-    case Cue::Removed: return {323, {0, -36}, .70f, 0, 0, 10, 12};
-    case Cue::Break: return {324, {0, -36}, .90f, 0, 5, 12, 8};
-    case Cue::Guard: return {328, {0, -36}, .90f, 1, 4, 14, 12};
-    case Cue::Heal: return {EFT_HEAL, {}, 1.0f, 3, 1, 18, 6};
-    case Cue::Cleanse: return {EFT_CUE_CLEANSE, {0, -36}, 1.0f, 1, 7, 16, 8};
-    case Cue::Mana: return {326, {0, -32}, .72f, 2, 1, 10, 24};
-    case Cue::Positive: return {EFT_CUE_POSITIVE, {}, .85f, 1, 1, 12, 30};
-    case Cue::Sword: return {EFT_CUE_SWORD, {}, .90f, 1, 4, 14, 18};
-    case Cue::Guardian: return {EFT_CUE_GUARDIAN, {0, -36}, 1.0f, 1, 6, 16, 12};
-    case Cue::Fire: return {EFT_CUE_FIRE, {0, -36}, .90f, 1, 2, 12, 24};
+    case Cue::Applied: return {BattleCommonVfx::StatusApplied, {0, -36}, .78f, 0, 3, 12, 18};
+    case Cue::Tick: return {BattleCommonVfx::StatusTick, {0, -36}, .60f, 0, 1, 8, 24};
+    case Cue::Removed: return {BattleCommonVfx::StatusRemoved, {0, -36}, .70f, 0, 0, 10, 12};
+    case Cue::Break: return {BattleCommonVfx::StatusBreak, {0, -36}, .90f, 0, 5, 12, 8};
+    case Cue::Guard: return {BattleCommonVfx::StatusGuard, {0, -36}, .90f, 1, 4, 14, 12};
+    case Cue::Heal: return {BattleCommonVfx::CueHeal, {}, 1.0f, 3, 1, 18, 6};
+    case Cue::Cleanse: return {BattleCommonVfx::CueCleanse, {0, -36}, 1.0f, 1, 7, 16, 8};
+    case Cue::Mana: return {BattleCommonVfx::StatusMana, {0, -32}, .72f, 2, 1, 10, 24};
+    case Cue::Positive: return {BattleCommonVfx::CuePositive, {}, .85f, 1, 1, 12, 30};
+    case Cue::Sword: return {BattleCommonVfx::CueSword, {}, .90f, 1, 4, 14, 18};
+    case Cue::Guardian: return {BattleCommonVfx::CueGuardian, {0, -36}, 1.0f, 1, 6, 16, 12};
+    case Cue::Fire: return {BattleCommonVfx::CueFire, {0, -36}, .90f, 1, 2, 12, 24};
     }
     std::unreachable();
 }
@@ -170,7 +170,7 @@ std::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId) const
         const auto style = appearance(active->cue);
         // Hold full brightness until the final four frames; anchor over the unit body rather than floating above the head.
         const float fade = std::min(1.0f, (style.durationFrames - age) / 4.0f);
-        out.push_back({style.eftId, age, style.offset, style.scale, fade, style.durationFrames});
+        out.push_back({style.clip, age, style.offset, style.scale, fade, style.durationFrames});
     }
     return out;
 }

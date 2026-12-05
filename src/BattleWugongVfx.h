@@ -3,37 +3,101 @@
 #include "Point.h"
 #include "battle/BattlePresentation.h"
 
-#include <set>
+#include <array>
+#include <functional>
 #include <optional>
+#include <set>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace KysChess { class ChessGameContent; }
 
-enum class BattleVfxFamily
+enum class BattleVfxPhase { Cast, Flight, Impact, Dissipate, Strike };
+
+enum class BattleCommonVfx
 {
-#define WUGONG_FAMILY(name, ...) name,
-#include "BattleWugongFamilies.inc"
-#undef WUGONG_FAMILY
+    Block,
+    Evade,
+    DeathBlast,
+    RescueCounter,
+    FiveWheel,
+    PoisonSpread,
+    AreaFire,
+    AreaSand,
+    AreaWard,
+    MeleeContact,
+    GroundSlam,
+    StatusApplied,
+    StatusTick,
+    StatusRemoved,
+    StatusBreak,
+    StatusMana,
+    StatusGuard,
+    CueHeal,
+    CuePositive,
+    CueCleanse,
+    CueSword,
+    CueGuardian,
+    CueFire,
+    DefaultWave,
     Count
 };
 
-enum class BattleVfxPhase { Cast, Flight, Impact, Dissipate, Strike };
+inline constexpr std::string_view BattleCommonVfxGroup = "battle_vfx/common";
 
-inline constexpr int BattleStatusFirstEft = 321;
-inline constexpr int BattleStatusLastEft = 328;
-
-int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase);
-int battleWaveEftId(BattleVfxFamily family);
-std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId);
-// Collects renderable runtime frames, melee strikes, and wavefronts, as well as standalone single-EFT effects.
-void collectBattleVfxAssets(std::set<int>& assets, int effectId, bool needsWave = false);
+struct BattleVfxClip
+{
+    int start{};
+    int count{};
+    Pointf scale{1.0f, 1.0f};
+    float alpha = 1.0f;
+};
 
 struct BattleVfxProfile
 {
-    BattleVfxFamily family{};
+    int id{};
+    bool signature{};
     KysChess::Battle::BattlePresentationColor color;
-    int flightEftId{};
+    float bodyLength{};
+    BattleVfxClip cast;
+    BattleVfxClip flight;
+    BattleVfxClip impact;
+    BattleVfxClip dissipate;
+    std::optional<BattleVfxClip> strike;
+    std::optional<BattleVfxClip> wave;
 };
+
+struct BattleCommonVfxPackage
+{
+    std::array<BattleVfxClip, static_cast<size_t>(BattleCommonVfx::Count)> clips{};
+};
+
+std::string battleVfxGroupPath(int packageId);
+int battleVfxPackageId(int effectId);
+std::optional<BattleCommonVfx> battleCommonVfxForEft(int effectId);
+BattleCommonVfx battleAreaCommonVfx(KysChess::Battle::BattleAreaVisualStyle style);
+void collectBattleVfxGroups(std::set<std::string>& groups, int effectId);
+
+struct BattleVfxMetadata
+{
+    std::string json;
+    int frameCount = -1;
+};
+
+std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view json, int frameCount = -1);
+std::optional<BattleCommonVfxPackage> parseBattleCommonVfxPackage(std::string_view json, int frameCount = -1);
+
+using BattleVfxMetadataReader = std::function<BattleVfxMetadata(std::string_view groupPath)>;
+void setBattleVfxMetadataReader(BattleVfxMetadataReader reader);
+void clearBattleVfxCache();
+void registerBattleVfxProfile(BattleVfxProfile profile);
+void registerBattleCommonVfxPackage(BattleCommonVfxPackage package);
+
+std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId);
+const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfxPhase phase);
+float battleWugongBodyLength(const BattleVfxProfile& profile);
+BattleVfxClip battleCommonVfxClip(BattleCommonVfx clip);
 
 // Wavefronts and multi-target contacts share a smaller scale so they do not obscure units.
 constexpr float battleFormVfxScale(KysChess::Battle::BattleAttackForm form)
@@ -70,7 +134,7 @@ struct BattleVfxProjection
 
 struct BattleVfxSprite
 {
-    int eftId{};
+    BattleCommonVfx clip{};
     int frame{};
     Pointf offset;
     float scale = 1.0f;
@@ -78,19 +142,7 @@ struct BattleVfxSprite
     int durationFrames{};
 };
 
-// Control length and cross-section separately so volleys keep a crisp bright core without burying units in glow.
-struct BattleVfxSpriteAppearance
-{
-    Pointf scale{1, 1};
-    float alpha = 1;
-};
-
-BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId);
-
-std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId);
-int battleWugongEftId(const BattleVfxProfile& profile, BattleVfxPhase phase);
-float battleWugongBodyLength(const BattleVfxProfile& profile);
-// Resolve martial-art visual config only at the GUI boundary; simulation hit sounds and resolution data stay unchanged.
+// Resolve martial-art visual and hit-SFX config at the GUI boundary; simulation resolution data stays unchanged.
 void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
     const KysChess::ChessGameContent& content);
 

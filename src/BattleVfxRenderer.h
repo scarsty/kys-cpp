@@ -67,7 +67,9 @@ void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
     const std::function<std::optional<Pointf>(Pointf)>& project,
     std::pmr::memory_resource* frameMemory = std::pmr::get_default_resource());
 
-void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale = 1.0f,
+TextureWarpper* battleCommonVfxTexture(BattleCommonVfx clip, int frame);
+
+void drawBattleVfxSprite(BattleCommonVfx clip, int frame, Pointf anchor, float scale = 1.0f,
     float angle = 0.0f, float reveal = 1.0f, float alpha = 1.0f);
 void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale = 1.0f);
 void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phase,

@@ -1,5 +1,4 @@
 #include "BattleGroundSlam.h"
-#include "ChessEftIds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,8 +35,8 @@ void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& even
     wave.radius = event.ultimateCast ? 118.0f : 64.0f;
     const auto profile = battleWugongVfxProfile(event.visualEffectId);
     wave.color = profile ? profile->color : KysChess::Battle::BattlePresentationColor{200, 215, 225, 255};
-    wave.eftId = event.ultimateCast ? KysChess::EFT_GROUND_SLAM
-        : KysChess::EFT_MELEE_CONTACT;
+    wave.clip = event.ultimateCast ? BattleCommonVfx::GroundSlam
+        : BattleCommonVfx::MeleeContact;
     wave.durationFrames = event.ultimateCast ? BattleGroundSlamDurationFrames : 12;
     constexpr size_t MaxWaves = 8;
     if (waves_.size() == MaxWaves) waves_.erase(waves_.begin());
@@ -46,5 +45,5 @@ void BattleGroundSlam::addImpact(const KysChess::Battle::BattleVisualEvent& even
 
 BattleVfxSprite BattleGroundSlam::sprite(const BattleGroundSlamWave& wave)
 {
-    return {wave.eftId, wave.ageFrames, {}, wave.radius / 96.0f, 1, wave.durationFrames};
+    return {wave.clip, wave.ageFrames, {}, wave.radius / 96.0f, 1, wave.durationFrames};
 }

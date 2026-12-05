@@ -154,7 +154,13 @@ TEST_CASE("Directional qi trails keep their old direction and a stable sprite he
 TEST_CASE("Authored projectile tails draw one actual core and retain local coloured actor light", "[battle][presentation][lighting]")
 {
     BattleAttackEffect effect;
-    effect.WugongVfx = battleWugongVfxProfile(KysChess::EFT_MERIDIAN_PROJECTILE);
+    effect.WugongVfx = BattleVfxProfile{
+        .id = KysChess::EFT_MERIDIAN_PROJECTILE,
+        .signature = true,
+        .color = {218, 225, 221, 255},
+        .bodyLength = 180.0f,
+        .flight = {8, 8, {0.54f, 0.48f}, 1.0f},
+    };
     effect.TotalFrame = 60;
     effect.Frame = 10;
     effect.Pos = {100, 100};
@@ -177,7 +183,13 @@ TEST_CASE("Authored projectile tails draw one actual core and retain local colou
 TEST_CASE("A projectile contact lights the ground at the hit until its timer expires", "[battle][presentation][lighting]")
 {
     BattleAttackEffect contact;
-    contact.WugongVfx = battleWugongVfxProfile(KysChess::EFT_MERIDIAN_PROJECTILE);
+    contact.WugongVfx = BattleVfxProfile{
+        .id = KysChess::EFT_MERIDIAN_PROJECTILE,
+        .signature = true,
+        .color = {218, 225, 221, 255},
+        .bodyLength = 180.0f,
+        .impact = {16, 10, {0.72f, 0.72f}, 1.0f},
+    };
     contact.WugongPhase = BattleVfxPhase::Impact;
     contact.ImpactPosition = contact.Pos = {200, 160};
     contact.TotalFrame = 14;
@@ -233,7 +245,13 @@ TEST_CASE("Qi is revealed from the hand while its tip keeps the simulated hit po
 TEST_CASE("Short ranged flights reveal a solid head and hand off to a single contact", "[battle][presentation]")
 {
     BattleAttackEffect effect;
-    effect.WugongVfx = battleWugongVfxProfile(battleWugongEftId(BattleVfxFamily::Eft301, BattleVfxPhase::Flight));
+    effect.WugongVfx = BattleVfxProfile{
+        .id = 301,
+        .signature = false,
+        .color = {192, 201, 214, 255},
+        .bodyLength = 101.0f,
+        .flight = {10, 16, {0.54f, 0.46f}, 1.0f},
+    };
     effect.AttackForm = BattleAttackForm::Ranged;
     effect.HasLaunchPose = true;
     effect.RenderDirection = {1, 0};

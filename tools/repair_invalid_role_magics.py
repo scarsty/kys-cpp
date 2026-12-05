@@ -6,7 +6,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "work" / "game-dev" / "save" / "0.db"
 BACKUP_PATH = DB_PATH.with_suffix(".db.bak-invalid-role-magics")
-EFT_DIR = ROOT / "work" / "game-dev" / "resource" / "eft"
 SOUND_DIR = ROOT / "work" / "game-dev" / "sound"
 
 MAGIC_COLUMNS = [
@@ -246,11 +245,11 @@ def validate_assets() -> None:
     missing = []
     for magic_id, fields in MAGIC_UPDATES.items():
         sound_path = SOUND_DIR / f"atk{fields['出招音效']:02d}.wav"
-        eft_path = EFT_DIR / f"eft{fields['武功动画']:03d}.zip"
+        hit_sound_path = SOUND_DIR / f"e{fields['武功动画']:02d}.wav"
         if not sound_path.exists():
             missing.append(f"magic {magic_id} missing sound {sound_path.name}")
-        if not eft_path.exists():
-            missing.append(f"magic {magic_id} missing effect {eft_path.name}")
+        if not hit_sound_path.exists():
+            missing.append(f"magic {magic_id} missing hit sound {hit_sound_path.name}")
     if missing:
         raise RuntimeError("asset validation failed: " + "; ".join(missing))
 

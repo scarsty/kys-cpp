@@ -16,7 +16,7 @@ struct BattleGroundSlamWave
     int ageFrames{};
     float radius{};
     bool ultimate{};
-    int eftId{};
+    BattleCommonVfx clip{};
     int durationFrames{};
     KysChess::Battle::BattlePresentationColor color;
 };

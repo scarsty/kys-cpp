@@ -32,14 +32,21 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     const std::function<std::optional<Pointf>(Pointf)>& project)
 {
     using namespace KysChess::Battle;
-    assert(effect.WugongVfx && isBattleWave(effect.AttackForm) && effect.WugongPhase == BattleVfxPhase::Flight);
+    if (!effect.WugongVfx || !isBattleWave(effect.AttackForm) || effect.WugongPhase != BattleVfxPhase::Flight) return;
     const float radius = (effect.Pos - effect.TravelOrigin).norm();
-    const auto path = std::format("eft/eft{:03}", battleWaveEftId(effect.WugongVfx->family));
+    const bool ownWave = effect.WugongVfx->wave.has_value();
+    const std::string path = ownWave ? battleVfxGroupPath(effect.WugongVfx->id) : std::string(BattleCommonVfxGroup);
+    const BattleVfxClip clip = ownWave ? *effect.WugongVfx->wave : battleCommonVfxClip(BattleCommonVfx::DefaultWave);
+    if (clip.count <= 0 || clip.alpha <= 0.0f) return;
+    const auto waveAlpha = static_cast<uint8_t>(
+        std::round(battleAttackRenderAlpha(effect) * std::clamp(clip.alpha, 0.0f, 1.0f)));
+    if (waveAlpha == 0) return;
     auto* textures = TextureManager::getInstance();
-    const int count = textures->getTextureGroupCount(path);
-    assert(count > 0);
-    auto* texture = textures->getTexture(path, effect.Frame % count);
+    const int frameIndex = clip.start + (effect.Frame < 0 ? 0 : effect.Frame % clip.count);
+    auto* texture = textures->getTexture(path, frameIndex);
+    if (!texture) return;
     texture->load();
+    if (!texture->getTexture()) return;
     // The ribbon texture's bright ridge sits at u=0.5; the world mesh center matches the authoritative arc wavefront.
     constexpr int Columns = 4;
     constexpr int RingRows = 96;
@@ -86,7 +93,7 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     }
     const auto indexCount = static_cast<std::size_t>(rows * Columns * 6);
     Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_,
-        Color{255, 255, 255, battleAttackRenderAlpha(effect)}, std::span{indices}.first(indexCount));
+        Color{255, 255, 255, waveAlpha}, std::span{indices}.first(indexCount));
 }
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
@@ -144,8 +151,8 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
             }
             else draw(effect.Frame, point->angle, 1, 1);
         }
-        else
-            drawBattleVfxSprite(effect.VisualEffectId,
+        else if (effect.CommonVfx && effect.TotalEffectFrame > 0)
+            drawBattleVfxSprite(*effect.CommonVfx,
                 effect.FollowUnitId >= 0 ? std::min(effect.Frame, effect.TotalEffectFrame - 1) : effect.Frame % effect.TotalEffectFrame,
                 point->anchor, point->scale, point->angle, sample.reveal, sample.alpha / 255.0f);
     }
@@ -292,18 +299,17 @@ void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const Battl
 
 namespace
 {
-void drawBattleVfxSpriteTexture(TextureWarpper* texture, int eftId, Pointf anchor, float scale,
+void drawBattleVfxSpriteTexture(TextureWarpper* texture, Pointf clipScale, float clipAlpha, Pointf anchor, float scale,
     float angle, float reveal, float alpha)
 {
     if (!texture || reveal <= 0 || alpha <= 0) return;
     texture->load();
     if (!texture->getTexture()) return;
-    const auto appearance = battleVfxSpriteAppearance(eftId);
-    alpha *= appearance.alpha;
+    alpha *= clipAlpha;
     auto mesh = BattleSceneRenderMath::revealedDirectionalSprite(
         {anchor.x, anchor.y}, {float(texture->w), float(texture->h)},
         {float(texture->dx), float(texture->dy)},
-        {scale * appearance.scale.x, scale * appearance.scale.y}, angle, reveal);
+        {scale * clipScale.x, scale * clipScale.y}, angle, reveal);
     const auto atlasOrigin = texture->sourceOrigin();
     if (atlasOrigin.x != 0.0f || atlasOrigin.y != 0.0f)
     {
@@ -322,31 +328,43 @@ void drawBattleVfxSpriteTexture(TextureWarpper* texture, int eftId, Pointf ancho
 }
 }
 
-void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,
+TextureWarpper* battleCommonVfxTexture(BattleCommonVfx clip, int frame)
+{
+    const auto info = battleCommonVfxClip(clip);
+    if (info.count <= 0) return nullptr;
+    const int localFrame = frame < 0 ? 0 : frame % info.count;
+    return TextureManager::getInstance()->getTexture(std::string(BattleCommonVfxGroup), info.start + localFrame);
+}
+
+void drawBattleVfxSprite(BattleCommonVfx clip, int frame, Pointf anchor, float scale,
     float angle, float reveal, float alpha)
 {
     if (reveal <= 0 || alpha <= 0) return;
-    const auto path = std::format("eft/eft{:03}", eftId);
-    drawBattleVfxSpriteTexture(TextureManager::getInstance()->getTexture(path, frame),
-        eftId, anchor, scale, angle, reveal, alpha);
+    const auto info = battleCommonVfxClip(clip);
+    if (info.count <= 0) return;
+    const int localFrame = std::clamp(frame, 0, info.count - 1);
+    drawBattleVfxSpriteTexture(
+        TextureManager::getInstance()->getTexture(std::string(BattleCommonVfxGroup), info.start + localFrame),
+        info.scale, info.alpha, anchor, scale, angle, reveal, alpha);
 }
 
 void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale)
 {
-    auto* textures = TextureManager::getInstance();
+    auto* group = TextureManager::getInstance()->getTextureGroup(std::string(BattleCommonVfxGroup));
     for (const auto& sprite : sprites)
     {
-        auto* group = textures->getTextureGroup(std::format("eft/eft{:03}", sprite.eftId));
-        const int count = group->getTextureCount();
-        int frame = sprite.frame;
+        const auto info = battleCommonVfxClip(sprite.clip);
+        if (info.count <= 0) continue;
+        int localFrame = sprite.frame;
         if (sprite.durationFrames > 0)
+            localFrame = std::min(localFrame * info.count / sprite.durationFrames, info.count - 1);
+        if (localFrame >= 0 && localFrame < info.count)
         {
-            assert(count > 0);
-            frame = std::min(frame * count / sprite.durationFrames, count - 1);
+            const int index = info.start + localFrame;
+            if (index >= 0 && index < group->getTextureCount())
+                drawBattleVfxSpriteTexture(group->group_[index], info.scale, info.alpha,
+                    anchor + sprite.offset * scale, sprite.scale * scale, 0, 1, sprite.alpha);
         }
-        if (frame >= 0 && frame < count)
-            drawBattleVfxSpriteTexture(group->group_[frame], sprite.eftId, anchor + sprite.offset * scale,
-                sprite.scale * scale, 0, 1, sprite.alpha);
     }
 }
 
@@ -354,20 +372,22 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
     int frame, int duration, Pointf anchor, float scale, float angle, float reveal,
     float alpha, bool piercing)
 {
-    const int eftId = battleWugongEftId(profile, phase);
+    const auto& clip = battleWugongClip(profile, phase);
     if (phase == BattleVfxPhase::Strike)
     {
         if (frame >= BattleMeleeStrikeFrames) return;
         duration = BattleMeleeStrikeFrames;
     }
-    auto* group = TextureManager::getInstance()->getTextureGroup(std::format("eft/eft{:03}", eftId));
-    const int count = group->getTextureCount();
-    assert(count > 0 && duration > 0);
-    const int sprite = phase == BattleVfxPhase::Flight ? frame % count : std::min(frame * count / duration, count - 1);
-    const float contactScale = piercing && phase == BattleVfxPhase::Impact
-        && !KysChess::isSignatureBattleEffect(profile.flightEftId) ? .72f : 1.0f;
-    drawBattleVfxSpriteTexture(group->group_[sprite], eftId, anchor, scale * contactScale,
-        angle, reveal, alpha);
+    if (clip.count <= 0 || duration <= 0) return;
+    auto* group = TextureManager::getInstance()->getTextureGroup(battleVfxGroupPath(profile.id));
+    const int localFrame = phase == BattleVfxPhase::Flight
+        ? (frame < 0 ? 0 : frame % clip.count)
+        : std::clamp(frame * clip.count / duration, 0, clip.count - 1);
+    const int index = clip.start + localFrame;
+    if (index < 0 || index >= group->getTextureCount()) return;
+    const float contactScale = piercing && phase == BattleVfxPhase::Impact && !profile.signature ? .72f : 1.0f;
+    drawBattleVfxSpriteTexture(group->group_[index], clip.scale, clip.alpha,
+        anchor, scale * contactScale, angle, reveal, alpha);
 }
 
 void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,

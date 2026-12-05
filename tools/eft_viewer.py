@@ -21,7 +21,8 @@ PREVIEW_HEIGHT = 180
 TILE_WIDTH = 248
 TILE_HEIGHT = 240
 ANIMATION_INTERVAL_MS = 60
-GROUP_PATTERN = re.compile(r"^eft(\d+)$", re.IGNORECASE)
+GROUP_PATTERN = re.compile(r"^(?:eft)?(\d+)$", re.IGNORECASE)
+COMMON_GROUP_NAME = "common"
 INDEX_KA_NAME = "index.ka"
 INDEX_TXT_NAME = "index.txt"
 TEXT_NUMBER_PATTERN = re.compile(r"[+-]?\d+")
@@ -45,10 +46,13 @@ class EftAnimation:
     preview_frames: list[Image.Image]
     populated_slots: int
     error: str | None = None
+    clip_name: str | None = None
 
     @property
     def label(self) -> str:
-        base = f"eft{self.eft_id:03d}"
+        base = self.source_path.stem
+        if self.clip_name:
+            base = f"{base} / {self.clip_name}"
         if self.error:
             return f"{base} | error"
         return f"{base} | {self.slot_count} slots | {self.populated_slots} populated"
@@ -120,6 +124,9 @@ def resolve_eft_root(selected: Path) -> Path:
     selected = selected.expanduser().resolve()
     direct_candidates = [
         selected,
+        selected / "battle_vfx",
+        selected / "resource" / "battle_vfx",
+        selected / "game" / "resource" / "battle_vfx",
         selected / "eft",
         selected / "resource" / "eft",
         selected / "game" / "resource" / "eft",
@@ -129,18 +136,26 @@ def resolve_eft_root(selected: Path) -> Path:
             return candidate
 
     for child in selected.iterdir() if selected.is_dir() else []:
-        nested = child / "resource" / "eft"
-        if nested.is_dir() and contains_eft_groups(nested):
-            return nested
+        for rel in ("battle_vfx", "eft"):
+            nested = child / "resource" / rel
+            if nested.is_dir() and contains_eft_groups(nested):
+                return nested
 
-    raise FileNotFoundError(f"No eft directory found under {selected}")
+    raise FileNotFoundError(f"No battle_vfx or eft directory found under {selected}")
+
+
+def _match_group_id(name: str) -> int | None:
+    if name.lower() == COMMON_GROUP_NAME:
+        return -1
+    match = GROUP_PATTERN.match(name)
+    return int(match.group(1)) if match is not None else None
 
 
 def contains_eft_groups(directory: Path) -> bool:
     for child in directory.iterdir():
-        if child.is_dir() and GROUP_PATTERN.match(child.name):
+        if child.is_dir() and _match_group_id(child.name) is not None:
             return True
-        if child.is_file() and child.suffix.lower() == ".zip" and GROUP_PATTERN.match(child.stem):
+        if child.is_file() and child.suffix.lower() == ".zip" and _match_group_id(child.stem) is not None:
             return True
     return False
 
@@ -148,14 +163,14 @@ def contains_eft_groups(directory: Path) -> bool:
 def discover_groups(eft_root: Path) -> list[tuple[int, Path]]:
     groups: list[tuple[int, Path]] = []
     for child in eft_root.iterdir():
-        match = None
+        group_id = None
         if child.is_dir():
-            match = GROUP_PATTERN.match(child.name)
+            group_id = _match_group_id(child.name)
         elif child.is_file() and child.suffix.lower() == ".zip":
-            match = GROUP_PATTERN.match(child.stem)
-        if match is None:
+            group_id = _match_group_id(child.stem)
+        if group_id is None:
             continue
-        groups.append((int(match.group(1)), child))
+        groups.append((group_id, child))
     groups.sort(key=lambda item: item[0])
     return groups
 
@@ -276,28 +291,65 @@ def make_placeholder_image(text: str) -> Image.Image:
     return image
 
 
-def load_animation(eft_id: int, source_path: Path) -> EftAnimation:
+def _load_slice_animation(
+    accessor: ArchiveAccessor,
+    offsets: list[tuple[int, int]],
+    eft_id: int,
+    source_path: Path,
+    start: int,
+    count: int,
+    clip_name: str | None = None,
+) -> EftAnimation:
+    render_frames: list[RenderFrame] = []
+    populated_slots = 0
+    end = min(len(offsets), start + count)
+    for index in range(max(0, start), end):
+        dx, dy = offsets[index]
+        variants = load_image_variants(accessor, index)
+        if not variants:
+            continue
+        populated_slots += 1
+        for image in variants:
+            render_frames.append(RenderFrame(index=index, dx=dx, dy=dy, image=image))
+    return EftAnimation(
+        eft_id=eft_id,
+        source_path=source_path,
+        slot_count=max(0, end - max(0, start)),
+        preview_frames=build_preview_frames(render_frames),
+        populated_slots=populated_slots,
+        clip_name=clip_name,
+    )
+
+
+def load_animations(eft_id: int, source_path: Path) -> list[EftAnimation]:
     accessor = ArchiveAccessor(source_path)
     try:
         offsets = load_offsets(accessor)
-        render_frames: list[RenderFrame] = []
-        populated_slots = 0
-        for index, (dx, dy) in enumerate(offsets):
-            variants = load_image_variants(accessor, index)
-            if not variants:
-                continue
-            populated_slots += 1
-            for image in variants:
-                render_frames.append(RenderFrame(index=index, dx=dx, dy=dy, image=image))
-        return EftAnimation(
-            eft_id=eft_id,
-            source_path=source_path,
-            slot_count=len(offsets),
-            preview_frames=build_preview_frames(render_frames),
-            populated_slots=populated_slots,
-        )
+        vfx_meta_bytes = accessor.read_bytes("vfx.json")
+        if vfx_meta_bytes is not None:
+            meta = json.loads(vfx_meta_bytes.decode("utf-8"))
+            section = meta.get("clips") or meta.get("phases")
+            if isinstance(section, dict) and section:
+                animations: list[EftAnimation] = []
+                for clip_name, info in section.items():
+                    if not isinstance(info, dict):
+                        continue
+                    start = int(info.get("start", 0))
+                    count = int(info.get("count", 0))
+                    if count <= 0:
+                        continue
+                    animations.append(
+                        _load_slice_animation(accessor, offsets, eft_id, source_path, start, count, clip_name)
+                    )
+                if animations:
+                    return animations
+        return [_load_slice_animation(accessor, offsets, eft_id, source_path, 0, len(offsets))]
     finally:
         accessor.close()
+
+
+def load_animation(eft_id: int, source_path: Path) -> EftAnimation:
+    return load_animations(eft_id, source_path)[0]
 
 
 class EftTile:
@@ -478,28 +530,33 @@ class EftViewerApp:
 
         self._clear_tiles()
         failed = 0
+        loaded_tiles = 0
         for eft_id, group_path in groups:
             try:
-                animation = load_animation(eft_id, group_path)
+                animations = load_animations(eft_id, group_path)
             except Exception as exc:
                 failed += 1
-                animation = EftAnimation(
-                    eft_id=eft_id,
-                    source_path=group_path,
-                    slot_count=0,
-                    populated_slots=0,
-                    preview_frames=[make_placeholder_image(str(exc))],
-                    error=str(exc),
-                )
-            self.tiles.append(EftTile(self.content, animation))
+                animations = [
+                    EftAnimation(
+                        eft_id=eft_id,
+                        source_path=group_path,
+                        slot_count=0,
+                        populated_slots=0,
+                        preview_frames=[make_placeholder_image(str(exc))],
+                        error=str(exc),
+                    )
+                ]
+            for animation in animations:
+                self.tiles.append(EftTile(self.content, animation))
+                loaded_tiles += 1
 
         self._layout_tiles()
         self.canvas.yview_moveto(0.0)
         success_count = len(groups) - failed
         if failed:
-            self.status_var.set(f"Loaded {success_count} EFT groups from {eft_root}. {failed} failed to decode.")
+            self.status_var.set(f"Loaded {success_count} groups ({loaded_tiles} clips) from {eft_root}. {failed} failed to decode.")
         else:
-            self.status_var.set(f"Loaded {success_count} EFT groups from {eft_root}.")
+            self.status_var.set(f"Loaded {success_count} groups ({loaded_tiles} clips) from {eft_root}.")
 
     def _tick_animation(self) -> None:
         for tile in self.tiles:

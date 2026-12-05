@@ -16,7 +16,7 @@ public:
     BattleAssetPrefetch& operator=(const BattleAssetPrefetch&) = delete;
 
     void texture(const std::string& group, int id = -1) const;
-    void effects(const std::set<int>& effectIds) const;
+    void groups(const std::set<std::string>& groupPaths) const;
 
 private:
 #ifdef __EMSCRIPTEN__

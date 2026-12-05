@@ -257,8 +257,7 @@ void BattleSceneFrameApplier::applyDamageAndLifecycleEffects(
                 contact.VisualTeam = resolveVisualTeam(hit->sourceUnitId);
                 contact.WugongVfx = battleWugongVfxProfile(hit->visualEffectId);
                 if (!contact.WugongVfx)
-                    contact.WugongVfx = battleWugongVfxProfile(
-                        battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight));
+                    contact.WugongVfx = battleWugongVfxProfile(KysChess::EFT_DEFAULT_WUGONG);
                 if (hit->sourceUnitId >= 0)
                     contact.RenderDirection = bindings_.units.requireRuntimeUnit(unitId).motion.position
                         - bindings_.units.requireRuntimeUnit(hit->sourceUnitId).motion.position;
@@ -422,28 +421,30 @@ void BattleSceneFrameApplier::spawnRoleEffect(
     effect.TargetUnitId = event.targetUnitId;
     effect.Pos = event.fixedWorldPosition ? event.position : Pointf{0.0f, 0.0f, ROLE_STATUS_EFT_Z_OFFSET};
     effect.VisualEffectId = event.effectId;
-    effect.Path = std::format("eft/eft{:03}", effect.VisualEffectId);
     effect.AttackForm = event.attackForm;
     effect.RoleEffectType = event.roleEffectType;
     effect.UltimateCast = event.ultimateCast;
     effect.WugongVfx = battleWugongVfxProfile(event.visualEffectId);
     if (effect.WugongVfx)
     {
-        effect.VisualEffectId = battleWugongEftId(*effect.WugongVfx, BattleVfxPhase::Cast);
-        effect.Path.clear();
+        effect.VisualEffectId = effect.WugongVfx->id;
+        effect.CommonVfx.reset();
         effect.WugongPhase = BattleVfxPhase::Cast;
         effect.RenderDirection = event.velocity;
         effect.Pos = event.velocity * BattleQiHandReach;
-        effect.TotalFrame = KysChess::isSignatureBattleEffect(effect.WugongVfx->flightEftId)
-            ? effects.effectFrameCount(std::format("eft/eft{:03}", effect.VisualEffectId)) : 10;
+        effect.TotalEffectFrame = effect.WugongVfx->cast.count;
+        effect.TotalFrame = effect.WugongVfx->signature ? effect.WugongVfx->cast.count : 10;
         effect.VisualOnly = 1;
         effect.VisualTeam = unit->team;
         bindings_.attackEffects.push_back(std::move(effect));
         return;
     }
+    effect.CommonVfx = battleCommonVfxForEft(event.effectId);
+    const int clipFrames = effect.CommonVfx ? battleCommonVfxClip(*effect.CommonVfx).count : 0;
+    if (clipFrames <= 0) return;
     effect.Tint = BattleSceneFrameApplierDetail::toSceneColor(event.color);
-    effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
-    effect.TotalFrame = event.durationFrames > 0 ? std::max(event.durationFrames, effect.TotalEffectFrame) : std::max(1, effect.TotalEffectFrame);
+    effect.TotalEffectFrame = clipFrames;
+    effect.TotalFrame = event.durationFrames > 0 ? std::max(event.durationFrames, effect.TotalEffectFrame) : effect.TotalEffectFrame;
     effect.Frame = 0;
     effect.VisualOnly = 1;
     effect.VisualTeam = unit->team;
@@ -522,14 +523,12 @@ void BattleSceneFrameApplier::spawnProjectile(
     applyProjectilePayload(effect, event, effects);
     if (!existing && event.attackForm != KysChess::Battle::BattleAttackForm::Melee && event.skillId >= 0)
     {
-        const int castId = effect.WugongVfx ? battleWugongEftId(*effect.WugongVfx, BattleVfxPhase::Cast)
-            : event.visualEffectId;
         const bool hasRelease = std::ranges::any_of(bindings_.attackEffects, [&](const auto& active)
             { return active.FollowUnitId == event.sourceUnitId
                 && active.Frame <= 1 && (effect.WugongVfx
                     ? active.WugongVfx && active.WugongPhase == BattleVfxPhase::Cast
-                        && active.WugongVfx->family == effect.WugongVfx->family
-                    : active.VisualEffectId == castId); });
+                        && active.WugongVfx->id == effect.WugongVfx->id
+                    : active.VisualEffectId == event.visualEffectId); });
         if (!hasRelease)
         {
             auto cue = event;
@@ -578,9 +577,9 @@ template <class Effects>
 void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int targetUnitId,
     bool strong, Effects& effects) const
 {
-    const auto profile = effect.WugongVfx.value_or(*battleWugongVfxProfile(
-        battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight)));
-    const int impactId = battleWugongEftId(profile, BattleVfxPhase::Impact);
+    const auto resolvedProfile = effect.WugongVfx ? effect.WugongVfx : battleWugongVfxProfile(KysChess::EFT_DEFAULT_WUGONG);
+    if (!resolvedProfile) return;
+    const auto& profile = *resolvedProfile;
     // Coalesce recent hits at the same spot into one primary contact so even mixed martial arts do not bury the unit.
     auto existingContact = std::ranges::find_if(bindings_.attackEffects, [&](const auto& active)
     {
@@ -595,16 +594,16 @@ void BattleSceneFrameApplier::spawnContact(const BattleAttackEffect& effect, int
     BattleAttackEffect impact;
     impact.AttackForm = effect.AttackForm;
     impact.WugongPhase = BattleVfxPhase::Impact;
-    impact.VisualEffectId = impactId;
+    impact.VisualEffectId = profile.id;
     impact.WugongVfx = profile;
-    impact.TotalEffectFrame = effects.effectFrameCount(std::format("eft/eft{:03}", impactId));
+    impact.TotalEffectFrame = profile.impact.count;
     impact.TotalFrame = strong ? 14 : 8;
     if (effect.VisualAttackId >= 0 && effect.AttackForm == KysChess::Battle::BattleAttackForm::Ranged
-        && !KysChess::isSignatureBattleEffect(profile.flightEftId))
+        && !profile.signature)
         impact.TotalFrame = std::max(impact.TotalFrame, impact.TotalEffectFrame);
-    else if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Melee && profile.flightEftId == KysChess::EFT_PALM_PROJECTILE)
+    else if (effect.AttackForm == KysChess::Battle::BattleAttackForm::Melee && profile.id == KysChess::EFT_PALM_PROJECTILE)
         impact.TotalFrame = strong ? 16 : 14;
-    else if (!strong && KysChess::isSignatureBattleEffect(profile.flightEftId))
+    else if (!strong && profile.signature)
         impact.TotalFrame = std::min(10, impact.TotalEffectFrame);
     impact.Pos = effect.ImpactPosition;
     impact.RenderDirection = effect.RenderDirection;
@@ -702,14 +701,14 @@ void BattleSceneFrameApplier::applyProjectilePayload(
     if (effect.WugongVfx)
     {
         effect.WugongPhase = event.attackForm == KysChess::Battle::BattleAttackForm::Melee ? BattleVfxPhase::Strike : BattleVfxPhase::Flight;
-        effect.VisualEffectId = battleWugongEftId(*effect.WugongVfx, effect.WugongPhase);
+        effect.VisualEffectId = effect.WugongVfx->id;
         if (event.attackForm == KysChess::Battle::BattleAttackForm::Melee)
         {
             effect.HasLaunchPose = false;
             effect.Trail.clear();
         }
-        effect.Path.clear();
-        effect.TotalEffectFrame = 1;
+        effect.CommonVfx.reset();
+        effect.TotalEffectFrame = battleWugongClip(*effect.WugongVfx, effect.WugongPhase).count;
         return;
     }
     const int visualEffectId = event.visualEffectId;
@@ -718,8 +717,17 @@ void BattleSceneFrameApplier::applyProjectilePayload(
         if (effect.VisualEffectId != visualEffectId)
         {
             effect.VisualEffectId = visualEffectId;
-            effect.Path = std::format("eft/eft{:03}", visualEffectId);
-            effect.TotalEffectFrame = effects.effectFrameCount(effect.Path);
+            effect.CommonVfx = battleCommonVfxForEft(visualEffectId);
+            const int clipFrames = effect.CommonVfx ? battleCommonVfxClip(*effect.CommonVfx).count : 0;
+            if (clipFrames <= 0)
+            {
+                effect.CommonVfx.reset();
+                effect.TotalEffectFrame = 0;
+            }
+            else
+            {
+                effect.TotalEffectFrame = clipFrames;
+            }
         }
         effect.TotalFrame = std::max(effect.TotalFrame, effect.TotalEffectFrame);
     }

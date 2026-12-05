@@ -30,8 +30,9 @@ struct ChessRoleDefinition : RoleSave
 
 struct ChessMagicDefinition : MagicSave
 {
-    // Configure chess VFX textures separately; database EffectID is also used for hit SFX, so do not overwrite it with new texture IDs.
     int BattleVisualEffectID = -1;
+    int AttackSoundID = -1;
+    int HitSoundID = -1;
     Battle::BattleAttackForm RangedAttackForm{};
     int BattleProjectileSpeedPct = 100;
     Battle::BattleConductionConfig BattleConduction;

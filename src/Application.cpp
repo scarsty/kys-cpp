@@ -1,5 +1,6 @@
 ﻿#include "Application.h"
 #include "Audio.h"
+#include "BattleWugongVfx.h"
 #include "Engine.h"
 #include "Font.h"
 #include "GameUtil.h"
@@ -92,6 +93,10 @@ void Application::config()
     SystemSettings::getInstance()->load();
     Font::getInstance()->setStatMessage(game->getInt("game", "stat_font", 0));
     TextureManager::getInstance()->setLoadFromPath(game->getInt("game", "png_from_path", 0));
+    setBattleVfxMetadataReader([](std::string_view groupPath) -> BattleVfxMetadata {
+        auto* group = TextureManager::getInstance()->getTextureGroup(std::string(groupPath));
+        return {group->getFileContent("vfx.json"), group->getTextureCount()};
+    });
     Scene::setKeyWalkDelay(game->getInt("game", "walk_speed", 20));
     driver_.setRenderStats(game->getInt("game", "render_message", 0) != 0);
 

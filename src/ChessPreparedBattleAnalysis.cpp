@@ -103,15 +103,20 @@ void appendSkillAssets(
     {
         return;
     }
+    const auto* magic = content.magic(skill.id);
     if (skill.soundId >= 0)
     {
         assets.attackSoundIds.push_back(skill.soundId);
     }
-    if (skill.visualEffectId >= 0)
+    if (magic && magic->HitSoundID >= 0)
+    {
+        assets.impactSoundIds.push_back(magic->HitSoundID);
+    }
+    else if (skill.visualEffectId >= 0)
     {
         assets.impactSoundIds.push_back(skill.visualEffectId);
     }
-    assets.visualEffectIds.push_back(content.magic(skill.id)->BattleVisualEffectID);
+    assets.visualEffectIds.push_back(magic->BattleVisualEffectID);
 }
 
 }  // namespace

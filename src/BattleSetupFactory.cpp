@@ -39,7 +39,7 @@ Battle::BattleActionSkillSeed skillSeed(
     }
     result.id = magic->ID;
     result.name = magic->Name;
-    result.soundId = magic->SoundID;
+    result.soundId = magic->AttackSoundID >= 0 ? magic->AttackSoundID : magic->SoundID;
     result.hurtType = magic->HurtType;
     result.attackAreaType = magic->AttackAreaType;
     result.magicType = magic->MagicType;

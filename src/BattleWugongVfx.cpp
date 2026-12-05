@@ -2,73 +2,288 @@
 #include "ChessEftIds.h"
 #include "ChessGameContent.h"
 
+#include <glaze/json.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <format>
+#include <map>
 #include <numbers>
+#include <unordered_map>
 #include <utility>
 
 using KysChess::Battle::BattlePresentationColor;
 
+namespace BattleVfxJsonFormat
+{
+constexpr auto kVfxJsonReadOptions = glz::opts{.error_on_unknown_keys = false};
+
+struct ClipJson
+{
+    int start = 0;
+    int count = 0;
+    std::array<float, 2> scale{1.0f, 1.0f};
+    float alpha = 1.0f;
+};
+
+struct WugongPhasesJson
+{
+    ClipJson cast;
+    ClipJson flight;
+    ClipJson impact;
+    ClipJson dissipate;
+    std::optional<ClipJson> strike;
+    std::optional<ClipJson> wave;
+};
+
+struct WugongPackageJson
+{
+    int version = 1;
+    bool signature = false;
+    std::array<int, 3> light{255, 255, 255};
+    float bodyLength = 0.0f;
+    WugongPhasesJson phases;
+};
+
+struct CommonPackageJson
+{
+    int version = 1;
+    std::map<std::string, ClipJson> clips;
+};
+} // namespace BattleVfxJsonFormat
+
 namespace
 {
-struct FamilyDefinition
+using namespace BattleVfxJsonFormat;
+
+BattleVfxClip toClip(const ClipJson& json)
 {
-    int firstEft;
-    int waveEft;
-    BattlePresentationColor light;
-    float bodyLength;
+    return {json.start, json.count, {json.scale[0], json.scale[1]}, json.alpha};
+}
+
+bool validClipRange(const ClipJson& clip, int frameCount)
+{
+    if (clip.start < 0 || clip.count <= 0) return false;
+    if (frameCount >= 0 && clip.start > frameCount - clip.count) return false;
+    return true;
+}
+
+constexpr std::array<std::pair<BattleCommonVfx, std::string_view>, static_cast<size_t>(BattleCommonVfx::Count)> CommonClipNames{{
+    {BattleCommonVfx::Block, "block"},
+    {BattleCommonVfx::Evade, "evade"},
+    {BattleCommonVfx::DeathBlast, "death_blast"},
+    {BattleCommonVfx::RescueCounter, "rescue_counter"},
+    {BattleCommonVfx::FiveWheel, "five_wheel"},
+    {BattleCommonVfx::PoisonSpread, "poison_spread"},
+    {BattleCommonVfx::AreaFire, "area_fire"},
+    {BattleCommonVfx::AreaSand, "area_sand"},
+    {BattleCommonVfx::AreaWard, "area_ward"},
+    {BattleCommonVfx::MeleeContact, "melee_contact"},
+    {BattleCommonVfx::GroundSlam, "ground_slam"},
+    {BattleCommonVfx::StatusApplied, "status_applied"},
+    {BattleCommonVfx::StatusTick, "status_tick"},
+    {BattleCommonVfx::StatusRemoved, "status_removed"},
+    {BattleCommonVfx::StatusBreak, "status_break"},
+    {BattleCommonVfx::StatusMana, "status_mana"},
+    {BattleCommonVfx::StatusGuard, "status_guard"},
+    {BattleCommonVfx::CueHeal, "cue_heal"},
+    {BattleCommonVfx::CuePositive, "cue_positive"},
+    {BattleCommonVfx::CueCleanse, "cue_cleanse"},
+    {BattleCommonVfx::CueSword, "cue_sword"},
+    {BattleCommonVfx::CueGuardian, "cue_guardian"},
+    {BattleCommonVfx::CueFire, "cue_fire"},
+    {BattleCommonVfx::DefaultWave, "default_wave"},
+}};
+
+struct BattleVfxCatalogState
+{
+    BattleVfxMetadataReader reader;
+    std::unordered_map<int, BattleVfxProfile> profiles;
+    std::optional<BattleCommonVfxPackage> common;
 };
 
-constexpr BattlePresentationColor lightColor(unsigned rgb)
+BattleVfxCatalogState& catalogState()
 {
-    return {static_cast<uint8_t>(rgb >> 16), static_cast<uint8_t>(rgb >> 8), static_cast<uint8_t>(rgb), 255};
+    static BattleVfxCatalogState state;
+    return state;
 }
 
-constexpr FamilyDefinition Families[] = {
-#define WUGONG_FAMILY(name, ...) {__VA_ARGS__},
-#include "BattleWugongFamilies.inc"
-#undef WUGONG_FAMILY
-};
-
-constexpr const FamilyDefinition& definition(BattleVfxFamily family)
+uint8_t clampByte(int value)
 {
-    return Families[static_cast<size_t>(family)];
+    return static_cast<uint8_t>(std::clamp(value, 0, 255));
 }
 
-// Build reverse lookup table at compile time for O(1) runtime lookup without relying on catalog order or contiguous EFT IDs.
-constexpr auto FamilyByEft = [] {
-    constexpr int last = std::ranges::max(Families, {}, &FamilyDefinition::firstEft).firstEft + 3;
-    std::array<BattleVfxFamily, last + 1> result;
-    result.fill(BattleVfxFamily::Count);
-    for (size_t i = 0; i < std::size(Families); ++i)
-        for (int phase = 0; phase < 4; ++phase)
-            result[Families[i].firstEft + phase] = static_cast<BattleVfxFamily>(i);
-    return result;
-}();
+} // namespace
 
+std::string battleVfxGroupPath(int packageId)
+{
+    return std::format("battle_vfx/{}", packageId);
 }
 
-int battleWugongEftId(BattleVfxFamily family, BattleVfxPhase phase)
+std::optional<BattleCommonVfx> battleCommonVfxForEft(int effectId)
 {
-    const auto asset = phase == BattleVfxPhase::Strike ? BattleVfxPhase::Impact : phase;
-    return definition(family).firstEft + static_cast<int>(asset);
+    using namespace KysChess;
+    switch (effectId)
+    {
+    case EFT_BLOCK: return BattleCommonVfx::Block;
+    case EFT_EVADE: return BattleCommonVfx::Evade;
+    case EFT_DEATH_BLAST: return BattleCommonVfx::DeathBlast;
+    case EFT_RESCUE_COUNTER: return BattleCommonVfx::RescueCounter;
+    case EFT_FIVE_WHEEL: return BattleCommonVfx::FiveWheel;
+    case EFT_POISON_SPREAD: return BattleCommonVfx::PoisonSpread;
+    case EFT_AREA_FIRE: return BattleCommonVfx::AreaFire;
+    case EFT_AREA_SAND: return BattleCommonVfx::AreaSand;
+    case EFT_AREA_WARD: return BattleCommonVfx::AreaWard;
+    case EFT_HEAL: return BattleCommonVfx::CueHeal;
+    case EFT_CUE_POSITIVE: return BattleCommonVfx::CuePositive;
+    case EFT_CUE_CLEANSE: return BattleCommonVfx::CueCleanse;
+    case EFT_CUE_SWORD: return BattleCommonVfx::CueSword;
+    case EFT_CUE_GUARDIAN: return BattleCommonVfx::CueGuardian;
+    case EFT_CUE_FIRE: return BattleCommonVfx::CueFire;
+    default: return std::nullopt;
+    }
 }
 
-int battleWaveEftId(BattleVfxFamily family)
+BattleCommonVfx battleAreaCommonVfx(KysChess::Battle::BattleAreaVisualStyle style)
 {
-    const int wave = definition(family).waveEft;
-    // Switching a martial art to wave form immediately uses the shared wavefront; geometry is always driven by the active tag.
-    return wave >= 0 ? wave : definition(BattleVfxFamily::Eft241).waveEft;
+    using KysChess::Battle::BattleAreaVisualStyle;
+    switch (style)
+    {
+    case BattleAreaVisualStyle::Sand: return BattleCommonVfx::AreaSand;
+    case BattleAreaVisualStyle::ProtectiveWard: return BattleCommonVfx::AreaWard;
+    case BattleAreaVisualStyle::Fire: return BattleCommonVfx::AreaFire;
+    }
+    return BattleCommonVfx::AreaFire;
 }
 
-std::optional<BattleVfxFamily> battleVfxFamilyForEft(int effectId)
+int battleVfxPackageId(int effectId)
 {
-    if (effectId < 0 || static_cast<size_t>(effectId) >= FamilyByEft.size()) return std::nullopt;
-    const auto family = FamilyByEft[effectId];
-    if (family == BattleVfxFamily::Count) return std::nullopt;
-    return family;
+    if (effectId < 0) return -1;
+    if (effectId == KysChess::EFT_SHIELD_BLAST) return KysChess::EFT_SHIELD_BLAST_VFX;
+    if (battleCommonVfxForEft(effectId)) return -1;
+    return effectId;
+}
+
+void collectBattleVfxGroups(std::set<std::string>& groups, int effectId)
+{
+    if (effectId < 0) return;
+    if (battleCommonVfxForEft(effectId))
+    {
+        groups.emplace(BattleCommonVfxGroup);
+        return;
+    }
+    const int packageId = battleVfxPackageId(effectId);
+    if (packageId >= 0) groups.insert(battleVfxGroupPath(packageId));
+}
+
+std::optional<BattleVfxProfile> parseBattleVfxProfile(int id, std::string_view json, int frameCount)
+{
+    if (json.empty()) return std::nullopt;
+    WugongPackageJson raw;
+    if (glz::read<kVfxJsonReadOptions>(raw, json)) return std::nullopt;
+    if (!validClipRange(raw.phases.cast, frameCount) || !validClipRange(raw.phases.flight, frameCount)
+        || !validClipRange(raw.phases.impact, frameCount) || !validClipRange(raw.phases.dissipate, frameCount))
+        return std::nullopt;
+    if (raw.phases.strike && !validClipRange(*raw.phases.strike, frameCount)) return std::nullopt;
+    if (raw.phases.wave && !validClipRange(*raw.phases.wave, frameCount)) return std::nullopt;
+    BattleVfxProfile profile;
+    profile.id = id;
+    profile.signature = raw.signature;
+    profile.color = {clampByte(raw.light[0]), clampByte(raw.light[1]), clampByte(raw.light[2]), 255};
+    profile.bodyLength = raw.bodyLength;
+    profile.cast = toClip(raw.phases.cast);
+    profile.flight = toClip(raw.phases.flight);
+    profile.impact = toClip(raw.phases.impact);
+    profile.dissipate = toClip(raw.phases.dissipate);
+    if (raw.phases.strike) profile.strike = toClip(*raw.phases.strike);
+    if (raw.phases.wave) profile.wave = toClip(*raw.phases.wave);
+    return profile;
+}
+
+std::optional<BattleCommonVfxPackage> parseBattleCommonVfxPackage(std::string_view json, int frameCount)
+{
+    if (json.empty()) return std::nullopt;
+    CommonPackageJson raw;
+    if (glz::read<kVfxJsonReadOptions>(raw, json)) return std::nullopt;
+    BattleCommonVfxPackage package;
+    for (const auto& [clip, name] : CommonClipNames)
+    {
+        const auto found = raw.clips.find(std::string(name));
+        if (found == raw.clips.end() || !validClipRange(found->second, frameCount)) return std::nullopt;
+        package.clips[static_cast<size_t>(clip)] = toClip(found->second);
+    }
+    return package;
+}
+
+void setBattleVfxMetadataReader(BattleVfxMetadataReader reader)
+{
+    auto& state = catalogState();
+    state.reader = std::move(reader);
+    state.profiles.clear();
+    state.common.reset();
+}
+
+void clearBattleVfxCache()
+{
+    auto& state = catalogState();
+    state.profiles.clear();
+    state.common.reset();
+}
+
+void registerBattleVfxProfile(BattleVfxProfile profile)
+{
+    catalogState().profiles[profile.id] = std::move(profile);
+}
+
+void registerBattleCommonVfxPackage(BattleCommonVfxPackage package)
+{
+    catalogState().common = std::move(package);
+}
+
+std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
+{
+    const int packageId = battleVfxPackageId(effectId);
+    if (packageId < 0) return std::nullopt;
+    auto& state = catalogState();
+    if (const auto found = state.profiles.find(packageId); found != state.profiles.end())
+        return found->second;
+    if (!state.reader) return std::nullopt;
+    const auto meta = state.reader(battleVfxGroupPath(packageId));
+    auto parsed = parseBattleVfxProfile(packageId, meta.json, meta.frameCount);
+    if (!parsed) return std::nullopt;
+    return state.profiles.emplace(packageId, std::move(*parsed)).first->second;
+}
+
+const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfxPhase phase)
+{
+    switch (phase)
+    {
+    case BattleVfxPhase::Cast: return profile.cast;
+    case BattleVfxPhase::Flight: return profile.flight;
+    case BattleVfxPhase::Impact: return profile.impact;
+    case BattleVfxPhase::Strike: return profile.strike ? *profile.strike : profile.impact;
+    case BattleVfxPhase::Dissipate: return profile.dissipate;
+    }
+    std::unreachable();
+}
+
+float battleWugongBodyLength(const BattleVfxProfile& profile)
+{
+    return profile.bodyLength * profile.flight.scale.x;
+}
+
+BattleVfxClip battleCommonVfxClip(BattleCommonVfx clip)
+{
+    auto& state = catalogState();
+    if (!state.common && state.reader)
+    {
+        const auto meta = state.reader(BattleCommonVfxGroup);
+        state.common = parseBattleCommonVfxPackage(meta.json, meta.frameCount);
+    }
+    if (!state.common) return {};
+    return state.common->clips[static_cast<size_t>(clip)];
 }
 
 BattleVfxGeometry battleConductionGeometry(Pointf from, Pointf to, int frame, int seed,
@@ -122,95 +337,6 @@ void arc(BattleVfxGeometry& out, Pointf center, float radiusX, float radiusY,
             alpha * (0.25f + 0.75f * std::sin((i + 0.5f) / Segments * std::numbers::pi_v<float>)));
     }
 }
-
-}
-
-BattleVfxSpriteAppearance battleVfxSpriteAppearance(int eftId)
-{
-    using namespace KysChess;
-    switch (eftId)
-    {
-    case EFT_QI_PROJECTILE: return {{.65f, 1.5f}, 1};
-    case EFT_MERIDIAN_PROJECTILE: return {{.54f, .48f}, 1};
-    case EFT_PALM_PROJECTILE: return {{.62f, .46f}, 1};
-    case EFT_QI_CAST: return {{.8f, .8f}, .9f};
-    case EFT_MERIDIAN_CAST: return {{.68f, .68f}, .85f};
-    case EFT_PALM_CAST: return {{.55f, .55f}, .8f};
-    case EFT_QI_IMPACT: return {{.82f, .82f}, 1};
-    case EFT_PALM_IMPACT: return {{.82f, .82f}, 1};
-    case EFT_MERIDIAN_IMPACT: return {{.72f, .72f}, 1};
-    case 249: return {{.28f, .28f}, 1}; // Bixie Sword straight thrust
-    case 277: return {{.28f, .34f}, 1}; // Xueshan icy blade
-    case 261: return {{.54f, .35f}, 1}; // Keep whip-tip curvature with a narrower cross-section
-    }
-    if (const auto resolved = battleVfxFamilyForEft(eftId))
-    {
-        const auto family = *resolved;
-        const auto& style = definition(family);
-        switch (static_cast<BattleVfxPhase>(eftId - style.firstEft))
-        {
-        case BattleVfxPhase::Cast: return {{.62f, .62f}, .90f};
-        case BattleVfxPhase::Flight: return {{.54f, .46f}, 1};
-        case BattleVfxPhase::Impact: return {{.74f, .74f}, 1};
-        case BattleVfxPhase::Dissipate: return {{.78f, .78f}, .85f};
-        default: std::unreachable();
-        }
-    }
-    return {};
-}
-
-std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
-{
-    using namespace KysChess;
-    if (isSignatureBattleEffect(effectId))
-    {
-        BattlePresentationColor color{};
-        switch (effectId)
-        {
-#define WUGONG_FAMILY(...)
-#define WUGONG_SIGNATURE_LIGHT(eft, rgb) case eft: color = lightColor(rgb); break;
-#include "BattleWugongFamilies.inc"
-#undef WUGONG_SIGNATURE_LIGHT
-#undef WUGONG_FAMILY
-        }
-        const auto family = effectId == EFT_PALM_PROJECTILE ? BattleVfxFamily::Eft241 : BattleVfxFamily::Eft245;
-        return BattleVfxProfile{family, color, effectId};
-    }
-    if (effectId == EFT_SHIELD_BLAST)
-        return battleWugongVfxProfile(battleWugongEftId(BattleVfxFamily::Eft297, BattleVfxPhase::Flight));
-    const auto resolved = battleVfxFamilyForEft(effectId);
-    if (!resolved) return std::nullopt;
-    const auto family = *resolved;
-    const auto& spec = definition(family);
-    return BattleVfxProfile{family, spec.light,
-        battleWugongEftId(family, BattleVfxPhase::Flight)};
-}
-
-int battleWugongEftId(const BattleVfxProfile& profile, BattleVfxPhase phase)
-{
-    using namespace KysChess;
-    if (phase == BattleVfxPhase::Flight) return profile.flightEftId;
-    if (phase == BattleVfxPhase::Cast)
-    {
-        if (profile.flightEftId == EFT_QI_PROJECTILE) return EFT_QI_CAST;
-        if (profile.flightEftId == EFT_MERIDIAN_PROJECTILE) return EFT_MERIDIAN_CAST;
-        if (profile.flightEftId == EFT_PALM_PROJECTILE) return EFT_PALM_CAST;
-    }
-    if (phase == BattleVfxPhase::Impact)
-    {
-        if (profile.flightEftId == EFT_QI_PROJECTILE) return EFT_QI_IMPACT;
-        if (profile.flightEftId == EFT_PALM_PROJECTILE) return EFT_PALM_IMPACT;
-        if (profile.flightEftId == EFT_MERIDIAN_PROJECTILE) return EFT_MERIDIAN_IMPACT;
-    }
-    return battleWugongEftId(profile.family, phase);
-}
-
-float battleWugongBodyLength(const BattleVfxProfile& profile)
-{
-    const float length = profile.flightEftId == KysChess::EFT_QI_PROJECTILE ? 150
-        : profile.flightEftId == KysChess::EFT_MERIDIAN_PROJECTILE ? 180
-        : definition(profile.family).bodyLength;
-    return length * battleVfxSpriteAppearance(profile.flightEftId).scale.x;
 }
 
 void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
@@ -226,6 +352,8 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
     {
         if (event.skillId < 0) continue;
         const auto& magic = magicFor(event.skillId);
+        if (event.impactEffectSoundId == magic.EffectID && magic.HitSoundID >= 0)
+            event.impactEffectSoundId = magic.HitSoundID;
         switch (event.type)
         {
         case BattleVisualEventType::PullContact:
@@ -243,7 +371,7 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
         case BattleVisualEventType::ProjectileExpired:
         case BattleVisualEventType::ProjectileTargetLost:
         case BattleVisualEventType::ProjectileBounced:
-            // Standalone projectiles already specify an explicit EFT; do not overwrite with the triggering martial art's texture.
+            // Standalone projectiles already specify an explicit VFX ID; do not overwrite with the triggering martial art's texture.
             if (event.visualEffectId == magic.EffectID)
                 event.visualEffectId = magic.BattleVisualEffectID;
             break;
@@ -253,17 +381,4 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
     for (auto& log : frame.logEvents)
         if (log.type == BattleLogEventType::Damage && log.skillId >= 0)
             log.visualEffectId = magicFor(log.skillId).BattleVisualEffectID;
-}
-
-void collectBattleVfxAssets(std::set<int>& assets, int effectId, bool needsWave)
-{
-    if (effectId < 0) return;
-    assets.insert(effectId);
-    const auto profile = battleWugongVfxProfile(effectId);
-    if (!profile) return;
-    for (auto phase : {BattleVfxPhase::Cast, BattleVfxPhase::Flight, BattleVfxPhase::Impact,
-        BattleVfxPhase::Dissipate, BattleVfxPhase::Strike})
-        assets.insert(battleWugongEftId(*profile, phase));
-    const int wave = definition(profile->family).waveEft;
-    if (needsWave || wave >= 0) assets.insert(battleWaveEftId(profile->family));
 }

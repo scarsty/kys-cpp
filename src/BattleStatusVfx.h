@@ -37,7 +37,7 @@ private:
     enum class Cue { Applied, Tick, Removed, Guard, Break, Heal, Cleanse, Mana, Positive, Sword, Guardian, Fire };
     struct Appearance
     {
-        int eftId{};
+        BattleCommonVfx clip{};
         Pointf offset;
         float scale{};
         size_t channel{};

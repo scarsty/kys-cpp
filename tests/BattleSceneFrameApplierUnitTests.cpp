@@ -77,6 +77,33 @@ struct ApplierFixture
           applier(makeBindings())
     {
         random.set_seed(1);
+        clearBattleVfxCache();
+        const auto addProfile = [](int id, bool signature, int castFrames = 10, int impactFrames = 16) {
+            BattleVfxProfile profile;
+            profile.id = id;
+            profile.signature = signature;
+            profile.color = {200, 210, 220, 255};
+            profile.bodyLength = 150.0f;
+            profile.cast = {0, castFrames, {0.62f, 0.62f}, 0.90f};
+            profile.flight = {castFrames, 16, {0.54f, 0.46f}, 1.0f};
+            profile.impact = {castFrames + 16, impactFrames, {0.74f, 0.74f}, 1.0f};
+            profile.dissipate = {castFrames + 16 + impactFrames, 10, {0.78f, 0.78f}, 0.85f};
+            registerBattleVfxProfile(profile);
+        };
+        addProfile(KysChess::EFT_QI_PROJECTILE, true, 6, 8);
+        addProfile(KysChess::EFT_PALM_PROJECTILE, true, 6, 8);
+        addProfile(KysChess::EFT_MERIDIAN_PROJECTILE, true, 6, 8);
+        for (const int id : {241, 249, 261, 289, 297, 301, 338})
+            addProfile(id, false);
+        BattleCommonVfxPackage common;
+        for (size_t i = 0; i < common.clips.size(); ++i)
+            common.clips[i] = {static_cast<int>(i * 12), 12};
+        registerBattleCommonVfxPackage(common);
+    }
+
+    ~ApplierFixture()
+    {
+        clearBattleVfxCache();
     }
 
     static BattleSetupUnitInput namedUnit(int id, int team, std::string name, Pointf position)
@@ -199,7 +226,7 @@ TEST_CASE("BattleSceneFrameApplier_CoalescesDamageSceneEffectsPerDamagedUnitPerF
     const auto& effect = fixture.attackEffects[0];
     REQUIRE(effect.WugongVfx);
     CHECK(effect.WugongPhase == BattleVfxPhase::Impact);
-    CHECK(effect.Path.empty());
+    CHECK_FALSE(effect.CommonVfx);
 }
 
 TEST_CASE("BattleSceneFrameApplier_AppliesUnitDeathCameraFreezeSlowShakeAndBattleEndState", "[battle][scene_frame_applier]")
@@ -260,7 +287,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEff
     spawned.position = { 10.0f, 12.0f, 0.0f };
     spawned.velocity = { 2.0f, 0.0f, 0.0f };
     spawned.durationFrames = 30;
-    spawned.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft241, BattleVfxPhase::Flight);
+    spawned.visualEffectId = KysChess::EFT_DEFAULT_WUGONG;
     spawned.through = true;
     frame.visualEvents.push_back(spawned);
 
@@ -317,7 +344,7 @@ TEST_CASE("Semantic feedback merges repeats and keeps simultaneous healing indep
     feedback.synchronize(10, units, {}, healing);
     REQUIRE(feedback.sprites(1).size() == 2);
     CHECK(feedback.sprites(1).front().frame == 10);
-    CHECK(feedback.sprites(1).back().eftId == KysChess::EFT_HEAL);
+    CHECK(feedback.sprites(1).back().clip == BattleCommonVfx::CueHeal);
     CHECK(feedback.sprites(1).back().alpha == 1);
     feedback.synchronize(10, units, {}, healing);
     CHECK(feedback.sprites(1).back().frame == 0);
@@ -373,7 +400,7 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
         attack.sourceUnitId = 0;
         attack.targetUnitId = 1;
         attack.skillId = 28;
-        attack.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft338, BattleVfxPhase::Flight);
+        attack.visualEffectId = 338;
         attack.position = attack.travelTarget = {180, 120};
         attack.travelOrigin = {80, 100};
         attack.durationFrames = melee ? 30 : 2;
@@ -435,12 +462,13 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         frame.visualEvents = {event};
         fixture.applier.apply(frame, fixture.effects);
         REQUIRE(fixture.attackEffects.size() == 2);
-        CHECK(fixture.attackEffects.front().VisualEffectId == (skillId == 22
-            ? KysChess::EFT_PALM_PROJECTILE : skillId == 49 ? KysChess::EFT_MERIDIAN_PROJECTILE : KysChess::EFT_QI_PROJECTILE));
-        CHECK(fixture.attackEffects.front().Path.empty());
+        const int expectedId = skillId == 22 ? KysChess::EFT_PALM_PROJECTILE
+            : skillId == 49 ? KysChess::EFT_MERIDIAN_PROJECTILE : KysChess::EFT_QI_PROJECTILE;
+        CHECK(fixture.attackEffects.front().VisualEffectId == expectedId);
+        CHECK_FALSE(fixture.attackEffects.front().CommonVfx);
         CHECK(fixture.attackEffects.back().FollowUnitId == 0);
-        CHECK(fixture.attackEffects.back().VisualEffectId == (skillId == 22
-            ? KysChess::EFT_PALM_CAST : skillId == 49 ? KysChess::EFT_MERIDIAN_CAST : KysChess::EFT_QI_CAST));
+        CHECK(fixture.attackEffects.back().VisualEffectId == expectedId);
+        CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Cast);
 
         event.type = BattleVisualEventType::ProjectileHit;
         frame.visualEvents = {event};
@@ -450,10 +478,9 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         REQUIRE(fixture.attackEffects.size() == 3);
         CHECK(fixture.attackEffects.front().Frame == 0);
         const auto& impact = fixture.attackEffects.back();
-        CHECK(impact.Path.empty());
-        const int expectedImpact = skillId == 49 ? KysChess::EFT_MERIDIAN_IMPACT
-            : skillId == 22 ? KysChess::EFT_PALM_IMPACT : KysChess::EFT_QI_IMPACT;
-        CHECK(impact.VisualEffectId == expectedImpact);
+        CHECK_FALSE(impact.CommonVfx);
+        CHECK(impact.VisualEffectId == expectedId);
+        CHECK(impact.WugongPhase == BattleVfxPhase::Impact);
         CHECK(impact.TotalFrame == 8);
         CHECK(impact.FollowUnitId == -1);
         CHECK(impact.VisualAttackId == -1);
@@ -487,7 +514,7 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     event.targetUnitId = 1;
     event.skillId = 40;
     event.skillMagicType = 2;
-    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft261, BattleVfxPhase::Flight);
+    event.visualEffectId = 261;
     event.velocity = {10, 2};
     event.position = {40, 0};
     event.durationFrames = 60;
@@ -512,8 +539,8 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     REQUIRE(fixture.attackEffects.size() == 2);
     const auto& projectile = fixture.attackEffects[1];
     REQUIRE(projectile.WugongVfx);
-    CHECK(projectile.WugongVfx->family == BattleVfxFamily::Eft261);
-    CHECK(projectile.Path.empty());
+    CHECK(projectile.WugongVfx->id == 261);
+    CHECK_FALSE(projectile.CommonVfx);
     CHECK(projectile.HasLaunchPose);
 
     event.type = BattleVisualEventType::ProjectileHit;
@@ -524,7 +551,7 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
     CHECK(contact.Through == 1);
     CHECK(contact.FollowUnitId == -1);
-    CHECK(contact.Path.empty());
+    CHECK_FALSE(contact.CommonVfx);
     CHECK(projectile.Frame == 0);
     CHECK(projectile.TotalFrame == 60);
 
@@ -551,7 +578,7 @@ TEST_CASE("Direct area damage uses contact art while ongoing damage stays quiet"
         damage.targetUnitId = 1;
         damage.amount = 25;
         damage.skillId = 103;
-        damage.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft289, BattleVfxPhase::Flight);
+        damage.visualEffectId = 289;
         damage.damageKind = kind;
         BattlePresentationFrame frame;
         frame.logEvents = {damage, damage};
@@ -561,7 +588,7 @@ TEST_CASE("Direct area damage uses contact art while ongoing damage stays quiet"
             REQUIRE(fixture.attackEffects.size() == 1);
             const auto& hit = fixture.attackEffects.front();
             REQUIRE(hit.WugongVfx);
-            CHECK(hit.WugongVfx->family == BattleVfxFamily::Eft289);
+            CHECK(hit.WugongVfx->id == 289);
             CHECK(hit.WugongPhase == BattleVfxPhase::Impact);
             CHECK(hit.FollowUnitId == -1);
             CHECK(hit.ImpactFrames > 0);
@@ -591,7 +618,7 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
         REQUIRE(fixture.attackEffects.size() == 1);
         const auto& flight = fixture.attackEffects.front();
         REQUIRE(flight.WugongVfx);
-        CHECK(flight.WugongVfx->family == BattleVfxFamily::Eft297);
+        CHECK(flight.WugongVfx->id == KysChess::EFT_SHIELD_BLAST_VFX);
         CHECK(flight.WugongPhase == (melee ? BattleVfxPhase::Strike : BattleVfxPhase::Flight));
         CHECK(flight.HasLaunchPose == !melee);
         event.type = BattleVisualEventType::ProjectileHit;
@@ -612,7 +639,7 @@ TEST_CASE("Path clearing dissipates only the projectile that was cleared", "[bat
     event.targetUnitId = 1;
     event.skillId = 40;
     event.skillMagicType = 2;
-    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft261, BattleVfxPhase::Flight);
+    event.visualEffectId = 261;
     event.durationFrames = 60;
     event.velocity = {10, 0};
     event.effectId = 50;
@@ -665,7 +692,7 @@ TEST_CASE("Ranged contact plays the packed sequence and a later hit replaces its
     hit.sourceUnitId = 0;
     hit.targetUnitId = 1;
     hit.effectId = 60;
-    hit.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft301, BattleVfxPhase::Flight);
+    hit.visualEffectId = 301;
     hit.durationFrames = 30;
     BattlePresentationFrame frame;
     frame.visualEvents = {hit};
@@ -705,9 +732,10 @@ TEST_CASE("Trial caster cues replace legacy columns and clouds without looping",
         fixture.applier.apply(frame, fixture.effects);
         REQUIRE(fixture.attackEffects.size() == 1);
         const auto& effect = fixture.attackEffects.front();
-        CHECK(effect.Path.empty());
-        CHECK(effect.VisualEffectId == (skillId == 22 ? KysChess::EFT_PALM_CAST
-            : skillId == 49 ? KysChess::EFT_MERIDIAN_CAST : KysChess::EFT_QI_CAST));
+        CHECK_FALSE(effect.CommonVfx);
+        CHECK(effect.VisualEffectId == (skillId == 22 ? KysChess::EFT_PALM_PROJECTILE
+            : skillId == 49 ? KysChess::EFT_MERIDIAN_PROJECTILE : KysChess::EFT_QI_PROJECTILE));
+        CHECK(effect.WugongPhase == BattleVfxPhase::Cast);
         CHECK(effect.TotalFrame == 6);
         CHECK(effect.FollowUnitId == 0);
         CHECK(effect.Pos.y == -40);
@@ -749,7 +777,7 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
     event.sourceUnitId = 0;
     event.targetUnitId = 1;
     event.skillId = 119;
-    event.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft249, BattleVfxPhase::Flight);
+    event.visualEffectId = 249;
     event.durationFrames = 60;
     BattlePresentationFrame frame;
     frame.visualEvents = {event};
@@ -759,14 +787,14 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
     const auto& projectile = fixture.attackEffects.front();
     REQUIRE(projectile.WugongVfx);
     CHECK(projectile.FollowUnitId == -1);
-    CHECK(projectile.Path.empty());
+    CHECK_FALSE(projectile.CommonVfx);
     CHECK(projectile.Frame == 57);
     const auto& contact = fixture.attackEffects.back();
     REQUIRE(contact.WugongVfx);
-    CHECK(contact.WugongVfx->family == BattleVfxFamily::Eft249);
+    CHECK(contact.WugongVfx->id == 249);
     CHECK(contact.WugongPhase == BattleVfxPhase::Impact);
     CHECK(contact.FollowUnitId == -1);
-    CHECK(contact.Path.empty());
+    CHECK_FALSE(contact.CommonVfx);
     CHECK(contact.Frame == 0);
 }
 
@@ -789,10 +817,10 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "
         const std::array units{unit};
         feedback.synchronize(0, units, {}, frame.visualEvents);
         REQUIRE(feedback.sprites(1).size() == 1);
-        CHECK(feedback.sprites(1).front().eftId == id);
+        CHECK(feedback.sprites(1).front().clip == *battleCommonVfxForEft(id));
         CHECK(feedback.sprites(1).front().alpha == 1);
     }
-    for (const int id : {211, 212})
+    for (const int id : {KysChess::EFT_BLOCK, KysChess::EFT_EVADE, KysChess::EFT_RESCUE_COUNTER, KysChess::EFT_FIVE_WHEEL, KysChess::EFT_POISON_SPREAD})
     {
         ApplierFixture fixture;
         BattleVisualEvent cue;
@@ -803,8 +831,65 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "
         frame.visualEvents = {cue};
         fixture.applier.apply(frame, fixture.effects);
         REQUIRE(fixture.attackEffects.size() == 1);
-        CHECK(fixture.attackEffects.front().Path == std::format("eft/eft{:03}", id));
+        CHECK(fixture.attackEffects.front().CommonVfx == battleCommonVfxForEft(id));
     }
+}
+
+TEST_CASE("Contact spawning never dereferences missing fallback package 241", "[battle][scene_frame_applier]")
+{
+    ApplierFixture fixture;
+    clearBattleVfxCache();
+    BattleVfxProfile custom;
+    custom.id = 301;
+    custom.cast = {0, 10};
+    custom.flight = {10, 16};
+    custom.impact = {26, 16};
+    custom.dissipate = {42, 10};
+    registerBattleVfxProfile(custom);
+
+    BattleVisualEvent hit;
+    hit.type = BattleVisualEventType::ProjectileHit;
+    hit.sourceUnitId = 0;
+    hit.targetUnitId = 1;
+    hit.effectId = 80;
+    hit.visualEffectId = 301;
+    hit.durationFrames = 30;
+    BattlePresentationFrame frame;
+    frame.visualEvents = {hit};
+    fixture.applier.apply(frame, fixture.effects);
+    REQUIRE(fixture.attackEffects.size() == 2);
+    CHECK(fixture.attackEffects.back().VisualEffectId == 301);
+
+    // Without 241 registered, an unmapped contact degrades cleanly instead of crashing.
+    BattlePresentationFrame missingFallback;
+    missingFallback.logEvents = {{BattleLogEventType::Damage, 90, 0, 1, 10}};
+    fixture.applier.apply(missingFallback, fixture.effects);
+    CHECK(fixture.attackEffects.size() == 2);
+
+    // Without common.zip registered, a common role effect is skipped rather than adopting archive-wide frame count.
+    fixture.effects.frameCount = 402;
+    BattleVisualEvent blockCue;
+    blockCue.type = BattleVisualEventType::RoleEffect;
+    blockCue.targetUnitId = 1;
+    blockCue.effectId = KysChess::EFT_BLOCK;
+    BattlePresentationFrame missingCommon;
+    missingCommon.visualEvents = {blockCue};
+    fixture.applier.apply(missingCommon, fixture.effects);
+    CHECK(fixture.attackEffects.size() == 2);
+
+    // A projectile referencing an unavailable common effect keeps its own duration instead of taking 402 frames.
+    BattleVisualEvent rescueShot;
+    rescueShot.type = BattleVisualEventType::ProjectileSpawned;
+    rescueShot.sourceUnitId = 0;
+    rescueShot.targetUnitId = 1;
+    rescueShot.effectId = 81;
+    rescueShot.visualEffectId = KysChess::EFT_RESCUE_COUNTER;
+    rescueShot.durationFrames = 20;
+    missingCommon.visualEvents = {rescueShot};
+    fixture.applier.apply(missingCommon, fixture.effects);
+    REQUIRE(fixture.attackEffects.size() == 3);
+    CHECK_FALSE(fixture.attackEffects.back().CommonVfx);
+    CHECK(fixture.attackEffects.back().TotalFrame == 20);
 }
 
 TEST_CASE("BattleSceneFrameApplier_DelegatesSemanticCueAndAppliesAreaSnapshot", "[battle][scene_frame_applier][effect_cue][area]")
@@ -1107,7 +1192,7 @@ TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it with
     hit.position = {100, 0};
     hit.durationFrames = 60;
     hit.through = true;
-    hit.visualEffectId = battleWugongEftId(BattleVfxFamily::Eft249, BattleVfxPhase::Flight);
+    hit.visualEffectId = 249;
     BattlePresentationFrame frame;
     frame.visualEvents = {hit};
     fixture.applier.apply(frame, fixture.effects);
@@ -1131,7 +1216,8 @@ TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it with
         { return effect.WugongPhase == BattleVfxPhase::Impact; });
     REQUIRE(impact != fixture.attackEffects.end());
     CHECK(impact->UltimateCast);
-    CHECK(impact->VisualEffectId == KysChess::EFT_MERIDIAN_IMPACT);
+    CHECK(impact->VisualEffectId == KysChess::EFT_MERIDIAN_PROJECTILE);
+    CHECK(impact->WugongPhase == BattleVfxPhase::Impact);
     CHECK(impact->Frame == 2);
     CHECK(impact->Pos.x == 100);
     CHECK(impact->FollowUnitId == -1);

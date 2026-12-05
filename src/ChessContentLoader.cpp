@@ -101,7 +101,7 @@ bool loadDatabaseRecords(
         data.roles.emplace(definition.ID, std::move(definition));
     }
 
-    auto magics = database.query("select 棋戰特效, magic.* , 棋戰投遞, 棋戰彈速, 棋戰傳導跳數, 棋戰傳導距離, 棋戰傳導衰減 from magic");
+    auto magics = database.query("select 棋戰特效, 棋戰出招音效, 命中音效, magic.* , 棋戰投遞, 棋戰彈速, 棋戰傳導跳數, 棋戰傳導距離, 棋戰傳導衰減 from magic");
     if (!magics.isValid())
     {
         emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "武學資料表無效");
@@ -111,19 +111,21 @@ bool loadDatabaseRecords(
     {
         ChessMagicDefinition definition;
         definition.BattleVisualEffectID = magics.getColumnInt(0);
-        definition.ID = magics.getColumnInt(1);
-        definition.Name = text(magics, 2);
-        definition.SoundID = magics.getColumnInt(3);
-        definition.MagicType = magics.getColumnInt(4);
-        definition.EffectID = magics.getColumnInt(5);
-        definition.HurtType = magics.getColumnInt(6);
-        definition.AttackAreaType = magics.getColumnInt(7);
-        definition.NeedMP = magics.getColumnInt(8);
-        definition.WithPoison = magics.getColumnInt(9);
-        definition.SelectDistance = magics.getColumnInt(10);
-        definition.AttackDistance = magics.getColumnInt(11);
-        definition.AddMP = magics.getColumnInt(12);
-        definition.HurtMP = magics.getColumnInt(13);
+        definition.AttackSoundID = magics.getColumnInt(1);
+        definition.HitSoundID = magics.getColumnInt(2);
+        definition.ID = magics.getColumnInt(3);
+        definition.Name = text(magics, 4);
+        definition.SoundID = magics.getColumnInt(5);
+        definition.MagicType = magics.getColumnInt(6);
+        definition.EffectID = magics.getColumnInt(7);
+        definition.HurtType = magics.getColumnInt(8);
+        definition.AttackAreaType = magics.getColumnInt(9);
+        definition.NeedMP = magics.getColumnInt(10);
+        definition.WithPoison = magics.getColumnInt(11);
+        definition.SelectDistance = magics.getColumnInt(12);
+        definition.AttackDistance = magics.getColumnInt(13);
+        definition.AddMP = magics.getColumnInt(14);
+        definition.HurtMP = magics.getColumnInt(15);
         const int rangedForm = magics.getColumnInt(magics.getColumnCount() - 5);
         if (rangedForm < 0 || rangedForm > static_cast<int>(Battle::BattleAttackForm::Ring)
             || rangedForm == static_cast<int>(Battle::BattleAttackForm::Fan))
@@ -141,6 +143,18 @@ bool loadDatabaseRecords(
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
                 std::format("武功 {} 缺少棋戰特效", definition.ID));
+            return false;
+        }
+        if (!definition.Name.empty() && definition.AttackSoundID < 0)
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                std::format("武功 {} 缺少棋戰出招音效", definition.ID));
+            return false;
+        }
+        if (!definition.Name.empty() && definition.HitSoundID < 0)
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                std::format("武功 {} 缺少命中音效", definition.ID));
             return false;
         }
         data.magics.emplace(definition.ID, std::move(definition));
