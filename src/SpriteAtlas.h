@@ -78,7 +78,13 @@ private:
         int bytesPerPixel{};
         int nextShelfY{};
         std::vector<Shelf> shelves;
-        std::vector<Uint8> batchBytes;
+        // 新層架（dirtyStartX == 0）直接以整頁寬度步距寫入 bandPixels，批次送出時單次拷貝上傳。
+        int bandTopY = -1;
+        int bandBottomY{};
+        int bandMaxX{};
+        std::vector<Uint8> bandPixels;
+        // 回填既有層架（dirtyStartX > 0）時使用的暫存緩衝區。
+        std::vector<Uint8> backfillBytes;
         bool dirty{};
     };
 

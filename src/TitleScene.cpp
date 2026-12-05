@@ -517,6 +517,11 @@ UiTask<void> TitleScene::run(UiFlow& ui)
     uiLoads.addTextureGroup("操作圖示", "chess-preparation", true);
     uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", true);
     uiLoads.addTextureGroup("狀態圖示", "chess-status", true);
+    uiLoads.add("開頭音樂", [](bool retry) {
+        const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
+        if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};
+        return ScenePreloader::LoadProgress{1, 1};
+    });
     co_await ScenePreloader::showPromptAndPreload(ui, "正在載入介面…", std::move(uiLoads));
 
     Audio::getInstance()->playMusic(16);

@@ -346,28 +346,57 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     REQUIRE(SDL_ReadSurfacePixel(cornerPixels.get(), 0, 0, &cr, &cg, &cb, &ca));
     CHECK((std::array{cr, cg, cb, ca} == std::array<Uint8, 4>{220, 40, 20, 255}));
 
-    // 批次上傳模式在結束批次後應完整送出所有精靈資料。
+    // 批次上傳模式在結束批次後應完整送出所有精靈資料，包含跨批次的半寬單次拷貝區段與既有層架回填。
     {
-        SpriteAtlas batchedAtlas(32, 16);
-        SpriteAtlasRegion bA{}, bB{};
+        SpriteAtlas batchedAtlas(64, 32);
+        SurfacePtr green{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+        SurfacePtr tallYellow{SDL_CreateSurface(4, 24, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+        REQUIRE(green);
+        REQUIRE(tallYellow);
+        for (int x = 0; x < 4; ++x)
         {
+            REQUIRE(SDL_WriteSurfacePixel(green.get(), x, 0, 30, 210, 60, 255));
+            for (int y = 0; y < 24; ++y)
+            {
+                REQUIRE(SDL_WriteSurfacePixel(tallYellow.get(), x, y, 240, 220, 40, 255));
+            }
+        }
+        SpriteAtlasRegion bA{}, bB{}, bC{}, bD{};
+        {
+            // 第一批次：僅佔頁面部分寬度（bandMaxX < pageWidth），測試整頁步距單次上傳。
             SpriteAtlas::ScopedBatch batch(batchedAtlas);
             bA = batchedAtlas.packRgba(fixture.renderer.get(), *red);
             bB = batchedAtlas.packRgba(fixture.renderer.get(), *blue);
             REQUIRE(bA.packed);
             REQUIRE(bB.packed);
         }
-        SDL_FRect srcB{float(bB.rect.x), float(bB.rect.y), float(bB.rect.w), float(bB.rect.h)};
-        REQUIRE(SDL_RenderClear(fixture.renderer.get()));
-        REQUIRE(SDL_RenderTexture(fixture.renderer.get(), bB.texture, &srcB, nullptr));
-        SurfacePtr batchPixels{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
-        REQUIRE(batchPixels);
-        for (int x = 0; x < 4; ++x)
         {
-            Uint8 r{}, g{}, b{}, a{};
-            REQUIRE(SDL_ReadSurfacePixel(batchPixels.get(), x, 0, &r, &g, &b, &a));
-            CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{20, 80, 230, 255}));
+            // 第二批次：同時回填第一層架（dirtyStartX > 0）與建立第二層架（dirtyStartX == 0）。
+            SpriteAtlas::ScopedBatch batch(batchedAtlas);
+            bC = batchedAtlas.packRgba(fixture.renderer.get(), *green);
+            bD = batchedAtlas.packRgba(fixture.renderer.get(), *tallYellow);
+            REQUIRE(bC.packed);
+            REQUIRE(bD.packed);
+            CHECK(bC.rect.y == bA.rect.y);
+            CHECK(bD.rect.y > bA.rect.y);
         }
+        auto verifyRegionColor = [&](const SpriteAtlasRegion& region, std::array<Uint8, 4> expected) {
+            SDL_FRect src{float(region.rect.x), float(region.rect.y), float(region.rect.w), 1.0f};
+            REQUIRE(SDL_RenderClear(fixture.renderer.get()));
+            REQUIRE(SDL_RenderTexture(fixture.renderer.get(), region.texture, &src, nullptr));
+            SurfacePtr readback{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
+            REQUIRE(readback);
+            for (int x = 0; x < 4; ++x)
+            {
+                Uint8 r{}, g{}, b{}, a{};
+                REQUIRE(SDL_ReadSurfacePixel(readback.get(), x, 0, &r, &g, &b, &a));
+                CHECK((std::array{r, g, b, a} == expected));
+            }
+        };
+        verifyRegionColor(bA, {220, 40, 20, 255});
+        verifyRegionColor(bB, {20, 80, 230, 255});
+        verifyRegionColor(bC, {30, 210, 60, 255});
+        verifyRegionColor(bD, {240, 220, 40, 255});
     }
 
     // 超出第一頁空間時自動配置新頁，超大貼圖回傳未封裝且不遺留空白頁。

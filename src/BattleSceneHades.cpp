@@ -180,9 +180,9 @@ constexpr int PAPER_DEATH_SHAKE_FRAMES = 60;
 constexpr float PAPER_AUTO_CENTER_DEAD_ZONE = 18.0f;
 constexpr float PAPER_AUTO_CENTER_MAX_STEP = 16.0f;
 constexpr float PAPER_GROUND_MESH_CENTER_RATIO = 0.64f;
-constexpr int PAPER_GROUND_MESH_TARGET_DIVISIONS = 160;
-constexpr int PAPER_GROUND_MESH_EXTENSION_DIVISIONS_PER_SIDE = 10;
-constexpr int PAPER_GROUND_MESH_ORIGINAL_EDGE_DIVISIONS_PER_SIDE = 18;
+constexpr int PAPER_GROUND_MESH_TARGET_DIVISIONS = 112;
+constexpr int PAPER_GROUND_MESH_EXTENSION_DIVISIONS_PER_SIDE = 8;
+constexpr int PAPER_GROUND_MESH_ORIGINAL_EDGE_DIVISIONS_PER_SIDE = 12;
 constexpr float PAPER_GROUND_EDGE_FADE_TILE_COUNT = 16.0f;
 constexpr float PAPER_GROUND_HORIZON_FADE_START_RATIO = 0.72f;
 constexpr float PAPER_GROUND_HORIZON_FADE_END_RATIO = 1.35f;
@@ -360,34 +360,6 @@ bool pointsInCameraFront(const Camera& camera, std::span<const Pointf> points)
         }
     }
     return true;
-}
-
-void renderProjectedQuad(const Camera& camera, Texture* texture, std::span<const Pointf> world,
-    std::span<const FPoint> source, Color color = {255, 255, 255, 255})
-{
-    if (!texture || world.size() != 4 || source.size() != 4)
-    {
-        return;
-    }
-    const float nearPlane = camera.getNearPlane();
-    std::array<FPoint, 4> destination;
-    float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
-    for (std::size_t i = 0; i < 4; ++i)
-    {
-        const auto point = camera.project(world[i]);
-        if (point.z <= nearPlane) return;
-        destination[i] = { point.x, point.y };
-        minX = std::min(minX, point.x);
-        maxX = std::max(maxX, point.x);
-        minY = std::min(minY, point.y);
-        maxY = std::max(maxY, point.y);
-    }
-    if (maxX < 0.0f || minX > camera.viewportWidth() || maxY < 0.0f || minY > camera.viewportHeight())
-    {
-        return;
-    }
-    constexpr std::array<int, 6> indices{ 0, 1, 2, 2, 3, 0 };
-    Engine::getInstance()->renderTextureMesh(texture, destination, source, color, indices);
 }
 
 float smoothStep(float edge0, float edge1, float value)
@@ -1118,7 +1090,7 @@ void BattleSceneHades::drawPaperFog(const Camera& camera)
     const bool showFog = fogOfWarActive();
     const bool hasGroundLight = fog_.hasLightInBounds({0, 0, .5f}, {fog_.extent(), fog_.extent(), .5f}, true);
     if (!showFog && !hasGroundLight) return;
-    constexpr int divisions = 96;
+    constexpr int divisions = 64;
     constexpr int stride = divisions + 1;
     if (paper_fog_grid_.empty())
     {
@@ -1840,6 +1812,8 @@ void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* text
         grid.uv.reserve(vertexCount);
         grid.alpha.reserve(vertexCount);
 
+        const float invEarthW = 1.0f / std::max(1.0f, static_cast<float>(earthBaseW));
+        const float invEarthH = 1.0f / std::max(1.0f, static_cast<float>(earthBaseH));
         for (float sourceY : meshYLines)
         {
             for (float sourceX : meshXLines)
@@ -1858,27 +1832,49 @@ void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* text
                 alpha = std::min(alpha, 255.0f * radialFade);
 
                 grid.positions.push_back({sourceX, sourceY, 0});
-                grid.uv.push_back({clampedSourceX, clampedSourceY * 0.5f});
-                grid.alpha.push_back(static_cast<uint8_t>(std::clamp(alpha, 0.0f, 255.0f)));
+                grid.uv.push_back({clampedSourceX * invEarthW, clampedSourceY * 0.5f * invEarthH});
+                grid.alpha.push_back(std::clamp(alpha, 0.0f, 255.0f) / 255.0f);
             }
         }
     }
-    paper_mesh_uv_.clear();
-    paper_mesh_colors_.clear();
+    auto& vertices = paper_mesh_batch_.vertices;
+    vertices.clear();
     projectVisibleGroundTiles(camera, grid.positions, grid.stride, paper_mesh_destination_, paper_mesh_indices_,
         [&](int index, float depth) {
             const float fade = smoothStep(grid.horizonFadeStart, grid.horizonFadeEnd, depth);
-            const auto horizonAlpha = static_cast<std::uint8_t>(255 * (1.0f - fade));
-            paper_mesh_uv_.push_back(grid.uv[index]);
-            paper_mesh_colors_.push_back({255, 255, 255, std::min(grid.alpha[index], horizonAlpha)});
+            const float a = std::min(grid.alpha[index], 1.0f - fade);
+            vertices.push_back({paper_mesh_destination_.back(), {1.0f, 1.0f, 1.0f, a}, grid.uv[index]});
         });
-    Engine::getInstance()->renderTextureMesh(texture, paper_mesh_destination_, paper_mesh_uv_,
-        paper_mesh_colors_, paper_mesh_indices_);
+    Engine::getInstance()->renderTexturedGeometry(texture, vertices, paper_mesh_indices_);
+    vertices.clear();
+}
+
+void BattleSceneHades::bindPaperMeshTexture(Texture* texture)
+{
+    if (paper_mesh_batch_.texture == texture) return;
+    flushPaperMeshBatch();
+    float tw = 1.0f, th = 1.0f;
+    SDL_GetTextureSize(texture, &tw, &th);
+    paper_mesh_batch_.texture = texture;
+    paper_mesh_batch_.invTexW = 1.0f / std::max(1.0f, tw);
+    paper_mesh_batch_.invTexH = 1.0f / std::max(1.0f, th);
+}
+
+void BattleSceneHades::flushPaperMeshBatch()
+{
+    if (!paper_mesh_batch_.indices.empty())
+    {
+        Engine::getInstance()->renderTexturedGeometry(
+            paper_mesh_batch_.texture, paper_mesh_batch_.vertices, paper_mesh_batch_.indices);
+        paper_mesh_batch_.vertices.clear();
+        paper_mesh_batch_.indices.clear();
+    }
+    paper_mesh_batch_.texture = nullptr;
 }
 
 bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* texture,
     std::span<const Pointf> world, std::span<const FPoint> source, int columns, int rows,
-    Color color, const BattleFogOfWar* lighting)
+    Color color, const BattleFogOfWar* lighting, bool capturePlaneForOverlay)
 {
     if (!texture || world.size() != 4 || source.size() != 4)
     {
@@ -1904,12 +1900,103 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
         return false;
     }
 
+    bool needsSurfaceLight = false;
+    if (lighting && lighting->hasLights())
+    {
+        Pointf minW = world[0], maxW = world[0];
+        for (std::size_t i = 1; i < 4; ++i)
+        {
+            minW.x = std::min(minW.x, world[i].x);
+            minW.y = std::min(minW.y, world[i].y);
+            minW.z = std::min(minW.z, world[i].z);
+            maxW.x = std::max(maxW.x, world[i].x);
+            maxW.y = std::max(maxW.y, world[i].y);
+            maxW.z = std::max(maxW.z, world[i].z);
+        }
+        needsSurfaceLight = lighting->hasLightInBounds(minW, maxW, false);
+    }
+
     columns = std::clamp(columns, 1, 32);
     rows = std::clamp(rows, 1, 32);
+    bindPaperMeshTexture(texture);
+    auto& batch = paper_mesh_batch_;
+    const float invTexW = batch.invTexW;
+    const float invTexH = batch.invTexH;
+    const SDL_FColor fcolor{
+        color.r / 255.0f,
+        color.g / 255.0f,
+        color.b / 255.0f,
+        color.a / 255.0f,
+    };
+    const int baseVertex = static_cast<int>(batch.vertices.size());
+
+    if (!needsSurfaceLight && !capturePlaneForOverlay)
+    {
+        if (columns == 1 && rows == 1)
+        {
+            batch.vertices.push_back({cornerProj[0], fcolor, {source[0].x * invTexW, source[0].y * invTexH}});
+            batch.vertices.push_back({cornerProj[1], fcolor, {source[1].x * invTexW, source[1].y * invTexH}});
+            batch.vertices.push_back({cornerProj[2], fcolor, {source[2].x * invTexW, source[2].y * invTexH}});
+            batch.vertices.push_back({cornerProj[3], fcolor, {source[3].x * invTexW, source[3].y * invTexH}});
+            batch.indices.insert(batch.indices.end(), {
+                baseVertex, baseVertex + 1, baseVertex + 2,
+                baseVertex + 2, baseVertex + 3, baseVertex,
+            });
+            return true;
+        }
+
+        const float invCols = 1.0f / columns;
+        const float invRows = 1.0f / rows;
+        batch.vertices.reserve(batch.vertices.size() + static_cast<std::size_t>(columns + 1) * (rows + 1));
+        for (int row = 0; row <= rows; ++row)
+        {
+            const float v = row * invRows;
+            const Pointf rowLeft = world[0] + (world[3] - world[0]) * v;
+            const Pointf rowRight = world[1] + (world[2] - world[1]) * v;
+            const Pointf rowStep = (rowRight - rowLeft) * invCols;
+            const FPoint srcLeft{
+                source[0].x + (source[3].x - source[0].x) * v,
+                source[0].y + (source[3].y - source[0].y) * v,
+            };
+            const FPoint srcRight{
+                source[1].x + (source[2].x - source[1].x) * v,
+                source[1].y + (source[2].y - source[1].y) * v,
+            };
+            const FPoint srcStep{ (srcRight.x - srcLeft.x) * invCols, (srcRight.y - srcLeft.y) * invCols };
+            for (int column = 0; column <= columns; ++column)
+            {
+                const auto projected = camera.project(rowLeft + rowStep * static_cast<float>(column));
+                batch.vertices.push_back({
+                    {projected.x, projected.y},
+                    fcolor,
+                    {(srcLeft.x + srcStep.x * column) * invTexW, (srcLeft.y + srcStep.y * column) * invTexH},
+                });
+            }
+        }
+        const int stride = columns + 1;
+        batch.indices.reserve(batch.indices.size() + static_cast<std::size_t>(columns) * rows * 6);
+        for (int row = 0; row < rows; ++row)
+        {
+            for (int column = 0; column < columns; ++column)
+            {
+                const int topLeft = baseVertex + row * stride + column;
+                const int topRight = topLeft + 1;
+                const int bottomLeft = topLeft + stride;
+                const int bottomRight = bottomLeft + 1;
+                batch.indices.insert(batch.indices.end(), {
+                    topLeft, topRight, bottomRight,
+                    bottomRight, bottomLeft, topLeft,
+                });
+            }
+        }
+        return true;
+    }
+
     const std::size_t vertexCount = static_cast<std::size_t>(columns + 1) * (rows + 1);
-    paper_plane_world_.resize(vertexCount);
+    if (needsSurfaceLight) paper_plane_world_.resize(vertexCount);
     paper_plane_destination_.resize(vertexCount);
     paper_plane_source_.resize(vertexCount);
+    batch.vertices.reserve(batch.vertices.size() + vertexCount);
 
     const float invCols = 1.0f / columns;
     const float invRows = 1.0f / rows;
@@ -1932,13 +2019,13 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
         for (int column = 0; column <= columns; ++column)
         {
             const Pointf position = rowLeft + rowStep * static_cast<float>(column);
-            paper_plane_world_[next] = position;
+            if (needsSurfaceLight) paper_plane_world_[next] = position;
             const auto projected = camera.project(position);
-            paper_plane_destination_[next] = { projected.x, projected.y };
-            paper_plane_source_[next] = {
-                srcLeft.x + srcStep.x * column,
-                srcLeft.y + srcStep.y * column,
-            };
+            const FPoint dst{ projected.x, projected.y };
+            const FPoint uv{ srcLeft.x + srcStep.x * column, srcLeft.y + srcStep.y * column };
+            paper_plane_destination_[next] = dst;
+            paper_plane_source_[next] = uv;
+            batch.vertices.push_back({dst, fcolor, {uv.x * invTexW, uv.y * invTexH}});
             ++next;
         }
     }
@@ -1950,11 +2037,18 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
         BattleSceneRenderMath::writeGridIndices(columns, rows, paper_plane_indices_);
         paper_plane_grid_size_ = gridSize;
     }
-    Engine::getInstance()->renderTextureMesh(texture, paper_plane_destination_, paper_plane_source_,
-        color, paper_plane_indices_);
-    if (lighting)
+    batch.indices.reserve(batch.indices.size() + paper_plane_indices_.size());
+    for (const int idx : paper_plane_indices_)
+    {
+        batch.indices.push_back(baseVertex + idx);
+    }
+
+    if (needsSurfaceLight)
+    {
+        flushPaperMeshBatch();
         battle_lighting_renderer_.drawSurface(texture, *lighting, paper_plane_world_,
             paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a);
+    }
     return true;
 }
 
@@ -2172,6 +2266,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         renderPaperProjectedPlane(camera, rawTexture, world, source, 4, 4,
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
     }
+    flushPaperMeshBatch();
 
     drawPaperFog(camera);
     drawGroundSlams([&](Pointf p) -> std::optional<Pointf> {
@@ -2313,12 +2408,13 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         {
             if (sprite.usePerspectiveMesh)
             {
-                renderPaperProjectedPlane(camera, sprite.texture, sprite.world, sprite.source, 4, 4,
+                // 單格牆面寬度僅 48 像素，2x2 細分已優於建築的 64 像素門檻並大幅減少頂點投影。
+                renderPaperProjectedPlane(camera, sprite.texture, sprite.world, sprite.source, 2, 2,
                     sprite.color, &fog_);
             }
             else
             {
-                renderProjectedQuad(camera, sprite.texture, sprite.world, sprite.source, sprite.color);
+                renderPaperProjectedPlane(camera, sprite.texture, sprite.world, sprite.source, 1, 1, sprite.color);
             }
             return;
         }
@@ -2391,13 +2487,18 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             const int rowCount = std::clamp((sprite.tex->h + maxCellSize - 1) / maxCellSize, 1, 16);
             const BattleFogOfWar* surfaceLighting = (!sprite.faceCamera && !sprite.debugRoleTexture && sprite.rot == 0)
                 ? &fog_ : nullptr;
+            const bool needsWhiteMask = sprite.white > 0;
             const bool rendered = renderPaperProjectedPlane(camera, texture, world, source, columnCount, rowCount,
-                color, surfaceLighting);
+                color, surfaceLighting, needsWhiteMask);
             if (!rendered) return;
-            if (sprite.unitId >= 0 && sprite.white == 0)
-                battle_lighting_renderer_.drawPaperActor(*sprite.tex, fog_, sprite.anchor, paperRight, camera, sprite.alpha);
-            if (sprite.white > 0)
+            if (sprite.unitId >= 0 && sprite.white == 0 && fog_.hasLights())
             {
+                flushPaperMeshBatch();
+                battle_lighting_renderer_.drawPaperActor(*sprite.tex, fog_, sprite.anchor, paperRight, camera, sprite.alpha);
+            }
+            if (needsWhiteMask)
+            {
+                flushPaperMeshBatch();
                 sprite.tex->createWhiteTexture();
                 if (sprite.tex->tex_white)
                 {
@@ -2438,9 +2539,10 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
                     FPoint{ colorOrigin.x + static_cast<float>(sprite.tex->w), colorOrigin.y + static_cast<float>(sprite.tex->h) * t1 },
                     FPoint{ colorOrigin.x, colorOrigin.y + static_cast<float>(sprite.tex->h) * t1 },
                 };
-                renderProjectedQuad(camera, texture, segmentWorld, segmentSource, color);
+                renderPaperProjectedPlane(camera, texture, segmentWorld, segmentSource, 1, 1, color);
                 if (sprite.white > 0)
                 {
+                    flushPaperMeshBatch();
                     sprite.tex->createWhiteTexture();
                     if (sprite.tex->tex_white)
                     {
@@ -2451,7 +2553,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
                             FPoint{ whiteOrigin.x + static_cast<float>(sprite.tex->w), whiteOrigin.y + static_cast<float>(sprite.tex->h) * t1 },
                             FPoint{ whiteOrigin.x, whiteOrigin.y + static_cast<float>(sprite.tex->h) * t1 },
                         };
-                        renderProjectedQuad(camera, sprite.tex->tex_white, segmentWorld, whiteSource,
+                        renderPaperProjectedPlane(camera, sprite.tex->tex_white, segmentWorld, whiteSource, 1, 1,
                             {255, 255, 255, sprite.white});
                     }
                 }
@@ -2459,9 +2561,10 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         }
         else
         {
-            renderProjectedQuad(camera, texture, world, source, color);
+            renderPaperProjectedPlane(camera, texture, world, source, 1, 1, color);
             if (sprite.white > 0)
             {
+                flushPaperMeshBatch();
                 sprite.tex->createWhiteTexture();
                 if (sprite.tex->tex_white)
                 {
@@ -2472,7 +2575,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
                         FPoint{ whiteOrigin.x + static_cast<float>(sprite.tex->w), whiteOrigin.y + static_cast<float>(sprite.tex->h) },
                         FPoint{ whiteOrigin.x, whiteOrigin.y + static_cast<float>(sprite.tex->h) },
                     };
-                    renderProjectedQuad(camera, sprite.tex->tex_white, world, whiteSource,
+                    renderPaperProjectedPlane(camera, sprite.tex->tex_white, world, whiteSource, 1, 1,
                         {255, 255, 255, sprite.white});
                 }
             }
@@ -2485,6 +2588,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             sprite.color = fog_.spriteLight(sprite.sortAnchor, sprite.color);
         renderPaperTexture(sprite);
     }
+    flushPaperMeshBatch();
 
     for (const auto& unit : scene_units_.runtimeUnits())
     {

@@ -153,8 +153,11 @@ private:
     void drawPaperGround(const Camera& camera, Texture* texture);
     void renderPaperGroundMesh(const Camera& camera, Texture* texture);
     void drawPaperFog(const Camera& camera);
+    void bindPaperMeshTexture(Texture* texture);
+    void flushPaperMeshBatch();
     bool renderPaperProjectedPlane(const Camera& camera, Texture* texture, std::span<const Pointf> world,
-        std::span<const FPoint> source, int columns, int rows, Color color, const BattleFogOfWar* lighting = nullptr);
+        std::span<const FPoint> source, int columns, int rows, Color color,
+        const BattleFogOfWar* lighting = nullptr, bool capturePlaneForOverlay = false);
     void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
         const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
         std::pmr::memory_resource* frameMemory) const;
@@ -208,6 +211,14 @@ private:
     std::vector<Pointf> paper_plane_world_;
     std::vector<int> paper_plane_indices_;
     std::array<int, 2> paper_plane_grid_size_{};
+    struct PaperMeshBatch
+    {
+        Texture* texture{};
+        float invTexW{};
+        float invTexH{};
+        std::vector<SDL_Vertex> vertices;
+        std::vector<int> indices;
+    } paper_mesh_batch_;
     std::unordered_map<int, float> paper_role_info_anchor_z_;
     BattleReportCollector battle_report_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;
@@ -259,7 +270,7 @@ private:
         float horizonFadeEnd{};
         std::vector<Pointf> positions;
         std::vector<FPoint> uv;
-        std::vector<std::uint8_t> alpha;
+        std::vector<float> alpha;
     } paper_ground_grid_;
     std::optional<Camera> paper_ground_projection_;
     std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> paper_ground_layer_{nullptr, SDL_DestroyTexture};
@@ -267,7 +278,6 @@ private:
     std::vector<Pointf> paper_fog_grid_;
     std::vector<FPoint> paper_mesh_destination_, paper_mesh_uv_;
     std::vector<int> paper_mesh_indices_;
-    std::vector<Color> paper_mesh_colors_;
     std::vector<Pointf> paper_fog_visible_vertices_;
     float paper_camera_angle_ = -2.53f;
     float paper_camera_distance_ = battleScenePaperCameraDefaults().distance;
