@@ -1,5 +1,4 @@
 #include "BattleSceneHades.h"
-#include "BattleVfxRenderer.h"
 #include "Audio.h"
 #include "BattleLogPresenter.h"
 #include "BattleLogView.h"
@@ -61,7 +60,8 @@ constexpr int ROLE_STATUS_BAR_MP_Y = ROLE_STATUS_BAR_Y + 8;
 constexpr int ROLE_STATUS_BAR_FROZEN_Y = ROLE_STATUS_BAR_Y + 16;
 constexpr double BATTLE_FRAME_PROFILE_SLOW_MS = 4.0;
 
-void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings, BattleAirTearingMesh& mesh)
+void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings, BattleAirTearingMesh& mesh,
+    std::pmr::memory_resource* frameMemory)
 {
     auto* engine = Engine::getInstance();
     if (rings.empty())
@@ -73,7 +73,7 @@ void renderRefractedBattleScene(std::span<const BattleAirTearingRing> rings, Bat
     auto* texture = engine->getTexture("scene");
     int textureW{}, textureH{};
     Engine::getTextureSize(texture, textureW, textureH);
-    if (!mesh.build(canvas, {float(textureW), float(textureH)}, rings))
+    if (!mesh.build(canvas, {float(textureW), float(textureH)}, rings, frameMemory))
     {
         engine->renderTextureToMain("scene");
         return;
@@ -116,7 +116,7 @@ struct BattleFloatingTextDraw
     int size{ };
 };
 
-void drawBattleFloatingTexts(std::vector<BattleFloatingTextDraw> labels)
+void drawBattleFloatingTexts(std::span<BattleFloatingTextDraw> labels)
 {
     const auto* engine = Engine::getInstance();
     const UiSize canvas{engine->getUIWidth(), engine->getUIHeight()};
@@ -355,7 +355,7 @@ void renderProjectedQuad(const Camera& camera, Texture* texture, const std::vect
 }
 
 void renderProjectedPlaneMesh(const Camera& camera, Texture* texture, const std::vector<Pointf>& world,
-    const std::vector<FPoint>& source, int columns, int rows, Color color = {255, 255, 255, 255},
+    const std::vector<FPoint>& source, int columns, int rows, BattleLightingRenderer& lightingRenderer, Color color,
     const BattleFogOfWar* lighting = nullptr)
 {
     if (!texture || world.size() != 4 || source.size() != 4 || !pointsInCameraFront(camera, world))
@@ -414,7 +414,7 @@ void renderProjectedPlaneMesh(const Camera& camera, Texture* texture, const std:
     }
     Engine::getInstance()->renderTextureMesh(texture, destination, meshSource,
         std::vector<Color>(destination.size(), color), indices);
-    if (lighting) drawBattleSurfaceLight(texture, *lighting, meshWorld, destination, meshSource, indices, false, color.a);
+    if (lighting) lightingRenderer.drawSurface(texture, *lighting, meshWorld, destination, meshSource, indices, false, color.a);
 }
 
 float smoothStep(float edge0, float edge1, float value)
@@ -789,11 +789,10 @@ void BattleSceneHades::drawBackground()
     piece_hit_targets_.clear();
     status_bar_draws_.clear();
     updateFogOfWar();
-    if (active_paper_battle_view_)
-    {
-        drawPaperView();
-    }
-    else drawClassicView();
+    alignas(std::max_align_t) std::array<std::byte, 32 * 1024> frameBuffer;
+    std::pmr::monotonic_buffer_resource frameMemory(frameBuffer.data(), frameBuffer.size());
+    if (active_paper_battle_view_) drawPaperView(&frameMemory);
+    else drawClassicView(&frameMemory);
     Weather::getInstance()->draw();
 }
 
@@ -918,13 +917,15 @@ bool BattleSceneHades::fogOfWarActive() const
     return SystemSettings::getInstance()->data().battleFogOfWar;
 }
 
-void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project) const
+void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project,
+    std::pmr::memory_resource* frameMemory) const
 {
+    BattleWaveRenderer waveRenderer(frameMemory);
     for (const auto& effect : attack_effects_)
     {
         if (!KysChess::Battle::isBattleWave(effect.AttackForm) || effect.WugongPhase != BattleVfxPhase::Flight
             || !effectVisibleInFog(effect, effect.Pos)) continue;
-        drawBattleWave(effect, project);
+        waveRenderer.draw(effect, project);
     }
     for (const auto& wave : ground_slams_.waves())
     {
@@ -1057,14 +1058,16 @@ void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destinatio
     };
     const float left = static_cast<float>(source.x), right = static_cast<float>(source.x + source.w);
     const float top = source.y * 2.0f, bottom = (source.y + source.h) * 2.0f;
-    const std::vector<FPoint> vertices{project(left, top), project(right, top), project(right, bottom), project(left, bottom)};
-    auto texel = [&](float x, float y) -> FPoint
-    {
-        return {0.5f + x / extent * (fog_.textureSize() - 1), 0.5f + y / extent * (fog_.textureSize() - 1)};
-    };
-    const std::vector<FPoint> uv{texel(left, top), texel(right, top), texel(right, bottom), texel(left, bottom)};
     if (fogOfWarActive())
+    {
+        const std::array vertices{project(left, top), project(right, top), project(right, bottom), project(left, bottom)};
+        auto texel = [&](float x, float y) -> FPoint
+        {
+            return {0.5f + x / extent * (fog_.textureSize() - 1), 0.5f + y / extent * (fog_.textureSize() - 1)};
+        };
+        const std::array uv{texel(left, top), texel(right, top), texel(right, bottom), texel(left, bottom)};
         Engine::getInstance()->renderTextureMesh(fog_texture_.get(), vertices, uv, {}, std::array{0, 1, 2, 2, 3, 0});
+    }
     auto* earth = Engine::getInstance()->getTexture("earth_base");
     if (!earth) return;
     int width{}, height{};
@@ -1077,24 +1080,34 @@ void BattleSceneHades::drawClassicFog(const Rect& source, const Rect& destinatio
     if (!fog_.hasLightInBounds({x0, y0, 0}, {x1, y1, 0}, true)) return;
     const int columns = std::max(1, int(std::ceil((x1 - x0) / 32)));
     const int rows = std::max(1, int(std::ceil((y1 - y0) / 32)));
-    std::vector<Pointf> world;
-    std::vector<FPoint> screen, sourceUv;
-    std::vector<int> indices;
+    const int vertexCount = (columns + 1) * (rows + 1);
+    auto& world = classic_ground_light_world_;
+    auto& screen = classic_ground_light_screen_;
+    auto& sourceUv = classic_ground_light_uv_;
+    auto& indices = classic_ground_light_indices_;
+    world.resize(vertexCount);
+    screen.resize(vertexCount);
+    sourceUv.resize(vertexCount);
+    const std::array gridSize{columns, rows};
+    if (classic_ground_light_grid_size_ != gridSize)
+    {
+        indices.resize(columns * rows * 6);
+        BattleSceneRenderMath::writeGridIndices(columns, rows, indices);
+        classic_ground_light_grid_size_ = gridSize;
+    }
     for (int row = 0; row <= rows; ++row)
+    {
+        const float y = std::lerp(y0, y1, float(row) / rows);
         for (int column = 0; column <= columns; ++column)
         {
+            const int index = row * (columns + 1) + column;
             const float x = std::lerp(x0, x1, float(column) / columns);
-            const float y = std::lerp(y0, y1, float(row) / rows);
-            world.push_back({x, y, 0});
-            screen.push_back(project(x, y));
-            sourceUv.push_back({x + offsetX, y * .5f + offsetY});
-            if (column < columns && row < rows)
-            {
-                const int a = row * (columns + 1) + column, b = a + columns + 1;
-                indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
-            }
+            world[index] = {x, y, 0};
+            screen[index] = project(x, y);
+            sourceUv[index] = {x + offsetX, y * .5f + offsetY};
         }
-    drawBattleSurfaceLight(earth, fog_, world, screen, sourceUv, indices, true);
+    }
+    battle_lighting_renderer_.drawSurface(earth, fog_, world, screen, sourceUv, indices, true);
 }
 
 void BattleSceneHades::drawPaperFog(const Camera& camera)
@@ -1134,7 +1147,7 @@ void BattleSceneHades::drawPaperFog(const Camera& camera)
     uv.resize(world.size());
     for (size_t i = 0; i < world.size(); ++i)
         uv[i] = {world[i].x + offsetX, world[i].y + offsetY};
-    drawBattleSurfaceLight(earth, fog_, world, paper_mesh_destination_, uv, paper_mesh_indices_, true);
+    battle_lighting_renderer_.drawSurface(earth, fog_, world, paper_mesh_destination_, uv, paper_mesh_indices_, true);
 }
 
 void BattleSceneHades::updateClassicBuildings()
@@ -1159,7 +1172,7 @@ void BattleSceneHades::updateClassicBuildings()
         }
 }
 
-void BattleSceneHades::drawClassicView()
+void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
 {
     constexpr int kCullMargin = 96;
 
@@ -1380,7 +1393,7 @@ void BattleSceneHades::drawClassicView()
     drawClassicFog(rect0, rect1, use_whole_scene);
     drawGroundSlams([&](Pointf p) -> std::optional<Pointf> {
         return Pointf{float(renderWorldX(p.x)), float(renderWorldY(renderGroundY(p)))};
-    });
+    }, frameMemory);
 
     updateClassicBuildings();
     auto& draw_infos = classic_draw_infos_;
@@ -1626,7 +1639,7 @@ void BattleSceneHades::drawClassicView()
             renderPosition.y,
             TextureManager::RenderInfo{ d.color, d.alpha, scalex, zoomY, static_cast<double>(d.rot), d.white });
         if (!d.emissive && !d.corpse && d.white == 0)
-            drawBattleActorLight(*d.tex, fog_, d.p, {1, 0, 0}, [&](Pointf position) -> Pointf
+            battle_lighting_renderer_.drawActor(*d.tex, fog_, d.p, {1, 0, 0}, [&](Pointf position) -> Pointf
             {
                 return {float(renderPosition.x) + position.x - d.p.x,
                     float(renderPosition.y) - position.z + d.p.z, 0};
@@ -1670,7 +1683,8 @@ void BattleSceneHades::drawClassicView()
     };
     float sizeScale = viewScaleX * sceneToUiX;
 
-    std::vector<BattleAirTearingRing> rings;
+    std::pmr::vector<BattleAirTearingRing> rings(frameMemory);
+    rings.reserve(air_tearing_.waves().size());
     for (const auto& wave : air_tearing_.waves())
     {
         if (!visibleInFog(wave.position) && (wave.targetUnitId < 0 || !unitVisibleInFog(wave.targetUnitId))) continue;
@@ -1678,7 +1692,7 @@ void BattleSceneHades::drawClassicView()
             {(rect1.x + (wave.position.x - rect0.x) * viewScaleX) * sceneToUiX,
                 float((rect1.y + (renderGroundY(wave.position) - rect0.y) * viewScaleY) * sceneToUiY)}, sizeScale));
     }
-    renderRefractedBattleScene(rings, air_tearing_mesh_);
+    renderRefractedBattleScene(rings, air_tearing_mesh_, frameMemory);
 
     const auto projectUiPoint = [&](Pointf position) -> Pointf
     {
@@ -1704,7 +1718,7 @@ void BattleSceneHades::drawClassicView()
     }
 
     // Text effects (damage numbers etc.) - deferred for crisp rendering
-    std::vector<BattleFloatingTextDraw> textLabels;
+    std::pmr::vector<BattleFloatingTextDraw> textLabels(frameMemory);
     textLabels.reserve(text_effects_.size());
     for (auto it = text_effects_.rbegin(); it != text_effects_.rend(); ++it)
     {
@@ -1905,7 +1919,7 @@ void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* text
         paper_mesh_colors_, paper_mesh_indices_);
 }
 
-void BattleSceneHades::drawPaperView()
+void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
 {
     auto* engine = Engine::getInstance();
     const int sceneW = render_center_x_ * 2;
@@ -1984,7 +1998,7 @@ void BattleSceneHades::drawPaperView()
             { static_cast<float>(texture->w), static_cast<float>(texture->h) },
             { 0, static_cast<float>(texture->h) },
         };
-        renderProjectedPlaneMesh(camera, rawTexture, world, source, 6, 6,
+        renderProjectedPlaneMesh(camera, rawTexture, world, source, 6, 6, battle_lighting_renderer_,
             {255, 255, 255, KysChess::Battle::battleAreaVisualAlpha(area, area_effects_.frame)});
     }
 
@@ -1993,7 +2007,7 @@ void BattleSceneHades::drawPaperView()
         const auto point = camera.project(p);
         if (point.z <= camera.getNearPlane()) return {};
         return Pointf{point.x, point.y};
-    });
+    }, frameMemory);
 
     struct PaperSprite
     {
@@ -2313,7 +2327,8 @@ void BattleSceneHades::drawPaperView()
             {
                 if (sprite.usePerspectiveMesh)
                 {
-                    renderProjectedPlaneMesh(camera, sprite.texture, sprite.world, sprite.source, 8, 8, sprite.color, &fog_);
+                    renderProjectedPlaneMesh(camera, sprite.texture, sprite.world, sprite.source, 8, 8,
+                        battle_lighting_renderer_, sprite.color, &fog_);
                 }
                 else
                 {
@@ -2439,9 +2454,9 @@ void BattleSceneHades::drawPaperView()
             engine->renderTextureMesh(texture, destination, meshSource,
                 std::vector<Color>(destination.size(), color), indices);
             if (!sprite.faceCamera && !sprite.debugRoleTexture && sprite.rot == 0)
-                drawBattleSurfaceLight(texture, fog_, meshWorld, destination, meshSource, indices, false, sprite.alpha);
+                battle_lighting_renderer_.drawSurface(texture, fog_, meshWorld, destination, meshSource, indices, false, sprite.alpha);
             if (sprite.unitId >= 0 && sprite.white == 0 && pointsInCameraFront(camera, world))
-                drawBattleActorLight(*sprite.tex, fog_, sprite.anchor, paperRight, [&](Pointf position) -> Pointf
+                battle_lighting_renderer_.drawActor(*sprite.tex, fog_, sprite.anchor, paperRight, [&](Pointf position) -> Pointf
                 {
                     return camera.project(position);
                 }, sprite.alpha);
@@ -2562,7 +2577,8 @@ void BattleSceneHades::drawPaperView()
     }
     engine->renderSquareTextures(status_bar_draws_);
 
-    std::vector<BattleAirTearingRing> rings;
+    std::pmr::vector<BattleAirTearingRing> rings(frameMemory);
+    rings.reserve(air_tearing_.waves().size());
     for (const auto& wave : air_tearing_.waves())
     {
         if ((!visibleInFog(wave.position) && (wave.targetUnitId < 0 || !unitVisibleInFog(wave.targetUnitId)))
@@ -2574,7 +2590,7 @@ void BattleSceneHades::drawPaperView()
         rings.push_back(BattleAirTearing::project(wave,
             {projected[0].x * scale.x, projected[0].y * scale.y}, worldToScreen));
     }
-    renderRefractedBattleScene(rings, air_tearing_mesh_);
+    renderRefractedBattleScene(rings, air_tearing_mesh_, frameMemory);
 
     const Pointf uiScale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
     drawWugongEffects([&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
@@ -2599,7 +2615,7 @@ void BattleSceneHades::drawPaperView()
     }
     */
 
-    std::vector<BattleFloatingTextDraw> textLabels;
+    std::pmr::vector<BattleFloatingTextDraw> textLabels(frameMemory);
     textLabels.reserve(text_effects_.size());
     for (auto it = text_effects_.rbegin(); it != text_effects_.rend(); ++it)
     {

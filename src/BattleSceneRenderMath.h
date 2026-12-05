@@ -9,8 +9,10 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace BattleSceneRenderMath
@@ -35,15 +37,36 @@ inline void collectLitTriangles(std::span<const Color> colors, std::span<const i
     }
 }
 
+constexpr void writeGridIndices(int columns, int rows, std::span<int> indices)
+{
+    assert(indices.size() == static_cast<std::size_t>(columns * rows * 6));
+    auto* next = indices.data();
+    const int stride = columns + 1;
+    for (int row = 0; row < rows; ++row)
+        for (int column = 0; column < columns; ++column)
+        {
+            const int a = row * stride + column, b = a + stride;
+            *next++ = a;
+            *next++ = a + 1;
+            *next++ = b + 1;
+            *next++ = b + 1;
+            *next++ = b;
+            *next++ = a;
+        }
+}
+
 struct SpriteSurfaceMesh
 {
     std::vector<Pointf> local;
     std::vector<FPoint> source;
     std::vector<int> indices;
+
+    void build(FPoint size, FPoint anchor, float cellSize,
+        const std::optional<Rect>& alphaBounds = std::nullopt);
 };
 
-inline SpriteSurfaceMesh spriteSurfaceMesh(FPoint size, FPoint anchor, float cellSize,
-    const std::optional<Rect>& alphaBounds = std::nullopt)
+inline void SpriteSurfaceMesh::build(FPoint size, FPoint anchor, float cellSize,
+    const std::optional<Rect>& alphaBounds)
 {
     assert(size.x > 0 && size.y > 0 && cellSize > 0);
     const int fullColumns = static_cast<int>(std::ceil(size.x / cellSize));
@@ -53,31 +76,35 @@ inline SpriteSurfaceMesh spriteSurfaceMesh(FPoint size, FPoint anchor, float cel
     if (alphaBounds)
     {
         const auto& [x, y, w, h] = *alphaBounds;
-        if (w == 0 || h == 0) return {};
+        if (w == 0 || h == 0)
+        {
+            local.clear();
+            source.clear();
+            indices.clear();
+            return;
+        }
         // 保留原網格的取樣位置及一個像素的濾波邊界。
         firstColumn = static_cast<int>(std::max(0, x - 1) * fullColumns / size.x);
         firstRow = static_cast<int>(std::max(0, y - 1) * fullRows / size.y);
         columns = std::min(fullColumns, static_cast<int>(std::ceil((x + w + 1) * fullColumns / size.x))) - firstColumn;
         rows = std::min(fullRows, static_cast<int>(std::ceil((y + h + 1) * fullRows / size.y))) - firstRow;
     }
-    SpriteSurfaceMesh mesh;
-    mesh.local.reserve((columns + 1) * (rows + 1));
-    mesh.source.reserve(mesh.local.capacity());
-    mesh.indices.reserve(columns * rows * 6);
+    const int vertexCount = (columns + 1) * (rows + 1);
+    local.resize(vertexCount);
+    source.resize(vertexCount);
     for (int row = 0; row <= rows; ++row)
+    {
+        const float y = size.y * (firstRow + row) / fullRows;
         for (int column = 0; column <= columns; ++column)
         {
+            const int index = row * (columns + 1) + column;
             const float x = size.x * (firstColumn + column) / fullColumns;
-            const float y = size.y * (firstRow + row) / fullRows;
-            mesh.local.push_back({x - anchor.x, 0, anchor.y - y});
-            mesh.source.push_back({x, y});
-            if (column < columns && row < rows)
-            {
-                const int a = row * (columns + 1) + column, b = a + columns + 1;
-                mesh.indices.insert(mesh.indices.end(), {a, a + 1, b + 1, b + 1, b, a});
-            }
+            local[index] = {x - anchor.x, 0, anchor.y - y};
+            source[index] = {x, y};
         }
-    return mesh;
+    }
+    indices.resize(columns * rows * 6);
+    writeGridIndices(columns, rows, indices);
 }
 
 inline float projectedProjectileAngle(FPoint from, FPoint to)

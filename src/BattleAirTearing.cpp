@@ -121,13 +121,16 @@ Pointf BattleAirTearing::sourceSample(
 }
 
 bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
-    std::span<const BattleAirTearingRing> rings)
+    std::span<const BattleAirTearingRing> rings, std::pmr::memory_resource* frameMemory)
 {
-    destination.clear();
-    source.clear();
-    indices.clear();
     const Pointf bounds{canvas.x, canvas.y};
-    if (std::ranges::none_of(rings, [&](const auto& ring) { return intersects(ring, {}, bounds); })) return false;
+    if (std::ranges::none_of(rings, [&](const auto& ring) { return intersects(ring, {}, bounds); }))
+    {
+        destination.clear();
+        source.clear();
+        indices.clear();
+        return false;
+    }
 
     // 只細分與折射波帶相交的區塊，其餘區塊用原始取樣座標繪製。
     constexpr int Columns = 160;
@@ -135,8 +138,9 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
     constexpr int TileCells = 8;
     const float stepX = canvas.x / Columns, stepY = canvas.y / Rows;
     const float textureScaleX = textureSize.x / canvas.x, textureScaleY = textureSize.y / canvas.y;
-    std::vector<BattleAirTearingRing> localRings;
+    std::pmr::vector<BattleAirTearingRing> localRings(frameMemory);
     localRings.reserve(rings.size());
+    int vertexCount{}, indexCount{};
     for (int y = 0; y < Rows; y += TileCells)
         for (int x = 0; x < Columns; x += TileCells)
         {
@@ -150,21 +154,41 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, SDL_FPoint textureSize,
             const bool distort = !localRings.empty();
             const int columns = distort ? cellsX : 1, rows = distort ? cellsY : 1;
             const int strideX = distort ? 1 : cellsX, strideY = distort ? 1 : cellsY;
-            const int base = static_cast<int>(destination.size());
+            const int base = vertexCount;
+            vertexCount += (columns + 1) * (rows + 1);
+            if (vertexCount > static_cast<int>(destination.size()))
+            {
+                destination.resize(vertexCount);
+                source.resize(vertexCount);
+            }
             for (int row = 0; row <= rows; ++row)
                 for (int column = 0; column <= columns; ++column)
                 {
+                    const int index = base + row * (columns + 1) + column;
                     const Pointf point{(x + column * strideX) * stepX, (y + row * strideY) * stepY};
                     const auto sample = distort ? BattleAirTearing::sourceSample(point, bounds, localRings) : point;
-                    destination.push_back({point.x, point.y});
-                    source.push_back({sample.x * textureScaleX, sample.y * textureScaleY});
-                    if (row < rows && column < columns)
-                    {
-                        const int a = base + row * (columns + 1) + column;
-                        const int b = a + columns + 1;
-                        indices.insert(indices.end(), {a, a + 1, b, a + 1, b + 1, b});
-                    }
+                    destination[index] = {point.x, point.y};
+                    source[index] = {sample.x * textureScaleX, sample.y * textureScaleY};
+                }
+
+            const int firstIndex = indexCount;
+            indexCount += rows * columns * 6;
+            if (indexCount > static_cast<int>(indices.size())) indices.resize(indexCount);
+            auto* next = indices.data() + firstIndex;
+            for (int row = 0; row < rows; ++row)
+                for (int column = 0; column < columns; ++column)
+                {
+                    const int a = base + row * (columns + 1) + column, b = a + columns + 1;
+                    *next++ = a;
+                    *next++ = a + 1;
+                    *next++ = b;
+                    *next++ = a + 1;
+                    *next++ = b + 1;
+                    *next++ = b;
                 }
         }
+    destination.resize(vertexCount);
+    source.resize(vertexCount);
+    indices.resize(indexCount);
     return true;
 }

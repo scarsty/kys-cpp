@@ -1,17 +1,28 @@
 #pragma once
 
+#include "BattleSceneRenderMath.h"
 #include "BattleWugongVfx.h"
-#include "Engine.h"
 
 #include <functional>
+#include <memory_resource>
 
 class BattleFogOfWar;
 struct TextureWarpper;
 struct BattleGroundSlamWave;
 struct BattleAttackEffect;
 
-void drawBattleWave(const BattleAttackEffect& effect,
-    const std::function<std::optional<Pointf>(Pointf)>& project);
+class BattleWaveRenderer
+{
+public:
+    explicit BattleWaveRenderer(std::pmr::memory_resource* frameMemory)
+        : destination_(frameMemory), source_(frameMemory), colors_(frameMemory) {}
+
+    void draw(const BattleAttackEffect& effect, const std::function<std::optional<Pointf>(Pointf)>& project);
+
+private:
+    std::pmr::vector<FPoint> destination_, source_;
+    std::pmr::vector<Color> colors_;
+};
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
@@ -20,13 +31,23 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
 void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
     const std::function<std::optional<Pointf>(Pointf)>& project);
 
-void drawBattleSurfaceLight(Texture* texture, const BattleFogOfWar& lighting,
-    std::span<const Pointf> world, const std::vector<FPoint>& destination,
-    const std::vector<FPoint>& source, const std::vector<int>& indices,
-    bool ground = false, std::uint8_t alpha = 255);
+class BattleLightingRenderer
+{
+public:
+    void drawSurface(Texture* texture, const BattleFogOfWar& lighting,
+        std::span<const Pointf> world, std::span<const FPoint> destination,
+        std::span<const FPoint> source, std::span<const int> indices,
+        bool ground = false, std::uint8_t alpha = 255);
 
-void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lighting,
-    Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha);
+    void drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
+        Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha);
+
+private:
+    BattleSceneRenderMath::SpriteSurfaceMesh actor_mesh_;
+    std::vector<FPoint> actor_destination_;
+    std::vector<Color> diffuse_, scatter_;
+    std::vector<int> lit_indices_;
+};
 
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor,
     float scale = 1.0f, float angle = 0.0f, float lengthScale = 1.0f, float alpha = 1.0f);

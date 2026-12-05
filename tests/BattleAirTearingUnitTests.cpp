@@ -5,6 +5,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstddef>
+#include <memory_resource>
 
 using KysChess::Battle::BattleVisualEvent;
 using KysChess::Battle::BattleVisualEventType;
@@ -143,9 +145,11 @@ TEST_CASE("Air tearing only subdivides tiles near a visible ring", "[battle][air
     constexpr SDL_FPoint textureSize{640, 360};
     std::array rings{BattleAirTearingRing{{640, 360}, 60, 16, 0}};
     BattleAirTearingMesh mesh;
-    CHECK_FALSE(mesh.build(canvas, textureSize, rings));
+    std::array<std::byte, 1024> frameBuffer;
+    std::pmr::monotonic_buffer_resource frameMemory(frameBuffer.data(), frameBuffer.size());
+    CHECK_FALSE(mesh.build(canvas, textureSize, rings, &frameMemory));
     rings.front().strength = 3;
-    REQUIRE(mesh.build(canvas, textureSize, rings));
+    REQUIRE(mesh.build(canvas, textureSize, rings, &frameMemory));
     REQUIRE(mesh.destination.size() == mesh.source.size());
     CHECK(mesh.destination.size() < 4000);
     bool distorted{};
@@ -159,6 +163,6 @@ TEST_CASE("Air tearing only subdivides tiles near a visible ring", "[battle][air
     }
     CHECK(distorted);
     rings.front().center = {-500, 300};
-    CHECK_FALSE(mesh.build(canvas, textureSize, rings));
+    CHECK_FALSE(mesh.build(canvas, textureSize, rings, &frameMemory));
     CHECK(mesh.indices.empty());
 }

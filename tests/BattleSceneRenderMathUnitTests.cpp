@@ -17,7 +17,8 @@ TEST_CASE("Additive lighting retains every triangle connected to a lit vertex", 
 
 TEST_CASE("Actor lighting covers extended poses beyond the old body rectangle", "[battle][scene_render_math][lighting]")
 {
-    const auto mesh = BattleSceneRenderMath::spriteSurfaceMesh({300, 256}, {110, 210}, 8);
+    BattleSceneRenderMath::SpriteSurfaceMesh mesh;
+    mesh.build({300, 256}, {110, 210}, 8);
     REQUIRE(mesh.local.size() == mesh.source.size());
     REQUIRE_FALSE(mesh.local.empty());
     CHECK(mesh.local.front().x == Catch::Approx(-110));
@@ -32,9 +33,9 @@ TEST_CASE("Actor lighting covers extended poses beyond the old body rectangle", 
 
 TEST_CASE("Actor lighting clips transparent padding at the original mesh boundaries", "[battle][scene_render_math][lighting]")
 {
-    using BattleSceneRenderMath::spriteSurfaceMesh;
-    const auto full = spriteSurfaceMesh({45, 31}, {24, 26}, 8);
-    const auto clipped = spriteSurfaceMesh({45, 31}, {24, 26}, 8, Rect{16, 9, 13, 12});
+    BattleSceneRenderMath::SpriteSurfaceMesh full, clipped;
+    full.build({45, 31}, {24, 26}, 8);
+    clipped.build({45, 31}, {24, 26}, 8, Rect{16, 9, 13, 12});
     REQUIRE(clipped.source.size() == 9);
     for (int y = 0; y < 3; ++y)
         for (int x = 0; x < 3; ++x)
@@ -43,7 +44,8 @@ TEST_CASE("Actor lighting clips transparent padding at the original mesh boundar
             CHECK(clipped.source[y * 3 + x].y == full.source[(y + 1) * 7 + x + 2].y);
         }
     CHECK(clipped.indices.size() == 24);
-    CHECK(spriteSurfaceMesh({45, 31}, {24, 26}, 8, Rect{}).indices.empty());
+    clipped.build({45, 31}, {24, 26}, 8, Rect{});
+    CHECK(clipped.indices.empty());
 }
 
 TEST_CASE("Projectile orientation follows the projected screen direction", "[battle][scene_render_math]")

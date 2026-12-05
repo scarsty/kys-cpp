@@ -1,6 +1,5 @@
 #include "BattleVfxRenderer.h"
 #include "Engine.h"
-#include "BattleSceneRenderMath.h"
 #include "BattleFogOfWar.h"
 #include "TextureManager.h"
 #include "ChessEftIds.h"
@@ -14,8 +13,8 @@
 
 namespace
 {
-void drawAdditiveTextureMesh(Texture* texture, const std::vector<FPoint>& destination,
-    const std::vector<FPoint>& source, const std::vector<Color>& colors, const std::vector<int>& indices,
+void drawAdditiveTextureMesh(Texture* texture, std::span<const FPoint> destination,
+    std::span<const FPoint> source, std::span<const Color> colors, std::span<const int> indices,
     std::vector<int>& litIndices)
 {
     BattleSceneRenderMath::collectLitTriangles(colors, indices, litIndices);
@@ -34,7 +33,7 @@ void drawAdditiveTextureMesh(Texture* texture, const std::vector<FPoint>& destin
 }
 }
 
-void drawBattleWave(const BattleAttackEffect& effect,
+void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     const std::function<std::optional<Pointf>(Pointf)>& project)
 {
     using namespace KysChess::Battle;
@@ -51,6 +50,11 @@ void drawBattleWave(const BattleAttackEffect& effect,
     constexpr int RingRows = 96;
     const bool ring = effect.AttackForm == BattleAttackForm::Ring;
     const int rows = ring ? RingRows : 24;
+    static constexpr auto indices = [] {
+        std::array<int, RingRows * Columns * 6> result{};
+        BattleSceneRenderMath::writeGridIndices(Columns, RingRows, result);
+        return result;
+    }();
     static const auto ringDirections = [] {
         std::array<Pointf, RingRows + 1> directions;
         for (int row = 0; row <= RingRows; ++row)
@@ -64,11 +68,9 @@ void drawBattleWave(const BattleAttackEffect& effect,
         radii[column] = std::max(0.0f, radius + (u - .5f) * 28 * battleFormVfxScale(effect.AttackForm));
         sourceX[column] = u * texture->w;
     }
-    std::vector<FPoint> destination, source;
-    std::vector<int> indices;
-    destination.reserve((rows + 1) * (Columns + 1));
-    source.reserve(destination.capacity());
-    indices.reserve(rows * Columns * 6);
+    const int vertexCount = (rows + 1) * (Columns + 1);
+    destination_.resize(vertexCount);
+    source_.resize(vertexCount);
     const auto origin = effect.TravelOrigin + Pointf{0, 0, 2};
     for (int row = 0; row <= rows; ++row)
     {
@@ -81,18 +83,16 @@ void drawBattleWave(const BattleAttackEffect& effect,
             const float radial = radii[column];
             const auto point = project(origin + Pointf{direction.x * radial, direction.y * radial});
             if (!point) return;
-            destination.push_back({point->x, point->y});
-            source.push_back({sourceX[column], sourceY});
-            if (column < Columns && row < rows)
-            {
-                const int a = row * (Columns + 1) + column, b = a + Columns + 1;
-                indices.insert(indices.end(), {a, a + 1, b + 1, b + 1, b, a});
-            }
+            const int index = row * (Columns + 1) + column;
+            destination_[index] = {point->x, point->y};
+            source_[index] = {sourceX[column], sourceY};
         }
     }
+    const auto indexCount = static_cast<std::size_t>(rows * Columns * 6);
+    colors_.assign(vertexCount, {255, 255, 255, battleAttackRenderAlpha(effect)});
     Engine::setColor(texture->getTexture(), {255, 255, 255, 255});
-    Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination, source,
-        std::vector<Color>(destination.size(), {255, 255, 255, battleAttackRenderAlpha(effect)}), indices);
+    Engine::getInstance()->renderTextureMesh(texture->getTexture(), destination_, source_, colors_,
+        std::span{indices}.first(indexCount));
 }
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
@@ -168,24 +168,22 @@ void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
     drawBattleVfxSprites(sprites, *anchor, scale);
 }
 
-void drawBattleSurfaceLight(Texture* texture, const BattleFogOfWar& lighting,
-    std::span<const Pointf> world, const std::vector<FPoint>& destination,
-    const std::vector<FPoint>& source, const std::vector<int>& indices, bool ground, std::uint8_t alpha)
+void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar& lighting,
+    std::span<const Pointf> world, std::span<const FPoint> destination,
+    std::span<const FPoint> source, std::span<const int> indices, bool ground, std::uint8_t alpha)
 {
-    std::vector<Color> colors;
-    colors.reserve(world.size());
-    for (const auto& position : world)
+    diffuse_.resize(world.size());
+    for (std::size_t i = 0; i < world.size(); ++i)
     {
-        auto color = lighting.surfaceLight(position, ground).diffuse;
+        auto color = lighting.surfaceLight(world[i], ground).diffuse;
         color.a = alpha;
-        colors.push_back(color);
+        diffuse_[i] = color;
     }
-    if (std::ranges::none_of(colors, BattleSceneRenderMath::hasLightColor)) return;
-    std::vector<int> litIndices;
-    drawAdditiveTextureMesh(texture, destination, source, colors, indices, litIndices);
+    if (std::ranges::none_of(diffuse_, BattleSceneRenderMath::hasLightColor)) return;
+    drawAdditiveTextureMesh(texture, destination, source, diffuse_, indices, lit_indices_);
 }
 
-void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lighting,
+void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const std::function<Pointf(Pointf)>& project, std::uint8_t alpha)
 {
     if (alpha == 0) return;
@@ -197,31 +195,31 @@ void drawBattleActorLight(TextureWarpper& texture, const BattleFogOfWar& lightin
         std::max(left.z, edge.z) + texture.dy};
     if (!lighting.hasLightInBounds(minimum, maximum)) return;
     // 手臂、衣袖與武器維持原本的受光取樣，只略過全透明的留白。
-    const auto mesh = BattleSceneRenderMath::spriteSurfaceMesh(
+    actor_mesh_.build(
         {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, 8, texture.alphaBounds());
-    std::vector<FPoint> destination;
-    std::vector<Color> diffuse, scatter;
-    destination.reserve(mesh.local.size());
-    diffuse.reserve(mesh.local.size());
-    scatter.reserve(mesh.local.size());
-    for (const auto& local : mesh.local)
+    const auto& mesh = actor_mesh_;
+    const auto size = mesh.local.size();
+    actor_destination_.resize(size);
+    diffuse_.resize(size);
+    scatter_.resize(size);
+    for (std::size_t i = 0; i < size; ++i)
     {
+        const auto& local = mesh.local[i];
         const auto position = anchor + right * local.x + Pointf{0, 0, local.z};
         const auto screen = project(position);
-        destination.push_back({screen.x, screen.y});
+        actor_destination_[i] = {screen.x, screen.y};
         auto light = lighting.surfaceLight(position);
         light.diffuse.a = light.scatter.a = alpha;
-        diffuse.push_back(light.diffuse);
-        scatter.push_back(light.scatter);
+        diffuse_[i] = light.diffuse;
+        scatter_[i] = light.scatter;
     }
-    if (std::ranges::none_of(diffuse, BattleSceneRenderMath::hasLightColor)) return;
-    std::vector<int> litIndices;
-    drawAdditiveTextureMesh(texture.getTexture(), destination, mesh.source, diffuse, mesh.indices, litIndices);
-    if (std::ranges::none_of(scatter, BattleSceneRenderMath::hasLightColor)) return;
+    if (std::ranges::none_of(diffuse_, BattleSceneRenderMath::hasLightColor)) return;
+    drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, mesh.source, diffuse_, mesh.indices, lit_indices_);
+    if (std::ranges::none_of(scatter_, BattleSceneRenderMath::hasLightColor)) return;
     texture.createWhiteTexture();
     auto* mask = texture.tex_white;
     assert(mask);
-    drawAdditiveTextureMesh(mask, destination, mesh.source, scatter, mesh.indices, litIndices);
+    drawAdditiveTextureMesh(mask, actor_destination_, mesh.source, scatter_, mesh.indices, lit_indices_);
 }
 
 void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale,

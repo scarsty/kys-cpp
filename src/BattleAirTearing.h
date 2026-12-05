@@ -4,6 +4,7 @@
 #include "battle/BattlePresentation.h"
 
 #include <SDL3/SDL_rect.h>
+#include <memory_resource>
 #include <span>
 #include <vector>
 
@@ -31,7 +32,8 @@ struct BattleAirTearingMesh
     std::vector<SDL_FPoint> source;
     std::vector<int> indices;
 
-    bool build(SDL_FPoint canvas, SDL_FPoint textureSize, std::span<const BattleAirTearingRing> rings);
+    bool build(SDL_FPoint canvas, SDL_FPoint textureSize, std::span<const BattleAirTearingRing> rings,
+        std::pmr::memory_resource* frameMemory);
 };
 
 class BattleAirTearing

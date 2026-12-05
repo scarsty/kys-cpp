@@ -18,8 +18,8 @@ class BattleLogView;
 #include "BattleSceneMapState.h"
 #include "BattleScenePaperCameraTouch.h"
 #include "BattleScenePauseControl.h"
-#include "BattleSceneRenderMath.h"
 #include "BattleSceneUnitStore.h"
+#include "BattleVfxRenderer.h"
 #include "Camera.h"
 #include "ChessSessionTypes.h"
 #include "PaperSky.h"
@@ -33,6 +33,7 @@ class BattleLogView;
 #include <cstddef>
 #include <deque>
 #include <map>
+#include <memory_resource>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -137,9 +138,9 @@ private:
     Pointf clampPaperCameraCenter(Pointf center) const;
     Pointf clampCameraCenterForActiveView(Pointf center) const;
     Color calculateHurtFlashColor(int unitId, const Color& baseColor) const;
-    void drawClassicView();
+    void drawClassicView(std::pmr::memory_resource* frameMemory);
     void updateClassicBuildings();
-    void drawPaperView();
+    void drawPaperView(std::pmr::memory_resource* frameMemory);
     void resetFogOfWar();
     void updateFogOfWar();
     bool fogOfWarActive() const;
@@ -152,7 +153,8 @@ private:
     void drawPaperFog(const Camera& camera);
     void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
         const std::function<std::optional<Pointf>(Pointf)>& projectPoint) const;
-    void drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project) const;
+    void drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project,
+        std::pmr::memory_resource* frameMemory) const;
 
     bool use_whole_scene_ = false;
     struct ClassicDrawInfo
@@ -185,6 +187,11 @@ private:
     BattleAreaEffectSnapshot area_effects_;
     BattleSceneMapState battle_map_;
     BattleFogOfWar fog_;
+    BattleLightingRenderer battle_lighting_renderer_;
+    std::vector<Pointf> classic_ground_light_world_;
+    std::vector<FPoint> classic_ground_light_screen_, classic_ground_light_uv_;
+    std::vector<int> classic_ground_light_indices_;
+    std::array<int, 2> classic_ground_light_grid_size_{};
     std::vector<Pointf> fog_allies_;
     std::vector<BattleFogLight> battle_lights_;
     std::vector<Color> fog_shades_;
