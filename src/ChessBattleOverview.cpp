@@ -309,6 +309,15 @@ private:
             prefetch.texture(group, id);
             textureLoad("戰場地形", group, id);
         }
+        if (SystemSettings::getInstance()->data().paperBattleView)
+        {
+            // Paper wall artwork is optional; BattleSceneHades falls back to a generic wall edge if unavailable.
+            for (const int wallId : ScenePreloader::battlefieldPaperWallAssets(terrain->second))
+            {
+                prefetch.texture("paper-wall-texture", wallId);
+                textureLoad("戰場牆面", "paper-wall-texture", wallId, true);
+            }
+        }
         battleMusicId_ = session_.state().preparedBattle->kind == PreparedChessBattleKind::Standalone
             ? map->second.musicId
             : getRandomBattleMusic();
@@ -319,9 +328,9 @@ private:
             audioLoad("武學音效", BattleAudio::Effect, id);
     }
 
-    void textureLoad(const std::string& title, const std::string& group, int id)
+    void textureLoad(const std::string& title, const std::string& group, int id, bool allowFailure = false)
     {
-        loads_.addTexture(title, group, id);
+        loads_.addTexture(title, group, id, allowFailure);
     }
 
     void textureGroupLoad(const std::string& title, const std::string& path, bool allowFailure = false)

@@ -169,8 +169,8 @@ function createLazyAssetLoader(FS, fetchAsset = fetch) {
         return prepareNode(find(path), retry);
     }
 
-    function fallbackTextureNodes(path, id, looseOnly, loadAll) {
-        const key = JSON.stringify([path, id, looseOnly, loadAll]);
+    function fallbackTextureNodes(path, id, looseOnly) {
+        const key = JSON.stringify([path, id, looseOnly]);
         let nodes = textures.get(key);
         if (!nodes) {
             const atlas = !looseOnly && find(path + '.atlas');
@@ -186,10 +186,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch) {
             add(path + '/index.txt');
             add(path + '/index.ka');
             if (id < 0) add(path + '/fightframe.txt');
-            if (loadAll && find(path)) {
-                for (const filename of FS.readdir(path))
-                    if (/^\d+(?:_\d+)?\.(webp|png)$/i.test(filename)) add(path + '/' + filename);
-            } else if (id >= 0) {
+            if (id >= 0) {
                 for (const suffix of ['', ...Array.from({length: 10}, (_, i) => '_' + i)]) {
                     add(path + '/' + id + suffix + '.webp');
                     add(path + '/' + id + suffix + '.png');
@@ -203,15 +200,15 @@ function createLazyAssetLoader(FS, fetchAsset = fetch) {
     function prefetchTexture(prefetchId, path, id, looseOnly) {
         if (prefetchId !== activePrefetchId) return;
         const zip = !looseOnly && find(path + '.zip');
-        const nodes = zip ? [zip] : fallbackTextureNodes(path, id, looseOnly, false);
+        const nodes = zip ? [zip] : fallbackTextureNodes(path, id, looseOnly);
         for (const node of nodes)
             if (node._lazyUrl && !node._loaded && !node._loadPromise) prefetchQueue.add(node);
         schedulePrefetch();
     }
 
-    function prepareTextureFallback(path, id, retry, looseOnly, loadAll) {
+    function prepareTextureFallback(path, id, retry, looseOnly) {
         let state = 1;
-        for (const node of fallbackTextureNodes(path, id, looseOnly, loadAll)) {
+        for (const node of fallbackTextureNodes(path, id, looseOnly)) {
             const readiness = prepareNode(node, retry);
             if (readiness === -1) return -1;
             if (readiness === 0) state = 0;

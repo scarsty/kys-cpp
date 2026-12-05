@@ -119,7 +119,7 @@ try {
     $exportProcess.WaitForExit()
     if ($exportProcess.ExitCode -ne 0) { throw "CPU stack export failed: $($exportProcess.ExitCode)" }
 } finally { $exportProcess.Dispose() }
-& python "$PSScriptRoot\summarize_cpu_stacks.py" $report
+& python "$PSScriptRoot\summarize_cpu_stacks.py" $report --process ([IO.Path]::GetFileName($cliFile))
 if ($LASTEXITCODE -ne 0) { throw 'CPU stack summary failed' }
 Write-Host "Capture: $sessionFile"
 Write-Host "VS Code summary: $prefix-stacks.md"

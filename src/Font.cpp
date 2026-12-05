@@ -80,7 +80,7 @@ Font::AtlasPage* Font::allocateAtlasPage(int minWidth, int minHeight)
     if (!texture) return nullptr;
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
-    // 清零圖集透明背景，確保線性濾波在字形邊界不滲色。
+    // Zero-initialize transparent atlas background so linear filtering does not bleed across glyph borders.
     std::vector<uint8_t> zeros(static_cast<std::size_t>(pageW) * pageH * 4, 0);
     SDL_UpdateTexture(texture, nullptr, zeros.data(), pageW * 4);
     atlas_pages_.push_back({texture, pageW, pageH});
@@ -162,8 +162,8 @@ const Font::GlyphEntry* Font::getOrInsertGlyph(uint32_t code, int size, std::str
     return &it->second;
 }
 
-// 實際執行渲染，在當前渲染目標上批次繪製文字
-// size 為渲染目標像素尺寸，(x, y) 為渲染目標座標
+// Render text in batches onto the current render target.
+// size is in render-target pixels; (x, y) are render-target coordinates.
 int Font::renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha,
     int logicalAdvanceSize, float advanceScale)
 {

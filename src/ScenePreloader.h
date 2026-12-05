@@ -40,7 +40,7 @@ struct LoadProgress
 class LoadQueue
 {
 public:
-    void addTexture(const std::string& label, const std::string& group, int id);
+    void addTexture(const std::string& label, const std::string& group, int id, bool allowFailure = false);
     void addTextureGroup(const std::string& label, const std::string& group, bool allowFailure = false);
 
     void add(std::string label, std::function<LoadProgress(bool)> advance, LoadProgress progress = { })
@@ -52,6 +52,10 @@ public:
     LoadState advance(bool retry = false)
     {
         assert(!complete());
+        if (tasksComplete())
+        {
+            return flushAtlasStep();
+        }
         auto& step = steps_[index_];
         auto progress = step.advance(retry);
         const auto state = progress.state;
@@ -67,17 +71,49 @@ public:
         return state;
     }
 
+    void setPendingUploadHooks(
+        std::function<bool()> hasPending,
+        std::function<LoadState(std::string&)> flushOne)
+    {
+        hasPendingUploads_ = std::move(hasPending);
+        flushPendingUpload_ = std::move(flushOne);
+    }
+
+    LoadState flushAtlasStep()
+    {
+        if (!flushPendingUpload_) return LoadState::Advanced;
+        std::string failed;
+        const auto state = flushPendingUpload_(failed);
+        if (state == LoadState::Failed)
+        {
+            failedAsset_ = std::move(failed);
+            return LoadState::Failed;
+        }
+        failedAsset_.clear();
+        return state;
+    }
+
     const std::string& failedAsset() const { return failedAsset_; }
+
+    bool tasksComplete() const
+    {
+        return index_ == steps_.size();
+    }
+
+    bool hasPendingAtlasUploads() const
+    {
+        return hasPendingUploads_ && hasPendingUploads_();
+    }
 
     bool complete() const
     {
-        return index_ == steps_.size();
+        return tasksComplete() && !hasPendingAtlasUploads();
     }
 
     const std::string& currentLabel() const
     {
         assert(!complete());
-        return steps_[index_].label;
+        return index_ < steps_.size() ? steps_[index_].label : atlasUploadLabel_;
     }
 
     double fraction() const
@@ -86,12 +122,17 @@ public:
         {
             return 1.0;
         }
+        if (steps_.empty())
+        {
+            return 0.0;
+        }
         double completed{ };
         for (const auto& step : steps_)
         {
             completed += step.progress.fraction();
         }
-        return completed / steps_.size();
+        const double ratio = completed / steps_.size();
+        return tasksComplete() ? std::min(0.99, ratio) : ratio;
     }
 
 private:
@@ -105,10 +146,13 @@ private:
     std::vector<Step> steps_;
     std::size_t index_{ };
     std::string failedAsset_;
+    std::string atlasUploadLabel_ = "上傳圖集";
+    std::function<bool()> hasPendingUploads_;
+    std::function<LoadState(std::string&)> flushPendingUpload_;
 
     void skipCompleted()
     {
-        while (!complete() && steps_[index_].progress.completed == steps_[index_].progress.total)
+        while (!tasksComplete() && steps_[index_].progress.completed == steps_[index_].progress.total)
         {
             ++index_;
         }
@@ -129,11 +173,12 @@ private:
     std::shared_ptr<ParallelDecodeState> parallel_;
 };
 
-// 在單幀預算內推進預載佇列，偵測到使用者輸入時立即讓出以保持介面互動流暢。
+// Advance the preload queue within the per-frame budget, yielding immediately when user input arrives.
 void advanceForFrame(LoadQueue& loads, bool& retryRequested);
 
 void preloadSubSceneAssets(int submapId);
 std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield);
+std::vector<int> battlefieldPaperWallAssets(const KysChess::ChessBattlefieldDefinition& battlefield);
 [[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads);
 
 class PreloadPrompt : public Widget

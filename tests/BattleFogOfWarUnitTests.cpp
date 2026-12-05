@@ -299,7 +299,7 @@ TEST_CASE("Fog recomputes visibility when a short move crosses a visibility cell
 {
     BattleFogOfWar fog;
     std::vector<std::uint8_t> blockers(33 * 33, 0);
-    // 在格 (11, 10) 放阻擋牆，讓 (10, 10) 與 (11, 11) 之間因起點跨格而改變視線。
+    // Place a blocker at cell (11, 10) so crossing the rounding boundary changes line-of-sight between (10, 10) and (11, 11).
     blockers[10 * 33 + 11] = 1;
     fog.reset(32, 10, blockers);
 
@@ -307,7 +307,7 @@ TEST_CASE("Fog recomputes visibility when a short move crosses a visibility cell
     CHECK(fog.updateVisibility(allies, 60.0f, 4.0f));
     const float beforeBehindWall = fog.visibility({130.0f, 100.0f});
 
-    // 只移動 1 單位（遠小於 4 單位容許距離），但跨越 round(x / 10) 格界 105.0。
+    // Move only 1 unit (well within the 4-unit distance tolerance), but cross the round(x / 10) cell boundary at 105.0.
     allies.front().x = 105.4f;
     CHECK(fog.updateVisibility(allies, 60.0f, 4.0f));
     CHECK(fog.visibility({130.0f, 100.0f}) >= beforeBehindWall);

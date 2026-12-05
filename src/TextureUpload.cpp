@@ -14,7 +14,7 @@
 
 namespace
 {
-// 單次掃描同時計算非透明邊界與白光罩 alpha 通道，避免多次遍歷像素。
+// Compute opaque alpha bounds and extract the white-mask alpha plane in a single pass.
 void analyzeRgbaAlpha(const SDL_Surface& surface, SDL_Rect* outBounds, std::vector<Uint8>* outAlpha)
 {
     if (SDL_MUSTLOCK(&surface))
@@ -64,7 +64,7 @@ void analyzeRgbaAlpha(const SDL_Surface& surface, SDL_Rect* outBounds, std::vect
     }
 }
 
-// 圖示以可見內容決定尺寸；只在載入時掃描，不放大按鈕或改變命中範圍。
+// Size icons from visible pixels on load only, without enlarging buttons or altering hit boxes.
 SDL_Surface* trimIconSurface(SDL_Surface* surface)
 {
     int left = surface->w, top = surface->h, right = -1, bottom = -1;
@@ -154,7 +154,7 @@ SDL_Surface* tryDecodeWebpDirect(std::span<const char> bytes)
 
 SDL_Surface* decodeWithSdlImageLocked(std::span<const char> bytes)
 {
-    // SDL_image 內部 codec 初始化計數器非原子操作，退回路徑必須跨執行緒互斥。
+    // SDL_image's internal codec init counter is non-atomic; serialize the fallback path across threads.
     static std::mutex sdlImageMutex;
     std::lock_guard lock(sdlImageMutex);
     auto* rw = SDL_IOFromConstMem(bytes.data(), bytes.size());
@@ -254,6 +254,18 @@ DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trim
     input.seekg(0);
     if (!input.read(bytes.data(), size)) return {};
     return decodeSpriteFromMemory(bytes, trimTransparent, computeAlphaBounds, extractWhiteAlpha);
+}
+
+DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
+{
+    for (const auto& candidate : source.candidates)
+    {
+        DecodedSpriteSurface decoded = !candidate.bytes.empty()
+            ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, source.fightSprite)
+            : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, source.fightSprite);
+        if (decoded.rgba) return decoded;
+    }
+    return {};
 }
 
 void whitenTextureSurface(SDL_Surface* surface)

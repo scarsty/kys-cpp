@@ -1128,7 +1128,7 @@ void Engine::fillRoundedRect(Color color, int x, int y, int w, int h, int radius
     SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, color.a);
     SDL_SetRenderDrawBlendMode(renderer_, blend);
 
-    // 單次批次提交所有掃描線，重用暫存緩衝避免每幀配置。
+    // Submit all scanlines in one batch using reusable scratch buffers to avoid per-frame allocations.
     auto& rects = rounded_rect_fills_;
     rects.clear();
 
@@ -1184,7 +1184,7 @@ void Engine::drawRoundedRect(Color color, int x, int y, int w, int h, int radius
     SDL_RenderLine(renderer_, (float)x, (float)(y + radius), (float)x, (float)(y + h - radius - 1));
     SDL_RenderLine(renderer_, (float)(x + w - 1), (float)(y + radius), (float)(x + w - 1), (float)(y + h - radius - 1));
 
-    // 一次收集四個圓角點並批次提交，重用暫存緩衝。
+    // Collect all four corner arcs in one pass and submit as a single batch using reusable scratch buffers.
     auto& points = rounded_rect_points_;
     points.clear();
     const int tlx = x + radius, tly = y + radius;
@@ -1255,7 +1255,7 @@ void Engine::drawAnimatedRoundedRect(Color color, int x, int y, int w, int h, in
         return maxBright;
     };
 
-    // 以單一幾何批次提交所有邊框像素，重用頂點與矩形索引緩衝。
+    // Submit all border pixels in a single geometry batch using reusable vertex and index buffers.
     auto& vertices = texture_mesh_vertices_;
     vertices.clear();
 

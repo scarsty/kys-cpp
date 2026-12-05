@@ -219,7 +219,8 @@ private:
         std::vector<SDL_Vertex> vertices;
         std::vector<int> indices;
     } paper_mesh_batch_;
-    std::unordered_map<int, float> paper_role_info_anchor_z_;
+    std::vector<std::byte> frame_memory_storage_;
+    std::vector<BattleStatusVfxUnit> status_vfx_units_;
     BattleReportCollector battle_report_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;
     std::optional<KysChess::ChessActionResult> completed_action_result_;

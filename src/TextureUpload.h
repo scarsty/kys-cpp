@@ -15,11 +15,25 @@ struct DecodedSpriteSurface
     std::vector<Uint8> whiteAlpha;
 };
 
-// 純 CPU 解碼（執行緒安全，PNG/WebP 直接使用無全域狀態解碼器，其餘格式序列化退回 SDL_image）。
+struct SpriteRawCandidate
+{
+    std::string bytes;
+    std::string filename;
+};
+
+struct SpriteRawSource
+{
+    std::vector<SpriteRawCandidate> candidates;
+    bool trimTransparent{};
+    bool fightSprite{};
+};
+
+// Thread-safe CPU decode: PNG/WebP use stateless direct decoders; other formats fall back to mutex-serialized SDL_image.
 DecodedSpriteSurface decodeSpriteFromMemory(std::span<const char> bytes, bool trimTransparent,
     bool computeAlphaBounds, bool extractWhiteAlpha);
 DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trimTransparent,
     bool computeAlphaBounds, bool extractWhiteAlpha);
+DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source);
 
 SDL_Palette* whiteAlphaPalette();
 bool rendererSupportsNativeIndex8(SDL_Renderer* renderer);
@@ -27,7 +41,7 @@ bool rendererSupportsNativeIndex8(SDL_Renderer* renderer);
 // 借用表面，以統一格式上傳；保留原始上傳的色彩與混合語意。
 SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* surface,
     SDL_Rect* alphaBounds = nullptr);
-// 以單通道白色調色盤建立光罩紋理（後端不原生支援 INDEX8 時退回 RGBA32），重用已擷取的 alpha 緩衝。
+// Create a white-tinted alpha mask texture (INDEX8 if natively supported, else RGBA32), reusing pre-extracted alpha bytes.
 SDL_Texture* createWhiteMaskTextureFromAlpha(SDL_Renderer* renderer, int w, int h,
     const Uint8* alphaData, int alphaPitch);
 SDL_Texture* createWhiteMaskTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* surface);

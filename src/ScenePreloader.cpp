@@ -4,6 +4,7 @@
 
 #include "ChessGameContent.h"
 #include "BattleMap.h"
+#include "BattleSceneRenderMath.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
@@ -32,17 +33,18 @@ using Readiness = TextureManager::Availability;
 using ScenePreloader::LoadProgress;
 using ScenePreloader::LoadState;
 
-LoadProgress loadPreparedTexture(TextureWarpper* texture, bool retry)
+LoadProgress loadPreparedTexture(TextureWarpper* texture, bool retry, bool allowFailure = false)
 {
-    if (!texture || !texture->hasImage || texture->getTexture()) return {1, 1};
+    if (!texture || !texture->hasImage || texture->getTexture() || texture->isUploadPending()) return {1, 1};
     if (retry) texture->loaded = false;
     const auto readiness = TextureManager::getInstance()->prepareTexture(*texture, retry);
     if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
     if (readiness == Readiness::Ready)
     {
-        texture->load();
-        if (texture->getTexture()) return {1, 1};
+        texture->load(allowFailure);
+        if (texture->getTexture() || texture->isUploadPending()) return {1, 1};
     }
+    if (allowFailure) return {1, 1};
     return {.state = LoadState::Failed,
         .failedAsset = std::format("{}/{}", texture->group_info_->path, texture->num_)};
 }
@@ -228,7 +230,9 @@ struct TextureLoadBatch::ParallelDecodeState
 TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures)
     : pending_(std::move(textures)), total_(pending_.size())
 {
-    std::erase_if(pending_, [](const auto* texture) { return !texture || !texture->hasImage || texture->tex[0]; });
+    std::erase_if(pending_, [](const auto* texture) {
+        return !texture || !texture->hasImage || texture->tex[0] || texture->isUploadPending();
+    });
 #ifndef __EMSCRIPTEN__
     if (pending_.size() > 1)
     {
@@ -247,7 +251,7 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
     {
         auto& state = *parallel_;
         if (state.queuedUntil < index_) state.queuedUntil = index_;
-        // 每次推進限制壓縮檔讀取量，避免單一 advance 超過幀預算或阻塞輸入。
+        // Bound archive reads per advance so a single step cannot exceed the frame budget or block input.
         const std::size_t limit = std::min({
             pending_.size(),
             index_ + ParallelDecodeState::Lookahead,
@@ -257,7 +261,7 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
         {
             auto* nextTex = pending_[state.queuedUntil];
             ParallelDecodeState::PendingDecode entry{state.queuedUntil, std::nullopt};
-            if (nextTex && !nextTex->loaded && !nextTex->getTexture())
+            if (nextTex && !nextTex->loaded && !nextTex->getTexture() && !nextTex->isUploadPending())
             {
                 if (auto raw = nextTex->readPrimarySource())
                 {
@@ -285,8 +289,8 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
                 auto* texture = pending_[index_];
                 if (decoded.rgba)
                 {
-                    texture->applyPrimaryDecoded(decoded);
-                    if (texture->getTexture())
+                    texture->applyPrimaryDecoded(decoded, allowFailure);
+                    if (texture->getTexture() || texture->isUploadPending())
                     {
                         ++index_;
                         return progress();
@@ -300,53 +304,108 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
         }
     }
 #endif
-    auto result = loadPreparedTexture(pending_[index_], retry);
+    auto result = loadPreparedTexture(pending_[index_], retry, allowFailure);
     if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !allowFailure)) return result;
     ++index_;
     return progress();
 }
 
+namespace
+{
+void attachAtlasUploadHooks(LoadQueue& queue)
+{
+    queue.setPendingUploadHooks(
+        []() { return Engine::getInstance()->spriteAtlas().hasPendingUploads(); },
+        [](std::string& failedAsset) {
+            const auto status = Engine::getInstance()->spriteAtlas().flushOneStep();
+            if (status == SpriteAtlas::FlushStatus::Failed)
+            {
+                failedAsset = "sprite-atlas";
+                return LoadState::Failed;
+            }
+            return LoadState::Advanced;
+        });
+}
+}
+
 void advanceForFrame(LoadQueue& loads, bool& retryRequested)
 {
     if (loads.complete()) return;
-    SpriteAtlas::ScopedBatch atlasBatch(Engine::getInstance()->spriteAtlas());
+    auto& atlas = Engine::getInstance()->spriteAtlas();
 #ifdef __EMSCRIPTEN__
     constexpr auto IdleBudget = std::chrono::milliseconds(11);
 #else
     constexpr auto IdleBudget = std::chrono::milliseconds(12);
 #endif
     constexpr auto MotionBudget = std::chrono::milliseconds(5);
+    constexpr std::size_t FlushThresholdBytes = 2 * 1024 * 1024;
     const auto start = std::chrono::steady_clock::now();
+
+    // Enable batched staging without flushing on scope exit so every upload stays under input and budget checks.
+    atlas.beginBatch();
+    struct BatchGuard
+    {
+        SpriteAtlas& atlas;
+        ~BatchGuard() { atlas.endBatchWithoutFlush(); }
+    } guard{atlas};
+
+    bool retry = std::exchange(retryRequested, false);
     do
     {
-        const auto state = loads.advance(std::exchange(retryRequested, false));
-        if (state == LoadState::Failed) break;
+        if (atlas.pendingUploadBytes() >= FlushThresholdBytes
+            || loads.failedAsset() == "sprite-atlas"
+            || (loads.tasksComplete() && loads.hasPendingAtlasUploads()))
+        {
+            if (loads.flushAtlasStep() == LoadState::Failed) break;
+        }
+        else
+        {
+            const auto state = loads.advance(std::exchange(retry, false));
+            if (state == LoadState::Failed) break;
 #ifdef __EMSCRIPTEN__
-        if (state == LoadState::Waiting) break;
+            if (state == LoadState::Waiting)
+            {
+                if (loads.hasPendingAtlasUploads())
+                {
+                    loads.flushAtlasStep();
+                }
+                break;
+            }
 #endif
+        }
         const auto input = pendingUserInput();
         if (input == PendingInput::Action) break;
         const auto budget = input == PendingInput::Motion ? MotionBudget : IdleBudget;
         if (std::chrono::steady_clock::now() - start >= budget) break;
     } while (!loads.complete());
+
+    if (loads.complete())
+    {
+        atlas.releaseStagingMemory();
+    }
 }
 
-void LoadQueue::addTexture(const std::string& label, const std::string& group, int id)
+void LoadQueue::addTexture(const std::string& label, const std::string& group, int id, bool allowFailure)
 {
     if (id < 0) return;
+    attachAtlasUploadHooks(*this);
     const auto* cached = TextureManager::getInstance()->findTexture(group, id);
-    add(label, [group, id](bool retry) {
+    add(label, [group, id, allowFailure](bool retry) {
         auto* textures = TextureManager::getInstance();
         const auto readiness = textures->prepareTexture(group, id, retry);
         if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
         if (readiness == Readiness::Failed)
-            return LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, id)};
-        return loadPreparedTexture(textures->getTexture(group, id), retry);
+        {
+            return allowFailure ? LoadProgress{1, 1}
+                : LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, id)};
+        }
+        return loadPreparedTexture(textures->getTexture(group, id), retry, allowFailure);
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
 }
 
 void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, bool allowFailure)
 {
+    attachAtlasUploadHooks(*this);
     std::optional<TextureLoadBatch> batch;
     if (const auto* cached = TextureManager::getInstance()->findTextureGroup(group)) batch.emplace(cached->group_);
     const auto progress = batch ? batch->progress() : LoadProgress{};
@@ -451,6 +510,24 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
 
     assets.emplace_back("battle-earth", battlefield.id);
     return assets;
+}
+
+std::vector<int> battlefieldPaperWallAssets(const KysChess::ChessBattlefieldDefinition& battlefield)
+{
+    const std::size_t layerCells = static_cast<std::size_t>(BATTLEMAP_COORD_COUNT) * BATTLEMAP_COORD_COUNT;
+    assert(battlefield.layers.size() == layerCells * 2);
+    std::unordered_set<int> wallIds;
+    for (std::size_t i = layerCells; i < layerCells * 2; ++i)
+    {
+        const int id = battlefield.layers[i] / 2;
+        if (id > 0 && BattleSceneRenderMath::isPaperWallTile(id))
+        {
+            wallIds.insert(id);
+        }
+    }
+    std::vector<int> result(wallIds.begin(), wallIds.end());
+    std::sort(result.begin(), result.end());
+    return result;
 }
 
 [[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads)

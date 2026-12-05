@@ -226,7 +226,7 @@ TEST_CASE("BattleSceneRenderMath_MapsClassicZoomSubRectIntoSceneTexture", "[batt
 
 TEST_CASE("BattleSceneRenderMath_ClassicOverlayMatchesSpriteAtMapEdgesAndDuringZoom", "[battle][scene_render_math]")
 {
-    // 地圖左邊界遭鏡頭震動裁切（baseWorld.x=0, baseWorld.w=1250, sceneDest.x=30），無縮放時疊層仍須與精靈 1:1 對齊。
+    // When camera shake clips the left map edge (baseWorld.x=0, baseWorld.w=1250, sceneDest.x=30) without zoom, overlays must stay 1:1 aligned with sprites.
     const Rect baseWorld{0, 0, 1250, 700};
     const Rect sceneDest{30, 20, 1280, 720};
     const auto noZoom = BattleSceneRenderMath::makeClassicOverlayTransform(baseWorld, sceneDest, {0, 0, 1280, 720}, 1280, 720);
@@ -238,7 +238,7 @@ TEST_CASE("BattleSceneRenderMath_ClassicOverlayMatchesSpriteAtMapEdgesAndDuringZ
     CHECK(uiAtUnit.y == Catch::Approx(220.0f));
     CHECK(noZoom.scale.x == Catch::Approx(1.0f));
 
-    // 死亡特寫縮放時，裁切後的 sceneSource 拉伸至整個主畫布，精靈於 sceneSource 左上角應精準對齊 UI (0, 0)。
+    // During death-camera zoom, the cropped sceneSource stretches to fill the UI canvas, so a sprite at sceneSource's top-left must map to UI (0, 0).
     const Rect zoomedWorld{200, 100, 640, 360};
     const Rect zoomSrc = BattleSceneRenderMath::classicZoomSourceRect(baseWorld, zoomedWorld, sceneDest, 1280, 720);
     CHECK(zoomSrc.x == 230);

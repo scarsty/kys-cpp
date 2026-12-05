@@ -330,7 +330,7 @@ struct ClassicOverlayTransform
     }
 };
 
-// Classic 2D 精靈先以 1:1 繪至 scene，再將最終裁切來源 sceneSource 拉伸至主畫布 uiW x uiH。
+// Classic 2D sprites draw into the scene target at 1:1, then the cropped sceneSource stretches to uiW x uiH.
 inline ClassicOverlayTransform makeClassicOverlayTransform(
     Rect baseWorld, Rect sceneDestination, Rect sceneSource, int uiW, int uiH)
 {
@@ -363,6 +363,16 @@ inline float paperRoleInfoAnchorZ(int textureDy)
 inline float paperFloatingTextAnchorZ()
 {
     return 80.0f;
+}
+
+constexpr bool isPaperWallTile(int num)
+{
+    return (num >= 701 && num <= 1139)
+        || (num >= 1410 && num <= 1436)
+        || (num >= 1505 && num <= 1621)
+        || (num >= 1816 && num <= 1849)
+        || (num >= 2116 && num <= 2144)
+        || (num >= 2184 && num <= 2285);
 }
 
 inline UiRect placeFloatingText(UiRect desired, UiSize canvas)

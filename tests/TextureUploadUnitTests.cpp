@@ -1,4 +1,5 @@
 #include "SpriteAtlas.h"
+#include "TextureManager.h"
 #include "TextureUpload.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -254,8 +255,8 @@ TEST_CASE("White mask upload preserves alpha and matches whitened RGBA rendering
     REQUIRE(reference);
     SDL_SetTextureBlendMode(reference.get(), SDL_BLENDMODE_BLEND);
 
-    // 軟體渲染器的 SDL_RenderTexture 對 INDEX8 調色盤混合採 >> 8 近似（誤差至多 1），
-    // 而幾何加光與一般繪製路徑上四個通道皆須與白色 RGBA32 紋理完全一致。
+    // SDL's software renderer uses a >> 8 approximation for INDEX8 palette blending in SDL_RenderTexture (at most 1 LSB delta),
+    // while geometry additive lighting and normal rendering must match the RGBA32 white mask across all four channels.
     const auto maskBlit = fixture.draw(mask.get(), SDL_PIXELFORMAT_RGBA32, 0);
     const auto refBlit = fixture.draw(reference.get(), SDL_PIXELFORMAT_RGBA32, 0);
     REQUIRE(maskBlit.size() == refBlit.size());
@@ -265,7 +266,7 @@ TEST_CASE("White mask upload preserves alpha and matches whitened RGBA rendering
             CHECK(std::abs(int(maskBlit[i + c]) - int(refBlit[i + c])) <= 1);
     }
 
-    // 幾何加光與一般繪製路徑上，四個通道皆須與白色 RGBA32 紋理完全一致。
+    // Geometry additive lighting and normal rendering must match the RGBA32 white mask across all four channels.
     const auto drawGeometry = [&](SDL_Texture* texture, SDL_BlendMode blend) {
         REQUIRE(SDL_SetRenderTarget(fixture.renderer.get(), nullptr));
         REQUIRE(SDL_SetRenderDrawColor(fixture.renderer.get(), 83, 61, 37, 101));
@@ -320,7 +321,7 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     CHECK(regionB.rect.x >= regionA.rect.x + regionA.rect.w + SpriteAtlas::Padding * 2);
     CHECK(atlas.colorPageCount() == 1);
 
-    // 繪製相鄰封裝的貼圖子區域應與原始顏色完全一致，且外推 1 像素邊界（含四角）無透明滲色。
+    // Adjacent packed subregions must preserve exact source colors, and 1 px extruded borders (including corners) must not bleed transparency.
     REQUIRE(SDL_SetRenderTarget(fixture.renderer.get(), nullptr));
     REQUIRE(SDL_SetRenderDrawColor(fixture.renderer.get(), 0, 0, 0, 0));
     REQUIRE(SDL_RenderClear(fixture.renderer.get()));
@@ -335,7 +336,7 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
         CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{220, 40, 20, 255}));
     }
 
-    // 取樣外推溝槽（x-1, y-1 及右側邊緣）必須維持不透明原色而非透明黑。
+    // Sampling the extruded corner gutter (x-1, y-1) must return the opaque edge color rather than transparent black.
     SDL_FRect gutterSample{float(regionA.rect.x - 1), float(regionA.rect.y - 1), 1.0f, 1.0f};
     SDL_FRect singlePixel{0, 0, 1, 1};
     REQUIRE(SDL_RenderClear(fixture.renderer.get()));
@@ -346,7 +347,7 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     REQUIRE(SDL_ReadSurfacePixel(cornerPixels.get(), 0, 0, &cr, &cg, &cb, &ca));
     CHECK((std::array{cr, cg, cb, ca} == std::array<Uint8, 4>{220, 40, 20, 255}));
 
-    // 批次上傳模式在結束批次後應完整送出所有精靈資料，包含跨批次的半寬單次拷貝區段與既有層架回填。
+    // Batched upload mode must flush all staged sprites on batch end, including partial-width single-copy bands and shelf backfills across batches.
     {
         SpriteAtlas batchedAtlas(64, 32);
         SurfacePtr green{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
@@ -358,12 +359,15 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
             REQUIRE(SDL_WriteSurfacePixel(green.get(), x, 0, 30, 210, 60, 255));
             for (int y = 0; y < 24; ++y)
             {
-                REQUIRE(SDL_WriteSurfacePixel(tallYellow.get(), x, y, 240, 220, 40, 255));
+                const Uint8 r = y == 23 ? 180 : 240;
+                const Uint8 g = y == 23 ? 90 : 220;
+                const Uint8 b = y == 23 ? 250 : 40;
+                REQUIRE(SDL_WriteSurfacePixel(tallYellow.get(), x, y, r, g, b, 255));
             }
         }
         SpriteAtlasRegion bA{}, bB{}, bC{}, bD{};
         {
-            // 第一批次：僅佔頁面部分寬度（bandMaxX < pageWidth），測試整頁步距單次上傳。
+            // First batch: occupy only part of the page width (bandMaxX < pageWidth) to test full-page-pitch single-copy upload.
             SpriteAtlas::ScopedBatch batch(batchedAtlas);
             bA = batchedAtlas.packRgba(fixture.renderer.get(), *red);
             bB = batchedAtlas.packRgba(fixture.renderer.get(), *blue);
@@ -371,7 +375,7 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
             REQUIRE(bB.packed);
         }
         {
-            // 第二批次：同時回填第一層架（dirtyStartX > 0）與建立第二層架（dirtyStartX == 0）。
+            // Second batch: backfill the first shelf (dirtyStartX > 0) and open a new shelf (dirtyStartX == 0) in the same batch.
             SpriteAtlas::ScopedBatch batch(batchedAtlas);
             bC = batchedAtlas.packRgba(fixture.renderer.get(), *green);
             bD = batchedAtlas.packRgba(fixture.renderer.get(), *tallYellow);
@@ -380,8 +384,8 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
             CHECK(bC.rect.y == bA.rect.y);
             CHECK(bD.rect.y > bA.rect.y);
         }
-        auto verifyRegionColor = [&](const SpriteAtlasRegion& region, std::array<Uint8, 4> expected) {
-            SDL_FRect src{float(region.rect.x), float(region.rect.y), float(region.rect.w), 1.0f};
+        auto verifyRegionRowColor = [&](const SpriteAtlasRegion& region, int rowOffset, std::array<Uint8, 4> expected) {
+            SDL_FRect src{float(region.rect.x), float(region.rect.y + rowOffset), float(region.rect.w), 1.0f};
             REQUIRE(SDL_RenderClear(fixture.renderer.get()));
             REQUIRE(SDL_RenderTexture(fixture.renderer.get(), region.texture, &src, nullptr));
             SurfacePtr readback{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
@@ -393,13 +397,15 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
                 CHECK((std::array{r, g, b, a} == expected));
             }
         };
-        verifyRegionColor(bA, {220, 40, 20, 255});
-        verifyRegionColor(bB, {20, 80, 230, 255});
-        verifyRegionColor(bC, {30, 210, 60, 255});
-        verifyRegionColor(bD, {240, 220, 40, 255});
+        verifyRegionRowColor(bA, 0, {220, 40, 20, 255});
+        verifyRegionRowColor(bB, 0, {20, 80, 230, 255});
+        verifyRegionRowColor(bC, 0, {30, 210, 60, 255});
+        verifyRegionRowColor(bD, 0, {240, 220, 40, 255});
+        verifyRegionRowColor(bD, 23, {180, 90, 250, 255});
+        verifyRegionRowColor(bD, 24, {180, 90, 250, 255});
     }
 
-    // 超出第一頁空間時自動配置新頁，超大貼圖回傳未封裝且不遺留空白頁。
+    // Allocate a new page when the first page is full; reject oversized sprites without leaving an empty page behind.
     SurfacePtr block{SDL_CreateSurface(10, 10, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
     REQUIRE(block);
     const auto regionC = atlas.packRgba(fixture.renderer.get(), *block);
@@ -416,7 +422,7 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
         CHECK(tinyAtlas.colorPageCount() == 0);
     }
 
-    // 白色光罩圖集亦能封裝並正確透過幾何繪製混合。
+    // White masks also pack into the atlas and blend cleanly through geometry rendering.
     const std::array<Uint8, 4> alphas{0, 85, 170, 255};
     const auto maskRegion = atlas.packWhiteMask(fixture.renderer.get(), 4, 1, alphas.data(), 4);
     REQUIRE(maskRegion.packed);
@@ -429,9 +435,186 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     CHECK(atlas.maskPageCount() == 0);
 }
 
-TEST_CASE("Direct PNG decoder rejects corrupt WebP bytes and decodes concurrently without races", "[render][texture]")
+TEST_CASE("SpriteAtlas retains failed band and backfill uploads until retry succeeds", "[render][texture]")
 {
-    // 1x1 紅色 PNG（RGBA = 255, 0, 0, 255）。
+    UploadFixture fixture;
+    SurfacePtr red{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    SurfacePtr blue{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(red);
+    REQUIRE(blue);
+    for (int x = 0; x < 4; ++x)
+    {
+        REQUIRE(SDL_WriteSurfacePixel(red.get(), x, 0, 220, 40, 20, 255));
+        REQUIRE(SDL_WriteSurfacePixel(blue.get(), x, 0, 20, 80, 230, 255));
+    }
+
+    auto alwaysFail = [](SDL_Texture*, const SDL_Rect*, const void*, int) -> bool { return false; };
+
+    SpriteAtlas atlas(64, 32);
+    SpriteAtlasRegion committedBand{};
+    atlas.beginBatch();
+    const auto stagedBand = atlas.packRgba(fixture.renderer.get(), *red,
+        [&](const SpriteAtlasRegion& region) { committedBand = region; });
+    atlas.endBatchWithoutFlush();
+    REQUIRE(stagedBand.packed);
+    CHECK(atlas.hasPendingUploads());
+    CHECK_FALSE(committedBand.packed);
+
+    // Simulate a failed band upload: commit callbacks must not run and staged pixels must be retained.
+    atlas.setUploadFnForTesting(alwaysFail);
+    CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed);
+    CHECK(atlas.hasPendingUploads());
+    CHECK_FALSE(committedBand.packed);
+
+    // An immediate unbatched upload while a paused batch page is dirty must not corrupt the dirty page.
+    atlas.setUploadFnForTesting(SDL_UpdateTexture);
+    const auto immediate = atlas.packRgba(fixture.renderer.get(), *blue);
+    REQUIRE(immediate.packed);
+    CHECK(immediate.texture != stagedBand.texture);
+
+    // Retry once uploads succeed: commits should fire and pixels should upload intact.
+    CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Uploaded);
+    CHECK_FALSE(atlas.hasPendingUploads());
+    CHECK(committedBand.packed);
+    CHECK(committedBand.texture == stagedBand.texture);
+
+    // Backfill the same shelf (dirtyStartX > 0) and verify failure preservation + retry recovery.
+    SpriteAtlasRegion committedBackfill{};
+    atlas.beginBatch();
+    const auto stagedBackfill = atlas.packRgba(fixture.renderer.get(), *blue,
+        [&](const SpriteAtlasRegion& region) { committedBackfill = region; });
+    atlas.endBatchWithoutFlush();
+    REQUIRE(stagedBackfill.packed);
+    CHECK(stagedBackfill.rect.y == stagedBand.rect.y);
+    CHECK(atlas.hasPendingUploads());
+
+    atlas.setUploadFnForTesting(alwaysFail);
+    CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed);
+    CHECK(atlas.hasPendingUploads());
+    CHECK_FALSE(committedBackfill.packed);
+
+    atlas.setUploadFnForTesting(SDL_UpdateTexture);
+    CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Uploaded);
+    CHECK_FALSE(atlas.hasPendingUploads());
+    CHECK(committedBackfill.packed);
+
+    REQUIRE(SDL_SetRenderTarget(fixture.renderer.get(), nullptr));
+    REQUIRE(SDL_SetRenderDrawColor(fixture.renderer.get(), 0, 0, 0, 0));
+    SDL_FRect src{float(committedBackfill.rect.x), float(committedBackfill.rect.y), float(committedBackfill.rect.w), 1.0f};
+    REQUIRE(SDL_RenderClear(fixture.renderer.get()));
+    REQUIRE(SDL_RenderTexture(fixture.renderer.get(), committedBackfill.texture, &src, nullptr));
+    SurfacePtr readback{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
+    REQUIRE(readback);
+    for (int x = 0; x < 4; ++x)
+    {
+        Uint8 r{}, g{}, b{}, a{};
+        REQUIRE(SDL_ReadSurfacePixel(readback.get(), x, 0, &r, &g, &b, &a));
+        CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{20, 80, 230, 255}));
+    }
+}
+
+TEST_CASE("SpriteAtlas rolls back failed immediate uploads, discards optional failures, flushes per-page, and reuses band buffers",
+    "[render][texture]")
+{
+    UploadFixture fixture;
+    SurfacePtr red{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    SurfacePtr blue{SDL_CreateSurface(4, 1, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    SurfacePtr tall{SDL_CreateSurface(4, 24, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(red);
+    REQUIRE(blue);
+    REQUIRE(tall);
+    for (int x = 0; x < 4; ++x)
+    {
+        REQUIRE(SDL_WriteSurfacePixel(red.get(), x, 0, 220, 40, 20, 255));
+        REQUIRE(SDL_WriteSurfacePixel(blue.get(), x, 0, 20, 80, 230, 255));
+        for (int y = 0; y < 24; ++y)
+        {
+            REQUIRE(SDL_WriteSurfacePixel(tall.get(), x, y, 60, 200, 110, 255));
+        }
+    }
+
+    auto alwaysFail = [](SDL_Texture*, const SDL_Rect*, const void*, int) -> bool { return false; };
+
+    // 1. Immediate upload failure on a new shelf rolls back so a subsequent batch never sees dirtyStartX == 0 above bandTopY.
+    {
+        SpriteAtlas atlas(64, 32);
+        atlas.setUploadFnForTesting(alwaysFail);
+        CHECK_FALSE(atlas.packRgba(fixture.renderer.get(), *red).packed);
+
+        atlas.setUploadFnForTesting(SDL_UpdateTexture);
+        atlas.beginBatch();
+        const auto lower = atlas.packRgba(fixture.renderer.get(), *tall);
+        const auto revisit = atlas.packRgba(fixture.renderer.get(), *blue);
+        atlas.endBatchWithoutFlush();
+        REQUIRE(lower.packed);
+        REQUIRE(revisit.packed);
+        CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Uploaded);
+        CHECK_FALSE(atlas.hasPendingUploads());
+
+        // Recycled band buffer must be acquired on the next new-shelf band instead of sitting idle.
+        CHECK(atlas.reusableBandCapacityForTesting() > 0);
+        SurfacePtr taller{SDL_CreateSurface(4, 26, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+        REQUIRE(taller);
+        atlas.beginBatch();
+        const auto nextBand = atlas.packRgba(fixture.renderer.get(), *taller);
+        REQUIRE(nextBand.packed);
+        CHECK(nextBand.rect.y > revisit.rect.y);
+        CHECK(atlas.reusableBandCapacityForTesting() == 0);
+        atlas.endBatch();
+    }
+
+    // 2. Optional staged uploads discard cleanly on upload failure without stalling preload.
+    {
+        SpriteAtlas atlas(64, 32);
+        bool uploaded = false;
+        bool discarded = false;
+        atlas.beginBatch();
+        const auto staged = atlas.packRgba(
+            fixture.renderer.get(), *red,
+            [&](const SpriteAtlasRegion&) { uploaded = true; },
+            [&]() { discarded = true; },
+            true);
+        atlas.endBatchWithoutFlush();
+        REQUIRE(staged.packed);
+
+        atlas.setUploadFnForTesting(alwaysFail);
+        CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::DiscardedOptional);
+        CHECK_FALSE(atlas.hasPendingUploads());
+        CHECK_FALSE(uploaded);
+        CHECK(discarded);
+    }
+
+    // 3. flushPageFor() flushes only the target page and leaves unrelated dirty pages pending.
+    {
+        SpriteAtlas atlas(16, 12);
+        SurfacePtr block{SDL_CreateSurface(10, 10, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+        REQUIRE(block);
+        bool pageACommitted = false;
+        bool pageBCommitted = false;
+        atlas.beginBatch();
+        const auto regA = atlas.packRgba(fixture.renderer.get(), *block,
+            [&](const SpriteAtlasRegion&) { pageACommitted = true; });
+        const auto regB = atlas.packRgba(fixture.renderer.get(), *block,
+            [&](const SpriteAtlasRegion&) { pageBCommitted = true; });
+        atlas.endBatchWithoutFlush();
+        REQUIRE(regA.packed);
+        REQUIRE(regB.packed);
+        REQUIRE(regA.texture != regB.texture);
+
+        CHECK(atlas.flushPageFor(regA.texture));
+        CHECK(pageACommitted);
+        CHECK_FALSE(pageBCommitted);
+        CHECK(atlas.hasPendingUploads());
+
+        CHECK(atlas.flushAll());
+        CHECK(pageBCommitted);
+        CHECK_FALSE(atlas.hasPendingUploads());
+    }
+}
+
+TEST_CASE("Direct PNG decoder falls back past corrupt WebP in decodeRawSource and decodes concurrently", "[render][texture]")
+{
+    // 1x1 solid red PNG (RGBA = 255, 0, 0, 255).
     static constexpr auto validPng = std::to_array<unsigned char>({
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
         0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -440,14 +623,31 @@ TEST_CASE("Direct PNG decoder rejects corrupt WebP bytes and decodes concurrentl
         0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
     });
     const std::string corruptWebp("RIFF\x10\x00\x00\x00WEBPVP8 corrupted", 26);
-    CHECK_FALSE(decodeSpriteFromMemory(corruptWebp, false, true, true).rgba);
+    const std::string validPngBytes(reinterpret_cast<const char*>(validPng.data()), validPng.size());
+
+    // Within a single decodeRawSource() call, a corrupt WebP candidate must fall through to the valid PNG candidate.
+    TextureWarpper::RawSource fallbackSource;
+    fallbackSource.fightSprite = true;
+    fallbackSource.candidates.push_back({corruptWebp, {}});
+    fallbackSource.candidates.push_back({validPngBytes, {}});
+    const auto fallbackDecoded = TextureWarpper::decodeRawSource(fallbackSource);
+    REQUIRE(fallbackDecoded.rgba);
+    CHECK(fallbackDecoded.rgba->w == 1);
+    CHECK(fallbackDecoded.rgba->h == 1);
+    CHECK(fallbackDecoded.alphaBounds.w == 1);
+    REQUIRE(fallbackDecoded.whiteAlpha.size() == 1);
+    CHECK(fallbackDecoded.whiteAlpha[0] == 255);
+    {
+        Uint8 r{}, g{}, b{}, a{};
+        REQUIRE(SDL_ReadSurfacePixel(fallbackDecoded.rgba.get(), 0, 0, &r, &g, &b, &a));
+        CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 0, 0, 255}));
+    }
 
     std::vector<std::future<DecodedSpriteSurface>> futures;
     for (int i = 0; i < 16; ++i)
     {
         futures.push_back(std::async(std::launch::async, [&]() {
-            return decodeSpriteFromMemory(
-                {reinterpret_cast<const char*>(validPng.data()), validPng.size()}, false, true, true);
+            return decodeSpriteFromMemory(validPngBytes, false, true, true);
         }));
     }
     for (auto& f : futures)

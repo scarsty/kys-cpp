@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 struct SpriteAtlasRegion
@@ -12,14 +13,25 @@ struct SpriteAtlasRegion
     bool packed{};
 };
 
-// 執行期 GPU 精靈圖集：將小型 RGBA32 與原生 INDEX8 白色光罩封裝進共用頁紋理，
-// 並外推 1 像素邊緣至邊界溝槽以維持 CLAMP_TO_EDGE 過濾語意；預載期間批次上傳以減少 D3D 暫存配置。
+// Runtime GPU sprite atlas packing small RGBA32 sprites and native INDEX8 white masks into shared pages,
+// with 1 px extruded gutters to preserve CLAMP_TO_EDGE filtering and incremental budgeted uploads with retry.
 class SpriteAtlas
 {
 public:
     static constexpr int DefaultPageSize = 2048;
     static constexpr int MaxSpriteSize = 512;
     static constexpr int Padding = 1;
+    static constexpr std::size_t MaxReusableBandBytes = 4 * 1024 * 1024;
+
+    using UploadFn = bool(*)(SDL_Texture*, const SDL_Rect*, const void*, int);
+
+    enum class FlushStatus
+    {
+        Idle,
+        Uploaded,
+        DiscardedOptional,
+        Failed,
+    };
 
     class ScopedBatch
     {
@@ -40,12 +52,27 @@ public:
     SpriteAtlas& operator=(const SpriteAtlas&) = delete;
 
     bool canPack(int w, int h) const;
-    SpriteAtlasRegion packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface);
-    SpriteAtlasRegion packWhiteMask(SDL_Renderer* renderer, int w, int h, const Uint8* alphaData, int alphaPitch);
+    SpriteAtlasRegion packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface,
+        std::function<void(const SpriteAtlasRegion&)> onUploaded = {},
+        std::function<void()> onDiscarded = {}, bool optional = false);
+    SpriteAtlasRegion packWhiteMask(SDL_Renderer* renderer, int w, int h, const Uint8* alphaData, int alphaPitch,
+        std::function<void(const SpriteAtlasRegion&)> onUploaded = {},
+        std::function<void()> onDiscarded = {}, bool optional = false);
 
+    bool isBatching() const { return batch_depth_ > 0; }
     void beginBatch();
     void endBatch();
-    void flush();
+    void endBatchWithoutFlush();
+    bool hasPendingUploads() const;
+    std::size_t pendingUploadBytes() const;
+    FlushStatus flushOneStep();
+    bool flushPageFor(SDL_Texture* pageTexture);
+    bool flushAll();
+    void flush() { flushAll(); }
+    void releaseStagingMemory();
+
+    void setUploadFnForTesting(UploadFn fn) { upload_fn_ = fn ? fn : SDL_UpdateTexture; }
+    std::size_t reusableBandCapacityForTesting() const { return reusable_band_.capacity(); }
 
     void clear();
     std::size_t colorPageCount() const { return color_pages_.size(); }
@@ -61,6 +88,14 @@ private:
         std::size_t byteOffset{};
     };
 
+    struct PendingCommit
+    {
+        std::function<void(const SpriteAtlasRegion&)> onUploaded;
+        std::function<void()> onDiscarded;
+        SpriteAtlasRegion region{};
+        bool optional{};
+    };
+
     struct Shelf
     {
         int y{};
@@ -68,6 +103,7 @@ private:
         int cursorX{};
         int dirtyStartX{};
         std::vector<PendingWrite> pending;
+        std::vector<PendingCommit> pendingCommits;
     };
 
     struct Page
@@ -78,13 +114,15 @@ private:
         int bytesPerPixel{};
         int nextShelfY{};
         std::vector<Shelf> shelves;
-        // 新層架（dirtyStartX == 0）直接以整頁寬度步距寫入 bandPixels，批次送出時單次拷貝上傳。
+        // New shelves (dirtyStartX == 0) stage directly at full page pitch into bandPixels; commits run after upload succeeds.
         int bandTopY = -1;
         int bandBottomY{};
         int bandMaxX{};
         std::vector<Uint8> bandPixels;
-        // 回填既有層架（dirtyStartX > 0）時使用的暫存緩衝區。
+        std::vector<PendingCommit> bandCommits;
+        // Staging buffer for backfills into previously flushed shelves (dirtyStartX > 0).
         std::vector<Uint8> backfillBytes;
+        bool tightPackBandUpload{};
         bool dirty{};
     };
 
@@ -99,15 +137,20 @@ private:
     int effectivePageSize(SDL_Renderer* renderer) const;
     Slot allocateSlot(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask, int w, int h);
     Page* createPage(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask);
-    bool uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell, const Uint8* srcPixels, int srcPitch,
-        int srcW, int srcH, int bpp);
-    void flushPage(Page& page);
+    bool uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell, const SpriteAtlasRegion& region,
+        const Uint8* srcPixels, int srcPitch, int srcW, int srcH, int bpp,
+        std::function<void(const SpriteAtlasRegion&)> onUploaded,
+        std::function<void()> onDiscarded, bool optional);
+    FlushStatus flushOneStepInPage(Page& page);
+    void recycleBandBuffer(std::vector<Uint8>& buffer);
 
     int preferred_page_size_{};
     int max_sprite_size_{};
     int batch_depth_{};
+    UploadFn upload_fn_ = SDL_UpdateTexture;
     std::vector<Page> color_pages_;
     std::vector<Page> mask_pages_;
+    std::vector<Uint8> reusable_band_;
     std::vector<Uint8> scratch_rgba_;
     std::vector<Uint8> scratch_upload_;
 };

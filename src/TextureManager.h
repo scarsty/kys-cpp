@@ -54,10 +54,14 @@ struct TextureWarpper
     int w = 0, h = 0, dx = 0, dy = 0;
     bool loaded = false;
     bool hasImage{};
+    uint8_t pendingUploads{};
+    Texture* pendingColorPages[SUB_TEXTURE_COUNT]{};
+    Texture* pendingWhitePage{};
     int count = 1;
     int prev_show = -1;
     void setTex(Texture* t);
 
+    bool isUploadPending() const { return pendingUploads > 0; }
     Texture* getTexture(int i = 0) { return tex[i]; }
     Rect sourceRect(int i = 0) const { return tex_rect[i].w > 0 ? tex_rect[i] : Rect{0, 0, w, h}; }
     FPoint sourceOrigin(int i = 0) const { return {static_cast<float>(tex_rect[i].x), static_cast<float>(tex_rect[i].y)}; }
@@ -67,25 +71,15 @@ struct TextureWarpper
     GroupInfo* group_info_ = nullptr;
     int num_ = -1;
 
-    struct RawCandidate
-    {
-        std::string bytes;
-        std::string filename;
-    };
+    using RawCandidate = SpriteRawCandidate;
+    using RawSource = SpriteRawSource;
 
-    struct RawSource
-    {
-        std::vector<RawCandidate> candidates;
-        bool trimTransparent{};
-        bool fightSprite{};
-    };
-
-    // 主執行緒讀取單幀所有候選來源（依 webp→png、壓縮/圖集→散檔順序），交由執行緒安全解碼。
+    // Read all ordered frame candidates on the main thread (webp->png, archive/atlas->loose file) for thread-safe decoding.
     std::optional<RawSource> readPrimarySource() const;
-    static DecodedSpriteSurface decodeRawSource(const RawSource& source);
-    void applyPrimaryDecoded(const DecodedSpriteSurface& decoded);
+    static DecodedSpriteSurface decodeRawSource(const RawSource& source) { return decodeSpriteCandidates(source); }
+    void applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bool optional = false);
 
-    void load();
+    void load(bool optional = false);
     void createWhiteTexture();
     const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
 
@@ -111,7 +105,7 @@ public:
     int getTextureCount() const { return group_.size(); }
 
 protected:
-    void init(const std::string& path, int load_from_path, int load_all);
+    void init(const std::string& path, int load_from_path);
     //void loadTexture(int num, Texture* t);
     //void loadTextureWhite(int num, Texture* t);
 
@@ -131,7 +125,7 @@ public:
         Ready
     };
 
-    // 瀏覽器在背景下載資料，確認壓縮檔可用後才初始化群組或解碼圖片。
+    // On WebAssembly, ensure lazy archives or loose files are downloaded before initializing a group or decoding.
     Availability prepareTexture(const std::string& group, int id, bool retry = false);
     Availability prepareTexture(const TextureWarpper& texture, bool retry) const;
     void prefetchTexture(int encounter, const std::string& group, int id) const;
@@ -146,7 +140,7 @@ public:
     void renderTexture(const std::string& path, int num, int x, int y, const RenderInfo& info = { }, int w = -1, int h = -1);
 
     TextureWarpper* getTexture(const std::string& path, int num);
-    // 僅查閱快取，不初始化群組或載入貼圖。
+    // Cache lookup only; does not initialize groups or load textures.
     TextureWarpper* findTexture(const std::string& path, int num) const;
     const TextureGroup* findTextureGroup(const std::string& path) const;
     int getTextureGroupCount(const std::string& path);
@@ -154,13 +148,10 @@ public:
 
     void setLoadFromPath(int l) { load_from_path_ = l; }
 
-    void setLoadAll(int l) { load_all_ = l; }
-
 private:
     TextureManager();
     virtual ~TextureManager();
     std::string path_;
     int load_from_path_ = 0;    //0 - 先尝试读取zip/atlas，如没有则读取目录；1 - 不尝试读取zip或atlas，直接读取目录
-    int load_all_ = 0;
     std::map<const std::string, TextureGroup> map_;
 };

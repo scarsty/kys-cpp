@@ -5,12 +5,14 @@
 #include <cassert>
 #include <cstring>
 #include <limits>
+#include <optional>
+#include <string_view>
 
 namespace
 {
 constexpr int ShelfHeightSlack = 16;
 
-// 將來源影像複製至含 1 像素外推邊界（含四角）的目標矩形，使濾波取樣與獨立紋理 CLAMP_TO_EDGE 一致。
+// Copy source pixels with a 1 px extruded border (including corners) so filtered sampling matches CLAMP_TO_EDGE.
 void copyExtrudedPixels(Uint8* dst, int dstPitch, const Uint8* src, int srcPitch, int w, int h, int bpp)
 {
     const auto rowBytes = static_cast<std::size_t>(w) * bpp;
@@ -32,7 +34,7 @@ void copyExtrudedPixels(Uint8* dst, int dstPitch, const Uint8* src, int srcPitch
 bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int allocW, int allocH,
     int& outShelfIndex, SDL_Rect& outCell)
 {
-    // 優先選擇高度最接近的現有層架，減少浪費的垂直空間。
+    // Prefer the existing shelf with the closest height to minimize vertical waste.
     int bestIndex = -1;
     int bestWaste = std::numeric_limits<int>::max();
     for (int i = 0; i < static_cast<int>(shelves.size()); ++i)
@@ -60,7 +62,7 @@ bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int al
     if (nextShelfY + allocH <= pageH && allocW <= pageW)
     {
         outShelfIndex = static_cast<int>(shelves.size());
-        shelves.push_back({nextShelfY, allocH, allocW, 0, {}});
+        shelves.push_back({nextShelfY, allocH, allocW, 0, {}, {}});
         outCell = {0, nextShelfY, allocW, allocH};
         nextShelfY += allocH;
         return true;
@@ -128,7 +130,9 @@ SpriteAtlas::Page* SpriteAtlas::createPage(SDL_Renderer* renderer, std::vector<P
         }
     }
 
-    pages.push_back(Page{texture, size, size, indexedMask ? 1 : 4, 0, {}, -1, 0, 0, {}, {}, false});
+    const char* rendererName = SDL_GetRendererName(renderer);
+    const bool tightPackBandUpload = rendererName && std::string_view(rendererName) == "opengles2";
+    pages.push_back(Page{texture, size, size, indexedMask ? 1 : 4, 0, {}, -1, 0, 0, {}, {}, {}, tightPackBandUpload, false});
     return &pages.back();
 }
 
@@ -144,6 +148,8 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
     }
     for (auto it = pages.rbegin(); it != pages.rend(); ++it)
     {
+        // Never interleave an unbatched upload into a page with an unflushed band from a paused batch.
+        if (batch_depth_ == 0 && it->dirty) continue;
         int shelfIndex = -1;
         SDL_Rect cell{};
         if (tryPlaceInPage(it->width, it->height, it->nextShelfY, it->shelves, allocW, allocH, shelfIndex, cell))
@@ -163,8 +169,20 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
     return {};
 }
 
-bool SpriteAtlas::uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell,
-    const Uint8* srcPixels, int srcPitch, int srcW, int srcH, int bpp)
+void SpriteAtlas::recycleBandBuffer(std::vector<Uint8>& buffer)
+{
+    buffer.clear();
+    if (buffer.capacity() <= MaxReusableBandBytes && buffer.capacity() > reusable_band_.capacity())
+    {
+        reusable_band_.swap(buffer);
+    }
+    buffer.shrink_to_fit();
+}
+
+bool SpriteAtlas::uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell, const SpriteAtlasRegion& region,
+    const Uint8* srcPixels, int srcPitch, int srcW, int srcH, int bpp,
+    std::function<void(const SpriteAtlasRegion&)> onUploaded,
+    std::function<void()> onDiscarded, bool optional)
 {
     if (batch_depth_ > 0)
     {
@@ -173,6 +191,11 @@ bool SpriteAtlas::uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell
         {
             if (page.bandTopY < 0)
             {
+                if (page.bandPixels.empty() && page.bandPixels.capacity() < reusable_band_.capacity())
+                {
+                    page.bandPixels.swap(reusable_band_);
+                    page.bandPixels.clear();
+                }
                 page.bandTopY = shelf.y;
                 page.bandBottomY = cell.y + cell.h;
                 page.bandMaxX = cell.x + cell.w;
@@ -193,6 +216,7 @@ bool SpriteAtlas::uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell
                 + static_cast<std::size_t>(cell.y - page.bandTopY) * pagePitch
                 + static_cast<std::size_t>(cell.x) * bpp;
             copyExtrudedPixels(dst, pagePitch, srcPixels, srcPitch, srcW, srcH, bpp);
+            page.bandCommits.push_back({std::move(onUploaded), std::move(onDiscarded), region, optional});
         }
         else
         {
@@ -202,30 +226,71 @@ bool SpriteAtlas::uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell
             page.backfillBytes.resize(offset + totalBytes);
             copyExtrudedPixels(page.backfillBytes.data() + offset, dstPitch, srcPixels, srcPitch, srcW, srcH, bpp);
             shelf.pending.push_back({cell.x, cell.y, cell.w, cell.h, offset});
+            shelf.pendingCommits.push_back({std::move(onUploaded), std::move(onDiscarded), region, optional});
         }
         page.dirty = true;
         return true;
     }
 
+    assert(!page.dirty);
     const int dstPitch = cell.w * bpp;
     const auto totalBytes = static_cast<std::size_t>(dstPitch) * cell.h;
     scratch_upload_.resize(totalBytes);
     copyExtrudedPixels(scratch_upload_.data(), dstPitch, srcPixels, srcPitch, srcW, srcH, bpp);
-    const bool ok = SDL_UpdateTexture(page.texture, &cell, scratch_upload_.data(), dstPitch);
+    const bool ok = upload_fn_(page.texture, &cell, scratch_upload_.data(), dstPitch);
+    if (!ok)
+    {
+        // Roll back the shelf reservation so a failed immediate upload cannot leave a shelf
+        // with dirtyStartX == 0 above a later batch's bandTopY.
+        auto& shelf = page.shelves[shelfIndex];
+        assert(shelf.cursorX == cell.x + cell.w);
+        shelf.cursorX = cell.x;
+        if (shelf.cursorX == 0 && shelfIndex + 1 == static_cast<int>(page.shelves.size()))
+        {
+            page.nextShelfY = shelf.y;
+            page.shelves.pop_back();
+        }
+        return false;
+    }
     page.shelves[shelfIndex].dirtyStartX = page.shelves[shelfIndex].cursorX;
-    return ok;
+    if (onUploaded) onUploaded(region);
+    return true;
 }
 
-void SpriteAtlas::flushPage(Page& page)
+SpriteAtlas::FlushStatus SpriteAtlas::flushOneStepInPage(Page& page)
 {
-    if (!page.dirty) return;
+    if (!page.dirty) return FlushStatus::Idle;
     const int bpp = page.bytesPerPixel;
 
-    // 新層架已直接以整頁步距寫入 bandPixels，單次呼叫 SDL_UpdateTexture 即可送出。
     if (page.bandTopY >= 0 && page.bandBottomY > page.bandTopY && page.bandMaxX > 0)
     {
-        const SDL_Rect rect{0, page.bandTopY, page.bandMaxX, page.bandBottomY - page.bandTopY};
-        SDL_UpdateTexture(page.texture, &rect, page.bandPixels.data(), page.width * bpp);
+        const int bandH = page.bandBottomY - page.bandTopY;
+        const SDL_Rect rect{0, page.bandTopY, page.bandMaxX, bandH};
+        const int pagePitch = page.width * bpp;
+        bool ok = false;
+        if (page.tightPackBandUpload && rect.w < page.width)
+        {
+            // SDL GLES2 allocates a temporary row-repack buffer when rect.w < pitch; repack tightly into reused scratch_upload_.
+            const int tightPitch = rect.w * bpp;
+            scratch_upload_.resize(static_cast<std::size_t>(tightPitch) * bandH);
+            for (int row = 0; row < bandH; ++row)
+            {
+                std::memcpy(
+                    scratch_upload_.data() + static_cast<std::size_t>(row) * tightPitch,
+                    page.bandPixels.data() + static_cast<std::size_t>(row) * pagePitch,
+                    tightPitch);
+            }
+            ok = upload_fn_(page.texture, &rect, scratch_upload_.data(), tightPitch);
+        }
+        else
+        {
+            ok = upload_fn_(page.texture, &rect, page.bandPixels.data(), pagePitch);
+        }
+
+        const bool allOptional = !page.bandCommits.empty()
+            && std::ranges::all_of(page.bandCommits, [](const PendingCommit& c) { return c.optional; });
+        if (!ok && !allOptional) return FlushStatus::Failed;
+
         for (auto& shelf : page.shelves)
         {
             if (shelf.dirtyStartX == 0 && shelf.y >= page.bandTopY)
@@ -233,14 +298,28 @@ void SpriteAtlas::flushPage(Page& page)
                 shelf.dirtyStartX = shelf.cursorX;
             }
         }
+        auto commits = std::move(page.bandCommits);
+        page.bandCommits.clear();
         page.bandTopY = -1;
         page.bandBottomY = 0;
         page.bandMaxX = 0;
-        page.bandPixels.clear();
-        page.bandPixels.shrink_to_fit();
+        recycleBandBuffer(page.bandPixels);
+        page.dirty = std::ranges::any_of(page.shelves, [](const Shelf& s) { return !s.pending.empty(); });
+        if (ok)
+        {
+            for (auto& commit : commits)
+            {
+                if (commit.onUploaded) commit.onUploaded(commit.region);
+            }
+            return FlushStatus::Uploaded;
+        }
+        for (auto& commit : commits)
+        {
+            if (commit.onDiscarded) commit.onDiscarded();
+        }
+        return FlushStatus::DiscardedOptional;
     }
 
-    // 回填既有層架的零星寫入，每層合併成單一水平區段送出。
     for (auto& shelf : page.shelves)
     {
         if (shelf.pending.empty()) continue;
@@ -263,14 +342,39 @@ void SpriteAtlas::flushPage(Page& page)
             }
         }
         const SDL_Rect rect{spanX, shelf.y, spanW, spanH};
-        SDL_UpdateTexture(page.texture, &rect, scratch_upload_.data(), pitch);
+        const bool ok = upload_fn_(page.texture, &rect, scratch_upload_.data(), pitch);
+        const bool allOptional = !shelf.pendingCommits.empty()
+            && std::ranges::all_of(shelf.pendingCommits, [](const PendingCommit& c) { return c.optional; });
+        if (!ok && !allOptional) return FlushStatus::Failed;
+
+        auto commits = std::move(shelf.pendingCommits);
+        shelf.pendingCommits.clear();
         shelf.pending.clear();
         shelf.dirtyStartX = shelf.cursorX;
+        const bool stillDirty = std::ranges::any_of(page.shelves, [](const Shelf& s) { return !s.pending.empty(); });
+        if (!stillDirty)
+        {
+            page.backfillBytes.clear();
+            page.backfillBytes.shrink_to_fit();
+            page.dirty = false;
+        }
+        if (ok)
+        {
+            for (auto& commit : commits)
+            {
+                if (commit.onUploaded) commit.onUploaded(commit.region);
+            }
+            return FlushStatus::Uploaded;
+        }
+        for (auto& commit : commits)
+        {
+            if (commit.onDiscarded) commit.onDiscarded();
+        }
+        return FlushStatus::DiscardedOptional;
     }
 
-    page.backfillBytes.clear();
-    page.backfillBytes.shrink_to_fit();
     page.dirty = false;
+    return FlushStatus::Idle;
 }
 
 void SpriteAtlas::beginBatch()
@@ -282,33 +386,117 @@ void SpriteAtlas::endBatch()
 {
     if (batch_depth_ <= 0) return;
     --batch_depth_;
-    if (batch_depth_ == 0) flush();
+    if (batch_depth_ == 0) flushAll();
 }
 
-void SpriteAtlas::flush()
+void SpriteAtlas::endBatchWithoutFlush()
 {
-    for (auto& page : color_pages_) flushPage(page);
-    for (auto& page : mask_pages_) flushPage(page);
+    if (batch_depth_ <= 0) return;
+    --batch_depth_;
 }
 
-SpriteAtlasRegion SpriteAtlas::packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface)
+bool SpriteAtlas::hasPendingUploads() const
+{
+    auto anyDirty = [](const std::vector<Page>& pages) {
+        return std::ranges::any_of(pages, [](const Page& p) { return p.dirty; });
+    };
+    return anyDirty(color_pages_) || anyDirty(mask_pages_);
+}
+
+std::size_t SpriteAtlas::pendingUploadBytes() const
+{
+    std::size_t total = 0;
+    auto accumulate = [&](const std::vector<Page>& pages) {
+        for (const auto& p : pages)
+        {
+            if (!p.dirty) continue;
+            total += p.bandPixels.size() + p.backfillBytes.size();
+        }
+    };
+    accumulate(color_pages_);
+    accumulate(mask_pages_);
+    return total;
+}
+
+SpriteAtlas::FlushStatus SpriteAtlas::flushOneStep()
+{
+    for (auto& page : color_pages_)
+    {
+        if (!page.dirty) continue;
+        const auto status = flushOneStepInPage(page);
+        if (status != FlushStatus::Idle) return status;
+    }
+    for (auto& page : mask_pages_)
+    {
+        if (!page.dirty) continue;
+        const auto status = flushOneStepInPage(page);
+        if (status != FlushStatus::Idle) return status;
+    }
+    return FlushStatus::Idle;
+}
+
+bool SpriteAtlas::flushPageFor(SDL_Texture* pageTexture)
+{
+    if (!pageTexture) return true;
+    auto flushMatching = [&](std::vector<Page>& pages) -> std::optional<bool> {
+        for (auto& page : pages)
+        {
+            if (page.texture != pageTexture) continue;
+            while (page.dirty)
+            {
+                const auto status = flushOneStepInPage(page);
+                if (status == FlushStatus::Failed) return false;
+                if (status == FlushStatus::Idle) break;
+            }
+            return true;
+        }
+        return std::nullopt;
+    };
+    if (const auto result = flushMatching(color_pages_)) return *result;
+    if (const auto result = flushMatching(mask_pages_)) return *result;
+    return true;
+}
+
+bool SpriteAtlas::flushAll()
+{
+    for (;;)
+    {
+        const auto status = flushOneStep();
+        if (status == FlushStatus::Idle) return true;
+        if (status == FlushStatus::Failed) return false;
+    }
+}
+
+void SpriteAtlas::releaseStagingMemory()
+{
+    std::vector<Uint8>().swap(reusable_band_);
+    std::vector<Uint8>().swap(scratch_upload_);
+    std::vector<Uint8>().swap(scratch_rgba_);
+}
+
+SpriteAtlasRegion SpriteAtlas::packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface,
+    std::function<void(const SpriteAtlasRegion&)> onUploaded,
+    std::function<void()> onDiscarded, bool optional)
 {
     if (!renderer || rgbaSurface.format != SDL_PIXELFORMAT_RGBA32 || SDL_MUSTLOCK(&rgbaSurface)) return {};
     if (!canPack(rgbaSurface.w, rgbaSurface.h)) return {};
 
     const auto slot = allocateSlot(renderer, color_pages_, false, rgbaSurface.w, rgbaSurface.h);
     if (!slot.page) return {};
-    if (!uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell,
+    const SpriteAtlasRegion region{slot.page->texture, slot.rect, true};
+    if (!uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, region,
             static_cast<const Uint8*>(rgbaSurface.pixels), rgbaSurface.pitch,
-            rgbaSurface.w, rgbaSurface.h, 4))
+            rgbaSurface.w, rgbaSurface.h, 4, std::move(onUploaded), std::move(onDiscarded), optional))
     {
         return {};
     }
-    return {slot.page->texture, slot.rect, true};
+    return region;
 }
 
 SpriteAtlasRegion SpriteAtlas::packWhiteMask(SDL_Renderer* renderer, int w, int h,
-    const Uint8* alphaData, int alphaPitch)
+    const Uint8* alphaData, int alphaPitch,
+    std::function<void(const SpriteAtlasRegion&)> onUploaded,
+    std::function<void()> onDiscarded, bool optional)
 {
     if (!renderer || !alphaData || !canPack(w, h)) return {};
 
@@ -317,12 +505,14 @@ SpriteAtlasRegion SpriteAtlas::packWhiteMask(SDL_Renderer* renderer, int w, int 
         const auto slot = allocateSlot(renderer, mask_pages_, true, w, h);
         if (slot.page)
         {
-            if (uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, alphaData, alphaPitch, w, h, 1))
-                return {slot.page->texture, slot.rect, true};
+            const SpriteAtlasRegion region{slot.page->texture, slot.rect, true};
+            if (uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, region, alphaData, alphaPitch, w, h, 1,
+                    std::move(onUploaded), std::move(onDiscarded), optional))
+                return region;
         }
     }
 
-    // 若後端未宣告原生支援 INDEX8，直接封裝進 RGBA32 圖集頁，避免 SDL 軟體模擬整頁轉換。
+    // Pack directly into RGBA32 pages on backends without native INDEX8 support to avoid SDL software palette conversion.
     scratch_rgba_.resize(static_cast<std::size_t>(w) * h * 4);
     for (int y = 0; y < h; ++y)
     {
@@ -338,9 +528,11 @@ SpriteAtlasRegion SpriteAtlas::packWhiteMask(SDL_Renderer* renderer, int w, int 
     }
     const auto slot = allocateSlot(renderer, color_pages_, false, w, h);
     if (!slot.page) return {};
-    if (!uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, scratch_rgba_.data(), w * 4, w, h, 4))
+    const SpriteAtlasRegion region{slot.page->texture, slot.rect, true};
+    if (!uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, region, scratch_rgba_.data(), w * 4, w, h, 4,
+            std::move(onUploaded), std::move(onDiscarded), optional))
         return {};
-    return {slot.page->texture, slot.rect, true};
+    return region;
 }
 
 void SpriteAtlas::clear()
@@ -349,5 +541,6 @@ void SpriteAtlas::clear()
     color_pages_.clear();
     for (auto& page : mask_pages_) SDL_DestroyTexture(page.texture);
     mask_pages_.clear();
+    releaseStagingMemory();
     batch_depth_ = 0;
 }

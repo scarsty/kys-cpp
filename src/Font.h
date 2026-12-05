@@ -77,7 +77,7 @@ private:
     std::vector<SDL_Vertex> batch_vertices_;
     std::vector<int> batch_indices_;
 
-    std::unordered_map<std::string, std::string> t2s_buffer_;    // 緩存繁體轉簡體的結果
+    std::unordered_map<std::string, std::string> t2s_buffer_;    // Cache Traditional-to-Simplified conversions
 
     SimpleCC cct2s_;
     SimpleCC ccs2t_;

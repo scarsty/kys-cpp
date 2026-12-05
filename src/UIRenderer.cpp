@@ -110,7 +110,15 @@ void renderAsset(const std::string& group, int id, SDL_Rect frame, bool bottomAl
         return;
     }
     auto* textures = TextureManager::getInstance();
-    const auto availability = textures->prepareTexture(group, id);
+    auto availability = textures->prepareTexture(group, id);
+    if (availability == TextureManager::Availability::Ready)
+    {
+        // Keep showing the loading placeholder while the preload queue owns a staged atlas upload.
+        if (const auto* existing = textures->findTexture(group, id); existing && existing->isUploadPending())
+        {
+            availability = TextureManager::Availability::Loading;
+        }
+    }
     if (availability != TextureManager::Availability::Ready)
     {
         const int size = std::min({ frame.w, frame.h, int(28 * scale) });

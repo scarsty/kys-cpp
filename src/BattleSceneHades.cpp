@@ -239,16 +239,6 @@ void zoomPaperCameraKeepingPitch(float& distance, float& height, float targetDis
     height = distance * heightPerDistance;
 }
 
-bool isPaperWallTile(int num)
-{
-    return (num >= 701 && num <= 1139)
-        || (num >= 1410 && num <= 1436)
-        || (num >= 1505 && num <= 1621)
-        || (num >= 1816 && num <= 1849)
-        || (num >= 2116 && num <= 2144)
-        || (num >= 2184 && num <= 2285);
-}
-
 struct RuntimeFrozenStatus
 {
     int frames{};
@@ -629,9 +619,9 @@ void BattleSceneHades::initializeSceneRuntime(
     air_tearing_.clear();
     ground_slams_.clear();
     status_vfx_.clear();
-    std::vector<BattleStatusVfxUnit> statusUnits;
-    for (const auto& record : runtime.runtime().units.all()) statusUnits.push_back(snapshotBattleStatusVfx(record));
-    status_vfx_.synchronize(runtime.runtime().movement.frame, statusUnits, {}, {});
+    status_vfx_units_.clear();
+    for (const auto& record : runtime.runtime().units.all()) status_vfx_units_.push_back(snapshotBattleStatusVfx(record));
+    status_vfx_.synchronize(runtime.runtime().movement.frame, status_vfx_units_, {}, {});
 
     const auto cameraCenter = KysChess::chessGuiInitialBattleCameraCenter(
         runtime.runtimeUnits(),
@@ -744,8 +734,13 @@ void BattleSceneHades::drawBackground()
     piece_hit_targets_.clear();
     status_bar_draws_.clear();
     updateFogOfWar();
-    alignas(std::max_align_t) std::array<std::byte, 32 * 1024> frameBuffer;
-    std::pmr::monotonic_buffer_resource frameMemory(frameBuffer.data(), frameBuffer.size());
+    // Persistent 128 KiB per-frame monotonic arena to avoid upstream heap spills during heavy VFX frames.
+    constexpr std::size_t FrameMemoryBytes = 128 * 1024;
+    if (frame_memory_storage_.size() < FrameMemoryBytes)
+    {
+        frame_memory_storage_.resize(FrameMemoryBytes);
+    }
+    std::pmr::monotonic_buffer_resource frameMemory(frame_memory_storage_.data(), frame_memory_storage_.size());
     if (active_paper_battle_view_) drawPaperView(&frameMemory);
     else drawClassicView(&frameMemory);
     Weather::getInstance()->draw();
@@ -1155,7 +1150,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     int w = render_center_x_ * 2;
     int h = render_center_y_ * 2;
 
-    // 在這個模式下，直接以 1:1 世界偏移繪製到場景貼圖，省去 4608x2304 中繼目標。
+    // Render directly into the scene target at 1:1 world offset, avoiding the 4608x2304 intermediate target.
     engine->setRenderTarget("scene");
     engine->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h, BLENDMODE_NONE);
 
@@ -1722,7 +1717,7 @@ void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* text
         int earthBaseW = 0;
         int earthBaseH = 0;
         Engine::getTextureSize(texture, earthBaseW, earthBaseH);
-        // earth_base 以 2:1 等距比例儲存；紙片地面直接取樣並將 V 乘以 0.5，免除 13824x13824 複本。
+        // earth_base is stored at 2:1 isometric scale; sample directly with V * 0.5 to avoid a 13824x13824 copy.
         const float originalW = static_cast<float>(BATTLE_COORD_COUNT * TILE_W * 2);
         const float originalH = static_cast<float>(BATTLE_COORD_COUNT * TILE_W * 2);
         const float textureW = static_cast<float>(std::max(1, earthBaseW));
@@ -1881,7 +1876,7 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
         return false;
     }
 
-    // 先以四角投影進行視口剔除，畫面外牆面與建築直接跳過細分與打光。
+    // Frustum-cull via the four projected corners first to skip subdivision and lighting for off-screen planes.
     const float nearPlane = camera.getNearPlane();
     std::array<FPoint, 4> cornerProj;
     float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
@@ -1947,7 +1942,6 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
 
         const float invCols = 1.0f / columns;
         const float invRows = 1.0f / rows;
-        batch.vertices.reserve(batch.vertices.size() + static_cast<std::size_t>(columns + 1) * (rows + 1));
         for (int row = 0; row <= rows; ++row)
         {
             const float v = row * invRows;
@@ -1974,7 +1968,6 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
             }
         }
         const int stride = columns + 1;
-        batch.indices.reserve(batch.indices.size() + static_cast<std::size_t>(columns) * rows * 6);
         for (int row = 0; row < rows; ++row)
         {
             for (int column = 0; column < columns; ++column)
@@ -1996,7 +1989,6 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
     if (needsSurfaceLight) paper_plane_world_.resize(vertexCount);
     paper_plane_destination_.resize(vertexCount);
     paper_plane_source_.resize(vertexCount);
-    batch.vertices.reserve(batch.vertices.size() + vertexCount);
 
     const float invCols = 1.0f / columns;
     const float invRows = 1.0f / rows;
@@ -2037,7 +2029,6 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
         BattleSceneRenderMath::writeGridIndices(columns, rows, paper_plane_indices_);
         paper_plane_grid_size_ = gridSize;
     }
-    batch.indices.reserve(batch.indices.size() + paper_plane_indices_.size());
     for (const int idx : paper_plane_indices_)
     {
         batch.indices.push_back(baseVertex + idx);
@@ -2060,19 +2051,41 @@ TextureWarpper* BattleSceneHades::getPaperWallTexture(int tile)
         return it->second;
     }
 
-    TextureWarpper* tex = nullptr;
-    const auto filename = GameUtil::PATH() + "resource/paper-wall-texture/" + std::to_string(tile) + ".png";
-    if (filefunc::fileExist(filename))
+    auto* textures = TextureManager::getInstance();
+    // Check readiness before opening paper-wall-texture so a failed optional web download falls back
+    // to the generic wall edge instead of reopening a rejected lazy ZIP promise.
+    const auto readiness = textures->prepareTexture("paper-wall-texture", tile, false);
+    if (readiness == TextureManager::Availability::Loading)
     {
-        tex = TextureManager::getInstance()->getTexture("paper-wall-texture", tile);
-        if (tex)
+        return nullptr;
+    }
+    if (readiness == TextureManager::Availability::Failed)
+    {
+        paper_wall_texture_cache_[tile] = nullptr;
+        return nullptr;
+    }
+
+    // Resolve wall art through TextureManager so archives (paper-wall-texture.zip), WebP, and PNG all work.
+    TextureWarpper* tex = textures->getTexture("paper-wall-texture", tile);
+    if (tex && tex->hasImage)
+    {
+        const auto tileReadiness = textures->prepareTexture(*tex, false);
+        if (tileReadiness == TextureManager::Availability::Loading)
+        {
+            return nullptr;
+        }
+        if (tileReadiness == TextureManager::Availability::Ready)
         {
             tex->load();
-            if (!tex->getTexture())
-            {
-                tex = nullptr;
-            }
         }
+        if (!tex->getTexture())
+        {
+            tex = nullptr;
+        }
+    }
+    else
+    {
+        tex = nullptr;
     }
     paper_wall_texture_cache_[tile] = tex;
     return tex;
@@ -2112,8 +2125,9 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
     auto isPaperWallAt = [&](int x, int y)
     {
         return !battle_map_.isOutLine(x, y)
-            && isPaperWallTile(battle_map_.buildingLayer().data(x, y) / 2);
+            && BattleSceneRenderMath::isPaperWallTile(battle_map_.buildingLayer().data(x, y) / 2);
     };
+    bool anyWallLoading = false;
     auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile)
     {
         constexpr float wallHeight = 80.0f;
@@ -2131,6 +2145,7 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
         }
         else
         {
+            if (!paper_wall_texture_cache_.contains(tile)) anyWallLoading = true;
             sprite.texture = wallTexture;
             sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, 16 }, FPoint{ 0, 16 } };
         }
@@ -2156,7 +2171,7 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             if (battle_map_.isOutLine(ix, iy)) continue;
             const int tile = battle_map_.buildingLayer().data(ix, iy) / 2;
             if (tile <= 0) continue;
-            if (isPaperWallTile(tile))
+            if (BattleSceneRenderMath::isPaperWallTile(tile))
             {
                 const auto p00 = battle_map_.pos45To90(ix, iy);
                 const auto p10 = battle_map_.pos45To90(ix + 1, iy);
@@ -2179,6 +2194,11 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                 paper_static_sprites_.push_back(sprite);
             }
         }
+    }
+    if (anyWallLoading)
+    {
+        // Re-evaluate wall textures on a later frame once transient Loading completes.
+        paper_building_center_.reset();
     }
 }
 
@@ -2280,8 +2300,14 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
 
     auto& sprites = paper_sprites_;
     sprites = paper_static_sprites_;
-    auto& roleInfoAnchorZByUnitId = paper_role_info_anchor_z_;
-    roleInfoAnchorZByUnitId.clear();
+    using RuntimeUnit = std::remove_cvref_t<decltype(*scene_units_.runtimeUnits().begin())>;
+    struct PaperRoleBarAnchor
+    {
+        const RuntimeUnit* unit{};
+        float anchorZ{};
+    };
+    std::pmr::vector<PaperRoleBarAnchor> roleBarAnchors(frameMemory);
+    roleBarAnchors.reserve(scene_units_.runtimeUnits().size());
 
     for (const auto& unit : scene_units_.runtimeUnits())
     {
@@ -2321,7 +2347,10 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             sprite.alpha = 255;
             sprite.white = 255;
         }
-        roleInfoAnchorZByUnitId[unit.id] = presentation.roleInfoAnchorZ;
+        if (unit.alive || unit.feignedDeathFrames > 0)
+        {
+            roleBarAnchors.push_back({&unit, presentation.roleInfoAnchorZ});
+        }
         if (result_ == -1 && presentation.shake)
         {
             sprite.anchor.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
@@ -2408,7 +2437,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         {
             if (sprite.usePerspectiveMesh)
             {
-                // 單格牆面寬度僅 48 像素，2x2 細分已優於建築的 64 像素門檻並大幅減少頂點投影。
+                // A single tile wall face is 48 px wide; 2x2 subdivision is finer than the 64 px building threshold.
                 renderPaperProjectedPlane(camera, sprite.texture, sprite.world, sprite.source, 2, 2,
                     sprite.color, &fog_);
             }
@@ -2493,8 +2522,10 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             if (!rendered) return;
             if (sprite.unitId >= 0 && sprite.white == 0 && fog_.hasLights())
             {
-                flushPaperMeshBatch();
-                battle_lighting_renderer_.drawPaperActor(*sprite.tex, fog_, sprite.anchor, paperRight, camera, sprite.alpha);
+                // Flush the Paper batch only when the actor is actually lit and about to draw an additive layer.
+                battle_lighting_renderer_.drawPaperActor(
+                    *sprite.tex, fog_, sprite.anchor, paperRight, camera, sprite.alpha,
+                    [this] { flushPaperMeshBatch(); });
             }
             if (needsWhiteMask)
             {
@@ -2590,38 +2621,28 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
     }
     flushPaperMeshBatch();
 
-    for (const auto& unit : scene_units_.runtimeUnits())
+    for (const auto& entry : roleBarAnchors)
     {
-        if (!unit.alive && unit.feignedDeathFrames == 0)
-        {
-            continue;
-        }
-        const auto anchorZ = roleInfoAnchorZByUnitId.find(unit.id);
-        if (anchorZ == roleInfoAnchorZByUnitId.end())
-        {
-            continue;
-        }
-        Pointf barWorld = unit.motion.position;
-        barWorld.z += anchorZ->second;
+        Pointf barWorld = entry.unit->motion.position;
+        barWorld.z += entry.anchorZ;
         const auto projected = camera.project(barWorld);
         if (projected.z <= camera.getNearPlane()) continue;
         // 條以螢幕像素繪製，留白同樣用螢幕距離，避免遠景時又壓住頭部。
-        collectRoleStatusBars(unit, projected.x, projected.y - 26);
+        collectRoleStatusBars(*entry.unit, projected.x, projected.y - 26);
     }
     engine->renderSquareTextures(status_bar_draws_);
 
     std::pmr::vector<BattleAirTearingRing> rings(frameMemory);
     rings.reserve(air_tearing_.waves().size());
+    const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
     for (const auto& wave : air_tearing_.waves())
     {
         if ((!visibleInFog(wave.position) && (wave.targetUnitId < 0 || !unitVisibleInFog(wave.targetUnitId)))
             || camera.getDepth(wave.position) <= camera.getNearPlane()) continue;
-        const auto projected = camera.getProj({wave.position, wave.position + paperRight * 24.0f});
-        const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
-        const float worldToScreen = std::hypot((projected[1].x - projected[0].x) * scale.x,
-            (projected[1].y - projected[0].y) * scale.y) / 24.0f;
-        rings.push_back(BattleAirTearing::project(wave,
-            {projected[0].x * scale.x, projected[0].y * scale.y}, worldToScreen));
+        const auto p0 = camera.project(wave.position);
+        const auto p1 = camera.project(wave.position + paperRight * 24.0f);
+        const float worldToScreen = std::hypot((p1.x - p0.x) * scale.x, (p1.y - p0.y) * scale.y) / 24.0f;
+        rings.push_back(BattleAirTearing::project(wave, {p0.x * scale.x, p0.y * scale.y}, worldToScreen));
     }
     renderRefractedBattleScene(rings, air_tearing_mesh_, frameMemory);
 
@@ -3359,9 +3380,9 @@ void BattleSceneHades::applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult 
     mapBattleWugongVisuals(frame, session_transition_source_->content());
     if (!advance.frames.empty())
     {
-        std::vector<BattleStatusVfxUnit> statusUnits;
-        for (const auto& record : runtime->runtime().units.all()) statusUnits.push_back(snapshotBattleStatusVfx(record));
-        status_vfx_.synchronize(frame.frame, statusUnits, frame.logEvents, frame.visualEvents);
+        status_vfx_units_.clear();
+        for (const auto& record : runtime->runtime().units.all()) status_vfx_units_.push_back(snapshotBattleStatusVfx(record));
+        status_vfx_.synchronize(frame.frame, status_vfx_units_, frame.logEvents, frame.visualEvents);
     }
     BattleSceneRuntimeFrameEffects effects;
     updateFrameApplierContext();

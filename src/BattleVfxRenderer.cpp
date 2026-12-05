@@ -194,7 +194,8 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
 
 template <typename Project>
 void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-    Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize)
+    Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize,
+    const std::function<void()>& beforeDraw)
 {
     if (alpha == 0 || !lighting.hasLights()) return;
     float minLocalX = -float(texture.dx), maxLocalX = float(texture.w - texture.dx);
@@ -254,6 +255,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         }
     }
     if (!anyDiffuse) return;
+    if (beforeDraw) beforeDraw();
     const auto offsetSource = [&](FPoint origin) -> std::span<const FPoint> {
         if (origin.x == 0.0f && origin.y == 0.0f) return mesh.source;
         actor_source_.resize(mesh.source.size());
@@ -279,12 +281,13 @@ void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const Bat
 }
 
 void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-    Pointf anchor, Pointf right, const Camera& camera, std::uint8_t alpha)
+    Pointf anchor, Pointf right, const Camera& camera, std::uint8_t alpha,
+    const std::function<void()>& beforeDraw)
 {
     drawActor(texture, lighting, anchor, right, [&](Pointf point) -> FPoint {
         const auto screen = camera.project(point);
         return {screen.x, screen.y};
-    }, alpha, BattleSceneRenderMath::PaperActorLightCellSize);
+    }, alpha, BattleSceneRenderMath::PaperActorLightCellSize, beforeDraw);
 }
 
 namespace
@@ -386,7 +389,7 @@ void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor, float scale,
     float angle, float lengthScale, float alpha, std::pmr::memory_resource* frameMemory)
 {
-    // 每段使用透明羽化邊的彩色四邊形，借用單幀記憶體池一次提交，不保留靜態暫存向量。
+    // Submit feathered colored quads in one draw call using the per-frame arena instead of static vectors.
     std::pmr::vector<SDL_Vertex> vertices(frameMemory);
     std::pmr::vector<int> indices(frameMemory);
     vertices.reserve(geometry.size() * 8);
