@@ -1,13 +1,5 @@
 set(VCPKG_POLICY_EMPTY_INCLUDE_FOLDER enabled)
 
-file(STRINGS "${CURRENT_INSTALLED_DIR}/include/SDL3/SDL_version.h" sdl_version_defines
-    REGEX "^#define SDL_(MAJOR|MINOR|MICRO)_VERSION[ \t]+[0-9]+$")
-list(TRANSFORM sdl_version_defines REPLACE "^.*[ \t]([0-9]+)$" "\\1")
-list(JOIN sdl_version_defines "." sdl_native_version)
-if(NOT "${sdl_native_version}" STREQUAL "${VERSION}")
-    message(FATAL_ERROR "SDL Android Java ${VERSION} requires native SDL ${VERSION}, found ${sdl_native_version}")
-endif()
-
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO libsdl-org/SDL
