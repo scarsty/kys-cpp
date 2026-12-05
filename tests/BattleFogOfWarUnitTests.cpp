@@ -295,6 +295,24 @@ TEST_CASE("Fog skips visibility rebuilds when ally motion stays within tolerance
     CHECK(column.empty());
 }
 
+TEST_CASE("Fog recomputes visibility when a short move crosses a visibility cell boundary beside a blocker", "[battle][fog]")
+{
+    BattleFogOfWar fog;
+    std::vector<std::uint8_t> blockers(33 * 33, 0);
+    // 在格 (11, 10) 放阻擋牆，讓 (10, 10) 與 (11, 11) 之間因起點跨格而改變視線。
+    blockers[10 * 33 + 11] = 1;
+    fog.reset(32, 10, blockers);
+
+    std::array allies{Pointf{104.4f, 100.0f}};
+    CHECK(fog.updateVisibility(allies, 60.0f, 4.0f));
+    const float beforeBehindWall = fog.visibility({130.0f, 100.0f});
+
+    // 只移動 1 單位（遠小於 4 單位容許距離），但跨越 round(x / 10) 格界 105.0。
+    allies.front().x = 105.4f;
+    CHECK(fog.updateVisibility(allies, 60.0f, 4.0f));
+    CHECK(fog.visibility({130.0f, 100.0f}) >= beforeBehindWall);
+}
+
 TEST_CASE("Lights remain continuous across bucket boundaries and move between buckets", "[battle][fog][lighting]")
 {
     auto fog = openMap();

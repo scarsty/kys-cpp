@@ -23,6 +23,8 @@ if(KYS_BUILD_GAME OR BUILD_TESTING)
     find_package(SDL3_mixer CONFIG REQUIRED)
     find_package(SDL3_ttf CONFIG REQUIRED)
     find_package(FluidSynth CONFIG REQUIRED)
+    find_package(PNG REQUIRED)
+    find_package(WebP CONFIG REQUIRED)
 endif()
 
 if(BUILD_TESTING)
@@ -140,6 +142,8 @@ if(KYS_BUILD_GRAPHICAL_COMPONENTS)
         SDL3_image::SDL3_image
         SDL3_mixer::SDL3_mixer
         SDL3_ttf::SDL3_ttf
+        PNG::PNG
+        WebP::webp
         unofficial::sqlite3::sqlite3
         yaml-cpp::yaml-cpp
         libzip::zip

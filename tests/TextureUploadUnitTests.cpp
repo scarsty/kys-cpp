@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cstdlib>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -319,7 +320,7 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     CHECK(regionB.rect.x >= regionA.rect.x + regionA.rect.w + SpriteAtlas::Padding * 2);
     CHECK(atlas.colorPageCount() == 1);
 
-    // 繪製相鄰封裝的貼圖子區域應與原始顏色完全一致，無邊界滲色。
+    // 繪製相鄰封裝的貼圖子區域應與原始顏色完全一致，且外推 1 像素邊界（含四角）無透明滲色。
     REQUIRE(SDL_SetRenderTarget(fixture.renderer.get(), nullptr));
     REQUIRE(SDL_SetRenderDrawColor(fixture.renderer.get(), 0, 0, 0, 0));
     REQUIRE(SDL_RenderClear(fixture.renderer.get()));
@@ -334,7 +335,42 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
         CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{220, 40, 20, 255}));
     }
 
-    // 超出第一頁空間時自動配置新頁，超大貼圖回傳未封裝。
+    // 取樣外推溝槽（x-1, y-1 及右側邊緣）必須維持不透明原色而非透明黑。
+    SDL_FRect gutterSample{float(regionA.rect.x - 1), float(regionA.rect.y - 1), 1.0f, 1.0f};
+    SDL_FRect singlePixel{0, 0, 1, 1};
+    REQUIRE(SDL_RenderClear(fixture.renderer.get()));
+    REQUIRE(SDL_RenderTexture(fixture.renderer.get(), regionA.texture, &gutterSample, &singlePixel));
+    SurfacePtr cornerPixels{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
+    REQUIRE(cornerPixels);
+    Uint8 cr{}, cg{}, cb{}, ca{};
+    REQUIRE(SDL_ReadSurfacePixel(cornerPixels.get(), 0, 0, &cr, &cg, &cb, &ca));
+    CHECK((std::array{cr, cg, cb, ca} == std::array<Uint8, 4>{220, 40, 20, 255}));
+
+    // 批次上傳模式在結束批次後應完整送出所有精靈資料。
+    {
+        SpriteAtlas batchedAtlas(32, 16);
+        SpriteAtlasRegion bA{}, bB{};
+        {
+            SpriteAtlas::ScopedBatch batch(batchedAtlas);
+            bA = batchedAtlas.packRgba(fixture.renderer.get(), *red);
+            bB = batchedAtlas.packRgba(fixture.renderer.get(), *blue);
+            REQUIRE(bA.packed);
+            REQUIRE(bB.packed);
+        }
+        SDL_FRect srcB{float(bB.rect.x), float(bB.rect.y), float(bB.rect.w), float(bB.rect.h)};
+        REQUIRE(SDL_RenderClear(fixture.renderer.get()));
+        REQUIRE(SDL_RenderTexture(fixture.renderer.get(), bB.texture, &srcB, nullptr));
+        SurfacePtr batchPixels{SDL_RenderReadPixels(fixture.renderer.get(), nullptr), SDL_DestroySurface};
+        REQUIRE(batchPixels);
+        for (int x = 0; x < 4; ++x)
+        {
+            Uint8 r{}, g{}, b{}, a{};
+            REQUIRE(SDL_ReadSurfacePixel(batchPixels.get(), x, 0, &r, &g, &b, &a));
+            CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{20, 80, 230, 255}));
+        }
+    }
+
+    // 超出第一頁空間時自動配置新頁，超大貼圖回傳未封裝且不遺留空白頁。
     SurfacePtr block{SDL_CreateSurface(10, 10, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
     REQUIRE(block);
     const auto regionC = atlas.packRgba(fixture.renderer.get(), *block);
@@ -344,6 +380,12 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     CHECK(regionC.texture != regionD.texture);
     CHECK(atlas.colorPageCount() >= 2);
     CHECK_FALSE(atlas.canPack(13, 4));
+    {
+        SpriteAtlas tinyAtlas(8, 12);
+        const auto tooBig = tinyAtlas.packRgba(fixture.renderer.get(), *block);
+        CHECK_FALSE(tooBig.packed);
+        CHECK(tinyAtlas.colorPageCount() == 0);
+    }
 
     // 白色光罩圖集亦能封裝並正確透過幾何繪製混合。
     const std::array<Uint8, 4> alphas{0, 85, 170, 255};
@@ -356,4 +398,41 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     atlas.clear();
     CHECK(atlas.colorPageCount() == 0);
     CHECK(atlas.maskPageCount() == 0);
+}
+
+TEST_CASE("Direct PNG decoder rejects corrupt WebP bytes and decodes concurrently without races", "[render][texture]")
+{
+    // 1x1 紅色 PNG（RGBA = 255, 0, 0, 255）。
+    static constexpr auto validPng = std::to_array<unsigned char>({
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+        0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+        0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+        0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    });
+    const std::string corruptWebp("RIFF\x10\x00\x00\x00WEBPVP8 corrupted", 26);
+    CHECK_FALSE(decodeSpriteFromMemory(corruptWebp, false, true, true).rgba);
+
+    std::vector<std::future<DecodedSpriteSurface>> futures;
+    for (int i = 0; i < 16; ++i)
+    {
+        futures.push_back(std::async(std::launch::async, [&]() {
+            return decodeSpriteFromMemory(
+                {reinterpret_cast<const char*>(validPng.data()), validPng.size()}, false, true, true);
+        }));
+    }
+    for (auto& f : futures)
+    {
+        const auto decoded = f.get();
+        REQUIRE(decoded.rgba);
+        CHECK(decoded.rgba->w == 1);
+        CHECK(decoded.rgba->h == 1);
+        CHECK(decoded.alphaBounds.w == 1);
+        CHECK(decoded.alphaBounds.h == 1);
+        REQUIRE(decoded.whiteAlpha.size() == 1);
+        CHECK(decoded.whiteAlpha[0] == 255);
+        Uint8 r{}, g{}, b{}, a{};
+        REQUIRE(SDL_ReadSurfacePixel(decoded.rgba.get(), 0, 0, &r, &g, &b, &a));
+        CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 0, 0, 255}));
+    }
 }

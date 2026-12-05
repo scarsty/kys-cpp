@@ -143,9 +143,15 @@ bool BattleFogOfWar::updateVisibility(std::span<const Pointf> allies, float sigh
 {
     assert(cells_ > 0 && sightRadius > 0 && positionTolerance >= 0.0f);
     const float toleranceSquared = positionTolerance * positionTolerance;
+    const float cellSize = cellSize_;
     if (sightRadius == sight_radius_ && std::ranges::equal(allies, sight_allies_,
-        [toleranceSquared](Pointf a, Pointf b) {
+        [toleranceSquared, cellSize](Pointf a, Pointf b) {
             if (toleranceSquared == 0.0f) return a.x == b.x && a.y == b.y;
+            if (static_cast<int>(std::round(a.x / cellSize)) != static_cast<int>(std::round(b.x / cellSize))
+                || static_cast<int>(std::round(a.y / cellSize)) != static_cast<int>(std::round(b.y / cellSize)))
+            {
+                return false;
+            }
             const float dx = a.x - b.x, dy = a.y - b.y;
             return dx * dx + dy * dy <= toleranceSquared;
         })) return false;

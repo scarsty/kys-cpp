@@ -91,7 +91,8 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-    const std::function<std::optional<Pointf>(Pointf)>& projectPoint)
+    const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
+    std::pmr::memory_resource* frameMemory)
 {
     using KysChess::Battle::BattleAttackForm;
     if (effect.AttackForm == BattleAttackForm::Chain && effect.WugongPhase == BattleVfxPhase::Flight)
@@ -99,7 +100,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         const auto color = battleAttackLightColor(effect);
         drawBattleProjectedVfx(battleConductionGeometry(effect.TravelOrigin + Pointf{0, 0, BattleQiHeight},
             effect.TravelTarget + Pointf{0, 0, BattleQiHeight}, effect.Frame, effect.VisualAttackId,
-            {color.r, color.g, color.b, 255}, battleAttackRenderAlpha(effect) / 255.0f), projectPoint);
+            {color.r, color.g, color.b, 255}, battleAttackRenderAlpha(effect) / 255.0f), projectPoint, frameMemory);
         if (effect.WugongVfx)
         {
             const auto direction = effect.TravelTarget - effect.TravelOrigin;
@@ -367,9 +368,10 @@ void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phas
 }
 
 void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
-    const std::function<std::optional<Pointf>(Pointf)>& project)
+    const std::function<std::optional<Pointf>(Pointf)>& project,
+    std::pmr::memory_resource* frameMemory)
 {
-    BattleVfxGeometry projected;
+    std::pmr::vector<BattleVfxStroke> projected(frameMemory);
     projected.reserve(geometry.size());
     for (const auto& stroke : geometry)
     {
@@ -378,17 +380,17 @@ void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
         if (!from || !to || !edge) continue;
         projected.push_back({*from, *to, stroke.color, std::max(.7f, (*edge - *from).norm())});
     }
-    drawBattleVfx(projected, {});
+    drawBattleVfx(projected, {}, 1.0f, 0.0f, 1.0f, 1.0f, frameMemory);
 }
 
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor, float scale,
-    float angle, float lengthScale, float alpha)
+    float angle, float lengthScale, float alpha, std::pmr::memory_resource* frameMemory)
 {
-    // 每段使用透明羽化邊的彩色四邊形，一次提交，重用暫存緩衝避免每幀配置。
-    static std::vector<SDL_Vertex> vertices;
-    static std::vector<int> indices;
-    vertices.clear();
-    indices.clear();
+    // 每段使用透明羽化邊的彩色四邊形，借用單幀記憶體池一次提交，不保留靜態暫存向量。
+    std::pmr::vector<SDL_Vertex> vertices(frameMemory);
+    std::pmr::vector<int> indices(frameMemory);
+    vertices.reserve(geometry.size() * 8);
+    indices.reserve(geometry.size() * 18);
     const float cos = std::cos(angle), sin = std::sin(angle);
     const auto project = [&](Pointf p)
     {

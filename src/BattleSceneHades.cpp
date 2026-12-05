@@ -927,7 +927,8 @@ void BattleSceneHades::drawGroundSlams(const std::function<std::optional<Pointf>
 
 void BattleSceneHades::drawWugongEffects(
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-    const std::function<std::optional<Pointf>(Pointf)>& projectPoint) const
+    const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
+    std::pmr::memory_resource* frameMemory) const
 {
     for (const auto& unit : scene_units_.runtimeUnits())
     {
@@ -944,7 +945,8 @@ void BattleSceneHades::drawWugongEffects(
         Pointf position = effect.Pos;
         if (effect.FollowUnitId >= 0)
             position += scene_units_.requireRuntimeUnit(effect.FollowUnitId).motion.position;
-        if (effectVisibleInFog(effect, position)) drawBattleAttackEffect(effect, position, project, projectPoint);
+        if (effectVisibleInFog(effect, position))
+            drawBattleAttackEffect(effect, position, project, projectPoint, frameMemory);
     }
 }
 
@@ -1239,8 +1241,6 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         return world_x >= clear_rect.x && world_x <= clear_rect.x + clear_rect.w
             && world_y >= clear_rect.y && world_y <= clear_rect.y + clear_rect.h;
     };
-    const float viewScaleX = (rect0.w > 0) ? float(rect1.w) / rect0.w : 1.0f;
-    const float viewScaleY = (rect0.h > 0) ? float(rect1.h) / rect0.h : 1.0f;
     auto renderWorldX = [&](double world_x) -> int
     {
         return rect1.x + int(world_x - baseRect0.x);
@@ -1630,58 +1630,47 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     }
     engine->renderSquareTextures(status_bar_draws_);
 
-    // World→UI coordinate transform for deferred text rendering.
-    // world coords live on the battle map; rect0→rect1 maps them to the scene texture (w x h).
-    // The scene texture is then stretched to fill the main texture (ui_w x ui_h).
-    int ui_w = engine->getUIWidth();
-    int ui_h = engine->getUIHeight();
-    float sceneToUiX = (w > 0) ? float(ui_w) / w : 1.0f;
-    float sceneToUiY = (h > 0) ? float(ui_h) / h : 1.0f;
-    auto worldToUiX = [&](double wx) -> int
-    {
-        return int((rect1.x + (wx - rect0.x) * viewScaleX) * sceneToUiX);
-    };
-    auto worldToUiY = [&](double wy) -> int
-    {
-        return int((rect1.y + (wy - rect0.y) * viewScaleY) * sceneToUiY);
-    };
-    float sizeScale = viewScaleX * sceneToUiX;
+    const int ui_w = engine->getUIWidth();
+    const int ui_h = engine->getUIHeight();
+    const std::optional<Rect> zoomSource = zoomBlend > 0.0f
+        ? std::optional{BattleSceneRenderMath::classicZoomSourceRect(baseRect0, rect0, rect1, w, h)}
+        : std::nullopt;
+    const Rect activeSceneSource = zoomSource.value_or(Rect{0, 0, w, h});
+    const auto overlay = BattleSceneRenderMath::makeClassicOverlayTransform(
+        baseRect0, rect1, activeSceneSource, ui_w, ui_h);
+    const float sizeScale = overlay.scale.x;
 
     std::pmr::vector<BattleAirTearingRing> rings(frameMemory);
     rings.reserve(air_tearing_.waves().size());
     for (const auto& wave : air_tearing_.waves())
     {
         if (!visibleInFog(wave.position) && (wave.targetUnitId < 0 || !unitVisibleInFog(wave.targetUnitId))) continue;
-        rings.push_back(BattleAirTearing::project(wave,
-            {(rect1.x + (wave.position.x - rect0.x) * viewScaleX) * sceneToUiX,
-                float((rect1.y + (renderGroundY(wave.position) - rect0.y) * viewScaleY) * sceneToUiY)}, sizeScale));
+        const auto center = overlay.worldToUi(wave.position.x, renderGroundY(wave.position));
+        rings.push_back(BattleAirTearing::project(wave, {center.x, center.y}, sizeScale));
     }
-    const std::optional<Rect> zoomSource = zoomBlend > 0.0f
-        ? std::optional{BattleSceneRenderMath::classicZoomSourceRect(baseRect0, rect0, rect1, w, h)}
-        : std::nullopt;
     renderRefractedBattleScene(rings, air_tearing_mesh_, frameMemory, zoomSource);
 
     const auto projectUiPoint = [&](Pointf position) -> Pointf
     {
-        return {float(worldToUiX(position.x)), float(worldToUiY(renderGroundY(position)))};
+        const auto p = overlay.worldToUi(position.x, renderGroundY(position));
+        return {p.x, p.y};
     };
     drawWugongEffects([&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
     {
         return BattleVfxProjection{projectUiPoint(position),
             BattleSceneRenderMath::projectedProjectileAngle({0, 0}, {direction.x, direction.y * .5f}), sizeScale};
-    }, projectUiPoint);
+    }, projectUiPoint, frameMemory);
 
     for (const auto& info : draw_infos)
     {
         if (info.unitId < 0) continue;
-        const float scaleX = viewScaleX * sceneToUiX;
-        const float scaleY = viewScaleY * sceneToUiY;
+        const auto anchor = overlay.worldToUi(info.p.x, renderGroundY(info.p));
         // 動作圖含有大片透明留白與武器特效；命中區域只涵蓋棋子本體。
         const float height = std::min(128.0f, float(info.tex->dy));
         piece_hit_targets_.push_back({info.unitId,
-            {worldToUiX(info.p.x) - 36 * scaleX,
-                worldToUiY(renderGroundY(info.p)) - height * scaleY,
-                72 * scaleX, (height + 8) * scaleY}});
+            {anchor.x - 36 * overlay.scale.x,
+                anchor.y - height * overlay.scale.y,
+                72 * overlay.scale.x, (height + 8) * overlay.scale.y}});
     }
 
     // Text effects (damage numbers etc.) - deferred for crisp rendering
@@ -1694,10 +1683,9 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             ? scene_units_.presentationPosition(text.FollowUnitId) : text.Pos;
         if (text.FollowUnitId >= 0 ? !unitVisibleInFog(text.FollowUnitId) : !visibleInFog(position)) continue;
         const int rise = text.Type == 0 ? text.Frame : 0;
-        textLabels.push_back({&text,
-            {float(worldToUiX(position.x)),
-                float(worldToUiY(renderGroundY(position) - BattleSceneRenderMath::paperFloatingTextAnchorZ()) - rise)},
-            text.Size});
+        const auto anchor = overlay.worldToUi(position.x,
+            renderGroundY(position) - BattleSceneRenderMath::paperFloatingTextAnchorZ());
+        textLabels.push_back({&text, {anchor.x, anchor.y - float(rise)}, text.Size});
     }
     drawBattleFloatingTexts(textLabels);
 
@@ -2547,7 +2535,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         const auto projected = camera.project(position);
         if (projected.z <= camera.getNearPlane()) return {};
         return Pointf{projected.x * uiScale.x, projected.y * uiScale.y};
-    });
+    }, frameMemory);
 
     /* Temporarily disabled companion labels for the texture-placement diagnostics above.
     for (const auto& [position, label] : roleTextureDebugLabels)

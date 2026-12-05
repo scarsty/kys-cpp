@@ -2,13 +2,34 @@
 #include "TextureUpload.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 
 namespace
 {
 constexpr int ShelfHeightSlack = 16;
 
-bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int allocW, int allocH, SDL_Rect& out)
+// 將來源影像複製至含 1 像素外推邊界（含四角）的目標矩形，使濾波取樣與獨立紋理 CLAMP_TO_EDGE 一致。
+void copyExtrudedPixels(Uint8* dst, int dstPitch, const Uint8* src, int srcPitch, int w, int h, int bpp)
+{
+    const auto rowBytes = static_cast<std::size_t>(w) * bpp;
+    auto writeExtrudedRow = [&](Uint8* outRow, const Uint8* inRow) {
+        std::memcpy(outRow, inRow, bpp);
+        std::memcpy(outRow + bpp, inRow, rowBytes);
+        std::memcpy(outRow + bpp + rowBytes, inRow + rowBytes - bpp, bpp);
+    };
+    writeExtrudedRow(dst, src);
+    for (int y = 0; y < h; ++y)
+    {
+        writeExtrudedRow(dst + static_cast<std::size_t>(y + 1) * dstPitch,
+            src + static_cast<std::size_t>(y) * srcPitch);
+    }
+    writeExtrudedRow(dst + static_cast<std::size_t>(h + 1) * dstPitch,
+        src + static_cast<std::size_t>(h - 1) * srcPitch);
+}
+
+bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int allocW, int allocH,
+    int& outShelfIndex, SDL_Rect& outCell)
 {
     // 優先選擇高度最接近的現有層架，減少浪費的垂直空間。
     int bestIndex = -1;
@@ -30,14 +51,16 @@ bool tryPlaceInPage(int pageW, int pageH, int& nextShelfY, auto& shelves, int al
     if (bestIndex >= 0)
     {
         auto& shelf = shelves[bestIndex];
-        out = {shelf.cursorX, shelf.y, allocW, allocH};
+        outShelfIndex = bestIndex;
+        outCell = {shelf.cursorX, shelf.y, allocW, allocH};
         shelf.cursorX += allocW;
         return true;
     }
     if (nextShelfY + allocH <= pageH && allocW <= pageW)
     {
-        shelves.push_back({nextShelfY, allocH, allocW});
-        out = {0, nextShelfY, allocW, allocH};
+        outShelfIndex = static_cast<int>(shelves.size());
+        shelves.push_back({nextShelfY, allocH, allocW, 0, {}});
+        outCell = {0, nextShelfY, allocW, allocH};
         nextShelfY += allocH;
         return true;
     }
@@ -91,12 +114,6 @@ SpriteAtlas::Page* SpriteAtlas::createPage(SDL_Renderer* renderer, std::vector<P
             SDL_DestroyTexture(texture);
             return nullptr;
         }
-        std::vector<Uint8> zeros(static_cast<std::size_t>(size) * size, 0);
-        if (!SDL_UpdateTexture(texture, nullptr, zeros.data(), size))
-        {
-            SDL_DestroyTexture(texture);
-            return nullptr;
-        }
     }
     else
     {
@@ -108,15 +125,9 @@ SpriteAtlas::Page* SpriteAtlas::createPage(SDL_Renderer* renderer, std::vector<P
             SDL_DestroyTexture(texture);
             return nullptr;
         }
-        std::vector<Uint8> zeros(static_cast<std::size_t>(size) * size * 4, 0);
-        if (!SDL_UpdateTexture(texture, nullptr, zeros.data(), size * 4))
-        {
-            SDL_DestroyTexture(texture);
-            return nullptr;
-        }
     }
 
-    pages.push_back(Page{texture, size, size, 0, {}});
+    pages.push_back(Page{texture, size, size, indexedMask ? 1 : 4, 0, {}, {}, false});
     return &pages.back();
 }
 
@@ -125,23 +136,155 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
 {
     const int allocW = w + Padding * 2;
     const int allocH = h + Padding * 2;
+    const int pageLimit = effectivePageSize(renderer);
+    if (pageLimit <= 0 || allocW > pageLimit || allocH > pageLimit)
+    {
+        return {};
+    }
     for (auto it = pages.rbegin(); it != pages.rend(); ++it)
     {
+        int shelfIndex = -1;
         SDL_Rect cell{};
-        if (tryPlaceInPage(it->width, it->height, it->nextShelfY, it->shelves, allocW, allocH, cell))
+        if (tryPlaceInPage(it->width, it->height, it->nextShelfY, it->shelves, allocW, allocH, shelfIndex, cell))
         {
-            return {&*it, {cell.x + Padding, cell.y + Padding, w, h}};
+            return {&*it, shelfIndex, cell, {cell.x + Padding, cell.y + Padding, w, h}};
         }
     }
     if (auto* page = createPage(renderer, pages, indexedMask))
     {
+        int shelfIndex = -1;
         SDL_Rect cell{};
-        if (tryPlaceInPage(page->width, page->height, page->nextShelfY, page->shelves, allocW, allocH, cell))
+        if (tryPlaceInPage(page->width, page->height, page->nextShelfY, page->shelves, allocW, allocH, shelfIndex, cell))
         {
-            return {page, {cell.x + Padding, cell.y + Padding, w, h}};
+            return {page, shelfIndex, cell, {cell.x + Padding, cell.y + Padding, w, h}};
         }
     }
     return {};
+}
+
+bool SpriteAtlas::uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell,
+    const Uint8* srcPixels, int srcPitch, int srcW, int srcH, int bpp)
+{
+    const int dstPitch = cell.w * bpp;
+    const auto totalBytes = static_cast<std::size_t>(dstPitch) * cell.h;
+    if (batch_depth_ > 0)
+    {
+        const std::size_t offset = page.batchBytes.size();
+        page.batchBytes.resize(offset + totalBytes);
+        copyExtrudedPixels(page.batchBytes.data() + offset, dstPitch, srcPixels, srcPitch, srcW, srcH, bpp);
+        page.shelves[shelfIndex].pending.push_back({cell.x, cell.y, cell.w, cell.h, offset});
+        page.dirty = true;
+        return true;
+    }
+
+    scratch_upload_.resize(totalBytes);
+    copyExtrudedPixels(scratch_upload_.data(), dstPitch, srcPixels, srcPitch, srcW, srcH, bpp);
+    const bool ok = SDL_UpdateTexture(page.texture, &cell, scratch_upload_.data(), dstPitch);
+    page.shelves[shelfIndex].dirtyStartX = page.shelves[shelfIndex].cursorX;
+    return ok;
+}
+
+void SpriteAtlas::flushPage(Page& page)
+{
+    if (!page.dirty) return;
+    const int bpp = page.bytesPerPixel;
+
+    // 將多層從 x=0 起算的新增層架合併成單一連續區域一次上傳，減少 D3D 暫存紋理建立次數。
+    std::size_t i = 0;
+    while (i < page.shelves.size())
+    {
+        if (page.shelves[i].pending.empty())
+        {
+            ++i;
+            continue;
+        }
+        if (page.shelves[i].dirtyStartX == 0)
+        {
+            std::size_t j = i;
+            int maxX = 0;
+            const int bandTop = page.shelves[i].y;
+            int bandBottom = bandTop;
+            while (j < page.shelves.size() && !page.shelves[j].pending.empty() && page.shelves[j].dirtyStartX == 0)
+            {
+                maxX = std::max(maxX, page.shelves[j].cursorX);
+                bandBottom = page.shelves[j].y + page.shelves[j].height;
+                ++j;
+            }
+            const int bandH = bandBottom - bandTop;
+            const int pitch = maxX * bpp;
+            scratch_upload_.assign(static_cast<std::size_t>(pitch) * bandH, 0);
+            for (std::size_t k = i; k < j; ++k)
+            {
+                auto& shelf = page.shelves[k];
+                for (const auto& w : shelf.pending)
+                {
+                    const int srcPitch = w.w * bpp;
+                    const Uint8* src = page.batchBytes.data() + w.byteOffset;
+                    for (int row = 0; row < w.h; ++row)
+                    {
+                        std::memcpy(
+                            scratch_upload_.data() + static_cast<std::size_t>(w.y - bandTop + row) * pitch
+                                + static_cast<std::size_t>(w.x) * bpp,
+                            src + static_cast<std::size_t>(row) * srcPitch,
+                            srcPitch);
+                    }
+                }
+                shelf.pending.clear();
+                shelf.dirtyStartX = shelf.cursorX;
+            }
+            const SDL_Rect rect{0, bandTop, maxX, bandH};
+            SDL_UpdateTexture(page.texture, &rect, scratch_upload_.data(), pitch);
+            i = j;
+        }
+        else
+        {
+            auto& shelf = page.shelves[i];
+            const int spanX = shelf.dirtyStartX;
+            const int spanW = shelf.cursorX - spanX;
+            const int spanH = shelf.height;
+            const int pitch = spanW * bpp;
+            scratch_upload_.assign(static_cast<std::size_t>(pitch) * spanH, 0);
+            for (const auto& w : shelf.pending)
+            {
+                const int srcPitch = w.w * bpp;
+                const Uint8* src = page.batchBytes.data() + w.byteOffset;
+                for (int row = 0; row < w.h; ++row)
+                {
+                    std::memcpy(
+                        scratch_upload_.data() + static_cast<std::size_t>(w.y - shelf.y + row) * pitch
+                            + static_cast<std::size_t>(w.x - spanX) * bpp,
+                        src + static_cast<std::size_t>(row) * srcPitch,
+                        srcPitch);
+                }
+            }
+            const SDL_Rect rect{spanX, shelf.y, spanW, spanH};
+            SDL_UpdateTexture(page.texture, &rect, scratch_upload_.data(), pitch);
+            shelf.pending.clear();
+            shelf.dirtyStartX = shelf.cursorX;
+            ++i;
+        }
+    }
+    page.batchBytes.clear();
+    page.batchBytes.shrink_to_fit();
+    page.dirty = false;
+}
+
+void SpriteAtlas::beginBatch()
+{
+    ++batch_depth_;
+}
+
+void SpriteAtlas::endBatch()
+{
+    if (batch_depth_ <= 0) return;
+    --batch_depth_;
+    if (batch_depth_ == 0) flush();
+}
+
+void SpriteAtlas::flush()
+{
+    for (auto& page : color_pages_) flushPage(page);
+    for (auto& page : mask_pages_) flushPage(page);
 }
 
 SpriteAtlasRegion SpriteAtlas::packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface)
@@ -151,8 +294,12 @@ SpriteAtlasRegion SpriteAtlas::packRgba(SDL_Renderer* renderer, const SDL_Surfac
 
     const auto slot = allocateSlot(renderer, color_pages_, false, rgbaSurface.w, rgbaSurface.h);
     if (!slot.page) return {};
-    if (!SDL_UpdateTexture(slot.page->texture, &slot.rect, rgbaSurface.pixels, rgbaSurface.pitch))
+    if (!uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell,
+            static_cast<const Uint8*>(rgbaSurface.pixels), rgbaSurface.pitch,
+            rgbaSurface.w, rgbaSurface.h, 4))
+    {
         return {};
+    }
     return {slot.page->texture, slot.rect, true};
 }
 
@@ -161,21 +308,17 @@ SpriteAtlasRegion SpriteAtlas::packWhiteMask(SDL_Renderer* renderer, int w, int 
 {
     if (!renderer || !alphaData || !canPack(w, h)) return {};
 
-    if (indexed_mask_supported_)
+    if (rendererSupportsNativeIndex8(renderer))
     {
         const auto slot = allocateSlot(renderer, mask_pages_, true, w, h);
         if (slot.page)
         {
-            if (SDL_UpdateTexture(slot.page->texture, &slot.rect, alphaData, alphaPitch))
+            if (uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, alphaData, alphaPitch, w, h, 1))
                 return {slot.page->texture, slot.rect, true};
-        }
-        else if (mask_pages_.empty())
-        {
-            indexed_mask_supported_ = false;
         }
     }
 
-    // 若後端不支援 INDEX8 調色盤紋理，改封裝進 RGBA32 圖集頁。
+    // 若後端未宣告原生支援 INDEX8，直接封裝進 RGBA32 圖集頁，避免 SDL 軟體模擬整頁轉換。
     scratch_rgba_.resize(static_cast<std::size_t>(w) * h * 4);
     for (int y = 0; y < h; ++y)
     {
@@ -191,7 +334,7 @@ SpriteAtlasRegion SpriteAtlas::packWhiteMask(SDL_Renderer* renderer, int w, int 
     }
     const auto slot = allocateSlot(renderer, color_pages_, false, w, h);
     if (!slot.page) return {};
-    if (!SDL_UpdateTexture(slot.page->texture, &slot.rect, scratch_rgba_.data(), w * 4))
+    if (!uploadOrQueue(*slot.page, slot.shelfIndex, slot.cell, scratch_rgba_.data(), w * 4, w, h, 4))
         return {};
     return {slot.page->texture, slot.rect, true};
 }
@@ -202,5 +345,5 @@ void SpriteAtlas::clear()
     color_pages_.clear();
     for (auto& page : mask_pages_) SDL_DestroyTexture(page.texture);
     mask_pages_.clear();
-    indexed_mask_supported_ = true;
+    batch_depth_ = 0;
 }

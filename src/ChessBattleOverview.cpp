@@ -287,7 +287,7 @@ private:
                 portraits.emplace("chess-synergies", definition->iconId);
             }
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
-        textureGroupLoad("介面圖示", "chess-preparation");
+        textureGroupLoad("介面圖示", "chess-preparation", true);
         if (SystemSettings::getInstance()->data().paperBattleView) textureLoad("戰場天空", PaperSky::PanoramaGroup, 0);
         textureGroupLoad("戰場雲層", "cloud", true);
         std::set<int> effects;

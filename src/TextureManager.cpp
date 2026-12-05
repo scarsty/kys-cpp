@@ -183,26 +183,34 @@ static bool allowSpriteAtlasGroup(const std::string& path)
 static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,
     bool fightSprite)
 {
-    const bool trim = trimIconGroup(group.path);
-    const auto readArchive = [&](auto& archive) -> std::optional<TextureWarpper::RawSource> {
+    TextureWarpper::RawSource source;
+    source.trimTransparent = trimIconGroup(group.path);
+    source.fightSprite = fightSprite;
+
+    auto appendArchive = [&](auto& archive) {
         for (const char* ext : {".webp", ".png"})
         {
             auto bytes = archive.readFile(base + ext);
             if (!bytes.empty())
-                return TextureWarpper::RawSource{std::move(bytes), {}, trim, fightSprite};
+                source.candidates.push_back({std::move(bytes), {}});
         }
-        return std::nullopt;
     };
-    if (group.zip.opened()) return readArchive(group.zip);
-    if (group.atlas.opened())
-        if (auto found = readArchive(group.atlas)) return found;
-    for (const char* ext : {".webp", ".png"})
+    if (group.zip.opened())
     {
-        std::string filename = group.path + "/" + base + ext;
-        if (filefunc::fileExist(filename))
-            return TextureWarpper::RawSource{{}, std::move(filename), trim, fightSprite};
+        appendArchive(group.zip);
     }
-    return std::nullopt;
+    else
+    {
+        if (group.atlas.opened()) appendArchive(group.atlas);
+        for (const char* ext : {".webp", ".png"})
+        {
+            std::string filename = group.path + "/" + base + ext;
+            if (filefunc::fileExist(filename))
+                source.candidates.push_back({{}, std::move(filename)});
+        }
+    }
+    if (source.candidates.empty()) return std::nullopt;
+    return source;
 }
 
 static bool uploadDecodedFrame(const DecodedSpriteSurface& decoded, bool allowAtlas, bool uploadWhite,
@@ -246,7 +254,9 @@ static bool uploadDecodedFrame(const DecodedSpriteSurface& decoded, bool allowAt
         }
         if (!outWhite)
         {
-            outWhite = createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
+            outWhite = !decoded.whiteAlpha.empty()
+                ? createWhiteMaskTextureFromAlpha(renderer, rgba.w, rgba.h, decoded.whiteAlpha.data(), rgba.w)
+                : createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
             if (outWhite)
             {
                 outWhiteRect = {0, 0, rgba.w, rgba.h};
@@ -266,11 +276,14 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource() con
 
 DecodedSpriteSurface TextureWarpper::decodeRawSource(const RawSource& source)
 {
-    if (!source.bytes.empty())
+    for (const auto& candidate : source.candidates)
     {
-        return decodeSpriteFromMemory(source.bytes, source.trimTransparent, source.fightSprite, source.fightSprite);
+        DecodedSpriteSurface decoded = !candidate.bytes.empty()
+            ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, source.fightSprite)
+            : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, source.fightSprite);
+        if (decoded.rgba) return decoded;
     }
-    return decodeSpriteFromFile(source.filename, source.trimTransparent, source.fightSprite, source.fightSprite);
+    return {};
 }
 
 void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded)
@@ -367,7 +380,10 @@ void TextureWarpper::createWhiteTexture()
                 return;
             }
         }
-        tex_white = createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
+        tex_white = !decoded.whiteAlpha.empty()
+            ? createWhiteMaskTextureFromAlpha(renderer, decoded.rgba->w, decoded.rgba->h,
+                decoded.whiteAlpha.data(), decoded.rgba->w)
+            : createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
         if (tex_white)
         {
             tex_white_rect = {0, 0, decoded.rgba->w, decoded.rgba->h};

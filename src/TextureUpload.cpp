@@ -1,35 +1,67 @@
 #include "TextureUpload.h"
 
 #include <SDL3_image/SDL_image.h>
+#include <png.h>
+#include <webp/decode.h>
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <fstream>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace
 {
-SDL_Rect textureAlphaBounds(const SDL_Surface& surface)
+// 單次掃描同時計算非透明邊界與白光罩 alpha 通道，避免多次遍歷像素。
+void analyzeRgbaAlpha(const SDL_Surface& surface, SDL_Rect* outBounds, std::vector<Uint8>* outAlpha)
 {
     if (SDL_MUSTLOCK(&surface))
-        return {0, 0, surface.w, surface.h};
+    {
+        if (outBounds) *outBounds = {0, 0, surface.w, surface.h};
+        if (outAlpha) outAlpha->clear();
+        return;
+    }
 
+    if (outAlpha) outAlpha->resize(static_cast<std::size_t>(surface.w) * surface.h);
     int left = surface.w, right = 0, top = surface.h, bottom = 0;
     const auto* row = static_cast<const Uint8*>(surface.pixels);
     for (int y = 0; y < surface.h; ++y, row += surface.pitch)
     {
-        int x = 0;
-        while (x < surface.w && row[x * 4 + 3] == 0) ++x;
-        if (x == surface.w) continue;
-        left = std::min(left, x);
-        top = std::min(top, y);
-        bottom = y + 1;
-        int end = surface.w;
-        while (end > right && row[(end - 1) * 4 + 3] == 0) --end;
-        right = std::max(right, end);
+        if (outAlpha)
+        {
+            auto* dst = outAlpha->data() + static_cast<std::size_t>(y) * surface.w;
+            for (int x = 0; x < surface.w; ++x)
+            {
+                const Uint8 a = row[x * 4 + 3];
+                dst[x] = a;
+                if (outBounds && a != 0)
+                {
+                    left = std::min(left, x);
+                    right = std::max(right, x + 1);
+                    top = std::min(top, y);
+                    bottom = y + 1;
+                }
+            }
+        }
+        else if (outBounds)
+        {
+            int x = 0;
+            while (x < surface.w && row[x * 4 + 3] == 0) ++x;
+            if (x == surface.w) continue;
+            left = std::min(left, x);
+            top = std::min(top, y);
+            bottom = y + 1;
+            int end = surface.w;
+            while (end > right && row[(end - 1) * 4 + 3] == 0) --end;
+            right = std::max(right, end);
+        }
     }
-    if (bottom == 0) return {};
-    return {left, top, right - left, bottom - top};
+    if (outBounds)
+    {
+        *outBounds = bottom == 0 ? SDL_Rect{} : SDL_Rect{left, top, right - left, bottom - top};
+    }
 }
 
 // 圖示以可見內容決定尺寸；只在載入時掃描，不放大按鈕或改變命中範圍。
@@ -63,6 +95,73 @@ SDL_Surface* trimIconSurface(SDL_Surface* surface)
     return trimmed;
 }
 
+SDL_Surface* tryDecodePngDirect(std::span<const char> bytes)
+{
+    if (bytes.size() < 8
+        || png_sig_cmp(reinterpret_cast<png_const_bytep>(bytes.data()), 0, 8) != 0)
+    {
+        return nullptr;
+    }
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_memory(&image, bytes.data(), bytes.size()))
+    {
+        png_image_free(&image);
+        return nullptr;
+    }
+    image.format = PNG_FORMAT_RGBA;
+    auto* surface = SDL_CreateSurface(static_cast<int>(image.width), static_cast<int>(image.height),
+        SDL_PIXELFORMAT_RGBA32);
+    if (!surface)
+    {
+        png_image_free(&image);
+        return nullptr;
+    }
+    if (!png_image_finish_read(&image, nullptr, surface->pixels, surface->pitch, nullptr))
+    {
+        SDL_DestroySurface(surface);
+        png_image_free(&image);
+        return nullptr;
+    }
+    png_image_free(&image);
+    return surface;
+}
+
+SDL_Surface* tryDecodeWebpDirect(std::span<const char> bytes)
+{
+    if (bytes.size() < 12
+        || std::memcmp(bytes.data(), "RIFF", 4) != 0
+        || std::memcmp(bytes.data() + 8, "WEBP", 4) != 0)
+    {
+        return nullptr;
+    }
+    const auto* raw = reinterpret_cast<const uint8_t*>(bytes.data());
+    int width{}, height{};
+    if (!WebPGetInfo(raw, bytes.size(), &width, &height) || width <= 0 || height <= 0)
+    {
+        return nullptr;
+    }
+    auto* surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
+    if (!surface) return nullptr;
+    if (!WebPDecodeRGBAInto(raw, bytes.size(), static_cast<uint8_t*>(surface->pixels),
+            static_cast<std::size_t>(surface->pitch) * height, surface->pitch))
+    {
+        SDL_DestroySurface(surface);
+        return nullptr;
+    }
+    return surface;
+}
+
+SDL_Surface* decodeWithSdlImageLocked(std::span<const char> bytes)
+{
+    // SDL_image 內部 codec 初始化計數器非原子操作，退回路徑必須跨執行緒互斥。
+    static std::mutex sdlImageMutex;
+    std::lock_guard lock(sdlImageMutex);
+    auto* rw = SDL_IOFromConstMem(bytes.data(), bytes.size());
+    if (!rw) return nullptr;
+    return IMG_Load_IO(rw, true);
+}
+
 DecodedSpriteSurface finalizeDecodedSurface(SDL_Surface* raw, bool trimTransparent,
     bool computeAlphaBounds, bool extractWhiteAlpha)
 {
@@ -85,20 +184,16 @@ DecodedSpriteSurface finalizeDecodedSurface(SDL_Surface* raw, bool trimTranspare
     }
 
     const auto& rgba = *result.rgba;
-    if (computeAlphaBounds)
+    if (hasColorKey)
     {
-        result.alphaBounds = hasColorKey ? SDL_Rect{0, 0, rgba.w, rgba.h} : textureAlphaBounds(rgba);
+        if (computeAlphaBounds) result.alphaBounds = {0, 0, rgba.w, rgba.h};
+        if (extractWhiteAlpha) analyzeRgbaAlpha(rgba, nullptr, &result.whiteAlpha);
     }
-    if (extractWhiteAlpha && !SDL_MUSTLOCK(&rgba))
+    else if (computeAlphaBounds || extractWhiteAlpha)
     {
-        result.whiteAlpha.resize(static_cast<std::size_t>(rgba.w) * rgba.h);
-        const auto* row = static_cast<const Uint8*>(rgba.pixels);
-        for (int y = 0; y < rgba.h; ++y, row += rgba.pitch)
-        {
-            auto* dst = result.whiteAlpha.data() + static_cast<std::size_t>(y) * rgba.w;
-            for (int x = 0; x < rgba.w; ++x)
-                dst[x] = row[x * 4 + 3];
-        }
+        analyzeRgbaAlpha(rgba,
+            computeAlphaBounds ? &result.alphaBounds : nullptr,
+            extractWhiteAlpha ? &result.whiteAlpha : nullptr);
     }
     return result;
 }
@@ -122,20 +217,43 @@ SDL_Palette* whiteAlphaPalette()
     return palette.get();
 }
 
+bool rendererSupportsNativeIndex8(SDL_Renderer* renderer)
+{
+    if (!renderer) return false;
+    const auto props = SDL_GetRendererProperties(renderer);
+    if (!props) return false;
+    const auto* formats = static_cast<const SDL_PixelFormat*>(
+        SDL_GetPointerProperty(props, SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER, nullptr));
+    if (!formats) return false;
+    for (int i = 0; formats[i] != SDL_PIXELFORMAT_UNKNOWN; ++i)
+    {
+        if (formats[i] == SDL_PIXELFORMAT_INDEX8) return true;
+    }
+    return false;
+}
+
 DecodedSpriteSurface decodeSpriteFromMemory(std::span<const char> bytes, bool trimTransparent,
     bool computeAlphaBounds, bool extractWhiteAlpha)
 {
     if (bytes.empty()) return {};
-    auto* rw = SDL_IOFromConstMem(bytes.data(), bytes.size());
-    if (!rw) return {};
-    return finalizeDecodedSurface(IMG_Load_IO(rw, true), trimTransparent, computeAlphaBounds, extractWhiteAlpha);
+    SDL_Surface* raw = tryDecodePngDirect(bytes);
+    if (!raw) raw = tryDecodeWebpDirect(bytes);
+    if (!raw) raw = decodeWithSdlImageLocked(bytes);
+    return finalizeDecodedSurface(raw, trimTransparent, computeAlphaBounds, extractWhiteAlpha);
 }
 
 DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trimTransparent,
     bool computeAlphaBounds, bool extractWhiteAlpha)
 {
     if (filename.empty()) return {};
-    return finalizeDecodedSurface(IMG_Load(filename.c_str()), trimTransparent, computeAlphaBounds, extractWhiteAlpha);
+    std::ifstream input(filename, std::ios::binary | std::ios::ate);
+    if (!input) return {};
+    const auto size = input.tellg();
+    if (size <= 0) return {};
+    std::vector<char> bytes(static_cast<std::size_t>(size));
+    input.seekg(0);
+    if (!input.read(bytes.data(), size)) return {};
+    return decodeSpriteFromMemory(bytes, trimTransparent, computeAlphaBounds, extractWhiteAlpha);
 }
 
 void whitenTextureSurface(SDL_Surface* surface)
@@ -192,7 +310,12 @@ SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surf
     // SDL 處理色鍵轉透明度及最終紋理色彩空間；轉換不將調色烘入像素。
     auto* upload = converted ? converted : surface;
     if (alphaBounds)
-        *alphaBounds = hasColorKey ? SDL_Rect{0, 0, upload->w, upload->h} : textureAlphaBounds(*upload);
+    {
+        if (hasColorKey)
+            *alphaBounds = {0, 0, upload->w, upload->h};
+        else
+            analyzeRgbaAlpha(*upload, alphaBounds, nullptr);
+    }
     auto* texture = SDL_CreateTextureFromSurface(renderer, upload);
     // 格式轉換會重設混合模式，必須恢復原始上傳的有效狀態。
     if (texture && (!SDL_SetTextureBlendMode(texture, hasColorKey ? SDL_BLENDMODE_BLEND : blendMode)
@@ -203,6 +326,53 @@ SDL_Texture* createNormalizedTextureFromSurface(SDL_Renderer* renderer, SDL_Surf
         texture = nullptr;
     }
     SDL_DestroySurface(converted);
+    return texture;
+}
+
+SDL_Texture* createWhiteMaskTextureFromAlpha(SDL_Renderer* renderer, int w, int h,
+    const Uint8* alphaData, int alphaPitch)
+{
+    if (!renderer || !alphaData || w <= 0 || h <= 0) return nullptr;
+
+    if (rendererSupportsNativeIndex8(renderer))
+    {
+        if (auto* palette = whiteAlphaPalette())
+        {
+            auto* indexed = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_INDEX8, SDL_TEXTUREACCESS_STATIC, w, h);
+            if (indexed)
+            {
+                if (SDL_SetTexturePalette(indexed, palette)
+                    && SDL_SetTextureBlendMode(indexed, SDL_BLENDMODE_BLEND)
+                    && SDL_UpdateTexture(indexed, nullptr, alphaData, alphaPitch))
+                {
+                    return indexed;
+                }
+                SDL_DestroyTexture(indexed);
+            }
+        }
+    }
+
+    auto* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+    if (!texture) return nullptr;
+    std::vector<Uint8> rgba(static_cast<std::size_t>(w) * h * 4);
+    for (int y = 0; y < h; ++y)
+    {
+        const auto* src = alphaData + static_cast<std::size_t>(y) * alphaPitch;
+        auto* dst = rgba.data() + static_cast<std::size_t>(y) * w * 4;
+        for (int x = 0; x < w; ++x)
+        {
+            dst[x * 4 + 0] = 255;
+            dst[x * 4 + 1] = 255;
+            dst[x * 4 + 2] = 255;
+            dst[x * 4 + 3] = src[x];
+        }
+    }
+    if (!SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND)
+        || !SDL_UpdateTexture(texture, nullptr, rgba.data(), w * 4))
+    {
+        SDL_DestroyTexture(texture);
+        return nullptr;
+    }
     return texture;
 }
 
@@ -219,32 +389,13 @@ SDL_Texture* createWhiteMaskTextureFromSurface(SDL_Renderer* renderer, SDL_Surfa
         if (!converted) return nullptr;
     }
     const auto& source = converted ? *converted : *surface;
-
-    if (auto* palette = whiteAlphaPalette())
+    std::vector<Uint8> alpha;
+    analyzeRgbaAlpha(source, nullptr, &alpha);
+    if (!alpha.empty())
     {
-        auto* indexed = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_INDEX8, SDL_TEXTUREACCESS_STATIC,
-            source.w, source.h);
-        if (indexed)
-        {
-            std::vector<Uint8> alpha(static_cast<std::size_t>(source.w) * source.h);
-            const auto* row = static_cast<const Uint8*>(source.pixels);
-            for (int y = 0; y < source.h; ++y, row += source.pitch)
-            {
-                auto* dst = alpha.data() + static_cast<std::size_t>(y) * source.w;
-                for (int x = 0; x < source.w; ++x)
-                    dst[x] = row[x * 4 + 3];
-            }
-            if (SDL_SetTexturePalette(indexed, palette)
-                && SDL_SetTextureBlendMode(indexed, SDL_BLENDMODE_BLEND)
-                && SDL_UpdateTexture(indexed, nullptr, alpha.data(), source.w))
-            {
-                return indexed;
-            }
-            SDL_DestroyTexture(indexed);
-        }
+        return createWhiteMaskTextureFromAlpha(renderer, source.w, source.h, alpha.data(), source.w);
     }
 
-    // 調色盤紋理不支援時退回 RGBA32 白色光罩，保留原始表面不變。
     if (!converted)
     {
         converted.reset(SDL_ConvertSurface(surface, SDL_PIXELFORMAT_RGBA32));

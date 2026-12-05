@@ -156,7 +156,8 @@ private:
     bool renderPaperProjectedPlane(const Camera& camera, Texture* texture, std::span<const Pointf> world,
         std::span<const FPoint> source, int columns, int rows, Color color, const BattleFogOfWar* lighting = nullptr);
     void drawWugongEffects(const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-        const std::function<std::optional<Pointf>(Pointf)>& projectPoint) const;
+        const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
+        std::pmr::memory_resource* frameMemory) const;
     void drawGroundSlams(const std::function<std::optional<Pointf>(Pointf)>& project,
         std::pmr::memory_resource* frameMemory) const;
 

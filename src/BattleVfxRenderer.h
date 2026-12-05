@@ -26,7 +26,8 @@ private:
 
 void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
     const std::function<std::optional<BattleVfxProjection>(Pointf, Pointf)>& project,
-    const std::function<std::optional<Pointf>(Pointf)>& projectPoint);
+    const std::function<std::optional<Pointf>(Pointf)>& projectPoint,
+    std::pmr::memory_resource* frameMemory = std::pmr::get_default_resource());
 
 void drawBattleGroundSlam(const BattleGroundSlamWave& wave,
     const std::function<std::optional<Pointf>(Pointf)>& project);
@@ -58,9 +59,11 @@ private:
 };
 
 void drawBattleVfx(std::span<const BattleVfxStroke> geometry, Pointf anchor,
-    float scale = 1.0f, float angle = 0.0f, float lengthScale = 1.0f, float alpha = 1.0f);
+    float scale = 1.0f, float angle = 0.0f, float lengthScale = 1.0f, float alpha = 1.0f,
+    std::pmr::memory_resource* frameMemory = std::pmr::get_default_resource());
 void drawBattleProjectedVfx(std::span<const BattleVfxStroke> geometry,
-    const std::function<std::optional<Pointf>(Pointf)>& project);
+    const std::function<std::optional<Pointf>(Pointf)>& project,
+    std::pmr::memory_resource* frameMemory = std::pmr::get_default_resource());
 
 void drawBattleVfxSprite(int eftId, int frame, Pointf anchor, float scale = 1.0f,
     float angle = 0.0f, float reveal = 1.0f, float alpha = 1.0f);

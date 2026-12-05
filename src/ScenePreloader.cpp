@@ -214,6 +214,7 @@ struct TextureLoadBatch::ParallelDecodeState
 {
 #ifndef __EMSCRIPTEN__
     static constexpr std::size_t Lookahead = 32;
+    static constexpr std::size_t MaxReadsPerAdvance = 4;
     struct PendingDecode
     {
         std::size_t pendingIndex{};
@@ -246,7 +247,12 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
     {
         auto& state = *parallel_;
         if (state.queuedUntil < index_) state.queuedUntil = index_;
-        const std::size_t limit = std::min(pending_.size(), index_ + ParallelDecodeState::Lookahead);
+        // 每次推進限制壓縮檔讀取量，避免單一 advance 超過幀預算或阻塞輸入。
+        const std::size_t limit = std::min({
+            pending_.size(),
+            index_ + ParallelDecodeState::Lookahead,
+            state.queuedUntil + ParallelDecodeState::MaxReadsPerAdvance,
+        });
         while (state.queuedUntil < limit)
         {
             auto* nextTex = pending_[state.queuedUntil];
@@ -267,12 +273,16 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
         }
         if (!state.inflight.empty() && state.inflight.front().pendingIndex == index_)
         {
-            auto entry = std::move(state.inflight.front());
-            state.inflight.pop_front();
-            auto* texture = pending_[index_];
-            if (entry.future)
+            auto& front = state.inflight.front();
+            if (front.future)
             {
-                const auto decoded = entry.future->get();
+                if (front.future->wait_for(std::chrono::microseconds(500)) != std::future_status::ready)
+                {
+                    return {.state = LoadState::Waiting};
+                }
+                const auto decoded = front.future->get();
+                state.inflight.pop_front();
+                auto* texture = pending_[index_];
                 if (decoded.rgba)
                 {
                     texture->applyPrimaryDecoded(decoded);
@@ -282,6 +292,10 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
                         return progress();
                     }
                 }
+            }
+            else
+            {
+                state.inflight.pop_front();
             }
         }
     }
@@ -295,6 +309,7 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
 void advanceForFrame(LoadQueue& loads, bool& retryRequested)
 {
     if (loads.complete()) return;
+    SpriteAtlas::ScopedBatch atlasBatch(Engine::getInstance()->spriteAtlas());
 #ifdef __EMSCRIPTEN__
     constexpr auto IdleBudget = std::chrono::milliseconds(11);
 #else
@@ -304,7 +319,11 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested)
     const auto start = std::chrono::steady_clock::now();
     do
     {
-        if (loads.advance(std::exchange(retryRequested, false)) != LoadState::Advanced) break;
+        const auto state = loads.advance(std::exchange(retryRequested, false));
+        if (state == LoadState::Failed) break;
+#ifdef __EMSCRIPTEN__
+        if (state == LoadState::Waiting) break;
+#endif
         const auto input = pendingUserInput();
         if (input == PendingInput::Action) break;
         const auto budget = input == PendingInput::Motion ? MotionBudget : IdleBudget;

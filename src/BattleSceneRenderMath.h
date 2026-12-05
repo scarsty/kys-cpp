@@ -315,6 +315,35 @@ inline Rect classicZoomSourceRect(Rect baseWorld, Rect zoomedWorld, Rect sceneDe
     return {x, y, w, h};
 }
 
+struct ClassicOverlayTransform
+{
+    FPoint origin{};
+    FPoint scale{1.0f, 1.0f};
+    Rect sceneSource{};
+
+    FPoint worldToUi(double wx, double wy) const
+    {
+        return {
+            static_cast<float>((wx - origin.x) * scale.x),
+            static_cast<float>((wy - origin.y) * scale.y),
+        };
+    }
+};
+
+// Classic 2D 精靈先以 1:1 繪至 scene，再將最終裁切來源 sceneSource 拉伸至主畫布 uiW x uiH。
+inline ClassicOverlayTransform makeClassicOverlayTransform(
+    Rect baseWorld, Rect sceneDestination, Rect sceneSource, int uiW, int uiH)
+{
+    const float sx = sceneSource.w > 0 ? float(uiW) / sceneSource.w : 1.0f;
+    const float sy = sceneSource.h > 0 ? float(uiH) / sceneSource.h : 1.0f;
+    return {
+        {float(baseWorld.x - sceneDestination.x + sceneSource.x),
+         float(baseWorld.y - sceneDestination.y + sceneSource.y)},
+        {sx, sy},
+        sceneSource,
+    };
+}
+
 inline Pointf clampPaperCameraCenter(Pointf center, float groundWidth, float groundHeight)
 {
     assert(groundWidth > 0.0f);

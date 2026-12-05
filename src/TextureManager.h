@@ -67,15 +67,20 @@ struct TextureWarpper
     GroupInfo* group_info_ = nullptr;
     int num_ = -1;
 
-    struct RawSource
+    struct RawCandidate
     {
         std::string bytes;
         std::string filename;
+    };
+
+    struct RawSource
+    {
+        std::vector<RawCandidate> candidates;
         bool trimTransparent{};
         bool fightSprite{};
     };
 
-    // 主執行緒讀取單幀原始壓縮位元組（不解碼），可交由背景執行緒純 CPU 解碼。
+    // 主執行緒讀取單幀所有候選來源（依 webp→png、壓縮/圖集→散檔順序），交由執行緒安全解碼。
     std::optional<RawSource> readPrimarySource() const;
     static DecodedSpriteSurface decodeRawSource(const RawSource& source);
     void applyPrimaryDecoded(const DecodedSpriteSurface& decoded);
