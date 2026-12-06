@@ -3,8 +3,10 @@
 #include "BattleStarStats.h"
 #include "BattlefieldData.h"
 #include "ChessBattleMapCatalog.h"
+#include "ChessBattleTerms.h"
 #include "ChessEffectDescription.h"
 #include "ChessRewardRules.h"
+#include "battle/BattleEffectCommandSystem.h"
 #include "battle/BattleInitialization.h"
 #include "battle/BattleCombatIntent.h"
 #include "battle/BattleRuntimeRules.h"
@@ -31,6 +33,30 @@ const char* chessAttackFormLabel(Battle::BattleAttackForm form)
     }
     assert(false);
     return "";
+}
+
+const char* chessMagicTypeLabel(int magicType)
+{
+    switch (magicType)
+    {
+    case 0: return "醫療";
+    case 1: return "拳掌";
+    case 2: return "御劍";
+    case 3: return "耍刀";
+    default: return "奇門";
+    }
+}
+
+int chessWeaponProficiency(const ChessCalculatedStats& stats, int magicType)
+{
+    switch (magicType)
+    {
+    case 0: return 0;
+    case 1: return stats.fist;
+    case 2: return stats.sword;
+    case 3: return stats.knife;
+    default: return stats.unusual;
+    }
 }
 
 namespace
@@ -117,6 +143,102 @@ const ModifyAttackAction* replacingProjectileFan(std::span<const EffectRule> rul
         }
     }
     return nullptr;
+}
+
+struct StaticLoadoutCastProfile
+{
+    int attackSpeedBonusPct{};
+    int speedFlatBonus{};
+    int speedPercentBonus{};
+    bool statsIncludeLoadoutBonuses{};
+    bool dashAttackEnabled{};
+};
+
+void accumulateStaticCastProfile(std::span<const EffectRule> rules, StaticLoadoutCastProfile& profile)
+{
+    for (const auto& rule : rules)
+    {
+        const bool unconditional = rule.conditions.empty()
+            && rule.chancePct.value_or(100) == 100
+            && rule.maxActivations == 0 && rule.everyNthEvent == 0
+            && rule.sharedCooldownFrames == 0 && !rule.activationLimit;
+        for (const auto& action : rule.actions)
+        {
+            if (const auto* modify = std::get_if<ModifyAttributeAction>(&action.value))
+            {
+                if (!unconditional || rule.event != EffectEvent::BattleInitialized
+                    || rule.selector.excludeOwner
+                    || (rule.selector.kind != EffectSelectorKind::Self
+                        && rule.selector.kind != EffectSelectorKind::Allies))
+                {
+                    continue;
+                }
+                if (modify->amount.base != EffectNumberBase::Constant)
+                {
+                    continue;
+                }
+                if (modify->attribute == BattleAttribute::AttackSpeed
+                    && modify->operation == AttributeOperation::PercentagePointAdd)
+                {
+                    profile.attackSpeedBonusPct += modify->amount.flat;
+                }
+                else if (modify->attribute == BattleAttribute::Speed)
+                {
+                    if (modify->operation == AttributeOperation::FlatAdd)
+                    {
+                        profile.speedFlatBonus += modify->amount.flat;
+                    }
+                    else if (modify->operation == AttributeOperation::PercentAdd)
+                    {
+                        profile.speedPercentBonus += modify->amount.flat;
+                    }
+                }
+            }
+            else if (const auto* cast = std::get_if<ModifyCastAction>(&action.value))
+            {
+                if (rule.event == EffectEvent::CastPlanned && cast->mobility == CastMobilityPolicy::DashAttack)
+                {
+                    profile.dashAttackEnabled = true;
+                }
+            }
+        }
+    }
+}
+
+StaticLoadoutCastProfile loadoutStaticCastProfile(
+    const ChessGameContent& content, int roleId, const ChessAbilityLoadout& loadout)
+{
+    StaticLoadoutCastProfile profile;
+    profile.statsIncludeLoadoutBonuses = loadout.statsIncludeLoadoutBonuses;
+    for (const auto rules : loadout.activeComboRules)
+        accumulateStaticCastProfile(rules, profile);
+    for (const int itemId : loadout.equipmentItemIds)
+    {
+        if (itemId < 0) continue;
+        const auto item = std::ranges::find(content.equipment(), itemId, &EquipmentDef::itemId);
+        if (item != content.equipment().end())
+            accumulateStaticCastProfile(item->rules, profile);
+    }
+    for (const auto& synergy : content.equipmentSynergies())
+    {
+        if (std::ranges::contains(loadout.equipmentItemIds, synergy.equipmentId)
+            && std::ranges::contains(synergy.roleIds, roleId))
+            accumulateStaticCastProfile(synergy.rules, profile);
+    }
+    if (loadout.neigongIds)
+    {
+        for (const int magicId : *loadout.neigongIds)
+        {
+            const auto found = std::ranges::find(content.neigong(), magicId, &NeigongDef::magicId);
+            assert(found != content.neigong().end());
+            accumulateStaticCastProfile(found->rules, profile);
+        }
+    }
+    if (loadout.attackSpeedBonusPct)
+        profile.attackSpeedBonusPct = *loadout.attackSpeedBonusPct;
+    if (loadout.dashAttackEnabled)
+        profile.dashAttackEnabled = *loadout.dashAttackEnabled;
+    return profile;
 }
 
 const ModifyCastAction* loadoutRangeOverride(
@@ -244,8 +366,8 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
     if (!projectileFan && followUp.count > 0)
         result.geometry += std::format("。命中追加{}擊，每擊{}%威力", followUp.count, followUp.strengthPct);
     if (form == Melee && damagesHp && tags.melee.guardEnabled())
-        result.geometry += std::format("。主擊扣血後獲{}幀近戰護身，其他敵人造成的物理傷害降低{}%",
-            tags.melee.guardFrames, tags.melee.guardReductionPct);
+        result.geometry += std::format("。主擊扣血後獲{}近戰護身，其他敵人造成的物理傷害降低{}%",
+            BattleTerms::formatBattleSeconds(tags.melee.guardFrames), tags.melee.guardReductionPct);
     return result;
 }
 
@@ -434,7 +556,9 @@ ChessAbilityMetadata abilityMetadata(
     const ChessGameContent& content,
     const ChessMagicDefinition& magic,
     std::vector<ChessAbilityStarPower> powerByStar,
-    EffectDescriptionStyle descriptionStyle, bool ultimate, const ModifyCastAction* rangeOverride)
+    EffectDescriptionStyle descriptionStyle, bool ultimate, const ModifyCastAction* rangeOverride,
+    std::optional<ChessCalculatedStats> stats = std::nullopt,
+    StaticLoadoutCastProfile castProfile = {})
 {
     RenderedEffectDescription effects;
     const ModifyAttackAction* projectileFan{};
@@ -443,6 +567,7 @@ ChessAbilityMetadata abilityMetadata(
     {
         effects = describeGameplayEffects(definition->effects, descriptionStyle);
         projectileFan = replacingProjectileFan(definition->rules, ultimate);
+        accumulateStaticCastProfile(definition->rules, castProfile);
     }
     const auto settings = abilityDeliverySettings(magic, definition, rangeOverride);
     const bool hasConfiguredEffects = hasDescriptionRows(effects);
@@ -450,6 +575,25 @@ ChessAbilityMetadata abilityMetadata(
     const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount, tags);
     const int travelPct = definition ? castTravelPct(definition->rules, ultimate) : 100;
     auto delivery = describeAttackDelivery(magic, settings, rules, tags, ultimate, travelPct, projectileFan);
+    const auto operation = Battle::battleSkillOperation(delivery.form);
+    const int effectiveSpeed = !stats ? 0
+        : castProfile.statsIncludeLoadoutBonuses ? stats->speed
+        : Battle::BattleEffectCommandSystem::antiComboAttributeValue({
+              .baseValue = stats->speed,
+              .flatTotal = castProfile.speedFlatBonus,
+              .percentTotal = castProfile.speedPercentBonus,
+          });
+    const int proficiency = stats ? chessWeaponProficiency(*stats, magic.MagicType) : 0;
+    const int intervalFrames = Battle::battleActionCooldownFrames(
+        rules.castConfig, operation, effectiveSpeed, proficiency, castProfile.attackSpeedBonusPct);
+    const double attackSpeed = Battle::battleEffectiveAttackSpeed(
+        rules.castConfig, operation, effectiveSpeed, proficiency, castProfile.attackSpeedBonusPct);
+    std::optional<double> dashAttackSpeed;
+    if (castProfile.dashAttackEnabled && delivery.form == Battle::BattleAttackForm::Melee)
+    {
+        dashAttackSpeed = Battle::battleEffectiveAttackSpeed(
+            rules.castConfig, Battle::BattleOperationType::Dash, 0, 0, castProfile.attackSpeedBonusPct);
+    }
     return {
         magic.ID,
         magic.Name,
@@ -463,6 +607,12 @@ ChessAbilityMetadata abilityMetadata(
         Battle::battleAttackReach(delivery.form, settings.selectDistance,
             rules.movementConfig, rules.castGeometry, tags, rules.meleeAttackHitRadius),
         ultimate,
+        magic.MagicType,
+        intervalFrames,
+        attackSpeed,
+        effectiveSpeed,
+        castProfile.attackSpeedBonusPct,
+        dashAttackSpeed,
     };
 }
 }  // namespace
@@ -519,13 +669,16 @@ std::vector<ChessAbilityMetadata> chessAbilitiesForRoleStar(
     std::optional<int> tier)
 {
     std::vector<ChessAbilityMetadata> result;
-    const auto slots = content.roleCastSlots(role, star, tier.value_or(role.Cost));
+    const int resolvedTier = tier.value_or(role.Cost);
+    const auto slots = content.roleCastSlots(role, star, resolvedTier);
     if (!slots) return result;
+    const auto stats = loadout.stats.value_or(chessRoleStats(role, content, star, 0, 0, {}, resolvedTier));
+    const auto castProfile = loadoutStaticCastProfile(content, role.ID, loadout);
     for (const bool ultimate : {false, true})
     {
         const auto& [magic, power] = ultimate ? slots->ultimate : slots->normal;
         result.push_back(abilityMetadata(content, *magic, {{star, power}}, descriptionStyle, ultimate,
-            loadoutRangeOverride(content, role.ID, loadout, ultimate)));
+            loadoutRangeOverride(content, role.ID, loadout, ultimate), stats, castProfile));
     }
     return result;
 }

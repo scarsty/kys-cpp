@@ -92,13 +92,13 @@ struct MemberDeathAttribute final : GameplayEffectDefinition
 struct LastComboMemberBerserk final : GameplayEffectDefinition
 {
     int 暴擊百分比{};
-    int 冷卻縮減百分比{};
+    int 攻速加成百分比{};
     int 吸血百分比{};
     int 持續幀數{};
     static constexpr std::string_view Name = "最後羈絆成員狂暴";
     static constexpr auto Parameters = std::array<Parameter<LastComboMemberBerserk>, 4>{ {
         {{"暴擊百分比", 0, 1000000}, &LastComboMemberBerserk::暴擊百分比},
-        {{"冷卻縮減百分比", 0, 1000000}, &LastComboMemberBerserk::冷卻縮減百分比},
+        {{"攻速加成百分比", 0, 1000000}, &LastComboMemberBerserk::攻速加成百分比},
         {{"吸血百分比", 0, 1000000}, &LastComboMemberBerserk::吸血百分比},
         {{"持續幀數", 1, 1000000}, &LastComboMemberBerserk::持續幀數} } };
     std::string_view name() const override { return Name; }
@@ -109,12 +109,12 @@ struct LastComboMemberBerserk final : GameplayEffectDefinition
             .selector = EffectSelector{.kind = EffectSelectorKind::ComboMembers, .team = EffectTeamFilter::Ally},
             .conditions = {EventTargetBelongsToBoundSourceCondition{}, SourceIsLastAliveComboMemberCondition{}},
             .maxActivations = 1,
-            .actions = berserkActions(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數)}};
+            .actions = berserkActions(暴擊百分比, 攻速加成百分比, 吸血百分比, 持續幀數)}};
     }
     std::string describe(EffectDescriptionStyle) const override
     {
         return std::format("每戰首次成為最後存活的羈絆成員時，{}",
-            berserkDescription(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數));
+            berserkDescription(暴擊百分比, 攻速加成百分比, 吸血百分比, 持續幀數));
     }
 };
 
@@ -145,12 +145,12 @@ struct MultiTargetTeamHaste final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("一次出招命中至少{}名敵人後，全隊速度{:+}%，持續{}幀；重複觸發刷新持續時間",
+            return std::format("一次出招命中至少{}名敵人後，全隊速度{:+}%，持續{}；重複觸發刷新持續時間",
                                命中人數,
                                速度百分比,
-                               持續幀數);
+                               BattleTerms::formatBattleSeconds(持續幀數));
         }
-        return std::format("單次出招命中≥{}敵：全隊速度{:+}%，{}幀", 命中人數, 速度百分比, 持續幀數);
+        return std::format("單次出招命中≥{}敵：全隊速度{:+}%，{}", 命中人數, 速度百分比, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -184,15 +184,15 @@ struct ShareAllyDamageArea final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招建立半徑{}格的區域，持續{}幀；替區域內友軍承受傷害，轉移傷害減少{}%"
+                "出招建立半徑{}格的區域，持續{}；替區域內友軍承受傷害，轉移傷害減少{}%"
                 "；不替自身分擔，分擔傷害不再連鎖分擔；來源死亡時區域消失",
                 半徑格數,
-                持續幀數,
+                BattleTerms::formatBattleSeconds(持續幀數),
                 轉移減傷百分比);
         }
-        return std::format("出招：半徑{}格，{}幀；代友軍承傷，轉移傷害-{}%",
+        return std::format("出招：半徑{}格，{}；代友軍承傷，轉移傷害-{}%",
                            半徑格數,
-                           持續幀數,
+                           BattleTerms::formatBattleSeconds(持續幀數),
                            轉移減傷百分比);
     }
 };
@@ -243,13 +243,13 @@ struct HitDisruptionArea final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format(
-                "命中：半徑{}格，{}幀內敵人速度{:+}%、彈速{:+}%並禁止追蹤，可被閃避的攻擊有{}%機率落空",
-                半徑格數, 持續幀數, 速度百分比, 彈速百分比, 落空機率百分比);
+                "命中：半徑{}格，{}內敵人速度{:+}%、彈速{:+}%並禁止追蹤，可被閃避的攻擊有{}%機率落空",
+                半徑格數, BattleTerms::formatBattleSeconds(持續幀數), 速度百分比, 彈速百分比, 落空機率百分比);
 
         return std::format(
-            "命中建立半徑{}格的區域，持續{}幀。區域內敵人速度{:+}%，敵方彈速{:+}%，並禁止追蹤。區域內敵人可被閃避的攻擊有{}%機率落空",
+            "命中建立半徑{}格的區域，持續{}。區域內敵人速度{:+}%，敵方彈速{:+}%，並禁止追蹤。區域內敵人可被閃避的攻擊有{}%機率落空",
             半徑格數,
-            持續幀數,
+            BattleTerms::formatBattleSeconds(持續幀數),
             速度百分比,
             彈速百分比,
             落空機率百分比);
@@ -295,15 +295,15 @@ struct ProtectiveArea final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招建立半徑{}格的護陣，持續{}幀；友軍格擋率{:+}%且免疫擊退，敵人造成傷害{:+}%；來源死亡時護陣消失",
+                "出招建立半徑{}格的護陣，持續{}；友軍格擋率{:+}%且免疫擊退，敵人造成傷害{:+}%；來源死亡時護陣消失",
                 半徑格數,
-                持續幀數,
+                BattleTerms::formatBattleSeconds(持續幀數),
                 格擋百分比,
                 敵方傷害百分比);
         }
-        return std::format("出招：護陣半徑{}格，{}幀；友軍格擋{:+}%、免擊退，敵人傷害{:+}%",
+        return std::format("出招：護陣半徑{}格，{}；友軍格擋{:+}%、免擊退，敵人傷害{:+}%",
                            半徑格數,
-                           持續幀數,
+                           BattleTerms::formatBattleSeconds(持續幀數),
                            格擋百分比,
                            敵方傷害百分比);
     }
@@ -339,8 +339,8 @@ struct LowHealthMemberTeamAttack final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每名成員每戰首次生命低於{}%時，其他羈絆成員攻擊{:+}%，持續{}幀",
-            生命門檻百分比, 攻擊百分比, 持續幀數);
+        return std::format("每名成員每戰首次生命低於{}%時，其他羈絆成員攻擊{:+}%，持續{}",
+            生命門檻百分比, 攻擊百分比, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -370,8 +370,8 @@ struct HitOutgoingDamagePenalty final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle) const override
     {
         if constexpr (BeforeDamage)
-            return std::format("主擊命中時，目標造成的傷害{:+}%，持續{}幀", 傷害百分比, 持續幀數);
-        return std::format("使目標損失生命時，目標造成的傷害{:+}%，持續{}幀，可疊加", 傷害百分比, 持續幀數);
+            return std::format("主擊命中時，目標造成的傷害{:+}%，持續{}", 傷害百分比, BattleTerms::formatBattleSeconds(持續幀數));
+        return std::format("使目標損失生命時，目標造成的傷害{:+}%，持續{}，可疊加", 傷害百分比, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -406,53 +406,75 @@ struct AdaptToAttacker final : GameplayEffectDefinition
 
 
 
-struct ReceivedHitDelayCounter final : GameplayEffectDefinition
+struct ReceivedHitSlowAttacker final : GameplayEffectDefinition
 {
     int 機率百分比{};
-    int 冷卻百分比{};
-    static constexpr std::string_view Name = "受擊延長敵方冷卻";
-    static constexpr auto Parameters = std::array<Parameter<ReceivedHitDelayCounter>, 2>{
-        {Parameter<ReceivedHitDelayCounter>{{"機率百分比", 0, 100}, &ReceivedHitDelayCounter::機率百分比},
-         Parameter<ReceivedHitDelayCounter>{{"冷卻百分比", 0, 1000000}, &ReceivedHitDelayCounter::冷卻百分比}}};
+    int 攻速降低百分比{};
+    int 持續幀數{};
+    static constexpr std::string_view Name = "受擊降低敵方攻速";
+    static constexpr auto Parameters = std::array<Parameter<ReceivedHitSlowAttacker>, 3>{
+        {Parameter<ReceivedHitSlowAttacker>{{"機率百分比", 0, 100}, &ReceivedHitSlowAttacker::機率百分比},
+         Parameter<ReceivedHitSlowAttacker>{{"攻速降低百分比", 0, 1000000}, &ReceivedHitSlowAttacker::攻速降低百分比},
+         Parameter<ReceivedHitSlowAttacker>{{"持續幀數", 1, 1000000}, &ReceivedHitSlowAttacker::持續幀數}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
         return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute
-                                                                    = BattleAttribute::IncomingCooldownExtensionChance,
-                                                                    .amount = EffectNumber{.flat = 機率百分比}}},
-                        EffectAction{.value = ModifyAttributeAction{.attribute
-                                                                    = BattleAttribute::IncomingCooldownExtensionPercent,
-                                                                    .amount = EffectNumber{.flat = 冷卻百分比}}}}}};
+            .event = EffectEvent::DamageResolved,
+            .selector = EffectSelector{.kind = EffectSelectorKind::SourceUnit},
+            .conditions = {DamagePerspectiveCondition{.perspective = DamagePerspective::Received},
+                           AcceptedHitCondition{},
+                           DamageOriginIsAttackCondition{},
+                           TargetNotInvincibleCondition{}},
+            .chancePct = 機率百分比,
+            .actions = {EffectAction{.value = ModifyAttributeAction{
+                .attribute = BattleAttribute::AttackSpeed,
+                .amount = EffectNumber{.flat = -攻速降低百分比},
+                .operation = AttributeOperation::PercentagePointAdd,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::KeepStrongest,
+                .stackScope = EffectStackScope::SharedSourceAttribute}}}}};
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("受擊時有{}%機率使攻擊者的出招冷卻延長{}%", 機率百分比, 冷卻百分比);
+        return std::format("受擊時有{}%機率使攻擊者攻速-{}%，持續{}（同來源不疊加）",
+            機率百分比, 攻速降低百分比, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
-struct HitDelayEnemyCooldown final : GameplayEffectDefinition
+struct HitSlowEnemyAttackSpeed final : GameplayEffectDefinition
 {
     int 機率百分比{};
-    int 冷卻百分比{};
-    static constexpr std::string_view Name = "命中延長敵方冷卻";
-    static constexpr auto Parameters = std::array<Parameter<HitDelayEnemyCooldown>, 2>{
-        {Parameter<HitDelayEnemyCooldown>{{"機率百分比", 0, 100}, &HitDelayEnemyCooldown::機率百分比},
-         Parameter<HitDelayEnemyCooldown>{{"冷卻百分比", 0, 1000000}, &HitDelayEnemyCooldown::冷卻百分比}}};
+    int 攻速降低百分比{};
+    int 持續幀數{};
+    static constexpr std::string_view Name = "命中降低敵方攻速";
+    static constexpr auto Parameters = std::array<Parameter<HitSlowEnemyAttackSpeed>, 3>{
+        {Parameter<HitSlowEnemyAttackSpeed>{{"機率百分比", 0, 100}, &HitSlowEnemyAttackSpeed::機率百分比},
+         Parameter<HitSlowEnemyAttackSpeed>{{"攻速降低百分比", 0, 1000000}, &HitSlowEnemyAttackSpeed::攻速降低百分比},
+         Parameter<HitSlowEnemyAttackSpeed>{{"持續幀數", 1, 1000000}, &HitSlowEnemyAttackSpeed::持續幀數}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
         return {EffectRule{
-            .actions = {EffectAction{.value = ModifyAttributeAction{.attribute
-                                                                    = BattleAttribute::OutgoingCooldownExtensionChance,
-                                                                    .amount = EffectNumber{.flat = 機率百分比}}},
-                        EffectAction{.value = ModifyAttributeAction{.attribute
-                                                                    = BattleAttribute::OutgoingCooldownExtensionPercent,
-                                                                    .amount = EffectNumber{.flat = 冷卻百分比}}}}}};
+            .event = EffectEvent::DamageResolved,
+            .selector = EffectSelector{.kind = EffectSelectorKind::HitTarget},
+            .conditions = {DamagePerspectiveCondition{.perspective = DamagePerspective::Dealt},
+                           AcceptedHitCondition{},
+                           DamageOriginIsAttackCondition{},
+                           TargetNotInvincibleCondition{}},
+            .chancePct = 機率百分比,
+            .actions = {EffectAction{.value = ModifyAttributeAction{
+                .attribute = BattleAttribute::AttackSpeed,
+                .amount = EffectNumber{.flat = -攻速降低百分比},
+                .operation = AttributeOperation::PercentagePointAdd,
+                .durationFrames = 持續幀數,
+                .stack = EffectStackPolicy::KeepStrongest,
+                .stackScope = EffectStackScope::SharedSourceAttribute}}}}};
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("命中時有{}%機率使目標的出招冷卻延長{}%", 機率百分比, 冷卻百分比);
+        return std::format("命中時有{}%機率使目標攻速-{}%，持續{}（同來源不疊加）",
+            機率百分比, 攻速降低百分比, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -532,7 +554,7 @@ struct PeriodicFreeUltimate final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每{}幀免費施放一次絕招", 間隔幀數);
+        return std::format("每{}免費施放一次絕招", BattleTerms::formatBattleSeconds(間隔幀數));
     }
 };
 
@@ -554,7 +576,7 @@ struct OpeningRangedReposition final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("開場時將一名隨機遠程敵人移至隨機羈絆成員身旁，並使其眩暈{}幀，全隊限一次", 眩暈幀數);
+        return std::format("開場時將一名隨機遠程敵人移至隨機羈絆成員身旁，並使其眩暈{}，全隊限一次", BattleTerms::formatBattleSeconds(眩暈幀數));
     }
 };
 
@@ -572,8 +594,8 @@ struct RescueReposition final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("友軍受擊降至25%生命以下時，將其移至安全處，回復其最大生命的10%並使其無敵10幀，每人每戰最多{}次",
-            次數);
+        return std::format("友軍受擊降至25%生命以下時，將其移至安全處，回復其最大生命的10%並使其無敵{}，每人每戰最多{}次",
+            BattleTerms::formatBattleSeconds(10), 次數);
     }
 };
 
@@ -619,8 +641,8 @@ struct RevolvingGuard final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("開場獲得{}層護身，上限{}層。受到直接攻擊時消耗1層減傷{}%，每{}幀回復{}層",
-            開場層數, 層數上限, 減傷百分比, 回復間隔幀數, 每次回復層數);
+        return std::format("開場獲得{}層護身，上限{}層。受到直接攻擊時消耗1層減傷{}%，每{}回復{}層",
+            開場層數, 層數上限, 減傷百分比, BattleTerms::formatBattleSeconds(回復間隔幀數), 每次回復層數);
     }
 };
 
@@ -641,8 +663,8 @@ void appendTacticalEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<LowHealthMemberTeamAttack>());
     entries.push_back(registration<HitOutgoingDamagePenalty<false>>());
     entries.push_back(registration<AdaptToAttacker>());
-    entries.push_back(registration<ReceivedHitDelayCounter>());
-    entries.push_back(registration<HitDelayEnemyCooldown>());
+    entries.push_back(registration<ReceivedHitSlowAttacker>());
+    entries.push_back(registration<HitSlowEnemyAttackSpeed>());
     entries.push_back(registration<AdaptDodgeToAttacker>());
     entries.push_back(registration<WeakenStrongestEnemies>());
     entries.push_back(registration<PeriodicFreeUltimate>());

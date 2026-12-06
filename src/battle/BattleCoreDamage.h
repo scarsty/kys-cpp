@@ -100,8 +100,6 @@ BattleDamageUnitState makeBattleDamageUnitStateFromRuntime(
 
 void writeBattleDamageRuntimeUnitImpl(BattleDamageRuntimeUnit& runtime, const BattleDamageUnitState& unit);
 
-BattleCooldownState makeBattleFrameCooldownStateImpl(const BattleRuntimeUnit& unit);
-
 void applyStatusTickDamagePresentation(
     const BattleRuntimeState& state,
     BattleDamageKind kind,

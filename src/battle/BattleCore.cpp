@@ -200,20 +200,8 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
             }
         }
 
-        bool actionDashActive = false;
-        if (!frozenThisFrame && unit.operationType == BattleOperationType::Dash && unit.haveAction)
-        {
-            const auto operation = battleOperationIndex(unit.operationType);
-            assert(operation >= 0 && operation < static_cast<int>(state.action.castConfig.castFrames.size()));
-            const int dashStartFrame = state.action.castConfig.castFrames[operation];
-            const int dashEndFrame = dashStartFrame + state.movement.config.dashFrames;
-            actionDashActive = unit.animation.actFrame >= dashStartFrame
-                && unit.animation.actFrame <= dashEndFrame;
-            if (unit.animation.actFrame > dashEndFrame)
-            {
-                result.state.velocity = { 0, 0, 0 };
-            }
-        }
+        const bool actionDashActive = !frozenThisFrame && result.state.actionDashFrames > 0;
+        result.actionDashActive = actionDashActive;
 
         BattleMovementPhysicsInput physicsInput;
         physicsInput.state = result.state;
@@ -276,12 +264,20 @@ BattleTickResult commitFrameMovement(
         agent.slotSwitchCooldownRemaining = decision.slotSwitchCooldownRemaining;
     }
 
+    const bool hasGridTransform = state.gridTransform.tileWidth > 0.0 && state.gridTransform.coordCount > 0;
     for (const auto& physicsResult : physicsResults)
     {
         auto& unit = state.units.requireCore(physicsResult.unitId);
         auto& physics = state.units.require(physicsResult.unitId).movement.physics;
 
-        unit.motion.position = physicsResult.state.position;
+        if (hasGridTransform)
+        {
+            state.units.setPosition(physicsResult.unitId, physicsResult.state.position, state.gridTransform);
+        }
+        else
+        {
+            unit.motion.position = physicsResult.state.position;
+        }
         unit.motion.velocity = physicsResult.state.velocity;
         unit.motion.acceleration = physicsResult.state.acceleration;
         physics = physicsResult.state;
@@ -302,7 +298,17 @@ BattleTickResult commitFrameMovement(
         const auto action = decision.action;
 
         auto& physics = state.units.require(unitId).movement.physics;
-        if (physics.knockbackFrames > 0 || physics.knockbackControlFrames > 0)
+        const auto physicsResultIt = std::find_if(
+            physicsResults.begin(),
+            physicsResults.end(),
+            [&](const BattleFrameMovementPhysicsUnitResult& result)
+            {
+                return result.unitId == unitId;
+            });
+        const bool wasActionDashActive = physicsResultIt != physicsResults.end()
+            && physicsResultIt->actionDashActive;
+        if (physics.knockbackFrames > 0 || physics.knockbackControlFrames > 0
+            || physics.actionDashFrames > 0 || wasActionDashActive)
         {
             continue;
         }
@@ -398,8 +404,8 @@ void advanceFeignedDeaths(BattleRuntimeState& state, BattleFrameContext& frame, 
         log.statusId = BattleStatusSemanticId::Revived;
         log.amount = unit.vitals.hp;
         log.secondaryAmount = unit.vitals.mp;
-        log.segments = battleLogText(std::format("假死復甦：恢復{}生命及全滿內力，周圍{}×{}格眩暈{}幀",
-            unit.vitals.hp, config.stunWidthTiles, config.stunWidthTiles, config.stunFrames),
+        log.segments = battleLogText(std::format("假死復甦：恢復{}生命及全滿內力，周圍{}×{}格眩暈{}",
+            unit.vitals.hp, config.stunWidthTiles, config.stunWidthTiles, BattleTerms::formatBattleSeconds(config.stunFrames)),
             BattleLogTextTone::Positive);
         frame.logEvents.push_back(std::move(log));
         frame.gameplayEvents.push_back({.type = BattleGameplayEventType::StatusApplied,
@@ -477,11 +483,6 @@ void writeBattleDamageRuntimeUnit(BattleDamageRuntimeUnit& runtime, const Battle
     CoreDetail::writeBattleDamageRuntimeUnitImpl(runtime, unit);
 }
 
-BattleCooldownState makeBattleFrameCooldownState(const BattleRuntimeUnit& unit)
-{
-    return CoreDetail::makeBattleFrameCooldownStateImpl(unit);
-}
-
 BattleFrameRunner::BattleFrameRunner()
     : frameMemoryStorage_(FrameMemoryBytes)
 {
@@ -547,12 +548,8 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
     // Tick status timers after the merged per-frame rules have dispatched.
     CoreDetail::advanceStatus(state, frame.currentFrameDamage());
     advanceFeignedDeaths(state, frame, upcomingFrame);
-    // Tick unit cooldown/action/MP timers and collect typed skill-finished effects.
-    auto runtimeAdvance = CoreDetail::advanceRuntimeUnits(state);
-    for (auto& batch : runtimeAdvance.cooldownFinishedEffects)
-    {
-        frame.queueEffectCommands(std::move(batch.commands));
-    }
+    // Tick unit cooldown/action/MP timers.
+    CoreDetail::advanceRuntimeUnits(state);
     CoreDetail::reduceEffectCommandBatches(state, frame, frame.currentFrameDamage());
     // Reduce early gameplay commands into concrete queues/state; currently mostly a pre-movement drain point.
     CoreDetail::reduceCommandsBeforeMovement(state, frame);

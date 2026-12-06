@@ -936,13 +936,15 @@ inline BattleCastConfig frameCastConfig()
 {
     BattleCastConfig config;
     config.castFrames = { 25, 20, 25 };
-    config.baseCooldownFrames = { 105, 115, 45 };
-    config.minimumCooldownFrames = { 60, 70, 45 };
-    config.cooldownActPropertyDivisors = { 2, 2, 0 };
     config.recoveryFrames = { 4, 4, 5 };
-    config.maxCooldownSpeed = 150;
-    config.maximumSpeedCooldownReductionPct = 50;
+    config.castFrameJitterRadius = 1;
     config.minimumCooldownAfterCastPadding = 2;
+    config.meleeBaseAttackRateMilli = 400;
+    config.nonMeleeBaseAttackRateMilli = 300;
+    config.attackRateMilliPerStat = 4;
+    config.dashBaseCooldownFrames = 45;
+    config.minimumAttackSpeedFactorPct = 50;
+    config.maximumAttackSpeedFactorPct = 300;
     config.normalCastMpDelta = 5;
     config.minimumFacingNorm = TestMinimumVectorNorm;
     config.meleeHitTotalFrame = 10;

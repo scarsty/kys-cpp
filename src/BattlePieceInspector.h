@@ -112,11 +112,7 @@ inline BattleEffectIcon battleInspectorAttributeIcon(BattleAttribute attribute)
     case BattleAttribute::GuaranteedHit: return BattleEffectIcon::SevenStarMark;
     case BattleAttribute::Speed:
     case BattleAttribute::DashChance:
-    case BattleAttribute::CooldownReduction:
-    case BattleAttribute::OutgoingCooldownExtensionChance:
-    case BattleAttribute::OutgoingCooldownExtensionPercent:
-    case BattleAttribute::IncomingCooldownExtensionChance:
-    case BattleAttribute::IncomingCooldownExtensionPercent: return BattleEffectIcon::Speed;
+    case BattleAttribute::AttackSpeed: return BattleEffectIcon::Speed;
     }
     std::unreachable();
 }
@@ -136,7 +132,7 @@ inline std::string_view battleInspectorAttributeLabel(BattleAttribute attribute)
     case BattleAttribute::BlockChance: return "格擋率";
     case BattleAttribute::DamageReduction: return "減傷";
     case BattleAttribute::SkillDamage: return "武功傷害";
-    case BattleAttribute::CooldownReduction: return "冷卻縮減";
+    case BattleAttribute::AttackSpeed: return "攻速";
     case BattleAttribute::MpRecoveryBonus: return "回內加成";
     case BattleAttribute::StaggerResistance: return "硬直抗性";
     case BattleAttribute::ProjectileReflectChance: return BattleTerms::projectileCounterChance;
@@ -144,10 +140,6 @@ inline std::string_view battleInspectorAttributeLabel(BattleAttribute attribute)
     case BattleAttribute::CounterUltimateBlockChance: return "格擋反擊機率";
     case BattleAttribute::CriticalAfterDodge: return "閃避後暴擊";
     case BattleAttribute::DashChance: return "突進率";
-    case BattleAttribute::OutgoingCooldownExtensionChance: return "施加冷卻延長率";
-    case BattleAttribute::OutgoingCooldownExtensionPercent: return "施加冷卻延長";
-    case BattleAttribute::IncomingCooldownExtensionChance: return "承受冷卻延長率";
-    case BattleAttribute::IncomingCooldownExtensionPercent: return "承受冷卻延長";
     case BattleAttribute::GuaranteedHit: return "必中";
     }
     std::unreachable();
@@ -161,7 +153,10 @@ inline std::string battleInspectorAttributeAmount(BattleAttribute attribute, Att
     {
     case AttributeOperation::FlatAdd: return std::format("{:+}{}", amount, rate ? " 個百分點" : "");
     case AttributeOperation::PercentAdd: return std::format("{:+}%", amount);
-    case AttributeOperation::PercentagePointAdd: return std::format("{:+} 個百分點", amount);
+    case AttributeOperation::PercentagePointAdd:
+        return attribute == BattleAttribute::AttackSpeed
+            ? std::format("{:+}%", amount)
+            : std::format("{:+} 個百分點", amount);
     case AttributeOperation::Override: return std::format("設為 {}{}", amount, unit);
     case AttributeOperation::Multiply: return std::format("×{}%", amount);
     case AttributeOperation::AtLeast: return std::format("至少 {}{}", amount, unit);
@@ -169,10 +164,10 @@ inline std::string battleInspectorAttributeAmount(BattleAttribute attribute, Att
     std::unreachable();
 }
 
-// Frame counts use the battle clock directly; pausing or playback speed does not alter displayed durations.
+// Durations convert battle simulation ticks (60/s) to seconds; pausing or playback speed does not alter displayed time.
 inline std::string battleInspectorDuration(std::optional<std::int64_t> frames)
 {
-    return frames ? std::format("剩 {} 幀", *frames) : "持續生效";
+    return frames ? std::format("剩 {}", BattleTerms::formatBattleSeconds(static_cast<int>(*frames))) : "持續生效";
 }
 
 inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
@@ -190,12 +185,14 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         }
         return runtime.units.requireCore(id).name;
     };
-    const auto protection = [&](std::string_view name, int amount, bool timed, BattleEffectIcon icon)
+    const auto protection = [&](std::string_view name, int amount, bool timed, BattleEffectIcon icon, bool durationBudget = false)
     {
         if (amount > 0)
         {
             rows.push_back({ .name = std::string(name),
-                .value = timed ? "" : std::to_string(amount),
+                .value = timed ? "" : durationBudget
+                    ? std::format("剩餘可抵銷 {}", BattleTerms::formatBattleSeconds(amount))
+                    : std::to_string(amount),
                 .duration = timed ? battleInspectorDuration(amount) : "",
                 .icon = icon,
                 .lifetime = timed ? BattleEffectLifetime::Timed : BattleEffectLifetime::Consumable });
@@ -204,8 +201,8 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     protection("護盾", unit.shield, false, BattleEffectIcon::Shield);
     protection("無敵", unit.invincible, true, BattleEffectIcon::DamageBlock);
     protection("假死復甦", unit.feignedDeathFrames, true, BattleEffectIcon::DamageBlock);
-    protection("狀態護盾", record.status.effects.statusShield, false, BattleEffectIcon::DamageBlock);
-    protection("硬直護盾", record.status.effects.staggerShield, false, BattleEffectIcon::SingleHitCap);
+    protection("狀態護盾", record.status.effects.statusShield, false, BattleEffectIcon::DamageBlock, true);
+    protection("硬直護盾", record.status.effects.staggerShield, false, BattleEffectIcon::SingleHitCap, true);
     protection("控制免疫", record.status.effects.controlImmunityFrames, true, BattleEffectIcon::SwordGuard);
     protection("雙持格擋次數", record.damage.dualWieldBlocksRemaining, false, BattleEffectIcon::SwordGuard);
     for (const auto& status : record.status.effects.statuses)

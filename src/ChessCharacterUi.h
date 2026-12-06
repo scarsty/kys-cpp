@@ -33,20 +33,80 @@ inline void drawChessCharacterIdentity(const ChessCharacterPresentation& charact
     }
 }
 
+inline ChessInfoCardContent chessCharacterStatInfo(
+    const ChessCharacterPresentation& character, int statIndex, std::string_view name, int value)
+{
+    using namespace ChessUiStyle;
+    const auto safeValue = std::max(0, value);
+    switch (statIndex)
+    {
+    case 0:
+        return { .title = std::format("生命 · {}", value),
+            .description = "最大生命值。歸零時角色退場。",
+            .titleColor = positive };
+    case 1:
+        return { .title = std::format("攻擊 · {}", value),
+            .description = "決定普通攻擊與絕招的基礎傷害。",
+            .titleColor = negative };
+    case 2:
+        return { .title = std::format("防禦 · {}", value),
+            .description = "降低受到物理與武學攻擊的傷害；純粹與流血傷害不受防禦減免。",
+            .titleColor = ink };
+    case 3:
+        return { .title = std::format("輕功 · {}", value),
+            .description = std::format(
+                "同時影響移動速度與出招攻速。\n目前輕功提供 +{:.2f}/秒 基礎攻速（每 25 點 +0.10/秒）。",
+                safeValue * 0.004),
+            .titleColor = context };
+    case 4:
+    case 5:
+    case 6:
+    case 7:
+    {
+        const int magicType = statIndex - 3;
+        const bool used = character.activeMagicTypes[magicType];
+        const std::string description = used
+            ? std::format(
+                "本星招式使用{}，提供 +{:.2f}/秒 基礎攻速（每 25 點 +0.10/秒）。\n"
+                "攻防對抗：雙方{}每差 4 點增減 1% 傷害（上限 ±15%）。",
+                name, safeValue * 0.004, name)
+            : std::format(
+                "本星招式未使用（仍參與防禦對抗：承受同類{}武學時，雙方每差 4 點增減 1% 傷害，上限 ±15%）。",
+                name);
+        return { .title = std::format("{} · {}", name, value),
+            .description = description,
+            .titleColor = used ? gold : muted };
+    }
+    default:
+        return { .title = std::format("{} · {}", name, value), .description = {}, .titleColor = ink };
+    }
+}
+
+inline void drawChessCharacterStatCell(const ChessCharacterPresentation& character,
+    const std::pair<std::string, int>& stat, int index, UiRect cell, int size)
+{
+    using namespace ChessUiStyle;
+    const bool isWeapon = index >= 4 && index <= 7;
+    const bool activeWeapon = isWeapon && character.activeMagicTypes[index - 3];
+    const Color labelColor = activeWeapon ? gold : muted;
+    const Color valueColor = index == 0 ? positive :
+        index == 1                      ? negative :
+        index == 3                      ? context :
+        isWeapon                        ? (activeWeapon ? gold : muted) :
+                                          ink;
+    label(stat.first, size * 3 / 4, cell.x, cell.y, labelColor, cell.w - 8);
+    label(std::to_string(stat.second), size, cell.x, cell.y + size, valueColor, cell.w - 8);
+}
+
 inline void drawChessCharacterStats(const ChessCharacterPresentation& character, UiRect frame,
     int columns, int count, int size)
 {
-    using namespace ChessUiStyle;
     const auto stats = chessCharacterStats(character.stats);
     const int width = frame.w / columns, height = frame.h / ((count + columns - 1) / columns);
     for (int i = 0; i < count; ++i)
     {
-        const int x = frame.x + i % columns * width, y = frame.y + i / columns * height;
-        label(stats[i].first, size * 3 / 4, x, y, muted, width - 8);
-        label(std::to_string(stats[i].second), size, x, y + size, i == 0 ? positive : i == 1 ? negative :
-                i == 3                                                                       ? context :
-                                                                                               ink,
-            width - 8);
+        const UiRect cell{ frame.x + i % columns * width, frame.y + i / columns * height, width, height };
+        drawChessCharacterStatCell(character, stats[i], i, cell, size);
     }
 }
 
@@ -70,7 +130,12 @@ inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect fra
     const int valueSize = entry.imageGroup == "chess-synergies" ? size + 2 : size - 2;
     const int formIconSize = size;
     const int formIconSpace = formIconSize + 4;
-    const int styleWidth = entry.attackForm ? formIconSpace + 2 * valueSize + 4 : 0;
+    const std::string formText = entry.attackForm
+        ? (stacked
+            ? std::format("{} · {}", chessAttackFormLabel(*entry.attackForm), chessMagicTypeLabel(entry.magicType))
+            : std::string(chessAttackFormLabel(*entry.attackForm)))
+        : std::string{};
+    const int styleWidth = entry.attackForm ? formIconSpace + displayTextAdvance(formText, valueSize) + 8 : 0;
     const int valueWidth = Font::getTextDrawSize(value) * valueSize / 2 + 12 + styleWidth;
     label(title, size, x, frame.y + 6, color,
         frame.x + frame.w - x - (stacked ? 8 : valueWidth));
@@ -80,7 +145,7 @@ inline void drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect fra
     {
         asset("chess-preparation", iconId(attackFormIcon(*entry.attackForm)),
             {valueX, valueY - 1, formIconSize, formIconSize}, false, ink);
-        label(chessAttackFormLabel(*entry.attackForm), valueSize, valueX + formIconSpace, valueY,
+        label(formText, valueSize, valueX + formIconSpace, valueY,
             muted, styleWidth - formIconSpace);
     }
     label(value, valueSize, valueX + styleWidth, valueY,
@@ -113,6 +178,8 @@ struct ChessInspectorControl
     std::string tooltip;
     std::optional<int> equipmentSlot;
     int growthIndex = -1;
+    int infoIndex = -1;
+    std::optional<ChessInfoCardContent> infoCard;
     UIRenderer::Drawing drawing;
 };
 
@@ -273,7 +340,22 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                 state.page = std::clamp(state.page, 0, pageCount - 1);
                 if (!contextPage || state.page == 0)
                 {
-                    drawChessCharacterStats(character, stats, 4, 8, size);
+                    const auto statList = chessCharacterStats(character.stats);
+                    const int columns = 4;
+                    const int cellW = stats.w / columns;
+                    const int cellH = stats.h / 2;
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        const UiRect cell{ stats.x + i % columns * cellW, stats.y + i / columns * cellH, cellW - 4, cellH - 4 };
+                        auto info = chessCharacterStatInfo(character, i, statList[i].first, statList[i].second);
+                        const std::string tip = info.title + "\n" + info.description;
+                        content.controls.push_back({ .frame = cell,
+                            .tooltip = tip,
+                            .infoIndex = i,
+                            .infoCard = std::move(info) });
+                        auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
+                        drawChessCharacterStatCell(character, statList[i], i, cell, size);
+                    }
                 }
                 if (!contextPage || state.page == 1)
                 {
@@ -347,19 +429,35 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     }
                     auto rows = selected.details;
                     std::optional<std::size_t> rangeRow;
+                    std::optional<std::size_t> dashRow;
                     std::string rangeValue;
+                    std::string speedValue;
+                    std::string dashValue;
                     if (selected.attackReachPixels)
                     {
                         assert(!rows.empty());
                         rangeRow = rows.size() - 1;
                         rangeValue = std::format("{:.0f} 像素", *selected.attackReachPixels);
+                        if (selected.attackSpeed)
+                            speedValue = std::format("{:.2f}/秒", *selected.attackSpeed);
                         const int spacingBefore = std::exchange(rows.back().spacingBefore, 0);
                         rows.insert(rows.end() - 1, {
                                                         .text = "出招距離 " + rangeValue,
                                                         .fontSizeDelta = Type::metadata - textSize,
                                                         .spacingBefore = spacingBefore,
-                                                        .spacingAfter = 8,
+                                                        .spacingAfter = selected.dashAttackSpeed ? 4 : 8,
                                                     });
+                        if (selected.dashAttackSpeed)
+                        {
+                            dashRow = rows.size() - 1;
+                            dashValue = std::format("{:.2f}/秒", *selected.dashAttackSpeed);
+                            rows.insert(rows.end() - 1, {
+                                                            .text = "衝刺攻速 " + dashValue,
+                                                            .fontSizeDelta = Type::metadata - textSize,
+                                                            .spacingBefore = 0,
+                                                            .spacingAfter = 8,
+                                                        });
+                        }
                     }
                     auto layout = layoutPanelText(rows, body.w - 8, textSize, glossary);
                     const auto pages = paginatePanelText(layout, body.h);
@@ -373,6 +471,41 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                             const int valueX = lineX + displayTextAdvance("出招距離", line.fontSize) + Spacing::gap;
                             label("出招距離", line.fontSize, lineX, lineY, muted, width - line.indentPixels);
                             label(rangeValue, line.fontSize, valueX, lineY, gold, width - (valueX - x));
+                            if (selected.attackSpeed)
+                            {
+                                const std::string speedLbl = selected.attackSpeedLabel.empty()
+                                    ? std::string("攻速") : selected.attackSpeedLabel;
+                                const int labelW = displayTextAdvance(speedLbl, line.fontSize);
+                                const int valueW = displayTextAdvance(speedValue, line.fontSize);
+                                const int speedTotalW = labelW + Spacing::gap + valueW;
+                                const int speedX = std::max(
+                                    valueX + displayTextAdvance(rangeValue, line.fontSize) + 12,
+                                    body.x + body.w - speedTotalW - 4);
+                                const UiRect speedHit{ speedX - 2, lineY - 2, speedTotalW + 4, line.fontSize + 6 };
+                                content.controls.push_back({
+                                    .frame = speedHit,
+                                    .tooltip = selected.attackSpeedDetail,
+                                    .infoIndex = 100,
+                                    .infoCard = ChessInfoCardContent{
+                                        .title = speedLbl + " · " + speedValue,
+                                        .description = selected.attackSpeedDetail,
+                                        .titleColor = context,
+                                    },
+                                });
+                                auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
+                                label(speedLbl, line.fontSize, speedX, lineY, context, labelW + 4);
+                                label(speedValue, line.fontSize, speedX + labelW + Spacing::gap, lineY, context, valueW + 4);
+                                const int bottom = lineY + line.fontSize;
+                                auto* renderer = UIRenderer::getInstance();
+                                for (int dot = speedX + 1; dot < speedX + speedTotalW - 2; dot += 5)
+                                    renderer->drawLine(context, {float(dot), float(bottom)}, {float(dot + 2), float(bottom)});
+                            }
+                        }
+                        else if (dashRow == line.sourceRow)
+                        {
+                            const int valueX = lineX + displayTextAdvance("衝刺攻速", line.fontSize) + Spacing::gap;
+                            label("衝刺攻速", line.fontSize, lineX, lineY, muted, width - line.indentPixels);
+                            label(dashValue, line.fontSize, valueX, lineY, context, width - (valueX - x));
                         }
                         else
                         {

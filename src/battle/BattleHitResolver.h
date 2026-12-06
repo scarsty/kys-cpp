@@ -238,10 +238,6 @@ struct BattleHitResolutionInput
     bool forceCritical = false;
     int defenderProjectileReflectChancePct = 0;
     int defenderSkillReflectPercent = 0;
-    int attackerCooldownExtensionChancePct = 0;
-    int attackerCooldownExtensionPct = 0;
-    int defenderCooldownExtensionChancePct = 0;
-    int defenderCooldownExtensionPct = 0;
     BattleHitDamageModifierPhases damageModifiers;
     int sharedBleedMaxStacks = 1;
     int randomDamageVariance = 0;

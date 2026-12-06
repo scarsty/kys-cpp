@@ -72,6 +72,12 @@ struct ChessAbilityMetadata
     Battle::BattleAttackForm form{};
     double attackReachPixels{};
     bool ultimate{};
+    int magicType{};
+    int attackIntervalFrames{};
+    double attackSpeed{};
+    int attackSpeedEffectiveSpeed{};
+    int attackSpeedBonusPct{};
+    std::optional<double> dashAttackSpeed;
 };
 
 struct ChessAbilityLoadout
@@ -79,6 +85,10 @@ struct ChessAbilityLoadout
     std::array<int, 2> equipmentItemIds{-1, -1};
     std::vector<std::span<const EffectRule>> activeComboRules;
     const std::set<int>* neigongIds{};
+    std::optional<ChessCalculatedStats> stats;
+    bool statsIncludeLoadoutBonuses = false;
+    std::optional<int> attackSpeedBonusPct;
+    std::optional<bool> dashAttackEnabled;
 };
 
 struct ChessRoleMetadata
@@ -223,6 +233,8 @@ ChessCalculatedStats chessStatDelta(
     const ChessCalculatedStats& baseline);
 
 const char* chessAttackFormLabel(Battle::BattleAttackForm form);
+const char* chessMagicTypeLabel(int magicType);
+int chessWeaponProficiency(const ChessCalculatedStats& stats, int magicType);
 bool validateChessPoolAttackForms(const ChessGameContent& content, const ChessDiagnosticSink& diagnostics);
 ChessAbilityMetadata chessAbilityMetadata(
     const ChessGameContent& content,

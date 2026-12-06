@@ -753,11 +753,16 @@ void BattleSceneHades::draw()
         using namespace KysChess::ChessUiStyle;
         const int frame = activeRuntimeSession()->runtime().movement.frame;
         const double fps = Engine::getInstance()->presentedFps();
-        panel(Spacing::gutter, Spacing::gutter, 192, 32);
+        const std::string timeText = KysChess::BattleTerms::formatBattleSecondsFixed2(frame);
+        const std::string fpsText = std::format("{:.0f} FPS", fps);
+        const int timeX = 98;
+        const int fpsX = std::max(162, timeX + KysChess::displayTextAdvance(timeText, Type::metadata) + 14);
+        const int panelW = std::max(224, fpsX + KysChess::displayTextAdvance(fpsText, Type::metadata) - Spacing::gutter + 12);
+        panel(Spacing::gutter, Spacing::gutter, panelW, 32);
         auto* font = Font::getInstance();
-        font->draw("戰鬥幀", Type::metadata, 26, 24, ink);
-        font->draw(std::to_string(frame), Type::metadata, 82, 24, ink);
-        font->draw(std::format("{:.0f} FPS", fps), Type::metadata, 128, 24, muted);
+        font->draw("戰鬥時間", Type::metadata, 26, 24, ink);
+        font->draw(timeText, Type::metadata, timeX, 24, ink);
+        font->draw(fpsText, Type::metadata, fpsX, 24, muted);
     }
     drawBattleControls();
     drawPieceInspector();
@@ -3590,7 +3595,7 @@ void BattleSceneHades::collectRoleStatusBars(
     renderBar(mpBarY, unit.vitals.mp, unit.vitals.maxMp,
         KysChess::ChessUiStyle::mana, shadow_color, ROLE_STATUS_BAR_HEIGHT, 255);
 
-    // Crowd control takes priority, otherwise show action cooldown; reuse the shared size and anchor.
+    // Crowd control takes priority, otherwise show action readiness progress; reuse the shared size and anchor.
     const auto frozen = runtimeFrozenStatusForUnit(activeRuntimeSession(), unit.id);
     if (frozen.frames > 0 && frozen.maxFrames > 0)
     {
@@ -3598,7 +3603,9 @@ void BattleSceneHades::collectRoleStatusBars(
     }
     else if (unit.animation.cooldown > 0 && unit.animation.cooldownMax > 0)
     {
-        renderBar(extraBarY, unit.animation.cooldown, unit.animation.cooldownMax,
+        const int progress = std::clamp(
+            unit.animation.cooldownMax - unit.animation.cooldown, 0, unit.animation.cooldownMax);
+        renderBar(extraBarY, progress, unit.animation.cooldownMax,
             {255, 210, 140, 255}, shadow_color);
     }
 }

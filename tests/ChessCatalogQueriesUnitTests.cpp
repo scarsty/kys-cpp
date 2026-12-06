@@ -3,8 +3,12 @@
 #include "ChessTalentUi.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessUiCommon.h"
+#include "battle/BattleCastSystem.h"
 #include "battle/BattleCombatIntent.h"
+#include "battle/BattleEffectCommandSystem.h"
+#include "battle/BattleRuntimeRules.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <format>
@@ -107,9 +111,6 @@ ChessGameContent catalogContent(Battle::BattleAttackForm attackForm = Battle::Ba
     item.id = 500;
     item.equipType = 0;
     item.name = "共用寶劍";
-    item.addMaxHP = 25;
-    item.addAttack = 8;
-    item.addSword = 6;
     data.items.emplace(item.id, item);
     data.equipment.push_back({
         item.id,
@@ -621,7 +622,7 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
             CHECK(std::ranges::contains(layout.terms, ChessTerm::PhysicalDamage));
             if (style == Melee)
             {
-                CHECK(ability.tooltip.contains("獲31幀近戰護身"));
+                CHECK(ability.tooltip.contains("獲0.52秒近戰護身"));
                 CHECK(ability.tooltip.contains("物理傷害降低17%"));
                 CHECK(std::ranges::contains(layout.terms, ChessTerm::MeleeGuard));
             }
@@ -934,4 +935,133 @@ TEST_CASE("talent tables paginate long cells without shrinking or dropping text"
         }
         CHECK(recovered == effect);
     }
+}
+
+TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bonuses and breakdown",
+          "[chess][ui][catalog][b7]")
+{
+    ChessGameContentData data;
+    data.balance.starHPMult = 1.0;
+    data.balance.starAtkMult = 1.0;
+    data.balance.starDefMult = 1.0;
+    data.balance.starMartialMult = 1.0;
+    data.balance.starSpdMult = 1.0;
+
+    ChessRoleDefinition role;
+    role.ID = 614;
+    role.Name = "駿馬騎手";
+    role.Cost = 1;
+    role.MaxHP = 100;
+    role.MaxMP = 100;
+    role.Attack = 40;
+    role.Defence = 20;
+    role.Speed = 50;
+    role.Sword = 60;
+    role.MagicID[0] = 101;
+    role.MagicPower[0] = 400;
+    data.roles[role.ID] = role;
+
+    ChessMagicDefinition magic;
+    magic.ID = 101;
+    magic.Name = "測試劍法";
+    magic.MagicType = 2;
+    magic.AttackForm = Battle::BattleAttackForm::Melee;
+    data.magics[magic.ID] = magic;
+
+    ChessItemDefinition mountItem;
+    mountItem.id = 230;
+    mountItem.name = "駿馬";
+    data.items[mountItem.id] = mountItem;
+
+    EquipmentDef mountDef;
+    mountDef.itemId = 230;
+    mountDef.tier = 1;
+    mountDef.equipType = 1;
+    mountDef.rules.push_back(attributeRule(BattleAttribute::Speed, 20));
+    data.equipment.push_back(mountDef);
+
+    EquipmentSynergyDef synergy;
+    synergy.equipmentId = 230;
+    synergy.roleIds = { 614 };
+    synergy.rules.push_back(EffectRule{
+        .id = EffectRuleId{ 99 },
+        .event = EffectEvent::BattleInitialized,
+        .actions = { EffectAction{ .value = ModifyAttributeAction{
+            .attribute = BattleAttribute::AttackSpeed,
+            .amount = EffectNumber{ .flat = 30 },
+            .operation = AttributeOperation::PercentagePointAdd,
+        } } },
+    });
+    data.equipmentSynergies.push_back(synergy);
+
+    const ChessGameContent content(std::move(data));
+    ChessSessionState state;
+    state.roster[1] = ChessSessionPiece{
+        .instanceId = 1,
+        .roleId = 614,
+        .star = 1,
+        .deployed = true,
+        .armorInstanceId = 10,
+    };
+    state.equipmentInventory[10] = ChessEquipmentInstance{
+        .instanceId = 10,
+        .itemId = 230,
+        .assignedChessInstanceId = 1,
+    };
+
+    const auto presentation = buildChessCharacterPresentation(
+        content, state, 614, 1, 1, ChessCharacterContext::Owned);
+    REQUIRE_FALSE(presentation.abilities.empty());
+    const auto rules = Battle::makeHadesBattleRuntimeRules(50.0, 64, {});
+    const int expectedInterval = Battle::battleActionCooldownFrames(
+        rules.castConfig, Battle::BattleOperationType::Melee, 50 + 20, 60, 30);
+    CHECK(presentation.abilities[0].attackIntervalFrames == expectedInterval);
+    CHECK(presentation.abilities[0].attackSpeed == Catch::Approx(60.0 / expectedInterval));
+    CHECK(presentation.abilities[0].attackSpeedDetail.contains("輕功 0.28（70）"));
+    CHECK(presentation.abilities[0].attackSpeedDetail.contains("攻速加成 +30%"));
+
+    // Large valid flat + percent speed modifiers must widen before multiplying and not overflow int.
+    CHECK(Battle::BattleEffectCommandSystem::antiComboAttributeValue({
+        .baseValue = 50,
+        .flatTotal = 3000,
+        .percentTotal = 1'000'000,
+    }) == 30'503'050);
+
+    // DashAttack policy advertises dashAttackSpeed only for melee skills, not ranged skills.
+    ChessGameContentData dashData;
+    dashData.balance.starHPMult = 1.0;
+    dashData.balance.starAtkMult = 1.0;
+    dashData.balance.starDefMult = 1.0;
+    dashData.balance.starMartialMult = 1.0;
+    dashData.balance.starSpdMult = 1.0;
+    ChessRoleDefinition dashRole;
+    dashRole.ID = 700;
+    dashRole.Name = "踏雪測試";
+    dashRole.Cost = 1;
+    dashRole.Speed = 50;
+    dashRole.MagicID[0] = 201;
+    dashRole.MagicPower[0] = 300;
+    dashRole.MagicID[1] = 202;
+    dashRole.MagicPower[1] = 500;
+    dashData.roles[dashRole.ID] = dashRole;
+    dashData.magics[201] = ChessMagicDefinition{ .ID = 201, .Name = "近戰招", .MagicType = 1, .SelectDistance = 1, .AttackForm = Battle::BattleAttackForm::Melee };
+    dashData.magics[202] = ChessMagicDefinition{ .ID = 202, .Name = "遠程招", .MagicType = 2, .SelectDistance = 4, .AttackForm = Battle::BattleAttackForm::Ranged };
+    const ChessGameContent dashContent(std::move(dashData));
+    const EffectRule dashRule{
+        .id = EffectRuleId{ 1 },
+        .event = EffectEvent::CastPlanned,
+        .actions = { EffectAction{ .value = ModifyCastAction{ .mobility = CastMobilityPolicy::DashAttack } } },
+    };
+    const std::array<EffectRule, 1> dashRules{ dashRule };
+    ChessAbilityLoadout dashLoadout{
+        .activeComboRules = { std::span<const EffectRule>(dashRules) },
+        .stats = ChessCalculatedStats{ .speed = 50 },
+    };
+    const auto dashAbilities = chessAbilitiesForRoleStar(
+        dashContent, *dashContent.role(700), 1, EffectDescriptionStyle::Compact, dashLoadout);
+    REQUIRE(dashAbilities.size() == 2);
+    CHECK(dashAbilities[0].form == Battle::BattleAttackForm::Melee);
+    CHECK(dashAbilities[0].dashAttackSpeed.has_value());
+    CHECK(dashAbilities[1].form == Battle::BattleAttackForm::Ranged);
+    CHECK_FALSE(dashAbilities[1].dashAttackSpeed.has_value());
 }

@@ -18,7 +18,7 @@ enum class ChessTerm
     DamageReturn, ProjectileCounter, BlockCounter, SkillDamage, GuaranteedHit, PureDamage,
     Shield, StatusShield, StaggerShield, Lifesteal, Pierce, ClearProjectile, ExecuteDamage,
     PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, Stun,
-    Block, Dodge,
+    Block, Dodge, AttackSpeed, WeaponProficiency,
     Count
 };
 
@@ -48,8 +48,8 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"必中", "略過閃避與格擋判定。無敵與護盾仍可保護目標。"},
     ChessTermDefinition{"純粹傷害", "略過固定防禦扣減的效果傷害，仍受百分比減傷與護盾影響。"},
     ChessTermDefinition{"護盾", "優先吸收傷害，剩餘傷害由生命承受。"},
-    ChessTermDefinition{"狀態護盾", "消耗盾值抵擋或縮短負面狀態。每點可抵銷1幀持續時間。"},
-    ChessTermDefinition{"硬直護盾", "每點護盾抵銷一幀眩暈或受擊硬直。"},
+    ChessTermDefinition{"狀態護盾", "可抵銷負面效果的持續時間。無時限的負面效果每次需約 0.83 秒額度才能抵擋；額度不足時會耗盡，效果仍會生效。"},
+    ChessTermDefinition{"硬直護盾", "可抵銷眩暈或受擊硬直的持續時間。"},
     ChessTermDefinition{"吸血", "依目標實際損失的生命回復自身。遭護盾吸收的部分不計入。"},
     ChessTermDefinition{"貫穿", "命中後繼續飛行，可擊中後方敵人。"},
     ChessTermDefinition{"清除彈道", "移除招式範圍內符合條件的敵方彈道。", "清除敵方彈道"},
@@ -64,6 +64,8 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"眩暈", "期間無法自行移動或出招。狀態護盾與硬直護盾可縮短或抵擋眩暈。"},
     ChessTermDefinition{"格擋", blockDescription, "格擋率"},
     ChessTermDefinition{"閃避", dodgeDescription, "閃避率"},
+    ChessTermDefinition{"攻速", "每秒出招次數，普攻與絕招共用。由形態基礎攻速（近戰 0.40／其他 0.30）、輕功與招式對應兵器熟練度共同提升（每 25 點 +0.10 次/秒），並受攻速加減效果影響。"},
+    ChessTermDefinition{"兵器熟練度", "拳掌、御劍、耍刀、奇門統稱。一方面提升對應類別武學的攻速，另一方面在施放或承受同類武學時比較雙方數值，每差 4 點增減 1% 傷害（上限 ±15%）。"},
 };
 static_assert(chessGlossary.size() == static_cast<std::size_t>(ChessTerm::Count));
 

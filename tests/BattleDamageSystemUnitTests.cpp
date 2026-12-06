@@ -823,43 +823,6 @@ TEST_CASE("BattleDamageSystem_DamageTaken_GrantsHurtInvincOrFeignedDeath", "[bat
     CHECK_FALSE(noHurtInvincResult.hurtInvincGranted);
 }
 
-TEST_CASE("BattleDamageSystem_CooldownExtension_RequiresActiveActionAndCaps", "[battle][damage][unit]")
-{
-    BattleCooldownState state;
-    state.alive = true;
-    state.cooldown = 50;
-    state.cooldownMax = 100;
-    state.haveAction = true;
-    state.operationType = BattleOperationType::Melee;
-    state.actType = 1;
-
-    auto result = BattleDamageSystem().extendActiveCooldown(state, 25);
-    CHECK(result.increased);
-    CHECK(result.before == 50);
-    CHECK(result.after == 75);
-    CHECK(result.unit.cooldown == 75);
-    CHECK(result.unit.cooldownMax == 100);
-
-    state.cooldown = 100;
-    result = BattleDamageSystem().extendActiveCooldown(state, 25);
-    CHECK(result.increased);
-    CHECK(result.unit.cooldown == 125);
-    CHECK(result.unit.cooldownMax == 125);
-
-    state.cooldown = 125;
-    state.cooldownMax = 100;
-    result = BattleDamageSystem().extendActiveCooldown(state, 25);
-    CHECK_FALSE(result.increased);
-    CHECK(result.unit.cooldown == 125);
-    CHECK(result.unit.cooldownMax == 100);
-
-    state.cooldown = 50;
-    state.haveAction = false;
-    result = BattleDamageSystem().extendActiveCooldown(state, 25);
-    CHECK_FALSE(result.increased);
-    CHECK(result.unit.cooldown == 50);
-}
-
 TEST_CASE("BattleDamageSystem_ExecuteThreshold_UsesProjectedHpAfterPendingDamage", "[battle][damage][unit]")
 {
     BattleExecuteInput input;
@@ -1614,7 +1577,7 @@ TEST_CASE("BattleDamageSystem_TransactionMpDamageSkipsHpDefenseLayers", "[battle
     CHECK(result.events[0].value == 20);
 }
 
-TEST_CASE("BattleDamageSystem_TransactionOnHitResourcesAndCooldownRequireAcceptedHit", "[battle][damage][unit]")
+TEST_CASE("BattleDamageSystem_TransactionOnHitResourcesRequireAcceptedHit", "[battle][damage][unit]")
 {
     BattleDamageTransactionInput input;
     input.request.attackerUnitId = 1;
@@ -1623,7 +1586,6 @@ TEST_CASE("BattleDamageSystem_TransactionOnHitResourcesAndCooldownRequireAccepte
     input.request.mpOnHit = 15;
     input.request.hpOnHit = 40;
     input.request.mpDrain = 20;
-    input.request.cooldownExtendPct = 25;
     input.attacker = unit();
     input.attacker.id = 1;
     input.attacker.vitals.hp = 90;
@@ -1634,12 +1596,6 @@ TEST_CASE("BattleDamageSystem_TransactionOnHitResourcesAndCooldownRequireAccepte
     input.defender.id = 2;
     input.defender.vitals.mp = 12;
     input.defender.vitals.maxMp = 100;
-    input.defenderCooldown.alive = true;
-    input.defenderCooldown.cooldown = 50;
-    input.defenderCooldown.cooldownMax = 100;
-    input.defenderCooldown.haveAction = true;
-    input.defenderCooldown.operationType = BattleOperationType::Melee;
-    input.defenderCooldown.actType = 1;
 
     auto result = BattleDamageSystem().resolveTransaction(input);
 
@@ -1649,24 +1605,19 @@ TEST_CASE("BattleDamageSystem_TransactionOnHitResourcesAndCooldownRequireAccepte
     CHECK(result.attackerDelta.hpDelta == 30);
     CHECK(result.attackerDelta.mpDelta == 20);
     CHECK(result.defenderDelta.mpDelta == -12);
-    CHECK(result.defenderCooldown.cooldown == 75);
-    CHECK(result.cooldownDelta == 25);
 
     bool sawHpRestore = false;
     bool sawMpRestore = false;
     bool sawMpDrain = false;
-    bool sawCooldown = false;
     for (const auto& event : result.events)
     {
         sawHpRestore = sawHpRestore || event.type == BattleDamageEventType::HpRestored;
         sawMpRestore = sawMpRestore || event.type == BattleDamageEventType::MpRestored;
         sawMpDrain = sawMpDrain || event.type == BattleDamageEventType::MpDrained;
-        sawCooldown = sawCooldown || event.type == BattleDamageEventType::CooldownExtended;
     }
     CHECK(sawHpRestore);
     CHECK(sawMpRestore);
     CHECK(sawMpDrain);
-    CHECK(sawCooldown);
 
     input.defender.invincible = 10;
     auto blocked = BattleDamageSystem().resolveTransaction(input);
@@ -1675,8 +1626,6 @@ TEST_CASE("BattleDamageSystem_TransactionOnHitResourcesAndCooldownRequireAccepte
     CHECK(blocked.attacker.vitals.hp == 90);
     CHECK(blocked.attacker.vitals.mp == 80);
     CHECK(blocked.defender.vitals.mp == 12);
-    CHECK(blocked.defenderCooldown.cooldown == 50);
-    CHECK(blocked.cooldownDelta == 0);
 }
 
 TEST_CASE("BattleDamageSystem_TransactionOnHitMpGainHonorsMpBlockAndRecoveryBonus", "[battle][damage][unit]")

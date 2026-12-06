@@ -472,6 +472,7 @@ bool hasDefaultStatusTriggerAccounting(const EffectRule& rule)
         && rule.sharedCooldownFrames == 0
         && rule.everyNthEvent == 0
         && !rule.naturalCastsOnly
+        && !rule.scheduledMpBarReleaseOnly
         && !rule.activationLimit
         && !rule.repetitionCount;
 }
@@ -620,8 +621,10 @@ bool validatePersistentStatusRule(const EffectRule& rule, std::string& error)
         || rule.maxActivations != 0
         || rule.sharedCooldownFrames != 0
         || rule.intervalFrames != 0
+        || rule.initialIntervalFrames != 0
         || rule.everyNthEvent != 0
         || rule.naturalCastsOnly
+        || rule.scheduledMpBarReleaseOnly
         || rule.activationLimit
         || rule.repetitionCount)
     {
@@ -2071,8 +2074,10 @@ bool validateBattleInitializedRule(const EffectRule& rule, std::string& error)
         || rule.maxActivations != 0
         || rule.sharedCooldownFrames != 0
         || rule.intervalFrames != 0
+        || rule.initialIntervalFrames != 0
         || rule.everyNthEvent != 0
         || rule.naturalCastsOnly
+        || rule.scheduledMpBarReleaseOnly
         || rule.repetitionCount
         || rule.activationLimit)
     {
@@ -2214,14 +2219,19 @@ bool validateEffectRule(
         error = "同來源冷卻幀數不可為負數";
         return false;
     }
-    if (rule.intervalFrames < 0)
+    if (rule.intervalFrames < 0 || rule.initialIntervalFrames < 0)
     {
         error = "間隔幀數不可為負數";
         return false;
     }
-    if (rule.intervalFrames > 0 && rule.event != EffectEvent::FrameAdvanced)
+    if ((rule.intervalFrames > 0 || rule.initialIntervalFrames > 0) && rule.event != EffectEvent::FrameAdvanced)
     {
         error = "間隔幀數只允許用於每幀事件";
+        return false;
+    }
+    if (rule.initialIntervalFrames > 0 && rule.intervalFrames <= 0)
+    {
+        error = "初始間隔幀數需要搭配間隔幀數";
         return false;
     }
     if (rule.naturalCastsOnly
@@ -2230,6 +2240,12 @@ bool validateEffectRule(
         && rule.event != EffectEvent::CastSettled)
     {
         error = "自主出招篩選只允許用於出招事件";
+        return false;
+    }
+    if (rule.scheduledMpBarReleaseOnly
+        && rule.event != EffectEvent::UltimateCommitted)
+    {
+        error = "常規絕招釋放篩選只允許用於絕招出招事件";
         return false;
     }
     if (rule.everyNthEvent < 0)

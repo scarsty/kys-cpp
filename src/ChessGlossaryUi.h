@@ -18,9 +18,17 @@ struct ChessTermTarget
     UiRegion* control;
 };
 
+struct ChessInfoCardContent
+{
+    std::string title;
+    std::string description;
+    Color titleColor = ChessUiStyle::context;
+};
+
 std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color);
 bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget* target);
 void drawChessTermFocus(const UiRegion& control);
+UiAction chessInfoPopoverAction(const Widget& owner, UiRect anchor, ChessInfoCardContent content);
 UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term);
 
 class ChessGlossaryScrollArea : public UiScrollArea

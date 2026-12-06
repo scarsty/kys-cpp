@@ -38,19 +38,36 @@ Color termColor(ChessTerm term)
 struct DefinitionCard
 {
     static constexpr int rowHeight = Type::body + 6;
-    ChessTerm term;
+    ChessInfoCardContent content;
     std::vector<std::string> rows;
     UiRect frame;
 
-    DefinitionCard(ChessTerm selected, UiRect anchor) : term(selected)
+    DefinitionCard(ChessInfoCardContent selected, UiRect anchor) : content(std::move(selected))
     {
         constexpr int width = 360;
-        rows = wrapDisplayText(std::string(chessTermDefinition(term).description),
-            (width - 2 * Spacing::gutter) * 2 / Type::body, true, DisplayTextWrapping::Prose);
+        rows = wrapLines(content.description,
+            (width - 2 * Spacing::gutter) * 2 / Type::body, DisplayTextWrapping::Prose);
+        int bodyHeight = 0;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            if (rows[i].empty())
+                bodyHeight += Spacing::gap;
+            else
+                bodyHeight += (i + 1 == rows.size()) ? Type::body : rowHeight;
+        }
+        if (bodyHeight == 0) bodyHeight = Type::body;
         frame = UiGeometry::placeNear(anchor,
-            {width, 2 * Spacing::gutter + Type::sectionTitle + Spacing::gap + Type::body
-                + (static_cast<int>(rows.size()) - 1) * rowHeight},
+            {width, 2 * Spacing::gutter + Type::sectionTitle + Spacing::gap + bodyHeight},
             {Spacing::gutter, Spacing::gutter, 1280 - 2 * Spacing::gutter, 720 - 2 * Spacing::gutter});
+    }
+
+    DefinitionCard(ChessTerm selected, UiRect anchor)
+        : DefinitionCard(ChessInfoCardContent{
+              .title = std::string(chessTermDefinition(selected).label),
+              .description = std::string(chessTermDefinition(selected).description),
+              .titleColor = termColor(selected),
+          }, anchor)
+    {
     }
 
     void draw() const
@@ -59,12 +76,13 @@ struct DefinitionCard
         const int x = frame.x + Spacing::gutter;
         int y = frame.y + Spacing::gutter;
         auto* font = Font::getInstance();
-        font->draw(std::string(chessTermDefinition(term).label), Type::sectionTitle, x, y, termColor(term));
+        font->draw(content.title, Type::sectionTitle, x, y, content.titleColor);
         y += Type::sectionTitle + Spacing::gap;
         for (const auto& row : rows)
         {
-            font->draw(row, Type::body, x, y, ink);
-            y += rowHeight;
+            if (!row.empty())
+                font->draw(row, Type::body, x, y, ink);
+            y += row.empty() ? Spacing::gap : rowHeight;
         }
     }
 };
@@ -72,7 +90,7 @@ struct DefinitionCard
 class GlossaryView : public UiScreen<int>
 {
 public:
-    GlossaryView(ChessTerm term, UiRect anchor, bool keyboard) : card_(term, anchor)
+    GlossaryView(ChessInfoCardContent content, UiRect anchor, bool keyboard) : card_(std::move(content), anchor)
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
         setKeyboardFocusMode(keyboard);
@@ -150,14 +168,24 @@ void drawChessTermFocus(const UiRegion& control)
     UIRenderer::getInstance()->drawRoundedRect(ChessUiStyle::focusLine, frame.x - 1, frame.y - 1, frame.w + 2, frame.h + 2, 3);
 }
 
-UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term)
+UiAction chessInfoPopoverAction(const Widget& owner, UiRect anchor, ChessInfoCardContent content)
 {
-    return [&owner, anchor, term](UiFlow ui) -> UiTask<void>
+    return [&owner, anchor, content = std::move(content)](UiFlow ui) -> UiTask<void>
     {
-        // Preserve the underlying inspector's page, scroll offset, and focus; the glossary overlay only captures input.
-        GlossaryView view(term, anchor, owner.hasKeyboardFocus());
+        // Preserve the underlying inspector's page, scroll offset, and focus; the overlay only captures input.
+        GlossaryView view(content, anchor, owner.hasKeyboardFocus());
         co_await ui.run(view);
     };
+}
+
+UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term)
+{
+    const auto definition = chessTermDefinition(term);
+    return chessInfoPopoverAction(owner, anchor, {
+        .title = std::string(definition.label),
+        .description = std::string(definition.description),
+        .titleColor = termColor(term),
+    });
 }
 
 void ChessGlossaryScrollArea::addTerm(UiRegion& control, UiAction action)

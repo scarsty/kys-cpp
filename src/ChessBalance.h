@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessDiagnostics.h"
+#include "ChessBattleTerms.h"
 #include "ChessTalent.h"
 #include <algorithm>
 #include <array>
@@ -358,7 +359,7 @@ inline ChessTalentPresentation buildChessTalentPresentation(
             if (talent.evolutionStatusShields[tier] > 0)
             {
                 appendMechanic("四星開場", std::format("{}費棋子", tier + 1),
-                    std::format("狀態護盾{}幀，可抵銷負面狀態的持續時間", talent.evolutionStatusShields[tier]));
+                    std::format("狀態護盾 {}，可抵銷負面狀態的持續時間", BattleTerms::formatBattleSeconds(talent.evolutionStatusShields[tier])));
             }
         }
         break;
@@ -396,9 +397,9 @@ inline ChessTalentPresentation buildChessTalentPresentation(
             "免死",
             "致命傷害",
             std::format(
-                "每戰判定一次，成功保留{}生命、無敵{}幀，並嘗試施放絕招",
+                "每戰判定一次，成功保留{}生命、無敵{}，並嘗試施放絕招",
                 talent.luckSurvivalHp,
-                talent.luckInvincibleFrames));
+                BattleTerms::formatBattleSeconds(talent.luckInvincibleFrames)));
         break;
     case ChessTalentId::Backbone:
         appendMechanic("開局轉換", "棋池選擇",

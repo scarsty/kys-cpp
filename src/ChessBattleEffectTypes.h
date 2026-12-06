@@ -56,7 +56,6 @@ enum class EffectEvent
 {
     BattleInitialized,
     FrameAdvanced,
-    UltimateCooldownFinished,
     CastPlanned,
     AttackCommitted,
     UltimateCommitted,
@@ -421,7 +420,7 @@ enum class BattleAttribute
     BlockChance,
     DamageReduction,
     SkillDamage,
-    CooldownReduction,
+    AttackSpeed,
     MpRecoveryBonus,
     StaggerResistance,
     ProjectileReflectChance,
@@ -429,10 +428,6 @@ enum class BattleAttribute
     CounterUltimateBlockChance,
     CriticalAfterDodge,
     DashChance,
-    OutgoingCooldownExtensionChance,
-    OutgoingCooldownExtensionPercent,
-    IncomingCooldownExtensionChance,
-    IncomingCooldownExtensionPercent,
     GuaranteedHit,
     MissChance,
 };
@@ -451,6 +446,7 @@ enum class EffectStackScope
 {
     Shared,
     EventSource,
+    SharedSourceAttribute,
 };
 
 enum class EffectStackPolicy
@@ -1360,12 +1356,14 @@ struct EffectRule
     // Periodic rules share the battle frame ordinal used by regeneration and aura effects, triggering when periodOrdinal
     // is divisible by the interval.
     int intervalFrames = 0;
+    int initialIntervalFrames = 0;
     // Every-N activation counts otherwise eligible observed events per bound
     // rule. Zero means every event; N activates on N, 2N, and so on.
     int everyNthEvent = 0;
     // Offset the eligible-event ordinal before applying the every-N period.
     int eventOrdinalOffset{ };
     bool naturalCastsOnly = false;
+    bool scheduledMpBarReleaseOnly = false;
     std::optional<EffectActivationLimit> activationLimit;
     // Ordered repetition replays the complete action list. Unlike an action's
     // transaction/application count, later actions settle between repetitions.

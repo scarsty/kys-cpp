@@ -231,7 +231,8 @@ inline void tooltipSurface(UiRect frame)
     UIRenderer::getInstance()->drawRoundedRect(line, frame.x, frame.y, frame.w, frame.h, Spacing::panelCorner);
 }
 
-inline std::vector<std::string> wrapLines(const std::string& value, int width)
+inline std::vector<std::string> wrapLines(
+    const std::string& value, int width, DisplayTextWrapping wrapping = DisplayTextWrapping::Semantic)
 {
     std::vector<std::string> rows;
     if (value.empty())
@@ -242,7 +243,7 @@ inline std::vector<std::string> wrapLines(const std::string& value, int width)
     {
         const auto end = value.find('\n', start);
         const auto paragraph = value.substr(start, end == std::string::npos ? end : end - start);
-        const auto wrapped = wrapDisplayText(paragraph, width, true);
+        const auto wrapped = wrapDisplayText(paragraph, width, true, wrapping);
         if (wrapped.empty())
         {
             rows.emplace_back();

@@ -62,4 +62,6 @@ void cancelDeadRuntimeActions(BattleRuntimeState& state);
 
 bool runtimeDashAttackEnabled(BattleRuntimeState& state, int ownerUnitId);
 
+double battleRuntimeUnitAttackSpeed(const BattleRuntimeState& state, int unitId);
+
 }    // namespace KysChess::Battle::CoreDetail

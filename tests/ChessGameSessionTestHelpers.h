@@ -142,8 +142,7 @@ inline std::shared_ptr<const ChessGameContent> configuredMapChoiceContent(
         {BattleMapChoiceRule{}},
     });
     data.combos.push_back(std::move(combo));
-    data.items.emplace(500, ChessItemDefinition{
-        500, -1, 0, 1, 0, 10, 0, 0, 0, 0, 0, 0, 0, "配置選圖劍"});
+    data.items.emplace(500, ChessItemDefinition{500, -1, 0, 1, "配置選圖劍"});
     data.equipment.push_back({
         500,
         1,
@@ -250,7 +249,7 @@ inline void appendEquipment(
 {
     data.items.emplace(
         itemId,
-        ChessItemDefinition{itemId, -1, equipType, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, std::string(name)});
+        ChessItemDefinition{itemId, -1, equipType, 1, std::string(name)});
     ChessGameContentData scratch;
     appendEffectDefinition(scratch, itemId, effectsYaml);
     EquipmentDef def;

@@ -389,15 +389,12 @@ TEST_CASE("BattleFrameRunner_AcceptedHitResourcePresentationRequiresAppliedTrans
     accepted.defender.vitals = { 100, 100, 0, 50 };
     accepted.request.acceptedHit = true;
     accepted.request.hpOnHit = 30;
-    accepted.request.cooldownExtendPct = 50;
     queuePendingDamage(state, accepted);
 
     auto result = runBattleFrame(state);
 
     CHECK(state.units.requireCore(0).vitals.hp == 90);
-    CHECK(state.units.requireCore(1).animation.cooldown == 29);
     CHECK(hasLogText(result, "命中回血"));
-    CHECK(hasLogText(result, "冷卻延長（+10幀）"));
     CHECK(hasHealVisualEvent(result, 0));
 }
 
@@ -428,7 +425,6 @@ TEST_CASE("BattleFrameRunner_BlockedAcceptedHitSuppressesResourcePresentation", 
     blocked.defenderStatus.invincible = 10;
     blocked.request.acceptedHit = true;
     blocked.request.hpOnHit = 30;
-    blocked.request.cooldownExtendPct = 50;
     queuePendingDamage(state, blocked);
 
     auto result = runBattleFrame(state);
@@ -436,7 +432,6 @@ TEST_CASE("BattleFrameRunner_BlockedAcceptedHitSuppressesResourcePresentation", 
     CHECK(state.units.requireCore(0).vitals.hp == 60);
     CHECK(state.units.requireCore(1).animation.cooldown == 19);
     CHECK_FALSE(hasLogText(result, "命中回血"));
-    CHECK_FALSE(hasLogText(result, "冷卻延長（+10幀）"));
     CHECK_FALSE(hasHealVisualEvent(result, 0));
 }
 

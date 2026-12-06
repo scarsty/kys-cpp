@@ -126,8 +126,8 @@ TEST_CASE("BattleRuntimeUnitRecord_AdvanceFrameTick_CommitsCooldownAndIdleResour
     CHECK_FALSE(record.core.haveAction);
     CHECK(record.core.physicalPower == 5);
     CHECK(record.core.vitals.mp == 11);
-    CHECK(record.core.motion.velocity.x == 0.0f);
-    CHECK(record.core.motion.velocity.y == 0.0f);
+    CHECK(record.core.motion.velocity.x == 3.0f);
+    CHECK(record.core.motion.velocity.y == 4.0f);
 }
 
 TEST_CASE("BattleRuntimeState_ComposesHeadlessRuntimeStateForFullFrameRunner", "[battle][core]")
@@ -209,13 +209,11 @@ TEST_CASE("BattleRuntimeUnitRecord_OwnsPerUnitRuntimeFacts", "[battle][core][own
     CHECK(record.pendingCast()->effectCast.provenance.sourceUnitId == 7);
     CHECK(record.pendingCast()->targetUnitId == 3);
     CHECK(record.isUltimateCaster());
-    CHECK(record.isSkillCooldownUltimate());
 
     record.clearActionOwners();
 
     CHECK(record.pendingCast() == nullptr);
     CHECK_FALSE(record.isUltimateCaster());
-    CHECK_FALSE(record.isSkillCooldownUltimate());
 }
 
 TEST_CASE("BattleRuntimeUnitRecord_ActionOwnershipReplacesRuntimeActionMaps", "[battle][core][ownership]")
@@ -246,13 +244,11 @@ TEST_CASE("BattleRuntimeUnitRecord_ActionOwnershipReplacesRuntimeActionMaps", "[
     REQUIRE(record.pendingCast() != nullptr);
     CHECK(record.pendingCast()->effectCast.provenance.sourceUnitId == 0);
     CHECK(record.isUltimateCaster());
-    CHECK(record.isSkillCooldownUltimate());
 
     record.clearActionOwners();
 
     CHECK(record.pendingCast() == nullptr);
     CHECK_FALSE(record.isUltimateCaster());
-    CHECK_FALSE(record.isSkillCooldownUltimate());
 }
 
 TEST_CASE("BattleRuntimeUnitRecord_MovementAgentLivesOnRecord", "[battle][core][movement][ownership]")
@@ -312,7 +308,6 @@ TEST_CASE("BattleRuntimeUnitRecord_ClearActionOwnersDropsPendingState", "[battle
 
     CHECK(record.pendingCast() == nullptr);
     CHECK_FALSE(record.isUltimateCaster());
-    CHECK_FALSE(record.isSkillCooldownUltimate());
 }
 
 TEST_CASE("BattleRuntimeUnitRecord_DamageStateComposesOwnedFacts", "[battle][core][ownership]")

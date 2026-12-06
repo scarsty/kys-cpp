@@ -42,9 +42,6 @@ struct BattleCopiedAttackDefinitionRequest
     EffectSourceBinding binding;
 };
 
-constexpr int ActionCastFrameJitterRadius = 1;
-constexpr int ActionCastFrameJitterChoices = ActionCastFrameJitterRadius * 2 + 1;
-
 struct RuntimeCastPolicies
 {
     std::optional<ModifyCastAction> rangeOverride;
@@ -216,7 +213,8 @@ void appendAttackSpawnRequests(
 
 template <class Payload>
 std::pmr::vector<EffectExactRuntimeRuleMatch> queryExactRuntimeRules(
-    BattleRuntimeState& state,
+    const BattleRuntimeState& state,
+    BattleRuntimeRandom& random,
     int ownerUnitId,
     EffectEvent event,
     Payload payload,
@@ -245,12 +243,30 @@ std::pmr::vector<EffectExactRuntimeRuleMatch> queryExactRuntimeRules(
     return BattleEffectSystem().queryExactRuntimeRules(
         state.effectRules,
         owned.context(),
+        random,
+        memoryResource);
+}
+
+template <class Payload>
+std::pmr::vector<EffectExactRuntimeRuleMatch> queryExactRuntimeRules(
+    BattleRuntimeState& state,
+    int ownerUnitId,
+    EffectEvent event,
+    Payload payload,
+    std::pmr::memory_resource* memoryResource)
+{
+    return queryExactRuntimeRules(
+        static_cast<const BattleRuntimeState&>(state),
         state.random,
+        ownerUnitId,
+        event,
+        std::move(payload),
         memoryResource);
 }
 
 RuntimeCastPolicies runtimeCastPoliciesForSkill(
-    BattleRuntimeState& state,
+    const BattleRuntimeState& state,
+    BattleRuntimeRandom& random,
     const BattleRuntimeUnit& unit,
     int magicId,
     bool ultimate,
@@ -279,10 +295,29 @@ RuntimeCastPolicies runtimeCastPoliciesForSkill(
     std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
     return runtimeCastPolicies(queryExactRuntimeRules(
         state,
+        random,
         unit.id,
         EffectEvent::CastPlanned,
         std::move(payload),
         &memory));
+}
+
+RuntimeCastPolicies runtimeCastPoliciesForSkill(
+    BattleRuntimeState& state,
+    const BattleRuntimeUnit& unit,
+    int magicId,
+    bool ultimate,
+    int preferredTargetUnitId = -1,
+    const BattleCastProvenance* provenance = nullptr)
+{
+    return runtimeCastPoliciesForSkill(
+        static_cast<const BattleRuntimeState&>(state),
+        state.random,
+        unit,
+        magicId,
+        ultimate,
+        preferredTargetUnitId,
+        provenance);
 }
 
 
@@ -425,7 +460,8 @@ BattleCastSkillState makeRuntimeCastSkillState(
     skill.selectDistance = profile.delivery.selectDistance;
     skill.projectileSpeedMultiplierPct = profile.delivery.projectileSpeedPct;
     skill.travelPct = profile.travelPct;
-    skill.actProperty = seed.actProperty;
+    const auto actIt = unit.actPropertiesByMagicType.find(seed.magicType);
+    skill.actProperty = actIt != unit.actPropertiesByMagicType.end() ? actIt->second : seed.actProperty;
     skill.magicPower = seed.magicPower;
     skill.extraProjectileCount = 0;
     skill.reach = profile.reach;
@@ -621,10 +657,10 @@ BattleCastInput makeRuntimeCastInputFromSeed(
                 state.attacks.hitRadius / state.movement.config.dashFrames));
     }
 
-    input.unit.cooldownReductionPct = effectAdjustedAttribute(
+    input.unit.attackSpeedPct = effectAdjustedAttribute(
         state,
         unit.id(),
-        BattleAttribute::CooldownReduction,
+        BattleAttribute::AttackSpeed,
         0);
     input.normalSkill = makeRuntimeCastSkillState(
         state,
@@ -801,12 +837,25 @@ Pointf taXueMeleeRetreatVelocity(BattleRuntimeState& state, Pointf retreatVeloci
 
 void schedulePostDashRetreat(BattleRuntimeState& state, int unitId, const BattleCastResult& cast)
 {
+    if (cast.actionDashFrames <= 0 && cast.postDashRetreatFrames <= 0)
+    {
+        return;
+    }
+
+    auto& unit = state.units.requireCore(unitId);
+    auto& physics = state.units.require(unitId).movement.physics;
+    if (cast.actionDashFrames > 0)
+    {
+        physics.actionDashVelocity = cast.actionDashVelocity;
+        physics.actionDashFrames = cast.actionDashFrames;
+        physics.velocity = cast.actionDashVelocity;
+        unit.motion.velocity = cast.actionDashVelocity;
+    }
     if (cast.postDashRetreatFrames <= 0)
     {
         return;
     }
 
-    const auto& unit = state.units.requireCore(unitId);
     Pointf retreatVelocity = cast.postDashRetreatVelocity;
     int retreatFrames = cast.postDashRetreatFrames;
     int chaosFrames = 0;
@@ -817,7 +866,6 @@ void schedulePostDashRetreat(BattleRuntimeState& state, int unitId, const Battle
         chaosFrames = state.movement.config.dashFrames + 1;
     }
 
-    auto& physics = state.units.require(unitId).movement.physics;
     physics.postDashRetreatVelocity = retreatVelocity;
     physics.postDashRetreatFrames = retreatFrames;
     physics.postDashChaosFrames = chaosFrames;
@@ -1280,10 +1328,16 @@ int actionCastFrame(const BattleRuntimeState& state, BattleOperationType operati
 int jitteredActionCastFrame(BattleRuntimeState& state, BattleOperationType operationType)
 {
     const int baseCastFrame = actionCastFrame(state, operationType);
-    assert(baseCastFrame > ActionCastFrameJitterRadius);
+    const int jitterRadius = state.action.castConfig.castFrameJitterRadius;
+    assert(jitterRadius >= 0);
+    assert(baseCastFrame > jitterRadius);
+    if (jitterRadius == 0)
+    {
+        return baseCastFrame;
+    }
     return baseCastFrame
-        + state.random.nextInt(ActionCastFrameJitterChoices)
-        - ActionCastFrameJitterRadius;
+        + state.random.nextInt(jitterRadius * 2 + 1)
+        - jitterRadius;
 }
 
 int actionRecoveryFrames(const BattleRuntimeState& state, BattleOperationType operationType)
@@ -1664,6 +1718,8 @@ bool applyKnockbackImpulse(
         knockback.collision == ForceMoveCollision::StopBeforeBlocked;
     physics.knockbackCancelsWhenBlocked =
         knockback.blocked == ForceMoveBlockedResult::Stop;
+    physics.actionDashFrames = 0;
+    physics.actionDashVelocity = {};
     physics.postDashRetreatFrames = 0;
     physics.postDashChaosFrames = 0;
     physics.movementDashSpreadFrames = 0;
@@ -1776,7 +1832,6 @@ void advanceActionFrameUnits(
                 pending.plannedAttackEffectCommands = std::move(plannedEffects.commands);
                 pending.effectResourcesBeforeCast = std::move(effectResourcesBeforeCast);
                 unitRecord.setPendingCast(std::move(pending));
-                unitRecord.setSkillCooldownUltimate(cast.decision.ultimate);
                 if (cast.decision.ultimate)
                 {
                     unitRecord.markUltimateCaster();
@@ -1834,7 +1889,8 @@ void advanceActionFrameUnits(
                     auto committedEffects = dispatchCastCommittedEffects(
                         state,
                         committedPending,
-                        actionInput.cast);
+                        actionInput.cast,
+                        true);
                     const auto copiedAttackRequests = collectCopiedAttackDefinitionRequests(
                         committedEffects);
 
@@ -2250,10 +2306,10 @@ std::optional<BattleCastInput> tryMakeRuntimeCastInputForPendingCast(
         + state.movement.config.meleeLocalTargetRadius;
     input.unit.hasEquippedSkill = true;
     input.unit.movementDashActive = actionMovementDashActive(state, unit.id);
-    input.unit.cooldownReductionPct = effectAdjustedAttribute(
+    input.unit.attackSpeedPct = effectAdjustedAttribute(
         state,
         unit.id,
-        BattleAttribute::CooldownReduction,
+        BattleAttribute::AttackSpeed,
         0);
     const auto castPolicies = runtimeCastPoliciesForSkill(
         state,
@@ -2329,6 +2385,51 @@ bool runtimeDashAttackEnabled(BattleRuntimeState& state, int ownerUnitId)
         record.core,
         skill.id,
         ultimate).dashAttack;
+}
+
+double battleRuntimeUnitAttackSpeed(const BattleRuntimeState& state, int unitId)
+{
+    const auto& record = state.units.require(unitId);
+    const auto& unit = record.core;
+    const int liveSpeed = effectAndAreaAdjustedSpeed(state, unitId, unit.stats.speed);
+    const int liveAttackSpeedPct = effectAdjustedAttribute(state, unitId, BattleAttribute::AttackSpeed, 0);
+    const auto proficiencyFor = [&](int magicType, int fallback) -> int
+    {
+        const auto it = unit.actPropertiesByMagicType.find(magicType);
+        return it != unit.actPropertiesByMagicType.end() ? it->second : fallback;
+    };
+
+    BattleOperationType operation = BattleOperationType::Melee;
+    int proficiency = 0;
+    if (const auto* pending = record.pendingCast())
+    {
+        operation = isBattleOperation(pending->operationType)
+            ? pending->operationType
+            : battleSkillOperation(pending->skillPlan.form);
+        proficiency = proficiencyFor(pending->skillPlan.magicType, pending->skillPlan.actProperty);
+    }
+    else if (const auto* plan = record.actionPlan())
+    {
+        const bool useUltimate = unit.vitals.maxMp > 0
+            && unit.vitals.mp >= unit.vitals.maxMp
+            && plan->ultimateSkill.id >= 0;
+        const auto& selectedSeed = useUltimate ? plan->ultimateSkill : plan->normalSkill;
+        if (selectedSeed.id >= 0)
+        {
+            BattleRuntimeRandom previewRandom;
+            const auto policies = runtimeCastPoliciesForSkill(
+                state, previewRandom, unit, selectedSeed.id, useUltimate);
+            const auto delivery = battleSkillDeliverySettings(
+                selectedSeed.attackForm,
+                selectedSeed.selectDistance,
+                selectedSeed.projectileSpeedPct,
+                policies.rangeOverride ? &*policies.rangeOverride : nullptr);
+            operation = battleSkillOperation(delivery.form);
+            proficiency = proficiencyFor(selectedSeed.magicType, selectedSeed.actProperty);
+        }
+    }
+    return battleEffectiveAttackSpeed(
+        state.action.castConfig, operation, liveSpeed, proficiency, liveAttackSpeedPct);
 }
 
 }  // namespace CoreDetail

@@ -998,8 +998,13 @@ void ChessPreparationScreen::pieceInspector()
         auto control = std::move(content.controls[i]);
         auto drawing = std::move(control.drawing);
         const UiRect area{ control.frame.x, control.frame.y, control.frame.w, control.frame.h };
-        const auto activate = [this, control](UiFlow ui) -> UiTask<void>
+        const auto activate = [this, control, area](UiFlow ui) -> UiTask<void>
         {
+            if (control.infoCard)
+            {
+                co_await chessInfoPopoverAction(*this, area, *control.infoCard)(ui);
+                co_return;
+            }
             if (control.equipmentSlot)
             {
                 pickEquipment(*control.equipmentSlot);

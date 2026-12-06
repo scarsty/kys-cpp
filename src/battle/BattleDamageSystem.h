@@ -229,24 +229,6 @@ struct BattleDamageTakenResult
     int invincibilityGranted = 0;
 };
 
-struct BattleCooldownState
-{
-    bool alive = true;
-    int cooldown = 0;
-    int cooldownMax = 0;
-    bool haveAction = false;
-    BattleOperationType operationType = BattleOperationType::None;
-    int actType = -1;
-};
-
-struct BattleCooldownIncreaseResult
-{
-    BattleCooldownState unit;
-    bool increased = false;
-    int before = 0;
-    int after = 0;
-};
-
 struct BattleExecuteInput
 {
     int projectedHpBeforeDamage = 0;
@@ -301,7 +283,6 @@ enum class BattleDamageEventType
     HpRestored,
     MpRestored,
     MpDrained,
-    CooldownExtended,
     StatusApplied,
 };
 
@@ -352,7 +333,6 @@ struct BattleDamageRequest
     int mpOnHit = 0;
     int hpOnHit = 0;
     int mpDrain = 0;
-    int cooldownExtendPct = 0;
 
     int hitstunFrames = 0;
     int stunFrames = 0;
@@ -397,7 +377,6 @@ struct BattleDamageTransactionInput
     BattleDamageModifierState defenderModifiers;
     BattleStatusUnitState attackerStatus;
     BattleStatusUnitState defenderStatus;
-    BattleCooldownState defenderCooldown;
     // Signed final outgoing delta.  This is deliberately outside the base
     // modifier pass so live area queries also affect pre-resolved damage.
     int liveOutgoingDamagePctDelta = 0;
@@ -414,14 +393,12 @@ struct BattleDamageTransactionResult
     BattleUnitDelta attackerDelta;
     BattleUnitDelta defenderDelta;
     BattleStatusUnitState defenderStatus;
-    BattleCooldownState defenderCooldown;
     std::vector<BattleDamageEvent> events;
     std::vector<BattleResolvedHealTransaction> resolvedHeals;
     int resolvedDamageBeforeDefense = 0;
     int finalHpDamage = 0;
     int redirectedHpDamage{ };
     int finalMpDamage = 0;
-    int cooldownDelta = 0;
     int shieldAbsorbed = 0;
     std::vector<BattleDamageAbsorptionReceipt> absorptionReceipts;
     std::optional<BattleStatusConsumptionReceipt> defenseStatusConsumed;
@@ -449,7 +426,6 @@ public:
     BattleDamageModifierResult applyModifiers(const BattleDamageModifierInput& input) const;
     BattleDamageDefenseResult resolveDefense(const BattleDamageDefenseInput& input) const;
     BattleDamageTakenResult applyDamageTaken(BattleDamageUnitState defender, int damage, bool triggersDefenseEffects = true, BattleRuntimeRandom* recoveryRandom = nullptr) const;
-    BattleCooldownIncreaseResult extendActiveCooldown(BattleCooldownState unit, int pct) const;
     bool shouldExecute(const BattleExecuteInput& input) const;
     BattleOnHitResourceResult applyOnHitResources(const BattleOnHitResourceInput& input) const;
     BattleStatusApplyResult applyBleed(
@@ -476,6 +452,5 @@ void applyBattleDamagePercentDelta(BattleFixed& damage, std::int64_t percentDelt
 void applyBattleDamageMultiplier(BattleFixed& damage, const BattleDamageMultiplier& multiplier, int& remainingDamageBasisPoints);
 BattleDamageUnitState makeBattleDamageUnitState(const BattleRuntimeUnit& unit, const BattleDamageRuntimeUnit* runtime);
 void writeBattleDamageRuntimeUnit(BattleDamageRuntimeUnit& runtime, const BattleDamageUnitState& unit);
-BattleCooldownState makeBattleFrameCooldownState(const BattleRuntimeUnit& unit);
 
 }    // namespace KysChess::Battle

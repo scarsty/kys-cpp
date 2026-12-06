@@ -1,4 +1,5 @@
 #include "BattleLogView.h"
+#include "ChessBattleTerms.h"
 #include "BattleLogPresenter.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
@@ -246,7 +247,7 @@ void BattleLogView::draw()
     UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
     panel(frame.x, frame.y, frame.w, frame.h, model_.live ? panelFill : modalFill);
     label(model_.title.empty() ? "本場戰鬥日誌" : model_.title, 24, 48, 44, gold, 1184);
-    label(std::format("{} · {} 幀 · {} 筆記錄", model_.resultText, model_.totalFrames, visible_.size()),
+    label(std::format("{} · {} · {} 筆記錄", model_.resultText, KysChess::BattleTerms::formatBattleSeconds(model_.totalFrames), visible_.size()),
           16, 48, 84, muted, 1184);
     auto roleLabel = [&](const auto& rows, int id, const std::string& fallback)
     {

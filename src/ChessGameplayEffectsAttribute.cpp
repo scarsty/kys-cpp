@@ -50,10 +50,10 @@ struct CastTemporaryAttribute final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("出招：{}{}，{}幀", Team ? "全隊" : "", compactAttributeDescription(Attributes[屬性], 百分比, true), 持續幀數);
+            return std::format("出招：{}{}，{}", Team ? "全隊" : "", compactAttributeDescription(Attributes[屬性], 百分比, true), BattleTerms::formatBattleSeconds(持續幀數));
 
-        return std::format("出招：{}{}{:+}%，持續{}幀{}", Team ? "全隊" : "", AttributeNames[屬性],
-            百分比, 持續幀數, style == EffectDescriptionStyle::Full ? "；重複施加刷新時間" : "");
+        return std::format("出招：{}{}{:+}%，持續{}{}", Team ? "全隊" : "", AttributeNames[屬性],
+            百分比, BattleTerms::formatBattleSeconds(持續幀數), style == EffectDescriptionStyle::Full ? "；重複施加刷新時間" : "");
     }
 };
 
@@ -108,9 +108,9 @@ struct HitDefencePenalty final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中使目標防禦{:+}%，持續{}幀；重複施加刷新持續時間", 防禦百分比, 持續幀數);
+            return std::format("命中使目標防禦{:+}%，持續{}；重複施加刷新持續時間", 防禦百分比, BattleTerms::formatBattleSeconds(持續幀數));
         }
-        return std::format("命中：目標{:+}%防，{}幀", 防禦百分比, 持續幀數);
+        return std::format("命中：目標{:+}%防，{}", 防禦百分比, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -138,14 +138,14 @@ struct SwordAlliesSureHit final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招時，友方御劍角色獲得必中，持續{}幀；無視閃避與格擋，仍受無敵與護盾限制；重複觸發刷新時間",
-                持續幀數);
+                "出招時，友方御劍角色獲得必中，持續{}；無視閃避與格擋，仍受無敵與護盾限制；重複觸發刷新時間",
+                BattleTerms::formatBattleSeconds(持續幀數));
         }
-        return std::format("出招：御劍友軍必中{}幀", 持續幀數);
+        return std::format("出招：御劍友軍必中{}", BattleTerms::formatBattleSeconds(持續幀數));
     }
     std::string describeWithGlossary() const override
     {
-        return std::format("出招時，友方御劍角色獲得必中，持續{}幀；重複觸發刷新時間", 持續幀數);
+        return std::format("出招時，友方御劍角色獲得必中，持續{}；重複觸發刷新時間", BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -172,9 +172,9 @@ struct CastDamageReduction final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("出招時傷害減免{:+}%，持續{}幀；重複觸發刷新持續時間", 減傷百分比, 持續幀數);
+            return std::format("出招時傷害減免{:+}%，持續{}；重複觸發刷新持續時間", 減傷百分比, BattleTerms::formatBattleSeconds(持續幀數));
         }
-        return std::format("出招：減傷{:+}%，{}幀", 減傷百分比, 持續幀數);
+        return std::format("出招：減傷{:+}%，{}", 減傷百分比, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -203,9 +203,9 @@ struct CastTeamAttack final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("出招時全隊攻擊每星{:+}，持續{}幀；重複觸發刷新持續時間", 每星攻擊, 持續幀數);
+            return std::format("出招時全隊攻擊每星{:+}，持續{}；重複觸發刷新持續時間", 每星攻擊, BattleTerms::formatBattleSeconds(持續幀數));
         }
-        return std::format("出招：全隊+{}×星級攻，{}幀", 每星攻擊, 持續幀數);
+        return std::format("出招：全隊+{}×星級攻，{}", 每星攻擊, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -233,9 +233,9 @@ struct CastTeamDefence final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("出招時全隊防禦每星{:+}，持續{}幀；重複觸發刷新持續時間", 每星防禦, 持續幀數);
+            return std::format("出招時全隊防禦每星{:+}，持續{}；重複觸發刷新持續時間", 每星防禦, BattleTerms::formatBattleSeconds(持續幀數));
         }
-        return std::format("出招：全隊+{}×星級防，{}幀", 每星防禦, 持續幀數);
+        return std::format("出招：全隊+{}×星級防，{}", 每星防禦, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -282,18 +282,18 @@ struct BurningArea final : GameplayEffectDefinition
     std::string describe(EffectDescriptionStyle style) const override
     {
         const auto radius = recoveryDescription(基礎半徑格數, 每星半徑格數, 0);
-        const auto duration = recoveryDescription(基礎持續幀數, 每星持續幀數, 0);
+        const auto duration = recoveryDurationDescription(基礎持續幀數, 每星持續幀數);
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中時在目標位置建立半徑（{}）格的火區，持續（{}）幀；每{}幀對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
+            return std::format("命中時在目標位置建立半徑（{}）格的火區，持續（{}）；每{}對各敵人造成（{}＋該敵人生命上限的{}%）×施法者星級的效果傷害；各火區獨立存在並疊加傷害，來源死亡後保留至到期",
                                radius,
                                duration,
-                               間隔幀數,
+                               BattleTerms::formatBattleSeconds(間隔幀數),
                                每星傷害, 每星目標生命上限百分比);
         }
         return std::format(
-            "命中：火區半徑（{}）格，（{}）幀；每{}幀造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
-            radius, duration, 間隔幀數, 每星傷害, 每星目標生命上限百分比);
+            "命中：火區半徑（{}）格，（{}）；每{}造成效果傷害（{}＋目標生命上限的{}%）×星級，可疊加、死亡後保留",
+            radius, duration, BattleTerms::formatBattleSeconds(間隔幀數), 每星傷害, 每星目標生命上限百分比);
     }
 };
 
@@ -448,22 +448,21 @@ struct StaggerResistanceBonus final : GameplayEffectDefinition
     }
 };
 
-struct CooldownReductionBonus final : GameplayEffectDefinition
+struct AttackSpeedBonus final : GameplayEffectDefinition
 {
     int 百分比{};
-    static constexpr std::string_view Name = "冷卻縮減加成";
-    static constexpr auto Parameters = std::array<Parameter<CooldownReductionBonus>, 1>{
-        {Parameter<CooldownReductionBonus>{{"百分比", -1000000, 1000000}, &CooldownReductionBonus::百分比}}};
+    static constexpr std::string_view Name = "攻速加成";
+    static constexpr auto Parameters = std::array<Parameter<AttackSpeedBonus>, 1>{
+        {Parameter<AttackSpeedBonus>{{"百分比", -1000000, 1000000}, &AttackSpeedBonus::百分比}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
         return {EffectRule{.actions = {EffectAction{
-                               .value = ModifyAttributeAction{.attribute = BattleAttribute::CooldownReduction,
+                               .value = ModifyAttributeAction{.attribute = BattleAttribute::AttackSpeed,
                                                               .amount = EffectNumber{.flat = 百分比},
                                                               .operation = AttributeOperation::PercentagePointAdd}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override { return std::format("冷卻縮減{:+}%", 百分比);
-    }
+    std::string describe(EffectDescriptionStyle) const override { return std::format("攻速{:+}%", 百分比); }
 };
 
 struct MpRecoveryBonus final : GameplayEffectDefinition
@@ -510,7 +509,7 @@ struct HitStackDamage final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每次命中使攻擊傷害{:+}%，持續{}幀，最多{}層", 每層增傷百分比, 持續幀數, 層數上限);
+        return std::format("每次命中使攻擊傷害{:+}%，持續{}，最多{}層", 每層增傷百分比, BattleTerms::formatBattleSeconds(持續幀數), 層數上限);
     }
 };
 
@@ -1045,7 +1044,7 @@ void appendAttributeEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<AttackPercentBonus>());
     entries.push_back(registration<SpeedBonus>());
     entries.push_back(registration<StaggerResistanceBonus>());
-    entries.push_back(registration<CooldownReductionBonus>());
+    entries.push_back(registration<AttackSpeedBonus>());
     entries.push_back(registration<MpRecoveryBonus>());
     entries.push_back(registration<HitStackDamage>());
     entries.push_back(registration<AttackBonus>());

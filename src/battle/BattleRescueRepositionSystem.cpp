@@ -429,7 +429,8 @@ void commitProtectionResult(
         result.logEvents.push_back(healEvent(puller.id, pulled.id, result.heal.amount));
     }
     result.logEvents.push_back(statusEvent(puller.id, pulled.id, "保護挪移"));
-    result.logEvents.push_back(statusEvent(puller.id, pulled.id, "短暫無敵（10幀）"));
+    result.logEvents.push_back(statusEvent(puller.id, pulled.id,
+        std::format("短暫無敵（{}）", BattleTerms::formatBattleSeconds(ProtectionInvincibilityFrames))));
     result.visualEvents.push_back(floatingTextEvent(pulled.id));
 }
 

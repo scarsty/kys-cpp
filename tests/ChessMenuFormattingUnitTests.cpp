@@ -240,7 +240,7 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     REQUIRE(latePresentation.facts.size() == 7);
     CHECK(fact(latePresentation, "突破四星", "條件").value.contains("三星與29勝"));
     CHECK(fact(latePresentation, "培養對象", "每局一次").value.contains("不限費用與星級"));
-    CHECK(fact(latePresentation, "四星開場", "1費棋子").value.contains("狀態護盾81幀"));
+    CHECK(fact(latePresentation, "四星開場", "1費棋子").value.contains("狀態護盾 1.35秒"));
     CHECK(chessTalentPresentationUsesEquipmentTable(latePresentation) == false);
     CHECK_FALSE(latePresentation.description.contains("神兵商店"));
 
@@ -254,7 +254,7 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     CHECK(fact(gamblerPresentation, "戰鬥重擲", "機率判定失敗").value
         == "依賭運，用原成功率重擲一次");
     CHECK(fact(gamblerPresentation, "免死", "致命傷害").value
-        == "每戰判定一次，成功保留2生命、無敵121幀，並嘗試施放絕招");
+        == "每戰判定一次，成功保留2生命、無敵2.02秒，並嘗試施放絕招");
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(gamblerPresentation));
     CHECK(measureChessTalentFactTable(gamblerPresentation, chessTalentSelectionTableFrame.w,
         chessTalentSelectionTableFontSize).height <= chessTalentSelectionTableFrame.h);

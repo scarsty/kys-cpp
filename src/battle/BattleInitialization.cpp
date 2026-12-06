@@ -543,6 +543,10 @@ void BattleStartInitializationRun::initializeSeededUnits()
         unit.stats.attack = starBoostedStats.atk;
         unit.stats.defence = starBoostedStats.def;
         unit.stats.speed = starBoostedStats.spd;
+        unit.actPropertiesByMagicType[1] = starBoostedStats.fist;
+        unit.actPropertiesByMagicType[2] = starBoostedStats.sword;
+        unit.actPropertiesByMagicType[3] = starBoostedStats.knife;
+        unit.actPropertiesByMagicType[4] = starBoostedStats.unusual;
         unit.realRoleId = seed.realRoleId;
         unit.team = seed.team;
         unit.star = seed.star;
@@ -792,7 +796,7 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
         case BattleAttribute::BlockChance:
         case BattleAttribute::DamageReduction:
         case BattleAttribute::SkillDamage:
-        case BattleAttribute::CooldownReduction:
+        case BattleAttribute::AttackSpeed:
         case BattleAttribute::MpRecoveryBonus:
         case BattleAttribute::StaggerResistance:
         case BattleAttribute::ProjectileReflectChance:
@@ -800,10 +804,6 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
         case BattleAttribute::CounterUltimateBlockChance:
         case BattleAttribute::CriticalAfterDodge:
         case BattleAttribute::DashChance:
-        case BattleAttribute::OutgoingCooldownExtensionChance:
-        case BattleAttribute::OutgoingCooldownExtensionPercent:
-        case BattleAttribute::IncomingCooldownExtensionChance:
-        case BattleAttribute::IncomingCooldownExtensionPercent:
             break;
         }
         assert(false);
@@ -866,7 +866,8 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
                 BattleLogEvent log;
                 log.type = BattleLogEventType::Status;
                 log.sourceUnitId = log.targetUnitId = unitId;
-                log.segments = battleLogText(std::format("晚成突破：開場狀態護盾 +{}", rosterUnit->openingStatusShield), BattleLogTextTone::Positive);
+                log.segments = battleLogText(std::format("晚成突破：開場狀態護盾 {}",
+                    BattleTerms::formatBattleSeconds(rosterUnit->openingStatusShield)), BattleLogTextTone::Positive);
                 result_.logEvents.push_back(std::move(log));
             }
             if (rosterUnit->openingStrengthening.attackCharges > 0 || rosterUnit->openingStrengthening.defenseCharges > 0)
@@ -1198,11 +1199,32 @@ void BattleStartInitializationRun::summonClones()
                 team,
                 cloneSpawn.status.effects.nextNegativeEffectSequence);
 
+            const auto sourceStarStatsIt = starStatsByUnitId_.find(source.sourceUnitId);
+            const auto cloneFist = cloneSpawn.unit.actPropertiesByMagicType.contains(1)
+                ? cloneSpawn.unit.actPropertiesByMagicType.at(1)
+                : 0;
+            const auto cloneSword = cloneSpawn.unit.actPropertiesByMagicType.contains(2)
+                ? cloneSpawn.unit.actPropertiesByMagicType.at(2)
+                : 0;
+            const auto cloneKnife = cloneSpawn.unit.actPropertiesByMagicType.contains(3)
+                ? cloneSpawn.unit.actPropertiesByMagicType.at(3)
+                : 0;
+            const auto cloneUnusual = cloneSpawn.unit.actPropertiesByMagicType.contains(4)
+                ? cloneSpawn.unit.actPropertiesByMagicType.at(4)
+                : 0;
+            const auto cloneHidden = sourceStarStatsIt != starStatsByUnitId_.end()
+                ? sourceStarStatsIt->second.hidden
+                : 0;
             result_.roleDeltas.push_back(makeRoleDelta(
                 nextRuntimeUnitId,
                 cloneSpawn.unit.star,
                 cloneSpawn.unit.vitals,
-                cloneSpawn.unit.stats));
+                cloneSpawn.unit.stats,
+                cloneFist,
+                cloneSword,
+                cloneKnife,
+                cloneUnusual,
+                cloneHidden));
             result_.logEvents.push_back({
                 BattleLogEventType::Status,
                 context_.frame,

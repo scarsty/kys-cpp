@@ -2324,7 +2324,7 @@ std::size_t BattleEffectRuleStore::append(
         .binding = binding,
         .definition = std::make_shared<const EffectRule>(rule),
         .order = allocateRuleOrder(),
-        .runtime = { .intervalFramesRemaining = rule.intervalFrames },
+        .runtime = { .intervalFramesRemaining = rule.initialIntervalFrames > 0 ? rule.initialIntervalFrames : rule.intervalFrames },
     });
     ruleIndicesByEvent_[static_cast<std::size_t>(rule.event)].push_back(index);
     ruleIndexByKey_.emplace(key, index);
@@ -2465,7 +2465,7 @@ std::vector<std::size_t> BattleEffectRuleStore::bindBorrowedUltimateRules(
                 .order = allocateRuleOrder(),
                 .castScope = castId,
                 .scopedPropagation = propagation,
-                .runtime = { .intervalFramesRemaining = source.rule().intervalFrames },
+                .runtime = { .intervalFramesRemaining = source.rule().initialIntervalFrames > 0 ? source.rule().initialIntervalFrames : source.rule().intervalFrames },
             });
             ruleIndicesByEvent_[static_cast<std::size_t>(source.rule().event)].push_back(index);
             ruleIndexByKey_.emplace(runtimeKey(binding, source.rule().id), index);
@@ -2672,8 +2672,6 @@ bool BattleEffectSystem::eventPayloadMatches(const EffectEventContext& context)
         return std::holds_alternative<InitializationEventData>(context.payload);
     case EffectEvent::FrameAdvanced:
         return std::holds_alternative<FrameTickEventData>(context.payload);
-    case EffectEvent::UltimateCooldownFinished:
-        return std::holds_alternative<UltimateCooldownFinishedEventData>(context.payload);
     case EffectEvent::CastPlanned:
         return std::holds_alternative<CastPlanEventData>(context.payload);
     case EffectEvent::AttackCommitted:
@@ -3766,6 +3764,12 @@ void evaluateOrdinaryRule(
     {
         const auto* cast = effectCastProvenance(*ruleContext);
         if (!cast || (cast->origin != CastOriginKind::Normal && cast->origin != CastOriginKind::Ultimate))
+            return;
+    }
+    if (bound.rule().scheduledMpBarReleaseOnly)
+    {
+        const auto* commit = std::get_if<CastCommitEventData>(&context.payload);
+        if (!commit || !commit->scheduledMpBarRelease)
             return;
     }
     if (bound.rule().everyNthEvent > 0)

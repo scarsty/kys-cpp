@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BattlePresentation.h"
+#include "../ChessBattleTerms.h"
 
 #include <string>
 #include <string_view>
@@ -80,8 +81,7 @@ std::vector<BattleLogTextSegment> logStatusFrames(const char* label, int frames)
     return logSegments<DefaultTone>(
         label,
         "（",
-        std::pair{ BattleLogTextTone::DurationValue, frames },
-        std::pair{ BattleLogTextTone::DurationValue, "幀" },
+        std::pair{ BattleLogTextTone::DurationValue, BattleTerms::formatBattleSeconds(frames) },
         "）");
 }
 
@@ -95,8 +95,7 @@ inline void appendDurationFramesSuffix(
         return;
     }
     segments.push_back({ "（", bracketTone });
-    segments.push_back({ std::to_string(frames), BattleLogTextTone::DurationValue });
-    segments.push_back({ "幀", BattleLogTextTone::DurationValue });
+    segments.push_back({ BattleTerms::formatBattleSeconds(frames), BattleLogTextTone::DurationValue });
     segments.push_back({ "）", bracketTone });
 }
 

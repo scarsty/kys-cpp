@@ -124,8 +124,8 @@ BattleHitSkillSnapshot makeHitSkillSnapshot(
     skill.effectId = event.skillEffectId;
     const bool reflectedReturn = event.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn;
-    skill.attackerActProperty = !reflectedReturn && event.skillAttackerActProperty != 0
-        ? event.skillAttackerActProperty
+    skill.attackerActProperty = !reflectedReturn && event.skillAttackerActProperty
+        ? *event.skillAttackerActProperty
         : actPropertyForMagicType(attacker, event.skillMagicType);
     skill.defenderActProperty = actPropertyForMagicType(defender, event.skillMagicType);
     skill.magicPower = event.skillMagicPower;
@@ -241,30 +241,6 @@ BattleHitResolutionInput makeHitResolutionInput(
         state,
         defender.id(),
         BattleAttribute::SkillReflectPercent,
-        0,
-        attacker.id());
-    input.attackerCooldownExtensionChancePct = effectAdjustedAttribute(
-        state,
-        attacker.id(),
-        BattleAttribute::OutgoingCooldownExtensionChance,
-        0,
-        defender.id());
-    input.attackerCooldownExtensionPct = effectAdjustedAttribute(
-        state,
-        attacker.id(),
-        BattleAttribute::OutgoingCooldownExtensionPercent,
-        0,
-        defender.id());
-    input.defenderCooldownExtensionChancePct = effectAdjustedAttribute(
-        state,
-        defender.id(),
-        BattleAttribute::IncomingCooldownExtensionChance,
-        0,
-        attacker.id());
-    input.defenderCooldownExtensionPct = effectAdjustedAttribute(
-        state,
-        defender.id(),
-        BattleAttribute::IncomingCooldownExtensionPercent,
         0,
         attacker.id());
     input.sharedBleedMaxStacks = sharedBleedMaxStacks(event);

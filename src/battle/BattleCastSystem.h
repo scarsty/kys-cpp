@@ -31,7 +31,7 @@ struct BattleCastUnitState
     int mp = 0;
     int maxMp = 0;
     int speed = 0;
-    int cooldownReductionPct = 0;
+    int attackSpeedPct = 0;
     int operationCount = 0;
     double meleeAttackReach{ };
     double dashAttackReach{ };
@@ -90,13 +90,15 @@ int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int se
 struct BattleCastConfig
 {
     std::array<int, 3> castFrames{ };
-    std::array<int, 3> baseCooldownFrames{ };
-    std::array<int, 3> minimumCooldownFrames{ };
-    std::array<int, 3> cooldownActPropertyDivisors{ };
     std::array<int, 3> recoveryFrames{ };
-    int maxCooldownSpeed{ };
-    int maximumSpeedCooldownReductionPct{ };
+    int castFrameJitterRadius{ };
     int minimumCooldownAfterCastPadding{ };
+    int meleeBaseAttackRateMilli{ };
+    int nonMeleeBaseAttackRateMilli{ };
+    int attackRateMilliPerStat{ };
+    int dashBaseCooldownFrames{ };
+    int minimumAttackSpeedFactorPct{ };
+    int maximumAttackSpeedFactorPct{ };
     int normalCastMpDelta{ };
     double minimumFacingNorm{ };
     int meleeHitTotalFrame{ };
@@ -106,6 +108,12 @@ struct BattleCastConfig
     int dashHitTotalFrame{ };
     int strengthenedMeleeOperationCountThreshold{ };
 };
+
+int battleActionCooldownFloor(const BattleCastConfig& config, BattleOperationType operationType);
+int battleActionCooldownFrames(const BattleCastConfig& config, BattleOperationType operationType,
+    int effectiveSpeed, int proficiency, int attackSpeedPct = 0);
+double battleEffectiveAttackSpeed(const BattleCastConfig& config, BattleOperationType operationType,
+    int effectiveSpeed, int proficiency, int attackSpeedPct = 0);
 
 struct BattleCastProjectileTarget
 {
@@ -176,6 +184,8 @@ struct BattleCastResult
     std::vector<BattleAttackSpawnRequest> attackSpawnRequests;
     std::vector<BattleGameplayEvent> gameplayEvents;
     std::vector<BattleLogEvent> logEvents;
+    Pointf actionDashVelocity;
+    int actionDashFrames = 0;
     Pointf postDashRetreatVelocity;
     int postDashRetreatFrames = 0;
     std::vector<BattleVisualEvent> visualEvents;

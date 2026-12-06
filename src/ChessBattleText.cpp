@@ -1,4 +1,5 @@
 #include "ChessBattleText.h"
+#include "ChessBattleTerms.h"
 
 #include "ChessBattleAnalysis.h"
 #include "ChessCatalogQueries.h"
@@ -98,8 +99,8 @@ std::string ChessBattleText::formatEvents(
 std::string ChessBattleText::formatSummary(const BattleSummary& summary)
 {
     std::string text = std::format(
-        "戰鬥結束於第 {} 幀，結果={}\n存活單位：\n",
-        summary.endFrame,
+        "戰鬥結束於 {}，結果={}\n存活單位：\n",
+        BattleTerms::formatBattleSeconds(summary.endFrame),
         chessBattleOutcomeDescription(summary.outcome));
     for (const auto& survivor : summary.survivors)
     {

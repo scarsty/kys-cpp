@@ -172,11 +172,6 @@ struct FrameTickEventData
     std::uint64_t periodOrdinal{ };
 };
 
-struct UltimateCooldownFinishedEventData
-{
-    int magicId = -1;
-};
-
 struct CastPlanEventData
 {
     BattleCastProvenance provenance;
@@ -193,6 +188,7 @@ struct CastCommitEventData
     BattleCastProvenance provenance;
     int targetUnitId = -1;
     int mpBefore{ };
+    bool scheduledMpBarRelease = false;
     int mpPaid{ };
     CastRangeMode rangeMode = CastRangeMode::Preserve;
     AttackPattern attackPattern;
@@ -331,7 +327,6 @@ struct DeathEventData
 using EffectEventPayload = std::variant<
     InitializationEventData,
     FrameTickEventData,
-    UltimateCooldownFinishedEventData,
     CastPlanEventData,
     CastCommitEventData,
     AttackEventData,

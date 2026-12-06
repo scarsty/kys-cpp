@@ -36,17 +36,19 @@ BattleCastConfig testCastConfig()
 {
     BattleCastConfig config;
     config.castFrames = { 25, 20, 25 };
-    config.baseCooldownFrames = { 105, 115, 45 };
-    config.minimumCooldownFrames = { 60, 70, 45 };
-    config.cooldownActPropertyDivisors = { 2, 2, 0 };
     config.recoveryFrames = {
         TestActionRecoveryFrames,
         TestActionRecoveryFrames,
         TestDashMomentumFrames,
     };
-    config.maxCooldownSpeed = TestCooldownMaxSpeed;
-    config.maximumSpeedCooldownReductionPct = TestMaximumSpeedCooldownReductionPct;
+    config.castFrameJitterRadius = 1;
     config.minimumCooldownAfterCastPadding = TestCooldownAfterCastPadding;
+    config.meleeBaseAttackRateMilli = 400;
+    config.nonMeleeBaseAttackRateMilli = 300;
+    config.attackRateMilliPerStat = 4;
+    config.dashBaseCooldownFrames = 45;
+    config.minimumAttackSpeedFactorPct = 50;
+    config.maximumAttackSpeedFactorPct = 300;
     config.normalCastMpDelta = TestNormalCastMpDelta;
     config.minimumFacingNorm = TestMinimumFacingNorm;
     config.meleeHitTotalFrame = TestMeleeHitTotalFrame;
@@ -328,7 +330,7 @@ TEST_CASE("BattleCastSystem_CooldownUsesSelectedSkillActProperty", "[battle][cas
 
     REQUIRE(result.decision.canCast);
     REQUIRE(result.decision.ultimate);
-    CHECK(result.cooldownDelta == 75);
+    CHECK(result.cooldownDelta == 97);
 }
 
 TEST_CASE("BattleCastSystem_RuntimeCastPlanningUsesConfiguredCdrEffect", "[battle][cast]")
@@ -356,7 +358,7 @@ TEST_CASE("BattleCastSystem_RuntimeCastPlanningUsesConfiguredCdrEffect", "[battl
         },
         .ruleId = KysChess::EffectRuleId{ 1 },
         .targetUnitId = 0,
-        .attribute = KysChess::BattleAttribute::CooldownReduction,
+        .attribute = KysChess::BattleAttribute::AttackSpeed,
         .operation = KysChess::AttributeOperation::PercentagePointAdd,
         .amount = 20,
     });
@@ -369,8 +371,8 @@ TEST_CASE("BattleCastSystem_RuntimeCastPlanningUsesConfiguredCdrEffect", "[battl
     auto result = BattleFrameRunner().runFrame(state);
 
     REQUIRE((state.units.require(0).pendingCast() != nullptr));
-    CHECK(state.units.requireCore(0).animation.cooldown == 84);
-    CHECK(state.units.requireCore(0).animation.cooldownMax == 84);
+    CHECK(state.units.requireCore(0).animation.cooldown == 125);
+    CHECK(state.units.requireCore(0).animation.cooldownMax == 125);
     CHECK(result.gameplayEvents.front().type == BattleGameplayEventType::CastStarted);
 }
 
@@ -470,10 +472,10 @@ TEST_CASE("BattleCastSystem_CommittedCastReturnsResourceDeltasTimingAndEvents", 
     auto result = BattleCastPlanner().plan(input);
 
     REQUIRE(result.decision.canCast);
-    CHECK(result.cooldownDelta == 105);
+    CHECK(result.cooldownDelta == 150);
     CHECK(result.mpDelta == 5);
     CHECK(result.animation.castFrame == 25);
-    CHECK(result.animation.cooldownFrames == 105);
+    CHECK(result.animation.cooldownFrames == 150);
     REQUIRE(result.gameplayEvents.size() == 1);
     CHECK(result.gameplayEvents[0].type == BattleGameplayEventType::CastStarted);
     CHECK(result.gameplayEvents[0].sourceUnitId == 1);
@@ -549,13 +551,15 @@ TEST_CASE("BattleCastSystem_CommittedCastOnlyRequiresSelectedOperationConfig", "
     const int rangedIdx = battleOperationIndex(BattleOperationType::RangedProjectile);
     input.config = {};
     input.config.castFrames[rangedIdx] = fullConfig.castFrames[rangedIdx];
-    input.config.baseCooldownFrames[rangedIdx] = fullConfig.baseCooldownFrames[rangedIdx];
-    input.config.minimumCooldownFrames[rangedIdx] = fullConfig.minimumCooldownFrames[rangedIdx];
-    input.config.cooldownActPropertyDivisors[rangedIdx] = fullConfig.cooldownActPropertyDivisors[rangedIdx];
     input.config.recoveryFrames[rangedIdx] = fullConfig.recoveryFrames[rangedIdx];
-    input.config.maxCooldownSpeed = fullConfig.maxCooldownSpeed;
-    input.config.maximumSpeedCooldownReductionPct = fullConfig.maximumSpeedCooldownReductionPct;
+    input.config.castFrameJitterRadius = fullConfig.castFrameJitterRadius;
     input.config.minimumCooldownAfterCastPadding = fullConfig.minimumCooldownAfterCastPadding;
+    input.config.meleeBaseAttackRateMilli = fullConfig.meleeBaseAttackRateMilli;
+    input.config.nonMeleeBaseAttackRateMilli = fullConfig.nonMeleeBaseAttackRateMilli;
+    input.config.attackRateMilliPerStat = fullConfig.attackRateMilliPerStat;
+    input.config.dashBaseCooldownFrames = fullConfig.dashBaseCooldownFrames;
+    input.config.minimumAttackSpeedFactorPct = fullConfig.minimumAttackSpeedFactorPct;
+    input.config.maximumAttackSpeedFactorPct = fullConfig.maximumAttackSpeedFactorPct;
     input.config.normalCastMpDelta = fullConfig.normalCastMpDelta;
     input.config.minimumFacingNorm = fullConfig.minimumFacingNorm;
     input.normalSkill = skill(119, 0, 400.0, true);
@@ -571,7 +575,8 @@ TEST_CASE("BattleCastSystem_CommittedCastOnlyRequiresSelectedOperationConfig", "
     REQUIRE(result.decision.canCast);
     CHECK(result.decision.operationType == BattleOperationType::RangedProjectile);
     CHECK(result.animation.castFrame == fullConfig.castFrames[rangedIdx]);
-    CHECK(result.animation.cooldownFrames == fullConfig.baseCooldownFrames[rangedIdx]);
+    CHECK(result.animation.cooldownFrames == battleActionCooldownFrames(
+        fullConfig, BattleOperationType::RangedProjectile, 0, 0, 0));
     CHECK(result.animation.recoveryFrames == fullConfig.recoveryFrames[rangedIdx]);
     REQUIRE(result.attackSpawnRequests.size() == 1);
     CHECK(result.attackSpawnRequests[0].initial.operationType == BattleOperationType::RangedProjectile);
@@ -1626,4 +1631,427 @@ TEST_CASE("BattleActionCommitSystem_BlinkAimsDualWieldChainFollowUpAtItsOwnTarge
     const Pointf followUpEnd = followUpChain.position + followUpChain.velocity * 2.0f;
     CHECK(followUpEnd.x == Catch::Approx(-150.0f));
     CHECK(followUpEnd.y == Catch::Approx(60.0f));
+}
+
+TEST_CASE("BattleCastSystem_B7FormulaExactIntegerArithmeticFloorsAndOverflowGuard", "[battle][cast][b7]")
+{
+    const auto cfg = testCastConfig();
+    CHECK(battleActionCooldownFloor(cfg, BattleOperationType::Melee) == 28);
+    CHECK(battleActionCooldownFloor(cfg, BattleOperationType::RangedProjectile) == 23);
+    CHECK(battleActionCooldownFloor(cfg, BattleOperationType::Dash) == 28);
+
+    // Base melee: speed=0, prof=0, attackSpeed=0 => rate=400, factor=100, denom=40000 => 150 ticks (0.40 APS).
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, 0, 0, 0) == 150);
+    // Base ranged: rate=300 => 200 ticks (0.30 APS).
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::RangedProjectile, 0, 0, 0) == 200);
+    // Negative stats clamped to 0.
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, -50, -30, 0) == 150);
+    // Speed + proficiency additive: melee speed=100, prof=100 => rate=400+800=1200 => 6'000'000/120'000=50 ticks (1.20 APS).
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, 100, 100, 0) == 50);
+    // PercentagePointAdd haste/slow: +25% => factor=125 => 6'000'000/150'000=40 ticks; -50% => factor=50 => 100 ticks.
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, 100, 100, 25) == 40);
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, 100, 100, -50) == 100);
+    // 50% minimum factor floor: -75% on zero-stat melee clamps to factor=50 => 300 ticks (not 600).
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, 0, 0, -75) == 300);
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, 100, 100, -200) == 100);
+    // 300% maximum factor cap: +300% on zero-stat ranged clamps to factor=300 => 67 ticks (not 50, above 23 floor).
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::RangedProjectile, 0, 0, 300) == 67);
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::RangedProjectile, 0, 0, 200) == 67);
+    // Dash cooldown scales with factor within [50%, 300%] and obeys 28-tick floor.
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Dash, 0, 0, 0) == 45);
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Dash, 0, 0, 100) == 28);
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Dash, 0, 0, -75) == 90);
+    // Overflow guard on oversized inputs hits exact operation floor without UB.
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Melee, 1'000'000'000, 1'000'000'000, 1'000'000) == 28);
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::RangedProjectile, 1'000'000'000, 1'000'000'000, 1'000'000) == 23);
+    CHECK(battleActionCooldownFrames(cfg, BattleOperationType::Dash, 0, 0, 1'000'000'000) == 28);
+    CHECK(battleEffectiveAttackSpeed(cfg, BattleOperationType::Melee, 100, 100, 0) == Catch::Approx(1.2));
+}
+
+TEST_CASE("BattleFrameRunner_MinimumFloorReleasesAcrossAllJitterValuesForMeleeRangedAndDash",
+          "[battle][cast][b7][jitter][regression]")
+{
+    for (const auto op : { BattleOperationType::Melee, BattleOperationType::RangedProjectile, BattleOperationType::Dash })
+    {
+        const int expectedFloor = battleActionCooldownFloor(testCastConfig(), op);
+        std::set<int> observedCastFrames;
+        for (unsigned int seed = 1; seed <= 40 && observedCastFrames.size() < 3; ++seed)
+        {
+            auto input = basicInput();
+            input.unit.id = 0;
+            input.unit.mp = 0;
+            input.unit.maxMp = 100;
+            input.unit.speed = 500;
+            input.unit.hasEquippedSkill = true;
+            input.normalSkill = skill(120, op == BattleOperationType::RangedProjectile ? 1 : 0,
+                op == BattleOperationType::RangedProjectile ? 400.0 : 137.5,
+                op == BattleOperationType::RangedProjectile);
+            input.normalSkill.actProperty = 500;
+            input.targetUnitId = 1;
+            input.targetDistance = op == BattleOperationType::Dash ? 200.0 : 100.0;
+            input.targetPosition = op == BattleOperationType::Dash
+                ? Pointf{ 210.0f, 20.0f, 0.0f }
+                : Pointf{ 82.0f, 20.0f, 0.0f };
+
+            BattleRuntimeState state;
+            state.gridTransform.tileWidth = 50;
+            state.random = BattleRuntimeRandom(seed);
+            auto caster = runtimeUnit(0, 0, input.unit);
+            caster.actPropertiesByMagicType[1] = 500;
+            appendRuntimeUnit(state, makeRuntimeUnitSpawn(caster));
+            auto target = runtimeUnit(1, 1, input.unit);
+            target.vitals.hp = 10000;
+            target.vitals.maxHp = 10000;
+            target.motion.position = input.targetPosition;
+            target.canAttack = false;
+            appendRuntimeUnit(state, makeRuntimeUnitSpawn(target));
+            configureRuntimeActionPlan(state, input);
+            state.effectCommands.attributeModifiers.push_back({
+                .sequence = 1,
+                .binding = { .kind = KysChess::EffectSourceKind::Combo, .sourceId = 1, .ownerUnitId = 0, .sourceTeam = 0 },
+                .ruleId = KysChess::EffectRuleId{ 1 },
+                .targetUnitId = 0,
+                .attribute = KysChess::BattleAttribute::AttackSpeed,
+                .operation = KysChess::AttributeOperation::PercentagePointAdd,
+                .amount = 300,
+            });
+            if (op == BattleOperationType::Dash)
+            {
+                state.movement.config.meleeLocalTargetRadius = 150.0;
+                state.effectRules.append(
+                    KysChess::EffectSourceBinding{
+                        .kind = KysChess::EffectSourceKind::Combo,
+                        .sourceId = 1,
+                        .ownerUnitId = 0,
+                        .sourceTeam = 0,
+                    },
+                    KysChess::EffectRule{
+                        .id = KysChess::EffectRuleId{ 2 },
+                        .event = KysChess::EffectEvent::CastPlanned,
+                        .actions = { KysChess::EffectAction{
+                            .value = KysChess::ModifyCastAction{
+                                .mobility = KysChess::CastMobilityPolicy::DashAttack,
+                            },
+                        } },
+                    });
+            }
+
+            BattleFrameRunner runner;
+            runner.runFrame(state);
+            const auto* pending = state.units.require(0).pendingCast();
+            REQUIRE(pending != nullptr);
+            CHECK(pending->operationType == op);
+            CHECK(state.units.requireCore(0).animation.cooldownMax == expectedFloor);
+            observedCastFrames.insert(pending->castFrame);
+
+            int releasedCount = 0;
+            for (int tick = 0; tick < expectedFloor + 2; ++tick)
+            {
+                const auto frame = runner.runFrame(state);
+                for (const auto& ev : frame.gameplayEvents)
+                {
+                    if (ev.type == BattleGameplayEventType::AttackSpawned && ev.sourceUnitId == 0)
+                        ++releasedCount;
+                }
+                if (releasedCount > 0) break;
+            }
+            CHECK(releasedCount >= 1);
+        }
+        CHECK(observedCastFrames.size() == 3);
+    }
+}
+
+TEST_CASE("BattleFrameRunner_ActiveCooldownResetOneTickBeforeReleasePreservesPendingCast",
+          "[battle][cast][b7][berserk][regression]")
+{
+    auto input = basicInput();
+    input.unit.id = 0;
+    input.unit.mp = 0;
+    input.unit.maxMp = 100;
+    input.unit.hasEquippedSkill = true;
+    input.normalSkill = skill(120, 0, 137.5);
+    input.targetUnitId = 1;
+    input.targetDistance = 100.0;
+
+    BattleRuntimeState state;
+    state.gridTransform.tileWidth = 50;
+    state.random = BattleRuntimeRandom(1);
+    appendRuntimeUnit(state, makeRuntimeUnitSpawn(runtimeUnit(0, 0, input.unit)));
+    auto target = runtimeUnit(1, 1, input.unit);
+    target.vitals.hp = 10000;
+    target.vitals.maxHp = 10000;
+    target.motion.position = input.targetPosition;
+    target.canAttack = false;
+    appendRuntimeUnit(state, makeRuntimeUnitSpawn(target));
+    configureRuntimeActionPlan(state, input);
+
+    BattleFrameRunner runner;
+    runner.runFrame(state);
+    auto* pending = state.units.require(0).pendingCast();
+    REQUIRE(pending != nullptr);
+    const int castFrame = pending->castFrame;
+
+    // Advance until 1 tick before castFrame.
+    while (state.units.requireCore(0).animation.actFrame < castFrame - 1)
+    {
+        runner.runFrame(state);
+    }
+    REQUIRE(state.units.require(0).pendingCast() != nullptr);
+
+    // Apply a full ActiveCooldown reduction (like Berserk's ready-next-action).
+    EffectCommand resetCmd{
+        .metadata = {
+            .binding = { .kind = KysChess::EffectSourceKind::Combo, .sourceId = 1, .ownerUnitId = 0, .sourceTeam = 0 },
+            .ruleId = KysChess::EffectRuleId{ 1 },
+            .event = KysChess::EffectEvent::FrameAdvanced,
+            .targetUnitId = 0,
+            .eventSourceUnitId = 0,
+        },
+        .value = ChangeResourceEffectCommand{
+            .resource = KysChess::BattleResource::ActiveCooldown,
+            .amount = 1000,
+            .kind = KysChess::ResourceChangeKind::Remove,
+        },
+    };
+    BattleEffectCommandSystem().reduce(state, { resetCmd });
+    // Pending release is protected: cooldown clamped to (castFrame - actFrame) + 2 = 3.
+    CHECK(state.units.requireCore(0).animation.cooldown == (castFrame - state.units.requireCore(0).animation.actFrame) + 2);
+
+    int spawned = 0;
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto frame = runner.runFrame(state);
+        for (const auto& ev : frame.gameplayEvents)
+            if (ev.type == BattleGameplayEventType::AttackSpawned && ev.sourceUnitId == 0) ++spawned;
+    }
+    CHECK(spawned == 1);
+    CHECK(state.units.require(0).pendingCast() == nullptr);
+}
+
+TEST_CASE("BattleFrameRunner_CappedDashAndNearReleaseResetPreserveFiveStepForwardDisplacement",
+          "[battle][cast][dash][b7][regression]")
+{
+    for (const bool resetNearRelease : { false, true })
+    {
+        auto input = basicInput();
+        input.unit.id = 0;
+        input.unit.mp = 0;
+        input.unit.maxMp = 100;
+        input.unit.speed = 500;
+        input.unit.hasEquippedSkill = true;
+        input.normalSkill = skill(120, 0, 137.5);
+        input.targetUnitId = 1;
+        input.targetDistance = 200.0;
+        input.targetPosition = { 210.0f, 20.0f, 0.0f };
+
+        BattleRuntimeState state;
+        state.gridTransform.tileWidth = 50;
+        state.gridTransform.coordCount = 64;
+        state.movementPhysics.terrain.tileWidth = 50.0;
+        state.movementPhysics.terrain.coordCount = 64;
+        state.movementPhysics.terrain.defaultSeparationDistance = 20.0;
+        state.movementPhysics.terrain.walkableByCell.assign(64 * 64, 1);
+        state.random = BattleRuntimeRandom(1);
+        auto casterUnit = runtimeUnit(0, 0, input.unit);
+        casterUnit.stats.speed = 0;
+        casterUnit.motion.position = { 3200.0f, 3200.0f, 0.0f };
+        input.unit.position = casterUnit.motion.position;
+        input.targetPosition = { 3400.0f, 3200.0f, 0.0f };
+        auto casterSpawn = makeRuntimeUnitSpawn(casterUnit);
+        casterSpawn.movement.physics.position = casterUnit.motion.position;
+        casterSpawn.movement.physics.movementDashCooldown = 999;
+        appendRuntimeUnit(state, std::move(casterSpawn));
+        auto target = runtimeUnit(1, 1, input.unit);
+        target.stats.speed = 0;
+        target.vitals.hp = 10000;
+        target.vitals.maxHp = 10000;
+        target.motion.position = input.targetPosition;
+        target.canAttack = false;
+        auto targetSpawn = makeRuntimeUnitSpawn(target);
+        targetSpawn.movement.physics.position = target.motion.position;
+        appendRuntimeUnit(state, std::move(targetSpawn));
+        configureRuntimeActionPlan(state, input);
+        state.effectCommands.attributeModifiers.push_back({
+            .sequence = 1,
+            .binding = { .kind = KysChess::EffectSourceKind::Combo, .sourceId = 1, .ownerUnitId = 0, .sourceTeam = 0 },
+            .ruleId = KysChess::EffectRuleId{ 1 },
+            .targetUnitId = 0,
+            .attribute = KysChess::BattleAttribute::AttackSpeed,
+            .operation = KysChess::AttributeOperation::PercentagePointAdd,
+            .amount = 300,
+        });
+        state.movement.config.meleeLocalTargetRadius = 150.0;
+        state.effectRules.append(
+            KysChess::EffectSourceBinding{
+                .kind = KysChess::EffectSourceKind::Combo,
+                .sourceId = 1,
+                .ownerUnitId = 0,
+                .sourceTeam = 0,
+            },
+            KysChess::EffectRule{
+                .id = KysChess::EffectRuleId{ 2 },
+                .event = KysChess::EffectEvent::CastPlanned,
+                .actions = { KysChess::EffectAction{
+                    .value = KysChess::ModifyCastAction{
+                        .mobility = KysChess::CastMobilityPolicy::DashAttack,
+                    },
+                } },
+            });
+
+        BattleFrameRunner runner;
+        runner.runFrame(state);
+        REQUIRE(state.units.require(0).pendingCast() != nullptr);
+        REQUIRE(state.units.require(0).pendingCast()->operationType == BattleOperationType::Dash);
+        const int castFrame = state.units.require(0).pendingCast()->castFrame;
+
+        while (state.units.requireCore(0).animation.actFrame < castFrame - 1)
+            runner.runFrame(state);
+
+        if (resetNearRelease)
+        {
+            EffectCommand resetCmd{
+                .metadata = {
+                    .binding = { .kind = KysChess::EffectSourceKind::Combo, .sourceId = 1, .ownerUnitId = 0, .sourceTeam = 0 },
+                    .ruleId = KysChess::EffectRuleId{ 3 },
+                    .event = KysChess::EffectEvent::FrameAdvanced,
+                    .targetUnitId = 0,
+                    .eventSourceUnitId = 0,
+                },
+                .value = ChangeResourceEffectCommand{
+                    .resource = KysChess::BattleResource::ActiveCooldown,
+                    .amount = 1000,
+                    .kind = KysChess::ResourceChangeKind::Remove,
+                },
+            };
+            BattleEffectCommandSystem().reduce(state, { resetCmd });
+        }
+
+        const float startX = state.units.requireCore(0).motion.position.x;
+        const Point startGrid = state.units.requireCore(0).grid;
+        int dashCommitFrames = 0;
+        int forwardStepsObserved = 0;
+        bool crossedGridTile = false;
+        float prevX = startX;
+        float maxX = startX;
+        for (int step = 0; step < 10; ++step)
+        {
+            const auto frame = runner.runFrame(state);
+            bool spawnedThisFrame = false;
+            for (const auto& ev : frame.gameplayEvents)
+            {
+                if (ev.type == BattleGameplayEventType::AttackSpawned
+                    && ev.sourceUnitId == 0)
+                    spawnedThisFrame = true;
+            }
+            if (spawnedThisFrame) ++dashCommitFrames;
+            const auto& nowUnit = state.units.requireCore(0);
+            const float nowX = nowUnit.motion.position.x;
+            const Point expectedGrid = state.gridTransform.toGrid(nowUnit.motion.position);
+            CHECK(nowUnit.grid.x == expectedGrid.x);
+            CHECK(nowUnit.grid.y == expectedGrid.y);
+            if (nowUnit.grid.x != startGrid.x || nowUnit.grid.y != startGrid.y) crossedGridTile = true;
+            if (nowX > prevX + 0.5f) ++forwardStepsObserved;
+            maxX = std::max(maxX, nowX);
+            prevX = nowX;
+        }
+        CHECK(dashCommitFrames == 1);
+        CHECK(forwardStepsObserved >= 5);
+        CHECK(crossedGridTile);
+        CHECK(maxX > startX + 10.0f);
+    }
+}
+
+TEST_CASE("BattleFrameRunner_UnitKilledMidDashClearsDashMomentumAndFollowsDeathKick",
+          "[battle][cast][dash][death][regression]")
+{
+    auto input = basicInput();
+    input.unit.id = 0;
+    input.unit.mp = 0;
+    input.unit.maxMp = 100;
+    input.unit.speed = 0;
+    input.unit.hasEquippedSkill = true;
+    input.normalSkill = skill(120, 0, 137.5, false);
+    input.targetUnitId = 1;
+    input.targetDistance = 200.0;
+
+    BattleRuntimeState state;
+    state.gridTransform.tileWidth = 50;
+    state.gridTransform.coordCount = 64;
+    state.movementPhysics.terrain.tileWidth = 50.0;
+    state.movementPhysics.terrain.coordCount = 64;
+    state.movementPhysics.terrain.defaultSeparationDistance = 20.0;
+    state.movementPhysics.terrain.walkableByCell.assign(64 * 64, 1);
+    state.random = BattleRuntimeRandom(1);
+
+    auto casterUnit = runtimeUnit(0, 0, input.unit);
+    casterUnit.stats.speed = 0;
+    casterUnit.vitals.hp = 10;
+    casterUnit.vitals.maxHp = 100;
+    casterUnit.motion.position = { 3200.0f, 3200.0f, 0.0f };
+    casterUnit.grid = state.gridTransform.toGrid(casterUnit.motion.position);
+    input.unit.position = casterUnit.motion.position;
+    input.targetPosition = { 3400.0f, 3200.0f, 0.0f };
+    auto casterSpawn = makeRuntimeUnitSpawn(casterUnit);
+    casterSpawn.movement.physics.position = casterUnit.motion.position;
+    casterSpawn.movement.physics.movementDashCooldown = 999;
+    appendRuntimeUnit(state, std::move(casterSpawn));
+
+    auto target = runtimeUnit(1, 1, input.unit);
+    target.stats.speed = 0;
+    target.vitals.hp = 10000;
+    target.vitals.maxHp = 10000;
+    target.motion.position = input.targetPosition;
+    target.grid = state.gridTransform.toGrid(target.motion.position);
+    target.canAttack = false;
+    auto targetSpawn = makeRuntimeUnitSpawn(target);
+    targetSpawn.movement.physics.position = target.motion.position;
+    appendRuntimeUnit(state, std::move(targetSpawn));
+
+    configureRuntimeActionPlan(state, input);
+    state.movement.config.meleeLocalTargetRadius = 150.0;
+    state.effectRules.append(
+        KysChess::EffectSourceBinding{
+            .kind = KysChess::EffectSourceKind::Combo,
+            .sourceId = 1,
+            .ownerUnitId = 0,
+            .sourceTeam = 0,
+        },
+        KysChess::EffectRule{
+            .id = KysChess::EffectRuleId{ 2 },
+            .event = KysChess::EffectEvent::CastPlanned,
+            .actions = { KysChess::EffectAction{
+                .value = KysChess::ModifyCastAction{
+                    .mobility = KysChess::CastMobilityPolicy::DashAttack,
+                },
+            } },
+        });
+
+    BattleFrameRunner runner;
+    runner.runFrame(state);
+    REQUIRE(state.units.require(0).pendingCast() != nullptr);
+    REQUIRE(state.units.require(0).pendingCast()->operationType == BattleOperationType::Dash);
+
+    // Run until forward Dash momentum is active (actionDashFrames > 0, moving +X).
+    for (int f = 0; f < 40 && state.units.require(0).movement.physics.actionDashFrames == 0; ++f)
+        runner.runFrame(state);
+    REQUIRE(state.units.require(0).movement.physics.actionDashFrames > 1);
+    REQUIRE(state.units.require(0).movement.physics.actionDashVelocity.x > 1.0f);
+
+    // Kill the dashing unit from attacker 1 at +X (so death kick launches toward -X, opposite to Dash).
+    BattlePendingDamageIntent lethalIntent;
+    lethalIntent.request.attackerUnitId = 1;
+    lethalIntent.request.defenderUnitId = 0;
+    lethalIntent.request.baseDamage = 500;
+    lethalIntent.request.damageKind = KysChess::BattleDamageKind::Pure;
+    lethalIntent.request.preResolvedDamage = true;
+    state.nextFrame.queueDamage(std::move(lethalIntent));
+    runner.runFrame(state);
+    REQUIRE_FALSE(state.units.requireCore(0).alive);
+    CHECK(state.units.require(0).movement.physics.actionDashFrames == 0);
+    CHECK(state.units.require(0).movement.physics.postDashRetreatFrames == 0);
+    const float deathX = state.units.requireCore(0).motion.position.x;
+
+    // Next corpse physics tick must follow the -X death kick, not resume +X Dash velocity.
+    runner.runFrame(state);
+    CHECK(state.units.requireCore(0).motion.position.x < deathX);
 }

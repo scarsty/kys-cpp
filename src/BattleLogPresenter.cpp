@@ -1,4 +1,5 @@
 #include "BattleLogPresenter.h"
+#include "ChessBattleTerms.h"
 
 #include "ChessGlossary.h"
 #include "ChessBattleAnalysis.h"
@@ -128,7 +129,7 @@ BattleLogEntryView buildBattleLogEntry(
     auto addFrame = [&]()
     {
         appendTextSegment(entry, "[", BattleLogTextTone::SystemAccent);
-        appendTextSegment(entry, std::format("{:>4}F", event.frame), BattleLogTextTone::FrameValue);
+        appendTextSegment(entry, std::format("{:>7}", KysChess::BattleTerms::formatBattleSecondsFixed2(event.frame)), BattleLogTextTone::FrameValue);
         appendTextSegment(entry, "] ", BattleLogTextTone::SystemAccent);
     };
 

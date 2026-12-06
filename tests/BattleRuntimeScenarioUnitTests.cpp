@@ -1063,7 +1063,7 @@ TEST_CASE("BattleRuntimeScenario_HitDebuffModifiesDamageAndHealTransactions", "[
                 && event.targetUnitId == 1;
         });
     REQUIRE(damage != hit->logEvents.end());
-    CHECK(damage->amount == 57);
+    CHECK(damage->amount == 53);
 
     const auto status = BattleStatusSystem({}).snapshot(
         state.units.require(1).statusDamageState());

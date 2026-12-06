@@ -284,7 +284,6 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
     result.attacker = input.attacker;
     result.defender = input.defender;
     result.defenderStatus = input.defenderStatus;
-    result.defenderCooldown = input.defenderCooldown;
     result.damageKind = input.request.resolvedKind();
     bool acceptedHit = input.request.acceptedHit;
 
@@ -647,21 +646,6 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
                                         input.request.attackerUnitId,
                                         input.request.defenderUnitId,
                                         defenderMpBefore - result.defender.vitals.mp);
-            }
-        }
-
-        if (input.request.cooldownExtendPct > 0)
-        {
-            auto cooldown = extendActiveCooldown(result.defenderCooldown, input.request.cooldownExtendPct);
-            result.defenderCooldown = cooldown.unit;
-            result.cooldownDelta = cooldown.after - cooldown.before;
-            if (cooldown.increased)
-            {
-                recordBattleDamageEvent(result.events,
-                                        BattleDamageEventType::CooldownExtended,
-                                        input.request.attackerUnitId,
-                                        input.request.defenderUnitId,
-                                        result.cooldownDelta);
             }
         }
 
@@ -1076,39 +1060,6 @@ BattleDamageTakenResult BattleDamageSystem::applyDamageTaken(
         }
     }
 
-    return result;
-}
-
-BattleCooldownIncreaseResult BattleDamageSystem::extendActiveCooldown(BattleCooldownState unit, int pct) const
-{
-    BattleCooldownIncreaseResult result;
-    result.unit = unit;
-    result.before = unit.cooldown;
-    result.after = unit.cooldown;
-
-    bool canExtend = unit.alive
-        && unit.cooldown > 0
-        && unit.haveAction
-        && unit.operationType != BattleOperationType::None
-        && unit.actType >= 0
-        && pct > 0;
-    if (!canExtend)
-    {
-        return result;
-    }
-
-    int baseCooldown = std::max(1, unit.cooldownMax);
-    int extension = std::max(1, (baseCooldown * pct + 99) / 100);
-    int cap = baseCooldown + extension;
-    if (unit.cooldown >= cap)
-    {
-        return result;
-    }
-
-    result.unit.cooldown = std::min(cap, unit.cooldown + extension);
-    result.unit.cooldownMax = std::max(unit.cooldownMax, result.unit.cooldown);
-    result.after = result.unit.cooldown;
-    result.increased = result.after > result.before;
     return result;
 }
 

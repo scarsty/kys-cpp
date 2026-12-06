@@ -62,7 +62,7 @@ ChessGameContentData syntheticContentData(Difficulty difficulty)
     magic.SelectDistance = 4;
     data.magics.emplace(magic.ID, magic);
 
-    data.items.emplace(9, ChessItemDefinition{9, -1, 0, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, "測試裝備"});
+    data.items.emplace(9, ChessItemDefinition{9, -1, 0, 1, "測試裝備"});
 
     ComboDef secondCombo;
     secondCombo.id = 2;
@@ -880,4 +880,30 @@ TEST_CASE("talent configuration rejects malformed identities ranges and legacy k
         {},
         diagnostics.sink(),
         parsed));
+}
+
+TEST_CASE("Content fingerprint includes initialIntervalFrames and scheduledMpBarReleaseOnly",
+          "[chess][content][fingerprint]")
+{
+    auto baseData = syntheticContentData(Difficulty::Normal);
+    EffectRule rule{
+        .id = EffectRuleId{ 1 },
+        .event = EffectEvent::FrameAdvanced,
+        .intervalFrames = 60,
+        .initialIntervalFrames = 0,
+        .scheduledMpBarReleaseOnly = false,
+    };
+    baseData.combos.front().thresholds.front().rules = { rule };
+    const auto fpBase = ChessGameContent(baseData).contentFingerprint();
+
+    auto withInitial = baseData;
+    withInitial.combos.front().thresholds.front().rules.front().initialIntervalFrames = 1;
+    const auto fpInitial = ChessGameContent(withInitial).contentFingerprint();
+    CHECK(fpInitial != fpBase);
+
+    auto withScheduled = baseData;
+    withScheduled.combos.front().thresholds.front().rules.front().scheduledMpBarReleaseOnly = true;
+    const auto fpScheduled = ChessGameContent(withScheduled).contentFingerprint();
+    CHECK(fpScheduled != fpBase);
+    CHECK(fpScheduled != fpInitial);
 }

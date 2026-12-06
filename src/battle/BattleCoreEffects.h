@@ -9,7 +9,7 @@ namespace KysChess::Battle::CoreDetail
 
 void applyRuntimeUnitMpDelta(BattleRuntimeState& state, BattleRuntimeUnit& unit, int mpDelta);
 
-BattleRuntimeUnitsAdvanceResult advanceRuntimeUnits(BattleRuntimeState& state);
+void advanceRuntimeUnits(BattleRuntimeState& state);
 
 EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCast(
     const BattleRuntimeState& state);
@@ -58,7 +58,8 @@ void reserveEffectRootCastAttacks(
 std::vector<BattleEffectDispatchResult> dispatchCastCommittedEffects(
     BattleRuntimeState& state,
     const BattlePendingCastAction& pending,
-    const BattleCastResult& cast);
+    const BattleCastResult& cast,
+    bool scheduledMpBarRelease = false);
 
 void reduceCommandsBeforeMovement(
     BattleRuntimeState& state,

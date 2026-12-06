@@ -702,8 +702,8 @@ TEST_CASE("JSON protocol distinguishes omitted equipment metadata and assigned c
     role.Cost = 1;
     data.roles.emplace(role.ID, role);
     data.poolRoleIds = {role.ID};
-    data.items.emplace(100, ChessItemDefinition{100, -1, 0, 1, 0, 10, 0, 0, 0, 0, 0, 0, 0, "已裝備之劍"});
-    data.items.emplace(200, ChessItemDefinition{200, -1, 0, 1, 0, 20, 0, 0, 0, 0, 0, 0, 0, "未分配之劍"});
+    data.items.emplace(100, ChessItemDefinition{100, -1, 0, 1, "已裝備之劍"});
+    data.items.emplace(200, ChessItemDefinition{200, -1, 0, 1, "未分配之劍"});
     EquipmentDef assignedEquipment{100, 1, 0};
     assignedEquipment.managementRules = {CountsAsComboRule{"裝備羈絆"}};
     data.equipment = {assignedEquipment, {200, 2, 0}};
@@ -820,15 +820,6 @@ TEST_CASE("JSON protocol groups large equipment choices without filtering mechan
             -1,
             type,
             1,
-            0,
-            index + 1,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
             std::format("獎勵裝備{}", index),
         });
         data.equipment.push_back({itemId, tier, type});

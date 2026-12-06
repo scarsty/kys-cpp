@@ -4237,11 +4237,11 @@ TEST_CASE("Seven star volley counts allied combo casts and fires once per living
     CHECK(survivorVolley.commands[0].metadata.binding.ownerUnitId == 1);
 }
 
-TEST_CASE("Separate aura components keep aligned periods and exclude their owner", "[battle][effect][composition]")
+TEST_CASE("Separate aura components keep their configured periods and exclude their owner", "[battle][effect][composition]")
 {
     const auto rules = namedRules(YAML::Load(R"(
 - {類型: 友軍治療光環, 半徑格數: 6, 間隔幀數: 3, 治療點數: 25}
-- {類型: 友軍減冷卻光環, 半徑格數: 6, 間隔幀數: 3, 冷卻百分比: 30}
+- {類型: 友軍攻速光環, 半徑格數: 6, 間隔幀數: 3, 持續幀數: 5, 攻速百分比: 20}
 )"));
     const auto owner = makeUnit(1, 0, 100, 100);
     auto ally = makeUnit(2, 0, 50, 100);
@@ -4256,16 +4256,27 @@ TEST_CASE("Separate aura components keep aligned periods and exclude their owner
         const auto result = BattleEffectSystem{}.dispatch(
             store, makeContext(EffectEvent::FrameAdvanced, source, owner, units,
                 FrameTickEventData{.deltaFrames = 1}), random);
-        if (tick % 3 != 0) CHECK(result.commands.empty());
-        else
+        if (tick == 1 || tick == 4)
         {
-            REQUIRE(result.commands.size() == 2);
-            for (const auto& command : result.commands) CHECK(command.metadata.targetUnitId == ally.id);
+            REQUIRE(result.commands.size() == 1);
+            CHECK(result.commands[0].metadata.targetUnitId == ally.id);
+            const auto& speed = std::get<ModifyAttributeEffectCommand>(result.commands[0].value);
+            CHECK(speed.attribute == BattleAttribute::AttackSpeed);
+            CHECK(speed.amount == 20);
+            CHECK(speed.durationFrames == 5);
+        }
+        else if (tick == 3 || tick == 6)
+        {
+            REQUIRE(result.commands.size() == 1);
+            CHECK(result.commands[0].metadata.targetUnitId == ally.id);
             const auto& heal = std::get<ChangeResourceEffectCommand>(result.commands[0].value);
             CHECK(heal.resource == BattleResource::Hp);
             CHECK(heal.healKind == EffectHealKind::Aura);
             CHECK(heal.resolvedAmount() == 25);
-            CHECK(std::get<ChangeResourceEffectCommand>(result.commands[1].value).resource == BattleResource::ActiveCooldown);
+        }
+        else
+        {
+            CHECK(result.commands.empty());
         }
     }
 }

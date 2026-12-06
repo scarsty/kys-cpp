@@ -145,10 +145,6 @@ BattleGameplayEvent toGameplayEvent(const BattleDamageEvent& event)
         gameplay.resourceId = BattleResourceSemanticId::MagicPoints;
         gameplay.type = BattleGameplayEventType::ResourceChanged;
         break;
-    case BattleDamageEventType::CooldownExtended:
-        gameplay.resourceId = BattleResourceSemanticId::Cooldown;
-        gameplay.type = BattleGameplayEventType::ResourceChanged;
-        break;
     case BattleDamageEventType::BlockedByInvincible:
         gameplay.statusId = BattleStatusSemanticId::BlockedByInvincible;
         gameplay.type = BattleGameplayEventType::StatusApplied;
@@ -192,13 +188,6 @@ void commitDamageDefenderStatusToRuntime(
     state.units.require(transaction.defender.id).writeStatusDamageResult(transaction.defenderStatus);
 }
 
-void commitDamageCooldownToRuntime(BattleRuntimeState& state, const BattleDamageTransactionResult& transaction)
-{
-    auto& unit = state.units.requireCore(transaction.defender.id);
-    unit.animation.cooldown = transaction.defenderCooldown.cooldown;
-    unit.animation.cooldownMax = transaction.defenderCooldown.cooldownMax;
-}
-
 void applyDamageResultToFrameState(
     BattleRuntimeState& state,
     const BattleDamageTransactionResult& transaction,
@@ -222,7 +211,6 @@ void applyDamageResultToFrameState(
         commitDamageUnitCoreToRuntime(state, transaction.attacker);
     }
     commitDamageUnitCoreToRuntime(state, transaction.defender);
-    commitDamageCooldownToRuntime(state, transaction);
     auto& unit = state.units.requireCore(transaction.defender.id);
     if (transaction.feignedDeathStarted)
     {
@@ -246,6 +234,7 @@ void applyDamageResultToFrameState(
             transaction.finalHpDamage);
         unit.motion.acceleration = { 0, 0, state.movementPhysics.config.gravity };
         auto& agent = state.units.require(unit.id).movement;
+        agent.physics = {};
         agent.physics.position = unit.motion.position;
         agent.physics.velocity = unit.motion.velocity;
         agent.physics.acceleration = unit.motion.acceleration;
@@ -680,11 +669,11 @@ std::string areaProjectileLogText(
     {
         const int percent = *output.delivery.displayedSourceMaxHpPercent;
         return stunFrames > 0
-            ? std::format("{}{}%（{}幀）", reason, percent, stunFrames)
+            ? std::format("{}{}%（{}）", reason, percent, BattleTerms::formatBattleSeconds(stunFrames))
             : std::format("{}{}%", reason, percent);
     }
     return stunFrames > 0
-        ? std::format("{}（{}傷害，{}幀）", reason, output.request.baseDamage, stunFrames)
+        ? std::format("{}（{}傷害，{}）", reason, output.request.baseDamage, BattleTerms::formatBattleSeconds(stunFrames))
         : std::format("{}（{}傷害）", reason, output.request.baseDamage);
 }
 
@@ -822,15 +811,6 @@ std::vector<BattleLogTextSegment> formatAppliedStatusLog(
     return logStatusRange<BattleLogTextTone::Negative>("流血", currentStacks, maxStacks, "層");
 }
 
-std::string formatAppliedCooldownExtension(const BattleDamageEvent& event)
-{
-    if (event.value > 0)
-    {
-        return std::format("冷卻延長（+{}幀）", event.value);
-    }
-    return "冷卻延長";
-}
-
 void appendFrameDamageResourceLogEvents(
     BattleFrameContext& frame,
     const BattleDamageTransactionResult& transaction)
@@ -850,16 +830,6 @@ void appendFrameDamageResourceLogEvents(
                 event.targetUnitId,
                 event.value,
                 "命中回血");
-            break;
-        case BattleDamageEventType::CooldownExtended:
-            CoreDetail::appendStatusEventLog(
-                frame.logEvents,
-                event.sourceUnitId,
-                event.targetUnitId,
-                formatAppliedCooldownExtension(event),
-                BattleStatusSemanticId::None,
-                BattleResourceSemanticId::Cooldown,
-                event.value);
             break;
         case BattleDamageEventType::MpRestored:
             CoreDetail::appendHealEventLog(
@@ -1087,7 +1057,6 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
         0,
         request.attackerUnitId);
     applyLiveStatusToDamageModifier(defender.statusEffects(), transaction.defenderModifiers);
-    transaction.defenderCooldown = makeBattleFrameCooldownState(defender.core);
 
     if (request.attackerUnitId != OptionalDamageAttackerUnitId)
     {
@@ -1560,7 +1529,7 @@ void applyRuntimeAntiComboTransfer(
             case BattleAttribute::BlockChance:
             case BattleAttribute::DamageReduction:
             case BattleAttribute::SkillDamage:
-            case BattleAttribute::CooldownReduction:
+            case BattleAttribute::AttackSpeed:
             case BattleAttribute::MpRecoveryBonus:
             case BattleAttribute::StaggerResistance:
             case BattleAttribute::ProjectileReflectChance:
@@ -1568,10 +1537,6 @@ void applyRuntimeAntiComboTransfer(
             case BattleAttribute::CounterUltimateBlockChance:
             case BattleAttribute::CriticalAfterDodge:
             case BattleAttribute::DashChance:
-            case BattleAttribute::OutgoingCooldownExtensionChance:
-            case BattleAttribute::OutgoingCooldownExtensionPercent:
-            case BattleAttribute::IncomingCooldownExtensionChance:
-            case BattleAttribute::IncomingCooldownExtensionPercent:
                 break;
             }
             assert(value);
@@ -2436,8 +2401,8 @@ void applyDamageAndLifecycle(
         if (!source.core.alive || source.core.feignedDeathFrames > 0) continue;
         source.meleeGuard = {opponentId, state.movement.frame + 1 + melee.guardFrames};
         appendStatusEventLog(frame.logEvents, sourceId, sourceId,
-            std::format("近戰護身：與{}交手，接下來{}幀受到其他敵人的物理傷害降低{}%",
-                state.units.requireCore(opponentId).name, melee.guardFrames, melee.guardReductionPct));
+            std::format("近戰護身：與{}交手，接下來{}受到其他敵人的物理傷害降低{}%",
+                state.units.requireCore(opponentId).name, BattleTerms::formatBattleSeconds(melee.guardFrames), melee.guardReductionPct));
         frame.logEvents.back().skillName = "近戰護身";
     }
     updateFrameBattleResultAfterDamage(state, frame);
@@ -2771,18 +2736,6 @@ BattleDamageUnitState makeBattleDamageUnitStateFromRuntime(
         damage.lethalRecovery = runtime->lethalRecovery;
     }
     return damage;
-}
-
-BattleCooldownState makeBattleFrameCooldownStateImpl(const BattleRuntimeUnit& unit)
-{
-    BattleCooldownState cooldown;
-    cooldown.alive = unit.alive;
-    cooldown.cooldown = unit.animation.cooldown;
-    cooldown.cooldownMax = unit.animation.cooldownMax;
-    cooldown.haveAction = unit.haveAction;
-    cooldown.operationType = unit.operationType;
-    cooldown.actType = unit.animation.actType;
-    return cooldown;
 }
 
 CastWorkToken reserveEffectDamageDescendantWork(

@@ -695,41 +695,37 @@ TEST_CASE("BattleFrameRunner_UltimateCommitDispatchesTypedTeamHealAtCooldownFini
     teamHeal.amount.flat = 12;
     teamHeal.kind = ResourceChangeKind::Restore;
     teamHeal.healKind = EffectHealKind::Team;
-    EffectRule cooldownHeal;
-    cooldownHeal.id = { 1 };
-    cooldownHeal.event = EffectEvent::UltimateCooldownFinished;
-    cooldownHeal.selector.kind = EffectSelectorKind::Allies;
-    cooldownHeal.actions = { { EffectActionValue{ teamHeal } } };
+    EffectRule releaseHeal;
+    releaseHeal.id = { 1 };
+    releaseHeal.event = EffectEvent::UltimateCommitted;
+    releaseHeal.scheduledMpBarReleaseOnly = true;
+    releaseHeal.selector.kind = EffectSelectorKind::Allies;
+    releaseHeal.actions = { { EffectActionValue{ teamHeal } } };
     const EffectSourceBinding binding{
         .kind = EffectSourceKind::Magic,
         .sourceId = 401,
         .ownerUnitId = 0,
         .sourceTeam = 0,
     };
-    state.effectRules.append(binding, cooldownHeal);
+    state.effectRules.append(binding, releaseHeal);
 
     runBattleFrame(state);
     auto* pending = state.units.require(0).pendingCast();
     REQUIRE(pending != nullptr);
     CHECK(state.effectRules.activationCount(binding, { 1 }) == 0);
+    CHECK(state.units.requireCore(0).vitals.hp == 50);
+    CHECK(state.units.requireCore(2).vitals.hp == 70);
 
     preparePendingCastCommitFrame(
         state,
         0,
         pending->operationType,
         pending->castFrame);
-    runBattleFrame(state);
-
-    CHECK(state.units.require(0).pendingCast() == nullptr);
-    CHECK(state.effectRules.activationCount(binding, { 1 }) == 0);
-    CHECK(state.units.require(0).isSkillCooldownUltimate());
-
-    state.units.requireCore(0).animation.cooldown = 1;
     auto finish = runBattleFrame(state);
 
+    CHECK(state.units.require(0).pendingCast() == nullptr);
     CHECK(state.units.requireCore(0).vitals.hp == 62);
     CHECK(state.units.requireCore(2).vitals.hp == 82);
-    CHECK_FALSE(state.units.require(0).isSkillCooldownUltimate());
     CHECK(state.effectRules.activationCount(binding, { 1 }) == 1);
     CHECK(hasHealVisualEvent(finish, 0));
     CHECK(hasHealVisualEvent(finish, 2));
@@ -2422,4 +2418,147 @@ TEST_CASE("Assisted effect attacks keep source hit rules without dispatching cas
           == CastPropagationPolicy::SourceHitRulesOnly);
     CHECK(reserveAssisted(CastPropagationPolicy::NoEffectRules)
           == CastPropagationPolicy::NoEffectRules);
+}
+
+TEST_CASE("Scheduled MP-bar ultimate heal fires once on scheduled release and ignores cancelled or automatic casts",
+          "[battle][core][cast][scheduled-ultimate-heal][regression]")
+{
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextRuleId{};
+    REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 施放絕招後治療, 生命: 20}]"),
+        effects, rules, nextRuleId, "懸壺濟世測試"));
+    REQUIRE(rules.size() == 1);
+    CHECK(rules.front().event == EffectEvent::UltimateCommitted);
+    CHECK(rules.front().scheduledMpBarReleaseOnly);
+
+    const auto makeState = [&]
+    {
+        BattleRuntimeState state;
+        configureRuntimeMovement(state, worldWith({
+            unit(0, 0, { 100, 100, 0 }),
+            unit(1, 1, { 140, 100, 0 }),
+            unit(2, 0, { 80, 120, 0 }),
+        }));
+        state.attacks = attackWorld();
+        seedRuntimeUnits(state, {
+            runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
+            runtimeUnitSnapshot(1, 1, 100, { 140, 100, 0 }),
+            runtimeUnitSnapshot(2, 0, 100, { 80, 120, 0 }),
+        });
+        auto cast = frameCastInput(0, 1);
+        cast.ultimateSkill.form = BattleAttackForm::Ranged;
+        cast.ultimateSkill.selectDistance = 4;
+        configureRuntimeActionPlan(state, cast);
+        state.units.requireCore(0).vitals = { 50, 100, 100, 100 };
+        state.units.requireCore(1).vitals = { 1000, 1000, 0, 100 };
+        state.units.requireCore(2).vitals = { 50, 100, 0, 100 };
+        state.units.requireCore(0).animation.cooldown = 0;
+    state.units.requireCore(1).canAttack = false;
+        state.units.requireCore(2).canAttack = false;
+        state.effectRules.append(
+            EffectSourceBinding{ .kind = EffectSourceKind::Combo, .sourceId = 15, .ownerUnitId = 0, .sourceTeam = 0 },
+            rules.front());
+        return state;
+    };
+
+    SECTION("scheduled MP-bar release heals once on release, not during windup")
+    {
+        auto state = makeState();
+        runBattleFrame(state);
+        auto* pending = state.units.require(0).pendingCast();
+        REQUIRE(pending != nullptr);
+        CHECK(state.units.requireCore(0).vitals.hp == 50);
+        CHECK(state.units.requireCore(2).vitals.hp == 50);
+
+        preparePendingCastCommitFrame(state, 0, pending->operationType, pending->castFrame);
+        runBattleFrame(state);
+        CHECK(state.units.requireCore(0).vitals.hp == 70);
+        CHECK(state.units.requireCore(2).vitals.hp == 70);
+    }
+
+    SECTION("cancelled windup does not heal")
+    {
+        auto state = makeState();
+        runBattleFrame(state);
+        auto* pending = state.units.require(0).pendingCast();
+        REQUIRE(pending != nullptr);
+        // Target dies mid-windup so the scheduled release cancels cleanly without committing.
+        state.units.requireCore(1).alive = false;
+        preparePendingCastCommitFrame(state, 0, pending->operationType, pending->castFrame);
+        runBattleFrame(state);
+        CHECK(state.units.require(0).pendingCast() == nullptr);
+        CHECK(state.units.requireCore(0).vitals.hp == 50);
+        CHECK(state.units.requireCore(2).vitals.hp == 50);
+    }
+
+    SECTION("periodic auto-ultimate does not heal")
+    {
+        auto state = makeState();
+        state.units.requireCore(0).vitals.mp = 0;
+        EffectRule periodicAuto{
+            .id = EffectRuleId{ 99 },
+            .event = EffectEvent::FrameAdvanced,
+            .intervalFrames = 1,
+            .actions = { EffectAction{ .value = ModifyCastAction{
+                .autoUltimate = AutoUltimateCastRequest{ .consumeMp = false, .announce = false },
+            } } },
+        };
+        state.effectRules.append(
+            EffectSourceBinding{ .kind = EffectSourceKind::Neigong, .sourceId = 55, .ownerUnitId = 0, .sourceTeam = 0 },
+            periodicAuto);
+        runBattleFrame(state);
+        CHECK(state.units.requireCore(0).vitals.hp == 50);
+        CHECK(state.units.requireCore(2).vitals.hp == 50);
+    }
+}
+
+TEST_CASE("Dynamic weapon proficiency uses copier stats and preserves explicit zero without fallback",
+          "[battle][core][cast][proficiency][regression]")
+{
+    BattleRuntimeState state;
+    configureRuntimeMovement(state, worldWith({
+        unit(0, 0, { 100, 100, 0 }),
+        unit(1, 1, { 200, 100, 0 }),
+    }));
+    state.attacks = attackWorld();
+    seedRuntimeUnits(state, {
+        runtimeUnitSnapshot(0, 0, 100, { 100, 100, 0 }),
+        runtimeUnitSnapshot(1, 1, 100, { 200, 100, 0 }),
+    });
+    state.units.requireCore(1).vitals = { 1000, 1000, 0, 100 };
+    auto cast = frameCastInput(0, 1);
+    cast.normalSkill.magicType = 2; // Sword
+    cast.normalSkill.actProperty = 90; // Stale seed value that must NOT override unit proficiency.
+    cast.normalSkill.form = BattleAttackForm::Ranged;
+    cast.normalSkill.selectDistance = 4;
+    configureRuntimeActionPlan(state, cast);
+    state.units.requireCore(0).animation.cooldown = 0;
+    state.units.requireCore(1).canAttack = false;
+
+    SECTION("explicit zero proficiency on acting unit is preserved without falling back to seed")
+    {
+        state.units.requireCore(0).actPropertiesByMagicType[2] = 0;
+        runBattleFrame(state);
+        auto* pending = state.units.require(0).pendingCast();
+        REQUIRE(pending != nullptr);
+        CHECK(pending->skillPlan.actProperty == 0);
+        preparePendingCastCommitFrame(state, 0, pending->operationType, pending->castFrame);
+        runBattleFrame(state);
+        REQUIRE_FALSE(state.attacks.attacks.empty());
+        CHECK(state.attacks.attacks.back().state.skillAttackerActProperty == std::optional<int>{ 0 });
+    }
+
+    SECTION("runtime updated proficiency overrides seed value")
+    {
+        state.units.requireCore(0).actPropertiesByMagicType[2] = 77;
+        runBattleFrame(state);
+        auto* pending = state.units.require(0).pendingCast();
+        REQUIRE(pending != nullptr);
+        CHECK(pending->skillPlan.actProperty == 77);
+        preparePendingCastCommitFrame(state, 0, pending->operationType, pending->castFrame);
+        runBattleFrame(state);
+        REQUIRE_FALSE(state.attacks.attacks.empty());
+        CHECK(state.attacks.attacks.back().state.skillAttackerActProperty == std::optional<int>{ 77 });
+    }
 }

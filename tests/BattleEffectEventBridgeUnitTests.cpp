@@ -1402,7 +1402,7 @@ TEST_CASE("Last combo member gains a single timed berserk window with attack lif
     REQUIRE(parseGameplayEffects(YAML::Load(R"(
 - 類型: 最後羈絆成員狂暴
   暴擊百分比: 100
-  冷卻縮減百分比: 30
+  攻速加成百分比: 30
   吸血百分比: 50
   持續幀數: 90
 )"), effects, rules, nextRuleId, "狂暴測試"));
@@ -1472,7 +1472,7 @@ TEST_CASE("Last combo member gains a single timed berserk window with attack lif
             {.unitId = 1, .attribute = kind, .baseValue = baseValue, .frame = frame});
     };
     CHECK(attribute(BattleAttribute::CriticalChance, 11, 2) == 111);
-    CHECK(attribute(BattleAttribute::CooldownReduction, 7, 2) == 37);
+    CHECK(attribute(BattleAttribute::AttackSpeed, 7, 2) == 37);
 
     const auto owner = makeEffectUnitSnapshot(runtime, runtime.units.require(1));
     const auto enemy = makeEffectUnitSnapshot(runtime, runtime.units.require(2));
@@ -1518,12 +1518,12 @@ TEST_CASE("Last combo member gains a single timed berserk window with attack lif
     }
     CHECK(runtime.units.require(1).status.effects.remainingFrames(BattleStatusKind::Berserk) == 1);
     CHECK(attribute(BattleAttribute::CriticalChance, 11, 91) == 111);
-    CHECK(attribute(BattleAttribute::CooldownReduction, 7, 91) == 37);
+    CHECK(attribute(BattleAttribute::AttackSpeed, 7, 91) == 37);
     CHECK(dispatchDamage(damage, 91).commands.size() == 1);
     BattleStatusSystem(runtime.status.config).tick(runtime.units);
     CHECK_FALSE(runtime.units.require(1).status.effects.has(BattleStatusKind::Berserk));
     CHECK(attribute(BattleAttribute::CriticalChance, 11, 92) == 11);
-    CHECK(attribute(BattleAttribute::CooldownReduction, 7, 92) == 7);
+    CHECK(attribute(BattleAttribute::AttackSpeed, 7, 92) == 7);
     CHECK(dispatchDamage(damage, 92).commands.empty());
     CHECK(dispatchFrame(92).commands.empty());
     CHECK(dispatchDeath(lastMemberDeath, 92).commands.empty());
@@ -2400,7 +2400,7 @@ TEST_CASE("Emergency berserk heals once below its threshold and shares the timed
   生命門檻百分比: 20
   治療生命百分比: 20
   暴擊百分比: 100
-  冷卻縮減百分比: 30
+  攻速加成百分比: 30
   吸血百分比: 100
   持續幀數: 50
 )"), effects, rules, id, "低血狂暴測試"));
@@ -2438,7 +2438,7 @@ TEST_CASE("Emergency berserk heals once below its threshold and shares the timed
             {.unitId = 1, .attribute = kind, .baseValue = 0, .frame = frame});
     };
     CHECK(attribute(BattleAttribute::CriticalChance, 2) == 100);
-    CHECK(attribute(BattleAttribute::CooldownReduction, 2) == 30);
+    CHECK(attribute(BattleAttribute::AttackSpeed, 2) == 30);
     const auto attackDamage = [&] (int frame) {
         const auto self = makeEffectUnitSnapshot(runtime, owner);
         const auto enemy = makeEffectUnitSnapshot(runtime, runtime.units.require(2));
@@ -2463,7 +2463,7 @@ TEST_CASE("Emergency berserk heals once below its threshold and shares the timed
     BattleStatusSystem(runtime.status.config).tick(runtime.units);
     CHECK_FALSE(owner.status.effects.has(BattleStatusKind::Berserk));
     CHECK(attribute(BattleAttribute::CriticalChance, 52) == 0);
-    CHECK(attribute(BattleAttribute::CooldownReduction, 52) == 0);
+    CHECK(attribute(BattleAttribute::AttackSpeed, 52) == 0);
     CHECK(attackDamage(52).commands.empty());
     CHECK(advance(52) == 0);
 }

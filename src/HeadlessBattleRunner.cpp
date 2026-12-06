@@ -190,7 +190,7 @@ struct HeadlessBattleAttackPayloadDigest
     int skillHurtType{};
     int skillMagicType{};
     int skillEffectId = -1;
-    int skillAttackerActProperty{};
+    std::optional<int> skillAttackerActProperty;
     int skillMagicPower{};
     int preferredTargetUnitId = Battle::OptionalPreferredTargetUnitId;
     bool requirePreferredTarget = false;

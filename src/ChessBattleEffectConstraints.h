@@ -76,8 +76,6 @@ constexpr EffectEventCapabilities effectEventCapabilities(EffectEvent event)
         return effectCapability(C::Initialization);
     case EffectEvent::FrameAdvanced:
         return effectCapability(C::CurrentCooldown);
-    case EffectEvent::UltimateCooldownFinished:
-        return effectCapability(C::None);
     case EffectEvent::CastPlanned:
         return C::CastProvenance | C::OriginalAttackTarget | C::PreCastResources
             | C::EventSource;

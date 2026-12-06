@@ -56,6 +56,17 @@ def data_uri(mime: str, raw: bytes) -> str:
     return "data:" + mime + ";base64," + base64.b64encode(raw).decode()
 
 
+def format_battle_seconds(frames: int) -> str:
+    hundredths = (frames * 100 + 30) // 60 if frames >= 0 else -((-frames * 100 + 30) // 60)
+    whole, frac = divmod(abs(hundredths), 100)
+    sign = "-" if hundredths < 0 else ""
+    if frac == 0:
+        return f"{sign}{whole}秒"
+    if frac % 10 == 0:
+        return f"{sign}{whole}.{frac // 10}秒"
+    return f"{sign}{whole}.{frac:02d}秒"
+
+
 def render_shot(key: str, convert_ui_text) -> str:
     path = SHOTS_DIR / f"{key}.webp"
     with Image.open(path) as im:
@@ -265,7 +276,7 @@ def render_talents(talents, balances, convert_text):
             wins = definition["突破勝場"]
             content = render_metrics([("1枚", "整局培養名額"), (f'{wins}勝', "正常勝場累積"), ("4★", "突破星級")], text)
             content += render_flow(["任選已擁有棋子", f'達到3★與{wins}勝', "自動突破4★"], text)
-            content += render_chips([f'{tier}費：{shield}幀狀態護盾'
+            content += render_chips([f'{tier}費：{format_battle_seconds(shield)}狀態護盾'
                                      for tier, shield in enumerate(definition["各費開場狀態護盾"], 1) if shield], text)
             content += f'<p class="talent-note">{text("四星沿用一般升星加成；選擇隨合成保留，不套用另一枚同名棋子。突破後每戰開場獲得對應護盾。")}</p>'
         elif name == "賭徒":
@@ -279,7 +290,7 @@ def render_talents(talents, balances, convert_text):
             for stack in range(1, luck["層數上限"] + 1):
                 chance = min(100, stack * luck["每層觸發機率百分點"])
                 content += f'<div><b>{chance}%</b><span>{text(f"{stack}層")}</span></div>'
-            content += '</div>' + render_chips([f'免死後{luck["觸發後生命"]}生命', f'{luck["無敵幀數"]}幀無敵', "嘗試絕招"], text)
+            content += '</div>' + render_chips([f'免死後{luck["觸發後生命"]}生命', f'{format_battle_seconds(luck["無敵幀數"])}無敵', "嘗試絕招"], text)
             note = f'戰鬥機率判定失敗時，可依賭運以原成功率重擲一次。額外禁棋限{bans["最低費用"]}～{bans["最高費用"]}費。'
             content += f'<p class="talent-note">{text(note)}</p>'
         elif name == "中堅":

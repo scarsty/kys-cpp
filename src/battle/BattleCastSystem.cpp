@@ -17,6 +17,68 @@
 namespace KysChess::Battle
 {
 
+int battleActionCooldownFloor(const BattleCastConfig& config, BattleOperationType operationType)
+{
+    const int operationIndex = battleOperationIndex(operationType);
+    assert(config.castFrames[operationIndex] > 0);
+    assert(config.castFrameJitterRadius >= 0);
+    assert(config.minimumCooldownAfterCastPadding >= 0);
+    return config.castFrames[operationIndex]
+        + config.castFrameJitterRadius
+        + config.minimumCooldownAfterCastPadding;
+}
+
+int battleActionCooldownFrames(const BattleCastConfig& config, BattleOperationType operationType,
+    int effectiveSpeed, int proficiency, int attackSpeedPct)
+{
+    const int floorFrames = battleActionCooldownFloor(config, operationType);
+    assert(config.minimumAttackSpeedFactorPct > 0);
+    assert(config.maximumAttackSpeedFactorPct >= config.minimumAttackSpeedFactorPct);
+    const std::int64_t factor = std::clamp<std::int64_t>(
+        std::int64_t{ 100 } + static_cast<std::int64_t>(attackSpeedPct),
+        config.minimumAttackSpeedFactorPct,
+        config.maximumAttackSpeedFactorPct);
+    if (operationType == BattleOperationType::Dash)
+    {
+        assert(config.dashBaseCooldownFrames > 0);
+        const std::int64_t numerator = static_cast<std::int64_t>(config.dashBaseCooldownFrames) * 100;
+        if (factor >= numerator)
+        {
+            return floorFrames;
+        }
+        const std::int64_t frames = (numerator + factor / 2) / factor;
+        return static_cast<int>(std::max<std::int64_t>(floorFrames, frames));
+    }
+    const std::int64_t baseRate = operationType == BattleOperationType::Melee
+        ? config.meleeBaseAttackRateMilli
+        : config.nonMeleeBaseAttackRateMilli;
+    assert(baseRate > 0);
+    assert(config.attackRateMilliPerStat >= 0);
+    const std::int64_t clampedSpeed = std::max<std::int64_t>(0, effectiveSpeed);
+    const std::int64_t clampedProficiency = std::max<std::int64_t>(0, proficiency);
+    constexpr std::int64_t kNumerator = 6'000'000;
+    if (factor >= kNumerator || clampedSpeed >= kNumerator || clampedProficiency >= kNumerator)
+    {
+        return floorFrames;
+    }
+    const std::int64_t rate = baseRate
+        + static_cast<std::int64_t>(config.attackRateMilliPerStat) * (clampedSpeed + clampedProficiency);
+    if (rate >= kNumerator)
+    {
+        return floorFrames;
+    }
+    const std::int64_t denom = rate * factor;
+    const std::int64_t frames = (kNumerator + denom / 2) / denom;
+    return static_cast<int>(std::max<std::int64_t>(floorFrames, frames));
+}
+
+double battleEffectiveAttackSpeed(const BattleCastConfig& config, BattleOperationType operationType,
+    int effectiveSpeed, int proficiency, int attackSpeedPct)
+{
+    const int interval = battleActionCooldownFrames(config, operationType, effectiveSpeed, proficiency, attackSpeedPct);
+    return 60.0 / static_cast<double>(interval);
+}
+
 double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance)
 {
     assert(selectDistance > 0);
@@ -122,10 +184,14 @@ Pointf castFacing(const BattleCastInput& input)
 
 void assertCastSharedConfig(const BattleCastConfig& config)
 {
-    assert(config.maxCooldownSpeed > 0);
-    assert(config.maximumSpeedCooldownReductionPct >= 0
-        && config.maximumSpeedCooldownReductionPct <= 100);
+    assert(config.castFrameJitterRadius >= 0);
     assert(config.minimumCooldownAfterCastPadding >= 0);
+    assert(config.meleeBaseAttackRateMilli > 0);
+    assert(config.nonMeleeBaseAttackRateMilli > 0);
+    assert(config.attackRateMilliPerStat >= 0);
+    assert(config.dashBaseCooldownFrames > 0);
+    assert(config.minimumAttackSpeedFactorPct > 0);
+    assert(config.maximumAttackSpeedFactorPct >= config.minimumAttackSpeedFactorPct);
     assert(config.normalCastMpDelta >= 0);
     assert(config.minimumFacingNorm > 0.0);
 }
@@ -135,9 +201,6 @@ void assertCastOperationConfig(const BattleCastConfig& config, BattleOperationTy
     const int operationIndex = battleOperationIndex(operationType);
     assertCastSharedConfig(config);
     assert(config.castFrames[operationIndex] > 0);
-    assert(config.baseCooldownFrames[operationIndex] > 0);
-    assert(config.minimumCooldownFrames[operationIndex] > 0);
-    assert(config.cooldownActPropertyDivisors[operationIndex] >= 0);
     assert(config.recoveryFrames[operationIndex] >= 0);
 }
 
@@ -170,26 +233,12 @@ int castFrameForOperation(const BattleCastConfig& config, BattleOperationType op
 
 int cooldownForOperation(const BattleCastInput& input, const BattleCastSkillState& selectedSkill, BattleOperationType operationType)
 {
-    const auto& config = input.config;
-    const int operationIndex = battleOperationIndex(operationType);
-    int cooldown = config.baseCooldownFrames[operationIndex];
-    const int actPropertyDivisor = config.cooldownActPropertyDivisors[operationIndex];
-    if (actPropertyDivisor > 0)
-    {
-        cooldown -= selectedSkill.actProperty / actPropertyDivisor;
-    }
-    cooldown = std::max(config.minimumCooldownFrames[operationIndex], cooldown);
-    const int speed = std::min(config.maxCooldownSpeed, input.unit.speed);
-    cooldown = cooldown
-        * (config.maxCooldownSpeed * 100 - config.maximumSpeedCooldownReductionPct * speed)
-        / (config.maxCooldownSpeed * 100);
-    cooldown = std::max(castFrameForOperation(config, operationType) + config.minimumCooldownAfterCastPadding, cooldown);
-    if (input.unit.cooldownReductionPct > 0)
-    {
-        cooldown = cooldown * (100 - input.unit.cooldownReductionPct) / 100;
-        cooldown = std::max(castFrameForOperation(config, operationType) + config.minimumCooldownAfterCastPadding, cooldown);
-    }
-    return cooldown;
+    return battleActionCooldownFrames(
+        input.config,
+        operationType,
+        input.unit.speed,
+        selectedSkill.actProperty,
+        input.unit.attackSpeedPct);
 }
 
 int recoveryFramesForOperation(const BattleCastConfig& config, BattleOperationType operationType)
@@ -896,6 +945,8 @@ void BattleCastPlanner::appendCommittedCastOutput(BattleCastResult& result,
     if (result.decision.operationType == BattleOperationType::Dash
         && input.unit.dashVelocity.norm() > input.config.minimumFacingNorm)
     {
+        result.actionDashVelocity = input.unit.dashVelocity;
+        result.actionDashFrames = result.animation.recoveryFrames;
         result.postDashRetreatVelocity = scaled(input.unit.dashVelocity, -1.0);
         result.postDashRetreatFrames = result.animation.recoveryFrames;
     }

@@ -90,7 +90,7 @@ TEST_CASE("Execute and afterimage summaries describe the actual outcomes", "[che
     const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact));
     REQUIRE(rows.size() == 2);
     CHECK(rows[0] == "主擊命中：敵人生命≤45%時，37%機率處決");
-    CHECK(rows[1] == "出招：90幀內，每次出手向最近4敵中的其他目標發出最多3道殘影，每道45%威力");
+    CHECK(rows[1] == "出招：1.5秒內，每次出手向最近4敵中的其他目標發出最多3道殘影，每道45%威力");
     CHECK(effects[0]->describe(EffectDescriptionStyle::Full).contains("每招對每名敵人只判定一次"));
     CHECK(effects[1]->describe(EffectDescriptionStyle::Full).contains("向其餘敵人各發1道殘影，最多3道"));
 }
@@ -105,7 +105,7 @@ TEST_CASE("Equipment and synergy wording preserves the actual trigger in both vi
     const auto rows = effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
     REQUIRE(rows.size() == 3);
     CHECK(rows[0].contains("開場時全隊最多生成2個"));
-    CHECK(rows[1] == "主擊命中時有37%機率使目標眩暈19幀");
+    CHECK(rows[1] == "主擊命中時有37%機率使目標眩暈0.32秒");
     CHECK(rows[2].contains("當前生命3%的中毒傷害，共4次"));
     CHECK(effectDescriptionTextRows(describeGameplayEffects(effects, EffectDescriptionStyle::Compact)) == rows);
 }
@@ -150,7 +150,7 @@ TEST_CASE("Low health combo attack descriptions specify other members",
     const auto effect = configured(
         "[{類型: 成員低血全員增攻, 生命門檻百分比: 50, 攻擊百分比: 23, 持續幀數: 9}]").front();
     CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "每名成員每戰首次生命低於50%時，其他羈絆成員攻擊+23%，持續9幀");
+        == "每名成員每戰首次生命低於50%時，其他羈絆成員攻擊+23%，持續0.15秒");
     CHECK(effect->describe(EffectDescriptionStyle::Compact)
         == effect->describe(EffectDescriptionStyle::Full));
 }
@@ -161,10 +161,10 @@ TEST_CASE("Xuanming descriptions restrict reapplied poison to poisoned enemies",
     const auto effect = configured(
         "[{類型: 全體引毒再施毒, 中毒次數: 3, 生命傷害百分比: 4}]").front();
     CHECK(effect->describe(EffectDescriptionStyle::Full)
-        == "出招立即結算所有中毒敵人的剩餘中毒傷害，僅對這些敵人再施加持續90幀的中毒；"
-           "新中毒每30幀造成目標當前生命4%的中毒傷害，最低1點，共3次；取代原有中毒");
+        == "出招立即結算所有中毒敵人的剩餘中毒傷害，僅對這些敵人再施加持續1.5秒的中毒；"
+           "新中毒每0.5秒造成目標當前生命4%的中毒傷害，最低1點，共3次；取代原有中毒");
     CHECK(effect->describe(EffectDescriptionStyle::Compact)
-        == "出招：結算全敵剩餘中毒傷害，僅對中毒者再施毒90幀");
+        == "出招：結算全敵剩餘中毒傷害，僅對中毒者再施毒1.5秒");
 }
 
 TEST_CASE("Descriptions distinguish damage channels and explain debuff consequences", "[chess][effects][description]")
@@ -195,7 +195,7 @@ TEST_CASE("Compact cards omit terminal punctuation and retain mechanical qualifi
     REQUIRE(rows.size() == 3);
     for (const auto& row : rows) CHECK_FALSE(row.ends_with("。"));
     CHECK(rows[0] == "每次承受傷害-15點");
-    CHECK(rows[1] == "命中：禁療、速度-25%，90幀");
+    CHECK(rows[1] == "命中：禁療、速度-25%，1.5秒");
     CHECK(rows[2] == "出招：血比最低5名友軍，下次承傷≤血上限15%");
     const auto full = joinEffectDescriptionRows(describeGameplayEffects(effects, EffectDescriptionStyle::Full));
     CHECK(full.contains(rows[0]));

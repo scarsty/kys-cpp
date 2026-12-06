@@ -127,13 +127,18 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     const auto startVelocity = state.velocity;
     const bool movementDashActive = state.movementDashFrames > 0;
     const bool movementDashEnding = state.movementDashFrames == 1;
+    const bool actionDashActive = input.actionDashActive || state.actionDashFrames > 0;
     const bool postDashRetreatActive = state.postDashRetreatFrames > 0;
     const bool knockbackActive = state.knockbackFrames > 0;
-    if (postDashRetreatActive && !knockbackActive && !input.actionDashActive && !movementDashActive)
+    if (state.actionDashFrames > 0 && !knockbackActive && !movementDashActive)
+    {
+        state.velocity = state.actionDashVelocity;
+    }
+    else if (postDashRetreatActive && !knockbackActive && !actionDashActive && !movementDashActive)
     {
         state.velocity = state.postDashRetreatVelocity;
     }
-    const int separationDistance = input.actionDashActive || movementDashActive || postDashRetreatActive || knockbackActive ? 1 : -1;
+    const int separationDistance = actionDashActive || movementDashActive || postDashRetreatActive || knockbackActive ? 1 : -1;
     const auto velocity = state.velocity;
     const double velocityNorm = velocity.norm();
     const double stepDistance = knockbackActive
@@ -184,6 +189,8 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
     {
         state.velocity = { 0, 0, 0 };
         state.movementDashFrames = 0;
+        state.actionDashFrames = 0;
+        state.actionDashVelocity = {};
         state.postDashRetreatFrames = 0;
         state.knockbackFrames = 0;
         state.knockbackControlFrames = 0;
@@ -204,6 +211,18 @@ BattleMovementPhysicsState BattleMovementPhysicsSystem::advance(const BattleMove
         --state.knockbackControlFrames;
     }
 
+    if (state.actionDashFrames > 0)
+    {
+        --state.actionDashFrames;
+        if (state.actionDashFrames == 0)
+        {
+            state.actionDashVelocity = {};
+            if (!knockbackActive && !movementDashActive && state.postDashRetreatFrames <= 1)
+            {
+                state.velocity = { 0, 0, 0 };
+            }
+        }
+    }
     if (state.movementDashFrames > 0)
     {
         --state.movementDashFrames;

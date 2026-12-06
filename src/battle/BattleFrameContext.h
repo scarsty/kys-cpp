@@ -44,11 +44,6 @@ struct BattleFrameEffectCommandBatch
 template <typename T>
 using BattleFrameVector = std::pmr::vector<T>;
 
-struct BattleRuntimeUnitsAdvanceResult
-{
-    std::vector<BattleFrameEffectCommandBatch> cooldownFinishedEffects;
-};
-
 struct UnitMotionSnapshot
 {
     int unitId = -1;

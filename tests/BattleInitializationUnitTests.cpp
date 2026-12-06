@@ -1449,7 +1449,7 @@ TEST_CASE("Alliance Mingjiao counts real and equipment members for deaths and la
             {類型: 同羈絆陣亡屬性加成, 屬性: 攻擊, 點數: 17},
             {類型: 同羈絆陣亡屬性加成, 屬性: 防禦, 點數: 17},
             {類型: 陣亡治療羈絆成員, 生命百分比: 13},
-            {類型: 最後羈絆成員狂暴, 暴擊百分比: 50, 冷卻縮減百分比: 20, 吸血百分比: 40, 持續幀數: 9}
+            {類型: 最後羈絆成員狂暴, 暴擊百分比: 50, 攻速加成百分比: 20, 吸血百分比: 40, 持續幀數: 9}
         ])", nextRuleId)},
     });
     for (int id = 1; id <= 4; ++id)
@@ -1534,7 +1534,7 @@ TEST_CASE("Alliance equipment membership excludes unequipped duplicates on eithe
         auto threshold = gameplayThreshold(4, R"([
             {類型: 同羈絆陣亡屬性加成, 屬性: 攻擊, 點數: 17},
             {類型: 陣亡治療羈絆成員, 生命百分比: 13},
-            {類型: 最後羈絆成員狂暴, 暴擊百分比: 50, 冷卻縮減百分比: 20, 吸血百分比: 40, 持續幀數: 9}
+            {類型: 最後羈絆成員狂暴, 暴擊百分比: 50, 攻速加成百分比: 20, 吸血百分比: 40, 持續幀數: 9}
         ])", nextRuleId);
         threshold.fightWinGrowth = {2, 3, 4};
         input.setup.comboDefinitions.push_back({
@@ -1761,4 +1761,68 @@ TEST_CASE("Six member inner force synergy doubles only owned high tier neigong f
         CHECK(unit.vitals.maxHp == (doubled ? 154 : 137));
         CHECK(unit.vitals.hp == unit.vitals.maxHp);
     }
+}
+
+TEST_CASE("BattleStartInitializer propagates star-scaled weapon stats into actPropertiesByMagicType and clones",
+          "[battle][initialization][weapon-proficiency][clone][regression]")
+{
+    std::uint64_t nextRuleId{};
+    BattleRuntimeSessionCreationInput input;
+    input.rules = makeHadesBattleRuntimeRules(36.0, 18);
+    input.setup.starGrowth.martialMultiplierPerStar = 0.30;
+    input.setup.comboDefinitions.push_back({
+        .id = 99,
+        .name = "分身測試羈絆",
+        .memberRoleIds = { 1001 },
+        .thresholds = { gameplayThreshold(1, "[{類型: 出招生成分身, 分身數: 1}]", nextRuleId) },
+    });
+    addInitializedRuntimeTestUnit(input, 1, 1001, 0, 10, 10, Towards_RightDown);
+    input.units[0].star = 3;
+    input.units[0].fist = 100;
+    input.units[0].sword = 80;
+    input.units[0].knife = 60;
+    input.units[0].unusual = 40;
+    input.setup.allyRoster[0].star = 3;
+    input.setup.units[0].star = 3;
+    input.setup.units[0].baseFist = 100;
+    input.setup.units[0].baseSword = 80;
+    input.setup.units[0].baseKnife = 60;
+    input.setup.units[0].baseUnusual = 40;
+    input.setup.cloneSources.push_back({ 1, 1001, 150, 3, 1, 0 });
+    input.setup.cloneCells.push_back({ 11, 10, true, false, 0 });
+    addInitializedRuntimeTestUnit(input, 2, 2001, 1, 30, 30, Towards_LeftUp);
+
+    const auto expectedStats = computeStarBoostedStats(
+        { .fist = 100, .sword = 80, .knife = 60, .unusual = 40 },
+        input.setup.starGrowth,
+        3);
+
+    auto created = BattleRuntimeSession::createInitialized(std::move(input));
+    const auto& runtime = created.session.runtime();
+    const auto& owner = runtime.units.requireCore(1);
+    // 3-star scaling must be written into actPropertiesByMagicType[1..4].
+    CHECK(owner.actPropertiesByMagicType.at(1) == expectedStats.fist);
+    CHECK(owner.actPropertiesByMagicType.at(2) == expectedStats.sword);
+    CHECK(owner.actPropertiesByMagicType.at(3) == expectedStats.knife);
+    CHECK(owner.actPropertiesByMagicType.at(4) == expectedStats.unusual);
+
+    // Clone inherits the owner's scaled actPropertiesByMagicType and reports them in roleDeltas.
+    const BattleRuntimeUnit* cloneUnit = nullptr;
+    for (const auto& u : runtime.units.cores())
+    {
+        if (u.cloneSourceUnitId == 1) cloneUnit = &u;
+    }
+    REQUIRE(cloneUnit != nullptr);
+    CHECK(cloneUnit->actPropertiesByMagicType.at(1) == expectedStats.fist);
+    CHECK(cloneUnit->actPropertiesByMagicType.at(2) == expectedStats.sword);
+    CHECK(cloneUnit->actPropertiesByMagicType.at(3) == expectedStats.knife);
+    CHECK(cloneUnit->actPropertiesByMagicType.at(4) == expectedStats.unusual);
+
+    const auto cloneDelta = std::ranges::find(
+        created.initialization.roleDeltas, cloneUnit->id, &BattleInitializationRoleDelta::unitId);
+    REQUIRE(cloneDelta != created.initialization.roleDeltas.end());
+    CHECK(cloneDelta->fist == expectedStats.fist);
+    CHECK(cloneDelta->sword == expectedStats.sword);
+    CHECK(cloneDelta->knife == expectedStats.knife);
+    CHECK(cloneDelta->unusual == expectedStats.unusual);
 }

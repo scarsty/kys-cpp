@@ -134,7 +134,6 @@ TEST_CASE("BattleEffectCommandSystem status removal synchronizes typed control a
         CHECK(target.pendingCast()->targetUnitId == 3);
         CHECK(target.pendingCast()->castFrame == 31);
         CHECK(target.isUltimateCaster());
-        CHECK(target.isSkillCooldownUltimate());
 
         CHECK(target.core.motion.position.x == 101.0f);
         CHECK(target.core.motion.position.y == 103.0f);

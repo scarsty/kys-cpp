@@ -38,22 +38,37 @@ struct CastShield final : GameplayEffectDefinition
     static constexpr std::string_view Name = Resource == BattleResource::Shield ? "出招護盾" : Resource == BattleResource::StatusShield ? "出招狀態護盾" :
         Team                                                                                                                            ? "出招全隊僵直護盾" :
                                                                                                                                           "出招僵直護盾";
-    static constexpr auto Parameters = std::array<Parameter<CastShield>, 3>{ { { { "固定護盾", 0, 1000000, { }, 0 }, &CastShield::固定護盾 },
-        { { "每星護盾", 0, 1000000, { }, 0 }, &CastShield::每星護盾 },
-        { { "生命護盾百分比", 0, 1000000, { }, 0 }, &CastShield::生命護盾百分比 } } };
+    static constexpr auto makeParameters()
+    {
+        if constexpr (Resource == BattleResource::Shield)
+        {
+            return std::array<Parameter<CastShield>, 3>{ { { { "固定護盾", 0, 1000000, { }, 0 }, &CastShield::固定護盾 },
+                { { "每星護盾", 0, 1000000, { }, 0 }, &CastShield::每星護盾 },
+                { { "生命護盾百分比", 0, 1000000, { }, 0 }, &CastShield::生命護盾百分比 } } };
+        }
+        else
+        {
+            return std::array<Parameter<CastShield>, 2>{ { { { "固定護盾", 0, 1000000, { }, 0 }, &CastShield::固定護盾 },
+                { { "每星護盾", 0, 1000000, { }, 0 }, &CastShield::每星護盾 } } };
+        }
+    }
+    static constexpr auto Parameters = makeParameters();
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
         return { EffectRule{ .event = EffectEvent::AttackCommitted,
             .selector = EffectSelector{ .kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self },
-            .actions = { EffectAction{ .value = recoveryAmount(Resource, 固定護盾, 每星護盾, 生命護盾百分比) } } } };
+            .actions = { EffectAction{ .value = recoveryAmount(
+                             Resource, 固定護盾, 每星護盾, Resource == BattleResource::Shield ? 生命護盾百分比 : 0) } } } };
     }
     std::string describe(EffectDescriptionStyle ) const override
     {
         const auto label = Resource == BattleResource::Shield ? "護盾"
             : Resource == BattleResource::StatusShield ? "狀態護盾" : "硬直護盾";
-        return std::format("出招：{}{}+{}", Team ? "全隊" : "", label,
-            recoveryDescription(固定護盾, 每星護盾, 生命護盾百分比));
+        const auto amount = Resource == BattleResource::Shield
+            ? recoveryDescription(固定護盾, 每星護盾, 生命護盾百分比)
+            : recoveryDurationDescription(固定護盾, 每星護盾);
+        return std::format("出招：{}{}+{}", Team ? "全隊" : "", label, amount);
     }
 };
 
@@ -414,7 +429,7 @@ struct PeriodicHealthRecovery final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每{}幀回復自身最大生命的{}%", 間隔幀數, 生命百分比);
+        return std::format("每{}回復自身最大生命的{}%", BattleTerms::formatBattleSeconds(間隔幀數), 生命百分比);
     }
 };
 
@@ -424,7 +439,7 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
     int 生命門檻百分比{};
     int 治療生命百分比{};
     int 暴擊百分比{};
-    int 冷卻縮減百分比{};
+    int 攻速加成百分比{};
     int 吸血百分比{};
     int 持續幀數{};
     static constexpr std::string_view Name = Berserk ? "低血緊急回血狂暴" : "低血緊急回血";
@@ -435,7 +450,7 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
                 {{"生命門檻百分比", 0, 1000000}, &LowHealthEmergencyHeal::生命門檻百分比},
                 {{"治療生命百分比", 0, 1000000}, &LowHealthEmergencyHeal::治療生命百分比},
                 {{"暴擊百分比", 0, 1000000}, &LowHealthEmergencyHeal::暴擊百分比},
-                {{"冷卻縮減百分比", 0, 1000000}, &LowHealthEmergencyHeal::冷卻縮減百分比},
+                {{"攻速加成百分比", 0, 1000000}, &LowHealthEmergencyHeal::攻速加成百分比},
                 {{"吸血百分比", 0, 1000000}, &LowHealthEmergencyHeal::吸血百分比},
                 {{"持續幀數", 1, 1000000}, &LowHealthEmergencyHeal::持續幀數}}};
         else
@@ -450,7 +465,7 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
             .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 治療生命百分比}}}};
         if constexpr (Berserk)
         {
-            auto berserk = berserkActions(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數, true);
+            auto berserk = berserkActions(暴擊百分比, 攻速加成百分比, 吸血百分比, 持續幀數, true);
             actions.insert(actions.end(), std::make_move_iterator(berserk.begin()), std::make_move_iterator(berserk.end()));
         }
         return {EffectRule{.event = EffectEvent::FrameAdvanced,
@@ -462,7 +477,7 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
     {
         auto text = std::format("每戰生命首次低於{}%時，回復最大生命的{}%", 生命門檻百分比, 治療生命百分比);
         if constexpr (Berserk)
-            text += "，" + berserkDescription(暴擊百分比, 冷卻縮減百分比, 吸血百分比, 持續幀數);
+            text += "，" + berserkDescription(暴擊百分比, 攻速加成百分比, 吸血百分比, 持續幀數);
         return text;
     }
 };
@@ -537,20 +552,22 @@ struct HealingAura final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每{}幀為{}格內的其他友軍回復{}生命", 間隔幀數, 半徑格數, 治療點數);
+        return std::format("每{}為{}格內的其他友軍回復{}生命", BattleTerms::formatBattleSeconds(間隔幀數), 半徑格數, 治療點數);
     }
 };
 
-struct CooldownAura final : GameplayEffectDefinition
+struct AttackSpeedAura final : GameplayEffectDefinition
 {
     int 半徑格數{};
     int 間隔幀數{};
-    int 冷卻百分比{};
-    static constexpr std::string_view Name = "友軍減冷卻光環";
-    static constexpr auto Parameters = std::array<Parameter<CooldownAura>, 3>{
-        { Parameter<CooldownAura>{ { "半徑格數", 1, 1000000 }, &CooldownAura::半徑格數 },
-            Parameter<CooldownAura>{ { "間隔幀數", 1, 1000000 }, &CooldownAura::間隔幀數 },
-            Parameter<CooldownAura>{ { "冷卻百分比", 0, 1000000 }, &CooldownAura::冷卻百分比 } }
+    int 持續幀數{};
+    int 攻速百分比{};
+    static constexpr std::string_view Name = "友軍攻速光環";
+    static constexpr auto Parameters = std::array<Parameter<AttackSpeedAura>, 4>{
+        { Parameter<AttackSpeedAura>{ { "半徑格數", 1, 1000000 }, &AttackSpeedAura::半徑格數 },
+            Parameter<AttackSpeedAura>{ { "間隔幀數", 1, 1000000 }, &AttackSpeedAura::間隔幀數 },
+            Parameter<AttackSpeedAura>{ { "持續幀數", 1, 1000000 }, &AttackSpeedAura::持續幀數 },
+            Parameter<AttackSpeedAura>{ { "攻速百分比", 0, 1000000 }, &AttackSpeedAura::攻速百分比 } }
     };
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
@@ -561,17 +578,18 @@ struct CooldownAura final : GameplayEffectDefinition
                 .team = EffectTeamFilter::Ally,
                 .excludeOwner = true },
             .intervalFrames = 間隔幀數,
+            .initialIntervalFrames = 1,
             .actions
-            = { EffectAction{ .value = ChangeResourceAction{
-                                  .resource = BattleResource::ActiveCooldown,
-                                  .amount = EffectNumber{ .base = EffectNumberBase::TargetCurrentCooldown,
-                                      .percent = 冷卻百分比,
-                                      .rounding = EffectRounding::Ceil },
-                                  .kind = ResourceChangeKind::Remove } } } } };
+            = { EffectAction{ .value = ModifyAttributeAction{
+                                  .attribute = BattleAttribute::AttackSpeed,
+                                  .amount = EffectNumber{ .flat = 攻速百分比 },
+                                  .operation = AttributeOperation::PercentagePointAdd,
+                                  .durationFrames = 持續幀數,
+                                  .stack = EffectStackPolicy::KeepStrongest } } } } };
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("每{}幀使{}格內其他友軍的剩餘出招冷卻縮短{}%", 間隔幀數, 半徑格數, 冷卻百分比);
+        return std::format("使{}格內其他友軍攻速+{}%（同來源不疊加）", 半徑格數, 攻速百分比);
     }
 };
 
@@ -698,23 +716,24 @@ struct DeathHealMembers final : GameplayEffectDefinition
     }
 };
 
-struct UltimateReadyTeamHeal final : GameplayEffectDefinition
+struct UltimateReleaseTeamHeal final : GameplayEffectDefinition
 {
     int 生命{};
-    static constexpr std::string_view Name = "絕招冷卻完成治療";
-    static constexpr auto Parameters = std::array<Parameter<UltimateReadyTeamHeal>, 1>{
-        {Parameter<UltimateReadyTeamHeal>{{"生命", 0, 1000000}, &UltimateReadyTeamHeal::生命}}};
+    static constexpr std::string_view Name = "施放絕招後治療";
+    static constexpr auto Parameters = std::array<Parameter<UltimateReleaseTeamHeal>, 1>{
+        {Parameter<UltimateReleaseTeamHeal>{{"生命", 0, 1000000}, &UltimateReleaseTeamHeal::生命}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
-        return {EffectRule{.event = EffectEvent::UltimateCooldownFinished,
+        return {EffectRule{.event = EffectEvent::UltimateCommitted,
                            .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
+                           .scheduledMpBarReleaseOnly = true,
                            .actions = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.flat = 生命},
                                                                                   .healKind = EffectHealKind::Team}}}}};
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("絕招冷卻完成時，全隊各回復{}生命", 生命);
+        return std::format("施放絕招後，全隊各回復{}生命", 生命);
     }
 };
 
@@ -874,8 +893,8 @@ struct WitheringBloomMeditation final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("自主絕招交替觸發枯、榮。枯先觸發，減傷{}%持續{}幀。榮使自身與生命比例最低的另一名友軍各回復最大生命的{}%",
-            減傷百分比, 持續幀數, 生命治療百分比);
+        return std::format("自主絕招交替觸發枯、榮。枯先觸發，減傷{}%持續{}。榮使自身與生命比例最低的另一名友軍各回復最大生命的{}%",
+            減傷百分比, BattleTerms::formatBattleSeconds(持續幀數), 生命治療百分比);
     }
 };
 
@@ -932,8 +951,8 @@ struct PoisonConversion final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("將自身造成的中毒傷害按{}%轉為回血，該次傷害扣除實際回復量。任意{}幀內最多回復自身最大生命的{}%",
-            毒傷轉化百分比, 治療上限窗口幀數, 治療上限生命百分比);
+        return std::format("將自身造成的中毒傷害按{}%轉為回血，該次傷害扣除實際回復量。任意{}內最多回復自身最大生命的{}%",
+            毒傷轉化百分比, BattleTerms::formatBattleSeconds(治療上限窗口幀數), 治療上限生命百分比);
     }
 };
 
@@ -969,13 +988,13 @@ void appendRecoveryEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<HitStealMp>());
     entries.push_back(registration<KillHeal>());
     entries.push_back(registration<HealingAura>());
-    entries.push_back(registration<CooldownAura>());
+    entries.push_back(registration<AttackSpeedAura>());
     entries.push_back(registration<ChanceCastTeamMp>());
     entries.push_back(registration<ChanceCastTeamShield>());
     entries.push_back(registration<HitHeal>());
     entries.push_back(registration<HitAfflictedShield>());
     entries.push_back(registration<DeathHealMembers>());
-    entries.push_back(registration<UltimateReadyTeamHeal>());
+    entries.push_back(registration<UltimateReleaseTeamHeal>());
     entries.push_back(registration<ChanceHitTeamHeal>());
     entries.push_back(registration<CastDrainEnemyMp>());
     entries.push_back(registration<InitialHealthShield>());

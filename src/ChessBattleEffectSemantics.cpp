@@ -408,7 +408,7 @@ bool battleAttributeUsesPercentagePoints(BattleAttribute attribute)
     case BattleAttribute::BlockChance:
     case BattleAttribute::DamageReduction:
     case BattleAttribute::SkillDamage:
-    case BattleAttribute::CooldownReduction:
+    case BattleAttribute::AttackSpeed:
     case BattleAttribute::MpRecoveryBonus:
     case BattleAttribute::StaggerResistance:
     case BattleAttribute::ProjectileReflectChance:
@@ -416,10 +416,6 @@ bool battleAttributeUsesPercentagePoints(BattleAttribute attribute)
     case BattleAttribute::CounterUltimateBlockChance:
     case BattleAttribute::CriticalAfterDodge:
     case BattleAttribute::DashChance:
-    case BattleAttribute::OutgoingCooldownExtensionChance:
-    case BattleAttribute::OutgoingCooldownExtensionPercent:
-    case BattleAttribute::IncomingCooldownExtensionChance:
-    case BattleAttribute::IncomingCooldownExtensionPercent:
         return true;
     }
     assert(false);

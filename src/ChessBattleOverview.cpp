@@ -448,11 +448,6 @@ private:
                 const auto* item = session_.content().item(id);
                 detailTitle_ = item->name;
                 detailContext_ += " · " + unit.name;
-                if (item->addMaxHP) description += std::format("生命 {:+}  ", item->addMaxHP);
-                if (item->addAttack) description += std::format("攻擊 {:+}  ", item->addAttack);
-                if (item->addDefence) description += std::format("防禦 {:+}  ", item->addDefence);
-                if (item->addSpeed) description += std::format("輕功 {:+}  ", item->addSpeed);
-                if (!description.empty()) description += '\n';
                 for (const auto& row : panelTextRowsForEquipment(chessEquipmentMetadata(session_.content(), id), unit.roleId))
                     description += row.text + '\n';
             }
@@ -460,9 +455,13 @@ private:
             {
                 for (const auto& ability : unit.abilities)
                 {
-                    description += std::format("{} · {} · {} · 威力 {} · 出招距離 {:.0f} 像素\n{}\n",
+                    const std::string dashNote = ability.dashAttackSpeed
+                        ? std::format(" · 衝刺 {:.2f}/秒", *ability.dashAttackSpeed)
+                        : std::string{};
+                    description += std::format("{} · {} · {} · {} · 威力 {} · 攻速 {:.2f}/秒{} · 出招距離 {:.0f} 像素\n{}\n",
                         ability.ultimate ? "絕招" : "普攻", ability.name, chessAttackFormLabel(ability.form),
-                        ability.powerByStar.front().power, ability.attackReachPixels, ability.geometry);
+                        chessMagicTypeLabel(ability.magicType), ability.powerByStar.front().power,
+                        ability.attackSpeed, dashNote, ability.attackReachPixels, ability.geometry);
                     for (const auto& row : panelTextRowsForEffectDescription(ability.effects))
                         description += row.text + '\n';
                 }

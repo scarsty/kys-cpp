@@ -96,6 +96,13 @@ bool sameAttributeStackDomain(
     const EffectCommandMetadata& metadata,
     const ModifyAttributeEffectCommand& command)
 {
+    if (command.stackScope == EffectStackScope::SharedSourceAttribute)
+    {
+        return sameStackSource(modifier.binding, metadata.binding)
+            && modifier.targetUnitId == metadata.targetUnitId
+            && modifier.attribute == command.attribute
+            && modifier.negative == attributeModifierIsNegative(command.operation, command.amount);
+    }
     return sameStackSource(modifier.binding, metadata.binding)
         && modifier.ruleId == metadata.ruleId
         && modifier.actionOrder == metadata.actionOrder
@@ -355,7 +362,12 @@ std::tuple<BattleModifierApplyOutcome, bool, Instance> applyStackPolicy(
             const auto sequence = first->sequence;
             const auto negativeEffectSequence = first->negativeEffectSequence;
             const bool wasNegative = first->negative;
+            const auto previousExpiry = first->expiresFrameExclusive;
             *first = make();
+            if (expiryLater(previousExpiry, first->expiresFrameExclusive))
+            {
+                first->expiresFrameExclusive = previousExpiry;
+            }
             first->sequence = sequence;
             if (wasNegative && first->negative)
             {
@@ -862,10 +874,23 @@ BattleResourceDelta applyResourceDelta(
         break;
     }
     case BattleResource::ActiveCooldown:
+    {
+        int minimumCooldown = 0;
+        if (delta < 0 && record.core.haveAction)
+        {
+            if (const auto* pending = record.pendingCast();
+                pending && record.core.animation.actFrame <= pending->castFrame)
+            {
+                minimumCooldown = std::min(
+                    record.core.animation.cooldown,
+                    (pending->castFrame - record.core.animation.actFrame) + 2);
+            }
+        }
         record.core.animation.cooldown = std::max(
-            0,
+            minimumCooldown,
             saturatedInt(static_cast<std::int64_t>(record.core.animation.cooldown) + delta));
         break;
+    }
     case BattleResource::ControlImmunityFrames:
         record.status.effects.controlImmunityFrames = std::max(
             0,
@@ -1953,12 +1978,29 @@ BattleStatusApplyResult BattleEffectCommandSystem::applyStatusCommand(
 int BattleEffectCommandSystem::antiComboAttributeValue(
     const BattleAntiComboAttributeBasis& basis)
 {
-    const int valueAfterFlat = basis.baseValue + basis.flatTotal;
+    const std::int64_t valueAfterFlat =
+        static_cast<std::int64_t>(basis.baseValue) + static_cast<std::int64_t>(basis.flatTotal);
     if (basis.percentTotal == 0)
     {
-        return valueAfterFlat;
+        return saturatedInt(valueAfterFlat);
     }
-    return valueAfterFlat * (100 + basis.percentTotal) / 100;
+    const std::int64_t scalePct = std::int64_t{ 100 } + static_cast<std::int64_t>(basis.percentTotal);
+    if (valueAfterFlat != 0 && scalePct != 0)
+    {
+        constexpr auto kMaxInt64 = std::numeric_limits<std::int64_t>::max();
+        const std::uint64_t absValue = valueAfterFlat < 0
+            ? static_cast<std::uint64_t>(-(valueAfterFlat + 1)) + 1
+            : static_cast<std::uint64_t>(valueAfterFlat);
+        const std::uint64_t absScale = scalePct < 0
+            ? static_cast<std::uint64_t>(-(scalePct + 1)) + 1
+            : static_cast<std::uint64_t>(scalePct);
+        if (absValue > static_cast<std::uint64_t>(kMaxInt64) / absScale)
+        {
+            const bool negative = (valueAfterFlat < 0) != (scalePct < 0);
+            return negative ? std::numeric_limits<int>::min() : std::numeric_limits<int>::max();
+        }
+    }
+    return saturatedInt((valueAfterFlat * scalePct) / 100);
 }
 
 void BattleEffectCommandSystem::recordAntiComboInitialization(

@@ -392,12 +392,13 @@ struct DelayedSameTargetAttacks final : GameplayEffectDefinition
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招後每隔{}幀向相同落點追加攻擊，共{}次，每次{}%傷害；追加攻擊可觸發此來源的命中效果",
-                間隔幀數,
+                "出招後每隔{}向相同落點追加攻擊，共{}次，每次{}%傷害；追加攻擊可觸發此來源的命中效果",
+                BattleTerms::formatBattleSeconds(間隔幀數),
                 追加次數,
                 傷害百分比);
         }
-        return std::format("出招：每{}幀追擊同一落點，共{}次，各{}%傷害", 間隔幀數, 追加次數, 傷害百分比);
+        return std::format("出招：每{}追擊同一落點，共{}次，各{}%傷害",
+            BattleTerms::formatBattleSeconds(間隔幀數), 追加次數, 傷害百分比);
     }
 };
 
@@ -425,9 +426,10 @@ struct AttackOrdinalStun final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("第{}道攻擊命中使目標眩暈{}幀；再次眩暈保留較長時間", 第幾道攻擊, 持續幀數);
+            return std::format("第{}道攻擊命中使目標眩暈{}；再次眩暈保留較長時間",
+                第幾道攻擊, BattleTerms::formatBattleSeconds(持續幀數));
         }
-        return std::format("第{}道命中：眩暈{}幀", 第幾道攻擊, 持續幀數);
+        return std::format("第{}道命中：眩暈{}", 第幾道攻擊, BattleTerms::formatBattleSeconds(持續幀數));
     }
 };
 
@@ -592,13 +594,14 @@ struct HitPullStunGroup final : GameplayEffectDefinition
     {
         if (style == EffectDescriptionStyle::Full)
         {
-            return std::format("命中時牽引{}格內最多{}名敵人{}格，並眩暈{}幀；包含原命中目標；牽引遇障礙停止",
+            return std::format("命中時牽引{}格內最多{}名敵人{}格，並眩暈{}；包含原命中目標；牽引遇障礙停止",
                                半徑格數,
                                敵人數,
                                牽引格數,
-                               眩暈幀數);
+                               BattleTerms::formatBattleSeconds(眩暈幀數));
         }
-        return std::format("命中：牽引{}格內至多{}敵{}格，眩暈{}幀", 半徑格數, 敵人數, 牽引格數, 眩暈幀數);
+        return std::format("命中：牽引{}格內至多{}敵{}格，眩暈{}",
+            半徑格數, 敵人數, 牽引格數, BattleTerms::formatBattleSeconds(眩暈幀數));
     }
 };
 
@@ -696,8 +699,8 @@ struct DelayedAlternateFollowup final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("出招{}幀後以{}%傷害追擊，優先選附近其他敵人。追擊有{}%機率獲得傷害抵擋，限存1次",
-            延遲幀數, 傷害百分比, 抵擋機率百分比);
+        return std::format("出招{}後以{}%傷害追擊，優先選附近其他敵人。追擊有{}%機率獲得傷害抵擋，限存1次",
+            BattleTerms::formatBattleSeconds(延遲幀數), 傷害百分比, 抵擋機率百分比);
     }
 };
 
@@ -725,7 +728,8 @@ struct ChanceHitKnockback final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("主擊命中時有{}%機率擊退敵人{}像素，限制移動{}幀", 機率百分比, 距離像素, 鎖定幀數);
+        return std::format("主擊命中時有{}%機率擊退敵人{}像素，限制移動{}",
+            機率百分比, 距離像素, BattleTerms::formatBattleSeconds(鎖定幀數));
     }
 };
 
@@ -921,8 +925,9 @@ struct ChanceSpiralBleedAttack final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("出招時有{}%機率追加{}道螺旋攻擊，持續{}＋星級×{}幀，每次命中施加{}層流血",
-            機率百分比, 彈道數, 基礎幀數, 每星幀數, 流血層數);
+        return std::format("出招時有{}%機率追加{}道螺旋攻擊，持續{}＋星級×{}，每次命中施加{}層流血",
+            機率百分比, 彈道數, BattleTerms::formatBattleSeconds(基礎幀數),
+            BattleTerms::formatBattleSeconds(每星幀數), 流血層數);
     }
 };
 
@@ -1128,8 +1133,8 @@ struct DeathExplosionTracking final : GameplayEffectDefinition
     }
     std::string describe(EffectDescriptionStyle) const override
     {
-        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的物理傷害，無視防禦並眩暈{}幀",
-            範圍格數, 目標數, 生命傷害百分比, 眩暈幀數);
+        return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的物理傷害，無視防禦並眩暈{}",
+            範圍格數, 目標數, 生命傷害百分比, BattleTerms::formatBattleSeconds(眩暈幀數));
     }
 };
 

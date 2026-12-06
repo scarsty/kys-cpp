@@ -385,9 +385,14 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
         auto& target = button({ ControlKey::Inspector, items_[selected_].key,
             { column, row, itemControl.section, std::max(itemControl.entry, itemControl.growthIndex),
                 itemControl.entryStep, itemControl.pageStep, itemControl.comboId.value_or(-1),
-                itemControl.icon ? static_cast<int>(*itemControl.icon) : -1 } },
+                itemControl.icon ? static_cast<int>(*itemControl.icon) : -1, itemControl.infoIndex } },
             itemControl.frame, itemControl.label, [this, itemControl, index = selected_](UiFlow ui) -> UiTask<void>
             {
+                if (itemControl.infoCard)
+                {
+                    co_await chessInfoPopoverAction(*this, itemControl.frame, *itemControl.infoCard)(ui);
+                    co_return;
+                }
                 if (itemControl.comboId)
                 {
                     co_await showCombo(ui, index, *itemControl.comboId);

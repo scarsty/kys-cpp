@@ -35,10 +35,6 @@ BattleRuntimeUnitFrameTickResult BattleRuntimeUnitRecord::advanceFrameTick(
             ++core.physicalPower;
         }
         core.animation.actFrame = 0;
-        if (core.operationType == BattleOperationType::Dash)
-        {
-            core.motion.velocity = { 0, 0, 0 };
-        }
         core.operationType = BattleOperationType::None;
         core.animation.actType = -1;
         core.haveAction = false;

@@ -62,7 +62,7 @@ TEST_CASE("Opening damage blocks share recovery capacity only within their own e
     CHECK(doubled[1].intervalFrames == 4);
 
     const auto full = effects.front()->describe(EffectDescriptionStyle::Full);
-    CHECK(full.contains("每4幀恢復1次，最多2次"));
+    CHECK(full.contains("每0.07秒恢復1次，最多2次"));
     CHECK(full.contains("抵擋2次非處決傷害"));
     CHECK(effects.front()->describe(EffectDescriptionStyle::Compact) == full);
 }
@@ -101,11 +101,11 @@ TEST_CASE("假死復甦 exposes its delay, restored HP, and revival stun", "[che
     const auto& machine = std::get<StateMachineAction>(rules.front().actions.front().value);
     CHECK(std::get<FeignDeathAction>(machine) == (FeignDeathAction{73, 41, 4, 51}));
     const auto description = effects.front()->describe(EffectDescriptionStyle::Full);
-    CHECK(description.contains("73幀"));
+    CHECK(description.contains("1.22秒"));
     CHECK(description.contains("41%生命"));
     CHECK(description.contains("全滿內力"));
     CHECK(description.contains("4×4格"));
-    CHECK(description.contains("51幀"));
+    CHECK(description.contains("0.85秒"));
 }
 
 TEST_CASE("Combo point attack bonuses compile to a flat opening bonus from their own combo",
@@ -190,7 +190,7 @@ TEST_CASE("Named poison effects own the canonical interval", "[chess][effects][n
     REQUIRE(effects.size() == 3);
     for (const auto& effect : effects)
     {
-        CHECK(effect->describe(EffectDescriptionStyle::Full).find("每30幀")
+        CHECK(effect->describe(EffectDescriptionStyle::Full).find("每0.5秒")
             != std::string::npos);
     }
 }

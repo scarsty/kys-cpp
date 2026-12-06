@@ -58,7 +58,6 @@ struct BattleRuntimeUnitActionState
     std::optional<BattleActionPlanSeed> planSeed;
     std::optional<BattlePendingCastAction> pendingCast;
     bool ultimateCaster = false;
-    bool cooldownFinishUltimate = false;
 };
 
 struct BattleRescueUnitRuntime
@@ -229,7 +228,6 @@ struct BattleRuntimeUnitRecord
     void markUltimateCaster()
     {
         action.ultimateCaster = true;
-        setSkillCooldownUltimate(true);
     }
 
     void clearUltimateCaster()
@@ -242,26 +240,10 @@ struct BattleRuntimeUnitRecord
         return action.ultimateCaster;
     }
 
-    void setSkillCooldownUltimate(bool ultimate)
-    {
-        action.cooldownFinishUltimate = ultimate;
-    }
-
-    void clearSkillCooldownSource()
-    {
-        action.cooldownFinishUltimate = false;
-    }
-
-    bool isSkillCooldownUltimate() const
-    {
-        return action.cooldownFinishUltimate;
-    }
-
     void clearActionOwners()
     {
         clearPendingCast();
         clearUltimateCaster();
-        clearSkillCooldownSource();
     }
 
     const BattleStatusEffectState& statusEffects() const { return status.effects; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChessBattleTerms.h"
 #include "ChessCombo.h"
 #include "ChessManagementRules.h"
 #include "UiGestures.h"
@@ -27,7 +28,8 @@ inline std::string chessLateBloomerSelectionDescription(const ChessGameContent& 
     const int shield = talent.evolutionStatusShields.at(role->Cost - 1);
     if (shield > 0)
     {
-        text += std::format("\n突破後每次開戰獲得{}幀狀態護盾，可抵銷負面狀態的持續時間", shield);
+        text += std::format("\n突破後每次開戰獲得 {} 狀態護盾，可抵銷負面狀態的持續時間",
+            BattleTerms::formatBattleSeconds(shield));
     }
     return text;
 }

@@ -178,7 +178,7 @@ std::string_view attributeLabel(BattleAttribute attribute)
     case BattleAttribute::BlockChance: return "格擋率";
     case BattleAttribute::DamageReduction: return "減傷";
     case BattleAttribute::SkillDamage: return "武功傷害";
-    case BattleAttribute::CooldownReduction: return "冷卻減少";
+    case BattleAttribute::AttackSpeed: return "攻速";
     case BattleAttribute::MpRecoveryBonus: return "回內加成";
     case BattleAttribute::StaggerResistance: return "硬直抗性";
     case BattleAttribute::ProjectileReflectChance: return BattleTerms::projectileCounterChance;
@@ -186,10 +186,6 @@ std::string_view attributeLabel(BattleAttribute attribute)
     case BattleAttribute::CounterUltimateBlockChance: return "格擋反擊機率";
     case BattleAttribute::CriticalAfterDodge: return "閃避後暴擊率";
     case BattleAttribute::DashChance: return "突進率";
-    case BattleAttribute::OutgoingCooldownExtensionChance: return "出招冷卻延長率";
-    case BattleAttribute::OutgoingCooldownExtensionPercent: return "出招冷卻延長";
-    case BattleAttribute::IncomingCooldownExtensionChance: return "受擊冷卻延長率";
-    case BattleAttribute::IncomingCooldownExtensionPercent: return "受擊冷卻延長";
     case BattleAttribute::GuaranteedHit: return "必中";
     }
     assert(false);
@@ -292,8 +288,7 @@ std::vector<BattleLogTextSegment> statusLogSegments(
         return logSegments<BattleLogTextTone::SkillName>(
             battleStatusLabel(status),
             "（",
-            std::pair{ BattleLogTextTone::DurationValue, durationFrames },
-            std::pair{ BattleLogTextTone::DurationValue, "幀" },
+            std::pair{ BattleLogTextTone::DurationValue, BattleTerms::formatBattleSeconds(durationFrames) },
             "）");
     }
 
@@ -444,13 +439,25 @@ void appendEffectResourceLogEvents(
         event.statusId = BattleStatusSemanticId::ResourceChanged;
         event.resourceId = semanticResource;
         event.skillName = command.activationLog;
+        const bool timeResource = command.resource == BattleResource::StatusShield
+            || command.resource == BattleResource::StaggerShield
+            || command.resource == BattleResource::ControlImmunityFrames
+            || command.resource == BattleResource::InvincibilityFrames
+            || command.resource == BattleResource::ActiveCooldown;
         event.segments = battleLogText(
-            std::format(
-                "{}{:+}（{}→{}）",
-                resourceLabel(command.resource),
-                event.amount,
-                delta.before,
-                delta.after),
+            timeResource
+                ? std::format(
+                    "{}{}（{}→{}）",
+                    resourceLabel(command.resource),
+                    BattleTerms::formatSignedBattleSeconds(event.amount),
+                    BattleTerms::formatBattleSeconds(delta.before),
+                    BattleTerms::formatBattleSeconds(delta.after))
+                : std::format(
+                    "{}{:+}（{}→{}）",
+                    resourceLabel(command.resource),
+                    event.amount,
+                    delta.before,
+                    delta.after),
             event.amount > 0
                 ? BattleLogTextTone::Positive
                 : BattleLogTextTone::Negative);
@@ -816,9 +823,9 @@ bool reduceFrameGameplayCommand(
             log.statusId = BattleStatusSemanticId::Knockback;
             log.amount = static_cast<int>(knockback->distance);
             log.secondaryAmount = knockback->lockFrames;
-            log.segments = battleLogText(std::format("{}推力（{}距離·{}幀）",
+            log.segments = battleLogText(std::format("{}推力（{}距離·{}）",
                 knockback->semanticDirection == ForceMoveDirection::TowardSource ? "牽引" : "擊退",
-                log.amount, log.secondaryAmount));
+                log.amount, BattleTerms::formatBattleSeconds(log.secondaryAmount)));
             sinks.logEvents.push_back(std::move(log));
             if (knockback->semanticDirection == ForceMoveDirection::TowardSource
                 && knockback->effectSource->kind == EffectSourceKind::Magic && knockback->effectSource->sourceId == 79)
@@ -1115,7 +1122,7 @@ void reduceEffectCommandImpl(
         log.segments = logSegments<BattleLogTextTone::Positive>(
             absorption->outcome == BattleModifierApplyOutcome::Refreshed ? "刷新傷害吸收" : "傷害吸收",
             std::format("{}%（", log.amount),
-            std::pair{ BattleLogTextTone::DurationValue, duration }, "幀）");
+            std::pair{ BattleLogTextTone::DurationValue, BattleTerms::formatBattleSeconds(duration) }, "）");
         frame.logEvents.push_back(std::move(log));
         if (absorption->outcome == BattleModifierApplyOutcome::BlockedByStatusShield
             || modifierApplicationShouldCue(absorption->outcome, 1))
@@ -2197,46 +2204,19 @@ CastPropagationPolicy derivedAttackPropagation(
 
 
 
-BattleRuntimeUnitsAdvanceResult advanceRuntimeUnits(BattleRuntimeState& state)
+void advanceRuntimeUnits(BattleRuntimeState& state)
 {
-    BattleRuntimeUnitsAdvanceResult result;
-    result.cooldownFinishedEffects.reserve(state.units.size());
     for (auto& unitRecord : state.units.live())
     {
         auto& unit = unitRecord.core;
         assert(unit.id >= 0);
-        auto tick = unitRecord.advanceFrameTick({
+        unitRecord.advanceFrameTick({
             .frame = state.movement.frame,
             .mpRegenIntervalFrames = 3,
             .physicalPowerRegenIntervalFrames = 3,
             .mpRecoveryBonusPct = mpRecoveryBonusPct(state, unit.id),
         });
-        if (tick.skillFinished)
-        {
-            if (unitRecord.isSkillCooldownUltimate())
-            {
-                const auto* actionPlan = unitRecord.actionPlan();
-                assert(actionPlan && actionPlan->ultimateSkill.id >= 0);
-                BattleEffectEventHeaderInput header{
-                    .frame = state.movement.frame + 1,
-                    .eventOrdinal = state.effectIntegration.nextEventOrdinal++,
-                    .ownerUnitId = unit.id,
-                };
-                auto dispatched = BattleEffectEventBridge().dispatch(
-                    state,
-                    std::move(header),
-                    EffectEvent::UltimateCooldownFinished,
-                    UltimateCooldownFinishedEventData{
-                        .magicId = actionPlan->ultimateSkill.id,
-                    });
-                result.cooldownFinishedEffects.push_back({
-                    .commands = std::move(dispatched.commands),
-                });
-            }
-            unitRecord.clearSkillCooldownSource();
-        }
     }
-    return result;
 }
 
 EffectResourcesBeforeCastSnapshot snapshotEffectResourcesBeforeCast(
@@ -2419,7 +2399,8 @@ void reserveEffectRootCastAttacks(
 std::vector<BattleEffectDispatchResult> dispatchCastCommittedEffects(
     BattleRuntimeState& state,
     const BattlePendingCastAction& pending,
-    const BattleCastResult& cast)
+    const BattleCastResult& cast,
+    bool scheduledMpBarRelease)
 {
     const auto& provenance = pending.effectCast.provenance;
     assert(provenance.valid());
@@ -2440,6 +2421,7 @@ std::vector<BattleEffectDispatchResult> dispatchCastCommittedEffects(
     payload.rangeMode = pending.effectPreparation.rangeMode.value_or(CastRangeMode::Preserve);
     payload.attackPattern = cast.attackPattern;
     payload.resourcesBeforeCast = pending.effectResourcesBeforeCast;
+    payload.scheduledMpBarRelease = false;
     std::vector<BattleEffectDispatchResult> result;
     result.push_back(BattleEffectEventBridge().dispatch(
         state,
@@ -2448,6 +2430,7 @@ std::vector<BattleEffectDispatchResult> dispatchCastCommittedEffects(
         payload));
     if (cast.decision.ultimate)
     {
+        payload.scheduledMpBarRelease = scheduledMpBarRelease;
         result.push_back(BattleEffectEventBridge().dispatch(
             state,
             nextEffectEventHeader(state, provenance.sourceUnitId),

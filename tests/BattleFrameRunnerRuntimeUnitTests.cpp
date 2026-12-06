@@ -612,7 +612,7 @@ TEST_CASE("BattleFrameRunner_LogsCappedModifierChangesButNotIdenticalPermanentAp
             CHECK(BattleLogTest::joinSegments(changed.front().segments)
                 == (duration == 0
                     ? (damageModifier ? "輸出傷害百分比+40%" : "攻擊數值+40")
-                    : (damageModifier ? "輸出傷害百分比+40%（30幀）" : "攻擊數值+40（30幀）")));
+                    : (damageModifier ? "輸出傷害百分比+40%（0.5秒）" : "攻擊數值+40（0.5秒）")));
         }
     }
 }
@@ -2039,7 +2039,7 @@ TEST_CASE("BattleFrameRunner_XuanmingSettlesTheCanonicalPoisonSchedule", "[battl
     CHECK(applied->sourceUnitId == 0);
     CHECK(applied->targetUnitId == 1);
     CHECK(applied->amount == 10);
-    CHECK(BattleLogTest::joinSegments(applied->segments) == "中毒10%（150幀）");
+    CHECK(BattleLogTest::joinSegments(applied->segments) == "中毒10%（2.5秒）");
 }
 
 TEST_CASE("BattleFrameRunner_StatusDamageSettlementHonorsClearAfterSettle", "[battle][frame_runner][runtime][effect][poison]")
@@ -2883,7 +2883,7 @@ TEST_CASE("Emergency berserk keeps lifesteal and attributes aligned through ever
     std::uint64_t id{};
     REQUIRE(parseGameplayEffects(YAML::Load(std::format(
         "[{{類型: 低血緊急回血狂暴, 生命門檻百分比: 20, 治療生命百分比: 20, "
-        "暴擊百分比: 100, 冷卻縮減百分比: 30, 吸血百分比: 100, 持續幀數: {}}}]", duration)),
+        "暴擊百分比: 100, 攻速加成百分比: 30, 吸血百分比: 100, 持續幀數: {}}}]", duration)),
         effects, rules, id, "狂暴幀流程測試"));
     auto state = runtimeFrameState();
     auto& owner = state.units.require(0);
@@ -2917,7 +2917,7 @@ TEST_CASE("Emergency berserk keeps lifesteal and attributes aligned through ever
         REQUIRE(state.movement.frame == firstFrame + elapsed);
         CHECK(owner.status.effects.remainingFrames(BattleStatusKind::Berserk) == duration - elapsed);
         CHECK(attribute(BattleAttribute::CriticalChance) == 100);
-        CHECK(attribute(BattleAttribute::CooldownReduction) == 30);
+        CHECK(attribute(BattleAttribute::AttackSpeed) == 30);
         auto healed = lifesteal();
         REQUIRE(healed.commands.size() == 1);
         CHECK(std::get<ChangeResourceEffectCommand>(healed.commands.front().value).resolvedAmount() == 10);
@@ -2929,6 +2929,155 @@ TEST_CASE("Emergency berserk keeps lifesteal and attributes aligned through ever
     runBattleFrame(state);
     CHECK_FALSE(owner.status.effects.has(BattleStatusKind::Berserk));
     CHECK(attribute(BattleAttribute::CriticalChance) == 0);
-    CHECK(attribute(BattleAttribute::CooldownReduction) == 0);
+    CHECK(attribute(BattleAttribute::AttackSpeed) == 0);
     CHECK(lifesteal().commands.empty());
+}
+
+TEST_CASE("Hongyan enemy slow deduplicates across owners and directions and preserves longer expiry on stronger shield-shortened apply",
+          "[battle][frame-runner][hongyan][attack-speed][regression]")
+{
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextRuleId{};
+    REQUIRE(parseGameplayEffects(YAML::Load(R"(
+- {類型: 受擊降低敵方攻速, 機率百分比: 100, 攻速降低百分比: 25, 持續幀數: 80}
+- {類型: 命中降低敵方攻速, 機率百分比: 100, 攻速降低百分比: 45, 持續幀數: 120}
+)"), effects, rules, nextRuleId, "紅顏減速測試"));
+    REQUIRE(rules.size() == 2);
+
+    auto state = runtimeFrameState();
+    state.movement.frame = 10;
+    const auto bindingOwner1 = EffectSourceBinding{
+        .kind = EffectSourceKind::Combo, .sourceId = 8, .ownerUnitId = 0, .sourceTeam = 0 };
+    const auto bindingOwner2 = EffectSourceBinding{
+        .kind = EffectSourceKind::Combo, .sourceId = 8, .ownerUnitId = 2, .sourceTeam = 0 };
+
+    // First apply weaker -25% with 80 ticks left from owner 0 (incoming direction rule).
+    EffectCommand weakSlow{
+        .metadata = {
+            .binding = bindingOwner1,
+            .ruleId = rules[0].id,
+            .event = EffectEvent::DamageResolved,
+            .targetUnitId = 1,
+            .eventSourceUnitId = 0,
+        },
+        .value = ModifyAttributeEffectCommand{
+            .attribute = BattleAttribute::AttackSpeed,
+            .amount = -25,
+            .operation = AttributeOperation::PercentagePointAdd,
+            .durationFrames = 80,
+            .stack = EffectStackPolicy::KeepStrongest,
+            .stackScope = EffectStackScope::SharedSourceAttribute,
+        },
+        .execution = { .frame = 10 },
+    };
+    BattleEffectCommandSystem().reduce(state, { weakSlow });
+    REQUIRE(state.effectCommands.attributeModifiers.size() == 1);
+    CHECK(state.effectCommands.attributeModifiers.front().amount == -25);
+    CHECK(state.effectCommands.attributeModifiers.front().expiresFrameExclusive == 90);
+
+    // Give target unit 110 ticks of StatusShield so a 120-tick -45% slow is shield-shortened to 10 ticks!
+    state.units.require(1).status.effects.statusShield = 110;
+
+    EffectCommand strongSlow{
+        .metadata = {
+            .binding = bindingOwner2,
+            .ruleId = rules[1].id,
+            .event = EffectEvent::DamageResolved,
+            .targetUnitId = 1,
+            .eventSourceUnitId = 2,
+        },
+        .value = ModifyAttributeEffectCommand{
+            .attribute = BattleAttribute::AttackSpeed,
+            .amount = -45,
+            .operation = AttributeOperation::PercentagePointAdd,
+            .durationFrames = 120,
+            .stack = EffectStackPolicy::KeepStrongest,
+            .stackScope = EffectStackScope::SharedSourceAttribute,
+        },
+        .execution = { .frame = 10 },
+    };
+    BattleEffectCommandSystem().reduce(state, { strongSlow });
+
+    // Must deduplicate into ONE -45% modifier AND preserve the longer 80-tick expiry (frame 90), NOT shrink to frame 20!
+    REQUIRE(state.effectCommands.attributeModifiers.size() == 1);
+    CHECK(state.effectCommands.attributeModifiers.front().amount == -45);
+    CHECK(state.effectCommands.attributeModifiers.front().expiresFrameExclusive == 90);
+    CHECK(state.units.require(1).status.effects.statusShield == 0);
+    CHECK(BattleEffectCommandSystem::queryAttribute(state,
+        { .unitId = 1, .attribute = BattleAttribute::AttackSpeed, .baseValue = 0, .frame = 10 }) == -45);
+
+    // Cleanse removes the negative AttackSpeed modifier.
+    EffectCommand cleanse{
+        .metadata = {
+            .binding = bindingOwner1,
+            .ruleId = EffectRuleId{ 999 },
+            .event = EffectEvent::FrameAdvanced,
+            .targetUnitId = 1,
+            .eventSourceUnitId = 1,
+        },
+        .value = RemoveStatusEffectCommand{
+            .request = { .negativeOnly = true },
+        },
+        .execution = { .frame = 10 },
+    };
+    BattleEffectCommandSystem().reduce(state, { cleanse });
+    CHECK(BattleEffectCommandSystem::queryAttribute(state,
+        { .unitId = 1, .attribute = BattleAttribute::AttackSpeed, .baseValue = 0, .frame = 10 }) == 0);
+}
+
+TEST_CASE("Hongyan ally attack speed aura pulses on frame 1, excludes owner, does not stack across owners, and expires cleanly",
+          "[battle][frame-runner][hongyan][aura][regression]")
+{
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextRuleId{};
+    REQUIRE(parseGameplayEffects(YAML::Load(
+        "[{類型: 友軍攻速光環, 半徑格數: 6, 間隔幀數: 60, 持續幀數: 90, 攻速百分比: 20}]"),
+        effects, rules, nextRuleId, "紅顏光環測試"));
+    REQUIRE(rules.size() == 1);
+    CHECK(rules.front().initialIntervalFrames == 1);
+
+    auto state = runtimeFrameState();
+    auto ally = teamRuntimeUnit(2, 0, 102);
+    ally.motion.position = { 120, 100, 0 };
+    ally.canAttack = false;
+    state.units.append(BattleRuntimeUnitRecord{ .core = ally });
+    auto emitter2 = teamRuntimeUnit(3, 0, 103);
+    emitter2.motion.position = { 130, 100, 0 };
+    emitter2.canAttack = false;
+    state.units.append(BattleRuntimeUnitRecord{ .core = emitter2 });
+    state.units.requireCore(0).canAttack = false;
+    state.units.requireCore(1).canAttack = false;
+
+    state.effectRules.append(
+        EffectSourceBinding{ .kind = EffectSourceKind::Combo, .sourceId = 8, .ownerUnitId = 0, .sourceTeam = 0 },
+        rules.front());
+    state.effectRules.append(
+        EffectSourceBinding{ .kind = EffectSourceKind::Combo, .sourceId = 8, .ownerUnitId = 3, .sourceTeam = 0 },
+        rules.front());
+
+    const auto atkSpeed = [&](int unitId) {
+        return BattleEffectCommandSystem::queryAttribute(state,
+            { .unitId = unitId, .attribute = BattleAttribute::AttackSpeed, .baseValue = 0, .frame = state.movement.frame });
+    };
+
+    // Immediate first pulse on the very first advanced frame. Ally receives +20% (not +40% from two emitters!).
+    // Each emitter also receives +20% from the OTHER emitter (excludeOwner=true prevents self-application).
+    const int initialFrame = state.movement.frame;
+    runBattleFrame(state);
+    CHECK(state.movement.frame == initialFrame + 1);
+    CHECK(atkSpeed(2) == 20);
+    CHECK(atkSpeed(0) == 20);
+    CHECK(atkSpeed(3) == 20);
+    CHECK(atkSpeed(1) == 0);
+
+    // Kill both emitters after the first pulse; aura expires after 90 ticks.
+    state.units.requireCore(0).alive = false;
+    state.units.requireCore(3).alive = false;
+    for (int f = 2; f <= 90; ++f) runBattleFrame(state);
+    CHECK(atkSpeed(2) == 20);
+    runBattleFrame(state);
+    CHECK(state.movement.frame == initialFrame + 91);
+    CHECK(atkSpeed(2) == 0);
 }

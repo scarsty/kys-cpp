@@ -1,6 +1,7 @@
 #include "ChessPreparedBattleAnalysis.h"
 
 #include "BattleSetupFactory.h"
+#include "battle/BattleCoreEffects.h"
 
 #include <algorithm>
 #include <cassert>
@@ -70,14 +71,22 @@ std::vector<ChessComboMetadata> activeTeamSynergies(
 
 void populateAbilities(const ChessGameContent& content, const PreparedChessBattle& prepared,
     const std::array<std::vector<ResolvedChessCombo>, 2>& teamCombos,
-    EffectDescriptionStyle descriptionStyle, std::span<ChessPreparedBattleUnitAnalysis> units)
+    EffectDescriptionStyle descriptionStyle, std::span<ChessPreparedBattleUnitAnalysis> units,
+    const Battle::BattleRuntimeState* runtime = nullptr)
 {
     for (auto& unit : units)
     {
         ChessAbilityLoadout loadout{
             .equipmentItemIds = {unit.weaponItemId, unit.armorItemId},
             .neigongIds = &prepared.obtainedNeigongIdsByTeam[unit.team],
+            .stats = unit.initializedCombatStats.value_or(unit.baselineStats),
+            .statsIncludeLoadoutBonuses = unit.initializedCombatStats.has_value(),
         };
+        if (runtime)
+        {
+            loadout.attackSpeedBonusPct = Battle::effectAdjustedAttribute(
+                *runtime, unit.unitId, BattleAttribute::AttackSpeed, 0);
+        }
         for (const auto& synergy : teamCombos[unit.team])
         {
             if (synergy.activeThresholdIndex < 0
@@ -236,8 +245,6 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
     };
     result.allySynergies = activeTeamSynergies(content, teamCombos[0], descriptionStyle);
     result.enemySynergies = activeTeamSynergies(content, teamCombos[1], descriptionStyle);
-    if (descriptionStyle)
-        populateAbilities(content, prepared, teamCombos, *descriptionStyle, result.units);
 
     std::set<int> seenMagicIds;
     for (const auto& setupUnit : input.units)
@@ -295,6 +302,8 @@ ChessPreparedBattleAnalysis analyzePreparedChessBattle(
             *unit.initializedCombatStats,
             unit.baselineStats);
     }
+    if (descriptionStyle)
+        populateAbilities(content, prepared, teamCombos, *descriptionStyle, result.units, &creation.session.runtime());
     result.combatInitialized = true;
     return result;
 }

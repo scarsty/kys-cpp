@@ -75,6 +75,7 @@ struct BattleFrameMovementPhysicsUnitResult
     int unitId{};
     int frozenFrames{};
     bool physicsAdvanced = false;
+    bool actionDashActive = false;
     BattleMovementPhysicsState state;
 };
 

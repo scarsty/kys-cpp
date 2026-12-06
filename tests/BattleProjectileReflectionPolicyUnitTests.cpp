@@ -326,18 +326,33 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorCooldownExtensionStats"
             BattleAttribute::ProjectileReflectChance,
             AttributeOperation::FlatAdd,
             100);
-        addTypedAttributeModifier(
-            state,
-            extensionOwnerUnitId,
-            BattleAttribute::OutgoingCooldownExtensionChance,
-            AttributeOperation::FlatAdd,
-            100);
-        addTypedAttributeModifier(
-            state,
-            extensionOwnerUnitId,
-            BattleAttribute::OutgoingCooldownExtensionPercent,
-            AttributeOperation::FlatAdd,
-            50);
+        EffectRule slowRule{
+            .id = EffectRuleId{ 91 },
+            .event = EffectEvent::DamageResolved,
+            .selector = EffectSelector{ .kind = EffectSelectorKind::HitTarget },
+            .conditions = {
+                DamagePerspectiveCondition{ .perspective = DamagePerspective::Dealt },
+                AcceptedHitCondition{},
+                DamageOriginIsAttackCondition{},
+            },
+            .chancePct = 100,
+            .actions = { EffectAction{ .value = ModifyAttributeAction{
+                .attribute = BattleAttribute::AttackSpeed,
+                .amount = EffectNumber{ .flat = -35 },
+                .operation = AttributeOperation::PercentagePointAdd,
+                .durationFrames = 120,
+                .stack = EffectStackPolicy::KeepStrongest,
+                .stackScope = EffectStackScope::SharedSourceAttribute,
+            } } },
+        };
+        state.effectRules.append(
+            EffectSourceBinding{
+                .kind = EffectSourceKind::Combo,
+                .sourceId = 9,
+                .ownerUnitId = extensionOwnerUnitId,
+                .sourceTeam = extensionOwnerUnitId,
+            },
+            slowRule);
 
         runBattleFrame(state);
         const auto returnFrame = runBattleFrame(state);
@@ -345,16 +360,20 @@ TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorCooldownExtensionStats"
         REQUIRE(damage.size() == 1);
         CHECK(damage.front().sourceUnitId == 1);
         return std::array{
-            state.units.requireCore(0).animation.cooldown,
-            state.units.requireCore(1).animation.cooldown,
+            BattleEffectCommandSystem::queryAttribute(state,
+                { .unitId = 0, .attribute = BattleAttribute::AttackSpeed, .baseValue = 0, .frame = state.movement.frame }),
+            BattleEffectCommandSystem::queryAttribute(state,
+                { .unitId = 1, .attribute = BattleAttribute::AttackSpeed, .baseValue = 0, .frame = state.movement.frame }),
         };
     };
 
     const auto originalAttackerOwnsExtension = cooldownsAfterReturn(0);
     const auto reflectorOwnsExtension = cooldownsAfterReturn(1);
 
-    CHECK(reflectorOwnsExtension[0] > originalAttackerOwnsExtension[0]);
-    CHECK(originalAttackerOwnsExtension[1] > reflectorOwnsExtension[1]);
+    CHECK(reflectorOwnsExtension[0] == -35);
+    CHECK(originalAttackerOwnsExtension[0] == 0);
+    CHECK(originalAttackerOwnsExtension[1] == -35);
+    CHECK(reflectorOwnsExtension[1] == 0);
 }
 
 TEST_CASE("BattleFrameRunner_ReflectedReturnUsesReflectorExecuteRule",

@@ -2,9 +2,12 @@
 
 #include "BattlePieceInspector.h"
 #include "BattleReport.h"
+#include "ChessBattleTerms.h"
 #include "ChessGameContent.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
+#include "battle/BattleCastSystem.h"
+#include "battle/BattleCoreActions.h"
 
 #include <cmath>
 #include <limits>
@@ -156,25 +159,30 @@ void drawBattleSceneInspector(
     drawResourceBar({644, 576, 272, 36}, unit.vitals.hp, unit.vitals.maxHp, {38, 170, 76, 255}, "生命");
     drawResourceBar({644, 624, 272, 36}, unit.vitals.mp, unit.vitals.maxMp, {38, 112, 224, 255}, "內力");
     Ui::label(!unit.alive ? "已退場" : unit.animation.cooldown > 0
-            ? std::format("冷卻 {} 幀", unit.animation.cooldown) : "冷卻 就緒",
-        Ui::Type::metadata, 644, 678, Ui::muted, 152);
+            ? std::format("下次出招 {}", BattleTerms::formatBattleSecondsFixed2(unit.animation.cooldown)) : "出招就緒",
+        Ui::Type::metadata, 644, 678, Ui::muted, 156);
     Ui::asset("chess-status", int(BattleEffectIcon::Shield), {808, 676, 20, 20}, false, Ui::context);
     Ui::label(std::to_string(unit.shield), Ui::Type::metadata, 836, 678, Ui::context, 80);
 
-    const auto stat = [&](const char* name, int value, int x, int y, int width, Color color)
+    const auto stat = [&](const char* name, std::string value, int x, int y, int width, Color color)
     {
         Ui::label(name, Ui::Type::metadata, x, y, Ui::muted, width);
-        Ui::label(std::to_string(value), Ui::Type::sectionTitle, x, y + 24, color, width);
+        Ui::label(value, Ui::Type::sectionTitle, x, y + 24, color, width);
     };
-    stat("攻擊", effectAdjustedAttribute(runtime, unit.id, BattleAttribute::Attack, unit.stats.attack), 956, 576, 88, Ui::ink);
-    stat("防禦", effectAdjustedAttribute(runtime, unit.id, BattleAttribute::Defence, unit.stats.defence), 1056, 576, 88, Ui::ink);
-    stat("輕功", effectAndAreaAdjustedSpeed(runtime, unit.id, unit.stats.speed), 1156, 576, 92, Ui::ink);
+    const int liveAttack = effectAdjustedAttribute(runtime, unit.id, BattleAttribute::Attack, unit.stats.attack);
+    const int liveDefence = effectAdjustedAttribute(runtime, unit.id, BattleAttribute::Defence, unit.stats.defence);
+    const int liveSpeed = effectAndAreaAdjustedSpeed(runtime, unit.id, unit.stats.speed);
+    const double liveAps = KysChess::Battle::CoreDetail::battleRuntimeUnitAttackSpeed(runtime, unit.id);
+    stat("攻擊", std::to_string(liveAttack), 956, 576, 68, Ui::ink);
+    stat("防禦", std::to_string(liveDefence), 1028, 576, 68, Ui::ink);
+    stat("輕功", std::to_string(liveSpeed), 1100, 576, 68, Ui::ink);
+    stat("攻速", std::format("{:.2f}", liveAps), 1172, 576, 80, Ui::context);
     const auto found = report.stats().find(unit.id);
     // Units that have neither dealt nor taken damage have no combat-stat entry yet.
     const int dealt = found == report.stats().end() ? 0 : found->second.damageDealt;
     const int taken = found == report.stats().end() ? 0 : found->second.damageTaken;
-    stat("造成傷害", dealt, 956, 648, 140, Ui::gold);
-    stat("承受傷害", taken, 1108, 648, 140, Ui::negative);
+    stat("造成傷害", std::to_string(dealt), 956, 648, 140, Ui::gold);
+    stat("承受傷害", std::to_string(taken), 1108, 648, 140, Ui::negative);
 
     const auto frame = layout.effects;
     Ui::panel(frame.x, frame.y, frame.w, frame.h);

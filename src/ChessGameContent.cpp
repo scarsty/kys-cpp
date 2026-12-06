@@ -479,6 +479,8 @@ using RuleContentView = std::tuple<
     int,
     int,
     int,
+    int,
+    bool,
     bool,
     bool,
     int,
@@ -507,8 +509,10 @@ std::vector<RuleContentView> effectRuleContentViews(
             rule.maxActivations,
             rule.sharedCooldownFrames,
             rule.intervalFrames,
+            rule.initialIntervalFrames,
             rule.everyNthEvent,
             rule.naturalCastsOnly,
+            rule.scheduledMpBarReleaseOnly,
             rule.bindOncePerTeam,
             rule.eventOrdinalOffset,
             rule.activationLimit
@@ -741,8 +745,11 @@ ChessSha256 chessContentFingerprint(const ChessGameContentData& data)
         data.equipmentSynergies);
     const auto neigong = neigongContentViews(data.neigong);
     const auto magicEffects = magicEffectContentViews(data.magicEffects);
+    // Combat rules version protects replay determinism whenever compiled combat mechanics change.
+    constexpr int kCombatRulesVersion = 2;
     const auto fingerprint = chessBeveSha256(
-        "KYS_CHESS_CONTENT",
+        "KYS_CHESS_CONTENT_V2",
+        kCombatRulesVersion,
         data.difficulty,
         data.balance,
         data.attackTags,

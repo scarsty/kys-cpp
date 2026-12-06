@@ -782,31 +782,14 @@ BattleHitResolutionResult BattleHitResolver::resolve(
                 input.attacker.id,
                 input.defender.id,
                 std::format(
-                    "擊退（{}距離·{}幀）",
+                    "擊退（{}距離·{}）",
                     proc.action.distancePixels,
-                    proc.action.lockFrames));
+                    BattleTerms::formatBattleSeconds(proc.action.lockFrames)));
             knockbackLog.statusId = BattleStatusSemanticId::Knockback;
             knockbackLog.amount = proc.action.distancePixels;
             knockbackLog.secondaryAmount = proc.action.lockFrames;
             result.logEvents.push_back(std::move(knockbackLog));
         }
-    }
-
-    const int offensiveCooldownExtendPct = random.combatChance(
-        input.attackEvent.provenance.hitProcChancePct(input.attackerCooldownExtensionChancePct),
-        input.attacker.luckChancePct)
-        ? input.attackerCooldownExtensionPct
-        : 0;
-    if (offensiveCooldownExtendPct > 0)
-    {
-        BattleDamageRequest request;
-        request.cooldownExtendPct = offensiveCooldownExtendPct;
-        result.commands.push_back(acceptedHitCommand(
-            input.attackEvent.provenance,
-            input.attacker.id,
-            input.defender.id,
-            request));
-
     }
 
     const bool usingHpDamage = input.skill.hurtType == 0;
@@ -847,22 +830,6 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             input.defender.id,
             input.attacker.id,
             std::format("單次承傷封頂{}%最大生命", finalDamage.maxHitPct)));
-    }
-
-    const int defensiveCooldownExtendPct = random.combatChance(
-        input.defenderCooldownExtensionChancePct, input.defender.luckChancePct)
-        ? input.defenderCooldownExtensionPct
-        : 0;
-    if (defensiveCooldownExtendPct > 0)
-    {
-        BattleDamageRequest request;
-        request.cooldownExtendPct = defensiveCooldownExtendPct;
-        result.commands.push_back(acceptedHitCommand(
-            input.attackEvent.provenance,
-            input.defender.id,
-            input.attacker.id,
-            request));
-
     }
 
     tryCommitProjectileReflection();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessBattleEffectSemantics.h"
+#include "ChessBattleTerms.h"
 #include "ChessGameplayEffect.h"
 
 #include <algorithm>
@@ -76,7 +77,7 @@ GameplayEffectRegistration registration()
 }
 
 inline std::vector<EffectAction> berserkActions(
-    int criticalPercent, int cooldownPercent, int lifestealPercent, int frames, bool appliedBeforeStatusTick = false)
+    int criticalPercent, int attackSpeedPercent, int lifestealPercent, int frames, bool appliedBeforeStatusTick = false)
 {
     auto behavior = std::make_shared<StatusBehaviorDefinition>();
     behavior->rules = { EffectRule{
@@ -93,7 +94,7 @@ inline std::vector<EffectAction> berserkActions(
                           .resource = BattleResource::ActiveCooldown,
                           .amount = EffectNumber{ .base = EffectNumberBase::TargetCurrentCooldown, .percent = 100 },
                           .kind = ResourceChangeKind::Remove } },
-        EffectAction{ .value = RemoveStatusAction{ .statuses = { BattleStatusKind::Stun } } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CriticalChance, .amount = EffectNumber{ .flat = criticalPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CooldownReduction, .amount = EffectNumber{ .flat = cooldownPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ApplyStatusAction{ .status = BattleStatusKind::Berserk,
+        EffectAction{ .value = RemoveStatusAction{ .statuses = { BattleStatusKind::Stun } } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::CriticalChance, .amount = EffectNumber{ .flat = criticalPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ModifyAttributeAction{ .attribute = BattleAttribute::AttackSpeed, .amount = EffectNumber{ .flat = attackSpeedPercent }, .operation = AttributeOperation::PercentagePointAdd, .durationFrames = frames } }, EffectAction{ .value = ApplyStatusAction{ .status = BattleStatusKind::Berserk,
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         // Frame-start effects decrement status timers on the same frame; add 1 tick back so expiry matches the attribute modifier.
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         .durationFrames = frames + (appliedBeforeStatusTick ? 1 : 0),
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         .reapplication = StatusReapplicationPolicy::RefreshDuration,
@@ -101,10 +102,10 @@ inline std::vector<EffectAction> berserkActions(
     };
 }
 
-inline std::string berserkDescription(int criticalPercent, int cooldownPercent, int lifestealPercent, int frames)
+inline std::string berserkDescription(int criticalPercent, int attackSpeedPercent, int lifestealPercent, int frames)
 {
-    return std::format("重置出招冷卻並解除眩暈。狂暴{}幀，暴擊率+{}%、冷卻縮減+{}%、攻擊吸血{}%",
-        frames, criticalPercent, cooldownPercent, lifestealPercent);
+    return std::format("立即準備下次出招並解除眩暈。狂暴{}，暴擊率+{}%、攻速+{}%、攻擊吸血{}%",
+        BattleTerms::formatBattleSeconds(frames), criticalPercent, attackSpeedPercent, lifestealPercent);
 }
 
 inline ChangeResourceAction recoveryAmount(BattleResource resource, int flat, int perStar, int maxHpPercent,
@@ -146,6 +147,28 @@ inline std::string recoveryDescription(int flat, int perStar, int maxHpPercent)
         append(std::format("血上限{}%", maxHpPercent));
     }
     return result.empty() ? "0" : result;
+}
+
+inline std::string recoveryDurationDescription(int flatTicks, int perStarTicks)
+{
+    std::string result;
+    const auto append = [&](std::string term)
+    {
+        if (!result.empty())
+        {
+            result += "+";
+        }
+        result += term;
+    };
+    if (flatTicks != 0)
+    {
+        append(BattleTerms::formatBattleSeconds(flatTicks));
+    }
+    if (perStarTicks != 0)
+    {
+        append(std::format("{}×星級", BattleTerms::formatBattleSeconds(perStarTicks)));
+    }
+    return result.empty() ? "0秒" : result;
 }
 
 inline ApplyStatusAction catalogStatus(ApplyStatusAction action)

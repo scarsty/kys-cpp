@@ -1,4 +1,5 @@
 #include "BattleStatsView.h"
+#include "ChessBattleTerms.h"
 #include "BattleLogView.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
@@ -246,8 +247,8 @@ void BattleStatsView::draw()
     const auto title = timeout ? "戰鬥超時 · 我方判負" : summary_.battleResult == 0 ? "戰鬥勝利" : "戰鬥失敗";
     font->draw(title, 22, 28, 12, summary_.battleResult == 0 ? positive : negative);
     fittedText(context_, 16, timeout ? 290 : 176, 16, width - (timeout ? 480 : 366), muted);
-    const auto frames = std::format("{} 幀", report_.battleEndFrame());
-    font->draw(frames, 16, width - 28 - textWidth(frames, 16), 16, gold);
+    const auto durationText = KysChess::BattleTerms::formatBattleSeconds(report_.battleEndFrame());
+    font->draw(durationText, 16, width - 28 - textWidth(durationText, 16), 16, gold);
     const int tableWidth = width - 44 - summaryWidth;
     const int summaryX = width - 16 - summaryWidth;
     panel(16, 42, tableWidth, 18);

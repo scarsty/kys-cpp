@@ -1079,7 +1079,7 @@ TEST_CASE("Feigned death revival refreshes Shendiao and Mizong battle activation
     const auto* emergencyHeal = GENERATE(
         "{類型: 低血緊急回血, 生命門檻百分比: 20, 治療生命百分比: 20}",
         "{類型: 低血緊急回血狂暴, 生命門檻百分比: 20, 治療生命百分比: 20, "
-        "暴擊百分比: 100, 冷卻縮減百分比: 30, 吸血百分比: 100, 持續幀數: 5}");
+        "暴擊百分比: 100, 攻速加成百分比: 30, 吸血百分比: 100, 持續幀數: 5}");
     auto definitions = YAML::Load(
         "[{類型: 成員低血全員增攻, 生命門檻百分比: 50, 攻擊百分比: 23, 持續幀數: 9}]");
     definitions.push_back(YAML::Load(emergencyHeal));

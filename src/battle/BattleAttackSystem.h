@@ -52,7 +52,7 @@ struct BattleAttackPayload
     int skillHurtType = 0;
     int skillMagicType = 0;
     int skillEffectId = -1;
-    int skillAttackerActProperty = 0;
+    std::optional<int> skillAttackerActProperty;
     int skillMagicPower = 0;
     int preferredTargetUnitId = OptionalPreferredTargetUnitId;
     bool requirePreferredTarget = false;
@@ -237,7 +237,7 @@ struct BattleAttackEvent
     int skillHurtType = 0;
     int skillMagicType = 0;
     int skillEffectId = -1;
-    int skillAttackerActProperty = 0;
+    std::optional<int> skillAttackerActProperty;
     int skillMagicPower = 0;
     BattleOperationType operationType = BattleOperationType::None;
     std::optional<BattleAttackDelivery> delivery;

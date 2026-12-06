@@ -511,30 +511,39 @@ TEST_CASE("True-Qi damage is queued before the accepted base hit",
         == std::set<int>{ 1 });
 }
 
-TEST_CASE("Defensive cooldown extension preserves the original cast hit targets",
-          "[battle][core][cast-lifecycle][cooldown][regression]")
+TEST_CASE("Defensive attack speed slow preserves the original cast hit targets",
+          "[battle][core][cast-lifecycle][attack-speed][regression]")
 {
     auto frame = hitDamageFrameState(20, 100);
     auto& state = frame.state;
-    auto& attacker = state.units.requireCore(0);
-    attacker.haveAction = true;
-    attacker.operationType = BattleOperationType::Melee;
-    attacker.animation.actType = 1;
-    attacker.animation.cooldown = 20;
-    attacker.animation.cooldownMax = 20;
-    addTypedAttributeModifier(state, 1,
-        BattleAttribute::IncomingCooldownExtensionChance,
-        AttributeOperation::FlatAdd, 100);
-    addTypedAttributeModifier(state, 1,
-        BattleAttribute::IncomingCooldownExtensionPercent,
-        AttributeOperation::FlatAdd, 50);
+    EffectRule slowRule{
+        .id = EffectRuleId{ 77 },
+        .event = EffectEvent::DamageResolved,
+        .selector = EffectSelector{ .kind = EffectSelectorKind::SourceUnit },
+        .conditions = {
+            DamagePerspectiveCondition{ .perspective = DamagePerspective::Received },
+            AcceptedHitCondition{},
+            DamageOriginIsAttackCondition{},
+        },
+        .chancePct = 100,
+        .actions = { EffectAction{ .value = ModifyAttributeAction{
+            .attribute = BattleAttribute::AttackSpeed,
+            .amount = EffectNumber{ .flat = -35 },
+            .operation = AttributeOperation::PercentagePointAdd,
+            .durationFrames = 120,
+            .stack = EffectStackPolicy::KeepStrongest,
+            .stackScope = EffectStackScope::SharedSourceAttribute,
+        } } },
+    };
+    state.effectRules.append(
+        EffectSourceBinding{ .kind = EffectSourceKind::Combo, .sourceId = 9, .ownerUnitId = 1, .sourceTeam = 1 },
+        slowRule);
     const auto castId = state.attacks.attacks.front().provenance.cast.castId;
 
     const auto result = runBattleFrame(state);
 
-    CHECK(state.units.requireCore(0).animation.cooldown == 29);
+    CHECK(effectAdjustedAttribute(state, 0, BattleAttribute::AttackSpeed, 0) == -35);
     CHECK(state.units.requireCore(0).vitals.hp == 80);
-    CHECK(hasLogText(result, "冷卻延長（+10幀）"));
     CHECK(damageLogAmountsFor(result, 1) == std::vector<int>{ 35 });
     const auto& aggregate = state.castLifecycle.runtime(castId).aggregate;
     CHECK(aggregate.distinctHitUnitIds == std::set<int>{ 1 });

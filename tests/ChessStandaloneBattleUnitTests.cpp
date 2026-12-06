@@ -67,8 +67,8 @@ std::shared_ptr<const ChessGameContent> standaloneContent()
         data.magics.emplace(id, std::move(magic));
     }
 
-    data.items.emplace(501, ChessItemDefinition{501, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, "測試武器"});
-    data.items.emplace(502, ChessItemDefinition{502, -1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, "測試防具"});
+    data.items.emplace(501, ChessItemDefinition{501, -1, 0, 1, "測試武器"});
+    data.items.emplace(502, ChessItemDefinition{502, -1, 1, 1, "測試防具"});
     data.equipment.push_back({501, 1, 0});
     data.equipment.push_back({502, 2, 1});
     data.neigong.push_back({

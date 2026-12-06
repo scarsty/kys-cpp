@@ -85,7 +85,7 @@ struct ChessSelectionControlKey
 
     Kind kind{ };
     std::string name;
-    std::array<int, 8> detail{ };
+    std::array<int, 9> detail{ };
 
     bool operator==(const ChessSelectionControlKey&) const = default;
 };

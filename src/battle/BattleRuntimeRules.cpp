@@ -17,9 +17,14 @@ constexpr int DASH_MOMENTUM_FRAMES = 5;
 constexpr int MOVEMENT_DASH_COOLDOWN_FRAMES = 18;
 constexpr int POST_DASH_SPREAD_FRAMES = 12;
 constexpr int NORMAL_CAST_MP_DELTA = 5;
+constexpr int CAST_FRAME_JITTER_RADIUS = 1;
 constexpr int COOLDOWN_AFTER_CAST_PADDING = 2;
-constexpr int COOLDOWN_MAX_SPEED = 150;
-constexpr int MAXIMUM_SPEED_COOLDOWN_REDUCTION_PCT = 50;
+constexpr int MELEE_BASE_ATTACK_RATE_MILLI = 400;
+constexpr int NON_MELEE_BASE_ATTACK_RATE_MILLI = 300;
+constexpr int ATTACK_RATE_MILLI_PER_STAT = 4;
+constexpr int DASH_BASE_COOLDOWN_FRAMES = 45;
+constexpr int MINIMUM_ATTACK_SPEED_FACTOR_PCT = 50;
+constexpr int MAXIMUM_ATTACK_SPEED_FACTOR_PCT = 300;
 constexpr int MELEE_HIT_TOTAL_FRAME = 10;
 constexpr int STRENGTHENED_MELEE_TOTAL_FRAME = 30;
 constexpr double STRENGTHENED_MELEE_SELECT_DISTANCE_DIVISOR = 2.0;
@@ -35,17 +40,19 @@ BattleCastConfig makeHadesBattleCastConfig(const BattleAttackTagConfig::Melee& m
 {
     BattleCastConfig config;
     config.castFrames = DEFAULT_CAST_FRAMES;
-    config.baseCooldownFrames = { 105, 115, 45 };
-    config.minimumCooldownFrames = { 60, 70, 45 };
-    config.cooldownActPropertyDivisors = { 2, 2, 0 };
     config.recoveryFrames = {
         ACTION_RECOVERY_FRAMES,
         ACTION_RECOVERY_FRAMES,
         DASH_MOMENTUM_FRAMES,
     };
-    config.maxCooldownSpeed = COOLDOWN_MAX_SPEED;
-    config.maximumSpeedCooldownReductionPct = MAXIMUM_SPEED_COOLDOWN_REDUCTION_PCT;
+    config.castFrameJitterRadius = CAST_FRAME_JITTER_RADIUS;
     config.minimumCooldownAfterCastPadding = COOLDOWN_AFTER_CAST_PADDING;
+    config.meleeBaseAttackRateMilli = MELEE_BASE_ATTACK_RATE_MILLI;
+    config.nonMeleeBaseAttackRateMilli = NON_MELEE_BASE_ATTACK_RATE_MILLI;
+    config.attackRateMilliPerStat = ATTACK_RATE_MILLI_PER_STAT;
+    config.dashBaseCooldownFrames = DASH_BASE_COOLDOWN_FRAMES;
+    config.minimumAttackSpeedFactorPct = MINIMUM_ATTACK_SPEED_FACTOR_PCT;
+    config.maximumAttackSpeedFactorPct = MAXIMUM_ATTACK_SPEED_FACTOR_PCT;
     config.normalCastMpDelta = NORMAL_CAST_MP_DELTA;
     config.minimumFacingNorm = MINIMUM_VECTOR_NORM;
     config.meleeHitTotalFrame = MELEE_HIT_TOTAL_FRAME;

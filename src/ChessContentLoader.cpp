@@ -164,15 +164,6 @@ bool loadDatabaseRecords(
         definition.magicId = items.getColumnInt(3);
         definition.equipType = items.getColumnInt(6);
         definition.itemType = items.getColumnInt(8);
-        definition.addMaxHP = items.getColumnInt(13);
-        definition.addAttack = items.getColumnInt(19);
-        definition.addSpeed = items.getColumnInt(20);
-        definition.addDefence = items.getColumnInt(21);
-        definition.addFist = items.getColumnInt(26);
-        definition.addSword = items.getColumnInt(27);
-        definition.addKnife = items.getColumnInt(28);
-        definition.addUnusual = items.getColumnInt(29);
-        definition.addHiddenWeapon = items.getColumnInt(30);
         data.items.emplace(definition.id, std::move(definition));
     }
     database.close();
@@ -379,12 +370,16 @@ bool loadChessNpcRoles(
             role.Attack = entry["攻擊"].as<int>();
             role.Defence = entry["防禦"].as<int>();
             role.Speed = entry["輕功"].as<int>();
-            role.Sword = entry["御劍"].as<int>();
+            if (entry["拳掌"]) role.Fist = entry["拳掌"].as<int>();
+            if (entry["御劍"]) role.Sword = entry["御劍"].as<int>();
+            if (entry["耍刀"]) role.Knife = entry["耍刀"].as<int>();
+            if (entry["奇門"]) role.Unusual = entry["奇門"].as<int>();
             const int magicId = entry["武功"].as<int>();
             const int magicPower = entry["威力"].as<int>();
             if (role.Name.empty() || role.Cost < 1 || role.Cost > 5
                 || role.MaxHP <= 0 || role.MaxMP <= 0 || role.Attack <= 0
-                || role.Defence < 0 || role.Speed <= 0 || role.Sword < 0
+                || role.Defence < 0 || role.Speed <= 0
+                || role.Fist < 0 || role.Sword < 0 || role.Knife < 0 || role.Unusual < 0
                 || role.MPType < 0 || role.MPType > 2 || magicPower <= 0)
                 return fail(std::format("NPC角色「{}」的名稱或屬性數值無效", role.Name));
             if (magicId <= 0 || !data.magics.contains(magicId))

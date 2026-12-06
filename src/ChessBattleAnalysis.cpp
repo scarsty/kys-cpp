@@ -1,4 +1,5 @@
 #include "ChessBattleAnalysis.h"
+#include "ChessBattleTerms.h"
 #include "ChessRuntimeConstants.h"
 
 #include <algorithm>
@@ -339,8 +340,8 @@ std::string chessBattleOutcomeDescription(Battle::BattleOutcome outcome)
     case Battle::BattleOutcome::PlayerDefeat: return "我方戰敗";
     case Battle::BattleOutcome::Timeout:
         return std::format(
-            "戰鬥超時：達到 {} 幀上限，玩家 1 因時間耗盡判負",
-            kChessBattleFrameLimit);
+            "戰鬥超時：達到 {} 上限，玩家 1 因時間耗盡判負",
+            BattleTerms::formatBattleSeconds(kChessBattleFrameLimit));
     }
     std::unreachable();
 }
@@ -583,11 +584,11 @@ ChessBattleResultAnalysis analyzeChessBattleResult(
             stats.stunApplications,
             stats.stunDurationFrames,
             std::format(
-                "[{}] {}施加眩暈 {} 次，共 {} 幀",
+                "[{}] {}施加眩暈 {} 次，共 {}",
                 chessBattleTeamName(unit.team),
                 role->Name,
                 stats.stunApplications,
-                stats.stunDurationFrames));
+                BattleTerms::formatBattleSeconds(stats.stunDurationFrames)));
         appendSourceImportantEffect(
             "death_prevented",
             stats.deathPreventionTriggers,

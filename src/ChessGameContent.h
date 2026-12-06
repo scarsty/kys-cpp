@@ -48,15 +48,6 @@ struct ChessItemDefinition
     int magicId = -1;
     int equipType = -1;
     int itemType = -1;
-    int addMaxHP = 0;
-    int addAttack = 0;
-    int addSpeed = 0;
-    int addDefence = 0;
-    int addFist = 0;
-    int addSword = 0;
-    int addKnife = 0;
-    int addUnusual = 0;
-    int addHiddenWeapon = 0;
     std::string name;
 
     auto operator<=>(const ChessItemDefinition&) const = default;
