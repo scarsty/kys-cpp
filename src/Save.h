@@ -1,6 +1,7 @@
 #pragma once
 #include "Types.h"
 #include <array>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,10 @@ public:
     bool exportSlotJson(int num, std::string& payload);
     bool importSlotJson(int num, const std::string& payload);
     bool prepareChessMode();
+
+    const std::set<int>& chessFavorites() const { return chessFavorites_; }
+    bool toggleChessFavorite(int roleId);
+    void clearChessFavorites() { chessFavorites_.clear(); }
 
     static Save* getInstance()
     {
@@ -39,6 +44,7 @@ public:
     const std::vector<SubMapInfo>& getSubMapInfos() const { return submaps_; }
 
 private:
+    std::set<int> chessFavorites_;
     std::vector<SubMapInfo> submaps_;
     bool loadSharedGameData();
 };

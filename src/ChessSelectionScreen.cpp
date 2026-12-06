@@ -33,7 +33,8 @@ void image(const ChessSelectionImage& image, UiRect frame)
 ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessSelectionItem> items)
     : title_(std::move(title)), items_(std::move(items)),
       details_(addChild<ChessGlossaryScrollArea>(UiScrollArea::Keys::Pages)),
-      controls_(*this, 1), detailControls_(*details_)
+      cards_(addChild<CardScrollArea>(*this)),
+      controls_(*this, 2), detailControls_(*details_)
 {
     assert(!items_.empty());
     std::unordered_set<std::string_view> keys;
@@ -65,7 +66,8 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
     return { category_, query_, items_[selected_].key, page_, restoredDetailScroll_.value_or(details_->offset().y),
-        restoredFocus_.value_or(selectionFocus()), controlNavigation_ };
+        restoredFocus_.value_or(selectionFocus()), controlNavigation_,
+        restoredCardScroll_.value_or(cards_->offset().y) };
 }
 
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
@@ -84,24 +86,32 @@ void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& positio
     {
         select(*selected);
     }
-    const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
-    page_ = std::clamp(position.page, 0, pages - 1);
-    const auto& control = position.focus.control;
-    if (control && control->kind == ControlKey::Item)
+    if (!hasScrollableCards())
     {
-        if (const auto focused = findItem(control->name); focused != visible_.end())
+        const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
+        page_ = std::clamp(position.page, 0, pages - 1);
+        const auto& control = position.focus.control;
+        if (control && control->kind == ControlKey::Item)
         {
-            page_ = static_cast<int>(focused - visible_.begin()) / pageSize();
+            if (const auto focused = findItem(control->name); focused != visible_.end())
+            {
+                page_ = static_cast<int>(focused - visible_.begin()) / pageSize();
+            }
         }
     }
     focusChild(-1);
     restoredDetailScroll_ = position.detailScroll;
+    restoredCardScroll_ = position.cardScroll;
     restoredFocus_ = position.focus;
     controlNavigation_ = position.controlNavigation;
 }
 
 ChessSelectionFocus ChessSelectionScreen::selectionFocus() const
 {
+    if (focusedChild() == cards_)
+    {
+        return { .keyboard = usesKeyboardFocus(), .cards = true };
+    }
     const bool inDetails = focusedChild() == details_;
     const auto* control = static_cast<const Control*>(inDetails ? details_->focusedChild() : focusedChild());
     return { control ? std::optional(control->key) : std::nullopt, inDetails, usesKeyboardFocus() };
@@ -110,6 +120,11 @@ ChessSelectionFocus ChessSelectionScreen::selectionFocus() const
 void ChessSelectionScreen::restoreSelectionFocus(const ChessSelectionFocus& focus)
 {
     setKeyboardFocusMode(focus.keyboard);
+    if (focus.cards)
+    {
+        cards_->focus();
+        return;
+    }
     auto& group = focus.details ? detailControls_ : controls_;
     if (focus.details && details_->getVisible())
     {
@@ -130,7 +145,14 @@ void ChessSelectionScreen::setSelectedItem(int index)
     assert(index >= 0 && index < static_cast<int>(items_.size()));
     selected_ = index;
     const auto found = std::ranges::find(visible_, index);
-    if (found != visible_.end()) page_ = static_cast<int>(found - visible_.begin()) / pageSize();
+    if (found != visible_.end())
+    {
+        const int position = static_cast<int>(found - visible_.begin());
+        if (hasScrollableCards())
+            revealCard_ = position;
+        else
+            page_ = position / pageSize();
+    }
 }
 
 void ChessSelectionScreen::filter()
@@ -147,6 +169,9 @@ void ChessSelectionScreen::filter()
         visible_.push_back(i);
     }
     page_ = 0;
+    cards_->scrollBy({0, -cards_->offset().y});
+    revealCard_.reset();
+    restoredCardScroll_.reset();
     if (!visible_.empty()) select(visible_.front());
 }
 
@@ -166,6 +191,116 @@ void ChessSelectionScreen::changePage(int step)
     page_ = std::clamp(page_ + step, 0, pages - 1);
     // A queued input may arrive before the new layout; cancel active presses immediately on page turn.
     invalidateInteractions();
+}
+
+ChessSelectionScreen::CardScrollArea::CardScrollArea(ChessSelectionScreen& screen) : screen_(screen)
+{
+    onClick([this](UiFlow ui) { return screen_.confirmSelection(std::move(ui)); });
+}
+
+void ChessSelectionScreen::CardScrollArea::layoutCards(UiRect viewport, int columns, int rowStep, UiSize gap)
+{
+    columns_ = columns;
+    rowStep_ = rowStep;
+    gap_ = gap;
+    cardWidth_ = (viewport.w - (columns - 1) * gap.w) / columns;
+    const int rows = (static_cast<int>(screen_.visible_.size()) + columns - 1) / columns;
+    layout(viewport, {viewport.w, std::max(0, rows * rowStep - gap.h)});
+}
+
+UiRect ChessSelectionScreen::CardScrollArea::cardFrame(int position) const
+{
+    const auto viewport = state().viewport();
+    return {viewport.x + position % columns_ * (cardWidth_ + gap_.w),
+        viewport.y + position / columns_ * rowStep_ - static_cast<int>(offset().y),
+        cardWidth_, rowStep_ - gap_.h};
+}
+
+void ChessSelectionScreen::CardScrollArea::reveal(int position)
+{
+    const float top = static_cast<float>(position / columns_ * rowStep_);
+    const float bottom = top + rowStep_ - gap_.h;
+    if (top < offset().y)
+        scrollBy({0, top - offset().y});
+    else if (bottom > offset().y + state().viewport().h)
+        scrollBy({0, bottom - offset().y - state().viewport().h});
+}
+
+int ChessSelectionScreen::CardScrollArea::firstVisible() const
+{
+    return static_cast<int>(offset().y) / rowStep_ * columns_;
+}
+
+int ChessSelectionScreen::CardScrollArea::endVisible() const
+{
+    const int bottom = static_cast<int>(offset().y) + state().viewport().h;
+    return std::min(static_cast<int>(screen_.visible_.size()), (bottom + rowStep_ - 1) / rowStep_ * columns_);
+}
+
+int ChessSelectionScreen::CardScrollArea::cardAt(UiPoint point) const
+{
+    const int colStep = cardWidth_ + gap_.w;
+    const int x = static_cast<int>(point.x), y = static_cast<int>(point.y);
+    const int col = x / colStep;
+    const int pos = y / rowStep_ * columns_ + col;
+    if (col >= columns_ || x % colStep >= cardWidth_ || y % rowStep_ >= rowStep_ - gap_.h
+        || pos >= static_cast<int>(screen_.visible_.size()))
+        return -1;
+    return screen_.visible_[pos];
+}
+
+bool ChessSelectionScreen::CardScrollArea::onTap(UiPoint start, UiPoint end, const PointerEvent& event)
+{
+    const int index = cardAt(start);
+    if (index < 0 || index != cardAt(end))
+    {
+        screen_.clicks_.reset();
+        return false;
+    }
+    screen_.controlNavigation_ = false;
+    screen_.select(index);
+    const auto& item = screen_.items_[index];
+    if (screen_.doubleClickConfirms_ && item.actionEnabled)
+    {
+        if (screen_.clickScrollOffset_ != offset().y)
+            screen_.clicks_.reset();
+        screen_.clickScrollOffset_ = offset().y;
+        if (screen_.clicks_.release(item.key, event.clicks, event.timestamp, event.source == PointerSource::Touch))
+        {
+            screen_.activate([owner = &screen_, index] { return owner->complete(index); });
+        }
+    }
+    else
+    {
+        screen_.clicks_.reset();
+    }
+    return false;
+}
+
+ChessUiStyle::ControlState ChessSelectionScreen::cardInteraction(UiRect frame, int index) const
+{
+    const auto& pointer = PointerInput::instance();
+    return {
+        .hovered = pointer.hasMouseHover() && !cards_->state().dragging()
+            && cards_->state().contains(pointer.logicalPointerUiPosition())
+            && frame.contains(pointer.logicalPointerUiPosition()),
+        .selected = index == selected_,
+        .focused = cards_->hasKeyboardFocus() && index == selected_,
+    };
+}
+
+void ChessSelectionScreen::favoriteControl(UiRect frame)
+{
+    auto& item = items_[selected_];
+    if (!item.toggleFavorite) return;
+    auto& control = button({ControlKey::Favorite, item.key}, frame, item.favorite ? "★ 已收藏" : "☆ 收藏",
+        [this, index = selected_]
+        {
+            auto& item = items_[index];
+            item.favorite = item.toggleFavorite();
+        },
+        {.selected = item.favorite});
+    control.tooltip = item.favorite ? "取消收藏" : "收藏後在商店標記此棋子";
 }
 
 void ChessSelectionScreen::expand(bool value)
@@ -439,7 +574,7 @@ void ChessSelectionScreen::drawTopmostOverlay()
     if ((usesKeyboardFocus() || pointer.hasMouseHover()) && drawChessTermPreview(glossaryTargets_, target))
         return;
     if (GameUtil::isMobileDevice()) return;
-    if (!target || target == this || target == details_)
+    if (!target || target == this || target == details_ || target == cards_)
     {
         return;
     }
@@ -471,6 +606,7 @@ void ChessSelectionScreen::layout()
         compose();
     }
     details_->setVisible(detailsUsed_);
+    cards_->setVisible(hasScrollableCards());
     detailControls_.endLayout();
     controls_.endLayout();
     if (auto focus = std::exchange(restoredFocus_, std::nullopt))
@@ -495,6 +631,15 @@ void ChessSelectionScreen::layoutDetails(UiRect viewport, int contentHeight)
     {
         details_->scrollBy({ 0, *offset - details_->offset().y });
     }
+}
+
+void ChessSelectionScreen::layoutCards(UiRect viewport, int columns, int rowStep, UiSize gap)
+{
+    cards_->layoutCards(viewport, columns, rowStep, gap);
+    if (auto offset = std::exchange(restoredCardScroll_, std::nullopt))
+        cards_->scrollBy({0, *offset - cards_->offset().y});
+    if (auto position = std::exchange(revealCard_, std::nullopt))
+        cards_->reveal(*position);
 }
 
 void ChessSelectionScreen::draw()
@@ -657,20 +802,20 @@ void ChessSelectionScreen::compose()
             },
             { .icon = Icon::Search });
     }
-    const int first = page_ * pageSize();
-    const int count = std::min(pageSize(), static_cast<int>(visible_.size()) - first);
-    const UiRect cards{ catalogue.x + 16, catalogue.y + 70, catalogue.w - 32, 404 };
-    for (int i = 0; i < count; ++i)
+    const UiRect cards{ catalogue.x + 16, catalogue.y + 70, catalogue.w - 52, catalogue.h - 86 };
+    layoutCards(cards, columns(), 138, {8, 10});
+    auto* renderer = UIRenderer::getInstance();
+    renderer->pushClip(cards);
+    for (int pos = cards_->firstVisible(); pos < cards_->endVisible(); ++pos)
     {
-        const int index = visible_[first + i];
+        const int index = visible_[pos];
         const auto& item = items_[index];
-        const auto frame = UiGeometry::gridCell(cards, i, 4, 3, { 8, 10 });
-        auto state = itemControl(frame, index).interaction();
-        state.selected = selected_ == index;
-        controlSurface(frame, state);
+        const auto frame = cards_->cardFrame(pos);
+        controlSurface(frame, cardInteraction(frame, index));
         image(item.image, {frame.x + 12, frame.y + 8, 60, 64});
         const bool banned = item.character && item.character->banned;
         if (banned) bannedOutline(frame);
+        if (item.favorite) label("★", 22, frame.x + frame.w - 30, frame.y + 10, gold, 24);
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
         label(item.title, 19, frame.x + 12, frame.y + 80, ink, frame.w - 24);
         label(banned ? "已封禁 · 本局永久" : item.subtitle, 14, frame.x + 12, frame.y + 106,
@@ -678,69 +823,35 @@ void ChessSelectionScreen::compose()
                                             muted,
             frame.w - 24);
     }
+    renderer->popClip();
+    cards_->drawScrollbars();
     if (visible_.empty()) label("沒有符合的項目", 20, 48, 190, muted, 768);
-    const int pages = std::max(1, (static_cast<int>(visible_.size()) + pageSize() - 1) / pageSize());
-    if (pages > 1)
-    {
-        if (page_ > 0)
-        {
-            button({ ControlKey::PreviousPage }, { 316, 580, 64, 44 }, { }, [this]
-                {
-                    changePage(-1);
-                },
-                { .icon = Icon::Left });
-        }
-        label(std::format("{} / {}", page_ + 1, pages), 16, 408, 594, muted, 100);
-        if (page_ + 1 < pages)
-        {
-            button({ ControlKey::NextPage }, { 508, 580, 64, 44 }, { }, [this]
-                {
-                    changePage(1);
-                },
-                { .icon = Icon::Right });
-        }
-    }
     if (!visible_.empty())
     {
         inspector(inspectionFrame);
+        favoriteControl({inspectionFrame.x + 12, inspectionFrame.y + inspectionFrame.h + 12, 144, 44});
     }
 }
 
 void ChessSelectionScreen::drawOverview()
 {
     panel(16, 80, 276, 624);
-    const int first = page_ * pageSize();
-    const int count = std::min(pageSize(), static_cast<int>(items_.size()) - first);
-    for (int row = 0; row < count; ++row)
+    const UiRect viewport{28, 92, 232, 600};
+    layoutCards(viewport, 1, 60, {0, 4});
+    auto* renderer = UIRenderer::getInstance();
+    renderer->pushClip(viewport);
+    for (int pos = cards_->firstVisible(); pos < cards_->endVisible(); ++pos)
     {
-        const int index = first + row;
+        const int index = visible_[pos];
         const auto& item = items_[index];
-        const UiRect area{ 28, 92 + row * 60, 252, 56 };
-        auto state = itemControl(area, index).interaction();
-        state.selected = selected_ == index;
-        controlSurface(area, state);
+        const auto area = cards_->cardFrame(pos);
+        controlSurface(area, cardInteraction(area, index));
         image(item.image, {area.x + 8, area.y + 8, 36, 36});
-        label(item.title, 20, area.x + 54, area.y + 6, item.accent, 190);
-        label(item.badge, 16, area.x + 54, area.y + 32, item.accent, 190);
+        label(item.title, 20, area.x + 54, area.y + 6, item.accent, area.w - 62);
+        label(item.badge, 16, area.x + 54, area.y + 32, item.accent, area.w - 62);
     }
-    const int pages = (static_cast<int>(items_.size()) + pageSize() - 1) / pageSize();
-    if (page_ > 0)
-    {
-        button({ ControlKey::PreviousPage }, { 28, 648, 52, 44 }, { }, [this]
-            {
-                changePage(-1);
-            },
-            { .icon = Icon::Left });
-    }
-    label(std::format("{} / {}", page_ + 1, pages), 18, 126, 662, muted, 100);
-    if (page_ + 1 < pages)
-    {
-        button({ ControlKey::NextPage }, { 228, 648, 52, 44 }, { }, [this]
-            {
-                changePage(1);
-            },
-            { .icon = Icon::Right });
-    }
+    renderer->popClip();
+    cards_->drawScrollbars();
 
     const auto& item = items_[selected_];
     panel(304, 80, browseOnly_ ? (inspection_ ? 276 : 960) : 536, 624);
@@ -1064,8 +1175,7 @@ Widget::PointerResult ChessSelectionScreen::onPointerEvent(const PointerEvent& e
             characterInspector_.page += event.wheel.y > 0 ? -1 : 1;
             return PointerResult::Handled;
         }
-        if (event.uiPosition.x >= 904 || layout_ == ChessSelectionLayout::Tabbed
-            || (layout_ == ChessSelectionLayout::Overview && event.uiPosition.x >= 304))
+        if (hasScrollableCards() || event.uiPosition.x >= 904 || layout_ == ChessSelectionLayout::Tabbed)
         {
             return PointerResult::Handled;
         }
@@ -1080,8 +1190,8 @@ bool ChessSelectionScreen::navigateControls(UiNavigation navigation)
     controlNavigation_ = true;
     if (!focusedChild())
     {
-        // Index 0 is the scroll container; focusable controls start at Back / the first card, with Tab advancing from there.
-        for (int index = 1; index < getChildCount(); ++index)
+        // Start at Back or the first button, before walking the other visible controls.
+        for (int index = 2; index < getChildCount(); ++index)
         {
             auto* child = getChild(index);
             if (child->getVisible() && child->enabled())
@@ -1103,14 +1213,23 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
         return navigateControls(navigation);
     }
     const bool paging = navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown;
+    const bool scrollKey = paging || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last;
+    if (scrollKey && focusedChild() == cards_)
+    {
+        return cards_->scroll(navigation);
+    }
     if (paging && ((items_[selected_].character && expanded_) || (inspection_ && characterInspector_.expanded)))
     {
         characterInspector_.page += navigation.step();
         return true;
     }
-    if (details_->getVisible() && (paging || navigation.action == UiNavigation::First || navigation.action == UiNavigation::Last))
+    if (scrollKey && details_->getVisible() && details_->maximum().y > 0)
     {
         return details_->scroll(navigation);
+    }
+    if (scrollKey && hasScrollableCards())
+    {
+        return cards_->scroll(navigation);
     }
     if (expanded_)
     {
@@ -1134,8 +1253,16 @@ bool ChessSelectionScreen::onNavigate(UiNavigation navigation)
             const int next =
                 std::clamp(int(position) + navigation.dx() + navigation.dy() * columns(), 0, int(visible_.size()) - 1);
             select(visible_[next]);
-            page_ = next / pageSize();
-            focusChild(-1);
+            if (hasScrollableCards())
+            {
+                revealCard_ = next;
+                cards_->focus();
+            }
+            else
+            {
+                page_ = next / pageSize();
+                focusChild(-1);
+            }
         }
         return true;
     }

@@ -8,7 +8,7 @@ namespace
 {
 
 constexpr double SceneTileWidth = 36.0;
-constexpr double SceneProjectileSpeed = SceneTileWidth / 3.0;
+constexpr double SceneProjectileSpeed = SceneTileWidth / 3.0 * 0.9;
 constexpr int BattleCoordCount = 64;
 
 }  // namespace
@@ -19,6 +19,7 @@ TEST_CASE("BattleRuntimeRules_HadesRulesDeriveCurrentSceneValuesFromGrid")
 
     REQUIRE(rules.gridTransform.tileWidth == SceneTileWidth);
     REQUIRE(rules.gridTransform.coordCount == BattleCoordCount);
+    REQUIRE(rules.castGeometry.projectileSpeed == SceneProjectileSpeed);
     REQUIRE(rules.projectileFollowUps.projectileSpeed == SceneProjectileSpeed);
     REQUIRE(rules.projectileFollowUps.minimumProjectileFrames == 20);
     REQUIRE(rules.projectileFollowUps.nearbyProjectileFramePadding == 18);

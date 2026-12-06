@@ -135,7 +135,7 @@ def parse_pool_roles(path: Path) -> dict[int, PoolRole]:
 def fetch_magic_names(cur: sqlite3.Cursor) -> dict[int, str]:
     return {
         int(row[0]): str(row[1])
-        for row in cur.execute("SELECT 编号, 名称 FROM magic")
+        for row in cur.execute("SELECT 编号, 名稱 FROM magic")
     }
 
 

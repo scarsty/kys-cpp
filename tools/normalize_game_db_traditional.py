@@ -16,7 +16,7 @@ DEFAULT_DB = ROOT / "work/game-dev/save/game.db"
 TEXT_COLUMNS = (
     ("role", "名字"),
     ("role", "外号"),
-    ("magic", "名称"),
+    ("magic", "名稱"),
     ("item", "物品名"),
     ("submap", "名称"),
 )

@@ -17,7 +17,7 @@ from chess_pool_io import parse_pool_entries
 ROLE_ID_COLUMN = "\u7f16\u53f7"
 ROLE_NAME_COLUMN = "\u540d\u5b57"
 MAGIC_ID_COLUMN = "\u7f16\u53f7"
-MAGIC_NAME_COLUMN = "\u540d\u79f0"
+MAGIC_NAME_COLUMN = "\u540d\u7a31"
 ROLE_MAGIC_COLUMNS = (
     ("\u4e00\u661f\u6b66\u529f1", "\u4e00\u661f\u5a01\u529b1"),
     ("\u4e00\u661f\u6b66\u529f2", "\u4e00\u661f\u5a01\u529b2"),

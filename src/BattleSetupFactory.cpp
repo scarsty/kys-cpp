@@ -39,10 +39,10 @@ Battle::BattleActionSkillSeed skillSeed(
     }
     result.id = magic->ID;
     result.name = magic->Name;
-    result.soundId = magic->AttackSoundID >= 0 ? magic->AttackSoundID : magic->SoundID;
+    result.soundId = magic->AttackSoundID;
     result.hurtType = magic->HurtType;
     result.magicType = magic->MagicType;
-    result.visualEffectId = magic->EffectID;
+    result.visualEffectId = magic->BattleVisualEffectID;
     result.selectDistance = magic->SelectDistance;
     result.actProperty = actProperty(role, magic->MagicType);
     result.magicPower = power;

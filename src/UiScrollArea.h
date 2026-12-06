@@ -156,7 +156,7 @@ public:
         {
             const bool tap = !dragged_ && scroll_.contains(start_) && scroll_.contains(event.uiPosition);
             cancelDrag();
-            return tap && onTap(contentStart_, contentPoint(event.uiPosition)) ? PointerResult::Clicked : PointerResult::Handled;
+            return tap && onTap(contentStart_, contentPoint(event.uiPosition), event) ? PointerResult::Clicked : PointerResult::Handled;
         }
         return PointerResult::Ignored;
     }
@@ -165,7 +165,7 @@ protected:
     bool onNavigate(UiNavigation navigation) override { return scroll(navigation); }
 
     // Receives content coordinates at press and release separately so intermediate scrolling does not misidentify a row.
-    virtual bool onTap(UiPoint start, UiPoint end) { return true; }
+    virtual bool onTap(UiPoint, UiPoint, const PointerEvent&) { return true; }
 
     UiPoint contentPoint(UiPoint point) const
     {

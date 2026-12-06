@@ -11,6 +11,7 @@
 #include "ChessTalentUi.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
+#include "Save.h"
 #include "SystemSettings.h"
 #include "TextureManager.h"
 #include "UiGeometry.h"
@@ -872,6 +873,8 @@ void ChessPreparationScreen::shop()
         {
             auto recording = UIRenderer::getInstance()->record(offerControl.content);
             image("head", role->HeadID, { frame.x + 12, frame.y + 2, frame.w - 24, frame.h - 66 });
+            if (Save::getInstance()->chessFavorites().contains(role->ID))
+                text("★", frame.x + 8, frame.y + 31, 24, gold);
             if (offer.tier != role->Cost)
             {
                 const UiRect badge{frame.x + 6, frame.y + 6, 62, 19};
@@ -1061,11 +1064,19 @@ void ChessPreparationScreen::pieceInspector()
     else
     {
         const auto analysis = queryChessShopSlot(session_.state(), session_.content(), selection_.shopSlot);
-        button("inspector-buy", { x, bottom, width - 100, 52 }, std::format("購買  {} 金", analysis.goldCost), [this, slot = selection_.shopSlot](UiFlow ui)
+        const bool favorite = Save::getInstance()->chessFavorites().contains(roleId);
+        button("inspector-buy", { x, bottom, width - 198, 52 }, std::format("購買 {} 金", analysis.goldCost), [this, slot = selection_.shopSlot](UiFlow ui)
             {
                 buy(ui, slot);
             },
             { .tooltip = "購買此棋子", .enabled = analysis.purchaseError == ChessRuleErrorCode::None, .treatment = Treatment::Action });
+        button(std::format("favorite:{}", roleId), { x + width - 190, bottom, 90, 52 },
+            favorite ? "已收藏" : "收藏", [this, roleId]
+            {
+                Save::getInstance()->toggleChessFavorite(roleId);
+                rebuild();
+            },
+            { .tooltip = favorite ? "取消收藏" : "收藏後在商店標記此棋子", .selected = favorite });
         auto action = simpleAction(ChessActionType::AddBan);
         action.roleId = roleId;
         const auto error = ChessManagementRules::validate(session_.state(), session_.content(), action);

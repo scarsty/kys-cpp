@@ -30,6 +30,10 @@ SlotData captureSlotData(const Save& save)
     data.scene.subMapX = save.SubMapX;
     data.scene.subMapY = save.SubMapY;
     data.scene.faceTowards = save.FaceTowards;
+    if (!save.chessFavorites().empty())
+    {
+        data.scene.favoriteRoleIds = save.chessFavorites();
+    }
     data.checkpoint = KysChess::ChessModHook::exportCheckpoint().toData();
     return data;
 }
@@ -143,7 +147,18 @@ bool Save::load(int num)
         return false;
     }
     SavePersistence::applySceneState(slotData.scene, *this);
+    chessFavorites_ = std::move(slotData.scene.favoriteRoleIds).value_or(std::set<int>{});
 
+    return true;
+}
+
+bool Save::toggleChessFavorite(int roleId)
+{
+    if (chessFavorites_.erase(roleId) != 0)
+    {
+        return false;
+    }
+    chessFavorites_.insert(roleId);
     return true;
 }
 

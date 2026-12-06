@@ -267,7 +267,6 @@ AbilityDto abilityDto(
             dto.power_by_star->push_back({power.star, power.power});
         }
     }
-    dto.mp_cost = metadata.mpCost;
     dto.shape = metadata.shape;
     dto.select_distance = metadata.selectDistance;
     dto.attack_reach_pixels = metadata.attackReachPixels;

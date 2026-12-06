@@ -454,7 +454,6 @@ ChessAbilityMetadata abilityMetadata(
         magic.ID,
         magic.Name,
         std::move(powerByStar),
-        magic.NeedMP,
         std::move(delivery.shape),
         settings.selectDistance,
         std::move(delivery.geometry),

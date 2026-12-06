@@ -118,6 +118,15 @@ ChessSelectionImage effectCatalogImage(const ChessGameContent& content, const Ch
     case ChessEffectCatalogSource::Magic:
         for (const auto& [id, item] : content.items())
             if (item.magicId == entry.sourceId) return {"item", id};
+        switch (entry.sourceId)
+        {
+        case 126: // 五郎棍法
+        case 127: // 青囊奇術
+        case 133: // 一氣化三清
+        case 134: // 浣花流水劍
+        case 137: // 赤練神掌
+            return {"chess-magic-icons", entry.sourceId};
+        }
         return chessSelectionIcon(ChessUiStyle::Icon::Ultimate);
     case ChessEffectCatalogSource::Equipment:
     case ChessEffectCatalogSource::EquipmentSynergy:
@@ -1939,6 +1948,8 @@ UiTask<void> ChessGuiSessionAdapter::viewChessPool(UiFlow& ui)
     {
         auto card = roleCard(session_, roleId);
         card.subtitle = owned.contains(roleId) ? "已招募 · 圖鑑預覽" : "圖鑑預覽";
+        card.favorite = Save::getInstance()->chessFavorites().contains(roleId);
+        card.toggleFavorite = [roleId] { return Save::getInstance()->toggleChessFavorite(roleId); };
         data.cards.push_back(std::move(card));
     }
     co_await runSelection(ui, "棋子一覽", data);

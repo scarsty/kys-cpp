@@ -318,7 +318,6 @@ struct AbilityDto
     std::string attack_form;
     std::optional<int> power;
     std::optional<std::vector<StarPower>> power_by_star;
-    int mp_cost{ };
     std::string shape;
     int select_distance{ };
     double attack_reach_pixels{};

@@ -1328,6 +1328,36 @@ TEST_CASE("equipment rewards respect both tier bounds and talent shop capability
     }
 }
 
+TEST_CASE("Divine Arms can add a free equipment candidate without expanding the paid roll", "[chess][talent][reward]")
+{
+    ChessGameContentData data;
+    data.balance.playerEquipmentRewards = {{1, 2, 5, 6}};
+    data.balance.talentEquipmentRewards[ChessTalentId::DivineArms] = {{1, 2, 6, 6}};
+    for (int id = 1; id <= 40; ++id)
+    {
+        data.equipment.push_back({.itemId = id, .tier = 2});
+    }
+    const ChessGameContent content(std::move(data));
+    bool sawFivePaid = false;
+    for (int seed = 1; seed <= 16; ++seed)
+    {
+        ChessSessionState state;
+        state.talent = ChessTalentId::DivineArms;
+        ChessRunRandom random(seed);
+        std::vector<ChessSemanticEvent> events;
+        ChessRewardRules::enqueueCampaignRewards(state, content, random, 1, events);
+        REQUIRE(state.pendingRewards.size() == 2);
+        const auto& basic = state.pendingRewards.front().options;
+        const auto& bonus = state.pendingRewards.back().options;
+        CHECK(std::ranges::count(basic, 0, &ChessRewardOption::goldCost) == 5);
+        CHECK(std::ranges::count(bonus, 0, &ChessRewardOption::goldCost) == 6);
+        const auto paid = std::ranges::count(bonus, 6, &ChessRewardOption::goldCost);
+        CHECK(paid <= 5);
+        sawFivePaid |= paid == 5;
+    }
+    CHECK(sawFivePaid);
+}
+
 TEST_CASE("late bloomer chooses one owned instance at any tier or star and preserves existing wins", "[chess][talent][late-bloomer]")
 {
     const auto content = talentContent();

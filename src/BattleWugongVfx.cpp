@@ -352,7 +352,7 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
     {
         if (event.skillId < 0) continue;
         const auto& magic = magicFor(event.skillId);
-        if (event.impactEffectSoundId == magic.EffectID && magic.HitSoundID >= 0)
+        if (event.impactEffectSoundId == magic.BattleVisualEffectID && magic.HitSoundID >= 0)
             event.impactEffectSoundId = magic.HitSoundID;
         switch (event.type)
         {
@@ -361,19 +361,8 @@ void mapBattleWugongVisuals(KysChess::Battle::BattlePresentationFrame& frame,
             break;
         case BattleVisualEventType::RoleEffect:
             if (event.roleEffectType != BattleRoleEffectType::Standard) break;
-            if (event.effectId != magic.EffectID) break;
-            event.effectId = magic.BattleVisualEffectID;
+            if (event.effectId != magic.BattleVisualEffectID) break;
             event.visualEffectId = event.effectId;
-            break;
-        case BattleVisualEventType::ProjectileSpawned:
-        case BattleVisualEventType::ProjectileMoved:
-        case BattleVisualEventType::ProjectileHit:
-        case BattleVisualEventType::ProjectileExpired:
-        case BattleVisualEventType::ProjectileTargetLost:
-        case BattleVisualEventType::ProjectileBounced:
-            // Standalone projectiles already specify an explicit VFX ID; do not overwrite with the triggering martial art's texture.
-            if (event.visualEffectId == magic.EffectID)
-                event.visualEffectId = magic.BattleVisualEffectID;
             break;
         default: break;
         }

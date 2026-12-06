@@ -59,7 +59,7 @@ protected:
         return scroll(navigation);
     }
 
-    bool onTap(UiPoint start, UiPoint end) override
+    bool onTap(UiPoint start, UiPoint end, const PointerEvent&) override
     {
         const int pressed = int(start.y) / rowHeight_;
         if (pressed < 0 || pressed >= count_ || pressed != int(end.y) / rowHeight_)

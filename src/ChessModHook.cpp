@@ -98,6 +98,7 @@ ChessSaveSceneState ChessModHook::initialSaveSceneState()
 SceneEntry ChessModHook::startNewGame(Difficulty difficulty, ChessTalentId talent)
 {
     resetApplicationChessSession(difficulty, talent);
+    Save::getInstance()->clearChessFavorites();
     needIntro_ = true;
     const auto scene = initialSaveSceneState();
     return { .mapId = scene.inSubMap, .position = { scene.subMapX, scene.subMapY }, .facing = scene.faceTowards };

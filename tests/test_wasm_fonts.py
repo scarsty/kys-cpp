@@ -148,7 +148,8 @@ class WasmFontTests(unittest.TestCase):
             manifest = Path(directory) / 'manifest.js'
             subprocess.run([sys.executable, str(ROOT / 'wasm/gen_manifest.py'), str(game), str(manifest)],
                            check=True, capture_output=True)
-            files = json.loads(manifest.read_text(encoding='utf-8').split('files: ', 1)[1].split('\n', 1)[0])
+            manifest_text = manifest.read_text(encoding='utf-8')
+            files, _ = json.JSONDecoder().raw_decode(manifest_text.split('\n  files: ', 1)[1])
             fonts = [path for path in files if path.startswith('/game/font/')]
             self.assertEqual(fonts, ['/game/font/wasm/chinese.ttf', '/game/font/wasm/english.ttf'])
 

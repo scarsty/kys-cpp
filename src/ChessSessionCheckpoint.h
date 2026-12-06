@@ -6,6 +6,7 @@
 #include "ChessRunRandom.h"
 
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -77,6 +78,7 @@ struct ChessSaveSceneState
     int subMapX{};
     int subMapY{};
     int faceTowards{};
+    std::optional<std::set<int>> favoriteRoleIds;
 };
 
 struct ChessSaveSlotData

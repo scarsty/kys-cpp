@@ -59,13 +59,14 @@ BattleCastConfig makeHadesBattleCastConfig(const BattleAttackTagConfig::Melee& m
 
 BattleCastGeometry makeHadesBattleCastGeometry(
     double tileWidth,
+    double projectileSpeed,
     double meleeAttackEffectOffset,
     double meleeAttackHitRadius,
     const BattleAttackTagConfig::Ranged& ranged)
 {
     BattleCastGeometry geometry;
     geometry.meleeAttackEffectOffset = meleeAttackEffectOffset;
-    geometry.projectileSpeed = tileWidth / 3.0;
+    geometry.projectileSpeed = projectileSpeed;
     geometry.projectileSpawnOffset = tileWidth * 2.0;
     geometry.projectileBaseTravel = ranged.baseTravelPixels;
     geometry.projectileTravelPerSelectDistance = ranged.travelPerTilePixels;
@@ -85,6 +86,7 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
 
     const double meleeAttackEffectOffset = tileWidth * 2.0;
     const double meleeAttackHitRadius = tileWidth * 2.0;
+    const double projectileSpeed = tileWidth / 3.0 * 0.9;
 
     BattleRuntimeRulesConfig rules;
     rules.gridTransform = { tileWidth, coordCount };
@@ -103,19 +105,19 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
     rules.meleeAttackHitRadius = meleeAttackHitRadius;
     rules.rescueCounterAttack.skillId = RESCUE_COUNTER_ATTACK_SKILL_ID;
     rules.rescueCounterAttack.visualEffectId = 11;
-    rules.rescueCounterAttack.projectileSpeed = tileWidth / 3.0;
+    rules.rescueCounterAttack.projectileSpeed = projectileSpeed;
     rules.rescueCounterAttack.meleeAttackEffectOffset = meleeAttackEffectOffset;
     rules.rescueCounterAttack.minimumTotalFrames = 20;
     rules.rescueCounterAttack.totalFramePadding = 15;
 
     rules.castConfig = makeHadesBattleCastConfig(attackTags.melee);
-    rules.castGeometry = makeHadesBattleCastGeometry(tileWidth, meleeAttackEffectOffset, meleeAttackHitRadius, attackTags.ranged);
+    rules.castGeometry = makeHadesBattleCastGeometry(tileWidth, projectileSpeed, meleeAttackEffectOffset, meleeAttackHitRadius, attackTags.ranged);
     rules.movementPhysicsConfig.postDashSpreadFrames = POST_DASH_SPREAD_FRAMES;
 
     rules.action.blinkWeakTargetDefWeight = BLINK_WEAK_TARGET_DEF_WEIGHT;
     rules.action.projectileBounceRange = PROJECTILE_BOUNCE_RANGE;
 
-    rules.projectileFollowUps.projectileSpeed = tileWidth / 3.0;
+    rules.projectileFollowUps.projectileSpeed = projectileSpeed;
     rules.projectileFollowUps.minimumProjectileFrames = 20;
     rules.projectileFollowUps.nearbyProjectileFramePadding = 18;
     rules.projectileFollowUps.areaProjectileFramePadding = 15;

@@ -65,7 +65,7 @@ struct BattleAttackTagConfig
     struct Ring
     {
         double castReachPixels = 135.0;
-        int travelDecayPct = 80;
+        int travelDecayPct = 67;
         int normalSpeedPct = 80;
         int ultimateBonusPct = 30;
     } ring;

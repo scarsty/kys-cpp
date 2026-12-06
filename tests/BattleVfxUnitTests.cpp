@@ -183,13 +183,12 @@ TEST_CASE("Preloading maps martial arts to single packages and non-wugong cues t
     CHECK(groups == std::set<std::string>{"battle_vfx/221", "battle_vfx/297", "battle_vfx/390"});
 }
 
-TEST_CASE("mapBattleWugongVisuals resolves both BattleVisualEffectID and HitSoundID at the GUI boundary", "[battle][vfx]")
+TEST_CASE("mapBattleWugongVisuals resolves HitSoundID at the GUI boundary", "[battle][vfx]")
 {
     ChessGameContentData data;
     ChessMagicDefinition magic;
     magic.ID = 130;
     magic.Name = "寧式劍訣";
-    magic.EffectID = 209;
     magic.BattleVisualEffectID = 305;
     magic.HitSoundID = 35;
     data.magics.emplace(magic.ID, magic);
@@ -199,8 +198,8 @@ TEST_CASE("mapBattleWugongVisuals resolves both BattleVisualEffectID and HitSoun
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.skillId = 130;
-    hit.visualEffectId = 209;
-    hit.impactEffectSoundId = 209;
+    hit.visualEffectId = 305;
+    hit.impactEffectSoundId = 305;
     frame.visualEvents.push_back(hit);
 
     mapBattleWugongVisuals(frame, content);

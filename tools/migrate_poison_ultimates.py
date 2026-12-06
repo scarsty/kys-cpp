@@ -16,7 +16,7 @@ def migrate(database: Path) -> None:
     with sqlite3.connect(database.resolve().as_uri() + "?mode=rw", uri=True) as connection:
         connection.row_factory = sqlite3.Row
         existing = connection.execute(
-            'SELECT "名称" FROM magic WHERE "编号" = ?', (CHILIAN_ID,)
+            'SELECT "名稱" FROM magic WHERE "编号" = ?', (CHILIAN_ID,)
         ).fetchone()
         if existing is not None and existing[0] != "赤練神掌":
             raise ValueError(f"武功 {CHILIAN_ID} 已由其他武功使用")
@@ -25,10 +25,9 @@ def migrate(database: Path) -> None:
             magic = dict(connection.execute('SELECT * FROM magic WHERE "编号" = 21').fetchone())
             magic.update({
                 "编号": CHILIAN_ID,
-                "名称": "赤練神掌",
-                "武功动画": 53,
-                "棋戰投遞": 4,
-                "棋戰特效": 601,
+                "名稱": "赤練神掌",
+                "攻擊形態": 4,
+                "特效": 601,
                 "命中音效": 53,
             })
             columns = ", ".join(f'"{column}"' for column in magic)
@@ -40,9 +39,8 @@ def migrate(database: Path) -> None:
 
         # Drain MP is handled by HuaGong poison ticks; remove immediate MP drain from legacy skill.
         connection.execute(
-            'UPDATE magic SET "武功类型" = 1, "伤害类型" = 0, '
-            '"棋戰投遞" = 4, "消耗内力" = 50, "移动范围" = 5, '
-            '"杀伤范围" = 0, "杀伤内力" = 0 WHERE "编号" = 87'
+            'UPDATE magic SET "武功類型" = 1, "傷害類型" = 0, '
+            '"攻擊形態" = 4, "射程" = 5 WHERE "编号" = 87'
         )
         for role_id, magic_id in ULTIMATES.items():
             role = connection.execute(

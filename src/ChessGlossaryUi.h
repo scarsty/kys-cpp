@@ -34,7 +34,7 @@ public:
 
 protected:
     bool onNavigate(UiNavigation navigation) override;
-    bool onTap(UiPoint start, UiPoint end) override;
+    bool onTap(UiPoint start, UiPoint end, const PointerEvent& event) override;
 
 private:
     struct Target

@@ -74,10 +74,8 @@ ChessGameContent catalogContent(Battle::BattleAttackForm attackForm = Battle::Ba
     ChessMagicDefinition magic;
     magic.ID = 100;
     magic.Name = "共用掌法";
-    magic.NeedMP = 12;
     magic.AttackForm = attackForm;
     magic.SelectDistance = 4;
-    magic.AttackDistance = 2;
     data.magics.emplace(magic.ID, magic);
     if (twoAbilities)
     {
@@ -502,23 +500,23 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
-    CHECK(ring.geometry.contains("向外擴散約225像素"));
+    CHECK(ring.geometry.contains("向外擴散約218像素"));
     CHECK(ring.geometry.contains("威力漸降至33%"));
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry.contains("向外擴散約281像素"));
+    CHECK(ultimateRing.geometry.contains("向外擴散約272像素"));
     CHECK(ultimateRing.geometry.contains("威力漸降至33%"));
     CHECK(ultimateRing.geometry.contains("主擊威力+30%"));
     auto expandedRingMagic = magic;
     expandedRingMagic.ID = 24;
     const auto expandedRing = chessAbilityMetadata(content, expandedRingMagic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(expandedRing.geometry.contains("向外擴散約346像素"));
+    CHECK(expandedRing.geometry.contains("向外擴散約330像素"));
     magic.AttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");
     CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
     CHECK(fan.geometry.contains("向前掃"));
     const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateFan.geometry.contains("向前掃約432像素"));
+    CHECK(ultimateFan.geometry.contains("向前掃約428像素"));
     CHECK(ultimateFan.geometry.contains("威力漸降至70%"));
     magic.AttackForm = Chain;
     const auto normalChain = chessAbilityMetadata(content, magic, {});

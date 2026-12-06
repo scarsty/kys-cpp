@@ -155,20 +155,18 @@ void appendAdditionalOptions(
 ChessPendingReward makeEquipmentReward(
     const ChessGameContent& content,
     ChessRunRandom& random,
-    int minimumTier,
-    int maximumTier,
-    int count,
-    int additionalOptionCost,
+    const BalanceConfig::PlayerEquipmentReward& reward,
+    int paidChoices,
     std::string id)
 {
     ChessPendingReward pending;
     pending.id = std::move(id);
     pending.kind = ChessRewardKind::Equipment;
-    pending.additionalOptionCost = additionalOptionCost;
-    pending.options = equipmentOptions(content, random, minimumTier, maximumTier, count);
+    pending.additionalOptionCost = reward.additionalOptionCost;
+    pending.options = equipmentOptions(content, random, reward.minTier, reward.maxTier, reward.choices);
     appendAdditionalOptions(
         pending,
-        equipmentOptions(content, random, minimumTier, maximumTier, count));
+        equipmentOptions(content, random, reward.minTier, reward.maxTier, paidChoices));
     return pending;
 }
 
@@ -411,30 +409,31 @@ void ChessRewardRules::enqueueCampaignRewards(
             state.pendingRewards.push_back(std::move(pending));
         }
     }
-    const auto enqueueEquipment = [&](const auto& rewards, const char* source) {
-    for (const auto& reward : rewards)
-    {
-        if (reward.fight == completedFight)
+    const auto enqueueEquipment = [&](const auto& rewards, std::optional<ChessTalentId> talent) {
+        const char* source = talent ? chessTalentId(*talent) : "basic";
+        for (const auto& reward : rewards)
         {
+            if (reward.fight != completedFight) continue;
+            constexpr int divineArmsPaidChoiceLimit = 5;
+            const int paidChoices = talent == ChessTalentId::DivineArms
+                ? std::min(reward.choices, divineArmsPaidChoiceLimit)
+                : reward.choices;
             auto pending = makeEquipmentReward(
                 content,
                 random,
-                reward.minTier,
-                reward.maxTier,
-                reward.choices,
-                reward.additionalOptionCost,
+                reward,
+                paidChoices,
                 std::format("fight_equipment:{}:{}", completedFight, source));
             if (!pending.options.empty())
             {
                 state.pendingRewards.push_back(std::move(pending));
             }
         }
-    }
     };
-    enqueueEquipment(content.balance().playerEquipmentRewards, "basic");
+    enqueueEquipment(content.balance().playerEquipmentRewards, std::nullopt);
     if (const auto extra = content.balance().talentEquipmentRewards.find(state.talent);
         extra != content.balance().talentEquipmentRewards.end())
-        enqueueEquipment(extra->second, chessTalentId(state.talent));
+        enqueueEquipment(extra->second, state.talent);
     exposeRewardBoundary(state, events);
 }
 

@@ -80,8 +80,9 @@ class WasmSoundFontTests(unittest.TestCase):
             manifest = root / 'manifest.js'
             subprocess.run([sys.executable, str(ROOT / 'wasm/gen_manifest.py'),
                             str(music.parent), str(manifest)], check=True, capture_output=True)
-            data = json.loads(manifest.read_text(encoding='utf-8').split('files: ', 1)[1].split('\n', 1)[0])
-            self.assertEqual(data, ['/game/music/16.mid', '/game/music/mid.sf3'])
+            manifest_text = manifest.read_text(encoding='utf-8')
+            files, _ = json.JSONDecoder().raw_decode(manifest_text.split('\n  files: ', 1)[1])
+            self.assertEqual(files, ['/game/music/16.mid', '/game/music/mid.sf3'])
 
 
 if __name__ == '__main__':

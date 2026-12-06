@@ -41,10 +41,13 @@ inline int chessSelectionColumns(ChessSelectionLayout layout)
     return 4;
 }
 
+inline constexpr bool chessSelectionHasScrollableCards(ChessSelectionLayout layout)
+{
+    return layout == ChessSelectionLayout::Catalogue || layout == ChessSelectionLayout::Overview;
+}
+
 inline int chessSelectionPageSize(ChessSelectionLayout layout)
 {
-    if (layout == ChessSelectionLayout::Overview) return 9;
-    if (layout == ChessSelectionLayout::Catalogue) return 12;
     if (layout == ChessSelectionLayout::Command) return 8;
     if (layout == ChessSelectionLayout::Talent) return 5;
     if (layout == ChessSelectionLayout::ShortChoice) return 3;

@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PHASES = ('cast', 'flight', 'impact', 'dissipate')
 LEGACY_PHASE_LABELS = {'cast': 'cast', 'flight': 'flight', 'impact': 'impact', 'cancel': 'dissipate'}
 QUALITY = 80
-FAN, CHAIN, RING = 1, 2, 3  # magic.棋戰投遞
+FAN, CHAIN, RING = 1, 2, 3  # magic.攻擊形態
 
 DEFAULT_PHASE_STYLE = {
     'cast':      ((0.62, 0.62), 0.90),
@@ -350,7 +350,7 @@ def migrate_from_legacy_eft(legacy_dir, destination):
 def database_forms(database):
     with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as db:
         return {skill: (eft, form) for skill, eft, form in db.execute(
-            'SELECT 编号, 棋戰特效, 棋戰投遞 FROM magic')}
+            'SELECT 编号, 特效, 攻擊形態 FROM magic')}
 
 
 def configured_independent_vfx_ids(config_dir):

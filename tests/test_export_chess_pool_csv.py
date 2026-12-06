@@ -15,7 +15,7 @@ SCRIPT_PATH = REPO_ROOT / "tools" / "export_chess_pool_csv.py"
 ROLE_ID_COLUMN = "\u7f16\u53f7"
 ROLE_NAME_COLUMN = "\u540d\u5b57"
 MAGIC_ID_COLUMN = "\u7f16\u53f7"
-MAGIC_NAME_COLUMN = "\u540d\u79f0"
+MAGIC_NAME_COLUMN = "\u540d\u7a31"
 
 
 def load_export_module():

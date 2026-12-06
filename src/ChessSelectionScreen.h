@@ -71,6 +71,8 @@ struct ChessSelectionItem
     bool actionEnabled = true;
     std::string actionLabel;
     std::string key;
+    bool favorite{};
+    std::function<bool()> toggleFavorite;
 };
 
 struct ChessSelectionControlKey
@@ -78,7 +80,7 @@ struct ChessSelectionControlKey
     enum Kind
     {
         Item, Tab, Category, Back, Search, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
-        Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm
+        Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm, Favorite
     };
 
     Kind kind{ };
@@ -93,6 +95,7 @@ struct ChessSelectionFocus
     std::optional<ChessSelectionControlKey> control;
     bool details{ };
     bool keyboard{ };
+    bool cards{};
 };
 
 struct ChessSelectionPosition
@@ -104,6 +107,7 @@ struct ChessSelectionPosition
     float detailScroll{ };
     ChessSelectionFocus focus;
     bool controlNavigation{ };
+    float cardScroll{};
 };
 
 struct ChessSelectionButtonOptions
@@ -197,6 +201,28 @@ private:
         int itemIndex = -1;
     };
 
+    class CardScrollArea final : public UiScrollArea
+    {
+    public:
+        explicit CardScrollArea(ChessSelectionScreen& screen);
+        void layoutCards(UiRect viewport, int columns, int rowStep, UiSize gap);
+        UiRect cardFrame(int position) const;
+        void reveal(int position);
+        int firstVisible() const;
+        int endVisible() const;
+
+    private:
+        bool onNavigate(UiNavigation) override { return false; }
+        bool onTap(UiPoint start, UiPoint end, const PointerEvent& event) override;
+        int cardAt(UiPoint point) const;
+
+        ChessSelectionScreen& screen_;
+        int columns_{1};
+        int rowStep_{1};
+        UiSize gap_{};
+        int cardWidth_{};
+    };
+
     using ControlKey = ChessSelectionControlKey;
     std::string title_;
     std::string headerNote_;
@@ -204,6 +230,7 @@ private:
     std::vector<int> visible_;
     std::vector<std::string> categories_;
     ChessGlossaryScrollArea* details_;
+    CardScrollArea* cards_;
     UiKeyedControls<Control> controls_;
     UiKeyedControls<Control> detailControls_;
     bool detailsUsed_{ };
@@ -215,6 +242,9 @@ private:
     std::string query_;
     int selected_{ };
     int page_{ };
+    std::optional<int> revealCard_;
+    std::optional<float> restoredCardScroll_;
+    float clickScrollOffset_{};
     std::optional<std::pair<int, int>> inspectedRow_;
     std::optional<ChessCharacterPresentation> inspection_;
     ChessCharacterInspectorState characterInspector_;
@@ -234,6 +264,7 @@ private:
     int pageSize() const { return chessSelectionPageSize(layout_); }
 
     int columns() const { return chessSelectionColumns(layout_); }
+    bool hasScrollableCards() const { return chessSelectionHasScrollableCards(layout_); }
 
     void filter();
     void select(int index);
@@ -253,6 +284,9 @@ private:
     void addGlossary(std::span<const ChessTermMark> marks, bool inScroll = false);
     void resetDetails();
     void layoutDetails(UiRect viewport, int contentHeight);
+    void layoutCards(UiRect viewport, int columns, int rowStep, UiSize gap);
+    ChessUiStyle::ControlState cardInteraction(UiRect frame, int index) const;
+    void favoriteControl(UiRect frame);
     void closeInspection();
     void characterInspector(const ChessCharacterPresentation& character, UiRect frame,
         std::optional<UiRect> navigationFrame = std::nullopt);

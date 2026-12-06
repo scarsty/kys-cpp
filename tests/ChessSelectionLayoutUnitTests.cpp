@@ -94,7 +94,8 @@ TEST_CASE("Anchored panels prefer their side, flip when needed, and clamp to the
 TEST_CASE("ChessSelectionLayout_CatalogueUsesFixedCanvasCapacity", "[chess][ui]")
 {
     CHECK(chessSelectionColumns(ChessSelectionLayout::Catalogue) == 4);
-    CHECK(chessSelectionPageSize(ChessSelectionLayout::Catalogue) == 12);
+    CHECK(chessSelectionHasScrollableCards(ChessSelectionLayout::Catalogue));
+    CHECK(chessSelectionHasScrollableCards(ChessSelectionLayout::Overview));
 }
 
 TEST_CASE("ChessSelectionLayout_TalentAndShortChoicesUseTheirOwnColumns", "[chess][ui]")

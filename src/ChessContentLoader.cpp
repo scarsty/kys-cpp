@@ -101,20 +101,8 @@ bool loadDatabaseRecords(
         data.roles.emplace(definition.ID, std::move(definition));
     }
 
-    auto magicSchema = database.query("pragma table_info(magic)");
-    while (magicSchema.isValid() && magicSchema.step())
-    {
-        if (text(magicSchema, 1) == "攻击范围类型")
-        {
-            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                "武學資料表仍含舊欄位「攻击范围类型」，請先執行 migrate_attack_form_cleanup.py 遷移");
-            return false;
-        }
-    }
-
     auto magics = database.query(
-        "select 棋戰特效, 棋戰出招音效, 命中音效, 编号, 名称, 出招音效, 武功类型, 武功动画, 伤害类型, "
-        "消耗内力, 敌人中毒, 移动范围, 杀伤范围, 加内力, 杀伤内力, 棋戰投遞, 棋戰彈速 from magic");
+        "select 编号, 名稱, 武功類型, 傷害類型, 射程, 攻擊形態, 彈速, 特效, 出招音效, 命中音效 from magic");
     if (!magics.isValid())
     {
         emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "武學資料表無效");
@@ -123,41 +111,34 @@ bool loadDatabaseRecords(
     while (magics.step())
     {
         ChessMagicDefinition definition;
-        definition.BattleVisualEffectID = magics.getColumnInt(0);
-        definition.AttackSoundID = magics.getColumnInt(1);
-        definition.HitSoundID = magics.getColumnInt(2);
-        definition.ID = magics.getColumnInt(3);
-        definition.Name = text(magics, 4);
-        definition.SoundID = magics.getColumnInt(5);
-        definition.MagicType = magics.getColumnInt(6);
-        definition.EffectID = magics.getColumnInt(7);
-        definition.HurtType = magics.getColumnInt(8);
-        definition.NeedMP = magics.getColumnInt(9);
-        definition.WithPoison = magics.getColumnInt(10);
-        definition.SelectDistance = magics.getColumnInt(11);
-        definition.AttackDistance = magics.getColumnInt(12);
-        definition.AddMP = magics.getColumnInt(13);
-        definition.HurtMP = magics.getColumnInt(14);
-        const int attackForm = magics.getColumnInt(15);
+        definition.ID = magics.getColumnInt(0);
+        definition.Name = text(magics, 1);
+        definition.MagicType = magics.getColumnInt(2);
+        definition.HurtType = magics.getColumnInt(3);
+        definition.SelectDistance = magics.getColumnInt(4);
+        const int attackForm = magics.getColumnInt(5);
         if (attackForm < 0 || attackForm > static_cast<int>(Battle::BattleAttackForm::Melee)
             || attackForm == static_cast<int>(Battle::BattleAttackForm::Fan))
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 棋戰投遞無效：{}", definition.ID, attackForm));
+                std::format("武功 {} 攻擊形態無效：{}", definition.ID, attackForm));
             return false;
         }
         definition.AttackForm = static_cast<Battle::BattleAttackForm>(attackForm);
-        definition.BattleProjectileSpeedPct = magics.getColumnInt(16);
+        definition.BattleProjectileSpeedPct = magics.getColumnInt(6);
+        definition.BattleVisualEffectID = magics.getColumnInt(7);
+        definition.AttackSoundID = magics.getColumnInt(8);
+        definition.HitSoundID = magics.getColumnInt(9);
         if (!definition.Name.empty() && definition.BattleVisualEffectID < 0)
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 缺少棋戰特效", definition.ID));
+                std::format("武功 {} 缺少特效", definition.ID));
             return false;
         }
         if (!definition.Name.empty() && definition.AttackSoundID < 0)
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 缺少棋戰出招音效", definition.ID));
+                std::format("武功 {} 缺少出招音效", definition.ID));
             return false;
         }
         if (!definition.Name.empty() && definition.HitSoundID < 0)

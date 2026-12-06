@@ -64,7 +64,6 @@ struct ChessAbilityMetadata
     int magicId = -1;
     std::string name;
     std::vector<ChessAbilityStarPower> powerByStar;
-    int mpCost{};
     std::string shape;
     int selectDistance{};
     std::string geometry;

@@ -139,23 +139,6 @@ public:
     static int getAvailableMagicSlots(int stars) { return (stars * 2 < ROLE_MAGIC_COUNT) ? stars * 2 : ROLE_MAGIC_COUNT; }
 };
 
-// Saved martial-art data — Chess Mod: single values, no level arrays
-struct MagicSave
-{
-    int ID = 0;
-    int SoundID = 0;
-    int MagicType = 0;    // 1-Fist, 2-Sword, 3-Blade, 4-Special
-    int EffectID = 0;
-    int HurtType = 0;          // 0-Normal, 1-Drain MP
-    int AttackAreaType = 0;    // 0-Point, 1-Line, 2-Cross, 3-Area
-    int NeedMP = 0, WithPoison = 0;
-    int SelectDistance = 0;    // move range
-    int AttackDistance = 0;    // AoE size
-    int AddMP = 0;             // MP gain on use
-    int HurtMP = 0;            // MP damage (HurtType=1)
-    std::string Name;
-};
-
 // Saved sub-map data
 // Convention: Scene denotes a live runtime instance, whereas Map denotes stored data.
 struct SubMapInfoSave

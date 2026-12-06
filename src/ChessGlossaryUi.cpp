@@ -188,7 +188,7 @@ bool ChessGlossaryScrollArea::onNavigate(UiNavigation navigation)
     return false;
 }
 
-bool ChessGlossaryScrollArea::onTap(UiPoint start, UiPoint end)
+bool ChessGlossaryScrollArea::onTap(UiPoint start, UiPoint end, const PointerEvent&)
 {
     const auto viewport = state().viewport();
     const auto scroll = offset();

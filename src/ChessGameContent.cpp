@@ -60,19 +60,12 @@ auto magicContentView(const ChessMagicDefinition& magic)
 {
     return std::tuple{
         magic.ID,
-        magic.SoundID,
+        magic.Name,
         magic.MagicType,
-        magic.EffectID,
         magic.HurtType,
-        magic.NeedMP,
-        magic.WithPoison,
         magic.SelectDistance,
-        magic.AttackDistance,
-        magic.AddMP,
-        magic.HurtMP,
         magic.AttackForm,
         magic.BattleProjectileSpeedPct,
-        magic.Name,
     };
 }
 

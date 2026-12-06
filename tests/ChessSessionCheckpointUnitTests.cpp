@@ -94,6 +94,20 @@ TEST_CASE("self-contained checkpoint JSON directly restores its snapshot and ful
     CHECK(slotJson->contains("\"checkpoint\""));
     CHECK_FALSE(slotJson->contains("gameData"));
     CHECK_FALSE(slotJson->contains("chessSessionCheckpoint"));
+
+    const auto oldSlot = parseChessSavePayload(*slotJson, error);
+    REQUIRE(oldSlot);
+    REQUIRE(oldSlot->scene);
+    CHECK_FALSE(oldSlot->scene->favoriteRoleIds);
+
+    slot.scene.favoriteRoleIds = std::set{3, 9};
+    const auto favoriteSlotJson = serializeChessSaveSlotJson(slot);
+    REQUIRE(favoriteSlotJson);
+    const auto favoriteSlot = parseChessSavePayload(*favoriteSlotJson, error);
+    REQUIRE(favoriteSlot);
+    REQUIRE(favoriteSlot->scene);
+    CHECK(favoriteSlot->scene->favoriteRoleIds == slot.scene.favoriteRoleIds);
+    CHECK(favoriteSlot->checkpoint.serializeJson() == payload);
 }
 
 TEST_CASE("direct restore accepts dev versions and rejects incompatible release snapshots", "[chess][checkpoint][save]")

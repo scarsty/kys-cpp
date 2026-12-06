@@ -95,7 +95,7 @@ def load_role_table(game_db: Path):
     """讀取 UTF-8 game.db：武功 id → 名稱，角色 id → 四圍與武功 id 列表。"""
     con = sqlite3.connect(game_db)
     cur = con.cursor()
-    magics = dict(cur.execute("SELECT 编号,名称 FROM magic"))
+    magics = dict(cur.execute("SELECT 编号, 名稱 FROM magic"))
     roles = {}
     rows = cur.execute(
         "SELECT 编号,生命最大值,攻击力,防御力,轻功,"
