@@ -41,15 +41,13 @@ Battle::BattleActionSkillSeed skillSeed(
     result.name = magic->Name;
     result.soundId = magic->AttackSoundID >= 0 ? magic->AttackSoundID : magic->SoundID;
     result.hurtType = magic->HurtType;
-    result.attackAreaType = magic->AttackAreaType;
     result.magicType = magic->MagicType;
     result.visualEffectId = magic->EffectID;
     result.selectDistance = magic->SelectDistance;
     result.actProperty = actProperty(role, magic->MagicType);
     result.magicPower = power;
-    result.attackForm = magic->RangedAttackForm;
+    result.attackForm = magic->AttackForm;
     result.projectileSpeedPct = magic->BattleProjectileSpeedPct;
-    result.conduction = magic->BattleConduction;
     return result;
 }
 

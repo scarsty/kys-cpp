@@ -144,7 +144,7 @@ BattleActionSkillSeed makeHadesTestSkillSeed(
     seed.id = 1;
     seed.name = std::move(name);
     seed.soundId = soundId;
-    seed.attackAreaType = attackAreaType;
+    seed.attackForm = attackAreaType == 0 ? BattleAttackForm::Melee : BattleAttackForm::Ranged;
     seed.magicType = 1;
     seed.selectDistance = selectDistance;
     seed.visualEffectId = visualEffectId;

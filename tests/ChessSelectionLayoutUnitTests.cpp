@@ -117,3 +117,27 @@ TEST_CASE("ChessSelectionLayout_KeyboardFocusWrapsWithoutChangingSelection", "[c
     CHECK(nextUiFocus(focused, 3) == 0);
     CHECK(nextUiFocus(0, 3, -1) == 2);
 }
+
+TEST_CASE("ChessSelectionLayout_HeaderNoteFollowsTitleAndRespectsBackButton", "[chess][ui]")
+{
+    const auto longTitleNoBack = chessSelectionHeaderNoteBounds(274, false);
+    CHECK(longTitleNoBack.x == 298);
+    CHECK(longTitleNoBack.x + longTitleNoBack.width == 1248);
+
+    const auto shortTitleWithBack = chessSelectionHeaderNoteBounds(120, true);
+    CHECK(shortTitleWithBack.x == 144);
+    CHECK(shortTitleWithBack.x + shortTitleWithBack.width == 1064);
+
+    const auto saturatedTitle = chessSelectionHeaderNoteBounds(1100, true);
+    CHECK(saturatedTitle.width == 0);
+}
+
+TEST_CASE("ChessSelectionLayout_OverviewTitleFitsInsideOwningPanel", "[chess][ui]")
+{
+    // Middle panel in non-browse mode spans 304..840; title starts at 388.
+    CHECK(388 + chessSelectionOverviewTitleWidth(false, false) <= 840 - 16);
+    // Narrowed panel during browse inspection spans 304..580; title starts at 388.
+    CHECK(388 + chessSelectionOverviewTitleWidth(true, true) <= 580 - 16);
+    // Full browse panel spans 304..1264 with badge starting at 900.
+    CHECK(388 + chessSelectionOverviewTitleWidth(true, false) < 900);
+}

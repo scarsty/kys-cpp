@@ -64,16 +64,14 @@ auto magicContentView(const ChessMagicDefinition& magic)
         magic.MagicType,
         magic.EffectID,
         magic.HurtType,
-        magic.AttackAreaType,
         magic.NeedMP,
         magic.WithPoison,
         magic.SelectDistance,
         magic.AttackDistance,
         magic.AddMP,
         magic.HurtMP,
-        magic.RangedAttackForm,
+        magic.AttackForm,
         magic.BattleProjectileSpeedPct,
-        magic.BattleConduction,
         magic.Name,
     };
 }
@@ -455,7 +453,7 @@ ChessSha256 actionContentHash(const EffectAction& action)
             else if constexpr (std::is_same_v<T, ModifyCastAction>)
                 return chessBeveSha256("KYS_EFFECT_ACTION", action.value.index(),
                     typed.mpCost ? std::optional{ effectNumberContentHash(*typed.mpCost) } : std::nullopt,
-                    typed.rangeMode, typed.projectileSpeedPct, typed.selectDistanceOverride,
+                    typed.rangeMode, typed.projectileSpeedPct, typed.selectDistanceOverride, typed.travelPct,
                     typed.additionalProjectiles, static_cast<int>(typed.mobility),
                     typed.autoUltimate ? std::optional{ chessBeveSha256("KYS_EFFECT_AUTO_CAST",
                         typed.autoUltimate->consumeMp, typed.autoUltimate->announce) } : std::nullopt,

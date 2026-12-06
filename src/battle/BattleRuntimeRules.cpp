@@ -26,7 +26,7 @@ constexpr double STRENGTHENED_MELEE_SELECT_DISTANCE_DIVISOR = 2.0;
 constexpr int DASH_HIT_TOTAL_FRAME = 30;
 constexpr double DASH_HIT_POSITION_SPACING = 2.0;
 constexpr int DASH_HIT_FRAME_STEP = 3;
-constexpr std::array<int, 4> DEFAULT_CAST_FRAMES = { 25, 30, 20, 25 };
+constexpr std::array<int, 3> DEFAULT_CAST_FRAMES = { 25, 20, 25 };
 constexpr double MAX_EFFECTIVE_BATTLE_REACH = 480.0;
 constexpr double BLINK_WEAK_TARGET_DEF_WEIGHT = 4.0;
 constexpr int PROJECTILE_BOUNCE_RANGE = 90;
@@ -35,11 +35,10 @@ BattleCastConfig makeHadesBattleCastConfig(const BattleAttackTagConfig::Melee& m
 {
     BattleCastConfig config;
     config.castFrames = DEFAULT_CAST_FRAMES;
-    config.baseCooldownFrames = { 105, 185, 115, 45 };
-    config.minimumCooldownFrames = { 60, 70, 70, 45 };
-    config.cooldownActPropertyDivisors = { 2, 1, 2, 0 };
+    config.baseCooldownFrames = { 105, 115, 45 };
+    config.minimumCooldownFrames = { 60, 70, 45 };
+    config.cooldownActPropertyDivisors = { 2, 2, 0 };
     config.recoveryFrames = {
-        ACTION_RECOVERY_FRAMES,
         ACTION_RECOVERY_FRAMES,
         ACTION_RECOVERY_FRAMES,
         DASH_MOMENTUM_FRAMES,
@@ -61,14 +60,15 @@ BattleCastConfig makeHadesBattleCastConfig(const BattleAttackTagConfig::Melee& m
 BattleCastGeometry makeHadesBattleCastGeometry(
     double tileWidth,
     double meleeAttackEffectOffset,
-    double meleeAttackHitRadius)
+    double meleeAttackHitRadius,
+    const BattleAttackTagConfig::Ranged& ranged)
 {
     BattleCastGeometry geometry;
     geometry.meleeAttackEffectOffset = meleeAttackEffectOffset;
     geometry.projectileSpeed = tileWidth / 3.0;
     geometry.projectileSpawnOffset = tileWidth * 2.0;
-    geometry.projectileBaseTravel = tileWidth * 5.0;
-    geometry.projectileTravelPerSelectDistance = tileWidth;
+    geometry.projectileBaseTravel = ranged.baseTravelPixels;
+    geometry.projectileTravelPerSelectDistance = ranged.travelPerTilePixels;
     geometry.dashHitPositionSpacing = DASH_HIT_POSITION_SPACING;
     geometry.dashVelocityMagnitude = meleeAttackHitRadius / DASH_MOMENTUM_FRAMES;
     geometry.dashHitFrameStep = DASH_HIT_FRAME_STEP;
@@ -85,7 +85,6 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
 
     const double meleeAttackEffectOffset = tileWidth * 2.0;
     const double meleeAttackHitRadius = tileWidth * 2.0;
-    const double heavyAttackReach = tileWidth * 4.0;
 
     BattleRuntimeRulesConfig rules;
     rules.gridTransform = { tileWidth, coordCount };
@@ -110,10 +109,9 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
     rules.rescueCounterAttack.totalFramePadding = 15;
 
     rules.castConfig = makeHadesBattleCastConfig(attackTags.melee);
-    rules.castGeometry = makeHadesBattleCastGeometry(tileWidth, meleeAttackEffectOffset, meleeAttackHitRadius);
+    rules.castGeometry = makeHadesBattleCastGeometry(tileWidth, meleeAttackEffectOffset, meleeAttackHitRadius, attackTags.ranged);
     rules.movementPhysicsConfig.postDashSpreadFrames = POST_DASH_SPREAD_FRAMES;
 
-    rules.action.heavyAttackReach = heavyAttackReach;
     rules.action.blinkWeakTargetDefWeight = BLINK_WEAK_TARGET_DEF_WEIGHT;
     rules.action.projectileBounceRange = PROJECTILE_BOUNCE_RANGE;
 

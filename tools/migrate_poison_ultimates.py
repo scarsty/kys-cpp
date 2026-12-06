@@ -21,19 +21,27 @@ def migrate(database: Path) -> None:
         if existing is not None and existing[0] != "赤練神掌":
             raise ValueError(f"武功 {CHILIAN_ID} 已由其他武功使用")
 
-        magic = dict(connection.execute('SELECT * FROM magic WHERE "编号" = 21').fetchone())
-        magic.update({"编号": CHILIAN_ID, "名称": "赤練神掌", "武功动画": 53})
-        columns = ", ".join(f'"{column}"' for column in magic)
-        placeholders = ", ".join("?" for _ in magic)
-        connection.execute(
-            f"INSERT OR REPLACE INTO magic ({columns}) VALUES ({placeholders})",
-            tuple(magic.values()),
-        )
+        if existing is None:
+            magic = dict(connection.execute('SELECT * FROM magic WHERE "编号" = 21').fetchone())
+            magic.update({
+                "编号": CHILIAN_ID,
+                "名称": "赤練神掌",
+                "武功动画": 53,
+                "棋戰投遞": 4,
+                "棋戰特效": 601,
+                "命中音效": 53,
+            })
+            columns = ", ".join(f'"{column}"' for column in magic)
+            placeholders = ", ".join("?" for _ in magic)
+            connection.execute(
+                f"INSERT INTO magic ({columns}) VALUES ({placeholders})",
+                tuple(magic.values()),
+            )
 
-        # 扣內由化功狀態的中毒跳傷處理；取消舊武功的立即內力傷害。
+        # Drain MP is handled by HuaGong poison ticks; remove immediate MP drain from legacy skill.
         connection.execute(
             'UPDATE magic SET "武功类型" = 1, "伤害类型" = 0, '
-            '"攻击范围类型" = 0, "消耗内力" = 50, "移动范围" = 5, '
+            '"棋戰投遞" = 4, "消耗内力" = 50, "移动范围" = 5, '
             '"杀伤范围" = 0, "杀伤内力" = 0 WHERE "编号" = 87'
         )
         for role_id, magic_id in ULTIMATES.items():

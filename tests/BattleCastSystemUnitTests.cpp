@@ -35,12 +35,11 @@ constexpr int TestDashHitFrameStep = 3;
 BattleCastConfig testCastConfig()
 {
     BattleCastConfig config;
-    config.castFrames = { 25, 30, 20, 25 };
-    config.baseCooldownFrames = { 105, 185, 115, 45 };
-    config.minimumCooldownFrames = { 60, 70, 70, 45 };
-    config.cooldownActPropertyDivisors = { 2, 1, 2, 0 };
+    config.castFrames = { 25, 20, 25 };
+    config.baseCooldownFrames = { 105, 115, 45 };
+    config.minimumCooldownFrames = { 60, 70, 45 };
+    config.cooldownActPropertyDivisors = { 2, 2, 0 };
     config.recoveryFrames = {
-        TestActionRecoveryFrames,
         TestActionRecoveryFrames,
         TestActionRecoveryFrames,
         TestDashMomentumFrames,
@@ -63,11 +62,10 @@ BattleCastSkillState skill(int id, int attackAreaType, double reach, bool forceR
 {
     BattleCastSkillState state;
     state.id = id;
-    state.attackAreaType = attackAreaType;
+    state.form = (attackAreaType == 0 && !forceRanged) ? BattleAttackForm::Melee : BattleAttackForm::Ranged;
     state.magicType = 1;
     state.reach = reach;
     state.selectDistance = 1;
-    state.forceRanged = forceRanged;
 
     return state;
 }
@@ -79,7 +77,7 @@ BattleActionSkillSeed actionSkillSeedFromCastSkill(const BattleCastSkillState& s
     seed.name = skill.name;
     seed.soundId = skill.soundId;
     seed.hurtType = skill.hurtType;
-    seed.attackAreaType = skill.attackAreaType;
+    seed.attackForm = skill.form;
     seed.magicType = skill.magicType;
     seed.visualEffectId = skill.visualEffectId;
     seed.selectDistance = skill.selectDistance;
@@ -548,12 +546,13 @@ TEST_CASE("BattleCastSystem_CommittedCastOnlyRequiresSelectedOperationConfig", "
 {
     auto input = basicInput();
     const auto fullConfig = input.config;
+    const int rangedIdx = battleOperationIndex(BattleOperationType::RangedProjectile);
     input.config = {};
-    input.config.castFrames[2] = fullConfig.castFrames[2];
-    input.config.baseCooldownFrames[2] = fullConfig.baseCooldownFrames[2];
-    input.config.minimumCooldownFrames[2] = fullConfig.minimumCooldownFrames[2];
-    input.config.cooldownActPropertyDivisors[2] = fullConfig.cooldownActPropertyDivisors[2];
-    input.config.recoveryFrames[2] = fullConfig.recoveryFrames[2];
+    input.config.castFrames[rangedIdx] = fullConfig.castFrames[rangedIdx];
+    input.config.baseCooldownFrames[rangedIdx] = fullConfig.baseCooldownFrames[rangedIdx];
+    input.config.minimumCooldownFrames[rangedIdx] = fullConfig.minimumCooldownFrames[rangedIdx];
+    input.config.cooldownActPropertyDivisors[rangedIdx] = fullConfig.cooldownActPropertyDivisors[rangedIdx];
+    input.config.recoveryFrames[rangedIdx] = fullConfig.recoveryFrames[rangedIdx];
     input.config.maxCooldownSpeed = fullConfig.maxCooldownSpeed;
     input.config.maximumSpeedCooldownReductionPct = fullConfig.maximumSpeedCooldownReductionPct;
     input.config.minimumCooldownAfterCastPadding = fullConfig.minimumCooldownAfterCastPadding;
@@ -571,9 +570,9 @@ TEST_CASE("BattleCastSystem_CommittedCastOnlyRequiresSelectedOperationConfig", "
 
     REQUIRE(result.decision.canCast);
     CHECK(result.decision.operationType == BattleOperationType::RangedProjectile);
-    CHECK(result.animation.castFrame == fullConfig.castFrames[2]);
-    CHECK(result.animation.cooldownFrames == fullConfig.baseCooldownFrames[2]);
-    CHECK(result.animation.recoveryFrames == fullConfig.recoveryFrames[2]);
+    CHECK(result.animation.castFrame == fullConfig.castFrames[rangedIdx]);
+    CHECK(result.animation.cooldownFrames == fullConfig.baseCooldownFrames[rangedIdx]);
+    CHECK(result.animation.recoveryFrames == fullConfig.recoveryFrames[rangedIdx]);
     REQUIRE(result.attackSpawnRequests.size() == 1);
     CHECK(result.attackSpawnRequests[0].initial.operationType == BattleOperationType::RangedProjectile);
 }
@@ -605,7 +604,7 @@ TEST_CASE("BattleCastSystem_CommittedCastReturnsAttackSpawnRequest", "[battle][c
     CHECK(request.initial.velocity.x > 0.0f);
     CHECK(request.initial.velocity.y == Catch::Approx(0.0f));
     CHECK(request.initial.totalFrame == 24);
-    CHECK_FALSE(request.initial.through);
+    CHECK(request.initial.through);
     CHECK_FALSE(result.decision.ultimate);
 }
 
@@ -615,7 +614,7 @@ TEST_CASE("BattleCastSystem_WaveRulesApplyOnlyToRangedOperations", "[battle][cas
     input.normalSkill.selectDistance = 6;
     for (const auto style : {BattleAttackForm::Fan, BattleAttackForm::Ring})
     {
-        input.normalSkill.rangedForm = style;
+        input.normalSkill.form = style;
         const auto ranged = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::RangedProjectile);
         REQUIRE(ranged.attackSpawnRequests.size() == 1);
         const auto& wave = ranged.attackSpawnRequests.front().initial;
@@ -637,8 +636,10 @@ TEST_CASE("BattleCastSystem_WaveRulesApplyOnlyToRangedOperations", "[battle][cas
 TEST_CASE("Conduction uses skill configuration and preserves stationary melee", "[battle][cast][conduction]")
 {
     auto input = basicInput();
-    input.normalSkill.rangedForm = BattleAttackForm::Chain;
-    input.normalSkill.conduction = {3, 175, 20};
+    input.normalSkill.form = BattleAttackForm::Chain;
+    input.attackTags.chain.normalBounces = 3;
+    input.attackTags.chain.bounceRangePixels = 175;
+    input.attackTags.chain.normalFalloffPct = 20;
     const auto ranged = BattleCastPlanner().commitSelectedCast(input, false, BattleOperationType::RangedProjectile);
     REQUIRE(ranged.attackSpawnRequests.size() == 1);
     const auto& payload = ranged.attackSpawnRequests.front().initial;
@@ -707,14 +708,13 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
     input.ultimateSkill.selectDistance = 4;
     input.unit.mp = input.unit.maxMp;
     const auto cast = [&](BattleOperationType operation, BattleAttackForm style, bool ultimate) {
-        input.ultimateSkill.rangedForm = style;
+        input.ultimateSkill.form = style;
         auto result = BattleCastPlanner().commitSelectedCast(input, input.ultimateSkill, ultimate, operation);
         REQUIRE(result.attackSpawnRequests.size() == 1);
         return result.attackSpawnRequests.front().initial;
     };
-    for (const auto operation : {BattleOperationType::RangedProjectile, BattleOperationType::HeavyCast})
     {
-        input.ultimateSkill.attackAreaType = operation == BattleOperationType::RangedProjectile ? 0 : 3;
+        const auto operation = BattleOperationType::RangedProjectile;
         const auto fan = cast(operation, Fan, true);
         CHECK(fan.damageKind == KysChess::BattleDamageKind::Skill);
         CHECK(fan.totalFrame == 36);
@@ -737,13 +737,10 @@ TEST_CASE("The delivered attack determines the ultimate bonus after range conver
         CHECK(chain.bounceDamageReductionPerBouncePct == 15);
         CHECK(chain.additionalHitStrengthPcts.empty());
     }
-    input.ultimateSkill.attackAreaType = 0;
-    const auto converted = cast(BattleOperationType::RangedProjectile, Ranged, true);
-    CHECK_FALSE(converted.through);
-    CHECK(converted.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
-    input.ultimateSkill.attackAreaType = 2;
-    CHECK(cast(BattleOperationType::RangedProjectile, Ring, true).additionalHitStrengthPcts
-        == std::vector<int>{20, 20});
+    const auto rangedUlt = cast(BattleOperationType::RangedProjectile, Ranged, true);
+    CHECK(rangedUlt.through);
+    CHECK(rangedUlt.additionalHitStrengthPcts == std::vector<int>{35, 35, 35});
+    CHECK(cast(BattleOperationType::RangedProjectile, Ring, true).additionalHitStrengthPcts.empty());
     const auto melee = cast(BattleOperationType::Melee, Chain, true);
     CHECK(melee.sharedMeleeSplashCount == 1);
     CHECK(melee.bounces == BattleAttackBounceCounts{});
@@ -779,9 +776,9 @@ TEST_CASE("A heavy ranged normal fires straight for its distance-based lifetime"
     auto result = BattleCastPlanner().commitSelectedCast(
         input,
         false,
-        BattleOperationType::HeavyCast);
+        BattleOperationType::RangedProjectile);
 
-    REQUIRE(result.decision.operationType == BattleOperationType::HeavyCast);
+    REQUIRE(result.decision.operationType == BattleOperationType::RangedProjectile);
     REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& request = result.attackSpawnRequests[0];
     CHECK(request.initial.position.x == Catch::Approx(82.0f));
@@ -790,7 +787,7 @@ TEST_CASE("A heavy ranged normal fires straight for its distance-based lifetime"
     CHECK(request.initial.totalFrame == 15);
     CHECK_FALSE(request.initial.track);
     CHECK(request.initial.preferredTargetUnitId == -1);
-    CHECK_FALSE(request.initial.through);
+    CHECK(request.initial.through);
     CHECK(request.initial.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit);
 }
 
@@ -884,7 +881,7 @@ TEST_CASE("BattleCastSystem_RangedAreaCastKeepsSideHitStrengths", "[battle][cast
     const auto& main = result.attackSpawnRequests.front();
     CHECK(main.provenance.mainProjectile);
     CHECK(main.initial.through);
-    CHECK(main.initial.additionalHitStrengthPcts == std::vector<int>{20, 20});
+    CHECK(main.initial.additionalHitStrengthPcts.empty());
     CHECK(main.initial.preferredTargetUnitId == -1);
 }
 
@@ -907,7 +904,7 @@ TEST_CASE("BattleCastSystem_RangedSpeedShortensFlightWithoutExtendingTravel", "[
     CHECK(main.velocity.norm() == Catch::Approx(24.0f));
     CHECK(main.totalFrame == 12);
     CHECK(main.velocity.norm() * main.totalFrame == Catch::Approx(288.0f));
-    CHECK(result.attackSpawnRequests.front().initial.additionalHitStrengthPcts == std::vector<int>{20, 20});
+    CHECK(result.attackSpawnRequests.front().initial.additionalHitStrengthPcts.empty());
 }
 
 TEST_CASE("A heavy ranged ultimate fires straight with the ranged contact hits", "[battle][cast]")
@@ -921,7 +918,7 @@ TEST_CASE("A heavy ranged ultimate fires straight with the ranged contact hits",
     auto result = BattleCastPlanner().commitSelectedCast(
         input,
         true,
-        BattleOperationType::HeavyCast);
+        BattleOperationType::RangedProjectile);
 
     REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& main = result.attackSpawnRequests.front();
@@ -949,7 +946,7 @@ TEST_CASE("A heavy ranged ultimate stays on one firing line with multiple target
     auto result = BattleCastPlanner().commitSelectedCast(
         input,
         true,
-        BattleOperationType::HeavyCast);
+        BattleOperationType::RangedProjectile);
 
     REQUIRE(result.attackSpawnRequests.size() == 1);
     const auto& main = result.attackSpawnRequests.front();
@@ -971,9 +968,9 @@ TEST_CASE("BattleCastSystem_ProjectileCastsUseExplicitProjectileSpawnOffset", "[
     auto heavyResult = BattleCastPlanner().commitSelectedCast(
         input,
         false,
-        BattleOperationType::HeavyCast);
+        BattleOperationType::RangedProjectile);
 
-    REQUIRE(heavyResult.decision.operationType == BattleOperationType::HeavyCast);
+    REQUIRE(heavyResult.decision.operationType == BattleOperationType::RangedProjectile);
     REQUIRE(heavyResult.attackSpawnRequests.size() == 1);
     CHECK(heavyResult.attackSpawnRequests[0].initial.position.x == Catch::Approx(118.0f));
     CHECK(heavyResult.attackSpawnRequests[0].initial.position.y == Catch::Approx(20.0f));
@@ -1058,7 +1055,7 @@ TEST_CASE("BattleCastSystem_DashCastCanEmitExplicitFollowUpSkillRequest", "[batt
     input.unit.dashHitCount = 1;
     input.unit.emitDashFollowUpSkillAttack = true;
     input.unit.dashFollowUpOperationType = BattleOperationType::RangedProjectile;
-    input.normalSkill = skill(114, 0, 137.5);
+    input.normalSkill = skill(114, 1, 137.5);
     input.normalSkill.selectDistance = 4;
     input.targetDistance = 220.0;
 
@@ -1113,7 +1110,7 @@ TEST_CASE("BattleCastSystem_AdvanceOperationCountAfterCommittedMeleeCast", "[bat
     CHECK(advanceOperationCountAfterCommittedCast(
               2,
               false,
-              BattleOperationType::HeavyCast,
+              BattleOperationType::RangedProjectile,
               TestStrengthenedMeleeOperationCountThreshold) == 2);
 }
 
@@ -1495,4 +1492,138 @@ TEST_CASE("BattleCastSystem_TrackedRootCastBindsEveryInitialRequestBeforeSpawn",
     CHECK(result.attackSpawnRequests[0].provenance.propagation
         == CastPropagationPolicy::SourceRules);
     CHECK(lifecycle.outstandingWork(cast.provenance.castId) == 2);
+}
+
+TEST_CASE("BattleActionCommitSystem_BlinkRecomputesChainVelocityForNewTargetDistance", "[battle][cast][blink][conduction]")
+{
+    auto castInput = basicInput();
+    castInput.unit.position = { 0.0f, 0.0f, 0.0f };
+    castInput.targetUnitId = 2;
+    castInput.targetPosition = { 120.0f, 0.0f, 0.0f };
+    castInput.targetDistance = 120.0;
+    castInput.normalSkill = skill(116, 1, 400.0);
+    castInput.normalSkill.form = BattleAttackForm::Chain;
+    castInput.normalSkill.selectDistance = 6;
+
+    auto cast = BattleCastPlanner().commitSelectedCast(castInput, false, BattleOperationType::RangedProjectile);
+    REQUIRE(cast.attackSpawnRequests.size() == 1);
+    CHECK(cast.attackSpawnRequests[0].initial.attackForm == BattleAttackForm::Chain);
+    CHECK(cast.attackSpawnRequests[0].initial.totalFrame == 2);
+
+    BattleRuntimeUnits units;
+    units.append(BattleRuntimeUnitRecord{
+        .core = { .id = 1, .team = 0, .alive = true, .motion = { .position = { 0.0f, 0.0f, 0.0f }, .facing = { 1.0f, 0.0f, 0.0f } } },
+    });
+    units.append(BattleRuntimeUnitRecord{
+        .core = { .id = 2, .team = 1, .alive = true, .vitals = { .hp = 100, .maxHp = 100 }, .stats = { .defence = 100 }, .motion = { .position = { 120.0f, 0.0f, 0.0f } } },
+    });
+    units.append(BattleRuntimeUnitRecord{
+        .core = { .id = 3, .team = 1, .alive = true, .vitals = { .hp = 20, .maxHp = 20 }, .stats = { .defence = 10 }, .motion = { .position = { 500.0f, 0.0f, 0.0f } } },
+    });
+
+    BattleActionCommitInput commitInput;
+    commitInput.sourceUnitId = 1;
+    commitInput.hasCast = true;
+    commitInput.cast = std::move(cast);
+    commitInput.committedFacing = { 1.0f, 0.0f, 0.0f };
+    commitInput.mobility = KysChess::CastMobilityPolicy::BlinkAttack;
+    commitInput.blinkUseWeakestTarget = true;
+    commitInput.blinkReach = 300.0;
+    commitInput.blinkGeometry.currentGridX = 0;
+    commitInput.blinkGeometry.currentGridY = 0;
+    commitInput.blinkGeometry.cells.push_back({
+        .gridX = 5,
+        .gridY = 0,
+        .position = { 220.0f, 0.0f, 0.0f },
+        .walkable = true,
+        .occupied = false,
+    });
+
+    BattleRuntimeRandom random(7);
+    const auto result = BattleActionCommitSystem().commit(commitInput, units, random);
+    REQUIRE(result.blinkTeleports.size() == 1);
+    REQUIRE(result.attackSpawnRequests.size() == 1);
+    const auto& chain = result.attackSpawnRequests[0].initial;
+    CHECK(chain.preferredTargetUnitId == 3);
+    CHECK(chain.totalFrame == 2);
+    const Pointf endPos = chain.position + chain.velocity * 2.0f;
+    CHECK(endPos.x == Catch::Approx(500.0f));
+    CHECK(endPos.y == Catch::Approx(0.0f));
+}
+
+TEST_CASE("BattleActionCommitSystem_BlinkAimsDualWieldChainFollowUpAtItsOwnTarget", "[battle][cast][blink][conduction][dual_wield]")
+{
+    auto castInput = basicInput();
+    castInput.unit.position = { 0.0f, 0.0f, 0.0f };
+    castInput.targetUnitId = 2;
+    castInput.targetPosition = { 120.0f, 0.0f, 0.0f };
+    castInput.targetDistance = 120.0;
+    castInput.normalSkill = skill(116, 1, 400.0);
+    castInput.normalSkill.form = BattleAttackForm::Chain;
+    castInput.normalSkill.selectDistance = 6;
+
+    auto cast = BattleCastPlanner().commitSelectedCast(castInput, false, BattleOperationType::RangedProjectile);
+    REQUIRE(cast.attackSpawnRequests.size() == 1);
+    cast.attackSpawnRequests[0].provenance.mainProjectile = true;
+
+    BattleRuntimeUnits units;
+    units.append(BattleRuntimeUnitRecord{
+        .core = { .id = 1, .team = 0, .alive = true, .motion = { .position = { 0.0f, 0.0f, 0.0f }, .facing = { 1.0f, 0.0f, 0.0f } } },
+    });
+    units.append(BattleRuntimeUnitRecord{
+        .core = { .id = 2, .team = 1, .alive = true, .vitals = { .hp = 100, .maxHp = 100 }, .stats = { .defence = 100 }, .motion = { .position = { 120.0f, 0.0f, 0.0f } } },
+    });
+    // Weakest enemy on the +X side (blink destination target).
+    units.append(BattleRuntimeUnitRecord{
+        .core = { .id = 3, .team = 1, .alive = true, .vitals = { .hp = 20, .maxHp = 20 }, .stats = { .defence = 10 }, .motion = { .position = { 500.0f, 0.0f, 0.0f } } },
+    });
+    // Alternate enemy on the -X side (selected by 左右互搏 before blink retargeting).
+    units.append(BattleRuntimeUnitRecord{
+        .core = { .id = 4, .team = 1, .alive = true, .vitals = { .hp = 100, .maxHp = 100 }, .stats = { .defence = 100 }, .motion = { .position = { -150.0f, 60.0f, 0.0f } } },
+    });
+
+    BattleActionCommitInput commitInput;
+    commitInput.sourceUnitId = 1;
+    commitInput.hasCast = true;
+    commitInput.cast = std::move(cast);
+    commitInput.committedFacing = { 1.0f, 0.0f, 0.0f };
+    commitInput.normalAttackActType = 1;
+    commitInput.delayedAlternateAttack = KysChess::DelayedAlternateAttackBehavior{
+        .delayFrames = 5,
+        .damagePct = 50,
+        .attackerBlockGainChancePct = 50,
+    };
+    commitInput.mobility = KysChess::CastMobilityPolicy::BlinkAttack;
+    commitInput.blinkUseWeakestTarget = true;
+    commitInput.blinkReach = 300.0;
+    commitInput.blinkGeometry.currentGridX = 0;
+    commitInput.blinkGeometry.currentGridY = 0;
+    commitInput.blinkGeometry.cells.push_back({
+        .gridX = 5,
+        .gridY = 0,
+        .position = { 220.0f, 0.0f, 0.0f },
+        .walkable = true,
+        .occupied = false,
+    });
+
+    BattleRuntimeRandom random(7);
+    const auto result = BattleActionCommitSystem().commit(commitInput, units, random);
+    REQUIRE(result.blinkTeleports.size() == 1);
+    REQUIRE(result.attackSpawnRequests.size() == 2);
+
+    const auto& mainChain = result.attackSpawnRequests[0].initial;
+    const auto& followUpChain = result.attackSpawnRequests[1].initial;
+    CHECK(mainChain.preferredTargetUnitId == 3);
+    CHECK(mainChain.totalFrame == 2);
+    const Pointf mainEnd = mainChain.position + mainChain.velocity * 2.0f;
+    CHECK(mainEnd.x == Catch::Approx(500.0f));
+    CHECK(mainEnd.y == Catch::Approx(0.0f));
+
+    CHECK(followUpChain.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp);
+    CHECK(followUpChain.preferredTargetUnitId == 4);
+    CHECK(followUpChain.requirePreferredTarget);
+    CHECK(followUpChain.totalFrame == 2);
+    const Pointf followUpEnd = followUpChain.position + followUpChain.velocity * 2.0f;
+    CHECK(followUpEnd.x == Catch::Approx(-150.0f));
+    CHECK(followUpEnd.y == Catch::Approx(60.0f));
 }

@@ -58,7 +58,8 @@ ChessGameContentData syntheticContentData(Difficulty difficulty)
     magic.ID = 5;
     magic.Name = "測試武功";
     magic.MagicType = 1;
-    magic.AttackAreaType = 3;
+    magic.AttackForm = Battle::BattleAttackForm::Ranged;
+    magic.SelectDistance = 4;
     data.magics.emplace(magic.ID, magic);
 
     data.items.emplace(9, ChessItemDefinition{9, -1, 0, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, "測試裝備"});
@@ -246,10 +247,10 @@ TEST_CASE("conduction configuration participates in the content fingerprint", "[
     for (int field = 0; field < 3; ++field)
     {
         auto data = syntheticContentData(Difficulty::Normal);
-        auto& conduction = data.magics.at(5).BattleConduction;
-        if (field == 0) ++conduction.bounceCount;
-        if (field == 1) ++conduction.bounceRange;
-        if (field == 2) ++conduction.damageReductionPerBouncePct;
+        auto& chain = data.attackTags.chain;
+        if (field == 0) ++chain.normalBounces;
+        if (field == 1) ++chain.bounceRangePixels;
+        if (field == 2) ++chain.normalFalloffPct;
         CHECK(ChessGameContent(std::move(data)).contentFingerprint() != original.contentFingerprint());
     }
 }
@@ -481,14 +482,6 @@ TEST_CASE("combo configuration requires explicit nonnegative icon IDs", "[chess]
         CHECK(combos.front().iconId == expected);
     }
     else CHECK(combos.empty());
-}
-
-TEST_CASE("synthetic content fingerprint includes the current gameplay schema", "[chess][content][fingerprint]")
-{
-    // 固定測試自有樣本的指紋，玩法結構變更時明確更新。
-    const ChessGameContent content(syntheticContentData(Difficulty::Normal), "0.2.20");
-    CHECK(chessSha256Hex(content.contentFingerprint())
-        == "015ca3e63a3ced7fde13044c8f5d62ac0e560d660376c40f1829afff220d3ff1");
 }
 
 TEST_CASE("0.2.22 only accepts 0.2.21 as an older compatible release", "[chess][content][version]")

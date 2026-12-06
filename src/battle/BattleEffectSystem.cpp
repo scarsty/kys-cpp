@@ -1469,6 +1469,7 @@ bool requiresExactRuntimePhaseQuery(const EffectRule& rule)
             return (cast->rangeMode && cast->rangeMode != CastRangeMode::Preserve)
                 || cast->projectileSpeedPct > 0
                 || cast->selectDistanceOverride > 0
+                || cast->travelPct > 0
                 || cast->additionalProjectiles > 0
                 || cast->mobility != CastMobilityPolicy::Preserve;
         }
@@ -3322,6 +3323,7 @@ ModifyCastEffectCommand prepareModifyCast(
         .rangeMode = action.rangeMode,
         .projectileSpeedPct = action.projectileSpeedPct,
         .selectDistanceOverride = action.selectDistanceOverride,
+        .travelPct = action.travelPct,
         .additionalProjectiles = action.additionalProjectiles,
         .mobility = action.mobility,
         .autoUltimate = action.autoUltimate,

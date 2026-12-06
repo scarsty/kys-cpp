@@ -11,14 +11,12 @@ enum class BattleOperationType;
 enum class BattleAttackForm;
 
 double battleAttackReach(
-    BattleOperationType operation,
     BattleAttackForm form,
     int selectDistance,
     const BattleMovementConfig& movement,
     const BattleCastGeometry& cast,
     const BattleAttackTagConfig& tags,
-    double meleeAttackHitRadius,
-    double heavyAttackReach);
+    double meleeAttackHitRadius);
 
 class BattleGeometry
 {

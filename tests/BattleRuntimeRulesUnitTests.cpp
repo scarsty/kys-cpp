@@ -27,9 +27,8 @@ TEST_CASE("BattleRuntimeRules_HadesRulesDeriveCurrentSceneValuesFromGrid")
     REQUIRE(rules.rescueCounterAttack.skillId == 1);
     REQUIRE(rules.rescueCounterAttack.projectileSpeed == SceneProjectileSpeed);
     REQUIRE(rules.rescueCounterAttack.meleeAttackEffectOffset == SceneTileWidth * 2.0);
-    REQUIRE(rules.castConfig.recoveryFrames[0] == 4);
-    REQUIRE(rules.castConfig.recoveryFrames[3] == 5);
+    REQUIRE(rules.castConfig.recoveryFrames[battleOperationIndex(BattleOperationType::Melee)] == 4);
+    REQUIRE(rules.castConfig.recoveryFrames[battleOperationIndex(BattleOperationType::Dash)] == 5);
     REQUIRE(rules.movementConfig.dashFrames == 5);
-    REQUIRE(rules.action.heavyAttackReach == SceneTileWidth * 4.0);
     REQUIRE(rules.action.projectileBounceRange == 90);
 }

@@ -203,7 +203,7 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
         bool actionDashActive = false;
         if (!frozenThisFrame && unit.operationType == BattleOperationType::Dash && unit.haveAction)
         {
-            const auto operation = static_cast<int>(unit.operationType);
+            const auto operation = battleOperationIndex(unit.operationType);
             assert(operation >= 0 && operation < static_cast<int>(state.action.castConfig.castFrames.size()));
             const int dashStartFrame = state.action.castConfig.castFrames[operation];
             const int dashEndFrame = dashStartFrame + state.movement.config.dashFrames;

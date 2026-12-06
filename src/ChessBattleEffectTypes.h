@@ -1052,6 +1052,7 @@ struct ModifyCastAction
     std::optional<CastRangeMode> rangeMode;
     int projectileSpeedPct = 0;
     int selectDistanceOverride = 0;
+    int travelPct = 0;
     int additionalProjectiles = 0;
     CastMobilityPolicy mobility = CastMobilityPolicy::Preserve;
     std::optional<AutoUltimateCastRequest> autoUltimate;

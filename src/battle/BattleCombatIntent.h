@@ -15,15 +15,13 @@ inline constexpr int DefaultForcedRangedSelectDistance = 6;
 
 struct BattleSkillDeliverySettings
 {
-    int attackAreaType{};
+    BattleAttackForm form{};
     int selectDistance{};
     int projectileSpeedPct{};
-    BattleAttackForm rangedForm{};
-    bool forceRanged{};
 };
 
 BattleSkillDeliverySettings battleSkillDeliverySettings(
-    int area, int selectDistance, int projectileSpeedPct, BattleAttackForm rangedForm, const ModifyCastAction* rangeOverride);
+    BattleAttackForm form, int selectDistance, int projectileSpeedPct, const ModifyCastAction* rangeOverride);
 
 struct BattleSkillState
 {

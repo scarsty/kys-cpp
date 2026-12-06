@@ -43,36 +43,21 @@ BattleMovementConfig deriveMovementConfig(const BattleMovementGeometry& geometry
 }  // namespace
 
 double battleAttackReach(
-    BattleOperationType operation,
     BattleAttackForm form,
     int selectDistance,
     const BattleMovementConfig& movement,
     const BattleCastGeometry& cast,
     const BattleAttackTagConfig& tags,
-    double meleeAttackHitRadius,
-    double heavyAttackReach)
+    double meleeAttackHitRadius)
 {
-    // Rings expand from around the caster; cast range is based on melee reach while the wave front can pass over the frontline.
+    // Rings expand from around the caster; cast range uses the configured ring reach while the wave front can pass over the frontline.
     if (form == BattleAttackForm::Ring)
-        return std::min(movement.maxRangedReach, movement.meleeAttackReach + movement.tileWidth * tags.ring.extraReachTiles);
-    double reach{};
-    switch (operation)
-    {
-    case BattleOperationType::Melee:
-        reach = movement.meleeAttackReach;
-        break;
-    case BattleOperationType::HeavyCast:
-        reach = heavyAttackReach;
-        break;
-    case BattleOperationType::RangedProjectile:
-    {
-        const double safetyMargin = meleeAttackHitRadius - movement.tileWidth / 2.0;
-        reach = std::max(movement.tileWidth * 2.0,
-            cast.projectileSpawnOffset + battleProjectileTravelDistance(cast, selectDistance) - safetyMargin);
-        break;
-    }
-    default: assert(false); break;
-    }
+        return std::min(movement.maxRangedReach, tags.ring.castReachPixels);
+    if (form == BattleAttackForm::Melee)
+        return std::min(movement.maxRangedReach, movement.meleeAttackReach);
+    const double safetyMargin = meleeAttackHitRadius - movement.tileWidth / 2.0;
+    const double reach = std::max(movement.tileWidth * 2.0,
+        cast.projectileSpawnOffset + battleProjectileTravelDistance(cast, selectDistance) - safetyMargin);
     return std::min(movement.maxRangedReach, reach);
 }
 

@@ -116,6 +116,24 @@ struct CopyLivingAttack final : GameplayEffectDefinition
     }
 };
 
+struct WaveRadiusBonus final : GameplayEffectDefinition
+{
+    int 百分比{};
+    static constexpr std::string_view Name = "擴散半徑加成";
+    static constexpr auto Parameters = std::array<Parameter<WaveRadiusBonus>, 1>{
+        {Parameter<WaveRadiusBonus>{{"百分比", 1, 1000}, &WaveRadiusBonus::百分比}}};
+    std::string_view name() const override { return Name; }
+    std::vector<EffectRule> buildRules() const override
+    {
+        return {EffectRule{.event = EffectEvent::CastPlanned,
+                           .actions = {EffectAction{.value = ModifyCastAction{.travelPct = 100 + 百分比}}}}};
+    }
+    std::string describe(EffectDescriptionStyle) const override
+    {
+        return std::format("擴散半徑+{}%", 百分比);
+    }
+};
+
 struct RangedAttack final : GameplayEffectDefinition
 {
     static constexpr std::string_view Name = "武功遠程化";
@@ -1156,6 +1174,7 @@ void appendAttackEffects(std::vector<GameplayEffectRegistration>& entries)
     entries.push_back(registration<SideAttacks>());
     entries.push_back(registration<PiercingFan>());
     entries.push_back(registration<CopyLivingAttack>());
+    entries.push_back(registration<WaveRadiusBonus>());
     entries.push_back(registration<RangedAttack>());
     entries.push_back(registration<MeleeNormalAttack>());
     entries.push_back(registration<HitIgnoreDefence>());

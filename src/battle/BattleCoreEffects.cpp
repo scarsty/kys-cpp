@@ -1561,11 +1561,16 @@ void queueFreeChildCast(
         child.provenance.ultimate,
         childCommands);
     const auto& childSkill = CoreDetail::selectedCastSkill(*input, child.provenance.ultimate);
-    const bool forcedRanged = childSkill.forceRanged
-        && (childSkill.attackAreaType == 0 || childSkill.attackAreaType == 3);
-    pending.operationType = forcedRanged
-        ? BattleOperationType::RangedProjectile
-        : parentContext.operationType;
+    if (parentContext.operationType == BattleOperationType::Dash && !preparation.rangeMode)
+    {
+        pending.operationType = BattleOperationType::Dash;
+    }
+    else
+    {
+        pending.operationType = childSkill.operation() != BattleOperationType::None
+            ? childSkill.operation()
+            : parentContext.operationType;
+    }
     auto cast = BattleCastPlanner().commitSelectedCast(
         *input,
         childSkill,

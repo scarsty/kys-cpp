@@ -101,7 +101,20 @@ bool loadDatabaseRecords(
         data.roles.emplace(definition.ID, std::move(definition));
     }
 
-    auto magics = database.query("select 棋戰特效, 棋戰出招音效, 命中音效, magic.* , 棋戰投遞, 棋戰彈速, 棋戰傳導跳數, 棋戰傳導距離, 棋戰傳導衰減 from magic");
+    auto magicSchema = database.query("pragma table_info(magic)");
+    while (magicSchema.isValid() && magicSchema.step())
+    {
+        if (text(magicSchema, 1) == "攻击范围类型")
+        {
+            emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
+                "武學資料表仍含舊欄位「攻击范围类型」，請先執行 migrate_attack_form_cleanup.py 遷移");
+            return false;
+        }
+    }
+
+    auto magics = database.query(
+        "select 棋戰特效, 棋戰出招音效, 命中音效, 编号, 名称, 出招音效, 武功类型, 武功动画, 伤害类型, "
+        "消耗内力, 敌人中毒, 移动范围, 杀伤范围, 加内力, 杀伤内力, 棋戰投遞, 棋戰彈速 from magic");
     if (!magics.isValid())
     {
         emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料", "武學資料表無效");
@@ -119,26 +132,22 @@ bool loadDatabaseRecords(
         definition.MagicType = magics.getColumnInt(6);
         definition.EffectID = magics.getColumnInt(7);
         definition.HurtType = magics.getColumnInt(8);
-        definition.AttackAreaType = magics.getColumnInt(9);
-        definition.NeedMP = magics.getColumnInt(10);
-        definition.WithPoison = magics.getColumnInt(11);
-        definition.SelectDistance = magics.getColumnInt(12);
-        definition.AttackDistance = magics.getColumnInt(13);
-        definition.AddMP = magics.getColumnInt(14);
-        definition.HurtMP = magics.getColumnInt(15);
-        const int rangedForm = magics.getColumnInt(magics.getColumnCount() - 5);
-        if (rangedForm < 0 || rangedForm > static_cast<int>(Battle::BattleAttackForm::Ring)
-            || rangedForm == static_cast<int>(Battle::BattleAttackForm::Fan))
+        definition.NeedMP = magics.getColumnInt(9);
+        definition.WithPoison = magics.getColumnInt(10);
+        definition.SelectDistance = magics.getColumnInt(11);
+        definition.AttackDistance = magics.getColumnInt(12);
+        definition.AddMP = magics.getColumnInt(13);
+        definition.HurtMP = magics.getColumnInt(14);
+        const int attackForm = magics.getColumnInt(15);
+        if (attackForm < 0 || attackForm > static_cast<int>(Battle::BattleAttackForm::Melee)
+            || attackForm == static_cast<int>(Battle::BattleAttackForm::Fan))
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
-                std::format("武功 {} 棋戰投遞無效：{}", definition.ID, rangedForm));
+                std::format("武功 {} 棋戰投遞無效：{}", definition.ID, attackForm));
             return false;
         }
-        definition.RangedAttackForm = static_cast<Battle::BattleAttackForm>(rangedForm);
-        definition.BattleProjectileSpeedPct = magics.getColumnInt(magics.getColumnCount() - 4);
-        definition.BattleConduction.bounceCount = magics.getColumnInt(magics.getColumnCount() - 3);
-        definition.BattleConduction.bounceRange = magics.getColumnInt(magics.getColumnCount() - 2);
-        definition.BattleConduction.damageReductionPerBouncePct = magics.getColumnInt(magics.getColumnCount() - 1);
+        definition.AttackForm = static_cast<Battle::BattleAttackForm>(attackForm);
+        definition.BattleProjectileSpeedPct = magics.getColumnInt(16);
         if (!definition.Name.empty() && definition.BattleVisualEffectID < 0)
         {
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "遊戲資料",
@@ -475,27 +484,26 @@ static std::optional<Battle::BattleAttackTagConfig> loadChessAttackTags(
         read("近戰", "濺射半徑像素", tags.melee.splashRadius, 0, 10000);
         read("近戰", "護身幀數", tags.melee.guardFrames, 0, 10000);
         read("近戰", "護身減傷百分比", tags.melee.guardReductionPct, 0, 100);
+        read("遠程", "基礎射程像素", tags.ranged.baseTravelPixels, 1.0, 10000.0);
+        read("遠程", "每格射程像素", tags.ranged.travelPerTilePixels, 0.0, 10000.0);
         read("遠程", "末段衰減百分比", tags.ranged.travelDecayPct, 0, 100);
         read("遠程", "絕招追加擊數", tags.ranged.ultimateFollowUp.count, 0, 100);
         read("遠程", "絕招追加每擊威力百分比", tags.ranged.ultimateFollowUp.strengthPct, 0, 1000);
         read("扇形", "末段衰減百分比", tags.fan.travelDecayPct, 0, 100);
-        read("扇形", "普攻行程倍率百分比", tags.fan.normalTravelPct, 1, 1000);
-        read("扇形", "絕招行程倍率百分比", tags.fan.ultimateTravelPct, 1, 1000);
+        read("扇形", "普攻額外行程像素", tags.fan.normalExtraTravelPixels, -10000.0, 10000.0);
+        read("扇形", "絕招額外行程像素", tags.fan.ultimateExtraTravelPixels, -10000.0, 10000.0);
         read("扇形", "半寬與距離比", tags.fan.slope, 0.0f, 10.0f);
+        read("環形", "出招距離像素", tags.ring.castReachPixels, 1.0, 10000.0);
         read("環形", "末段衰減百分比", tags.ring.travelDecayPct, 0, 100);
-        read("環形", "行程倍率百分比", tags.ring.travelPct, 1, 1000);
         read("環形", "普攻波速倍率百分比", tags.ring.normalSpeedPct, 1, 1000);
         read("環形", "絕招主擊威力加成百分比", tags.ring.ultimateBonusPct, 0, 1000);
-        read("環形", "出招距離額外格數", tags.ring.extraReachTiles, 0.0, 100.0);
         read("連鎖", "末段衰減百分比", tags.chain.travelDecayPct, 0, 100);
-        read("連鎖", "基礎跳數調整", tags.chain.bounceCountOffset, -100, 100);
-        read("連鎖", "跳躍距離倍率百分比", tags.chain.rangeMultiplierPct, 1, 1000);
-        read("連鎖", "每跳衰減倍率百分比", tags.chain.falloffMultiplierPct, 0, 1000);
-        read("連鎖", "絕招額外跳數", tags.chain.ultimateExtraBounces, 0, 100);
-        read("連鎖", "絕招每跳衰減倍率百分比", tags.chain.ultimateFalloffMultiplierPct, 0, 1000);
+        read("連鎖", "普攻跳數", tags.chain.normalBounces, 0, 100);
+        read("連鎖", "絕招跳數", tags.chain.ultimateBounces, 0, 100);
+        read("連鎖", "跳躍距離像素", tags.chain.bounceRangePixels, 1, 10000);
+        read("連鎖", "普攻每跳衰減百分點", tags.chain.normalFalloffPct, 0, 100);
+        read("連鎖", "絕招每跳衰減百分點", tags.chain.ultimateFalloffPct, 0, 100);
         read("連鎖", "絕招首擊威力百分比", tags.chain.ultimateOpeningStrengthPct, 0, 1000);
-        read("範圍追加", "擊數", tags.areaFollowUp.count, 0, 100);
-        read("範圍追加", "每擊威力百分比", tags.areaFollowUp.strengthPct, 0, 1000);
         return tags;
     }
     catch (const std::runtime_error& ex)

@@ -9,26 +9,12 @@
 
 namespace KysChess::Battle
 {
-// Values for Ranged, Chain, and Ring map to the chess delivery column; Fan is specified by cast effects.
+// Values map to the chess delivery column (棋戰投遞); Fan is applied by cast effects.
 enum class BattleAttackForm { Ranged = 0, Fan = 1, Chain = 2, Ring = 3, Melee = 4 };
 
-inline constexpr BattleOperationType battleSkillOperation(int area, bool forceRanged = false)
+inline constexpr BattleOperationType battleSkillOperation(BattleAttackForm form)
 {
-    switch (area)
-    {
-    case 0: return forceRanged ? BattleOperationType::RangedProjectile : BattleOperationType::Melee;
-    case 1:
-    case 2: return BattleOperationType::RangedProjectile;
-    case 3: return forceRanged ? BattleOperationType::RangedProjectile : BattleOperationType::HeavyCast;
-    default: return BattleOperationType::None;
-    }
-}
-
-inline constexpr BattleAttackForm resolveBattleAttackForm(BattleOperationType operation, BattleAttackForm rangedForm)
-{
-    if (operation == BattleOperationType::Melee || operation == BattleOperationType::Dash) return BattleAttackForm::Melee;
-    assert(operation == BattleOperationType::HeavyCast || operation == BattleOperationType::RangedProjectile);
-    return rangedForm;
+    return form == BattleAttackForm::Melee ? BattleOperationType::Melee : BattleOperationType::RangedProjectile;
 }
 
 struct BattleConductionConfig
@@ -62,6 +48,8 @@ struct BattleAttackTagConfig
 
     struct Ranged
     {
+        double baseTravelPixels = 180.0;
+        double travelPerTilePixels = 36.0;
         int travelDecayPct = 30;
         BattleAttackFollowUpConfig ultimateFollowUp{3, 35};
     } ranged;
@@ -69,32 +57,29 @@ struct BattleAttackTagConfig
     struct Fan
     {
         int travelDecayPct = 30;
-        int normalTravelPct = 100;
-        int ultimateTravelPct = 150;
+        double normalExtraTravelPixels = 0.0;
+        double ultimateExtraTravelPixels = 144.0;
         float slope = 0.36f;
     } fan;
 
     struct Ring
     {
+        double castReachPixels = 135.0;
         int travelDecayPct = 80;
-        int travelPct = 100;
         int normalSpeedPct = 80;
         int ultimateBonusPct = 30;
-        double extraReachTiles = 1.0;
     } ring;
 
     struct Chain
     {
         int travelDecayPct = 30;
-        int bounceCountOffset = 0;
-        int rangeMultiplierPct = 100;
-        int falloffMultiplierPct = 100;
-        int ultimateExtraBounces = 1;
-        int ultimateFalloffMultiplierPct = 60;
+        int normalBounces = 2;
+        int ultimateBounces = 3;
+        int bounceRangePixels = 220;
+        int normalFalloffPct = 25;
+        int ultimateFalloffPct = 15;
         int ultimateOpeningStrengthPct = 130;
     } chain;
-
-    BattleAttackFollowUpConfig areaFollowUp{2, 20};
 
     constexpr int travelDecayPct(BattleAttackForm form) const
     {
@@ -110,11 +95,9 @@ struct BattleAttackTagConfig
         return 0;
     }
 
-    constexpr BattleAttackFollowUpConfig followUp(BattleAttackForm form, bool ultimate, bool hasAreaHits) const
+    constexpr BattleAttackFollowUpConfig followUp(BattleAttackForm form, bool ultimate) const
     {
-        if (form == BattleAttackForm::Melee) return {};
-        if (form == BattleAttackForm::Ranged && ultimate) return ranged.ultimateFollowUp;
-        return hasAreaHits ? areaFollowUp : BattleAttackFollowUpConfig{};
+        return form == BattleAttackForm::Ranged && ultimate ? ranged.ultimateFollowUp : BattleAttackFollowUpConfig{};
     }
 };
 
@@ -123,11 +106,10 @@ inline constexpr bool isBattleWave(BattleAttackForm style)
     return style == BattleAttackForm::Fan || style == BattleAttackForm::Ring;
 }
 
-inline constexpr int battleAttackTravelPct(const BattleAttackTagConfig& tags, BattleAttackForm form, bool ultimate)
+inline constexpr double battleAttackExtraTravelPixels(const BattleAttackTagConfig& tags, BattleAttackForm form, bool ultimate)
 {
-    if (form == BattleAttackForm::Fan) return ultimate ? tags.fan.ultimateTravelPct : tags.fan.normalTravelPct;
-    if (form == BattleAttackForm::Ring) return tags.ring.travelPct;
-    return 100;
+    if (form == BattleAttackForm::Fan) return ultimate ? tags.fan.ultimateExtraTravelPixels : tags.fan.normalExtraTravelPixels;
+    return 0.0;
 }
 
 inline constexpr double battleAttackTravelSpeed(const BattleAttackTagConfig& tags, BattleAttackForm form,
@@ -146,14 +128,12 @@ inline constexpr std::int64_t battleTravelStrength(std::int64_t strength, int de
     return (strength / denominator) * numerator + (strength % denominator) * numerator / denominator;
 }
 
-inline constexpr BattleConductionConfig battleChainDelivery(const BattleAttackTagConfig::Chain& tags,
-    const BattleConductionConfig& skill, bool ultimate)
+inline constexpr BattleConductionConfig battleChainDelivery(const BattleAttackTagConfig::Chain& tags, bool ultimate)
 {
-    const int ultimateFalloffPct = ultimate ? tags.ultimateFalloffMultiplierPct : 100;
     return {
-        std::max(0, skill.bounceCount + tags.bounceCountOffset) + (ultimate ? tags.ultimateExtraBounces : 0),
-        std::max(1, (skill.bounceRange * tags.rangeMultiplierPct + 50) / 100),
-        std::min(100, (skill.damageReductionPerBouncePct * tags.falloffMultiplierPct * ultimateFalloffPct + 5000) / 10000),
+        ultimate ? tags.ultimateBounces : tags.normalBounces,
+        tags.bounceRangePixels,
+        ultimate ? tags.ultimateFalloffPct : tags.normalFalloffPct,
     };
 }
 }

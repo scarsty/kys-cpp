@@ -339,18 +339,20 @@ inline void controlButton(UiRect frame, const std::string& caption, int fontSize
     controlLabel(frame, caption, fontSize, color, symbol, symbolColor, iconSize);
 }
 
-inline void page(const std::string& title, const std::string& hint = { }, int headingSize = Type::pageTitle)
+inline int page(const std::string& title, const std::string& hint = { }, int headingSize = Type::pageTitle)
 {
     auto* engine = Engine::getInstance();
     const int width = engine->getUIWidth();
     const int height = engine->getUIHeight();
     panel(16, 16, width - 32, 52);
-    const int titleSize = std::min(headingSize, (width - 288) * 2 / std::max(1, Font::getTextDrawSize(title)));
+    const int titleUnits = Font::getTextDrawSize(title);
+    const int titleSize = std::min(headingSize, (width - 288) * 2 / std::max(1, titleUnits));
     Font::getInstance()->draw(title, titleSize, 32, 30, gold);
     if (!hint.empty())
     {
         Font::getInstance()->draw(hint, 18, 96, height - 40, muted);
     }
+    return 32 + (titleUnits * titleSize + 1) / 2;
 }
 
 struct ActionFooter
@@ -374,9 +376,9 @@ inline UiRect modalFrame()
     return UiRect{ 328, 234, 624, 252 };
 }
 
-inline void modalShell(UiRect frame, const std::string& title)
+inline void modalShell(UiRect frame, const std::string& title, bool closable = false)
 {
     panel(frame.x, frame.y, frame.w, frame.h, modalFill);
-    label(title, Type::pageTitle, frame.x + 32, frame.y + 28, gold, frame.w - 64);
+    label(title, Type::pageTitle, frame.x + 32, frame.y + 28, gold, frame.w - (closable ? 100 : 64));
 }
 }    // namespace KysChess::ChessUiStyle

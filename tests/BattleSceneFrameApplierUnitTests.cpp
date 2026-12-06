@@ -1275,3 +1275,52 @@ TEST_CASE("Ordinary damage merges across attackers and replaces stale text witho
     CHECK(fixture.textEffects[0].DamageAmount == 1);
     CHECK(fixture.textEffects[0].Frame == 0);
 }
+
+TEST_CASE("Bouncing waves stay on their current frame while non-wave projectiles finish", "[battle][scene_frame_applier][wave][bounce]")
+{
+    ApplierFixture fixture;
+    BattleVisualEvent waveSpawn;
+    waveSpawn.type = BattleVisualEventType::ProjectileSpawned;
+    waveSpawn.effectId = 200;
+    waveSpawn.sourceUnitId = 0;
+    waveSpawn.targetUnitId = 1;
+    waveSpawn.attackForm = BattleAttackForm::Ring;
+    waveSpawn.through = true;
+    waveSpawn.durationFrames = 40;
+    waveSpawn.position = { 0, 0 };
+    waveSpawn.velocity = { 10, 0 };
+
+    BattleVisualEvent chainSpawn = waveSpawn;
+    chainSpawn.effectId = 201;
+    chainSpawn.attackForm = BattleAttackForm::Chain;
+    chainSpawn.through = false;
+
+    BattlePresentationFrame frame;
+    frame.visualEvents = { waveSpawn, chainSpawn };
+    fixture.applier.apply(frame, fixture.effects);
+    for (int i = 0; i < 2; ++i)
+    {
+        advanceBattlePresentationEffects(fixture.attackEffects, true);
+    }
+
+    BattleVisualEvent waveBounce = waveSpawn;
+    waveBounce.type = BattleVisualEventType::ProjectileBounced;
+    BattleVisualEvent chainBounce = chainSpawn;
+    chainBounce.type = BattleVisualEventType::ProjectileBounced;
+    frame.visualEvents = { waveBounce, chainBounce };
+    fixture.applier.apply(frame, fixture.effects);
+
+    const auto findById = [&](int id) {
+        return std::ranges::find_if(fixture.attackEffects, [id](const auto& effect) {
+            return effect.VisualAttackId == id;
+        });
+    };
+    const auto waveIt = findById(200);
+    const auto chainIt = findById(201);
+    REQUIRE(waveIt != fixture.attackEffects.end());
+    REQUIRE(chainIt != fixture.attackEffects.end());
+    CHECK(waveIt->Frame == 2);
+    CHECK(waveIt->TotalFrame == 40);
+    CHECK(chainIt->Frame == 2);
+    CHECK(chainIt->TotalFrame == 8);
+}

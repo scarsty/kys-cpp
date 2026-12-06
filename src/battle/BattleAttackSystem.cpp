@@ -18,8 +18,7 @@ namespace
 {
 bool isProjectileOperation(BattleOperationType operationType)
 {
-    return operationType == BattleOperationType::RangedProjectile
-        || operationType == BattleOperationType::HeavyCast;
+    return operationType == BattleOperationType::RangedProjectile;
 }
 
 void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& state)
@@ -96,13 +95,44 @@ BattleAttackEvent BattleAttackState::makeAttackEvent(
     return event;
 }
 
-BattleAttackEvent BattleAttackState::makeWaveContactEvent(
+BattleAttackEvent BattleAttackState::makeHitEvent(
     const BattleAttackInstance& attack,
     const BattleRuntimeUnit& target) const
 {
     auto event = makeAttackEvent(BattleAttackEventType::Hit, attack, target.id);
-    event.position = target.motion.position;
+    if (isBattleWave(attack.state.attackForm))
+    {
+        event.position = target.motion.position;
+    }
+    if (attack.state.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.empty()
+        && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
+        && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
+    {
+        // Boost only the first contact event's potency; subsequent bounces use the projectile's original potency and per-bounce decay.
+        event.strengthPct = event.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
+    }
     return event;
+}
+
+std::optional<BattleAttackEvent> BattleAttackState::dequeueNextContact(
+    BattleAttackInstance& attack,
+    const BattleRuntimeUnits& units)
+{
+    while (!attack.contactQueue.empty())
+    {
+        const int id = attack.contactQueue.front();
+        attack.contactQueue.erase(attack.contactQueue.begin());
+        const auto& nextTarget = units.requireCore(id);
+        if (!canHit(units, attack, nextTarget))
+        {
+            continue;
+        }
+        auto hit = makeHitEvent(attack, nextTarget);
+        markHit(attack, id);
+        attack.pendingContact = BattlePendingAttackContact{ id };
+        return hit;
+    }
+    return std::nullopt;
 }
 
 double BattleAttackPayload::derivedProjectileSpeed() const
@@ -143,7 +173,8 @@ bool tryApplyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAtta
     assert(prime.range > 0);
 
     const auto& attack = request.initial;
-    const bool eligible = attack.delivery == BattleAttackDelivery::projectile()
+    const bool eligible = (attack.delivery == BattleAttackDelivery::projectile()
+            || isBattleWave(attack.attackForm))
         && attack.scriptedDamage == 0
         && (attack.track
             || attack.operationType == BattleOperationType::RangedProjectile);
@@ -272,28 +303,15 @@ void BattleAttackState::tick(
             continue;
         }
 
-        if (isBattleWave(attack.state.attackForm))
-        {
-            for (const auto& record : units.live())
-                if (canHit(units, attack, record.core)) attack.waveContactQueue.push_back(record.core.id);
-            std::ranges::sort(attack.waveContactQueue);
-            if (!attack.waveContactQueue.empty())
-            {
-                const int id = attack.waveContactQueue.front();
-                attack.waveContactQueue.erase(attack.waveContactQueue.begin());
-                markHit(attack, id);
-                attack.pendingContact = BattlePendingAttackContact{id};
-                events.push_back(makeWaveContactEvent(attack, units.requireCore(id)));
-            }
-            else if (attack.frame >= attack.state.totalFrame)
-            {
-                attack.scheduledFinishReason = AttackFinishReason::Expired;
-                events.push_back(makeAttackEvent(BattleAttackEventType::Expired, attack));
-            }
-            continue;
-        }
-
-        const auto* target = selectTarget(units, attack);
+        const bool wave = isBattleWave(attack.state.attackForm);
+        const BattleRuntimeUnit* target = (!wave || attack.state.requirePreferredTarget)
+            ? selectTarget(units, attack)
+            : nullptr;
+        const bool usePreferredOnly = attack.state.requirePreferredTarget
+            || (!wave && !attack.state.through
+                && attack.state.preferredTargetUnitId != OptionalPreferredTargetUnitId
+                && target && target->id == attack.state.preferredTargetUnitId);
+        const bool scanAllEnemies = !usePreferredOnly;
         if (!target && attack.state.requirePreferredTarget)
         {
             attack.noHurt = true;
@@ -304,30 +322,58 @@ void BattleAttackState::tick(
                 events.push_back(makeAttackEvent(BattleAttackEventType::TargetLost, attack));
             }
         }
-
-        if (target && attack.state.track && attack.hitUnitIds.empty())
+        if (!wave && target && attack.state.track && attack.hitUnitIds.empty())
         {
             trackTarget(attack, *target);
         }
 
-        if (target && contactBlockedByInvincible(units, attack, *target))
+        const Pointf contactOrigin = wave ? attack.state.travelOrigin : attack.previousPosition;
+        struct Candidate
         {
-            markInvincibleBlocked(attack, target->id);
-            events.push_back(makeAttackEvent(BattleAttackEventType::BlockedByInvincible, attack, target->id));
-        }
-        else if (target && canHit(units, attack, *target))
-        {
-            auto hit = makeAttackEvent(BattleAttackEventType::Hit, attack, target->id);
-            if (attack.state.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.empty()
-                && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
-                && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
+            int id;
+            std::uint64_t distSq;
+        };
+        std::vector<Candidate> hitCandidates;
+        const auto inspectCandidate = [&](const BattleRuntimeUnit& unit) {
+            if (!wave && contactBlockedByInvincible(units, attack, unit))
             {
-                // Boost only the first contact event's potency; subsequent bounces use the projectile's original potency and per-bounce decay.
-                hit.strengthPct = hit.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
+                markInvincibleBlocked(attack, unit.id);
+                events.push_back(makeAttackEvent(BattleAttackEventType::BlockedByInvincible, attack, unit.id));
             }
-            markHit(attack, target->id);
-            events.push_back(std::move(hit));
-            attack.pendingContact = BattlePendingAttackContact{ target->id };
+            else if (canHit(units, attack, unit))
+            {
+                hitCandidates.push_back({
+                    unit.id,
+                    battleDistanceSquared2d(unit.motion.position, contactOrigin),
+                });
+            }
+        };
+        if (scanAllEnemies)
+        {
+            for (const auto& record : units.live())
+            {
+                inspectCandidate(record.core);
+            }
+        }
+        else if (target)
+        {
+            inspectCandidate(*target);
+        }
+
+        std::ranges::sort(hitCandidates, [](const Candidate& lhs, const Candidate& rhs) {
+            return lhs.distSq < rhs.distSq || (lhs.distSq == rhs.distSq && lhs.id < rhs.id);
+        });
+        if (!attack.state.through && hitCandidates.size() > 1)
+        {
+            hitCandidates.resize(1);
+        }
+        for (const auto& candidate : hitCandidates)
+        {
+            attack.contactQueue.push_back(candidate.id);
+        }
+        if (auto hit = dequeueNextContact(attack, units))
+        {
+            events.push_back(std::move(*hit));
         }
 
         if (attack.frame >= attack.state.totalFrame && !attack.pendingContact)
@@ -371,6 +417,7 @@ BattleHitSettlementResult BattleAttackState::settleHit(
         result.reflectedProjectile = std::move(snapshot);
 
         attack.noHurt = true;
+        attack.contactQueue.clear();
         attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
         attack.scheduledFinishReason = AttackFinishReason::ReflectedAtHit;
     }
@@ -390,14 +437,19 @@ BattleHitSettlementResult BattleAttackState::settleHit(
         }
         else if (attack.state.bounces.total() > 0)
         {
+            const bool wave = isBattleWave(attack.state.attackForm);
             auto bounceSource = attack;
             const auto* nextTarget = attack.state.bounceChancePct > 0
                 && attack.state.bounceRollPct < attack.state.bounceChancePct
                 ? selectBounceTarget(units, attack, hitTarget)
                 : nullptr;
             attack.state.bounces = {};
-            attack.noHurt = true;
-            attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
+            if (!wave)
+            {
+                attack.noHurt = true;
+                attack.contactQueue.clear();
+                attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
+            }
             if (nextTarget)
             {
                 const int bounceAttackId = allocateAttackId();
@@ -414,13 +466,13 @@ BattleHitSettlementResult BattleAttackState::settleHit(
                 event.otherAttackId = bounceAttackId;
                 event.otherProvenance = bounce.provenance;
                 result.events.push_back(std::move(event));
-                if (!attack.scheduledFinishReason)
+                if (!wave && !attack.scheduledFinishReason)
                 {
                     attack.scheduledFinishReason = AttackFinishReason::SpentOnHit;
                 }
                 spawnedBounce = std::move(bounce);
             }
-            else
+            else if (!wave)
             {
                 if (!attack.scheduledFinishReason)
                 {
@@ -436,6 +488,7 @@ BattleHitSettlementResult BattleAttackState::settleHit(
         if (spendNonThroughOnHit && !attack.state.through)
         {
             attack.noHurt = true;
+            attack.contactQueue.clear();
             attack.frame = std::max(attack.state.totalFrame - 15, attack.frame);
             if (!attack.scheduledFinishReason)
             {
@@ -445,13 +498,9 @@ BattleHitSettlementResult BattleAttackState::settleHit(
     }
 
     attack.pendingContact.reset();
-    if (!attack.waveContactQueue.empty())
+    if (auto nextHit = dequeueNextContact(attack, units))
     {
-        const int id = attack.waveContactQueue.front();
-        attack.waveContactQueue.erase(attack.waveContactQueue.begin());
-        markHit(attack, id);
-        attack.pendingContact = BattlePendingAttackContact{id};
-        result.events.push_back(makeWaveContactEvent(attack, units.requireCore(id)));
+        result.events.push_back(std::move(*nextHit));
     }
     else if (attack.frame >= attack.state.totalFrame)
     {
@@ -660,11 +709,19 @@ const BattleRuntimeUnit* BattleAttackState::selectTarget(
         return nullptr;
     }
 
+    const auto alreadyHandled = [&](int unitId) {
+        return hasHitUnit(attack, unitId)
+            || hasSharedHit(attack.provenance.sharedHitGroupId, unitId)
+            || hasInvincibleBlockedUnit(attack, unitId);
+    };
+    const bool skipHandled = attack.state.through && !attack.state.requirePreferredTarget;
+
     if (attack.state.preferredTargetUnitId != OptionalPreferredTargetUnitId)
     {
         assert(attack.state.preferredTargetUnitId >= 0);
         const auto& preferred = units.requireCore(attack.state.preferredTargetUnitId);
-        if (preferred.alive && preferred.team != attacker.team)
+        if (preferred.alive && preferred.team != attacker.team
+            && (!skipHandled || !alreadyHandled(preferred.id)))
         {
             return &preferred;
         }
@@ -680,6 +737,10 @@ const BattleRuntimeUnit* BattleAttackState::selectTarget(
     {
         const auto& unit = unitRecord.core;
         if (unit.team == attacker.team)
+        {
+            continue;
+        }
+        if (skipHandled && alreadyHandled(unit.id))
         {
             continue;
         }
@@ -954,6 +1015,8 @@ BattleAttackInstance BattleAttackState::makeBounceAttack(
         source.state.bounceDamageReductionPct + source.state.bounceDamageReductionPerBouncePct);
 
     // Bounces travel as two-frame chain segments; target selection, reflection, hit provenance, and bonus damage still go through standard resolution.
+    bounce.contactQueue.clear();
+    bounce.state.delivery = BattleAttackDelivery::projectile();
     bounce.state.attackForm = BattleAttackForm::Chain;
     bounce.state.skillProjectileSpeed.reset();
     bounce.state.travelOrigin = hitTarget.motion.position;

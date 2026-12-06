@@ -511,14 +511,14 @@ TEST_CASE("BattleDamageSystem_HitShapeOwnsProjectileFalloffFacingAndOperationDam
     input.impactPosition = { -1.0f, 0.0f, 0.0f };
     input.defenderPosition = { 0.0f, 0.0f, 0.0f };
     input.defenderFacing = { 1.0f, 0.0f, 0.0f };
-    input.operationType = BattleOperationType::HeavyCast;
+    input.operationType = BattleOperationType::Melee;
     input.usingSkill = true;
     input.attackerActProperty = 150;
     input.defenderActProperty = 50;
 
     auto result = BattleDamageSystem().shapeHitDamage(input);
 
-    CHECK(result.damage.toDouble() == Catch::Approx(439.875));
+    CHECK(result.damage.toDouble() == Catch::Approx(293.25));
     CHECK(result.knockbackStrength == Catch::Approx(2.0));
     CHECK(result.knockbackVelocityCap == Catch::Approx(3.0));
     CHECK(result.frozenFrames == 0);

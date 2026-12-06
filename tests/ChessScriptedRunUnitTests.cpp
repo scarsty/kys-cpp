@@ -53,7 +53,7 @@ std::shared_ptr<const ChessGameContent> scriptedContent()
     magic.Name = "完整流程武學";
     magic.MagicType = 0;
     magic.HurtType = 0;
-    magic.AttackAreaType = 0;
+    magic.AttackForm = Battle::BattleAttackForm::Melee;
     magic.SelectDistance = 4;
     data.magics.emplace(magic.ID, magic);
     data.poolRoleIds.push_back(role.ID);

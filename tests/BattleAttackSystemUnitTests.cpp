@@ -389,7 +389,7 @@ TEST_CASE("BattleAttackSystem_AppliesBouncePrimeOnlyToEligibleRequests", "[battl
     CHECK(request.initial.bounceRange == 0);
 }
 
-TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionButDoesNotConvertWaves", "[battle][attack][wave]")
+TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionAndPrimesWaves", "[battle][attack][wave]")
 {
     auto request = spawnRequest();
     request.initial.attackForm = BattleAttackForm::Chain;
@@ -402,8 +402,8 @@ TEST_CASE("BattleAttackSystem_BouncePrimeExtendsConductionButDoesNotConvertWaves
     CHECK(request.initial.bounceRange == 220);
     request.initial.delivery = BattleAttackDelivery::effect();
     request.initial.attackForm = BattleAttackForm::Fan;
-    CHECK_FALSE(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
-    CHECK(request.initial.bounces == BattleAttackBounceCounts{ 2, 2 });
+    CHECK(tryApplyProjectileBouncePrime(request, {2, 80, 30, 120}));
+    CHECK(request.initial.bounces == BattleAttackBounceCounts{ 2, 4 });
 }
 
 TEST_CASE("Effect-added bounces resolve as secondary hits after native chain hops", "[battle][attack][conduction]")
@@ -1197,7 +1197,7 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     auto world = attackWorld();
     auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0) });
     auto projectile = attack(10, 1, 0, 0);
-    projectile.state.operationType = BattleOperationType::HeavyCast;
+    projectile.state.operationType = BattleOperationType::RangedProjectile;
     projectile.state.preferredTargetUnitId = 2;
     projectile.state.requirePreferredTarget = true;
     projectile.state.velocity = { 9, 0, 0 };
@@ -1250,7 +1250,7 @@ TEST_CASE("BattleAttackSystem_ReflectedSettlementSnapshotsMaterializedProjectile
     CHECK(snapshot.payload.delivery.kind() == BattleAttackDeliveryKind::Projectile);
     CHECK(snapshot.payload.payloadClass.kind() == BattleProjectilePayloadKind::Combat);
     CHECK(snapshot.payload.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary);
-    CHECK(snapshot.payload.operationType == BattleOperationType::HeavyCast);
+    CHECK(snapshot.payload.operationType == BattleOperationType::RangedProjectile);
     CHECK(snapshot.payload.preferredTargetUnitId == 2);
     CHECK(snapshot.payload.requirePreferredTarget);
     CHECK(snapshot.payload.totalFrame == 90);
@@ -1581,4 +1581,213 @@ TEST_CASE("BattleAttackSystem_BattleEndClearsAlreadyFinishedPresentationAttackWi
     CHECK(*world.lifecycle.runtime(liveCastId)
                .aggregate.attacksByOrdinal.at(0).finishReason
         == AttackFinishReason::BattleEnded);
+}
+
+TEST_CASE("BattleAttackSystem_NonThroughWaveFollowUpStopsAfterOneSameFrameContact", "[battle][attack][unit][wave]")
+{
+    auto world = attackWorld();
+    world.waveTargetRadius = 15.0;
+    auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 24, 0) });
+    auto wave = attack(10, 1, 0, 0);
+    wave.state.delivery = BattleAttackDelivery::effect();
+    wave.state.attackForm = BattleAttackForm::Ring;
+    wave.state.through = false;
+    wave.state.velocity = { 40.0f, 0.0f, 0.0f };
+    wave.state.totalFrame = 10;
+    wave.state.travelOrigin = { 0.0f, 0.0f, 0.0f };
+    world.addAttack(std::move(wave));
+
+    const auto firstEvents = world.BattleAttackState::tick(units, world.lifecycle, std::pmr::get_default_resource());
+    REQUIRE(hasEvent(firstEvents, BattleAttackEventType::Hit, 10, 2));
+    REQUIRE_FALSE(hasEvent(firstEvents, BattleAttackEventType::Hit, 10, 3));
+
+    const auto settle = world.settleHit(
+        { .attackId = 10, .targetUnitId = 2, .accepted = true, .continuation = BattleHitContinuation::Normal },
+        units,
+        world.lifecycle);
+    CHECK(world.attacks[0].noHurt);
+    CHECK(world.attacks[0].contactQueue.empty());
+    CHECK_FALSE(hasEvent(settle.events, BattleAttackEventType::Hit, 10, 3));
+}
+
+TEST_CASE("BattleAttackSystem_PrimedRingWaveSpawnsBounceSparkAndKeepsSweeping", "[battle][attack][unit][wave][bounce]")
+{
+    auto world = attackWorld();
+    world.waveTargetRadius = 15.0;
+    auto units = runtimeUnits({ unit(1, 0, 0, 0), unit(2, 1, 20, 0), unit(3, 1, 100, 0), unit(4, 1, 65, 0) });
+    BattleAttackSpawnRequest request{ BattleAttackPayload(
+        BattleAttackDelivery::effect(),
+        BattleProjectilePayloadClass::combat(),
+        BattleAttackReflectionLineageKind::Ordinary) };
+    request.initial.attackSourceUnitId = 1;
+    request.initial.operationType = BattleOperationType::RangedProjectile;
+    request.initial.attackForm = BattleAttackForm::Ring;
+    request.initial.through = true;
+    request.initial.position = { 0.0f, 0.0f, 0.0f };
+    request.initial.velocity = { 40.0f, 0.0f, 0.0f };
+    request.initial.totalFrame = 10;
+    request.initial.bounceDamageReductionPerBouncePct = 25;
+    REQUIRE(tryApplyProjectileBouncePrime(request, { .count = 2, .chancePct = 100, .rollPct = 0, .range = 120 }));
+
+    auto wave = BattleAttackInstance{ std::move(request.initial) };
+    wave.id = 10;
+    wave.state.travelOrigin = { 0.0f, 0.0f, 0.0f };
+    world.addAttack(std::move(wave));
+
+    const auto tick1 = world.BattleAttackState::tick(units, world.lifecycle, std::pmr::get_default_resource());
+    REQUIRE(hasEvent(tick1, BattleAttackEventType::Hit, 10, 2));
+    const auto settle1 = world.settleHit(
+        { .attackId = 10, .targetUnitId = 2, .accepted = true, .continuation = BattleHitContinuation::Normal },
+        units,
+        world.lifecycle);
+    CHECK(hasEvent(settle1.events, BattleAttackEventType::Bounce, 10, 4));
+    REQUIRE(world.attacks.size() == 2);
+    CHECK_FALSE(world.attacks[0].noHurt);
+    CHECK(world.attacks[0].state.bounces == BattleAttackBounceCounts{});
+    CHECK(world.attacks[1].state.delivery == BattleAttackDelivery::projectile());
+    CHECK(world.attacks[1].state.attackForm == BattleAttackForm::Chain);
+    CHECK(world.attacks[1].state.bounceDamageReductionPct == 25);
+
+    const auto tick2 = world.tick(units);
+    CHECK(hasEvent(tick2, BattleAttackEventType::Hit, 10, 4));
+}
+
+TEST_CASE("BattleAttackSystem_PiercingProjectileHitsOverlappingEnemies", "[battle][attack][unit][pierce]")
+{
+    auto world = attackWorld();
+    auto units = runtimeUnits({
+        unit(1, 0, 0, 0),
+        unit(2, 1, 20, 0),
+        unit(3, 1, 20, 0),
+    });
+    auto projectile = attack(10, 1, 0, 0);
+    projectile.state.attackForm = BattleAttackForm::Ranged;
+    projectile.state.through = true;
+    projectile.state.preferredTargetUnitId = 2;
+    projectile.state.requirePreferredTarget = false;
+    projectile.state.velocity = { 40.0f, 0.0f, 0.0f };
+    projectile.state.totalFrame = 10;
+    world.addAttack(std::move(projectile));
+
+    const auto tickEvents = world.BattleAttackState::tick(units, world.lifecycle, std::pmr::get_default_resource());
+    REQUIRE(hasEvent(tickEvents, BattleAttackEventType::Hit, 10, 2));
+
+    const auto settleFirst = world.settleHit(
+        { .attackId = 10, .targetUnitId = 2, .accepted = true, .continuation = BattleHitContinuation::Normal },
+        units,
+        world.lifecycle);
+    REQUIRE(hasEvent(settleFirst.events, BattleAttackEventType::Hit, 10, 3));
+
+    const auto settleSecond = world.settleHit(
+        { .attackId = 10, .targetUnitId = 3, .accepted = true, .continuation = BattleHitContinuation::Normal },
+        units,
+        world.lifecycle);
+    CHECK(settleSecond.events.empty());
+    CHECK_FALSE(world.attacks[0].noHurt);
+    CHECK(world.attacks[0].hitUnitIds == std::vector<int>{ 2, 3 });
+}
+
+TEST_CASE("BattleAttackSystem_PiercingChainUltimateKeepsOpeningHitMultiplier", "[battle][attack][unit][pierce][conduction]")
+{
+    auto world = attackWorld();
+    world.tagConfig.chain.ultimateOpeningStrengthPct = 130;
+    auto units = runtimeUnits({
+        unit(1, 0, 0, 0),
+        unit(2, 1, 20, 0),
+        unit(3, 1, 25, 0),
+    });
+    auto projectile = attack(10, 1, 0, 0);
+    projectile.state.attackForm = BattleAttackForm::Chain;
+    projectile.state.through = true;
+    projectile.state.requirePreferredTarget = false;
+    projectile.state.strengthPct = 100;
+    projectile.state.velocity = { 40.0f, 0.0f, 0.0f };
+    projectile.state.totalFrame = 10;
+    world.addAttack(std::move(projectile), { .cast = { .ultimate = true }, .mainProjectile = true });
+
+    const auto tickEvents = world.BattleAttackState::tick(units, world.lifecycle, std::pmr::get_default_resource());
+    const auto firstHit = std::ranges::find_if(tickEvents, [](const auto& event) {
+        return event.type == BattleAttackEventType::Hit && event.unitId == 2;
+    });
+    REQUIRE(firstHit != tickEvents.end());
+    CHECK(firstHit->strengthPct == 130);
+
+    const auto settleFirst = world.settleHit(
+        { .attackId = 10, .targetUnitId = 2, .accepted = true, .continuation = BattleHitContinuation::Normal },
+        units,
+        world.lifecycle);
+    const auto secondHit = std::ranges::find_if(settleFirst.events, [](const auto& event) {
+        return event.type == BattleAttackEventType::Hit && event.unitId == 3;
+    });
+    REQUIRE(secondHit != settleFirst.events.end());
+    CHECK(secondHit->strengthPct == 100);
+}
+
+TEST_CASE("BattleAttackSystem_WaveOrdersSimultaneousContactsByDistanceBeforeUnitId", "[battle][attack][unit][wave][bounce]")
+{
+    auto world = attackWorld();
+    world.waveTargetRadius = 15.0;
+    // Lower-ID unit 2 is farther from the wave origin than higher-ID unit 3.
+    auto units = runtimeUnits({
+        unit(1, 0, 0, 0),
+        unit(2, 1, 35, 0),
+        unit(3, 1, 15, 0),
+    });
+    auto wave = attack(10, 1, 0, 0);
+    wave.state.delivery = BattleAttackDelivery::effect();
+    wave.state.attackForm = BattleAttackForm::Ring;
+    wave.state.through = true;
+    wave.state.velocity = { 40.0f, 0.0f, 0.0f };
+    wave.state.totalFrame = 10;
+    wave.state.travelOrigin = { 0.0f, 0.0f, 0.0f };
+    wave.state.bounces.bonus = 1;
+    wave.state.bounceRange = 120;
+    wave.state.bounceChancePct = 100;
+    wave.state.bounceRollPct = 0;
+    world.addAttack(std::move(wave));
+
+    const auto tickEvents = world.BattleAttackState::tick(units, world.lifecycle, std::pmr::get_default_resource());
+    REQUIRE(hasEvent(tickEvents, BattleAttackEventType::Hit, 10, 3));
+    CHECK_FALSE(hasEvent(tickEvents, BattleAttackEventType::Hit, 10, 2));
+
+    const auto settle = world.settleHit(
+        { .attackId = 10, .targetUnitId = 3, .accepted = true, .continuation = BattleHitContinuation::Normal },
+        units,
+        world.lifecycle);
+    CHECK(hasEvent(settle.events, BattleAttackEventType::Bounce, 10, 2));
+    CHECK(hasEvent(settle.events, BattleAttackEventType::Hit, 10, 2));
+    REQUIRE(world.attacks.size() == 2);
+    CHECK(world.attacks[1].state.position.x == Catch::Approx(15.0f));
+    CHECK(world.attacks[1].state.preferredTargetUnitId == 2);
+}
+
+TEST_CASE("BattleAttackSystem_NonThroughProjectileWithoutPreferredTargetHitsCloserEnemyAlongSegment", "[battle][attack][unit]")
+{
+    auto world = attackWorld();
+    // Moving from x=0 to x=40: enemy 3 at x=10 is closer to start than enemy 2 at x=35 (which is closer to end).
+    auto units = runtimeUnits({
+        unit(1, 0, 0, 0),
+        unit(2, 1, 35, 0),
+        unit(3, 1, 10, 0),
+    });
+    auto projectile = attack(10, 1, 0, 0);
+    projectile.state.attackForm = BattleAttackForm::Ranged;
+    projectile.state.through = false;
+    projectile.state.preferredTargetUnitId = OptionalPreferredTargetUnitId;
+    projectile.state.requirePreferredTarget = false;
+    projectile.state.velocity = { 40.0f, 0.0f, 0.0f };
+    projectile.state.totalFrame = 10;
+    world.addAttack(std::move(projectile));
+
+    const auto tickEvents = world.BattleAttackState::tick(units, world.lifecycle, std::pmr::get_default_resource());
+    REQUIRE(hasEvent(tickEvents, BattleAttackEventType::Hit, 10, 3));
+    CHECK_FALSE(hasEvent(tickEvents, BattleAttackEventType::Hit, 10, 2));
+
+    const auto settle = world.settleHit(
+        { .attackId = 10, .targetUnitId = 3, .accepted = true, .continuation = BattleHitContinuation::Normal },
+        units,
+        world.lifecycle);
+    CHECK(settle.events.empty());
+    CHECK(world.attacks[0].noHurt);
+    CHECK(world.attacks[0].hitUnitIds == std::vector<int>{ 3 });
 }

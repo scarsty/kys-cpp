@@ -402,8 +402,8 @@ inline BattlePresentationFrame runBattleFrame(BattleRuntimeState& state)
 {
     if (state.action.castConfig.castFrames.front() == 0)
     {
-        state.action.castConfig.castFrames = { 6, 6, 6, 6 };
-        state.action.castConfig.recoveryFrames = { 4, 4, 4, 5 };
+        state.action.castConfig.castFrames = { 6, 6, 6 };
+        state.action.castConfig.recoveryFrames = { 4, 4, 5 };
     }
     if (state.action.castConfig.minimumFacingNorm <= 0.0)
     {
@@ -593,7 +593,7 @@ inline BattleRuntimeState attackSuppressionFrameState()
     configureRuntimeMovement(state, worldWith({
                                         unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
                                         unit(1, 1, { 105, 100, 0 }),
-                                        unit(2, 1, { 125, 100, 0 }),
+                                        unit(2, 1, { 180, 100, 0 }),
                                     }));
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
@@ -935,11 +935,11 @@ inline void advanceUntilAttackContacts(
 inline BattleCastConfig frameCastConfig()
 {
     BattleCastConfig config;
-    config.castFrames = { 25, 30, 20, 25 };
-    config.baseCooldownFrames = { 105, 185, 115, 45 };
-    config.minimumCooldownFrames = { 60, 70, 70, 45 };
-    config.cooldownActPropertyDivisors = { 2, 1, 2, 0 };
-    config.recoveryFrames = { 4, 4, 4, 5 };
+    config.castFrames = { 25, 20, 25 };
+    config.baseCooldownFrames = { 105, 115, 45 };
+    config.minimumCooldownFrames = { 60, 70, 45 };
+    config.cooldownActPropertyDivisors = { 2, 2, 0 };
+    config.recoveryFrames = { 4, 4, 5 };
     config.maxCooldownSpeed = 150;
     config.maximumSpeedCooldownReductionPct = 50;
     config.minimumCooldownAfterCastPadding = 2;
@@ -979,14 +979,14 @@ inline BattleCastInput frameCastInput(int sourceUnitId, int targetUnitId)
     input.targetDistance = 100.0;
     input.normalSkill.id = 301;
     input.normalSkill.name = "框架招式";
-    input.normalSkill.attackAreaType = 0;
+    input.normalSkill.form = BattleAttackForm::Melee;
     input.normalSkill.magicType = 1;
     input.normalSkill.visualEffectId = 77;
     input.normalSkill.reach = 137.5;
     input.ultimateSkill.id = 401;
     input.ultimateSkill.name = "絕招";
     input.ultimateSkill.soundId = 55;
-    input.ultimateSkill.attackAreaType = 1;
+    input.ultimateSkill.form = BattleAttackForm::Ranged;
     input.ultimateSkill.magicType = 1;
     input.ultimateSkill.visualEffectId = 88;
     input.ultimateSkill.reach = 400.0;
@@ -1001,10 +1001,9 @@ inline BattleActionSkillSeed actionSkillSeedFromCastSkill(const BattleCastSkillS
     seed.name = skill.name;
     seed.soundId = skill.soundId;
     seed.hurtType = skill.hurtType;
-    seed.attackAreaType = skill.attackAreaType;
     seed.magicType = skill.magicType;
     seed.visualEffectId = skill.visualEffectId;
-    seed.attackForm = skill.rangedForm;
+    seed.attackForm = skill.form;
     seed.selectDistance = skill.selectDistance;
     seed.actProperty = skill.actProperty;
     seed.magicPower = skill.magicPower;
@@ -1024,14 +1023,13 @@ inline void configureRuntimeActionPlan(BattleRuntimeState& state, BattleCastInpu
 {
     (void)state.units.require(input.unit.id);
     state.action.castConfig = input.config;
-    state.action.castConfig.castFrames = { 6, 6, 6, 6 };
+    state.action.castConfig.castFrames = { 6, 6, 6 };
     state.action.castGeometry = input.geometry;
     state.movement.config = testConfig();
     state.movement.config.meleeAttackReach = input.unit.meleeAttackReach;
     const double dashAttackReach = input.unit.dashAttackReach > 0.0 ? input.unit.dashAttackReach : 375.0;
     state.movement.config.meleeLocalTargetRadius = dashAttackReach - state.movement.config.meleeAttackReach;
     state.attacks.hitRadius = SceneAttackHitRadius;
-    state.action.actionRules.heavyAttackReach = SceneTileWidth * 4.0;
     state.action.actionRules.projectileBounceRange = 90;
     state.units.require(input.unit.id).setActionPlan(actionPlanSeedFromCastInput(input));
 }
@@ -1040,6 +1038,7 @@ inline BattlePendingCastAction framePendingCastAction()
 {
     auto cast = frameCastInput(0, 1);
     cast.normalSkill.id = 101;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
     BattlePendingCastAction pending;
     pending.targetUnitId = 1;
     pending.operationType = BattleOperationType::RangedProjectile;

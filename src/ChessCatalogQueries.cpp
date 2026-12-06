@@ -68,6 +68,21 @@ const ModifyCastAction* castRangeOverride(std::span<const EffectRule> rules, boo
     return nullptr;
 }
 
+int castTravelPct(std::span<const EffectRule> rules, bool ultimate)
+{
+    int pct = 100;
+    for (const auto& rule : rules)
+    {
+        if (!alwaysAppliesOnCast(rule, ultimate)) continue;
+        for (const auto& action : rule.actions)
+        {
+            const auto* cast = std::get_if<ModifyCastAction>(&action.value);
+            if (cast && cast->travelPct > 0) pct = pct * cast->travelPct / 100;
+        }
+    }
+    return pct;
+}
+
 const ChessMagicEffectDefinition* ultimateEffects(const ChessGameContent& content, int magicId)
 {
     const auto found = std::ranges::find(content.magicEffects(), magicId, &ChessMagicEffectDefinition::magicId);
@@ -80,7 +95,7 @@ Battle::BattleSkillDeliverySettings abilityDeliverySettings(const ChessMagicDefi
     if (!rangeOverride && effects)
         rangeOverride = castRangeOverride(effects->rules, true);
     return Battle::battleSkillDeliverySettings(
-        magic.AttackAreaType, magic.SelectDistance, magic.BattleProjectileSpeedPct, magic.RangedAttackForm, rangeOverride);
+        magic.AttackForm, magic.SelectDistance, magic.BattleProjectileSpeedPct, rangeOverride);
 }
 
 bool isCloseRangePoolForm(Battle::BattleAttackForm form)
@@ -163,13 +178,12 @@ struct AttackDeliveryText
     std::string geometry;
 };
 
-AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Battle::BattleOperationType operation,
+AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
     const Battle::BattleSkillDeliverySettings& settings, const Battle::BattleRuntimeRulesConfig& rules,
-    const Battle::BattleAttackTagConfig& tags, bool ultimate, const ModifyAttackAction* projectileFan)
+    const Battle::BattleAttackTagConfig& tags, bool ultimate, int travelPct, const ModifyAttackAction* projectileFan)
 {
     using enum Battle::BattleAttackForm;
-    const auto form = Battle::resolveBattleAttackForm(operation, settings.rangedForm);
-    const bool hasAreaFollowUpHits = settings.attackAreaType == 1 || settings.attackAreaType == 2;
+    const auto form = settings.form;
     AttackDeliveryText result{.form = form};
     const bool damagesHp = magic.HurtType == 0;
     result.geometry = damagesHp ? chessTermDefinition(ChessTerm::PhysicalDamage).label : "扣除內力";
@@ -186,7 +200,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         break;
     case Ranged:
     {
-        const bool through = projectileFan ? projectileFan->through.value_or(hasAreaFollowUpHits) : hasAreaFollowUpHits;
+        const bool through = projectileFan ? projectileFan->through.value_or(true) : true;
         result.shape = through ? "piercing" : "projectile";
         if (projectileFan)
         {
@@ -199,7 +213,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
     }
     case Chain:
     {
-        const auto chain = Battle::battleChainDelivery(tags.chain, magic.BattleConduction, ultimate);
+        const auto chain = Battle::battleChainDelivery(tags.chain, ultimate);
         result.shape = "conduction";
         result.geometry += std::format("，最多{}跳，威力每跳累減{}個百分點",
             chain.bounceCount, chain.damageReductionPerBouncePct);
@@ -214,9 +228,9 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         const bool fan = form == Fan;
         const auto& cast = rules.castGeometry;
         const double speed = cast.projectileSpeed * settings.projectileSpeedPct / 100.0;
-        const int travelPct = Battle::battleAttackTravelPct(tags, form, ultimate);
+        const double extraTravel = Battle::battleAttackExtraTravelPixels(tags, form, ultimate);
         const double waveSpeed = Battle::battleAttackTravelSpeed(tags, form, ultimate, speed);
-        const double radius = waveSpeed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, travelPct);
+        const double radius = waveSpeed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, extraTravel, travelPct);
         result.shape = fan ? "fan_wave" : "ring_wave";
         const int edgeStrength = 100 - tags.travelDecayPct(form);
         result.geometry += std::format("，{}約{:.0f}像素", fan ? "向前掃" : "向外擴散", radius);
@@ -226,7 +240,7 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic, Bat
         break;
     }
     }
-    const auto followUp = tags.followUp(form, ultimate, hasAreaFollowUpHits);
+    const auto followUp = tags.followUp(form, ultimate);
     if (!projectileFan && followUp.count > 0)
         result.geometry += std::format("。命中追加{}擊，每擊{}%威力", followUp.count, followUp.strengthPct);
     if (form == Melee && damagesHp && tags.melee.guardEnabled())
@@ -431,11 +445,11 @@ ChessAbilityMetadata abilityMetadata(
         projectileFan = replacingProjectileFan(definition->rules, ultimate);
     }
     const auto settings = abilityDeliverySettings(magic, definition, rangeOverride);
-    const auto operation = Battle::battleSkillOperation(settings.attackAreaType, settings.forceRanged);
     const bool hasConfiguredEffects = hasDescriptionRows(effects);
-    static const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount);
     const auto& tags = content.attackTags();
-    auto delivery = describeAttackDelivery(magic, operation, settings, rules, tags, ultimate, projectileFan);
+    const auto rules = Battle::makeHadesBattleRuntimeRules(BattlefieldData::TileWidth, BattlefieldData::CoordinateCount, tags);
+    const int travelPct = definition ? castTravelPct(definition->rules, ultimate) : 100;
+    auto delivery = describeAttackDelivery(magic, settings, rules, tags, ultimate, travelPct, projectileFan);
     return {
         magic.ID,
         magic.Name,
@@ -447,8 +461,8 @@ ChessAbilityMetadata abilityMetadata(
         std::move(effects),
         ultimate && !hasConfiguredEffects ? "沒有額外配置的特殊效果" : std::string{},
         delivery.form,
-        Battle::battleAttackReach(operation, delivery.form, settings.selectDistance,
-            rules.movementConfig, rules.castGeometry, tags, rules.meleeAttackHitRadius, rules.action.heavyAttackReach),
+        Battle::battleAttackReach(delivery.form, settings.selectDistance,
+            rules.movementConfig, rules.castGeometry, tags, rules.meleeAttackHitRadius),
         ultimate,
     };
 }
@@ -482,12 +496,10 @@ bool validateChessPoolAttackForms(const ChessGameContent& content, const ChessDi
             if (skills.empty()) continue;
             const auto& normal = *skills.front().first;
             const auto& ultimate = *skills.back().first;
-            const auto normalForm = Battle::resolveBattleAttackForm(
-                Battle::battleSkillOperation(normal.AttackAreaType), normal.RangedAttackForm);
+            const auto normalForm = normal.AttackForm;
             if (isCloseRangePoolForm(normalForm)) continue;
             const auto delivery = abilityDeliverySettings(ultimate, ultimateEffects(content, ultimate.ID));
-            const auto ultimateForm = Battle::resolveBattleAttackForm(
-                Battle::battleSkillOperation(delivery.attackAreaType, delivery.forceRanged), delivery.rangedForm);
+            const auto ultimateForm = delivery.form;
             if (!isCloseRangePoolForm(ultimateForm)) continue;
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋池武學",
                 std::format("{}（{}星）的普攻「{}」為{}，絕招「{}」為{}。遠距普攻須搭配遠程、扇形或連鎖絕招",

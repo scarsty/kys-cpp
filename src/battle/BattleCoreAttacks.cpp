@@ -422,7 +422,8 @@ void applyAreaAttackSpawnModifiers(
     BattleRuntimeState& state,
     BattleAttackSpawnRequest& request)
 {
-    if (request.initial.operationType != BattleOperationType::RangedProjectile)
+    if (request.initial.operationType != BattleOperationType::RangedProjectile
+        || request.initial.attackForm != BattleAttackForm::Ranged)
     {
         return;
     }

@@ -33,9 +33,8 @@ struct ChessMagicDefinition : MagicSave
     int BattleVisualEffectID = -1;
     int AttackSoundID = -1;
     int HitSoundID = -1;
-    Battle::BattleAttackForm RangedAttackForm{};
+    Battle::BattleAttackForm AttackForm = Battle::BattleAttackForm::Melee;
     int BattleProjectileSpeedPct = 100;
-    Battle::BattleConductionConfig BattleConduction;
 };
 
 struct ChessItemDefinition

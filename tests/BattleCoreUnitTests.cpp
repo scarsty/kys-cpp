@@ -161,7 +161,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CommitsMovementBeforeProjectileEvents"
     CHECK(firstProjectileEvent.visualEffectId == 33);
     CHECK(firstProjectileEvent.position.x == 5.0f);
     CHECK(firstProjectileEvent.velocity.x == 5.0f);
-    CHECK(firstProjectileEvent.operationKind == 2);
+    CHECK(firstProjectileEvent.operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
 }
 
 TEST_CASE("BattleFrameRunner_AdvanceFrame_UsesGroupedRuntimeUnitState", "[battle][core][runtime]")
@@ -241,7 +241,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsPendingAttackSpawnRequest", "[b
     CHECK(presentation->position.x == 100.0f);
     CHECK(presentation->position.y == 120.0f);
     CHECK(presentation->velocity.x == 6.0f);
-    CHECK(presentation->operationKind == 2);
+    CHECK(presentation->operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
 
     const auto* moved = findVisualEvent(result, BattleVisualEventType::ProjectileMoved, 50);
     REQUIRE(moved);
@@ -262,7 +262,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsPendingAttackSpawnRequest", "[b
     CHECK(presentation->position.x == 100.0f);
     CHECK(presentation->velocity.x == 6.0f);
     CHECK(presentation->durationFrames == 30);
-    CHECK(presentation->operationKind == 2);
+    CHECK(presentation->operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
 }
 
 

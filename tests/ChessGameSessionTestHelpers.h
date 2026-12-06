@@ -56,7 +56,7 @@ inline void enableFastTestBattle(
     magic.ID = magicId;
     magic.Name = "快速測試武學";
     magic.MagicType = 1;
-    magic.AttackAreaType = 0;
+    magic.AttackForm = Battle::BattleAttackForm::Melee;
     magic.SelectDistance = 4;
     data.magics.try_emplace(magic.ID, std::move(magic));
 }
@@ -328,7 +328,7 @@ inline std::shared_ptr<const ChessGameContent> syntheticContent(
     stackingMagic.ID = 901;
     stackingMagic.Name = "合成疊層武學";
     stackingMagic.MagicType = 1;
-    stackingMagic.AttackAreaType = 0;
+    stackingMagic.AttackForm = Battle::BattleAttackForm::Melee;
     stackingMagic.SelectDistance = 4;
     data.magics.try_emplace(stackingMagic.ID, std::move(stackingMagic));
 

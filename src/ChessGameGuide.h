@@ -109,7 +109,7 @@ inline std::vector<ChessGameGuideSection> buildChessGameGuideSections(
                 ? std::format("強敵內功獎勵：最多 {} 本免費候選中選一本；選擇額外候選需 {} 金，並非一次取得所有候選", neigong.choiceCount, neigong.additionalOptionCost)
                 : "本難度沒有固定強敵內功獎勵；其他獎勵以各關說明為準"},
             {"內功取得後按其效果生效，不占棋子的裝備欄；整備頂列書本圖示可查看已獲得的內功"},
-            {"改用遠距出招時，攻擊形態依武功而定。普攻近戰化只改變普攻"},
+            {"改為遠程或扇形氣浪會同時改變普攻與絕招形態；普攻近戰化只改變普攻"},
         }},
         {"遠征與對戰", {
             {balance.challenges.empty() ? "本局沒有遠征挑戰"

@@ -646,7 +646,10 @@ void BattleSceneFrameApplier::bounceProjectile(
     auto* existing = findProjectile(event.effectId);
     auto& effect = existing ? *existing : createProjectile(event);
     applyProjectilePayload(effect, event, effects);
-    BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
+    if (!KysChess::Battle::isBattleWave(effect.AttackForm))
+    {
+        BattleSceneFrameApplierDetail::finishProjectile(effect, 8);
+    }
 }
 
 template <class Effects>

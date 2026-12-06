@@ -7,15 +7,15 @@ using namespace KysChess::Battle;
 namespace
 {
 
-BattleSkillState skill(int attackAreaType, double reach = 400.0, bool forceRanged = false)
+BattleSkillState skill(BattleAttackForm form, double reach = 400.0)
 {
     BattleSkillState state;
     state.id = 1;
     state.name = "test";
-    state.operation = battleSkillOperation(attackAreaType, forceRanged);
+    state.operation = battleSkillOperation(form);
     state.magicType = 1;
     state.reach = reach;
-    state.form = resolveBattleAttackForm(state.operation, BattleAttackForm::Ranged);
+    state.form = form;
 
     return state;
 }
@@ -24,11 +24,11 @@ BattleSkillState skill(int attackAreaType, double reach = 400.0, bool forceRange
 
 TEST_CASE("BattleCombatIntent_OperationTypeMapping_MatchesSceneAnimationTypes", "[battle][intent]")
 {
-    CHECK(battleSkillOperation(0) == BattleOperationType::Melee);
-    CHECK(battleSkillOperation(1) == BattleOperationType::RangedProjectile);
-    CHECK(battleSkillOperation(2) == BattleOperationType::RangedProjectile);
-    CHECK(battleSkillOperation(3) == BattleOperationType::HeavyCast);
-    CHECK(battleSkillOperation(99) == BattleOperationType::None);
+    CHECK(battleSkillOperation(BattleAttackForm::Melee) == BattleOperationType::Melee);
+    CHECK(battleSkillOperation(BattleAttackForm::Ranged) == BattleOperationType::RangedProjectile);
+    CHECK(battleSkillOperation(BattleAttackForm::Fan) == BattleOperationType::RangedProjectile);
+    CHECK(battleSkillOperation(BattleAttackForm::Chain) == BattleOperationType::RangedProjectile);
+    CHECK(battleSkillOperation(BattleAttackForm::Ring) == BattleOperationType::RangedProjectile);
 }
 
 TEST_CASE("BattleCombatIntent_UltimateEquipsOnlyWhenReadyInputIsSet", "[battle][intent]")
@@ -40,7 +40,7 @@ TEST_CASE("BattleCombatIntent_UltimateEquipsOnlyWhenReadyInputIsSet", "[battle][
     input.targetDistance = 100.0;
     input.meleeAttackReach = 137.5;
     input.dashAttackReach = 375.0;
-    input.plannedSkill = skill(0, 137.5);
+    input.plannedSkill = skill(BattleAttackForm::Melee, 137.5);
 
     BattleCombatIntentPlanner planner;
     auto intent = planner.select(input);
@@ -63,7 +63,7 @@ TEST_CASE("BattleCombatIntent_PreservesMeleeBasicForcedRangedAndDashAttackRules"
     forcedRanged.targetDistance = 300.0;
     forcedRanged.meleeAttackReach = 137.5;
     forcedRanged.dashAttackReach = 375.0;
-    forcedRanged.plannedSkill = skill(0, 425.0, true);
+    forcedRanged.plannedSkill = skill(BattleAttackForm::Ranged, 425.0);
 
     BattleCombatIntentPlanner planner;
     auto intent = planner.select(forcedRanged);
@@ -71,14 +71,14 @@ TEST_CASE("BattleCombatIntent_PreservesMeleeBasicForcedRangedAndDashAttackRules"
     CHECK(intent.operationType == BattleOperationType::RangedProjectile);
 
     CombatIntentInput forcedRangedArea = forcedRanged;
-    forcedRangedArea.plannedSkill = skill(3, 425.0, true);
+    forcedRangedArea.plannedSkill = skill(BattleAttackForm::Ring, 425.0);
     intent = planner.select(forcedRangedArea);
     CHECK(intent.startAttack);
     CHECK(intent.operationType == BattleOperationType::RangedProjectile);
 
     CombatIntentInput meleeDash = forcedRanged;
     meleeDash.dashAttackEnabled = true;
-    meleeDash.plannedSkill = skill(0, 137.5, false);
+    meleeDash.plannedSkill = skill(BattleAttackForm::Melee, 137.5);
     intent = planner.select(meleeDash);
     CHECK(intent.startAttack);
     CHECK(intent.operationType == BattleOperationType::Dash);
@@ -94,7 +94,7 @@ TEST_CASE("BattleCombatIntent_BlocksAttackWhileMovementDashContinues", "[battle]
     input.targetDistance = 100.0;
     input.meleeAttackReach = 137.5;
     input.dashAttackReach = 375.0;
-    input.plannedSkill = skill(0, 137.5);
+    input.plannedSkill = skill(BattleAttackForm::Melee, 137.5);
 
     auto intent = BattleCombatIntentPlanner().select(input);
     CHECK(intent.equipPlannedSkill);
@@ -111,7 +111,7 @@ TEST_CASE("BattleCombatIntent_DashAttackDoesNotExtendRangedSkillReach", "[battle
     input.targetDistance = 320.0;
     input.meleeAttackReach = 137.5;
     input.dashAttackReach = 375.0;
-    input.plannedSkill = skill(1, 240.0, false);
+    input.plannedSkill = skill(BattleAttackForm::Ranged, 240.0);
 
     auto intent = BattleCombatIntentPlanner().select(input);
 
@@ -128,7 +128,7 @@ TEST_CASE("BattleCombatIntent_RangedSkillIgnoresDashAttackWhenInReach", "[battle
     input.targetDistance = 160.0;
     input.meleeAttackReach = 137.5;
     input.dashAttackReach = 375.0;
-    input.plannedSkill = skill(1, 240.0, false);
+    input.plannedSkill = skill(BattleAttackForm::Ranged, 240.0);
 
     auto intent = BattleCombatIntentPlanner().select(input);
 
@@ -145,7 +145,7 @@ TEST_CASE("BattleCombatIntent_BlinkAttackStartsMeleeOutsideNormalReach", "[battl
     input.targetDistance = 1200.0;
     input.meleeAttackReach = 137.5;
     input.dashAttackReach = 375.0;
-    input.plannedSkill = skill(0, 137.5);
+    input.plannedSkill = skill(BattleAttackForm::Melee, 137.5);
 
     auto intent = BattleCombatIntentPlanner().select(input);
 

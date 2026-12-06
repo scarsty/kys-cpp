@@ -21,15 +21,18 @@ double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int se
 {
     assert(selectDistance > 0);
     assert(geometry.projectileBaseTravel > 0.0);
-    assert(geometry.projectileTravelPerSelectDistance > 0.0);
+    assert(geometry.projectileTravelPerSelectDistance >= 0.0);
     return geometry.projectileBaseTravel
         + (selectDistance - 1) * geometry.projectileTravelPerSelectDistance;
 }
 
-int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed, int travelPct)
+int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed,
+    double extraTravelPixels, int travelPct)
 {
     assert(speed > 0.0);
-    return std::max(1, static_cast<int>(battleProjectileTravelDistance(geometry, selectDistance) * travelPct / (100.0 * speed)));
+    const double travel = std::max(0.0, battleProjectileTravelDistance(geometry, selectDistance) + extraTravelPixels)
+        * travelPct / 100.0;
+    return std::max(1, static_cast<int>(travel / speed));
 }
 
 BattleCastStart beginTrackedRootCastAttacks(
@@ -105,7 +108,7 @@ BattleSkillState toCombatSkill(const BattleCastSkillState& skill)
     combatSkill.operation = skill.operation();
     combatSkill.magicType = skill.magicType;
     combatSkill.reach = skill.reach;
-    if (combatSkill.operation != BattleOperationType::None) combatSkill.form = skill.form();
+    if (combatSkill.operation != BattleOperationType::None) combatSkill.form = skill.form;
     return combatSkill;
 }
 
@@ -224,8 +227,7 @@ BattlePresentationColor ultimateTextColor()
 
 double spawnOffsetForOperation(const BattleCastGeometry& geometry, BattleOperationType operationType)
 {
-    if (operationType == BattleOperationType::HeavyCast
-        || operationType == BattleOperationType::RangedProjectile)
+    if (operationType == BattleOperationType::RangedProjectile)
     {
         assert(geometry.projectileSpawnOffset > 0.0);
         return geometry.projectileSpawnOffset;
@@ -238,8 +240,7 @@ double spawnOffsetForOperation(const BattleCastGeometry& geometry, BattleOperati
 BattleAttackDelivery deliveryForCastAttack(
     BattleOperationType operationType)
 {
-    if (operationType == BattleOperationType::RangedProjectile
-        || operationType == BattleOperationType::HeavyCast)
+    if (operationType == BattleOperationType::RangedProjectile)
     {
         return BattleAttackDelivery::projectile();
     }
@@ -281,7 +282,9 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
     const auto facing = castFacing(input);
     auto request = makeBaseRequest(input, selectedSkill, operationType, kind, facing);
     auto& hit = request.initial;
-    const auto form = resolveBattleAttackForm(operationType, selectedSkill.rangedForm);
+    const auto form = operationType == BattleOperationType::Melee || operationType == BattleOperationType::Dash
+        ? BattleAttackForm::Melee
+        : selectedSkill.form;
     hit.attackForm = form;
     const bool ultimate = result.decision.ultimate;
     const bool primary = kind == BattleAttackCastSubrequestKind::SkillHit;
@@ -301,10 +304,10 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
         hit.sharedMeleeSplashCount = (ultimate ? 1 : 0) + (primary ? selectedSkill.extraProjectileCount : 0);
         return request;
     }
-    hit.bounceDamageReductionPerBouncePct = selectedSkill.conduction.damageReductionPerBouncePct;
+    hit.bounceDamageReductionPerBouncePct = tags.chain.normalFalloffPct;
     if (form == BattleAttackForm::Chain)
     {
-        const auto chain = battleChainDelivery(tags.chain, selectedSkill.conduction, ultimate);
+        const auto chain = battleChainDelivery(tags.chain, ultimate);
         hit.velocity = (input.targetPosition - hit.position) * .5f;
         hit.totalFrame = 2;
         hit.bounces.native = chain.bounceCount;
@@ -318,8 +321,8 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
         hit.skillProjectileSpeed = speed;
         hit.velocity = scaled(facing, battleAttackTravelSpeed(tags, form, ultimate, speed));
         hit.totalFrame = projectileFramesForSelectDistance(input.geometry, selectedSkill.selectDistance, speed,
-            battleAttackTravelPct(tags, form, ultimate));
-        hit.through = form == BattleAttackForm::Ranged && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2);
+            battleAttackExtraTravelPixels(tags, form, ultimate), selectedSkill.travelPct);
+        hit.through = form == BattleAttackForm::Ranged;
         if (isBattleWave(hit.attackForm))
         {
             hit.delivery = BattleAttackDelivery::effect();
@@ -333,8 +336,7 @@ BattleAttackSpawnRequest makeSkillRequest(const BattleCastResult& result,
         if (primary) hit.preferredTargetUnitId = -1;
     }
     if (primary) hit.additionalHitStrengthPcts.assign(selectedSkill.extraProjectileCount, 100);
-    const auto followUp = tags.followUp(form, ultimate,
-        primary && (selectedSkill.attackAreaType == 1 || selectedSkill.attackAreaType == 2));
+    const auto followUp = tags.followUp(form, ultimate);
     hit.additionalHitStrengthPcts.insert(hit.additionalHitStrengthPcts.end(), followUp.count, followUp.strengthPct);
     return request;
 }
@@ -349,7 +351,6 @@ std::vector<BattleAttackSpawnRequest> makeDashRequests(
     assert(input.geometry.dashHitFrameStep > 0);
     assert(!input.unit.emitDashFollowUpSkillAttack
         || (input.unit.dashFollowUpOperationType == BattleOperationType::Melee
-            || input.unit.dashFollowUpOperationType == BattleOperationType::HeavyCast
             || input.unit.dashFollowUpOperationType == BattleOperationType::RangedProjectile));
 
     std::vector<BattleAttackSpawnRequest> requests;
@@ -393,7 +394,6 @@ std::vector<BattleAttackSpawnRequest> makeAttackSpawnRequests(
     switch (result.decision.operationType)
     {
     case BattleOperationType::Melee:
-    case BattleOperationType::HeavyCast:
     case BattleOperationType::RangedProjectile:
         return {makeSkillRequest(result, input, selectedSkill, result.decision.operationType,
             BattleAttackCastSubrequestKind::SkillHit)};
@@ -407,6 +407,7 @@ std::vector<BattleAttackSpawnRequest> makeAttackSpawnRequests(
 
 void retargetBlinkAttackSpawnRequests(
     const BattleActionCommitInput& input,
+    const BattleRuntimeUnits& units,
     const BattleRuntimeUnit& source,
     const BattleRuntimeUnit& target,
     Pointf destination,
@@ -430,10 +431,21 @@ void retargetBlinkAttackSpawnRequests(
         assert(request.initial.attackSourceUnitId == source.id);
         const auto sourceOffset = request.initial.position - source.motion.position;
         request.initial.position = destination + rotateBattlePoint(sourceOffset, rotation);
-        request.initial.velocity = rotateBattlePoint(request.initial.velocity, rotation);
         if (request.initial.preferredTargetUnitId == input.cast.decision.targetUnitId)
         {
             request.initial.preferredTargetUnitId = target.id;
+        }
+        if (request.initial.attackForm == BattleAttackForm::Chain)
+        {
+            const auto& aimTarget = request.initial.preferredTargetUnitId >= 0
+                ? units.requireCore(request.initial.preferredTargetUnitId)
+                : target;
+            request.initial.velocity = (aimTarget.motion.position - request.initial.position) * .5f;
+            request.initial.totalFrame = 2;
+        }
+        else
+        {
+            request.initial.velocity = rotateBattlePoint(request.initial.velocity, rotation);
         }
     }
 }
@@ -486,6 +498,7 @@ void appendBlinkTeleportDelta(
 
     retargetBlinkAttackSpawnRequests(
         input,
+        units,
         units.requireCore(input.sourceUnitId),
         target,
         cell.position,
@@ -860,7 +873,10 @@ void appendCastActionStartOutput(BattleCastResult& result,
         effectEvent.sourceUnitId = input.unit.id;
         effectEvent.targetUnitId = input.unit.id;
         effectEvent.skillId = selectedSkill.id;
-        effectEvent.attackForm = resolveBattleAttackForm(result.decision.operationType, selectedSkill.rangedForm);
+        effectEvent.attackForm = result.decision.operationType == BattleOperationType::Melee
+            || result.decision.operationType == BattleOperationType::Dash
+            ? BattleAttackForm::Melee
+            : selectedSkill.form;
         effectEvent.skillMagicType = selectedSkill.magicType;
         effectEvent.velocity = (input.targetPosition - input.unit.position).normXYTo(1.0f);
         effectEvent.effectId = selectedSkill.visualEffectId;

@@ -11,7 +11,6 @@ namespace KysChess::Battle
 
 struct BattleActionRulesConfig
 {
-    double heavyAttackReach = 0.0;
     double blinkWeakTargetDefWeight = 0.0;
     int projectileBounceRange = 0;
 };
@@ -22,15 +21,13 @@ struct BattleActionSkillSeed
     std::string name;
     int soundId = -1;
     int hurtType = 0;
-    int attackAreaType = -1;
     int magicType = -1;
     int visualEffectId = -1;
     int selectDistance = 1;
     int actProperty = 0;
     int magicPower = 0;
-    BattleAttackForm attackForm{};
+    BattleAttackForm attackForm = BattleAttackForm::Melee;
     int projectileSpeedPct = 100;
-    BattleConductionConfig conduction;
 };
 
 struct BattleActionPlanSeed

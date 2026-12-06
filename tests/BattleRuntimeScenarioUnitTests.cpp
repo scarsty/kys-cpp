@@ -48,7 +48,7 @@ BattleActionSkillSeed scenarioRangedSkill()
     skill.id = 501;
     skill.name = "定序彈道";
     skill.soundId = 9;
-    skill.attackAreaType = 3;
+    skill.attackForm = BattleAttackForm::Ranged;
     skill.magicType = 1;
     skill.visualEffectId = 77;
     skill.selectDistance = 4;
@@ -102,7 +102,7 @@ BattleActionSkillSeed verticalSliceSkill(int magicId, int magicType = 1)
     BattleActionSkillSeed skill;
     skill.id = magicId;
     skill.name = "行為測試大招";
-    skill.attackAreaType = 3;
+    skill.attackForm = BattleAttackForm::Ranged;
     skill.magicType = magicType;
     skill.visualEffectId = magicId;
     skill.selectDistance = 12;
@@ -271,9 +271,9 @@ BattleRuntimeSessionCreationInput divineFlickInput(
         .normalSkill = verticalSliceSkill(normalMagicId),
         .ultimateSkill = verticalSliceSkill(DivineFlickMagicId),
     };
-    caster.actionPlan->normalSkill.attackAreaType = 0;
+    caster.actionPlan->normalSkill.attackForm = BattleAttackForm::Melee;
     caster.actionPlan->normalSkill.selectDistance = 1;
-    caster.actionPlan->ultimateSkill.attackAreaType = 0;
+    caster.actionPlan->ultimateSkill.attackForm = BattleAttackForm::Melee;
     caster.actionPlan->ultimateSkill.selectDistance = 1;
     input.units.push_back(caster);
 
@@ -303,7 +303,7 @@ BattleActionSkillSeed copyRuntimeSkill(
     skill.name = std::move(name);
     skill.soundId = visualEffectId;
     skill.hurtType = 1;
-    skill.attackAreaType = 1;
+    skill.attackForm = BattleAttackForm::Ranged;
     skill.magicType = 1;
     skill.visualEffectId = visualEffectId;
     skill.selectDistance = 12;
@@ -623,7 +623,7 @@ TEST_CASE("BattleRuntimeScenario_RangedOverrideAppliesOnlyToItsBoundUltimate",
         CHECK(pending->effectCast.provenance.ultimate);
         CHECK(pending->operationType == BattleOperationType::RangedProjectile);
         CHECK(pending->effectCast.provenance.magicId == DivineFlickMagicId);
-        CHECK(pending->skillPlan.forceRanged);
+        CHECK(pending->skillPlan.form == BattleAttackForm::Ranged);
         CHECK(std::ranges::any_of(started.gameplayEvents, [](const auto& event)
         {
             return event.type == BattleGameplayEventType::CastStarted
@@ -1063,7 +1063,7 @@ TEST_CASE("BattleRuntimeScenario_HitDebuffModifiesDamageAndHealTransactions", "[
                 && event.targetUnitId == 1;
         });
     REQUIRE(damage != hit->logEvents.end());
-    CHECK(damage->amount == 82);
+    CHECK(damage->amount == 57);
 
     const auto status = BattleStatusSystem({}).snapshot(
         state.units.require(1).statusDamageState());
@@ -1979,4 +1979,43 @@ TEST_CASE("BattleRuntimeScenario_AutoUltimateQueuesOneFreeCopiedChild", "[battle
         .magicId = 9999,
     });
     CHECK(nextRoot.provenance.castId == BattleCastId{ 3 });
+}
+
+TEST_CASE("BattleRuntimeScenario_FreeRepeatPreservesDashOperationAndDashHits", "[battle][scenario][ultimate-effect][dash]")
+{
+    auto input = singleUltimateInput(
+        KysChess::Test::parsedMagicDefinition(42, "[{類型: 機率免費再出招, 機率百分比: 100}]"),
+        1,
+        1,
+        { 180, 100, 0 });
+    REQUIRE(input.units[0].actionPlan);
+    input.units[0].actionPlan->normalSkill.attackForm = BattleAttackForm::Melee;
+    input.units[0].actionPlan->ultimateSkill.attackForm = BattleAttackForm::Melee;
+
+    auto state = initializedVerticalSliceState(std::move(input));
+    bool sawFreeRepeatDashHit = false;
+    bool forcedDash = false;
+    for (int i = 0; i < 180 && !sawFreeRepeatDashHit; ++i)
+    {
+        runBattleFrame(state);
+        if (!forcedDash)
+        {
+            if (auto* pending = state.units.require(0).pendingCast(); pending && pending->effectCast.provenance.ultimate)
+            {
+                pending->operationType = BattleOperationType::Dash;
+                state.units.requireCore(0).operationType = BattleOperationType::Dash;
+                forcedDash = true;
+            }
+        }
+        sawFreeRepeatDashHit = std::ranges::any_of(
+            state.nextFrame.queuedAttacks(),
+            [](const BattleAttackSpawnRequest& request)
+            {
+                return request.provenance.cast.origin == CastOriginKind::FreeRepeat
+                    && request.initial.operationType == BattleOperationType::Dash
+                    && request.initial.castSubrequestKind == BattleAttackCastSubrequestKind::DashHit;
+            });
+    }
+    CHECK(forcedDash);
+    CHECK(sawFreeRepeatDashHit);
 }

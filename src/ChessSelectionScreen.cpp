@@ -521,7 +521,7 @@ void ChessSelectionScreen::compose()
         const UiRect dialog{ (1280 - dialogWidth) / 2, (720 - height) / 2, dialogWidth, height };
         UiRect choices{ dialog.x + sidePadding, dialog.y + titleHeight, contentWidth, height - titleHeight - bottomPadding };
         const auto note = UiGeometry::takeTop(choices, noteHeight, 12);
-        modalShell(dialog, title_);
+        modalShell(dialog, title_, exitable_);
         if (exitable_)
         {
             button({ ControlKey::Back }, { dialog.x + dialog.w - 56, dialog.y + 12, 44, 44 }, { }, [this](UiFlow ui)
@@ -545,10 +545,14 @@ void ChessSelectionScreen::compose()
         }
         return;
     }
-    ChessUiStyle::page(title_, { }, Type::sectionTitle);
+    const int titleRight = ChessUiStyle::page(title_, { }, Type::sectionTitle);
     if (!headerNote_.empty())
     {
-        label(headerNote_, Type::metadata, 220, 34, muted, 844);
+        const auto note = chessSelectionHeaderNoteBounds(titleRight, exitable_, Engine::getInstance()->getUIWidth());
+        if (note.width > 0)
+        {
+            label(headerNote_, Type::metadata, note.x, 34, muted, note.width);
+        }
     }
     if (exitable_)
     {
@@ -742,7 +746,7 @@ void ChessSelectionScreen::drawOverview()
     panel(304, 80, browseOnly_ ? (inspection_ ? 276 : 960) : 536, 624);
     if (!browseOnly_) panel(852, 80, 412, 624);
     image(item.image, {324, 96, 48, 48});
-    label(item.title, 28, 388, 104, gold, 480);
+    label(item.title, 28, 388, 104, gold, chessSelectionOverviewTitleWidth(browseOnly_, inspection_.has_value()));
     if (browseOnly_)
     {
         if (!inspection_) label(item.badge + " · " + item.subtitle, 20, 900, 110, item.accent, 336);

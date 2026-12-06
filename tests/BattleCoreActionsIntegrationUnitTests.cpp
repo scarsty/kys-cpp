@@ -115,8 +115,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CastPlanningRecordsStartWithoutSpawnin
     state.attacks.nextAttackId = 90;
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 0;
-    cast.normalSkill.forceRanged = true;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -149,7 +148,7 @@ TEST_CASE("BattleFrameRunner_ForcedRangedMeleeUsesDefaultProjectileProfileWithou
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 0;
+    cast.normalSkill.form = BattleAttackForm::Melee;
     cast.normalSkill.selectDistance = 1;
     configureRuntimeActionPlan(state, cast);
     ModifyCastAction forceRanged;
@@ -225,7 +224,7 @@ TEST_CASE("Equipment fan waves keep the selected skill's range through cast comm
     const auto* pending = state.units.require(0).pendingCast();
     REQUIRE(pending != nullptr);
     CHECK(pending->operationType == BattleOperationType::RangedProjectile);
-    CHECK(pending->skillPlan.rangedForm == BattleAttackForm::Fan);
+    CHECK(pending->skillPlan.form == BattleAttackForm::Fan);
     CHECK(pending->skillPlan.selectDistance == (ultimate ? 4 : 3));
     CHECK(pending->skillPlan.projectileSpeedMultiplierPct == 250);
 
@@ -256,7 +255,7 @@ TEST_CASE("Melee normal conversion changes approach and attack delivery while pr
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
     cast.normalSkill.selectDistance = 6;
 
     configureRuntimeActionPlan(state, cast);
@@ -310,7 +309,7 @@ TEST_CASE("BattleFrameRunner_BorrowedExactCastRuleUsesPlanningCastThroughDelayed
 
     auto cast = frameCastInput(0, 1);
     cast.ultimateSkill.id = 43;
-    cast.ultimateSkill.attackAreaType = 0;
+    cast.ultimateSkill.form = BattleAttackForm::Melee;
     cast.ultimateSkill.selectDistance = 1;
 
     cast.ultimateSkill.reach = state.movement.config.meleeAttackReach;
@@ -363,7 +362,7 @@ TEST_CASE("BattleFrameRunner_BorrowedExactCastRuleUsesPlanningCastThroughDelayed
     CHECK(pending->effectCast.provenance.magicId == 43);
     CHECK(pending->effectCast.provenance.ultimate);
     CHECK(pending->operationType == BattleOperationType::RangedProjectile);
-    CHECK(pending->skillPlan.forceRanged);
+    CHECK(pending->skillPlan.form == BattleAttackForm::Ranged);
     CHECK(state.effectRules.castScopedRuleCount(castId) == 1);
     CHECK_FALSE(hasProjectilePresentationEvent(plannedFrame));
 
@@ -395,7 +394,7 @@ TEST_CASE("BattleFrameRunner_ForcedRangedMeleeKeepsRangedMovementProfile", "[bat
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 0;
+    cast.normalSkill.form = BattleAttackForm::Melee;
     cast.normalSkill.selectDistance = 1;
     configureRuntimeActionPlan(state, cast);
     ModifyCastAction forceRanged;
@@ -436,8 +435,7 @@ TEST_CASE("Ring casters approach beyond projectile range and stop outside melee"
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
     cast.unit.meleeAttackReach = 99;
-    cast.normalSkill.attackAreaType = 2;
-    cast.normalSkill.rangedForm = BattleAttackForm::Ring;
+    cast.normalSkill.form = BattleAttackForm::Ring;
     cast.normalSkill.selectDistance = 6;
     configureRuntimeActionPlan(state, cast);
     state.units.requireCore(0).animation.cooldown = 0;
@@ -450,6 +448,56 @@ TEST_CASE("Ring casters approach beyond projectile range and stop outside melee"
     CHECK((caster.pendingCast() != nullptr) == (gap <= 135));
 }
 
+TEST_CASE("FastRangedAttack converts Ring and Chain skills to Ranged projectiles with explicit range", "[battle][core][runtime]")
+{
+    for (const auto originalForm : { BattleAttackForm::Ring, BattleAttackForm::Chain })
+    {
+        DYNAMIC_SECTION("originalForm=" << static_cast<int>(originalForm))
+        {
+            BattleRuntimeState state;
+            configureRuntimeMovement(state, worldWith({
+                unit(0, 0, { 10, 20, 0 }),
+                unit(1, 1, { 350, 20, 0 }),
+            }));
+            state.attacks = attackWorld();
+            seedRuntimeUnitsFromWorld(state);
+            auto cast = frameCastInput(0, 1);
+            cast.normalSkill.form = originalForm;
+            cast.normalSkill.selectDistance = 4;
+            configureRuntimeActionPlan(state, cast);
+            ModifyCastAction fastRanged;
+            fastRanged.rangeMode = CastRangeMode::Ranged;
+            fastRanged.projectileSpeedPct = 200;
+            fastRanged.selectDistanceOverride = 6;
+            addTestOwnerRule(state, 0, 9300, 1, EffectEvent::CastPlanned, EffectActionValue{ fastRanged });
+            state.units.requireCore(0).animation.cooldown = 0;
+
+            runBattleFrame(state);
+
+            const auto& caster = state.units.requireCore(0);
+            CHECK(caster.style == CombatStyle::Ranged);
+            CHECK(caster.reach == Catch::Approx(378.0));
+            const auto* pending = state.units.require(0).pendingCast();
+            REQUIRE(pending != nullptr);
+            CHECK(pending->operationType == BattleOperationType::RangedProjectile);
+            CHECK(pending->skillPlan.form == BattleAttackForm::Ranged);
+            CHECK(pending->skillPlan.selectDistance == 6);
+
+            preparePendingCastCommitFrame(state, 0, pending->operationType, pending->castFrame);
+            runBattleFrame(state);
+
+            const auto main = std::ranges::find_if(state.attacks.attacks, [](const auto& attack) {
+                return attack.state.attackSourceUnitId == 0
+                    && attack.state.castSubrequestKind == BattleAttackCastSubrequestKind::SkillHit;
+            });
+            REQUIRE(main != state.attacks.attacks.end());
+            CHECK(main->state.attackForm == BattleAttackForm::Ranged);
+            CHECK(main->state.velocity.norm() == Catch::Approx(24.0));
+            CHECK(main->state.totalFrame == 15);
+        }
+    }
+}
+
 TEST_CASE("BattleFrameRunner_ForcedRangedAreaSkillKeepsExtendedMovementProfile", "[battle][core][runtime]")
 {
     BattleRuntimeState state;
@@ -460,7 +508,7 @@ TEST_CASE("BattleFrameRunner_ForcedRangedAreaSkillKeepsExtendedMovementProfile",
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 3;
+    cast.normalSkill.form = BattleAttackForm::Ring;
     cast.normalSkill.selectDistance = 1;
     configureRuntimeActionPlan(state, cast);
     ModifyCastAction forceRanged;
@@ -503,11 +551,11 @@ TEST_CASE("BattleFrameRunner_FastRangedUsesExplicitRangeForEverySkillShape", "[b
                                   RangeCase{7, 150, 414.0, 22},
                                   RangeCase{10, 500, 480.0, 8} })
     {
-        for (int shape : { 0, 1, 2, 3 })
+        for (const auto originalForm : { BattleAttackForm::Melee, BattleAttackForm::Ranged, BattleAttackForm::Chain, BattleAttackForm::Ring })
         {
             for (int originalRange : { 1, 8 })
             {
-                DYNAMIC_SECTION("range=" << rangeCase.range << ", shape=" << shape
+                DYNAMIC_SECTION("range=" << rangeCase.range << ", form=" << static_cast<int>(originalForm)
                                 << ", original=" << originalRange)
                 {
                     BattleRuntimeState state;
@@ -518,7 +566,7 @@ TEST_CASE("BattleFrameRunner_FastRangedUsesExplicitRangeForEverySkillShape", "[b
                     state.attacks = attackWorld();
                     seedRuntimeUnitsFromWorld(state);
                     auto cast = frameCastInput(0, 1);
-                    cast.normalSkill.attackAreaType = shape;
+                    cast.normalSkill.form = originalForm;
                     cast.normalSkill.selectDistance = originalRange;
                     configureRuntimeActionPlan(state, cast);
                     ModifyCastAction forceRanged;
@@ -566,7 +614,7 @@ TEST_CASE("BattleFrameRunner_FastRangedAdvancesWhenOutsideExplicitRange", "[batt
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
     cast.normalSkill.selectDistance = 8;
     configureRuntimeActionPlan(state, cast);
     state.movementPhysics.terrain.tileWidth = SceneTileWidth;
@@ -597,7 +645,7 @@ TEST_CASE("BattleFrameRunner_AreaSkillUsesHeavyReachForMovementAndCast", "[battl
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
     auto cast = frameCastInput(0, 1);
-    cast.ultimateSkill.attackAreaType = 3;
+    cast.ultimateSkill.form = BattleAttackForm::Ranged;
     cast.ultimateSkill.selectDistance = 1;
     configureRuntimeActionPlan(state, cast);
     auto& caster = state.units.requireCore(0);
@@ -607,14 +655,14 @@ TEST_CASE("BattleFrameRunner_AreaSkillUsesHeavyReachForMovementAndCast", "[battl
     runBattleFrame(state);
 
     CHECK(caster.style == CombatStyle::Ranged);
-    CHECK(caster.reach == Catch::Approx(SceneTileWidth * 4.0));
+    CHECK(caster.reach == Catch::Approx(198.0));
     CHECK(caster.motion.position.x == Catch::Approx(10.0));
     CHECK(caster.motion.position.y == Catch::Approx(20.0));
     auto pending = state.units.require(0).pendingCast();
     REQUIRE(pending != nullptr);
-    CHECK(pending->operationType == BattleOperationType::HeavyCast);
-    CHECK(pending->skillPlan.reach == Catch::Approx(SceneTileWidth * 4.0));
-    CHECK(pending->skillPlan.blinkReach == Catch::Approx(SceneTileWidth * 4.0));
+    CHECK(pending->operationType == BattleOperationType::RangedProjectile);
+    CHECK(pending->skillPlan.reach == Catch::Approx(198.0));
+    CHECK(pending->skillPlan.blinkReach == Catch::Approx(242.0));
 }
 
 
@@ -630,7 +678,7 @@ TEST_CASE("BattleFrameRunner_UltimateCommitDispatchesTypedTeamHealAtCooldownFini
     seedRuntimeUnitsFromWorld(state);
 
     auto cast = frameCastInput(0, 1);
-    cast.ultimateSkill.attackAreaType = 3;
+    cast.ultimateSkill.form = BattleAttackForm::Ranged;
     cast.ultimateSkill.selectDistance = 1;
     configureRuntimeActionPlan(state, cast);
 
@@ -705,8 +753,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_SelectsCastTargetFromRuntimeUnits", "[
     auto cast = frameCastInput(0, -1);
     cast.targetPosition = {};
     cast.targetDistance = 0.0;
-    cast.normalSkill.attackAreaType = 0;
-    cast.normalSkill.forceRanged = true;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -763,8 +810,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_CastOriginUsesPostMovementPosition", "
     auto cast = frameCastInput(0, 1);
     cast.unit.position = { -500, -500, 0 };
     cast.targetPosition = { -250, -250, 0 };
-    cast.normalSkill.attackAreaType = 0;
-    cast.normalSkill.forceRanged = true;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -907,7 +953,7 @@ TEST_CASE("BattleFrameRunner_PlansCastFromRuntimeOwnedCastPlanInput", "[battle][
     seedRuntimeUnitsFromWorld(state);
     state.units.requireCore(0).animation.cooldown = 0;
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -933,7 +979,7 @@ TEST_CASE("BattleFrameRunner_RuntimeCastStartFacesTargetDirection", "[battle][co
     state.units.requireCore(0).motion.facing = { 1, 0, 0 };
     state.units.requireCore(0).animation.cooldown = 0;
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     cast.targetPosition = { 180, 180, 0 };
@@ -967,7 +1013,7 @@ TEST_CASE("A heavy ranged ultimate keeps all contact hits on one straight projec
     state.units.requireCore(3).alive = false;
 
     auto cast = frameCastInput(0, 1);
-    cast.ultimateSkill.attackAreaType = 3;
+    cast.ultimateSkill.form = BattleAttackForm::Ranged;
 
     cast.ultimateSkill.reach = 400.0;
     cast.ultimateSkill.selectDistance = 4;
@@ -980,9 +1026,9 @@ TEST_CASE("A heavy ranged ultimate keeps all contact hits on one straight projec
 
     auto& caster = state.units.requireCore(0);
     caster.haveAction = true;
-    caster.operationType = BattleOperationType::HeavyCast;
+    caster.operationType = BattleOperationType::RangedProjectile;
     caster.animation.actType = 1;
-    caster.animation.actFrame = state.action.castConfig.castFrames[battleOperationIndex(BattleOperationType::HeavyCast)];
+    caster.animation.actFrame = state.action.castConfig.castFrames[battleOperationIndex(BattleOperationType::RangedProjectile)];
     caster.animation.cooldown = 20;
 
     auto result = runBattleFrame(state);
@@ -1015,7 +1061,7 @@ TEST_CASE("BattleFrameRunner_ClearsDashSpreadWhenRuntimeCastStarts", "[battle][c
     state.units.requireCore(0).animation.cooldown = 0;
     state.units.require(0).movement.physics.movementDashSpreadFrames = 9;
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -1048,7 +1094,7 @@ TEST_CASE("BattleFrameRunner_RollsDashHitCountFromRuntimeStateWhenDashCastStarts
     cast.unit.dashAttackReach = 350.0;
     cast.unit.dashHitCount = 1;
     cast.unit.dashVelocity = { 10.0f, 0.0f, 0.0f };
-    cast.normalSkill.attackAreaType = 0;
+    cast.normalSkill.form = BattleAttackForm::Melee;
 
     cast.normalSkill.reach = 350.0;
     cast.normalSkill.actProperty = 0;
@@ -1098,7 +1144,7 @@ TEST_CASE("BattleFrameRunner_CommittedDashKeepsHitVectorWhenTargetMovesInsideMel
     auto cast = frameCastInput(0, 1);
     cast.unit.dashAttackEnabled = true;
     cast.unit.dashAttackReach = 350.0;
-    cast.normalSkill.attackAreaType = 0;
+    cast.normalSkill.form = BattleAttackForm::Melee;
 
     cast.normalSkill.reach = 350.0;
     configureRuntimeActionPlan(state, cast);
@@ -1148,7 +1194,7 @@ TEST_CASE("BattleFrameRunner_RangedDashAttackCastsProjectileWithoutDashHits", "[
     addTestCastMobilityRule(state, 0, CastMobilityPolicy::DashAttack);
 
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     cast.targetPosition = { 180, 100, 0 };
@@ -1199,7 +1245,7 @@ TEST_CASE("BattleFrameRunner_MeleeDashCommitSchedulesPostDashRetreat", "[battle]
 
     auto cast = frameCastInput(0, 1);
     cast.normalSkill.id = 101;
-    cast.normalSkill.attackAreaType = 0;
+    cast.normalSkill.form = BattleAttackForm::Melee;
 
     cast.normalSkill.reach = 350.0;
     configureRuntimeActionPlan(state, cast);
@@ -1264,7 +1310,7 @@ TEST_CASE("BattleFrameRunner_StoresPendingCastIntentWhenCastStarts", "[battle][c
     seedRuntimeUnitsFromWorld(state);
 
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -1289,15 +1335,15 @@ TEST_CASE("BattleFrameRunner_CastStartJittersPendingReleaseFrame", "[battle][cor
     }));
     state.attacks = attackWorld();
     seedRuntimeUnitsFromWorld(state);
-    state.action.castConfig.castFrames = { 6, 6, 6, 6 };
+    state.action.castConfig.castFrames = { 6, 6, 6 };
     state.random = BattleRuntimeRandom(2u);
 
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
-    state.action.castConfig.castFrames = { 6, 6, 6, 6 };
+    state.action.castConfig.castFrames = { 6, 6, 6 };
     state.units.requireCore(0).animation.cooldown = 0;
 
     BattleRuntimeRandom expectedRandom(2u);
@@ -1335,7 +1381,7 @@ TEST_CASE("BattleFrameRunner_DualWieldUltimateRetainsCastIdentityWhileSuppressin
     seedRuntimeUnitsFromWorld(state);
 
     auto cast = frameCastInput(0, 1);
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -1405,7 +1451,7 @@ TEST_CASE("BattleFrameRunner_RefreshesRuntimeCastTargetAtCommitFrame", "[battle]
     cast.unit.position = { 100, 100, 0 };
     cast.targetPosition = { 220, 100, 0 };
     cast.targetDistance = 120.0;
-    cast.normalSkill.attackAreaType = 1;
+    cast.normalSkill.form = BattleAttackForm::Ranged;
 
     cast.normalSkill.reach = 400.0;
     configureRuntimeActionPlan(state, cast);
@@ -1437,7 +1483,7 @@ TEST_CASE("BattleFrameRunner_RefreshesRuntimeCastTargetAtCommitFrame", "[battle]
         });
     REQUIRE(spawned.size() == 1);
     REQUIRE(state.attacks.attacks.size() == 1);
-    CHECK(state.attacks.attacks.front().state.additionalHitStrengthPcts == std::vector<int>{20, 20});
+    CHECK(state.attacks.attacks.front().state.additionalHitStrengthPcts.empty());
     CHECK(spawned[0].velocity.x > 0.0f);
     CHECK(spawned[0].velocity.y > 0.0f);
 }
@@ -1706,7 +1752,7 @@ TEST_CASE("BattleFrameRunner_TypedSpiralBleedCarriesCastLineageAndWork", "[battl
     {
         ultimate = false;
         cast.geometry.projectileSpeed = 10;
-        cast.normalSkill.rangedForm = BattleAttackForm::Ring;
+        cast.normalSkill.form = BattleAttackForm::Ring;
         pending.skillPlan = cast.normalSkill;
     }
     configureRuntimeActionPlan(state, cast);
@@ -1812,7 +1858,7 @@ TEST_CASE("BattleFrameRunner_EnemyMpDamageAllTriggersOnceOnActionCommit", "[batt
         configureRuntimeMovement(state, worldWith({
             unit(0, 0, { 100, 100, 0 }, CombatStyle::Ranged),
             unit(1, 1, { 220, 100, 0 }),
-            unit(2, 1, { 240, 100, 0 }),
+            unit(2, 1, { 240, 200, 0 }),
             unit(3, 0, { 120, 100, 0 }),
         }));
         state.attacks = attackWorld();
@@ -2209,7 +2255,7 @@ TEST_CASE("Auto ultimates preserve their native operation and honor equipment fa
     auto frame = hitDamageFrameState(70, 100);
     auto& state = frame.state;
     auto cast = frameCastInput(1, 0);
-    cast.ultimateSkill.attackAreaType = 0;
+    cast.ultimateSkill.form = BattleAttackForm::Melee;
 
     configureRuntimeActionPlan(state, cast);
     addTestPeriodicAutoUltimateRule(state, 1);

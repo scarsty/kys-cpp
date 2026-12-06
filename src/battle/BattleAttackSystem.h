@@ -133,7 +133,7 @@ struct BattleAttackInstance
     std::optional<AttackFinishReason> scheduledFinishReason;
     std::optional<AttackFinishReason> finishReason;
     std::optional<BattlePendingAttackContact> pendingContact;
-    std::vector<int> waveContactQueue;
+    std::vector<int> contactQueue;
 
     BattleAttackInstance() = delete;
 
@@ -327,7 +327,8 @@ struct BattleAttackState
 
 private:
     BattleAttackEvent makeAttackEvent(BattleAttackEventType type, const BattleAttackInstance& attack, int unitId = -1) const;
-    BattleAttackEvent makeWaveContactEvent(const BattleAttackInstance& attack, const BattleRuntimeUnit& target) const;
+    BattleAttackEvent makeHitEvent(const BattleAttackInstance& attack, const BattleRuntimeUnit& target) const;
+    std::optional<BattleAttackEvent> dequeueNextContact(BattleAttackInstance& attack, const BattleRuntimeUnits& units);
     void clearProjectilesAlongPaths(const BattleRuntimeUnits& units);
     int allocateAttackId();
     const BattleRuntimeUnit* selectTarget(

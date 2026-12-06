@@ -1288,8 +1288,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_QueuesHitGeneratedProjectilesForNextFr
         auto input = frameCastInput(0, 1);
         input.unit.position = {100, 100, 0};
         input.targetPosition = {105, 100, 0};
-        input.normalSkill.rangedForm = BattleAttackForm::Ring;
-        input.normalSkill.forceRanged = true;
+        input.normalSkill.form = BattleAttackForm::Ring;
         input.normalSkill.magicPower = 480;
         input.geometry.projectileSpeed = 10;
         input.geometry.projectileBaseTravel = 100;
@@ -1503,7 +1502,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RecordsBounceAsAttackSpawnedGameplay",
     CHECK(spawnEvent.visualEffectId == 44);
     CHECK(spawnEvent.position.x != 0.0f);
     CHECK(spawnEvent.velocity.x > 0.0f);
-    CHECK(spawnEvent.operationKind == 2);
+    CHECK(spawnEvent.operationKind == toPresentationOperationKind(BattleOperationType::RangedProjectile));
 }
 
 

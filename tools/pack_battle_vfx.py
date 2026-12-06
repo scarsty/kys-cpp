@@ -681,7 +681,6 @@ def update_common_from_sources(source, destination):
             (3, 'status_break', 24, (48, 48)),
         )),
         ('status-positive', (
-            (0, 'cue_heal', 12, (48, 60)),
             (1, 'status_mana', 24, (48, 48)),
             (3, 'status_guard', 24, (48, 48)),
         )),
@@ -698,6 +697,16 @@ def update_common_from_sources(source, destination):
             for i, frame in enumerate(frames):
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * min(1, (duration - 1 - i) / fade_tail))))
             clips[clip_name] = encode_clip(frames, anchor)
+
+    heal_path = source / 'cue-heal.png'
+    if heal_path.exists():
+        atlas = Image.open(heal_path).convert('RGBA')
+        frames = [cell(atlas, col, row).resize((128, 128), Image.Resampling.LANCZOS)
+                  for row in range(4) for col in range(4)]
+        for i, frame in enumerate(frames):
+            fade = min(1, (15 - i) / 3)
+            frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
+        clips['cue_heal'] = encode_clip(frames, (64, 90))
 
     poison_path = source / 'poison-spread.png'
     if poison_path.exists():

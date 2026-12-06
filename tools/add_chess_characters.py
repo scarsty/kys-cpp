@@ -512,6 +512,18 @@ def build_magic_values(skill_id: int, reference_row: dict[str, str]) -> dict[str
     add_mp_values = [int_or_default(reference_row.get("加内力"))]
     add_mp_values.extend(int_or_default(reference_row.get(f"加内力{i}")) for i in range(1, 3))
     magic_name = canonicalize_magic_name(reference_row.get("名称", f"引用武功{skill_id}"))
+    attack_area = int_or_default(reference_row.get("攻击范围"))
+    raw_delivery = reference_row.get("棋戰投遞")
+    if raw_delivery is not None and str(raw_delivery).strip() != "":
+        raw_text = str(raw_delivery).strip()
+        try:
+            battle_delivery = int(raw_text)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid explicit 棋戰投遞={raw_text!r} for skill {skill_id} ({magic_name})"
+            ) from exc
+    else:
+        battle_delivery = 4 if attack_area == 0 else 0
     return {
         "编号": skill_id,
         "名称": magic_name,
@@ -519,7 +531,11 @@ def build_magic_values(skill_id: int, reference_row: dict[str, str]) -> dict[str
         "武功类型": int_or_default(reference_row.get("武功类型")),
         "武功动画": int_or_default(reference_row.get("武功动画&音效")),
         "伤害类型": int_or_default(reference_row.get("内力类型")),
-        "攻击范围类型": int_or_default(reference_row.get("攻击范围")),
+        "攻击范围类型": attack_area,
+        "棋戰投遞": battle_delivery,
+        "棋戰特效": int_or_default(reference_row.get("棋戰特效"), -1),
+        "棋戰出招音效": int_or_default(reference_row.get("棋戰出招音效"), -1),
+        "命中音效": int_or_default(reference_row.get("命中音效"), -1),
         "消耗内力": int_or_default(reference_row.get("消耗内力")),
         "敌人中毒": int_or_default(reference_row.get("敌人中毒点数")),
         "移动范围": max(movement_values) if movement_values else 0,
@@ -609,6 +625,7 @@ def ensure_magic_rows(
                 "武功动画": 0,
                 "伤害类型": 0,
                 "攻击范围类型": 0,
+                "棋戰投遞": 4,
                 "消耗内力": 0,
                 "敌人中毒": 0,
                 "移动范围": 0,
@@ -619,6 +636,24 @@ def ensure_magic_rows(
         else:
             values = build_magic_values(skill_id, reference_row)
         filtered_values = {column: values[column] for column in values if column in magic_columns}
+        skill_name = str(filtered_values.get("名称") or "").strip()
+        if "棋戰投遞" in magic_columns:
+            attack_form = int_or_default(filtered_values.get("棋戰投遞"), -1)
+            if attack_form not in (0, 2, 3, 4):
+                raise ValueError(
+                    f"Cannot insert skill {skill_id} ({skill_name or 'unnamed'}) with unsupported 棋戰投遞={attack_form}"
+                )
+        if skill_name:
+            required_media = ("棋戰特效", "棋戰出招音效", "命中音效")
+            missing_media = [
+                col for col in required_media
+                if col in magic_columns and int_or_default(filtered_values.get(col), -1) < 0
+            ]
+            if missing_media:
+                raise ValueError(
+                    f"Cannot insert named skill {skill_id} ({skill_name}) without required chess media columns: "
+                    + ", ".join(missing_media)
+                )
         actions[skill_id] = update_or_insert_row(cur, "magic", "编号", skill_id, filtered_values)
         existing_magic_ids.add(skill_id)
     return actions

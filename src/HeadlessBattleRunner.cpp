@@ -692,7 +692,7 @@ HeadlessBattleAttackStateDigest attackStateDigest(
             attack.pendingContact
                 ? std::optional{ attack.pendingContact->targetUnitId }
                 : std::nullopt,
-            attack.waveContactQueue,
+            attack.contactQueue,
         });
     }
     std::ranges::sort(

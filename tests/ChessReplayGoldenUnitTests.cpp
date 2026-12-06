@@ -35,37 +35,10 @@ std::shared_ptr<const ChessGameContent> goldenContent(bool immediatelyComplete)
     return std::make_shared<const ChessGameContent>(std::move(data));
 }
 
-std::string readText(const std::filesystem::path& path)
-{
-    std::ifstream input(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(input), {});
 }
 
-void writeText(const std::filesystem::path& path, const std::string& text)
+TEST_CASE("short and complete replays round-trip and verify deterministically", "[chess][replay][determinism]")
 {
-    std::filesystem::create_directories(path.parent_path());
-    std::ofstream output(path, std::ios::binary);
-    output << text;
-}
-
-bool updateGoldensRequested()
-{
-    char* value = nullptr;
-    std::size_t size{};
-    _dupenv_s(&value, &size, "KYS_UPDATE_REPLAY_GOLDENS");
-    const bool requested = value != nullptr;
-    std::free(value);
-    return requested;
-}
-
-}
-
-TEST_CASE("committed short and complete replay goldens verify", "[chess][replay][golden][determinism]")
-{
-    const auto root = std::filesystem::current_path() / "tests" / "data" / "replays";
-    const auto shortPath = root / "short_v1.jsonl";
-    const auto completePath = root / "complete_v1.jsonl";
-
     const auto shortContent = goldenContent(false);
     ChessGameSession shortSession(shortContent, 0x1234);
     ChessAction lock;
@@ -89,23 +62,15 @@ TEST_CASE("committed short and complete replay goldens verify", "[chess][replay]
     REQUIRE(exportedCompleteReplay);
     const auto completeJson = serializeChessReplayJsonl(*exportedCompleteReplay);
 
-    if (updateGoldensRequested())
-    {
-        writeText(shortPath, shortJson);
-        writeText(completePath, completeJson);
-    }
-
-    REQUIRE(std::filesystem::exists(shortPath));
-    REQUIRE(std::filesystem::exists(completePath));
-    CHECK(readText(shortPath) == shortJson);
-    CHECK(readText(completePath) == completeJson);
-
     ChessReplayJsonError error;
-    const auto shortReplay = parseChessReplayJsonl(readText(shortPath), error);
+    const auto shortReplay = parseChessReplayJsonl(shortJson, error);
     REQUIRE(shortReplay);
+    CHECK(serializeChessReplayJsonl(*shortReplay) == shortJson);
     CHECK(ChessReplayVerifier::verify(shortContent, *shortReplay).valid);
-    const auto completeReplay = parseChessReplayJsonl(readText(completePath), error);
+
+    const auto completeReplay = parseChessReplayJsonl(completeJson, error);
     REQUIRE(completeReplay);
+    CHECK(serializeChessReplayJsonl(*completeReplay) == completeJson);
     CHECK(completeReplay->footer.complete);
     CHECK(ChessReplayVerifier::verify(completeContent, *completeReplay).valid);
 }

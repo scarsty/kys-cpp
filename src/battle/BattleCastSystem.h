@@ -51,22 +51,19 @@ struct BattleCastSkillState
     std::string name;
     int soundId = -1;
     int hurtType = 0;
-    int attackAreaType = -1;
     int magicType = -1;
     int visualEffectId = -1;
     int selectDistance = 1;
     int projectileSpeedMultiplierPct = 100;
+    int travelPct = 100;
     int actProperty = 0;
     int magicPower = 0;
     int extraProjectileCount = 0;
     bool strengthenedMelee = false;
     double reach{ };
     double blinkReach = 0.0;
-    bool forceRanged = false;
-    BattleAttackForm rangedForm = BattleAttackForm::Ranged;
-    BattleOperationType operation() const { return battleSkillOperation(attackAreaType, forceRanged); }
-    BattleAttackForm form() const { return resolveBattleAttackForm(operation(), rangedForm); }
-    BattleConductionConfig conduction;
+    BattleAttackForm form = BattleAttackForm::Melee;
+    BattleOperationType operation() const { return id < 0 ? BattleOperationType::None : battleSkillOperation(form); }
 };
 
 int advanceOperationCountAfterCommittedCast(int operationCount,
@@ -87,15 +84,16 @@ struct BattleCastGeometry
 };
 
 double battleProjectileTravelDistance(const BattleCastGeometry& geometry, int selectDistance);
-int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed, int travelPct = 100);
+int projectileFramesForSelectDistance(const BattleCastGeometry& geometry, int selectDistance, double speed,
+    double extraTravelPixels = 0.0, int travelPct = 100);
 
 struct BattleCastConfig
 {
-    std::array<int, 4> castFrames{ };
-    std::array<int, 4> baseCooldownFrames{ };
-    std::array<int, 4> minimumCooldownFrames{ };
-    std::array<int, 4> cooldownActPropertyDivisors{ };
-    std::array<int, 4> recoveryFrames{ };
+    std::array<int, 3> castFrames{ };
+    std::array<int, 3> baseCooldownFrames{ };
+    std::array<int, 3> minimumCooldownFrames{ };
+    std::array<int, 3> cooldownActPropertyDivisors{ };
+    std::array<int, 3> recoveryFrames{ };
     int maxCooldownSpeed{ };
     int maximumSpeedCooldownReductionPct{ };
     int minimumCooldownAfterCastPadding{ };

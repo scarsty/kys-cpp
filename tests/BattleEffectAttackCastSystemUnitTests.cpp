@@ -27,7 +27,7 @@ BattleCastInput castInput()
     input.targetPosition = { 100.0f, 0.0f, 0.0f };
     input.normalSkill.id = 10;
     input.ultimateSkill.id = 20;
-    input.ultimateSkill.attackAreaType = 0;
+    input.ultimateSkill.form = BattleAttackForm::Melee;
     input.projectileSpreadTargets = {
         { 2, { 100.0f, 0.0f, 0.0f } },
         { 3, { 0.0f, 100.0f, 0.0f } },
@@ -482,8 +482,8 @@ TEST_CASE("BattleEffectAttackCastSystem prepares zero-cost ranged casts and repo
 
     REQUIRE(preparation.mpCost == 0);
     REQUIRE(preparation.rangeMode == CastRangeMode::Ranged);
-    CHECK(input.ultimateSkill.forceRanged);
-    CHECK(input.ultimateSkill.form() != BattleAttackForm::Melee);
+    CHECK(input.ultimateSkill.form == BattleAttackForm::Ranged);
+    CHECK(input.ultimateSkill.form != BattleAttackForm::Melee);
     REQUIRE(preparation.freeAdditionalCasts.size() == 1);
     CHECK(preparation.freeAdditionalCasts[0].propagation
         == CastPropagationPolicy::SuppressUltimateRules);

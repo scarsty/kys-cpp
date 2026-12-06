@@ -929,20 +929,18 @@ BattleEffectCastPreparation BattleEffectAttackCastSystem::prepareCast(
     if (result.rangeMode == CastRangeMode::Fan)
     {
         auto& skill = selectedSkill(input, ultimate);
-        skill.forceRanged = true;
-        skill.rangedForm = BattleAttackForm::Fan;
+        skill.form = BattleAttackForm::Fan;
     }
     else if (result.rangeMode == CastRangeMode::Ranged)
     {
         auto& skill = selectedSkill(input, ultimate);
-        skill.forceRanged = true;
+        skill.form = BattleAttackForm::Ranged;
     }
     else if (result.rangeMode == CastRangeMode::Melee)
     {
         auto& skill = selectedSkill(input, ultimate);
-        skill.attackAreaType = 0;
+        skill.form = BattleAttackForm::Melee;
         skill.selectDistance = 1;
-        skill.forceRanged = false;
         skill.reach = input.unit.meleeAttackReach;
     }
     return result;

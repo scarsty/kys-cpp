@@ -14,8 +14,7 @@ bool BattleProjectileReflectionPolicy::allows(
         return false;
     }
 
-    return descriptor.operationType == BattleOperationType::RangedProjectile
-        || descriptor.operationType == BattleOperationType::HeavyCast;
+    return descriptor.operationType == BattleOperationType::RangedProjectile;
 }
 
 }  // namespace KysChess::Battle
