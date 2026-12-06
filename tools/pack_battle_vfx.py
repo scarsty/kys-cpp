@@ -418,6 +418,117 @@ def sequence(keys, duration, loop=False):
     return result
 
 
+def _write_strip_row(result, row, sample, x, y, dx, dy, opacity):
+    """Sample one horizontal ribbon cross-section around `(x, y)` along `(dx, dy)`."""
+    for column in range(64):
+        offset = (column - 31.5) * .8
+        color = sample(x + dx * offset, y + dy * offset)
+        fade = min(1, column / 8, (63 - column) / 8)
+        result.putpixel((column, row), (*color[:3], round(color[3] * fade * opacity)))
+
+
+def _ring_ellipse_stats(pixels, width, height):
+    """Return weighted centroid, aspect ratio, and covered-sector count for a flight frame."""
+    alpha_sum = wx = wy = 0.0
+    for y in range(height):
+        for x in range(width):
+            w = pixels[x, y][3] * (sum(pixels[x, y][:3]) + 1)
+            if w > 0:
+                alpha_sum += w
+                wx += x * w
+                wy += y * w
+    cx = wx / alpha_sum if alpha_sum else width * .5
+    cy = wy / alpha_sum if alpha_sum else height * .5
+
+    var_x = var_y = 0.0
+    sector_hits = [False] * 16
+    for y in range(height):
+        for x in range(width):
+            a = pixels[x, y][3]
+            if a > 32:
+                dx_p, dy_p = x - cx, y - cy
+                var_x += a * dx_p * dx_p
+                var_y += a * dy_p * dy_p
+                sector_hits[int((math.atan2(dy_p, dx_p) % math.tau) / math.tau * 16) % 16] = True
+    r_core = max(2, round(width * .07))
+    x0, x1 = max(0, round(cx - r_core)), min(width, round(cx + r_core) + 1)
+    y0, y1 = max(0, round(cy - r_core)), min(height, round(cy + r_core) + 1)
+    inner_hits = sum(1 for yy in range(y0, y1) for xx in range(x0, x1) if pixels[xx, yy][3] > 64)
+    aspect = min(1.0, max(.22, math.sqrt((var_y + 1.0) / (var_x + 1.0))))
+    return cx, cy, aspect, sum(sector_hits) >= 13 and inner_hits <= width * height * .002
+
+
+def _closed_ring_wave(result, sample, width, cx, cy, aspect, brightness):
+    """Sample a closed elliptical halo using a periodically smoothed radial ridge."""
+    r_min, r_max = max(4, round(width * .16)), round(width * .48)
+    raw_r, weights = [], []
+    for row in range(256):
+        angle = row / 255 * math.tau
+        dx, dy = math.cos(angle), math.sin(angle) * aspect
+        num = den = best_b = 0.0
+        for r in range(r_min, r_max):
+            b = float(brightness(sample(cx + dx * r, cy + dy * r)))
+            if b > 0:
+                b2 = b * b
+                num += r * b2
+                den += b2
+                best_b = max(best_b, b)
+        raw_r.append(num / den if den > 0 else width * .35)
+        weights.append(best_b if den > 0 else 0.0)
+    ker = [(k, math.exp(-.5 * (k / 14.0) ** 2)) for k in range(-36, 37)]
+    for row in range(256):
+        angle = row / 255 * math.tau
+        dx, dy = math.cos(angle), math.sin(angle) * aspect
+        num = den = 0.0
+        for k, gk in ker:
+            j = (row + k) % 256
+            wj = gk * (weights[j] + 1.0)
+            num += raw_r[j] * wj
+            den += wj
+        ridge = num / den
+        _write_strip_row(result, row, sample, cx + dx * ridge, cy + dy * ridge, dx, dy, .78)
+
+
+def _directional_ring_wave(result, sample, pixels, width, height, brightness):
+    """Map a non-ring directional wave onto a ring strip by ping-ponging across its bright core."""
+    row_best = []
+    for y in range(height):
+        xp = max(range(width), key=lambda x: brightness(pixels[x, y]))
+        bp = brightness(pixels[xp, y])
+        num = den = 0.0
+        for x in range(max(0, xp - 8), min(width, xp + 9)):
+            b = float(brightness(pixels[x, y]))
+            if b > 0:
+                b2 = b * b
+                num += x * b2
+                den += b2
+        row_best.append((num / den if den > 0 else float(xp), bp))
+    thresh = max(b for _, b in row_best) * .25
+    best_run = (0, 0)
+    cur_start = None
+    for y, (_, b) in enumerate(row_best):
+        if b >= thresh:
+            if cur_start is None:
+                cur_start = y
+        elif cur_start is not None:
+            if (y - 1 - cur_start) > (best_run[1] - best_run[0]):
+                best_run = (cur_start, y - 1)
+            cur_start = None
+    if cur_start is not None and (height - 1 - cur_start) > (best_run[1] - best_run[0]):
+        best_run = (cur_start, height - 1)
+    y_lo, y_hi = best_run
+    margin = max(1, (y_hi - y_lo) // 8)
+    y_lo, y_hi = y_lo + margin, max(y_lo + 1, y_hi - margin)
+    xs = [row_best[y][0] for y in range(y_lo, y_hi + 1)]
+    smooth_xs = [sum(xs[max(0, i - 6):min(len(xs), i + 7)]) / (min(len(xs), i + 7) - max(0, i - 6))
+                 for i in range(len(xs))]
+    span = max(1, y_hi - y_lo)
+    for row in range(256):
+        yf = y_lo + (.5 - .5 * math.cos(row / 255 * math.tau)) * span
+        ridge = smooth_xs[min(len(smooth_xs) - 1, max(0, round(yf - y_lo)))]
+        _write_strip_row(result, row, sample, ridge, yf, 1, 0, .78)
+
+
 def wave_strip(sprite, ring):
     """Reproject a flight frame into a narrow ribbon centered at u=0.5 for world-space wave geometry."""
     width, height = sprite.size
@@ -427,22 +538,19 @@ def wave_strip(sprite, ring):
     def brightness(p):
         return p[3] * sum(p[:3])
     result = Image.new('RGBA', (64, 256))
-    for row in range(256):
-        if ring:
-            angle = row / 255 * math.tau
-            dx, dy = math.cos(angle), math.sin(angle) * .43
-            cx, cy = width * .5, height * .5
-            ridge = max(range(round(width * .23), round(width * .47)),
-                        key=lambda r: brightness(sample(cx + dx * r, cy + dy * r)))
-        else:
-            cx, cy, dx, dy = 0, height * (.28 + .44 * row / 255), 1, 0
+    if not ring:
+        for row in range(256):
+            cy = height * (.28 + .44 * row / 255)
             ridge = max(range(round(width * .4), round(width * .94)),
                         key=lambda r: brightness(sample(r, cy)))
-        for column in range(64):
-            offset = (column - 31.5) * .8
-            color = sample(cx + dx * (ridge + offset), cy + dy * (ridge + offset))
-            fade = min(1, column / 8, (63 - column) / 8)
-            result.putpixel((column, row), (*color[:3], round(color[3] * fade * .75)))
+            _write_strip_row(result, row, sample, ridge, cy, 1, 0, .75)
+        return result
+
+    cx, cy, aspect, is_closed_ring = _ring_ellipse_stats(pixels, width, height)
+    if is_closed_ring:
+        _closed_ring_wave(result, sample, width, cx, cy, aspect, brightness)
+    else:
+        _directional_ring_wave(result, sample, pixels, width, height, brightness)
     return result
 
 
@@ -566,29 +674,52 @@ def update_common_from_sources(source, destination):
             clips[clip_name] = encode_clip(sequence(keys, 16, True), (96, 96))
 
     status_map = (
-        ('status-negative', ((0, 'status_applied'), (1, 'status_tick'), (2, 'status_removed'), (3, 'status_break'))),
-        ('status-positive', ((1, 'status_mana'), (3, 'status_guard'))),
+        ('status-negative', (
+            (0, 'status_applied', 24, (48, 48)),
+            (1, 'status_tick', 24, (48, 48)),
+            (2, 'status_removed', 24, (48, 48)),
+            (3, 'status_break', 24, (48, 48)),
+        )),
+        ('status-positive', (
+            (0, 'cue_heal', 12, (48, 60)),
+            (1, 'status_mana', 24, (48, 48)),
+            (3, 'status_guard', 24, (48, 48)),
+        )),
     )
     for sheet, rows in status_map:
         path = source / f'{sheet}.png'
         if not path.exists():
             continue
         atlas = Image.open(path).convert('RGBA')
-        for row, clip_name in rows:
+        for row, clip_name, duration, anchor in rows:
             keys = [cell(atlas, col, row).resize((96, 96), Image.Resampling.LANCZOS) for col in range(4)]
-            frames = sequence(keys, 24)
+            frames = sequence(keys, duration)
+            fade_tail = 3 if duration <= 12 else 5
             for i, frame in enumerate(frames):
-                frame.putalpha(frame.getchannel('A').point(lambda a: round(a * min(1, (23 - i) / 5))))
-            clips[clip_name] = encode_clip(frames, (48, 48))
+                frame.putalpha(frame.getchannel('A').point(lambda a: round(a * min(1, (duration - 1 - i) / fade_tail))))
+            clips[clip_name] = encode_clip(frames, anchor)
+
+    poison_path = source / 'poison-spread.png'
+    if poison_path.exists():
+        atlas = Image.open(poison_path).convert('RGBA')
+        frames = [cell(atlas, col, row).resize((128, 128), Image.Resampling.LANCZOS)
+                  for row in range(4) for col in range(4)]
+        for i, frame in enumerate(frames):
+            fade = min(1, (15 - i) / 3)
+            frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
+        clips['poison_spread'] = encode_clip(frames, (64, 80))
 
     ground_path = source / 'melee-qi-ground.png'
     if ground_path.exists():
         atlas = Image.open(ground_path).convert('RGBA')
-        for row, duration, clip_name in ((0, 12, 'melee_contact'), (1, 20, 'ground_slam')):
+        for row, duration, opacity, clip_name in (
+            (0, 12, .55, 'melee_contact'),
+            (1, 20, .68, 'ground_slam'),
+        ):
             keys = [cell(atlas, col, row).resize((192, 128), Image.Resampling.LANCZOS) for col in range(4)]
             frames = sequence(keys, duration)
             for i, frame in enumerate(frames):
-                fade = min(1, (i + 1) / 2, (duration - 1 - i) / 4)
+                fade = opacity * min(1, (i + 1) / 2, (duration - 1 - i) / 4)
                 frame.putalpha(frame.getchannel('A').point(lambda a: round(a * fade)))
             clips[clip_name] = encode_clip(frames, (96, 100))
 
