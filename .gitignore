@@ -7,10 +7,6 @@ work/*
 /work/game-dev/*
 !/work/game-dev/resource/
 /work/game-dev/resource/*
-!/work/game-dev/resource/item/
-/work/game-dev/resource/item/*
-!/work/game-dev/resource/item/51.webp
-!/work/game-dev/resource/chess-magic-icons/
 !/work/game-dev/resource/sky/
 /work/game-dev/resource/sky/*
 !/work/game-dev/resource/sky/paper-sky/
