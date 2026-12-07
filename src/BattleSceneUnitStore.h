@@ -42,7 +42,6 @@ public:
         return runtime_session_->runtimeUnits();
     }
 
-    std::vector<int> allyUnitIds() const;
 
     void setUnitShake(int unitId, int shake);
     void setFightFrames(int unitId, std::array<int, 5> fightFrames);

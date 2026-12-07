@@ -35,6 +35,7 @@ class BattleLogView;
 #include <map>
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -90,7 +91,6 @@ private:
     int render_center_x_{ }, render_center_y_{ };
     int view_width_region_{ }, view_sum_region_{ };
     int man_x_{ }, man_y_{ };
-    Point cellAtPoint(UiPoint point) const;
     void collectRoleStatusBars(
         const KysChess::Battle::BattleRuntimeUnit& unit,
         double x,
@@ -123,8 +123,9 @@ private:
     void initializeFormationPreviewRuntime();
     void initializeSessionBattleRuntime();
     [[nodiscard]] UiTask<void> runPreBattlePositionSwapIfEnabled(UiFlow& ui);
-    [[nodiscard]] UiTask<void> runPositionSwapLoop(UiFlow& ui);
-    [[nodiscard]] UiTask<void> runListBasedSwap(UiFlow& ui);
+    [[nodiscard]] UiTask<void> runMapBasedSwap(UiFlow& ui, std::span<const int> allies);
+    [[nodiscard]] UiTask<void> runListBasedSwap(UiFlow& ui, std::span<const int> allies);
+    void swapFormationPositions(int firstUnitId, int secondUnitId);
     const KysChess::Battle::BattleRuntimeSession* activeRuntimeSession() const;
     bool isManualCameraEnabled() const;
     std::optional<float> defaultPaperCameraAngleFromRuntimeUnits() const;
@@ -224,8 +225,6 @@ private:
     BattleReportCollector battle_report_;
     KysChess::ChessGameSession* session_transition_source_ = nullptr;
     std::optional<KysChess::ChessActionResult> completed_action_result_;
-    int swapSelectedUnitId_ = -1;
-    std::optional<Point> swapHoverCell_;
     std::optional<KysChess::Battle::BattleRuntimeSession> formation_preview_runtime_;
     std::unordered_map<int, int> hurt_flash_timers_;
     BattleSceneUnitStore scene_units_;

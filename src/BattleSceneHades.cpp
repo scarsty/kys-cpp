@@ -22,6 +22,7 @@
 #include "TextureManager.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
+#include "UiGestures.h"
 #include "Weather.h"
 #include "battle/BattleAttackSystem.h"
 #include "battle/BattleCombatIntent.h"
@@ -702,6 +703,9 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
     }
 
     using namespace KysChess;
+    const auto legalActions = session_transition_source_->legalActions();
+    const auto swap = std::ranges::find(legalActions, ChessActionType::SwapPositions, &ChessLegalActionDescriptor::type);
+    assert(swap != legalActions.end());
     using ChessUiStyle::Icon;
     ChessSelectionScreen menu("戰前佈陣",
                               std::vector<ChessSelectionItem>{
@@ -720,11 +724,11 @@ UiTask<void> BattleSceneHades::runPreBattlePositionSwapIfEnabled(UiFlow& ui)
         }
         if (choice == 0)
         {
-            co_await runPositionSwapLoop(ui);
+            co_await runMapBasedSwap(ui, swap->candidateIds);
         }
         else if (choice == 1)
         {
-            co_await runListBasedSwap(ui);
+            co_await runListBasedSwap(ui, swap->candidateIds);
         }
     }
 }
@@ -1222,13 +1226,6 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     {
         return rect1.y + int(world_y - baseRect0.y);
     };
-    std::optional<Point> swapSelectedCell;
-    if (swapSelectedUnitId_ >= 0)
-    {
-        const auto& selected = scene_units_.requireRuntimeUnit(swapSelectedUnitId_);
-        swapSelectedCell = Point{selected.grid.x, selected.grid.y};
-    }
-
     auto earth_tex = engine->getTexture("earth_base");
     if (earth_tex)
     {
@@ -1302,7 +1299,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             std::max(1, bottom - top));
     }
 
-    if (!earth_tex || swapSelectedCell || swapHoverCell_)
+    if (!earth_tex)
     {
         for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
         for (int i = -view_width_region_; i <= view_width_region_; ++i)
@@ -1313,21 +1310,9 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             if (!battle_map_.isOutLine(ix, iy))
             {
                 int num = battle_map_.earthLayer().data(ix, iy) / 2;
-                if (!earth_tex && num > 0)
+                if (num > 0)
                 {
                     TextureManager::getInstance()->renderTexture("smap", num, renderWorldX(p.x), renderWorldY(p.y / 2.0));
-                }
-                const bool selectedForSwap = swapSelectedCell
-                    && swapSelectedCell->x == ix
-                    && swapSelectedCell->y == iy;
-                const bool hoveredForSwap = swapHoverCell_
-                    && swapHoverCell_->x == ix
-                    && swapHoverCell_->y == iy;
-                if (selectedForSwap || hoveredForSwap)
-                {
-                    TextureManager::getInstance()->renderTexture("smap", 1,
-                        renderWorldX(p.x), renderWorldY(p.y / 2.0),
-                        TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 128 });
                 }
             }
         }
@@ -3152,25 +3137,21 @@ BattlePostBattleSummary BattleSceneHades::makePostBattleSummary() const
     return scene_units_.makePostBattleSummary(result_);
 }
 
-struct PositionSwapDecision
-{
-    int first = -1;
-    int second = -1;
-};
-
-class PositionSwapNode : public UiScreen<PositionSwapDecision>
+class PositionSwapNode : public UiScreen<bool>
 {
 public:
-    explicit PositionSwapNode(BattleSceneHades* battle) : battle_(battle)
+    PositionSwapNode(BattleSceneHades& battle, std::span<const int> allies)
+        : battle_(battle), allies_(allies)
     {
+        namespace Ui = KysChess::ChessUiStyle;
         setBackgroundPolicy(UiBackground::PreviousScreen);
         auto* back = addChild<Button>();
         back->setText("返回佈陣選單")
-            .setFontSize(18)
+            .setFontSize(Ui::Type::body)
             .setFlatStyle(208, 48)
-            .setFlatIcon(KysChess::ChessUiStyle::Icon::Left)
-            .setPosition(bounds().x + (1056), bounds().y + (16));
-        auto close = resultAction({ });
+            .setFlatIcon(Ui::Icon::Left)
+            .setPosition(guideFrame_.x + guideFrame_.w - 216, guideFrame_.y + 8);
+        auto close = resultAction(true);
         back->onClick(close);
         onBack(std::move(close));
         back->focus();
@@ -3178,114 +3159,148 @@ public:
 
     void draw() override
     {
-        KysChess::ChessUiStyle::panel(16, 16, 1248, 48);
-        KysChess::ChessUiStyle::label("地圖佈陣 · 點選兩枚友軍交換位置", 20, 32, 30, KysChess::ChessUiStyle::ink, 620);
+        namespace Ui = KysChess::ChessUiStyle;
+        if (allies_.size() >= 2)
+        {
+            targets_.clear();
+            for (const auto& target : battle_.piece_hit_targets_)
+            {
+                if (std::ranges::find(allies_, target.unitId) != allies_.end())
+                    targets_.push_back(target);
+            }
+            const auto& pointer = PointerInput::instance();
+            const int hovered = pointer.hasMouseHover() ? pieceAt(pointer.logicalPointerUiPosition()) : -1;
+            auto* renderer = UIRenderer::getInstance();
+            for (const auto& target : targets_)
+            {
+                const bool selected = target.unitId == selectedUnitId_;
+                const auto color = selected ? Ui::gold : Ui::context;
+                const auto [x, y, w, h] = markerFrame(target.frame);
+                renderer->fillRoundedRect(Ui::darkLabel, x, y, w, h, 3);
+                renderer->fillRoundedRect(color, x + 2, y + 2, w - 4, h - 4, 1);
+                if (selected || target.unitId == hovered)
+                    drawBattleScenePieceOutline(target.frame, color);
+            }
+        }
+
+        const auto [x, y, w, h] = guideFrame_;
+        Ui::panel(x, y, w, h);
+        Ui::asset("chess-preparation", Ui::iconId(Ui::Icon::Formation), {x + 12, y + 12, 24, 24});
+        Ui::label("地圖佈陣", Ui::Type::sectionTitle, x + 44, y + 8, Ui::ink, 180);
+        std::string prompt = "點選有藍色標記的我方棋子，再點另一枚交換位置";
+        Color promptColor = Ui::context;
+        if (allies_.size() < 2)
+        {
+            prompt = "至少需要兩枚我方棋子才能交換位置";
+            promptColor = Ui::muted;
+        }
+        else if (selectedUnitId_ >= 0)
+        {
+            prompt = std::format("已選 {}　點另一枚我方棋子交換，或再點已選棋子取消", pieceName(selectedUnitId_));
+            promptColor = Ui::gold;
+        }
+        else if (!lastSwap_.empty())
+        {
+            prompt = lastSwap_;
+            promptColor = Ui::positive;
+        }
+        Ui::label(prompt, Ui::Type::body, x + 44, y + 36, promptColor, w - 272);
     }
 
     PointerResult onPointerEvent(const PointerEvent& event) override
     {
-        if (event.phase == PointerPhase::Motion)
+        const int unitId = event.insidePresent ? pieceAt(event.uiPosition) : -1;
+        const UiPressTarget target{.key = unitId >= 0 ? std::to_string(unitId) : std::string{}};
+        if (event.phase == PointerPhase::Motion && press_.pressed() != target.key)
         {
-            updateHoverCell(event);
+            press_.cancelPress();
+        }
+        const auto gesture = press_.process(event, target, static_cast<double>(event.timestamp));
+        if (gesture.action == UiPressResult::Pressed && unitId >= 0)
+        {
+            return PointerResult::Captured;
+        }
+        if (gesture.action == UiPressResult::Click)
+        {
+            selectPiece(unitId);
             return PointerResult::Handled;
         }
-        if (event.button != SDL_BUTTON_LEFT)
-        {
-            return PointerResult::Ignored;
-        }
-        if (event.phase == PointerPhase::ButtonDown)
-        {
-            updateHoverCell(event);
-            return event.insidePresent ? PointerResult::Captured : PointerResult::Ignored;
-        }
-        if (event.phase != PointerPhase::ButtonUp)
-        {
-            return PointerResult::Handled;
-        }
-
-        updateHoverCell(event);
-        if (!battle_->swapHoverCell_)
-        {
-            return PointerResult::Handled;
-        }
-        const auto position = *battle_->swapHoverCell_;
-        int clickedUnitId = -1;
-        for (const int unitId : battle_->scene_units_.allyUnitIds())
-        {
-            const auto& unit = battle_->scene_units_.requireRuntimeUnit(unitId);
-            if (unit.grid.x == position.x && unit.grid.y == position.y)
-            {
-                clickedUnitId = unitId;
-                break;
-            }
-        }
-        if (clickedUnitId < 0)
-        {
-            return PointerResult::Handled;
-        }
-        if (battle_->swapSelectedUnitId_ < 0)
-        {
-            battle_->swapSelectedUnitId_ = clickedUnitId;
-        }
-        else if (clickedUnitId != battle_->swapSelectedUnitId_)
-        {
-            completeFromInput({ battle_->swapSelectedUnitId_, clickedUnitId });
-        }
-        return PointerResult::Handled;
+        return PointerResult::Ignored;
     }
 
 private:
-    void updateHoverCell(const PointerEvent& event)
+    static UiRect markerFrame(UiFloatRect frame)
     {
-        if (!event.insidePresent)
-        {
-            battle_->swapHoverCell_.reset();
-            return;
-        }
-        const auto position = battle_->cellAtPoint(event.uiPosition);
-        if (battle_->battle_map_.isOutLine(position.x, position.y))
-        {
-            battle_->swapHoverCell_.reset();
-            return;
-        }
-        battle_->swapHoverCell_ = position;
+        return {int(frame.x + frame.w / 2) - 11, int(frame.y + frame.h) - 7, 22, 7};
     }
 
-    BattleSceneHades* battle_{};
+    int pieceAt(UiPoint point) const
+    {
+        if (guideFrame_.contains(point)) return -1;
+        // A marker sits at its piece's feet and can overlap a different piece's body.
+        const auto marker = std::ranges::find_if(targets_, [point](const BattleScenePieceHitTarget& target) {
+            return markerFrame(target.frame).contains(point);
+        });
+        if (marker != targets_.end()) return marker->unitId;
+        return battleScenePieceAtPoint(targets_, point);
+    }
+
+    const std::string& pieceName(int unitId) const
+    {
+        return battle_.scene_units_.requireRuntimeUnit(unitId).name;
+    }
+
+    void selectPiece(int unitId)
+    {
+        if (unitId == selectedUnitId_)
+        {
+            selectedUnitId_ = -1;
+        }
+        else if (selectedUnitId_ < 0)
+        {
+            selectedUnitId_ = unitId;
+            lastSwap_.clear();
+        }
+        else
+        {
+            activate([this, first = selectedUnitId_, second = unitId]() -> UiTask<void> {
+                battle_.swapFormationPositions(first, second);
+                targets_.clear();
+                lastSwap_ = std::format("已交換 {} 與 {} 的位置　可繼續點選棋子", pieceName(first), pieceName(second));
+                selectedUnitId_ = -1;
+                co_return;
+            });
+        }
+    }
+
+    static constexpr UiRect guideFrame_{16, 16, 1248, 64};
+    BattleSceneHades& battle_;
+    std::span<const int> allies_;
+    std::vector<BattleScenePieceHitTarget> targets_;
+    int selectedUnitId_ = -1;
+    std::string lastSwap_;
+    UiPressGesture press_;
 };
 
-UiTask<void> BattleSceneHades::runPositionSwapLoop(UiFlow& ui)
+UiTask<void> BattleSceneHades::runMapBasedSwap(UiFlow& ui, std::span<const int> allies)
 {
-    swapSelectedUnitId_ = -1;
-    swapHoverCell_ = cellAtPoint(PointerInput::instance().logicalPointerUiPosition());
-    if (battle_map_.isOutLine(swapHoverCell_->x, swapHoverCell_->y))
-    {
-        swapHoverCell_.reset();
-    }
-    PositionSwapNode node(this);
-    for (;;)
-    {
-        const auto command = co_await ui.run(node);
-        if (command.first < 0)
-        {
-            break;
-        }
-        KysChess::ChessAction action;
-        action.type = KysChess::ChessActionType::SwapPositions;
-        action.chessInstanceId = command.first;
-        action.targetChessInstanceId = command.second;
-        const auto result = session_transition_source_->beginAction(action);
-        assert(result.accepted);
-        formation_preview_runtime_->swapSetupUnitPositions(command.first, command.second);
-        swapSelectedUnitId_ = -1;
-    }
-    swapSelectedUnitId_ = -1;
-    swapHoverCell_.reset();
+    PositionSwapNode node(*this, allies);
+    co_await ui.run(node);
 }
 
-UiTask<void> BattleSceneHades::runListBasedSwap(UiFlow& ui)
+void BattleSceneHades::swapFormationPositions(int firstUnitId, int secondUnitId)
 {
-    const auto allies = scene_units_.allyUnitIds();
+    const auto result = session_transition_source_->beginAction({
+        .type = KysChess::ChessActionType::SwapPositions,
+        .chessInstanceId = firstUnitId,
+        .targetChessInstanceId = secondUnitId,
+    });
+    assert(result.accepted);
+    formation_preview_runtime_->swapSetupUnitPositions(firstUnitId, secondUnitId);
+}
+
+UiTask<void> BattleSceneHades::runListBasedSwap(UiFlow& ui, std::span<const int> allies)
+{
     if (allies.size() < 2)
     {
         co_return;
@@ -3331,15 +3346,8 @@ UiTask<void> BattleSceneHades::runListBasedSwap(UiFlow& ui)
             continue;
         }
 
-        KysChess::ChessAction action;
-        action.type = KysChess::ChessActionType::SwapPositions;
-        action.chessInstanceId = allies[first];
-        action.targetChessInstanceId = allies[second];
-        const auto result = session_transition_source_->beginAction(action);
-        assert(result.accepted);
-        formation_preview_runtime_->swapSetupUnitPositions(allies[first], allies[second]);
+        swapFormationPositions(allies[first], allies[second]);
     }
-    swapSelectedUnitId_ = -1;
 }
 
 UiTask<void> BattleSceneHades::advanceBattleSimulation(UiFlow& ui)
@@ -3766,15 +3774,6 @@ UiTask<void> BattleSceneHades::refreshLog(UiFlow ui, BattleLogView& log)
         co_await ui.nextAnimationTick();
         log.update(makeInBattleLogModel());
     }
-}
-
-Point BattleSceneHades::cellAtPoint(UiPoint point) const
-{
-    const auto* engine = Engine::getInstance();
-    const double x = point.x * render_center_x_ * 2.0 / engine->getUIWidth() - render_center_x_;
-    const double y = point.y * render_center_y_ * 2.0 / engine->getUIHeight() + TILE_H * 2 - render_center_y_;
-    return { int((x / TILE_W + y / TILE_H) / 2 + man_x_),
-        int((-x / TILE_W + y / TILE_H) / 2 + man_y_) };
 }
 
 BattleControlLayout BattleSceneHades::battleControlLayout() const

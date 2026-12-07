@@ -114,20 +114,6 @@ void BattleSceneUnitStore::advancePostBattleMotion()
     }
 }
 
-std::vector<int> BattleSceneUnitStore::allyUnitIds() const
-{
-    assert(runtime_session_);
-    std::vector<int> ids;
-    for (const auto& unit : runtime_session_->runtimeUnits())
-    {
-        if (unit.alive && unit.team == 0)
-        {
-            ids.push_back(unit.id);
-        }
-    }
-    return ids;
-}
-
 void BattleSceneUnitStore::setUnitShake(int unitId, int shake)
 {
     requirePresentation(unitId).shake = shake;

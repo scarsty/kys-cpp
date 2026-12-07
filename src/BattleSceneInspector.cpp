@@ -74,6 +74,11 @@ int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> targets, 
     return selected;
 }
 
+void drawBattleScenePieceOutline(UiFloatRect frame, Color color)
+{
+    UIRenderer::getInstance()->drawRoundedRect(color, int(frame.x), int(frame.y), int(frame.w), int(frame.h), 6);
+}
+
 void drawBattleSceneInspector(
     const KysChess::Battle::BattleRuntimeState& runtime,
     const KysChess::ChessGameContent& content,
@@ -95,8 +100,7 @@ void drawBattleSceneInspector(
     for (const auto& target : targets)
     {
         if (target.unitId != inspectedUnitId) continue;
-        const auto& r = target.frame;
-        UIRenderer::getInstance()->drawRoundedRect(Ui::gold, int(r.x), int(r.y), int(r.w), int(r.h), 6);
+        drawBattleScenePieceOutline(target.frame, Ui::gold);
     }
 
     const auto effects = battlePieceEffectRows(runtime, unit.id);
