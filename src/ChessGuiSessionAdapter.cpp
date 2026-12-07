@@ -466,8 +466,7 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
     menu.setSearchEnabled(data.cards.size() > 12);
 }
 
-UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session, int initialTab,
-    std::optional<ChessRewardItemImpact> impact = std::nullopt)
+UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session, int initialTab)
 {
     const auto& state = session.state();
     const auto& content = session.content();
@@ -498,28 +497,12 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
                 if (!gear.empty()) gear += " / ";
                 gear += unit.armorName;
             }
-            std::string tagPrefix;
-            Color rowColor = unit.deployed ? ChessUiStyle::ink : ChessUiStyle::muted;
-            if (impact)
-            {
-                if (const auto tag = impact->unitFloatTags.find(unit.instanceId); tag != impact->unitFloatTags.end())
-                    tagPrefix = std::format("[{}] ", tag->second);
-                if (const auto hl = impact->unitHighlights.find(unit.instanceId); hl != impact->unitHighlights.end())
-                {
-                    if (hl->second == ChessRewardUnitHighlight::Merge || hl->second == ChessRewardUnitHighlight::Target)
-                        rowColor = ChessUiStyle::gold;
-                    else if (hl->second == ChessRewardUnitHighlight::Exclusive)
-                        rowColor = ChessUiStyle::exclusive;
-                    else if (hl->second == ChessRewardUnitHighlight::EmptySlot)
-                        rowColor = ChessUiStyle::context;
-                }
-            }
             const std::string line = gear.empty()
-                ? std::format("{}{} {}★ · {}費", tagPrefix, unit.name, unit.star, unit.cost)
-                : std::format("{}{} {}★ · {}", tagPrefix, unit.name, unit.star, gear);
+                ? std::format("{} {}★ · {}費", unit.name, unit.star, unit.cost)
+                : std::format("{} {}★ · {}", unit.name, unit.star, gear);
             unitsCol.rows.push_back({
                 .text = line,
-                .color = rowColor,
+                .color = unit.deployed ? ChessUiStyle::ink : ChessUiStyle::muted,
                 .inspect = [&session, id = unit.instanceId]
                 {
                     const auto& piece = session.state().roster.at(id);
@@ -728,9 +711,9 @@ ChessSelectionLineupPanel buildRewardLineupContext(const ChessGameSession& sessi
         presentation.equipmentEditable = false;
         return presentation;
     };
-    panel.openDrawer = [&session](UiFlow ui, int tab, std::optional<ChessRewardItemImpact> impact) -> UiTask<void>
+    panel.openDrawer = [&session](UiFlow ui, int tab) -> UiTask<void>
     {
-        co_await showReadOnlyLineupDrawer(std::move(ui), session, tab, std::move(impact));
+        co_await showReadOnlyLineupDrawer(std::move(ui), session, tab);
     };
     panel.comboSource = [&session]
     {
@@ -1776,18 +1759,7 @@ UiTask<bool> ChessGuiSessionAdapter::chooseForcedBans(UiFlow& ui)
         }
         if (!session_.state().roster.empty())
         {
-            auto lineup = buildRewardLineupContext(session_, 0);
-            const auto combos = chessPreparationCombos(session_.state(), session_.content());
-            for (std::size_t i = 0; i < roleIds.size(); ++i)
-            {
-                auto impact = evaluateChessForcedBanImpact(session_.state(), combos, roleIds[i]);
-                if (!impact.inspectorNote.empty() && !data.cards[i].character->banned)
-                {
-                    data.cards[i].character->statsNote = impact.inspectorNote;
-                }
-                lineup.context.itemImpacts.push_back(std::move(impact));
-            }
-            data.lineup = std::move(lineup);
+            data.lineup = buildRewardLineupContext(session_, 0);
         }
         ChessSelectionScreen view("禁棋選擇", data.cards);
         configureSelection(view, data);
@@ -2452,26 +2424,20 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
         }
         if (std::ranges::any_of(availableOptions, [](const auto& option) { return option.goldCost > 0; }))
             data.headerNote += " · 免費候選不扣款，額外候選需付費";
-        const bool showLineup = !session_.state().roster.empty();
-        std::optional<ChessSelectionLineupPanel> lineup;
-        std::vector<ChessPreparationCombo> combos;
-        if (showLineup)
+        if (!session_.state().roster.empty())
         {
             const int defaultTab = (pending.kind == ChessRewardKind::Equipment || pending.kind == ChessRewardKind::InternalSkill)
                 ? 2
                 : (pending.kind == ChessRewardKind::Synergy ? 1 : 0);
-            lineup = buildRewardLineupContext(session_, defaultTab);
-            combos = chessPreparationCombos(session_.state(), session_.content());
+            data.lineup = buildRewardLineupContext(session_, defaultTab);
         }
         for (const auto& option : availableOptions)
         {
-            ChessRewardItemImpact impact;
             if (option.kind == ChessRewardKind::Equipment)
             {
                 const auto* definition = equipmentDefinition(session_.content(), option.value);
                 assert(definition);
                 data.cards.push_back(equipmentCard(session_, *definition));
-                if (showLineup) impact = evaluateChessEquipmentRewardImpact(session_.state(), session_.content(), *definition);
             }
             else if (option.kind == ChessRewardKind::InternalSkill)
             {
@@ -2482,7 +2448,6 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
             else if (option.kind == ChessRewardKind::Piece)
             {
                 data.cards.push_back(roleCard(session_, option.value, 1, -1, ChessCharacterContext::RunPool));
-                if (showLineup) impact = evaluateChessPieceRewardImpact(session_.state(), session_.content(), combos, option.value);
             }
             else if (backboneOpening)
             {
@@ -2491,7 +2456,6 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
                         .key = option.id});
                 else
                     data.cards.push_back(roleCard(session_, option.value, 1, -1, ChessCharacterContext::BackboneOpening));
-                if (lineup) lineup->context.itemImpacts.push_back(std::move(impact));
                 continue;
             }
             else if (option.kind == ChessRewardKind::Synergy)
@@ -2499,13 +2463,11 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
                 const auto combo = std::ranges::find(session_.content().combos(), option.value, &ComboDef::id);
                 assert(combo != session_.content().combos().end());
                 data.cards.push_back(comboCard(session_, *combo));
-                if (showLineup) impact = evaluateChessSynergyRewardImpact(session_.state(), session_.content(), combos, option.value);
             }
             else if (option.kind == ChessRewardKind::StarUpgrade)
             {
                 const auto& piece = session_.state().roster.at(option.value);
                 data.cards.push_back(roleCard(session_, piece.roleId, option.value2, piece.instanceId));
-                if (showLineup) impact = evaluateChessStarUpgradeRewardImpact(session_.state(), session_.content(), combos, option.value, option.value2);
             }
             else
             {
@@ -2550,11 +2512,6 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
                 case Type::GetSpecificEquipment:
                     card.title = chessItemDisplayName(session_.content(), reward->value);
                     card.image = {"item", reward->value};
-                    if (showLineup)
-                    {
-                        if (const auto* definition = equipmentDefinition(session_.content(), reward->value))
-                            impact = evaluateChessEquipmentRewardImpact(session_.state(), session_.content(), *definition);
-                    }
                     break;
                 }
                 data.cards.push_back(std::move(card));
@@ -2565,16 +2522,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
             card.actionLabel = option.goldCost > 0
                 ? std::format("支付 {} 金", option.goldCost)
                 : "免費領取";
-            if (card.character && !impact.inspectorNote.empty())
-            {
-                if (card.character->statsNote.empty())
-                    card.character->statsNote = impact.inspectorNote;
-                else
-                    card.character->statsNote += "\n" + impact.inspectorNote;
-            }
-            if (lineup) lineup->context.itemImpacts.push_back(std::move(impact));
         }
-        if (lineup) data.lineup = std::move(lineup);
         data.shortChoice = pending.kind == ChessRewardKind::ChallengeReward
             && availableOptions.size() <= 3;
         std::string title = "選擇獎勵";

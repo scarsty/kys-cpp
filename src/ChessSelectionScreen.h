@@ -125,7 +125,7 @@ struct ChessSelectionLineupPanel
 {
     ChessRewardLineupContext context;
     std::function<ChessCharacterPresentation(int instanceId)> inspectUnit;
-    std::function<UiTask<void>(UiFlow, int defaultTab, std::optional<ChessRewardItemImpact>)> openDrawer;
+    std::function<UiTask<void>(UiFlow, int defaultTab)> openDrawer;
     std::function<ChessComboBrowseData()> comboSource;
 };
 
@@ -309,9 +309,6 @@ private:
     void drawOverview();
     void drawTabbed();
     void drawOverviewBody(UiRect frame, int fontSize);
-    const ChessRewardItemImpact* itemImpact(int index) const;
-    const ChessRewardItemImpact* selectedImpact() const;
-    void drawCardImpactBadge(UiRect frame, int index);
     void drawLineupStrip();
     std::string confirmationLabel() const;
 };
