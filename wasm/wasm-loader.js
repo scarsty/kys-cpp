@@ -1,9 +1,32 @@
-async function loadGzipWasm(url, imports) {
+function trackResponseBytes(stream, onProgress, onComplete) {
+    let received = 0;
+    onProgress?.(received);
+    return stream.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+            received += chunk.byteLength;
+            onProgress?.(received);
+            controller.enqueue(chunk);
+        },
+        flush() {
+            onComplete?.();
+        },
+    }));
+}
+
+async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete} = {}) {
     const response = await fetch(url);
     if (!response.ok) {
         throw new Error('HTTP ' + response.status + ' for ' + url);
     }
-    const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+    let body = response.body;
+    if (onProgress || onDownloadComplete) {
+        const length = Number(response.headers.get('Content-Length'));
+        const encoding = response.headers.get('Content-Encoding');
+        const total = (!encoding || encoding === 'identity') && Number.isSafeInteger(length) && length > 0
+            ? length : null;
+        body = trackResponseBytes(body, received => onProgress?.(received, total), onDownloadComplete);
+    }
+    const stream = body.pipeThrough(new DecompressionStream('gzip'));
     return WebAssembly.instantiateStreaming(new Response(stream, {
         headers: { 'Content-Type': 'application/wasm' }
     }), imports);
@@ -11,7 +34,7 @@ async function loadGzipWasm(url, imports) {
 
 // Share background UI requests with synchronous file opens. A pending request
 // never marks its empty manifest entry as usable file data.
-function createLazyAssetLoader(FS, fetchAsset = fetch) {
+function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     const textures = new Map();
     const foreground = new Set();
     const prefetchQueue = new Set();
@@ -70,9 +93,12 @@ function createLazyAssetLoader(FS, fetchAsset = fetch) {
         const pending = fetchAsset(node._lazyUrl, {cache: 'no-cache', priority: speculative ? 'low' : 'auto'})
             .then(async response => {
                 if (!response.ok) throw new Error('HTTP ' + response.status + ' for ' + node._lazyUrl);
+                const progress = speculative ? undefined : progressForAsset?.(node);
+                const readable = progress && response.body
+                    ? new Response(trackResponseBytes(response.body, progress.onProgress)) : response;
                 const bytes = reservations.has(node)
                     ? await readReserved(response, node, capacity)
-                    : new Uint8Array(await response.arrayBuffer());
+                    : new Uint8Array(await readable.arrayBuffer());
                 const reserved = reservations.get(node);
                 if (reserved !== undefined && reserved !== bytes.byteLength) {
                     prefetchBytes -= reserved - bytes.byteLength;
@@ -81,6 +107,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch) {
                 node.contents = bytes;
                 node.usedBytes = bytes.byteLength;
                 node._loaded = true;
+                progress?.onComplete();
             }).catch(error => {
                 if (node._loadPromise !== pending) throw error;
                 if (speculative && !foreground.has(node)) {

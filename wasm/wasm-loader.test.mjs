@@ -9,20 +9,44 @@ const binary = Buffer.from('0061736d010000000105016000017f03020100070a0106616e73
 
 function loader(fetch) {
     return vm.runInNewContext(source + '\nloadGzipWasm;', {
-        fetch, Response, DecompressionStream, WebAssembly
+        fetch, Response, TransformStream, DecompressionStream, WebAssembly
     });
 }
 
 test('streams gzip from an ordinary static response into a working WASM instance', async () => {
     const requests = [];
+    const gzip = gzipSync(binary);
+    const progress = [];
     const load = loader(async url => {
         requests.push(url);
-        return new Response(gzipSync(binary), {headers: {'Content-Type': 'application/gzip'}});
+        const stream = new ReadableStream({start(controller) {
+            controller.enqueue(gzip.subarray(0, 8));
+            controller.enqueue(gzip.subarray(8));
+            controller.close();
+        }});
+        return new Response(stream, {headers: {'Content-Type': 'application/gzip', 'Content-Length': String(gzip.length)}});
     });
-    const result = await load('kyschess.wasm.gz', {});
+    const result = await load('kyschess.wasm.gz', {}, {
+        onProgress: (received, total) => progress.push([received, total]),
+        onDownloadComplete: () => progress.push('complete'),
+    });
     assert.equal(result.instance.exports.answer(), 42);
     assert.ok(result.module instanceof WebAssembly.Module);
     assert.deepEqual(requests, ['kyschess.wasm.gz']);
+    assert.deepEqual(progress, [[0, gzip.length], [8, gzip.length], [gzip.length, gzip.length], 'complete']);
+});
+
+test('reports received WASM payload bytes without a reliable response length', async () => {
+    const gzip = gzipSync(binary);
+    for (const headers of [{}, {'Content-Encoding': 'gzip', 'Content-Length': '123'}]) {
+        const progress = [];
+        const load = loader(async () => new Response(gzip, {headers}));
+        const result = await load('kyschess.wasm.gz', {}, {
+            onProgress: (received, total) => progress.push([received, total]),
+        });
+        assert.equal(result.instance.exports.answer(), 42);
+        assert.deepEqual(progress, [[0, null], [gzip.length, null]]);
+    }
 });
 
 test('reports an HTTP failure without attempting to instantiate the error document', async () => {
@@ -42,16 +66,58 @@ test('propagates a network failure', async () => {
     await assert.rejects(load('kyschess.wasm.gz', {}), /connection failed/);
 });
 
-function lazyAssets(paths, fetchAsset) {
+function lazyAssets(paths, fetchAsset, progressForAsset) {
     const nodes = new Map(paths.map(path => [path, {_lazyUrl: 'kys' + path}]));
     const FS = {lookupPath(path) {
         const node = nodes.get(path);
         if (!node) throw new Error('ENOENT');
         return {node};
     }};
-    const create = vm.runInNewContext(source + '\ncreateLazyAssetLoader;', {fetch: fetchAsset, Uint8Array, setTimeout});
-    return {assets: create(FS), nodes};
+    const create = vm.runInNewContext(source + '\ncreateLazyAssetLoader;', {
+        fetch: fetchAsset, Response, TransformStream, Uint8Array, setTimeout,
+    });
+    return {assets: create(FS, fetchAsset, progressForAsset), nodes};
 }
+
+test('reports partial boot asset bytes while sharing and completing a lazy file read', async () => {
+    const path = '/game/font/wasm/chinese.ttf';
+    const progress = [];
+    let resolveFirstChunk;
+    let resolveLastChunk;
+    const firstChunk = new Promise(resolve => { resolveFirstChunk = resolve; });
+    const lastChunk = new Promise(resolve => { resolveLastChunk = resolve; });
+    let streamController;
+    const stream = new ReadableStream({start(controller) { streamController = controller; }});
+    const requests = [];
+    const {assets, nodes} = lazyAssets([path], async url => {
+        requests.push(url);
+        return new Response(stream, {headers: {'Content-Encoding': 'gzip', 'Content-Length': '99'}});
+    }, () => ({
+        onProgress(received) {
+            progress.push(received);
+            if (received === 2) resolveFirstChunk();
+            if (received === 3) resolveLastChunk();
+        },
+        onComplete: () => progress.push('complete'),
+    }));
+    const node = nodes.get(path);
+    node._lazySize = 3;
+    const pending = assets.load(node);
+    streamController.enqueue(Uint8Array.of(1, 2));
+    await firstChunk;
+    assert.deepEqual(progress, [0, 2]);
+    assert.equal(node._loaded, undefined);
+    assert.equal(assets.load(node), pending);
+    streamController.enqueue(Uint8Array.of(3));
+    await lastChunk;
+    assert.deepEqual(progress, [0, 2, 3]);
+    assert.equal(node._loaded, undefined);
+    streamController.close();
+    await pending;
+    assert.deepEqual(requests, ['kys' + path]);
+    assert.deepEqual(progress, [0, 2, 3, 'complete']);
+    assert.deepEqual(node.contents, Uint8Array.of(1, 2, 3));
+});
 
 test('portraits stay pending without blocking and share a request with a file open', async () => {
     const finishes = [];

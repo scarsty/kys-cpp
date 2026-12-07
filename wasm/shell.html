@@ -48,16 +48,25 @@
             transition: opacity 0.4s;
         }
         #overlay.hidden { opacity: 0; pointer-events: none; }
-        #title { font-size: 1.5rem; margin-bottom: 1.5rem; }
-        #spinner {
-            width: 36px; height: 36px;
-            border: 3px solid #333;
-            border-top-color: #4a9eff;
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
+        #title { font-size: 1.5rem; margin-bottom: 1.25rem; }
+        #status { font-size: 0.9rem; }
+        #startup-progress {
+            width: min(16rem, 85vw);
+            height: 0.75rem;
+            margin-top: 0.55rem;
+            accent-color: #4a9eff;
+            color-scheme: dark;
         }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        #status { margin-top: 0.75rem; font-size: 0.85rem; color: #888; }
+        #startup-bytes {
+            min-height: 1.25rem;
+            margin-top: 0.4rem;
+            max-width: 85vw;
+            text-align: center;
+            overflow-wrap: anywhere;
+            font-size: 0.85rem;
+            font-variant-numeric: tabular-nums;
+            color: #aaa;
+        }
         #context-menu-btn, #fs-btn {
             position: fixed;
             width: 44px; height: 44px;
@@ -94,8 +103,9 @@
     <div id="mobile-indicator"></div>
     <div id="overlay">
         <div id="title">金群自走棋</div>
-        <div id="spinner"></div>
-        <div id="status">Loading...</div>
+        <div id="status" role="status">正在啟動…</div>
+        <progress id="startup-progress" aria-labelledby="status" aria-describedby="startup-bytes"></progress>
+        <div id="startup-bytes"></div>
     </div>
     <div id="wrap">
         <canvas id="canvas" width="1280" height="720" oncontextmenu="event.preventDefault()" tabindex="0"
@@ -106,9 +116,32 @@
     <script src="wasm-loader.js"></script>
     <script>
         var statusEl = document.getElementById('status');
+        var startupProgress = document.getElementById('startup-progress');
+        var startupBytes = document.getElementById('startup-bytes');
         var overlay = document.getElementById('overlay');
         var runtimeReady = false;
         var prerequisiteFailed = false;
+
+        function setStartupStage(message) {
+            if (prerequisiteFailed) return;
+            statusEl.textContent = message;
+            startupProgress.removeAttribute('value');
+            startupBytes.textContent = '';
+        }
+
+        function showStartupBytes(received, total) {
+            if (prerequisiteFailed) return;
+            var mib = 1024 * 1024;
+            var amount = (received / mib).toFixed(1);
+            if (total && received <= total) {
+                startupProgress.max = total;
+                startupProgress.value = received;
+                startupBytes.textContent = amount + ' / ' + (total / mib).toFixed(1) + ' MiB';
+            } else {
+                startupProgress.removeAttribute('value');
+                startupBytes.textContent = '已讀取 ' + amount + ' MiB';
+            }
+        }
 
         // Detect if running on mobile device
         var isMobileDevice = (function() {
@@ -183,7 +216,11 @@
         var Module = {
             canvas: document.getElementById('canvas'),
             instantiateWasm: function(imports, receiveInstance) {
-                loadGzipWasm('kyschess.wasm.gz', imports).then(function(result) {
+                setStartupStage('正在下載遊戲…');
+                loadGzipWasm('kyschess.wasm.gz', imports, {
+                    onProgress: showStartupBytes,
+                    onDownloadComplete: function() { setStartupStage('正在啟動遊戲引擎…'); },
+                }).then(function(result) {
                     receiveInstance(result.instance, result.module);
                 }).catch(function(error) {
                     Module.onAbort(error.message);
@@ -205,24 +242,17 @@
             },
             onAbort: function(what) {
                 prerequisiteFailed = true;
-                var msg = 'WASM aborted: ' + what;
-                var spinner = document.getElementById('spinner');
-                if (spinner) spinner.style.display = 'none';
+                startupProgress.hidden = true;
                 overlay.classList.remove('hidden');
                 overlay.style.display = '';
-                statusEl.innerHTML =
-                    '<span style="color:#f44;font-weight:bold">⚠ 运行时错误</span><br><br>' +
-                    '<span style="color:#f44">' + msg + '</span>';
-                statusEl.style.color = '';
-                console.error('[kys-diag]', msg);
+                statusEl.textContent = '遊戲發生錯誤';
+                statusEl.style.color = '#f88';
+                startupBytes.textContent = String(what);
+                console.error('[kys-diag] WASM aborted:', what);
             },
             printErr: function() {
                 var text = Array.prototype.slice.call(arguments).join(' ');
                 console.error('[kys-stderr]', text);
-            },
-            setStatus: function(text) {
-                if (prerequisiteFailed) return; // don't overwrite error
-                if (text) statusEl.innerText = text;
             },
             onRuntimeInitialized: function() {
                 console.log('[kys] runtime initialized');
@@ -231,7 +261,7 @@
                     _viewportExpanded = true;
                 }
                 syncCanvasSize();
-                if (!prerequisiteFailed) statusEl.innerText = 'Preparing game screen...';
+                setStartupStage('正在載入字型與語言資料…');
             },
             preRun: [function() {
                 if (typeof KYS_MANIFEST === 'undefined') {
@@ -239,6 +269,14 @@
                     return;
                 }
                 var m = KYS_MANIFEST;
+                // GameUtil and Font open these files before the first canvas frame.
+                var startupPaths = new Set([
+                    '/game/config/kysmod.ini', '/game/config/release.ini',
+                    '/game/cc/TSPhrases.txt', '/game/cc/TSCharacters.txt',
+                    '/game/cc/STPhrases.txt', '/game/cc/STCharacters.txt',
+                    '/game/font/wasm/chinese.ttf', '/game/font/wasm/english.ttf',
+                ]);
+                var startupReads = new Map();
                 // Create directory tree
                 for (var i = 0; i < m.dirs.length; i++) {
                     try { FS.mkdir(m.dirs[i]); } catch(e) {}
@@ -255,20 +293,44 @@
                         var node = FS.lookupPath(path).node;
                         node._lazyUrl = 'kys' + path;
                         node._lazySize = m.sizes?.[i];
+                        if (startupPaths.has(path)) startupReads.set(node, 0);
                         files++;
                     } catch(e) {
                         console.error('[kys] register ' + path, e);
                     }
                 }
+                var sizes = Array.from(startupReads.keys(), node => node._lazySize);
+                var startupTotal = sizes.every(size => Number.isSafeInteger(size) && size >= 0)
+                    ? sizes.reduce((sum, size) => sum + size, 0) : null;
+                var bytesRead = 0;
+                var startupFilesRemaining = startupReads.size;
                 // Monkey-patch FS.open: first open() of a lazy file fetches
                 // its content via fetch + Asyncify, pausing wasm until done.
-                var lazyAssets = Module.kysLazyAssets = createLazyAssetLoader(FS);
+                var lazyAssets = Module.kysLazyAssets = createLazyAssetLoader(FS, fetch, function(node) {
+                    if (!startupReads.has(node)) return;
+                    return {
+                        onProgress: function(received) {
+                            bytesRead += received - startupReads.get(node);
+                            startupReads.set(node, received);
+                            showStartupBytes(bytesRead, startupTotal);
+                        },
+                        onComplete: function() {
+                            if (--startupFilesRemaining === 0) setStartupStage('正在準備遊戲畫面…');
+                        },
+                    };
+                });
                 var origOpen = FS.open;
                 FS.open = function(path, flags, mode) {
                     var node = lazyAssets.find(path);
                     if (node && node._lazyUrl) {
                         if (!node._loaded) {
-                            Asyncify.handleAsync(function() { return lazyAssets.load(node); });
+                            Asyncify.handleAsync(function() {
+                                var loading = lazyAssets.load(node);
+                                return startupReads.has(node) ? loading.catch(function(error) {
+                                    Module.onAbort(error.message);
+                                    throw error;
+                                }) : loading;
+                            });
                         } else {
                             lazyAssets.releaseReservation(node);
                             if (typeof Asyncify !== 'undefined' && Asyncify.state === 2)
@@ -708,8 +770,6 @@
                 toggleMobileFullscreen(e);
             }
         });
-
-        if (!prerequisiteFailed) Module.setStatus('Loading...');
 
         // Mute audio when page goes to background
         document.addEventListener('visibilitychange', function() {
