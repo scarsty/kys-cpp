@@ -157,10 +157,18 @@ struct ChessSessionOptions
     auto operator<=>(const ChessSessionOptions&) const = default;
 };
 
+enum class ChessPurchaseDestination
+{
+    Automatic,
+    Bench,
+    Lineup
+};
+
 struct ChessAction
 {
     ChessActionType type{};
     int shopSlot{};
+    ChessPurchaseDestination purchaseDestination = ChessPurchaseDestination::Automatic;
     bool value{};
     int chessInstanceId{};
     int targetChessInstanceId{};

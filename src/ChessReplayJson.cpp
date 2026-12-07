@@ -84,7 +84,11 @@ ChessActionData actionData(const ChessAction& action)
     dto.type = chessActionTypeId(action.type);
     switch (action.type)
     {
-    case ChessActionType::BuyShopSlot: dto.slot = action.shopSlot; break;
+    case ChessActionType::BuyShopSlot:
+        dto.slot = action.shopSlot;
+        if (action.purchaseDestination == ChessPurchaseDestination::Bench) dto.destination = "bench";
+        if (action.purchaseDestination == ChessPurchaseDestination::Lineup) dto.destination = "lineup";
+        break;
     case ChessActionType::SetShopLocked: dto.locked = action.value; break;
     case ChessActionType::ChooseLateBloomer:
     case ChessActionType::SellChess: dto.chess_instance_id = action.chessInstanceId; break;
@@ -144,6 +148,13 @@ std::optional<ChessAction> actionFromData(const ChessActionData& dto, std::strin
     case ChessActionType::BuyShopSlot:
         if (!require(dto.slot.has_value(), "slot", "整數")) return std::nullopt;
         action.shopSlot = *dto.slot;
+        if (dto.destination == "bench") action.purchaseDestination = ChessPurchaseDestination::Bench;
+        else if (dto.destination == "lineup") action.purchaseDestination = ChessPurchaseDestination::Lineup;
+        else if (dto.destination)
+        {
+            if (error) *error = "購買目的地須為 bench 或 lineup";
+            return std::nullopt;
+        }
         break;
     case ChessActionType::SetShopLocked:
         if (!require(dto.locked.has_value(), "locked", "布林值")) return std::nullopt;
@@ -320,7 +331,8 @@ std::string chessActionPayloadSchema(ChessActionType type)
 {
     switch (type)
     {
-    case ChessActionType::BuyShopSlot: return R"({"type":"buy_shop_slot","slot":"整數"})";
+    case ChessActionType::BuyShopSlot:
+        return R"({"type":"buy_shop_slot","slot":"整數","destination":"可選：bench（候補）或 lineup（出戰）；省略時自動安排"})";
     case ChessActionType::SetShopLocked: return R"({"type":"set_shop_locked","locked":"布林值"})";
     case ChessActionType::SellChess: return R"({"type":"sell_chess","chess_instance_id":"整數"})";
     case ChessActionType::SetDeployment: return R"({"type":"set_deployment","chess_instance_ids":"整數陣列"})";

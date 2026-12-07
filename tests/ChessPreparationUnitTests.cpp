@@ -187,6 +187,69 @@ TEST_CASE("purchase preview and commit share self enabling placement and inherit
     CHECK(events.empty());
 }
 
+TEST_CASE("directed shop purchases commit only when the resulting piece fits its destination", "[chess][preparation][shop]")
+{
+    const auto content = std::make_shared<const ChessGameContent>(capacityTestData());
+    ChessGameSession session(content, 42);
+    auto checkpoint = ChessSessionCheckpoint::capture(session, 1);
+    checkpoint.state = capacityTestState(4);
+    checkpoint.state.difficulty = content->difficulty();
+    checkpoint.state.shop = {{6, 1}, {5, 1}, {5, 1}};
+    REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+
+    const ChessAction bench{ .type = ChessActionType::BuyShopSlot, .shopSlot = 1,
+        .purchaseDestination = ChessPurchaseDestination::Bench };
+    auto lineup = bench;
+    lineup.shopSlot = 0;
+    lineup.purchaseDestination = ChessPurchaseDestination::Lineup;
+    const auto before = session.state();
+    CHECK_FALSE(session.submitAndDrain(lineup).accepted);
+    CHECK(session.state() == before);
+
+    const auto benchResult = session.submitAndDrain(bench);
+    REQUIRE(benchResult.accepted);
+    CHECK_FALSE(session.state().roster.at(*chessPreparationPurchaseDestination(session.state(), benchResult)).deployed);
+    lineup.shopSlot = 2;
+    const auto lineupResult = session.submitAndDrain(lineup);
+    REQUIRE(lineupResult.accepted);
+    CHECK(session.state().roster.at(*chessPreparationPurchaseDestination(session.state(), lineupResult)).deployed);
+    CHECK(session.observe().maximumDeployment == 5);
+
+    const auto saved = ChessSessionCheckpoint::capture(session, 2);
+    ChessCheckpointError error;
+    const auto parsed = ChessSessionCheckpoint::parseJson(saved.serializeJson(), error);
+    REQUIRE(parsed);
+    REQUIRE(parsed->replay.decisions.size() == 2);
+    CHECK(parsed->replay.decisions[0].action == bench);
+    CHECK(parsed->replay.decisions[1].action == lineup);
+}
+
+TEST_CASE("bench purchases cannot leave a merge on the lineup or overflow the bench", "[chess][preparation][shop]")
+{
+    auto data = capacityTestData();
+    data.balance.benchSize = 1;
+    const ChessGameContent content(std::move(data));
+    auto state = capacityTestState(4);
+    state.roster.at(2).roleId = 1;
+    state.roster.emplace(5, ChessSessionPiece{.instanceId = 5, .roleId = 6});
+    state.nextChessInstanceId = 6;
+    state.shop = {{1, 1}};
+    const ChessAction bench{ .type = ChessActionType::BuyShopSlot, .shopSlot = 0,
+        .purchaseDestination = ChessPurchaseDestination::Bench };
+    CHECK(ChessManagementRules::validate(state, content, bench) == ChessRuleErrorCode::BenchFull);
+
+    state.roster.erase(5);
+    REQUIRE(ChessManagementRules::validate(state, content, bench) == ChessRuleErrorCode::None);
+    ChessRunRandom random(1);
+    std::vector<ChessSemanticEvent> events;
+    ChessManagementRules::apply(state, content, random, bench, events);
+    const auto merged = std::ranges::find(events, ChessSemanticEventType::ChessMerged, &ChessSemanticEvent::type);
+    REQUIRE(merged != events.end());
+    CHECK(state.roster.at(merged->primaryId).star == 2);
+    CHECK_FALSE(state.roster.at(merged->primaryId).deployed);
+    CHECK_FALSE(std::ranges::contains(state.formationSlots, merged->primaryId));
+}
+
 TEST_CASE("no fitting campaign map rejects preparation without consuming state or random", "[chess][preparation][map]")
 {
     auto data = capacityTestData();
@@ -588,6 +651,30 @@ TEST_CASE("moving pieces append to the destination without reordering existing p
     state.roster.emplace(5, ChessSessionPiece{.instanceId = 5});
     order.reconcile(state);
     CHECK(order.bench == std::vector<int>{1, 5});
+}
+
+TEST_CASE("lineup reordering keeps formation gaps and moves the dragged piece to the target index", "[chess][preparation]")
+{
+    auto state = capacityTestState(4);
+    std::swap(state.formationSlots[2], state.formationSlots[6]);
+    const auto before = state.formationSlots;
+    ChessPreparationRosterOrder order;
+    order.reconcile(state);
+    CHECK_FALSE(order.reorder(state, 1, 0));
+    const auto action = order.reorder(state, 1, 2);
+    REQUIRE(action);
+    CHECK(action->type == ChessActionType::SetFormation);
+    auto expected = before;
+    expected[0] = 2;
+    expected[1] = 4;
+    expected[3] = 1;
+    CHECK(action->chessInstanceIds == expected);
+    CHECK(ChessManagementRules::formationIsValid(state, action->chessInstanceIds));
+
+    const auto last = order.reorder(state, 4, 5);
+    REQUIRE(last);
+    CHECK(last->chessInstanceIds[3] == 3);
+    CHECK(last->chessInstanceIds[6] == 4);
 }
 
 TEST_CASE("preparation card motion settles quickly without overshooting", "[chess][preparation]")

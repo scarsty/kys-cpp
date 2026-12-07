@@ -79,6 +79,31 @@ private:
         int iconSize{ };
     };
 
+    struct AvatarSource
+    {
+        enum class Kind { Shop, Lineup };
+        Kind kind;
+        int id;
+        int headId;
+    };
+
+    struct AvatarDrag
+    {
+        AvatarSource source;
+        UiPoint start;
+        UiPoint position;
+        bool active{ };
+        bool insidePresent{ };
+    };
+
+    struct AvatarDrop
+    {
+        enum class Kind { Bench, Lineup, Reorder };
+        Kind kind;
+        UiRect frame;
+        int slot{ };
+    };
+
     struct Control : UiRegion
     {
         explicit Control(ChessPreparationScreen& screen) : screen(screen) { }
@@ -93,6 +118,7 @@ private:
         std::vector<PanelTextSourceRow> tooltipRows;
         std::string confirmationLabel;
         std::optional<ButtonAppearance> appearance;
+        std::optional<AvatarSource> avatarSource;
         UIRenderer::Drawing content;
         std::optional<Color> attention;
         int attentionThickness = 3;
@@ -155,6 +181,10 @@ private:
     UiRect shop_{ };
     UiRect inspector_{ };
     UiRect footer_{ };
+    UiRect lineupDropArea_{ };
+    UiRect benchDropArea_{ };
+    std::vector<UiRect> lineupSlots_;
+    std::optional<AvatarDrag> avatarDrag_;
     bool touchInput_{ };
     ChessPreparationConfirmation confirmation_;
     UiPressGesture press_;
@@ -209,8 +239,12 @@ private:
     UiTask<void> openMenu(UiFlow ui, ChessContextMenuAction command);
     UiTask<void> train(UiFlow ui, int instanceId);
     UiTask<void> activateControl(UiFlow ui, const std::string& key, const UiAction& action);
+    PointerResult dragAvatar(const PointerEvent& event, AvatarSource source);
+    std::optional<AvatarDrop> avatarDropAt(const AvatarDrag& drag) const;
+    void dropAvatar(UiFlow& ui, AvatarSource source, const AvatarDrop& drop);
+    void drawAvatarDrag();
     void requestAction(UiFlow &ui, ChessAction action, std::string message);
-    void buy(UiFlow &ui, int slot);
+    void buy(UiFlow &ui, int slot, ChessPurchaseDestination destination = ChessPurchaseDestination::Automatic);
     void pickEquipment(int type);
     void ban(UiFlow &ui, int roleId);
     void deploy(UiFlow& ui);

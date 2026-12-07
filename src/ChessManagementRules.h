@@ -42,7 +42,8 @@ public:
     static std::vector<std::string> deploymentBonusSources(const ChessSessionState& state, const ChessGameContent& content);
     // Shared by purchase preview and commit; consumes no RNG and leaves state untouched on failure.
     static ChessRuleErrorCode resolvePurchase(ChessSessionState& state, const ChessGameContent& content,
-        int shopSlot, std::vector<ChessSemanticEvent>& events, int* resultingInstanceId = nullptr);
+        int shopSlot, std::vector<ChessSemanticEvent>& events, int* resultingInstanceId = nullptr,
+        ChessPurchaseDestination destination = ChessPurchaseDestination::Automatic);
     static int experienceForNextLevel(const ChessSessionState& state, const ChessGameContent& content);
     static bool gainExperience(
         ChessSessionState& state,

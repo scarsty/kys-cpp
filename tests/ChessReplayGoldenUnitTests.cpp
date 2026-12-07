@@ -74,3 +74,27 @@ TEST_CASE("short and complete replays round-trip and verify deterministically", 
     CHECK(completeReplay->footer.complete);
     CHECK(ChessReplayVerifier::verify(completeContent, *completeReplay).valid);
 }
+
+TEST_CASE("directed purchases verify and bind the requested destination to the replay", "[chess][replay][determinism]")
+{
+    const auto content = goldenContent(false);
+    ChessGameSession session(content, 0x1234);
+    const ChessAction purchase{ .type = ChessActionType::BuyShopSlot,
+        .purchaseDestination = ChessPurchaseDestination::Lineup };
+    REQUIRE(session.submitAndDrain(purchase).accepted);
+    const auto replay = session.exportReplay();
+    REQUIRE(replay);
+
+    ChessReplayJsonError error;
+    auto parsed = parseChessReplayJsonl(serializeChessReplayJsonl(*replay), error);
+    REQUIRE(parsed);
+    REQUIRE(parsed->decisions.size() == 1);
+    CHECK(parsed->decisions[0].action == purchase);
+    CHECK(ChessReplayVerifier::verify(content, *parsed).valid);
+
+    // Automatic placement also deploys this piece, but the decision payload is different.
+    parsed->decisions[0].action.purchaseDestination = ChessPurchaseDestination::Automatic;
+    const auto verification = ChessReplayVerifier::verify(content, *parsed);
+    CHECK_FALSE(verification.valid);
+    CHECK(verification.mismatch == ChessReplayMismatch::Evidence);
+}

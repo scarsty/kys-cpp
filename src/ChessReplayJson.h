@@ -27,6 +27,7 @@ struct ChessActionData
 {
     std::string type;
     std::optional<int> slot;
+    std::optional<std::string> destination;
     std::optional<bool> locked;
     std::optional<int> chess_instance_id;
     std::optional<std::vector<int>> chess_instance_ids;

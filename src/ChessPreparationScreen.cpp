@@ -389,6 +389,7 @@ void ChessPreparationScreen::rebuild(std::string focus)
     equipmentPopover_->hide();
     popoverShield_->setVisible(false);
     press_.cancelPress();
+    avatarDrag_.reset();
     selection_.reconcile(session_.state());
     observation_ = session_.observe();
     w_ = Engine::getInstance()->getUIWidth();
@@ -502,8 +503,9 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
     assert(role);
     const int tier = session_.content().effectiveTier(piece.roleId, session_.state().backboneConvertedRoleId);
     auto& card = addControl(*controls_, std::format("piece:{}", piece.instanceId), frame,
-        std::format("{} {} · {}；{}{}", role->Name, chessStars(piece.star), chessPieceCostLabel(role->Cost, tier),
-            singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣"),
+        std::format("{} {} · {}；{}{}{}", role->Name, chessStars(piece.star), chessPieceCostLabel(role->Cost, tier),
+            singleClickMovement_ ? "單擊" : "雙擊", piece.deployed ? "下陣" : "上陣",
+            piece.deployed ? "，拖曳排序或移至候補" : ""),
         [this, id = piece.instanceId]
         {
             selectPiece(id);
@@ -513,6 +515,10 @@ void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect fr
         card.tooltip = piece.deployed ? "選擇要換下的棋子，再於檢視器確認" : "正在選擇出戰替換對象";
         card.setEnabled(piece.deployed);
         return;
+    }
+    if (piece.deployed)
+    {
+        card.avatarSource = AvatarSource{AvatarSource::Kind::Lineup, piece.instanceId, role->HeadID};
     }
     card.shortcut = [this, id = piece.instanceId](UiFlow ui)
     {
@@ -739,15 +745,17 @@ void ChessPreparationScreen::roster()
         { .tooltip = "查看全部羈絆與門檻，包含尚未啟動的羈絆", .icon = Icon::Link });
     if (combos.empty()) text("尚無羈絆啟動", team_.x + 186, team_.y + 18, 18, muted);
     const int cardColumns = std::max(deployed, observation_.maximumDeployment) == 11 ? 6 : 5;
-    auto cards = UiGeometry::inset(team_, 12);
-    UiGeometry::takeTop(cards, 76);
+    lineupDropArea_ = UiGeometry::inset(team_, 12);
+    UiGeometry::takeTop(lineupDropArea_, 76);
+    lineupSlots_.clear();
     const int slots = std::max(deployed, observation_.maximumDeployment);
     auto visibleFormation = rosterOrder_.deployed;
     visibleFormation.resize(slots, -1);
     const int cardRows = slots > cardColumns ? 2 : 1;
     for (int slot = 0; slot < slots; ++slot)
     {
-        const auto frame = UiGeometry::gridCell(cards, slot, cardColumns, cardRows, { 8, 8 });
+        const auto frame = UiGeometry::gridCell(lineupDropArea_, slot, cardColumns, cardRows, { 8, 8 });
+        lineupSlots_.push_back(frame);
         const int id = visibleFormation[slot];
         if (id >= 0) pieceCard(session_.state().roster.at(id), frame, false);
         else
@@ -797,11 +805,11 @@ void ChessPreparationScreen::roster()
             },
             { .tooltip = "下一頁候補", .enabled = benchPage_ + 1 < pages, .icon = Icon::Right });
     }
-    auto benchCards = UiGeometry::inset(bench_, 12);
-    UiGeometry::takeTop(benchCards, 36);
+    benchDropArea_ = UiGeometry::inset(bench_, 12);
+    UiGeometry::takeTop(benchDropArea_, 36);
     for (int slot = 0; slot < 10; ++slot)
     {
-        const auto frame = UiGeometry::gridCell(benchCards, slot, 10, 1, { 8, 0 });
+        const auto frame = UiGeometry::gridCell(benchDropArea_, slot, 10, 1, { 8, 0 });
         const int index = benchPage_ * 10 + slot;
         if (index < static_cast<int>(bench.size())) pieceCard(session_.state().roster.at(bench[index]), frame, true);
         else
@@ -865,7 +873,8 @@ void ChessPreparationScreen::shop()
             {
                 selectShop(slot);
             },
-            { .tooltip = std::format("{} · {}；雙擊購買", role->Name, chessPieceCostLabel(role->Cost, offer.tier)), .selected = selection_.shopSlot == slot, .treatment = Treatment::Surface });
+            { .tooltip = std::format("{} · {}；雙擊購買，或拖曳至出戰／候補", role->Name, chessPieceCostLabel(role->Cost, offer.tier)), .selected = selection_.shopSlot == slot, .treatment = Treatment::Surface });
+        offerControl.avatarSource = AvatarSource{AvatarSource::Kind::Shop, slot, role->HeadID};
         offerControl.shortcut = [this, slot](UiFlow ui)
         {
             buy(ui, slot);
@@ -1712,7 +1721,7 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
     const auto& action = command.action;
     const auto& message = command.message;
     notice_ = result.accepted ? message : result.description;
-    if (action.type == ChessActionType::SetDeployment)
+    if (action.type == ChessActionType::SetDeployment || action.type == ChessActionType::BuyShopSlot)
     {
         if (result.error == ChessRuleErrorCode::BenchFull) notice_ = "候補已滿，請先騰出候補空位";
         if (result.error == ChessRuleErrorCode::DeploymentLimitExceeded) notice_ = "出戰已滿，請先讓出戰棋子下陣或提高出戰上限";
@@ -1744,8 +1753,11 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
         if (arrivalMerged_) playChessUpgradeSound();
         if (!arrivalIds_.empty()) arrivalUntil_ = Engine::getTicks() + 1500;
     }
+    if (result.accepted && action.type == ChessActionType::SetFormation)
+        rosterOrder_.deployed.clear();
     rebuild();
-    if (result.accepted && (action.type == ChessActionType::SetDeployment || action.type == ChessActionType::SellChess))
+    if (result.accepted && (action.type == ChessActionType::SetDeployment || action.type == ChessActionType::SetFormation
+        || action.type == ChessActionType::SellChess))
         animateCardsFrom(previous);
     if (result.accepted && action.type == ChessActionType::RefreshShop && selection_.shopSlot >= 0)
     {
@@ -1763,7 +1775,8 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
         history_.clear();
         const auto& actual = session_.state().roster.at(*destination);
         notice_ = std::format("{} {} {} · {}", arrivalMerged_ ? "合成完成" : "已招募", name, chessStars(actual.star), actual.deployed ? "出戰" : "候補");
-        benchPage_ = actual.deployed ? 0 : static_cast<int>(rosterOrder_.bench.size() - 1) / 10;
+        const auto& bench = rosterOrder_.bench;
+        benchPage_ = actual.deployed ? 0 : static_cast<int>(std::ranges::find(bench, *destination) - bench.begin()) / 10;
         rebuild();
         auto origins = previous;
         if (!arrivalMerged_)
@@ -1775,7 +1788,7 @@ void ChessPreparationScreen::applyActionResult(const PreparationAction& command,
     purchaseOrigin_.reset();
 }
 
-void ChessPreparationScreen::buy(UiFlow &ui, int slot)
+void ChessPreparationScreen::buy(UiFlow &ui, int slot, ChessPurchaseDestination destination)
 {
     const auto* offer = findControl(std::format("offer:{}:{}", slot, session_.state().shop[slot].roleId));
     assert(offer);
@@ -1785,6 +1798,7 @@ void ChessPreparationScreen::buy(UiFlow &ui, int slot)
     const auto name = role->Name;
     auto action = simpleAction(ChessActionType::BuyShopSlot);
     action.shopSlot = slot;
+    action.purchaseDestination = destination;
     purchaseOrigin_ = std::pair{name, shopFrame};
     requestAction(ui, action, "已招募 " + name);
 }
@@ -1840,6 +1854,11 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
     {
         bindPreview();
     }
+    if (avatarSource && screen.guideStep_ < 0 && screen.replacementIncomingId_ < 0)
+    {
+        const auto result = screen.dragAvatar(event, *avatarSource);
+        if (result != PointerResult::Ignored) return result;
+    }
     const bool preview = screen.touchInput_ && (!tooltip.empty() || !tooltipRows.empty() || equipmentId >= 0);
     if (shortcut || preview || screen.press_.pressed() == key)
     {
@@ -1877,6 +1896,112 @@ Widget::PointerResult ChessPreparationScreen::Control::onPointerEvent(const Poin
         screen.press_.reset();
     }
     return PointerResult::Ignored;
+}
+
+Widget::PointerResult ChessPreparationScreen::dragAvatar(const PointerEvent& event, AvatarSource source)
+{
+    if (event.phase == PointerPhase::ButtonDown && event.button == SDL_BUTTON_LEFT)
+    {
+        avatarDrag_ = AvatarDrag{source, event.uiPosition, event.uiPosition};
+        return PointerResult::Ignored;
+    }
+    if (!avatarDrag_ || (event.phase != PointerPhase::Motion && event.phase != PointerPhase::ButtonUp))
+        return PointerResult::Ignored;
+
+    auto& drag = *avatarDrag_;
+    drag.position = event.uiPosition;
+    drag.insidePresent = event.insidePresent;
+    if (!drag.active)
+    {
+        if (press_.previewVisible(Engine::getTicks()))
+        {
+            avatarDrag_.reset();
+            return PointerResult::Ignored;
+        }
+        constexpr float threshold = 8;
+        const float dx = drag.position.x - drag.start.x;
+        const float dy = drag.position.y - drag.start.y;
+        if (dx * dx + dy * dy < threshold * threshold)
+        {
+            if (event.phase == PointerPhase::ButtonUp) avatarDrag_.reset();
+            return PointerResult::Ignored;
+        }
+        press_.reset();
+        confirmation_.reset();
+        touchHint_.clear();
+        clearPreview();
+        drag.active = true;
+    }
+
+    if (event.phase == PointerPhase::ButtonUp)
+    {
+        const auto drop = avatarDropAt(drag);
+        avatarDrag_.reset();
+        if (drop)
+        {
+            activate([this, source, drop = *drop](UiFlow ui)
+                {
+                    dropAvatar(ui, source, drop);
+                });
+        }
+    }
+    return PointerResult::Handled;
+}
+
+std::optional<ChessPreparationScreen::AvatarDrop> ChessPreparationScreen::avatarDropAt(const AvatarDrag& drag) const
+{
+    if (!drag.insidePresent) return std::nullopt;
+    if (benchDropArea_.contains(drag.position))
+        return AvatarDrop{AvatarDrop::Kind::Bench, benchDropArea_};
+    if (drag.source.kind == AvatarSource::Kind::Shop && lineupDropArea_.contains(drag.position))
+        return AvatarDrop{AvatarDrop::Kind::Lineup, lineupDropArea_};
+    if (drag.source.kind == AvatarSource::Kind::Lineup)
+    {
+        const auto slot = std::ranges::find_if(lineupSlots_, [&](UiRect frame) { return frame.contains(drag.position); });
+        if (slot != lineupSlots_.end())
+        {
+            const int index = static_cast<int>(slot - lineupSlots_.begin());
+            const auto& deployed = rosterOrder_.deployed;
+            if (deployed[std::min(index, static_cast<int>(deployed.size()) - 1)] != drag.source.id)
+                return AvatarDrop{AvatarDrop::Kind::Reorder, *slot, index};
+        }
+    }
+    return std::nullopt;
+}
+
+void ChessPreparationScreen::dropAvatar(UiFlow& ui, AvatarSource source, const AvatarDrop& drop)
+{
+    if (source.kind == AvatarSource::Kind::Shop)
+    {
+        buy(ui, source.id, drop.kind == AvatarDrop::Kind::Bench
+            ? ChessPurchaseDestination::Bench : ChessPurchaseDestination::Lineup);
+        return;
+    }
+    if (drop.kind == AvatarDrop::Kind::Bench)
+    {
+        selection_.selectPiece(source.id);
+        characterInspector_ = { };
+        deploy(ui);
+        return;
+    }
+    if (auto action = rosterOrder_.reorder(session_.state(), source.id, drop.slot))
+        requestAction(ui, std::move(*action), "出戰順序已更新");
+}
+
+void ChessPreparationScreen::drawAvatarDrag()
+{
+    const auto& drag = *avatarDrag_;
+    if (const auto drop = avatarDropAt(drag))
+    {
+        const auto frame = drop->frame;
+        outline(frame, focusLine, Spacing::controlCorner);
+    }
+    constexpr int size = 60;
+    const UiRect frame{
+        std::clamp(static_cast<int>(drag.position.x) - size / 2, 0, w_ - size),
+        std::clamp(static_cast<int>(drag.position.y) - size / 2, 0, h_ - size), size, size };
+    tooltipSurface(frame);
+    asset("head", drag.source.headId, UiGeometry::inset(frame, 4), true);
 }
 
 void ChessPreparationScreen::Control::bindPreview()
@@ -1975,6 +2100,7 @@ Widget::PointerResult ChessPreparationScreen::onPointerEvent(const PointerEvent&
 void ChessPreparationScreen::clearPointerInteraction()
 {
     tooltip_.reset();
+    avatarDrag_.reset();
     press_.cancelPress();
     confirmation_.reset();
     touchHint_.clear();
@@ -2095,7 +2221,7 @@ void ChessPreparationScreen::showTooltip(const Control& control)
 void ChessPreparationScreen::previewControl(const std::string& key)
 {
     const bool touch = touchInput_ && !hasKeyboardFocus();
-    if (guideStep_ >= 0 || popoverShield_->getVisible()
+    if (guideStep_ >= 0 || popoverShield_->getVisible() || (avatarDrag_ && avatarDrag_->active)
         || (touch && (!press_.canPreview() || press_.previewTarget() != key)))
     {
         return;
@@ -2147,6 +2273,11 @@ void ChessPreparationScreen::drawTopmostOverlay()
     drawActionFeedback();
     if (guideStep_ >= 0)
     {
+        return;
+    }
+    if (avatarDrag_ && avatarDrag_->active)
+    {
+        drawAvatarDrag();
         return;
     }
     const auto& targets = popoverShield_->getVisible() ? equipmentPopover_->targets : glossaryTargets_;

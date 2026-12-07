@@ -132,6 +132,29 @@ struct ChessPreparationRosterOrder
     std::vector<int> deployed;
     std::vector<int> bench;
 
+    std::optional<ChessAction> reorder(const ChessSessionState& state, int instanceId, int targetSlot) const
+    {
+        const auto from = std::ranges::find(deployed, instanceId);
+        assert(from != deployed.end());
+        const auto sourceIndex = from - deployed.begin();
+        const auto targetIndex = std::min(targetSlot, static_cast<int>(deployed.size()) - 1);
+        if (sourceIndex == targetIndex) return std::nullopt;
+
+        auto order = deployed;
+        if (sourceIndex < targetIndex)
+            std::rotate(order.begin() + sourceIndex, order.begin() + sourceIndex + 1, order.begin() + targetIndex + 1);
+        else
+            std::rotate(order.begin() + targetIndex, order.begin() + sourceIndex, order.begin() + sourceIndex + 1);
+
+        auto formation = state.formationSlots;
+        auto next = order.begin();
+        for (auto& id : formation)
+        {
+            if (id >= 0) id = *next++;
+        }
+        return ChessAction{ .type = ChessActionType::SetFormation, .chessInstanceIds = std::move(formation) };
+    }
+
     void reconcile(const ChessSessionState& state)
     {
         const auto keep = [&](std::vector<int>& ids, bool isDeployed)

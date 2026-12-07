@@ -51,16 +51,20 @@ const ChessReplayDecisionRecord& ChessReplayJournal::append(
 {
     ChessReplayDecisionRecord record;
     record.action = action;
-    record.evidenceHash = chessBeveEvidenceHash(
-        "KYS_CHESS_REPLAY_EVIDENCE",
-        evidenceHash_,
-        static_cast<std::uint64_t>(decisions_.size() + 1),
-        phase,
-        action,
-        preStateHash,
-        postStateHash,
-        eventHash,
-        rngDigest);
+    // Untagged BEVE encodes the original action fields as a positional array.
+    const auto fields = std::tie(action.type, action.shopSlot, action.value, action.chessInstanceId,
+        action.targetChessInstanceId, action.equipmentInstanceId, action.roleId, action.itemId, action.mapId,
+        action.challengeName, action.rewardId, action.chessInstanceIds, action.surrenderFrame);
+    const auto hash = [&](const auto& payload)
+    {
+        return chessBeveEvidenceHash("KYS_CHESS_REPLAY_EVIDENCE", evidenceHash_,
+            static_cast<std::uint64_t>(decisions_.size() + 1), phase, payload,
+            preStateHash, postStateHash, eventHash, rngDigest);
+    };
+    record.evidenceHash = action.type == ChessActionType::BuyShopSlot
+            && action.purchaseDestination != ChessPurchaseDestination::Automatic
+        ? hash(std::tuple_cat(fields, std::tie(action.purchaseDestination)))
+        : hash(fields);
     evidenceHash_ = record.evidenceHash;
     decisions_.push_back(std::move(record));
     return decisions_.back();

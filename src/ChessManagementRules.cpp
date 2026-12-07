@@ -521,7 +521,7 @@ ChessRuleErrorCode ChessManagementRules::validate(
     {
         auto projected = state;
         std::vector<ChessSemanticEvent> events;
-        return resolvePurchase(projected, content, action.shopSlot, events);
+        return resolvePurchase(projected, content, action.shopSlot, events, nullptr, action.purchaseDestination);
     }
     case ChessActionType::SellChess:
         return state.roster.contains(action.chessInstanceId)
@@ -712,7 +712,7 @@ void ChessManagementRules::apply(
         return;
     case ChessActionType::BuyShopSlot:
     {
-        const auto error = resolvePurchase(state, content, action.shopSlot, events);
+        const auto error = resolvePurchase(state, content, action.shopSlot, events, nullptr, action.purchaseDestination);
         assert(error == ChessRuleErrorCode::None);
         return;
     }
@@ -884,7 +884,7 @@ int ChessManagementRules::grantPiece(
 
 ChessRuleErrorCode ChessManagementRules::resolvePurchase(
     ChessSessionState& state, const ChessGameContent& content, int shopSlot,
-    std::vector<ChessSemanticEvent>& events, int* resultingInstanceId)
+    std::vector<ChessSemanticEvent>& events, int* resultingInstanceId, ChessPurchaseDestination destination)
 {
     if (shopSlot < 0 || shopSlot >= static_cast<int>(state.shop.size())) return ChessRuleErrorCode::InvalidShopSlot;
     const int roleId = state.shop[shopSlot].roleId;
@@ -895,13 +895,24 @@ ChessRuleErrorCode ChessManagementRules::resolvePurchase(
     auto projected = state;
     std::vector<ChessSemanticEvent> projectedEvents;
     const int id = grantPiece(projected, content, roleId, projectedEvents, cost);
-    if (!projected.roster.at(id).deployed && deployedCount(projected) < kChessFormationSlotCount)
+    auto& piece = projected.roster.at(id);
+    const bool inheritedDeployment = piece.deployed;
+    if (destination == ChessPurchaseDestination::Bench)
     {
-        projected.roster.at(id).deployed = true;
+        piece.deployed = false;
+    }
+    else if (!piece.deployed)
+    {
+        piece.deployed = true;
         if (deployedCount(projected) > maximumDeployment(projected, content))
-            projected.roster.at(id).deployed = false;
-        else
-            projectedEvents.push_back({ChessSemanticEventType::DeploymentChanged, {}, {}, deployedCount(projected)});
+        {
+            if (destination == ChessPurchaseDestination::Lineup) return ChessRuleErrorCode::DeploymentLimitExceeded;
+            piece.deployed = false;
+        }
+    }
+    if (piece.deployed != inheritedDeployment)
+    {
+        projectedEvents.push_back({ChessSemanticEventType::DeploymentChanged, {}, {}, deployedCount(projected)});
     }
     if (benchCount(projected) > content.balance().benchSize) return ChessRuleErrorCode::BenchFull;
     maintainFormation(projected);
