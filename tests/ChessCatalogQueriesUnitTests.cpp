@@ -225,8 +225,8 @@ TEST_CASE("catalog role and equipment metadata preserve normalized semantics", "
     CHECK(ultimate.ultimate);
     CHECK(ultimate.powerByStar == std::vector<ChessAbilityStarPower>{{1, 45}, {2, 60}});
     CHECK(ultimate.shape == "piercing");
-    CHECK(ultimate.geometry.starts_with("物理傷害，直線貫穿"));
-    CHECK(ultimate.geometry.contains("追加3擊，每擊35%威力"));
+    CHECK(ultimate.geometry.text.starts_with("物理傷害，直線貫穿"));
+    CHECK(ultimate.geometry.text.contains("追加3擊，每擊35%威力"));
     CHECK(ultimate.effectNote.empty());
     CHECK(joinEffectDescriptionRows(ultimate.effects).contains("攻擊+4"));
     CHECK(joinEffectDescriptionRows(ultimate.effects).contains("速度+5"));
@@ -501,51 +501,51 @@ TEST_CASE("Skill descriptions distinguish wave reach, native chains and a ranged
     const auto ring = chessAbilityMetadata(content, magic, {});
     CHECK(ring.shape == "ring_wave");
     CHECK(chessAttackFormLabel(ring.form) == std::string_view("環形"));
-    CHECK(ring.geometry.contains("向外擴散約218像素"));
-    CHECK(ring.geometry.contains("威力漸降至33%"));
+    CHECK(ring.geometry.text.contains("向外擴散約218像素"));
+    CHECK(ring.geometry.text.contains("威力漸降至33%"));
     const auto ultimateRing = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateRing.geometry.contains("向外擴散約272像素"));
-    CHECK(ultimateRing.geometry.contains("威力漸降至33%"));
-    CHECK(ultimateRing.geometry.contains("主擊威力+30%"));
+    CHECK(ultimateRing.geometry.text.contains("向外擴散約272像素"));
+    CHECK(ultimateRing.geometry.text.contains("威力漸降至33%"));
+    CHECK(ultimateRing.geometry.text.contains("主擊威力+30%"));
     auto expandedRingMagic = magic;
     expandedRingMagic.ID = 24;
     const auto expandedRing = chessAbilityMetadata(content, expandedRingMagic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(expandedRing.geometry.contains("向外擴散約330像素"));
+    CHECK(expandedRing.geometry.text.contains("向外擴散約330像素"));
     magic.AttackForm = Fan;
     const auto fan = chessAbilityMetadata(content, magic, {});
     CHECK(fan.shape == "fan_wave");
     CHECK(chessAttackFormLabel(fan.form) == std::string_view("扇形"));
-    CHECK(fan.geometry.contains("向前掃"));
+    CHECK(fan.geometry.text.contains("向前掃"));
     const auto ultimateFan = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    CHECK(ultimateFan.geometry.contains("向前掃約428像素"));
-    CHECK(ultimateFan.geometry.contains("威力漸降至70%"));
+    CHECK(ultimateFan.geometry.text.contains("向前掃約428像素"));
+    CHECK(ultimateFan.geometry.text.contains("威力漸降至70%"));
     magic.AttackForm = Chain;
     const auto normalChain = chessAbilityMetadata(content, magic, {});
     CHECK(normalChain.shape == "conduction");
-    CHECK(normalChain.geometry.contains("最多3跳，威力每跳累減12個百分點"));
+    CHECK(normalChain.geometry.text.contains("最多3跳，威力每跳累減12個百分點"));
     const auto piercingChain = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
-    const PanelTextSourceRow chainRow{.text = piercingChain.geometry, .wrapping = DisplayTextWrapping::Prose,
-        .terms = chessEffectTerms(piercingChain.geometry)};
+    const PanelTextSourceRow chainRow{.text = piercingChain.geometry.text, .wrapping = DisplayTextWrapping::Prose,
+        .terms = piercingChain.geometry.terms};
     const auto chainLayout = layoutPanelText(std::span(&chainRow, 1), 326, ChessUiStyle::Type::body, true);
     REQUIRE(chainLayout.lines.size() <= 4);
-    CHECK(piercingChain.geometry.contains("跳向173像素內最近的未命中敵人"));
+    CHECK(piercingChain.geometry.text.contains("跳向173像素內最近的未命中敵人"));
     magic.AttackForm = Melee;
     const auto melee = chessAbilityMetadata(content, magic, {});
     CHECK(melee.shape == "melee");
-    CHECK_FALSE(melee.geometry.contains("遠程化"));
+    CHECK_FALSE(melee.geometry.text.contains("遠程化"));
     auto drainsMp = magic;
     drainsMp.HurtType = 1;
     const auto drain = chessAbilityMetadata(content, drainsMp, {});
-    CHECK(drain.geometry.starts_with("扣除內力"));
-    CHECK_FALSE(drain.geometry.contains("近戰護身"));
+    CHECK(drain.geometry.text.starts_with("扣除內力"));
+    CHECK_FALSE(drain.geometry.text.contains("近戰護身"));
     magic.ID = 23;
     const auto converted = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Compact, true);
     CHECK(converted.form == Ranged);
     CHECK(converted.shape == "piercing");
     CHECK(converted.selectDistance == Battle::DefaultForcedRangedSelectDistance);
-    CHECK(converted.geometry.starts_with("物理傷害，直線貫穿"));
+    CHECK(converted.geometry.text.starts_with("物理傷害，直線貫穿"));
     const auto fullConverted = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
-    CHECK(fullConverted.geometry == converted.geometry);
+    CHECK(fullConverted.geometry.text == converted.geometry.text);
 }
 
 TEST_CASE("chess pool ranged normals require a ranged ultimate at every star", "[chess][catalog]")
@@ -625,6 +625,14 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
                 CHECK(ability.tooltip.contains("獲0.52秒近戰護身"));
                 CHECK(ability.tooltip.contains("物理傷害降低17%"));
                 CHECK(std::ranges::contains(layout.terms, ChessTerm::MeleeGuard));
+                CHECK(std::ranges::any_of(layout.lines, [](const PanelTextPhysicalLine& line)
+                {
+                    return std::ranges::any_of(line.terms, [&](const ChessTermSpan& span)
+                    {
+                        return span.topic == ChessGlossaryTopic{ChessDurationLink{31}}
+                            && line.text.substr(span.start, span.end - span.start) == "0.52秒";
+                    });
+                }));
             }
             CHECK_FALSE(ability.tooltip.contains(';'));
             CHECK_FALSE(ability.tooltip.contains("；"));
@@ -714,13 +722,13 @@ TEST_CASE("replacement projectile fans describe their hits without the base rang
             .strengthPct = 25, .through = true, .sameTargetHitLimit = 1}}}}}});
     const ChessGameContent content(std::move(data));
     const auto normal = chessAbilityMetadata(content, magic, {});
-    CHECK(normal.geometry.contains("直線貫穿"));
-    CHECK_FALSE(normal.geometry.contains("追加2擊"));
+    CHECK(normal.geometry.text.contains("直線貫穿"));
+    CHECK_FALSE(normal.geometry.text.contains("追加2擊"));
     const auto ultimate = chessAbilityMetadata(content, magic, {}, EffectDescriptionStyle::Full, true);
     CHECK(ultimate.form == Battle::BattleAttackForm::Ranged);
     CHECK(ultimate.shape == "piercing");
-    CHECK(ultimate.geometry == "物理傷害，向前展開180度齊射，彈道可貫穿");
-    CHECK_FALSE(ultimate.geometry.contains("追加3擊，每擊35%威力"));
+    CHECK(ultimate.geometry.text == "物理傷害，向前展開180度齊射，彈道可貫穿");
+    CHECK_FALSE(ultimate.geometry.text.contains("追加3擊，每擊35%威力"));
 }
 
 TEST_CASE("Effect cards put sentence breaks on separate lines and keep glossary spans", "[chess][ui][panel-text]")
@@ -738,7 +746,7 @@ TEST_CASE("Effect cards put sentence breaks on separate lines and keep glossary 
     CHECK(layout.lines[3].text == "防禦+15");
     REQUIRE(layout.lines[1].terms.size() == 1);
     const auto& mark = layout.lines[1].terms.front();
-    CHECK(mark.term == ChessTerm::Stun);
+    CHECK(mark.topic == ChessGlossaryTopic{ChessTerm::Stun});
     CHECK(layout.lines[1].text.substr(mark.start, mark.end - mark.start) == "眩暈");
 }
 
@@ -747,10 +755,10 @@ TEST_CASE("Effect cards distinguish block, dodge and counterattack glossary link
     const std::string text = "格擋率+20%、閃避+30%、格擋反擊機率+15%";
     const auto terms = chessEffectTerms(text);
     REQUIRE(terms.size() == 3);
-    CHECK(terms[0].term == ChessTerm::Block);
+    CHECK(terms[0].topic == ChessGlossaryTopic{ChessTerm::Block});
     CHECK(text.substr(terms[0].start, terms[0].end - terms[0].start) == "格擋率");
-    CHECK(terms[1].term == ChessTerm::Dodge);
-    CHECK(terms[2].term == ChessTerm::BlockCounter);
+    CHECK(terms[1].topic == ChessGlossaryTopic{ChessTerm::Dodge});
+    CHECK(terms[2].topic == ChessGlossaryTopic{ChessTerm::BlockCounter});
 }
 
 TEST_CASE("effect pages retain every line and semantic color within their height", "[chess][ui][panel-text]")

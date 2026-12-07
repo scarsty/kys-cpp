@@ -422,19 +422,20 @@ void ChessSelectionScreen::addGlossary(std::span<const ChessTermMark> marks, boo
         const auto frame = inScroll ? UiGeometry::intersection(mark.frame, details_->state().viewport())
                                     : std::optional{mark.frame};
         if (!frame) continue;
-        auto action = chessGlossaryAction(*this, *frame, mark.term);
+        auto action = chessGlossaryAction(*this, *frame, mark.topic);
         ControlKey termKey{ControlKey::GlossaryTerm, key,
-            {column, row, static_cast<int>(mark.term), characterInspector_.section, characterInspector_.entry}};
+            {column, row, characterInspector_.section, characterInspector_.entry,
+                mark.sourceColumn, mark.sourceRow, mark.sourceOffset}};
         if (inScroll)
         {
             auto& target = detailControl(std::move(termKey), *frame, {});
             details_->addTerm(target, std::move(action));
-            glossaryTargets_.push_back({mark.term, &target});
+            glossaryTargets_.push_back({mark.topic, &target});
         }
         else
         {
             auto& target = controls_.place(std::move(termKey), mark.frame, std::move(action), true, *this);
-            glossaryTargets_.push_back({mark.term, &target});
+            glossaryTargets_.push_back({mark.topic, &target});
         }
     }
 }
@@ -964,15 +965,17 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
             else
             {
                 const int width = column.width - (row.inspect ? 48 : 16);
-                if (!row.terms.empty() && !inspection_)
+                if ((!row.terms.empty() || !row.glossary.text.empty()) && !inspection_)
                 {
-                    const bool useShortText = !row.glossaryText.empty();
-                    PanelTextSourceRow annotated{.text = useShortText ? row.glossaryText : row.text,
+                    const bool useShortText = !row.glossary.text.empty();
+                    PanelTextSourceRow annotated{.text = useShortText ? row.glossary.text : row.text,
                         .spacingAfter = 6, .wrapping = DisplayTextWrapping::Prose};
-                    const auto alternatives = useShortText ? chessEffectTerms(annotated.text) : std::vector<ChessTermSpan>{};
-                    for (const auto& term : useShortText ? alternatives : row.terms)
-                        if (!std::ranges::contains(linkedTerms, term.term))
+                    for (const auto& term : useShortText ? row.glossary.terms : row.terms)
+                    {
+                        const auto* conceptTerm = std::get_if<ChessTerm>(&term.topic);
+                        if (!conceptTerm || !std::ranges::contains(linkedTerms, *conceptTerm))
                             annotated.terms.push_back(term);
+                    }
                     auto laidOut = layoutPanelText(std::span(&annotated, 1), width, fontSize, true);
                     linkedTerms.insert(linkedTerms.end(), laidOut.terms.begin(), laidOut.terms.end());
                     content.termLines = std::move(laidOut.lines);
@@ -1054,6 +1057,11 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
                 const int lineY = y + line.y;
                 if (lineY >= frame.y + frame.h || lineY + line.fontSize <= frame.y) continue;
                 auto marks = drawChessTermLine(line, x, lineY, row.color);
+                for (auto& mark : marks)
+                {
+                    mark.sourceColumn = i;
+                    mark.sourceRow = content.index;
+                }
                 glossaryMarks.insert(glossaryMarks.end(), marks.begin(), marks.end());
             }
             for (int index = 0; index < static_cast<int>(content.lines.size()); ++index)

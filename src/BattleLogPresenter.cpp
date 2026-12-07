@@ -126,19 +126,16 @@ BattleLogEntryView buildBattleLogEntry(
     BattleLogEntryView entry;
     setEntryParticipants(entry, event);
 
-    auto addFrame = [&]()
-    {
-        appendTextSegment(entry, "[", BattleLogTextTone::SystemAccent);
-        appendTextSegment(entry, std::format("{:>7}", KysChess::BattleTerms::formatBattleSecondsFixed2(event.frame)), BattleLogTextTone::FrameValue);
-        appendTextSegment(entry, "] ", BattleLogTextTone::SystemAccent);
-    };
+    appendTextSegment(entry, "[", BattleLogTextTone::FrameValue);
+    appendTextSegment(entry, std::format("{:>7}", KysChess::BattleTerms::formatBattleSecondsFixed2(event.frame)));
+    appendTextSegment(entry, " / " + KysChess::BattleTerms::formatBattleFrames(event.frame) + "] ",
+        BattleLogTextTone::FrameValue);
 
     switch (event.type)
     {
     case BattleReportEventType::Damage:
         entry.category = BattleLogEntryCategory::Damage;
         entry.tone = teamToEntryTone(event.sourceTeam);
-        addFrame();
         appendTextSegment(entry, event.sourceName, teamToTextTone(event.sourceTeam));
         appendTextSegment(entry, event.skillName.empty() ? " 攻擊 " : " 施放 ");
         if (!event.skillName.empty())
@@ -161,7 +158,6 @@ BattleLogEntryView buildBattleLogEntry(
     case BattleReportEventType::Heal:
         entry.category = BattleLogEntryCategory::Heal;
         entry.tone = teamToEntryTone(event.targetTeam >= 0 ? event.targetTeam : event.sourceTeam);
-        addFrame();
         if (event.perspective == BattleLogPerspective::SourceOnly && !event.sourceName.empty())
         {
             appendTextSegment(entry, event.sourceName, teamToTextTone(event.sourceTeam));
@@ -202,7 +198,6 @@ BattleLogEntryView buildBattleLogEntry(
         {
             entry.tone = BattleLogEntryTone::System;
         }
-        addFrame();
         if (event.perspective == BattleLogPerspective::SourceOnly && !event.sourceName.empty())
         {
             appendTextSegment(entry, event.sourceName, teamToTextTone(event.sourceTeam));
@@ -230,7 +225,6 @@ BattleLogEntryView buildBattleLogEntry(
     case BattleReportEventType::Kill:
         entry.category = BattleLogEntryCategory::Lifecycle;
         entry.tone = teamToEntryTone(event.sourceTeam);
-        addFrame();
         appendTextSegment(entry, event.sourceName, teamToTextTone(event.sourceTeam));
         appendTextSegment(entry, " 擊殺了 ");
         appendTextSegment(entry, event.targetName, teamToTextTone(event.targetTeam));
@@ -238,14 +232,12 @@ BattleLogEntryView buildBattleLogEntry(
     case BattleReportEventType::Death:
         entry.category = BattleLogEntryCategory::Lifecycle;
         entry.tone = teamToEntryTone(event.targetTeam);
-        addFrame();
         appendTextSegment(entry, event.targetName, teamToTextTone(event.targetTeam));
         appendTextSegment(entry, " 倒下");
         break;
     case BattleReportEventType::BattleEnd:
         entry.category = BattleLogEntryCategory::BattleEnd;
         entry.tone = BattleLogEntryTone::System;
-        addFrame();
         appendTextSegment(entry, battleResultText(event.value, outcome), BattleLogTextTone::SystemAccent);
         break;
     }

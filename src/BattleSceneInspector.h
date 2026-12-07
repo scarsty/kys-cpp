@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BattleSceneControls.h"
+#include "ChessGlossaryUi.h"
 #include "Color.h"
 
 #include <span>
@@ -25,7 +26,7 @@ struct BattleScenePieceHitTarget
 int battleScenePieceAtPoint(std::span<const BattleScenePieceHitTarget> targets, UiPoint point);
 void drawBattleScenePieceOutline(UiFloatRect frame, Color color);
 
-void drawBattleSceneInspector(
+std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     const KysChess::Battle::BattleRuntimeState& runtime,
     const KysChess::ChessGameContent& content,
     const BattleReport& report,

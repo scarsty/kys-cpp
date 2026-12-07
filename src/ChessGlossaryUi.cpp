@@ -35,6 +35,24 @@ Color termColor(ChessTerm term)
     }
 }
 
+Color topicColor(ChessGlossaryTopic topic)
+{
+    const auto* term = std::get_if<ChessTerm>(&topic);
+    return term ? termColor(*term) : context;
+}
+
+ChessInfoCardContent topicInfo(ChessGlossaryTopic topic)
+{
+    if (const auto* term = std::get_if<ChessTerm>(&topic))
+    {
+        const auto& definition = chessTermDefinition(*term);
+        return {std::string(definition.label), std::string(definition.description), termColor(*term)};
+    }
+    const int frames = std::get<ChessDurationLink>(topic).frames;
+    return {BattleTerms::formatBattleSeconds(frames),
+        std::format("{}（每秒 {} 幀）", BattleTerms::formatBattleFrames(frames), BattleTerms::battleTicksPerSecond)};
+}
+
 struct DefinitionCard
 {
     static constexpr int rowHeight = Type::body + 6;
@@ -59,15 +77,6 @@ struct DefinitionCard
         frame = UiGeometry::placeNear(anchor,
             {width, 2 * Spacing::gutter + Type::sectionTitle + Spacing::gap + bodyHeight},
             {Spacing::gutter, Spacing::gutter, 1280 - 2 * Spacing::gutter, 720 - 2 * Spacing::gutter});
-    }
-
-    DefinitionCard(ChessTerm selected, UiRect anchor)
-        : DefinitionCard(ChessInfoCardContent{
-              .title = std::string(chessTermDefinition(selected).label),
-              .description = std::string(chessTermDefinition(selected).description),
-              .titleColor = termColor(selected),
-          }, anchor)
-    {
     }
 
     void draw() const
@@ -141,12 +150,13 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
     {
         drawRun(text.substr(cursor, term.start - cursor), color);
         const int start = left;
-        const auto accent = termColor(term.term);
+        const auto accent = topicColor(term.topic);
         drawRun(text.substr(term.start, term.end - term.start), accent);
         const int bottom = y + line.fontSize;
         for (int dot = start + 1; dot < left - 2; dot += 5)
             renderer->drawLine(accent, {float(dot), float(bottom)}, {float(dot + 2), float(bottom)});
-        marks.push_back({term.term, {start, y, left - start, line.fontSize + 1}});
+        marks.push_back({term.topic, {start, y, left - start, line.fontSize + 1},
+            static_cast<int>(line.sourceRow), static_cast<int>(line.sourceOffset + term.start)});
         cursor = term.end;
     }
     drawRun(text.substr(cursor), color);
@@ -157,8 +167,13 @@ bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget
 {
     const auto found = std::ranges::find(targets, target, &ChessTermTarget::control);
     if (found == targets.end()) return false;
-    DefinitionCard(found->term, found->control->bounds()).draw();
+    drawChessGlossaryPreview(found->topic, found->control->bounds());
     return true;
+}
+
+void drawChessGlossaryPreview(ChessGlossaryTopic topic, UiRect anchor)
+{
+    DefinitionCard(topicInfo(topic), anchor).draw();
 }
 
 void drawChessTermFocus(const UiRegion& control)
@@ -178,14 +193,9 @@ UiAction chessInfoPopoverAction(const Widget& owner, UiRect anchor, ChessInfoCar
     };
 }
 
-UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term)
+UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessGlossaryTopic topic)
 {
-    const auto definition = chessTermDefinition(term);
-    return chessInfoPopoverAction(owner, anchor, {
-        .title = std::string(definition.label),
-        .description = std::string(definition.description),
-        .titleColor = termColor(term),
-    });
+    return chessInfoPopoverAction(owner, anchor, topicInfo(topic));
 }
 
 void ChessGlossaryScrollArea::addTerm(UiRegion& control, UiAction action)

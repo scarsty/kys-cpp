@@ -31,7 +31,7 @@ struct SideAttacks final : GameplayEffectDefinition
                                                            .propagation = CastPropagationPolicy::SourceHitRulesOnly,
                                                            .addToBaseAttack = true}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -70,7 +70,7 @@ struct PiercingFan final : GameplayEffectDefinition
                                                         .sameTargetHitLimit = 1,
                                                         .propagation = CastPropagationPolicy::SourceHitRulesOnly}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -103,7 +103,7 @@ struct CopyLivingAttack final : GameplayEffectDefinition
                                                                CopiedMagicCondition::ExcludesRecursiveEffects}},
                     .copyCount = 來源數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -128,7 +128,7 @@ struct WaveRadiusBonus final : GameplayEffectDefinition
         return {EffectRule{.event = EffectEvent::CastPlanned,
                            .actions = {EffectAction{.value = ModifyCastAction{.travelPct = 100 + 百分比}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("擴散半徑+{}%", 百分比);
     }
@@ -144,7 +144,7 @@ struct RangedAttack final : GameplayEffectDefinition
         return {EffectRule{.event = EffectEvent::CastPlanned,
                            .actions = {EffectAction{.value = ModifyCastAction{.rangeMode = CastRangeMode::Ranged}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return "改用遠距出招";
     }
@@ -161,7 +161,7 @@ struct MeleeNormalAttack final : GameplayEffectDefinition
             .conditions = {IsUltimateCondition{.expected = false}},
             .actions = {EffectAction{.value = ModifyCastAction{.rangeMode = CastRangeMode::Melee}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return "普攻改為近戰";
     }
@@ -182,7 +182,7 @@ struct HitIgnoreDefence final : GameplayEffectDefinition
                                                         .amount = EffectNumber{.flat = 忽略防禦百分比},
                                                         .operation = DamageModifierOperation::IgnoreDefensePercent}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("主彈命中時忽略目標{}%防禦", 忽略防禦百分比);
     }
@@ -202,7 +202,7 @@ struct HitFlatSkillDamage final : GameplayEffectDefinition
                            .actions
                            = {EffectAction{.value = ModifyDamageAction{.amount = EffectNumber{.flat = 傷害點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("主擊命中：傷害+{}點", 傷害點數);
@@ -228,7 +228,7 @@ struct MissingHealthPureDamage final : GameplayEffectDefinition
                                                           .percent = 攻擊轉換百分比},
                                    .kind = BattleDamageKind::Pure}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("主擊命中：追加純粹傷害=攻擊×失血比例×{}%", 攻擊轉換百分比);
@@ -258,7 +258,7 @@ struct ReceivedDamageCharge final : GameplayEffectDefinition
                                .value = StateMachineAction{ConsumeRecordedMaximumAction{
                                    .slot = EffectStateSlot::CastMaximumHpDamage, .percent = 傷害轉換百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -294,7 +294,7 @@ struct ChanceExecuteWounded final : GameplayEffectDefinition
                                                                                 .percent = 處決生命百分比},
                                                          .kind = BattleDamageKind::Execute}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         auto text = std::format("主擊命中：敵人生命≤{}%時，{}%機率處決", 生命門檻百分比, 機率百分比);
         if (style == EffectDescriptionStyle::Full)
@@ -324,7 +324,7 @@ struct TargetSquarePureDamage final : GameplayEffectDefinition
                                 .area = DamageArea{.kind = DamageAreaKind::Square, .squareSideTiles = 方形邊長},
                                 .perCast = PerCastHitPolicy{.perTargetLimit = 1}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -351,7 +351,7 @@ struct ClearEnemyProjectiles final : GameplayEffectDefinition
                        .actions = {EffectAction{
                            .value = ModifyAttackAction{.through = true, .projectileClearRadiusPct = 清除半徑百分比}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -387,18 +387,18 @@ struct DelayedSameTargetAttacks final : GameplayEffectDefinition
                                             .propagation = CastPropagationPolicy::SourceHitRulesOnly,
                                             .addToBaseAttack = true}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
                 "出招後每隔{}向相同落點追加攻擊，共{}次，每次{}%傷害；追加攻擊可觸發此來源的命中效果",
-                BattleTerms::formatBattleSeconds(間隔幀數),
+                style.duration(間隔幀數),
                 追加次數,
                 傷害百分比);
         }
         return std::format("出招：每{}追擊同一落點，共{}次，各{}%傷害",
-            BattleTerms::formatBattleSeconds(間隔幀數), 追加次數, 傷害百分比);
+            style.duration(間隔幀數), 追加次數, 傷害百分比);
     }
 };
 
@@ -422,14 +422,14 @@ struct AttackOrdinalStun final : GameplayEffectDefinition
                                                     .durationFrames = 持續幀數,
                                                     .reapplication = StatusReapplicationPolicy::KeepLongerDuration}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format("第{}道攻擊命中使目標眩暈{}；再次眩暈保留較長時間",
-                第幾道攻擊, BattleTerms::formatBattleSeconds(持續幀數));
+                第幾道攻擊, style.duration(持續幀數));
         }
-        return std::format("第{}道命中：眩暈{}", 第幾道攻擊, BattleTerms::formatBattleSeconds(持續幀數));
+        return std::format("第{}道命中：眩暈{}", 第幾道攻擊, style.duration(持續幀數));
     }
 };
 
@@ -466,7 +466,7 @@ struct MatchingAllyFollowup final : GameplayEffectDefinition
                                                     .propagation = CastPropagationPolicy::SuppressUltimateRules,
                                                     .addToBaseAttack = true}}}})}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -497,7 +497,7 @@ struct HitKnockback final : GameplayEffectDefinition
                                   .collision = ForceMoveCollision::StopBeforeBlocked,
                                   .blocked = ForceMoveBlockedResult::Shorten } } } } };
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("命中：擊退{}格", 距離格數);
@@ -519,7 +519,7 @@ struct FixedCastMpCost final : GameplayEffectDefinition
             EffectRule{.event = EffectEvent::CastPlanned,
                        .actions = {EffectAction{.value = ModifyCastAction{.mpCost = EffectNumber{.flat = 消耗內力}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：耗{}內", 消耗內力);
@@ -549,7 +549,7 @@ struct FarthestPureTracking final : GameplayEffectDefinition
                     .damageOverride = EffectNumber{.base = EffectNumberBase::SourceStar, .percent = 每星傷害 * 100},
                     .damageKind = BattleDamageKind::Pure}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -590,7 +590,7 @@ struct HitPullStunGroup final : GameplayEffectDefinition
                                                                 .reapplication
                                                                 = StatusReapplicationPolicy::KeepLongerDuration}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -598,10 +598,10 @@ struct HitPullStunGroup final : GameplayEffectDefinition
                                半徑格數,
                                敵人數,
                                牽引格數,
-                               BattleTerms::formatBattleSeconds(眩暈幀數));
+                               style.duration(眩暈幀數));
         }
         return std::format("命中：牽引{}格內至多{}敵{}格，眩暈{}",
-            半徑格數, 敵人數, 牽引格數, BattleTerms::formatBattleSeconds(眩暈幀數));
+            半徑格數, 敵人數, 牽引格數, style.duration(眩暈幀數));
     }
 };
 
@@ -639,7 +639,7 @@ struct BorrowEnemyEffects final : GameplayEffectDefinition
                                                     BorrowedRuleActionCategory::DamageAbsorption,
                                                     BorrowedRuleActionCategory::StatusDamageSettlement}}}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -667,7 +667,7 @@ struct ChanceRepeatCast final : GameplayEffectDefinition
             = {EffectAction{.value = ModifyCastAction{.freeAdditionalCast = true,
                                                       .propagation = CastPropagationPolicy::SuppressUltimateRules}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -697,10 +697,10 @@ struct DelayedAlternateFollowup final : GameplayEffectDefinition
                                                                      .damagePct = 傷害百分比,
                                                                      .attackerBlockGainChancePct = 抵擋機率百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         return std::format("出招{}後以{}%傷害追擊，優先選附近其他敵人。追擊有{}%機率獲得傷害抵擋，限存1次",
-            BattleTerms::formatBattleSeconds(延遲幀數), 傷害百分比, 抵擋機率百分比);
+            context.duration(延遲幀數), 傷害百分比, 抵擋機率百分比);
     }
 };
 
@@ -726,10 +726,10 @@ struct ChanceHitKnockback final : GameplayEffectDefinition
                                                                     .collision = ForceMoveCollision::StopBeforeBlocked,
                                                                     .blocked = ForceMoveBlockedResult::Shorten}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         return std::format("主擊命中時有{}%機率擊退敵人{}像素，限制移動{}",
-            機率百分比, 距離像素, BattleTerms::formatBattleSeconds(鎖定幀數));
+            機率百分比, 距離像素, context.duration(鎖定幀數));
     }
 };
 
@@ -752,7 +752,7 @@ struct EveryNthHitDamage final : GameplayEffectDefinition
                                                                  .amount = EffectNumber{.flat = 傷害百分比},
                                                                  .operation = DamageModifierOperation::Multiply}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("每命中{}次，該次攻擊傷害為原本的{}%", 命中次數, 傷害百分比);
     }
@@ -776,7 +776,7 @@ struct PoisonedTargetDamage final : GameplayEffectDefinition
                                                                  .amount = EffectNumber{.flat = 百分比},
                                                                  .operation = DamageModifierOperation::PercentAdd}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("對中毒敵人造成的傷害{:+}%", 百分比);
     }
@@ -795,7 +795,7 @@ struct FlatDamageBonus final : GameplayEffectDefinition
             EffectRule{.actions = {EffectAction{.value = ModifyDamageAction{.channel = DamageChannel::All,
                                                                             .amount = EffectNumber{.flat = 點數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("造成傷害{:+}點", 點數);
     }
@@ -823,7 +823,7 @@ struct ChanceExecuteAfterDamage final : GameplayEffectDefinition
                                                     .amount = EffectNumber{.flat = 生命門檻百分比},
                                                     .operation = DamageModifierOperation::ExecuteBelowMaxHpPercent}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("若主擊會使敵人生命低於{}%，有{}%機率處決", 生命門檻百分比, 機率百分比);
     }
@@ -852,7 +852,7 @@ struct ChanceCastEnemyHealthDamage final : GameplayEffectDefinition
                                                       .appliesDamageModifiers = false,
                                                       .triggersHurtInvincibility = false}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("出招時有{}%機率對所有敵人各造成其當前生命{}%的效果傷害", 機率百分比, 生命百分比);
     }
@@ -869,7 +869,7 @@ struct SlidingAttack final : GameplayEffectDefinition
                            .actions
                            = {EffectAction{.value = ModifyCastAction{.mobility = CastMobilityPolicy::DashAttack}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return "近戰滑步接敵，沿途攻擊並追加一招。遠程遇敵逼近時滑步拉開距離";
     }
@@ -891,7 +891,7 @@ struct MissingHealthAttackDamage final : GameplayEffectDefinition
                                                           .multiplierBase = EffectNumberBase::SourceMissingHpRatio,
                                                           .percent = 攻擊百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("依失血比例增加攻擊傷害，最高追加攻擊的{}%", 攻擊百分比);
     }
@@ -923,11 +923,11 @@ struct ChanceSpiralBleedAttack final : GameplayEffectDefinition
                                                                .baseFrames = 基礎幀數,
                                                                .framesPerStar = 每星幀數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         return std::format("出招時有{}%機率追加{}道螺旋攻擊，持續{}＋星級×{}，每次命中施加{}層流血",
-            機率百分比, 彈道數, BattleTerms::formatBattleSeconds(基礎幀數),
-            BattleTerms::formatBattleSeconds(每星幀數), 流血層數);
+            機率百分比, 彈道數, context.duration(基礎幀數),
+            context.duration(每星幀數), 流血層數);
     }
 };
 
@@ -948,7 +948,7 @@ struct FastRangedAttack final : GameplayEffectDefinition
                                                                           .projectileSpeedPct = 彈速百分比,
                                                                           .selectDistanceOverride = 射程格數}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("普攻與絕招改為遠程，射程{}格，彈速為原本的{}%", 射程格數, 彈速百分比);
     }
@@ -967,7 +967,7 @@ struct FanWaveCast final : GameplayEffectDefinition
             .actions = {EffectAction{.value = ModifyCastAction{
                 .rangeMode = CastRangeMode::Fan, .projectileSpeedPct = 彈速百分比}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("普攻與絕招改為扇形氣浪，沿用各招射程，波速為基礎彈速的{}%", 彈速百分比);
     }
@@ -993,7 +993,7 @@ struct ChanceHitTrackingAttack final : GameplayEffectDefinition
                                .value = ModifyAttackAction{.runtimeBehavior = NearbyTrackingAttackBehavior{
                                                                .rangePixels = 範圍像素, .damagePct = 傷害百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("主擊命中時有{}%機率追擊命中點{}像素內的敵人，各{}%威力", 機率百分比, 範圍像素, 傷害百分比);
     }
@@ -1010,7 +1010,7 @@ struct BlinkAttack final : GameplayEffectDefinition
                            .actions
                            = {EffectAction{.value = ModifyCastAction{.mobility = CastMobilityPolicy::BlinkAttack}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return "出招時瞬移到敵人身旁，交替攻擊隨機敵人與最大生命、防禦綜合最低的敵人";
     }
@@ -1028,7 +1028,7 @@ struct CastClones final : GameplayEffectDefinition
         return {
             EffectRule{.actions = {EffectAction{.value = StateMachineAction{GenerateClonesAction{.count = 分身數}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("開場時全隊最多生成{}個羈絆成員的分身，優先複製高星成員", 分身數);
     }
@@ -1051,7 +1051,7 @@ struct MpRatioDamage final : GameplayEffectDefinition
                                                                    .percent = 滿內增傷百分比 * 100},
                                             .operation = DamageModifierOperation::Multiply}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         return std::format("攻擊傷害隨內力比例提高，最多+{}%", 滿內增傷百分比);
     }
@@ -1077,7 +1077,7 @@ struct BouncingAttacks final : GameplayEffectDefinition
                     .runtimeBehavior = ProjectileBounceAttackBehavior{
                         .additionalHits = 追加命中次數, .chancePct = 機率百分比, .rangePixels = 範圍像素}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("出招時有{}%機率獲得彈射；命中後彈向{}像素內最近的未命中敵人，最多追加{}跳", 機率百分比, 範圍像素, 追加命中次數);
     }
@@ -1096,7 +1096,7 @@ struct AdditionalUltimateProjectiles final : GameplayEffectDefinition
                            .conditions = {IsUltimateCondition{}},
                            .actions = {EffectAction{.value = ModifyCastAction{.additionalProjectiles = 彈道數}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("遠程絕招命中時追加{0}擊，近戰絕招追加{0}份傷害，由命中點附近的敵人分攤",
             彈道數);
@@ -1131,10 +1131,10 @@ struct DeathExplosionTracking final : GameplayEffectDefinition
                                                                     .stunFrames = 眩暈幀數,
                                                                     .trackEventSource = true}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         return std::format("陣亡時追擊{}格內最近{}名敵人及擊殺者，造成自身最大生命{}%的物理傷害，無視防禦並眩暈{}",
-            範圍格數, 目標數, 生命傷害百分比, BattleTerms::formatBattleSeconds(眩暈幀數));
+            範圍格數, 目標數, 生命傷害百分比, context.duration(眩暈幀數));
     }
 };
 
@@ -1165,7 +1165,7 @@ struct FiveWheelVolley final : GameplayEffectDefinition
                     .visualEffectId = 48, .speed = 18, .lifetimeFrames = 90, .magicPower = 0},
                 .activationLog = "五輪齊發"}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("每自主出招{}次，向最近的{}名敵人各發一輪，每輪按自身攻擊與目標防禦計算物理傷害，倍率{}%", 出招次數, 目標數, 傷害百分比);
     }

@@ -7,6 +7,7 @@
 #include "ChessEftIds.h"
 #include "BattleWugongVfx.h"
 #include "ChessGameSession.h"
+#include "ChessGlossaryUi.h"
 #include "ChessGuiBattleFlow.h"
 #include "ChessPreparedBattleAnalysis.h"
 #include "ChessPresentationHelpers.h"
@@ -137,6 +138,7 @@ private:
         const auto focusFrame = focusedChild() ? std::optional{ focusedChild()->bounds() } : std::nullopt;
         layoutDirty_ = false;
         clearChilds();
+        detailTargets_.clear();
         proceed_ = nullptr;
         for (int side = 0; side < 2; ++side)
         {
@@ -183,6 +185,18 @@ private:
                     });
             }
         }
+        {
+            detailDrawing_ = {};
+            auto text = UIRenderer::getInstance()->record(detailDrawing_);
+            for (int i = 0; i < 3 && detailPage_ * 3 + i < static_cast<int>(detailLines_.size()); ++i)
+            {
+                for (const auto& mark : drawChessTermLine(detailLines_[detailPage_ * 3 + i], 292, 560 + i * 26, ink))
+                {
+                    auto& control = addControl(mark.frame, chessGlossaryAction(*this, mark.frame, mark.topic));
+                    detailTargets_.push_back({mark.topic, &control});
+                }
+            }
+        }
         proceed_ = &addControl(Layout::proceed, [this] {
             if (loads_.failedAsset().empty()) startRequested_ = true;
             else retryRequested_ = true;
@@ -202,6 +216,14 @@ private:
         if (!focusedChild())
             proceed_->focus();
     }
+    void drawTopmostOverlay() override
+    {
+        if (!isInputOwner()) return;
+        auto& pointer = PointerInput::instance();
+        if (usesKeyboardFocus() || pointer.hasMouseHover())
+            drawChessTermPreview(detailTargets_, hoverTarget(pointer.logicalPointerUiPosition()));
+    }
+
     bool onNavigate(UiNavigation navigation) override
     {
         if (navigation.action == UiNavigation::PageUp || navigation.action == UiNavigation::PageDown)
@@ -236,7 +258,9 @@ private:
     int detailPage_{};
     std::string detailTitle_;
     std::string detailContext_;
-    std::vector<std::string> detailLines_;
+    std::vector<PanelTextPhysicalLine> detailLines_;
+    std::vector<ChessTermTarget> detailTargets_;
+    UIRenderer::Drawing detailDrawing_;
 
     UiRegion& addControl(UiRect frame, UiAction action)
     {
@@ -427,15 +451,19 @@ private:
         detailPage_ = 0;
         detailLines_.clear();
         if (!target) return;
-        std::string description;
+        std::vector<PanelTextSourceRow> rows;
+        const auto appendRows = [&](std::vector<PanelTextSourceRow> section)
+        {
+            rows.insert(rows.end(), std::make_move_iterator(section.begin()), std::make_move_iterator(section.end()));
+        };
         detailContext_ = target->side == 0 ? "我方" : "敵方";
         if (target->kind == Kind::Combo)
         {
             const auto& combo = synergies(target->side)[target->index];
             detailTitle_ = combo.name;
             const auto& threshold = combo.thresholds[combo.activeThresholdIndex];
-            description = std::format("{}點 · {} · 已啟動\n{}", threshold.requiredCount, threshold.name,
-                joinEffectDescriptionRows(threshold.effects, " · "));
+            rows.push_back({.text = std::format("{}點 · {} · 已啟動", threshold.requiredCount, threshold.name)});
+            appendRows(panelTextRowsForEffectDescription(threshold.effects));
             detailContext_ += " · 點擊查看完整羈絆";
         }
         else
@@ -448,8 +476,7 @@ private:
                 const auto* item = session_.content().item(id);
                 detailTitle_ = item->name;
                 detailContext_ += " · " + unit.name;
-                for (const auto& row : panelTextRowsForEquipment(chessEquipmentMetadata(session_.content(), id), unit.roleId))
-                    description += row.text + '\n';
+                appendRows(panelTextRowsForEquipment(chessEquipmentMetadata(session_.content(), id), unit.roleId));
             }
             else
             {
@@ -458,18 +485,24 @@ private:
                     const std::string dashNote = ability.dashAttackSpeed
                         ? std::format(" · 衝刺 {:.2f}/秒", *ability.dashAttackSpeed)
                         : std::string{};
-                    description += std::format("{} · {} · {} · {} · 威力 {} · 攻速 {:.2f}/秒{} · 出招距離 {:.0f} 像素\n{}\n",
+                    rows.push_back({.text = std::format("{} · {} · {} · {} · 威力 {} · 攻速 {:.2f}/秒{} · 出招距離 {:.0f} 像素",
                         ability.ultimate ? "絕招" : "普攻", ability.name, chessAttackFormLabel(ability.form),
                         chessMagicTypeLabel(ability.magicType), ability.powerByStar.front().power,
-                        ability.attackSpeed, dashNote, ability.attackReachPixels, ability.geometry);
-                    for (const auto& row : panelTextRowsForEffectDescription(ability.effects))
-                        description += row.text + '\n';
+                        ability.attackSpeed, dashNote, ability.attackReachPixels)});
+                    rows.push_back({.text = ability.geometry.text, .terms = ability.geometry.terms});
+                    appendRows(panelTextRowsForEffectDescription(ability.effects));
                 }
-                description += std::format("武器：{}　防具：{}\n{}", unit.weaponName.empty() ? "無" : unit.weaponName,
-                    unit.armorName.empty() ? "無" : unit.armorName, analysis_.initializedStatsNote);
+                rows.push_back({.text = std::format("武器：{}　防具：{}\n{}", unit.weaponName.empty() ? "無" : unit.weaponName,
+                    unit.armorName.empty() ? "無" : unit.armorName, analysis_.initializedStatsNote)});
             }
         }
-        detailLines_ = wrapLines(description, 100);
+        for (auto& row : rows)
+        {
+            row.fontSizeDelta = 0;
+            row.glossary = {};
+            std::erase_if(row.terms, [](const ChessTermSpan& span) { return std::holds_alternative<ChessTerm>(span.topic); });
+        }
+        detailLines_ = layoutPanelText(rows, 900, 18, true).lines;
     }
 
     void changeDetailPage(int delta)
@@ -477,6 +510,7 @@ private:
         if (!selected_) return;
         pinned_ = selected_;
         detailPage_ = std::clamp(detailPage_ + delta, 0, std::max(0, (static_cast<int>(detailLines_.size()) - 1) / 3));
+        layoutDirty_ = true;
     }
 
     void drawDetails()
@@ -495,8 +529,7 @@ private:
         {
             label("取消固定", 15, 32, 617, context, 120);
         }
-        for (int i = 0; i < 3 && detailPage_ * 3 + i < static_cast<int>(detailLines_.size()); ++i)
-            label(detailLines_[detailPage_ * 3 + i], 18, 292, 560 + i * 26, ink, 900);
+        UIRenderer::getInstance()->draw(detailDrawing_);
         if (detailLines_.size() > 3)
         {
             const int pages = (static_cast<int>(detailLines_.size()) + 2) / 3;

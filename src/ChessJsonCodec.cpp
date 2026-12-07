@@ -272,7 +272,7 @@ AbilityDto abilityDto(
     dto.attack_reach_pixels = metadata.attackReachPixels;
     if (!compact)
     {
-        dto.geometry = metadata.geometry;
+        dto.geometry = metadata.geometry.text;
     }
     if (!metadata.effects.sections.empty())
     {

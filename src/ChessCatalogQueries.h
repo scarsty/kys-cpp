@@ -66,7 +66,7 @@ struct ChessAbilityMetadata
     std::vector<ChessAbilityStarPower> powerByStar;
     std::string shape;
     int selectDistance{};
-    std::string geometry;
+    ChessAnnotatedText geometry;
     RenderedEffectDescription effects;
     std::string effectNote;
     Battle::BattleAttackForm form{};

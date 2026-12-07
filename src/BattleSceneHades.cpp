@@ -758,15 +758,19 @@ void BattleSceneHades::draw()
         const int frame = activeRuntimeSession()->runtime().movement.frame;
         const double fps = Engine::getInstance()->presentedFps();
         const std::string timeText = KysChess::BattleTerms::formatBattleSecondsFixed2(frame);
+        const std::string frameText = KysChess::BattleTerms::formatBattleFrames(frame);
         const std::string fpsText = std::format("{:.0f} FPS", fps);
         const int timeX = 98;
-        const int fpsX = std::max(162, timeX + KysChess::displayTextAdvance(timeText, Type::metadata) + 14);
-        const int panelW = std::max(224, fpsX + KysChess::displayTextAdvance(fpsText, Type::metadata) - Spacing::gutter + 12);
-        panel(Spacing::gutter, Spacing::gutter, panelW, 32);
+        const int frameX = std::max(162, timeX + KysChess::displayTextAdvance(timeText, Type::metadata) + 12);
+        const int fpsX = std::max(frameX + 64, frameX + KysChess::displayTextAdvance(frameText, Type::metadata) + 12);
+        const int panelW = fpsX + KysChess::displayTextAdvance(fpsText, Type::metadata) - Spacing::gutter + 12;
+        panel(Spacing::gutter, battleClockTop, panelW, battleClockHeight);
         auto* font = Font::getInstance();
-        font->draw("戰鬥時間", Type::metadata, 26, 24, ink);
-        font->draw(timeText, Type::metadata, timeX, 24, ink);
-        font->draw(fpsText, Type::metadata, fpsX, 24, muted);
+        const int textY = battleClockTop + (battleClockHeight - Type::metadata) / 2;
+        font->draw("戰鬥時間", Type::metadata, 26, textY, ink);
+        font->draw(timeText, Type::metadata, timeX, textY, ink);
+        font->draw(frameText, Type::metadata, frameX, textY, muted);
+        font->draw(fpsText, Type::metadata, fpsX, textY, muted);
     }
     drawBattleControls();
     drawPieceInspector();
@@ -2696,6 +2700,7 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
     {
         if (battle_control_capture_.onDown(pointer, event.uiPosition, controls) != BattleControlId::None)
         {
+            battle_control_press_position_ = event.uiPosition;
             return PointerResult::Captured;
         }
     }
@@ -2705,9 +2710,9 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
         {
             const auto control = battle_control_capture_.onUp(pointer, event.uiPosition, controls);
             activate(
-                [this, control](UiFlow ui)
+                [this, control, press = battle_control_press_position_, release = event.uiPosition](UiFlow ui)
                 {
-                    return activateBattleControl(std::move(ui), control);
+                    return activateBattleControl(std::move(ui), control, press, release);
                 });
         }
         return PointerResult::Handled;
@@ -2843,9 +2848,9 @@ void BattleSceneHades::onTouchSample(const TouchSample& sample)
             break;
         case PaperCameraTouchActionType::ControlActivated:
             activate(
-                [this, control = action.control](UiFlow ui)
+                [this, control = action.control, press = action.pressPosition, release = sample.uiPosition](UiFlow ui)
                 {
-                    return activateBattleControl(std::move(ui), control);
+                    return activateBattleControl(std::move(ui), control, press, release);
                 });
             break;
         case PaperCameraTouchActionType::PanActivated:
@@ -2984,7 +2989,7 @@ void BattleSceneHades::toggleCameraMode()
     updateFrameApplierContext();
 }
 
-UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId control)
+UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId control, UiPoint press, UiPoint release)
 {
     switch (control)
     {
@@ -2997,6 +3002,8 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
     case BattleControlId::InspectorBody:
     case BattleControlId::InspectorEffects:
         inspector_pinned_ = true;
+        if (const auto* mark = inspectorDurationAt(release); mark && mark->frame.contains(press))
+            co_await KysChess::chessGlossaryAction(*this, mark->frame, mark->topic)(ui);
         break;
     case BattleControlId::Pause:
         toggleBattlePause();
@@ -3808,8 +3815,29 @@ void BattleSceneHades::drawPieceInspector()
         if (!unitVisibleInFog(unit.id)) dismissPieceInspector();
     }
     const auto* session = activeRuntimeSession();
-    if (!session || formation_preview_runtime_) return;
-    drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
+    if (!session || formation_preview_runtime_)
+    {
+        inspector_durations_.clear();
+        return;
+    }
+    inspector_durations_ = drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
         getBattleReport(), piece_hit_targets_, inspected_unit_id_, inspector_layout_,
         Engine::getInstance()->getUIWidth());
+}
+
+const KysChess::ChessTermMark* BattleSceneHades::inspectorDurationAt(UiPoint position) const
+{
+    const auto found = std::ranges::find_if(inspector_durations_, [position](const auto& mark)
+    {
+        return mark.frame.contains(position);
+    });
+    return found == inspector_durations_.end() ? nullptr : &*found;
+}
+
+void BattleSceneHades::drawTopmostOverlay()
+{
+    auto& pointer = PointerInput::instance();
+    if (!isInputOwner() || !pointer.hasMouseHover()) return;
+    if (const auto* mark = inspectorDurationAt(pointer.logicalPointerUiPosition()))
+        KysChess::drawChessGlossaryPreview(mark->topic, mark->frame);
 }

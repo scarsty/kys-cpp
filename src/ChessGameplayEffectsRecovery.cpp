@@ -23,7 +23,7 @@ struct CastSelfHeal final : GameplayEffectDefinition
             .actions = { EffectAction{ .value = recoveryAmount(BattleResource::Hp, 固定治療, 每星治療,
                                            生命治療百分比, EffectNumberBase::SourceMaxHp) } } } };
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("出招：回血{}", recoveryDescription(固定治療, 每星治療, 生命治療百分比));
     }
@@ -61,13 +61,13 @@ struct CastShield final : GameplayEffectDefinition
             .actions = { EffectAction{ .value = recoveryAmount(
                              Resource, 固定護盾, 每星護盾, Resource == BattleResource::Shield ? 生命護盾百分比 : 0) } } } };
     }
-    std::string describe(EffectDescriptionStyle ) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         const auto label = Resource == BattleResource::Shield ? "護盾"
             : Resource == BattleResource::StatusShield ? "狀態護盾" : "硬直護盾";
         const auto amount = Resource == BattleResource::Shield
             ? recoveryDescription(固定護盾, 每星護盾, 生命護盾百分比)
-            : recoveryDurationDescription(固定護盾, 每星護盾);
+            : recoveryDurationDescription(context, 固定護盾, 每星護盾);
         return std::format("出招：{}{}+{}", Team ? "全隊" : "", label, amount);
     }
 };
@@ -84,7 +84,7 @@ struct CastCleanse final : GameplayEffectDefinition
             .selector = EffectSelector{ .kind = Team ? EffectSelectorKind::Allies : EffectSelectorKind::Self },
             .actions = { EffectAction{ .value = Team ? RemoveStatusAction{ .controlOnly = true, .clearCurrentActionStagger = true } : RemoveStatusAction{ .negativeOnly = true } } } } };
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
             return Team ? "出招：全隊解控、解除僵直" : "出招：清除負面";
@@ -126,7 +126,7 @@ struct CastRestoreAndHeal final : GameplayEffectDefinition
                                                                     .percent = 每星治療 * 100},
                                              .healRequiresFullMp = true}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -176,7 +176,7 @@ struct CastStackPureDamage final : GameplayEffectDefinition
                                         .statusScale = StatusNumberScale::PerContributionLayer },
                                     .kind = BattleDamageKind::Pure } } } } } }) } } } } };
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：疊{}層，上限{}層；每層命中+{}純粹傷害", 每次層數, 層數上限, 每層純粹傷害);
@@ -202,7 +202,7 @@ struct CastTeamMp final : GameplayEffectDefinition
                            = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
                                                                          .amount = EffectNumber{.flat = 回復內力}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
             return std::format("出招：全隊回{}內", 回復內力);
@@ -229,7 +229,7 @@ struct TransferEnemyMp final : GameplayEffectDefinition
                     .kind = ResourceChangeKind::Transfer,
                     .transferDestination = EffectSelector{.kind = EffectSelectorKind::LowestMpAllies, .count = 1}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -264,7 +264,7 @@ struct HealAndCleanseLowest final : GameplayEffectDefinition
             = { EffectAction{ .value = recoveryAmount(BattleResource::Hp, 固定治療, 每星治療, 生命治療百分比) },
                 EffectAction{ .value = RemoveStatusAction{ .negativeOnly = true, .count = 淨化數 } } } } };
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         return std::format("出招：血比最低{}名友軍，回血{}，清除{}個負面{}", 友軍數,
             recoveryDescription(固定治療, 每星治療, 生命治療百分比), 淨化數,
@@ -291,7 +291,7 @@ struct CastDamageShield final : GameplayEffectDefinition
                                                         .destination = StateValueDestination::ShieldAmount,
                                                         .percent = 護盾轉換百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("出招結束時，取本次命中使敵人損失生命的最高值，將其{}%轉為護盾", 護盾轉換百分比);
     }
@@ -317,7 +317,7 @@ struct HealRemovePoisonBleed final : GameplayEffectDefinition
                EffectAction{.value = RemoveStatusAction{.statuses = {BattleStatusKind::Poison}}},
                EffectAction{.value = RemoveStatusAction{.statuses = {BattleStatusKind::Bleed}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -347,7 +347,7 @@ struct ReceivedDamageShield final : GameplayEffectDefinition
                                .value = StateMachineAction{ConsumeRecordedMaximumAction{
                                    .destination = StateValueDestination::ShieldAmount, .percent = 護盾轉換百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -375,7 +375,7 @@ struct SkillLifeSteal final : GameplayEffectDefinition
                                                         .amount = EffectNumber{.base = EffectNumberBase::FinalHpDamage,
                                                                                .percent = 吸血百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle style) const override
+    std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Full)
         {
@@ -383,7 +383,10 @@ struct SkillLifeSteal final : GameplayEffectDefinition
         }
         return std::format("攻擊吸血{}%", 吸血百分比);
     }
-    std::string describeWithGlossary() const override { return describe(EffectDescriptionStyle::Compact); }
+    std::string describeWithGlossary(EffectDescriptionContext context) const override
+    {
+        return describe(context.withStyle(EffectDescriptionStyle::Compact));
+    }
 };
 
 
@@ -403,7 +406,7 @@ struct HitMpRecovery final : GameplayEffectDefinition
                        .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
                                                                               .amount = EffectNumber{.flat = 內力}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("命中時回復{}內力", 內力);
     }
@@ -427,9 +430,9 @@ struct PeriodicHealthRecovery final : GameplayEffectDefinition
                                    .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
                                    .healKind = EffectHealKind::Regeneration}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
-        return std::format("每{}回復自身最大生命的{}%", BattleTerms::formatBattleSeconds(間隔幀數), 生命百分比);
+        return std::format("每{}回復自身最大生命的{}%", context.duration(間隔幀數), 生命百分比);
     }
 };
 
@@ -473,11 +476,11 @@ struct LowHealthEmergencyHeal final : GameplayEffectDefinition
             .maxActivations = 1,
             .actions = std::move(actions)}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         auto text = std::format("每戰生命首次低於{}%時，回復最大生命的{}%", 生命門檻百分比, 治療生命百分比);
         if constexpr (Berserk)
-            text += "，" + berserkDescription(暴擊百分比, 攻速加成百分比, 吸血百分比, 持續幀數);
+            text += "，" + berserkDescription(context, 暴擊百分比, 攻速加成百分比, 吸血百分比, 持續幀數);
         return text;
     }
 };
@@ -499,7 +502,7 @@ struct HitStealMp final : GameplayEffectDefinition
                                                                               .amount = EffectNumber{.flat = 內力},
                                                                               .kind = ResourceChangeKind::Drain}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("命中時從目標奪取{}內力", 內力);
     }
@@ -521,7 +524,7 @@ struct KillHeal final : GameplayEffectDefinition
                                    .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
                                    .healKind = EffectHealKind::KillReward}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("擊殺敵人時，回復自身最大生命的{}%", 生命百分比);
     }
@@ -550,9 +553,9 @@ struct HealingAura final : GameplayEffectDefinition
                        .actions = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.flat = 治療點數},
                                                                               .healKind = EffectHealKind::Aura}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
-        return std::format("每{}為{}格內的其他友軍回復{}生命", BattleTerms::formatBattleSeconds(間隔幀數), 半徑格數, 治療點數);
+        return std::format("每{}為{}格內的其他友軍回復{}生命", context.duration(間隔幀數), 半徑格數, 治療點數);
     }
 };
 
@@ -587,7 +590,7 @@ struct AttackSpeedAura final : GameplayEffectDefinition
                                   .durationFrames = 持續幀數,
                                   .stack = EffectStackPolicy::KeepStrongest } } } } };
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("使{}格內其他友軍攻速+{}%（同來源不疊加）", 半徑格數, 攻速百分比);
     }
@@ -611,7 +614,7 @@ struct ChanceCastTeamMp final : GameplayEffectDefinition
                        .actions = {EffectAction{.value = ChangeResourceAction{.resource = BattleResource::Mp,
                                                                               .amount = EffectNumber{.flat = 內力}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("出招時有{}%機率使全隊各回復{}內力", 機率百分比, 內力);
     }
@@ -636,7 +639,7 @@ struct ChanceCastTeamShield final : GameplayEffectDefinition
                                                                    .amount = EffectNumber{.flat = 護盾點數},
                                                                    .kind = ResourceChangeKind::RefreshToAtLeast}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("出招時有{}%機率讓全隊每人的護盾至少達到{}點", 機率百分比, 護盾點數);
     }
@@ -657,7 +660,7 @@ struct HitHeal final : GameplayEffectDefinition
                        .actions = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.flat = 生命},
                                                                               .healKind = EffectHealKind::OnHit}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("命中時回復{}生命", 生命);
     }
@@ -685,7 +688,7 @@ struct HitAfflictedShield final : GameplayEffectDefinition
                 .kind = ResourceChangeKind::Grant,
                 .sourceShieldMaxHpPct = 護盾上限百分比}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("每招首次命中有負面狀態的敵人時，獲得最大生命{}%的護盾，上限為最大生命的{}%",
             生命百分比, 護盾上限百分比);
@@ -710,7 +713,7 @@ struct DeathHealMembers final : GameplayEffectDefinition
                     .healKind = EffectHealKind::DeathMedical,
                     .healSourcePolicy = EffectHealSourcePolicy::AllowDead}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("陣亡時，其他羈絆成員各回復自身最大生命的{}%", 生命百分比);
     }
@@ -731,7 +734,7 @@ struct UltimateReleaseTeamHeal final : GameplayEffectDefinition
                            .actions = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.flat = 生命},
                                                                                   .healKind = EffectHealKind::Team}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("施放絕招後，全隊各回復{}生命", 生命);
     }
@@ -757,7 +760,7 @@ struct ChanceHitTeamHeal final : GameplayEffectDefinition
                                    .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
                                    .healKind = EffectHealKind::Team}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("命中時有{}%機率使全隊各回復自身最大生命的{}%", 機率百分比, 生命百分比);
     }
@@ -779,7 +782,7 @@ struct CastDrainEnemyMp final : GameplayEffectDefinition
                                                                               .amount = EffectNumber{.flat = 內力},
                                                                               .kind = ResourceChangeKind::Remove}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("出招時使所有敵人各失去{}內力", 內力);
     }
@@ -800,7 +803,7 @@ struct InitialHealthShield final : GameplayEffectDefinition
                                    .amount = EffectNumber{.base = EffectNumberBase::TargetMaxHp, .percent = 生命百分比},
                                    .kind = ResourceChangeKind::Grant}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("開場獲得自身最大生命{}%的護盾", 生命百分比);
     }
@@ -828,7 +831,7 @@ struct ClearMelodyShield final : GameplayEffectDefinition
                 .sourceShieldMaxHpPct = 生命護盾百分比,
                 .activationLog = "清音護心"}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("每自主出招{}次，為我方生命比例最低者補足其最大生命{}%的護盾，可選中自身",
             出招次數, 生命護盾百分比);
@@ -853,7 +856,7 @@ struct BrahmaShield final : GameplayEffectDefinition
                 .sourceShieldMaxHpPct = 生命護盾百分比,
                 .activationLog = "梵音護體"}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("自主施放絕招時，將此護盾補至自身最大生命的{}%", 生命護盾百分比);
     }
@@ -891,10 +894,10 @@ struct WitheringBloomMeditation final : GameplayEffectDefinition
                 .everyNthEvent = 2, .naturalCastsOnly = true,
                 .actions = {heal}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         return std::format("自主絕招交替觸發枯、榮。枯先觸發，減傷{}%持續{}。榮使自身與生命比例最低的另一名友軍各回復最大生命的{}%",
-            減傷百分比, BattleTerms::formatBattleSeconds(持續幀數), 生命治療百分比);
+            減傷百分比, context.duration(持續幀數), 生命治療百分比);
     }
 };
 
@@ -926,7 +929,7 @@ struct YangFingerSalvation final : GameplayEffectDefinition
             .conditions = {CastDistinctTargetCountAtLeastCondition{.count = 1}},
             .naturalCastsOnly = true, .actions = std::move(actions)}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext) const override
     {
         return std::format("自主出招結束時，為我方生命比例最低者回血。每命中一名不同敵人，回復受療者最大生命的{}%，最多計{}名",
             每名敵人治療百分比, 敵人數上限);
@@ -949,10 +952,10 @@ struct PoisonConversion final : GameplayEffectDefinition
         return {EffectRule{.actions = {EffectAction{.value = StateMachineAction{
             ConfigurePoisonConversionAction{毒傷轉化百分比, 治療上限窗口幀數, 治療上限生命百分比}}}}}};
     }
-    std::string describe(EffectDescriptionStyle) const override
+    std::string describe(EffectDescriptionContext context) const override
     {
         return std::format("將自身造成的中毒傷害按{}%轉為回血，該次傷害扣除實際回復量。任意{}內最多回復自身最大生命的{}%",
-            毒傷轉化百分比, BattleTerms::formatBattleSeconds(治療上限窗口幀數), 治療上限生命百分比);
+            毒傷轉化百分比, context.duration(治療上限窗口幀數), 治療上限生命百分比);
     }
 };
 

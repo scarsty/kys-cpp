@@ -1,14 +1,17 @@
 #pragma once
 
 #include "ChessBattleEffectTypes.h"
+#include "ChessBattleTerms.h"
 #include "battle/BattleLimits.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace KysChess
@@ -89,11 +92,25 @@ inline constexpr ChessTerm chessDamageTerm(BattleDamageKind kind)
     std::unreachable();
 }
 
+struct ChessDurationLink
+{
+    int frames{};
+    bool operator==(const ChessDurationLink&) const = default;
+};
+
+using ChessGlossaryTopic = std::variant<ChessTerm, ChessDurationLink>;
+
 struct ChessTermSpan
 {
-    ChessTerm term{};
+    ChessGlossaryTopic topic{};
     std::size_t start{};
     std::size_t end{};
+};
+
+struct ChessAnnotatedText
+{
+    std::string text;
+    std::vector<ChessTermSpan> terms;
 };
 
 // Prefer the longest matching term at a given offset (e.g., compound terms over shorter prefixes).
@@ -120,5 +137,19 @@ inline std::vector<ChessTermSpan> chessEffectTerms(std::string_view text)
         cursor = next.end;
     }
     return terms;
+}
+
+inline void appendChessDuration(ChessAnnotatedText& annotated, int frames, bool fixed2 = false)
+{
+    const auto start = annotated.text.size();
+    annotated.text += fixed2 ? BattleTerms::formatBattleSecondsFixed2(frames) : BattleTerms::formatBattleSeconds(frames);
+    annotated.terms.push_back({ChessDurationLink{frames}, start, annotated.text.size()});
+}
+
+inline void annotateChessGlossaryTerms(ChessAnnotatedText& annotated)
+{
+    const auto terms = chessEffectTerms(annotated.text);
+    annotated.terms.insert(annotated.terms.end(), terms.begin(), terms.end());
+    std::ranges::sort(annotated.terms, {}, &ChessTermSpan::start);
 }
 }

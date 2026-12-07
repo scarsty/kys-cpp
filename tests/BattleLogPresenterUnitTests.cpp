@@ -44,7 +44,7 @@ TEST_CASE("BattleLogPresenter_BuildsRowsAndFormattedEntries", "[battle][log_pres
     CHECK(model.enemies[0].damageTaken == 20);
     REQUIRE(model.entries.size() == 2);
     CHECK(model.entries[0].category == BattleLogEntryCategory::Damage);
-    CHECK(model.entries[0].plainText() == "[ 0.20秒] 段譽 施放 六脈神劍 命中 岳不群，造成 20 點物理傷害（連擊增傷 +20%）");
+    CHECK(model.entries[0].plainText() == "[ 0.20秒 / 12幀] 段譽 施放 六脈神劍 命中 岳不群，造成 20 點物理傷害（連擊增傷 +20%）");
 }
 
 TEST_CASE("BattleLogPresenter_PreservesEffectNamesAlongsideCharacterLabels", "[battle][log_presenter][logging]")
@@ -64,10 +64,10 @@ TEST_CASE("BattleLogPresenter_PreservesEffectNamesAlongsideCharacterLabels", "[b
     summary.enemies.push_back(summaryUnit(202, 1, "岳不群"));
     const auto model = BattleLogPresenter().present(summary, builder.report());
     REQUIRE(model.entries.size() == 3);
-    CHECK(model.entries[0].plainText() == "[ 0.20秒] 張無忌 對 岳不群：【獅子吼】眩暈（70幀）");
+    CHECK(model.entries[0].plainText() == "[ 0.20秒 / 12幀] 張無忌 對 岳不群：【獅子吼】眩暈（70幀）");
     CHECK(model.entries[1].plainText().find("張無忌") != std::string::npos);
     CHECK(model.entries[1].plainText().find("【九陽神功】") != std::string::npos);
-    CHECK(model.entries[2].plainText() == "[ 0.23秒] 張無忌 施放 九陽神功 命中 岳不群，造成 18 點純粹傷害");
+    CHECK(model.entries[2].plainText() == "[ 0.23秒 / 14幀] 張無忌 施放 九陽神功 命中 岳不群，造成 18 點純粹傷害");
     CHECK(model.entries[0].sourceId == 101);
     CHECK(builder.report().stats().at(101).damageDealt == 18);
 }
@@ -93,7 +93,7 @@ TEST_CASE("BattleLogPresenter_LabelsRecoveredMagicPointsAsMagicPoints", "[battle
     const auto model = BattleLogPresenter().present(summary, builder.report());
 
     REQUIRE(model.entries.size() == 1);
-    CHECK(model.entries.front().plainText() == "[ 1.15秒] 無崖子 為 李秋水 恢復 15 點內力（回復內力）");
+    CHECK(model.entries.front().plainText() == "[ 1.15秒 / 69幀] 無崖子 為 李秋水 恢復 15 點內力（回復內力）");
 }
 
 TEST_CASE("BattleLogPresenter_ExplainsTimeoutDefeat", "[battle][log_presenter][timeout]")
@@ -110,7 +110,7 @@ TEST_CASE("BattleLogPresenter_ExplainsTimeoutDefeat", "[battle][log_presenter][t
     CHECK(model.resultText == "戰鬥超時：達到 1666.65秒 上限，玩家 1 因時間耗盡判負");
     REQUIRE(model.entries.size() == 1);
     CHECK(model.entries.front().plainText()
-        == "[1666.65秒] 戰鬥超時：達到 1666.65秒 上限，玩家 1 因時間耗盡判負");
+        == "[1666.65秒 / 99999幀] 戰鬥超時：達到 1666.65秒 上限，玩家 1 因時間耗盡判負");
 }
 
 TEST_CASE("BattleLogPresenter_DisambiguatesDuplicateNames", "[battle][log_presenter]")
@@ -128,7 +128,7 @@ TEST_CASE("BattleLogPresenter_DisambiguatesDuplicateNames", "[battle][log_presen
     auto model = BattleLogPresenter().present(summary, builder.report());
 
     REQUIRE(model.entries.size() == 1);
-    CHECK(model.entries[0].plainText() == "[ 0.17秒] 弟子 [1] 對 弟子 [2]：測試狀態");
+    CHECK(model.entries[0].plainText() == "[ 0.17秒 / 10幀] 弟子 [1] 對 弟子 [2]：測試狀態");
 }
 
 TEST_CASE("BattleLogPresenter_FiltersByParticipantAndCategory", "[battle][log_presenter]")
@@ -208,7 +208,7 @@ TEST_CASE("BattleLogPresenter_ColorsFramesAndDurations", "[battle][log_presenter
     auto model = BattleLogPresenter().present(summary, builder.report());
 
     REQUIRE(model.entries.size() == 1);
-    CHECK(model.entries[0].plainText() == "[ 0.22秒] 段譽 對 岳不群：眩暈（12幀）");
+    CHECK(model.entries[0].plainText() == "[ 0.22秒 / 13幀] 段譽 對 岳不群：眩暈（12幀）");
 
     auto hasSegment = [](const BattleLogEntryView& entry, std::string_view text, BattleLogTextTone tone)
     {
@@ -221,7 +221,8 @@ TEST_CASE("BattleLogPresenter_ColorsFramesAndDurations", "[battle][log_presenter
             });
     };
 
-    CHECK(hasSegment(model.entries[0], " 0.22秒", frameTone));
+    CHECK(hasSegment(model.entries[0], " 0.22秒", BattleLogTextTone::Default));
+    CHECK(hasSegment(model.entries[0], " / 13幀] ", frameTone));
     CHECK(hasSegment(model.entries[0], "12", durationTone));
     CHECK(hasSegment(model.entries[0], "幀", durationTone));
 }
@@ -246,7 +247,7 @@ TEST_CASE("BattleLogPresenter_SourceOnlyStatusUsesSourceFocusedOrdering", "[batt
     auto model = BattleLogPresenter().present(summary, builder.report());
 
     REQUIRE(model.entries.size() == 1);
-    CHECK(model.entries[0].plainText() == "[ 0.22秒] 岳不群：閃避了來襲攻擊");
+    CHECK(model.entries[0].plainText() == "[ 0.22秒 / 13幀] 岳不群：閃避了來襲攻擊");
 }
 
 TEST_CASE("BattleLogPresenter_OmitsDamageDetailParensWhenSegmentsHaveNoVisibleText", "[battle][log_presenter]")
@@ -269,5 +270,5 @@ TEST_CASE("BattleLogPresenter_OmitsDamageDetailParensWhenSegmentsHaveNoVisibleTe
     auto model = BattleLogPresenter().present(summary, builder.report());
 
     REQUIRE(model.entries.size() == 1);
-    CHECK(model.entries[0].plainText() == "[ 4.20秒] 郭襄 施放 滅劍絕劍 命中 玄慈，造成 205 點物理傷害");
+    CHECK(model.entries[0].plainText() == "[ 4.20秒 / 252幀] 郭襄 施放 滅劍絕劍 命中 玄慈，造成 205 點物理傷害");
 }

@@ -76,6 +76,7 @@ private:
     void setID(int id);
     void draw() override;
     void drawBackground() override;
+    void drawTopmostOverlay() override;
     PointerResult onPointerEvent(const PointerEvent& event) override;
     void onTouchSample(const TouchSample& sample) override;
     TouchPolicy touchPolicy() const override;
@@ -99,11 +100,12 @@ private:
     [[nodiscard]] UiTask<void> advanceBattleSimulation(UiFlow& ui);
     void ageHurtFlashTimers();
     void advanceScenePresentationFrame();
-    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, BattleControlId control);
+    [[nodiscard]] UiTask<void> activateBattleControl(UiFlow ui, BattleControlId control, UiPoint press, UiPoint release);
     UiTask<void> playback(UiFlow ui);
     UiTask<void> refreshLog(UiFlow ui, BattleLogView& log);
     void drawBattleControls();
     void drawPieceInspector();
+    const KysChess::ChessTermMark* inspectorDurationAt(UiPoint position) const;
     BattleControlLayout battleControlLayout() const;
     void selectPieceAtPoint(UiPoint point);
     void dismissPieceInspector();
@@ -283,6 +285,7 @@ private:
     float paper_camera_distance_ = battleScenePaperCameraDefaults().distance;
     float paper_camera_height_ = battleScenePaperCameraDefaults().height;
     BattleControlCapture battle_control_capture_;
+    UiPoint battle_control_press_position_{};
     BattleScenePaperCameraTouch paper_camera_touch_;
 
     std::vector<BattleScenePieceHitTarget> piece_hit_targets_;
@@ -290,6 +293,7 @@ private:
     int inspected_unit_id_ = -1;
     bool inspector_pinned_{ };
     BattleInspectorLayout inspector_layout_{ };
+    std::vector<KysChess::ChessTermMark> inspector_durations_;
     std::optional<PointerIdentity> piece_pointer_;
     UiPoint piece_press_position_{ };
     int pressed_unit_id_ = -1;

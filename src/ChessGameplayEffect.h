@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessBattleEffectTypes.h"
+#include "ChessBattleTerms.h"
 #include "ChessDiagnostics.h"
 
 #include <memory>
@@ -22,6 +23,24 @@ enum class EffectDescriptionStyle
     Compact
 };
 
+class EffectDescriptionContext
+{
+public:
+    using DurationFormatter = std::string (*)(int);
+
+    EffectDescriptionContext(EffectDescriptionStyle style,
+        DurationFormatter formatDuration = BattleTerms::formatBattleSeconds)
+        : style_(style), formatDuration_(formatDuration) {}
+
+    bool operator==(EffectDescriptionStyle style) const { return style_ == style; }
+    std::string duration(int frames) const { return formatDuration_(frames); }
+    EffectDescriptionContext withStyle(EffectDescriptionStyle style) const { return {style, formatDuration_}; }
+
+private:
+    EffectDescriptionStyle style_;
+    DurationFormatter formatDuration_;
+};
+
 // Immutable gameplay definition. Compiled rules feed the existing battle scheduler; descriptions read only this definition.
 class GameplayEffectDefinition
 {
@@ -29,8 +48,8 @@ public:
     virtual ~GameplayEffectDefinition() = default;
     virtual std::string_view name() const = 0;
     virtual std::vector<EffectRule> buildRules() const = 0;
-    virtual std::string describe(EffectDescriptionStyle style) const = 0;
-    virtual std::string describeWithGlossary() const { return {}; }
+    virtual std::string describe(EffectDescriptionContext context) const = 0;
+    virtual std::string describeWithGlossary(EffectDescriptionContext) const { return {}; }
 };
 
 struct GameplayEffectParameter

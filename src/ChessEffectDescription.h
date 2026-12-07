@@ -35,7 +35,7 @@ struct RenderedEffectDescriptionRow
     EffectDescriptionSemanticBreak breakBefore{ };
     DisplayTextWrapping wrapping{ };
     std::vector<ChessTermSpan> terms;
-    std::string glossaryText;
+    ChessAnnotatedText glossary;
 };
 
 struct RenderedEffectDescriptionBlock

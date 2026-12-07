@@ -76,7 +76,7 @@ TEST_CASE("Battle inspector pagination keeps complete variable-height cards and 
     const auto layout = makeBattleInspectorLayout(heights, 99);
     REQUIRE(layout.pages.size() > 1);
     CHECK(layout.page == int(layout.pages.size()) - 1);
-    CHECK(layout.effects.y == 16);
+    CHECK(layout.effects.y >= battleClockTop + battleClockHeight);
     CHECK(layout.effects.y + layout.effects.h == 704);
     int nextRow = 0;
     for (const auto& page : layout.pages)
@@ -91,6 +91,7 @@ TEST_CASE("Battle inspector pagination keeps complete variable-height cards and 
     CHECK(makeBattleInspectorLayout({}, layout.page).page == 0);
     const auto exact = makeBattleInspectorLayout(std::array{BattleInspectorLayout::effectCapacity}, 0);
     CHECK(exact.pages.size() == 1);
+    CHECK(exact.effects.y >= battleClockTop + battleClockHeight);
     CHECK(exact.pages.front().rowCount == 1);
 }
 

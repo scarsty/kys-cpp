@@ -36,7 +36,7 @@ TEST_CASE("Battle piece inspector reads live effects and keeps unit identity dis
     CHECK(rows[1].lifetime == BattleEffectLifetime::Consumable);
     CHECK(rows[0].name == "眩暈");
     CHECK(rows[0].icon == BattleEffectIcon::Stun);
-    CHECK(rows[0].duration == "剩 0.3秒");
+    CHECK(rows[0].remainingFrames == 18);
     CHECK(rows[0].source == "同名棋子");
     CHECK(battlePieceEffectRows(runtime, 9).empty());
 
@@ -71,12 +71,11 @@ TEST_CASE("Battle piece inspector excludes expired modifiers and describes opera
     CHECK(rows.front().name == "攻擊");
     CHECK(rows.front().value == "-20%");
     CHECK(rows.front().quantity == "2層");
-    CHECK(rows.front().duration == "剩 0.2秒");
+    CHECK(rows.front().remainingFrames == 12);
     CHECK(rows.front().icon == BattleEffectIcon::Attack);
     CHECK(battleInspectorAttributeAmount(BattleAttribute::Attack, AttributeOperation::Multiply, 80) == "×80%");
     CHECK(battleInspectorAttributeAmount(BattleAttribute::Attack, AttributeOperation::Override, 20) == "設為 20");
     CHECK(battleInspectorAttributeAmount(BattleAttribute::CriticalChance, AttributeOperation::FlatAdd, 35) == "+35 個百分點");
-    CHECK(battleInspectorDuration(std::nullopt) == "持續生效");
 }
 
 TEST_CASE("Battle inspector prioritizes temporary effects over ongoing bonuses and consumable protection", "[battle_inspector]")
@@ -109,12 +108,13 @@ TEST_CASE("Battle inspector prioritizes temporary effects over ongoing bonuses a
     CHECK(rows[1].name == "防禦");
     CHECK(rows[2].name == "眩暈");
     for (int i = 0; i < 3; ++i) CHECK(rows[i].lifetime == BattleEffectLifetime::Timed);
-    CHECK(rows[1].duration == "剩 0.2秒");
+    CHECK(rows[1].remainingFrames == 12);
     CHECK(rows[2].negative);
     CHECK(rows[3].name == "護盾");
     CHECK(rows[3].lifetime == BattleEffectLifetime::Consumable);
     CHECK(rows[4].name == "攻擊");
     CHECK(rows[4].lifetime == BattleEffectLifetime::Ongoing);
+    CHECK_FALSE(rows[4].remainingFrames);
 
     runtime.movement.frame = 112;
     runtime.units.requireCore(0).invincible = 0;
@@ -167,10 +167,10 @@ TEST_CASE("BattleTerms formats battle seconds cleanly and inspector displays sta
     REQUIRE(rows.size() == 2);
     CHECK(rows[0].name == "狀態護盾");
     CHECK(rows[0].lifetime == BattleEffectLifetime::Consumable);
-    CHECK(rows[0].value == "剩餘可抵銷 1.67秒");
+    CHECK(rows[0].durationBudgetFrames == 100);
     CHECK(rows[1].name == "硬直護盾");
     CHECK(rows[1].lifetime == BattleEffectLifetime::Consumable);
-    CHECK(rows[1].value == "剩餘可抵銷 2秒");
+    CHECK(rows[1].durationBudgetFrames == 120);
 }
 
 TEST_CASE("Battle inspector attack speed uses resolved pending operation and idle delivery conversion",

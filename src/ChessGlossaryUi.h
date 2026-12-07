@@ -8,13 +8,16 @@ namespace KysChess
 {
 struct ChessTermMark
 {
-    ChessTerm term;
+    ChessGlossaryTopic topic;
     UiRect frame;
+    int sourceRow{};
+    int sourceOffset{};
+    int sourceColumn{};
 };
 
 struct ChessTermTarget
 {
-    ChessTerm term;
+    ChessGlossaryTopic topic;
     UiRegion* control;
 };
 
@@ -27,9 +30,10 @@ struct ChessInfoCardContent
 
 std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color);
 bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget* target);
+void drawChessGlossaryPreview(ChessGlossaryTopic topic, UiRect anchor);
 void drawChessTermFocus(const UiRegion& control);
 UiAction chessInfoPopoverAction(const Widget& owner, UiRect anchor, ChessInfoCardContent content);
-UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessTerm term);
+UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessGlossaryTopic topic);
 
 class ChessGlossaryScrollArea : public UiScrollArea
 {

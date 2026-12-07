@@ -2,7 +2,6 @@
 
 #include "BattlePieceInspector.h"
 #include "BattleReport.h"
-#include "ChessBattleTerms.h"
 #include "ChessGameContent.h"
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
@@ -46,8 +45,8 @@ const char* effectLifetimeLabel(KysChess::BattleEffectLifetime lifetime)
 
 struct EffectCard
 {
-    std::vector<std::string> lines;
-    std::vector<std::string> metadata;
+    std::vector<KysChess::PanelTextPhysicalLine> lines;
+    std::vector<KysChess::PanelTextPhysicalLine> metadata;
     int height{};
 };
 }
@@ -79,7 +78,7 @@ void drawBattleScenePieceOutline(UiFloatRect frame, Color color)
     UIRenderer::getInstance()->drawRoundedRect(color, int(frame.x), int(frame.y), int(frame.w), int(frame.h), 6);
 }
 
-void drawBattleSceneInspector(
+std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     const KysChess::Battle::BattleRuntimeState& runtime,
     const KysChess::ChessGameContent& content,
     const BattleReport& report,
@@ -94,7 +93,7 @@ void drawBattleSceneInspector(
     {
         Ui::panel(440, 660, 400, 44);
         Ui::controlLabel({440, 660, 400, 44}, "點選棋子查看屬性與狀態", 18, Ui::muted, Ui::Icon::Eye);
-        return;
+        return {};
     }
     const auto& unit = runtime.units.requireCore(inspectedUnitId);
     for (const auto& target : targets)
@@ -108,15 +107,32 @@ void drawBattleSceneInspector(
     std::vector<int> heights;
     for (const auto& effect : effects)
     {
-        std::string value = effect.value;
-        if (!effect.quantity.empty()) value += (value.empty() ? "" : " · ") + effect.quantity;
-        auto lines = Ui::wrapLines(value, 28);
-        const auto details = Ui::wrapLines(effect.detail, 28);
-        lines.insert(lines.end(), details.begin(), details.end());
-        std::string metadata = effect.source.empty() ? "" : "來源 " + effect.source;
-        if (effect.lifetime == BattleEffectLifetime::Timed)
-            metadata += (metadata.empty() ? "" : " · ") + effect.duration;
-        auto metadataLines = Ui::wrapLines(metadata, 32);
+        ChessAnnotatedText value{.text = effect.value};
+        if (effect.durationBudgetFrames)
+        {
+            value.text = "剩餘可抵銷 ";
+            appendChessDuration(value, *effect.durationBudgetFrames);
+        }
+        if (!effect.quantity.empty()) value.text += (value.text.empty() ? "" : " · ") + effect.quantity;
+        std::vector<PanelTextSourceRow> rows;
+        if (!value.text.empty())
+            rows.push_back({.text = std::move(value.text), .terms = std::move(value.terms)});
+        if (!effect.detail.empty())
+            rows.push_back({.text = effect.detail});
+        auto lines = layoutPanelText(rows, 224, 16, true).lines;
+
+        ChessAnnotatedText metadata{.text = effect.source.empty() ? "" : "來源 " + effect.source};
+        if (effect.remainingFrames)
+        {
+            metadata.text += metadata.text.empty() ? "剩 " : " · 剩 ";
+            appendChessDuration(metadata, *effect.remainingFrames);
+        }
+        std::vector<PanelTextPhysicalLine> metadataLines;
+        if (!metadata.text.empty())
+        {
+            const PanelTextSourceRow row{.text = std::move(metadata.text), .terms = std::move(metadata.terms)};
+            metadataLines = layoutPanelText(std::span(&row, 1), 224, 14, true).lines;
+        }
         const int height = 36 + int(lines.size()) * 20 + int(metadataLines.size()) * 18;
         heights.push_back(height);
         cards.push_back({std::move(lines), std::move(metadataLines), height});
@@ -125,6 +141,12 @@ void drawBattleSceneInspector(
     auto controls = makeBattleControlLayout(uiWidth);
     addBattleInspectorControls(controls, layout);
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
+    std::vector<ChessTermMark> marks;
+    const auto drawText = [&](const PanelTextPhysicalLine& line, int x, int y, Color color)
+    {
+        auto links = drawChessTermLine(line, x, y, color);
+        marks.insert(marks.end(), links.begin(), links.end());
+    };
     const auto control = [&](BattleControlId id, UiRect frame, Ui::Icon icon, bool disabled)
     {
         const Ui::ControlState state{.hovered = controls.hitTest(pointer) == id, .disabled = disabled};
@@ -162,9 +184,15 @@ void drawBattleSceneInspector(
 
     drawResourceBar({644, 576, 272, 36}, unit.vitals.hp, unit.vitals.maxHp, {38, 170, 76, 255}, "生命");
     drawResourceBar({644, 624, 272, 36}, unit.vitals.mp, unit.vitals.maxMp, {38, 112, 224, 255}, "內力");
-    Ui::label(!unit.alive ? "已退場" : unit.animation.cooldown > 0
-            ? std::format("下次出招 {}", BattleTerms::formatBattleSecondsFixed2(unit.animation.cooldown)) : "出招就緒",
-        Ui::Type::metadata, 644, 678, Ui::muted, 156);
+    if (unit.alive && unit.animation.cooldown > 0)
+    {
+        ChessAnnotatedText cooldown{.text = "下次出招 "};
+        appendChessDuration(cooldown, unit.animation.cooldown, true);
+        drawText({.text = std::move(cooldown.text), .fontSize = Ui::Type::metadata,
+            .terms = std::move(cooldown.terms)}, 644, 678, Ui::muted);
+    }
+    else
+        Ui::label(unit.alive ? "出招就緒" : "已退場", Ui::Type::metadata, 644, 678, Ui::muted, 156);
     Ui::asset("chess-status", int(BattleEffectIcon::Shield), {808, 676, 20, 20}, false, Ui::context);
     Ui::label(std::to_string(unit.shield), Ui::Type::metadata, 836, 678, Ui::context, 80);
 
@@ -212,12 +240,12 @@ void drawBattleSceneInspector(
         int lineY = y + 30;
         for (const auto& line : card.lines)
         {
-            Ui::label(line, 16, 40, lineY, color, 228);
+            drawText(line, 40, lineY, color);
             lineY += 20;
         }
         for (const auto& line : card.metadata)
         {
-            Ui::label(line, 14, 40, lineY, Ui::muted, 228);
+            drawText(line, 40, lineY, Ui::muted);
             lineY += 18;
         }
         y += card.height + BattleInspectorLayout::effectGap;
@@ -230,4 +258,5 @@ void drawBattleSceneInspector(
         Ui::controlLabel({144, 656, 96, 36}, std::format("{} / {} 頁", layout.page + 1, layout.pages.size()),
             16, Ui::muted);
     }
+    return marks;
 }

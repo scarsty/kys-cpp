@@ -13,7 +13,7 @@ inline constexpr char skillDamageReturn[] = "武功傷害返還";
 inline constexpr char skillDamageReturnRatio[] = "武功傷害返還比例";
 inline constexpr int battleTicksPerSecond = 60;
 
-inline std::string formatBattleSecondsValue(int ticks)
+inline std::string formatBattleSecondsValue(int ticks, bool fixed2 = false)
 {
     const bool negative = ticks < 0;
     const std::int64_t magnitude = std::abs(static_cast<std::int64_t>(ticks));
@@ -21,6 +21,10 @@ inline std::string formatBattleSecondsValue(int ticks)
     const std::int64_t whole = centiseconds / 100;
     const std::int64_t frac = centiseconds % 100;
     const char* sign = negative && centiseconds > 0 ? "-" : "";
+    if (fixed2)
+    {
+        return std::format("{}{}.{:02}", sign, whole, frac);
+    }
     if (frac == 0)
     {
         return std::format("{}{}", sign, whole);
@@ -48,12 +52,11 @@ inline std::string formatSignedBattleSeconds(int ticks)
 
 inline std::string formatBattleSecondsFixed2(int ticks)
 {
-    const bool negative = ticks < 0;
-    const std::int64_t magnitude = std::abs(static_cast<std::int64_t>(ticks));
-    const std::int64_t centiseconds = (magnitude * 100 + battleTicksPerSecond / 2) / battleTicksPerSecond;
-    const std::int64_t whole = centiseconds / 100;
-    const std::int64_t frac = centiseconds % 100;
-    const char* sign = negative && centiseconds > 0 ? "-" : "";
-    return std::format("{}{}.{:02}秒", sign, whole, frac);
+    return formatBattleSecondsValue(ticks, true) + "秒";
+}
+
+inline std::string formatBattleFrames(int frames)
+{
+    return std::format("{}幀", frames);
 }
 }

@@ -1,5 +1,6 @@
 #include "ChessEffectDescription.h"
 #include "ChessGameplayEffect.h"
+#include "ChessUiCommon.h"
 #include "battle/BattleEffectSystem.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -39,6 +40,8 @@ TEST_CASE("Effect rows omit terminal punctuation and abbreviated summaries follo
                 CHECK_FALSE(description.empty());
                 CHECK_FALSE(description.ends_with("。"));
                 CHECK_FALSE(description.ends_with("；"));
+                CHECK(joinEffectDescriptionRows(describeGameplayEffects(
+                    std::span<const GameplayEffect>(&effect, 1), style)) == description);
             }
             const auto text = joinEffectDescriptionRows(describeGameplayEffects(
                 std::span<const GameplayEffect>(&effect, 1), EffectDescriptionStyle::Compact));
@@ -79,6 +82,30 @@ TEST_CASE("Descriptions belong to reusable effects and follow their parameters",
     CHECK(joinEffectDescriptionRows(describeGameplayEffects(first, EffectDescriptionStyle::Compact))
         == "武功傷害+15%");
     CHECK(first.front()->describe(EffectDescriptionStyle::Full) == "武功傷害+15%");
+}
+
+TEST_CASE("Exact frame counts follow converted durations through glossary layout", "[chess][effects][description][glossary]")
+{
+    const auto effects = configured(R"(
+- {類型: 定時無敵, 間隔幀數: 17, 持續幀數: 2}
+- {類型: 御劍友軍必中, 持續幀數: 60}
+- {類型: 定時無敵, 間隔幀數: 17, 持續幀數: 2}
+)");
+    auto description = describeGameplayEffects(effects, EffectDescriptionStyle::Full);
+    appendStandaloneDescriptionRow(description, "每秒1次");
+    const auto rows = panelTextRowsForEffectDescription(description);
+    const auto pages = paginatePanelText(layoutPanelText(rows, 160, 18, true), 54);
+    REQUIRE(pages.size() > 1);
+    std::vector<std::pair<int, std::string>> durations;
+    for (const auto& page : pages)
+        for (const auto& line : page)
+            for (const auto& link : line.terms)
+                if (const auto* duration = std::get_if<ChessDurationLink>(&link.topic))
+                    durations.emplace_back(duration->frames, line.text.substr(link.start, link.end - link.start));
+
+    const std::vector<std::pair<int, std::string>> expected{
+        {17, "0.28秒"}, {2, "0.03秒"}, {60, "1秒"}, {17, "0.28秒"}, {2, "0.03秒"}};
+    CHECK(durations == expected);
 }
 
 TEST_CASE("Execute and afterimage summaries describe the actual outcomes", "[chess][effects][description][glossary]")

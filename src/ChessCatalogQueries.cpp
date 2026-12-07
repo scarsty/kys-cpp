@@ -297,7 +297,7 @@ struct AttackDeliveryText
 {
     Battle::BattleAttackForm form{};
     std::string shape;
-    std::string geometry;
+    ChessAnnotatedText geometry;
 };
 
 AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
@@ -308,16 +308,16 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
     const auto form = settings.form;
     AttackDeliveryText result{.form = form};
     const bool damagesHp = magic.HurtType == 0;
-    result.geometry = damagesHp ? chessTermDefinition(ChessTerm::PhysicalDamage).label : "扣除內力";
+    result.geometry.text = damagesHp ? chessTermDefinition(ChessTerm::PhysicalDamage).label : "扣除內力";
     switch (form)
     {
     case Melee:
         result.shape = "melee";
         if (ultimate)
-            result.geometry += std::format("，強化追擊。命中點{}像素內的敵人分攤一份傷害",
+            result.geometry.text += std::format("，強化追擊。命中點{}像素內的敵人分攤一份傷害",
                 tags.melee.splashRadius);
         else
-            result.geometry += std::format("，每{}次出招強化追擊一次",
+            result.geometry.text += std::format("，每{}次出招強化追擊一次",
                 tags.melee.strengthenedInterval);
         break;
     case Ranged:
@@ -326,22 +326,22 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
         result.shape = through ? "piercing" : "projectile";
         if (projectileFan)
         {
-            result.geometry += std::format("，向前展開{}度齊射", projectileFan->pattern.spreadDegrees);
-            if (through) result.geometry += "，彈道可貫穿";
+            result.geometry.text += std::format("，向前展開{}度齊射", projectileFan->pattern.spreadDegrees);
+            if (through) result.geometry.text += "，彈道可貫穿";
             break;
         }
-        result.geometry += through ? "，直線貫穿" : "，單體直射";
+        result.geometry.text += through ? "，直線貫穿" : "，單體直射";
         break;
     }
     case Chain:
     {
         const auto chain = Battle::battleChainDelivery(tags.chain, ultimate);
         result.shape = "conduction";
-        result.geometry += std::format("，最多{}跳，威力每跳累減{}個百分點",
+        result.geometry.text += std::format("，最多{}跳，威力每跳累減{}個百分點",
             chain.bounceCount, chain.damageReductionPerBouncePct);
         if (ultimate && tags.chain.ultimateOpeningStrengthPct != 100)
-            result.geometry += std::format("，首擊威力{:+}%", tags.chain.ultimateOpeningStrengthPct - 100);
-        result.geometry += std::format("。跳向{}像素內最近的未命中敵人", chain.bounceRange);
+            result.geometry.text += std::format("，首擊威力{:+}%", tags.chain.ultimateOpeningStrengthPct - 100);
+        result.geometry.text += std::format("。跳向{}像素內最近的未命中敵人", chain.bounceRange);
         break;
     }
     case Fan:
@@ -355,19 +355,24 @@ AttackDeliveryText describeAttackDelivery(const ChessMagicDefinition& magic,
         const double radius = waveSpeed * Battle::projectileFramesForSelectDistance(cast, settings.selectDistance, speed, extraTravel, travelPct);
         result.shape = fan ? "fan_wave" : "ring_wave";
         const int edgeStrength = 100 - tags.travelDecayPct(form);
-        result.geometry += std::format("，{}約{:.0f}像素", fan ? "向前掃" : "向外擴散", radius);
-        if (edgeStrength < 100) result.geometry += std::format("，威力漸降至{}%", edgeStrength);
+        result.geometry.text += std::format("，{}約{:.0f}像素", fan ? "向前掃" : "向外擴散", radius);
+        if (edgeStrength < 100) result.geometry.text += std::format("，威力漸降至{}%", edgeStrength);
         if (!fan && ultimate && tags.ring.ultimateBonusPct > 0)
-            result.geometry += std::format("，主擊威力+{}%", tags.ring.ultimateBonusPct);
+            result.geometry.text += std::format("，主擊威力+{}%", tags.ring.ultimateBonusPct);
         break;
     }
     }
     const auto followUp = tags.followUp(form, ultimate);
     if (!projectileFan && followUp.count > 0)
-        result.geometry += std::format("。命中追加{}擊，每擊{}%威力", followUp.count, followUp.strengthPct);
+        result.geometry.text += std::format("。命中追加{}擊，每擊{}%威力", followUp.count, followUp.strengthPct);
     if (form == Melee && damagesHp && tags.melee.guardEnabled())
-        result.geometry += std::format("。主擊扣血後獲{}近戰護身，其他敵人造成的物理傷害降低{}%",
-            BattleTerms::formatBattleSeconds(tags.melee.guardFrames), tags.melee.guardReductionPct);
+    {
+        result.geometry.text += "。主擊扣血後獲";
+        appendChessDuration(result.geometry, tags.melee.guardFrames);
+        result.geometry.text += std::format("近戰護身，其他敵人造成的物理傷害降低{}%",
+            tags.melee.guardReductionPct);
+    }
+    annotateChessGlossaryTerms(result.geometry);
     return result;
 }
 

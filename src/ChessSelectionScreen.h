@@ -37,7 +37,7 @@ struct ChessOverviewRow
     std::function<std::vector<ChessCharacterEntry>()> synergies;
     std::optional<std::pair<std::string, Color>> prefix;
     std::vector<ChessTermSpan> terms;
-    std::string glossaryText;
+    ChessAnnotatedText glossary;
 };
 
 struct ChessOverviewColumn

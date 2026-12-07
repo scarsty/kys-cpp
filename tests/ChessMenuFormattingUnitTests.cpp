@@ -112,22 +112,22 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
         CHECK(chessTermDefinition(term).label == label);
         const auto spans = chessEffectTerms(label);
         REQUIRE(spans.size() == 1);
-        CHECK(spans.front().term == term);
+        CHECK(spans.front().topic == ChessGlossaryTopic{term});
         CHECK(spans.front().end == label.size());
     }
     const auto dot = chessEffectTerms("持續傷害");
     REQUIRE(dot.size() == 1);
-    CHECK(dot.front().term == ChessTerm::DamageOverTime);
+    CHECK(dot.front().topic == ChessGlossaryTopic{ChessTerm::DamageOverTime});
     const auto execute = chessEffectTerms("處決");
     REQUIRE(execute.size() == 1);
-    CHECK(execute.front().term == chessDamageTerm(Execute));
+    CHECK(execute.front().topic == ChessGlossaryTopic{chessDamageTerm(Execute)});
 }
 
 TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][glossary]")
 {
     const std::string text = "受遠程彈道命中時，發出回擊彈道的機率+15%";
     const std::vector<PanelTextSourceRow> rows{{.text = text, .terms = chessEffectTerms(text),
-        .glossaryText = "彈道回擊機率+15%"}};
+        .glossary = {"彈道回擊機率+15%", chessEffectTerms("彈道回擊機率+15%")}}};
     const auto plain = layoutPanelText(rows, 600, 18);
     CHECK(plain.terms.empty());
     CHECK(plain.lines.front().text == text);

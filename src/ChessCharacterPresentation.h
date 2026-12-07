@@ -149,10 +149,11 @@ inline std::string chessAbilityAttackSpeedDetail(
     const double profBonus = profValue * 0.004;
     const char* weaponLabel = chessMagicTypeLabel(ability.magicType);
     std::string text = std::format(
-        "{} {:.2f}/秒（出招間隔 {}）\n基礎 {:.2f} + 輕功 {:.2f}（{}）",
+        "{} {:.2f}/秒（出招間隔 {}／{}）\n基礎 {:.2f} + 輕功 {:.2f}（{}）",
         label,
         ability.attackSpeed,
         BattleTerms::formatBattleSecondsFixed2(ability.attackIntervalFrames),
+        BattleTerms::formatBattleFrames(ability.attackIntervalFrames),
         baseRate,
         speedBonus,
         speedValue);
@@ -203,11 +204,11 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
             .tooltip = std::format("{} · {} · {} {:.2f}/秒{} · 出招距離 {:.0f} 像素\n{}",
                 chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType),
                 speedLabel, ability.attackSpeed, dashNote,
-                ability.attackReachPixels, ability.geometry),
+                ability.attackReachPixels, ability.geometry.text),
             .details = panelTextRowsForEffectDescription(ability.effects, 0, 6) };
-        entry.details.push_back({ .text = ability.geometry,
+        entry.details.push_back({ .text = ability.geometry.text,
             .spacingBefore = entry.details.empty() ? 0 : ChessUiStyle::Spacing::gap, .spacingAfter = 6, .wrapping = DisplayTextWrapping::Prose,
-            .terms = chessEffectTerms(ability.geometry) });
+            .terms = ability.geometry.terms });
         result.abilities.push_back(std::move(entry));
     }
     for (int slot = 0; slot < 2; ++slot)

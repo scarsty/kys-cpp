@@ -58,9 +58,9 @@ std::vector<PanelTextSourceRow> paragraph(const std::string& value)
 
 struct EquipmentGlossaryTerm : UiRegion
 {
-    using Key = ChessTerm;
-    explicit EquipmentGlossaryTerm(ChessTerm term) : key(term) {}
-    ChessTerm key;
+    using Key = std::pair<int, int>;
+    explicit EquipmentGlossaryTerm(Key position) : key(position) {}
+    Key key;
 };
 }
 
@@ -119,7 +119,7 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
         termControls.beginLayout();
         targets.clear();
         textDrawing = {};
-        const bool interactive = screen.popoverShield_->getVisible() && !text.terms.empty();
+        const bool interactive = screen.popoverShield_->getVisible();
         const auto viewport = body->state().viewport();
         auto recording = UIRenderer::getInstance()->record(textDrawing);
         UIRenderer::getInstance()->pushClip(viewport);
@@ -136,10 +136,10 @@ struct ChessPreparationScreen::EquipmentPopover : UiFocusGroup
             {
                 if (const auto clipped = UiGeometry::intersection(mark.frame, viewport))
                 {
-                    auto action = chessGlossaryAction(screen, *clipped, mark.term);
-                    auto& control = termControls.place(mark.term, *clipped, {}, true);
+                    auto action = chessGlossaryAction(screen, *clipped, mark.topic);
+                    auto& control = termControls.place({mark.sourceRow, mark.sourceOffset}, *clipped, {}, true);
                     body->addTerm(control, std::move(action));
-                    targets.push_back({mark.term, &control});
+                    targets.push_back({mark.topic, &control});
                 }
             }
         }
@@ -1132,9 +1132,9 @@ void ChessPreparationScreen::addGlossary(std::span<const ChessTermMark> marks, c
 {
     for (const auto& mark : marks)
     {
-        auto& term = addControl(*controls_, std::format("glossary:{}:{}", key, static_cast<int>(mark.term)),
-            mark.frame, {}, chessGlossaryAction(*this, mark.frame, mark.term));
-        glossaryTargets_.push_back({mark.term, &term});
+        auto& term = addControl(*controls_, std::format("glossary:{}:{}:{}", key, mark.sourceRow, mark.sourceOffset),
+            mark.frame, {}, chessGlossaryAction(*this, mark.frame, mark.topic));
+        glossaryTargets_.push_back({mark.topic, &term});
     }
 }
 

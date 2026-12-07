@@ -200,7 +200,8 @@ std::vector<PaperCameraTouchAction> BattleScenePaperCameraTouch::handleUp(
         --controlContactCount_;
         if (armed && controls.hitTest(sample.uiPosition) == armedControl)
         {
-            actions.push_back({PaperCameraTouchActionType::ControlActivated, armedControl});
+            actions.push_back({.type = PaperCameraTouchActionType::ControlActivated,
+                .control = armedControl, .pressPosition = it->second.downPosition});
         }
     }
     contacts_.erase(it);

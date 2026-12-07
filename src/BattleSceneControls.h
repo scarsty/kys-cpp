@@ -36,6 +36,9 @@ private:
 
 BattleControlLayout makeBattleControlLayout(int uiWidth);
 
+inline constexpr int battleClockTop = 16;
+inline constexpr int battleClockHeight = 32;
+
 struct BattleInspectorPage
 {
     int firstRow{ };
@@ -53,7 +56,10 @@ struct BattleInspectorLayout
     static constexpr int effectGap = 4;
     static constexpr int effectHeader = 36;
     static constexpr int effectFooter = 52;
-    static constexpr int effectCapacity = 688 - effectHeader - effectFooter;
+    static constexpr int effectTop = battleClockTop + battleClockHeight + 12;
+    static constexpr int effectBottom = 704;
+    static constexpr int effectMaxHeight = effectBottom - effectTop;
+    static constexpr int effectCapacity = effectMaxHeight - effectHeader - effectFooter;
     UiRect effects{ };
     std::vector<BattleInspectorPage> pages;
     int page{ };

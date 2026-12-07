@@ -14,7 +14,7 @@
 namespace KysChess::GameplayEffects
 {
 
-// Compact descriptions follow "<trigger>: <effect>", with chance after the colon and duration as ", N frames".
+// Compact descriptions follow "<trigger>: <effect>", with chance after the colon and durations in seconds.
 // Use "+N ATK / +N DEF" style for attack/defense and "<stat>+N" for others; keep runtime details in full descriptions only.
 inline std::string compactAttributeDescription(BattleAttribute attribute, int amount, bool percent)
 {
@@ -102,10 +102,11 @@ inline std::vector<EffectAction> berserkActions(
     };
 }
 
-inline std::string berserkDescription(int criticalPercent, int attackSpeedPercent, int lifestealPercent, int frames)
+inline std::string berserkDescription(EffectDescriptionContext context,
+    int criticalPercent, int attackSpeedPercent, int lifestealPercent, int frames)
 {
     return std::format("立即準備下次出招並解除眩暈。狂暴{}，暴擊率+{}%、攻速+{}%、攻擊吸血{}%",
-        BattleTerms::formatBattleSeconds(frames), criticalPercent, attackSpeedPercent, lifestealPercent);
+        context.duration(frames), criticalPercent, attackSpeedPercent, lifestealPercent);
 }
 
 inline ChangeResourceAction recoveryAmount(BattleResource resource, int flat, int perStar, int maxHpPercent,
@@ -149,7 +150,7 @@ inline std::string recoveryDescription(int flat, int perStar, int maxHpPercent)
     return result.empty() ? "0" : result;
 }
 
-inline std::string recoveryDurationDescription(int flatTicks, int perStarTicks)
+inline std::string recoveryDurationDescription(EffectDescriptionContext context, int flatTicks, int perStarTicks)
 {
     std::string result;
     const auto append = [&](std::string term)
@@ -162,13 +163,13 @@ inline std::string recoveryDurationDescription(int flatTicks, int perStarTicks)
     };
     if (flatTicks != 0)
     {
-        append(BattleTerms::formatBattleSeconds(flatTicks));
+        append(context.duration(flatTicks));
     }
     if (perStarTicks != 0)
     {
-        append(std::format("{}×星級", BattleTerms::formatBattleSeconds(perStarTicks)));
+        append(std::format("{}×星級", context.duration(perStarTicks)));
     }
-    return result.empty() ? "0秒" : result;
+    return result.empty() ? context.duration(0) : result;
 }
 
 inline ApplyStatusAction catalogStatus(ApplyStatusAction action)

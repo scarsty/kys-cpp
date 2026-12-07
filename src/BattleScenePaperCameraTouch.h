@@ -22,6 +22,7 @@ struct PaperCameraTouchAction
     UiPoint delta{ };
     float previousSpan{ };
     float currentSpan{ };
+    UiPoint pressPosition{};
 };
 
 class BattleScenePaperCameraTouch
