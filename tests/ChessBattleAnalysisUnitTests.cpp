@@ -65,6 +65,33 @@ TEST_CASE("battle analysis exports effect lifecycle types and stack attribution"
     CHECK(decoded->effect_activations->front().stack_count == 3);
 }
 
+TEST_CASE("battle analysis exports raw frame durations from seconds-formatted status logs",
+    "[chess][battle-analysis][logging]")
+{
+    using namespace KysChess::Battle;
+    const auto content = managementContent();
+    PreparedChessBattle prepared;
+    prepared.kind = PreparedChessBattleKind::Standalone;
+    HeadlessBattleResult battle;
+    const auto source = BattleLogTest::reportUnit(1, 10, 0, 0, "施術者");
+    const auto target = BattleLogTest::reportUnit(2, 10, 1, 0, "目標");
+    BattleReportBuilder builder;
+    builder.recordStatus(&source, &target, BattleLogCategory::Status,
+        BattleLogPerspective::Targeted, logStatusFrames("攻速提升", 90), 1,
+        BattleStatusSemanticId::AttributeModifier, BattleResourceSemanticId::None, 35);
+    builder.recordStatus(&source, &target, BattleLogCategory::Status,
+        BattleLogPerspective::Targeted, logStatusFrames("僵直", 12), 2,
+        BattleStatusSemanticId::Hitstun);
+    battle.report = builder.report();
+
+    const auto dto = ProtocolDetail::battleResultDto(*content, prepared, battle,
+        ProtocolDetail::BattleReportDetail::Full);
+    REQUIRE(dto.effect_activations);
+    REQUIRE(dto.effect_activations->size() == 2);
+    CHECK(dto.effect_activations->at(0).duration_frames == 90);
+    CHECK(dto.effect_activations->at(1).duration_frames == 12);
+}
+
 TEST_CASE("battle report keeps poison payloads applications and MP drains independent",
           "[chess][battle-analysis][poison]")
 {

@@ -285,11 +285,7 @@ std::vector<BattleLogTextSegment> statusLogSegments(
 {
     if (durationFrames > 0)
     {
-        return logSegments<BattleLogTextTone::SkillName>(
-            battleStatusLabel(status),
-            "（",
-            std::pair{ BattleLogTextTone::DurationValue, BattleTerms::formatBattleSeconds(durationFrames) },
-            "）");
+        return logStatusFrames(battleStatusLabel(status), durationFrames);
     }
 
     const auto counter = statusQuantityCounter(statusCatalogEntry(status).quantity);
@@ -1122,7 +1118,7 @@ void reduceEffectCommandImpl(
         log.segments = logSegments<BattleLogTextTone::Positive>(
             absorption->outcome == BattleModifierApplyOutcome::Refreshed ? "刷新傷害吸收" : "傷害吸收",
             std::format("{}%（", log.amount),
-            std::pair{ BattleLogTextTone::DurationValue, BattleTerms::formatBattleSeconds(duration) }, "）");
+            durationLogSegment(duration), "）");
         frame.logEvents.push_back(std::move(log));
         if (absorption->outcome == BattleModifierApplyOutcome::BlockedByStatusShield
             || modifierApplicationShouldCue(absorption->outcome, 1))

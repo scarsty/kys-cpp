@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <charconv>
 #include <format>
 #include <map>
 #include <ranges>
@@ -34,18 +33,9 @@ int eventDurationFrames(const BattleReportEvent& event)
 {
     for (const auto& segment : event.segments)
     {
-        if (segment.tone != Battle::BattleLogTextTone::DurationValue)
+        if (segment.durationFrames > 0)
         {
-            continue;
-        }
-        int value{};
-        const auto parsed = std::from_chars(
-            segment.text.data(),
-            segment.text.data() + segment.text.size(),
-            value);
-        if (parsed.ec == std::errc{})
-        {
-            return value;
+            return segment.durationFrames;
         }
     }
     return 0;

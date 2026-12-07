@@ -135,6 +135,7 @@ struct BattleLogTextSegment
 {
     std::string text;
     BattleLogTextTone tone = BattleLogTextTone::Default;
+    int durationFrames{};
 };
 
 enum class BattleVisualEventType

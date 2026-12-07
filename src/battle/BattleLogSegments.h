@@ -42,6 +42,12 @@ void appendSegment(std::vector<BattleLogTextSegment>& segments, T&& value)
     segments.push_back({ segmentText(std::forward<T>(value)), DefaultTone });
 }
 
+template <BattleLogTextTone DefaultTone>
+void appendSegment(std::vector<BattleLogTextSegment>& segments, BattleLogTextSegment&& value)
+{
+    segments.push_back(std::move(value));
+}
+
 template <BattleLogTextTone DefaultTone, typename T>
 void appendSegment(std::vector<BattleLogTextSegment>& segments, std::pair<BattleLogTextTone, T>&& value)
 {
@@ -71,8 +77,13 @@ inline std::vector<BattleLogTextSegment> battleLogText(
     return logSegments<BattleLogTextTone::Default>(std::pair{ tone, std::move(text) });
 }
 
+inline BattleLogTextSegment durationLogSegment(int frames)
+{
+    return { BattleTerms::formatBattleSeconds(frames), BattleLogTextTone::DurationValue, frames };
+}
+
 template <BattleLogTextTone DefaultTone = BattleLogTextTone::SkillName>
-std::vector<BattleLogTextSegment> logStatusFrames(const char* label, int frames)
+std::vector<BattleLogTextSegment> logStatusFrames(std::string_view label, int frames)
 {
     if (frames <= 0)
     {
@@ -81,7 +92,7 @@ std::vector<BattleLogTextSegment> logStatusFrames(const char* label, int frames)
     return logSegments<DefaultTone>(
         label,
         "（",
-        std::pair{ BattleLogTextTone::DurationValue, BattleTerms::formatBattleSeconds(frames) },
+        durationLogSegment(frames),
         "）");
 }
 
@@ -95,7 +106,7 @@ inline void appendDurationFramesSuffix(
         return;
     }
     segments.push_back({ "（", bracketTone });
-    segments.push_back({ BattleTerms::formatBattleSeconds(frames), BattleLogTextTone::DurationValue });
+    segments.push_back(durationLogSegment(frames));
     segments.push_back({ "）", bracketTone });
 }
 
