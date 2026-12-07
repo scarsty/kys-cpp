@@ -88,6 +88,7 @@ struct SessionMenuData
     std::string actionLabel = "選擇";
     std::string headerNote;
     ChessSelectionPosition* position{};
+    std::optional<ChessSelectionLineupPanel> lineup;
 };
 
 const char* tierLabel(int tier)
@@ -454,11 +455,288 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
     }
     menu.setActionLabel(data.actionLabel);
     menu.setHeaderNote(data.headerNote);
+    if (data.lineup)
+    {
+        menu.setLineupContext(*data.lineup);
+    }
     if (data.position)
     {
         menu.restorePosition(*data.position);
     }
     menu.setSearchEnabled(data.cards.size() > 12);
+}
+
+UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session, int initialTab,
+    std::optional<ChessRewardItemImpact> impact = std::nullopt)
+{
+    const auto& state = session.state();
+    const auto& content = session.content();
+    const auto summary = buildChessRewardLineupContext(state, content);
+    const auto combos = chessPreparationCombos(state, content);
+    const auto comboSource = [&session] { return ChessComboBrowseData{ &session.content(), &session.state() }; };
+
+    std::vector<ChessSelectionItem> tabs;
+
+    // Tab 0: Deployed & Bench (clickable rows open read-only character inspector on the right).
+    {
+        ChessSelectionItem tab{
+            .title = std::format("出戰與替補 ({})", state.roster.size()),
+            .subtitle = std::format("出戰 {}/{} · 替補 {} · 點擊棋子檢視詳細屬性",
+                summary.deployedCount, summary.deployedLimit, summary.bench.size()),
+            .comboSource = comboSource,
+            .key = "lineup:roster",
+        };
+        ChessOverviewColumn unitsCol{ .width = 540 };
+        unitsCol.rows.push_back({ .text = std::format("出戰陣容（{}/{}）", summary.deployedCount, summary.deployedLimit),
+            .color = ChessUiStyle::gold, .heading = true });
+        const auto addUnitRow = [&](const ChessRewardLineupUnit& unit)
+        {
+            std::string gear;
+            if (!unit.weaponName.empty()) gear += unit.weaponName;
+            if (!unit.armorName.empty())
+            {
+                if (!gear.empty()) gear += " / ";
+                gear += unit.armorName;
+            }
+            std::string tagPrefix;
+            Color rowColor = unit.deployed ? ChessUiStyle::ink : ChessUiStyle::muted;
+            if (impact)
+            {
+                if (const auto tag = impact->unitFloatTags.find(unit.instanceId); tag != impact->unitFloatTags.end())
+                    tagPrefix = std::format("[{}] ", tag->second);
+                if (const auto hl = impact->unitHighlights.find(unit.instanceId); hl != impact->unitHighlights.end())
+                {
+                    if (hl->second == ChessRewardUnitHighlight::Merge || hl->second == ChessRewardUnitHighlight::Target)
+                        rowColor = ChessUiStyle::gold;
+                    else if (hl->second == ChessRewardUnitHighlight::Exclusive)
+                        rowColor = ChessUiStyle::exclusive;
+                    else if (hl->second == ChessRewardUnitHighlight::EmptySlot)
+                        rowColor = ChessUiStyle::context;
+                }
+            }
+            const std::string line = gear.empty()
+                ? std::format("{}{} {}★ · {}費", tagPrefix, unit.name, unit.star, unit.cost)
+                : std::format("{}{} {}★ · {}", tagPrefix, unit.name, unit.star, gear);
+            unitsCol.rows.push_back({
+                .text = line,
+                .color = rowColor,
+                .inspect = [&session, id = unit.instanceId]
+                {
+                    const auto& piece = session.state().roster.at(id);
+                    auto presentation = buildChessCharacterPresentation(
+                        session.content(), session.state(), piece.roleId, piece.star, piece.instanceId,
+                        ChessCharacterContext::Owned);
+                    presentation.equipmentEditable = false;
+                    return presentation;
+                },
+            });
+        };
+        if (summary.deployed.empty())
+            unitsCol.rows.push_back({ .text = "目前無出戰棋子", .color = ChessUiStyle::muted });
+        for (const auto& unit : summary.deployed) addUnitRow(unit);
+
+        if (!summary.bench.empty())
+        {
+            unitsCol.rows.push_back({ .text = std::format("替補席（{}）", summary.bench.size()),
+                .color = ChessUiStyle::gold, .heading = true });
+            for (const auto& unit : summary.bench) addUnitRow(unit);
+        }
+
+        ChessOverviewColumn infoCol{ .width = 620 };
+        infoCol.rows.push_back({ .text = "陣容概況", .color = ChessUiStyle::gold, .heading = true });
+        infoCol.rows.push_back({ .text = std::format("金幣：${} · 等級：Lv.{} · 已獲內功：{} · 行囊裝備：{}",
+            state.money, state.level, summary.obtainedNeigongCount, summary.unequippedEquipmentCount),
+            .color = ChessUiStyle::ink });
+        infoCol.rows.push_back({ .text = "已啟動羈絆", .color = ChessUiStyle::gold, .heading = true });
+        bool anyActive = false;
+        for (const auto& entry : combos)
+        {
+            if (!entry.progress.active) continue;
+            anyActive = true;
+            const auto& tier = entry.definition->thresholds[entry.progress.activeThresholdIndex];
+            infoCol.rows.push_back({
+                .text = std::format("{} {} · {}", entry.definition->name,
+                    formatChessComboProgressCount(entry.progress), tier.name),
+                .color = ChessUiStyle::positive,
+            });
+        }
+        if (!anyActive)
+            infoCol.rows.push_back({ .text = "尚無已啟動羈絆", .color = ChessUiStyle::muted });
+        infoCol.rows.push_back({ .text = "點擊左側任一棋子可於此處檢視完整屬性、技能與裝備",
+            .color = ChessUiStyle::context, .heading = true });
+
+        tab.overview.push_back(std::move(unitsCol));
+        tab.overview.push_back(std::move(infoCol));
+        tabs.push_back(std::move(tab));
+    }
+
+    // Tab 1: Synergies overview.
+    {
+        ChessSelectionItem tab{
+            .title = "羈絆一覽",
+            .subtitle = "目前陣容已啟動與累積中的羈絆",
+            .comboSource = comboSource,
+            .key = "lineup:combos",
+        };
+        ChessOverviewColumn activeCol{ .width = 560 };
+        activeCol.rows.push_back({ .text = "已啟動羈絆", .color = ChessUiStyle::gold, .heading = true });
+        bool anyActive = false;
+        for (const auto& entry : combos)
+        {
+            if (!entry.progress.active) continue;
+            anyActive = true;
+            const auto& tier = entry.definition->thresholds[entry.progress.activeThresholdIndex];
+            activeCol.rows.push_back({
+                .text = std::format("{} {} · {}", entry.definition->name,
+                    formatChessComboProgressCount(entry.progress), tier.name),
+                .color = ChessUiStyle::positive,
+                .heading = true,
+            });
+            const auto effect = joinEffectDescriptionRows(
+                describeGameplayEffectsAndManagementRules(tier.effects, tier.managementRules, EffectDescriptionStyle::Compact),
+                " · ");
+            if (!effect.empty())
+                activeCol.rows.push_back({ .text = effect, .color = ChessUiStyle::ink });
+        }
+        if (!anyActive)
+            activeCol.rows.push_back({ .text = "尚無已啟動羈絆", .color = ChessUiStyle::muted });
+
+        ChessOverviewColumn progressCol{ .width = 600 };
+        progressCol.rows.push_back({ .text = "未啟動（累積中）", .color = ChessUiStyle::gold, .heading = true });
+        bool anyProgress = false;
+        for (const auto& entry : combos)
+        {
+            if (entry.progress.active || entry.progress.effectiveCount <= 0) continue;
+            anyProgress = true;
+            std::string detail;
+            if (!entry.definition->thresholds.empty())
+            {
+                const auto& firstTier = entry.definition->thresholds.front();
+                detail = joinEffectDescriptionRows(
+                    describeGameplayEffectsAndManagementRules(firstTier.effects, firstTier.managementRules, EffectDescriptionStyle::Compact),
+                    " · ");
+            }
+            progressCol.rows.push_back({
+                .text = std::format("{} {}", entry.definition->name, formatChessComboProgressCount(entry.progress)),
+                .color = ChessUiStyle::context,
+                .heading = true,
+            });
+            if (!detail.empty())
+                progressCol.rows.push_back({ .text = detail, .color = ChessUiStyle::muted });
+        }
+        if (!anyProgress)
+            progressCol.rows.push_back({ .text = "目前無累積中的未啟動羈絆", .color = ChessUiStyle::muted });
+
+        tab.overview.push_back(std::move(activeCol));
+        tab.overview.push_back(std::move(progressCol));
+        tabs.push_back(std::move(tab));
+    }
+
+    // Tab 2: Obtained Neigongs & Equipment inventory.
+    {
+        ChessSelectionItem tab{
+            .title = std::format("內功與裝備 ({}/{})", summary.obtainedNeigongCount, state.equipmentInventory.size()),
+            .subtitle = "已獲得內功對全體自動生效 · 行囊裝備可於整備階段配戴",
+            .comboSource = comboSource,
+            .key = "lineup:build",
+        };
+        ChessOverviewColumn neigongCol{ .width = 560 };
+        neigongCol.rows.push_back({ .text = std::format("已獲得內功（{}）", summary.obtainedNeigongCount),
+            .color = ChessUiStyle::gold, .heading = true });
+        if (state.obtainedNeigongIds.empty())
+        {
+            neigongCol.rows.push_back({ .text = "尚未獲得任何內功", .color = ChessUiStyle::muted });
+        }
+        else
+        {
+            for (const auto& neigong : content.neigong())
+            {
+                if (!state.obtainedNeigongIds.contains(neigong.magicId)) continue;
+                neigongCol.rows.push_back({
+                    .text = std::format("{}（{}）", neigong.name, chessRewardTierLabel(neigong.tier)),
+                    .color = chessRewardTierColor(neigong.tier),
+                    .heading = true,
+                });
+                const auto desc = joinEffectDescriptionRows(
+                    describeGameplayEffects(neigong.effects, EffectDescriptionStyle::Compact), " · ");
+                if (!desc.empty())
+                    neigongCol.rows.push_back({ .text = desc, .color = ChessUiStyle::ink });
+            }
+        }
+
+        ChessOverviewColumn equipCol{ .width = 600 };
+        equipCol.rows.push_back({ .text = "已配戴裝備", .color = ChessUiStyle::gold, .heading = true });
+        bool anyEquipped = false;
+        for (const auto& [instanceId, eq] : state.equipmentInventory)
+        {
+            if (eq.assignedChessInstanceId < 0) continue;
+            const auto* def = equipmentDefinition(content, eq.itemId);
+            const auto* holder = rosterPiece(state, eq.assignedChessInstanceId);
+            const auto* role = holder ? content.role(holder->roleId) : nullptr;
+            if (!def || !role) continue;
+            anyEquipped = true;
+            equipCol.rows.push_back({
+                .text = std::format("{}（{}） → {} {}★", chessItemDisplayName(content, eq.itemId),
+                    chessEquipmentTypeName(def->equipType), role->Name, holder->star),
+                .color = ChessUiStyle::ink,
+            });
+        }
+        if (!anyEquipped)
+            equipCol.rows.push_back({ .text = "尚無已配戴裝備", .color = ChessUiStyle::muted });
+
+        equipCol.rows.push_back({ .text = std::format("行囊閒置裝備（{}）", summary.unequippedEquipmentCount),
+            .color = ChessUiStyle::gold, .heading = true });
+        bool anyBag = false;
+        for (const auto& [instanceId, eq] : state.equipmentInventory)
+        {
+            if (eq.assignedChessInstanceId >= 0) continue;
+            const auto* def = equipmentDefinition(content, eq.itemId);
+            if (!def) continue;
+            anyBag = true;
+            equipCol.rows.push_back({
+                .text = std::format("{} · {} · {}", chessItemDisplayName(content, eq.itemId),
+                    chessRewardTierLabel(def->tier), chessEquipmentTypeName(def->equipType)),
+                .color = chessRewardTierColor(def->tier),
+            });
+        }
+        if (!anyBag)
+            equipCol.rows.push_back({ .text = "行囊中無閒置裝備", .color = ChessUiStyle::muted });
+
+        tab.overview.push_back(std::move(neigongCol));
+        tab.overview.push_back(std::move(equipCol));
+        tabs.push_back(std::move(tab));
+    }
+
+    ChessSelectionScreen drawer("目前陣容（唯讀）", std::move(tabs));
+    drawer.setTabbedMode();
+    drawer.setHeaderNote("選獎期間僅供查閱 · 不可調整出戰、出售或穿脫裝備");
+    drawer.setSelectedItem(std::clamp(initialTab, 0, 2));
+    co_await ui.run(drawer);
+}
+
+ChessSelectionLineupPanel buildRewardLineupContext(const ChessGameSession& session, int defaultDrawerTab)
+{
+    ChessSelectionLineupPanel panel;
+    panel.context = buildChessRewardLineupContext(session.state(), session.content());
+    panel.context.defaultDrawerTab = defaultDrawerTab;
+    panel.inspectUnit = [&session](int instanceId)
+    {
+        const auto& piece = session.state().roster.at(instanceId);
+        auto presentation = buildChessCharacterPresentation(
+            session.content(), session.state(), piece.roleId, piece.star, piece.instanceId,
+            ChessCharacterContext::Owned);
+        presentation.equipmentEditable = false;
+        return presentation;
+    };
+    panel.openDrawer = [&session](UiFlow ui, int tab, std::optional<ChessRewardItemImpact> impact) -> UiTask<void>
+    {
+        co_await showReadOnlyLineupDrawer(std::move(ui), session, tab, std::move(impact));
+    };
+    panel.comboSource = [&session]
+    {
+        return ChessComboBrowseData{ &session.content(), &session.state() };
+    };
+    return panel;
 }
 
 [[nodiscard]] UiTask<int> runSelection(UiFlow& ui,
@@ -1496,6 +1774,21 @@ UiTask<bool> ChessGuiSessionAdapter::chooseForcedBans(UiFlow& ui)
             card.subtitle = card.character->banned ? "已封禁 · 本局永久" : "可封禁";
             card.character->context = card.subtitle;
         }
+        if (!session_.state().roster.empty())
+        {
+            auto lineup = buildRewardLineupContext(session_, 0);
+            const auto combos = chessPreparationCombos(session_.state(), session_.content());
+            for (std::size_t i = 0; i < roleIds.size(); ++i)
+            {
+                auto impact = evaluateChessForcedBanImpact(session_.state(), combos, roleIds[i]);
+                if (!impact.inspectorNote.empty() && !data.cards[i].character->banned)
+                {
+                    data.cards[i].character->statsNote = impact.inspectorNote;
+                }
+                lineup.context.itemImpacts.push_back(std::move(impact));
+            }
+            data.lineup = std::move(lineup);
+        }
         ChessSelectionScreen view("禁棋選擇", data.cards);
         configureSelection(view, data);
         int choice{ };
@@ -2159,13 +2452,26 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
         }
         if (std::ranges::any_of(availableOptions, [](const auto& option) { return option.goldCost > 0; }))
             data.headerNote += " · 免費候選不扣款，額外候選需付費";
+        const bool showLineup = !session_.state().roster.empty();
+        std::optional<ChessSelectionLineupPanel> lineup;
+        std::vector<ChessPreparationCombo> combos;
+        if (showLineup)
+        {
+            const int defaultTab = (pending.kind == ChessRewardKind::Equipment || pending.kind == ChessRewardKind::InternalSkill)
+                ? 2
+                : (pending.kind == ChessRewardKind::Synergy ? 1 : 0);
+            lineup = buildRewardLineupContext(session_, defaultTab);
+            combos = chessPreparationCombos(session_.state(), session_.content());
+        }
         for (const auto& option : availableOptions)
         {
+            ChessRewardItemImpact impact;
             if (option.kind == ChessRewardKind::Equipment)
             {
                 const auto* definition = equipmentDefinition(session_.content(), option.value);
                 assert(definition);
                 data.cards.push_back(equipmentCard(session_, *definition));
+                if (showLineup) impact = evaluateChessEquipmentRewardImpact(session_.state(), session_.content(), *definition);
             }
             else if (option.kind == ChessRewardKind::InternalSkill)
             {
@@ -2176,6 +2482,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
             else if (option.kind == ChessRewardKind::Piece)
             {
                 data.cards.push_back(roleCard(session_, option.value, 1, -1, ChessCharacterContext::RunPool));
+                if (showLineup) impact = evaluateChessPieceRewardImpact(session_.state(), session_.content(), combos, option.value);
             }
             else if (backboneOpening)
             {
@@ -2184,6 +2491,7 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
                         .key = option.id});
                 else
                     data.cards.push_back(roleCard(session_, option.value, 1, -1, ChessCharacterContext::BackboneOpening));
+                if (lineup) lineup->context.itemImpacts.push_back(std::move(impact));
                 continue;
             }
             else if (option.kind == ChessRewardKind::Synergy)
@@ -2191,11 +2499,13 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
                 const auto combo = std::ranges::find(session_.content().combos(), option.value, &ComboDef::id);
                 assert(combo != session_.content().combos().end());
                 data.cards.push_back(comboCard(session_, *combo));
+                if (showLineup) impact = evaluateChessSynergyRewardImpact(session_.state(), session_.content(), combos, option.value);
             }
             else if (option.kind == ChessRewardKind::StarUpgrade)
             {
                 const auto& piece = session_.state().roster.at(option.value);
                 data.cards.push_back(roleCard(session_, piece.roleId, option.value2, piece.instanceId));
+                if (showLineup) impact = evaluateChessStarUpgradeRewardImpact(session_.state(), session_.content(), combos, option.value, option.value2);
             }
             else
             {
@@ -2240,6 +2550,11 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
                 case Type::GetSpecificEquipment:
                     card.title = chessItemDisplayName(session_.content(), reward->value);
                     card.image = {"item", reward->value};
+                    if (showLineup)
+                    {
+                        if (const auto* definition = equipmentDefinition(session_.content(), reward->value))
+                            impact = evaluateChessEquipmentRewardImpact(session_.state(), session_.content(), *definition);
+                    }
                     break;
                 }
                 data.cards.push_back(std::move(card));
@@ -2250,7 +2565,16 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
             card.actionLabel = option.goldCost > 0
                 ? std::format("支付 {} 金", option.goldCost)
                 : "免費領取";
+            if (card.character && !impact.inspectorNote.empty())
+            {
+                if (card.character->statsNote.empty())
+                    card.character->statsNote = impact.inspectorNote;
+                else
+                    card.character->statsNote += "\n" + impact.inspectorNote;
+            }
+            if (lineup) lineup->context.itemImpacts.push_back(std::move(impact));
         }
+        if (lineup) data.lineup = std::move(lineup);
         data.shortChoice = pending.kind == ChessRewardKind::ChallengeReward
             && availableOptions.size() <= 3;
         std::string title = "選擇獎勵";
@@ -2307,7 +2631,13 @@ UiTask<void> ChessGuiSessionAdapter::chooseReward(UiFlow& ui, const ChessLegalAc
             const auto* role = session_.content().role(merged->secondaryId);
             assert(role);
             const bool evolved = std::ranges::contains(result.events, ChessSemanticEventType::LateBloomerEvolved, &ChessSemanticEvent::type);
-            co_await showChessMessage(ui, evolved ? std::format("{}突破四星！", role->Name) : std::format("{}升星至{}★！", role->Name, selected.value2));
+            int finalStar = selected.value2;
+            for (const auto& event : result.events)
+            {
+                if (event.type == ChessSemanticEventType::ChessMerged)
+                    finalStar = std::max(finalStar, event.value);
+            }
+            co_await showChessMessage(ui, evolved ? std::format("{}突破四星！", role->Name) : std::format("{}升星至{}★！", role->Name, finalStar));
         }
         else if (pending.kind == ChessRewardKind::ChallengeReward)
         {

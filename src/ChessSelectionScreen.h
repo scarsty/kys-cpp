@@ -4,6 +4,7 @@
 #include "UiScreen.h"
 
 #include "ChessCharacterPresentation.h"
+#include "ChessRewardLineupModel.h"
 #include "ChessSelectionLayout.h"
 #include "ChessUiStyle.h"
 #include "UiGestures.h"
@@ -80,7 +81,8 @@ struct ChessSelectionControlKey
     enum Kind
     {
         Item, Tab, Category, Back, Search, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
-        Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm, Favorite
+        Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm, Favorite,
+        LineupUnit, LineupSynergy, LineupDrawer
     };
 
     Kind kind{ };
@@ -117,6 +119,14 @@ struct ChessSelectionButtonOptions
     bool selected{ };
     bool action{ };
     bool enabled = true;
+};
+
+struct ChessSelectionLineupPanel
+{
+    ChessRewardLineupContext context;
+    std::function<ChessCharacterPresentation(int instanceId)> inspectUnit;
+    std::function<UiTask<void>(UiFlow, int defaultTab, std::optional<ChessRewardItemImpact>)> openDrawer;
+    std::function<ChessComboBrowseData()> comboSource;
 };
 
 // Shared cards and inspector; selection only updates the preview, and only an explicit action commits.
@@ -178,6 +188,8 @@ public:
     void setSearchEnabled(bool value) { searchEnabled_ = value; }
 
     void setDetailRenderer(std::function<void(int, UiRect)> renderer) { detailRenderer_ = std::move(renderer); }
+
+    void setLineupContext(ChessSelectionLineupPanel lineup) { lineup_ = std::move(lineup); }
 
 private:
     void layout() override;
@@ -247,6 +259,8 @@ private:
     float clickScrollOffset_{};
     std::optional<std::pair<int, int>> inspectedRow_;
     std::optional<ChessCharacterPresentation> inspection_;
+    int inspectedLineupInstanceId_ = -1;
+    std::optional<ChessSelectionLineupPanel> lineup_;
     ChessCharacterInspectorState characterInspector_;
     int dialogPrimary_ = -1;
     int dialogDestructive_ = -1;
@@ -295,6 +309,10 @@ private:
     void drawOverview();
     void drawTabbed();
     void drawOverviewBody(UiRect frame, int fontSize);
+    const ChessRewardItemImpact* itemImpact(int index) const;
+    const ChessRewardItemImpact* selectedImpact() const;
+    void drawCardImpactBadge(UiRect frame, int index);
+    void drawLineupStrip();
     std::string confirmationLabel() const;
 };
 }    // namespace KysChess

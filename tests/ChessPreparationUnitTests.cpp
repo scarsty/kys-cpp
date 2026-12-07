@@ -1,4 +1,5 @@
 #include "ChessPreparationModel.h"
+#include "ChessRewardLineupModel.h"
 #include "ChessGameSessionTestHelpers.h"
 #include "ChessSessionCheckpoint.h"
 #include "ChessGameQueries.h"
@@ -695,4 +696,163 @@ TEST_CASE("preparation card motion settles quickly without overshooting", "[ches
     CHECK(end.y == 384);
     CHECK(end.w == 78);
     CHECK(end.h == 60);
+}
+
+TEST_CASE("reward lineup model orders roster and projects piece merge and synergy impacts", "[chess][reward][ui]")
+{
+    auto data = capacityTestData();
+    data.combos.push_back({
+        .id = 10,
+        .name = "劍法",
+        .memberRoleIds = { 1, 2, 3 },
+        .thresholds = { { .count = 2, .name = "二劍" }, { .count = 3, .name = "三劍" } },
+    });
+    data.items.emplace(100, ChessItemDefinition{ .id = 100, .name = "玄鐵劍" });
+    data.items.emplace(101, ChessItemDefinition{ .id = 101, .name = "軟蝟甲" });
+    data.equipment.push_back({ .itemId = 100, .tier = 2, .equipType = 0 });
+    data.equipment.push_back({ .itemId = 101, .tier = 2, .equipType = 1 });
+    data.equipmentSynergies.push_back({ .roleIds = { 2 }, .equipmentId = 100 });
+    data.combos.push_back({
+        .id = 11,
+        .name = "大派",
+        .memberRoleIds = { 1, 2, 3, 4, 5, 6 },
+        .thresholds = { { .count = 6, .name = "六人" } },
+    });
+    data.balance.talents.emplace(ChessTalentId::LateBloomer,
+        ChessTalentDefinition{ .evolutionWins = 3, .evolutionStatusShields = { 0, 0, 0, 0, 0 } });
+    const ChessGameContent content(std::move(data));
+
+    ChessSessionState state;
+    state.level = 4;
+    state.nextChessInstanceId = 10;
+    state.obtainedNeigongIds.insert(500);
+    state.roster[1] = { .instanceId = 1, .roleId = 1, .star = 1, .deployed = true, .weaponInstanceId = 1 };
+    state.roster[2] = { .instanceId = 2, .roleId = 1, .star = 1, .deployed = false };
+    state.roster[3] = { .instanceId = 3, .roleId = 2, .star = 2, .deployed = true, .armorInstanceId = 2 };
+    state.formationSlots[4] = 3;
+    state.formationSlots[1] = 1;
+    state.equipmentInventory[1] = { .instanceId = 1, .itemId = 100, .assignedChessInstanceId = 1 };
+    state.equipmentInventory[2] = { .instanceId = 2, .itemId = 101, .assignedChessInstanceId = 3 };
+    state.equipmentInventory[3] = { .instanceId = 3, .itemId = 101, .assignedChessInstanceId = -1 };
+
+    const auto lineup = buildChessRewardLineupContext(state, content);
+    REQUIRE(lineup.deployed.size() == 2);
+    CHECK(lineup.deployed[0].instanceId == 1);
+    CHECK(lineup.deployed[1].instanceId == 3);
+    CHECK(lineup.deployed[0].weaponName == "玄鐵劍");
+    CHECK(lineup.deployed[1].armorName == "軟蝟甲");
+    REQUIRE(lineup.bench.size() == 1);
+    CHECK(lineup.bench[0].instanceId == 2);
+    CHECK(lineup.obtainedNeigongCount == 1);
+    CHECK(lineup.unequippedEquipmentCount == 1);
+
+    const auto combos = chessPreparationCombos(state, content);
+
+    // Role 1 already has two 1-star copies -> picking another merges to 2-star.
+    const auto mergeImpact = evaluateChessPieceRewardImpact(state, content, combos, 1);
+    CHECK(mergeImpact.cardBadge == "可合 2★");
+    CHECK(mergeImpact.cardBadgeTone == ChessRewardBadgeTone::Gold);
+    CHECK(mergeImpact.unitHighlights.at(1) == ChessRewardUnitHighlight::Merge);
+    CHECK(mergeImpact.unitHighlights.at(2) == ChessRewardUnitHighlight::Merge);
+    CHECK(mergeImpact.synergyDeltas.empty());
+
+    // Role 3 is new to the roster and pushes 劍法 from 2 -> 3/3 (new threshold).
+    const auto synImpact = evaluateChessPieceRewardImpact(state, content, combos, 3);
+    CHECK(synImpact.cardBadgeTone == ChessRewardBadgeTone::Positive);
+    REQUIRE(synImpact.synergyDeltas.contains(10));
+    CHECK(synImpact.synergyDeltas.at(10) == ChessRewardSynergyDelta::Activates);
+    CHECK(synImpact.synergyDeltaLabels.at(10) == "2→3/3 ✓");
+
+    // Exclusive equipment highlights holder (instance 3) and empty weapon slot (instance 2).
+    const auto swordIt = std::ranges::find(content.equipment(), 100, &EquipmentDef::itemId);
+    REQUIRE(swordIt != content.equipment().end());
+    const auto equipImpact = evaluateChessEquipmentRewardImpact(state, content, *swordIt);
+    CHECK(equipImpact.highlightEquipType == 0);
+    CHECK(equipImpact.cardBadgeTone == ChessRewardBadgeTone::Exclusive);
+    CHECK(equipImpact.unitHighlights.at(3) == ChessRewardUnitHighlight::Exclusive);
+    CHECK(equipImpact.unitHighlights.at(2) == ChessRewardUnitHighlight::EmptySlot);
+    CHECK_FALSE(equipImpact.unitHighlights.contains(1));
+
+    // Forced ban warns about owned role and shared combo.
+    const auto banImpact = evaluateChessForcedBanImpact(state, combos, 1);
+    CHECK(banImpact.cardBadge == "陣容持有");
+    CHECK(banImpact.cardBadgeTone == ChessRewardBadgeTone::Negative);
+    CHECK(banImpact.synergyDeltas.at(10) == ChessRewardSynergyDelta::Warning);
+
+    // Strip synergy selection prioritizes impacted combos.
+    const auto selectedSynergies = selectChessRewardStripSynergies(lineup, &synImpact, 1);
+    REQUIRE(selectedSynergies.size() == 1);
+    CHECK(selectedSynergies[0]->comboId == 10);
+
+    // Alliance reduced threshold (6 -> 5) activates at 5/5 for Synergy reward.
+    ChessSessionState allianceState;
+    allianceState.talent = ChessTalentId::Alliance;
+    allianceState.options.talent = ChessTalentId::Alliance;
+    allianceState.level = 6;
+    for (int id = 1; id <= 4; ++id)
+        allianceState.roster[id] = { .instanceId = id, .roleId = id, .star = 1, .deployed = true };
+    const auto allianceCombos = chessPreparationCombos(allianceState, content);
+    const auto allianceImpact = evaluateChessSynergyRewardImpact(allianceState, content, allianceCombos, 11);
+    REQUIRE(allianceImpact.synergyDeltas.contains(11));
+    CHECK(allianceImpact.synergyDeltas.at(11) == ChessRewardSynergyDelta::Activates);
+    CHECK(allianceImpact.synergyDeltaLabels.at(11) == "4→5/5 ✓");
+
+    // StarUpgrade cascades into 3-star merge and Late Bloomer 4-star breakthrough.
+    ChessSessionState evolveState;
+    evolveState.talent = ChessTalentId::LateBloomer;
+    evolveState.options.talent = ChessTalentId::LateBloomer;
+    evolveState.level = 4;
+    evolveState.nextChessInstanceId = 10;
+    evolveState.roster[1] = { .instanceId = 1, .roleId = 1, .star = 2, .deployed = true, .fightsWon = 3, .lateBloomerChosen = true };
+    evolveState.roster[2] = { .instanceId = 2, .roleId = 1, .star = 2, .deployed = false };
+    evolveState.roster[3] = { .instanceId = 3, .roleId = 1, .star = 1, .deployed = false };
+    const auto evolveCombos = chessPreparationCombos(evolveState, content);
+    const auto evolveImpact = evaluateChessStarUpgradeRewardImpact(evolveState, content, evolveCombos, 3, 2);
+    CHECK(evolveImpact.cardBadge == "突破 4★");
+    CHECK(evolveImpact.unitFloatTags.at(3) == "破4★");
+    CHECK(evolveImpact.unitHighlights.at(1) == ChessRewardUnitHighlight::Merge);
+
+    // At deployment cap (4/4 at level 3 where maximumDeployment is 4), a new benched piece
+    // must not advertise a synergy activation that requires exceeding the deployment cap.
+    ChessSessionState cappedState;
+    cappedState.level = 3;
+    cappedState.nextChessInstanceId = 20;
+    cappedState.roster[1] = { .instanceId = 1, .roleId = 1, .star = 1, .deployed = true };
+    cappedState.roster[2] = { .instanceId = 2, .roleId = 2, .star = 1, .deployed = true };
+    cappedState.roster[3] = { .instanceId = 3, .roleId = 10, .star = 1, .deployed = true };
+    cappedState.roster[4] = { .instanceId = 4, .roleId = 11, .star = 1, .deployed = true };
+    const auto cappedCombos = chessPreparationCombos(cappedState, content);
+    const auto cappedImpact = evaluateChessPieceRewardImpact(cappedState, content, cappedCombos, 3);
+    CHECK_FALSE(cappedImpact.synergyDeltas.contains(10));
+
+    // Merge that retains a higher-tier weapon and returns a CountsAsComboRule weapon to the bag
+    // must surface a Warning delta when it deactivates an active combo.
+    ChessSessionState degradeState;
+    degradeState.level = 5;
+    degradeState.nextChessInstanceId = 20;
+    // Combo 0 ("容量測試羈絆") needs 5 members (roles 1..5); weapon 500 counts as combo 0, weapon 501 is tier 2.
+    for (int id = 1; id <= 4; ++id)
+        degradeState.roster[id] = { .instanceId = id, .roleId = id, .star = 1, .deployed = true };
+    degradeState.roster[5] = { .instanceId = 5, .roleId = 10, .star = 1, .deployed = true, .weaponInstanceId = 1 };
+    degradeState.roster[6] = { .instanceId = 6, .roleId = 10, .star = 1, .deployed = false, .weaponInstanceId = 2 };
+    degradeState.equipmentInventory[1] = { .instanceId = 1, .itemId = 500, .assignedChessInstanceId = 5 };
+    degradeState.equipmentInventory[2] = { .instanceId = 2, .itemId = 501, .assignedChessInstanceId = 6 };
+    const auto degradeCombos = chessPreparationCombos(degradeState, content);
+    const auto degradeImpact = evaluateChessPieceRewardImpact(degradeState, content, degradeCombos, 10);
+    REQUIRE(degradeImpact.synergyDeltas.contains(0));
+    CHECK(degradeImpact.synergyDeltas.at(0) == ChessRewardSynergyDelta::Warning);
+    CHECK(degradeImpact.inspectorNote.find("降階或失效") != std::string::npos);
+
+    // Candidate that activates a DeploymentCapacityRule combo (combo 0 at 5/5) is deployable even at 4/4 cap,
+    // and its preview labels the effect as conditional on deployment ("若上場").
+    ChessSessionState capBonusState;
+    capBonusState.level = 3;
+    capBonusState.nextChessInstanceId = 20;
+    for (int id = 1; id <= 4; ++id)
+        capBonusState.roster[id] = { .instanceId = id, .roleId = id, .star = 1, .deployed = true };
+    const auto capBonusCombos = chessPreparationCombos(capBonusState, content);
+    const auto capBonusImpact = evaluateChessPieceRewardImpact(capBonusState, content, capBonusCombos, 5);
+    REQUIRE(capBonusImpact.synergyDeltas.contains(0));
+    CHECK(capBonusImpact.synergyDeltas.at(0) == ChessRewardSynergyDelta::Activates);
+    CHECK(capBonusImpact.inspectorNote.find("若上場") != std::string::npos);
 }

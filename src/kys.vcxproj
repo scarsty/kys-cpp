@@ -229,6 +229,7 @@
     <ClInclude Include="ChessPreparationScreen.h" />
     <ClInclude Include="ChessUiCommon.h" />
     <ClInclude Include="ChessUiStyle.h" />
+    <ClInclude Include="ChessRewardLineupModel.h" />
     <ClInclude Include="ChessSelectionScreen.h" />
     <ClInclude Include="ChessBattleOverview.h" />
     <ClInclude Include="ChessBattleOverviewLayout.h" />

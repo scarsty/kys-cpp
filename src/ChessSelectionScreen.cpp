@@ -180,6 +180,7 @@ void ChessSelectionScreen::select(int index)
     selected_ = index;
     inspectedRow_.reset();
     inspection_.reset();
+    inspectedLineupInstanceId_ = -1;
     resetDetails();
     characterInspector_ = {.expanded = expanded_};
 }
@@ -382,7 +383,8 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
         auto itemControl = std::move(item);
         auto drawing = std::move(itemControl.drawing);
         const auto [column, row] = inspectedRow_.value_or(std::pair{ -1, -1 });
-        auto& target = button({ ControlKey::Inspector, items_[selected_].key,
+        const std::string& itemKey = visible_.empty() ? std::string("lineup") : items_[selected_].key;
+        auto& target = button({ ControlKey::Inspector, itemKey,
             { column, row, itemControl.section, std::max(itemControl.entry, itemControl.growthIndex),
                 itemControl.entryStep, itemControl.pageStep, itemControl.comboId.value_or(-1),
                 itemControl.icon ? static_cast<int>(*itemControl.icon) : -1, itemControl.infoIndex } },
@@ -416,7 +418,7 @@ void ChessSelectionScreen::addGlossary(std::span<const ChessTermMark> marks, boo
 {
     if (marks.empty()) return;
     const auto [column, row] = inspectedRow_.value_or(std::pair{-1, -1});
-    const auto& key = items_[selected_].key;
+    const std::string& key = visible_.empty() ? std::string("lineup") : items_[selected_].key;
     for (const auto& mark : marks)
     {
         const auto frame = inScroll ? UiGeometry::intersection(mark.frame, details_->state().viewport())
@@ -443,18 +445,30 @@ void ChessSelectionScreen::addGlossary(std::span<const ChessTermMark> marks, boo
 void ChessSelectionScreen::inspector(UiRect frame)
 {
     using namespace UiGeometry;
-    const auto& item = items_[selected_];
-    if (!browseOnly_)
+    const bool showConfirm = !browseOnly_ && !visible_.empty();
+    if (showConfirm)
     {
         frame.h -= 64;
     }
     panel(frame.x, frame.y, frame.w, frame.h);
-    if (item.character)
+    if (inspection_)
     {
-        characterInspector(*item.character, frame);
+        const UiRect footer{ frame.x + 12, frame.y + frame.h - 56, frame.w - 24, 44 };
+        const int halfW = (footer.w - 8) / 2;
+        button({ ControlKey::CloseInspector }, { footer.x, footer.y, halfW, footer.h }, "返回獎勵", [this]
+            {
+                closeInspection();
+            },
+            { .icon = Icon::Left });
+        characterInspector(*inspection_, frame, UiRect{ footer.x + halfW + 8, footer.y, footer.w - halfW - 8, footer.h });
     }
-    else
+    else if (!visible_.empty() && items_[selected_].character)
     {
+        characterInspector(*items_[selected_].character, frame);
+    }
+    else if (!visible_.empty())
+    {
+        const auto& item = items_[selected_];
         auto body = inset(frame, 12);
         const auto header = takeTop(body, 78, 12);
         const int x = body.x, width = body.w, size = 22;
@@ -465,6 +479,18 @@ void ChessSelectionScreen::inspector(UiRect frame)
         {
             const auto subtitle = takeTop(body, 48);
             label(item.subtitle, 17, x, subtitle.y, muted, width, 2);
+        }
+        if (const auto* impact = selectedImpact(); impact && !impact->inspectorNote.empty())
+        {
+            const auto noteLines = wrapLines(impact->inspectorNote, (width - 16) * 2 / 15);
+            const int noteH = std::min(56, static_cast<int>(noteLines.size()) * 19 + 12);
+            const auto noteBox = takeBottom(body, noteH, 8);
+            UIRenderer::getInstance()->fillRoundedRect({ 28, 38, 42, 190 }, noteBox.x, noteBox.y, noteBox.w, noteBox.h, Spacing::controlCorner);
+            UIRenderer::getInstance()->drawRoundedRect({ context.r, context.g, context.b, 120 }, noteBox.x, noteBox.y, noteBox.w, noteBox.h, Spacing::controlCorner);
+            for (int i = 0; i < std::min(2, static_cast<int>(noteLines.size())); ++i)
+            {
+                label(noteLines[i], 15, noteBox.x + 8, noteBox.y + 6 + i * 19, context, noteBox.w - 16);
+            }
         }
         const bool hasDetails = detailRenderer_ || !item.description.empty() || !item.effectRows.empty();
         const auto collapseButton = [&](UiRect action)
@@ -555,8 +581,9 @@ void ChessSelectionScreen::inspector(UiRect frame)
             }
         }
     }
-    if (!browseOnly_)
+    if (showConfirm)
     {
+        const auto& item = items_[selected_];
         const UiRect action = UiRect{ 920, 588, 328, 52 };
         panel(frame.x, action.y - 4, frame.w, action.h + 12);
         button({ ControlKey::Confirm, item.key }, action, confirmationLabel(), [this, index = selected_]
@@ -822,6 +849,7 @@ void ChessSelectionScreen::compose()
         const bool banned = item.character && item.character->banned;
         if (banned) bannedOutline(frame);
         if (item.favorite) label("★", 22, frame.x + frame.w - 30, frame.y + 10, gold, 24);
+        drawCardImpactBadge(frame, index);
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
         label(item.title, 19, frame.x + 12, frame.y + 80, ink, frame.w - 24);
         label(banned ? "已封禁 · 本局永久" : item.subtitle, 14, frame.x + 12, frame.y + 106,
@@ -832,10 +860,17 @@ void ChessSelectionScreen::compose()
     renderer->popClip();
     cards_->drawScrollbars();
     if (visible_.empty()) label("沒有符合的項目", 20, 48, 190, muted, 768);
-    if (!visible_.empty())
+    if (!visible_.empty() || inspection_)
     {
         inspector(inspectionFrame);
-        favoriteControl({inspectionFrame.x + 12, inspectionFrame.y + inspectionFrame.h + 12, 144, 44});
+        if (!visible_.empty() && !lineup_)
+        {
+            favoriteControl({inspectionFrame.x + 12, inspectionFrame.y + inspectionFrame.h + 12, 144, 44});
+        }
+    }
+    if (lineup_)
+    {
+        drawLineupStrip();
     }
 }
 
@@ -916,11 +951,22 @@ void ChessSelectionScreen::drawTabbed()
             },
             { .selected = selected_ == i });
 
-    panel(16, 148, 1248, 556);
+    panel(16, 148, inspection_ ? 564 : 1248, 556);
     const auto& item = items_[selected_];
-    label(item.title, 28, 40, 169, gold, 320);
-    label(item.subtitle, 18, 384, 177, muted, 840);
-    drawOverviewBody({40, 222, 1200, 410}, 22);
+    label(item.title, 28, 40, 169, gold, inspection_ ? 240 : 320);
+    if (!inspection_) label(item.subtitle, 18, 384, 177, muted, 840);
+    drawOverviewBody({40, 222, inspection_ ? 520 : 1200, 464}, 20);
+    if (inspection_)
+    {
+        panel(592, 148, 672, 556);
+        UIRenderer::getInstance()->fillColor(line, 604, 640, 648, 1);
+        button({ ControlKey::CloseInspector }, { 604, 648, 316, 44 }, "返回列表", [this]
+            {
+                closeInspection();
+            },
+            { .icon = Icon::Left });
+        characterInspector(*inspection_, { 592, 148, 672, 492 }, UiRect{ 936, 648, 316, 44 });
+    }
 }
 
 void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
@@ -997,7 +1043,9 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     // Dim only the right column when inspecting a unit; full content height preserves the previous scroll position.
     if (inspection_)
     {
-        frame.w = item.overview.front().width - (browseOnly_ ? 20 : 32);
+        frame.w = layout_ == ChessSelectionLayout::Tabbed
+            ? 520
+            : item.overview.front().width - (browseOnly_ ? 20 : 32);
     }
     if (layout_ == ChessSelectionLayout::Overview && !browseOnly_)
     {
@@ -1009,7 +1057,11 @@ void ChessSelectionScreen::drawOverviewBody(UiRect frame, int fontSize)
     int x = frame.x;
     for (int i = 0; i < static_cast<int>(columns.size()); ++i)
     {
-        if (inspection_ && i + 1 == static_cast<int>(columns.size()))
+        if (inspection_ && layout_ != ChessSelectionLayout::Tabbed && i + 1 == static_cast<int>(columns.size()))
+        {
+            break;
+        }
+        if (inspection_ && layout_ == ChessSelectionLayout::Tabbed && i > 0)
         {
             break;
         }
@@ -1150,6 +1202,7 @@ void ChessSelectionScreen::drawChoice()
         auto state = itemControl(frame, index).interaction();
         state.selected = selected_ == index;
         controlSurface(frame, state);
+        drawCardImpactBadge(frame, index);
         auto body = UiGeometry::inset(frame, 16, 12);
         const auto art = UiGeometry::takeTop(body, 128, 28);
         image(item.image, { art.x, art.y, art.h, art.h });
@@ -1160,6 +1213,333 @@ void ChessSelectionScreen::drawChoice()
         label(item.summary, 20, body.x, body.y, ink, body.w, 6, 6);
     }
     inspector(inspectionFrame);
+    if (lineup_)
+    {
+        drawLineupStrip();
+    }
+}
+
+const ChessRewardItemImpact* ChessSelectionScreen::itemImpact(int index) const
+{
+    if (!lineup_ || index < 0 || index >= static_cast<int>(lineup_->context.itemImpacts.size()))
+        return nullptr;
+    return &lineup_->context.itemImpacts[index];
+}
+
+const ChessRewardItemImpact* ChessSelectionScreen::selectedImpact() const
+{
+    if (visible_.empty()) return nullptr;
+    return itemImpact(selected_);
+}
+
+void ChessSelectionScreen::drawCardImpactBadge(UiRect frame, int index)
+{
+    const auto* impact = itemImpact(index);
+    if (!impact || impact->cardBadge.empty()) return;
+    Color badgeColor = context;
+    switch (impact->cardBadgeTone)
+    {
+    case ChessRewardBadgeTone::Gold: badgeColor = gold; break;
+    case ChessRewardBadgeTone::Positive: badgeColor = positive; break;
+    case ChessRewardBadgeTone::Exclusive: badgeColor = exclusive; break;
+    case ChessRewardBadgeTone::Negative: badgeColor = negative; break;
+    case ChessRewardBadgeTone::Info: badgeColor = context; break;
+    }
+    const int fontSize = 13;
+    const int textW = Font::getTextDrawSize(impact->cardBadge) * fontSize / 2;
+    const bool shortChoice = layout_ == ChessSelectionLayout::ShortChoice;
+    const int maxW = shortChoice ? frame.w - 24 : frame.w - 92;
+    const int badgeW = std::min(maxW, textW + 14);
+    const UiRect badge = shortChoice
+        ? UiRect{ frame.x + frame.w - badgeW - 12, frame.y + 12, badgeW, 22 }
+        : UiRect{ frame.x + 84, frame.y + 44, badgeW, 22 };
+    auto* renderer = UIRenderer::getInstance();
+    renderer->fillRoundedRect({ 24, 22, 20, 225 }, badge.x, badge.y, badge.w, badge.h, Spacing::controlCorner);
+    renderer->drawRoundedRect({ badgeColor.r, badgeColor.g, badgeColor.b, 180 },
+        badge.x, badge.y, badge.w, badge.h, Spacing::controlCorner);
+    label(impact->cardBadge, fontSize, badge.x + 7, badge.y + 4, badgeColor, badge.w - 14);
+}
+
+void ChessSelectionScreen::drawLineupStrip()
+{
+    assert(lineup_);
+    const auto& panelData = *lineup_;
+    const auto& lineup = panelData.context;
+    const auto* impact = selectedImpact();
+    auto* renderer = UIRenderer::getInstance();
+
+    // Leave x=0..64 clear for the WASM fullscreen button at bottom-left.
+    constexpr UiRect strip{ 64, 648, 1200, 64 };
+    panel(strip.x, strip.y, strip.w, strip.h);
+    renderer->drawRoundedRect({ gold.r, gold.g, gold.b, 64 }, strip.x, strip.y, strip.w, strip.h, Spacing::panelCorner);
+
+    // Rightmost: read-only full lineup drawer button.
+    const UiRect drawerFrame{ 1112, strip.y + 10, 140, 44 };
+    const auto impactCopy = impact ? std::optional<ChessRewardItemImpact>{ *impact } : std::nullopt;
+    if (panelData.openDrawer)
+    {
+        auto& drawerBtn = button({ ControlKey::LineupDrawer }, drawerFrame, "查看陣容",
+            [this, tab = lineup.defaultDrawerTab, impactCopy](UiFlow ui)
+            {
+                return lineup_->openDrawer(std::move(ui), tab, impactCopy);
+            },
+            { .icon = Icon::Eye, .action = true });
+        drawerBtn.tooltip = std::format("唯讀檢視出戰、替補、羈絆、內功（{}）與裝備（行囊 {}）",
+            lineup.obtainedNeigongCount, lineup.unequippedEquipmentCount);
+    }
+
+    // Synergy pills placed left of the drawer button.
+    const auto stripSynergies = selectChessRewardStripSynergies(lineup, impact, 3);
+    int rightBound = drawerFrame.x - 10;
+    for (int i = static_cast<int>(stripSynergies.size()) - 1; i >= 0; --i)
+    {
+        const auto& syn = *stripSynergies[i];
+        ChessRewardSynergyDelta delta = ChessRewardSynergyDelta::None;
+        std::string text = std::format("{} {}/{}", syn.name, syn.count, syn.targetCount);
+        if (impact)
+        {
+            if (const auto found = impact->synergyDeltas.find(syn.comboId); found != impact->synergyDeltas.end())
+                delta = found->second;
+            if (const auto found = impact->synergyDeltaLabels.find(syn.comboId); found != impact->synergyDeltaLabels.end())
+                text = std::format("{} {}", syn.name, found->second);
+        }
+        const int fontSize = 14;
+        const int pillW = std::clamp(Font::getTextDrawSize(text) * fontSize / 2 + 34, 88, 148);
+        const UiRect pill{ rightBound - pillW, strip.y + 13, pillW, 38 };
+        rightBound = pill.x - 6;
+
+        Color border = line;
+        Color fill = quietFill;
+        Color textColor = syn.active ? gold : muted;
+        if (delta == ChessRewardSynergyDelta::Activates)
+        {
+            border = { positive.r, positive.g, positive.b, 200 };
+            fill = { 62, 82, 52, 160 };
+            textColor = positive;
+        }
+        else if (delta == ChessRewardSynergyDelta::Advances)
+        {
+            border = { context.r, context.g, context.b, 180 };
+            fill = { 34, 54, 62, 150 };
+            textColor = context;
+        }
+        else if (delta == ChessRewardSynergyDelta::Warning)
+        {
+            border = { negative.r, negative.g, negative.b, 200 };
+            fill = { 82, 42, 38, 160 };
+            textColor = negative;
+        }
+        else if (syn.active)
+        {
+            border = { gold.r, gold.g, gold.b, 110 };
+            fill = activeFill;
+        }
+
+        auto& synControl = controls_.place({ ControlKey::LineupSynergy, std::to_string(syn.comboId) }, pill,
+            [this, impactCopy](UiFlow ui) -> UiTask<void>
+            {
+                if (lineup_ && lineup_->openDrawer)
+                    co_await lineup_->openDrawer(std::move(ui), 1, impactCopy);
+            }, panelData.openDrawer != nullptr, *this);
+        synControl.tooltip = std::format("{}（{}）· 點擊檢視羈絆詳情", syn.name, text);
+
+        renderer->fillRoundedRect(fill, pill.x, pill.y, pill.w, pill.h, Spacing::controlCorner);
+        renderer->drawRoundedRect(border, pill.x, pill.y, pill.w, pill.h, Spacing::controlCorner);
+        if (synControl.interaction().hovered)
+            renderer->fillRoundedRect({ 255, 255, 255, 22 }, pill.x, pill.y, pill.w, pill.h, Spacing::controlCorner);
+        asset("chess-synergies", syn.iconId, { pill.x + 6, pill.y + 9, 20, 20 });
+        label(text, fontSize, pill.x + 29, pill.y + 11, textColor, pill.w - 34);
+    }
+
+    // Left: deployed and bench chips.
+    int x = strip.x + 10;
+    label("出戰", 13, x, strip.y + 12, muted, 44);
+    label(std::format("{}/{}", lineup.deployedCount, lineup.deployedLimit), 15, x, strip.y + 32, gold, 48);
+    x += 52;
+
+    const int chipW = 46;
+    const int chipH = 48;
+    const int chipGap = 6;
+    const int chipY = strip.y + 8;
+
+    const auto drawUnitChip = [&](const ChessRewardLineupUnit& unit, int chipX)
+    {
+        const UiRect frame{ chipX, chipY, chipW, chipH };
+        ChessRewardUnitHighlight highlight = ChessRewardUnitHighlight::None;
+        std::string floatTag;
+        if (impact)
+        {
+            if (const auto found = impact->unitHighlights.find(unit.instanceId); found != impact->unitHighlights.end())
+                highlight = found->second;
+            if (const auto found = impact->unitFloatTags.find(unit.instanceId); found != impact->unitFloatTags.end())
+                floatTag = found->second;
+        }
+
+        auto& unitControl = controls_.place({ ControlKey::LineupUnit, std::to_string(unit.instanceId) }, frame,
+            [this, id = unit.instanceId]
+            {
+                if (inspectedLineupInstanceId_ == id)
+                {
+                    closeInspection();
+                }
+                else if (lineup_ && lineup_->inspectUnit)
+                {
+                    expanded_ = false;
+                    inspection_ = lineup_->inspectUnit(id);
+                    inspectedLineupInstanceId_ = id;
+                    inspectedRow_.reset();
+                    characterInspector_ = {};
+                }
+            }, panelData.inspectUnit != nullptr, *this);
+        unitControl.tooltip = std::format("{} {}★（{}）\n武器：{} · 防具：{}\n點擊於右側檢視詳細屬性",
+            unit.name, unit.star, unit.deployed ? "出戰" : "替補",
+            unit.weaponName.empty() ? "空" : unit.weaponName,
+            unit.armorName.empty() ? "空" : unit.armorName);
+
+        auto state = unitControl.interaction();
+        state.selected = inspectedLineupInstanceId_ == unit.instanceId;
+        controlSurface(frame, state);
+
+        if (highlight == ChessRewardUnitHighlight::Merge || highlight == ChessRewardUnitHighlight::Target)
+        {
+            renderer->fillRoundedRect({ gold.r, gold.g, gold.b, 55 }, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+            renderer->drawRoundedRect(gold, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+        }
+        else if (highlight == ChessRewardUnitHighlight::Exclusive)
+        {
+            renderer->fillRoundedRect({ exclusive.r, exclusive.g, exclusive.b, 60 }, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+            renderer->drawRoundedRect(exclusive, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+        }
+        else if (highlight == ChessRewardUnitHighlight::EmptySlot)
+        {
+            renderer->drawRoundedRect({ context.r, context.g, context.b, 190 }, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+        }
+        else
+        {
+            const Color baseBorder = unit.deployed ? Color{ line.r, line.g, line.b, 90 } : Color{ muted.r, muted.g, muted.b, 60 };
+            renderer->drawRoundedRect(baseBorder, frame.x, frame.y, frame.w, frame.h, Spacing::controlCorner);
+        }
+
+        asset("head", unit.headId, { frame.x + 7, frame.y + 5, 32, 32 });
+        const Color tierColor = chessPieceTierColor(unit.cost);
+        renderer->fillColor(tierColor, frame.x + 2, frame.y + frame.h - 3, frame.w - 4, 2);
+
+        // Star count badge at top-left.
+        const std::string stars = std::format("{}★", unit.star);
+        renderer->fillColor({ 18, 16, 14, 200 }, frame.x + 2, frame.y + 2, 22, 13);
+        label(stars, 11, frame.x + 3, frame.y + 2, gold, 22);
+
+        // Equipment slot indicators (left = weapon, right = armor) at bottom-right.
+        const int highlightEquip = impact ? impact->highlightEquipType : -1;
+        const auto drawSlotDot = [&](int dotX, bool filled, bool needed)
+        {
+            constexpr int dotSize = 6;
+            const int dotY = frame.y + frame.h - 11;
+            if (filled)
+                renderer->fillColor(gold, dotX, dotY, dotSize, dotSize);
+            else if (needed)
+            {
+                renderer->fillColor({ context.r, context.g, context.b, 110 }, dotX, dotY, dotSize, dotSize);
+                renderer->drawRoundedRect(context, dotX, dotY, dotSize, dotSize, 1);
+            }
+            else
+            {
+                renderer->drawRoundedRect({ muted.r, muted.g, muted.b, 140 }, dotX, dotY, dotSize, dotSize, 1);
+            }
+        };
+        drawSlotDot(frame.x + frame.w - 17, unit.hasWeapon, highlightEquip == 0 && !unit.hasWeapon);
+        drawSlotDot(frame.x + frame.w - 9, unit.hasArmor, highlightEquip == 1 && !unit.hasArmor);
+
+        if (!floatTag.empty())
+        {
+            const Color tagBg = highlight == ChessRewardUnitHighlight::Exclusive ? exclusive
+                : highlight == ChessRewardUnitHighlight::Merge ? gold : context;
+            const int tagW = std::min(frame.w + 8, Font::getTextDrawSize(floatTag) * 11 / 2 + 6);
+            const UiRect tagRect{ frame.x + (frame.w - tagW) / 2, frame.y - 8, tagW, 14 };
+            renderer->fillRoundedRect(tagBg, tagRect.x, tagRect.y, tagRect.w, tagRect.h, 3);
+            label(floatTag, 11, tagRect.x + 3, tagRect.y + 1, darkLabel, tagRect.w - 6);
+        }
+    };
+
+    const int maxChipsRight = rightBound - 8;
+    int hiddenCount = 0;
+    ChessRewardUnitHighlight hiddenHighlight = ChessRewardUnitHighlight::None;
+    const auto recordHiddenHighlight = [&](const ChessRewardLineupUnit& unit)
+    {
+        if (!impact) return;
+        const auto found = impact->unitHighlights.find(unit.instanceId);
+        if (found == impact->unitHighlights.end()) return;
+        if (found->second == ChessRewardUnitHighlight::Merge || found->second == ChessRewardUnitHighlight::Target)
+            hiddenHighlight = ChessRewardUnitHighlight::Merge;
+        else if (found->second == ChessRewardUnitHighlight::Exclusive && hiddenHighlight != ChessRewardUnitHighlight::Merge)
+            hiddenHighlight = ChessRewardUnitHighlight::Exclusive;
+        else if (found->second == ChessRewardUnitHighlight::EmptySlot && hiddenHighlight == ChessRewardUnitHighlight::None)
+            hiddenHighlight = ChessRewardUnitHighlight::EmptySlot;
+    };
+    for (int i = 0; i < static_cast<int>(lineup.deployed.size()); ++i)
+    {
+        const int remainingAfter = static_cast<int>(lineup.deployed.size()) - i - 1 + static_cast<int>(lineup.bench.size());
+        const int neededRight = remainingAfter > 0 ? x + chipW + chipGap + 40 : x + chipW;
+        if (neededRight > maxChipsRight)
+        {
+            for (int j = i; j < static_cast<int>(lineup.deployed.size()); ++j)
+                recordHiddenHighlight(lineup.deployed[j]);
+            hiddenCount += static_cast<int>(lineup.deployed.size()) - i;
+            break;
+        }
+        drawUnitChip(lineup.deployed[i], x);
+        x += chipW + chipGap;
+    }
+
+    if (!lineup.bench.empty())
+    {
+        if (hiddenCount == 0 && x + 52 + chipW <= maxChipsRight)
+        {
+            renderer->fillColor(line, x + 2, strip.y + 14, 1, 36);
+            x += 10;
+            label("替補", 13, x, strip.y + 12, muted, 36);
+            label(std::to_string(lineup.bench.size()), 15, x + 8, strip.y + 32, muted, 28);
+            x += 38;
+            for (int i = 0; i < static_cast<int>(lineup.bench.size()); ++i)
+            {
+                const int remainingAfter = static_cast<int>(lineup.bench.size()) - i - 1;
+                const int neededRight = remainingAfter > 0 ? x + chipW + chipGap + 40 : x + chipW;
+                if (neededRight > maxChipsRight)
+                {
+                    for (int j = i; j < static_cast<int>(lineup.bench.size()); ++j)
+                        recordHiddenHighlight(lineup.bench[j]);
+                    hiddenCount += static_cast<int>(lineup.bench.size()) - i;
+                    break;
+                }
+                drawUnitChip(lineup.bench[i], x);
+                x += chipW + chipGap;
+            }
+        }
+        else
+        {
+            for (const auto& unit : lineup.bench) recordHiddenHighlight(unit);
+            hiddenCount += static_cast<int>(lineup.bench.size());
+        }
+    }
+
+    if (hiddenCount > 0 && x + 38 <= maxChipsRight && panelData.openDrawer)
+    {
+        const UiRect moreFrame{ x, chipY, 40, chipH };
+        auto& moreBtn = button({ ControlKey::LineupDrawer, "more" }, moreFrame, std::format("+{}", hiddenCount),
+            [this, impactCopy](UiFlow ui)
+            {
+                return lineup_->openDrawer(std::move(ui), 0, impactCopy);
+            });
+        if (hiddenHighlight == ChessRewardUnitHighlight::Merge)
+            renderer->drawRoundedRect(gold, moreFrame.x, moreFrame.y, moreFrame.w, moreFrame.h, Spacing::controlCorner);
+        else if (hiddenHighlight == ChessRewardUnitHighlight::Exclusive)
+            renderer->drawRoundedRect(exclusive, moreFrame.x, moreFrame.y, moreFrame.w, moreFrame.h, Spacing::controlCorner);
+        else if (hiddenHighlight == ChessRewardUnitHighlight::EmptySlot)
+            renderer->drawRoundedRect(context, moreFrame.x, moreFrame.y, moreFrame.w, moreFrame.h, Spacing::controlCorner);
+        moreBtn.tooltip = hiddenHighlight != ChessRewardUnitHighlight::None
+            ? std::format("尚有 {} 枚棋子（含本次獎勵相關棋子），點擊查看完整陣容", hiddenCount)
+            : std::format("尚有 {} 枚棋子，點擊查看完整陣容", hiddenCount);
+    }
 }
 
 std::string ChessSelectionScreen::confirmationLabel() const
@@ -1308,6 +1688,7 @@ void ChessSelectionScreen::closeInspection()
 {
     inspectedRow_.reset();
     inspection_.reset();
+    inspectedLineupInstanceId_ = -1;
     characterInspector_ = { };
 }
 
@@ -1349,7 +1730,11 @@ UiTask<void> ChessSelectionScreen::search(UiFlow ui)
 
 UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)
 {
-    const auto source = items_.at(index).comboSource();
+    const auto& comboProvider = (!visible_.empty() && index >= 0 && index < static_cast<int>(items_.size()) && items_[index].comboSource)
+        ? items_[index].comboSource
+        : (lineup_ ? lineup_->comboSource : std::function<ChessComboBrowseData()>{});
+    assert(comboProvider);
+    const auto source = comboProvider();
     assert(source.content);
     if (source.state)
     {
