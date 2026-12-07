@@ -107,20 +107,8 @@
     <script>
         var statusEl = document.getElementById('status');
         var overlay = document.getElementById('overlay');
-        var prerequisiteFailed = false;
-
-        // Gate overlay dismissal on two conditions:
-        // 1. WASM runtime initialized, 2. C++ fonts loaded (fired from TitleScene::draw)
         var runtimeReady = false;
-        var cppFontsReady = false;
-
-        function tryHideOverlay() {
-            if (prerequisiteFailed) return; // keep error visible
-            if (runtimeReady && cppFontsReady) {
-                overlay.classList.add('hidden');
-                setTimeout(function() { overlay.style.display = 'none'; }, 500);
-            }
-        }
+        var prerequisiteFailed = false;
 
         // Detect if running on mobile device
         var isMobileDevice = (function() {
@@ -198,7 +186,6 @@
                 loadGzipWasm('kyschess.wasm.gz', imports).then(function(result) {
                     receiveInstance(result.instance, result.module);
                 }).catch(function(error) {
-                    prerequisiteFailed = true;
                     Module.onAbort(error.message);
                 });
                 return {};
@@ -206,12 +193,18 @@
             _isMobileDevice: function() {
                 return isMobileDevice ? 1 : 0;
             },
-            _onCppFontsLoaded: function() {
-                console.log('[kys] C++ fonts loaded');
-                cppFontsReady = true;
-                tryHideOverlay();
+            _onFirstCanvasFrame: function() {
+                // Yield to the browser after SDL presents the in-game loading panel.
+                requestAnimationFrame(function() {
+                    if (prerequisiteFailed) return;
+                    overlay.classList.add('hidden');
+                    setTimeout(function() {
+                        if (!prerequisiteFailed) overlay.style.display = 'none';
+                    }, 500);
+                });
             },
             onAbort: function(what) {
+                prerequisiteFailed = true;
                 var msg = 'WASM aborted: ' + what;
                 var spinner = document.getElementById('spinner');
                 if (spinner) spinner.style.display = 'none';
@@ -238,8 +231,7 @@
                     _viewportExpanded = true;
                 }
                 syncCanvasSize();
-                if (!cppFontsReady && !prerequisiteFailed) statusEl.innerText = 'Loading game fonts...';
-                tryHideOverlay();
+                if (!prerequisiteFailed) statusEl.innerText = 'Preparing game screen...';
             },
             preRun: [function() {
                 if (typeof KYS_MANIFEST === 'undefined') {

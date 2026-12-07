@@ -18,9 +18,6 @@ private:
     MenuText menu_;
 
     bool hide_title_art_for_external_save_ = false;
-#ifdef __EMSCRIPTEN__
-    bool overlay_dismissed_ = false;
-#endif
 
     [[nodiscard]] UiTask<void> runExternalSaveFlow(UiFlow& ui);
     [[nodiscard]] UiTask<int> promptExternalSaveSlot(UiFlow& ui);

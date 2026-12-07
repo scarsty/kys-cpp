@@ -179,7 +179,6 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested);
 void preloadSubSceneAssets(int submapId);
 std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield);
 std::vector<int> battlefieldPaperWallAssets(const KysChess::ChessBattlefieldDefinition& battlefield);
-[[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads);
 
 class PreloadPrompt : public Widget
 {

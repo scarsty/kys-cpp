@@ -38,7 +38,7 @@
 #include <vector>
 
 #ifdef __EMSCRIPTEN__
-extern "C" void notify_fonts_loaded();
+#include <emscripten.h>
 #endif
 
 namespace
@@ -505,24 +505,30 @@ UiTask<void> TitleScene::run(UiFlow& ui)
 {
     auto& view = *this;
     auto presentation = ui.open(view);
-#ifdef __EMSCRIPTEN__
-    // Fonts are ready; let the image-free loading UI replace the boot splash overlay.
-    if (!view.overlay_dismissed_)
     {
-        view.overlay_dismissed_ = true;
-        notify_fonts_loaded();
-    }
+        ScenePreloader::LoadQueue uiLoads;
+        uiLoads.addTextureGroup("操作圖示", "chess-preparation", true);
+        uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", true);
+        uiLoads.addTextureGroup("狀態圖示", "chess-status", true);
+        uiLoads.add("開頭音樂", [](bool retry) {
+            const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
+            if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};
+            return ScenePreloader::LoadProgress{1, 1};
+        });
+        ScenePreloader::PreloadPrompt prompt("正在載入介面…", &uiLoads);
+        auto loading = ui.open(prompt);
+        co_await loading.presented();
+
+#ifdef __EMSCRIPTEN__
+        EM_ASM({ Module._onFirstCanvasFrame?.(); });
 #endif
-    ScenePreloader::LoadQueue uiLoads;
-    uiLoads.addTextureGroup("操作圖示", "chess-preparation", true);
-    uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", true);
-    uiLoads.addTextureGroup("狀態圖示", "chess-status", true);
-    uiLoads.add("開頭音樂", [](bool retry) {
-        const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
-        if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};
-        return ScenePreloader::LoadProgress{1, 1};
-    });
-    co_await ScenePreloader::showPromptAndPreload(ui, "正在載入介面…", std::move(uiLoads));
+        bool retry{};
+        while (!uiLoads.complete())
+        {
+            ScenePreloader::advanceForFrame(uiLoads, retry);
+            co_await ui.nextAnimationTick();
+        }
+    }
 
     Audio::getInstance()->playMusic(16);
 

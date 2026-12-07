@@ -530,23 +530,6 @@ std::vector<int> battlefieldPaperWallAssets(const KysChess::ChessBattlefieldDefi
     return result;
 }
 
-[[nodiscard]] UiTask<void> showPromptAndPreload(UiFlow& ui, const std::string& message, LoadQueue loads)
-{
-    if (loads.complete())
-    {
-        co_return;
-    }
-    PreloadPrompt prompt(message, &loads);
-    auto presentation = ui.open(prompt);
-    co_await presentation.presented();
-    bool retry{};
-    while (!loads.complete())
-    {
-        advanceForFrame(loads, retry);
-        co_await ui.nextAnimationTick();
-    }
-}
-
 Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))
 {
 }

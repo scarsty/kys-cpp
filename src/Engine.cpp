@@ -1750,16 +1750,6 @@ void request_context_menu()
 }
 
 EMSCRIPTEN_KEEPALIVE
-void notify_fonts_loaded()
-{
-    EM_ASM({
-        if (typeof Module._onCppFontsLoaded === 'function') {
-            Module._onCppFontsLoaded();
-        }
-    });
-}
-
-EMSCRIPTEN_KEEPALIVE
 void resize_to_viewport(int w, int h, int css_w, int css_h)
 {
     auto* eng = Engine::getInstance();
