@@ -655,16 +655,25 @@ def martial(source, destination, flight, forms, impact_only=False):
     )
 
 
-def update_common_from_sources(source, destination):
-    """Update generated ground/field/status clips inside `common.zip` while preserving legacy clips."""
+def update_common_from_sources(source, destination, *, area_fire_only=False):
+    """Update the sourced ground, field, and status clips in `common.zip`."""
     target = destination / 'common.zip'
     if not target.exists():
         raise FileNotFoundError(f'{target} must exist (run --migrate-from first to seed legacy clips)')
     _, clips = read_packaged_clips(target)
 
-    original_fire = source / 'area-fire-original.zip'
-    if original_fire.exists():
-        clips['area_fire'] = read_legacy_eft_zip(original_fire)
+    fire_source = source / 'area-fire-lossless.zip'
+    if not fire_source.exists():
+        fire_source = source / 'area-fire-original.zip'
+    if area_fire_only or fire_source.exists():
+        frames, anchors = read_legacy_eft_zip(fire_source)
+        fire = []
+        for frame in frames:
+            with Image.open(BytesIO(frame)) as image:
+                fire.append(encode(image.convert('RGBA')))
+        clips['area_fire'] = fire, anchors
+    if area_fire_only:
+        return build_common_package(target, clips)
 
     field_path = source / 'fields.png'
     if field_path.exists():
@@ -746,6 +755,7 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--migrate-from', type=Path, help='Losslessly migrate legacy resource/eft/ zips into battle_vfx/')
     selection.add_argument('--common-only', action='store_true', help='Update generated clips in common.zip')
+    selection.add_argument('--area-fire-only', action='store_true', help='Encode the area_fire source clip at WebP Q80')
     selection.add_argument('--skill', type=int, help='Magic ID to repack')
     selection.add_argument('--eft', type=int, help='Battle VFX package ID to repack')
     args = parser.parse_args()
@@ -760,8 +770,8 @@ def main():
         print(f'Migrated {len(entries)} packages, {sum(e["bytes"] for e in entries):,} bytes into {args.destination}.')
         return
 
-    if args.common_only:
-        entry = update_common_from_sources(args.source, args.destination)
+    if args.common_only or args.area_fire_only:
+        entry = update_common_from_sources(args.source, args.destination, area_fire_only=args.area_fire_only)
         print(json.dumps(entry, indent=2))
         return
 
@@ -809,7 +819,7 @@ def main():
                 f'Missing source sheet eft{flight:03}.png and packaged {flight}.zip in {args.destination}.'
             )
         entries.append(martial(args.source, args.destination, flight, forms))
-    print(f'Packed {len(entries)} VFX packages, {sum(e["bytes"] for e in entries):,} bytes; all WebP Q{QUALITY}.')
+    print(f'Packed {len(entries)} VFX packages, {sum(e["bytes"] for e in entries):,} bytes.')
 
 
 if __name__ == '__main__':

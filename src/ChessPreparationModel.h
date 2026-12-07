@@ -40,6 +40,12 @@ struct ChessPreparationCombo
     ChessComboProgress progress;
 };
 
+inline std::string chessCompactComboCount(const ChessComboProgress& progress)
+{
+    return progress.isAntiCombo ? std::format("獨/{}", progress.displayTargetCount)
+                               : std::format("{}/{}", progress.effectiveCount, progress.displayTargetCount);
+}
+
 // Summary and full list share sorting so high-count inactive combos never displace active ones.
 inline std::vector<ChessPreparationCombo> chessPreparationCombos(
     const ChessSessionState& state, const ChessGameContent& content)
@@ -125,12 +131,19 @@ enum class ChessPreparationView
     Neigong
 };
 
-// Management display order preserves existing slots, appending newly deployed or benched units at the destination end.
+// Individual moves append to the destination. Replacements and explicit ordering follow the battle formation.
 // Battlefield placement remains managed by formationSlots and is unaffected by management animations.
 struct ChessPreparationRosterOrder
 {
     std::vector<int> deployed;
     std::vector<int> bench;
+
+    void applyFormationOrder(const ChessAction& action)
+    {
+        if (action.type == ChessActionType::SetFormation
+            || (action.type == ChessActionType::SetDeployment && action.chessInstanceIds.size() == deployed.size()))
+            deployed.clear();
+    }
 
     std::optional<ChessAction> reorder(const ChessSessionState& state, int instanceId, int targetSlot) const
     {

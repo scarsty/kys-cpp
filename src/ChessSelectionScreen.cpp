@@ -1,12 +1,10 @@
 #include "ChessSelectionScreen.h"
-#include "../others/Hanz2Piny.h"
 #include "Button.h"
 #include "ChessCharacterUi.h"
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
 #include "DisplayText.h"
 #include "GameUtil.h"
-#include "InputBox.h"
 #include "UiGeometry.h"
 #include "TextureManager.h"
 #include "UIRenderer.h"
@@ -65,7 +63,7 @@ ChessSelectionScreen::ChessSelectionScreen(std::string title, std::vector<ChessS
 
 ChessSelectionPosition ChessSelectionScreen::position() const
 {
-    return { category_, query_, items_[selected_].key, page_, restoredDetailScroll_.value_or(details_->offset().y),
+    return { category_, items_[selected_].key, page_, restoredDetailScroll_.value_or(details_->offset().y),
         restoredFocus_.value_or(selectionFocus()), controlNavigation_,
         restoredCardScroll_.value_or(cards_->offset().y) };
 }
@@ -73,7 +71,6 @@ ChessSelectionPosition ChessSelectionScreen::position() const
 void ChessSelectionScreen::restorePosition(const ChessSelectionPosition& position)
 {
     category_ = position.category;
-    query_ = position.query;
     filter();
     const auto findItem = [&](const std::string& key)
     {
@@ -159,13 +156,10 @@ void ChessSelectionScreen::filter()
 {
     clicks_.reset();
     visible_.clear();
-    const auto query = Font::getInstance()->T2S(query_);
     for (int i = 0; i < static_cast<int>(items_.size()); ++i)
     {
         const auto& item = items_[i];
         if (!category_.empty() && item.category != category_) continue;
-        if (!query.empty() && !Font::getInstance()->T2S(item.title).contains(query)
-            && !Hanz2Piny::hanz2pinyin(item.title).contains(query)) continue;
         visible_.push_back(i);
     }
     page_ = 0;
@@ -294,13 +288,13 @@ void ChessSelectionScreen::favoriteControl(UiRect frame)
 {
     auto& item = items_[selected_];
     if (!item.toggleFavorite) return;
-    auto& control = button({ControlKey::Favorite, item.key}, frame, item.favorite ? "★ 已收藏" : "☆ 收藏",
+    auto& control = button({ControlKey::Favorite, item.key}, frame, item.favorite ? "已收藏" : "收藏",
         [this, index = selected_]
         {
             auto& item = items_[index];
             item.favorite = item.toggleFavorite();
         },
-        {.selected = item.favorite});
+        {.icon = item.favorite ? Icon::BookmarkFilled : Icon::Bookmark, .selected = item.favorite});
     control.tooltip = item.favorite ? "取消收藏" : "收藏後在商店標記此棋子";
 }
 
@@ -408,6 +402,7 @@ void ChessSelectionScreen::characterInspector(const ChessCharacterPresentation& 
             },
             { .icon = itemControl.icon, .selected = itemControl.selected, .action = itemControl.action });
         target.tooltip = itemControl.tooltip;
+        target.infoCard = std::move(itemControl.infoCard);
         UIRenderer::getInstance()->draw(drawing);
     }
     UIRenderer::getInstance()->draw(content.drawing);
@@ -600,18 +595,25 @@ void ChessSelectionScreen::drawTopmostOverlay()
         return;
     }
     const auto* item = static_cast<Control*>(target);
+    if (item->infoCard)
+    {
+        drawChessInfoPreview(*item->infoCard, item->bounds());
+        return;
+    }
     if (item->tooltip.empty())
     {
         return;
     }
     const auto frame = item->bounds();
     const int width = 360, size = 18;
-    const auto lines = wrapLines(item->tooltip, (width - 24) * 2 / size);
-    const int height = static_cast<int>(lines.size()) * (size + 4) + 24;
+    const PanelTextSourceRow row{.text = item->tooltip, .spacingAfter = 4,
+        .wrapping = DisplayTextWrapping::Prose, .terms = chessEffectTerms(item->tooltip)};
+    const auto layout = layoutPanelText(std::span(&row, 1), width - 24, size, true);
+    const int height = layout.height + 24;
     const auto tooltip = UiGeometry::placeNear(frame, { width, height }, { 12, 12, 1256, 696 });
     tooltipSurface(tooltip);
-    for (int i = 0; i < static_cast<int>(lines.size()); ++i)
-        label(lines[i], size, tooltip.x + 12, tooltip.y + 12 + i * (size + 4), ink, width - 24);
+    for (const auto& line : layout.lines)
+        drawChessTermLine(line, tooltip.x + 12, tooltip.y + 12 + line.y, ink);
 }
 
 void ChessSelectionScreen::layout()
@@ -815,14 +817,6 @@ void ChessSelectionScreen::compose()
         for (const auto& category : categories_) tab(category, category);
     }
     else label(std::format("{} 項", visible_.size()), 16, 40, 106, muted, 560);
-    if (searchEnabled_)
-    {
-        button({ ControlKey::Search }, { 760, 92, 104, 44 }, query_.empty() ? "搜尋" : "搜尋中", [this](UiFlow ui)
-            {
-                return search(ui);
-            },
-            { .icon = Icon::Search });
-    }
     const UiRect cards{ catalogue.x + 16, catalogue.y + 70, catalogue.w - 52, catalogue.h - 86 };
     layoutCards(cards, columns(), 138, {8, 10});
     auto* renderer = UIRenderer::getInstance();
@@ -836,7 +830,8 @@ void ChessSelectionScreen::compose()
         image(item.image, {frame.x + 12, frame.y + 8, 60, 64});
         const bool banned = item.character && item.character->banned;
         if (banned) bannedOutline(frame);
-        if (item.favorite) label("★", 22, frame.x + frame.w - 30, frame.y + 10, gold, 24);
+        if (item.favorite)
+            asset("chess-preparation", iconId(Icon::BookmarkFilled), {frame.x + frame.w - 32, frame.y + 8, 24, 24});
         label(item.badge, 15, frame.x + 84, frame.y + 16, item.accent, 108, 2);
         label(item.title, 19, frame.x + 12, frame.y + 80, ink, frame.w - 24);
         label(banned ? "已封禁 · 本局永久" : item.subtitle, 14, frame.x + 12, frame.y + 106,
@@ -940,9 +935,9 @@ void ChessSelectionScreen::drawTabbed()
 
     panel(16, 148, inspection_ ? 564 : 1248, 556);
     const auto& item = items_[selected_];
-    label(item.title, 28, 40, 169, gold, inspection_ ? 240 : 320);
-    if (!inspection_) label(item.subtitle, 18, 384, 177, muted, 840);
-    drawOverviewBody({40, 222, inspection_ ? 520 : 1200, 464}, 20);
+    if (!item.subtitle.empty() && !inspection_) label(item.subtitle, 18, 40, 168, muted, 1180);
+    const int top = item.subtitle.empty() || inspection_ ? 168 : 206;
+    drawOverviewBody({40, top, inspection_ ? 520 : 1200, 686 - top}, 20);
     if (inspection_)
     {
         panel(592, 148, 672, 556);
@@ -1221,14 +1216,12 @@ void ChessSelectionScreen::drawLineupStrip()
     const UiRect drawerFrame{ 1112, strip.y + 10, 140, 44 };
     if (panelData.openDrawer)
     {
-        auto& drawerBtn = button({ ControlKey::LineupDrawer }, drawerFrame, "查看陣容",
+        button({ ControlKey::LineupDrawer }, drawerFrame, "查看陣容",
             [this, tab = lineup.defaultDrawerTab](UiFlow ui)
             {
                 return lineup_->openDrawer(std::move(ui), tab);
             },
             { .icon = Icon::Eye, .action = true });
-        drawerBtn.tooltip = std::format("唯讀檢視出戰、替補、羈絆、內功（{}）與裝備（行囊 {}）",
-            lineup.obtainedNeigongCount, lineup.unequippedEquipmentCount);
     }
 
     // Top 3 current synergies placed left of the drawer button.
@@ -1237,30 +1230,22 @@ void ChessSelectionScreen::drawLineupStrip()
     for (int i = shownSynergies - 1; i >= 0; --i)
     {
         const auto& syn = lineup.synergies[i];
-        const std::string text = std::format("{} {}/{}", syn.name, syn.count, syn.targetCount);
-        const int fontSize = 14;
-        const int pillW = std::clamp(Font::getTextDrawSize(text) * fontSize / 2 + 34, 88, 148);
+        const auto& text = syn.count;
+        const int pillW = 78;
         const UiRect pill{ rightBound - pillW, strip.y + 13, pillW, 38 };
         rightBound = pill.x - 6;
 
-        const Color border = syn.active ? Color{ gold.r, gold.g, gold.b, 110 } : line;
-        const Color fill = syn.active ? activeFill : quietFill;
-        const Color textColor = syn.active ? gold : muted;
-
         auto& synControl = controls_.place({ ControlKey::LineupSynergy, std::to_string(syn.comboId) }, pill,
-            [this](UiFlow ui) -> UiTask<void>
+            [this, id = syn.comboId](UiFlow ui)
             {
-                if (lineup_ && lineup_->openDrawer)
-                    co_await lineup_->openDrawer(std::move(ui), 1);
-            }, panelData.openDrawer != nullptr, *this);
-        synControl.tooltip = std::format("{}（{}）· 點擊檢視羈絆詳情", syn.name, text);
-
-        renderer->fillRoundedRect(fill, pill.x, pill.y, pill.w, pill.h, Spacing::controlCorner);
-        renderer->drawRoundedRect(border, pill.x, pill.y, pill.w, pill.h, Spacing::controlCorner);
-        if (synControl.interaction().hovered)
-            renderer->fillRoundedRect({ 255, 255, 255, 22 }, pill.x, pill.y, pill.w, pill.h, Spacing::controlCorner);
-        asset("chess-synergies", syn.iconId, { pill.x + 6, pill.y + 9, 20, 20 });
-        label(text, fontSize, pill.x + 29, pill.y + 11, textColor, pill.w - 34);
+                return showCombo(std::move(ui), -1, id);
+            }, panelData.comboSource != nullptr, *this);
+        synControl.tooltip = std::format("{} · {} · {}", syn.name, text, syn.active ? "已啟動" : "未啟動");
+        auto state = synControl.interaction();
+        state.selected = syn.active;
+        controlSurface(pill, state);
+        drawChessCharacterSynergyIcon({.value = text, .imageGroup = "chess-synergies",
+            .imageId = syn.iconId, .active = syn.active}, pill);
     }
 
     // Left: deployed and bench chips.
@@ -1293,10 +1278,11 @@ void ChessSelectionScreen::drawLineupStrip()
                     characterInspector_ = {};
                 }
             }, panelData.inspectUnit != nullptr, *this);
-        unitControl.tooltip = std::format("{} {}★（{}）\n武器：{} · 防具：{}\n點擊於右側檢視詳細屬性",
-            unit.name, unit.star, unit.deployed ? "出戰" : "替補",
-            unit.weaponName.empty() ? "空" : unit.weaponName,
-            unit.armorName.empty() ? "空" : unit.armorName);
+        std::string gear = unit.weaponName;
+        if (!unit.armorName.empty())
+            gear += gear.empty() ? unit.armorName : " · " + unit.armorName;
+        unitControl.infoCard = ChessInfoCardContent{.title = unit.name, .description = std::move(gear),
+            .titleColor = chessPieceTierColor(unit.cost)};
 
         auto state = unitControl.interaction();
         state.selected = inspectedLineupInstanceId_ == unit.instanceId;
@@ -1377,7 +1363,7 @@ void ChessSelectionScreen::drawLineupStrip()
             {
                 return lineup_->openDrawer(std::move(ui), 0);
             });
-        moreBtn.tooltip = std::format("尚有 {} 枚棋子，點擊查看完整陣容", hiddenCount);
+        moreBtn.tooltip = std::format("其餘 {} 枚棋子", hiddenCount);
     }
 }
 
@@ -1554,17 +1540,6 @@ UiTask<void> ChessSelectionScreen::dismissSelection(UiFlow ui)
     }
 
     co_return;
-}
-
-UiTask<void> ChessSelectionScreen::search(UiFlow ui)
-{
-    InputBox box("搜尋名稱或拼音", 24, "搜尋");
-    box.setText(query_);
-    if (auto query = co_await ui.run(box))
-    {
-        query_ = std::move(*query);
-        filter();
-    }
 }
 
 UiTask<void> ChessSelectionScreen::showCombo(UiFlow ui, int index, int comboId)

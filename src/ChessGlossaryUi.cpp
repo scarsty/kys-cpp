@@ -1,5 +1,6 @@
 #include "ChessGlossaryUi.h"
 
+#include "UiControls.h"
 #include "UiFlow.h"
 #include "UiGeometry.h"
 
@@ -55,58 +56,69 @@ ChessInfoCardContent topicInfo(ChessGlossaryTopic topic)
 
 struct DefinitionCard
 {
-    static constexpr int rowHeight = Type::body + 6;
-    ChessInfoCardContent content;
-    std::vector<std::string> rows;
     UiRect frame;
+    std::vector<ChessTermMark> marks;
+    UIRenderer::Drawing drawing;
 
-    DefinitionCard(ChessInfoCardContent selected, UiRect anchor) : content(std::move(selected))
+    DefinitionCard(const ChessInfoCardContent& content, UiRect anchor, std::span<const ChessGlossaryTopic> visited = {})
     {
         constexpr int width = 360;
-        rows = wrapLines(content.description,
-            (width - 2 * Spacing::gutter) * 2 / Type::body, DisplayTextWrapping::Prose);
-        int bodyHeight = 0;
-        for (std::size_t i = 0; i < rows.size(); ++i)
+        auto rows = content.rows;
+        if (!content.description.empty())
+            rows.insert(rows.begin(), {.text = content.description, .spacingAfter = 5,
+                .wrapping = DisplayTextWrapping::Prose});
+        for (auto& row : rows)
         {
-            if (rows[i].empty())
-                bodyHeight += Spacing::gap;
-            else
-                bodyHeight += (i + 1 == rows.size()) ? Type::body : rowHeight;
+            if (row.terms.empty()) row.terms = chessEffectTerms(row.text);
+            std::erase_if(row.terms, [&](const auto& term) { return std::ranges::contains(visited, term.topic); });
         }
-        if (bodyHeight == 0) bodyHeight = Type::body;
+        const auto body = layoutPanelText(rows, width - 2 * Spacing::gutter, Type::body, true);
+        const int bodyOffset = body.lines.empty() ? 0 : Spacing::gap + body.height;
         frame = UiGeometry::placeNear(anchor,
-            {width, 2 * Spacing::gutter + Type::sectionTitle + Spacing::gap + bodyHeight},
+            {width, 2 * Spacing::gutter + Type::sectionTitle + bodyOffset},
             {Spacing::gutter, Spacing::gutter, 1280 - 2 * Spacing::gutter, 720 - 2 * Spacing::gutter});
-    }
 
-    void draw() const
-    {
+        auto recording = UIRenderer::getInstance()->record(drawing);
         tooltipSurface(frame);
         const int x = frame.x + Spacing::gutter;
-        int y = frame.y + Spacing::gutter;
-        auto* font = Font::getInstance();
-        font->draw(content.title, Type::sectionTitle, x, y, content.titleColor);
-        y += Type::sectionTitle + Spacing::gap;
-        for (const auto& row : rows)
+        const int y = frame.y + Spacing::gutter;
+        label(content.title, Type::sectionTitle, x, y, content.titleColor, width - Spacing::gutter - 48);
+        for (const auto& row : body.lines)
         {
-            if (!row.empty())
-                font->draw(row, Type::body, x, y, ink);
-            y += row.empty() ? Spacing::gap : rowHeight;
+            auto links = drawChessTermLine(row, x + row.indentPixels, y + Type::sectionTitle + Spacing::gap + row.y,
+                panelTextColor(row.tone));
+            marks.insert(marks.end(), links.begin(), links.end());
         }
     }
+
+    void draw() const { UIRenderer::getInstance()->draw(drawing); }
 };
 
 class GlossaryView : public UiScreen<int>
 {
 public:
-    GlossaryView(ChessInfoCardContent content, UiRect anchor, bool keyboard) : card_(std::move(content), anchor)
+    GlossaryView(const ChessInfoCardContent& content, UiRect anchor, bool keyboard,
+        const std::vector<ChessGlossaryTopic>& visited) : card_(content, anchor, visited)
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
         setKeyboardFocusMode(keyboard);
         addChild<UiCanvasRegion>()->onClick(resultAction(0));
+        auto* controls = addChild<UiFocusGroup>();
         const auto frame = card_.frame;
-        close_ = addChild<UiRegion>(UiRect{frame.x + frame.w - 48, frame.y + 4, 44, 44});
+        close_ = controls->addChild<UiRegion>(UiRect{frame.x + frame.w - 48, frame.y + 4, 44, 44});
         close_->onClick(resultAction(0));
+        for (const auto& mark : card_.marks)
+        {
+            auto* link = controls->addChild<UiRegion>(mark.frame);
+            links_.push_back({mark.topic, link});
+            link->onClick([link, mark, visited](UiFlow ui) -> UiTask<void>
+                {
+                    auto path = visited;
+                    path.push_back(mark.topic);
+                    GlossaryView nested(topicInfo(mark.topic), mark.frame, link->hasKeyboardFocus(), path);
+                    co_await ui.run(nested);
+                });
+        }
         onBack(resultAction(0));
         close_->focus();
     }
@@ -120,8 +132,19 @@ private:
         controlButton(close_->bounds(), {}, Type::body, style, Icon::Close, ink, 18, muted);
     }
 
+    void drawTopmostOverlay() override
+    {
+        if (!isInputOwner()) return;
+        for (const auto& link : links_)
+            drawChessTermFocus(*link.control);
+        auto& pointer = PointerInput::instance();
+        if (pointer.hasMouseHover())
+            drawChessTermPreview(links_, hoverTarget(pointer.logicalPointerUiPosition()));
+    }
+
     DefinitionCard card_;
     UiRegion* close_{};
+    std::vector<ChessTermTarget> links_;
 };
 }
 
@@ -173,7 +196,12 @@ bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget
 
 void drawChessGlossaryPreview(ChessGlossaryTopic topic, UiRect anchor)
 {
-    DefinitionCard(topicInfo(topic), anchor).draw();
+    DefinitionCard(topicInfo(topic), anchor, std::span(&topic, 1)).draw();
+}
+
+void drawChessInfoPreview(const ChessInfoCardContent& content, UiRect anchor)
+{
+    DefinitionCard(content, anchor).draw();
 }
 
 void drawChessTermFocus(const UiRegion& control)
@@ -188,14 +216,18 @@ UiAction chessInfoPopoverAction(const Widget& owner, UiRect anchor, ChessInfoCar
     return [&owner, anchor, content = std::move(content)](UiFlow ui) -> UiTask<void>
     {
         // Preserve the underlying inspector's page, scroll offset, and focus; the overlay only captures input.
-        GlossaryView view(content, anchor, owner.hasKeyboardFocus());
+        GlossaryView view(content, anchor, owner.hasKeyboardFocus(), {});
         co_await ui.run(view);
     };
 }
 
 UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessGlossaryTopic topic)
 {
-    return chessInfoPopoverAction(owner, anchor, topicInfo(topic));
+    return [&owner, anchor, topic](UiFlow ui) -> UiTask<void>
+    {
+        GlossaryView view(topicInfo(topic), anchor, owner.hasKeyboardFocus(), {topic});
+        co_await ui.run(view);
+    };
 }
 
 void ChessGlossaryScrollArea::addTerm(UiRegion& control, UiAction action)

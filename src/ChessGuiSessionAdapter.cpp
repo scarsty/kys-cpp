@@ -463,7 +463,17 @@ void configureSelection(ChessSelectionScreen& menu, const SessionMenuData& data)
     {
         menu.restorePosition(*data.position);
     }
-    menu.setSearchEnabled(data.cards.size() > 12);
+}
+
+ChessCharacterPresentation inspectRewardLineupUnit(const ChessGameSession& session, int instanceId)
+{
+    const auto& piece = session.state().roster.at(instanceId);
+    auto presentation = buildChessCharacterPresentation(
+        session.content(), session.state(), piece.roleId, piece.star, piece.instanceId,
+        ChessCharacterContext::Owned);
+    presentation.equipmentEditable = false;
+    presentation.showTierNameColor = true;
+    return presentation;
 }
 
 UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session, int initialTab)
@@ -471,7 +481,6 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
     const auto& state = session.state();
     const auto& content = session.content();
     const auto summary = buildChessRewardLineupContext(state, content);
-    const auto combos = chessPreparationCombos(state, content);
     const auto comboSource = [&session] { return ChessComboBrowseData{ &session.content(), &session.state() }; };
 
     std::vector<ChessSelectionItem> tabs;
@@ -479,14 +488,12 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
     // Tab 0: Deployed & Bench (clickable rows open read-only character inspector on the right).
     {
         ChessSelectionItem tab{
-            .title = std::format("出戰與替補 ({})", state.roster.size()),
-            .subtitle = std::format("出戰 {}/{} · 替補 {} · 點擊棋子檢視詳細屬性",
-                summary.deployedCount, summary.deployedLimit, summary.bench.size()),
+            .title = "出戰與候補",
             .comboSource = comboSource,
             .key = "lineup:roster",
         };
         ChessOverviewColumn unitsCol{ .width = 540 };
-        unitsCol.rows.push_back({ .text = std::format("出戰陣容（{}/{}）", summary.deployedCount, summary.deployedLimit),
+        unitsCol.rows.push_back({ .text = std::format("出戰 {}/{}", summary.deployedCount, summary.deployedLimit),
             .color = ChessUiStyle::gold, .heading = true });
         const auto addUnitRow = [&](const ChessRewardLineupUnit& unit)
         {
@@ -498,137 +505,78 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
                 gear += unit.armorName;
             }
             const std::string line = gear.empty()
-                ? std::format("{} {}★ · {}費", unit.name, unit.star, unit.cost)
-                : std::format("{} {}★ · {}", unit.name, unit.star, gear);
+                ? std::format(" · {}★", unit.star)
+                : std::format(" · {}★ · {}", unit.star, gear);
             unitsCol.rows.push_back({
                 .text = line,
-                .color = unit.deployed ? ChessUiStyle::ink : ChessUiStyle::muted,
+                .color = ChessUiStyle::muted,
                 .inspect = [&session, id = unit.instanceId]
                 {
-                    const auto& piece = session.state().roster.at(id);
-                    auto presentation = buildChessCharacterPresentation(
-                        session.content(), session.state(), piece.roleId, piece.star, piece.instanceId,
-                        ChessCharacterContext::Owned);
-                    presentation.equipmentEditable = false;
-                    return presentation;
+                    return inspectRewardLineupUnit(session, id);
                 },
+                .prefix = std::pair{unit.name, chessPieceTierColor(unit.cost)},
             });
         };
         if (summary.deployed.empty())
-            unitsCol.rows.push_back({ .text = "目前無出戰棋子", .color = ChessUiStyle::muted });
+            unitsCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
         for (const auto& unit : summary.deployed) addUnitRow(unit);
 
-        if (!summary.bench.empty())
-        {
-            unitsCol.rows.push_back({ .text = std::format("替補席（{}）", summary.bench.size()),
-                .color = ChessUiStyle::gold, .heading = true });
-            for (const auto& unit : summary.bench) addUnitRow(unit);
-        }
-
-        ChessOverviewColumn infoCol{ .width = 620 };
-        infoCol.rows.push_back({ .text = "陣容概況", .color = ChessUiStyle::gold, .heading = true });
-        infoCol.rows.push_back({ .text = std::format("金幣：${} · 等級：Lv.{} · 已獲內功：{} · 行囊裝備：{}",
-            state.money, state.level, summary.obtainedNeigongCount, summary.unequippedEquipmentCount),
-            .color = ChessUiStyle::ink });
-        infoCol.rows.push_back({ .text = "已啟動羈絆", .color = ChessUiStyle::gold, .heading = true });
-        bool anyActive = false;
-        for (const auto& entry : combos)
-        {
-            if (!entry.progress.active) continue;
-            anyActive = true;
-            const auto& tier = entry.definition->thresholds[entry.progress.activeThresholdIndex];
-            infoCol.rows.push_back({
-                .text = std::format("{} {} · {}", entry.definition->name,
-                    formatChessComboProgressCount(entry.progress), tier.name),
-                .color = ChessUiStyle::positive,
-            });
-        }
-        if (!anyActive)
-            infoCol.rows.push_back({ .text = "尚無已啟動羈絆", .color = ChessUiStyle::muted });
-        infoCol.rows.push_back({ .text = "點擊左側任一棋子可於此處檢視完整屬性、技能與裝備",
-            .color = ChessUiStyle::context, .heading = true });
+        unitsCol.rows.push_back({ .text = std::format("候補 {}", summary.bench.size()),
+            .color = ChessUiStyle::gold, .heading = true });
+        if (summary.bench.empty())
+            unitsCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
+        for (const auto& unit : summary.bench) addUnitRow(unit);
 
         tab.overview.push_back(std::move(unitsCol));
-        tab.overview.push_back(std::move(infoCol));
         tabs.push_back(std::move(tab));
     }
 
     // Tab 1: Synergies overview.
     {
         ChessSelectionItem tab{
-            .title = "羈絆一覽",
-            .subtitle = "目前陣容已啟動與累積中的羈絆",
+            .title = "羈絆",
             .comboSource = comboSource,
             .key = "lineup:combos",
         };
-        ChessOverviewColumn activeCol{ .width = 560 };
-        activeCol.rows.push_back({ .text = "已啟動羈絆", .color = ChessUiStyle::gold, .heading = true });
-        bool anyActive = false;
-        for (const auto& entry : combos)
+        for (bool active : {true, false})
         {
-            if (!entry.progress.active) continue;
-            anyActive = true;
-            const auto& tier = entry.definition->thresholds[entry.progress.activeThresholdIndex];
-            activeCol.rows.push_back({
-                .text = std::format("{} {} · {}", entry.definition->name,
-                    formatChessComboProgressCount(entry.progress), tier.name),
-                .color = ChessUiStyle::positive,
-                .heading = true,
-            });
-            const auto effect = joinEffectDescriptionRows(
-                describeGameplayEffectsAndManagementRules(tier.effects, tier.managementRules, EffectDescriptionStyle::Compact),
-                " · ");
-            if (!effect.empty())
-                activeCol.rows.push_back({ .text = effect, .color = ChessUiStyle::ink });
-        }
-        if (!anyActive)
-            activeCol.rows.push_back({ .text = "尚無已啟動羈絆", .color = ChessUiStyle::muted });
-
-        ChessOverviewColumn progressCol{ .width = 600 };
-        progressCol.rows.push_back({ .text = "未啟動（累積中）", .color = ChessUiStyle::gold, .heading = true });
-        bool anyProgress = false;
-        for (const auto& entry : combos)
-        {
-            if (entry.progress.active || entry.progress.effectiveCount <= 0) continue;
-            anyProgress = true;
-            std::string detail;
-            if (!entry.definition->thresholds.empty())
+            ChessOverviewColumn column{.width = 580};
+            const std::string label = active ? "已啟動" : "未啟動";
+            std::vector<ChessCharacterEntry> entries;
+            for (const auto& synergy : summary.synergies)
             {
-                const auto& firstTier = entry.definition->thresholds.front();
-                detail = joinEffectDescriptionRows(
-                    describeGameplayEffectsAndManagementRules(firstTier.effects, firstTier.managementRules, EffectDescriptionStyle::Compact),
-                    " · ");
+                if (synergy.active != active) continue;
+                entries.push_back({.id = synergy.comboId, .value = synergy.count, .imageGroup = "chess-synergies",
+                    .imageId = synergy.iconId, .active = active, .tooltip = synergy.name + " · " + synergy.count});
             }
-            progressCol.rows.push_back({
-                .text = std::format("{} {}", entry.definition->name, formatChessComboProgressCount(entry.progress)),
-                .color = ChessUiStyle::context,
-                .heading = true,
-            });
-            if (!detail.empty())
-                progressCol.rows.push_back({ .text = detail, .color = ChessUiStyle::muted });
+            if (entries.empty())
+            {
+                column.rows.push_back({.text = label, .color = ChessUiStyle::gold, .heading = true});
+                column.rows.push_back({.text = "無", .color = ChessUiStyle::muted});
+            }
+            else
+            {
+                column.rows.push_back({.text = label, .color = ChessUiStyle::gold,
+                    .synergies = [entries = std::move(entries)] { return entries; }});
+            }
+            tab.overview.push_back(std::move(column));
         }
-        if (!anyProgress)
-            progressCol.rows.push_back({ .text = "目前無累積中的未啟動羈絆", .color = ChessUiStyle::muted });
-
-        tab.overview.push_back(std::move(activeCol));
-        tab.overview.push_back(std::move(progressCol));
         tabs.push_back(std::move(tab));
     }
 
     // Tab 2: Obtained Neigongs & Equipment inventory.
     {
         ChessSelectionItem tab{
-            .title = std::format("內功與裝備 ({}/{})", summary.obtainedNeigongCount, state.equipmentInventory.size()),
-            .subtitle = "已獲得內功對全體自動生效 · 行囊裝備可於整備階段配戴",
+            .title = "內功與裝備",
             .comboSource = comboSource,
             .key = "lineup:build",
         };
         ChessOverviewColumn neigongCol{ .width = 560 };
-        neigongCol.rows.push_back({ .text = std::format("已獲得內功（{}）", summary.obtainedNeigongCount),
+        neigongCol.rows.push_back({ .text = std::format("內功 {}", summary.obtainedNeigongCount),
             .color = ChessUiStyle::gold, .heading = true });
         if (state.obtainedNeigongIds.empty())
         {
-            neigongCol.rows.push_back({ .text = "尚未獲得任何內功", .color = ChessUiStyle::muted });
+            neigongCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
         }
         else
         {
@@ -648,7 +596,7 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
         }
 
         ChessOverviewColumn equipCol{ .width = 600 };
-        equipCol.rows.push_back({ .text = "已配戴裝備", .color = ChessUiStyle::gold, .heading = true });
+        equipCol.rows.push_back({ .text = "已裝備", .color = ChessUiStyle::gold, .heading = true });
         bool anyEquipped = false;
         for (const auto& [instanceId, eq] : state.equipmentInventory)
         {
@@ -658,16 +606,18 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
             const auto* role = holder ? content.role(holder->roleId) : nullptr;
             if (!def || !role) continue;
             anyEquipped = true;
+            const int tier = content.effectiveTier(holder->roleId, state.backboneConvertedRoleId);
             equipCol.rows.push_back({
-                .text = std::format("{}（{}） → {} {}★", chessItemDisplayName(content, eq.itemId),
-                    chessEquipmentTypeName(def->equipType), role->Name, holder->star),
+                .text = std::format(" {}★ · {}（{}）", holder->star, chessItemDisplayName(content, eq.itemId),
+                    chessEquipmentTypeName(def->equipType)),
                 .color = ChessUiStyle::ink,
+                .prefix = std::pair{role->Name, chessPieceTierColor(tier)},
             });
         }
         if (!anyEquipped)
-            equipCol.rows.push_back({ .text = "尚無已配戴裝備", .color = ChessUiStyle::muted });
+            equipCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
 
-        equipCol.rows.push_back({ .text = std::format("行囊閒置裝備（{}）", summary.unequippedEquipmentCount),
+        equipCol.rows.push_back({ .text = std::format("行囊 {}", summary.unequippedEquipmentCount),
             .color = ChessUiStyle::gold, .heading = true });
         bool anyBag = false;
         for (const auto& [instanceId, eq] : state.equipmentInventory)
@@ -683,16 +633,15 @@ UiTask<void> showReadOnlyLineupDrawer(UiFlow ui, const ChessGameSession& session
             });
         }
         if (!anyBag)
-            equipCol.rows.push_back({ .text = "行囊中無閒置裝備", .color = ChessUiStyle::muted });
+            equipCol.rows.push_back({ .text = "無", .color = ChessUiStyle::muted });
 
         tab.overview.push_back(std::move(neigongCol));
         tab.overview.push_back(std::move(equipCol));
         tabs.push_back(std::move(tab));
     }
 
-    ChessSelectionScreen drawer("目前陣容（唯讀）", std::move(tabs));
+    ChessSelectionScreen drawer("目前陣容", std::move(tabs));
     drawer.setTabbedMode();
-    drawer.setHeaderNote("選獎期間僅供查閱 · 不可調整出戰、出售或穿脫裝備");
     drawer.setSelectedItem(std::clamp(initialTab, 0, 2));
     co_await ui.run(drawer);
 }
@@ -704,12 +653,7 @@ ChessSelectionLineupPanel buildRewardLineupContext(const ChessGameSession& sessi
     panel.context.defaultDrawerTab = defaultDrawerTab;
     panel.inspectUnit = [&session](int instanceId)
     {
-        const auto& piece = session.state().roster.at(instanceId);
-        auto presentation = buildChessCharacterPresentation(
-            session.content(), session.state(), piece.roleId, piece.star, piece.instanceId,
-            ChessCharacterContext::Owned);
-        presentation.equipmentEditable = false;
-        return presentation;
+        return inspectRewardLineupUnit(session, instanceId);
     };
     panel.openDrawer = [&session](UiFlow ui, int tab) -> UiTask<void>
     {

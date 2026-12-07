@@ -81,7 +81,7 @@ private:
 
     struct AvatarSource
     {
-        enum class Kind { Shop, Lineup };
+        enum class Kind { Shop, Bench, Lineup };
         Kind kind;
         int id;
         int headId;
@@ -116,6 +116,7 @@ private:
         int equipmentId = -1;
         bool tooltipBelow{ };
         std::vector<PanelTextSourceRow> tooltipRows;
+        std::optional<ChessInfoCardContent> infoCard;
         std::string confirmationLabel;
         std::optional<ButtonAppearance> appearance;
         std::optional<AvatarSource> avatarSource;
@@ -209,8 +210,6 @@ private:
     bool benchNames_ = false;
     int benchPage_{ };
     int replacementIncomingId_ = -1;
-    int replacementTargetId_ = -1;
-    int replacementPreviewId_ = -1;
     int shopPage_{ };
     int listPage_{ };
     int textPage_{ };
@@ -272,6 +271,7 @@ private:
     {
         UiRect frame;
         PanelTextLayout layout;
+        std::optional<ChessInfoCardContent> card;
     };
 
     std::optional<Tooltip> tooltip_;

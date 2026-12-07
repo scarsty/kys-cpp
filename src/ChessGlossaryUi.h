@@ -26,11 +26,13 @@ struct ChessInfoCardContent
     std::string title;
     std::string description;
     Color titleColor = ChessUiStyle::context;
+    std::vector<PanelTextSourceRow> rows;
 };
 
 std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, int x, int y, Color color);
 bool drawChessTermPreview(std::span<const ChessTermTarget> targets, const Widget* target);
 void drawChessGlossaryPreview(ChessGlossaryTopic topic, UiRect anchor);
+void drawChessInfoPreview(const ChessInfoCardContent& content, UiRect anchor);
 void drawChessTermFocus(const UiRegion& control);
 UiAction chessInfoPopoverAction(const Widget& owner, UiRect anchor, ChessInfoCardContent content);
 UiAction chessGlossaryAction(const Widget& owner, UiRect anchor, ChessGlossaryTopic topic);

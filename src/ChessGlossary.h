@@ -59,7 +59,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"處決傷害", "觸發時扣盡目標剩餘生命，略過護盾、傷害抵擋與無敵。", "處決"},
     ChessTermDefinition{"物理傷害", "攻擊直接打擊造成的傷害，五種出招形態都可造成。"},
     ChessTermDefinition{"中毒傷害", "中毒後定期發作的傷害。威力與次數依施毒效果而定。"},
-    ChessTermDefinition{"流血傷害", "流血狀態造成的持續傷害。每次傷害按流血層數與目標最大生命計算。"},
+    ChessTermDefinition{"流血傷害", "流血的持續傷害，略過防禦。"},
     ChessTermDefinition{"效果傷害", "由附加效果另行結算，例如火焰刀法留下的火區。"},
     ChessTermDefinition{"近戰護身", meleeGuardDescription},
     ChessTermDefinition{"持續傷害", "中毒傷害與流血傷害的統稱。通常按固定間隔結算，也有招式能使中毒提前發作。"},
@@ -67,7 +67,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"眩暈", "期間無法自行移動或出招。狀態護盾與硬直護盾可縮短或抵擋眩暈。"},
     ChessTermDefinition{"格擋", blockDescription, "格擋率"},
     ChessTermDefinition{"閃避", dodgeDescription, "閃避率"},
-    ChessTermDefinition{"攻速", "每秒出招次數，普攻與絕招共用。由形態基礎攻速（近戰 0.40／其他 0.30）、輕功與招式對應兵器熟練度共同提升（每 25 點 +0.10 次/秒），並受攻速加減效果影響。"},
+    ChessTermDefinition{"攻速", "每秒出招次數，普攻與絕招共用。輕功與對應兵器熟練度各每 25 點增加 0.10 次/秒。"},
     ChessTermDefinition{"兵器熟練度", "拳掌、御劍、耍刀、奇門統稱。一方面提升對應類別武學的攻速，另一方面在施放或承受同類武學時比較雙方數值，每差 4 點增減 1% 傷害（上限 ±15%）。"},
 };
 static_assert(chessGlossary.size() == static_cast<std::size_t>(ChessTerm::Count));

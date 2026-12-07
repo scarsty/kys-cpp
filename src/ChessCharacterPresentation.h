@@ -34,12 +34,9 @@ struct ChessCharacterEntry
     int magicType{ };
     std::optional<Battle::BattleAttackForm> attackForm;
     std::optional<double> attackReachPixels;
-    std::optional<int> attackIntervalFrames;
     std::optional<double> attackSpeed;
-    int attackSpeedBonusPct{ };
-    std::optional<double> dashAttackSpeed;
-    std::string attackSpeedLabel;
-    std::string attackSpeedDetail;
+    ChessAnnotatedText attackGeometry;
+    std::vector<PanelTextSourceRow> attackSpeedDetails;
     std::string tooltip;
     std::vector<PanelTextSourceRow> details;
 };
@@ -82,6 +79,7 @@ struct ChessCharacterPresentation
     int printedCost{ };
     int star{ };
     bool showCost = true;
+    bool showTierNameColor{ };
     bool equipmentEditable{ };
     bool banned{ };
     std::string name;
@@ -136,42 +134,33 @@ inline ChessCharacterEntry chessCharacterSynergyEntry(const ComboDef& combo, con
     return entry;
 }
 
-inline std::string chessAbilityAttackSpeedDetail(
-    const ChessAbilityMetadata& ability,
-    const ChessCalculatedStats& stats,
-    std::string_view label)
+inline std::vector<PanelTextSourceRow> chessAbilityAttackSpeedDetails(
+    const ChessAbilityMetadata& ability, const ChessCalculatedStats& stats)
 {
     const bool melee = Battle::battleSkillOperation(ability.form) == Battle::BattleOperationType::Melee;
     const double baseRate = melee ? 0.40 : 0.30;
-    const int speedValue = std::max(0, ability.attackSpeedEffectiveSpeed);
-    const int profValue = std::max(0, chessWeaponProficiency(stats, ability.magicType));
-    const double speedBonus = speedValue * 0.004;
-    const double profBonus = profValue * 0.004;
-    const char* weaponLabel = chessMagicTypeLabel(ability.magicType);
-    std::string text = std::format(
-        "{} {:.2f}/秒（出招間隔 {}／{}）\n基礎 {:.2f} + 輕功 {:.2f}（{}）",
-        label,
-        ability.attackSpeed,
-        BattleTerms::formatBattleSecondsFixed2(ability.attackIntervalFrames),
-        BattleTerms::formatBattleFrames(ability.attackIntervalFrames),
-        baseRate,
-        speedBonus,
-        speedValue);
+    const double speedBonus = std::max(0, ability.attackSpeedEffectiveSpeed) * 0.004;
+    const double profBonus = std::max(0, chessWeaponProficiency(stats, ability.magicType)) * 0.004;
+    ChessAnnotatedText interval{.text = "間隔 "};
+    appendChessDuration(interval, ability.attackIntervalFrames, true);
+    std::vector<PanelTextSourceRow> rows{
+        {.text = std::move(interval.text), .spacingAfter = 6, .terms = std::move(interval.terms)},
+        {.text = std::format("基礎攻速 {:.2f}", baseRate), .spacingAfter = 5},
+        {.text = std::format("輕功 +{:.2f}", speedBonus), .spacingAfter = 5, .tone = PanelTextTone::Effect},
+    };
     if (ability.magicType >= 1 && ability.magicType <= 4)
-        text += std::format(" + {} {:.2f}（{}）", weaponLabel, profBonus, profValue);
+        rows.back().text += std::format(" · {} +{:.2f}", chessMagicTypeLabel(ability.magicType), profBonus);
     if (ability.attackSpeedBonusPct != 0)
-        text += std::format("\n攻速加成 {:+}%", ability.attackSpeedBonusPct);
+        rows.push_back({.text = std::format("加成 {:+}%", ability.attackSpeedBonusPct), .spacingAfter = 5,
+            .tone = ability.attackSpeedBonusPct > 0 ? PanelTextTone::Effect : PanelTextTone::Inactive});
     if (ability.dashAttackSpeed)
-        text += std::format("\n衝刺攻擊攻速 {:.2f}/秒", *ability.dashAttackSpeed);
-    text += "\n";
-    text += chessTermDefinition(ChessTerm::AttackSpeed).description;
-    return text;
+        rows.push_back({.text = std::format("衝刺 {:.2f}/秒", *ability.dashAttackSpeed), .tone = PanelTextTone::Context});
+    return rows;
 }
 
 inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameContent& content,
     int roleId, int star, const std::array<int, 2>& equipmentItemIds,
-    std::span<const ChessAbilityMetadata> abilities, const ChessCalculatedStats& stats,
-    std::string_view speedLabel)
+    std::span<const ChessAbilityMetadata> abilities, const ChessCalculatedStats& stats)
 {
     const auto* role = content.role(roleId);
     assert(role);
@@ -188,27 +177,17 @@ inline ChessCharacterPresentation buildChessCharacterContent(const ChessGameCont
     {
         if (ability.magicType >= 0 && ability.magicType < static_cast<int>(result.activeMagicTypes.size()))
             result.activeMagicTypes[ability.magicType] = true;
-        const std::string dashNote = ability.dashAttackSpeed
-            ? std::format(" · 衝刺 {:.2f}/秒", *ability.dashAttackSpeed)
-            : std::string{};
         ChessCharacterEntry entry{ .id = ability.magicId, .title = ability.name,
             .value = std::to_string(ability.powerByStar.front().power), .ultimate = ability.ultimate,
             .magicType = ability.magicType,
-            .attackForm = ability.form, .attackReachPixels = ability.attackReachPixels,
-            .attackIntervalFrames = ability.attackIntervalFrames,
+            .attackForm = ability.form,
+            .attackReachPixels = ability.attackReachPixels,
             .attackSpeed = ability.attackSpeed,
-            .attackSpeedBonusPct = ability.attackSpeedBonusPct,
-            .dashAttackSpeed = ability.dashAttackSpeed,
-            .attackSpeedLabel = std::string(speedLabel),
-            .attackSpeedDetail = chessAbilityAttackSpeedDetail(ability, stats, speedLabel),
-            .tooltip = std::format("{} · {} · {} {:.2f}/秒{} · 出招距離 {:.0f} 像素\n{}",
-                chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType),
-                speedLabel, ability.attackSpeed, dashNote,
-                ability.attackReachPixels, ability.geometry.text),
+            .attackGeometry = ability.geometry,
+            .attackSpeedDetails = chessAbilityAttackSpeedDetails(ability, stats),
+            .tooltip = std::format("{} · {} · 攻速 {:.2f}/秒",
+                chessAttackFormLabel(ability.form), chessMagicTypeLabel(ability.magicType), ability.attackSpeed),
             .details = panelTextRowsForEffectDescription(ability.effects, 0, 6) };
-        entry.details.push_back({ .text = ability.geometry.text,
-            .spacingBefore = entry.details.empty() ? 0 : ChessUiStyle::Spacing::gap, .spacingAfter = 6, .wrapping = DisplayTextWrapping::Prose,
-            .terms = ability.geometry.terms });
         result.abilities.push_back(std::move(entry));
     }
     for (int slot = 0; slot < 2; ++slot)
@@ -295,8 +274,7 @@ inline ChessCharacterPresentation buildChessCharacterPresentation(const ChessGam
     }
     loadout.stats = stats;
     const auto abilities = chessAbilitiesForRoleStar(content, *role, star, EffectDescriptionStyle::Compact, loadout, tier);
-    const std::string_view speedLabel = piece ? "目前攻速" : "基礎攻速";
-    auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities, stats, speedLabel);
+    auto result = buildChessCharacterContent(content, roleId, star, loadout.equipmentItemIds, abilities, stats);
     result.cost = tier;
     result.synergies = std::move(synergies);
     result.equipmentEditable = piece && context == ChessCharacterContext::Owned;
@@ -317,7 +295,7 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
 {
     assert(unit.initializedCombatStats);
     auto result = buildChessCharacterContent(content, unit.roleId, unit.star,
-        {unit.weaponItemId, unit.armorItemId}, unit.abilities, *unit.initializedCombatStats, "目前攻速");
+        {unit.weaponItemId, unit.armorItemId}, unit.abilities, *unit.initializedCombatStats);
     result.cost = unit.tier;
     result.showCost = false;
     result.context = unit.team == 0 ? "我方陣容" : "敵方陣容";

@@ -80,7 +80,7 @@ struct ChessSelectionControlKey
 {
     enum Kind
     {
-        Item, Tab, Category, Back, Search, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
+        Item, Tab, Category, Back, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
         Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm, Favorite,
         LineupUnit, LineupSynergy, LineupDrawer
     };
@@ -103,7 +103,6 @@ struct ChessSelectionFocus
 struct ChessSelectionPosition
 {
     std::string category;
-    std::string query;
     std::string selected;
     int page{ };
     float detailScroll{ };
@@ -185,7 +184,6 @@ public:
     ChessSelectionPosition position() const;
     void restorePosition(const ChessSelectionPosition& position);
 
-    void setSearchEnabled(bool value) { searchEnabled_ = value; }
 
     void setDetailRenderer(std::function<void(int, UiRect)> renderer) { detailRenderer_ = std::move(renderer); }
 
@@ -210,6 +208,7 @@ private:
         const Key key;
         ChessSelectionScreen& screen;
         std::string tooltip;
+        std::optional<ChessInfoCardContent> infoCard;
         int itemIndex = -1;
     };
 
@@ -251,7 +250,6 @@ private:
     std::function<void(int, UiRect)> detailRenderer_;
     std::string actionLabel_ = "選擇";
     std::string category_;
-    std::string query_;
     int selected_{ };
     int page_{ };
     std::optional<int> revealCard_;
@@ -271,7 +269,6 @@ private:
     ChessSelectionLayout layout_ = ChessSelectionLayout::Catalogue;
     bool exitable_ = true;
     bool expanded_{ };
-    bool searchEnabled_{ };
     bool controlNavigation_{ };
     std::vector<ChessTermTarget> glossaryTargets_;
 
@@ -287,7 +284,6 @@ private:
     void expand(bool value);
     UiTask<void> confirmSelection(UiFlow ui);
     UiTask<void> dismissSelection(UiFlow ui);
-    UiTask<void> search(UiFlow ui);
     UiTask<void> showCombo(UiFlow ui, int index, int comboId);
     ChessSelectionFocus selectionFocus() const;
     void restoreSelectionFocus(const ChessSelectionFocus& focus);

@@ -20,6 +20,8 @@ CHARACTER_NAMES = ("luck", "victory", "light-strike", "heavy-strike", "ranged-st
 ATTACK_FORM_NAMES = ("melee", "ranged", "fan", "ring", "chain")
 CHARACTER_SOURCES = ROOT.parent / "asset-sources/chess-character-icons"
 HELP_SOURCE = ROOT.parent / "asset-sources/chess-help/chess-help.png"
+ULTIMATE_SOURCE = ROOT.parent / "asset-sources/chess-preparation/chess-ultimate.png"
+BOOKMARK_SOURCE = ROOT.parent / "asset-sources/chess-preparation/chess-bookmarks.png"
 BATTLE_SOURCES = ROOT / "tmp/asset-sources/battle-controls"
 BATTLE_NAMES = ("play", "pause", "speed", "camera-follow", "camera-free",
                 "view-2d", "view-3d", "flag", "list", "map")
@@ -28,6 +30,21 @@ BATTLE_NAMES = ("play", "pause", "speed", "camera-follow", "camera-free",
 def encode_icon(glyph: Image.Image) -> bytes:
     output = BytesIO()
     glyph.save(output, format="WEBP", lossless=True, method=6)
+    return output.getvalue()
+
+
+def encode_tintable_icon(mask: Image.Image) -> bytes:
+    mask = mask.point(lambda value: 255 if value >= 128 else 0)
+    bounds = mask.getbbox()
+    assert bounds
+    mask = mask.crop(bounds)
+    mask.thumbnail((80, 80), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (96, 96), (255, 255, 255, 0))
+    alpha = Image.new("L", canvas.size)
+    alpha.paste(mask, ((96 - mask.width) // 2, (96 - mask.height) // 2))
+    canvas.putalpha(alpha)
+    output = BytesIO()
+    canvas.save(output, format="WEBP", lossless=False, quality=80, method=6, exact=True)
     return output.getvalue()
 
 
@@ -63,11 +80,14 @@ def main() -> None:
     selection.add_argument("--battle-only", action="store_true", help="只更新戰鬥控制圖示（29–38）")
     selection.add_argument("--help-only", action="store_true", help="只更新操作教學圖示")
     selection.add_argument("--attack-forms-only", action="store_true", help="只更新武學形態圖示（50–54）")
+    selection.add_argument("--ultimate-only", action="store_true", help="只更新絕招圖示（21）")
+    selection.add_argument("--bookmarks-only", action="store_true", help="只更新收藏圖示（55–56）")
     parser.add_argument("--character-sources", type=Path, default=CHARACTER_SOURCES,
                         help="角色圖示來源目錄，預設使用儲存庫外的 asset-sources/chess-character-icons")
     args = parser.parse_args()
     source_only = (args.utility_only or args.ban_only or args.navigation_only or args.character_only
-                   or args.battle_only or args.help_only or args.attack_forms_only)
+                   or args.battle_only or args.help_only or args.attack_forms_only or args.ultimate_only
+                   or args.bookmarks_only)
     new_icons = {}
     if args.utility_only or not source_only:
         atlas = Image.open(ATLAS).convert("RGB")
@@ -119,6 +139,17 @@ def main() -> None:
         with Image.open(ATTACK_FORM_ATLAS) as atlas:
             new_icons.update(mask_atlas_icons(atlas, ATTACK_FORM_NAMES, 3, 2, 50))
 
+    if args.ultimate_only:
+        with Image.open(ULTIMATE_SOURCE) as source:
+            new_icons["21.webp"] = encode_tintable_icon(source.convert("RGBA").getchannel("A"))
+
+    if args.bookmarks_only:
+        with Image.open(BOOKMARK_SOURCE) as source:
+            alpha = source.convert("RGBA").getchannel("A")
+        midpoint = alpha.width // 2
+        new_icons["55.webp"] = encode_tintable_icon(alpha.crop((0, 0, midpoint, alpha.height)))
+        new_icons["56.webp"] = encode_tintable_icon(alpha.crop((midpoint, 0, alpha.width, alpha.height)))
+
     with zipfile.ZipFile(ARCHIVE) as source:
         existing = {entry.filename: source.read(entry) for entry in source.infolist()
                     if entry.filename not in new_icons}
@@ -126,7 +157,7 @@ def main() -> None:
         for name, content in (*existing.items(), *new_icons.items()):
             destination.writestr(name, content)
     packed = existing | new_icons
-    preview_ids = [icon_id for icon_id in (*range(22, 28), *range(29, 39), *SOURCE_ICONS, *range(44, 55)) if f"{icon_id}.webp" in packed]
+    preview_ids = [icon_id for icon_id in (*range(21, 28), *range(29, 39), *SOURCE_ICONS, *range(44, 57)) if f"{icon_id}.webp" in packed]
     preview = Image.new("RGBA", (len(preview_ids) * 112, 112), (25, 23, 22, 255))
     for index, icon_id in enumerate(preview_ids):
         glyph = Image.open(BytesIO(packed[f"{icon_id}.webp"])).convert("RGBA")

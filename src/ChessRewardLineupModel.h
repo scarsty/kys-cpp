@@ -36,10 +36,8 @@ struct ChessRewardLineupSynergy
     int comboId = -1;
     int iconId = -1;
     std::string name;
-    int count{};
-    int targetCount{};
+    std::string count;
     bool active = false;
-    bool antiCombo = false;
 };
 
 struct ChessRewardLineupContext
@@ -129,10 +127,8 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
             .comboId = entry.definition->id,
             .iconId = entry.definition->iconId,
             .name = entry.definition->name,
-            .count = entry.progress.effectiveCount,
-            .targetCount = entry.progress.displayTargetCount,
+            .count = chessCompactComboCount(entry.progress),
             .active = entry.progress.active,
-            .antiCombo = entry.definition->isAntiCombo,
         });
     }
     return context;

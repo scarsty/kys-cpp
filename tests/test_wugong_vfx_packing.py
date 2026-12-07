@@ -22,6 +22,7 @@ from tools.pack_battle_vfx import (
     read_legacy_eft_zip,
     read_packaged_clips,
     sprite_light,
+    update_common_from_sources,
 )
 
 
@@ -115,6 +116,40 @@ class WugongPackingTests(unittest.TestCase):
             self.assertEqual(len(animations), len(COMMON_CLIPS))
             self.assertEqual(animations[0].clip_name, COMMON_CLIPS[0][0])
             self.assertEqual(animations[0].slot_count, 2)
+
+    def test_area_fire_only_reencodes_the_source_without_changing_other_clips(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            sprite = Image.new('RGBA', (32, 32))
+            sprite.paste((240, 70, 20, 170), (4, 4, 28, 28))
+            original = BytesIO()
+            sprite.save(original, format='WEBP', lossless=True)
+            with ZipFile(directory / 'area-fire-original.zip', 'w') as archive:
+                archive.writestr('0.webp', original.getvalue())
+                archive.writestr('index.txt', '0: 3, -7\n')
+
+            clips = {name: encode_clip([sprite], (0, 0)) for name, _ in COMMON_CLIPS}
+            clips['area_fire'] = ([original.getvalue()], [(3, -7)])
+            target = directory / 'common.zip'
+            build_common_package(target, clips)
+            original_metadata, _ = read_packaged_clips(target)
+
+            update_common_from_sources(directory, directory, area_fire_only=True)
+            metadata, updated_clips = read_packaged_clips(target)
+            self.assertEqual(metadata, original_metadata)
+            self.assertEqual(updated_clips, clips | {'area_fire': ([encode(sprite)], [(3, -7)])})
+            self.assertIn(b'VP8 ', updated_clips['area_fire'][0][0])
+
+            master = sprite.resize((24, 24), Image.Resampling.LANCZOS)
+            lossless = BytesIO()
+            master.save(lossless, format='WEBP', lossless=True, exact=True)
+            with ZipFile(directory / 'area-fire-lossless.zip', 'w') as archive:
+                archive.writestr('0.webp', lossless.getvalue())
+                archive.writestr('index.txt', '0: 3, -7\n')
+            update_common_from_sources(directory, directory, area_fire_only=True)
+            metadata, updated_clips = read_packaged_clips(target)
+            self.assertEqual(metadata, original_metadata)
+            self.assertEqual(updated_clips, clips | {'area_fire': ([encode(master)], [(3, -7)])})
 
     def test_legacy_index_ka_anchors_and_partial_phase_style_are_preserved(self):
         with TemporaryDirectory() as temp:

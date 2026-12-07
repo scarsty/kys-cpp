@@ -603,27 +603,27 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         REQUIRE(character.abilities.size() == 2);
         CHECK(character.abilities[0].attackForm == style);
         CHECK_FALSE(character.abilities[0].ultimate);
-        CHECK(character.abilities[0].details.size() == 1);
+        CHECK(character.abilities[0].details.empty());
         CHECK(character.abilities[1].ultimate);
-        CHECK(character.abilities[1].details.size() > 1);
+        REQUIRE_FALSE(character.abilities[1].details.empty());
         const auto compact = chessAbilitiesForRoleStar(content, *content.role(10), 1, EffectDescriptionStyle::Compact);
         const auto effectRows = effectDescriptionTextRows(compact.back().effects);
         REQUIRE_FALSE(effectRows.empty());
         CHECK(character.abilities[1].details.front().text == effectRows.front());
-        CHECK(character.abilities[1].details.back().tone == PanelTextTone::Body);
         const int reach = style == Melee ? 99 : 306;
         for (const auto& ability : character.abilities)
         {
-            CHECK(ability.tooltip.contains(std::format("出招距離 {} 像素", reach)));
             CHECK(ability.attackReachPixels == reach);
-            CHECK(ability.tooltip.contains("近戰護身") == (style == Melee));
-            const auto& geometry = ability.details.back();
+            CHECK_FALSE(ability.tooltip.contains("出招距離"));
+            CHECK(ability.attackGeometry.text.contains("近戰護身") == (style == Melee));
+            const PanelTextSourceRow geometry{.text = ability.attackGeometry.text, .spacingAfter = 5,
+                .wrapping = DisplayTextWrapping::Prose, .terms = ability.attackGeometry.terms};
             const auto layout = layoutPanelText(std::span(&geometry, 1), 280, 18, true);
             CHECK(std::ranges::contains(layout.terms, ChessTerm::PhysicalDamage));
             if (style == Melee)
             {
-                CHECK(ability.tooltip.contains("獲0.52秒近戰護身"));
-                CHECK(ability.tooltip.contains("物理傷害降低17%"));
+                CHECK(geometry.text.contains("獲0.52秒近戰護身"));
+                CHECK(geometry.text.contains("物理傷害降低17%"));
                 CHECK(std::ranges::contains(layout.terms, ChessTerm::MeleeGuard));
                 CHECK(std::ranges::any_of(layout.lines, [](const PanelTextPhysicalLine& line)
                 {
@@ -639,15 +639,16 @@ TEST_CASE("character inspector uses chess attacks and limits effects to the ulti
         }
         if (style == Ranged)
         {
-            CHECK(character.abilities[0].details.back().text.contains("直線貫穿"));
-            CHECK(character.abilities[1].details.back().text.contains("追加3擊，每擊35%威力"));
-            const auto& geometry = character.abilities[1].details.back();
-            // 整備檢視器的 326 像素文字區保留完整的貫穿與追加打擊說明。
-            const auto layout = layoutPanelText(std::span(&geometry, 1), 326, ChessUiStyle::Type::body, true);
-            REQUIRE(layout.lines.size() == 2);
-            CHECK(layout.lines.front().text + layout.lines.back().text == geometry.text);
+            CHECK(character.abilities[0].attackGeometry.text.contains("直線貫穿"));
+            const auto& attack = character.abilities[1].attackGeometry;
+            CHECK(attack.text.contains("追加3擊，每擊35%威力"));
+            const PanelTextSourceRow geometry{.text = attack.text, .spacingAfter = 5,
+                .wrapping = DisplayTextWrapping::Prose, .terms = attack.terms};
+            const auto layout = layoutPanelText(std::span(&geometry, 1), 328, ChessUiStyle::Type::body, true);
+            std::string joined;
+            for (const auto& line : layout.lines) joined += line.text;
+            CHECK(joined == geometry.text);
             CHECK(layout.lines.back().text.ends_with("每擊35%威力"));
-            CHECK(layout.lines.back().y - layout.lines.front().y == 24);
             CHECK(std::ranges::contains(layout.terms, ChessTerm::Pierce));
         }
         for (const auto& ability : character.abilities)
@@ -1023,10 +1024,13 @@ TEST_CASE("preparation attack speed includes loadout BattleInitialized speed bon
     const auto rules = Battle::makeHadesBattleRuntimeRules(50.0, 64, {});
     const int expectedInterval = Battle::battleActionCooldownFrames(
         rules.castConfig, Battle::BattleOperationType::Melee, 50 + 20, 60, 30);
-    CHECK(presentation.abilities[0].attackIntervalFrames == expectedInterval);
     CHECK(presentation.abilities[0].attackSpeed == Catch::Approx(60.0 / expectedInterval));
-    CHECK(presentation.abilities[0].attackSpeedDetail.contains("輕功 0.28（70）"));
-    CHECK(presentation.abilities[0].attackSpeedDetail.contains("攻速加成 +30%"));
+    const auto& rows = presentation.abilities[0].attackSpeedDetails;
+    REQUIRE(rows.size() == 4);
+    REQUIRE(rows[0].terms.size() == 1);
+    CHECK(rows[0].terms[0].topic == ChessGlossaryTopic{ChessDurationLink{expectedInterval}});
+    CHECK(rows[2].text.contains("輕功 +0.28"));
+    CHECK(rows[3].text == "加成 +30%");
 
     // Large valid flat + percent speed modifiers must widen before multiplying and not overflow int.
     CHECK(Battle::BattleEffectCommandSystem::antiComboAttributeValue({

@@ -108,15 +108,26 @@ TEST_CASE("full bench replacement preserves its slot and overflow can be saved a
     for (int id = 20; id < 30; ++id)
         checkpoint.state.roster.emplace(id, ChessSessionPiece{.instanceId = id, .roleId = id, .star = 3});
     checkpoint.state.nextChessInstanceId = 30;
-    std::swap(checkpoint.state.formationSlots[4], checkpoint.state.formationSlots[10]);
+    std::swap(checkpoint.state.formationSlots[4], checkpoint.state.formationSlots[1]);
     REQUIRE(checkpoint.restore(session) == ChessCheckpointError::None);
+    ChessPreparationRosterOrder order;
+    order.reconcile(session.state());
     const auto beforeSlots = session.state().formationSlots;
     const auto replace = chessPreparationReplacement(session.state(), 20, 5);
     REQUIRE(session.submitAndDrain(replace).accepted);
+    order.applyFormationOrder(replace);
+    order.reconcile(session.state());
+    auto expectedSlots = beforeSlots;
+    expectedSlots[1] = 20;
+    CHECK(session.state().formationSlots == expectedSlots);
+    CHECK(order.deployed[1] == 20);
+    const auto reorder = order.reorder(session.state(), 3, 3);
+    REQUIRE(reorder);
+    CHECK(reorder->chessInstanceIds[1] == 20);
+    CHECK(reorder->chessInstanceIds[2] == 4);
+    CHECK(reorder->chessInstanceIds[3] == 3);
     CHECK(session.observe().deployedCount == 11);
     CHECK(session.observe().deploymentOverflow == 1);
-    CHECK(session.state().formationSlots[10] == 20);
-    for (int i = 0; i < 10; ++i) CHECK(session.state().formationSlots[i] == beforeSlots[i]);
     CHECK(session.validateAction({ChessActionType::PrepareBattle}) == ChessRuleErrorCode::DeploymentLimitExceeded);
     ChessAction challenge;
     challenge.type = ChessActionType::StartChallenge;
@@ -739,5 +750,5 @@ TEST_CASE("reward lineup model summarizes formation order, equipment names, and 
     REQUIRE_FALSE(lineup.synergies.empty());
     CHECK(lineup.synergies[0].comboId == 10);
     CHECK(lineup.synergies[0].active);
-    CHECK(lineup.synergies[0].count == 2);
+    CHECK(lineup.synergies[0].count == "2/3");
 }

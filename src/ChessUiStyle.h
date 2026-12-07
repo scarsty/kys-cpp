@@ -110,6 +110,8 @@ enum class Icon : int
     AttackFormFan,
     AttackFormRing,
     AttackFormChain,
+    Bookmark,
+    BookmarkFilled,
 };
 
 inline int iconId(Icon icon) { return static_cast<int>(icon); }
