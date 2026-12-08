@@ -18,7 +18,7 @@ public:
 
     //继承自基类的函数
     virtual void draw() override;
-    virtual void dealEvent(EngineEvent& e) override;     //战场主循环
+    virtual void dealEvent(EngineEvent& e) override;    //战场主循环
     void updateFrame() override;
     virtual void dealEvent2(EngineEvent& e) override;    //用于停止自动
     virtual void onEntrance() override;
@@ -35,8 +35,6 @@ protected:
     std::shared_ptr<Button> button_item_;
     std::shared_ptr<TextBox> show_auto_;
     std::vector<std::shared_ptr<Head>> team_heads_;
-
-    void layoutTeamHeads();
 
     void renderExtraRoleInfo(Role* r, int x, int y) override;
     //int calHurt(Role* r0, Role* r1);
@@ -61,13 +59,31 @@ protected:
     void makeSpecialMagicEffect();
 
 private:
+    struct EnemyHitRegion
+    {
+        Role* role;
+        Rect sprite;
+        Point feet;
+        Pointf position;
+    };
+
+    struct MoveOrder
+    {
+        std::vector<Point> path;
+        int blocked_frames = 0;
+        std::size_t segment = 0;
+    };
+
     std::vector<Role*> selected_roles_;
+    std::vector<EnemyHitRegion> enemy_hit_regions_;
     bool selecting_ = false;
     bool panning_ = false;
     bool pan_dragged_ = false;
+    bool hid_system_cursor_ = false;
     Point pan_start_;
     std::unordered_map<Role*, Role*> attack_targets_;
     std::unordered_map<Role*, Role*> retaliation_targets_;
+    std::unordered_map<Role*, MoveOrder> move_orders_;
     double camera_update_ticks_ = 0;
     int simulation_tick_ = 0;
     int simulation_frame_ = 0;
@@ -75,9 +91,21 @@ private:
     Point selection_end_;
 
     void handleSelectionEvent(EngineEvent& e);
+    void issueMoveOrder(int x, int y);
+    bool canMoveDirectly(Role* role, Point destination);
+    bool followMoveOrder(Role* role);
+    void adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info) override;
+    Role* enemyAt(int x, int y) const;
+    void drawAttackCursor();
+    void setAttackCursorActive(bool active);
     Rect selectionRect() const;
     void updateEdgeScroll();
     void clampCameraPosition();
-    void drawSelectedHeadFrame(const std::shared_ptr<Head>& head);
+    void drawBattleHUD();
+    Point minimapPosition(Pointf position, const Rect& bounds) const;
+    int hudTop() const;
+    bool isAttackTargetValid(const Role* role, Role* target) const;
+    static int attackRange(const Magic* magic);
+    Role* defenseTarget(Role* role, Role* preferred, Role* nearest) const;
     Role* commandTarget(Role* role);
 };

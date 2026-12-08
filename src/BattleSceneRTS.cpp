@@ -25,7 +25,6 @@ BattleSceneRTS::BattleSceneRTS()
         addChild(h, 10, 10 + (i++) * 80);
         h->setVisible(false);
     }
-    heads_[0]->setVisible(true);
     heads_[0]->setRole(Save::getInstance()->getRole(0));
 
     menu_ = std::make_shared<Menu>();
@@ -79,16 +78,8 @@ BattleSceneRTS::~BattleSceneRTS()
 
 void BattleSceneRTS::draw()
 {
-    layoutTeamHeads();
+    enemy_hit_regions_.clear();
     drawClassicPresentation();
-    for (auto& head : heads_)
-    {
-        drawSelectedHeadFrame(head);
-    }
-    for (auto& head : team_heads_)
-    {
-        drawSelectedHeadFrame(head);
-    }
     if (selecting_)
     {
         auto rect = selectionRect();
@@ -101,6 +92,105 @@ void BattleSceneRTS::draw()
             engine->renderSquareTexture(&edge, { 80, 220, 100, 255 }, 220);
         }
     }
+    drawBattleHUD();
+    drawAttackCursor();
+}
+
+void BattleSceneRTS::adjustClassicRoleDrawInfo(Role* role, ClassicDrawInfo& info)
+{
+    if (result_ >= 0 || role->Dead || role->Team == 0) { return; }
+    auto texture = TextureManager::getInstance()->getTexture(info.path, info.num);
+    if (!texture) { return; }
+    texture->load();
+    if (!texture->getTexture()) { return; }
+
+    auto engine = Engine::getInstance();
+    const float scale_x = float(engine->getUIWidth()) / (2 * render_center_x_);
+    const float scale_y = float(engine->getUIHeight()) / (2 * render_center_y_);
+    // Match the classic scene crop and the sprite's texture anchor.
+    const int x = int(info.p.x) - int(pos_.x - render_center_x_ - x_);
+    const int y = int(info.p.y / 2 - info.p.z) - int(pos_.y / 2 - render_center_y_ - y_);
+    const int left = int(std::floor((x - texture->dx) * scale_x));
+    const int top = int(std::floor((y - texture->dy) * scale_y));
+    const int right = int(std::ceil((x - texture->dx + texture->w) * scale_x));
+    const int bottom = int(std::ceil((y - texture->dy + texture->h) * scale_y));
+    enemy_hit_regions_.push_back({ role, { left, top, right - left, bottom - top },
+        { int(x * scale_x), int(y * scale_y) }, info.p });
+}
+
+Role* BattleSceneRTS::enemyAt(int x, int y) const
+{
+    if (result_ >= 0 || y >= hudTop()) { return nullptr; }
+    const EnemyHitRegion* front = nullptr;
+    Role* nearest_feet = nullptr;
+    float nearest_distance = 30.0f;
+    for (const auto& region : enemy_hit_regions_)
+    {
+        if (region.role->Dead) { continue; }
+        const auto& rect = region.sprite;
+        if (x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h)
+        {
+            if (!front || region.position.y > front->position.y
+                || (region.position.y == front->position.y && region.position.x > front->position.x))
+            {
+                front = &region;
+            }
+        }
+        const float distance = std::hypot(float(region.feet.x - x), float(region.feet.y - y));
+        if (distance < nearest_distance)
+        {
+            nearest_distance = distance;
+            nearest_feet = region.role;
+        }
+    }
+    return front ? front->role : nearest_feet;
+}
+
+void BattleSceneRTS::drawAttackCursor()
+{
+    auto engine = Engine::getInstance();
+    int x = 0, y = 0;
+    bool active = false;
+    if (!selecting_ && !panning_ && getCurrentTopDraw().get() == this
+        && SDL_GetKeyboardFocus() == engine->getWindow() && SDL_GetMouseFocus() == engine->getWindow())
+    {
+        int wx = 0, wy = 0;
+        engine->getMouseState(wx, wy);
+        active = engine->windowToUISpace(wx, wy, x, y) && enemyAt(x, y);
+    }
+    setAttackCursorActive(active);
+    if (!active) { return; }
+
+    constexpr double rotation_ms = 1600;
+    constexpr int radius = 10;
+    const double phase = std::fmod(Engine::getTicks(), rotation_ms) * (2 * M_PI / rotation_ms);
+    for (int arc = 0; arc < 4; ++arc)
+    {
+        for (int dot = 0; dot < 5; ++dot)
+        {
+            const double angle = phase + arc * (M_PI / 2) + dot * (M_PI / 16);
+            Rect mark{ x + int(std::lround(radius * std::cos(angle))) - 1,
+                y + int(std::lround(radius * std::sin(angle))) - 1, 2, 2 };
+            engine->renderSquareTexture(&mark, { 255, 80, 64, 255 }, 255);
+        }
+    }
+}
+
+void BattleSceneRTS::setAttackCursorActive(bool active)
+{
+    if (active && !hid_system_cursor_ && SDL_CursorVisible())
+    {
+        hid_system_cursor_ = SDL_HideCursor();
+        if (!hid_system_cursor_) { LOG("Cannot hide RTS cursor: {}\n", SDL_GetError()); }
+    }
+    else if (!active && hid_system_cursor_)
+    {
+        if (SDL_ShowCursor()) { hid_system_cursor_ = false; }
+        else
+        {
+            LOG("Cannot restore RTS cursor: {}\n", SDL_GetError());
+        }
+    }
 }
 
 Rect BattleSceneRTS::selectionRect() const
@@ -109,22 +199,101 @@ Rect BattleSceneRTS::selectionRect() const
         abs(selection_end_.x - selection_start_.x), abs(selection_end_.y - selection_start_.y) };
 }
 
-void BattleSceneRTS::drawSelectedHeadFrame(const std::shared_ptr<Head>& head)
+int BattleSceneRTS::hudTop() const
 {
-    auto role = head->getRole();
-    if (!role || role->Dead || std::find(selected_roles_.begin(), selected_roles_.end(), role) == selected_roles_.end())
+    return Engine::getInstance()->getUIHeight() * 3 / 4;
+}
+
+void BattleSceneRTS::drawBattleHUD()
+{
+    auto engine = Engine::getInstance();
+    const int width = engine->getUIWidth();
+    const int top = hudTop();
+    const int height = engine->getUIHeight() - top;
+    Rect panel = { 0, top, width, height };
+    engine->renderSquareTexture(&panel, { 0, 0, 0, 255 }, 190);
+    Rect border = { 0, top, width, 2 };
+    engine->renderSquareTexture(&border, { 100, 110, 110, 255 }, 210);
+    const int map_size = (std::min)(height - 20, width / 4 - 20);
+    Rect map = { 10, top + 10, map_size, map_size };
+    engine->renderSquareTexture(&map, { 65, 70, 70, 255 }, 255);
+    Rect map_inner = { map.x + 2, map.y + 2, map.w - 4, map.h - 4 };
+    engine->renderSquareTexture(&map_inner, { 15, 23, 20, 255 }, 255);
+    for (int gx = 0; gx < COORD_COUNT; gx++)
     {
-        return;
+        for (int gy = 0; gy < COORD_COUNT; gy++)
+        {
+            if (earth_layer_.data(gx, gy) <= 0) { continue; }
+            auto point = minimapPosition(pos45To90(gx, gy), map_inner);
+            Rect cell = { point.x, point.y, (std::max)(1, map_inner.w / COORD_COUNT),
+                (std::max)(1, map_inner.w / (COORD_COUNT * 2)) };
+            Color color = { 45, 60, 45, 255 };
+            if (building_layer_.data(gx, gy) > 0) { color = { 100, 105, 95, 255 }; }
+            engine->renderSquareTexture(&cell, color, 255);
+        }
     }
-    int x = 0;
-    int y = 0;
-    head->getPosition(x, y);
-    Rect edges[] = { { x - 2, y - 2, 254, 2 }, { x - 2, y + 90, 254, 2 },
-        { x - 2, y, 2, 90 }, { x + 250, y, 2, 90 } };
-    for (auto& edge : edges)
+    for (auto role : battle_roles_)
     {
-        Engine::getInstance()->renderSquareTexture(&edge, { 80, 220, 100, 255 }, 255);
+        if (!role || role->Dead) { continue; }
+        auto point = minimapPosition(role->Pos, map_inner);
+        Rect dot = { std::clamp(point.x - 2, map_inner.x, map_inner.x + map_inner.w - 5),
+            std::clamp(point.y - 2, map_inner.y, map_inner.y + map_inner.h - 5), 5, 5 };
+        Color color = { 70, 240, 90, 255 };
+        if (role->Team != 0) { color = { 245, 65, 55, 255 }; }
+        engine->renderSquareTexture(&dot, color, 255);
     }
+
+    const int left = width / 4 + 10;
+    const int right = width * 3 / 4 - 10;
+    constexpr int card_width = 64;
+    constexpr int card_height = 88;
+    const int columns = (std::max)(1, (right - left) / (card_width + 8));
+    const int rows = (std::max)(1, (height - 16) / (card_height + 8));
+    int index = 0;
+    for (auto role : selected_roles_)
+    {
+        if (!role || role->Dead) { continue; }
+        if (index >= columns * rows)
+        {
+            Font::getInstance()->draw("...", 16, right - 24, top + height - 22, { 200, 220, 200, 255 });
+            break;
+        }
+        const int x = left + (index % columns) * (card_width + 8);
+        const int y = top + 8 + (index / columns) * (card_height + 8);
+        Rect card = { x, y, card_width, card_height };
+        engine->renderSquareTexture(&card, { 65, 150, 85, 255 }, 255);
+        Rect inside = { x + 2, y + 2, card_width - 4, card_height - 4 };
+        engine->renderSquareTexture(&inside, { 15, 20, 18, 255 }, 255);
+        auto portrait = TextureManager::getInstance()->getTexture("head", role->HeadID);
+        if (portrait)
+        {
+            portrait->load();
+            const double scale = 56.0 / (std::max)(1, (std::max)(portrait->w, portrait->h));
+            TextureManager::getInstance()->renderTexture(portrait, x + 4, y + 3,
+                { { 255, 255, 255, 255 }, 255, scale, scale });
+        }
+        const int values[] = { role->HP, role->MP, role->PhysicalPower };
+        const int maxima[] = { role->MaxHP, role->MaxMP, Role::getMaxValue()->PhysicalPower };
+        const Color colors[] = { { 65, 220, 85, 255 }, { 70, 145, 245, 255 }, { 240, 195, 55, 255 } };
+        for (int bar = 0; bar < 3; bar++)
+        {
+            Rect background = { x + 4, y + 62 + bar * 7, 56, 5 };
+            engine->renderSquareTexture(&background, { 50, 50, 50, 255 }, 255);
+            Rect fill = background;
+            fill.w = int(56.0 * std::clamp(values[bar] / double((std::max)(1, maxima[bar])), 0.0, 1.0));
+            if (fill.w > 0) { engine->renderSquareTexture(&fill, colors[bar], 255); }
+        }
+        index++;
+    }
+    Rect divider = { width * 3 / 4, top + 8, 1, height - 16 };
+    engine->renderSquareTexture(&divider, { 90, 100, 95, 255 }, 180);
+}
+
+Point BattleSceneRTS::minimapPosition(Pointf position, const Rect& bounds) const
+{
+    const float scale = float(bounds.w - 4) / (COORD_COUNT * TILE_W * 2);
+    return { bounds.x + 2 + int(position.x * scale),
+        bounds.y + bounds.h / 2 + int((position.y / 2 - COORD_COUNT * TILE_W / 2.0f) * scale) };
 }
 
 void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
@@ -142,6 +311,12 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
     }
     if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == BUTTON_RIGHT)
     {
+        int mx = 0;
+        int my = 0;
+        if (!Engine::getInstance()->windowToUISpace(e.button.x, e.button.y, mx, my) || my >= hudTop())
+        {
+            return;
+        }
         selecting_ = false;
         panning_ = true;
         pan_dragged_ = false;
@@ -154,28 +329,21 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
             int mx = 0;
             int my = 0;
             auto engine = Engine::getInstance();
-            if (engine->windowToUISpace(e.button.x, e.button.y, mx, my))
+            if (engine->windowToUISpace(e.button.x, e.button.y, mx, my) && my < hudTop())
             {
-                Role* target = nullptr;
-                float nearest = 30.0f;
-                for (auto r : battle_roles_)
-                {
-                    if (!r || r->Dead || r->Team == 0) { continue; }
-                    float sx = (int(r->Pos.x) - int(pos_.x - render_center_x_)) * float(engine->getUIWidth()) / (2 * render_center_x_);
-                    float sy = (int(r->Pos.y / 2 - r->Pos.z) - int(pos_.y / 2 - render_center_y_)) * float(engine->getUIHeight()) / (2 * render_center_y_);
-                    float distance = std::hypot(sx - mx, sy - 25 - my);
-                    if (distance < nearest)
-                    {
-                        nearest = distance;
-                        target = r;
-                    }
-                }
-                if (target)
+                if (auto target = enemyAt(mx, my))
                 {
                     for (auto r : selected_roles_)
                     {
-                        if (!r->Dead) { attack_targets_[r] = target; }
+                        if (r->Dead) { continue; }
+                        move_orders_.erase(r);
+                        attack_targets_[r] = target;
+                        retaliation_targets_.erase(r);
                     }
+                }
+                else
+                {
+                    issueMoveOrder(mx, my);
                 }
             }
         }
@@ -220,6 +388,7 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
     }
     if (e.type == EVENT_MOUSE_BUTTON_DOWN && e.button.button == BUTTON_LEFT && !panning_)
     {
+        if (my >= hudTop()) { return; }
         for (auto& head : heads_)
         {
             if (head->inSide(wx, wy))
@@ -242,13 +411,11 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
     {
         return;
     }
-    selection_end_ = { mx, my };
+    selection_end_ = { mx, (std::min)(my, hudTop() - 1) };
     if (e.type == EVENT_MOUSE_BUTTON_UP && e.button.button == BUTTON_LEFT)
     {
         auto rect = selectionRect();
         selected_roles_.clear();
-        attack_targets_.clear();
-        retaliation_targets_.clear();
         auto engine = Engine::getInstance();
         for (auto r : battle_roles_)
         {
@@ -258,13 +425,170 @@ void BattleSceneRTS::handleSelectionEvent(EngineEvent& e)
             }
             float sx = (int(r->Pos.x) - int(pos_.x - render_center_x_ - x_)) * float(engine->getUIWidth()) / (2 * render_center_x_);
             float sy = (int(r->Pos.y / 2) - int(pos_.y / 2 - render_center_y_ - y_)) * float(engine->getUIHeight()) / (2 * render_center_y_);
-            if (sx >= rect.x && sx <= rect.x + rect.w && sy >= rect.y && sy <= rect.y + rect.h)
+            if (sy < hudTop() && sx >= rect.x && sx <= rect.x + rect.w && sy >= rect.y && sy <= rect.y + rect.h)
             {
                 selected_roles_.push_back(r);
             }
         }
         selecting_ = false;
     }
+}
+
+void BattleSceneRTS::issueMoveOrder(int x, int y)
+{
+    if (selected_roles_.empty()) { return; }
+    auto engine = Engine::getInstance();
+    const auto tile = pos90To45(int(pos_.x - render_center_x_ - x_) + x * (2.0 * render_center_x_) / engine->getUIWidth(),
+        2 * (int(pos_.y / 2 - render_center_y_ - y_) + y * (2.0 * render_center_y_) / engine->getUIHeight()));
+    if (!canWalk45(tile.x, tile.y)) { return; }
+
+    std::vector<Point> destinations;
+    constexpr int spread = 6;
+    for (int d = 0; d <= spread; ++d)
+    {
+        for (int dx = -d; dx <= d; ++dx)
+        {
+            for (int dy = -d; dy <= d; ++dy)
+            {
+                if (abs(dx) + abs(dy) == d && canWalk45(tile.x + dx, tile.y + dy))
+                {
+                    destinations.emplace_back(tile.x + dx, tile.y + dy);
+                }
+            }
+        }
+    }
+    for (auto role : selected_roles_)
+    {
+        if (role->Dead) { continue; }
+        const auto start = pos90To45(role->Pos.x, role->Pos.y);
+        auto assigned = destinations.end();
+        for (auto candidate = destinations.begin(); candidate != destinations.end(); ++candidate)
+        {
+            auto goal = pos45To90(candidate->x, candidate->y);
+            if (std::any_of(battle_roles_.begin(), battle_roles_.end(), [&](Role* other)
+                    {
+                        return other != role && !other->Dead && EuclidDis(goal, other->Pos) < TILE_W * 1.5;
+                    }))
+            {
+                continue;
+            }
+            FindWay(start.x, start.y, candidate->x, candidate->y);
+            if (way_que_.empty()) { continue; }
+            assigned = candidate;
+            break;
+        }
+        if (assigned == destinations.end())
+        {
+            LOG("No reachable RTS move destination for {} near ({}, {})\n", role->Name, tile.x, tile.y);
+            continue;
+        }
+        attack_targets_.erase(role);
+        retaliation_targets_.erase(role);
+        move_orders_.insert_or_assign(role, MoveOrder{ std::move(way_que_) });
+        role->FindingWay = 0;
+        auto goal = pos45To90(assigned->x, assigned->y);
+        std::erase_if(destinations, [&](const Point& candidate)
+            {
+                return EuclidDis(goal, pos45To90(candidate.x, candidate.y)) < TILE_W * 1.5;
+            });
+    }
+}
+
+bool BattleSceneRTS::canMoveDirectly(Role* role, Point destination)
+{
+    const auto goal = pos45To90(destination.x, destination.y);
+    const auto delta = goal - role->Pos;
+    const double length_sq = double(delta.x) * delta.x + double(delta.y) * delta.y;
+    if (length_sq == 0) { return true; }
+
+    const int separation = TILE_W * 1.5;
+    for (auto other : battle_roles_)
+    {
+        if (other == role || other->Dead) { continue; }
+        const auto offset = other->Pos - role->Pos;
+        const double along = double(offset.x) * delta.x + double(offset.y) * delta.y;
+        if (along <= 0) { continue; }    // Existing overlap is fine when moving apart.
+        const double t = std::min(along / length_sq, 1.0);
+        if (EuclidDis(offset.x - t * delta.x, offset.y - t * delta.y) < separation) { return false; }
+    }
+
+    auto tile = pos90To45(role->Pos.x, role->Pos.y);
+    const auto from = role->Pos - pos45To90(tile.x, tile.y);
+    const double x = tile.x + (double(from.x) + from.y) / (2 * TILE_W);
+    const double y = tile.y + (double(from.y) - from.x) / (2 * TILE_W);
+    const int step_x = destination.x >= x ? 1 : -1;
+    const int step_y = destination.y >= y ? 1 : -1;
+    // Check every tile boundary along the straight segment, including both sides of a corner.
+    while (tile.x != destination.x || tile.y != destination.y)
+    {
+        double tx = 2;
+        double ty = 2;
+        if (tile.x != destination.x) { tx = (tile.x + 0.5 * step_x - x) / (destination.x - x); }
+        if (tile.y != destination.y) { ty = (tile.y + 0.5 * step_y - y) / (destination.y - y); }
+        if (std::abs(tx - ty) < 1e-9)
+        {
+            if (!canWalk45(tile.x + step_x, tile.y) || !canWalk45(tile.x, tile.y + step_y)) { return false; }
+        }
+        if (tx <= ty + 1e-9) { tile.x += step_x; }
+        if (ty <= tx + 1e-9) { tile.y += step_y; }
+        if (!canWalk45(tile.x, tile.y)) { return false; }
+    }
+    return true;
+}
+
+bool BattleSceneRTS::followMoveOrder(Role* role)
+{
+    const auto it = move_orders_.find(role);
+    if (it == move_orders_.end()) { return false; }
+    if (role->Dead)
+    {
+        move_orders_.erase(it);
+        return true;
+    }
+    if (role->Frozen || role->CoolDown || role->Pos.z > 0 || role->Velocity.norm() >= 0.1) { return true; }
+
+    auto& order = it->second;
+    while (!order.path.empty())
+    {
+        if (order.segment == 0)
+        {
+            const auto next = std::find_if(order.path.begin(), order.path.end(), [&](Point tile)
+                {
+                    return canMoveDirectly(role, tile);
+                });
+            order.segment = next == order.path.end() ? order.path.size() : next - order.path.begin() + 1;
+        }
+        const auto tile = order.path[order.segment - 1];
+        auto direction = pos45To90(tile.x, tile.y) - role->Pos;
+        direction.z = 0;
+        const double distance = direction.norm();
+        if (distance < 0.1)
+        {
+            order.path.resize(order.segment - 1);
+            order.segment = 0;
+            continue;
+        }
+        role->RealTowards = direction.normTo(1);
+        const auto next = role->Pos + role->RealTowards * std::min(distance, role->Speed / 30.0);
+        if (canWalk90(next, role))
+        {
+            role->OperationType = -1;
+            role->Pos = next;
+            order.blocked_frames = 0;
+        }
+        else
+        {
+            order.segment = 0;
+            if (++order.blocked_frames >= 45)
+            {
+                LOG("RTS move order blocked for {}\n", role->Name);
+                move_orders_.erase(it);
+            }
+        }
+        return true;
+    }
+    move_orders_.erase(it);
+    return true;
 }
 
 void BattleSceneRTS::clampCameraPosition()
@@ -279,8 +603,9 @@ void BattleSceneRTS::updateEdgeScroll()
     const double elapsed = std::clamp(now - camera_update_ticks_, 0.0, 50.0) / 1000.0;
     camera_update_ticks_ = now;
     auto engine = Engine::getInstance();
+    auto window = engine->getWindow();
     if (selecting_ || panning_ || result_ >= 0
-        || SDL_GetKeyboardFocus() != engine->getWindow() || SDL_GetMouseFocus() != engine->getWindow())
+        || SDL_GetKeyboardFocus() != window)
     {
         return;
     }
@@ -288,11 +613,35 @@ void BattleSceneRTS::updateEdgeScroll()
     int wy = 0;
     int mx = 0;
     int my = 0;
-    engine->getMouseState(wx, wy);
-    if (!engine->windowToUISpace(wx, wy, mx, my))
+    if (SDL_GetMouseFocus() == window)
     {
-        return;
+        engine->getMouseState(wx, wy);
     }
+    else
+    {
+#ifdef __EMSCRIPTEN__
+        return;    // Browsers do not expose the global pointer position.
+#else
+        int window_x = 0;
+        int window_y = 0;
+        if (!SDL_GetWindowPosition(window, &window_x, &window_y)) { return; }
+        float global_x = 0;
+        float global_y = 0;
+        SDL_ClearError();
+        SDL_GetGlobalMouseState(&global_x, &global_y);
+        if (*SDL_GetError()) { return; }
+        wx = int(std::floor(global_x - window_x));
+        wy = int(std::floor(global_y - window_y));
+#endif
+    }
+    int viewport_x = 0;
+    int viewport_y = 0;
+    int viewport_width = 0;
+    int viewport_height = 0;
+    engine->getPresentRect(viewport_x, viewport_y, viewport_width, viewport_height);
+    if (viewport_width <= 0 || viewport_height <= 0 || engine->getUIWidth() <= 0 || engine->getUIHeight() <= 0) { return; }
+    // Clamp just for scrolling; clicks and hover still require an in-viewport position.
+    engine->windowToUISpace(wx, wy, mx, my, true);
     constexpr int edge_width = 20;
     constexpr float scroll_speed = 600.0f;
     Pointf direction;
@@ -318,31 +667,12 @@ void BattleSceneRTS::updateEdgeScroll()
     clampCameraPosition();
 }
 
-void BattleSceneRTS::layoutTeamHeads()
-{
-    constexpr int team_head_width = 250;
-    constexpr int team_head_right_margin = 10;
-    constexpr int team_head_top_margin = 10;
-    constexpr int team_head_row_height = 80;
-    int ui_width = Engine::getInstance()->getUIWidth();
-    int ui_height = Engine::getInstance()->getUIHeight();
-    int x = ui_width - team_head_width - team_head_right_margin;
-    for (int i = 0; i < int(team_heads_.size()); i++)
-    {
-        team_heads_[i]->setPosition(x, team_head_top_margin + team_head_row_height * i);
-    }
-    for (int i = 0; i < int(head_boss_.size()); i++)
-    {
-        auto& head = head_boss_[i];
-        head->setPosition(ui_width / 2 - head->getWidth() / 2, ui_height - 50 - 25 * i);
-    }
-}
-
 void BattleSceneRTS::dealEvent(EngineEvent& e)
 {
     handleSelectionEvent(e);
     if (e.type == EVENT_KEY_UP && e.key.key == K_ESCAPE)
     {
+        setAttackCursorActive(false);
         auto menu = std::make_shared<MenuText>();
         menu->setStrings({ "確認", "取消" });
         menu->setPosition(400, 300);
@@ -409,6 +739,10 @@ void BattleSceneRTS::onEntrance()
     shake_ = 0;
     dying_ = nullptr;
     selected_roles_.clear();
+    enemy_hit_regions_.clear();
+    attack_targets_.clear();
+    retaliation_targets_.clear();
+    move_orders_.clear();
     calViewRegion();
     Audio::getInstance()->playMusic(info_->Music);
     //注意此时才能得到窗口的大小，用来设置头像的位置
@@ -532,21 +866,6 @@ void BattleSceneRTS::onEntrance()
             r->Auto = 1;
         }
     }
-    int i = 0;
-    for (auto r : friends_)
-    {
-        if (r && r != heads_[0]->getRole())
-        {
-            auto head = std::make_shared<Head>();
-            head->setRole(r);
-            head->setAlwaysLight(true);
-            team_heads_.push_back(head);
-            addChild(head);
-            i++;
-        }
-    }
-    layoutTeamHeads();
-
     //head_self_->setRole(role_);
 
     for (int i = 0; i < button_magics_.size(); i++)
@@ -570,6 +889,7 @@ void BattleSceneRTS::onEntrance()
 
 void BattleSceneRTS::onExit()
 {
+    setAttackCursorActive(false);
 }
 
 void BattleSceneRTS::backRun1()
@@ -715,9 +1035,14 @@ void BattleSceneRTS::backRun1()
                     Audio::getInstance()->playESound(ae.UsingMagic->EffectID);
                 }
                 ae.Defender[r]++;
-                if (r->Team == 0)
+                if (r->Team == 0 && isAttackTargetValid(r, ae.Attacker))
                 {
-                    retaliation_targets_[r] = ae.Attacker;
+                    auto order = attack_targets_.find(r);
+                    if (order == attack_targets_.end() || !isAttackTargetValid(r, order->second))
+                    {
+                        if (order != attack_targets_.end()) { attack_targets_.erase(order); }
+                        retaliation_targets_[r] = ae.Attacker;
+                    }
                 }
                 r->Frozen = 20;
                 r->Shake = 20;
@@ -1058,6 +1383,10 @@ void BattleSceneRTS::Action(Role* r)
             else if (ae.OperationType == 2)
             {
                 auto r0 = commandTarget(r);
+                if (r->Team == 0 && !attack_targets_.contains(r))
+                {
+                    r0 = defenseTarget(r, r0, findNearestEnemy(r->Team, r->Pos));
+                }
                 if (r0)
                 {
                     ae.Velocity = r0->Pos - r->Pos;
@@ -1167,6 +1496,12 @@ void BattleSceneRTS::Action(Role* r)
     }
 }
 
+bool BattleSceneRTS::isAttackTargetValid(const Role* role, Role* target) const
+{
+    return target && std::find(battle_roles_.begin(), battle_roles_.end(), target) != battle_roles_.end()
+        && !target->Dead && target->Team != role->Team;
+}
+
 Role* BattleSceneRTS::commandTarget(Role* role)
 {
     if (role->Team != 0)
@@ -1178,8 +1513,7 @@ Role* BattleSceneRTS::commandTarget(Role* role)
         auto it = targets->find(role);
         if (it == targets->end()) { continue; }
         auto target = it->second;
-        if (std::find(battle_roles_.begin(), battle_roles_.end(), target) != battle_roles_.end()
-            && !target->Dead && target->Team != role->Team)
+        if (isAttackTargetValid(role, target))
         {
             return target;
         }
@@ -1188,17 +1522,48 @@ Role* BattleSceneRTS::commandTarget(Role* role)
     return nullptr;
 }
 
+int BattleSceneRTS::attackRange(const Magic* magic)
+{
+    if (magic)
+    {
+        if (magic->AttackAreaType == 3) { return 180; }
+        if (magic->AttackAreaType == 1 || magic->AttackAreaType == 2) { return 300; }
+    }
+    return TILE_W * 3;
+}
+
+Role* BattleSceneRTS::defenseTarget(Role* role, Role* preferred, Role* nearest) const
+{
+    const int range = attackRange(role->UsingMagic);
+    if (preferred && EuclidDis(role->Pos, preferred->Pos) <= range) { return preferred; }
+    if (nearest && EuclidDis(role->Pos, nearest->Pos) <= range) { return nearest; }
+    return nullptr;
+}
+
 void BattleSceneRTS::AI(Role* r)
 {
-    if (r->Team == 0 && !commandTarget(r))
-    {
-        return;
-    }
+    if (followMoveOrder(r)) { return; }
     if ((r != role_ || r->Auto)
         && r->Dead == 0)
     {
         if (r->CoolDown == 0)
         {
+            auto r0 = commandTarget(r);
+            const bool defending = r->Team == 0 && !attack_targets_.contains(r);
+            Role* nearest = nullptr;
+            double nearest_distance = 0;
+            if (defending)
+            {
+                nearest = findNearestEnemy(r->Team, r->Pos);
+                if (!nearest) { return; }
+                nearest_distance = EuclidDis(r->Pos, nearest->Pos);
+            }
+            const auto canDefendWith = [&](Magic* magic)
+            {
+                return nearest_distance <= attackRange(magic)
+                    && (r != role_ || r->getEquipMagicOfRoleIndex(magic) != 3);
+            };
+            if (defending && r->UsingMagic && !canDefendWith(r->UsingMagic)) { r->UsingMagic = nullptr; }
             if (r->UsingMagic == nullptr)
             {
                 if (r == role_)    //主角只能使用已装备的武学，几率相同
@@ -1207,7 +1572,7 @@ void BattleSceneRTS::AI(Role* r)
                     for (auto i : r->EquipMagic)
                     {
                         auto m = Save::getInstance()->getMagic(i);
-                        if (m && r->getMagicOfRoleIndex(m) >= 0)
+                        if (m && r->getMagicOfRoleIndex(m) >= 0 && (!defending || canDefendWith(m)))
                         {
                             v.push_back(m);
                         }
@@ -1222,11 +1587,18 @@ void BattleSceneRTS::AI(Role* r)
                 {
                     //其他ai可以使用所有武学
                     auto v = r->getLearnedMagics();
+                    if (defending)
+                    {
+                        std::erase_if(v, [&](Magic* magic)
+                            {
+                                return !canDefendWith(magic);
+                            });
+                    }
                     if (v.size() == 1)
                     {
                         r->UsingMagic = v[0];
                     }
-                    else if (v.size() >= 0)
+                    else if (!v.empty())
                     {
                         std::vector<double> hurt;
                         double sum = 0;
@@ -1249,18 +1621,17 @@ void BattleSceneRTS::AI(Role* r)
                     }
                 }
             }
-            auto r0 = commandTarget(r);
+            if (defending)
+            {
+                if (!r->UsingMagic) { return; }
+                r0 = defenseTarget(r, r0, nearest);
+            }
             if (r0)
             {
                 r->RealTowards = r0->Pos - r->Pos;
                 //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
                 r->RealTowards.normTo(1);
-                int dis = TILE_W * 3;
-                if (r->UsingMagic)
-                {
-                    if (r->UsingMagic->AttackAreaType == 3) { dis = 180; }
-                    if (r->UsingMagic->AttackAreaType == 1 || r->UsingMagic->AttackAreaType == 2) { dis = 300; }
-                }
+                const int dis = attackRange(r->UsingMagic);
                 double speed = r->Speed / 30.0;
                 if (EuclidDis(r->Pos, r0->Pos) > dis)
                 {
@@ -1271,27 +1642,8 @@ void BattleSceneRTS::AI(Role* r)
                     auto p = r->Pos + speed * r->RealTowards;
                     if (canWalk90(p, r) && r->FindingWay == 0)
                     {
-                        //能否闪身的条件，似乎比较复杂
-                        if (rand_.rand() < 0.25 && r->Speed >= 60
-                            && (r != role_ && r->UsingMagic
-                                || r == role_ && r->getEquipMagicOfRoleIndex(r->UsingMagic) == 3))
-                        {
-                            r->OperationType = 3;
-                        }
-                        else
-                        {
-                            r->OperationType = -1;
-                        }
-                        if (r->OperationType == 3)
-                        {
-                            r->CoolDown = calCoolDown(r->UsingMagic->MagicType, r->OperationType, r);
-                            r->ActFrame = 0;
-                            r->HaveAction = 1;
-                        }
-                        else
-                        {
-                            r->Pos = p;
-                        }
+                        r->OperationType = -1;
+                        r->Pos = p;
                     }
                     else if (r->Velocity.norm() < 0.1)
                     {
@@ -1301,7 +1653,7 @@ void BattleSceneRTS::AI(Role* r)
                         auto p_enemy45 = pos90To45(r0->Pos.x, r0->Pos.y);
                         calDistanceLayer(p_enemy45.x, p_enemy45.y, dis_layer, 64);
                         auto p_self45 = pos90To45(r->Pos.x, r->Pos.y);
-                        int max_dis45 = 4096;
+                        int max_dis45 = 65;
                         Pointf p_target = r->Pos;
                         for (int x = p_self45.x - 1; x <= p_self45.x + 1; x++)
                         {
@@ -1312,7 +1664,7 @@ void BattleSceneRTS::AI(Role* r)
                                     continue;
                                 }
                                 auto p1 = pos45To90(x, y);
-                                double dis1 = dis_layer.data(x, y) + 1 * (rand_.rand() - rand_.rand());
+                                const int dis1 = dis_layer.data(x, y);
                                 if (canWalk90(p1, r) && dis1 < max_dis45)
                                 {
                                     max_dis45 = dis1;
@@ -1320,34 +1672,13 @@ void BattleSceneRTS::AI(Role* r)
                                 }
                             }
                         }
-                        r->FindingWay = 1;
-                        r->RealTowards = p_target - r->Pos;
-                        if (rand_.rand() < 0.25 && r->Speed >= 60
-                            && (r != role_ && r->UsingMagic
-                                || r == role_ && r->getEquipMagicOfRoleIndex(r->UsingMagic) == 3))
-                        {
-                            r->OperationType = 3;
-                        }
-                        else
+                        r->FindingWay = max_dis45 < 65;
+                        if (r->FindingWay)
                         {
                             r->OperationType = -1;
-                        }
-                        if (r->OperationType == 3)
-                        {
-                            r->CoolDown = calCoolDown(r->UsingMagic->MagicType, r->OperationType, r);
-                            r->ActFrame = 0;
-                            r->HaveAction = 1;
-                        }
-                        else
-                        {
                             r->RealTowards = p_target - r->Pos;
-                            //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-                            auto distance = r->RealTowards.norm();
-                            //r->FaceTowards = readTowardsToFaceTowards(r->RealTowards);
                             r->RealTowards.normTo(1);
-                            //r->Pos = p2;
                             r->Velocity = r->RealTowards * speed;
-                            //todo:r->VelocitytFrame = 3;
                         }
                     }
                 }
@@ -1397,32 +1728,6 @@ void BattleSceneRTS::AI(Role* r)
                                 //text_effects_.push_back(te);
                             }
                         }
-                        else
-                        {
-                            if (r->Team != 0 && r != role_ && rand_.rand() < 0.25)
-                            {
-                                r->OperationType = 3;
-                            }
-                            if (r->OperationType == 3)
-                            {
-                                //随机移动一下，增加一些变数
-                                r->RealTowards.rotate(M_PI * 0.75 * (2 * rand_.rand() - 1));
-                                r->OperationType = 3;
-                                r->CoolDown = calCoolDown(r->UsingMagic->MagicType, r->OperationType, r);
-                                r->ActFrame = 0;
-                                r->HaveAction = 1;
-                                //r->RealTowards *= 3;
-                            }
-                        }
-                        if (!r->HaveAction && (r->Team != 0 || attack_targets_.count(r) != 0))
-                        {
-                            //走两步
-                            r->RealTowards.rotate(M_PI * 0.5 * (2 * rand_.rand() - 1));
-                            //r->FaceTowards = realTowardsToFaceTowards(r->RealTowards);
-                            r->Velocity = r->RealTowards;
-                            r->Velocity.normTo(speed);
-                            //todo:r->VelocitytFrame = 20;
-                        }
                     }
                 }
             }
@@ -1436,14 +1741,14 @@ void BattleSceneRTS::onPressedCancel()
 
 void BattleSceneRTS::renderExtraRoleInfo(Role* r, int x, int y)
 {
-    if (r == nullptr || r->Dead || std::find(selected_roles_.begin(), selected_roles_.end(), r) == selected_roles_.end())
+    if (!r || r->Dead || (r->Team == 0 && std::find(selected_roles_.begin(), selected_roles_.end(), r) == selected_roles_.end()))
     {
         return;
     }
     // 画个血条
     Color outline_color = { 0, 0, 0, 128 };
     Color background_color = { 0, 255, 0, 128 };    // 我方绿色
-    if (r->Team == 1)
+    if (r->Team != 0)
     {
         // 敌方红色
         background_color = { 255, 0, 0, 128 };
@@ -1451,13 +1756,9 @@ void BattleSceneRTS::renderExtraRoleInfo(Role* r, int x, int y)
     int tile_scale = (std::max)(1, TILE_W / TILE_W_0);
     int hp_max_w = 24 * tile_scale;
     int hp_x = x - hp_max_w / 2;
-    int hp_y = y - 60 * tile_scale;
+    int hp_y = y - int(r->Pos.z) - 60 * tile_scale;
     int hp_h = 3 * tile_scale;
-    double perc = ((double)r->HP / r->MaxHP);
-    if (perc < 0)
-    {
-        perc = 0;
-    }
+    const double perc = std::clamp(double(r->HP) / (std::max)(1, r->MaxHP), 0.0, 1.0);
     double alpha = 1;
     if (r->HP <= 0)
     {
