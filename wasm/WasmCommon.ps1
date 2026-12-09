@@ -634,18 +634,6 @@ function Assert-WasmDeploymentArchive
             }
         }
 
-        foreach ($assetName in Get-WasmExcludedGameAssetNames)
-        {
-            if ($null -ne $archive.GetEntry("kys/game/$assetName"))
-            {
-                throw "WASM package contains native-only asset: $assetName"
-            }
-        }
-
-        if ($null -ne $archive.GetEntry('kyschess.wasm'))
-        {
-            throw 'WASM package must contain only the gzip executable, not kyschess.wasm.'
-        }
         if ($archive.GetEntry('kyschess.wasm.gz').Length -gt 25MB)
         {
             throw 'Compressed WASM exceeds the Cloudflare Pages 25 MiB asset limit.'
@@ -663,7 +651,7 @@ function Assert-WasmDeploymentArchive
         }
 
         $seenArchiveFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $seenArchiveDirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $seenArchiveDirs = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $assertValidArchiveSegment = {
             param([string]$Segment, [string]$RawName)
             if ([string]::IsNullOrEmpty($Segment) -or
@@ -672,7 +660,7 @@ function Assert-WasmDeploymentArchive
                 $Segment.Trim() -cne $Segment -or
                 $Segment.EndsWith('.', [System.StringComparison]::Ordinal) -or
                 $Segment -match '[<>:"|?*\x00-\x1F]' -or
-                $Segment -match '^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)')
+                $Segment -match '^(?i:CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])(?:\.|$)')
             {
                 throw "WASM package contains noncanonical archive entry: $RawName"
             }
@@ -689,7 +677,17 @@ function Assert-WasmDeploymentArchive
                 {
                     throw "WASM package has file/directory path collision at: $prefix"
                 }
-                [void]$seenArchiveDirs.Add($prefix)
+                if ($seenArchiveDirs.ContainsKey($prefix))
+                {
+                    if (-not [string]::Equals($seenArchiveDirs[$prefix], $prefix, [System.StringComparison]::Ordinal))
+                    {
+                        throw "WASM package has case-colliding directory path: $prefix vs $($seenArchiveDirs[$prefix])"
+                    }
+                }
+                else
+                {
+                    $seenArchiveDirs[$prefix] = $prefix
+                }
             }
         }
         $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
@@ -716,7 +714,7 @@ function Assert-WasmDeploymentArchive
             {
                 & $registerArchiveDir ($entryPath.Substring(0, $entryPath.LastIndexOf('/'))) $entry.FullName
             }
-            if ($seenArchiveDirs.Contains($entryPath))
+            if ($seenArchiveDirs.ContainsKey($entryPath))
             {
                 throw "WASM package has file/directory path collision at: $entryPath"
             }
@@ -736,6 +734,19 @@ function Assert-WasmDeploymentArchive
                     $expectedGameFileSizes["/game/$relPath"] = [long]$entry.Length
                 }
             }
+        }
+
+        foreach ($assetName in Get-WasmExcludedGameAssetNames)
+        {
+            if ($seenArchiveFiles.Contains("kys/game/$assetName"))
+            {
+                throw "WASM package contains native-only asset: $assetName"
+            }
+        }
+
+        if ($seenArchiveFiles.Contains('kyschess.wasm'))
+        {
+            throw 'WASM package must contain only the gzip executable, not kyschess.wasm.'
         }
 
         if (-not $hasGameAsset)
