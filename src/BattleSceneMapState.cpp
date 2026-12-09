@@ -31,6 +31,7 @@ void BattleSceneMapState::loadBattlefield(const KysChess::ChessBattlefieldDefini
     assert(battlefield.layers.size() == static_cast<std::size_t>(2 * coordCount_ * coordCount_));
     battlefieldId_ = battlefield.id;
     earth_extended_for_paper_ = false;
+    baked_ground_overlay_cells_.clear();
     biome_kit_plan_ = KysChess::resolveBattlefieldBiomeKit(battlefield);
     for (int x = 0; x < coordCount_; ++x)
     {
@@ -99,6 +100,16 @@ Point BattleSceneMapState::positionOnWholeEarth(int x, int y, int renderCenterX,
     return p;
 }
 
+bool BattleSceneMapState::hasBakedGroundOverlay(int x, int y) const
+{
+    if (x < 0 || x >= coordCount_ || y < 0 || y >= coordCount_
+        || baked_ground_overlay_cells_.size() != static_cast<std::size_t>(coordCount_ * coordCount_))
+    {
+        return false;
+    }
+    return baked_ground_overlay_cells_[static_cast<std::size_t>(x + y * coordCount_)] != 0;
+}
+
 TextureWarpper* BattleSceneMapState::resolveBiomeKitTexture(KysChess::BiomeKitSpriteRef ref)
 {
     if (!ref.valid())
@@ -125,6 +136,7 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     assert(coordCount_ > 0);
     assert(battlefieldId_ >= 0);
 
+    baked_ground_overlay_cells_.assign(static_cast<std::size_t>(coordCount_ * coordCount_), 0);
     auto* engine = Engine::getInstance();
     if (GameUtil::isLegacyBrowser())
     {
@@ -474,6 +486,7 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
                 if (auto* overlayTex = resolveBiomeKitTexture(sourceTile.kitOverlay))
                 {
                     textureManager->renderTexture(overlayTex, drawX, drawY, info);
+                    baked_ground_overlay_cells_[static_cast<std::size_t>(drawTile.ix + drawTile.iy * coordCount_)] = 1;
                 }
             }
         }

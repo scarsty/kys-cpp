@@ -398,12 +398,27 @@ function Assert-WasmManifestContent
         [string]$Source
     )
 
+    $match = [regex]::Match($Content, '(?m)^\s*files\s*:\s*(\[[\s\S]*?\])')
+    if (-not $match.Success)
+    {
+        throw "WASM asset manifest is missing a valid files array: $Source"
+    }
+
+    $files = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($entry in @($match.Groups[1].Value | ConvertFrom-Json))
+    {
+        if ($entry -is [string])
+        {
+            [void]$files.Add($entry)
+        }
+    }
+
     foreach ($requiredAsset in Get-WasmRequiredGameAssetNames)
     {
-        $manifestEntry = "`"/game/$requiredAsset`""
-        if ($Content.IndexOf($manifestEntry, [System.StringComparison]::Ordinal) -lt 0)
+        $manifestEntry = "/game/$requiredAsset"
+        if (-not $files.Contains($manifestEntry))
         {
-            throw "WASM asset manifest is missing required asset '$manifestEntry': $Source"
+            throw "WASM asset manifest files array is missing required asset '$manifestEntry': $Source"
         }
     }
 }

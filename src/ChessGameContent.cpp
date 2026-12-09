@@ -1,5 +1,7 @@
 #include "ChessGameContent.h"
 
+#include "BiomeKit.h"
+
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -773,9 +775,30 @@ ChessSha256 chessContentFingerprint(const ChessGameContentData& data)
     {
         if (combo.isNpcOnly) npcOnlyComboIds.push_back(combo.id);
     }
-    return npcOnlyComboIds.empty()
+    auto result = npcOnlyComboIds.empty()
         ? fingerprint
         : chessBeveSha256("KYS_CHESS_NPC_CONTENT", fingerprint, npcOnlyComboIds);
+
+    // Hash effective BiomeKit occupancy so collision changes on kit-backed battlefields invalidate stale replays.
+    std::vector<std::pair<int, std::vector<std::uint8_t>>> biomeKitOccupancies;
+    for (const auto& [battlefieldId, battlefield] : data.battlefields)
+    {
+        if (battlefield.layers.size() >= static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2))
+        {
+            if (const auto plan = resolveBattlefieldBiomeKit(battlefield))
+            {
+                std::vector<std::uint8_t> occupied(BiomeKitScenePlan::kCellCount, 0);
+                for (int i = 0; i < BiomeKitScenePlan::kCellCount; ++i)
+                {
+                    occupied[static_cast<std::size_t>(i)] = plan->cells[static_cast<std::size_t>(i)].occupied ? 1 : 0;
+                }
+                biomeKitOccupancies.emplace_back(battlefieldId, std::move(occupied));
+            }
+        }
+    }
+    return biomeKitOccupancies.empty()
+        ? result
+        : chessBeveSha256("KYS_CHESS_BIOME_KIT_OCCUPANCY", result, biomeKitOccupancies);
 }
 
 }

@@ -5,7 +5,9 @@
 #include "Point.h"
 #include "Types.h"
 
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 struct TextureWarpper;
 
@@ -22,6 +24,8 @@ public:
     {
         return biome_kit_plan_ ? &*biome_kit_plan_ : nullptr;
     }
+
+    bool hasBakedGroundOverlay(int x, int y) const;
 
     static TextureWarpper* resolveBiomeKitTexture(KysChess::BiomeKitSpriteRef ref);
 
@@ -47,6 +51,7 @@ private:
     int battlefieldId_ = -1;
     bool earth_extended_for_paper_{};
     std::optional<KysChess::BiomeKitScenePlan> biome_kit_plan_;
+    std::vector<std::uint8_t> baked_ground_overlay_cells_;
     MapSquareInt earthLayer_;
     MapSquareInt buildingLayer_;
 };

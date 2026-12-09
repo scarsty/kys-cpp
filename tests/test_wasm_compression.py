@@ -37,6 +37,10 @@ foreach ($name in Get-WasmDeploymentArtifactNames) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
     [IO.File]::WriteAllText($path, 'fixture kyschess.html')
 }
+$manifestPath = Join-Path $dist (Get-WasmManifestFileName)
+$manifestFiles = @(Get-WasmRequiredGameAssetNames | ForEach-Object { "/game/$_" })
+$validManifest = "var KYS_MANIFEST = {`n  dirs: [`"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: [1, 1]`n};`n"
+[IO.File]::WriteAllText($manifestPath, $validManifest)
 function Check-Package([bool]$ShouldPass) {
     $zip = Join-Path $Stage "$([guid]::NewGuid()).zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($dist, $zip)
@@ -50,6 +54,9 @@ function Check-Package([bool]$ShouldPass) {
     }
 }
 Check-Package $true
+[IO.File]::WriteAllText($manifestPath, "// `"/game/resource/kit-palace-estate.zip`"`nvar KYS_MANIFEST = {`n  dirs: $($manifestFiles | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
+Check-Package $false
+[IO.File]::WriteAllText($manifestPath, $validManifest)
 $raw = Join-Path $dist 'kyschess.wasm'
 [IO.File]::WriteAllText($raw, 'raw executable')
 Check-Package $false

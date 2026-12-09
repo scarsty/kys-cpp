@@ -239,3 +239,28 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
     CHECK(plan->at(54, 27).occupied);
     CHECK_FALSE(terrain.canWalk(54, 27));
 }
+
+TEST_CASE("ChessGameContent fingerprint includes effective BiomeKit occupancy for replay safety",
+    "[chess][biome_kit]")
+{
+    ChessGameContentData nonKitData;
+    nonKitData.battlefields[22] = makeEmptyBattlefield(22);
+
+    ChessGameContentData kitData;
+    auto field23 = makeEmptyBattlefield(23);
+    kitData.battlefields[23] = field23;
+
+    // A BiomeKit battlefield hashes effective occupancy in addition to raw battlefield layers.
+    ChessGameContentData kitDataWithFurniture = kitData;
+    setBldg(kitDataWithFurniture.battlefields[23], 6, 28, 1343);
+    CHECK(ChessGameContent(kitData).contentFingerprint()
+        != ChessGameContent(kitDataWithFurniture).contentFingerprint());
+
+    // Confirm raw-layer-identical content with vs. without BiomeKit battlefield ID 23 differs.
+    ChessGameContentData sameLayersNonKit;
+    auto field22Same = kitDataWithFurniture.battlefields[23];
+    field22Same.id = 22;
+    sameLayersNonKit.battlefields[22] = field22Same;
+    CHECK(ChessGameContent(sameLayersNonKit).contentFingerprint()
+        != ChessGameContent(kitDataWithFurniture).contentFingerprint());
+}

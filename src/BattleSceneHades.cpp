@@ -2218,10 +2218,9 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             {
                 return 1412;
             }
-            // Skip ground-only replacements (e.g. stairs 1807) when their baked ground overlay texture is ready.
+            // Skip ground-only replacements (e.g. stairs 1807) only when earth_base actually baked that cell's overlay.
             if (rawTile > 0 && !cell.foregroundPrimary.valid() && cell.groundOverlay.valid()
-                && cell.classicReplacement.valid()
-                && BattleSceneMapState::resolveBiomeKitTexture(cell.classicReplacement) != nullptr)
+                && battle_map_.hasBakedGroundOverlay(x, y))
             {
                 return 0;
             }
