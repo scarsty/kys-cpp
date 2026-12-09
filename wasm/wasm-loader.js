@@ -48,6 +48,10 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     let nextPrefetchId = 0;
     let activePrefetchId = 0;
 
+    function normalizePath(path) {
+        return path.replace(/\/+/g, '/').replace(/\/$/, '');
+    }
+
     function find(path) {
         try { return FS.lookupPath(path, {follow: true}).node; }
         catch (_) { return null; }
@@ -61,13 +65,17 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         schedulePrefetch();
     }
 
-    async function readReserved(response, node, capacity) {
+    async function readReserved(response, node, capacity, pending) {
         let bytes = new Uint8Array(capacity);
         const reader = response.body.getReader();
         let offset = 0;
         try {
             for (;;) {
                 const {done, value} = await reader.read();
+                if (node._loadPromise !== pending) {
+                    await reader.cancel();
+                    return new Uint8Array(0);
+                }
                 if (done) return offset === bytes.byteLength ? bytes : bytes.slice(0, offset);
                 if (value.byteLength > bytes.byteLength - offset) {
                     if (reservations.has(node)) {
@@ -93,12 +101,13 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         const speculative = capacity !== undefined;
         const pending = fetchAsset(node._lazyUrl, {cache: 'no-cache', priority: speculative ? 'low' : 'auto'})
             .then(async response => {
+                if (node._loadPromise !== pending) return;
                 if (!response.ok) throw new Error('HTTP ' + response.status + ' for ' + node._lazyUrl);
                 const progress = speculative ? undefined : progressForAsset?.(node);
                 const readable = progress && response.body
                     ? new Response(trackResponseBytes(response.body, progress.onProgress)) : response;
-                const bytes = reservations.has(node)
-                    ? await readReserved(response, node, capacity)
+                const bytes = (speculative && reservations.has(node))
+                    ? await readReserved(response, node, capacity, pending)
                     : new Uint8Array(await readable.arrayBuffer());
                 if (node._loadPromise !== pending) return;
                 const reserved = reservations.get(node);
@@ -201,34 +210,35 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     }
 
     function fallbackTextureNodes(path, id, looseOnly) {
-        const key = JSON.stringify([path, id, looseOnly]);
+        const normPath = normalizePath(path);
+        const key = JSON.stringify([normPath, id, looseOnly]);
         let nodes = textures.get(key);
         if (!nodes) {
-            const atlas = !looseOnly && find(path + '.atlas');
+            const atlas = !looseOnly && find(normPath + '.atlas');
             nodes = [];
             const add = filename => {
                 const node = find(filename);
                 if (node && node._lazyUrl) {
                     nodes.push(node);
-                    let set = groupNodes.get(path);
+                    let set = groupNodes.get(normPath);
                     if (!set) {
                         set = new Set();
-                        groupNodes.set(path, set);
+                        groupNodes.set(normPath, set);
                     }
                     set.add(node);
                 }
             };
             if (atlas) {
-                add(path + '.atlas');
-                add(path + '.atlas.json');
+                add(normPath + '.atlas');
+                add(normPath + '.atlas.json');
             }
-            add(path + '/index.txt');
-            add(path + '/index.ka');
-            if (id < 0) add(path + '/fightframe.txt');
+            add(normPath + '/index.txt');
+            add(normPath + '/index.ka');
+            if (id < 0) add(normPath + '/fightframe.txt');
             if (id >= 0) {
                 for (const suffix of ['', ...Array.from({length: 10}, (_, i) => '_' + i)]) {
-                    add(path + '/' + id + suffix + '.webp');
-                    add(path + '/' + id + suffix + '.png');
+                    add(normPath + '/' + id + suffix + '.webp');
+                    add(normPath + '/' + id + suffix + '.png');
                 }
             }
             textures.set(key, nodes);
@@ -238,8 +248,9 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
 
     function prefetchTexture(prefetchId, path, id, looseOnly) {
         if (prefetchId !== activePrefetchId) return;
-        const zip = !looseOnly && find(path + '.zip');
-        const nodes = zip ? [zip] : fallbackTextureNodes(path, id, looseOnly);
+        const normPath = normalizePath(path);
+        const zip = !looseOnly && find(normPath + '.zip');
+        const nodes = zip ? [zip] : fallbackTextureNodes(normPath, id, looseOnly);
         for (const node of nodes)
             if (node._lazyUrl && !node._loaded && !node._loadPromise) prefetchQueue.add(node);
         schedulePrefetch();
@@ -271,16 +282,17 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     }
 
     function invalidateTexture(path, id, looseOnly) {
-        const zip = !looseOnly && find(path + '.zip');
+        const normPath = normalizePath(path);
+        const zip = !looseOnly && find(normPath + '.zip');
         if (zip) {
             invalidateNode(zip);
-            return;
         }
-        for (const node of fallbackTextureNodes(path, id, looseOnly)) {
+        // Always invalidate fallback/loose nodes too so Retry recovers when a corrupt ZIP falls back to loose files.
+        for (const node of fallbackTextureNodes(normPath, id, looseOnly)) {
             invalidateNode(node);
         }
         if (id < 0) {
-            const tracked = groupNodes.get(path);
+            const tracked = groupNodes.get(normPath);
             if (tracked) {
                 for (const node of tracked) {
                     invalidateNode(node);

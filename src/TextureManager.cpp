@@ -864,7 +864,7 @@ TextureGroup* TextureManager::getTextureGroup(const std::string& path)
     auto& v = getInstance()->map_[path];
     if (!v.inited_)
     {
-        v.init(path_ + "/" + path, load_from_path_);
+        v.init(path_ + path, load_from_path_);
     }
     return &v;
 }

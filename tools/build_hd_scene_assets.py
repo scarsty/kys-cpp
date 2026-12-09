@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import array
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import re
@@ -445,7 +446,9 @@ def pack_classic_scene(
     )
     ground_valid = (~bldg_margin_crop) & (feather_2d > 0.0)
     earth_crop = earth_arr[top : top + crop_h, left : left + crop_w]
-    hd_ground_clean, ground_filled = dilate_pure_rgb(hd_shifted_f, ground_valid, bldg_margin_crop, max_iters=48)
+    hd_ground_clean, ground_filled = dilate_pure_rgb(
+        hd_shifted_f, ground_valid, bldg_margin_crop, max_iters=max(crop_w, crop_h)
+    )
     hd_ground_crop = np.where(ground_filled[..., None], hd_ground_clean, earth_crop)
 
     backdrop_arr = earth_arr.copy()
@@ -500,80 +503,84 @@ def pack_classic_scene(
     rate = TILE_W // 18  # 2
     running_bg = hd_ground_full.copy()
     occ_entries: dict[str, bytes] = {}
+    occ_futures: dict[int, object] = {}
     occ_index_by_cid: dict[int, tuple[int, int]] = {}
     smap = SmapReader(work_root / "resource" / "smap.zip")
     try:
-        order_idx = 0
-        for s in range(0, COORD_COUNT * 2 - 1):
-            for gx in range(max(0, s - (COORD_COUNT - 1)), min(COORD_COUNT - 1, s) + 1):
-                gy = s - gx
-                tid = int(bldg[gy, gx])
-                if tid <= 0:
-                    continue
-                im = smap.get(tid)
-                if im is None:
-                    continue
-                this_order = order_idx
-                order_idx += 1
+        with ThreadPoolExecutor() as pool:
+            order_idx = 0
+            for s in range(0, COORD_COUNT * 2 - 1):
+                for gx in range(max(0, s - (COORD_COUNT - 1)), min(COORD_COUNT - 1, s) + 1):
+                    gy = s - gx
+                    tid = int(bldg[gy, gx])
+                    if tid <= 0:
+                        continue
+                    im = smap.get(tid)
+                    if im is None:
+                        continue
+                    this_order = order_idx
+                    order_idx += 1
 
-                anchor_x, anchor_y = pos_whole(gx, gy)
-                bh = int(bldg_h[gy, gx]) * rate
-                sdx, sdy = smap.offset(tid)
-                world_lx = anchor_x - sdx
-                world_ty = anchor_y - sdy - bh
+                    anchor_x, anchor_y = pos_whole(gx, gy)
+                    bh = int(bldg_h[gy, gx]) * rate
+                    sdx, sdy = smap.offset(tid)
+                    world_lx = anchor_x - sdx
+                    world_ty = anchor_y - sdy - bh
 
-                sl, st = max(0, -world_lx), max(0, -world_ty)
-                dl, dt = max(0, world_lx), max(0, world_ty)
-                cw = min(CANVAS_W - dl, im.width - sl)
-                ch = min(CANVAS_H - dt, im.height - st)
-                if cw <= 0 or ch <= 0:
-                    continue
-                sub_rgba_full = np.asarray(im.crop((sl, st, sl + cw, st + ch)))
-                sub_a_full = sub_rgba_full[:, :, 3]
-                ys, xs = np.where(sub_a_full > 0)
-                if ys.size == 0:
-                    continue
-                ry0, ry1 = int(ys.min()), int(ys.max()) + 1
-                rx0, rx1 = int(xs.min()), int(xs.max()) + 1
+                    sl, st = max(0, -world_lx), max(0, -world_ty)
+                    dl, dt = max(0, world_lx), max(0, world_ty)
+                    cw = min(CANVAS_W - dl, im.width - sl)
+                    ch = min(CANVAS_H - dt, im.height - st)
+                    if cw <= 0 or ch <= 0:
+                        continue
+                    sub_rgba_full = np.asarray(im.crop((sl, st, sl + cw, st + ch)))
+                    sub_a_full = sub_rgba_full[:, :, 3]
+                    ys, xs = np.where(sub_a_full > 0)
+                    if ys.size == 0:
+                        continue
+                    ry0, ry1 = int(ys.min()), int(ys.max()) + 1
+                    rx0, rx1 = int(xs.min()), int(xs.max()) + 1
 
-                wx0, wy0 = dl + rx0, dt + ry0
-                wx1, wy1 = dl + rx1, dt + ry1
-                src_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3].astype(np.float32)
-                sub_alpha = sub_a_full[ry0:ry1, rx0:rx1]
-                f_patch = feather_full[wy0:wy1, wx0:wx1]
-                last_order_patch = last_order[wy0:wy1, wx0:wx1]
+                    wx0, wy0 = dl + rx0, dt + ry0
+                    wx1, wy1 = dl + rx1, dt + ry1
+                    src_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3].astype(np.float32)
+                    sub_alpha = sub_a_full[ry0:ry1, rx0:rx1]
+                    f_patch = feather_full[wy0:wy1, wx0:wx1]
+                    last_order_patch = last_order[wy0:wy1, wx0:wx1]
 
-                if np.any(f_patch > 0.0):
-                    # Seed from unfeathered aligned HD pixels so the crop feather is applied exactly once.
-                    hd_patch = hd_aligned_full[wy0:wy1, wx0:wx1]
-                    bg_patch = running_bg[wy0:wy1, wx0:wx1]
-                    visible = sub_alpha > 0
-                    # Frontmost high-alpha pixels (>= 192) retain exact foreground detail; un-blend any small
-                    # (1 - a) contribution against running_bg (ground + deeper occluders) so single-pass
-                    # runtime compositing reproduces hd_patch accurately.
-                    seed_mask = (sub_alpha >= 192) & (last_order_patch == this_order) & (f_patch > 0.0)
-                    if np.any(seed_mask):
-                        a_f = np.maximum(sub_alpha.astype(np.float32) / 255.0, 192.0 / 255.0)[..., None]
-                        unblended = np.clip((hd_patch - (1.0 - a_f) * bg_patch) / a_f, 0.0, 255.0)
-                        seed_rgb = np.where((sub_alpha == 255)[..., None], hd_patch, unblended)
-                        hd_clean, filled = dilate_pure_rgb(seed_rgb, seed_mask, visible & (f_patch > 0.0))
-                        hd_fg = np.where(filled[..., None], hd_clean, src_rgb)
+                    if np.any(f_patch > 0.0):
+                        # Seed from unfeathered aligned HD pixels so the crop feather is applied exactly once.
+                        hd_patch = hd_aligned_full[wy0:wy1, wx0:wx1]
+                        bg_patch = running_bg[wy0:wy1, wx0:wx1]
+                        visible = sub_alpha > 0
+                        # Frontmost high-alpha pixels (>= 192) retain exact foreground detail; un-blend any small
+                        # (1 - a) contribution against running_bg (ground + deeper occluders) so single-pass
+                        # runtime compositing reproduces hd_patch accurately.
+                        seed_mask = (sub_alpha >= 192) & (last_order_patch == this_order) & (f_patch > 0.0)
+                        if np.any(seed_mask):
+                            a_f = np.maximum(sub_alpha.astype(np.float32) / 255.0, 192.0 / 255.0)[..., None]
+                            unblended = np.clip((hd_patch - (1.0 - a_f) * bg_patch) / a_f, 0.0, 255.0)
+                            seed_rgb = np.where((sub_alpha == 255)[..., None], hd_patch, unblended)
+                            hd_clean, filled = dilate_pure_rgb(seed_rgb, seed_mask, visible & (f_patch > 0.0))
+                            hd_fg = np.where(filled[..., None], hd_clean, src_rgb)
+                        else:
+                            hd_fg = src_rgb
+                        clean_rgb = np.clip(
+                            hd_fg * f_patch[..., None] + src_rgb * (1.0 - f_patch[..., None]), 0.0, 255.0
+                        ).astype(np.uint8)
                     else:
                         hd_fg = src_rgb
-                    clean_rgb = np.clip(
-                        hd_fg * f_patch[..., None] + src_rgb * (1.0 - f_patch[..., None]), 0.0, 255.0
-                    ).astype(np.uint8)
-                else:
-                    hd_fg = src_rgb
-                    clean_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3]
+                        clean_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3]
 
-                a_norm = (sub_alpha.astype(np.float32) / 255.0)[..., None]
-                running_bg[wy0:wy1, wx0:wx1] = hd_fg * a_norm + running_bg[wy0:wy1, wx0:wx1] * (1.0 - a_norm)
+                    a_norm = (sub_alpha.astype(np.float32) / 255.0)[..., None]
+                    running_bg[wy0:wy1, wx0:wx1] = hd_fg * a_norm + running_bg[wy0:wy1, wx0:wx1] * (1.0 - a_norm)
 
-                sub_im = Image.fromarray(np.dstack([clean_rgb, sub_alpha]), "RGBA")
-                cid_int = gy * COORD_COUNT + gx
-                occ_entries[f"{cid_int}.webp"] = encode_webp(sub_im, WEBP_QUALITY)
-                occ_index_by_cid[cid_int] = (anchor_x - wx0, anchor_y - wy0)
+                    sub_im = Image.fromarray(np.dstack([clean_rgb, sub_alpha]), "RGBA")
+                    cid_int = gy * COORD_COUNT + gx
+                    occ_futures[cid_int] = pool.submit(encode_webp, sub_im, WEBP_QUALITY)
+                    occ_index_by_cid[cid_int] = (anchor_x - wx0, anchor_y - wy0)
+            for cid_int in sorted(occ_futures):
+                occ_entries[f"{cid_int}.webp"] = occ_futures[cid_int].result()
     finally:
         smap.close()
 

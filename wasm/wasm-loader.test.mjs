@@ -441,3 +441,67 @@ test('superseded in-flight download cannot overwrite a newer retry payload', asy
     assert.equal(Buffer.from(node.contents).toString(), 'fresh-bytes');
     assert.equal(node._loaded, true);
 });
+
+test('group invalidation normalizes double slashes and clears loose fallbacks even when a ZIP exists', async () => {
+    let imgAttempt = 0;
+    let zipAttempt = 0;
+    const {assets, nodes} = lazyAssets(['/res/pack.zip', '/res/pack/index.txt', '/res/pack/7.webp'], async url => {
+        if (url.endsWith('.zip')) {
+            zipAttempt++;
+            return new Response('zip-v' + zipAttempt);
+        }
+        if (url.endsWith('7.webp')) {
+            imgAttempt++;
+            return new Response('img-v' + imgAttempt);
+        }
+        return new Response('7: 0, 0\n');
+    });
+    assert.equal(assets.prepareFile('/res/pack.zip'), 0);
+    await nodes.get('/res/pack.zip')._loadPromise;
+    // Record loose image under a double-slash spelling matching legacy getTextureGroup paths.
+    assert.equal(assets.prepareTextureFallback('/res//pack', 7, false, false), 0);
+    await Promise.all([nodes.get('/res/pack/index.txt')._loadPromise, nodes.get('/res/pack/7.webp')._loadPromise]);
+    assert.equal(Buffer.from(nodes.get('/res/pack/7.webp').contents).toString(), 'img-v1');
+
+    // Invalidate using normalized single-slash spelling while /res/pack.zip exists.
+    assets.invalidateTexture('/res/pack', -1, false);
+    assert.equal(nodes.get('/res/pack.zip')._loaded, undefined);
+    assert.equal(nodes.get('/res/pack/7.webp')._loaded, undefined);
+    assert.equal(assets.prepareTextureFallback('/res/pack', 7, false, false), 0);
+    await Promise.all([nodes.get('/res/pack/index.txt')._loadPromise, nodes.get('/res/pack/7.webp')._loadPromise]);
+    assert.equal(Buffer.from(nodes.get('/res/pack/7.webp').contents).toString(), 'img-v2');
+    assert.equal(imgAttempt, 2);
+});
+
+test('a superseded foreground response cannot cancel or clear a newer prefetch reservation', async () => {
+    let resolveStale;
+    let resolvePrefetch;
+    const {assets, nodes} = lazyAssets(['/res/0.webp'], (url, options) => {
+        if (options.priority === 'auto') {
+            return new Promise(resolve => { resolveStale = resolve; });
+        }
+        return new Promise(resolve => { resolvePrefetch = resolve; });
+    });
+    const node = nodes.get('/res/0.webp');
+    node._lazySize = 5;
+
+    assert.equal(assets.prepareFile('/res/0.webp'), 0);
+    const stalePromise = node._loadPromise;
+
+    assets.invalidateFile('/res/0.webp');
+    assets.prefetchTexture(assets.beginPrefetch(), '/res', 0, true);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const activePrefetch = node._loadPromise;
+    assert.ok(activePrefetch && activePrefetch !== stalePromise);
+
+    // Resolve the superseded foreground request with a body larger than node._lazySize.
+    resolveStale(new Response(new Uint8Array(10)));
+    await stalePromise;
+    assert.equal(node._loadPromise, activePrefetch);
+    assert.equal(node._loaded, undefined);
+
+    resolvePrefetch(new Response(new Uint8Array([1, 2, 3, 4, 5])));
+    await activePrefetch;
+    assert.equal(node._loaded, true);
+    assert.deepEqual(node.contents, new Uint8Array([1, 2, 3, 4, 5]));
+});
