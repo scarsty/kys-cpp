@@ -181,7 +181,7 @@ private:
         std::uint8_t white{};
         bool corpse{};
         bool emissive{};
-        int animationPhase = 0;
+        std::optional<int> animationPhase;
         bool castsSilhouette{};
     };
     struct PaperSprite
@@ -206,7 +206,7 @@ private:
         bool debugRoleTexture{};
         std::uint8_t white{};
         int debugHeadId = -1;
-        int animationPhase = 0;
+        std::optional<int> animationPhase;
         bool castsSilhouette{};
     };
     std::vector<ClassicDrawInfo> classic_buildings_;

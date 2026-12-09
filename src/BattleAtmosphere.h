@@ -413,6 +413,45 @@ public:
     static constexpr float kPaperSunWorldPerZX = 0.65f;
     static constexpr float kPaperSunWorldPerZY = -0.22f;
 
+    // Custom SDL3 blend modes for the non-stacking offscreen shadow buffer:
+    // - Accum: alpha = max(srcA, dstA), RGB = 0 so overlapping partial penumbras never double-darken.
+    // - Tint / Lift: resolve (0, 0, 0, cov) into (cov * tint + (1 - cov) * 255, 255) for one SDL_BLENDMODE_MOD pass.
+    static SDL_BlendMode shadowMaskAccumBlend()
+    {
+        static const SDL_BlendMode mode = SDL_ComposeCustomBlendMode(
+            SDL_BLENDFACTOR_ZERO,
+            SDL_BLENDFACTOR_ZERO,
+            SDL_BLENDOPERATION_ADD,
+            SDL_BLENDFACTOR_ONE,
+            SDL_BLENDFACTOR_ONE,
+            SDL_BLENDOPERATION_MAXIMUM);
+        return mode;
+    }
+
+    static SDL_BlendMode shadowMaskTintBlend()
+    {
+        static const SDL_BlendMode mode = SDL_ComposeCustomBlendMode(
+            SDL_BLENDFACTOR_DST_ALPHA,
+            SDL_BLENDFACTOR_ZERO,
+            SDL_BLENDOPERATION_ADD,
+            SDL_BLENDFACTOR_ZERO,
+            SDL_BLENDFACTOR_ONE,
+            SDL_BLENDOPERATION_ADD);
+        return mode;
+    }
+
+    static SDL_BlendMode shadowMaskLiftBlend()
+    {
+        static const SDL_BlendMode mode = SDL_ComposeCustomBlendMode(
+            SDL_BLENDFACTOR_ONE_MINUS_DST_ALPHA,
+            SDL_BLENDFACTOR_ONE,
+            SDL_BLENDOPERATION_ADD,
+            SDL_BLENDFACTOR_ONE,
+            SDL_BLENDFACTOR_ZERO,
+            SDL_BLENDOPERATION_ADD);
+        return mode;
+    }
+
     static BattleAtmosphereProfile profileForBattlefield(int battlefieldId);
     static BattleAtmosphereProfile profileForSubMap(int submapId);
     static BattleAtmosphereDynamicState evaluateDynamicState(

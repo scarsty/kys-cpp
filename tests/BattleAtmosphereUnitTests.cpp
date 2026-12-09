@@ -5,7 +5,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <memory>
 #include <numbers>
+#include <string_view>
 
 using namespace KysChess;
 
@@ -957,7 +959,172 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         }
     }
 
-    // 6. Deterministic multi-frame prop animation cycles cleanly at 7.5 fps across phases and past 10 hours.
+    // 6. Paper 2.5D east-west wall run with unobstructed north face is NOT clipped by its east neighbor [21,22]x[20,21],
+    // while a genuine tall partition at (20,19) or (21,19) along the ray DOES clip it.
+    {
+        ChessBattlefieldDefinition paperBf;
+        paperBf.id = 8;
+        paperBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+        auto setPaperBldg = [&](int x, int y, int tile) {
+            paperBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + y * BiomeKitScenePlan::kGridSize + x)] =
+                static_cast<std::int16_t>(tile * 2);
+        };
+        setPaperBldg(20, 20, 2186);
+        setPaperBldg(21, 20, 2186);
+
+        const auto openPlan = resolveBattlefieldBiomeKit(paperBf);
+        REQUIRE(openPlan.has_value());
+        std::vector<BattleCastShadow> openPaperShadows;
+        BattleAtmosphere::buildCastShadows(
+            *openPlan, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+            openPaperShadows, {}, 0, BattleShadowLayout::Paper25D);
+        const BattleCastShadow* north20 = nullptr;
+        for (const auto& s : openPaperShadows)
+        {
+            if (s.shape == BattleShadowShape::WallStrip
+                && std::abs(s.edgeX0 - 20.0f) < 1e-4f
+                && std::abs(s.edgeX1 - 21.0f) < 1e-4f
+                && std::abs(s.edgeY0 - 20.0f) < 1e-4f)
+            {
+                north20 = &s;
+                break;
+            }
+        }
+        REQUIRE(north20 != nullptr);
+        CHECK(std::abs(north20->castDx - 0.62f) < 1e-4f);
+        CHECK(std::abs(north20->castDy - (-1.24f)) < 1e-4f);
+
+        // Place a real tall wall blocker at (21,19) -> intersects ray from (20.5, 20.0) along (+0.62, -1.24) near t=5/6?
+        // Wait: (20.5 + 0.62*t, 20.0 - 1.24*t) enters [21,22]x[19,20] when x>=21 -> t >= 0.5/0.62 = 0.806 -> at t=5/6 (0.833): (21.017, 18.967) is in (21,18)!
+        // Putting the blocker at (20,19) hits immediately at t=1/6 (20.603, 19.793) -> clips cleanly to 0.25f.
+        // Wait: putting (20,19) makes hasN=true for (20,20)! Instead place blocker at (21,18) which leaves hasN=false for (20,20) and intercepts at t=5/6!
+        setPaperBldg(21, 18, 2186);
+        const auto blockedPlan = resolveBattlefieldBiomeKit(paperBf);
+        REQUIRE(blockedPlan.has_value());
+        std::vector<BattleCastShadow> blockedPaperShadows;
+        BattleAtmosphere::buildCastShadows(
+            *blockedPlan, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+            blockedPaperShadows, {}, 0, BattleShadowLayout::Paper25D);
+        const BattleCastShadow* blockedNorth20 = nullptr;
+        for (const auto& s : blockedPaperShadows)
+        {
+            if (s.shape == BattleShadowShape::WallStrip
+                && std::abs(s.edgeX0 - 20.0f) < 1e-4f
+                && std::abs(s.edgeX1 - 21.0f) < 1e-4f
+                && std::abs(s.edgeY0 - 20.0f) < 1e-4f)
+            {
+                blockedNorth20 = &s;
+                break;
+            }
+        }
+        REQUIRE(blockedNorth20 != nullptr);
+        CHECK(blockedNorth20->castDx < 0.55f);
+        CHECK(std::abs(blockedNorth20->castDy) < 1.10f);
+    }
+
+    // 7. Pixel-level non-stacking regression: two identical overlapping 50%-opacity casters produce
+    // the exact same resolved shadow color as a single 50%-opacity caster (no double-darkening).
+    {
+        // Software renderer cleanly rejects custom blend modes (triggers graceful fallback without black screen).
+        std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> swSurf{
+            SDL_CreateSurface(8, 8, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface };
+        REQUIRE(swSurf);
+        std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> swRenderer{
+            SDL_CreateSoftwareRenderer(swSurf.get()), SDL_DestroyRenderer };
+        REQUIRE(swRenderer);
+        CHECK_FALSE(SDL_SetRenderDrawBlendMode(swRenderer.get(), BattleAtmosphere::shadowMaskTintBlend()));
+
+        if (SDL_InitSubSystem(SDL_INIT_VIDEO))
+        {
+            SDL_Window* win = nullptr;
+            SDL_Renderer* ren = nullptr;
+            if (SDL_CreateWindowAndRenderer("shadow_test", 16, 16, SDL_WINDOW_HIDDEN, &win, &ren) && win && ren)
+            {
+                const char* driverName = SDL_GetRendererName(ren);
+                const bool isHardware = driverName && std::string_view(driverName) != "software";
+                if (isHardware)
+                {
+                    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> sceneTex{
+                        SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, 16, 16),
+                        SDL_DestroyTexture };
+                    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> shadowBuf{
+                        SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, 16, 16),
+                        SDL_DestroyTexture };
+                    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> casterTex{
+                        SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 4, 4),
+                        SDL_DestroyTexture };
+                    REQUIRE(sceneTex);
+                    REQUIRE(shadowBuf);
+                    REQUIRE(casterTex);
+                    std::array<std::uint8_t, 4 * 4 * 4> whitePx{};
+                    whitePx.fill(255);
+                    REQUIRE(SDL_UpdateTexture(casterTex.get(), nullptr, whitePx.data(), 4 * 4));
+                    REQUIRE(SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskTintBlend()));
+                    REQUIRE(SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskLiftBlend()));
+                    REQUIRE(SDL_SetTextureBlendMode(casterTex.get(), BattleAtmosphere::shadowMaskAccumBlend()));
+
+                    auto renderWithOverlapCount = [&](int drawCount) -> SDL_Color {
+                        REQUIRE(SDL_SetRenderTarget(ren, sceneTex.get()));
+                        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+                        SDL_SetRenderDrawColor(ren, 200, 180, 140, 255);
+                        SDL_RenderClear(ren);
+
+                        REQUIRE(SDL_SetRenderTarget(ren, shadowBuf.get()));
+                        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+                        SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+                        SDL_RenderClear(ren);
+
+                        const SDL_FColor halfAlpha{ 0.0f, 0.0f, 0.0f, 0.5f };
+                        const std::array<SDL_Vertex, 4> quad{
+                            SDL_Vertex{ { 2.0f, 2.0f }, halfAlpha, { 0.0f, 0.0f } },
+                            SDL_Vertex{ { 14.0f, 2.0f }, halfAlpha, { 1.0f, 0.0f } },
+                            SDL_Vertex{ { 14.0f, 14.0f }, halfAlpha, { 1.0f, 1.0f } },
+                            SDL_Vertex{ { 2.0f, 14.0f }, halfAlpha, { 0.0f, 1.0f } },
+                        };
+                        const std::array<int, 6> idx{ 0, 1, 2, 0, 2, 3 };
+                        for (int k = 0; k < drawCount; ++k)
+                        {
+                            REQUIRE(SDL_RenderGeometry(
+                                ren, casterTex.get(), quad.data(), 4, idx.data(), 6));
+                        }
+
+                        // Resolve and multiply once onto sceneTex.
+                        SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskTintBlend());
+                        SDL_SetRenderDrawColor(ren, 120, 130, 160, 255);
+                        SDL_RenderFillRect(ren, nullptr);
+                        SDL_SetRenderDrawBlendMode(ren, BattleAtmosphere::shadowMaskLiftBlend());
+                        SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+                        SDL_RenderFillRect(ren, nullptr);
+
+                        REQUIRE(SDL_SetRenderTarget(ren, sceneTex.get()));
+                        SDL_SetTextureBlendMode(shadowBuf.get(), SDL_BLENDMODE_MOD);
+                        REQUIRE(SDL_RenderTexture(ren, shadowBuf.get(), nullptr, nullptr));
+
+                        std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> readback{
+                            SDL_RenderReadPixels(ren, nullptr), SDL_DestroySurface };
+                        REQUIRE(readback);
+                        Uint8 r{}, g{}, b{}, a{};
+                        REQUIRE(SDL_ReadSurfacePixel(readback.get(), 8, 8, &r, &g, &b, &a));
+                        return { r, g, b, a };
+                    };
+
+                    const SDL_Color oneCaster = renderWithOverlapCount(1);
+                    const SDL_Color twoOverlapping = renderWithOverlapCount(2);
+                    // One 50%-opacity caster visibly darkens (200, 180, 140) -> ~(147, 136, 114).
+                    CHECK(oneCaster.r < 175);
+                    CHECK(oneCaster.r > 120);
+                    // Two identical overlapping 50%-opacity casters must NOT double-darken.
+                    CHECK(twoOverlapping.r == oneCaster.r);
+                    CHECK(twoOverlapping.g == oneCaster.g);
+                    CHECK(twoOverlapping.b == oneCaster.b);
+                }
+                SDL_DestroyRenderer(ren);
+                SDL_DestroyWindow(win);
+            }
+        }
+    }
+
+    // 8. Deterministic multi-frame prop animation cycles cleanly at 7.5 fps across phases and past 10 hours.
     {
         CHECK(BattleSceneRenderMath::cyclicPropFrameIndex(1, 5.0, 3) == 0);
         CHECK(BattleSceneRenderMath::cyclicPropFrameIndex(6, 0.0, 0) == 0);

@@ -1371,10 +1371,13 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
     updateClassicBuildings();
     classic_shadow_casters_.clear();
-    auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity, int phase) {
+    auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity,
+        std::optional<int> phase) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
-        const int frameIdx = TextureManager::cyclicFrameIndex(*tex, animTimeSec, phase);
+        const int frameIdx = phase
+            ? TextureManager::cyclicFrameIndex(*tex, animTimeSec, *phase)
+            : 0;
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
         const Rect src = tex->sourceRect(frameIdx);
@@ -1428,7 +1431,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             static_cast<float>(renderWorldY(renderGroundY(unitPos))),
             1.0f,
             static_cast<float>(unitAlpha) / 255.0f,
-            0);
+            std::nullopt);
     }
     battle_atmosphere_.updateCastShadows(
         battle_map_.biomeKitPlan(), Point{man_x_, man_y_}, view_width_region_, view_sum_region_);
@@ -2613,9 +2616,11 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                 sprite.anchor = anchor;
                 sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
                 sprite.usePerspectiveMesh = true;
-                sprite.animationPhase = ix * 3 + iy * 5;
-                sprite.castsSilhouette = kitCell && kitCell->foregroundPrimary.valid()
-                    && KysChess::BattleAtmosphere::castsSilhouetteShadow(kitCell->foregroundPrimary);
+                if (kitCell && kitCell->foregroundPrimary.valid())
+                {
+                    sprite.animationPhase = ix * 3 + iy * 5;
+                    sprite.castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(kitCell->foregroundPrimary);
+                }
                 paper_static_sprites_.push_back(sprite);
             }
         }
@@ -2685,10 +2690,13 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
     const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
     updatePaperBuildings(cameraCell);
     paper_shadow_casters_.clear();
-    auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity, int phase) {
+    auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity,
+        std::optional<int> phase) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
-        const int frameIdx = TextureManager::cyclicFrameIndex(*tex, animTimeSec, phase);
+        const int frameIdx = phase
+            ? TextureManager::cyclicFrameIndex(*tex, animTimeSec, *phase)
+            : 0;
         auto* rawTex = tex->getTexture(frameIdx);
         if (!rawTex) return;
         const Rect src = tex->sourceRect(frameIdx);
@@ -2742,7 +2750,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         const uint8_t unitAlpha = unit.feignedDeathFrames > 0
             ? 255
             : static_cast<uint8_t>(presentation.attention ? 255 - presentation.attention * 4 : 255);
-        appendPaperCaster(unitTex, unitAnchor, 1.0f, static_cast<float>(unitAlpha) / 255.0f, 0);
+        appendPaperCaster(unitTex, unitAnchor, 1.0f, static_cast<float>(unitAlpha) / 255.0f, std::nullopt);
     }
     battle_atmosphere_.updateCastShadows(
         battle_map_.biomeKitPlan(), cameraCell, view_width_region_ + 8, view_sum_region_ + 8, {}, 0, KysChess::BattleShadowLayout::Paper25D);
@@ -2935,7 +2943,9 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         }
         if (!sprite.tex) return;
         sprite.tex->load();
-        const int frameIdx = TextureManager::cyclicFrameIndex(*sprite.tex, animTimeSec, sprite.animationPhase);
+        const int frameIdx = sprite.animationPhase
+            ? TextureManager::cyclicFrameIndex(*sprite.tex, animTimeSec, *sprite.animationPhase)
+            : 0;
         auto* texture = sprite.tex->getTexture(frameIdx);
         if (!texture) return;
         const float scaledW = static_cast<float>(sprite.tex->w) * sprite.spriteScale;

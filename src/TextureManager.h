@@ -36,7 +36,7 @@ struct RenderInfo
     uint8_t white = 0;
     std::vector<Color> color_v{ };
     std::vector<float> brightness_v{ };
-    int animationPhase = 0;
+    std::optional<int> animationPhase;
 };
 
 struct TextureWarpper

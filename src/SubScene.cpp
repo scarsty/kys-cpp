@@ -195,10 +195,12 @@ void SubScene::drawBackground()
             }
         }
         shadow_casters_.clear();
-        auto appendSubCaster = [&](TextureWarpper* tex, int footX, int footY, float scale, int phase) {
+        auto appendSubCaster = [&](TextureWarpper* tex, int footX, int footY, float scale, std::optional<int> phase) {
             if (!tex) return;
             tex->load();
-            const int frameIdx = TextureManager::cyclicFrameIndex(*tex, animTimeSec, phase);
+            const int frameIdx = phase
+                ? TextureManager::cyclicFrameIndex(*tex, animTimeSec, *phase)
+                : 0;
             auto* rawTex = tex->getTexture(frameIdx);
             if (!rawTex) return;
             const Rect src = tex->sourceRect(frameIdx);
@@ -255,7 +257,7 @@ void SubScene::drawBackground()
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
-                    appendSubCaster(textures->getTexture("smap", calManPic()), p.x, footY, 1.0f, 0);
+                    appendSubCaster(textures->getTexture("smap", calManPic()), p.x, footY, 1.0f, std::nullopt);
                 }
                 if (eventNum > 0)
                 {
@@ -265,7 +267,7 @@ void SubScene::drawBackground()
                     }
                     else
                     {
-                        appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, animPhase);
+                        appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, std::nullopt);
                     }
                 }
             }
@@ -362,8 +364,9 @@ void SubScene::drawBackground()
                     .white = 0,
                     .color_v = color_v,
                     .brightness_v = brightness_v,
-                    .animationPhase = ix * 3 + iy * 5,
                 };
+                TextureManager::RenderInfo kitLitInfo = litInfo;
+                kitLitInfo.animationPhase = ix * 3 + iy * 5;
 
                 auto event = submap_info_->Event(ix, iy);
                 const int event_num = event ? (event->CurrentPic / 2) : 0;
@@ -381,11 +384,11 @@ void SubScene::drawBackground()
                     const auto& cell = biome_kit_plan_->at(ix, iy);
                     if (auto* fg1 = resolveKitTexture(cell.foregroundPrimary))
                     {
-                        renderKitSprite(fg1, p.x, p.y - bh, litInfo);
+                        renderKitSprite(fg1, p.x, p.y - bh, kitLitInfo);
                         drewKitBuilding = true;
                         if (auto* fg2 = resolveKitTexture(cell.foregroundSecondary))
                         {
-                            renderKitSprite(fg2, p.x, p.y - bh, litInfo);
+                            renderKitSprite(fg2, p.x, p.y - bh, kitLitInfo);
                         }
                     }
                     else if (cell.classicReplacement.valid() && resolveKitTexture(cell.classicReplacement))
@@ -406,7 +409,7 @@ void SubScene::drawBackground()
                 {
                     if (kitEventTex)
                     {
-                        renderKitSprite(kitEventTex, p.x, p.y - bh, litInfo);
+                        renderKitSprite(kitEventTex, p.x, p.y - bh, kitLitInfo);
                     }
                     else
                     {
@@ -423,7 +426,7 @@ void SubScene::drawBackground()
                         : nullptr;
                     if (decoKitTex)
                     {
-                        renderKitSprite(decoKitTex, p.x, decoY, litInfo);
+                        renderKitSprite(decoKitTex, p.x, decoY, kitLitInfo);
                     }
                     else
                     {

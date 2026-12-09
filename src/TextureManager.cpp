@@ -401,11 +401,7 @@ void TextureWarpper::load(bool optional)
         const bool fightSprite = group_info_->path.contains("/fight/");
         const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
 
-        auto loadSlot = [&](const std::string& name, int slot, bool captureMeta) -> bool {
-            const auto source = readFrameSource(*group_info_, name, captureMeta && fightSprite);
-            if (!source) return false;
-            const auto decoded = decodeRawSource(*source);
-            if (!decoded.rgba) return false;
+        auto uploadSlot = [&](const DecodedSpriteSurface& decoded, int slot, bool captureMeta) -> bool {
             if (captureMeta && fightSprite) alpha_bounds_ = decoded.alphaBounds;
             if (!uploadDecodedFrame(*this, slot, decoded, allowAtlas, captureMeta && fightSprite, optional))
                 return false;
@@ -417,19 +413,62 @@ void TextureWarpper::load(bool optional)
             return true;
         };
 
-        if (loadSlot(base, 0, true))
+        if (const auto singleSource = readFrameSource(*group_info_, base, fightSprite))
         {
-            count = 1;
+            const auto decoded = decodeRawSource(*singleSource);
+            if (decoded.rgba && uploadSlot(decoded, 0, true))
+            {
+                count = 1;
+            }
         }
         else
         {
-            for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; i++)
+            // Decode every numbered frame before uploading so a corrupt or gapped multi-frame asset fails preload
+            // instead of silently truncating to a partial animation.
+            std::vector<DecodedSpriteSurface> decodedFrames;
+            decodedFrames.reserve(TextureWarpper::SUB_TEXTURE_COUNT);
+            bool seenMissing = false;
+            bool multiFrameCorrupt = false;
+            for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; ++i)
             {
-                auto sub = base + "_" + std::to_string(i);
-                if (!loadSlot(sub, i, i == 0))
+                const auto subSource = readFrameSource(*group_info_, base + "_" + std::to_string(i), i == 0 && fightSprite);
+                if (!subSource)
                 {
-                    count = i;
+                    seenMissing = true;
+                    continue;
+                }
+                if (seenMissing)
+                {
+                    multiFrameCorrupt = true;
                     break;
+                }
+                auto decoded = decodeRawSource(*subSource);
+                if (!decoded.rgba)
+                {
+                    multiFrameCorrupt = true;
+                    break;
+                }
+                decodedFrames.push_back(std::move(decoded));
+            }
+            if (!multiFrameCorrupt && !decodedFrames.empty())
+            {
+                bool uploadOk = true;
+                for (int i = 0; i < static_cast<int>(decodedFrames.size()); ++i)
+                {
+                    if (!uploadSlot(decodedFrames[static_cast<std::size_t>(i)], i, i == 0))
+                    {
+                        uploadOk = false;
+                        break;
+                    }
+                }
+                if (uploadOk)
+                {
+                    count = static_cast<int>(decodedFrames.size());
+                }
+                else
+                {
+                    if (isUploadPending()) flushPendingPages(*this);
+                    destory();
                 }
             }
         }
@@ -788,9 +827,31 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
         rh = int(tex->h * info.zoom_y);
     }
 
-    const int i = (tex->count > 1)
-        ? cyclicFrameIndex(*tex, static_cast<double>(engine->presentedTicks()) * 0.001, info.animationPhase)
-        : 0;
+    int i = 0;
+    if (tex->count > 1)
+    {
+        if (info.animationPhase)
+        {
+            i = cyclicFrameIndex(*tex, static_cast<double>(engine->presentedTicks()) * 0.001, *info.animationPhase);
+        }
+        else
+        {
+            const int now = int(engine->presentedTicks() * 60.0 / 1000.0);
+            if (now == tex->prev_show)
+            {
+                i = rand() % tex->count;
+            }
+            else
+            {
+                i = now % tex->count;
+            }
+            tex->prev_show = now;
+        }
+    }
+    if (i < 0 || !tex->tex[i])
+    {
+        i = 0;
+    }
 
     Color c = info.c;
     c.a = info.alpha;

@@ -124,33 +124,6 @@ void BattleAtmosphereRenderer::ensureResources(Engine* engine)
     }
 }
 
-namespace
-{
-SDL_BlendMode shadowMaskTintBlend()
-{
-    static const SDL_BlendMode mode = SDL_ComposeCustomBlendMode(
-        SDL_BLENDFACTOR_DST_ALPHA,
-        SDL_BLENDFACTOR_ZERO,
-        SDL_BLENDOPERATION_ADD,
-        SDL_BLENDFACTOR_ZERO,
-        SDL_BLENDFACTOR_ONE,
-        SDL_BLENDOPERATION_ADD);
-    return mode;
-}
-
-SDL_BlendMode shadowMaskLiftBlend()
-{
-    static const SDL_BlendMode mode = SDL_ComposeCustomBlendMode(
-        SDL_BLENDFACTOR_ONE_MINUS_DST_ALPHA,
-        SDL_BLENDFACTOR_ONE,
-        SDL_BLENDOPERATION_ADD,
-        SDL_BLENDFACTOR_ONE,
-        SDL_BLENDFACTOR_ZERO,
-        SDL_BLENDOPERATION_ADD);
-    return mode;
-}
-}
-
 bool BattleAtmosphereRenderer::ensureShadowBuffer(SDL_Renderer* renderer, int viewW, int viewH)
 {
     if (!renderer || viewW <= 0 || viewH <= 0)
@@ -165,25 +138,27 @@ bool BattleAtmosphereRenderer::ensureShadowBuffer(SDL_Renderer* renderer, int vi
     {
         return true;
     }
-    if (!shadow_buffer_checked_)
-    {
-        shadow_buffer_checked_ = true;
-        SDL_BlendMode prevBlend = SDL_BLENDMODE_BLEND;
-        SDL_GetRenderDrawBlendMode(renderer, &prevBlend);
-        const bool ok1 = SDL_SetRenderDrawBlendMode(renderer, shadowMaskTintBlend());
-        const bool ok2 = ok1 && SDL_SetRenderDrawBlendMode(renderer, shadowMaskLiftBlend());
-        SDL_SetRenderDrawBlendMode(renderer, prevBlend);
-        shadow_buffer_supported_ = ok2;
-        if (!shadow_buffer_supported_)
-        {
-            return false;
-        }
-    }
     Texture* raw = SDL_CreateTexture(
         renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, viewW, viewH);
     if (!raw)
     {
         return false;
+    }
+    if (!shadow_buffer_checked_)
+    {
+        shadow_buffer_checked_ = true;
+        SDL_BlendMode prevBlend = SDL_BLENDMODE_BLEND;
+        SDL_GetRenderDrawBlendMode(renderer, &prevBlend);
+        const bool ok1 = SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskTintBlend());
+        const bool ok2 = ok1 && SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskLiftBlend());
+        SDL_SetRenderDrawBlendMode(renderer, prevBlend);
+        const bool ok3 = ok2 && SDL_SetTextureBlendMode(raw, KysChess::BattleAtmosphere::shadowMaskAccumBlend());
+        shadow_buffer_supported_ = ok3;
+        if (!shadow_buffer_supported_)
+        {
+            SDL_DestroyTexture(raw);
+            return false;
+        }
     }
     SDL_SetTextureBlendMode(raw, SDL_BLENDMODE_MOD);
     SDL_SetTextureScaleMode(raw, SDL_SCALEMODE_LINEAR);
@@ -200,13 +175,13 @@ void BattleAtmosphereRenderer::resolveAndCompositeShadowBuffer(
     const SDL_Rect& prevClip,
     SDL_Color shadowTint)
 {
-    // Convert accumulated non-stacking coverage (0, 0, 0, cov) into (cov * tint + (1 - cov) * 255, 255)
+    // Convert accumulated max coverage (0, 0, 0, cov) into (cov * tint + (1 - cov) * 255, 255)
     // so a single SDL_BLENDMODE_MOD composite multiplies shaded ground cleanly with zero double-darkening.
-    SDL_SetRenderDrawBlendMode(renderer, shadowMaskTintBlend());
+    SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskTintBlend());
     SDL_SetRenderDrawColor(renderer, shadowTint.r, shadowTint.g, shadowTint.b, 255);
     SDL_RenderFillRect(renderer, nullptr);
 
-    SDL_SetRenderDrawBlendMode(renderer, shadowMaskLiftBlend());
+    SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskLiftBlend());
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
     SDL_RenderFillRect(renderer, nullptr);
 
@@ -268,6 +243,7 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
                 SDL_RenderClear(renderer);
 
+                const SDL_BlendMode accumBlend = KysChess::BattleAtmosphere::shadowMaskAccumBlend();
                 if (hasWallsOrFallback)
                 {
                     KysChess::BattleAtmosphere::buildCastShadowQuads(
@@ -278,7 +254,9 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                         ground_quads_, baseX, baseY, dstX, dstY, fw, fh, vertices_, indices_);
                     if (!indices_.empty())
                     {
+                        SDL_SetTextureBlendMode(soft_shadow_tex_.get(), accumBlend);
                         engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+                        SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
                     }
                 }
 
@@ -297,15 +275,9 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                     }
                     SDL_BlendMode prevBlend = SDL_BLENDMODE_BLEND;
                     SDL_GetTextureBlendMode(batchTex, &prevBlend);
-                    if (prevBlend != SDL_BLENDMODE_BLEND)
-                    {
-                        SDL_SetTextureBlendMode(batchTex, SDL_BLENDMODE_BLEND);
-                    }
+                    SDL_SetTextureBlendMode(batchTex, accumBlend);
                     engine->renderTexturedGeometry(batchTex, vertices_, indices_);
-                    if (prevBlend != SDL_BLENDMODE_BLEND)
-                    {
-                        SDL_SetTextureBlendMode(batchTex, prevBlend);
-                    }
+                    SDL_SetTextureBlendMode(batchTex, prevBlend);
                     vertices_.clear();
                     indices_.clear();
                 };
@@ -420,6 +392,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                 SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
                 SDL_RenderClear(renderer);
 
+                const SDL_BlendMode accumBlend = KysChess::BattleAtmosphere::shadowMaskAccumBlend();
                 if (hasWallsOrFallback)
                 {
                     KysChess::BattleAtmosphere::buildCastShadowQuads(
@@ -430,7 +403,9 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                         ground_quads_, 0.75f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_, 2);
                     if (!indices_.empty())
                     {
+                        SDL_SetTextureBlendMode(soft_shadow_tex_.get(), accumBlend);
                         engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+                        SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
                     }
                 }
 
@@ -452,15 +427,9 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                     {
                         SDL_BlendMode prevBlend = SDL_BLENDMODE_BLEND;
                         SDL_GetTextureBlendMode(batchTex, &prevBlend);
-                        if (prevBlend != SDL_BLENDMODE_BLEND)
-                        {
-                            SDL_SetTextureBlendMode(batchTex, SDL_BLENDMODE_BLEND);
-                        }
+                        SDL_SetTextureBlendMode(batchTex, accumBlend);
                         engine->renderTexturedGeometry(batchTex, vertices_, indices_);
-                        if (prevBlend != SDL_BLENDMODE_BLEND)
-                        {
-                            SDL_SetTextureBlendMode(batchTex, prevBlend);
-                        }
+                        SDL_SetTextureBlendMode(batchTex, prevBlend);
                     }
                     ground_quads_.clear();
                 };

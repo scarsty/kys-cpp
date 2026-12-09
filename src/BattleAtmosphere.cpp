@@ -564,16 +564,36 @@ void BattleAtmosphere::buildCastShadows(
     auto isBlockedNeighbor = [&](int x, int y) {
         return inBounds(x, y) && isWallOrSolidRock(plan.at(x, y).foregroundPrimary);
     };
-    auto isTallWallAt = [&](int x, int y) {
+    auto isCaveRockAt = [&](int x, int y) {
         if (!inBounds(x, y)) return false;
         const auto ref = plan.at(x, y).foregroundPrimary;
-        if (ref.pack == BiomeKitPack::MountainCave
+        return ref.pack == BiomeKitPack::MountainCave
             && ref.spriteId >= CaveKitSprite::kCaveCapBase
-            && ref.spriteId < CaveKitSprite::kCaveCliffBase + 16)
+            && ref.spriteId < CaveKitSprite::kCaveCliffBase + 16;
+    };
+    auto isRegularTallWallAt = [&](int x, int y) {
+        if (!inBounds(x, y)) return false;
+        const auto ref = plan.at(x, y).foregroundPrimary;
+        return ref.pack != BiomeKitPack::MountainCave
+            && classifyShadowCaster(ref) == ShadowCasterKind::TallWall;
+    };
+    auto isTallWallBlockingSample = [&](int originX, int originY, float px, float py) -> bool {
+        if (layout == BattleShadowLayout::Paper25D)
         {
-            return true;
+            // Regular Paper 2.5D walls occupy [x, x+1] x [y, y+1]; cave rocks occupy centered [x-0.5, x+0.5] x [y-0.5, y+0.5].
+            const int rx = static_cast<int>(std::floor(px));
+            const int ry = static_cast<int>(std::floor(py));
+            if ((rx != originX || ry != originY) && isRegularTallWallAt(rx, ry))
+            {
+                return true;
+            }
+            const int cx = static_cast<int>(std::floor(px + 0.5f));
+            const int cy = static_cast<int>(std::floor(py + 0.5f));
+            return (cx != originX || cy != originY) && isCaveRockAt(cx, cy);
         }
-        return classifyShadowCaster(ref) == ShadowCasterKind::TallWall;
+        const int cx = static_cast<int>(std::floor(px + 0.5f));
+        const int cy = static_cast<int>(std::floor(py + 0.5f));
+        return (cx != originX || cy != originY) && (isRegularTallWallAt(cx, cy) || isCaveRockAt(cx, cy));
     };
     // Clip wall shadow rays cleanly against any perpendicular tall wall along the sun ray
     // so interior walls never bleed shadows through closed partitions.
@@ -583,9 +603,7 @@ void BattleAtmosphere::buildCastShadows(
         for (int s = 1; s <= kSteps; ++s)
         {
             const float t = static_cast<float>(s) / static_cast<float>(kSteps);
-            const int cx = static_cast<int>(std::floor(startX + dx * t + 0.5f));
-            const int cy = static_cast<int>(std::floor(startY + dy * t + 0.5f));
-            if ((cx != originX || cy != originY) && isTallWallAt(cx, cy))
+            if (isTallWallBlockingSample(originX, originY, startX + dx * t, startY + dy * t))
             {
                 return std::max(0.25f, prevT);
             }
