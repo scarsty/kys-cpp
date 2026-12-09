@@ -411,7 +411,7 @@ function Test-WasmManifestIncludedGameAsset
     {
         return $false
     }
-    return -not ((Get-WasmExcludedGameAssetNames) -contains $normalized)
+    return -not ((Get-WasmExcludedGameAssetNames) -ccontains $normalized)
 }
 
 function Assert-WasmManifestContent
@@ -595,12 +595,12 @@ function Assert-WasmDeploymentDirectory
 
     $gameDir = (Get-Item -LiteralPath (Join-Path $DistDir 'kys\game')).FullName
     $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
-    foreach ($file in Get-ChildItem -LiteralPath $gameDir -File -Recurse)
+    foreach ($filePath in [System.IO.Directory]::EnumerateFiles($gameDir, '*', [System.IO.SearchOption]::AllDirectories))
     {
-        $relPath = $file.FullName.Substring($gameDir.Length + 1).Replace('\', '/')
+        $relPath = $filePath.Substring($gameDir.Length + 1).Replace('\', '/')
         if (Test-WasmManifestIncludedGameAsset -RelativePath $relPath)
         {
-            $expectedGameFileSizes["/game/$relPath"] = [long]$file.Length
+            $expectedGameFileSizes["/game/$relPath"] = [long]([System.IO.FileInfo]::new($filePath)).Length
         }
     }
 
@@ -658,12 +658,21 @@ function Assert-WasmDeploymentArchive
             $reader.Dispose()
         }
 
+        $seenArchivePaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
         $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
         $hasGameAsset = $false
         foreach ($entry in $archive.Entries)
         {
             $entryPath = $entry.FullName.Replace('\', '/')
-            if ($entryPath.StartsWith('kys/game/', [System.StringComparison]::Ordinal) -and -not $entryPath.EndsWith('/', [System.StringComparison]::Ordinal))
+            if ($entryPath.EndsWith('/', [System.StringComparison]::Ordinal))
+            {
+                continue
+            }
+            if (-not $seenArchivePaths.Add($entryPath))
+            {
+                throw "WASM package contains duplicate archive entry: $entryPath"
+            }
+            if ($entryPath.StartsWith('kys/game/', [System.StringComparison]::Ordinal))
             {
                 if ($entry.Length -gt 0)
                 {

@@ -91,6 +91,19 @@ $kitPath = Join-Path $dist 'kys/game/resource/kit-palace-estate.zip'
 [IO.File]::WriteAllBytes($kitPath, [byte[]]@())
 Check-Package $false
 [IO.File]::WriteAllText($kitPath, 'fixture kyschess.html')
+$dupZip = Join-Path $Stage 'duplicate-entry.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($dist, $dupZip)
+$dupArchive = [IO.Compression.ZipFile]::Open($dupZip, [IO.Compression.ZipArchiveMode]::Update)
+try {
+    $dupEntry = $dupArchive.CreateEntry('kys/game/save/game.db')
+    $writer = [IO.StreamWriter]::new($dupEntry.Open())
+    try { $writer.Write('fixture kyschess.html') } finally { $writer.Dispose() }
+} finally {
+    $dupArchive.Dispose()
+}
+$dupPassed = $true
+try { Assert-WasmDeploymentArchive -PackagePath $dupZip } catch { $dupPassed = $false }
+if ($dupPassed) { throw 'Duplicate ZIP entry should have failed validation' }
 $raw = Join-Path $dist 'kyschess.wasm'
 [IO.File]::WriteAllText($raw, 'raw executable')
 Check-Package $false
