@@ -494,18 +494,19 @@ void TextureWarpper::load(bool optional)
             }
             if (!multiFrameCorrupt && static_cast<int>(decodedFrames.size()) >= minFrames)
             {
-                bool uploadOk = true;
+                int uploadedCount = 0;
                 for (int i = 0; i < static_cast<int>(decodedFrames.size()); ++i)
                 {
                     if (!uploadSlot(decodedFrames[static_cast<std::size_t>(i)], i, i == 0))
                     {
-                        uploadOk = false;
                         break;
                     }
+                    ++uploadedCount;
                 }
-                if (uploadOk)
+                const bool allUploaded = (uploadedCount == static_cast<int>(decodedFrames.size()));
+                if ((!strictMultiFrame && uploadedCount > 0) || (strictMultiFrame && allUploaded))
                 {
-                    count = static_cast<int>(decodedFrames.size());
+                    count = uploadedCount;
                 }
                 else
                 {
