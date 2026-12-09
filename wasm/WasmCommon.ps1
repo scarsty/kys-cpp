@@ -664,16 +664,26 @@ function Assert-WasmDeploymentArchive
 
         $seenArchiveFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $seenArchiveDirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $assertValidArchiveSegment = {
+            param([string]$Segment, [string]$RawName)
+            if ([string]::IsNullOrEmpty($Segment) -or
+                $Segment -eq '.' -or
+                $Segment -eq '..' -or
+                $Segment.Trim() -cne $Segment -or
+                $Segment.EndsWith('.', [System.StringComparison]::Ordinal) -or
+                $Segment -match '[<>:"|?*\x00-\x1F]' -or
+                $Segment -match '^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)')
+            {
+                throw "WASM package contains noncanonical archive entry: $RawName"
+            }
+        }
         $registerArchiveDir = {
-            param([string]$DirPath)
+            param([string]$DirPath, [string]$RawName)
             $segments = $DirPath -split '/'
             $prefix = ''
             foreach ($segment in $segments)
             {
-                if ([string]::IsNullOrEmpty($segment) -or $segment -eq '.' -or $segment -eq '..')
-                {
-                    throw "WASM package contains noncanonical archive path: $DirPath"
-                }
+                & $assertValidArchiveSegment $segment $RawName
                 $prefix = if ($prefix) { "$prefix/$segment" } else { $segment }
                 if ($seenArchiveFiles.Contains($prefix))
                 {
@@ -689,25 +699,22 @@ function Assert-WasmDeploymentArchive
             $entryPath = $entry.FullName.Replace('\', '/')
             if ($entryPath.EndsWith('/', [System.StringComparison]::Ordinal))
             {
-                $dirPath = $entryPath.TrimEnd('/')
+                $dirPath = $entryPath.Substring(0, $entryPath.Length - 1)
                 if ([string]::IsNullOrEmpty($dirPath))
                 {
-                    throw "WASM package contains invalid directory entry: $($entry.FullName)"
+                    throw "WASM package contains noncanonical archive entry: $($entry.FullName)"
                 }
-                & $registerArchiveDir $dirPath
+                & $registerArchiveDir $dirPath $entry.FullName
                 continue
             }
             $segments = $entryPath -split '/'
             foreach ($segment in $segments)
             {
-                if ([string]::IsNullOrEmpty($segment) -or $segment -eq '.' -or $segment -eq '..')
-                {
-                    throw "WASM package contains noncanonical archive entry: $($entry.FullName)"
-                }
+                & $assertValidArchiveSegment $segment $entry.FullName
             }
             if ($segments.Count -gt 1)
             {
-                & $registerArchiveDir ($entryPath.Substring(0, $entryPath.LastIndexOf('/')))
+                & $registerArchiveDir ($entryPath.Substring(0, $entryPath.LastIndexOf('/'))) $entry.FullName
             }
             if ($seenArchiveDirs.Contains($entryPath))
             {
