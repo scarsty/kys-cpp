@@ -463,7 +463,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             else if (isPillarTile(b))
             {
                 structKind[cell] = StructureKind::Pillar;
-                plan.cells[cell].foregroundSecondary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
+                plan.cells[cell].foregroundSecondary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWallFinial };
                 claimed[cell] = true;
             }
         }
@@ -609,9 +609,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             case GroundKind::Loam:
                 plan.cells[cell].ground = { BiomeKitPack::MountainSect, SectKitSprite::kGroundLoamBase + periodic };
                 plan.cells[cell].groundOverlay = soilBlobSprite(
-                    BiomeKitPack::SharedNature,
-                    NatureKitSprite::kGrassOnEarthBlobBase,
-                    NatureKitSprite::kGrassOnEarthStraightAltBase,
+                    BiomeKitPack::MountainSect,
+                    SectKitSprite::kGrassOnLoamBlobBase,
+                    SectKitSprite::kGrassOnLoamStraightAltBase,
                     x, y, 1, isLoamGround);
                 break;
             case GroundKind::Courtyard:
@@ -642,10 +642,17 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             case GroundKind::Carpet:
             {
                 int borderMask = 0;
-                if (y > 0 && groundKind[idx(x, y - 1)] != GroundKind::Carpet) borderMask |= 1;
-                if (x + 1 < kGrid && groundKind[idx(x + 1, y)] != GroundKind::Carpet) borderMask |= 2;
-                if (y + 1 < kGrid && groundKind[idx(x, y + 1)] != GroundKind::Carpet) borderMask |= 4;
-                if (x > 0 && groundKind[idx(x - 1, y)] != GroundKind::Carpet) borderMask |= 8;
+                if (!isHallStructural(structKind[cell]))
+                {
+                    auto isCarpetEdge = [&](int nx, int ny) {
+                        const int nc = idx(nx, ny);
+                        return groundKind[nc] != GroundKind::Carpet || isHallStructural(structKind[nc]);
+                    };
+                    if (y > 0 && isCarpetEdge(x, y - 1)) borderMask |= 1;
+                    if (x + 1 < kGrid && isCarpetEdge(x + 1, y)) borderMask |= 2;
+                    if (y + 1 < kGrid && isCarpetEdge(x, y + 1)) borderMask |= 4;
+                    if (x > 0 && isCarpetEdge(x - 1, y)) borderMask |= 8;
+                }
                 plan.cells[cell].ground = {
                     BiomeKitPack::PalaceEstate,
                     borderMask == 0

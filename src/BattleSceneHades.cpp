@@ -2363,10 +2363,23 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(tile, kitCell);
             if (wallHeight > 0.0f)
             {
-                const auto p00 = battle_map_.pos45To90(ix, iy);
-                const auto p10 = battle_map_.pos45To90(ix + 1, iy);
-                const auto p01 = battle_map_.pos45To90(ix, iy + 1);
-                const auto p11 = battle_map_.pos45To90(ix + 1, iy + 1);
+                Pointf p00{}, p10{}, p11{}, p01{};
+                if (isCaveRock)
+                {
+                    const auto corners = BattleSceneRenderMath::paperCaveCellCorners(
+                        ix, iy, COORD_COUNT, static_cast<float>(TILE_W));
+                    p00 = corners[0];
+                    p10 = corners[1];
+                    p11 = corners[2];
+                    p01 = corners[3];
+                }
+                else
+                {
+                    p00 = battle_map_.pos45To90(ix, iy);
+                    p10 = battle_map_.pos45To90(ix + 1, iy);
+                    p01 = battle_map_.pos45To90(ix, iy + 1);
+                    p11 = battle_map_.pos45To90(ix + 1, iy + 1);
+                }
                 if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight) addWallEdge(p00, p10, tile, isCaveRock, nh, wallHeight);
                 if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight) addWallEdge(p10, p11, tile, isCaveRock, nh, wallHeight);
                 if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight) addWallEdge(p11, p01, tile, isCaveRock, nh, wallHeight);

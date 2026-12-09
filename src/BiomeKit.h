@@ -86,6 +86,7 @@ inline constexpr int kTeaTableXBack = 223;
 inline constexpr int kTeaTableXFront = 224;
 inline constexpr int kThroneXBack = 225;
 inline constexpr int kThroneXFront = 226;
+inline constexpr int kWallFinial = 227;
 }    // namespace PalaceKitSprite
 
 namespace NatureKitSprite
@@ -134,6 +135,8 @@ inline constexpr int kShaolinPlaque = 115;
 
 inline constexpr int kLoamOnGrassBlobBase = 120;         // 120..199 (8-neighbor corner code 1..80)
 inline constexpr int kLoamOnGrassStraightAltBase = 200;  // 200..203 (parity-1 N/E/S/W S-curve)
+inline constexpr int kGrassOnLoamBlobBase = 204;         // 204..283 (8-neighbor corner code 1..80)
+inline constexpr int kGrassOnLoamStraightAltBase = 284;  // 284..287 (parity-1 N/E/S/W S-curve)
 }    // namespace SectKitSprite
 
 namespace SnowKitSprite

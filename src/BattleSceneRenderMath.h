@@ -405,6 +405,19 @@ inline float paperCellWallHeight(int tile, const KysChess::BiomeKitCellLayers* k
     return isPaperWallTile(tile) ? paperWallHeight(tile) : 0.0f;
 }
 
+// Half-cell [ix-0.5, ix+0.5] x [iy-0.5, iy+0.5] diamond corners matching battleIsometricGridPosition rounding.
+inline std::array<Pointf, 4> paperCaveCellCorners(int ix, int iy, int coordCount, float tileWidth)
+{
+    const float cx = static_cast<float>(-iy + ix + coordCount) * tileWidth;
+    const float cy = static_cast<float>(iy + ix) * tileWidth;
+    return {
+        Pointf{ cx, cy - tileWidth, 0.0f },             // (ix - 0.5, iy - 0.5)
+        Pointf{ cx + tileWidth, cy, 0.0f },             // (ix + 0.5, iy - 0.5)
+        Pointf{ cx, cy + tileWidth, 0.0f },             // (ix + 0.5, iy + 0.5)
+        Pointf{ cx - tileWidth, cy, 0.0f },             // (ix - 0.5, iy + 0.5)
+    };
+}
+
 struct PaperWallEdgeSlice
 {
     float bottomZ{};

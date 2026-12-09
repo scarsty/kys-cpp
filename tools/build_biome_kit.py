@@ -163,9 +163,14 @@ def make_seamless_ground_tiles(
     tex_repeat: float = 1.0,
     brightness: float = 1.0,
     contrast: float = 1.0,
+    match_blob_wrap: bool = False,
 ) -> dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]]:
     raw = grade_ground_rgb(np.asarray(Image.open(src_path).convert("RGB"), dtype=np.float32), brightness, contrast)
-    tex = make_seamless_wrap(raw)
+    if match_blob_wrap:
+        hr, wr = raw.shape[:2]
+        tex = make_seamless_wrap(raw[: hr // 4 + 32, : wr // 4 + 32])
+    else:
+        tex = make_seamless_wrap(raw)
     w_img, h_img = tile_w * 2, tile_h * 2
     yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
     dx = (xx + 0.5 - tile_w) / float(tile_w)
@@ -174,11 +179,18 @@ def make_seamless_ground_tiles(
     fy = 0.5 * (dy - dx) + 0.5
     inside = (np.abs(dx) + np.abs(dy)) <= 1.035
     tiles: dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]] = {}
+    tau = 2.0 * np.pi
     for ty in range(period):
         for tx in range(period):
-            u = ((tx + fx) / float(period)) * tex_repeat
-            v = ((ty + fy) / float(period)) * tex_repeat
-            rgb = sample_bilinear_wrap(tex, u, v)
+            if match_blob_wrap:
+                u4 = (tx + fx) / float(period)
+                v4 = (ty + fy) / float(period)
+                macro = 1.0 + 0.035 * np.sin(tau * u4 + 0.4) * np.cos(tau * v4 - 0.3) + 0.025 * np.cos(tau * (u4 + v4))
+                rgb = sample_bilinear_wrap(tex, fx, fy) * macro[..., None]
+            else:
+                u = ((tx + fx) / float(period)) * tex_repeat
+                v = ((ty + fy) / float(period)) * tex_repeat
+                rgb = sample_bilinear_wrap(tex, u, v)
             rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
             rgba[:, :, :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
             rgba[:, :, 3] = np.where(inside, 255, 0).astype(np.uint8)
@@ -218,16 +230,6 @@ def make_carpet_tiles(
             rgb = np.where(((d >= 0.06) & (d < 0.145))[..., None], gold_hi, rgb)
             rgb = np.where(((d >= 0.145) & (d < 0.18))[..., None], trim_dk, rgb)
             rgb = np.where(((d >= 0.18) & (d < 0.22))[..., None], gold_lo, rgb)
-            for (b1, c1, b2, c2) in [
-                (1, fy, 8, fx),
-                (1, fy, 2, 1.0 - fx),
-                (4, 1.0 - fy, 8, fx),
-                (4, 1.0 - fy, 2, 1.0 - fx),
-            ]:
-                if (bmask & b1) and (bmask & b2):
-                    corner_box = (c1 >= 0.18) & (c1 <= 0.34) & (c2 >= 0.18) & (c2 <= 0.34)
-                    inner_hole = (c1 >= 0.23) & (c1 <= 0.29) & (c2 >= 0.23) & (c2 <= 0.29)
-                    rgb = np.where((corner_box & ~inner_hole)[..., None], gold_hi, rgb)
         rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
         rgba[:, :, :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
         rgba[:, :, 3] = np.where(inside, 255, 0).astype(np.uint8)
@@ -385,22 +387,17 @@ def make_soil_blob_transitions(
             elif straight_dir == 3:
                 b_field = b_field + amp * np.sin(np.pi * v_c) * (4.0 * u_c * (1.0 - u_c) * (1.0 - u_c))
 
-        # Crisp blade-driven transition (narrow band + high grass-blade relief) avoids airbrushed grey-green smudging.
+        # Crisp blade-driven transition using identical symmetric blend on both sides so shared edges match cleanly.
         field = b_field + n_per + 0.130 * (h_earth - h_grass)
         width = 0.085
+        t_earth = np.clip((field - (0.50 - width)) / (2.0 * width), 0.0, 1.0)
+        a_earth = t_earth * t_earth * (3.0 - 2.0 * t_earth)
         if overlay_is_earth:
-            t = np.clip((field - (0.50 - width)) / (2.0 * width), 0.0, 1.0)
-            a = t * t * (3.0 - 2.0 * t)
-            # Subtle sunlit warm edge shadow directly under overlapping grass blades.
-            edge_w = np.clip(4.0 * a * (1.0 - a), 0.0, 1.0) * 0.14
-            tint = earth_rgb * np.array([0.88, 0.87, 0.80], dtype=np.float32)[None, None, :]
-            col = earth_rgb * (1.0 - edge_w[..., None]) + tint * edge_w[..., None]
+            a = a_earth
+            col = earth_rgb
         else:
-            t = np.clip(((0.50 + width) - field) / (2.0 * width), 0.0, 1.0)
-            a = t * t * (3.0 - 2.0 * t)
-            edge_w = np.clip(4.0 * a * (1.0 - a), 0.0, 1.0) * 0.12
-            tint = grass_rgb * np.array([1.08, 1.04, 0.88], dtype=np.float32)[None, None, :]
-            col = grass_rgb * (1.0 - edge_w[..., None]) + tint * edge_w[..., None]
+            a = 1.0 - a_earth
+            col = grass_rgb
 
         rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
         rgba[:, :, :3] = np.clip(np.round(col), 0, 255).astype(np.uint8)
@@ -1224,6 +1221,7 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
         (195, 1, 1, 82, 0.86, 26, 12, "none"),   # weapon_rack_se
         (197, 2, 0, 42, 0.84, 15, 8, "none"),    # stool
         (198, 2, 1, 52, 0.80, 22, 11, "none"),   # chest
+        (199, 2, 2, 124, 0.92, 16, 8, "none"),   # standalone pillar (Field 23 east gate columns)
     ]
     for sid, r, c, th1, ayf, srx, sry, fm in ext_map:
         sheet = re_grn if fm == "green" else re_std
@@ -1231,14 +1229,13 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
             sheet[r * ceh : (r + 1) * ceh, c * cew : (c + 1) * cew],
             int(round(th1 * scale)), ayf, int(srx * scale), int(sry * scale), scale,
         )
-    # 199: Wall-crowned crimson pier + teal dougong finial seated directly atop the 96px wall cornice (y = -76..-124).
+    # 227: Wall-crowned crimson pier + teal dougong finial seated directly atop the 96px wall cornice (y = -76..-122).
     # Keeping the base strictly above neighboring walls' -60px rooflines eliminates all column/wall occlusion conflicts.
     pil_cell = re_std[2 * ceh : 3 * ceh, 2 * cew : 3 * cew]
     ys_p, xs_p = np.where(pil_cell[:, :, 3] > 20)
     pil_crop = pil_cell[ys_p.min() : ys_p.max() + 1, xs_p.min() : xs_p.max() + 1]
     cap_cut = int(round(pil_crop.shape[0] * 0.44))
     pil_cap = pil_crop[:cap_cut, :, :].copy()
-    # Add a subtle dark timber collar fade at the bottom 3 source rows so it seats cleanly into the cornice beam.
     collar_rows = max(2, int(round(pil_cap.shape[0] * 0.08)))
     for rr in range(collar_rows):
         t_c = float(rr) / float(collar_rows)
@@ -1247,7 +1244,7 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
     cap_h = int(round(46 * scale))
     cap_w = max(4, int(round(pil_cap.shape[1] * (cap_h / pil_cap.shape[0]))))
     pil_im = Image.fromarray(pil_cap, "RGBA").resize((cap_w, cap_h), Image.Resampling.LANCZOS)
-    sprites[199] = (pil_im, (cap_w // 2, cap_h + int(round(76 * scale))))
+    sprites[227] = (pil_im, (cap_w // 2, cap_h + int(round(76 * scale))))
 
     sprites[196] = flip_prop(sprites[195])  # weapon_rack_sw
     tea_table = crop_scale_shadow(
@@ -1265,8 +1262,8 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
     int_map = [
         (200, 0, 0, 86, 0.85, 24, 12, "none"),  # war_drum
         (201, 0, 1, 72, 0.82, 20, 10, "none"),  # armchair_se
-        (203, 0, 2, 104, 0.88, 24, 12, "none"), # bookshelf_se
-        (205, 1, 0, 108, 0.88, 24, 12, "none"), # wardrobe_se
+        (203, 0, 2, 98, 0.82, 22, 11, "none"),  # bookshelf_se
+        (205, 1, 0, 104, 0.84, 24, 12, "none"), # wardrobe_se
         (207, 1, 1, 70, 0.82, 24, 12, "none"),  # desk_se
         (209, 1, 2, 104, 0.88, 24, 11, "none"), # screen_se
         (210, 2, 0, 92, 0.90, 16, 8, "green"),  # bonsai_stand
@@ -1322,14 +1319,14 @@ def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
     tile_h = LOGICAL_TILE_H * scale
     sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
 
-    # 0..15: Semi-realistic HD sunlit meadow grass (4x4 periodic)
+    # 0..15: Semi-realistic HD sunlit meadow grass (4x4 periodic, matched to 1-tile blob wrap)
     for (tx, ty), item in make_seamless_ground_tiles(
-        src["ground_grass"], tile_w, tile_h, 4, 1.0, brightness=1.0, contrast=1.0
+        src["ground_grass"], tile_w, tile_h, 4, 1.0, brightness=1.0, contrast=1.0, match_blob_wrap=True
     ).items():
         sprites[tx + ty * 4] = item
-    # 16..31: Semi-realistic HD sunlit compacted courtyard earth (4x4 periodic)
+    # 16..31: Semi-realistic HD sunlit compacted courtyard earth (4x4 periodic, matched to 1-tile blob wrap)
     for (tx, ty), item in make_seamless_ground_tiles(
-        src["ground_dirt"], tile_w, tile_h, 4, 1.0, brightness=0.96, contrast=1.06
+        src["ground_dirt"], tile_w, tile_h, 4, 1.0, brightness=0.96, contrast=1.06, match_blob_wrap=True
     ).items():
         sprites[16 + tx + ty * 4] = item
     # 80..159: 8-neighbor crisp blade-edge dirt-on-grass transitions; 160..163: parity-1 straight S-curve variants
@@ -1456,7 +1453,7 @@ def build_pitched_sect_wall_tile(
     canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
     zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
 
-    plinth_t = 0.28 if flat_cap_rgb is None else 0.245
+    plinth_t = 0.28 if flat_cap_rgb is None else 0.22
     wall_t = 0.24 if flat_cap_rgb is None else 0.22
     roof_t = 0.34 if flat_cap_rgb is None else 0.255
     z_plinth = 0.16
@@ -1903,9 +1900,9 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     tile_h = LOGICAL_TILE_H * scale
     sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
 
-    # 0..15: Damp mountain chestnut loam (4x4 periodic, matched to semi-realistic HD grass)
+    # 0..15: Damp mountain chestnut loam (4x4 periodic, matched to 1-tile blob wrap & grass)
     for (tx, ty), item in make_seamless_ground_tiles(
-        src["ground_loam"], tile_w, tile_h, 4, 1.0, brightness=1.22, contrast=1.06
+        src["ground_loam"], tile_w, tile_h, 4, 1.0, brightness=1.22, contrast=1.06, match_blob_wrap=True
     ).items():
         sprites[tx + ty * 4] = item
     # 120..199: 8-neighbor crisp blade-edge loam-on-grass transitions; 200..203: parity-1 straight S-curve variants
@@ -1917,6 +1914,15 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
         sprites[120 + (code - 1)] = item
     for sdir, item in loam_alt.items():
         sprites[200 + sdir] = item
+    # 204..283: 8-neighbor grass-on-loam transitions matched 1:1 with loam-on-grass; 284..287: parity-1 variants
+    grass_loam_blobs, grass_loam_alt = make_soil_blob_transitions(
+        src["ground_loam"], src["ground_grass"], tile_w, tile_h,
+        overlay_is_earth=False, earth_brightness=1.22, earth_contrast=1.06, grass_brightness=1.0,
+    )
+    for code, item in grass_loam_blobs.items():
+        sprites[204 + (code - 1)] = item
+    for sdir, item in grass_loam_alt.items():
+        sprites[284 + sdir] = item
 
     # 4 sect walls from 2x2 elevation atlas (1024x1024)
     walls_rgb = np.asarray(Image.open(src["sect_walls_2x2"]).convert("RGB"), dtype=np.float32)

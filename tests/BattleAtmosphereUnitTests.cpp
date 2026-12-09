@@ -74,7 +74,7 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
     CHECK(verts.size() == 16);
     CHECK(indices.size() == 24);
 
-    // Paper 2.5D projection emits geometry when in front of near plane and rejects behind-near quads.
+    // Paper 2.5D projection emits geometry when in front of near plane and rejects fully behind-near quads.
     verts.clear();
     indices.clear();
     BattleAtmosphere::appendPaperGroundQuads(
@@ -83,6 +83,7 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         8.0f,
         1280.0f,
         720.0f,
+        [](Pointf) { return 50.0f; },
         [](Pointf w) { return Pointf{ w.x * 0.2f, w.y * 0.1f, 50.0f }; },
         verts,
         indices);
@@ -97,11 +98,61 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         8.0f,
         1280.0f,
         720.0f,
+        [](Pointf) { return 4.0f; },
         [](Pointf w) { return Pointf{ w.x * 0.2f, w.y * 0.1f, 4.0f }; },
         verts,
         indices);
     CHECK(verts.empty());
     CHECK(indices.empty());
+
+    // Partial near-plane clipping preserves a quad straddling nearPlane and linearly interpolates its UVs.
+    const std::vector<BattleGroundQuad> straddle{ {
+        .wx = { 100.0f, 300.0f, 300.0f, 100.0f },
+        .wy90 = { 0.0f, 0.0f, 100.0f, 100.0f },
+        .u = { 0.0f, 1.0f, 1.0f, 0.0f },
+        .v = { 0.0f, 0.0f, 1.0f, 1.0f },
+        .color = { 1.0f, 1.0f, 1.0f, 1.0f },
+    } };
+    verts.clear();
+    indices.clear();
+    // Depth = wy90 - 42 (so wy90=0 is at depth -42 behind nearPlane=8, wy90=100 is at depth +58 in front -> cut at wy90=50, v=0.5).
+    BattleAtmosphere::appendPaperGroundQuads(
+        straddle,
+        0.90f,
+        8.0f,
+        1280.0f,
+        720.0f,
+        [](Pointf w) { return w.y - 42.0f; },
+        [](Pointf w) { return Pointf{ w.x, w.y, std::max(8.0f, w.y - 42.0f) }; },
+        verts,
+        indices);
+    REQUIRE(verts.size() == 4);
+    REQUIRE(indices.size() == 6);
+    float minV = 1.0f;
+    float maxV = 0.0f;
+    for (const auto& v : verts)
+    {
+        minV = std::min(minV, v.tex_coord.y);
+        maxV = std::max(maxV, v.tex_coord.y);
+    }
+    CHECK(std::abs(minV - 0.5f) < 0.002f);
+    CHECK(std::abs(maxV - 1.0f) < 0.002f);
+
+    // Single corner behind near plane clips into a 5-vertex pentagon (3 triangles = 9 indices).
+    verts.clear();
+    indices.clear();
+    BattleAtmosphere::appendPaperGroundQuads(
+        straddle,
+        0.90f,
+        8.0f,
+        1280.0f,
+        720.0f,
+        [](Pointf w) { return (w.x - 100.0f) * 0.2f + w.y * 0.2f; },
+        [](Pointf w) { return Pointf{ w.x, w.y, std::max(8.0f, (w.x - 100.0f) * 0.2f + w.y * 0.2f) }; },
+        verts,
+        indices);
+    REQUIRE(verts.size() == 5);
+    REQUIRE(indices.size() == 9);
 }
 
 TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terrain diamond", "[chess][atmosphere]")

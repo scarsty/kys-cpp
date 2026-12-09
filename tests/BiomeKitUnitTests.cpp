@@ -1,5 +1,6 @@
 #include "BattleSceneRenderMath.h"
 #include "BattlefieldData.h"
+#include "battle/BattleMath.h"
 #include "BiomeKit.h"
 #include "ChessReplayHash.h"
 
@@ -150,9 +151,9 @@ TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autoti
 
     // Interior wall + door + corner pillar bitmask checks.
     CHECK(plan->at(11, 8).foregroundPrimary.spriteId == PalaceKitSprite::kIntDoorEw);
-    // Corner pillar at (12,8) connects to W(8) door and S(4) wall => bitmask 12 + secondary crimson pillar.
+    // Corner pillar at (12,8) connects to W(8) door and S(4) wall => bitmask 12 + secondary wall-crowned finial.
     CHECK(plan->at(12, 8).foregroundPrimary.spriteId == PalaceKitSprite::kIntWallBase + 12);
-    CHECK(plan->at(12, 8).foregroundSecondary.spriteId == PalaceKitSprite::kPillar);
+    CHECK(plan->at(12, 8).foregroundSecondary.spriteId == PalaceKitSprite::kWallFinial);
 
     // Closed outer balustrade corners at (30,10) [S+W = 12] and (30,25) [N+E = 3] are occupied,
     // while interior (29,11..13) and exterior (31,24) never cascade into phantom railings.
@@ -400,6 +401,9 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         setEarth(shaolin, 19, 21, 50);
         setEarth(shaolin, 20, 21, 50);
         setEarth(shaolin, 21, 21, 50);
+        setEarth(shaolin, 19, 22, 50);
+        setEarth(shaolin, 20, 22, 50);
+        setEarth(shaolin, 21, 22, 50);
         setBldg(shaolin, 37, 40, 2187);
         setBldg(shaolin, 37, 41, 2186);
         setBldg(shaolin, 37, 42, 2185);
@@ -408,7 +412,7 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(plan->at(20, 21).ground.pack == BiomeKitPack::MountainSect);
         // Straight S loam border on grass (20,20): q=(0,0,1,1), code=36, shared parity (20+20+1)&1 == 1 -> alt S.
         CHECK(plan->at(20, 20).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kLoamOnGrassStraightAltBase + 2 });
-        CHECK(plan->at(20, 21).groundOverlay.pack == BiomeKitPack::SharedNature);
+        CHECK(plan->at(20, 21).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGrassOnLoamStraightAltBase + 0 });
         CHECK(plan->at(37, 41).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinWallBase + 5 });
         CHECK(plan->at(37, 41).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinPlaque });
         CHECK_FALSE(plan->at(37, 40).foregroundSecondary.valid());
@@ -429,7 +433,7 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         REQUIRE(plan.has_value());
         CHECK(plan->at(25, 25).ground.pack == BiomeKitPack::PalaceEstate);
         CHECK(plan->at(26, 25).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kStoneHallWallBase + 8 });
-        CHECK(plan->at(26, 25).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar });
+        CHECK(plan->at(26, 25).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kWallFinial });
         CHECK(plan->at(27, 25).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kMeditationCushion });
         CHECK(plan->at(28, 22).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXBack });
         CHECK(plan->at(29, 22).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXFront });
@@ -473,5 +477,18 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(BattleSceneRenderMath::paperCellWallHeight(1941, &plan->at(31, 30)) == 84.0f);
         CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(plan->at(29, 30)));
         CHECK(BattleSceneRenderMath::paperCellWallHeight(0, &plan->at(29, 30)) == 84.0f);
+
+        // Half-cell cave cliff corners for (17,18) align its east face strictly to grid X = 17.5,
+        // matching battleIsometricGridPosition rounding so walkable (18,18) center stays outside the cliff.
+        const auto corners = BattleSceneRenderMath::paperCaveCellCorners(17, 18, 64, 36.0f);
+        const Pointf eastMid = (corners[1] + corners[2]) * 0.5f;
+        const Pointf insideRock{ eastMid.x - 1.0f, eastMid.y - 1.0f, 0.0f };
+        const Pointf insideFloor{ eastMid.x + 1.0f, eastMid.y + 1.0f, 0.0f };
+        const Point rockCell = KysChess::Battle::battleIsometricGridPosition(insideRock, 64, 36.0);
+        const Point floorCell = KysChess::Battle::battleIsometricGridPosition(insideFloor, 64, 36.0);
+        CHECK(rockCell.x == 17);
+        CHECK(rockCell.y == 18);
+        CHECK(floorCell.x == 18);
+        CHECK(floorCell.y == 18);
     }
 }

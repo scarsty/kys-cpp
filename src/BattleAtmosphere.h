@@ -124,13 +124,14 @@ public:
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices);
 
-    template <typename ProjectFn>
+    template <typename DepthFn, typename ProjectFn>
     static void appendPaperGroundQuads(
         std::span<const BattleGroundQuad> quads,
         float groundZ,
         float nearPlane,
         float viewW,
         float viewH,
+        DepthFn&& depthOfPoint,
         ProjectFn&& projectPoint,
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices)
@@ -139,42 +140,106 @@ public:
         {
             return;
         }
+        struct ClipVertex
+        {
+            Pointf world{};
+            float u{};
+            float v{};
+            float depth{};
+        };
+        const float clipDepth = nearPlane + 1e-3f;
         for (const auto& q : quads)
         {
-            std::array<Pointf, 4> proj{};
-            bool behindNear = false;
+            std::array<ClipVertex, 4> input{};
+            int insideCount = 0;
+            for (std::size_t k = 0; k < 4; ++k)
+            {
+                const Pointf wp{ q.wx[k], q.wy90[k], groundZ };
+                const float d = depthOfPoint(wp);
+                input[k] = { wp, q.u[k], q.v[k], d };
+                if (d >= clipDepth)
+                {
+                    ++insideCount;
+                }
+            }
+            if (insideCount == 0)
+            {
+                continue;
+            }
+
+            // Sutherland-Hodgman clip against linear depth >= clipDepth with exact 3D UV interpolation.
+            std::array<ClipVertex, 6> clipped{};
+            std::size_t outCount = 0;
+            if (insideCount == 4)
+            {
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    clipped[k] = input[k];
+                }
+                outCount = 4;
+            }
+            else
+            {
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    const auto& a = input[k];
+                    const auto& b = input[(k + 1) % 4];
+                    const bool aIn = a.depth >= clipDepth;
+                    const bool bIn = b.depth >= clipDepth;
+                    if (aIn)
+                    {
+                        clipped[outCount++] = a;
+                    }
+                    if (aIn != bIn)
+                    {
+                        const float t = (clipDepth - a.depth) / (b.depth - a.depth);
+                        clipped[outCount++] = {
+                            {
+                                a.world.x + (b.world.x - a.world.x) * t,
+                                a.world.y + (b.world.y - a.world.y) * t,
+                                groundZ,
+                            },
+                            a.u + (b.u - a.u) * t,
+                            a.v + (b.v - a.v) * t,
+                            clipDepth,
+                        };
+                    }
+                }
+            }
+            if (outCount < 3)
+            {
+                continue;
+            }
+
+            std::array<SDL_FPoint, 6> screen{};
             float minX = 1e30f;
             float maxX = -1e30f;
             float minY = 1e30f;
             float maxY = -1e30f;
-            for (std::size_t k = 0; k < 4; ++k)
+            for (std::size_t k = 0; k < outCount; ++k)
             {
-                proj[k] = projectPoint(Pointf{ q.wx[k], q.wy90[k], groundZ });
-                if (proj[k].z <= nearPlane)
-                {
-                    behindNear = true;
-                    break;
-                }
-                minX = std::min(minX, proj[k].x);
-                maxX = std::max(maxX, proj[k].x);
-                minY = std::min(minY, proj[k].y);
-                maxY = std::max(maxY, proj[k].y);
+                const Pointf proj = projectPoint(clipped[k].world);
+                screen[k] = { proj.x, proj.y };
+                minX = std::min(minX, proj.x);
+                maxX = std::max(maxX, proj.x);
+                minY = std::min(minY, proj.y);
+                maxY = std::max(maxY, proj.y);
             }
-            if (behindNear || maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
+            if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
             {
                 continue;
             }
             const int base = static_cast<int>(vertices.size());
-            for (std::size_t k = 0; k < 4; ++k)
+            for (std::size_t k = 0; k < outCount; ++k)
             {
-                vertices.push_back({ { proj[k].x, proj[k].y }, q.color, { q.u[k], q.v[k] } });
+                vertices.push_back({ screen[k], q.color, { clipped[k].u, clipped[k].v } });
             }
-            indices.push_back(base + 0);
-            indices.push_back(base + 1);
-            indices.push_back(base + 2);
-            indices.push_back(base + 0);
-            indices.push_back(base + 2);
-            indices.push_back(base + 3);
+            for (std::size_t k = 1; k + 1 < outCount; ++k)
+            {
+                indices.push_back(base);
+                indices.push_back(base + static_cast<int>(k));
+                indices.push_back(base + static_cast<int>(k + 1));
+            }
         }
     }
 

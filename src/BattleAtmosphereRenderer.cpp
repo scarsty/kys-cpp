@@ -188,6 +188,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
     const float fw = static_cast<float>(viewW);
     const float fh = static_cast<float>(viewH);
     const float nearPlane = camera.getNearPlane();
+    auto depthFn = [&](Pointf worldPt) { return camera.getDepth(worldPt); };
     auto projectFn = [&](Pointf worldPt) { return camera.project(worldPt); };
 
     // 1. Perspective-projected directional ground shadows (z = 0.75, beneath area effects and fog).
@@ -197,7 +198,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendPaperGroundQuads(
-            ground_quads_, 0.75f, nearPlane, fw, fh, projectFn, vertices_, indices_);
+            ground_quads_, 0.75f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_);
         if (!indices_.empty())
         {
             engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
@@ -211,7 +212,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendPaperGroundQuads(
-            ground_quads_, 0.90f, nearPlane, fw, fh, projectFn, vertices_, indices_);
+            ground_quads_, 0.90f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_);
         if (!indices_.empty())
         {
             SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
@@ -227,7 +228,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendPaperGroundQuads(
-            ground_quads_, 0.90f, nearPlane, fw, fh, projectFn, vertices_, indices_);
+            ground_quads_, 0.90f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_);
         if (!indices_.empty())
         {
             engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
