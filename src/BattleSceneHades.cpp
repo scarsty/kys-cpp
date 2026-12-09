@@ -2218,8 +2218,9 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             {
                 return 1412;
             }
-            // Skip ground-only replacements (e.g. stairs 1807) only when earth_base actually baked that cell's overlay.
+            // Skip ground-only replacements (e.g. stairs 1807) only when the baked overlay replaces the building.
             if (rawTile > 0 && !cell.foregroundPrimary.valid() && cell.groundOverlay.valid()
+                && cell.classicReplacement == cell.groundOverlay
                 && battle_map_.hasBakedGroundOverlay(x, y))
             {
                 return 0;

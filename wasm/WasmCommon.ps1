@@ -398,14 +398,20 @@ function Assert-WasmManifestContent
         [string]$Source
     )
 
-    $match = [regex]::Match($Content, '(?m)^\s*files\s*:\s*(\[[\s\S]*?\])')
+    $pattern = '\A(?:[ \t]*//[^\r\n]*\r?\n)*var KYS_MANIFEST = \{\r?\n  dirs: (\[[^\r\n]*\]),\r?\n  files: (\[[^\r\n]*\]),\r?\n  sizes: (\[[^\r\n]*\])\r?\n\};\r?\n?\z'
+    $match = [regex]::Match($Content, $pattern)
     if (-not $match.Success)
     {
-        throw "WASM asset manifest is missing a valid files array: $Source"
+        throw "WASM asset manifest does not match the generated KYS_MANIFEST format: $Source"
     }
 
     $files = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($entry in @($match.Groups[1].Value | ConvertFrom-Json))
+    $parsedFiles = ConvertFrom-Json -InputObject $match.Groups[2].Value
+    if ($parsedFiles -isnot [System.Array])
+    {
+        throw "WASM asset manifest files field is not an array: $Source"
+    }
+    foreach ($entry in $parsedFiles)
     {
         if ($entry -is [string])
         {

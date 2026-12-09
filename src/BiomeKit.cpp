@@ -239,7 +239,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
 
             const int b = bldgTile(x, y);
-            if (b > 0)
+            if (battlefield.layers[kCells + cell] > 0)
             {
                 plan.cells[cell].occupied = true;
             }

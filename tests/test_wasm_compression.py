@@ -54,7 +54,9 @@ function Check-Package([bool]$ShouldPass) {
     }
 }
 Check-Package $true
-[IO.File]::WriteAllText($manifestPath, "// `"/game/resource/kit-palace-estate.zip`"`nvar KYS_MANIFEST = {`n  dirs: $($manifestFiles | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
+[IO.File]::WriteAllText($manifestPath, "/*`n  files: $($manifestFiles | ConvertTo-Json -Compress)`n*/`nvar KYS_MANIFEST = {`n  dirs: $($manifestFiles | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
+Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestFiles | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 $raw = Join-Path $dist 'kyschess.wasm'

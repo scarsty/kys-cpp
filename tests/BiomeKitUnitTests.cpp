@@ -1,5 +1,6 @@
 #include "BattlefieldData.h"
 #include "BiomeKit.h"
+#include "ChessReplayHash.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -234,33 +235,66 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
     }
     // Stairs at (54,27) render as ground overlay, tie classic suppression to kStairsE availability, and preserve occupancy.
     CHECK(plan->at(54, 27).groundOverlay.spriteId == PalaceKitSprite::kStairsE);
-    CHECK(plan->at(54, 27).classicReplacement.pack == BiomeKitPack::PalaceEstate);
-    CHECK(plan->at(54, 27).classicReplacement.spriteId == PalaceKitSprite::kStairsE);
+    CHECK(plan->at(54, 27).classicReplacement == plan->at(54, 27).groundOverlay);
     CHECK(plan->at(54, 27).occupied);
     CHECK_FALSE(terrain.canWalk(54, 27));
+
+    // Odd raw building value 1 (1 / 2 == 0, raw > 0) stays occupied to match BattlefieldData and BattleSceneMapState.
+    bf.layers[static_cast<std::size_t>(kCells + 15 * kGrid + 15)] = 1;
+    const auto oddPlan = resolveBattlefieldBiomeKit(bf);
+    REQUIRE(oddPlan.has_value());
+    CHECK(oddPlan->at(15, 15).occupied);
+    CHECK_FALSE(BattlefieldData(&bf).canWalk(15, 15));
 }
 
 TEST_CASE("ChessGameContent fingerprint includes effective BiomeKit occupancy for replay safety",
     "[chess][biome_kit]")
 {
+    auto rawV2Digest = [](const ChessGameContentData& data) {
+        constexpr int kCombatRulesVersion = 2;
+        const std::vector<std::pair<int, int>> emptyPairVec;
+        const std::vector<std::tuple<int>> emptyTupleVec;
+        return chessBeveSha256(
+            "KYS_CHESS_CONTENT_V2",
+            kCombatRulesVersion,
+            data.difficulty,
+            data.balance,
+            data.attackTags,
+            emptyPairVec,
+            emptyPairVec,
+            data.items,
+            data.poolRoleIds,
+            emptyTupleVec,
+            emptyTupleVec,
+            emptyTupleVec,
+            data.neigongConfig,
+            emptyTupleVec,
+            emptyTupleVec,
+            data.battleMaps,
+            data.battlefields);
+    };
+
+    // Non-kit battlefield matches the un-folded V2 digest exactly.
     ChessGameContentData nonKitData;
     nonKitData.battlefields[22] = makeEmptyBattlefield(22);
+    REQUIRE(ChessGameContent(nonKitData).contentFingerprint() == rawV2Digest(nonKitData));
 
+    // BiomeKit battlefield 23 folds resolved occupancy into the digest so removing the fold fails this check.
     ChessGameContentData kitData;
     auto field23 = makeEmptyBattlefield(23);
+    setBldg(field23, 6, 28, 1343);
     kitData.battlefields[23] = field23;
+    const auto baseDigest = rawV2Digest(kitData);
+    const auto actualDigest = ChessGameContent(kitData).contentFingerprint();
+    CHECK(actualDigest != baseDigest);
 
-    // A BiomeKit battlefield hashes effective occupancy in addition to raw battlefield layers.
-    ChessGameContentData kitDataWithFurniture = kitData;
-    setBldg(kitDataWithFurniture.battlefields[23], 6, 28, 1343);
-    CHECK(ChessGameContent(kitData).contentFingerprint()
-        != ChessGameContent(kitDataWithFurniture).contentFingerprint());
-
-    // Confirm raw-layer-identical content with vs. without BiomeKit battlefield ID 23 differs.
-    ChessGameContentData sameLayersNonKit;
-    auto field22Same = kitDataWithFurniture.battlefields[23];
-    field22Same.id = 22;
-    sameLayersNonKit.battlefields[22] = field22Same;
-    CHECK(ChessGameContent(sameLayersNonKit).contentFingerprint()
-        != ChessGameContent(kitDataWithFurniture).contentFingerprint());
+    const auto plan = resolveBattlefieldBiomeKit(field23);
+    REQUIRE(plan.has_value());
+    std::vector<std::uint8_t> occupied(kCells, 0);
+    for (int i = 0; i < kCells; ++i)
+    {
+        occupied[static_cast<std::size_t>(i)] = plan->cells[static_cast<std::size_t>(i)].occupied ? 1 : 0;
+    }
+    const std::vector<std::pair<int, std::vector<std::uint8_t>>> expectedOccupancies{ { 23, occupied } };
+    CHECK(actualDigest == chessBeveSha256("KYS_CHESS_BIOME_KIT_OCCUPANCY", baseDigest, expectedOccupancies));
 }

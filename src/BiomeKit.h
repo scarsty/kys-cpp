@@ -107,6 +107,7 @@ struct BiomeKitSpriteRef
     int spriteId = -1;
 
     bool valid() const { return pack != BiomeKitPack::None && spriteId >= 0; }
+    bool operator==(const BiomeKitSpriteRef&) const = default;
 };
 
 struct BiomeKitCellLayers
