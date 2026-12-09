@@ -437,12 +437,10 @@ void TextureWarpper::load(bool optional)
         };
 
         const int minFrames = requiredMultiFrameCount(*group_info_, num_);
-        bool hasSingleSource = false;
         if (minFrames <= 1)
         {
             if (const auto singleSource = readFrameSource(*group_info_, base, fightSprite))
             {
-                hasSingleSource = true;
                 const auto decoded = decodeRawSource(*singleSource);
                 if (decoded.rgba && uploadSlot(decoded, 0, true))
                 {
@@ -450,7 +448,7 @@ void TextureWarpper::load(bool optional)
                 }
             }
         }
-        if (count <= 1 && !tex[0] && !isUploadPending() && (minFrames > 1 || !hasSingleSource))
+        if (count <= 1 && !tex[0] && !isUploadPending())
         {
             // Decode every numbered frame before uploading so a corrupt, empty, or gapped multi-frame asset fails preload
             // instead of silently truncating to a partial animation.
@@ -610,8 +608,14 @@ std::string TextureGroup::getFileContent(const std::string& filename)
 void TextureGroup::openZip(const std::string& filename)
 {
     if (zipChecked_) return;
-    info_.archiveEntries.clear();
+    const bool hadZip = info_.zip.opened();
     info_.zip.openRead(filename);
+    // Only invalidate the cached entry index when the active archive actually changes,
+    // preserving a still-open atlas index if a WASM ZIP retry fails to open.
+    if (info_.zip.opened() || (hadZip && !info_.atlas.opened()))
+    {
+        info_.archiveEntries.clear();
+    }
     zipChecked_ = true;
 }
 
