@@ -117,6 +117,23 @@ try {
 $casePassed = $true
 try { Assert-WasmDeploymentArchive -PackagePath $caseZip } catch { $casePassed = $false }
 if ($casePassed) { throw 'Case-colliding ZIP entry should have failed validation' }
+foreach ($badEntryName in @('kys/game/save/game.db/', 'kys/game/save/game.db/nested.txt')) {
+    $collisionZip = Join-Path $Stage "$([guid]::NewGuid()).zip"
+    [IO.Compression.ZipFile]::CreateFromDirectory($dist, $collisionZip)
+    $collisionArchive = [IO.Compression.ZipFile]::Open($collisionZip, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $badEntry = $collisionArchive.CreateEntry($badEntryName)
+        if (-not $badEntryName.EndsWith('/')) {
+            $writer = [IO.StreamWriter]::new($badEntry.Open())
+            try { $writer.Write('nested') } finally { $writer.Dispose() }
+        }
+    } finally {
+        $collisionArchive.Dispose()
+    }
+    $collisionPassed = $true
+    try { Assert-WasmDeploymentArchive -PackagePath $collisionZip } catch { $collisionPassed = $false }
+    if ($collisionPassed) { throw "File/directory ZIP collision '$badEntryName' should have failed validation" }
+}
 $raw = Join-Path $dist 'kyschess.wasm'
 [IO.File]::WriteAllText($raw, 'raw executable')
 Check-Package $false

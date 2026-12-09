@@ -662,7 +662,26 @@ function Assert-WasmDeploymentArchive
             $reader.Dispose()
         }
 
-        $seenArchivePaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $seenArchiveFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $seenArchiveDirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $registerArchiveDir = {
+            param([string]$DirPath)
+            $segments = $DirPath -split '/'
+            $prefix = ''
+            foreach ($segment in $segments)
+            {
+                if ([string]::IsNullOrEmpty($segment) -or $segment -eq '.' -or $segment -eq '..')
+                {
+                    throw "WASM package contains noncanonical archive path: $DirPath"
+                }
+                $prefix = if ($prefix) { "$prefix/$segment" } else { $segment }
+                if ($seenArchiveFiles.Contains($prefix))
+                {
+                    throw "WASM package has file/directory path collision at: $prefix"
+                }
+                [void]$seenArchiveDirs.Add($prefix)
+            }
+        }
         $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
         $hasGameAsset = $false
         foreach ($entry in $archive.Entries)
@@ -670,9 +689,31 @@ function Assert-WasmDeploymentArchive
             $entryPath = $entry.FullName.Replace('\', '/')
             if ($entryPath.EndsWith('/', [System.StringComparison]::Ordinal))
             {
+                $dirPath = $entryPath.TrimEnd('/')
+                if ([string]::IsNullOrEmpty($dirPath))
+                {
+                    throw "WASM package contains invalid directory entry: $($entry.FullName)"
+                }
+                & $registerArchiveDir $dirPath
                 continue
             }
-            if (-not $seenArchivePaths.Add($entryPath))
+            $segments = $entryPath -split '/'
+            foreach ($segment in $segments)
+            {
+                if ([string]::IsNullOrEmpty($segment) -or $segment -eq '.' -or $segment -eq '..')
+                {
+                    throw "WASM package contains noncanonical archive entry: $($entry.FullName)"
+                }
+            }
+            if ($segments.Count -gt 1)
+            {
+                & $registerArchiveDir ($entryPath.Substring(0, $entryPath.LastIndexOf('/')))
+            }
+            if ($seenArchiveDirs.Contains($entryPath))
+            {
+                throw "WASM package has file/directory path collision at: $entryPath"
+            }
+            if (-not $seenArchiveFiles.Add($entryPath))
             {
                 throw "WASM package contains duplicate archive entry: $entryPath"
             }
