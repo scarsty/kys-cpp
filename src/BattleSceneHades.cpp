@@ -2497,7 +2497,35 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                 continue;
             }
             if (tile <= 0) continue;
-            TextureWarpper* tex = tryLoadReadyTexture(textures, "paper-props-hd", tile, anyWallLoading);
+            TextureWarpper* tex = nullptr;
+            float spriteScale = 1.0f;
+            if (kitCell)
+            {
+                if (kitCell->foregroundPrimary.valid())
+                {
+                    const auto& ref = kitCell->foregroundPrimary;
+                    tex = tryLoadReadyTexture(
+                        textures, KysChess::biomeKitTextureGroup(ref.pack).data(), ref.spriteId, anyWallLoading);
+                    if (tex)
+                    {
+                        spriteScale = KysChess::kBiomeKitSpriteScale;
+                    }
+                }
+                else if (kitCell->classicReplacement.valid())
+                {
+                    // Suppress secondary classic fragments of uncut multi-tile BiomeKit props when the replacement is drawable.
+                    const auto& rep = kitCell->classicReplacement;
+                    if (tryLoadReadyTexture(
+                            textures, KysChess::biomeKitTextureGroup(rep.pack).data(), rep.spriteId, anyWallLoading))
+                    {
+                        continue;
+                    }
+                }
+            }
+            if (!tex)
+            {
+                tex = tryLoadReadyTexture(textures, "paper-props-hd", tile, anyWallLoading);
+            }
             if (!tex)
             {
                 tex = textures->getTexture("smap", tile);
@@ -2507,6 +2535,7 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                 const auto anchor = battle_map_.pos45To90(ix, iy);
                 PaperSprite sprite;
                 sprite.tex = tex;
+                sprite.spriteScale = spriteScale;
                 sprite.anchor = anchor;
                 sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
                 sprite.usePerspectiveMesh = true;
@@ -2577,7 +2606,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
     const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
     const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
     battle_atmosphere_.updateCastShadows(
-        battle_map_.biomeKitPlan(), cameraCell, view_width_region_ + 8, view_sum_region_ + 8);
+        battle_map_.biomeKitPlan(), cameraCell, view_width_region_ + 8, view_sum_region_ + 8, {}, 0, KysChess::BattleShadowLayout::Paper25D);
     battle_atmosphere_.drawPaperGroundLighting(
         engine, battle_map_.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec);
 
@@ -2771,10 +2800,12 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         sprite.tex->load();
         auto* texture = sprite.tex->getTexture();
         if (!texture) return;
+        const float scaledW = static_cast<float>(sprite.tex->w) * sprite.spriteScale;
+        const float scaledH = static_cast<float>(sprite.tex->h) * sprite.spriteScale;
         const float left = -static_cast<float>(sprite.tex->dx);
-        const float right = static_cast<float>(sprite.tex->w - sprite.tex->dx);
+        const float right = scaledW - static_cast<float>(sprite.tex->dx);
         const float top = static_cast<float>(sprite.tex->dy);
-        const float bottom = static_cast<float>(sprite.tex->dy - sprite.tex->h);
+        const float bottom = static_cast<float>(sprite.tex->dy) - scaledH;
         auto localPoint = [&](float x, float z)
         {
             if (sprite.faceCamera)

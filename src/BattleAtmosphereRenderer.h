@@ -20,7 +20,8 @@ public:
         int viewWidthRegion,
         int viewSumRegion,
         std::span<const std::int16_t> buildingHeights = {},
-        int heightPixelScale = 0);
+        int heightPixelScale = 0,
+        KysChess::BattleShadowLayout layout = KysChess::BattleShadowLayout::ClassicIsometric);
 
     // Draws terrain-clamped ground shadows, cavern torches, and diagonal sunlit bands BEFORE fog of war.
     void drawClassicGroundLighting(
@@ -63,6 +64,7 @@ private:
     std::optional<Point> shadow_center_;
     int shadow_width_region_ = -1;
     int shadow_sum_region_ = -1;
+    KysChess::BattleShadowLayout shadow_layout_ = KysChess::BattleShadowLayout::ClassicIsometric;
     std::vector<KysChess::BattleCastShadow> cast_shadows_;
     std::vector<KysChess::BattleGroundQuad> ground_quads_;
     std::vector<SDL_Vertex> vertices_;

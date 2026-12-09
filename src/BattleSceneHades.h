@@ -187,6 +187,7 @@ private:
         int unitId = -1;
         Texture* texture{};
         TextureWarpper* tex{};
+        float spriteScale = 1.0f;
         Pointf anchor;
         Pointf sortAnchor;
         float sortDepth{};

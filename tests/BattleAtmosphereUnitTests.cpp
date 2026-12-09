@@ -139,6 +139,66 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
     CHECK(verts.empty());
     CHECK(indices.empty());
 
+    // Paper 2.5D fence/balustrade shadows extrude from the exact Paper wall mesh outer edges [x, x+1] x [y, y+1]
+    // so they are never hidden beneath the extruded wall footprint; cave cliffs align to [x-0.5, x+0.5] x [y-0.5, y+0.5].
+    {
+        ChessBattlefieldDefinition fenceBf;
+        fenceBf.id = 4;
+        fenceBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+        for (int y = 20; y <= 22; ++y)
+        {
+            fenceBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + y * BiomeKitScenePlan::kGridSize + 20)] =
+                static_cast<std::int16_t>(1429 * 2);
+        }
+        const auto fencePlan = resolveBattlefieldBiomeKit(fenceBf);
+        REQUIRE(fencePlan.has_value());
+        std::vector<BattleCastShadow> paperShadows;
+        BattleAtmosphere::buildCastShadows(
+            *fencePlan, BattleAtmosphere::profileForBattlefield(4), Point{ 20, 21 }, 6, 6,
+            paperShadows, {}, 0, BattleShadowLayout::Paper25D);
+        // Middle fence cell (20,21) exposes east face at x=21.0 spanning y=[21,22] and casts strictly past x=21.0.
+        bool foundMiddleEast = false;
+        for (const auto& s : paperShadows)
+        {
+            if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 21.0f) < 1e-4f
+                && std::abs(s.edgeY0 - 21.0f) < 1e-4f && std::abs(s.edgeY1 - 22.0f) < 1e-4f)
+            {
+                CHECK(s.edgeX0 + s.castDx > 21.5f);
+                foundMiddleEast = true;
+            }
+        }
+        CHECK(foundMiddleEast);
+
+        ChessBattlefieldDefinition caveBf;
+        caveBf.id = 16;
+        caveBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+        for (int y = 18; y <= 22; ++y)
+        {
+            for (int x = 18; x <= 22; ++x)
+            {
+                caveBf.layers[static_cast<std::size_t>(y * BiomeKitScenePlan::kGridSize + x)] = static_cast<std::int16_t>(1859 * 2);
+            }
+        }
+        caveBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + 20 * BiomeKitScenePlan::kGridSize + 20)] =
+            static_cast<std::int16_t>(1941 * 2);
+        const auto cavePlan = resolveBattlefieldBiomeKit(caveBf);
+        REQUIRE(cavePlan.has_value());
+        BattleAtmosphere::buildCastShadows(
+            *cavePlan, BattleAtmosphere::profileForBattlefield(16), Point{ 20, 20 }, 4, 4,
+            paperShadows, {}, 0, BattleShadowLayout::Paper25D);
+        bool foundCaveHalfCell = false;
+        for (const auto& s : paperShadows)
+        {
+            if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 20.5f) < 1e-4f
+                && std::abs(s.edgeY0 - 19.5f) < 1e-4f && std::abs(s.edgeY1 - 20.5f) < 1e-4f)
+            {
+                CHECK(s.edgeX0 + s.castDx > 21.5f);
+                foundCaveHalfCell = true;
+            }
+        }
+        CHECK(foundCaveHalfCell);
+    }
+
     // Partial near-plane clipping preserves a quad straddling nearPlane and linearly interpolates its UVs.
     const std::vector<BattleGroundQuad> straddle{ {
         .wx = { 100.0f, 300.0f, 300.0f, 100.0f },
@@ -282,7 +342,7 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
         CHECK(std::abs(dx) < 20.0f);
     }
 
-    // Aerial volumetric sunbeams must also move smoothly across 36,000 s without jumping.
+    // Aerial volumetric sunbeams must move smoothly across 36,000 s AND wrap strictly offscreen with zero pop-in.
     vA.clear();
     iA.clear();
     vB.clear();
@@ -293,10 +353,55 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
     REQUIRE(vB.size() == vA.size());
     for (std::size_t r = 0; r < vA.size(); r += 4)
     {
-        const float spanX = 1280.0f + 360.0f;
-        const float dx = std::fmod((vB[r].position.x - vA[r].position.x) + spanX + spanX * 0.5f, spanX) - spanX * 0.5f;
-        CHECK(std::abs(dx) < 12.0f);
+        const float dx = vB[r].position.x - vA[r].position.x;
+        if (std::abs(dx) > 50.0f)
+        {
+            // Across a wrap transition, both pre-wrap (offscreen right) and post-wrap (offscreen left) quads stay invisible.
+            float minPrev = 1e9f;
+            float maxNext = -1e9f;
+            for (std::size_t k = 0; k < 4; ++k)
+            {
+                minPrev = std::min(minPrev, vA[r + k].position.x);
+                maxNext = std::max(maxNext, vB[r + k].position.x);
+            }
+            CHECK(minPrev >= 1280.0f);
+            CHECK(maxNext <= 0.0f);
+        }
+        else
+        {
+            CHECK(std::abs(dx) < 12.0f);
+        }
     }
+    // Step explicitly across a full wrap cycle on 1280x720 and confirm every observed wrap jump happens strictly offscreen.
+    bool sawOffscreenWrap = false;
+    std::vector<SDL_Vertex> prevRays;
+    std::vector<int> rayIdx;
+    BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 0.0f, 0.0f, 0.0, prevRays, rayIdx);
+    for (int step = 1; step <= 260; ++step)
+    {
+        std::vector<SDL_Vertex> curRays;
+        rayIdx.clear();
+        BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 0.0f, 0.0f, static_cast<double>(step), curRays, rayIdx);
+        REQUIRE(curRays.size() == prevRays.size());
+        for (std::size_t r = 0; r < curRays.size(); r += 4)
+        {
+            if (curRays[r].position.x < prevRays[r].position.x - 500.0f)
+            {
+                sawOffscreenWrap = true;
+                float minPrev = 1e9f;
+                float maxCur = -1e9f;
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    minPrev = std::min(minPrev, prevRays[r + k].position.x);
+                    maxCur = std::max(maxCur, curRays[r + k].position.x);
+                }
+                CHECK(minPrev >= 1280.0f);
+                CHECK(maxCur <= 0.0f);
+            }
+        }
+        prevRays = std::move(curRays);
+    }
+    CHECK(sawOffscreenWrap);
 
     // Dynamic weather state: exact analytical windDisplacement derivative matches windGust, clouds couple to sunlight,
     // and MountainMistRain modulates rain streaks smoothly.

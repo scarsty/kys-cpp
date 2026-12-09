@@ -1315,6 +1315,7 @@ def write_kit_zip(
         for sid, payload in encoded.items():
             zf.writestr(f"{sid}.webp", payload)
         zf.writestr("index.txt", ("\n".join(index_lines) + "\n").encode("utf-8"))
+        zf.writestr("kit_schema.txt", b"biome-kit-v3\n")
     if out_zip.is_file():
         out_zip.unlink()
     tmp_zip.replace(out_zip)
@@ -2127,8 +2128,50 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     cot_stove = crop_scale_shadow(cot_std[0:hc2, wc2:wc], int(round(76 * scale)), 0.78, int(36 * scale), int(18 * scale), scale)
     sprites[373], sprites[374] = slice_2x1_x(*cot_stove, tile_w, tile_h)
     sprites[375] = crop_scale_shadow(cot_std[hc2:hc, 0:wc2], int(round(58 * scale)), 0.80, int(22 * scale), int(11 * scale), scale)
-    sprites[376] = crop_scale_shadow(cot_std[hc2:hc, wc2:wc], int(round(68 * scale)), 0.82, int(22 * scale), int(11 * scale), scale)
-    sprites[377] = flip_prop(sprites[376])
+    cab_closed_src = cot_std[hc2:hc, wc2:wc]
+    sprites[376] = crop_scale_shadow(cab_closed_src, int(round(68 * scale)), 0.82, int(22 * scale), int(11 * scale), scale)
+    # Synthesize a true open-door cabinet facing the exact same SW orientation as 376:
+    # reveal the shadowed interior shelving cavity and swing both slatted wooden doors outward along the front jambs.
+    cab_open_src = cab_closed_src.copy()
+    ys_c, xs_c = np.where(cab_closed_src[:, :, 3] > 20)
+    cy0, cy1 = int(ys_c.min()), int(ys_c.max())
+    cx0, cx1 = int(xs_c.min()), int(xs_c.max())
+    cw_c, ch_c = cx1 - cx0 + 1, cy1 - cy0 + 1
+    # Front SW door bay spans normalized u in [0.09..0.64], sloped parallel to the cabinet top/bottom rails (+0.18*ch_c).
+    yy_c, xx_c = np.mgrid[0:cab_open_src.shape[0], 0:cab_open_src.shape[1]].astype(np.float32)
+    nu = (xx_c - (cx0 + 0.09 * cw_c)) / max(1.0, 0.56 * cw_c)
+    top_y = cy0 + 0.21 * ch_c + nu * (0.19 * ch_c)
+    bot_y = cy0 + 0.67 * ch_c + nu * (0.19 * ch_c)
+    nv = (yy_c - top_y) / np.maximum(1.0, bot_y - top_y)
+    in_cavity = (nu >= 0.01) & (nu <= 0.99) & (nv >= 0.0) & (nv <= 1.0) & (cab_closed_src[:, :, 3] > 120)
+    # Deep recessed interior wood shadow + warm horizontal mid-shelf + subtle inner side wall gradient.
+    cab_f = cab_open_src.astype(np.float32)
+    if np.any(in_cavity):
+        u_in, v_in = nu[in_cavity], nv[in_cavity]
+        shelf = (v_in >= 0.48) & (v_in <= 0.56)
+        depth_shade = 0.24 + 0.14 * u_in + 0.08 * v_in
+        r_in = np.where(shelf, 122.0, 48.0 * depth_shade * 2.1)
+        g_in = np.where(shelf, 86.0, 34.0 * depth_shade * 2.1)
+        b_in = np.where(shelf, 54.0, 22.0 * depth_shade * 2.1)
+        cab_f[in_cavity, 0] = r_in
+        cab_f[in_cavity, 1] = g_in
+        cab_f[in_cavity, 2] = b_in
+    # Left & right swung-open door leaves cleanly hinged inside the front jambs.
+    left_leaf = (nu >= -0.04) & (nu <= 0.14) & (nv >= 0.02) & (nv <= 0.98)
+    right_leaf = (nu >= 0.86) & (nu <= 1.04) & (nv >= 0.02) & (nv <= 0.98)
+    for leaf_m, u0_l, shade_mul in ((left_leaf, -0.04, 1.04), (right_leaf, 0.86, 0.86)):
+        ys_l, xs_l = np.where(leaf_m)
+        if len(ys_l) > 0:
+            src_u = np.clip((nu[ys_l, xs_l] - u0_l) / 0.18, 0.0, 1.0)
+            src_x = np.clip(np.round(cx0 + (0.14 + src_u * 0.22) * cw_c).astype(int), 0, cab_open_src.shape[1] - 1)
+            src_top = cy0 + 0.21 * ch_c + (0.09 + (0.05 + src_u * 0.22)) * (0.19 * ch_c)
+            src_y = np.clip(np.round(src_top + nv[ys_l, xs_l] * (0.46 * ch_c)).astype(int), 0, cab_open_src.shape[0] - 1)
+            valid_l = cab_closed_src[src_y, src_x, 3] > 80
+            ys_l, xs_l, src_y, src_x = ys_l[valid_l], xs_l[valid_l], src_y[valid_l], src_x[valid_l]
+            cab_f[ys_l, xs_l, :3] = np.clip(cab_closed_src[src_y, src_x, :3].astype(np.float32) * shade_mul, 0.0, 255.0)
+            cab_f[ys_l, xs_l, 3] = 255.0
+    cab_open_u8 = np.clip(np.round(cab_f), 0, 255).astype(np.uint8)
+    sprites[377] = crop_scale_shadow(cab_open_u8, int(round(68 * scale)), 0.82, int(22 * scale), int(11 * scale), scale)
 
     raw_su = np.asarray(Image.open(src["props_suxinghe_go_2x2"]).convert("RGB"))
     su_std = chroma_key_magenta(raw_su, lo=18.0, hi=88.0, foliage_mode="none")

@@ -12,10 +12,14 @@ namespace KysChess
 {
 
 inline constexpr float kBiomeKitSpriteScale = 0.5f;
+inline constexpr std::string_view kBiomeKitSchemaFilename = "kit_schema.txt";
+inline constexpr std::string_view kBiomeKitExpectedSchemaTag = "biome-kit-v3";
 inline constexpr int kFullMapEarthCanvasWidth = 64 * 36 * 2;
 inline constexpr int kFullMapEarthCanvasHeight = 64 * 18 * 2;
 
 bool supportsFullMapEarthCanvas(int maxTextureSize, bool legacyBrowser);
+bool isBiomeKitTextureGroup(std::string_view group);
+bool validateBiomeKitSchemaContent(std::string_view content);
 
 enum class BiomeKitPack : std::uint8_t
 {

@@ -82,6 +82,12 @@ enum class BattleShadowShape : std::uint8_t
     WallStrip,
 };
 
+enum class BattleShadowLayout : std::uint8_t
+{
+    ClassicIsometric,
+    Paper25D,
+};
+
 struct BattleCastShadow
 {
     BattleShadowShape shape = BattleShadowShape::RadialEllipse;
@@ -388,7 +394,8 @@ public:
         int viewSumRegion,
         std::vector<BattleCastShadow>& outShadows,
         std::span<const std::int16_t> buildingHeights = {},
-        int heightPixelScale = 0);
+        int heightPixelScale = 0,
+        BattleShadowLayout layout = BattleShadowLayout::ClassicIsometric);
 
     // Builds terrain-clamped [0, 64] x [0, 64] world-space ground quads (shared between Classic & Paper 2.5D).
     static void buildCastShadowQuads(

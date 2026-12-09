@@ -42,6 +42,24 @@ bool groupHasAnyImage(const TextureGroup& group)
     });
 }
 
+bool groupPassesSchemaValidation(const std::string& groupName, const TextureGroup& group)
+{
+    if (!groupHasAnyImage(group))
+    {
+        return false;
+    }
+    if (!KysChess::isBiomeKitTextureGroup(groupName))
+    {
+        return true;
+    }
+    if (!group.info_.zip.opened())
+    {
+        return false;
+    }
+    const std::string schema = group.info_.zip.readFile(std::string(KysChess::kBiomeKitSchemaFilename));
+    return KysChess::validateBiomeKitSchemaContent(schema);
+}
+
 LoadProgress loadPreparedTexture(
     TextureWarpper* texture, const std::string& assetName, bool retry, LoadPolicy policy = LoadPolicy::AllowMissing)
 {
@@ -480,15 +498,25 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
 {
     attachAtlasUploadHooks(*this);
     std::optional<TextureLoadBatch> batch;
+    bool needsReconcileInit = false;
+    bool forcePrepareInvalidateInit = false;
     if (const auto* cached = TextureManager::getInstance()->findTextureGroup(group))
     {
-        if (policy != LoadPolicy::Required || groupHasAnyImage(*cached))
+        if (policy != LoadPolicy::Required || groupPassesSchemaValidation(group, *cached))
         {
             batch.emplace(cached->group_);
         }
+        else
+        {
+            // A previously cached Required group failed validation (e.g. stale ZIP schema);
+            // force a fresh archive reopen/refetch if the user cancels and later re-enters.
+            needsReconcileInit = true;
+            forcePrepareInvalidateInit = true;
+        }
     }
     const auto progress = batch ? batch->progress() : LoadProgress{};
-    add(label, [group, policy, batch = std::move(batch), needsReconcile = false](bool retry) mutable {
+    add(label, [group, policy, batch = std::move(batch), needsReconcile = needsReconcileInit,
+        forcePrepareInvalidate = forcePrepareInvalidateInit](bool retry) mutable {
         auto* textures = TextureManager::getInstance();
         if (retry && policy != LoadPolicy::Optional)
         {
@@ -496,7 +524,8 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
         }
         if (!batch || needsReconcile)
         {
-            const auto readiness = textures->prepareTexture(group, -1, retry);
+            const bool invalidate = retry || std::exchange(forcePrepareInvalidate, false);
+            const auto readiness = textures->prepareTexture(group, -1, invalidate);
             if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
             if (readiness == Readiness::Failed)
             {
@@ -507,7 +536,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
             {
                 textures->refreshGroupForRetry(group);
                 const auto* texGroup = textures->getTextureGroup(group);
-                if (!groupHasAnyImage(*texGroup))
+                if (!groupPassesSchemaValidation(group, *texGroup))
                 {
                     return policy == LoadPolicy::Required
                         ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
@@ -522,7 +551,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                 return reconciled;
             }
             const auto* texGroup = textures->getTextureGroup(group);
-            if (!groupHasAnyImage(*texGroup))
+            if (!groupPassesSchemaValidation(group, *texGroup))
             {
                 return policy == LoadPolicy::Required
                     ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}

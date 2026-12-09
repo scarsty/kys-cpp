@@ -525,7 +525,8 @@ void BattleAtmosphere::buildCastShadows(
     int viewSumRegion,
     std::vector<BattleCastShadow>& outShadows,
     std::span<const std::int16_t> buildingHeights,
-    int heightPixelScale)
+    int heightPixelScale,
+    BattleShadowLayout layout)
 {
     outShadows.clear();
     auto inBounds = [](int x, int y) { return x >= 0 && x < kGrid && y >= 0 && y < kGrid; };
@@ -600,14 +601,55 @@ void BattleAtmosphere::buildCastShadows(
                     continue;
                 }
                 const bool isTall = (kind == ShadowCasterKind::TallWall);
-                const float hw = isTall ? 0.22f : 0.14f;
-                // Tuck the shadow origin slightly under the wall plinth so no bright hairline ever separates wall and shadow.
-                const float tuck = 0.10f;
                 const std::uint8_t baseAlpha = isTall ? profile.tallWallShadowAlpha : profile.lowWallShadowAlpha;
                 const float castLenE = isTall ? 1.65f : 0.85f;
                 const float castSkewE = isTall ? 0.36f : 0.20f;
                 const float castLenS = isTall ? 1.25f : 0.68f;
                 const float castSkewS = isTall ? 0.36f : 0.20f;
+
+                if (layout == BattleShadowLayout::Paper25D)
+                {
+                    // Match exact Paper 2.5D extruded wall footprints so fence/balustrade/wall shadows project outside the mesh:
+                    // cave rock occupies [x-0.5, x+0.5] x [y-0.5, y+0.5]; standard Paper walls occupy [x, x+1] x [y, y+1].
+                    const bool isCaveRock = (cell.foregroundPrimary.pack == BiomeKitPack::MountainCave);
+                    const float minX = isCaveRock ? (gx - 0.5f) : gx;
+                    const float maxX = isCaveRock ? (gx + 0.5f) : (gx + 1.0f);
+                    const float minY = isCaveRock ? (gy - 0.5f) : gy;
+                    const float maxY = isCaveRock ? (gy + 0.5f) : (gy + 1.0f);
+                    if (!hasE)
+                    {
+                        outShadows.push_back({
+                            .shape = BattleShadowShape::WallStrip,
+                            .edgeX0 = maxX,
+                            .edgeY0 = minY,
+                            .edgeX1 = maxX,
+                            .edgeY1 = maxY,
+                            .castDx = castLenE,
+                            .castDy = castSkewE,
+                            .elevationPx = elevPx,
+                            .alpha = baseAlpha,
+                        });
+                    }
+                    if (!hasS)
+                    {
+                        outShadows.push_back({
+                            .shape = BattleShadowShape::WallStrip,
+                            .edgeX0 = minX,
+                            .edgeY0 = maxY,
+                            .edgeX1 = maxX,
+                            .edgeY1 = maxY,
+                            .castDx = castSkewS,
+                            .castDy = castLenS,
+                            .elevationPx = elevPx,
+                            .alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f)),
+                        });
+                    }
+                    continue;
+                }
+
+                const float hw = isTall ? 0.22f : 0.14f;
+                // Tuck the shadow origin slightly under the wall plinth so no bright hairline ever separates wall and shadow.
+                const float tuck = 0.10f;
 
                 // East-facing wall edge (+X): extrudes seamlessly along continuous NS runs with zero seams.
                 if (!hasE)
@@ -915,13 +957,19 @@ void BattleAtmosphere::appendAerialSunRayGeometry(
         return;
     }
     const auto dyn = evaluateDynamicState(profile, timeSeconds);
-    // Volumetric diagonal shafts angling from upper-left down-right, sweeping gently across the scene.
-    const double spanX = static_cast<double>(viewW) + 360.0;
+    // Volumetric diagonal shafts angling from upper-left down-right, wrapping strictly offscreen on both sides.
     const float rayLen = viewH * 1.18f;
     const float dirX = 0.56f;
     const float dirY = 0.83f;
     const float perpX = -dirY;
     const float perpY = dirX;
+    constexpr float kMaxHalfTop = 60.0f;
+    constexpr float kMaxHalfBot = kMaxHalfTop * 1.85f;
+    const float maxHorizHalf = std::abs(perpX) * kMaxHalfBot;
+    // At minTopX the rightmost bottom corner stays strictly < 0; at maxTopX the leftmost top corner stays strictly > viewW.
+    const float minTopX = -(dirX * rayLen + maxHorizHalf + 32.0f);
+    const float maxTopX = viewW + std::abs(perpX) * kMaxHalfTop + 32.0f;
+    const double spanX = static_cast<double>(maxTopX - minTopX);
 
     for (int i = 0; i < profile.aerialRayCount; ++i)
     {
@@ -931,7 +979,7 @@ void BattleAtmosphere::appendAerialSunRayGeometry(
             - static_cast<double>(worldOriginX) * 0.22
             - static_cast<double>(worldOriginY) * 0.08
             + static_cast<double>(sinWrapped(timeSeconds, 0.26, static_cast<double>(i) * 1.7)) * 42.0;
-        const float topX = static_cast<float>(wrapPositiveD(rawTopX, spanX)) - 220.0f;
+        const float topX = minTopX + static_cast<float>(wrapPositiveD(rawTopX, spanX));
         const float topY = -viewH * 0.12f;
         const float halfTop = 44.0f + 16.0f * static_cast<float>(i % 2);
         const float halfBot = halfTop * 1.85f;

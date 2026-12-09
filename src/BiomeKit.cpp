@@ -297,6 +297,30 @@ std::string_view biomeKitTextureGroup(BiomeKitPack pack)
     return {};
 }
 
+bool isBiomeKitTextureGroup(std::string_view group)
+{
+    return group == "kit-palace-estate"
+        || group == "kit-shared-nature"
+        || group == "kit-mountain-sect"
+        || group == "kit-snow-mountain"
+        || group == "kit-mountain-cave";
+}
+
+bool validateBiomeKitSchemaContent(std::string_view content)
+{
+    while (!content.empty()
+        && (content.back() == '\n' || content.back() == '\r' || content.back() == ' ' || content.back() == '\t'))
+    {
+        content.remove_suffix(1);
+    }
+    while (!content.empty()
+        && (content.front() == '\n' || content.front() == '\r' || content.front() == ' ' || content.front() == '\t'))
+    {
+        content.remove_prefix(1);
+    }
+    return content == kBiomeKitExpectedSchemaTag;
+}
+
 const BiomeKitCellLayers& BiomeKitScenePlan::at(int x, int y) const
 {
     return cells[idx(x, y)];

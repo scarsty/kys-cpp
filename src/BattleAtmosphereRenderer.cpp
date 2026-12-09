@@ -39,7 +39,8 @@ void BattleAtmosphereRenderer::updateCastShadows(
     int viewWidthRegion,
     int viewSumRegion,
     std::span<const std::int16_t> buildingHeights,
-    int heightPixelScale)
+    int heightPixelScale,
+    KysChess::BattleShadowLayout layout)
 {
     if (!plan)
     {
@@ -47,15 +48,17 @@ void BattleAtmosphereRenderer::updateCastShadows(
         return;
     }
     if (shadow_center_ && shadow_center_->x == cameraCell.x && shadow_center_->y == cameraCell.y
-        && shadow_width_region_ == viewWidthRegion && shadow_sum_region_ == viewSumRegion)
+        && shadow_width_region_ == viewWidthRegion && shadow_sum_region_ == viewSumRegion
+        && shadow_layout_ == layout)
     {
         return;
     }
     shadow_center_ = cameraCell;
     shadow_width_region_ = viewWidthRegion;
     shadow_sum_region_ = viewSumRegion;
+    shadow_layout_ = layout;
     KysChess::BattleAtmosphere::buildCastShadows(
-        *plan, profile_, cameraCell, viewWidthRegion, viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale);
+        *plan, profile_, cameraCell, viewWidthRegion, viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale, layout);
 }
 
 BattleAtmosphereRenderer::TexturePtr BattleAtmosphereRenderer::createRgbaTexture(

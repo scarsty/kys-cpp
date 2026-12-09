@@ -49,6 +49,13 @@ TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][bio
     CHECK(biomeKitTextureGroup(BiomeKitPack::MountainSect) == "kit-mountain-sect");
     CHECK(biomeKitTextureGroup(BiomeKitPack::SnowMountain) == "kit-snow-mountain");
     CHECK(biomeKitTextureGroup(BiomeKitPack::MountainCave) == "kit-mountain-cave");
+    CHECK(isBiomeKitTextureGroup("kit-mountain-sect"));
+    CHECK(isBiomeKitTextureGroup("kit-palace-estate"));
+    CHECK_FALSE(isBiomeKitTextureGroup("smap"));
+    CHECK(validateBiomeKitSchemaContent("biome-kit-v3"));
+    CHECK(validateBiomeKitSchemaContent("biome-kit-v3\r\n"));
+    CHECK_FALSE(validateBiomeKitSchemaContent(""));
+    CHECK_FALSE(validateBiomeKitSchemaContent("biome-kit-v2\n"));
 
     const auto packs23 = requiredBiomeKitPacksForBattlefield(23);
     REQUIRE(packs23.size() == 2);
