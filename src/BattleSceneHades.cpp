@@ -1373,9 +1373,11 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         }
     }
 
+    const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
     battle_atmosphere_.updateCastShadows(
         battle_map_.biomeKitPlan(), Point{man_x_, man_y_}, view_width_region_, view_sum_region_);
-    battle_atmosphere_.drawGroundShadows(engine, baseRect0, rect1, w, h);
+    battle_atmosphere_.drawClassicGroundLighting(
+        engine, battle_map_.biomeKitPlan(), baseRect0, rect1, w, h, atmosphereTimeSec);
 
     for (const auto& area : area_effects_.areas)
     {
@@ -1654,14 +1656,14 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
                 {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale);
     }
 
-    const float atmosphereTimeSec = static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) * 0.001, 36000.0));
     battle_atmosphere_.drawSceneOverlay(
         engine,
         w,
         h,
         static_cast<float>(baseRect0.x - rect1.x),
         static_cast<float>(baseRect0.y - rect1.y),
-        atmosphereTimeSec);
+        atmosphereTimeSec,
+        Rect{ rect1.x, rect1.y, baseRect0.w, baseRect0.h });
 
     for (const auto& unit : scene_units_.runtimeUnits())
     {
@@ -2206,6 +2208,26 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
         }
     }
 
+    auto* caveWallTexture = engine->getTexture("paper-cave-wall-edge");
+    if (!paper_cave_wall_edge_ready_ || !caveWallTexture)
+    {
+        engine->createRenderedTexture("paper-cave-wall-edge", 16, 16);
+        caveWallTexture = engine->getTexture("paper-cave-wall-edge");
+        if (caveWallTexture)
+        {
+            auto previousTarget = engine->getRenderTarget();
+            engine->setRenderTarget(caveWallTexture);
+            engine->fillColor({ 36, 38, 46, 255 }, 0, 0, 16, 16, BLENDMODE_NONE);
+            engine->fillColor({ 56, 60, 72, 255 }, 0, 0, 16, 2, BLENDMODE_NONE);
+            engine->fillColor({ 26, 28, 34, 255 }, 0, 4, 16, 2, BLENDMODE_NONE);
+            engine->fillColor({ 48, 51, 62, 255 }, 0, 8, 16, 2, BLENDMODE_NONE);
+            engine->fillColor({ 22, 24, 30, 255 }, 0, 12, 16, 2, BLENDMODE_NONE);
+            engine->fillColor({ 42, 45, 54, 255 }, 0, 14, 16, 2, BLENDMODE_NONE);
+            engine->setRenderTarget(previousTarget);
+            paper_cave_wall_edge_ready_ = true;
+        }
+    }
+
     if (paper_building_center_ && paper_building_center_->x == cameraCell.x && paper_building_center_->y == cameraCell.y)
     {
         return;
@@ -2238,10 +2260,6 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             {
                 return 1429;
             }
-            if (rawTile <= 0 && cell.foregroundPrimary.pack == KysChess::BiomeKitPack::MountainCave)
-            {
-                return 1941;
-            }
             // Skip ground-only replacements (e.g. stairs 1807) only when the baked overlay replaces the building.
             if (rawTile > 0 && !cell.foregroundPrimary.valid() && cell.groundOverlay.valid()
                 && cell.classicReplacement == cell.groundOverlay
@@ -2252,16 +2270,26 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
         }
         return rawTile;
     };
+    auto kitCellAt = [&](int x, int y) -> const KysChess::BiomeKitCellLayers*
+    {
+        if (battle_map_.isOutLine(x, y)) return nullptr;
+        const auto* kitPlan = battle_map_.biomeKitPlan();
+        return kitPlan ? &kitPlan->at(x, y) : nullptr;
+    };
     auto wallHeightAt = [&](int x, int y) -> float
     {
-        const int neighborTile = paperBuildingTileAt(x, y);
-        return BattleSceneRenderMath::isPaperWallTile(neighborTile)
-            ? BattleSceneRenderMath::paperWallHeight(neighborTile)
-            : 0.0f;
+        return BattleSceneRenderMath::paperCellWallHeight(paperBuildingTileAt(x, y), kitCellAt(x, y));
     };
     bool anyWallLoading = false;
-    auto populateWallSource = [&](PaperSprite& sprite, int tile, bool topCap, float exposedRatio)
+    auto populateWallSource = [&](PaperSprite& sprite, int tile, bool isCaveRock, bool topCap, float exposedRatio)
     {
+        if (isCaveRock)
+        {
+            const float sampleH = topCap ? 16.0f : 16.0f * exposedRatio;
+            sprite.texture = caveWallTexture ? caveWallTexture : wallTexture;
+            sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, sampleH }, FPoint{ 0, sampleH } };
+            return;
+        }
         if (auto* tex = getPaperWallTexture(tile))
         {
             const auto origin = tex->sourceOrigin();
@@ -2284,11 +2312,11 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, sampleH }, FPoint{ 0, sampleH } };
         }
     };
-    auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile, float neighborHeight, float wallHeight)
+    auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile, bool isCaveRock, float neighborHeight, float wallHeight)
     {
         const auto slice = BattleSceneRenderMath::computePaperWallEdgeSlice(neighborHeight, wallHeight, 1.0f);
         PaperSprite sprite;
-        populateWallSource(sprite, tile, false, slice.uvBottomY);
+        populateWallSource(sprite, tile, isCaveRock, false, slice.uvBottomY);
         sprite.world = {
             Pointf{ a.x, a.y, slice.topZ },
             Pointf{ b.x, b.y, slice.topZ },
@@ -2300,10 +2328,10 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
         sprite.usePerspectiveMesh = true;
         paper_static_sprites_.push_back(sprite);
     };
-    auto addWallTopCap = [&](const Pointf& p00, const Pointf& p10, const Pointf& p11, const Pointf& p01, int tile, float wallHeight)
+    auto addWallTopCap = [&](const Pointf& p00, const Pointf& p10, const Pointf& p11, const Pointf& p01, int tile, bool isCaveRock, float wallHeight)
     {
         PaperSprite sprite;
-        populateWallSource(sprite, tile, true, 1.0f);
+        populateWallSource(sprite, tile, isCaveRock, true, 1.0f);
         sprite.world = {
             Pointf{ p00.x, p00.y, wallHeight },
             Pointf{ p10.x, p10.y, wallHeight },
@@ -2311,7 +2339,7 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             Pointf{ p01.x, p01.y, wallHeight },
         };
         sprite.hasQuad = true;
-        sprite.color = { 230, 224, 214, 255 };
+        sprite.color = isCaveRock ? Color{ 168, 174, 190, 255 } : Color{ 230, 224, 214, 255 };
         sprite.sortAnchor = {
             (p00.x + p10.x + p11.x + p01.x) * 0.25f,
             (p00.y + p10.y + p11.y + p01.y) * 0.25f,
@@ -2330,21 +2358,23 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             const int iy = cameraCell.y - i + (sum - sum / 2);
             if (battle_map_.isOutLine(ix, iy)) continue;
             const int tile = paperBuildingTileAt(ix, iy);
-            if (tile <= 0) continue;
-            if (BattleSceneRenderMath::isPaperWallTile(tile))
+            const auto* kitCell = kitCellAt(ix, iy);
+            const bool isCaveRock = kitCell && BattleSceneRenderMath::isBiomeKitCaveRock(*kitCell);
+            const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(tile, kitCell);
+            if (wallHeight > 0.0f)
             {
-                const float wallHeight = BattleSceneRenderMath::paperWallHeight(tile);
                 const auto p00 = battle_map_.pos45To90(ix, iy);
                 const auto p10 = battle_map_.pos45To90(ix + 1, iy);
                 const auto p01 = battle_map_.pos45To90(ix, iy + 1);
                 const auto p11 = battle_map_.pos45To90(ix + 1, iy + 1);
-                if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight) addWallEdge(p00, p10, tile, nh, wallHeight);
-                if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight) addWallEdge(p10, p11, tile, nh, wallHeight);
-                if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight) addWallEdge(p11, p01, tile, nh, wallHeight);
-                if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight) addWallEdge(p01, p00, tile, nh, wallHeight);
-                addWallTopCap(p00, p10, p11, p01, tile, wallHeight);
+                if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight) addWallEdge(p00, p10, tile, isCaveRock, nh, wallHeight);
+                if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight) addWallEdge(p10, p11, tile, isCaveRock, nh, wallHeight);
+                if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight) addWallEdge(p11, p01, tile, isCaveRock, nh, wallHeight);
+                if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight) addWallEdge(p01, p00, tile, isCaveRock, nh, wallHeight);
+                addWallTopCap(p00, p10, p11, p01, tile, isCaveRock, wallHeight);
                 continue;
             }
+            if (tile <= 0) continue;
             TextureWarpper* tex = tryLoadReadyTexture(textures, "paper-props-hd", tile, anyWallLoading);
             if (!tex)
             {
@@ -2422,6 +2452,13 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
 
     if (auto* earth = engine->getTexture("earth_base")) drawPaperGround(camera, earth);
 
+    const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
+    battle_atmosphere_.updateCastShadows(
+        battle_map_.biomeKitPlan(), cameraCell, view_width_region_ + 8, view_sum_region_ + 8);
+    battle_atmosphere_.drawPaperGroundLighting(
+        engine, battle_map_.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec);
+
     for (const auto& area : area_effects_.areas)
     {
         auto* texture = battleCommonVfxTexture(battleAreaCommonVfx(area.style),
@@ -2458,7 +2495,6 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         return Pointf{point.x, point.y};
     }, frameMemory);
 
-    const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
     updatePaperBuildings(cameraCell);
 
     auto& sprites = paper_sprites_;
@@ -2784,7 +2820,6 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
     }
     flushPaperMeshBatch();
 
-    const float atmosphereTimeSec = static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) * 0.001, 36000.0));
     battle_atmosphere_.drawSceneOverlay(
         engine, sceneW, sceneH, pos_.x, pos_.y * 0.5f, atmosphereTimeSec);
 

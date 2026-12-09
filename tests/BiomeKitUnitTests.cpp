@@ -1,3 +1,4 @@
+#include "BattleSceneRenderMath.h"
 #include "BattlefieldData.h"
 #include "BiomeKit.h"
 #include "ChessReplayHash.h"
@@ -456,5 +457,21 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         const auto p10 = resolveBattlefieldBiomeKit(taishan);
         REQUIRE(p10.has_value());
         CHECK(p10->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kTerracottaWallBase });
+    }
+
+    // Field 16: Paper 2.5D treats both authored cave rocks and void-filled cave rock cells as 84-unit Paper walls.
+    {
+        auto cave = makeEmptyBattlefield(16);
+        setEarth(cave, 30, 30, 1859);    // Walkable cavern floor
+        setBldg(cave, 31, 30, 1941);     // Authored cave rock
+        // (29, 30) left empty (e == 0 && b == 0) -> void-filled cave rock
+        const auto plan = resolveBattlefieldBiomeKit(cave);
+        REQUIRE(plan.has_value());
+        CHECK_FALSE(BattleSceneRenderMath::isBiomeKitCaveRock(plan->at(30, 30)));
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(0, &plan->at(30, 30)) == 0.0f);
+        CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(plan->at(31, 30)));
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(1941, &plan->at(31, 30)) == 84.0f);
+        CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(plan->at(29, 30)));
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(0, &plan->at(29, 30)) == 84.0f);
     }
 }

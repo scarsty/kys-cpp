@@ -10,11 +10,12 @@ namespace KysChess
 namespace
 {
 
+constexpr double kPiD = 3.14159265358979323846;
+constexpr double kTwoPiD = 6.28318530717958647692;
 constexpr float kPi = 3.14159265358979323846f;
-constexpr float kTwoPi = 6.28318530717958647692f;
-constexpr int kTileW = 36;
-constexpr int kTileH = 18;
+constexpr float kTileWF = 36.0f;
 constexpr int kGrid = BiomeKitScenePlan::kGridSize;
+constexpr float kGridF = static_cast<float>(kGrid);
 
 enum class ShadowCasterKind : std::uint8_t
 {
@@ -171,18 +172,110 @@ void pushQuad(
     indices.push_back(base + 3);
 }
 
-float wrapPositive(float v, float span)
+double wrapPositiveD(double v, double span)
 {
-    if (span <= 0.0f)
+    if (span <= 0.0)
     {
-        return 0.0f;
+        return 0.0;
     }
-    float r = std::fmod(v, span);
-    if (r < 0.0f)
+    double r = std::fmod(v, span);
+    if (r < 0.0)
     {
         r += span;
     }
     return r;
+}
+
+float sinWrapped(double timeSeconds, double rate, double phaseOffset)
+{
+    const double angle = wrapPositiveD(timeSeconds * rate, kTwoPiD) + phaseOffset;
+    return static_cast<float>(std::sin(angle));
+}
+
+float cosWrapped(double timeSeconds, double rate, double phaseOffset)
+{
+    const double angle = wrapPositiveD(timeSeconds * rate, kTwoPiD) + phaseOffset;
+    return static_cast<float>(std::cos(angle));
+}
+
+// Emits a ground quad from an axis-aligned grid rectangle [gx0, gx1] x [gy0, gy1] clamped strictly to [0, 64]^2.
+void pushClampedGridQuad(
+    std::vector<BattleGroundQuad>& outQuads,
+    float gx0,
+    float gx1,
+    float gy0,
+    float gy1,
+    float uStart,
+    float uEnd,
+    float vStart,
+    float vEnd,
+    SDL_FColor color,
+    bool swapUvAxes = false)
+{
+    const float cx0 = std::clamp(gx0, 0.0f, kGridF);
+    const float cx1 = std::clamp(gx1, 0.0f, kGridF);
+    const float cy0 = std::clamp(gy0, 0.0f, kGridF);
+    const float cy1 = std::clamp(gy1, 0.0f, kGridF);
+    if (cx1 <= cx0 || cy1 <= cy0 || gx1 <= gx0 || gy1 <= gy0)
+    {
+        return;
+    }
+
+    const float tx0 = (cx0 - gx0) / (gx1 - gx0);
+    const float tx1 = (cx1 - gx0) / (gx1 - gx0);
+    const float ty0 = (cy0 - gy0) / (gy1 - gy0);
+    const float ty1 = (cy1 - gy0) / (gy1 - gy0);
+
+    const float ua0 = uStart + (uEnd - uStart) * tx0;
+    const float ua1 = uStart + (uEnd - uStart) * tx1;
+    const float va0 = vStart + (vEnd - vStart) * ty0;
+    const float va1 = vStart + (vEnd - vStart) * ty1;
+
+    // Corners in grid order: (cx0, cy0), (cx1, cy0), (cx1, cy1), (cx0, cy1).
+    const std::array<float, 4> gx{ cx0, cx1, cx1, cx0 };
+    const std::array<float, 4> gy{ cy0, cy0, cy1, cy1 };
+    const std::array<float, 4> cu = swapUvAxes
+        ? std::array<float, 4>{ va0, va0, va1, va1 }
+        : std::array<float, 4>{ ua0, ua1, ua1, ua0 };
+    const std::array<float, 4> cv = swapUvAxes
+        ? std::array<float, 4>{ ua0, ua1, ua1, ua0 }
+        : std::array<float, 4>{ va0, va0, va1, va1 };
+
+    BattleGroundQuad q{};
+    for (std::size_t k = 0; k < 4; ++k)
+    {
+        q.wx[k] = (-gy[k] + gx[k] + kGridF) * kTileWF;
+        q.wy90[k] = (gy[k] + gx[k]) * kTileWF;
+        q.u[k] = cu[k];
+        q.v[k] = cv[k];
+    }
+    q.color = color;
+    outQuads.push_back(q);
+}
+
+bool hasWalkableCavernFloorNear(const BiomeKitScenePlan* plan, int cx, int cy)
+{
+    if (!plan)
+    {
+        return true;
+    }
+    for (int dy = -2; dy <= 2; ++dy)
+    {
+        for (int dx = -2; dx <= 2; ++dx)
+        {
+            const int x = cx + dx;
+            const int y = cy + dy;
+            if (x >= 0 && x < kGrid && y >= 0 && y < kGrid)
+            {
+                const auto& cell = plan->at(x, y);
+                if (!cell.occupied && cell.ground.valid())
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 }    // namespace
@@ -308,17 +401,16 @@ void BattleAtmosphere::buildCastShadows(
                 continue;
             }
 
-            // World-space screen projection matching BattleSceneMapState::pos45To90 (with y/2 ground projection).
-            const float worldX = static_cast<float>((-y + x + kGrid) * kTileW);
-            const float worldY = static_cast<float>((y + x) * kTileH);
+            const float gx = static_cast<float>(x) + 0.5f;
+            const float gy = static_cast<float>(y) + 0.5f;
 
             if (kind == ShadowCasterKind::Tree)
             {
                 outShadows.push_back({
-                    .worldX = worldX + 34.0f,
-                    .worldY = worldY + 14.0f,
-                    .halfWidth = 54.0f,
-                    .halfHeight = 27.0f,
+                    .gridX = gx + 0.85f,
+                    .gridY = gy - 0.05f,
+                    .halfGridX = 1.45f,
+                    .halfGridY = 1.45f,
                     .alpha = profile.treeShadowAlpha,
                 });
             }
@@ -330,10 +422,10 @@ void BattleAtmosphere::buildCastShadows(
                     continue;
                 }
                 outShadows.push_back({
-                    .worldX = worldX + 26.0f,
-                    .worldY = worldY + 12.0f,
-                    .halfWidth = 34.0f,
-                    .halfHeight = 18.0f,
+                    .gridX = gx + 0.65f,
+                    .gridY = gy - 0.05f,
+                    .halfGridX = 0.95f,
+                    .halfGridY = 0.95f,
                     .alpha = profile.tallWallShadowAlpha,
                 });
             }
@@ -344,10 +436,10 @@ void BattleAtmosphere::buildCastShadows(
                     continue;
                 }
                 outShadows.push_back({
-                    .worldX = worldX + 15.0f,
-                    .worldY = worldY + 7.0f,
-                    .halfWidth = 24.0f,
-                    .halfHeight = 12.0f,
+                    .gridX = gx + 0.38f,
+                    .gridY = gy - 0.03f,
+                    .halfGridX = 0.68f,
+                    .halfGridY = 0.68f,
                     .alpha = profile.lowWallShadowAlpha,
                 });
             }
@@ -355,9 +447,116 @@ void BattleAtmosphere::buildCastShadows(
     }
 }
 
-void BattleAtmosphere::appendCastShadowGeometry(
+void BattleAtmosphere::buildCastShadowQuads(
     std::span<const BattleCastShadow> shadows,
     const BattleAtmosphereProfile& profile,
+    std::vector<BattleGroundQuad>& outQuads)
+{
+    outQuads.clear();
+    outQuads.reserve(shadows.size());
+    for (const auto& s : shadows)
+    {
+        pushClampedGridQuad(
+            outQuads,
+            s.gridX - s.halfGridX,
+            s.gridX + s.halfGridX,
+            s.gridY - s.halfGridY,
+            s.gridY + s.halfGridY,
+            0.0f, 1.0f, 0.0f, 1.0f,
+            toFColor(profile.castShadowColor, s.alpha));
+    }
+}
+
+void BattleAtmosphere::buildCavernTorchQuads(
+    const BiomeKitScenePlan* plan,
+    double timeSeconds,
+    std::vector<BattleGroundQuad>& outQuads)
+{
+    outQuads.clear();
+    // World-space subterranean torchlight pools anchored to grid cells inside [0, 64] x [0, 64].
+    constexpr int kCellStep = 10;
+    for (int cy = 0; cy < 6; ++cy)
+    {
+        for (int cx = 0; cx < 6; ++cx)
+        {
+            const std::uint32_t seed = static_cast<std::uint32_t>(cx) * 73856093u
+                ^ static_cast<std::uint32_t>(cy) * 19349663u ^ 0x51A7C3D9u;
+            const float r0 = hash01(seed ^ 0x13579BDFu);
+            const float r1 = hash01(seed ^ 0x2468ACE1u);
+            const float r2 = hash01(seed ^ 0x9E3779B9u);
+
+            const float gx = 2.0f + (static_cast<float>(cx) + 0.25f + r0 * 0.50f) * static_cast<float>(kCellStep);
+            const float gy = 2.0f + (static_cast<float>(cy) + 0.25f + r1 * 0.50f) * static_cast<float>(kCellStep);
+            if (!hasWalkableCavernFloorNear(plan, static_cast<int>(gx), static_cast<int>(gy)))
+            {
+                continue;
+            }
+
+            const double phase = static_cast<double>(r2) * kTwoPiD;
+            const float flicker = 0.84f
+                + 0.10f * sinWrapped(timeSeconds, 5.2, phase)
+                + 0.06f * sinWrapped(timeSeconds, 11.7, phase * 1.7);
+            const float radiusTiles = (4.8f + r2 * 1.1f) * (0.94f + 0.06f * flicker);
+            const auto alpha = static_cast<std::uint8_t>(std::clamp(34.0f * flicker, 0.0f, 255.0f));
+            pushClampedGridQuad(
+                outQuads,
+                gx - radiusTiles,
+                gx + radiusTiles,
+                gy - radiusTiles,
+                gy + radiusTiles,
+                0.0f, 1.0f, 0.0f, 1.0f,
+                toFColor({ 255, 176, 88, 255 }, alpha));
+        }
+    }
+}
+
+void BattleAtmosphere::buildSunShaftQuads(
+    const BattleAtmosphereProfile& profile,
+    double timeSeconds,
+    std::vector<BattleGroundQuad>& outQuads)
+{
+    outQuads.clear();
+    if (profile.sunShaftCount <= 0 || profile.sunShaftAlpha == 0)
+    {
+        return;
+    }
+    // Subdivided diagonal NW->SE ground sunlight bands strictly inside [0, 64] x [0, 64].
+    constexpr int kSegments = 8;
+    constexpr float kSegStep = kGridF / static_cast<float>(kSegments);
+    outQuads.reserve(static_cast<std::size_t>(profile.sunShaftCount * kSegments));
+
+    for (int i = 0; i < profile.sunShaftCount; ++i)
+    {
+        const float frac = (static_cast<float>(i) + 0.5f) / static_cast<float>(profile.sunShaftCount);
+        const float swayTiles = sinWrapped(timeSeconds, 0.22, static_cast<double>(i) * 1.9) * 1.6f;
+        const float centerY = 6.0f + frac * 52.0f + swayTiles;
+        const float halfY = 4.6f + 1.1f * static_cast<float>(i % 2);
+        const float breathe = 0.78f + 0.22f * sinWrapped(timeSeconds, 0.45, static_cast<double>(i) * 2.3);
+        const auto alpha = static_cast<std::uint8_t>(
+            std::clamp(static_cast<float>(profile.sunShaftAlpha) * breathe, 0.0f, 255.0f));
+        const SDL_FColor col = toFColor(profile.sunShaftColor, alpha);
+
+        for (int s = 0; s < kSegments; ++s)
+        {
+            const float x0 = static_cast<float>(s) * kSegStep;
+            const float x1 = x0 + kSegStep;
+            const float v0 = static_cast<float>(s) / static_cast<float>(kSegments);
+            const float v1 = static_cast<float>(s + 1) / static_cast<float>(kSegments);
+            // swapUvAxes = true maps texture U across beam width (Y) and texture V along beam length (X).
+            pushClampedGridQuad(
+                outQuads,
+                x0, x1,
+                centerY - halfY, centerY + halfY,
+                v0, v1,
+                0.0f, 1.0f,
+                col,
+                true);
+        }
+    }
+}
+
+void BattleAtmosphere::appendClassicGroundQuads(
+    std::span<const BattleGroundQuad> quads,
     float baseWorldX,
     float baseWorldY,
     float dstOffsetX,
@@ -367,24 +566,37 @@ void BattleAtmosphere::appendCastShadowGeometry(
     std::vector<SDL_Vertex>& vertices,
     std::vector<int>& indices)
 {
-    for (const auto& s : shadows)
+    if (viewW <= 0.0f || viewH <= 0.0f)
     {
-        const float sx = dstOffsetX + (s.worldX - baseWorldX);
-        const float sy = dstOffsetY + (s.worldY - baseWorldY);
-        if (sx + s.halfWidth < 0.0f || sx - s.halfWidth > viewW
-            || sy + s.halfHeight < 0.0f || sy - s.halfHeight > viewH)
+        return;
+    }
+    for (const auto& q : quads)
+    {
+        std::array<SDL_FPoint, 4> pts{};
+        float minX = 1e30f;
+        float maxX = -1e30f;
+        float minY = 1e30f;
+        float maxY = -1e30f;
+        for (std::size_t k = 0; k < 4; ++k)
+        {
+            pts[k] = {
+                dstOffsetX + (q.wx[k] - baseWorldX),
+                dstOffsetY + (q.wy90[k] * 0.5f - baseWorldY),
+            };
+            minX = std::min(minX, pts[k].x);
+            maxX = std::max(maxX, pts[k].x);
+            minY = std::min(minY, pts[k].y);
+            maxY = std::max(maxY, pts[k].y);
+        }
+        if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
         {
             continue;
         }
-        const SDL_FColor col = toFColor(profile.castShadowColor, s.alpha);
         pushQuad(
             vertices, indices,
-            { sx - s.halfWidth, sy - s.halfHeight },
-            { sx + s.halfWidth, sy - s.halfHeight },
-            { sx + s.halfWidth, sy + s.halfHeight },
-            { sx - s.halfWidth, sy + s.halfHeight },
-            { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
-            col);
+            pts[0], pts[1], pts[2], pts[3],
+            { q.u[0], q.v[0] }, { q.u[1], q.v[1] }, { q.u[2], q.v[2] }, { q.u[3], q.v[3] },
+            q.color);
     }
 }
 
@@ -394,7 +606,7 @@ void BattleAtmosphere::appendCloudShadowGeometry(
     float viewH,
     float worldOriginX,
     float worldOriginY,
-    float timeSeconds,
+    double timeSeconds,
     std::vector<SDL_Vertex>& vertices,
     std::vector<int>& indices)
 {
@@ -402,10 +614,14 @@ void BattleAtmosphere::appendCloudShadowGeometry(
     {
         return;
     }
-    constexpr float kTileWorldW = 920.0f;
-    constexpr float kTileWorldH = 540.0f;
-    const float offX = wrapPositive(worldOriginX - timeSeconds * profile.cloudScrollX, kTileWorldW);
-    const float offY = wrapPositive(worldOriginY - timeSeconds * profile.cloudScrollY, kTileWorldH);
+    constexpr double kTileWorldWD = 920.0;
+    constexpr double kTileWorldHD = 540.0;
+    constexpr float kTileWorldW = static_cast<float>(kTileWorldWD);
+    constexpr float kTileWorldH = static_cast<float>(kTileWorldHD);
+    const double scrollX = wrapPositiveD(timeSeconds * static_cast<double>(profile.cloudScrollX), kTileWorldWD);
+    const double scrollY = wrapPositiveD(timeSeconds * static_cast<double>(profile.cloudScrollY), kTileWorldHD);
+    const float offX = static_cast<float>(wrapPositiveD(static_cast<double>(worldOriginX) - scrollX, kTileWorldWD));
+    const float offY = static_cast<float>(wrapPositiveD(static_cast<double>(worldOriginY) - scrollY, kTileWorldHD));
     const SDL_FColor white{ 1.0f, 1.0f, 1.0f, 1.0f };
 
     for (float y = -offY; y < viewH; y += kTileWorldH)
@@ -424,110 +640,13 @@ void BattleAtmosphere::appendCloudShadowGeometry(
     }
 }
 
-void BattleAtmosphere::appendSunShaftGeometry(
-    const BattleAtmosphereProfile& profile,
-    float viewW,
-    float viewH,
-    float timeSeconds,
-    std::vector<SDL_Vertex>& vertices,
-    std::vector<int>& indices)
-{
-    if (profile.sunShaftCount <= 0 || profile.sunShaftAlpha == 0 || viewW <= 0.0f || viewH <= 0.0f)
-    {
-        return;
-    }
-    const float slantX = viewH * 0.56f;
-    for (int i = 0; i < profile.sunShaftCount; ++i)
-    {
-        const float frac = (static_cast<float>(i) + 0.35f) / static_cast<float>(profile.sunShaftCount);
-        const float sway = std::sin(timeSeconds * 0.22f + static_cast<float>(i) * 1.9f) * 28.0f;
-        const float topX = viewW * (0.04f + frac * 0.78f) + sway - slantX * 0.35f;
-        const float halfW = viewW * (0.085f + 0.025f * static_cast<float>(i % 2));
-        const float breathe = 0.78f + 0.22f * std::sin(timeSeconds * 0.45f + static_cast<float>(i) * 2.3f);
-        const auto alpha = static_cast<std::uint8_t>(
-            std::clamp(static_cast<float>(profile.sunShaftAlpha) * breathe, 0.0f, 255.0f));
-        const SDL_FColor col = toFColor(profile.sunShaftColor, alpha);
-
-        pushQuad(
-            vertices, indices,
-            { topX - halfW, -20.0f },
-            { topX + halfW, -20.0f },
-            { topX + slantX + halfW * 1.45f, viewH + 20.0f },
-            { topX + slantX - halfW * 1.45f, viewH + 20.0f },
-            { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
-            col);
-    }
-}
-
-void BattleAtmosphere::appendCavernTorchGeometry(
-    float viewW,
-    float viewH,
-    float worldOriginX,
-    float worldOriginY,
-    float timeSeconds,
-    std::vector<SDL_Vertex>& vertices,
-    std::vector<int>& indices)
-{
-    if (viewW <= 0.0f || viewH <= 0.0f)
-    {
-        return;
-    }
-    // World-space anchored flickering subterranean torchlight pools so panning never snaps.
-    constexpr float kCellW = 640.0f;
-    constexpr float kCellH = 380.0f;
-    constexpr float kMaxRx = 310.0f;
-    constexpr float kMaxRy = 195.0f;
-    const int minCx = static_cast<int>(std::floor((worldOriginX - kMaxRx) / kCellW));
-    const int maxCx = static_cast<int>(std::floor((worldOriginX + viewW + kMaxRx) / kCellW));
-    const int minCy = static_cast<int>(std::floor((worldOriginY - kMaxRy) / kCellH));
-    const int maxCy = static_cast<int>(std::floor((worldOriginY + viewH + kMaxRy) / kCellH));
-
-    for (int cy = minCy; cy <= maxCy; ++cy)
-    {
-        for (int cx = minCx; cx <= maxCx; ++cx)
-        {
-            const std::uint32_t seed = static_cast<std::uint32_t>(cx) * 73856093u
-                ^ static_cast<std::uint32_t>(cy) * 19349663u ^ 0x51A7C3D9u;
-            const float r0 = hash01(seed ^ 0x13579BDFu);
-            const float r1 = hash01(seed ^ 0x2468ACE1u);
-            const float r2 = hash01(seed ^ 0x9E3779B9u);
-
-            const float wx = (static_cast<float>(cx) + 0.25f + r0 * 0.50f) * kCellW;
-            const float wy = (static_cast<float>(cy) + 0.25f + r1 * 0.50f) * kCellH;
-            const float sx = wx - worldOriginX;
-            const float sy = wy - worldOriginY;
-
-            const float phase = r2 * kTwoPi;
-            const float flicker = 0.84f
-                + 0.10f * std::sin(timeSeconds * 5.2f + phase)
-                + 0.06f * std::sin(timeSeconds * 11.7f + phase * 1.7f);
-            const float rx = (230.0f + r2 * 48.0f) * (0.94f + 0.06f * flicker);
-            const float ry = rx * 0.62f;
-            if (sx + rx < 0.0f || sx - rx > viewW || sy + ry < 0.0f || sy - ry > viewH)
-            {
-                continue;
-            }
-            const auto alpha = static_cast<std::uint8_t>(std::clamp(34.0f * flicker, 0.0f, 255.0f));
-            const SDL_FColor col = toFColor({ 255, 176, 88, 255 }, alpha);
-            pushQuad(
-                vertices, indices,
-                { sx - rx, sy - ry },
-                { sx + rx, sy - ry },
-                { sx + rx, sy + ry },
-                { sx - rx, sy + ry },
-                { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
-                col);
-        }
-    }
-}
-
 void BattleAtmosphere::appendWeatherParticleGeometry(
     const BattleAtmosphereProfile& profile,
     float viewW,
     float viewH,
     float worldOriginX,
     float worldOriginY,
-    float timeSeconds,
+    double timeSeconds,
     std::vector<SDL_Vertex>& vertices,
     std::vector<int>& indices)
 {
@@ -536,8 +655,8 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
         return;
     }
     const float pad = 28.0f;
-    const float spanW = viewW + pad * 2.0f;
-    const float spanH = viewH + pad * 2.0f;
+    const double spanW = static_cast<double>(viewW) + static_cast<double>(pad) * 2.0;
+    const double spanH = static_cast<double>(viewH) + static_cast<double>(pad) * 2.0;
 
     for (int i = 0; i < profile.particleCount; ++i)
     {
@@ -547,31 +666,31 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
         const float r2 = hash01(seed ^ 0x9E3779B9u);
         const float r3 = hash01(seed ^ 0xA5A55A5Au);
 
-        float vx = 0.0f;
-        float vy = 0.0f;
-        float swayAmp = 0.0f;
-        float swayFreq = 0.0f;
+        double vx = 0.0;
+        double vy = 0.0;
+        double swayAmp = 0.0;
+        double swayFreq = 0.0;
         float size = 4.0f;
         float angle = 0.0f;
         int glyph = 0;
         SDL_Color tint{ 255, 255, 255, 255 };
         std::uint8_t alpha = 140;
-        float parallax = 0.45f;
+        double parallax = 0.45;
 
         switch (profile.weather)
         {
         case BattleWeatherKind::SnowFlurries:
         {
             const bool nearLayer = (i % 3 == 0);
-            vx = nearLayer ? (28.0f + r2 * 20.0f) : (14.0f + r2 * 12.0f);
-            vy = nearLayer ? (48.0f + r3 * 24.0f) : (26.0f + r3 * 16.0f);
-            swayAmp = nearLayer ? 18.0f : 10.0f;
-            swayFreq = 1.2f + r2 * 1.1f;
+            vx = nearLayer ? (28.0 + r2 * 20.0) : (14.0 + r2 * 12.0);
+            vy = nearLayer ? (48.0 + r3 * 24.0) : (26.0 + r3 * 16.0);
+            swayAmp = nearLayer ? 18.0 : 10.0;
+            swayFreq = 1.2 + r2 * 1.1;
             size = nearLayer ? (5.5f + r3 * 3.0f) : (3.2f + r3 * 1.8f);
             glyph = nearLayer ? 3 : 0;
             tint = nearLayer ? SDL_Color{ 246, 250, 255, 255 } : SDL_Color{ 218, 232, 248, 255 };
             alpha = nearLayer ? 185 : 135;
-            parallax = nearLayer ? 0.65f : 0.35f;
+            parallax = nearLayer ? 0.65 : 0.35;
             break;
         }
         case BattleWeatherKind::ForestLeaves:
@@ -580,57 +699,61 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
             const bool isLeaf = (profile.weather == BattleWeatherKind::ForestLeaves) ? (i % 2 == 0) : (i % 3 == 0);
             if (isLeaf)
             {
-                vx = 18.0f + r2 * 16.0f;
-                vy = 14.0f + r3 * 12.0f;
-                swayAmp = 22.0f;
-                swayFreq = 1.4f + r2 * 0.9f;
+                vx = 18.0 + r2 * 16.0;
+                vy = 14.0 + r3 * 12.0;
+                swayAmp = 22.0;
+                swayFreq = 1.4 + r2 * 0.9;
                 size = 6.2f + r3 * 2.8f;
-                angle = timeSeconds * (1.2f + r2) + r0 * kTwoPi;
+                angle = static_cast<float>(wrapPositiveD(timeSeconds * (1.2 + r2), kTwoPiD) + r0 * kTwoPiD);
                 glyph = (i % 4 == 0) ? 2 : 1;
                 tint = (i % 4 == 0) ? SDL_Color{ 238, 198, 128, 255 } : SDL_Color{ 208, 134, 72, 255 };
                 alpha = 165;
             }
             else
             {
-                vx = 7.0f + r2 * 8.0f;
-                vy = 2.0f + r3 * 4.0f;
-                swayAmp = 10.0f;
-                swayFreq = 0.7f + r2 * 0.6f;
+                vx = 7.0 + r2 * 8.0;
+                vy = 2.0 + r3 * 4.0;
+                swayAmp = 10.0;
+                swayFreq = 0.7 + r2 * 0.6;
                 size = 2.8f + r3 * 1.8f;
                 glyph = 0;
                 tint = { 255, 246, 214, 255 };
-                alpha = static_cast<std::uint8_t>(68 + 42 * (0.5f + 0.5f * std::sin(timeSeconds * 1.8f + r1 * kTwoPi)));
+                alpha = static_cast<std::uint8_t>(68 + 42 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.8, r1 * kTwoPiD)));
             }
             break;
         }
         case BattleWeatherKind::CavernDust:
-            vx = 4.0f + r2 * 5.0f;
-            vy = -3.0f - r3 * 4.0f;
-            swayAmp = 8.0f;
-            swayFreq = 0.6f + r2 * 0.5f;
+            vx = 4.0 + r2 * 5.0;
+            vy = -3.0 - r3 * 4.0;
+            swayAmp = 8.0;
+            swayFreq = 0.6 + r2 * 0.5;
             size = 2.6f + r3 * 2.0f;
             glyph = 0;
             tint = (i % 3 == 0) ? SDL_Color{ 255, 206, 132, 255 } : SDL_Color{ 176, 194, 214, 255 };
-            alpha = static_cast<std::uint8_t>(56 + 46 * (0.5f + 0.5f * std::sin(timeSeconds * 1.4f + r0 * kTwoPi)));
+            alpha = static_cast<std::uint8_t>(56 + 46 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.4, r0 * kTwoPiD)));
             break;
         case BattleWeatherKind::TempleIncense:
-            vx = 5.0f + r2 * 6.0f;
-            vy = -7.0f - r3 * 6.0f;
-            swayAmp = 12.0f;
-            swayFreq = 0.8f + r2 * 0.5f;
+            vx = 5.0 + r2 * 6.0;
+            vy = -7.0 - r3 * 6.0;
+            swayAmp = 12.0;
+            swayFreq = 0.8 + r2 * 0.5;
             size = 3.0f + r3 * 2.2f;
             glyph = 0;
             tint = { 255, 242, 202, 255 };
-            alpha = static_cast<std::uint8_t>(64 + 48 * (0.5f + 0.5f * std::sin(timeSeconds * 1.5f + r1 * kTwoPi)));
+            alpha = static_cast<std::uint8_t>(64 + 48 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.5, r1 * kTwoPiD)));
             break;
         }
 
-        const float rawX = r0 * spanW + timeSeconds * vx + std::sin(timeSeconds * swayFreq + r1 * kTwoPi) * swayAmp
-            - worldOriginX * parallax;
-        const float rawY = r1 * spanH + timeSeconds * vy + std::cos(timeSeconds * swayFreq * 0.7f + r0 * kTwoPi) * (swayAmp * 0.35f)
-            - worldOriginY * parallax;
-        const float px = wrapPositive(rawX, spanW) - pad;
-        const float py = wrapPositive(rawY, spanH) - pad;
+        const double driftX = wrapPositiveD(timeSeconds * vx, spanW);
+        const double driftY = wrapPositiveD(timeSeconds * vy, spanH);
+        const double rawX = static_cast<double>(r0) * spanW + driftX
+            + static_cast<double>(sinWrapped(timeSeconds, swayFreq, r1 * kTwoPiD)) * swayAmp
+            - static_cast<double>(worldOriginX) * parallax;
+        const double rawY = static_cast<double>(r1) * spanH + driftY
+            + static_cast<double>(cosWrapped(timeSeconds, swayFreq * 0.7, r0 * kTwoPiD)) * (swayAmp * 0.35)
+            - static_cast<double>(worldOriginY) * parallax;
+        const float px = static_cast<float>(wrapPositiveD(rawX, spanW)) - pad;
+        const float py = static_cast<float>(wrapPositiveD(rawY, spanH)) - pad;
 
         const float half = size * 0.5f;
         const float c = std::cos(angle);

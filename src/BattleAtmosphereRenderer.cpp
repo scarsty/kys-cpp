@@ -106,34 +106,132 @@ void BattleAtmosphereRenderer::ensureResources(Engine* engine)
     }
 }
 
-void BattleAtmosphereRenderer::drawGroundShadows(
-    Engine* engine, const Rect& baseRect0, const Rect& rect1, int viewW, int viewH)
+void BattleAtmosphereRenderer::drawClassicGroundLighting(
+    Engine* engine,
+    const KysChess::BiomeKitScenePlan* plan,
+    const Rect& baseRect0,
+    const Rect& rect1,
+    int viewW,
+    int viewH,
+    double timeSeconds)
 {
-    if (!engine || cast_shadows_.empty() || viewW <= 0 || viewH <= 0)
+    if (!engine || viewW <= 0 || viewH <= 0)
     {
         return;
     }
     ensureResources(engine);
-    if (!soft_shadow_tex_)
+    const float baseX = static_cast<float>(baseRect0.x);
+    const float baseY = static_cast<float>(baseRect0.y);
+    const float dstX = static_cast<float>(rect1.x);
+    const float dstY = static_cast<float>(rect1.y);
+    const float fw = static_cast<float>(viewW);
+    const float fh = static_cast<float>(viewH);
+
+    // 1. Directional cast shadows on terrain (SDL_BLENDMODE_BLEND) — 1 batched draw call.
+    if (!cast_shadows_.empty() && soft_shadow_tex_)
+    {
+        KysChess::BattleAtmosphere::buildCastShadowQuads(cast_shadows_, profile_, ground_quads_);
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendClassicGroundQuads(
+            ground_quads_, baseX, baseY, dstX, dstY, fw, fh, vertices_, indices_);
+        if (!indices_.empty())
+        {
+            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+        }
+    }
+
+    // 2. Cavern warm flickering torchlight pools on floor (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
+    if (profile_.enableCavernTorches && soft_shadow_tex_)
+    {
+        KysChess::BattleAtmosphere::buildCavernTorchQuads(plan, timeSeconds, ground_quads_);
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendClassicGroundQuads(
+            ground_quads_, baseX, baseY, dstX, dstY, fw, fh, vertices_, indices_);
+        if (!indices_.empty())
+        {
+            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
+            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
+        }
+    }
+
+    // 3. Terrain-clamped diagonal sunlit bands (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
+    if (profile_.sunShaftCount > 0 && profile_.sunShaftAlpha > 0 && sun_shaft_tex_)
+    {
+        KysChess::BattleAtmosphere::buildSunShaftQuads(profile_, timeSeconds, ground_quads_);
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendClassicGroundQuads(
+            ground_quads_, baseX, baseY, dstX, dstY, fw, fh, vertices_, indices_);
+        if (!indices_.empty())
+        {
+            engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
+        }
+    }
+}
+
+void BattleAtmosphereRenderer::drawPaperGroundLighting(
+    Engine* engine,
+    const KysChess::BiomeKitScenePlan* plan,
+    const Camera& camera,
+    int viewW,
+    int viewH,
+    double timeSeconds)
+{
+    if (!engine || viewW <= 0 || viewH <= 0)
     {
         return;
     }
-    vertices_.clear();
-    indices_.clear();
-    KysChess::BattleAtmosphere::appendCastShadowGeometry(
-        cast_shadows_,
-        profile_,
-        static_cast<float>(baseRect0.x),
-        static_cast<float>(baseRect0.y),
-        static_cast<float>(rect1.x),
-        static_cast<float>(rect1.y),
-        static_cast<float>(viewW),
-        static_cast<float>(viewH),
-        vertices_,
-        indices_);
-    if (!indices_.empty())
+    ensureResources(engine);
+    const float fw = static_cast<float>(viewW);
+    const float fh = static_cast<float>(viewH);
+    const float nearPlane = camera.getNearPlane();
+    auto projectFn = [&](Pointf worldPt) { return camera.project(worldPt); };
+
+    // 1. Perspective-projected directional ground shadows (z = 0.75, beneath area effects and fog).
+    if (!cast_shadows_.empty() && soft_shadow_tex_)
     {
-        engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+        KysChess::BattleAtmosphere::buildCastShadowQuads(cast_shadows_, profile_, ground_quads_);
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendPaperGroundQuads(
+            ground_quads_, 0.75f, nearPlane, fw, fh, projectFn, vertices_, indices_);
+        if (!indices_.empty())
+        {
+            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+        }
+    }
+
+    // 2. Perspective-projected cavern torchlight pools locked to cavern terrain (z = 0.90, shaded by Paper fog).
+    if (profile_.enableCavernTorches && soft_shadow_tex_)
+    {
+        KysChess::BattleAtmosphere::buildCavernTorchQuads(plan, timeSeconds, ground_quads_);
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendPaperGroundQuads(
+            ground_quads_, 0.90f, nearPlane, fw, fh, projectFn, vertices_, indices_);
+        if (!indices_.empty())
+        {
+            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
+            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
+        }
+    }
+
+    // 3. Perspective-projected diagonal sunlit bands locked to terrain (z = 0.90, shaded by Paper fog).
+    if (profile_.sunShaftCount > 0 && profile_.sunShaftAlpha > 0 && sun_shaft_tex_)
+    {
+        KysChess::BattleAtmosphere::buildSunShaftQuads(profile_, timeSeconds, ground_quads_);
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendPaperGroundQuads(
+            ground_quads_, 0.90f, nearPlane, fw, fh, projectFn, vertices_, indices_);
+        if (!indices_.empty())
+        {
+            engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
+        }
     }
 }
 
@@ -143,13 +241,35 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
     int viewH,
     float worldOriginX,
     float worldOriginY,
-    float timeSeconds)
+    double timeSeconds,
+    std::optional<Rect> clipRect)
 {
     if (!engine || viewW <= 0 || viewH <= 0)
     {
         return;
     }
     ensureResources(engine);
+
+    auto* renderer = engine->getRenderer();
+    bool restoreClip = false;
+    bool prevClipEnabled = false;
+    SDL_Rect prevClip{};
+    if (clipRect && renderer)
+    {
+        if (clipRect->w <= 0 || clipRect->h <= 0)
+        {
+            return;
+        }
+        prevClipEnabled = SDL_RenderClipEnabled(renderer);
+        if (prevClipEnabled)
+        {
+            SDL_GetRenderClipRect(renderer, &prevClip);
+        }
+        const SDL_Rect sdlClip{ clipRect->x, clipRect->y, clipRect->w, clipRect->h };
+        SDL_SetRenderClipRect(renderer, &sdlClip);
+        restoreClip = true;
+    }
+
     const float fw = static_cast<float>(viewW);
     const float fh = static_cast<float>(viewH);
 
@@ -166,35 +286,7 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
         }
     }
 
-    // 2. Cavern warm flickering torchlight pools (SDL_BLENDMODE_ADD on soft radial texture).
-    if (profile_.enableCavernTorches && soft_shadow_tex_)
-    {
-        vertices_.clear();
-        indices_.clear();
-        KysChess::BattleAtmosphere::appendCavernTorchGeometry(
-            fw, fh, worldOriginX, worldOriginY, timeSeconds, vertices_, indices_);
-        if (!indices_.empty())
-        {
-            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
-            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
-            SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
-        }
-    }
-
-    // 3. Subtle diagonal sunlight shafts (SDL_BLENDMODE_ADD) — 1 batched draw call.
-    if (profile_.sunShaftCount > 0 && profile_.sunShaftAlpha > 0 && sun_shaft_tex_)
-    {
-        vertices_.clear();
-        indices_.clear();
-        KysChess::BattleAtmosphere::appendSunShaftGeometry(
-            profile_, fw, fh, timeSeconds, vertices_, indices_);
-        if (!indices_.empty())
-        {
-            engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
-        }
-    }
-
-    // 4. Lightweight biome weather particles — 1 batched draw call.
+    // 2. Lightweight biome weather particles — 1 batched draw call.
     if (profile_.particleCount > 0 && weather_atlas_tex_)
     {
         vertices_.clear();
@@ -205,5 +297,10 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
         {
             engine->renderTexturedGeometry(weather_atlas_tex_.get(), vertices_, indices_);
         }
+    }
+
+    if (restoreClip)
+    {
+        SDL_SetRenderClipRect(renderer, prevClipEnabled ? &prevClip : nullptr);
     }
 }

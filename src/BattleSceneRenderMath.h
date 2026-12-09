@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BiomeKit.h"
 #include "Engine.h"
 #include "Point.h"
 #include "Types.h"
@@ -386,6 +387,22 @@ constexpr float paperWallHeight(int num)
         return 84.0f;
     }
     return 80.0f;
+}
+
+inline bool isBiomeKitCaveRock(const KysChess::BiomeKitCellLayers& cell)
+{
+    return cell.foregroundPrimary.pack == KysChess::BiomeKitPack::MountainCave
+        && cell.foregroundPrimary.spriteId >= KysChess::CaveKitSprite::kCaveCapBase
+        && cell.foregroundPrimary.spriteId < KysChess::CaveKitSprite::kCaveCliffBase + 16;
+}
+
+inline float paperCellWallHeight(int tile, const KysChess::BiomeKitCellLayers* kitCell)
+{
+    if (kitCell && isBiomeKitCaveRock(*kitCell))
+    {
+        return 84.0f;
+    }
+    return isPaperWallTile(tile) ? paperWallHeight(tile) : 0.0f;
 }
 
 struct PaperWallEdgeSlice

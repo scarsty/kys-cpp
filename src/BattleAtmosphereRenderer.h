@@ -1,9 +1,11 @@
 #pragma once
 
 #include "BattleAtmosphere.h"
+#include "Camera.h"
 #include "Engine.h"
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 class BattleAtmosphereRenderer
@@ -17,14 +19,33 @@ public:
         int viewWidthRegion,
         int viewSumRegion);
 
-    void drawGroundShadows(Engine* engine, const Rect& baseRect0, const Rect& rect1, int viewW, int viewH);
+    // Draws terrain-clamped ground shadows, cavern torches, and diagonal sunlit bands BEFORE fog of war.
+    void drawClassicGroundLighting(
+        Engine* engine,
+        const KysChess::BiomeKitScenePlan* plan,
+        const Rect& baseRect0,
+        const Rect& rect1,
+        int viewW,
+        int viewH,
+        double timeSeconds);
+
+    void drawPaperGroundLighting(
+        Engine* engine,
+        const KysChess::BiomeKitScenePlan* plan,
+        const Camera& camera,
+        int viewW,
+        int viewH,
+        double timeSeconds);
+
+    // Draws multiplicative cloud shadows and biome weather particles (optionally clipped to map bounds).
     void drawSceneOverlay(
         Engine* engine,
         int viewW,
         int viewH,
         float worldOriginX,
         float worldOriginY,
-        float timeSeconds);
+        double timeSeconds,
+        std::optional<Rect> clipRect = std::nullopt);
 
 private:
     using TexturePtr = std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)>;
@@ -40,6 +61,7 @@ private:
     int shadow_width_region_ = -1;
     int shadow_sum_region_ = -1;
     std::vector<KysChess::BattleCastShadow> cast_shadows_;
+    std::vector<KysChess::BattleGroundQuad> ground_quads_;
     std::vector<SDL_Vertex> vertices_;
     std::vector<int> indices_;
 

@@ -5,6 +5,8 @@
 
 #include <SDL3/SDL_pixels.h>
 #include <SDL3/SDL_render.h>
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -56,11 +58,22 @@ struct BattleAtmosphereProfile
 
 struct BattleCastShadow
 {
-    float worldX{};
-    float worldY{};
-    float halfWidth{};
-    float halfHeight{};
+    // Center and half-extents in grid tile coordinates [0, 64] x [0, 64].
+    float gridX{};
+    float gridY{};
+    float halfGridX{};
+    float halfGridY{};
     std::uint8_t alpha{};
+};
+
+// Terrain-clamped world-space ground quad shared by Classic 2D and Paper 2.5D projection.
+struct BattleGroundQuad
+{
+    std::array<float, 4> wx{};
+    std::array<float, 4> wy90{};
+    std::array<float, 4> u{};
+    std::array<float, 4> v{};
+    SDL_FColor color{};
 };
 
 class BattleAtmosphere
@@ -75,7 +88,7 @@ public:
 
     static BattleAtmosphereProfile profileForBattlefield(int battlefieldId);
 
-    // Scans the visible grid once per camera cell change and collects directional ground cast shadows.
+    // Scans the visible grid once per camera cell / viewport change and collects directional ground cast shadows.
     static void buildCastShadows(
         const BiomeKitScenePlan& plan,
         const BattleAtmosphereProfile& profile,
@@ -84,9 +97,24 @@ public:
         int viewSumRegion,
         std::vector<BattleCastShadow>& outShadows);
 
-    static void appendCastShadowGeometry(
+    // Builds terrain-clamped [0, 64] x [0, 64] world-space ground quads (shared between Classic & Paper 2.5D).
+    static void buildCastShadowQuads(
         std::span<const BattleCastShadow> shadows,
         const BattleAtmosphereProfile& profile,
+        std::vector<BattleGroundQuad>& outQuads);
+
+    static void buildCavernTorchQuads(
+        const BiomeKitScenePlan* plan,
+        double timeSeconds,
+        std::vector<BattleGroundQuad>& outQuads);
+
+    static void buildSunShaftQuads(
+        const BattleAtmosphereProfile& profile,
+        double timeSeconds,
+        std::vector<BattleGroundQuad>& outQuads);
+
+    static void appendClassicGroundQuads(
+        std::span<const BattleGroundQuad> quads,
         float baseWorldX,
         float baseWorldY,
         float dstOffsetX,
@@ -96,30 +124,67 @@ public:
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices);
 
+    template <typename ProjectFn>
+    static void appendPaperGroundQuads(
+        std::span<const BattleGroundQuad> quads,
+        float groundZ,
+        float nearPlane,
+        float viewW,
+        float viewH,
+        ProjectFn&& projectPoint,
+        std::vector<SDL_Vertex>& vertices,
+        std::vector<int>& indices)
+    {
+        if (viewW <= 0.0f || viewH <= 0.0f)
+        {
+            return;
+        }
+        for (const auto& q : quads)
+        {
+            std::array<Pointf, 4> proj{};
+            bool behindNear = false;
+            float minX = 1e30f;
+            float maxX = -1e30f;
+            float minY = 1e30f;
+            float maxY = -1e30f;
+            for (std::size_t k = 0; k < 4; ++k)
+            {
+                proj[k] = projectPoint(Pointf{ q.wx[k], q.wy90[k], groundZ });
+                if (proj[k].z <= nearPlane)
+                {
+                    behindNear = true;
+                    break;
+                }
+                minX = std::min(minX, proj[k].x);
+                maxX = std::max(maxX, proj[k].x);
+                minY = std::min(minY, proj[k].y);
+                maxY = std::max(maxY, proj[k].y);
+            }
+            if (behindNear || maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
+            {
+                continue;
+            }
+            const int base = static_cast<int>(vertices.size());
+            for (std::size_t k = 0; k < 4; ++k)
+            {
+                vertices.push_back({ { proj[k].x, proj[k].y }, q.color, { q.u[k], q.v[k] } });
+            }
+            indices.push_back(base + 0);
+            indices.push_back(base + 1);
+            indices.push_back(base + 2);
+            indices.push_back(base + 0);
+            indices.push_back(base + 2);
+            indices.push_back(base + 3);
+        }
+    }
+
     static void appendCloudShadowGeometry(
         const BattleAtmosphereProfile& profile,
         float viewW,
         float viewH,
         float worldOriginX,
         float worldOriginY,
-        float timeSeconds,
-        std::vector<SDL_Vertex>& vertices,
-        std::vector<int>& indices);
-
-    static void appendSunShaftGeometry(
-        const BattleAtmosphereProfile& profile,
-        float viewW,
-        float viewH,
-        float timeSeconds,
-        std::vector<SDL_Vertex>& vertices,
-        std::vector<int>& indices);
-
-    static void appendCavernTorchGeometry(
-        float viewW,
-        float viewH,
-        float worldOriginX,
-        float worldOriginY,
-        float timeSeconds,
+        double timeSeconds,
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices);
 
@@ -129,7 +194,7 @@ public:
         float viewH,
         float worldOriginX,
         float worldOriginY,
-        float timeSeconds,
+        double timeSeconds,
         std::vector<SDL_Vertex>& vertices,
         std::vector<int>& indices);
 

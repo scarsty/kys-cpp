@@ -2,6 +2,7 @@
 #include "BiomeKit.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 
 using namespace KysChess;
 
@@ -63,73 +64,143 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
     // 3 exposed walls + 1 tree = 4 cast shadows (interior wall (20,20) suppressed).
     REQUIRE(shadows.size() == 4);
 
+    std::vector<BattleGroundQuad> quads;
+    BattleAtmosphere::buildCastShadowQuads(shadows, profile, quads);
+    REQUIRE(quads.size() == 4);
+
     std::vector<SDL_Vertex> verts;
     std::vector<int> indices;
-    BattleAtmosphere::appendCastShadowGeometry(shadows, profile, 0.0f, 0.0f, 0.0f, 0.0f, 4000.0f, 4000.0f, verts, indices);
+    BattleAtmosphere::appendClassicGroundQuads(quads, 0.0f, 0.0f, 0.0f, 0.0f, 4000.0f, 4000.0f, verts, indices);
     CHECK(verts.size() == 16);
     CHECK(indices.size() == 24);
+
+    // Paper 2.5D projection emits geometry when in front of near plane and rejects behind-near quads.
+    verts.clear();
+    indices.clear();
+    BattleAtmosphere::appendPaperGroundQuads(
+        quads,
+        0.75f,
+        8.0f,
+        1280.0f,
+        720.0f,
+        [](Pointf w) { return Pointf{ w.x * 0.2f, w.y * 0.1f, 50.0f }; },
+        verts,
+        indices);
+    CHECK(verts.size() == 16);
+    CHECK(indices.size() == 24);
+
+    verts.clear();
+    indices.clear();
+    BattleAtmosphere::appendPaperGroundQuads(
+        quads,
+        0.75f,
+        8.0f,
+        1280.0f,
+        720.0f,
+        [](Pointf w) { return Pointf{ w.x * 0.2f, w.y * 0.1f, 4.0f }; },
+        verts,
+        indices);
+    CHECK(verts.empty());
+    CHECK(indices.empty());
 }
 
-TEST_CASE("BattleAtmosphere procedural textures and batched overlay geometry stay compact and valid", "[chess][atmosphere]")
+TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terrain diamond", "[chess][atmosphere]")
 {
+    auto assertInsideDiamond = [](const BattleGroundQuad& q) {
+        for (std::size_t k = 0; k < 4; ++k)
+        {
+            const float dx = q.wx[k] / 36.0f - 64.0f;
+            const float dy = q.wy90[k] / 36.0f;
+            const float tx = 0.5f * (dx + dy);
+            const float ty = 0.5f * (dy - dx);
+            CHECK(tx >= -1e-3f);
+            CHECK(tx <= 64.0f + 1e-3f);
+            CHECK(ty >= -1e-3f);
+            CHECK(ty <= 64.0f + 1e-3f);
+        }
+    };
+
+    // Edge cast shadow on (63, 63) must clamp strictly within [0, 64] x [0, 64].
+    const auto profile = BattleAtmosphere::profileForBattlefield(23);
+    const std::vector<BattleCastShadow> edgeShadow{ { 63.85f, 63.5f, 1.5f, 1.5f, 68 } };
+    std::vector<BattleGroundQuad> quads;
+    BattleAtmosphere::buildCastShadowQuads(edgeShadow, profile, quads);
+    REQUIRE(quads.size() == 1);
+    assertInsideDiamond(quads[0]);
+
+    // Sun shafts stay strictly inside the terrain diamond across all segments.
+    BattleAtmosphere::buildSunShaftQuads(profile, 12.3, quads);
+    REQUIRE(quads.size() == static_cast<std::size_t>(profile.sunShaftCount * 8));
+    for (const auto& q : quads)
+    {
+        assertInsideDiamond(q);
+    }
+
+    // Cavern torches stay inside the terrain diamond and skip areas far from walkable cavern floor.
+    ChessBattlefieldDefinition cave;
+    cave.id = 16;
+    cave.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+    for (int y = 26; y <= 36; ++y)
+    {
+        for (int x = 26; x <= 36; ++x)
+        {
+            cave.layers[static_cast<std::size_t>(y * BiomeKitScenePlan::kGridSize + x)] = static_cast<std::int16_t>(1859 * 2);
+        }
+    }
+    const auto cavePlan = resolveBattlefieldBiomeKit(cave);
+    REQUIRE(cavePlan.has_value());
+    BattleAtmosphere::buildCavernTorchQuads(&*cavePlan, 1.5, quads);
+    REQUIRE_FALSE(quads.empty());
+    CHECK(quads.size() < 36);
+    for (const auto& q : quads)
+    {
+        assertInsideDiamond(q);
+    }
+}
+
+TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no clock-reset jump", "[chess][atmosphere]")
+{
+    const auto profile = BattleAtmosphere::profileForBattlefield(23);
+
+    // Cloud shadow phase across 36,000 s (10 h) must advance smoothly by ~2.8 px over 0.2 s, never jumping by 760 px.
+    std::vector<SDL_Vertex> vA, vB;
+    std::vector<int> iA, iB;
+    BattleAtmosphere::appendCloudShadowGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 35999.9, vA, iA);
+    BattleAtmosphere::appendCloudShadowGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 36000.1, vB, iB);
+    REQUIRE_FALSE(vA.empty());
+    REQUIRE_FALSE(vB.empty());
+    const float cloudDeltaX = vB[0].position.x - vA[0].position.x;
+    const float wrappedCloudDelta = std::fmod(cloudDeltaX + 920.0f + 460.0f, 920.0f) - 460.0f;
+    CHECK(std::abs(wrappedCloudDelta - (profile.cloudScrollX * 0.2f)) < 0.05f);
+
+    // Weather particles must also move smoothly across 36,000 s without resetting.
+    vA.clear();
+    iA.clear();
+    vB.clear();
+    iB.clear();
+    BattleAtmosphere::appendWeatherParticleGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 35999.9, vA, iA);
+    BattleAtmosphere::appendWeatherParticleGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 36000.1, vB, iB);
+    REQUIRE(vA.size() == static_cast<std::size_t>(profile.particleCount * 4));
+    REQUIRE(vB.size() == vA.size());
+    for (std::size_t p = 0; p < vA.size(); p += 4)
+    {
+        const float ax = 0.5f * (vA[p].position.x + vA[p + 2].position.x);
+        const float bx = 0.5f * (vB[p].position.x + vB[p + 2].position.x);
+        const float spanW = 1280.0f + 56.0f;
+        const float dx = std::fmod((bx - ax) + spanW + spanW * 0.5f, spanW) - spanW * 0.5f;
+        CHECK(std::abs(dx) < 20.0f);
+    }
+
+    // Procedural textures remain compact and valid.
     const auto shadowRgba = BattleAtmosphere::generateSoftShadowRgba();
     CHECK(shadowRgba.size() == static_cast<std::size_t>(BattleAtmosphere::kShadowTextureSize * BattleAtmosphere::kShadowTextureSize * 4));
-    // Center pixel is opaque soft peak; corner pixel is fully transparent.
     const int mid = (BattleAtmosphere::kShadowTextureSize / 2) * BattleAtmosphere::kShadowTextureSize + (BattleAtmosphere::kShadowTextureSize / 2);
     CHECK(shadowRgba[static_cast<std::size_t>(mid * 4 + 3)] > 240);
     CHECK(shadowRgba[3] == 0);
-
-    const auto profile = BattleAtmosphere::profileForBattlefield(0);
-    const auto cloudRgba = BattleAtmosphere::generateCloudShadowRgba(profile);
-    CHECK(cloudRgba.size() == static_cast<std::size_t>(BattleAtmosphere::kCloudTextureSize * BattleAtmosphere::kCloudTextureSize * 4));
-    const auto shaftRgba = BattleAtmosphere::generateSunShaftRgba();
-    CHECK(shaftRgba.size() == static_cast<std::size_t>(BattleAtmosphere::kSunShaftTextureW * BattleAtmosphere::kSunShaftTextureH * 4));
-    const auto atlasRgba = BattleAtmosphere::generateWeatherAtlasRgba();
-    CHECK(atlasRgba.size() == static_cast<std::size_t>(BattleAtmosphere::kWeatherAtlasW * BattleAtmosphere::kWeatherAtlasH * 4));
-
-    std::vector<SDL_Vertex> verts;
-    std::vector<int> indices;
-    BattleAtmosphere::appendCloudShadowGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 2.5f, verts, indices);
-    CHECK_FALSE(indices.empty());
-    CHECK(verts.size() <= 36);    // Compact tiled grid (at most 3x3 quads).
-
-    verts.clear();
-    indices.clear();
-    BattleAtmosphere::appendSunShaftGeometry(profile, 1280.0f, 720.0f, 2.5f, verts, indices);
-    CHECK(verts.size() == static_cast<std::size_t>(profile.sunShaftCount * 4));
-    CHECK(indices.size() == static_cast<std::size_t>(profile.sunShaftCount * 6));
-
-    verts.clear();
-    indices.clear();
-    BattleAtmosphere::appendWeatherParticleGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 2.5f, verts, indices);
-    CHECK(verts.size() == static_cast<std::size_t>(profile.particleCount * 4));
-    CHECK(indices.size() == static_cast<std::size_t>(profile.particleCount * 6));
-
-    // World-space cavern torch pools glide continuously across camera pans with zero wrap snap.
-    std::vector<SDL_Vertex> torchA;
-    std::vector<int> torchIdxA;
-    std::vector<SDL_Vertex> torchB;
-    std::vector<int> torchIdxB;
-    BattleAtmosphere::appendCavernTorchGeometry(1280.0f, 720.0f, 330.0f, 200.0f, 1.5f, torchA, torchIdxA);
-    BattleAtmosphere::appendCavernTorchGeometry(1280.0f, 720.0f, 340.0f, 200.0f, 1.5f, torchB, torchIdxB);
-    REQUIRE_FALSE(torchA.empty());
-    REQUIRE_FALSE(torchB.empty());
-    // Every visible torch center at x=330 shifts by exactly -10 px when worldOriginX moves from 330 to 340.
-    int matchedTorches = 0;
-    for (std::size_t i = 0; i < torchA.size(); i += 4)
-    {
-        const float ax = 0.5f * (torchA[i].position.x + torchA[i + 2].position.x);
-        const float ay = 0.5f * (torchA[i].position.y + torchA[i + 2].position.y);
-        for (std::size_t j = 0; j < torchB.size(); j += 4)
-        {
-            const float bx = 0.5f * (torchB[j].position.x + torchB[j + 2].position.x);
-            const float by = 0.5f * (torchB[j].position.y + torchB[j + 2].position.y);
-            if (std::abs((bx - ax) + 10.0f) < 0.01f && std::abs(by - ay) < 0.01f)
-            {
-                ++matchedTorches;
-                break;
-            }
-        }
-    }
-    CHECK(matchedTorches >= 3);
+    CHECK(BattleAtmosphere::generateCloudShadowRgba(profile).size()
+        == static_cast<std::size_t>(BattleAtmosphere::kCloudTextureSize * BattleAtmosphere::kCloudTextureSize * 4));
+    CHECK(BattleAtmosphere::generateSunShaftRgba().size()
+        == static_cast<std::size_t>(BattleAtmosphere::kSunShaftTextureW * BattleAtmosphere::kSunShaftTextureH * 4));
+    CHECK(BattleAtmosphere::generateWeatherAtlasRgba().size()
+        == static_cast<std::size_t>(BattleAtmosphere::kWeatherAtlasW * BattleAtmosphere::kWeatherAtlasH * 4));
 }

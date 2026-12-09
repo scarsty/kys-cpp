@@ -371,15 +371,19 @@ def make_soil_blob_transitions(
             )
 
         if straight_dir is not None:
-            amp = phase_sign * 0.075
+            # Interior-confined S-curve warp that vanishes identically on all 4 tile edges (fx in {0,1} or fy in {0,1}),
+            # guaranteeing strict C0 continuity across any shared edge regardless of neighboring tile code.
+            u_c = np.clip(fx, 0.0, 1.0)
+            v_c = np.clip(fy, 0.0, 1.0)
+            amp = phase_sign * 0.14
             if straight_dir == 0:
-                b_field = b_field + amp * np.sin(np.pi * np.clip(fx, 0.0, 1.0)) * np.clip(1.0 - fy, 0.0, 1.0)
+                b_field = b_field + amp * np.sin(np.pi * u_c) * (4.0 * v_c * (1.0 - v_c) * (1.0 - v_c))
             elif straight_dir == 1:
-                b_field = b_field + amp * np.sin(np.pi * np.clip(fy, 0.0, 1.0)) * np.clip(fx, 0.0, 1.0)
+                b_field = b_field + amp * np.sin(np.pi * v_c) * (4.0 * u_c * u_c * (1.0 - u_c))
             elif straight_dir == 2:
-                b_field = b_field + amp * np.sin(np.pi * np.clip(fx, 0.0, 1.0)) * np.clip(fy, 0.0, 1.0)
+                b_field = b_field + amp * np.sin(np.pi * u_c) * (4.0 * v_c * v_c * (1.0 - v_c))
             elif straight_dir == 3:
-                b_field = b_field + amp * np.sin(np.pi * np.clip(fy, 0.0, 1.0)) * np.clip(1.0 - fx, 0.0, 1.0)
+                b_field = b_field + amp * np.sin(np.pi * v_c) * (4.0 * u_c * (1.0 - u_c) * (1.0 - u_c))
 
         # Crisp blade-driven transition (narrow band + high grass-blade relief) avoids airbrushed grey-green smudging.
         field = b_field + n_per + 0.130 * (h_earth - h_grass)
@@ -1091,11 +1095,12 @@ def flip_prop(prop: tuple[Image.Image, tuple[int, int]]) -> tuple[Image.Image, t
 def slice_1x2_y(
     im: Image.Image, anchor: tuple[int, int], tile_w: int, tile_h: int
 ) -> tuple[tuple[Image.Image, tuple[int, int]], tuple[Image.Image, tuple[int, int]]]:
+    """Slice a 1x2 prop spanning (x, y) [NE back] and (x, y+1) [SW front] along the vertical isometric plane."""
     arr = np.asarray(im)
     th, tw = arr.shape[:2]
     ax, ay = anchor
-    yy, xx = np.mgrid[0:th, 0:tw].astype(np.float32)
-    is_front = (yy - ay) >= 0.5 * (xx - ax)
+    _, xx = np.mgrid[0:th, 0:tw].astype(np.float32)
+    is_front = xx <= float(ax)
     b = arr.copy()
     b[is_front, 3] = 0
     f = arr.copy()
@@ -1109,12 +1114,12 @@ def slice_1x2_y(
 def slice_2x1_x(
     im: Image.Image, anchor: tuple[int, int], tile_w: int, tile_h: int
 ) -> tuple[tuple[Image.Image, tuple[int, int]], tuple[Image.Image, tuple[int, int]]]:
-    """Slice a 2x1 prop spanning (x, y) [NW back] and (x+1, y) [SE front] along the isometric / separator."""
+    """Slice a 2x1 prop spanning (x, y) [NW back] and (x+1, y) [SE front] along the vertical isometric plane."""
     arr = np.asarray(im)
     th, tw = arr.shape[:2]
     ax, ay = anchor
-    yy, xx = np.mgrid[0:th, 0:tw].astype(np.float32)
-    is_front = (yy - ay) >= -0.5 * (xx - ax)
+    _, xx = np.mgrid[0:th, 0:tw].astype(np.float32)
+    is_front = xx >= float(ax)
     b = arr.copy()
     b[is_front, 3] = 0
     f = arr.copy()
@@ -1219,7 +1224,6 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
         (195, 1, 1, 82, 0.86, 26, 12, "none"),   # weapon_rack_se
         (197, 2, 0, 42, 0.84, 15, 8, "none"),    # stool
         (198, 2, 1, 52, 0.80, 22, 11, "none"),   # chest
-        (199, 2, 2, 124, 0.92, 16, 8, "none"),   # pillar
     ]
     for sid, r, c, th1, ayf, srx, sry, fm in ext_map:
         sheet = re_grn if fm == "green" else re_std
@@ -1227,10 +1231,28 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
             sheet[r * ceh : (r + 1) * ceh, c * cew : (c + 1) * cew],
             int(round(th1 * scale)), ayf, int(srx * scale), int(sry * scale), scale,
         )
+    # 199: Wall-crowned crimson pier + teal dougong finial seated directly atop the 96px wall cornice (y = -76..-124).
+    # Keeping the base strictly above neighboring walls' -60px rooflines eliminates all column/wall occlusion conflicts.
+    pil_cell = re_std[2 * ceh : 3 * ceh, 2 * cew : 3 * cew]
+    ys_p, xs_p = np.where(pil_cell[:, :, 3] > 20)
+    pil_crop = pil_cell[ys_p.min() : ys_p.max() + 1, xs_p.min() : xs_p.max() + 1]
+    cap_cut = int(round(pil_crop.shape[0] * 0.44))
+    pil_cap = pil_crop[:cap_cut, :, :].copy()
+    # Add a subtle dark timber collar fade at the bottom 3 source rows so it seats cleanly into the cornice beam.
+    collar_rows = max(2, int(round(pil_cap.shape[0] * 0.08)))
+    for rr in range(collar_rows):
+        t_c = float(rr) / float(collar_rows)
+        row_i = pil_cap.shape[0] - collar_rows + rr
+        pil_cap[row_i, :, :3] = np.clip(pil_cap[row_i, :, :3].astype(np.float32) * (0.72 - 0.18 * t_c), 0, 255).astype(np.uint8)
+    cap_h = int(round(46 * scale))
+    cap_w = max(4, int(round(pil_cap.shape[1] * (cap_h / pil_cap.shape[0]))))
+    pil_im = Image.fromarray(pil_cap, "RGBA").resize((cap_w, cap_h), Image.Resampling.LANCZOS)
+    sprites[199] = (pil_im, (cap_w // 2, cap_h + int(round(76 * scale))))
+
     sprites[196] = flip_prop(sprites[195])  # weapon_rack_sw
     tea_table = crop_scale_shadow(
         re_std[1 * ceh : 2 * ceh, 2 * cew : 3 * cew],
-        int(round(78 * scale)), 0.72, int(42 * scale), int(21 * scale), scale,
+        int(round(74 * scale)), 0.72, int(38 * scale), int(19 * scale), scale,
     )
     sprites[213], sprites[214] = slice_1x2_y(*tea_table, tile_w, tile_h)
     sprites[223], sprites[224] = slice_2x1_x(*flip_prop(tea_table), tile_w, tile_h)
@@ -1245,7 +1267,7 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
         (201, 0, 1, 72, 0.82, 20, 10, "none"),  # armchair_se
         (203, 0, 2, 104, 0.88, 24, 12, "none"), # bookshelf_se
         (205, 1, 0, 108, 0.88, 24, 12, "none"), # wardrobe_se
-        (207, 1, 1, 74, 0.82, 26, 13, "none"),  # desk_se
+        (207, 1, 1, 70, 0.82, 24, 12, "none"),  # desk_se
         (209, 1, 2, 104, 0.88, 24, 11, "none"), # screen_se
         (210, 2, 0, 92, 0.90, 16, 8, "green"),  # bonsai_stand
         (211, 2, 1, 108, 0.92, 14, 7, "none"),  # floor_lamp
@@ -1266,9 +1288,10 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
     rh = chroma_key_magenta(raw_hero, lo=18.0, hi=85.0, foliage_mode="none")
     hh, wh = rh.shape[:2]
     chw, chh = wh // 2, hh // 2
-    throne = crop_scale_shadow(rh[0:chh, 0:chw], int(round(122 * scale)), 0.72, int(48 * scale), int(24 * scale), scale)
+    throne = crop_scale_shadow(rh[0:chh, 0:chw], int(round(112 * scale)), 0.72, int(46 * scale), int(23 * scale), scale)
+    throne_x = crop_scale_shadow(rh[0:chh, 0:chw], int(round(92 * scale)), 0.74, int(38 * scale), int(19 * scale), scale)
     sprites[215], sprites[216] = slice_1x2_y(*throne, tile_w, tile_h)
-    sprites[225], sprites[226] = slice_2x1_x(*flip_prop(throne), tile_w, tile_h)
+    sprites[225], sprites[226] = slice_2x1_x(*flip_prop(throne_x), tile_w, tile_h)
     paifang_x = crop_scale_shadow(rh[chh:hh, chw:wh], int(round(188 * scale)), 0.84, int(52 * scale), int(24 * scale), scale)
     sprites[217], sprites[218] = slice_1x2_y(*flip_prop(paifang_x), tile_w, tile_h)
 
@@ -1433,11 +1456,11 @@ def build_pitched_sect_wall_tile(
     canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
     zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
 
-    plinth_t = 0.28
-    wall_t = 0.24
-    roof_t = 0.34 if flat_cap_rgb is None else 0.27
+    plinth_t = 0.28 if flat_cap_rgb is None else 0.245
+    wall_t = 0.24 if flat_cap_rgb is None else 0.22
+    roof_t = 0.34 if flat_cap_rgb is None else 0.255
     z_plinth = 0.16
-    z_eave = 0.80 if flat_cap_rgb is None else 0.92
+    z_eave = 0.80 if flat_cap_rgb is None else 0.94
     z_ridge = 1.00
 
     yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
@@ -1915,11 +1938,11 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
             walls_rgb[554:626, 8:504], walls_rgb[632:928, 8:504], walls_rgb[934:1014, 8:504],
             tile_w, tile_h, 100 * scale, bm, ridge_rgb=(110.0, 112.0, 116.0),
         )
-    # 80..95: Ashlar limestone temple hall wall with flat mahogany cornice (BR: 512..1024, 512..1024)
+    # 80..95: Ashlar limestone temple hall wall matching InteriorWall height (96px) & mahogany cornice flush at every joint
     for bm in range(16):
         sprites[80 + bm] = build_pitched_sect_wall_tile(
             walls_rgb[522:610, 520:1016], walls_rgb[616:928, 520:1016], walls_rgb[934:1014, 520:1016],
-            tile_w, tile_h, 100 * scale, bm, flat_cap_rgb=(88.0, 62.0, 44.0),
+            tile_w, tile_h, 96 * scale, bm, flat_cap_rgb=(108.0, 74.0, 52.0),
         )
 
     # 96..115: Rustic wooden rail fence + broadleaf elm/oak tree + meditation cushion + Shaolin plaque

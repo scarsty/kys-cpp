@@ -209,6 +209,7 @@ private:
     std::optional<Point> classic_building_center_;
     std::unordered_map<int, TextureWarpper*> paper_wall_texture_cache_;
     bool paper_wall_edge_ready_{};
+    bool paper_cave_wall_edge_ready_{};
     std::optional<Point> paper_building_center_;
     std::vector<PaperSprite> paper_static_sprites_;
     std::vector<PaperSprite> paper_sprites_;
