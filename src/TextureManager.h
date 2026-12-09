@@ -116,7 +116,7 @@ protected:
     //void loadTextureWhite(int num, Texture* t);
 
 private:
-    void openZip(const std::string& filename);
+    void openZip(const std::string& filename, bool syncEntries = true);
     void reopenZip(const std::string& filename);
     bool zipChecked_{};
     bool needsZipReopen_{};

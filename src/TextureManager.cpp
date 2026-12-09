@@ -450,8 +450,9 @@ void TextureWarpper::load(bool optional)
         }
         if (count <= 1 && !tex[0] && !isUploadPending())
         {
-            // Decode every numbered frame before uploading so a corrupt, empty, or gapped multi-frame asset fails preload
-            // instead of silently truncating to a partial animation.
+            // Enforce all-or-nothing contiguous frame validation only for required multi-frame assets (e.g., war banners);
+            // ordinary sprites preserve their valid leading frame prefix on a missing or corrupt later frame.
+            const bool strictMultiFrame = (minFrames > 1);
             std::vector<DecodedSpriteSurface> decodedFrames;
             decodedFrames.reserve(TextureWarpper::SUB_TEXTURE_COUNT);
             bool seenMissing = false;
@@ -462,6 +463,10 @@ void TextureWarpper::load(bool optional)
                     *group_info_, base + "_" + std::to_string(i), i == 0 && fightSprite);
                 if (!lookup.source)
                 {
+                    if (!strictMultiFrame)
+                    {
+                        break;
+                    }
                     if (lookup.foundEmptyEntry)
                     {
                         multiFrameCorrupt = true;
@@ -478,6 +483,10 @@ void TextureWarpper::load(bool optional)
                 auto decoded = decodeRawSource(*lookup.source);
                 if (!decoded.rgba)
                 {
+                    if (!strictMultiFrame)
+                    {
+                        break;
+                    }
                     multiFrameCorrupt = true;
                     break;
                 }
@@ -605,16 +614,36 @@ std::string TextureGroup::getFileContent(const std::string& filename)
     return filefunc::readFileToString(info_.path + "/" + filename);
 }
 
-void TextureGroup::openZip(const std::string& filename)
+static void syncArchiveEntries(GroupInfo& info)
+{
+    info.archiveEntries.clear();
+    std::vector<std::string> archiveFiles;
+    if (info.zip.opened())
+    {
+        archiveFiles = info.zip.getFileNames();
+    }
+    else if (info.atlas.opened())
+    {
+        archiveFiles = info.atlas.getFileNames();
+    }
+    info.archiveEntries.reserve(archiveFiles.size());
+    for (const auto& entry : archiveFiles)
+    {
+        info.archiveEntries.insert(normalizeGroupFilename(entry));
+    }
+}
+
+void TextureGroup::openZip(const std::string& filename, bool syncEntries)
 {
     if (zipChecked_) return;
     const bool hadZip = info_.zip.opened();
     info_.zip.openRead(filename);
-    // Only invalidate the cached entry index when the active archive actually changes,
-    // preserving a still-open atlas index if a WASM ZIP retry fails to open.
-    if (info_.zip.opened() || (hadZip && !info_.atlas.opened()))
+    const bool hasZip = info_.zip.opened();
+    // Keep the entry cache synchronized with whichever archive is active after the open attempt,
+    // including rebuilding from a still-open atlas if a ZIP reopen fails.
+    if (syncEntries && (hasZip || hadZip))
     {
-        info_.archiveEntries.clear();
+        syncArchiveEntries(info_);
     }
     zipChecked_ = true;
 }
@@ -622,7 +651,7 @@ void TextureGroup::openZip(const std::string& filename)
 void TextureGroup::reopenZip(const std::string& filename)
 {
     zipChecked_ = false;
-    openZip(filename);
+    openZip(filename, true);
 }
 
 void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
@@ -631,7 +660,7 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
     info_.archiveEntries.clear();
     if (!load_from_path)
     {
-        openZip(path + ".zip");
+        openZip(path + ".zip", false);
         if (!info_.zip.opened())
         {
             info_.atlas.openRead(path);
