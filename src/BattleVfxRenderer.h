@@ -50,13 +50,20 @@ private:
     template <typename Project>
     void drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting, Pointf anchor, Pointf right,
         const Project& project, std::uint8_t alpha, float cellSize,
-        const std::function<void()>& beforeDraw = {}, float spriteScale = 1.0f);
+        const std::function<void()>& beforeDraw = {}, float spriteScale = 1.0f,
+        const Camera* nearClipCamera = nullptr);
 
     BattleSceneRenderMath::SpriteSurfaceMesh actor_mesh_;
     BattleFogOfWar::ActorLightColumn actor_light_column_;
+    std::vector<Pointf> actor_world_;
+    std::vector<float> actor_depths_;
     std::vector<FPoint> actor_destination_;
     std::vector<FPoint> actor_source_;
     std::vector<Color> diffuse_, scatter_;
+    std::vector<FPoint> clipped_destination_;
+    std::vector<FPoint> clipped_source_;
+    std::vector<Color> clipped_diffuse_, clipped_scatter_;
+    std::vector<int> clipped_indices_;
     std::vector<int> lit_indices_;
 };
 

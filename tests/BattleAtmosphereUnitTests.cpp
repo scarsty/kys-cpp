@@ -451,14 +451,20 @@ TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-pl
         REQUIRE(camera.getDepth(bodyCorners[2]) > camera.getNearPlane());
         REQUIRE(camera.getDepth(bodyCorners[3]) > camera.getNearPlane());
 
+        int projectedVertexCount = 0;
         const auto bounds = projectClippedPaperQuadBounds(
             bodyCorners,
             camera.getNearPlane(),
             camera.viewportWidth(),
             camera.viewportHeight(),
             [&](Pointf p) { return camera.getDepth(p); },
-            [&](Pointf p) { return camera.project(p); });
+            [&](Pointf p) {
+                ++projectedVertexCount;
+                CHECK(camera.getDepth(p) >= camera.getNearPlane());
+                return camera.project(p);
+            });
         REQUIRE(bounds.has_value());
+        REQUIRE(projectedVertexCount >= 3);
         CHECK(bounds->minX >= 0.0f);
         CHECK(bounds->maxX <= 1280.0f);
         CHECK(bounds->minY >= 0.0f);
@@ -472,6 +478,105 @@ TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-pl
         CHECK(visibleTorso.x <= bounds->maxX);
         CHECK(visibleTorso.y >= bounds->minY);
         CHECK(visibleTorso.y <= bounds->maxY);
+
+        // At 8 world units ahead of the camera, clipping also moves the top screen bound visibly down from y=0.
+        const Pointf closeAnchor{ camPos.x + viewDir.x * 8.0f, camPos.y + viewDir.y * 8.0f, 0.0f };
+        const std::array<Pointf, 4> closeCorners{
+            closeAnchor + paperRight * -36.0f + Pointf{ 0.0f, 0.0f, 128.0f },
+            closeAnchor + paperRight * 36.0f + Pointf{ 0.0f, 0.0f, 128.0f },
+            closeAnchor + paperRight * 36.0f + Pointf{ 0.0f, 0.0f, -8.0f },
+            closeAnchor + paperRight * -36.0f + Pointf{ 0.0f, 0.0f, -8.0f },
+        };
+        const auto closeBounds = projectClippedPaperQuadBounds(
+            closeCorners,
+            camera.getNearPlane(),
+            camera.viewportWidth(),
+            camera.viewportHeight(),
+            [&](Pointf p) { return camera.getDepth(p); },
+            [&](Pointf p) {
+                CHECK(camera.getDepth(p) >= camera.getNearPlane());
+                return camera.project(p);
+            });
+        REQUIRE(closeBounds.has_value());
+        CHECK(closeBounds->minY > 150.0f);
+
+        // 4. Paper actor additive lighting mesh (diffuse + scatter) clips against the same near plane as the base sprite,
+        // so rows behind the near plane (e.g. z=82 at 8 units ahead) never leak glow above the clipped sprite top (~y=250).
+        const float clipDepth = camera.getNearPlane() + 1e-3f;
+        const std::array<float, 3> rowZ{ 120.0f, 82.0f, 0.0f };
+        std::vector<Pointf> litWorld;
+        std::vector<float> litDepths;
+        std::vector<SDL_FPoint> litSource;
+        std::vector<SDL_Color> litDiffuse;
+        std::vector<SDL_Color> litScatter;
+        for (int r = 0; r < 3; ++r)
+        {
+            for (int c = 0; c < 2; ++c)
+            {
+                const float lx = (c == 0) ? -36.0f : 36.0f;
+                const Pointf wp = closeAnchor + paperRight * lx + Pointf{ 0.0f, 0.0f, rowZ[static_cast<std::size_t>(r)] };
+                litWorld.push_back(wp);
+                litDepths.push_back(camera.getDepth(wp));
+                litSource.push_back({ c == 0 ? 0.0f : 72.0f, static_cast<float>(r) * 60.0f });
+                const std::uint8_t diffVal = static_cast<std::uint8_t>(200 - r * 50);
+                const std::uint8_t scatVal = static_cast<std::uint8_t>(120 - r * 30);
+                litDiffuse.push_back({ diffVal, 100, 40, 255 });
+                litScatter.push_back({ scatVal, 60, 20, 255 });
+            }
+        }
+        // Row 0 (z=120) and Row 1 (z=82) are behind nearPlane=8; Row 2 (z=0) is in front.
+        REQUIRE(litDepths[0] < clipDepth);
+        REQUIRE(litDepths[2] < clipDepth);
+        REQUIRE(litDepths[4] > clipDepth);
+        const std::vector<int> litIndices{
+            0, 1, 2,  1, 3, 2,
+            2, 3, 4,  3, 5, 4,
+        };
+
+        std::vector<SDL_FPoint> clippedDest;
+        std::vector<SDL_FPoint> clippedSrc;
+        std::vector<SDL_Color> clippedDiff;
+        std::vector<SDL_Color> clippedScat;
+        std::vector<int> clippedIdx;
+        int projectedLitCount = 0;
+        clipLitMeshToNearPlane(
+            litWorld, litDepths, litSource, litDiffuse, litScatter, litIndices,
+            clipDepth,
+            [&](Pointf p) -> SDL_FPoint {
+                ++projectedLitCount;
+                CHECK(camera.getDepth(p) >= clipDepth - 1e-4f);
+                const auto s = camera.project(p);
+                return { s.x, s.y };
+            },
+            clippedDest, clippedSrc, clippedDiff, clippedScat, clippedIdx);
+        REQUIRE(projectedLitCount >= 3);
+        REQUIRE_FALSE(clippedIdx.empty());
+        float minLitY = 1e9f;
+        for (const auto& pt : clippedDest)
+        {
+            minLitY = std::min(minLitY, pt.y);
+        }
+        // Surviving lit mesh must match the exact near-plane cut line of the base sprite (~y=250), never leaking up to y=0.
+        CHECK(minLitY > 150.0f);
+        CHECK(std::abs(minLitY - closeBounds->minY) < 1.0f);
+
+        // Verify linearly interpolated UV, diffuse, and scatter at the clipped edge between z=82 (idx 2) and z=0 (idx 4).
+        const float expectedFrac = (clipDepth - litDepths[2]) / (litDepths[4] - litDepths[2]);
+        const float expectedCutV = 60.0f + (120.0f - 60.0f) * expectedFrac;
+        const std::uint8_t expectedDiffR = static_cast<std::uint8_t>(std::lround(150.0f + (100.0f - 150.0f) * expectedFrac));
+        const std::uint8_t expectedScatR = static_cast<std::uint8_t>(std::lround(90.0f + (60.0f - 90.0f) * expectedFrac));
+        bool matchedCutVertex = false;
+        for (std::size_t i = 0; i < clippedSrc.size(); ++i)
+        {
+            if (std::abs(clippedSrc[i].y - expectedCutV) < 1e-2f
+                && std::abs(static_cast<int>(clippedDiff[i].r) - static_cast<int>(expectedDiffR)) <= 1
+                && std::abs(static_cast<int>(clippedScat[i].r) - static_cast<int>(expectedScatR)) <= 1)
+            {
+                matchedCutVertex = true;
+                break;
+            }
+        }
+        CHECK(matchedCutVertex);
 
         // A unit completely behind the near plane produces no hit target.
         const Pointf behindAnchor{ camPos.x - viewDir.x * 40.0f, camPos.y - viewDir.y * 40.0f, 0.0f };

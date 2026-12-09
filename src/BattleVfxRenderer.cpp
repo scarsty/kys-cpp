@@ -1,4 +1,5 @@
 #include "BattleVfxRenderer.h"
+#include "BattleAtmosphere.h"
 #include "Engine.h"
 #include "TextureManager.h"
 #include "ChessEftIds.h"
@@ -202,7 +203,7 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
 template <typename Project>
 void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize,
-    const std::function<void()>& beforeDraw, float spriteScale)
+    const std::function<void()>& beforeDraw, float spriteScale, const Camera* nearClipCamera)
 {
     if (alpha == 0 || !lighting.hasLights()) return;
     const float logicalW = float(texture.w) * spriteScale;
@@ -237,7 +238,15 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     actor_destination_.resize(size);
     diffuse_.resize(size);
     scatter_.resize(size);
+    if (nearClipCamera)
+    {
+        actor_world_.resize(size);
+        actor_depths_.resize(size);
+    }
+    const float clipDepth = nearClipCamera ? (nearClipCamera->getNearPlane() + 1e-3f) : 0.0f;
     bool anyDiffuse{}, anyScatter{};
+    bool anyInFront = !nearClipCamera;
+    bool anyBehind{};
     for (std::size_t column = 0; column < mesh.stride; ++column)
     {
         const auto base = anchor + right * (mesh.local[column].x * spriteScale);
@@ -248,7 +257,26 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
             const Color dark{0, 0, 0, alpha};
             for (std::size_t i = column; i < size; i += mesh.stride)
             {
-                actor_destination_[i] = project(base + Pointf{0, 0, mesh.local[i].z * spriteScale});
+                const auto position = base + Pointf{0, 0, mesh.local[i].z * spriteScale};
+                if (nearClipCamera)
+                {
+                    actor_world_[i] = position;
+                    const float d = nearClipCamera->getDepth(position);
+                    actor_depths_[i] = d;
+                    if (d >= clipDepth)
+                    {
+                        anyInFront = true;
+                        actor_destination_[i] = project(position);
+                    }
+                    else
+                    {
+                        anyBehind = true;
+                    }
+                }
+                else
+                {
+                    actor_destination_[i] = project(position);
+                }
                 diffuse_[i] = dark;
                 scatter_[i] = dark;
             }
@@ -257,7 +285,25 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         for (std::size_t i = column; i < size; i += mesh.stride)
         {
             const auto position = base + Pointf{0, 0, mesh.local[i].z * spriteScale};
-            actor_destination_[i] = project(position);
+            if (nearClipCamera)
+            {
+                actor_world_[i] = position;
+                const float d = nearClipCamera->getDepth(position);
+                actor_depths_[i] = d;
+                if (d >= clipDepth)
+                {
+                    anyInFront = true;
+                    actor_destination_[i] = project(position);
+                }
+                else
+                {
+                    anyBehind = true;
+                }
+            }
+            else
+            {
+                actor_destination_[i] = project(position);
+            }
             auto light = actor_light_column_.sample(position.z);
             light.diffuse.a = light.scatter.a = alpha;
             diffuse_[i] = light.diffuse;
@@ -266,22 +312,52 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
             if (BattleSceneRenderMath::hasLightColor(light.scatter)) anyScatter = true;
         }
     }
-    if (!anyDiffuse) return;
+    if (!anyDiffuse || !anyInFront) return;
+
+    std::span<const FPoint> drawDest = actor_destination_;
+    std::span<const FPoint> baseSource = mesh.source;
+    std::span<const Color> drawDiffuse = diffuse_;
+    std::span<const Color> drawScatter = scatter_;
+    std::span<const int> drawIndices = mesh.indices;
+
+    if (nearClipCamera && anyBehind)
+    {
+        KysChess::clipLitMeshToNearPlane(
+            actor_world_, actor_depths_, mesh.source, diffuse_, scatter_, mesh.indices,
+            clipDepth, project,
+            clipped_destination_, clipped_source_, clipped_diffuse_, clipped_scatter_, clipped_indices_);
+        if (clipped_indices_.empty()) return;
+        bool clippedHasDiffuse = false;
+        bool clippedHasScatter = false;
+        for (std::size_t i = 0; i < clipped_diffuse_.size(); ++i)
+        {
+            if (BattleSceneRenderMath::hasLightColor(clipped_diffuse_[i])) clippedHasDiffuse = true;
+            if (BattleSceneRenderMath::hasLightColor(clipped_scatter_[i])) clippedHasScatter = true;
+        }
+        if (!clippedHasDiffuse) return;
+        anyScatter = clippedHasScatter;
+        drawDest = clipped_destination_;
+        baseSource = clipped_source_;
+        drawDiffuse = clipped_diffuse_;
+        drawScatter = clipped_scatter_;
+        drawIndices = clipped_indices_;
+    }
+
     if (beforeDraw) beforeDraw();
     const auto offsetSource = [&](FPoint origin) -> std::span<const FPoint> {
-        if (origin.x == 0.0f && origin.y == 0.0f) return mesh.source;
-        actor_source_.resize(mesh.source.size());
-        for (std::size_t i = 0; i < mesh.source.size(); ++i)
-            actor_source_[i] = {mesh.source[i].x + origin.x, mesh.source[i].y + origin.y};
+        if (origin.x == 0.0f && origin.y == 0.0f) return baseSource;
+        actor_source_.resize(baseSource.size());
+        for (std::size_t i = 0; i < baseSource.size(); ++i)
+            actor_source_[i] = {baseSource[i].x + origin.x, baseSource[i].y + origin.y};
         return actor_source_;
     };
-    drawAdditiveTextureMesh(texture.getTexture(), actor_destination_, offsetSource(texture.sourceOrigin()),
-        diffuse_, mesh.indices, lit_indices_);
+    drawAdditiveTextureMesh(texture.getTexture(), drawDest, offsetSource(texture.sourceOrigin()),
+        drawDiffuse, drawIndices, lit_indices_);
     if (!anyScatter) return;
     texture.createWhiteTexture();
     if (auto* mask = texture.tex_white)
-        drawAdditiveTextureMesh(mask, actor_destination_, offsetSource(texture.whiteSourceOrigin()),
-            scatter_, mesh.indices, lit_indices_);
+        drawAdditiveTextureMesh(mask, drawDest, offsetSource(texture.whiteSourceOrigin()),
+            drawScatter, drawIndices, lit_indices_);
 }
 
 void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
@@ -299,7 +375,7 @@ void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const Battl
     drawActor(texture, lighting, anchor, right, [&](Pointf point) -> FPoint {
         const auto screen = camera.project(point);
         return {screen.x, screen.y};
-    }, alpha, BattleSceneRenderMath::PaperActorLightCellSize, beforeDraw);
+    }, alpha, BattleSceneRenderMath::PaperActorLightCellSize, beforeDraw, 1.0f, &camera);
 }
 
 namespace

@@ -7,6 +7,7 @@
 #include <SDL3/SDL_render.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -195,6 +196,135 @@ inline std::optional<PaperScreenBounds> projectClippedPaperQuadBounds(
         return std::nullopt;
     }
     return PaperScreenBounds{ minX, minY, maxX, maxY };
+}
+
+// Clips an indexed triangle mesh with dual vertex colors (diffuse + scatter) against linear depth >= clipDepth
+// and projects only surviving in-front vertices to screen space.
+template <typename ColorT, typename ProjectFn>
+inline void clipLitMeshToNearPlane(
+    std::span<const Pointf> world,
+    std::span<const float> depths,
+    std::span<const SDL_FPoint> source,
+    std::span<const std::type_identity_t<ColorT>> diffuse,
+    std::span<const std::type_identity_t<ColorT>> scatter,
+    std::span<const int> indices,
+    float clipDepth,
+    ProjectFn&& projectPoint,
+    std::vector<SDL_FPoint>& outDestination,
+    std::vector<SDL_FPoint>& outSource,
+    std::vector<ColorT>& outDiffuse,
+    std::vector<ColorT>& outScatter,
+    std::vector<int>& outIndices)
+{
+    outDestination.clear();
+    outSource.clear();
+    outDiffuse.clear();
+    outScatter.clear();
+    outIndices.clear();
+
+    struct LitClipVertex
+    {
+        Pointf world{};
+        SDL_FPoint uv{};
+        ColorT diffuse{};
+        ColorT scatter{};
+        float depth{};
+    };
+    auto lerpU8 = [](std::uint8_t a, std::uint8_t b, float t) -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::clamp(std::lround(static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * t), 0L, 255L));
+    };
+    auto lerpColor = [&](ColorT a, ColorT b, float t) -> ColorT {
+        return {
+            lerpU8(a.r, b.r, t),
+            lerpU8(a.g, b.g, t),
+            lerpU8(a.b, b.b, t),
+            lerpU8(a.a, b.a, t),
+        };
+    };
+
+    std::array<LitClipVertex, 4> clipped{};
+    for (std::size_t t = 0; t + 2 < indices.size(); t += 3)
+    {
+        const std::array<std::size_t, 3> tri{
+            static_cast<std::size_t>(indices[t]),
+            static_cast<std::size_t>(indices[t + 1]),
+            static_cast<std::size_t>(indices[t + 2]),
+        };
+        const std::array<LitClipVertex, 3> input{
+            LitClipVertex{ world[tri[0]], source[tri[0]], diffuse[tri[0]], scatter[tri[0]], depths[tri[0]] },
+            LitClipVertex{ world[tri[1]], source[tri[1]], diffuse[tri[1]], scatter[tri[1]], depths[tri[1]] },
+            LitClipVertex{ world[tri[2]], source[tri[2]], diffuse[tri[2]], scatter[tri[2]], depths[tri[2]] },
+        };
+        int insideCount = 0;
+        for (const auto& v : input)
+        {
+            if (v.depth >= clipDepth) ++insideCount;
+        }
+        if (insideCount == 0)
+        {
+            continue;
+        }
+
+        std::size_t outCount = 0;
+        if (insideCount == 3)
+        {
+            clipped[0] = input[0];
+            clipped[1] = input[1];
+            clipped[2] = input[2];
+            outCount = 3;
+        }
+        else
+        {
+            for (std::size_t k = 0; k < 3; ++k)
+            {
+                const auto& a = input[k];
+                const auto& b = input[(k + 1) % 3];
+                const bool aIn = a.depth >= clipDepth;
+                const bool bIn = b.depth >= clipDepth;
+                if (aIn)
+                {
+                    clipped[outCount++] = a;
+                }
+                if (aIn != bIn)
+                {
+                    const float frac = (clipDepth - a.depth) / (b.depth - a.depth);
+                    clipped[outCount++] = {
+                        {
+                            a.world.x + (b.world.x - a.world.x) * frac,
+                            a.world.y + (b.world.y - a.world.y) * frac,
+                            a.world.z + (b.world.z - a.world.z) * frac,
+                        },
+                        {
+                            a.uv.x + (b.uv.x - a.uv.x) * frac,
+                            a.uv.y + (b.uv.y - a.uv.y) * frac,
+                        },
+                        lerpColor(a.diffuse, b.diffuse, frac),
+                        lerpColor(a.scatter, b.scatter, frac),
+                        clipDepth,
+                    };
+                }
+            }
+        }
+        if (outCount < 3)
+        {
+            continue;
+        }
+
+        const int base = static_cast<int>(outDestination.size());
+        for (std::size_t k = 0; k < outCount; ++k)
+        {
+            outDestination.push_back(projectPoint(clipped[k].world));
+            outSource.push_back(clipped[k].uv);
+            outDiffuse.push_back(clipped[k].diffuse);
+            outScatter.push_back(clipped[k].scatter);
+        }
+        for (std::size_t k = 1; k + 1 < outCount; ++k)
+        {
+            outIndices.push_back(base);
+            outIndices.push_back(base + static_cast<int>(k));
+            outIndices.push_back(base + static_cast<int>(k + 1));
+        }
+    }
 }
 
 class BattleAtmosphere
