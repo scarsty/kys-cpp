@@ -38,8 +38,10 @@ foreach ($name in Get-WasmDeploymentArtifactNames) {
     [IO.File]::WriteAllText($path, 'fixture kyschess.html')
 }
 $manifestPath = Join-Path $dist (Get-WasmManifestFileName)
+$manifestDirs = @('/game', '/game/resource')
 $manifestFiles = @(Get-WasmRequiredGameAssetNames | ForEach-Object { "/game/$_" })
-$validManifest = "var KYS_MANIFEST = {`n  dirs: [`"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: [1, 1]`n};`n"
+$manifestSizes = @(1..$manifestFiles.Count)
+$validManifest = "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n"
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 function Check-Package([bool]$ShouldPass) {
     $zip = Join-Path $Stage "$([guid]::NewGuid()).zip"
@@ -54,9 +56,13 @@ function Check-Package([bool]$ShouldPass) {
     }
 }
 Check-Package $true
-[IO.File]::WriteAllText($manifestPath, "/*`n  files: $($manifestFiles | ConvertTo-Json -Compress)`n*/`nvar KYS_MANIFEST = {`n  dirs: $($manifestFiles | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
+[IO.File]::WriteAllText($manifestPath, "/*`n  files: $($manifestFiles | ConvertTo-Json -Compress)`n*/`nvar KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
 Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestFiles | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [],`n  sizes: []`n};`n")
+Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [=],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 $raw = Join-Path $dist 'kyschess.wasm'
