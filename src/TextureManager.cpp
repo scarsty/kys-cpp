@@ -1,5 +1,6 @@
 ﻿#include "TextureManager.h"
 #include "BattleSceneRenderMath.h"
+#include "BiomeKit.h"
 #include "GameUtil.h"
 #include "filefunc.h"
 #include "strfunc.h"
@@ -209,9 +210,39 @@ static bool allowSpriteAtlasGroup(const std::string& path)
         && !path.contains("/kit-");
 }
 
-static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,
-    bool fightSprite)
+struct FrameSourceLookup
 {
+    std::optional<TextureWarpper::RawSource> source;
+    bool foundEmptyEntry = false;
+};
+
+static bool archiveHasEntry(const std::vector<std::string>& archiveFiles, const std::string& filename)
+{
+    const auto target = normalizeGroupFilename(filename);
+    for (const auto& entry : archiveFiles)
+    {
+        if (normalizeGroupFilename(entry) == target)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int requiredMultiFrameCount(const GroupInfo& group, int num)
+{
+    if ((group.path.ends_with("/kit-mountain-sect") || group.path.ends_with("\\kit-mountain-sect"))
+        && (num == KysChess::SectKitSprite::kWarBanner || num == KysChess::SectKitSprite::kWarBannerFlip))
+    {
+        return 6;
+    }
+    return 1;
+}
+
+static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::string& base,
+    bool fightSprite, const std::vector<std::string>* archiveFileNames = nullptr)
+{
+    FrameSourceLookup result;
     TextureWarpper::RawSource source;
     source.trimTransparent = trimIconGroup(group.path);
     source.fightSprite = fightSprite;
@@ -219,9 +250,16 @@ static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group
     auto appendArchive = [&](auto& archive) {
         for (const char* ext : {".webp", ".png"})
         {
-            auto bytes = archive.readFile(base + ext);
+            const std::string entryName = base + ext;
+            auto bytes = archive.readFile(entryName);
             if (!bytes.empty())
+            {
                 source.candidates.push_back({std::move(bytes), {}});
+            }
+            else if (archiveFileNames && archiveHasEntry(*archiveFileNames, entryName))
+            {
+                result.foundEmptyEntry = true;
+            }
         }
     };
     if (group.zip.opened())
@@ -235,11 +273,22 @@ static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group
         {
             std::string filename = group.path + "/" + base + ext;
             if (filefunc::fileExist(filename))
+            {
                 source.candidates.push_back({{}, std::move(filename)});
+            }
         }
     }
-    if (source.candidates.empty()) return std::nullopt;
-    return source;
+    if (!source.candidates.empty())
+    {
+        result.source = std::move(source);
+    }
+    return result;
+}
+
+static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,
+    bool fightSprite)
+{
+    return readFrameSourceWithStatus(group, base, fightSprite).source;
 }
 
 static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedSpriteSurface& decoded,
@@ -423,17 +472,32 @@ void TextureWarpper::load(bool optional)
         }
         else
         {
-            // Decode every numbered frame before uploading so a corrupt or gapped multi-frame asset fails preload
+            // Decode every numbered frame before uploading so a corrupt, empty, or gapped multi-frame asset fails preload
             // instead of silently truncating to a partial animation.
+            std::vector<std::string> archiveFiles;
+            if (group_info_->zip.opened())
+            {
+                archiveFiles = group_info_->zip.getFileNames();
+            }
+            else if (group_info_->atlas.opened())
+            {
+                archiveFiles = group_info_->atlas.getFileNames();
+            }
             std::vector<DecodedSpriteSurface> decodedFrames;
             decodedFrames.reserve(TextureWarpper::SUB_TEXTURE_COUNT);
             bool seenMissing = false;
             bool multiFrameCorrupt = false;
             for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; ++i)
             {
-                const auto subSource = readFrameSource(*group_info_, base + "_" + std::to_string(i), i == 0 && fightSprite);
-                if (!subSource)
+                const auto lookup = readFrameSourceWithStatus(
+                    *group_info_, base + "_" + std::to_string(i), i == 0 && fightSprite, &archiveFiles);
+                if (!lookup.source)
                 {
+                    if (lookup.foundEmptyEntry)
+                    {
+                        multiFrameCorrupt = true;
+                        break;
+                    }
                     seenMissing = true;
                     continue;
                 }
@@ -442,7 +506,7 @@ void TextureWarpper::load(bool optional)
                     multiFrameCorrupt = true;
                     break;
                 }
-                auto decoded = decodeRawSource(*subSource);
+                auto decoded = decodeRawSource(*lookup.source);
                 if (!decoded.rgba)
                 {
                     multiFrameCorrupt = true;
@@ -450,7 +514,8 @@ void TextureWarpper::load(bool optional)
                 }
                 decodedFrames.push_back(std::move(decoded));
             }
-            if (!multiFrameCorrupt && !decodedFrames.empty())
+            const int minFrames = requiredMultiFrameCount(*group_info_, num_);
+            if (!multiFrameCorrupt && static_cast<int>(decodedFrames.size()) >= minFrames)
             {
                 bool uploadOk = true;
                 for (int i = 0; i < static_cast<int>(decodedFrames.size()); ++i)

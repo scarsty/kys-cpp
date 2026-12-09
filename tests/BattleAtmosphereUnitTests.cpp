@@ -931,16 +931,52 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         bool foundClippedStrip = false;
         for (const auto& s : shadows)
         {
-            if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 20.12f) < 0.05f
-                && s.edgeY0 < 20.0f && s.edgeY1 > 20.0f)
+            if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 19.80f) < 0.05f
+                && s.edgeY0 >= 19.70f && s.edgeY1 <= 20.30f)
             {
-                // Unblocked tall east cast would be 0.62 + 0.10 = 0.72; blocked by (21,19) must shorten cleanly.
-                CHECK(s.castDx < 0.68f);
-                CHECK(std::abs(s.castDy) < 1.15f);
-                foundClippedStrip = true;
+                // Unblocked tall east cast would be 0.62 + 0.42 = 1.04; blocked by (21,19) must shorten cleanly.
+                if (s.castDx < 0.98f && std::abs(s.castDy) < 1.15f)
+                {
+                    foundClippedStrip = true;
+                }
             }
         }
         CHECK(foundClippedStrip);
+
+        // Concave Classic L-corner (20,24) with walls on E (21,24) and N (20,23) and open floor at NE (21,23)
+        // emits inner armpit bridge strips so no bright gap appears at T/L junctions.
+        {
+            ChessBattlefieldDefinition cornerBf;
+            cornerBf.id = 8;
+            cornerBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+            auto setCorner = [&](int x, int y, int tile) {
+                cornerBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + y * BiomeKitScenePlan::kGridSize + x)] =
+                    static_cast<std::int16_t>(tile * 2);
+            };
+            setCorner(20, 24, 2186);
+            setCorner(21, 24, 2186);
+            setCorner(20, 23, 2186);
+            const auto cornerPlan = resolveBattlefieldBiomeKit(cornerBf);
+            REQUIRE(cornerPlan.has_value());
+            std::vector<BattleCastShadow> cornerShadows;
+            BattleAtmosphere::buildCastShadows(*cornerPlan, profile, Point{ 20, 24 }, 6, 6, cornerShadows);
+            bool foundArmpitEast = false;
+            bool foundArmpitNorth = false;
+            for (const auto& s : cornerShadows)
+            {
+                if (s.shape != BattleShadowShape::WallStrip) continue;
+                if (std::abs(s.edgeX0 - 19.80f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && s.edgeY1 > 24.0f)
+                {
+                    foundArmpitEast = true;
+                }
+                if (std::abs(s.edgeY0 - 24.06f) < 0.05f && s.edgeX0 <= 20.25f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
+                {
+                    foundArmpitNorth = true;
+                }
+            }
+            CHECK(foundArmpitEast);
+            CHECK(foundArmpitNorth);
+        }
 
         std::vector<BattleGroundQuad> maskQuads;
         BattleAtmosphere::buildCastShadowQuads(shadows, profile, maskQuads, 1.0f, true, true);
@@ -960,66 +996,105 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
     }
 
     // 6. Paper 2.5D east-west wall run with unobstructed north face is NOT clipped by its east neighbor [21,22]x[20,21],
-    // while a genuine tall partition at (20,19) or (21,19) along the ray DOES clip it.
+    // while partial blockers at (21,19) or (21,18) clip ONLY the occluded sub-strips while keeping open sub-strips full length.
     {
-        ChessBattlefieldDefinition paperBf;
-        paperBf.id = 8;
-        paperBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
-        auto setPaperBldg = [&](int x, int y, int tile) {
-            paperBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + y * BiomeKitScenePlan::kGridSize + x)] =
-                static_cast<std::int16_t>(tile * 2);
+        auto makePaperWallBf = [](std::initializer_list<Point> walls) {
+            ChessBattlefieldDefinition paperBf;
+            paperBf.id = 8;
+            paperBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+            for (const Point p : walls)
+            {
+                paperBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + p.y * BiomeKitScenePlan::kGridSize + p.x)] =
+                    static_cast<std::int16_t>(2186 * 2);
+            }
+            return paperBf;
         };
-        setPaperBldg(20, 20, 2186);
-        setPaperBldg(21, 20, 2186);
 
-        const auto openPlan = resolveBattlefieldBiomeKit(paperBf);
-        REQUIRE(openPlan.has_value());
-        std::vector<BattleCastShadow> openPaperShadows;
-        BattleAtmosphere::buildCastShadows(
-            *openPlan, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
-            openPaperShadows, {}, 0, BattleShadowLayout::Paper25D);
-        const BattleCastShadow* north20 = nullptr;
-        for (const auto& s : openPaperShadows)
+        // 6a. Unobstructed run (20,20) + (21,20) emits 1 full unclipped strip for (20,20)'s north face.
         {
-            if (s.shape == BattleShadowShape::WallStrip
-                && std::abs(s.edgeX0 - 20.0f) < 1e-4f
-                && std::abs(s.edgeX1 - 21.0f) < 1e-4f
-                && std::abs(s.edgeY0 - 20.0f) < 1e-4f)
+            const auto bfOpen = makePaperWallBf({ { 20, 20 }, { 21, 20 } });
+            const auto planOpen = resolveBattlefieldBiomeKit(bfOpen);
+            REQUIRE(planOpen.has_value());
+            std::vector<BattleCastShadow> shadowsOpen;
+            BattleAtmosphere::buildCastShadows(
+                *planOpen, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+                shadowsOpen, {}, 0, BattleShadowLayout::Paper25D);
+            const BattleCastShadow* north20 = nullptr;
+            for (const auto& s : shadowsOpen)
             {
-                north20 = &s;
-                break;
+                if (s.shape == BattleShadowShape::WallStrip
+                    && std::abs(s.edgeX0 - 20.0f) < 1e-4f
+                    && std::abs(s.edgeX1 - 21.0f) < 1e-4f
+                    && std::abs(s.edgeY0 - 20.0f) < 1e-4f)
+                {
+                    north20 = &s;
+                    break;
+                }
             }
+            REQUIRE(north20 != nullptr);
+            CHECK(std::abs(north20->castDx - 0.62f) < 1e-4f);
+            CHECK(std::abs(north20->castDy - (-1.24f)) < 1e-4f);
         }
-        REQUIRE(north20 != nullptr);
-        CHECK(std::abs(north20->castDx - 0.62f) < 1e-4f);
-        CHECK(std::abs(north20->castDy - (-1.24f)) < 1e-4f);
 
-        // Place a real tall wall blocker at (21,19) -> intersects ray from (20.5, 20.0) along (+0.62, -1.24) near t=5/6?
-        // Wait: (20.5 + 0.62*t, 20.0 - 1.24*t) enters [21,22]x[19,20] when x>=21 -> t >= 0.5/0.62 = 0.806 -> at t=5/6 (0.833): (21.017, 18.967) is in (21,18)!
-        // Putting the blocker at (20,19) hits immediately at t=1/6 (20.603, 19.793) -> clips cleanly to 0.25f.
-        // Wait: putting (20,19) makes hasN=true for (20,20)! Instead place blocker at (21,18) which leaves hasN=false for (20,20) and intercepts at t=5/6!
-        setPaperBldg(21, 18, 2186);
-        const auto blockedPlan = resolveBattlefieldBiomeKit(paperBf);
-        REQUIRE(blockedPlan.has_value());
-        std::vector<BattleCastShadow> blockedPaperShadows;
-        BattleAtmosphere::buildCastShadows(
-            *blockedPlan, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
-            blockedPaperShadows, {}, 0, BattleShadowLayout::Paper25D);
-        const BattleCastShadow* blockedNorth20 = nullptr;
-        for (const auto& s : blockedPaperShadows)
+        // 6b. Corner blocker at (21,19): right sub-strips of (20,20)'s north edge clip before crossing into [21,22]x[19,20],
+        // while left sub-strips over open ground stay full length.
         {
-            if (s.shape == BattleShadowShape::WallStrip
-                && std::abs(s.edgeX0 - 20.0f) < 1e-4f
-                && std::abs(s.edgeX1 - 21.0f) < 1e-4f
-                && std::abs(s.edgeY0 - 20.0f) < 1e-4f)
+            const auto bfCorner = makePaperWallBf({ { 20, 20 }, { 21, 20 }, { 21, 19 } });
+            const auto planCorner = resolveBattlefieldBiomeKit(bfCorner);
+            REQUIRE(planCorner.has_value());
+            std::vector<BattleCastShadow> shadowsCorner;
+            BattleAtmosphere::buildCastShadows(
+                *planCorner, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+                shadowsCorner, {}, 0, BattleShadowLayout::Paper25D);
+            bool leftFullLength = false;
+            bool rightClippedBeforeBlocker = false;
+            for (const auto& s : shadowsCorner)
             {
-                blockedNorth20 = &s;
-                break;
+                if (s.shape != BattleShadowShape::WallStrip || std::abs(s.edgeY0 - 20.0f) > 1e-4f) continue;
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.51f)
+                {
+                    if (std::abs(s.castDy - (-1.24f)) < 1e-4f) leftFullLength = true;
+                }
+                if (s.edgeX0 >= 20.49f && s.edgeX1 <= 21.01f)
+                {
+                    // Midpoint of this right sub-strip must terminate before crossing past blocker (21,19).
+                    const float midX = 0.5f * (s.edgeX0 + s.edgeX1);
+                    CHECK(midX + s.castDx <= 21.01f);
+                    CHECK(std::abs(s.castDy) < 1.0f);
+                    rightClippedBeforeBlocker = true;
+                }
             }
+            CHECK(leftFullLength);
+            CHECK(rightClippedBeforeBlocker);
         }
-        REQUIRE(blockedNorth20 != nullptr);
-        CHECK(blockedNorth20->castDx < 0.55f);
-        CHECK(std::abs(blockedNorth20->castDy) < 1.10f);
+
+        // 6c. Distant partial blocker at (21,18): left sub-strips over open ground keep full length,
+        // while right sub-strips targeting (21,18) clip cleanly before entering it.
+        {
+            const auto bfFar = makePaperWallBf({ { 20, 20 }, { 21, 20 }, { 21, 18 } });
+            const auto planFar = resolveBattlefieldBiomeKit(bfFar);
+            REQUIRE(planFar.has_value());
+            std::vector<BattleCastShadow> shadowsFar;
+            BattleAtmosphere::buildCastShadows(
+                *planFar, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
+                shadowsFar, {}, 0, BattleShadowLayout::Paper25D);
+            bool leftFullLength = false;
+            bool rightClipped = false;
+            for (const auto& s : shadowsFar)
+            {
+                if (s.shape != BattleShadowShape::WallStrip || std::abs(s.edgeY0 - 20.0f) > 1e-4f) continue;
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.51f && std::abs(s.castDy - (-1.24f)) < 1e-4f)
+                {
+                    leftFullLength = true;
+                }
+                if (s.edgeX0 >= 20.49f && s.edgeX1 <= 21.01f && std::abs(s.castDy) < 1.15f)
+                {
+                    rightClipped = true;
+                }
+            }
+            CHECK(leftFullLength);
+            CHECK(rightClipped);
+        }
     }
 
     // 7. Pixel-level non-stacking regression: two identical overlapping 50%-opacity casters produce

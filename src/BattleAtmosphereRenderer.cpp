@@ -124,6 +124,97 @@ void BattleAtmosphereRenderer::ensureResources(Engine* engine)
     }
 }
 
+namespace
+{
+bool verifyShadowMaskBlendingWithReadback(SDL_Renderer* renderer)
+{
+    // Verify with a tiny one-time 2x2 draw + readback that the active GPU/WebGL driver actually executes
+    // alpha MAXIMUM + DST_ALPHA / ONE_MINUS_DST_ALPHA resolve without silently rejecting alpha blend equations
+    // (e.g. WebGL 1 without EXT_blend_minmax where SDL_SetTextureBlendMode can still return true).
+    SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
+    const bool prevClipEnabled = SDL_RenderClipEnabled(renderer);
+    SDL_Rect prevClip{};
+    if (prevClipEnabled)
+    {
+        SDL_GetRenderClipRect(renderer, &prevClip);
+    }
+    SDL_BlendMode prevDrawBlend = SDL_BLENDMODE_BLEND;
+    SDL_GetRenderDrawBlendMode(renderer, &prevDrawBlend);
+
+    auto restoreState = [&]() {
+        SDL_SetRenderDrawBlendMode(renderer, prevDrawBlend);
+        SDL_SetRenderTarget(renderer, prevTarget);
+        if (prevClipEnabled)
+        {
+            SDL_SetRenderClipRect(renderer, &prevClip);
+        }
+        else
+        {
+            SDL_SetRenderClipRect(renderer, nullptr);
+        }
+    };
+
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> probeTarget{
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, 2, 2),
+        SDL_DestroyTexture };
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> probeWhite{
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 2, 2),
+        SDL_DestroyTexture };
+    if (!probeTarget || !probeWhite)
+    {
+        restoreState();
+        return false;
+    }
+    std::array<std::uint8_t, 2 * 2 * 4> whitePx{};
+    whitePx.fill(255);
+    if (!SDL_UpdateTexture(probeWhite.get(), nullptr, whitePx.data(), 2 * 4)
+        || !SDL_SetTextureBlendMode(probeWhite.get(), KysChess::BattleAtmosphere::shadowMaskAccumBlend())
+        || !SDL_SetRenderTarget(renderer, probeTarget.get()))
+    {
+        restoreState();
+        return false;
+    }
+    SDL_SetRenderClipRect(renderer, nullptr);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+
+    const SDL_FColor halfAlpha{ 0.0f, 0.0f, 0.0f, 0.5f };
+    const std::array<SDL_Vertex, 4> quad{
+        SDL_Vertex{ { 0.0f, 0.0f }, halfAlpha, { 0.0f, 0.0f } },
+        SDL_Vertex{ { 2.0f, 0.0f }, halfAlpha, { 1.0f, 0.0f } },
+        SDL_Vertex{ { 2.0f, 2.0f }, halfAlpha, { 1.0f, 1.0f } },
+        SDL_Vertex{ { 0.0f, 2.0f }, halfAlpha, { 0.0f, 1.0f } },
+    };
+    const std::array<int, 6> idx{ 0, 1, 2, 0, 2, 3 };
+    bool ok = SDL_RenderGeometry(renderer, probeWhite.get(), quad.data(), 4, idx.data(), 6)
+        && SDL_RenderGeometry(renderer, probeWhite.get(), quad.data(), 4, idx.data(), 6);
+    if (ok)
+    {
+        ok = SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskTintBlend())
+            && SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255)
+            && SDL_RenderFillRect(renderer, nullptr)
+            && SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskLiftBlend())
+            && SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255)
+            && SDL_RenderFillRect(renderer, nullptr);
+    }
+    bool pixelValid = false;
+    if (ok)
+    {
+        std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> readback{
+            SDL_RenderReadPixels(renderer, nullptr), SDL_DestroySurface };
+        Uint8 r{}, g{}, b{}, a{};
+        if (readback && SDL_ReadSurfacePixel(readback.get(), 0, 0, &r, &g, &b, &a))
+        {
+            // Non-stacking max(0.5, 0.5) = 0.5 resolves to 0.5*100 + 0.5*255 = 177.5 (stacked 0.75 would be ~139; rejected draw is 255).
+            pixelValid = (r >= 168 && r <= 188 && g >= 168 && g <= 188 && b >= 168 && b <= 188);
+        }
+    }
+    restoreState();
+    return pixelValid;
+}
+}    // namespace
+
 bool BattleAtmosphereRenderer::ensureShadowBuffer(SDL_Renderer* renderer, int viewW, int viewH)
 {
     if (!renderer || viewW <= 0 || viewH <= 0)
@@ -138,27 +229,20 @@ bool BattleAtmosphereRenderer::ensureShadowBuffer(SDL_Renderer* renderer, int vi
     {
         return true;
     }
+    if (!shadow_buffer_checked_)
+    {
+        shadow_buffer_checked_ = true;
+        shadow_buffer_supported_ = verifyShadowMaskBlendingWithReadback(renderer);
+        if (!shadow_buffer_supported_)
+        {
+            return false;
+        }
+    }
     Texture* raw = SDL_CreateTexture(
         renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, viewW, viewH);
     if (!raw)
     {
         return false;
-    }
-    if (!shadow_buffer_checked_)
-    {
-        shadow_buffer_checked_ = true;
-        SDL_BlendMode prevBlend = SDL_BLENDMODE_BLEND;
-        SDL_GetRenderDrawBlendMode(renderer, &prevBlend);
-        const bool ok1 = SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskTintBlend());
-        const bool ok2 = ok1 && SDL_SetRenderDrawBlendMode(renderer, KysChess::BattleAtmosphere::shadowMaskLiftBlend());
-        SDL_SetRenderDrawBlendMode(renderer, prevBlend);
-        const bool ok3 = ok2 && SDL_SetTextureBlendMode(raw, KysChess::BattleAtmosphere::shadowMaskAccumBlend());
-        shadow_buffer_supported_ = ok3;
-        if (!shadow_buffer_supported_)
-        {
-            SDL_DestroyTexture(raw);
-            return false;
-        }
     }
     SDL_SetTextureBlendMode(raw, SDL_BLENDMODE_MOD);
     SDL_SetTextureScaleMode(raw, SDL_SCALEMODE_LINEAR);

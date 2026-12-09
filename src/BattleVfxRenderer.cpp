@@ -203,7 +203,7 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
 template <typename Project>
 void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize,
-    const std::function<void()>& beforeDraw, float spriteScale, const Camera* nearClipCamera)
+    const std::function<void()>& beforeDraw, float spriteScale, const Camera* nearClipCamera, int frameIndex)
 {
     if (alpha == 0 || !lighting.hasLights()) return;
     const float logicalW = float(texture.w) * spriteScale;
@@ -351,9 +351,12 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
             actor_source_[i] = {baseSource[i].x + origin.x, baseSource[i].y + origin.y};
         return actor_source_;
     };
-    drawAdditiveTextureMesh(texture.getTexture(), drawDest, offsetSource(texture.sourceOrigin()),
+    const int resolvedFrame = (frameIndex >= 0 && frameIndex < texture.count && texture.getTexture(frameIndex))
+        ? frameIndex : 0;
+    drawAdditiveTextureMesh(texture.getTexture(resolvedFrame), drawDest, offsetSource(texture.sourceOrigin(resolvedFrame)),
         drawDiffuse, drawIndices, lit_indices_);
     if (!anyScatter) return;
+    if (resolvedFrame != 0 && texture.count > 1) return;
     texture.createWhiteTexture();
     if (auto* mask = texture.tex_white)
         drawAdditiveTextureMesh(mask, drawDest, offsetSource(texture.whiteSourceOrigin()),
@@ -361,11 +364,11 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
 }
 
 void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-    Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale)
+    Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale, int frameIndex)
 {
     drawActor(texture, lighting, anchor, {1, 0, 0}, [=](Pointf point) -> FPoint {
         return {screenAnchor.x + point.x - anchor.x, screenAnchor.y - point.z + anchor.z};
-    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize, {}, spriteScale);
+    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize, {}, spriteScale, nullptr, frameIndex);
 }
 
 void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,

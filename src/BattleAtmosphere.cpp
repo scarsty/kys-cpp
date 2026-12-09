@@ -593,23 +593,111 @@ void BattleAtmosphere::buildCastShadows(
         }
         const int cx = static_cast<int>(std::floor(px + 0.5f));
         const int cy = static_cast<int>(std::floor(py + 0.5f));
-        return (cx != originX || cy != originY) && (isRegularTallWallAt(cx, cy) || isCaveRockAt(cx, cy));
+        if (cx == originX && cy == originY)
+        {
+            return false;
+        }
+        if (isCaveRockAt(cx, cy))
+        {
+            return true;
+        }
+        if (!isRegularTallWallAt(cx, cy))
+        {
+            return false;
+        }
+        // Classic walls occupy a slender cross/bar of half-width 0.22 (plus arms toward connected neighbors),
+        // never the open floor margins of their 1x1 cell, so collinear neighbors never self-clip.
+        constexpr float kClassicWallHalfW = 0.22f;
+        const float lx = px - static_cast<float>(cx);
+        const float ly = py - static_cast<float>(cy);
+        if (std::abs(lx) <= kClassicWallHalfW && std::abs(ly) <= kClassicWallHalfW) return true;
+        if (lx > 0.0f && std::abs(ly) <= kClassicWallHalfW && isBlockedNeighbor(cx + 1, cy)) return true;
+        if (lx < 0.0f && std::abs(ly) <= kClassicWallHalfW && isBlockedNeighbor(cx - 1, cy)) return true;
+        if (ly < 0.0f && std::abs(lx) <= kClassicWallHalfW && isBlockedNeighbor(cx, cy - 1)) return true;
+        if (ly > 0.0f && std::abs(lx) <= kClassicWallHalfW && isBlockedNeighbor(cx, cy + 1)) return true;
+        return false;
     };
-    // Clip wall shadow rays cleanly against any perpendicular tall wall along the sun ray
-    // so interior walls never bleed shadows through closed partitions.
-    auto clipWallRayScale = [&](int originX, int originY, float startX, float startY, float dx, float dy) -> float {
-        constexpr int kSteps = 6;
+    // March a single ray from (startX, startY) along (dx, dy) and return the fraction [0..1]
+    // before hitting any perpendicular tall wall footprint.
+    auto marchWallRayScale = [&](int originX, int originY, float startX, float startY, float dx, float dy) -> float {
+        constexpr int kSteps = 16;
         float prevT = 0.0f;
         for (int s = 1; s <= kSteps; ++s)
         {
             const float t = static_cast<float>(s) / static_cast<float>(kSteps);
             if (isTallWallBlockingSample(originX, originY, startX + dx * t, startY + dy * t))
             {
-                return std::max(0.25f, prevT);
+                return prevT;
             }
             prevT = t;
         }
         return 1.0f;
+    };
+    // Subdivide an exposed wall edge into sub-strips, clipping each sub-strip independently against
+    // tall blockers and merging contiguous equal-scale runs (so unobstructed walls stay 1 single quad).
+    auto emitClippedWallStrip = [&](
+        int originX,
+        int originY,
+        float e0x,
+        float e0y,
+        float e1x,
+        float e1y,
+        float rayOffsetX,
+        float rayOffsetY,
+        float rayDx,
+        float rayDy,
+        float extraDx,
+        float extraDy,
+        float elevPx,
+        std::uint8_t alpha,
+        std::optional<float> firstSliceScaleOverride = std::nullopt,
+        std::optional<float> lastSliceScaleOverride = std::nullopt) {
+        constexpr int kSlices = 4;
+        std::array<float, kSlices> scales{};
+        for (int k = 0; k < kSlices; ++k)
+        {
+            if (k == 0 && firstSliceScaleOverride)
+            {
+                scales[static_cast<std::size_t>(k)] = *firstSliceScaleOverride;
+                continue;
+            }
+            if (k == kSlices - 1 && lastSliceScaleOverride)
+            {
+                scales[static_cast<std::size_t>(k)] = *lastSliceScaleOverride;
+                continue;
+            }
+            const float u = (static_cast<float>(k) + 0.5f) / static_cast<float>(kSlices);
+            const float sx = e0x + (e1x - e0x) * u + rayOffsetX;
+            const float sy = e0y + (e1y - e0y) * u + rayOffsetY;
+            scales[static_cast<std::size_t>(k)] = marchWallRayScale(originX, originY, sx, sy, rayDx, rayDy);
+        }
+        int runStart = 0;
+        while (runStart < kSlices)
+        {
+            const float runScale = scales[static_cast<std::size_t>(runStart)];
+            int runEnd = runStart + 1;
+            while (runEnd < kSlices && std::abs(scales[static_cast<std::size_t>(runEnd)] - runScale) < 1e-4f)
+            {
+                ++runEnd;
+            }
+            if (runScale > 1e-3f)
+            {
+                const float u0 = static_cast<float>(runStart) / static_cast<float>(kSlices);
+                const float u1 = static_cast<float>(runEnd) / static_cast<float>(kSlices);
+                outShadows.push_back({
+                    .shape = BattleShadowShape::WallStrip,
+                    .edgeX0 = e0x + (e1x - e0x) * u0,
+                    .edgeY0 = e0y + (e1y - e0y) * u0,
+                    .edgeX1 = e0x + (e1x - e0x) * u1,
+                    .edgeY1 = e0y + (e1y - e0y) * u1,
+                    .castDx = rayDx * runScale + extraDx,
+                    .castDy = rayDy * runScale + extraDy,
+                    .elevationPx = elevPx,
+                    .alpha = alpha,
+                });
+            }
+            runStart = runEnd;
+        }
     };
     const bool hasHeights = buildingHeights.size() >= static_cast<std::size_t>(BiomeKitScenePlan::kCellCount)
         && heightPixelScale > 0;
@@ -674,12 +762,10 @@ void BattleAtmosphere::buildCastShadows(
                 const bool hasE = isBlockedNeighbor(x + 1, y);
                 const bool hasS = isBlockedNeighbor(x, y + 1);
                 const bool hasW = isBlockedNeighbor(x - 1, y);
-                if (hasE && hasN)
-                {
-                    continue;
-                }
+                const bool hasNE = isBlockedNeighbor(x + 1, y - 1);
                 const bool isTall = (kind == ShadowCasterKind::TallWall);
                 const std::uint8_t baseAlpha = isTall ? profile.tallWallShadowAlpha : profile.lowWallShadowAlpha;
+                const auto northAlpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f));
                 // Sun from left/SW shining right & slightly up-right (+X, -Y), matching painted wall highlights
                 // and upright sprite silhouettes across both Classic 2D and Paper 2.5D.
                 const float sunDx = isTall ? 0.62f : 0.34f;
@@ -687,6 +773,10 @@ void BattleAtmosphere::buildCastShadows(
 
                 if (layout == BattleShadowLayout::Paper25D)
                 {
+                    if (hasE && hasN)
+                    {
+                        continue;
+                    }
                     // Match exact Paper 2.5D extruded wall footprints with one shared directional sun vector
                     // so exposed east and north strips meet vertex-for-vertex at outer corners with zero wedge gap:
                     // cave rock occupies [x-0.5, x+0.5] x [y-0.5, y+0.5]; standard Paper walls occupy [x, x+1] x [y, y+1].
@@ -695,88 +785,78 @@ void BattleAtmosphere::buildCastShadows(
                     const float maxX = isCaveRock ? (gx + 0.5f) : (gx + 1.0f);
                     const float minY = isCaveRock ? (gy - 0.5f) : gy;
                     const float maxY = isCaveRock ? (gy + 0.5f) : (gy + 1.0f);
-                    const float scaleE = !hasE
-                        ? clipWallRayScale(x, y, maxX, (minY + maxY) * 0.5f, sunDx, sunDy)
-                        : 1.0f;
-                    const float scaleN = !hasN
-                        ? clipWallRayScale(x, y, (minX + maxX) * 0.5f, minY, sunDx, sunDy)
-                        : 1.0f;
-                    // When both faces share an outer corner, use a single cast scale so both strips meet vertex-for-vertex.
-                    const float sharedScale = (!hasE && !hasN) ? std::min(scaleE, scaleN) : 1.0f;
+                    std::optional<float> cornerScale;
+                    if (!hasE && !hasN)
+                    {
+                        // Keep the outer NE corner slices (east slice 0 and north slice 3) sharing one cast scale
+                        // so both strips meet vertex-for-vertex at (maxX + dx, minY + dy) with zero wedge gap.
+                        const float sE0 = marchWallRayScale(x, y, maxX, minY + (maxY - minY) * 0.125f, sunDx, sunDy);
+                        const float sN3 = marchWallRayScale(x, y, maxX - (maxX - minX) * 0.125f, minY, sunDx, sunDy);
+                        cornerScale = std::min(sE0, sN3);
+                    }
                     if (!hasE)
                     {
-                        const float s = (!hasN) ? sharedScale : scaleE;
-                        outShadows.push_back({
-                            .shape = BattleShadowShape::WallStrip,
-                            .edgeX0 = maxX,
-                            .edgeY0 = minY,
-                            .edgeX1 = maxX,
-                            .edgeY1 = maxY,
-                            .castDx = sunDx * s,
-                            .castDy = sunDy * s,
-                            .elevationPx = elevPx,
-                            .alpha = baseAlpha,
-                        });
+                        emitClippedWallStrip(
+                            x, y, maxX, minY, maxX, maxY,
+                            0.0f, 0.0f, sunDx, sunDy, 0.0f, 0.0f,
+                            elevPx, baseAlpha, cornerScale, std::nullopt);
                     }
                     if (!hasN)
                     {
-                        const float s = (!hasE) ? sharedScale : scaleN;
-                        outShadows.push_back({
-                            .shape = BattleShadowShape::WallStrip,
-                            .edgeX0 = minX,
-                            .edgeY0 = minY,
-                            .edgeX1 = maxX,
-                            .edgeY1 = minY,
-                            .castDx = sunDx * s,
-                            .castDy = sunDy * s,
-                            .elevationPx = elevPx,
-                            .alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f)),
-                        });
+                        emitClippedWallStrip(
+                            x, y, minX, minY, maxX, minY,
+                            0.0f, 0.0f, sunDx, sunDy, 0.0f, 0.0f,
+                            elevPx, northAlpha, std::nullopt, cornerScale);
                     }
                     continue;
                 }
 
+                if (hasE && hasN && hasNE)
+                {
+                    continue;
+                }
                 const float hw = isTall ? 0.22f : 0.14f;
-                // Tuck the shadow origin slightly under the wall plinth so no bright hairline ever separates wall and shadow.
-                const float tuck = 0.10f;
+                // Tuck shadow origins underneath the opaque wall sprite base so shadows emerge 100% flush
+                // with zero bright hairline gap on any wall style (bamboo, palace, Shaolin, fence, balustrade).
+                const float tuckE = isTall ? -0.20f : -0.10f;
+                const float tuckN = isTall ? 0.06f : 0.04f;
+                const float extraE = hw - tuckE;
+                const float extraN = hw + tuckN;
 
-                // East-facing wall edge (+X): shared sun vector + wall-to-wall blocking.
+                if (hasE && hasN)
+                {
+                    // Concave inner L/T corner (NE floor is open): bridge the inner armpit seamlessly
+                    // between the east strip of (x, y-1) and the north strip of (x+1, y).
+                    emitClippedWallStrip(
+                        x, y, gx + tuckE, gy - 0.5f, gx + tuckE, gy + tuckN,
+                        extraE, 0.0f, sunDx, sunDy, extraE, 0.0f,
+                        elevPx, baseAlpha);
+                    emitClippedWallStrip(
+                        x, y, gx + tuckE, gy + tuckN, gx + 0.5f, gy + tuckN,
+                        0.0f, -extraN, sunDx, sunDy, 0.0f, -extraN,
+                        elevPx, northAlpha);
+                    continue;
+                }
+
+                // East-facing wall edge (+X): shared sun vector + per-substrip wall-to-wall blocking.
                 if (!hasE)
                 {
-                    const float baseX = gx + hw - tuck;
                     const float v0 = hasN ? (gy - 0.5f) : (gy - hw);
                     const float v1 = hasS ? (gy + 0.5f) : (gy + hw);
-                    const float scale = clipWallRayScale(x, y, gx + hw, gy, sunDx, sunDy);
-                    outShadows.push_back({
-                        .shape = BattleShadowShape::WallStrip,
-                        .edgeX0 = baseX,
-                        .edgeY0 = v0,
-                        .edgeX1 = baseX,
-                        .edgeY1 = v1,
-                        .castDx = sunDx * scale + tuck,
-                        .castDy = sunDy * scale,
-                        .elevationPx = elevPx,
-                        .alpha = baseAlpha,
-                    });
+                    emitClippedWallStrip(
+                        x, y, gx + tuckE, v0, gx + tuckE, v1,
+                        extraE, 0.0f, sunDx, sunDy, extraE, 0.0f,
+                        elevPx, baseAlpha);
                 }
-                // North-facing wall edge (-Y): shared sun vector + wall-to-wall blocking.
+                // North-facing wall edge (-Y): shared sun vector + per-substrip wall-to-wall blocking.
                 if (!hasN)
                 {
-                    const float baseY = gy - hw + tuck;
                     const float u0 = hasW ? (gx - 0.5f) : (gx - hw);
                     const float u1 = hasE ? (gx + 0.5f) : (gx + hw);
-                    const float scale = clipWallRayScale(x, y, gx, gy - hw, sunDx, sunDy);
-                    outShadows.push_back({
-                        .shape = BattleShadowShape::WallStrip,
-                        .edgeX0 = u0,
-                        .edgeY0 = baseY,
-                        .edgeX1 = u1,
-                        .edgeY1 = baseY,
-                        .castDx = sunDx * scale,
-                        .castDy = sunDy * scale - tuck,
-                        .elevationPx = elevPx,
-                        .alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f)),
-                    });
+                    emitClippedWallStrip(
+                        x, y, u0, gy + tuckN, u1, gy + tuckN,
+                        0.0f, -extraN, sunDx, sunDy, 0.0f, -extraN,
+                        elevPx, northAlpha);
                 }
             }
         }

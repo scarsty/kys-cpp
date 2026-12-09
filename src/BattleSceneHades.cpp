@@ -1718,8 +1718,13 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
                 .animationPhase = d.animationPhase,
             });
         if (!d.emissive && !d.corpse && d.white == 0)
+        {
+            const int litFrame = d.animationPhase
+                ? TextureManager::cyclicFrameIndex(*d.tex, animTimeSec, *d.animationPhase)
+                : 0;
             battle_lighting_renderer_.drawClassicActor(*d.tex, fog_, d.p,
-                {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale);
+                {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, litFrame);
+        }
     }
 
     battle_atmosphere_.drawSceneOverlay(
