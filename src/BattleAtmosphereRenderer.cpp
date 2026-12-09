@@ -198,7 +198,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendPaperGroundQuads(
-            ground_quads_, 0.75f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_);
+            ground_quads_, 0.75f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_, 2);
         if (!indices_.empty())
         {
             engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
@@ -212,7 +212,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendPaperGroundQuads(
-            ground_quads_, 0.90f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_);
+            ground_quads_, 0.90f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_, 6);
         if (!indices_.empty())
         {
             SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_ADD);
@@ -228,7 +228,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendPaperGroundQuads(
-            ground_quads_, 0.90f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_);
+            ground_quads_, 0.90f, nearPlane, fw, fh, depthFn, projectFn, vertices_, indices_, 4);
         if (!indices_.empty())
         {
             engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);

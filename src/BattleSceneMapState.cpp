@@ -201,6 +201,7 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
         TextureWarpper* texture = nullptr;
         KysChess::BiomeKitSpriteRef kitGround;
         KysChess::BiomeKitSpriteRef kitOverlay;
+        KysChess::BiomeKitSpriteRef kitSecondaryOverlay;
         int ix = 0;
         int iy = 0;
     };
@@ -243,6 +244,7 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
                 }
                 tile.kitGround = cell.ground;
                 tile.kitOverlay = cell.groundOverlay;
+                tile.kitSecondaryOverlay = cell.groundSecondaryOverlay;
             }
             else
             {
@@ -511,6 +513,13 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
                 {
                     textureManager->renderTexture(overlayTex, drawX, drawY, info);
                     baked_ground_overlay_cells_[static_cast<std::size_t>(drawTile.ix + drawTile.iy * coordCount_)] = 1;
+                }
+            }
+            if (isOriginalCell && sourceTile.kitSecondaryOverlay.valid())
+            {
+                if (auto* secondaryTex = resolveBiomeKitTexture(sourceTile.kitSecondaryOverlay))
+                {
+                    textureManager->renderTexture(secondaryTex, drawX, drawY, info);
                 }
             }
         }

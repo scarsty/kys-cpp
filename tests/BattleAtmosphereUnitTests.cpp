@@ -1,8 +1,11 @@
 #include "BattleAtmosphere.h"
+#include "BattleSceneRenderMath.h"
 #include "BiomeKit.h"
+#include "Camera.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <numbers>
 
 using namespace KysChess;
 
@@ -86,7 +89,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         [](Pointf) { return 50.0f; },
         [](Pointf w) { return Pointf{ w.x * 0.2f, w.y * 0.1f, 50.0f }; },
         verts,
-        indices);
+        indices,
+        1);
     CHECK(verts.size() == 16);
     CHECK(indices.size() == 24);
 
@@ -101,7 +105,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         [](Pointf) { return 4.0f; },
         [](Pointf w) { return Pointf{ w.x * 0.2f, w.y * 0.1f, 4.0f }; },
         verts,
-        indices);
+        indices,
+        1);
     CHECK(verts.empty());
     CHECK(indices.empty());
 
@@ -125,7 +130,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         [](Pointf w) { return w.y - 42.0f; },
         [](Pointf w) { return Pointf{ w.x, w.y, std::max(8.0f, w.y - 42.0f) }; },
         verts,
-        indices);
+        indices,
+        1);
     REQUIRE(verts.size() == 4);
     REQUIRE(indices.size() == 6);
     float minV = 1.0f;
@@ -150,7 +156,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         [](Pointf w) { return (w.x - 100.0f) * 0.2f + w.y * 0.2f; },
         [](Pointf w) { return Pointf{ w.x, w.y, std::max(8.0f, (w.x - 100.0f) * 0.2f + w.y * 0.2f) }; },
         verts,
-        indices);
+        indices,
+        1);
     REQUIRE(verts.size() == 5);
     REQUIRE(indices.size() == 9);
 }
@@ -254,4 +261,142 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
         == static_cast<std::size_t>(BattleAtmosphere::kSunShaftTextureW * BattleAtmosphere::kSunShaftTextureH * 4));
     CHECK(BattleAtmosphere::generateWeatherAtlasRgba().size()
         == static_cast<std::size_t>(BattleAtmosphere::kWeatherAtlasW * BattleAtmosphere::kWeatherAtlasH * 4));
+}
+
+TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-plane cliff faces accurately",
+    "[chess][atmosphere]")
+{
+    auto gridToPaperWorld = [](float gx, float gy, float gz) -> Pointf {
+        return { (-gy + gx + 64.0f) * 36.0f, (gy + gx) * 36.0f, gz };
+    };
+
+    // 1. Steep Paper perspective camera (distance 220, height 80) over a Field 16 cavern torch pool near (28.03, 36.64).
+    // With 3D world-space subdivision, the projected screen point of the torch's world center must sample UV ~= (0.5, 0.5).
+    {
+        const float cx = 28.03f;
+        const float cy = 36.64f;
+        const float rx = 4.2f;
+        const float ry = 4.2f;
+        const Pointf p0 = gridToPaperWorld(cx - rx, cy - ry, 0.90f);
+        const Pointf p1 = gridToPaperWorld(cx + rx, cy - ry, 0.90f);
+        const Pointf p2 = gridToPaperWorld(cx + rx, cy + ry, 0.90f);
+        const Pointf p3 = gridToPaperWorld(cx - rx, cy + ry, 0.90f);
+        const std::vector<BattleGroundQuad> torchQuads{ {
+            .wx = { p0.x, p1.x, p2.x, p3.x },
+            .wy90 = { p0.y, p1.y, p2.y, p3.y },
+            .u = { 0.0f, 1.0f, 1.0f, 0.0f },
+            .v = { 0.0f, 0.0f, 1.0f, 1.0f },
+            .color = { 1.0f, 0.72f, 0.42f, 0.45f },
+        } };
+
+        const Pointf worldCenter = gridToPaperWorld(cx, cy, 0.90f);
+        // Position camera 220 units away at height 80 so the near corners cross close to / behind the near plane.
+        const float camAngle = std::numbers::pi_v<float> * 0.5f;
+        const Pointf camCenter = gridToPaperWorld(cx, cy - 1.5f, 0.0f);
+        const Pointf camPos{
+            camCenter.x + std::cos(camAngle) * 220.0f,
+            camCenter.y + std::sin(camAngle) * 220.0f,
+            80.0f,
+        };
+        const Camera camera(camPos, camCenter, 1280.0f, 720.0f, 60.0f, 8.0f);
+        const Pointf projectedCenter = camera.project(worldCenter);
+        REQUIRE(camera.getDepth(worldCenter) > camera.getNearPlane());
+
+        std::vector<SDL_Vertex> verts;
+        std::vector<int> indices;
+        BattleAtmosphere::appendPaperGroundQuads(
+            torchQuads,
+            0.90f,
+            camera.getNearPlane(),
+            camera.viewportWidth(),
+            camera.viewportHeight(),
+            [&](Pointf p) { return camera.getDepth(p); },
+            [&](Pointf p) { return camera.project(p); },
+            verts,
+            indices,
+            6);
+        REQUIRE_FALSE(indices.empty());
+
+        // Evaluate the screen-space affine UV that SDL samples at projectedCenter inside the emitted triangles.
+        bool foundTriangle = false;
+        float sampledU = -1.0f;
+        float sampledV = -1.0f;
+        for (std::size_t t = 0; t + 2 < indices.size(); t += 3)
+        {
+            const auto& a = verts[static_cast<std::size_t>(indices[t])];
+            const auto& b = verts[static_cast<std::size_t>(indices[t + 1])];
+            const auto& c = verts[static_cast<std::size_t>(indices[t + 2])];
+            const float denom = (b.position.y - c.position.y) * (a.position.x - c.position.x)
+                + (c.position.x - b.position.x) * (a.position.y - c.position.y);
+            if (std::abs(denom) < 1e-5f)
+            {
+                continue;
+            }
+            const float w0 = ((b.position.y - c.position.y) * (projectedCenter.x - c.position.x)
+                + (c.position.x - b.position.x) * (projectedCenter.y - c.position.y)) / denom;
+            const float w1 = ((c.position.y - a.position.y) * (projectedCenter.x - c.position.x)
+                + (a.position.x - c.position.x) * (projectedCenter.y - c.position.y)) / denom;
+            const float w2 = 1.0f - w0 - w1;
+            if (w0 >= -1e-4f && w1 >= -1e-4f && w2 >= -1e-4f)
+            {
+                sampledU = w0 * a.tex_coord.x + w1 * b.tex_coord.x + w2 * c.tex_coord.x;
+                sampledV = w0 * a.tex_coord.y + w1 * b.tex_coord.y + w2 * c.tex_coord.y;
+                foundTriangle = true;
+                break;
+            }
+        }
+        REQUIRE(foundTriangle);
+        CHECK(std::abs(sampledU - 0.5f) < 0.01f);
+        CHECK(std::abs(sampledV - 0.5f) < 0.01f);
+    }
+
+    // 2. Field 16 cliff face at (22, 17) straddling nearPlane=8 under camera centered at (18, 18), dist 220, height 80, angle 45 deg.
+    // The shared clipQuadToNearPlane helper preserves the visible portion (5 vertices) with exact interpolated UVs.
+    {
+        const Pointf camCenter = gridToPaperWorld(18.0f, 18.0f, 0.0f);
+        const float angle = std::numbers::pi_v<float> * 0.25f;
+        const Pointf camPos{
+            camCenter.x + std::cos(angle) * 220.0f,
+            camCenter.y + std::sin(angle) * 220.0f,
+            80.0f,
+        };
+        const Camera camera(camPos, camCenter, 1280.0f, 720.0f, 60.0f, 8.0f);
+        const auto corners = BattleSceneRenderMath::paperCaveCellCorners(22, 17, 64, 36.0f);
+        // South/east cliff face extruding from z=0 to z=84 along corners[2]..corners[3].
+        const std::array<Pointf, 4> cliffFace{
+            Pointf{ corners[3].x, corners[3].y, 84.0f },
+            Pointf{ corners[2].x, corners[2].y, 84.0f },
+            Pointf{ corners[2].x, corners[2].y, 0.0f },
+            Pointf{ corners[3].x, corners[3].y, 0.0f },
+        };
+        const std::array<PaperClipVertex, 4> input{
+            PaperClipVertex{ cliffFace[0], 0.0f, 0.0f, camera.getDepth(cliffFace[0]) },
+            PaperClipVertex{ cliffFace[1], 16.0f, 0.0f, camera.getDepth(cliffFace[1]) },
+            PaperClipVertex{ cliffFace[2], 16.0f, 16.0f, camera.getDepth(cliffFace[2]) },
+            PaperClipVertex{ cliffFace[3], 0.0f, 16.0f, camera.getDepth(cliffFace[3]) },
+        };
+        int behindCount = 0;
+        int frontCount = 0;
+        for (const auto& v : input)
+        {
+            if (v.depth < camera.getNearPlane()) ++behindCount;
+            else ++frontCount;
+        }
+        REQUIRE(behindCount >= 1);
+        REQUIRE(frontCount >= 2);
+
+        std::array<PaperClipVertex, 6> clipped{};
+        const float clipDepth = camera.getNearPlane() + 1e-3f;
+        const std::size_t outCount = clipQuadToNearPlane(input, clipDepth, clipped);
+        REQUIRE(outCount >= 3);
+        REQUIRE(outCount <= 5);
+        for (std::size_t k = 0; k < outCount; ++k)
+        {
+            CHECK(clipped[k].depth >= clipDepth - 1e-4f);
+            CHECK(clipped[k].u >= -1e-4f);
+            CHECK(clipped[k].u <= 16.0f + 1e-4f);
+            CHECK(clipped[k].v >= -1e-4f);
+            CHECK(clipped[k].v <= 16.0f + 1e-4f);
+        }
+    }
 }

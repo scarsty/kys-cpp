@@ -298,6 +298,7 @@ def make_soil_blob_transitions(
     earth_brightness: float = 0.92,
     earth_contrast: float = 1.08,
     grass_brightness: float = 1.12,
+    grass_contrast: float = 1.0,
 ) -> tuple[dict[int, tuple[Image.Image, tuple[int, int]]], dict[int, tuple[Image.Image, tuple[int, int]]]]:
     """Build C0-continuous 8-neighbor crisp blade-edge organic soil/grass transition overlays.
 
@@ -309,7 +310,7 @@ def make_soil_blob_transitions(
         np.asarray(Image.open(earth_path).convert("RGB"), dtype=np.float32), earth_brightness, earth_contrast
     )
     grass_full = grade_ground_rgb(
-        np.asarray(Image.open(grass_path).convert("RGB"), dtype=np.float32), grass_brightness, 1.0
+        np.asarray(Image.open(grass_path).convert("RGB"), dtype=np.float32), grass_brightness, grass_contrast
     )
     # Match exact 1-tile texel scale (1024 / 4 = 256px) and enforce 1-periodicity across opposite edges.
     he, we = earth_full.shape[:2]
@@ -462,7 +463,7 @@ def build_ext_palace_wall_tile(
     soffit_col = np.array([42.0, 34.0, 30.0], dtype=np.float32)
 
     pad_x = tile_w + 16
-    pad_top = wall_px_h + tile_h + 18
+    pad_top = wall_px_h + tile_h * 2 + 18
     pad_bot = tile_h + 12
     img_w, img_h = pad_x * 2, pad_top + pad_bot
     anchor_x, anchor_y = pad_x, pad_top
@@ -475,7 +476,8 @@ def build_ext_palace_wall_tile(
 
     yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
     px = xx + 0.5 - anchor_x
-    py = yy + 0.5 - anchor_y
+    # Align wall diamond center (u=0.5, v=0.5, z=0) with ground diamond center (py_ground = 0).
+    py = yy + 0.5 - anchor_y + float(tile_h)
 
     def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
         u0 = 0.0 if conn_w else (0.5 - ht)
@@ -494,7 +496,7 @@ def build_ext_palace_wall_tile(
     roof_boxes = arm_boxes(roof_t)
 
     g_dx = px / float(tile_w)
-    g_dy = py / float(tile_h)
+    g_dy = (py - float(tile_h)) / float(tile_h)
     gu = 0.5 * (g_dx + g_dy) + 0.5
     gv = 0.5 * (g_dy - g_dx) + 0.5
     sh_u, sh_v = gu - 0.12, gv - 0.07
@@ -699,7 +701,7 @@ def build_balustrade_tile(
     finial_rgba = bal_rgba[204:356, 416:480, :].astype(np.float32)
 
     pad_x = tile_w + 14
-    pad_top = bal_px_h + tile_h + 14
+    pad_top = bal_px_h + tile_h * 2 + 14
     pad_bot = tile_h + 10
     img_w, img_h = pad_x * 2, pad_top + pad_bot
     anchor_x, anchor_y = pad_x, pad_top
@@ -712,7 +714,7 @@ def build_balustrade_tile(
 
     yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
     px = xx + 0.5 - anchor_x
-    py = yy + 0.5 - anchor_y
+    py = yy + 0.5 - anchor_y + float(tile_h)
 
     def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
         u0 = 0.0 if conn_w else (0.5 - ht)
@@ -727,7 +729,7 @@ def build_balustrade_tile(
         return out
 
     g_dx = px / float(tile_w)
-    g_dy = py / float(tile_h)
+    g_dy = (py - float(tile_h)) / float(tile_h)
     gu = 0.5 * (g_dx + g_dy) + 0.5
     gv = 0.5 * (g_dy - g_dx) + 0.5
     sh_u, sh_v = gu - 0.08, gv - 0.05
@@ -880,7 +882,7 @@ def build_balustrade_tile(
         )
         fin_arr = np.asarray(fin_im, dtype=np.float32)
         cx_p = int(round(anchor_x))
-        cy_p = int(round(anchor_y + tile_h - z_post_top * bal_px_h))
+        cy_p = int(round(anchor_y - z_post_top * bal_px_h))
         lx = cx_p - fin_w // 2
         ty = cy_p - fin_h + max(2, fin_h // 10)
         for dy_f in range(fin_h):
@@ -928,7 +930,7 @@ def build_int_timber_wall_tile(
     active_bay = door_bay if is_door else wall_bay
 
     pad_x = tile_w + 14
-    pad_top = wall_px_h + tile_h + 14
+    pad_top = wall_px_h + tile_h * 2 + 14
     pad_bot = tile_h + 10
     img_w, img_h = pad_x * 2, pad_top + pad_bot
     anchor_x, anchor_y = pad_x, pad_top
@@ -941,7 +943,7 @@ def build_int_timber_wall_tile(
 
     yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
     px = xx + 0.5 - anchor_x
-    py = yy + 0.5 - anchor_y
+    py = yy + 0.5 - anchor_y + float(tile_h)
 
     def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
         u0 = 0.0 if conn_w else (0.5 - ht)
@@ -959,7 +961,7 @@ def build_int_timber_wall_tile(
     cap_boxes = arm_boxes(cap_t)
 
     g_dx = px / float(tile_w)
-    g_dy = py / float(tile_h)
+    g_dy = (py - float(tile_h)) / float(tile_h)
     gu = 0.5 * (g_dx + g_dy) + 0.5
     gv = 0.5 * (g_dy - g_dx) + 0.5
     sh_u, sh_v = gu - 0.09, gv - 0.05
@@ -1244,7 +1246,7 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
     cap_h = int(round(46 * scale))
     cap_w = max(4, int(round(pil_cap.shape[1] * (cap_h / pil_cap.shape[0]))))
     pil_im = Image.fromarray(pil_cap, "RGBA").resize((cap_w, cap_h), Image.Resampling.LANCZOS)
-    sprites[227] = (pil_im, (cap_w // 2, cap_h + int(round(76 * scale))))
+    sprites[227] = (pil_im, (cap_w // 2, cap_h + int(round(94 * scale))))
 
     sprites[196] = flip_prop(sprites[195])  # weapon_rack_sw
     tea_table = crop_scale_shadow(
@@ -1445,7 +1447,7 @@ def build_pitched_sect_wall_tile(
     is_straight = bitmask in (5, 10)
 
     pad_x = tile_w + 18
-    pad_top = wall_px_h + tile_h + 18
+    pad_top = wall_px_h + tile_h * 2 + 18
     pad_bot = tile_h + 12
     img_w, img_h = pad_x * 2, pad_top + pad_bot
     anchor_x, anchor_y = pad_x, pad_top
@@ -1462,7 +1464,7 @@ def build_pitched_sect_wall_tile(
 
     yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
     px = xx + 0.5 - anchor_x
-    py = yy + 0.5 - anchor_y
+    py = yy + 0.5 - anchor_y + float(tile_h)
 
     def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
         u0 = 0.0 if conn_w else (0.5 - ht)
@@ -1482,7 +1484,7 @@ def build_pitched_sect_wall_tile(
 
     # Ground contact shadow
     g_dx = px / float(tile_w)
-    g_dy = py / float(tile_h)
+    g_dy = (py - float(tile_h)) / float(tile_h)
     gu = 0.5 * (g_dx + g_dy) + 0.5
     gv = 0.5 * (g_dy - g_dx) + 0.5
     sh_u, sh_v = gu - 0.11, gv - 0.06
@@ -1632,7 +1634,7 @@ def build_wood_fence_tile(
     post_top = np.array([134.0, 96.0, 62.0], dtype=np.float32)
 
     pad_x = tile_w + 14
-    pad_top = fence_px_h + tile_h + 14
+    pad_top = fence_px_h + tile_h * 2 + 14
     pad_bot = tile_h + 10
     img_w, img_h = pad_x * 2, pad_top + pad_bot
     anchor_x, anchor_y = pad_x, pad_top
@@ -1641,7 +1643,7 @@ def build_wood_fence_tile(
     zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
     yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
     px = xx + 0.5 - anchor_x
-    py = yy + 0.5 - anchor_y
+    py = yy + 0.5 - anchor_y + float(tile_h)
 
     def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
         u0 = 0.0 if conn_w else (0.5 - ht)
@@ -1665,7 +1667,7 @@ def build_wood_fence_tile(
 
     # Soft ground contact shadow
     g_dx = px / float(tile_w)
-    g_dy = py / float(tile_h)
+    g_dy = (py - float(tile_h)) / float(tile_h)
     gu = 0.5 * (g_dx + g_dy) + 0.5
     gv = 0.5 * (g_dy - g_dx) + 0.5
     sh_u, sh_v = gu - 0.09, gv - 0.05
@@ -1923,6 +1925,23 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
         sprites[204 + (code - 1)] = item
     for sdir, item in grass_loam_alt.items():
         sprites[284 + sdir] = item
+    # 288..371: Loam-on-dirt transitions; 372..455: Dirt-on-loam transitions (direct Field 8 soil borders, zero green fringe)
+    loam_dirt_blobs, loam_dirt_alt = make_soil_blob_transitions(
+        src["ground_loam"], src["ground_dirt"], tile_w, tile_h,
+        overlay_is_earth=True, earth_brightness=1.22, earth_contrast=1.06, grass_brightness=0.96, grass_contrast=1.06,
+    )
+    for code, item in loam_dirt_blobs.items():
+        sprites[288 + (code - 1)] = item
+    for sdir, item in loam_dirt_alt.items():
+        sprites[368 + sdir] = item
+    dirt_loam_blobs, dirt_loam_alt = make_soil_blob_transitions(
+        src["ground_loam"], src["ground_dirt"], tile_w, tile_h,
+        overlay_is_earth=False, earth_brightness=1.22, earth_contrast=1.06, grass_brightness=0.96, grass_contrast=1.06,
+    )
+    for code, item in dirt_loam_blobs.items():
+        sprites[372 + (code - 1)] = item
+    for sdir, item in dirt_loam_alt.items():
+        sprites[452 + sdir] = item
 
     # 4 sect walls from 2x2 elevation atlas (1024x1024)
     walls_rgb = np.asarray(Image.open(src["sect_walls_2x2"]).convert("RGB"), dtype=np.float32)
@@ -1989,7 +2008,7 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     plq_im_out = Image.fromarray(plq_out, "RGBA")
     # Attached to wall cell (37,41) [tile 2186] so it draws after both (37,40) and (37,41),
     # while anchoring up-right across the center of (37,40) cleanly below the curved eaves.
-    sprites[115] = (plq_im_out, (out_w // 2 - 40 * scale, out_h + 15 * scale))
+    sprites[115] = (plq_im_out, (out_w // 2 - 40 * scale, out_h + 33 * scale))
 
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 

@@ -1307,6 +1307,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
                 const int sy = renderWorldY(p.y / 2.0);
                 drawKitGround(cell.ground, sx, sy);
                 drawKitGround(cell.groundOverlay, sx, sy);
+                drawKitGround(cell.groundSecondaryOverlay, sx, sy);
             }
     }
     else if (auto earth_tex = engine->getTexture("earth_base"))
@@ -1957,23 +1958,41 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
         return false;
     }
 
-    // Frustum-cull via the four projected corners first to skip subdivision and lighting for off-screen planes.
-    const float nearPlane = camera.getNearPlane();
-    std::array<FPoint, 4> cornerProj;
-    float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+    // Check linear depths against the near plane: reject only when all 4 corners are behind,
+    // keep the fast grid path when all 4 are in front, and clip sub-quads when straddling the near plane.
+    const float clipDepth = camera.getNearPlane() + 1e-3f;
+    std::array<float, 4> cornerDepths{};
+    int insideCount = 0;
     for (std::size_t i = 0; i < 4; ++i)
     {
-        const auto p = camera.project(world[i]);
-        if (p.z <= nearPlane) return false;
-        cornerProj[i] = { p.x, p.y };
-        minX = std::min(minX, p.x);
-        maxX = std::max(maxX, p.x);
-        minY = std::min(minY, p.y);
-        maxY = std::max(maxY, p.y);
+        cornerDepths[i] = camera.getDepth(world[i]);
+        if (cornerDepths[i] >= clipDepth)
+        {
+            ++insideCount;
+        }
     }
-    if (maxX < 0.0f || minX > camera.viewportWidth() || maxY < 0.0f || minY > camera.viewportHeight())
+    if (insideCount == 0)
     {
         return false;
+    }
+
+    std::array<FPoint, 4> cornerProj{};
+    if (insideCount == 4)
+    {
+        float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            const auto p = camera.project(world[i]);
+            cornerProj[i] = { p.x, p.y };
+            minX = std::min(minX, p.x);
+            maxX = std::max(maxX, p.x);
+            minY = std::min(minY, p.y);
+            maxY = std::max(maxY, p.y);
+        }
+        if (maxX < 0.0f || minX > camera.viewportWidth() || maxY < 0.0f || minY > camera.viewportHeight())
+        {
+            return false;
+        }
     }
 
     bool needsSurfaceLight = false;
@@ -2004,6 +2023,108 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
         color.b / 255.0f,
         color.a / 255.0f,
     };
+
+    if (insideCount < 4)
+    {
+        const int subCols = std::max(columns, 2);
+        const int subRows = std::max(rows, 2);
+        const float invCols = 1.0f / static_cast<float>(subCols);
+        const float invRows = 1.0f / static_cast<float>(subRows);
+        const float viewW = camera.viewportWidth();
+        const float viewH = camera.viewportHeight();
+
+        if (needsSurfaceLight) paper_plane_world_.clear();
+        if (needsSurfaceLight || capturePlaneForOverlay)
+        {
+            paper_plane_destination_.clear();
+            paper_plane_source_.clear();
+            paper_plane_indices_.clear();
+            paper_plane_grid_size_ = { 0, 0 };
+        }
+
+        auto evalVertex = [&](int col, int row) -> KysChess::PaperClipVertex {
+            const float s = static_cast<float>(col) * invCols;
+            const float t = static_cast<float>(row) * invRows;
+            const Pointf top = world[0] + (world[1] - world[0]) * s;
+            const Pointf bot = world[3] + (world[2] - world[3]) * s;
+            const Pointf wp = top + (bot - top) * t;
+            const float uTop = source[0].x + (source[1].x - source[0].x) * s;
+            const float uBot = source[3].x + (source[2].x - source[3].x) * s;
+            const float vTop = source[0].y + (source[1].y - source[0].y) * s;
+            const float vBot = source[3].y + (source[2].y - source[3].y) * s;
+            return { wp, uTop + (uBot - uTop) * t, vTop + (vBot - vTop) * t, camera.getDepth(wp) };
+        };
+
+        bool anyEmitted = false;
+        std::array<KysChess::PaperClipVertex, 6> clipped{};
+        std::array<FPoint, 6> screen{};
+        for (int row = 0; row < subRows; ++row)
+        {
+            for (int col = 0; col < subCols; ++col)
+            {
+                const std::array<KysChess::PaperClipVertex, 4> subQuad{
+                    evalVertex(col, row),
+                    evalVertex(col + 1, row),
+                    evalVertex(col + 1, row + 1),
+                    evalVertex(col, row + 1),
+                };
+                const std::size_t outCount = KysChess::clipQuadToNearPlane(subQuad, clipDepth, clipped);
+                if (outCount == 0)
+                {
+                    continue;
+                }
+                float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+                for (std::size_t k = 0; k < outCount; ++k)
+                {
+                    const auto p = camera.project(clipped[k].world);
+                    screen[k] = { p.x, p.y };
+                    minX = std::min(minX, p.x);
+                    maxX = std::max(maxX, p.x);
+                    minY = std::min(minY, p.y);
+                    maxY = std::max(maxY, p.y);
+                }
+                if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
+                {
+                    continue;
+                }
+                const int batchBase = static_cast<int>(batch.vertices.size());
+                const int planeBase = static_cast<int>(paper_plane_destination_.size());
+                for (std::size_t k = 0; k < outCount; ++k)
+                {
+                    batch.vertices.push_back({
+                        screen[k], fcolor, { clipped[k].u * invTexW, clipped[k].v * invTexH }
+                    });
+                    if (needsSurfaceLight) paper_plane_world_.push_back(clipped[k].world);
+                    if (needsSurfaceLight || capturePlaneForOverlay)
+                    {
+                        paper_plane_destination_.push_back(screen[k]);
+                        paper_plane_source_.push_back({ clipped[k].u, clipped[k].v });
+                    }
+                }
+                for (std::size_t k = 1; k + 1 < outCount; ++k)
+                {
+                    batch.indices.push_back(batchBase);
+                    batch.indices.push_back(batchBase + static_cast<int>(k));
+                    batch.indices.push_back(batchBase + static_cast<int>(k + 1));
+                    if (needsSurfaceLight || capturePlaneForOverlay)
+                    {
+                        paper_plane_indices_.push_back(planeBase);
+                        paper_plane_indices_.push_back(planeBase + static_cast<int>(k));
+                        paper_plane_indices_.push_back(planeBase + static_cast<int>(k + 1));
+                    }
+                }
+                anyEmitted = true;
+            }
+        }
+        if (anyEmitted && needsSurfaceLight)
+        {
+            flushPaperMeshBatch();
+            battle_lighting_renderer_.drawSurface(texture, *lighting, paper_plane_world_,
+                paper_plane_destination_, paper_plane_source_, paper_plane_indices_, false, color.a);
+        }
+        return anyEmitted;
+    }
+
     const int baseVertex = static_cast<int>(batch.vertices.size());
 
     if (!needsSurfaceLight && !capturePlaneForOverlay)

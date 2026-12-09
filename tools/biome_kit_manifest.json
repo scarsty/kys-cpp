@@ -33,6 +33,7 @@
       "output_zip": "work/game-dev/resource/kit-mountain-sect.zip",
       "sources": {
         "ground_loam": "../asset-sources/biome-kits/mountain_sect/ground_dark_loam.jpg",
+        "ground_dirt": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
         "ground_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg",
         "sect_walls_2x2": "../asset-sources/biome-kits/mountain_sect/sect_walls_2x2.jpg",
         "sect_props_fence_2x2": "../asset-sources/biome-kits/mountain_sect/sect_props_fence_2x2.jpg"

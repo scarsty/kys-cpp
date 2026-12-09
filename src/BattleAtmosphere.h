@@ -76,6 +76,69 @@ struct BattleGroundQuad
     SDL_FColor color{};
 };
 
+struct PaperClipVertex
+{
+    Pointf world{};
+    float u{};
+    float v{};
+    float depth{};
+};
+
+// Zero-allocation Sutherland-Hodgman clip of a 3D quad against linear depth >= clipDepth with exact linear 3D UV interpolation.
+inline std::size_t clipQuadToNearPlane(
+    const std::array<PaperClipVertex, 4>& input,
+    float clipDepth,
+    std::array<PaperClipVertex, 6>& out)
+{
+    int insideCount = 0;
+    for (const auto& v : input)
+    {
+        if (v.depth >= clipDepth)
+        {
+            ++insideCount;
+        }
+    }
+    if (insideCount == 0)
+    {
+        return 0;
+    }
+    if (insideCount == 4)
+    {
+        for (std::size_t k = 0; k < 4; ++k)
+        {
+            out[k] = input[k];
+        }
+        return 4;
+    }
+    std::size_t outCount = 0;
+    for (std::size_t k = 0; k < 4; ++k)
+    {
+        const auto& a = input[k];
+        const auto& b = input[(k + 1) % 4];
+        const bool aIn = a.depth >= clipDepth;
+        const bool bIn = b.depth >= clipDepth;
+        if (aIn)
+        {
+            out[outCount++] = a;
+        }
+        if (aIn != bIn)
+        {
+            const float t = (clipDepth - a.depth) / (b.depth - a.depth);
+            out[outCount++] = {
+                {
+                    a.world.x + (b.world.x - a.world.x) * t,
+                    a.world.y + (b.world.y - a.world.y) * t,
+                    a.world.z + (b.world.z - a.world.z) * t,
+                },
+                a.u + (b.u - a.u) * t,
+                a.v + (b.v - a.v) * t,
+                clipDepth,
+            };
+        }
+    }
+    return outCount >= 3 ? outCount : 0;
+}
+
 class BattleAtmosphere
 {
 public:
@@ -134,111 +197,106 @@ public:
         DepthFn&& depthOfPoint,
         ProjectFn&& projectPoint,
         std::vector<SDL_Vertex>& vertices,
-        std::vector<int>& indices)
+        std::vector<int>& indices,
+        int subdivisions = 4)
     {
         if (viewW <= 0.0f || viewH <= 0.0f)
         {
             return;
         }
-        struct ClipVertex
-        {
-            Pointf world{};
-            float u{};
-            float v{};
-            float depth{};
-        };
         const float clipDepth = nearPlane + 1e-3f;
+        const int baseSubdiv = std::clamp(subdivisions, 1, 8);
         for (const auto& q : quads)
         {
-            std::array<ClipVertex, 4> input{};
-            int insideCount = 0;
+            std::array<Pointf, 4> corners{};
+            float minDepth = 1e30f;
+            float maxDepth = -1e30f;
             for (std::size_t k = 0; k < 4; ++k)
             {
-                const Pointf wp{ q.wx[k], q.wy90[k], groundZ };
-                const float d = depthOfPoint(wp);
-                input[k] = { wp, q.u[k], q.v[k], d };
-                if (d >= clipDepth)
-                {
-                    ++insideCount;
-                }
+                corners[k] = { q.wx[k], q.wy90[k], groundZ };
+                const float d = depthOfPoint(corners[k]);
+                minDepth = std::min(minDepth, d);
+                maxDepth = std::max(maxDepth, d);
             }
-            if (insideCount == 0)
+            if (maxDepth < clipDepth)
             {
                 continue;
             }
 
-            // Sutherland-Hodgman clip against linear depth >= clipDepth with exact 3D UV interpolation.
-            std::array<ClipVertex, 6> clipped{};
-            std::size_t outCount = 0;
-            if (insideCount == 4)
+            // Subdivide in 3D world space before near-plane clipping and affine SDL screen-space triangle submission
+            // so radial peaks stay anchored to their world positions under steep Paper perspective.
+            int gridN = baseSubdiv;
+            if (baseSubdiv > 1 && (minDepth < 160.0f || (minDepth > 0.0f && maxDepth / minDepth > 1.6f)))
             {
-                for (std::size_t k = 0; k < 4; ++k)
-                {
-                    clipped[k] = input[k];
-                }
-                outCount = 4;
+                gridN = std::max(gridN, 6);
             }
-            else
-            {
-                for (std::size_t k = 0; k < 4; ++k)
-                {
-                    const auto& a = input[k];
-                    const auto& b = input[(k + 1) % 4];
-                    const bool aIn = a.depth >= clipDepth;
-                    const bool bIn = b.depth >= clipDepth;
-                    if (aIn)
-                    {
-                        clipped[outCount++] = a;
-                    }
-                    if (aIn != bIn)
-                    {
-                        const float t = (clipDepth - a.depth) / (b.depth - a.depth);
-                        clipped[outCount++] = {
-                            {
-                                a.world.x + (b.world.x - a.world.x) * t,
-                                a.world.y + (b.world.y - a.world.y) * t,
-                                groundZ,
-                            },
-                            a.u + (b.u - a.u) * t,
-                            a.v + (b.v - a.v) * t,
-                            clipDepth,
-                        };
-                    }
-                }
-            }
-            if (outCount < 3)
-            {
-                continue;
-            }
+            const float invN = 1.0f / static_cast<float>(gridN);
+            auto evalGridPoint = [&](int gx, int gy) -> PaperClipVertex {
+                const float s = static_cast<float>(gx) * invN;
+                const float t = static_cast<float>(gy) * invN;
+                const float w00 = (1.0f - s) * (1.0f - t);
+                const float w10 = s * (1.0f - t);
+                const float w11 = s * t;
+                const float w01 = (1.0f - s) * t;
+                const Pointf wp{
+                    corners[0].x * w00 + corners[1].x * w10 + corners[2].x * w11 + corners[3].x * w01,
+                    corners[0].y * w00 + corners[1].y * w10 + corners[2].y * w11 + corners[3].y * w01,
+                    groundZ,
+                };
+                return {
+                    wp,
+                    q.u[0] * w00 + q.u[1] * w10 + q.u[2] * w11 + q.u[3] * w01,
+                    q.v[0] * w00 + q.v[1] * w10 + q.v[2] * w11 + q.v[3] * w01,
+                    depthOfPoint(wp),
+                };
+            };
 
+            std::array<PaperClipVertex, 6> clipped{};
             std::array<SDL_FPoint, 6> screen{};
-            float minX = 1e30f;
-            float maxX = -1e30f;
-            float minY = 1e30f;
-            float maxY = -1e30f;
-            for (std::size_t k = 0; k < outCount; ++k)
+            for (int row = 0; row < gridN; ++row)
             {
-                const Pointf proj = projectPoint(clipped[k].world);
-                screen[k] = { proj.x, proj.y };
-                minX = std::min(minX, proj.x);
-                maxX = std::max(maxX, proj.x);
-                minY = std::min(minY, proj.y);
-                maxY = std::max(maxY, proj.y);
-            }
-            if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
-            {
-                continue;
-            }
-            const int base = static_cast<int>(vertices.size());
-            for (std::size_t k = 0; k < outCount; ++k)
-            {
-                vertices.push_back({ screen[k], q.color, { clipped[k].u, clipped[k].v } });
-            }
-            for (std::size_t k = 1; k + 1 < outCount; ++k)
-            {
-                indices.push_back(base);
-                indices.push_back(base + static_cast<int>(k));
-                indices.push_back(base + static_cast<int>(k + 1));
+                for (int col = 0; col < gridN; ++col)
+                {
+                    const std::array<PaperClipVertex, 4> subQuad{
+                        evalGridPoint(col, row),
+                        evalGridPoint(col + 1, row),
+                        evalGridPoint(col + 1, row + 1),
+                        evalGridPoint(col, row + 1),
+                    };
+                    const std::size_t outCount = clipQuadToNearPlane(subQuad, clipDepth, clipped);
+                    if (outCount == 0)
+                    {
+                        continue;
+                    }
+                    float minX = 1e30f;
+                    float maxX = -1e30f;
+                    float minY = 1e30f;
+                    float maxY = -1e30f;
+                    for (std::size_t k = 0; k < outCount; ++k)
+                    {
+                        const Pointf proj = projectPoint(clipped[k].world);
+                        screen[k] = { proj.x, proj.y };
+                        minX = std::min(minX, proj.x);
+                        maxX = std::max(maxX, proj.x);
+                        minY = std::min(minY, proj.y);
+                        maxY = std::max(maxY, proj.y);
+                    }
+                    if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
+                    {
+                        continue;
+                    }
+                    const int base = static_cast<int>(vertices.size());
+                    for (std::size_t k = 0; k < outCount; ++k)
+                    {
+                        vertices.push_back({ screen[k], q.color, { clipped[k].u, clipped[k].v } });
+                    }
+                    for (std::size_t k = 1; k + 1 < outCount; ++k)
+                    {
+                        indices.push_back(base);
+                        indices.push_back(base + static_cast<int>(k));
+                        indices.push_back(base + static_cast<int>(k + 1));
+                    }
+                }
             }
         }
     }

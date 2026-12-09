@@ -177,10 +177,14 @@ int structureMask(const std::array<StructureKind, kCells>& structKind, int x, in
 
 template <typename Pred>
 BiomeKitSpriteRef soilBlobSprite(
-    BiomeKitPack pack, int blobBase, int altBase, int x, int y, int selfVal, Pred&& isSoil)
+    BiomeKitPack pack, int blobBase, int altBase, int x, int y, int selfVal, Pred&& isSoil, bool oobVal = false)
 {
     auto s = [&](int tx, int ty) -> int {
-        return (tx >= 0 && tx < kGrid && ty >= 0 && ty < kGrid && isSoil(tx, ty)) ? 1 : 0;
+        if (tx < 0 || tx >= kGrid || ty < 0 || ty >= kGrid)
+        {
+            return oobVal ? 1 : 0;
+        }
+        return isSoil(tx, ty) ? 1 : 0;
     };
     const int n = s(x, y - 1);
     const int e = s(x + 1, y);
@@ -522,6 +526,10 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
     // 2. Resolve seamless 4x4 periodic ground tiles, carpet gold borders, terrace curbs, 8-neighbor soil blends, and stairs.
     auto isDirtGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] == GroundKind::Dirt; };
     auto isLoamGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] == GroundKind::Loam; };
+    auto isAnySoilGround = [&](int tx, int ty) {
+        const GroundKind gk = groundKind[idx(tx, ty)];
+        return gk == GroundKind::Dirt || gk == GroundKind::Loam;
+    };
 
     for (int y = 0; y < kGrid; ++y)
     {
@@ -578,42 +586,76 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             case GroundKind::Dirt:
             {
                 plan.cells[cell].ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundDirtBase + periodic };
-                BiomeKitSpriteRef ov = soilBlobSprite(
+                BiomeKitSpriteRef soilOv;
+                if (battlefield.id == 8)
+                {
+                    soilOv = soilBlobSprite(
+                        BiomeKitPack::MountainSect,
+                        SectKitSprite::kLoamOnDirtBlobBase,
+                        SectKitSprite::kLoamOnDirtStraightAltBase,
+                        x, y, 0, isLoamGround);
+                }
+                BiomeKitSpriteRef grassOv = soilBlobSprite(
                     BiomeKitPack::SharedNature,
                     NatureKitSprite::kGrassOnEarthBlobBase,
                     NatureKitSprite::kGrassOnEarthStraightAltBase,
-                    x, y, 1, isDirtGround);
-                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
-                    && (x % 2 == 0) && (y % 2 == 0))
+                    x, y, 1, isAnySoilGround);
+                if (soilOv.valid())
                 {
-                    const int hDec = (x * 97 + y * 131 + battlefield.id * 17) % 23;
-                    if (hDec == 0)
-                    {
-                        ov = {
-                            BiomeKitPack::SharedNature,
-                            ((x + y) % 4 == 0) ? NatureKitSprite::kDecalSteppingStones : NatureKitSprite::kDecalSteppingStonesFlip,
-                        };
-                    }
-                    else if (hDec == 5)
-                    {
-                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalPebbles };
-                    }
-                    else if (hDec == 11)
-                    {
-                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
-                    }
+                    plan.cells[cell].groundOverlay = soilOv;
+                    plan.cells[cell].groundSecondaryOverlay = grassOv;
                 }
-                plan.cells[cell].groundOverlay = ov;
+                else
+                {
+                    if (!grassOv.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
+                        && (x % 2 == 0) && (y % 2 == 0))
+                    {
+                        const int hDec = (x * 97 + y * 131 + battlefield.id * 17) % 23;
+                        if (hDec == 0)
+                        {
+                            grassOv = {
+                                BiomeKitPack::SharedNature,
+                                ((x + y) % 4 == 0) ? NatureKitSprite::kDecalSteppingStones : NatureKitSprite::kDecalSteppingStonesFlip,
+                            };
+                        }
+                        else if (hDec == 5)
+                        {
+                            grassOv = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalPebbles };
+                        }
+                        else if (hDec == 11)
+                        {
+                            grassOv = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
+                        }
+                    }
+                    plan.cells[cell].groundOverlay = grassOv;
+                }
                 break;
             }
             case GroundKind::Loam:
+            {
                 plan.cells[cell].ground = { BiomeKitPack::MountainSect, SectKitSprite::kGroundLoamBase + periodic };
-                plan.cells[cell].groundOverlay = soilBlobSprite(
+                auto isNotDirtGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] != GroundKind::Dirt; };
+                const BiomeKitSpriteRef soilOv = soilBlobSprite(
+                    BiomeKitPack::MountainSect,
+                    SectKitSprite::kDirtOnLoamBlobBase,
+                    SectKitSprite::kDirtOnLoamStraightAltBase,
+                    x, y, 1, isNotDirtGround, true);
+                const BiomeKitSpriteRef grassOv = soilBlobSprite(
                     BiomeKitPack::MountainSect,
                     SectKitSprite::kGrassOnLoamBlobBase,
                     SectKitSprite::kGrassOnLoamStraightAltBase,
-                    x, y, 1, isLoamGround);
+                    x, y, 1, isAnySoilGround);
+                if (soilOv.valid())
+                {
+                    plan.cells[cell].groundOverlay = soilOv;
+                    plan.cells[cell].groundSecondaryOverlay = grassOv;
+                }
+                else
+                {
+                    plan.cells[cell].groundOverlay = grassOv;
+                }
                 break;
+            }
             case GroundKind::Courtyard:
                 plan.cells[cell].ground = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kGroundCourtyardBase + periodic };
                 break;

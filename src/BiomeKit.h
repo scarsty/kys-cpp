@@ -137,6 +137,10 @@ inline constexpr int kLoamOnGrassBlobBase = 120;         // 120..199 (8-neighbor
 inline constexpr int kLoamOnGrassStraightAltBase = 200;  // 200..203 (parity-1 N/E/S/W S-curve)
 inline constexpr int kGrassOnLoamBlobBase = 204;         // 204..283 (8-neighbor corner code 1..80)
 inline constexpr int kGrassOnLoamStraightAltBase = 284;  // 284..287 (parity-1 N/E/S/W S-curve)
+inline constexpr int kLoamOnDirtBlobBase = 288;          // 288..367 (8-neighbor corner code 1..80)
+inline constexpr int kLoamOnDirtStraightAltBase = 368;   // 368..371 (parity-1 N/E/S/W S-curve)
+inline constexpr int kDirtOnLoamBlobBase = 372;          // 372..451 (8-neighbor corner code 1..80)
+inline constexpr int kDirtOnLoamStraightAltBase = 452;   // 452..455 (parity-1 N/E/S/W S-curve)
 }    // namespace SectKitSprite
 
 namespace SnowKitSprite
@@ -175,6 +179,7 @@ struct BiomeKitCellLayers
 {
     BiomeKitSpriteRef ground;
     BiomeKitSpriteRef groundOverlay;
+    BiomeKitSpriteRef groundSecondaryOverlay;
     BiomeKitSpriteRef foregroundPrimary;
     BiomeKitSpriteRef foregroundSecondary;
     BiomeKitSpriteRef classicReplacement;

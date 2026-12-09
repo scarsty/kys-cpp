@@ -416,6 +416,55 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(plan->at(37, 41).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinWallBase + 5 });
         CHECK(plan->at(37, 41).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinPlaque });
         CHECK_FALSE(plan->at(37, 40).foregroundSecondary.valid());
+
+        // Direct dirt-loam boundary (e.g. Field 8 loam (26,40) vs dirt (26,41)) blends directly between dirt and loam with zero green grass fringe,
+        // and triple-junction cells touching grass + dirt + loam layer grass smoothly in groundSecondaryOverlay.
+        auto soilMix = makeEmptyBattlefield(8);
+        for (int y = 38; y <= 43; ++y)
+        {
+            for (int x = 24; x <= 28; ++x)
+            {
+                setEarth(soilMix, x, y, (y <= 40) ? 50 : 10);    // loam on y=38..40, packed dirt on y=41..43
+            }
+        }
+        // Surround perimeter with grass (76) so (25..27, 40..41) is pure dirt-loam while (24, 40) & (24, 41) are triple junctions.
+        for (int y = 37; y <= 44; ++y)
+        {
+            for (int x = 23; x <= 29; ++x)
+            {
+                if (x < 24 || x > 28 || y < 38 || y > 43)
+                {
+                    setEarth(soilMix, x, y, 76);
+                }
+            }
+        }
+        const auto mixPlan = resolveBattlefieldBiomeKit(soilMix);
+        REQUIRE(mixPlan.has_value());
+        // Interior direct dirt-loam edge: (26,40) loam vs (26,41) dirt — zero green grass overlay on either side.
+        const auto& loamEdge = mixPlan->at(26, 40);
+        const auto& dirtEdge = mixPlan->at(26, 41);
+        CHECK(loamEdge.groundOverlay.pack == BiomeKitPack::MountainSect);
+        CHECK(loamEdge.groundOverlay.spriteId >= SectKitSprite::kDirtOnLoamBlobBase);
+        CHECK(loamEdge.groundOverlay.spriteId < SectKitSprite::kDirtOnLoamStraightAltBase + 4);
+        CHECK_FALSE(loamEdge.groundSecondaryOverlay.valid());
+        CHECK(dirtEdge.groundOverlay.pack == BiomeKitPack::MountainSect);
+        CHECK(dirtEdge.groundOverlay.spriteId >= SectKitSprite::kLoamOnDirtBlobBase);
+        CHECK(dirtEdge.groundOverlay.spriteId < SectKitSprite::kLoamOnDirtStraightAltBase + 4);
+        CHECK_FALSE(dirtEdge.groundSecondaryOverlay.valid());
+
+        // Triple-junction cells (24, 40) loam and (24, 41) dirt touch both the other soil and grass.
+        const auto& loamTriple = mixPlan->at(24, 40);
+        const auto& dirtTriple = mixPlan->at(24, 41);
+        CHECK(loamTriple.groundOverlay.pack == BiomeKitPack::MountainSect);
+        CHECK(loamTriple.groundOverlay.spriteId >= SectKitSprite::kDirtOnLoamBlobBase);
+        CHECK(loamTriple.groundSecondaryOverlay.pack == BiomeKitPack::MountainSect);
+        CHECK(loamTriple.groundSecondaryOverlay.spriteId >= SectKitSprite::kGrassOnLoamBlobBase);
+        CHECK(loamTriple.groundSecondaryOverlay.spriteId < SectKitSprite::kGrassOnLoamStraightAltBase + 4);
+        CHECK(dirtTriple.groundOverlay.pack == BiomeKitPack::MountainSect);
+        CHECK(dirtTriple.groundOverlay.spriteId >= SectKitSprite::kLoamOnDirtBlobBase);
+        CHECK(dirtTriple.groundSecondaryOverlay.pack == BiomeKitPack::SharedNature);
+        CHECK(dirtTriple.groundSecondaryOverlay.spriteId >= NatureKitSprite::kGrassOnEarthBlobBase);
+        CHECK(dirtTriple.groundSecondaryOverlay.spriteId < NatureKitSprite::kGrassOnEarthStraightAltBase + 4);
     }
 
     // Field 20: Emei stone-hall pillar binding, X-axis 2x1 hall throne/tables, and meditation cushion.
