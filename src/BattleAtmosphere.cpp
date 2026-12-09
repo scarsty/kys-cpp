@@ -609,13 +609,16 @@ void BattleAtmosphere::buildCastShadows(
 
                 if (layout == BattleShadowLayout::Paper25D)
                 {
-                    // Match exact Paper 2.5D extruded wall footprints so fence/balustrade/wall shadows project outside the mesh:
+                    // Match exact Paper 2.5D extruded wall footprints with one shared directional sun vector
+                    // so exposed east and south strips meet vertex-for-vertex at outer corners with zero wedge gap:
                     // cave rock occupies [x-0.5, x+0.5] x [y-0.5, y+0.5]; standard Paper walls occupy [x, x+1] x [y, y+1].
                     const bool isCaveRock = (cell.foregroundPrimary.pack == BiomeKitPack::MountainCave);
                     const float minX = isCaveRock ? (gx - 0.5f) : gx;
                     const float maxX = isCaveRock ? (gx + 0.5f) : (gx + 1.0f);
                     const float minY = isCaveRock ? (gy - 0.5f) : gy;
                     const float maxY = isCaveRock ? (gy + 0.5f) : (gy + 1.0f);
+                    const float sunDx = isTall ? 1.55f : 0.84f;
+                    const float sunDy = isTall ? 0.85f : 0.46f;
                     if (!hasE)
                     {
                         outShadows.push_back({
@@ -624,8 +627,8 @@ void BattleAtmosphere::buildCastShadows(
                             .edgeY0 = minY,
                             .edgeX1 = maxX,
                             .edgeY1 = maxY,
-                            .castDx = castLenE,
-                            .castDy = castSkewE,
+                            .castDx = sunDx,
+                            .castDy = sunDy,
                             .elevationPx = elevPx,
                             .alpha = baseAlpha,
                         });
@@ -638,8 +641,8 @@ void BattleAtmosphere::buildCastShadows(
                             .edgeY0 = maxY,
                             .edgeX1 = maxX,
                             .edgeY1 = maxY,
-                            .castDx = castSkewS,
-                            .castDy = castLenS,
+                            .castDx = sunDx,
+                            .castDy = sunDy,
                             .elevationPx = elevPx,
                             .alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f)),
                         });

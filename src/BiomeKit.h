@@ -205,6 +205,8 @@ struct BiomeKitSpriteRef
     bool operator==(const BiomeKitSpriteRef&) const = default;
 };
 
+BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int ty);
+
 struct BiomeKitCellLayers
 {
     BiomeKitSpriteRef ground;

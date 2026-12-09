@@ -430,63 +430,7 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     {
         auto remapPeriodicGround = [](KysChess::BiomeKitSpriteRef ref, int ix, int iy) -> KysChess::BiomeKitSpriteRef
         {
-            const int periodic = (ix & 3) + (iy & 3) * 4;
-            if (ref.pack == KysChess::BiomeKitPack::SharedNature)
-            {
-                if (ref.spriteId >= KysChess::NatureKitSprite::kGroundGrassBase
-                    && ref.spriteId < KysChess::NatureKitSprite::kGroundGrassBase + 16)
-                {
-                    return { ref.pack, KysChess::NatureKitSprite::kGroundGrassBase + periodic };
-                }
-                if (ref.spriteId >= KysChess::NatureKitSprite::kGroundDirtBase
-                    && ref.spriteId < KysChess::NatureKitSprite::kGroundDirtBase + 16)
-                {
-                    return { ref.pack, KysChess::NatureKitSprite::kGroundDirtBase + periodic };
-                }
-            }
-            else if (ref.pack == KysChess::BiomeKitPack::PalaceEstate)
-            {
-                if (ref.spriteId >= KysChess::PalaceKitSprite::kGroundCourtyardBase
-                    && ref.spriteId < KysChess::PalaceKitSprite::kGroundCourtyardBase + 16)
-                {
-                    return { ref.pack, KysChess::PalaceKitSprite::kGroundCourtyardBase + periodic };
-                }
-                if (ref.spriteId >= KysChess::PalaceKitSprite::kGroundTerraceBase
-                    && ref.spriteId < KysChess::PalaceKitSprite::kGroundTerraceBase + 16)
-                {
-                    return { ref.pack, KysChess::PalaceKitSprite::kGroundTerraceBase + periodic };
-                }
-                if (ref.spriteId >= KysChess::PalaceKitSprite::kGroundCarpetBase
-                    && ref.spriteId < KysChess::PalaceKitSprite::kGroundCarpetBase + 16)
-                {
-                    return { ref.pack, KysChess::PalaceKitSprite::kGroundCarpetBase + periodic };
-                }
-            }
-            else if (ref.pack == KysChess::BiomeKitPack::MountainSect)
-            {
-                if (ref.spriteId >= KysChess::SectKitSprite::kGroundLoamBase
-                    && ref.spriteId < KysChess::SectKitSprite::kGroundLoamBase + 16)
-                {
-                    return { ref.pack, KysChess::SectKitSprite::kGroundLoamBase + periodic };
-                }
-            }
-            else if (ref.pack == KysChess::BiomeKitPack::SnowMountain)
-            {
-                if (ref.spriteId >= KysChess::SnowKitSprite::kGroundSnowBase
-                    && ref.spriteId < KysChess::SnowKitSprite::kGroundSnowBase + 16)
-                {
-                    return { ref.pack, KysChess::SnowKitSprite::kGroundSnowBase + periodic };
-                }
-            }
-            else if (ref.pack == KysChess::BiomeKitPack::MountainCave)
-            {
-                if (ref.spriteId >= KysChess::CaveKitSprite::kGroundCaveFloorBase
-                    && ref.spriteId < KysChess::CaveKitSprite::kGroundCaveFloorBase + 16)
-                {
-                    return { ref.pack, KysChess::CaveKitSprite::kGroundCaveFloorBase + periodic };
-                }
-            }
-            return ref;
+            return KysChess::remapPeriodicBiomeKitGround(ref, ix, iy);
         };
         TextureManager::RenderInfo info{};
         info.zoom_x = KysChess::kBiomeKitSpriteScale;

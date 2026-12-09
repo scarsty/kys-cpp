@@ -57,6 +57,16 @@ TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][bio
     CHECK_FALSE(validateBiomeKitSchemaContent(""));
     CHECK_FALSE(validateBiomeKitSchemaContent("biome-kit-v2\n"));
 
+    // Paper 2.5D border extension remaps all MountainSect 4x4 ground sets (including bluestone, temple stone, granite, wood).
+    CHECK(remapPeriodicBiomeKitGround({ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + 3 }, 64, 32)
+        == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase });
+    CHECK(remapPeriodicBiomeKitGround({ BiomeKitPack::MountainSect, SectKitSprite::kGroundTempleStoneBase }, 65, 33)
+        == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundTempleStoneBase + 5 });
+    CHECK(remapPeriodicBiomeKitGround({ BiomeKitPack::MountainSect, SectKitSprite::kGroundGraniteRidgeBase }, -1, -1)
+        == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundGraniteRidgeBase + 15 });
+    CHECK(remapPeriodicBiomeKitGround({ BiomeKitPack::MountainSect, SectKitSprite::kGroundWoodPlankBase }, 66, 32)
+        == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundWoodPlankBase + 2 });
+
     const auto packs23 = requiredBiomeKitPacksForBattlefield(23);
     REQUIRE(packs23.size() == 2);
     CHECK(packs23[0] == BiomeKitPack::PalaceEstate);

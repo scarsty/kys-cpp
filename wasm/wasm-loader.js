@@ -234,7 +234,10 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
             }
             add(normPath + '/index.txt');
             add(normPath + '/index.ka');
-            if (id < 0) add(normPath + '/fightframe.txt');
+            if (id < 0) {
+                add(normPath + '/fightframe.txt');
+                add(normPath + '/kit_schema.txt');
+            }
             if (id >= 0) {
                 for (const suffix of ['', ...Array.from({length: 10}, (_, i) => '_' + i)]) {
                     add(normPath + '/' + id + suffix + '.webp');

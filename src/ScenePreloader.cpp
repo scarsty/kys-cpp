@@ -14,6 +14,7 @@
 #include "Widget.h"
 #include "Save.h"
 #include "TextureManager.h"
+#include "filefunc.h"
 
 #include <algorithm>
 #include <chrono>
@@ -52,11 +53,20 @@ bool groupPassesSchemaValidation(const std::string& groupName, const TextureGrou
     {
         return true;
     }
-    if (!group.info_.zip.opened())
+    const std::string filename(KysChess::kBiomeKitSchemaFilename);
+    std::string schema;
+    if (group.info_.zip.opened())
     {
-        return false;
+        schema = group.info_.zip.readFile(filename);
     }
-    const std::string schema = group.info_.zip.readFile(std::string(KysChess::kBiomeKitSchemaFilename));
+    else if (group.info_.atlas.opened())
+    {
+        schema = group.info_.atlas.readFile(filename);
+    }
+    else
+    {
+        schema = filefunc::readFileToString(group.info_.path + "/" + filename);
+    }
     return KysChess::validateBiomeKitSchemaContent(schema);
 }
 

@@ -321,6 +321,46 @@ bool validateBiomeKitSchemaContent(std::string_view content)
     return content == kBiomeKitExpectedSchemaTag;
 }
 
+BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int ty)
+{
+    const int periodic = ((tx % 4) + 4) % 4 + (((ty % 4) + 4) % 4) * 4;
+    auto remapRange = [&](int base) -> std::optional<BiomeKitSpriteRef> {
+        if (ref.spriteId >= base && ref.spriteId < base + 16)
+        {
+            return BiomeKitSpriteRef{ ref.pack, base + periodic };
+        }
+        return std::nullopt;
+    };
+    switch (ref.pack)
+    {
+    case BiomeKitPack::SharedNature:
+        if (auto r = remapRange(NatureKitSprite::kGroundGrassBase)) return *r;
+        if (auto r = remapRange(NatureKitSprite::kGroundDirtBase)) return *r;
+        break;
+    case BiomeKitPack::PalaceEstate:
+        if (auto r = remapRange(PalaceKitSprite::kGroundCourtyardBase)) return *r;
+        if (auto r = remapRange(PalaceKitSprite::kGroundTerraceBase)) return *r;
+        if (auto r = remapRange(PalaceKitSprite::kGroundCarpetBase)) return *r;
+        break;
+    case BiomeKitPack::MountainSect:
+        if (auto r = remapRange(SectKitSprite::kGroundLoamBase)) return *r;
+        if (auto r = remapRange(SectKitSprite::kGroundWoodPlankBase)) return *r;
+        if (auto r = remapRange(SectKitSprite::kGroundBluestoneBase)) return *r;
+        if (auto r = remapRange(SectKitSprite::kGroundTempleStoneBase)) return *r;
+        if (auto r = remapRange(SectKitSprite::kGroundGraniteRidgeBase)) return *r;
+        break;
+    case BiomeKitPack::SnowMountain:
+        if (auto r = remapRange(SnowKitSprite::kGroundSnowBase)) return *r;
+        break;
+    case BiomeKitPack::MountainCave:
+        if (auto r = remapRange(CaveKitSprite::kGroundCaveFloorBase)) return *r;
+        break;
+    case BiomeKitPack::None:
+        break;
+    }
+    return ref;
+}
+
 const BiomeKitCellLayers& BiomeKitScenePlan::at(int x, int y) const
 {
     return cells[idx(x, y)];

@@ -169,6 +169,27 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         }
         CHECK(foundMiddleEast);
 
+        // Exposed outer balustrade corner (20,22) exposes both east and south faces with one shared sun vector
+        // so both strips meet at the exact same outer corner vertex with zero wedge gap.
+        const BattleCastShadow* cornerEast = nullptr;
+        const BattleCastShadow* cornerSouth = nullptr;
+        for (const auto& s : paperShadows)
+        {
+            if (s.shape != BattleShadowShape::WallStrip) continue;
+            if (std::abs(s.edgeX0 - 21.0f) < 1e-4f && std::abs(s.edgeY0 - 22.0f) < 1e-4f && std::abs(s.edgeY1 - 23.0f) < 1e-4f)
+            {
+                cornerEast = &s;
+            }
+            if (std::abs(s.edgeY0 - 23.0f) < 1e-4f && std::abs(s.edgeX0 - 20.0f) < 1e-4f && std::abs(s.edgeX1 - 21.0f) < 1e-4f)
+            {
+                cornerSouth = &s;
+            }
+        }
+        REQUIRE(cornerEast != nullptr);
+        REQUIRE(cornerSouth != nullptr);
+        CHECK(std::abs((cornerEast->edgeX1 + cornerEast->castDx) - (cornerSouth->edgeX1 + cornerSouth->castDx)) < 1e-4f);
+        CHECK(std::abs((cornerEast->edgeY1 + cornerEast->castDy) - (cornerSouth->edgeY1 + cornerSouth->castDy)) < 1e-4f);
+
         ChessBattlefieldDefinition caveBf;
         caveBf.id = 16;
         caveBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
