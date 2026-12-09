@@ -67,7 +67,23 @@ bool groupPassesSchemaValidation(const std::string& groupName, const TextureGrou
     {
         schema = filefunc::readFileToString(group.info_.path + "/" + filename);
     }
-    return KysChess::validateBiomeKitSchemaContent(schema);
+    if (!KysChess::validateBiomeKitSchemaContent(schema))
+    {
+        return false;
+    }
+    if (groupName == KysChess::biomeKitTextureGroup(KysChess::BiomeKitPack::MountainSect))
+    {
+        for (const int requiredId : { KysChess::SectKitSprite::kWarBanner, KysChess::SectKitSprite::kWarBannerFlip })
+        {
+            if (requiredId < 0 || static_cast<std::size_t>(requiredId) >= group.group_.size()
+                || !group.group_[static_cast<std::size_t>(requiredId)]
+                || !group.group_[static_cast<std::size_t>(requiredId)]->hasImage)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 LoadProgress loadPreparedTexture(

@@ -166,8 +166,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 21.0f) < 1e-4f
                 && std::abs(s.edgeY0 - 21.0f) < 1e-4f && std::abs(s.edgeY1 - 22.0f) < 1e-4f)
             {
-                CHECK(s.edgeX0 + s.castDx > 21.25f);
-                CHECK(s.castDy < -0.5f);
+                CHECK(s.edgeX0 + s.castDx0 > 21.25f);
+                CHECK(s.castDy0 < -0.5f);
                 foundMiddleEast = true;
             }
         }
@@ -191,8 +191,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         }
         REQUIRE(cornerEast != nullptr);
         REQUIRE(cornerNorth != nullptr);
-        CHECK(std::abs((cornerEast->edgeX0 + cornerEast->castDx) - (cornerNorth->edgeX1 + cornerNorth->castDx)) < 1e-4f);
-        CHECK(std::abs((cornerEast->edgeY0 + cornerEast->castDy) - (cornerNorth->edgeY1 + cornerNorth->castDy)) < 1e-4f);
+        CHECK(std::abs((cornerEast->edgeX0 + cornerEast->castDx0) - (cornerNorth->edgeX1 + cornerNorth->castDx1)) < 1e-4f);
+        CHECK(std::abs((cornerEast->edgeY0 + cornerEast->castDy0) - (cornerNorth->edgeY1 + cornerNorth->castDy1)) < 1e-4f);
 
         ChessBattlefieldDefinition caveBf;
         caveBf.id = 16;
@@ -217,7 +217,7 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 20.5f) < 1e-4f
                 && std::abs(s.edgeY0 - 19.5f) < 1e-4f && std::abs(s.edgeY1 - 20.5f) < 1e-4f)
             {
-                CHECK(s.edgeX0 + s.castDx > 21.0f);
+                CHECK(s.edgeX0 + s.castDx0 > 21.0f);
                 foundCaveHalfCell = true;
             }
         }
@@ -296,7 +296,7 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
     const auto profile = BattleAtmosphere::profileForBattlefield(23);
     const std::vector<BattleCastShadow> edgeShadows{
         { .shape = BattleShadowShape::RadialEllipse, .gridX = 63.85f, .gridY = 63.5f, .halfGridX = 1.5f, .halfGridY = 1.5f, .alpha = 68 },
-        { .shape = BattleShadowShape::WallStrip, .edgeX0 = 63.1f, .edgeY0 = 62.5f, .edgeX1 = 63.1f, .edgeY1 = 63.5f, .castDx = 1.75f, .castDy = 0.36f, .alpha = 140 },
+        { .shape = BattleShadowShape::WallStrip, .edgeX0 = 63.1f, .edgeY0 = 62.5f, .edgeX1 = 63.1f, .edgeY1 = 63.5f, .castDx0 = 1.75f, .castDy0 = 0.36f, .castDx1 = 1.75f, .castDy1 = 0.36f, .alpha = 140 },
     };
     std::vector<BattleGroundQuad> quads;
     BattleAtmosphere::buildCastShadowQuads(edgeShadows, profile, quads);
@@ -935,7 +935,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 && s.edgeY0 >= 19.70f && s.edgeY1 <= 20.30f)
             {
                 // Unblocked tall east cast would be 0.62 + 0.42 = 1.04; blocked by (21,19) must shorten cleanly.
-                if (s.castDx < 0.98f && std::abs(s.castDy) < 1.15f)
+                if (std::min(s.castDx0, s.castDx1) < 0.98f && std::min(std::abs(s.castDy0), std::abs(s.castDy1)) < 1.15f)
                 {
                     foundClippedStrip = true;
                 }
@@ -969,7 +969,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 {
                     foundArmpitEast = true;
                 }
-                if (std::abs(s.edgeY0 - 24.06f) < 0.05f && s.edgeX0 <= 20.25f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
+                if (std::abs(s.edgeY0 - 24.06f) < 0.05f && s.edgeX0 >= 19.79f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
                 {
                     foundArmpitNorth = true;
                 }
@@ -1032,12 +1032,30 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 }
             }
             REQUIRE(north20 != nullptr);
-            CHECK(std::abs(north20->castDx - 0.62f) < 1e-4f);
-            CHECK(std::abs(north20->castDy - (-1.24f)) < 1e-4f);
+            CHECK(std::abs(north20->castDx0 - 0.62f) < 1e-4f);
+            CHECK(std::abs(north20->castDy0 - (-1.24f)) < 1e-4f);
+            CHECK(std::abs(north20->castDx1 - 0.62f) < 1e-4f);
+            CHECK(std::abs(north20->castDy1 - (-1.24f)) < 1e-4f);
         }
 
-        // 6b. Corner blocker at (21,19): right sub-strips of (20,20)'s north edge clip before crossing into [21,22]x[19,20],
-        // while left sub-strips over open ground stay full length.
+        // Helper verifying NO point (far corner 0, far corner 1, or midpoint) of an emitted strip enters blocker [bx, bx+1] x [by, by+1].
+        auto assertStripOutsideBlocker = [](const BattleCastShadow& s, float bx, float by) {
+            const float x0 = s.edgeX0 + s.castDx0;
+            const float y0 = s.edgeY0 + s.castDy0;
+            const float x1 = s.edgeX1 + s.castDx1;
+            const float y1 = s.edgeY1 + s.castDy1;
+            const float xm = 0.5f * (x0 + x1);
+            const float ym = 0.5f * (y0 + y1);
+            auto inside = [&](float px, float py) {
+                return px > bx + 1e-4f && px < bx + 1.0f - 1e-4f && py > by + 1e-4f && py < by + 1.0f - 1e-4f;
+            };
+            CHECK_FALSE(inside(x0, y0));
+            CHECK_FALSE(inside(x1, y1));
+            CHECK_FALSE(inside(xm, ym));
+        };
+
+        // 6b. Corner blocker at (21,19): full width of every right sub-strip from (20,20)'s north face terminates
+        // strictly outside [21,22]x[19,20], while left sub-strips over open ground stay full length.
         {
             const auto bfCorner = makePaperWallBf({ { 20, 20 }, { 21, 20 }, { 21, 19 } });
             const auto planCorner = resolveBattlefieldBiomeKit(bfCorner);
@@ -1051,16 +1069,21 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             for (const auto& s : shadowsCorner)
             {
                 if (s.shape != BattleShadowShape::WallStrip || std::abs(s.edgeY0 - 20.0f) > 1e-4f) continue;
-                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.51f)
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 21.01f)
                 {
-                    if (std::abs(s.castDy - (-1.24f)) < 1e-4f) leftFullLength = true;
+                    assertStripOutsideBlocker(s, 21.0f, 19.0f);
                 }
-                if (s.edgeX0 >= 20.49f && s.edgeX1 <= 21.01f)
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.26f)
                 {
-                    // Midpoint of this right sub-strip must terminate before crossing past blocker (21,19).
-                    const float midX = 0.5f * (s.edgeX0 + s.edgeX1);
-                    CHECK(midX + s.castDx <= 21.01f);
-                    CHECK(std::abs(s.castDy) < 1.0f);
+                    if (std::abs(s.castDy0 - (-1.24f)) < 1e-4f && std::abs(s.castDy1 - (-1.24f)) < 1e-4f)
+                    {
+                        leftFullLength = true;
+                    }
+                }
+                if (s.edgeX0 >= 20.74f && s.edgeX1 <= 21.01f)
+                {
+                    CHECK(s.edgeX1 + s.castDx1 <= 21.0001f);
+                    CHECK(std::abs(s.castDy1) < 1e-3f);
                     rightClippedBeforeBlocker = true;
                 }
             }
@@ -1069,7 +1092,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         }
 
         // 6c. Distant partial blocker at (21,18): left sub-strips over open ground keep full length,
-        // while right sub-strips targeting (21,18) clip cleanly before entering it.
+        // while right sub-strips targeting (21,18) clip cleanly with full width outside [21,22]x[18,19].
         {
             const auto bfFar = makePaperWallBf({ { 20, 20 }, { 21, 20 }, { 21, 18 } });
             const auto planFar = resolveBattlefieldBiomeKit(bfFar);
@@ -1083,11 +1106,17 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             for (const auto& s : shadowsFar)
             {
                 if (s.shape != BattleShadowShape::WallStrip || std::abs(s.edgeY0 - 20.0f) > 1e-4f) continue;
-                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.51f && std::abs(s.castDy - (-1.24f)) < 1e-4f)
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 21.01f)
+                {
+                    assertStripOutsideBlocker(s, 21.0f, 18.0f);
+                }
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.26f
+                    && std::abs(s.castDy0 - (-1.24f)) < 1e-4f && std::abs(s.castDy1 - (-1.24f)) < 1e-4f)
                 {
                     leftFullLength = true;
                 }
-                if (s.edgeX0 >= 20.49f && s.edgeX1 <= 21.01f && std::abs(s.castDy) < 1.15f)
+                if (s.edgeX0 >= 20.49f && s.edgeX1 <= 21.01f
+                    && std::min(std::abs(s.castDy0), std::abs(s.castDy1)) < 1.15f)
                 {
                     rightClipped = true;
                 }

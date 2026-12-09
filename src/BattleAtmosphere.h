@@ -96,13 +96,15 @@ struct BattleCastShadow
     float gridY{};
     float halfGridX{};
     float halfGridY{};
-    // WallStrip: base edge (edgeX0, edgeY0)..(edgeX1, edgeY1) extruded by (castDx, castDy) in grid space.
+    // WallStrip: base edge (edgeX0, edgeY0)..(edgeX1, edgeY1) extruded by (castDx0, castDy0) at edge0 and (castDx1, castDy1) at edge1.
     float edgeX0{};
     float edgeY0{};
     float edgeX1{};
     float edgeY1{};
-    float castDx{};
-    float castDy{};
+    float castDx0{};
+    float castDy0{};
+    float castDx1{};
+    float castDy1{};
     float elevationPx{};
     std::uint8_t alpha{};
 };

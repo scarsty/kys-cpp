@@ -617,24 +617,38 @@ void BattleAtmosphere::buildCastShadows(
         if (ly > 0.0f && std::abs(lx) <= kClassicWallHalfW && isBlockedNeighbor(cx, cy + 1)) return true;
         return false;
     };
-    // March a single ray from (startX, startY) along (dx, dy) and return the fraction [0..1]
-    // before hitting any perpendicular tall wall footprint.
+    // March a single ray from (startX, startY) along (dx, dy) with binary refinement and return the conservative
+    // fraction [0..1] strictly before entering any perpendicular tall wall footprint.
     auto marchWallRayScale = [&](int originX, int originY, float startX, float startY, float dx, float dy) -> float {
         constexpr int kSteps = 16;
-        float prevT = 0.0f;
+        float lo = 0.0f;
         for (int s = 1; s <= kSteps; ++s)
         {
-            const float t = static_cast<float>(s) / static_cast<float>(kSteps);
-            if (isTallWallBlockingSample(originX, originY, startX + dx * t, startY + dy * t))
+            const float hi = static_cast<float>(s) / static_cast<float>(kSteps);
+            if (isTallWallBlockingSample(originX, originY, startX + dx * hi, startY + dy * hi))
             {
-                return prevT;
+                float a = lo;
+                float b = hi;
+                for (int iter = 0; iter < 6; ++iter)
+                {
+                    const float mid = 0.5f * (a + b);
+                    if (isTallWallBlockingSample(originX, originY, startX + dx * mid, startY + dy * mid))
+                    {
+                        b = mid;
+                    }
+                    else
+                    {
+                        a = mid;
+                    }
+                }
+                return std::max(0.0f, a - 1e-3f);
             }
-            prevT = t;
+            lo = hi;
         }
         return 1.0f;
     };
-    // Subdivide an exposed wall edge into sub-strips, clipping each sub-strip independently against
-    // tall blockers and merging contiguous equal-scale runs (so unobstructed walls stay 1 single quad).
+    // Subdivide an exposed wall edge into sub-strips, evaluating exact ray reach at every knot AND midpoint
+    // so neither edge nor interior of any emitted trapezoid penetrates a blocking wall footprint.
     auto emitClippedWallStrip = [&](
         int originX,
         int originY,
@@ -649,54 +663,76 @@ void BattleAtmosphere::buildCastShadows(
         float extraDx,
         float extraDy,
         float elevPx,
-        std::uint8_t alpha,
-        std::optional<float> firstSliceScaleOverride = std::nullopt,
-        std::optional<float> lastSliceScaleOverride = std::nullopt) {
+        std::uint8_t alpha) {
         constexpr int kSlices = 4;
-        std::array<float, kSlices> scales{};
+        std::array<float, kSlices + 1> knotScales{};
+        bool allFull = true;
+        for (int k = 0; k <= kSlices; ++k)
+        {
+            const float u = static_cast<float>(k) / static_cast<float>(kSlices);
+            const float sx = e0x + (e1x - e0x) * u + rayOffsetX;
+            const float sy = e0y + (e1y - e0y) * u + rayOffsetY;
+            const float sc = marchWallRayScale(originX, originY, sx, sy, rayDx, rayDy);
+            knotScales[static_cast<std::size_t>(k)] = sc;
+            if (sc < 1.0f - 1e-4f) allFull = false;
+        }
+        std::array<float, kSlices> midScales{};
         for (int k = 0; k < kSlices; ++k)
         {
-            if (k == 0 && firstSliceScaleOverride)
-            {
-                scales[static_cast<std::size_t>(k)] = *firstSliceScaleOverride;
-                continue;
-            }
-            if (k == kSlices - 1 && lastSliceScaleOverride)
-            {
-                scales[static_cast<std::size_t>(k)] = *lastSliceScaleOverride;
-                continue;
-            }
             const float u = (static_cast<float>(k) + 0.5f) / static_cast<float>(kSlices);
             const float sx = e0x + (e1x - e0x) * u + rayOffsetX;
             const float sy = e0y + (e1y - e0y) * u + rayOffsetY;
-            scales[static_cast<std::size_t>(k)] = marchWallRayScale(originX, originY, sx, sy, rayDx, rayDy);
+            const float sc = marchWallRayScale(originX, originY, sx, sy, rayDx, rayDy);
+            midScales[static_cast<std::size_t>(k)] = sc;
+            if (sc < 1.0f - 1e-4f) allFull = false;
         }
-        int runStart = 0;
-        while (runStart < kSlices)
+        if (allFull)
         {
-            const float runScale = scales[static_cast<std::size_t>(runStart)];
-            int runEnd = runStart + 1;
-            while (runEnd < kSlices && std::abs(scales[static_cast<std::size_t>(runEnd)] - runScale) < 1e-4f)
+            outShadows.push_back({
+                .shape = BattleShadowShape::WallStrip,
+                .edgeX0 = e0x,
+                .edgeY0 = e0y,
+                .edgeX1 = e1x,
+                .edgeY1 = e1y,
+                .castDx0 = rayDx + extraDx,
+                .castDy0 = rayDy + extraDy,
+                .castDx1 = rayDx + extraDx,
+                .castDy1 = rayDy + extraDy,
+                .elevationPx = elevPx,
+                .alpha = alpha,
+            });
+            return;
+        }
+        for (int k = 0; k < kSlices; ++k)
+        {
+            float s0 = knotScales[static_cast<std::size_t>(k)];
+            float s1 = knotScales[static_cast<std::size_t>(k + 1)];
+            const float sMid = midScales[static_cast<std::size_t>(k)];
+            // If an obstacle intrudes strictly inside the sub-strip, conservatively clamp the endpoints.
+            if (sMid + 1e-3f < 0.5f * (s0 + s1))
             {
-                ++runEnd;
+                s0 = std::min(s0, sMid);
+                s1 = std::min(s1, sMid);
             }
-            if (runScale > 1e-3f)
+            if (s0 <= 1e-3f && s1 <= 1e-3f)
             {
-                const float u0 = static_cast<float>(runStart) / static_cast<float>(kSlices);
-                const float u1 = static_cast<float>(runEnd) / static_cast<float>(kSlices);
-                outShadows.push_back({
-                    .shape = BattleShadowShape::WallStrip,
-                    .edgeX0 = e0x + (e1x - e0x) * u0,
-                    .edgeY0 = e0y + (e1y - e0y) * u0,
-                    .edgeX1 = e0x + (e1x - e0x) * u1,
-                    .edgeY1 = e0y + (e1y - e0y) * u1,
-                    .castDx = rayDx * runScale + extraDx,
-                    .castDy = rayDy * runScale + extraDy,
-                    .elevationPx = elevPx,
-                    .alpha = alpha,
-                });
+                continue;
             }
-            runStart = runEnd;
+            const float u0 = static_cast<float>(k) / static_cast<float>(kSlices);
+            const float u1 = static_cast<float>(k + 1) / static_cast<float>(kSlices);
+            outShadows.push_back({
+                .shape = BattleShadowShape::WallStrip,
+                .edgeX0 = e0x + (e1x - e0x) * u0,
+                .edgeY0 = e0y + (e1y - e0y) * u0,
+                .edgeX1 = e0x + (e1x - e0x) * u1,
+                .edgeY1 = e0y + (e1y - e0y) * u1,
+                .castDx0 = rayDx * s0 + extraDx,
+                .castDy0 = rayDy * s0 + extraDy,
+                .castDx1 = rayDx * s1 + extraDx,
+                .castDy1 = rayDy * s1 + extraDy,
+                .elevationPx = elevPx,
+                .alpha = alpha,
+            });
         }
     };
     const bool hasHeights = buildingHeights.size() >= static_cast<std::size_t>(BiomeKitScenePlan::kCellCount)
@@ -785,28 +821,19 @@ void BattleAtmosphere::buildCastShadows(
                     const float maxX = isCaveRock ? (gx + 0.5f) : (gx + 1.0f);
                     const float minY = isCaveRock ? (gy - 0.5f) : gy;
                     const float maxY = isCaveRock ? (gy + 0.5f) : (gy + 1.0f);
-                    std::optional<float> cornerScale;
-                    if (!hasE && !hasN)
-                    {
-                        // Keep the outer NE corner slices (east slice 0 and north slice 3) sharing one cast scale
-                        // so both strips meet vertex-for-vertex at (maxX + dx, minY + dy) with zero wedge gap.
-                        const float sE0 = marchWallRayScale(x, y, maxX, minY + (maxY - minY) * 0.125f, sunDx, sunDy);
-                        const float sN3 = marchWallRayScale(x, y, maxX - (maxX - minX) * 0.125f, minY, sunDx, sunDy);
-                        cornerScale = std::min(sE0, sN3);
-                    }
                     if (!hasE)
                     {
                         emitClippedWallStrip(
                             x, y, maxX, minY, maxX, maxY,
                             0.0f, 0.0f, sunDx, sunDy, 0.0f, 0.0f,
-                            elevPx, baseAlpha, cornerScale, std::nullopt);
+                            elevPx, baseAlpha);
                     }
                     if (!hasN)
                     {
                         emitClippedWallStrip(
                             x, y, minX, minY, maxX, minY,
                             0.0f, 0.0f, sunDx, sunDy, 0.0f, 0.0f,
-                            elevPx, northAlpha, std::nullopt, cornerScale);
+                            elevPx, northAlpha);
                     }
                     continue;
                 }
@@ -906,14 +933,14 @@ void BattleAtmosphere::buildCastShadowQuads(
         {
             const std::array<float, 4> gx{
                 std::clamp(s.edgeX0, 0.0f, kGridF),
-                std::clamp(s.edgeX0 + s.castDx, 0.0f, kGridF),
-                std::clamp(s.edgeX1 + s.castDx, 0.0f, kGridF),
+                std::clamp(s.edgeX0 + s.castDx0, 0.0f, kGridF),
+                std::clamp(s.edgeX1 + s.castDx1, 0.0f, kGridF),
                 std::clamp(s.edgeX1, 0.0f, kGridF),
             };
             const std::array<float, 4> gy{
                 std::clamp(s.edgeY0, 0.0f, kGridF),
-                std::clamp(s.edgeY0 + s.castDy, 0.0f, kGridF),
-                std::clamp(s.edgeY1 + s.castDy, 0.0f, kGridF),
+                std::clamp(s.edgeY0 + s.castDy0, 0.0f, kGridF),
+                std::clamp(s.edgeY1 + s.castDy1, 0.0f, kGridF),
                 std::clamp(s.edgeY1, 0.0f, kGridF),
             };
             BattleGroundQuad q{};

@@ -413,6 +413,8 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
 std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource() const
 {
     if (!group_info_) return std::nullopt;
+    // Required multi-frame animated props must load through the multi-frame validator, never a single-frame shortcut.
+    if (requiredMultiFrameCount(*group_info_, num_) > 1) return std::nullopt;
     const bool fightSprite = group_info_->path.contains("/fight/");
     return readFrameSource(*group_info_, std::to_string(num_), fightSprite);
 }
@@ -462,15 +464,20 @@ void TextureWarpper::load(bool optional)
             return true;
         };
 
-        if (const auto singleSource = readFrameSource(*group_info_, base, fightSprite))
+        const int minFrames = requiredMultiFrameCount(*group_info_, num_);
+        if (minFrames <= 1)
         {
-            const auto decoded = decodeRawSource(*singleSource);
-            if (decoded.rgba && uploadSlot(decoded, 0, true))
+            if (const auto singleSource = readFrameSource(*group_info_, base, fightSprite))
             {
-                count = 1;
+                const auto decoded = decodeRawSource(*singleSource);
+                if (decoded.rgba && uploadSlot(decoded, 0, true))
+                {
+                    count = 1;
+                }
             }
         }
-        else
+        if (count <= 1 && !tex[0] && !isUploadPending()
+            && (minFrames > 1 || !readFrameSource(*group_info_, base, fightSprite)))
         {
             // Decode every numbered frame before uploading so a corrupt, empty, or gapped multi-frame asset fails preload
             // instead of silently truncating to a partial animation.
@@ -514,7 +521,6 @@ void TextureWarpper::load(bool optional)
                 }
                 decodedFrames.push_back(std::move(decoded));
             }
-            const int minFrames = requiredMultiFrameCount(*group_info_, num_);
             if (!multiFrameCorrupt && static_cast<int>(decodedFrames.size()) >= minFrames)
             {
                 bool uploadOk = true;

@@ -355,8 +355,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         ? frameIndex : 0;
     drawAdditiveTextureMesh(texture.getTexture(resolvedFrame), drawDest, offsetSource(texture.sourceOrigin(resolvedFrame)),
         drawDiffuse, drawIndices, lit_indices_);
-    if (!anyScatter) return;
-    if (resolvedFrame != 0 && texture.count > 1) return;
+    if (!anyScatter || texture.count > 1) return;
     texture.createWhiteTexture();
     if (auto* mask = texture.tex_white)
         drawAdditiveTextureMesh(mask, drawDest, offsetSource(texture.whiteSourceOrigin()),
