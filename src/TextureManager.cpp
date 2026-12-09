@@ -538,6 +538,12 @@ void TextureGroup::openZip(const std::string& filename)
     zipChecked_ = true;
 }
 
+void TextureGroup::reopenZip(const std::string& filename)
+{
+    zipChecked_ = false;
+    openZip(filename);
+}
+
 void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
 {
     info_.path = path;
@@ -708,8 +714,14 @@ TextureManager::Availability TextureManager::prepareTexture(const std::string& g
             auto& pending = map_[group];
             if (pending.inited_)
             {
-                pending.refresh(load_from_path_);
-                if (pending.info_.zip.opened()) return Availability::Ready;
+                // Reopen only the ZIP first; if libzip rejects the replacement archive, wait for
+                // prepare_texture_fallback before refreshing atlas or loose metadata files.
+                pending.reopenZip(archive);
+                if (pending.info_.zip.opened())
+                {
+                    pending.refresh(load_from_path_);
+                    return Availability::Ready;
+                }
             }
             else
             {

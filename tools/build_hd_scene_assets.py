@@ -26,7 +26,7 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORK_ROOT = ROOT / "work" / "game-dev"
@@ -178,8 +178,8 @@ def render_static_scene_and_buffers(
     kind: str,
     scene_id: int,
     crop_box: tuple[int, int, int, int],
-) -> tuple[Image.Image, Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, int]:
-    """Render ground-only canvas, full static scene, crop, building layers, and building alpha mask.
+) -> tuple[Image.Image, Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
+    """Render ground-only canvas, full static scene, crop, building layers, alpha mask, and frontmost draw order.
 
     Note: Submap decorations are intentionally excluded from the baked canvas and building occluders
     because SubScene draws Decoration(x, y) after actors and events to preserve original depth order.
@@ -195,8 +195,10 @@ def render_static_scene_and_buffers(
         earth_canvas = load_existing_earth_canvas(work_root, kind, scene_id, smap, earth)
         full_canvas = earth_canvas.copy()
         bldg_total_a = np.zeros((CANVAS_H, CANVAS_W), dtype=np.uint8)
+        last_order = np.full((CANVAS_H, CANVAS_W), -1, dtype=np.int32)
         rate = TILE_W // 18  # 2
 
+        order_idx = 0
         for s in range(0, COORD_COUNT * 2 - 1):
             for x in range(max(0, s - (COORD_COUNT - 1)), min(COORD_COUNT - 1, s) + 1):
                 y = s - x
@@ -222,10 +224,14 @@ def render_static_scene_and_buffers(
                     bldg_total_a[dt : dt + ch, dl : dl + cw] = np.maximum(
                         bldg_total_a[dt : dt + ch, dl : dl + cw], sub_a
                     )
+                    last_order[dt : dt + ch, dl : dl + cw] = np.where(
+                        sub_a > 0, order_idx, last_order[dt : dt + ch, dl : dl + cw]
+                    )
+                order_idx += 1
 
         left, top, crop_w, crop_h = crop_box
         crop_im = full_canvas.crop((left, top, left + crop_w, top + crop_h)).convert("RGB")
-        return earth_canvas, full_canvas, crop_im, bldg, bldg_h, bldg_total_a, fingerprint
+        return earth_canvas, full_canvas, crop_im, bldg, bldg_h, bldg_total_a, last_order, fingerprint
     finally:
         smap.close()
 
@@ -341,7 +347,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     scene_id = args.battlefield if args.battlefield is not None else args.submap
     crop_box = (args.left, args.top, args.width, args.height)
 
-    _earth_canvas, _full_canvas, crop_im, bldg, _bldg_h, _bldg_total_a, fingerprint = render_static_scene_and_buffers(
+    _earth_canvas, _full_canvas, crop_im, bldg, _bldg_h, _bldg_total_a, _last_order, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     crop_path = out_dir / f"{kind}_{scene_id}_old_static.png"
@@ -407,7 +413,7 @@ def pack_classic_scene(
     left, top, crop_w, crop_h = crop_box
 
     # Always render fresh ground-only canvas, full static alignment reference, and building layers from current map data.
-    earth_canvas, _full_canvas, old_crop, bldg, bldg_h, bldg_total_a, fingerprint = render_static_scene_and_buffers(
+    earth_canvas, _full_canvas, old_crop, bldg, bldg_h, bldg_total_a, last_order, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     fp_hex = format_fingerprint(fingerprint)
@@ -429,14 +435,17 @@ def pack_classic_scene(
     hd_shifted_f = hd_shifted.astype(np.float32)
 
     # 1. Build pure ground-only HD backdrop so every building is composited exactly once (in the depth-ordered occluder pass).
-    # Uncovered ground inside the HD crop keeps exact aligned HD pixels; building footprints on the backdrop
-    # are filled from adjacent uncovered HD ground (falling back to classic earth deep inside opaque footprints).
+    # Erode open-ground seeds by a 7 px safety margin around building silhouettes so remastered building edges
+    # that expand slightly past the classic mask (e.g. bed/doorway slivers) never leak into the ground backdrop.
     earth_arr = np.asarray(earth_canvas.convert("RGB"), dtype=np.float32).copy()
     feather_2d = make_valid_feather_mask(crop_w, crop_h, dx_shift, dy_shift, margin=feather_margin)
     bldg_a_crop = bldg_total_a[top : top + crop_h, left : left + crop_w]
-    ground_valid = (bldg_a_crop == 0) & (feather_2d > 0.0)
+    bldg_margin_crop = (
+        np.asarray(Image.fromarray((bldg_a_crop > 0).astype(np.uint8) * 255, "L").filter(ImageFilter.MaxFilter(15))) > 0
+    )
+    ground_valid = (~bldg_margin_crop) & (feather_2d > 0.0)
     earth_crop = earth_arr[top : top + crop_h, left : left + crop_w]
-    hd_ground_clean, ground_filled = dilate_pure_rgb(hd_shifted_f, ground_valid, bldg_a_crop > 0, max_iters=24)
+    hd_ground_clean, ground_filled = dilate_pure_rgb(hd_shifted_f, ground_valid, bldg_margin_crop, max_iters=48)
     hd_ground_crop = np.where(ground_filled[..., None], hd_ground_clean, earth_crop)
 
     backdrop_arr = earth_arr.copy()
@@ -482,19 +491,21 @@ def pack_classic_scene(
     print(f"Wrote {scene_zip} entry {scene_id}.webp ({len(scene_bytes) / 1024:.1f} KiB)")
 
     # 2. Extract full-canvas per-cell cropped foreground occluder sprites into *-occluders-<id>.zip.
-    # Walk in exact reverse painter's order (front-to-back) so each cell preserves both its own exact
-    # source alpha AND uncontaminated foreground RGB (no color bleed from deeper or closer sprites).
+    # Walk in exact back-to-front painter's order while maintaining running_bg (exact composite of the
+    # ground backdrop plus all strictly deeper occluders) so high-alpha edges un-blend against the real
+    # underlying layers rather than subtracting bare ground when a deeper building sits behind them.
     occ_group = f"battle-occluders-{scene_id}" if kind == "battle" else f"smap-occluders-{scene_id}"
     occ_zip = work_root / "resource" / f"{occ_group}.zip"
 
     rate = TILE_W // 18  # 2
-    closer_a_buf = np.zeros((CANVAS_H, CANVAS_W), dtype=np.uint8)
+    running_bg = hd_ground_full.copy()
     occ_entries: dict[str, bytes] = {}
     occ_index_by_cid: dict[int, tuple[int, int]] = {}
     smap = SmapReader(work_root / "resource" / "smap.zip")
     try:
-        for s in range(COORD_COUNT * 2 - 2, -1, -1):
-            for gx in range(min(COORD_COUNT - 1, s), max(0, s - (COORD_COUNT - 1)) - 1, -1):
+        order_idx = 0
+        for s in range(0, COORD_COUNT * 2 - 1):
+            for gx in range(max(0, s - (COORD_COUNT - 1)), min(COORD_COUNT - 1, s) + 1):
                 gy = s - gx
                 tid = int(bldg[gy, gx])
                 if tid <= 0:
@@ -502,6 +513,9 @@ def pack_classic_scene(
                 im = smap.get(tid)
                 if im is None:
                     continue
+                this_order = order_idx
+                order_idx += 1
+
                 anchor_x, anchor_y = pos_whole(gx, gy)
                 bh = int(bldg_h[gy, gx]) * rate
                 sdx, sdy = smap.offset(tid)
@@ -527,16 +541,17 @@ def pack_classic_scene(
                 src_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3].astype(np.float32)
                 sub_alpha = sub_a_full[ry0:ry1, rx0:rx1]
                 f_patch = feather_full[wy0:wy1, wx0:wx1]
-                closer_patch = closer_a_buf[wy0:wy1, wx0:wx1]
+                last_order_patch = last_order[wy0:wy1, wx0:wx1]
 
                 if np.any(f_patch > 0.0):
                     # Seed from unfeathered aligned HD pixels so the crop feather is applied exactly once.
                     hd_patch = hd_aligned_full[wy0:wy1, wx0:wx1]
-                    bg_patch = hd_ground_full[wy0:wy1, wx0:wx1]
+                    bg_patch = running_bg[wy0:wy1, wx0:wx1]
                     visible = sub_alpha > 0
-                    # Unoccluded high-alpha pixels (>= 192) retain exact foreground detail; un-blend any small
-                    # (1 - a) ground contribution so compositing once over the ground-only backdrop reproduces hd_patch.
-                    seed_mask = (sub_alpha >= 192) & (closer_patch == 0) & (f_patch > 0.0)
+                    # Frontmost high-alpha pixels (>= 192) retain exact foreground detail; un-blend any small
+                    # (1 - a) contribution against running_bg (ground + deeper occluders) so single-pass
+                    # runtime compositing reproduces hd_patch accurately.
+                    seed_mask = (sub_alpha >= 192) & (last_order_patch == this_order) & (f_patch > 0.0)
                     if np.any(seed_mask):
                         a_f = np.maximum(sub_alpha.astype(np.float32) / 255.0, 192.0 / 255.0)[..., None]
                         unblended = np.clip((hd_patch - (1.0 - a_f) * bg_patch) / a_f, 0.0, 255.0)
@@ -549,9 +564,11 @@ def pack_classic_scene(
                         hd_fg * f_patch[..., None] + src_rgb * (1.0 - f_patch[..., None]), 0.0, 255.0
                     ).astype(np.uint8)
                 else:
+                    hd_fg = src_rgb
                     clean_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3]
 
-                closer_a_buf[wy0:wy1, wx0:wx1] = np.maximum(closer_patch, sub_alpha)
+                a_norm = (sub_alpha.astype(np.float32) / 255.0)[..., None]
+                running_bg[wy0:wy1, wx0:wx1] = hd_fg * a_norm + running_bg[wy0:wy1, wx0:wx1] * (1.0 - a_norm)
 
                 sub_im = Image.fromarray(np.dstack([clean_rgb, sub_alpha]), "RGBA")
                 cid_int = gy * COORD_COUNT + gx

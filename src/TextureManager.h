@@ -113,6 +113,7 @@ protected:
 
 private:
     void openZip(const std::string& filename);
+    void reopenZip(const std::string& filename);
     bool zipChecked_{};
     bool needsZipReopen_{};
 };

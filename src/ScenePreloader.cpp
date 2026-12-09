@@ -514,18 +514,13 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                         ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
                         : LoadProgress{1, 1};
                 }
-                // Rebuild pending work from the refreshed group while retaining already-uploaded GPU textures.
+                // Rebuild pending work from the refreshed group while retaining already-uploaded GPU textures,
+                // and commit the reconciled baseline progress before starting the next decode.
                 batch.emplace(texGroup->group_);
                 needsReconcile = false;
                 auto reconciled = batch->progress();
-                if (reconciled.completed == reconciled.total)
-                {
-                    reconciled.resetProgress = true;
-                    return reconciled;
-                }
-                auto stepped = batch->advance(false, policy);
-                stepped.resetProgress = true;
-                return stepped;
+                reconciled.resetProgress = true;
+                return reconciled;
             }
             const auto* texGroup = textures->getTextureGroup(group);
             if (!groupHasAnyImage(*texGroup))

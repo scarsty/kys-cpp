@@ -36,7 +36,8 @@ async function loadGzipWasm(url, imports, {onProgress, onDownloadComplete} = {})
 // never marks its empty manifest entry as usable file data.
 function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     const textures = new Map();
-    const foreground = new Set();
+    const groupNodes = new Map();
+    const foreground = new Map();
     const prefetchQueue = new Set();
     const reservations = new Map();
     const maxPrefetchBytes = 8 * 1024 * 1024;
@@ -99,6 +100,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
                 const bytes = reservations.has(node)
                     ? await readReserved(response, node, capacity)
                     : new Uint8Array(await readable.arrayBuffer());
+                if (node._loadPromise !== pending) return;
                 const reserved = reservations.get(node);
                 if (reserved !== undefined && reserved !== bytes.byteLength) {
                     prefetchBytes -= reserved - bytes.byteLength;
@@ -127,11 +129,13 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         releaseReservation(node);
         if (node._loaded) return Promise.resolve();
         const pending = node._loadPromise ?? download(node);
-        if (!foreground.has(node)) {
-            foreground.add(node);
+        if (foreground.get(node) !== pending) {
+            foreground.set(node, pending);
             const done = () => {
-                foreground.delete(node);
-                schedulePrefetch();
+                if (foreground.get(node) === pending) {
+                    foreground.delete(node);
+                    schedulePrefetch();
+                }
             };
             pending.then(done, done);
         }
@@ -204,7 +208,15 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
             nodes = [];
             const add = filename => {
                 const node = find(filename);
-                if (node && node._lazyUrl) nodes.push(node);
+                if (node && node._lazyUrl) {
+                    nodes.push(node);
+                    let set = groupNodes.get(path);
+                    if (!set) {
+                        set = new Set();
+                        groupNodes.set(path, set);
+                    }
+                    set.add(node);
+                }
             };
             if (atlas) {
                 add(path + '.atlas');
@@ -246,6 +258,7 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
     function invalidateNode(node) {
         if (!node || !node._lazyUrl) return;
         releaseReservation(node);
+        foreground.delete(node);
         delete node._loaded;
         delete node._loadError;
         delete node._loadPromise;
@@ -265,6 +278,14 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         }
         for (const node of fallbackTextureNodes(path, id, looseOnly)) {
             invalidateNode(node);
+        }
+        if (id < 0) {
+            const tracked = groupNodes.get(path);
+            if (tracked) {
+                for (const node of tracked) {
+                    invalidateNode(node);
+                }
+            }
         }
     }
 

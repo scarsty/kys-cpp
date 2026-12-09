@@ -391,3 +391,53 @@ test('invalidating a downloaded ZIP clears cached bytes so Retry fetches a repla
     assert.equal(Buffer.from(node.contents).toString(), 'valid-zip-bytes');
     assert.equal(calls, 2);
 });
+
+test('group invalidation clears cached and failed loose images for Retry refetch', async () => {
+    const requests = [];
+    let attempt = 0;
+    const {assets, nodes} = lazyAssets(['/loose/index.txt', '/loose/7.webp'], async url => {
+        requests.push(url);
+        if (url.endsWith('7.webp')) {
+            attempt++;
+            return attempt === 1 ? new Response('bad-webp') : new Response('fixed-webp');
+        }
+        return new Response('7: 0, 0\n');
+    });
+    assert.equal(assets.prepareTextureFallback('/loose', -1, false, false), 0);
+    await nodes.get('/loose/index.txt')._loadPromise;
+    assert.equal(assets.prepareTextureFallback('/loose', 7, false, false), 0);
+    await nodes.get('/loose/7.webp')._loadPromise;
+    assert.equal(Buffer.from(nodes.get('/loose/7.webp').contents).toString(), 'bad-webp');
+
+    assets.invalidateTexture('/loose', -1, false);
+    assert.equal(nodes.get('/loose/7.webp')._loaded, undefined);
+    assert.equal(assets.prepareTextureFallback('/loose', 7, false, false), 0);
+    await Promise.all([...nodes.values()].map(node => assets.load(node)));
+    assert.equal(Buffer.from(nodes.get('/loose/7.webp').contents).toString(), 'fixed-webp');
+    assert.equal(attempt, 2);
+});
+
+test('superseded in-flight download cannot overwrite a newer retry payload', async () => {
+    let resolveStale;
+    let calls = 0;
+    const {assets, nodes} = lazyAssets(['/loose/1.webp'], () => {
+        calls++;
+        if (calls === 1) {
+            return new Promise(resolve => { resolveStale = resolve; });
+        }
+        return Promise.resolve(new Response('fresh-bytes'));
+    });
+    const node = nodes.get('/loose/1.webp');
+    assert.equal(assets.prepareFile('/loose/1.webp'), 0);
+    const stalePromise = node._loadPromise;
+
+    assets.invalidateFile('/loose/1.webp');
+    assert.equal(assets.prepareFile('/loose/1.webp', true), 0);
+    await node._loadPromise;
+    assert.equal(Buffer.from(node.contents).toString(), 'fresh-bytes');
+
+    resolveStale(new Response('stale-bytes'));
+    await stalePromise;
+    assert.equal(Buffer.from(node.contents).toString(), 'fresh-bytes');
+    assert.equal(node._loaded, true);
+});
