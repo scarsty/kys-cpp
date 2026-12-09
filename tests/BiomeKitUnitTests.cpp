@@ -184,7 +184,7 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
     REQUIRE(plan.has_value());
     const BattlefieldData terrain(&bf);
 
-    // Banquet table draws once at (21,41), suppresses classic building on non-anchor cells, and occupies all 4 cells.
+    // Banquet table draws once at (21,41), binds all 4 cells to kBanquet2x2 for atomic fallback, and occupies all 4 cells.
     CHECK(plan->at(21, 41).foregroundPrimary.spriteId == PalaceKitSprite::kBanquet2x2);
     CHECK_FALSE(plan->at(20, 40).foregroundPrimary.valid());
     CHECK_FALSE(plan->at(21, 40).foregroundPrimary.valid());
@@ -194,7 +194,8 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
         for (int x = 20; x <= 21; ++x)
         {
             CHECK(plan->at(x, y).occupied);
-            CHECK(plan->at(x, y).suppressClassicBuilding);
+            CHECK(plan->at(x, y).classicReplacement.pack == BiomeKitPack::PalaceEstate);
+            CHECK(plan->at(x, y).classicReplacement.spriteId == PalaceKitSprite::kBanquet2x2);
             CHECK_FALSE(terrain.canWalk(x, y));
         }
     }
@@ -231,9 +232,10 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
         CHECK(plan->at(53, y).occupied);
         CHECK_FALSE(terrain.canWalk(53, y));
     }
-    // Stairs at (54,27) render as ground overlay, suppress duplicate classic building, and preserve classic occupancy.
+    // Stairs at (54,27) render as ground overlay, tie classic suppression to kStairsE availability, and preserve occupancy.
     CHECK(plan->at(54, 27).groundOverlay.spriteId == PalaceKitSprite::kStairsE);
-    CHECK(plan->at(54, 27).suppressClassicBuilding);
+    CHECK(plan->at(54, 27).classicReplacement.pack == BiomeKitPack::PalaceEstate);
+    CHECK(plan->at(54, 27).classicReplacement.spriteId == PalaceKitSprite::kStairsE);
     CHECK(plan->at(54, 27).occupied);
     CHECK_FALSE(terrain.canWalk(54, 27));
 }

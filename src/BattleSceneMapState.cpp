@@ -364,17 +364,51 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
         return nearestEdgeTileIndex(ix, iy);
     };
 
-    const int extensionMargin = std::max(0, baseEarthOffsetX / (Scene::TILE_W * 2));
     std::vector<GroundDrawTile> groundDrawTiles;
-    groundDrawTiles.reserve((coordCount_ + extensionMargin * 2) * (coordCount_ + extensionMargin * 2));
-    for (int ix = -extensionMargin; ix < coordCount_ + extensionMargin; ++ix)
+    if (extendedForPaper)
     {
-        for (int iy = -extensionMargin; iy < coordCount_ + extensionMargin; ++iy)
+        // Cover the entire rectangular earth_base texture (including all four outer corners) in painter's order
+        // so the Paper 2.5D ground mesh never samples transparent wedges near the rectangle corners.
+        const int padX = Scene::TILE_W * 2;
+        const int padY = Scene::TILE_H * 4;
+        const int uMin = static_cast<int>(std::floor(static_cast<double>(-padX - baseEarthOffsetX) / Scene::TILE_W))
+            - coordCount_ - 1;
+        const int uMax = static_cast<int>(std::ceil(static_cast<double>(baseEarthTextureW + padX - baseEarthOffsetX) / Scene::TILE_W))
+            - coordCount_ + 1;
+        const int vMin = static_cast<int>(std::floor(static_cast<double>(-padY - baseEarthOffsetY) / Scene::TILE_H)) - 4;
+        const int vMax = static_cast<int>(std::ceil(static_cast<double>(baseEarthTextureH + padY - baseEarthOffsetY) / Scene::TILE_H)) + 2;
+        groundDrawTiles.reserve(static_cast<std::size_t>(std::max(1, (vMax - vMin + 1) * ((uMax - uMin) / 2 + 2))));
+        for (int v = vMin; v <= vMax; ++v)
         {
-            const int sourceIndex = extensionSourceIndex(ix, iy);
-            if (sourceIndex >= 0)
+            int uStart = uMin;
+            if (((uStart ^ v) & 1) != 0)
             {
-                groundDrawTiles.push_back({ sourceIndex, ix, iy });
+                ++uStart;
+            }
+            for (int u = uStart; u <= uMax; u += 2)
+            {
+                const int ix = (v + u) / 2;
+                const int iy = (v - u) / 2;
+                const int sourceIndex = extensionSourceIndex(ix, iy);
+                if (sourceIndex >= 0)
+                {
+                    groundDrawTiles.push_back({ sourceIndex, ix, iy });
+                }
+            }
+        }
+    }
+    else
+    {
+        groundDrawTiles.reserve(static_cast<std::size_t>(coordCount_ * coordCount_));
+        for (int ix = 0; ix < coordCount_; ++ix)
+        {
+            for (int iy = 0; iy < coordCount_; ++iy)
+            {
+                const int sourceIndex = extensionSourceIndex(ix, iy);
+                if (sourceIndex >= 0)
+                {
+                    groundDrawTiles.push_back({ sourceIndex, ix, iy });
+                }
             }
         }
     }

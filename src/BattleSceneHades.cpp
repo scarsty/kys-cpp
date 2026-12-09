@@ -1182,7 +1182,9 @@ void BattleSceneHades::updateClassicBuildings()
                     });
                     pushedKit = true;
                 }
-                if (!pushedKit && (!cell.suppressClassicBuilding || cell.foregroundPrimary.valid()))
+                const bool replacementReady = cell.classicReplacement.valid()
+                    && BattleSceneMapState::resolveBiomeKitTexture(cell.classicReplacement) != nullptr;
+                if (!pushedKit && !replacementReady)
                 {
                     const int tile = battle_map_.buildingLayer().data(x, y) / 2;
                     if (tile > 0)
@@ -2198,13 +2200,37 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
     paper_static_sprites_.clear();
 
     const int buildingMargin = 8;
-    auto wallHeightAt = [&](int x, int y) -> float
+    const auto* kitPlan = battle_map_.biomeKitPlan();
+    auto paperBuildingTileAt = [&](int x, int y) -> int
     {
         if (battle_map_.isOutLine(x, y))
         {
-            return 0.0f;
+            return 0;
         }
-        const int neighborTile = battle_map_.buildingLayer().data(x, y) / 2;
+        const int rawTile = battle_map_.buildingLayer().data(x, y) / 2;
+        if (kitPlan)
+        {
+            const auto& cell = kitPlan->at(x, y);
+            // Extrude BiomeKit-closed stone balustrade corners (rawTile == 0 in classic data) so Paper matches collision.
+            if (rawTile <= 0 && cell.foregroundPrimary.pack == KysChess::BiomeKitPack::PalaceEstate
+                && cell.foregroundPrimary.spriteId >= KysChess::PalaceKitSprite::kBalustradeBase
+                && cell.foregroundPrimary.spriteId <= KysChess::PalaceKitSprite::kBalustradeEwSpan)
+            {
+                return 1412;
+            }
+            // Skip ground-only replacements (e.g. stairs 1807) when their baked ground overlay texture is ready.
+            if (rawTile > 0 && !cell.foregroundPrimary.valid() && cell.groundOverlay.valid()
+                && cell.classicReplacement.valid()
+                && BattleSceneMapState::resolveBiomeKitTexture(cell.classicReplacement) != nullptr)
+            {
+                return 0;
+            }
+        }
+        return rawTile;
+    };
+    auto wallHeightAt = [&](int x, int y) -> float
+    {
+        const int neighborTile = paperBuildingTileAt(x, y);
         return BattleSceneRenderMath::isPaperWallTile(neighborTile)
             ? BattleSceneRenderMath::paperWallHeight(neighborTile)
             : 0.0f;
@@ -2279,7 +2305,7 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             const int ix = cameraCell.x + i + (sum / 2);
             const int iy = cameraCell.y - i + (sum - sum / 2);
             if (battle_map_.isOutLine(ix, iy)) continue;
-            const int tile = battle_map_.buildingLayer().data(ix, iy) / 2;
+            const int tile = paperBuildingTileAt(ix, iy);
             if (tile <= 0) continue;
             if (BattleSceneRenderMath::isPaperWallTile(tile))
             {

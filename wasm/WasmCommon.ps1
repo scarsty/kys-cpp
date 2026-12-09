@@ -388,6 +388,26 @@ function Get-WasmDeploymentArtifactPaths
     }
 }
 
+function Assert-WasmManifestContent
+{
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Content,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Source
+    )
+
+    foreach ($requiredAsset in Get-WasmRequiredGameAssetNames)
+    {
+        $manifestEntry = "`"/game/$requiredAsset`""
+        if ($Content.IndexOf($manifestEntry, [System.StringComparison]::Ordinal) -lt 0)
+        {
+            throw "WASM asset manifest is missing required asset '$manifestEntry': $Source"
+        }
+    }
+}
+
 function Assert-WasmPromoPageContent
 {
     param(
@@ -439,6 +459,9 @@ function Assert-WasmDeploymentDirectory
 
     $indexPath = Join-Path $DistDir 'index.html'
     Assert-WasmPromoPageContent -Content (Get-Content -Raw $indexPath) -Source $indexPath
+
+    $manifestPath = Join-Path $DistDir (Get-WasmManifestFileName)
+    Assert-WasmManifestContent -Content (Get-Content -Raw $manifestPath) -Source $manifestPath
 }
 
 function Assert-WasmDeploymentArchive
@@ -489,6 +512,18 @@ function Assert-WasmDeploymentArchive
         finally
         {
             $reader.Dispose()
+        }
+
+        $manifestFileName = Get-WasmManifestFileName
+        $manifestEntry = $archive.GetEntry($manifestFileName)
+        $manifestReader = [System.IO.StreamReader]::new($manifestEntry.Open())
+        try
+        {
+            Assert-WasmManifestContent -Content $manifestReader.ReadToEnd() -Source "$PackagePath/$manifestFileName"
+        }
+        finally
+        {
+            $manifestReader.Dispose()
         }
 
         $hasGameAsset = $false
