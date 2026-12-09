@@ -38,9 +38,10 @@ foreach ($name in Get-WasmDeploymentArtifactNames) {
     [IO.File]::WriteAllText($path, 'fixture kyschess.html')
 }
 $manifestPath = Join-Path $dist (Get-WasmManifestFileName)
-$manifestDirs = @('/game', '/game/font', '/game/font/wasm', '/game/music', '/game/resource')
+$fixtureBytes = [System.Text.Encoding]::UTF8.GetByteCount('fixture kyschess.html')
+$manifestDirs = @('/game', '/game/font', '/game/font/wasm', '/game/music', '/game/resource', '/game/save')
 $manifestFiles = @(Get-WasmRequiredManifestGameAssetNames | ForEach-Object { "/game/$_" })
-$manifestSizes = @(1..$manifestFiles.Count)
+$manifestSizes = @(1..$manifestFiles.Count | ForEach-Object { $fixtureBytes })
 $validManifest = "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n"
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 function Check-Package([bool]$ShouldPass) {
@@ -64,11 +65,11 @@ Check-Package $false
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game/resource`", `"/game`", `"/game/font`", `"/game/font/wasm`", `"/game/music`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game/resource`", `"/game`", `"/game/font`", `"/game/font/wasm`", `"/game/music`", `"/game/save`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
-[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: [1]`n};`n")
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: [$fixtureBytes]`n};`n")
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs + '/game/resource/kit-palace-estate.zip' | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
@@ -78,8 +79,12 @@ $zeroSizes = @($manifestSizes); $zeroSizes[0] = 0
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($zeroSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
 $filesWithoutFont = @($manifestFiles | Where-Object { $_ -ne '/game/font/wasm/chinese.ttf' })
-$sizesWithoutFont = @(1..$filesWithoutFont.Count)
+$sizesWithoutFont = @(1..$filesWithoutFont.Count | ForEach-Object { $fixtureBytes })
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($filesWithoutFont | ConvertTo-Json -Compress),`n  sizes: $($sizesWithoutFont | ConvertTo-Json -Compress)`n};`n")
+Check-Package $false
+$filesWithoutDb = @($manifestFiles | Where-Object { $_ -ne '/game/save/game.db' })
+$sizesWithoutDb = @(1..$filesWithoutDb.Count | ForEach-Object { $fixtureBytes })
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($filesWithoutDb | ConvertTo-Json -Compress),`n  sizes: $($sizesWithoutDb | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 $kitPath = Join-Path $dist 'kys/game/resource/kit-palace-estate.zip'

@@ -352,6 +352,7 @@ function Get-WasmDeploymentArtifactNames
     'kys/game/font/wasm/chinese.ttf.gz'
     'kys/game/font/wasm/english.ttf'
     'kys/game/font/wasm/english.ttf.gz'
+    'kys/game/save/game.db'
     Get-WasmRequiredGameAssetNames | ForEach-Object { "kys/game/$_" }
 }
 
@@ -397,6 +398,22 @@ function Get-WasmDeploymentArtifactPaths
     }
 }
 
+function Test-WasmManifestIncludedGameAsset
+{
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RelativePath
+    )
+
+    $normalized = $RelativePath.Replace('\', '/')
+    if ($normalized.EndsWith('.gz', [System.StringComparison]::Ordinal) -or
+        $normalized.EndsWith('.br', [System.StringComparison]::Ordinal))
+    {
+        return $false
+    }
+    return -not ((Get-WasmExcludedGameAssetNames) -contains $normalized)
+}
+
 function Assert-WasmManifestContent
 {
     param(
@@ -404,7 +421,9 @@ function Assert-WasmManifestContent
         [string]$Content,
 
         [Parameter(Mandatory = $true)]
-        [string]$Source
+        [string]$Source,
+
+        [System.Collections.Generic.IDictionary[string, long]]$ExpectedGameFileSizes = $null
     )
 
     $pattern = '\A(?:[ \t]*//[^\r\n]*\r?\n)*var KYS_MANIFEST = \{\r?\n  dirs: (\[[^\r\n]*\]),\r?\n  files: (\[[^\r\n]*\]),\r?\n  sizes: (\[[^\r\n]*\])\r?\n\};\r?\n?\z'
@@ -467,31 +486,52 @@ function Assert-WasmManifestContent
         {
             throw "WASM asset manifest sizes contains an invalid size at index ${i}: $Source"
         }
-        if (-not $fileSizes.ContainsKey($fileEntry))
+        if ($fileSizes.ContainsKey($fileEntry))
         {
-            $fileSizes[$fileEntry] = [long]$sizeEntry
+            throw "WASM asset manifest files contains duplicate entry '$fileEntry': $Source"
+        }
+        $fileSizes[$fileEntry] = [long]$sizeEntry
+    }
+
+    $validateEntry = {
+        param([string]$ManifestEntry, [bool]$RequirePositiveSize, [Nullable[long]]$ExpectedSize)
+        if (-not $fileSizes.ContainsKey($ManifestEntry))
+        {
+            throw "WASM asset manifest files array is missing required asset '$ManifestEntry': $Source"
+        }
+        if ($RequirePositiveSize -and $fileSizes[$ManifestEntry] -le 0)
+        {
+            throw "WASM asset manifest declares zero size for required asset '$ManifestEntry': $Source"
+        }
+        if ($null -ne $ExpectedSize -and $fileSizes[$ManifestEntry] -ne $ExpectedSize)
+        {
+            throw "WASM asset manifest size mismatch for '$ManifestEntry' (manifest=$($fileSizes[$ManifestEntry]), packaged=$ExpectedSize): $Source"
+        }
+        if ($createdDirs.Contains($ManifestEntry))
+        {
+            throw "WASM asset manifest dirs collides with file path '$ManifestEntry': $Source"
+        }
+        $parentDir = $ManifestEntry.Substring(0, $ManifestEntry.LastIndexOf('/'))
+        if (-not $createdDirs.Contains($parentDir))
+        {
+            throw "WASM asset manifest dirs cannot create parent directory '$parentDir' in order for '$ManifestEntry': $Source"
         }
     }
 
     foreach ($requiredAsset in Get-WasmRequiredManifestGameAssetNames)
     {
-        $manifestEntry = "/game/$requiredAsset"
-        if (-not $fileSizes.ContainsKey($manifestEntry))
+        & $validateEntry "/game/$requiredAsset" $true $null
+    }
+
+    if ($null -ne $ExpectedGameFileSizes)
+    {
+        foreach ($pair in $ExpectedGameFileSizes.GetEnumerator())
         {
-            throw "WASM asset manifest files array is missing required asset '$manifestEntry': $Source"
+            & $validateEntry $pair.Key $false $pair.Value
         }
-        if ($fileSizes[$manifestEntry] -le 0)
+        if ($fileSizes.Count -ne $ExpectedGameFileSizes.Count)
         {
-            throw "WASM asset manifest declares zero size for required asset '$manifestEntry': $Source"
-        }
-        if ($createdDirs.Contains($manifestEntry))
-        {
-            throw "WASM asset manifest dirs collides with required file path '$manifestEntry': $Source"
-        }
-        $parentDir = $manifestEntry.Substring(0, $manifestEntry.LastIndexOf('/'))
-        if (-not $createdDirs.Contains($parentDir))
-        {
-            throw "WASM asset manifest dirs cannot create parent directory '$parentDir' in order for '$manifestEntry': $Source"
+            throw "WASM asset manifest files count ($($fileSizes.Count)) does not match packaged game asset count ($($ExpectedGameFileSizes.Count)): $Source"
         }
     }
 }
@@ -553,8 +593,19 @@ function Assert-WasmDeploymentDirectory
     $indexPath = Join-Path $DistDir 'index.html'
     Assert-WasmPromoPageContent -Content (Get-Content -Raw $indexPath) -Source $indexPath
 
+    $gameDir = (Get-Item -LiteralPath (Join-Path $DistDir 'kys\game')).FullName
+    $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
+    foreach ($file in Get-ChildItem -LiteralPath $gameDir -File -Recurse)
+    {
+        $relPath = $file.FullName.Substring($gameDir.Length + 1).Replace('\', '/')
+        if (Test-WasmManifestIncludedGameAsset -RelativePath $relPath)
+        {
+            $expectedGameFileSizes["/game/$relPath"] = [long]$file.Length
+        }
+    }
+
     $manifestPath = Join-Path $DistDir (Get-WasmManifestFileName)
-    Assert-WasmManifestContent -Content (Get-Content -Raw $manifestPath) -Source $manifestPath
+    Assert-WasmManifestContent -Content (Get-Content -Raw $manifestPath) -Source $manifestPath -ExpectedGameFileSizes $expectedGameFileSizes
 }
 
 function Assert-WasmDeploymentArchive
@@ -607,32 +658,40 @@ function Assert-WasmDeploymentArchive
             $reader.Dispose()
         }
 
-        $manifestFileName = Get-WasmManifestFileName
-        $manifestEntry = $archive.GetEntry($manifestFileName)
-        $manifestReader = [System.IO.StreamReader]::new($manifestEntry.Open())
-        try
-        {
-            Assert-WasmManifestContent -Content $manifestReader.ReadToEnd() -Source "$PackagePath/$manifestFileName"
-        }
-        finally
-        {
-            $manifestReader.Dispose()
-        }
-
+        $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
         $hasGameAsset = $false
         foreach ($entry in $archive.Entries)
         {
             $entryPath = $entry.FullName.Replace('\', '/')
-            if ($entryPath.StartsWith('kys/game/', [System.StringComparison]::Ordinal) -and $entry.Length -gt 0)
+            if ($entryPath.StartsWith('kys/game/', [System.StringComparison]::Ordinal) -and -not $entryPath.EndsWith('/', [System.StringComparison]::Ordinal))
             {
-                $hasGameAsset = $true
-                break
+                if ($entry.Length -gt 0)
+                {
+                    $hasGameAsset = $true
+                }
+                $relPath = $entryPath.Substring('kys/game/'.Length)
+                if (Test-WasmManifestIncludedGameAsset -RelativePath $relPath)
+                {
+                    $expectedGameFileSizes["/game/$relPath"] = [long]$entry.Length
+                }
             }
         }
 
         if (-not $hasGameAsset)
         {
             throw 'WASM package does not contain game assets under kys/game/.'
+        }
+
+        $manifestFileName = Get-WasmManifestFileName
+        $manifestEntry = $archive.GetEntry($manifestFileName)
+        $manifestReader = [System.IO.StreamReader]::new($manifestEntry.Open())
+        try
+        {
+            Assert-WasmManifestContent -Content $manifestReader.ReadToEnd() -Source "$PackagePath/$manifestFileName" -ExpectedGameFileSizes $expectedGameFileSizes
+        }
+        finally
+        {
+            $manifestReader.Dispose()
         }
     }
     finally
