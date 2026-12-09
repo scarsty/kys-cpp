@@ -1314,6 +1314,24 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             engine->renderTextureLight(earth_tex, &earth_src, &earth_dst, whiteCorners, cornerLight);
         }
     }
+    else
+    {
+        for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
+        for (int i = -view_width_region_; i <= view_width_region_; ++i)
+        {
+            int ix = man_x_ + i + (sum / 2);
+            int iy = man_y_ - i + (sum - sum / 2);
+            auto p = battle_map_.pos45To90(ix, iy);
+            if (!battle_map_.isOutLine(ix, iy))
+            {
+                int num = battle_map_.earthLayer().data(ix, iy) / 2;
+                if (num > 0)
+                {
+                    TextureManager::getInstance()->renderTexture("smap", num, renderWorldX(p.x), renderWorldY(p.y / 2.0));
+                }
+            }
+        }
+    }
 
     for (const auto& area : area_effects_.areas)
     {
@@ -1339,25 +1357,6 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             },
             std::max(1, right - left),
             std::max(1, bottom - top));
-    }
-
-    if (!earth_tex)
-    {
-        for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
-        for (int i = -view_width_region_; i <= view_width_region_; ++i)
-        {
-            int ix = man_x_ + i + (sum / 2);
-            int iy = man_y_ - i + (sum - sum / 2);
-            auto p = battle_map_.pos45To90(ix, iy);
-            if (!battle_map_.isOutLine(ix, iy))
-            {
-                int num = battle_map_.earthLayer().data(ix, iy) / 2;
-                if (num > 0)
-                {
-                    TextureManager::getInstance()->renderTexture("smap", num, renderWorldX(p.x), renderWorldY(p.y / 2.0));
-                }
-            }
-        }
     }
 
     drawClassicFog(baseRect0, rect1);

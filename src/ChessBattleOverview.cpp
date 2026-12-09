@@ -313,7 +313,6 @@ private:
             }
         for (const auto& [group, id] : portraits) textureLoad("棋子與裝備圖示", group, id);
         textureGroupLoad("介面圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
-        if (SystemSettings::getInstance()->data().paperBattleView) textureLoad("戰場天空", PaperSky::PanoramaGroup, 0);
         textureGroupLoad("戰場雲層", "cloud", ScenePreloader::LoadPolicy::Optional);
         std::set<std::string> vfxGroups;
         vfxGroups.emplace(BattleCommonVfxGroup);
@@ -356,7 +355,9 @@ private:
             textureGroupLoad("高清擺件", "paper-props-hd", ScenePreloader::LoadPolicy::Required);
             if (SystemSettings::getInstance()->data().paperBattleView)
             {
-                // Paper wall artwork is optional; BattleSceneHades falls back to a generic wall edge if unavailable.
+                // Paper sky and legacy paper walls have built-in fallbacks if unavailable.
+                prefetch.texture(PaperSky::PanoramaGroup, 0);
+                textureLoad("戰場天空", PaperSky::PanoramaGroup, 0, ScenePreloader::LoadPolicy::Optional);
                 for (const int wallId : ScenePreloader::battlefieldPaperWallAssets(terrain->second))
                 {
                     prefetch.texture("paper-wall-texture", wallId);

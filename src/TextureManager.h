@@ -106,6 +106,8 @@ public:
 
 protected:
     void init(const std::string& path, int load_from_path);
+    void populateMetadata(const std::string& path, int load_from_path);
+    void refresh(int load_from_path);
     //void loadTexture(int num, Texture* t);
     //void loadTextureWhite(int num, Texture* t);
 
@@ -145,8 +147,8 @@ public:
     const TextureGroup* findTextureGroup(const std::string& path) const;
     int getTextureGroupCount(const std::string& path);
     TextureGroup* getTextureGroup(const std::string& path);
-    // Drop cached empty/unloaded group metadata so Retry can rescan newly restored archives.
-    void resetGroupForRetry(const std::string& path);
+    // Reopen archive handles and rescan metadata for unloaded wrappers on Retry without invalidating live GPU textures.
+    void refreshGroupForRetry(const std::string& path);
 
     void setLoadFromPath(int l) { load_from_path_ = l; }
 

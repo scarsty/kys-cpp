@@ -535,73 +535,109 @@ void TextureGroup::openZip(const std::string& filename)
     zipChecked_ = true;
 }
 
+void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
+{
+    info_.path = path;
+    if (!load_from_path)
+    {
+        openZip(path + ".zip");
+        if (!info_.zip.opened())
+        {
+            info_.atlas.openRead(path);
+        }
+    }
+
+    const auto files = collectGroupFiles(info_);
+    const bool has_index_txt = hasRootFile(files, "index.txt");
+    const bool has_index_ka = hasRootFile(files, "index.ka");
+
+    const auto indices = textureIndices(files);
+    int max_index_num = -1;
+    std::vector<TextOffsetEntry> text_offsets;
+    std::vector<short> binary_offsets;
+
+    if (has_index_txt)
+    {
+        text_offsets = parseIndexTxt(readRootTextFile(info_, "index.txt"), max_index_num);
+    }
+    else if (has_index_ka)
+    {
+        binary_offsets = readRootIndexKa(info_);
+        max_index_num = static_cast<int>(binary_offsets.size() / 2) - 1;
+    }
+
+    const std::size_t requiredSize = std::max(indices.size(), static_cast<std::size_t>(max_index_num + 1));
+    if (requiredSize > group_.size())
+    {
+        const std::size_t oldSize = group_.size();
+        group_.resize(requiredSize);
+        for (std::size_t i = oldSize; i < requiredSize; ++i)
+        {
+            group_[i] = new TextureWarpper();
+            group_[i]->group_info_ = &info_;
+            group_[i]->num_ = static_cast<int>(i);
+        }
+    }
+    for (std::size_t i = 0; i < group_.size(); ++i)
+    {
+        if (group_[i]->tex[0] || group_[i]->isUploadPending())
+        {
+            continue;
+        }
+        group_[i]->dx = 0;
+        group_[i]->dy = 0;
+        group_[i]->hasImage = i < indices.size() && indices[i];
+        group_[i]->loaded = false;
+    }
+
+    if (has_index_txt)
+    {
+        for (const auto& entry : text_offsets)
+        {
+            if (entry.index < 0 || entry.index >= group_.size())
+            {
+                continue;
+            }
+            if (group_[entry.index]->tex[0] || group_[entry.index]->isUploadPending())
+            {
+                continue;
+            }
+            group_[entry.index]->dx = entry.dx;
+            group_[entry.index]->dy = entry.dy;
+        }
+    }
+    else
+    {
+        const int n = (std::min)(static_cast<int>(group_.size()), static_cast<int>(binary_offsets.size() / 2));
+        for (int i = 0; i < n; i++)
+        {
+            if (group_[i]->tex[0] || group_[i]->isUploadPending())
+            {
+                continue;
+            }
+            group_[i]->dx = binary_offsets[i * 2];
+            group_[i]->dy = binary_offsets[i * 2 + 1];
+        }
+    }
+}
+
+void TextureGroup::refresh(int load_from_path)
+{
+    if (!inited_)
+    {
+        return;
+    }
+    zipChecked_ = false;
+    populateMetadata(info_.path, load_from_path);
+}
+
 void TextureGroup::init(const std::string& path, int load_from_path)
 {
     // Initialize texture group metadata
     if (!inited_)
     {
         inited_ = 1;
-        info_.path = path;
-        if (!load_from_path)
-        {
-            openZip(path + ".zip");
-            if (!info_.zip.opened())
-            {
-                info_.atlas.openRead(path);
-            }
-        }
-
-        const auto files = collectGroupFiles(info_);
-        const bool has_index_txt = hasRootFile(files, "index.txt");
-        const bool has_index_ka = hasRootFile(files, "index.ka");
-
-        const auto indices = textureIndices(files);
-        int max_index_num = -1;
-        std::vector<TextOffsetEntry> text_offsets;
-        std::vector<short> binary_offsets;
-
-        if (has_index_txt)
-        {
-            text_offsets = parseIndexTxt(readRootTextFile(info_, "index.txt"), max_index_num);
-        }
-        else if (has_index_ka)
-        {
-            binary_offsets = readRootIndexKa(info_);
-            max_index_num = static_cast<int>(binary_offsets.size() / 2) - 1;
-        }
-
-        group_.resize(std::max(indices.size(), static_cast<std::size_t>(max_index_num + 1)));
-        for (int i = 0; i < group_.size(); i++)
-        {
-            group_[i] = new TextureWarpper();
-            group_[i]->dx = 0;
-            group_[i]->dy = 0;
-            group_[i]->group_info_ = &info_;
-            group_[i]->num_ = i;
-            group_[i]->hasImage = i < indices.size() && indices[i];
-        }
-
-        if (has_index_txt)
-        {
-            for (const auto& entry : text_offsets)
-            {
-                if (entry.index < 0 || entry.index >= group_.size())
-                {
-                    continue;
-                }
-                group_[entry.index]->dx = entry.dx;
-                group_[entry.index]->dy = entry.dy;
-            }
-        }
-        else
-        {
-            const int n = (std::min)(static_cast<int>(group_.size()), static_cast<int>(binary_offsets.size() / 2));
-            for (int i = 0; i < n; i++)
-            {
-                group_[i]->dx = binary_offsets[i * 2];
-                group_[i]->dy = binary_offsets[i * 2 + 1];
-            }
-        }
+        populateMetadata(path, load_from_path);
 
         if (info_.zip.opened())
         {
@@ -787,23 +823,12 @@ TextureGroup* TextureManager::getTextureGroup(const std::string& path)
     return &v;
 }
 
-void TextureManager::resetGroupForRetry(const std::string& path)
+void TextureManager::refreshGroupForRetry(const std::string& path)
 {
     const auto found = map_.find(path);
     if (found == map_.end())
     {
         return;
     }
-    for (const auto* tex : found->second.group_)
-    {
-        if (tex && (tex->tex[0] || tex->isUploadPending()))
-        {
-            return;
-        }
-    }
-    for (auto* tex : found->second.group_)
-    {
-        delete tex;
-    }
-    map_.erase(found);
+    found->second.refresh(load_from_path_);
 }

@@ -346,6 +346,39 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def dilate_pure_rgb(rgb: np.ndarray, valid: np.ndarray, target: np.ndarray, max_iters: int = 16) -> tuple[np.ndarray, np.ndarray]:
+    """Bleed pure unoccluded foreground HD RGB outward into soft/overlapped pixels of the same sprite."""
+    out = rgb.copy()
+    filled = valid.copy()
+    h, w = filled.shape
+    for _ in range(max_iters):
+        need = target & ~filled
+        if not np.any(need):
+            break
+        acc = np.zeros_like(out)
+        cnt = np.zeros((h, w), dtype=np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                y0_dst, y1_dst = max(0, dy), min(h, h + dy)
+                x0_dst, x1_dst = max(0, dx), min(w, w + dx)
+                y0_src, x0_src = max(0, -dy), max(0, -dx)
+                y1_src = y0_src + (y1_dst - y0_dst)
+                x1_src = x0_src + (x1_dst - x0_dst)
+                f_slice = filled[y0_src:y1_src, x0_src:x1_src]
+                acc[y0_dst:y1_dst, x0_dst:x1_dst] += np.where(
+                    f_slice[..., None], out[y0_src:y1_src, x0_src:x1_src], 0.0
+                )
+                cnt[y0_dst:y1_dst, x0_dst:x1_dst] += f_slice.astype(np.float32)
+        upd = need & (cnt > 0.0)
+        if not np.any(upd):
+            break
+        out[upd] = acc[upd] / cnt[upd, None]
+        filled[upd] = True
+    return out, filled
+
+
 def pack_classic_scene(
     work_root: Path,
     kind: str,
@@ -382,11 +415,15 @@ def pack_classic_scene(
 
     # 1. Composite feathered HD patch onto full 4608x2304 scene canvas strictly inside valid shifted overlap.
     full_arr = np.asarray(full_canvas.convert("RGB"), dtype=np.float32).copy()
-    feather = make_valid_feather_mask(crop_w, crop_h, dx_shift, dy_shift, margin=feather_margin)[:, :, None]
+    feather_2d = make_valid_feather_mask(crop_w, crop_h, dx_shift, dy_shift, margin=feather_margin)
+    feather = feather_2d[:, :, None]
     dst_region = full_arr[top : top + crop_h, left : left + crop_w]
     full_arr[top : top + crop_h, left : left + crop_w] = hd_shifted.astype(np.float32) * feather + dst_region * (1.0 - feather)
     full_hd_u8 = np.clip(full_arr, 0, 255).astype(np.uint8)
     full_hd_canvas = Image.fromarray(full_hd_u8, "RGB")
+
+    feather_full = np.zeros((CANVAS_H, CANVAS_W), dtype=np.float32)
+    feather_full[top : top + crop_h, left : left + crop_w] = feather_2d
 
     scene_group = "battle-scene-hd" if kind == "battle" else "smap-scene-hd"
     scene_zip = work_root / "resource" / f"{scene_group}.zip"
@@ -416,18 +453,20 @@ def pack_classic_scene(
     print(f"Wrote {scene_zip} entry {scene_id}.webp ({len(scene_bytes) / 1024:.1f} KiB)")
 
     # 2. Extract full-canvas per-cell cropped foreground occluder sprites into *-occluders-<id>.zip.
-    # Each building cell preserves its own exact source sprite alpha at its own draw depth so overlapping
-    # soft edges blend cleanly over actors standing between two building cells.
+    # Walk in exact reverse painter's order (front-to-back) so each cell preserves both its own exact
+    # source alpha AND uncontaminated foreground RGB (no color bleed from deeper or closer sprites).
     occ_group = f"battle-occluders-{scene_id}" if kind == "battle" else f"smap-occluders-{scene_id}"
     occ_zip = work_root / "resource" / f"{occ_group}.zip"
 
     rate = TILE_W // 18  # 2
+    closer_a_buf = np.zeros((CANVAS_H, CANVAS_W), dtype=np.uint8)
     occ_entries: dict[str, bytes] = {}
-    occ_index_lines: list[str] = []
+    occ_index_by_cid: dict[int, tuple[int, int]] = {}
     smap = SmapReader(work_root / "resource" / "smap.zip")
     try:
-        for gy in range(COORD_COUNT):
-            for gx in range(COORD_COUNT):
+        for s in range(COORD_COUNT * 2 - 2, -1, -1):
+            for gx in range(min(COORD_COUNT - 1, s), max(0, s - (COORD_COUNT - 1)) - 1, -1):
+                gy = s - gx
                 tid = int(bldg[gy, gx])
                 if tid <= 0:
                     continue
@@ -446,7 +485,8 @@ def pack_classic_scene(
                 ch = min(CANVAS_H - dt, im.height - st)
                 if cw <= 0 or ch <= 0:
                     continue
-                sub_a_full = np.asarray(im.crop((sl, st, sl + cw, st + ch)))[:, :, 3]
+                sub_rgba_full = np.asarray(im.crop((sl, st, sl + cw, st + ch)))
+                sub_a_full = sub_rgba_full[:, :, 3]
                 ys, xs = np.where(sub_a_full > 0)
                 if ys.size == 0:
                     continue
@@ -455,15 +495,38 @@ def pack_classic_scene(
 
                 wx0, wy0 = dl + rx0, dt + ry0
                 wx1, wy1 = dl + rx1, dt + ry1
-                sub_rgb = full_hd_u8[wy0:wy1, wx0:wx1]
+                src_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3].astype(np.float32)
                 sub_alpha = sub_a_full[ry0:ry1, rx0:rx1]
-                sub_im = Image.fromarray(np.dstack([sub_rgb, sub_alpha]), "RGBA")
+                f_patch = feather_full[wy0:wy1, wx0:wx1]
+                closer_patch = closer_a_buf[wy0:wy1, wx0:wx1]
 
+                if np.any(f_patch > 0.0):
+                    hd_patch = full_hd_u8[wy0:wy1, wx0:wx1].astype(np.float32)
+                    visible = sub_alpha > 0
+                    # Only pixels that are fully opaque on this sprite and unoccluded by closer sprites
+                    # contain pure un-blended foreground RGB in the flattened HD canvas.
+                    pure = (sub_alpha == 255) & (closer_patch == 0) & (f_patch > 0.0)
+                    if np.any(pure):
+                        hd_clean, filled = dilate_pure_rgb(hd_patch, pure, visible & (f_patch > 0.0))
+                        hd_fg = np.where(filled[..., None], hd_clean, src_rgb)
+                    else:
+                        hd_fg = src_rgb
+                    clean_rgb = np.clip(
+                        hd_fg * f_patch[..., None] + src_rgb * (1.0 - f_patch[..., None]), 0.0, 255.0
+                    ).astype(np.uint8)
+                else:
+                    clean_rgb = sub_rgba_full[ry0:ry1, rx0:rx1, :3]
+
+                closer_a_buf[wy0:wy1, wx0:wx1] = np.maximum(closer_patch, sub_alpha)
+
+                sub_im = Image.fromarray(np.dstack([clean_rgb, sub_alpha]), "RGBA")
                 cid_int = gy * COORD_COUNT + gx
                 occ_entries[f"{cid_int}.webp"] = encode_webp(sub_im, WEBP_QUALITY)
-                occ_index_lines.append(f"{cid_int}: {anchor_x - wx0}, {anchor_y - wy0}")
+                occ_index_by_cid[cid_int] = (anchor_x - wx0, anchor_y - wy0)
     finally:
         smap.close()
+
+    occ_index_lines = [f"{cid}: {dx}, {dy}" for cid, (dx, dy) in sorted(occ_index_by_cid.items())]
 
     occ_entries["index.txt"] = ("\n".join(occ_index_lines) + "\n").encode("utf-8")
     occ_entries["fingerprint.txt"] = f"{scene_id}: {fp_hex}\n".encode("utf-8")

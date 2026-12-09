@@ -301,6 +301,12 @@ LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
     assert(index_ < pending_.size());
     const bool optionalUpload = policy == LoadPolicy::Optional;
 #ifndef __EMSCRIPTEN__
+    if (parallel_ && retry)
+    {
+        // Discard any prefetched buffers decoded from a stale archive before retrying from the refreshed source.
+        parallel_->inflight.clear();
+        parallel_->queuedUntil = index_;
+    }
     if (parallel_ && !retry)
     {
         auto& state = *parallel_;
@@ -451,20 +457,16 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
     add(label, [group, id, policy](bool retry) {
         auto* textures = TextureManager::getInstance();
         const std::string assetName = std::format("{}/{}", group, id);
-        if (retry && policy == LoadPolicy::Required)
-        {
-            const auto* existing = textures->findTexture(group, id);
-            if (!existing || !existing->hasImage)
-            {
-                textures->resetGroupForRetry(group);
-            }
-        }
         const auto readiness = textures->prepareTexture(group, id, retry);
         if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
         if (readiness == Readiness::Failed)
         {
             return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
                 : LoadProgress{.state = LoadState::Failed, .failedAsset = assetName};
+        }
+        if (retry && policy != LoadPolicy::Optional)
+        {
+            textures->refreshGroupForRetry(group);
         }
         return loadPreparedTexture(textures->getTexture(group, id), assetName, retry, policy);
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
@@ -483,13 +485,9 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
     }
     const auto progress = batch ? batch->progress() : LoadProgress{};
     add(label, [group, policy, batch = std::move(batch)](bool retry) mutable {
-        if (!batch)
+        auto* textures = TextureManager::getInstance();
+        if (!batch || (retry && policy != LoadPolicy::Optional))
         {
-            auto* textures = TextureManager::getInstance();
-            if (retry && policy == LoadPolicy::Required)
-            {
-                textures->resetGroupForRetry(group);
-            }
             const auto readiness = textures->prepareTexture(group, -1, retry);
             if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
             if (readiness == Readiness::Failed)
@@ -497,6 +495,13 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                 return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
                     : LoadProgress{.state = LoadState::Failed, .failedAsset = group};
             }
+            if (retry && policy != LoadPolicy::Optional)
+            {
+                textures->refreshGroupForRetry(group);
+            }
+        }
+        if (!batch)
+        {
             const auto* texGroup = textures->getTextureGroup(group);
             if (!groupHasAnyImage(*texGroup))
             {
