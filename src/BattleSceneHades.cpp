@@ -341,18 +341,6 @@ int realTowardsToPaperFaceTowards(const Pointf& dir, const Pointf& viewDir, cons
     return currentFaceTowards;
 }
 
-bool pointsInCameraFront(const Camera& camera, std::span<const Pointf> points)
-{
-    for (const auto& point : points)
-    {
-        if (camera.getDepth(point) <= camera.getNearPlane())
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 float smoothStep(float edge0, float edge1, float value)
 {
     if (edge1 <= edge0)
@@ -2609,7 +2597,6 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             Pointf{ area.center.x + radius, area.center.y + radius, GroundOffset },
             Pointf{ area.center.x - radius, area.center.y + radius, GroundOffset },
         };
-        if (!pointsInCameraFront(camera, world)) continue;
         const auto origin = texture->sourceOrigin();
         const std::array<FPoint, 4> source{
             FPoint{ origin.x, origin.y },
@@ -2810,29 +2797,6 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             localPoint(right, bottom),
             localPoint(left, bottom),
         };
-        if (sprite.unitId >= 0 && pointsInCameraFront(camera, world))
-        {
-            // Share the 2D body bounds, excluding transparent margins, and apply the current camera projection.
-            const float bodyTop = std::min(128.0f, top);
-            const std::array<Pointf, 4> corners{
-                localPoint(-36, bodyTop), localPoint(36, bodyTop),
-                localPoint(36, -8), localPoint(-36, -8)
-            };
-            const auto first = camera.project(corners[0]);
-            float minX = first.x, maxX = first.x, minY = first.y, maxY = first.y;
-            for (std::size_t i = 1; i < 4; ++i)
-            {
-                const auto point = camera.project(corners[i]);
-                minX = std::min(minX, point.x);
-                maxX = std::max(maxX, point.x);
-                minY = std::min(minY, point.y);
-                maxY = std::max(maxY, point.y);
-            }
-            const float scaleX = float(engine->getUIWidth()) / sceneW;
-            const float scaleY = float(engine->getUIHeight()) / sceneH;
-            piece_hit_targets_.push_back({sprite.unitId,
-                {minX * scaleX, minY * scaleY, (maxX - minX) * scaleX, (maxY - minY) * scaleY}});
-        }
         const auto colorOrigin = sprite.tex->sourceOrigin();
         const std::array<FPoint, 4> source{
             FPoint{ colorOrigin.x, colorOrigin.y },
@@ -2853,6 +2817,29 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             const bool rendered = renderPaperProjectedPlane(camera, texture, world, source, columnCount, rowCount,
                 color, surfaceLighting, needsWhiteMask);
             if (!rendered) return;
+            if (sprite.unitId >= 0)
+            {
+                // Share the 2D body bounds, excluding transparent margins, and clip against the near plane before projecting.
+                const float bodyTop = std::min(128.0f, top);
+                const std::array<Pointf, 4> corners{
+                    localPoint(-36, bodyTop), localPoint(36, bodyTop),
+                    localPoint(36, -8), localPoint(-36, -8)
+                };
+                if (const auto bounds = KysChess::projectClippedPaperQuadBounds(
+                        corners,
+                        camera.getNearPlane(),
+                        camera.viewportWidth(),
+                        camera.viewportHeight(),
+                        [&](Pointf p) { return camera.getDepth(p); },
+                        [&](Pointf p) { return camera.project(p); }))
+                {
+                    const float scaleX = float(engine->getUIWidth()) / sceneW;
+                    const float scaleY = float(engine->getUIHeight()) / sceneH;
+                    piece_hit_targets_.push_back({ sprite.unitId,
+                        { bounds->minX * scaleX, bounds->minY * scaleY,
+                          (bounds->maxX - bounds->minX) * scaleX, (bounds->maxY - bounds->minY) * scaleY } });
+                }
+            }
             if (sprite.unitId >= 0 && sprite.white == 0 && fog_.hasLights())
             {
                 // Flush the Paper batch only when the actor is actually lit and about to draw an additive layer.

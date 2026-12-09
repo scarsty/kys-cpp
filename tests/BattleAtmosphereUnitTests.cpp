@@ -375,28 +375,118 @@ TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-pl
             PaperClipVertex{ cliffFace[2], 16.0f, 16.0f, camera.getDepth(cliffFace[2]) },
             PaperClipVertex{ cliffFace[3], 0.0f, 16.0f, camera.getDepth(cliffFace[3]) },
         };
+        const float clipDepth = camera.getNearPlane() + 1e-3f;
+        int behindIdx = -1;
         int behindCount = 0;
-        int frontCount = 0;
-        for (const auto& v : input)
+        for (int k = 0; k < 4; ++k)
         {
-            if (v.depth < camera.getNearPlane()) ++behindCount;
-            else ++frontCount;
+            if (input[static_cast<std::size_t>(k)].depth < clipDepth)
+            {
+                behindIdx = k;
+                ++behindCount;
+            }
         }
-        REQUIRE(behindCount >= 1);
-        REQUIRE(frontCount >= 2);
+        REQUIRE(behindCount == 1);
+        REQUIRE(behindIdx >= 0);
 
         std::array<PaperClipVertex, 6> clipped{};
-        const float clipDepth = camera.getNearPlane() + 1e-3f;
         const std::size_t outCount = clipQuadToNearPlane(input, clipDepth, clipped);
-        REQUIRE(outCount >= 3);
-        REQUIRE(outCount <= 5);
+        REQUIRE(outCount == 5);
+
+        // Verify both near-plane intersection vertices carry the exact linearly interpolated UVs along their clipped edges.
+        const auto& prevV = input[static_cast<std::size_t>((behindIdx + 3) % 4)];
+        const auto& currV = input[static_cast<std::size_t>(behindIdx)];
+        const auto& nextV = input[static_cast<std::size_t>((behindIdx + 1) % 4)];
+        const float tEnter = (clipDepth - prevV.depth) / (currV.depth - prevV.depth);
+        const float tExit = (clipDepth - currV.depth) / (nextV.depth - currV.depth);
+        const float enterU = prevV.u + (currV.u - prevV.u) * tEnter;
+        const float enterV = prevV.v + (currV.v - prevV.v) * tEnter;
+        const float exitU = currV.u + (nextV.u - currV.u) * tExit;
+        const float exitV = currV.v + (nextV.v - currV.v) * tExit;
+
+        bool matchedEnter = false;
+        bool matchedExit = false;
         for (std::size_t k = 0; k < outCount; ++k)
         {
             CHECK(clipped[k].depth >= clipDepth - 1e-4f);
-            CHECK(clipped[k].u >= -1e-4f);
-            CHECK(clipped[k].u <= 16.0f + 1e-4f);
-            CHECK(clipped[k].v >= -1e-4f);
-            CHECK(clipped[k].v <= 16.0f + 1e-4f);
+            if (std::abs(clipped[k].depth - clipDepth) < 1e-3f)
+            {
+                if (std::abs(clipped[k].u - enterU) < 1e-3f && std::abs(clipped[k].v - enterV) < 1e-3f)
+                {
+                    matchedEnter = true;
+                }
+                if (std::abs(clipped[k].u - exitU) < 1e-3f && std::abs(clipped[k].v - exitV) < 1e-3f)
+                {
+                    matchedExit = true;
+                }
+            }
         }
+        CHECK(matchedEnter);
+        CHECK(matchedExit);
+    }
+
+    // 3. Partially visible Paper unit straddling the near plane still produces a valid clamped hit target for inspection.
+    {
+        const Pointf camCenter = gridToPaperWorld(20.0f, 20.0f, 0.0f);
+        const float camAngle = std::numbers::pi_v<float> * 0.5f;
+        const Pointf camPos{
+            camCenter.x + std::cos(camAngle) * 220.0f,
+            camCenter.y + std::sin(camAngle) * 220.0f,
+            80.0f,
+        };
+        const Camera camera(camPos, camCenter, 1280.0f, 720.0f, 60.0f, 8.0f);
+        const Pointf viewDir{ -std::cos(camAngle), -std::sin(camAngle), 0.0f };
+        const Pointf paperRight{ viewDir.y, -viewDir.x, 0.0f };
+        // Place the unit 14 world units ahead of the camera along the horizontal view direction (feet on z=0).
+        const Pointf unitAnchor{ camPos.x + viewDir.x * 14.0f, camPos.y + viewDir.y * 14.0f, 0.0f };
+        const std::array<Pointf, 4> bodyCorners{
+            unitAnchor + paperRight * -36.0f + Pointf{ 0.0f, 0.0f, 128.0f },
+            unitAnchor + paperRight * 36.0f + Pointf{ 0.0f, 0.0f, 128.0f },
+            unitAnchor + paperRight * 36.0f + Pointf{ 0.0f, 0.0f, -8.0f },
+            unitAnchor + paperRight * -36.0f + Pointf{ 0.0f, 0.0f, -8.0f },
+        };
+        // Upper corners sit behind nearPlane=8 while the lower body sits in front and projects inside the viewport.
+        REQUIRE(camera.getDepth(bodyCorners[0]) < camera.getNearPlane());
+        REQUIRE(camera.getDepth(bodyCorners[1]) < camera.getNearPlane());
+        REQUIRE(camera.getDepth(bodyCorners[2]) > camera.getNearPlane());
+        REQUIRE(camera.getDepth(bodyCorners[3]) > camera.getNearPlane());
+
+        const auto bounds = projectClippedPaperQuadBounds(
+            bodyCorners,
+            camera.getNearPlane(),
+            camera.viewportWidth(),
+            camera.viewportHeight(),
+            [&](Pointf p) { return camera.getDepth(p); },
+            [&](Pointf p) { return camera.project(p); });
+        REQUIRE(bounds.has_value());
+        CHECK(bounds->minX >= 0.0f);
+        CHECK(bounds->maxX <= 1280.0f);
+        CHECK(bounds->minY >= 0.0f);
+        CHECK(bounds->maxY <= 720.0f);
+        CHECK(bounds->maxX > bounds->minX);
+        CHECK(bounds->maxY > bounds->minY);
+        const Pointf visibleTorso = camera.project(unitAnchor + Pointf{ 0.0f, 0.0f, 75.0f });
+        REQUIRE(visibleTorso.y >= 0.0f);
+        REQUIRE(visibleTorso.y <= 720.0f);
+        CHECK(visibleTorso.x >= bounds->minX);
+        CHECK(visibleTorso.x <= bounds->maxX);
+        CHECK(visibleTorso.y >= bounds->minY);
+        CHECK(visibleTorso.y <= bounds->maxY);
+
+        // A unit completely behind the near plane produces no hit target.
+        const Pointf behindAnchor{ camPos.x - viewDir.x * 40.0f, camPos.y - viewDir.y * 40.0f, 0.0f };
+        const std::array<Pointf, 4> behindCorners{
+            behindAnchor + paperRight * -36.0f + Pointf{ 0.0f, 0.0f, 128.0f },
+            behindAnchor + paperRight * 36.0f + Pointf{ 0.0f, 0.0f, 128.0f },
+            behindAnchor + paperRight * 36.0f + Pointf{ 0.0f, 0.0f, -8.0f },
+            behindAnchor + paperRight * -36.0f + Pointf{ 0.0f, 0.0f, -8.0f },
+        };
+        CHECK_FALSE(projectClippedPaperQuadBounds(
+            behindCorners,
+            camera.getNearPlane(),
+            camera.viewportWidth(),
+            camera.viewportHeight(),
+            [&](Pointf p) { return camera.getDepth(p); },
+            [&](Pointf p) { return camera.project(p); }).has_value());
     }
 }

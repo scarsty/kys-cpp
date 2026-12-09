@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -137,6 +138,63 @@ inline std::size_t clipQuadToNearPlane(
         }
     }
     return outCount >= 3 ? outCount : 0;
+}
+
+struct PaperScreenBounds
+{
+    float minX{};
+    float minY{};
+    float maxX{};
+    float maxY{};
+};
+
+// Clips a 3D quad against nearPlane, projects its surviving polygon to screen space, and clamps to the viewport.
+template <typename DepthFn, typename ProjectFn>
+inline std::optional<PaperScreenBounds> projectClippedPaperQuadBounds(
+    const std::array<Pointf, 4>& corners,
+    float nearPlane,
+    float viewW,
+    float viewH,
+    DepthFn&& depthOfPoint,
+    ProjectFn&& projectPoint)
+{
+    if (viewW <= 0.0f || viewH <= 0.0f)
+    {
+        return std::nullopt;
+    }
+    const float clipDepth = nearPlane + 1e-3f;
+    std::array<PaperClipVertex, 4> input{};
+    for (std::size_t k = 0; k < 4; ++k)
+    {
+        input[k] = { corners[k], 0.0f, 0.0f, depthOfPoint(corners[k]) };
+    }
+    std::array<PaperClipVertex, 6> clipped{};
+    const std::size_t outCount = clipQuadToNearPlane(input, clipDepth, clipped);
+    if (outCount == 0)
+    {
+        return std::nullopt;
+    }
+    float minX = 1e30f;
+    float maxX = -1e30f;
+    float minY = 1e30f;
+    float maxY = -1e30f;
+    for (std::size_t k = 0; k < outCount; ++k)
+    {
+        const Pointf p = projectPoint(clipped[k].world);
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y);
+        maxY = std::max(maxY, p.y);
+    }
+    minX = std::clamp(minX, 0.0f, viewW);
+    maxX = std::clamp(maxX, 0.0f, viewW);
+    minY = std::clamp(minY, 0.0f, viewH);
+    maxY = std::clamp(maxY, 0.0f, viewH);
+    if (maxX <= minX || maxY <= minY)
+    {
+        return std::nullopt;
+    }
+    return PaperScreenBounds{ minX, minY, maxX, maxY };
 }
 
 class BattleAtmosphere
