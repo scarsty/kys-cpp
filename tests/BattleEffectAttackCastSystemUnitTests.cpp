@@ -1,4 +1,5 @@
 #include "battle/BattleEffectAttackCastSystem.h"
+#include "battle/BattleMath.h"
 
 #include "ChessBattleEffectParser.h"
 #include "ChessGameplayEffect.h"
@@ -212,6 +213,52 @@ TEST_CASE("BattleEffectAttackCastSystem appends Sanfen yu Liumai ceyi zhu dan",
         checkVelocity(cast.attackSpawnRequests[1].initial.velocity, 9.914449, -1.305262);
         checkVelocity(cast.attackSpawnRequests[2].initial.velocity, 9.914449, 1.305262);
         checkVelocity(cast.attackSpawnRequests[3].initial.velocity, 9.659258, -2.58819);
+    }
+}
+
+TEST_CASE("Outward flank launches clear a close target centered on the main projectile",
+          "[battle][effect][attack_cast]")
+{
+    std::vector<GameplayEffect> effects;
+    std::vector<EffectRule> rules;
+    std::uint64_t nextId{};
+    REQUIRE(parseGameplayEffects(YAML::Load(R"(
+- {類型: 追加側翼攻擊, 側翼數: 3, 展開角度: 120, 傷害百分比: 60, 側翼起點偏移像素: 40}
+)"), effects, rules, nextId, "測試"));
+    REQUIRE(rules.size() == 1);
+    const auto& flanks = std::get<ModifyAttackAction>(rules.front().actions.front().value);
+
+    auto input = castInput();
+    input.unit.position = {10.0f, 20.0f};
+    input.targetPosition = {10.0f, 97.0f};
+    auto main = baseAttack();
+    main.initial.position = {10.0f, 92.0f};
+    main.initial.velocity = {0.0f, 10.0f};
+    main.initial.preferredTargetUnitId = -1;
+    BattleCastResult cast;
+    cast.attackSpawnRequests.push_back(main);
+    const std::array commands{attackCommand(flanks)};
+    BattleEffectAttackApplyState state;
+    BattleEffectAttackCastSystem{}.applyAttackCommands(input, cast, commands, state);
+
+    const auto& shots = cast.attackSpawnRequests;
+    REQUIRE(shots.size() == 4);
+    const auto& center = shots.front().initial;
+    CHECK(center.position.x == main.initial.position.x);
+    CHECK(center.position.y == main.initial.position.y);
+    checkVelocity(center.velocity, 0.0, 10.0);
+    CHECK(shots[1].initial.position.x == Catch::Approx(86.0));
+    CHECK(shots[2].initial.position.x == Catch::Approx(-66.0));
+    CHECK(shots[3].initial.position.x == Catch::Approx(112.35383));
+    constexpr double hitRadius = 72.0;
+    CHECK(battlePointSegmentWithinRadius(input.targetPosition, center.position,
+        center.position + center.velocity, hitRadius));
+    for (std::size_t i = 1; i < shots.size(); ++i)
+    {
+        const auto& flank = shots[i].initial;
+        CHECK(flank.strengthPct == 60);
+        CHECK_FALSE(battlePointSegmentWithinRadius(input.targetPosition, flank.position,
+            flank.position + flank.velocity, hitRadius));
     }
 }
 

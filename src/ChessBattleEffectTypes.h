@@ -824,6 +824,7 @@ struct AttackPattern
     int projectileCount = 1;
     int spreadDegrees = 0;
     int intervalFrames = 0;
+    int flankSpawnOffsetPixels = 0;
 
     bool operator==(const AttackPattern&) const = default;
 };

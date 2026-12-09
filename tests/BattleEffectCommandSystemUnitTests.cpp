@@ -2935,20 +2935,20 @@ TEST_CASE("Huagong drains poison ticks and heals the actual attacker without blo
     SECTION("不同攻擊者星級及目前目標內力")
     {
         damage(attack, BattleDamageKind::Physical);
-        CHECK(state.units.requireCore(2).vitals.hp == 380); // (100 - 40) * 3
+        CHECK(state.units.requireCore(2).vitals.hp == 290); // (100 - 40) * 3 / 2
         CHECK(state.units.requireCore(1).vitals.hp == 900);
-        state.units.requireCore(3).vitals.mp = 0;
+        state.units.requireCore(3).vitals.mp = 1;
         damage(attack, BattleDamageKind::Skill);
-        CHECK(state.units.requireCore(2).vitals.hp == 680);
+        CHECK(state.units.requireCore(2).vitals.hp == 438); // 290 + 297 / 2, rounded down
         state.units.requireCore(3).vitals.mp = 100;
         damage(attack, BattleDamageKind::Physical);
-        CHECK(state.units.requireCore(2).vitals.hp == 680);
+        CHECK(state.units.requireCore(2).vitals.hp == 438);
     }
     SECTION("施術者死亡後仍由攻擊者觸發，且沿用禁療規則")
     {
         state.units.requireCore(1).alive = false;
         damage(attack, BattleDamageKind::Physical);
-        CHECK(state.units.requireCore(2).vitals.hp == 380);
+        CHECK(state.units.requireCore(2).vitals.hp == 290);
         ApplyStatusAction cold;
         cold.status = BattleStatusKind::ColdPoison;
         cold.durationFrames = 100;
@@ -2957,7 +2957,7 @@ TEST_CASE("Huagong drains poison ticks and heals the actual attacker without blo
         BattleEffectCommandSystem().reduce(state, commandFixture(
             EffectCommand{metadata(5, 2), statusApplication(cold)}, {.frame = 0}));
         damage(attack, BattleDamageKind::Physical);
-        CHECK(state.units.requireCore(2).vitals.hp == 380);
+        CHECK(state.units.requireCore(2).vitals.hp == 290);
     }
     SECTION("普通中毒跳傷扣內，結算毒傷不扣內也不治療")
     {

@@ -122,7 +122,7 @@ inline UiRect drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect f
     {
         asset(entry.ultimate ? "chess-preparation" : entry.imageGroup,
             entry.ultimate ? iconId(Icon::Ultimate) : entry.imageId,
-            { x, frame.y + 4, art, art });
+            { x, frame.y + 4, art, art }, false, entry.ultimate ? std::optional{gold} : std::nullopt);
         x += art + 8;
     }
     const auto color = entry.ultimate ? gold : entry.active ? positive :

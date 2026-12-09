@@ -20,7 +20,7 @@ enum class ChessTerm
 {
     DamageReturn, ProjectileCounter, BlockCounter, SkillDamage, GuaranteedHit, PureDamage,
     Shield, StatusShield, StaggerShield, Lifesteal, Pierce, ClearProjectile, ExecuteDamage,
-    PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, Stun,
+    PhysicalDamage, PoisonDamage, BleedDamage, EffectDamage, MeleeGuard, DamageOverTime, Afterimage, Stagger, Stun,
     Block, Dodge, AttackSpeed, WeaponProficiency,
     Count
 };
@@ -52,7 +52,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"純粹傷害", "略過固定防禦扣減的效果傷害，仍受百分比減傷與護盾影響。"},
     ChessTermDefinition{"護盾", "優先吸收傷害，剩餘傷害由生命承受。"},
     ChessTermDefinition{"狀態護盾", "可抵銷負面效果的持續時間。無時限的負面效果每次需約 0.83 秒額度才能抵擋；額度不足時會耗盡，效果仍會生效。"},
-    ChessTermDefinition{"硬直護盾", "可抵銷眩暈或受擊硬直的持續時間。"},
+    ChessTermDefinition{"硬直護盾", "可抵銷眩暈或受擊硬直的持續時間。", "僵直護盾"},
     ChessTermDefinition{"吸血", "依目標實際損失的生命回復自身。遭護盾吸收的部分不計入。"},
     ChessTermDefinition{"貫穿", "命中後繼續飛行，可擊中後方敵人。"},
     ChessTermDefinition{"清除彈道", "移除招式範圍內符合條件的敵方彈道。", "清除敵方彈道"},
@@ -64,6 +64,7 @@ inline const std::array chessGlossary{
     ChessTermDefinition{"近戰護身", meleeGuardDescription},
     ChessTermDefinition{"持續傷害", "中毒傷害與流血傷害的統稱。通常按固定間隔結算，也有招式能使中毒提前發作。"},
     ChessTermDefinition{"殘影", "出手時一同發出的額外攻擊，沿用原招式的特效。命中時不觸發攻擊者的追加效果。"},
+    ChessTermDefinition{"受擊硬直", "受擊後短暫無法自行移動或開始出招。僵直抗性可縮短時間，硬直護盾可抵銷。", "僵直"},
     ChessTermDefinition{"眩暈", "期間無法自行移動或出招。狀態護盾與硬直護盾可縮短或抵擋眩暈。"},
     ChessTermDefinition{"格擋", blockDescription, "格擋率"},
     ChessTermDefinition{"閃避", dodgeDescription, "閃避率"},

@@ -1016,9 +1016,9 @@ struct HitHuagong final : GameplayEffectDefinition
     std::string describe(EffectDescriptionContext style) const override
     {
         if (style == EffectDescriptionStyle::Compact)
-            return std::format("主擊命中：中毒傷害為當前生命{}%×{}次，化功{}，毒發時扣{}內力，攻擊者回血（{}－目標內力）×自身星級",
+            return std::format("主擊命中：中毒傷害為當前生命{}%×{}次，化功{}，毒發時扣{}內力，攻擊者回血（{}－目標內力）×自身星級÷2",
                 生命傷害百分比, 中毒次數, style.duration(持續幀數), 每次扣內, 治療內力基準);
-        return std::format("主擊命中施毒，中毒傷害為目標當前生命{}%×{}次，並施加化功{}。期間毒發時另扣{}內力。任何角色直接命中化功目標，回復（{}－目標內力）×攻擊者星級的生命，最低0點。化功可淨化，重複施加刷新時間",
+        return std::format("主擊命中施毒，中毒傷害為目標當前生命{}%×{}次，並施加化功{}。期間毒發時另扣{}內力。任何角色直接命中化功目標，回復（{}－目標內力）×攻擊者星級÷2的生命，向下取整，最低0點。化功可淨化，重複施加刷新時間",
             生命傷害百分比, 中毒次數, style.duration(持續幀數), 每次扣內, 治療內力基準);
     }
 };

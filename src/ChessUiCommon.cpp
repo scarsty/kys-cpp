@@ -53,7 +53,8 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
 
 }    // namespace
 
-[[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize, bool highlightValues)
+[[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize,
+    bool highlightValues, UiBackground background)
 {
     class Message : public DismissibleTextBox
     {
@@ -97,7 +98,9 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
         {
             using namespace ChessUiStyle;
             auto* engine = Engine::getInstance();
-            UIRenderer::getInstance()->fillColor({ 18, 17, 16, 160 }, 0, 0, engine->getUIWidth(), engine->getUIHeight());
+            Color backdrop{ 18, 17, 16, 160 };
+            if (backgroundPolicy() == UiBackground::None) backdrop.a = 255;
+            UIRenderer::getInstance()->fillColor(backdrop, 0, 0, engine->getUIWidth(), engine->getUIHeight());
             const int size = std::min(font_size_, 26);
             const auto rows = wrapLines(text_, 64);
             const int height = static_cast<int>(rows.size()) * (size + 10) + 108;
@@ -116,7 +119,7 @@ bool containsMusicId(const std::array<int, N>& musicIds, int musicId)
     };
 
     Message box;
-    box.setBackgroundPolicy(UiBackground::SceneOnly);
+    box.setBackgroundPolicy(background);
     box.highlightValues = highlightValues;
     box.setText(text)
         .setFontSize(fontSize)

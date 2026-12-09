@@ -1412,6 +1412,9 @@ bool validateActionPayload(
 
                 if (typed.pattern.projectileCount <= 0) return reject("攻擊彈道數量必須為正數");
                 if (typed.pattern.intervalFrames < 0) return reject("攻擊間隔幀數不可為負數");
+                if (typed.pattern.flankSpawnOffsetPixels < 0
+                    || (typed.pattern.flankSpawnOffsetPixels > 0 && typed.pattern.kind != AttackPatternKind::Flanks))
+                    return reject("起點側向偏移僅適用於側翼攻擊，且不可為負數");
                 if (typed.strengthPct < 0 || typed.sameTargetHitLimit < 0) return reject("攻擊倍率與同目標上限不可為負數");
                 if (typed.projectileClearRadiusPct != 0 && typed.projectileClearRadiusPct < 100)
                     return reject("清除彈道半徑百分比須為零或至少100");

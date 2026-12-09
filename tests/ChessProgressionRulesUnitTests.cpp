@@ -303,6 +303,7 @@ TEST_CASE("reward choices include deterministic free and paid options", "[chess]
     data.equipment.push_back({103, 3, 0});
     ChessGameContent content(std::move(data));
     ChessSessionState state;
+    state.talent = ChessTalentId::Gambler;
     state.money = 10;
     ChessRunRandom random(7);
     std::vector<ChessSemanticEvent> events;

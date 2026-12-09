@@ -121,6 +121,12 @@ TEST_CASE("Damage labels open the matching glossary definition", "[chess][ui][gl
     const auto execute = chessEffectTerms("處決");
     REQUIRE(execute.size() == 1);
     CHECK(execute.front().topic == ChessGlossaryTopic{chessDamageTerm(Execute)});
+
+    const auto stagger = chessEffectTerms("僵直護盾可抵銷僵直（受擊硬直）");
+    REQUIRE(stagger.size() == 3);
+    CHECK(stagger[0].topic == ChessGlossaryTopic{ChessTerm::StaggerShield});
+    CHECK(stagger[1].topic == ChessGlossaryTopic{ChessTerm::Stagger});
+    CHECK(stagger[2].topic == ChessGlossaryTopic{ChessTerm::Stagger});
 }
 
 TEST_CASE("Only linked effect cards use glossary abbreviations", "[chess][ui][glossary]")
@@ -219,11 +225,11 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     REQUIRE(divinePresentation.facts.size() == 5);
     CHECK(divinePresentation.facts[0].category == "基本");
     CHECK(divinePresentation.facts[0].label == "第3關");
-    CHECK(divinePresentation.facts[0].value == "1～2階｜2選項");
+    CHECK(divinePresentation.facts[0].value == "1～2階|免費3選1");
     CHECK(divinePresentation.facts[0].kind == ChessTalentFactKind::Equipment);
     CHECK(divinePresentation.facts[1].category == "天賦額外");
     CHECK(divinePresentation.facts[1].label == "第7關");
-    CHECK(divinePresentation.facts[1].value == "2～3階｜4選項");
+    CHECK(divinePresentation.facts[1].value == "2～3階|免費4選1");
     CHECK(divinePresentation.facts[1].kind == ChessTalentFactKind::TalentEquipment);
     CHECK(divinePresentation.facts[2].category == "神兵商店");
     CHECK(divinePresentation.facts[2].label == "第9關後");
@@ -248,11 +254,11 @@ TEST_CASE("talent presentation exposes an equipment reward table and descriptive
     REQUIRE(gamblerPresentation.facts.size() == 5);
     CHECK(fact(gamblerPresentation, "開局", "額外禁棋").value == "8枚（1～4費）");
     CHECK(fact(gamblerPresentation, "賭運", "付費刷新").value
-        == "前19關隨機一枚未滿層的2～5費棋子 +3層，上場優先");
+        == "前19關，隨機為一枚未滿層的2～5費棋子增加3層。優先從出戰棋子中選擇");
     CHECK(fact(gamblerPresentation, "賭運", "層數與機率").value
-        == "升星合併賭運，最多7層。每層 +11%，最高77%");
+        == "升星合併賭運，最多7層。每層增加11個百分點，最高77%");
     CHECK(fact(gamblerPresentation, "戰鬥重擲", "機率判定失敗").value
-        == "依賭運，用原成功率重擲一次");
+        == "先依賭運判定能否重擲。若能重擲，以原成功率再判定一次");
     CHECK(fact(gamblerPresentation, "免死", "致命傷害").value
         == "每戰判定一次，成功保留2生命、無敵2.02秒，並嘗試施放絕招");
     CHECK_FALSE(chessTalentPresentationUsesEquipmentTable(gamblerPresentation));

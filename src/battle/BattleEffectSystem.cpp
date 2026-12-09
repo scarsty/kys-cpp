@@ -2126,7 +2126,7 @@ struct CommandEmitter
                         heal.healKind = EffectHealKind::OnHit;
                         heal.healSourcePolicy = EffectHealSourcePolicy::AllowDead;
                         const int amount = clampToInt(static_cast<std::int64_t>(
-                            std::max(0, value.mpCeiling - victim->mp)) * attacker->star);
+                            std::max(0, value.mpCeiling - victim->mp)) * attacker->star / 2);
                         append(healMetadata, prepareChangeResource(heal, amount, {}));
                     },
                     [&](const GenerateClonesAction& value)

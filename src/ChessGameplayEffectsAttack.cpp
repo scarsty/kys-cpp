@@ -13,11 +13,13 @@ struct SideAttacks final : GameplayEffectDefinition
     int 側翼數{};
     int 展開角度{};
     int 傷害百分比{};
+    int 側翼起點偏移像素{};
     static constexpr std::string_view Name = "追加側翼攻擊";
-    static constexpr auto Parameters = std::array<Parameter<SideAttacks>, 3>{
+    static constexpr auto Parameters = std::array<Parameter<SideAttacks>, 4>{
         {Parameter<SideAttacks>{{"側翼數", 0, 1000000}, &SideAttacks::側翼數},
          Parameter<SideAttacks>{{"展開角度", 0, 1000000}, &SideAttacks::展開角度},
-         Parameter<SideAttacks>{{"傷害百分比", 0, 1000000}, &SideAttacks::傷害百分比}}};
+         Parameter<SideAttacks>{{"傷害百分比", 0, 1000000}, &SideAttacks::傷害百分比},
+         Parameter<SideAttacks>{{"側翼起點偏移像素", 0, 1000000, {}, 0}, &SideAttacks::側翼起點偏移像素}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
@@ -26,22 +28,25 @@ struct SideAttacks final : GameplayEffectDefinition
                            .actions = {EffectAction{
                                .value = ModifyAttackAction{.pattern = AttackPattern{.kind = AttackPatternKind::Flanks,
                                                                                     .projectileCount = 側翼數,
-                                                                                    .spreadDegrees = 展開角度},
+                                                                                    .spreadDegrees = 展開角度,
+                                                                                    .flankSpawnOffsetPixels = 側翼起點偏移像素},
                                                            .strengthPct = 傷害百分比,
                                                            .propagation = CastPropagationPolicy::SourceHitRulesOnly,
                                                            .addToBaseAttack = true}}}}};
     }
     std::string describe(EffectDescriptionContext style) const override
     {
+        const auto launchNote = 側翼起點偏移像素 > 0 ? "，從身側發出" : "";
         if (style == EffectDescriptionStyle::Full)
         {
             return std::format(
-                "出招時追加{}道側翼攻擊，每道{}%傷害，展開{}度；側翼可觸發此來源的命中效果，不觸發其他追加攻擊",
+                "出招時追加{}道側翼攻擊，每道{}%傷害，展開{}度{}。側翼可觸發此來源的命中效果，不觸發其他追加攻擊",
                 側翼數,
                 傷害百分比,
-                展開角度);
+                展開角度,
+                launchNote);
         }
-        return std::format("出招：{}道側翼攻擊，各{}%傷害，展開{}度", 側翼數, 傷害百分比, 展開角度);
+        return std::format("出招：{}道側翼攻擊，各{}%傷害，展開{}度{}", 側翼數, 傷害百分比, 展開角度, launchNote);
     }
 };
 

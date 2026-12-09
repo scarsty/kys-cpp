@@ -143,7 +143,8 @@ ChessSha256 attackPatternContentHash(const AttackPattern& pattern)
         static_cast<int>(pattern.kind),
         pattern.projectileCount,
         pattern.spreadDegrees,
-        pattern.intervalFrames);
+        pattern.intervalFrames,
+        pattern.flankSpawnOffsetPixels);
 }
 
 ChessSha256 attackRuntimeBehaviorContentHash(const AttackRuntimeBehavior& behavior)

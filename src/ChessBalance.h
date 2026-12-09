@@ -234,11 +234,18 @@ inline std::string formatChessTalentPercent(double ratio)
     return result;
 }
 
+inline int chessEquipmentRewardFreeChoices(
+    const BalanceConfig::PlayerEquipmentReward& reward, ChessTalentId talent, bool talentReward)
+{
+    return reward.choices + (talent == ChessTalentId::DivineArms && !talentReward ? 1 : 0);
+}
+
 inline void appendChessTalentEquipmentFacts(
     std::vector<ChessTalentFactRow>& facts,
     const std::string& category,
     const std::vector<BalanceConfig::PlayerEquipmentReward>& rewards,
-    ChessTalentFactKind kind)
+    ChessTalentFactKind kind,
+    ChessTalentId talent)
 {
     if (rewards.empty())
     {
@@ -258,10 +265,10 @@ inline void appendChessTalentEquipmentFacts(
             category,
             std::format("第{}關", reward.fight),
             std::format(
-                "{}～{}階｜{}選項",
+                "{}～{}階|免費{}選1",
                 reward.minTier,
                 reward.maxTier,
-                reward.choices),
+                chessEquipmentRewardFreeChoices(reward, talent, kind == ChessTalentFactKind::TalentEquipment)),
             kind,
             reward.fight,
         });
@@ -302,7 +309,8 @@ inline ChessTalentPresentation buildChessTalentPresentation(
             result.facts,
             "基本",
             balance.playerEquipmentRewards,
-            ChessTalentFactKind::Equipment);
+            ChessTalentFactKind::Equipment,
+            id);
 
         const auto extra = balance.talentEquipmentRewards.find(id);
         if (extra == balance.talentEquipmentRewards.end())
@@ -311,7 +319,8 @@ inline ChessTalentPresentation buildChessTalentPresentation(
                 result.facts,
                 "天賦額外",
                 std::vector<BalanceConfig::PlayerEquipmentReward>{ },
-                ChessTalentFactKind::TalentEquipment);
+                ChessTalentFactKind::TalentEquipment,
+                id);
         }
         else
         {
@@ -319,7 +328,8 @@ inline ChessTalentPresentation buildChessTalentPresentation(
                 result.facts,
                 "天賦額外",
                 extra->second,
-                ChessTalentFactKind::TalentEquipment);
+                ChessTalentFactKind::TalentEquipment,
+                id);
         }
         if (talent.legendaryShop)
         {
@@ -376,7 +386,7 @@ inline ChessTalentPresentation buildChessTalentPresentation(
             "賭運",
             "付費刷新",
             std::format(
-                "前{}關隨機一枚未滿層的{}～{}費棋子 +{}層，上場優先",
+                "前{}關，隨機為一枚未滿層的{}～{}費棋子增加{}層。優先從出戰棋子中選擇",
                 talent.luckLastFight,
                 talent.luckMinTier,
                 talent.luckMaxTier,
@@ -385,14 +395,14 @@ inline ChessTalentPresentation buildChessTalentPresentation(
             "賭運",
             "層數與機率",
             std::format(
-                "升星合併賭運，最多{}層。每層 +{}%，最高{}%",
+                "升星合併賭運，最多{}層。每層增加{}個百分點，最高{}%",
                 talent.luckStackCap,
                 talent.luckChancePerStack,
                 talent.luckChance(talent.luckStackCap)));
         appendMechanic(
             "戰鬥重擲",
             "機率判定失敗",
-            "依賭運，用原成功率重擲一次");
+            "先依賭運判定能否重擲。若能重擲，以原成功率再判定一次");
         appendMechanic(
             "免死",
             "致命傷害",

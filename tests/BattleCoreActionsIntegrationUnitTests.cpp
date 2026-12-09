@@ -3,6 +3,7 @@
 #include "EffectCommandTestHelpers.h"
 #include "battle/BattleCore.h"
 #include "battle/BattleCoreEffects.h"
+#include "battle/BattleMath.h"
 #include "BattleCoreTestHelpers.h"
 
 #include "BattleLogTestHelpers.h"
@@ -65,8 +66,12 @@ TEST_CASE("BattleFrameRunner_BlinkAttackTeleportsRuntimeUnit", "[battle][core][r
 }
 
 
-TEST_CASE("BattleFrameRunner_BlinkAttackStartsMeleeFromOutsideBattlefieldAtLongRange", "[battle][core][runtime]")
+TEST_CASE("BattleFrameRunner_BlinkAttackStartsFromOutsideBattlefieldAtLongRange", "[battle][core][runtime]")
 {
+    bool ranged{};
+    SECTION("Melee attack") {}
+    SECTION("Ranged attack with flanks") { ranged = true; }
+
     BattleRuntimeState state;
     configureRuntimeMovement(state, worldWith({}));
     state.attacks = attackWorld();
@@ -87,19 +92,50 @@ TEST_CASE("BattleFrameRunner_BlinkAttackStartsMeleeFromOutsideBattlefieldAtLongR
     cast.targetPosition = { 2376, 72, 0 };
     cast.targetDistance = 2377.0;
     cast.normalSkill.reach = 137.5;
+    if (ranged)
+    {
+        cast.normalSkill.form = BattleAttackForm::Ranged;
+        ModifyAttackAction flanks;
+        flanks.pattern = {.kind = AttackPatternKind::Flanks, .projectileCount = 2,
+            .spreadDegrees = 60, .flankSpawnOffsetPixels = 40};
+        flanks.addToBaseAttack = true;
+        addTestOwnerRule(state, 0, 9300, 2, EffectEvent::AttackCommitted, EffectActionValue{flanks});
+    }
     configureRuntimeActionPlan(state, cast);
     state.units.requireCore(0).animation.cooldown = 0;
 
     runBattleFrame(state);
 
     REQUIRE(state.units.require(0).pendingCast() != nullptr);
-    preparePendingCastCommitFrame(state, 0, BattleOperationType::Melee, 6);
+    const auto operation = ranged ? BattleOperationType::RangedProjectile : BattleOperationType::Melee;
+    preparePendingCastCommitFrame(state, 0, operation, 6);
     auto result = runBattleFrame(state);
 
     CHECK(result.blinkSoundCount == 1);
     CHECK(state.units.requireCore(0).grid.x >= 0);
     CHECK(state.units.requireCore(0).grid.y >= 0);
     CHECK_FALSE(state.attacks.attacks.empty());
+    if (ranged)
+    {
+        REQUIRE(state.attacks.attacks.size() == 3);
+        const auto origin = state.units.requireCore(0).motion.position;
+        const auto& center = state.attacks.attacks.front().state;
+        const auto facing = normalizedTo(center.velocity, 1.0, cast.config.minimumFacingNorm);
+        const auto left = Pointf{-facing.y, facing.x};
+        const auto forwardDistance = pointDistance(origin, center.travelOrigin);
+        for (int i = 1; i <= 2; ++i)
+        {
+            CAPTURE(i);
+            const auto& flank = state.attacks.attacks[i].state;
+            const auto offset = flank.travelOrigin - origin;
+            const auto direction = normalizedTo(flank.velocity, 1.0, cast.config.minimumFacingNorm);
+            const int side = i == 1 ? -1 : 1;
+            CHECK(offset.x * facing.x + offset.y * facing.y == Catch::Approx(forwardDistance * 0.8660254).margin(0.001));
+            CHECK(offset.x * left.x + offset.y * left.y == Catch::Approx(side * (forwardDistance * 0.5 + 40)).margin(0.001));
+            CHECK(direction.x * facing.x + direction.y * facing.y == Catch::Approx(0.8660254));
+            CHECK(direction.x * left.x + direction.y * left.y == Catch::Approx(side * 0.5));
+        }
+    }
 }
 
 

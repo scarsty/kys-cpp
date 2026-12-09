@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <ranges>
@@ -372,9 +373,17 @@ void applyPatternGeometry(
         }
         else
         {
-            attack.request.initial.velocity = rotateBattlePoint(
-                attack.request.initial.velocity,
-                spreadAngleRadians(action.pattern, projectileIndex, projectileCount));
+            auto& launch = attack.request.initial;
+            const double angle = spreadAngleRadians(action.pattern, projectileIndex, projectileCount);
+            if (action.pattern.flankSpawnOffsetPixels > 0)
+            {
+                const auto origin = action.source ? action.source->position : input.unit.position;
+                const double offset = std::copysign(action.pattern.flankSpawnOffsetPixels, angle);
+                const Pointf perpendicular{-launch.velocity.y, launch.velocity.x, 0.0f};
+                launch.position = origin + rotateBattlePoint(launch.position - origin, angle)
+                    + normalizedTo(perpendicular, offset, input.config.minimumFacingNorm);
+            }
+            launch.velocity = rotateBattlePoint(launch.velocity, angle);
         }
     }
 

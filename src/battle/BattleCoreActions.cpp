@@ -1902,6 +1902,11 @@ void advanceActionFrameUnits(
                     BattleEffectAttackCastSystem().prepareCast(
                         *effectCastInput,
                         committedPending.plannedAttackEffectCommands);
+                    if (!actionResult.blinkTeleports.empty())
+                    {
+                        assert(actionResult.blinkTeleports.size() == 1);
+                        effectCastInput->unit.position = actionResult.blinkTeleports.front().position;
+                    }
                     BattleEffectAttackApplyState effectAttackState{
                         .nextSharedHitGroupId = state.effectIntegration.nextSharedHitGroupId,
                     };

@@ -156,6 +156,7 @@ ChessPendingReward makeEquipmentReward(
     const ChessGameContent& content,
     ChessRunRandom& random,
     const BalanceConfig::PlayerEquipmentReward& reward,
+    int freeChoices,
     int paidChoices,
     std::string id)
 {
@@ -163,7 +164,7 @@ ChessPendingReward makeEquipmentReward(
     pending.id = std::move(id);
     pending.kind = ChessRewardKind::Equipment;
     pending.additionalOptionCost = reward.additionalOptionCost;
-    pending.options = equipmentOptions(content, random, reward.minTier, reward.maxTier, reward.choices);
+    pending.options = equipmentOptions(content, random, reward.minTier, reward.maxTier, freeChoices);
     appendAdditionalOptions(
         pending,
         equipmentOptions(content, random, reward.minTier, reward.maxTier, paidChoices));
@@ -422,6 +423,7 @@ void ChessRewardRules::enqueueCampaignRewards(
                 content,
                 random,
                 reward,
+                chessEquipmentRewardFreeChoices(reward, state.talent, talent.has_value()),
                 paidChoices,
                 std::format("fight_equipment:{}:{}", completedFight, source));
             if (!pending.options.empty())

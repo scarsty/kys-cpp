@@ -128,7 +128,7 @@ ChessSelectionImage effectCatalogImage(const ChessGameContent& content, const Ch
         case 137: // 赤練神掌
             return {"chess-magic-icons", entry.sourceId};
         }
-        return chessSelectionIcon(ChessUiStyle::Icon::Ultimate);
+        return chessSelectionIcon(ChessUiStyle::Icon::Spark);
     case ChessEffectCatalogSource::Equipment:
     case ChessEffectCatalogSource::EquipmentSynergy:
         return {"item", entry.sourceId};
@@ -2658,12 +2658,10 @@ UiTask<void> ChessGuiSessionAdapter::drainPreparedBattle(UiFlow& ui)
         const auto& legendaryShop = session_.content().balance().legendaryShop;
         if (session_.content().balance().talent(session_.state().talent).legendaryShop && legendaryShop.unlockFight > 0 && session_.state().fight == legendaryShop.unlockFight)
         {
-            Talk unlockTalk(std::format("少俠既已闖過第{}"
-                                        "關，老夫便為你開啟神兵商店。此後可由「神兵」天賦說明或「"
-                                        "裝備」前往「神兵商店」，花費${}購買傳說裝備。",
-                                        legendaryShop.unlockFight, legendaryShop.price),
-                            116);
-            co_await ui.run(unlockTalk);
+            const auto message = std::format(
+                "神兵商店已開放\n\n少俠已闖過第{}關。此後可由「神兵」天賦說明或「裝備」進入神兵商店，每件傳說裝備售價${}。",
+                legendaryShop.unlockFight, legendaryShop.price);
+            co_await showChessMessage(ui, message, 32, true, UiBackground::None);
         }
         co_await drainRewards(ui);
         if (session_.state().campaignComplete)

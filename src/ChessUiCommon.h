@@ -261,7 +261,8 @@ inline PanelTextLayout layoutPanelText(
     int baseFontSize,
     bool glossary = false);
 
-[[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32, bool highlightValues = false);
+[[nodiscard]] UiTask<void> showChessMessage(UiFlow& ui, const std::string& text, int fontSize = 32,
+    bool highlightValues = false, UiBackground background = UiBackground::SceneOnly);
 enum class ChessChoiceStyle
 {
     Options,
