@@ -405,36 +405,40 @@ function Assert-WasmManifestContent
         throw "WASM asset manifest does not match the generated KYS_MANIFEST format: $Source"
     }
 
-    $parsedDirs = ConvertFrom-Json -InputObject $match.Groups[1].Value
-    $parsedFiles = ConvertFrom-Json -InputObject $match.Groups[2].Value
-    $parsedSizes = ConvertFrom-Json -InputObject $match.Groups[3].Value
-    if ($parsedDirs -isnot [System.Array] -or $parsedFiles -isnot [System.Array] -or $parsedSizes -isnot [System.Array])
+    $manifestJson = '{"dirs":' + $match.Groups[1].Value + ',"files":' + $match.Groups[2].Value + ',"sizes":' + $match.Groups[3].Value + '}'
+    $manifest = ConvertFrom-Json -InputObject $manifestJson
+    if ($manifest.dirs -isnot [System.Array] -or $manifest.files -isnot [System.Array] -or $manifest.sizes -isnot [System.Array])
     {
         throw "WASM asset manifest dirs, files, and sizes must be arrays: $Source"
     }
-    if ($parsedSizes.Count -ne $parsedFiles.Count)
+    if ($manifest.sizes.Count -ne $manifest.files.Count)
     {
-        throw "WASM asset manifest sizes count ($($parsedSizes.Count)) does not match files count ($($parsedFiles.Count)): $Source"
+        throw "WASM asset manifest sizes count ($($manifest.sizes.Count)) does not match files count ($($manifest.files.Count)): $Source"
     }
 
-    $dirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($entry in $parsedDirs)
+    $createdDirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    for ($i = 0; $i -lt $manifest.dirs.Count; $i++)
     {
+        $entry = $manifest.dirs[$i]
         if ($entry -isnot [string])
         {
-            throw "WASM asset manifest dirs contains a non-string entry: $Source"
+            throw "WASM asset manifest dirs contains a non-string entry at index ${i}: $Source"
         }
-        [void]$dirs.Add($entry)
+        $slashIndex = $entry.LastIndexOf('/')
+        if ($slashIndex -le 0 -or $createdDirs.Contains($entry.Substring(0, $slashIndex)))
+        {
+            [void]$createdDirs.Add($entry)
+        }
     }
 
     $files = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    for ($i = 0; $i -lt $parsedFiles.Count; $i++)
+    for ($i = 0; $i -lt $manifest.files.Count; $i++)
     {
-        $fileEntry = $parsedFiles[$i]
-        $sizeEntry = $parsedSizes[$i]
+        $fileEntry = $manifest.files[$i]
+        $sizeEntry = $manifest.sizes[$i]
         if ($fileEntry -isnot [string])
         {
-            throw "WASM asset manifest files contains a non-string entry: $Source"
+            throw "WASM asset manifest files contains a non-string entry at index ${i}: $Source"
         }
         if (($sizeEntry -isnot [int] -and $sizeEntry -isnot [long]) -or $sizeEntry -lt 0)
         {
@@ -450,15 +454,10 @@ function Assert-WasmManifestContent
         {
             throw "WASM asset manifest files array is missing required asset '$manifestEntry': $Source"
         }
-        $parentParts = ($manifestEntry -split '/')[1..(($manifestEntry -split '/').Count - 2)]
-        $prefix = ''
-        foreach ($part in $parentParts)
+        $parentDir = $manifestEntry.Substring(0, $manifestEntry.LastIndexOf('/'))
+        if (-not $createdDirs.Contains($parentDir))
         {
-            $prefix = "$prefix/$part"
-            if (-not $dirs.Contains($prefix))
-            {
-                throw "WASM asset manifest dirs array is missing parent directory '$prefix' for '$manifestEntry': $Source"
-            }
+            throw "WASM asset manifest dirs cannot create parent directory '$parentDir' in order for '$manifestEntry': $Source"
         }
     }
 }

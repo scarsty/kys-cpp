@@ -64,6 +64,12 @@ Check-Package $false
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
 Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game/resource`", `"/game`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: [1]`n};`n")
+Check-Package $false
 [IO.File]::WriteAllText($manifestPath, $validManifest)
 $raw = Join-Path $dist 'kyschess.wasm'
 [IO.File]::WriteAllText($raw, 'raw executable')
