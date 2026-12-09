@@ -654,13 +654,14 @@ function Assert-WasmDeploymentArchive
         $seenArchiveDirs = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $assertValidArchiveSegment = {
             param([string]$Segment, [string]$RawName)
+            $stem = ($Segment -split '\.', 2)[0].TrimEnd(' ')
             if ([string]::IsNullOrEmpty($Segment) -or
                 $Segment -eq '.' -or
                 $Segment -eq '..' -or
                 $Segment.Trim() -cne $Segment -or
                 $Segment.EndsWith('.', [System.StringComparison]::Ordinal) -or
                 $Segment -match '[<>:"|?*\x00-\x1F]' -or
-                $Segment -match '^(?i:CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])(?:\.|$)')
+                $stem -match '^(?i:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])$')
             {
                 throw "WASM package contains noncanonical archive entry: $RawName"
             }

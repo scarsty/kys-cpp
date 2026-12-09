@@ -125,6 +125,7 @@ foreach ($spec in @(
     @{ Entry = ' index.html'; Expected = 'noncanonical archive entry'; Prepend = $false },
     @{ Entry = 'kys/game/resource//'; Expected = 'noncanonical archive entry'; Prepend = $false },
     @{ Entry = "kys/game/resource/COM$([char]0x00B9).txt"; Expected = 'noncanonical archive entry'; Prepend = $false },
+    @{ Entry = 'kys/game/resource/NUL .txt'; Expected = 'noncanonical archive entry'; Prepend = $false },
     @{ Entry = 'kys/game/Resource/extra.txt'; Expected = 'case-colliding directory path'; Prepend = $false },
     @{ Entry = 'kys/game/music\mid.sf2'; Expected = 'native-only asset'; Prepend = $false }
 )) {
