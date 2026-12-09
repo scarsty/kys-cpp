@@ -652,6 +652,16 @@ function Assert-WasmDeploymentArchive
 
         $seenArchiveFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $seenArchiveDirs = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $reservedDeviceNames = [System.Collections.Generic.HashSet[string]]::new(
+            [string[]]@(
+                'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$', 'CLOCK$',
+                'COM0', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+                "COM$([char]0x00B9)", "COM$([char]0x00B2)", "COM$([char]0x00B3)",
+                'LPT0', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+                "LPT$([char]0x00B9)", "LPT$([char]0x00B2)", "LPT$([char]0x00B3)"
+            ),
+            [System.StringComparer]::OrdinalIgnoreCase
+        )
         $assertValidArchiveSegment = {
             param([string]$Segment, [string]$RawName)
             $stem = ($Segment -split '\.', 2)[0].TrimEnd(' ')
@@ -661,7 +671,7 @@ function Assert-WasmDeploymentArchive
                 $Segment.Trim() -cne $Segment -or
                 $Segment.EndsWith('.', [System.StringComparison]::Ordinal) -or
                 $Segment -match '[<>:"|?*\x00-\x1F]' -or
-                $stem -match '^(?i:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])$')
+                $reservedDeviceNames.Contains($stem))
             {
                 throw "WASM package contains noncanonical archive entry: $RawName"
             }
@@ -739,13 +749,14 @@ function Assert-WasmDeploymentArchive
 
         foreach ($assetName in Get-WasmExcludedGameAssetNames)
         {
-            if ($seenArchiveFiles.Contains("kys/game/$assetName"))
+            $excludedPath = "kys/game/$assetName"
+            if ($seenArchiveFiles.Contains($excludedPath) -or $seenArchiveDirs.ContainsKey($excludedPath))
             {
                 throw "WASM package contains native-only asset: $assetName"
             }
         }
 
-        if ($seenArchiveFiles.Contains('kyschess.wasm'))
+        if ($seenArchiveFiles.Contains('kyschess.wasm') -or $seenArchiveDirs.ContainsKey('kyschess.wasm'))
         {
             throw 'WASM package must contain only the gzip executable, not kyschess.wasm.'
         }
