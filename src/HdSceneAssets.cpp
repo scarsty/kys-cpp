@@ -51,6 +51,16 @@ bool hasHdSubMap(int submapId)
     return submapId == 53;
 }
 
+bool supportsFullMapHdCanvas(int maxTextureSize, bool legacyBrowser)
+{
+    if (legacyBrowser)
+    {
+        return false;
+    }
+    return maxTextureSize <= 0
+        || (maxTextureSize >= kFullMapHdCanvasWidth && maxTextureSize >= kFullMapHdCanvasHeight);
+}
+
 std::uint64_t computeLayerFingerprint(std::span<const std::int16_t> values)
 {
     return hashInt16Span(kFnvOffsetBasis, values);

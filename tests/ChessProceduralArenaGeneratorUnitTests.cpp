@@ -185,6 +185,67 @@ TEST_CASE("Procedural arena generator honors exact spawn boundaries and fails on
             .enemySlots = 500,
         }).has_value());
     }
+
+    // Exercise exact capacity and capacity+1 on both even-height (seed 3: 6 rows, 24 cells/side)
+    // and odd-height (seed 1: 7 rows, 35 cells/side or exact capacity) PalaceCourtyard zones.
+    {
+        const auto evenCap = ChessProceduralArenaGenerator::generate({
+            .seed = 3,
+            .biome = ProceduralArenaBiome::PalaceCourtyard,
+            .battlefieldId = 903,
+            .allySlots = 24,
+            .enemySlots = 24,
+        });
+        REQUIRE(evenCap.has_value());
+        verifyArenaInvariants(*evenCap, 24, 24);
+        CHECK_FALSE(ChessProceduralArenaGenerator::generate({
+            .seed = 3,
+            .biome = ProceduralArenaBiome::PalaceCourtyard,
+            .battlefieldId = 903,
+            .allySlots = 25,
+            .enemySlots = 24,
+        }).has_value());
+        CHECK_FALSE(ChessProceduralArenaGenerator::generate({
+            .seed = 3,
+            .biome = ProceduralArenaBiome::PalaceCourtyard,
+            .battlefieldId = 903,
+            .allySlots = 24,
+            .enemySlots = 25,
+        }).has_value());
+    }
+
+    // Also verify an odd-height PalaceCourtyard zone visits every row up to exact capacity and fails at capacity+1.
+    for (const std::uint64_t seed : { 1ULL, 2ULL, 4ULL, 5ULL })
+    {
+        int maxAllies = 0;
+        while (ChessProceduralArenaGenerator::generate({
+            .seed = seed,
+            .biome = ProceduralArenaBiome::PalaceCourtyard,
+            .battlefieldId = 904,
+            .allySlots = maxAllies + 1,
+            .enemySlots = 1,
+        }).has_value())
+        {
+            ++maxAllies;
+        }
+        REQUIRE(maxAllies >= 15);
+        const auto atCap = ChessProceduralArenaGenerator::generate({
+            .seed = seed,
+            .biome = ProceduralArenaBiome::PalaceCourtyard,
+            .battlefieldId = 904,
+            .allySlots = maxAllies,
+            .enemySlots = 1,
+        });
+        REQUIRE(atCap.has_value());
+        verifyArenaInvariants(*atCap, maxAllies, 1);
+        CHECK_FALSE(ChessProceduralArenaGenerator::generate({
+            .seed = seed,
+            .biome = ProceduralArenaBiome::PalaceCourtyard,
+            .battlefieldId = 904,
+            .allySlots = maxAllies + 1,
+            .enemySlots = 1,
+        }).has_value());
+    }
 }
 
 TEST_CASE("Paper 2.5D wall heights and adjacent edge slices prevent overlap with lower caps",
@@ -227,6 +288,11 @@ TEST_CASE("HD scene asset registry and map layer fingerprinting validate archive
     CHECK_FALSE(hasHdBattlefield(0));
     CHECK(hasHdSubMap(53));
     CHECK_FALSE(hasHdSubMap(0));
+    CHECK_FALSE(supportsFullMapHdCanvas(4096, false));
+    CHECK(supportsFullMapHdCanvas(4608, false));
+    CHECK(supportsFullMapHdCanvas(8192, false));
+    CHECK(supportsFullMapHdCanvas(0, false));
+    CHECK_FALSE(supportsFullMapHdCanvas(8192, true));
 
     std::vector<std::int16_t> layersA(2u * 64u * 64u, 0);
     layersA[0] = 70;

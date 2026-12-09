@@ -8,6 +8,7 @@
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
+#include "GameUtil.h"
 #include "HdSceneAssets.h"
 #include "PointerInput.h"
 #include "Widget.h"
@@ -31,23 +32,40 @@
 namespace
 {
 using Readiness = TextureManager::Availability;
+using ScenePreloader::LoadPolicy;
 using ScenePreloader::LoadProgress;
 using ScenePreloader::LoadState;
 
-LoadProgress loadPreparedTexture(TextureWarpper* texture, bool retry, bool allowFailure = false)
+bool groupHasAnyImage(const TextureGroup& group)
 {
-    if (!texture || !texture->hasImage || texture->getTexture() || texture->isUploadPending()) return {1, 1};
+    return std::ranges::any_of(group.group_, [](const TextureWarpper* texture) {
+        return texture && texture->hasImage;
+    });
+}
+
+LoadProgress loadPreparedTexture(
+    TextureWarpper* texture, const std::string& assetName, bool retry, LoadPolicy policy = LoadPolicy::AllowMissing)
+{
+    if (!texture || !texture->hasImage)
+    {
+        if (policy == LoadPolicy::Required)
+        {
+            return {.state = LoadState::Failed, .failedAsset = assetName};
+        }
+        return {1, 1};
+    }
+    if (texture->getTexture() || texture->isUploadPending()) return {1, 1};
     if (retry) texture->loaded = false;
+    const bool optionalUpload = policy == LoadPolicy::Optional;
     const auto readiness = TextureManager::getInstance()->prepareTexture(*texture, retry);
     if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
     if (readiness == Readiness::Ready)
     {
-        texture->load(allowFailure);
+        texture->load(optionalUpload);
         if (texture->getTexture() || texture->isUploadPending()) return {1, 1};
     }
-    if (allowFailure) return {1, 1};
-    return {.state = LoadState::Failed,
-        .failedAsset = std::format("{}/{}", texture->group_info_->path, texture->num_)};
+    if (optionalUpload) return {1, 1};
+    return {.state = LoadState::Failed, .failedAsset = assetName};
 }
 
 void preloadTexture(const std::string& group, int id)
@@ -278,9 +296,10 @@ TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures)
 
 LoadProgress TextureLoadBatch::progress() const { return {total_ - pending_.size() + index_, total_}; }
 
-LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
+LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
 {
     assert(index_ < pending_.size());
+    const bool optionalUpload = policy == LoadPolicy::Optional;
 #ifndef __EMSCRIPTEN__
     if (parallel_ && !retry)
     {
@@ -324,7 +343,7 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
                 auto* texture = pending_[index_];
                 if (decoded.rgba)
                 {
-                    texture->applyPrimaryDecoded(decoded, allowFailure);
+                    texture->applyPrimaryDecoded(decoded, optionalUpload);
                     if (texture->getTexture() || texture->isUploadPending())
                     {
                         ++index_;
@@ -339,8 +358,12 @@ LoadProgress TextureLoadBatch::advance(bool retry, bool allowFailure)
         }
     }
 #endif
-    auto result = loadPreparedTexture(pending_[index_], retry, allowFailure);
-    if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !allowFailure)) return result;
+    auto* current = pending_[index_];
+    const std::string assetName = current && current->group_info_
+        ? std::format("{}/{}", current->group_info_->path, current->num_)
+        : std::string("texture");
+    auto result = loadPreparedTexture(current, assetName, retry, policy);
+    if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !optionalUpload)) return result;
     ++index_;
     return progress();
 }
@@ -420,42 +443,59 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested)
     }
 }
 
-void LoadQueue::addTexture(const std::string& label, const std::string& group, int id, bool allowFailure)
+void LoadQueue::addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy)
 {
     if (id < 0) return;
     attachAtlasUploadHooks(*this);
     const auto* cached = TextureManager::getInstance()->findTexture(group, id);
-    add(label, [group, id, allowFailure](bool retry) {
+    add(label, [group, id, policy](bool retry) {
         auto* textures = TextureManager::getInstance();
+        const std::string assetName = std::format("{}/{}", group, id);
         const auto readiness = textures->prepareTexture(group, id, retry);
         if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
         if (readiness == Readiness::Failed)
         {
-            return allowFailure ? LoadProgress{1, 1}
-                : LoadProgress{.state = LoadState::Failed, .failedAsset = std::format("{}/{}", group, id)};
+            return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
+                : LoadProgress{.state = LoadState::Failed, .failedAsset = assetName};
         }
-        return loadPreparedTexture(textures->getTexture(group, id), retry, allowFailure);
+        return loadPreparedTexture(textures->getTexture(group, id), assetName, retry, policy);
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
 }
 
-void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, bool allowFailure)
+void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy)
 {
     attachAtlasUploadHooks(*this);
     std::optional<TextureLoadBatch> batch;
-    if (const auto* cached = TextureManager::getInstance()->findTextureGroup(group)) batch.emplace(cached->group_);
+    if (const auto* cached = TextureManager::getInstance()->findTextureGroup(group))
+    {
+        if (policy != LoadPolicy::Required || groupHasAnyImage(*cached))
+        {
+            batch.emplace(cached->group_);
+        }
+    }
     const auto progress = batch ? batch->progress() : LoadProgress{};
-    add(label, [group, allowFailure, batch = std::move(batch)](bool retry) mutable {
+    add(label, [group, policy, batch = std::move(batch)](bool retry) mutable {
         if (!batch)
         {
             auto* textures = TextureManager::getInstance();
             const auto readiness = textures->prepareTexture(group, -1, retry);
             if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
             if (readiness == Readiness::Failed)
-                return allowFailure ? LoadProgress{1, 1} : LoadProgress{.state = LoadState::Failed, .failedAsset = group};
-            batch.emplace(textures->getTextureGroup(group)->group_);
+            {
+                return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
+                    : LoadProgress{.state = LoadState::Failed, .failedAsset = group};
+            }
+            const auto* texGroup = textures->getTextureGroup(group);
+            if (!groupHasAnyImage(*texGroup))
+            {
+                return policy == LoadPolicy::Required
+                    ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
+                    : LoadProgress{1, 1};
+            }
+            batch.emplace(texGroup->group_);
             return batch->progress();
         }
-        return batch->advance(retry, allowFailure);
+        return batch->advance(retry, policy);
     }, progress);
 }
 
@@ -524,7 +564,9 @@ void preloadSubSceneAssets(int submapId)
     {
         preloadTexture("smap-earth", submapId);
     }
-    if (KysChess::hasHdSubMap(submapId)
+    const bool fullMapHdSupported = KysChess::supportsFullMapHdCanvas(
+        Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
+    if (fullMapHdSupported && KysChess::hasHdSubMap(submapId)
         && textureManager->prepareTexture("smap-scene-hd", submapId, false) == Readiness::Ready)
     {
         if (textureManager->getTextureGroup("smap-scene-hd")->getTextureCount() > 0)
@@ -532,10 +574,11 @@ void preloadSubSceneAssets(int submapId)
             preloadTexture("smap-scene-hd", submapId);
         }
     }
-    std::vector<std::string> hdGroups{ "smap-events-hd" };
-    if (KysChess::hasHdSubMap(submapId))
+    std::vector<std::string> hdGroups;
+    if (fullMapHdSupported && KysChess::hasHdSubMap(submapId))
     {
         hdGroups.push_back(std::format("smap-occluders-{}", submapId));
+        hdGroups.push_back("smap-events-hd");
     }
     for (const std::string& groupName : hdGroups)
     {

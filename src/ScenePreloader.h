@@ -22,6 +22,13 @@ namespace ScenePreloader
 
 enum class LoadState { Advanced, Waiting, Failed };
 
+enum class LoadPolicy
+{
+    Required,       // Missing asset/empty group or download/upload failure fails the step.
+    AllowMissing,   // Sparse missing entries skip cleanly; download/upload failure fails the step.
+    Optional,       // Missing entries and download/upload failures complete cleanly.
+};
+
 struct LoadProgress
 {
     std::size_t completed{ };
@@ -40,8 +47,8 @@ struct LoadProgress
 class LoadQueue
 {
 public:
-    void addTexture(const std::string& label, const std::string& group, int id, bool allowFailure = false);
-    void addTextureGroup(const std::string& label, const std::string& group, bool allowFailure = false);
+    void addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy = LoadPolicy::AllowMissing);
+    void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing);
 
     void add(std::string label, std::function<LoadProgress(bool)> advance, LoadProgress progress = { })
     {
@@ -163,7 +170,7 @@ struct TextureLoadBatch
 {
     explicit TextureLoadBatch(std::vector<TextureWarpper*> textures);
     LoadProgress progress() const;
-    LoadProgress advance(bool retry, bool allowFailure);
+    LoadProgress advance(bool retry, LoadPolicy policy);
 
 private:
     struct ParallelDecodeState;

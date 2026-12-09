@@ -178,8 +178,8 @@ def render_static_scene_and_buffers(
     kind: str,
     scene_id: int,
     crop_box: tuple[int, int, int, int],
-) -> tuple[Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, int]:
-    """Render full 4608x2304 base static scene plus crop and full-canvas building ownership buffers.
+) -> tuple[Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
+    """Render full 4608x2304 base static scene plus crop and full-canvas building ownership/alpha buffers.
 
     Note: Submap decorations are intentionally excluded from the baked canvas and building occluders
     because SubScene draws Decoration(x, y) after actors and events to preserve original depth order.
@@ -195,6 +195,7 @@ def render_static_scene_and_buffers(
         full_canvas = load_existing_earth_canvas(work_root, kind, scene_id, smap, earth)
         cell_x_buf = np.full((CANVAS_H, CANVAS_W), -1, dtype=np.int16)
         cell_y_buf = np.full((CANVAS_H, CANVAS_W), -1, dtype=np.int16)
+        cell_a_buf = np.zeros((CANVAS_H, CANVAS_W), dtype=np.uint8)
         rate = TILE_W // 18  # 2
 
         for s in range(0, COORD_COUNT * 2 - 1):
@@ -213,7 +214,7 @@ def render_static_scene_and_buffers(
                 world_ty = py - dy - bh
                 paste_clipped(full_canvas, im, world_lx, world_ty)
 
-                # Record full-canvas per-pixel cell ownership so occluders cover the entire 4608x2304 map.
+                # Record full-canvas per-pixel cell ownership and Porter-Duff coverage so soft edges stay occluded.
                 sl, st = max(0, -world_lx), max(0, -world_ty)
                 dl, dt = max(0, world_lx), max(0, world_ty)
                 cw = min(CANVAS_W - dl, im.width - sl)
@@ -221,13 +222,21 @@ def render_static_scene_and_buffers(
                 if cw <= 0 or ch <= 0:
                     continue
                 sub_a = np.asarray(im.crop((sl, st, sl + cw, st + ch)))[:, :, 3]
-                opaque = sub_a > 64
-                cell_x_buf[dt : dt + ch, dl : dl + cw][opaque] = x
-                cell_y_buf[dt : dt + ch, dl : dl + cw][opaque] = y
+                vis = sub_a > 0
+                if not np.any(vis):
+                    continue
+                dst_a = cell_a_buf[dt : dt + ch, dl : dl + cw]
+                dst_x = cell_x_buf[dt : dt + ch, dl : dl + cw]
+                dst_y = cell_y_buf[dt : dt + ch, dl : dl + cw]
+                take_owner = vis & ((dst_a == 0) | (sub_a >= 128) | (sub_a >= dst_a))
+                dst_x[take_owner] = x
+                dst_y[take_owner] = y
+                comb_a = 255 - ((255 - sub_a.astype(np.uint16)) * (255 - dst_a.astype(np.uint16)) // 255)
+                dst_a[vis] = np.maximum(comb_a[vis], np.maximum(sub_a[vis], dst_a[vis])).astype(np.uint8)
 
         left, top, crop_w, crop_h = crop_box
         crop_im = full_canvas.crop((left, top, left + crop_w, top + crop_h)).convert("RGB")
-        return full_canvas, crop_im, cell_x_buf, cell_y_buf, bldg, fingerprint
+        return full_canvas, crop_im, cell_x_buf, cell_y_buf, cell_a_buf, bldg, fingerprint
     finally:
         smap.close()
 
@@ -343,7 +352,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     scene_id = args.battlefield if args.battlefield is not None else args.submap
     crop_box = (args.left, args.top, args.width, args.height)
 
-    _full_canvas, crop_im, _cell_x_buf, _cell_y_buf, bldg, fingerprint = render_static_scene_and_buffers(
+    _full_canvas, crop_im, _cell_x_buf, _cell_y_buf, _cell_a_buf, bldg, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     crop_path = out_dir / f"{kind}_{scene_id}_old_static.png"
@@ -368,20 +377,22 @@ def pack_classic_scene(
     scene_id: int,
     crop_box: tuple[int, int, int, int],
     hd_image_path: Path,
+    expected_fingerprint: str,
     feather_margin: int = 40,
-    expected_fingerprint: str | None = None,
 ) -> int:
+    if not expected_fingerprint:
+        raise SystemExit(f"[{kind} {scene_id}] Missing expected map fingerprint; refusing to pack unverified art.")
     left, top, crop_w, crop_h = crop_box
 
-    # Always render fresh full-canvas static art and building ownership buffers from current map data.
-    full_canvas, old_crop, cell_x_buf, cell_y_buf, _bldg, fingerprint = render_static_scene_and_buffers(
+    # Always render fresh full-canvas static art and building ownership/alpha buffers from current map data.
+    full_canvas, old_crop, cell_x_buf, cell_y_buf, cell_a_buf, _bldg, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     fp_hex = format_fingerprint(fingerprint)
-    if expected_fingerprint is not None and expected_fingerprint.lower() != fp_hex:
+    if expected_fingerprint.lower() != fp_hex:
         raise SystemExit(
-            f"[{kind} {scene_id}] Map fingerprint mismatch: meta has {expected_fingerprint}, "
-            f"current map data has {fp_hex}. Re-export before packing."
+            f"[{kind} {scene_id}] Map fingerprint mismatch: expected {expected_fingerprint}, "
+            f"current map data has {fp_hex}. Re-export and update artwork before packing."
         )
 
     hd_im = Image.open(hd_image_path).convert("RGB").resize((crop_w, crop_h), Image.Resampling.LANCZOS)
@@ -448,8 +459,6 @@ def pack_classic_scene(
     occ_entries: dict[str, bytes] = {}
     occ_index_lines: list[str] = []
     for cid, start, count in zip(unique_ids, starts, counts):
-        if int(count) < 4:
-            continue
         cid_int = int(cid)
         gy, gx = divmod(cid_int, COORD_COUNT)
         ys_slice = occ_ys[start : start + count]
@@ -458,7 +467,7 @@ def pack_classic_scene(
         x0, x1 = int(xs_slice.min()), int(xs_slice.max()) + 1
 
         sub_rgb = full_hd_u8[y0:y1, x0:x1]
-        sub_alpha = np.where(cell_ids[y0:y1, x0:x1] == cid_int, 255, 0).astype(np.uint8)
+        sub_alpha = np.where(cell_ids[y0:y1, x0:x1] == cid_int, cell_a_buf[y0:y1, x0:x1], 0).astype(np.uint8)
         sub_im = Image.fromarray(np.dstack([sub_rgb, sub_alpha]), "RGBA")
 
         anchor_x, anchor_y = pos_whole(gx, gy)
@@ -487,6 +496,8 @@ def cmd_pack(args: argparse.Namespace) -> int:
         entries = list(scenes.keys()) if args.manifest_entry == "all" else [args.manifest_entry]
         for key in entries:
             spec = scenes[key]
+            if "source_fingerprint" not in spec:
+                raise SystemExit(f"Manifest entry '{key}' is missing required 'source_fingerprint'.")
             hd_path = args.hd_image.resolve() if args.hd_image else (ROOT / spec["source_image"]).resolve()
             pack_classic_scene(
                 work_root=work_root,
@@ -494,6 +505,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
                 scene_id=int(spec["scene_id"]),
                 crop_box=tuple(int(v) for v in spec["crop_box"]),
                 hd_image_path=hd_path,
+                expected_fingerprint=str(spec["source_fingerprint"]),
                 feather_margin=int(spec.get("feather_margin", args.feather_margin)),
             )
         return 0
@@ -502,18 +514,20 @@ def cmd_pack(args: argparse.Namespace) -> int:
         raise SystemExit("Provide either --manifest-entry or both --meta and --hd-image.")
 
     meta = np.load(args.meta)
+    if "fingerprint" not in meta.files:
+        raise SystemExit(f"Metadata file {args.meta} is missing required 'fingerprint'; re-export before packing.")
     kind = str(meta["kind"].item())
     scene_id = int(meta["scene_id"].item())
     crop_box = tuple(int(v) for v in meta["crop_box"])
-    expected_fp = str(meta["fingerprint"].item()) if "fingerprint" in meta.files else None
+    expected_fp = str(meta["fingerprint"].item())
     return pack_classic_scene(
         work_root=work_root,
         kind=kind,
         scene_id=scene_id,
         crop_box=crop_box,
         hd_image_path=args.hd_image.resolve(),
-        feather_margin=args.feather_margin,
         expected_fingerprint=expected_fp,
+        feather_margin=args.feather_margin,
     )
 
 

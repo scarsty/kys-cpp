@@ -45,11 +45,19 @@ def pack_ground_f23(
     battlefield_id: int,
     ground_src: Path,
     roi_box: tuple[int, int, int, int],
+    expected_fingerprint: str,
     feather_margin: int = 40,
 ) -> None:
+    if not expected_fingerprint:
+        raise SystemExit(f"Field {battlefield_id} paper ground is missing required 'source_fingerprint'.")
     work_res = work_root / "resource"
     _raw_layers, fingerprint = load_battlefield_raw(work_root, battlefield_id)
     fp_hex = format_fingerprint(fingerprint)
+    if expected_fingerprint.lower() != fp_hex:
+        raise SystemExit(
+            f"Field {battlefield_id} paper ground map fingerprint mismatch: manifest has {expected_fingerprint}, "
+            f"current map data has {fp_hex}. Regenerate ground artwork before packing."
+        )
 
     x0, y0, x1, y1 = roi_box
     roi_w, roi_h = x1 - x0, y1 - y0
@@ -265,14 +273,17 @@ def main() -> int:
     manifest = json.loads(args.manifest.resolve().read_text(encoding="utf-8"))
     spec = manifest["paper_scenes"][args.entry]
 
+    if "source_fingerprint" not in spec:
+        raise SystemExit(f"Manifest paper_scenes entry '{args.entry}' is missing required 'source_fingerprint'.")
     battlefield_id = int(spec["battlefield_id"])
+    expected_fp = str(spec["source_fingerprint"])
     roi = tuple(int(v) for v in spec["ground_roi"])
     feather_margin = int(spec.get("feather_margin", 40))
     ground_src = (ROOT / spec["ground_source"]).resolve()
     wall_src = (ROOT / spec["wall_atlas_source"]).resolve()
     prop_src = (ROOT / spec["prop_sheet_source"]).resolve()
 
-    pack_ground_f23(work_root, battlefield_id, ground_src, roi, feather_margin=feather_margin)
+    pack_ground_f23(work_root, battlefield_id, ground_src, roi, expected_fingerprint=expected_fp, feather_margin=feather_margin)
     pack_walls(work_root, wall_src)
     pack_props(work_root, prop_src)
     return 0

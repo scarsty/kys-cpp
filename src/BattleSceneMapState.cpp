@@ -363,7 +363,8 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     using_hd_scene_ = false;
     hd_occluder_group_.clear();
     TextureWarpper* overlayTex = nullptr;
-    if (KysChess::hasHdBattlefield(battlefieldId_))
+    if (KysChess::supportsFullMapHdCanvas(maxTextureSize, GameUtil::isLegacyBrowser())
+        && KysChess::hasHdBattlefield(battlefieldId_))
     {
         if (extendedForPaper)
         {

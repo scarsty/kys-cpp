@@ -231,8 +231,10 @@ bool collectSpawnsInRect(
             const int midY = rect.centerY();
             for (int offset = 0; offset <= (rect.y1 - rect.y0); ++offset)
             {
-                const int y = midY + ((offset % 2 == 0) ? (offset / 2) : -(offset / 2 + 1));
-                if (y < rect.y0 || y > rect.y1) continue;
+                // midY rounds down for even heights, so stepping +1 before -1 visits every row in [rect.y0, rect.y1].
+                const int delta = (offset + 1) / 2;
+                const int y = midY + ((offset % 2 == 1) ? delta : -delta);
+                assert(y >= rect.y0 && y <= rect.y1);
                 if (b.building(x, y) != 0) continue;
                 const auto r = b.role(x, y);
                 if (r != ProceduralCellRole::MainHallCarpet

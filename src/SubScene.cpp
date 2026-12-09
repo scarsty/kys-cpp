@@ -527,7 +527,8 @@ void SubScene::reDrawEarthTexture()
     using_hd_scene_ = false;
     hd_occluder_group_.clear();
     auto* textures = TextureManager::getInstance();
-    if (KysChess::hasHdSubMap(submap_info_->ID))
+    if (KysChess::supportsFullMapHdCanvas(Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser())
+        && KysChess::hasHdSubMap(submap_info_->ID))
     {
         constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
         const std::uint64_t expectedFingerprint = KysChess::computeSubMapLayerFingerprint(
