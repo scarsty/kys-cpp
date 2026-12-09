@@ -431,7 +431,7 @@ function Assert-WasmManifestContent
         }
     }
 
-    $files = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $fileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
     for ($i = 0; $i -lt $manifest.files.Count; $i++)
     {
         $fileEntry = $manifest.files[$i]
@@ -444,15 +444,26 @@ function Assert-WasmManifestContent
         {
             throw "WASM asset manifest sizes contains an invalid size at index ${i}: $Source"
         }
-        [void]$files.Add($fileEntry)
+        if (-not $fileSizes.ContainsKey($fileEntry))
+        {
+            $fileSizes[$fileEntry] = [long]$sizeEntry
+        }
     }
 
     foreach ($requiredAsset in Get-WasmRequiredGameAssetNames)
     {
         $manifestEntry = "/game/$requiredAsset"
-        if (-not $files.Contains($manifestEntry))
+        if (-not $fileSizes.ContainsKey($manifestEntry))
         {
             throw "WASM asset manifest files array is missing required asset '$manifestEntry': $Source"
+        }
+        if ($fileSizes[$manifestEntry] -le 0)
+        {
+            throw "WASM asset manifest declares zero size for required asset '$manifestEntry': $Source"
+        }
+        if ($createdDirs.Contains($manifestEntry))
+        {
+            throw "WASM asset manifest dirs collides with required file path '$manifestEntry': $Source"
         }
         $parentDir = $manifestEntry.Substring(0, $manifestEntry.LastIndexOf('/'))
         if (-not $createdDirs.Contains($parentDir))
@@ -492,6 +503,11 @@ function Assert-WasmDeploymentDirectory
     foreach ($artifactPath in Get-WasmDeploymentArtifactPaths -DistDir $DistDir)
     {
         Ensure-PathExists -Path $artifactPath -Message "WASM deployment artifact missing: $artifactPath"
+        $item = Get-Item -LiteralPath $artifactPath
+        if ($item.PSIsContainer -or $item.Length -eq 0)
+        {
+            throw "WASM deployment artifact must be a nonempty file: $artifactPath"
+        }
     }
 
     foreach ($assetName in Get-WasmExcludedGameAssetNames)

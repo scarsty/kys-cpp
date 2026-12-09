@@ -70,7 +70,15 @@ Check-Package $false
 Check-Package $false
 [IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: [$($manifestFiles | ConvertTo-Json -Compress)],`n  sizes: [1]`n};`n")
 Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: [`"/game`", `"/game/resource`", `"/game/resource/kit-palace-estate.zip`"],`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+Check-Package $false
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: [0, 1]`n};`n")
+Check-Package $false
 [IO.File]::WriteAllText($manifestPath, $validManifest)
+$kitPath = Join-Path $dist 'kys/game/resource/kit-palace-estate.zip'
+[IO.File]::WriteAllBytes($kitPath, [byte[]]@())
+Check-Package $false
+[IO.File]::WriteAllText($kitPath, 'fixture kyschess.html')
 $raw = Join-Path $dist 'kyschess.wasm'
 [IO.File]::WriteAllText($raw, 'raw executable')
 Check-Package $false
