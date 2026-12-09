@@ -418,7 +418,7 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
             }
         }
     }
-    if (!overlayTex)
+    if (!overlayTex && KysChess::supportsFullMapHdCanvas(maxTextureSize, GameUtil::isLegacyBrowser()))
     {
         auto* battleEarthGroup = textureManager->getTextureGroup("battle-earth");
         if (battleEarthGroup->getTextureCount() > 0)

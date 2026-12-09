@@ -786,3 +786,24 @@ TextureGroup* TextureManager::getTextureGroup(const std::string& path)
     }
     return &v;
 }
+
+void TextureManager::resetGroupForRetry(const std::string& path)
+{
+    const auto found = map_.find(path);
+    if (found == map_.end())
+    {
+        return;
+    }
+    for (const auto* tex : found->second.group_)
+    {
+        if (tex && (tex->tex[0] || tex->isUploadPending()))
+        {
+            return;
+        }
+    }
+    for (auto* tex : found->second.group_)
+    {
+        delete tex;
+    }
+    map_.erase(found);
+}

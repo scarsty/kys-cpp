@@ -866,6 +866,14 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
             paper_ground_projection_.reset();
             paper_ground_layer_ready_ = false;
         }
+        // Paper view requires the baked earth_base terrain texture; stay in Classic when the renderer cannot allocate it.
+        if (!Engine::getInstance()->getTexture("earth_base"))
+        {
+            active_paper_battle_view_ = false;
+        }
+    }
+    if (active_paper_battle_view_)
+    {
         if (auto angle = defaultPaperCameraAngleFromRuntimeUnits())
         {
             paper_camera_angle_ = *angle;
@@ -3048,14 +3056,14 @@ void BattleSceneHades::cycleBattleSpeed()
 void BattleSceneHades::togglePaperBattleView()
 {
     const bool nextPaperView = !active_paper_battle_view_;
+    switchBattleViewMode(nextPaperView);
     auto* settings = SystemSettings::getInstance();
     auto updated = settings->snapshot();
-    if (updated.paperBattleView != nextPaperView)
+    if (updated.paperBattleView != active_paper_battle_view_)
     {
-        updated.paperBattleView = nextPaperView;
+        updated.paperBattleView = active_paper_battle_view_;
         settings->update(updated);
     }
-    switchBattleViewMode(nextPaperView);
 }
 
 void BattleSceneHades::toggleCameraMode()
@@ -3787,6 +3795,10 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
     view.view_width_region_ = view.render_center_x_ / TILE_W / 2 + 3;
     view.view_sum_region_ = view.render_center_y_ / TILE_H + 2;
     view.battle_map_.makeEarthTexture(view.render_center_x_, view.render_center_y_, view.active_paper_battle_view_);
+    if (view.active_paper_battle_view_ && !Engine::getInstance()->getTexture("earth_base"))
+    {
+        view.active_paper_battle_view_ = false;
+    }
 
     if (view.session_transition_source_->state().phase == KysChess::ChessSessionPhase::BattlePreparation)
     {

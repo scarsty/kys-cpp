@@ -178,8 +178,8 @@ def render_static_scene_and_buffers(
     kind: str,
     scene_id: int,
     crop_box: tuple[int, int, int, int],
-) -> tuple[Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
-    """Render full 4608x2304 base static scene plus crop and full-canvas building ownership/alpha buffers.
+) -> tuple[Image.Image, Image.Image, np.ndarray, np.ndarray, int]:
+    """Render full 4608x2304 base static scene plus crop and building layer metadata.
 
     Note: Submap decorations are intentionally excluded from the baked canvas and building occluders
     because SubScene draws Decoration(x, y) after actors and events to preserve original depth order.
@@ -193,9 +193,6 @@ def render_static_scene_and_buffers(
             earth, bldg, _decor, bldg_h, _decor_h, fingerprint = load_submap_layers(work_root, scene_id)
 
         full_canvas = load_existing_earth_canvas(work_root, kind, scene_id, smap, earth)
-        cell_x_buf = np.full((CANVAS_H, CANVAS_W), -1, dtype=np.int16)
-        cell_y_buf = np.full((CANVAS_H, CANVAS_W), -1, dtype=np.int16)
-        cell_a_buf = np.zeros((CANVAS_H, CANVAS_W), dtype=np.uint8)
         rate = TILE_W // 18  # 2
 
         for s in range(0, COORD_COUNT * 2 - 1):
@@ -210,33 +207,11 @@ def render_static_scene_and_buffers(
                 px, py = pos_whole(x, y)
                 bh = int(bldg_h[y, x]) * rate
                 dx, dy = smap.offset(tid)
-                world_lx = px - dx
-                world_ty = py - dy - bh
-                paste_clipped(full_canvas, im, world_lx, world_ty)
-
-                # Record full-canvas per-pixel cell ownership and Porter-Duff coverage so soft edges stay occluded.
-                sl, st = max(0, -world_lx), max(0, -world_ty)
-                dl, dt = max(0, world_lx), max(0, world_ty)
-                cw = min(CANVAS_W - dl, im.width - sl)
-                ch = min(CANVAS_H - dt, im.height - st)
-                if cw <= 0 or ch <= 0:
-                    continue
-                sub_a = np.asarray(im.crop((sl, st, sl + cw, st + ch)))[:, :, 3]
-                vis = sub_a > 0
-                if not np.any(vis):
-                    continue
-                dst_a = cell_a_buf[dt : dt + ch, dl : dl + cw]
-                dst_x = cell_x_buf[dt : dt + ch, dl : dl + cw]
-                dst_y = cell_y_buf[dt : dt + ch, dl : dl + cw]
-                take_owner = vis & ((dst_a == 0) | (sub_a >= 128) | (sub_a >= dst_a))
-                dst_x[take_owner] = x
-                dst_y[take_owner] = y
-                comb_a = 255 - ((255 - sub_a.astype(np.uint16)) * (255 - dst_a.astype(np.uint16)) // 255)
-                dst_a[vis] = np.maximum(comb_a[vis], np.maximum(sub_a[vis], dst_a[vis])).astype(np.uint8)
+                paste_clipped(full_canvas, im, px - dx, py - dy - bh)
 
         left, top, crop_w, crop_h = crop_box
         crop_im = full_canvas.crop((left, top, left + crop_w, top + crop_h)).convert("RGB")
-        return full_canvas, crop_im, cell_x_buf, cell_y_buf, cell_a_buf, bldg, fingerprint
+        return full_canvas, crop_im, bldg, bldg_h, fingerprint
     finally:
         smap.close()
 
@@ -339,7 +314,7 @@ def update_zip_entry(zip_path: Path, entries: dict[str, bytes]) -> None:
 
 def encode_webp(im: Image.Image, quality: int = WEBP_QUALITY) -> bytes:
     buf = io.BytesIO()
-    im.save(buf, format="WEBP", quality=quality, method=6)
+    im.save(buf, format="WEBP", quality=quality, alpha_quality=100, method=6)
     return buf.getvalue()
 
 
@@ -352,7 +327,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     scene_id = args.battlefield if args.battlefield is not None else args.submap
     crop_box = (args.left, args.top, args.width, args.height)
 
-    _full_canvas, crop_im, _cell_x_buf, _cell_y_buf, _cell_a_buf, bldg, fingerprint = render_static_scene_and_buffers(
+    _full_canvas, crop_im, bldg, _bldg_h, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     crop_path = out_dir / f"{kind}_{scene_id}_old_static.png"
@@ -384,8 +359,8 @@ def pack_classic_scene(
         raise SystemExit(f"[{kind} {scene_id}] Missing expected map fingerprint; refusing to pack unverified art.")
     left, top, crop_w, crop_h = crop_box
 
-    # Always render fresh full-canvas static art and building ownership/alpha buffers from current map data.
-    full_canvas, old_crop, cell_x_buf, cell_y_buf, cell_a_buf, _bldg, fingerprint = render_static_scene_and_buffers(
+    # Always render fresh full-canvas static art and building metadata from current map data.
+    full_canvas, old_crop, bldg, bldg_h, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     fp_hex = format_fingerprint(fingerprint)
@@ -440,41 +415,55 @@ def pack_classic_scene(
     )
     print(f"Wrote {scene_zip} entry {scene_id}.webp ({len(scene_bytes) / 1024:.1f} KiB)")
 
-    # 2. Extract full-canvas per-cell cropped foreground occluder sprites into *-occluders-<id>.zip
+    # 2. Extract full-canvas per-cell cropped foreground occluder sprites into *-occluders-<id>.zip.
+    # Each building cell preserves its own exact source sprite alpha at its own draw depth so overlapping
+    # soft edges blend cleanly over actors standing between two building cells.
     occ_group = f"battle-occluders-{scene_id}" if kind == "battle" else f"smap-occluders-{scene_id}"
     occ_zip = work_root / "resource" / f"{occ_group}.zip"
 
-    valid_mask = cell_x_buf >= 0
-    cell_ids = np.where(valid_mask, cell_y_buf.astype(np.int32) * COORD_COUNT + cell_x_buf.astype(np.int32), -1)
-
-    # Collect per-cell bounding boxes in a single vectorized pass over all occupied pixels.
-    occ_ys, occ_xs = np.where(valid_mask)
-    occ_cids = cell_ids[occ_ys, occ_xs]
-    order = np.argsort(occ_cids, kind="mergesort")
-    occ_cids = occ_cids[order]
-    occ_ys = occ_ys[order]
-    occ_xs = occ_xs[order]
-    unique_ids, starts, counts = np.unique(occ_cids, return_index=True, return_counts=True)
-
+    rate = TILE_W // 18  # 2
     occ_entries: dict[str, bytes] = {}
     occ_index_lines: list[str] = []
-    for cid, start, count in zip(unique_ids, starts, counts):
-        cid_int = int(cid)
-        gy, gx = divmod(cid_int, COORD_COUNT)
-        ys_slice = occ_ys[start : start + count]
-        xs_slice = occ_xs[start : start + count]
-        y0, y1 = int(ys_slice.min()), int(ys_slice.max()) + 1
-        x0, x1 = int(xs_slice.min()), int(xs_slice.max()) + 1
+    smap = SmapReader(work_root / "resource" / "smap.zip")
+    try:
+        for gy in range(COORD_COUNT):
+            for gx in range(COORD_COUNT):
+                tid = int(bldg[gy, gx])
+                if tid <= 0:
+                    continue
+                im = smap.get(tid)
+                if im is None:
+                    continue
+                anchor_x, anchor_y = pos_whole(gx, gy)
+                bh = int(bldg_h[gy, gx]) * rate
+                sdx, sdy = smap.offset(tid)
+                world_lx = anchor_x - sdx
+                world_ty = anchor_y - sdy - bh
 
-        sub_rgb = full_hd_u8[y0:y1, x0:x1]
-        sub_alpha = np.where(cell_ids[y0:y1, x0:x1] == cid_int, cell_a_buf[y0:y1, x0:x1], 0).astype(np.uint8)
-        sub_im = Image.fromarray(np.dstack([sub_rgb, sub_alpha]), "RGBA")
+                sl, st = max(0, -world_lx), max(0, -world_ty)
+                dl, dt = max(0, world_lx), max(0, world_ty)
+                cw = min(CANVAS_W - dl, im.width - sl)
+                ch = min(CANVAS_H - dt, im.height - st)
+                if cw <= 0 or ch <= 0:
+                    continue
+                sub_a_full = np.asarray(im.crop((sl, st, sl + cw, st + ch)))[:, :, 3]
+                ys, xs = np.where(sub_a_full > 0)
+                if ys.size == 0:
+                    continue
+                ry0, ry1 = int(ys.min()), int(ys.max()) + 1
+                rx0, rx1 = int(xs.min()), int(xs.max()) + 1
 
-        anchor_x, anchor_y = pos_whole(gx, gy)
-        dx = anchor_x - x0
-        dy = anchor_y - y0
-        occ_entries[f"{cid_int}.webp"] = encode_webp(sub_im, WEBP_QUALITY)
-        occ_index_lines.append(f"{cid_int}: {dx}, {dy}")
+                wx0, wy0 = dl + rx0, dt + ry0
+                wx1, wy1 = dl + rx1, dt + ry1
+                sub_rgb = full_hd_u8[wy0:wy1, wx0:wx1]
+                sub_alpha = sub_a_full[ry0:ry1, rx0:rx1]
+                sub_im = Image.fromarray(np.dstack([sub_rgb, sub_alpha]), "RGBA")
+
+                cid_int = gy * COORD_COUNT + gx
+                occ_entries[f"{cid_int}.webp"] = encode_webp(sub_im, WEBP_QUALITY)
+                occ_index_lines.append(f"{cid_int}: {anchor_x - wx0}, {anchor_y - wy0}")
+    finally:
+        smap.close()
 
     occ_entries["index.txt"] = ("\n".join(occ_index_lines) + "\n").encode("utf-8")
     occ_entries["fingerprint.txt"] = f"{scene_id}: {fp_hex}\n".encode("utf-8")

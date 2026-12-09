@@ -145,6 +145,8 @@ public:
     const TextureGroup* findTextureGroup(const std::string& path) const;
     int getTextureGroupCount(const std::string& path);
     TextureGroup* getTextureGroup(const std::string& path);
+    // Drop cached empty/unloaded group metadata so Retry can rescan newly restored archives.
+    void resetGroupForRetry(const std::string& path);
 
     void setLoadFromPath(int l) { load_from_path_ = l; }
 

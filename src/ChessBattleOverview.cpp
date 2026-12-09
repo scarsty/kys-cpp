@@ -330,13 +330,14 @@ private:
             ? ChessPvpMapLayout::BattlefieldId : map->second.battlefieldId;
         const auto terrain = session_.content().battlefields().find(battlefield);
         assert(terrain != session_.content().battlefields().end());
+        const bool fullMapHdSupported = KysChess::supportsFullMapHdCanvas(
+            Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
         for (const auto& [group, id] : ScenePreloader::battlefieldAssets(terrain->second))
         {
+            if (!fullMapHdSupported && group == "battle-earth") continue;
             prefetch.texture(group, id);
             textureLoad("戰場地形", group, id);
         }
-        const bool fullMapHdSupported = KysChess::supportsFullMapHdCanvas(
-            Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
         if (fullMapHdSupported && KysChess::hasHdBattlefield(battlefield))
         {
             const std::string hdOccluderGroup = std::format("battle-occluders-{}", battlefield);
@@ -347,17 +348,20 @@ private:
             prefetch.texture("battle-ground-hd", battlefield);
             textureLoad("高清地面", "battle-ground-hd", battlefield, ScenePreloader::LoadPolicy::Required);
         }
-        prefetch.texture("paper-wall-hd");
-        textureGroupLoad("高清牆面", "paper-wall-hd", ScenePreloader::LoadPolicy::Required);
-        prefetch.texture("paper-props-hd");
-        textureGroupLoad("高清擺件", "paper-props-hd", ScenePreloader::LoadPolicy::Required);
-        if (SystemSettings::getInstance()->data().paperBattleView)
+        if (fullMapHdSupported)
         {
-            // Paper wall artwork is optional; BattleSceneHades falls back to a generic wall edge if unavailable.
-            for (const int wallId : ScenePreloader::battlefieldPaperWallAssets(terrain->second))
+            prefetch.texture("paper-wall-hd");
+            textureGroupLoad("高清牆面", "paper-wall-hd", ScenePreloader::LoadPolicy::Required);
+            prefetch.texture("paper-props-hd");
+            textureGroupLoad("高清擺件", "paper-props-hd", ScenePreloader::LoadPolicy::Required);
+            if (SystemSettings::getInstance()->data().paperBattleView)
             {
-                prefetch.texture("paper-wall-texture", wallId);
-                textureLoad("戰場牆面", "paper-wall-texture", wallId, ScenePreloader::LoadPolicy::Optional);
+                // Paper wall artwork is optional; BattleSceneHades falls back to a generic wall edge if unavailable.
+                for (const int wallId : ScenePreloader::battlefieldPaperWallAssets(terrain->second))
+                {
+                    prefetch.texture("paper-wall-texture", wallId);
+                    textureLoad("戰場牆面", "paper-wall-texture", wallId, ScenePreloader::LoadPolicy::Optional);
+                }
             }
         }
         battleMusicId_ = session_.state().preparedBattle->kind == PreparedChessBattleKind::Standalone

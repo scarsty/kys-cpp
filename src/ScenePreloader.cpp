@@ -451,6 +451,14 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
     add(label, [group, id, policy](bool retry) {
         auto* textures = TextureManager::getInstance();
         const std::string assetName = std::format("{}/{}", group, id);
+        if (retry && policy == LoadPolicy::Required)
+        {
+            const auto* existing = textures->findTexture(group, id);
+            if (!existing || !existing->hasImage)
+            {
+                textures->resetGroupForRetry(group);
+            }
+        }
         const auto readiness = textures->prepareTexture(group, id, retry);
         if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
         if (readiness == Readiness::Failed)
@@ -478,6 +486,10 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
         if (!batch)
         {
             auto* textures = TextureManager::getInstance();
+            if (retry && policy == LoadPolicy::Required)
+            {
+                textures->resetGroupForRetry(group);
+            }
             const auto readiness = textures->prepareTexture(group, -1, retry);
             if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
             if (readiness == Readiness::Failed)
@@ -560,12 +572,12 @@ void preloadSubSceneAssets(int submapId)
         preloadTexture("smap", id);
     }
 
-    if (textureManager->getTextureGroup("smap-earth")->getTextureCount() > 0)
+    const bool fullMapHdSupported = KysChess::supportsFullMapHdCanvas(
+        Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
+    if (fullMapHdSupported && textureManager->getTextureGroup("smap-earth")->getTextureCount() > 0)
     {
         preloadTexture("smap-earth", submapId);
     }
-    const bool fullMapHdSupported = KysChess::supportsFullMapHdCanvas(
-        Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
     if (fullMapHdSupported && KysChess::hasHdSubMap(submapId)
         && textureManager->prepareTexture("smap-scene-hd", submapId, false) == Readiness::Ready)
     {
