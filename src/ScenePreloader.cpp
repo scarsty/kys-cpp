@@ -454,9 +454,13 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
     if (id < 0) return;
     attachAtlasUploadHooks(*this);
     const auto* cached = TextureManager::getInstance()->findTexture(group, id);
-    add(label, [group, id, policy](bool retry) {
+    add(label, [group, id, policy, needsRefresh = false](bool retry) mutable {
         auto* textures = TextureManager::getInstance();
         const std::string assetName = std::format("{}/{}", group, id);
+        if (retry && policy != LoadPolicy::Optional)
+        {
+            needsRefresh = true;
+        }
         const auto readiness = textures->prepareTexture(group, id, retry);
         if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
         if (readiness == Readiness::Failed)
@@ -464,11 +468,12 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
             return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
                 : LoadProgress{.state = LoadState::Failed, .failedAsset = assetName};
         }
-        if (retry && policy != LoadPolicy::Optional)
+        const bool refreshed = std::exchange(needsRefresh, false);
+        if (refreshed)
         {
             textures->refreshGroupForRetry(group);
         }
-        return loadPreparedTexture(textures->getTexture(group, id), assetName, retry, policy);
+        return loadPreparedTexture(textures->getTexture(group, id), assetName, false, policy);
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
 }
 
@@ -484,9 +489,13 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
         }
     }
     const auto progress = batch ? batch->progress() : LoadProgress{};
-    add(label, [group, policy, batch = std::move(batch)](bool retry) mutable {
+    add(label, [group, policy, batch = std::move(batch), needsReconcile = false](bool retry) mutable {
         auto* textures = TextureManager::getInstance();
-        if (!batch || (retry && policy != LoadPolicy::Optional))
+        if (retry && policy != LoadPolicy::Optional)
+        {
+            needsReconcile = true;
+        }
+        if (!batch || needsReconcile)
         {
             const auto readiness = textures->prepareTexture(group, -1, retry);
             if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
@@ -495,13 +504,29 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                 return policy == LoadPolicy::Optional ? LoadProgress{1, 1}
                     : LoadProgress{.state = LoadState::Failed, .failedAsset = group};
             }
-            if (retry && policy != LoadPolicy::Optional)
+            if (needsReconcile)
             {
                 textures->refreshGroupForRetry(group);
+                const auto* texGroup = textures->getTextureGroup(group);
+                if (!groupHasAnyImage(*texGroup))
+                {
+                    return policy == LoadPolicy::Required
+                        ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
+                        : LoadProgress{1, 1};
+                }
+                // Rebuild pending work from the refreshed group while retaining already-uploaded GPU textures.
+                batch.emplace(texGroup->group_);
+                needsReconcile = false;
+                auto reconciled = batch->progress();
+                if (reconciled.completed == reconciled.total)
+                {
+                    reconciled.resetProgress = true;
+                    return reconciled;
+                }
+                auto stepped = batch->advance(false, policy);
+                stepped.resetProgress = true;
+                return stepped;
             }
-        }
-        if (!batch)
-        {
             const auto* texGroup = textures->getTextureGroup(group);
             if (!groupHasAnyImage(*texGroup))
             {

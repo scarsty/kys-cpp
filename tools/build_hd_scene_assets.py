@@ -178,8 +178,8 @@ def render_static_scene_and_buffers(
     kind: str,
     scene_id: int,
     crop_box: tuple[int, int, int, int],
-) -> tuple[Image.Image, Image.Image, np.ndarray, np.ndarray, int]:
-    """Render full 4608x2304 base static scene plus crop and building layer metadata.
+) -> tuple[Image.Image, Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, int]:
+    """Render ground-only canvas, full static scene, crop, building layers, and building alpha mask.
 
     Note: Submap decorations are intentionally excluded from the baked canvas and building occluders
     because SubScene draws Decoration(x, y) after actors and events to preserve original depth order.
@@ -192,7 +192,9 @@ def render_static_scene_and_buffers(
         else:
             earth, bldg, _decor, bldg_h, _decor_h, fingerprint = load_submap_layers(work_root, scene_id)
 
-        full_canvas = load_existing_earth_canvas(work_root, kind, scene_id, smap, earth)
+        earth_canvas = load_existing_earth_canvas(work_root, kind, scene_id, smap, earth)
+        full_canvas = earth_canvas.copy()
+        bldg_total_a = np.zeros((CANVAS_H, CANVAS_W), dtype=np.uint8)
         rate = TILE_W // 18  # 2
 
         for s in range(0, COORD_COUNT * 2 - 1):
@@ -207,11 +209,23 @@ def render_static_scene_and_buffers(
                 px, py = pos_whole(x, y)
                 bh = int(bldg_h[y, x]) * rate
                 dx, dy = smap.offset(tid)
-                paste_clipped(full_canvas, im, px - dx, py - dy - bh)
+                world_lx = px - dx
+                world_ty = py - dy - bh
+                paste_clipped(full_canvas, im, world_lx, world_ty)
+
+                sl, st = max(0, -world_lx), max(0, -world_ty)
+                dl, dt = max(0, world_lx), max(0, world_ty)
+                cw = min(CANVAS_W - dl, im.width - sl)
+                ch = min(CANVAS_H - dt, im.height - st)
+                if cw > 0 and ch > 0:
+                    sub_a = np.asarray(im.crop((sl, st, sl + cw, st + ch)))[:, :, 3]
+                    bldg_total_a[dt : dt + ch, dl : dl + cw] = np.maximum(
+                        bldg_total_a[dt : dt + ch, dl : dl + cw], sub_a
+                    )
 
         left, top, crop_w, crop_h = crop_box
         crop_im = full_canvas.crop((left, top, left + crop_w, top + crop_h)).convert("RGB")
-        return full_canvas, crop_im, bldg, bldg_h, fingerprint
+        return earth_canvas, full_canvas, crop_im, bldg, bldg_h, bldg_total_a, fingerprint
     finally:
         smap.close()
 
@@ -327,7 +341,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     scene_id = args.battlefield if args.battlefield is not None else args.submap
     crop_box = (args.left, args.top, args.width, args.height)
 
-    _full_canvas, crop_im, bldg, _bldg_h, fingerprint = render_static_scene_and_buffers(
+    _earth_canvas, _full_canvas, crop_im, bldg, _bldg_h, _bldg_total_a, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     crop_path = out_dir / f"{kind}_{scene_id}_old_static.png"
@@ -392,8 +406,8 @@ def pack_classic_scene(
         raise SystemExit(f"[{kind} {scene_id}] Missing expected map fingerprint; refusing to pack unverified art.")
     left, top, crop_w, crop_h = crop_box
 
-    # Always render fresh full-canvas static art and building metadata from current map data.
-    full_canvas, old_crop, bldg, bldg_h, fingerprint = render_static_scene_and_buffers(
+    # Always render fresh ground-only canvas, full static alignment reference, and building layers from current map data.
+    earth_canvas, _full_canvas, old_crop, bldg, bldg_h, bldg_total_a, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     fp_hex = format_fingerprint(fingerprint)
@@ -412,16 +426,31 @@ def pack_classic_scene(
     if abs(dx_shift) > 24 or abs(dy_shift) > 24:
         raise SystemExit(f"Alignment shift too large ({dx_shift}, {dy_shift}); regenerate pixel-aligned HD image.")
     hd_shifted, _shift_mask = shift_rgb_and_mask(hd_arr, dx_shift, dy_shift)
+    hd_shifted_f = hd_shifted.astype(np.float32)
 
-    # 1. Composite feathered HD patch onto full 4608x2304 scene canvas strictly inside valid shifted overlap.
-    full_arr = np.asarray(full_canvas.convert("RGB"), dtype=np.float32).copy()
+    # 1. Build pure ground-only HD backdrop so every building is composited exactly once (in the depth-ordered occluder pass).
+    # Uncovered ground inside the HD crop keeps exact aligned HD pixels; building footprints on the backdrop
+    # are filled from adjacent uncovered HD ground (falling back to classic earth deep inside opaque footprints).
+    earth_arr = np.asarray(earth_canvas.convert("RGB"), dtype=np.float32).copy()
     feather_2d = make_valid_feather_mask(crop_w, crop_h, dx_shift, dy_shift, margin=feather_margin)
-    feather = feather_2d[:, :, None]
-    dst_region = full_arr[top : top + crop_h, left : left + crop_w]
-    full_arr[top : top + crop_h, left : left + crop_w] = hd_shifted.astype(np.float32) * feather + dst_region * (1.0 - feather)
-    full_hd_u8 = np.clip(full_arr, 0, 255).astype(np.uint8)
-    full_hd_canvas = Image.fromarray(full_hd_u8, "RGB")
+    bldg_a_crop = bldg_total_a[top : top + crop_h, left : left + crop_w]
+    ground_valid = (bldg_a_crop == 0) & (feather_2d > 0.0)
+    earth_crop = earth_arr[top : top + crop_h, left : left + crop_w]
+    hd_ground_clean, ground_filled = dilate_pure_rgb(hd_shifted_f, ground_valid, bldg_a_crop > 0, max_iters=24)
+    hd_ground_crop = np.where(ground_filled[..., None], hd_ground_clean, earth_crop)
 
+    backdrop_arr = earth_arr.copy()
+    backdrop_arr[top : top + crop_h, left : left + crop_w] = (
+        hd_ground_crop * feather_2d[..., None] + earth_crop * (1.0 - feather_2d[..., None])
+    )
+    backdrop_u8 = np.clip(backdrop_arr, 0, 255).astype(np.uint8)
+    full_hd_canvas = Image.fromarray(backdrop_u8, "RGB")
+
+    # Keep unfeathered aligned HD pixels and unfeathered HD ground for single-feather occluder extraction.
+    hd_aligned_full = earth_arr.copy()
+    hd_aligned_full[top : top + crop_h, left : left + crop_w] = hd_shifted_f
+    hd_ground_full = earth_arr.copy()
+    hd_ground_full[top : top + crop_h, left : left + crop_w] = hd_ground_crop
     feather_full = np.zeros((CANVAS_H, CANVAS_W), dtype=np.float32)
     feather_full[top : top + crop_h, left : left + crop_w] = feather_2d
 
@@ -501,13 +530,18 @@ def pack_classic_scene(
                 closer_patch = closer_a_buf[wy0:wy1, wx0:wx1]
 
                 if np.any(f_patch > 0.0):
-                    hd_patch = full_hd_u8[wy0:wy1, wx0:wx1].astype(np.float32)
+                    # Seed from unfeathered aligned HD pixels so the crop feather is applied exactly once.
+                    hd_patch = hd_aligned_full[wy0:wy1, wx0:wx1]
+                    bg_patch = hd_ground_full[wy0:wy1, wx0:wx1]
                     visible = sub_alpha > 0
-                    # Only pixels that are fully opaque on this sprite and unoccluded by closer sprites
-                    # contain pure un-blended foreground RGB in the flattened HD canvas.
-                    pure = (sub_alpha == 255) & (closer_patch == 0) & (f_patch > 0.0)
-                    if np.any(pure):
-                        hd_clean, filled = dilate_pure_rgb(hd_patch, pure, visible & (f_patch > 0.0))
+                    # Unoccluded high-alpha pixels (>= 192) retain exact foreground detail; un-blend any small
+                    # (1 - a) ground contribution so compositing once over the ground-only backdrop reproduces hd_patch.
+                    seed_mask = (sub_alpha >= 192) & (closer_patch == 0) & (f_patch > 0.0)
+                    if np.any(seed_mask):
+                        a_f = np.maximum(sub_alpha.astype(np.float32) / 255.0, 192.0 / 255.0)[..., None]
+                        unblended = np.clip((hd_patch - (1.0 - a_f) * bg_patch) / a_f, 0.0, 255.0)
+                        seed_rgb = np.where((sub_alpha == 255)[..., None], hd_patch, unblended)
+                        hd_clean, filled = dilate_pure_rgb(seed_rgb, seed_mask, visible & (f_patch > 0.0))
                         hd_fg = np.where(filled[..., None], hd_clean, src_rgb)
                     else:
                         hd_fg = src_rgb

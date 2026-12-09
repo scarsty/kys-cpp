@@ -59,8 +59,17 @@ int PaperSky::destinationHeight(int horizonY, int viewportHeight) const
 
 Texture* PaperSky::texture()
 {
-    auto* panorama = TextureManager::getInstance()->getTexture(PanoramaGroup, 0);
-    if (!panorama) return nullptr;
+    auto* textures = TextureManager::getInstance();
+    if (textures->prepareTexture(PanoramaGroup, 0, false) != TextureManager::Availability::Ready)
+    {
+        return nullptr;
+    }
+    auto* panorama = textures->getTexture(PanoramaGroup, 0);
+    if (!panorama || !panorama->hasImage) return nullptr;
+    if (textures->prepareTexture(*panorama, false) != TextureManager::Availability::Ready)
+    {
+        return nullptr;
+    }
     panorama->load();
     return panorama->getTexture();
 }

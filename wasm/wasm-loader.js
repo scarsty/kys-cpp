@@ -243,5 +243,34 @@ function createLazyAssetLoader(FS, fetchAsset = fetch, progressForAsset) {
         return state;
     }
 
-    return {find, load, prepareFile, prepareTextureFallback, beginPrefetch, prefetchTexture, endPrefetch, releaseReservation};
+    function invalidateNode(node) {
+        if (!node || !node._lazyUrl) return;
+        releaseReservation(node);
+        delete node._loaded;
+        delete node._loadError;
+        delete node._loadPromise;
+        node.contents = new Uint8Array(0);
+        node.usedBytes = 0;
+    }
+
+    function invalidateFile(path) {
+        invalidateNode(find(path));
+    }
+
+    function invalidateTexture(path, id, looseOnly) {
+        const zip = !looseOnly && find(path + '.zip');
+        if (zip) {
+            invalidateNode(zip);
+            return;
+        }
+        for (const node of fallbackTextureNodes(path, id, looseOnly)) {
+            invalidateNode(node);
+        }
+    }
+
+    return {
+        find, load, prepareFile, prepareTextureFallback,
+        invalidateFile, invalidateTexture,
+        beginPrefetch, prefetchTexture, endPrefetch, releaseReservation,
+    };
 }

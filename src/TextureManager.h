@@ -114,6 +114,7 @@ protected:
 private:
     void openZip(const std::string& filename);
     bool zipChecked_{};
+    bool needsZipReopen_{};
 };
 
 class TextureManager

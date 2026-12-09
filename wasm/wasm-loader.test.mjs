@@ -369,3 +369,25 @@ test('foreground demand starts a fresh request while an oversized prefetch is ca
     assert.equal(node.usedBytes, 5);
     assert.deepEqual(requests, ['low', 'auto']);
 });
+
+test('invalidating a downloaded ZIP clears cached bytes so Retry fetches a replacement archive', async () => {
+    let calls = 0;
+    const {assets, nodes} = lazyAssets(['/smap-events-hd.zip'], async () => {
+        calls++;
+        return new Response(calls === 1 ? 'corrupt-zip' : 'valid-zip-bytes');
+    });
+    const node = nodes.get('/smap-events-hd.zip');
+    assert.equal(assets.prepareFile('/smap-events-hd.zip'), 0);
+    await node._loadPromise;
+    assert.equal(assets.prepareFile('/smap-events-hd.zip'), 1);
+    assert.equal(Buffer.from(node.contents).toString(), 'corrupt-zip');
+
+    assets.invalidateTexture('/smap-events-hd', -1, false);
+    assert.equal(node._loaded, undefined);
+    assert.equal(node.usedBytes, 0);
+    assert.equal(assets.prepareFile('/smap-events-hd.zip', true), 0);
+    await node._loadPromise;
+    assert.equal(assets.prepareFile('/smap-events-hd.zip'), 1);
+    assert.equal(Buffer.from(node.contents).toString(), 'valid-zip-bytes');
+    assert.equal(calls, 2);
+});

@@ -10,6 +10,9 @@ EM_JS(int, prepare_texture_fallback, (const char* path, int id, int retry, int l
 EM_JS(void, prefetch_texture, (int encounter, const char* path, int id, int looseOnly), {
     Module.kysLazyAssets.prefetchTexture(encounter, UTF8ToString(path), id, looseOnly);
 });
+EM_JS(void, invalidate_texture_assets, (const char* path, int id, int looseOnly), {
+    Module.kysLazyAssets.invalidateTexture(UTF8ToString(path), id, looseOnly);
+});
 #endif
 
 namespace
@@ -628,6 +631,7 @@ void TextureGroup::refresh(int load_from_path)
         return;
     }
     zipChecked_ = false;
+    needsZipReopen_ = false;
     populateMetadata(info_.path, load_from_path);
 }
 
@@ -673,16 +677,27 @@ TextureManager::~TextureManager()
 TextureManager::Availability TextureManager::prepareTexture(const std::string& group, int id, bool retry)
 {
 #ifdef __EMSCRIPTEN__
-    const auto* initialized = findTextureGroup(group);
-    if (initialized)
+    const auto path = path_ + group;
+    auto* initialized = map_.contains(group) && map_.at(group).inited_ ? &map_.at(group) : nullptr;
+    if (retry)
+    {
+        const auto* cached = findTexture(group, id);
+        if (id >= 0 && cached && cached->tex[0]) return Availability::Ready;
+        // Invalidate previously downloaded bytes so Retry refetches a replaced archive after decode failure.
+        invalidate_texture_assets(path.c_str(), id, load_from_path_);
+        if (initialized)
+        {
+            initialized->needsZipReopen_ = true;
+        }
+    }
+    else if (initialized && !initialized->needsZipReopen_)
     {
         if (initialized->info_.zip.opened()) return Availability::Ready;
         const auto* cached = findTexture(group, id);
         if (cached && cached->tex[0]) return Availability::Ready;
     }
 
-    const auto path = path_ + group;
-    if (!initialized && !load_from_path_)
+    if ((!initialized || initialized->needsZipReopen_) && !load_from_path_)
     {
         const auto archive = path + ".zip";
         const auto readiness = GameUtil::prepareAssetFile(archive, retry);
@@ -691,11 +706,24 @@ TextureManager::Availability TextureManager::prepareTexture(const std::string& g
         if (readiness == AssetReadiness::Ready)
         {
             auto& pending = map_[group];
-            pending.openZip(archive);
-            if (pending.info_.zip.opened()) return Availability::Ready;
+            if (pending.inited_)
+            {
+                pending.refresh(load_from_path_);
+                if (pending.info_.zip.opened()) return Availability::Ready;
+            }
+            else
+            {
+                pending.openZip(archive);
+                if (pending.info_.zip.opened()) return Availability::Ready;
+            }
         }
     }
-    return static_cast<Availability>(prepare_texture_fallback(path.c_str(), id, retry, load_from_path_));
+    const auto fallback = static_cast<Availability>(prepare_texture_fallback(path.c_str(), id, retry, load_from_path_));
+    if (fallback == Availability::Ready && initialized && initialized->needsZipReopen_)
+    {
+        initialized->refresh(load_from_path_);
+    }
+    return fallback;
 #endif
     return Availability::Ready;
 }
@@ -704,7 +732,13 @@ TextureManager::Availability TextureManager::prepareTexture(const TextureWarpper
 {
 #ifdef __EMSCRIPTEN__
     if (!texture.tex[0] && !texture.group_info_->zip.opened())
+    {
+        if (retry)
+        {
+            invalidate_texture_assets(texture.group_info_->path.c_str(), texture.num_, load_from_path_);
+        }
         return static_cast<Availability>(prepare_texture_fallback(texture.group_info_->path.c_str(), texture.num_, retry, load_from_path_));
+    }
 #endif
     return Availability::Ready;
 }

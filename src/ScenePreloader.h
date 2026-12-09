@@ -35,6 +35,7 @@ struct LoadProgress
     std::size_t total = 1;
     LoadState state = LoadState::Advanced;
     std::string failedAsset;
+    bool resetProgress{ };
 
     double fraction() const
     {
@@ -71,7 +72,10 @@ public:
             failedAsset_ = std::move(progress.failedAsset);
             return state;
         }
-        assert(progress.fraction() >= step.progress.fraction());
+        if (!retry && !progress.resetProgress)
+        {
+            assert(progress.fraction() >= step.progress.fraction());
+        }
         step.progress = std::move(progress);
         failedAsset_.clear();
         skipCompleted();
