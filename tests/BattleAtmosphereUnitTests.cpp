@@ -71,10 +71,10 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
     };
 
     // Solid 2x2 Shaolin wall block: under the upright oblique sun vector (+0.62, -1.24),
-    // (20,21) has walls on E (21,21) and N (20,20), so (20,21) suppresses its shadow,
-    // while exposed edge walls emit crisp directional WallStrip shadows:
-    // (20,20) -> 1 N strip, (21,21) -> 1 E strip, (21,20) -> 1 E + 1 N strip = 4 wall strips.
-    // Plus 1 tree at (24,24) and 1 prop (bronze cauldron 1487) at (26,26) -> 2 RadialEllipse shadows = 6 total.
+    // (20,21) has walls on E (21,21), N (20,20), and NE (21,20), so (20,21) suppresses its shadow,
+    // while the 4 exposed Classic faces ((20,20) N, (21,21) E, (21,20) E+N) each emit 1 perpendicular
+    // under-wall tuck quad + 1 oblique directional cast strip = 8 WallStrips.
+    // Plus 1 tree at (24,24) and 1 prop (bronze cauldron 1487) at (26,26) -> 2 RadialEllipse shadows = 10 total.
     setBldg(20, 20, 2186);
     setBldg(21, 20, 2186);
     setBldg(20, 21, 2186);
@@ -88,26 +88,35 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
 
     std::vector<BattleCastShadow> shadows;
     BattleAtmosphere::buildCastShadows(*plan, profile, Point{ 22, 22 }, 10, 10, shadows);
-    REQUIRE(shadows.size() == 6);
-    int stripCount = 0;
+    REQUIRE(shadows.size() == 10);
+    int castStripCount = 0;
+    int tuckStripCount = 0;
     int radialCount = 0;
     for (const auto& s : shadows)
     {
-        if (s.shape == BattleShadowShape::WallStrip) ++stripCount;
-        else ++radialCount;
+        if (s.shape == BattleShadowShape::WallStrip)
+        {
+            if (s.uniformBaseAlpha) ++tuckStripCount;
+            else ++castStripCount;
+        }
+        else
+        {
+            ++radialCount;
+        }
     }
-    CHECK(stripCount == 4);
+    CHECK(castStripCount == 4);
+    CHECK(tuckStripCount == 4);
     CHECK(radialCount == 2);
 
     std::vector<BattleGroundQuad> quads;
     BattleAtmosphere::buildCastShadowQuads(shadows, profile, quads);
-    REQUIRE(quads.size() == 6);
+    REQUIRE(quads.size() == 10);
 
     std::vector<SDL_Vertex> verts;
     std::vector<int> indices;
     BattleAtmosphere::appendClassicGroundQuads(quads, 0.0f, 0.0f, 0.0f, 0.0f, 4000.0f, 4000.0f, verts, indices);
-    CHECK(verts.size() == 24);
-    CHECK(indices.size() == 36);
+    CHECK(verts.size() == 40);
+    CHECK(indices.size() == 60);
 
     // Paper 2.5D projection emits geometry when in front of near plane and rejects fully behind-near quads.
     verts.clear();
@@ -123,8 +132,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         verts,
         indices,
         1);
-    CHECK(verts.size() == 24);
-    CHECK(indices.size() == 36);
+    CHECK(verts.size() == 40);
+    CHECK(indices.size() == 60);
 
     verts.clear();
     indices.clear();
@@ -166,8 +175,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 21.0f) < 1e-4f
                 && std::abs(s.edgeY0 - 21.0f) < 1e-4f && std::abs(s.edgeY1 - 22.0f) < 1e-4f)
             {
-                CHECK(s.edgeX0 + s.castDx0 > 21.25f);
-                CHECK(s.castDy0 < -0.5f);
+                CHECK(s.edgeX0 + s.castDx > 21.25f);
+                CHECK(s.castDy < -0.5f);
                 foundMiddleEast = true;
             }
         }
@@ -191,8 +200,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         }
         REQUIRE(cornerEast != nullptr);
         REQUIRE(cornerNorth != nullptr);
-        CHECK(std::abs((cornerEast->edgeX0 + cornerEast->castDx0) - (cornerNorth->edgeX1 + cornerNorth->castDx1)) < 1e-4f);
-        CHECK(std::abs((cornerEast->edgeY0 + cornerEast->castDy0) - (cornerNorth->edgeY1 + cornerNorth->castDy1)) < 1e-4f);
+        CHECK(std::abs((cornerEast->edgeX0 + cornerEast->castDx) - (cornerNorth->edgeX1 + cornerNorth->castDx)) < 1e-4f);
+        CHECK(std::abs((cornerEast->edgeY0 + cornerEast->castDy) - (cornerNorth->edgeY1 + cornerNorth->castDy)) < 1e-4f);
 
         ChessBattlefieldDefinition caveBf;
         caveBf.id = 16;
@@ -217,7 +226,7 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 20.5f) < 1e-4f
                 && std::abs(s.edgeY0 - 19.5f) < 1e-4f && std::abs(s.edgeY1 - 20.5f) < 1e-4f)
             {
-                CHECK(s.edgeX0 + s.castDx0 > 21.0f);
+                CHECK(s.edgeX0 + s.castDx > 21.0f);
                 foundCaveHalfCell = true;
             }
         }
@@ -296,7 +305,7 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
     const auto profile = BattleAtmosphere::profileForBattlefield(23);
     const std::vector<BattleCastShadow> edgeShadows{
         { .shape = BattleShadowShape::RadialEllipse, .gridX = 63.85f, .gridY = 63.5f, .halfGridX = 1.5f, .halfGridY = 1.5f, .alpha = 68 },
-        { .shape = BattleShadowShape::WallStrip, .edgeX0 = 63.1f, .edgeY0 = 62.5f, .edgeX1 = 63.1f, .edgeY1 = 63.5f, .castDx0 = 1.75f, .castDy0 = 0.36f, .castDx1 = 1.75f, .castDy1 = 0.36f, .alpha = 140 },
+        { .shape = BattleShadowShape::WallStrip, .edgeX0 = 63.1f, .edgeY0 = 62.5f, .edgeX1 = 63.1f, .edgeY1 = 63.5f, .castDx = 1.75f, .castDy = 0.36f, .alpha = 140 },
     };
     std::vector<BattleGroundQuad> quads;
     BattleAtmosphere::buildCastShadowQuads(edgeShadows, profile, quads);
@@ -928,14 +937,61 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         const auto profile = BattleAtmosphere::profileForBattlefield(8);
         std::vector<BattleCastShadow> shadows;
         BattleAtmosphere::buildCastShadows(*plan, profile, Point{ 21, 20 }, 8, 8, shadows);
+        // True 2D convex-polygon (SAT) interior overlap test between a WallStrip quad and blocker rect [rx0,rx1]x[ry0,ry1].
+        auto quadIntersectsRectInterior = [](const BattleCastShadow& s, float rx0, float ry0, float rx1, float ry1) -> bool {
+            const std::array<SDL_FPoint, 4> q{
+                SDL_FPoint{ s.edgeX0, s.edgeY0 },
+                SDL_FPoint{ s.edgeX0 + s.castDx, s.edgeY0 + s.castDy },
+                SDL_FPoint{ s.edgeX1 + s.castDx, s.edgeY1 + s.castDy },
+                SDL_FPoint{ s.edgeX1, s.edgeY1 },
+            };
+            const std::array<SDL_FPoint, 4> r{
+                SDL_FPoint{ rx0, ry0 },
+                SDL_FPoint{ rx1, ry0 },
+                SDL_FPoint{ rx1, ry1 },
+                SDL_FPoint{ rx0, ry1 },
+            };
+            auto separatedOnAxis = [&](float ax, float ay) {
+                float qMin = 1e30f, qMax = -1e30f;
+                for (const auto& p : q)
+                {
+                    const float proj = p.x * ax + p.y * ay;
+                    qMin = std::min(qMin, proj);
+                    qMax = std::max(qMax, proj);
+                }
+                float rMin = 1e30f, rMax = -1e30f;
+                for (const auto& p : r)
+                {
+                    const float proj = p.x * ax + p.y * ay;
+                    rMin = std::min(rMin, proj);
+                    rMax = std::max(rMax, proj);
+                }
+                return qMax <= rMin + 1e-4f || rMax <= qMin + 1e-4f;
+            };
+            if (separatedOnAxis(1.0f, 0.0f) || separatedOnAxis(0.0f, 1.0f)) return false;
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                const auto& a = q[i];
+                const auto& b = q[(i + 1) % 4];
+                const float nx = -(b.y - a.y);
+                const float ny = b.x - a.x;
+                const float len = std::hypot(nx, ny);
+                if (len > 1e-6f && separatedOnAxis(nx / len, ny / len)) return false;
+            }
+            return true;
+        };
+
         bool foundClippedStrip = false;
         for (const auto& s : shadows)
         {
-            if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 19.80f) < 0.05f
-                && s.edgeY0 >= 19.70f && s.edgeY1 <= 20.30f)
+            if (s.shape != BattleShadowShape::WallStrip) continue;
+            if (s.edgeX0 >= 19.70f && s.edgeX1 <= 20.55f && s.edgeY0 >= 19.70f && s.edgeY1 <= 20.30f)
             {
-                // Unblocked tall east cast would be 0.62 + 0.42 = 1.04; blocked by (21,19) must shorten cleanly.
-                if (std::min(s.castDx0, s.castDx1) < 0.98f && std::min(std::abs(s.castDy0), std::abs(s.castDy1)) < 1.15f)
+                // Every emitted WallStrip (both under-wall tuck and sun-cast strip) from (20,20) must have
+                // zero 2D interior overlap with the blocker at (21,19) ([20.78, 21.50] x [18.78, 19.22]).
+                CHECK_FALSE(quadIntersectsRectInterior(s, 20.78f, 18.78f, 21.50f, 19.22f));
+                if (!s.uniformBaseAlpha && std::abs(s.edgeX0 - 20.22f) < 0.05f
+                    && s.castDx < 0.60f && std::abs(s.castDy) < 1.20f)
                 {
                     foundClippedStrip = true;
                 }
@@ -943,8 +999,77 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         }
         CHECK(foundClippedStrip);
 
+        // Classic counterexample regressions:
+        // (a) East-strip counterexample: tall walls at (20,20), (20,21), and (21,19) — every emitted WallStrip
+        //     from (20,20) must stay 2D-disjoint from (21,19) [20.78, 21.22] x [18.78, 19.22] including (20.785, 18.790).
+        // (b) North-strip counterexample: tall walls at (20,20), (21,20), and (21,19) — every emitted WallStrip
+        //     from (20,20) must stay 2D-disjoint from (21,19) and (21,20).
+        {
+            ChessBattlefieldDefinition classicCounterBf;
+            classicCounterBf.id = 8;
+            classicCounterBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+            auto setClassic = [&](int x, int y, int tile) {
+                classicCounterBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + y * BiomeKitScenePlan::kGridSize + x)] =
+                    static_cast<std::int16_t>(tile * 2);
+            };
+            setClassic(20, 20, 2186);
+            setClassic(20, 21, 2186);
+            setClassic(21, 19, 2186);
+            const auto ccPlan = resolveBattlefieldBiomeKit(classicCounterBf);
+            REQUIRE(ccPlan.has_value());
+            std::vector<BattleCastShadow> ccShadows;
+            BattleAtmosphere::buildCastShadows(*ccPlan, profile, Point{ 20, 20 }, 6, 6, ccShadows);
+            int eastCastStripsChecked = 0;
+            for (const auto& s : ccShadows)
+            {
+                if (s.shape != BattleShadowShape::WallStrip) continue;
+                if (s.edgeX0 >= 19.70f && s.edgeX1 <= 20.55f && s.edgeY0 >= 19.70f && s.edgeY1 <= 20.55f)
+                {
+                    if (!s.uniformBaseAlpha && std::abs(s.edgeX0 - 20.22f) < 0.05f)
+                    {
+                        ++eastCastStripsChecked;
+                    }
+                    CHECK_FALSE(quadIntersectsRectInterior(s, 20.78f, 18.78f, 21.22f, 19.22f));
+                    CHECK_FALSE(quadIntersectsRectInterior(s, 20.784f, 18.789f, 20.786f, 18.791f));
+                }
+            }
+            CHECK(eastCastStripsChecked > 0);
+        }
+        {
+            ChessBattlefieldDefinition classicNorthBf;
+            classicNorthBf.id = 8;
+            classicNorthBf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+            auto setNorth = [&](int x, int y, int tile) {
+                classicNorthBf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + y * BiomeKitScenePlan::kGridSize + x)] =
+                    static_cast<std::int16_t>(tile * 2);
+            };
+            setNorth(20, 20, 2186);
+            setNorth(21, 20, 2186);
+            setNorth(21, 19, 2186);
+            const auto cnPlan = resolveBattlefieldBiomeKit(classicNorthBf);
+            REQUIRE(cnPlan.has_value());
+            std::vector<BattleCastShadow> cnShadows;
+            BattleAtmosphere::buildCastShadows(*cnPlan, profile, Point{ 20, 20 }, 6, 6, cnShadows);
+            int northCastStripsChecked = 0;
+            for (const auto& s : cnShadows)
+            {
+                if (s.shape != BattleShadowShape::WallStrip) continue;
+                if (s.edgeX0 >= 19.70f && s.edgeX1 <= 20.55f && s.edgeY0 >= 19.70f && s.edgeY1 <= 20.55f)
+                {
+                    if (!s.uniformBaseAlpha && std::abs(s.edgeY0 - 19.78f) < 0.05f)
+                    {
+                        ++northCastStripsChecked;
+                    }
+                    // Disjoint from (21,19) full cross/arm [20.78, 21.22] x [18.78, 19.50] and (21,20) [20.50, 21.22] x [19.50, 20.22].
+                    CHECK_FALSE(quadIntersectsRectInterior(s, 20.78f, 18.78f, 21.22f, 19.50f));
+                    CHECK_FALSE(quadIntersectsRectInterior(s, 20.50f, 19.78f, 21.22f, 20.22f));
+                }
+            }
+            CHECK(northCastStripsChecked > 0);
+        }
+
         // Concave Classic L-corner (20,24) with walls on E (21,24) and N (20,23) and open floor at NE (21,23)
-        // emits inner armpit bridge strips so no bright gap appears at T/L junctions.
+        // emits inner armpit tuck and cast bridge strips so no bright gap appears at T/L junctions.
         {
             ChessBattlefieldDefinition cornerBf;
             cornerBf.id = 8;
@@ -960,22 +1085,34 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             REQUIRE(cornerPlan.has_value());
             std::vector<BattleCastShadow> cornerShadows;
             BattleAtmosphere::buildCastShadows(*cornerPlan, profile, Point{ 20, 24 }, 6, 6, cornerShadows);
-            bool foundArmpitEast = false;
-            bool foundArmpitNorth = false;
+            bool foundArmpitEastTuck = false;
+            bool foundArmpitNorthTuck = false;
+            bool foundArmpitEastCast = false;
+            bool foundArmpitNorthCast = false;
             for (const auto& s : cornerShadows)
             {
                 if (s.shape != BattleShadowShape::WallStrip) continue;
-                if (std::abs(s.edgeX0 - 19.80f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && s.edgeY1 > 24.0f)
+                if (s.uniformBaseAlpha && std::abs(s.edgeX0 - 19.80f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && s.edgeY1 > 24.0f)
                 {
-                    foundArmpitEast = true;
+                    foundArmpitEastTuck = true;
                 }
-                if (std::abs(s.edgeY0 - 24.06f) < 0.05f && s.edgeX0 >= 19.79f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
+                if (s.uniformBaseAlpha && std::abs(s.edgeY0 - 24.06f) < 0.05f && std::abs(s.edgeX0 - 20.22f) < 0.05f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
                 {
-                    foundArmpitNorth = true;
+                    foundArmpitNorthTuck = true;
+                }
+                if (!s.uniformBaseAlpha && std::abs(s.edgeX0 - 20.22f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && std::abs(s.edgeY1 - 23.78f) < 0.05f)
+                {
+                    foundArmpitEastCast = true;
+                }
+                if (!s.uniformBaseAlpha && std::abs(s.edgeY0 - 23.78f) < 0.05f && std::abs(s.edgeX0 - 20.22f) < 0.05f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
+                {
+                    foundArmpitNorthCast = true;
                 }
             }
-            CHECK(foundArmpitEast);
-            CHECK(foundArmpitNorth);
+            CHECK(foundArmpitEastTuck);
+            CHECK(foundArmpitNorthTuck);
+            CHECK(foundArmpitEastCast);
+            CHECK(foundArmpitNorthCast);
         }
 
         std::vector<BattleGroundQuad> maskQuads;
@@ -1032,30 +1169,56 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 }
             }
             REQUIRE(north20 != nullptr);
-            CHECK(std::abs(north20->castDx0 - 0.62f) < 1e-4f);
-            CHECK(std::abs(north20->castDy0 - (-1.24f)) < 1e-4f);
-            CHECK(std::abs(north20->castDx1 - 0.62f) < 1e-4f);
-            CHECK(std::abs(north20->castDy1 - (-1.24f)) < 1e-4f);
+            CHECK(std::abs(north20->castDx - 0.62f) < 1e-4f);
+            CHECK(std::abs(north20->castDy - (-1.24f)) < 1e-4f);
         }
 
-        // Helper verifying NO point (far corner 0, far corner 1, or midpoint) of an emitted strip enters blocker [bx, bx+1] x [by, by+1].
-        auto assertStripOutsideBlocker = [](const BattleCastShadow& s, float bx, float by) {
-            const float x0 = s.edgeX0 + s.castDx0;
-            const float y0 = s.edgeY0 + s.castDy0;
-            const float x1 = s.edgeX1 + s.castDx1;
-            const float y1 = s.edgeY1 + s.castDy1;
-            const float xm = 0.5f * (x0 + x1);
-            const float ym = 0.5f * (y0 + y1);
-            auto inside = [&](float px, float py) {
-                return px > bx + 1e-4f && px < bx + 1.0f - 1e-4f && py > by + 1e-4f && py < by + 1.0f - 1e-4f;
+        // True 2D SAT intersection test verifying the ENTIRE emitted quad stays disjoint from blocker [bx, bx+1] x [by, by+1].
+        auto assertQuadOutsidePaperBlocker = [](const BattleCastShadow& s, float bx, float by) {
+            const std::array<SDL_FPoint, 4> q{
+                SDL_FPoint{ s.edgeX0, s.edgeY0 },
+                SDL_FPoint{ s.edgeX0 + s.castDx, s.edgeY0 + s.castDy },
+                SDL_FPoint{ s.edgeX1 + s.castDx, s.edgeY1 + s.castDy },
+                SDL_FPoint{ s.edgeX1, s.edgeY1 },
             };
-            CHECK_FALSE(inside(x0, y0));
-            CHECK_FALSE(inside(x1, y1));
-            CHECK_FALSE(inside(xm, ym));
+            const std::array<SDL_FPoint, 4> r{
+                SDL_FPoint{ bx, by },
+                SDL_FPoint{ bx + 1.0f, by },
+                SDL_FPoint{ bx + 1.0f, by + 1.0f },
+                SDL_FPoint{ bx, by + 1.0f },
+            };
+            auto separated = [&](float ax, float ay) {
+                float qMin = 1e30f, qMax = -1e30f;
+                for (const auto& p : q)
+                {
+                    const float proj = p.x * ax + p.y * ay;
+                    qMin = std::min(qMin, proj);
+                    qMax = std::max(qMax, proj);
+                }
+                float rMin = 1e30f, rMax = -1e30f;
+                for (const auto& p : r)
+                {
+                    const float proj = p.x * ax + p.y * ay;
+                    rMin = std::min(rMin, proj);
+                    rMax = std::max(rMax, proj);
+                }
+                return qMax <= rMin + 1e-4f || rMax <= qMin + 1e-4f;
+            };
+            bool overlaps = !(separated(1.0f, 0.0f) || separated(0.0f, 1.0f));
+            for (std::size_t i = 0; overlaps && i < 4; ++i)
+            {
+                const auto& a = q[i];
+                const auto& b = q[(i + 1) % 4];
+                const float nx = -(b.y - a.y);
+                const float ny = b.x - a.x;
+                const float len = std::hypot(nx, ny);
+                if (len > 1e-6f && separated(nx / len, ny / len)) overlaps = false;
+            }
+            CHECK_FALSE(overlaps);
         };
 
-        // 6b. Corner blocker at (21,19): full width of every right sub-strip from (20,20)'s north face terminates
-        // strictly outside [21,22]x[19,20], while left sub-strips over open ground stay full length.
+        // 6b. Corner blocker at (21,19): full 2D area of every sub-strip from (20,20)'s north face stays
+        // strictly disjoint from [21,22]x[19,20], while left sub-strips over open ground stay full length.
         {
             const auto bfCorner = makePaperWallBf({ { 20, 20 }, { 21, 20 }, { 21, 19 } });
             const auto planCorner = resolveBattlefieldBiomeKit(bfCorner);
@@ -1071,19 +1234,16 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 if (s.shape != BattleShadowShape::WallStrip || std::abs(s.edgeY0 - 20.0f) > 1e-4f) continue;
                 if (s.edgeX0 >= 19.99f && s.edgeX1 <= 21.01f)
                 {
-                    assertStripOutsideBlocker(s, 21.0f, 19.0f);
+                    assertQuadOutsidePaperBlocker(s, 21.0f, 19.0f);
                 }
-                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.26f)
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.51f && std::abs(s.castDy - (-1.24f)) < 1e-4f)
                 {
-                    if (std::abs(s.castDy0 - (-1.24f)) < 1e-4f && std::abs(s.castDy1 - (-1.24f)) < 1e-4f)
-                    {
-                        leftFullLength = true;
-                    }
+                    leftFullLength = true;
                 }
-                if (s.edgeX0 >= 20.74f && s.edgeX1 <= 21.01f)
+                if (s.edgeX0 >= 20.49f && s.edgeX1 <= 20.76f)
                 {
-                    CHECK(s.edgeX1 + s.castDx1 <= 21.0001f);
-                    CHECK(std::abs(s.castDy1) < 1e-3f);
+                    CHECK(s.edgeX1 + s.castDx <= 21.0001f);
+                    CHECK(std::abs(s.castDy) < 0.60f);
                     rightClippedBeforeBlocker = true;
                 }
             }
@@ -1091,8 +1251,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             CHECK(rightClippedBeforeBlocker);
         }
 
-        // 6c. Distant partial blocker at (21,18): left sub-strips over open ground keep full length,
-        // while right sub-strips targeting (21,18) clip cleanly with full width outside [21,22]x[18,19].
+        // 6c. Distant partial blocker at (21,18): left sub-strip over open ground keeps full length,
+        // while occluded right sub-strips clip with full 2D quad disjoint from [21,22]x[18,19].
         {
             const auto bfFar = makePaperWallBf({ { 20, 20 }, { 21, 20 }, { 21, 18 } });
             const auto planFar = resolveBattlefieldBiomeKit(bfFar);
@@ -1108,15 +1268,13 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 if (s.shape != BattleShadowShape::WallStrip || std::abs(s.edgeY0 - 20.0f) > 1e-4f) continue;
                 if (s.edgeX0 >= 19.99f && s.edgeX1 <= 21.01f)
                 {
-                    assertStripOutsideBlocker(s, 21.0f, 18.0f);
+                    assertQuadOutsidePaperBlocker(s, 21.0f, 18.0f);
                 }
-                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.26f
-                    && std::abs(s.castDy0 - (-1.24f)) < 1e-4f && std::abs(s.castDy1 - (-1.24f)) < 1e-4f)
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.26f && std::abs(s.castDy - (-1.24f)) < 1e-4f)
                 {
                     leftFullLength = true;
                 }
-                if (s.edgeX0 >= 20.49f && s.edgeX1 <= 21.01f
-                    && std::min(std::abs(s.castDy0), std::abs(s.castDy1)) < 1.15f)
+                if (s.edgeX0 >= 20.24f && s.edgeX1 <= 21.01f && std::abs(s.castDy) < 1.10f)
                 {
                     rightClipped = true;
                 }
