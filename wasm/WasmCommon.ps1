@@ -416,13 +416,27 @@ function Assert-WasmManifestContent
         throw "WASM asset manifest sizes count ($($manifest.sizes.Count)) does not match files count ($($manifest.files.Count)): $Source"
     }
 
+    $canonicalDirPattern = '\A/game(?:/[^/\0\\]+)*\z'
+    $canonicalFilePattern = '\A/game(?:/[^/\0\\]+)+\z'
+    $hasDotSegment = {
+        param([string]$PathValue)
+        foreach ($segment in ($PathValue -split '/'))
+        {
+            if ($segment -eq '.' -or $segment -eq '..')
+            {
+                return $true
+            }
+        }
+        return $false
+    }
+
     $createdDirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     for ($i = 0; $i -lt $manifest.dirs.Count; $i++)
     {
         $entry = $manifest.dirs[$i]
-        if ($entry -isnot [string])
+        if ($entry -isnot [string] -or $entry -cnotmatch $canonicalDirPattern -or (& $hasDotSegment $entry))
         {
-            throw "WASM asset manifest dirs contains a non-string entry at index ${i}: $Source"
+            throw "WASM asset manifest dirs contains a noncanonical entry at index ${i}: $Source"
         }
         $slashIndex = $entry.LastIndexOf('/')
         if ($slashIndex -le 0 -or $createdDirs.Contains($entry.Substring(0, $slashIndex)))
@@ -436,9 +450,9 @@ function Assert-WasmManifestContent
     {
         $fileEntry = $manifest.files[$i]
         $sizeEntry = $manifest.sizes[$i]
-        if ($fileEntry -isnot [string])
+        if ($fileEntry -isnot [string] -or $fileEntry -cnotmatch $canonicalFilePattern -or (& $hasDotSegment $fileEntry))
         {
-            throw "WASM asset manifest files contains a non-string entry at index ${i}: $Source"
+            throw "WASM asset manifest files contains a noncanonical entry at index ${i}: $Source"
         }
         if (($sizeEntry -isnot [int] -and $sizeEntry -isnot [long]) -or $sizeEntry -lt 0)
         {
