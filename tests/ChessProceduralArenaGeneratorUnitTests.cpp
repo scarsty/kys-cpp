@@ -1,8 +1,11 @@
 #include "BattleSceneRenderMath.h"
 #include "ChessProceduralArenaGenerator.h"
+#include "HdSceneAssets.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <set>
 
 using namespace KysChess;
@@ -10,15 +13,15 @@ using namespace KysChess;
 namespace
 {
 
-void verifyArenaInvariants(const ProceduralArenaResult& arena, int minAllies, int minEnemies)
+void verifyArenaInvariants(const ProceduralArenaResult& arena, int expectedAllies, int expectedEnemies)
 {
     constexpr int kGrid = ChessProceduralArenaGenerator::kGridSize;
     constexpr int kCells = ChessProceduralArenaGenerator::kCellCount;
 
     REQUIRE(arena.battlefield.layers.size() == static_cast<std::size_t>(kCells * 2));
     REQUIRE(arena.semanticGrid.size() == static_cast<std::size_t>(kCells));
-    REQUIRE(static_cast<int>(arena.allySpawns.size()) >= minAllies);
-    REQUIRE(static_cast<int>(arena.enemySpawns.size()) >= minEnemies);
+    REQUIRE(static_cast<int>(arena.allySpawns.size()) == expectedAllies);
+    REQUIRE(static_cast<int>(arena.enemySpawns.size()) == expectedEnemies);
     REQUIRE(ChessProceduralArenaGenerator::areAllSpawnsConnected(arena));
 
     std::set<std::pair<int, int>> occupiedSpawns;
@@ -69,22 +72,24 @@ TEST_CASE("Procedural PalaceCourtyard arenas are deterministic, varied, and sati
         };
         const auto a = ChessProceduralArenaGenerator::generate(req);
         const auto b = ChessProceduralArenaGenerator::generate(req);
-        REQUIRE(a.battlefield == b.battlefield);
-        REQUIRE(a.allySpawns.size() == b.allySpawns.size());
-        for (std::size_t i = 0; i < a.allySpawns.size(); ++i)
+        REQUIRE(a.has_value());
+        REQUIRE(b.has_value());
+        REQUIRE(a->battlefield == b->battlefield);
+        REQUIRE(a->allySpawns.size() == b->allySpawns.size());
+        for (std::size_t i = 0; i < a->allySpawns.size(); ++i)
         {
-            CHECK(a.allySpawns[i].x == b.allySpawns[i].x);
-            CHECK(a.allySpawns[i].y == b.allySpawns[i].y);
+            CHECK(a->allySpawns[i].x == b->allySpawns[i].x);
+            CHECK(a->allySpawns[i].y == b->allySpawns[i].y);
         }
-        REQUIRE(a.enemySpawns.size() == b.enemySpawns.size());
-        for (std::size_t i = 0; i < a.enemySpawns.size(); ++i)
+        REQUIRE(a->enemySpawns.size() == b->enemySpawns.size());
+        for (std::size_t i = 0; i < a->enemySpawns.size(); ++i)
         {
-            CHECK(a.enemySpawns[i].x == b.enemySpawns[i].x);
-            CHECK(a.enemySpawns[i].y == b.enemySpawns[i].y);
+            CHECK(a->enemySpawns[i].x == b->enemySpawns[i].x);
+            CHECK(a->enemySpawns[i].y == b->enemySpawns[i].y);
         }
-        verifyArenaInvariants(a, 11, 15);
-        CHECK_FALSE(a.props.empty());
-        distinctLayouts.insert(a.battlefield.layers);
+        verifyArenaInvariants(*a, 11, 15);
+        CHECK_FALSE(a->props.empty());
+        distinctLayouts.insert(a->battlefield.layers);
     }
     CHECK(distinctLayouts.size() > 10);
 }
@@ -104,14 +109,85 @@ TEST_CASE("Procedural MountainCave arenas stay fully connected with clear spawns
         };
         const auto a = ChessProceduralArenaGenerator::generate(req);
         const auto b = ChessProceduralArenaGenerator::generate(req);
-        REQUIRE(a.battlefield == b.battlefield);
-        verifyArenaInvariants(a, 11, 15);
-        distinctLayouts.insert(a.battlefield.layers);
+        REQUIRE(a.has_value());
+        REQUIRE(b.has_value());
+        REQUIRE(a->battlefield == b->battlefield);
+        verifyArenaInvariants(*a, 11, 15);
+        distinctLayouts.insert(a->battlefield.layers);
     }
     CHECK(distinctLayouts.size() > 10);
 }
 
-TEST_CASE("Paper 2.5D wall heights separate low stone balustrades from full walls and pillars",
+TEST_CASE("Procedural arena generator honors exact spawn boundaries and fails on invalid or over-capacity counts",
+    "[chess][procedural_arena]")
+{
+    for (const auto biome : { ProceduralArenaBiome::PalaceCourtyard, ProceduralArenaBiome::MountainCave })
+    {
+        const auto zeroZero = ChessProceduralArenaGenerator::generate({
+            .seed = 7,
+            .biome = biome,
+            .battlefieldId = 902,
+            .allySlots = 0,
+            .enemySlots = 0,
+        });
+        REQUIRE(zeroZero.has_value());
+        verifyArenaInvariants(*zeroZero, 0, 0);
+
+        const auto zeroAllies = ChessProceduralArenaGenerator::generate({
+            .seed = 7,
+            .biome = biome,
+            .battlefieldId = 902,
+            .allySlots = 0,
+            .enemySlots = 4,
+        });
+        REQUIRE(zeroAllies.has_value());
+        verifyArenaInvariants(*zeroAllies, 0, 4);
+
+        const auto zeroEnemies = ChessProceduralArenaGenerator::generate({
+            .seed = 7,
+            .biome = biome,
+            .battlefieldId = 902,
+            .allySlots = 4,
+            .enemySlots = 0,
+        });
+        REQUIRE(zeroEnemies.has_value());
+        verifyArenaInvariants(*zeroEnemies, 4, 0);
+
+        CHECK_FALSE(ChessProceduralArenaGenerator::generate({
+            .seed = 7,
+            .biome = biome,
+            .battlefieldId = 902,
+            .allySlots = -1,
+            .enemySlots = 4,
+        }).has_value());
+
+        CHECK_FALSE(ChessProceduralArenaGenerator::generate({
+            .seed = 7,
+            .biome = biome,
+            .battlefieldId = 902,
+            .allySlots = 4,
+            .enemySlots = -2,
+        }).has_value());
+
+        CHECK_FALSE(ChessProceduralArenaGenerator::generate({
+            .seed = 7,
+            .biome = biome,
+            .battlefieldId = 902,
+            .allySlots = 500,
+            .enemySlots = 4,
+        }).has_value());
+
+        CHECK_FALSE(ChessProceduralArenaGenerator::generate({
+            .seed = 7,
+            .biome = biome,
+            .battlefieldId = 902,
+            .allySlots = 4,
+            .enemySlots = 500,
+        }).has_value());
+    }
+}
+
+TEST_CASE("Paper 2.5D wall heights and adjacent edge slices prevent overlap with lower caps",
     "[battle][scene_render_math][paper]")
 {
     CHECK(BattleSceneRenderMath::isPaperWallTile(915));
@@ -120,4 +196,67 @@ TEST_CASE("Paper 2.5D wall heights separate low stone balustrades from full wall
     CHECK(BattleSceneRenderMath::paperWallHeight(979) == 84.0f);
     CHECK(BattleSceneRenderMath::isPaperWallTile(1414));
     CHECK(BattleSceneRenderMath::paperWallHeight(1414) == 36.0f);
+
+    const auto fullWall = BattleSceneRenderMath::computePaperWallEdgeSlice(0.0f, 80.0f, 256.0f);
+    CHECK(fullWall.bottomZ == 0.0f);
+    CHECK(fullWall.topZ == 80.0f);
+    CHECK(fullWall.sortZ == 40.0f);
+    CHECK(fullWall.uvTopY == 0.0f);
+    CHECK(fullWall.uvBottomY == Catch::Approx(256.0f));
+
+    // An 80-unit wall next to a 36-unit balustrade exposes only z in [36, 80] and top 44/80 of texture height.
+    const auto aboveBalustrade = BattleSceneRenderMath::computePaperWallEdgeSlice(36.0f, 80.0f, 256.0f);
+    CHECK(aboveBalustrade.bottomZ == 36.0f);
+    CHECK(aboveBalustrade.topZ == 80.0f);
+    CHECK(aboveBalustrade.sortZ == 58.0f);
+    CHECK(aboveBalustrade.uvTopY == 0.0f);
+    CHECK(aboveBalustrade.uvBottomY == Catch::Approx(256.0f * (44.0f / 80.0f)));
+
+    // An 84-unit corner pillar next to an 80-unit wall exposes only the top 4-unit crown.
+    const auto pillarCrown = BattleSceneRenderMath::computePaperWallEdgeSlice(80.0f, 84.0f, 256.0f);
+    CHECK(pillarCrown.bottomZ == 80.0f);
+    CHECK(pillarCrown.topZ == 84.0f);
+    CHECK(pillarCrown.sortZ == 82.0f);
+    CHECK(pillarCrown.uvBottomY == Catch::Approx(256.0f * (4.0f / 84.0f)));
+}
+
+TEST_CASE("HD scene asset registry and map layer fingerprinting validate archive provenance",
+    "[chess][hd_scene_assets]")
+{
+    CHECK(hasHdBattlefield(23));
+    CHECK_FALSE(hasHdBattlefield(0));
+    CHECK(hasHdSubMap(53));
+    CHECK_FALSE(hasHdSubMap(0));
+
+    std::vector<std::int16_t> layersA(2u * 64u * 64u, 0);
+    layersA[0] = 70;
+    layersA[4096 + 10] = 1830;
+    const auto fpA = computeBattlefieldLayerFingerprint(layersA);
+
+    auto layersB = layersA;
+    layersB[4096 + 10] = 1832;
+    const auto fpB = computeBattlefieldLayerFingerprint(layersB);
+    CHECK(fpA != fpB);
+
+    const std::string hexA = formatLayerFingerprint(fpA);
+    REQUIRE(hexA.size() == 16);
+    CHECK(hexA == "baecc3d04350c218");
+
+    const std::string manifest = "12: 0000000000000000\n23: " + hexA + "\n";
+    CHECK(matchesFingerprintManifest(manifest, 23, fpA));
+    CHECK_FALSE(matchesFingerprintManifest(manifest, 23, fpB));
+    CHECK_FALSE(matchesFingerprintManifest(manifest, 24, fpA));
+    CHECK(matchesFingerprintManifest(hexA + "\n", 23, fpA));
+    CHECK_FALSE(matchesFingerprintManifest("", 23, fpA));
+
+    // Verify submap fingerprint distinguishes any change in decoration or height layers.
+    std::array<std::int16_t, 64 * 64> earth{};
+    std::array<std::int16_t, 64 * 64> bldg{};
+    std::array<std::int16_t, 64 * 64> decor{};
+    std::array<std::int16_t, 64 * 64> bh{};
+    std::array<std::int16_t, 64 * 64> dh{};
+    const auto subFp1 = computeSubMapLayerFingerprint(earth, bldg, decor, bh, dh);
+    dh[16 * 64 + 22] = 21;
+    const auto subFp2 = computeSubMapLayerFingerprint(earth, bldg, decor, bh, dh);
+    CHECK(subFp1 != subFp2);
 }

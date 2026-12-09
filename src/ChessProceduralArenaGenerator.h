@@ -4,6 +4,7 @@
 #include "Point.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -59,8 +60,9 @@ class ChessProceduralArenaGenerator
 public:
     static constexpr int kGridSize = 64;
     static constexpr int kCellCount = kGridSize * kGridSize;
+    static constexpr int kMinSpawnSlots = 0;
 
-    static ProceduralArenaResult generate(const ProceduralArenaRequest& request);
+    static std::optional<ProceduralArenaResult> generate(const ProceduralArenaRequest& request);
     static bool areAllSpawnsConnected(const ProceduralArenaResult& result);
 };
 

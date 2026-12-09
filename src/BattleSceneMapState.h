@@ -4,6 +4,7 @@
 #include "Point.h"
 #include "Types.h"
 
+#include <cstdint>
 #include <string>
 
 class BattleSceneMapState
@@ -39,6 +40,7 @@ private:
 
     int coordCount_ = 0;
     int battlefieldId_ = -1;
+    std::uint64_t layer_fingerprint_{};
     bool earth_extended_for_paper_{};
     bool using_hd_scene_{};
     std::string hd_occluder_group_;

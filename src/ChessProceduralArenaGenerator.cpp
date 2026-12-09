@@ -1,11 +1,13 @@
 #include "ChessProceduralArenaGenerator.h"
 
+#include "BattlefieldData.h"
+#include "ChessRunRandom.h"
+
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
 #include <queue>
-#include <random>
 
 namespace KysChess
 {
@@ -103,13 +105,11 @@ public:
 
     void setEarth(int x, int y, int tileId)
     {
-        if (!inBounds(x, y)) return;
         result_.battlefield.layers[cellIndex(x, y)] = static_cast<std::int16_t>(tileId * 2);
     }
 
     void setBuilding(int x, int y, int tileId)
     {
-        if (!inBounds(x, y)) return;
         result_.battlefield.layers[kCells + cellIndex(x, y)] = static_cast<std::int16_t>(tileId * 2);
     }
 
@@ -121,7 +121,6 @@ public:
 
     void setRole(int x, int y, ProceduralCellRole role)
     {
-        if (!inBounds(x, y)) return;
         result_.semanticGrid[cellIndex(x, y)] = role;
     }
 
@@ -210,7 +209,7 @@ void carveLane(ArenaBuilder& b, Point from, Point to, int halfWidth, int floorTi
     paint(to.x, to.y);
 }
 
-void collectSpawnsInRect(
+bool collectSpawnsInRect(
     const ArenaBuilder& b,
     const GridRect& rect,
     int desiredCount,
@@ -218,6 +217,10 @@ void collectSpawnsInRect(
     std::vector<Point>& out)
 {
     out.clear();
+    if (desiredCount <= 0)
+    {
+        return desiredCount == 0;
+    }
     // Collect interior walkable cells not adjacent to props if possible, then relax if needed.
     auto tryCollect = [&](int minClearance)
     {
@@ -228,8 +231,7 @@ void collectSpawnsInRect(
             const int midY = rect.centerY();
             for (int offset = 0; offset <= (rect.y1 - rect.y0); ++offset)
             {
-                const std::array<int, 2> ys = { midY + ((offset % 2 == 0) ? (offset / 2) : -(offset / 2 + 1)), -1 };
-                const int y = ys[0];
+                const int y = midY + ((offset % 2 == 0) ? (offset / 2) : -(offset / 2 + 1));
                 if (y < rect.y0 || y > rect.y1) continue;
                 if (b.building(x, y) != 0) continue;
                 const auto r = b.role(x, y);
@@ -258,7 +260,7 @@ void collectSpawnsInRect(
                 if (std::ranges::none_of(out, [&](const Point& p) { return p.x == x && p.y == y; }))
                 {
                     out.push_back({ x, y });
-                    if (static_cast<int>(out.size()) >= desiredCount) return;
+                    if (static_cast<int>(out.size()) == desiredCount) return;
                 }
             }
         }
@@ -268,14 +270,16 @@ void collectSpawnsInRect(
     {
         tryCollect(0);
     }
+    return static_cast<int>(out.size()) == desiredCount;
 }
 
-ProceduralArenaResult generatePalaceCourtyard(const ProceduralArenaRequest& request)
+std::optional<ProceduralArenaResult> generatePalaceCourtyard(const ProceduralArenaRequest& request)
 {
-    std::mt19937_64 rng(request.seed ^ 0x9e3779b97f4a7c15ULL);
+    ChessRunRandom rng(request.seed ^ 0x9e3779b97f4a7c15ULL);
     auto randInt = [&](int lo, int hi)
     {
-        return std::uniform_int_distribution<int>(lo, hi)(rng);
+        assert(hi >= lo);
+        return lo + rng.nextInt(ChessRngStream::MapSelection, hi - lo + 1);
     };
 
     ArenaBuilder b(request.battlefieldId);
@@ -503,18 +507,22 @@ ProceduralArenaResult generatePalaceCourtyard(const ProceduralArenaRequest& requ
     const int midX = hall.centerX();
     const GridRect allyZone{ midX + 1, hall.y0 + 2, hall.x1 - 1, hall.y1 - 2 };
     const GridRect enemyZone{ hall.x0 + 1, hall.y0 + 2, midX - 1, hall.y1 - 2 };
-    collectSpawnsInRect(b, allyZone, request.allySlots, false, b.result().allySpawns);
-    collectSpawnsInRect(b, enemyZone, request.enemySlots, true, b.result().enemySpawns);
+    if (!collectSpawnsInRect(b, allyZone, request.allySlots, false, b.result().allySpawns)
+        || !collectSpawnsInRect(b, enemyZone, request.enemySlots, true, b.result().enemySpawns))
+    {
+        return std::nullopt;
+    }
 
     return std::move(b.result());
 }
 
-ProceduralArenaResult generateMountainCave(const ProceduralArenaRequest& request)
+std::optional<ProceduralArenaResult> generateMountainCave(const ProceduralArenaRequest& request)
 {
-    std::mt19937_64 rng(request.seed ^ 0xbf58476d1ce4e5b9ULL);
+    ChessRunRandom rng(request.seed ^ 0xbf58476d1ce4e5b9ULL);
     auto randInt = [&](int lo, int hi)
     {
-        return std::uniform_int_distribution<int>(lo, hi)(rng);
+        assert(hi >= lo);
+        return lo + rng.nextInt(ChessRngStream::MapSelection, hi - lo + 1);
     };
 
     ArenaBuilder b(request.battlefieldId);
@@ -624,16 +632,23 @@ ProceduralArenaResult generateMountainCave(const ProceduralArenaRequest& request
 
     const GridRect allyZone{ allyCenter.x - 3, allyCenter.y - 4, allyCenter.x + 3, allyCenter.y + 4 };
     const GridRect enemyZone{ enemyCenter.x - 3, enemyCenter.y - 4, enemyCenter.x + 3, enemyCenter.y + 4 };
-    collectSpawnsInRect(b, allyZone, request.allySlots, false, b.result().allySpawns);
-    collectSpawnsInRect(b, enemyZone, request.enemySlots, true, b.result().enemySpawns);
+    if (!collectSpawnsInRect(b, allyZone, request.allySlots, false, b.result().allySpawns)
+        || !collectSpawnsInRect(b, enemyZone, request.enemySlots, true, b.result().enemySpawns))
+    {
+        return std::nullopt;
+    }
 
     return std::move(b.result());
 }
 
 }    // namespace
 
-ProceduralArenaResult ChessProceduralArenaGenerator::generate(const ProceduralArenaRequest& request)
+std::optional<ProceduralArenaResult> ChessProceduralArenaGenerator::generate(const ProceduralArenaRequest& request)
 {
+    if (request.allySlots < kMinSpawnSlots || request.enemySlots < kMinSpawnSlots)
+    {
+        return std::nullopt;
+    }
     switch (request.biome)
     {
     case ProceduralArenaBiome::PalaceCourtyard:
@@ -646,14 +661,20 @@ ProceduralArenaResult ChessProceduralArenaGenerator::generate(const ProceduralAr
 
 bool ChessProceduralArenaGenerator::areAllSpawnsConnected(const ProceduralArenaResult& result)
 {
-    if (result.allySpawns.empty() || result.enemySpawns.empty())
+    const BattlefieldData battlefield(&result.battlefield);
+    std::vector<Point> allSpawns;
+    allSpawns.reserve(result.allySpawns.size() + result.enemySpawns.size());
+    allSpawns.insert(allSpawns.end(), result.allySpawns.begin(), result.allySpawns.end());
+    allSpawns.insert(allSpawns.end(), result.enemySpawns.begin(), result.enemySpawns.end());
+    if (allSpawns.empty())
     {
-        return false;
+        return true;
     }
+
     std::vector<std::uint8_t> visited(kCells, 0);
     std::queue<Point> q;
-    const Point start = result.allySpawns.front();
-    if (!inBounds(start.x, start.y) || result.battlefield.layers[kCells + cellIndex(start.x, start.y)] != 0)
+    const Point start = allSpawns.front();
+    if (!battlefield.canWalk(start.x, start.y))
     {
         return false;
     }
@@ -668,19 +689,14 @@ bool ChessProceduralArenaGenerator::areAllSpawnsConnected(const ProceduralArenaR
         {
             const int nx = cur.x + d[0];
             const int ny = cur.y + d[1];
-            if (!inBounds(nx, ny)) continue;
+            if (!battlefield.canWalk(nx, ny)) continue;
             const int idx = cellIndex(nx, ny);
             if (visited[idx]) continue;
-            if (result.battlefield.layers[kCells + idx] != 0) continue;
             visited[idx] = 1;
             q.push({ nx, ny });
         }
     }
-    for (const Point p : result.allySpawns)
-    {
-        if (!inBounds(p.x, p.y) || !visited[cellIndex(p.x, p.y)]) return false;
-    }
-    for (const Point p : result.enemySpawns)
+    for (const Point p : allSpawns)
     {
         if (!inBounds(p.x, p.y) || !visited[cellIndex(p.x, p.y)]) return false;
     }

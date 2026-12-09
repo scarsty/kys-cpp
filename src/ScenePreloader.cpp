@@ -8,6 +8,7 @@
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
+#include "HdSceneAssets.h"
 #include "PointerInput.h"
 #include "Widget.h"
 #include "Save.h"
@@ -168,10 +169,23 @@ private:
 namespace ScenePreloader
 {
 
-PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads) : message_(std::move(message)), loads_(loads)
+PreloadPrompt::PreloadPrompt(std::string message, const LoadQueue* loads, std::function<void()> onRetry)
+    : message_(std::move(message)), loads_(loads), onRetry_(std::move(onRetry))
 {
     setBackgroundPolicy(UiBackground::None);
     // Keep the already-presented background frozen so the underlying screen does not trigger another lazy load before the prompt appears.
+    if (onRetry_)
+    {
+        auto triggerRetry = [this]
+        {
+            if (loads_ && !loads_->failedAsset().empty())
+            {
+                onRetry_();
+            }
+        };
+        onShortcut(K_RETURN, triggerRetry);
+        onShortcut(K_SPACE, triggerRetry);
+    }
 
     auto* engine = Engine::getInstance();
     auto* target = engine->getRenderTarget();
@@ -189,6 +203,24 @@ PreloadPrompt::~PreloadPrompt()
     Engine::getInstance()->destroyTexture(background_);
 }
 
+Widget::PointerResult PreloadPrompt::onPointerEvent(const PointerEvent& event)
+{
+    if (!onRetry_ || !loads_ || loads_->failedAsset().empty() || event.button != SDL_BUTTON_LEFT)
+    {
+        return PointerResult::Ignored;
+    }
+    if (event.phase == PointerPhase::ButtonDown)
+    {
+        return event.insidePresent ? PointerResult::Captured : PointerResult::Ignored;
+    }
+    if (event.phase == PointerPhase::ButtonUp)
+    {
+        onRetry_();
+        return PointerResult::Handled;
+    }
+    return PointerResult::Handled;
+}
+
 void PreloadPrompt::draw()
 {
     using namespace KysChess::ChessUiStyle;
@@ -200,15 +232,18 @@ void PreloadPrompt::draw()
     label(message_, Type::pageTitle, 384, 288, context, 512);
     if (loads_)
     {
-        label(loads_->complete() ? "資源已就緒" : loads_->currentLabel(), Type::body, 384, 330, ink, 440);
+        const bool failed = !loads_->failedAsset().empty();
+        label(failed ? std::format("載入失敗：{}", loads_->failedAsset())
+                     : (loads_->complete() ? "資源已就緒" : loads_->currentLabel()),
+            Type::body, 384, 330, failed ? negative : ink, 440);
         label(std::format("{}%", static_cast<int>(loads_->fraction() * 100)), Type::metadata, 844, 332, context, 60);
         UIRenderer::getInstance()->fillColor(activeFill, 384, 366, 512, 4);
-        UIRenderer::getInstance()->fillColor(context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
+        UIRenderer::getInstance()->fillColor(failed ? negative : context, 384, 366, static_cast<int>(512 * loads_->fraction()), 4);
+        label(failed && onRetry_ ? "按 Enter 或點擊重試" : "請稍候，完成後將自動繼續",
+            Type::body, 384, 398, failed ? gold : muted, 512);
+        return;
     }
-    else
-    {
-        label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
-    }
+    label("正在準備資料與場景", Type::body, 384, 330, ink, 440);
     label("請稍候，完成後將自動繼續", Type::body, 384, 398, muted, 512);
 }
 
@@ -489,18 +524,32 @@ void preloadSubSceneAssets(int submapId)
     {
         preloadTexture("smap-earth", submapId);
     }
-    if (textureManager->getTextureGroup("smap-scene-hd")->getTextureCount() > 0)
+    if (KysChess::hasHdSubMap(submapId)
+        && textureManager->prepareTexture("smap-scene-hd", submapId, false) == Readiness::Ready)
     {
-        preloadTexture("smap-scene-hd", submapId);
+        if (textureManager->getTextureGroup("smap-scene-hd")->getTextureCount() > 0)
+        {
+            preloadTexture("smap-scene-hd", submapId);
+        }
     }
-    for (const std::string& groupName : { std::format("smap-occluders-{}", submapId), std::string("smap-events-hd") })
+    std::vector<std::string> hdGroups{ "smap-events-hd" };
+    if (KysChess::hasHdSubMap(submapId))
     {
+        hdGroups.push_back(std::format("smap-occluders-{}", submapId));
+    }
+    for (const std::string& groupName : hdGroups)
+    {
+        if (textureManager->prepareTexture(groupName, -1, false) != Readiness::Ready)
+        {
+            continue;
+        }
         auto* group = textureManager->getTextureGroup(groupName);
         for (int id = 0; id < group->getTextureCount(); ++id)
         {
-            if (auto* tex = group->group_[id]; tex && tex->hasImage)
+            if (auto* tex = group->group_[id]; tex && tex->hasImage
+                && textureManager->prepareTexture(*tex, false) == Readiness::Ready)
             {
-                tex->load(true);
+                tex->load();
             }
         }
     }

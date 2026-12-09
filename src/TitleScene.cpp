@@ -510,24 +510,29 @@ UiTask<void> TitleScene::run(UiFlow& ui)
         uiLoads.addTextureGroup("操作圖示", "chess-preparation", true);
         uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", true);
         uiLoads.addTextureGroup("狀態圖示", "chess-status", true);
-        uiLoads.addTexture("高清場景", "smap-scene-hd", 53, true);
-        uiLoads.addTextureGroup("場景遮擋", "smap-occluders-53", true);
-        uiLoads.addTextureGroup("場景事件", "smap-events-hd", true);
+        uiLoads.addTexture("高清場景", "smap-scene-hd", 53);
+        uiLoads.addTextureGroup("場景遮擋", "smap-occluders-53");
+        uiLoads.addTextureGroup("場景事件", "smap-events-hd");
         uiLoads.add("開頭音樂", [](bool retry) {
             const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
             if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};
             return ScenePreloader::LoadProgress{1, 1};
         });
-        ScenePreloader::PreloadPrompt prompt("正在載入介面…", &uiLoads);
+        bool retry{};
+        ScenePreloader::PreloadPrompt prompt("正在載入介面…", &uiLoads, [&retry]() { retry = true; });
         auto loading = ui.open(prompt);
         co_await loading.presented();
 
 #ifdef __EMSCRIPTEN__
         EM_ASM({ Module._onFirstCanvasFrame?.(); });
 #endif
-        bool retry{};
         while (!uiLoads.complete())
         {
+            if (!uiLoads.failedAsset().empty() && !retry)
+            {
+                co_await ui.nextAnimationTick();
+                continue;
+            }
             ScenePreloader::advanceForFrame(uiLoads, retry);
             co_await ui.nextAnimationTick();
         }

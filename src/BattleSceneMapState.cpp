@@ -2,6 +2,7 @@
 
 #include "Engine.h"
 #include "GameUtil.h"
+#include "HdSceneAssets.h"
 #include "Scene.h"
 #include "TextureManager.h"
 
@@ -30,6 +31,7 @@ void BattleSceneMapState::loadBattlefield(const KysChess::ChessBattlefieldDefini
     assert(coordCount_ > 0);
     assert(battlefield.layers.size() == static_cast<std::size_t>(2 * coordCount_ * coordCount_));
     battlefieldId_ = battlefield.id;
+    layer_fingerprint_ = KysChess::computeBattlefieldLayerFingerprint(battlefield.layers);
     for (int x = 0; x < coordCount_; ++x)
     {
         for (int y = 0; y < coordCount_; ++y)
@@ -361,36 +363,57 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     using_hd_scene_ = false;
     hd_occluder_group_.clear();
     TextureWarpper* overlayTex = nullptr;
-    if (extendedForPaper)
+    if (KysChess::hasHdBattlefield(battlefieldId_))
     {
-        auto* hdGroundGroup = textureManager->getTextureGroup("battle-ground-hd");
-        if (hdGroundGroup->getTextureCount() > 0)
+        if (extendedForPaper)
         {
-            if (auto* hdGround = textureManager->getTexture("battle-ground-hd", battlefieldId_);
-                hdGround && hdGround->hasImage)
+            if (textureManager->prepareTexture("battle-ground-hd", battlefieldId_, false) == TextureManager::Availability::Ready)
             {
-                hdGround->load(true);
-                if (hdGround->getTexture())
+                auto* hdGroundGroup = textureManager->getTextureGroup("battle-ground-hd");
+                if (hdGroundGroup->getTextureCount() > 0
+                    && KysChess::matchesFingerprintManifest(
+                        hdGroundGroup->getFileContent("fingerprint.txt"), battlefieldId_, layer_fingerprint_))
                 {
-                    overlayTex = hdGround;
+                    if (auto* hdGround = textureManager->getTexture("battle-ground-hd", battlefieldId_);
+                        hdGround && hdGround->hasImage
+                        && textureManager->prepareTexture(*hdGround, false) == TextureManager::Availability::Ready)
+                    {
+                        hdGround->load();
+                        if (hdGround->getTexture())
+                        {
+                            overlayTex = hdGround;
+                        }
+                    }
                 }
             }
         }
-    }
-    else
-    {
-        const std::string occluderGroup = std::format("battle-occluders-{}", battlefieldId_);
-        auto* hdGroup = textureManager->getTextureGroup("battle-scene-hd");
-        auto* hdTex = hdGroup->getTextureCount() > 0 ? textureManager->getTexture("battle-scene-hd", battlefieldId_) : nullptr;
-        auto* occGroup = textureManager->getTextureGroup(occluderGroup);
-        if (hdTex && hdTex->hasImage && occGroup->getTextureCount() > 0)
+        else
         {
-            hdTex->load(true);
-            if (hdTex->getTexture())
+            const std::string occluderGroup = std::format("battle-occluders-{}", battlefieldId_);
+            if (textureManager->prepareTexture("battle-scene-hd", battlefieldId_, false) == TextureManager::Availability::Ready
+                && textureManager->prepareTexture(occluderGroup, -1, false) == TextureManager::Availability::Ready)
             {
-                overlayTex = hdTex;
-                using_hd_scene_ = true;
-                hd_occluder_group_ = occluderGroup;
+                auto* hdGroup = textureManager->getTextureGroup("battle-scene-hd");
+                auto* occGroup = textureManager->getTextureGroup(occluderGroup);
+                const bool fingerprintsValid =
+                    KysChess::matchesFingerprintManifest(
+                        hdGroup->getFileContent("fingerprint.txt"), battlefieldId_, layer_fingerprint_)
+                    && KysChess::matchesFingerprintManifest(
+                        occGroup->getFileContent("fingerprint.txt"), battlefieldId_, layer_fingerprint_);
+                auto* hdTex = hdGroup->getTextureCount() > 0
+                    ? textureManager->getTexture("battle-scene-hd", battlefieldId_)
+                    : nullptr;
+                if (fingerprintsValid && hdTex && hdTex->hasImage && occGroup->getTextureCount() > 0
+                    && textureManager->prepareTexture(*hdTex, false) == TextureManager::Availability::Ready)
+                {
+                    hdTex->load();
+                    if (hdTex->getTexture())
+                    {
+                        overlayTex = hdTex;
+                        using_hd_scene_ = true;
+                        hd_occluder_group_ = occluderGroup;
+                    }
+                }
             }
         }
     }

@@ -183,13 +183,15 @@ std::vector<int> battlefieldPaperWallAssets(const KysChess::ChessBattlefieldDefi
 class PreloadPrompt : public Widget
 {
 public:
-    explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr);
+    explicit PreloadPrompt(std::string message, const LoadQueue* loads = nullptr, std::function<void()> onRetry = { });
     ~PreloadPrompt() override;
     void draw() override;
+    PointerResult onPointerEvent(const PointerEvent& event) override;
 
 private:
     std::string message_;
     const LoadQueue* loads_{ };
+    std::function<void()> onRetry_;
     std::string background_;
 };
 

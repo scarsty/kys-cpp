@@ -2,18 +2,27 @@
 """Pack HD Paper 2.5D ground, wall textures, and standing props at WebP Q80."""
 from __future__ import annotations
 
+import argparse
 import io
-import shutil
+import json
 import zipfile
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
 
-ROOT = Path(__file__).resolve().parents[1]
-WORK_RES = ROOT / "work" / "game-dev" / "resource"
-SRC_DIR = ROOT.parent / "asset-sources" / "hd-scenes"
-WEBP_QUALITY = 80
+from build_hd_scene_assets import (
+    DEFAULT_MANIFEST,
+    DEFAULT_WORK_ROOT,
+    ROOT,
+    WEBP_QUALITY,
+    format_fingerprint,
+    load_battlefield_raw,
+    make_valid_feather_mask,
+    merge_fingerprint_txt,
+    shift_rgb_and_mask,
+    update_zip_entry,
+)
 
 
 def phase_shift(ref_gray: np.ndarray, mov_gray: np.ndarray) -> tuple[int, int]:
@@ -31,44 +40,65 @@ def phase_shift(ref_gray: np.ndarray, mov_gray: np.ndarray) -> tuple[int, int]:
     return int(px), int(py)
 
 
-def pack_ground_f23(ground_src: Path, roi_box: tuple[int, int, int, int]) -> None:
+def pack_ground_f23(
+    work_root: Path,
+    battlefield_id: int,
+    ground_src: Path,
+    roi_box: tuple[int, int, int, int],
+    feather_margin: int = 40,
+) -> None:
+    work_res = work_root / "resource"
+    _raw_layers, fingerprint = load_battlefield_raw(work_root, battlefield_id)
+    fp_hex = format_fingerprint(fingerprint)
+
     x0, y0, x1, y1 = roi_box
     roi_w, roi_h = x1 - x0, y1 - y0
-    base = Image.open(WORK_RES / "battle-earth" / "23.webp").convert("RGBA")
+    base = Image.open(work_res / "battle-earth" / f"{battlefield_id}.webp").convert("RGBA")
     ref_crop = base.crop(roi_box).convert("RGB")
     hd_crop = Image.open(ground_src).convert("RGB").resize((roi_w, roi_h), Image.Resampling.LANCZOS)
 
     ref_g = np.asarray(ref_crop, dtype=np.float32).mean(axis=2)
     hd_g = np.asarray(hd_crop, dtype=np.float32).mean(axis=2)
     dx, dy = phase_shift(ref_g, hd_g)
-    print(f"Field 23 paper ground phase shift: dx={dx}, dy={dy}")
-    if dx != 0 or dy != 0:
-        shifted = Image.new("RGB", (roi_w, roi_h), (0, 0, 0))
-        shifted.paste(hd_crop, (dx, dy))
-        hd_crop = shifted
+    print(f"Field {battlefield_id} paper ground phase shift: dx={dx}, dy={dy}, fp={fp_hex}")
+    if abs(dx) > 48 or abs(dy) > 48:
+        raise SystemExit(f"Paper ground alignment shift too large ({dx}, {dy}); regenerate aligned ground art.")
 
-    # Preserve exact diamond alpha/non-black coverage of battle-earth/23.webp
+    hd_shifted, shift_mask = shift_rgb_and_mask(np.asarray(hd_crop, dtype=np.uint8), dx, dy)
+    feather = make_valid_feather_mask(roi_w, roi_h, dx, dy, margin=feather_margin) * shift_mask
+
+    # Preserve exact diamond alpha/non-black coverage of battle-earth and feather-blend only valid overlap pixels.
     base_arr = np.asarray(base).copy()
     sub_base = base_arr[y0:y1, x0:x1]
-    hd_arr = np.asarray(hd_crop, dtype=np.uint8)
-    # Any pixel that had non-zero alpha and non-black floor in base gets HD RGB
-    valid = (sub_base[..., 3] > 8) & (sub_base[..., :3].max(axis=2) > 4)
-    out_rgb = np.where(valid[..., None], hd_arr, sub_base[..., :3])
+    valid_ground = (sub_base[..., 3] > 8) & (sub_base[..., :3].max(axis=2) > 4)
+    blend = np.where(valid_ground, feather, 0.0)[..., None]
+    out_rgb = np.clip(
+        hd_shifted.astype(np.float32) * blend + sub_base[..., :3].astype(np.float32) * (1.0 - blend),
+        0.0,
+        255.0,
+    ).astype(np.uint8)
     out_rgba = np.dstack([out_rgb, sub_base[..., 3]])
     base_arr[y0:y1, x0:x1] = out_rgba
 
     out_im = Image.fromarray(base_arr, mode="RGBA")
-    out_zip = WORK_RES / "battle-ground-hd.zip"
-    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_STORED) as zf:
-        buf = io.BytesIO()
-        out_im.save(buf, format="WEBP", quality=WEBP_QUALITY, method=6)
-        zf.writestr("23.webp", buf.getvalue())
-        lines = [f"{i}: 0, 0" for i in range(24)]
-        zf.writestr("index.txt", "\n".join(lines) + "\n")
+    out_zip = work_res / "battle-ground-hd.zip"
+    buf = io.BytesIO()
+    out_im.save(buf, format="WEBP", quality=WEBP_QUALITY, method=6)
+    lines = [f"{i}: 0, 0" for i in range(battlefield_id + 1)]
+    fp_bytes = merge_fingerprint_txt(out_zip, battlefield_id, fingerprint)
+    update_zip_entry(
+        out_zip,
+        {
+            f"{battlefield_id}.webp": buf.getvalue(),
+            "index.txt": ("\n".join(lines) + "\n").encode("utf-8"),
+            "fingerprint.txt": fp_bytes,
+        },
+    )
     print(f"Packed {out_zip} ({out_zip.stat().st_size / 1024:.1f} KiB)")
 
 
-def pack_walls(wall_atlas_src: Path) -> None:
+def pack_walls(work_root: Path, wall_atlas_src: Path) -> None:
+    work_res = work_root / "resource"
     atlas = Image.open(wall_atlas_src).convert("RGBA")
     w, h = atlas.size
     hw, hh = w // 2, h // 2
@@ -76,7 +106,6 @@ def pack_walls(wall_atlas_src: Path) -> None:
 
     # Top-left: mahogany lattice screen (crop a clean single 1-bay panel width ~50% of quadrant width -> crisp tile)
     q_tl = atlas.crop((pad, pad, hw - pad, hh - pad))
-    # Take the middle two symmetrical lattice bays so each 1-tile wall quad has rich detail without squishing
     mahogany = q_tl.crop((q_tl.width // 4, 0, 3 * q_tl.width // 4, q_tl.height)).resize((128, 256), Image.Resampling.LANCZOS)
 
     # Top-right: mahogany + jade lower panel
@@ -89,7 +118,6 @@ def pack_walls(wall_atlas_src: Path) -> None:
 
     # Bottom-right: carved stone courtyard balustrade (trim top neutral grey sky band above rail)
     q_br = atlas.crop((hw + pad, hh + pad, w - pad, h - pad))
-    # Crop from top of stone rail (y ~ 12% into quadrant) down to curb base, single clean bay width
     bal_y0 = int(q_br.height * 0.13)
     balustrade = q_br.crop((0, bal_y0, q_br.width // 2, q_br.height)).resize((128, 128), Image.Resampling.LANCZOS)
 
@@ -104,7 +132,7 @@ def pack_walls(wall_atlas_src: Path) -> None:
         wall_map[tid] = balustrade
 
     max_id = max(wall_map.keys())
-    out_zip = WORK_RES / "paper-wall-hd.zip"
+    out_zip = work_res / "paper-wall-hd.zip"
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_STORED) as zf:
         encoded_cache: dict[int, bytes] = {}
         lines = []
@@ -117,9 +145,7 @@ def pack_walls(wall_atlas_src: Path) -> None:
                     im.save(buf, format="WEBP", quality=WEBP_QUALITY, method=6)
                     encoded_cache[key] = buf.getvalue()
                 zf.writestr(f"{tid}.webp", encoded_cache[key])
-                lines.append(f"{tid}: 0, 0")
-            else:
-                lines.append(f"{tid}: 0, 0")
+            lines.append(f"{tid}: 0, 0")
         zf.writestr("index.txt", "\n".join(lines) + "\n")
     print(f"Packed {out_zip} ({len(wall_map)} wall tiles, {out_zip.stat().st_size / 1024:.1f} KiB)")
 
@@ -128,24 +154,18 @@ def chroma_key_magenta(cell_rgb: Image.Image) -> Image.Image:
     """Clean chroma-magenta (#FF00FF) removal with edge despill & alpha feathering."""
     arr = np.asarray(cell_rgb, dtype=np.float32)
     r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
-    # Magenta excess: high R and B relative to G
     min_rb = np.minimum(r, b)
-    mag_strength = min_rb - g  # ~255 on pure #FF00FF, <= 0 on greens/browns/greys
-    # Distance to pure magenta (255, 0, 255)
+    mag_strength = min_rb - g
     dist_mag = np.sqrt((255.0 - r) ** 2 + g ** 2 + (255.0 - b) ** 2)
 
-    # Alpha ramp: pure magenta -> 0, foreground -> 1
     alpha = np.clip((dist_mag - 55.0) / 85.0, 0.0, 1.0)
-    # Also suppress pale magenta halo where min(R,B) strongly exceeds G
     halo = np.clip(1.0 - (mag_strength - 45.0) / 95.0, 0.0, 1.0)
     alpha = np.minimum(alpha, np.where(mag_strength > 45.0, halo, 1.0))
 
-    # Despill magenta tint from semi-transparent edge pixels
     spill = np.maximum(0.0, min_rb - g)
     edge_mask = (alpha < 0.98) & (spill > 8.0)
     r_clean = np.where(edge_mask, np.minimum(r, g + 10.0), r)
     b_clean = np.where(edge_mask, np.minimum(b, g + 10.0), b)
-    # Even inside opaque boundary pixels, neutralize tiny purple JPEG fringes
     mild_fringe = (alpha >= 0.98) & (mag_strength > 35.0)
     r_clean = np.where(mild_fringe, np.minimum(r_clean, g + 22.0), r_clean)
     b_clean = np.where(mild_fringe, np.minimum(b_clean, g + 22.0), b_clean)
@@ -173,7 +193,8 @@ def fit_prop(im: Image.Image, target_h: int, flip: bool = False) -> Image.Image:
     return im.resize((tw, target_h), Image.Resampling.LANCZOS)
 
 
-def pack_props(prop_sheet_src: Path) -> None:
+def pack_props(work_root: Path, prop_sheet_src: Path) -> None:
+    work_res = work_root / "resource"
     sheet = Image.open(prop_sheet_src).convert("RGB")
     w, h = sheet.size
     cw, ch = w // 3, h // 3
@@ -212,7 +233,7 @@ def pack_props(prop_sheet_src: Path) -> None:
     }
 
     max_id = max(prop_map.keys())
-    out_zip = WORK_RES / "paper-props-hd.zip"
+    out_zip = work_res / "paper-props-hd.zip"
     with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_STORED) as zf:
         lines = []
         for tid in range(max_id + 1):
@@ -230,17 +251,32 @@ def pack_props(prop_sheet_src: Path) -> None:
     print(f"Packed {out_zip} ({len(prop_map)} prop tiles, {out_zip.stat().st_size / 1024:.1f} KiB)")
 
 
-def main() -> None:
-    SRC_DIR.mkdir(parents=True, exist_ok=True)
-    ground_src = SRC_DIR / "battle_23_paper_ground_hd.jpg"
-    wall_src = SRC_DIR / "palace_wall_atlas_2x2_hd.jpg"
-    prop_src = SRC_DIR / "palace_props_3x3_hd.jpg"
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Pack HD Paper 2.5D ground, walls, and props at WebP Q80")
+    parser.add_argument("--work-root", type=Path, default=DEFAULT_WORK_ROOT)
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--entry", default="battle_23")
+    return parser.parse_args()
 
-    roi = tuple(int(v) for v in (ROOT / "tmp/f23_paper_ground_roi.txt").read_text().strip().split(","))
-    pack_ground_f23(ground_src, roi)
-    pack_walls(wall_src)
-    pack_props(prop_src)
+
+def main() -> int:
+    args = parse_args()
+    work_root = args.work_root.resolve()
+    manifest = json.loads(args.manifest.resolve().read_text(encoding="utf-8"))
+    spec = manifest["paper_scenes"][args.entry]
+
+    battlefield_id = int(spec["battlefield_id"])
+    roi = tuple(int(v) for v in spec["ground_roi"])
+    feather_margin = int(spec.get("feather_margin", 40))
+    ground_src = (ROOT / spec["ground_source"]).resolve()
+    wall_src = (ROOT / spec["wall_atlas_source"]).resolve()
+    prop_src = (ROOT / spec["prop_sheet_source"]).resolve()
+
+    pack_ground_f23(work_root, battlefield_id, ground_src, roi, feather_margin=feather_margin)
+    pack_walls(work_root, wall_src)
+    pack_props(work_root, prop_src)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -388,6 +388,31 @@ constexpr float paperWallHeight(int num)
     return 80.0f;
 }
 
+struct PaperWallEdgeSlice
+{
+    float bottomZ{};
+    float topZ{};
+    float sortZ{};
+    float uvTopY{};
+    float uvBottomY{};
+};
+
+constexpr PaperWallEdgeSlice computePaperWallEdgeSlice(
+    float neighborHeight, float wallHeight, float textureHeight)
+{
+    assert(wallHeight > 0.0f);
+    assert(neighborHeight >= 0.0f && neighborHeight < wallHeight);
+    assert(textureHeight > 0.0f);
+    const float exposedRatio = (wallHeight - neighborHeight) / wallHeight;
+    return {
+        .bottomZ = neighborHeight,
+        .topZ = wallHeight,
+        .sortZ = (neighborHeight + wallHeight) * 0.5f,
+        .uvTopY = 0.0f,
+        .uvBottomY = textureHeight * exposedRatio,
+    };
+}
+
 inline UiRect placeFloatingText(UiRect desired, UiSize canvas)
 {
     constexpr int margin = 16;

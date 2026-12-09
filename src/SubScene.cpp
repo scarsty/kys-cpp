@@ -5,6 +5,7 @@
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
+#include "HdSceneAssets.h"
 #include "MainScene.h"
 #include "Random.h"
 #include "TextureManager.h"
@@ -188,13 +189,24 @@ void SubScene::drawBackground()
                 std::vector<Color> color_v(4, { 255, 255, 255, 255 });
                 std::vector<float> brightness_v = { 0.0f, 0.0f, 0.0f, 0.0f };
                 // Buildings and player
+                auto* textures = TextureManager::getInstance();
+                const TextureManager::RenderInfo litInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v };
+                bool drewHdOccluder = false;
                 if (using_hd_scene_)
                 {
-                    if (auto* occluder = TextureManager::getInstance()->getTexture(hd_occluder_group_, iy * COORD_COUNT + ix);
+                    if (auto* occluder = textures->getTexture(hd_occluder_group_, iy * COORD_COUNT + ix);
                         occluder && occluder->hasImage)
                     {
-                        TextureManager::getInstance()->renderTexture(occluder, p.x, p.y,
-                            TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                        occluder->load();
+                        if (occluder->getTexture())
+                        {
+                            textures->renderTexture(occluder, p.x, p.y, litInfo);
+                            drewHdOccluder = true;
+                        }
+                        else if (const int buildingTile = submap_info_->Building(ix, iy) / 2; buildingTile > 0)
+                        {
+                            textures->renderTexture("smap", buildingTile, p.x, p.y - h, litInfo);
+                        }
                     }
                 }
                 else
@@ -202,54 +214,49 @@ void SubScene::drawBackground()
                     num = submap_info_->Building(ix, iy) / 2;
                     if (num > 0)
                     {
-                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h,
-                            TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                        textures->renderTexture("smap", num, p.x, p.y - h, litInfo);
                     }
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
                     man_pic_ = calManPic();
-                    TextureManager::getInstance()->renderTexture("smap", man_pic_, p.x, p.y - h,
-                        TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                    textures->renderTexture("smap", man_pic_, p.x, p.y - h, litInfo);
                 }
                 // Events
                 auto event = submap_info_->Event(ix, iy);
                 if (event)
                 {
-                    num = submap_info_->Event(ix, iy)->CurrentPic / 2;
-                    //map[calBlockTurn(i1, i2, 2)] = s;
-                    if (num > 0 && !(using_hd_scene_ && event->CurrentPic == submap_info_->Building(ix, iy)))
+                    num = event->CurrentPic / 2;
+                    // Suppress duplicate static event art only when the cell's HD building occluder rendered at this depth.
+                    if (num > 0 && !(drewHdOccluder && event->CurrentPic == submap_info_->Building(ix, iy)))
                     {
                         TextureWarpper* event_tex = nullptr;
-                        if (using_hd_scene_)
+                        if (using_hd_scene_
+                            && textures->prepareTexture("smap-events-hd", num, false) == TextureManager::Availability::Ready)
                         {
-                            if (auto* hd_tex = TextureManager::getInstance()->getTexture("smap-events-hd", num);
-                                hd_tex && hd_tex->hasImage)
+                            if (auto* hd_tex = textures->getTexture("smap-events-hd", num);
+                                hd_tex && hd_tex->hasImage
+                                && textures->prepareTexture(*hd_tex, false) == TextureManager::Availability::Ready)
                             {
-                                event_tex = hd_tex;
+                                hd_tex->load();
+                                if (hd_tex->getTexture())
+                                {
+                                    event_tex = hd_tex;
+                                }
                             }
                         }
-                        if (event_tex)
+                        if (!event_tex)
                         {
-                            TextureManager::getInstance()->renderTexture(event_tex, p.x, p.y - h,
-                                TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                            event_tex = textures->getTexture("smap", num);
                         }
-                        else
-                        {
-                            TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h,
-                                TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
-                        }
+                        textures->renderTexture(event_tex, p.x, p.y - h, litInfo);
                     }
                 }
-                // Decorations
-                if (!using_hd_scene_)
+                // Decorations always render after actors and events to preserve original depth ordering.
+                num = submap_info_->Decoration(ix, iy) / 2;
+                if (num > 0)
                 {
-                    num = submap_info_->Decoration(ix, iy) / 2;
-                    if (num > 0)
-                    {
-                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate,
-                            TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
-                    }
+                    textures->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate, litInfo);
                 }
             }
             //k++;
@@ -520,18 +527,40 @@ void SubScene::reDrawEarthTexture()
     using_hd_scene_ = false;
     hd_occluder_group_.clear();
     auto* textures = TextureManager::getInstance();
-    const std::string occluderGroup = std::format("smap-occluders-{}", submap_info_->ID);
-    auto* hdGroup = textures->getTextureGroup("smap-scene-hd");
-    auto* hdTex = hdGroup->getTextureCount() > 0 ? textures->getTexture("smap-scene-hd", submap_info_->ID) : nullptr;
-    auto* occGroup = textures->getTextureGroup(occluderGroup);
-    if (hdTex && hdTex->hasImage && occGroup->getTextureCount() > 0)
+    if (KysChess::hasHdSubMap(submap_info_->ID))
     {
-        hdTex->load(true);
-        if (hdTex->getTexture())
+        constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
+        const std::uint64_t expectedFingerprint = KysChess::computeSubMapLayerFingerprint(
+            { &submap_info_->LayerData(0, 0, 0), kLayerCells },
+            { &submap_info_->LayerData(1, 0, 0), kLayerCells },
+            { &submap_info_->LayerData(2, 0, 0), kLayerCells },
+            { &submap_info_->LayerData(4, 0, 0), kLayerCells },
+            { &submap_info_->LayerData(5, 0, 0), kLayerCells });
+        const std::string occluderGroup = std::format("smap-occluders-{}", submap_info_->ID);
+        if (textures->prepareTexture("smap-scene-hd", submap_info_->ID, false) == TextureManager::Availability::Ready
+            && textures->prepareTexture(occluderGroup, -1, false) == TextureManager::Availability::Ready)
         {
-            textures->renderTexture(hdTex, 0, 0);
-            using_hd_scene_ = true;
-            hd_occluder_group_ = occluderGroup;
+            auto* hdGroup = textures->getTextureGroup("smap-scene-hd");
+            auto* occGroup = textures->getTextureGroup(occluderGroup);
+            const bool fingerprintsValid =
+                KysChess::matchesFingerprintManifest(
+                    hdGroup->getFileContent("fingerprint.txt"), submap_info_->ID, expectedFingerprint)
+                && KysChess::matchesFingerprintManifest(
+                    occGroup->getFileContent("fingerprint.txt"), submap_info_->ID, expectedFingerprint);
+            auto* hdTex = hdGroup->getTextureCount() > 0
+                ? textures->getTexture("smap-scene-hd", submap_info_->ID)
+                : nullptr;
+            if (fingerprintsValid && hdTex && hdTex->hasImage && occGroup->getTextureCount() > 0
+                && textures->prepareTexture(*hdTex, false) == TextureManager::Availability::Ready)
+            {
+                hdTex->load();
+                if (hdTex->getTexture())
+                {
+                    textures->renderTexture(hdTex, 0, 0);
+                    using_hd_scene_ = true;
+                    hd_occluder_group_ = occluderGroup;
+                }
+            }
         }
     }
 

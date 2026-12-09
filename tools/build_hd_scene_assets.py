@@ -1,32 +1,36 @@
 #!/usr/bin/env python3
-"""Build pixel-aligned HD Classic 2D scene assets and per-cell foreground occluders.
+"""Build pixel-aligned HD Classic 2D scene assets and full-canvas per-cell foreground occluders.
 
 Workflow:
-  1. Export an exact native-resolution static render + per-pixel cell depth buffer:
+  1. Export an exact native-resolution static render + map fingerprint metadata:
        python tools/build_hd_scene_assets.py export --battlefield 23 --out-dir tmp/hd_f23
        python tools/build_hd_scene_assets.py export --submap 53 --out-dir tmp/hd_sub53
   2. Enhance the exported `*_old_static.png` via pixel-aligned image-to-image remastering
      (preserving exact wall/pillar/prop/foliage pixel coordinates).
-  3. Pack the full 4608x2304 HD background (`battle-scene-hd` / `smap-scene-hd`) and
-     per-cell cropped foreground occluders (`battle-occluders-<id>.zip` /
-     `smap-occluders-<id>.zip`, indexed by `cell_id = y * 64 + x`) at WebP Q80:
-       python tools/build_hd_scene_assets.py pack --meta tmp/hd_f23/meta.npz --hd-image ...
+  3. Pack the full 4608x2304 HD background (`battle-scene-hd` / `smap-scene-hd`),
+     full-canvas per-cell cropped foreground occluders (`battle-occluders-<id>.zip` /
+     `smap-occluders-<id>.zip`, indexed by `cell_id = y * 64 + x`), and verified map
+     layer fingerprints (`fingerprint.txt`) at WebP Q80:
+       python tools/build_hd_scene_assets.py pack --manifest-entry battle_23
+       python tools/build_hd_scene_assets.py pack --meta tmp/hd_f23/battle_23_meta.npz --hd-image ...
 """
 from __future__ import annotations
 
 import argparse
 import array
 import io
+import json
 import re
 import tempfile
 import zipfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORK_ROOT = ROOT / "work" / "game-dev"
+DEFAULT_MANIFEST = ROOT / "tools" / "hd_scene_manifest.json"
 
 COORD_COUNT = 64
 TILE_W = 36
@@ -34,6 +38,22 @@ TILE_H = 18
 CANVAS_W = COORD_COUNT * TILE_W * 2  # 4608
 CANVAS_H = COORD_COUNT * TILE_H * 2  # 2304
 WEBP_QUALITY = 80
+
+FNV_OFFSET_BASIS = 14695981039346656037
+FNV_PRIME = 1099511628211
+FNV_MASK = 0xFFFFFFFFFFFFFFFF
+
+
+def compute_fnv1a64(raw_bytes: bytes) -> int:
+    h = FNV_OFFSET_BASIS
+    for b in raw_bytes:
+        h ^= b
+        h = (h * FNV_PRIME) & FNV_MASK
+    return h
+
+
+def format_fingerprint(fingerprint: int) -> str:
+    return f"{fingerprint:016x}"
 
 
 def pos_whole(x: int, y: int) -> tuple[int, int]:
@@ -80,33 +100,44 @@ def read_zip_or_file(path: Path) -> bytes:
     raise FileNotFoundError(f"Missing {path} (and {zpath})")
 
 
-def load_battlefield_layers(work_root: Path, battlefield_id: int) -> tuple[np.ndarray, np.ndarray]:
+def load_battlefield_raw(work_root: Path, battlefield_id: int) -> tuple[np.ndarray, int]:
     idx = array.array("i")
     idx.frombytes((work_root / "resource" / "warfld.idx").read_bytes())
     grp = read_zip_or_file(work_root / "resource" / "warfld.grp")
     offsets = [0] + list(idx)
     rec = grp[offsets[battlefield_id] : offsets[battlefield_id + 1]]
-    vals = array.array("h")
-    vals.frombytes(rec[: COORD_COUNT * COORD_COUNT * 2 * 2])
-    arr = np.array(vals, dtype=np.int16).reshape(2, COORD_COUNT, COORD_COUNT)
-    return arr[0] // 2, arr[1] // 2
+    raw_layers = rec[: COORD_COUNT * COORD_COUNT * 2 * 2]
+    arr = np.frombuffer(raw_layers, dtype="<i2").reshape(2, COORD_COUNT, COORD_COUNT).copy()
+    return arr, compute_fnv1a64(arr.tobytes())
 
 
-def load_submap_layers(work_root: Path, submap_id: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def load_battlefield_layers(work_root: Path, battlefield_id: int) -> tuple[np.ndarray, np.ndarray, int]:
+    arr, fingerprint = load_battlefield_raw(work_root, battlefield_id)
+    return arr[0] // 2, arr[1] // 2, fingerprint
+
+
+def load_submap_layers(
+    work_root: Path, submap_id: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
     sdata = read_zip_or_file(work_root / "save" / "allsin.grp")
     s_len = COORD_COUNT * COORD_COUNT * 6 * 2
-    vals = array.array("h")
-    vals.frombytes(sdata[submap_id * s_len : (submap_id + 1) * s_len])
-    arr = np.array(vals, dtype=np.int16).reshape(6, COORD_COUNT, COORD_COUNT)
+    rec = sdata[submap_id * s_len : (submap_id + 1) * s_len]
+    arr = np.frombuffer(rec, dtype="<i2").reshape(6, COORD_COUNT, COORD_COUNT).copy()
+    # Match C++ computeSubMapLayerFingerprint: layers 0 (Earth), 1 (Building), 2 (Decoration),
+    # 4 (BuildingHeight), 5 (DecorationHeight) in exact raw int16 order.
+    fp_bytes = np.ascontiguousarray(arr[[0, 1, 2, 4, 5]], dtype="<i2").tobytes()
+    fingerprint = compute_fnv1a64(fp_bytes)
     earth = arr[0] // 2
     bldg = arr[1] // 2
     decor = arr[2] // 2
     bldg_h = arr[4]
     decor_h = arr[5]
-    return earth, bldg, decor, bldg_h, decor_h
+    return earth, bldg, decor, bldg_h, decor_h, fingerprint
 
 
-def load_existing_earth_canvas(work_root: Path, kind: str, scene_id: int, smap: SmapReader, earth_grid: np.ndarray) -> Image.Image:
+def load_existing_earth_canvas(
+    work_root: Path, kind: str, scene_id: int, smap: SmapReader, earth_grid: np.ndarray
+) -> Image.Image:
     if kind == "battle":
         be_path = work_root / "resource" / "battle-earth" / f"{scene_id}.webp"
         if be_path.is_file():
@@ -147,62 +178,56 @@ def render_static_scene_and_buffers(
     kind: str,
     scene_id: int,
     crop_box: tuple[int, int, int, int],
-) -> tuple[Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Render full 4608x2304 base static scene plus crop + per-pixel cell/depth buffers."""
+) -> tuple[Image.Image, Image.Image, np.ndarray, np.ndarray, np.ndarray, int]:
+    """Render full 4608x2304 base static scene plus crop and full-canvas building ownership buffers.
+
+    Note: Submap decorations are intentionally excluded from the baked canvas and building occluders
+    because SubScene draws Decoration(x, y) after actors and events to preserve original depth order.
+    """
     smap = SmapReader(work_root / "resource" / "smap.zip")
     try:
         if kind == "battle":
-            earth, bldg = load_battlefield_layers(work_root, scene_id)
-            decor = np.zeros_like(bldg)
+            earth, bldg, fingerprint = load_battlefield_layers(work_root, scene_id)
             bldg_h = np.zeros_like(bldg)
-            decor_h = np.zeros_like(bldg)
         else:
-            earth, bldg, decor, bldg_h, decor_h = load_submap_layers(work_root, scene_id)
+            earth, bldg, _decor, bldg_h, _decor_h, fingerprint = load_submap_layers(work_root, scene_id)
 
         full_canvas = load_existing_earth_canvas(work_root, kind, scene_id, smap, earth)
-        left, top, crop_w, crop_h = crop_box
-        depth_buf = np.zeros((crop_h, crop_w), dtype=np.int16)
-        cell_x_buf = np.full((crop_h, crop_w), -1, dtype=np.int16)
-        cell_y_buf = np.full((crop_h, crop_w), -1, dtype=np.int16)
+        cell_x_buf = np.full((CANVAS_H, CANVAS_W), -1, dtype=np.int16)
+        cell_y_buf = np.full((CANVAS_H, CANVAS_W), -1, dtype=np.int16)
         rate = TILE_W // 18  # 2
 
         for s in range(0, COORD_COUNT * 2 - 1):
             for x in range(max(0, s - (COORD_COUNT - 1)), min(COORD_COUNT - 1, s) + 1):
                 y = s - x
+                tid = int(bldg[y, x])
+                if tid <= 0:
+                    continue
+                im = smap.get(tid)
+                if im is None:
+                    continue
                 px, py = pos_whole(x, y)
                 bh = int(bldg_h[y, x]) * rate
-                dh = int(decor_h[y, x]) * rate
-                items = [(int(bldg[y, x]), bh)]
-                if kind == "submap":
-                    items.append((int(decor[y, x]), dh))
-                for tid, h_off in items:
-                    if tid <= 0:
-                        continue
-                    im = smap.get(tid)
-                    if im is None:
-                        continue
-                    dx, dy = smap.offset(tid)
-                    world_lx = px - dx
-                    world_ty = py - dy - h_off
-                    paste_clipped(full_canvas, im, world_lx, world_ty)
+                dx, dy = smap.offset(tid)
+                world_lx = px - dx
+                world_ty = py - dy - bh
+                paste_clipped(full_canvas, im, world_lx, world_ty)
 
-                    # Record per-pixel cell ownership inside the crop region
-                    lx = world_lx - left
-                    ty = world_ty - top
-                    sl, st = max(0, -lx), max(0, -ty)
-                    dl, dt = max(0, lx), max(0, ty)
-                    cw = min(crop_w - dl, im.width - sl)
-                    ch = min(crop_h - dt, im.height - st)
-                    if cw <= 0 or ch <= 0:
-                        continue
-                    sub_a = np.array(im.crop((sl, st, sl + cw, st + ch)))[:, :, 3]
-                    opaque = sub_a > 64
-                    depth_buf[dt : dt + ch, dl : dl + cw][opaque] = s
-                    cell_x_buf[dt : dt + ch, dl : dl + cw][opaque] = x
-                    cell_y_buf[dt : dt + ch, dl : dl + cw][opaque] = y
+                # Record full-canvas per-pixel cell ownership so occluders cover the entire 4608x2304 map.
+                sl, st = max(0, -world_lx), max(0, -world_ty)
+                dl, dt = max(0, world_lx), max(0, world_ty)
+                cw = min(CANVAS_W - dl, im.width - sl)
+                ch = min(CANVAS_H - dt, im.height - st)
+                if cw <= 0 or ch <= 0:
+                    continue
+                sub_a = np.asarray(im.crop((sl, st, sl + cw, st + ch)))[:, :, 3]
+                opaque = sub_a > 64
+                cell_x_buf[dt : dt + ch, dl : dl + cw][opaque] = x
+                cell_y_buf[dt : dt + ch, dl : dl + cw][opaque] = y
 
+        left, top, crop_w, crop_h = crop_box
         crop_im = full_canvas.crop((left, top, left + crop_w, top + crop_h)).convert("RGB")
-        return full_canvas, crop_im, depth_buf, cell_x_buf, cell_y_buf, bldg
+        return full_canvas, crop_im, cell_x_buf, cell_y_buf, bldg, fingerprint
     finally:
         smap.close()
 
@@ -228,24 +253,58 @@ def estimate_global_shift(old_rgb: np.ndarray, new_rgb: np.ndarray) -> tuple[int
     return int(ix), int(iy)
 
 
-def shift_rgb(arr: np.ndarray, dx: int, dy: int) -> np.ndarray:
-    if dx == 0 and dy == 0:
-        return arr
+def shift_rgb_and_mask(arr: np.ndarray, dx: int, dy: int) -> tuple[np.ndarray, np.ndarray]:
     h, w, _ = arr.shape
-    out = arr.copy()
+    if dx == 0 and dy == 0:
+        return arr, np.ones((h, w), dtype=np.float32)
+    out = np.zeros_like(arr)
+    mask = np.zeros((h, w), dtype=np.float32)
     x0_dst, x1_dst = max(0, dx), min(w, w + dx)
     y0_dst, y1_dst = max(0, dy), min(h, h + dy)
     x0_src, y0_src = max(0, -dx), max(0, -dy)
-    out[y0_dst:y1_dst, x0_dst:x1_dst] = arr[y0_src : y0_src + (y1_dst - y0_dst), x0_src : x0_src + (x1_dst - x0_dst)]
-    return out
+    if x1_dst > x0_dst and y1_dst > y0_dst:
+        out[y0_dst:y1_dst, x0_dst:x1_dst] = arr[y0_src : y0_src + (y1_dst - y0_dst), x0_src : x0_src + (x1_dst - x0_dst)]
+        mask[y0_dst:y1_dst, x0_dst:x1_dst] = 1.0
+    return out, mask
 
 
 def make_feather_mask(w: int, h: int, margin: int = 48) -> np.ndarray:
+    if margin <= 0:
+        return np.ones((h, w), dtype=np.float32)
     ys = np.arange(h, dtype=np.float32)
     xs = np.arange(w, dtype=np.float32)
     wy = np.minimum(np.minimum(ys / margin, (h - 1 - ys) / margin), 1.0)
     wx = np.minimum(np.minimum(xs / margin, (w - 1 - xs) / margin), 1.0)
     return np.clip(wy[:, None] * wx[None, :], 0.0, 1.0)
+
+
+def make_valid_feather_mask(w: int, h: int, dx: int, dy: int, margin: int = 40) -> np.ndarray:
+    """Compute a smooth feather mask strictly inside the valid shifted overlap rectangle."""
+    mask = np.zeros((h, w), dtype=np.float32)
+    x0, x1 = max(0, dx), min(w, w + dx)
+    y0, y1 = max(0, dy), min(h, h + dy)
+    if x1 > x0 and y1 > y0:
+        mask[y0:y1, x0:x1] = make_feather_mask(x1 - x0, y1 - y0, margin=margin)
+    return mask
+
+
+def parse_kv_manifest(raw: str) -> dict[int, str]:
+    result: dict[int, str] = {}
+    for line in raw.splitlines():
+        m = re.match(r"\s*(\d+)\s*:\s*([0-9a-fA-F]+)\s*$", line)
+        if m:
+            result[int(m.group(1))] = m.group(2).lower()
+    return result
+
+
+def merge_fingerprint_txt(zip_path: Path, scene_id: int, fingerprint: int) -> bytes:
+    existing: dict[int, str] = {}
+    if zip_path.is_file():
+        with zipfile.ZipFile(zip_path, "r") as zin:
+            if "fingerprint.txt" in zin.namelist():
+                existing = parse_kv_manifest(zin.read("fingerprint.txt").decode("utf-8", errors="replace"))
+    existing[scene_id] = format_fingerprint(fingerprint)
+    return ("\n".join(f"{k}: {v}" for k, v in sorted(existing.items())) + "\n").encode("utf-8")
 
 
 def update_zip_entry(zip_path: Path, entries: dict[str, bytes]) -> None:
@@ -284,7 +343,7 @@ def cmd_export(args: argparse.Namespace) -> int:
     scene_id = args.battlefield if args.battlefield is not None else args.submap
     crop_box = (args.left, args.top, args.width, args.height)
 
-    full_canvas, crop_im, depth_buf, cell_x_buf, cell_y_buf, bldg = render_static_scene_and_buffers(
+    _full_canvas, crop_im, _cell_x_buf, _cell_y_buf, bldg, fingerprint = render_static_scene_and_buffers(
         work_root, kind, scene_id, crop_box
     )
     crop_path = out_dir / f"{kind}_{scene_id}_old_static.png"
@@ -296,50 +355,57 @@ def cmd_export(args: argparse.Namespace) -> int:
         kind=np.array(kind),
         scene_id=np.array(scene_id, dtype=np.int32),
         crop_box=np.array(crop_box, dtype=np.int32),
-        depth_buf=depth_buf,
-        cell_x_buf=cell_x_buf,
-        cell_y_buf=cell_y_buf,
+        fingerprint=np.array(format_fingerprint(fingerprint)),
         bldg_grid=bldg,
     )
-    print(f"Exported {crop_path} ({crop_im.size}) and {meta_path}")
+    print(f"Exported {crop_path} ({crop_im.size}), fingerprint={format_fingerprint(fingerprint)}, meta={meta_path}")
     return 0
 
 
-def cmd_pack(args: argparse.Namespace) -> int:
-    work_root = args.work_root.resolve()
-    meta = np.load(args.meta)
-    kind = str(meta["kind"].item())
-    scene_id = int(meta["scene_id"].item())
-    left, top, crop_w, crop_h = [int(v) for v in meta["crop_box"]]
-    cell_x_buf = meta["cell_x_buf"]
-    cell_y_buf = meta["cell_y_buf"]
+def pack_classic_scene(
+    work_root: Path,
+    kind: str,
+    scene_id: int,
+    crop_box: tuple[int, int, int, int],
+    hd_image_path: Path,
+    feather_margin: int = 40,
+    expected_fingerprint: str | None = None,
+) -> int:
+    left, top, crop_w, crop_h = crop_box
 
-    # Re-render full 4608x2304 original static canvas so margins outside crop blend smoothly
-    full_canvas, old_crop, _, _, _, _ = render_static_scene_and_buffers(
-        work_root, kind, scene_id, (left, top, crop_w, crop_h)
+    # Always render fresh full-canvas static art and building ownership buffers from current map data.
+    full_canvas, old_crop, cell_x_buf, cell_y_buf, _bldg, fingerprint = render_static_scene_and_buffers(
+        work_root, kind, scene_id, crop_box
     )
-    hd_im = Image.open(args.hd_image).convert("RGB").resize((crop_w, crop_h), Image.LANCZOS)
-    old_arr = np.array(old_crop)
-    hd_arr = np.array(hd_im)
+    fp_hex = format_fingerprint(fingerprint)
+    if expected_fingerprint is not None and expected_fingerprint.lower() != fp_hex:
+        raise SystemExit(
+            f"[{kind} {scene_id}] Map fingerprint mismatch: meta has {expected_fingerprint}, "
+            f"current map data has {fp_hex}. Re-export before packing."
+        )
+
+    hd_im = Image.open(hd_image_path).convert("RGB").resize((crop_w, crop_h), Image.Resampling.LANCZOS)
+    old_arr = np.asarray(old_crop)
+    hd_arr = np.asarray(hd_im)
 
     dx_shift, dy_shift = estimate_global_shift(old_arr, hd_arr)
-    print(f"[{kind} {scene_id}] Global alignment shift: dx={dx_shift} px, dy={dy_shift} px")
+    print(f"[{kind} {scene_id}] Global alignment shift: dx={dx_shift} px, dy={dy_shift} px, fp={fp_hex}")
     if abs(dx_shift) > 24 or abs(dy_shift) > 24:
         raise SystemExit(f"Alignment shift too large ({dx_shift}, {dy_shift}); regenerate pixel-aligned HD image.")
-    hd_arr = shift_rgb(hd_arr, dx_shift, dy_shift)
+    hd_shifted, _shift_mask = shift_rgb_and_mask(hd_arr, dx_shift, dy_shift)
 
-    # 1. Composite feathered HD patch onto full 4608x2304 scene canvas
-    full_arr = np.array(full_canvas.convert("RGB"), dtype=np.float32)
-    feather = make_feather_mask(crop_w, crop_h, margin=args.feather_margin)[:, :, None]
+    # 1. Composite feathered HD patch onto full 4608x2304 scene canvas strictly inside valid shifted overlap.
+    full_arr = np.asarray(full_canvas.convert("RGB"), dtype=np.float32).copy()
+    feather = make_valid_feather_mask(crop_w, crop_h, dx_shift, dy_shift, margin=feather_margin)[:, :, None]
     dst_region = full_arr[top : top + crop_h, left : left + crop_w]
-    full_arr[top : top + crop_h, left : left + crop_w] = hd_arr.astype(np.float32) * feather + dst_region * (1.0 - feather)
+    full_arr[top : top + crop_h, left : left + crop_w] = hd_shifted.astype(np.float32) * feather + dst_region * (1.0 - feather)
     full_hd_u8 = np.clip(full_arr, 0, 255).astype(np.uint8)
     full_hd_canvas = Image.fromarray(full_hd_u8, "RGB")
 
     scene_group = "battle-scene-hd" if kind == "battle" else "smap-scene-hd"
     scene_zip = work_root / "resource" / f"{scene_group}.zip"
 
-    # Build/merge index.txt for *-scene-hd.zip
+    # Build/merge index.txt and fingerprint.txt for *-scene-hd.zip
     existing_index: dict[int, tuple[int, int]] = {}
     if scene_zip.is_file():
         with zipfile.ZipFile(scene_zip, "r") as zin:
@@ -350,56 +416,111 @@ def cmd_pack(args: argparse.Namespace) -> int:
                         existing_index[int(m.group(1))] = (int(m.group(2)), int(m.group(3)))
     existing_index[scene_id] = (0, 0)
     index_txt = "\n".join(f"{k}: {v[0]}, {v[1]}" for k, v in sorted(existing_index.items())) + "\n"
+    fp_bytes = merge_fingerprint_txt(scene_zip, scene_id, fingerprint)
 
     scene_bytes = encode_webp(full_hd_canvas, WEBP_QUALITY)
-    update_zip_entry(scene_zip, {f"{scene_id}.webp": scene_bytes, "index.txt": index_txt.encode("utf-8")})
+    update_zip_entry(
+        scene_zip,
+        {
+            f"{scene_id}.webp": scene_bytes,
+            "index.txt": index_txt.encode("utf-8"),
+            "fingerprint.txt": fp_bytes,
+        },
+    )
     print(f"Wrote {scene_zip} entry {scene_id}.webp ({len(scene_bytes) / 1024:.1f} KiB)")
 
-    # 2. Extract per-cell cropped HD foreground occluder sprites into *-occluders-<id>.zip
+    # 2. Extract full-canvas per-cell cropped foreground occluder sprites into *-occluders-<id>.zip
     occ_group = f"battle-occluders-{scene_id}" if kind == "battle" else f"smap-occluders-{scene_id}"
     occ_zip = work_root / "resource" / f"{occ_group}.zip"
 
-    # Find all unique occupied (x, y) cells inside the HD crop
     valid_mask = cell_x_buf >= 0
     cell_ids = np.where(valid_mask, cell_y_buf.astype(np.int32) * COORD_COUNT + cell_x_buf.astype(np.int32), -1)
-    unique_ids = np.unique(cell_ids[valid_mask])
+
+    # Collect per-cell bounding boxes in a single vectorized pass over all occupied pixels.
+    occ_ys, occ_xs = np.where(valid_mask)
+    occ_cids = cell_ids[occ_ys, occ_xs]
+    order = np.argsort(occ_cids, kind="mergesort")
+    occ_cids = occ_cids[order]
+    occ_ys = occ_ys[order]
+    occ_xs = occ_xs[order]
+    unique_ids, starts, counts = np.unique(occ_cids, return_index=True, return_counts=True)
 
     occ_entries: dict[str, bytes] = {}
     occ_index_lines: list[str] = []
-    for cid in unique_ids:
+    for cid, start, count in zip(unique_ids, starts, counts):
+        if int(count) < 4:
+            continue
         cid_int = int(cid)
         gy, gx = divmod(cid_int, COORD_COUNT)
-        cmask = cell_ids == cid_int
-        ys, xs = np.where(cmask)
-        if ys.size < 4:
-            continue
-        y0, y1 = int(ys.min()), int(ys.max()) + 1
-        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        ys_slice = occ_ys[start : start + count]
+        xs_slice = occ_xs[start : start + count]
+        y0, y1 = int(ys_slice.min()), int(ys_slice.max()) + 1
+        x0, x1 = int(xs_slice.min()), int(xs_slice.max()) + 1
 
-        world_x0 = left + x0
-        world_y0 = top + y0
-        # Sample from the exact post-feathered full_hd_u8 canvas so every occluder pixel matches background 100%
-        sub_rgb = full_hd_u8[world_y0 : world_y0 + (y1 - y0), world_x0 : world_x0 + (x1 - x0)]
-        sub_alpha = np.where(cmask[y0:y1, x0:x1], 255, 0).astype(np.uint8)
+        sub_rgb = full_hd_u8[y0:y1, x0:x1]
+        sub_alpha = np.where(cell_ids[y0:y1, x0:x1] == cid_int, 255, 0).astype(np.uint8)
         sub_im = Image.fromarray(np.dstack([sub_rgb, sub_alpha]), "RGBA")
 
         anchor_x, anchor_y = pos_whole(gx, gy)
-        dx = anchor_x - world_x0
-        dy = anchor_y - world_y0
+        dx = anchor_x - x0
+        dy = anchor_y - y0
         occ_entries[f"{cid_int}.webp"] = encode_webp(sub_im, WEBP_QUALITY)
         occ_index_lines.append(f"{cid_int}: {dx}, {dy}")
 
     occ_entries["index.txt"] = ("\n".join(occ_index_lines) + "\n").encode("utf-8")
+    occ_entries["fingerprint.txt"] = f"{scene_id}: {fp_hex}\n".encode("utf-8")
     if occ_zip.is_file():
         occ_zip.unlink()
     update_zip_entry(occ_zip, occ_entries)
-    print(f"Wrote {occ_zip} with {len(occ_index_lines)} per-cell HD occluders ({occ_zip.stat().st_size / 1024:.1f} KiB)")
+    print(
+        f"Wrote {occ_zip} with {len(occ_index_lines)} full-canvas per-cell occluders "
+        f"({occ_zip.stat().st_size / 1024:.1f} KiB)"
+    )
     return 0
+
+
+def cmd_pack(args: argparse.Namespace) -> int:
+    work_root = args.work_root.resolve()
+    if args.manifest_entry:
+        manifest = json.loads(args.manifest.resolve().read_text(encoding="utf-8"))
+        scenes = manifest["classic_scenes"]
+        entries = list(scenes.keys()) if args.manifest_entry == "all" else [args.manifest_entry]
+        for key in entries:
+            spec = scenes[key]
+            hd_path = args.hd_image.resolve() if args.hd_image else (ROOT / spec["source_image"]).resolve()
+            pack_classic_scene(
+                work_root=work_root,
+                kind=spec["kind"],
+                scene_id=int(spec["scene_id"]),
+                crop_box=tuple(int(v) for v in spec["crop_box"]),
+                hd_image_path=hd_path,
+                feather_margin=int(spec.get("feather_margin", args.feather_margin)),
+            )
+        return 0
+
+    if not args.meta or not args.hd_image:
+        raise SystemExit("Provide either --manifest-entry or both --meta and --hd-image.")
+
+    meta = np.load(args.meta)
+    kind = str(meta["kind"].item())
+    scene_id = int(meta["scene_id"].item())
+    crop_box = tuple(int(v) for v in meta["crop_box"])
+    expected_fp = str(meta["fingerprint"].item()) if "fingerprint" in meta.files else None
+    return pack_classic_scene(
+        work_root=work_root,
+        kind=kind,
+        scene_id=scene_id,
+        crop_box=crop_box,
+        hd_image_path=args.hd_image.resolve(),
+        feather_margin=args.feather_margin,
+        expected_fingerprint=expected_fp,
+    )
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Export and pack pixel-aligned HD 2D scenes + per-cell occluders")
     parser.add_argument("--work-root", type=Path, default=DEFAULT_WORK_ROOT)
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_exp = sub.add_parser("export")
@@ -413,8 +534,9 @@ def parse_args() -> argparse.Namespace:
     p_exp.add_argument("--out-dir", type=Path, required=True)
 
     p_pack = sub.add_parser("pack")
-    p_pack.add_argument("--meta", type=Path, required=True)
-    p_pack.add_argument("--hd-image", type=Path, required=True)
+    p_pack.add_argument("--manifest-entry", help="Key in tools/hd_scene_manifest.json classic_scenes, or 'all'")
+    p_pack.add_argument("--meta", type=Path)
+    p_pack.add_argument("--hd-image", type=Path)
     p_pack.add_argument("--feather-margin", type=int, default=40)
     return parser.parse_args()
 

@@ -1,0 +1,28 @@
+{
+  "classic_scenes": {
+    "battle_23": {
+      "kind": "battle",
+      "scene_id": 23,
+      "crop_box": [1180, 504, 1600, 900],
+      "feather_margin": 40,
+      "source_image": "../asset-sources/hd-scenes/battle_23_hd.jpg"
+    },
+    "submap_53": {
+      "kind": "submap",
+      "scene_id": 53,
+      "crop_box": [1060, 420, 1920, 1080],
+      "feather_margin": 40,
+      "source_image": "../asset-sources/hd-scenes/submap_53_hd.jpg"
+    }
+  },
+  "paper_scenes": {
+    "battle_23": {
+      "battlefield_id": 23,
+      "ground_roi": [408, 16, 4200, 2130],
+      "feather_margin": 40,
+      "ground_source": "../asset-sources/hd-scenes/battle_23_paper_ground_hd.jpg",
+      "wall_atlas_source": "../asset-sources/hd-scenes/palace_wall_atlas_2x2_hd.jpg",
+      "prop_sheet_source": "../asset-sources/hd-scenes/palace_props_3x3_hd.jpg"
+    }
+  }
+}

@@ -1155,10 +1155,19 @@ void BattleSceneHades::updateClassicBuildings()
             TextureWarpper* texture = nullptr;
             if (useHdOccluders)
             {
-                texture = textures->getTexture(occluderGroup, y * BATTLE_COORD_COUNT + x);
-                if (texture && !texture->hasImage)
+                if (auto* hdOccluder = textures->getTexture(occluderGroup, y * BATTLE_COORD_COUNT + x);
+                    hdOccluder && hdOccluder->hasImage)
                 {
-                    texture = nullptr;
+                    hdOccluder->load();
+                    if (hdOccluder->getTexture())
+                    {
+                        texture = hdOccluder;
+                    }
+                    else
+                    {
+                        const int tile = battle_map_.buildingLayer().data(x, y) / 2;
+                        if (tile > 0) texture = textures->getTexture("smap", tile);
+                    }
                 }
             }
             else
@@ -2053,6 +2062,39 @@ bool BattleSceneHades::renderPaperProjectedPlane(const Camera& camera, Texture* 
     return true;
 }
 
+namespace
+{
+TextureWarpper* tryLoadReadyTexture(TextureManager* textures, const char* groupName, int id, bool& stillLoading)
+{
+    const auto readiness = textures->prepareTexture(groupName, id, false);
+    if (readiness == TextureManager::Availability::Loading)
+    {
+        stillLoading = true;
+        return nullptr;
+    }
+    if (readiness == TextureManager::Availability::Failed)
+    {
+        return nullptr;
+    }
+    TextureWarpper* tex = textures->getTexture(groupName, id);
+    if (!tex || !tex->hasImage)
+    {
+        return nullptr;
+    }
+    const auto tileReadiness = textures->prepareTexture(*tex, false);
+    if (tileReadiness == TextureManager::Availability::Loading)
+    {
+        stillLoading = true;
+        return nullptr;
+    }
+    if (tileReadiness == TextureManager::Availability::Ready)
+    {
+        tex->load();
+    }
+    return tex->getTexture() ? tex : nullptr;
+}
+}    // namespace
+
 TextureWarpper* BattleSceneHades::getPaperWallTexture(int tile)
 {
     auto it = paper_wall_texture_cache_.find(tile);
@@ -2062,38 +2104,8 @@ TextureWarpper* BattleSceneHades::getPaperWallTexture(int tile)
     }
 
     auto* textures = TextureManager::getInstance();
-    auto tryLoadWallGroup = [&](const char* groupName, bool& stillLoading) -> TextureWarpper*
-    {
-        const auto readiness = textures->prepareTexture(groupName, tile, false);
-        if (readiness == TextureManager::Availability::Loading)
-        {
-            stillLoading = true;
-            return nullptr;
-        }
-        if (readiness == TextureManager::Availability::Failed)
-        {
-            return nullptr;
-        }
-        TextureWarpper* tex = textures->getTexture(groupName, tile);
-        if (!tex || !tex->hasImage)
-        {
-            return nullptr;
-        }
-        const auto tileReadiness = textures->prepareTexture(*tex, false);
-        if (tileReadiness == TextureManager::Availability::Loading)
-        {
-            stillLoading = true;
-            return nullptr;
-        }
-        if (tileReadiness == TextureManager::Availability::Ready)
-        {
-            tex->load();
-        }
-        return tex->getTexture() ? tex : nullptr;
-    };
-
     bool stillLoading = false;
-    if (auto* hdTex = tryLoadWallGroup("paper-wall-hd", stillLoading))
+    if (auto* hdTex = tryLoadReadyTexture(textures, "paper-wall-hd", tile, stillLoading))
     {
         paper_wall_texture_cache_[tile] = hdTex;
         return hdTex;
@@ -2102,7 +2114,7 @@ TextureWarpper* BattleSceneHades::getPaperWallTexture(int tile)
     {
         return nullptr;
     }
-    auto* tex = tryLoadWallGroup("paper-wall-texture", stillLoading);
+    auto* tex = tryLoadReadyTexture(textures, "paper-wall-texture", tile, stillLoading);
     if (stillLoading)
     {
         return nullptr;
@@ -2154,46 +2166,50 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             : 0.0f;
     };
     bool anyWallLoading = false;
-    auto populateWallSource = [&](PaperSprite& sprite, int tile, bool topCap)
+    auto populateWallSource = [&](PaperSprite& sprite, int tile, bool topCap, float exposedRatio)
     {
         if (auto* tex = getPaperWallTexture(tile))
         {
             const auto origin = tex->sourceOrigin();
-            const float capH = topCap ? std::max(2.0f, static_cast<float>(tex->h) * 0.04f) : static_cast<float>(tex->h);
+            const float sampleH = topCap
+                ? std::max(2.0f, static_cast<float>(tex->h) * 0.04f)
+                : static_cast<float>(tex->h) * exposedRatio;
             sprite.texture = tex->getTexture();
             sprite.source = {
                 FPoint{ origin.x, origin.y },
                 FPoint{ origin.x + static_cast<float>(tex->w), origin.y },
-                FPoint{ origin.x + static_cast<float>(tex->w), origin.y + capH },
-                FPoint{ origin.x, origin.y + capH },
+                FPoint{ origin.x + static_cast<float>(tex->w), origin.y + sampleH },
+                FPoint{ origin.x, origin.y + sampleH },
             };
         }
         else
         {
             if (!paper_wall_texture_cache_.contains(tile)) anyWallLoading = true;
+            const float sampleH = topCap ? 16.0f : 16.0f * exposedRatio;
             sprite.texture = wallTexture;
-            sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, 16 }, FPoint{ 0, 16 } };
+            sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, sampleH }, FPoint{ 0, sampleH } };
         }
     };
-    auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile, float wallHeight)
+    auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile, float neighborHeight, float wallHeight)
     {
+        const auto slice = BattleSceneRenderMath::computePaperWallEdgeSlice(neighborHeight, wallHeight, 1.0f);
         PaperSprite sprite;
-        populateWallSource(sprite, tile, false);
+        populateWallSource(sprite, tile, false, slice.uvBottomY);
         sprite.world = {
-            Pointf{ a.x, a.y, wallHeight },
-            Pointf{ b.x, b.y, wallHeight },
-            Pointf{ b.x, b.y, 0.0f },
-            Pointf{ a.x, a.y, 0.0f },
+            Pointf{ a.x, a.y, slice.topZ },
+            Pointf{ b.x, b.y, slice.topZ },
+            Pointf{ b.x, b.y, slice.bottomZ },
+            Pointf{ a.x, a.y, slice.bottomZ },
         };
         sprite.hasQuad = true;
-        sprite.sortAnchor = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, wallHeight * 0.5f };
+        sprite.sortAnchor = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, slice.sortZ };
         sprite.usePerspectiveMesh = true;
         paper_static_sprites_.push_back(sprite);
     };
     auto addWallTopCap = [&](const Pointf& p00, const Pointf& p10, const Pointf& p11, const Pointf& p01, int tile, float wallHeight)
     {
         PaperSprite sprite;
-        populateWallSource(sprite, tile, true);
+        populateWallSource(sprite, tile, true, 1.0f);
         sprite.world = {
             Pointf{ p00.x, p00.y, wallHeight },
             Pointf{ p10.x, p10.y, wallHeight },
@@ -2228,19 +2244,15 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                 const auto p10 = battle_map_.pos45To90(ix + 1, iy);
                 const auto p01 = battle_map_.pos45To90(ix, iy + 1);
                 const auto p11 = battle_map_.pos45To90(ix + 1, iy + 1);
-                if (wallHeightAt(ix, iy - 1) < wallHeight) addWallEdge(p00, p10, tile, wallHeight);
-                if (wallHeightAt(ix + 1, iy) < wallHeight) addWallEdge(p10, p11, tile, wallHeight);
-                if (wallHeightAt(ix, iy + 1) < wallHeight) addWallEdge(p11, p01, tile, wallHeight);
-                if (wallHeightAt(ix - 1, iy) < wallHeight) addWallEdge(p01, p00, tile, wallHeight);
+                if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight) addWallEdge(p00, p10, tile, nh, wallHeight);
+                if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight) addWallEdge(p10, p11, tile, nh, wallHeight);
+                if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight) addWallEdge(p11, p01, tile, nh, wallHeight);
+                if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight) addWallEdge(p01, p00, tile, nh, wallHeight);
                 addWallTopCap(p00, p10, p11, p01, tile, wallHeight);
                 continue;
             }
-            TextureWarpper* tex = nullptr;
-            if (auto* hdProp = textures->getTexture("paper-props-hd", tile); hdProp && hdProp->hasImage)
-            {
-                tex = hdProp;
-            }
-            else
+            TextureWarpper* tex = tryLoadReadyTexture(textures, "paper-props-hd", tile, anyWallLoading);
+            if (!tex)
             {
                 tex = textures->getTexture("smap", tile);
             }
