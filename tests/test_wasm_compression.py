@@ -104,6 +104,19 @@ try {
 $dupPassed = $true
 try { Assert-WasmDeploymentArchive -PackagePath $dupZip } catch { $dupPassed = $false }
 if ($dupPassed) { throw 'Duplicate ZIP entry should have failed validation' }
+$caseZip = Join-Path $Stage 'case-duplicate-entry.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($dist, $caseZip)
+$caseArchive = [IO.Compression.ZipFile]::Open($caseZip, [IO.Compression.ZipArchiveMode]::Update)
+try {
+    $caseEntry = $caseArchive.CreateEntry('KYS/game/save/game.db')
+    $writer = [IO.StreamWriter]::new($caseEntry.Open())
+    try { $writer.Write('fixture kyschess.html') } finally { $writer.Dispose() }
+} finally {
+    $caseArchive.Dispose()
+}
+$casePassed = $true
+try { Assert-WasmDeploymentArchive -PackagePath $caseZip } catch { $casePassed = $false }
+if ($casePassed) { throw 'Case-colliding ZIP entry should have failed validation' }
 $raw = Join-Path $dist 'kyschess.wasm'
 [IO.File]::WriteAllText($raw, 'raw executable')
 Check-Package $false

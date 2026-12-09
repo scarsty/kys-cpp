@@ -411,7 +411,11 @@ function Test-WasmManifestIncludedGameAsset
     {
         return $false
     }
-    return -not ((Get-WasmExcludedGameAssetNames) -ccontains $normalized)
+    $excludedAssets = [System.Collections.Generic.HashSet[string]]::new(
+        [string[]](Get-WasmExcludedGameAssetNames),
+        [System.StringComparer]::Ordinal
+    )
+    return -not $excludedAssets.Contains($normalized)
 }
 
 function Assert-WasmManifestContent
@@ -658,7 +662,7 @@ function Assert-WasmDeploymentArchive
             $reader.Dispose()
         }
 
-        $seenArchivePaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $seenArchivePaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $expectedGameFileSizes = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::Ordinal)
         $hasGameAsset = $false
         foreach ($entry in $archive.Entries)
