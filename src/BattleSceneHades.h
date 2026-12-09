@@ -174,6 +174,7 @@ private:
         Pointf p;
         Color color{255, 255, 255, 255};
         std::uint8_t alpha = 255;
+        float scale = 1.0f;
         int rot{};
         int shadow{};
         std::uint8_t white{};
@@ -193,6 +194,7 @@ private:
         bool hasQuad{};
         Color color{255, 255, 255, 255};
         std::uint8_t alpha = 255;
+        float scale = 1.0f;
         int rot{};
         int turn = 1;
         bool subdivideVertical{};

@@ -5,16 +5,12 @@
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
-#include "HdSceneAssets.h"
 #include "MainScene.h"
 #include "Random.h"
 #include "TextureManager.h"
 #include "UiFlow.h"
 #include "Weather.h"
 #include <algorithm>
-#include <array>
-#include <cassert>
-#include <format>
 #include <vector>
 
 SubScene::SubScene(SceneEntry entry)
@@ -119,7 +115,7 @@ void SubScene::drawBackground()
             Color{ 255, 255, 255, 255 }, Color{ 255, 255, 255, 255 },
             Color{ 255, 255, 255, 255 }, Color{ 255, 255, 255, 255 }
         };
-        const std::array<float, 4> brightness_v{ using_hd_scene_ ? 0.0f : 0.25f, 0.0f, 0.0f, 0.0f };
+        constexpr std::array<float, 4> brightness_v{ 0.25f, 0.0f, 0.0f, 0.0f };
         Engine::getInstance()->renderTextureLight(earth_texture, &rect0, &rect1, color_v, brightness_v);
     }
     else
@@ -191,31 +187,10 @@ void SubScene::drawBackground()
                 // Buildings and player
                 auto* textures = TextureManager::getInstance();
                 const TextureManager::RenderInfo litInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v };
-                bool drewHdOccluder = false;
-                if (using_hd_scene_)
+                num = submap_info_->Building(ix, iy) / 2;
+                if (num > 0)
                 {
-                    if (auto* occluder = textures->getTexture(hd_occluder_group_, iy * COORD_COUNT + ix);
-                        occluder && occluder->hasImage)
-                    {
-                        occluder->load();
-                        if (occluder->getTexture())
-                        {
-                            textures->renderTexture(occluder, p.x, p.y, litInfo);
-                            drewHdOccluder = true;
-                        }
-                        else if (const int buildingTile = submap_info_->Building(ix, iy) / 2; buildingTile > 0)
-                        {
-                            textures->renderTexture("smap", buildingTile, p.x, p.y - h, litInfo);
-                        }
-                    }
-                }
-                else
-                {
-                    num = submap_info_->Building(ix, iy) / 2;
-                    if (num > 0)
-                    {
-                        textures->renderTexture("smap", num, p.x, p.y - h, litInfo);
-                    }
+                    textures->renderTexture("smap", num, p.x, p.y - h, litInfo);
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
@@ -227,11 +202,10 @@ void SubScene::drawBackground()
                 if (event)
                 {
                     num = event->CurrentPic / 2;
-                    // Suppress duplicate static event art only when the cell's HD building occluder rendered at this depth.
-                    if (num > 0 && !(drewHdOccluder && event->CurrentPic == submap_info_->Building(ix, iy)))
+                    if (num > 0)
                     {
                         TextureWarpper* event_tex = nullptr;
-                        if (using_hd_scene_
+                        if (submap_info_->ID == 53
                             && textures->prepareTexture("smap-events-hd", num, false) == TextureManager::Availability::Ready)
                         {
                             if (auto* hd_tex = textures->getTexture("smap-events-hd", num);
@@ -524,68 +498,25 @@ void SubScene::reDrawEarthTexture()
     Engine::getInstance()->setRenderTarget(earth_texture);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
 
-    using_hd_scene_ = false;
-    hd_occluder_group_.clear();
     auto* textures = TextureManager::getInstance();
-    if (KysChess::supportsFullMapHdCanvas(Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser())
-        && KysChess::hasHdSubMap(submap_info_->ID))
+    if (textures->getTextureGroup("smap-earth")->getTextureCount() > 0)
     {
-        constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
-        const std::uint64_t expectedFingerprint = KysChess::computeSubMapLayerFingerprint(
-            { &submap_info_->LayerData(0, 0, 0), kLayerCells },
-            { &submap_info_->LayerData(1, 0, 0), kLayerCells },
-            { &submap_info_->LayerData(2, 0, 0), kLayerCells },
-            { &submap_info_->LayerData(4, 0, 0), kLayerCells },
-            { &submap_info_->LayerData(5, 0, 0), kLayerCells });
-        const std::string occluderGroup = std::format("smap-occluders-{}", submap_info_->ID);
-        if (textures->prepareTexture("smap-scene-hd", submap_info_->ID, false) == TextureManager::Availability::Ready
-            && textures->prepareTexture(occluderGroup, -1, false) == TextureManager::Availability::Ready)
-        {
-            auto* hdGroup = textures->getTextureGroup("smap-scene-hd");
-            auto* occGroup = textures->getTextureGroup(occluderGroup);
-            const bool fingerprintsValid =
-                KysChess::matchesFingerprintManifest(
-                    hdGroup->getFileContent("fingerprint.txt"), submap_info_->ID, expectedFingerprint)
-                && KysChess::matchesFingerprintManifest(
-                    occGroup->getFileContent("fingerprint.txt"), submap_info_->ID, expectedFingerprint);
-            auto* hdTex = hdGroup->getTextureCount() > 0
-                ? textures->getTexture("smap-scene-hd", submap_info_->ID)
-                : nullptr;
-            if (fingerprintsValid && hdTex && hdTex->hasImage && occGroup->getTextureCount() > 0
-                && textures->prepareTexture(*hdTex, false) == TextureManager::Availability::Ready)
-            {
-                hdTex->load();
-                if (hdTex->getTexture())
-                {
-                    textures->renderTexture(hdTex, 0, 0);
-                    using_hd_scene_ = true;
-                    hd_occluder_group_ = occluderGroup;
-                }
-            }
-        }
+        textures->renderTexture("smap-earth", submap_info_->ID, 0, 0);
     }
-
-    if (!using_hd_scene_)
+    else
     {
-        if (textures->getTextureGroup("smap-earth")->getTextureCount() > 0)
+        // The difference is the offset between the screen center and the full-map texture center.
+        for (int i1 = 0; i1 < COORD_COUNT; i1++)
         {
-            textures->renderTexture("smap-earth", submap_info_->ID, 0, 0);
-        }
-        else
-        {
-            // The difference is the offset between the screen center and the full-map texture center.
-            for (int i1 = 0; i1 < COORD_COUNT; i1++)
+            for (int i2 = 0; i2 < COORD_COUNT; i2++)
             {
-                for (int i2 = 0; i2 < COORD_COUNT; i2++)
+                auto p = getPositionOnWholeEarth(i1, i2);
+                int h = submap_info_->BuildingHeight(i1, i2);
+                int num = submap_info_->Earth(i1, i2) / 2;
+                // Flat ground
+                if (num > 0 && h <= 2)
                 {
-                    auto p = getPositionOnWholeEarth(i1, i2);
-                    int h = submap_info_->BuildingHeight(i1, i2);
-                    int num = submap_info_->Earth(i1, i2) / 2;
-                    // Flat ground
-                    if (num > 0 && h <= 2)
-                    {
-                        textures->renderTexture("smap", num, p.x, p.y);
-                    }
+                    textures->renderTexture("smap", num, p.x, p.y);
                 }
             }
         }

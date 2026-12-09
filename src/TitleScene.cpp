@@ -14,7 +14,6 @@
 #include "Font.h"
 #include "GameSave.h"
 #include "GameUtil.h"
-#include "HdSceneAssets.h"
 #include "INIReader.h"
 #include "InputBox.h"
 #include "MainScene.h"
@@ -511,12 +510,7 @@ UiTask<void> TitleScene::run(UiFlow& ui)
         uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
         uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", ScenePreloader::LoadPolicy::Optional);
         uiLoads.addTextureGroup("狀態圖示", "chess-status", ScenePreloader::LoadPolicy::Optional);
-        if (KysChess::supportsFullMapHdCanvas(Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser()))
-        {
-            uiLoads.addTexture("高清場景", "smap-scene-hd", 53, ScenePreloader::LoadPolicy::Required);
-            uiLoads.addTextureGroup("場景遮擋", "smap-occluders-53", ScenePreloader::LoadPolicy::Required);
-            uiLoads.addTextureGroup("場景事件", "smap-events-hd", ScenePreloader::LoadPolicy::Required);
-        }
+        uiLoads.addTextureGroup("場景事件", "smap-events-hd", ScenePreloader::LoadPolicy::Optional);
         uiLoads.add("開頭音樂", [](bool retry) {
             const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
             if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};

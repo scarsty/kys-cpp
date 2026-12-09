@@ -15,7 +15,7 @@
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
-#include "HdSceneAssets.h"
+#include "BiomeKit.h"
 #include "PaperSky.h"
 #include "ScenePreloader.h"
 #include "SystemSettings.h"
@@ -329,25 +329,22 @@ private:
             ? ChessPvpMapLayout::BattlefieldId : map->second.battlefieldId;
         const auto terrain = session_.content().battlefields().find(battlefield);
         assert(terrain != session_.content().battlefields().end());
-        const bool fullMapHdSupported = KysChess::supportsFullMapHdCanvas(
+        const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
             Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
+        const bool usesBiomeKit = KysChess::hasBiomeKitBattlefield(battlefield);
         for (const auto& [group, id] : ScenePreloader::battlefieldAssets(terrain->second))
         {
-            if (!fullMapHdSupported && group == "battle-earth") continue;
+            if (group == "battle-earth" && (usesBiomeKit || !fullMapEarthSupported)) continue;
             prefetch.texture(group, id);
             textureLoad("戰場地形", group, id);
         }
-        if (fullMapHdSupported && KysChess::hasHdBattlefield(battlefield))
+        for (const auto pack : KysChess::requiredBiomeKitPacksForBattlefield(battlefield))
         {
-            const std::string hdOccluderGroup = std::format("battle-occluders-{}", battlefield);
-            prefetch.texture("battle-scene-hd", battlefield);
-            textureLoad("高清戰場", "battle-scene-hd", battlefield, ScenePreloader::LoadPolicy::Required);
-            prefetch.texture(hdOccluderGroup);
-            textureGroupLoad("戰場遮擋", hdOccluderGroup, ScenePreloader::LoadPolicy::Required);
-            prefetch.texture("battle-ground-hd", battlefield);
-            textureLoad("高清地面", "battle-ground-hd", battlefield, ScenePreloader::LoadPolicy::Required);
+            const std::string group(KysChess::biomeKitTextureGroup(pack));
+            prefetch.texture(group);
+            textureGroupLoad("場景模組", group, ScenePreloader::LoadPolicy::Required);
         }
-        if (fullMapHdSupported)
+        if (fullMapEarthSupported)
         {
             prefetch.texture("paper-wall-hd");
             textureGroupLoad("高清牆面", "paper-wall-hd", ScenePreloader::LoadPolicy::Required);

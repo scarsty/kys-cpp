@@ -1,11 +1,11 @@
 #pragma once
 
+#include "BiomeKit.h"
 #include "ChessGameContent.h"
 #include "Point.h"
 #include "Types.h"
 
-#include <cstdint>
-#include <string>
+#include <optional>
 
 class BattleSceneMapState
 {
@@ -16,9 +16,10 @@ public:
     bool ensurePaperEarthTexture(int renderCenterX, int renderCenterY);
     bool ensureClassicEarthTexture(int renderCenterX, int renderCenterY);
 
-    bool usingHdScene() const { return using_hd_scene_; }
-
-    const std::string& hdOccluderGroup() const { return hd_occluder_group_; }
+    const KysChess::BiomeKitScenePlan* biomeKitPlan() const
+    {
+        return biome_kit_plan_ ? &*biome_kit_plan_ : nullptr;
+    }
 
     bool isOutLine(int x, int y);
     bool isBuilding(int x, int y);
@@ -40,10 +41,8 @@ private:
 
     int coordCount_ = 0;
     int battlefieldId_ = -1;
-    std::uint64_t layer_fingerprint_{};
     bool earth_extended_for_paper_{};
-    bool using_hd_scene_{};
-    std::string hd_occluder_group_;
+    std::optional<KysChess::BiomeKitScenePlan> biome_kit_plan_;
     MapSquareInt earthLayer_;
     MapSquareInt buildingLayer_;
 };

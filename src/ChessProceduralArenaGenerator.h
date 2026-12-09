@@ -50,6 +50,7 @@ struct ProceduralArenaResult
 {
     ChessBattlefieldDefinition battlefield;
     std::vector<ProceduralCellRole> semanticGrid;
+    std::vector<std::uint8_t> occupiedGrid;
     std::vector<Point> allySpawns;
     std::vector<Point> enemySpawns;
     std::vector<ProceduralPropPlacement> props;

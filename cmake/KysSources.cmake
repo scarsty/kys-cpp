@@ -91,7 +91,7 @@ function(kys_collect_chess_core_sources out_var kys_root)
         "${kys_root_abs}/src/ChessStandaloneBattle.cpp"
         "${kys_root_abs}/src/ChessTournament.cpp"
         "${kys_root_abs}/src/GrpIdxFile.cpp"
-        "${kys_root_abs}/src/HdSceneAssets.cpp"
+        "${kys_root_abs}/src/BiomeKit.cpp"
         "${kys_root_abs}/src/InMemZipReader.cpp"
         "${kys_root_abs}/mlcc/filefunc.cpp"
         "${kys_root_abs}/mlcc/SimpleCC.cpp"

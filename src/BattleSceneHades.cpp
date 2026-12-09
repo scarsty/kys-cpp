@@ -1152,41 +1152,66 @@ void BattleSceneHades::updateClassicBuildings()
     classic_building_center_ = Point{man_x_, man_y_};
     classic_buildings_.clear();
     auto* textures = TextureManager::getInstance();
-    const bool useHdOccluders = battle_map_.usingHdScene();
-    const auto& occluderGroup = battle_map_.hdOccluderGroup();
+    const auto* kitPlan = battle_map_.biomeKitPlan();
+    auto resolveKitTexture = [&](KysChess::BiomeKitSpriteRef ref) -> TextureWarpper* {
+        if (!ref.valid()) return nullptr;
+        const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
+        if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready) return nullptr;
+        auto* tex = textures->getTexture(group, ref.spriteId);
+        if (!tex || !tex->hasImage
+            || textures->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
+        {
+            return nullptr;
+        }
+        tex->load();
+        return tex->getTexture() ? tex : nullptr;
+    };
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
         for (int i = -view_width_region_; i <= view_width_region_; ++i)
         {
             const int x = man_x_ + i + sum / 2;
             const int y = man_y_ - i + sum - sum / 2;
             if (battle_map_.isOutLine(x, y)) continue;
-            TextureWarpper* texture = nullptr;
-            if (useHdOccluders)
+            const auto position = battle_map_.pos45To90(x, y);
+            if (kitPlan)
             {
-                if (auto* hdOccluder = textures->getTexture(occluderGroup, y * BATTLE_COORD_COUNT + x);
-                    hdOccluder && hdOccluder->hasImage)
+                const auto& cell = kitPlan->at(x, y);
+                bool pushedKit = false;
+                if (auto* primary = resolveKitTexture(cell.foregroundPrimary))
                 {
-                    hdOccluder->load();
-                    if (hdOccluder->getTexture())
+                    classic_buildings_.push_back({
+                        .tex = primary,
+                        .p = {float(position.x), float(position.y)},
+                        .scale = KysChess::kBiomeKitSpriteScale,
+                    });
+                    pushedKit = true;
+                }
+                if (auto* secondary = resolveKitTexture(cell.foregroundSecondary))
+                {
+                    classic_buildings_.push_back({
+                        .tex = secondary,
+                        .p = {float(position.x), float(position.y)},
+                        .scale = KysChess::kBiomeKitSpriteScale,
+                    });
+                    pushedKit = true;
+                }
+                if (!pushedKit && cell.foregroundPrimary.valid())
+                {
+                    const int tile = battle_map_.buildingLayer().data(x, y) / 2;
+                    if (tile > 0)
                     {
-                        texture = hdOccluder;
-                    }
-                    else
-                    {
-                        const int tile = battle_map_.buildingLayer().data(x, y) / 2;
-                        if (tile > 0) texture = textures->getTexture("smap", tile);
+                        if (auto* fallback = textures->getTexture("smap", tile))
+                        {
+                            classic_buildings_.push_back({.tex = fallback, .p = {float(position.x), float(position.y)}});
+                        }
                     }
                 }
+                continue;
             }
-            else
+            const int tile = battle_map_.buildingLayer().data(x, y) / 2;
+            if (tile <= 0) continue;
+            if (auto* texture = textures->getTexture("smap", tile))
             {
-                const int tile = battle_map_.buildingLayer().data(x, y) / 2;
-                if (tile <= 0) continue;
-                texture = textures->getTexture("smap", tile);
-            }
-            if (texture)
-            {
-                const auto position = battle_map_.pos45To90(x, y);
                 classic_buildings_.push_back({.tex = texture, .p = {float(position.x), float(position.y)}});
             }
         }
@@ -1266,8 +1291,41 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     {
         return rect1.y + int(world_y - baseRect0.y);
     };
-    auto earth_tex = engine->getTexture("earth_base");
-    if (earth_tex)
+    if (const auto* kitPlan = battle_map_.biomeKitPlan())
+    {
+        // Render 2x HiDPI modular biome ground tiles directly for crisp supersampling without a 4608x2304 target.
+        auto* textures = TextureManager::getInstance();
+        auto drawKitGround = [&](KysChess::BiomeKitSpriteRef ref, int screenX, int screenY) {
+            if (!ref.valid()) return;
+            const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
+            if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready) return;
+            auto* tex = textures->getTexture(group, ref.spriteId);
+            if (!tex || !tex->hasImage
+                || textures->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
+            {
+                return;
+            }
+            TextureManager::RenderInfo info{};
+            info.zoom_x = KysChess::kBiomeKitSpriteScale;
+            info.zoom_y = KysChess::kBiomeKitSpriteScale;
+            textures->renderTexture(tex, screenX, screenY, info);
+        };
+        for (int sum = -view_sum_region_ - 4; sum <= view_sum_region_ + 15; ++sum)
+            for (int i = -view_width_region_ - 2; i <= view_width_region_ + 2; ++i)
+            {
+                const int ix = man_x_ + i + (sum / 2);
+                const int iy = man_y_ - i + (sum - sum / 2);
+                if (battle_map_.isOutLine(ix, iy)) continue;
+                const auto& cell = kitPlan->at(ix, iy);
+                if (!cell.ground.valid()) continue;
+                const auto p = battle_map_.pos45To90(ix, iy);
+                const int sx = renderWorldX(p.x);
+                const int sy = renderWorldY(p.y / 2.0);
+                drawKitGround(cell.ground, sx, sy);
+                drawKitGround(cell.groundOverlay, sx, sy);
+            }
+    }
+    else if (auto earth_tex = engine->getTexture("earth_base"))
     {
         SDL_SetTextureScaleMode(earth_tex, SDL_SCALEMODE_PIXELART);
         Color c = { 255, 255, 255, 255 };
@@ -1308,9 +1366,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
                 Color{255, 255, 255, 255}, Color{255, 255, 255, 255},
                 Color{255, 255, 255, 255}, Color{255, 255, 255, 255}
             };
-            const std::array<float, 4> cornerLight{
-                battle_map_.usingHdScene() ? 0.0f : 0.25f, 0.0f, 0.0f, 0.0f
-            };
+            constexpr std::array<float, 4> cornerLight{0.25f, 0.0f, 0.0f, 0.0f};
             engine->renderTextureLight(earth_tex, &earth_src, &earth_dst, whiteCorners, cornerLight);
         }
     }
@@ -1584,8 +1640,8 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         {
             scaley = CORPSE_BODY_SCALE_X;
         }
-        const double scalex = scaley;
-        const double zoomY = d.rot ? CORPSE_BODY_SCALE_Y : 1.0;
+        const double scalex = scaley * d.scale;
+        const double zoomY = (d.rot ? CORPSE_BODY_SCALE_Y : 1.0) * d.scale;
         Point renderPosition = rotatedAnchorRenderPosition(
             *d.tex,
             renderWorldX(d.p.x),
@@ -1607,7 +1663,7 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             TextureManager::RenderInfo{ d.color, d.alpha, scalex, zoomY, static_cast<double>(d.rot), d.white });
         if (!d.emissive && !d.corpse && d.white == 0)
             battle_lighting_renderer_.drawClassicActor(*d.tex, fog_, d.p,
-                {float(renderPosition.x), float(renderPosition.y)}, d.alpha);
+                {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale);
     }
 
     for (const auto& unit : scene_units_.runtimeUnits())

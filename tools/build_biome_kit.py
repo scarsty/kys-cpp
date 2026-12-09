@@ -1,0 +1,1221 @@
+#!/usr/bin/env python3
+"""Compile 2x HiDPI modular 2D biome kits into WebP Q80 archives for TextureManager.
+
+Outputs integer-indexed <id>.webp sprites and logical 1x `index.txt` anchors
+matching the sprite ID contract in `src/BiomeKit.h`:
+  - work/game-dev/resource/kit-palace-estate.zip
+  - work/game-dev/resource/kit-shared-nature.zip
+
+Usage:
+  python tools/build_biome_kit.py
+  python tools/build_biome_kit.py --pack kit-palace-estate
+"""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import io
+import json
+from pathlib import Path
+import zipfile
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MANIFEST = ROOT / "tools" / "biome_kit_manifest.json"
+LOGICAL_TILE_W = 36
+LOGICAL_TILE_H = 18
+
+
+def encode_webp(im: Image.Image, quality: int) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format="WEBP", quality=quality, alpha_quality=100, method=6)
+    return buf.getvalue()
+
+
+def sample_bilinear_wrap(img: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    h, w = img.shape[:2]
+    fx = (u % 1.0) * w - 0.5
+    fy = (v % 1.0) * h - 0.5
+    x0 = np.floor(fx).astype(np.int32)
+    y0 = np.floor(fy).astype(np.int32)
+    tx = (fx - x0)[..., None]
+    ty = (fy - y0)[..., None]
+    x0 = x0 % w
+    x1 = (x0 + 1) % w
+    y0 = y0 % h
+    y1 = (y0 + 1) % h
+    return (
+        (img[y0, x0] * (1.0 - tx) + img[y0, x1] * tx) * (1.0 - ty)
+        + (img[y1, x0] * (1.0 - tx) + img[y1, x1] * tx) * ty
+    )
+
+
+def sample_bilinear_clamp(img: np.ndarray, u: np.ndarray, v: np.ndarray, wrap_u: bool = True) -> np.ndarray:
+    h, w = img.shape[:2]
+    if wrap_u:
+        fx = (u % 1.0) * w - 0.5
+        x0 = np.floor(fx).astype(np.int32)
+        tx = (fx - x0)[..., None]
+        x0 = x0 % w
+        x1 = (x0 + 1) % w
+    else:
+        fx = np.clip(u, 0.0, 1.0) * (w - 1)
+        x0 = np.floor(fx).astype(np.int32)
+        tx = (fx - x0)[..., None]
+        x0 = np.clip(x0, 0, w - 1)
+        x1 = np.clip(x0 + 1, 0, w - 1)
+    fy = np.clip(v, 0.0, 1.0) * (h - 1)
+    y0 = np.floor(fy).astype(np.int32)
+    ty = (fy - y0)[..., None]
+    y0 = np.clip(y0, 0, h - 1)
+    y1 = np.clip(y0 + 1, 0, h - 1)
+    return (
+        (img[y0, x0] * (1.0 - tx) + img[y0, x1] * tx) * (1.0 - ty)
+        + (img[y1, x0] * (1.0 - tx) + img[y1, x1] * tx) * ty
+    )
+
+
+def chroma_key_magenta(
+    rgb_u8: np.ndarray, lo: float = 18.0, hi: float = 82.0, foliage_mode: str = "none"
+) -> np.ndarray:
+    """Despill pure #FF00FF chroma key into crisp RGBA uint8 with zero magenta halo."""
+    rgb = rgb_u8.astype(np.float32)
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    m_excess = np.minimum(r, b) - g
+    alpha = np.clip((hi - m_excess) / (hi - lo), 0.0, 1.0)
+    alpha = np.where(alpha < 0.07, 0.0, alpha)
+    alpha = np.where(alpha > 0.96, 1.0, alpha)
+
+    despill = rgb.copy()
+    if foliage_mode == "green":
+        spill = np.maximum(0.0, m_excess - 2.0)
+        despill[:, :, 0] = np.clip(r - spill, 0.0, 255.0)
+        despill[:, :, 2] = np.clip(b - spill, 0.0, 255.0)
+        edge = (alpha > 0.0) & (alpha < 0.98) & (b > g)
+        if np.any(edge):
+            despill[:, :, 2] = np.where(edge, np.minimum(despill[:, :, 2], g * 0.92), despill[:, :, 2])
+            despill[:, :, 0] = np.where(edge, np.minimum(despill[:, :, 0], g * 1.05), despill[:, :, 0])
+    elif foliage_mode == "autumn":
+        spill = np.maximum(0.0, m_excess - 2.0)
+        despill[:, :, 2] = np.clip(b - spill * 1.15, 0.0, 255.0)
+        despill[:, :, 0] = np.clip(r - spill * 0.45, 0.0, 255.0)
+        edge = (alpha > 0.0) & (alpha < 0.98) & (b > g * 0.85)
+        if np.any(edge):
+            despill[:, :, 2] = np.where(edge, np.minimum(despill[:, :, 2], g * 0.65), despill[:, :, 2])
+    else:
+        fringe = m_excess > 10.0
+        if np.any(fringe):
+            spill = np.maximum(0.0, m_excess - 10.0)
+            despill[:, :, 0] = np.clip(r - spill * 0.95, 0.0, 255.0)
+            despill[:, :, 2] = np.clip(b - spill * 0.95, 0.0, 255.0)
+            edge = fringe & (alpha > 0.0) & (alpha < 0.98)
+            if np.any(edge):
+                target = g * 1.05
+                w = np.clip((1.0 - alpha) * 0.78, 0.0, 0.78)
+                for c in (0, 2):
+                    despill[:, :, c] = np.where(edge, despill[:, :, c] * (1.0 - w) + target * w, despill[:, :, c])
+
+    out = np.zeros((rgb.shape[0], rgb.shape[1], 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(despill, 0.0, 255.0).astype(np.uint8)
+    out[:, :, 3] = np.clip(np.round(alpha * 255.0), 0, 255).astype(np.uint8)
+    return out
+
+
+def make_seamless_wrap(tex: np.ndarray, blend_frac: float = 0.08) -> np.ndarray:
+    h, w = tex.shape[:2]
+    bw = max(4, int(w * blend_frac))
+    bh = max(4, int(h * blend_frac))
+    shifted = np.roll(np.roll(tex, h // 2, axis=0), w // 2, axis=1)
+    out = shifted.copy()
+    if np.abs(tex[:, 0] - tex[:, -1]).mean() > 12.0:
+        xs = np.arange(w // 2 - bw, w // 2 + bw)
+        t = (xs - (w // 2 - bw)) / float(2 * bw - 1)
+        for i, x in enumerate(xs):
+            w_b = 0.5 * (1.0 - np.cos(np.pi * (1.0 - abs(2.0 * t[i] - 1.0)))) * 0.45
+            out[:, x] = out[:, x] * (1.0 - w_b) + tex[:, x] * w_b
+    if np.abs(tex[0, :] - tex[-1, :]).mean() > 12.0:
+        ys = np.arange(h // 2 - bh, h // 2 + bh)
+        ty = (ys - (h // 2 - bh)) / float(2 * bh - 1)
+        for i, y in enumerate(ys):
+            w_b = 0.5 * (1.0 - np.cos(np.pi * (1.0 - abs(2.0 * ty[i] - 1.0)))) * 0.45
+            out[y, :] = out[y, :] * (1.0 - w_b) + tex[y, :] * w_b
+    return np.roll(np.roll(out, -(h // 2), axis=0), -(w // 2), axis=1)
+
+
+def make_seamless_ground_tiles(
+    src_path: Path, tile_w: int, tile_h: int, period: int = 4, tex_repeat: float = 1.0
+) -> dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]]:
+    tex = make_seamless_wrap(np.asarray(Image.open(src_path).convert("RGB"), dtype=np.float32))
+    w_img, h_img = tile_w * 2, tile_h * 2
+    yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
+    dx = (xx + 0.5 - tile_w) / float(tile_w)
+    dy = (yy + 0.5 - tile_h) / float(tile_h)
+    fx = 0.5 * (dx + dy) + 0.5
+    fy = 0.5 * (dy - dx) + 0.5
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    tiles: dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]] = {}
+    for ty in range(period):
+        for tx in range(period):
+            u = ((tx + fx) / float(period)) * tex_repeat
+            v = ((ty + fy) / float(period)) * tex_repeat
+            rgb = sample_bilinear_wrap(tex, u, v)
+            rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
+            rgba[:, :, :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+            rgba[:, :, 3] = np.where(inside, 255, 0).astype(np.uint8)
+            tiles[(tx, ty)] = (Image.fromarray(rgba, "RGBA"), (tile_w, tile_h))
+    return tiles
+
+
+def make_carpet_tiles(
+    carpet_path: Path, tile_w: int, tile_h: int
+) -> tuple[dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]], dict[int, tuple[Image.Image, tuple[int, int]]]]:
+    tex = make_seamless_wrap(np.asarray(Image.open(carpet_path).convert("RGB"), dtype=np.float32))
+    w_img, h_img = tile_w * 2, tile_h * 2
+    yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
+    dx = (xx + 0.5 - tile_w) / float(tile_w)
+    dy = (yy + 0.5 - tile_h) / float(tile_h)
+    fx = 0.5 * (dx + dy) + 0.5
+    fy = 0.5 * (dy - dx) + 0.5
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+
+    gold_hi = np.array([224.0, 184.0, 86.0], dtype=np.float32)
+    gold_lo = np.array([172.0, 126.0, 44.0], dtype=np.float32)
+    trim_dk = np.array([98.0, 22.0, 18.0], dtype=np.float32)
+
+    def render_one(tx: int, ty: int, bmask: int) -> tuple[Image.Image, tuple[int, int]]:
+        rgb = sample_bilinear_wrap(tex, (tx + fx) / 4.0, (ty + fy) / 4.0)
+        if bmask:
+            d = np.full_like(fx, 10.0)
+            if bmask & 1:
+                d = np.minimum(d, fy)
+            if bmask & 2:
+                d = np.minimum(d, 1.0 - fx)
+            if bmask & 4:
+                d = np.minimum(d, 1.0 - fy)
+            if bmask & 8:
+                d = np.minimum(d, fx)
+            rgb = np.where((d < 0.06)[..., None], trim_dk, rgb)
+            rgb = np.where(((d >= 0.06) & (d < 0.145))[..., None], gold_hi, rgb)
+            rgb = np.where(((d >= 0.145) & (d < 0.18))[..., None], trim_dk, rgb)
+            rgb = np.where(((d >= 0.18) & (d < 0.22))[..., None], gold_lo, rgb)
+            for (b1, c1, b2, c2) in [
+                (1, fy, 8, fx),
+                (1, fy, 2, 1.0 - fx),
+                (4, 1.0 - fy, 8, fx),
+                (4, 1.0 - fy, 2, 1.0 - fx),
+            ]:
+                if (bmask & b1) and (bmask & b2):
+                    corner_box = (c1 >= 0.18) & (c1 <= 0.34) & (c2 >= 0.18) & (c2 <= 0.34)
+                    inner_hole = (c1 >= 0.23) & (c1 <= 0.29) & (c2 >= 0.23) & (c2 <= 0.29)
+                    rgb = np.where((corner_box & ~inner_hole)[..., None], gold_hi, rgb)
+        rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
+        rgba[:, :, :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+        rgba[:, :, 3] = np.where(inside, 255, 0).astype(np.uint8)
+        return Image.fromarray(rgba, "RGBA"), (tile_w, tile_h)
+
+    interior = {(tx, ty): render_one(tx, ty, 0) for ty in range(4) for tx in range(4)}
+    borders = {bm: render_one(0, 0, bm) for bm in range(1, 16)}
+    return interior, borders
+
+
+def make_curb_ground_overlay(tile_w: int, tile_h: int, mask_nesw: int) -> tuple[Image.Image, tuple[int, int]]:
+    w_img, h_img = tile_w * 2, tile_h * 2
+    yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
+    dx = (xx + 0.5 - tile_w) / float(tile_w)
+    dy = (yy + 0.5 - tile_h) / float(tile_h)
+    fx = 0.5 * (dx + dy) + 0.5
+    fy = 0.5 * (dy - dx) + 0.5
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    rgba = np.zeros((h_img, w_img, 4), dtype=np.float32)
+    border_w = 0.14
+    if mask_nesw & 1:
+        rgba[inside & (fy < border_w)] = [218, 210, 195, 215]
+    if mask_nesw & 8:
+        rgba[inside & (fx < border_w)] = [210, 202, 187, 215]
+    if mask_nesw & 2:
+        rgba[inside & (fx > 1.0 - border_w)] = [118, 110, 99, 230]
+    if mask_nesw & 4:
+        rgba[inside & (fy > 1.0 - border_w)] = [142, 134, 122, 230]
+    return Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA"), (tile_w, tile_h)
+
+
+def make_grass_dirt_transitions(
+    dirt_path: Path, tile_w: int, tile_h: int
+) -> dict[int, tuple[Image.Image, tuple[int, int]]]:
+    dirt_tex = make_seamless_wrap(np.asarray(Image.open(dirt_path).convert("RGB"), dtype=np.float32))
+    w_img, h_img = tile_w * 2, tile_h * 2
+    yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
+    dx = (xx + 0.5 - tile_w) / float(tile_w)
+    dy = (yy + 0.5 - tile_h) / float(tile_h)
+    fx = 0.5 * (dx + dy) + 0.5
+    fy = 0.5 * (dy - dx) + 0.5
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    noise = (
+        np.sin(fx * 18.0 + fy * 7.0) * 0.045
+        + np.cos(fx * 9.0 - fy * 21.0) * 0.035
+        + np.sin((fx + fy) * 31.0) * 0.020
+    )
+    dirt_rgb = sample_bilinear_wrap(dirt_tex, fx * 0.5, fy * 0.5)
+    out: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+    for mask in range(1, 16):
+        d = np.full_like(fx, 10.0)
+        if mask & 1:
+            d = np.minimum(d, fy)
+        if mask & 2:
+            d = np.minimum(d, 1.0 - fx)
+        if mask & 4:
+            d = np.minimum(d, 1.0 - fy)
+        if mask & 8:
+            d = np.minimum(d, fx)
+        a = np.clip((0.34 - (d + noise)) / 0.28, 0.0, 1.0)
+        rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
+        rgba[:, :, :3] = np.clip(np.round(dirt_rgb), 0, 255).astype(np.uint8)
+        rgba[:, :, 3] = np.where(inside, np.clip(np.round(a * 255.0), 0, 255), 0).astype(np.uint8)
+        out[mask] = (Image.fromarray(rgba, "RGBA"), (tile_w, tile_h))
+    return out
+
+
+def make_stairs_sprites(terrace_src: Path, tile_w: int, tile_h: int) -> dict[str, tuple[Image.Image, tuple[int, int]]]:
+    tex = np.asarray(Image.open(terrace_src).convert("RGB"), dtype=np.float32)
+    stairs: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
+    w_img, h_img = tile_w * 2, tile_h * 2 + 12
+    ax, ay = tile_w, tile_h + 6
+    yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
+    dx = (xx + 0.5 - ax) / float(tile_w)
+    dy = (yy + 0.5 - ay) / float(tile_h)
+    fx = 0.5 * (dx + dy) + 0.5
+    fy = 0.5 * (dy - dx) + 0.5
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    stone = sample_bilinear_wrap(tex, fx * 0.25 + 0.06, fy * 0.25 + 0.06)
+    for name, axis in [("stairs_e", "fx"), ("stairs_s", "fy")]:
+        coord = fx if axis == "fx" else fy
+        n_steps = 4.0
+        step_idx = np.floor(np.clip(coord, 0.0, 0.999) * n_steps)
+        frac = coord * n_steps - step_idx
+        is_nosing = frac < 0.14
+        is_tread = (frac >= 0.14) & (frac < 0.74)
+        shade = np.where(is_nosing, 1.15, np.where(is_tread, 1.03 - step_idx * 0.03, 0.64))
+        col = stone * shade[..., None]
+        rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
+        rgba[:, :, :3] = np.clip(col, 0, 255).astype(np.uint8)
+        rgba[:, :, 3] = np.where(inside, 255, 0).astype(np.uint8)
+        stairs[name] = (Image.fromarray(rgba, "RGBA"), (ax, ay))
+    return stairs
+
+
+def build_ext_palace_wall_tile(
+    wall_rgba: np.ndarray, tile_w: int, tile_h: int, wall_px_h: int, bitmask: int, bay_parity: int = 0
+) -> tuple[Image.Image, tuple[int, int]]:
+    conn_n = bool(bitmask & 1)
+    conn_e = bool(bitmask & 2)
+    conn_s = bool(bitmask & 4)
+    conn_w = bool(bitmask & 8)
+    is_straight = bitmask in (5, 10)
+
+    ridge_band = wall_rgba[114:148, :, :3].astype(np.float32)
+    roof_band = wall_rgba[152:274, :, :3].astype(np.float32)
+    upper_body = wall_rgba[276:626, :, :3].astype(np.float32)
+    plinth_band = wall_rgba[626:756, :, :3].astype(np.float32)
+    corner_col_band = wall_rgba[276:626, 646:698, :3].astype(np.float32)
+    eave_lip_band = wall_rgba[252:274, :, :3].astype(np.float32)
+    plinth_top_col = np.array([196.0, 189.0, 177.0], dtype=np.float32)
+    soffit_col = np.array([42.0, 34.0, 30.0], dtype=np.float32)
+
+    pad_x = tile_w + 16
+    pad_top = wall_px_h + tile_h + 18
+    pad_bot = tile_h + 12
+    img_w, img_h = pad_x * 2, pad_top + pad_bot
+    anchor_x, anchor_y = pad_x, pad_top
+
+    canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
+    zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
+
+    plinth_t, wall_t, roof_t = 0.39, 0.33, 0.48
+    z_plinth, z_eave, z_ridge = 0.21, 0.68, 1.00
+
+    yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
+    px = xx + 0.5 - anchor_x
+    py = yy + 0.5 - anchor_y
+
+    def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
+        u0 = 0.0 if conn_w else (0.5 - ht)
+        u1 = 1.0 if conn_e else (0.5 + ht)
+        v0 = 0.0 if conn_n else (0.5 - ht)
+        v1 = 1.0 if conn_s else (0.5 + ht)
+        out = []
+        if conn_w or conn_e or (not conn_n and not conn_s):
+            out.append((u0, u1, 0.5 - ht, 0.5 + ht))
+        if conn_n or conn_s:
+            out.append((0.5 - ht, 0.5 + ht, v0, v1))
+        return out
+
+    plinth_boxes = arm_boxes(plinth_t)
+    wall_boxes = arm_boxes(wall_t)
+    roof_boxes = arm_boxes(roof_t)
+
+    g_dx = px / float(tile_w)
+    g_dy = py / float(tile_h)
+    gu = 0.5 * (g_dx + g_dy) + 0.5
+    gv = 0.5 * (g_dy - g_dx) + 0.5
+    sh_u, sh_v = gu - 0.12, gv - 0.07
+    dist_ao = np.full((img_h, img_w), 10.0, dtype=np.float32)
+    for (bu0, bu1, bv0, bv1) in plinth_boxes:
+        du = np.maximum(0.0, np.maximum(bu0 - sh_u, sh_u - bu1))
+        dv = np.maximum(0.0, np.maximum(bv0 - sh_v, sh_v - bv1))
+        dist_ao = np.minimum(dist_ao, np.hypot(du, dv))
+    ao = np.clip((0.28 - dist_ao) / 0.28, 0.0, 1.0) ** 1.5 * 0.44
+    ao = np.where((gu >= -0.25) & (gu <= 1.25) & (gv >= -0.25) & (gv <= 1.25), ao, 0.0)
+    canvas[:, :, :3] = np.array([20.0, 17.0, 15.0], dtype=np.float32)
+    canvas[:, :, 3] = ao * 255.0
+
+    sw_shade = np.array([1.03, 1.01, 0.98], dtype=np.float32)
+    se_shade = np.array([0.74, 0.76, 0.82], dtype=np.float32)
+
+    def raster_horiz(u0: float, u1: float, v0: float, v1: float, z_lvl: float, rgb: np.ndarray, bias: float = 0.0):
+        dy_s = (py + z_lvl * float(wall_px_h)) / float(tile_h)
+        dx_s = px / float(tile_w)
+        u = 0.5 * (dx_s + dy_s)
+        v = 0.5 * (dy_s - dx_s)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (v >= v0 - 1e-4) & (v <= v1 + 1e-4)
+        depth = u + v + bias
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        canvas[win, :3] = rgb
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_vert_sw(
+        u0: float, u1: float, v_c: float, z0: float, z1: float, tex: np.ndarray,
+        shade: np.ndarray, eave_shadow: bool = False, pin_corner_col: bool = False,
+    ):
+        u = px / float(tile_w) + v_c
+        z = ((u + v_c) * float(tile_h) - py) / float(wall_px_h)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u + v_c
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        uw, zw = u[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        col = sample_bilinear_clamp(tex, (uw + float(bay_parity)) * 0.25, tex_v, wrap_u=True) * shade
+        if pin_corner_col:
+            col_w = 0.14
+            on_col = np.zeros_like(uw, dtype=bool)
+            if not conn_w:
+                on_col |= (uw - u0) < col_w
+            if not conn_e:
+                on_col |= (u1 - uw) < col_w
+            if not is_straight:
+                on_col |= np.abs(uw - 0.5) < 0.09
+            if np.any(on_col):
+                cu = np.clip(((uw[on_col] - u0) % col_w) / col_w, 0.0, 1.0)
+                col[on_col] = sample_bilinear_clamp(corner_col_band, cu, tex_v[on_col], wrap_u=False) * shade
+        if eave_shadow:
+            eave_sh = 1.0 - np.clip((zw - (z1 - 0.16)) / 0.16, 0.0, 1.0) * 0.36
+            base_ao = 1.0 - np.clip((z0 + 0.06 - zw) / 0.06, 0.0, 1.0) * 0.18
+            col *= (eave_sh * base_ao)[..., None]
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_vert_se(
+        u_c: float, v0: float, v1: float, z0: float, z1: float, tex: np.ndarray,
+        shade: np.ndarray, eave_shadow: bool = False, pin_corner_col: bool = False,
+    ):
+        v = u_c - px / float(tile_w)
+        z = ((u_c + v) * float(tile_h) - py) / float(wall_px_h)
+        m = (v >= v0 - 1e-4) & (v <= v1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u_c + v
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        vw, zw = v[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        col = sample_bilinear_clamp(tex, (vw + float(bay_parity)) * 0.25, tex_v, wrap_u=True) * shade
+        if pin_corner_col:
+            col_w = 0.14
+            on_col = np.zeros_like(vw, dtype=bool)
+            if not conn_n:
+                on_col |= (vw - v0) < col_w
+            if not conn_s:
+                on_col |= (v1 - vw) < col_w
+            if not is_straight:
+                on_col |= np.abs(vw - 0.5) < 0.09
+            if np.any(on_col):
+                cv = np.clip(((vw[on_col] - v0) % col_w) / col_w, 0.0, 1.0)
+                col[on_col] = sample_bilinear_clamp(corner_col_band, cv, tex_v[on_col], wrap_u=False) * shade
+        if eave_shadow:
+            eave_sh = 1.0 - np.clip((zw - (z1 - 0.16)) / 0.16, 0.0, 1.0) * 0.36
+            base_ao = 1.0 - np.clip((z0 + 0.06 - zw) / 0.06, 0.0, 1.0) * 0.18
+            col *= (eave_sh * base_ao)[..., None]
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    for (bu0, bu1, bv0, bv1) in plinth_boxes:
+        raster_vert_sw(bu0, bu1, bv1, 0.0, z_plinth, plinth_band, sw_shade)
+        raster_vert_se(bu1, bv0, bv1, 0.0, z_plinth, plinth_band, se_shade)
+        raster_horiz(bu0, bu1, bv0, bv1, z_plinth, plinth_top_col, bias=-0.002)
+
+    for (bu0, bu1, bv0, bv1) in wall_boxes:
+        raster_vert_sw(bu0, bu1, bv1, z_plinth, z_eave, upper_body, sw_shade, True, not is_straight)
+        raster_vert_se(bu1, bv0, bv1, z_plinth, z_eave, upper_body, se_shade, True, not is_straight)
+
+    for (bu0, bu1, bv0, bv1) in roof_boxes:
+        raster_horiz(bu0, bu1, bv0, bv1, z_eave - 0.015, soffit_col, bias=-0.005)
+
+    slope = (z_ridge - z_eave) / roof_t
+    su0 = 0.0 if conn_w else 0.5
+    su1 = 1.0 if conn_e else 0.5
+    sv0 = 0.0 if conn_n else 0.5
+    sv1 = 1.0 if conn_s else 0.5
+
+    def roof_dist(u_arr: np.ndarray, v_arr: np.ndarray) -> np.ndarray:
+        du_x = np.maximum(0.0, np.maximum(su0 - u_arr, u_arr - su1))
+        d_x = np.maximum(du_x, np.abs(v_arr - 0.5))
+        dv_y = np.maximum(0.0, np.maximum(sv0 - v_arr, v_arr - sv1))
+        d_y = np.maximum(np.abs(u_arr - 0.5), dv_y)
+        return np.minimum(d_x, d_y)
+
+    def raster_roof_slope(a_u: float, b_v: float, c_const: float, dir_axis: str, shade: np.ndarray):
+        k = float(wall_px_h) / float(tile_h)
+        denom = 2.0 + k * (a_u + b_v)
+        if abs(denom) < 1e-5:
+            return
+        dx_s = px / float(tile_w)
+        dy_s = py / float(tile_h)
+        v = (dy_s - dx_s * (1.0 + k * a_u) + k * c_const) / denom
+        u = v + dx_s
+        z = c_const - a_u * u - b_v * v
+        d_skel = roof_dist(u, v)
+        z_exact = z_ridge - slope * d_skel
+        m = (d_skel <= roof_t + 0.008) & (z >= z_eave - 0.015) & (np.abs(z - z_exact) < 0.016)
+        depth = u + v + 0.03
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        uw, vw, dw = u[win], v[win], d_skel[win]
+        t_slope = np.clip(dw / roof_t, 0.0, 1.0)
+        s_along = (uw + float(bay_parity)) * 0.25 if dir_axis == "u" else (vw + float(bay_parity)) * 0.25
+        du_c = np.abs(uw - 0.5)
+        dv_c = np.abs(vw - 0.5)
+        on_main = t_slope < 0.14
+        on_hip = (not is_straight) & (np.abs(du_c - dv_c) < 0.055) & (dw > 0.04) & (dw <= roof_t + 0.006)
+        is_ridge = on_main | on_hip
+        col = np.empty((uw.size, 3), dtype=np.float32)
+        if np.any(is_ridge):
+            r_u = np.where(on_hip[is_ridge], (du_c[is_ridge] + dv_c[is_ridge]) * 0.5, s_along[is_ridge])
+            r_v = np.where(
+                on_hip[is_ridge],
+                np.clip(np.abs(du_c[is_ridge] - dv_c[is_ridge]) / 0.055, 0.0, 1.0),
+                np.clip(t_slope[is_ridge] / 0.14, 0.0, 1.0),
+            )
+            col[is_ridge] = sample_bilinear_clamp(ridge_band, r_u, r_v, wrap_u=True) * (shade * 1.12)
+        if np.any(~is_ridge):
+            col[~is_ridge] = sample_bilinear_clamp(
+                roof_band, s_along[~is_ridge], np.clip((t_slope[~is_ridge] - 0.14) / 0.86, 0.0, 1.0), wrap_u=True
+            ) * shade
+        at_drip = t_slope > 0.93
+        if np.any(at_drip):
+            col[at_drip] *= 0.80
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    raster_roof_slope(0.0, +slope, z_ridge + 0.5 * slope, "u", np.array([1.08, 1.04, 0.95], dtype=np.float32))
+    raster_roof_slope(0.0, -slope, z_ridge - 0.5 * slope, "u", np.array([0.92, 0.90, 0.87], dtype=np.float32))
+    raster_roof_slope(+slope, 0.0, z_ridge + 0.5 * slope, "v", np.array([0.83, 0.81, 0.79], dtype=np.float32))
+    raster_roof_slope(-slope, 0.0, z_ridge - 0.5 * slope, "v", np.array([1.10, 1.06, 0.99], dtype=np.float32))
+
+    z_drip_bot = z_eave - 0.04
+    for (bu0, bu1, bv0, bv1) in roof_boxes:
+        raster_vert_sw(bu0, bu1, bv1, z_drip_bot, z_eave, eave_lip_band, np.array([0.96, 0.92, 0.84], dtype=np.float32))
+        raster_vert_se(bu1, bv0, bv1, z_drip_bot, z_eave, eave_lip_band, np.array([0.74, 0.72, 0.68], dtype=np.float32))
+
+    alpha_u8 = np.clip(np.round(canvas[:, :, 3]), 0, 255).astype(np.uint8)
+    ys, xs = np.where(alpha_u8 > 0)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(np.round(canvas[y0:y1, x0:x1, :3]), 0, 255).astype(np.uint8)
+    out[:, :, 3] = alpha_u8[y0:y1, x0:x1]
+    return Image.fromarray(out, "RGBA"), (anchor_x - x0, anchor_y - y0)
+
+
+def build_balustrade_tile(
+    bal_rgba: np.ndarray, tile_w: int, tile_h: int, bal_px_h: int, bitmask: int, with_post: bool = True
+) -> tuple[Image.Image, tuple[int, int]]:
+    conn_n = bool(bitmask & 1)
+    conn_e = bool(bitmask & 2)
+    conn_s = bool(bitmask & 4)
+    conn_w = bool(bitmask & 8)
+
+    bay_curb = bal_rgba[630:756, 48:408, :3].astype(np.float32)
+    bay_panel = bal_rgba[486:630, 48:408, :3].astype(np.float32)
+    bay_open = bal_rgba[388:486, 48:408, :].astype(np.float32)
+    bay_rail = bal_rgba[356:388, 48:408, :3].astype(np.float32)
+    post_shaft = bal_rgba[356:756, 422:474, :3].astype(np.float32)
+    finial_rgba = bal_rgba[204:356, 416:480, :].astype(np.float32)
+
+    pad_x = tile_w + 14
+    pad_top = bal_px_h + tile_h + 14
+    pad_bot = tile_h + 10
+    img_w, img_h = pad_x * 2, pad_top + pad_bot
+    anchor_x, anchor_y = pad_x, pad_top
+
+    canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
+    zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
+
+    curb_t, panel_t, rail_t, post_t = 0.17, 0.105, 0.135, 0.165
+    z_curb, z_sill, z_rail_bot, z_rail_top, z_post_top = 0.226, 0.487, 0.665, 0.725, 0.750
+
+    yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
+    px = xx + 0.5 - anchor_x
+    py = yy + 0.5 - anchor_y
+
+    def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
+        u0 = 0.0 if conn_w else (0.5 - ht)
+        u1 = 1.0 if conn_e else (0.5 + ht)
+        v0 = 0.0 if conn_n else (0.5 - ht)
+        v1 = 1.0 if conn_s else (0.5 + ht)
+        out = []
+        if conn_w or conn_e or (not conn_n and not conn_s):
+            out.append((u0, u1, 0.5 - ht, 0.5 + ht))
+        if conn_n or conn_s:
+            out.append((0.5 - ht, 0.5 + ht, v0, v1))
+        return out
+
+    g_dx = px / float(tile_w)
+    g_dy = py / float(tile_h)
+    gu = 0.5 * (g_dx + g_dy) + 0.5
+    gv = 0.5 * (g_dy - g_dx) + 0.5
+    sh_u, sh_v = gu - 0.08, gv - 0.05
+    dist_ao = np.full((img_h, img_w), 10.0, dtype=np.float32)
+    for (bu0, bu1, bv0, bv1) in arm_boxes(curb_t):
+        du = np.maximum(0.0, np.maximum(bu0 - sh_u, sh_u - bu1))
+        dv = np.maximum(0.0, np.maximum(bv0 - sh_v, sh_v - bv1))
+        dist_ao = np.minimum(dist_ao, np.hypot(du, dv))
+    ao = np.clip((0.20 - dist_ao) / 0.20, 0.0, 1.0) ** 1.5 * 0.36
+    canvas[:, :, :3] = np.array([28.0, 25.0, 22.0], dtype=np.float32)
+    canvas[:, :, 3] = ao * 255.0
+
+    sw_sh = np.array([1.03, 1.02, 0.99], dtype=np.float32)
+    se_sh = np.array([0.78, 0.79, 0.84], dtype=np.float32)
+    top_marble = np.array([232.0, 226.0, 215.0], dtype=np.float32)
+    sill_marble = np.array([218.0, 211.0, 198.0], dtype=np.float32)
+    curb_top_marble = np.array([212.0, 205.0, 192.0], dtype=np.float32)
+    post_cap_marble = np.array([238.0, 233.0, 223.0], dtype=np.float32)
+
+    def raster_box_top(u0: float, u1: float, v0: float, v1: float, z_lvl: float, rgb: np.ndarray, bevel: bool = False):
+        dy_s = (py + z_lvl * float(bal_px_h)) / float(tile_h)
+        dx_s = px / float(tile_w)
+        u = 0.5 * (dx_s + dy_s)
+        v = 0.5 * (dy_s - dx_s)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (v >= v0 - 1e-4) & (v <= v1 + 1e-4)
+        depth = u + v + 0.004
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        if bevel:
+            du_e = np.minimum(u[win] - u0, u1 - u[win])
+            dv_e = np.minimum(v[win] - v0, v1 - v[win])
+            hl = np.where(np.minimum(du_e, dv_e) < 0.025, 0.93, 1.02)
+            col = rgb[None, :] * hl[:, None]
+        else:
+            col = rgb
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_box_sw(u0: float, u1: float, v_c: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, wrap_u: bool = True):
+        u = px / float(tile_w) + v_c
+        z = ((u + v_c) * float(tile_h) - py) / float(bal_px_h)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u + v_c
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        uw, zw = u[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        tex_u = (uw % 1.0) if wrap_u else np.clip((uw - u0) / max(1e-5, u1 - u0), 0.0, 1.0)
+        canvas[win, :3] = sample_bilinear_clamp(tex, tex_u, tex_v, wrap_u=wrap_u) * shade
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_box_se(u_c: float, v0: float, v1: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, wrap_u: bool = True):
+        v = u_c - px / float(tile_w)
+        z = ((u_c + v) * float(tile_h) - py) / float(bal_px_h)
+        m = (v >= v0 - 1e-4) & (v <= v1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u_c + v
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        vw, zw = v[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        tex_u = (vw % 1.0) if wrap_u else np.clip((vw - v0) / max(1e-5, v1 - v0), 0.0, 1.0)
+        canvas[win, :3] = sample_bilinear_clamp(tex, tex_u, tex_v, wrap_u=wrap_u) * shade
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_open_u(u0: float, u1: float, v_c: float, shade: np.ndarray):
+        u = px / float(tile_w) + v_c
+        z = ((u + v_c) * float(tile_h) - py) / float(bal_px_h)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (z >= z_sill - 1e-4) & (z <= z_rail_bot + 1e-4)
+        depth = u + v_c
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        uw, zw = u[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z_sill) / (z_rail_bot - z_sill), 0.0, 1.0)
+        samp = sample_bilinear_clamp(bay_open, uw % 1.0, tex_v, wrap_u=True)
+        solid = samp[:, 3] > 128.0
+        if not np.any(solid):
+            return
+        iy, ix = np.where(win)
+        iy, ix = iy[solid], ix[solid]
+        canvas[iy, ix, :3] = samp[solid, :3] * shade
+        canvas[iy, ix, 3] = 255.0
+        zbuf[iy, ix] = depth[iy, ix]
+
+    def raster_open_v(u_c: float, v0: float, v1: float, shade: np.ndarray):
+        v = u_c - px / float(tile_w)
+        z = ((u_c + v) * float(tile_h) - py) / float(bal_px_h)
+        m = (v >= v0 - 1e-4) & (v <= v1 + 1e-4) & (z >= z_sill - 1e-4) & (z <= z_rail_bot + 1e-4)
+        depth = u_c + v
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        vw, zw = v[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z_sill) / (z_rail_bot - z_sill), 0.0, 1.0)
+        samp = sample_bilinear_clamp(bay_open, vw % 1.0, tex_v, wrap_u=True)
+        solid = samp[:, 3] > 128.0
+        if not np.any(solid):
+            return
+        iy, ix = np.where(win)
+        iy, ix = iy[solid], ix[solid]
+        canvas[iy, ix, :3] = samp[solid, :3] * shade
+        canvas[iy, ix, 3] = 255.0
+        zbuf[iy, ix] = depth[iy, ix]
+
+    for (bu0, bu1, bv0, bv1) in arm_boxes(curb_t):
+        raster_box_sw(bu0, bu1, bv1, 0.0, z_curb, bay_curb, sw_sh)
+        raster_box_se(bu1, bv0, bv1, 0.0, z_curb, bay_curb, se_sh)
+        raster_box_top(bu0, bu1, bv0, bv1, z_curb, curb_top_marble)
+
+    for (bu0, bu1, bv0, bv1) in arm_boxes(panel_t):
+        raster_box_sw(bu0, bu1, bv1, z_curb, z_sill, bay_panel, sw_sh)
+        raster_box_se(bu1, bv0, bv1, z_curb, z_sill, bay_panel, se_sh)
+        raster_box_top(bu0, bu1, bv0, bv1, z_sill, sill_marble)
+
+    if conn_w or conn_e:
+        u0 = 0.0 if conn_w else (0.5 - panel_t)
+        u1 = 1.0 if conn_e else (0.5 + panel_t)
+        for s_idx, dv in enumerate(np.linspace(-panel_t, +panel_t, 5)):
+            sh = sw_sh if s_idx == 4 else sw_sh * (0.70 + 0.06 * s_idx)
+            raster_open_u(u0, u1, 0.5 + float(dv), sh)
+    if conn_n or conn_s:
+        v0 = 0.0 if conn_n else (0.5 - panel_t)
+        v1 = 1.0 if conn_s else (0.5 + panel_t)
+        for s_idx, du in enumerate(np.linspace(-panel_t, +panel_t, 5)):
+            sh = se_sh if s_idx == 4 else se_sh * (0.74 + 0.05 * s_idx)
+            raster_open_v(0.5 + float(du), v0, v1, sh)
+
+    for (bu0, bu1, bv0, bv1) in arm_boxes(rail_t):
+        raster_box_sw(bu0, bu1, bv1, z_rail_bot, z_rail_top, bay_rail, sw_sh)
+        raster_box_se(bu1, bv0, bv1, z_rail_bot, z_rail_top, bay_rail, se_sh)
+        raster_box_top(bu0, bu1, bv0, bv1, z_rail_top, top_marble, bevel=True)
+
+    if with_post or bitmask not in (5, 10):
+        pu0, pu1 = 0.5 - post_t, 0.5 + post_t
+        pv0, pv1 = 0.5 - post_t, 0.5 + post_t
+        raster_box_sw(pu0, pu1, pv1, 0.0, z_post_top, post_shaft, sw_sh * 1.02, wrap_u=False)
+        raster_box_se(pu1, pv0, pv1, 0.0, z_post_top, post_shaft, se_sh * 1.02, wrap_u=False)
+        raster_box_top(pu0, pu1, pv0, pv1, z_post_top, post_cap_marble, bevel=True)
+
+        fin_h = max(8, int(round((1.0 - z_post_top) * bal_px_h * 1.15)))
+        fin_w = max(6, int(round(finial_rgba.shape[1] * fin_h / finial_rgba.shape[0])))
+        fin_im = Image.fromarray(np.clip(finial_rgba, 0, 255).astype(np.uint8), "RGBA").resize(
+            (fin_w, fin_h), Image.Resampling.LANCZOS
+        )
+        fin_arr = np.asarray(fin_im, dtype=np.float32)
+        cx_p = int(round(anchor_x))
+        cy_p = int(round(anchor_y + tile_h - z_post_top * bal_px_h))
+        lx = cx_p - fin_w // 2
+        ty = cy_p - fin_h + max(2, fin_h // 10)
+        for dy_f in range(fin_h):
+            yy_c = ty + dy_f
+            if yy_c < 0 or yy_c >= img_h:
+                continue
+            for dx_f in range(fin_w):
+                xx_c = lx + dx_f
+                if xx_c < 0 or xx_c >= img_w:
+                    continue
+                a = fin_arr[dy_f, dx_f, 3] / 255.0
+                if a <= 0.02:
+                    continue
+                dst_a = canvas[yy_c, xx_c, 3] / 255.0
+                out_a = a + dst_a * (1.0 - a)
+                canvas[yy_c, xx_c, :3] = (
+                    fin_arr[dy_f, dx_f, :3] * a + canvas[yy_c, xx_c, :3] * dst_a * (1.0 - a)
+                ) / max(1e-5, out_a)
+                canvas[yy_c, xx_c, 3] = out_a * 255.0
+
+    alpha_u8 = np.clip(np.round(canvas[:, :, 3]), 0, 255).astype(np.uint8)
+    ys, xs = np.where(alpha_u8 > 0)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(np.round(canvas[y0:y1, x0:x1, :3]), 0, 255).astype(np.uint8)
+    out[:, :, 3] = alpha_u8[y0:y1, x0:x1]
+    return Image.fromarray(out, "RGBA"), (anchor_x - x0, anchor_y - y0)
+
+
+def build_int_timber_wall_tile(
+    int_rgba: np.ndarray, tile_w: int, tile_h: int, wall_px_h: int, bitmask: int, is_door: bool = False
+) -> tuple[Image.Image, tuple[int, int]]:
+    conn_n = bool(bitmask & 1)
+    conn_e = bool(bitmask & 2)
+    conn_s = bool(bitmask & 4)
+    conn_w = bool(bitmask & 8)
+
+    wall_bay = int_rgba[126:756, 24:422, :3].astype(np.float32)
+    door_bay = int_rgba[126:756, 468:876, :3].astype(np.float32)
+    col_strip = int_rgba[126:756, 426:466, :3].astype(np.float32)
+    cornice_strip = int_rgba[126:164, 24:422, :3].astype(np.float32)
+    beam_top_rgb = np.array([108.0, 74.0, 52.0], dtype=np.float32)
+    beam_edge_rgb = np.array([82.0, 54.0, 38.0], dtype=np.float32)
+    active_bay = door_bay if is_door else wall_bay
+
+    pad_x = tile_w + 14
+    pad_top = wall_px_h + tile_h + 14
+    pad_bot = tile_h + 10
+    img_w, img_h = pad_x * 2, pad_top + pad_bot
+    anchor_x, anchor_y = pad_x, pad_top
+
+    canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
+    zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
+
+    wall_t, cap_t = 0.22, 0.255
+    z_top, z_cap = 0.94, 1.00
+
+    yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
+    px = xx + 0.5 - anchor_x
+    py = yy + 0.5 - anchor_y
+
+    def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
+        u0 = 0.0 if conn_w else (0.5 - ht)
+        u1 = 1.0 if conn_e else (0.5 + ht)
+        v0 = 0.0 if conn_n else (0.5 - ht)
+        v1 = 1.0 if conn_s else (0.5 + ht)
+        out = []
+        if conn_w or conn_e or (not conn_n and not conn_s):
+            out.append((u0, u1, 0.5 - ht, 0.5 + ht))
+        if conn_n or conn_s:
+            out.append((0.5 - ht, 0.5 + ht, v0, v1))
+        return out
+
+    boxes = arm_boxes(wall_t)
+    cap_boxes = arm_boxes(cap_t)
+
+    g_dx = px / float(tile_w)
+    g_dy = py / float(tile_h)
+    gu = 0.5 * (g_dx + g_dy) + 0.5
+    gv = 0.5 * (g_dy - g_dx) + 0.5
+    sh_u, sh_v = gu - 0.09, gv - 0.05
+    dist_ao = np.full((img_h, img_w), 10.0, dtype=np.float32)
+    for (bu0, bu1, bv0, bv1) in boxes:
+        du = np.maximum(0.0, np.maximum(bu0 - sh_u, sh_u - bu1))
+        dv = np.maximum(0.0, np.maximum(bv0 - sh_v, sh_v - bv1))
+        dist_ao = np.minimum(dist_ao, np.hypot(du, dv))
+    ao = np.clip((0.22 - dist_ao) / 0.22, 0.0, 1.0) ** 1.5 * 0.40
+    canvas[:, :, :3] = np.array([20.0, 16.0, 14.0], dtype=np.float32)
+    canvas[:, :, 3] = ao * 255.0
+
+    sw_sh = np.array([1.05, 1.03, 0.99], dtype=np.float32)
+    se_sh = np.array([0.78, 0.79, 0.84], dtype=np.float32)
+
+    def raster_sw(u0: float, u1: float, v_c: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, use_col: bool):
+        u = px / float(tile_w) + v_c
+        z = ((u + v_c) * float(tile_h) - py) / float(wall_px_h)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u + v_c
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        uw, zw = u[win], z[win]
+        tv = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        tu = np.clip((uw - u0) / max(1e-5, u1 - u0), 0.0, 1.0) if is_door else (uw % 1.0)
+        col = sample_bilinear_clamp(tex, tu, tv, wrap_u=(not is_door)) * shade
+        if use_col:
+            cw = 0.11
+            on_c = (uw < cw) | (uw > 1.0 - cw) | ((not conn_w) & (uw - u0 < cw)) | ((not conn_e) & (u1 - uw < cw))
+            if np.any(on_c):
+                cu = np.clip((uw[on_c] % cw) / cw, 0.0, 1.0)
+                col[on_c] = sample_bilinear_clamp(col_strip, cu, tv[on_c], wrap_u=False) * shade
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_se(u_c: float, v0: float, v1: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, use_col: bool):
+        v = u_c - px / float(tile_w)
+        z = ((u_c + v) * float(tile_h) - py) / float(wall_px_h)
+        m = (v >= v0 - 1e-4) & (v <= v1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u_c + v
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        vw, zw = v[win], z[win]
+        tv = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        tu = np.clip((vw - v0) / max(1e-5, v1 - v0), 0.0, 1.0) if is_door else (vw % 1.0)
+        col = sample_bilinear_clamp(tex, tu, tv, wrap_u=(not is_door)) * shade
+        if use_col:
+            cw = 0.11
+            on_c = (vw < cw) | (vw > 1.0 - cw) | ((not conn_n) & (vw - v0 < cw)) | ((not conn_s) & (v1 - vw < cw))
+            if np.any(on_c):
+                cv = np.clip((vw[on_c] % cw) / cw, 0.0, 1.0)
+                col[on_c] = sample_bilinear_clamp(col_strip, cv, tv[on_c], wrap_u=False) * shade
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_top(u0: float, u1: float, v0: float, v1: float, z_lvl: float):
+        dy_s = (py + z_lvl * float(wall_px_h)) / float(tile_h)
+        dx_s = px / float(tile_w)
+        u = 0.5 * (dx_s + dy_s)
+        v = 0.5 * (dy_s - dx_s)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (v >= v0 - 1e-4) & (v <= v1 + 1e-4)
+        depth = u + v + 0.01
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        du = np.minimum(u[win] - u0, u1 - u[win])
+        dv = np.minimum(v[win] - v0, v1 - v[win])
+        on_rim = np.minimum(du, dv) < 0.045
+        canvas[win, :3] = np.where(on_rim[:, None], beam_edge_rgb[None, :], beam_top_rgb[None, :])
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    for (bu0, bu1, bv0, bv1) in boxes:
+        raster_sw(bu0, bu1, bv1, 0.0, z_top, active_bay, sw_sh, not is_door)
+        raster_se(bu1, bv0, bv1, 0.0, z_top, active_bay, se_sh, not is_door)
+
+    for (bu0, bu1, bv0, bv1) in cap_boxes:
+        raster_sw(bu0, bu1, bv1, z_top, z_cap, cornice_strip, sw_sh * 1.04, False)
+        raster_se(bu1, bv0, bv1, z_top, z_cap, cornice_strip, se_sh * 1.04, False)
+        raster_top(bu0, bu1, bv0, bv1, z_cap)
+
+    alpha_u8 = np.clip(np.round(canvas[:, :, 3]), 0, 255).astype(np.uint8)
+    ys, xs = np.where(alpha_u8 > 0)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(np.round(canvas[y0:y1, x0:x1, :3]), 0, 255).astype(np.uint8)
+    out[:, :, 3] = alpha_u8[y0:y1, x0:x1]
+    return Image.fromarray(out, "RGBA"), (anchor_x - x0, anchor_y - y0)
+
+
+def crop_scale_shadow(
+    cell_rgba: np.ndarray, target_h: int, ay_frac: float, srx: int, sry: int, scale: int
+) -> tuple[Image.Image, tuple[int, int]]:
+    ys, xs = np.where(cell_rgba[:, :, 3] > 20)
+    crop = cell_rgba[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    im = Image.fromarray(crop, "RGBA")
+    target_w = max(4, int(round(im.width * (target_h / im.height))))
+    im_scaled = im.resize((target_w, target_h), Image.Resampling.LANCZOS)
+
+    pad = 16 * scale
+    cw_out = target_w + pad * 2
+    ch_out = target_h + pad * 2
+    base_im = Image.new("RGBA", (cw_out, ch_out), (0, 0, 0, 0))
+    ax = cw_out // 2
+    ay = pad + int(round(target_h * ay_frac))
+    sh = Image.new("RGBA", (cw_out, ch_out), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(sh)
+    draw.ellipse((ax - srx + 4 * scale, ay - sry + 2 * scale, ax + srx + 4 * scale, ay + sry + 2 * scale), fill=(18, 14, 12, 92))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=4.0 * scale))
+    base_im.alpha_composite(sh)
+    base_im.alpha_composite(im_scaled, (pad, pad))
+
+    arr_o = np.asarray(base_im)
+    oy, ox = np.where(arr_o[:, :, 3] > 2)
+    y0, y1 = int(oy.min()), int(oy.max()) + 1
+    x0, x1 = int(ox.min()), int(ox.max()) + 1
+    return base_im.crop((x0, y0, x1, y1)), (ax - x0, ay - y0)
+
+
+def flip_prop(prop: tuple[Image.Image, tuple[int, int]]) -> tuple[Image.Image, tuple[int, int]]:
+    im, (ax, ay) = prop
+    return im.transpose(Image.Transpose.FLIP_LEFT_RIGHT), (im.width - ax, ay)
+
+
+def slice_1x2_y(
+    im: Image.Image, anchor: tuple[int, int], tile_w: int, tile_h: int
+) -> tuple[tuple[Image.Image, tuple[int, int]], tuple[Image.Image, tuple[int, int]]]:
+    arr = np.asarray(im)
+    th, tw = arr.shape[:2]
+    ax, ay = anchor
+    yy, xx = np.mgrid[0:th, 0:tw].astype(np.float32)
+    is_front = (yy - ay) >= 0.5 * (xx - ax)
+    b = arr.copy()
+    b[is_front, 3] = 0
+    f = arr.copy()
+    f[~is_front, 3] = 0
+    return (
+        (Image.fromarray(b, "RGBA"), (ax + tile_w // 2, ay - tile_h // 2)),
+        (Image.fromarray(f, "RGBA"), (ax - tile_w // 2, ay + tile_h // 2)),
+    )
+
+
+def write_kit_zip(
+    out_zip: Path,
+    sprites: dict[int, tuple[Image.Image, tuple[int, int]]],
+    scale: int,
+    quality: int,
+) -> None:
+    """Encode sprites in parallel at WebP Q80 and write deterministic ZIP with logical 1x `index.txt`."""
+    out_zip.parent.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor() as pool:
+        futures = {sid: pool.submit(encode_webp, im, quality) for sid, (im, _) in sprites.items()}
+        encoded = {sid: futures[sid].result() for sid in sorted(futures)}
+
+    # Store logical 1x anchors aligned with classic KYS smap tile origin (36, 34 for a 72x36 diamond,
+    # i.e. diamond center sits 16 logical pixels above the cell's world anchor y).
+    classic_center_offset_y = LOGICAL_TILE_H - 2  # 16
+    index_lines = [
+        f"{sid}: {int(round(ax / float(scale)))}, {int(round(ay / float(scale))) + classic_center_offset_y}"
+        for sid, (_, (ax, ay)) in sorted(sprites.items())
+    ]
+    tmp_zip = out_zip.with_suffix(".zip.tmp")
+    with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+        for sid, payload in encoded.items():
+            zf.writestr(f"{sid}.webp", payload)
+        zf.writestr("index.txt", ("\n".join(index_lines) + "\n").encode("utf-8"))
+    if out_zip.is_file():
+        out_zip.unlink()
+    tmp_zip.replace(out_zip)
+    print(f"Wrote {out_zip} ({out_zip.stat().st_size / 1024:.1f} KiB, {len(encoded)} sprites, scale={scale}x, Q{quality})")
+
+
+def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
+    src = {k: (ROOT / v).resolve() for k, v in spec["sources"].items()}
+    for k, p in src.items():
+        if not p.is_file():
+            raise SystemExit(f"[kit-palace-estate] Missing source '{k}': {p}")
+
+    tile_w = LOGICAL_TILE_W * scale
+    tile_h = LOGICAL_TILE_H * scale
+    sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+
+    # 0..15: Courtyard flagstones (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_courtyard"], tile_w, tile_h, 4, 1.0).items():
+        sprites[tx + ty * 4] = item
+    # 16..31: Terrace pavers (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_terrace"], tile_w, tile_h, 4, 0.5).items():
+        sprites[16 + tx + ty * 4] = item
+    # 32..47: Carpet interior, 48..62: Carpet gold-bordered edges (borderMask 1..15)
+    carp_in, carp_bd = make_carpet_tiles(src["ground_carpet"], tile_w, tile_h)
+    for (tx, ty), item in carp_in.items():
+        sprites[32 + tx + ty * 4] = item
+    for bm, item in carp_bd.items():
+        sprites[48 + (bm - 1)] = item
+    # 64..78: Terrace curbs (mask 1..15)
+    for m in range(1, 16):
+        sprites[64 + (m - 1)] = make_curb_ground_overlay(tile_w, tile_h, m)
+    # 80..81: Carved stone stairs
+    stairs = make_stairs_sprites(src["ground_terrace"], tile_w, tile_h)
+    sprites[80] = stairs["stairs_e"]
+    sprites[81] = stairs["stairs_s"]
+
+    # 96..113: Exterior pitched-roof palace walls
+    ext_wall_rgba = chroma_key_magenta(np.asarray(Image.open(src["elev_ext_wall"]).convert("RGB")), lo=28.0, hi=110.0)
+    for bm in range(16):
+        sprites[96 + bm] = build_ext_palace_wall_tile(ext_wall_rgba, tile_w, tile_h, 104 * scale, bm, bay_parity=0)
+    sprites[112] = build_ext_palace_wall_tile(ext_wall_rgba, tile_w, tile_h, 104 * scale, 5, bay_parity=1)
+    sprites[113] = build_ext_palace_wall_tile(ext_wall_rgba, tile_w, tile_h, 104 * scale, 10, bay_parity=1)
+
+    # 128..145: Solid 3D marble balustrades
+    bal_rgba = chroma_key_magenta(np.asarray(Image.open(src["elev_balustrade"]).convert("RGB")), lo=28.0, hi=110.0)
+    for bm in range(16):
+        sprites[128 + bm] = build_balustrade_tile(bal_rgba, tile_w, tile_h, 56 * scale, bm, with_post=True)
+    sprites[144] = build_balustrade_tile(bal_rgba, tile_w, tile_h, 56 * scale, 5, with_post=False)
+    sprites[145] = build_balustrade_tile(bal_rgba, tile_w, tile_h, 56 * scale, 10, with_post=False)
+
+    # 160..177: Interior timber hall walls + palace double doors
+    int_rgba = chroma_key_magenta(np.asarray(Image.open(src["elev_int_wall"]).convert("RGB")), lo=28.0, hi=110.0)
+    for bm in range(16):
+        sprites[160 + bm] = build_int_timber_wall_tile(int_rgba, tile_w, tile_h, 96 * scale, bm, is_door=False)
+    sprites[176] = build_int_timber_wall_tile(int_rgba, tile_w, tile_h, 96 * scale, 10, is_door=True)
+    sprites[177] = build_int_timber_wall_tile(int_rgba, tile_w, tile_h, 96 * scale, 5, is_door=True)
+
+    # 192..222: Palace props & hero multi-tile prefabs
+    raw_ext = np.asarray(Image.open(src["props_ext_3x3"]).convert("RGB"))
+    re_std = chroma_key_magenta(raw_ext, lo=20.0, hi=90.0, foliage_mode="none")
+    re_grn = chroma_key_magenta(raw_ext, lo=10.0, hi=55.0, foliage_mode="green")
+    he, we = re_std.shape[:2]
+    cew, ceh = we // 3, he // 3
+    ext_map = [
+        (192, 0, 0, 68, 0.85, 22, 11, "none"),   # brazier
+        (193, 0, 1, 94, 0.90, 18, 9, "none"),    # lantern
+        (194, 0, 2, 145, 0.90, 34, 17, "green"), # pine_dwarf
+        (195, 1, 1, 82, 0.86, 26, 12, "none"),   # weapon_rack_se
+        (197, 2, 0, 42, 0.84, 15, 8, "none"),    # stool
+        (198, 2, 1, 52, 0.80, 22, 11, "none"),   # chest
+        (199, 2, 2, 124, 0.92, 16, 8, "none"),   # pillar
+    ]
+    for sid, r, c, th1, ayf, srx, sry, fm in ext_map:
+        sheet = re_grn if fm == "green" else re_std
+        sprites[sid] = crop_scale_shadow(
+            sheet[r * ceh : (r + 1) * ceh, c * cew : (c + 1) * cew],
+            int(round(th1 * scale)), ayf, int(srx * scale), int(sry * scale), scale,
+        )
+    sprites[196] = flip_prop(sprites[195])  # weapon_rack_sw
+    tea_table = crop_scale_shadow(
+        re_std[1 * ceh : 2 * ceh, 2 * cew : 3 * cew],
+        int(round(78 * scale)), 0.72, int(42 * scale), int(21 * scale), scale,
+    )
+    sprites[213], sprites[214] = slice_1x2_y(*tea_table, tile_w, tile_h)
+
+    raw_int = np.asarray(Image.open(src["props_int_3x3"]).convert("RGB"))
+    ri_std = chroma_key_magenta(raw_int, lo=20.0, hi=90.0, foliage_mode="none")
+    ri_grn = chroma_key_magenta(raw_int, lo=10.0, hi=55.0, foliage_mode="green")
+    hi, wi = ri_std.shape[:2]
+    ciw, cih = wi // 3, hi // 3
+    int_map = [
+        (200, 0, 0, 86, 0.85, 24, 12, "none"),  # war_drum
+        (201, 0, 1, 72, 0.82, 20, 10, "none"),  # armchair_se
+        (203, 0, 2, 104, 0.88, 24, 12, "none"), # bookshelf_se
+        (205, 1, 0, 108, 0.88, 24, 12, "none"), # wardrobe_se
+        (207, 1, 1, 74, 0.82, 26, 13, "none"),  # desk_se
+        (209, 1, 2, 104, 0.88, 24, 11, "none"), # screen_se
+        (210, 2, 0, 92, 0.90, 16, 8, "green"),  # bonsai_stand
+        (211, 2, 1, 108, 0.92, 14, 7, "none"),  # floor_lamp
+        (212, 2, 2, 96, 0.85, 26, 13, "none"),  # stone_lion_se
+    ]
+    for sid, r, c, th1, ayf, srx, sry, fm in int_map:
+        sheet = ri_grn if fm == "green" else ri_std
+        sprites[sid] = crop_scale_shadow(
+            sheet[r * cih : (r + 1) * cih, c * ciw : (c + 1) * ciw],
+            int(round(th1 * scale)), ayf, int(srx * scale), int(sry * scale), scale,
+        )
+    sprites[202] = flip_prop(sprites[201])  # armchair_sw
+    sprites[204] = flip_prop(sprites[203])  # bookshelf_sw
+    sprites[206] = flip_prop(sprites[205])  # wardrobe_sw
+    sprites[208] = flip_prop(sprites[207])  # desk_sw
+
+    raw_hero = np.asarray(Image.open(src["props_hero_2x2"]).convert("RGB"))
+    rh = chroma_key_magenta(raw_hero, lo=18.0, hi=85.0, foliage_mode="none")
+    hh, wh = rh.shape[:2]
+    chw, chh = wh // 2, hh // 2
+    throne = crop_scale_shadow(rh[0:chh, 0:chw], int(round(122 * scale)), 0.72, int(48 * scale), int(24 * scale), scale)
+    sprites[215], sprites[216] = slice_1x2_y(*throne, tile_w, tile_h)
+    paifang_x = crop_scale_shadow(rh[chh:hh, chw:wh], int(round(188 * scale)), 0.84, int(52 * scale), int(24 * scale), scale)
+    sprites[217], sprites[218] = slice_1x2_y(*flip_prop(paifang_x), tile_w, tile_h)
+
+    bed = crop_scale_shadow(rh[chh:hh, 0:chw], int(round(148 * scale)), 0.72, int(58 * scale), int(29 * scale), scale)
+    bed_flip = flip_prop(bed)
+    # Anchor uncut 2x2 hero sprites at frontmost footprint cell (x0+1, y0+1): shift anchor_y by +tile_h.
+    sprites[221] = (bed[0], (bed[1][0], bed[1][1] + tile_h))
+    sprites[222] = (bed_flip[0], (bed_flip[1][0], bed_flip[1][1] + tile_h))
+
+    raw_tbl = np.asarray(Image.open(src["props_round_tables_2x1"]).convert("RGB"))
+    rt = chroma_key_magenta(raw_tbl, lo=18.0, hi=85.0, foliage_mode="none")
+    wtb = rt.shape[1]
+    banq = crop_scale_shadow(rt[:, : wtb // 2], int(round(104 * scale)), 0.64, int(56 * scale), int(28 * scale), scale)
+    marb = crop_scale_shadow(rt[:, wtb // 2 :], int(round(104 * scale)), 0.64, int(56 * scale), int(28 * scale), scale)
+    sprites[219] = (banq[0], (banq[1][0], banq[1][1] + tile_h))
+    sprites[220] = (marb[0], (marb[1][0], marb[1][1] + tile_h))
+
+    write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
+
+
+def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
+    src = {k: (ROOT / v).resolve() for k, v in spec["sources"].items()}
+    for k, p in src.items():
+        if not p.is_file():
+            raise SystemExit(f"[kit-shared-nature] Missing source '{k}': {p}")
+
+    tile_w = LOGICAL_TILE_W * scale
+    tile_h = LOGICAL_TILE_H * scale
+    sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+
+    # 0..15: Garden grass (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_grass"], tile_w, tile_h, 4, 1.0).items():
+        sprites[tx + ty * 4] = item
+    # 16..31: Dirt path (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_dirt"], tile_w, tile_h, 4, 1.0).items():
+        sprites[16 + tx + ty * 4] = item
+    # 32..46: Organic grass-to-dirt edge overlays (mask 1..15)
+    for m, item in make_grass_dirt_transitions(src["ground_dirt"], tile_w, tile_h).items():
+        sprites[32 + (m - 1)] = item
+
+    # 64..67: 4 towering varied courtyard trees
+    raw_t = np.asarray(Image.open(src["trees_2x2"]).convert("RGB"))
+    t_grn = chroma_key_magenta(raw_t, lo=10.0, hi=58.0, foliage_mode="green")
+    t_aut = chroma_key_magenta(raw_t, lo=14.0, hi=72.0, foliage_mode="autumn")
+    ht, wt = raw_t.shape[:2]
+    tw2, th2 = wt // 2, ht // 2
+    for sid, r, c, th1, srx, sry, fm in [
+        (64, 0, 0, 248, 48, 24, "green"),   # tree_pine
+        (65, 0, 1, 262, 42, 21, "green"),   # tree_cypress
+        (66, 1, 0, 232, 48, 24, "autumn"),  # tree_maple
+        (67, 1, 1, 224, 42, 21, "green"),   # tree_bamboo
+    ]:
+        sheet = t_aut if fm == "autumn" else t_grn
+        sprites[sid] = crop_scale_shadow(
+            sheet[r * th2 : (r + 1) * th2, c * tw2 : (c + 1) * tw2],
+            int(round(th1 * scale)), 0.94, int(srx * scale), int(sry * scale), scale,
+        )
+
+    # 68..73: Tall meadow grass, wildflowers & mossy boulders
+    raw_n = np.asarray(Image.open(src["props_nature_2x2"]).convert("RGB"))
+    rn_g = chroma_key_magenta(raw_n, lo=10.0, hi=55.0, foliage_mode="green")
+    rn_f = chroma_key_magenta(raw_n, lo=14.0, hi=72.0, foliage_mode="autumn")
+    hn, wn = raw_n.shape[:2]
+    nw, nh = wn // 2, hn // 2
+    sprites[68] = crop_scale_shadow(rn_g[0:nh, 0:nw], int(round(64 * scale)), 0.84, int(28 * scale), int(14 * scale), scale)
+    sprites[69] = flip_prop(sprites[68])
+    sprites[70] = crop_scale_shadow(rn_f[0:nh, nw:wn], int(round(66 * scale)), 0.84, int(28 * scale), int(14 * scale), scale)
+    sprites[71] = flip_prop(sprites[70])
+    sprites[72] = crop_scale_shadow(rn_g[nh:hn, 0:nw], int(round(66 * scale)), 0.82, int(32 * scale), int(16 * scale), scale)
+    sprites[73] = crop_scale_shadow(rn_g[nh:hn, nw:wn], int(round(64 * scale)), 0.82, int(32 * scale), int(16 * scale), scale)
+
+    # 74: Taihu scholar rock from props_ext_3x3 (row 1, col 0)
+    raw_ext = np.asarray(Image.open(src["props_ext_3x3"]).convert("RGB"))
+    re_grn = chroma_key_magenta(raw_ext, lo=10.0, hi=55.0, foliage_mode="green")
+    he, we = re_grn.shape[:2]
+    sprites[74] = crop_scale_shadow(
+        re_grn[he // 3 : 2 * (he // 3), 0 : we // 3],
+        int(round(92 * scale)), 0.88, int(26 * scale), int(13 * scale), scale,
+    )
+
+    write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Compile 2x HiDPI modular biome kit WebP Q80 archives.")
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--pack", default="all", help="Pack key to build, or 'all'")
+    args = parser.parse_args()
+
+    manifest = json.loads(args.manifest.resolve().read_text(encoding="utf-8"))
+    scale = int(manifest.get("scale", 2))
+    quality = int(manifest.get("webp_quality", 80))
+    packs = manifest["packs"]
+    targets = list(packs.keys()) if args.pack == "all" else [args.pack]
+
+    builders = {
+        "kit-palace-estate": build_palace_estate_pack,
+        "kit-shared-nature": build_shared_nature_pack,
+    }
+    for key in targets:
+        if key not in packs or key not in builders:
+            raise SystemExit(f"Unknown biome kit pack '{key}'. Available: {', '.join(builders)}")
+        builders[key](packs[key], scale, quality)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

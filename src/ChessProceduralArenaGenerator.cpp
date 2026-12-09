@@ -101,6 +101,7 @@ public:
         result_.battlefield.id = battlefieldId;
         result_.battlefield.layers.assign(kCells * 2, 0);
         result_.semanticGrid.assign(kCells, ProceduralCellRole::VoidExterior);
+        result_.occupiedGrid.assign(kCells, 0);
     }
 
     void setEarth(int x, int y, int tileId)
@@ -110,7 +111,14 @@ public:
 
     void setBuilding(int x, int y, int tileId)
     {
-        result_.battlefield.layers[kCells + cellIndex(x, y)] = static_cast<std::int16_t>(tileId * 2);
+        const int c = cellIndex(x, y);
+        result_.battlefield.layers[kCells + c] = static_cast<std::int16_t>(tileId * 2);
+        result_.occupiedGrid[c] = (tileId != 0) ? 1 : 0;
+    }
+
+    bool occupied(int x, int y) const
+    {
+        return result_.occupiedGrid[cellIndex(x, y)] != 0;
     }
 
     int building(int x, int y) const
@@ -139,7 +147,7 @@ public:
                 const int cx = x + dx;
                 const int cy = y + dy;
                 if (!inBounds(cx, cy)) return false;
-                if (building(cx, cy) != 0) return false;
+                if (building(cx, cy) != 0 || occupied(cx, cy)) return false;
                 const auto r = role(cx, cy);
                 if (r == ProceduralCellRole::CombatLane
                     || r == ProceduralCellRole::WallStructure
@@ -159,7 +167,10 @@ public:
         {
             for (int dx = 0; dx < w; ++dx)
             {
-                setRole(x + dx, y + dy, ProceduralCellRole::PropFootprint);
+                const int cx = x + dx;
+                const int cy = y + dy;
+                setRole(cx, cy, ProceduralCellRole::PropFootprint);
+                result_.occupiedGrid[cellIndex(cx, cy)] = 1;
             }
         }
         setBuilding(x, y, tileId);
@@ -235,7 +246,7 @@ bool collectSpawnsInRect(
                 const int delta = (offset + 1) / 2;
                 const int y = midY + ((offset % 2 == 1) ? delta : -delta);
                 assert(y >= rect.y0 && y <= rect.y1);
-                if (b.building(x, y) != 0) continue;
+                if (b.building(x, y) != 0 || b.occupied(x, y)) continue;
                 const auto r = b.role(x, y);
                 if (r != ProceduralCellRole::MainHallCarpet
                     && r != ProceduralCellRole::CourtyardWalkable
@@ -675,8 +686,14 @@ bool ChessProceduralArenaGenerator::areAllSpawnsConnected(const ProceduralArenaR
 
     std::vector<std::uint8_t> visited(kCells, 0);
     std::queue<Point> q;
+    auto isWalkable = [&](int x, int y) -> bool
+    {
+        if (!battlefield.canWalk(x, y)) return false;
+        const int idx = cellIndex(x, y);
+        return result.occupiedGrid.size() != static_cast<std::size_t>(kCells) || result.occupiedGrid[idx] == 0;
+    };
     const Point start = allSpawns.front();
-    if (!battlefield.canWalk(start.x, start.y))
+    if (!isWalkable(start.x, start.y))
     {
         return false;
     }
@@ -691,7 +708,7 @@ bool ChessProceduralArenaGenerator::areAllSpawnsConnected(const ProceduralArenaR
         {
             const int nx = cur.x + d[0];
             const int ny = cur.y + d[1];
-            if (!battlefield.canWalk(nx, ny)) continue;
+            if (!isWalkable(nx, ny)) continue;
             const int idx = cellIndex(nx, ny);
             if (visited[idx]) continue;
             visited[idx] = 1;

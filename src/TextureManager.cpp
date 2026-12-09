@@ -202,13 +202,11 @@ static bool trimIconGroup(const std::string& path)
 
 static bool allowSpriteAtlasGroup(const std::string& path)
 {
-    // Keep sky panoramas, clouds, and full-map scene textures standalone for linear filtering and large sizes; pack all other small sprites into the GPU atlas.
+    // Keep sky panoramas, clouds, 2x HiDPI biome kits, and full-map ground textures standalone for linear filtering and large sizes.
     return !path.ends_with("/cloud")
         && !path.contains("/sky/")
-        && !path.ends_with("/battle-earth")
-        && !path.ends_with("/battle-ground-hd")
-        && !path.ends_with("/battle-scene-hd")
-        && !path.ends_with("/smap-scene-hd");
+        && !path.contains("/kit-")
+        && !path.ends_with("/battle-earth");
 }
 
 static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,
@@ -298,6 +296,10 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
         wrapper.tex[slot] = createNormalizedTextureFromSurface(renderer, decoded.rgba.get());
         if (!wrapper.tex[slot]) return false;
         Engine::setTextureBlendMode(wrapper.tex[slot]);
+        if (wrapper.group_info_ && wrapper.group_info_->path.contains("/kit-"))
+        {
+            SDL_SetTextureScaleMode(wrapper.tex[slot], SDL_SCALEMODE_LINEAR);
+        }
         wrapper.tex_rect[slot] = {0, 0, rgba.w, rgba.h};
         wrapper.owns_tex[slot] = true;
     }

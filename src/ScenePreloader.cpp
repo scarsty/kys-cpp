@@ -2,6 +2,7 @@
 #include "UIRenderer.h"
 #include "UiFlow.h"
 
+#include "BiomeKit.h"
 #include "ChessGameContent.h"
 #include "BattleMap.h"
 #include "BattleSceneRenderMath.h"
@@ -9,7 +10,6 @@
 #include "Engine.h"
 #include "Font.h"
 #include "GameUtil.h"
-#include "HdSceneAssets.h"
 #include "PointerInput.h"
 #include "Widget.h"
 #include "Save.h"
@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <chrono>
 #include <deque>
-#include <format>
 #include <optional>
 #include <unordered_set>
 #include <utility>
@@ -597,33 +596,15 @@ void preloadSubSceneAssets(int submapId)
         preloadTexture("smap", id);
     }
 
-    const bool fullMapHdSupported = KysChess::supportsFullMapHdCanvas(
+    const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
         Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
-    if (fullMapHdSupported && textureManager->getTextureGroup("smap-earth")->getTextureCount() > 0)
+    if (fullMapEarthSupported && textureManager->getTextureGroup("smap-earth")->getTextureCount() > 0)
     {
         preloadTexture("smap-earth", submapId);
     }
-    if (fullMapHdSupported && KysChess::hasHdSubMap(submapId)
-        && textureManager->prepareTexture("smap-scene-hd", submapId, false) == Readiness::Ready)
+    if (submapId == 53 && textureManager->prepareTexture("smap-events-hd", -1, false) == Readiness::Ready)
     {
-        if (textureManager->getTextureGroup("smap-scene-hd")->getTextureCount() > 0)
-        {
-            preloadTexture("smap-scene-hd", submapId);
-        }
-    }
-    std::vector<std::string> hdGroups;
-    if (fullMapHdSupported && KysChess::hasHdSubMap(submapId))
-    {
-        hdGroups.push_back(std::format("smap-occluders-{}", submapId));
-        hdGroups.push_back("smap-events-hd");
-    }
-    for (const std::string& groupName : hdGroups)
-    {
-        if (textureManager->prepareTexture(groupName, -1, false) != Readiness::Ready)
-        {
-            continue;
-        }
-        auto* group = textureManager->getTextureGroup(groupName);
+        auto* group = textureManager->getTextureGroup("smap-events-hd");
         for (int id = 0; id < group->getTextureCount(); ++id)
         {
             if (auto* tex = group->group_[id]; tex && tex->hasImage

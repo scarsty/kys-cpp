@@ -41,7 +41,7 @@ public:
         bool ground = false, std::uint8_t alpha = 255);
 
     void drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-        Pointf anchor, FPoint screenAnchor, std::uint8_t alpha);
+        Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale = 1.0f);
     void drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
         Pointf anchor, Pointf right, const Camera& camera, std::uint8_t alpha,
         const std::function<void()>& beforeDraw = {});
@@ -50,7 +50,7 @@ private:
     template <typename Project>
     void drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting, Pointf anchor, Pointf right,
         const Project& project, std::uint8_t alpha, float cellSize,
-        const std::function<void()>& beforeDraw = {});
+        const std::function<void()>& beforeDraw = {}, float spriteScale = 1.0f);
 
     BattleSceneRenderMath::SpriteSurfaceMesh actor_mesh_;
     BattleFogOfWar::ActorLightColumn actor_light_column_;

@@ -46,8 +46,6 @@ private:
     std::unique_ptr<KysChess::ChessMod> chess_mod_;
     CloudGroup* cloud_group_{ };
     UiRect preparation_button_{ 1032, 20, 216, 60 };
-    bool using_hd_scene_{ };
-    std::string hd_occluder_group_;
 
     void setID(int id);
     void drawBackground() override;

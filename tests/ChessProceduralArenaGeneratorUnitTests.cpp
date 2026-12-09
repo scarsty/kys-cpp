@@ -1,6 +1,5 @@
 #include "BattleSceneRenderMath.h"
 #include "ChessProceduralArenaGenerator.h"
-#include "HdSceneAssets.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -20,6 +19,7 @@ void verifyArenaInvariants(const ProceduralArenaResult& arena, int expectedAllie
 
     REQUIRE(arena.battlefield.layers.size() == static_cast<std::size_t>(kCells * 2));
     REQUIRE(arena.semanticGrid.size() == static_cast<std::size_t>(kCells));
+    REQUIRE(arena.occupiedGrid.size() == static_cast<std::size_t>(kCells));
     REQUIRE(static_cast<int>(arena.allySpawns.size()) == expectedAllies);
     REQUIRE(static_cast<int>(arena.enemySpawns.size()) == expectedEnemies);
     REQUIRE(ChessProceduralArenaGenerator::areAllSpawnsConnected(arena));
@@ -34,6 +34,7 @@ void verifyArenaInvariants(const ProceduralArenaResult& arena, int expectedAllie
         const int idx = p.y * kGrid + p.x;
         // Spawns must never land on walls or props (e.g. heroes standing on chairs)
         CHECK(arena.battlefield.layers[kCells + idx] == 0);
+        CHECK(arena.occupiedGrid[idx] == 0);
         CHECK(arena.semanticGrid[idx] != ProceduralCellRole::WallStructure);
         CHECK(arena.semanticGrid[idx] != ProceduralCellRole::PropFootprint);
         CHECK(occupiedSpawns.insert({ p.x, p.y }).second);
@@ -284,50 +285,4 @@ TEST_CASE("Paper 2.5D wall heights and adjacent edge slices prevent overlap with
     CHECK(pillarCrown.topZ == 84.0f);
     CHECK(pillarCrown.sortZ == 82.0f);
     CHECK(pillarCrown.uvBottomY == Catch::Approx(256.0f * (4.0f / 84.0f)));
-}
-
-TEST_CASE("HD scene asset registry and map layer fingerprinting validate archive provenance",
-    "[chess][hd_scene_assets]")
-{
-    CHECK(hasHdBattlefield(23));
-    CHECK_FALSE(hasHdBattlefield(0));
-    CHECK(hasHdSubMap(53));
-    CHECK_FALSE(hasHdSubMap(0));
-    CHECK_FALSE(supportsFullMapHdCanvas(4096, false));
-    CHECK(supportsFullMapHdCanvas(4608, false));
-    CHECK(supportsFullMapHdCanvas(8192, false));
-    CHECK(supportsFullMapHdCanvas(0, false));
-    CHECK_FALSE(supportsFullMapHdCanvas(8192, true));
-
-    std::vector<std::int16_t> layersA(2u * 64u * 64u, 0);
-    layersA[0] = 70;
-    layersA[4096 + 10] = 1830;
-    const auto fpA = computeBattlefieldLayerFingerprint(layersA);
-
-    auto layersB = layersA;
-    layersB[4096 + 10] = 1832;
-    const auto fpB = computeBattlefieldLayerFingerprint(layersB);
-    CHECK(fpA != fpB);
-
-    const std::string hexA = formatLayerFingerprint(fpA);
-    REQUIRE(hexA.size() == 16);
-    CHECK(hexA == "baecc3d04350c218");
-
-    const std::string manifest = "12: 0000000000000000\n23: " + hexA + "\n";
-    CHECK(matchesFingerprintManifest(manifest, 23, fpA));
-    CHECK_FALSE(matchesFingerprintManifest(manifest, 23, fpB));
-    CHECK_FALSE(matchesFingerprintManifest(manifest, 24, fpA));
-    CHECK(matchesFingerprintManifest(hexA + "\n", 23, fpA));
-    CHECK_FALSE(matchesFingerprintManifest("", 23, fpA));
-
-    // Verify submap fingerprint distinguishes any change in decoration or height layers.
-    std::array<std::int16_t, 64 * 64> earth{};
-    std::array<std::int16_t, 64 * 64> bldg{};
-    std::array<std::int16_t, 64 * 64> decor{};
-    std::array<std::int16_t, 64 * 64> bh{};
-    std::array<std::int16_t, 64 * 64> dh{};
-    const auto subFp1 = computeSubMapLayerFingerprint(earth, bldg, decor, bh, dh);
-    dh[16 * 64 + 22] = 21;
-    const auto subFp2 = computeSubMapLayerFingerprint(earth, bldg, decor, bh, dh);
-    CHECK(subFp1 != subFp2);
 }

@@ -202,19 +202,21 @@ void BattleLightingRenderer::drawSurface(Texture* texture, const BattleFogOfWar&
 template <typename Project>
 void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
     Pointf anchor, Pointf right, const Project& project, std::uint8_t alpha, float cellSize,
-    const std::function<void()>& beforeDraw)
+    const std::function<void()>& beforeDraw, float spriteScale)
 {
     if (alpha == 0 || !lighting.hasLights()) return;
-    float minLocalX = -float(texture.dx), maxLocalX = float(texture.w - texture.dx);
-    float minLocalZ = float(texture.dy - texture.h), maxLocalZ = float(texture.dy);
+    const float logicalW = float(texture.w) * spriteScale;
+    const float logicalH = float(texture.h) * spriteScale;
+    float minLocalX = -float(texture.dx), maxLocalX = logicalW - float(texture.dx);
+    float minLocalZ = float(texture.dy) - logicalH, maxLocalZ = float(texture.dy);
     if (const auto& bounds = texture.alphaBounds())
     {
         if (bounds->w == 0 || bounds->h == 0) return;
         const float pad = cellSize + 1.0f;
-        minLocalX = std::max(minLocalX, float(bounds->x - texture.dx) - pad);
-        maxLocalX = std::min(maxLocalX, float(bounds->x + bounds->w - texture.dx) + pad);
-        minLocalZ = std::max(minLocalZ, float(texture.dy - (bounds->y + bounds->h)) - pad);
-        maxLocalZ = std::min(maxLocalZ, float(texture.dy - bounds->y) + pad);
+        minLocalX = std::max(minLocalX, float(bounds->x) * spriteScale - float(texture.dx) - pad);
+        maxLocalX = std::min(maxLocalX, float(bounds->x + bounds->w) * spriteScale - float(texture.dx) + pad);
+        minLocalZ = std::max(minLocalZ, float(texture.dy) - float(bounds->y + bounds->h) * spriteScale - pad);
+        maxLocalZ = std::min(maxLocalZ, float(texture.dy) - float(bounds->y) * spriteScale + pad);
     }
     const auto left = anchor + right * minLocalX;
     const auto edge = anchor + right * maxLocalX;
@@ -225,7 +227,10 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     if (!lighting.hasLightInBounds(minimum, maximum)) return;
     // Keep arms, sleeves, and weapons inside the lit mesh, skipping only fully transparent padding.
     actor_mesh_.build(
-        {float(texture.w), float(texture.h)}, {float(texture.dx), float(texture.dy)}, cellSize, texture.alphaBounds());
+        {float(texture.w), float(texture.h)},
+        {float(texture.dx) / spriteScale, float(texture.dy) / spriteScale},
+        cellSize / spriteScale,
+        texture.alphaBounds());
     const auto& mesh = actor_mesh_;
     const auto size = mesh.local.size();
     if (size == 0) return;
@@ -235,15 +240,15 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
     bool anyDiffuse{}, anyScatter{};
     for (std::size_t column = 0; column < mesh.stride; ++column)
     {
-        const auto base = anchor + right * mesh.local[column].x;
-        lighting.prepareActorLightColumn(base.x, base.y, base.z + mesh.local.back().z,
-            base.z + mesh.local.front().z, actor_light_column_);
+        const auto base = anchor + right * (mesh.local[column].x * spriteScale);
+        lighting.prepareActorLightColumn(base.x, base.y, base.z + mesh.local.back().z * spriteScale,
+            base.z + mesh.local.front().z * spriteScale, actor_light_column_);
         if (actor_light_column_.empty())
         {
             const Color dark{0, 0, 0, alpha};
             for (std::size_t i = column; i < size; i += mesh.stride)
             {
-                actor_destination_[i] = project(base + Pointf{0, 0, mesh.local[i].z});
+                actor_destination_[i] = project(base + Pointf{0, 0, mesh.local[i].z * spriteScale});
                 diffuse_[i] = dark;
                 scatter_[i] = dark;
             }
@@ -251,7 +256,7 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
         }
         for (std::size_t i = column; i < size; i += mesh.stride)
         {
-            const auto position = base + Pointf{0, 0, mesh.local[i].z};
+            const auto position = base + Pointf{0, 0, mesh.local[i].z * spriteScale};
             actor_destination_[i] = project(position);
             auto light = actor_light_column_.sample(position.z);
             light.diffuse.a = light.scatter.a = alpha;
@@ -280,11 +285,11 @@ void BattleLightingRenderer::drawActor(TextureWarpper& texture, const BattleFogO
 }
 
 void BattleLightingRenderer::drawClassicActor(TextureWarpper& texture, const BattleFogOfWar& lighting,
-    Pointf anchor, FPoint screenAnchor, std::uint8_t alpha)
+    Pointf anchor, FPoint screenAnchor, std::uint8_t alpha, float spriteScale)
 {
     drawActor(texture, lighting, anchor, {1, 0, 0}, [=](Pointf point) -> FPoint {
         return {screenAnchor.x + point.x - anchor.x, screenAnchor.y - point.z + anchor.z};
-    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize);
+    }, alpha, BattleSceneRenderMath::ClassicActorLightCellSize, {}, spriteScale);
 }
 
 void BattleLightingRenderer::drawPaperActor(TextureWarpper& texture, const BattleFogOfWar& lighting,

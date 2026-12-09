@@ -1,15 +1,14 @@
 #include "BattleSceneMapState.h"
 
+#include "BiomeKit.h"
 #include "Engine.h"
 #include "GameUtil.h"
-#include "HdSceneAssets.h"
 #include "Scene.h"
 #include "TextureManager.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <format>
 #include <limits>
 
 namespace
@@ -31,7 +30,8 @@ void BattleSceneMapState::loadBattlefield(const KysChess::ChessBattlefieldDefini
     assert(coordCount_ > 0);
     assert(battlefield.layers.size() == static_cast<std::size_t>(2 * coordCount_ * coordCount_));
     battlefieldId_ = battlefield.id;
-    layer_fingerprint_ = KysChess::computeBattlefieldLayerFingerprint(battlefield.layers);
+    earth_extended_for_paper_ = false;
+    biome_kit_plan_ = KysChess::resolveBattlefieldBiomeKit(battlefield);
     for (int x = 0; x < coordCount_; ++x)
     {
         for (int y = 0; y < coordCount_; ++y)
@@ -50,6 +50,10 @@ bool BattleSceneMapState::isOutLine(int x, int y)
 
 bool BattleSceneMapState::isBuilding(int x, int y)
 {
+    if (biome_kit_plan_ && biome_kit_plan_->at(x, y).occupied)
+    {
+        return true;
+    }
     return buildingLayer_.data(x, y) > 0;
 }
 
@@ -105,8 +109,6 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     {
         engine->destroyTexture("earth_base");
         earth_extended_for_paper_ = false;
-        using_hd_scene_ = false;
-        hd_occluder_group_.clear();
         return;
     }
 
@@ -146,8 +148,6 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     {
         engine->destroyTexture("earth_base");
         earth_extended_for_paper_ = false;
-        using_hd_scene_ = false;
-        hd_occluder_group_.clear();
         engine->resetRenderTarget();
         return;
     }
@@ -162,6 +162,60 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     SDL_SetTextureScaleMode(earthBaseTexture, extendedForPaper ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART);
     engine->setRenderTarget(earthBaseTexture);
     engine->fillColor({ 0, 0, 0, 0 }, 0, 0, baseEarthTextureW, baseEarthTextureH, BLENDMODE_NONE);
+
+    if (biome_kit_plan_)
+    {
+        // Composite 2x HiDPI modular biome ground tiles into earth_base (including Paper 2.5D edge extension).
+        auto drawKitSprite = [&](KysChess::BiomeKitSpriteRef ref, int screenX, int screenY) {
+            if (!ref.valid())
+            {
+                return;
+            }
+            const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
+            if (textureManager->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready)
+            {
+                return;
+            }
+            auto* tex = textureManager->getTexture(group, ref.spriteId);
+            if (!tex || !tex->hasImage
+                || textureManager->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
+            {
+                return;
+            }
+            TextureManager::RenderInfo info{};
+            info.zoom_x = KysChess::kBiomeKitSpriteScale;
+            info.zoom_y = KysChess::kBiomeKitSpriteScale;
+            textureManager->renderTexture(tex, screenX, screenY, info);
+        };
+        const int extensionMargin = std::max(0, baseEarthOffsetX / (Scene::TILE_W * 2));
+        for (int sum = -extensionMargin * 2; sum <= (coordCount_ - 1 + extensionMargin) * 2; ++sum)
+        {
+            const int xMin = std::max(-extensionMargin, sum - (coordCount_ - 1 + extensionMargin));
+            const int xMax = std::min(coordCount_ - 1 + extensionMargin, sum + extensionMargin);
+            for (int ix = xMin; ix <= xMax; ++ix)
+            {
+                const int iy = sum - ix;
+                const int sx = std::clamp(ix, 0, coordCount_ - 1);
+                const int sy = std::clamp(iy, 0, coordCount_ - 1);
+                const auto& cell = biome_kit_plan_->at(sx, sy);
+                if (!cell.ground.valid())
+                {
+                    continue;
+                }
+                const auto basePos = positionOnWholeEarth(ix, iy, renderCenterX, renderCenterY);
+                const int drawX = basePos.x + baseEarthOffsetX;
+                const int drawY = basePos.y + baseEarthOffsetY;
+                drawKitSprite(cell.ground, drawX, drawY);
+                if (ix == sx && iy == sy)
+                {
+                    drawKitSprite(cell.groundOverlay, drawX, drawY);
+                }
+            }
+        }
+        earth_extended_for_paper_ = extendedForPaper;
+        engine->resetRenderTarget();
+        return;
+    }
 
     struct GroundTile
     {
@@ -360,65 +414,8 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
         renderGroundTile(tile);
     }
 
-    using_hd_scene_ = false;
-    hd_occluder_group_.clear();
     TextureWarpper* overlayTex = nullptr;
-    if (KysChess::supportsFullMapHdCanvas(maxTextureSize, GameUtil::isLegacyBrowser())
-        && KysChess::hasHdBattlefield(battlefieldId_))
-    {
-        if (extendedForPaper)
-        {
-            if (textureManager->prepareTexture("battle-ground-hd", battlefieldId_, false) == TextureManager::Availability::Ready)
-            {
-                auto* hdGroundGroup = textureManager->getTextureGroup("battle-ground-hd");
-                if (hdGroundGroup->getTextureCount() > 0
-                    && KysChess::matchesFingerprintManifest(
-                        hdGroundGroup->getFileContent("fingerprint.txt"), battlefieldId_, layer_fingerprint_))
-                {
-                    if (auto* hdGround = textureManager->getTexture("battle-ground-hd", battlefieldId_);
-                        hdGround && hdGround->hasImage
-                        && textureManager->prepareTexture(*hdGround, false) == TextureManager::Availability::Ready)
-                    {
-                        hdGround->load();
-                        if (hdGround->getTexture())
-                        {
-                            overlayTex = hdGround;
-                        }
-                    }
-                }
-            }
-        }
-        else
-        {
-            const std::string occluderGroup = std::format("battle-occluders-{}", battlefieldId_);
-            if (textureManager->prepareTexture("battle-scene-hd", battlefieldId_, false) == TextureManager::Availability::Ready
-                && textureManager->prepareTexture(occluderGroup, -1, false) == TextureManager::Availability::Ready)
-            {
-                auto* hdGroup = textureManager->getTextureGroup("battle-scene-hd");
-                auto* occGroup = textureManager->getTextureGroup(occluderGroup);
-                const bool fingerprintsValid =
-                    KysChess::matchesFingerprintManifest(
-                        hdGroup->getFileContent("fingerprint.txt"), battlefieldId_, layer_fingerprint_)
-                    && KysChess::matchesFingerprintManifest(
-                        occGroup->getFileContent("fingerprint.txt"), battlefieldId_, layer_fingerprint_);
-                auto* hdTex = hdGroup->getTextureCount() > 0
-                    ? textureManager->getTexture("battle-scene-hd", battlefieldId_)
-                    : nullptr;
-                if (fingerprintsValid && hdTex && hdTex->hasImage && occGroup->getTextureCount() > 0
-                    && textureManager->prepareTexture(*hdTex, false) == TextureManager::Availability::Ready)
-                {
-                    hdTex->load();
-                    if (hdTex->getTexture())
-                    {
-                        overlayTex = hdTex;
-                        using_hd_scene_ = true;
-                        hd_occluder_group_ = occluderGroup;
-                    }
-                }
-            }
-        }
-    }
-    if (!overlayTex && KysChess::supportsFullMapHdCanvas(maxTextureSize, GameUtil::isLegacyBrowser()))
+    if (KysChess::supportsFullMapEarthCanvas(maxTextureSize, GameUtil::isLegacyBrowser()))
     {
         auto* battleEarthGroup = textureManager->getTextureGroup("battle-earth");
         if (battleEarthGroup->getTextureCount() > 0)

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "scale": 2,
+  "webp_quality": 80,
+  "packs": {
+    "kit-palace-estate": {
+      "output_zip": "work/game-dev/resource/kit-palace-estate.zip",
+      "sources": {
+        "ground_courtyard": "../asset-sources/biome-kits/palace_estate/ground_courtyard_flagstones.jpg",
+        "ground_terrace": "../asset-sources/biome-kits/palace_estate/ground_terrace_pavers.jpg",
+        "ground_carpet": "../asset-sources/biome-kits/palace_estate/ground_crimson_carpet.jpg",
+        "elev_ext_wall": "../asset-sources/biome-kits/palace_estate/elev_ext_palace_wall.jpg",
+        "elev_balustrade": "../asset-sources/biome-kits/palace_estate/elev_marble_balustrade.jpg",
+        "elev_int_wall": "../asset-sources/biome-kits/palace_estate/elev_int_timber_wall.jpg",
+        "props_ext_3x3": "../asset-sources/biome-kits/palace_estate/props_ext_3x3.jpg",
+        "props_int_3x3": "../asset-sources/biome-kits/palace_estate/props_int_3x3.jpg",
+        "props_hero_2x2": "../asset-sources/biome-kits/palace_estate/props_hero_2x2.jpg",
+        "props_round_tables_2x1": "../asset-sources/biome-kits/palace_estate/props_round_tables_2x1.jpg"
+      }
+    },
+    "kit-shared-nature": {
+      "output_zip": "work/game-dev/resource/kit-shared-nature.zip",
+      "sources": {
+        "ground_grass": "../asset-sources/biome-kits/shared_nature/ground_garden_grass.jpg",
+        "ground_dirt": "../asset-sources/biome-kits/shared_nature/ground_garden_dirt.jpg",
+        "trees_2x2": "../asset-sources/biome-kits/shared_nature/trees_palace_2x2.jpg",
+        "props_nature_2x2": "../asset-sources/biome-kits/shared_nature/props_nature_2x2.jpg",
+        "props_ext_3x3": "../asset-sources/biome-kits/palace_estate/props_ext_3x3.jpg"
+      }
+    }
+  }
+}
