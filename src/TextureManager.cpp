@@ -202,11 +202,10 @@ static bool trimIconGroup(const std::string& path)
 
 static bool allowSpriteAtlasGroup(const std::string& path)
 {
-    // Keep sky panoramas, clouds, 2x HiDPI biome kits, and full-map ground textures standalone for linear filtering and large sizes.
+    // Keep sky panoramas, clouds, and 2x HiDPI biome kits standalone for linear filtering and large sizes.
     return !path.ends_with("/cloud")
         && !path.contains("/sky/")
-        && !path.contains("/kit-")
-        && !path.ends_with("/battle-earth");
+        && !path.contains("/kit-");
 }
 
 static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,

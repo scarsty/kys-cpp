@@ -23,6 +23,7 @@ enum class ShadowCasterKind : std::uint8_t
     LowWall,
     TallWall,
     Tree,
+    Prop,
 };
 
 ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
@@ -46,15 +47,22 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         {
             return ShadowCasterKind::LowWall;
         }
-        return ShadowCasterKind::None;
+        return ShadowCasterKind::Prop;
     case BiomeKitPack::SharedNature:
         if (ref.spriteId >= NatureKitSprite::kTreePine && ref.spriteId <= NatureKitSprite::kTreeBamboo)
         {
             return ShadowCasterKind::Tree;
         }
+        if (ref.spriteId == NatureKitSprite::kBoulderGrey
+            || ref.spriteId == NatureKitSprite::kBoulderBasin
+            || ref.spriteId == NatureKitSprite::kTaihuRock)
+        {
+            return ShadowCasterKind::Prop;
+        }
         return ShadowCasterKind::None;
     case BiomeKitPack::MountainSect:
-        if (ref.spriteId >= SectKitSprite::kWhiteWallBase && ref.spriteId < SectKitSprite::kWoodFenceBase)
+        if ((ref.spriteId >= SectKitSprite::kWhiteWallBase && ref.spriteId < SectKitSprite::kWoodFenceBase)
+            || (ref.spriteId >= SectKitSprite::kBambooWallBase && ref.spriteId <= SectKitSprite::kBambooDoorNs))
         {
             return ShadowCasterKind::TallWall;
         }
@@ -62,15 +70,30 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         {
             return ShadowCasterKind::LowWall;
         }
-        if (ref.spriteId == SectKitSprite::kTreeBroadleaf || ref.spriteId == SectKitSprite::kTreeBroadleafFlip)
+        if (ref.spriteId == SectKitSprite::kTreeBroadleaf
+            || ref.spriteId == SectKitSprite::kTreeBroadleafFlip
+            || ref.spriteId == SectKitSprite::kTreeGinkgo
+            || ref.spriteId == SectKitSprite::kTreeGinkgoFlip)
         {
             return ShadowCasterKind::Tree;
+        }
+        if ((ref.spriteId >= SectKitSprite::kCottageBed && ref.spriteId <= SectKitSprite::kCottageCabinetOpen)
+            || ref.spriteId == SectKitSprite::kBronzeCauldron
+            || ref.spriteId == SectKitSprite::kWarBanner
+            || ref.spriteId == SectKitSprite::kWarBannerFlip
+            || ref.spriteId == SectKitSprite::kTrainingDummy)
+        {
+            return ShadowCasterKind::Prop;
         }
         return ShadowCasterKind::None;
     case BiomeKitPack::SnowMountain:
         if (ref.spriteId >= SnowKitSprite::kTreeSpruce && ref.spriteId <= SnowKitSprite::kTreeHemlockFlip)
         {
             return ShadowCasterKind::Tree;
+        }
+        if (ref.spriteId >= SnowKitSprite::kBoulderLarge && ref.spriteId <= SnowKitSprite::kBoulderSmall)
+        {
+            return ShadowCasterKind::Prop;
         }
         return ShadowCasterKind::None;
     case BiomeKitPack::MountainCave:
@@ -285,30 +308,74 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
     BattleAtmosphereProfile p;
     switch (battlefieldId)
     {
-    case 0:    // Snow Mountain Sect
+    case 0:    // Snow Mountain Sect — brisk alpine snow flurries + icy drifting clouds
         p.preset = BattleAtmospherePreset::SnowMountain;
         p.weather = BattleWeatherKind::SnowFlurries;
-        p.castShadowColor = { 34, 60, 108, 255 };
-        p.tallWallShadowAlpha = 54;
-        p.lowWallShadowAlpha = 38;
-        p.treeShadowAlpha = 60;
+        p.castShadowColor = { 24, 46, 92, 255 };
+        p.tallWallShadowAlpha = 132;
+        p.lowWallShadowAlpha = 94;
+        p.treeShadowAlpha = 124;
+        p.propShadowAlpha = 104;
         p.enableCloudShadows = true;
         p.cloudSunColor = { 255, 255, 255, 255 };
-        p.cloudShadeColor = { 202, 218, 242, 255 };
-        p.cloudScrollX = 22.0f;
-        p.cloudScrollY = 9.0f;
-        p.sunShaftColor = { 226, 242, 255, 255 };
-        p.sunShaftAlpha = 16;
+        p.cloudShadeColor = { 188, 208, 238, 255 };
+        p.cloudScrollX = 26.0f;
+        p.cloudScrollY = 11.0f;
+        p.sunShaftColor = { 222, 240, 255, 255 };
+        p.sunShaftAlpha = 20;
         p.sunShaftCount = 3;
+        p.aerialRayAlpha = 22;
+        p.aerialRayCount = 4;
         p.particleCount = 52;
         break;
-    case 16:   // Treasure Cavern
+    case 5:    // Kongtong Whitewall — cool misty mountain courtyard with intermittent light drizzle
+        p.preset = BattleAtmospherePreset::MistyMountainRain;
+        p.weather = BattleWeatherKind::MountainMistRain;
+        p.castShadowColor = { 16, 26, 46, 255 };
+        p.tallWallShadowAlpha = 132;
+        p.lowWallShadowAlpha = 94;
+        p.treeShadowAlpha = 120;
+        p.propShadowAlpha = 104;
+        p.enableCloudShadows = true;
+        p.cloudSunColor = { 244, 250, 255, 255 };
+        p.cloudShadeColor = { 174, 190, 214, 255 };
+        p.cloudScrollX = 22.0f;
+        p.cloudScrollY = 9.0f;
+        p.sunShaftColor = { 218, 238, 252, 255 };
+        p.sunShaftAlpha = 18;
+        p.sunShaftCount = 3;
+        p.aerialRayAlpha = 20;
+        p.aerialRayCount = 3;
+        p.particleCount = 44;
+        break;
+    case 10:   // Taishan Sect — warm golden-dusk mountain ridge with sweeping clouds
+        p.preset = BattleAtmospherePreset::SunsetRidge;
+        p.weather = BattleWeatherKind::ForestLeaves;
+        p.castShadowColor = { 24, 14, 38, 255 };
+        p.tallWallShadowAlpha = 152;
+        p.lowWallShadowAlpha = 108;
+        p.treeShadowAlpha = 138;
+        p.propShadowAlpha = 116;
+        p.enableCloudShadows = true;
+        p.cloudSunColor = { 255, 240, 218, 255 };
+        p.cloudShadeColor = { 196, 174, 198, 255 };
+        p.cloudScrollX = 24.0f;
+        p.cloudScrollY = 10.0f;
+        p.sunShaftColor = { 255, 206, 142, 255 };
+        p.sunShaftAlpha = 28;
+        p.sunShaftCount = 4;
+        p.aerialRayAlpha = 32;
+        p.aerialRayCount = 4;
+        p.particleCount = 26;
+        break;
+    case 16:   // Treasure Cavern — warm flickering torch pools + cavern dust
         p.preset = BattleAtmospherePreset::TreasureCavern;
         p.weather = BattleWeatherKind::CavernDust;
         p.castShadowColor = { 6, 10, 18, 255 };
-        p.tallWallShadowAlpha = 76;
-        p.lowWallShadowAlpha = 48;
-        p.treeShadowAlpha = 60;
+        p.tallWallShadowAlpha = 160;
+        p.lowWallShadowAlpha = 108;
+        p.treeShadowAlpha = 124;
+        p.propShadowAlpha = 122;
         p.enableCloudShadows = false;
         p.cloudSunColor = { 224, 226, 232, 255 };
         p.cloudShadeColor = { 172, 186, 212, 255 };
@@ -316,58 +383,138 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
         p.sunShaftColor = { 255, 186, 98, 255 };
         p.sunShaftAlpha = 0;
         p.sunShaftCount = 0;
+        p.aerialRayAlpha = 0;
+        p.aerialRayCount = 0;
+        p.enableDynamicWeatherCycle = false;
         p.particleCount = 26;
         break;
-    case 20:   // Emei Temple Hall
+    case 20:   // Emei Temple Hall — interior clerestory sunbeams + rising incense
         p.preset = BattleAtmospherePreset::TempleHall;
         p.weather = BattleWeatherKind::TempleIncense;
-        p.castShadowColor = { 22, 24, 40, 255 };
-        p.tallWallShadowAlpha = 64;
-        p.lowWallShadowAlpha = 42;
-        p.treeShadowAlpha = 64;
+        p.castShadowColor = { 14, 16, 32, 255 };
+        p.tallWallShadowAlpha = 148;
+        p.lowWallShadowAlpha = 104;
+        p.treeShadowAlpha = 130;
+        p.propShadowAlpha = 118;
         p.enableCloudShadows = false;
         p.sunShaftColor = { 255, 236, 192, 255 };
-        p.sunShaftAlpha = 22;
+        p.sunShaftAlpha = 26;
         p.sunShaftCount = 4;
-        p.particleCount = 20;
+        p.aerialRayAlpha = 28;
+        p.aerialRayCount = 4;
+        p.enableDynamicWeatherCycle = false;
+        p.particleCount = 22;
         break;
-    case 4:    // Wood Fence Yard
-    case 24:   // Forest Clearing
+    case 4:    // Wood Fence Yard — warm autumn courtyard breeze
+    case 24:   // Forest Clearing — deep sunlit dappled woods
         p.preset = BattleAtmospherePreset::ForestBreeze;
         p.weather = BattleWeatherKind::ForestLeaves;
-        p.castShadowColor = { 16, 28, 42, 255 };
-        p.tallWallShadowAlpha = 56;
-        p.lowWallShadowAlpha = 40;
-        p.treeShadowAlpha = 72;
+        p.castShadowColor = { 12, 20, 34, 255 };
+        p.tallWallShadowAlpha = 144;
+        p.lowWallShadowAlpha = 102;
+        p.treeShadowAlpha = 136;
+        p.propShadowAlpha = 114;
         p.enableCloudShadows = true;
         p.cloudSunColor = { 255, 252, 244, 255 };
-        p.cloudShadeColor = { 202, 212, 226, 255 };
-        p.cloudScrollX = 16.0f;
-        p.cloudScrollY = 7.0f;
-        p.sunShaftColor = { 255, 244, 208, 255 };
-        p.sunShaftAlpha = 18;
-        p.sunShaftCount = 3;
-        p.particleCount = 24;
+        p.cloudShadeColor = { 184, 198, 216, 255 };
+        p.cloudScrollX = 18.0f;
+        p.cloudScrollY = 8.0f;
+        p.sunShaftColor = { 255, 244, 204, 255 };
+        p.sunShaftAlpha = (battlefieldId == 24) ? 28 : 24;
+        p.sunShaftCount = (battlefieldId == 24) ? 4 : 3;
+        p.aerialRayAlpha = (battlefieldId == 24) ? 32 : 26;
+        p.aerialRayCount = (battlefieldId == 24) ? 5 : 4;
+        p.particleCount = 28;
         break;
-    default:   // Sunlit Courtyards & Palace (Fields 5, 8, 10, 21, 23, etc.)
+    default:   // Sunlit Courtyards & Palace (Fields 8, 21, 23, etc.)
         p.preset = BattleAtmospherePreset::SunlitCourtyard;
-        p.weather = BattleWeatherKind::CourtyardMotesAndLeaves;
-        p.castShadowColor = { 16, 26, 44, 255 };
-        p.tallWallShadowAlpha = 58;
-        p.lowWallShadowAlpha = 42;
-        p.treeShadowAlpha = 68;
+        p.weather = (battlefieldId == 8) ? BattleWeatherKind::TempleIncense : BattleWeatherKind::CourtyardMotesAndLeaves;
+        p.castShadowColor = { 12, 20, 36, 255 };
+        p.tallWallShadowAlpha = 146;
+        p.lowWallShadowAlpha = 104;
+        p.treeShadowAlpha = 134;
+        p.propShadowAlpha = 116;
         p.enableCloudShadows = true;
         p.cloudSunColor = { 255, 253, 246, 255 };
-        p.cloudShadeColor = { 206, 214, 230, 255 };
-        p.cloudScrollX = 14.0f;
-        p.cloudScrollY = 6.0f;
-        p.sunShaftColor = { 255, 242, 206, 255 };
-        p.sunShaftAlpha = 17;
+        p.cloudShadeColor = { 188, 198, 218, 255 };
+        p.cloudScrollX = 16.0f;
+        p.cloudScrollY = 7.0f;
+        p.sunShaftColor = (battlefieldId == 8) ? SDL_Color{ 255, 234, 186, 255 } : SDL_Color{ 255, 242, 206, 255 };
+        p.sunShaftAlpha = (battlefieldId == 8) ? 26 : 22;
         p.sunShaftCount = 3;
-        p.particleCount = 18;
+        p.aerialRayAlpha = (battlefieldId == 8) ? 30 : 24;
+        p.aerialRayCount = 4;
+        p.particleCount = (battlefieldId == 8) ? 24 : 20;
         break;
     }
     return p;
+}
+
+BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(int submapId)
+{
+    BattleAtmosphereProfile p = profileForBattlefield(24);
+    if (submapId == 53)
+    {
+        p.preset = BattleAtmospherePreset::BambooHermitage;
+        p.weather = BattleWeatherKind::ForestLeaves;
+        p.cloudSunColor = { 255, 253, 244, 255 };
+        p.cloudShadeColor = { 186, 204, 214, 255 };
+        p.cloudScrollX = 14.0f;
+        p.cloudScrollY = 6.0f;
+        p.sunShaftColor = { 252, 246, 206, 255 };
+        p.sunShaftAlpha = 22;
+        p.sunShaftCount = 3;
+        p.aerialRayAlpha = 26;
+        p.aerialRayCount = 4;
+        p.particleCount = 22;
+    }
+    return p;
+}
+
+BattleAtmosphereDynamicState BattleAtmosphere::evaluateDynamicState(
+    const BattleAtmosphereProfile& profile,
+    double timeSeconds)
+{
+    BattleAtmosphereDynamicState state{};
+    if (!profile.enableDynamicWeatherCycle)
+    {
+        state.sunlightFactor = 1.0f;
+        state.cloudCover = 0.0f;
+        state.windGust = 1.0f;
+        state.rainIntensity = 0.0f;
+        return state;
+    }
+
+    // Smooth multi-frequency cloud/sunshine cycle (~38s primary wave, ~67s secondary modulation) with zero clock jumps.
+    const float cloudWave = 0.5f
+        + 0.34f * sinWrapped(timeSeconds, 0.165, 0.4)
+        + 0.16f * sinWrapped(timeSeconds, 0.094, 2.1);
+    state.cloudCover = std::clamp(cloudWave, 0.0f, 1.0f);
+
+    // Passing clouds dim sunbeams and soften cast shadows; sunlit clearings sharpen both visibly.
+    state.sunlightFactor = std::clamp(1.22f - 0.72f * state.cloudCover, 0.45f, 1.22f);
+
+    // Periodic wind gusts accelerate drifting leaves, snow flurries, and rain streaks.
+    // Exact product-to-sum analytical antiderivative keeps particle advection C-infinity smooth even past 10 hours.
+    constexpr double kGustW1 = 0.28;
+    constexpr double kGustP1 = 1.1;
+    constexpr double kGustW2 = 0.13;
+    constexpr double kGustP2 = 0.7;
+    const float gustWave = 0.5f + 0.5f * sinWrapped(timeSeconds, kGustW1, kGustP1)
+        * (0.65f + 0.35f * cosWrapped(timeSeconds, kGustW2, kGustP2));
+    state.windGust = 0.72f + 1.08f * gustWave;
+    state.windDisplacement = static_cast<float>(-0.54 * (
+        (0.65 / kGustW1) * static_cast<double>(cosWrapped(timeSeconds, kGustW1, kGustP1))
+        + (0.175 / (kGustW1 + kGustW2)) * static_cast<double>(cosWrapped(timeSeconds, kGustW1 + kGustW2, kGustP1 + kGustP2))
+        + (0.175 / (kGustW1 - kGustW2)) * static_cast<double>(cosWrapped(timeSeconds, kGustW1 - kGustW2, kGustP1 - kGustP2))));
+
+    if (profile.weather == BattleWeatherKind::MountainMistRain)
+    {
+        // Showers wax and wane as cloud cover deepens (peaks during overcast spells, clears to mist in sunbreaks).
+        const float rawRain = std::clamp((state.cloudCover - 0.28f) / 0.52f, 0.0f, 1.0f);
+        state.rainIntensity = rawRain * rawRain * (3.0f - 2.0f * rawRain);
+    }
+    return state;
 }
 
 void BattleAtmosphere::buildCastShadows(
@@ -376,13 +523,17 @@ void BattleAtmosphere::buildCastShadows(
     Point cameraCell,
     int viewWidthRegion,
     int viewSumRegion,
-    std::vector<BattleCastShadow>& outShadows)
+    std::vector<BattleCastShadow>& outShadows,
+    std::span<const std::int16_t> buildingHeights,
+    int heightPixelScale)
 {
     outShadows.clear();
     auto inBounds = [](int x, int y) { return x >= 0 && x < kGrid && y >= 0 && y < kGrid; };
     auto isBlockedNeighbor = [&](int x, int y) {
         return inBounds(x, y) && isWallOrSolidRock(plan.at(x, y).foregroundPrimary);
     };
+    const bool hasHeights = buildingHeights.size() >= static_cast<std::size_t>(BiomeKitScenePlan::kCellCount)
+        && heightPixelScale > 0;
 
     for (int sum = -viewSumRegion - 4; sum <= viewSumRegion + 16; ++sum)
     {
@@ -401,47 +552,99 @@ void BattleAtmosphere::buildCastShadows(
                 continue;
             }
 
-            const float gx = static_cast<float>(x) + 0.5f;
-            const float gy = static_cast<float>(y) + 0.5f;
+            // Integer grid coordinates (x, y) project directly to the center of isometric tile (x, y).
+            const float gx = static_cast<float>(x);
+            const float gy = static_cast<float>(y);
+            float elevPx = 0.0f;
+            if (hasHeights)
+            {
+                const int bh = static_cast<int>(buildingHeights[static_cast<std::size_t>(y * kGrid + x)]) * heightPixelScale;
+                if (bh > 2)
+                {
+                    elevPx = static_cast<float>(bh);
+                }
+            }
 
             if (kind == ShadowCasterKind::Tree)
             {
                 outShadows.push_back({
-                    .gridX = gx + 0.85f,
-                    .gridY = gy - 0.05f,
-                    .halfGridX = 1.45f,
-                    .halfGridY = 1.45f,
+                    .shape = BattleShadowShape::RadialEllipse,
+                    .gridX = gx + 0.78f,
+                    .gridY = gy + 0.12f,
+                    .halfGridX = 1.48f,
+                    .halfGridY = 1.32f,
+                    .elevationPx = elevPx,
                     .alpha = profile.treeShadowAlpha,
                 });
             }
-            else if (kind == ShadowCasterKind::TallWall)
+            else if (kind == ShadowCasterKind::Prop)
             {
-                // Cast directional shadow only when the down-right (E or S) side opens onto floor.
-                if (isBlockedNeighbor(x + 1, y) && isBlockedNeighbor(x, y + 1))
-                {
-                    continue;
-                }
                 outShadows.push_back({
-                    .gridX = gx + 0.65f,
-                    .gridY = gy - 0.05f,
-                    .halfGridX = 0.95f,
-                    .halfGridY = 0.95f,
-                    .alpha = profile.tallWallShadowAlpha,
+                    .shape = BattleShadowShape::RadialEllipse,
+                    .gridX = gx + 0.14f,
+                    .gridY = gy + 0.08f,
+                    .halfGridX = 0.58f,
+                    .halfGridY = 0.52f,
+                    .elevationPx = elevPx,
+                    .alpha = profile.propShadowAlpha,
                 });
             }
-            else if (kind == ShadowCasterKind::LowWall)
+            else if (kind == ShadowCasterKind::TallWall || kind == ShadowCasterKind::LowWall)
             {
-                if (isBlockedNeighbor(x + 1, y) && isBlockedNeighbor(x, y + 1))
+                const bool hasN = isBlockedNeighbor(x, y - 1);
+                const bool hasE = isBlockedNeighbor(x + 1, y);
+                const bool hasS = isBlockedNeighbor(x, y + 1);
+                const bool hasW = isBlockedNeighbor(x - 1, y);
+                if (hasE && hasS)
                 {
                     continue;
                 }
-                outShadows.push_back({
-                    .gridX = gx + 0.38f,
-                    .gridY = gy - 0.03f,
-                    .halfGridX = 0.68f,
-                    .halfGridY = 0.68f,
-                    .alpha = profile.lowWallShadowAlpha,
-                });
+                const bool isTall = (kind == ShadowCasterKind::TallWall);
+                const float hw = isTall ? 0.22f : 0.14f;
+                // Tuck the shadow origin slightly under the wall plinth so no bright hairline ever separates wall and shadow.
+                const float tuck = 0.10f;
+                const std::uint8_t baseAlpha = isTall ? profile.tallWallShadowAlpha : profile.lowWallShadowAlpha;
+                const float castLenE = isTall ? 1.65f : 0.85f;
+                const float castSkewE = isTall ? 0.36f : 0.20f;
+                const float castLenS = isTall ? 1.25f : 0.68f;
+                const float castSkewS = isTall ? 0.36f : 0.20f;
+
+                // East-facing wall edge (+X): extrudes seamlessly along continuous NS runs with zero seams.
+                if (!hasE)
+                {
+                    const float baseX = gx + hw - tuck;
+                    const float v0 = hasN ? (gy - 0.5f) : (gy - hw);
+                    const float v1 = hasS ? (gy + 0.5f) : (gy + hw);
+                    outShadows.push_back({
+                        .shape = BattleShadowShape::WallStrip,
+                        .edgeX0 = baseX,
+                        .edgeY0 = v0,
+                        .edgeX1 = baseX,
+                        .edgeY1 = v1,
+                        .castDx = castLenE + tuck,
+                        .castDy = castSkewE,
+                        .elevationPx = elevPx,
+                        .alpha = baseAlpha,
+                    });
+                }
+                // South-facing wall edge (+Y): extrudes seamlessly along continuous EW runs into the room/courtyard.
+                if (!hasS)
+                {
+                    const float baseY = gy + hw - tuck;
+                    const float u0 = hasW ? (gx - 0.5f) : (gx - hw);
+                    const float u1 = hasE ? (gx + 0.5f) : (gx + hw);
+                    outShadows.push_back({
+                        .shape = BattleShadowShape::WallStrip,
+                        .edgeX0 = u0,
+                        .edgeY0 = baseY,
+                        .edgeX1 = u1,
+                        .edgeY1 = baseY,
+                        .castDx = castSkewS,
+                        .castDy = castLenS + tuck,
+                        .elevationPx = elevPx,
+                        .alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f)),
+                    });
+                }
             }
         }
     }
@@ -450,20 +653,68 @@ void BattleAtmosphere::buildCastShadows(
 void BattleAtmosphere::buildCastShadowQuads(
     std::span<const BattleCastShadow> shadows,
     const BattleAtmosphereProfile& profile,
-    std::vector<BattleGroundQuad>& outQuads)
+    std::vector<BattleGroundQuad>& outQuads,
+    float shadowIntensityScale)
 {
     outQuads.clear();
     outQuads.reserve(shadows.size());
+    const float clampedScale = std::clamp(shadowIntensityScale, 0.35f, 1.25f);
+    // Left half of the 128x64 shadow atlas [0..62]/128 holds the soft radial ellipse;
+    // right half [67..126.5]/128 holds the crisp architectural wall-shadow gradient strip.
+    constexpr float kRadialU0 = 0.5f / 128.0f;
+    constexpr float kRadialU1 = 61.5f / 128.0f;
+    constexpr float kStripUBase = 67.0f / 128.0f;
+    constexpr float kStripUTip = 126.5f / 128.0f;
     for (const auto& s : shadows)
     {
-        pushClampedGridQuad(
-            outQuads,
-            s.gridX - s.halfGridX,
-            s.gridX + s.halfGridX,
-            s.gridY - s.halfGridY,
-            s.gridY + s.halfGridY,
-            0.0f, 1.0f, 0.0f, 1.0f,
-            toFColor(profile.castShadowColor, s.alpha));
+        const auto scaledAlpha = static_cast<std::uint8_t>(
+            std::clamp(std::lround(static_cast<float>(s.alpha) * clampedScale), 0L, 255L));
+        const SDL_FColor col = toFColor(profile.castShadowColor, scaledAlpha);
+        const std::size_t before = outQuads.size();
+        if (s.shape == BattleShadowShape::RadialEllipse)
+        {
+            pushClampedGridQuad(
+                outQuads,
+                s.gridX - s.halfGridX,
+                s.gridX + s.halfGridX,
+                s.gridY - s.halfGridY,
+                s.gridY + s.halfGridY,
+                kRadialU0, kRadialU1, 0.0f, 1.0f,
+                col);
+        }
+        else
+        {
+            const std::array<float, 4> gx{
+                std::clamp(s.edgeX0, 0.0f, kGridF),
+                std::clamp(s.edgeX0 + s.castDx, 0.0f, kGridF),
+                std::clamp(s.edgeX1 + s.castDx, 0.0f, kGridF),
+                std::clamp(s.edgeX1, 0.0f, kGridF),
+            };
+            const std::array<float, 4> gy{
+                std::clamp(s.edgeY0, 0.0f, kGridF),
+                std::clamp(s.edgeY0 + s.castDy, 0.0f, kGridF),
+                std::clamp(s.edgeY1 + s.castDy, 0.0f, kGridF),
+                std::clamp(s.edgeY1, 0.0f, kGridF),
+            };
+            BattleGroundQuad q{};
+            for (std::size_t k = 0; k < 4; ++k)
+            {
+                q.wx[k] = (-gy[k] + gx[k] + kGridF) * kTileWF;
+                q.wy90[k] = (gy[k] + gx[k]) * kTileWF;
+            }
+            q.u = { kStripUBase, kStripUTip, kStripUTip, kStripUBase };
+            q.v = { 0.5f, 0.5f, 0.5f, 0.5f };
+            q.color = col;
+            outQuads.push_back(q);
+        }
+        if (s.elevationPx != 0.0f && outQuads.size() > before)
+        {
+            // Screen Y is wy90 * 0.5, so subtracting 2 * elevationPx lifts the shadow flush onto elevated submap decks.
+            for (float& wy : outQuads.back().wy90)
+            {
+                wy -= s.elevationPx * 2.0f;
+            }
+        }
     }
 }
 
@@ -504,7 +755,7 @@ void BattleAtmosphere::buildCavernTorchQuads(
                 gx + radiusTiles,
                 gy - radiusTiles,
                 gy + radiusTiles,
-                0.0f, 1.0f, 0.0f, 1.0f,
+                0.5f / 128.0f, 61.5f / 128.0f, 0.0f, 1.0f,
                 toFColor({ 255, 176, 88, 255 }, alpha));
         }
     }
@@ -521,6 +772,7 @@ void BattleAtmosphere::buildSunShaftQuads(
         return;
     }
     // Subdivided diagonal NW->SE ground sunlight bands strictly inside [0, 64] x [0, 64].
+    const auto dyn = evaluateDynamicState(profile, timeSeconds);
     constexpr int kSegments = 8;
     constexpr float kSegStep = kGridF / static_cast<float>(kSegments);
     outQuads.reserve(static_cast<std::size_t>(profile.sunShaftCount * kSegments));
@@ -528,10 +780,10 @@ void BattleAtmosphere::buildSunShaftQuads(
     for (int i = 0; i < profile.sunShaftCount; ++i)
     {
         const float frac = (static_cast<float>(i) + 0.5f) / static_cast<float>(profile.sunShaftCount);
-        const float swayTiles = sinWrapped(timeSeconds, 0.22, static_cast<double>(i) * 1.9) * 1.6f;
+        const float swayTiles = sinWrapped(timeSeconds, 0.24, static_cast<double>(i) * 1.9) * 2.4f;
         const float centerY = 6.0f + frac * 52.0f + swayTiles;
         const float halfY = 4.6f + 1.1f * static_cast<float>(i % 2);
-        const float breathe = 0.78f + 0.22f * sinWrapped(timeSeconds, 0.45, static_cast<double>(i) * 2.3);
+        const float breathe = (0.76f + 0.24f * sinWrapped(timeSeconds, 0.45, static_cast<double>(i) * 2.3)) * dyn.sunlightFactor;
         const auto alpha = static_cast<std::uint8_t>(
             std::clamp(static_cast<float>(profile.sunShaftAlpha) * breathe, 0.0f, 255.0f));
         const SDL_FColor col = toFColor(profile.sunShaftColor, alpha);
@@ -618,11 +870,19 @@ void BattleAtmosphere::appendCloudShadowGeometry(
     constexpr double kTileWorldHD = 540.0;
     constexpr float kTileWorldW = static_cast<float>(kTileWorldWD);
     constexpr float kTileWorldH = static_cast<float>(kTileWorldHD);
+    const auto dyn = evaluateDynamicState(profile, timeSeconds);
     const double scrollX = wrapPositiveD(timeSeconds * static_cast<double>(profile.cloudScrollX), kTileWorldWD);
     const double scrollY = wrapPositiveD(timeSeconds * static_cast<double>(profile.cloudScrollY), kTileWorldHD);
     const float offX = static_cast<float>(wrapPositiveD(static_cast<double>(worldOriginX) - scrollX, kTileWorldWD));
     const float offY = static_cast<float>(wrapPositiveD(static_cast<double>(worldOriginY) - scrollY, kTileWorldHD));
-    const SDL_FColor white{ 1.0f, 1.0f, 1.0f, 1.0f };
+    // Deepen overall cloud shade slightly when live cloud cover crests, lifting cleanly during sunbreaks.
+    const float overcastDim = 1.0f - 0.12f * dyn.cloudCover;
+    const SDL_FColor cloudTint{
+        overcastDim,
+        overcastDim * (1.0f - 0.01f * dyn.cloudCover),
+        std::min(1.0f, overcastDim + 0.03f * dyn.cloudCover),
+        1.0f,
+    };
 
     for (float y = -offY; y < viewH; y += kTileWorldH)
     {
@@ -635,8 +895,67 @@ void BattleAtmosphere::appendCloudShadowGeometry(
                 { x + kTileWorldW, y + kTileWorldH },
                 { x, y + kTileWorldH },
                 { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
-                white);
+                cloudTint);
         }
+    }
+}
+
+void BattleAtmosphere::appendAerialSunRayGeometry(
+    const BattleAtmosphereProfile& profile,
+    float viewW,
+    float viewH,
+    float worldOriginX,
+    float worldOriginY,
+    double timeSeconds,
+    std::vector<SDL_Vertex>& vertices,
+    std::vector<int>& indices)
+{
+    if (profile.aerialRayCount <= 0 || profile.aerialRayAlpha == 0 || viewW <= 0.0f || viewH <= 0.0f)
+    {
+        return;
+    }
+    const auto dyn = evaluateDynamicState(profile, timeSeconds);
+    // Volumetric diagonal shafts angling from upper-left down-right, sweeping gently across the scene.
+    const double spanX = static_cast<double>(viewW) + 360.0;
+    const float rayLen = viewH * 1.18f;
+    const float dirX = 0.56f;
+    const float dirY = 0.83f;
+    const float perpX = -dirY;
+    const float perpY = dirX;
+
+    for (int i = 0; i < profile.aerialRayCount; ++i)
+    {
+        const float frac = (static_cast<float>(i) + 0.35f) / static_cast<float>(profile.aerialRayCount);
+        const double drift = wrapPositiveD(timeSeconds * (12.0 + static_cast<double>(i % 2) * 5.0), spanX);
+        const double rawTopX = static_cast<double>(frac) * spanX + drift
+            - static_cast<double>(worldOriginX) * 0.22
+            - static_cast<double>(worldOriginY) * 0.08
+            + static_cast<double>(sinWrapped(timeSeconds, 0.26, static_cast<double>(i) * 1.7)) * 42.0;
+        const float topX = static_cast<float>(wrapPositiveD(rawTopX, spanX)) - 220.0f;
+        const float topY = -viewH * 0.12f;
+        const float halfTop = 44.0f + 16.0f * static_cast<float>(i % 2);
+        const float halfBot = halfTop * 1.85f;
+
+        const float pulse = (0.68f + 0.32f * sinWrapped(timeSeconds, 0.42, static_cast<double>(i) * 2.1))
+            * dyn.sunlightFactor;
+        const auto alpha = static_cast<std::uint8_t>(
+            std::clamp(static_cast<float>(profile.aerialRayAlpha) * pulse, 0.0f, 255.0f));
+        if (alpha == 0)
+        {
+            continue;
+        }
+        const SDL_FColor col = toFColor(profile.sunShaftColor, alpha);
+        const float botX = topX + dirX * rayLen;
+        const float botY = topY + dirY * rayLen;
+
+        pushQuad(
+            vertices, indices,
+            { topX - perpX * halfTop, topY - perpY * halfTop },
+            { topX + perpX * halfTop, topY + perpY * halfTop },
+            { botX + perpX * halfBot, botY + perpY * halfBot },
+            { botX - perpX * halfBot, botY - perpY * halfBot },
+            { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f },
+            col);
     }
 }
 
@@ -654,9 +973,11 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
     {
         return;
     }
+    const auto dyn = evaluateDynamicState(profile, timeSeconds);
     const float pad = 28.0f;
     const double spanW = static_cast<double>(viewW) + static_cast<double>(pad) * 2.0;
     const double spanH = static_cast<double>(viewH) + static_cast<double>(pad) * 2.0;
+    const float glyphU = 1.0f / static_cast<float>(kWeatherAtlasGlyphs);
 
     for (int i = 0; i < profile.particleCount; ++i)
     {
@@ -670,13 +991,15 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
         double vy = 0.0;
         double swayAmp = 0.0;
         double swayFreq = 0.0;
-        float size = 4.0f;
+        float sizeX = 4.0f;
+        float sizeY = 4.0f;
         float angle = 0.0f;
         int glyph = 0;
         SDL_Color tint{ 255, 255, 255, 255 };
         std::uint8_t alpha = 140;
         double parallax = 0.45;
 
+        bool windDriven = false;
         switch (profile.weather)
         {
         case BattleWeatherKind::SnowFlurries:
@@ -684,13 +1007,51 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
             const bool nearLayer = (i % 3 == 0);
             vx = nearLayer ? (28.0 + r2 * 20.0) : (14.0 + r2 * 12.0);
             vy = nearLayer ? (48.0 + r3 * 24.0) : (26.0 + r3 * 16.0);
-            swayAmp = nearLayer ? 18.0 : 10.0;
+            swayAmp = (nearLayer ? 18.0 : 10.0) * dyn.windGust;
             swayFreq = 1.2 + r2 * 1.1;
-            size = nearLayer ? (5.5f + r3 * 3.0f) : (3.2f + r3 * 1.8f);
+            sizeX = sizeY = nearLayer ? (5.5f + r3 * 3.0f) : (3.2f + r3 * 1.8f);
             glyph = nearLayer ? 3 : 0;
             tint = nearLayer ? SDL_Color{ 246, 250, 255, 255 } : SDL_Color{ 218, 232, 248, 255 };
             alpha = nearLayer ? 185 : 135;
             parallax = nearLayer ? 0.65 : 0.35;
+            windDriven = true;
+            break;
+        }
+        case BattleWeatherKind::MountainMistRain:
+        {
+            const bool isRainDrop = (i % 4 != 0);
+            if (isRainDrop)
+            {
+                if (dyn.rainIntensity < 0.04f)
+                {
+                    continue;
+                }
+                vx = 76.0 + r2 * 36.0;
+                vy = 320.0 + r3 * 140.0;
+                swayAmp = 2.0;
+                swayFreq = 0.8;
+                sizeX = 2.6f;
+                sizeY = 18.0f + r3 * 10.0f;
+                angle = -0.24f * dyn.windGust;
+                glyph = 4;
+                tint = { 206, 224, 244, 255 };
+                alpha = static_cast<std::uint8_t>(std::clamp(138.0f * dyn.rainIntensity, 0.0f, 255.0f));
+                parallax = 0.55;
+                windDriven = true;
+            }
+            else
+            {
+                vx = 12.0 + r2 * 10.0;
+                vy = 3.0 + r3 * 5.0;
+                swayAmp = 14.0;
+                swayFreq = 0.65 + r2 * 0.4;
+                sizeX = sizeY = 18.0f + r3 * 14.0f;
+                glyph = 0;
+                tint = { 226, 238, 250, 255 };
+                alpha = static_cast<std::uint8_t>(26 + 22 * dyn.cloudCover);
+                parallax = 0.30;
+                windDriven = true;
+            }
             break;
         }
         case BattleWeatherKind::ForestLeaves:
@@ -701,13 +1062,16 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
             {
                 vx = 18.0 + r2 * 16.0;
                 vy = 14.0 + r3 * 12.0;
-                swayAmp = 22.0;
+                swayAmp = 22.0 * dyn.windGust;
                 swayFreq = 1.4 + r2 * 0.9;
-                size = 6.2f + r3 * 2.8f;
+                sizeX = sizeY = 6.2f + r3 * 2.8f;
                 angle = static_cast<float>(wrapPositiveD(timeSeconds * (1.2 + r2), kTwoPiD) + r0 * kTwoPiD);
                 glyph = (i % 4 == 0) ? 2 : 1;
-                tint = (i % 4 == 0) ? SDL_Color{ 238, 198, 128, 255 } : SDL_Color{ 208, 134, 72, 255 };
+                tint = (profile.preset == BattleAtmospherePreset::BambooHermitage)
+                    ? SDL_Color{ 138, 186, 108, 255 }
+                    : ((i % 4 == 0) ? SDL_Color{ 238, 198, 128, 255 } : SDL_Color{ 208, 134, 72, 255 });
                 alpha = 165;
+                windDriven = true;
             }
             else
             {
@@ -715,10 +1079,11 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
                 vy = 2.0 + r3 * 4.0;
                 swayAmp = 10.0;
                 swayFreq = 0.7 + r2 * 0.6;
-                size = 2.8f + r3 * 1.8f;
+                sizeX = sizeY = 2.8f + r3 * 1.8f;
                 glyph = 0;
                 tint = { 255, 246, 214, 255 };
                 alpha = static_cast<std::uint8_t>(68 + 42 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.8, r1 * kTwoPiD)));
+                windDriven = true;
             }
             break;
         }
@@ -727,7 +1092,7 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
             vy = -3.0 - r3 * 4.0;
             swayAmp = 8.0;
             swayFreq = 0.6 + r2 * 0.5;
-            size = 2.6f + r3 * 2.0f;
+            sizeX = sizeY = 2.6f + r3 * 2.0f;
             glyph = 0;
             tint = (i % 3 == 0) ? SDL_Color{ 255, 206, 132, 255 } : SDL_Color{ 176, 194, 214, 255 };
             alpha = static_cast<std::uint8_t>(56 + 46 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.4, r0 * kTwoPiD)));
@@ -737,14 +1102,16 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
             vy = -7.0 - r3 * 6.0;
             swayAmp = 12.0;
             swayFreq = 0.8 + r2 * 0.5;
-            size = 3.0f + r3 * 2.2f;
+            sizeX = sizeY = 3.0f + r3 * 2.2f;
             glyph = 0;
             tint = { 255, 242, 202, 255 };
             alpha = static_cast<std::uint8_t>(64 + 48 * (0.5f + 0.5f * sinWrapped(timeSeconds, 1.5, r1 * kTwoPiD)));
             break;
         }
 
-        const double driftX = wrapPositiveD(timeSeconds * vx, spanW);
+        const double driftX = (windDriven && profile.enableDynamicWeatherCycle)
+            ? (wrapPositiveD(timeSeconds * (vx * 1.26), spanW) + vx * static_cast<double>(dyn.windDisplacement))
+            : wrapPositiveD(timeSeconds * vx, spanW);
         const double driftY = wrapPositiveD(timeSeconds * vy, spanH);
         const double rawX = static_cast<double>(r0) * spanW + driftX
             + static_cast<double>(sinWrapped(timeSeconds, swayFreq, r1 * kTwoPiD)) * swayAmp
@@ -755,18 +1122,19 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
         const float px = static_cast<float>(wrapPositiveD(rawX, spanW)) - pad;
         const float py = static_cast<float>(wrapPositiveD(rawY, spanH)) - pad;
 
-        const float half = size * 0.5f;
+        const float halfX = sizeX * 0.5f;
+        const float halfY = sizeY * 0.5f;
         const float c = std::cos(angle);
         const float s = std::sin(angle);
         auto rot = [&](float lx, float ly) -> SDL_FPoint {
             return { px + lx * c - ly * s, py + lx * s + ly * c };
         };
 
-        const float u0 = static_cast<float>(glyph) * 0.25f;
-        const float u1 = u0 + 0.25f;
+        const float u0 = static_cast<float>(glyph) * glyphU;
+        const float u1 = u0 + glyphU;
         pushQuad(
             vertices, indices,
-            rot(-half, -half), rot(half, -half), rot(half, half), rot(-half, half),
+            rot(-halfX, -halfY), rot(halfX, -halfY), rot(halfX, halfY), rot(-halfX, halfY),
             { u0, 0.0f }, { u1, 0.0f }, { u1, 1.0f }, { u0, 1.0f },
             toFColor(tint, alpha));
     }
@@ -774,18 +1142,33 @@ void BattleAtmosphere::appendWeatherParticleGeometry(
 
 std::vector<std::uint8_t> BattleAtmosphere::generateSoftShadowRgba()
 {
-    constexpr int S = kShadowTextureSize;
-    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(S * S * 4), 255);
-    for (int y = 0; y < S; ++y)
+    constexpr int W = kShadowTextureW;
+    constexpr int H = kShadowTextureH;
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(W * H * 4), 255);
+    for (int y = 0; y < H; ++y)
     {
-        const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(S) * 2.0f - 1.0f;
-        for (int x = 0; x < S; ++x)
+        const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(H) * 2.0f - 1.0f;
+        for (int x = 0; x < W; ++x)
         {
-            const float nx = (static_cast<float>(x) + 0.5f) / static_cast<float>(S) * 2.0f - 1.0f;
-            const float r = std::hypot(nx, ny);
-            const float falloff = std::clamp(1.0f - r, 0.0f, 1.0f);
-            const float a = falloff * falloff * (3.0f - 2.0f * falloff);
-            const std::size_t offset = static_cast<std::size_t>((y * S + x) * 4);
+            float a = 0.0f;
+            if (x < 62)
+            {
+                // Left half [0..61]: soft radial ellipse for tree canopies, furniture contact AO, and cavern torch pools.
+                const float nx = (static_cast<float>(x) + 0.5f) / 62.0f * 2.0f - 1.0f;
+                const float r = std::hypot(nx, ny);
+                const float falloff = std::clamp(1.0f - r, 0.0f, 1.0f);
+                a = falloff * falloff * (3.0f - 2.0f * falloff);
+            }
+            else if (x >= 66 && x <= 125)
+            {
+                // Right half [66..125]: crisp architectural wall shadow strip (deep baseboard AO + rich body + clean penumbra tip).
+                const float t = std::clamp(static_cast<float>(x - 67) / 58.0f, 0.0f, 1.0f);
+                const float aoCore = std::pow(std::clamp(1.0f - t / 0.22f, 0.0f, 1.0f), 1.5f);
+                const float pen = std::clamp((1.0f - t) / 0.28f, 0.0f, 1.0f);
+                const float body = pen * pen * (3.0f - 2.0f * pen) * (1.0f - 0.16f * t);
+                a = std::clamp(0.28f * aoCore + 0.72f * body, 0.0f, 1.0f);
+            }
+            const std::size_t offset = static_cast<std::size_t>((y * W + x) * 4);
             rgba[offset + 0] = 255;
             rgba[offset + 1] = 255;
             rgba[offset + 2] = 255;
@@ -859,7 +1242,7 @@ std::vector<std::uint8_t> BattleAtmosphere::generateWeatherAtlasRgba()
     constexpr int H = kWeatherAtlasH;
     std::vector<std::uint8_t> rgba(static_cast<std::size_t>(W * H * 4), 0);
 
-    for (int glyph = 0; glyph < 4; ++glyph)
+    for (int glyph = 0; glyph < kWeatherAtlasGlyphs; ++glyph)
     {
         for (int y = 0; y < H; ++y)
         {
@@ -889,13 +1272,20 @@ std::vector<std::uint8_t> BattleAtmosphere::generateWeatherAtlasRgba()
                     const float d = std::hypot(nx * 1.25f, (ny - 0.15f * nx * nx) * 1.65f);
                     a = std::clamp((0.82f - d) / 0.28f, 0.0f, 1.0f);
                 }
-                else
+                else if (glyph == 3)
                 {
                     // Crisp soft-edged alpine snow crystal.
                     const float r = std::hypot(nx, ny);
                     const float ang = std::atan2(ny, nx);
                     const float star = 0.72f + 0.18f * std::cos(ang * 6.0f);
                     a = std::clamp((star - r) / 0.34f, 0.0f, 1.0f);
+                }
+                else
+                {
+                    // Slender tapered silver rain streak.
+                    const float horiz = std::clamp(1.0f - std::abs(nx) * 2.4f, 0.0f, 1.0f);
+                    const float vert = std::clamp(1.0f - ny * ny, 0.0f, 1.0f);
+                    a = horiz * horiz * vert;
                 }
                 const int px = glyph * 16 + x;
                 const std::size_t offset = static_cast<std::size_t>((y * W + px) * 4);

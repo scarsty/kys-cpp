@@ -510,8 +510,8 @@ def build_ext_palace_wall_tile(
     canvas[:, :, :3] = np.array([20.0, 17.0, 15.0], dtype=np.float32)
     canvas[:, :, 3] = ao * 255.0
 
-    sw_shade = np.array([1.03, 1.01, 0.98], dtype=np.float32)
-    se_shade = np.array([0.74, 0.76, 0.82], dtype=np.float32)
+    sw_shade = np.array([1.09, 1.05, 0.96], dtype=np.float32)
+    se_shade = np.array([0.63, 0.66, 0.76], dtype=np.float32)
 
     def raster_horiz(u0: float, u1: float, v0: float, v1: float, z_lvl: float, rgb: np.ndarray, bias: float = 0.0):
         dy_s = (py + z_lvl * float(wall_px_h)) / float(tile_h)
@@ -742,8 +742,8 @@ def build_balustrade_tile(
     canvas[:, :, :3] = np.array([28.0, 25.0, 22.0], dtype=np.float32)
     canvas[:, :, 3] = ao * 255.0
 
-    sw_sh = np.array([1.03, 1.02, 0.99], dtype=np.float32)
-    se_sh = np.array([0.78, 0.79, 0.84], dtype=np.float32)
+    sw_sh = np.array([1.08, 1.05, 0.97], dtype=np.float32)
+    se_sh = np.array([0.68, 0.70, 0.79], dtype=np.float32)
     top_marble = np.array([232.0, 226.0, 215.0], dtype=np.float32)
     sill_marble = np.array([218.0, 211.0, 198.0], dtype=np.float32)
     curb_top_marble = np.array([212.0, 205.0, 192.0], dtype=np.float32)
@@ -974,8 +974,8 @@ def build_int_timber_wall_tile(
     canvas[:, :, :3] = np.array([20.0, 16.0, 14.0], dtype=np.float32)
     canvas[:, :, 3] = ao * 255.0
 
-    sw_sh = np.array([1.05, 1.03, 0.99], dtype=np.float32)
-    se_sh = np.array([0.78, 0.79, 0.84], dtype=np.float32)
+    sw_sh = np.array([1.09, 1.05, 0.96], dtype=np.float32)
+    se_sh = np.array([0.64, 0.67, 0.76], dtype=np.float32)
 
     def raster_sw(u0: float, u1: float, v_c: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, use_col: bool):
         u = px / float(tile_w) + v_c
@@ -1041,6 +1041,168 @@ def build_int_timber_wall_tile(
     for (bu0, bu1, bv0, bv1) in boxes:
         raster_sw(bu0, bu1, bv1, 0.0, z_top, active_bay, sw_sh, not is_door)
         raster_se(bu1, bv0, bv1, 0.0, z_top, active_bay, se_sh, not is_door)
+
+    for (bu0, bu1, bv0, bv1) in cap_boxes:
+        raster_sw(bu0, bu1, bv1, z_top, z_cap, cornice_strip, sw_sh * 1.04, False)
+        raster_se(bu1, bv0, bv1, z_top, z_cap, cornice_strip, se_sh * 1.04, False)
+        raster_top(bu0, bu1, bv0, bv1, z_cap)
+
+    alpha_u8 = np.clip(np.round(canvas[:, :, 3]), 0, 255).astype(np.uint8)
+    ys, xs = np.where(alpha_u8 > 0)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(np.round(canvas[y0:y1, x0:x1, :3]), 0, 255).astype(np.uint8)
+    out[:, :, 3] = alpha_u8[y0:y1, x0:x1]
+    return Image.fromarray(out, "RGBA"), (anchor_x - x0, anchor_y - y0)
+
+
+def build_bamboo_wall_tile(
+    bamboo_rgba: np.ndarray,
+    tile_w: int,
+    tile_h: int,
+    wall_px_h: int,
+    bitmask: int,
+    variant: str = "plain",
+) -> tuple[Image.Image, tuple[int, int]]:
+    """Build a 3D 4-bit autotiled golden bamboo cottage wall, octagonal-window bay, or double-door bay (+tile_h aligned)."""
+    conn_n = bool(bitmask & 1)
+    conn_e = bool(bitmask & 2)
+    conn_s = bool(bitmask & 4)
+    conn_w = bool(bitmask & 8)
+
+    # Left panel: x=[108..562], y=[120..635] (window bay). Right panel: x=[781..1235], y=[120..635] (double-door bay).
+    win_bay = bamboo_rgba[120:635, 108:562, :3].astype(np.float32)
+    door_bay = bamboo_rgba[120:635, 781:1235, :3].astype(np.float32)
+    # Synthesize clean plain woven-bamboo pole wall bay by tiling the clean lower bamboo pole weave cleanly under the top rail.
+    plain_bay = win_bay.copy()
+    bh_p, bw_p = plain_bay.shape[:2]
+    # Top wooden beam is rows 0..24; lower solid bamboo poles are rows 280..488 -> mirror-blend into rows 24..280.
+    lower_poles = win_bay[276:488, :, :]
+    top_fill = np.asarray(
+        Image.fromarray(np.clip(lower_poles, 0, 255).astype(np.uint8), "RGB").resize(
+            (bw_p, 260), Image.Resampling.LANCZOS
+        ),
+        dtype=np.float32,
+    )
+    plain_bay[24:284, :, :] = top_fill
+    col_strip = win_bay[:, 0:26, :]
+    cornice_strip = win_bay[0:26, :, :]
+    beam_top_rgb = np.array([154.0, 120.0, 74.0], dtype=np.float32)
+    beam_edge_rgb = np.array([112.0, 84.0, 50.0], dtype=np.float32)
+    active_bay = door_bay if variant == "door" else (win_bay if variant == "window" else plain_bay)
+
+    pad_x = tile_w + 14
+    pad_top = wall_px_h + tile_h * 2 + 14
+    pad_bot = tile_h + 10
+    img_w, img_h = pad_x * 2, pad_top + pad_bot
+    anchor_x, anchor_y = pad_x, pad_top
+
+    canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
+    zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
+
+    wall_t, cap_t = 0.17, 0.20
+    z_top, z_cap = 0.94, 1.00
+
+    yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
+    px = xx + 0.5 - anchor_x
+    py = yy + 0.5 - anchor_y + float(tile_h)
+
+    def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
+        u0 = 0.0 if conn_w else (0.5 - ht)
+        u1 = 1.0 if conn_e else (0.5 + ht)
+        v0 = 0.0 if conn_n else (0.5 - ht)
+        v1 = 1.0 if conn_s else (0.5 + ht)
+        out = []
+        if conn_w or conn_e or (not conn_n and not conn_s):
+            out.append((u0, u1, 0.5 - ht, 0.5 + ht))
+        if conn_n or conn_s:
+            out.append((0.5 - ht, 0.5 + ht, v0, v1))
+        return out
+
+    boxes = arm_boxes(wall_t)
+    cap_boxes = arm_boxes(cap_t)
+
+    g_dx = px / float(tile_w)
+    g_dy = (py - float(tile_h)) / float(tile_h)
+    gu = 0.5 * (g_dx + g_dy) + 0.5
+    gv = 0.5 * (g_dy - g_dx) + 0.5
+    sh_u, sh_v = gu - 0.09, gv - 0.05
+    dist_ao = np.full((img_h, img_w), 10.0, dtype=np.float32)
+    for (bu0, bu1, bv0, bv1) in boxes:
+        du = np.maximum(0.0, np.maximum(bu0 - sh_u, sh_u - bu1))
+        dv = np.maximum(0.0, np.maximum(bv0 - sh_v, sh_v - bv1))
+        dist_ao = np.minimum(dist_ao, np.hypot(du, dv))
+    ao = np.clip((0.20 - dist_ao) / 0.20, 0.0, 1.0) ** 1.5 * 0.36
+    canvas[:, :, :3] = np.array([22.0, 18.0, 14.0], dtype=np.float32)
+    canvas[:, :, 3] = ao * 255.0
+
+    sw_sh = np.array([1.10, 1.06, 0.96], dtype=np.float32)
+    se_sh = np.array([0.63, 0.66, 0.76], dtype=np.float32)
+    is_special = variant in ("door", "window")
+
+    def raster_sw(u0: float, u1: float, v_c: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, use_col: bool):
+        u = px / float(tile_w) + v_c
+        z = ((u + v_c) * float(tile_h) - py) / float(wall_px_h)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u + v_c
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        uw, zw = u[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        tex_u = np.clip((uw - u0) / max(1e-5, u1 - u0), 0.0, 1.0) if is_special else (uw % 1.0)
+        col = sample_bilinear_clamp(tex, tex_u, tex_v, wrap_u=not is_special) * shade
+        if use_col:
+            in_c = np.abs(uw - 0.5) < 0.085
+            if np.any(in_c):
+                cu = np.clip((uw[in_c] - (0.5 - 0.085)) / 0.17, 0.0, 1.0)
+                col[in_c] = sample_bilinear_clamp(col_strip, cu, tex_v[in_c], wrap_u=False) * shade
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_se(u_c: float, v0: float, v1: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, use_col: bool):
+        v = u_c - px / float(tile_w)
+        z = ((u_c + v) * float(tile_h) - py) / float(wall_px_h)
+        m = (v >= v0 - 1e-4) & (v <= v1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        depth = u_c + v
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        vw, zw = v[win], z[win]
+        tex_v = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        tex_u = np.clip((vw - v0) / max(1e-5, v1 - v0), 0.0, 1.0) if is_special else (vw % 1.0)
+        col = sample_bilinear_clamp(tex, tex_u, tex_v, wrap_u=not is_special) * shade
+        if use_col:
+            in_c = np.abs(vw - 0.5) < 0.085
+            if np.any(in_c):
+                cv = np.clip((vw[in_c] - (0.5 - 0.085)) / 0.17, 0.0, 1.0)
+                col[in_c] = sample_bilinear_clamp(col_strip, cv, tex_v[in_c], wrap_u=False) * shade
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_top(u0: float, u1: float, v0: float, v1: float, z_lvl: float):
+        dy_s = (py + z_lvl * float(wall_px_h)) / float(tile_h)
+        dx_s = px / float(tile_w)
+        u = 0.5 * (dx_s + dy_s)
+        v = 0.5 * (dy_s - dx_s)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (v >= v0 - 1e-4) & (v <= v1 + 1e-4)
+        depth = u + v + 0.008
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        du_e = np.minimum(u[win] - u0, u1 - u[win])
+        dv_e = np.minimum(v[win] - v0, v1 - v[win])
+        is_ed = np.minimum(du_e, dv_e) < 0.032
+        canvas[win, :3] = np.where(is_ed[:, None], beam_edge_rgb[None, :], beam_top_rgb[None, :])
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    for (bu0, bu1, bv0, bv1) in boxes:
+        raster_sw(bu0, bu1, bv1, 0.0, z_top, active_bay, sw_sh, not is_special)
+        raster_se(bu1, bv0, bv1, 0.0, z_top, active_bay, se_sh, not is_special)
 
     for (bu0, bu1, bv0, bv1) in cap_boxes:
         raster_sw(bu0, bu1, bv1, z_top, z_cap, cornice_strip, sw_sh * 1.04, False)
@@ -1394,11 +1556,19 @@ def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
         (64, 0, 0, 248, 48, 24, "green"),   # tree_pine
         (65, 0, 1, 262, 42, 21, "green"),   # tree_cypress
         (66, 1, 0, 232, 48, 24, "autumn"),  # tree_maple
-        (67, 1, 1, 224, 42, 21, "green"),   # tree_bamboo
+        (67, 1, 1, 242, 42, 21, "green"),   # tree_bamboo
     ]:
         sheet = t_aut if fm == "autumn" else t_grn
+        cell_arr = sheet[r * th2 : (r + 1) * th2, c * tw2 : (c + 1) * tw2].copy()
+        if sid == 67:
+            # Deepen emerald local contrast on bamboo culms/leaves so foreground groves pop with 3D depth.
+            ca = cell_arr.astype(np.float32)
+            a_m = ca[:, :, 3] > 0
+            ca[a_m, :3] = np.clip((ca[a_m, :3] - 115.0) * 1.18 + 110.0, 0.0, 255.0)
+            ca[a_m, 1] = np.clip(ca[a_m, 1] * 1.05, 0.0, 255.0)
+            cell_arr = np.round(ca).astype(np.uint8)
         sprites[sid] = crop_scale_shadow(
-            sheet[r * th2 : (r + 1) * th2, c * tw2 : (c + 1) * tw2],
+            cell_arr,
             int(round(th1 * scale)), 0.94, int(srx * scale), int(sry * scale), scale,
         )
 
@@ -1498,8 +1668,8 @@ def build_pitched_sect_wall_tile(
     canvas[:, :, :3] = np.array([20.0, 17.0, 15.0], dtype=np.float32)
     canvas[:, :, 3] = ao * 255.0
 
-    sw_shade = np.array([1.03, 1.01, 0.98], dtype=np.float32)
-    se_shade = np.array([0.74, 0.76, 0.82], dtype=np.float32)
+    sw_shade = np.array([1.09, 1.05, 0.96], dtype=np.float32)
+    se_shade = np.array([0.63, 0.66, 0.76], dtype=np.float32)
     plinth_top = np.clip(plinth_band[:12, :, :].mean(axis=(0, 1)) * 1.10, 0.0, 255.0)
     soffit_col = np.array([38.0, 32.0, 28.0], dtype=np.float32)
 
@@ -1662,8 +1832,8 @@ def build_wood_fence_tile(
     bay_t = 0.075
     rail_t = 0.105
     post_t = 0.145
-    sw_sh = np.array([1.04, 1.01, 0.97], dtype=np.float32)
-    se_sh = np.array([0.76, 0.77, 0.81], dtype=np.float32)
+    sw_sh = np.array([1.08, 1.04, 0.96], dtype=np.float32)
+    se_sh = np.array([0.65, 0.67, 0.75], dtype=np.float32)
 
     # Soft ground contact shadow
     g_dx = px / float(tile_w)
@@ -1925,23 +2095,76 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
         sprites[204 + (code - 1)] = item
     for sdir, item in grass_loam_alt.items():
         sprites[284 + sdir] = item
-    # 288..371: Loam-on-dirt transitions; 372..455: Dirt-on-loam transitions (direct Field 8 soil borders, zero green fringe)
-    loam_dirt_blobs, loam_dirt_alt = make_soil_blob_transitions(
-        src["ground_loam"], src["ground_dirt"], tile_w, tile_h,
-        overlay_is_earth=True, earth_brightness=1.22, earth_contrast=1.06, grass_brightness=0.96, grass_contrast=1.06,
-    )
-    for code, item in loam_dirt_blobs.items():
-        sprites[288 + (code - 1)] = item
-    for sdir, item in loam_dirt_alt.items():
-        sprites[368 + sdir] = item
-    dirt_loam_blobs, dirt_loam_alt = make_soil_blob_transitions(
-        src["ground_loam"], src["ground_dirt"], tile_w, tile_h,
-        overlay_is_earth=False, earth_brightness=1.22, earth_contrast=1.06, grass_brightness=0.96, grass_contrast=1.06,
-    )
-    for code, item in dirt_loam_blobs.items():
-        sprites[372 + (code - 1)] = item
-    for sdir, item in dirt_loam_alt.items():
-        sprites[452 + sdir] = item
+
+    # 288..351: Four biome-distinct 4x4 periodic ground sets (SubMap 53 cedar plank floor, Kongtong bluestone,
+    # Shaolin temple flagstones, Taishan alpine granite slabs).
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_wood_plank"], tile_w, tile_h, 4, 1.0).items():
+        sprites[288 + tx + ty * 4] = item
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_bluestone"], tile_w, tile_h, 4, 1.0).items():
+        sprites[304 + tx + ty * 4] = item
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_temple_stone"], tile_w, tile_h, 4, 1.0).items():
+        sprites[320 + tx + ty * 4] = item
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_granite_ridge"], tile_w, tile_h, 4, 1.0).items():
+        sprites[336 + tx + ty * 4] = item
+
+    # 352..371: 3D 4-bit autotiled bamboo cottage walls + octagonal window bays + bamboo double doors (SubMap 53)
+    bamboo_rgba = chroma_key_magenta(np.asarray(Image.open(src["elev_bamboo_wall"]).convert("RGB")), lo=28.0, hi=110.0)
+    for bm in range(16):
+        sprites[352 + bm] = build_bamboo_wall_tile(bamboo_rgba, tile_w, tile_h, 92 * scale, bm, variant="plain")
+    sprites[368] = build_bamboo_wall_tile(bamboo_rgba, tile_w, tile_h, 92 * scale, 10, variant="window")
+    sprites[369] = build_bamboo_wall_tile(bamboo_rgba, tile_w, tile_h, 92 * scale, 5, variant="window")
+    sprites[370] = build_bamboo_wall_tile(bamboo_rgba, tile_w, tile_h, 92 * scale, 10, variant="door")
+    sprites[371] = build_bamboo_wall_tile(bamboo_rgba, tile_w, tile_h, 92 * scale, 5, variant="door")
+
+    # 372..381: SubMap 53 bamboo cottage furniture & Su Xinghe Go hermitage sprites
+    raw_cot = np.asarray(Image.open(src["props_cottage_2x2"]).convert("RGB"))
+    cot_std = chroma_key_magenta(raw_cot, lo=18.0, hi=88.0, foliage_mode="none")
+    hc, wc = raw_cot.shape[:2]
+    hc2, wc2 = hc // 2, wc // 2
+    cot_bed = crop_scale_shadow(cot_std[0:hc2, 0:wc2], int(round(92 * scale)), 0.72, int(44 * scale), int(22 * scale), scale)
+    # Anchor uncut 2x2 cottage bed at frontmost footprint cell (x0+1, y0+1): shift anchor_y by +tile_h.
+    sprites[372] = (cot_bed[0], (cot_bed[1][0], cot_bed[1][1] + tile_h))
+    cot_stove = crop_scale_shadow(cot_std[0:hc2, wc2:wc], int(round(76 * scale)), 0.78, int(36 * scale), int(18 * scale), scale)
+    sprites[373], sprites[374] = slice_2x1_x(*cot_stove, tile_w, tile_h)
+    sprites[375] = crop_scale_shadow(cot_std[hc2:hc, 0:wc2], int(round(58 * scale)), 0.80, int(22 * scale), int(11 * scale), scale)
+    sprites[376] = crop_scale_shadow(cot_std[hc2:hc, wc2:wc], int(round(68 * scale)), 0.82, int(22 * scale), int(11 * scale), scale)
+    sprites[377] = flip_prop(sprites[376])
+
+    raw_su = np.asarray(Image.open(src["props_suxinghe_go_2x2"]).convert("RGB"))
+    su_std = chroma_key_magenta(raw_su, lo=18.0, hi=88.0, foliage_mode="none")
+    su_grn = chroma_key_magenta(raw_su, lo=10.0, hi=55.0, foliage_mode="green")
+    hs, ws = raw_su.shape[:2]
+    hs2, ws2 = hs // 2, ws // 2
+    go_tbl = crop_scale_shadow(su_std[0:hs2, 0:ws2], int(round(74 * scale)), 0.70, int(36 * scale), int(18 * scale), scale)
+    # Center the uncut Go table at (-470, 784) between its surrounding stools so Su Xinghe's reaching hand rests right over the board rim.
+    sprites[378] = (go_tbl[0], (go_tbl[1][0] - 32 * scale, go_tbl[1][1] + 6 * scale))
+    sprites[379] = crop_scale_shadow(su_std[0:hs2, ws2:ws], int(round(36 * scale)), 0.80, int(14 * scale), int(7 * scale), scale)
+    su_npc = crop_scale_shadow(su_std[hs2:hs, 0:ws2], int(round(84 * scale)), 0.84, int(18 * scale), int(9 * scale), scale)
+    # Seat Su Xinghe beside the Go table rim (+18 logical px right, -6 up) so his body stays clear of the table while his stone hand hovers over the board.
+    sprites[380] = (su_npc[0], (su_npc[1][0] - 18 * scale, su_npc[1][1] + 6 * scale))
+    sprites[381] = crop_scale_shadow(su_grn[hs2:hs, ws2:ws], int(round(46 * scale)), 0.90, int(10 * scale), int(5 * scale), scale)
+
+    # 384..389: Arena landmark props (Shaolin bronze cauldron, golden autumn ginkgo, PvP war banner, martial training dummy)
+    raw_lm = np.asarray(Image.open(src["props_landmarks_2x2"]).convert("RGB"))
+    lm_std = chroma_key_magenta(raw_lm, lo=18.0, hi=88.0, foliage_mode="none")
+    hl, wl = raw_lm.shape[:2]
+    hl2, wl2 = hl // 2, wl // 2
+    sprites[384] = crop_scale_shadow(lm_std[0:hl2, 0:wl2], int(round(88 * scale)), 0.84, int(28 * scale), int(14 * scale), scale)
+    # Tight chroma key + magenta-blue despill for golden ginkgo foliage so outer leaf tips never carry pink fringe.
+    ginkgo_cell = chroma_key_magenta(raw_lm[0:hl2, wl2:wl], lo=8.0, hi=54.0, foliage_mode="none").astype(np.float32)
+    a_g = ginkgo_cell[:, :, 3]
+    # Suppress residual magenta spill (excess B over G/R on golden-yellow leaves) on translucent/edge pixels.
+    edge_g = (a_g > 0) & (a_g < 252)
+    if np.any(edge_g):
+        r_e, g_e, b_e = ginkgo_cell[edge_g, 0], ginkgo_cell[edge_g, 1], ginkgo_cell[edge_g, 2]
+        ginkgo_cell[edge_g, 2] = np.minimum(b_e, g_e * 0.42)
+        ginkgo_cell[edge_g, 0] = np.where(r_e > g_e + 45.0, g_e + 35.0, r_e)
+    ginkgo_cell = np.clip(np.round(ginkgo_cell), 0, 255).astype(np.uint8)
+    sprites[385] = crop_scale_shadow(ginkgo_cell, int(round(244 * scale)), 0.92, int(48 * scale), int(24 * scale), scale)
+    sprites[386] = flip_prop(sprites[385])
+    sprites[387] = crop_scale_shadow(lm_std[hl2:hl, 0:wl2], int(round(132 * scale)), 0.92, int(18 * scale), int(9 * scale), scale)
+    sprites[388] = flip_prop(sprites[387])
+    sprites[389] = crop_scale_shadow(lm_std[hl2:hl, wl2:wl], int(round(92 * scale)), 0.88, int(20 * scale), int(10 * scale), scale)
 
     # 4 sect walls from 2x2 elevation atlas (1024x1024)
     walls_rgb = np.asarray(Image.open(src["sect_walls_2x2"]).convert("RGB"), dtype=np.float32)

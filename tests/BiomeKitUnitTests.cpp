@@ -394,77 +394,36 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK_FALSE(terrain.canWalk(13, 13));
     }
 
-    // Field 8: Shaolin dark loam transition, vermilion wall autotiling, and plaque on tile 2186.
+    // Field 8: Shaolin temple flagstone courtyard, outer loam/grass transition, bronze cauldron, ginkgo, vermilion wall & plaque.
     {
         auto shaolin = makeEmptyBattlefield(8);
-        setEarth(shaolin, 20, 20, 76);
-        setEarth(shaolin, 19, 21, 50);
-        setEarth(shaolin, 20, 21, 50);
-        setEarth(shaolin, 21, 21, 50);
-        setEarth(shaolin, 19, 22, 50);
-        setEarth(shaolin, 20, 22, 50);
-        setEarth(shaolin, 21, 22, 50);
+        // Inside Shaolin courtyard rectangle x=[14..43], y=[15..44] (excluding outer gate lawn x>37 && y>36) -> TempleStone.
+        setEarth(shaolin, 25, 25, 10);
+        // Outside courtyard rectangle (y=46..48) -> grass/loam transitions still resolve cleanly.
+        setEarth(shaolin, 20, 46, 76);
+        setEarth(shaolin, 19, 47, 50);
+        setEarth(shaolin, 20, 47, 50);
+        setEarth(shaolin, 21, 47, 50);
+        setEarth(shaolin, 19, 48, 50);
+        setEarth(shaolin, 20, 48, 50);
+        setEarth(shaolin, 21, 48, 50);
         setBldg(shaolin, 37, 40, 2187);
         setBldg(shaolin, 37, 41, 2186);
         setBldg(shaolin, 37, 42, 2185);
+        setBldg(shaolin, 30, 30, 1487);    // Bronze incense cauldron
+        setBldg(shaolin, 31, 30, 1400);    // Golden ginkgo (31*5+30*7 = 365 % 3 == 2 != 0)
         const auto plan = resolveBattlefieldBiomeKit(shaolin);
         REQUIRE(plan.has_value());
-        CHECK(plan->at(20, 21).ground.pack == BiomeKitPack::MountainSect);
-        // Straight S loam border on grass (20,20): q=(0,0,1,1), code=36, shared parity (20+20+1)&1 == 1 -> alt S.
-        CHECK(plan->at(20, 20).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kLoamOnGrassStraightAltBase + 2 });
-        CHECK(plan->at(20, 21).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGrassOnLoamStraightAltBase + 0 });
+        CHECK(plan->at(25, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundTempleStoneBase + (25 % 4) + (25 % 4) * 4 });
+        CHECK(plan->at(20, 47).ground.pack == BiomeKitPack::MountainSect);
+        // Straight S loam border on grass (20,46): q=(0,0,1,1), code=36, shared parity (20+46+1)&1 == 1 -> alt S.
+        CHECK(plan->at(20, 46).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kLoamOnGrassStraightAltBase + 2 });
+        CHECK(plan->at(20, 47).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGrassOnLoamStraightAltBase + 0 });
         CHECK(plan->at(37, 41).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinWallBase + 5 });
         CHECK(plan->at(37, 41).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinPlaque });
         CHECK_FALSE(plan->at(37, 40).foregroundSecondary.valid());
-
-        // Direct dirt-loam boundary (e.g. Field 8 loam (26,40) vs dirt (26,41)) blends directly between dirt and loam with zero green grass fringe,
-        // and triple-junction cells touching grass + dirt + loam layer grass smoothly in groundSecondaryOverlay.
-        auto soilMix = makeEmptyBattlefield(8);
-        for (int y = 38; y <= 43; ++y)
-        {
-            for (int x = 24; x <= 28; ++x)
-            {
-                setEarth(soilMix, x, y, (y <= 40) ? 50 : 10);    // loam on y=38..40, packed dirt on y=41..43
-            }
-        }
-        // Surround perimeter with grass (76) so (25..27, 40..41) is pure dirt-loam while (24, 40) & (24, 41) are triple junctions.
-        for (int y = 37; y <= 44; ++y)
-        {
-            for (int x = 23; x <= 29; ++x)
-            {
-                if (x < 24 || x > 28 || y < 38 || y > 43)
-                {
-                    setEarth(soilMix, x, y, 76);
-                }
-            }
-        }
-        const auto mixPlan = resolveBattlefieldBiomeKit(soilMix);
-        REQUIRE(mixPlan.has_value());
-        // Interior direct dirt-loam edge: (26,40) loam vs (26,41) dirt — zero green grass overlay on either side.
-        const auto& loamEdge = mixPlan->at(26, 40);
-        const auto& dirtEdge = mixPlan->at(26, 41);
-        CHECK(loamEdge.groundOverlay.pack == BiomeKitPack::MountainSect);
-        CHECK(loamEdge.groundOverlay.spriteId >= SectKitSprite::kDirtOnLoamBlobBase);
-        CHECK(loamEdge.groundOverlay.spriteId < SectKitSprite::kDirtOnLoamStraightAltBase + 4);
-        CHECK_FALSE(loamEdge.groundSecondaryOverlay.valid());
-        CHECK(dirtEdge.groundOverlay.pack == BiomeKitPack::MountainSect);
-        CHECK(dirtEdge.groundOverlay.spriteId >= SectKitSprite::kLoamOnDirtBlobBase);
-        CHECK(dirtEdge.groundOverlay.spriteId < SectKitSprite::kLoamOnDirtStraightAltBase + 4);
-        CHECK_FALSE(dirtEdge.groundSecondaryOverlay.valid());
-
-        // Triple-junction cells (24, 40) loam and (24, 41) dirt touch both the other soil and grass.
-        const auto& loamTriple = mixPlan->at(24, 40);
-        const auto& dirtTriple = mixPlan->at(24, 41);
-        CHECK(loamTriple.groundOverlay.pack == BiomeKitPack::MountainSect);
-        CHECK(loamTriple.groundOverlay.spriteId >= SectKitSprite::kDirtOnLoamBlobBase);
-        CHECK(loamTriple.groundSecondaryOverlay.pack == BiomeKitPack::MountainSect);
-        CHECK(loamTriple.groundSecondaryOverlay.spriteId >= SectKitSprite::kGrassOnLoamBlobBase);
-        CHECK(loamTriple.groundSecondaryOverlay.spriteId < SectKitSprite::kGrassOnLoamStraightAltBase + 4);
-        CHECK(dirtTriple.groundOverlay.pack == BiomeKitPack::MountainSect);
-        CHECK(dirtTriple.groundOverlay.spriteId >= SectKitSprite::kLoamOnDirtBlobBase);
-        CHECK(dirtTriple.groundSecondaryOverlay.pack == BiomeKitPack::SharedNature);
-        CHECK(dirtTriple.groundSecondaryOverlay.spriteId >= NatureKitSprite::kGrassOnEarthBlobBase);
-        CHECK(dirtTriple.groundSecondaryOverlay.spriteId < NatureKitSprite::kGrassOnEarthStraightAltBase + 4);
+        CHECK(plan->at(30, 30).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron });
+        CHECK(plan->at(31, 30).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kTreeGinkgoFlip });
     }
 
     // Field 20: Emei stone-hall pillar binding, X-axis 2x1 hall throne/tables, and meditation cushion.
@@ -490,26 +449,91 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(plan->at(32, 22).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneXFront });
     }
 
-    // Fields 4, 5, 10: Wood fence, whitewash green-tile wall, and Taishan terracotta wall.
+    // Fields 4, 5, 10, 21: Differentiated courtyards, wood fence, walls, training dummy, and PvP two-tone stage.
     {
         auto yard = makeEmptyBattlefield(4);
         setBldg(yard, 10, 10, 1429);
         setBldg(yard, 11, 10, 1430);
+        setBldg(yard, 25, 25, 1495);    // Martial training dummy
         const auto p4 = resolveBattlefieldBiomeKit(yard);
         REQUIRE(p4.has_value());
         CHECK(p4->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + 2 });
+        CHECK(p4->at(25, 25).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kTrainingDummy });
 
         auto kongtong = makeEmptyBattlefield(5);
+        setEarth(kongtong, 25, 25, 10);
         setBldg(kongtong, 10, 10, 872);
         const auto p5 = resolveBattlefieldBiomeKit(kongtong);
         REQUIRE(p5.has_value());
+        CHECK(p5->at(25, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + (25 % 4) + (25 % 4) * 4 });
         CHECK(p5->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase });
 
         auto taishan = makeEmptyBattlefield(10);
+        setEarth(taishan, 25, 25, 10);
         setBldg(taishan, 10, 10, 809);
         const auto p10 = resolveBattlefieldBiomeKit(taishan);
         REQUIRE(p10.has_value());
+        CHECK(p10->at(25, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundGraniteRidgeBase + (25 % 4) + (25 % 4) * 4 });
         CHECK(p10->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kTerracottaWallBase });
+
+        auto leitai = makeEmptyBattlefield(21);
+        setEarth(leitai, 25, 25, 515);    // Inside tournament stage (21..40, 21..38) -> TempleStone
+        setEarth(leitai, 18, 18, 515);    // Outside stage -> Bluestone
+        setBldg(leitai, 25, 21, 1310);    // Martial war banner
+        const auto p21 = resolveBattlefieldBiomeKit(leitai);
+        REQUIRE(p21.has_value());
+        CHECK(p21->at(25, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundTempleStoneBase + (25 % 4) + (25 % 4) * 4 });
+        CHECK(p21->at(18, 18).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + (18 % 4) + (18 % 4) * 4 });
+        CHECK(p21->at(25, 21).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kWarBanner });
+    }
+
+    // SubMap 53 (Leigu Bamboo Hermitage): slate interior vs wood veranda, bamboo walls, SW chairs, Go table, events & deco.
+    {
+        CHECK(hasBiomeKitSubMap(53));
+        CHECK_FALSE(hasBiomeKitSubMap(0));
+        const auto packs53 = requiredBiomeKitPacksForSubMap(53);
+        REQUIRE(packs53.size() == 3);
+        CHECK(packs53[0] == BiomeKitPack::PalaceEstate);
+        CHECK(packs53[1] == BiomeKitPack::SharedNature);
+        CHECK(packs53[2] == BiomeKitPack::MountainSect);
+
+        std::vector<std::int16_t> earth(kCells, 0);
+        std::vector<std::int16_t> bldg(kCells, 0);
+        std::vector<std::int16_t> deco(kCells, 0);
+        auto setE = [&](int x, int y, int t) { earth[static_cast<std::size_t>(y * kGrid + x)] = static_cast<std::int16_t>(t * 2); };
+        auto setB = [&](int x, int y, int t) { bldg[static_cast<std::size_t>(y * kGrid + x)] = static_cast<std::int16_t>(t * 2); };
+        auto setD = [&](int x, int y, int t) { deco[static_cast<std::size_t>(y * kGrid + x)] = static_cast<std::int16_t>(t * 2); };
+
+        setE(20, 20, 569);    // Interior room -> cool slate flagstones
+        setE(20, 25, 569);    // Outer veranda -> warm cedar wood planks
+        setB(20, 15, 748);    // Bamboo wall
+        setB(21, 15, 754);    // Bamboo window EW
+        setB(22, 15, 763);    // Bamboo door EW
+        setB(16, 25, 1429);   // Porch wood fence connecting north to bamboo wall (16,24)
+        setB(16, 24, 748);
+        setB(25, 16, 1337);   // Sitting-room armchair facing SW against NE wall
+        setB(15, 29, 1773);   // Stone Go table anchor
+        setB(16, 28, 1774);   // Suppressed right half of Go table under Su Xinghe
+        setD(22, 16, 2441);   // Celadon bamboo vase decoration
+
+        const auto plan53 = resolveSubMapBiomeKit(53, earth, bldg, deco);
+        REQUIRE(plan53.has_value());
+        CHECK(plan53->at(20, 20).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + (20 % 4) + (20 % 4) * 4 });
+        CHECK(plan53->at(20, 25).ground == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kGroundWoodPlankBase + (20 % 4) + (25 % 4) * 4 });
+        CHECK(plan53->at(20, 15).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 2 });
+        CHECK(plan53->at(21, 15).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallWindowEw });
+        CHECK(plan53->at(22, 15).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kBambooDoorEw });
+        CHECK(plan53->at(16, 25).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + 1 });
+        CHECK(plan53->at(25, 16).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSw });
+        CHECK(plan53->at(15, 29).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable });
+        CHECK_FALSE(plan53->at(16, 28).foregroundPrimary.valid());
+        CHECK(plan53->at(16, 28).classicReplacement == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable });
+        CHECK(plan53->at(22, 16).decoration == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kCeladonBambooVase });
+
+        CHECK(resolveSubMapEventBiomeKitSprite(53, 3170) == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kSuXinghe });
+        CHECK(resolveSubMapEventBiomeKitSprite(53, 1233) == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kCottageCabinetClosed });
+        CHECK(resolveSubMapEventBiomeKitSprite(53, 1234) == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kCottageCabinetOpen });
+        CHECK_FALSE(resolveSubMapEventBiomeKitSprite(0, 3170).valid());
     }
 
     // Field 16: Paper 2.5D treats both authored cave rocks and void-filled cave rock cells as 84-unit Paper walls.

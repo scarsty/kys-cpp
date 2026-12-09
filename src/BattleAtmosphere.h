@@ -23,6 +23,9 @@ enum class BattleAtmospherePreset : std::uint8_t
     SnowMountain,
     TreasureCavern,
     TempleHall,
+    MistyMountainRain,
+    SunsetRidge,
+    BambooHermitage,
 };
 
 enum class BattleWeatherKind : std::uint8_t
@@ -32,6 +35,17 @@ enum class BattleWeatherKind : std::uint8_t
     SnowFlurries,
     CavernDust,
     TempleIncense,
+    MountainMistRain,
+};
+
+struct BattleAtmosphereDynamicState
+{
+    // Smooth live weather factors derived from timeSeconds (zero clock-reset discontinuities).
+    float sunlightFactor = 1.0f;    // [0.40, 1.25] coupled to passing clouds (modulates shadows & sunbeams)
+    float cloudCover = 0.5f;        // [0.0, 1.0] overcast intensity for passing cloud bands
+    float windGust = 1.0f;          // [0.65, 1.85] periodic breeze surge for leaves/snow/rain
+    float windDisplacement = 0.0f;  // Exact bounded antiderivative of (windGust - mean) for smooth gust advection
+    float rainIntensity = 0.0f;     // [0.0, 1.0] live rainfall weight (for mountain rain profiles)
 };
 
 struct BattleAtmosphereProfile
@@ -39,32 +53,51 @@ struct BattleAtmosphereProfile
     BattleAtmospherePreset preset = BattleAtmospherePreset::SunlitCourtyard;
     BattleWeatherKind weather = BattleWeatherKind::CourtyardMotesAndLeaves;
 
-    SDL_Color castShadowColor{ 16, 26, 44, 255 };
-    std::uint8_t tallWallShadowAlpha = 58;
-    std::uint8_t lowWallShadowAlpha = 42;
-    std::uint8_t treeShadowAlpha = 68;
+    SDL_Color castShadowColor{ 14, 22, 38, 255 };
+    std::uint8_t tallWallShadowAlpha = 108;
+    std::uint8_t lowWallShadowAlpha = 78;
+    std::uint8_t treeShadowAlpha = 104;
+    std::uint8_t propShadowAlpha = 88;
 
     bool enableCloudShadows = true;
     SDL_Color cloudSunColor{ 255, 253, 246, 255 };
-    SDL_Color cloudShadeColor{ 204, 212, 228, 255 };
-    float cloudScrollX = 14.0f;
-    float cloudScrollY = 6.0f;
+    SDL_Color cloudShadeColor{ 188, 198, 218, 255 };
+    float cloudScrollX = 16.0f;
+    float cloudScrollY = 7.0f;
 
     bool enableCavernTorches = false;
     SDL_Color sunShaftColor{ 255, 242, 208, 255 };
-    std::uint8_t sunShaftAlpha = 18;
+    std::uint8_t sunShaftAlpha = 24;
     int sunShaftCount = 3;
+    std::uint8_t aerialRayAlpha = 26;
+    int aerialRayCount = 4;
 
-    int particleCount = 18;
+    bool enableDynamicWeatherCycle = true;
+    int particleCount = 20;
+};
+
+enum class BattleShadowShape : std::uint8_t
+{
+    RadialEllipse,
+    WallStrip,
 };
 
 struct BattleCastShadow
 {
-    // Center and half-extents in grid tile coordinates [0, 64] x [0, 64].
+    BattleShadowShape shape = BattleShadowShape::RadialEllipse;
+    // RadialEllipse: center (gridX, gridY) and half-extents (halfGridX, halfGridY).
     float gridX{};
     float gridY{};
     float halfGridX{};
     float halfGridY{};
+    // WallStrip: base edge (edgeX0, edgeY0)..(edgeX1, edgeY1) extruded by (castDx, castDy) in grid space.
+    float edgeX0{};
+    float edgeY0{};
+    float edgeX1{};
+    float edgeY1{};
+    float castDx{};
+    float castDy{};
+    float elevationPx{};
     std::uint8_t alpha{};
 };
 
@@ -330,14 +363,21 @@ inline void clipLitMeshToNearPlane(
 class BattleAtmosphere
 {
 public:
+    static constexpr int kShadowTextureW = 128;
+    static constexpr int kShadowTextureH = 64;
     static constexpr int kShadowTextureSize = 64;
     static constexpr int kCloudTextureSize = 256;
     static constexpr int kSunShaftTextureW = 64;
     static constexpr int kSunShaftTextureH = 256;
-    static constexpr int kWeatherAtlasW = 64;
+    static constexpr int kWeatherAtlasGlyphs = 5;
+    static constexpr int kWeatherAtlasW = 80;
     static constexpr int kWeatherAtlasH = 16;
 
     static BattleAtmosphereProfile profileForBattlefield(int battlefieldId);
+    static BattleAtmosphereProfile profileForSubMap(int submapId);
+    static BattleAtmosphereDynamicState evaluateDynamicState(
+        const BattleAtmosphereProfile& profile,
+        double timeSeconds);
 
     // Scans the visible grid once per camera cell / viewport change and collects directional ground cast shadows.
     static void buildCastShadows(
@@ -346,13 +386,16 @@ public:
         Point cameraCell,
         int viewWidthRegion,
         int viewSumRegion,
-        std::vector<BattleCastShadow>& outShadows);
+        std::vector<BattleCastShadow>& outShadows,
+        std::span<const std::int16_t> buildingHeights = {},
+        int heightPixelScale = 0);
 
     // Builds terrain-clamped [0, 64] x [0, 64] world-space ground quads (shared between Classic & Paper 2.5D).
     static void buildCastShadowQuads(
         std::span<const BattleCastShadow> shadows,
         const BattleAtmosphereProfile& profile,
-        std::vector<BattleGroundQuad>& outQuads);
+        std::vector<BattleGroundQuad>& outQuads,
+        float shadowIntensityScale = 1.0f);
 
     static void buildCavernTorchQuads(
         const BiomeKitScenePlan* plan,
@@ -490,6 +533,16 @@ public:
     }
 
     static void appendCloudShadowGeometry(
+        const BattleAtmosphereProfile& profile,
+        float viewW,
+        float viewH,
+        float worldOriginX,
+        float worldOriginY,
+        double timeSeconds,
+        std::vector<SDL_Vertex>& vertices,
+        std::vector<int>& indices);
+
+    static void appendAerialSunRayGeometry(
         const BattleAtmosphereProfile& profile,
         float viewW,
         float viewH,

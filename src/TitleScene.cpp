@@ -1,3 +1,4 @@
+#include "BiomeKit.h"
 #include "TitleScene.h"
 #include "Audio.h"
 #include "Button.h"
@@ -510,7 +511,10 @@ UiTask<void> TitleScene::run(UiFlow& ui)
         uiLoads.addTextureGroup("操作圖示", "chess-preparation", ScenePreloader::LoadPolicy::Optional);
         uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", ScenePreloader::LoadPolicy::Optional);
         uiLoads.addTextureGroup("狀態圖示", "chess-status", ScenePreloader::LoadPolicy::Optional);
-        uiLoads.addTextureGroup("場景事件", "smap-events-hd", ScenePreloader::LoadPolicy::Optional);
+        for (const auto pack : KysChess::requiredBiomeKitPacksForSubMap(53))
+        {
+            uiLoads.addTextureGroup("場景模組", std::string(KysChess::biomeKitTextureGroup(pack)), ScenePreloader::LoadPolicy::Required);
+        }
         uiLoads.add("開頭音樂", [](bool retry) {
             const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
             if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};

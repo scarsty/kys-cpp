@@ -14,7 +14,6 @@
 namespace
 {
 constexpr float PAPER_GROUND_EXTENSION_MARGIN_RATIO = 1.0f;
-constexpr int PAPER_GROUND_EDGE_STRETCH_SOURCE_DIVISOR = 16;
 }
 
 void BattleSceneMapState::initialize(int coordCount)
@@ -551,58 +550,6 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
     for (const auto& tile : groundDrawTiles)
     {
         renderGroundTile(tile);
-    }
-
-    TextureWarpper* overlayTex = nullptr;
-    if (KysChess::supportsFullMapEarthCanvas(maxTextureSize, GameUtil::isLegacyBrowser()))
-    {
-        auto* battleEarthGroup = textureManager->getTextureGroup("battle-earth");
-        if (battleEarthGroup->getTextureCount() > 0)
-        {
-            overlayTex = textureManager->getTexture("battle-earth", battlefieldId_);
-        }
-    }
-
-    if (overlayTex)
-    {
-        overlayTex->load();
-        auto* texture = overlayTex->getTexture();
-        if (texture)
-        {
-            int textureW = overlayTex->w;
-            int textureH = overlayTex->h;
-            engine->getTextureSize(texture, textureW, textureH);
-            Engine::setColor(texture, { 255, 255, 255, 255 });
-            if (textureW > 0 && textureH > 0)
-            {
-                const int centerX = baseEarthOffsetX - overlayTex->dx;
-                const int centerY = baseEarthOffsetY - overlayTex->dy;
-                const int rightX = centerX + baseEarthW;
-                const int bottomY = centerY + baseEarthH;
-                const int leftW = std::max(0, centerX);
-                const int topH = std::max(0, centerY);
-                const int rightW = std::max(0, baseEarthTextureW - rightX);
-                const int bottomH = std::max(0, baseEarthTextureH - bottomY);
-                const int stripW = std::clamp(textureW / PAPER_GROUND_EDGE_STRETCH_SOURCE_DIVISOR, 1, textureW);
-                const int stripH = std::clamp(textureH / PAPER_GROUND_EDGE_STRETCH_SOURCE_DIVISOR, 1, textureH);
-                auto renderTextureRect = [&](Rect source, Rect destination)
-                {
-                    if (source.w > 0 && source.h > 0 && destination.w > 0 && destination.h > 0)
-                    {
-                        engine->renderTexture(texture, &source, &destination);
-                    }
-                };
-                renderTextureRect({ 0, 0, textureW, textureH }, { centerX, centerY, baseEarthW, baseEarthH });
-                renderTextureRect({ 0, 0, stripW, textureH }, { 0, centerY, leftW, baseEarthH });
-                renderTextureRect({ textureW - stripW, 0, stripW, textureH }, { rightX, centerY, rightW, baseEarthH });
-                renderTextureRect({ 0, 0, textureW, stripH }, { centerX, 0, baseEarthW, topH });
-                renderTextureRect({ 0, textureH - stripH, textureW, stripH }, { centerX, bottomY, baseEarthW, bottomH });
-                renderTextureRect({ 0, 0, stripW, stripH }, { 0, 0, leftW, topH });
-                renderTextureRect({ textureW - stripW, 0, stripW, stripH }, { rightX, 0, rightW, topH });
-                renderTextureRect({ 0, textureH - stripH, stripW, stripH }, { 0, bottomY, leftW, bottomH });
-                renderTextureRect({ textureW - stripW, textureH - stripH, stripW, stripH }, { rightX, bottomY, rightW, bottomH });
-            }
-        }
     }
 
     earth_extended_for_paper_ = extendedForPaper;

@@ -1,8 +1,11 @@
 #pragma once
+#include "BattleAtmosphereRenderer.h"
+#include "BiomeKit.h"
 #include "Cloud.h"
 #include "Save.h"
 #include "Scene.h"
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace KysChess
@@ -44,6 +47,8 @@ private:
     SubMapInfo* submap_info_{ };
     int exit_music_{ };
     std::unique_ptr<KysChess::ChessMod> chess_mod_;
+    std::optional<KysChess::BiomeKitScenePlan> biome_kit_plan_;
+    BattleAtmosphereRenderer atmosphere_;
     CloudGroup* cloud_group_{ };
     UiRect preparation_button_{ 1032, 20, 216, 60 };
 

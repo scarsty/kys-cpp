@@ -12,6 +12,19 @@ void BattleAtmosphereRenderer::configure(int battlefieldId)
     invalidateShadows();
 }
 
+void BattleAtmosphereRenderer::configureSubMap(int submapId)
+{
+    const int key = -1000 - submapId;
+    if (battlefield_id_ == key && !textures_dirty_)
+    {
+        return;
+    }
+    battlefield_id_ = key;
+    profile_ = KysChess::BattleAtmosphere::profileForSubMap(submapId);
+    textures_dirty_ = true;
+    invalidateShadows();
+}
+
 void BattleAtmosphereRenderer::invalidateShadows()
 {
     shadow_center_.reset();
@@ -24,7 +37,9 @@ void BattleAtmosphereRenderer::updateCastShadows(
     const KysChess::BiomeKitScenePlan* plan,
     Point cameraCell,
     int viewWidthRegion,
-    int viewSumRegion)
+    int viewSumRegion,
+    std::span<const std::int16_t> buildingHeights,
+    int heightPixelScale)
 {
     if (!plan)
     {
@@ -40,7 +55,7 @@ void BattleAtmosphereRenderer::updateCastShadows(
     shadow_width_region_ = viewWidthRegion;
     shadow_sum_region_ = viewSumRegion;
     KysChess::BattleAtmosphere::buildCastShadows(
-        *plan, profile_, cameraCell, viewWidthRegion, viewSumRegion, cast_shadows_);
+        *plan, profile_, cameraCell, viewWidthRegion, viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale);
 }
 
 BattleAtmosphereRenderer::TexturePtr BattleAtmosphereRenderer::createRgbaTexture(
@@ -69,8 +84,8 @@ void BattleAtmosphereRenderer::ensureResources(Engine* engine)
     {
         soft_shadow_tex_ = createRgbaTexture(
             engine,
-            KysChess::BattleAtmosphere::kShadowTextureSize,
-            KysChess::BattleAtmosphere::kShadowTextureSize,
+            KysChess::BattleAtmosphere::kShadowTextureW,
+            KysChess::BattleAtmosphere::kShadowTextureH,
             KysChess::BattleAtmosphere::generateSoftShadowRgba(),
             BLENDMODE_BLEND);
     }
@@ -127,10 +142,11 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
     const float fw = static_cast<float>(viewW);
     const float fh = static_cast<float>(viewH);
 
-    // 1. Directional cast shadows on terrain (SDL_BLENDMODE_BLEND) — 1 batched draw call.
+    // 1. Directional cast shadows on terrain (SDL_BLENDMODE_BLEND) — coupled to live cloud/sunlight state.
+    const auto dyn = KysChess::BattleAtmosphere::evaluateDynamicState(profile_, timeSeconds);
     if (!cast_shadows_.empty() && soft_shadow_tex_)
     {
-        KysChess::BattleAtmosphere::buildCastShadowQuads(cast_shadows_, profile_, ground_quads_);
+        KysChess::BattleAtmosphere::buildCastShadowQuads(cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor);
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendClassicGroundQuads(
@@ -192,9 +208,10 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
     auto projectFn = [&](Pointf worldPt) { return camera.project(worldPt); };
 
     // 1. Perspective-projected directional ground shadows (z = 0.75, beneath area effects and fog).
+    const auto dyn = KysChess::BattleAtmosphere::evaluateDynamicState(profile_, timeSeconds);
     if (!cast_shadows_.empty() && soft_shadow_tex_)
     {
-        KysChess::BattleAtmosphere::buildCastShadowQuads(cast_shadows_, profile_, ground_quads_);
+        KysChess::BattleAtmosphere::buildCastShadowQuads(cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor);
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendPaperGroundQuads(
@@ -287,7 +304,20 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
         }
     }
 
-    // 2. Lightweight biome weather particles — 1 batched draw call.
+    // 2. Sweeping diagonal aerial sunbeams (SDL_BLENDMODE_ADD) — 1 batched draw call.
+    if (profile_.aerialRayCount > 0 && profile_.aerialRayAlpha > 0 && sun_shaft_tex_)
+    {
+        vertices_.clear();
+        indices_.clear();
+        KysChess::BattleAtmosphere::appendAerialSunRayGeometry(
+            profile_, fw, fh, worldOriginX, worldOriginY, timeSeconds, vertices_, indices_);
+        if (!indices_.empty())
+        {
+            engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);
+        }
+    }
+
+    // 3. Lightweight biome weather particles (leaves, snow, incense, mountain rain streaks) — 1 batched draw call.
     if (profile_.particleCount > 0 && weather_atlas_tex_)
     {
         vertices_.clear();

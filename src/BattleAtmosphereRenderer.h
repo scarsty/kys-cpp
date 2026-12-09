@@ -12,12 +12,15 @@ class BattleAtmosphereRenderer
 {
 public:
     void configure(int battlefieldId);
+    void configureSubMap(int submapId);
     void invalidateShadows();
     void updateCastShadows(
         const KysChess::BiomeKitScenePlan* plan,
         Point cameraCell,
         int viewWidthRegion,
-        int viewSumRegion);
+        int viewSumRegion,
+        std::span<const std::int16_t> buildingHeights = {},
+        int heightPixelScale = 0);
 
     // Draws terrain-clamped ground shadows, cavern torches, and diagonal sunlit bands BEFORE fog of war.
     void drawClassicGroundLighting(

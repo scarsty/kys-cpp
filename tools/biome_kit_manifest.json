@@ -33,10 +33,17 @@
       "output_zip": "work/game-dev/resource/kit-mountain-sect.zip",
       "sources": {
         "ground_loam": "../asset-sources/biome-kits/mountain_sect/ground_dark_loam.jpg",
-        "ground_dirt": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
         "ground_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg",
+        "ground_wood_plank": "../asset-sources/biome-kits/mountain_sect/ground_wood_plank.jpg",
+        "ground_bluestone": "../asset-sources/biome-kits/mountain_sect/ground_bluestone.jpg",
+        "ground_temple_stone": "../asset-sources/biome-kits/mountain_sect/ground_temple_stone.jpg",
+        "ground_granite_ridge": "../asset-sources/biome-kits/mountain_sect/ground_granite_ridge.jpg",
         "sect_walls_2x2": "../asset-sources/biome-kits/mountain_sect/sect_walls_2x2.jpg",
-        "sect_props_fence_2x2": "../asset-sources/biome-kits/mountain_sect/sect_props_fence_2x2.jpg"
+        "sect_props_fence_2x2": "../asset-sources/biome-kits/mountain_sect/sect_props_fence_2x2.jpg",
+        "elev_bamboo_wall": "../asset-sources/biome-kits/mountain_sect/elev_bamboo_wall.jpg",
+        "props_cottage_2x2": "../asset-sources/biome-kits/mountain_sect/props_cottage_2x2.jpg",
+        "props_suxinghe_go_2x2": "../asset-sources/biome-kits/mountain_sect/props_suxinghe_go_2x2.jpg",
+        "props_landmarks_2x2": "../asset-sources/biome-kits/mountain_sect/props_landmarks_2x2.jpg"
       }
     },
     "kit-snow-mountain": {

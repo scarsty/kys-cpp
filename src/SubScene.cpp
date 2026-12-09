@@ -71,6 +71,16 @@ void SubScene::setID(int id)
     //submap_info_->ID = submap_id_;    // Workaround for potential ID mismatch in save data
     exit_music_ = submap_info_->ExitMusic;
     Audio::getInstance()->playMusic(KysChess::getRandomChessMusic());
+    constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
+    biome_kit_plan_ = KysChess::resolveSubMapBiomeKit(
+        submap_id_,
+        { &submap_info_->LayerData(0, 0, 0), kLayerCells },
+        { &submap_info_->LayerData(1, 0, 0), kLayerCells },
+        { &submap_info_->LayerData(2, 0, 0), kLayerCells });
+    if (biome_kit_plan_)
+    {
+        atmosphere_.configureSubMap(submap_id_);
+    }
     LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
 }
 
@@ -86,15 +96,115 @@ void SubScene::drawBackground()
     //std::map<int, DrawInfo> map;
 
     Engine::getInstance()->setRenderTarget("scene");
-    int w, h;
-    Engine::getInstance()->getAssistTextureSize("scene", w, h);
-    Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h);
+    int sceneW{}, sceneH{};
+    Engine::getInstance()->getAssistTextureSize("scene", sceneW, sceneH);
+    Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, sceneW, sceneH);
 
-    //Timer t0;
-    // Pre-baked whole-ground texture
-    // If no ground texture was created, fall back to tile-by-tile rendering.
+    auto* textures = TextureManager::getInstance();
+    auto resolveKitTexture = [&](const KysChess::BiomeKitSpriteRef& ref) -> TextureWarpper* {
+        if (!ref.valid())
+        {
+            return nullptr;
+        }
+        const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
+        if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready)
+        {
+            return nullptr;
+        }
+        auto* tex = textures->getTexture(group, ref.spriteId);
+        if (!tex || !tex->hasImage
+            || textures->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
+        {
+            return nullptr;
+        }
+        tex->load();
+        return tex->getTexture() ? tex : nullptr;
+    };
+    auto renderKitSprite = [&](TextureWarpper* tex, int sx, int sy, const TextureManager::RenderInfo& baseInfo) {
+        TextureManager::RenderInfo info = baseInfo;
+        info.zoom_x *= KysChess::kBiomeKitSpriteScale;
+        info.zoom_y *= KysChess::kBiomeKitSpriteScale;
+        textures->renderTexture(tex, sx, sy, info);
+    };
+
+    const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const Rect atmosBaseRect{
+        (-view_y_ + view_x_ + COORD_COUNT) * TILE_W - render_center_x_ - x_,
+        (view_y_ + view_x_) * TILE_H - render_center_y_ - y_,
+        sceneW,
+        sceneH,
+    };
+    const Rect atmosDstRect{ 0, 0, sceneW, sceneH };
+
     auto earth_texture = Engine::getInstance()->getTexture("searth");
-    if (earth_texture)
+    if (biome_kit_plan_)
+    {
+        const TextureManager::RenderInfo groundInfo{};
+        const int rate = TILE_W / 18;
+        for (int sum = -view_sum_region_; sum <= view_sum_region_ + 20; sum++)
+        {
+            for (int i = -view_width_region_; i <= view_width_region_; i++)
+            {
+                const int ix = view_x_ + i + (sum / 2);
+                const int iy = view_y_ - i + (sum - sum / 2);
+                if (isOutLine(ix, iy))
+                {
+                    continue;
+                }
+                auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
+                p.x += x_;
+                p.y += y_;
+                const int bh = submap_info_->BuildingHeight(ix, iy) * rate;
+                const int groundY = (bh > 2) ? (p.y - bh) : p.y;
+                const auto& cell = biome_kit_plan_->at(ix, iy);
+                if (auto* gTex = resolveKitTexture(cell.ground))
+                {
+                    if (bh > 2)
+                    {
+                        // Fill the grass skirt and extrude a dark 3D vertical platform riser beneath elevated cabin decks.
+                        const int periodic = (ix % 4) + (iy % 4) * 4;
+                        if (auto* baseGrass = resolveKitTexture({ KysChess::BiomeKitPack::SharedNature, KysChess::NatureKitSprite::kGroundGrassBase + periodic }))
+                        {
+                            renderKitSprite(baseGrass, p.x, p.y, groundInfo);
+                        }
+                        TextureManager::RenderInfo riserInfo = groundInfo;
+                        riserInfo.c = { 56, 48, 42, 255 };
+                        renderKitSprite(gTex, p.x, p.y - 2, riserInfo);
+                        riserInfo.c = { 76, 66, 58, 255 };
+                        renderKitSprite(gTex, p.x, p.y - (bh / 2) - 1, riserInfo);
+                    }
+                    renderKitSprite(gTex, p.x, groundY, groundInfo);
+                    if (auto* ovTex = resolveKitTexture(cell.groundOverlay))
+                    {
+                        renderKitSprite(ovTex, p.x, groundY, groundInfo);
+                    }
+                    if (auto* ov2Tex = resolveKitTexture(cell.groundSecondaryOverlay))
+                    {
+                        renderKitSprite(ov2Tex, p.x, groundY, groundInfo);
+                    }
+                }
+                else
+                {
+                    const int num = submap_info_->Earth(ix, iy) / 2;
+                    if (num > 0)
+                    {
+                        textures->renderTexture("smap", num, p.x, p.y);
+                    }
+                }
+            }
+        }
+        constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
+        atmosphere_.updateCastShadows(
+            &*biome_kit_plan_,
+            { view_x_, view_y_ },
+            view_width_region_ + 2,
+            view_sum_region_ + 4,
+            { &submap_info_->LayerData(4, 0, 0), kLayerCells },
+            rate);
+        atmosphere_.drawClassicGroundLighting(
+            Engine::getInstance(), &*biome_kit_plan_, atmosBaseRect, atmosDstRect, sceneW, sceneH, atmosphereTimeSec);
+    }
+    else if (earth_texture)
     {
         auto p = getPositionOnWholeEarth(view_x_, view_y_);
         int w = render_center_x_ * 2;
@@ -120,7 +230,6 @@ void SubScene::drawBackground()
     }
     else
     {
-        //#ifndef _DEBUG
         for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; sum++)
         {
             for (int i = -view_width_region_; i <= view_width_region_; i++)
@@ -132,29 +241,15 @@ void SubScene::drawBackground()
                 p.y += y_;
                 if (!isOutLine(ix, iy))
                 {
-                    int h = submap_info_->BuildingHeight(ix, iy);
+                    int bh = submap_info_->BuildingHeight(ix, iy);
                     int num = submap_info_->Earth(ix, iy) / 2;
-                    // Low-elevation ground
-                    if (num > 0 && h <= 2)
+                    if (num > 0 && bh <= 2)
                     {
-                        if (earth_texture == nullptr)
-                        {
-                            TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y);
-                        }
-                        else
-                        {
-                            auto tex = TextureManager::getInstance()->getTexture("smap", num);
-                            // Animated ground tiles drawn over the pre-baked ground
-                            if (tex->count > 1)
-                            {
-                                TextureManager::getInstance()->renderTexture(tex, p.x, p.y);
-                            }
-                        }
+                        textures->renderTexture("smap", num, p.x, p.y);
                     }
                 }
             }
         }
-        //#endif
     }
 
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 20; sum++)
@@ -168,74 +263,98 @@ void SubScene::drawBackground()
             p.y += y_;
             if (!isOutLine(ix, iy))
             {
-                // Elevated ground
-                int rate = TILE_W / 18;                                 // Scale factor for HD mode
-                int h = submap_info_->BuildingHeight(ix, iy) * rate;    // Scale height for HD mode
+                int rate = TILE_W / 18;
+                int bh = submap_info_->BuildingHeight(ix, iy) * rate;
                 int num = submap_info_->Earth(ix, iy) / 2;
-                // TODO: Browser fallback path only
-                if (GameUtil::isLegacyBrowser() || (num > 0 && h > 2 && !earth_texture))
+                if (!biome_kit_plan_ && (GameUtil::isLegacyBrowser() || (num > 0 && bh > 2 && !earth_texture)))
                 {
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y);
+                    textures->renderTexture("smap", num, p.x, p.y);
                 }
-                // Mouse cursor highlight
                 if (ix == cursor_x_ && iy == cursor_y_)
                 {
-                    renderMouseCursorFloor(p.x, p.y - h);
+                    renderMouseCursorFloor(p.x, p.y - bh);
                 }
                 std::vector<Color> color_v(4, { 255, 255, 255, 255 });
                 std::vector<float> brightness_v = { 0.0f, 0.0f, 0.0f, 0.0f };
-                // Buildings, player, and events
-                auto* textures = TextureManager::getInstance();
                 const TextureManager::RenderInfo litInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v };
+
                 auto event = submap_info_->Event(ix, iy);
                 const int event_num = event ? (event->CurrentPic / 2) : 0;
-                TextureWarpper* event_tex = nullptr;
-                bool event_is_hd = false;
-                if (event_num > 0)
+                const auto eventKitRef = (event_num > 0)
+                    ? KysChess::resolveSubMapEventBiomeKitSprite(submap_id_, event_num)
+                    : KysChess::BiomeKitSpriteRef{};
+                TextureWarpper* kitEventTex = resolveKitTexture(eventKitRef);
+
+                num = submap_info_->Building(ix, iy) / 2;
+                const bool eventReplacesBuilding = kitEventTex && (num == 1233 || num == 1234);
+                bool drewKitBuilding = false;
+                bool suppressedClassic = false;
+                if (biome_kit_plan_ && !eventReplacesBuilding)
                 {
-                    if (submap_info_->ID == 53
-                        && textures->prepareTexture("smap-events-hd", event_num, false) == TextureManager::Availability::Ready)
+                    const auto& cell = biome_kit_plan_->at(ix, iy);
+                    if (auto* fg1 = resolveKitTexture(cell.foregroundPrimary))
                     {
-                        if (auto* hd_tex = textures->getTexture("smap-events-hd", event_num);
-                            hd_tex && hd_tex->hasImage
-                            && textures->prepareTexture(*hd_tex, false) == TextureManager::Availability::Ready)
+                        renderKitSprite(fg1, p.x, p.y - bh, litInfo);
+                        drewKitBuilding = true;
+                        if (auto* fg2 = resolveKitTexture(cell.foregroundSecondary))
                         {
-                            hd_tex->load();
-                            if (hd_tex->getTexture())
-                            {
-                                event_tex = hd_tex;
-                                event_is_hd = true;
-                            }
+                            renderKitSprite(fg2, p.x, p.y - bh, litInfo);
                         }
                     }
-                    if (!event_tex)
+                    else if (cell.classicReplacement.valid() && resolveKitTexture(cell.classicReplacement))
                     {
-                        event_tex = textures->getTexture("smap", event_num);
+                        suppressedClassic = true;
                     }
                 }
-                num = submap_info_->Building(ix, iy) / 2;
-                if (num > 0 && !(event_is_hd && num == event_num))
+                if (num > 0 && !eventReplacesBuilding && !drewKitBuilding && !suppressedClassic)
                 {
-                    textures->renderTexture("smap", num, p.x, p.y - h, litInfo);
+                    textures->renderTexture("smap", num, p.x, p.y - bh, litInfo);
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
                     man_pic_ = calManPic();
-                    textures->renderTexture("smap", man_pic_, p.x, p.y - h, litInfo);
+                    textures->renderTexture("smap", man_pic_, p.x, p.y - bh, litInfo);
                 }
-                if (event_tex)
+                if (event_num > 0)
                 {
-                    textures->renderTexture(event_tex, p.x, p.y - h, litInfo);
+                    if (kitEventTex)
+                    {
+                        renderKitSprite(kitEventTex, p.x, p.y - bh, litInfo);
+                    }
+                    else
+                    {
+                        textures->renderTexture("smap", event_num, p.x, p.y - bh, litInfo);
+                    }
                 }
                 // Decorations always render after actors and events to preserve original depth ordering.
                 num = submap_info_->Decoration(ix, iy) / 2;
                 if (num > 0)
                 {
-                    textures->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate, litInfo);
+                    const int decoY = p.y - submap_info_->DecorationHeight(ix, iy) * rate;
+                    TextureWarpper* decoKitTex = biome_kit_plan_
+                        ? resolveKitTexture(biome_kit_plan_->at(ix, iy).decoration)
+                        : nullptr;
+                    if (decoKitTex)
+                    {
+                        renderKitSprite(decoKitTex, p.x, decoY, litInfo);
+                    }
+                    else
+                    {
+                        textures->renderTexture("smap", num, p.x, decoY, litInfo);
+                    }
                 }
             }
-            //k++;
         }
+    }
+    if (biome_kit_plan_)
+    {
+        atmosphere_.drawSceneOverlay(
+            Engine::getInstance(),
+            sceneW,
+            sceneH,
+            static_cast<float>(atmosBaseRect.x),
+            static_cast<float>(atmosBaseRect.y),
+            atmosphereTimeSec);
     }
     Engine::getInstance()->renderTextureToMain("scene");
     Weather::getInstance()->draw();
@@ -491,6 +610,10 @@ void SubScene::forceJumpSubScene(int submap_id, int x, int y)
 
 void SubScene::reDrawEarthTexture()
 {
+    if (biome_kit_plan_)
+    {
+        return;
+    }
     auto earth_texture = Engine::getInstance()->getTexture("searth");
     if (earth_texture == nullptr)
     {
@@ -500,25 +623,18 @@ void SubScene::reDrawEarthTexture()
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
 
     auto* textures = TextureManager::getInstance();
-    if (textures->getTextureGroup("smap-earth")->getTextureCount() > 0)
+    // The difference is the offset between the screen center and the full-map texture center.
+    for (int i1 = 0; i1 < COORD_COUNT; i1++)
     {
-        textures->renderTexture("smap-earth", submap_info_->ID, 0, 0);
-    }
-    else
-    {
-        // The difference is the offset between the screen center and the full-map texture center.
-        for (int i1 = 0; i1 < COORD_COUNT; i1++)
+        for (int i2 = 0; i2 < COORD_COUNT; i2++)
         {
-            for (int i2 = 0; i2 < COORD_COUNT; i2++)
+            auto p = getPositionOnWholeEarth(i1, i2);
+            int h = submap_info_->BuildingHeight(i1, i2);
+            int num = submap_info_->Earth(i1, i2) / 2;
+            // Flat ground
+            if (num > 0 && h <= 2)
             {
-                auto p = getPositionOnWholeEarth(i1, i2);
-                int h = submap_info_->BuildingHeight(i1, i2);
-                int num = submap_info_->Earth(i1, i2) / 2;
-                // Flat ground
-                if (num > 0 && h <= 2)
-                {
-                    textures->renderTexture("smap", num, p.x, p.y);
-                }
+                textures->renderTexture("smap", num, p.x, p.y);
             }
         }
     }
@@ -635,9 +751,11 @@ UiTask<void> SubScene::initialize(UiFlow ui)
         }
     }
 
-    // Pre-bake the entire ground into one texture to reduce draw calls
-    // (skipped on legacy browsers; animated ground tiles are drawn on top).
-    if (GameUtil::isLegacyBrowser())
+    // Pre-bake the entire ground into one texture to reduce draw calls on classic non-BiomeKit maps
+    // (skipped when BiomeKit renders directly, or on legacy/4096-capped renderers).
+    if (view.biome_kit_plan_
+        || !KysChess::supportsFullMapEarthCanvas(
+            Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser()))
     {
         Engine::getInstance()->destroyTexture("searth");
     }

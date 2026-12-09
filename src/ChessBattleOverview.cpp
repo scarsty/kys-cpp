@@ -331,10 +331,8 @@ private:
         assert(terrain != session_.content().battlefields().end());
         const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
             Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
-        const bool usesBiomeKit = KysChess::hasBiomeKitBattlefield(battlefield);
         for (const auto& [group, id] : ScenePreloader::battlefieldAssets(terrain->second))
         {
-            if (group == "battle-earth" && (usesBiomeKit || !fullMapEarthSupported)) continue;
             prefetch.texture(group, id);
             textureLoad("戰場地形", group, id);
         }

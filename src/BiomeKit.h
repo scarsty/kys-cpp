@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -137,10 +138,35 @@ inline constexpr int kLoamOnGrassBlobBase = 120;         // 120..199 (8-neighbor
 inline constexpr int kLoamOnGrassStraightAltBase = 200;  // 200..203 (parity-1 N/E/S/W S-curve)
 inline constexpr int kGrassOnLoamBlobBase = 204;         // 204..283 (8-neighbor corner code 1..80)
 inline constexpr int kGrassOnLoamStraightAltBase = 284;  // 284..287 (parity-1 N/E/S/W S-curve)
-inline constexpr int kLoamOnDirtBlobBase = 288;          // 288..367 (8-neighbor corner code 1..80)
-inline constexpr int kLoamOnDirtStraightAltBase = 368;   // 368..371 (parity-1 N/E/S/W S-curve)
-inline constexpr int kDirtOnLoamBlobBase = 372;          // 372..451 (8-neighbor corner code 1..80)
-inline constexpr int kDirtOnLoamStraightAltBase = 452;   // 452..455 (parity-1 N/E/S/W S-curve)
+
+inline constexpr int kGroundWoodPlankBase = 288;         // 288..303 (4x4 periodic SubMap 53 cedar cabin floor)
+inline constexpr int kGroundBluestoneBase = 304;         // 304..319 (4x4 periodic Kongtong / arena bluestone)
+inline constexpr int kGroundTempleStoneBase = 320;       // 320..335 (4x4 periodic Shaolin / arena warm flagstones)
+inline constexpr int kGroundGraniteRidgeBase = 336;      // 336..351 (4x4 periodic Taishan alpine granite)
+
+inline constexpr int kBambooWallBase = 352;              // 352..367 (NESW bitmask 0..15 golden bamboo walls)
+inline constexpr int kBambooWallWindowEw = 368;          // Octagonal bamboo lattice window E-W
+inline constexpr int kBambooWallWindowNs = 369;          // Octagonal bamboo lattice window N-S
+inline constexpr int kBambooDoorEw = 370;                // Bamboo double door with fretwork transom E-W
+inline constexpr int kBambooDoorNs = 371;                // Bamboo double door with fretwork transom N-S
+
+inline constexpr int kCottageBed = 372;                  // Uncut 2x2 rustic wooden cottage bed (anchored at frontmost cell)
+inline constexpr int kCottageStoveBack = 373;            // 2x1 earthen brick zaotai stove back half (1359)
+inline constexpr int kCottageStoveFront = 374;           // 2x1 earthen brick zaotai stove front half (1360)
+inline constexpr int kCottageWaterVat = 375;             // Glazed water vat with split-plank lid (1247)
+inline constexpr int kCottageCabinetClosed = 376;        // Slatted dark-wood cabinet / closed chest (1233, 1246)
+inline constexpr int kCottageCabinetOpen = 377;          // Slatted dark-wood cabinet open / flipped (1234)
+inline constexpr int kStoneGoTable = 378;                // Uncut carved granite Go table anchored on (15,29) spanning (16,28)
+inline constexpr int kStoneStool = 379;                  // Carved granite garden drum stool (1742..1744)
+inline constexpr int kSuXinghe = 380;                    // 2x HiDPI Su Xinghe seated playing Go (event 3170)
+inline constexpr int kCeladonBambooVase = 381;           // Celadon vase with bamboo sprig (deco 2441)
+
+inline constexpr int kBronzeCauldron = 384;              // Shaolin 3-legged bronze temple incense cauldron
+inline constexpr int kTreeGinkgo = 385;                  // Golden autumn ginkgo tree
+inline constexpr int kTreeGinkgoFlip = 386;              // Golden autumn ginkgo tree (flipped)
+inline constexpr int kWarBanner = 387;                   // Crimson-and-gold martial arts tournament war banner
+inline constexpr int kWarBannerFlip = 388;               // War banner (flipped)
+inline constexpr int kTrainingDummy = 389;               // Wooden murenzhuang martial arts training dummy
 }    // namespace SectKitSprite
 
 namespace SnowKitSprite
@@ -182,6 +208,7 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef groundSecondaryOverlay;
     BiomeKitSpriteRef foregroundPrimary;
     BiomeKitSpriteRef foregroundSecondary;
+    BiomeKitSpriteRef decoration;
     BiomeKitSpriteRef classicReplacement;
     bool occupied = false;
 };
@@ -202,5 +229,15 @@ struct BiomeKitScenePlan
 bool hasBiomeKitBattlefield(int battlefieldId);
 std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(int battlefieldId);
 std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefieldDefinition& battlefield);
+
+// Main-mod subscenes (e.g. SubMap 53 Leigu Bamboo Hermitage) rendered via 2x HiDPI modular biome kits.
+bool hasBiomeKitSubMap(int submapId);
+std::vector<BiomeKitPack> requiredBiomeKitPacksForSubMap(int submapId);
+std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
+    int submapId,
+    std::span<const std::int16_t> earthLayer,
+    std::span<const std::int16_t> buildingLayer,
+    std::span<const std::int16_t> decorationLayer);
+BiomeKitSpriteRef resolveSubMapEventBiomeKitSprite(int submapId, int eventPicTile);
 
 }    // namespace KysChess

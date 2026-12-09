@@ -596,21 +596,19 @@ void preloadSubSceneAssets(int submapId)
         preloadTexture("smap", id);
     }
 
-    const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
-        Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
-    if (fullMapEarthSupported && textureManager->getTextureGroup("smap-earth")->getTextureCount() > 0)
+    for (const auto pack : KysChess::requiredBiomeKitPacksForSubMap(submapId))
     {
-        preloadTexture("smap-earth", submapId);
-    }
-    if (submapId == 53 && textureManager->prepareTexture("smap-events-hd", -1, false) == Readiness::Ready)
-    {
-        auto* group = textureManager->getTextureGroup("smap-events-hd");
-        for (int id = 0; id < group->getTextureCount(); ++id)
+        const std::string groupName(KysChess::biomeKitTextureGroup(pack));
+        if (textureManager->prepareTexture(groupName, -1, false) == Readiness::Ready)
         {
-            if (auto* tex = group->group_[id]; tex && tex->hasImage
-                && textureManager->prepareTexture(*tex, false) == Readiness::Ready)
+            auto* group = textureManager->getTextureGroup(groupName);
+            for (int id = 0; id < group->getTextureCount(); ++id)
             {
-                tex->load();
+                if (auto* tex = group->group_[id]; tex && tex->hasImage
+                    && textureManager->prepareTexture(*tex, false) == Readiness::Ready)
+                {
+                    tex->load();
+                }
             }
         }
     }
@@ -633,7 +631,6 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
         assets.emplace_back("smap", id);
     }
 
-    assets.emplace_back("battle-earth", battlefield.id);
     return assets;
 }
 

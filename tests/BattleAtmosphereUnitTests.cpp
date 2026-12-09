@@ -36,8 +36,26 @@ TEST_CASE("BattleAtmosphere selects biome-appropriate lighting and weather profi
 
     const auto shaolin = BattleAtmosphere::profileForBattlefield(8);
     CHECK(shaolin.preset == BattleAtmospherePreset::SunlitCourtyard);
+    CHECK(shaolin.weather == BattleWeatherKind::TempleIncense);
     CHECK(shaolin.enableCloudShadows);
     CHECK(shaolin.sunShaftCount == 3);
+
+    const auto kongtong = BattleAtmosphere::profileForBattlefield(5);
+    CHECK(kongtong.preset == BattleAtmospherePreset::MistyMountainRain);
+    CHECK(kongtong.weather == BattleWeatherKind::MountainMistRain);
+    CHECK(kongtong.particleCount == 44);
+    CHECK(kongtong.enableCloudShadows);
+
+    const auto taishan = BattleAtmosphere::profileForBattlefield(10);
+    CHECK(taishan.preset == BattleAtmospherePreset::SunsetRidge);
+    CHECK(taishan.weather == BattleWeatherKind::ForestLeaves);
+    CHECK(taishan.sunShaftCount == 4);
+
+    const auto leigu = BattleAtmosphere::profileForSubMap(53);
+    CHECK(leigu.preset == BattleAtmospherePreset::BambooHermitage);
+    CHECK(leigu.weather == BattleWeatherKind::ForestLeaves);
+    CHECK(leigu.enableCloudShadows);
+    CHECK(leigu.aerialRayCount == 4);
 }
 
 TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppresses interior walls", "[chess][atmosphere]")
@@ -51,12 +69,15 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
     };
 
     // Solid 2x2 Shaolin wall block: (20,20) has walls on E (21,20) and S (20,21), so (20,20) suppresses its shadow,
-    // while exposed edge walls emit shadows. Also add one tree at (24,24).
+    // while exposed edge walls emit crisp directional WallStrip shadows:
+    // (21,20) -> 1 E strip, (20,21) -> 1 S strip, (21,21) -> 1 E + 1 S strip = 4 wall strips.
+    // Plus 1 tree at (24,24) and 1 prop (bronze cauldron 1487) at (26,26) -> 2 RadialEllipse shadows = 6 total.
     setBldg(20, 20, 2186);
     setBldg(21, 20, 2186);
     setBldg(20, 21, 2186);
     setBldg(21, 21, 2186);
     setBldg(24, 24, 1400);
+    setBldg(26, 26, 1487);
 
     const auto plan = resolveBattlefieldBiomeKit(bf);
     REQUIRE(plan.has_value());
@@ -64,18 +85,26 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
 
     std::vector<BattleCastShadow> shadows;
     BattleAtmosphere::buildCastShadows(*plan, profile, Point{ 22, 22 }, 10, 10, shadows);
-    // 3 exposed walls + 1 tree = 4 cast shadows (interior wall (20,20) suppressed).
-    REQUIRE(shadows.size() == 4);
+    REQUIRE(shadows.size() == 6);
+    int stripCount = 0;
+    int radialCount = 0;
+    for (const auto& s : shadows)
+    {
+        if (s.shape == BattleShadowShape::WallStrip) ++stripCount;
+        else ++radialCount;
+    }
+    CHECK(stripCount == 4);
+    CHECK(radialCount == 2);
 
     std::vector<BattleGroundQuad> quads;
     BattleAtmosphere::buildCastShadowQuads(shadows, profile, quads);
-    REQUIRE(quads.size() == 4);
+    REQUIRE(quads.size() == 6);
 
     std::vector<SDL_Vertex> verts;
     std::vector<int> indices;
     BattleAtmosphere::appendClassicGroundQuads(quads, 0.0f, 0.0f, 0.0f, 0.0f, 4000.0f, 4000.0f, verts, indices);
-    CHECK(verts.size() == 16);
-    CHECK(indices.size() == 24);
+    CHECK(verts.size() == 24);
+    CHECK(indices.size() == 36);
 
     // Paper 2.5D projection emits geometry when in front of near plane and rejects fully behind-near quads.
     verts.clear();
@@ -91,8 +120,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         verts,
         indices,
         1);
-    CHECK(verts.size() == 16);
-    CHECK(indices.size() == 24);
+    CHECK(verts.size() == 24);
+    CHECK(indices.size() == 36);
 
     verts.clear();
     indices.clear();
@@ -178,13 +207,17 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
         }
     };
 
-    // Edge cast shadow on (63, 63) must clamp strictly within [0, 64] x [0, 64].
+    // Edge cast shadow on (63, 63) must clamp strictly within [0, 64] x [0, 64] for both RadialEllipse and WallStrip.
     const auto profile = BattleAtmosphere::profileForBattlefield(23);
-    const std::vector<BattleCastShadow> edgeShadow{ { 63.85f, 63.5f, 1.5f, 1.5f, 68 } };
+    const std::vector<BattleCastShadow> edgeShadows{
+        { .shape = BattleShadowShape::RadialEllipse, .gridX = 63.85f, .gridY = 63.5f, .halfGridX = 1.5f, .halfGridY = 1.5f, .alpha = 68 },
+        { .shape = BattleShadowShape::WallStrip, .edgeX0 = 63.1f, .edgeY0 = 62.5f, .edgeX1 = 63.1f, .edgeY1 = 63.5f, .castDx = 1.75f, .castDy = 0.36f, .alpha = 140 },
+    };
     std::vector<BattleGroundQuad> quads;
-    BattleAtmosphere::buildCastShadowQuads(edgeShadow, profile, quads);
-    REQUIRE(quads.size() == 1);
+    BattleAtmosphere::buildCastShadowQuads(edgeShadows, profile, quads);
+    REQUIRE(quads.size() == 2);
     assertInsideDiamond(quads[0]);
+    assertInsideDiamond(quads[1]);
 
     // Sun shafts stay strictly inside the terrain diamond across all segments.
     BattleAtmosphere::buildSunShaftQuads(profile, 12.3, quads);
@@ -249,12 +282,59 @@ TEST_CASE("BattleAtmosphere wraps each effect continuously past 10 hours with no
         CHECK(std::abs(dx) < 20.0f);
     }
 
-    // Procedural textures remain compact and valid.
+    // Aerial volumetric sunbeams must also move smoothly across 36,000 s without jumping.
+    vA.clear();
+    iA.clear();
+    vB.clear();
+    iB.clear();
+    BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 35999.9, vA, iA);
+    BattleAtmosphere::appendAerialSunRayGeometry(profile, 1280.0f, 720.0f, 100.0f, 50.0f, 36000.1, vB, iB);
+    REQUIRE(vA.size() == static_cast<std::size_t>(profile.aerialRayCount * 4));
+    REQUIRE(vB.size() == vA.size());
+    for (std::size_t r = 0; r < vA.size(); r += 4)
+    {
+        const float spanX = 1280.0f + 360.0f;
+        const float dx = std::fmod((vB[r].position.x - vA[r].position.x) + spanX + spanX * 0.5f, spanX) - spanX * 0.5f;
+        CHECK(std::abs(dx) < 12.0f);
+    }
+
+    // Dynamic weather state: exact analytical windDisplacement derivative matches windGust, clouds couple to sunlight,
+    // and MountainMistRain modulates rain streaks smoothly.
+    const double t0 = 36000.0;
+    const double dt = 0.005;
+    const auto dMinus = BattleAtmosphere::evaluateDynamicState(profile, t0 - dt);
+    const auto dMid = BattleAtmosphere::evaluateDynamicState(profile, t0);
+    const auto dPlus = BattleAtmosphere::evaluateDynamicState(profile, t0 + dt);
+    const float numericalSpeed = 1.26f + (dPlus.windDisplacement - dMinus.windDisplacement) / static_cast<float>(2.0 * dt);
+    CHECK(std::abs(numericalSpeed - dMid.windGust) < 0.005f);
+    CHECK(dMid.sunlightFactor >= 0.45f);
+    CHECK(dMid.sunlightFactor <= 1.22f);
+
+    const auto rainProfile = BattleAtmosphere::profileForBattlefield(5);
+    bool sawRain = false;
+    bool sawMistOnly = false;
+    for (int step = 0; step < 80; ++step)
+    {
+        const double ts = static_cast<double>(step) * 1.5;
+        const auto rd = BattleAtmosphere::evaluateDynamicState(rainProfile, ts);
+        if (rd.rainIntensity > 0.35f) sawRain = true;
+        if (rd.rainIntensity < 0.03f) sawMistOnly = true;
+    }
+    CHECK(sawRain);
+    CHECK(sawMistOnly);
+
+    // Procedural textures remain compact and valid (128x64 dual shadow atlas: radial left + wall-strip right).
     const auto shadowRgba = BattleAtmosphere::generateSoftShadowRgba();
-    CHECK(shadowRgba.size() == static_cast<std::size_t>(BattleAtmosphere::kShadowTextureSize * BattleAtmosphere::kShadowTextureSize * 4));
-    const int mid = (BattleAtmosphere::kShadowTextureSize / 2) * BattleAtmosphere::kShadowTextureSize + (BattleAtmosphere::kShadowTextureSize / 2);
-    CHECK(shadowRgba[static_cast<std::size_t>(mid * 4 + 3)] > 240);
+    CHECK(shadowRgba.size() == static_cast<std::size_t>(BattleAtmosphere::kShadowTextureW * BattleAtmosphere::kShadowTextureH * 4));
+    const int radialMid = (BattleAtmosphere::kShadowTextureH / 2) * BattleAtmosphere::kShadowTextureW + 31;
+    const int gutterPx = (BattleAtmosphere::kShadowTextureH / 2) * BattleAtmosphere::kShadowTextureW + 64;
+    const int stripBase = (BattleAtmosphere::kShadowTextureH / 2) * BattleAtmosphere::kShadowTextureW + 67;
+    const int stripTip = (BattleAtmosphere::kShadowTextureH / 2) * BattleAtmosphere::kShadowTextureW + 127;
+    CHECK(shadowRgba[static_cast<std::size_t>(radialMid * 4 + 3)] > 240);
     CHECK(shadowRgba[3] == 0);
+    CHECK(shadowRgba[static_cast<std::size_t>(gutterPx * 4 + 3)] == 0);
+    CHECK(shadowRgba[static_cast<std::size_t>(stripBase * 4 + 3)] > 240);
+    CHECK(shadowRgba[static_cast<std::size_t>(stripTip * 4 + 3)] == 0);
     CHECK(BattleAtmosphere::generateCloudShadowRgba(profile).size()
         == static_cast<std::size_t>(BattleAtmosphere::kCloudTextureSize * BattleAtmosphere::kCloudTextureSize * 4));
     CHECK(BattleAtmosphere::generateSunShaftRgba().size()
