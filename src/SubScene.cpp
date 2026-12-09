@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <format>
 #include <vector>
 
 SubScene::SubScene(SceneEntry entry)
@@ -117,7 +118,7 @@ void SubScene::drawBackground()
             Color{ 255, 255, 255, 255 }, Color{ 255, 255, 255, 255 },
             Color{ 255, 255, 255, 255 }, Color{ 255, 255, 255, 255 }
         };
-        constexpr std::array<float, 4> brightness_v{ 0.25f, 0.0f, 0.0f, 0.0f };
+        const std::array<float, 4> brightness_v{ using_hd_scene_ ? 0.0f : 0.25f, 0.0f, 0.0f, 0.0f };
         Engine::getInstance()->renderTextureLight(earth_texture, &rect0, &rect1, color_v, brightness_v);
     }
     else
@@ -187,11 +188,23 @@ void SubScene::drawBackground()
                 std::vector<Color> color_v(4, { 255, 255, 255, 255 });
                 std::vector<float> brightness_v = { 0.0f, 0.0f, 0.0f, 0.0f };
                 // Buildings and player
-                num = submap_info_->Building(ix, iy) / 2;
-                if (num > 0)
+                if (using_hd_scene_)
                 {
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h,
-                        TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                    if (auto* occluder = TextureManager::getInstance()->getTexture(hd_occluder_group_, iy * COORD_COUNT + ix);
+                        occluder && occluder->hasImage)
+                    {
+                        TextureManager::getInstance()->renderTexture(occluder, p.x, p.y,
+                            TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                    }
+                }
+                else
+                {
+                    num = submap_info_->Building(ix, iy) / 2;
+                    if (num > 0)
+                    {
+                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h,
+                            TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                    }
                 }
                 if (ix == man_x_ && iy == man_y_)
                 {
@@ -205,18 +218,38 @@ void SubScene::drawBackground()
                 {
                     num = submap_info_->Event(ix, iy)->CurrentPic / 2;
                     //map[calBlockTurn(i1, i2, 2)] = s;
-                    if (num > 0)
+                    if (num > 0 && !(using_hd_scene_ && event->CurrentPic == submap_info_->Building(ix, iy)))
                     {
-                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h,
-                            TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                        TextureWarpper* event_tex = nullptr;
+                        if (using_hd_scene_)
+                        {
+                            if (auto* hd_tex = TextureManager::getInstance()->getTexture("smap-events-hd", num);
+                                hd_tex && hd_tex->hasImage)
+                            {
+                                event_tex = hd_tex;
+                            }
+                        }
+                        if (event_tex)
+                        {
+                            TextureManager::getInstance()->renderTexture(event_tex, p.x, p.y - h,
+                                TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                        }
+                        else
+                        {
+                            TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - h,
+                                TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                        }
                     }
                 }
                 // Decorations
-                num = submap_info_->Decoration(ix, iy) / 2;
-                if (num > 0)
+                if (!using_hd_scene_)
                 {
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate,
-                        TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                    num = submap_info_->Decoration(ix, iy) / 2;
+                    if (num > 0)
+                    {
+                        TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y - submap_info_->DecorationHeight(ix, iy) * rate,
+                            TextureManager::RenderInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v });
+                    }
                 }
             }
             //k++;
@@ -484,24 +517,45 @@ void SubScene::reDrawEarthTexture()
     Engine::getInstance()->setRenderTarget(earth_texture);
     Engine::getInstance()->fillColor({ 0, 0, 0, 255 }, 0, 0, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
 
-    if (TextureManager::getInstance()->getTextureGroup("smap-earth")->getTextureCount() > 0)
+    using_hd_scene_ = false;
+    hd_occluder_group_.clear();
+    auto* textures = TextureManager::getInstance();
+    const std::string occluderGroup = std::format("smap-occluders-{}", submap_info_->ID);
+    auto* hdGroup = textures->getTextureGroup("smap-scene-hd");
+    auto* hdTex = hdGroup->getTextureCount() > 0 ? textures->getTexture("smap-scene-hd", submap_info_->ID) : nullptr;
+    auto* occGroup = textures->getTextureGroup(occluderGroup);
+    if (hdTex && hdTex->hasImage && occGroup->getTextureCount() > 0)
     {
-        TextureManager::getInstance()->renderTexture("smap-earth", submap_info_->ID, 0, 0);
-    }
-    else
-    {
-        // The difference is the offset between the screen center and the full-map texture center.
-        for (int i1 = 0; i1 < COORD_COUNT; i1++)
+        hdTex->load(true);
+        if (hdTex->getTexture())
         {
-            for (int i2 = 0; i2 < COORD_COUNT; i2++)
+            textures->renderTexture(hdTex, 0, 0);
+            using_hd_scene_ = true;
+            hd_occluder_group_ = occluderGroup;
+        }
+    }
+
+    if (!using_hd_scene_)
+    {
+        if (textures->getTextureGroup("smap-earth")->getTextureCount() > 0)
+        {
+            textures->renderTexture("smap-earth", submap_info_->ID, 0, 0);
+        }
+        else
+        {
+            // The difference is the offset between the screen center and the full-map texture center.
+            for (int i1 = 0; i1 < COORD_COUNT; i1++)
             {
-                auto p = getPositionOnWholeEarth(i1, i2);
-                int h = submap_info_->BuildingHeight(i1, i2);
-                int num = submap_info_->Earth(i1, i2) / 2;
-                // Flat ground
-                if (num > 0 && h <= 2)
+                for (int i2 = 0; i2 < COORD_COUNT; i2++)
                 {
-                    TextureManager::getInstance()->renderTexture("smap", num, p.x, p.y);
+                    auto p = getPositionOnWholeEarth(i1, i2);
+                    int h = submap_info_->BuildingHeight(i1, i2);
+                    int num = submap_info_->Earth(i1, i2) / 2;
+                    // Flat ground
+                    if (num > 0 && h <= 2)
+                    {
+                        textures->renderTexture("smap", num, p.x, p.y);
+                    }
                 }
             }
         }

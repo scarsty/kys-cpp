@@ -489,6 +489,21 @@ void preloadSubSceneAssets(int submapId)
     {
         preloadTexture("smap-earth", submapId);
     }
+    if (textureManager->getTextureGroup("smap-scene-hd")->getTextureCount() > 0)
+    {
+        preloadTexture("smap-scene-hd", submapId);
+    }
+    for (const std::string& groupName : { std::format("smap-occluders-{}", submapId), std::string("smap-events-hd") })
+    {
+        auto* group = textureManager->getTextureGroup(groupName);
+        for (int id = 0; id < group->getTextureCount(); ++id)
+        {
+            if (auto* tex = group->group_[id]; tex && tex->hasImage)
+            {
+                tex->load(true);
+            }
+        }
+    }
 }
 
 std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield)

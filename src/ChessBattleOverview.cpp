@@ -334,6 +334,14 @@ private:
             prefetch.texture(group, id);
             textureLoad("戰場地形", group, id);
         }
+        const std::string hdOccluderGroup = std::format("battle-occluders-{}", battlefield);
+        prefetch.texture("battle-scene-hd", battlefield);
+        textureLoad("高清戰場", "battle-scene-hd", battlefield, true);
+        textureGroupLoad("戰場遮擋", hdOccluderGroup, true);
+        prefetch.texture("battle-ground-hd", battlefield);
+        textureLoad("高清地面", "battle-ground-hd", battlefield, true);
+        textureGroupLoad("高清牆面", "paper-wall-hd", true);
+        textureGroupLoad("高清擺件", "paper-props-hd", true);
         if (SystemSettings::getInstance()->data().paperBattleView)
         {
             // Paper wall artwork is optional; BattleSceneHades falls back to a generic wall edge if unavailable.

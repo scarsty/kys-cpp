@@ -4,6 +4,8 @@
 #include "Point.h"
 #include "Types.h"
 
+#include <string>
+
 class BattleSceneMapState
 {
 public:
@@ -11,6 +13,11 @@ public:
     void loadBattlefield(const KysChess::ChessBattlefieldDefinition& battlefield);
     void makeEarthTexture(int renderCenterX, int renderCenterY, bool extendedForPaper = false);
     bool ensurePaperEarthTexture(int renderCenterX, int renderCenterY);
+    bool ensureClassicEarthTexture(int renderCenterX, int renderCenterY);
+
+    bool usingHdScene() const { return using_hd_scene_; }
+
+    const std::string& hdOccluderGroup() const { return hd_occluder_group_; }
 
     bool isOutLine(int x, int y);
     bool isBuilding(int x, int y);
@@ -33,6 +40,8 @@ private:
     int coordCount_ = 0;
     int battlefieldId_ = -1;
     bool earth_extended_for_paper_{};
+    bool using_hd_scene_{};
+    std::string hd_occluder_group_;
     MapSquareInt earthLayer_;
     MapSquareInt buildingLayer_;
 };

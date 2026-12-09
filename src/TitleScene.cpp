@@ -510,6 +510,9 @@ UiTask<void> TitleScene::run(UiFlow& ui)
         uiLoads.addTextureGroup("操作圖示", "chess-preparation", true);
         uiLoads.addTextureGroup("羈絆圖示", "chess-synergies", true);
         uiLoads.addTextureGroup("狀態圖示", "chess-status", true);
+        uiLoads.addTexture("高清場景", "smap-scene-hd", 53, true);
+        uiLoads.addTextureGroup("場景遮擋", "smap-occluders-53", true);
+        uiLoads.addTextureGroup("場景事件", "smap-events-hd", true);
         uiLoads.add("開頭音樂", [](bool retry) {
             const auto readiness = Audio::getInstance()->preloadBattleAudio(BattleAudio::Music, 16, retry);
             if (readiness == AssetReadiness::Loading) return ScenePreloader::LoadProgress{.state = ScenePreloader::LoadState::Waiting};

@@ -199,8 +199,13 @@ static bool trimIconGroup(const std::string& path)
 
 static bool allowSpriteAtlasGroup(const std::string& path)
 {
-    // Keep sky panoramas, clouds, and battle-earth as standalone textures for linear filtering and large sizes; pack all other small sprites into the GPU atlas.
-    return !path.ends_with("/cloud") && !path.contains("/sky/") && !path.ends_with("/battle-earth");
+    // Keep sky panoramas, clouds, and full-map scene textures standalone for linear filtering and large sizes; pack all other small sprites into the GPU atlas.
+    return !path.ends_with("/cloud")
+        && !path.contains("/sky/")
+        && !path.ends_with("/battle-earth")
+        && !path.ends_with("/battle-ground-hd")
+        && !path.ends_with("/battle-scene-hd")
+        && !path.ends_with("/smap-scene-hd");
 }
 
 static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group, const std::string& base,

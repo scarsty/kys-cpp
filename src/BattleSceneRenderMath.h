@@ -375,6 +375,19 @@ constexpr bool isPaperWallTile(int num)
         || (num >= 2184 && num <= 2285);
 }
 
+constexpr float paperWallHeight(int num)
+{
+    if (num >= 1410 && num <= 1436)
+    {
+        return 36.0f;
+    }
+    if (num >= 976 && num <= 982)
+    {
+        return 84.0f;
+    }
+    return 80.0f;
+}
+
 inline UiRect placeFloatingText(UiRect desired, UiSize canvas)
 {
     constexpr int margin = 16;
