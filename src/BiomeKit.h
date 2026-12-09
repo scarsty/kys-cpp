@@ -116,6 +116,7 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef foregroundPrimary;
     BiomeKitSpriteRef foregroundSecondary;
     bool occupied = false;
+    bool suppressClassicBuilding = false;
 };
 
 struct BiomeKitScenePlan

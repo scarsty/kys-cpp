@@ -132,6 +132,7 @@ void markFootprintOccupied(
                 const int cell = idx(x, y);
                 claimed[cell] = true;
                 plan.cells[cell].occupied = true;
+                plan.cells[cell].suppressClassicBuilding = true;
             }
         }
     }
@@ -234,51 +235,59 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
 
             const int b = bldgTile(x, y);
+            if (b > 0)
+            {
+                plan.cells[cell].occupied = true;
+            }
             if (isInteriorWallTile(b))
             {
                 structKind[cell] = StructureKind::InteriorWall;
-                plan.cells[cell].occupied = true;
             }
             else if (isStoneBalustradeTile(b))
             {
                 structKind[cell] = StructureKind::StoneBalustrade;
-                plan.cells[cell].occupied = true;
             }
             else if (b == 1134)
             {
                 structKind[cell] = StructureKind::InteriorDoorEw;
-                plan.cells[cell].occupied = true;
             }
             else if (b == 1137)
             {
                 structKind[cell] = StructureKind::InteriorDoorNs;
-                plan.cells[cell].occupied = true;
             }
             else if (isPillarTile(b))
             {
                 structKind[cell] = StructureKind::InteriorWall;
                 plan.cells[cell].foregroundSecondary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
-                plan.cells[cell].occupied = true;
                 claimed[cell] = true;
             }
         }
     }
 
-    // Close diagonal 1-tile stone courtyard corners (e.g., where classic placed wall arms at (x,y-1) and (x+1,y)).
-    for (int y = 1; y < kGrid - 1; ++y)
+    // Close missing outer 1-tile stone balustrade corner intersections using the immutable original grid.
+    // A corner is closed only where two perpendicular straight balustrade runs of length >= 2 meet.
+    const auto origStructKind = structKind;
+    auto isOrigStone = [&](int cx, int cy) {
+        return cx >= 0 && cx < kGrid && cy >= 0 && cy < kGrid
+            && origStructKind[idx(cx, cy)] == StructureKind::StoneBalustrade;
+    };
+    for (int y = 0; y < kGrid; ++y)
     {
-        for (int x = 1; x < kGrid - 1; ++x)
+        for (int x = 0; x < kGrid; ++x)
         {
             const int cell = idx(x, y);
-            if (structKind[cell] != StructureKind::None || bldgTile(x, y) != 0)
+            if (origStructKind[cell] != StructureKind::None || bldgTile(x, y) != 0)
             {
                 continue;
             }
-            const bool nStone = structKind[idx(x, y - 1)] == StructureKind::StoneBalustrade;
-            const bool eStone = structKind[idx(x + 1, y)] == StructureKind::StoneBalustrade;
-            if (nStone && eStone)
+            const bool nRun = isOrigStone(x, y - 1) && isOrigStone(x, y - 2);
+            const bool eRun = isOrigStone(x + 1, y) && isOrigStone(x + 2, y);
+            const bool sRun = isOrigStone(x, y + 1) && isOrigStone(x, y + 2);
+            const bool wRun = isOrigStone(x - 1, y) && isOrigStone(x - 2, y);
+            if ((nRun && eRun) || (eRun && sRun) || (sRun && wRun) || (wRun && nRun))
             {
                 structKind[cell] = StructureKind::StoneBalustrade;
+                plan.cells[cell].occupied = true;
             }
         }
     }
@@ -358,6 +367,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             if (bldgTile(x, y) == 1807)
             {
                 plan.cells[cell].groundOverlay = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kStairsE };
+                plan.cells[cell].suppressClassicBuilding = true;
                 claimed[cell] = true;
             }
         }
@@ -478,26 +488,30 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             case 1448:
                 markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
-            case 1805:    // Stone Paifang gate archway pair along y (1805 above 1804)
+            case 1805:    // Stone Paifang gate archway pair along y (1805 above 1804), or standalone gate column
                 if (y + 1 < kGrid && bldgTile(x, y + 1) == 1804 && !claimed[cell] && !claimed[idx(x, y + 1)])
                 {
                     plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaifangBack };
                     plan.cells[idx(x, y + 1)].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaifangFront };
                     markFootprintOccupied(plan, claimed, x, y, 1, 2);
                 }
-                else
+                else if (!claimed[cell])
                 {
-                    claimed[cell] = true;
+                    plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 }
                 break;
             case 1804:
-                claimed[cell] = true;
+                if (!claimed[cell])
+                {
+                    plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
+                }
                 break;
             case 1390:
             case 1391:
                 // Classic 3-cell stone mill -> single carved stone courtyard water basin at 1389.
-                claimed[cell] = true;
-                plan.cells[cell].occupied = true;
+                markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             default:
                 break;

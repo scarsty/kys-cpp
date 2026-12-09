@@ -28,6 +28,7 @@ private:
     std::int16_t layerValue(int layer, int x, int y) const;
 
     std::vector<std::int16_t> layers_;
+    std::vector<std::uint8_t> occupied_;
 };
 
 }

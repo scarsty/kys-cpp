@@ -1,5 +1,6 @@
 #include "BattlefieldData.h"
 
+#include "BiomeKit.h"
 #include "battle/BattleMath.h"
 
 namespace KysChess
@@ -10,6 +11,20 @@ BattlefieldData::BattlefieldData(const ChessBattlefieldDefinition* definition)
     if (definition)
     {
         layers_ = definition->layers;
+        if (layers_.size() >= static_cast<std::size_t>(2 * CoordinateCount * CoordinateCount))
+        {
+            if (const auto plan = resolveBattlefieldBiomeKit(*definition))
+            {
+                occupied_.resize(static_cast<std::size_t>(CoordinateCount * CoordinateCount), 0);
+                for (int y = 0; y < CoordinateCount; ++y)
+                {
+                    for (int x = 0; x < CoordinateCount; ++x)
+                    {
+                        occupied_[static_cast<std::size_t>(x + y * CoordinateCount)] = plan->at(x, y).occupied ? 1 : 0;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -31,6 +46,10 @@ std::int16_t BattlefieldData::layerValue(int layer, int x, int y) const
 
 bool BattlefieldData::isBuilding(int x, int y) const
 {
+    if (!occupied_.empty())
+    {
+        return occupied_[static_cast<std::size_t>(x + y * CoordinateCount)] != 0;
+    }
     return layerValue(1, x, y) > 0;
 }
 

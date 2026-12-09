@@ -42,17 +42,27 @@ void verifyArenaInvariants(const ProceduralArenaResult& arena, int expectedAllie
     for (const Point p : arena.allySpawns) checkSpawn(p);
     for (const Point p : arena.enemySpawns) checkSpawn(p);
 
-    // Props must never invade protected combat lanes
+    // Props must never invade protected combat lanes, and every footprint cell must be marked occupied.
     for (const auto& prop : arena.props)
     {
         REQUIRE(prop.x >= 0);
-        REQUIRE(prop.x < kGrid);
+        REQUIRE(prop.x + prop.footprintW <= kGrid);
         REQUIRE(prop.y >= 0);
-        REQUIRE(prop.y < kGrid);
-        const int idx = prop.y * kGrid + prop.x;
-        CHECK(arena.semanticGrid[idx] == ProceduralCellRole::PropFootprint);
-        CHECK(arena.battlefield.layers[kCells + idx] == prop.tileId * 2);
-        CHECK(occupiedSpawns.find({ prop.x, prop.y }) == occupiedSpawns.end());
+        REQUIRE(prop.y + prop.footprintH <= kGrid);
+        const int anchorIdx = prop.y * kGrid + prop.x;
+        CHECK(arena.battlefield.layers[kCells + anchorIdx] == prop.tileId * 2);
+        for (int dy = 0; dy < prop.footprintH; ++dy)
+        {
+            for (int dx = 0; dx < prop.footprintW; ++dx)
+            {
+                const int fx = prop.x + dx;
+                const int fy = prop.y + dy;
+                const int idx = fy * kGrid + fx;
+                CHECK(arena.semanticGrid[idx] == ProceduralCellRole::PropFootprint);
+                CHECK(arena.occupiedGrid[idx] == 1);
+                CHECK(occupiedSpawns.find({ fx, fy }) == occupiedSpawns.end());
+            }
+        }
     }
 }
 
@@ -285,4 +295,41 @@ TEST_CASE("Paper 2.5D wall heights and adjacent edge slices prevent overlap with
     CHECK(pillarCrown.topZ == 84.0f);
     CHECK(pillarCrown.sortZ == 82.0f);
     CHECK(pillarCrown.uvBottomY == Catch::Approx(256.0f * (4.0f / 84.0f)));
+}
+
+TEST_CASE("Procedural arena connectivity enforces non-anchor multi-tile occupancy cells",
+    "[chess][procedural_arena]")
+{
+    constexpr int kGrid = ChessProceduralArenaGenerator::kGridSize;
+    constexpr int kCells = ChessProceduralArenaGenerator::kCellCount;
+
+    ProceduralArenaResult synthetic;
+    synthetic.battlefield.id = 999;
+    synthetic.battlefield.layers.assign(static_cast<std::size_t>(kCells * 2), 0);
+    synthetic.semanticGrid.assign(static_cast<std::size_t>(kCells), ProceduralCellRole::WallStructure);
+    synthetic.occupiedGrid.assign(static_cast<std::size_t>(kCells), 1);
+
+    // Fill the whole grid with walls, then carve a 1-tile corridor along y = 20 from x = 10 to x = 20.
+    for (int i = 0; i < kCells; ++i)
+    {
+        synthetic.battlefield.layers[i] = 35 * 2;
+        synthetic.battlefield.layers[kCells + i] = 902 * 2;
+    }
+    for (int x = 10; x <= 20; ++x)
+    {
+        const int idx = 20 * kGrid + x;
+        synthetic.battlefield.layers[kCells + idx] = 0;
+        synthetic.semanticGrid[idx] = ProceduralCellRole::CombatLane;
+        synthetic.occupiedGrid[idx] = 0;
+    }
+    synthetic.allySpawns = { { 10, 20 } };
+    synthetic.enemySpawns = { { 20, 20 } };
+    REQUIRE(ChessProceduralArenaGenerator::areAllSpawnsConnected(synthetic));
+
+    // Place a 2x2 prop anchored off-corridor at (15, 19) whose non-anchor cell (15, 20) crosses the corridor.
+    // The building layer remains 0 at (15, 20), so only occupiedGrid enforces the multi-tile footprint.
+    synthetic.battlefield.layers[kCells + 19 * kGrid + 15] = 1380 * 2;
+    synthetic.occupiedGrid[20 * kGrid + 15] = 1;
+    synthetic.semanticGrid[20 * kGrid + 15] = ProceduralCellRole::PropFootprint;
+    CHECK_FALSE(ChessProceduralArenaGenerator::areAllSpawnsConnected(synthetic));
 }

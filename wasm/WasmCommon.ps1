@@ -277,6 +277,11 @@ function Initialize-WasmGameAssets
     }
 
     Copy-ReleaseGameAssets -SourceGameDir $SourceGameDir -DestinationGameDir $DestinationGameDir -Version $Version
+    foreach ($requiredAsset in Get-WasmRequiredGameAssetNames)
+    {
+        $requiredPath = Join-Path $DestinationGameDir $requiredAsset
+        Ensure-PathExists -Path $requiredPath -Message "Required WASM game asset missing: $requiredPath"
+    }
 
     Write-Host '=== Subsetting WASM fonts ==='
     Invoke-ProjectPython -ProjectDir $ProjectDir -ArgumentList @(
@@ -326,6 +331,14 @@ function Get-WasmSiteAssetNames
     )
 }
 
+function Get-WasmRequiredGameAssetNames
+{
+    @(
+        'resource/kit-palace-estate.zip'
+        'resource/kit-shared-nature.zip'
+    )
+}
+
 function Get-WasmDeploymentArtifactNames
 {
     'index.html'
@@ -339,6 +352,7 @@ function Get-WasmDeploymentArtifactNames
     'kys/game/font/wasm/chinese.ttf.gz'
     'kys/game/font/wasm/english.ttf'
     'kys/game/font/wasm/english.ttf.gz'
+    Get-WasmRequiredGameAssetNames | ForEach-Object { "kys/game/$_" }
 }
 
 function Get-WasmExcludedGameAssetNames

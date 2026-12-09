@@ -184,11 +184,37 @@ void SubScene::drawBackground()
                 }
                 std::vector<Color> color_v(4, { 255, 255, 255, 255 });
                 std::vector<float> brightness_v = { 0.0f, 0.0f, 0.0f, 0.0f };
-                // Buildings and player
+                // Buildings, player, and events
                 auto* textures = TextureManager::getInstance();
                 const TextureManager::RenderInfo litInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v };
+                auto event = submap_info_->Event(ix, iy);
+                const int event_num = event ? (event->CurrentPic / 2) : 0;
+                TextureWarpper* event_tex = nullptr;
+                bool event_is_hd = false;
+                if (event_num > 0)
+                {
+                    if (submap_info_->ID == 53
+                        && textures->prepareTexture("smap-events-hd", event_num, false) == TextureManager::Availability::Ready)
+                    {
+                        if (auto* hd_tex = textures->getTexture("smap-events-hd", event_num);
+                            hd_tex && hd_tex->hasImage
+                            && textures->prepareTexture(*hd_tex, false) == TextureManager::Availability::Ready)
+                        {
+                            hd_tex->load();
+                            if (hd_tex->getTexture())
+                            {
+                                event_tex = hd_tex;
+                                event_is_hd = true;
+                            }
+                        }
+                    }
+                    if (!event_tex)
+                    {
+                        event_tex = textures->getTexture("smap", event_num);
+                    }
+                }
                 num = submap_info_->Building(ix, iy) / 2;
-                if (num > 0)
+                if (num > 0 && !(event_is_hd && num == event_num))
                 {
                     textures->renderTexture("smap", num, p.x, p.y - h, litInfo);
                 }
@@ -197,34 +223,9 @@ void SubScene::drawBackground()
                     man_pic_ = calManPic();
                     textures->renderTexture("smap", man_pic_, p.x, p.y - h, litInfo);
                 }
-                // Events
-                auto event = submap_info_->Event(ix, iy);
-                if (event)
+                if (event_tex)
                 {
-                    num = event->CurrentPic / 2;
-                    if (num > 0)
-                    {
-                        TextureWarpper* event_tex = nullptr;
-                        if (submap_info_->ID == 53
-                            && textures->prepareTexture("smap-events-hd", num, false) == TextureManager::Availability::Ready)
-                        {
-                            if (auto* hd_tex = textures->getTexture("smap-events-hd", num);
-                                hd_tex && hd_tex->hasImage
-                                && textures->prepareTexture(*hd_tex, false) == TextureManager::Availability::Ready)
-                            {
-                                hd_tex->load();
-                                if (hd_tex->getTexture())
-                                {
-                                    event_tex = hd_tex;
-                                }
-                            }
-                        }
-                        if (!event_tex)
-                        {
-                            event_tex = textures->getTexture("smap", num);
-                        }
-                        textures->renderTexture(event_tex, p.x, p.y - h, litInfo);
-                    }
+                    textures->renderTexture(event_tex, p.x, p.y - h, litInfo);
                 }
                 // Decorations always render after actors and events to preserve original depth ordering.
                 num = submap_info_->Decoration(ix, iy) / 2;

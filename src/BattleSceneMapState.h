@@ -7,6 +7,8 @@
 
 #include <optional>
 
+struct TextureWarpper;
+
 class BattleSceneMapState
 {
 public:
@@ -20,6 +22,8 @@ public:
     {
         return biome_kit_plan_ ? &*biome_kit_plan_ : nullptr;
     }
+
+    static TextureWarpper* resolveBiomeKitTexture(KysChess::BiomeKitSpriteRef ref);
 
     bool isOutLine(int x, int y);
     bool isBuilding(int x, int y);

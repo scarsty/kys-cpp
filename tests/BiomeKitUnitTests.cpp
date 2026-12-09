@@ -1,3 +1,4 @@
+#include "BattlefieldData.h"
 #include "BiomeKit.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -82,9 +83,19 @@ TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autoti
     setBldg(bf, 12, 8, 979);
     setBldg(bf, 12, 9, 902);
 
-    // Diagonal stone courtyard corner closure: (30,24) and (31,25) close (30,25).
+    // Diagonal stone courtyard corner closure requires two perpendicular balustrade runs of length >= 2:
+    // Top-right outer corner (30,10) meets W run (28..29,10) and S run (30,11..12); interior (29,11) stays open.
+    setBldg(bf, 28, 10, 1420);
+    setBldg(bf, 29, 10, 1421);
+    setBldg(bf, 30, 11, 1418);
+    setBldg(bf, 30, 12, 1417);
+    setBldg(bf, 30, 13, 1416);
+
+    // Mid-east outer corner (30,25) meets N run (30,23..24) and E run (31..32,25); exterior (31,24) stays open.
+    setBldg(bf, 30, 23, 1416);
     setBldg(bf, 30, 24, 1417);
     setBldg(bf, 31, 25, 1420);
+    setBldg(bf, 32, 25, 1421);
 
     const auto plan = resolveBattlefieldBiomeKit(bf);
     REQUIRE(plan.has_value());
@@ -109,8 +120,27 @@ TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autoti
     CHECK(plan->at(12, 8).foregroundPrimary.spriteId == PalaceKitSprite::kIntWallBase + 12);
     CHECK(plan->at(12, 8).foregroundSecondary.spriteId == PalaceKitSprite::kPillar);
 
-    // Diagonal stone balustrade corner at (30,25) connects N(1)+E(2) = bitmask 3.
+    // Closed outer balustrade corners at (30,10) [S+W = 12] and (30,25) [N+E = 3] are occupied,
+    // while interior (29,11..13) and exterior (31,24) never cascade into phantom railings.
+    CHECK(plan->at(30, 10).foregroundPrimary.spriteId == PalaceKitSprite::kBalustradeBase + 12);
+    CHECK(plan->at(30, 10).occupied);
     CHECK(plan->at(30, 25).foregroundPrimary.spriteId == PalaceKitSprite::kBalustradeBase + 3);
+    CHECK(plan->at(30, 25).occupied);
+    for (int y = 11; y <= 13; ++y)
+    {
+        CHECK_FALSE(plan->at(29, y).foregroundPrimary.valid());
+        CHECK_FALSE(plan->at(29, y).occupied);
+    }
+    CHECK_FALSE(plan->at(31, 24).foregroundPrimary.valid());
+    CHECK_FALSE(plan->at(31, 24).occupied);
+
+    // BattlefieldData walkability matches BiomeKit occupancy for closed outer corners and open interior cells.
+    const BattlefieldData terrain(&bf);
+    CHECK_FALSE(terrain.canWalk(30, 10));
+    CHECK_FALSE(terrain.canWalk(30, 25));
+    CHECK(terrain.canWalk(29, 11));
+    CHECK(terrain.canWalk(29, 12));
+    CHECK(terrain.canWalk(31, 24));
 }
 
 TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2 hero prefabs",
@@ -130,14 +160,31 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
     setBldg(bf, 5, 36, 1286);
     setBldg(bf, 6, 36, 1287);
 
-    // 1x2 Stone Paifang gate archway at (53, 26..27).
+    // 2x2 Marble dining table anchored at (6, 28) with raw building == 0 at (5, 27).
+    setBldg(bf, 6, 27, 1344);
+    setBldg(bf, 5, 28, 1342);
+    setBldg(bf, 6, 28, 1343);
+
+    // 2x2 Canopy bed anchored at (12, 41) with raw building == 0 at (12, 40).
+    setBldg(bf, 11, 40, 1237);
+    setBldg(bf, 11, 41, 1236);
+    setBldg(bf, 12, 41, 1238);
+
+    // 1x2 Stone Paifang gate archways flanking unpaired middle east-gate pieces around brazier (53,29).
     setBldg(bf, 53, 26, 1805);
     setBldg(bf, 53, 27, 1804);
+    setBldg(bf, 53, 28, 1805);
+    setBldg(bf, 53, 29, 1292);
+    setBldg(bf, 53, 30, 1804);
+    setBldg(bf, 53, 31, 1805);
+    setBldg(bf, 53, 32, 1804);
+    setBldg(bf, 54, 27, 1807);
 
     const auto plan = resolveBattlefieldBiomeKit(bf);
     REQUIRE(plan.has_value());
+    const BattlefieldData terrain(&bf);
 
-    // Banquet table draws once at (21,41) and occupies all four cells of its 2x2 footprint.
+    // Banquet table draws once at (21,41), suppresses classic building on non-anchor cells, and occupies all 4 cells.
     CHECK(plan->at(21, 41).foregroundPrimary.spriteId == PalaceKitSprite::kBanquet2x2);
     CHECK_FALSE(plan->at(20, 40).foregroundPrimary.valid());
     CHECK_FALSE(plan->at(21, 40).foregroundPrimary.valid());
@@ -147,8 +194,18 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
         for (int x = 20; x <= 21; ++x)
         {
             CHECK(plan->at(x, y).occupied);
+            CHECK(plan->at(x, y).suppressClassicBuilding);
+            CHECK_FALSE(terrain.canWalk(x, y));
         }
     }
+
+    // Marble table and canopy bed block battle simulation on their empty-building 2x2 corners too.
+    CHECK(plan->at(6, 28).foregroundPrimary.spriteId == PalaceKitSprite::kMarbleTable2x2);
+    CHECK(plan->at(5, 27).occupied);
+    CHECK_FALSE(terrain.canWalk(5, 27));
+    CHECK(plan->at(12, 41).foregroundPrimary.spriteId == PalaceKitSprite::kCanopyBed2x2);
+    CHECK(plan->at(12, 40).occupied);
+    CHECK_FALSE(terrain.canWalk(12, 40));
 
     // Flipped canopy bed draws once at (6,36) and occupies all four cells (5..6, 35..36).
     CHECK(plan->at(6, 36).foregroundPrimary.spriteId == PalaceKitSprite::kCanopyBed2x2Flip);
@@ -157,12 +214,26 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
         for (int x = 5; x <= 6; ++x)
         {
             CHECK(plan->at(x, y).occupied);
+            CHECK_FALSE(terrain.canWalk(x, y));
         }
     }
 
-    // Paifang gate archway slices cleanly across (53,26) and (53,27).
+    // Paired paifangs slice cleanly; unpaired 1805/1804 flanking the central brazier render as gate columns (no invisible blockers).
     CHECK(plan->at(53, 26).foregroundPrimary.spriteId == PalaceKitSprite::kPaifangBack);
     CHECK(plan->at(53, 27).foregroundPrimary.spriteId == PalaceKitSprite::kPaifangFront);
-    CHECK(plan->at(53, 26).occupied);
-    CHECK(plan->at(53, 27).occupied);
+    CHECK(plan->at(53, 28).foregroundPrimary.spriteId == PalaceKitSprite::kPillar);
+    CHECK(plan->at(53, 29).foregroundPrimary.spriteId == PalaceKitSprite::kBrazier);
+    CHECK(plan->at(53, 30).foregroundPrimary.spriteId == PalaceKitSprite::kPillar);
+    CHECK(plan->at(53, 31).foregroundPrimary.spriteId == PalaceKitSprite::kPaifangBack);
+    CHECK(plan->at(53, 32).foregroundPrimary.spriteId == PalaceKitSprite::kPaifangFront);
+    for (int y = 26; y <= 32; ++y)
+    {
+        CHECK(plan->at(53, y).occupied);
+        CHECK_FALSE(terrain.canWalk(53, y));
+    }
+    // Stairs at (54,27) render as ground overlay, suppress duplicate classic building, and preserve classic occupancy.
+    CHECK(plan->at(54, 27).groundOverlay.spriteId == PalaceKitSprite::kStairsE);
+    CHECK(plan->at(54, 27).suppressClassicBuilding);
+    CHECK(plan->at(54, 27).occupied);
+    CHECK_FALSE(terrain.canWalk(54, 27));
 }

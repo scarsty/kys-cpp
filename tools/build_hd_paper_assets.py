@@ -1,108 +1,20 @@
 #!/usr/bin/env python3
-"""Pack HD Paper 2.5D ground, wall textures, and standing props at WebP Q80."""
+"""Pack HD Paper 2.5D wall textures and standing props at WebP Q80."""
 from __future__ import annotations
 
 import argparse
 import io
-import json
 import zipfile
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
 
-from build_hd_scene_assets import (
-    DEFAULT_MANIFEST,
-    DEFAULT_WORK_ROOT,
-    ROOT,
-    WEBP_QUALITY,
-    format_fingerprint,
-    load_battlefield_raw,
-    make_valid_feather_mask,
-    merge_fingerprint_txt,
-    shift_rgb_and_mask,
-    update_zip_entry,
-)
-
-
-def phase_shift(ref_gray: np.ndarray, mov_gray: np.ndarray) -> tuple[int, int]:
-    f0 = np.fft.rfft2(ref_gray - ref_gray.mean())
-    f1 = np.fft.rfft2(mov_gray - mov_gray.mean())
-    r = f0 * np.conj(f1)
-    r /= np.maximum(np.abs(r), 1e-8)
-    cc = np.fft.irfft2(r, s=ref_gray.shape)
-    h, w = ref_gray.shape
-    py, px = np.unravel_index(np.argmax(cc), cc.shape)
-    if py > h // 2:
-        py -= h
-    if px > w // 2:
-        px -= w
-    return int(px), int(py)
-
-
-def pack_ground_f23(
-    work_root: Path,
-    battlefield_id: int,
-    ground_src: Path,
-    roi_box: tuple[int, int, int, int],
-    expected_fingerprint: str,
-    feather_margin: int = 40,
-) -> None:
-    if not expected_fingerprint:
-        raise SystemExit(f"Field {battlefield_id} paper ground is missing required 'source_fingerprint'.")
-    work_res = work_root / "resource"
-    _raw_layers, fingerprint = load_battlefield_raw(work_root, battlefield_id)
-    fp_hex = format_fingerprint(fingerprint)
-    if expected_fingerprint.lower() != fp_hex:
-        raise SystemExit(
-            f"Field {battlefield_id} paper ground map fingerprint mismatch: manifest has {expected_fingerprint}, "
-            f"current map data has {fp_hex}. Regenerate ground artwork before packing."
-        )
-
-    x0, y0, x1, y1 = roi_box
-    roi_w, roi_h = x1 - x0, y1 - y0
-    base = Image.open(work_res / "battle-earth" / f"{battlefield_id}.webp").convert("RGBA")
-    ref_crop = base.crop(roi_box).convert("RGB")
-    hd_crop = Image.open(ground_src).convert("RGB").resize((roi_w, roi_h), Image.Resampling.LANCZOS)
-
-    ref_g = np.asarray(ref_crop, dtype=np.float32).mean(axis=2)
-    hd_g = np.asarray(hd_crop, dtype=np.float32).mean(axis=2)
-    dx, dy = phase_shift(ref_g, hd_g)
-    print(f"Field {battlefield_id} paper ground phase shift: dx={dx}, dy={dy}, fp={fp_hex}")
-    if abs(dx) > 48 or abs(dy) > 48:
-        raise SystemExit(f"Paper ground alignment shift too large ({dx}, {dy}); regenerate aligned ground art.")
-
-    hd_shifted, shift_mask = shift_rgb_and_mask(np.asarray(hd_crop, dtype=np.uint8), dx, dy)
-    feather = make_valid_feather_mask(roi_w, roi_h, dx, dy, margin=feather_margin) * shift_mask
-
-    # Preserve exact diamond alpha/non-black coverage of battle-earth and feather-blend only valid overlap pixels.
-    base_arr = np.asarray(base).copy()
-    sub_base = base_arr[y0:y1, x0:x1]
-    valid_ground = (sub_base[..., 3] > 8) & (sub_base[..., :3].max(axis=2) > 4)
-    blend = np.where(valid_ground, feather, 0.0)[..., None]
-    out_rgb = np.clip(
-        hd_shifted.astype(np.float32) * blend + sub_base[..., :3].astype(np.float32) * (1.0 - blend),
-        0.0,
-        255.0,
-    ).astype(np.uint8)
-    out_rgba = np.dstack([out_rgb, sub_base[..., 3]])
-    base_arr[y0:y1, x0:x1] = out_rgba
-
-    out_im = Image.fromarray(base_arr, mode="RGBA")
-    out_zip = work_res / "battle-ground-hd.zip"
-    buf = io.BytesIO()
-    out_im.save(buf, format="WEBP", quality=WEBP_QUALITY, method=6)
-    lines = [f"{i}: 0, 0" for i in range(battlefield_id + 1)]
-    fp_bytes = merge_fingerprint_txt(out_zip, battlefield_id, fingerprint)
-    update_zip_entry(
-        out_zip,
-        {
-            f"{battlefield_id}.webp": buf.getvalue(),
-            "index.txt": ("\n".join(lines) + "\n").encode("utf-8"),
-            "fingerprint.txt": fp_bytes,
-        },
-    )
-    print(f"Packed {out_zip} ({out_zip.stat().st_size / 1024:.1f} KiB)")
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_WORK_ROOT = ROOT / "work" / "game-dev"
+DEFAULT_WALL_ATLAS = ROOT.parent / "asset-sources" / "hd-scenes" / "palace_wall_atlas_2x2_hd.jpg"
+DEFAULT_PROP_SHEET = ROOT.parent / "asset-sources" / "hd-scenes" / "palace_props_3x3_hd.jpg"
+WEBP_QUALITY = 80
 
 
 def pack_walls(work_root: Path, wall_atlas_src: Path) -> None:
@@ -260,32 +172,18 @@ def pack_props(work_root: Path, prop_sheet_src: Path) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Pack HD Paper 2.5D ground, walls, and props at WebP Q80")
+    parser = argparse.ArgumentParser(description="Pack HD Paper 2.5D walls and props at WebP Q80")
     parser.add_argument("--work-root", type=Path, default=DEFAULT_WORK_ROOT)
-    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
-    parser.add_argument("--entry", default="battle_23")
+    parser.add_argument("--wall-atlas", type=Path, default=DEFAULT_WALL_ATLAS)
+    parser.add_argument("--prop-sheet", type=Path, default=DEFAULT_PROP_SHEET)
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     work_root = args.work_root.resolve()
-    manifest = json.loads(args.manifest.resolve().read_text(encoding="utf-8"))
-    spec = manifest["paper_scenes"][args.entry]
-
-    if "source_fingerprint" not in spec:
-        raise SystemExit(f"Manifest paper_scenes entry '{args.entry}' is missing required 'source_fingerprint'.")
-    battlefield_id = int(spec["battlefield_id"])
-    expected_fp = str(spec["source_fingerprint"])
-    roi = tuple(int(v) for v in spec["ground_roi"])
-    feather_margin = int(spec.get("feather_margin", 40))
-    ground_src = (ROOT / spec["ground_source"]).resolve()
-    wall_src = (ROOT / spec["wall_atlas_source"]).resolve()
-    prop_src = (ROOT / spec["prop_sheet_source"]).resolve()
-
-    pack_ground_f23(work_root, battlefield_id, ground_src, roi, expected_fingerprint=expected_fp, feather_margin=feather_margin)
-    pack_walls(work_root, wall_src)
-    pack_props(work_root, prop_src)
+    pack_walls(work_root, args.wall_atlas.resolve())
+    pack_props(work_root, args.prop_sheet.resolve())
     return 0
 
 

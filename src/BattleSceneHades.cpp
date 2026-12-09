@@ -1153,19 +1153,6 @@ void BattleSceneHades::updateClassicBuildings()
     classic_buildings_.clear();
     auto* textures = TextureManager::getInstance();
     const auto* kitPlan = battle_map_.biomeKitPlan();
-    auto resolveKitTexture = [&](KysChess::BiomeKitSpriteRef ref) -> TextureWarpper* {
-        if (!ref.valid()) return nullptr;
-        const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
-        if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready) return nullptr;
-        auto* tex = textures->getTexture(group, ref.spriteId);
-        if (!tex || !tex->hasImage
-            || textures->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
-        {
-            return nullptr;
-        }
-        tex->load();
-        return tex->getTexture() ? tex : nullptr;
-    };
     for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
         for (int i = -view_width_region_; i <= view_width_region_; ++i)
         {
@@ -1177,7 +1164,7 @@ void BattleSceneHades::updateClassicBuildings()
             {
                 const auto& cell = kitPlan->at(x, y);
                 bool pushedKit = false;
-                if (auto* primary = resolveKitTexture(cell.foregroundPrimary))
+                if (auto* primary = BattleSceneMapState::resolveBiomeKitTexture(cell.foregroundPrimary))
                 {
                     classic_buildings_.push_back({
                         .tex = primary,
@@ -1186,7 +1173,7 @@ void BattleSceneHades::updateClassicBuildings()
                     });
                     pushedKit = true;
                 }
-                if (auto* secondary = resolveKitTexture(cell.foregroundSecondary))
+                if (auto* secondary = BattleSceneMapState::resolveBiomeKitTexture(cell.foregroundSecondary))
                 {
                     classic_buildings_.push_back({
                         .tex = secondary,
@@ -1195,7 +1182,7 @@ void BattleSceneHades::updateClassicBuildings()
                     });
                     pushedKit = true;
                 }
-                if (!pushedKit && cell.foregroundPrimary.valid())
+                if (!pushedKit && (!cell.suppressClassicBuilding || cell.foregroundPrimary.valid()))
                 {
                     const int tile = battle_map_.buildingLayer().data(x, y) / 2;
                     if (tile > 0)
@@ -1295,20 +1282,14 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     {
         // Render 2x HiDPI modular biome ground tiles directly for crisp supersampling without a 4608x2304 target.
         auto* textures = TextureManager::getInstance();
+        TextureManager::RenderInfo info{};
+        info.zoom_x = KysChess::kBiomeKitSpriteScale;
+        info.zoom_y = KysChess::kBiomeKitSpriteScale;
         auto drawKitGround = [&](KysChess::BiomeKitSpriteRef ref, int screenX, int screenY) {
-            if (!ref.valid()) return;
-            const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
-            if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready) return;
-            auto* tex = textures->getTexture(group, ref.spriteId);
-            if (!tex || !tex->hasImage
-                || textures->prepareTexture(*tex, false) != TextureManager::Availability::Ready)
+            if (auto* tex = BattleSceneMapState::resolveBiomeKitTexture(ref))
             {
-                return;
+                textures->renderTexture(tex, screenX, screenY, info);
             }
-            TextureManager::RenderInfo info{};
-            info.zoom_x = KysChess::kBiomeKitSpriteScale;
-            info.zoom_y = KysChess::kBiomeKitSpriteScale;
-            textures->renderTexture(tex, screenX, screenY, info);
         };
         for (int sum = -view_sum_region_ - 4; sum <= view_sum_region_ + 15; ++sum)
             for (int i = -view_width_region_ - 2; i <= view_width_region_ + 2; ++i)

@@ -684,13 +684,13 @@ bool ChessProceduralArenaGenerator::areAllSpawnsConnected(const ProceduralArenaR
         return true;
     }
 
+    assert(result.occupiedGrid.size() == static_cast<std::size_t>(kCells));
     std::vector<std::uint8_t> visited(kCells, 0);
     std::queue<Point> q;
     auto isWalkable = [&](int x, int y) -> bool
     {
         if (!battlefield.canWalk(x, y)) return false;
-        const int idx = cellIndex(x, y);
-        return result.occupiedGrid.size() != static_cast<std::size_t>(kCells) || result.occupiedGrid[idx] == 0;
+        return result.occupiedGrid[cellIndex(x, y)] == 0;
     };
     const Point start = allSpawns.front();
     if (!isWalkable(start.x, start.y))
