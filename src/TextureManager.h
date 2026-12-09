@@ -9,6 +9,7 @@
 #endif
 #include <map>
 #include <optional>
+#include <unordered_set>
 #include <vector>
 
 // Image texture manager indexed by group name and numeric ID.
@@ -24,6 +25,8 @@ struct GroupInfo
 #endif
     AtlasManager atlas;
     std::string path;
+    // Normalized lowercase filenames from the active zip or atlas, cached once per open/refresh for O(1) lookup.
+    std::unordered_set<std::string> archiveEntries;
 };
 
 struct RenderInfo

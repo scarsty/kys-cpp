@@ -51,24 +51,6 @@ bool hasRootFile(const std::vector<std::string>& files, const std::string& filen
     return false;
 }
 
-std::vector<std::string> collectGroupFiles(const GroupInfo& info)
-{
-    if (info.zip.opened())
-    {
-        return info.zip.getFileNames();
-    }
-
-    std::vector<std::string> files;
-    if (info.atlas.opened())
-    {
-        files = info.atlas.getFileNames();
-    }
-
-    auto disk_files = filefunc::getFilesInPath(info.path);
-    files.insert(files.end(), disk_files.begin(), disk_files.end());
-    return files;
-}
-
 std::vector<bool> textureIndices(const std::vector<std::string>& files)
 {
     std::vector<bool> indices;
@@ -216,19 +198,6 @@ struct FrameSourceLookup
     bool foundEmptyEntry = false;
 };
 
-static bool archiveHasEntry(const std::vector<std::string>& archiveFiles, const std::string& filename)
-{
-    const auto target = normalizeGroupFilename(filename);
-    for (const auto& entry : archiveFiles)
-    {
-        if (normalizeGroupFilename(entry) == target)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 static int requiredMultiFrameCount(const GroupInfo& group, int num)
 {
     if ((group.path.ends_with("/kit-mountain-sect") || group.path.ends_with("\\kit-mountain-sect"))
@@ -239,8 +208,7 @@ static int requiredMultiFrameCount(const GroupInfo& group, int num)
     return 1;
 }
 
-static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::string& base,
-    bool fightSprite, const std::vector<std::string>* archiveFileNames = nullptr)
+static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::string& base, bool fightSprite)
 {
     FrameSourceLookup result;
     TextureWarpper::RawSource source;
@@ -251,12 +219,16 @@ static FrameSourceLookup readFrameSourceWithStatus(GroupInfo& group, const std::
         for (const char* ext : {".webp", ".png"})
         {
             const std::string entryName = base + ext;
+            if (!group.archiveEntries.contains(entryName))
+            {
+                continue;
+            }
             auto bytes = archive.readFile(entryName);
             if (!bytes.empty())
             {
                 source.candidates.push_back({std::move(bytes), {}});
             }
-            else if (archiveFileNames && archiveHasEntry(*archiveFileNames, entryName))
+            else
             {
                 result.foundEmptyEntry = true;
             }
@@ -465,10 +437,12 @@ void TextureWarpper::load(bool optional)
         };
 
         const int minFrames = requiredMultiFrameCount(*group_info_, num_);
+        bool hasSingleSource = false;
         if (minFrames <= 1)
         {
             if (const auto singleSource = readFrameSource(*group_info_, base, fightSprite))
             {
+                hasSingleSource = true;
                 const auto decoded = decodeRawSource(*singleSource);
                 if (decoded.rgba && uploadSlot(decoded, 0, true))
                 {
@@ -476,20 +450,10 @@ void TextureWarpper::load(bool optional)
                 }
             }
         }
-        if (count <= 1 && !tex[0] && !isUploadPending()
-            && (minFrames > 1 || !readFrameSource(*group_info_, base, fightSprite)))
+        if (count <= 1 && !tex[0] && !isUploadPending() && (minFrames > 1 || !hasSingleSource))
         {
             // Decode every numbered frame before uploading so a corrupt, empty, or gapped multi-frame asset fails preload
             // instead of silently truncating to a partial animation.
-            std::vector<std::string> archiveFiles;
-            if (group_info_->zip.opened())
-            {
-                archiveFiles = group_info_->zip.getFileNames();
-            }
-            else if (group_info_->atlas.opened())
-            {
-                archiveFiles = group_info_->atlas.getFileNames();
-            }
             std::vector<DecodedSpriteSurface> decodedFrames;
             decodedFrames.reserve(TextureWarpper::SUB_TEXTURE_COUNT);
             bool seenMissing = false;
@@ -497,7 +461,7 @@ void TextureWarpper::load(bool optional)
             for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; ++i)
             {
                 const auto lookup = readFrameSourceWithStatus(
-                    *group_info_, base + "_" + std::to_string(i), i == 0 && fightSprite, &archiveFiles);
+                    *group_info_, base + "_" + std::to_string(i), i == 0 && fightSprite);
                 if (!lookup.source)
                 {
                     if (lookup.foundEmptyEntry)
@@ -646,6 +610,7 @@ std::string TextureGroup::getFileContent(const std::string& filename)
 void TextureGroup::openZip(const std::string& filename)
 {
     if (zipChecked_) return;
+    info_.archiveEntries.clear();
     info_.zip.openRead(filename);
     zipChecked_ = true;
 }
@@ -659,6 +624,7 @@ void TextureGroup::reopenZip(const std::string& filename)
 void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
 {
     info_.path = path;
+    info_.archiveEntries.clear();
     if (!load_from_path)
     {
         openZip(path + ".zip");
@@ -668,7 +634,30 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
         }
     }
 
-    const auto files = collectGroupFiles(info_);
+    std::vector<std::string> files;
+    if (info_.zip.opened())
+    {
+        files = info_.zip.getFileNames();
+        info_.archiveEntries.reserve(files.size());
+        for (const auto& entry : files)
+        {
+            info_.archiveEntries.insert(normalizeGroupFilename(entry));
+        }
+    }
+    else
+    {
+        if (info_.atlas.opened())
+        {
+            files = info_.atlas.getFileNames();
+            info_.archiveEntries.reserve(files.size());
+            for (const auto& entry : files)
+            {
+                info_.archiveEntries.insert(normalizeGroupFilename(entry));
+            }
+        }
+        auto disk_files = filefunc::getFilesInPath(info_.path);
+        files.insert(files.end(), disk_files.begin(), disk_files.end());
+    }
     const bool has_index_txt = hasRootFile(files, "index.txt");
     const bool has_index_ka = hasRootFile(files, "index.ka");
 
