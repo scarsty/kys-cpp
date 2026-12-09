@@ -336,6 +336,9 @@ function Get-WasmRequiredGameAssetNames
     @(
         'resource/kit-palace-estate.zip'
         'resource/kit-shared-nature.zip'
+        'resource/kit-mountain-sect.zip'
+        'resource/kit-snow-mountain.zip'
+        'resource/kit-mountain-cave.zip'
     )
 }
 

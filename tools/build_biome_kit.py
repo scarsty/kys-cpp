@@ -5,6 +5,9 @@ Outputs integer-indexed <id>.webp sprites and logical 1x `index.txt` anchors
 matching the sprite ID contract in `src/BiomeKit.h`:
   - work/game-dev/resource/kit-palace-estate.zip
   - work/game-dev/resource/kit-shared-nature.zip
+  - work/game-dev/resource/kit-mountain-sect.zip
+  - work/game-dev/resource/kit-snow-mountain.zip
+  - work/game-dev/resource/kit-mountain-cave.zip
 
 Usage:
   python tools/build_biome_kit.py
@@ -144,17 +147,32 @@ def make_seamless_wrap(tex: np.ndarray, blend_frac: float = 0.08) -> np.ndarray:
     return np.roll(np.roll(out, -(h // 2), axis=0), -(w // 2), axis=1)
 
 
+def grade_ground_rgb(arr: np.ndarray, brightness: float = 1.0, contrast: float = 1.0) -> np.ndarray:
+    out = arr * brightness
+    if contrast != 1.0:
+        mean = out.mean(axis=(0, 1), keepdims=True)
+        out = mean + (out - mean) * contrast
+    return np.clip(out, 0.0, 255.0)
+
+
 def make_seamless_ground_tiles(
-    src_path: Path, tile_w: int, tile_h: int, period: int = 4, tex_repeat: float = 1.0
+    src_path: Path,
+    tile_w: int,
+    tile_h: int,
+    period: int = 4,
+    tex_repeat: float = 1.0,
+    brightness: float = 1.0,
+    contrast: float = 1.0,
 ) -> dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]]:
-    tex = make_seamless_wrap(np.asarray(Image.open(src_path).convert("RGB"), dtype=np.float32))
+    raw = grade_ground_rgb(np.asarray(Image.open(src_path).convert("RGB"), dtype=np.float32), brightness, contrast)
+    tex = make_seamless_wrap(raw)
     w_img, h_img = tile_w * 2, tile_h * 2
     yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
     dx = (xx + 0.5 - tile_w) / float(tile_w)
     dy = (yy + 0.5 - tile_h) / float(tile_h)
     fx = 0.5 * (dx + dy) + 0.5
     fy = 0.5 * (dy - dx) + 0.5
-    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.035
     tiles: dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]] = {}
     for ty in range(period):
         for tx in range(period):
@@ -178,7 +196,7 @@ def make_carpet_tiles(
     dy = (yy + 0.5 - tile_h) / float(tile_h)
     fx = 0.5 * (dx + dy) + 0.5
     fy = 0.5 * (dy - dx) + 0.5
-    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.035
 
     gold_hi = np.array([224.0, 184.0, 86.0], dtype=np.float32)
     gold_lo = np.array([172.0, 126.0, 44.0], dtype=np.float32)
@@ -227,7 +245,7 @@ def make_curb_ground_overlay(tile_w: int, tile_h: int, mask_nesw: int) -> tuple[
     dy = (yy + 0.5 - tile_h) / float(tile_h)
     fx = 0.5 * (dx + dy) + 0.5
     fy = 0.5 * (dy - dx) + 0.5
-    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.035
     rgba = np.zeros((h_img, w_img, 4), dtype=np.float32)
     border_w = 0.14
     if mask_nesw & 1:
@@ -241,40 +259,159 @@ def make_curb_ground_overlay(tile_w: int, tile_h: int, mask_nesw: int) -> tuple[
     return Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), "RGBA"), (tile_w, tile_h)
 
 
-def make_grass_dirt_transitions(
-    dirt_path: Path, tile_w: int, tile_h: int
-) -> dict[int, tuple[Image.Image, tuple[int, int]]]:
-    dirt_tex = make_seamless_wrap(np.asarray(Image.open(dirt_path).convert("RGB"), dtype=np.float32))
+def _reachable_corner_codes(self_val: int) -> list[tuple[int, tuple[int, int, int, int]]]:
+    """Return sorted list of (base3_code, (q_nw, q_ne, q_se, q_sw)) reachable from all 256 8-neighbor masks."""
+    seen: dict[int, tuple[int, int, int, int]] = {}
+    for mask8 in range(256):
+        n = (mask8 >> 0) & 1
+        e = (mask8 >> 1) & 1
+        s = (mask8 >> 2) & 1
+        w = (mask8 >> 3) & 1
+        ne = (mask8 >> 4) & 1
+        se = (mask8 >> 5) & 1
+        sw = (mask8 >> 6) & 1
+        nw = (mask8 >> 7) & 1
+        raw = (
+            self_val + n + w + nw,
+            self_val + n + e + ne,
+            self_val + s + e + se,
+            self_val + s + w + sw,
+        )
+        if self_val == 0:
+            q = tuple(max(0, c - 1) for c in raw)
+        else:
+            q = tuple(max(0, 3 - c) for c in raw)
+        code = q[0] + q[1] * 3 + q[2] * 9 + q[3] * 27
+        if code > 0:
+            seen[code] = q
+    return sorted(seen.items())
+
+
+def make_soil_blob_transitions(
+    earth_path: Path,
+    grass_path: Path,
+    tile_w: int,
+    tile_h: int,
+    overlay_is_earth: bool,
+    earth_brightness: float = 0.92,
+    earth_contrast: float = 1.08,
+    grass_brightness: float = 1.12,
+) -> tuple[dict[int, tuple[Image.Image, tuple[int, int]]], dict[int, tuple[Image.Image, tuple[int, int]]]]:
+    """Build C0-continuous 8-neighbor crisp blade-edge organic soil/grass transition overlays.
+
+    Returns:
+      - blob_sprites: dict[code (1..80), (Image, anchor)] for all 66 reachable corner states
+      - straight_alt: dict[dir (0=N, 1=E, 2=S, 3=W), (Image, anchor)] parity-1 S-curve variants
+    """
+    earth_full = grade_ground_rgb(
+        np.asarray(Image.open(earth_path).convert("RGB"), dtype=np.float32), earth_brightness, earth_contrast
+    )
+    grass_full = grade_ground_rgb(
+        np.asarray(Image.open(grass_path).convert("RGB"), dtype=np.float32), grass_brightness, 1.0
+    )
+    # Match exact 1-tile texel scale (1024 / 4 = 256px) and enforce 1-periodicity across opposite edges.
+    he, we = earth_full.shape[:2]
+    hg, wg = grass_full.shape[:2]
+    earth_tile_tex = make_seamless_wrap(earth_full[: he // 4 + 32, : we // 4 + 32])
+    grass_tile_tex = make_seamless_wrap(grass_full[: hg // 4 + 32, : wg // 4 + 32])
+
     w_img, h_img = tile_w * 2, tile_h * 2
     yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
     dx = (xx + 0.5 - tile_w) / float(tile_w)
     dy = (yy + 0.5 - tile_h) / float(tile_h)
     fx = 0.5 * (dx + dy) + 0.5
     fy = 0.5 * (dy - dx) + 0.5
-    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
-    noise = (
-        np.sin(fx * 18.0 + fy * 7.0) * 0.045
-        + np.cos(fx * 9.0 - fy * 21.0) * 0.035
-        + np.sin((fx + fy) * 31.0) * 0.020
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.035
+
+    earth_rgb = sample_bilinear_wrap(earth_tile_tex, fx, fy)
+    grass_rgb = sample_bilinear_wrap(grass_tile_tex, fx, fy)
+
+    # Height maps from real texture micro-detail (crisp sunlit grass blades vs warm packed-earth pebbles/grain).
+    g_blade = (grass_rgb[:, :, 1] - 0.5 * (grass_rgb[:, :, 0] + grass_rgb[:, :, 2])) + 0.45 * grass_rgb.mean(axis=2)
+    h_grass = (g_blade - g_blade.mean()) / max(1e-4, g_blade.std())
+    h_grass = np.clip(h_grass * 0.55, -1.0, 1.0)
+    e_lum = earth_rgb.mean(axis=2)
+    h_earth = (e_lum - e_lum.mean()) / max(1e-4, e_lum.std())
+    h_earth = np.clip(h_earth * 0.45, -1.0, 1.0)
+
+    # Strictly 1-periodic multi-octave organic boundary warp (identical at fx=0/1 and fy=0/1).
+    tau = 2.0 * np.pi
+    n_per = (
+        np.sin(tau * fx + 0.7) * np.cos(tau * fy - 0.4) * 0.045
+        + np.sin(tau * (2.0 * fx - fy) + 1.3) * 0.030
+        + np.cos(tau * (fx + 2.0 * fy) - 0.9) * 0.022
+        + np.sin(tau * (3.0 * fx + 2.0 * fy) + 2.1) * 0.015
     )
-    dirt_rgb = sample_bilinear_wrap(dirt_tex, fx * 0.5, fy * 0.5)
-    out: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
-    for mask in range(1, 16):
-        d = np.full_like(fx, 10.0)
-        if mask & 1:
-            d = np.minimum(d, fy)
-        if mask & 2:
-            d = np.minimum(d, 1.0 - fx)
-        if mask & 4:
-            d = np.minimum(d, 1.0 - fy)
-        if mask & 8:
-            d = np.minimum(d, fx)
-        a = np.clip((0.34 - (d + noise)) / 0.28, 0.0, 1.0)
+    bubble = 16.0 * np.clip(fx, 0.0, 1.0) * np.clip(1.0 - fx, 0.0, 1.0) * np.clip(fy, 0.0, 1.0) * np.clip(1.0 - fy, 0.0, 1.0)
+
+    # Straight-edge codes: N=(1,1,0,0)=4, E=(0,1,1,0)=12, S=(0,0,1,1)=36, W=(1,0,0,1)=28
+    straight_codes = {4: 0, 12: 1, 36: 2, 28: 3}
+
+    def render_state(q: tuple[int, int, int, int], straight_dir: int | None, phase_sign: float) -> tuple[Image.Image, tuple[int, int]]:
+        # Apply center bubble ONLY on isolated 1-tile blobs / narrow tips (sum(q) >= 6) so normal curves sweep smoothly without scalloping.
+        q_sum = sum(q)
+        bubble_w = 0.30 if q_sum >= 7 else (0.16 if q_sum == 6 else 0.0)
+        if overlay_is_earth:
+            c_nw, c_ne, c_se, c_sw = ((v + 1) * 0.25 for v in q)
+            b_field = (
+                (1.0 - fx) * (1.0 - fy) * c_nw
+                + fx * (1.0 - fy) * c_ne
+                + fx * fy * c_se
+                + (1.0 - fx) * fy * c_sw
+                - bubble_w * bubble
+            )
+        else:
+            c_nw, c_ne, c_se, c_sw = ((3 - v) * 0.25 for v in q)
+            b_field = (
+                (1.0 - fx) * (1.0 - fy) * c_nw
+                + fx * (1.0 - fy) * c_ne
+                + fx * fy * c_se
+                + (1.0 - fx) * fy * c_sw
+                + bubble_w * bubble
+            )
+
+        if straight_dir is not None:
+            amp = phase_sign * 0.075
+            if straight_dir == 0:
+                b_field = b_field + amp * np.sin(np.pi * np.clip(fx, 0.0, 1.0)) * np.clip(1.0 - fy, 0.0, 1.0)
+            elif straight_dir == 1:
+                b_field = b_field + amp * np.sin(np.pi * np.clip(fy, 0.0, 1.0)) * np.clip(fx, 0.0, 1.0)
+            elif straight_dir == 2:
+                b_field = b_field + amp * np.sin(np.pi * np.clip(fx, 0.0, 1.0)) * np.clip(fy, 0.0, 1.0)
+            elif straight_dir == 3:
+                b_field = b_field + amp * np.sin(np.pi * np.clip(fy, 0.0, 1.0)) * np.clip(1.0 - fx, 0.0, 1.0)
+
+        # Crisp blade-driven transition (narrow band + high grass-blade relief) avoids airbrushed grey-green smudging.
+        field = b_field + n_per + 0.130 * (h_earth - h_grass)
+        width = 0.085
+        if overlay_is_earth:
+            t = np.clip((field - (0.50 - width)) / (2.0 * width), 0.0, 1.0)
+            a = t * t * (3.0 - 2.0 * t)
+            # Subtle sunlit warm edge shadow directly under overlapping grass blades.
+            edge_w = np.clip(4.0 * a * (1.0 - a), 0.0, 1.0) * 0.14
+            tint = earth_rgb * np.array([0.88, 0.87, 0.80], dtype=np.float32)[None, None, :]
+            col = earth_rgb * (1.0 - edge_w[..., None]) + tint * edge_w[..., None]
+        else:
+            t = np.clip(((0.50 + width) - field) / (2.0 * width), 0.0, 1.0)
+            a = t * t * (3.0 - 2.0 * t)
+            edge_w = np.clip(4.0 * a * (1.0 - a), 0.0, 1.0) * 0.12
+            tint = grass_rgb * np.array([1.08, 1.04, 0.88], dtype=np.float32)[None, None, :]
+            col = grass_rgb * (1.0 - edge_w[..., None]) + tint * edge_w[..., None]
+
         rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
-        rgba[:, :, :3] = np.clip(np.round(dirt_rgb), 0, 255).astype(np.uint8)
+        rgba[:, :, :3] = np.clip(np.round(col), 0, 255).astype(np.uint8)
         rgba[:, :, 3] = np.where(inside, np.clip(np.round(a * 255.0), 0, 255), 0).astype(np.uint8)
-        out[mask] = (Image.fromarray(rgba, "RGBA"), (tile_w, tile_h))
-    return out
+        return Image.fromarray(rgba, "RGBA"), (tile_w, tile_h)
+
+    blob_sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+    straight_alt: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+    self_val = 0 if overlay_is_earth else 1
+    for code, q in _reachable_corner_codes(self_val):
+        sdir = straight_codes.get(code)
+        blob_sprites[code] = render_state(q, sdir, +1.0)
+        if sdir is not None:
+            straight_alt[sdir] = render_state(q, sdir, -1.0)
+    return blob_sprites, straight_alt
 
 
 def make_stairs_sprites(terrace_src: Path, tile_w: int, tile_h: int) -> dict[str, tuple[Image.Image, tuple[int, int]]]:
@@ -287,7 +424,7 @@ def make_stairs_sprites(terrace_src: Path, tile_w: int, tile_h: int) -> dict[str
     dy = (yy + 0.5 - ay) / float(tile_h)
     fx = 0.5 * (dx + dy) + 0.5
     fy = 0.5 * (dy - dx) + 0.5
-    inside = (np.abs(dx) + np.abs(dy)) <= 1.0001
+    inside = (np.abs(dx) + np.abs(dy)) <= 1.035
     stone = sample_bilinear_wrap(tex, fx * 0.25 + 0.06, fy * 0.25 + 0.06)
     for name, axis in [("stairs_e", "fx"), ("stairs_s", "fy")]:
         coord = fx if axis == "fx" else fy
@@ -969,6 +1106,25 @@ def slice_1x2_y(
     )
 
 
+def slice_2x1_x(
+    im: Image.Image, anchor: tuple[int, int], tile_w: int, tile_h: int
+) -> tuple[tuple[Image.Image, tuple[int, int]], tuple[Image.Image, tuple[int, int]]]:
+    """Slice a 2x1 prop spanning (x, y) [NW back] and (x+1, y) [SE front] along the isometric / separator."""
+    arr = np.asarray(im)
+    th, tw = arr.shape[:2]
+    ax, ay = anchor
+    yy, xx = np.mgrid[0:th, 0:tw].astype(np.float32)
+    is_front = (yy - ay) >= -0.5 * (xx - ax)
+    b = arr.copy()
+    b[is_front, 3] = 0
+    f = arr.copy()
+    f[~is_front, 3] = 0
+    return (
+        (Image.fromarray(b, "RGBA"), (ax - tile_w // 2, ay - tile_h // 2)),
+        (Image.fromarray(f, "RGBA"), (ax + tile_w // 2, ay + tile_h // 2)),
+    )
+
+
 def write_kit_zip(
     out_zip: Path,
     sprites: dict[int, tuple[Image.Image, tuple[int, int]]],
@@ -1077,6 +1233,7 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
         int(round(78 * scale)), 0.72, int(42 * scale), int(21 * scale), scale,
     )
     sprites[213], sprites[214] = slice_1x2_y(*tea_table, tile_w, tile_h)
+    sprites[223], sprites[224] = slice_2x1_x(*flip_prop(tea_table), tile_w, tile_h)
 
     raw_int = np.asarray(Image.open(src["props_int_3x3"]).convert("RGB"))
     ri_std = chroma_key_magenta(raw_int, lo=20.0, hi=90.0, foliage_mode="none")
@@ -1111,6 +1268,7 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
     chw, chh = wh // 2, hh // 2
     throne = crop_scale_shadow(rh[0:chh, 0:chw], int(round(122 * scale)), 0.72, int(48 * scale), int(24 * scale), scale)
     sprites[215], sprites[216] = slice_1x2_y(*throne, tile_w, tile_h)
+    sprites[225], sprites[226] = slice_2x1_x(*flip_prop(throne), tile_w, tile_h)
     paifang_x = crop_scale_shadow(rh[chh:hh, chw:wh], int(round(188 * scale)), 0.84, int(52 * scale), int(24 * scale), scale)
     sprites[217], sprites[218] = slice_1x2_y(*flip_prop(paifang_x), tile_w, tile_h)
 
@@ -1141,15 +1299,68 @@ def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
     tile_h = LOGICAL_TILE_H * scale
     sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
 
-    # 0..15: Garden grass (4x4 periodic)
-    for (tx, ty), item in make_seamless_ground_tiles(src["ground_grass"], tile_w, tile_h, 4, 1.0).items():
+    # 0..15: Semi-realistic HD sunlit meadow grass (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(
+        src["ground_grass"], tile_w, tile_h, 4, 1.0, brightness=1.0, contrast=1.0
+    ).items():
         sprites[tx + ty * 4] = item
-    # 16..31: Dirt path (4x4 periodic)
-    for (tx, ty), item in make_seamless_ground_tiles(src["ground_dirt"], tile_w, tile_h, 4, 1.0).items():
+    # 16..31: Semi-realistic HD sunlit compacted courtyard earth (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(
+        src["ground_dirt"], tile_w, tile_h, 4, 1.0, brightness=0.96, contrast=1.06
+    ).items():
         sprites[16 + tx + ty * 4] = item
-    # 32..46: Organic grass-to-dirt edge overlays (mask 1..15)
-    for m, item in make_grass_dirt_transitions(src["ground_dirt"], tile_w, tile_h).items():
-        sprites[32 + (m - 1)] = item
+    # 80..159: 8-neighbor crisp blade-edge dirt-on-grass transitions; 160..163: parity-1 straight S-curve variants
+    dirt_blobs, dirt_alt = make_soil_blob_transitions(
+        src["ground_dirt"], src["ground_grass"], tile_w, tile_h,
+        overlay_is_earth=True, earth_brightness=0.96, earth_contrast=1.06, grass_brightness=1.0,
+    )
+    for code, item in dirt_blobs.items():
+        sprites[80 + (code - 1)] = item
+    for sdir, item in dirt_alt.items():
+        sprites[160 + sdir] = item
+    # 164..243: 8-neighbor crisp blade-edge grass-on-earth transitions (shared by Dirt & Loam); 244..247: parity-1 straight variants
+    grass_blobs, grass_alt = make_soil_blob_transitions(
+        src["ground_dirt"], src["ground_grass"], tile_w, tile_h,
+        overlay_is_earth=False, earth_brightness=0.96, earth_contrast=1.06, grass_brightness=1.0,
+    )
+    for code, item in grass_blobs.items():
+        sprites[164 + (code - 1)] = item
+    for sdir, item in grass_alt.items():
+        sprites[244 + sdir] = item
+
+    # 248..251: Subtle flat non-blocking ground accent decals (stepping stones, fallen leaves, pebbles, low clover tuft)
+    raw_dec = np.asarray(Image.open(src["ground_decals_2x2"]).convert("RGB"))
+    dec_std = chroma_key_magenta(raw_dec, lo=16.0, hi=85.0, foliage_mode="none")
+    dec_aut = chroma_key_magenta(raw_dec, lo=14.0, hi=75.0, foliage_mode="autumn")
+    dec_grn = chroma_key_magenta(raw_dec, lo=12.0, hi=68.0, foliage_mode="green")
+    hd, wd = raw_dec.shape[:2]
+    hd2, wd2 = hd // 2, wd // 2
+
+    def make_flat_decal(
+        cell_rgba: np.ndarray,
+        target_w_log: int,
+        alpha_mul: float,
+        rgb_tint: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    ) -> tuple[Image.Image, tuple[int, int]]:
+        ys_d, xs_d = np.where(cell_rgba[:, :, 3] > 22)
+        crop = cell_rgba[ys_d.min() : ys_d.max() + 1, xs_d.min() : xs_d.max() + 1]
+        im = Image.fromarray(crop, "RGBA")
+        tw = max(4, int(round(target_w_log * scale)))
+        th = max(4, int(round(im.height * (tw / im.width))))
+        im_s = im.resize((tw, th), Image.Resampling.LANCZOS)
+        arr_d = np.asarray(im_s, dtype=np.float32).copy()
+        arr_d[:, :, 0] = np.clip(arr_d[:, :, 0] * rgb_tint[0], 0, 255)
+        arr_d[:, :, 1] = np.clip(arr_d[:, :, 1] * rgb_tint[1], 0, 255)
+        arr_d[:, :, 2] = np.clip(arr_d[:, :, 2] * rgb_tint[2], 0, 255)
+        arr_d[:, :, 3] = np.clip(arr_d[:, :, 3] * alpha_mul, 0, 255)
+        im_s = Image.fromarray(np.round(arr_d).astype(np.uint8), "RGBA")
+        return im_s, (tw // 2, th // 2)
+
+    sprites[248] = make_flat_decal(dec_std[0:hd2, 0:wd2], 50, 0.78, (0.90, 0.87, 0.80))  # sunken weathered flagstones
+    sprites[249] = make_flat_decal(dec_aut[0:hd2, wd2:wd], 48, 0.82, (0.92, 0.86, 0.78)) # subtle fallen autumn leaves
+    sprites[250] = make_flat_decal(dec_std[hd2:hd, 0:wd2], 48, 0.82, (0.94, 0.91, 0.86)) # courtyard gravel & pebbles
+    sprites[251] = make_flat_decal(dec_grn[hd2:hd, wd2:wd], 46, 0.80, (0.90, 0.92, 0.84))# low natural clover & grass tuft
+    sprites[252] = flip_prop(sprites[248])                                                # flipped stepping flagstones
 
     # 64..67: 4 towering varied courtyard trees
     raw_t = np.asarray(Image.open(src["trees_2x2"]).convert("RGB"))
@@ -1194,6 +1405,625 @@ def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 
 
+def build_pitched_sect_wall_tile(
+    roof_band: np.ndarray,
+    body_band: np.ndarray,
+    plinth_band: np.ndarray,
+    tile_w: int,
+    tile_h: int,
+    wall_px_h: int,
+    bitmask: int,
+    ridge_rgb: tuple[float, float, float] | None = None,
+    flat_cap_rgb: tuple[float, float, float] | None = None,
+    u_repeat: float = 0.5,
+) -> tuple[Image.Image, tuple[int, int]]:
+    """Build a watertight 4-bit autotiled 3D sect wall (either pitched tiled roof or flat cornice beam)."""
+    conn_n = bool(bitmask & 1)
+    conn_e = bool(bitmask & 2)
+    conn_s = bool(bitmask & 4)
+    conn_w = bool(bitmask & 8)
+    is_straight = bitmask in (5, 10)
+
+    pad_x = tile_w + 18
+    pad_top = wall_px_h + tile_h + 18
+    pad_bot = tile_h + 12
+    img_w, img_h = pad_x * 2, pad_top + pad_bot
+    anchor_x, anchor_y = pad_x, pad_top
+
+    canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
+    zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
+
+    plinth_t = 0.28
+    wall_t = 0.24
+    roof_t = 0.34 if flat_cap_rgb is None else 0.27
+    z_plinth = 0.16
+    z_eave = 0.80 if flat_cap_rgb is None else 0.92
+    z_ridge = 1.00
+
+    yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
+    px = xx + 0.5 - anchor_x
+    py = yy + 0.5 - anchor_y
+
+    def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
+        u0 = 0.0 if conn_w else (0.5 - ht)
+        u1 = 1.0 if conn_e else (0.5 + ht)
+        v0 = 0.0 if conn_n else (0.5 - ht)
+        v1 = 1.0 if conn_s else (0.5 + ht)
+        out = []
+        if conn_w or conn_e or (not conn_n and not conn_s):
+            out.append((u0, u1, 0.5 - ht, 0.5 + ht))
+        if conn_n or conn_s:
+            out.append((0.5 - ht, 0.5 + ht, v0, v1))
+        return out
+
+    plinth_boxes = arm_boxes(plinth_t)
+    wall_boxes = arm_boxes(wall_t)
+    roof_boxes = arm_boxes(roof_t)
+
+    # Ground contact shadow
+    g_dx = px / float(tile_w)
+    g_dy = py / float(tile_h)
+    gu = 0.5 * (g_dx + g_dy) + 0.5
+    gv = 0.5 * (g_dy - g_dx) + 0.5
+    sh_u, sh_v = gu - 0.11, gv - 0.06
+    dist_ao = np.full((img_h, img_w), 10.0, dtype=np.float32)
+    for (bu0, bu1, bv0, bv1) in plinth_boxes:
+        du = np.maximum(0.0, np.maximum(bu0 - sh_u, sh_u - bu1))
+        dv = np.maximum(0.0, np.maximum(bv0 - sh_v, sh_v - bv1))
+        dist_ao = np.minimum(dist_ao, np.hypot(du, dv))
+    ao = np.clip((0.26 - dist_ao) / 0.26, 0.0, 1.0) ** 1.5 * 0.42
+    ao = np.where((gu >= -0.25) & (gu <= 1.25) & (gv >= -0.25) & (gv <= 1.25), ao, 0.0)
+    canvas[:, :, :3] = np.array([20.0, 17.0, 15.0], dtype=np.float32)
+    canvas[:, :, 3] = ao * 255.0
+
+    sw_shade = np.array([1.03, 1.01, 0.98], dtype=np.float32)
+    se_shade = np.array([0.74, 0.76, 0.82], dtype=np.float32)
+    plinth_top = np.clip(plinth_band[:12, :, :].mean(axis=(0, 1)) * 1.10, 0.0, 255.0)
+    soffit_col = np.array([38.0, 32.0, 28.0], dtype=np.float32)
+
+    def raster_horiz(u0: float, u1: float, v0: float, v1: float, z_lvl: float, rgb: np.ndarray, bias: float = 0.0):
+        dy_s = (py + z_lvl * float(wall_px_h)) / float(tile_h)
+        dx_s = px / float(tile_w)
+        u = 0.5 * (dx_s + dy_s)
+        v = 0.5 * (dy_s - dx_s)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (v >= v0 - 1e-4) & (v <= v1 + 1e-4)
+        depth = u + v + bias
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        canvas[win, :3] = rgb
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    def raster_vert(axis: str, c0: float, c1: float, fixed: float, z0: float, z1: float, tex: np.ndarray, shade: np.ndarray, eave_sh: bool = False):
+        if axis == "sw":
+            coord = px / float(tile_w) + fixed
+            z = ((coord + fixed) * float(tile_h) - py) / float(wall_px_h)
+            depth = coord + fixed
+        else:
+            coord = fixed - px / float(tile_w)
+            z = ((fixed + coord) * float(tile_h) - py) / float(wall_px_h)
+            depth = fixed + coord
+        m = (coord >= c0 - 1e-4) & (coord <= c1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+        win = m & (depth > zbuf)
+        if not np.any(win):
+            return
+        cw, zw = coord[win], z[win]
+        tv = 1.0 - np.clip((zw - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+        col = sample_bilinear_clamp(tex, cw * u_repeat, tv, wrap_u=True) * shade
+        if eave_sh:
+            esh = 1.0 - np.clip((zw - (z1 - 0.14)) / 0.14, 0.0, 1.0) * 0.30
+            bao = 1.0 - np.clip((z0 + 0.06 - zw) / 0.06, 0.0, 1.0) * 0.16
+            col *= (esh * bao)[..., None]
+        canvas[win, :3] = col
+        canvas[win, 3] = 255.0
+        zbuf[win] = depth[win]
+
+    for (bu0, bu1, bv0, bv1) in plinth_boxes:
+        raster_vert("sw", bu0, bu1, bv1, 0.0, z_plinth, plinth_band, sw_shade)
+        raster_vert("se", bv0, bv1, bu1, 0.0, z_plinth, plinth_band, se_shade)
+        raster_horiz(bu0, bu1, bv0, bv1, z_plinth, plinth_top, bias=-0.002)
+
+    for (bu0, bu1, bv0, bv1) in wall_boxes:
+        raster_vert("sw", bu0, bu1, bv1, z_plinth, z_eave, body_band, sw_shade, True)
+        raster_vert("se", bv0, bv1, bu1, z_plinth, z_eave, body_band, se_shade, True)
+
+    if flat_cap_rgb is not None:
+        cap_top = np.array(flat_cap_rgb, dtype=np.float32)
+        for (bu0, bu1, bv0, bv1) in roof_boxes:
+            raster_vert("sw", bu0, bu1, bv1, z_eave, z_ridge, roof_band, sw_shade)
+            raster_vert("se", bv0, bv1, bu1, z_eave, z_ridge, roof_band, se_shade)
+            raster_horiz(bu0, bu1, bv0, bv1, z_ridge, cap_top, bias=0.02)
+    else:
+        for (bu0, bu1, bv0, bv1) in roof_boxes:
+            raster_horiz(bu0, bu1, bv0, bv1, z_eave - 0.015, soffit_col, bias=-0.005)
+        slope = (z_ridge - z_eave) / roof_t
+        su0 = 0.0 if conn_w else 0.5
+        su1 = 1.0 if conn_e else 0.5
+        sv0 = 0.0 if conn_n else 0.5
+        sv1 = 1.0 if conn_s else 0.5
+        ridge_col = np.array(ridge_rgb if ridge_rgb is not None else (160.0, 155.0, 148.0), dtype=np.float32)
+
+        def roof_dist(u_arr: np.ndarray, v_arr: np.ndarray) -> np.ndarray:
+            du_x = np.maximum(0.0, np.maximum(su0 - u_arr, u_arr - su1))
+            d_x = np.maximum(du_x, np.abs(v_arr - 0.5))
+            dv_y = np.maximum(0.0, np.maximum(sv0 - v_arr, v_arr - sv1))
+            d_y = np.maximum(np.abs(u_arr - 0.5), dv_y)
+            return np.minimum(d_x, d_y)
+
+        def raster_roof_slope(a_u: float, b_v: float, c_const: float, dir_axis: str, shade: np.ndarray):
+            k = float(wall_px_h) / float(tile_h)
+            denom = 2.0 + k * (a_u + b_v)
+            if abs(denom) < 1e-5:
+                return
+            dx_s = px / float(tile_w)
+            dy_s = py / float(tile_h)
+            v = (dy_s - dx_s * (1.0 + k * a_u) + k * c_const) / denom
+            u = v + dx_s
+            z = c_const - a_u * u - b_v * v
+            d_skel = roof_dist(u, v)
+            z_exact = z_ridge - slope * d_skel
+            m = (d_skel <= roof_t + 0.008) & (z >= z_eave - 0.015) & (np.abs(z - z_exact) < 0.016)
+            depth = u + v + 0.03
+            win = m & (depth > zbuf)
+            if not np.any(win):
+                return
+            uw, vw, dw = u[win], v[win], d_skel[win]
+            t_slope = np.clip(dw / roof_t, 0.0, 1.0)
+            s_along = uw * u_repeat if dir_axis == "u" else vw * u_repeat
+            du_c = np.abs(uw - 0.5)
+            dv_c = np.abs(vw - 0.5)
+            on_ridge = (t_slope < 0.14) | ((not is_straight) & (np.abs(du_c - dv_c) < 0.055) & (dw > 0.04))
+            col = sample_bilinear_clamp(roof_band, s_along, np.clip((t_slope - 0.10) / 0.90, 0.0, 1.0), wrap_u=True) * shade
+            if np.any(on_ridge):
+                col[on_ridge] = ridge_col * shade
+            canvas[win, :3] = col
+            canvas[win, 3] = 255.0
+            zbuf[win] = depth[win]
+
+        raster_roof_slope(0.0, -slope, z_ridge - slope * 0.5, "u", np.array([1.14, 1.12, 1.08], dtype=np.float32))
+        raster_roof_slope(0.0, slope, z_ridge + slope * 0.5, "u", np.array([0.84, 0.85, 0.90], dtype=np.float32))
+        raster_roof_slope(-slope, 0.0, z_ridge - slope * 0.5, "v", np.array([1.18, 1.15, 1.10], dtype=np.float32))
+        raster_roof_slope(slope, 0.0, z_ridge + slope * 0.5, "v", np.array([0.74, 0.77, 0.84], dtype=np.float32))
+
+    alpha_u8 = np.clip(np.round(canvas[:, :, 3]), 0, 255).astype(np.uint8)
+    ys, xs = np.where(alpha_u8 > 0)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(np.round(canvas[y0:y1, x0:x1, :3]), 0, 255).astype(np.uint8)
+    out[:, :, 3] = alpha_u8[y0:y1, x0:x1]
+    return Image.fromarray(out, "RGBA"), (anchor_x - x0, anchor_y - y0)
+
+
+def build_wood_fence_tile(
+    fence_rgba: np.ndarray, tile_w: int, tile_h: int, fence_px_h: int, bitmask: int
+) -> tuple[Image.Image, tuple[int, int]]:
+    """Build a solid 3D 4-bit autotiled rustic wooden courtyard rail fence with continuous beams and posts."""
+    conn_n = bool(bitmask & 1)
+    conn_e = bool(bitmask & 2)
+    conn_s = bool(bitmask & 4)
+    conn_w = bool(bitmask & 8)
+
+    bay_rgba = fence_rgba[178:366, 78:434, :].astype(np.float32)
+    post_rgb = fence_rgba[168:368, 44:72, :3].astype(np.float32)
+    wood_top = np.array([112.0, 78.0, 48.0], dtype=np.float32)
+    wood_side = np.array([86.0, 58.0, 35.0], dtype=np.float32)
+    post_top = np.array([134.0, 96.0, 62.0], dtype=np.float32)
+
+    pad_x = tile_w + 14
+    pad_top = fence_px_h + tile_h + 14
+    pad_bot = tile_h + 10
+    img_w, img_h = pad_x * 2, pad_top + pad_bot
+    anchor_x, anchor_y = pad_x, pad_top
+
+    canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
+    zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
+    yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
+    px = xx + 0.5 - anchor_x
+    py = yy + 0.5 - anchor_y
+
+    def arm_boxes(ht: float) -> list[tuple[float, float, float, float]]:
+        u0 = 0.0 if conn_w else (0.5 - ht)
+        u1 = 1.0 if conn_e else (0.5 + ht)
+        v0 = 0.0 if conn_n else (0.5 - ht)
+        v1 = 1.0 if conn_s else (0.5 + ht)
+        out = []
+        if conn_w or conn_e:
+            out.append((u0, u1, 0.5 - ht, 0.5 + ht))
+        if conn_n or conn_s:
+            out.append((0.5 - ht, 0.5 + ht, v0, v1))
+        if not out:
+            out.append((0.5 - ht, 0.5 + ht, 0.5 - ht, 0.5 + ht))
+        return out
+
+    bay_t = 0.075
+    rail_t = 0.105
+    post_t = 0.145
+    sw_sh = np.array([1.04, 1.01, 0.97], dtype=np.float32)
+    se_sh = np.array([0.76, 0.77, 0.81], dtype=np.float32)
+
+    # Soft ground contact shadow
+    g_dx = px / float(tile_w)
+    g_dy = py / float(tile_h)
+    gu = 0.5 * (g_dx + g_dy) + 0.5
+    gv = 0.5 * (g_dy - g_dx) + 0.5
+    sh_u, sh_v = gu - 0.09, gv - 0.05
+    dist_ao = np.full((img_h, img_w), 10.0, dtype=np.float32)
+    for (bu0, bu1, bv0, bv1) in arm_boxes(rail_t):
+        du = np.maximum(0.0, np.maximum(bu0 - sh_u, sh_u - bu1))
+        dv = np.maximum(0.0, np.maximum(bv0 - sh_v, sh_v - bv1))
+        dist_ao = np.minimum(dist_ao, np.hypot(du, dv))
+    ao = np.clip((0.18 - dist_ao) / 0.18, 0.0, 1.0) ** 1.4 * 0.34
+    canvas[:, :, :3] = np.array([22.0, 18.0, 14.0], dtype=np.float32)
+    canvas[:, :, 3] = ao * 255.0
+
+    def raster_box(u0: float, u1: float, v0: float, v1: float, z0: float, z1: float, tex_rgb: np.ndarray | None, top_rgb: np.ndarray, side_rgb: np.ndarray):
+        for axis, c0, c1, fixed, shade in [
+            ("sw", u0, u1, v1, sw_sh),
+            ("se", v0, v1, u1, se_sh),
+        ]:
+            if axis == "sw":
+                coord = px / float(tile_w) + fixed
+                z = ((coord + fixed) * float(tile_h) - py) / float(fence_px_h)
+                depth = coord + fixed
+            else:
+                coord = fixed - px / float(tile_w)
+                z = ((fixed + coord) * float(tile_h) - py) / float(fence_px_h)
+                depth = fixed + coord
+            m = (coord >= c0 - 1e-4) & (coord <= c1 + 1e-4) & (z >= z0 - 1e-4) & (z <= z1 + 1e-4)
+            win = m & (depth > zbuf)
+            if not np.any(win):
+                continue
+            if tex_rgb is not None:
+                tu = np.clip((coord[win] - c0) / max(1e-5, c1 - c0), 0.0, 1.0)
+                tv = 1.0 - np.clip((z[win] - z0) / max(1e-5, z1 - z0), 0.0, 1.0)
+                canvas[win, :3] = sample_bilinear_clamp(tex_rgb, tu, tv, wrap_u=False) * shade
+            else:
+                canvas[win, :3] = side_rgb * shade
+            canvas[win, 3] = 255.0
+            zbuf[win] = depth[win]
+        dy_s = (py + z1 * float(fence_px_h)) / float(tile_h)
+        dx_s = px / float(tile_w)
+        u = 0.5 * (dx_s + dy_s)
+        v = 0.5 * (dy_s - dx_s)
+        m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (v >= v0 - 1e-4) & (v <= v1 + 1e-4)
+        depth = u + v + 0.01
+        win = m & (depth > zbuf)
+        if np.any(win):
+            canvas[win, :3] = top_rgb
+            canvas[win, 3] = 255.0
+            zbuf[win] = depth[win]
+
+    # Slatted picket panels extruded with 3 slices for crisp solid depth
+    for (u0, u1, v0, v1) in arm_boxes(bay_t):
+        is_ew = (u1 - u0) > (v1 - v0)
+        for s_off in (-bay_t, 0.0, bay_t):
+            if is_ew:
+                v_c = 0.5 + s_off
+                u = px / float(tile_w) + v_c
+                z = ((u + v_c) * float(tile_h) - py) / float(fence_px_h)
+                m = (u >= u0 - 1e-4) & (u <= u1 + 1e-4) & (z >= 0.04) & (z <= 0.88)
+                depth = u + v_c
+                coord = u
+                shade = sw_sh * (1.0 if s_off > 0 else 0.78)
+            else:
+                u_c = 0.5 + s_off
+                v = u_c - px / float(tile_w)
+                z = ((u_c + v) * float(tile_h) - py) / float(fence_px_h)
+                m = (v >= v0 - 1e-4) & (v <= v1 + 1e-4) & (z >= 0.04) & (z <= 0.88)
+                depth = u_c + v
+                coord = v
+                shade = se_sh * (1.0 if s_off > 0 else 0.78)
+            win = m & (depth > zbuf)
+            if not np.any(win):
+                continue
+            tv = 1.0 - np.clip((z[win] - 0.04) / 0.84, 0.0, 1.0)
+            samp = sample_bilinear_clamp(bay_rgba, (coord[win] % 1.0), tv, wrap_u=True)
+            solid = samp[:, 3] > 110.0
+            if not np.any(solid):
+                continue
+            ys_w, xs_w = np.where(win)
+            ys_s, xs_s = ys_w[solid], xs_w[solid]
+            canvas[ys_s, xs_s, :3] = samp[solid, :3] * shade
+            canvas[ys_s, xs_s, 3] = 255.0
+            zbuf[ys_s, xs_s] = depth[ys_s, xs_s]
+
+    # Continuous solid top and bottom timber rails
+    for (u0, u1, v0, v1) in arm_boxes(rail_t):
+        raster_box(u0, u1, v0, v1, 0.78, 0.90, None, wood_top, wood_side)
+        raster_box(u0, u1, v0, v1, 0.08, 0.18, None, wood_top * 0.88, wood_side * 0.9)
+
+    # Sturdy square cedar fence post at center (always present on corners/endcaps/posts)
+    raster_box(0.5 - post_t, 0.5 + post_t, 0.5 - post_t, 0.5 + post_t, 0.0, 1.0, post_rgb, post_top, wood_side)
+
+    alpha_u8 = np.clip(np.round(canvas[:, :, 3]), 0, 255).astype(np.uint8)
+    ys, xs = np.where(alpha_u8 > 0)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+    out[:, :, :3] = np.clip(np.round(canvas[y0:y1, x0:x1, :3]), 0, 255).astype(np.uint8)
+    out[:, :, 3] = alpha_u8[y0:y1, x0:x1]
+    return Image.fromarray(out, "RGBA"), (anchor_x - x0, anchor_y - y0)
+
+
+def build_cave_cliff_tiles(
+    atlas_rgb: np.ndarray, tile_w: int, tile_h: int, cliff_px_h: int
+) -> tuple[dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]], dict[int, tuple[Image.Image, tuple[int, int]]]]:
+    """Build 4x4 periodic obsidian cave cap tiles + 16 4-bit autotiled jagged basalt cliff walls."""
+    ah, aw = atlas_rgb.shape[:2]
+    cliff_tex = make_seamless_wrap(atlas_rgb[8 : ah // 2 - 12, :, :].astype(np.float32))
+    cap_tex = make_seamless_wrap(atlas_rgb[ah // 2 + 16 : ah - 8, :, :].astype(np.float32)) * 0.72
+
+    # 4x4 periodic elevated obsidian cap tiles (for solid interior rock mass, bitmask == 15)
+    w_img, h_img = tile_w * 2, tile_h * 2
+    yy_d, xx_d = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
+    dx_d = (xx_d + 0.5 - tile_w) / float(tile_w)
+    dy_d = (yy_d + 0.5 - tile_h) / float(tile_h)
+    fx_d = 0.5 * (dx_d + dy_d) + 0.5
+    fy_d = 0.5 * (dy_d - dx_d) + 0.5
+    inside_d = (np.abs(dx_d) + np.abs(dy_d)) <= 1.035
+    cap_tiles: dict[tuple[int, int], tuple[Image.Image, tuple[int, int]]] = {}
+    for ty in range(4):
+        for tx in range(4):
+            rgb = sample_bilinear_wrap(cap_tex, (tx + fx_d) / 4.0, (ty + fy_d) / 4.0)
+            rgba = np.zeros((h_img, w_img, 4), dtype=np.uint8)
+            rgba[:, :, :3] = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+            rgba[:, :, 3] = np.where(inside_d, 255, 0).astype(np.uint8)
+            # Elevate anchor_y by +cliff_px_h so interior rock caps sit flush with cliff rim tops at z=1.
+            cap_tiles[(tx, ty)] = (Image.fromarray(rgba, "RGBA"), (tile_w, tile_h + cliff_px_h))
+
+    # 16 4-bit autotiled solid full-cell cave cliff blocks (bitmask: N=1, E=2, S=4, W=8 are solid rock)
+    pad_x = tile_w + 12
+    pad_top = cliff_px_h + tile_h + 12
+    pad_bot = tile_h + 10
+    img_w, img_h = pad_x * 2, pad_top + pad_bot
+    anchor_x, anchor_y = pad_x, pad_top
+    yy, xx = np.mgrid[0:img_h, 0:img_w].astype(np.float32)
+    px = xx + 0.5 - anchor_x
+    # Shift py by +tile_h so cell diamond center (u=0.5, v=0.5, z=0) aligns identically with ground and cap_tiles.
+    py = yy + 0.5 - anchor_y + float(tile_h)
+
+    sw_sh = np.array([1.06, 1.06, 1.08], dtype=np.float32)
+    se_sh = np.array([0.74, 0.76, 0.82], dtype=np.float32)
+    rim_hi = np.array([128.0, 132.0, 138.0], dtype=np.float32)
+
+    cliff_tiles: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+    for bm in range(16):
+        conn_n = bool(bm & 1)
+        conn_e = bool(bm & 2)
+        conn_s = bool(bm & 4)
+        conn_w = bool(bm & 8)
+
+        canvas = np.zeros((img_h, img_w, 4), dtype=np.float32)
+        zbuf = np.full((img_h, img_w), -1e9, dtype=np.float32)
+
+        # Exposed SW cliff face (when south neighbor is open cavern floor)
+        if not conn_s:
+            u = px / float(tile_w) + 1.0
+            z = ((u + 1.0) * float(tile_h) - py) / float(cliff_px_h)
+            m = (u >= -1e-4) & (u <= 1.0001) & (z >= -1e-4) & (z <= 1.0001)
+            depth = u + 1.0
+            win = m & (depth > zbuf)
+            if np.any(win):
+                uw, zw = u[win], z[win]
+                tv = 1.0 - np.clip(zw, 0.0, 1.0)
+                col = sample_bilinear_clamp(cliff_tex, uw * 0.5, tv, wrap_u=True) * sw_sh
+                base_ao = 1.0 - np.clip((0.18 - zw) / 0.18, 0.0, 1.0) * 0.35
+                col *= base_ao[..., None]
+                canvas[win, :3] = col
+                canvas[win, 3] = 255.0
+                zbuf[win] = depth[win]
+
+        # Exposed SE cliff face (when east neighbor is open cavern floor)
+        if not conn_e:
+            v = 1.0 - px / float(tile_w)
+            z = ((1.0 + v) * float(tile_h) - py) / float(cliff_px_h)
+            m = (v >= -1e-4) & (v <= 1.0001) & (z >= -1e-4) & (z <= 1.0001)
+            depth = 1.0 + v
+            win = m & (depth > zbuf)
+            if np.any(win):
+                vw, zw = v[win], z[win]
+                tv = 1.0 - np.clip(zw, 0.0, 1.0)
+                col = sample_bilinear_clamp(cliff_tex, (vw + 0.5) * 0.5, tv, wrap_u=True) * se_sh
+                base_ao = 1.0 - np.clip((0.18 - zw) / 0.18, 0.0, 1.0) * 0.35
+                col *= base_ao[..., None]
+                canvas[win, :3] = col
+                canvas[win, 3] = 255.0
+                zbuf[win] = depth[win]
+
+        # Top obsidian rock cap at z = 1.0 with crisp craggy rim highlight along edges bordering open floor
+        dy_s = (py + float(cliff_px_h)) / float(tile_h)
+        dx_s = px / float(tile_w)
+        u = 0.5 * (dx_s + dy_s)
+        v = 0.5 * (dy_s - dx_s)
+        m = (u >= -0.02) & (u <= 1.02) & (v >= -0.02) & (v <= 1.02)
+        depth = u + v + 0.02
+        win = m & (depth > zbuf)
+        if np.any(win):
+            uw, vw = u[win], v[win]
+            col = sample_bilinear_wrap(cap_tex, uw * 0.25, vw * 0.25)
+            rim_d = np.full_like(uw, 10.0)
+            if not conn_n:
+                rim_d = np.minimum(rim_d, vw)
+            if not conn_e:
+                rim_d = np.minimum(rim_d, 1.0 - uw)
+            if not conn_s:
+                rim_d = np.minimum(rim_d, 1.0 - vw)
+            if not conn_w:
+                rim_d = np.minimum(rim_d, uw)
+            rim_w = np.clip((0.14 - rim_d) / 0.14, 0.0, 1.0) * 0.65
+            col = col * (1.0 - rim_w[..., None]) + rim_hi[None, :] * rim_w[..., None]
+            canvas[win, :3] = col
+            canvas[win, 3] = 255.0
+            zbuf[win] = depth[win]
+
+        alpha_u8 = np.clip(np.round(canvas[:, :, 3]), 0, 255).astype(np.uint8)
+        ys, xs = np.where(alpha_u8 > 0)
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        out = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
+        out[:, :, :3] = np.clip(np.round(canvas[y0:y1, x0:x1, :3]), 0, 255).astype(np.uint8)
+        out[:, :, 3] = alpha_u8[y0:y1, x0:x1]
+        cliff_tiles[bm] = (Image.fromarray(out, "RGBA"), (anchor_x - x0, anchor_y - y0))
+
+    return cap_tiles, cliff_tiles
+
+
+def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
+    src = {k: (ROOT / v).resolve() for k, v in spec["sources"].items()}
+    for k, p in src.items():
+        if not p.is_file():
+            raise SystemExit(f"[kit-mountain-sect] Missing source '{k}': {p}")
+
+    tile_w = LOGICAL_TILE_W * scale
+    tile_h = LOGICAL_TILE_H * scale
+    sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+
+    # 0..15: Damp mountain chestnut loam (4x4 periodic, matched to semi-realistic HD grass)
+    for (tx, ty), item in make_seamless_ground_tiles(
+        src["ground_loam"], tile_w, tile_h, 4, 1.0, brightness=1.22, contrast=1.06
+    ).items():
+        sprites[tx + ty * 4] = item
+    # 120..199: 8-neighbor crisp blade-edge loam-on-grass transitions; 200..203: parity-1 straight S-curve variants
+    loam_blobs, loam_alt = make_soil_blob_transitions(
+        src["ground_loam"], src["ground_grass"], tile_w, tile_h,
+        overlay_is_earth=True, earth_brightness=1.22, earth_contrast=1.06, grass_brightness=1.0,
+    )
+    for code, item in loam_blobs.items():
+        sprites[120 + (code - 1)] = item
+    for sdir, item in loam_alt.items():
+        sprites[200 + sdir] = item
+
+    # 4 sect walls from 2x2 elevation atlas (1024x1024)
+    walls_rgb = np.asarray(Image.open(src["sect_walls_2x2"]).convert("RGB"), dtype=np.float32)
+    # 32..47: Whitewash green-tile wall (TL: 0..512, 0..512)
+    for bm in range(16):
+        sprites[32 + bm] = build_pitched_sect_wall_tile(
+            walls_rgb[46:124, 8:504], walls_rgb[132:418, 8:504], walls_rgb[424:504, 8:504],
+            tile_w, tile_h, 96 * scale, bm, ridge_rgb=(96.0, 134.0, 108.0),
+        )
+    # 48..63: Vermilion Shaolin temple wall (TR: 0..512, 512..1024)
+    for bm in range(16):
+        sprites[48 + bm] = build_pitched_sect_wall_tile(
+            walls_rgb[40:124, 520:1016], walls_rgb[132:418, 520:1016], walls_rgb[424:504, 520:1016],
+            tile_w, tile_h, 104 * scale, bm, ridge_rgb=(112.0, 114.0, 118.0),
+        )
+    # 64..79: Terracotta grilled sect wall (BL: 512..1024, 0..512)
+    for bm in range(16):
+        sprites[64 + bm] = build_pitched_sect_wall_tile(
+            walls_rgb[554:626, 8:504], walls_rgb[632:928, 8:504], walls_rgb[934:1014, 8:504],
+            tile_w, tile_h, 100 * scale, bm, ridge_rgb=(110.0, 112.0, 116.0),
+        )
+    # 80..95: Ashlar limestone temple hall wall with flat mahogany cornice (BR: 512..1024, 512..1024)
+    for bm in range(16):
+        sprites[80 + bm] = build_pitched_sect_wall_tile(
+            walls_rgb[522:610, 520:1016], walls_rgb[616:928, 520:1016], walls_rgb[934:1014, 520:1016],
+            tile_w, tile_h, 100 * scale, bm, flat_cap_rgb=(88.0, 62.0, 44.0),
+        )
+
+    # 96..115: Rustic wooden rail fence + broadleaf elm/oak tree + meditation cushion + Shaolin plaque
+    raw_pf = np.asarray(Image.open(src["sect_props_fence_2x2"]).convert("RGB"))
+    pf_std = chroma_key_magenta(raw_pf, lo=18.0, hi=85.0, foliage_mode="none")
+    pf_grn = chroma_key_magenta(raw_pf, lo=10.0, hi=55.0, foliage_mode="green")
+    hp, wp = raw_pf.shape[:2]
+    h2, w2 = hp // 2, wp // 2
+    for bm in range(16):
+        sprites[96 + bm] = build_wood_fence_tile(pf_std[0:h2, 0:w2], tile_w, tile_h, 52 * scale, bm)
+    sprites[112] = crop_scale_shadow(pf_grn[0:h2, w2:wp], int(round(252 * scale)), 0.94, int(48 * scale), int(24 * scale), scale)
+    sprites[113] = flip_prop(sprites[112])
+    sprites[114] = crop_scale_shadow(pf_std[h2:hp, 0:w2], int(round(40 * scale)), 0.56, int(24 * scale), int(12 * scale), scale)
+    # Shaolin plaque warped from \ angle to / SE wall face (sloping up-right at dy/dx = -0.5) and tucked under eaves.
+    plq_cell = pf_std[h2:hp, w2:wp]
+    ys_p, xs_p = np.where(plq_cell[:, :, 3] > 20)
+    plq_crop = plq_cell[ys_p.min() : ys_p.max() + 1, xs_p.min() : xs_p.max() + 1].astype(np.float32)
+    ph_s, pw_s = plq_crop.shape[:2]
+    # Un-shear source \ (+0.48 slope) and re-shear to / (-0.50 slope) so characters stay upright & readable!
+    out_w = int(round(96 * scale))
+    out_h = int(round(92 * scale))
+    yy_q, xx_q = np.mgrid[0:out_h, 0:out_w].astype(np.float32)
+    nx = (xx_q + 0.5) / float(out_w)  # 0..1 left to right
+    # Target / parallelogram: at nx=0 bottom-left, at nx=1 top-right shifted up by out_w * 0.48
+    bar_h = float(out_h) - float(out_w) * 0.48
+    y_top_dst = (1.0 - nx) * (float(out_w) * 0.48)
+    ny = (yy_q + 0.5 - y_top_dst) / max(1.0, bar_h)
+    # In source \ parallelogram: top edge goes down from 0 at nx=0 to ~0.46*ph_s at nx=1
+    src_y_top = nx * (0.455 * ph_s)
+    src_bar_h = ph_s * 0.545
+    su = nx
+    sv = (src_y_top + ny * src_bar_h) / float(ph_s)
+    in_q = (ny >= 0.0) & (ny <= 1.0) & (sv >= 0.0) & (sv <= 1.0)
+    plq_out = np.zeros((out_h, out_w, 4), dtype=np.uint8)
+    if np.any(in_q):
+        samp = sample_bilinear_clamp(plq_crop, su[in_q], sv[in_q], wrap_u=False)
+        plq_out[in_q] = np.clip(np.round(samp), 0, 255).astype(np.uint8)
+    plq_im_out = Image.fromarray(plq_out, "RGBA")
+    # Attached to wall cell (37,41) [tile 2186] so it draws after both (37,40) and (37,41),
+    # while anchoring up-right across the center of (37,40) cleanly below the curved eaves.
+    sprites[115] = (plq_im_out, (out_w // 2 - 40 * scale, out_h + 15 * scale))
+
+    write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
+
+
+def build_snow_mountain_pack(spec: dict, scale: int, quality: int) -> None:
+    src = {k: (ROOT / v).resolve() for k, v in spec["sources"].items()}
+    for k, p in src.items():
+        if not p.is_file():
+            raise SystemExit(f"[kit-snow-mountain] Missing source '{k}': {p}")
+
+    tile_w = LOGICAL_TILE_W * scale
+    tile_h = LOGICAL_TILE_H * scale
+    sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+
+    # 0..15: Sunlit alpine snow ground (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_snow"], tile_w, tile_h, 4, 1.0).items():
+        sprites[tx + ty * 4] = item
+
+    # 32..41: 3 snow evergreen trees (+ flips) and snow-capped granite boulders (3 sizes + flip)
+    raw_st = np.asarray(Image.open(src["snow_trees_rocks_2x2"]).convert("RGB"))
+    st_std = chroma_key_magenta(raw_st, lo=16.0, hi=82.0, foliage_mode="none")
+    hs, ws = raw_st.shape[:2]
+    h2, w2 = hs // 2, ws // 2
+    sprites[32] = crop_scale_shadow(st_std[0:h2, 0:w2], int(round(268 * scale)), 0.94, int(44 * scale), int(22 * scale), scale)
+    sprites[33] = flip_prop(sprites[32])
+    sprites[34] = crop_scale_shadow(st_std[0:h2, w2:ws], int(round(252 * scale)), 0.94, int(44 * scale), int(22 * scale), scale)
+    sprites[35] = flip_prop(sprites[34])
+    sprites[36] = crop_scale_shadow(st_std[h2:hs, 0:w2], int(round(244 * scale)), 0.94, int(48 * scale), int(24 * scale), scale)
+    sprites[37] = flip_prop(sprites[36])
+    boulder_cell = st_std[h2:hs, w2:ws]
+    sprites[38] = crop_scale_shadow(boulder_cell, int(round(72 * scale)), 0.80, int(32 * scale), int(16 * scale), scale)
+    sprites[39] = flip_prop(sprites[38])
+    sprites[40] = crop_scale_shadow(boulder_cell, int(round(50 * scale)), 0.80, int(24 * scale), int(12 * scale), scale)
+    sprites[41] = crop_scale_shadow(boulder_cell, int(round(34 * scale)), 0.80, int(18 * scale), int(9 * scale), scale)
+
+    write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
+
+
+def build_mountain_cave_pack(spec: dict, scale: int, quality: int) -> None:
+    src = {k: (ROOT / v).resolve() for k, v in spec["sources"].items()}
+    for k, p in src.items():
+        if not p.is_file():
+            raise SystemExit(f"[kit-mountain-cave] Missing source '{k}': {p}")
+
+    tile_w = LOGICAL_TILE_W * scale
+    tile_h = LOGICAL_TILE_H * scale
+    sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+
+    # 0..15: Ancient basalt cavern flagstones (4x4 periodic)
+    for (tx, ty), item in make_seamless_ground_tiles(src["ground_cave_floor"], tile_w, tile_h, 4, 1.0).items():
+        sprites[tx + ty * 4] = item
+
+    # 16..31: Solid obsidian interior cavern rock cap (4x4 periodic), 32..47: 4-bit autotiled basalt cliff walls
+    atlas_rgb = np.asarray(Image.open(src["cave_cliff_atlas"]).convert("RGB"))
+    cap_tiles, cliff_tiles = build_cave_cliff_tiles(atlas_rgb, tile_w, tile_h, 88 * scale)
+    for (tx, ty), item in cap_tiles.items():
+        sprites[16 + tx + ty * 4] = item
+    for bm, item in cliff_tiles.items():
+        sprites[32 + bm] = item
+
+    write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compile 2x HiDPI modular biome kit WebP Q80 archives.")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
@@ -1209,6 +2039,9 @@ def main() -> int:
     builders = {
         "kit-palace-estate": build_palace_estate_pack,
         "kit-shared-nature": build_shared_nature_pack,
+        "kit-mountain-sect": build_mountain_sect_pack,
+        "kit-snow-mountain": build_snow_mountain_pack,
+        "kit-mountain-cave": build_mountain_cave_pack,
     }
     for key in targets:
         if key not in packs or key not in builders:

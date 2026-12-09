@@ -323,6 +323,7 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/BattleSceneFrameApplierUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleScenePauseControlUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleSceneRenderMathUnitTests.cpp"
+    "${KYS_ROOT}/tests/BattleAtmosphereUnitTests.cpp"
     "${KYS_ROOT}/tests/BiomeKitUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessProceduralArenaGeneratorUnitTests.cpp"
     "${KYS_ROOT}/tests/BattleFogOfWarUnitTests.cpp"

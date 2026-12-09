@@ -110,6 +110,12 @@
     <ClCompile Include="BattleSceneUnitStore.cpp">
       <Filter>battle</Filter>
     </ClCompile>
+    <ClCompile Include="BattleAtmosphere.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
+    <ClCompile Include="BattleAtmosphereRenderer.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
     <ClCompile Include="BattleFogOfWar.cpp">
       <Filter>battle</Filter>
     </ClCompile>
@@ -278,6 +284,12 @@
       <Filter>battle</Filter>
     </ClInclude>
     <ClInclude Include="BattleSceneRenderMath.h">
+      <Filter>battle</Filter>
+    </ClInclude>
+    <ClInclude Include="BattleAtmosphere.h">
+      <Filter>battle</Filter>
+    </ClInclude>
+    <ClInclude Include="BattleAtmosphereRenderer.h">
       <Filter>battle</Filter>
     </ClInclude>
     <ClInclude Include="BattleFogOfWar.h">

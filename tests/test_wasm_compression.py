@@ -126,7 +126,6 @@ foreach ($spec in @(
     @{ Entry = 'kys/game/resource//'; Expected = 'noncanonical archive entry'; Prepend = $false },
     @{ Entry = "kys/game/resource/COM$([char]0x00B9).txt"; Expected = 'noncanonical archive entry'; Prepend = $false },
     @{ Entry = 'kys/game/resource/NUL .txt'; Expected = 'noncanonical archive entry'; Prepend = $false },
-    @{ Entry = 'kys/game/resource/conin$.txt'; Expected = 'noncanonical archive entry'; Prepend = $false; Culture = 'tr-TR' },
     @{ Entry = 'kys/game/Resource/extra.txt'; Expected = 'case-colliding directory path'; Prepend = $false },
     @{ Entry = 'kys/game/music\mid.sf2'; Expected = 'native-only asset'; Prepend = $false },
     @{ Entry = 'kyschess.wasm/'; Expected = 'not kyschess.wasm'; Prepend = $false }
@@ -167,16 +166,10 @@ foreach ($spec in @(
         }
     }
     $err = $null
-    $previousCulture = [System.Threading.Thread]::CurrentThread.CurrentCulture
     try {
-        if ($spec.ContainsKey('Culture')) {
-            [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo($spec['Culture'])
-        }
         Assert-WasmDeploymentArchive -PackagePath $badZip
     } catch {
         $err = $_.Exception.Message
-    } finally {
-        [System.Threading.Thread]::CurrentThread.CurrentCulture = $previousCulture
     }
     if ($null -eq $err -or $err -notmatch [regex]::Escape($spec.Expected)) {
         throw "ZIP entry '$($spec.Entry)' (prepend=$($spec.Prepend)) expected '$($spec.Expected)', got: $err"
@@ -190,6 +183,54 @@ $gzip = [IO.File]::OpenWrite((Join-Path $dist 'kyschess.wasm.gz'))
 $gzip.SetLength(25MB + 1)
 $gzip.Dispose()
 Check-Package $false
+''', encoding='utf-8')
+            completed = subprocess.run(
+                ['pwsh', '-NoProfile', '-File', str(script), str(ROOT), directory],
+                text=True, encoding='utf-8', capture_output=True,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_archive_validator_rejects_conin_under_turkish_culture_in_fresh_process(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            script = Path(directory) / 'validate_tr.ps1'
+            script.write_text(r'''
+param([string]$Repository, [string]$Stage)
+$ErrorActionPreference = 'Stop'
+# Set Turkish culture before loading or invoking any validator so regex caches cannot mask casing bugs.
+[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+. (Join-Path $Repository 'wasm/WasmCommon.ps1')
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$dist = Join-Path $Stage 'dist'
+foreach ($name in Get-WasmDeploymentArtifactNames) {
+    $path = Join-Path $dist $name
+    New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+    [IO.File]::WriteAllText($path, 'fixture kyschess.html')
+}
+$manifestPath = Join-Path $dist (Get-WasmManifestFileName)
+$fixtureBytes = [System.Text.Encoding]::UTF8.GetByteCount('fixture kyschess.html')
+$manifestDirs = @('/game', '/game/font', '/game/font/wasm', '/game/music', '/game/resource', '/game/save')
+$manifestFiles = @(Get-WasmRequiredManifestGameAssetNames | ForEach-Object { "/game/$_" })
+$manifestSizes = @(1..$manifestFiles.Count | ForEach-Object { $fixtureBytes })
+[IO.File]::WriteAllText($manifestPath, "var KYS_MANIFEST = {`n  dirs: $($manifestDirs | ConvertTo-Json -Compress),`n  files: $($manifestFiles | ConvertTo-Json -Compress),`n  sizes: $($manifestSizes | ConvertTo-Json -Compress)`n};`n")
+$badZip = Join-Path $Stage 'conin-tr.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($dist, $badZip)
+$archive = [IO.Compression.ZipFile]::Open($badZip, [IO.Compression.ZipArchiveMode]::Update)
+try {
+    $entry = $archive.CreateEntry('kys/game/resource/conin$.txt')
+    $writer = [IO.StreamWriter]::new($entry.Open())
+    try { $writer.Write('nested') } finally { $writer.Dispose() }
+} finally {
+    $archive.Dispose()
+}
+$err = $null
+try {
+    Assert-WasmDeploymentArchive -PackagePath $badZip
+} catch {
+    $err = $_.Exception.Message
+}
+if ($null -eq $err -or $err -notmatch [regex]::Escape('noncanonical archive entry')) {
+    throw "Expected Turkish-culture conin$.txt rejection, got: $err"
+}
 ''', encoding='utf-8')
             completed = subprocess.run(
                 ['pwsh', '-NoProfile', '-File', str(script), str(ROOT), directory],

@@ -461,6 +461,30 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
                     return { ref.pack, KysChess::PalaceKitSprite::kGroundCarpetBase + periodic };
                 }
             }
+            else if (ref.pack == KysChess::BiomeKitPack::MountainSect)
+            {
+                if (ref.spriteId >= KysChess::SectKitSprite::kGroundLoamBase
+                    && ref.spriteId < KysChess::SectKitSprite::kGroundLoamBase + 16)
+                {
+                    return { ref.pack, KysChess::SectKitSprite::kGroundLoamBase + periodic };
+                }
+            }
+            else if (ref.pack == KysChess::BiomeKitPack::SnowMountain)
+            {
+                if (ref.spriteId >= KysChess::SnowKitSprite::kGroundSnowBase
+                    && ref.spriteId < KysChess::SnowKitSprite::kGroundSnowBase + 16)
+                {
+                    return { ref.pack, KysChess::SnowKitSprite::kGroundSnowBase + periodic };
+                }
+            }
+            else if (ref.pack == KysChess::BiomeKitPack::MountainCave)
+            {
+                if (ref.spriteId >= KysChess::CaveKitSprite::kGroundCaveFloorBase
+                    && ref.spriteId < KysChess::CaveKitSprite::kGroundCaveFloorBase + 16)
+                {
+                    return { ref.pack, KysChess::CaveKitSprite::kGroundCaveFloorBase + periodic };
+                }
+            }
             return ref;
         };
         TextureManager::RenderInfo info{};

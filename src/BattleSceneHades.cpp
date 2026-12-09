@@ -563,6 +563,7 @@ void BattleSceneHades::setID(int id)
     const auto battlefield = content.battlefields().find(battlefieldId);
     assert(battlefield != content.battlefields().end());
     battle_map_.loadBattlefield(battlefield->second);
+    battle_atmosphere_.configure(battlefieldId);
 }
 
 bool BattleSceneHades::isManualCameraEnabled() const
@@ -1372,6 +1373,10 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         }
     }
 
+    battle_atmosphere_.updateCastShadows(
+        battle_map_.biomeKitPlan(), Point{man_x_, man_y_}, view_width_region_, view_sum_region_);
+    battle_atmosphere_.drawGroundShadows(engine, baseRect0, rect1, w, h);
+
     for (const auto& area : area_effects_.areas)
     {
         auto* texture = battleCommonVfxTexture(battleAreaCommonVfx(area.style),
@@ -1648,6 +1653,15 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
             battle_lighting_renderer_.drawClassicActor(*d.tex, fog_, d.p,
                 {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale);
     }
+
+    const float atmosphereTimeSec = static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) * 0.001, 36000.0));
+    battle_atmosphere_.drawSceneOverlay(
+        engine,
+        w,
+        h,
+        static_cast<float>(baseRect0.x - rect1.x),
+        static_cast<float>(baseRect0.y - rect1.y),
+        atmosphereTimeSec);
 
     for (const auto& unit : scene_units_.runtimeUnits())
     {
@@ -2211,12 +2225,22 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
         if (kitPlan)
         {
             const auto& cell = kitPlan->at(x, y);
-            // Extrude BiomeKit-closed stone balustrade corners (rawTile == 0 in classic data) so Paper matches collision.
+            // Extrude BiomeKit-closed stone balustrade/wood fence corners and filled cave voids so Paper matches collision.
             if (rawTile <= 0 && cell.foregroundPrimary.pack == KysChess::BiomeKitPack::PalaceEstate
                 && cell.foregroundPrimary.spriteId >= KysChess::PalaceKitSprite::kBalustradeBase
                 && cell.foregroundPrimary.spriteId <= KysChess::PalaceKitSprite::kBalustradeEwSpan)
             {
                 return 1412;
+            }
+            if (rawTile <= 0 && cell.foregroundPrimary.pack == KysChess::BiomeKitPack::MountainSect
+                && cell.foregroundPrimary.spriteId >= KysChess::SectKitSprite::kWoodFenceBase
+                && cell.foregroundPrimary.spriteId < KysChess::SectKitSprite::kWoodFenceBase + 16)
+            {
+                return 1429;
+            }
+            if (rawTile <= 0 && cell.foregroundPrimary.pack == KysChess::BiomeKitPack::MountainCave)
+            {
+                return 1941;
             }
             // Skip ground-only replacements (e.g. stairs 1807) only when the baked overlay replaces the building.
             if (rawTile > 0 && !cell.foregroundPrimary.valid() && cell.groundOverlay.valid()
@@ -2759,6 +2783,10 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         renderPaperTexture(sprite);
     }
     flushPaperMeshBatch();
+
+    const float atmosphereTimeSec = static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) * 0.001, 36000.0));
+    battle_atmosphere_.drawSceneOverlay(
+        engine, sceneW, sceneH, pos_.x, pos_.y * 0.5f, atmosphereTimeSec);
 
     for (const auto& entry : roleBarAnchors)
     {

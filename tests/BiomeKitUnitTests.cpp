@@ -34,14 +34,38 @@ void setBldg(ChessBattlefieldDefinition& def, int x, int y, int tile)
 
 TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][biome_kit]")
 {
-    CHECK(hasBiomeKitBattlefield(23));
-    CHECK_FALSE(hasBiomeKitBattlefield(0));
+    for (const int id : { 0, 4, 5, 8, 10, 16, 20, 21, 23, 24 })
+    {
+        CHECK(hasBiomeKitBattlefield(id));
+        CHECK_FALSE(requiredBiomeKitPacksForBattlefield(id).empty());
+    }
+    CHECK_FALSE(hasBiomeKitBattlefield(99));
+    CHECK(requiredBiomeKitPacksForBattlefield(99).empty());
 
-    const auto packs = requiredBiomeKitPacksForBattlefield(23);
-    REQUIRE(packs.size() == 2);
-    CHECK(biomeKitTextureGroup(packs[0]) == "kit-palace-estate");
-    CHECK(biomeKitTextureGroup(packs[1]) == "kit-shared-nature");
-    CHECK(requiredBiomeKitPacksForBattlefield(0).empty());
+    CHECK(biomeKitTextureGroup(BiomeKitPack::PalaceEstate) == "kit-palace-estate");
+    CHECK(biomeKitTextureGroup(BiomeKitPack::SharedNature) == "kit-shared-nature");
+    CHECK(biomeKitTextureGroup(BiomeKitPack::MountainSect) == "kit-mountain-sect");
+    CHECK(biomeKitTextureGroup(BiomeKitPack::SnowMountain) == "kit-snow-mountain");
+    CHECK(biomeKitTextureGroup(BiomeKitPack::MountainCave) == "kit-mountain-cave");
+
+    const auto packs23 = requiredBiomeKitPacksForBattlefield(23);
+    REQUIRE(packs23.size() == 2);
+    CHECK(packs23[0] == BiomeKitPack::PalaceEstate);
+    CHECK(packs23[1] == BiomeKitPack::SharedNature);
+
+    const auto packs0 = requiredBiomeKitPacksForBattlefield(0);
+    REQUIRE(packs0.size() == 1);
+    CHECK(packs0[0] == BiomeKitPack::SnowMountain);
+
+    const auto packs16 = requiredBiomeKitPacksForBattlefield(16);
+    REQUIRE(packs16.size() == 1);
+    CHECK(packs16[0] == BiomeKitPack::MountainCave);
+
+    const auto packs20 = requiredBiomeKitPacksForBattlefield(20);
+    REQUIRE(packs20.size() == 3);
+    CHECK(packs20[0] == BiomeKitPack::PalaceEstate);
+    CHECK(packs20[1] == BiomeKitPack::SharedNature);
+    CHECK(packs20[2] == BiomeKitPack::MountainSect);
 
     CHECK_FALSE(supportsFullMapEarthCanvas(4096, false));
     CHECK(supportsFullMapEarthCanvas(4608, false));
@@ -49,7 +73,7 @@ TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][bio
     CHECK(supportsFullMapEarthCanvas(0, false));
     CHECK_FALSE(supportsFullMapEarthCanvas(8192, true));
 
-    const auto nonKit = makeEmptyBattlefield(0);
+    const auto nonKit = makeEmptyBattlefield(99);
     CHECK_FALSE(resolveBattlefieldBiomeKit(nonKit).has_value());
 }
 
@@ -74,9 +98,14 @@ TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autoti
         }
     }
 
-    // Grass bordering a dirt path cell to verify organic transition overlay.
+    // Grass bordering a 2x3 packed-earth patch to verify 8-neighbor C0-continuous soil/grass transitions.
     setEarth(bf, 20, 20, 35);
+    setEarth(bf, 21, 19, 32);
     setEarth(bf, 21, 20, 32);
+    setEarth(bf, 21, 21, 32);
+    setEarth(bf, 22, 20, 32);
+    // Isolated 1-tile dirt patch surrounded by grass rounds all 4 corners (code 80).
+    setEarth(bf, 25, 25, 32);
 
     // Interior timber L-corner with a pillar and carved palace double door.
     setBldg(bf, 10, 8, 915);
@@ -109,11 +138,14 @@ TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autoti
     const auto& nwCorner = plan->at(10, 10);
     CHECK(nwCorner.ground.spriteId == PalaceKitSprite::kGroundCarpetBorderBase + (9 - 1));
 
-    // Grass cell (20,20) sees dirt to the east (mask 2).
+    // Grass cell (20,20) borders a straight E dirt wall (q=(0,1,1,0), code=12; shared edge parity (20+1+20)&1 == 1 -> alt E).
     const auto& grassEdge = plan->at(20, 20);
     CHECK(grassEdge.ground.pack == BiomeKitPack::SharedNature);
-    CHECK(grassEdge.groundOverlay.pack == BiomeKitPack::SharedNature);
-    CHECK(grassEdge.groundOverlay.spriteId == NatureKitSprite::kDirtTransitionBase + (2 - 1));
+    CHECK(grassEdge.groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kDirtOnGrassStraightAltBase + 1 });
+    // Matching dirt cell (21,20) sees grass on its straight W edge (q=(1,0,0,1), code=28; shared parity (21+20)&1 == 1 -> alt W).
+    CHECK(plan->at(21, 20).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGrassOnEarthStraightAltBase + 3 });
+    // Isolated 1-tile dirt cell (25,25) gets full-surround grass encroachment (q=(2,2,2,2), code=80).
+    CHECK(plan->at(25, 25).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kGrassOnEarthBlobBase + (80 - 1) });
 
     // Interior wall + door + corner pillar bitmask checks.
     CHECK(plan->at(11, 8).foregroundPrimary.spriteId == PalaceKitSprite::kIntDoorEw);
@@ -297,4 +329,132 @@ TEST_CASE("ChessGameContent fingerprint includes effective BiomeKit occupancy fo
     }
     const std::vector<std::pair<int, std::vector<std::uint8_t>>> expectedOccupancies{ { 23, occupied } };
     CHECK(actualDigest == chessBeveSha256("KYS_CHESS_BIOME_KIT_OCCUPANCY", baseDigest, expectedOccupancies));
+}
+
+TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei hall scenes",
+    "[chess][biome_kit]")
+{
+    // Field 0: Snow Mountain Sect ground, evergreens, and snow boulders.
+    {
+        auto snow = makeEmptyBattlefield(0);
+        setEarth(snow, 10, 10, 393);
+        setBldg(snow, 10, 10, 1787);
+        setBldg(snow, 11, 10, 1790);
+        setBldg(snow, 12, 10, 1778);
+        const auto plan = resolveBattlefieldBiomeKit(snow);
+        REQUIRE(plan.has_value());
+        CHECK(plan->at(10, 10).ground == BiomeKitSpriteRef{ BiomeKitPack::SnowMountain, SnowKitSprite::kGroundSnowBase + (10 % 4) + (10 % 4) * 4 });
+        CHECK(plan->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::SnowMountain, SnowKitSprite::kTreeSpruce });
+        CHECK(plan->at(11, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::SnowMountain, SnowKitSprite::kBoulderLargeFlip });
+        CHECK(plan->at(12, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::SnowMountain, SnowKitSprite::kBoulderSmall });
+        CHECK(plan->at(10, 10).occupied);
+    }
+
+    // Field 16: Treasure Cavern basalt floor, cliff autotiling, interior obsidian cap, and void rock occupancy.
+    {
+        auto cave = makeEmptyBattlefield(16);
+        for (int y = 10; y <= 14; ++y)
+        {
+            for (int x = 10; x <= 14; ++x)
+            {
+                setEarth(cave, x, y, 683);
+            }
+        }
+        // Surround (12, 12) with 3x3 cave rock (1941), leaving (13, 13) as an empty void cell (e==0, b==0).
+        for (int y = 11; y <= 13; ++y)
+        {
+            for (int x = 11; x <= 13; ++x)
+            {
+                if (x == 13 && y == 13)
+                {
+                    setEarth(cave, x, y, 0);
+                }
+                else
+                {
+                    setBldg(cave, x, y, 1941);
+                }
+            }
+        }
+        const auto plan = resolveBattlefieldBiomeKit(cave);
+        REQUIRE(plan.has_value());
+        const BattlefieldData terrain(&cave);
+        // Walkable cavern floor at (10, 10).
+        CHECK(plan->at(10, 10).ground.pack == BiomeKitPack::MountainCave);
+        CHECK_FALSE(plan->at(10, 10).occupied);
+        CHECK(terrain.canWalk(10, 10));
+        // Fully enclosed center (12, 12) uses 4x4 periodic obsidian cap (bitmask 15).
+        CHECK(plan->at(12, 12).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainCave, CaveKitSprite::kCaveCapBase + (12 % 4) + (12 % 4) * 4 });
+        // North edge (12, 11) connects E(2)+S(4)+W(8) = 14 cliff block.
+        CHECK(plan->at(12, 11).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase + 14 });
+        // Void cell (13, 13) fills as cave rock and blocks movement.
+        CHECK(plan->at(13, 13).foregroundPrimary.pack == BiomeKitPack::MountainCave);
+        CHECK(plan->at(13, 13).occupied);
+        CHECK_FALSE(terrain.canWalk(13, 13));
+    }
+
+    // Field 8: Shaolin dark loam transition, vermilion wall autotiling, and plaque on tile 2186.
+    {
+        auto shaolin = makeEmptyBattlefield(8);
+        setEarth(shaolin, 20, 20, 76);
+        setEarth(shaolin, 19, 21, 50);
+        setEarth(shaolin, 20, 21, 50);
+        setEarth(shaolin, 21, 21, 50);
+        setBldg(shaolin, 37, 40, 2187);
+        setBldg(shaolin, 37, 41, 2186);
+        setBldg(shaolin, 37, 42, 2185);
+        const auto plan = resolveBattlefieldBiomeKit(shaolin);
+        REQUIRE(plan.has_value());
+        CHECK(plan->at(20, 21).ground.pack == BiomeKitPack::MountainSect);
+        // Straight S loam border on grass (20,20): q=(0,0,1,1), code=36, shared parity (20+20+1)&1 == 1 -> alt S.
+        CHECK(plan->at(20, 20).groundOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kLoamOnGrassStraightAltBase + 2 });
+        CHECK(plan->at(20, 21).groundOverlay.pack == BiomeKitPack::SharedNature);
+        CHECK(plan->at(37, 41).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinWallBase + 5 });
+        CHECK(plan->at(37, 41).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kShaolinPlaque });
+        CHECK_FALSE(plan->at(37, 40).foregroundSecondary.valid());
+    }
+
+    // Field 20: Emei stone-hall pillar binding, X-axis 2x1 hall throne/tables, and meditation cushion.
+    {
+        auto emei = makeEmptyBattlefield(20);
+        setEarth(emei, 25, 25, 565);
+        setBldg(emei, 25, 25, 2121);
+        setBldg(emei, 26, 25, 976);
+        setBldg(emei, 27, 25, 1458);
+        setBldg(emei, 28, 22, 1375);
+        setBldg(emei, 29, 22, 1376);
+        setBldg(emei, 31, 22, 1327);
+        setBldg(emei, 32, 22, 1328);
+        const auto plan = resolveBattlefieldBiomeKit(emei);
+        REQUIRE(plan.has_value());
+        CHECK(plan->at(25, 25).ground.pack == BiomeKitPack::PalaceEstate);
+        CHECK(plan->at(26, 25).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kStoneHallWallBase + 8 });
+        CHECK(plan->at(26, 25).foregroundSecondary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar });
+        CHECK(plan->at(27, 25).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kMeditationCushion });
+        CHECK(plan->at(28, 22).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXBack });
+        CHECK(plan->at(29, 22).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXFront });
+        CHECK(plan->at(31, 22).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneXBack });
+        CHECK(plan->at(32, 22).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneXFront });
+    }
+
+    // Fields 4, 5, 10: Wood fence, whitewash green-tile wall, and Taishan terracotta wall.
+    {
+        auto yard = makeEmptyBattlefield(4);
+        setBldg(yard, 10, 10, 1429);
+        setBldg(yard, 11, 10, 1430);
+        const auto p4 = resolveBattlefieldBiomeKit(yard);
+        REQUIRE(p4.has_value());
+        CHECK(p4->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + 2 });
+
+        auto kongtong = makeEmptyBattlefield(5);
+        setBldg(kongtong, 10, 10, 872);
+        const auto p5 = resolveBattlefieldBiomeKit(kongtong);
+        REQUIRE(p5.has_value());
+        CHECK(p5->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase });
+
+        auto taishan = makeEmptyBattlefield(10);
+        setBldg(taishan, 10, 10, 809);
+        const auto p10 = resolveBattlefieldBiomeKit(taishan);
+        REQUIRE(p10.has_value());
+        CHECK(p10->at(10, 10).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kTerracottaWallBase });
+    }
 }

@@ -2,7 +2,6 @@
 
 #include "ChessGameContent.h"
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -22,6 +21,9 @@ enum class BiomeKitPack : std::uint8_t
     None,
     PalaceEstate,
     SharedNature,
+    MountainSect,
+    SnowMountain,
+    MountainCave,
 };
 
 std::string_view biomeKitTextureGroup(BiomeKitPack pack);
@@ -80,13 +82,16 @@ inline constexpr int kBanquet2x2 = 219;
 inline constexpr int kMarbleTable2x2 = 220;
 inline constexpr int kCanopyBed2x2 = 221;
 inline constexpr int kCanopyBed2x2Flip = 222;
+inline constexpr int kTeaTableXBack = 223;
+inline constexpr int kTeaTableXFront = 224;
+inline constexpr int kThroneXBack = 225;
+inline constexpr int kThroneXFront = 226;
 }    // namespace PalaceKitSprite
 
 namespace NatureKitSprite
 {
-inline constexpr int kGroundGrassBase = 0;        // 0..15 (4x4 periodic)
-inline constexpr int kGroundDirtBase = 16;        // 16..31 (4x4 periodic)
-inline constexpr int kDirtTransitionBase = 32;    // 32..46 (dirt neighbor mask 1..15)
+inline constexpr int kGroundGrassBase = 0;               // 0..15 (4x4 periodic)
+inline constexpr int kGroundDirtBase = 16;               // 16..31 (4x4 periodic packed earth)
 
 inline constexpr int kTreePine = 64;
 inline constexpr int kTreeCypress = 65;
@@ -99,7 +104,60 @@ inline constexpr int kWildflowersFlip = 71;
 inline constexpr int kBoulderGrey = 72;
 inline constexpr int kBoulderBasin = 73;
 inline constexpr int kTaihuRock = 74;
+
+inline constexpr int kDirtOnGrassBlobBase = 80;          // 80..159 (8-neighbor corner code 1..80)
+inline constexpr int kDirtOnGrassStraightAltBase = 160;  // 160..163 (parity-1 N/E/S/W S-curve)
+inline constexpr int kGrassOnEarthBlobBase = 164;        // 164..243 (8-neighbor corner code 1..80)
+inline constexpr int kGrassOnEarthStraightAltBase = 244; // 244..247 (parity-1 N/E/S/W S-curve)
+
+inline constexpr int kDecalSteppingStones = 248;
+inline constexpr int kDecalFallenLeaves = 249;
+inline constexpr int kDecalPebbles = 250;
+inline constexpr int kDecalCloverTuft = 251;
+inline constexpr int kDecalSteppingStonesFlip = 252;
 }    // namespace NatureKitSprite
+
+namespace SectKitSprite
+{
+inline constexpr int kGroundLoamBase = 0;                // 0..15 (4x4 periodic dark loam)
+
+inline constexpr int kWhiteWallBase = 32;                // 32..47 (NESW bitmask 0..15)
+inline constexpr int kShaolinWallBase = 48;              // 48..63 (NESW bitmask 0..15)
+inline constexpr int kTerracottaWallBase = 64;           // 64..79 (NESW bitmask 0..15)
+inline constexpr int kStoneHallWallBase = 80;            // 80..95 (NESW bitmask 0..15)
+inline constexpr int kWoodFenceBase = 96;                // 96..111 (NESW bitmask 0..15)
+
+inline constexpr int kTreeBroadleaf = 112;
+inline constexpr int kTreeBroadleafFlip = 113;
+inline constexpr int kMeditationCushion = 114;
+inline constexpr int kShaolinPlaque = 115;
+
+inline constexpr int kLoamOnGrassBlobBase = 120;         // 120..199 (8-neighbor corner code 1..80)
+inline constexpr int kLoamOnGrassStraightAltBase = 200;  // 200..203 (parity-1 N/E/S/W S-curve)
+}    // namespace SectKitSprite
+
+namespace SnowKitSprite
+{
+inline constexpr int kGroundSnowBase = 0;         // 0..15 (4x4 periodic alpine snow)
+
+inline constexpr int kTreeSpruce = 32;
+inline constexpr int kTreeSpruceFlip = 33;
+inline constexpr int kTreeSnowPine = 34;
+inline constexpr int kTreeSnowPineFlip = 35;
+inline constexpr int kTreeHemlock = 36;
+inline constexpr int kTreeHemlockFlip = 37;
+inline constexpr int kBoulderLarge = 38;
+inline constexpr int kBoulderLargeFlip = 39;
+inline constexpr int kBoulderMedium = 40;
+inline constexpr int kBoulderSmall = 41;
+}    // namespace SnowKitSprite
+
+namespace CaveKitSprite
+{
+inline constexpr int kGroundCaveFloorBase = 0;    // 0..15 (4x4 periodic basalt flagstones)
+inline constexpr int kCaveCapBase = 16;           // 16..31 (4x4 periodic elevated obsidian cap)
+inline constexpr int kCaveCliffBase = 32;         // 32..47 (NESW bitmask 0..15 cliff walls)
+}    // namespace CaveKitSprite
 
 struct BiomeKitSpriteRef
 {
@@ -126,7 +184,7 @@ struct BiomeKitScenePlan
     static constexpr int kCellCount = kGridSize * kGridSize;
 
     std::vector<BiomeKitPack> requiredPacks;
-    std::array<BiomeKitCellLayers, kCellCount> cells{};
+    std::vector<BiomeKitCellLayers> cells;
 
     const BiomeKitCellLayers& at(int x, int y) const;
     BiomeKitCellLayers& at(int x, int y);

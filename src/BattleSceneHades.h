@@ -3,6 +3,7 @@
 class BattleLogView;
 #include "BattleLogViewModel.h"
 #include "BattleAirTearing.h"
+#include "BattleAtmosphereRenderer.h"
 #include "BattleGroundSlam.h"
 #include "BattleStatusVfx.h"
 #include "BattleFogOfWar.h"
@@ -238,6 +239,7 @@ private:
     BattleSceneMapState battle_map_;
     BattleFogOfWar fog_;
     BattleLightingRenderer battle_lighting_renderer_;
+    BattleAtmosphereRenderer battle_atmosphere_;
     std::vector<Pointf> classic_ground_light_world_;
     std::vector<FPoint> classic_ground_light_screen_, classic_ground_light_uv_;
     std::vector<int> classic_ground_light_indices_;

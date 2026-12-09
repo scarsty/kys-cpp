@@ -21,11 +21,35 @@
     "kit-shared-nature": {
       "output_zip": "work/game-dev/resource/kit-shared-nature.zip",
       "sources": {
-        "ground_grass": "../asset-sources/biome-kits/shared_nature/ground_garden_grass.jpg",
-        "ground_dirt": "../asset-sources/biome-kits/shared_nature/ground_garden_dirt.jpg",
+        "ground_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg",
+        "ground_dirt": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
+        "ground_decals_2x2": "../asset-sources/biome-kits/shared_nature/ground_decals_2x2.jpg",
         "trees_2x2": "../asset-sources/biome-kits/shared_nature/trees_palace_2x2.jpg",
         "props_nature_2x2": "../asset-sources/biome-kits/shared_nature/props_nature_2x2.jpg",
         "props_ext_3x3": "../asset-sources/biome-kits/palace_estate/props_ext_3x3.jpg"
+      }
+    },
+    "kit-mountain-sect": {
+      "output_zip": "work/game-dev/resource/kit-mountain-sect.zip",
+      "sources": {
+        "ground_loam": "../asset-sources/biome-kits/mountain_sect/ground_dark_loam.jpg",
+        "ground_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg",
+        "sect_walls_2x2": "../asset-sources/biome-kits/mountain_sect/sect_walls_2x2.jpg",
+        "sect_props_fence_2x2": "../asset-sources/biome-kits/mountain_sect/sect_props_fence_2x2.jpg"
+      }
+    },
+    "kit-snow-mountain": {
+      "output_zip": "work/game-dev/resource/kit-snow-mountain.zip",
+      "sources": {
+        "ground_snow": "../asset-sources/biome-kits/snow_mountain/snow_ground.jpg",
+        "snow_trees_rocks_2x2": "../asset-sources/biome-kits/snow_mountain/snow_trees_rocks_2x2.jpg"
+      }
+    },
+    "kit-mountain-cave": {
+      "output_zip": "work/game-dev/resource/kit-mountain-cave.zip",
+      "sources": {
+        "ground_cave_floor": "../asset-sources/biome-kits/mountain_cave/cave_floor.jpg",
+        "cave_cliff_atlas": "../asset-sources/biome-kits/mountain_cave/cave_cliff_atlas.jpg"
       }
     }
   }

@@ -1,5 +1,6 @@
 #include "BiomeKit.h"
 
+#include <array>
 #include <cassert>
 
 namespace KysChess
@@ -16,19 +17,28 @@ enum class GroundKind : std::uint8_t
     None,
     Grass,
     Dirt,
+    Loam,
     Courtyard,
     Terrace,
     Carpet,
+    Snow,
+    CaveFloor,
 };
 
 enum class StructureKind : std::uint8_t
 {
     None,
     InteriorWall,
+    StoneHallWall,
+    Pillar,
     StoneBalustrade,
     InteriorDoorEw,
     InteriorDoorNs,
-    ExteriorWall,
+    WhiteWall,
+    ShaolinWall,
+    TerracottaWall,
+    WoodFence,
+    CaveRock,
 };
 
 int idx(int x, int y)
@@ -39,45 +49,30 @@ int idx(int x, int y)
 
 bool isDirtTile(int tile)
 {
-    switch (tile)
-    {
-    case 2:
-    case 4:
-    case 6:
-    case 7:
-    case 11:
-    case 12:
-    case 13:
-    case 15:
-    case 16:
-    case 17:
-    case 18:
-    case 19:
-    case 20:
-    case 25:
-    case 26:
-    case 27:
-    case 28:
-    case 29:
-    case 30:
-    case 32:
-    case 33:
-    case 34:
-        return true;
-    default:
-        return false;
-    }
+    return tile >= 2 && tile <= 34;
+}
+
+bool isCourtyardTile(int tile)
+{
+    return tile == 515 || tile == 516 || tile == 565 || tile == 566;
 }
 
 bool isInteriorWallTile(int tile)
 {
     switch (tile)
     {
+    case 851:
+    case 852:
+    case 853:
+    case 855:
+    case 856:
     case 902:
     case 905:
     case 908:
+    case 910:
     case 912:
     case 915:
+    case 917:
     case 919:
     case 921:
         return true;
@@ -86,31 +81,146 @@ bool isInteriorWallTile(int tile)
     }
 }
 
-bool isPillarTile(int tile)
+bool isStoneHallWallTile(int tile)
 {
     switch (tile)
     {
-    case 976:
-    case 977:
-    case 978:
-    case 979:
-    case 982:
+    case 2121:
+    case 2125:
+    case 2126:
+    case 2133:
+    case 2134:
         return true;
     default:
         return false;
     }
 }
 
-bool isStoneBalustradeTile(int tile)
+bool isWhiteWallTile(int tile)
 {
-    return tile >= 1412 && tile <= 1426;
+    switch (tile)
+    {
+    case 872:
+    case 873:
+    case 874:
+    case 875:
+    case 879:
+    case 880:
+    case 881:
+    case 884:
+        return true;
+    default:
+        return false;
+    }
 }
 
-bool isInteriorStructural(StructureKind kind)
+bool isShaolinWallTile(int tile)
+{
+    return tile >= 2184 && tile <= 2203;
+}
+
+bool isTerracottaWallTile(int tile)
+{
+    switch (tile)
+    {
+    case 809:
+    case 810:
+    case 811:
+    case 817:
+    case 818:
+    case 819:
+    case 820:
+    case 830:
+    case 831:
+    case 832:
+    case 833:
+    case 834:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isWoodFenceTile(int tile)
+{
+    return tile >= 1429 && tile <= 1436;
+}
+
+bool isPillarTile(int tile)
+{
+    return tile >= 974 && tile <= 982;
+}
+
+bool isStoneBalustradeTile(int tile)
+{
+    return tile >= 1412 && tile <= 1428;
+}
+
+bool isHallStructural(StructureKind kind)
 {
     return kind == StructureKind::InteriorWall
+        || kind == StructureKind::StoneHallWall
         || kind == StructureKind::InteriorDoorEw
         || kind == StructureKind::InteriorDoorNs;
+}
+
+template <typename Pred>
+int structureMask(const std::array<StructureKind, kCells>& structKind, int x, int y, Pred&& pred)
+{
+    int bm = 0;
+    if (y > 0 && pred(structKind[idx(x, y - 1)])) bm |= 1;
+    if (x + 1 < kGrid && pred(structKind[idx(x + 1, y)])) bm |= 2;
+    if (y + 1 < kGrid && pred(structKind[idx(x, y + 1)])) bm |= 4;
+    if (x > 0 && pred(structKind[idx(x - 1, y)])) bm |= 8;
+    return bm;
+}
+
+template <typename Pred>
+BiomeKitSpriteRef soilBlobSprite(
+    BiomeKitPack pack, int blobBase, int altBase, int x, int y, int selfVal, Pred&& isSoil)
+{
+    auto s = [&](int tx, int ty) -> int {
+        return (tx >= 0 && tx < kGrid && ty >= 0 && ty < kGrid && isSoil(tx, ty)) ? 1 : 0;
+    };
+    const int n = s(x, y - 1);
+    const int e = s(x + 1, y);
+    const int so = s(x, y + 1);
+    const int w = s(x - 1, y);
+    const int ne = s(x + 1, y - 1);
+    const int se = s(x + 1, y + 1);
+    const int sw = s(x - 1, y + 1);
+    const int nw = s(x - 1, y - 1);
+
+    auto quantize = [&](int raw) -> int {
+        const int v = (selfVal == 0) ? (raw - 1) : (3 - raw);
+        return v > 0 ? v : 0;
+    };
+    const int qNw = quantize(selfVal + n + w + nw);
+    const int qNe = quantize(selfVal + n + e + ne);
+    const int qSe = quantize(selfVal + so + e + se);
+    const int qSw = quantize(selfVal + so + w + sw);
+    const int code = qNw + qNe * 3 + qSe * 9 + qSw * 27;
+    if (code == 0)
+    {
+        return {};
+    }
+    if (code == 4 && ((x + y) & 1) != 0)
+    {
+        return { pack, altBase + 0 };
+    }
+    if (code == 12 && ((x + 1 + y) & 1) != 0)
+    {
+        return { pack, altBase + 1 };
+    }
+    if (code == 36 && ((x + y + 1) & 1) != 0)
+    {
+        return { pack, altBase + 2 };
+    }
+    if (code == 28 && ((x + y) & 1) != 0)
+    {
+        return { pack, altBase + 3 };
+    }
+    return { pack, blobBase + (code - 1) };
 }
 
 void markFootprintOccupied(
@@ -162,6 +272,12 @@ std::string_view biomeKitTextureGroup(BiomeKitPack pack)
         return "kit-palace-estate";
     case BiomeKitPack::SharedNature:
         return "kit-shared-nature";
+    case BiomeKitPack::MountainSect:
+        return "kit-mountain-sect";
+    case BiomeKitPack::SnowMountain:
+        return "kit-snow-mountain";
+    case BiomeKitPack::MountainCave:
+        return "kit-mountain-cave";
     case BiomeKitPack::None:
         return {};
     }
@@ -180,16 +296,47 @@ BiomeKitCellLayers& BiomeKitScenePlan::at(int x, int y)
 
 bool hasBiomeKitBattlefield(int battlefieldId)
 {
-    return battlefieldId == 23;
+    switch (battlefieldId)
+    {
+    case 0:
+    case 4:
+    case 5:
+    case 8:
+    case 10:
+    case 16:
+    case 20:
+    case 21:
+    case 23:
+    case 24:
+        return true;
+    default:
+        return false;
+    }
 }
 
 std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(int battlefieldId)
 {
-    if (battlefieldId == 23)
+    switch (battlefieldId)
     {
+    case 0:
+        return { BiomeKitPack::SnowMountain };
+    case 4:
+    case 5:
+    case 8:
+    case 10:
+    case 24:
+        return { BiomeKitPack::SharedNature, BiomeKitPack::MountainSect };
+    case 16:
+        return { BiomeKitPack::MountainCave };
+    case 20:
+        return { BiomeKitPack::PalaceEstate, BiomeKitPack::SharedNature, BiomeKitPack::MountainSect };
+    case 21:
+        return { BiomeKitPack::PalaceEstate };
+    case 23:
         return { BiomeKitPack::PalaceEstate, BiomeKitPack::SharedNature };
+    default:
+        return {};
     }
-    return {};
 }
 
 std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefieldDefinition& battlefield)
@@ -202,6 +349,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
 
     BiomeKitScenePlan plan;
     plan.requiredPacks = requiredBiomeKitPacksForBattlefield(battlefield.id);
+    plan.cells.assign(kCells, BiomeKitCellLayers{});
 
     std::array<GroundKind, kCells> groundKind{};
     std::array<StructureKind, kCells> structKind{};
@@ -217,7 +365,21 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
         {
             const int cell = idx(x, y);
             const int e = earthTile(x, y);
-            if (e >= 579 && e <= 587)
+            if (battlefield.id == 0)
+            {
+                if (e > 0)
+                {
+                    groundKind[cell] = GroundKind::Snow;
+                }
+            }
+            else if (battlefield.id == 16)
+            {
+                if (e > 0)
+                {
+                    groundKind[cell] = GroundKind::CaveFloor;
+                }
+            }
+            else if (e >= 579 && e <= 587)
             {
                 groundKind[cell] = GroundKind::Carpet;
             }
@@ -225,9 +387,13 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 groundKind[cell] = GroundKind::Terrace;
             }
-            else if (e == 515 || e == 516)
+            else if (isCourtyardTile(e))
             {
                 groundKind[cell] = GroundKind::Courtyard;
+            }
+            else if (battlefield.id == 8 && e >= 37 && e <= 69)
+            {
+                groundKind[cell] = GroundKind::Loam;
             }
             else if (isDirtTile(e))
             {
@@ -238,14 +404,49 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 groundKind[cell] = GroundKind::Grass;
             }
 
-            const int b = bldgTile(x, y);
-            if (battlefield.layers[kCells + cell] > 0)
+            const int rawBldg = battlefield.layers[kCells + cell];
+            const int b = rawBldg / 2;
+            if (rawBldg > 0)
             {
                 plan.cells[cell].occupied = true;
             }
+            if (battlefield.id == 16)
+            {
+                if ((b >= 1862 && b <= 1941) || (e == 0 && b == 0))
+                {
+                    structKind[cell] = StructureKind::CaveRock;
+                    plan.cells[cell].occupied = true;
+                }
+                continue;
+            }
+            if (battlefield.id == 0)
+            {
+                continue;
+            }
+
             if (isInteriorWallTile(b))
             {
                 structKind[cell] = StructureKind::InteriorWall;
+            }
+            else if (isStoneHallWallTile(b))
+            {
+                structKind[cell] = StructureKind::StoneHallWall;
+            }
+            else if (isWhiteWallTile(b))
+            {
+                structKind[cell] = StructureKind::WhiteWall;
+            }
+            else if (isShaolinWallTile(b))
+            {
+                structKind[cell] = StructureKind::ShaolinWall;
+            }
+            else if (isTerracottaWallTile(b))
+            {
+                structKind[cell] = StructureKind::TerracottaWall;
+            }
+            else if (isWoodFenceTile(b))
+            {
+                structKind[cell] = StructureKind::WoodFence;
             }
             else if (isStoneBalustradeTile(b))
             {
@@ -261,42 +462,67 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
             else if (isPillarTile(b))
             {
-                structKind[cell] = StructureKind::InteriorWall;
+                structKind[cell] = StructureKind::Pillar;
                 plan.cells[cell].foregroundSecondary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
                 claimed[cell] = true;
             }
         }
     }
 
-    // Close missing outer 1-tile stone balustrade corner intersections using the immutable original grid.
-    // A corner is closed only where two perpendicular straight balustrade runs of length >= 2 meet.
+    // Bind hall pillars into adjacent stone-hall walls on Field 20 or palace timber walls on Field 23.
+    for (int y = 0; y < kGrid; ++y)
+    {
+        for (int x = 0; x < kGrid; ++x)
+        {
+            const int cell = idx(x, y);
+            if (structKind[cell] != StructureKind::Pillar)
+            {
+                continue;
+            }
+            const bool touchesStoneHall =
+                (y > 0 && structKind[idx(x, y - 1)] == StructureKind::StoneHallWall)
+                || (x + 1 < kGrid && structKind[idx(x + 1, y)] == StructureKind::StoneHallWall)
+                || (y + 1 < kGrid && structKind[idx(x, y + 1)] == StructureKind::StoneHallWall)
+                || (x > 0 && structKind[idx(x - 1, y)] == StructureKind::StoneHallWall);
+            structKind[cell] = touchesStoneHall ? StructureKind::StoneHallWall : StructureKind::InteriorWall;
+        }
+    }
+
+    // Close missing outer 1-tile stone balustrade / wood fence corner intersections using the immutable grid.
+    // A corner is closed only where two perpendicular straight runs of length >= 2 meet.
     const auto origStructKind = structKind;
-    auto isOrigStone = [&](int cx, int cy) {
-        return cx >= 0 && cx < kGrid && cy >= 0 && cy < kGrid
-            && origStructKind[idx(cx, cy)] == StructureKind::StoneBalustrade;
+    auto isOrigKind = [&](StructureKind kind, int cx, int cy) {
+        return cx >= 0 && cx < kGrid && cy >= 0 && cy < kGrid && origStructKind[idx(cx, cy)] == kind;
     };
     for (int y = 0; y < kGrid; ++y)
     {
         for (int x = 0; x < kGrid; ++x)
         {
             const int cell = idx(x, y);
-            if (origStructKind[cell] != StructureKind::None || bldgTile(x, y) != 0)
+            if (origStructKind[cell] != StructureKind::None || battlefield.layers[kCells + cell] != 0)
             {
                 continue;
             }
-            const bool nRun = isOrigStone(x, y - 1) && isOrigStone(x, y - 2);
-            const bool eRun = isOrigStone(x + 1, y) && isOrigStone(x + 2, y);
-            const bool sRun = isOrigStone(x, y + 1) && isOrigStone(x, y + 2);
-            const bool wRun = isOrigStone(x - 1, y) && isOrigStone(x - 2, y);
-            if ((nRun && eRun) || (eRun && sRun) || (sRun && wRun) || (wRun && nRun))
+            for (const StructureKind kind : { StructureKind::StoneBalustrade, StructureKind::WoodFence })
             {
-                structKind[cell] = StructureKind::StoneBalustrade;
-                plan.cells[cell].occupied = true;
+                const bool nRun = isOrigKind(kind, x, y - 1) && isOrigKind(kind, x, y - 2);
+                const bool eRun = isOrigKind(kind, x + 1, y) && isOrigKind(kind, x + 2, y);
+                const bool sRun = isOrigKind(kind, x, y + 1) && isOrigKind(kind, x, y + 2);
+                const bool wRun = isOrigKind(kind, x - 1, y) && isOrigKind(kind, x - 2, y);
+                if ((nRun && eRun) || (eRun && sRun) || (sRun && wRun) || (wRun && nRun))
+                {
+                    structKind[cell] = kind;
+                    plan.cells[cell].occupied = true;
+                    break;
+                }
             }
         }
     }
 
-    // 2. Resolve seamless 4x4 periodic ground tiles, carpet gold borders, terrace curbs, dirt edges, and stairs.
+    // 2. Resolve seamless 4x4 periodic ground tiles, carpet gold borders, terrace curbs, 8-neighbor soil blends, and stairs.
+    auto isDirtGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] == GroundKind::Dirt; };
+    auto isLoamGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] == GroundKind::Loam; };
+
     for (int y = 0; y < kGrid; ++y)
     {
         for (int x = 0; x < kGrid; ++x)
@@ -307,25 +533,86 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
             case GroundKind::None:
                 break;
+            case GroundKind::Snow:
+                plan.cells[cell].ground = { BiomeKitPack::SnowMountain, SnowKitSprite::kGroundSnowBase + periodic };
+                break;
+            case GroundKind::CaveFloor:
+                plan.cells[cell].ground = { BiomeKitPack::MountainCave, CaveKitSprite::kGroundCaveFloorBase + periodic };
+                break;
             case GroundKind::Grass:
             {
                 plan.cells[cell].ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
-                int dirtMask = 0;
-                if (y > 0 && groundKind[idx(x, y - 1)] == GroundKind::Dirt) dirtMask |= 1;
-                if (x + 1 < kGrid && groundKind[idx(x + 1, y)] == GroundKind::Dirt) dirtMask |= 2;
-                if (y + 1 < kGrid && groundKind[idx(x, y + 1)] == GroundKind::Dirt) dirtMask |= 4;
-                if (x > 0 && groundKind[idx(x - 1, y)] == GroundKind::Dirt) dirtMask |= 8;
-                if (dirtMask != 0)
+                BiomeKitSpriteRef ov;
+                if (battlefield.id == 8)
                 {
-                    plan.cells[cell].groundOverlay = {
-                        BiomeKitPack::SharedNature,
-                        NatureKitSprite::kDirtTransitionBase + (dirtMask - 1),
-                    };
+                    ov = soilBlobSprite(
+                        BiomeKitPack::MountainSect,
+                        SectKitSprite::kLoamOnGrassBlobBase,
+                        SectKitSprite::kLoamOnGrassStraightAltBase,
+                        x, y, 0, isLoamGround);
                 }
+                if (!ov.valid())
+                {
+                    ov = soilBlobSprite(
+                        BiomeKitPack::SharedNature,
+                        NatureKitSprite::kDirtOnGrassBlobBase,
+                        NatureKitSprite::kDirtOnGrassStraightAltBase,
+                        x, y, 0, isDirtGround);
+                }
+                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
+                    && (x % 2 == 0) && (y % 2 == 0))
+                {
+                    const int hDec = (x * 73 + y * 151 + battlefield.id * 29) % 29;
+                    if (hDec == 0)
+                    {
+                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
+                    }
+                    else if (hDec == 7)
+                    {
+                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalCloverTuft };
+                    }
+                }
+                plan.cells[cell].groundOverlay = ov;
                 break;
             }
             case GroundKind::Dirt:
+            {
                 plan.cells[cell].ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundDirtBase + periodic };
+                BiomeKitSpriteRef ov = soilBlobSprite(
+                    BiomeKitPack::SharedNature,
+                    NatureKitSprite::kGrassOnEarthBlobBase,
+                    NatureKitSprite::kGrassOnEarthStraightAltBase,
+                    x, y, 1, isDirtGround);
+                if (!ov.valid() && !plan.cells[cell].occupied && structKind[cell] == StructureKind::None
+                    && (x % 2 == 0) && (y % 2 == 0))
+                {
+                    const int hDec = (x * 97 + y * 131 + battlefield.id * 17) % 23;
+                    if (hDec == 0)
+                    {
+                        ov = {
+                            BiomeKitPack::SharedNature,
+                            ((x + y) % 4 == 0) ? NatureKitSprite::kDecalSteppingStones : NatureKitSprite::kDecalSteppingStonesFlip,
+                        };
+                    }
+                    else if (hDec == 5)
+                    {
+                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalPebbles };
+                    }
+                    else if (hDec == 11)
+                    {
+                        ov = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
+                    }
+                }
+                plan.cells[cell].groundOverlay = ov;
+                break;
+            }
+            case GroundKind::Loam:
+                plan.cells[cell].ground = { BiomeKitPack::MountainSect, SectKitSprite::kGroundLoamBase + periodic };
+                plan.cells[cell].groundOverlay = soilBlobSprite(
+                    BiomeKitPack::SharedNature,
+                    NatureKitSprite::kGrassOnEarthBlobBase,
+                    NatureKitSprite::kGrassOnEarthStraightAltBase,
+                    x, y, 1, isLoamGround);
                 break;
             case GroundKind::Courtyard:
                 plan.cells[cell].ground = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kGroundCourtyardBase + periodic };
@@ -336,7 +623,8 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 int curbMask = 0;
                 auto isLower = [&](int nx, int ny) {
                     const GroundKind nk = groundKind[idx(nx, ny)];
-                    return nk == GroundKind::Grass || nk == GroundKind::Dirt || nk == GroundKind::Courtyard;
+                    return nk == GroundKind::Grass || nk == GroundKind::Dirt
+                        || nk == GroundKind::Loam || nk == GroundKind::Courtyard;
                 };
                 if (y > 0 && isLower(x, y - 1)) curbMask |= 1;
                 if (x + 1 < kGrid && isLower(x + 1, y)) curbMask |= 2;
@@ -378,41 +666,78 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
         }
     }
 
-    // 3. Resolve autotiled interior timber walls, doors, and solid 3D marble balustrades.
+    // 3. Resolve autotiled walls, fences, balustrades, and cavern cliffs.
     for (int y = 0; y < kGrid; ++y)
     {
         for (int x = 0; x < kGrid; ++x)
         {
             const int cell = idx(x, y);
             const StructureKind st = structKind[cell];
-            if (st == StructureKind::InteriorWall)
+            switch (st)
             {
-                int bm = 0;
-                if (y > 0 && isInteriorStructural(structKind[idx(x, y - 1)])) bm |= 1;
-                if (x + 1 < kGrid && isInteriorStructural(structKind[idx(x + 1, y)])) bm |= 2;
-                if (y + 1 < kGrid && isInteriorStructural(structKind[idx(x, y + 1)])) bm |= 4;
-                if (x > 0 && isInteriorStructural(structKind[idx(x - 1, y)])) bm |= 8;
+            case StructureKind::None:
+            case StructureKind::Pillar:
+                break;
+            case StructureKind::CaveRock:
+            {
+                const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::CaveRock; });
+                const int spriteId = (bm == 15)
+                    ? (CaveKitSprite::kCaveCapBase + (x % 4) + (y % 4) * 4)
+                    : (CaveKitSprite::kCaveCliffBase + bm);
+                plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainCave, spriteId };
+                break;
+            }
+            case StructureKind::InteriorWall:
+            {
+                const int bm = structureMask(structKind, x, y, isHallStructural);
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kIntWallBase + bm };
+                break;
             }
-            else if (st == StructureKind::InteriorDoorEw)
+            case StructureKind::StoneHallWall:
             {
+                const int bm = structureMask(structKind, x, y, isHallStructural);
+                plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kStoneHallWallBase + bm };
+                break;
+            }
+            case StructureKind::InteriorDoorEw:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kIntDoorEw };
-            }
-            else if (st == StructureKind::InteriorDoorNs)
-            {
+                break;
+            case StructureKind::InteriorDoorNs:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kIntDoorNs };
-            }
-            else if (st == StructureKind::StoneBalustrade)
+                break;
+            case StructureKind::WhiteWall:
             {
-                auto connectsBal = [&](int nx, int ny) {
-                    const StructureKind nk = structKind[idx(nx, ny)];
-                    return nk == StructureKind::StoneBalustrade || isInteriorStructural(nk);
-                };
-                int bm = 0;
-                if (y > 0 && connectsBal(x, y - 1)) bm |= 1;
-                if (x + 1 < kGrid && connectsBal(x + 1, y)) bm |= 2;
-                if (y + 1 < kGrid && connectsBal(x, y + 1)) bm |= 4;
-                if (x > 0 && connectsBal(x - 1, y)) bm |= 8;
+                const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::WhiteWall; });
+                plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase + bm };
+                break;
+            }
+            case StructureKind::ShaolinWall:
+            {
+                const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::ShaolinWall; });
+                plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kShaolinWallBase + bm };
+                if (bldgTile(x, y) == 2186)
+                {
+                    plan.cells[cell].foregroundSecondary = { BiomeKitPack::MountainSect, SectKitSprite::kShaolinPlaque };
+                }
+                break;
+            }
+            case StructureKind::TerracottaWall:
+            {
+                const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::TerracottaWall; });
+                plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kTerracottaWallBase + bm };
+                break;
+            }
+            case StructureKind::WoodFence:
+            {
+                const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::WoodFence; });
+                plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + bm };
+                break;
+            }
+            case StructureKind::StoneBalustrade:
+            {
+                const int bm = structureMask(structKind, x, y, [](StructureKind k) {
+                    return k == StructureKind::StoneBalustrade || isHallStructural(k);
+                });
                 int spriteId = PalaceKitSprite::kBalustradeBase + bm;
                 if (bm == 5 && (y % 2 != 0))
                 {
@@ -423,148 +748,217 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                     spriteId = PalaceKitSprite::kBalustradeEwSpan;
                 }
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, spriteId };
+                break;
+            }
             }
         }
+    }
+
+    if (battlefield.id == 16)
+    {
+        return plan;
     }
 
     // 4. Resolve cohesive multi-tile hero prefabs dynamically from classic anchor tiles.
-    for (int y = 0; y < kGrid; ++y)
+    if (battlefield.id != 0)
     {
-        for (int x = 0; x < kGrid; ++x)
+        for (int y = 0; y < kGrid; ++y)
         {
-            const int cell = idx(x, y);
-            const int b = bldgTile(x, y);
-            switch (b)
+            for (int x = 0; x < kGrid; ++x)
             {
-            case 1378:    // Imperial throne back (1x2)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneBack };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
-                break;
-            }
-            case 1377:    // Imperial throne front (1x2)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneFront };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
-                break;
-            }
-            case 1380:    // Royal red banquet table frontmost cell (2x2 uncut)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kBanquet2x2 };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
-                break;
-            }
-            case 1379:
-            case 1381:
-            case 1382:
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBanquet2x2 });
-                break;
-            case 1343:    // Marble-top dining table frontmost cell (2x2 uncut)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kMarbleTable2x2 };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
-                break;
-            }
-            case 1342:
-            case 1344:
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::PalaceEstate, PalaceKitSprite::kMarbleTable2x2 });
-                break;
-            case 1287:    // Canopy bed aligned to y-wall (2x2 uncut, flipped)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2Flip };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
-                break;
-            }
-            case 1286:
-            case 1288:
-            case 1289:
-            case 1290:
-            case 1291:
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2Flip });
-                break;
-            case 1238:    // Canopy bed aligned to x-wall (2x2 uncut)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2 };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
-                break;
-            }
-            case 1235:
-            case 1236:
-            case 1237:
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2 });
-                break;
-            case 1447:    // Low study tea/Go table back (1x2)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableBack };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
-                break;
-            }
-            case 1449:    // Low study tea/Go table front (1x2)
-            {
-                constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableFront };
-                plan.cells[cell].foregroundPrimary = ref;
-                markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
-                break;
-            }
-            case 1446:
-            case 1448:
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableFront });
-                break;
-            case 1805:    // Stone Paifang gate archway pair along y (1805 above 1804), or standalone gate column
-                if (y + 1 < kGrid && bldgTile(x, y + 1) == 1804 && !claimed[cell] && !claimed[idx(x, y + 1)])
+                const int cell = idx(x, y);
+                const int b = bldgTile(x, y);
+                switch (b)
                 {
-                    constexpr BiomeKitSpriteRef backRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaifangBack };
-                    constexpr BiomeKitSpriteRef frontRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaifangFront };
-                    plan.cells[cell].foregroundPrimary = backRef;
-                    plan.cells[idx(x, y + 1)].foregroundPrimary = frontRef;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, backRef);
-                    markFootprintOccupied(plan, claimed, x, y + 1, 1, 1, frontRef);
-                }
-                else if (!claimed[cell])
+                case 1378:    // Imperial throne back (1x2 along Y)
                 {
-                    constexpr BiomeKitSpriteRef pillarRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
-                    plan.cells[cell].foregroundPrimary = pillarRef;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, pillarRef);
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneBack };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
                 }
-                break;
-            case 1804:
-                if (!claimed[cell])
+                case 1377:    // Imperial throne front (1x2 along Y)
                 {
-                    constexpr BiomeKitSpriteRef pillarRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
-                    plan.cells[cell].foregroundPrimary = pillarRef;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, pillarRef);
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneFront };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
                 }
-                break;
-            case 1390:
-            case 1391:
-                // Classic 3-cell stone mill -> single carved stone courtyard water basin at 1389.
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::SharedNature, NatureKitSprite::kBoulderBasin });
-                break;
-            default:
-                break;
+                case 1327:    // Emei temple hall throne back (2x1 along X, facing SW)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneXBack };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1328:    // Emei temple hall throne front (2x1 along X, facing SW)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneXFront };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1380:    // Royal red banquet table frontmost cell (2x2 uncut)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kBanquet2x2 };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    break;
+                }
+                case 1379:
+                case 1381:
+                case 1382:
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
+                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBanquet2x2 });
+                    break;
+                case 1343:    // Marble-top dining table frontmost cell (2x2 uncut)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kMarbleTable2x2 };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    break;
+                }
+                case 1342:
+                case 1344:
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
+                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kMarbleTable2x2 });
+                    break;
+                case 1287:    // Canopy bed aligned to y-wall (2x2 uncut, flipped)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2Flip };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    break;
+                }
+                case 1286:
+                case 1288:
+                case 1289:
+                case 1290:
+                case 1291:
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
+                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2Flip });
+                    break;
+                case 1238:    // Canopy bed aligned to x-wall (2x2 uncut)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2 };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    break;
+                }
+                case 1235:
+                case 1236:
+                case 1237:
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
+                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2 });
+                    break;
+                case 1447:    // Low study tea/Go table back (1x2 along Y)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableBack };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1449:    // Low study tea/Go table front (1x2 along Y)
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableFront };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1375:    // Emei hall low bench/table back (2x1 along X, facing SW)
+                case 1333:
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXBack };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1376:    // Emei hall low bench/table front (2x1 along X, facing SW)
+                case 1334:
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXFront };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1446:
+                case 1448:
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
+                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableFront });
+                    break;
+                case 1374:    // Compact hall side stand flanking benches/throne along y=22
+                case 1326:
+                {
+                    constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kStool };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1329:
+                case 1330:
+                case 1331:
+                case 1332:
+                case 1335:
+                case 1336:
+                {
+                    const BiomeKitSpriteRef ref{
+                        BiomeKitPack::PalaceEstate,
+                        (b % 2 == 0) ? PalaceKitSprite::kArmchairSe : PalaceKitSprite::kArmchairSw,
+                    };
+                    plan.cells[cell].foregroundPrimary = ref;
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    break;
+                }
+                case 1805:    // Stone Paifang gate archway pair along y (1805 above 1804), or standalone gate column
+                    if (y + 1 < kGrid && bldgTile(x, y + 1) == 1804 && !claimed[cell] && !claimed[idx(x, y + 1)])
+                    {
+                        constexpr BiomeKitSpriteRef backRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaifangBack };
+                        constexpr BiomeKitSpriteRef frontRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaifangFront };
+                        plan.cells[cell].foregroundPrimary = backRef;
+                        plan.cells[idx(x, y + 1)].foregroundPrimary = frontRef;
+                        markFootprintOccupied(plan, claimed, x, y, 1, 1, backRef);
+                        markFootprintOccupied(plan, claimed, x, y + 1, 1, 1, frontRef);
+                    }
+                    else if (!claimed[cell])
+                    {
+                        constexpr BiomeKitSpriteRef pillarRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
+                        plan.cells[cell].foregroundPrimary = pillarRef;
+                        markFootprintOccupied(plan, claimed, x, y, 1, 1, pillarRef);
+                    }
+                    break;
+                case 1804:
+                    if (!claimed[cell])
+                    {
+                        constexpr BiomeKitSpriteRef pillarRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
+                        plan.cells[cell].foregroundPrimary = pillarRef;
+                        markFootprintOccupied(plan, claimed, x, y, 1, 1, pillarRef);
+                    }
+                    break;
+                case 1390:
+                case 1391:
+                    // Classic 3-cell stone mill -> single carved stone courtyard water basin at 1389.
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
+                        { BiomeKitPack::SharedNature, NatureKitSprite::kBoulderBasin });
+                    break;
+                default:
+                    break;
+                }
             }
         }
     }
 
-    // 5. Resolve 1x1 props, interior furniture, towering varied trees, meadow grass, and boulders.
+    // 5. Resolve 1x1 props, interior furniture, towering varied trees, snow evergreens, meadow grass, and boulders.
     constexpr std::array<int, 4> kTreeSprites{
         NatureKitSprite::kTreePine,
         NatureKitSprite::kTreeCypress,
         NatureKitSprite::kTreeMaple,
         NatureKitSprite::kTreeBamboo,
+    };
+    constexpr std::array<BiomeKitSpriteRef, 4> kForestTreeSprites{
+        BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kTreeBroadleaf },
+        BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kTreeBroadleafFlip },
+        BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kTreePine },
+        BiomeKitSpriteRef{ BiomeKitPack::SharedNature, NatureKitSprite::kTreeCypress },
     };
 
     for (int y = 0; y < kGrid; ++y)
@@ -583,16 +977,56 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
 
             BiomeKitSpriteRef ref;
-            switch (b)
+            if (battlefield.id == 0)
             {
-            case 1396:
-            case 1397:
-            case 1399:
+                switch (b)
+                {
+                case 1787:
+                    ref = { BiomeKitPack::SnowMountain,
+                        ((x + y) % 2 == 0) ? SnowKitSprite::kTreeSpruce : SnowKitSprite::kTreeSpruceFlip };
+                    break;
+                case 1788:
+                    ref = { BiomeKitPack::SnowMountain,
+                        ((x + y) % 2 == 0) ? SnowKitSprite::kTreeSnowPine : SnowKitSprite::kTreeSnowPineFlip };
+                    break;
+                case 1789:
+                    ref = { BiomeKitPack::SnowMountain,
+                        ((x + y) % 2 == 0) ? SnowKitSprite::kTreeHemlock : SnowKitSprite::kTreeHemlockFlip };
+                    break;
+                case 1790:
+                case 1792:
+                case 1796:
+                case 1798:
+                    ref = { BiomeKitPack::SnowMountain,
+                        ((x + y) % 2 == 0) ? SnowKitSprite::kBoulderLarge : SnowKitSprite::kBoulderLargeFlip };
+                    break;
+                case 1775:
+                case 1777:
+                case 1786:
+                case 1791:
+                case 1793:
+                case 1794:
+                case 1795:
+                case 1797:
+                case 1799:
+                case 1802:
+                case 1803:
+                    ref = { BiomeKitPack::SnowMountain, SnowKitSprite::kBoulderMedium };
+                    break;
+                default:
+                    ref = { BiomeKitPack::SnowMountain, SnowKitSprite::kBoulderSmall };
+                    break;
+                }
+            }
+            else if (b >= 1396 && b <= 1399)
+            {
                 ref = { BiomeKitPack::SharedNature, kTreeSprites[(x * 5 + y * 7) % 4] };
-                break;
-            case 1143:
-            case 1152:
-            case 1153:
+            }
+            else if ((b >= 1400 && b <= 1405) || b == 1622)
+            {
+                ref = kForestTreeSprites[(x * 5 + y * 7) % 4];
+            }
+            else if (b >= 1143 && b <= 1153)
             {
                 const int h = (x * 17 + y * 31) % 11;
                 if (h == 0)
@@ -607,95 +1041,120 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 {
                     ref = { BiomeKitPack::SharedNature, NatureKitSprite::kTallGrassFlip };
                 }
-                break;
             }
-            case 1154:
-            case 1155:
-            case 1156:
-            case 1157:
-            case 1158:
-            case 1159:
-            case 1160:
+            else if (b >= 1154 && b <= 1166)
+            {
                 ref = {
                     BiomeKitPack::SharedNature,
                     ((x + y) % 2 == 0) ? NatureKitSprite::kWildflowers : NatureKitSprite::kWildflowersFlip,
                 };
-                break;
-            case 1487:
-            case 1488:
+            }
+            else if (b == 1487 || b == 1488)
+            {
                 ref = { BiomeKitPack::SharedNature, NatureKitSprite::kBoulderGrey };
-                break;
-            case 1491:
-            case 1494:
-            case 1389:
+            }
+            else if (b == 1491 || b == 1494 || b == 1389)
+            {
                 ref = { BiomeKitPack::SharedNature, NatureKitSprite::kBoulderBasin };
-                break;
-            case 1806:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kStoneLionSe };
-                break;
-            case 1302:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWarDrum };
-                break;
-            case 1292:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBrazier };
-                break;
-            case 1298:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kFloorLamp };
-                break;
-            case 1296:
-            case 1472:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern };
-                break;
-            case 1295:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBonsaiStand };
-                break;
-            case 1222:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kScreenSe };
-                break;
-            case 1454:
-            case 1339:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSe };
-                break;
-            case 1455:
-            case 1300:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSw };
-                break;
-            case 1338:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kStool };
-                break;
-            case 1202:
-            case 1217:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBookshelfSe };
-                break;
-            case 1203:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBookshelfSw };
-                break;
-            case 1225:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWardrobeSe };
-                break;
-            case 1228:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWardrobeSw };
-                break;
-            case 1255:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kDeskSe };
-                break;
-            case 1278:
-                ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kDeskSw };
-                break;
-            case 1281:
-            case 1282:
-            case 1307:
-            case 1308:
-            case 1309:
-            case 1310:
-            case 1311:
+            }
+            else if ((b >= 1170 && b <= 1194) || (b >= 1486 && b <= 1500))
+            {
+                const int h = (x * 11 + y * 19) % 5;
                 ref = {
-                    BiomeKitPack::PalaceEstate,
-                    (b % 2 == 0) ? PalaceKitSprite::kWeaponRackSe : PalaceKitSprite::kWeaponRackSw,
+                    BiomeKitPack::SharedNature,
+                    h == 0 ? NatureKitSprite::kTaihuRock
+                           : (h % 2 == 0 ? NatureKitSprite::kBoulderGrey : NatureKitSprite::kBoulderBasin),
                 };
-                break;
-            default:
-                break;
+            }
+            else
+            {
+                switch (b)
+                {
+                case 1458:
+                    ref = { BiomeKitPack::MountainSect, SectKitSprite::kMeditationCushion };
+                    break;
+                case 1806:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kStoneLionSe };
+                    break;
+                case 1302:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWarDrum };
+                    break;
+                case 1292:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBrazier };
+                    break;
+                case 1298:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kFloorLamp };
+                    break;
+                case 1296:
+                case 1297:
+                case 1472:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kLantern };
+                    break;
+                case 1295:
+                case 1437:
+                case 1473:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBonsaiStand };
+                    break;
+                case 1222:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kScreenSe };
+                    break;
+                case 1454:
+                    ref = {
+                        BiomeKitPack::PalaceEstate,
+                        (y > 0 && isHallStructural(structKind[idx(x, y - 1)]))
+                            ? PalaceKitSprite::kArmchairSw
+                            : PalaceKitSprite::kArmchairSe,
+                    };
+                    break;
+                case 1339:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSe };
+                    break;
+                case 1455:
+                case 1300:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSw };
+                    break;
+                case 1299:
+                case 1338:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kStool };
+                    break;
+                case 1202:
+                case 1217:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBookshelfSe };
+                    break;
+                case 1203:
+                case 1223:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBookshelfSw };
+                    break;
+                case 1225:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWardrobeSe };
+                    break;
+                case 1227:
+                case 1228:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWardrobeSw };
+                    break;
+                case 1255:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kDeskSe };
+                    break;
+                case 1277:
+                case 1278:
+                    ref = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kDeskSw };
+                    break;
+                case 1281:
+                case 1282:
+                case 1307:
+                case 1308:
+                case 1309:
+                case 1310:
+                case 1311:
+                case 1312:
+                    ref = {
+                        BiomeKitPack::PalaceEstate,
+                        (b % 2 == 0) ? PalaceKitSprite::kWeaponRackSe : PalaceKitSprite::kWeaponRackSw,
+                    };
+                    break;
+                default:
+                    break;
+                }
             }
 
             if (ref.valid())
