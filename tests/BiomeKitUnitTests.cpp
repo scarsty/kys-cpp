@@ -52,10 +52,10 @@ TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][bio
     CHECK(isBiomeKitTextureGroup("kit-mountain-sect"));
     CHECK(isBiomeKitTextureGroup("kit-palace-estate"));
     CHECK_FALSE(isBiomeKitTextureGroup("smap"));
-    CHECK(validateBiomeKitSchemaContent("biome-kit-v3"));
-    CHECK(validateBiomeKitSchemaContent("biome-kit-v3\r\n"));
+    CHECK(validateBiomeKitSchemaContent("biome-kit-v4"));
+    CHECK(validateBiomeKitSchemaContent("biome-kit-v4\r\n"));
     CHECK_FALSE(validateBiomeKitSchemaContent(""));
-    CHECK_FALSE(validateBiomeKitSchemaContent("biome-kit-v2\n"));
+    CHECK_FALSE(validateBiomeKitSchemaContent("biome-kit-v3\n"));
 
     // Paper 2.5D border extension remaps all MountainSect 4x4 ground sets (including bluestone, temple stone, granite, wood).
     CHECK(remapPeriodicBiomeKitGround({ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + 3 }, 64, 32)
@@ -551,6 +551,28 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(resolveSubMapEventBiomeKitSprite(53, 1233) == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kCottageCabinetClosed });
         CHECK(resolveSubMapEventBiomeKitSprite(53, 1234) == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kCottageCabinetOpen });
         CHECK_FALSE(resolveSubMapEventBiomeKitSprite(0, 3170).valid());
+
+        // SubMap 53 bamboo grove distributes across all 7 tall emerald bamboo variants (67 and 256..261).
+        std::vector<int> seenBamboo;
+        for (int x = 10; x < 30; ++x)
+        {
+            setB(x, 12, 1813 + (x % 3));
+        }
+        const auto bambooPlan = resolveSubMapBiomeKit(53, earth, bldg, deco);
+        REQUIRE(bambooPlan.has_value());
+        for (int x = 10; x < 30; ++x)
+        {
+            const auto ref = bambooPlan->at(x, 12).foregroundPrimary;
+            CHECK(ref.pack == BiomeKitPack::SharedNature);
+            const bool isBambooId = (ref.spriteId == NatureKitSprite::kTreeBamboo)
+                || (ref.spriteId >= NatureKitSprite::kTreeBambooArch && ref.spriteId <= NatureKitSprite::kTreeBambooBushFlip);
+            CHECK(isBambooId);
+            if (std::ranges::find(seenBamboo, ref.spriteId) == seenBamboo.end())
+            {
+                seenBamboo.push_back(ref.spriteId);
+            }
+        }
+        CHECK(seenBamboo.size() == 7);
     }
 
     // Field 16: Paper 2.5D treats both authored cave rocks and void-filled cave rock cells as 84-unit Paper walls.

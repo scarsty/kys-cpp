@@ -13,7 +13,7 @@ namespace KysChess
 
 inline constexpr float kBiomeKitSpriteScale = 0.5f;
 inline constexpr std::string_view kBiomeKitSchemaFilename = "kit_schema.txt";
-inline constexpr std::string_view kBiomeKitExpectedSchemaTag = "biome-kit-v3";
+inline constexpr std::string_view kBiomeKitExpectedSchemaTag = "biome-kit-v4";
 inline constexpr int kFullMapEarthCanvasWidth = 64 * 36 * 2;
 inline constexpr int kFullMapEarthCanvasHeight = 64 * 18 * 2;
 
@@ -121,6 +121,14 @@ inline constexpr int kDecalFallenLeaves = 249;
 inline constexpr int kDecalPebbles = 250;
 inline constexpr int kDecalCloverTuft = 251;
 inline constexpr int kDecalSteppingStonesFlip = 252;
+
+// High-contrast 2x2 bamboo grove variants (interlocking clumps + flipped silhouettes).
+inline constexpr int kTreeBambooArch = 256;
+inline constexpr int kTreeBambooCross = 257;
+inline constexpr int kTreeBambooBush = 258;
+inline constexpr int kTreeBambooArchFlip = 259;
+inline constexpr int kTreeBambooCrossFlip = 260;
+inline constexpr int kTreeBambooBushFlip = 261;
 }    // namespace NatureKitSprite
 
 namespace SectKitSprite

@@ -1204,7 +1204,22 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
             else if (b >= 1396 && b <= 1399)
             {
-                ref = { BiomeKitPack::SharedNature, kTreeSprites[(x * 5 + y * 7) % 4] };
+                static constexpr std::array<int, 7> kBambooVariants{
+                    NatureKitSprite::kTreeBamboo,
+                    NatureKitSprite::kTreeBambooArch,
+                    NatureKitSprite::kTreeBambooCross,
+                    NatureKitSprite::kTreeBambooBush,
+                    NatureKitSprite::kTreeBambooArchFlip,
+                    NatureKitSprite::kTreeBambooCrossFlip,
+                    NatureKitSprite::kTreeBambooBushFlip,
+                };
+                const int chosen = kTreeSprites[(x * 5 + y * 7) % 4];
+                ref = {
+                    BiomeKitPack::SharedNature,
+                    (chosen == NatureKitSprite::kTreeBamboo)
+                        ? kBambooVariants[(x * 13 + y * 29) % kBambooVariants.size()]
+                        : chosen,
+                };
             }
             else if ((b >= 1400 && b <= 1405) || b == 1622)
             {
@@ -1681,7 +1696,18 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
             BiomeKitSpriteRef ref;
             if (b == 1813 || b == 1814 || b == 1815)
             {
-                ref = { BiomeKitPack::SharedNature, NatureKitSprite::kTreeBamboo };
+                // Distribute the 7 lush high-contrast bamboo grove clumps organically across SubMap 53.
+                static constexpr std::array<int, 7> kSubMapBamboo{
+                    NatureKitSprite::kTreeBamboo,
+                    NatureKitSprite::kTreeBambooCross,
+                    NatureKitSprite::kTreeBambooArch,
+                    NatureKitSprite::kTreeBambooBush,
+                    NatureKitSprite::kTreeBambooCrossFlip,
+                    NatureKitSprite::kTreeBambooArchFlip,
+                    NatureKitSprite::kTreeBambooBushFlip,
+                };
+                const std::size_t pick = static_cast<std::size_t>((x * 11 + y * 23 + (b - 1813) * 3) % kSubMapBamboo.size());
+                ref = { BiomeKitPack::SharedNature, kSubMapBamboo[pick] };
             }
             else if (b >= 1143 && b <= 1153)
             {

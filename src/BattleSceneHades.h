@@ -181,6 +181,8 @@ private:
         std::uint8_t white{};
         bool corpse{};
         bool emissive{};
+        int animationPhase = 0;
+        bool castsSilhouette{};
     };
     struct PaperSprite
     {
@@ -204,6 +206,8 @@ private:
         bool debugRoleTexture{};
         std::uint8_t white{};
         int debugHeadId = -1;
+        int animationPhase = 0;
+        bool castsSilhouette{};
     };
     std::vector<ClassicDrawInfo> classic_buildings_;
     std::vector<ClassicDrawInfo> classic_draw_infos_;
@@ -242,6 +246,8 @@ private:
     BattleFogOfWar fog_;
     BattleLightingRenderer battle_lighting_renderer_;
     BattleAtmosphereRenderer battle_atmosphere_;
+    std::vector<KysChess::BattleSilhouetteCaster> classic_shadow_casters_;
+    std::vector<KysChess::BattlePaperSilhouetteCaster> paper_shadow_casters_;
     std::vector<Pointf> classic_ground_light_world_;
     std::vector<FPoint> classic_ground_light_screen_, classic_ground_light_uv_;
     std::vector<int> classic_ground_light_indices_;

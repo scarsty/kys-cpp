@@ -117,6 +117,34 @@ struct BattleGroundQuad
     SDL_FColor color{};
 };
 
+// Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.
+struct BattleSilhouetteCaster
+{
+    SDL_Texture* texture{};
+    SDL_Rect srcRect{};
+    float footX{};
+    float footY{};
+    float dx{};
+    float dy{};
+    float scaledW{};
+    float scaledH{};
+    float opacity = 1.0f;
+};
+
+// Paper 2.5D upright billboard caster projected along the 3D sun vector onto the terrain plane.
+struct BattlePaperSilhouetteCaster
+{
+    SDL_Texture* texture{};
+    SDL_Rect srcRect{};
+    Pointf anchor{};
+    Pointf paperRight{};
+    float left{};
+    float right{};
+    float top{};
+    float bottom{};
+    float opacity = 1.0f;
+};
+
 struct PaperClipVertex
 {
     Pointf world{};
@@ -378,12 +406,22 @@ public:
     static constexpr int kWeatherAtlasGlyphs = 5;
     static constexpr int kWeatherAtlasW = 80;
     static constexpr int kWeatherAtlasH = 16;
+    // Unified upright oblique sun projection matching grid vector (+0.62, -1.24) over 96 logical px wall height:
+    // sun from left/SW shining right & slightly up-right so shadows stay upright and locked to feet with zero inversion.
+    static constexpr float kClassicSilhouetteSkewX = 0.56f;
+    static constexpr float kClassicSilhouetteFlattenY = -0.24f;
+    static constexpr float kPaperSunWorldPerZX = 0.65f;
+    static constexpr float kPaperSunWorldPerZY = -0.22f;
 
     static BattleAtmosphereProfile profileForBattlefield(int battlefieldId);
     static BattleAtmosphereProfile profileForSubMap(int submapId);
     static BattleAtmosphereDynamicState evaluateDynamicState(
         const BattleAtmosphereProfile& profile,
         double timeSeconds);
+    static SDL_Color computeDynamicShadowTint(
+        const BattleAtmosphereProfile& profile,
+        float sunlightFactor);
+    static bool castsSilhouetteShadow(BiomeKitSpriteRef ref);
 
     // Scans the visible grid once per camera cell / viewport change and collects directional ground cast shadows.
     static void buildCastShadows(
@@ -398,11 +436,31 @@ public:
         BattleShadowLayout layout = BattleShadowLayout::ClassicIsometric);
 
     // Builds terrain-clamped [0, 64] x [0, 64] world-space ground quads (shared between Classic & Paper 2.5D).
+    // When maskMode is true, emits pure black coverage alpha for non-stacking offscreen shadow-buffer compositing.
     static void buildCastShadowQuads(
         std::span<const BattleCastShadow> shadows,
         const BattleAtmosphereProfile& profile,
         std::vector<BattleGroundQuad>& outQuads,
-        float shadowIntensityScale = 1.0f);
+        float shadowIntensityScale = 1.0f,
+        bool wallStripsOnly = false,
+        bool maskMode = false);
+
+    // Projects a real Classic 2D sprite silhouette onto the ground plane into the non-stacking shadow buffer.
+    static void appendClassicSilhouetteQuad(
+        const BattleSilhouetteCaster& caster,
+        float texW,
+        float texH,
+        float viewW,
+        float viewH,
+        std::vector<SDL_Vertex>& vertices,
+        std::vector<int>& indices);
+
+    // Projects a Paper 2.5D billboard silhouette onto the terrain plane along the 3D sun direction.
+    static bool buildPaperSilhouetteQuad(
+        const BattlePaperSilhouetteCaster& caster,
+        float texW,
+        float texH,
+        BattleGroundQuad& outQuad);
 
     static void buildCavernTorchQuads(
         const BiomeKitScenePlan* plan,

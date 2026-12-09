@@ -1142,13 +1142,14 @@ void BattleSceneHades::updateClassicBuildings()
     classic_buildings_.clear();
     auto* textures = TextureManager::getInstance();
     const auto* kitPlan = battle_map_.biomeKitPlan();
-    for (int sum = -view_sum_region_; sum <= view_sum_region_ + 15; ++sum)
-        for (int i = -view_width_region_; i <= view_width_region_; ++i)
+    for (int sum = -view_sum_region_ - 4; sum <= view_sum_region_ + 15; ++sum)
+        for (int i = -view_width_region_ - 2; i <= view_width_region_ + 2; ++i)
         {
             const int x = man_x_ + i + sum / 2;
             const int y = man_y_ - i + sum - sum / 2;
             if (battle_map_.isOutLine(x, y)) continue;
             const auto position = battle_map_.pos45To90(x, y);
+            const int animPhase = x * 3 + y * 5;
             if (kitPlan)
             {
                 const auto& cell = kitPlan->at(x, y);
@@ -1159,6 +1160,8 @@ void BattleSceneHades::updateClassicBuildings()
                         .tex = primary,
                         .p = {float(position.x), float(position.y)},
                         .scale = KysChess::kBiomeKitSpriteScale,
+                        .animationPhase = animPhase,
+                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundPrimary),
                     });
                     pushedKit = true;
                 }
@@ -1168,6 +1171,8 @@ void BattleSceneHades::updateClassicBuildings()
                         .tex = secondary,
                         .p = {float(position.x), float(position.y)},
                         .scale = KysChess::kBiomeKitSpriteScale,
+                        .animationPhase = animPhase,
+                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundSecondary),
                     });
                     pushedKit = true;
                 }
@@ -1363,10 +1368,72 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     }
 
     const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
+    updateClassicBuildings();
+    classic_shadow_casters_.clear();
+    auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity, int phase) {
+        if (!tex || opacity <= 0.0f) return;
+        tex->load();
+        const int frameIdx = TextureManager::cyclicFrameIndex(*tex, animTimeSec, phase);
+        auto* rawTex = tex->getTexture(frameIdx);
+        if (!rawTex) return;
+        const Rect src = tex->sourceRect(frameIdx);
+        classic_shadow_casters_.push_back({
+            .texture = rawTex,
+            .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
+            .footX = footX,
+            .footY = footY,
+            .dx = static_cast<float>(tex->dx),
+            .dy = static_cast<float>(tex->dy),
+            .scaledW = static_cast<float>(tex->w) * scale,
+            .scaledH = static_cast<float>(tex->h) * scale,
+            .opacity = opacity,
+        });
+    };
+    for (const auto& b : classic_buildings_)
+    {
+        if (!b.castsSilhouette || !b.tex) continue;
+        appendClassicCaster(
+            b.tex,
+            static_cast<float>(renderWorldX(b.p.x)),
+            static_cast<float>(renderWorldY(b.p.y / 2.0)),
+            b.scale,
+            static_cast<float>(b.alpha) / 255.0f,
+            b.animationPhase);
+    }
+    for (const auto& unit : scene_units_.runtimeUnits())
+    {
+        if ((!unit.alive && unit.feignedDeathFrames == 0) || !unitVisibleInFog(unit.id)) continue;
+        const auto& presentation = scene_units_.requirePresentation(unit.id);
+        Pointf unitPos = scene_units_.presentationPosition(unit.id);
+        if (result_ == -1 && presentation.shake)
+        {
+            unitPos.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
+        }
+        const int renderActType = unit.alive ? unit.animation.actType : -1;
+        const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
+        auto* unitTex = fightGroupTexture(
+            presentation.fightGroup,
+            BattleSceneRenderMath::calRenderUnitPic(
+                presentation.fightFrames,
+                unit.motion.facing,
+                renderActType,
+                renderActFrame));
+        const uint8_t unitAlpha = unit.feignedDeathFrames > 0
+            ? 255
+            : static_cast<uint8_t>(presentation.attention ? 255 - presentation.attention * 4 : 255);
+        appendClassicCaster(
+            unitTex,
+            static_cast<float>(renderWorldX(unitPos.x)),
+            static_cast<float>(renderWorldY(renderGroundY(unitPos))),
+            1.0f,
+            static_cast<float>(unitAlpha) / 255.0f,
+            0);
+    }
     battle_atmosphere_.updateCastShadows(
         battle_map_.biomeKitPlan(), Point{man_x_, man_y_}, view_width_region_, view_sum_region_);
     battle_atmosphere_.drawClassicGroundLighting(
-        engine, battle_map_.biomeKitPlan(), baseRect0, rect1, w, h, atmosphereTimeSec);
+        engine, battle_map_.biomeKitPlan(), baseRect0, rect1, w, h, atmosphereTimeSec, classic_shadow_casters_);
 
     for (const auto& area : area_effects_.areas)
     {
@@ -1399,7 +1466,6 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         return Pointf{float(renderWorldX(p.x)), float(renderWorldY(renderGroundY(p)))};
     }, frameMemory);
 
-    updateClassicBuildings();
     auto& draw_infos = classic_draw_infos_;
     draw_infos = classic_buildings_;
     for (const auto& unit : scene_units_.runtimeUnits())
@@ -1545,10 +1611,10 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
     };
     std::stable_sort(draw_infos.begin(), draw_infos.end(), sort_building);
 
-    // Shadows
+    // Shadows (corpses and software-renderer fallback when the silhouette shadow buffer is unavailable)
     for (auto& d : draw_infos)
     {
-        if (d.shadow)
+        if (d.shadow && (d.corpse || !battle_atmosphere_.usesSilhouetteShadows()))
         {
             d.tex->load();
             if (d.tex->getTexture())
@@ -1639,7 +1705,15 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
         TextureManager::getInstance()->renderTexture(d.tex,
             renderPosition.x,
             renderPosition.y,
-            TextureManager::RenderInfo{ d.color, d.alpha, scalex, zoomY, static_cast<double>(d.rot), d.white });
+            TextureManager::RenderInfo{
+                .c = d.color,
+                .alpha = d.alpha,
+                .zoom_x = scalex,
+                .zoom_y = zoomY,
+                .angle = static_cast<double>(d.rot),
+                .white = d.white,
+                .animationPhase = d.animationPhase,
+            });
         if (!d.emissive && !d.corpse && d.white == 0)
             battle_lighting_renderer_.drawClassicActor(*d.tex, fog_, d.p,
                 {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale);
@@ -2539,6 +2613,9 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                 sprite.anchor = anchor;
                 sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
                 sprite.usePerspectiveMesh = true;
+                sprite.animationPhase = ix * 3 + iy * 5;
+                sprite.castsSilhouette = kitCell && kitCell->foregroundPrimary.valid()
+                    && KysChess::BattleAtmosphere::castsSilhouetteShadow(kitCell->foregroundPrimary);
                 paper_static_sprites_.push_back(sprite);
             }
         }
@@ -2604,11 +2681,73 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
     if (auto* earth = engine->getTexture("earth_base")) drawPaperGround(camera, earth);
 
     const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
     const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
+    updatePaperBuildings(cameraCell);
+    paper_shadow_casters_.clear();
+    auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity, int phase) {
+        if (!tex || opacity <= 0.0f) return;
+        tex->load();
+        const int frameIdx = TextureManager::cyclicFrameIndex(*tex, animTimeSec, phase);
+        auto* rawTex = tex->getTexture(frameIdx);
+        if (!rawTex) return;
+        const Rect src = tex->sourceRect(frameIdx);
+        const float scaledW = static_cast<float>(tex->w) * scale;
+        const float scaledH = static_cast<float>(tex->h) * scale;
+        paper_shadow_casters_.push_back({
+            .texture = rawTex,
+            .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
+            .anchor = anchor,
+            .paperRight = paperRight,
+            .left = -static_cast<float>(tex->dx),
+            .right = scaledW - static_cast<float>(tex->dx),
+            .top = static_cast<float>(tex->dy),
+            .bottom = static_cast<float>(tex->dy) - scaledH,
+            .opacity = opacity,
+        });
+    };
+    for (const auto& sprite : paper_static_sprites_)
+    {
+        if (!sprite.castsSilhouette || !sprite.tex) continue;
+        appendPaperCaster(
+            sprite.tex,
+            sprite.anchor,
+            sprite.spriteScale,
+            static_cast<float>(sprite.alpha) / 255.0f,
+            sprite.animationPhase);
+    }
+    for (const auto& unit : scene_units_.runtimeUnits())
+    {
+        if ((!unit.alive && unit.feignedDeathFrames == 0) || !unitVisibleInFog(unit.id)) continue;
+        const auto& presentation = scene_units_.requirePresentation(unit.id);
+        const int faceTowards = realTowardsToPaperFaceTowards(
+            unit.motion.facing,
+            viewDir,
+            paperRight,
+            realTowardsToFaceTowards(unit.motion.facing));
+        const int renderActType = unit.alive ? unit.animation.actType : -1;
+        const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
+        auto* unitTex = fightGroupTexture(
+            presentation.fightGroup,
+            BattleSceneRenderMath::calRenderUnitPic(
+                presentation.fightFrames,
+                BattleSceneRenderMath::realTowardsFromFaceTowards(faceTowards),
+                renderActType,
+                renderActFrame));
+        Pointf unitAnchor = scene_units_.presentationPosition(unit.id);
+        if (result_ == -1 && presentation.shake)
+        {
+            unitAnchor.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
+        }
+        const uint8_t unitAlpha = unit.feignedDeathFrames > 0
+            ? 255
+            : static_cast<uint8_t>(presentation.attention ? 255 - presentation.attention * 4 : 255);
+        appendPaperCaster(unitTex, unitAnchor, 1.0f, static_cast<float>(unitAlpha) / 255.0f, 0);
+    }
     battle_atmosphere_.updateCastShadows(
         battle_map_.biomeKitPlan(), cameraCell, view_width_region_ + 8, view_sum_region_ + 8, {}, 0, KysChess::BattleShadowLayout::Paper25D);
     battle_atmosphere_.drawPaperGroundLighting(
-        engine, battle_map_.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec);
+        engine, battle_map_.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec, paper_shadow_casters_);
 
     for (const auto& area : area_effects_.areas)
     {
@@ -2644,8 +2783,6 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         if (point.z <= camera.getNearPlane()) return {};
         return Pointf{point.x, point.y};
     }, frameMemory);
-
-    updatePaperBuildings(cameraCell);
 
     auto& sprites = paper_sprites_;
     sprites = paper_static_sprites_;
@@ -2798,7 +2935,8 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
         }
         if (!sprite.tex) return;
         sprite.tex->load();
-        auto* texture = sprite.tex->getTexture();
+        const int frameIdx = TextureManager::cyclicFrameIndex(*sprite.tex, animTimeSec, sprite.animationPhase);
+        auto* texture = sprite.tex->getTexture(frameIdx);
         if (!texture) return;
         const float scaledW = static_cast<float>(sprite.tex->w) * sprite.spriteScale;
         const float scaledH = static_cast<float>(sprite.tex->h) * sprite.spriteScale;
@@ -2828,7 +2966,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
             localPoint(right, bottom),
             localPoint(left, bottom),
         };
-        const auto colorOrigin = sprite.tex->sourceOrigin();
+        const auto colorOrigin = sprite.tex->sourceOrigin(frameIdx);
         const std::array<FPoint, 4> source{
             FPoint{ colorOrigin.x, colorOrigin.y },
             FPoint{ colorOrigin.x + static_cast<float>(sprite.tex->w), colorOrigin.y },

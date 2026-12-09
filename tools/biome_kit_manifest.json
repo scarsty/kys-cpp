@@ -25,6 +25,7 @@
         "ground_dirt": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
         "ground_decals_2x2": "../asset-sources/biome-kits/shared_nature/ground_decals_2x2.jpg",
         "trees_2x2": "../asset-sources/biome-kits/shared_nature/trees_palace_2x2.jpg",
+        "bamboo_grove_2x2": "../asset-sources/biome-kits/shared_nature/bamboo_grove_2x2.jpg",
         "props_nature_2x2": "../asset-sources/biome-kits/shared_nature/props_nature_2x2.jpg",
         "props_ext_3x3": "../asset-sources/biome-kits/palace_estate/props_ext_3x3.jpg"
       }

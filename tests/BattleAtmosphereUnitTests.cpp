@@ -68,9 +68,10 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             static_cast<std::int16_t>(tile * 2);
     };
 
-    // Solid 2x2 Shaolin wall block: (20,20) has walls on E (21,20) and S (20,21), so (20,20) suppresses its shadow,
+    // Solid 2x2 Shaolin wall block: under the upright oblique sun vector (+0.62, -1.24),
+    // (20,21) has walls on E (21,21) and N (20,20), so (20,21) suppresses its shadow,
     // while exposed edge walls emit crisp directional WallStrip shadows:
-    // (21,20) -> 1 E strip, (20,21) -> 1 S strip, (21,21) -> 1 E + 1 S strip = 4 wall strips.
+    // (20,20) -> 1 N strip, (21,21) -> 1 E strip, (21,20) -> 1 E + 1 N strip = 4 wall strips.
     // Plus 1 tree at (24,24) and 1 prop (bronze cauldron 1487) at (26,26) -> 2 RadialEllipse shadows = 6 total.
     setBldg(20, 20, 2186);
     setBldg(21, 20, 2186);
@@ -163,32 +164,33 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 21.0f) < 1e-4f
                 && std::abs(s.edgeY0 - 21.0f) < 1e-4f && std::abs(s.edgeY1 - 22.0f) < 1e-4f)
             {
-                CHECK(s.edgeX0 + s.castDx > 21.5f);
+                CHECK(s.edgeX0 + s.castDx > 21.25f);
+                CHECK(s.castDy < -0.5f);
                 foundMiddleEast = true;
             }
         }
         CHECK(foundMiddleEast);
 
-        // Exposed outer balustrade corner (20,22) exposes both east and south faces with one shared sun vector
-        // so both strips meet at the exact same outer corner vertex with zero wedge gap.
+        // Exposed outer balustrade corner (20,20) exposes both east and north faces with one shared sun vector
+        // so both strips meet at the exact same outer NE corner vertex (21 + dx, 20 + dy) with zero wedge gap.
         const BattleCastShadow* cornerEast = nullptr;
-        const BattleCastShadow* cornerSouth = nullptr;
+        const BattleCastShadow* cornerNorth = nullptr;
         for (const auto& s : paperShadows)
         {
             if (s.shape != BattleShadowShape::WallStrip) continue;
-            if (std::abs(s.edgeX0 - 21.0f) < 1e-4f && std::abs(s.edgeY0 - 22.0f) < 1e-4f && std::abs(s.edgeY1 - 23.0f) < 1e-4f)
+            if (std::abs(s.edgeX0 - 21.0f) < 1e-4f && std::abs(s.edgeY0 - 20.0f) < 1e-4f && std::abs(s.edgeY1 - 21.0f) < 1e-4f)
             {
                 cornerEast = &s;
             }
-            if (std::abs(s.edgeY0 - 23.0f) < 1e-4f && std::abs(s.edgeX0 - 20.0f) < 1e-4f && std::abs(s.edgeX1 - 21.0f) < 1e-4f)
+            if (std::abs(s.edgeY0 - 20.0f) < 1e-4f && std::abs(s.edgeX0 - 20.0f) < 1e-4f && std::abs(s.edgeX1 - 21.0f) < 1e-4f)
             {
-                cornerSouth = &s;
+                cornerNorth = &s;
             }
         }
         REQUIRE(cornerEast != nullptr);
-        REQUIRE(cornerSouth != nullptr);
-        CHECK(std::abs((cornerEast->edgeX1 + cornerEast->castDx) - (cornerSouth->edgeX1 + cornerSouth->castDx)) < 1e-4f);
-        CHECK(std::abs((cornerEast->edgeY1 + cornerEast->castDy) - (cornerSouth->edgeY1 + cornerSouth->castDy)) < 1e-4f);
+        REQUIRE(cornerNorth != nullptr);
+        CHECK(std::abs((cornerEast->edgeX0 + cornerEast->castDx) - (cornerNorth->edgeX1 + cornerNorth->castDx)) < 1e-4f);
+        CHECK(std::abs((cornerEast->edgeY0 + cornerEast->castDy) - (cornerNorth->edgeY1 + cornerNorth->castDy)) < 1e-4f);
 
         ChessBattlefieldDefinition caveBf;
         caveBf.id = 16;
@@ -213,7 +215,7 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 20.5f) < 1e-4f
                 && std::abs(s.edgeY0 - 19.5f) < 1e-4f && std::abs(s.edgeY1 - 20.5f) < 1e-4f)
             {
-                CHECK(s.edgeX0 + s.castDx > 21.5f);
+                CHECK(s.edgeX0 + s.castDx > 21.0f);
                 foundCaveHalfCell = true;
             }
         }
@@ -799,5 +801,174 @@ TEST_CASE("BattleAtmosphere subdivides Paper perspective quads and clips near-pl
             camera.viewportHeight(),
             [&](Pointf p) { return camera.getDepth(p); },
             [&](Pointf p) { return camera.project(p); }).has_value());
+    }
+}
+
+TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint, and wall-to-wall blocking",
+    "[chess][atmosphere]")
+{
+    // 1. Dynamic shadow tint stays cool slate-indigo (b > r), softens under clouds, and keeps floor grain readable.
+    const auto sunnyProfile = BattleAtmosphere::profileForSubMap(53);
+    const auto clearTint = BattleAtmosphere::computeDynamicShadowTint(sunnyProfile, 1.0f);
+    const auto overcastTint = BattleAtmosphere::computeDynamicShadowTint(sunnyProfile, 0.55f);
+    CHECK(clearTint.a == 255);
+    CHECK(clearTint.b > clearTint.r);
+    CHECK(clearTint.r >= 115);
+    CHECK(overcastTint.r > clearTint.r);
+    CHECK(overcastTint.b > clearTint.b);
+
+    // 2. Silhouette caster classification includes all 7 bamboo variants, waving banners, cauldrons, dummy, and furniture;
+    // excludes walls, fences, and flat ground clutter.
+    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::SharedNature, NatureKitSprite::kTreeBamboo }));
+    for (int id = NatureKitSprite::kTreeBambooArch; id <= NatureKitSprite::kTreeBambooBushFlip; ++id)
+    {
+        CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::SharedNature, id }));
+    }
+    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kWarBanner }));
+    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kWarBannerFlip }));
+    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kTrainingDummy }));
+    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron }));
+    CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable }));
+    CHECK_FALSE(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kBambooWallBase + 5 }));
+    CHECK_FALSE(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase }));
+    CHECK_FALSE(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::MountainSect, SectKitSprite::kMeditationCushion }));
+
+    // 3. Classic silhouette projection anchors feet at footY and shears head upright-right (above footY) with atlas UVs.
+    {
+        int dummyTexToken = 1;
+        BattleSilhouetteCaster caster{};
+        caster.texture = reinterpret_cast<SDL_Texture*>(&dummyTexToken);
+        caster.srcRect = SDL_Rect{ 64, 128, 128, 256 };
+        caster.footX = 400.0f;
+        caster.footY = 300.0f;
+        caster.dx = 32.0f;
+        caster.dy = 128.0f;
+        caster.scaledW = 64.0f;
+        caster.scaledH = 128.0f;
+        caster.opacity = 0.8f;
+
+        std::vector<SDL_Vertex> verts;
+        std::vector<int> indices;
+        BattleAtmosphere::appendClassicSilhouetteQuad(caster, 512.0f, 512.0f, 1280.0f, 720.0f, verts, indices);
+        REQUIRE(verts.size() == 4);
+        REQUIRE(indices.size() == 6);
+        // Bottom-left / bottom-right (y == footY, h == 0) stay locked directly on footY with zero detachment.
+        CHECK(std::abs(verts[3].position.x - 368.0f) < 1e-3f);
+        CHECK(std::abs(verts[3].position.y - 300.0f) < 1e-3f);
+        CHECK(std::abs(verts[2].position.x - 432.0f) < 1e-3f);
+        CHECK(std::abs(verts[2].position.y - 300.0f) < 1e-3f);
+        // Top-left (h == 128) projects upright-right (+skewX * 128, +flattenY * 128 < footY).
+        CHECK(std::abs(verts[0].position.x - (368.0f + 128.0f * BattleAtmosphere::kClassicSilhouetteSkewX)) < 1e-3f);
+        CHECK(std::abs(verts[0].position.y - (300.0f + 128.0f * BattleAtmosphere::kClassicSilhouetteFlattenY)) < 1e-3f);
+        CHECK(verts[0].position.y < caster.footY);
+        // Atlas UVs are normalized by texture dimensions and carry pure black coverage alpha.
+        CHECK(std::abs(verts[0].tex_coord.x - 64.0f / 512.0f) < 1e-4f);
+        CHECK(std::abs(verts[0].tex_coord.y - 128.0f / 512.0f) < 1e-4f);
+        CHECK(std::abs(verts[2].tex_coord.x - 192.0f / 512.0f) < 1e-4f);
+        CHECK(std::abs(verts[2].tex_coord.y - 384.0f / 512.0f) < 1e-4f);
+        CHECK(verts[0].color.r == 0.0f);
+        CHECK(verts[0].color.g == 0.0f);
+        CHECK(verts[0].color.b == 0.0f);
+        CHECK(std::abs(verts[0].color.a - 0.8f) < 1e-4f);
+
+        // Offscreen caster is culled cleanly.
+        caster.footX = -500.0f;
+        verts.clear();
+        indices.clear();
+        BattleAtmosphere::appendClassicSilhouetteQuad(caster, 512.0f, 512.0f, 1280.0f, 720.0f, verts, indices);
+        CHECK(verts.empty());
+        CHECK(indices.empty());
+    }
+
+    // 4. Paper 2.5D silhouette quad projects billboard onto terrain plane along (kPaperSunWorldPerZX, kPaperSunWorldPerZY).
+    {
+        int dummyTexToken = 1;
+        BattlePaperSilhouetteCaster caster{};
+        caster.texture = reinterpret_cast<SDL_Texture*>(&dummyTexToken);
+        caster.srcRect = SDL_Rect{ 0, 0, 100, 200 };
+        caster.anchor = Pointf{ 1000.0f, 800.0f, 0.0f };
+        caster.paperRight = Pointf{ 1.0f, 0.0f, 0.0f };
+        caster.left = -25.0f;
+        caster.right = 25.0f;
+        caster.top = 100.0f;
+        caster.bottom = 0.0f;
+        caster.opacity = 1.0f;
+
+        BattleGroundQuad quad{};
+        REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad(caster, 200.0f, 400.0f, quad));
+        CHECK(std::abs(quad.wx[0] - (975.0f + 100.0f * BattleAtmosphere::kPaperSunWorldPerZX)) < 1e-3f);
+        CHECK(std::abs(quad.wy90[0] - (800.0f + 100.0f * BattleAtmosphere::kPaperSunWorldPerZY)) < 1e-3f);
+        CHECK(std::abs(quad.wx[3] - 975.0f) < 1e-3f);
+        CHECK(std::abs(quad.wy90[3] - 800.0f) < 1e-3f);
+        CHECK(std::abs(quad.u[1] - 0.5f) < 1e-4f);
+        CHECK(std::abs(quad.v[2] - 0.5f) < 1e-4f);
+    }
+
+    // 5. Wall-to-wall blocking clips shadow rays before they bleed through a perpendicular partition,
+    // and wallStripsOnly + maskMode omits RadialEllipse blobs while outputting opaque coverage alpha.
+    {
+        ChessBattlefieldDefinition bf;
+        bf.id = 8;
+        bf.layers.assign(static_cast<std::size_t>(BiomeKitScenePlan::kCellCount * 2), 0);
+        auto setBldg = [&](int x, int y, int tile) {
+            bf.layers[static_cast<std::size_t>(BiomeKitScenePlan::kCellCount + y * BiomeKitScenePlan::kGridSize + x)] =
+                static_cast<std::int16_t>(tile * 2);
+        };
+        // Casting wall at (20,20); blocking tall partition at (20,19) is directly north, and (21,19) intercepts (+0.62, -1.24).
+        setBldg(20, 20, 2186);
+        setBldg(21, 19, 2186);
+        setBldg(22, 19, 2186);
+        // Add a tree so RadialEllipse is present before wallStripsOnly filtering.
+        setBldg(24, 24, 1400);
+
+        const auto plan = resolveBattlefieldBiomeKit(bf);
+        REQUIRE(plan.has_value());
+        const auto profile = BattleAtmosphere::profileForBattlefield(8);
+        std::vector<BattleCastShadow> shadows;
+        BattleAtmosphere::buildCastShadows(*plan, profile, Point{ 21, 20 }, 8, 8, shadows);
+        bool foundClippedStrip = false;
+        for (const auto& s : shadows)
+        {
+            if (s.shape == BattleShadowShape::WallStrip && std::abs(s.edgeX0 - 20.12f) < 0.05f
+                && s.edgeY0 < 20.0f && s.edgeY1 > 20.0f)
+            {
+                // Unblocked tall east cast would be 0.62 + 0.10 = 0.72; blocked by (21,19) must shorten cleanly.
+                CHECK(s.castDx < 0.68f);
+                CHECK(std::abs(s.castDy) < 1.15f);
+                foundClippedStrip = true;
+            }
+        }
+        CHECK(foundClippedStrip);
+
+        std::vector<BattleGroundQuad> maskQuads;
+        BattleAtmosphere::buildCastShadowQuads(shadows, profile, maskQuads, 1.0f, true, true);
+        int expectedStrips = 0;
+        for (const auto& s : shadows)
+        {
+            if (s.shape == BattleShadowShape::WallStrip) ++expectedStrips;
+        }
+        REQUIRE(static_cast<int>(maskQuads.size()) == expectedStrips);
+        for (const auto& q : maskQuads)
+        {
+            CHECK(q.color.r == 0.0f);
+            CHECK(q.color.g == 0.0f);
+            CHECK(q.color.b == 0.0f);
+            CHECK(std::abs(q.color.a - 1.0f) < 1e-4f);
+        }
+    }
+
+    // 6. Deterministic multi-frame prop animation cycles cleanly at 7.5 fps across phases and past 10 hours.
+    {
+        CHECK(BattleSceneRenderMath::cyclicPropFrameIndex(1, 5.0, 3) == 0);
+        CHECK(BattleSceneRenderMath::cyclicPropFrameIndex(6, 0.0, 0) == 0);
+        CHECK(BattleSceneRenderMath::cyclicPropFrameIndex(6, 0.2, 0) == 1);
+        CHECK(BattleSceneRenderMath::cyclicPropFrameIndex(6, 0.0, 2) == 2);
+        CHECK(BattleSceneRenderMath::cyclicPropFrameIndex(6, 0.0, -1) == 5);
+        // 10+ hours (40000 s) stays bounded in [0, 5] and advances deterministically by +1 frame after 1/7.5 s.
+        const int fLong = BattleSceneRenderMath::cyclicPropFrameIndex(6, 40000.0, 4);
+        const int fLongNext = BattleSceneRenderMath::cyclicPropFrameIndex(6, 40000.0 + (1.0 / 7.5), 4);
+        CHECK(fLong >= 0);
+        CHECK(fLong < 6);
+        CHECK(fLongNext == (fLong + 1) % 6);
     }
 }

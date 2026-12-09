@@ -49,6 +49,7 @@ private:
     std::unique_ptr<KysChess::ChessMod> chess_mod_;
     std::optional<KysChess::BiomeKitScenePlan> biome_kit_plan_;
     BattleAtmosphereRenderer atmosphere_;
+    std::vector<KysChess::BattleSilhouetteCaster> shadow_casters_;
     CloudGroup* cloud_group_{ };
     UiRect preparation_button_{ 1032, 20, 216, 60 };
 

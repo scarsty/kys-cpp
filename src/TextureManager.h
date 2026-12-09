@@ -36,6 +36,7 @@ struct RenderInfo
     uint8_t white = 0;
     std::vector<Color> color_v{ };
     std::vector<float> brightness_v{ };
+    int animationPhase = 0;
 };
 
 struct TextureWarpper
@@ -133,6 +134,8 @@ public:
     Availability prepareTexture(const std::string& group, int id, bool retry = false);
     Availability prepareTexture(const TextureWarpper& texture, bool retry) const;
     void prefetchTexture(int encounter, const std::string& group, int id) const;
+
+    static int cyclicFrameIndex(const TextureWarpper& tex, double timeSeconds, int phaseOffset = 0);
 
     static TextureManager* getInstance()
     {

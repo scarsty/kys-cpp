@@ -1,4 +1,5 @@
 ﻿#include "TextureManager.h"
+#include "BattleSceneRenderMath.h"
 #include "GameUtil.h"
 #include "filefunc.h"
 #include "strfunc.h"
@@ -763,6 +764,12 @@ void TextureManager::prefetchTexture(int encounter, const std::string& group, in
 #endif
 }
 
+int TextureManager::cyclicFrameIndex(const TextureWarpper& tex, double timeSeconds, int phaseOffset)
+{
+    const int idx = BattleSceneRenderMath::cyclicPropFrameIndex(tex.count, timeSeconds, phaseOffset);
+    return (idx >= 0 && idx < tex.count && tex.tex[idx]) ? idx : 0;
+}
+
 void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const RenderInfo& info, int w, int h)
 {
     if (tex == nullptr) { return; }
@@ -781,24 +788,9 @@ void TextureManager::renderTexture(TextureWarpper* tex, int x, int y, const Rend
         rh = int(tex->h * info.zoom_y);
     }
 
-    int i = 0;
-    if (tex->count > 1)
-    {
-        const int now = int(engine->presentedTicks() * 60.0 / 1000.0);
-        if (now == tex->prev_show)
-        {
-            i = rand() % tex->count;
-        }
-        else
-        {
-            i = now % tex->count;
-        }
-        tex->prev_show = now;
-    }
-    if (i < 0 || !tex->tex[i])
-    {
-        i = 0;
-    }
+    const int i = (tex->count > 1)
+        ? cyclicFrameIndex(*tex, static_cast<double>(engine->presentedTicks()) * 0.001, info.animationPhase)
+        : 0;
 
     Color c = info.c;
     c.a = info.alpha;

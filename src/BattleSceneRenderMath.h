@@ -21,6 +21,23 @@ namespace BattleSceneRenderMath
 inline constexpr int ClassicActorLightCellSize = 16;
 inline constexpr int PaperActorLightCellSize = 8;
 
+inline int cyclicPropFrameIndex(int frameCount, double timeSeconds, int phaseOffset = 0)
+{
+    if (frameCount <= 1)
+    {
+        return 0;
+    }
+    constexpr double kPropAnimationFps = 7.5;
+    const double wrapped = std::fmod(std::max(0.0, timeSeconds) * kPropAnimationFps, static_cast<double>(frameCount));
+    const int base = static_cast<int>(std::floor(wrapped));
+    int idx = (base + phaseOffset) % frameCount;
+    if (idx < 0)
+    {
+        idx += frameCount;
+    }
+    return idx;
+}
+
 inline bool hasLightColor(Color color)
 {
     return (color.r | color.g | color.b) != 0;

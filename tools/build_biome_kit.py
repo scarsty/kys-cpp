@@ -1291,17 +1291,80 @@ def slice_2x1_x(
     )
 
 
+def make_waving_banner_frames(
+    sprite: tuple[Image.Image, tuple[int, int]],
+    scale: int,
+    frame_count: int = 6,
+) -> tuple[list[Image.Image], tuple[int, int]]:
+    """Synthesize seamless looping wind-wave frames for a hanging crimson war banner while locking its pole & base."""
+    im, (ax, ay) = sprite
+    pad = 8 * scale
+    w, h = im.size
+    pw, ph = w + pad * 2, h + pad * 2
+    base = np.zeros((ph, pw, 4), dtype=np.float32)
+    base[pad : pad + h, pad : pad + w] = np.asarray(im, dtype=np.float32)
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+
+    ny = (yy - pad) / max(1.0, float(h))
+    nx = (xx - pad) / max(1.0, float(w))
+    v_top = np.clip((ny - 0.22) / 0.14, 0.0, 1.0)
+    v_bot = np.clip((0.76 - ny) / 0.08, 0.0, 1.0)
+    tail_bias = 0.40 + 0.60 * np.clip((ny - 0.26) / 0.42, 0.0, 1.0)
+    # Isolate bright crimson/gold banner cloth & ribbons while locking the dark brown wooden shaft completely straight.
+    r_c, g_c, b_c, a_c = base[:, :, 0], base[:, :, 1], base[:, :, 2], base[:, :, 3]
+    is_cloth_hue = ((r_c - b_c) > 48.0) & (r_c > 118.0) & (a_c > 20.0)
+    # Protect the lower vertical spear shaft column below the hanging fabric so it stays ramrod straight.
+    pole_guard = 1.0 - np.clip((0.065 - np.abs(nx - 0.35)) / 0.03, 0.0, 1.0) * np.clip((ny - 0.48) / 0.12, 0.0, 1.0)
+    cloth_im = Image.fromarray((is_cloth_hue.astype(np.uint8) * 255), "L").filter(ImageFilter.GaussianBlur(radius=2.5 * scale))
+    cloth_w = np.asarray(cloth_im, dtype=np.float32) / 255.0
+    env = v_top * v_bot * tail_bias * np.clip(cloth_w * 1.35, 0.0, 1.0) * pole_guard
+
+    frames: list[Image.Image] = []
+    amp_x = 4.6 * scale
+    amp_y = 1.6 * scale
+    for f in range(frame_count):
+        phase = 2.0 * np.pi * float(f) / float(frame_count)
+        wave = np.sin(ny * 7.5 + nx * 2.2 - phase)
+        wave2 = 0.35 * np.sin(ny * 13.0 - phase * 2.0)
+        dx_f = (wave + wave2) * amp_x * env
+        dy_f = np.cos(ny * 7.5 + nx * 2.2 - phase) * amp_y * env
+        sx = np.clip(xx - dx_f, 0.0, pw - 1.001)
+        sy = np.clip(yy - dy_f, 0.0, ph - 1.001)
+        x0 = np.floor(sx).astype(np.int32)
+        y0 = np.floor(sy).astype(np.int32)
+        fx = (sx - x0)[..., None]
+        fy = (sy - y0)[..., None]
+        x1 = np.minimum(x0 + 1, pw - 1)
+        y1 = np.minimum(y0 + 1, ph - 1)
+        out = (
+            base[y0, x0] * (1.0 - fx) * (1.0 - fy)
+            + base[y0, x1] * fx * (1.0 - fy)
+            + base[y1, x0] * (1.0 - fx) * fy
+            + base[y1, x1] * fx * fy
+        )
+        shade = 1.0 + 0.08 * wave * env
+        out[:, :, :3] = np.clip(out[:, :, :3] * shade[..., None], 0.0, 255.0)
+        frames.append(Image.fromarray(np.clip(np.round(out), 0, 255).astype(np.uint8), "RGBA"))
+    return frames, (ax + pad, ay + pad)
+
+
 def write_kit_zip(
     out_zip: Path,
-    sprites: dict[int, tuple[Image.Image, tuple[int, int]]],
+    sprites: dict[int, tuple[Image.Image | list[Image.Image], tuple[int, int]]],
     scale: int,
     quality: int,
 ) -> None:
-    """Encode sprites in parallel at WebP Q80 and write deterministic ZIP with logical 1x `index.txt`."""
+    """Encode sprites (single-frame or multi-frame animations) at WebP Q80 and write deterministic ZIP with logical 1x `index.txt`."""
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor() as pool:
-        futures = {sid: pool.submit(encode_webp, im, quality) for sid, (im, _) in sprites.items()}
-        encoded = {sid: futures[sid].result() for sid in sorted(futures)}
+        futures: dict[str, object] = {}
+        for sid, (im_or_list, _) in sprites.items():
+            if isinstance(im_or_list, list):
+                for fi, frame_im in enumerate(im_or_list):
+                    futures[f"{sid}_{fi}.webp"] = pool.submit(encode_webp, frame_im, quality)
+            else:
+                futures[f"{sid}.webp"] = pool.submit(encode_webp, im_or_list, quality)
+        encoded = {fname: futures[fname].result() for fname in sorted(futures)}
 
     # Store logical 1x anchors aligned with classic KYS smap tile origin (36, 34 for a 72x36 diamond,
     # i.e. diamond center sits 16 logical pixels above the cell's world anchor y).
@@ -1312,14 +1375,14 @@ def write_kit_zip(
     ]
     tmp_zip = out_zip.with_suffix(".zip.tmp")
     with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
-        for sid, payload in encoded.items():
-            zf.writestr(f"{sid}.webp", payload)
+        for fname, payload in encoded.items():
+            zf.writestr(fname, payload)
         zf.writestr("index.txt", ("\n".join(index_lines) + "\n").encode("utf-8"))
-        zf.writestr("kit_schema.txt", b"biome-kit-v3\n")
+        zf.writestr("kit_schema.txt", b"biome-kit-v4\n")
     if out_zip.is_file():
         out_zip.unlink()
     tmp_zip.replace(out_zip)
-    print(f"Wrote {out_zip} ({out_zip.stat().st_size / 1024:.1f} KiB, {len(encoded)} sprites, scale={scale}x, Q{quality})")
+    print(f"Wrote {out_zip} ({out_zip.stat().st_size / 1024:.1f} KiB, {len(encoded)} files / {len(sprites)} sprites, scale={scale}x, Q{quality})")
 
 
 def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
@@ -1547,7 +1610,7 @@ def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
     sprites[251] = make_flat_decal(dec_grn[hd2:hd, wd2:wd], 46, 0.80, (0.90, 0.92, 0.84))# low natural clover & grass tuft
     sprites[252] = flip_prop(sprites[248])                                                # flipped stepping flagstones
 
-    # 64..67: 4 towering varied courtyard trees
+    # 64..66: Towering courtyard pine, cypress, and autumn maple trees
     raw_t = np.asarray(Image.open(src["trees_2x2"]).convert("RGB"))
     t_grn = chroma_key_magenta(raw_t, lo=10.0, hi=58.0, foliage_mode="green")
     t_aut = chroma_key_magenta(raw_t, lo=14.0, hi=72.0, foliage_mode="autumn")
@@ -1557,21 +1620,44 @@ def build_shared_nature_pack(spec: dict, scale: int, quality: int) -> None:
         (64, 0, 0, 248, 48, 24, "green"),   # tree_pine
         (65, 0, 1, 262, 42, 21, "green"),   # tree_cypress
         (66, 1, 0, 232, 48, 24, "autumn"),  # tree_maple
-        (67, 1, 1, 242, 42, 21, "green"),   # tree_bamboo
     ]:
         sheet = t_aut if fm == "autumn" else t_grn
-        cell_arr = sheet[r * th2 : (r + 1) * th2, c * tw2 : (c + 1) * tw2].copy()
-        if sid == 67:
-            # Deepen emerald local contrast on bamboo culms/leaves so foreground groves pop with 3D depth.
-            ca = cell_arr.astype(np.float32)
-            a_m = ca[:, :, 3] > 0
-            ca[a_m, :3] = np.clip((ca[a_m, :3] - 115.0) * 1.18 + 110.0, 0.0, 255.0)
-            ca[a_m, 1] = np.clip(ca[a_m, 1] * 1.05, 0.0, 255.0)
-            cell_arr = np.round(ca).astype(np.uint8)
         sprites[sid] = crop_scale_shadow(
-            cell_arr,
+            sheet[r * th2 : (r + 1) * th2, c * tw2 : (c + 1) * tw2],
             int(round(th1 * scale)), 0.94, int(srx * scale), int(sry * scale), scale,
         )
+
+    # 67 & 256..261: Tall, slender, airy emerald bamboo grove variants (upright, arching, twin-tiered, curving + flips)
+    raw_b = np.asarray(Image.open(src["bamboo_grove_2x2"]).convert("RGB"))
+    b_grn = chroma_key_magenta(raw_b, lo=18.0, hi=72.0, foliage_mode="green").astype(np.float32)
+    # Rich emerald-jade color grade & anti-halo defringe on fine pointed leaves (eliminates pale magenta/grey edge fringe).
+    b_rgb = b_grn[:, :, :3]
+    b_a = b_grn[:, :, 3]
+    b_rgb[:, :, 0] *= 0.86
+    b_rgb[:, :, 1] *= 1.05
+    b_rgb[:, :, 2] *= 0.82
+    edge_m = (b_a > 0.0) & (b_a < 235.0)
+    if np.any(edge_m):
+        b_rgb[edge_m, 0] *= 0.65
+        b_rgb[edge_m, 1] *= 0.84
+        b_rgb[edge_m, 2] *= 0.60
+    b_grn[:, :, :3] = np.clip(b_rgb, 0.0, 255.0)
+    b_grn = np.round(b_grn).astype(np.uint8)
+    hb, wb = raw_b.shape[:2]
+    hb2, wb2 = hb // 2, wb // 2
+    for sid, r, c, bh1, srx, sry in [
+        (67,  0, 0, 274, 28, 14),   # kTreeBamboo (tall upright slender stalks)
+        (256, 0, 1, 260, 28, 14),   # kTreeBambooArch (graceful right-arching culms)
+        (257, 1, 0, 282, 28, 14),   # kTreeBambooCross (tall twin-tiered slender clump)
+        (258, 1, 1, 254, 28, 14),   # kTreeBambooBush (airy curving slender bamboo)
+    ]:
+        sprites[sid] = crop_scale_shadow(
+            b_grn[r * hb2 : (r + 1) * hb2, c * wb2 : (c + 1) * wb2],
+            int(round(bh1 * scale)), 0.94, int(srx * scale), int(sry * scale), scale,
+        )
+    sprites[259] = flip_prop(sprites[256])
+    sprites[260] = flip_prop(sprites[257])
+    sprites[261] = flip_prop(sprites[258])
 
     # 68..73: Tall meadow grass, wildflowers & mossy boulders
     raw_n = np.asarray(Image.open(src["props_nature_2x2"]).convert("RGB"))
@@ -2205,8 +2291,11 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     ginkgo_cell = np.clip(np.round(ginkgo_cell), 0, 255).astype(np.uint8)
     sprites[385] = crop_scale_shadow(ginkgo_cell, int(round(244 * scale)), 0.92, int(48 * scale), int(24 * scale), scale)
     sprites[386] = flip_prop(sprites[385])
-    sprites[387] = crop_scale_shadow(lm_std[hl2:hl, 0:wl2], int(round(132 * scale)), 0.92, int(18 * scale), int(9 * scale), scale)
-    sprites[388] = flip_prop(sprites[387])
+    banner_base = crop_scale_shadow(lm_std[hl2:hl, 0:wl2], int(round(132 * scale)), 0.92, int(18 * scale), int(9 * scale), scale)
+    banner_frames, banner_anchor = make_waving_banner_frames(banner_base, scale, frame_count=6)
+    sprites[387] = (banner_frames, banner_anchor)
+    bw_f = banner_frames[0].width
+    sprites[388] = ([f.transpose(Image.Transpose.FLIP_LEFT_RIGHT) for f in banner_frames], (bw_f - banner_anchor[0], banner_anchor[1]))
     sprites[389] = crop_scale_shadow(lm_std[hl2:hl, wl2:wl], int(round(92 * scale)), 0.88, int(20 * scale), int(10 * scale), scale)
 
     # 4 sect walls from 2x2 elevation atlas (1024x1024)

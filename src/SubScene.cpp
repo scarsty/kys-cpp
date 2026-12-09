@@ -128,6 +128,7 @@ void SubScene::drawBackground()
     };
 
     const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const double animTimeSec = static_cast<double>(Engine::getInstance()->presentedTicks()) * 0.001;
     const Rect atmosBaseRect{
         (-view_y_ + view_x_ + COORD_COUNT) * TILE_W - render_center_x_ - x_,
         (view_y_ + view_x_) * TILE_H - render_center_y_ - y_,
@@ -193,6 +194,82 @@ void SubScene::drawBackground()
                 }
             }
         }
+        shadow_casters_.clear();
+        auto appendSubCaster = [&](TextureWarpper* tex, int footX, int footY, float scale, int phase) {
+            if (!tex) return;
+            tex->load();
+            const int frameIdx = TextureManager::cyclicFrameIndex(*tex, animTimeSec, phase);
+            auto* rawTex = tex->getTexture(frameIdx);
+            if (!rawTex) return;
+            const Rect src = tex->sourceRect(frameIdx);
+            shadow_casters_.push_back({
+                .texture = rawTex,
+                .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
+                .footX = static_cast<float>(footX),
+                .footY = static_cast<float>(footY),
+                .dx = static_cast<float>(tex->dx),
+                .dy = static_cast<float>(tex->dy),
+                .scaledW = static_cast<float>(tex->w) * scale,
+                .scaledH = static_cast<float>(tex->h) * scale,
+                .opacity = 1.0f,
+            });
+        };
+        for (int sum = -view_sum_region_ - 4; sum <= view_sum_region_ + 20; sum++)
+        {
+            for (int i = -view_width_region_ - 2; i <= view_width_region_ + 2; i++)
+            {
+                const int ix = view_x_ + i + (sum / 2);
+                const int iy = view_y_ - i + (sum - sum / 2);
+                if (isOutLine(ix, iy))
+                {
+                    continue;
+                }
+                auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
+                p.x += x_;
+                p.y += y_;
+                const int bh = submap_info_->BuildingHeight(ix, iy) * rate;
+                const int footY = p.y - bh;
+                const int animPhase = ix * 3 + iy * 5;
+                const auto* event = submap_info_->Event(ix, iy);
+                const int eventNum = event ? (event->CurrentPic / 2) : 0;
+                const auto eventKitRef = (eventNum > 0)
+                    ? KysChess::resolveSubMapEventBiomeKitSprite(submap_id_, eventNum)
+                    : KysChess::BiomeKitSpriteRef{};
+                TextureWarpper* kitEventTex = resolveKitTexture(eventKitRef);
+                const int bldgNum = submap_info_->Building(ix, iy) / 2;
+                const bool eventReplacesBuilding = kitEventTex && (bldgNum == 1233 || bldgNum == 1234);
+
+                const auto& cell = biome_kit_plan_->at(ix, iy);
+                if (!eventReplacesBuilding)
+                {
+                    if (KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundPrimary))
+                    {
+                        appendSubCaster(
+                            resolveKitTexture(cell.foregroundPrimary), p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase);
+                    }
+                    if (KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundSecondary))
+                    {
+                        appendSubCaster(
+                            resolveKitTexture(cell.foregroundSecondary), p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase);
+                    }
+                }
+                if (ix == man_x_ && iy == man_y_)
+                {
+                    appendSubCaster(textures->getTexture("smap", calManPic()), p.x, footY, 1.0f, 0);
+                }
+                if (eventNum > 0)
+                {
+                    if (kitEventTex)
+                    {
+                        appendSubCaster(kitEventTex, p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase);
+                    }
+                    else
+                    {
+                        appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, animPhase);
+                    }
+                }
+            }
+        }
         constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
         atmosphere_.updateCastShadows(
             &*biome_kit_plan_,
@@ -202,7 +279,7 @@ void SubScene::drawBackground()
             { &submap_info_->LayerData(4, 0, 0), kLayerCells },
             rate);
         atmosphere_.drawClassicGroundLighting(
-            Engine::getInstance(), &*biome_kit_plan_, atmosBaseRect, atmosDstRect, sceneW, sceneH, atmosphereTimeSec);
+            Engine::getInstance(), &*biome_kit_plan_, atmosBaseRect, atmosDstRect, sceneW, sceneH, atmosphereTimeSec, shadow_casters_);
     }
     else if (earth_texture)
     {
@@ -276,7 +353,17 @@ void SubScene::drawBackground()
                 }
                 std::vector<Color> color_v(4, { 255, 255, 255, 255 });
                 std::vector<float> brightness_v = { 0.0f, 0.0f, 0.0f, 0.0f };
-                const TextureManager::RenderInfo litInfo{ { 255, 255, 255, 255 }, 255, 1, 1, 0, 0, color_v, brightness_v };
+                const TextureManager::RenderInfo litInfo{
+                    .c = { 255, 255, 255, 255 },
+                    .alpha = 255,
+                    .zoom_x = 1,
+                    .zoom_y = 1,
+                    .angle = 0,
+                    .white = 0,
+                    .color_v = color_v,
+                    .brightness_v = brightness_v,
+                    .animationPhase = ix * 3 + iy * 5,
+                };
 
                 auto event = submap_info_->Event(ix, iy);
                 const int event_num = event ? (event->CurrentPic / 2) : 0;

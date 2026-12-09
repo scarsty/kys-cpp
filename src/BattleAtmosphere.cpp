@@ -47,9 +47,14 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         {
             return ShadowCasterKind::LowWall;
         }
-        return ShadowCasterKind::Prop;
+        if (ref.spriteId >= PalaceKitSprite::kBrazier && ref.spriteId <= PalaceKitSprite::kThroneXFront)
+        {
+            return ShadowCasterKind::Prop;
+        }
+        return ShadowCasterKind::None;
     case BiomeKitPack::SharedNature:
-        if (ref.spriteId >= NatureKitSprite::kTreePine && ref.spriteId <= NatureKitSprite::kTreeBamboo)
+        if ((ref.spriteId >= NatureKitSprite::kTreePine && ref.spriteId <= NatureKitSprite::kTreeBamboo)
+            || (ref.spriteId >= NatureKitSprite::kTreeBambooArch && ref.spriteId <= NatureKitSprite::kTreeBambooBushFlip))
         {
             return ShadowCasterKind::Tree;
         }
@@ -77,7 +82,7 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         {
             return ShadowCasterKind::Tree;
         }
-        if ((ref.spriteId >= SectKitSprite::kCottageBed && ref.spriteId <= SectKitSprite::kCottageCabinetOpen)
+        if ((ref.spriteId >= SectKitSprite::kCottageBed && ref.spriteId <= SectKitSprite::kStoneStool)
             || ref.spriteId == SectKitSprite::kBronzeCauldron
             || ref.spriteId == SectKitSprite::kWarBanner
             || ref.spriteId == SectKitSprite::kWarBannerFlip
@@ -517,6 +522,32 @@ BattleAtmosphereDynamicState BattleAtmosphere::evaluateDynamicState(
     return state;
 }
 
+SDL_Color BattleAtmosphere::computeDynamicShadowTint(
+    const BattleAtmosphereProfile& profile,
+    float sunlightFactor)
+{
+    const float clampedSun = std::clamp(sunlightFactor, 0.45f, 1.22f);
+    // Luminous cool slate-indigo multiply (~44% in clear sun, softening under clouds) preserving crisp ground grain.
+    const float baseStrength = std::clamp(
+        (static_cast<float>(profile.tallWallShadowAlpha) / 255.0f) * 0.78f * clampedSun,
+        0.16f,
+        0.48f);
+    const float targetR = static_cast<float>(profile.castShadowColor.r);
+    const float targetG = static_cast<float>(profile.castShadowColor.g);
+    const float targetB = std::min(255.0f, static_cast<float>(profile.castShadowColor.b) + 22.0f);
+    auto lerpU8 = [baseStrength](float target) -> std::uint8_t {
+        const float v = 255.0f * (1.0f - baseStrength) + target * baseStrength;
+        return static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L));
+    };
+    return { lerpU8(targetR), lerpU8(targetG), lerpU8(targetB), 255 };
+}
+
+bool BattleAtmosphere::castsSilhouetteShadow(BiomeKitSpriteRef ref)
+{
+    const auto kind = classifyShadowCaster(ref);
+    return kind == ShadowCasterKind::Tree || kind == ShadowCasterKind::Prop;
+}
+
 void BattleAtmosphere::buildCastShadows(
     const BiomeKitScenePlan& plan,
     const BattleAtmosphereProfile& profile,
@@ -532,6 +563,35 @@ void BattleAtmosphere::buildCastShadows(
     auto inBounds = [](int x, int y) { return x >= 0 && x < kGrid && y >= 0 && y < kGrid; };
     auto isBlockedNeighbor = [&](int x, int y) {
         return inBounds(x, y) && isWallOrSolidRock(plan.at(x, y).foregroundPrimary);
+    };
+    auto isTallWallAt = [&](int x, int y) {
+        if (!inBounds(x, y)) return false;
+        const auto ref = plan.at(x, y).foregroundPrimary;
+        if (ref.pack == BiomeKitPack::MountainCave
+            && ref.spriteId >= CaveKitSprite::kCaveCapBase
+            && ref.spriteId < CaveKitSprite::kCaveCliffBase + 16)
+        {
+            return true;
+        }
+        return classifyShadowCaster(ref) == ShadowCasterKind::TallWall;
+    };
+    // Clip wall shadow rays cleanly against any perpendicular tall wall along the sun ray
+    // so interior walls never bleed shadows through closed partitions.
+    auto clipWallRayScale = [&](int originX, int originY, float startX, float startY, float dx, float dy) -> float {
+        constexpr int kSteps = 6;
+        float prevT = 0.0f;
+        for (int s = 1; s <= kSteps; ++s)
+        {
+            const float t = static_cast<float>(s) / static_cast<float>(kSteps);
+            const int cx = static_cast<int>(std::floor(startX + dx * t + 0.5f));
+            const int cy = static_cast<int>(std::floor(startY + dy * t + 0.5f));
+            if ((cx != originX || cy != originY) && isTallWallAt(cx, cy))
+            {
+                return std::max(0.25f, prevT);
+            }
+            prevT = t;
+        }
+        return 1.0f;
     };
     const bool hasHeights = buildingHeights.size() >= static_cast<std::size_t>(BiomeKitScenePlan::kCellCount)
         && heightPixelScale > 0;
@@ -596,53 +656,61 @@ void BattleAtmosphere::buildCastShadows(
                 const bool hasE = isBlockedNeighbor(x + 1, y);
                 const bool hasS = isBlockedNeighbor(x, y + 1);
                 const bool hasW = isBlockedNeighbor(x - 1, y);
-                if (hasE && hasS)
+                if (hasE && hasN)
                 {
                     continue;
                 }
                 const bool isTall = (kind == ShadowCasterKind::TallWall);
                 const std::uint8_t baseAlpha = isTall ? profile.tallWallShadowAlpha : profile.lowWallShadowAlpha;
-                const float castLenE = isTall ? 1.65f : 0.85f;
-                const float castSkewE = isTall ? 0.36f : 0.20f;
-                const float castLenS = isTall ? 1.25f : 0.68f;
-                const float castSkewS = isTall ? 0.36f : 0.20f;
+                // Sun from left/SW shining right & slightly up-right (+X, -Y), matching painted wall highlights
+                // and upright sprite silhouettes across both Classic 2D and Paper 2.5D.
+                const float sunDx = isTall ? 0.62f : 0.34f;
+                const float sunDy = isTall ? -1.24f : -0.68f;
 
                 if (layout == BattleShadowLayout::Paper25D)
                 {
                     // Match exact Paper 2.5D extruded wall footprints with one shared directional sun vector
-                    // so exposed east and south strips meet vertex-for-vertex at outer corners with zero wedge gap:
+                    // so exposed east and north strips meet vertex-for-vertex at outer corners with zero wedge gap:
                     // cave rock occupies [x-0.5, x+0.5] x [y-0.5, y+0.5]; standard Paper walls occupy [x, x+1] x [y, y+1].
                     const bool isCaveRock = (cell.foregroundPrimary.pack == BiomeKitPack::MountainCave);
                     const float minX = isCaveRock ? (gx - 0.5f) : gx;
                     const float maxX = isCaveRock ? (gx + 0.5f) : (gx + 1.0f);
                     const float minY = isCaveRock ? (gy - 0.5f) : gy;
                     const float maxY = isCaveRock ? (gy + 0.5f) : (gy + 1.0f);
-                    const float sunDx = isTall ? 1.55f : 0.84f;
-                    const float sunDy = isTall ? 0.85f : 0.46f;
+                    const float scaleE = !hasE
+                        ? clipWallRayScale(x, y, maxX, (minY + maxY) * 0.5f, sunDx, sunDy)
+                        : 1.0f;
+                    const float scaleN = !hasN
+                        ? clipWallRayScale(x, y, (minX + maxX) * 0.5f, minY, sunDx, sunDy)
+                        : 1.0f;
+                    // When both faces share an outer corner, use a single cast scale so both strips meet vertex-for-vertex.
+                    const float sharedScale = (!hasE && !hasN) ? std::min(scaleE, scaleN) : 1.0f;
                     if (!hasE)
                     {
+                        const float s = (!hasN) ? sharedScale : scaleE;
                         outShadows.push_back({
                             .shape = BattleShadowShape::WallStrip,
                             .edgeX0 = maxX,
                             .edgeY0 = minY,
                             .edgeX1 = maxX,
                             .edgeY1 = maxY,
-                            .castDx = sunDx,
-                            .castDy = sunDy,
+                            .castDx = sunDx * s,
+                            .castDy = sunDy * s,
                             .elevationPx = elevPx,
                             .alpha = baseAlpha,
                         });
                     }
-                    if (!hasS)
+                    if (!hasN)
                     {
+                        const float s = (!hasE) ? sharedScale : scaleN;
                         outShadows.push_back({
                             .shape = BattleShadowShape::WallStrip,
                             .edgeX0 = minX,
-                            .edgeY0 = maxY,
+                            .edgeY0 = minY,
                             .edgeX1 = maxX,
-                            .edgeY1 = maxY,
-                            .castDx = sunDx,
-                            .castDy = sunDy,
+                            .edgeY1 = minY,
+                            .castDx = sunDx * s,
+                            .castDy = sunDy * s,
                             .elevationPx = elevPx,
                             .alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f)),
                         });
@@ -654,38 +722,40 @@ void BattleAtmosphere::buildCastShadows(
                 // Tuck the shadow origin slightly under the wall plinth so no bright hairline ever separates wall and shadow.
                 const float tuck = 0.10f;
 
-                // East-facing wall edge (+X): extrudes seamlessly along continuous NS runs with zero seams.
+                // East-facing wall edge (+X): shared sun vector + wall-to-wall blocking.
                 if (!hasE)
                 {
                     const float baseX = gx + hw - tuck;
                     const float v0 = hasN ? (gy - 0.5f) : (gy - hw);
                     const float v1 = hasS ? (gy + 0.5f) : (gy + hw);
+                    const float scale = clipWallRayScale(x, y, gx + hw, gy, sunDx, sunDy);
                     outShadows.push_back({
                         .shape = BattleShadowShape::WallStrip,
                         .edgeX0 = baseX,
                         .edgeY0 = v0,
                         .edgeX1 = baseX,
                         .edgeY1 = v1,
-                        .castDx = castLenE + tuck,
-                        .castDy = castSkewE,
+                        .castDx = sunDx * scale + tuck,
+                        .castDy = sunDy * scale,
                         .elevationPx = elevPx,
                         .alpha = baseAlpha,
                     });
                 }
-                // South-facing wall edge (+Y): extrudes seamlessly along continuous EW runs into the room/courtyard.
-                if (!hasS)
+                // North-facing wall edge (-Y): shared sun vector + wall-to-wall blocking.
+                if (!hasN)
                 {
-                    const float baseY = gy + hw - tuck;
+                    const float baseY = gy - hw + tuck;
                     const float u0 = hasW ? (gx - 0.5f) : (gx - hw);
                     const float u1 = hasE ? (gx + 0.5f) : (gx + hw);
+                    const float scale = clipWallRayScale(x, y, gx, gy - hw, sunDx, sunDy);
                     outShadows.push_back({
                         .shape = BattleShadowShape::WallStrip,
                         .edgeX0 = u0,
                         .edgeY0 = baseY,
                         .edgeX1 = u1,
                         .edgeY1 = baseY,
-                        .castDx = castSkewS,
-                        .castDy = castLenS + tuck,
+                        .castDx = sunDx * scale,
+                        .castDy = sunDy * scale - tuck,
                         .elevationPx = elevPx,
                         .alpha = static_cast<std::uint8_t>(std::lround(static_cast<float>(baseAlpha) * 0.92f)),
                     });
@@ -699,7 +769,9 @@ void BattleAtmosphere::buildCastShadowQuads(
     std::span<const BattleCastShadow> shadows,
     const BattleAtmosphereProfile& profile,
     std::vector<BattleGroundQuad>& outQuads,
-    float shadowIntensityScale)
+    float shadowIntensityScale,
+    bool wallStripsOnly,
+    bool maskMode)
 {
     outQuads.clear();
     outQuads.reserve(shadows.size());
@@ -712,9 +784,14 @@ void BattleAtmosphere::buildCastShadowQuads(
     constexpr float kStripUTip = 126.5f / 128.0f;
     for (const auto& s : shadows)
     {
-        const auto scaledAlpha = static_cast<std::uint8_t>(
-            std::clamp(std::lround(static_cast<float>(s.alpha) * clampedScale), 0L, 255L));
-        const SDL_FColor col = toFColor(profile.castShadowColor, scaledAlpha);
+        if (wallStripsOnly && s.shape != BattleShadowShape::WallStrip)
+        {
+            continue;
+        }
+        const SDL_FColor col = maskMode
+            ? SDL_FColor{ 0.0f, 0.0f, 0.0f, 1.0f }
+            : toFColor(profile.castShadowColor, static_cast<std::uint8_t>(
+                  std::clamp(std::lround(static_cast<float>(s.alpha) * clampedScale), 0L, 255L)));
         const std::size_t before = outQuads.size();
         if (s.shape == BattleShadowShape::RadialEllipse)
         {
@@ -761,6 +838,92 @@ void BattleAtmosphere::buildCastShadowQuads(
             }
         }
     }
+}
+
+void BattleAtmosphere::appendClassicSilhouetteQuad(
+    const BattleSilhouetteCaster& caster,
+    float texW,
+    float texH,
+    float viewW,
+    float viewH,
+    std::vector<SDL_Vertex>& vertices,
+    std::vector<int>& indices)
+{
+    if (!caster.texture || texW <= 0.0f || texH <= 0.0f
+        || caster.scaledW <= 0.0f || caster.scaledH <= 0.0f
+        || viewW <= 0.0f || viewH <= 0.0f || caster.opacity <= 0.0f)
+    {
+        return;
+    }
+    const float left = caster.footX - caster.dx;
+    const float right = left + caster.scaledW;
+    const float top = caster.footY - caster.dy;
+    const float bottom = top + caster.scaledH;
+
+    auto project = [&](float x, float y) -> SDL_FPoint {
+        const float h = caster.footY - y;
+        return {
+            x + h * kClassicSilhouetteSkewX,
+            caster.footY + h * kClassicSilhouetteFlattenY,
+        };
+    };
+    const SDL_FPoint pTL = project(left, top);
+    const SDL_FPoint pTR = project(right, top);
+    const SDL_FPoint pBR = project(right, bottom);
+    const SDL_FPoint pBL = project(left, bottom);
+
+    const float minX = std::min({ pTL.x, pTR.x, pBR.x, pBL.x });
+    const float maxX = std::max({ pTL.x, pTR.x, pBR.x, pBL.x });
+    const float minY = std::min({ pTL.y, pTR.y, pBR.y, pBL.y });
+    const float maxY = std::max({ pTL.y, pTR.y, pBR.y, pBL.y });
+    if (maxX < 0.0f || minX > viewW || maxY < 0.0f || minY > viewH)
+    {
+        return;
+    }
+
+    const float u0 = static_cast<float>(caster.srcRect.x) / texW;
+    const float v0 = static_cast<float>(caster.srcRect.y) / texH;
+    const float u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
+    const float v1 = static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
+    const SDL_FColor maskCol{ 0.0f, 0.0f, 0.0f, std::clamp(caster.opacity, 0.0f, 1.0f) };
+    pushQuad(
+        vertices, indices,
+        pTL, pTR, pBR, pBL,
+        { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 },
+        maskCol);
+}
+
+bool BattleAtmosphere::buildPaperSilhouetteQuad(
+    const BattlePaperSilhouetteCaster& caster,
+    float texW,
+    float texH,
+    BattleGroundQuad& outQuad)
+{
+    if (!caster.texture || texW <= 0.0f || texH <= 0.0f || caster.opacity <= 0.0f)
+    {
+        return false;
+    }
+    auto projectWorld = [&](float localX, float localZ) -> Pointf {
+        return {
+            caster.anchor.x + caster.paperRight.x * localX + kPaperSunWorldPerZX * localZ,
+            caster.anchor.y + caster.paperRight.y * localX + kPaperSunWorldPerZY * localZ,
+            0.0f,
+        };
+    };
+    const Pointf pTL = projectWorld(caster.left, caster.top);
+    const Pointf pTR = projectWorld(caster.right, caster.top);
+    const Pointf pBR = projectWorld(caster.right, caster.bottom);
+    const Pointf pBL = projectWorld(caster.left, caster.bottom);
+    outQuad.wx = { pTL.x, pTR.x, pBR.x, pBL.x };
+    outQuad.wy90 = { pTL.y, pTR.y, pBR.y, pBL.y };
+    const float u0 = static_cast<float>(caster.srcRect.x) / texW;
+    const float v0 = static_cast<float>(caster.srcRect.y) / texH;
+    const float u1 = static_cast<float>(caster.srcRect.x + caster.srcRect.w) / texW;
+    const float v1 = static_cast<float>(caster.srcRect.y + caster.srcRect.h) / texH;
+    outQuad.u = { u0, u1, u1, u0 };
+    outQuad.v = { v0, v0, v1, v1 };
+    outQuad.color = { 0.0f, 0.0f, 0.0f, std::clamp(caster.opacity, 0.0f, 1.0f) };
+    return true;
 }
 
 void BattleAtmosphere::buildCavernTorchQuads(
