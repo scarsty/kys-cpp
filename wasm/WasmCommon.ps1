@@ -355,6 +355,15 @@ function Get-WasmDeploymentArtifactNames
     Get-WasmRequiredGameAssetNames | ForEach-Object { "kys/game/$_" }
 }
 
+function Get-WasmRequiredManifestGameAssetNames
+{
+    Get-WasmDeploymentArtifactNames | Where-Object {
+        $_.StartsWith('kys/game/', [System.StringComparison]::Ordinal) -and -not $_.EndsWith('.gz', [System.StringComparison]::Ordinal)
+    } | ForEach-Object {
+        $_.Substring('kys/game/'.Length)
+    }
+}
+
 function Get-WasmExcludedGameAssetNames
 {
     'music/mid.sf2'
@@ -464,7 +473,7 @@ function Assert-WasmManifestContent
         }
     }
 
-    foreach ($requiredAsset in Get-WasmRequiredGameAssetNames)
+    foreach ($requiredAsset in Get-WasmRequiredManifestGameAssetNames)
     {
         $manifestEntry = "/game/$requiredAsset"
         if (-not $fileSizes.ContainsKey($manifestEntry))
