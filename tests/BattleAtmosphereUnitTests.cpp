@@ -1282,6 +1282,195 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             CHECK(leftFullLength);
             CHECK(rightClipped);
         }
+
+        // 6d. Terrain-edge polygon clipping regression: verify buildCastShadowQuads output directly (not just
+        // pre-clamp BattleCastShadow) so clipping against [0, 64] x [0, 64] never bends quads into blockers
+        // and linearly interpolates UVs at clipped boundary vertices.
+        {
+            constexpr float kTileWF = 36.0f;
+            constexpr float kGridF = static_cast<float>(BiomeKitScenePlan::kGridSize);
+            constexpr float kStripUBase = 67.0f / 128.0f;
+            constexpr float kStripUTip = 126.5f / 128.0f;
+            auto groundQuadToGrid = [](const BattleGroundQuad& q) {
+                std::array<SDL_FPoint, 4> pts{};
+                for (std::size_t k = 0; k < 4; ++k)
+                {
+                    const float sum = q.wy90[k] / kTileWF;
+                    const float diff = q.wx[k] / kTileWF - kGridF;
+                    pts[k] = { 0.5f * (sum + diff), 0.5f * (sum - diff) };
+                }
+                return pts;
+            };
+            auto groundQuadIntersectsRect = [&](const BattleGroundQuad& q, float rx0, float ry0, float rx1, float ry1) -> bool {
+                const auto poly = groundQuadToGrid(q);
+                const std::array<SDL_FPoint, 4> r{
+                    SDL_FPoint{ rx0, ry0 },
+                    SDL_FPoint{ rx1, ry0 },
+                    SDL_FPoint{ rx1, ry1 },
+                    SDL_FPoint{ rx0, ry1 },
+                };
+                auto separated = [&](float ax, float ay) {
+                    float qMin = 1e30f, qMax = -1e30f;
+                    for (const auto& p : poly)
+                    {
+                        const float proj = p.x * ax + p.y * ay;
+                        qMin = std::min(qMin, proj);
+                        qMax = std::max(qMax, proj);
+                    }
+                    float rMin = 1e30f, rMax = -1e30f;
+                    for (const auto& p : r)
+                    {
+                        const float proj = p.x * ax + p.y * ay;
+                        rMin = std::min(rMin, proj);
+                        rMax = std::max(rMax, proj);
+                    }
+                    return qMax <= rMin + 1e-4f || rMax <= qMin + 1e-4f;
+                };
+                if (separated(1.0f, 0.0f) || separated(0.0f, 1.0f)) return false;
+                for (std::size_t i = 0; i < 4; ++i)
+                {
+                    const auto& a = poly[i];
+                    const auto& b = poly[(i + 1) % 4];
+                    const float nx = -(b.y - a.y);
+                    const float ny = b.x - a.x;
+                    const float len = std::hypot(nx, ny);
+                    if (len > 1e-6f && separated(nx / len, ny / len)) return false;
+                }
+                return true;
+            };
+
+            const auto bfEdge = makePaperWallBf({ { 20, 1 }, { 21, 0 } });
+            const auto planEdge = resolveBattlefieldBiomeKit(bfEdge);
+            REQUIRE(planEdge.has_value());
+            const auto edgeProfile = BattleAtmosphere::profileForBattlefield(8);
+
+            // Classic: caster (20,1) + blocker (21,0) — north strip clips cleanly at y=0 without entering (21,0) or (20.79, 0.05).
+            {
+                std::vector<BattleCastShadow> shadows;
+                BattleAtmosphere::buildCastShadows(
+                    *planEdge, edgeProfile, Point{ 20, 1 }, 6, 6, shadows, {}, 0, BattleShadowLayout::ClassicIsometric);
+                std::vector<BattleCastShadow> casterShadows;
+                for (const auto& s : shadows)
+                {
+                    if (s.shape == BattleShadowShape::WallStrip
+                        && s.edgeX0 >= 19.70f && s.edgeX1 <= 20.55f
+                        && s.edgeY0 >= 0.70f && s.edgeY1 <= 1.55f)
+                    {
+                        casterShadows.push_back(s);
+                    }
+                }
+                REQUIRE_FALSE(casterShadows.empty());
+                std::vector<BattleGroundQuad> quads;
+                BattleAtmosphere::buildCastShadowQuads(casterShadows, edgeProfile, quads, 1.0f, true, true);
+                REQUIRE_FALSE(quads.empty());
+                for (const auto& q : quads)
+                {
+                    const auto poly = groundQuadToGrid(q);
+                    for (std::size_t k = 0; k < 4; ++k)
+                    {
+                        CHECK(poly[k].x >= -1e-4f);
+                        CHECK(poly[k].x <= kGridF + 1e-4f);
+                        CHECK(poly[k].y >= -1e-4f);
+                        CHECK(poly[k].y <= kGridF + 1e-4f);
+                    }
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 20.78f, -0.22f, 21.22f, 0.22f));
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 20.789f, 0.049f, 20.791f, 0.051f));
+                }
+
+                // Specifically verify linear UV interpolation along y=0 on the north cast strip (y0=0.78, dy=-1.24).
+                std::vector<BattleCastShadow> northOnly;
+                for (const auto& s : casterShadows)
+                {
+                    if (!s.uniformBaseAlpha && std::abs(s.edgeY0 - 0.78f) < 1e-4f && std::abs(s.edgeY1 - 0.78f) < 1e-4f)
+                    {
+                        northOnly.push_back(s);
+                    }
+                }
+                REQUIRE_FALSE(northOnly.empty());
+                std::vector<BattleGroundQuad> northQuads;
+                BattleAtmosphere::buildCastShadowQuads(northOnly, edgeProfile, northQuads, 1.0f, true, true);
+                const float expectedCutU = kStripUBase + (kStripUTip - kStripUBase) * (0.78f / 1.24f);
+                bool foundClippedY0Vertex = false;
+                for (const auto& q : northQuads)
+                {
+                    const auto poly = groundQuadToGrid(q);
+                    for (std::size_t k = 0; k < 4; ++k)
+                    {
+                        if (std::abs(poly[k].y) < 1e-4f)
+                        {
+                            CHECK(std::abs(q.u[k] - expectedCutU) < 1e-3f);
+                            foundClippedY0Vertex = true;
+                        }
+                    }
+                }
+                CHECK(foundClippedY0Vertex);
+            }
+
+            // Paper 2.5D: caster (20,1) + blocker (21,0) — rendered quads stay disjoint from [21,22]x[0,1] and (21.05, 0.10).
+            {
+                std::vector<BattleCastShadow> shadows;
+                BattleAtmosphere::buildCastShadows(
+                    *planEdge, edgeProfile, Point{ 20, 1 }, 6, 6, shadows, {}, 0, BattleShadowLayout::Paper25D);
+                std::vector<BattleCastShadow> casterShadows;
+                for (const auto& s : shadows)
+                {
+                    if (s.shape == BattleShadowShape::WallStrip
+                        && s.edgeX0 >= 19.99f && s.edgeX1 <= 21.01f
+                        && s.edgeY0 >= 0.99f && s.edgeY1 <= 2.01f)
+                    {
+                        casterShadows.push_back(s);
+                    }
+                }
+                REQUIRE_FALSE(casterShadows.empty());
+                std::vector<BattleGroundQuad> quads;
+                BattleAtmosphere::buildCastShadowQuads(casterShadows, edgeProfile, quads, 1.0f, true, true);
+                REQUIRE_FALSE(quads.empty());
+                const float expectedCutU = kStripUBase + (kStripUTip - kStripUBase) * (1.0f / 1.24f);
+                bool foundClippedY0Vertex = false;
+                for (const auto& q : quads)
+                {
+                    const auto poly = groundQuadToGrid(q);
+                    for (std::size_t k = 0; k < 4; ++k)
+                    {
+                        CHECK(poly[k].x >= -1e-4f);
+                        CHECK(poly[k].x <= kGridF + 1e-4f);
+                        CHECK(poly[k].y >= -1e-4f);
+                        CHECK(poly[k].y <= kGridF + 1e-4f);
+                        if (std::abs(poly[k].y) < 1e-4f && poly[k].x > 20.4f && poly[k].x <= 21.001f)
+                        {
+                            CHECK(std::abs(q.u[k] - expectedCutU) < 1e-3f);
+                            foundClippedY0Vertex = true;
+                        }
+                    }
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 21.0f, 0.0f, 22.0f, 1.0f));
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 21.049f, 0.099f, 21.051f, 0.101f));
+                }
+                CHECK(foundClippedY0Vertex);
+            }
+
+            // Paper 2.5D wall sitting directly on y=0 casting strictly into y<0 produces zero north-strip quads.
+            {
+                const auto bfBoundary = makePaperWallBf({ { 20, 0 } });
+                const auto planBoundary = resolveBattlefieldBiomeKit(bfBoundary);
+                REQUIRE(planBoundary.has_value());
+                std::vector<BattleCastShadow> shadows;
+                BattleAtmosphere::buildCastShadows(
+                    *planBoundary, edgeProfile, Point{ 20, 0 }, 6, 6, shadows, {}, 0, BattleShadowLayout::Paper25D);
+                std::vector<BattleCastShadow> northOnly;
+                for (const auto& s : shadows)
+                {
+                    if (s.shape == BattleShadowShape::WallStrip
+                        && std::abs(s.edgeY0) < 1e-4f && std::abs(s.edgeY1) < 1e-4f)
+                    {
+                        northOnly.push_back(s);
+                    }
+                }
+                REQUIRE_FALSE(northOnly.empty());
+                std::vector<BattleGroundQuad> quads;
+                BattleAtmosphere::buildCastShadowQuads(northOnly, edgeProfile, quads, 1.0f, true, true);
+                CHECK(quads.empty());
+            }
+        }
     }
 
     // 7. Pixel-level non-stacking regression: two identical overlapping 50%-opacity casters produce

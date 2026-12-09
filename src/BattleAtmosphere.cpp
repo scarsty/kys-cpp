@@ -990,36 +990,104 @@ void BattleAtmosphere::buildCastShadowQuads(
         }
         else
         {
-            const std::array<float, 4> gx{
-                std::clamp(s.edgeX0, 0.0f, kGridF),
-                std::clamp(s.edgeX0 + s.castDx, 0.0f, kGridF),
-                std::clamp(s.edgeX1 + s.castDx, 0.0f, kGridF),
-                std::clamp(s.edgeX1, 0.0f, kGridF),
-            };
-            const std::array<float, 4> gy{
-                std::clamp(s.edgeY0, 0.0f, kGridF),
-                std::clamp(s.edgeY0 + s.castDy, 0.0f, kGridF),
-                std::clamp(s.edgeY1 + s.castDy, 0.0f, kGridF),
-                std::clamp(s.edgeY1, 0.0f, kGridF),
-            };
-            BattleGroundQuad q{};
-            for (std::size_t k = 0; k < 4; ++k)
+            struct GridClipVertex
             {
-                q.wx[k] = (-gy[k] + gx[k] + kGridF) * kTileWF;
-                q.wy90[k] = (gy[k] + gx[k]) * kTileWF;
-            }
+                float gx{};
+                float gy{};
+                float u{};
+            };
             const float tipU = s.uniformBaseAlpha ? kStripUBase : kStripUTip;
-            q.u = { kStripUBase, tipU, tipU, kStripUBase };
-            q.v = { 0.5f, 0.5f, 0.5f, 0.5f };
-            q.color = col;
-            outQuads.push_back(q);
-        }
-        if (s.elevationPx != 0.0f && outQuads.size() > before)
-        {
-            // Screen Y is wy90 * 0.5, so subtracting 2 * elevationPx lifts the shadow flush onto elevated submap decks.
-            for (float& wy : outQuads.back().wy90)
+            std::array<GridClipVertex, 8> polyA{
+                GridClipVertex{ s.edgeX0, s.edgeY0, kStripUBase },
+                GridClipVertex{ s.edgeX0 + s.castDx, s.edgeY0 + s.castDy, tipU },
+                GridClipVertex{ s.edgeX1 + s.castDx, s.edgeY1 + s.castDy, tipU },
+                GridClipVertex{ s.edgeX1, s.edgeY1, kStripUBase },
+            };
+            std::array<GridClipVertex, 8> polyB{};
+            auto clipAgainstPlane = [](auto signedDist,
+                                       const std::array<GridClipVertex, 8>& src,
+                                       std::size_t srcCount,
+                                       std::array<GridClipVertex, 8>& dst) -> std::size_t {
+                if (srcCount < 3)
+                {
+                    return 0;
+                }
+                std::size_t dstCount = 0;
+                for (std::size_t i = 0; i < srcCount; ++i)
+                {
+                    const auto& a = src[i];
+                    const auto& b = src[(i + 1) % srcCount];
+                    const float da = signedDist(a);
+                    const float db = signedDist(b);
+                    const bool aIn = da >= 0.0f;
+                    const bool bIn = db >= 0.0f;
+                    if (aIn)
+                    {
+                        dst[dstCount++] = a;
+                    }
+                    // Skip emitting a duplicate vertex when either endpoint already sits on the clip plane.
+                    if (aIn != bIn && da != 0.0f && db != 0.0f)
+                    {
+                        const float denom = da - db;
+                        const float t = (std::abs(denom) > 1e-12f) ? std::clamp(da / denom, 0.0f, 1.0f) : 0.0f;
+                        dst[dstCount++] = GridClipVertex{
+                            a.gx + (b.gx - a.gx) * t,
+                            a.gy + (b.gy - a.gy) * t,
+                            a.u + (b.u - a.u) * t,
+                        };
+                    }
+                }
+                return dstCount;
+            };
+
+            std::size_t polyCount = 4;
+            polyCount = clipAgainstPlane([](const GridClipVertex& v) { return v.gx; }, polyA, polyCount, polyB);
+            polyCount = clipAgainstPlane([](const GridClipVertex& v) { return kGridF - v.gx; }, polyB, polyCount, polyA);
+            polyCount = clipAgainstPlane([](const GridClipVertex& v) { return v.gy; }, polyA, polyCount, polyB);
+            polyCount = clipAgainstPlane([](const GridClipVertex& v) { return kGridF - v.gy; }, polyB, polyCount, polyA);
+
+            float twiceArea = 0.0f;
+            for (std::size_t i = 1; i + 1 < polyCount; ++i)
             {
-                wy -= s.elevationPx * 2.0f;
+                const float ax = polyA[i].gx - polyA[0].gx;
+                const float ay = polyA[i].gy - polyA[0].gy;
+                const float bx = polyA[i + 1].gx - polyA[0].gx;
+                const float by = polyA[i + 1].gy - polyA[0].gy;
+                twiceArea += std::abs(ax * by - ay * bx);
+            }
+            if (polyCount >= 3 && twiceArea > 1e-6f)
+            {
+                for (std::size_t i = 1; i + 1 < polyCount; i += 2)
+                {
+                    const std::array<std::size_t, 4> idx{
+                        0,
+                        i,
+                        i + 1,
+                        (i + 2 < polyCount) ? (i + 2) : (i + 1),
+                    };
+                    BattleGroundQuad q{};
+                    for (std::size_t k = 0; k < 4; ++k)
+                    {
+                        const auto& v = polyA[idx[k]];
+                        q.wx[k] = (-v.gy + v.gx + kGridF) * kTileWF;
+                        q.wy90[k] = (v.gy + v.gx) * kTileWF;
+                        q.u[k] = v.u;
+                        q.v[k] = 0.5f;
+                    }
+                    q.color = col;
+                    outQuads.push_back(q);
+                }
+            }
+        }
+        if (s.elevationPx != 0.0f)
+        {
+            // Screen Y is wy90 * 0.5, so subtracting 2 * elevationPx lifts every emitted quad flush onto elevated decks.
+            for (std::size_t qIdx = before; qIdx < outQuads.size(); ++qIdx)
+            {
+                for (float& wy : outQuads[qIdx].wy90)
+                {
+                    wy -= s.elevationPx * 2.0f;
+                }
             }
         }
     }
