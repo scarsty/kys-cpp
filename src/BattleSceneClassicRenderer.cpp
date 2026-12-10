@@ -408,7 +408,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             .footX = footX,
             .footY = footY,
             .dx = static_cast<float>(tex->dx),
-            .dy = static_cast<float>(tex->dy),
+            .dy = BattleSceneRenderMath::groundedSilhouetteTop(static_cast<float>(tex->dy), scale, tex->alphaBounds()),
             .scaledW = static_cast<float>(tex->w) * scale,
             .scaledH = static_cast<float>(tex->h) * scale,
             .opacity = opacity,

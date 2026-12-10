@@ -28,42 +28,6 @@ void BattleAtmosphereRenderer::configureSubMap(int submapId)
     invalidateShadows();
 }
 
-void BattleAtmosphereRenderer::invalidateShadows()
-{
-    shadow_center_.reset();
-    shadow_width_region_ = -1;
-    shadow_sum_region_ = -1;
-    cast_shadows_.clear();
-}
-
-void BattleAtmosphereRenderer::updateCastShadows(
-    const KysChess::BiomeKitScenePlan* plan,
-    Point cameraCell,
-    int viewWidthRegion,
-    int viewSumRegion,
-    std::span<const std::int16_t> buildingHeights,
-    int heightPixelScale,
-    KysChess::BattleShadowLayout layout)
-{
-    if (!plan)
-    {
-        invalidateShadows();
-        return;
-    }
-    if (shadow_center_ && shadow_center_->x == cameraCell.x && shadow_center_->y == cameraCell.y
-        && shadow_width_region_ == viewWidthRegion && shadow_sum_region_ == viewSumRegion
-        && shadow_layout_ == layout)
-    {
-        return;
-    }
-    shadow_center_ = cameraCell;
-    shadow_width_region_ = viewWidthRegion;
-    shadow_sum_region_ = viewSumRegion;
-    shadow_layout_ = layout;
-    KysChess::BattleAtmosphere::buildCastShadows(
-        *plan, profile_, cameraCell, viewWidthRegion, viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale, layout);
-}
-
 BattleAtmosphereRenderer::TexturePtr BattleAtmosphereRenderer::createRgbaTexture(
     Engine* engine, int width, int height, const std::vector<std::uint8_t>& rgba, BlendMode blend)
 {
@@ -434,19 +398,24 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                 vertices_.clear();
                 indices_.clear();
             };
-            for (const auto& caster : silhouetteCasters)
+            for (bool radial : { false, true })
             {
-                if (!caster.texture) continue;
-                if (caster.texture != batchTex)
+                for (const auto& caster : silhouetteCasters)
                 {
-                    flushSilhouetteBatch();
-                    batchTex = caster.texture;
-                    batchTexW = 0.0f;
-                    batchTexH = 0.0f;
-                    SDL_GetTextureSize(batchTex, &batchTexW, &batchTexH);
+                    if (!caster.texture) continue;
+                    auto* texture = radial ? soft_shadow_tex_.get() : caster.texture;
+                    if (!texture) continue;
+                    if (texture != batchTex)
+                    {
+                        flushSilhouetteBatch();
+                        batchTex = texture;
+                        batchTexW = 0.0f;
+                        batchTexH = 0.0f;
+                        SDL_GetTextureSize(batchTex, &batchTexW, &batchTexH);
+                    }
+                    KysChess::BattleAtmosphere::appendClassicSilhouetteQuad(
+                        sunLight(), caster, radial, batchTexW, batchTexH, fw, fh, vertices_, indices_);
                 }
-                KysChess::BattleAtmosphere::appendClassicSilhouetteQuad(
-                    caster, batchTexW, batchTexH, fw, fh, vertices_, indices_);
             }
             flushSilhouetteBatch();
         });
@@ -505,21 +474,26 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                 }
                 ground_quads_.clear();
             };
-            for (const auto& caster : silhouetteCasters)
+            for (bool radial : { false, true })
             {
-                if (!caster.texture) continue;
-                if (caster.texture != batchTex)
+                for (const auto& caster : silhouetteCasters)
                 {
-                    flushPaperSilhouetteBatch();
-                    batchTex = caster.texture;
-                    batchTexW = 0.0f;
-                    batchTexH = 0.0f;
-                    SDL_GetTextureSize(batchTex, &batchTexW, &batchTexH);
-                }
-                KysChess::BattleGroundQuad quad{};
-                if (KysChess::BattleAtmosphere::buildPaperSilhouetteQuad(caster, batchTexW, batchTexH, quad))
-                {
-                    ground_quads_.push_back(quad);
+                    if (!caster.texture) continue;
+                    auto* texture = radial ? soft_shadow_tex_.get() : caster.texture;
+                    if (!texture) continue;
+                    if (texture != batchTex)
+                    {
+                        flushPaperSilhouetteBatch();
+                        batchTex = texture;
+                        batchTexW = 0.0f;
+                        batchTexH = 0.0f;
+                        SDL_GetTextureSize(batchTex, &batchTexW, &batchTexH);
+                    }
+                    KysChess::BattleGroundQuad quad{};
+                    if (KysChess::BattleAtmosphere::buildPaperSilhouetteQuad(sunLight(), caster, radial, batchTexW, batchTexH, quad))
+                    {
+                        ground_quads_.push_back(quad);
+                    }
                 }
             }
             flushPaperSilhouetteBatch();
@@ -533,7 +507,8 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
     float worldOriginX,
     float worldOriginY,
     double timeSeconds,
-    std::optional<Rect> clipRect)
+    std::optional<Rect> clipRect,
+    const Camera* camera)
 {
     if (!engine || viewW <= 0 || viewH <= 0)
     {
@@ -583,7 +558,7 @@ void BattleAtmosphereRenderer::drawSceneOverlay(
         vertices_.clear();
         indices_.clear();
         KysChess::BattleAtmosphere::appendAerialSunRayGeometry(
-            profile_, fw, fh, worldOriginX, worldOriginY, timeSeconds, vertices_, indices_);
+            profile_, fw, fh, worldOriginX, worldOriginY, timeSeconds, vertices_, indices_, camera);
         if (!indices_.empty())
         {
             engine->renderTexturedGeometry(sun_shaft_tex_.get(), vertices_, indices_);

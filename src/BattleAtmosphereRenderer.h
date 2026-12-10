@@ -15,15 +15,39 @@ class BattleAtmosphereRenderer
 public:
     void configure(const KysChess::ChessBattlefieldDefinition& battlefield);
     void configureSubMap(int submapId);
-    void invalidateShadows();
-    void updateCastShadows(
+    KysChess::BattleAtmospherePreset preset() const { return profile_.preset; }
+    const KysChess::BattleSunLight& sunLight() const { return profile_.sun; }
+    void setSunLight(KysChess::BattleSunLight sun) { profile_.sun = sun; }
+    void invalidateShadows()
+    {
+        shadow_key_.reset();
+        cast_shadows_.clear();
+    }
+
+    // Returns true when the cached geometry is rebuilt.
+    bool updateCastShadows(
         const KysChess::BiomeKitScenePlan* plan,
         Point cameraCell,
         int viewWidthRegion,
         int viewSumRegion,
         std::span<const std::int16_t> buildingHeights = {},
         int heightPixelScale = 0,
-        KysChess::BattleShadowLayout layout = KysChess::BattleShadowLayout::ClassicIsometric);
+        KysChess::BattleShadowLayout layout = KysChess::BattleShadowLayout::ClassicIsometric)
+    {
+        if (!plan)
+        {
+            invalidateShadows();
+            return false;
+        }
+        const auto ray = sunLight().gridShadow(96.0f);
+        const ShadowKey key{ plan, cameraCell.x, cameraCell.y, viewWidthRegion, viewSumRegion, layout,
+                             { ray.x, ray.y } };
+        if (shadow_key_ == key) return false;
+        KysChess::BattleAtmosphere::buildCastShadows(*plan, profile_, cameraCell, viewWidthRegion,
+            viewSumRegion, cast_shadows_, buildingHeights, heightPixelScale, layout);
+        shadow_key_ = key;
+        return true;
+    }
 
     // Draws non-stacking multiplicative ground shadows (walls + real sprite silhouettes),
     // cavern torches, and diagonal sunlit bands BEFORE fog of war.
@@ -57,7 +81,8 @@ public:
         float worldOriginX,
         float worldOriginY,
         double timeSeconds,
-        std::optional<Rect> clipRect = std::nullopt);
+        std::optional<Rect> clipRect = std::nullopt,
+        const Camera* camera = nullptr);
 
 private:
     using TexturePtr = std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)>;
@@ -85,10 +110,15 @@ private:
     int battlefield_id_ = -1;
     KysChess::BattleAtmosphereProfile profile_{};
     bool textures_dirty_ = true;
-    std::optional<Point> shadow_center_;
-    int shadow_width_region_ = -1;
-    int shadow_sum_region_ = -1;
-    KysChess::BattleShadowLayout shadow_layout_ = KysChess::BattleShadowLayout::ClassicIsometric;
+    struct ShadowKey
+    {
+        const KysChess::BiomeKitScenePlan* plan;
+        int x, y, width, sum;
+        KysChess::BattleShadowLayout layout;
+        std::array<float, 2> sunDirection;
+        bool operator==(const ShadowKey&) const = default;
+    };
+    std::optional<ShadowKey> shadow_key_;
     std::vector<KysChess::BattleCastShadow> cast_shadows_;
     std::vector<KysChess::BattleGroundQuad> ground_quads_;
     std::vector<SDL_Vertex> vertices_;

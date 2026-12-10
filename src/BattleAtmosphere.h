@@ -14,6 +14,8 @@
 #include <span>
 #include <vector>
 
+class Camera;
+
 namespace KysChess
 {
 
@@ -49,8 +51,26 @@ struct BattleAtmosphereDynamicState
     float rainIntensity = 0.0f;     // [0.0, 1.0] live rainfall weight (for mountain rain profiles)
 };
 
+// Azimuth points toward the light in the Paper world XY plane (+X right, +Y down-map).
+// Elevation is measured above that plane, with +Z up.
+struct BattleSunLight
+{
+    BattleSunLight(float azimuthDegrees = 161.56505f, float elevationDegrees = 53.675575f);
+    const Pointf& direction() const { return direction_; }
+    float elevationDegrees() const { return elevation_; }
+    SDL_FPoint worldShadowPerZ() const;
+    SDL_FPoint classicShadowPerZ() const;
+    SDL_FPoint gridShadow(float height) const;
+    std::array<int, 3> directionKey() const;
+
+private:
+    Pointf direction_{};
+    float elevation_{};
+};
+
 struct BattleAtmosphereProfile
 {
+    BattleSunLight sun{};
     BattleAtmospherePreset preset = BattleAtmospherePreset::SunlitCourtyard;
     BattleWeatherKind weather = BattleWeatherKind::CourtyardMotesAndLeaves;
 
@@ -107,6 +127,9 @@ struct BattleCastShadow
     float elevationPx{};
     std::uint8_t alpha{};
     bool uniformBaseAlpha = false;
+    // A shoulder can meet a blocker at different distances along its two boundary rays.
+    float tipScale0 = 1.0f;
+    float tipScale1 = 1.0f;
 };
 
 // Terrain-clamped world-space ground quad shared by Classic 2D and Paper 2.5D projection.
@@ -408,13 +431,6 @@ public:
     static constexpr int kWeatherAtlasGlyphs = 5;
     static constexpr int kWeatherAtlasW = 80;
     static constexpr int kWeatherAtlasH = 16;
-    // Unified upright oblique sun projection matching grid vector (+0.62, -1.24) over 96 logical px wall height:
-    // sun from left/SW shining right & slightly up-right so shadows stay upright and locked to feet with zero inversion.
-    static constexpr float kClassicSilhouetteSkewX = 0.56f;
-    static constexpr float kClassicSilhouetteFlattenY = -0.24f;
-    static constexpr float kPaperSunWorldPerZX = 0.65f;
-    static constexpr float kPaperSunWorldPerZY = -0.22f;
-
     // Custom SDL3 blend modes for the non-stacking offscreen shadow buffer:
     // - Accum: alpha = max(srcA, dstA), RGB = 0 so overlapping partial penumbras never double-darken.
     // - Tint / Lift: resolve (0, 0, 0, cov) into (cov * tint + (1 - cov) * 255, 255) for one SDL_BLENDMODE_MOD pass.
@@ -489,7 +505,9 @@ public:
 
     // Projects a real Classic 2D sprite silhouette onto the ground plane into the non-stacking shadow buffer.
     static void appendClassicSilhouetteQuad(
+        const BattleSunLight& sun,
         const BattleSilhouetteCaster& caster,
+        bool radial,
         float texW,
         float texH,
         float viewW,
@@ -499,7 +517,9 @@ public:
 
     // Projects a Paper 2.5D billboard silhouette onto the terrain plane along the 3D sun direction.
     static bool buildPaperSilhouetteQuad(
+        const BattleSunLight& sun,
         const BattlePaperSilhouetteCaster& caster,
+        bool radial,
         float texW,
         float texH,
         BattleGroundQuad& outQuad);
@@ -657,7 +677,8 @@ public:
         float worldOriginY,
         double timeSeconds,
         std::vector<SDL_Vertex>& vertices,
-        std::vector<int>& indices);
+        std::vector<int>& indices,
+        const Camera* camera = nullptr);
 
     static void appendWeatherParticleGeometry(
         const BattleAtmosphereProfile& profile,

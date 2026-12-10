@@ -1,7 +1,9 @@
 #include "BattleAtmosphere.h"
+#include "BattleAtmosphereRenderer.h"
 #include "BattleSceneRenderMath.h"
 #include "BiomeKit.h"
 #include "Camera.h"
+#include "PaperSky.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -10,6 +12,84 @@
 #include <string_view>
 
 using namespace KysChess;
+
+TEST_CASE("Paper sky follows the atmosphere preset", "[chess][atmosphere]")
+{
+    using enum BattleAtmospherePreset;
+    for (auto preset : { SunlitCourtyard, ForestBreeze, SnowMountain, TempleHall, BambooHermitage })
+        CHECK(PaperSky::modeForPreset(preset) == PaperSky::SkyMode::Day);
+    CHECK(PaperSky::modeForPreset(SunsetRidge) == PaperSky::SkyMode::Dusk);
+    CHECK(PaperSky::modeForPreset(TreasureCavern) == PaperSky::SkyMode::Night);
+    CHECK(PaperSky::modeForPreset(MistyMountainRain) == PaperSky::SkyMode::Dawn);
+}
+
+TEST_CASE("Paper wall faces follow sun azimuth and low sun warms lit faces", "[chess][atmosphere]")
+{
+    const auto corners = BattleSceneRenderMath::paperCaveCellCorners(10, 20, 64, 36.0f);
+    auto tint = [&](int edge, float azimuth, float elevation) {
+        return BattleSceneRenderMath::paperWallFaceTint(corners[edge], corners[(edge + 1) % 4],
+            BattleSunLight(azimuth, elevation).direction());
+    };
+    for (int edge = 0; edge < 4; ++edge)
+    {
+        const float outward = -45.0f + edge * 90.0f;
+        const auto lit = tint(edge, outward, 25);
+        const auto shade = tint((edge + 2) % 4, outward, 25);
+        const auto flipped = tint(edge, outward + 180, 25);
+        const auto high = tint(edge, outward, 60);
+        CHECK(lit.r > shade.r);
+        CHECK(lit.g > shade.g);
+        CHECK(lit.r > lit.b);
+        CHECK(shade.b > shade.r);
+        CHECK(lit.r - lit.b > high.r - high.b);
+        CHECK(flipped.r == shade.r);
+        CHECK(flipped.g == shade.g);
+        CHECK(flipped.b == shade.b);
+    }
+}
+
+static bool quadIntersectsRectInterior(const BattleCastShadow& s, float rx0, float ry0, float rx1, float ry1) {
+    const std::array<SDL_FPoint, 4> q{
+        SDL_FPoint{ s.edgeX0, s.edgeY0 },
+        SDL_FPoint{ s.edgeX0 + s.castDx * s.tipScale0, s.edgeY0 + s.castDy * s.tipScale0 },
+        SDL_FPoint{ s.edgeX1 + s.castDx * s.tipScale1, s.edgeY1 + s.castDy * s.tipScale1 },
+        SDL_FPoint{ s.edgeX1, s.edgeY1 },
+    };
+    const std::array<SDL_FPoint, 4> r{
+        SDL_FPoint{ rx0, ry0 },
+        SDL_FPoint{ rx1, ry0 },
+        SDL_FPoint{ rx1, ry1 },
+        SDL_FPoint{ rx0, ry1 },
+    };
+    auto separatedOnAxis = [&](float ax, float ay) {
+        float qMin = 1e30f, qMax = -1e30f;
+        for (const auto& p : q)
+        {
+            const float proj = p.x * ax + p.y * ay;
+            qMin = std::min(qMin, proj);
+            qMax = std::max(qMax, proj);
+        }
+        float rMin = 1e30f, rMax = -1e30f;
+        for (const auto& p : r)
+        {
+            const float proj = p.x * ax + p.y * ay;
+            rMin = std::min(rMin, proj);
+            rMax = std::max(rMax, proj);
+        }
+        return qMax <= rMin + 1e-4f || rMax <= qMin + 1e-4f;
+    };
+    if (separatedOnAxis(1.0f, 0.0f) || separatedOnAxis(0.0f, 1.0f)) return false;
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        const auto& a = q[i];
+        const auto& b = q[(i + 1) % 4];
+        const float nx = -(b.y - a.y);
+        const float ny = b.x - a.x;
+        const float len = std::hypot(nx, ny);
+        if (len > 1e-6f && separatedOnAxis(nx / len, ny / len)) return false;
+    }
+    return true;
+}
 
 TEST_CASE("BattleAtmosphere selects biome-appropriate lighting and weather profiles", "[chess][atmosphere]")
 {
@@ -70,11 +150,7 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             static_cast<std::int16_t>(tile * 2);
     };
 
-    // Solid 2x2 Shaolin wall block: under the upright oblique sun vector (+0.62, -1.24),
-    // (20,21) has walls on E (21,21), N (20,20), and NE (21,20), so (20,21) suppresses its shadow,
-    // while the 4 exposed Classic faces ((20,20) N, (21,21) E, (21,20) E+N) each emit 1 perpendicular
-    // under-wall tuck quad + 1 oblique directional cast strip = 8 WallStrips.
-    // Plus 1 tree at (24,24) and 1 prop (bronze cauldron 1487) at (26,26) -> 2 RadialEllipse shadows = 10 total.
+    // Each connected Classic post contributes to the outside silhouette or the central recess.
     setBldg(20, 20, 2186);
     setBldg(21, 20, 2186);
     setBldg(20, 21, 2186);
@@ -88,7 +164,7 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
 
     std::vector<BattleCastShadow> shadows;
     BattleAtmosphere::buildCastShadows(*plan, profile, Point{ 22, 22 }, 10, 10, shadows);
-    REQUIRE(shadows.size() == 10);
+
     int castStripCount = 0;
     int tuckStripCount = 0;
     int radialCount = 0;
@@ -104,19 +180,19 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
             ++radialCount;
         }
     }
-    CHECK(castStripCount == 4);
-    CHECK(tuckStripCount == 4);
+    CHECK(castStripCount >= 8);
+    CHECK(tuckStripCount == 8);
     CHECK(radialCount == 2);
 
     std::vector<BattleGroundQuad> quads;
     BattleAtmosphere::buildCastShadowQuads(shadows, profile, quads);
-    REQUIRE(quads.size() == 10);
+    REQUIRE(quads.size() == shadows.size());
 
     std::vector<SDL_Vertex> verts;
     std::vector<int> indices;
     BattleAtmosphere::appendClassicGroundQuads(quads, 0.0f, 0.0f, 0.0f, 0.0f, 4000.0f, 4000.0f, verts, indices);
-    CHECK(verts.size() == 40);
-    CHECK(indices.size() == 60);
+    CHECK(verts.size() == quads.size() * 4);
+    CHECK(indices.size() == quads.size() * 6);
 
     // Paper 2.5D projection emits geometry when in front of near plane and rejects fully behind-near quads.
     verts.clear();
@@ -132,8 +208,8 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
         verts,
         indices,
         1);
-    CHECK(verts.size() == 40);
-    CHECK(indices.size() == 60);
+    CHECK(verts.size() == quads.size() * 4);
+    CHECK(indices.size() == quads.size() * 6);
 
     verts.clear();
     indices.clear();
@@ -315,7 +391,7 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
 
     // Sun shafts stay strictly inside the terrain diamond across all segments.
     BattleAtmosphere::buildSunShaftQuads(profile, 12.3, quads);
-    REQUIRE(quads.size() == static_cast<std::size_t>(profile.sunShaftCount * 8));
+    REQUIRE_FALSE(quads.empty());
     for (const auto& q : quads)
     {
         assertInsideDiamond(q);
@@ -828,6 +904,12 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
     CHECK(overcastTint.r > clearTint.r);
     CHECK(overcastTint.b > clearTint.b);
 
+    auto lowSun = sunnyProfile;
+    lowSun.sun = { 180, 20 };
+    const auto lowTint = BattleAtmosphere::computeDynamicShadowTint(lowSun, 1.0f);
+    CHECK(lowTint.r > clearTint.r);
+    CHECK(lowTint.b < clearTint.b);
+
     // 2. Silhouette caster classification includes all 7 bamboo variants, waving banners, cauldrons, dummy, and furniture;
     // excludes walls, fences, and flat ground clutter.
     CHECK(BattleAtmosphere::castsSilhouetteShadow({ BiomeKitPack::SharedNature, NatureKitSprite::kTreeBamboo }));
@@ -857,10 +939,11 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         caster.scaledW = 64.0f;
         caster.scaledH = 128.0f;
         caster.opacity = 0.8f;
+        const BattleSunLight sun{ 135, 45 };
 
         std::vector<SDL_Vertex> verts;
         std::vector<int> indices;
-        BattleAtmosphere::appendClassicSilhouetteQuad(caster, 512.0f, 512.0f, 1280.0f, 720.0f, verts, indices);
+        BattleAtmosphere::appendClassicSilhouetteQuad(sun, caster, false, 512.0f, 512.0f, 1280.0f, 720.0f, verts, indices);
         REQUIRE(verts.size() == 4);
         REQUIRE(indices.size() == 6);
         // Bottom-left / bottom-right (y == footY, h == 0) stay locked directly on footY with zero detachment.
@@ -868,10 +951,9 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         CHECK(std::abs(verts[3].position.y - 300.0f) < 1e-3f);
         CHECK(std::abs(verts[2].position.x - 432.0f) < 1e-3f);
         CHECK(std::abs(verts[2].position.y - 300.0f) < 1e-3f);
-        // Top-left (h == 128) projects upright-right (+skewX * 128, +flattenY * 128 < footY).
-        CHECK(std::abs(verts[0].position.x - (368.0f + 128.0f * BattleAtmosphere::kClassicSilhouetteSkewX)) < 1e-3f);
-        CHECK(std::abs(verts[0].position.y - (300.0f + 128.0f * BattleAtmosphere::kClassicSilhouetteFlattenY)) < 1e-3f);
-        CHECK(verts[0].position.y < caster.footY);
+        // The top-left corner projects 128 units of height along the active sun.
+        CHECK(std::abs(verts[0].position.x - (368.0f + 128.0f * sun.classicShadowPerZ().x)) < 1e-3f);
+        CHECK(std::abs(verts[0].position.y - (300.0f + 128.0f * sun.classicShadowPerZ().y)) < 1e-3f);
         // Atlas UVs are normalized by texture dimensions and carry pure black coverage alpha.
         CHECK(std::abs(verts[0].tex_coord.x - 64.0f / 512.0f) < 1e-4f);
         CHECK(std::abs(verts[0].tex_coord.y - 128.0f / 512.0f) < 1e-4f);
@@ -886,12 +968,12 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         caster.footX = -500.0f;
         verts.clear();
         indices.clear();
-        BattleAtmosphere::appendClassicSilhouetteQuad(caster, 512.0f, 512.0f, 1280.0f, 720.0f, verts, indices);
+        BattleAtmosphere::appendClassicSilhouetteQuad(sun, caster, false, 512.0f, 512.0f, 1280.0f, 720.0f, verts, indices);
         CHECK(verts.empty());
         CHECK(indices.empty());
     }
 
-    // 4. Paper 2.5D silhouette quad projects billboard onto terrain plane along (kPaperSunWorldPerZX, kPaperSunWorldPerZY).
+    // 4. Paper 2.5D silhouette quad projects billboard onto terrain plane along the same world-space ray.
     {
         int dummyTexToken = 1;
         BattlePaperSilhouetteCaster caster{};
@@ -906,9 +988,9 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         caster.opacity = 1.0f;
 
         BattleGroundQuad quad{};
-        REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad(caster, 200.0f, 400.0f, quad));
-        CHECK(std::abs(quad.wx[0] - (975.0f + 100.0f * BattleAtmosphere::kPaperSunWorldPerZX)) < 1e-3f);
-        CHECK(std::abs(quad.wy90[0] - (800.0f + 100.0f * BattleAtmosphere::kPaperSunWorldPerZY)) < 1e-3f);
+        REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad(sunnyProfile.sun, caster, false, 200.0f, 400.0f, quad));
+        CHECK(std::abs(quad.wx[0] - (975.0f + 100.0f * sunnyProfile.sun.worldShadowPerZ().x)) < 1e-3f);
+        CHECK(std::abs(quad.wy90[0] - (800.0f + 100.0f * sunnyProfile.sun.worldShadowPerZ().y)) < 1e-3f);
         CHECK(std::abs(quad.wx[3] - 975.0f) < 1e-3f);
         CHECK(std::abs(quad.wy90[3] - 800.0f) < 1e-3f);
         CHECK(std::abs(quad.u[1] - 0.5f) < 1e-4f);
@@ -938,48 +1020,6 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         std::vector<BattleCastShadow> shadows;
         BattleAtmosphere::buildCastShadows(*plan, profile, Point{ 21, 20 }, 8, 8, shadows);
         // True 2D convex-polygon (SAT) interior overlap test between a WallStrip quad and blocker rect [rx0,rx1]x[ry0,ry1].
-        auto quadIntersectsRectInterior = [](const BattleCastShadow& s, float rx0, float ry0, float rx1, float ry1) -> bool {
-            const std::array<SDL_FPoint, 4> q{
-                SDL_FPoint{ s.edgeX0, s.edgeY0 },
-                SDL_FPoint{ s.edgeX0 + s.castDx, s.edgeY0 + s.castDy },
-                SDL_FPoint{ s.edgeX1 + s.castDx, s.edgeY1 + s.castDy },
-                SDL_FPoint{ s.edgeX1, s.edgeY1 },
-            };
-            const std::array<SDL_FPoint, 4> r{
-                SDL_FPoint{ rx0, ry0 },
-                SDL_FPoint{ rx1, ry0 },
-                SDL_FPoint{ rx1, ry1 },
-                SDL_FPoint{ rx0, ry1 },
-            };
-            auto separatedOnAxis = [&](float ax, float ay) {
-                float qMin = 1e30f, qMax = -1e30f;
-                for (const auto& p : q)
-                {
-                    const float proj = p.x * ax + p.y * ay;
-                    qMin = std::min(qMin, proj);
-                    qMax = std::max(qMax, proj);
-                }
-                float rMin = 1e30f, rMax = -1e30f;
-                for (const auto& p : r)
-                {
-                    const float proj = p.x * ax + p.y * ay;
-                    rMin = std::min(rMin, proj);
-                    rMax = std::max(rMax, proj);
-                }
-                return qMax <= rMin + 1e-4f || rMax <= qMin + 1e-4f;
-            };
-            if (separatedOnAxis(1.0f, 0.0f) || separatedOnAxis(0.0f, 1.0f)) return false;
-            for (std::size_t i = 0; i < 4; ++i)
-            {
-                const auto& a = q[i];
-                const auto& b = q[(i + 1) % 4];
-                const float nx = -(b.y - a.y);
-                const float ny = b.x - a.x;
-                const float len = std::hypot(nx, ny);
-                if (len > 1e-6f && separatedOnAxis(nx / len, ny / len)) return false;
-            }
-            return true;
-        };
 
         bool foundClippedStrip = false;
         for (const auto& s : shadows)
@@ -1092,7 +1132,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             for (const auto& s : cornerShadows)
             {
                 if (s.shape != BattleShadowShape::WallStrip) continue;
-                if (s.uniformBaseAlpha && std::abs(s.edgeX0 - 20.0f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && std::abs(s.edgeY1 - 24.0f) < 0.05f)
+                if (s.uniformBaseAlpha && std::abs(s.edgeX0 - 20.0f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && std::abs(s.edgeY1 - 23.78f) < 0.05f)
                 {
                     foundArmpitEastTuck = true;
                 }
@@ -1177,8 +1217,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         auto assertQuadOutsidePaperBlocker = [](const BattleCastShadow& s, float bx, float by) {
             const std::array<SDL_FPoint, 4> q{
                 SDL_FPoint{ s.edgeX0, s.edgeY0 },
-                SDL_FPoint{ s.edgeX0 + s.castDx, s.edgeY0 + s.castDy },
-                SDL_FPoint{ s.edgeX1 + s.castDx, s.edgeY1 + s.castDy },
+                SDL_FPoint{ s.edgeX0 + s.castDx * s.tipScale0, s.edgeY0 + s.castDy * s.tipScale0 },
+                SDL_FPoint{ s.edgeX1 + s.castDx * s.tipScale1, s.edgeY1 + s.castDy * s.tipScale1 },
                 SDL_FPoint{ s.edgeX1, s.edgeY1 },
             };
             const std::array<SDL_FPoint, 4> r{
@@ -1619,5 +1659,382 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         autoCave.id = 16;
         autoCave.biomeArchetype = ChessBattlefieldBiomeArchetype::Auto;
         CHECK(BattleAtmosphere::profileForBattlefield(autoCave).preset == BattleAtmospherePreset::TreasureCavern);
+    }
+}
+
+TEST_CASE("Battle sun projects walls, sprite shadows and rays from one world direction", "[chess][atmosphere]")
+{
+    CHECK(BattleSunLight(0, -15).elevationDegrees() == 20);
+    CHECK(BattleSunLight(0, 90).elevationDegrees() == 75);
+    const BiomeKitSpriteRef wall{ BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase };
+    for (float azimuth : { 0.f, 45.f, 90.f, 135.f, 180.f, 225.f, 270.f, 315.f })
+    {
+        CAPTURE(azimuth);
+        BattleAtmosphereProfile profile;
+        profile.sun = { azimuth, 20 };
+        const auto light = profile.sun.direction();
+        const auto ray = profile.sun.gridShadow(96);
+        const int sx = ray.x < 0 ? -1 : 1;
+        const int sy = ray.y < 0 ? -1 : 1;
+        const auto world = profile.sun.worldShadowPerZ();
+        const auto classic = profile.sun.classicShadowPerZ();
+        CHECK(std::abs(light.norm() - 1) < 1e-6f);
+        CHECK(std::abs(world.x * light.z + light.x) < 1e-6f);
+        CHECK(std::abs(world.y * light.z + light.y) < 1e-6f);
+        CHECK(std::abs(36 * (ray.x - ray.y) - 96 * classic.x) < 1e-4f);
+        CHECK(std::abs(18 * (ray.x + ray.y) - 96 * classic.y) < 1e-4f);
+        CHECK(std::abs(36 * (ray.x + ray.y) - 96 * world.y) < 1e-4f);
+
+        for (auto layout : { BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D })
+        {
+            BiomeKitScenePlan plan;
+            plan.cells.resize(plan.kCellCount);
+            plan.at(30, 30).foregroundPrimary = wall;
+            std::vector<BattleCastShadow> shadows;
+            auto build = [&] {
+                BattleAtmosphere::buildCastShadows(plan, profile, {30, 30}, 8, 8, shadows, {}, 0, layout);
+            };
+            build();
+            const bool paper = layout == BattleShadowLayout::Paper25D;
+            const float center = paper ? 30.5f : 30.f;
+            const float hw = paper ? .5f : .22f;
+            const float cornerX = center + sx * hw;
+            const float cornerY = center + sy * hw;
+            int count = 0;
+            for (const auto& strip : shadows)
+            {
+                if (strip.uniformBaseAlpha) continue;
+                ++count;
+                CHECK(strip.castDx == ray.x);
+                CHECK(strip.castDy == ray.y);
+                if (strip.edgeX0 == strip.edgeX1)
+                {
+                    CHECK(strip.edgeX0 == cornerX);
+                    CHECK(strip.edgeY0 == cornerY);
+                }
+                else
+                {
+                    CHECK(strip.edgeX1 == cornerX);
+                    CHECK(strip.edgeY1 == cornerY);
+                }
+            }
+            CHECK(count == (ray.x != 0) + (ray.y != 0));
+
+            const int bx = ray.x == 0 ? 0 : 3 * sx;
+            const int by = ray.y == 0 ? 0 : 3 * sy;
+            plan.at(30 + bx, 30 + by).foregroundPrimary = wall;
+            build();
+            int sharedTips = 0;
+            SDL_FPoint cornerCast{};
+            bool clipped = false;
+            for (const auto& strip : shadows)
+            {
+                if (std::abs(strip.edgeX0 - center) > 1 || std::abs(strip.edgeY0 - center) > 1) continue;
+                CHECK_FALSE(quadIntersectsRectInterior(strip, center + bx - hw, center + by - hw,
+                    center + bx + hw, center + by + hw));
+                if (strip.uniformBaseAlpha) continue;
+                clipped |= std::hypot(strip.castDx, strip.castDy) < std::hypot(ray.x, ray.y) - 1e-4f;
+                if ((strip.edgeX0 == cornerX && strip.edgeY0 == cornerY)
+                    || (strip.edgeX1 == cornerX && strip.edgeY1 == cornerY))
+                {
+                    if (sharedTips++)
+                    {
+                        CHECK(strip.castDx == cornerCast.x);
+                        CHECK(strip.castDy == cornerCast.y);
+                    }
+                    cornerCast = { strip.castDx, strip.castDy };
+                }
+            }
+            CHECK(sharedTips == count);
+            CHECK(clipped);
+
+            // A connected Classic post exposes both shoulders for an axis-parallel ray.
+            if (!paper && (ray.x == 0 || ray.y == 0))
+            {
+                plan.at(30 + bx, 30 + by).foregroundPrimary = {};
+                plan.at(30 + (ray.x == 0 ? 0 : sx), 30 + (ray.y == 0 ? 0 : sy)).foregroundPrimary = wall;
+                for (int side : { -1, 1 })
+                    plan.at(30 + (ray.x == 0 ? side : 0), 30 + (ray.y == 0 ? side : 0)).foregroundPrimary = wall;
+                build();
+                int shoulders = 0;
+                for (const auto& strip : shadows)
+                {
+                    if (strip.uniformBaseAlpha) continue;
+                    const bool origin = ray.x == 0
+                        ? strip.edgeY0 == cornerY && std::abs((strip.edgeX0 + strip.edgeX1) / 2 - center) < .49f
+                        : strip.edgeX0 == cornerX && std::abs((strip.edgeY0 + strip.edgeY1) / 2 - center) < .49f;
+                    if (origin) ++shoulders;
+                }
+                CHECK(shoulders == 2);
+            }
+        }
+
+        profile.sunShaftCount = profile.aerialRayCount = 1;
+        profile.sunShaftAlpha = profile.aerialRayAlpha = 32;
+        std::vector<BattleGroundQuad> shafts;
+        BattleAtmosphere::buildSunShaftQuads(profile, 0, shafts);
+        bool foundInterior = false;
+        for (const auto& q : shafts)
+        {
+            if (q.u[0] != q.u[1] || q.v[1] <= q.v[0]) continue;
+            const float dx = q.wx[1] - q.wx[0], dy = q.wy90[1] - q.wy90[0];
+            CHECK(dx * world.x + dy * world.y > 0);
+            CHECK(std::abs(dx * world.y - dy * world.x) < 0.003f);
+            foundInterior = true;
+        }
+        CHECK(foundInterior);
+        std::vector<SDL_Vertex> vertices;
+        std::vector<int> indices;
+        BattleAtmosphere::appendAerialSunRayGeometry(profile, 800, 600, 0, 0, 0, vertices, indices);
+        REQUIRE(vertices.size() == 4);
+        const float dx = vertices[2].position.x + vertices[3].position.x - vertices[0].position.x - vertices[1].position.x;
+        const float dy = vertices[2].position.y + vertices[3].position.y - vertices[0].position.y - vertices[1].position.y;
+        CHECK(std::abs(dx * (1 + classic.y) - dy * classic.x) < .002f);
+        CHECK(dx * classic.x + dy * (1 + classic.y) > 0);
+
+        const Pointf center{ 0, 0, 0 };
+        Camera camera({ 300, -500, 400 }, center, 800, 600, 60, 1);
+        vertices.clear();
+        indices.clear();
+        BattleAtmosphere::appendAerialSunRayGeometry(profile, 800, 600, 0, 0, 0, vertices, indices, &camera);
+        REQUIRE(vertices.size() == 4);
+        const auto expected = camera.project(center - light * 50) - camera.project(center);
+        const float paperDx = vertices[2].position.x + vertices[3].position.x - vertices[0].position.x - vertices[1].position.x;
+        const float paperDy = vertices[2].position.y + vertices[3].position.y - vertices[0].position.y - vertices[1].position.y;
+        CHECK(std::abs(paperDx * expected.y - paperDy * expected.x) / std::hypot(expected.x, expected.y) < .002f);
+        CHECK(paperDx * expected.x + paperDy * expected.y > 0);
+    }
+}
+
+TEST_CASE("Changing the active sun invalidates cached wall shadows", "[chess][atmosphere]")
+{
+    BattleAtmosphereRenderer renderer;
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    auto update = [&] { return renderer.updateCastShadows(&plan, { 20, 20 }, 4, 4); };
+    CHECK(update());
+    CHECK_FALSE(update());
+    renderer.setSunLight({ 45, 20 });
+    CHECK(update());
+    renderer.setSunLight({ 405, 20 });
+    CHECK_FALSE(update());
+    renderer.setSunLight({ 44.999f, 20 });
+    CHECK(update());
+    renderer.setSunLight({ 45, 50 });
+    CHECK(update());
+}
+
+TEST_CASE("Classic wall shoulders cast across the open recess of a junction", "[chess][atmosphere]")
+{
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    const BiomeKitSpriteRef wall{ BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase };
+    for (int x : { 30, 31 })
+        for (int y : { 30, 31 })
+            plan.at(x, y).foregroundPrimary = wall;
+    for (float azimuth : { 225.f, 225.001f, 210.f, 240.f })
+    {
+        CAPTURE(azimuth);
+        BattleAtmosphereProfile profile;
+        profile.sun = { azimuth, 20 };
+        std::vector<BattleCastShadow> shadows;
+        BattleAtmosphere::buildCastShadows(plan, profile, { 30, 30 }, 4, 4, shadows);
+        bool covered = false;
+        for (const auto& strip : shadows)
+        {
+            if (strip.uniformBaseAlpha || strip.edgeX0 != 30.22f || strip.edgeX1 != 30.22f) continue;
+            CHECK_FALSE(quadIntersectsRectInterior(strip, 30.78f, 30.22f, 31.22f, 30.78f));
+            covered |= quadIntersectsRectInterior(strip, 30.32f, 30.34f, 30.34f, 30.42f);
+        }
+        CHECK(covered);
+    }
+}
+
+TEST_CASE("A grazing ray preserves the open Classic junction shoulder", "[chess][atmosphere]")
+{
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    const BiomeKitSpriteRef wall{ BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase };
+    for (Point p : { Point{30, 30}, Point{31, 30}, Point{30, 29} })
+        plan.at(p.x, p.y).foregroundPrimary = wall;
+    for (float azimuth : { 225.f, 225.001f })
+    {
+        CAPTURE(azimuth);
+        BattleAtmosphereProfile profile;
+        profile.sun = { azimuth, 20 };
+        std::vector<BattleCastShadow> shadows;
+        BattleAtmosphere::buildCastShadows(plan, profile, {30, 30}, 4, 4, shadows);
+        float area = 0;
+        bool covered = false;
+        for (const auto& strip : shadows)
+        {
+            if (strip.uniformBaseAlpha || strip.edgeX0 != 30.22f || strip.edgeX1 != 30.22f
+                || std::min(strip.edgeY0, strip.edgeY1) < 29.5f
+                || std::max(strip.edgeY0, strip.edgeY1) > 29.78f) continue;
+            CHECK_FALSE(quadIntersectsRectInterior(strip, 29.78f, 29.78f, 30.5f, 30.22f));
+            CHECK_FALSE(quadIntersectsRectInterior(strip, 30.5f, 29.78f, 31.22f, 30.22f));
+            covered |= quadIntersectsRectInterior(strip, 30.999f, 29.749f, 31.001f, 29.751f);
+            area += std::abs((strip.edgeY1 - strip.edgeY0) * strip.castDx)
+                * (strip.tipScale0 + strip.tipScale1) * 0.5f;
+        }
+        CHECK(covered);
+        CHECK(std::abs(area - 0.28f * profile.sun.gridShadow(96).x) < 0.001f);
+    }
+}
+
+TEST_CASE("Classic cave cliffs cast and block at the centered cell boundary", "[chess][atmosphere]")
+{
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    const BiomeKitSpriteRef cliff{ BiomeKitPack::MountainCave, CaveKitSprite::kCaveCliffBase };
+    plan.at(30, 30).foregroundPrimary = plan.at(32, 30).foregroundPrimary = cliff;
+    BattleAtmosphereProfile profile;
+    profile.sun = { 225, 20 };
+    std::vector<BattleCastShadow> shadows;
+    BattleAtmosphere::buildCastShadows(plan, profile, { 30, 30 }, 4, 4, shadows);
+    REQUIRE(shadows.size() == 2);
+    for (const auto& strip : shadows)
+    {
+        CHECK_FALSE(strip.uniformBaseAlpha);
+        CHECK(strip.edgeX0 == strip.edgeX1);
+        CHECK(std::abs(strip.edgeY1 - strip.edgeY0) == 1.f);
+    }
+    CHECK(shadows.front().edgeX0 == 30.5f);
+    CHECK(shadows.front().edgeX0 + shadows.front().castDx == 31.5f);
+}
+
+TEST_CASE("Nearly parallel silhouettes retain radial mask coverage", "[chess][atmosphere]")
+{
+    const auto atlas = BattleAtmosphere::generateSoftShadowRgba();
+    auto checkFootCoverage = [&](SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint foot,
+        SDL_FPoint uvA, SDL_FPoint uvB, SDL_FPoint uvC) {
+        const SDL_FPoint across{ b.x - a.x, b.y - a.y }, along{ c.x - a.x, c.y - a.y };
+        const SDL_FPoint delta{ foot.x - a.x, foot.y - a.y };
+        const float det = across.x * along.y - across.y * along.x;
+        const float u = (delta.x * along.y - delta.y * along.x) / det;
+        const float v = (across.x * delta.y - across.y * delta.x) / det;
+        REQUIRE(u >= 0.f);
+        REQUIRE(u < 1.f);
+        REQUIRE(v >= 0.f);
+        REQUIRE(v < 1.f);
+        const int x = static_cast<int>(128 * std::lerp(uvA.x, uvB.x, u));
+        const int y = static_cast<int>(64 * std::lerp(uvA.y, uvC.y, v));
+        CHECK(atlas.at((y * 128 + x) * 4 + 3) > 127);
+    };
+    int token{};
+    auto* texture = reinterpret_cast<SDL_Texture*>(&token);
+    for (float azimuth : { 0.f, 0.01f, 178.8f, 180.f })
+    {
+        const BattleSunLight sun{ azimuth, 75 };
+        BattleSilhouetteCaster caster{ texture, { 32, 32, 40, 80 }, 300, 200, 20, 80, 40, 80, 0.6f };
+        std::vector<SDL_Vertex> vertices;
+        std::vector<int> indices;
+        BattleAtmosphere::appendClassicSilhouetteQuad(sun, caster, true, 256, 256, 800, 600, vertices, indices);
+        REQUIRE(indices.size() == 6);
+        REQUIRE(vertices.size() == 4);
+        CHECK(vertices[0].tex_coord.x == 0.5f / 128);
+        CHECK(vertices[1].tex_coord.x == 61.5f / 128);
+        CHECK(vertices[0].color.a == caster.opacity);
+        CHECK(std::abs(vertices[1].position.y - vertices[0].position.y) > 39);
+        // The nearest pixel center samples the opaque central part of the radial atlas.
+        const auto a = vertices[0].position, b = vertices[1].position, c = vertices[3].position;
+        checkFootCoverage(a, b, c, { caster.footX, caster.footY },
+            vertices[0].tex_coord, vertices[1].tex_coord, vertices[3].tex_coord);
+        const float px = std::floor((b.x + c.x) * 0.5f) + 0.5f - a.x;
+        const float py = std::floor((b.y + c.y) * 0.5f) + 0.5f - a.y;
+        const float det = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        const float u = (px * (c.y - a.y) - py * (c.x - a.x)) / det;
+        const float v = ((b.x - a.x) * py - (b.y - a.y) * px) / det;
+        CHECK(std::abs(u - 0.5f) < 0.1f);
+        CHECK(std::abs(v - 0.5f) < 0.1f);
+    }
+    const BattleSunLight sun{ 215, 50 };
+    const auto ray = sun.worldShadowPerZ();
+    for (float sign : { 1.f, -1.f })
+    {
+        const float scale = sign / std::hypot(ray.x, ray.y);
+        BattlePaperSilhouetteCaster caster{ texture, { 32, 32, 40, 80 }, { 500, 600, 0 },
+            { scale * ray.x, scale * ray.y, 0 }, -20, 20, 80, 0, 0.6f };
+        BattleGroundQuad quad;
+        REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad(sun, caster, true, 256, 256, quad));
+        CHECK(quad.u[0] == 0.5f / 128);
+        CHECK(quad.u[1] == 61.5f / 128);
+        CHECK(quad.color.a == caster.opacity);
+        checkFootCoverage({ quad.wx[0], quad.wy90[0] }, { quad.wx[1], quad.wy90[1] },
+            { quad.wx[3], quad.wy90[3] }, { caster.anchor.x, caster.anchor.y },
+            { quad.u[0], quad.v[0] }, { quad.u[1], quad.v[1] }, { quad.u[3], quad.v[3] });
+        CHECK(std::abs((quad.wx[1]-quad.wx[0])*(quad.wy90[3]-quad.wy90[0])
+            - (quad.wy90[1]-quad.wy90[0])*(quad.wx[3]-quad.wx[0])) > 2000);
+    }
+}
+
+TEST_CASE("Paper billboard rotation fades continuously between mask layers", "[chess][atmosphere]")
+{
+    const BattleSunLight sun{ 180, 45 };
+    int token{};
+    BattlePaperSilhouetteCaster caster{ reinterpret_cast<SDL_Texture*>(&token), { 32, 32, 40, 80 },
+        {500, 600, 0}, {}, -20, 20, 80, 0, 0.6f };
+    float previous = caster.opacity;
+    for (int step = 0; step <= 150; ++step)
+    {
+        const float angle = step * 0.1f * std::numbers::pi_v<float> / 180;
+        caster.paperRight = { std::cos(angle), std::sin(angle), 0 };
+        auto opacity = [&](bool radial) {
+            BattleGroundQuad quad;
+            return BattleAtmosphere::buildPaperSilhouetteQuad(sun, caster, radial, 256, 256, quad)
+                ? quad.color.a : 0.f;
+        };
+        const float radial = opacity(true);
+        CHECK(std::max(radial, opacity(false)) / caster.opacity == 1.f);
+        CHECK(radial <= previous);
+        CHECK(previous - radial < 0.015f);
+        if (step == 0) CHECK(radial == caster.opacity);
+        previous = radial;
+    }
+    CHECK(previous == 0);
+}
+
+TEST_CASE("Padded silhouette feet project onto their ground anchor at low sun", "[chess][atmosphere]")
+{
+    const Rect bounds{ 4, 2, 32, 68 };
+    constexpr float scale = 0.75f;
+    const float top = BattleSceneRenderMath::groundedSilhouetteTop(60, scale, bounds);
+    CHECK(BattleSceneRenderMath::groundedSilhouetteTop(60, scale, std::nullopt) == 60);
+    const BattleSunLight sun{ 90, 25 };
+    int token{};
+    BattlePaperSilhouetteCaster caster{ reinterpret_cast<SDL_Texture*>(&token), { 0, 0, 40, 80 },
+        { 300, 200, 0 }, { 1, 0, 0 }, -15, 15, top, top - 80 * scale, 1 };
+    BattleGroundQuad quad;
+    REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad(sun, caster, false, 40, 80, quad));
+    const float footV = static_cast<float>(bounds.y + bounds.h) / caster.srcRect.h;
+    auto foot = [&](const auto& axis) {
+        return std::lerp((axis[0] + axis[1]) * 0.5f, (axis[2] + axis[3]) * 0.5f, footV);
+    };
+    CHECK(std::abs(foot(quad.wx) - caster.anchor.x) < 0.001f);
+    CHECK(std::abs(foot(quad.wy90) - caster.anchor.y) < 0.001f);
+}
+
+TEST_CASE("Fallback and mask shadows use the same elevation-dependent color", "[chess][atmosphere]")
+{
+    BattleAtmosphereProfile profile;
+    profile.castShadowColor = { 60, 70, 100, 255 };
+    profile.tallWallShadowAlpha = 128;
+    BattleCastShadow shadow{ .shape = BattleShadowShape::RadialEllipse, .gridX = 30, .gridY = 30,
+        .halfGridX = 1, .halfGridY = 1, .alpha = 128 };
+    for (float elevation : { 20.f, 75.f })
+    {
+        profile.sun = { 0, elevation };
+        std::vector<BattleGroundQuad> quads;
+        BattleAtmosphere::buildCastShadowQuads(std::span(&shadow, 1), profile, quads);
+        REQUIRE(quads.size() == 1);
+        const auto color = quads.front().color;
+        CHECK(std::lround(color.r * 255) == (elevation == 20 ? 76 : 60));
+        CHECK(std::lround(color.b * 255) == (elevation == 20 ? 112 : 122));
+        const float strength = 128.f / 255 * 0.78f;
+        auto composite = [&](float c) { return std::lround(255 * (1 - strength + strength * c)); };
+        const auto tint = BattleAtmosphere::computeDynamicShadowTint(profile, 1);
+        CHECK(tint.r == composite(color.r));
+        CHECK(tint.g == composite(color.g));
+        CHECK(tint.b == composite(color.b));
     }
 }

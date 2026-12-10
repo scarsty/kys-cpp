@@ -1,6 +1,7 @@
 #ifndef KYS_SRC_PAPER_SKY_H
 #define KYS_SRC_PAPER_SKY_H
 
+#include "BattleAtmosphere.h"
 #include "Engine.h"
 #include "Point.h"
 #include "Types.h"
@@ -17,9 +18,8 @@ public:
     void reset();
     void generateClouds();
     void render(Engine* engine, int viewportWidth, int viewportHeight,
-        const Pointf& cameraPos, const Pointf& cameraCenter);
+        const Pointf& cameraPos, const Pointf& cameraCenter, KysChess::BattleAtmospherePreset preset);
 
-private:
     enum class SkyMode
     {
         Day,
@@ -27,6 +27,21 @@ private:
         Night,
         Dawn,
     };
+
+    static constexpr SkyMode modeForPreset(KysChess::BattleAtmospherePreset preset)
+    {
+        using enum KysChess::BattleAtmospherePreset;
+        switch (preset)
+        {
+        case SunsetRidge: return SkyMode::Dusk;
+        case TreasureCavern: return SkyMode::Night;
+        case MistyMountainRain: return SkyMode::Dawn;
+        default: return SkyMode::Day;
+        }
+    }
+
+private:
+    Color panoramaTint() const;
 
     struct Cloud
     {

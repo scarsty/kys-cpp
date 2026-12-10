@@ -47,6 +47,11 @@ float Camera::getDepth(const Pointf& p) const
     return dot(p - position_, forward_);
 }
 
+Pointf Camera::screenDirectionAtViewCenter(Pointf direction) const
+{
+    return { dot(direction, right_), -dot(direction, up_) };
+}
+
 Pointf Camera::project(Pointf point) const
 {
     const auto relative = point - position_;

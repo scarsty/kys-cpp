@@ -169,6 +169,7 @@ private:
     std::vector<int> paper_mesh_indices_;
     std::vector<Pointf> paper_fog_visible_vertices_;
     std::optional<Point> paper_building_center_;
+    std::array<int, 3> paper_building_sun_key_{};
     std::vector<PaperSprite> paper_static_sprites_;
     std::vector<PaperSprite> paper_sprites_;
     std::vector<FPoint> paper_plane_destination_, paper_plane_source_;

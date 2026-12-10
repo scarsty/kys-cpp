@@ -176,6 +176,7 @@ std::optional<Pointf> defaultPaperCameraCenterFromRuntimeUnits(const BattleScene
 void BattleScenePaperRenderer::resetSky()
 {
     paper_sky_.reset();
+    paper_building_center_.reset();
     paper_sky_.generateClouds();
 }
 
@@ -929,11 +930,15 @@ bool BattleScenePaperRenderer::renderPaperProjectedPlane(
 
 void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point cameraCell)
 {
-    if (paper_building_center_ && paper_building_center_->x == cameraCell.x && paper_building_center_->y == cameraCell.y)
+    const auto& sun = ctx.atmosphere.sunLight();
+    const auto sunKey = sun.directionKey();
+    if (paper_building_center_ && paper_building_center_->x == cameraCell.x && paper_building_center_->y == cameraCell.y
+        && paper_building_sun_key_ == sunKey)
     {
         return;
     }
     paper_building_center_ = cameraCell;
+    paper_building_sun_key_ = sunKey;
     paper_static_sprites_.clear();
 
     const auto* kitPlan = ctx.battleMap.biomeKitPlan();
@@ -959,7 +964,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             textures, KysChess::biomeKitTextureGroup(ref.pack).data(), ref.spriteId, anyWallLoading);
     };
     auto addWallEdge = [&](const Pointf& a, const Pointf& b, TextureWarpper* tex, float neighborHeight,
-        float wallHeight, Color faceColor)
+        float wallHeight)
     {
         if (!tex) return;
         const auto slice = BattleSceneRenderMath::computePaperWallEdgeSlice(neighborHeight, wallHeight, 1.0f);
@@ -980,7 +985,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             Pointf{ a.x, a.y, slice.bottomZ },
         };
         sprite.hasQuad = true;
-        sprite.color = faceColor;
+        sprite.color = BattleSceneRenderMath::paperWallFaceTint(a, b, sun.direction());
         sprite.sortAnchor = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, slice.sortZ };
         sprite.usePerspectiveMesh = true;
         paper_static_sprites_.push_back(sprite);
@@ -1067,13 +1072,13 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                 auto* sideTex = loadKitSprite(kitCell.paperWallSide);
                 auto* capTex = loadKitSprite(kitCell.paperWallCap.valid() ? kitCell.paperWallCap : kitCell.paperWallSide);
                 if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight)
-                    addWallEdge(p00, p10, sideTex, nh, wallHeight, Color{ 222, 226, 236, 255 });
+                    addWallEdge(p00, p10, sideTex, nh, wallHeight);
                 if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight)
-                    addWallEdge(p10, p11, sideTex, nh, wallHeight, Color{ 210, 216, 228, 255 });
+                    addWallEdge(p10, p11, sideTex, nh, wallHeight);
                 if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight)
-                    addWallEdge(p11, p01, sideTex, nh, wallHeight, Color{ 255, 252, 246, 255 });
+                    addWallEdge(p11, p01, sideTex, nh, wallHeight);
                 if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight)
-                    addWallEdge(p01, p00, sideTex, nh, wallHeight, Color{ 248, 246, 240, 255 });
+                    addWallEdge(p01, p00, sideTex, nh, wallHeight);
                 addWallTopCap(p00, p10, p11, p01, capTex, wallHeight);
                 if (auto* overlayTex = loadKitSprite(kitCell.paperWallEastOverlay))
                 {
@@ -1095,7 +1100,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                         Pointf{ rightPt.x, rightPt.y, bottomZ }, Pointf{ leftPt.x, leftPt.y, bottomZ },
                     };
                     overlay.hasQuad = true;
-                    overlay.color = Color{ 224, 228, 236, 255 };
+                    overlay.color = BattleSceneRenderMath::paperWallFaceTint(p10, p11, sun.direction());
                     overlay.sortAnchor = (leftPt + rightPt) * 0.5f + outward + Pointf{ 0.0f, 0.0f, (bottomZ + topZ) * 0.5f };
                     overlay.usePerspectiveMesh = true;
                     paper_static_sprites_.push_back(overlay);
@@ -1173,7 +1178,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     }
 
     const Camera camera(cameraPosition, cameraCenter, float(sceneW), float(sceneH), PAPER_CAMERA_FOV, 8.0f);
-    paper_sky_.render(engine, sceneW, sceneH, cameraPosition, cameraCenter);
+    paper_sky_.render(engine, sceneW, sceneH, cameraPosition, cameraCenter, ctx.atmosphere.preset());
 
     Pointf viewDir = cameraCenter - cameraPosition;
     viewDir.z = 0;
@@ -1219,6 +1224,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const Rect src = tex->sourceRect(frameIdx);
         const float scaledW = static_cast<float>(tex->w) * scale;
         const float scaledH = static_cast<float>(tex->h) * scale;
+        const float top = BattleSceneRenderMath::groundedSilhouetteTop(static_cast<float>(tex->dy), scale, tex->alphaBounds());
         paper_shadow_casters_.push_back({
             .texture = rawTex,
             .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
@@ -1226,8 +1232,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             .paperRight = paperRight,
             .left = -static_cast<float>(tex->dx),
             .right = scaledW - static_cast<float>(tex->dx),
-            .top = static_cast<float>(tex->dy),
-            .bottom = static_cast<float>(tex->dy) - scaledH,
+            .top = top,
+            .bottom = top - scaledH,
             .opacity = opacity,
         });
     };
@@ -1425,8 +1431,11 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const float scaledH = static_cast<float>(sprite.tex->h) * sprite.spriteScale;
         const float left = -static_cast<float>(sprite.tex->dx);
         const float right = scaledW - static_cast<float>(sprite.tex->dx);
-        const float top = static_cast<float>(sprite.tex->dy);
-        const float bottom = static_cast<float>(sprite.tex->dy) - scaledH;
+        const float top = (sprite.isRoleSprite && sprite.rot == 0 && !sprite.faceCamera)
+            ? BattleSceneRenderMath::groundedSilhouetteTop(
+                static_cast<float>(sprite.tex->dy), sprite.spriteScale, sprite.tex->alphaBounds())
+            : static_cast<float>(sprite.tex->dy);
+        const float bottom = top - scaledH;
         auto localPoint = [&](float x, float z)
         {
             if (sprite.faceCamera)
@@ -1554,7 +1563,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     flushPaperMeshBatch();
 
     ctx.atmosphere.drawSceneOverlay(
-        engine, sceneW, sceneH, ctx.cameraPos.x, ctx.cameraPos.y * 0.5f, atmosphereTimeSec);
+        engine, sceneW, sceneH, ctx.cameraPos.x, ctx.cameraPos.y * 0.5f, atmosphereTimeSec, std::nullopt, &camera);
 
     for (const auto& entry : roleBarAnchors)
     {

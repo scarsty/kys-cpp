@@ -182,9 +182,8 @@ void PaperSky::renderWrappedTexture(Engine* engine, Texture* skyTexture, int vie
             : static_cast<int>(static_cast<float>(sliceWidth) / sourceWidth * viewportWidth);
         if (sliceWidth > 0 && destinationWidth > 0)
         {
-            Rect source{ sourceX, 0, sliceWidth, textureHeight };
-            Rect destination{ destinationX, 0, destinationWidth, destHeight };
-            engine->renderTexture(skyTexture, &source, &destination);
+            renderTextureQuad(engine, skyTexture, float(destinationX), 0, float(destinationWidth), float(destHeight),
+                float(sourceX), 0, float(sliceWidth), float(textureHeight), panoramaTint());
         }
         remainingSourceWidth -= sliceWidth;
         destinationX += destinationWidth;
@@ -197,8 +196,17 @@ void PaperSky::reset()
     yaw_ = 0.0f;
     yaw_initialized_ = false;
     gradient_.reset();
-    RandomDouble random;
-    sky_mode_ = static_cast<SkyMode>(random.rand_int(4));
+}
+
+Color PaperSky::panoramaTint() const
+{
+    switch (sky_mode_)
+    {
+    case SkyMode::Dusk: return { 255, 180, 146, 172 };
+    case SkyMode::Night: return { 83, 97, 147, 136 };
+    case SkyMode::Dawn: return { 244, 212, 224, 190 };
+    default: return { 255, 255, 255, 255 };
+    }
 }
 
 void PaperSky::generateClouds()
@@ -315,8 +323,10 @@ void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportH
         const int alpha = std::clamp(static_cast<int>(cloud.alpha + std::sin(time * 0.35f + cloud.phase) * 5.0f), 0, 255);
         const float sourceY = (clippedTop - drawY) / std::max(1.0f, drawH) * tex->h;
         const float sourceH = (clippedBottom - clippedTop) / std::max(1.0f, drawH) * tex->h;
+        auto tint = panoramaTint();
+        tint.a = static_cast<uint8_t>(alpha);
         renderTextureQuad(engine, texture, drawX, clippedTop, drawW, clippedBottom - clippedTop,
-            0.0f, sourceY, static_cast<float>(tex->w), sourceH, { 255, 255, 255, static_cast<uint8_t>(alpha) });
+            0.0f, sourceY, static_cast<float>(tex->w), sourceH, tint);
     }
 }
 
@@ -352,11 +362,18 @@ void PaperSky::renderStars(Engine* engine, int viewportWidth, int viewportHeight
 }
 
 void PaperSky::render(Engine* engine, int viewportWidth, int viewportHeight,
-    const Pointf& cameraPos, const Pointf& cameraCenter)
+    const Pointf& cameraPos, const Pointf& cameraCenter, KysChess::BattleAtmospherePreset preset)
 {
     if (!engine || viewportWidth <= 0 || viewportHeight <= 0)
     {
         return;
+    }
+
+    const auto mode = modeForPreset(preset);
+    if (sky_mode_ != mode)
+    {
+        sky_mode_ = mode;
+        gradient_.reset();
     }
 
     Pointf forward = cameraCenter - cameraPos;
@@ -382,15 +399,14 @@ void PaperSky::render(Engine* engine, int viewportWidth, int viewportHeight,
     }
 
     const float horizontalFov = horizontalFovRadians(viewportWidth, viewportHeight);
-    if (auto* skyTexture = texture())
+    auto* skyTexture = texture();
+    const int gradientHeight = skyTexture && mode == SkyMode::Day ? 0
+        : std::max(viewportHeight, destinationHeight(horizonY, viewportHeight));
+    renderGradient(engine, viewportWidth, viewportHeight, gradientHeight);
+    if (skyTexture)
     {
-        renderGradient(engine, viewportWidth, viewportHeight, 0);
         renderWrappedTexture(engine, skyTexture, viewportWidth, viewportHeight, horizonY, yaw_, horizontalFov);
     }
-    else
-    {
-        renderGradient(engine, viewportWidth, viewportHeight, std::max(viewportHeight, destinationHeight(horizonY, viewportHeight)));
-        if (sky_mode_ == SkyMode::Night) renderStars(engine, viewportWidth, viewportHeight, horizonY, yaw_, horizontalFov);
-    }
+    if (mode == SkyMode::Night) renderStars(engine, viewportWidth, viewportHeight, horizonY, yaw_, horizontalFov);
     renderCloudLayer(engine, viewportWidth, viewportHeight, horizonY, pitch, yaw_, horizontalFov);
 }

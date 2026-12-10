@@ -22,6 +22,12 @@ namespace BattleSceneRenderMath
 inline constexpr int ClassicActorLightCellSize = 16;
 inline constexpr int PaperActorLightCellSize = 8;
 
+inline float groundedSilhouetteTop(float dy, float scale, const std::optional<Rect>& bounds)
+{
+    if (!bounds || bounds->w <= 0 || bounds->h <= 0) return dy;
+    return std::min(dy, static_cast<float>(bounds->y + bounds->h) * scale);
+}
+
 inline int cyclicPropFrameIndex(int frameCount, double timeSeconds, int phaseOffset = 0)
 {
     if (frameCount <= 1)
@@ -421,6 +427,16 @@ struct PaperWallEdgeSlice
     float uvTopY{};
     float uvBottomY{};
 };
+
+inline Color paperWallFaceTint(const Pointf& a, const Pointf& b, const Pointf& sunDirection)
+{
+    // The cap corners wind counterclockwise about +Z. Edge cross +Z points out of the wall.
+    const auto edge = b - a;
+    const float incidence = (edge.y * sunDirection.x - edge.x * sunDirection.y) / std::hypot(edge.x, edge.y);
+    const float light = 0.5f + 0.5f * incidence;
+    auto channel = [light](float shade, float sun) { return static_cast<uint8_t>(std::lround(std::lerp(shade, sun, light))); };
+    return { channel(205, 255), channel(214, 249), channel(228, 239), 255 };
+}
 
 constexpr PaperWallEdgeSlice computePaperWallEdgeSlice(
     float neighborHeight, float wallHeight, float textureHeight)
