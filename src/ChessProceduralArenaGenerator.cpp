@@ -96,9 +96,10 @@ bool inBounds(int x, int y)
 class ArenaBuilder
 {
 public:
-    explicit ArenaBuilder(int battlefieldId)
+    explicit ArenaBuilder(int battlefieldId, ChessBattlefieldBiomeArchetype archetype)
     {
         result_.battlefield.id = battlefieldId;
+        result_.battlefield.biomeArchetype = archetype;
         result_.battlefield.layers.assign(kCells * 2, 0);
         result_.semanticGrid.assign(kCells, ProceduralCellRole::VoidExterior);
         result_.occupiedGrid.assign(kCells, 0);
@@ -295,7 +296,7 @@ std::optional<ProceduralArenaResult> generatePalaceCourtyard(const ProceduralAre
         return lo + rng.nextInt(ChessRngStream::MapSelection, hi - lo + 1);
     };
 
-    ArenaBuilder b(request.battlefieldId);
+    ArenaBuilder b(request.battlefieldId, ChessBattlefieldBiomeArchetype::PalaceCourtyard);
 
     // 1. Base exterior grass across the active diamond
     for (int y = 0; y < kGrid; ++y)
@@ -538,7 +539,7 @@ std::optional<ProceduralArenaResult> generateMountainCave(const ProceduralArenaR
         return lo + rng.nextInt(ChessRngStream::MapSelection, hi - lo + 1);
     };
 
-    ArenaBuilder b(request.battlefieldId);
+    ArenaBuilder b(request.battlefieldId, ChessBattlefieldBiomeArchetype::MountainCave);
 
     // 1. Seed solid cave rock outside active cavern bounds (12..44)
     std::array<std::uint8_t, kCells> open{};

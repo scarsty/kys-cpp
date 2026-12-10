@@ -383,29 +383,6 @@ inline float paperFloatingTextAnchorZ()
     return 80.0f;
 }
 
-constexpr bool isPaperWallTile(int num)
-{
-    return (num >= 701 && num <= 1139)
-        || (num >= 1410 && num <= 1436)
-        || (num >= 1505 && num <= 1621)
-        || (num >= 1816 && num <= 1849)
-        || (num >= 2116 && num <= 2144)
-        || (num >= 2184 && num <= 2285);
-}
-
-constexpr float paperWallHeight(int num)
-{
-    if (num >= 1410 && num <= 1436)
-    {
-        return 36.0f;
-    }
-    if (num >= 976 && num <= 982)
-    {
-        return 84.0f;
-    }
-    return 80.0f;
-}
-
 inline bool isBiomeKitCaveRock(const KysChess::BiomeKitCellLayers& cell)
 {
     return cell.foregroundPrimary.pack == KysChess::BiomeKitPack::MountainCave
@@ -413,17 +390,13 @@ inline bool isBiomeKitCaveRock(const KysChess::BiomeKitCellLayers& cell)
         && cell.foregroundPrimary.spriteId < KysChess::CaveKitSprite::kCaveCliffBase + 16;
 }
 
-inline float paperCellWallHeight(int tile, const KysChess::BiomeKitCellLayers* kitCell)
+inline float paperCellWallHeight(const KysChess::BiomeKitCellLayers* kitCell)
 {
-    if (kitCell && kitCell->paperRail.valid())
+    if (!kitCell || kitCell->paperRail.valid())
     {
         return 0.0f;
     }
-    if (kitCell && isBiomeKitCaveRock(*kitCell))
-    {
-        return 84.0f;
-    }
-    return isPaperWallTile(tile) ? paperWallHeight(tile) : 0.0f;
+    return kitCell->paperWallHeight;
 }
 
 // Half-cell [ix-0.5, ix+0.5] x [iy-0.5, iy+0.5] diamond corners matching battleIsometricGridPosition rounding.

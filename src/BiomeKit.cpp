@@ -411,6 +411,15 @@ bool hasBiomeKitBattlefield(int battlefieldId)
     }
 }
 
+bool hasBiomeKitBattlefield(const ChessBattlefieldDefinition& battlefield)
+{
+    if (battlefield.biomeArchetype != ChessBattlefieldBiomeArchetype::Auto)
+    {
+        return true;
+    }
+    return hasBiomeKitBattlefield(battlefield.id);
+}
+
 std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(int battlefieldId)
 {
     switch (battlefieldId)
@@ -436,6 +445,20 @@ std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(int battlefieldId)
     default:
         return {};
     }
+}
+
+std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(const ChessBattlefieldDefinition& battlefield)
+{
+    switch (battlefield.biomeArchetype)
+    {
+    case ChessBattlefieldBiomeArchetype::PalaceCourtyard:
+        return { BiomeKitPack::PalaceEstate, BiomeKitPack::SharedNature };
+    case ChessBattlefieldBiomeArchetype::MountainCave:
+        return { BiomeKitPack::MountainCave, BiomeKitPack::SharedNature };
+    case ChessBattlefieldBiomeArchetype::Auto:
+        return requiredBiomeKitPacksForBattlefield(battlefield.id);
+    }
+    return {};
 }
 
 bool hasBiomeKitSubMap(int submapId)
@@ -473,20 +496,26 @@ BiomeKitSpriteRef resolveSubMapEventBiomeKitSprite(int submapId, int eventPicTil
 
 std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefieldDefinition& battlefield)
 {
-    if (!hasBiomeKitBattlefield(battlefield.id))
+    if (!hasBiomeKitBattlefield(battlefield))
     {
         return std::nullopt;
     }
     assert(battlefield.layers.size() >= static_cast<std::size_t>(kCells * 2));
 
     BiomeKitScenePlan plan;
-    plan.requiredPacks = requiredBiomeKitPacksForBattlefield(battlefield.id);
+    plan.requiredPacks = requiredBiomeKitPacksForBattlefield(battlefield);
     plan.cells.assign(kCells, BiomeKitCellLayers{});
 
     std::array<GroundKind, kCells> groundKind{};
     std::array<StructureKind, kCells> structKind{};
+    std::array<bool, kCells> isPillarCell{};
+    std::array<bool, kCells> isTallPillarCell{};
     std::array<bool, kCells> claimed{};
-    const bool riverside = battlefield.id == ChessRiversideMap::BattlefieldId;
+    const int authoredId = (battlefield.biomeArchetype == ChessBattlefieldBiomeArchetype::Auto) ? battlefield.id : -1;
+    const bool riverside = (authoredId == ChessRiversideMap::BattlefieldId);
+    const bool mountainCave = battlefield.biomeArchetype == ChessBattlefieldBiomeArchetype::MountainCave
+        || (authoredId == 16);
+    const bool snowMountain = (authoredId == 0);
 
     auto earthTile = [&](int x, int y) -> int { return battlefield.layers[idx(x, y)] / 2; };
     auto bldgTile = [&](int x, int y) -> int { return battlefield.layers[kCells + idx(x, y)] / 2; };
@@ -510,14 +539,14 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 groundKind[cell] = GroundKind::RiverFord;
             }
-            else if (battlefield.id == 0)
+            else if (snowMountain)
             {
                 if (e > 0)
                 {
                     groundKind[cell] = GroundKind::Snow;
                 }
             }
-            else if (battlefield.id == 16)
+            else if (mountainCave)
             {
                 if (e > 0)
                 {
@@ -534,7 +563,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
             else if (isCourtyardTile(e))
             {
-                if (battlefield.id == 21)
+                if (authoredId == 21)
                 {
                     // Field 21 PvP Arena: warm carved tournament stage inside the marble balustrade (x=21..40, y=21..38),
                     // framed by cool bluestone paving outside.
@@ -546,23 +575,23 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                     groundKind[cell] = GroundKind::Courtyard;
                 }
             }
-            else if (battlefield.id == 5 && e > 0 && x >= 14 && x <= 43 && y >= 15 && y <= 44)
+            else if (authoredId == 5 && e > 0 && x >= 14 && x <= 43 && y >= 15 && y <= 44)
             {
                 // Field 5 Kongtong Whitewall: pave the entire monastery courtyard enclosure in cool misty bluestone.
                 groundKind[cell] = GroundKind::Bluestone;
             }
-            else if (battlefield.id == 8 && e > 0 && x >= 14 && x <= 43 && y >= 15 && y <= 44 && !(x > 37 && y > 36))
+            else if (authoredId == 8 && e > 0 && x >= 14 && x <= 43 && y >= 15 && y <= 44 && !(x > 37 && y > 36))
             {
                 // Field 8 Shaolin Temple: pave the entire courtyard inside the vermilion walls in warm temple flagstones,
                 // keeping the outer front lawn outside the plaque gate (x > 37, y > 36) as grass and loam.
                 groundKind[cell] = GroundKind::TempleStone;
             }
-            else if (battlefield.id == 10 && e > 0 && x >= 19 && x <= 41 && y >= 13 && y <= 41)
+            else if (authoredId == 10 && e > 0 && x >= 19 && x <= 41 && y >= 13 && y <= 41)
             {
                 // Field 10 Taishan Sect: pave the summit courtyard inside the terracotta walls in alpine granite slabs.
                 groundKind[cell] = GroundKind::GraniteRidge;
             }
-            else if (battlefield.id == 8 && e >= 37 && e <= 69)
+            else if (authoredId == 8 && e >= 37 && e <= 69)
             {
                 groundKind[cell] = GroundKind::Loam;
             }
@@ -581,16 +610,16 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 plan.cells[cell].occupied = true;
             }
-            if (battlefield.id == 16)
+            if (mountainCave)
             {
-                if ((b >= 1862 && b <= 1941) || (e == 0 && b == 0))
+                if ((b >= 1862 && b <= 1941) || b == 1818 || (e == 0 && b == 0))
                 {
                     structKind[cell] = StructureKind::CaveRock;
                     plan.cells[cell].occupied = true;
                 }
                 continue;
             }
-            if (battlefield.id == 0)
+            if (snowMountain)
             {
                 continue;
             }
@@ -634,7 +663,10 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             else if (isPillarTile(b))
             {
                 structKind[cell] = StructureKind::Pillar;
+                isPillarCell[cell] = true;
+                isTallPillarCell[cell] = (b >= 976 && b <= 982);
                 plan.cells[cell].foregroundSecondary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kWallFinial };
+                plan.cells[cell].paperWallCapProp = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarFinial };
                 claimed[cell] = true;
             }
         }
@@ -768,7 +800,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 plan.cells[cell].ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
                 BiomeKitSpriteRef ov;
-                if (battlefield.id == 8)
+                if (authoredId == 8)
                 {
                     ov = soilBlobSprite(
                         BiomeKitPack::MountainSect,
@@ -956,39 +988,66 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                     ? (CaveKitSprite::kCaveCapBase + (x % 4) + (y % 4) * 4)
                     : (CaveKitSprite::kCaveCliffBase + bm);
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainCave, spriteId };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCliffSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCap };
+                plan.cells[cell].paperWallHeight = 84.0f;
                 break;
             }
             case StructureKind::InteriorWall:
             {
                 const int bm = structureMask(structKind, x, y, isHallStructural);
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kIntWallBase + bm };
+                plan.cells[cell].paperWallSide = {
+                    BiomeKitPack::PalaceEstate,
+                    isPillarCell[cell] ? PalaceKitSprite::kPaperPillarSide : PalaceKitSprite::kPaperIntWallSide,
+                };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntWallCap };
+                plan.cells[cell].paperWallHeight = isTallPillarCell[cell] ? 84.0f : 80.0f;
                 break;
             }
             case StructureKind::StoneHallWall:
             {
                 const int bm = structureMask(structKind, x, y, isHallStructural);
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kStoneHallWallBase + bm };
+                plan.cells[cell].paperWallSide = isPillarCell[cell]
+                    ? BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarSide }
+                    : BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperStoneHallWallSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::MountainSect, SectKitSprite::kPaperStoneHallWallCap };
+                plan.cells[cell].paperWallHeight = isTallPillarCell[cell] ? 84.0f : 80.0f;
                 break;
             }
             case StructureKind::InteriorDoorEw:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kIntDoorEw };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntDoorSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntWallCap };
+                plan.cells[cell].paperWallHeight = 80.0f;
                 break;
             case StructureKind::InteriorDoorNs:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kIntDoorNs };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntDoorSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntWallCap };
+                plan.cells[cell].paperWallHeight = 80.0f;
                 break;
             case StructureKind::WhiteWall:
             {
                 const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::WhiteWall; });
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kWhiteWallBase + bm };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::MountainSect, SectKitSprite::kPaperWhiteWallSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::MountainSect, SectKitSprite::kPaperWhiteWallCap };
+                plan.cells[cell].paperWallHeight = 80.0f;
                 break;
             }
             case StructureKind::ShaolinWall:
             {
                 const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::ShaolinWall; });
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kShaolinWallBase + bm };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::MountainSect, SectKitSprite::kPaperShaolinWallSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::MountainSect, SectKitSprite::kPaperShaolinWallCap };
+                plan.cells[cell].paperWallHeight = 80.0f;
                 if (bldgTile(x, y) == 2186)
                 {
                     plan.cells[cell].foregroundSecondary = { BiomeKitPack::MountainSect, SectKitSprite::kShaolinPlaque };
+                    plan.cells[cell].paperWallEastOverlay = { BiomeKitPack::MountainSect, SectKitSprite::kPaperShaolinPlaque };
                 }
                 break;
             }
@@ -996,6 +1055,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::TerracottaWall; });
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kTerracottaWallBase + bm };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::MountainSect, SectKitSprite::kPaperTerracottaWallSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::MountainSect, SectKitSprite::kPaperTerracottaWallCap };
+                plan.cells[cell].paperWallHeight = 80.0f;
                 break;
             }
             case StructureKind::WoodFence:
@@ -1006,6 +1068,12 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 {
                     assert(bm == 2 || bm == 8 || bm == 10);
                     plan.cells[cell].paperRail = { BiomeKitPack::Riverside, RiversideKitSprite::kPaperRailBase + bm };
+                }
+                else
+                {
+                    plan.cells[cell].paperWallSide = { BiomeKitPack::MountainSect, SectKitSprite::kPaperWoodFenceSide };
+                    plan.cells[cell].paperWallCap = { BiomeKitPack::MountainSect, SectKitSprite::kPaperWoodFenceCap };
+                    plan.cells[cell].paperWallHeight = 36.0f;
                 }
                 break;
             }
@@ -1024,6 +1092,9 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                     spriteId = PalaceKitSprite::kBalustradeEwSpan;
                 }
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::PalaceEstate, spriteId };
+                plan.cells[cell].paperWallSide = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperBalustradeSide };
+                plan.cells[cell].paperWallCap = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperBalustradeCap };
+                plan.cells[cell].paperWallHeight = 36.0f;
                 break;
             }
             default:
@@ -1032,13 +1103,13 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
         }
     }
 
-    if (battlefield.id == 16)
+    if (authoredId == 16)
     {
         return plan;
     }
 
     // 4. Resolve cohesive multi-tile hero prefabs dynamically from classic anchor tiles.
-    if (battlefield.id != 0)
+    if (!snowMountain && !mountainCave)
     {
         for (int y = 0; y < kGrid; ++y)
         {
@@ -1259,7 +1330,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 ref = { BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + b - ChessRiversideMap::ShorePropTileBase };
             }
-            else if (battlefield.id == 0)
+            else if (snowMountain)
             {
                 switch (b)
                 {
@@ -1322,7 +1393,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             else if ((b >= 1400 && b <= 1405) || b == 1622)
             {
                 if ((riverside && b == 1404)
-                    || ((battlefield.id == 4 || battlefield.id == 8) && ((x * 5 + y * 7) % 3 != 0)))
+                    || ((authoredId == 4 || authoredId == 8) && ((x * 5 + y * 7) % 3 != 0)))
                 {
                     ref = {
                         BiomeKitPack::MountainSect,
@@ -1359,7 +1430,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
             else if (b == 1487 || b == 1488)
             {
-                if (battlefield.id == 8 && b == 1487)
+                if (authoredId == 8 && b == 1487)
                 {
                     ref = { BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron };
                 }
@@ -1370,7 +1441,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
             else if (b == 1491 || b == 1494 || b == 1389)
             {
-                if (battlefield.id == 8 && b == 1494)
+                if (authoredId == 8 && b == 1494)
                 {
                     ref = { BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron };
                 }
@@ -1381,11 +1452,11 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
             else if ((b >= 1170 && b <= 1194) || (b >= 1486 && b <= 1500))
             {
-                if (battlefield.id == 4 && (b == 1495 || b == 1500 || b == 1492))
+                if (authoredId == 4 && (b == 1495 || b == 1500 || b == 1492))
                 {
                     ref = { BiomeKitPack::MountainSect, SectKitSprite::kTrainingDummy };
                 }
-                else if (battlefield.id == 8 && b == 1182)
+                else if (authoredId == 8 && b == 1182)
                 {
                     ref = { BiomeKitPack::MountainSect, SectKitSprite::kBronzeCauldron };
                 }
@@ -1474,7 +1545,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                     break;
                 case 1310:
                 case 1312:
-                    if (battlefield.id == 21)
+                    if (authoredId == 21)
                     {
                         ref = {
                             BiomeKitPack::MountainSect,

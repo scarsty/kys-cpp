@@ -310,6 +310,20 @@ bool hasWalkableCavernFloorNear(const BiomeKitScenePlan* plan, int cx, int cy)
 
 }    // namespace
 
+BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(const ChessBattlefieldDefinition& battlefield)
+{
+    switch (battlefield.biomeArchetype)
+    {
+    case ChessBattlefieldBiomeArchetype::MountainCave:
+        return profileForBattlefield(16);
+    case ChessBattlefieldBiomeArchetype::PalaceCourtyard:
+        return profileForBattlefield(23);
+    case ChessBattlefieldBiomeArchetype::Auto:
+        return profileForBattlefield(battlefield.id);
+    }
+    return profileForBattlefield(battlefield.id);
+}
+
 BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldId)
 {
     BattleAtmosphereProfile p;

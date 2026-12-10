@@ -572,7 +572,7 @@ void BattleSceneHades::setID(int id)
     const auto battlefield = content.battlefields().find(battlefieldId);
     assert(battlefield != content.battlefields().end());
     battle_map_.loadBattlefield(battlefield->second);
-    battle_atmosphere_.configure(battlefieldId);
+    battle_atmosphere_.configure(battlefield->second);
 }
 
 bool BattleSceneHades::isManualCameraEnabled() const
@@ -870,16 +870,23 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
     y_ = 0;
     if (paperView)
     {
-        if (battle_map_.ensurePaperEarthTexture(render_center_x_, render_center_y_))
-        {
-            paper_ground_grid_.positions.clear();
-            paper_ground_projection_.reset();
-            paper_ground_layer_ready_ = false;
-        }
-        // Paper view requires the baked earth_base terrain texture; stay in Classic when the renderer cannot allocate it.
-        if (!Engine::getInstance()->getTexture("earth_base"))
+        // Paper view requires a BiomeKit battlefield and the baked earth_base terrain texture.
+        if (!battle_map_.biomeKitPlan())
         {
             active_paper_battle_view_ = false;
+        }
+        else
+        {
+            if (battle_map_.ensurePaperEarthTexture(render_center_x_, render_center_y_))
+            {
+                paper_ground_grid_.positions.clear();
+                paper_ground_projection_.reset();
+                paper_ground_layer_ready_ = false;
+            }
+            if (!Engine::getInstance()->getTexture("earth_base"))
+            {
+                active_paper_battle_view_ = false;
+            }
         }
     }
     if (active_paper_battle_view_)
@@ -2417,77 +2424,8 @@ TextureWarpper* tryLoadReadyTexture(TextureManager* textures, const char* groupN
 }
 }    // namespace
 
-TextureWarpper* BattleSceneHades::getPaperWallTexture(int tile)
-{
-    auto it = paper_wall_texture_cache_.find(tile);
-    if (it != paper_wall_texture_cache_.end())
-    {
-        return it->second;
-    }
-
-    auto* textures = TextureManager::getInstance();
-    bool stillLoading = false;
-    if (auto* hdTex = tryLoadReadyTexture(textures, "paper-wall-hd", tile, stillLoading))
-    {
-        paper_wall_texture_cache_[tile] = hdTex;
-        return hdTex;
-    }
-    if (stillLoading)
-    {
-        return nullptr;
-    }
-    auto* tex = tryLoadReadyTexture(textures, "paper-wall-texture", tile, stillLoading);
-    if (stillLoading)
-    {
-        return nullptr;
-    }
-    paper_wall_texture_cache_[tile] = tex;
-    return tex;
-}
-
 void BattleSceneHades::updatePaperBuildings(Point cameraCell)
 {
-    auto* engine = Engine::getInstance();
-    auto* wallTexture = engine->getTexture("paper-wall-edge");
-    if (!paper_wall_edge_ready_ || !wallTexture)
-    {
-        engine->createRenderedTexture("paper-wall-edge", 16, 16);
-        wallTexture = engine->getTexture("paper-wall-edge");
-        if (wallTexture)
-        {
-            auto previousTarget = engine->getRenderTarget();
-            engine->setRenderTarget(wallTexture);
-            engine->fillColor({ 70, 62, 50, 235 }, 0, 0, 16, 16, BLENDMODE_NONE);
-            engine->fillColor({ 94, 84, 66, 235 }, 0, 1, 16, 1, BLENDMODE_NONE);
-            engine->fillColor({ 47, 42, 35, 235 }, 0, 4, 16, 1, BLENDMODE_NONE);
-            engine->fillColor({ 88, 78, 61, 235 }, 0, 8, 16, 1, BLENDMODE_NONE);
-            engine->fillColor({ 42, 37, 31, 235 }, 0, 12, 16, 1, BLENDMODE_NONE);
-            engine->fillColor({ 104, 92, 72, 210 }, 0, 15, 16, 1, BLENDMODE_NONE);
-            engine->setRenderTarget(previousTarget);
-            paper_wall_edge_ready_ = true;
-        }
-    }
-
-    auto* caveWallTexture = engine->getTexture("paper-cave-wall-edge");
-    if (!paper_cave_wall_edge_ready_ || !caveWallTexture)
-    {
-        engine->createRenderedTexture("paper-cave-wall-edge", 16, 16);
-        caveWallTexture = engine->getTexture("paper-cave-wall-edge");
-        if (caveWallTexture)
-        {
-            auto previousTarget = engine->getRenderTarget();
-            engine->setRenderTarget(caveWallTexture);
-            engine->fillColor({ 36, 38, 46, 255 }, 0, 0, 16, 16, BLENDMODE_NONE);
-            engine->fillColor({ 56, 60, 72, 255 }, 0, 0, 16, 2, BLENDMODE_NONE);
-            engine->fillColor({ 26, 28, 34, 255 }, 0, 4, 16, 2, BLENDMODE_NONE);
-            engine->fillColor({ 48, 51, 62, 255 }, 0, 8, 16, 2, BLENDMODE_NONE);
-            engine->fillColor({ 22, 24, 30, 255 }, 0, 12, 16, 2, BLENDMODE_NONE);
-            engine->fillColor({ 42, 45, 54, 255 }, 0, 14, 16, 2, BLENDMODE_NONE);
-            engine->setRenderTarget(previousTarget);
-            paper_cave_wall_edge_ready_ = true;
-        }
-    }
-
     if (paper_building_center_ && paper_building_center_->x == cameraCell.x && paper_building_center_->y == cameraCell.y)
     {
         return;
@@ -2495,88 +2433,43 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
     paper_building_center_ = cameraCell;
     paper_static_sprites_.clear();
 
-    const int buildingMargin = 8;
     const auto* kitPlan = battle_map_.biomeKitPlan();
-    auto paperBuildingTileAt = [&](int x, int y) -> int
-    {
-        if (battle_map_.isOutLine(x, y))
-        {
-            return 0;
-        }
-        const int rawTile = battle_map_.buildingLayer().data(x, y) / 2;
-        if (kitPlan)
-        {
-            const auto& cell = kitPlan->at(x, y);
-            // Extrude BiomeKit-closed stone balustrade/wood fence corners and filled cave voids so Paper matches collision.
-            if (rawTile <= 0 && cell.foregroundPrimary.pack == KysChess::BiomeKitPack::PalaceEstate
-                && cell.foregroundPrimary.spriteId >= KysChess::PalaceKitSprite::kBalustradeBase
-                && cell.foregroundPrimary.spriteId <= KysChess::PalaceKitSprite::kBalustradeEwSpan)
-            {
-                return 1412;
-            }
-            if (rawTile <= 0 && cell.foregroundPrimary.pack == KysChess::BiomeKitPack::MountainSect
-                && cell.foregroundPrimary.spriteId >= KysChess::SectKitSprite::kWoodFenceBase
-                && cell.foregroundPrimary.spriteId < KysChess::SectKitSprite::kWoodFenceBase + 16)
-            {
-                return 1429;
-            }
-            // Skip ground-only replacements (e.g. stairs 1807) only when the baked overlay replaces the building.
-            if (rawTile > 0 && !cell.foregroundPrimary.valid() && cell.groundOverlay.valid()
-                && cell.classicReplacement == cell.groundOverlay
-                && battle_map_.hasBakedGroundOverlay(x, y))
-            {
-                return 0;
-            }
-        }
-        return rawTile;
-    };
+    assert(kitPlan);
+
+    const int buildingMargin = 8;
     auto kitCellAt = [&](int x, int y) -> const KysChess::BiomeKitCellLayers*
     {
         if (battle_map_.isOutLine(x, y)) return nullptr;
-        const auto* kitPlan = battle_map_.biomeKitPlan();
-        return kitPlan ? &kitPlan->at(x, y) : nullptr;
+        return &kitPlan->at(x, y);
     };
     auto wallHeightAt = [&](int x, int y) -> float
     {
-        return BattleSceneRenderMath::paperCellWallHeight(paperBuildingTileAt(x, y), kitCellAt(x, y));
+        return BattleSceneRenderMath::paperCellWallHeight(kitCellAt(x, y));
     };
+
+    auto* textures = TextureManager::getInstance();
     bool anyWallLoading = false;
-    auto populateWallSource = [&](PaperSprite& sprite, int tile, bool isCaveRock, bool topCap, float exposedRatio)
+    auto loadKitSprite = [&](KysChess::BiomeKitSpriteRef ref) -> TextureWarpper*
     {
-        if (isCaveRock)
-        {
-            const float sampleH = topCap ? 16.0f : 16.0f * exposedRatio;
-            sprite.texture = caveWallTexture ? caveWallTexture : wallTexture;
-            sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, sampleH }, FPoint{ 0, sampleH } };
-            return;
-        }
-        if (auto* tex = getPaperWallTexture(tile))
-        {
-            const auto origin = tex->sourceOrigin();
-            const float sampleH = topCap
-                ? std::max(2.0f, static_cast<float>(tex->h) * 0.04f)
-                : static_cast<float>(tex->h) * exposedRatio;
-            sprite.texture = tex->getTexture();
-            sprite.source = {
-                FPoint{ origin.x, origin.y },
-                FPoint{ origin.x + static_cast<float>(tex->w), origin.y },
-                FPoint{ origin.x + static_cast<float>(tex->w), origin.y + sampleH },
-                FPoint{ origin.x, origin.y + sampleH },
-            };
-        }
-        else
-        {
-            if (!paper_wall_texture_cache_.contains(tile)) anyWallLoading = true;
-            const float sampleH = topCap ? 16.0f : 16.0f * exposedRatio;
-            sprite.texture = wallTexture;
-            sprite.source = { FPoint{ 0, 0 }, FPoint{ 16, 0 }, FPoint{ 16, sampleH }, FPoint{ 0, sampleH } };
-        }
+        if (!ref.valid()) return nullptr;
+        return tryLoadReadyTexture(
+            textures, KysChess::biomeKitTextureGroup(ref.pack).data(), ref.spriteId, anyWallLoading);
     };
-    auto addWallEdge = [&](const Pointf& a, const Pointf& b, int tile, bool isCaveRock, float neighborHeight, float wallHeight)
+    auto addWallEdge = [&](const Pointf& a, const Pointf& b, TextureWarpper* tex, float neighborHeight,
+        float wallHeight, Color faceColor)
     {
+        if (!tex) return;
         const auto slice = BattleSceneRenderMath::computePaperWallEdgeSlice(neighborHeight, wallHeight, 1.0f);
+        const auto origin = tex->sourceOrigin();
+        const float sampleH = static_cast<float>(tex->h) * slice.uvBottomY;
         PaperSprite sprite;
-        populateWallSource(sprite, tile, isCaveRock, false, slice.uvBottomY);
+        sprite.texture = tex->getTexture();
+        sprite.source = {
+            FPoint{ origin.x, origin.y },
+            FPoint{ origin.x + static_cast<float>(tex->w), origin.y },
+            FPoint{ origin.x + static_cast<float>(tex->w), origin.y + sampleH },
+            FPoint{ origin.x, origin.y + sampleH },
+        };
         sprite.world = {
             Pointf{ a.x, a.y, slice.topZ },
             Pointf{ b.x, b.y, slice.topZ },
@@ -2584,14 +2477,24 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             Pointf{ a.x, a.y, slice.bottomZ },
         };
         sprite.hasQuad = true;
+        sprite.color = faceColor;
         sprite.sortAnchor = { (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, slice.sortZ };
         sprite.usePerspectiveMesh = true;
         paper_static_sprites_.push_back(sprite);
     };
-    auto addWallTopCap = [&](const Pointf& p00, const Pointf& p10, const Pointf& p11, const Pointf& p01, int tile, bool isCaveRock, float wallHeight)
+    auto addWallTopCap = [&](const Pointf& p00, const Pointf& p10, const Pointf& p11, const Pointf& p01,
+        TextureWarpper* tex, float wallHeight)
     {
+        if (!tex) return;
+        const auto origin = tex->sourceOrigin();
         PaperSprite sprite;
-        populateWallSource(sprite, tile, isCaveRock, true, 1.0f);
+        sprite.texture = tex->getTexture();
+        sprite.source = {
+            FPoint{ origin.x, origin.y },
+            FPoint{ origin.x + static_cast<float>(tex->w), origin.y },
+            FPoint{ origin.x + static_cast<float>(tex->w), origin.y + static_cast<float>(tex->h) },
+            FPoint{ origin.x, origin.y + static_cast<float>(tex->h) },
+        };
         sprite.world = {
             Pointf{ p00.x, p00.y, wallHeight },
             Pointf{ p10.x, p10.y, wallHeight },
@@ -2599,7 +2502,6 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             Pointf{ p01.x, p01.y, wallHeight },
         };
         sprite.hasQuad = true;
-        sprite.color = isCaveRock ? Color{ 168, 174, 190, 255 } : Color{ 230, 224, 214, 255 };
         sprite.sortAnchor = {
             (p00.x + p10.x + p11.x + p01.x) * 0.25f,
             (p00.y + p10.y + p11.y + p01.y) * 0.25f,
@@ -2609,7 +2511,6 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
         paper_static_sprites_.push_back(sprite);
     };
 
-    auto* textures = TextureManager::getInstance();
     for (int sum = -view_sum_region_ - buildingMargin; sum <= view_sum_region_ + 15 + buildingMargin; ++sum)
     {
         for (int i = -view_width_region_ - buildingMargin; i <= view_width_region_ + buildingMargin; ++i)
@@ -2617,13 +2518,10 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             const int ix = cameraCell.x + i + (sum / 2);
             const int iy = cameraCell.y - i + (sum - sum / 2);
             if (battle_map_.isOutLine(ix, iy)) continue;
-            const int tile = paperBuildingTileAt(ix, iy);
-            const auto* kitCell = kitCellAt(ix, iy);
-            if (kitCell && kitCell->paperRail.valid())
+            const auto& kitCell = kitPlan->at(ix, iy);
+            if (kitCell.paperRail.valid())
             {
-                const auto& ref = kitCell->paperRail;
-                if (auto* tex = tryLoadReadyTexture(
-                        textures, KysChess::biomeKitTextureGroup(ref.pack).data(), ref.spriteId, anyWallLoading))
+                if (auto* tex = loadKitSprite(kitCell.paperRail))
                 {
                     const auto center = battle_map_.pos45To90(ix, iy);
                     const Pointf halfSpan{ TILE_W * 0.5f, TILE_W * 0.5f, 0.0f };
@@ -2643,12 +2541,11 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                 }
                 continue;
             }
-            const bool isCaveRock = kitCell && BattleSceneRenderMath::isBiomeKitCaveRock(*kitCell);
-            const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(tile, kitCell);
+            const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(&kitCell);
             if (wallHeight > 0.0f)
             {
                 Pointf p00{}, p10{}, p11{}, p01{};
-                if (isCaveRock)
+                if (BattleSceneRenderMath::isBiomeKitCaveRock(kitCell))
                 {
                     const auto corners = BattleSceneRenderMath::paperCaveCellCorners(
                         ix, iy, COORD_COUNT, static_cast<float>(TILE_W));
@@ -2664,61 +2561,67 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
                     p01 = battle_map_.pos45To90(ix, iy + 1);
                     p11 = battle_map_.pos45To90(ix + 1, iy + 1);
                 }
-                if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight) addWallEdge(p00, p10, tile, isCaveRock, nh, wallHeight);
-                if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight) addWallEdge(p10, p11, tile, isCaveRock, nh, wallHeight);
-                if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight) addWallEdge(p11, p01, tile, isCaveRock, nh, wallHeight);
-                if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight) addWallEdge(p01, p00, tile, isCaveRock, nh, wallHeight);
-                addWallTopCap(p00, p10, p11, p01, tile, isCaveRock, wallHeight);
+                auto* sideTex = loadKitSprite(kitCell.paperWallSide);
+                auto* capTex = loadKitSprite(kitCell.paperWallCap.valid() ? kitCell.paperWallCap : kitCell.paperWallSide);
+                if (const float nh = wallHeightAt(ix, iy - 1); nh < wallHeight)
+                    addWallEdge(p00, p10, sideTex, nh, wallHeight, Color{ 222, 226, 236, 255 });
+                if (const float nh = wallHeightAt(ix + 1, iy); nh < wallHeight)
+                    addWallEdge(p10, p11, sideTex, nh, wallHeight, Color{ 210, 216, 228, 255 });
+                if (const float nh = wallHeightAt(ix, iy + 1); nh < wallHeight)
+                    addWallEdge(p11, p01, sideTex, nh, wallHeight, Color{ 255, 252, 246, 255 });
+                if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight)
+                    addWallEdge(p01, p00, sideTex, nh, wallHeight, Color{ 248, 246, 240, 255 });
+                addWallTopCap(p00, p10, p11, p01, capTex, wallHeight);
+                if (auto* overlayTex = loadKitSprite(kitCell.paperWallEastOverlay))
+                {
+                    const Pointf edgeDir = p11 - p10;
+                    const Pointf outward{ 0.70710678f, 0.70710678f, 0.0f };
+                    const Pointf leftPt = p10 - edgeDir * 0.75f + outward * 1.5f;
+                    const Pointf rightPt = p10 + edgeDir * 0.75f + outward * 1.5f;
+                    const float bottomZ = wallHeight * 0.42f;
+                    const float topZ = wallHeight * 0.80f;
+                    const auto origin = overlayTex->sourceOrigin();
+                    PaperSprite overlay;
+                    overlay.texture = overlayTex->getTexture();
+                    overlay.source = {
+                        origin, FPoint{ origin.x + overlayTex->w, origin.y },
+                        FPoint{ origin.x + overlayTex->w, origin.y + overlayTex->h }, FPoint{ origin.x, origin.y + overlayTex->h },
+                    };
+                    overlay.world = {
+                        Pointf{ leftPt.x, leftPt.y, topZ }, Pointf{ rightPt.x, rightPt.y, topZ },
+                        Pointf{ rightPt.x, rightPt.y, bottomZ }, Pointf{ leftPt.x, leftPt.y, bottomZ },
+                    };
+                    overlay.hasQuad = true;
+                    overlay.color = Color{ 224, 228, 236, 255 };
+                    overlay.sortAnchor = (leftPt + rightPt) * 0.5f + outward + Pointf{ 0.0f, 0.0f, (bottomZ + topZ) * 0.5f };
+                    overlay.usePerspectiveMesh = true;
+                    paper_static_sprites_.push_back(overlay);
+                }
+                if (auto* capPropTex = loadKitSprite(kitCell.paperWallCapProp))
+                {
+                    const Pointf capCenter{ (p00.x + p10.x + p11.x + p01.x) * 0.25f, (p00.y + p10.y + p11.y + p01.y) * 0.25f, wallHeight };
+                    PaperSprite finial;
+                    finial.tex = capPropTex;
+                    finial.spriteScale = KysChess::kBiomeKitSpriteScale;
+                    finial.anchor = capCenter;
+                    finial.sortAnchor = capCenter + Pointf{ 0.0f, 0.0f, 2.0f };
+                    finial.usePerspectiveMesh = true;
+                    paper_static_sprites_.push_back(finial);
+                }
                 continue;
             }
-            if (tile <= 0) continue;
-            TextureWarpper* tex = nullptr;
-            float spriteScale = 1.0f;
-            if (kitCell)
-            {
-                if (kitCell->foregroundPrimary.valid())
-                {
-                    const auto& ref = kitCell->foregroundPrimary;
-                    tex = tryLoadReadyTexture(
-                        textures, KysChess::biomeKitTextureGroup(ref.pack).data(), ref.spriteId, anyWallLoading);
-                    if (tex)
-                    {
-                        spriteScale = KysChess::kBiomeKitSpriteScale;
-                    }
-                }
-                else if (kitCell->classicReplacement.valid())
-                {
-                    // Suppress secondary classic fragments of uncut multi-tile BiomeKit props when the replacement is drawable.
-                    const auto& rep = kitCell->classicReplacement;
-                    if (tryLoadReadyTexture(
-                            textures, KysChess::biomeKitTextureGroup(rep.pack).data(), rep.spriteId, anyWallLoading))
-                    {
-                        continue;
-                    }
-                }
-            }
-            if (!tex)
-            {
-                tex = tryLoadReadyTexture(textures, "paper-props-hd", tile, anyWallLoading);
-            }
-            if (!tex)
-            {
-                tex = textures->getTexture("smap", tile);
-            }
-            if (tex)
+            if (!kitCell.foregroundPrimary.valid()) continue;
+            if (auto* tex = loadKitSprite(kitCell.foregroundPrimary))
             {
                 const auto anchor = battle_map_.pos45To90(ix, iy);
                 PaperSprite sprite;
                 sprite.tex = tex;
-                sprite.spriteScale = spriteScale;
+                sprite.spriteScale = KysChess::kBiomeKitSpriteScale;
                 sprite.anchor = anchor;
                 sprite.sortAnchor = anchor + Pointf{ 0, 18, 0 };
                 sprite.usePerspectiveMesh = true;
-                if (kitCell && kitCell->foregroundPrimary.valid())
-                {
-                    sprite.animationPhase = ix * 3 + iy * 5;
-                    sprite.castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(kitCell->foregroundPrimary);
-                }
+                sprite.animationPhase = ix * 3 + iy * 5;
+                sprite.castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(kitCell.foregroundPrimary);
                 paper_static_sprites_.push_back(sprite);
             }
         }
@@ -3579,6 +3482,10 @@ void BattleSceneHades::cycleBattleSpeed()
 
 void BattleSceneHades::togglePaperBattleView()
 {
+    if (!battle_map_.biomeKitPlan())
+    {
+        return;
+    }
     const bool nextPaperView = !active_paper_battle_view_;
     switchBattleViewMode(nextPaperView);
     auto* settings = SystemSettings::getInstance();
@@ -3687,7 +3594,7 @@ void BattleSceneHades::drawBattleControls()
         label(caption, 16, rect.x + (rect.w - textWidth) / 2, rect.y + 42, color, rect.w - 8);
     };
     drawControl(BattleControlId::Speed, speedText, Icon::Speed);
-    drawControl(BattleControlId::PaperView, paperViewText, active_paper_battle_view_ ? Icon::View3D : Icon::View2D, true, ControlTier::Secondary);
+    drawControl(BattleControlId::PaperView, paperViewText, active_paper_battle_view_ ? Icon::View3D : Icon::View2D, battle_map_.biomeKitPlan() != nullptr, ControlTier::Secondary);
     drawControl(BattleControlId::CameraMode, cameraModeText, camera_auto_center_ ? Icon::CameraFollow : Icon::CameraFree, true, ControlTier::Secondary);
     drawControl(BattleControlId::Log, "日誌", Icon::List);
     drawControl(BattleControlId::Pause, battle_paused_ ? "繼續" : "暫停", battle_paused_ ? Icon::Play : Icon::Pause, pauseEnabled || battle_paused_);
@@ -4315,9 +4222,10 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
 
     assert(view.session_transition_source_);
     view.battle_paused_ = false;
-    view.active_paper_battle_view_ = battleSceneInitialPaperView(
-        SystemSettings::getInstance()->data().paperBattleView,
-        view.session_transition_source_->state().options.positionSwapEnabled);
+    view.active_paper_battle_view_ = view.battle_map_.biomeKitPlan() != nullptr
+        && battleSceneInitialPaperView(
+            SystemSettings::getInstance()->data().paperBattleView,
+            view.session_transition_source_->state().options.positionSwapEnabled);
     view.camera_auto_center_ = !SystemSettings::getInstance()->data().manualCamera;
     view.paper_sky_.reset();
     view.paper_sky_.generateClouds();

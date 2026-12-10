@@ -1,4 +1,5 @@
 #include "BattleSceneRenderMath.h"
+#include "BiomeKit.h"
 #include "ChessProceduralArenaGenerator.h"
 
 #include <catch2/catch_approx.hpp>
@@ -264,15 +265,77 @@ TEST_CASE("Procedural arena generator honors exact spawn boundaries and fails on
     }
 }
 
-TEST_CASE("Paper 2.5D wall heights and adjacent edge slices prevent overlap with lower caps",
-    "[battle][scene_render_math][paper]")
+TEST_CASE("Procedural arenas resolve through BiomeKit for both Classic and Paper 2.5D",
+    "[battle][scene_render_math][paper][biome_kit]")
 {
-    CHECK(BattleSceneRenderMath::isPaperWallTile(915));
-    CHECK(BattleSceneRenderMath::paperWallHeight(915) == 80.0f);
-    CHECK(BattleSceneRenderMath::isPaperWallTile(979));
-    CHECK(BattleSceneRenderMath::paperWallHeight(979) == 84.0f);
-    CHECK(BattleSceneRenderMath::isPaperWallTile(1414));
-    CHECK(BattleSceneRenderMath::paperWallHeight(1414) == 36.0f);
+    const auto palace = ChessProceduralArenaGenerator::generate({
+        .seed = 42,
+        .biome = ProceduralArenaBiome::PalaceCourtyard,
+        .battlefieldId = 900,
+        .allySlots = 11,
+        .enemySlots = 15,
+    });
+    REQUIRE(palace.has_value());
+    CHECK(hasBiomeKitBattlefield(palace->battlefield));
+    const auto palacePlan = resolveBattlefieldBiomeKit(palace->battlefield);
+    REQUIRE(palacePlan.has_value());
+    bool sawWall = false;
+    bool sawPillar = false;
+    bool sawBalustrade = false;
+    bool sawProp = false;
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+        {
+            const auto& cell = palacePlan->at(x, y);
+            CHECK(cell.ground.valid());
+            const float h = BattleSceneRenderMath::paperCellWallHeight(&cell);
+            if (h == 80.0f && cell.paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntWallSide }) sawWall = true;
+            if (h == 84.0f && cell.paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarSide }) sawPillar = true;
+            if (h == 36.0f && cell.paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperBalustradeSide }) sawBalustrade = true;
+            if (h == 0.0f && cell.foregroundPrimary.valid()) sawProp = true;
+        }
+    }
+    CHECK(sawWall);
+    CHECK(sawPillar);
+    CHECK(sawBalustrade);
+    CHECK(sawProp);
+
+    const auto cave = ChessProceduralArenaGenerator::generate({
+        .seed = 99,
+        .biome = ProceduralArenaBiome::MountainCave,
+        .battlefieldId = 901,
+        .allySlots = 11,
+        .enemySlots = 15,
+    });
+    REQUIRE(cave.has_value());
+    CHECK(hasBiomeKitBattlefield(cave->battlefield));
+    const auto cavePlan = resolveBattlefieldBiomeKit(cave->battlefield);
+    REQUIRE(cavePlan.has_value());
+    bool sawCaveWall = false;
+    bool sawCaveBoulder = false;
+    for (int y = 0; y < 64; ++y)
+    {
+        for (int x = 0; x < 64; ++x)
+        {
+            const auto& cell = cavePlan->at(x, y);
+            CHECK(cell.ground.valid());
+            if (BattleSceneRenderMath::isBiomeKitCaveRock(cell))
+            {
+                CHECK(BattleSceneRenderMath::paperCellWallHeight(&cell) == 84.0f);
+                CHECK(cell.paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCliffSide });
+                CHECK(cell.paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCap });
+                sawCaveWall = true;
+            }
+            else if (cell.foregroundPrimary.valid())
+            {
+                CHECK(cell.foregroundPrimary.pack == BiomeKitPack::SharedNature);
+                sawCaveBoulder = true;
+            }
+        }
+    }
+    CHECK(sawCaveWall);
+    CHECK(sawCaveBoulder);
 
     const auto fullWall = BattleSceneRenderMath::computePaperWallEdgeSlice(0.0f, 80.0f, 256.0f);
     CHECK(fullWall.bottomZ == 0.0f);

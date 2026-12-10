@@ -1,13 +1,16 @@
 #include "BattleAtmosphereRenderer.h"
 
-void BattleAtmosphereRenderer::configure(int battlefieldId)
+void BattleAtmosphereRenderer::configure(const KysChess::ChessBattlefieldDefinition& battlefield)
 {
-    if (battlefield_id_ == battlefieldId && !textures_dirty_)
+    const int effectiveId = (battlefield.biomeArchetype == KysChess::ChessBattlefieldBiomeArchetype::MountainCave) ? 16
+        : (battlefield.biomeArchetype == KysChess::ChessBattlefieldBiomeArchetype::PalaceCourtyard) ? 23
+        : battlefield.id;
+    if (battlefield_id_ == effectiveId && !textures_dirty_)
     {
         return;
     }
-    battlefield_id_ = battlefieldId;
-    profile_ = KysChess::BattleAtmosphere::profileForBattlefield(battlefieldId);
+    battlefield_id_ = effectiveId;
+    profile_ = KysChess::BattleAtmosphere::profileForBattlefield(battlefield);
     textures_dirty_ = true;
     invalidateShadows();
 }

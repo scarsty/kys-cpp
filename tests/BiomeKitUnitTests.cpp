@@ -58,10 +58,10 @@ TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][bio
     CHECK(isBiomeKitTextureGroup("kit-mountain-sect"));
     CHECK(isBiomeKitTextureGroup("kit-palace-estate"));
     CHECK_FALSE(isBiomeKitTextureGroup("smap"));
-    CHECK(validateBiomeKitSchemaContent("biome-kit-v4"));
-    CHECK(validateBiomeKitSchemaContent("biome-kit-v4\r\n"));
+    CHECK(validateBiomeKitSchemaContent("biome-kit-v5"));
+    CHECK(validateBiomeKitSchemaContent("biome-kit-v5\r\n"));
     CHECK_FALSE(validateBiomeKitSchemaContent(""));
-    CHECK_FALSE(validateBiomeKitSchemaContent("biome-kit-v3\n"));
+    CHECK_FALSE(validateBiomeKitSchemaContent("biome-kit-v4\n"));
 
     // Paper 2.5D border extension remaps all MountainSect 4x4 ground sets (including bluestone, temple stone, granite, wood).
     CHECK(remapPeriodicBiomeKitGround({ BiomeKitPack::MountainSect, SectKitSprite::kGroundBluestoneBase + 3 }, 64, 32)
@@ -151,7 +151,7 @@ TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[
     CHECK_FALSE(terrain.canWalk(31, 25));
     CHECK(plan->at(31, 25).paperRail
         == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kPaperRailBase + 10});
-    CHECK(BattleSceneRenderMath::paperCellWallHeight(1430, &plan->at(31, 25)) == 0.0f);
+    CHECK(BattleSceneRenderMath::paperCellWallHeight(&plan->at(31, 25)) == 0.0f);
     CHECK(plan->at(26, 27).ground == blendedGround(26, 27));
     CHECK(plan->at(27, 27).ground == blendedGround(27, 27));
     CHECK(plan->at(36, 27).ground == blendedGround(36, 27));
@@ -712,11 +712,13 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         const auto plan = resolveBattlefieldBiomeKit(cave);
         REQUIRE(plan.has_value());
         CHECK_FALSE(BattleSceneRenderMath::isBiomeKitCaveRock(plan->at(30, 30)));
-        CHECK(BattleSceneRenderMath::paperCellWallHeight(0, &plan->at(30, 30)) == 0.0f);
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&plan->at(30, 30)) == 0.0f);
         CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(plan->at(31, 30)));
-        CHECK(BattleSceneRenderMath::paperCellWallHeight(1941, &plan->at(31, 30)) == 84.0f);
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&plan->at(31, 30)) == 84.0f);
+        CHECK(plan->at(31, 30).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCliffSide });
+        CHECK(plan->at(31, 30).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::MountainCave, CaveKitSprite::kPaperCaveCap });
         CHECK(BattleSceneRenderMath::isBiomeKitCaveRock(plan->at(29, 30)));
-        CHECK(BattleSceneRenderMath::paperCellWallHeight(0, &plan->at(29, 30)) == 84.0f);
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&plan->at(29, 30)) == 84.0f);
 
         // Half-cell cave cliff corners for (17,18) align its east face strictly to grid X = 17.5,
         // matching battleIsometricGridPosition rounding so walkable (18,18) center stays outside the cliff.
@@ -730,5 +732,66 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(rockCell.y == 18);
         CHECK(floorCell.x == 18);
         CHECK(floorCell.y == 18);
+    }
+
+    // All BiomeKit wall types expose semantic Paper 2.5D wall faces, caps, attachments, and heights without legacy tile lookup.
+    {
+        auto palace = makeEmptyBattlefield(23);
+        setBldg(palace, 10, 10, 915);     // Interior wall
+        setBldg(palace, 11, 10, 979);     // Tall corner pillar (84)
+        setBldg(palace, 12, 10, 1134);    // Interior door
+        setBldg(palace, 10, 14, 1414);    // Stone balustrade
+        const auto pPlan = resolveBattlefieldBiomeKit(palace);
+        REQUIRE(pPlan.has_value());
+        CHECK(pPlan->at(10, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntWallSide });
+        CHECK(pPlan->at(10, 10).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntWallCap });
+        CHECK_FALSE(pPlan->at(10, 10).paperWallCapProp.valid());
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&pPlan->at(10, 10)) == 80.0f);
+        CHECK(pPlan->at(11, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarSide });
+        CHECK(pPlan->at(11, 10).paperWallCapProp == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarFinial });
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&pPlan->at(11, 10)) == 84.0f);
+        CHECK(pPlan->at(12, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperIntDoorSide });
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&pPlan->at(12, 10)) == 80.0f);
+        CHECK(pPlan->at(10, 14).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperBalustradeSide });
+        CHECK(pPlan->at(10, 14).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperBalustradeCap });
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&pPlan->at(10, 14)) == 36.0f);
+
+        auto sect = makeEmptyBattlefield(20);
+        setBldg(sect, 10, 10, 872);     // WhiteWall
+        setBldg(sect, 12, 10, 2186);    // ShaolinWall with plaque
+        setBldg(sect, 14, 10, 809);     // TerracottaWall
+        setBldg(sect, 16, 10, 2121);    // StoneHallWall
+        setBldg(sect, 17, 10, 974);     // Flush-height Field 20 pillar (80)
+        setBldg(sect, 18, 10, 975);     // Flush-height Field 20 pillar (80)
+        setBldg(sect, 20, 10, 1430);    // WoodFence
+        const auto sPlan = resolveBattlefieldBiomeKit(sect);
+        REQUIRE(sPlan.has_value());
+        CHECK(sPlan->at(10, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperWhiteWallSide });
+        CHECK(sPlan->at(10, 10).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperWhiteWallCap });
+        CHECK(sPlan->at(12, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperShaolinWallSide });
+        CHECK(sPlan->at(12, 10).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperShaolinWallCap });
+        CHECK(sPlan->at(12, 10).paperWallEastOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperShaolinPlaque });
+        CHECK(sPlan->at(14, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperTerracottaWallSide });
+        CHECK(sPlan->at(14, 10).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperTerracottaWallCap });
+        CHECK(sPlan->at(16, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperStoneHallWallSide });
+        CHECK(sPlan->at(16, 10).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperStoneHallWallCap });
+        // Pillars 974 and 975 preserve their historical 80-unit height while using the pillar material and cap finial.
+        CHECK(sPlan->at(17, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarSide });
+        CHECK(sPlan->at(17, 10).paperWallCapProp == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarFinial });
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&sPlan->at(17, 10)) == 80.0f);
+        CHECK(sPlan->at(18, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaperPillarSide });
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&sPlan->at(18, 10)) == 80.0f);
+        CHECK(sPlan->at(20, 10).paperWallSide == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperWoodFenceSide });
+        CHECK(sPlan->at(20, 10).paperWallCap == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperWoodFenceCap });
+        CHECK(BattleSceneRenderMath::paperCellWallHeight(&sPlan->at(20, 10)) == 36.0f);
+
+        // Field 8 Shaolin Temple plaque at (37, 41) attaches to the East wall face in Paper 2.5D.
+        auto shaolin = makeEmptyBattlefield(8);
+        setBldg(shaolin, 37, 40, 2187);
+        setBldg(shaolin, 37, 41, 2186);
+        const auto shaolinPlan = resolveBattlefieldBiomeKit(shaolin);
+        REQUIRE(shaolinPlan.has_value());
+        CHECK(shaolinPlan->at(37, 41).paperWallEastOverlay == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kPaperShaolinPlaque });
+        CHECK_FALSE(shaolinPlan->at(37, 40).paperWallEastOverlay.valid());
     }
 }

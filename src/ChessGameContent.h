@@ -53,10 +53,18 @@ struct ChessItemDefinition
     auto operator<=>(const ChessItemDefinition&) const = default;
 };
 
+enum class ChessBattlefieldBiomeArchetype : std::uint8_t
+{
+    Auto,
+    PalaceCourtyard,
+    MountainCave,
+};
+
 struct ChessBattlefieldDefinition
 {
     int id = -1;
     std::vector<std::int16_t> layers;
+    ChessBattlefieldBiomeArchetype biomeArchetype = ChessBattlefieldBiomeArchetype::Auto;
 
     auto operator<=>(const ChessBattlefieldDefinition&) const = default;
 };

@@ -154,7 +154,6 @@ private:
     bool effectVisibleInFog(const BattleAttackEffect& effect, Pointf position) const;
     void drawClassicFog(const Rect& source, const Rect& destination);
     void updatePaperBuildings(Point cameraCell);
-    TextureWarpper* getPaperWallTexture(int tile);
     void drawPaperGround(const Camera& camera, Texture* texture);
     void drawPaperGroundAnimations(const Camera& camera, double timeSeconds);
     void renderPaperGroundMesh(const Camera& camera, Texture* texture);
@@ -214,9 +213,6 @@ private:
     std::vector<ClassicDrawInfo> classic_buildings_;
     std::vector<ClassicDrawInfo> classic_draw_infos_;
     std::optional<Point> classic_building_center_;
-    std::unordered_map<int, TextureWarpper*> paper_wall_texture_cache_;
-    bool paper_wall_edge_ready_{};
-    bool paper_cave_wall_edge_ready_{};
     std::optional<Point> paper_building_center_;
     std::vector<PaperSprite> paper_static_sprites_;
     std::vector<PaperSprite> paper_sprites_;

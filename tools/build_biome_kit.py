@@ -38,6 +38,63 @@ def encode_webp(im: Image.Image, quality: int) -> bytes:
     return buf.getvalue()
 
 
+def make_paper_wall_face(
+    rgb_or_rgba: np.ndarray,
+    out_w: int,
+    out_h: int,
+    backing_top: tuple[float, float, float] | None = None,
+    backing_bot: tuple[float, float, float] | None = None,
+    bottom_ao: float = 0.0,
+) -> tuple[Image.Image, tuple[int, int]]:
+    """Build an opaque Paper 2.5D wall face texture from an elevation crop."""
+    arr = rgb_or_rgba.astype(np.float32)
+    if arr.shape[2] == 4:
+        alpha = np.clip(arr[:, :, 3:4] / 255.0, 0.0, 1.0)
+        h = arr.shape[0]
+        t = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None, None]
+        top_c = np.array(backing_top or (56.0, 50.0, 44.0), dtype=np.float32)
+        bot_c = np.array(backing_bot or (36.0, 32.0, 28.0), dtype=np.float32)
+        bg = top_c * (1.0 - t) + bot_c * t
+        rgb = arr[:, :, :3] * alpha + bg * (1.0 - alpha)
+    else:
+        rgb = arr[:, :, :3].copy()
+
+    if bottom_ao > 0.0:
+        h = rgb.shape[0]
+        y_frac = np.linspace(0.0, 1.0, h, dtype=np.float32)
+        ao = 1.0 - np.clip((y_frac - 0.80) / 0.20, 0.0, 1.0) * bottom_ao
+        rgb *= ao[:, None, None]
+
+    out = np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+    im = Image.fromarray(out, "RGB").resize((out_w, out_h), Image.Resampling.LANCZOS).convert("RGBA")
+    return im, (0, 0)
+
+
+def make_paper_wall_cap(
+    rgb_patch: np.ndarray,
+    size: int = 64,
+    bevel_strength: float = 0.14,
+    tint_rgb: tuple[float, float, float] | None = None,
+) -> tuple[Image.Image, tuple[int, int]]:
+    """Build an opaque square Paper 2.5D wall top-cap texture with subtle edge bevel."""
+    rgb = rgb_patch[:, :, :3].astype(np.float32)
+    if tint_rgb is not None:
+        mean = np.maximum(1.0, rgb.mean(axis=(0, 1)))
+        rgb = rgb * (np.array(tint_rgb, dtype=np.float32) / mean)
+    im = Image.fromarray(np.clip(np.round(rgb), 0, 255).astype(np.uint8), "RGB").resize(
+        (size, size), Image.Resampling.LANCZOS
+    )
+    arr = np.asarray(im, dtype=np.float32)
+    if bevel_strength > 0.0:
+        yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
+        edge = np.minimum(np.minimum(xx, size - 1 - xx), np.minimum(yy, size - 1 - yy))
+        margin = max(2.0, size * 0.10)
+        factor = 1.0 - np.clip((margin - edge) / margin, 0.0, 1.0) * bevel_strength
+        arr *= factor[:, :, None]
+    out = np.clip(np.round(arr), 0, 255).astype(np.uint8)
+    return Image.fromarray(out, "RGB").convert("RGBA"), (0, 0)
+
+
 def sample_bilinear_wrap(img: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
     h, w = img.shape[:2]
     fx = (u % 1.0) * w - 0.5
@@ -1379,7 +1436,7 @@ def write_kit_zip(
         for fname, payload in encoded.items():
             zf.writestr(fname, payload)
         zf.writestr("index.txt", ("\n".join(index_lines) + "\n").encode("utf-8"))
-        zf.writestr("kit_schema.txt", b"biome-kit-v4\n")
+        zf.writestr("kit_schema.txt", b"biome-kit-v5\n")
     if out_zip.is_file():
         out_zip.unlink()
     tmp_zip.replace(out_zip)
@@ -1534,6 +1591,23 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
     marb = crop_scale_shadow(rt[:, wtb // 2 :], int(round(104 * scale)), 0.64, int(56 * scale), int(28 * scale), scale)
     sprites[219] = (banq[0], (banq[1][0], banq[1][1] + tile_h))
     sprites[220] = (marb[0], (marb[1][0], marb[1][1] + tile_h))
+
+    # 240..245: Paper 2.5D extruded wall faces & top caps from the same palace elevations
+    sprites[240] = make_paper_wall_face(int_rgba[126:756, 24:422, :3], 128, 200, bottom_ao=0.12)
+    sprites[241] = make_paper_wall_face(int_rgba[126:756, 468:876, :3], 128, 200, bottom_ao=0.12)
+    # Build a symmetrical architectural pier face from the palace timber column + carved cornice/plinth.
+    col_core = int_rgba[126:756, 427:465, :3]
+    col_jamb = int_rgba[126:756, 465:483, :3]
+    pier_face = np.concatenate([col_jamb[:, ::-1, :], col_core, col_jamb], axis=1)
+    sprites[242] = make_paper_wall_face(pier_face, 128, 208, bottom_ao=0.12)
+    sprites[243] = make_paper_wall_cap(int_rgba[128:156, 40:400, :3], size=64, tint_rgb=(108.0, 74.0, 52.0))
+    sprites[244] = make_paper_wall_face(
+        bal_rgba[356:756, 48:474, :], 128, 96,
+        backing_top=(96.0, 90.0, 82.0), backing_bot=(66.0, 61.0, 55.0), bottom_ao=0.14,
+    )
+    sprites[245] = make_paper_wall_cap(bal_rgba[360:380, 72:388, :3], size=64, tint_rgb=(228.0, 222.0, 211.0))
+    # 246: Upright pillar finial anchored at its base for Paper 2.5D pillar cap attachment (dy = cap_h/scale - 2).
+    sprites[246] = (pil_im, (cap_w // 2, cap_h - int(round(18 * scale))))
 
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 
@@ -2366,6 +2440,33 @@ def build_mountain_sect_pack(spec: dict, scale: int, quality: int) -> None:
     # while anchoring up-right across the center of (37,40) cleanly below the curved eaves.
     sprites[115] = (plq_im_out, (out_w // 2 - 40 * scale, out_h + 33 * scale))
 
+    # 400..409: Paper 2.5D extruded sect wall faces, wood fence face, & top caps
+    sprites[400] = make_paper_wall_face(walls_rgb[46:504, 100:400], 128, 200, bottom_ao=0.12)
+    sprites[401] = make_paper_wall_cap(walls_rgb[46:124, 100:400], size=64, bevel_strength=0.10)
+    sprites[402] = make_paper_wall_face(walls_rgb[40:504, 578:940], 128, 200, bottom_ao=0.12)
+    sprites[403] = make_paper_wall_cap(walls_rgb[40:124, 578:940], size=64, bevel_strength=0.10)
+    sprites[404] = make_paper_wall_face(walls_rgb[554:1014, 100:400], 128, 200, bottom_ao=0.12)
+    sprites[405] = make_paper_wall_cap(walls_rgb[554:626, 100:400], size=64, bevel_strength=0.10)
+    sprites[406] = make_paper_wall_face(walls_rgb[522:1014, 594:916], 128, 200, bottom_ao=0.12)
+    sprites[407] = make_paper_wall_cap(walls_rgb[524:544, 594:916], size=64, tint_rgb=(108.0, 74.0, 52.0))
+    sprites[408] = make_paper_wall_face(
+        pf_std[200:358, 42:468, :], 128, 96,
+        backing_top=(62.0, 44.0, 29.0), backing_bot=(40.0, 28.0, 18.0), bottom_ao=0.14,
+    )
+    # Sample strictly inside the opaque horizontal wood top rail (no transparent magenta border rows).
+    rail_band = pf_std[206:222, 90:420, :]
+    opaque_rows = np.where(rail_band[:, :, 3].min(axis=1) > 240)[0]
+    rail_rgb = rail_band[opaque_rows, :, :3] if len(opaque_rows) > 0 else pf_std[210:220, 90:420, :3]
+    sprites[409] = make_paper_wall_cap(rail_rgb, size=64, tint_rgb=(112.0, 78.0, 48.0))
+    # 410: Flat un-sheared Shaolin Temple plaque for Paper 2.5D wall-face attachment (no isometric skew).
+    flat_w, flat_h = 192, 72
+    yy_f, xx_f = np.mgrid[0:flat_h, 0:flat_w].astype(np.float32)
+    su_f = (xx_f + 0.5) / float(flat_w)
+    ny_f = (yy_f + 0.5) / float(flat_h)
+    sv_f = (su_f * (0.455 * ph_s) + ny_f * (0.545 * ph_s)) / float(ph_s)
+    flat_plq = sample_bilinear_clamp(plq_crop, su_f, sv_f, wrap_u=False)
+    sprites[410] = (Image.fromarray(np.clip(np.round(flat_plq), 0, 255).astype(np.uint8), "RGBA"), (0, 0))
+
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 
 
@@ -2424,6 +2525,13 @@ def build_mountain_cave_pack(spec: dict, scale: int, quality: int) -> None:
         sprites[16 + tx + ty * 4] = item
     for bm, item in cliff_tiles.items():
         sprites[32 + bm] = item
+
+    # 48..49: Paper 2.5D extruded basalt cliff face & obsidian rock cap
+    ah = atlas_rgb.shape[0]
+    cave_cliff_src = make_seamless_wrap(atlas_rgb[8 : ah // 2 - 12, :, :].astype(np.float32))
+    cave_cap_src = make_seamless_wrap(atlas_rgb[ah // 2 + 16 : ah - 8, :, :].astype(np.float32)) * 0.72
+    sprites[48] = make_paper_wall_face(cave_cliff_src[:, 128:448], 128, 208, bottom_ao=0.30)
+    sprites[49] = make_paper_wall_cap(cave_cap_src[:, 128:616], size=128, bevel_strength=0.08)
 
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 

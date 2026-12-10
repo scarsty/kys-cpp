@@ -1597,4 +1597,27 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         CHECK(fLong < 6);
         CHECK(fLongNext == (fLong + 1) % 6);
     }
+
+    // 9. Procedural arena biomeArchetype overrides numeric battlefield ID for atmosphere lighting selection.
+    {
+        ChessBattlefieldDefinition caveDef;
+        caveDef.id = 901;
+        caveDef.biomeArchetype = ChessBattlefieldBiomeArchetype::MountainCave;
+        const auto caveProfile = BattleAtmosphere::profileForBattlefield(caveDef);
+        CHECK(caveProfile.preset == BattleAtmospherePreset::TreasureCavern);
+        CHECK_FALSE(caveProfile.enableCloudShadows);
+        CHECK(caveProfile.weather == BattleWeatherKind::CavernDust);
+
+        ChessBattlefieldDefinition palaceDef;
+        palaceDef.id = 900;
+        palaceDef.biomeArchetype = ChessBattlefieldBiomeArchetype::PalaceCourtyard;
+        const auto palaceProfile = BattleAtmosphere::profileForBattlefield(palaceDef);
+        CHECK(palaceProfile.preset == BattleAtmospherePreset::SunlitCourtyard);
+        CHECK(palaceProfile.enableCloudShadows);
+
+        ChessBattlefieldDefinition autoCave;
+        autoCave.id = 16;
+        autoCave.biomeArchetype = ChessBattlefieldBiomeArchetype::Auto;
+        CHECK(BattleAtmosphere::profileForBattlefield(autoCave).preset == BattleAtmospherePreset::TreasureCavern);
+    }
 }

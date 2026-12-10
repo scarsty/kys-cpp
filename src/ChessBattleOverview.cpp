@@ -358,34 +358,26 @@ private:
         assert(terrain != session_.content().battlefields().end());
         const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
             Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
-        for (const auto& [group, id] : ScenePreloader::battlefieldAssets(terrain->second))
+        const bool kitBacked = KysChess::hasBiomeKitBattlefield(terrain->second);
+        if (!kitBacked)
         {
-            prefetch.texture(group, id);
-            textureLoad("戰場地形", group, id);
+            for (const auto& [group, id] : ScenePreloader::battlefieldAssets(terrain->second))
+            {
+                prefetch.texture(group, id);
+                textureLoad("戰場地形", group, id);
+            }
         }
-        for (const auto pack : KysChess::requiredBiomeKitPacksForBattlefield(battlefield))
+        for (const auto pack : KysChess::requiredBiomeKitPacksForBattlefield(terrain->second))
         {
             const std::string group(KysChess::biomeKitTextureGroup(pack));
             prefetch.texture(group);
             textureGroupLoad("場景模組", group, ScenePreloader::LoadPolicy::Required);
         }
-        if (fullMapEarthSupported)
+        if (fullMapEarthSupported && kitBacked && SystemSettings::getInstance()->data().paperBattleView)
         {
-            prefetch.texture("paper-wall-hd");
-            textureGroupLoad("高清牆面", "paper-wall-hd", ScenePreloader::LoadPolicy::Required);
-            prefetch.texture("paper-props-hd");
-            textureGroupLoad("高清擺件", "paper-props-hd", ScenePreloader::LoadPolicy::Required);
-            if (SystemSettings::getInstance()->data().paperBattleView)
-            {
-                // Paper sky and legacy paper walls have built-in fallbacks if unavailable.
-                prefetch.texture(PaperSky::PanoramaGroup, 0);
-                textureLoad("戰場天空", PaperSky::PanoramaGroup, 0, ScenePreloader::LoadPolicy::Optional);
-                for (const int wallId : ScenePreloader::battlefieldPaperWallAssets(terrain->second))
-                {
-                    prefetch.texture("paper-wall-texture", wallId);
-                    textureLoad("戰場牆面", "paper-wall-texture", wallId, ScenePreloader::LoadPolicy::Optional);
-                }
-            }
+            // Paper sky has a built-in gradient fallback if unavailable.
+            prefetch.texture(PaperSky::PanoramaGroup, 0);
+            textureLoad("戰場天空", PaperSky::PanoramaGroup, 0, ScenePreloader::LoadPolicy::Optional);
         }
         battleMusicId_ = session_.state().preparedBattle->kind == PreparedChessBattleKind::Standalone
             ? map->second.musicId

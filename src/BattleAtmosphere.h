@@ -454,6 +454,7 @@ public:
     }
 
     static BattleAtmosphereProfile profileForBattlefield(int battlefieldId);
+    static BattleAtmosphereProfile profileForBattlefield(const ChessBattlefieldDefinition& battlefield);
     static BattleAtmosphereProfile profileForSubMap(int submapId);
     static BattleAtmosphereDynamicState evaluateDynamicState(
         const BattleAtmosphereProfile& profile,

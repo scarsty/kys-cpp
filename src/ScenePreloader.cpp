@@ -689,24 +689,6 @@ std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::Chess
     return assets;
 }
 
-std::vector<int> battlefieldPaperWallAssets(const KysChess::ChessBattlefieldDefinition& battlefield)
-{
-    const std::size_t layerCells = static_cast<std::size_t>(BATTLEMAP_COORD_COUNT) * BATTLEMAP_COORD_COUNT;
-    assert(battlefield.layers.size() == layerCells * 2);
-    std::unordered_set<int> wallIds;
-    for (std::size_t i = layerCells; i < layerCells * 2; ++i)
-    {
-        const int id = battlefield.layers[i] / 2;
-        if (id > 0 && BattleSceneRenderMath::isPaperWallTile(id))
-        {
-            wallIds.insert(id);
-        }
-    }
-    std::vector<int> result(wallIds.begin(), wallIds.end());
-    std::sort(result.begin(), result.end());
-    return result;
-}
-
 Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))
 {
 }

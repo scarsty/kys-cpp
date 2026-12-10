@@ -14,7 +14,7 @@ namespace KysChess
 
 inline constexpr float kBiomeKitSpriteScale = 0.5f;
 inline constexpr std::string_view kBiomeKitSchemaFilename = "kit_schema.txt";
-inline constexpr std::string_view kBiomeKitExpectedSchemaTag = "biome-kit-v4";
+inline constexpr std::string_view kBiomeKitExpectedSchemaTag = "biome-kit-v5";
 inline constexpr int kFullMapEarthCanvasWidth = 64 * 36 * 2;
 inline constexpr int kFullMapEarthCanvasHeight = 64 * 18 * 2;
 
@@ -94,6 +94,13 @@ inline constexpr int kTeaTableXFront = 224;
 inline constexpr int kThroneXBack = 225;
 inline constexpr int kThroneXFront = 226;
 inline constexpr int kWallFinial = 227;
+inline constexpr int kPaperIntWallSide = 240;
+inline constexpr int kPaperIntDoorSide = 241;
+inline constexpr int kPaperPillarSide = 242;
+inline constexpr int kPaperIntWallCap = 243;
+inline constexpr int kPaperBalustradeSide = 244;
+inline constexpr int kPaperBalustradeCap = 245;
+inline constexpr int kPaperPillarFinial = 246;
 }    // namespace PalaceKitSprite
 
 namespace NatureKitSprite
@@ -181,6 +188,17 @@ inline constexpr int kTreeGinkgoFlip = 386;              // Golden autumn ginkgo
 inline constexpr int kWarBanner = 387;                   // Crimson-and-gold martial arts tournament war banner
 inline constexpr int kWarBannerFlip = 388;               // War banner (flipped)
 inline constexpr int kTrainingDummy = 389;               // Wooden murenzhuang martial arts training dummy
+inline constexpr int kPaperWhiteWallSide = 400;
+inline constexpr int kPaperWhiteWallCap = 401;
+inline constexpr int kPaperShaolinWallSide = 402;
+inline constexpr int kPaperShaolinWallCap = 403;
+inline constexpr int kPaperTerracottaWallSide = 404;
+inline constexpr int kPaperTerracottaWallCap = 405;
+inline constexpr int kPaperStoneHallWallSide = 406;
+inline constexpr int kPaperStoneHallWallCap = 407;
+inline constexpr int kPaperWoodFenceSide = 408;
+inline constexpr int kPaperWoodFenceCap = 409;
+inline constexpr int kPaperShaolinPlaque = 410;
 }    // namespace SectKitSprite
 
 namespace SnowKitSprite
@@ -204,6 +222,8 @@ namespace CaveKitSprite
 inline constexpr int kGroundCaveFloorBase = 0;    // 0..15 (4x4 periodic basalt flagstones)
 inline constexpr int kCaveCapBase = 16;           // 16..31 (4x4 periodic elevated obsidian cap)
 inline constexpr int kCaveCliffBase = 32;         // 32..47 (NESW bitmask 0..15 cliff walls)
+inline constexpr int kPaperCaveCliffSide = 48;    // Paper 2.5D basalt cliff side elevation
+inline constexpr int kPaperCaveCap = 49;          // Paper 2.5D obsidian rock top cap
 }    // namespace CaveKitSprite
 
 namespace RiversideKitSprite
@@ -236,6 +256,11 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef foregroundPrimary;
     BiomeKitSpriteRef foregroundSecondary;
     BiomeKitSpriteRef paperRail;
+    BiomeKitSpriteRef paperWallSide;
+    BiomeKitSpriteRef paperWallCap;
+    BiomeKitSpriteRef paperWallCapProp;
+    BiomeKitSpriteRef paperWallEastOverlay;
+    float paperWallHeight = 0.0f;
     BiomeKitSpriteRef decoration;
     BiomeKitSpriteRef classicReplacement;
     bool occupied = false;
@@ -261,7 +286,9 @@ struct BiomeKitScenePlan
 
 // Battlefields rendered via 2x HiDPI modular biome kits instead of classic smap sprites.
 bool hasBiomeKitBattlefield(int battlefieldId);
+bool hasBiomeKitBattlefield(const ChessBattlefieldDefinition& battlefield);
 std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(int battlefieldId);
+std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(const ChessBattlefieldDefinition& battlefield);
 std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefieldDefinition& battlefield);
 
 // Main-mod subscenes (e.g. SubMap 53 Leigu Bamboo Hermitage) rendered via 2x HiDPI modular biome kits.

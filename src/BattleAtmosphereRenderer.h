@@ -11,7 +11,7 @@
 class BattleAtmosphereRenderer
 {
 public:
-    void configure(int battlefieldId);
+    void configure(const KysChess::ChessBattlefieldDefinition& battlefield);
     void configureSubMap(int submapId);
     void invalidateShadows();
     void updateCastShadows(
