@@ -56,21 +56,6 @@ bool BattleSceneMapState::isBuilding(int x, int y)
     return buildingLayer_.data(x, y) > 0;
 }
 
-bool BattleSceneMapState::isWater(int x, int y)
-{
-    const int num = earthLayer_.data(x, y) / 2;
-    return (num >= 179 && num <= 181)
-        || num == 261
-        || num == 511
-        || (num >= 662 && num <= 665)
-        || num == 674;
-}
-
-bool BattleSceneMapState::canWalk45(int x, int y)
-{
-    return !isOutLine(x, y) && !isBuilding(x, y) && !isWater(x, y);
-}
-
 Pointf BattleSceneMapState::pos45To90(int x, int y) const
 {
     Pointf p;

@@ -31,7 +31,7 @@ TEST_CASE("BattleProjectileEvents_ResolvedSentinelFrameBecomesThePresentationFra
     BattleAttackEvent event;
     event.type = BattleAttackEventType::Moved;
     event.attackId = 10;
-    event.skillId = 17;
+    event.payload.skillId = 17;
 
     std::vector<BattleVisualEvent> output;
     appendVisualEvents(event, world, 42, output);

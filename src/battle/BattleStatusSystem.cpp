@@ -57,92 +57,22 @@ void BattleStatusGroupStorage::assertCanInsert(BattleStatusKind kind) const
     }));
 }
 
-void BattleStatusGroupStorage::rebuildGroups() const
-{
-    groups_.clear();
-    groups_.reserve(values_.size());
-    taxonomyKinds_.clear();
-    taxonomyKinds_.reserve(values_.size());
-    for (std::size_t index = 0; index < values_.size(); ++index)
-    {
-        const auto kind = values_[index].kind;
-        taxonomyKinds_.push_back(kind);
-        auto group = std::ranges::find(groups_, kind, &BattleStatusGroupEntry::kind);
-        const auto storage = statusCatalogEntry(kind).storage;
-        if (group != groups_.end())
-        {
-            assert(storage == StatusStorageModel::ProducerOwnedContributions);
-            auto* producerOwned = std::get_if<ProducerOwnedContributions>(
-                &group->state);
-            assert(producerOwned);
-            producerOwned->contributionIndices.push_back(index);
-            continue;
-        }
-
-        BattleStatusGroupState state;
-        switch (storage)
-        {
-        case StatusStorageModel::ProducerOwnedContributions:
-            state = ProducerOwnedContributions{ { index } };
-            break;
-        case StatusStorageModel::SharedLayerDebuff:
-            state = SharedLayerDebuff{ index };
-            break;
-        case StatusStorageModel::SelectedDebuffInstance:
-            state = SelectedDebuffInstance{ index };
-            break;
-        case StatusStorageModel::SharedDurationControl:
-            state = SharedDurationControl{ index };
-            break;
-        }
-        groups_.push_back({ kind, std::move(state) });
-    }
-}
-
-void BattleStatusGroupStorage::ensureGroupsFresh() const
-{
-    const bool kindsMatch = taxonomyKinds_.size() == values_.size()
-        && std::equal(
-            taxonomyKinds_.begin(),
-            taxonomyKinds_.end(),
-            values_.begin(),
-            [](BattleStatusKind cached, const value_type& value)
-            {
-                return cached == value.kind;
-            });
-    if (!kindsMatch)
-        rebuildGroups();
-}
-
 void BattleStatusGroupStorage::push_back(const value_type& value)
 {
     assertCanInsert(value.kind);
     values_.push_back(value);
-    rebuildGroups();
 }
 
 void BattleStatusGroupStorage::push_back(value_type&& value)
 {
     assertCanInsert(value.kind);
     values_.push_back(std::move(value));
-    rebuildGroups();
 }
 
 BattleStatusGroupStorage::iterator BattleStatusGroupStorage::erase(
     const_iterator position)
 {
-    const auto offset = std::distance(values_.cbegin(), position);
-    values_.erase(position);
-    rebuildGroups();
-    return values_.begin() + offset;
-}
-
-const BattleStatusGroupState* BattleStatusGroupStorage::groupState(
-    BattleStatusKind kind) const
-{
-    ensureGroupsFresh();
-    const auto group = std::ranges::find(groups_, kind, &BattleStatusGroupEntry::kind);
-    return group != groups_.end() ? &group->state : nullptr;
+    return values_.erase(position);
 }
 
 BattleStatusProducerProvenance makeBattleStatusProducerProvenance(
@@ -667,53 +597,54 @@ bool matchesRemovalFilter(const BattleStatusRemoveRequest& request, BattleStatus
 }
 
 bool absorbStatusShield(
+    BattleStatusUnitState& target,
     BattleStatusApplyResult& result,
     const BattleStatusApplyRequest& request,
     int& durationFrames)
 {
     if (request.bypassStatusShield
         || !isNegativeBattleStatus(request.kind)
-        || result.target.effects.statusShield <= 0)
+        || target.effects.statusShield <= 0)
     {
         return false;
     }
 
     const auto protection = BattleStatusSystem({}).protectNegativeEffect(
-        std::move(result.target),
+        target,
         durationFrames);
-    result.target = protection.target;
     result.statusShieldAbsorbed = protection.statusShieldAbsorbed;
     durationFrames = protection.remainingDurationFrames;
     return protection.blocked;
 }
 
 bool absorbControlProtection(
+    BattleStatusUnitState& target,
     BattleStatusApplyResult& result,
     const BattleStatusApplyRequest& request,
     int& durationFrames)
 {
     assert(durationFrames > 0);
     if (request.controlLowHpImmunityPct > 0
-        && result.target.maxHp > 0
-        && static_cast<std::int64_t>(result.target.hp) * 100
-            < static_cast<std::int64_t>(result.target.maxHp)
+        && target.maxHp > 0
+        && static_cast<std::int64_t>(target.hp) * 100
+            < static_cast<std::int64_t>(target.maxHp)
                 * request.controlLowHpImmunityPct)
     {
         result.outcome = BattleStatusApplyOutcome::BlockedByControlImmunity;
         return true;
     }
 
-    std::int64_t reductionPct = result.target.effects.freezeReductionPct;
+    std::int64_t reductionPct = target.effects.freezeReductionPct;
     if (request.targetHasShield)
     {
-        reductionPct += result.target.effects.shieldFreezeResPct;
+        reductionPct += target.effects.shieldFreezeResPct;
     }
     reductionPct = std::clamp<std::int64_t>(reductionPct, 0, 100);
     durationFrames = static_cast<int>(
         static_cast<std::int64_t>(durationFrames) * (100 - reductionPct) / 100);
 
-    const int immunityAbsorbed = std::min(durationFrames, result.target.effects.controlImmunityFrames);
-    result.target.effects.controlImmunityFrames -= immunityAbsorbed;
+    const int immunityAbsorbed = std::min(durationFrames, target.effects.controlImmunityFrames);
+    target.effects.controlImmunityFrames -= immunityAbsorbed;
     result.controlImmunityAbsorbed = immunityAbsorbed;
     durationFrames -= immunityAbsorbed;
     if (durationFrames <= 0)
@@ -722,14 +653,14 @@ bool absorbControlProtection(
         return true;
     }
 
-    if (absorbStatusShield(result, request, durationFrames))
+    if (absorbStatusShield(target, result, request, durationFrames))
     {
         result.outcome = BattleStatusApplyOutcome::BlockedByStatusShield;
         return true;
     }
 
-    const int staggerAbsorbed = std::min(durationFrames, result.target.effects.staggerShield);
-    result.target.effects.staggerShield -= staggerAbsorbed;
+    const int staggerAbsorbed = std::min(durationFrames, target.effects.staggerShield);
+    target.effects.staggerShield -= staggerAbsorbed;
     result.staggerShieldAbsorbed = staggerAbsorbed;
     durationFrames -= staggerAbsorbed;
     if (durationFrames <= 0)
@@ -855,7 +786,7 @@ BattleStatusTickResult BattleStatusSystem::tick(BattleRuntimeUnits& records) con
 }
 
 BattleStatusApplyResult BattleStatusSystem::apply(
-    BattleStatusUnitState target,
+    BattleStatusUnitState& target,
     const BattleStatusApplyRequest& request) const
 {
     assert(target.id >= 0);
@@ -892,9 +823,8 @@ BattleStatusApplyResult BattleStatusSystem::apply(
     }
 
     BattleStatusApplyResult result;
-    result.target = std::move(target);
     result.requestedDurationFrames = request.durationFrames;
-    if (!result.target.alive)
+    if (!target.alive)
     {
         result.outcome = BattleStatusApplyOutcome::TargetDead;
         return result;
@@ -904,13 +834,13 @@ BattleStatusApplyResult BattleStatusSystem::apply(
     if (isControlBattleStatus(request.kind))
     {
         assert(durationFrames > 0);
-        if (absorbControlProtection(result, request, durationFrames))
+        if (absorbControlProtection(target, result, request, durationFrames))
         {
             result.appliedDurationFrames = 0;
             return result;
         }
     }
-    else if (absorbStatusShield(result, request, durationFrames))
+    else if (absorbStatusShield(target, result, request, durationFrames))
     {
         result.outcome = BattleStatusApplyOutcome::BlockedByStatusShield;
         result.appliedDurationFrames = 0;
@@ -918,7 +848,7 @@ BattleStatusApplyResult BattleStatusSystem::apply(
     }
     result.appliedDurationFrames = durationFrames;
 
-    auto& effects = result.target.effects;
+    auto& effects = target.effects;
     switch (request.kind)
     {
     case BattleStatusKind::Poison:
@@ -1339,7 +1269,7 @@ std::vector<BattleStatusRemovalCandidate> BattleStatusSystem::removalCandidates(
 }
 
 BattleStatusRemoveResult BattleStatusSystem::remove(
-    BattleStatusUnitState target,
+    BattleStatusUnitState& target,
     const BattleStatusRemoveRequest& request) const
 {
     assert(target.id >= 0);
@@ -1347,8 +1277,7 @@ BattleStatusRemoveResult BattleStatusSystem::remove(
 
     BattleStatusRemoveResult result;
     auto candidates = removalCandidates(target, request);
-    result.target = std::move(target);
-    auto& effects = result.target.effects;
+    auto& effects = target.effects;
     const bool hadStun = effects.has(BattleStatusKind::Stun);
 
     const std::size_t removeCount = request.count > 0
@@ -1367,7 +1296,7 @@ BattleStatusRemoveResult BattleStatusSystem::remove(
     effects.statuses.eraseIf([&](const auto& status)
     {
         return std::ranges::contains(selectedKinds, status.kind)
-            && matchesContributionFilter(status, result.target.id, request.filter);
+            && matchesContributionFilter(status, target.id, request.filter);
     });
     result.currentActionStaggerCleared = removeStun;
     if (request.clearCurrentActionStagger)
@@ -1379,22 +1308,21 @@ BattleStatusRemoveResult BattleStatusSystem::remove(
 }
 
 BattleStatusConsumeResult BattleStatusSystem::consume(
-    BattleStatusUnitState target,
+    BattleStatusUnitState& target,
     const BattleStatusConsumeRequest& request) const
 {
     assert(target.id >= 0);
     assert(request.stacks > 0);
 
     BattleStatusConsumeResult result;
-    result.target = std::move(target);
-    auto& effects = result.target.effects;
+    auto& effects = target.effects;
     const auto oldestMatching = [&]
     {
         auto selected = effects.statuses.end();
         for (auto it = effects.statuses.begin(); it != effects.statuses.end(); ++it)
         {
             if (it->kind != request.kind
-                || !matchesContributionFilter(*it, result.target.id, request.filter))
+                || !matchesContributionFilter(*it, target.id, request.filter))
             {
                 continue;
             }
@@ -1437,7 +1365,7 @@ BattleStatusConsumeResult BattleStatusSystem::consume(
     for (const auto& status : effects.statuses)
     {
         if (status.kind == request.kind
-            && matchesContributionFilter(status, result.target.id, request.filter))
+            && matchesContributionFilter(status, target.id, request.filter))
         {
             result.remainingStacks += status.stacks;
         }
@@ -1446,7 +1374,7 @@ BattleStatusConsumeResult BattleStatusSystem::consume(
 }
 
 BattleStatusProtectionResult BattleStatusSystem::changeProtection(
-    BattleStatusUnitState target,
+    BattleStatusUnitState& target,
     BattleResource resource,
     int delta) const
 {
@@ -1454,11 +1382,10 @@ BattleStatusProtectionResult BattleStatusSystem::changeProtection(
     assert(resource == BattleResource::StatusShield || resource == BattleResource::StaggerShield);
 
     BattleStatusProtectionResult result;
-    result.target = std::move(target);
     result.resource = resource;
     int& protection = resource == BattleResource::StatusShield
-        ? result.target.effects.statusShield
-        : result.target.effects.staggerShield;
+        ? target.effects.statusShield
+        : target.effects.staggerShield;
     result.before = protection;
     const long long changed = static_cast<long long>(protection) + delta;
     assert(changed <= std::numeric_limits<int>::max());
@@ -1468,14 +1395,13 @@ BattleStatusProtectionResult BattleStatusSystem::changeProtection(
 }
 
 BattleNegativeEffectProtectionResult BattleStatusSystem::protectNegativeEffect(
-    BattleStatusUnitState target,
+    BattleStatusUnitState& target,
     int durationFrames) const
 {
     assert(target.id >= 0);
     assert(durationFrames >= 0);
 
     BattleNegativeEffectProtectionResult result;
-    result.target = std::move(target);
     result.requestedDurationFrames = durationFrames;
     result.remainingDurationFrames = durationFrames;
 
@@ -1484,8 +1410,8 @@ BattleNegativeEffectProtectionResult BattleStatusSystem::protectNegativeEffect(
         : DurationlessNegativeStatusShieldCost;
     result.statusShieldAbsorbed = std::min(
         cost,
-        result.target.effects.statusShield);
-    result.target.effects.statusShield -= result.statusShieldAbsorbed;
+        target.effects.statusShield);
+    target.effects.statusShield -= result.statusShieldAbsorbed;
     if (durationFrames > 0)
     {
         result.remainingDurationFrames -= result.statusShieldAbsorbed;

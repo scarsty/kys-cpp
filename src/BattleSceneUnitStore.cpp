@@ -84,11 +84,12 @@ void BattleSceneUnitStore::advancePostBattleMotion()
 {
     using namespace KysChess::Battle;
     assert(runtime_session_ && runtime_session_->runtime().result.ended);
-    const auto& physics = runtime_session_->runtime().movementPhysics;
+    const auto& runtime = runtime_session_->runtime();
+    const auto& physics = runtime.movementPhysics;
     BattleMovementPhysicsCollisionWorld collision;
     collision.tileWidth = physics.terrain.tileWidth;
-    collision.coordCount = physics.terrain.coordCount;
-    collision.walkableCellSource = &physics.terrain.walkableByCell;
+    collision.coordCount = runtime.movement.terrain.coordCount;
+    collision.terrainSource = &runtime.movement.terrain;
     for (const auto& unit : runtimeUnits())
     {
         // Living and feigned-death units hold the ending frame; only truly dead corpses continue knockback physics.
@@ -129,7 +130,6 @@ void BattleSceneUnitStore::decreaseTransientPresentationState()
     for (auto& state : presentation_)
     {
         BattleSceneRenderMath::decreaseToZero(state.shake);
-        BattleSceneRenderMath::decreaseToZero(state.attention);
     }
 }
 

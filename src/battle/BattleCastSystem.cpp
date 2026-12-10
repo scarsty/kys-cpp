@@ -163,17 +163,6 @@ int advanceOperationCountAfterCommittedCast(int operationCount,
 
 namespace
 {
-BattleSkillState toCombatSkill(const BattleCastSkillState& skill)
-{
-    BattleSkillState combatSkill;
-    combatSkill.id = skill.id;
-    combatSkill.operation = skill.operation();
-    combatSkill.magicType = skill.magicType;
-    combatSkill.reach = skill.reach;
-    if (combatSkill.operation != BattleOperationType::None) combatSkill.form = skill.form;
-    return combatSkill;
-}
-
 Pointf castFacing(const BattleCastInput& input)
 {
     auto facing = input.targetPosition - input.unit.position;
@@ -766,23 +755,33 @@ BattleCastResult BattleCastPlanner::plan(const BattleCastInput& input) const
 
     assertCastIntentInput(input, selectedSkill);
 
-    CombatIntentInput intentInput;
-    intentInput.canStartAttack = input.unit.canStartAttack;
-    intentInput.hasEquippedSkill = input.unit.hasEquippedSkill;
-    intentInput.ultimateReady = ultimate;
-    intentInput.movementDashActive = input.unit.movementDashActive;
-    intentInput.dashAttackEnabled = input.unit.dashAttackEnabled;
-    intentInput.blinkAttackEnabled = input.unit.blinkAttackEnabled;
-    intentInput.targetDistance = input.targetDistance;
-    intentInput.meleeAttackReach = input.unit.meleeAttackReach;
-    intentInput.dashAttackReach = input.unit.dashAttackReach;
-    intentInput.plannedSkill = toCombatSkill(selectedSkill);
+    decision.equipSkill = input.unit.canStartAttack && !input.unit.hasEquippedSkill;
+    decision.announceUltimate = decision.equipSkill && ultimate;
 
-    auto intent = BattleCombatIntentPlanner().select(intentInput);
-    decision.equipSkill = intent.equipPlannedSkill;
-    decision.announceUltimate = intent.announceUltimate;
-    decision.canCast = intent.startAttack;
-    decision.operationType = intent.operationType;
+    if (!input.unit.movementDashActive && input.unit.canStartAttack)
+    {
+        const auto operation = selectedSkill.operation();
+        const auto form = operation != BattleOperationType::None ? selectedSkill.form : BattleAttackForm::Melee;
+        const bool useDashAttack = input.unit.dashAttackEnabled
+            && form == BattleAttackForm::Melee
+            && input.targetDistance <= input.unit.dashAttackReach
+            && input.targetDistance > input.unit.meleeAttackReach;
+        if (useDashAttack)
+        {
+            decision.canCast = true;
+            decision.operationType = BattleOperationType::Dash;
+        }
+        else
+        {
+            const double reach = form == BattleAttackForm::Melee ? input.unit.meleeAttackReach : selectedSkill.reach;
+            if (operation != BattleOperationType::None
+                && (input.unit.blinkAttackEnabled || input.targetDistance <= reach))
+            {
+                decision.canCast = true;
+                decision.operationType = operation;
+            }
+        }
+    }
     if (!decision.canCast)
     {
         decision.reason = input.unit.movementDashActive

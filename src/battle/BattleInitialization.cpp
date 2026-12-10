@@ -1,4 +1,5 @@
 #include "BattleInitialization.h"
+#include "BattleVariantUtil.h"
 
 #include "ChessComboResolver.h"
 #include "BattleLogSegments.h"
@@ -26,15 +27,6 @@ namespace KysChess::Battle
 
 namespace
 {
-
-template<class... Visitors>
-struct Overloaded : Visitors...
-{
-    using Visitors::operator()...;
-};
-
-template<class... Visitors>
-Overloaded(Visitors...) -> Overloaded<Visitors...>;
 
 struct TeamResolvedSetup
 {
@@ -936,14 +928,14 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
                         .baseValue = 0,
                         .frame = context_.frame,
                     });
-            auto applied = BattleEffectCommandSystem::applyStatusCommand(
-                std::move(targetStatus),
+            BattleEffectCommandSystem::applyStatusCommand(
+                targetStatus,
                 command.metadata,
                 initializedStatus,
                 command.execution,
                 {},
                 targetSpawn.unit.shield > 0);
-            writeBattleStatusRuntimeUnit(targetSpawn.status, applied.target);
+            writeBattleStatusRuntimeUnit(targetSpawn.status, targetStatus);
             if (isAntiComboInitialization(command))
             {
                 antiComboInitializationValues[commandIndex] =

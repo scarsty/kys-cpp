@@ -16,7 +16,8 @@ TEST_CASE("Battle ending moves corpses without advancing feigned death or canoni
     using namespace KysChess::Battle;
     BattleRuntimeState runtime;
     runtime.result.ended = true;
-    runtime.movementPhysics.terrain = {100, 64, 12, std::vector<std::uint8_t>(64 * 64, 1)};
+    runtime.movementPhysics.terrain = {100, 64, 12};
+    runtime.movement.terrain.resize(64);
     for (int id = 0; id < 3; ++id)
     {
         BattleRuntimeUnitRecord record;

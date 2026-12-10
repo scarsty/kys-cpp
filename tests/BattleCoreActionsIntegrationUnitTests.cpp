@@ -298,7 +298,7 @@ TEST_CASE("Melee normal conversion changes approach and attack delivery while pr
     state.movementPhysics.terrain.tileWidth = SceneTileWidth;
     state.movementPhysics.terrain.coordCount = BattleCoordCount;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
-    state.movementPhysics.terrain.walkableByCell.assign(BattleCoordCount * BattleCoordCount, 1);
+    if (state.movement.terrain.empty()) state.movement.terrain.resize(BattleCoordCount);
     state.units.requireCore(0).vitals.mp = ultimate ? 100 : 20;
     state.units.requireCore(0).animation.cooldown = 0;
     std::vector<GameplayEffect> effects;
@@ -656,7 +656,7 @@ TEST_CASE("BattleFrameRunner_FastRangedAdvancesWhenOutsideExplicitRange", "[batt
     state.movementPhysics.terrain.tileWidth = SceneTileWidth;
     state.movementPhysics.terrain.coordCount = BattleCoordCount;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
-    state.movementPhysics.terrain.walkableByCell.assign(BattleCoordCount * BattleCoordCount, 1);
+    if (state.movement.terrain.empty()) state.movement.terrain.resize(BattleCoordCount);
     state.units.requireCore(0).animation.cooldown = 0;
     ModifyCastAction forceRanged;
     forceRanged.rangeMode = CastRangeMode::Ranged;
@@ -1315,7 +1315,7 @@ TEST_CASE("BattleFrameRunner_PostDashRetreatYieldsMovementPlannerToPhysics", "[b
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
     state.units.require(0).movement.physics.position = { 100, 100, 0 };
     state.units.require(0).movement.physics.velocity = { 0, 0, 0 };
     state.units.require(0).movement.physics.acceleration = { 0, 0, 0 };

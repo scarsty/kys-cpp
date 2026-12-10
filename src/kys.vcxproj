@@ -154,6 +154,11 @@
     <ClCompile Include="Audio.cpp" />
     <ClCompile Include="BattleSceneCamera.cpp" />
     <ClCompile Include="BattleSceneFrameApplier.cpp" />
+    <ClCompile Include="BattlePositionSwap.cpp" />
+    <ClCompile Include="BattleSceneHud.cpp" />
+    <ClCompile Include="BattleSceneRenderCommon.cpp" />
+    <ClCompile Include="BattleSceneClassicRenderer.cpp" />
+    <ClCompile Include="BattleScenePaperRenderer.cpp" />
     <ClCompile Include="BattleSceneMapState.cpp" />
     <ClCompile Include="BattleScenePauseControl.cpp" />
     <ClCompile Include="BattleSceneUnitStore.cpp" />
@@ -267,8 +272,12 @@
     <ClInclude Include="BattlePostBattleSummary.h" />
     <ClInclude Include="BattleUnitIdentity.h" />
     <ClInclude Include="BattlePresentationEffects.h" />
-    <ClInclude Include="BattleScenePresentationConstants.h" />
     <ClInclude Include="BattleSceneFrameApplier.h" />
+    <ClInclude Include="BattlePositionSwap.h" />
+    <ClInclude Include="BattleSceneHud.h" />
+    <ClInclude Include="BattleSceneRenderCommon.h" />
+    <ClInclude Include="BattleSceneClassicRenderer.h" />
+    <ClInclude Include="BattleScenePaperRenderer.h" />
     <ClInclude Include="ChessBalance.h" />
     <ClInclude Include="ChessNeigong.h" />
     <ClInclude Include="ChessBattleEffectParser.h" />

@@ -23,16 +23,16 @@ BattleHitResolutionInput hitInput()
     BattleHitResolutionInput input;
     input.attackEvent.type = BattleAttackEventType::Hit;
     input.attackEvent.attackId = 0;
-    input.attackEvent.sourceUnitId = 1;
+    input.attackEvent.payload.attackSourceUnitId = 1;
     input.attackEvent.unitId = 2;
     input.attackEvent.frame = 0;
-    input.attackEvent.totalFrame = 10;
-    input.attackEvent.position = { 1.0f, 0.0f, 0.0f };
-    input.attackEvent.operationType = BattleOperationType::Melee;
-    input.attackEvent.delivery = BattleAttackDelivery::contact();
-    input.attackEvent.payloadClass = BattleProjectilePayloadClass::combat();
-    input.attackEvent.reflectionLineage = BattleAttackReflectionLineageKind::Ordinary;
-    input.attackEvent.strengthPct = 100;
+    input.attackEvent.payload.totalFrame = 10;
+    input.attackEvent.payload.position = { 1.0f, 0.0f, 0.0f };
+    input.attackEvent.payload.operationType = BattleOperationType::Melee;
+    input.attackEvent.payload.delivery = BattleAttackDelivery::contact();
+    input.attackEvent.payload.payloadClass = BattleProjectilePayloadClass::combat();
+    input.attackEvent.payload.reflectionLineage = BattleAttackReflectionLineageKind::Ordinary;
+    input.attackEvent.payload.strengthPct = 100;
     input.attackEvent.provenance = {
         .cast = {
             .rootCastId = BattleCastId{ 1 },
@@ -151,7 +151,7 @@ TEST_CASE("Conduction reduces final damage after flat modifiers and shares the r
         auto input = hitInput();
         input.skill.resolvedBaseDamage = 500;
         input.damageModifiers.incomingAfterBase.push_back({KysChess::DamageModifierOperation::FlatAdd, -100});
-        input.attackEvent.bounceDamageReductionPct = reduction;
+        input.attackEvent.payload.bounceDamageReductionPct = reduction;
         auto result = resolveHit(input);
         CHECK(result.finalHpDamage == 400 * (100 - reduction) / 100);
         REQUIRE(firstHpDamageCommand(result));
@@ -160,7 +160,7 @@ TEST_CASE("Conduction reduces final damage after flat modifiers and shares the r
     auto input = hitInput();
     input.skill.resolvedBaseDamage = 400;
     input.damageModifiers.incomingBase.push_back({KysChess::DamageModifierOperation::Multiply, 30});
-    input.attackEvent.bounceDamageReductionPct = 50;
+    input.attackEvent.payload.bounceDamageReductionPct = 50;
     const auto result = resolveHit(input);
     CHECK(result.finalHpDamage == 80);
     CHECK(firstHpDamageCommand(result)->combinedDamageReductionBasisPoints == 8000);
@@ -363,8 +363,8 @@ TEST_CASE("BattleHitResolver widens typed single-hit cap arithmetic",
 TEST_CASE("BattleHitResolver returns dash hitstun as an accepted-hit command", "[battle][hit_resolver][unit]")
 {
     auto input = hitInput();
-    input.attackEvent.operationType = BattleOperationType::Dash;
-    input.attackEvent.totalFrame = 20;
+    input.attackEvent.payload.operationType = BattleOperationType::Dash;
+    input.attackEvent.payload.totalFrame = 20;
     input.skill.resolvedBaseDamage = 90;
 
     const auto result = resolveHit(input);
@@ -431,7 +431,7 @@ TEST_CASE("BattleHitResolver reports the full reflected-return lineage",
           "[battle][hit_resolver][projectile_reflection][report]")
 {
     auto input = hitInput();
-    input.attackEvent.reflectionLineage =
+    input.attackEvent.payload.reflectionLineage =
         BattleAttackReflectionLineageKind::ReflectedReturn;
     input.attackEvent.provenance.origin = BattleAttackOriginKind::Reflection;
     input.attackEvent.provenance.rootAttack = false;
@@ -468,7 +468,7 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
 
     SECTION("普通彈射後代沿用既有追蹤彈標籤")
     {
-        input.attackEvent.track = true;
+        input.attackEvent.payload.track = true;
 
         const auto result = resolveHit(input);
         const auto* damage = firstHpDamageCommand(result);
@@ -489,16 +489,16 @@ TEST_CASE("BattleHitResolver preserves ordinary projectile variant reporting",
     SECTION("絕招的實體彈射與同一彈體的追加擊分開顯示")
     {
         input.attackEvent.provenance.cast.ultimate = true;
-        input.attackEvent.attackForm = BattleAttackForm::Chain;
-        input.attackEvent.delivery = BattleAttackDelivery::projectile();
-        input.attackEvent.castSubrequestKind = BattleAttackCastSubrequestKind::SkillHit;
+        input.attackEvent.payload.attackForm = BattleAttackForm::Chain;
+        input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
+        input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::SkillHit;
         const auto bounce = resolveHit(input);
         const auto* bounceDamage = firstHpDamageCommand(bounce);
         REQUIRE(bounceDamage);
         CHECK(BattleLogTest::joinSegments(bounceDamage->segments) == "連鎖彈");
 
-        input.attackEvent.delivery = BattleAttackDelivery::contact();
-        input.attackEvent.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
+        input.attackEvent.payload.delivery = BattleAttackDelivery::contact();
+        input.attackEvent.payload.castSubrequestKind = BattleAttackCastSubrequestKind::ExtraProjectile;
         const auto repeat = resolveHit(input);
         const auto* repeatDamage = firstHpDamageCommand(repeat);
         REQUIRE(repeatDamage);
@@ -520,9 +520,9 @@ TEST_CASE("BattleHitResolver builds payload-dependent projectile reflection requ
 
     SECTION("腳本彈道不要求戰鬥威力")
     {
-        input.attackEvent.payloadClass =
+        input.attackEvent.payload.payloadClass =
             BattleProjectilePayloadClass::scriptedControl();
-        input.attackEvent.scriptedStunFrames = 7;
+        input.attackEvent.payload.scriptedStunFrames = 7;
         input.skill.potency.reset();
 
         const auto request = makeBattleProjectileReflectionRequest(input);
@@ -533,8 +533,8 @@ TEST_CASE("BattleHitResolver builds payload-dependent projectile reflection requ
 TEST_CASE("BattleHitResolver reflects ranged projectiles through typed attributes", "[battle][hit_resolver][typed-attribute]")
 {
     auto input = hitInput();
-    input.attackEvent.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.delivery = BattleAttackDelivery::projectile();
+    input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
+    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
     input.defenderProjectileReflectChancePct = 100;
 
     const auto result = resolveHit(input);
@@ -578,8 +578,8 @@ TEST_CASE("內勁高手 reflection retries only with the reflector's luck and an
     "[battle][hit_resolver][gambler]")
 {
     auto input = hitInput();
-    input.attackEvent.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.delivery = BattleAttackDelivery::projectile();
+    input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
+    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
     input.defenderProjectileReflectChancePct = 30;
     input.attacker.luckChancePct = 100;
     BattleRuntimeRandom rng(1);
@@ -595,7 +595,7 @@ TEST_CASE("內勁高手 reflection retries only with the reflector's luck and an
     CHECK(reflected->reflectorUnitId == input.defender.id);
     CHECK(rng.rawDrawCount() == 3);
 
-    input.attackEvent.reflectionLineage = BattleAttackReflectionLineageKind::ReflectedReturn;
+    input.attackEvent.payload.reflectionLineage = BattleAttackReflectionLineageKind::ReflectedReturn;
     rng.restore(1);
     CHECK_FALSE(BattleHitResolver().resolve(input, rng).reflection);
     CHECK(rng.rawDrawCount() == 1);
@@ -605,8 +605,8 @@ TEST_CASE("BattleHitResolver commits projectile and skill reflection independent
           "[battle][hit_resolver][typed-attribute][projectile_reflection]")
 {
     auto input = hitInput();
-    input.attackEvent.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.delivery = BattleAttackDelivery::projectile();
+    input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
+    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
     input.defenderProjectileReflectChancePct = 100;
     input.defenderSkillReflectPercent = 20;
 
@@ -635,8 +635,8 @@ TEST_CASE("BattleHitResolver commits projectile and skill reflection independent
 TEST_CASE("BattleHitResolver emits typed nearby tracking follow-up and activation", "[battle][hit_resolver][typed-effect]")
 {
     auto input = hitInput();
-    input.attackEvent.attackForm = BattleAttackForm::Ring;
-    input.attackEvent.velocity = { 3.2f, 0.0f, 0.0f };
+    input.attackEvent.payload.attackForm = BattleAttackForm::Ring;
+    input.attackEvent.payload.velocity = { 3.2f, 0.0f, 0.0f };
     input.attackEvent.trackingProjectileSpeed = 4.0;
     input.nearbyTrackingProcs.push_back(nearbyTrackingProc());
 
@@ -661,7 +661,7 @@ TEST_CASE("BattleHitResolver emits typed nearby tracking follow-up and activatio
 TEST_CASE("BattleHitResolver suppresses typed nearby tracking follow-up when requested", "[battle][hit_resolver][typed-effect]")
 {
     auto input = hitInput();
-    input.attackEvent.suppressNearbyTrackingProjectileProc = true;
+    input.attackEvent.payload.suppressNearbyTrackingProjectileProc = true;
     input.nearbyTrackingProcs.push_back(nearbyTrackingProc());
 
     const auto result = resolveHit(input);
@@ -686,14 +686,14 @@ TEST_CASE("BattleProjectileFollowUpResolver expands nearby tracking targets", "[
     units.requireCore(2).grid = { 2, 0 };
 
     BattleAttackEvent prototype;
-    prototype.sourceUnitId = 0;
+    prototype.payload.attackSourceUnitId = 0;
     prototype.unitId = 1;
-    prototype.skillId = 101;
-    prototype.visualEffectId = 44;
-    prototype.position = { 0, 0, 0 };
-    prototype.velocity = { 5, 0, 0 };
-    prototype.totalFrame = 30;
-    prototype.operationType = BattleOperationType::RangedProjectile;
+    prototype.payload.skillId = 101;
+    prototype.payload.visualEffectId = 44;
+    prototype.payload.position = { 0, 0, 0 };
+    prototype.payload.velocity = { 5, 0, 0 };
+    prototype.payload.totalFrame = 30;
+    prototype.payload.operationType = BattleOperationType::RangedProjectile;
     prototype.provenance = {
         .cast = {
             .rootCastId = BattleCastId{ 1 },
@@ -825,12 +825,12 @@ TEST_CASE("BattleHitResolver suppresses MP recovery for afterimage attacks",
 TEST_CASE("BattleHitResolver keeps scripted status and damage payloads", "[battle][hit_resolver][scripted]")
 {
     auto input = hitInput();
-    input.attackEvent.scriptedDamage = 24;
-    input.attackEvent.scriptedDamageAppliesModifiers = true;
-    input.attackEvent.scriptedDamageTriggersDefenseEffects = true;
-    input.attackEvent.scriptedStunFrames = 7;
-    input.attackEvent.scriptedBleedStacks = 2;
-    input.attackEvent.scriptedBleedProducer = makeBattleStatusProducerProvenance(
+    input.attackEvent.payload.scriptedDamage = 24;
+    input.attackEvent.payload.scriptedDamageAppliesModifiers = true;
+    input.attackEvent.payload.scriptedDamageTriggersDefenseEffects = true;
+    input.attackEvent.payload.scriptedStunFrames = 7;
+    input.attackEvent.payload.scriptedBleedStacks = 2;
+    input.attackEvent.payload.scriptedBleedProducer = makeBattleStatusProducerProvenance(
         {
             .kind = KysChess::EffectSourceKind::Combo,
             .sourceId = 31,
@@ -838,9 +838,9 @@ TEST_CASE("BattleHitResolver keeps scripted status and damage payloads", "[battl
         },
         KysChess::EffectRuleId{ 31 },
         2);
-    input.attackEvent.operationType = BattleOperationType::RangedProjectile;
-    input.attackEvent.delivery = BattleAttackDelivery::projectile();
-    input.attackEvent.payloadClass = BattleProjectilePayloadClass::scriptedControl();
+    input.attackEvent.payload.operationType = BattleOperationType::RangedProjectile;
+    input.attackEvent.payload.delivery = BattleAttackDelivery::projectile();
+    input.attackEvent.payload.payloadClass = BattleProjectilePayloadClass::scriptedControl();
     input.defenderProjectileReflectChancePct = 100;
     input.sharedBleedMaxStacks = 5;
 

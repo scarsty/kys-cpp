@@ -289,10 +289,10 @@ TEST_CASE("Afflicted hit shields trigger once per cast and replenish their own c
     for (const auto castId : {3, 4, 5, 6}) hit(castId);
     CHECK(runtime.units.requireCore(1).shield == 500);
 
-    const auto defense = BattleDamageSystem{}.resolveDefense({
-        .damage = 70, .defender = runtime.units.require(1).damageState(0)});
+    auto defenderDamage = runtime.units.require(1).damageState(0);
+    const auto defense = BattleDamageSystem{}.resolveDefense(defenderDamage, { .damage = 70 });
     CHECK(defense.shieldAbsorbed == 70);
-    runtime.units.writeDamageUnit(defense.defender);
+    runtime.units.writeDamageUnit(defenderDamage);
     CHECK(runtime.units.requireCore(1).shield == 430);
     hit(7);
     CHECK(runtime.units.requireCore(1).shield == 480);
@@ -1289,8 +1289,9 @@ TEST_CASE("BattleEffectEventBridge dispatches production bleed behavior on the m
           "[battle][effect][bridge][status][bleed][frame]")
 {
     auto runtime = runtimeWithTwoUnits();
+    auto bleedTarget = runtime.units.require(2).statusDamageState();
     auto applied = BattleDamageSystem{}.applyBleed(
-        runtime.units.require(2).statusDamageState(),
+        bleedTarget,
         makeBattleStatusProducerProvenance(
             {
                 .kind = EffectSourceKind::Combo,
@@ -1302,7 +1303,7 @@ TEST_CASE("BattleEffectEventBridge dispatches production bleed behavior on the m
         2,
         3);
     REQUIRE(applied.applied);
-    runtime.units.require(2).writeStatusDamageResult(applied.target);
+    runtime.units.require(2).writeStatusDamageResult(bleedTarget);
 
     BattleEffectEventBridge bridge;
     const auto event = bridge.makeEvent(
@@ -1329,8 +1330,9 @@ TEST_CASE("Bleed reapplication before a due frame tick preserves the clock and u
     // Use a lower-precedence incoming source so the application command is
     // ordered before the existing higher-precedence status tick.
     const auto originalSource = binding(EffectSourceKind::Equipment, 301, 1, 0);
+    auto bleedTarget = runtime.units.require(2).statusDamageState();
     auto applied = BattleDamageSystem{}.applyBleed(
-        runtime.units.require(2).statusDamageState(),
+        bleedTarget,
         makeBattleStatusProducerProvenance(
             originalSource,
             EffectRuleId{ 301 },
@@ -1338,7 +1340,7 @@ TEST_CASE("Bleed reapplication before a due frame tick preserves the clock and u
         2,
         3);
     REQUIRE(applied.applied);
-    runtime.units.require(2).writeStatusDamageResult(applied.target);
+    runtime.units.require(2).writeStatusDamageResult(bleedTarget);
     auto* bleed = runtime.units.require(2).status.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     REQUIRE(bleed->behaviorRuntime.size() == 1);
@@ -1451,9 +1453,10 @@ TEST_CASE("Last combo member gains a single timed berserk window with attack lif
     CHECK(dispatchDeath(kill(6), 2).commands.empty());
     auto& survivor = runtime.units.require(1);
     survivor.core.animation.cooldown = 77;
-    const auto stunned = BattleStatusSystem(runtime.status.config).apply(
-        survivor.statusDamageState(), {.kind = BattleStatusKind::Stun, .durationFrames = 45});
-    survivor.writeStatusDamageResult(stunned.target);
+    auto survivorStatus = survivor.statusDamageState();
+    BattleStatusSystem(runtime.status.config).apply(
+        survivorStatus, {.kind = BattleStatusKind::Stun, .durationFrames = 45});
+    survivor.writeStatusDamageResult(survivorStatus);
     REQUIRE(survivor.status.effects.has(BattleStatusKind::Stun));
     const auto activated = dispatchDeath(lastMemberDeath, 2);
     REQUIRE(activated.commands.size() == 5);
@@ -1536,11 +1539,12 @@ TEST_CASE("Idle merged frame dispatch advances configured and status clocks befo
 {
     auto runtime = runtimeWithTwoUnits();
     const auto producer = binding(EffectSourceKind::Combo, 301, 1, 0);
+    auto bleedTarget = runtime.units.require(2).statusDamageState();
     const auto applied = BattleDamageSystem{}.applyBleed(
-        runtime.units.require(2).statusDamageState(),
+        bleedTarget,
         makeBattleStatusProducerProvenance(producer, EffectRuleId{ 301 }), 2, 3);
     REQUIRE(applied.applied);
-    runtime.units.require(2).writeStatusDamageResult(applied.target);
+    runtime.units.require(2).writeStatusDamageResult(bleedTarget);
     auto* bleed = runtime.units.require(2).status.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     bleed->behaviorRuntime.front().intervalFramesRemaining = 3;
@@ -2408,9 +2412,10 @@ TEST_CASE("Emergency berserk heals once below its threshold and shares the timed
     auto& owner = runtime.units.require(1);
     owner.core.vitals = {200, 1000, 100, 100};
     owner.core.animation.cooldown = 83;
-    const auto stunned = BattleStatusSystem(runtime.status.config).apply(
-        owner.statusDamageState(), {.kind = BattleStatusKind::Stun, .durationFrames = 80});
-    owner.writeStatusDamageResult(stunned.target);
+    auto ownerStatus = owner.statusDamageState();
+    BattleStatusSystem(runtime.status.config).apply(
+        ownerStatus, {.kind = BattleStatusKind::Stun, .durationFrames = 80});
+    owner.writeStatusDamageResult(ownerStatus);
     runtime.effectRules.append(binding(EffectSourceKind::Combo, 7, 1, 0), rules);
     const auto advance = [&](int frame)
     {

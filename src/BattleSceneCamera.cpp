@@ -6,23 +6,6 @@
 #include <algorithm>
 #include <cassert>
 
-namespace
-{
-constexpr float CameraAutoFollowLerp = 1.0f;
-constexpr float CameraDeathFocusLerp = 1.0f;
-constexpr float CameraDeathRetargetBlend = 0.0f;
-
-Pointf lerpPoint(const Pointf& from, const Pointf& to, float t)
-{
-    t = (std::max)(0.0f, (std::min)(t, 1.0f));
-    return {
-        from.x + (to.x - from.x) * t,
-        from.y + (to.y - from.y) * t,
-        from.z + (to.z - from.z) * t,
-    };
-}
-}  // namespace
-
 Pointf BattleSceneCamera::updateAuto(
     const Pointf& center,
     const BattleSceneUnitStore& units,
@@ -63,8 +46,8 @@ Pointf BattleSceneCamera::updateAuto(
         target_ = desired;
     }
 
-    float lerp = closeUp_ > 0 ? CameraDeathFocusLerp : CameraAutoFollowLerp;
-    return clampCenter(lerpPoint(center, target_, lerp), bounds);
+    (void)center;
+    return clampCenter(target_, bounds);
 }
 
 void BattleSceneCamera::focusOn(const Pointf& focusPoint, int zoomFrames)
@@ -77,10 +60,6 @@ void BattleSceneCamera::focusOn(const Pointf& focusPoint, int zoomFrames)
     if (closeUp_ <= 0)
     {
         target_ = focusPoint;
-    }
-    else
-    {
-        target_ = lerpPoint(target_, focusPoint, CameraDeathRetargetBlend);
     }
 
     closeUp_ = std::max(closeUp_, zoomFrames);

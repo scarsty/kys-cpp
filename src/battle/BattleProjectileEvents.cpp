@@ -86,8 +86,8 @@ void appendVisualEvents(
     };
     BattleVisualEvent presentation;
     applyAttackContext(presentation, world, event.attackId);
-    presentation.skillId = event.skillId;
-    presentation.skillMagicType = event.skillMagicType;
+    presentation.skillId = event.payload.skillId;
+    presentation.skillMagicType = event.payload.skillMagicType;
     presentation.ultimateCast = event.provenance.cast.ultimate;
 
     switch (event.type)
@@ -95,13 +95,13 @@ void appendVisualEvents(
     case BattleAttackEventType::AttackSpawned:
         presentation.type = BattleVisualEventType::ProjectileSpawned;
         presentation.effectId = event.attackId;
-        presentation.sourceUnitId = event.sourceUnitId;
+        presentation.sourceUnitId = event.payload.attackSourceUnitId;
         presentation.targetUnitId = event.unitId;
-        presentation.durationFrames = event.totalFrame;
-        presentation.visualEffectId = event.visualEffectId;
-        presentation.position = event.position;
-        presentation.velocity = event.velocity;
-        presentation.operationKind = toPresentationOperationKind(event.operationType);
+        presentation.durationFrames = event.payload.totalFrame;
+        presentation.visualEffectId = event.payload.visualEffectId;
+        presentation.position = event.payload.position;
+        presentation.velocity = event.payload.velocity;
+        presentation.operationKind = toPresentationOperationKind(event.payload.operationType);
         break;
     case BattleAttackEventType::Moved:
         presentation.type = BattleVisualEventType::ProjectileMoved;
@@ -109,9 +109,9 @@ void appendVisualEvents(
     case BattleAttackEventType::Hit:
         presentation.type = BattleVisualEventType::ProjectileHit;
         presentation.targetUnitId = event.unitId;
-        presentation.position = event.position;
-        presentation.impactEffectSoundId = event.skillEffectId;
-        if (event.scriptedDamage > 0 || event.scriptedStunFrames > 0 || event.scriptedBleedStacks > 0)
+        presentation.position = event.payload.position;
+        presentation.impactEffectSoundId = event.payload.skillEffectId;
+        if (event.isScriptedImpact())
         {
             presentation.impactUnitShake = 5;
         }
@@ -119,11 +119,11 @@ void appendVisualEvents(
         {
             presentation.impactSceneShake = event.provenance.cast.ultimate ? 10 : 0;
             presentation.impactUnitShake = event.provenance.cast.ultimate ? 10 : 5;
-            presentation.impactRumble = event.operationType != BattleOperationType::None;
+            presentation.impactRumble = event.payload.operationType != BattleOperationType::None;
         }
         break;
     case BattleAttackEventType::Missed:
-        if (event.through) return;
+        if (event.payload.through) return;
         [[fallthrough]];
     case BattleAttackEventType::Expired:
         presentation.type = BattleVisualEventType::ProjectileExpired;
@@ -150,14 +150,14 @@ void appendVisualEvents(
     }
     append(std::move(presentation));
     if (event.type == BattleAttackEventType::AttackSpawned
-        && event.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
+        && event.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
     {
-        assert(event.roleAttackEchoActType >= 0);
+        assert(event.payload.roleAttackEchoActType >= 0);
         BattleVisualEvent echo;
         echo.type = BattleVisualEventType::RoleAttackEcho;
-        echo.sourceUnitId = event.sourceUnitId;
+        echo.sourceUnitId = event.payload.attackSourceUnitId;
         echo.targetUnitId = event.unitId;
-        echo.animationActType = event.roleAttackEchoActType;
+        echo.animationActType = event.payload.roleAttackEchoActType;
         append(std::move(echo));
     }
     if (event.type == BattleAttackEventType::Bounce)
@@ -178,9 +178,9 @@ BattleGameplayEvent toGameplayEvent(
     case BattleAttackEventType::AttackSpawned:
         gameplay.type = BattleGameplayEventType::AttackSpawned;
         gameplay.effectId = event.attackId;
-        gameplay.sourceUnitId = event.sourceUnitId;
+        gameplay.sourceUnitId = event.payload.attackSourceUnitId;
         gameplay.targetUnitId = event.unitId;
-        gameplay.position = event.position;
+        gameplay.position = event.payload.position;
         break;
     case BattleAttackEventType::Moved:
         gameplay.type = BattleGameplayEventType::ProjectileMoved;
@@ -188,12 +188,12 @@ BattleGameplayEvent toGameplayEvent(
     case BattleAttackEventType::Hit:
         gameplay.type = BattleGameplayEventType::ProjectileHit;
         gameplay.targetUnitId = event.unitId;
-        gameplay.position = event.position;
+        gameplay.position = event.payload.position;
         break;
     case BattleAttackEventType::Missed:
         gameplay.type = BattleGameplayEventType::AttackMissed;
         gameplay.targetUnitId = event.unitId;
-        gameplay.position = event.position;
+        gameplay.position = event.payload.position;
         break;
     case BattleAttackEventType::Expired:
         gameplay.type = BattleGameplayEventType::ProjectileExpired;

@@ -164,46 +164,33 @@ BattleStatusContribution persistentContribution(
 
 }
 
-TEST_CASE("BattleStatusGroupStorage materializes the catalog storage taxonomy per holder",
+TEST_CASE("BattleStatusGroupStorage preserves ordered contributions and per-kind invariants",
           "[battle][status][group][catalog][structure]")
 {
-    BattleStatusGroupStorage storage;
-    storage.push_back({ .kind = BattleStatusKind::TrueQi, .appliedSequence = 1 });
-    storage.push_back({ .kind = BattleStatusKind::Stun, .appliedSequence = 2 });
-    storage.push_back({ .kind = BattleStatusKind::TrueQi, .appliedSequence = 3 });
-    storage.push_back({ .kind = BattleStatusKind::Bleed, .appliedSequence = 4 });
-    storage.push_back({ .kind = BattleStatusKind::WitheredBone, .appliedSequence = 5 });
+    BattleStatusEffectState effects;
+    effects.statuses.push_back({ .kind = BattleStatusKind::TrueQi, .remainingFrames = 10, .stacks = 2, .appliedSequence = 1 });
+    effects.statuses.push_back({ .kind = BattleStatusKind::Stun, .remainingFrames = 20, .stacks = 1, .appliedSequence = 2 });
+    effects.statuses.push_back({ .kind = BattleStatusKind::TrueQi, .remainingFrames = 30, .stacks = 3, .appliedSequence = 3 });
+    effects.statuses.push_back({ .kind = BattleStatusKind::Bleed, .stacks = 4, .appliedSequence = 4 });
+    effects.statuses.push_back({ .kind = BattleStatusKind::WitheredBone, .remainingFrames = 15, .stacks = 1, .appliedSequence = 5 });
 
-    CHECK(storage.groupCount() == 4);
-    const auto* trueQi = storage.groupState(BattleStatusKind::TrueQi);
-    REQUIRE(trueQi);
-    REQUIRE(std::holds_alternative<ProducerOwnedContributions>(*trueQi));
-    CHECK(std::get<ProducerOwnedContributions>(*trueQi).contributionIndices
-        == std::vector<std::size_t>{ 0, 2 });
-    const auto* stun = storage.groupState(BattleStatusKind::Stun);
-    REQUIRE(stun);
-    CHECK(std::get<SharedDurationControl>(*stun).contributionIndex == 1);
-    const auto* bleed = storage.groupState(BattleStatusKind::Bleed);
-    REQUIRE(bleed);
-    CHECK(std::get<SharedLayerDebuff>(*bleed).contributionIndex == 3);
-    const auto* withered = storage.groupState(BattleStatusKind::WitheredBone);
-    REQUIRE(withered);
-    CHECK(std::get<SelectedDebuffInstance>(*withered).contributionIndex == 4);
+    CHECK(effects.statuses.size() == 5);
+    CHECK(effects.has(BattleStatusKind::TrueQi));
+    CHECK(effects.remainingFrames(BattleStatusKind::Stun) == 20);
+    REQUIRE(effects.find(BattleStatusKind::Bleed));
+    CHECK(effects.find(BattleStatusKind::Bleed)->stacks == 4);
+    CHECK(effects.remainingFrames(BattleStatusKind::WitheredBone) == 15);
 
-    storage.erase(storage.begin());
-    trueQi = storage.groupState(BattleStatusKind::TrueQi);
-    REQUIRE(trueQi);
-    CHECK(std::get<ProducerOwnedContributions>(*trueQi).contributionIndices
-        == std::vector<std::size_t>{ 1 });
+    effects.statuses.erase(effects.statuses.begin());
+    CHECK(effects.statuses.size() == 4);
+    REQUIRE(effects.find(BattleStatusKind::TrueQi));
+    CHECK(effects.find(BattleStatusKind::TrueQi)->appliedSequence == 3);
 
-    // Taxonomy is derived at the query boundary, so an externally mutable
-    // contribution identity cannot leave a stale True-Qi group behind.
-    storage[1].kind = BattleStatusKind::BattleSpirit;
-    CHECK(storage.groupState(BattleStatusKind::TrueQi) == nullptr);
-    const auto* battleSpirit = storage.groupState(BattleStatusKind::BattleSpirit);
-    REQUIRE(battleSpirit);
-    CHECK(std::get<ProducerOwnedContributions>(*battleSpirit).contributionIndices
-        == std::vector<std::size_t>{ 1 });
+    effects.clear(BattleStatusKind::TrueQi);
+    CHECK_FALSE(effects.has(BattleStatusKind::TrueQi));
+    CHECK(effects.has(BattleStatusKind::Stun));
+    CHECK(effects.has(BattleStatusKind::Bleed));
+    CHECK(effects.has(BattleStatusKind::WitheredBone));
 }
 
 TEST_CASE("BattleStatusSystem keeps same-name producer contributions independent",
@@ -223,12 +210,12 @@ TEST_CASE("BattleStatusSystem keeps same-name producer contributions independent
     };
     BattleStatusSystem system({});
     auto target = statusTarget(1);
-    target = system.apply(
-        std::move(target),
-        layeredContribution(jiuyang, EffectRuleId{ 10 }, 0, 10, 10, 9)).target;
-    target = system.apply(
-        std::move(target),
-        layeredContribution(other, EffectRuleId{ 20 }, 0, 1, 5, 20)).target;
+    system.apply(
+        target,
+        layeredContribution(jiuyang, EffectRuleId{ 10 }, 0, 10, 10, 9));
+    system.apply(
+        target,
+        layeredContribution(other, EffectRuleId{ 20 }, 0, 1, 5, 20));
 
     REQUIRE(target.effects.statuses.size() == 2);
     CHECK(target.effects.statuses[0].stacks == 10);
@@ -243,9 +230,9 @@ TEST_CASE("BattleStatusSystem keeps same-name producer contributions independent
     CHECK(independent.stacks(BattleStatusKind::TrueQi) == 11);
     CHECK(independent.familyCapacity(BattleStatusKind::TrueQi) == 15);
 
-    target = system.apply(
-        std::move(target),
-        layeredContribution(other, EffectRuleId{ 20 }, 0, 8, 5, 20)).target;
+    system.apply(
+        target,
+        layeredContribution(other, EffectRuleId{ 20 }, 0, 8, 5, 20));
     REQUIRE(target.effects.statuses.size() == 2);
     CHECK(target.effects.statuses[0].stacks == 10);
     CHECK(target.effects.statuses[1].stacks == 5);
@@ -253,9 +240,9 @@ TEST_CASE("BattleStatusSystem keeps same-name producer contributions independent
     const auto jiuyangSequence = target.effects.statuses[0].appliedSequence;
     const auto otherSequence = target.effects.statuses[1].appliedSequence;
     const auto jiuyangOrigin = target.effects.statuses[0].origin;
-    target = system.apply(
-        std::move(target),
-        layeredContribution(jiuyang, EffectRuleId{ 10 }, 0, 3, 10, 9)).target;
+    system.apply(
+        target,
+        layeredContribution(jiuyang, EffectRuleId{ 10 }, 0, 3, 10, 9));
     REQUIRE(target.effects.statuses.size() == 2);
     CHECK(target.effects.statuses[0].stacks == 10);
     CHECK(target.effects.statuses[0].appliedSequence == jiuyangSequence);
@@ -264,7 +251,7 @@ TEST_CASE("BattleStatusSystem keeps same-name producer contributions independent
     CHECK(target.effects.statuses[1].appliedSequence == otherSequence);
 
     auto consumedOther = system.consume(
-        std::move(target),
+        target,
         {
             .kind = BattleStatusKind::TrueQi,
             .stacks = 5,
@@ -273,15 +260,15 @@ TEST_CASE("BattleStatusSystem keeps same-name producer contributions independent
             },
         });
     REQUIRE(consumedOther.consumed);
-    REQUIRE(consumedOther.target.effects.statuses.size() == 1);
-    CHECK(consumedOther.target.effects.statuses.front().appliedSequence
+    REQUIRE(target.effects.statuses.size() == 1);
+    CHECK(target.effects.statuses.front().appliedSequence
         == jiuyangSequence);
 
     auto removedGroup = system.remove(
-        std::move(consumedOther.target),
+        target,
         { .statuses = { BattleStatusKind::TrueQi } });
     CHECK(removedGroup.removedCount == 1);
-    CHECK_FALSE(removedGroup.target.effects.has(BattleStatusKind::TrueQi));
+    CHECK_FALSE(target.effects.has(BattleStatusKind::TrueQi));
 }
 
 TEST_CASE("BattleStatusSystem filters status queries consumption and removal by exact provenance",
@@ -307,15 +294,15 @@ TEST_CASE("BattleStatusSystem filters status queries consumption and removal by 
     };
     BattleStatusSystem system({});
     auto target = statusTarget(5);
-    target = system.apply(
-        std::move(target),
-        layeredContribution(first, EffectRuleId{ 10 }, 0, 3, 10, 9)).target;
-    target = system.apply(
-        std::move(target),
-        layeredContribution(second, EffectRuleId{ 20 }, 0, 4, 10, 9)).target;
-    target = system.apply(
-        std::move(target),
-        layeredContribution(third, EffectRuleId{ 30 }, 0, 5, 10, 9)).target;
+    system.apply(
+        target,
+        layeredContribution(first, EffectRuleId{ 10 }, 0, 3, 10, 9));
+    system.apply(
+        target,
+        layeredContribution(second, EffectRuleId{ 20 }, 0, 4, 10, 9));
+    system.apply(
+        target,
+        layeredContribution(third, EffectRuleId{ 30 }, 0, 5, 10, 9));
 
     REQUIRE(target.effects.statuses.size() == 3);
     const auto firstSequence = target.effects.statuses[0].appliedSequence;
@@ -345,7 +332,7 @@ TEST_CASE("BattleStatusSystem filters status queries consumption and removal by 
             },
         });
     CHECK_FALSE(wrongHolderConsume.consumed);
-    CHECK(wrongHolderConsume.target.effects.statuses.size() == 3);
+    CHECK(target.effects.statuses.size() == 3);
 
     const auto filteredRemoval = system.remove(
         target,
@@ -355,24 +342,24 @@ TEST_CASE("BattleStatusSystem filters status queries consumption and removal by 
             .count = 1,
         });
     CHECK(filteredRemoval.removedCount == 1);
-    REQUIRE(filteredRemoval.target.effects.statuses.size() == 2);
-    CHECK(system.snapshot(filteredRemoval.target).stacks(
+    REQUIRE(target.effects.statuses.size() == 2);
+    CHECK(system.snapshot(target).stacks(
         BattleStatusKind::TrueQi) == 8);
-    CHECK(system.snapshot(filteredRemoval.target).stacks(
+    CHECK(system.snapshot(target).stacks(
         BattleStatusKind::TrueQi,
         { .producerBinding = first }) == 3);
-    CHECK(system.snapshot(filteredRemoval.target).stacks(
+    CHECK(system.snapshot(target).stacks(
         BattleStatusKind::TrueQi,
         { .producerBinding = third }) == 5);
 
     const auto unfilteredRemoval = system.remove(
-        filteredRemoval.target,
+        target,
         {
             .statuses = { BattleStatusKind::TrueQi },
             .count = 1,
         });
     CHECK(unfilteredRemoval.removedCount == 1);
-    CHECK_FALSE(unfilteredRemoval.target.effects.has(BattleStatusKind::TrueQi));
+    CHECK_FALSE(target.effects.has(BattleStatusKind::TrueQi));
 }
 
 TEST_CASE("BattleStatusSystem reports no group capacity when any live contribution is unbounded",
@@ -384,15 +371,16 @@ TEST_CASE("BattleStatusSystem reports no group capacity when any live contributi
         .ownerUnitId = 1,
     };
     BattleStatusSystem system({});
-    auto target = system.apply(
-        statusTarget(5),
+    auto target = statusTarget(5);
+    system.apply(
+        target,
         layeredContribution(
             boundedSource,
             EffectRuleId{ 10 },
             0,
             3,
             10,
-            9)).target;
+            9));
     target.effects.statuses.push_back({
         .kind = BattleStatusKind::TrueQi,
         .sourceUnitId = 2,
@@ -453,10 +441,9 @@ TEST_CASE("Stun and MP block clocks keep the provenance of the application that 
                         << battleStatusLabel(kind))
         {
             BattleStatusSystem system({});
-            auto target = system.apply(
-                statusTarget(5), request(kind, first, 40)).target;
-            target = system.apply(
-                std::move(target), request(kind, second, 80)).target;
+            auto target = statusTarget(5);
+            system.apply(target, request(kind, first, 40));
+            system.apply(target, request(kind, second, 80));
 
             REQUIRE(target.effects.statuses.size() == 1);
             const auto& representative = target.effects.statuses.front();
@@ -475,10 +462,9 @@ TEST_CASE("Stun and MP block clocks keep the provenance of the application that 
                         << battleStatusLabel(kind))
         {
             BattleStatusSystem system({});
-            auto target = system.apply(
-                statusTarget(5), request(kind, first, 80)).target;
-            target = system.apply(
-                std::move(target), request(kind, second, 40)).target;
+            auto target = statusTarget(5);
+            system.apply(target, request(kind, first, 80));
+            system.apply(target, request(kind, second, 40));
 
             REQUIRE(target.effects.statuses.size() == 1);
             const auto& representative = target.effects.statuses.front();
@@ -511,12 +497,13 @@ TEST_CASE("BattleStatusSystem presents heterogeneous status families without a g
         .sourceTeam = 0,
     };
     BattleStatusSystem system({});
-    auto target = system.apply(
-        statusTarget(5),
-        layeredContribution(jiuyang, EffectRuleId{ 10 }, 0, 7, 10, 9)).target;
-    target = system.apply(
-        std::move(target),
-        layeredContribution(other, EffectRuleId{ 20 }, 0, 2, 4, 15)).target;
+    auto target = statusTarget(5);
+    system.apply(
+        target,
+        layeredContribution(jiuyang, EffectRuleId{ 10 }, 0, 7, 10, 9));
+    system.apply(
+        target,
+        layeredContribution(other, EffectRuleId{ 20 }, 0, 2, 4, 15));
 
     const auto group = makeBattleStatusGroupPresentation(
         target.effects,
@@ -551,12 +538,13 @@ TEST_CASE("BattleStatusSystem presents one family cap once across immutable gene
     auto secondAlias = firstAlias;
     secondAlias.runtimeInstanceId = 2;
     BattleStatusSystem system({});
-    auto target = system.apply(
-        statusTarget(5),
-        layeredContribution(firstAlias, EffectRuleId{ 10 }, 0, 6, 10, 9)).target;
-    target = system.apply(
-        std::move(target),
-        layeredContribution(secondAlias, EffectRuleId{ 10 }, 0, 8, 10, 12)).target;
+    auto target = statusTarget(5);
+    system.apply(
+        target,
+        layeredContribution(firstAlias, EffectRuleId{ 10 }, 0, 6, 10, 9));
+    system.apply(
+        target,
+        layeredContribution(secondAlias, EffectRuleId{ 10 }, 0, 8, 10, 12));
 
     const auto group = makeBattleStatusGroupPresentation(
         target.effects, BattleStatusKind::TrueQi);
@@ -589,12 +577,12 @@ TEST_CASE("BattleStatusSystem bounds value generations by one holder-local produ
     secondAlias.runtimeInstanceId = 2;
     BattleStatusSystem system({});
     auto firstHolder = statusTarget(5);
-    firstHolder = system.apply(
-        std::move(firstHolder),
-        layeredContribution(firstAlias, EffectRuleId{ 10 }, 0, 6, 10, 9)).target;
-    firstHolder = system.apply(
-        std::move(firstHolder),
-        layeredContribution(secondAlias, EffectRuleId{ 10 }, 0, 8, 10, 12)).target;
+    system.apply(
+        firstHolder,
+        layeredContribution(firstAlias, EffectRuleId{ 10 }, 0, 6, 10, 9));
+    system.apply(
+        firstHolder,
+        layeredContribution(secondAlias, EffectRuleId{ 10 }, 0, 8, 10, 12));
 
     REQUIRE(firstHolder.effects.statuses.size() == 2);
     CHECK(firstHolder.effects.statuses[0].stacks == 6);
@@ -604,9 +592,9 @@ TEST_CASE("BattleStatusSystem bounds value generations by one holder-local produ
     CHECK(firstSnapshot.familyCapacity(BattleStatusKind::TrueQi) == 10);
 
     auto secondHolder = statusTarget(6);
-    secondHolder = system.apply(
-        std::move(secondHolder),
-        layeredContribution(firstAlias, EffectRuleId{ 10 }, 0, 10, 10, 9)).target;
+    system.apply(
+        secondHolder,
+        layeredContribution(firstAlias, EffectRuleId{ 10 }, 0, 10, 10, 9));
     REQUIRE(secondHolder.effects.statuses.size() == 1);
     CHECK(secondHolder.effects.statuses.front().stacks == 10);
     CHECK(system.snapshot(secondHolder).familyCapacity(BattleStatusKind::TrueQi) == 10);
@@ -622,9 +610,10 @@ TEST_CASE("BattleStatusSystem rejects a drifting limit in one producer family",
         .sourceTeam = 0,
     };
     BattleStatusSystem system({});
-    auto target = system.apply(
-        statusTarget(5),
-        layeredContribution(source, EffectRuleId{ 10 }, 0, 6, 10, 9)).target;
+    auto target = statusTarget(5);
+    system.apply(
+        target,
+        layeredContribution(source, EffectRuleId{ 10 }, 0, 6, 10, 9));
 
     auto inconsistent = layeredContribution(
         source,
@@ -635,7 +624,7 @@ TEST_CASE("BattleStatusSystem rejects a drifting limit in one producer family",
         9);
     inconsistent.stack = EffectStackPolicy::Replace;
     CHECK_THROWS_AS(
-        system.apply(std::move(target), inconsistent),
+        system.apply(target, inconsistent),
         std::invalid_argument);
 }
 
@@ -665,21 +654,18 @@ TEST_CASE("BattleStatusSystem always replaces the holder-local selected debuff p
     };
 
     BattleStatusSystem system({});
-    auto target = system.apply(
-        statusTarget(5),
-        sevenStarRequest(first, EffectRuleId{ 10 })).target;
-    target = system.apply(
-        std::move(target),
-        sevenStarRequest(second, EffectRuleId{ 20 })).target;
+    auto target = statusTarget(5);
+    system.apply(target, sevenStarRequest(first, EffectRuleId{ 10 }));
+    system.apply(target, sevenStarRequest(second, EffectRuleId{ 20 }));
     REQUIRE(target.effects.statuses.size() == 1);
     CHECK(target.effects.statuses.front().producerFamily
         == sevenStarRequest(second, EffectRuleId{ 20 }).producerFamily);
 
     auto replacement = sevenStarRequest(first, EffectRuleId{ 10 });
-    const auto replaced = system.apply(std::move(target), replacement);
+    const auto replaced = system.apply(target, replacement);
     CHECK(replaced.outcome == BattleStatusApplyOutcome::Replaced);
-    REQUIRE(replaced.target.effects.statuses.size() == 1);
-    CHECK(replaced.target.effects.statuses.front().producerFamily
+    REQUIRE(target.effects.statuses.size() == 1);
+    CHECK(target.effects.statuses.front().producerFamily
         == replacement.producerFamily);
 }
 
@@ -698,12 +684,13 @@ TEST_CASE("BattleStatusSystem bleed group ratchets its holder-local cap without 
     };
     BattleStatusSystem system({});
 
+    auto target = statusTarget(5);
     auto created = system.apply(
-        statusTarget(5),
+        target,
         sharedBleed(quickBlade, EffectRuleId{ 1 }, 2, 3));
     CHECK(created.applied);
-    REQUIRE(created.target.effects.statuses.size() == 1);
-    auto* bleed = created.target.effects.find(BattleStatusKind::Bleed);
+    REQUIRE(target.effects.statuses.size() == 1);
+    auto* bleed = target.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     CHECK(bleed->stacks == 2);
     CHECK(bleed->targetTotalLimit == 3);
@@ -714,10 +701,10 @@ TEST_CASE("BattleStatusSystem bleed group ratchets its holder-local cap without 
     bleed->behaviorRuntime.front().intervalFramesRemaining = 7;
 
     auto added = system.apply(
-        std::move(created.target),
+        target,
         sharedBleed(mandarinBlade, EffectRuleId{ 2 }, 1, 1));
     CHECK(added.applied);
-    bleed = added.target.effects.find(BattleStatusKind::Bleed);
+    bleed = target.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     CHECK(bleed->stacks == 3);
     CHECK(bleed->targetTotalLimit == 3);
@@ -731,10 +718,10 @@ TEST_CASE("BattleStatusSystem bleed group ratchets its holder-local cap without 
     const auto fullOrigin = bleed->origin;
 
     auto rejected = system.apply(
-        std::move(added.target),
+        target,
         sharedBleed(quickBlade, EffectRuleId{ 3 }, 1, 2));
     CHECK_FALSE(rejected.applied);
-    bleed = rejected.target.effects.find(BattleStatusKind::Bleed);
+    bleed = target.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     CHECK(bleed->stacks == 3);
     CHECK(bleed->targetTotalLimit == 3);
@@ -745,10 +732,10 @@ TEST_CASE("BattleStatusSystem bleed group ratchets its holder-local cap without 
     CHECK(bleed->behaviorRuntime.front().intervalFramesRemaining == 7);
 
     auto ratcheted = system.apply(
-        std::move(rejected.target),
+        target,
         sharedBleed(quickBlade, EffectRuleId{ 4 }, 1, 5));
     CHECK(ratcheted.applied);
-    bleed = ratcheted.target.effects.find(BattleStatusKind::Bleed);
+    bleed = target.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     CHECK(bleed->stacks == 4);
     CHECK(bleed->targetTotalLimit == 5);
@@ -756,21 +743,21 @@ TEST_CASE("BattleStatusSystem bleed group ratchets its holder-local cap without 
     CHECK(bleed->appliedSequence == groupStorageSequence);
     CHECK(bleed->behaviorRuntime.front().intervalFramesRemaining == 7);
     const auto presentation = makeBattleStatusGroupPresentation(
-        ratcheted.target.effects,
+        target.effects,
         BattleStatusKind::Bleed);
     CHECK(presentation.quantity == 4);
     CHECK(presentation.targetTotalCapacity == 5);
 
     auto removed = system.remove(
-        std::move(ratcheted.target),
+        target,
         { .statuses = { BattleStatusKind::Bleed } });
     CHECK(removed.removedCount == 1);
-    CHECK_FALSE(removed.target.effects.has(BattleStatusKind::Bleed));
+    CHECK_FALSE(target.effects.has(BattleStatusKind::Bleed));
 
-    auto fresh = system.apply(
-        std::move(removed.target),
+    system.apply(
+        target,
         sharedBleed(mandarinBlade, EffectRuleId{ 5 }, 1, 1));
-    bleed = fresh.target.effects.find(BattleStatusKind::Bleed);
+    bleed = target.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     CHECK(bleed->stacks == 1);
     CHECK(bleed->targetTotalLimit == 1);
@@ -803,20 +790,21 @@ TEST_CASE("BattleStatusSystem selected fixed debuffs replace one complete packet
     {
         DYNAMIC_SECTION(battleStatusLabel(kind))
         {
-            auto target = system.apply(
-                statusTarget(5),
-                catalogDebuff(kind, first, EffectRuleId{ 1 }, 1, 30)).target;
+            auto target = statusTarget(5);
+            system.apply(
+                target,
+                catalogDebuff(kind, first, EffectRuleId{ 1 }, 1, 30));
             auto refreshed = system.apply(
-                std::move(target),
+                target,
                 catalogDebuff(kind, second, EffectRuleId{ 2 }, 1, 90));
             CHECK(refreshed.outcome == BattleStatusApplyOutcome::Refreshed);
-            REQUIRE(refreshed.target.effects.statuses.size() == 1);
-            const auto& selected = refreshed.target.effects.statuses.front();
+            REQUIRE(target.effects.statuses.size() == 1);
+            const auto& selected = target.effects.statuses.front();
             CHECK(selected.remainingFrames == 90);
             CHECK(selected.sourceUnitId == 2);
             CHECK(selected.producer->binding == second);
 
-            const auto snapshot = system.snapshot(refreshed.target);
+            const auto snapshot = system.snapshot(target);
             if (kind == BattleStatusKind::ColdPoison)
             {
                 CHECK(snapshot.speedPctDelta == -25);
@@ -857,29 +845,30 @@ TEST_CASE("BattleStatusSystem selected duration refresh uses the accepted post-p
     {
         DYNAMIC_SECTION(battleStatusLabel(kind))
         {
-            auto target = system.apply(
-                statusTarget(5),
-                catalogDebuff(kind, first, EffectRuleId{ 1 }, 1, 80)).target;
+            auto target = statusTarget(5);
+            system.apply(
+                target,
+                catalogDebuff(kind, first, EffectRuleId{ 1 }, 1, 80));
             target.effects.statusShield = 10;
 
             auto protectedRefresh = system.apply(
-                std::move(target),
+                target,
                 catalogDebuff(kind, second, EffectRuleId{ 2 }, 1, 80));
             CHECK(protectedRefresh.applied);
             CHECK(protectedRefresh.appliedDurationFrames == 70);
-            REQUIRE(protectedRefresh.target.effects.statuses.size() == 1);
-            CHECK(protectedRefresh.target.effects.statuses.front().remainingFrames == 70);
-            CHECK(protectedRefresh.target.effects.statuses.front().sourceUnitId == 2);
+            REQUIRE(target.effects.statuses.size() == 1);
+            CHECK(target.effects.statuses.front().remainingFrames == 70);
+            CHECK(target.effects.statuses.front().sourceUnitId == 2);
 
-            protectedRefresh.target.effects.statusShield = 90;
-            const auto beforeBlocked = protectedRefresh.target.effects.statuses.front();
+            target.effects.statusShield = 90;
+            const auto beforeBlocked = target.effects.statuses.front();
             const auto blocked = system.apply(
-                std::move(protectedRefresh.target),
+                target,
                 catalogDebuff(kind, first, EffectRuleId{ 3 }, 1, 90));
             CHECK_FALSE(blocked.applied);
             CHECK(blocked.outcome == BattleStatusApplyOutcome::BlockedByStatusShield);
-            REQUIRE(blocked.target.effects.statuses.size() == 1);
-            CHECK(blocked.target.effects.statuses.front() == beforeBlocked);
+            REQUIRE(target.effects.statuses.size() == 1);
+            CHECK(target.effects.statuses.front() == beforeBlocked);
         }
     }
 }
@@ -898,19 +887,20 @@ TEST_CASE("BattleStatusSystem seven-star replacement is atomic allows downgrade 
         .ownerUnitId = 2,
     };
     BattleStatusSystem system({});
-    auto target = system.apply(
-        statusTarget(5),
+    auto target = statusTarget(5);
+    system.apply(
+        target,
         catalogDebuff(
             BattleStatusKind::SevenStarMark,
             first,
             EffectRuleId{ 1 },
             7,
-            150)).target;
+            150));
     const auto original = target.effects.statuses.front();
     target.effects.statusShield = 100;
 
     const auto blocked = system.apply(
-        std::move(target),
+        target,
         catalogDebuff(
             BattleStatusKind::SevenStarMark,
             second,
@@ -918,13 +908,12 @@ TEST_CASE("BattleStatusSystem seven-star replacement is atomic allows downgrade 
             3,
             100));
     CHECK_FALSE(blocked.applied);
-    REQUIRE(blocked.target.effects.statuses.size() == 1);
-    CHECK(blocked.target.effects.statuses.front() == original);
+    REQUIRE(target.effects.statuses.size() == 1);
+    CHECK(target.effects.statuses.front() == original);
 
-    auto unprotected = blocked.target;
-    unprotected.effects.statusShield = 0;
+    target.effects.statusShield = 0;
     const auto downgraded = system.apply(
-        std::move(unprotected),
+        target,
         catalogDebuff(
             BattleStatusKind::SevenStarMark,
             second,
@@ -932,8 +921,8 @@ TEST_CASE("BattleStatusSystem seven-star replacement is atomic allows downgrade 
             3,
             100));
     CHECK(downgraded.outcome == BattleStatusApplyOutcome::Replaced);
-    REQUIRE(downgraded.target.effects.statuses.size() == 1);
-    const auto& replacement = downgraded.target.effects.statuses.front();
+    REQUIRE(target.effects.statuses.size() == 1);
+    const auto& replacement = target.effects.statuses.front();
     CHECK(replacement.stacks == 3);
     CHECK(replacement.remainingFrames == 100);
     CHECK(replacement.sourceUnitId == 2);
@@ -963,8 +952,9 @@ TEST_CASE("BattleStatusSystem neutralize-force and blinded reapplications replac
     {
         DYNAMIC_SECTION(battleStatusLabel(kind))
         {
-            auto target = system.apply(
-                statusTarget(5),
+            auto target = statusTarget(5);
+            system.apply(
+                target,
                 catalogDebuff(
                     kind,
                     first,
@@ -973,7 +963,7 @@ TEST_CASE("BattleStatusSystem neutralize-force and blinded reapplications replac
                     0,
                     kind == BattleStatusKind::NeutralizeForce
                         ? std::optional{ 10 }
-                        : std::nullopt)).target;
+                        : std::nullopt));
             auto replacementRequest = catalogDebuff(
                 kind,
                 second,
@@ -984,11 +974,11 @@ TEST_CASE("BattleStatusSystem neutralize-force and blinded reapplications replac
                     ? std::optional{ 20 }
                     : std::nullopt);
             const auto replaced = system.apply(
-                std::move(target),
+                target,
                 replacementRequest);
             CHECK(replaced.outcome == BattleStatusApplyOutcome::Replaced);
-            REQUIRE(replaced.target.effects.statuses.size() == 1);
-            const auto& selected = replaced.target.effects.statuses.front();
+            REQUIRE(target.effects.statuses.size() == 1);
+            const auto& selected = target.effects.statuses.front();
             CHECK(selected.stacks == 1);
             CHECK(selected.sourceUnitId == 2);
             CHECK(selected.producer->binding == second);
@@ -1030,7 +1020,8 @@ TEST_CASE("BattleStatusSystem scopes one producer family allocation to each hold
             source, EffectRuleId{ 44 }, 9 };
         request.stack = EffectStackPolicy::Replace;
         request.stackLimit = 1;
-        return BattleStatusSystem({}).apply(std::move(holder), request).target;
+        BattleStatusSystem({}).apply(holder, request);
+        return holder;
     };
 
     auto first = applyCharge(statusTarget(10));
@@ -1044,10 +1035,10 @@ TEST_CASE("BattleStatusSystem scopes one producer family allocation to each hold
     CHECK(third.effects.statuses.front().stacks == 1);
 
     const auto consumed = BattleStatusSystem({}).consume(
-        std::move(second),
+        second,
         { .kind = BattleStatusKind::NextAttackMiss });
     CHECK(consumed.consumed);
-    CHECK_FALSE(consumed.target.effects.has(BattleStatusKind::NextAttackMiss));
+    CHECK_FALSE(second.effects.has(BattleStatusKind::NextAttackMiss));
     CHECK(first.effects.has(BattleStatusKind::NextAttackMiss));
     CHECK(third.effects.has(BattleStatusKind::NextAttackMiss));
 }

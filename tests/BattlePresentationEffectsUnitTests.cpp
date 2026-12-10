@@ -48,58 +48,36 @@ TEST_CASE("BattleAttackEffect_RenderTeamUsesVisualTeamOnly", "[battle][presentat
     CHECK(effect.renderTeam() == 1);
 }
 
-TEST_CASE("BattleAttackEffect_AdvanceVisualOnlyEffectsTicksOnlyVisualLifetime", "[battle][presentation][unit]")
+TEST_CASE("BattleAttackEffect_ProjectileFadeAdvancesToExpiry", "[battle][presentation][unit]")
 {
     std::deque<BattleAttackEffect> effects;
 
-    BattleAttackEffect visualRoleEffect;
-    visualRoleEffect.VisualOnly = 1;
-    visualRoleEffect.TotalFrame = 3;
-    effects.push_back(visualRoleEffect);
+    BattleAttackEffect impactedProjectile;
+    impactedProjectile.TotalFrame = 30;
+    impactedProjectile.Frame = 28;
+    effects.push_back(impactedProjectile);
 
-    BattleAttackEffect gameplayProjectile;
-    gameplayProjectile.TotalFrame = 3;
-    effects.push_back(gameplayProjectile);
-
-    advanceBattleVisualOnlyEffects(effects);
-
-    CHECK(effects[0].Frame == 1);
-    CHECK(effects[1].Frame == 0);
-}
-
-TEST_CASE("BattleAttackEffect_VisualOnlyProjectileFadeAdvancesToExpiry", "[battle][presentation][unit]")
-{
-    std::deque<BattleAttackEffect> effects;
-
-    BattleAttackEffect impactedVisualProjectile;
-    impactedVisualProjectile.VisualOnly = 1;
-    impactedVisualProjectile.TotalFrame = 30;
-    impactedVisualProjectile.Frame = 28;
-    effects.push_back(impactedVisualProjectile);
-
-    advanceBattleVisualOnlyEffects(effects);
+    advanceBattlePresentationEffects(effects, true);
+    REQUIRE(effects.size() == 1);
     CHECK(effects.front().Frame == 29);
 
-    advanceBattleVisualOnlyEffects(effects);
-    CHECK(effects.front().Frame == 30);
-    CHECK(effects.front().Frame >= effects.front().TotalFrame);
+    advanceBattlePresentationEffects(effects, true);
+    CHECK(effects.empty());
 }
 
 TEST_CASE("BattleAttackEffect_PresentationLifetimeAdvancesOnlyOnBattleFrameTicks", "[battle][presentation][unit]")
 {
     std::deque<BattleAttackEffect> effects;
 
-    BattleAttackEffect roleEffect;
-    roleEffect.VisualOnly = 1;
-    roleEffect.TotalFrame = 2;
-    roleEffect.Frame = 1;
-    effects.push_back(roleEffect);
+    BattleAttackEffect expiringEffect;
+    expiringEffect.TotalFrame = 2;
+    expiringEffect.Frame = 1;
+    effects.push_back(expiringEffect);
 
-    BattleAttackEffect runtimeOwnedEffect;
-    runtimeOwnedEffect.VisualOnly = 0;
-    runtimeOwnedEffect.TotalFrame = 2;
-    runtimeOwnedEffect.Frame = 1;
-    effects.push_back(runtimeOwnedEffect);
+    BattleAttackEffect activeEffect;
+    activeEffect.TotalFrame = 3;
+    activeEffect.Frame = 1;
+    effects.push_back(activeEffect);
 
     advanceBattlePresentationEffects(effects, false);
 
@@ -110,8 +88,8 @@ TEST_CASE("BattleAttackEffect_PresentationLifetimeAdvancesOnlyOnBattleFrameTicks
     advanceBattlePresentationEffects(effects, true);
 
     REQUIRE(effects.size() == 1);
-    CHECK(effects.front().VisualOnly == 0);
-    CHECK(effects.front().Frame == 1);
+    CHECK(effects.front().TotalFrame == 3);
+    CHECK(effects.front().Frame == 2);
 }
 
 TEST_CASE("BattleRoleEchoEffect_FadesLinearlyToTransparentAcrossAnimation", "[battle][presentation][unit]")
@@ -194,7 +172,6 @@ TEST_CASE("A projectile contact lights the ground at the hit until its timer exp
     contact.ImpactPosition = contact.Pos = {200, 160};
     contact.TotalFrame = 14;
     contact.ImpactFrames = BattleImpactLightFrames;
-    contact.VisualOnly = 1;
     std::deque effects{contact};
     BattleFogOfWar fog;
     fog.reset(32, 10, std::vector<std::uint8_t>(33 * 33));
@@ -210,12 +187,12 @@ TEST_CASE("A projectile contact lights the ground at the hit until its timer exp
     CHECK(first.g > 0);
     CHECK(fog.surfaceLight({0, 0}, true).diffuse.g == 0);
     CHECK_FALSE(fog.visible(contact.Pos));
-    for (int i = 0; i < BattleImpactLightFrames / 2; ++i) advanceBattleVisualOnlyEffects(effects);
+    for (int i = 0; i < BattleImpactLightFrames / 2; ++i) advanceBattlePresentationEffects(effects, true);
     updateLights();
     const auto fading = fog.surfaceLight(contact.Pos, true).diffuse;
     CHECK(fading.g < first.g);
     CHECK(fading.g > 0);
-    for (int i = 0; i < BattleImpactLightFrames / 2; ++i) advanceBattleVisualOnlyEffects(effects);
+    for (int i = 0; i < BattleImpactLightFrames / 2; ++i) advanceBattlePresentationEffects(effects, true);
     updateLights();
     CHECK(fog.surfaceLight(contact.Pos, true).diffuse.g == 0);
     CHECK(fog.surfaceLight(contact.Pos + Pointf{0, 0, BattleQiHeight}).diffuse.g > 0);

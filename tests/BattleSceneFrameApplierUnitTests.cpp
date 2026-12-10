@@ -1,5 +1,6 @@
 #include "BattleSceneFrameApplier.h"
 #include "BattleSceneTestRuntimeFixture.h"
+#include "BattleStatusVfx.h"
 #include "battle/BattlePresentationVisuals.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -36,36 +37,25 @@ struct ApplierFixture
     int jitterY = 0;
     BattleSceneFrameApplier applier;
 
-    struct TestEffects
+    struct TestEffects final : BattleSceneFrameEffects
     {
         std::vector<int> effectSounds;
         std::vector<int> attackSounds;
         std::vector<BattleFrameRumbleEvent> rumbles;
-        int frameCount = 1;
 
-        void playEffectSound(int soundId)
+        void playEffectSound(int soundId) override
         {
             effectSounds.push_back(soundId);
         }
 
-        void playAttackSound(int soundId)
+        void playAttackSound(int soundId) override
         {
             attackSounds.push_back(soundId);
         }
 
-        void rumble(int lowFrequency, int highFrequency, int durationMs)
+        void rumble(int lowFrequency, int highFrequency, int durationMs) override
         {
             rumbles.push_back({ lowFrequency, highFrequency, durationMs });
-        }
-
-        int textDrawSize(const std::string& text)
-        {
-            return static_cast<int>(text.size());
-        }
-
-        int effectFrameCount(const std::string&)
-        {
-            return frameCount;
         }
     } effects;
 
@@ -114,6 +104,11 @@ struct ApplierFixture
         return unit;
     }
 
+    void applyFrame(const BattlePresentationFrame& frame)
+    {
+        applier.apply(frame, effects, cameraBounds, manualCameraEnabled);
+    }
+
     BattleSceneFrameApplier::Bindings makeBindings()
     {
         return {
@@ -131,8 +126,6 @@ struct ApplierFixture
             jitterX,
             jitterY,
             camera,
-            cameraBounds,
-            manualCameraEnabled,
         };
     }
 };
@@ -201,7 +194,7 @@ TEST_CASE("BattleSceneFrameApplier_DoesNotOwnBattleReportMutation", "[battle][sc
         { BattleLogEventType::UnitDied, 221, 0, 1 },
         { BattleLogEventType::BattleEnded, 221, -1, -1, 0 },
     };
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     CHECK(fixture.attackEffects.size() == 1);
     CHECK(fixture.hurtFlashTimers.at(1) == 4);
@@ -216,7 +209,7 @@ TEST_CASE("BattleSceneFrameApplier_CoalescesDamageSceneEffectsPerDamagedUnitPerF
         { BattleLogEventType::Damage, 90, 0, 1, 3 },
     };
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     REQUIRE(fixture.hurtFlashTimers.size() == 1);
     CHECK(fixture.hurtFlashTimers.at(1) == 4);
@@ -238,7 +231,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesUnitDeathCameraFreezeSlowShakeAndBattl
         { BattleGameplayEventType::BattleEnded, 100, -1, -1, 0 },
     };
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     CHECK(fixture.battleResult == 0);
     CHECK(fixture.playbackPacing.frozen());
@@ -263,14 +256,14 @@ TEST_CASE("switching to free camera clears an active death zoom and suppresses l
     ApplierFixture fixture;
     BattlePresentationFrame frame;
     frame.gameplayEvents = {{BattleGameplayEventType::UnitDied, 100, 0, 1}};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.camera.closeUpActive());
 
     fixture.camera.reset(fixture.cameraPosition);
     fixture.manualCameraEnabled = true;
     CHECK_FALSE(fixture.camera.closeUpActive());
     CHECK(fixture.camera.closeUpTotalFrames() == 0);
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     CHECK_FALSE(fixture.camera.closeUpActive());
     CHECK(fixture.playbackPacing.slowMotionActive());
 }
@@ -302,12 +295,11 @@ TEST_CASE("BattleSceneFrameApplier_AppliesProjectileVisualEventsToSceneAttackEff
     hit.through = false;
     frame.visualEvents.push_back(hit);
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     REQUIRE(fixture.attackEffects.size() == 2);
     const auto& effect = fixture.attackEffects.front();
     CHECK(effect.VisualAttackId == 10);
-    CHECK(effect.VisualOnly == 1);
     CHECK(effect.VisualTeam == 0);
     CHECK(effect.Pos.x == 12.0f);
     CHECK(effect.Velocity.x == 2.0f);
@@ -381,7 +373,7 @@ TEST_CASE("Death keeps fixed contacts and removes attached cues and hurt flashes
     lateCue.effectId = KysChess::EFT_CUE_CLEANSE;
     lateCue.roleEffectType = BattleRoleEffectType::StatusCue;
     frame.visualEvents.push_back(lateCue);
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.attackEffects.size() == 2);
     CHECK(fixture.attackEffects[0].FollowUnitId == 0);
     CHECK(fixture.attackEffects[1].FollowUnitId == -1);
@@ -412,7 +404,7 @@ TEST_CASE("Immediate contact preserves the opening of a melee strike or conducti
             attack.type = type;
             frame.visualEvents.push_back(attack);
         }
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         const auto effect = std::ranges::find(fixture.attackEffects, attack.effectId, &BattleAttackEffect::VisualAttackId);
         REQUIRE(effect != fixture.attackEffects.end());
         CHECK(effect->Frame == 0);
@@ -445,7 +437,6 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
     {
         CAPTURE(skillId);
         ApplierFixture fixture;
-        fixture.effects.frameCount = 8;
         BattleVisualEvent event;
         event.type = BattleVisualEventType::ProjectileSpawned;
         event.effectId = 10;
@@ -460,7 +451,7 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         event.through = true;
         BattlePresentationFrame frame;
         frame.visualEvents = {event};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         REQUIRE(fixture.attackEffects.size() == 2);
         const int expectedId = skillId == 22 ? KysChess::EFT_PALM_PROJECTILE
             : skillId == 49 ? KysChess::EFT_MERIDIAN_PROJECTILE : KysChess::EFT_QI_PROJECTILE;
@@ -473,7 +464,7 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         event.type = BattleVisualEventType::ProjectileHit;
         frame.visualEvents = {event};
         frame.logEvents = {{BattleLogEventType::Damage, 1, 0, 1, 10}};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         // 命中不疊加舊隨機爆發，也不消耗貫穿彈體。
         REQUIRE(fixture.attackEffects.size() == 3);
         CHECK(fixture.attackEffects.front().Frame == 0);
@@ -495,7 +486,7 @@ TEST_CASE("Trial attacks use modern projectiles and independent contact glints",
         event.position = {150, 20};
         frame.visualEvents = {event};
         frame.logEvents.clear();
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         CHECK(fixture.attackEffects.front().Pos.x == 150);
         CHECK(impact.Pos.x == targetAtContact.x);
         advanceBattlePresentationEffects(fixture.attackEffects, false);
@@ -522,7 +513,7 @@ TEST_CASE("Inventory projectiles keep their family through piercing contact and 
     const auto apply = [&] {
         BattlePresentationFrame frame;
         frame.visualEvents = {event};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
     };
     event.type = BattleVisualEventType::RoleEffect;
     event.targetUnitId = 0;
@@ -582,7 +573,7 @@ TEST_CASE("Direct area damage uses contact art while ongoing damage stays quiet"
         damage.damageKind = kind;
         BattlePresentationFrame frame;
         frame.logEvents = {damage, damage};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         if (kind == BattleDamageKind::Pure)
         {
             REQUIRE(fixture.attackEffects.size() == 1);
@@ -614,7 +605,7 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
         event.attackForm = melee ? BattleAttackForm::Melee : BattleAttackForm::Ranged;
         BattlePresentationFrame frame;
         frame.visualEvents = {event};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         REQUIRE(fixture.attackEffects.size() == 1);
         const auto& flight = fixture.attackEffects.front();
         REQUIRE(flight.WugongVfx);
@@ -623,7 +614,7 @@ TEST_CASE("Secondary projectiles and melee contacts choose generated art for the
         CHECK(flight.HasLaunchPose == !melee);
         event.type = BattleVisualEventType::ProjectileHit;
         frame.visualEvents = {event};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         REQUIRE(fixture.attackEffects.size() == 2);
         CHECK(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Impact);
         CHECK(fixture.attackEffects.back().FollowUnitId == -1);
@@ -647,10 +638,10 @@ TEST_CASE("Path clearing dissipates only the projectile that was cleared", "[bat
     frame.visualEvents = {event};
     event.effectId = 51;
     frame.visualEvents.push_back(event);
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     event.type = BattleVisualEventType::ProjectileCleared;
     frame.visualEvents = {event};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.attackEffects.size() == 4);
     CHECK(fixture.attackEffects[0].Frame == 0);
     CHECK(fixture.attackEffects[0].TotalFrame == 60);
@@ -675,7 +666,7 @@ TEST_CASE("A volley shares one contact flash without consuming its piercing proj
         hit.through = true;
         frame.visualEvents.push_back(hit);
     }
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     CHECK(std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
         { return effect.VisualAttackId >= 100 && effect.Frame == 0; }) == 6);
     CHECK(std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
@@ -686,7 +677,6 @@ TEST_CASE("A volley shares one contact flash without consuming its piercing proj
 TEST_CASE("Ranged contact plays the packed sequence and a later hit replaces its tail", "[battle][scene_frame_applier]")
 {
     ApplierFixture fixture;
-    fixture.effects.frameCount = 16;
     BattleVisualEvent hit;
     hit.type = BattleVisualEventType::ProjectileHit;
     hit.sourceUnitId = 0;
@@ -696,13 +686,13 @@ TEST_CASE("Ranged contact plays the packed sequence and a later hit replaces its
     hit.durationFrames = 30;
     BattlePresentationFrame frame;
     frame.visualEvents = {hit};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.attackEffects.back().WugongPhase == BattleVfxPhase::Impact);
     CHECK(fixture.attackEffects.back().TotalFrame == 16);
     for (int i = 0; i < 9; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
     hit.effectId++;
     frame.visualEvents = {hit};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     const auto isContact = [](const auto& effect) {
         return effect.WugongPhase == BattleVfxPhase::Impact;
     };
@@ -716,7 +706,6 @@ TEST_CASE("Trial caster cues replace legacy columns and clouds without looping",
     {
         CAPTURE(skillId);
         ApplierFixture fixture;
-        fixture.effects.frameCount = 6;
         BattleVisualEvent cast;
         cast.type = BattleVisualEventType::RoleEffect;
         cast.sourceUnitId = 0;
@@ -729,7 +718,7 @@ TEST_CASE("Trial caster cues replace legacy columns and clouds without looping",
         cast.durationFrames = 25;
         BattlePresentationFrame frame;
         frame.visualEvents = {cast};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         REQUIRE(fixture.attackEffects.size() == 1);
         const auto& effect = fixture.attackEffects.front();
         CHECK_FALSE(effect.CommonVfx);
@@ -762,7 +751,7 @@ TEST_CASE("Stationary palm attacks retain the caster facing", "[battle][scene_fr
     event.position = {100, 0};
     BattlePresentationFrame frame;
     frame.visualEvents = {event};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.attackEffects.size() == 2);
     CHECK(fixture.attackEffects.front().RenderDirection.x
         == fixture.fixture.store.requireRuntimeUnit(0).motion.facing.x);
@@ -782,7 +771,7 @@ TEST_CASE("Other inventory skills replace legacy EFT and random blood with their
     BattlePresentationFrame frame;
     frame.visualEvents = {event};
     frame.logEvents = {{BattleLogEventType::Damage, 1, 0, 1, 10}};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.attackEffects.size() == 2);
     const auto& projectile = fixture.attackEffects.front();
     REQUIRE(projectile.WugongVfx);
@@ -809,7 +798,7 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "
         cue.effectId = id;
         BattlePresentationFrame frame;
         frame.visualEvents = {cue, cue};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         CHECK(fixture.attackEffects.empty());
         BattleStatusVfx feedback;
         BattleStatusVfxUnit unit;
@@ -829,7 +818,7 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesFeedbackAndPreservesBlockAndMiss", "
         cue.effectId = id;
         BattlePresentationFrame frame;
         frame.visualEvents = {cue};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
         REQUIRE(fixture.attackEffects.size() == 1);
         CHECK(fixture.attackEffects.front().CommonVfx == battleCommonVfxForEft(id));
     }
@@ -856,25 +845,24 @@ TEST_CASE("Contact spawning never dereferences missing fallback package 241", "[
     hit.durationFrames = 30;
     BattlePresentationFrame frame;
     frame.visualEvents = {hit};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.attackEffects.size() == 2);
     CHECK(fixture.attackEffects.back().VisualEffectId == 301);
 
     // Without 241 registered, an unmapped contact degrades cleanly instead of crashing.
     BattlePresentationFrame missingFallback;
     missingFallback.logEvents = {{BattleLogEventType::Damage, 90, 0, 1, 10}};
-    fixture.applier.apply(missingFallback, fixture.effects);
+    fixture.applyFrame(missingFallback);
     CHECK(fixture.attackEffects.size() == 2);
 
     // Without common.zip registered, a common role effect is skipped rather than adopting archive-wide frame count.
-    fixture.effects.frameCount = 402;
     BattleVisualEvent blockCue;
     blockCue.type = BattleVisualEventType::RoleEffect;
     blockCue.targetUnitId = 1;
     blockCue.effectId = KysChess::EFT_BLOCK;
     BattlePresentationFrame missingCommon;
     missingCommon.visualEvents = {blockCue};
-    fixture.applier.apply(missingCommon, fixture.effects);
+    fixture.applyFrame(missingCommon);
     CHECK(fixture.attackEffects.size() == 2);
 
     // A projectile referencing an unavailable common effect keeps its own duration instead of taking 402 frames.
@@ -886,7 +874,7 @@ TEST_CASE("Contact spawning never dereferences missing fallback package 241", "[
     rescueShot.visualEffectId = KysChess::EFT_RESCUE_COUNTER;
     rescueShot.durationFrames = 20;
     missingCommon.visualEvents = {rescueShot};
-    fixture.applier.apply(missingCommon, fixture.effects);
+    fixture.applyFrame(missingCommon);
     REQUIRE(fixture.attackEffects.size() == 3);
     CHECK_FALSE(fixture.attackEffects.back().CommonVfx);
     CHECK(fixture.attackEffects.back().TotalFrame == 20);
@@ -916,14 +904,14 @@ TEST_CASE("BattleSceneFrameApplier_DelegatesSemanticCueAndAppliesAreaSnapshot", 
         .expiresFrameExclusive = 110,
     });
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     CHECK(fixture.attackEffects.empty());
     CHECK(fixture.areaEffects.frame == 10);
     REQUIRE(fixture.areaEffects.areas.size() == 1);
     CHECK(fixture.areaEffects.areas.front().areaId == 7);
 
-    fixture.applier.apply(BattlePresentationFrame{}, fixture.effects);
+    fixture.applyFrame(BattlePresentationFrame{});
     CHECK(fixture.areaEffects.areas.empty());
 }
 
@@ -941,7 +929,7 @@ TEST_CASE("BattleSceneFrameApplier_KeepsLaterFireAreasOnSimulationTimeAfterDeath
         .pulseIntervalFrames = 20,
     });
     frame.gameplayEvents.push_back({.type = BattleGameplayEventType::UnitDied, .targetUnitId = 1});
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.playbackPacing.frozen());
     REQUIRE(fixture.playbackPacing.slowMotionActive());
 
@@ -958,7 +946,7 @@ TEST_CASE("BattleSceneFrameApplier_KeepsLaterFireAreasOnSimulationTimeAfterDeath
         if (fixture.playbackPacing.advance() == BattlePlaybackStep::AdvanceCombat)
         {
             ++frame.frame;
-            fixture.applier.apply(frame, fixture.effects);
+            fixture.applyFrame(frame);
         }
         CHECK(fixture.areaEffects.frame == frame.frame);
         CHECK(battleAreaVisualAlpha(fixture.areaEffects.areas.front(), fixture.areaEffects.frame) > 0);
@@ -971,7 +959,7 @@ TEST_CASE("BattleSceneFrameApplier_KeepsLaterFireAreasOnSimulationTimeAfterDeath
     frame.areas.front().areaId = 2;
     frame.areas.front().createdFrame = 300;
     frame.areas.front().expiresFrameExclusive = 360;
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     REQUIRE(fixture.areaEffects.areas.size() == 1);
     CHECK(fixture.areaEffects.areas.front().areaId == 2);
@@ -980,7 +968,7 @@ TEST_CASE("BattleSceneFrameApplier_KeepsLaterFireAreasOnSimulationTimeAfterDeath
 
     frame.frame = 360;
     frame.areas.clear();
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     CHECK(fixture.areaEffects.areas.empty());
 }
 
@@ -997,7 +985,7 @@ TEST_CASE("BattleSceneFrameApplier_StoresRoleAttackEchoWithoutChangingRuntimeAni
     echo.animationActType = 2;
     frame.visualEvents.push_back(echo);
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     REQUIRE(fixture.roleEchoEffects.size() == 1);
     CHECK(fixture.roleEchoEffects[0].SourceUnitId == 0);
@@ -1026,7 +1014,7 @@ TEST_CASE("BattleSceneFrameApplier_AppliesVisualImpactShakeSoundAndRumble", "[ba
     hit.impactRumble = true;
     frame.visualEvents.push_back(hit);
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     CHECK(fixture.fixture.store.requirePresentation(1).shake == 7);
     CHECK(fixture.cameraShakeUpdatesRemaining == 9);
@@ -1049,7 +1037,7 @@ TEST_CASE("BattleSceneFrameApplier_TargetedTextKeepsAWorldAnchorForBothViews", "
     number.textSize = 24;
     frame.visualEvents.push_back(number);
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     REQUIRE(fixture.textEffects.size() == 1);
     const auto& effect = fixture.textEffects.front();
@@ -1074,7 +1062,7 @@ TEST_CASE("Projectile trails follow sampled turns and impact light stays at the 
     const auto apply = [&] {
         BattlePresentationFrame frame;
         frame.visualEvents = {event};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
     };
     apply();
     REQUIRE(fixture.attackEffects.front().Trail.empty());
@@ -1124,7 +1112,7 @@ TEST_CASE("BattleSceneFrameApplier_DamageNumberDisplaysCriticalMultiplier", "[ba
     number.textSize = 24;
     frame.visualEvents.push_back(number);
 
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     REQUIRE(fixture.textEffects.size() == 1);
     CHECK(fixture.textEffects.front().Text == "-125 (x1.5)");
@@ -1144,7 +1132,7 @@ TEST_CASE("Critical multipliers remain distinct when ordinary and critical hits 
     number.criticalMultiplier = 150;
     const auto apply = [&] {
         frame.visualEvents = {number};
-        fixture.applier.apply(frame, fixture.effects);
+        fixture.applyFrame(frame);
     };
     apply();
     fixture.textEffects.front().Frame = 5;
@@ -1195,12 +1183,12 @@ TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it with
     hit.visualEffectId = 249;
     BattlePresentationFrame frame;
     frame.visualEvents = {hit};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     for (int i = 0; i < 2; ++i) advanceBattlePresentationEffects(fixture.attackEffects, true);
     hit.effectId = 71;
     hit.visualEffectId = KysChess::EFT_MERIDIAN_PROJECTILE;
     frame.visualEvents = {hit};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     const auto contacts = [&] {
         return std::ranges::count_if(fixture.attackEffects, [](const auto& effect)
             { return effect.WugongPhase == BattleVfxPhase::Impact; });
@@ -1210,7 +1198,7 @@ TEST_CASE("Mixed skills share the contact cue while an ultimate upgrades it with
         { return effect.WugongPhase == BattleVfxPhase::Flight; }) == 2);
     hit.ultimateCast = true;
     frame.visualEvents = {hit};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(contacts() == 1);
     const auto impact = std::ranges::find_if(fixture.attackEffects, [](const auto& effect)
         { return effect.WugongPhase == BattleVfxPhase::Impact; });
@@ -1241,7 +1229,7 @@ TEST_CASE("Battle ending keeps final damage and stationary contact but drops tra
     damage.amount = 20;
     frame.visualEvents.push_back(damage);
     frame.gameplayEvents.push_back({BattleGameplayEventType::BattleEnded, 100, -1, -1, 0});
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.attackEffects.size() == 2);
     CHECK(fixture.attackEffects[0].WugongPhase == BattleVfxPhase::Impact);
     CHECK(fixture.attackEffects[1].WugongPhase == BattleVfxPhase::Strike);
@@ -1262,15 +1250,15 @@ TEST_CASE("Ordinary damage merges across attackers and replaces stale text witho
     damage.color.a = 255;
     BattlePresentationFrame frame;
     frame.visualEvents = {damage};
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     fixture.textEffects[0].Frame = 9;
     frame.visualEvents[0].sourceUnitId = 1;
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.textEffects.size() == 1);
     CHECK(fixture.textEffects[0].DamageAmount == 2);
     CHECK(fixture.textEffects[0].Frame == 9);
     fixture.textEffects[0].Frame = 18;
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     REQUIRE(fixture.textEffects.size() == 1);
     CHECK(fixture.textEffects[0].DamageAmount == 1);
     CHECK(fixture.textEffects[0].Frame == 0);
@@ -1297,7 +1285,7 @@ TEST_CASE("Bouncing waves stay on their current frame while non-wave projectiles
 
     BattlePresentationFrame frame;
     frame.visualEvents = { waveSpawn, chainSpawn };
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
     for (int i = 0; i < 2; ++i)
     {
         advanceBattlePresentationEffects(fixture.attackEffects, true);
@@ -1308,7 +1296,7 @@ TEST_CASE("Bouncing waves stay on their current frame while non-wave projectiles
     BattleVisualEvent chainBounce = chainSpawn;
     chainBounce.type = BattleVisualEventType::ProjectileBounced;
     frame.visualEvents = { waveBounce, chainBounce };
-    fixture.applier.apply(frame, fixture.effects);
+    fixture.applyFrame(frame);
 
     const auto findById = [&](int id) {
         return std::ranges::find_if(fixture.attackEffects, [id](const auto& effect) {

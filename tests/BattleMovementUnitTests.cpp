@@ -1,4 +1,5 @@
 #include "battle/BattleMovement.h"
+#include "battle/BattleMovementPhysics.h"
 #include "BattleMovementTestHelpers.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -36,7 +37,7 @@ TEST_CASE("BattleMovement_ProbeMove_SeparatesWallsUnitsAndReservations", "[battl
         unit(2, 0, { 160, 100, 0 }),
         unit(3, 1, { 300, 100, 0 }),
     });
-    world.terrainCells = {
+    world.terrain.cells = {
         { { -5, 100, 0 }, false },
         { { 135, 135, 0 }, true },
         { { 150, 100, 0 }, true },
@@ -127,7 +128,7 @@ TEST_CASE("BattleMovement_Skirmish_BlockedRetreatHoldsInsteadOfDashing", "[battl
     world.units[0].canRepositionDuringCooldown = true;
     SECTION("walls")
     {
-        world.terrainCells = {
+        world.terrain.cells = {
             { { 100, 100, 0 }, true },
             { { 96, 96, 0 }, false },
             { { 100, 95, 0 }, false },
@@ -241,7 +242,7 @@ TEST_CASE("BattleMovement_PlannedDash_IgnoresUnitsButRespectsTerrainSegment", "[
         unit(3, 1, { 600, 100, 0 }),
     });
     blockedWorld.units[1].speed = 0.0;
-    blockedWorld.terrainCells = {
+    blockedWorld.terrain.cells = {
         { { 100, 100, 0 }, true },
         { { 125, 100, 0 }, false },
         { { 150, 100, 0 }, false },
@@ -314,4 +315,63 @@ TEST_CASE("BattleMovement_SlotSwitchCooldown_BoundsRepeatedReplans", "[battle][c
     auto secondRun = runMovementPlanForFrames(firstRun.world, 1);
     CHECK(secondRun.world.units[0].assignedSlot == slotAfterFirst);
     CHECK(secondRun.world.units[0].slotSwitchCooldownRemaining < firstRun.world.units[0].slotSwitchCooldownRemaining);
+}
+
+TEST_CASE("BattleTerrainGrid_PlannerAndPhysicsAgreeOnAsymmetricBlockedCell", "[battle][movement][terrain]")
+{
+    constexpr int CoordCount = 8;
+    constexpr double TileWidth = 36.0;
+    BattleTerrainGrid grid;
+    grid.resize(CoordCount, true);
+    for (int x = 0; x < CoordCount; ++x)
+    {
+        for (int y = 0; y < CoordCount; ++y)
+        {
+            const Pointf pos{
+                static_cast<float>((-y + x + CoordCount) * TileWidth),
+                static_cast<float>((y + x) * TileWidth),
+                0.0f,
+            };
+            grid.setCell(x, y, pos, true);
+        }
+    }
+    // Block (2, 5) only, leaving its transpose (5, 2) walkable.
+    grid.setWalkable(2, 5, false);
+
+    BattleMovementPlanInput world;
+    world.config.tileWidth = TileWidth;
+    world.config.reservationHorizonFrames = 0;
+    world.config.dashFrames = 3;
+    world.config.dashCooldownFrames = 30;
+    world.config.slotSwitchCooldownFrames = 20;
+    world.config.bodyRadius = 28.0;
+    world.config.engagementDeadband = 5.0;
+    world.config.engagementArriveDistance = 15.0;
+    world.config.meleeAttackReach = 137.5;
+    world.config.meleeLocalTargetRadius = 150.0;
+    world.config.maxDashDistance = 260.0;
+    world.config.maxRangedReach = 500.0;
+    world.config.movementDashDistanceMultiplier = 1.5;
+    world.terrainSource = &grid;
+    world.terrainLayout = makeBattleMovementTerrainLayout(grid, TileWidth);
+
+    const auto startPos = grid.cell(2, 4).position;
+    const auto blockedPos = grid.cell(2, 5).position;
+    const auto transposePos = grid.cell(5, 2).position;
+
+    BattleUnitState mover = unit(1, 0, startPos);
+    world.units.push_back(mover);
+    BattleMovementPlanner planner(world);
+    CHECK(planner.probeMove(mover, blockedPos, true).reason == MoveBlockReason::Wall);
+    CHECK(planner.probeMove(mover, transposePos, true).canMove);
+
+    BattleMovementPhysicsCollisionWorld collision;
+    collision.tileWidth = TileWidth;
+    collision.coordCount = CoordCount;
+    collision.defaultSeparationDistance = TileWidth * 1.5;
+    collision.terrainSource = &grid;
+    collision.units = { { 1, true, startPos } };
+
+    CHECK_FALSE(movementPhysicsCellWalkable(collision, movementPhysicsCell(collision, blockedPos)));
+    CHECK(movementPhysicsCellWalkable(collision, movementPhysicsCell(collision, transposePos)));
 }

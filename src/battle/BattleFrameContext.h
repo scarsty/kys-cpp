@@ -37,8 +37,28 @@ struct BattleFrameMpRestore
 
 struct BattleFrameEffectCommandBatch
 {
-    std::vector<EffectCommand> commands;
+    std::variant<EffectCommand, std::vector<EffectCommand>> storage;
     std::uint64_t reductionReceiptId{ };
+
+    std::span<const EffectCommand> commands() const
+    {
+        if (const auto* single = std::get_if<EffectCommand>(&storage))
+        {
+            return { single, 1 };
+        }
+        const auto& many = std::get<std::vector<EffectCommand>>(storage);
+        return many;
+    }
+
+    std::span<EffectCommand> mutableCommands()
+    {
+        if (auto* single = std::get_if<EffectCommand>(&storage))
+        {
+            return { single, 1 };
+        }
+        auto& many = std::get<std::vector<EffectCommand>>(storage);
+        return many;
+    }
 };
 
 template <typename T>
@@ -168,12 +188,39 @@ public:
         frameCommands_.push_back(std::move(command));
     }
 
+    void queueEffectCommand(
+        EffectCommand command,
+        std::uint64_t reductionReceiptId = 0)
+    {
+        effectCommandBatches_.push_back({
+            std::move(command),
+            reductionReceiptId,
+        });
+    }
+
+    void queueEffectCommandBatch(BattleFrameEffectCommandBatch batch)
+    {
+        if (batch.commands().empty())
+        {
+            return;
+        }
+        effectCommandBatches_.push_back(std::move(batch));
+    }
+
     void queueEffectCommands(
         std::vector<EffectCommand> commands,
         std::uint64_t reductionReceiptId = 0)
     {
         if (commands.empty())
         {
+            return;
+        }
+        if (commands.size() == 1)
+        {
+            effectCommandBatches_.push_back({
+                std::move(commands.front()),
+                reductionReceiptId,
+            });
             return;
         }
         effectCommandBatches_.push_back({

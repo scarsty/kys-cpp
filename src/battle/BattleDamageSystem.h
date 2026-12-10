@@ -191,7 +191,6 @@ struct BattleDamageDefenseInput
     int damage = 0;
     bool executed = false;
     bool defenderWasInvincible = false;
-    BattleDamageUnitState defender;
     bool blockByStatusLayer = false;
     int singleHitCap = 0;
     int remainingDamageBasisPoints = 10'000;
@@ -204,7 +203,6 @@ struct BattleDamageDefenseResult
     bool guardChargeConsumed{ };
     int guardPreventedDamage{ };
     int damage = 0;
-    BattleDamageUnitState defender;
     int shieldAbsorbed = 0;
     bool blockedByInvincible = false;
     bool blockedByDualWield = false;
@@ -219,7 +217,6 @@ struct BattleDamageDefenseResult
 
 struct BattleDamageTakenResult
 {
-    BattleDamageUnitState defender;
     bool hurtInvincGranted = false;
     bool deathPrevented = false;
     bool feignedDeathStarted = false;
@@ -238,19 +235,8 @@ struct BattleExecuteInput
     int thresholdPct = 0;
 };
 
-struct BattleResourceUnitState
-{
-    int id = -1;
-    bool alive = true;
-    BattleUnitVitals vitals;
-    bool mpBlocked = false;
-    int mpRecoveryBonusPct = 0;
-};
-
 struct BattleOnHitResourceInput
 {
-    BattleResourceUnitState attacker;
-    BattleResourceUnitState target;
     int mpOnHit = 0;
     int hpOnHit = 0;
     int mpDrain = 0;
@@ -259,8 +245,6 @@ struct BattleOnHitResourceInput
 
 struct BattleOnHitResourceResult
 {
-    BattleResourceUnitState attacker;
-    BattleResourceUnitState target;
     std::optional<BattleHealResult> heal;
     int mpRestored = 0;
     int hpHealed = 0;
@@ -424,12 +408,12 @@ class BattleDamageSystem
 public:
     BattleDamageTransactionResult resolveTransaction(const BattleDamageTransactionInput& input, BattleRuntimeRandom* recoveryRandom = nullptr) const;
     BattleDamageModifierResult applyModifiers(const BattleDamageModifierInput& input) const;
-    BattleDamageDefenseResult resolveDefense(const BattleDamageDefenseInput& input) const;
-    BattleDamageTakenResult applyDamageTaken(BattleDamageUnitState defender, int damage, bool triggersDefenseEffects = true, BattleRuntimeRandom* recoveryRandom = nullptr) const;
+    BattleDamageDefenseResult resolveDefense(BattleDamageUnitState& defender, const BattleDamageDefenseInput& input) const;
+    BattleDamageTakenResult applyDamageTaken(BattleDamageUnitState& defender, int damage, bool triggersDefenseEffects = true, BattleRuntimeRandom* recoveryRandom = nullptr) const;
     bool shouldExecute(const BattleExecuteInput& input) const;
-    BattleOnHitResourceResult applyOnHitResources(const BattleOnHitResourceInput& input) const;
+    BattleOnHitResourceResult applyOnHitResources(BattleDamageUnitState& attacker, BattleDamageUnitState& target, const BattleOnHitResourceInput& input) const;
     BattleStatusApplyResult applyBleed(
-        BattleStatusUnitState target,
+        BattleStatusUnitState& target,
         const BattleStatusProducerProvenance& provenance,
         int stacks,
         int maxStacks) const;

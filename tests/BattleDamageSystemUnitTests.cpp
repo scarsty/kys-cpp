@@ -258,9 +258,9 @@ BattleDamageUnitState unit()
     return state;
 }
 
-BattleResourceUnitState resourceUnit(int id, int hp, int maxHp, int mp, int maxMp)
+BattleDamageUnitState resourceUnit(int id, int hp, int maxHp, int mp, int maxMp)
 {
-    BattleResourceUnitState state;
+    BattleDamageUnitState state;
     state.id = id;
     state.alive = true;
     state.vitals = { hp, maxHp, mp, maxMp };
@@ -351,12 +351,12 @@ TEST_CASE("BattleDamageSystem_UsesGroupedVitalsForDamageState", "[battle][damage
     defender.vitals = { 30, 100, 5, 20 };
 
     BattleDamageSystem system;
-    auto result = system.applyDamageTaken(defender, 10);
+    system.applyDamageTaken(defender, 10);
 
-    CHECK(result.defender.vitals.hp == 20);
-    CHECK(result.defender.vitals.maxHp == 100);
-    CHECK(result.defender.vitals.mp == 5);
-    CHECK(result.defender.alive);
+    CHECK(defender.vitals.hp == 20);
+    CHECK(defender.vitals.maxHp == 100);
+    CHECK(defender.vitals.mp == 5);
+    CHECK(defender.alive);
 }
 
 }  // namespace
@@ -680,23 +680,23 @@ TEST_CASE("BattleDamageSystem_Defense_InvincibleAttackBlocksAndShieldAreSeparate
 
     auto defender = unit();
     defender.invincible = 10;
-    auto invincible = system.resolveDefense({ 80, false, true, defender });
+    auto invincible = system.resolveDefense(defender, { 80, false, true });
     CHECK(invincible.damage == 0.0);
     CHECK(invincible.blockedByInvincible);
 
     defender = unit();
     defender.dualWieldBlocksRemaining = 1;
-    auto dualWield = system.resolveDefense({ 80, false, false, defender });
+    auto dualWield = system.resolveDefense(defender, { 80, false, false });
     CHECK(dualWield.damage == 0.0);
-    CHECK(dualWield.defender.dualWieldBlocksRemaining == 0);
+    CHECK(defender.dualWieldBlocksRemaining == 0);
     CHECK(dualWield.blockedByDualWield);
 
     defender = unit();
     defender.shield = 50;
-    auto shield = system.resolveDefense({ 80, false, false, defender });
+    auto shield = system.resolveDefense(defender, { 80, false, false });
     CHECK(shield.damage == 30.0);
     CHECK(shield.shieldAbsorbed == 50);
-    CHECK(shield.defender.shield == 0);
+    CHECK(defender.shield == 0);
     CHECK(shield.shieldBroken);
 }
 
@@ -706,30 +706,30 @@ TEST_CASE("BattleDamageSystem_ExecutedHitsBypassInvincibleAndAttackBlocks", "[ba
     defender.dualWieldBlocksRemaining = 1;
     defender.invincible = 10;
 
-    auto result = BattleDamageSystem().resolveDefense({ 80, true, true, defender });
+    auto result = BattleDamageSystem().resolveDefense(defender, { 80, true, true });
 
     CHECK(result.damage == 80);
     CHECK_FALSE(result.blockedByInvincible);
     CHECK_FALSE(result.blockedByDualWield);
-    CHECK(result.defender.dualWieldBlocksRemaining == 1);
+    CHECK(defender.dualWieldBlocksRemaining == 1);
 }
 
 TEST_CASE("Revolving guard preserves charges on full blocks and shares the reduction cap",
           "[battle][damage][lore-equipment]")
 {
+    auto defender = unit();
     BattleDamageDefenseInput input;
     input.damage = 100;
-    input.defender = unit();
     input.guardReductionPct = 30;
     SECTION("無敵") { input.defenderWasInvincible = true; }
-    SECTION("完全格擋") { input.defender.dualWieldBlocksRemaining = 1; }
+    SECTION("完全格擋") { defender.dualWieldBlocksRemaining = 1; }
     SECTION("狀態抵擋") { input.blockByStatusLayer = true; }
     SECTION("共用減傷上限")
     {
         input.damage = 25;
         input.remainingDamageBasisPoints = 2500;
     }
-    const auto result = BattleDamageSystem().resolveDefense(input);
+    const auto result = BattleDamageSystem().resolveDefense(defender, input);
     if (input.remainingDamageBasisPoints == 2500)
     {
         CHECK(result.damage == 20);
@@ -747,13 +747,13 @@ TEST_CASE("Revolving guard preserves charges on full blocks and shares the reduc
 
 TEST_CASE("BattleDamageSystem_AbsorptionUsesReductionBudgetBeforeShield", "[battle][damage][absorption][unit]")
 {
+    auto defender = unit();
+    defender.shield = 50;
     BattleDamageDefenseInput input;
     input.damage = 100;
-    input.defender = unit();
-    input.defender.shield = 50;
     input.absorptionLayers = { { 1, 40 } };
 
-    const auto result = BattleDamageSystem().resolveDefense(input);
+    const auto result = BattleDamageSystem().resolveDefense(defender, input);
 
     REQUIRE(result.absorptionReceipts.size() == 1);
     CHECK(result.absorptionReceipts[0].sequence == 1);
@@ -765,15 +765,15 @@ TEST_CASE("BattleDamageSystem_AbsorptionUsesReductionBudgetBeforeShield", "[batt
 
 TEST_CASE("BattleDamageSystem_AbsorptionCannotExceedGlobalReductionCap", "[battle][damage][absorption][unit]")
 {
+    auto defender = unit();
     BattleDamageDefenseInput input;
     input.damage = 100;
-    input.defender = unit();
     input.absorptionLayers = {
         { 1, 60 },
         { 2, 60 },
     };
 
-    const auto result = BattleDamageSystem().resolveDefense(input);
+    const auto result = BattleDamageSystem().resolveDefense(defender, input);
 
     REQUIRE(result.absorptionReceipts.size() == 2);
     CHECK(result.absorptionReceipts[0].absorbedDamage == 60);
@@ -784,7 +784,7 @@ TEST_CASE("BattleDamageSystem_AbsorptionCannotExceedGlobalReductionCap", "[battl
     input.damage = 20;
     input.remainingDamageBasisPoints = 2000;
     input.absorptionLayers = { { 3, 40 } };
-    const auto alreadyCapped = BattleDamageSystem().resolveDefense(input);
+    const auto alreadyCapped = BattleDamageSystem().resolveDefense(defender, input);
 
     REQUIRE(alreadyCapped.absorptionReceipts.size() == 1);
     CHECK(alreadyCapped.absorptionReceipts[0].absorbedDamage == 0);
@@ -799,8 +799,8 @@ TEST_CASE("BattleDamageSystem_DamageTaken_GrantsHurtInvincOrFeignedDeath", "[bat
     auto hurt = unit();
     hurt.hurtInvincFrames = 5;
     auto hurtResult = system.applyDamageTaken(hurt, 20);
-    CHECK(hurtResult.defender.vitals.hp == 80);
-    CHECK(hurtResult.defender.invincible == 5);
+    CHECK(hurt.vitals.hp == 80);
+    CHECK(hurt.invincible == 5);
     CHECK(hurtResult.hurtInvincGranted);
     CHECK_FALSE(hurtResult.died);
 
@@ -808,18 +808,18 @@ TEST_CASE("BattleDamageSystem_DamageTaken_GrantsHurtInvincOrFeignedDeath", "[bat
     protectedUnit.vitals.hp = 10;
     protectedUnit.feignedDeath = BattleFeignedDeath{.config = {30, 40, 4, 50}};
     auto protectedResult = system.applyDamageTaken(protectedUnit, 20);
-    CHECK(protectedResult.defender.vitals.hp == 0);
-    CHECK(protectedResult.defender.invincible == 0);
-    CHECK(protectedResult.defender.feignedDeath->used);
-    CHECK(protectedResult.defender.feignedDeathFrames == 30);
+    CHECK(protectedUnit.vitals.hp == 0);
+    CHECK(protectedUnit.invincible == 0);
+    CHECK(protectedUnit.feignedDeath->used);
+    CHECK(protectedUnit.feignedDeathFrames == 30);
     CHECK(protectedResult.feignedDeathStarted);
     CHECK_FALSE(protectedResult.died);
 
     auto noHurtInvinc = unit();
     noHurtInvinc.hurtInvincFrames = 5;
     auto noHurtInvincResult = system.applyDamageTaken(noHurtInvinc, 20, false);
-    CHECK(noHurtInvincResult.defender.vitals.hp == 80);
-    CHECK(noHurtInvincResult.defender.invincible == 0);
+    CHECK(noHurtInvinc.vitals.hp == 80);
+    CHECK(noHurtInvinc.invincible == 0);
     CHECK_FALSE(noHurtInvincResult.hurtInvincGranted);
 }
 
@@ -843,44 +843,44 @@ TEST_CASE("BattleDamageSystem_ExecuteThreshold_UsesProjectedHpAfterPendingDamage
 
 TEST_CASE("BattleDamageSystem_OnHitResources_ApplyPerUnitMpHpAndDrain", "[battle][damage][unit]")
 {
+    auto attacker = resourceUnit(1, 90, 120, 80, 100);
+    auto target = resourceUnit(2, 100, 100, 12, 100);
     BattleOnHitResourceInput input;
-    input.attacker = resourceUnit(1, 90, 120, 80, 100);
-    input.target = resourceUnit(2, 100, 100, 12, 100);
     input.mpOnHit = 15;
     input.hpOnHit = 40;
     input.mpDrain = 20;
 
-    auto result = BattleDamageSystem().applyOnHitResources(input);
+    auto result = BattleDamageSystem().applyOnHitResources(attacker, target, input);
 
-    CHECK(result.attacker.vitals.hp == 120);
+    CHECK(attacker.vitals.hp == 120);
     REQUIRE(result.heal);
     CHECK(result.heal->request.kind == BattleHealKind::OnHit);
     CHECK(result.heal->appliedAmount == 30);
     CHECK(result.hpHealed == 30);
-    CHECK(result.target.vitals.mp == 0);
+    CHECK(target.vitals.mp == 0);
     CHECK(result.mpDrained == 12);
-    CHECK(result.attacker.vitals.mp == 100);
+    CHECK(attacker.vitals.mp == 100);
     CHECK(result.mpRestored == 20);
 }
 
 TEST_CASE("BattleDamageSystem_OnHitHpUsesHealModifierBeforeMpDrainAndRestore", "[battle][damage][heal][unit]")
 {
+    auto attacker = resourceUnit(1, 50, 100, 20, 100);
+    auto target = resourceUnit(2, 100, 100, 6, 100);
     BattleOnHitResourceInput input;
-    input.attacker = resourceUnit(1, 50, 100, 20, 100);
-    input.target = resourceUnit(2, 100, 100, 6, 100);
     input.mpOnHit = 5;
     input.hpOnHit = 7;
     input.mpDrain = 10;
     input.healModifiers.receivedHealPcts.push_back(25);
 
-    const auto result = BattleDamageSystem().applyOnHitResources(input);
+    const auto result = BattleDamageSystem().applyOnHitResources(attacker, target, input);
 
     CHECK(result.hpHealed == 1);
-    CHECK(result.attacker.vitals.hp == 51);
+    CHECK(attacker.vitals.hp == 51);
     CHECK(result.mpDrained == 6);
-    CHECK(result.target.vitals.mp == 0);
+    CHECK(target.vitals.mp == 0);
     CHECK(result.mpRestored == 11);
-    CHECK(result.attacker.vitals.mp == 31);
+    CHECK(attacker.vitals.mp == 31);
 }
 
 TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[battle][status][poison][unit]")
@@ -895,13 +895,14 @@ TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[ba
     replace.stackLimit = 5;
     bindTestStatusBehavior(replace, poisonStatusBehavior(10), 101);
 
-    auto replaced = system.apply(statusUnit(2), replace);
+    auto target = statusUnit(2);
+    auto replaced = system.apply(target, replace);
 
     REQUIRE(replaced.applied);
     CHECK(replaced.outcome == BattleStatusApplyOutcome::Applied);
-    REQUIRE(replaced.target.effects.find(KysChess::BattleStatusKind::Poison));
-    CHECK(replaced.target.effects.find(KysChess::BattleStatusKind::Poison)->stacks == 2);
-    CHECK(system.snapshot(replaced.target).stacks(KysChess::BattleStatusKind::Poison) == 2);
+    REQUIRE(target.effects.find(KysChess::BattleStatusKind::Poison));
+    CHECK(target.effects.find(KysChess::BattleStatusKind::Poison)->stacks == 2);
+    CHECK(system.snapshot(target).stacks(KysChess::BattleStatusKind::Poison) == 2);
 
     BattleStatusApplyRequest weaker = replace;
     weaker.sourceUnitId = 4;
@@ -910,11 +911,11 @@ TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[ba
     weaker.stack = KysChess::EffectStackPolicy::KeepStrongest;
     weaker.stackLimit = 6;
     bindTestStatusBehavior(weaker, poisonStatusBehavior(9), 103);
-    auto kept = system.apply(replaced.target, weaker);
+    auto kept = system.apply(target, weaker);
 
     CHECK_FALSE(kept.applied);
     CHECK(kept.outcome == BattleStatusApplyOutcome::KeptStronger);
-    const auto* keptPoison = kept.target.effects.find(KysChess::BattleStatusKind::Poison);
+    const auto* keptPoison = target.effects.find(KysChess::BattleStatusKind::Poison);
     REQUIRE(keptPoison);
     CHECK(keptPoison->stacks == 2);
     CHECK(keptPoison->remainingFrames == 120);
@@ -924,11 +925,11 @@ TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[ba
     BattleStatusApplyRequest equal = weaker;
     bindTestStatusBehavior(equal, poisonStatusBehavior(10), 104);
     equal.durationFrames = 180;
-    const auto equalKept = system.apply(replaced.target, equal);
+    const auto equalKept = system.apply(target, equal);
 
     CHECK_FALSE(equalKept.applied);
     CHECK(equalKept.outcome == BattleStatusApplyOutcome::KeptStronger);
-    const auto* equalPoison = equalKept.target.effects.find(
+    const auto* equalPoison = target.effects.find(
         KysChess::BattleStatusKind::Poison);
     REQUIRE(equalPoison);
     CHECK(equalPoison->remainingFrames == 120);
@@ -936,6 +937,7 @@ TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[ba
     CHECK(poisonDamagePercent(equalPoison->behavior) == 10);
     CHECK(equalPoison->sourceUnitId == 1);
 
+    auto savedTarget = target;
     BattleStatusApplyRequest stronger = weaker;
     bindTestStatusBehavior(stronger, poisonStatusBehavior(13), 105);
     stronger.durationFrames = 180;
@@ -950,11 +952,11 @@ TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[ba
         .ruleId = KysChess::EffectRuleId{ 21 },
         .ruleOrder = 7,
     };
-    const auto strongerApplied = system.apply(equalKept.target, stronger);
+    const auto strongerApplied = system.apply(target, stronger);
 
     REQUIRE(strongerApplied.applied);
     CHECK(strongerApplied.outcome == BattleStatusApplyOutcome::Replaced);
-    const auto* strongerPoison = strongerApplied.target.effects.find(
+    const auto* strongerPoison = target.effects.find(
         KysChess::BattleStatusKind::Poison);
     REQUIRE(strongerPoison);
     CHECK(strongerPoison->remainingFrames == 180);
@@ -969,11 +971,11 @@ TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[ba
     reset.stacks = 2;
     reset.stack = KysChess::EffectStackPolicy::Replace;
     bindTestStatusBehavior(reset, poisonStatusBehavior(10), 106);
-    const auto resetApplied = system.apply(strongerApplied.target, reset);
+    const auto resetApplied = system.apply(target, reset);
 
     REQUIRE(resetApplied.applied);
     CHECK(resetApplied.outcome == BattleStatusApplyOutcome::Replaced);
-    const auto* resetPoison = resetApplied.target.effects.find(
+    const auto* resetPoison = target.effects.find(
         KysChess::BattleStatusKind::Poison);
     REQUIRE(resetPoison);
     CHECK(resetPoison->remainingFrames == 90);
@@ -982,15 +984,15 @@ TEST_CASE("BattleStatusSystem_PoisonHonorsReplacementAndStrongestPolicies", "[ba
     CHECK(resetPoison->sourceUnitId == 5);
     CHECK(resetPoison->origin == reset.origin);
 
-    const auto consumed = system.consume(kept.target, {
+    const auto consumed = system.consume(savedTarget, {
         .kind = KysChess::BattleStatusKind::Poison,
         .stacks = 2,
     });
     CHECK(consumed.consumed);
     CHECK(consumed.consumedStatus.stacks == 2);
     CHECK(consumed.remainingStacks == 0);
-    CHECK_FALSE(consumed.target.effects.find(KysChess::BattleStatusKind::Poison));
-    CHECK(system.snapshot(consumed.target).stacks(KysChess::BattleStatusKind::Poison) == 0);
+    CHECK_FALSE(savedTarget.effects.find(KysChess::BattleStatusKind::Poison));
+    CHECK(system.snapshot(savedTarget).stacks(KysChess::BattleStatusKind::Poison) == 0);
 }
 
 TEST_CASE("BattleStatusSystem keeps stacked contribution origin immutable at the layer cap",
@@ -1025,7 +1027,8 @@ TEST_CASE("BattleStatusSystem keeps stacked contribution origin immutable at the
         .ruleId = first.origin->ruleId,
     };
     first.behavior = trueQiStatusBehavior(9);
-    const auto applied = system.apply(statusUnit(1), first);
+    auto target = statusUnit(1);
+    const auto applied = system.apply(target, first);
     REQUIRE(applied.applied);
 
     auto cappedRefresh = first;
@@ -1033,11 +1036,11 @@ TEST_CASE("BattleStatusSystem keeps stacked contribution origin immutable at the
     cappedRefresh.origin->binding.runtimeInstanceId = 8;
     cappedRefresh.origin->ruleId = KysChess::EffectRuleId{ 200 };
     cappedRefresh.origin->ruleOrder = 9;
-    const auto refreshed = system.apply(applied.target, cappedRefresh);
+    const auto refreshed = system.apply(target, cappedRefresh);
 
     CHECK_FALSE(refreshed.applied);
     CHECK(refreshed.outcome == BattleStatusApplyOutcome::StackChanged);
-    const auto* trueQi = refreshed.target.effects.find(
+    const auto* trueQi = target.effects.find(
         KysChess::BattleStatusKind::TrueQi);
     REQUIRE(trueQi);
     CHECK(trueQi->stacks == 10);
@@ -1067,15 +1070,16 @@ TEST_CASE("BattleStatusSystem saturates additive status arithmetic",
             : trueQiStatusBehavior(1);
         bindTestStatusBehavior(request, behavior, 1000 + static_cast<int>(kind));
 
-        const auto first = system.apply(statusUnit(2), request);
-        REQUIRE(first.target.effects.find(kind));
-        CHECK(first.target.effects.find(kind)->stacks
+        auto target = statusUnit(2);
+        system.apply(target, request);
+        REQUIRE(target.effects.find(kind));
+        CHECK(target.effects.find(kind)->stacks
             == std::numeric_limits<int>::max() - 1);
 
         request.stacks = 10;
-        const auto second = system.apply(first.target, request);
-        REQUIRE(second.target.effects.find(kind));
-        CHECK(second.target.effects.find(kind)->stacks
+        system.apply(target, request);
+        REQUIRE(target.effects.find(kind));
+        CHECK(target.effects.find(kind)->stacks
             == std::numeric_limits<int>::max());
     };
 
@@ -1088,11 +1092,12 @@ TEST_CASE("BattleStatusSystem saturates additive status arithmetic",
     stun.sourceUnitId = 1;
     stun.durationFrames = std::numeric_limits<int>::max() - 1;
     stun.stack = KysChess::EffectStackPolicy::Independent;
-    const auto firstStun = system.apply(statusUnit(2), stun);
+    auto stunTarget = statusUnit(2);
+    system.apply(stunTarget, stun);
     stun.durationFrames = 10;
-    const auto secondStun = system.apply(firstStun.target, stun);
-    REQUIRE(secondStun.target.effects.find(KysChess::BattleStatusKind::Stun));
-    CHECK(secondStun.target.effects.find(KysChess::BattleStatusKind::Stun)
+    system.apply(stunTarget, stun);
+    REQUIRE(stunTarget.effects.find(KysChess::BattleStatusKind::Stun));
+    CHECK(stunTarget.effects.find(KysChess::BattleStatusKind::Stun)
               ->remainingFrames
         == std::numeric_limits<int>::max());
 }
@@ -1148,7 +1153,7 @@ TEST_CASE("BattleDamageSystem_Bleed_PreservesPendingTickAcrossApplications", "[b
         target, bleedProducer(1, 101), 2, 3);
 
     CHECK(result.applied);
-    auto* bleed = result.target.effects.find(KysChess::BattleStatusKind::Bleed);
+    auto* bleed = target.effects.find(KysChess::BattleStatusKind::Bleed);
     REQUIRE(bleed);
     CHECK(bleed->stacks == 2);
     REQUIRE(bleed->behaviorRuntime.size() == 1);
@@ -1158,21 +1163,21 @@ TEST_CASE("BattleDamageSystem_Bleed_PreservesPendingTickAcrossApplications", "[b
 
     bleed->behaviorRuntime.front().intervalFramesRemaining = 7;
     auto capped = BattleDamageSystem().applyBleed(
-        result.target, bleedProducer(1, 101), 2, 3);
+        target, bleedProducer(1, 101), 2, 3);
     CHECK(capped.applied);
-    const auto* cappedBleed = capped.target.effects.find(KysChess::BattleStatusKind::Bleed);
+    const auto* cappedBleed = target.effects.find(KysChess::BattleStatusKind::Bleed);
     REQUIRE(cappedBleed);
     CHECK(cappedBleed->stacks == 3);
     CHECK(cappedBleed->behaviorRuntime.front().intervalFramesRemaining == 7);
     CHECK(cappedBleed->sourceUnitId == 1);
 
     const auto rejectedAtSharedCap = BattleDamageSystem().applyBleed(
-        capped.target, bleedProducer(4, 404), 1, 3);
+        target, bleedProducer(4, 404), 1, 3);
     CHECK_FALSE(rejectedAtSharedCap.applied);
-    CHECK(rejectedAtSharedCap.target.effects.statuses.size() == 1);
-    CHECK(BattleStatusSystem({}).snapshot(rejectedAtSharedCap.target).stacks(
+    CHECK(target.effects.statuses.size() == 1);
+    CHECK(BattleStatusSystem({}).snapshot(target).stacks(
         KysChess::BattleStatusKind::Bleed) == 3);
-    const auto* unchanged = rejectedAtSharedCap.target.effects.find(
+    const auto* unchanged = target.effects.find(
         KysChess::BattleStatusKind::Bleed);
     REQUIRE(unchanged);
     CHECK(unchanged->sourceUnitId == 1);
@@ -1961,8 +1966,8 @@ TEST_CASE("BattleDamageSystem_DamageTaken_GrantsHurtInvincOrDeathPrevention", "[
     auto hurt = unit();
     hurt.hurtInvincFrames = 5;
     auto hurtResult = system.applyDamageTaken(hurt, 20);
-    CHECK(hurtResult.defender.vitals.hp == 80);
-    CHECK(hurtResult.defender.invincible == 5);
+    CHECK(hurt.vitals.hp == 80);
+    CHECK(hurt.invincible == 5);
     CHECK(hurtResult.hurtInvincGranted);
     CHECK_FALSE(hurtResult.died);
 
@@ -1971,17 +1976,17 @@ TEST_CASE("BattleDamageSystem_DamageTaken_GrantsHurtInvincOrDeathPrevention", "[
     protectedUnit.deathPrevention = true;
     protectedUnit.deathPreventionFrames = 30;
     auto protectedResult = system.applyDamageTaken(protectedUnit, 20);
-    CHECK(protectedResult.defender.vitals.hp == 1);
-    CHECK(protectedResult.defender.invincible == 30);
-    CHECK(protectedResult.defender.deathPreventionUsed);
+    CHECK(protectedUnit.vitals.hp == 1);
+    CHECK(protectedUnit.invincible == 30);
+    CHECK(protectedUnit.deathPreventionUsed);
     CHECK(protectedResult.deathPrevented);
     CHECK_FALSE(protectedResult.died);
 
     auto noHurtInvinc = unit();
     noHurtInvinc.hurtInvincFrames = 5;
     auto noHurtInvincResult = system.applyDamageTaken(noHurtInvinc, 20, false);
-    CHECK(noHurtInvincResult.defender.vitals.hp == 80);
-    CHECK(noHurtInvincResult.defender.invincible == 0);
+    CHECK(noHurtInvinc.vitals.hp == 80);
+    CHECK(noHurtInvinc.invincible == 0);
     CHECK_FALSE(noHurtInvincResult.hurtInvincGranted);
 }
 

@@ -2,6 +2,7 @@
 
 #include "../Point.h"
 
+#include <cassert>
 #include <cstdint>
 #include <map>
 #include <memory_resource>
@@ -147,6 +148,65 @@ struct BattleTerrainCell
     bool walkable = true;
 };
 
+struct BattleTerrainGrid
+{
+    int coordCount = 0;
+    std::vector<BattleTerrainCell> cells;
+    bool hasCellPositions = false;
+
+    bool empty() const { return cells.empty(); }
+
+    bool hasPositions() const { return hasCellPositions && !cells.empty(); }
+
+    void resize(int count, bool defaultWalkable = true)
+    {
+        assert(count >= 0);
+        coordCount = count;
+        hasCellPositions = false;
+        cells.assign(
+            static_cast<std::size_t>(count) * static_cast<std::size_t>(count),
+            BattleTerrainCell{ {}, defaultWalkable });
+    }
+
+    bool inBounds(int x, int y) const
+    {
+        return x >= 0 && y >= 0 && x < coordCount && y < coordCount;
+    }
+
+    std::size_t index(int x, int y) const
+    {
+        assert(inBounds(x, y));
+        return static_cast<std::size_t>(x) * static_cast<std::size_t>(coordCount)
+            + static_cast<std::size_t>(y);
+    }
+
+    const BattleTerrainCell& cell(int x, int y) const
+    {
+        return cells[index(x, y)];
+    }
+
+    BattleTerrainCell& cell(int x, int y)
+    {
+        return cells[index(x, y)];
+    }
+
+    void setCell(int x, int y, Pointf position, bool walkable)
+    {
+        hasCellPositions = true;
+        cells[index(x, y)] = { position, walkable };
+    }
+
+    bool isWalkable(int x, int y) const
+    {
+        return inBounds(x, y) && cell(x, y).walkable;
+    }
+
+    void setWalkable(int x, int y, bool walkable)
+    {
+        cell(x, y).walkable = walkable;
+    }
+};
+
 struct BattleMovementReservation
 {
     int unitId = -1;
@@ -251,11 +311,16 @@ struct BattleMovementPlanInput
     {
     }
 
+    const BattleTerrainGrid& resolvedTerrain() const
+    {
+        return terrainSource ? *terrainSource : terrain;
+    }
+
     int frame = 0;
     BattleMovementConfig config;
     std::pmr::vector<BattleUnitState> units;
-    std::vector<BattleTerrainCell> terrainCells;
-    const std::vector<BattleTerrainCell>* terrainCellSource = nullptr;
+    BattleTerrainGrid terrain;
+    const BattleTerrainGrid* terrainSource = nullptr;
     std::optional<BattleMovementTerrainLayout> terrainLayout;
     std::pmr::memory_resource* frameMemoryResource = std::pmr::get_default_resource();
     BattleMovementPathState* pathState = nullptr;
@@ -269,7 +334,7 @@ struct BattleMovementState
     int frame = 0;
     unsigned int seed = 1;
     BattleMovementConfig config;
-    std::vector<BattleTerrainCell> terrainCells;
+    BattleTerrainGrid terrain;
     std::optional<BattleMovementTerrainLayout> terrainLayout;
     BattleMovementPathState pathState;
     std::map<int, BattleMovementReservation> movementReservations;

@@ -47,24 +47,12 @@ Point movementPhysicsCell(const BattleMovementPhysicsCollisionWorld& world, Poin
 
 std::size_t movementPhysicsCellIndex(const BattleMovementPhysicsCollisionWorld& world, int x, int y)
 {
-    assert(world.coordCount > 0);
-    assert(x >= 0);
-    assert(y >= 0);
-    assert(x < world.coordCount);
-    assert(y < world.coordCount);
-    return static_cast<std::size_t>(y * world.coordCount + x);
+    return world.resolvedTerrain().index(x, y);
 }
 
 bool movementPhysicsCellWalkable(const BattleMovementPhysicsCollisionWorld& world, Point cell)
 {
-    if (cell.x < 0 || cell.y < 0 || cell.x >= world.coordCount || cell.y >= world.coordCount)
-    {
-        return false;
-    }
-    const auto index = movementPhysicsCellIndex(world, cell.x, cell.y);
-    const auto& walkableCells = world.walkableCells();
-    assert(index < walkableCells.size());
-    return walkableCells[index] != 0;
+    return world.resolvedTerrain().isWalkable(cell.x, cell.y);
 }
 
 bool canMoveInPhysicsSnapshot(

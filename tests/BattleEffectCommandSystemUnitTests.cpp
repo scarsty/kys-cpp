@@ -521,23 +521,23 @@ TEST_CASE("BattleEffectCommandSystem bounds duration-only behavior aliases to on
         .maxHp = 100,
     };
     auto first = BattleEffectCommandSystem::applyStatusCommand(
-        std::move(target),
+        target,
         firstMetadata,
         KysChess::Battle::Test::statusApplication(shadowless),
         { .frame = 1 },
         {},
         false);
-    REQUIRE(first.target.effects.statuses.size() == 1);
-    const auto firstSequence = first.target.effects.statuses.front().appliedSequence;
+    REQUIRE(target.effects.statuses.size() == 1);
+    const auto firstSequence = target.effects.statuses.front().appliedSequence;
     CHECK(first.appliedContributionSequence == firstSequence);
-    CHECK(first.target.effects.statuses.front().familyLocalLimit == 1);
+    CHECK(target.effects.statuses.front().familyLocalLimit == 1);
 
     auto aliasMetadata = firstMetadata;
     aliasMetadata.binding.runtimeInstanceId = 12;
     shadowless.durationFrames = 90;
     shadowless.behavior = trueQiStatusBehavior(12);
     auto alias = BattleEffectCommandSystem::applyStatusCommand(
-        std::move(first.target),
+        target,
         aliasMetadata,
         KysChess::Battle::Test::statusApplication(shadowless),
         { .frame = 2 },
@@ -545,8 +545,8 @@ TEST_CASE("BattleEffectCommandSystem bounds duration-only behavior aliases to on
         false);
     CHECK(alias.outcome == BattleStatusApplyOutcome::Refreshed);
     CHECK(alias.appliedContributionSequence == firstSequence);
-    REQUIRE(alias.target.effects.statuses.size() == 1);
-    const auto& refreshedOriginal = alias.target.effects.statuses.front();
+    REQUIRE(target.effects.statuses.size() == 1);
+    const auto& refreshedOriginal = target.effects.statuses.front();
     REQUIRE(refreshedOriginal.producer);
     CHECK(refreshedOriginal.producer->binding.runtimeInstanceId == 11);
     CHECK(refreshedOriginal.remainingFrames == 90);
@@ -555,7 +555,7 @@ TEST_CASE("BattleEffectCommandSystem bounds duration-only behavior aliases to on
 
     shadowless.durationFrames = 120;
     auto refresh = BattleEffectCommandSystem::applyStatusCommand(
-        std::move(alias.target),
+        target,
         aliasMetadata,
         KysChess::Battle::Test::statusApplication(shadowless),
         { .frame = 3 },
@@ -563,16 +563,16 @@ TEST_CASE("BattleEffectCommandSystem bounds duration-only behavior aliases to on
         false);
     CHECK(refresh.outcome == BattleStatusApplyOutcome::Refreshed);
     CHECK(refresh.appliedContributionSequence == firstSequence);
-    REQUIRE(refresh.target.effects.statuses.size() == 1);
-    CHECK(refresh.target.effects.statuses.front().appliedSequence
+    REQUIRE(target.effects.statuses.size() == 1);
+    CHECK(target.effects.statuses.front().appliedSequence
         == firstSequence);
-    REQUIRE(refresh.target.effects.statuses.front().producer);
-    CHECK(refresh.target.effects.statuses.front().producer->binding.runtimeInstanceId
+    REQUIRE(target.effects.statuses.front().producer);
+    CHECK(target.effects.statuses.front().producer->binding.runtimeInstanceId
         == 11);
     CHECK(statusBehaviorsEquivalent(
-        refresh.target.effects.statuses.front().behavior,
+        target.effects.statuses.front().behavior,
         firstBehavior));
-    CHECK(refresh.target.effects.statuses.front().remainingFrames == 120);
+    CHECK(target.effects.statuses.front().remainingFrames == 120);
 }
 
 TEST_CASE("BattleCore logs the retained contribution when another runtime refreshes its family",
@@ -2988,4 +2988,42 @@ TEST_CASE("Huagong drains poison ticks and heals the actual attacker without blo
         CHECK(state.units.requireCore(2).vitals.hp == 200);
         CHECK(state.units.requireCore(3).vitals.mp == 40);
     }
+}
+
+TEST_CASE("BattleEffectCommandSystem expires timed modifier added after cleansing permanent modifier", "[battle][effect][command][expiry]")
+{
+    auto state = makeState();
+    BattleEffectCommandSystem system;
+
+    // 1. Apply a permanent negative attribute modifier and observe it through an expiry pass.
+    ModifyAttributeEffectCommand permanentDebuff;
+    permanentDebuff.attribute = BattleAttribute::Attack;
+    permanentDebuff.operation = AttributeOperation::FlatAdd;
+    permanentDebuff.amount = -10;
+    permanentDebuff.durationFrames = 0;
+    system.reduce(state, commandFixture(EffectCommand{ metadata(101, 2), permanentDebuff }, { .frame = 1 }));
+    REQUIRE(state.effectCommands.attributeModifiers.size() == 1);
+
+    // 2. Cleanse the permanent debuff (size 1 -> 0).
+    RemoveStatusAction cleanse;
+    cleanse.negativeOnly = true;
+    system.reduce(state, commandFixture(EffectCommand{ metadata(102, 2), statusRemoval(cleanse) }, { .frame = 2 }));
+    REQUIRE(state.effectCommands.attributeModifiers.empty());
+
+    // 3. Apply a timed modifier (size 0 -> 1, matching the pre-cleanse count) and verify it expires on frame 7.
+    ModifyAttributeEffectCommand timedBuff;
+    timedBuff.attribute = BattleAttribute::Attack;
+    timedBuff.operation = AttributeOperation::FlatAdd;
+    timedBuff.amount = 15;
+    timedBuff.durationFrames = 5;
+    system.reduce(state, commandFixture(EffectCommand{ metadata(103, 2), timedBuff }, { .frame = 2 }));
+    REQUIRE(state.effectCommands.attributeModifiers.size() == 1);
+
+    const auto removedBefore = BattleEffectCommandSystem::removeExpiredAttributeModifiers(state, 6);
+    CHECK(removedBefore.empty());
+    CHECK(state.effectCommands.attributeModifiers.size() == 1);
+
+    const auto removedAtExpiry = BattleEffectCommandSystem::removeExpiredAttributeModifiers(state, 7);
+    CHECK(removedAtExpiry.size() == 1);
+    CHECK(state.effectCommands.attributeModifiers.empty());
 }

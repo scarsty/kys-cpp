@@ -2,6 +2,7 @@
 
 #include "../ChessBattleEffectSemantics.h"
 #include "BattleResourceRules.h"
+#include "BattleVariantUtil.h"
 #include "BattleRuntimeUnits.h"
 
 #include <algorithm>
@@ -18,12 +19,6 @@ namespace KysChess::Battle
 {
 namespace
 {
-
-template<class... Visitors>
-struct Overloaded : Visitors...
-{
-    using Visitors::operator()...;
-};
 
 bool sameBinding(const EffectSourceBinding& lhs, const EffectSourceBinding& rhs)
 {
@@ -420,16 +415,60 @@ bool modifierApplicationChanged(
         || current.expiresFrameExclusive != expiry;
 }
 
-BattleAttributeModifierInstance makeAttributeModifier(
+bool modifierIsNegative(const ModifyAttributeEffectCommand& command)
+{
+    return attributeModifierIsNegative(command.operation, command.amount);
+}
+
+bool modifierIsNegative(const ModifyDamageEffectCommand& command)
+{
+    return damageModifierIsNegative(command.perspective, command.operation, command.amount);
+}
+
+std::int64_t modifierStrength(const BattleAttributeModifierInstance& modifier)
+{
+    return attributeStrength(modifier.operation, modifier.amount);
+}
+
+std::int64_t modifierStrength(const ModifyAttributeEffectCommand& command)
+{
+    return attributeStrength(command.operation, command.amount);
+}
+
+std::int64_t modifierStrength(const BattleDamageModifierInstance& modifier)
+{
+    return damageStrength(modifier.operation, modifier.amount);
+}
+
+std::int64_t modifierStrength(const ModifyDamageEffectCommand& command)
+{
+    return damageStrength(command.operation, command.amount);
+}
+
+bool sameModifierStackDomain(
+    const BattleAttributeModifierInstance& modifier,
+    const EffectCommandMetadata& metadata,
+    const ModifyAttributeEffectCommand& command)
+{
+    return sameAttributeStackDomain(modifier, metadata, command);
+}
+
+bool sameModifierStackDomain(
+    const BattleDamageModifierInstance& modifier,
+    const EffectCommandMetadata& metadata,
+    const ModifyDamageEffectCommand& command)
+{
+    return sameDamageStackDomain(modifier, metadata, command);
+}
+
+BattleAttributeModifierInstance makeModifier(
     BattleEffectCommandRuntimeState& runtime,
     const EffectCommandMetadata& metadata,
     const ModifyAttributeEffectCommand& command,
     int frame,
     std::uint64_t* nextNegativeEffectSequence)
 {
-    const bool negative = attributeModifierIsNegative(
-        command.operation,
-        command.amount);
+    const bool negative = modifierIsNegative(command);
     return {
         .sequence = runtime.nextAttributeSequence++,
         .negativeEffectSequence = allocateNegativeEffectSequence(
@@ -454,97 +493,14 @@ BattleAttributeModifierInstance makeAttributeModifier(
     };
 }
 
-BattleAttributeEffectResult applyAttribute(
-    BattleEffectCommandRuntimeState& runtime,
-    const EffectCommandMetadata& metadata,
-    const ModifyAttributeEffectCommand& command,
-    int frame,
-    std::uint64_t* nextNegativeEffectSequence)
-{
-    const auto expiry = modifierExpiry(frame, command.durationFrames);
-    const auto [outcome, applied, modifier] = applyStackPolicy(
-        runtime.attributeModifiers,
-        command.stack,
-        [&](const auto& candidate)
-        {
-            return sameAttributeStackDomain(candidate, metadata, command);
-        },
-        [&]
-        {
-            return makeAttributeModifier(
-                runtime,
-                metadata,
-                command,
-                frame,
-                nextNegativeEffectSequence);
-        },
-        [&](auto& current)
-        {
-            const bool changed = modifierApplicationChanged(current, command, expiry, current.stackCount);
-            current.operation = command.operation;
-            current.amount = command.amount;
-            current.appliedFrame = frame;
-            current.expiresFrameExclusive = expiry;
-            current.stackLimit = command.stackLimit;
-            updateModifierPolarity(
-                current,
-                attributeModifierIsNegative(
-                    command.operation,
-                    command.amount),
-                nextNegativeEffectSequence);
-            return changed;
-        },
-        [](const auto& current)
-        {
-            return attributeStrength(current.operation, current.amount);
-        },
-        attributeStrength(command.operation, command.amount),
-        [&](const auto& current)
-        {
-            return expiryLater(expiry, current.expiresFrameExclusive);
-        },
-        [&](auto& current)
-        {
-            current.appliedFrame = frame;
-            current.expiresFrameExclusive = expiry;
-            return true;
-        },
-        [&](auto& current)
-        {
-            assert(command.stackLimit);
-            const int stackCount = std::min(current.stackCount + 1, *command.stackLimit);
-            const bool changed = modifierApplicationChanged(current, command, expiry, stackCount);
-            current.stackCount = stackCount;
-            current.operation = command.operation;
-            current.amount = command.amount;
-            current.appliedFrame = frame;
-            current.expiresFrameExclusive = expiry;
-            updateModifierPolarity(
-                current,
-                attributeModifierIsNegative(
-                    command.operation,
-                    command.amount),
-                nextNegativeEffectSequence);
-            return changed;
-        });
-    BattleAttributeEffectResult result;
-    result.outcome = outcome;
-    result.modifier = modifier;
-    result.applied = applied;
-    return result;
-}
-
-BattleDamageModifierInstance makeDamageModifier(
+BattleDamageModifierInstance makeModifier(
     BattleEffectCommandRuntimeState& runtime,
     const EffectCommandMetadata& metadata,
     const ModifyDamageEffectCommand& command,
     int frame,
     std::uint64_t* nextNegativeEffectSequence)
 {
-    const bool negative = damageModifierIsNegative(
-        command.perspective,
-        command.operation,
-        command.amount);
+    const bool negative = modifierIsNegative(command);
     return {
         .sequence = runtime.nextDamageSequence++,
         .negativeEffectSequence = allocateNegativeEffectSequence(
@@ -571,24 +527,85 @@ BattleDamageModifierInstance makeDamageModifier(
     };
 }
 
-BattleDamageModifierEffectResult applyDamageModifier(
+void noteModifierExpiry(
+    std::optional<std::int64_t>& earliest,
+    const std::optional<std::int64_t>& expiresFrameExclusive)
+{
+    if (expiresFrameExclusive && (!earliest || *expiresFrameExclusive < *earliest))
+    {
+        earliest = *expiresFrameExclusive;
+    }
+}
+
+template <typename Modifier>
+std::vector<Modifier> removeExpiredModifiers(
+    std::vector<Modifier>& modifiers,
+    std::optional<std::int64_t>& earliestExpiryFrame,
+    std::optional<std::size_t>& trackedCount,
+    int frame)
+{
+    assert(frame >= 0);
+    if (trackedCount
+        && modifiers.size() == *trackedCount
+        && (!earliestExpiryFrame || frame < *earliestExpiryFrame))
+    {
+        return { };
+    }
+
+    std::vector<Modifier> removed;
+    std::optional<std::int64_t> nextEarliest;
+    for (auto it = modifiers.begin(); it != modifiers.end();)
+    {
+        if (modifierActive(*it, frame))
+        {
+            noteModifierExpiry(nextEarliest, it->expiresFrameExclusive);
+            ++it;
+            continue;
+        }
+        removed.push_back(std::move(*it));
+        it = modifiers.erase(it);
+    }
+    earliestExpiryFrame = nextEarliest;
+    trackedCount = modifiers.size();
+    return removed;
+}
+
+template<class Instance, class Command>
+BattleModifierEffectResult<Instance> applyPersistentModifier(
+    std::vector<Instance>& modifiers,
+    std::optional<std::int64_t>& earliestExpiryFrame,
+    std::optional<std::size_t>& trackedCount,
     BattleEffectCommandRuntimeState& runtime,
     const EffectCommandMetadata& metadata,
-    const ModifyDamageEffectCommand& command,
+    const Command& command,
     int frame,
     std::uint64_t* nextNegativeEffectSequence)
 {
     const auto expiry = modifierExpiry(frame, command.durationFrames);
+    const std::size_t trackedCountBefore = modifiers.size();
+    const bool negative = modifierIsNegative(command);
+    const auto updateExisting = [&](Instance& current, int stackCount)
+    {
+        const bool changed = modifierApplicationChanged(current, command, expiry, stackCount);
+        current.stackCount = stackCount;
+        current.operation = command.operation;
+        current.amount = command.amount;
+        current.appliedFrame = frame;
+        current.expiresFrameExclusive = expiry;
+        current.stackLimit = command.stackLimit;
+        updateModifierPolarity(current, negative, nextNegativeEffectSequence);
+        return changed;
+    };
     const auto [outcome, applied, modifier] = applyStackPolicy(
-        runtime.damageModifiers,
+        modifiers,
         command.stack,
         [&](const auto& candidate)
         {
-            return sameDamageStackDomain(candidate, metadata, command);
+            return sameModifierStackDomain(candidate, metadata, command);
         },
         [&]
         {
-            return makeDamageModifier(
+            return makeModifier(
                 runtime,
                 metadata,
                 command,
@@ -597,26 +614,13 @@ BattleDamageModifierEffectResult applyDamageModifier(
         },
         [&](auto& current)
         {
-            const bool changed = modifierApplicationChanged(current, command, expiry, current.stackCount);
-            current.operation = command.operation;
-            current.amount = command.amount;
-            current.appliedFrame = frame;
-            current.expiresFrameExclusive = expiry;
-            current.stackLimit = command.stackLimit;
-            updateModifierPolarity(
-                current,
-                damageModifierIsNegative(
-                    command.perspective,
-                    command.operation,
-                    command.amount),
-                nextNegativeEffectSequence);
-            return changed;
+            return updateExisting(current, current.stackCount);
         },
         [](const auto& current)
         {
-            return damageStrength(current.operation, current.amount);
+            return modifierStrength(current);
         },
-        damageStrength(command.operation, command.amount),
+        modifierStrength(command),
         [&](const auto& current)
         {
             return expiryLater(expiry, current.expiresFrameExclusive);
@@ -630,24 +634,20 @@ BattleDamageModifierEffectResult applyDamageModifier(
         [&](auto& current)
         {
             assert(command.stackLimit);
-            const int stackCount = std::min(current.stackCount + 1, *command.stackLimit);
-            const bool changed = modifierApplicationChanged(current, command, expiry, stackCount);
-            current.stackCount = stackCount;
-            current.operation = command.operation;
-            current.amount = command.amount;
-            current.appliedFrame = frame;
-            current.expiresFrameExclusive = expiry;
-            current.stackLimit = command.stackLimit;
-            updateModifierPolarity(
+            return updateExisting(
                 current,
-                damageModifierIsNegative(
-                    command.perspective,
-                    command.operation,
-                    command.amount),
-                nextNegativeEffectSequence);
-            return changed;
+                std::min(current.stackCount + 1, *command.stackLimit));
         });
-    BattleDamageModifierEffectResult result;
+    if (trackedCount && *trackedCount == trackedCountBefore)
+    {
+        trackedCount = modifiers.size();
+        noteModifierExpiry(earliestExpiryFrame, modifier.expiresFrameExclusive);
+    }
+    else
+    {
+        trackedCount.reset();
+    }
+    BattleModifierEffectResult<Instance> result;
     result.outcome = outcome;
     result.modifier = modifier;
     result.applied = applied;
@@ -684,11 +684,12 @@ auto applyProtectedPersistentModifier(
     if (negative)
     {
         auto& target = state.units.require(metadata.targetUnitId);
+        auto statusState = target.statusDamageState();
         const auto protection = BattleStatusSystem(state.config)
             .protectNegativeEffect(
-                target.statusDamageState(),
+                statusState,
                 requestedDurationFrames);
-        target.writeStatusDamageResult(protection.target);
+        target.writeStatusDamageResult(statusState);
         appliedDurationFrames = protection.remainingDurationFrames;
         statusShieldAbsorbed = protection.statusShieldAbsorbed;
         if (protection.blocked)
@@ -708,6 +709,39 @@ auto applyProtectedPersistentModifier(
     result.appliedDurationFrames = appliedDurationFrames;
     result.statusShieldAbsorbed = statusShieldAbsorbed;
     return result;
+}
+
+template<class Instance, class Command>
+BattleModifierEffectResult<Instance> applyProtectedModifierCommand(
+    BattleRuntimeState& state,
+    const EffectCommandMetadata& metadata,
+    const Command& command,
+    int frame,
+    std::vector<Instance>& modifiers,
+    std::optional<std::int64_t>& earliestExpiryFrame,
+    std::optional<std::size_t>& trackedCount)
+{
+    return applyProtectedPersistentModifier(
+        statusProtectionState(state),
+        metadata,
+        command,
+        frame,
+        modifierIsNegative(command),
+        [&](const Command& effective)
+        {
+            auto& nextNegativeEffectSequence = state.units
+                .require(metadata.targetUnitId)
+                .status.effects.nextNegativeEffectSequence;
+            return applyPersistentModifier(
+                modifiers,
+                earliestExpiryFrame,
+                trackedCount,
+                state.effectCommands,
+                metadata,
+                effective,
+                frame,
+                &nextNegativeEffectSequence);
+        });
 }
 
 BattleDamageAbsorptionEffectResult applyDamageAbsorption(
@@ -866,11 +900,12 @@ BattleResourceDelta applyResourceDelta(
     case BattleResource::StaggerShield:
     {
         BattleStatusSystem statusSystem(state.status.config);
-        auto changed = statusSystem.changeProtection(
-            record.statusDamageState(),
+        auto statusState = record.statusDamageState();
+        statusSystem.changeProtection(
+            statusState,
             resource,
             delta);
-        record.writeStatusDamageResult(changed.target);
+        record.writeStatusDamageResult(statusState);
         break;
     }
     case BattleResource::ActiveCooldown:
@@ -1049,14 +1084,15 @@ BattleStatusApplyEffectResult applyStatus(
             .baseValue = 0,
             .frame = context.frame,
         });
+    auto statusState = record.statusDamageState();
     auto result = BattleEffectCommandSystem::applyStatusCommand(
-        record.statusDamageState(),
+        statusState,
         metadata,
         command,
         context,
         state.config,
         record.core.shield > 0);
-    record.writeStatusDamageResult(result.target);
+    record.writeStatusDamageResult(statusState);
     return { std::move(result) };
 }
 
@@ -1098,10 +1134,9 @@ BattlePoisonSpreadResult spreadPoison(
         if (applied.status.applied)
         {
             // Poison spread preserves the original next-tick countdown instead of restarting a full poison cycle.
-            auto* contribution = applied.status.target.effects.find(BattleStatusKind::Poison);
+            auto* contribution = state.units.require(unitId).status.effects.find(BattleStatusKind::Poison);
             assert(contribution);
             contribution->behaviorRuntime = poison.behaviorRuntime;
-            state.units.require(unitId).writeStatusDamageResult(applied.status.target);
         }
         result.applications.push_back({targetMetadata, command, std::move(applied)});
     }
@@ -1119,8 +1154,9 @@ BattleStatusConsumeEffectResult consumeStatusContribution(
     auto& record = state.units.require(holderUnitId);
     auto config = state.config;
     config.frame = context.frame;
-    auto consumed = BattleStatusSystem(config).consume(record.statusDamageState(), request);
-    record.writeStatusDamageResult(consumed.target);
+    auto statusState = record.statusDamageState();
+    auto consumed = BattleStatusSystem(config).consume(statusState, request);
+    record.writeStatusDamageResult(statusState);
 
     std::optional<BattleStatusApplyResult> depleted;
     if (consumed.consumed && consumed.remainingStacks == 0 && whenDepleted)
@@ -1167,8 +1203,9 @@ BattleStatusRemoveEffectResult removeStatus(
         && !request.controlOnly;
     if (!removeGenericNegatives)
     {
-        result.status = statusSystem.remove(record.statusDamageState(), request);
-        record.writeStatusDamageResult(result.status.target);
+        auto statusState = record.statusDamageState();
+        result.status = statusSystem.remove(statusState, request);
+        record.writeStatusDamageResult(statusState);
         return result;
     }
 
@@ -1186,10 +1223,9 @@ BattleStatusRemoveEffectResult removeStatus(
         return !request.filter.appliedSequence;
     };
 
-    const auto removeAllModifiers = [&]
+    const auto eraseMatchingModifiers = [&](auto& modifiers, auto& removed, std::optional<std::size_t>& trackedCount)
     {
-        auto& attributes = state.effectCommands.attributeModifiers;
-        for (auto it = attributes.begin(); it != attributes.end();)
+        for (auto it = modifiers.begin(); it != modifiers.end();)
         {
             if (it->targetUnitId != metadata.targetUnitId
                 || !it->negative
@@ -1198,32 +1234,26 @@ BattleStatusRemoveEffectResult removeStatus(
                 ++it;
                 continue;
             }
-            result.removedAttributeModifiers.push_back(std::move(*it));
-            it = attributes.erase(it);
-            ++result.status.removedCount;
-        }
-
-        auto& damage = state.effectCommands.damageModifiers;
-        for (auto it = damage.begin(); it != damage.end();)
-        {
-            if (it->targetUnitId != metadata.targetUnitId
-                || !it->negative
-                || !modifierMatchesFilter(it->binding))
-            {
-                ++it;
-                continue;
-            }
-            result.removedDamageModifiers.push_back(std::move(*it));
-            it = damage.erase(it);
+            removed.push_back(std::move(*it));
+            it = modifiers.erase(it);
+            trackedCount.reset();
             ++result.status.removedCount;
         }
     };
 
     if (request.count == 0)
     {
-        result.status = statusSystem.remove(record.statusDamageState(), request);
-        removeAllModifiers();
-        record.writeStatusDamageResult(result.status.target);
+        auto statusState = record.statusDamageState();
+        result.status = statusSystem.remove(statusState, request);
+        eraseMatchingModifiers(
+            state.effectCommands.attributeModifiers,
+            result.removedAttributeModifiers,
+            state.effectCommands.trackedAttributeModifierCount);
+        eraseMatchingModifiers(
+            state.effectCommands.damageModifiers,
+            result.removedDamageModifiers,
+            state.effectCommands.trackedDamageModifierCount);
+        record.writeStatusDamageResult(statusState);
         return result;
     }
 
@@ -1264,40 +1294,32 @@ BattleStatusRemoveEffectResult removeStatus(
         assert(remaining <= std::numeric_limits<int>::max());
         return static_cast<int>(remaining);
     };
-    for (const auto& modifier : state.effectCommands.attributeModifiers)
+    const auto appendModifierCandidates = [&](const auto& modifiers, CandidateStorage storage)
     {
-        if (modifier.targetUnitId == metadata.targetUnitId
-            && modifier.negative
-            && modifierMatchesFilter(modifier.binding))
+        for (const auto& modifier : modifiers)
         {
-            candidates.push_back({
-                .storage = CandidateStorage::AttributeModifier,
-                .orderSequence = modifier.negativeEffectSequence != 0
-                    ? modifier.negativeEffectSequence
-                    : modifier.sequence,
-                .storageSequence = modifier.sequence,
-                .remainingFrames = remainingModifierFrames(
-                    modifier.expiresFrameExclusive),
-            });
+            if (modifier.targetUnitId == metadata.targetUnitId
+                && modifier.negative
+                && modifierMatchesFilter(modifier.binding))
+            {
+                candidates.push_back({
+                    .storage = storage,
+                    .orderSequence = modifier.negativeEffectSequence != 0
+                        ? modifier.negativeEffectSequence
+                        : modifier.sequence,
+                    .storageSequence = modifier.sequence,
+                    .remainingFrames = remainingModifierFrames(
+                        modifier.expiresFrameExclusive),
+                });
+            }
         }
-    }
-    for (const auto& modifier : state.effectCommands.damageModifiers)
-    {
-        if (modifier.targetUnitId == metadata.targetUnitId
-            && modifier.negative
-            && modifierMatchesFilter(modifier.binding))
-        {
-            candidates.push_back({
-                .storage = CandidateStorage::DamageModifier,
-                .orderSequence = modifier.negativeEffectSequence != 0
-                    ? modifier.negativeEffectSequence
-                    : modifier.sequence,
-                .storageSequence = modifier.sequence,
-                .remainingFrames = remainingModifierFrames(
-                    modifier.expiresFrameExclusive),
-            });
-        }
-    }
+    };
+    appendModifierCandidates(
+        state.effectCommands.attributeModifiers,
+        CandidateStorage::AttributeModifier);
+    appendModifierCandidates(
+        state.effectCommands.damageModifiers,
+        CandidateStorage::DamageModifier);
 
     const auto durationSortValue = [](int remainingFrames)
     {
@@ -1341,74 +1363,61 @@ BattleStatusRemoveEffectResult removeStatus(
     });
     candidates.resize(std::min<std::size_t>(request.count, candidates.size()));
 
-    result.status.target = record.statusDamageState();
-    const auto mergeStatusRemoval = [&](BattleStatusRemoveResult removed)
+    std::vector<BattleStatusKind> selectedStatusKinds;
+    const auto eraseSelectedModifier = [&](auto& modifiers, auto& removed,
+        std::optional<std::size_t>& trackedCount, std::uint64_t sequence)
     {
-        result.status.target = std::move(removed.target);
-        result.status.removedCount += removed.removedCount;
-        result.status.removedStatuses.insert(
-            result.status.removedStatuses.end(),
-            removed.removedStatuses.begin(),
-            removed.removedStatuses.end());
-        result.status.currentActionStaggerCleared =
-            result.status.currentActionStaggerCleared
-            || removed.currentActionStaggerCleared;
+        using Modifier = typename std::remove_reference_t<decltype(modifiers)>::value_type;
+        const auto found = std::ranges::find(modifiers, sequence, &Modifier::sequence);
+        assert(found != modifiers.end());
+        removed.push_back(std::move(*found));
+        modifiers.erase(found);
+        trackedCount.reset();
+        ++result.status.removedCount;
     };
     for (const auto& candidate : candidates)
     {
         switch (candidate.storage)
         {
         case CandidateStorage::Status:
-        {
-            BattleStatusRemoveRequest single;
-            single.statuses = { candidate.statusKind };
-            single.filter = request.filter;
-            single.negativeOnly = true;
-            single.count = 1;
-            single.order = request.order;
-            mergeStatusRemoval(statusSystem.remove(
-                std::move(result.status.target),
-                single));
+            selectedStatusKinds.push_back(candidate.statusKind);
             break;
-        }
         case CandidateStorage::AttributeModifier:
-        {
-            auto& modifiers = state.effectCommands.attributeModifiers;
-            const auto found = std::ranges::find(
-                modifiers,
-                candidate.storageSequence,
-                &BattleAttributeModifierInstance::sequence);
-            assert(found != modifiers.end());
-            result.removedAttributeModifiers.push_back(std::move(*found));
-            modifiers.erase(found);
-            ++result.status.removedCount;
+            eraseSelectedModifier(
+                state.effectCommands.attributeModifiers,
+                result.removedAttributeModifiers,
+                state.effectCommands.trackedAttributeModifierCount,
+                candidate.storageSequence);
             break;
-        }
         case CandidateStorage::DamageModifier:
-        {
-            auto& modifiers = state.effectCommands.damageModifiers;
-            const auto found = std::ranges::find(
-                modifiers,
-                candidate.storageSequence,
-                &BattleDamageModifierInstance::sequence);
-            assert(found != modifiers.end());
-            result.removedDamageModifiers.push_back(std::move(*found));
-            modifiers.erase(found);
-            ++result.status.removedCount;
+            eraseSelectedModifier(
+                state.effectCommands.damageModifiers,
+                result.removedDamageModifiers,
+                state.effectCommands.trackedDamageModifierCount,
+                candidate.storageSequence);
             break;
-        }
         }
     }
 
-    if (request.clearCurrentActionStagger)
+    if (!selectedStatusKinds.empty() || request.clearCurrentActionStagger)
     {
-        BattleStatusRemoveRequest stagger;
-        stagger.clearCurrentActionStagger = true;
-        mergeStatusRemoval(statusSystem.remove(
-            std::move(result.status.target),
-            stagger));
+        auto statusState = record.statusDamageState();
+        BattleStatusRemoveRequest batch;
+        if (!selectedStatusKinds.empty())
+        {
+            batch.statuses = std::move(selectedStatusKinds);
+            batch.filter = request.filter;
+            batch.negativeOnly = true;
+            batch.count = 0;
+            batch.order = request.order;
+        }
+        batch.clearCurrentActionStagger = request.clearCurrentActionStagger;
+        auto removed = statusSystem.remove(statusState, batch);
+        result.status.removedCount += removed.removedCount;
+        result.status.removedStatuses = std::move(removed.removedStatuses);
+        result.status.currentActionStaggerCleared = removed.currentActionStaggerCleared;
+        record.writeStatusDamageResult(statusState);
     }
-    record.writeStatusDamageResult(result.status.target);
     return result;
 }
 
@@ -1525,26 +1534,14 @@ BattleEffectReductionValue reduceCommand(
     return std::visit(Overloaded{
         [&](const ModifyAttributeEffectCommand& command) -> BattleEffectReductionValue
         {
-            return applyProtectedPersistentModifier(
-                statusProtectionState(state),
+            return applyProtectedModifierCommand(
+                state,
                 effectCommand.metadata,
                 command,
                 context.frame,
-                attributeModifierIsNegative(
-                    command.operation,
-                    command.amount),
-                [&](const auto& effective)
-                {
-                    auto& nextNegativeEffectSequence = state.units
-                        .require(effectCommand.metadata.targetUnitId)
-                        .status.effects.nextNegativeEffectSequence;
-                    return applyAttribute(
-                        state.effectCommands,
-                        effectCommand.metadata,
-                        effective,
-                        context.frame,
-                        &nextNegativeEffectSequence);
-                });
+                state.effectCommands.attributeModifiers,
+                state.effectCommands.earliestAttributeExpiryFrame,
+                state.effectCommands.trackedAttributeModifierCount);
         },
         [&](const ModifyDamageEffectCommand& command) -> BattleEffectReductionValue
         {
@@ -1552,27 +1549,14 @@ BattleEffectReductionValue reduceCommand(
                 || command.stack != EffectStackPolicy::Independent
                 || effectCommand.metadata.event == EffectEvent::BattleInitialized)
             {
-                return applyProtectedPersistentModifier(
-                    statusProtectionState(state),
+                return applyProtectedModifierCommand(
+                    state,
                     effectCommand.metadata,
                     command,
                     context.frame,
-                    damageModifierIsNegative(
-                        command.perspective,
-                        command.operation,
-                        command.amount),
-                    [&](const auto& effective)
-                    {
-                        auto& nextNegativeEffectSequence = state.units
-                            .require(effectCommand.metadata.targetUnitId)
-                            .status.effects.nextNegativeEffectSequence;
-                        return applyDamageModifier(
-                            state.effectCommands,
-                            effectCommand.metadata,
-                            effective,
-                            context.frame,
-                            &nextNegativeEffectSequence);
-                    });
+                    state.effectCommands.damageModifiers,
+                    state.effectCommands.earliestDamageExpiryFrame,
+                    state.effectCommands.trackedDamageModifierCount);
             }
             return BattleRoutedEffectCommand<ModifyDamageEffectCommand>{ command };
         },
@@ -1623,38 +1607,36 @@ BattleEffectReductionValue reduceCommand(
             assert(command.amount >= 0);
             return BattleEffectCommandSystem::prepareDamageOutput(effectCommand.metadata, command, context);
         },
-        [&](const SuppressCurrentCastContactsEffectCommand& command)
+        [&](const SuppressCurrentCastContactsEffectCommand&)
             -> BattleEffectReductionValue
         {
-            return BattleRoutedEffectCommand<SuppressCurrentCastContactsEffectCommand>{
-                command };
+            return BattleSkippedEffectResult{};
         },
-        [&](const MakeIncomingAttackMissEffectCommand& command)
+        [&](const MakeIncomingAttackMissEffectCommand&)
             -> BattleEffectReductionValue
         {
-            return BattleRoutedEffectCommand<MakeIncomingAttackMissEffectCommand>{
-                command };
+            return BattleSkippedEffectResult{};
         },
-        [&](const ModifyAttackEffectCommand& command) -> BattleEffectReductionValue
+        [&](const ModifyAttackEffectCommand&) -> BattleEffectReductionValue
         {
-            return BattleRoutedEffectCommand<ModifyAttackEffectCommand>{ command };
+            return BattlePassthroughEffectResult{};
         },
-        [&](const ForceMoveEffectCommand& command) -> BattleEffectReductionValue
+        [&](const ForceMoveEffectCommand&) -> BattleEffectReductionValue
         {
-            return BattleRoutedEffectCommand<ForceMoveEffectCommand>{ command };
+            return BattlePassthroughEffectResult{};
         },
         [&](const CreateAreaEffectCommand& command) -> BattleEffectReductionValue
         {
             return createArea(state, command);
         },
-        [&](const ModifyCastEffectCommand& command) -> BattleEffectReductionValue
+        [&](const ModifyCastEffectCommand&) -> BattleEffectReductionValue
         {
-            return BattleRoutedEffectCommand<ModifyCastEffectCommand>{ command };
+            return BattlePassthroughEffectResult{};
         },
         [&](const StateMachineEffectCommand& command) -> BattleEffectReductionValue
         {
-            if (const auto* opening = std::get_if<OpeningRangedRepositionAction>(&command.value))
-                return BattleRoutedEffectCommand<OpeningRangedRepositionAction>{ *opening };
+            if (std::holds_alternative<OpeningRangedRepositionAction>(command.value))
+                return BattlePassthroughEffectResult{};
             if (const auto* spread = std::get_if<SpreadPoisonAction>(&command.value))
                 return spreadPoison(state, effectCommand.metadata, *spread, context);
             if (const auto* start = std::get_if<StartDamageAbsorptionAction>(&command.value))
@@ -1890,7 +1872,10 @@ BattleAttributeEffectResult BattleEffectCommandSystem::applyPersistentAttributeM
     std::uint64_t* nextNegativeEffectSequence)
 {
     assert(frame >= 0);
-    return applyAttribute(
+    return applyPersistentModifier(
+        runtime.attributeModifiers,
+        runtime.earliestAttributeExpiryFrame,
+        runtime.trackedAttributeModifierCount,
         runtime,
         metadata,
         command,
@@ -1906,7 +1891,10 @@ BattleDamageModifierEffectResult BattleEffectCommandSystem::applyPersistentDamag
     std::uint64_t* nextNegativeEffectSequence)
 {
     assert(frame >= 0);
-    return applyDamageModifier(
+    return applyPersistentModifier(
+        runtime.damageModifiers,
+        runtime.earliestDamageExpiryFrame,
+        runtime.trackedDamageModifierCount,
         runtime,
         metadata,
         command,
@@ -1947,7 +1935,7 @@ BattleStatusProducerProvenance BattleEffectCommandSystem::statusProducerProvenan
 }
 
 BattleStatusApplyResult BattleEffectCommandSystem::applyStatusCommand(
-    BattleStatusUnitState target,
+    BattleStatusUnitState& target,
     const EffectCommandMetadata& metadata,
     const ApplyStatusEffectCommand& command,
     const EffectExecutionInputs& context,
@@ -1972,7 +1960,7 @@ BattleStatusApplyResult BattleEffectCommandSystem::applyStatusCommand(
     request.bypassStatusShield = context.bypassStatusShield;
 
     statusConfig.frame = context.frame;
-    return BattleStatusSystem(statusConfig).apply(std::move(target), request);
+    return BattleStatusSystem(statusConfig).apply(target, request);
 }
 
 int BattleEffectCommandSystem::antiComboAttributeValue(
@@ -2227,10 +2215,14 @@ BattleAntiComboTransfer BattleEffectCommandSystem::transferAntiComboInitializati
         transferredModifiers.push_back(std::move(transferred));
     }
 
-    runtime.attributeModifiers.insert(
-        runtime.attributeModifiers.end(),
-        std::make_move_iterator(transferredModifiers.begin()),
-        std::make_move_iterator(transferredModifiers.end()));
+    if (!transferredModifiers.empty())
+    {
+        runtime.attributeModifiers.insert(
+            runtime.attributeModifiers.end(),
+            std::make_move_iterator(transferredModifiers.begin()),
+            std::make_move_iterator(transferredModifiers.end()));
+        runtime.trackedAttributeModifierCount.reset();
+    }
 
     std::vector<BattleDamageModifierInstance> transferredDamageModifiers;
     for (const auto& sourceModifier : runtime.damageModifiers)
@@ -2270,10 +2262,14 @@ BattleAntiComboTransfer BattleEffectCommandSystem::transferAntiComboInitializati
             targetTeam);
         transferredDamageModifiers.push_back(std::move(transferred));
     }
-    runtime.damageModifiers.insert(
-        runtime.damageModifiers.end(),
-        std::make_move_iterator(transferredDamageModifiers.begin()),
-        std::make_move_iterator(transferredDamageModifiers.end()));
+    if (!transferredDamageModifiers.empty())
+    {
+        runtime.damageModifiers.insert(
+            runtime.damageModifiers.end(),
+            std::make_move_iterator(transferredDamageModifiers.begin()),
+            std::make_move_iterator(transferredDamageModifiers.end()));
+        runtime.trackedDamageModifierCount.reset();
+    }
     runtime.antiComboInitializationRecords.insert(
         runtime.antiComboInitializationRecords.end(),
         std::make_move_iterator(transferredRecords.begin()),
@@ -2313,20 +2309,11 @@ BattleEffectCommandSystem::removeExpiredAttributeModifiers(
     BattleRuntimeState& state,
     int frame)
 {
-    assert(frame >= 0);
-    std::vector<BattleAttributeModifierInstance> removed;
-    auto& modifiers = state.effectCommands.attributeModifiers;
-    for (auto it = modifiers.begin(); it != modifiers.end();)
-    {
-        if (modifierActive(*it, frame))
-        {
-            ++it;
-            continue;
-        }
-        removed.push_back(std::move(*it));
-        it = modifiers.erase(it);
-    }
-    return removed;
+    return removeExpiredModifiers(
+        state.effectCommands.attributeModifiers,
+        state.effectCommands.earliestAttributeExpiryFrame,
+        state.effectCommands.trackedAttributeModifierCount,
+        frame);
 }
 
 std::vector<BattleDamageModifierInstance>
@@ -2334,20 +2321,11 @@ BattleEffectCommandSystem::removeExpiredDamageModifiers(
     BattleRuntimeState& state,
     int frame)
 {
-    assert(frame >= 0);
-    std::vector<BattleDamageModifierInstance> removed;
-    auto& modifiers = state.effectCommands.damageModifiers;
-    for (auto it = modifiers.begin(); it != modifiers.end();)
-    {
-        if (modifierActive(*it, frame))
-        {
-            ++it;
-            continue;
-        }
-        removed.push_back(std::move(*it));
-        it = modifiers.erase(it);
-    }
-    return removed;
+    return removeExpiredModifiers(
+        state.effectCommands.damageModifiers,
+        state.effectCommands.earliestDamageExpiryFrame,
+        state.effectCommands.trackedDamageModifierCount,
+        frame);
 }
 
 std::vector<BattleDamageAbsorptionLayer>

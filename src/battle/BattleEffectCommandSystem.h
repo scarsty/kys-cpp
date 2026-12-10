@@ -148,6 +148,10 @@ struct BattleEffectCommandRuntimeState
     std::uint64_t nextDamageAbsorptionSequence = 1;
     std::vector<BattleAttributeModifierInstance> attributeModifiers;
     std::vector<BattleDamageModifierInstance> damageModifiers;
+    std::optional<std::int64_t> earliestAttributeExpiryFrame;
+    std::optional<std::int64_t> earliestDamageExpiryFrame;
+    std::optional<std::size_t> trackedAttributeModifierCount = 0;
+    std::optional<std::size_t> trackedDamageModifierCount = 0;
     std::vector<BattleDamageAbsorptionInstance> damageAbsorptions;
     std::map<int, BattleGuardCharges> guardCharges;
     std::map<int, BattlePoisonConversion> poisonConversions;
@@ -179,15 +183,18 @@ struct BattleAttributeQuery
     int eventSourceUnitId = -1;
 };
 
-struct BattleAttributeEffectResult
+template<class Modifier>
+struct BattleModifierEffectResult
 {
-    BattleAttributeModifierApplyOutcome outcome{};
-    BattleAttributeModifierInstance modifier;
+    BattleModifierApplyOutcome outcome{};
+    Modifier modifier;
     int requestedDurationFrames{};
     int appliedDurationFrames{};
     int statusShieldAbsorbed{};
     bool applied{};
 };
+
+using BattleAttributeEffectResult = BattleModifierEffectResult<BattleAttributeModifierInstance>;
 
 struct BattleDamageModifierQuery
 {
@@ -199,15 +206,7 @@ struct BattleDamageModifierQuery
     int frame{};
 };
 
-struct BattleDamageModifierEffectResult
-{
-    BattleDamageModifierApplyOutcome outcome{};
-    BattleDamageModifierInstance modifier;
-    int requestedDurationFrames{};
-    int appliedDurationFrames{};
-    int statusShieldAbsorbed{};
-    bool applied{};
-};
+using BattleDamageModifierEffectResult = BattleModifierEffectResult<BattleDamageModifierInstance>;
 
 struct BattleDamageAbsorptionEffectResult
 {
@@ -289,6 +288,7 @@ struct BattleEffectDamageRequestOutput
 };
 
 struct BattleSkippedEffectResult {};
+struct BattlePassthroughEffectResult {};
 
 template<class Command>
 struct BattleRoutedEffectCommand
@@ -298,6 +298,7 @@ struct BattleRoutedEffectCommand
 
 using BattleEffectReductionValue = std::variant<
     BattleSkippedEffectResult,
+    BattlePassthroughEffectResult,
     BattleAttributeEffectResult,
     BattleDamageModifierEffectResult,
     BattleDamageAbsorptionEffectResult,
@@ -309,13 +310,7 @@ using BattleEffectReductionValue = std::variant<
     BattleAreaEffectResult,
     BattleEffectDamageRequestOutput,
     BattleRoutedEffectCommand<ModifyDamageEffectCommand>,
-    BattleRoutedEffectCommand<ModifyHealTransactionEffectCommand>,
-    BattleRoutedEffectCommand<SuppressCurrentCastContactsEffectCommand>,
-    BattleRoutedEffectCommand<MakeIncomingAttackMissEffectCommand>,
-    BattleRoutedEffectCommand<ModifyAttackEffectCommand>,
-    BattleRoutedEffectCommand<ForceMoveEffectCommand>,
-    BattleRoutedEffectCommand<OpeningRangedRepositionAction>,
-    BattleRoutedEffectCommand<ModifyCastEffectCommand>>;
+    BattleRoutedEffectCommand<ModifyHealTransactionEffectCommand>>;
 
 struct BattleEffectReductionEntry
 {
@@ -379,7 +374,7 @@ public:
         std::uint64_t* nextNegativeEffectSequence = nullptr);
 
     static BattleStatusApplyResult applyStatusCommand(
-        BattleStatusUnitState target,
+        BattleStatusUnitState& target,
         const EffectCommandMetadata& metadata,
         const ApplyStatusEffectCommand& command,
         const EffectExecutionInputs& context,

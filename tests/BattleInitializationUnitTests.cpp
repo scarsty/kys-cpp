@@ -712,13 +712,13 @@ TEST_CASE("BattleStartInitializer preserves status producer identity for all clo
             CHECK(command.metadata.binding.ownerUnitId == cloneUnitId);
             CHECK(command.metadata.ruleId == EffectRuleId{ 99001 });
             CHECK(command.metadata.authoredActionOrder == 0);
-            holder = BattleEffectCommandSystem::applyStatusCommand(
-                std::move(holder),
+            BattleEffectCommandSystem::applyStatusCommand(
+                holder,
                 command.metadata,
                 std::get<ApplyStatusEffectCommand>(command.value),
                 { .frame = 1 },
                 {},
-                false).target;
+                false);
             REQUIRE(holder.effects.statuses.back().producerFamily);
             logicalOwners.insert(
                 holder.effects.statuses.back().producerFamily->logicalOwnerUnitId);
@@ -1081,7 +1081,7 @@ TEST_CASE("BattleRuntimeSession_InitializedSessionAdvancesUnitsAfterSetupPlaceme
 {
     BattleRuntimeSessionCreationInput input;
     input.rules = makeHadesBattleRuntimeRules(36.0, 18);
-    input.rules.movementCollisionWorld.walkableByCell.assign(18 * 18, 1);
+    input.terrain.resize(18);
 
     addInitializedRuntimeTestUnit(input, 0, 1001, 0, 3, 3, Towards_RightDown);
     addInitializedRuntimeTestUnit(input, 1, 1002, 1, 10, 10, Towards_LeftUp);
@@ -1129,7 +1129,7 @@ TEST_CASE("BattleRuntimeSession_InitializedSessionResolvesProjectileCombat", "[b
 {
     BattleRuntimeSessionCreationInput input;
     input.rules = makeHadesBattleRuntimeRules(36.0, 18);
-    input.rules.movementCollisionWorld.walkableByCell.assign(18 * 18, 1);
+    input.terrain.resize(18);
 
     auto projectileSkill = makeHadesTestSkillSeed(1, 4, "飛刀", 55, 44);
     addInitializedRuntimeTestUnit(

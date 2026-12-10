@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BattleCoreLogFormatting.h"
 #include "BattleFrameContext.h"
 #include "BattleEffectEventBridge.h"
 #include "BattleStatusSystem.h"
@@ -68,48 +69,6 @@ void reduceCommandsBeforeMovement(
 void reduceCommandsBeforeAttacks(BattleRuntimeState& state, BattleFrameContext& frame);
 
 void appendAreaDamagePulses(BattleRuntimeState& state, BattleFrameContext& frame);
-
-BattleLogEvent makeEffectLogEvent(
-    const BattleRuntimeState& state,
-    const EffectSourceBinding& binding,
-    int targetUnitId,
-    int frame);
-
-void appendAreaLifecycleLogs(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    std::span<const BattleAreaLifecycleEvent> events,
-    int frame);
-
-// Perspective override for consumption logs. Status consumption often results from the holder's own action
-// (e.g., Blind blocking a cast); logs default to the effect source, so override source, target, and action text to attribute the actor.
-struct StatusConsumptionLogOverride
-{
-    std::optional<int> sourceUnitId;
-    std::optional<int> targetUnitId;
-    std::string actionPrefix;
-};
-
-void appendStatusConsumptionLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    const BattleStatusConsumeResult& result,
-    int frame,
-    const StatusConsumptionLogOverride& logOverride = { });
-
-void appendStatusConsumptionLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    const BattleStatusConsumptionReceipt& receipt,
-    int frame,
-    const StatusConsumptionLogOverride& logOverride = { });
-
-void appendHitDamageModifierLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    const EffectCommandMetadata& metadata,
-    const ModifyDamageEffectCommand& modifier,
-    int frame);
 
 void reduceCommandsAfterAttackHits(BattleRuntimeState& state, BattleFrameContext& frame);
 

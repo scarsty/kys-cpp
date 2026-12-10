@@ -21,52 +21,12 @@ bool isProjectileOperation(BattleOperationType operationType)
     return operationType == BattleOperationType::RangedProjectile;
 }
 
-void applyAttackPayload(BattleAttackEvent& event, const BattleAttackPayload& state)
-{
-    event.delivery = state.delivery;
-    event.payloadClass = state.payloadClass;
-    event.reflectionLineage = state.reflectionLineage;
-    event.preferredTargetUnitId = state.preferredTargetUnitId;
-    event.sourceUnitId = state.attackSourceUnitId;
-    event.skillId = state.skillId;
-    event.skillName = state.skillName;
-    event.skillHurtType = state.skillHurtType;
-    event.skillMagicType = state.skillMagicType;
-    event.skillEffectId = state.skillEffectId;
-    event.skillAttackerActProperty = state.skillAttackerActProperty;
-    event.skillMagicPower = state.skillMagicPower;
-    event.bounceDamageReductionPct = state.bounceDamageReductionPct;
-    event.operationType = state.operationType;
-    event.visualEffectId = state.visualEffectId;
-    event.scriptedDamage = state.scriptedDamage;
-    event.scriptedDamageSource = state.scriptedDamageSource;
-    event.scriptedDamageAppliesModifiers = state.scriptedDamageAppliesModifiers;
-    event.scriptedDamageTriggersDefenseEffects = state.scriptedDamageTriggersDefenseEffects;
-    event.scriptedStunFrames = state.scriptedStunFrames;
-    event.scriptedBleedStacks = state.scriptedBleedStacks;
-    event.scriptedBleedProducer = state.scriptedBleedProducer;
-    event.executeCanHitInvincible = state.executeContact.allows(event.provenance.mainProjectile);
-    event.track = state.track;
-    event.through = state.through;
-    event.strengthPct = state.strengthPct;
-    event.attackForm = state.attackForm;
-    event.additionalHitStrengthPcts = state.additionalHitStrengthPcts;
-    event.sharedMeleeSplashCount = state.sharedMeleeSplashCount;
-    event.suppressNearbyTrackingProjectileProc = state.suppressNearbyTrackingProjectileProc;
-    event.castSubrequestKind = state.castSubrequestKind;
-    event.roleAttackEchoActType = state.roleAttackEchoActType;
-    event.damageKind = state.damageKind;
-    event.potencySnapshot = state.potencySnapshot;
-    event.position = state.position;
-    event.velocity = state.velocity;
-    event.totalFrame = state.totalFrame;
-}
-
 void applyAttackInstance(BattleAttackEvent& event, const BattleAttackInstance& attack)
 {
     assert(attack.provenance.valid());
     event.provenance = attack.provenance;
-    applyAttackPayload(event, attack.state);
+    event.payload = attack.state;
+    event.executeCanHitInvincible = attack.state.executeContact.allows(event.provenance.mainProjectile);
 }
 
 bool canResolveContactFromDefeatedSource(const BattleAttackPayload& attack)
@@ -86,7 +46,7 @@ BattleAttackEvent BattleAttackState::makeAttackEvent(
     event.attackId = attack.id;
     event.unitId = unitId;
     applyAttackInstance(event, attack);
-    event.travelDecayPct = tagConfig.travelDecayPct(event.attackForm);
+    event.travelDecayPct = tagConfig.travelDecayPct(event.payload.attackForm);
     event.frame = attack.frame;
     if (type == BattleAttackEventType::Hit)
     {
@@ -102,14 +62,14 @@ BattleAttackEvent BattleAttackState::makeHitEvent(
     auto event = makeAttackEvent(BattleAttackEventType::Hit, attack, target.id);
     if (isBattleWave(attack.state.attackForm))
     {
-        event.position = target.motion.position;
+        event.payload.position = target.motion.position;
     }
     if (attack.state.attackForm == BattleAttackForm::Chain && attack.hitUnitIds.empty()
         && attack.provenance.cast.ultimate && attack.provenance.mainProjectile
         && attack.state.reflectionLineage == BattleAttackReflectionLineageKind::Ordinary)
     {
         // Boost only the first contact event's potency; subsequent bounces use the projectile's original potency and per-bounce decay.
-        event.strengthPct = event.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
+        event.payload.strengthPct = event.payload.strengthPct * tagConfig.chain.ultimateOpeningStrengthPct / 100;
     }
     return event;
 }
@@ -143,10 +103,10 @@ double BattleAttackPayload::derivedProjectileSpeed() const
 
 std::int64_t BattleAttackEvent::hitPotencyBasisPoints() const
 {
-    const int bounceStrengthPct = 100 - bounceDamageReductionPct;
+    const int bounceStrengthPct = 100 - payload.bounceDamageReductionPct;
     if (isScriptedImpact()) return 100 * bounceStrengthPct;
-    return battleTravelStrength(static_cast<std::int64_t>(strengthPct) * bounceStrengthPct,
-        travelDecayPct, frame, totalFrame);
+    return battleTravelStrength(static_cast<std::int64_t>(payload.strengthPct) * bounceStrengthPct,
+        travelDecayPct, frame, payload.totalFrame);
 }
 
 void applyProjectileBouncePrime(BattleAttackSpawnRequest& request, BattleAttackBouncePrime prime)

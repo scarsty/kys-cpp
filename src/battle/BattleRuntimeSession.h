@@ -56,7 +56,7 @@ struct BattleRuntimeSessionCreationInput
 {
     std::vector<BattleSetupUnitInput> units;
     BattleRuntimeSetupSeed setup;
-    std::vector<BattleTerrainCell> terrainCells;
+    BattleTerrainGrid terrain;
     std::vector<BattleRescueCellSnapshot> rescueCells;
     BattleRuntimeRulesConfig rules;
     unsigned int randomSeed = 1;

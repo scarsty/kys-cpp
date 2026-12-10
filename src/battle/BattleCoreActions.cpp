@@ -960,12 +960,11 @@ bool runtimeGridCellWalkable(const BattleRuntimeState& state, int x, int y)
     {
         return false;
     }
-    const auto index = static_cast<std::size_t>(x * coordCount + y);
-    if (index >= state.movement.terrainCells.size())
+    if (state.movement.terrain.empty())
     {
         return true;
     }
-    return state.movement.terrainCells[index].walkable;
+    return state.movement.terrain.isWalkable(x, y);
 }
 
 bool runtimeGridCellInBounds(const BattleRuntimeState& state, int x, int y)
@@ -1431,42 +1430,30 @@ void queueCopiedAttackDefinitionChildCast(
     BattleEffectAttackApplyState effectAttackState{
         .nextSharedHitGroupId = state.effectIntegration.nextSharedHitGroupId,
     };
-    for (const auto& committedEffect : committedEffects)
-    {
-        const auto applied = BattleEffectAttackCastSystem().applyAttackCommands(
-            *input,
-            cast.attackSpawnRequests,
-            committedEffect.commands,
-            effectAttackState);
-        CoreDetail::applyEffectAttackDirectives(cast.attackSpawnRequests, applied);
-    }
-    state.effectIntegration.nextSharedHitGroupId =
-        effectAttackState.nextSharedHitGroupId;
+    CoreDetail::applyCommittedEffectAttackCommands(
+        state,
+        *input,
+        committedEffects,
+        cast.attackSpawnRequests,
+        effectAttackState);
 
-    for (auto& attack : cast.attackSpawnRequests)
-    {
-        attack.provenance.propagation = request.propagation;
-        attack.provenance.origin = BattleAttackOriginKind::CastDerived;
-    }
-    CoreDetail::reserveEffectRootCastAttacks(
-        state.castLifecycle,
+    CoreDetail::registerCommittedCastContext(
+        state,
         child,
+        cast.decision.targetUnitId,
+        pending.effectResourcesBeforeCast,
+        copiedSkill,
+        operationType,
         cast.attackSpawnRequests);
-    state.effectIntegration.casts[child.provenance.castId] = {
-        .originalTargetUnitId = cast.decision.targetUnitId,
-        .resourcesBeforeCast = pending.effectResourcesBeforeCast,
-        .skill = copiedSkill,
-        .operationType = operationType,
-    };
     for (auto& committedEffect : committedEffects)
     {
         frame.queueEffectCommands(std::move(committedEffect.commands));
     }
     frame.queueCastCommitBarrier(child.commitBarrier);
-    for (auto& attack : cast.attackSpawnRequests)
-    {
-        state.nextFrame.queueAttack(std::move(attack));
-    }
+    CoreDetail::stampAndQueueDerivedChildCastAttacks(
+        state,
+        request.propagation,
+        cast.attackSpawnRequests);
 
     frame.gameplayEvents.insert(
         frame.gameplayEvents.end(),
@@ -1910,19 +1897,12 @@ void advanceActionFrameUnits(
                     BattleEffectAttackApplyState effectAttackState{
                         .nextSharedHitGroupId = state.effectIntegration.nextSharedHitGroupId,
                     };
-                    for (const auto& committedEffect : committedEffects)
-                    {
-                        auto committedAttackEffects = BattleEffectAttackCastSystem().applyAttackCommands(
-                            *effectCastInput,
-                            actionResult.attackSpawnRequests,
-                            committedEffect.commands,
-                            effectAttackState);
-                        applyEffectAttackDirectives(
-                            actionResult.attackSpawnRequests,
-                            committedAttackEffects);
-                    }
-                    state.effectIntegration.nextSharedHitGroupId =
-                        effectAttackState.nextSharedHitGroupId;
+                    applyCommittedEffectAttackCommands(
+                        state,
+                        *effectCastInput,
+                        committedEffects,
+                        actionResult.attackSpawnRequests,
+                        effectAttackState);
                     appendRuntimeSpiralBleedCastEffects(
                         state,
                         unit.id,
@@ -1933,16 +1913,14 @@ void advanceActionFrameUnits(
                         committedEffects,
                         actionResult.attackSpawnRequests);
 
-                    reserveEffectRootCastAttacks(
-                        state.castLifecycle,
+                    registerCommittedCastContext(
+                        state,
                         trackedCast,
+                        actionInput.cast.decision.targetUnitId,
+                        committedPending.effectResourcesBeforeCast,
+                        committedSkill,
+                        actionInput.cast.decision.operationType,
                         actionResult.attackSpawnRequests);
-                    state.effectIntegration.casts[trackedCast.provenance.castId] = {
-                        .originalTargetUnitId = actionInput.cast.decision.targetUnitId,
-                        .resourcesBeforeCast = committedPending.effectResourcesBeforeCast,
-                        .skill = committedSkill,
-                        .operationType = actionInput.cast.decision.operationType,
-                    };
                     for (auto& committedEffect : committedEffects)
                     {
                         frame.queueEffectCommands(std::move(committedEffect.commands));
@@ -2129,19 +2107,13 @@ bool tryCommitAutoUltimate(
     BattleEffectAttackApplyState effectAttackState{
         .nextSharedHitGroupId = state.effectIntegration.nextSharedHitGroupId,
     };
-    auto preparedAttackEffects = BattleEffectAttackCastSystem().applyPreparedCast(
+    applyPreparedAndPlannedAttackCommands(
+        state,
         castInput,
         cast,
         effectPreparation,
-        effectAttackState);
-    applyEffectAttackDirectives(cast.attackSpawnRequests, preparedAttackEffects);
-    auto plannedAttackEffects = BattleEffectAttackCastSystem().applyAttackCommands(
-        castInput,
-        cast,
         plannedEffects.commands,
         effectAttackState);
-    applyEffectAttackDirectives(cast.attackSpawnRequests, plannedAttackEffects);
-    state.effectIntegration.nextSharedHitGroupId = effectAttackState.nextSharedHitGroupId;
     gameplayEvents.insert(gameplayEvents.end(), cast.gameplayEvents.begin(), cast.gameplayEvents.end());
     logEvents.insert(logEvents.end(), cast.logEvents.begin(), cast.logEvents.end());
     visualEvents.insert(visualEvents.end(), cast.visualEvents.begin(), cast.visualEvents.end());
@@ -2197,19 +2169,12 @@ bool tryCommitAutoUltimate(
         committedCast);
     const auto copiedAttackRequests = collectCopiedAttackDefinitionRequests(
         committedEffects);
-    for (const auto& committedEffect : committedEffects)
-    {
-        auto committedAttackEffects = BattleEffectAttackCastSystem().applyAttackCommands(
-            castInput,
-            actionResult.attackSpawnRequests,
-            committedEffect.commands,
-            effectAttackState);
-        applyEffectAttackDirectives(
-            actionResult.attackSpawnRequests,
-            committedAttackEffects);
-    }
-    state.effectIntegration.nextSharedHitGroupId =
-        effectAttackState.nextSharedHitGroupId;
+    applyCommittedEffectAttackCommands(
+        state,
+        castInput,
+        committedEffects,
+        actionResult.attackSpawnRequests,
+        effectAttackState);
     appendRuntimeSpiralBleedCastEffects(
         state,
         unitId,
@@ -2219,16 +2184,14 @@ bool tryCommitAutoUltimate(
             state.projectileFollowUps.projectileSpeed),
         committedEffects,
         actionResult.attackSpawnRequests);
-    reserveEffectRootCastAttacks(
-        state.castLifecycle,
+    registerCommittedCastContext(
+        state,
         trackedCast,
+        actionInput.cast.decision.targetUnitId,
+        effectPending.effectResourcesBeforeCast,
+        castInput.ultimateSkill,
+        operationType,
         actionResult.attackSpawnRequests);
-    state.effectIntegration.casts[trackedCast.provenance.castId] = {
-        .originalTargetUnitId = actionInput.cast.decision.targetUnitId,
-        .resourcesBeforeCast = effectPending.effectResourcesBeforeCast,
-        .skill = castInput.ultimateSkill,
-        .operationType = operationType,
-    };
     for (auto& committedEffect : committedEffects)
     {
         frame.queueEffectCommands(std::move(committedEffect.commands));
@@ -2435,6 +2398,79 @@ double battleRuntimeUnitAttackSpeed(const BattleRuntimeState& state, int unitId)
     }
     return battleEffectiveAttackSpeed(
         state.action.castConfig, operation, liveSpeed, proficiency, liveAttackSpeedPct);
+}
+
+void applyPreparedAndPlannedAttackCommands(
+    BattleRuntimeState& state,
+    const BattleCastInput& castInput,
+    BattleCastResult& cast,
+    const BattleEffectCastPreparation& preparation,
+    std::span<const EffectCommand> commands,
+    BattleEffectAttackApplyState& effectAttackState)
+{
+    auto preparedAttackEffects = BattleEffectAttackCastSystem().applyPreparedCast(
+        castInput,
+        cast,
+        preparation,
+        effectAttackState);
+    applyEffectAttackDirectives(cast.attackSpawnRequests, preparedAttackEffects);
+    auto plannedAttackEffects = BattleEffectAttackCastSystem().applyAttackCommands(
+        castInput,
+        cast,
+        commands,
+        effectAttackState);
+    applyEffectAttackDirectives(cast.attackSpawnRequests, plannedAttackEffects);
+    state.effectIntegration.nextSharedHitGroupId = effectAttackState.nextSharedHitGroupId;
+}
+
+void applyCommittedEffectAttackCommands(
+    BattleRuntimeState& state,
+    const BattleCastInput& castInput,
+    std::span<const BattleEffectDispatchResult> committedEffects,
+    std::vector<BattleAttackSpawnRequest>& attackSpawnRequests,
+    BattleEffectAttackApplyState& effectAttackState)
+{
+    for (const auto& committedEffect : committedEffects)
+    {
+        auto committedAttackEffects = BattleEffectAttackCastSystem().applyAttackCommands(
+            castInput,
+            attackSpawnRequests,
+            committedEffect.commands,
+            effectAttackState);
+        applyEffectAttackDirectives(attackSpawnRequests, committedAttackEffects);
+    }
+    state.effectIntegration.nextSharedHitGroupId = effectAttackState.nextSharedHitGroupId;
+}
+
+void registerCommittedCastContext(
+    BattleRuntimeState& state,
+    const BattleCastStart& trackedCast,
+    int originalTargetUnitId,
+    EffectResourcesBeforeCastSnapshot resourcesBeforeCast,
+    const BattleCastSkillState& skill,
+    BattleOperationType operationType,
+    std::span<BattleAttackSpawnRequest> attackSpawnRequests)
+{
+    reserveEffectRootCastAttacks(state.castLifecycle, trackedCast, attackSpawnRequests);
+    state.effectIntegration.casts[trackedCast.provenance.castId] = {
+        .originalTargetUnitId = originalTargetUnitId,
+        .resourcesBeforeCast = std::move(resourcesBeforeCast),
+        .skill = skill,
+        .operationType = operationType,
+    };
+}
+
+void stampAndQueueDerivedChildCastAttacks(
+    BattleRuntimeState& state,
+    CastPropagationPolicy propagation,
+    std::vector<BattleAttackSpawnRequest>& requests)
+{
+    for (auto& request : requests)
+    {
+        request.provenance.propagation = propagation;
+        request.provenance.origin = BattleAttackOriginKind::CastDerived;
+        state.nextFrame.queueAttack(std::move(request));
+    }
 }
 
 }  // namespace CoreDetail

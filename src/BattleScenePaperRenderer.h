@@ -1,0 +1,184 @@
+#pragma once
+
+#include "BattleAirTearing.h"
+#include "BattleAtmosphereRenderer.h"
+#include "BattleGroundSlam.h"
+#include "BattlePresentationEffects.h"
+#include "BattleSceneControls.h"
+#include "BattleSceneInspector.h"
+#include "BattleSceneMapState.h"
+#include "BattleScenePaperCameraTouch.h"
+#include "BattleScenePauseControl.h"
+#include "BattleSceneRenderCommon.h"
+#include "BattleSceneUnitStore.h"
+#include "BattleStatusVfx.h"
+#include "BattleVfxRenderer.h"
+#include "Camera.h"
+#include "Engine.h"
+#include "PaperCameraControlMath.h"
+#include "PaperSky.h"
+#include "Point.h"
+#include "Types.h"
+#include "battle/BattleRuntimeSession.h"
+
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <memory_resource>
+#include <optional>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+class BattleScenePaperRenderer
+{
+public:
+    struct Context
+    {
+        const BattleSceneRenderCommon& common;
+        BattleSceneMapState& battleMap;
+        const BattleSceneUnitStore& sceneUnits;
+        BattleLightingRenderer& lightingRenderer;
+        BattleAtmosphereRenderer& atmosphere;
+        const BattleAreaEffectSnapshot& areaEffects;
+        const BattleGroundSlam& groundSlams;
+        const BattleAirTearing& airTearing;
+        BattleAirTearingMesh& airTearingMesh;
+        const BattleStatusVfx& statusVfx;
+        const std::deque<BattleAttackEffect>& attackEffects;
+        const std::deque<BattleRoleEchoEffect>& roleEchoEffects;
+        const std::deque<BattleTextEffect>& textEffects;
+        const std::unordered_map<int, int>& hurtFlashTimers;
+        const KysChess::Battle::BattleRuntimeSession* activeRuntimeSession{};
+        Pointf& cameraPos;
+        int jitterX{};
+        int jitterY{};
+        int renderCenterX{};
+        int renderCenterY{};
+        int viewWidthRegion{};
+        int viewSumRegion{};
+        int cameraShakeUpdatesRemaining{};
+        bool cameraAutoCenter{};
+        bool battlePaused{};
+        bool isFormationPreview{};
+        bool battleEnded{};
+        std::vector<BattleScenePieceHitTarget>& pieceHitTargets;
+        std::vector<Engine::SquareTextureDraw>& statusBarDraws;
+    };
+
+    struct TouchCallbacks
+    {
+        std::function<void(UiPoint)> onTap;
+        std::function<void(BattleControlId, UiPoint, UiPoint)> onControlActivated;
+    };
+
+    void resetSky();
+    void invalidateGroundCache();
+    void invalidateBuildings();
+    void resetTouch();
+    void onViewActivated();
+
+    static Pointf clampCameraCenter(Pointf center);
+    void updateAutoCenter(Pointf& cameraPos, const BattleSceneUnitStore& units, bool snap) const;
+    void handleKeyboardControls(Pointf& cameraPos, bool& cameraAutoCenter);
+    void handleMouseDrag(float deltaX, float deltaY, int uiW, int uiH);
+    void handleMouseWheel(float wheelY);
+    void handleTouchSample(
+        const TouchSample& sample,
+        const BattleControlLayout& controls,
+        int uiW,
+        int uiH,
+        Pointf& cameraPos,
+        bool& cameraAutoCenter,
+        const TouchCallbacks& callbacks);
+
+    void draw(const Context& ctx, std::pmr::memory_resource* frameMemory);
+
+private:
+    struct PaperSprite
+    {
+        int unitId = -1;
+        Texture* texture{};
+        TextureWarpper* tex{};
+        float spriteScale = 1.0f;
+        Pointf anchor;
+        Pointf sortAnchor;
+        float sortDepth{};
+        std::array<Pointf, 4> world{};
+        std::array<FPoint, 4> source{};
+        bool hasQuad{};
+        Color color{255, 255, 255, 255};
+        std::uint8_t alpha = 255;
+        int rot{};
+        int turn = 1;
+        bool faceCamera{};
+        bool usePerspectiveMesh{};
+        bool isRoleSprite{};
+        std::uint8_t white{};
+        std::optional<int> animationPhase;
+        bool castsSilhouette{};
+    };
+
+    struct PaperMeshBatch
+    {
+        Texture* texture{};
+        float invTexW{};
+        float invTexH{};
+        std::vector<SDL_Vertex> vertices;
+        std::vector<int> indices;
+    };
+
+    struct PaperGroundGrid
+    {
+        int stride{};
+        float horizonFadeStart{};
+        float horizonFadeEnd{};
+        std::vector<Pointf> positions;
+        std::vector<FPoint> uv;
+        std::vector<float> alpha;
+    };
+
+    void drawPaperGround(const Context& ctx, const Camera& camera, Texture* texture);
+    void drawPaperGroundAnimations(const Context& ctx, const Camera& camera, double timeSeconds);
+    void renderPaperGroundMesh(const Camera& camera, Texture* texture);
+    void drawPaperFog(const Context& ctx, const Camera& camera);
+    void bindPaperMeshTexture(Texture* texture);
+    void flushPaperMeshBatch();
+    bool renderPaperProjectedPlane(
+        BattleLightingRenderer& lightingRenderer,
+        const Camera& camera,
+        Texture* texture,
+        std::span<const Pointf> world,
+        std::span<const FPoint> source,
+        int columns,
+        int rows,
+        Color color,
+        const BattleFogOfWar* lighting = nullptr,
+        bool capturePlaneForOverlay = false);
+    void updatePaperBuildings(const Context& ctx, Point cameraCell);
+
+    PaperSky paper_sky_;
+    PaperGroundGrid paper_ground_grid_;
+    std::optional<Camera> paper_ground_projection_;
+    std::unique_ptr<Texture, decltype(&SDL_DestroyTexture)> paper_ground_layer_{nullptr, SDL_DestroyTexture};
+    bool paper_ground_layer_ready_{};
+    std::vector<Pointf> paper_fog_grid_;
+    std::vector<FPoint> paper_mesh_destination_, paper_mesh_uv_;
+    std::vector<int> paper_mesh_indices_;
+    std::vector<Pointf> paper_fog_visible_vertices_;
+    std::optional<Point> paper_building_center_;
+    std::vector<PaperSprite> paper_static_sprites_;
+    std::vector<PaperSprite> paper_sprites_;
+    std::vector<FPoint> paper_plane_destination_, paper_plane_source_;
+    std::vector<Pointf> paper_plane_world_;
+    std::vector<int> paper_plane_indices_;
+    std::array<int, 2> paper_plane_grid_size_{};
+    PaperMeshBatch paper_mesh_batch_;
+    std::vector<KysChess::BattlePaperSilhouetteCaster> paper_shadow_casters_;
+    float paper_camera_angle_ = -2.53f;
+    float paper_camera_distance_ = battleScenePaperCameraDefaults().distance;
+    float paper_camera_height_ = battleScenePaperCameraDefaults().height;
+    BattleScenePaperCameraTouch paper_camera_touch_;
+};

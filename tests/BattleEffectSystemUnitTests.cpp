@@ -572,13 +572,13 @@ TEST_CASE("BattleEffectSystem repetition shares one authored producer-family cap
         };
         for (const auto& command : dispatched.commands)
         {
-            state = BattleEffectCommandSystem::applyStatusCommand(
-                std::move(state),
+            BattleEffectCommandSystem::applyStatusCommand(
+                state,
                 command.metadata,
                 std::get<ApplyStatusEffectCommand>(command.value),
                 { .frame = 10 },
                 {},
-                false).target;
+                false);
         }
         return state;
     };
@@ -663,13 +663,13 @@ TEST_CASE("BattleEffectSystem gives conditional leaves distinct producer identit
     };
     for (const auto& command : dispatched.commands)
     {
-        state = BattleEffectCommandSystem::applyStatusCommand(
-            std::move(state),
+        BattleEffectCommandSystem::applyStatusCommand(
+            state,
             command.metadata,
             std::get<ApplyStatusEffectCommand>(command.value),
             { .frame = 1 },
             {},
-            false).target;
+            false);
     }
     REQUIRE(state.effects.statuses.size() == 2);
     REQUIRE(state.effects.statuses[0].producerFamily);

@@ -77,30 +77,30 @@ BattleAttackSpawnRequest makeNearbyFollowUpSpawn(
         BattleAttackDelivery::projectile(),
         BattleProjectilePayloadClass::combat(),
         BattleAttackReflectionLineageKind::Ordinary) };
-    request.initial.attackSourceUnitId = command.prototype.sourceUnitId;
-    request.initial.skillId = command.prototype.skillId;
-    request.initial.skillName = command.prototype.skillName;
-    request.initial.skillHurtType = command.prototype.skillHurtType;
-    request.initial.skillMagicType = command.prototype.skillMagicType;
-    request.initial.skillAttackerActProperty = command.prototype.skillAttackerActProperty;
-    request.initial.skillMagicPower = command.prototype.skillMagicPower;
-    request.initial.damageKind = command.prototype.damageKind;
+    request.initial.attackSourceUnitId = command.prototype.payload.attackSourceUnitId;
+    request.initial.skillId = command.prototype.payload.skillId;
+    request.initial.skillName = command.prototype.payload.skillName;
+    request.initial.skillHurtType = command.prototype.payload.skillHurtType;
+    request.initial.skillMagicType = command.prototype.payload.skillMagicType;
+    request.initial.skillAttackerActProperty = command.prototype.payload.skillAttackerActProperty;
+    request.initial.skillMagicPower = command.prototype.payload.skillMagicPower;
+    request.initial.damageKind = command.prototype.payload.damageKind;
     request.initial.preferredTargetUnitId = target.id;
     request.initial.requirePreferredTarget = true;
     request.initial.track = true;
     request.initial.operationType = BattleOperationType::RangedProjectile;
-    request.initial.visualEffectId = command.prototype.visualEffectId;
-    request.initial.scriptedDamage = command.prototype.scriptedDamage;
-    request.initial.scriptedDamageSource = command.prototype.scriptedDamageSource;
-    request.initial.scriptedStunFrames = command.prototype.scriptedStunFrames;
-    request.initial.scriptedBleedStacks = command.prototype.scriptedBleedStacks;
-    request.initial.scriptedBleedProducer = command.prototype.scriptedBleedProducer;
-    request.initial.strengthPct = command.prototype.strengthPct
+    request.initial.visualEffectId = command.prototype.payload.visualEffectId;
+    request.initial.scriptedDamage = command.prototype.payload.scriptedDamage;
+    request.initial.scriptedDamageSource = command.prototype.payload.scriptedDamageSource;
+    request.initial.scriptedStunFrames = command.prototype.payload.scriptedStunFrames;
+    request.initial.scriptedBleedStacks = command.prototype.payload.scriptedBleedStacks;
+    request.initial.scriptedBleedProducer = command.prototype.payload.scriptedBleedProducer;
+    request.initial.strengthPct = command.prototype.payload.strengthPct
         * std::max(1, command.damagePct)
         / 100;
     request.initial.suppressNearbyTrackingProjectileProc = true;
     request.provenance.mainProjectile = false;
-    request.initial.position = command.prototype.position;
+    request.initial.position = command.prototype.payload.position;
     request.initial.velocity = normalizedFollowUpVelocity(
         request.initial.position,
         targetPosition,
@@ -203,23 +203,23 @@ std::string appendDetail(std::string detail, const std::string& text)
 
 std::string projectileVariantLabel(const BattleAttackEvent& event)
 {
-    if (event.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
+    if (event.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DualWieldFollowUp)
     {
         return "左右互搏";
     }
-    if (event.operationType == BattleOperationType::Dash)
+    if (event.payload.operationType == BattleOperationType::Dash)
     {
         return "滑步";
     }
     if (event.provenance.origin == BattleAttackOriginKind::Bounce
-        && (event.reflectionLineage == BattleAttackReflectionLineageKind::ReflectedReturn
-            || (!event.provenance.mainProjectile && event.delivery == BattleAttackDelivery::projectile()
-                && event.attackForm == BattleAttackForm::Chain)))
+        && (event.payload.reflectionLineage == BattleAttackReflectionLineageKind::ReflectedReturn
+            || (!event.provenance.mainProjectile && event.payload.delivery == BattleAttackDelivery::projectile()
+                && event.payload.attackForm == BattleAttackForm::Chain)))
     {
         return "連鎖彈";
     }
     if (event.provenance.cast.ultimate
-        && event.track
+        && event.payload.track
         && !event.provenance.mainProjectile)
     {
         return "絕招追蹤彈";
@@ -228,7 +228,7 @@ std::string projectileVariantLabel(const BattleAttackEvent& event)
     {
         return "絕招追加彈";
     }
-    if (event.track && !event.provenance.mainProjectile)
+    if (event.payload.track && !event.provenance.mainProjectile)
     {
         return "追蹤彈";
     }
@@ -243,7 +243,7 @@ std::string projectileVariantLabel(const BattleAttackEvent& event)
 std::string projectileSourceLabel(const BattleAttackEvent& event)
 {
     const auto variant = projectileVariantLabel(event);
-    if (event.reflectionLineage
+    if (event.payload.reflectionLineage
         == BattleAttackReflectionLineageKind::ReflectedReturn)
     {
         return appendDetail(BattleTerms::projectileCounter, variant);
@@ -493,9 +493,8 @@ Pointf knockbackDirection(const BattleHitUnitSnapshot& attacker, const BattleHit
 BattleProjectileReflectionRequest makeBattleProjectileReflectionRequest(
     const BattleHitResolutionInput& input)
 {
-    assert(input.attackEvent.payloadClass);
     std::optional<BattleAttackPotencySnapshot> potency;
-    if (input.attackEvent.payloadClass->kind()
+    if (input.attackEvent.payload.payloadClass.kind()
         == BattleProjectilePayloadKind::Combat)
     {
         assert(input.skill.potency);
@@ -506,7 +505,7 @@ BattleProjectileReflectionRequest makeBattleProjectileReflectionRequest(
         input.attackEvent.attackId,
         input.defender.id,
         input.attacker.id,
-        input.attackEvent.position,
+        input.attackEvent.payload.position,
         potency,
     };
 }
@@ -527,7 +526,7 @@ BattleProjectileFollowUpExpansion expandBattleProjectileFollowUpCommands(
         {
             auto targetIds = targeting.selectNearbyTargets(
                 units,
-                nearby->prototype.sourceUnitId,
+                nearby->prototype.payload.attackSourceUnitId,
                 nearby->centerTargetUnitId,
                 nearby->rangePixels);
             for (int targetId : targetIds)
@@ -611,20 +610,17 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         return result;
     }
     assert(input.attackEvent.provenance.valid());
-    assert(input.attackEvent.delivery);
-    assert(input.attackEvent.payloadClass);
-    assert(input.attackEvent.reflectionLineage);
     assert(scriptedInput
-        == (input.attackEvent.payloadClass->kind()
+        == (input.attackEvent.payload.payloadClass.kind()
             != BattleProjectilePayloadKind::Combat));
 
     const BattleProjectileReflectionDescriptor reflectionDescriptor(
-        *input.attackEvent.delivery,
-        *input.attackEvent.payloadClass,
-        input.attackEvent.operationType,
-        input.attackEvent.castSubrequestKind,
+        input.attackEvent.payload.delivery,
+        input.attackEvent.payload.payloadClass,
+        input.attackEvent.payload.operationType,
+        input.attackEvent.payload.castSubrequestKind,
         input.attackEvent.provenance.origin,
-        *input.attackEvent.reflectionLineage);
+        input.attackEvent.payload.reflectionLineage);
     const bool reflectableProjectile = BattleProjectileReflectionPolicy().allows(
         reflectionDescriptor);
     const auto tryCommitProjectileReflection = [&]
@@ -645,51 +641,52 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     const bool scriptedImpact = scriptedInput;
     if (scriptedImpact)
     {
-        if (input.attackEvent.scriptedStunFrames > 0 || input.attackEvent.scriptedBleedStacks > 0)
+        const auto& payload = input.attackEvent.payload;
+        if (payload.scriptedStunFrames > 0 || payload.scriptedBleedStacks > 0)
         {
             BattleDamageRequest request;
-            request.stunFrames = input.attackEvent.scriptedStunFrames;
-            request.bleedStacks = input.attackEvent.scriptedBleedStacks;
-            request.bleedMaxStacks = input.attackEvent.scriptedBleedStacks > 0
+            request.stunFrames = payload.scriptedStunFrames;
+            request.bleedStacks = payload.scriptedBleedStacks;
+            request.bleedMaxStacks = payload.scriptedBleedStacks > 0
                 ? input.sharedBleedMaxStacks
                 : 0;
-            request.bleedProducer = input.attackEvent.scriptedBleedProducer;
+            request.bleedProducer = payload.scriptedBleedProducer;
             result.commands.push_back(acceptedHitCommand(
                 input.attackEvent.provenance,
                 input.attacker.id,
                 input.defender.id,
                 request));
-            if (input.attackEvent.scriptedStunFrames > 0)
+            if (payload.scriptedStunFrames > 0)
             {
                 result.logEvents.push_back(statusEvent(
                     input.attacker.id,
                     input.defender.id,
-                    logStatusFrames("眩暈", input.attackEvent.scriptedStunFrames)));
+                    logStatusFrames("眩暈", payload.scriptedStunFrames)));
             }
-            if (input.attackEvent.scriptedBleedStacks > 0)
+            if (payload.scriptedBleedStacks > 0)
             {
                 result.logEvents.push_back(statusEvent(
                     input.attacker.id,
                     input.defender.id,
-                    std::format("螺旋流血彈流血{}層", input.attackEvent.scriptedBleedStacks)));
+                    std::format("螺旋流血彈流血{}層", payload.scriptedBleedStacks)));
             }
         }
-        if (input.attackEvent.scriptedDamage > 0)
+        if (payload.scriptedDamage > 0)
         {
             BattleHpDamageCommand command{
                 .sourceUnitId = input.attacker.id,
                 .targetUnitId = input.defender.id,
-                .damage = input.attackEvent.scriptedDamage,
-                .skillName = input.attackEvent.skillName,
-                .preResolvedDamage = !input.attackEvent.scriptedDamageAppliesModifiers,
-                .triggersDefenseEffects = input.attackEvent.scriptedDamageTriggersDefenseEffects,
+                .damage = payload.scriptedDamage,
+                .skillName = payload.skillName,
+                .preResolvedDamage = !payload.scriptedDamageAppliesModifiers,
+                .triggersDefenseEffects = payload.scriptedDamageTriggersDefenseEffects,
             };
-            command.damageSource = input.attackEvent.scriptedDamageSource;
+            command.damageSource = payload.scriptedDamageSource;
             command.provenance = input.attackEvent.provenance;
-            command.damageKind = input.attackEvent.damageKind;
-            command.finalDamageReductionPct = input.attackEvent.bounceDamageReductionPct;
+            command.damageKind = payload.damageKind;
+            command.finalDamageReductionPct = payload.bounceDamageReductionPct;
             result.commands.push_back(std::move(command));
-            result.finalHpDamage = input.attackEvent.scriptedDamage;
+            result.finalHpDamage = payload.scriptedDamage;
         }
         tryCommitProjectileReflection();
         return result;
@@ -702,14 +699,14 @@ BattleHitResolutionResult BattleHitResolver::resolve(
 
     BattleHitShapeInput shapeInput;
     shapeInput.baseDamage = input.skill.resolvedBaseDamage;
-    shapeInput.strengthPct = input.attackEvent.strengthPct;
+    shapeInput.strengthPct = input.attackEvent.payload.strengthPct;
     shapeInput.travelDecayPct = input.attackEvent.travelDecayPct;
     shapeInput.frame = input.attackEvent.frame;
-    shapeInput.totalFrame = input.attackEvent.totalFrame;
-    shapeInput.impactPosition = input.attackEvent.position;
+    shapeInput.totalFrame = input.attackEvent.payload.totalFrame;
+    shapeInput.impactPosition = input.attackEvent.payload.position;
     shapeInput.defenderPosition = input.defender.motion.position;
     shapeInput.defenderFacing = input.defender.motion.facing;
-    shapeInput.operationType = input.attackEvent.operationType;
+    shapeInput.operationType = input.attackEvent.payload.operationType;
     shapeInput.usingSkill = usingSkill;
     shapeInput.attackerActProperty = input.skill.attackerActProperty;
     shapeInput.defenderActProperty = input.skill.defenderActProperty;
@@ -822,7 +819,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
     shapedDamage = finalDamage.damage;
     // Chain bounce decay applies after standard damage calculation and shares the same 80% total reduction budget.
     applyBattleDamageReduction(shapedDamage,
-        input.attackEvent.bounceDamageReductionPct, remainingDamageBasisPoints);
+        input.attackEvent.payload.bounceDamageReductionPct, remainingDamageBasisPoints);
     result.shapedHpDamage = shapedDamage.toDouble();
     if (finalDamage.maxHitCapped)
     {
@@ -869,7 +866,7 @@ BattleHitResolutionResult BattleHitResolver::resolve(
         }
     }
 
-    if (!input.attackEvent.suppressNearbyTrackingProjectileProc)
+    if (!input.attackEvent.payload.suppressNearbyTrackingProjectileProc)
     {
         for (const auto& proc : input.nearbyTrackingProcs)
         {
@@ -911,11 +908,11 @@ BattleHitResolutionResult BattleHitResolver::resolve(
             };
             command.criticalMultiplier = result.criticalMultiplier;
             command.skillId = input.skill.id;
-            command.damageKind = input.attackEvent.damageKind;
+            command.damageKind = input.attackEvent.payload.damageKind;
             const auto& hit = input.attackEvent;
-            command.primaryMeleeContact = hit.delivery == BattleAttackDelivery::contact()
-                && hit.operationType == BattleOperationType::Melee && hit.attackForm == BattleAttackForm::Melee
-                && (hit.provenance.rootAttack || (hit.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill
+            command.primaryMeleeContact = hit.payload.delivery == BattleAttackDelivery::contact()
+                && hit.payload.operationType == BattleOperationType::Melee && hit.payload.attackForm == BattleAttackForm::Melee
+                && (hit.provenance.rootAttack || (hit.payload.castSubrequestKind == BattleAttackCastSubrequestKind::DashFollowUpSkill
                     && hit.provenance.origin == BattleAttackOriginKind::CastDerived));
             command.combinedDamageReductionBasisPoints =
                 10'000 - remainingDamageBasisPoints;

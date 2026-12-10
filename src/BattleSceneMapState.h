@@ -29,8 +29,6 @@ public:
 
     bool isOutLine(int x, int y);
     bool isBuilding(int x, int y);
-    bool isWater(int x, int y);
-    bool canWalk45(int x, int y);
     Pointf pos45To90(int x, int y) const;
     Point pos90To45(double x, double y) const;
 

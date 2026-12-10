@@ -115,9 +115,11 @@ void deriveRuntimeState(
 {
     runtime.movement.frame = input.battleFrame;
     runtime.movement.config = input.rules.movementConfig;
-    runtime.movement.terrainCells = std::move(input.terrainCells);
+    runtime.movement.terrain = !input.terrain.empty()
+        ? std::move(input.terrain)
+        : std::move(input.rules.movementCollisionWorld.terrain);
     runtime.movement.terrainLayout = makeBattleMovementTerrainLayout(
-        runtime.movement.terrainCells,
+        runtime.movement.terrain,
         runtime.movement.config.tileWidth);
 
     configureAttackWorld(runtime.attacks, input.rules);
@@ -142,7 +144,6 @@ void deriveRuntimeState(
     runtime.movementPhysics.terrain.coordCount = input.rules.movementCollisionWorld.coordCount;
     runtime.movementPhysics.terrain.defaultSeparationDistance =
         input.rules.movementCollisionWorld.defaultSeparationDistance;
-    runtime.movementPhysics.terrain.walkableByCell = input.rules.movementCollisionWorld.walkableByCell;
 
     runtime.action.castConfig = input.rules.castConfig;
     runtime.action.castGeometry = input.rules.castGeometry;

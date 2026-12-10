@@ -169,7 +169,7 @@ void configureRuntimeGrid(BattleRuntimeState& state)
     state.movementPhysics.terrain.tileWidth = SceneTileWidth;
     state.movementPhysics.terrain.coordCount = CoordCount;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
-    state.movementPhysics.terrain.walkableByCell.assign(CoordCount * CoordCount, 1);
+    state.movement.terrain.resize(CoordCount);
 }
 
 void seedCanonicalUnitsFromMovementUnits(BattleRuntimeState& state, const std::vector<BattleUnitState>& units)
@@ -1757,7 +1757,7 @@ TEST_CASE("BattleRuntimeSession_CreateInitializedKeepsDerivedMotionStateAlignedA
 {
     BattleRuntimeSessionCreationInput input;
     input.rules = makeHadesBattleRuntimeRules(SceneTileWidth, 18);
-    input.rules.movementCollisionWorld.walkableByCell.assign(18 * 18, 1);
+    input.terrain.resize(18);
 
     BattleSetupUnitInput ally;
     ally.unitId = 0;
@@ -2694,7 +2694,7 @@ TEST_CASE("BattleFrameRunner combines simultaneous bleed producers into one hold
     auto bleeding = makeBattleStatusUnitState(
         bleedingRecord.status,
         bleedingRecord.core);
-    auto first = BattleDamageSystem().applyBleed(
+    BattleDamageSystem().applyBleed(
         bleeding,
         makeBattleStatusProducerProvenance({
             .kind = EffectSourceKind::Magic,
@@ -2703,8 +2703,8 @@ TEST_CASE("BattleFrameRunner combines simultaneous bleed producers into one hold
         }, EffectRuleId{ 8001 }),
         3,
         3);
-    auto second = BattleDamageSystem().applyBleed(
-        std::move(first.target),
+    BattleDamageSystem().applyBleed(
+        bleeding,
         makeBattleStatusProducerProvenance({
             .kind = EffectSourceKind::Magic,
             .sourceId = 8002,
@@ -2712,11 +2712,11 @@ TEST_CASE("BattleFrameRunner combines simultaneous bleed producers into one hold
         }, EffectRuleId{ 8002 }),
         4,
         7);
-    auto* bleed = second.target.effects.find(BattleStatusKind::Bleed);
+    auto* bleed = bleeding.effects.find(BattleStatusKind::Bleed);
     REQUIRE(bleed);
     REQUIRE(bleed->behaviorRuntime.size() == 1);
     bleed->behaviorRuntime.front().intervalFramesRemaining = 1;
-    state.units.require(1).status = makeBattleStatusRuntimeUnit(second.target);
+    state.units.require(1).status = makeBattleStatusRuntimeUnit(bleeding);
 
     const auto result = runBattleFrame(state);
 

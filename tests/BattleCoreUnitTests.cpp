@@ -66,7 +66,7 @@ TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battl
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(4, 1);
+    state.movement.terrain.resize(2);
     bool shouldStep = false;
     SECTION("idle cooldown") { shouldStep = true; }
     SECTION("attack ready") { mover.animation.cooldown = 0; }
@@ -112,7 +112,7 @@ TEST_CASE("BattleFrameRunner_RoutesMovementPhysicsThroughRuntimeUnits", "[battle
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
 
     runBattleFrame(state);
 
@@ -511,7 +511,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsMovementPhysicsInsideCore", "[batt
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
     state.units.require(0).movement.physics.position = { 100, 100, 0 };
     state.units.require(0).movement.physics.velocity = { 5, 0, 0 };
     state.units.require(0).movement.physics.acceleration = { 0, 0, -4 };
@@ -555,7 +555,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_KeepsMovingCorpsesInMovementPhysics", 
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
 
     runBattleFrame(state);
 
@@ -585,7 +585,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_InactivatesInertDeadMovementAgents", "
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
 
     runBattleFrame(state);
 
@@ -609,7 +609,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesDeathKickVelocity", "[battle][c
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
     state.units.requireCore(1).motion.velocity = { -50.0f, 20.0f, 40.0f };
     state.units.require(1).movement.physics.velocity = state.units.requireCore(1).motion.velocity;
     state.units.requireCore(0).stats.speed = 0;
@@ -666,7 +666,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesFallbackDeathKickForAttackerles
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
 
     state.nextFrame.queueDamage({
         .request = {
@@ -705,7 +705,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ClampsDeathKickVelocity", "[battle][co
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 16;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(16 * 16, 1);
+    state.movement.terrain.resize(16);
 
     state.nextFrame.queueDamage({
         .request = {
@@ -749,7 +749,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_SeedsDeathKickForNextFramePhysics", "[
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 16;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(16 * 16, 1);
+    state.movement.terrain.resize(16);
 
     state.nextFrame.queueDamage({
         .request = {
@@ -805,7 +805,7 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_MovingCorpsePhysicsPersistsIntoRuntime
     state.movementPhysics.terrain.tileWidth = 100.0;
     state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
-    state.movementPhysics.terrain.walkableByCell.assign(2 * 2, 1);
+    state.movement.terrain.resize(2);
 
     runBattleFrame(state);
     const auto& firstFrameCorpse = state.units.requireCore(1);

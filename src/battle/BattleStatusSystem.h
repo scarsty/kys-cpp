@@ -89,56 +89,9 @@ struct BattleStatusContribution
     bool operator==(const BattleStatusContribution&) const = default;
 };
 
-// Group states contain stable indices into the holder's contribution range.
-// The contribution record owns the packet data; the variant makes the catalog
-// storage shape explicit without changing global application-sequence order.
-struct ProducerOwnedContributions
-{
-    std::vector<std::size_t> contributionIndices;
-
-    bool operator==(const ProducerOwnedContributions&) const = default;
-};
-
-struct SharedLayerDebuff
-{
-    std::size_t contributionIndex{ };
-
-    bool operator==(const SharedLayerDebuff&) const = default;
-};
-
-struct SelectedDebuffInstance
-{
-    std::size_t contributionIndex{ };
-
-    bool operator==(const SelectedDebuffInstance&) const = default;
-};
-
-struct SharedDurationControl
-{
-    std::size_t contributionIndex{ };
-
-    bool operator==(const SharedDurationControl&) const = default;
-};
-
-using BattleStatusGroupState = std::variant<
-    ProducerOwnedContributions,
-    SharedLayerDebuff,
-    SelectedDebuffInstance,
-    SharedDurationControl>;
-
-struct BattleStatusGroupEntry
-{
-    BattleStatusKind kind{ };
-    BattleStatusGroupState state;
-
-    bool operator==(const BattleStatusGroupEntry&) const = default;
-};
-
 // The public range remains contribution-shaped because active behavior,
 // provenance, and positive producer families operate on individual packets.
-// Mutations pass through this holder-local group boundary and maintain the
-// explicit group-state variant above. Producer-owned groups are the only model
-// that may contain several packet indices.
+// Mutations enforce the catalog's per-kind uniqueness invariant.
 class BattleStatusGroupStorage
 {
 public:
@@ -177,8 +130,6 @@ public:
     void clear()
     {
         values_.clear();
-        groups_.clear();
-        taxonomyKinds_.clear();
     }
 
     value_type& front() { return values_.front(); }
@@ -197,36 +148,18 @@ public:
     void push_back(value_type&& value);
     iterator erase(const_iterator position);
 
-    // Group identity is derived from mutable contribution records.  Refresh at
-    // the taxonomy boundary so a caller changing a packet's kind through the
-    // public contribution range cannot observe stale group state.  A cached
-    // kind sequence avoids invalidating an already returned group pointer on
-    // every read; pointers are rebuilt only after an actual identity change.
-    std::size_t groupCount() const
-    {
-        ensureGroupsFresh();
-        return groups_.size();
-    }
-
-    const BattleStatusGroupState* groupState(BattleStatusKind kind) const;
-
     template <typename Predicate>
     std::size_t eraseIf(Predicate predicate)
     {
         const auto before = values_.size();
         std::erase_if(values_, std::move(predicate));
-        rebuildGroups();
         return before - values_.size();
     }
 
 private:
     void assertCanInsert(BattleStatusKind kind) const;
-    void ensureGroupsFresh() const;
-    void rebuildGroups() const;
 
     container_type values_;
-    mutable std::vector<BattleStatusGroupEntry> groups_;
-    mutable std::vector<BattleStatusKind> taxonomyKinds_;
 };
 
 struct BattleStatusEffectState
@@ -357,7 +290,6 @@ struct BattleStatusApplyRequest
 
 struct BattleStatusApplyResult
 {
-    BattleStatusUnitState target;
     std::optional<std::uint64_t> appliedContributionSequence{ };
     BattleStatusApplyOutcome outcome{ };
     bool applied = false;
@@ -389,7 +321,6 @@ struct BattleStatusRemovalCandidate
 
 struct BattleStatusRemoveResult
 {
-    BattleStatusUnitState target;
     int removedCount = 0;
     std::vector<BattleStatusKind> removedStatuses;
     bool currentActionStaggerCleared = false;
@@ -404,7 +335,6 @@ struct BattleStatusConsumptionReceipt
 
 struct BattleStatusConsumeResult
 {
-    BattleStatusUnitState target;
     bool consumed = false;
     BattleStatusContribution consumedStatus;
     int remainingStacks = 0;
@@ -419,7 +349,6 @@ struct BattleStatusConsumeRequest
 
 struct BattleStatusProtectionResult
 {
-    BattleStatusUnitState target;
     BattleResource resource{ };
     int before = 0;
     int after = 0;
@@ -427,7 +356,6 @@ struct BattleStatusProtectionResult
 
 struct BattleNegativeEffectProtectionResult
 {
-    BattleStatusUnitState target;
     int requestedDurationFrames{ };
     int remainingDurationFrames{ };
     int statusShieldAbsorbed{ };
@@ -498,23 +426,23 @@ public:
     BattleStatusTickResult tick(BattleRuntimeUnitRecord& unit) const;
     BattleStatusTickResult tick(BattleRuntimeUnits& records) const;
     BattleStatusApplyResult apply(
-        BattleStatusUnitState target,
+        BattleStatusUnitState& target,
         const BattleStatusApplyRequest& request) const;
     BattleStatusRemoveResult remove(
-        BattleStatusUnitState target,
+        BattleStatusUnitState& target,
         const BattleStatusRemoveRequest& request) const;
     std::vector<BattleStatusRemovalCandidate> removalCandidates(
         const BattleStatusUnitState& target,
         const BattleStatusRemoveRequest& request) const;
     BattleStatusConsumeResult consume(
-        BattleStatusUnitState target,
+        BattleStatusUnitState& target,
         const BattleStatusConsumeRequest& request) const;
     BattleStatusProtectionResult changeProtection(
-        BattleStatusUnitState target,
+        BattleStatusUnitState& target,
         BattleResource resource,
         int delta) const;
     BattleNegativeEffectProtectionResult protectNegativeEffect(
-        BattleStatusUnitState target,
+        BattleStatusUnitState& target,
         int durationFrames) const;
     BattleStatusPersistentModifiers persistentModifiers(const BattleStatusEffectState& effects) const;
     BattleStatusQuerySnapshot snapshot(const BattleStatusEffectState& effects) const;

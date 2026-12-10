@@ -22,7 +22,6 @@ struct BattleMovementPhysicsTerrain
     double tileWidth = 0.0;
     int coordCount = 0;
     double defaultSeparationDistance = 0.0;
-    std::vector<std::uint8_t> walkableByCell;
 };
 
 struct BattleMovementPhysicsCollisionUnitSnapshot
@@ -40,17 +39,17 @@ struct BattleMovementPhysicsCollisionWorld
     {
     }
 
-    const std::vector<std::uint8_t>& walkableCells() const
+    const BattleTerrainGrid& resolvedTerrain() const
     {
-        return walkableCellSource ? *walkableCellSource : walkableByCell;
+        return terrainSource ? *terrainSource : terrain;
     }
 
     double tileWidth = 0.0;
     int coordCount = 0;
     double defaultSeparationDistance = 0.0;
     std::pmr::vector<BattleMovementPhysicsCollisionUnitSnapshot> units;
-    std::vector<std::uint8_t> walkableByCell;
-    const std::vector<std::uint8_t>* walkableCellSource = nullptr;
+    BattleTerrainGrid terrain;
+    const BattleTerrainGrid* terrainSource = nullptr;
 };
 
 Point movementPhysicsCell(const BattleMovementPhysicsCollisionWorld& world, Pointf position);

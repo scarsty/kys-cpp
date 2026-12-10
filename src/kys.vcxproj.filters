@@ -107,6 +107,21 @@
     <ClCompile Include="BattleSceneFrameApplier.cpp">
       <Filter>battle</Filter>
     </ClCompile>
+    <ClCompile Include="BattlePositionSwap.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
+    <ClCompile Include="BattleSceneHud.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
+    <ClCompile Include="BattleSceneRenderCommon.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
+    <ClCompile Include="BattleSceneClassicRenderer.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
+    <ClCompile Include="BattleScenePaperRenderer.cpp">
+      <Filter>battle</Filter>
+    </ClCompile>
     <ClCompile Include="BattleSceneUnitStore.cpp">
       <Filter>battle</Filter>
     </ClCompile>

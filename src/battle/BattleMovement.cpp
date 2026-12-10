@@ -10,6 +10,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -201,28 +202,16 @@ std::pmr::vector<Pointf> candidateDirections(const BattleMovementPlanInput& worl
     return result;
 }
 
-int terrainGridCoordCount(const std::vector<BattleTerrainCell>& terrainCells)
+int terrainGridCoordCount(const BattleTerrainGrid& terrain)
 {
-    const auto cellCount = static_cast<int>(terrainCells.size());
-    int coordCount{};
-    while (coordCount + 1 <= cellCount / std::max(1, coordCount + 1))
+    if (terrain.coordCount > 0
+        && static_cast<std::size_t>(terrain.coordCount)
+            * static_cast<std::size_t>(terrain.coordCount)
+            == terrain.cells.size())
     {
-        ++coordCount;
+        return terrain.coordCount;
     }
-    return coordCount > 0 && coordCount * coordCount == cellCount ? coordCount : 0;
-}
-
-std::size_t terrainGridIndex(int coordCount, int x, int y)
-{
-    assert(coordCount > 0);
-    assert(x >= 0 && x < coordCount);
-    assert(y >= 0 && y < coordCount);
-    return static_cast<std::size_t>(x * coordCount + y);
-}
-
-const std::vector<BattleTerrainCell>& movementTerrainCells(const BattleMovementPlanInput& world)
-{
-    return world.terrainCellSource ? *world.terrainCellSource : world.terrainCells;
+    return 0;
 }
 
 bool closeTerrainPosition(Pointf lhs, Pointf rhs)
@@ -249,7 +238,7 @@ Pointf cartesianTerrainPosition(Pointf origin, double tileWidth, int x, int y)
 }
 
 bool matchesIsometricTerrainGrid(
-    const std::vector<BattleTerrainCell>& terrainCells,
+    const BattleTerrainGrid& terrain,
     int coordCount,
     double tileWidth)
 {
@@ -257,7 +246,7 @@ bool matchesIsometricTerrainGrid(
     {
         for (int y = 0; y < coordCount; ++y)
         {
-            const auto& cell = terrainCells[terrainGridIndex(coordCount, x, y)];
+            const auto& cell = terrain.cell(x, y);
             if (!closeTerrainPosition(cell.position, isometricTerrainPosition(coordCount, tileWidth, x, y)))
             {
                 return false;
@@ -268,7 +257,7 @@ bool matchesIsometricTerrainGrid(
 }
 
 bool matchesCartesianTerrainGrid(
-    const std::vector<BattleTerrainCell>& terrainCells,
+    const BattleTerrainGrid& terrain,
     int coordCount,
     double tileWidth,
     Pointf origin)
@@ -277,7 +266,7 @@ bool matchesCartesianTerrainGrid(
     {
         for (int y = 0; y < coordCount; ++y)
         {
-            const auto& cell = terrainCells[terrainGridIndex(coordCount, x, y)];
+            const auto& cell = terrain.cell(x, y);
             if (!closeTerrainPosition(cell.position, cartesianTerrainPosition(origin, tileWidth, x, y)))
             {
                 return false;
@@ -293,14 +282,14 @@ BattleMovementTerrainLayout resolveTerrainLayout(const BattleMovementPlanInput& 
     {
         return *world.terrainLayout;
     }
-    return makeBattleMovementTerrainLayout(movementTerrainCells(world), world.config.tileWidth);
+    return makeBattleMovementTerrainLayout(world.resolvedTerrain(), world.config.tileWidth);
 }
 
 struct BattleMovementTerrainLookup
 {
     explicit BattleMovementTerrainLookup(const BattleMovementPlanInput& world)
         : world(world),
-          terrainCells(movementTerrainCells(world)),
+          terrainGrid(world.resolvedTerrain()),
           tileWidth(world.config.tileWidth)
     {
         const auto layout = resolveTerrainLayout(world);
@@ -323,7 +312,7 @@ struct BattleMovementTerrainLookup
 
         if (const auto coords = cellCoordsFor(position))
         {
-            const auto& cell = terrainCells[terrainGridIndex(coordCount, coords->x, coords->y)];
+            const auto& cell = terrainGrid.cell(coords->x, coords->y);
             const double maximumDistance = std::max(1.0, tileWidth * 1.5);
             if (distance2dSquared(position, cell.position) <= maximumDistance * maximumDistance)
             {
@@ -386,7 +375,7 @@ struct BattleMovementTerrainLookup
             {
                 for (int y = minY; y <= maxY; ++y)
                 {
-                    const auto& cell = terrainCells[terrainGridIndex(coordCount, x, y)];
+                    const auto& cell = terrainGrid.cell(x, y);
                     if (!cell.walkable && distance2dSquared(position, cell.position) < radius * radius)
                     {
                         return true;
@@ -396,7 +385,7 @@ struct BattleMovementTerrainLookup
             return false;
         }
 
-        for (const auto& cell : terrainCells)
+        for (const auto& cell : terrainGrid.cells)
         {
             if (!cell.walkable && distance2dSquared(position, cell.position) < radius * radius)
             {
@@ -407,7 +396,7 @@ struct BattleMovementTerrainLookup
     }
 
     const BattleMovementPlanInput& world;
-    const std::vector<BattleTerrainCell>& terrainCells;
+    const BattleTerrainGrid& terrainGrid;
     int coordCount{};
     double tileWidth{};
     BattleMovementTerrainLayoutType type = BattleMovementTerrainLayoutType::Scan;
@@ -440,7 +429,7 @@ private:
     {
         const BattleTerrainCell* nearest = nullptr;
         double nearestDistanceSquared = std::numeric_limits<double>::max();
-        for (const auto& cell : terrainCells)
+        for (const auto& cell : terrainGrid.cells)
         {
             const double distanceSquared = distance2dSquared(position, cell.position);
             if (distanceSquared < nearestDistanceSquared)
@@ -461,7 +450,7 @@ private:
 
 std::optional<int> nearestWalkableTerrainCell(const BattleMovementPlanInput& world, Pointf position)
 {
-    const auto& terrainCells = movementTerrainCells(world);
+    const auto& terrainCells = world.resolvedTerrain().cells;
     std::optional<int> best;
     double bestSquaredDistance = std::numeric_limits<double>::max();
     for (int i = 0; i < static_cast<int>(terrainCells.size()); ++i)
@@ -519,7 +508,8 @@ std::optional<Pointf> nextTerrainPathWaypoint(BattleMovementPlanInput& world,
                                               Pointf from,
                                               Pointf to)
 {
-    const auto& terrainCells = movementTerrainCells(world);
+    const auto& terrainGrid = world.resolvedTerrain();
+    const auto& terrainCells = terrainGrid.cells;
     const int coordCount = terrain.coordCount;
     if (coordCount <= 0)
     {
@@ -586,8 +576,8 @@ std::optional<Pointf> nextTerrainPathWaypoint(BattleMovementPlanInput& world,
             {
                 continue;
             }
-            const int next = static_cast<int>(terrainGridIndex(coordCount, nx, ny));
-            const auto& nextCell = terrainCells[static_cast<std::size_t>(next)];
+            const int next = static_cast<int>(terrainGrid.index(nx, ny));
+            const auto& nextCell = terrainGrid.cell(nx, ny);
             if (!nextCell.walkable)
             {
                 continue;
@@ -2046,12 +2036,12 @@ void applyPlannedMove(BattleMovementPlanInput& world,
 }  // namespace
 
 BattleMovementTerrainLayout makeBattleMovementTerrainLayout(
-    const std::vector<BattleTerrainCell>& terrainCells,
+    const BattleTerrainGrid& terrain,
     double tileWidth)
 {
     BattleMovementTerrainLayout layout;
-    layout.coordCount = terrainGridCoordCount(terrainCells);
-    if (terrainCells.empty())
+    layout.coordCount = terrainGridCoordCount(terrain);
+    if (terrain.empty() || (layout.coordCount > 0 && !terrain.hasPositions()))
     {
         layout.type = BattleMovementTerrainLayoutType::Empty;
         return layout;
@@ -2062,13 +2052,13 @@ BattleMovementTerrainLayout makeBattleMovementTerrainLayout(
         return layout;
     }
 
-    layout.cartesianOrigin = terrainCells.front().position;
-    if (matchesIsometricTerrainGrid(terrainCells, layout.coordCount, tileWidth))
+    layout.cartesianOrigin = terrain.cell(0, 0).position;
+    if (matchesIsometricTerrainGrid(terrain, layout.coordCount, tileWidth))
     {
         layout.type = BattleMovementTerrainLayoutType::Isometric;
     }
     else if (matchesCartesianTerrainGrid(
-                 terrainCells,
+                 terrain,
                  layout.coordCount,
                  tileWidth,
                  layout.cartesianOrigin))
@@ -2092,6 +2082,17 @@ bool battleMovementTaXueUnstable(const BattleUnitState& unit)
             || unit.postDashRetreatFramesRemaining > 0
             || unit.postDashChaosFramesRemaining > 0
             || horizontalSpeed(unit.velocity) > StopThreshold);
+}
+
+bool battleMovementTaXueUnstable(bool taXue, const BattleMovementPhysicsState& physics)
+{
+    constexpr double StopThreshold = 0.1;
+    return taXue
+        && (physics.movementDashFrames > 0
+            || physics.movementDashSpreadFrames > 0
+            || physics.postDashRetreatFrames > 0
+            || physics.postDashChaosFrames > 0
+            || horizontalSpeed(physics.velocity) > StopThreshold);
 }
 
 
@@ -2248,6 +2249,23 @@ BattleTickResult BattleMovementPlanner::tick()
         const bool bodyConflict = bodyConflicts(world_, *unit);
         const bool meleeChaosActive = unit->style == CombatStyle::Melee
             && unit->postDashChaosFramesRemaining > 0;
+        const auto commitPlannedDash = [&](const MovementDecision& dash,
+                                           int dashCooldownFrames,
+                                           bool clearChaos = false)
+        {
+            decision = dash;
+            unit->velocity = decision.velocity;
+            unit->dashFramesRemaining = world_.config.dashFrames;
+            unit->dashCooldownRemaining = dashCooldownFrames;
+            if (clearChaos)
+            {
+                unit->postDashChaosFramesRemaining = 0;
+            }
+            reserveSameFrameDestination(*unit, decision.destination, reservations);
+            reserveMovementDestination(world_, *unit, decision.destination);
+            recordEvent(result.events, BattleEventType::DashStart, *unit, decision);
+        };
+
         if (unit->taXue
             && unit->style == CombatStyle::Ranged
             && unit->canAttack
@@ -2265,13 +2283,7 @@ BattleTickResult BattleMovementPlanner::tick()
                 true);
             if (dash)
             {
-                decision = *dash;
-                unit->velocity = decision.velocity;
-                unit->dashFramesRemaining = world_.config.dashFrames;
-                unit->dashCooldownRemaining = world_.config.dashCooldownFrames;
-                reserveSameFrameDestination(*unit, decision.destination, reservations);
-                reserveMovementDestination(world_, *unit, decision.destination);
-                recordEvent(result.events, BattleEventType::DashStart, *unit, decision);
+                commitPlannedDash(*dash, world_.config.dashCooldownFrames);
                 recordMovementDecision(result, *unit, decision);
                 continue;
             }
@@ -2291,14 +2303,7 @@ BattleTickResult BattleMovementPlanner::tick()
                 true);
             if (dash)
             {
-                decision = *dash;
-                unit->velocity = decision.velocity;
-                unit->dashFramesRemaining = world_.config.dashFrames;
-                unit->dashCooldownRemaining = world_.config.dashCooldownFrames;
-                unit->postDashChaosFramesRemaining = 0;
-                reserveSameFrameDestination(*unit, decision.destination, reservations);
-                reserveMovementDestination(world_, *unit, decision.destination);
-                recordEvent(result.events, BattleEventType::DashStart, *unit, decision);
+                commitPlannedDash(*dash, world_.config.dashCooldownFrames, true);
                 recordMovementDecision(result, *unit, decision);
                 continue;
             }
@@ -2403,15 +2408,11 @@ BattleTickResult BattleMovementPlanner::tick()
                 unit->taXue || battleMovementTaXueUnstable(*unit));
             if (dash)
             {
-                decision = *dash;
-                unit->velocity = decision.velocity;
-                unit->dashFramesRemaining = world_.config.dashFrames;
-                unit->dashCooldownRemaining = unit->taXue
-                    ? std::max(world_.config.dashFrames, world_.config.dashCooldownFrames / 2)
-                    : world_.config.dashCooldownFrames;
-                reserveSameFrameDestination(*unit, decision.destination, reservations);
-                reserveMovementDestination(world_, *unit, decision.destination);
-                recordEvent(result.events, BattleEventType::DashStart, *unit, decision);
+                commitPlannedDash(
+                    *dash,
+                    unit->taXue
+                        ? std::max(world_.config.dashFrames, world_.config.dashCooldownFrames / 2)
+                        : world_.config.dashCooldownFrames);
                 recordMovementDecision(result, *unit, decision);
                 continue;
             }
@@ -2476,44 +2477,28 @@ BattleTickResult BattleMovementPlanner::tick()
         {
             directions.insert(directions.begin(), *activePocketDirection);
         }
-        for (auto direction : directions)
+        const auto tryProbeDirections = [&](std::span<const Pointf> candidateDirs,
+                                            bool ignoreUnits,
+                                            bool ignoreReservations,
+                                            bool soft)
         {
-            auto next = unit->position + direction * unit->speed;
-            auto probe = probeMoveInWorld(
-                world_,
-                terrain,
-                *unit,
-                next,
-                battleMovementTaXueUnstable(*unit),
-                reservations,
-                battleMovementTaXueUnstable(*unit),
-                false);
-            lastProbe = probe;
-            if (!probe.canMove)
-            {
-                requestCooperativeMovement(pendingYieldRequests, pendingDetourRequests, world_, terrain, *unit, probe, desired);
-                continue;
-            }
-            applyPlannedMove(
-                world_,
-                result,
-                *unit,
-                reservations,
-                moveDecision(*unit, *target, direction, next),
-                decision);
-            moved = true;
-            break;
-        }
-        if (!moved && !battleMovementTaXueUnstable(*unit))
-        {
-            for (auto direction : directions)
+            for (auto direction : candidateDirs)
             {
                 auto next = unit->position + direction * unit->speed;
-                auto probe = probeMoveInWorld(world_, terrain, *unit, next, false, reservations, false, true);
+                auto probe = probeMoveInWorld(
+                    world_,
+                    terrain,
+                    *unit,
+                    next,
+                    ignoreUnits,
+                    reservations,
+                    ignoreReservations,
+                    soft);
                 lastProbe = probe;
                 if (!probe.canMove)
                 {
-                    requestCooperativeMovement(pendingYieldRequests, pendingDetourRequests, world_, terrain, *unit, probe, desired);
+                    requestCooperativeMovement(
+                        pendingYieldRequests, pendingDetourRequests, world_, terrain, *unit, probe, desired);
                     continue;
                 }
                 applyPlannedMove(
@@ -2523,9 +2508,16 @@ BattleTickResult BattleMovementPlanner::tick()
                     reservations,
                     moveDecision(*unit, *target, direction, next),
                     decision);
-                moved = true;
-                break;
+                return true;
             }
+            return false;
+        };
+
+        const bool unstable = battleMovementTaXueUnstable(*unit);
+        moved = tryProbeDirections(directions, unstable, unstable, false);
+        if (!moved && !unstable)
+        {
+            moved = tryProbeDirections(directions, false, false, true);
         }
 
         if (!moved)
@@ -2553,26 +2545,11 @@ BattleTickResult BattleMovementPlanner::tick()
                 : nullptr;
             if (blocker)
             {
-                for (auto direction : blockerDetourDirections(*unit, *blocker, desired))
-                {
-                    auto next = unit->position + direction * unit->speed;
-                    auto probe = probeMoveInWorld(world_, terrain, *unit, next, false, reservations, false, true);
-                    lastProbe = probe;
-                    if (!probe.canMove)
-                    {
-                        requestCooperativeMovement(pendingYieldRequests, pendingDetourRequests, world_, terrain, *unit, probe, desired);
-                        continue;
-                    }
-                    applyPlannedMove(
-                        world_,
-                        result,
-                        *unit,
-                        reservations,
-                        moveDecision(*unit, *target, direction, next),
-                        decision);
-                    moved = true;
-                    break;
-                }
+                moved = tryProbeDirections(
+                    blockerDetourDirections(*unit, *blocker, desired),
+                    false,
+                    false,
+                    true);
             }
         }
 
@@ -2606,13 +2583,7 @@ BattleTickResult BattleMovementPlanner::tick()
                     unit->taXue || battleMovementTaXueUnstable(*unit));
                 if (dash)
                 {
-                    decision = *dash;
-                    unit->velocity = decision.velocity;
-                    unit->dashFramesRemaining = world_.config.dashFrames;
-                    unit->dashCooldownRemaining = world_.config.dashCooldownFrames;
-                    reserveSameFrameDestination(*unit, decision.destination, reservations);
-                    reserveMovementDestination(world_, *unit, decision.destination);
-                    recordEvent(result.events, BattleEventType::DashStart, *unit, decision);
+                    commitPlannedDash(*dash, world_.config.dashCooldownFrames);
                     moved = true;
                 }
                 else

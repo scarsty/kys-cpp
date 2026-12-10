@@ -1,4 +1,5 @@
 #include "BattleEffectSystem.h"
+#include "BattleVariantUtil.h"
 
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessBattleEffectValidation.h"
@@ -167,15 +168,6 @@ EffectExecutionOrderKey statusBehaviorExecutionOrderKey(
 
 namespace
 {
-
-template<class... Ts>
-struct Overloaded : Ts...
-{
-    using Ts::operator()...;
-};
-
-template<class... Ts>
-Overloaded(Ts...) -> Overloaded<Ts...>;
 
 void appendDispatchResult(BattleEffectDispatchResult& destination,
                           BattleEffectDispatchResult source)

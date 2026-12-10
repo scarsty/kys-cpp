@@ -22,15 +22,6 @@ inline constexpr int OptionalPreferredTargetUnitId = -1;
 struct BattleRuntimeUnit;
 class BattleRuntimeUnits;
 
-struct BattleAttackUnit
-{
-    int id = -1;
-    int team = 0;
-    bool alive = true;
-    bool invincible = false;
-    Pointf position;
-};
-
 struct BattleAttackBounceCounts
 {
     int native{};
@@ -230,50 +221,24 @@ struct BattleAttackEvent
     int attackId = -1;
     int otherAttackId = -1;
     int unitId = -1;
-    int preferredTargetUnitId = OptionalPreferredTargetUnitId;
-    int sourceUnitId = -1;
-    int skillId = -1;
-    std::string skillName;
-    int skillHurtType = 0;
-    int skillMagicType = 0;
-    int skillEffectId = -1;
-    std::optional<int> skillAttackerActProperty;
-    int skillMagicPower = 0;
-    BattleOperationType operationType = BattleOperationType::None;
-    std::optional<BattleAttackDelivery> delivery;
-    std::optional<BattleProjectilePayloadClass> payloadClass;
-    std::optional<BattleAttackReflectionLineageKind> reflectionLineage;
-    std::optional<BattleAttackPotencySnapshot> potencySnapshot;
-    int visualEffectId = -1;
-    int scriptedDamage = 0;
-    std::optional<EffectSourceBinding> scriptedDamageSource;
-    bool scriptedDamageAppliesModifiers = false;
-    bool scriptedDamageTriggersDefenseEffects = false;
-    int scriptedStunFrames = 0;
-    int scriptedBleedStacks = 0;
-    std::optional<BattleStatusProducerProvenance> scriptedBleedProducer;
     bool executeCanHitInvincible = false;
-    bool track = false;
-    bool through = false;
-    int strengthPct = 100;
-    std::vector<int> additionalHitStrengthPcts;
-    int bounceDamageReductionPct{};
-    BattleAttackForm attackForm{};
     int travelDecayPct = BattleAttackTagConfig{}.ranged.travelDecayPct;
-    int sharedMeleeSplashCount{};
-    bool suppressNearbyTrackingProjectileProc = false;
-    BattleAttackCastSubrequestKind castSubrequestKind = BattleAttackCastSubrequestKind::None;
-    int roleAttackEchoActType = -1;
     BattleAttackProvenance provenance;
     std::optional<BattleAttackProvenance> otherProvenance;
-    BattleDamageKind damageKind = BattleDamageKind::Physical;
-    Pointf position;
-    Pointf velocity;
     double trackingProjectileSpeed{};
     int frame = 0;
-    int totalFrame = 0;
+    BattleAttackPayload payload{
+        BattleAttackDelivery::contact(),
+        BattleProjectilePayloadClass::combat(),
+        BattleAttackReflectionLineageKind::Ordinary,
+    };
 
-    bool isScriptedImpact() const { return scriptedDamage > 0 || scriptedStunFrames > 0 || scriptedBleedStacks > 0; }
+    bool isScriptedImpact() const
+    {
+        return payload.scriptedDamage > 0
+            || payload.scriptedStunFrames > 0
+            || payload.scriptedBleedStacks > 0;
+    }
     std::int64_t hitPotencyBasisPoints() const;
 };
 

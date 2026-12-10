@@ -204,29 +204,7 @@ void recordBattleStatusEvent(std::vector<BattleDamageEvent>& events,
     events.push_back({ BattleDamageEventType::StatusApplied, statusType, sourceUnitId, targetUnitId, value, maxValue });
 }
 
-BattleResourceUnitState makeBattleResourceUnit(const BattleDamageUnitState& unit)
-{
-    BattleResourceUnitState resource;
-    resource.id = unit.id;
-    resource.alive = unit.alive;
-    resource.vitals = unit.vitals;
-    resource.mpBlocked = unit.mpBlocked;
-    resource.mpRecoveryBonusPct = unit.mpRecoveryBonusPct;
-    return resource;
-}
-
-void writeBattleResourceUnit(BattleDamageUnitState& unit, const BattleResourceUnitState& resource)
-{
-    unit.vitals.hp = resource.vitals.hp;
-    unit.vitals.mp = resource.vitals.mp;
-}
-
 BattleHealUnitSnapshot healSnapshot(const BattleDamageUnitState& unit)
-{
-    return { unit.id, unit.alive, unit.vitals.hp, unit.vitals.maxHp };
-}
-
-BattleHealUnitSnapshot healSnapshot(const BattleResourceUnitState& unit)
 {
     return { unit.id, unit.alive, unit.vitals.hp, unit.vitals.maxHp };
 }
@@ -428,7 +406,6 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
         defenseInput.damage = resolvedDamageValue;
         defenseInput.executed = result.executed;
         defenseInput.defenderWasInvincible = result.defender.invincible > 0;
-        defenseInput.defender = result.defender;
         defenseInput.blockByStatusLayer = selectedInterceptor
             && selectedInterceptor->blocks;
         defenseInput.singleHitCap = selectedInterceptor
@@ -437,10 +414,9 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
         defenseInput.remainingDamageBasisPoints =
             10'000 - result.combinedDamageReductionBasisPoints;
         defenseInput.absorptionLayers = input.absorptionLayers;
-        auto defense = resolveDefense(defenseInput);
+        auto defense = resolveDefense(result.defender, defenseInput);
         result.guardChargeConsumed = defense.guardChargeConsumed;
         result.guardPreventedDamage = defense.guardPreventedDamage;
-        result.defender = defense.defender;
         result.shieldAbsorbed = defense.shieldAbsorbed;
         result.absorptionReceipts = std::move(defense.absorptionReceipts);
         result.combinedDamageReductionBasisPoints =
@@ -463,8 +439,7 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
                 });
             assert(consumed.consumed);
             result.defenseStatusConsumed = BattleStatusConsumptionReceipt{
-                consumed.target.id, std::move(consumed.consumedStatus), consumed.remainingStacks };
-            result.defenderStatus = std::move(consumed.target);
+                result.defenderStatus.id, std::move(consumed.consumedStatus), consumed.remainingStacks };
         }
         acceptedHit = !defense.blockedByInvincible
             && !defense.blockedByDualWield
@@ -536,7 +511,6 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
             result.attacker.vitals.hp = healing.hpAfter;
         }
         auto taken = applyDamageTaken(result.defender, hpDamage, input.request.triggersDefenseEffects, recoveryRandom);
-        result.defender = taken.defender;
         result.finalHpDamage = std::max(0, hpBeforeDamage - result.defender.vitals.hp);
         result.hurtInvincGranted = taken.hurtInvincGranted;
         result.deathPrevented = taken.deathPrevented;
@@ -565,7 +539,7 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
                                     BattleDamageEventType::FeignedDeathStarted,
                                     input.request.attackerUnitId,
                                     input.request.defenderUnitId,
-                                    taken.defender.feignedDeathFrames);
+                                    result.defender.feignedDeathFrames);
         }
         if (taken.died)
         {
@@ -599,14 +573,18 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
         if (input.request.mpOnHit > 0 || input.request.hpOnHit > 0 || input.request.mpDrain > 0)
         {
             const auto attackerBeforeResources = healSnapshot(result.attacker);
-            auto resources = applyOnHitResources({
-                makeBattleResourceUnit(result.attacker),
-                makeBattleResourceUnit(result.defender),
-                input.request.mpOnHit,
-                input.request.hpOnHit,
-                input.request.mpDrain,
-                input.attackerHealModifiers,
-            });
+            int attackerHpBefore = result.attacker.vitals.hp;
+            int attackerMpBefore = result.attacker.vitals.mp;
+            int defenderMpBefore = result.defender.vitals.mp;
+            auto resources = applyOnHitResources(
+                result.attacker,
+                result.defender,
+                {
+                    input.request.mpOnHit,
+                    input.request.hpOnHit,
+                    input.request.mpDrain,
+                    input.attackerHealModifiers,
+                });
             if (resources.heal)
             {
                 auto attackerAfterHeal = attackerBeforeResources;
@@ -618,11 +596,6 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
                     .targetAfter = attackerAfterHeal,
                 });
             }
-            int attackerHpBefore = result.attacker.vitals.hp;
-            int attackerMpBefore = result.attacker.vitals.mp;
-            int defenderMpBefore = result.defender.vitals.mp;
-            writeBattleResourceUnit(result.attacker, resources.attacker);
-            writeBattleResourceUnit(result.defender, resources.target);
             if (result.attacker.vitals.hp > attackerHpBefore)
             {
                 recordBattleDamageEvent(result.events,
@@ -657,7 +630,6 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
                                     *input.request.bleedProducer,
                                     input.request.bleedStacks,
                                     input.request.bleedMaxStacks);
-            result.defenderStatus = bleed.target;
             if (bleed.applied)
             {
                 recordBattleStatusEvent(result.events,
@@ -684,7 +656,6 @@ BattleDamageTransactionResult BattleDamageSystem::resolveTransaction(const Battl
             request.targetHasShield = result.defender.shield > 0;
             request.controlLowHpImmunityPct = input.request.frozenLowHpImmunityPct;
             auto applied = BattleStatusSystem({}).apply(result.defenderStatus, request);
-            result.defenderStatus = std::move(applied.target);
             if (applied.applied)
             {
                 recordBattleStatusEvent(result.events,
@@ -893,11 +864,12 @@ BattleDamageRequest BattleDamageSystem::makeScriptedHitRequest(
     return request;
 }
 
-BattleDamageDefenseResult BattleDamageSystem::resolveDefense(const BattleDamageDefenseInput& input) const
+BattleDamageDefenseResult BattleDamageSystem::resolveDefense(
+    BattleDamageUnitState& defender,
+    const BattleDamageDefenseInput& input) const
 {
     BattleDamageDefenseResult result;
     result.damage = input.damage;
-    result.defender = input.defender;
     result.remainingDamageBasisPoints = input.remainingDamageBasisPoints;
     assert(result.remainingDamageBasisPoints >= (100 - FinalDamageReductionCapPct) * 100);
     assert(result.remainingDamageBasisPoints <= 10'000);
@@ -911,10 +883,10 @@ BattleDamageDefenseResult BattleDamageSystem::resolveDefense(const BattleDamageD
 
     if (!input.executed
         && result.damage > 0
-        && result.defender.dualWieldBlocksRemaining > 0)
+        && defender.dualWieldBlocksRemaining > 0)
     {
         result.damage = 0;
-        result.defender.dualWieldBlocksRemaining--;
+        defender.dualWieldBlocksRemaining--;
         result.blockedByDualWield = true;
         return result;
     }
@@ -926,15 +898,15 @@ BattleDamageDefenseResult BattleDamageSystem::resolveDefense(const BattleDamageD
         return result;
     }
 
-    if (!input.executed && result.damage > 0 && result.defender.strengthening.defenseCharges > 0)
+    if (!input.executed && result.damage > 0 && defender.strengthening.defenseCharges > 0)
     {
-        assert(result.defender.strengthening.damagePercent > 0
-            && result.defender.strengthening.damagePercent <= 100);
+        assert(defender.strengthening.damagePercent > 0
+            && defender.strengthening.damagePercent <= 100);
         BattleFixed damage = result.damage;
-        applyBattleDamageReduction(damage, result.defender.strengthening.damagePercent,
+        applyBattleDamageReduction(damage, defender.strengthening.damagePercent,
             result.remainingDamageBasisPoints);
         result.damage = damage.toInt();
-        --result.defender.strengthening.defenseCharges;
+        --defender.strengthening.defenseCharges;
     }
 
     if (!input.executed && result.damage > 0 && input.guardReductionPct > 0)
@@ -979,55 +951,54 @@ BattleDamageDefenseResult BattleDamageSystem::resolveDefense(const BattleDamageD
         result.absorptionReceipts.push_back({ layer.sequence, absorbed });
     }
 
-    if (result.defender.shield > 0 && result.damage > 0)
+    if (defender.shield > 0 && result.damage > 0)
     {
-        int shieldBefore = result.defender.shield;
-        int absorbed = std::min(result.defender.shield, result.damage);
-        result.defender.shield -= absorbed;
+        int shieldBefore = defender.shield;
+        int absorbed = std::min(defender.shield, result.damage);
+        defender.shield -= absorbed;
         result.damage -= absorbed;
         result.shieldAbsorbed = absorbed;
-        result.shieldBroken = shieldBefore > 0 && result.defender.shield == 0;
+        result.shieldBroken = shieldBefore > 0 && defender.shield == 0;
     }
 
     return result;
 }
 
 BattleDamageTakenResult BattleDamageSystem::applyDamageTaken(
-    BattleDamageUnitState defender,
+    BattleDamageUnitState& defender,
     int damage,
     bool triggersDefenseEffects,
     BattleRuntimeRandom* recoveryRandom) const
 {
     BattleDamageTakenResult result;
-    result.defender = defender;
-    if (damage <= 0 || !result.defender.alive)
+    if (damage <= 0 || !defender.alive)
     {
         return result;
     }
 
-    result.defender.vitals.hp -= damage;
-    if (triggersDefenseEffects && result.defender.vitals.hp > 0 && result.defender.hurtInvincFrames > 0)
+    defender.vitals.hp -= damage;
+    if (triggersDefenseEffects && defender.vitals.hp > 0 && defender.hurtInvincFrames > 0)
     {
-        result.defender.invincible += result.defender.hurtInvincFrames;
+        defender.invincible += defender.hurtInvincFrames;
         result.hurtInvincGranted = true;
-        result.invincibilityGranted = result.defender.hurtInvincFrames;
+        result.invincibilityGranted = defender.hurtInvincFrames;
     }
 
-    if (result.defender.vitals.hp <= 0)
+    if (defender.vitals.hp <= 0)
     {
-        if (result.defender.deathPrevention && !result.defender.deathPreventionUsed)
+        if (defender.deathPrevention && !defender.deathPreventionUsed)
         {
-            result.defender.deathPreventionUsed = true;
-            result.defender.vitals.hp = 1;
-            const int frames = result.defender.deathPreventionFrames;
+            defender.deathPreventionUsed = true;
+            defender.vitals.hp = 1;
+            const int frames = defender.deathPreventionFrames;
             assert(frames > 0);
-            result.defender.invincible += frames;
+            defender.invincible += frames;
             result.deathPrevented = true;
             result.invincibilityGranted = frames;
             return result;
         }
 
-        auto& recovery = result.defender.lethalRecovery;
+        auto& recovery = defender.lethalRecovery;
         if (recovery && !recovery->used)
         {
             assert(recoveryRandom);
@@ -1036,26 +1007,26 @@ BattleDamageTakenResult BattleDamageSystem::applyDamageTaken(
             result.recoverySucceeded = recoveryRandom->nextInt(100) < recovery->chancePercent;
             if (result.recoverySucceeded)
             {
-                result.defender.vitals.hp = std::min(recovery->survivalHp, result.defender.vitals.maxHp);
-                result.defender.invincible += recovery->invincibleFrames;
+                defender.vitals.hp = std::min(recovery->survivalHp, defender.vitals.maxHp);
+                defender.invincible += recovery->invincibleFrames;
                 result.invincibilityGranted = recovery->invincibleFrames;
                 return result;
             }
         }
 
-        if (result.defender.feignedDeath && !result.defender.feignedDeath->used)
+        if (defender.feignedDeath && !defender.feignedDeath->used)
         {
-            result.defender.feignedDeath->used = true;
-            result.defender.vitals.hp = 0;
-            result.defender.alive = false;
-            result.defender.feignedDeathFrames = result.defender.feignedDeath->config.delayFrames;
-            result.defender.invincible = 0;
+            defender.feignedDeath->used = true;
+            defender.vitals.hp = 0;
+            defender.alive = false;
+            defender.feignedDeathFrames = defender.feignedDeath->config.delayFrames;
+            defender.invincible = 0;
             result.feignedDeathStarted = true;
         }
         else
         {
-            result.defender.vitals.hp = 0;
-            result.defender.alive = false;
+            defender.vitals.hp = 0;
+            defender.alive = false;
             result.died = true;
         }
     }
@@ -1078,23 +1049,24 @@ bool BattleDamageSystem::shouldExecute(const BattleExecuteInput& input) const
     return projectedHp * 100 < input.maxHp * input.thresholdPct;
 }
 
-BattleOnHitResourceResult BattleDamageSystem::applyOnHitResources(const BattleOnHitResourceInput& input) const
+BattleOnHitResourceResult BattleDamageSystem::applyOnHitResources(
+    BattleDamageUnitState& attacker,
+    BattleDamageUnitState& target,
+    const BattleOnHitResourceInput& input) const
 {
-    assert(input.attacker.id >= 0);
-    assert(input.target.id >= 0);
-    assert(input.attacker.vitals.maxHp >= 0);
-    assert(input.attacker.vitals.maxMp >= 0);
-    assert(input.target.vitals.maxHp >= 0);
-    assert(input.target.vitals.maxMp >= 0);
+    assert(attacker.id >= 0);
+    assert(target.id >= 0);
+    assert(attacker.vitals.maxHp >= 0);
+    assert(attacker.vitals.maxMp >= 0);
+    assert(target.vitals.maxHp >= 0);
+    assert(target.vitals.maxMp >= 0);
     assert(input.mpOnHit >= 0);
     assert(input.hpOnHit >= 0);
     assert(input.mpDrain >= 0);
-    assert(input.attacker.mpRecoveryBonusPct >= 0);
+    assert(attacker.mpRecoveryBonusPct >= 0);
 
     BattleOnHitResourceResult result;
-    result.attacker = input.attacker;
-    result.target = input.target;
-    if (!result.attacker.alive)
+    if (!attacker.alive)
     {
         return result;
     }
@@ -1102,38 +1074,38 @@ BattleOnHitResourceResult BattleDamageSystem::applyOnHitResources(const BattleOn
     if (input.hpOnHit > 0)
     {
         const auto request = damageHealRequest(
-            result.attacker.id,
+            attacker.id,
             BattleHealKind::OnHit,
             fixedHealAmount(input.hpOnHit));
-        const auto snapshot = healSnapshot(result.attacker);
+        const auto snapshot = healSnapshot(attacker);
         const auto heal = resolveHeal(request, snapshot, snapshot, input.healModifiers);
         result.heal = heal;
-        result.attacker.vitals.hp = heal.hpAfter;
+        attacker.vitals.hp = heal.hpAfter;
         result.hpHealed = heal.appliedAmount;
     }
 
-    if (input.mpDrain > 0 && result.target.alive)
+    if (input.mpDrain > 0 && target.alive)
     {
-        int drained = std::min(input.mpDrain, std::max(0, result.target.vitals.mp));
-        result.target.vitals.mp -= drained;
+        int drained = std::min(input.mpDrain, std::max(0, target.vitals.mp));
+        target.vitals.mp -= drained;
         result.mpDrained = drained;
     }
 
-    int mpGain = adjustedMpRestore(result.attacker.mpBlocked,
-                                   result.attacker.mpRecoveryBonusPct,
+    int mpGain = adjustedMpRestore(attacker.mpBlocked,
+                                   attacker.mpRecoveryBonusPct,
                                    input.mpOnHit + result.mpDrained);
     if (mpGain > 0)
     {
-        int before = result.attacker.vitals.mp;
-        result.attacker.vitals.mp = std::min(result.attacker.vitals.maxMp, result.attacker.vitals.mp + mpGain);
-        result.mpRestored = result.attacker.vitals.mp - before;
+        int before = attacker.vitals.mp;
+        attacker.vitals.mp = std::min(attacker.vitals.maxMp, attacker.vitals.mp + mpGain);
+        result.mpRestored = attacker.vitals.mp - before;
     }
 
     return result;
 }
 
 BattleStatusApplyResult BattleDamageSystem::applyBleed(
-    BattleStatusUnitState target,
+    BattleStatusUnitState& target,
     const BattleStatusProducerProvenance& provenance,
     int stacks,
     int maxStacks) const
@@ -1152,7 +1124,7 @@ BattleStatusApplyResult BattleDamageSystem::applyBleed(
     request.stack = EffectStackPolicy::AddStack;
     request.targetTotalLimit = maxStacks;
     request.origin = provenance.origin;
-    return BattleStatusSystem({}).apply(std::move(target), request);
+    return BattleStatusSystem({}).apply(target, request);
 }
 
 int combineBattleBlockChancePct(int baseChancePct, int liveAreaChancePct)

@@ -62,42 +62,43 @@ BattleMovementConfig pinnedConfig()
     return BattleGeometry(geometry).movementConfig();
 }
 
-std::vector<BattleTerrainCell> terrainRectangle(double minX, double minY, double maxX, double maxY)
+BattleTerrainGrid terrainRectangle(double minX, double minY, double maxX, double maxY)
 {
-    std::vector<BattleTerrainCell> cells;
+    BattleTerrainGrid grid;
     for (double x = minX; x <= maxX; x += SceneTileWidth)
     {
         for (double y = minY; y <= maxY; y += SceneTileWidth)
         {
-            cells.push_back({ { static_cast<float>(x), static_cast<float>(y), 0 }, true });
+            grid.cells.push_back({ { static_cast<float>(x), static_cast<float>(y), 0 }, true });
         }
     }
-    return cells;
+    return grid;
 }
 
-std::vector<BattleTerrainCell> terrainGridWithVerticalWallGap(
+BattleTerrainGrid terrainGridWithVerticalWallGap(
     int coordCount,
     int wallX,
     int gapY)
 {
-    std::vector<BattleTerrainCell> cells;
-    cells.reserve(static_cast<std::size_t>(coordCount * coordCount));
+    BattleTerrainGrid grid;
+    grid.resize(coordCount);
     for (int x = 0; x < coordCount; ++x)
     {
         for (int y = 0; y < coordCount; ++y)
         {
             const bool wall = x == wallX && y != gapY;
-            cells.push_back({
+            grid.setCell(
+                x,
+                y,
                 {
                     static_cast<float>(x * SceneTileWidth),
                     static_cast<float>(y * SceneTileWidth),
                     0.0f,
                 },
-                !wall,
-            });
+                !wall);
         }
     }
-    return cells;
+    return grid;
 }
 
 Pointf isometricGridPosition(int coordCount, int x, int y)
@@ -109,23 +110,23 @@ Pointf isometricGridPosition(int coordCount, int x, int y)
     };
 }
 
-std::vector<BattleTerrainCell> isometricTerrainGrid(int coordCount)
+BattleTerrainGrid isometricTerrainGrid(int coordCount)
 {
-    std::vector<BattleTerrainCell> cells;
-    cells.reserve(static_cast<std::size_t>(coordCount * coordCount));
+    BattleTerrainGrid grid;
+    grid.resize(coordCount);
     for (int x = 0; x < coordCount; ++x)
     {
         for (int y = 0; y < coordCount; ++y)
         {
-            cells.push_back({ isometricGridPosition(coordCount, x, y), true });
+            grid.setCell(x, y, isometricGridPosition(coordCount, x, y), true);
         }
     }
-    return cells;
+    return grid;
 }
 
 struct AsciiTerrainFixture
 {
-    std::vector<BattleTerrainCell> terrain;
+    BattleTerrainGrid terrain;
     Pointf rescuedPosition;
     std::vector<Pointf> enemyPositions;
     std::vector<Pointf> teammatePositions;
@@ -167,9 +168,12 @@ AsciiTerrainFixture narrowDefenseTerrain()
     };
 
     AsciiTerrainFixture fixture;
-    for (int x = 0; x < static_cast<int>(rows.front().size()); ++x)
+    const int coordCount = static_cast<int>(rows.size());
+    assert(static_cast<int>(rows.front().size()) == coordCount);
+    fixture.terrain.resize(coordCount);
+    for (int x = 0; x < coordCount; ++x)
     {
-        for (int y = 0; y < static_cast<int>(rows.size()); ++y)
+        for (int y = 0; y < coordCount; ++y)
         {
             const char tile = rows[static_cast<std::size_t>(y)][static_cast<std::size_t>(x)];
             const Pointf position{
@@ -177,7 +181,7 @@ AsciiTerrainFixture narrowDefenseTerrain()
                 static_cast<float>(y * SceneTileWidth),
                 0.0f,
             };
-            fixture.terrain.push_back({ position, tile != '#' });
+            fixture.terrain.setCell(x, y, position, tile != '#');
             if (tile == 'X')
             {
                 fixture.rescuedPosition = position;
@@ -196,11 +200,11 @@ AsciiTerrainFixture narrowDefenseTerrain()
 }
 
 BattleMovementPlanInput makeWorld(const std::vector<PinnedUnitSpec>& specs,
-                           std::vector<BattleTerrainCell> terrain = {})
+                           BattleTerrainGrid terrain = {})
 {
     BattleMovementPlanInput world;
     world.config = pinnedConfig();
-    world.terrainCells = std::move(terrain);
+    world.terrain = std::move(terrain);
 
     for (size_t i = 0; i < specs.size(); ++i)
     {
@@ -262,10 +266,10 @@ TEST_CASE("BattleMovementPhysicsSystem_SlidesAndTicksDashRuntime", "[battle][mov
     collision.coordCount = 10;
     collision.defaultSeparationDistance = 4.0;
     collision.units = { { 0, true, input.state.position } };
-    collision.walkableByCell.assign(10 * 10, 1);
-    collision.walkableByCell[movementPhysicsCellIndex(collision, 8, 4)] = 0;
-    collision.walkableByCell[movementPhysicsCellIndex(collision, 9, 4)] = 0;
-    collision.walkableByCell[movementPhysicsCellIndex(collision, 6, 6)] = 0;
+    collision.terrain.resize(10);
+    collision.terrain.setWalkable(8, 4, false);
+    collision.terrain.setWalkable(9, 4, false);
+    collision.terrain.setWalkable(6, 6, false);
     input.collisionWorld = &collision;
     input.unitId = 0;
     input.currentPosition = input.state.position;
@@ -296,19 +300,19 @@ TEST_CASE("BattleMovementTerrainLayout_ClassifiesSupportedTerrainShapes", "[batt
     CHECK(makeBattleMovementTerrainLayout(cartesian, SceneTileWidth).type
         == BattleMovementTerrainLayoutType::Cartesian);
 
-    cartesian[5].position.x += 5.0f;
+    cartesian.cells[5].position.x += 5.0f;
     CHECK(makeBattleMovementTerrainLayout(cartesian, SceneTileWidth).type
         == BattleMovementTerrainLayoutType::Scan);
 }
 
 TEST_CASE("BattleMovementPlanner_BorrowedTerrainMatchesOwnedTerrain", "[battle][movement][terrain]")
 {
-    const auto compareProbe = [](const std::vector<BattleTerrainCell>& terrain, Pointf position)
+    const auto compareProbe = [](const BattleTerrainGrid& terrain, Pointf position)
     {
         auto owned = makeWorld({ { 97, 0, position } }, terrain);
         auto borrowed = owned;
-        borrowed.terrainCells.clear();
-        borrowed.terrainCellSource = &owned.terrainCells;
+        borrowed.terrain = {};
+        borrowed.terrainSource = &owned.terrain;
 
         const auto ownedProbe = BattleMovementPlanner(owned).probeMove(owned.units.front(), position, true);
         const auto borrowedProbe = BattleMovementPlanner(borrowed).probeMove(borrowed.units.front(), position, true);
@@ -320,15 +324,15 @@ TEST_CASE("BattleMovementPlanner_BorrowedTerrainMatchesOwnedTerrain", "[battle][
     compareProbe({}, { 100.0f, 100.0f, 0.0f });
 
     auto isometric = isometricTerrainGrid(4);
-    isometric[6].walkable = false;
-    compareProbe(isometric, isometric[6].position);
+    isometric.cells[6].walkable = false;
+    compareProbe(isometric, isometric.cells[6].position);
 
     auto cartesian = terrainGridWithVerticalWallGap(4, 1, 2);
-    compareProbe(cartesian, cartesian[4].position);
+    compareProbe(cartesian, cartesian.cells[4].position);
 
     auto scan = cartesian;
-    scan[5].position.x += 5.0f;
-    compareProbe(scan, scan[5].position);
+    scan.cells[5].position.x += 5.0f;
+    compareProbe(scan, scan.cells[5].position);
 
     auto owned = makeWorld({
         { 97, 0, { 72, 72, 0 } },
@@ -336,8 +340,8 @@ TEST_CASE("BattleMovementPlanner_BorrowedTerrainMatchesOwnedTerrain", "[battle][
     }, terrainGridWithVerticalWallGap(12, 5, 9));
     owned.units.front().dashCooldownRemaining = 999;
     auto borrowed = owned;
-    borrowed.terrainCells.clear();
-    borrowed.terrainCellSource = &owned.terrainCells;
+    borrowed.terrain = {};
+    borrowed.terrainSource = &owned.terrain;
 
     const auto ownedTick = BattleMovementPlanner(owned).tick();
     const auto borrowedTick = BattleMovementPlanner(borrowed).tick();
@@ -897,10 +901,10 @@ TEST_CASE("TaXue_UnstableIgnoresReservationsAndUnitBodiesButRespectsTerrain", "[
     auto blocked = makeWorld({
         { 1, 0, { 100, 100, 0 } },
         { 116, 1, { 104.55f, 100, 0 } },
-    }, {
+    }, BattleTerrainGrid{ 0, {
         { { 100, 100, 0 }, true },
         { { 104.55f, 100, 0 }, false },
-    });
+    } });
     blocked.units[0].dashFramesRemaining = 2;
     blocked.units[0].velocity = { 4.55f, 0, 0 };
 
@@ -914,11 +918,11 @@ TEST_CASE("TaXue_ActiveDashCannotSkipAcrossTerrainWall", "[battle][movement]")
     auto world = makeWorld({
         { 1, 0, { 100, 100, 0 } },
         { 116, 1, { 300, 100, 0 } },
-    }, {
+    }, BattleTerrainGrid{ 0, {
         { { 100, 100, 0 }, true },
         { { 150, 100, 0 }, false },
         { { 200, 100, 0 }, true },
-    });
+    } });
     world.units[0].dashFramesRemaining = 2;
     world.units[0].velocity = { 100.0f, 0.0f, 0.0f };
 
@@ -940,7 +944,7 @@ TEST_CASE("BattleMovementPhysicsSystem_CanIgnoreUnitCollisionButNeedsHeightToCle
         { 1, true, { 10, 10, 0 } },
         { 2, true, { 15, 10, 0 } },
     };
-    collision.walkableByCell.assign(10 * 10, 1);
+    collision.terrain.resize(10);
 
     BattleMovementPhysicsInput input;
     input.state.position = { 10, 10, 0 };
@@ -956,7 +960,7 @@ TEST_CASE("BattleMovementPhysicsSystem_CanIgnoreUnitCollisionButNeedsHeightToCle
 
     CHECK(state.position.x == Catch::Approx(15.0f));
 
-    collision.walkableByCell[movementPhysicsCellIndex(collision, 8, 3)] = 0;
+    collision.terrain.setWalkable(8, 3, false);
     input.state.position = { 10, 10, 0 };
     input.state.velocity = { 5, 0, 0 };
     input.currentPosition = input.state.position;
@@ -965,8 +969,8 @@ TEST_CASE("BattleMovementPhysicsSystem_CanIgnoreUnitCollisionButNeedsHeightToCle
 
     CHECK(state.position.x == Catch::Approx(10.0f));
 
-    collision.walkableByCell.assign(10 * 10, 1);
-    collision.walkableByCell[movementPhysicsCellIndex(collision, 7, 3)] = 0;
+    collision.terrain.resize(10);
+    collision.terrain.setWalkable(7, 3, false);
     input.state.position = { 10, 10, 2 };
     input.state.velocity = { 6, 0, 0 };
     input.currentPosition = input.state.position;

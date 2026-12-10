@@ -1,0 +1,783 @@
+#include "BattleSceneClassicRenderer.h"
+
+#include "BattleMap.h"
+#include "BattleSceneHud.h"
+#include "BattleSceneRenderMath.h"
+#include "TextureManager.h"
+#include "battle/BattlePresentationVisuals.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace
+{
+constexpr int TILE_W = 36;
+constexpr int TILE_H = 18;
+constexpr int COORD_COUNT = BATTLEMAP_COORD_COUNT;
+constexpr float CAMERA_DEATH_ZOOM_SCALE = 0.5f;
+constexpr double CORPSE_SHADOW_Y_OFFSET_RATIO = 0.1;
+constexpr double CORPSE_BODY_SCALE_X = 0.5;
+constexpr double CORPSE_BODY_SCALE_Y = 1.0;
+constexpr int ROLE_STATUS_BAR_Y = -120;
+
+double corpseShadowY(const Pointf& position, const TextureWarpper& tex)
+{
+    return BattleSceneRenderCommon::renderGroundY(position) + tex.dy * CORPSE_SHADOW_Y_OFFSET_RATIO;
+}
+
+Point corpseShadowRenderPosition(
+    const TextureWarpper& tex,
+    const Point& bodyRenderPosition,
+    double bodyScaleX,
+    double bodyScaleY,
+    double shadowScaleX,
+    double shadowScaleY)
+{
+    const double bodyCenterX = bodyRenderPosition.x - tex.dx + tex.w * bodyScaleX / 2.0;
+    const double bodyCenterY = bodyRenderPosition.y - tex.dy + tex.h * bodyScaleY / 2.0;
+    return {
+        static_cast<int>(bodyCenterX - tex.w * shadowScaleX / 2.0 + tex.dx),
+        static_cast<int>(bodyCenterY - tex.h * shadowScaleY / 2.0 + tex.dy),
+    };
+}
+
+Point rotatedAnchorRenderPosition(
+    const TextureWarpper& tex,
+    int anchorX,
+    int anchorY,
+    double zoomX,
+    double zoomY,
+    double angle)
+{
+    if (angle == 0.0)
+    {
+        return { anchorX, anchorY };
+    }
+
+    const double width = tex.w * zoomX;
+    const double height = tex.h * zoomY;
+    const double centerX = width / 2.0;
+    const double centerY = height / 2.0;
+    const double localAnchorX = tex.dx - centerX;
+    const double localAnchorY = tex.dy - centerY;
+    const double radians = angle * M_PI / 180.0;
+    const double rotatedAnchorX = localAnchorX * std::cos(radians) - localAnchorY * std::sin(radians);
+    const double rotatedAnchorY = localAnchorX * std::sin(radians) + localAnchorY * std::cos(radians);
+
+    return {
+        static_cast<int>(anchorX + tex.dx - centerX - rotatedAnchorX),
+        static_cast<int>(anchorY + tex.dy - centerY - rotatedAnchorY),
+    };
+}
+}    // namespace
+
+void BattleSceneClassicRenderer::invalidateBuildings()
+{
+    classic_building_center_.reset();
+}
+
+void BattleSceneClassicRenderer::drawClassicFog(
+    const Context& ctx,
+    const Rect& source,
+    const Rect& destination)
+{
+    const auto& fog = ctx.common.fog();
+    const float extent = fog.extent();
+    auto project = [&](float x, float y) -> FPoint
+    {
+        return {destination.x + (x - source.x), destination.y + (y * 0.5f - source.y)};
+    };
+    const float left = static_cast<float>(source.x), right = static_cast<float>(source.x + source.w);
+    const float top = source.y * 2.0f, bottom = (source.y + source.h) * 2.0f;
+    if (ctx.common.fogOfWarActive())
+    {
+        const std::array vertices{project(left, top), project(right, top), project(right, bottom), project(left, bottom)};
+        auto texel = [&](float x, float y) -> FPoint
+        {
+            return {0.5f + x / extent * (fog.textureSize() - 1), 0.5f + y / extent * (fog.textureSize() - 1)};
+        };
+        const std::array uv{texel(left, top), texel(right, top), texel(right, bottom), texel(left, bottom)};
+        Engine::getInstance()->renderTextureMesh(
+            ctx.common.fogTexture(), vertices, uv, Color{255, 255, 255, 255}, std::array{0, 1, 2, 2, 3, 0});
+    }
+    auto* earth = Engine::getInstance()->getTexture("earth_base");
+    if (!earth) return;
+    int width{}, height{};
+    Engine::getTextureSize(earth, width, height);
+    const float offsetX = std::max(0.0f, (width - extent) * .5f);
+    const float offsetY = std::max(0.0f, (height - extent * .5f) * .5f) + TILE_H * 2;
+    const float x0 = std::max(0.0f, left), x1 = std::min(extent, right);
+    const float y0 = std::max(-float(TILE_H * 4), top), y1 = std::min(extent - TILE_H * 4, bottom);
+    if (x1 <= x0 || y1 <= y0) return;
+    if (!fog.hasLightInBounds({x0, y0, 0}, {x1, y1, 0}, true)) return;
+    const int columns = std::max(1, int(std::ceil((x1 - x0) / 32)));
+    const int rows = std::max(1, int(std::ceil((y1 - y0) / 32)));
+    const int vertexCount = (columns + 1) * (rows + 1);
+    auto& world = classic_ground_light_world_;
+    auto& screen = classic_ground_light_screen_;
+    auto& sourceUv = classic_ground_light_uv_;
+    auto& indices = classic_ground_light_indices_;
+    world.resize(vertexCount);
+    screen.resize(vertexCount);
+    sourceUv.resize(vertexCount);
+    const std::array gridSize{columns, rows};
+    if (classic_ground_light_grid_size_ != gridSize)
+    {
+        indices.resize(columns * rows * 6);
+        BattleSceneRenderMath::writeGridIndices(columns, rows, indices);
+        classic_ground_light_grid_size_ = gridSize;
+    }
+    for (int row = 0; row <= rows; ++row)
+    {
+        const float y = std::lerp(y0, y1, float(row) / rows);
+        for (int column = 0; column <= columns; ++column)
+        {
+            const int index = row * (columns + 1) + column;
+            const float x = std::lerp(x0, x1, float(column) / columns);
+            world[index] = {x, y, 0};
+            screen[index] = project(x, y);
+            sourceUv[index] = {x + offsetX, y * .5f + offsetY};
+        }
+    }
+    ctx.lightingRenderer.drawSurface(earth, fog, world, screen, sourceUv, indices, true);
+}
+
+void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Point cameraCell)
+{
+    if (classic_building_center_ && classic_building_center_->x == cameraCell.x
+        && classic_building_center_->y == cameraCell.y)
+    {
+        return;
+    }
+    classic_building_center_ = cameraCell;
+    classic_buildings_.clear();
+    auto* textures = TextureManager::getInstance();
+    const auto* kitPlan = ctx.battleMap.biomeKitPlan();
+    for (int sum = -ctx.viewSumRegion - 4; sum <= ctx.viewSumRegion + 15; ++sum)
+        for (int i = -ctx.viewWidthRegion - 2; i <= ctx.viewWidthRegion + 2; ++i)
+        {
+            const int x = cameraCell.x + i + sum / 2;
+            const int y = cameraCell.y - i + sum - sum / 2;
+            if (ctx.battleMap.isOutLine(x, y)) continue;
+            const auto position = ctx.battleMap.pos45To90(x, y);
+            const int animPhase = x * 3 + y * 5;
+            if (kitPlan)
+            {
+                const auto& cell = kitPlan->at(x, y);
+                bool pushedKit = false;
+                if (auto* primary = BattleSceneMapState::resolveBiomeKitTexture(cell.foregroundPrimary))
+                {
+                    classic_buildings_.push_back({
+                        .tex = primary,
+                        .p = {float(position.x), float(position.y)},
+                        .scale = KysChess::kBiomeKitSpriteScale,
+                        .animationPhase = animPhase,
+                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundPrimary),
+                    });
+                    pushedKit = true;
+                }
+                if (auto* secondary = BattleSceneMapState::resolveBiomeKitTexture(cell.foregroundSecondary))
+                {
+                    classic_buildings_.push_back({
+                        .tex = secondary,
+                        .p = {float(position.x), float(position.y)},
+                        .scale = KysChess::kBiomeKitSpriteScale,
+                        .animationPhase = animPhase,
+                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundSecondary),
+                    });
+                    pushedKit = true;
+                }
+                const bool replacementReady = cell.classicReplacement.valid()
+                    && BattleSceneMapState::resolveBiomeKitTexture(cell.classicReplacement) != nullptr;
+                if (!pushedKit && !replacementReady)
+                {
+                    const int tile = ctx.battleMap.buildingLayer().data(x, y) / 2;
+                    if (tile > 0)
+                    {
+                        if (auto* fallback = textures->getTexture("smap", tile))
+                        {
+                            classic_buildings_.push_back({.tex = fallback, .p = {float(position.x), float(position.y)}});
+                        }
+                    }
+                }
+                continue;
+            }
+            const int tile = ctx.battleMap.buildingLayer().data(x, y) / 2;
+            if (tile <= 0) continue;
+            if (auto* texture = textures->getTexture("smap", tile))
+            {
+                classic_buildings_.push_back({.tex = texture, .p = {float(position.x), float(position.y)}});
+            }
+        }
+}
+
+void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resource* frameMemory)
+{
+    constexpr int kCullMargin = 96;
+
+    auto* engine = Engine::getInstance();
+    const int w = ctx.renderCenterX * 2;
+    const int h = ctx.renderCenterY * 2;
+
+    // Render directly into the scene target at 1:1 world offset, avoiding the 4608x2304 intermediate target.
+    engine->setRenderTarget("scene");
+    engine->fillColor({ 0, 0, 0, 255 }, 0, 0, w, h, BLENDMODE_NONE);
+
+    const Point cameraCell = ctx.battleMap.pos90To45(ctx.cameraPos.x, ctx.cameraPos.y);
+
+    Rect baseRect0 = { int(ctx.cameraPos.x - ctx.renderCenterX - ctx.jitterX),
+        int(ctx.cameraPos.y / 2 - ctx.renderCenterY - ctx.jitterY), w, h };
+    Rect rect1 = { 0, 0, w, h };
+    if (baseRect0.x < 0)
+    {
+        rect1.x = -baseRect0.x;
+        baseRect0.x = 0;
+        baseRect0.w = w - rect1.x;
+    }
+    if (baseRect0.y < 0)
+    {
+        rect1.y = -baseRect0.y;
+        baseRect0.y = 0;
+        baseRect0.h = h - rect1.y;
+    }
+    baseRect0.w = std::min(baseRect0.w, COORD_COUNT * TILE_W * 2 - baseRect0.x);
+    baseRect0.h = std::min(baseRect0.h, COORD_COUNT * TILE_H * 2 - baseRect0.y);
+
+    Rect rect0 = baseRect0;
+    if (ctx.closeUpActive)
+    {
+        const int zoomedW = std::max(1, int(rect0.w * CAMERA_DEATH_ZOOM_SCALE + 0.5f));
+        const int zoomedH = std::max(1, int(rect0.h * CAMERA_DEATH_ZOOM_SCALE + 0.5f));
+        rect0.x += (rect0.w - zoomedW) / 2;
+        rect0.y += (rect0.h - zoomedH) / 2 - 20;
+        rect0.w = zoomedW;
+        rect0.h = zoomedH;
+        rect0.x = std::max(0, std::min(rect0.x, COORD_COUNT * TILE_W * 2 - rect0.w));
+        rect0.y = std::max(0, std::min(rect0.y, COORD_COUNT * TILE_H * 2 - rect0.h));
+    }
+
+    Rect clear_rect = {
+        baseRect0.x - kCullMargin,
+        baseRect0.y - kCullMargin,
+        baseRect0.w + kCullMargin * 2,
+        baseRect0.h + kCullMargin * 2
+    };
+    clear_rect.x = std::max(0, clear_rect.x);
+    clear_rect.y = std::max(0, clear_rect.y);
+    clear_rect.w = std::min(clear_rect.w, COORD_COUNT * TILE_W * 2 - clear_rect.x);
+    clear_rect.h = std::min(clear_rect.h, COORD_COUNT * TILE_H * 2 - clear_rect.y);
+
+    auto is_visible_world = [&](double world_x, double world_y) -> bool
+    {
+        return world_x >= clear_rect.x && world_x <= clear_rect.x + clear_rect.w
+            && world_y >= clear_rect.y && world_y <= clear_rect.y + clear_rect.h;
+    };
+    auto renderWorldX = [&](double world_x) -> int
+    {
+        return rect1.x + int(world_x - baseRect0.x);
+    };
+    auto renderWorldY = [&](double world_y) -> int
+    {
+        return rect1.y + int(world_y - baseRect0.y);
+    };
+    if (const auto* kitPlan = ctx.battleMap.biomeKitPlan())
+    {
+        // Render 2x HiDPI modular biome ground tiles directly for crisp supersampling without a 4608x2304 target.
+        auto* textures = TextureManager::getInstance();
+        TextureManager::RenderInfo info{};
+        info.zoom_x = KysChess::kBiomeKitSpriteScale;
+        info.zoom_y = KysChess::kBiomeKitSpriteScale;
+        auto drawKitGround = [&](KysChess::BiomeKitSpriteRef ref, int screenX, int screenY) {
+            if (auto* tex = BattleSceneMapState::resolveBiomeKitTexture(ref))
+            {
+                textures->renderTexture(tex, screenX, screenY, info);
+            }
+        };
+        for (int sum = -ctx.viewSumRegion - 4; sum <= ctx.viewSumRegion + 15; ++sum)
+            for (int i = -ctx.viewWidthRegion - 2; i <= ctx.viewWidthRegion + 2; ++i)
+            {
+                const int ix = cameraCell.x + i + (sum / 2);
+                const int iy = cameraCell.y - i + (sum - sum / 2);
+                if (ctx.battleMap.isOutLine(ix, iy)) continue;
+                const auto& cell = kitPlan->at(ix, iy);
+                if (!cell.ground.valid()) continue;
+                const auto p = ctx.battleMap.pos45To90(ix, iy);
+                const int sx = renderWorldX(p.x);
+                const int sy = renderWorldY(p.y / 2.0);
+                drawKitGround(cell.ground, sx, sy);
+                drawKitGround(cell.groundOverlay, sx, sy);
+                drawKitGround(cell.groundSecondaryOverlay, sx, sy);
+            }
+        info.animationPhase = 0;
+        for (const auto& tile : kitPlan->groundAnimations)
+        {
+            const auto p = ctx.battleMap.pos45To90(tile.cell.x, tile.cell.y);
+            if (is_visible_world(p.x, p.y / 2.0))
+            {
+                drawKitGround(tile.sprite, renderWorldX(p.x), renderWorldY(p.y / 2.0));
+            }
+        }
+    }
+    else if (auto earth_tex = engine->getTexture("earth_base"))
+    {
+        SDL_SetTextureScaleMode(earth_tex, SDL_SCALEMODE_PIXELART);
+        Color c = { 255, 255, 255, 255 };
+        engine->setColor(earth_tex, c);
+        int earthTextureW = COORD_COUNT * TILE_W * 2;
+        int earthTextureH = COORD_COUNT * TILE_H * 2;
+        Engine::getTextureSize(earth_tex, earthTextureW, earthTextureH);
+        const int earthOffsetX = std::max(0, (earthTextureW - COORD_COUNT * TILE_W * 2) / 2);
+        const int earthOffsetY = std::max(0, (earthTextureH - COORD_COUNT * TILE_H * 2) / 2);
+        Rect earth_src = baseRect0;
+        Rect earth_dst = { rect1.x, rect1.y, baseRect0.w, baseRect0.h };
+        earth_src.y += TILE_H * 2;
+        if (earth_src.x < 0)
+        {
+            earth_dst.x -= earth_src.x;
+            earth_src.x = 0;
+        }
+        if (earth_src.y < 0)
+        {
+            earth_dst.y -= earth_src.y;
+            earth_src.y = 0;
+        }
+        if (earth_src.x + earth_src.w > COORD_COUNT * TILE_W * 2)
+        {
+            earth_dst.w -= (earth_src.x + earth_src.w - COORD_COUNT * TILE_W * 2);
+            earth_src.w = COORD_COUNT * TILE_W * 2 - earth_src.x;
+        }
+        if (earth_src.y + earth_src.h > COORD_COUNT * TILE_H * 2)
+        {
+            earth_dst.h -= (earth_src.y + earth_src.h - COORD_COUNT * TILE_H * 2);
+            earth_src.h = COORD_COUNT * TILE_H * 2 - earth_src.y;
+        }
+        earth_src.x += earthOffsetX;
+        earth_src.y += earthOffsetY;
+        if (earth_src.w > 0 && earth_src.h > 0 && earth_dst.w > 0 && earth_dst.h > 0)
+        {
+            constexpr std::array<Color, 4> whiteCorners{
+                Color{255, 255, 255, 255}, Color{255, 255, 255, 255},
+                Color{255, 255, 255, 255}, Color{255, 255, 255, 255}
+            };
+            constexpr std::array<float, 4> cornerLight{0.25f, 0.0f, 0.0f, 0.0f};
+            engine->renderTextureLight(earth_tex, &earth_src, &earth_dst, whiteCorners, cornerLight);
+        }
+    }
+    else
+    {
+        for (int sum = -ctx.viewSumRegion; sum <= ctx.viewSumRegion + 15; ++sum)
+            for (int i = -ctx.viewWidthRegion; i <= ctx.viewWidthRegion; ++i)
+            {
+                const int ix = cameraCell.x + i + (sum / 2);
+                const int iy = cameraCell.y - i + (sum - sum / 2);
+                const auto p = ctx.battleMap.pos45To90(ix, iy);
+                if (!ctx.battleMap.isOutLine(ix, iy))
+                {
+                    const int num = ctx.battleMap.earthLayer().data(ix, iy) / 2;
+                    if (num > 0)
+                    {
+                        TextureManager::getInstance()->renderTexture("smap", num, renderWorldX(p.x), renderWorldY(p.y / 2.0));
+                    }
+                }
+            }
+    }
+
+    const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
+    const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
+    updateClassicBuildings(ctx, cameraCell);
+
+    std::pmr::vector<BattlePreparedActorSprite> preparedActors(frameMemory);
+    ctx.common.prepareActorSprites(
+        preparedActors, ctx.sceneUnits, ctx.hurtFlashTimers, ctx.isFormationPreview, ctx.battleEnded);
+
+    classic_shadow_casters_.clear();
+    auto appendClassicCaster = [&](TextureWarpper* tex, float footX, float footY, float scale, float opacity,
+        std::optional<int> phase) {
+        if (!tex || opacity <= 0.0f) return;
+        tex->load();
+        const int frameIdx = phase
+            ? TextureManager::cyclicFrameIndex(*tex, animTimeSec, *phase)
+            : 0;
+        auto* rawTex = tex->getTexture(frameIdx);
+        if (!rawTex) return;
+        const Rect src = tex->sourceRect(frameIdx);
+        classic_shadow_casters_.push_back({
+            .texture = rawTex,
+            .srcRect = SDL_Rect{ src.x, src.y, src.w, src.h },
+            .footX = footX,
+            .footY = footY,
+            .dx = static_cast<float>(tex->dx),
+            .dy = static_cast<float>(tex->dy),
+            .scaledW = static_cast<float>(tex->w) * scale,
+            .scaledH = static_cast<float>(tex->h) * scale,
+            .opacity = opacity,
+        });
+    };
+    for (const auto& b : classic_buildings_)
+    {
+        if (!b.castsSilhouette || !b.tex) continue;
+        appendClassicCaster(
+            b.tex,
+            static_cast<float>(renderWorldX(b.p.x)),
+            static_cast<float>(renderWorldY(b.p.y / 2.0)),
+            b.scale,
+            static_cast<float>(b.alpha) / 255.0f,
+            b.animationPhase);
+    }
+    for (const auto& actor : preparedActors)
+    {
+        if (!actor.castsShadow) continue;
+        appendClassicCaster(
+            actor.tex,
+            static_cast<float>(renderWorldX(actor.position.x)),
+            static_cast<float>(renderWorldY(BattleSceneRenderCommon::renderGroundY(actor.position))),
+            1.0f,
+            1.0f,
+            std::nullopt);
+    }
+    ctx.atmosphere.updateCastShadows(
+        ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion, ctx.viewSumRegion);
+    ctx.atmosphere.drawClassicGroundLighting(
+        engine, ctx.battleMap.biomeKitPlan(), baseRect0, rect1, w, h, atmosphereTimeSec, classic_shadow_casters_);
+
+    for (const auto& area : ctx.areaEffects.areas)
+    {
+        auto* texture = battleCommonVfxTexture(battleAreaCommonVfx(area.style),
+            std::max(0, ctx.areaEffects.frame - area.createdFrame));
+        if (!texture)
+        {
+            continue;
+        }
+        const double diameter = 2.0 * area.radiusTiles * area.tileWidth;
+        const double centerY = area.center.y / 2.0;
+        const int left = renderWorldX(area.center.x - diameter / 2.0);
+        const int right = renderWorldX(area.center.x + diameter / 2.0);
+        const int top = renderWorldY(centerY - diameter / 4.0);
+        const int bottom = renderWorldY(centerY + diameter / 4.0);
+        TextureManager::getInstance()->renderTexture(
+            texture,
+            left,
+            top,
+            TextureManager::RenderInfo{
+                { 255, 255, 255, 255 },
+                KysChess::Battle::battleAreaVisualAlpha(area, ctx.areaEffects.frame),
+            },
+            std::max(1, right - left),
+            std::max(1, bottom - top));
+    }
+
+    drawClassicFog(ctx, baseRect0, rect1);
+    ctx.common.drawGroundSlams(
+        ctx.sceneUnits,
+        ctx.attackEffects,
+        ctx.groundSlams,
+        ctx.isFormationPreview,
+        [&](Pointf p) -> std::optional<Pointf> {
+            return Pointf{float(renderWorldX(p.x)), float(renderWorldY(BattleSceneRenderCommon::renderGroundY(p)))};
+        },
+        frameMemory);
+
+    auto& draw_infos = classic_draw_infos_;
+    draw_infos = classic_buildings_;
+    for (const auto& actor : preparedActors)
+    {
+        const auto& unit = *actor.unit;
+        ClassicDrawInfo info;
+        info.unitId = actor.castsShadow ? unit.id : -1;
+        info.tex = actor.tex;
+        info.p = actor.position;
+        info.color = actor.color;
+        info.alpha = 255;
+        info.white = actor.white;
+        if (!actor.castsShadow)
+        {
+            info.corpse = true;
+            info.rot = actor.faceTowards >= 2 ? 90 : 270;
+        }
+        info.shadow = 1;
+        draw_infos.emplace_back(std::move(info));
+    }
+
+    for (const auto& echo : ctx.roleEchoEffects)
+    {
+        const auto render = BattleSceneRenderCommon::roleEchoRenderState(ctx.sceneUnits, echo);
+        if (!render || !ctx.common.unitVisibleInFog(ctx.sceneUnits, echo.SourceUnitId, ctx.isFormationPreview))
+        {
+            continue;
+        }
+        const auto& presentation = ctx.sceneUnits.requirePresentation(echo.SourceUnitId);
+        ClassicDrawInfo info;
+        info.p = render->position;
+        info.tex = BattleSceneRenderCommon::fightGroupTexture(
+            presentation.fightGroup,
+            BattleSceneRenderMath::calRenderUnitPic(
+                presentation.fightFrames,
+                render->facing,
+                echo.ActType,
+                echo.Frame));
+        if (!info.tex)
+        {
+            continue;
+        }
+        info.color = battleRoleEchoTint();
+        info.alpha = static_cast<uint8_t>(std::clamp(battleRoleEchoRenderAlpha(echo), 0, 255));
+        draw_infos.emplace_back(std::move(info));
+    }
+
+    for (const auto& ae : ctx.attackEffects)
+    {
+        Pointf effect_pos = ae.Pos;
+        if (ae.FollowUnitId >= 0)
+        {
+            effect_pos = ctx.sceneUnits.requireRuntimeUnit(ae.FollowUnitId).motion.position + ae.Pos;
+        }
+        if (!is_visible_world(effect_pos.x, effect_pos.y / 2.0)
+            || !ctx.common.effectVisibleInFog(ctx.sceneUnits, ae, effect_pos, ctx.isFormationPreview))
+        {
+            continue;
+        }
+        int frame = 0;
+        if (ae.TotalEffectFrame > 0)
+        {
+            frame = ae.Frame % ae.TotalEffectFrame;
+        }
+        if (battleAttackUsesDirectionalSprite(ae) || !ae.CommonVfx) continue;
+        auto* texture = battleCommonVfxTexture(*ae.CommonVfx, frame);
+        if (!texture)
+        {
+            continue;
+        }
+        for (const auto& sample : battleAttackSpriteSamples(ae, effect_pos))
+        {
+            if (!ctx.common.effectVisibleInFog(ctx.sceneUnits, ae, sample.position, ctx.isFormationPreview)) continue;
+            ClassicDrawInfo info;
+            info.tex = texture;
+            info.p = sample.position;
+            info.color = ae.Tint;
+            info.alpha = sample.alpha;
+            info.emissive = true;
+            info.shadow = 0;
+            draw_infos.push_back(std::move(info));
+        }
+    }
+
+    auto sort_building = [](const ClassicDrawInfo& d1, const ClassicDrawInfo& d2)
+    {
+        const auto& p1 = d1.p;
+        const auto& p2 = d2.p;
+        if (p1.y != p2.y)
+        {
+            return p1.y < p2.y;
+        }
+        return p1.x < p2.x;
+    };
+    std::stable_sort(draw_infos.begin(), draw_infos.end(), sort_building);
+
+    // Shadows (corpses and software-renderer fallback when the silhouette shadow buffer is unavailable)
+    for (auto& d : draw_infos)
+    {
+        if (d.shadow && (d.corpse || !ctx.atmosphere.usesSilhouetteShadows()))
+        {
+            d.tex->load();
+            if (d.tex->getTexture())
+            {
+                double scalex = 1, scaley = 0.3;
+                int yd = d.tex->dy * 0.7;
+                if (d.rot)
+                {
+                    scalex = 0.3;
+                    scaley = 1;
+                    yd = d.tex->dy * 0.1;
+                }
+                double shadowY = d.p.y / 2.0 + yd;
+                if (d.corpse)
+                {
+                    shadowY = corpseShadowY(d.p, *d.tex);
+                }
+                Point shadowRenderPosition = rotatedAnchorRenderPosition(
+                    *d.tex,
+                    renderWorldX(d.p.x),
+                    renderWorldY(shadowY),
+                    scalex,
+                    scaley,
+                    static_cast<double>(d.rot));
+                if (d.corpse)
+                {
+                    const Point bodyRenderPosition = rotatedAnchorRenderPosition(
+                        *d.tex,
+                        renderWorldX(d.p.x),
+                        renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)),
+                        CORPSE_BODY_SCALE_X,
+                        CORPSE_BODY_SCALE_Y,
+                        static_cast<double>(d.rot));
+                    shadowRenderPosition = corpseShadowRenderPosition(
+                        *d.tex,
+                        bodyRenderPosition,
+                        CORPSE_BODY_SCALE_X,
+                        CORPSE_BODY_SCALE_Y,
+                        scalex,
+                        scaley);
+                    shadowRenderPosition.y += static_cast<int>(d.tex->dy * CORPSE_SHADOW_Y_OFFSET_RATIO);
+                }
+                TextureManager::getInstance()->renderTexture(d.tex, shadowRenderPosition.x, shadowRenderPosition.y,
+                    TextureManager::RenderInfo{ { 32, 32, 32, 255 }, uint8_t(d.alpha / 2), scalex, scaley, double(d.rot) });
+            }
+        }
+    }
+    const bool fogActive = ctx.common.fogOfWarActive();
+    const auto& fog = ctx.common.fog();
+    for (auto& d : draw_infos)
+    {
+        d.tex->load();
+        if (!d.tex->getTexture())
+        {
+            continue;
+        }
+
+        double scaley = 1;
+        if (fogActive && d.shadow == 0 && d.unitId < 0 && !d.emissive)
+            d.color = fog.spriteLight(d.p, d.color);
+        if (d.rot)
+        {
+            scaley = CORPSE_BODY_SCALE_X;
+        }
+        const double scalex = scaley * d.scale;
+        const double zoomY = (d.rot ? CORPSE_BODY_SCALE_Y : 1.0) * d.scale;
+        Point renderPosition = rotatedAnchorRenderPosition(
+            *d.tex,
+            renderWorldX(d.p.x),
+            renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)),
+            scalex,
+            zoomY,
+            d.rot);
+        if (d.emissive)
+        {
+            const auto anchored = BattleSceneRenderMath::directionalSpriteRenderPosition(
+                {float(renderWorldX(d.p.x)), float(renderWorldY(BattleSceneRenderCommon::renderGroundY(d.p)))},
+                {float(d.tex->w), float(d.tex->h)}, {float(d.tex->dx), float(d.tex->dy)},
+                {float(scalex), float(zoomY)}, 0);
+            renderPosition = {int(std::round(anchored.x)), int(std::round(anchored.y))};
+        }
+        TextureManager::getInstance()->renderTexture(d.tex,
+            renderPosition.x,
+            renderPosition.y,
+            TextureManager::RenderInfo{
+                .c = d.color,
+                .alpha = d.alpha,
+                .zoom_x = scalex,
+                .zoom_y = zoomY,
+                .angle = static_cast<double>(d.rot),
+                .white = d.white,
+                .animationPhase = d.animationPhase,
+            });
+        if (!d.emissive && !d.corpse && d.white == 0)
+        {
+            const int litFrame = d.animationPhase
+                ? TextureManager::cyclicFrameIndex(*d.tex, animTimeSec, *d.animationPhase)
+                : 0;
+            ctx.lightingRenderer.drawClassicActor(*d.tex, fog, d.p,
+                {float(renderPosition.x), float(renderPosition.y)}, d.alpha, d.scale, litFrame);
+        }
+    }
+
+    ctx.atmosphere.drawSceneOverlay(
+        engine,
+        w,
+        h,
+        static_cast<float>(baseRect0.x - rect1.x),
+        static_cast<float>(baseRect0.y - rect1.y),
+        atmosphereTimeSec,
+        Rect{ rect1.x, rect1.y, baseRect0.w, baseRect0.h });
+
+    for (const auto& unit : ctx.sceneUnits.runtimeUnits())
+    {
+        if (ctx.common.unitVisibleInFog(ctx.sceneUnits, unit.id, ctx.isFormationPreview)
+            && is_visible_world(unit.motion.position.x, unit.motion.position.y / 2.0))
+        {
+            BattleSceneHud::collectRoleStatusBars(
+                unit,
+                renderWorldX(unit.motion.position.x),
+                renderWorldY(unit.motion.position.y / 2.0) + ROLE_STATUS_BAR_Y,
+                ctx.activeRuntimeSession,
+                ctx.statusBarDraws);
+        }
+    }
+    engine->renderSquareTextures(ctx.statusBarDraws);
+
+    const int ui_w = engine->getUIWidth();
+    const int ui_h = engine->getUIHeight();
+    const std::optional<Rect> zoomSource = ctx.closeUpActive
+        ? std::optional{BattleSceneRenderMath::classicZoomSourceRect(baseRect0, rect0, rect1, w, h)}
+        : std::nullopt;
+    const Rect activeSceneSource = zoomSource.value_or(Rect{0, 0, w, h});
+    const auto overlay = BattleSceneRenderMath::makeClassicOverlayTransform(
+        baseRect0, rect1, activeSceneSource, ui_w, ui_h);
+    const float sizeScale = overlay.scale.x;
+
+    std::pmr::vector<BattleAirTearingRing> rings(frameMemory);
+    rings.reserve(ctx.airTearing.waves().size());
+    for (const auto& wave : ctx.airTearing.waves())
+    {
+        if (!ctx.common.visibleInFog(wave.position, ctx.isFormationPreview)
+            && (wave.targetUnitId < 0
+                || !ctx.common.unitVisibleInFog(ctx.sceneUnits, wave.targetUnitId, ctx.isFormationPreview)))
+        {
+            continue;
+        }
+        const auto center = overlay.worldToUi(wave.position.x, BattleSceneRenderCommon::renderGroundY(wave.position));
+        rings.push_back(BattleAirTearing::project(wave, {center.x, center.y}, sizeScale));
+    }
+    BattleSceneRenderCommon::renderRefractedBattleScene(rings, ctx.airTearingMesh, frameMemory, zoomSource);
+
+    const auto projectUiPoint = [&](Pointf position) -> Pointf
+    {
+        const auto p = overlay.worldToUi(position.x, BattleSceneRenderCommon::renderGroundY(position));
+        return {p.x, p.y};
+    };
+    ctx.common.drawWugongEffects(
+        ctx.sceneUnits,
+        ctx.statusVfx,
+        ctx.attackEffects,
+        ctx.isFormationPreview,
+        [&](Pointf position, Pointf direction) -> std::optional<BattleVfxProjection>
+        {
+            return BattleVfxProjection{projectUiPoint(position),
+                BattleSceneRenderMath::projectedProjectileAngle({0, 0}, {direction.x, direction.y * .5f}), sizeScale};
+        },
+        projectUiPoint,
+        frameMemory);
+
+    for (const auto& info : draw_infos)
+    {
+        if (info.unitId < 0) continue;
+        const auto anchor = overlay.worldToUi(info.p.x, BattleSceneRenderCommon::renderGroundY(info.p));
+        // Action sprites contain large transparent margins and weapon VFX; hit bounds cover only the unit body.
+        const float height = std::min(128.0f, float(info.tex->dy));
+        ctx.pieceHitTargets.push_back({info.unitId,
+            {anchor.x - 36 * overlay.scale.x,
+                anchor.y - height * overlay.scale.y,
+                72 * overlay.scale.x, (height + 8) * overlay.scale.y}});
+    }
+
+    // Text effects (damage numbers etc.) - deferred for crisp rendering
+    std::pmr::vector<BattleFloatingTextDraw> textLabels(frameMemory);
+    textLabels.reserve(ctx.textEffects.size());
+    for (auto it = ctx.textEffects.rbegin(); it != ctx.textEffects.rend(); ++it)
+    {
+        const auto& text = *it;
+        const auto position = text.FollowUnitId >= 0 && ctx.sceneUnits.requireRuntimeUnit(text.FollowUnitId).alive
+            ? ctx.sceneUnits.presentationPosition(text.FollowUnitId) : text.Pos;
+        if (text.FollowUnitId >= 0
+            ? !ctx.common.unitVisibleInFog(ctx.sceneUnits, text.FollowUnitId, ctx.isFormationPreview)
+            : !ctx.common.visibleInFog(position, ctx.isFormationPreview))
+        {
+            continue;
+        }
+        const int rise = text.Type == 0 ? text.Frame : 0;
+        const auto anchor = overlay.worldToUi(position.x,
+            BattleSceneRenderCommon::renderGroundY(position) - BattleSceneRenderMath::paperFloatingTextAnchorZ());
+        textLabels.push_back({&text, {anchor.x, anchor.y - float(rise)}, text.Size});
+    }
+    BattleSceneRenderCommon::drawBattleFloatingTexts(textLabels);
+}

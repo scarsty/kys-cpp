@@ -56,15 +56,51 @@ void prepareMovementAgents(BattleRuntimeState& state)
     }
 }
 
+BattleFrameVector<int> buildPhysicsResultIndexByUnitId(
+    std::span<const BattleFrameMovementPhysicsUnitResult> physicsResults,
+    std::pmr::memory_resource* frameMemoryResource)
+{
+    int maxUnitId = -1;
+    for (const auto& result : physicsResults)
+    {
+        maxUnitId = std::max(maxUnitId, result.unitId);
+    }
+    BattleFrameVector<int> indexByUnitId(
+        static_cast<std::size_t>(maxUnitId + 1),
+        -1,
+        frameMemoryResource);
+    for (int i = 0; i < static_cast<int>(physicsResults.size()); ++i)
+    {
+        const int unitId = physicsResults[i].unitId;
+        assert(unitId >= 0);
+        indexByUnitId[static_cast<std::size_t>(unitId)] = i;
+    }
+    return indexByUnitId;
+}
+
+const BattleFrameMovementPhysicsUnitResult* findPhysicsResultByUnitId(
+    std::span<const BattleFrameMovementPhysicsUnitResult> physicsResults,
+    std::span<const int> physicsIndexByUnitId,
+    int unitId)
+{
+    if (unitId < 0 || static_cast<std::size_t>(unitId) >= physicsIndexByUnitId.size())
+    {
+        return nullptr;
+    }
+    const int index = physicsIndexByUnitId[static_cast<std::size_t>(unitId)];
+    return index >= 0 ? &physicsResults[static_cast<std::size_t>(index)] : nullptr;
+}
+
 BattleMovementPlanInput makeFrameMovementPlanInput(
     BattleRuntimeState& state,
     std::span<const BattleFrameMovementPhysicsUnitResult> physicsResults,
+    std::span<const int> physicsIndexByUnitId,
     std::pmr::memory_resource* frameMemoryResource)
 {
     BattleMovementPlanInput input(frameMemoryResource);
     input.frame = state.movement.frame;
     input.config = state.movement.config;
-    input.terrainCellSource = &state.movement.terrainCells;
+    input.terrainSource = &state.movement.terrain;
     input.terrainLayout = state.movement.terrainLayout;
     input.pathState = &state.movement.pathState;
     input.movementReservations = std::move(state.movement.movementReservations);
@@ -80,17 +116,14 @@ BattleMovementPlanInput makeFrameMovementPlanInput(
         movementUnit.speed = static_cast<double>(
             effectAndAreaAdjustedSpeed(state, runtimeUnit.id, runtimeUnit.stats.speed))
             / BattleRuntimeMoveSpeedDivisor;
-        const auto postPhysicsIt = std::find_if(
-            physicsResults.begin(),
-            physicsResults.end(),
-            [&](const BattleFrameMovementPhysicsUnitResult& result)
-            {
-                return result.unitId == runtimeUnit.id;
-            });
-        if (postPhysicsIt != physicsResults.end())
+        const auto* postPhysics = findPhysicsResultByUnitId(
+            physicsResults,
+            physicsIndexByUnitId,
+            runtimeUnit.id);
+        if (postPhysics)
         {
-            movementUnit.position = postPhysicsIt->state.position;
-            movementUnit.velocity = postPhysicsIt->state.velocity;
+            movementUnit.position = postPhysics->state.position;
+            movementUnit.velocity = postPhysics->state.velocity;
         }
         movementUnit.canAttack = runtimeUnit.animation.cooldown == 0;
         movementUnit.canRepositionDuringCooldown = runtimeUnit.animation.cooldown > 0
@@ -101,9 +134,7 @@ BattleMovementPlanInput makeFrameMovementPlanInput(
         }
         movementUnit.taXue = CoreDetail::runtimeDashAttackEnabled(state, runtimeUnit.id);
         const auto& agent = record.movement;
-        const auto& physics = postPhysicsIt != physicsResults.end()
-            ? postPhysicsIt->state
-            : agent.physics;
+        const auto& physics = postPhysics ? postPhysics->state : agent.physics;
         movementUnit.targetId = agent.targetId;
         movementUnit.assignedSlot = agent.assignedSlot;
         movementUnit.slotSwitchCooldownRemaining = agent.slotSwitchCooldownRemaining;
@@ -127,9 +158,9 @@ BattleMovementPhysicsCollisionWorld makeMovementPhysicsCollisionWorld(
 {
     BattleMovementPhysicsCollisionWorld collision(frameMemoryResource);
     collision.tileWidth = state.movementPhysics.terrain.tileWidth;
-    collision.coordCount = state.movementPhysics.terrain.coordCount;
+    collision.coordCount = state.movement.terrain.coordCount;
     collision.defaultSeparationDistance = state.movementPhysics.terrain.defaultSeparationDistance;
-    collision.walkableCellSource = &state.movementPhysics.terrain.walkableByCell;
+    collision.terrainSource = &state.movement.terrain;
     collision.units.reserve(state.units.size());
     for (const auto& record : state.units.all())
     {
@@ -158,13 +189,13 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
     {
         return physicsResults;
     }
-    if (state.movementPhysics.terrain.walkableByCell.empty())
+    if (state.movement.terrain.empty())
     {
         return physicsResults;
     }
 
     assert(state.movementPhysics.terrain.tileWidth > 0.0);
-    assert(state.movementPhysics.terrain.coordCount > 0);
+    assert(state.movement.terrain.coordCount > 0);
     assert(state.movementPhysics.terrain.defaultSeparationDistance > 0.0);
 
     auto collision = makeMovementPhysicsCollisionWorld(state, frameMemoryResource);
@@ -211,18 +242,10 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
         physicsInput.currentPosition = unit.motion.position;
         physicsInput.actionDashActive = actionDashActive;
         physicsInput.unitAlive = unit.alive;
-        BattleUnitState movementSnapshot;
-        movementSnapshot.taXue = CoreDetail::runtimeDashAttackEnabled(state, unit.id);
-        movementSnapshot.velocity = result.state.velocity;
-        movementSnapshot.dashFramesRemaining = result.state.movementDashFrames;
-        movementSnapshot.dashCooldownRemaining = result.state.movementDashCooldown;
-        movementSnapshot.movementDashSpreadFramesRemaining = result.state.movementDashSpreadFrames;
-        movementSnapshot.postDashRetreatFramesRemaining = result.state.postDashRetreatFrames;
-        movementSnapshot.postDashChaosFramesRemaining = result.state.postDashChaosFrames;
-        movementSnapshot.knockbackFramesRemaining = result.state.knockbackFrames;
-        movementSnapshot.knockbackControlFramesRemaining = result.state.knockbackControlFrames;
         physicsInput.ignoreUnitCollision = !unit.alive
-            || battleMovementTaXueUnstable(movementSnapshot)
+            || battleMovementTaXueUnstable(
+                CoreDetail::runtimeDashAttackEnabled(state, unit.id),
+                result.state)
             || (result.state.knockbackFrames > 0
                 && result.state.knockbackIgnoresUnitCollision);
 
@@ -250,6 +273,7 @@ BattleFrameVector<BattleFrameMovementPhysicsUnitResult> computeMovementPhysics(
 BattleTickResult commitFrameMovement(
     BattleRuntimeState& state,
     std::span<const BattleFrameMovementPhysicsUnitResult> physicsResults,
+    std::span<const int> physicsIndexByUnitId,
     BattleTickResult movement)
 {
     state.movement.frame = movement.frame;
@@ -284,7 +308,7 @@ BattleTickResult commitFrameMovement(
         state.units.require(physicsResult.unitId).commitFrozenPhysicsFrames(physicsResult.frozenFrames);
     }
 
-    if (state.movementPhysics.terrain.walkableByCell.empty())
+    if (state.movement.terrain.empty())
     {
         return movement;
     }
@@ -298,15 +322,11 @@ BattleTickResult commitFrameMovement(
         const auto action = decision.action;
 
         auto& physics = state.units.require(unitId).movement.physics;
-        const auto physicsResultIt = std::find_if(
-            physicsResults.begin(),
-            physicsResults.end(),
-            [&](const BattleFrameMovementPhysicsUnitResult& result)
-            {
-                return result.unitId == unitId;
-            });
-        const bool wasActionDashActive = physicsResultIt != physicsResults.end()
-            && physicsResultIt->actionDashActive;
+        const auto* physicsResult = findPhysicsResultByUnitId(
+            physicsResults,
+            physicsIndexByUnitId,
+            unitId);
+        const bool wasActionDashActive = physicsResult && physicsResult->actionDashActive;
         if (physics.knockbackFrames > 0 || physics.knockbackControlFrames > 0
             || physics.actionDashFrames > 0 || wasActionDashActive)
         {
@@ -348,12 +368,14 @@ BattleTickResult advanceMotionFrame(
     prepareMovementAgents(state);
     CoreDetail::refreshRuntimeMovementProfiles(state);
     auto physicsResults = computeMovementPhysics(state, frameMemoryResource);
+    auto physicsIndexByUnitId = buildPhysicsResultIndexByUnitId(physicsResults, frameMemoryResource);
     auto movementInput = makeFrameMovementPlanInput(
         state,
         physicsResults,
+        physicsIndexByUnitId,
         frameMemoryResource);
     auto movement = BattleMovementPlanner(std::move(movementInput)).tick();
-    return commitFrameMovement(state, physicsResults, std::move(movement));
+    return commitFrameMovement(state, physicsResults, physicsIndexByUnitId, std::move(movement));
 }
 
 
@@ -587,7 +609,7 @@ BattlePresentationFrame BattleFrameRunner::runFrame(
     CoreDetail::applyLateFrameMpRestores(state, frame);
     for (auto& batch : deferredFrameEffectBatches)
     {
-        frame.queueEffectCommands(std::move(batch.commands));
+        frame.queueEffectCommandBatch(std::move(batch));
     }
     // Periodic auto-ultimates always execute during the deferred effect batch phase.
     CoreDetail::reduceEffectCommandBatches(

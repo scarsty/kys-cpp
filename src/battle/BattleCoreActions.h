@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BattleFrameContext.h"
+#include "BattleEffectAttackCastSystem.h"
 #include "BattleEffectEventBridge.h"
 
 namespace KysChess::Battle::CoreDetail
@@ -63,5 +64,34 @@ void cancelDeadRuntimeActions(BattleRuntimeState& state);
 bool runtimeDashAttackEnabled(BattleRuntimeState& state, int ownerUnitId);
 
 double battleRuntimeUnitAttackSpeed(const BattleRuntimeState& state, int unitId);
+
+void applyPreparedAndPlannedAttackCommands(
+    BattleRuntimeState& state,
+    const BattleCastInput& castInput,
+    BattleCastResult& cast,
+    const BattleEffectCastPreparation& preparation,
+    std::span<const EffectCommand> commands,
+    BattleEffectAttackApplyState& effectAttackState);
+
+void applyCommittedEffectAttackCommands(
+    BattleRuntimeState& state,
+    const BattleCastInput& castInput,
+    std::span<const BattleEffectDispatchResult> committedEffects,
+    std::vector<BattleAttackSpawnRequest>& attackSpawnRequests,
+    BattleEffectAttackApplyState& effectAttackState);
+
+void registerCommittedCastContext(
+    BattleRuntimeState& state,
+    const BattleCastStart& trackedCast,
+    int originalTargetUnitId,
+    EffectResourcesBeforeCastSnapshot resourcesBeforeCast,
+    const BattleCastSkillState& skill,
+    BattleOperationType operationType,
+    std::span<BattleAttackSpawnRequest> attackSpawnRequests);
+
+void stampAndQueueDerivedChildCastAttacks(
+    BattleRuntimeState& state,
+    CastPropagationPolicy propagation,
+    std::vector<BattleAttackSpawnRequest>& requests);
 
 }    // namespace KysChess::Battle::CoreDetail

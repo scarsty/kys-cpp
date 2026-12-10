@@ -86,9 +86,9 @@ inline void configureRuntimeMovement(BattleRuntimeState& state, BattleMovementPl
 {
     state.movement.frame = input.frame;
     state.movement.config = input.config;
-    state.movement.terrainCells = std::move(input.terrainCells);
+    state.movement.terrain = std::move(input.terrain);
     state.movement.terrainLayout = makeBattleMovementTerrainLayout(
-        state.movement.terrainCells,
+        state.movement.terrain,
         state.movement.config.tileWidth);
     state.movement.movementReservations = std::move(input.movementReservations);
     seedRuntimeUnitsFromMovementUnits(state, input.units);

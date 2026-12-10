@@ -1850,7 +1850,7 @@ TEST_CASE("BattleFrameRunner_CappedDashAndNearReleaseResetPreserveFiveStepForwar
         state.movementPhysics.terrain.tileWidth = 50.0;
         state.movementPhysics.terrain.coordCount = 64;
         state.movementPhysics.terrain.defaultSeparationDistance = 20.0;
-        state.movementPhysics.terrain.walkableByCell.assign(64 * 64, 1);
+        state.movement.terrain.resize(64);
         state.random = BattleRuntimeRandom(1);
         auto casterUnit = runtimeUnit(0, 0, input.unit);
         casterUnit.stats.speed = 0;
@@ -1980,7 +1980,7 @@ TEST_CASE("BattleFrameRunner_UnitKilledMidDashClearsDashMomentumAndFollowsDeathK
     state.movementPhysics.terrain.tileWidth = 50.0;
     state.movementPhysics.terrain.coordCount = 64;
     state.movementPhysics.terrain.defaultSeparationDistance = 20.0;
-    state.movementPhysics.terrain.walkableByCell.assign(64 * 64, 1);
+    state.movement.terrain.resize(64);
     state.random = BattleRuntimeRandom(1);
 
     auto casterUnit = runtimeUnit(0, 0, input.unit);

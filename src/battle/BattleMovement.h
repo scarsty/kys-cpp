@@ -11,10 +11,13 @@
 namespace KysChess::Battle
 {
 
+struct BattleMovementPhysicsState;
+
 bool battleMovementTaXueUnstable(const BattleUnitState& unit);
+bool battleMovementTaXueUnstable(bool taXue, const BattleMovementPhysicsState& physics);
 
 BattleMovementTerrainLayout makeBattleMovementTerrainLayout(
-    const std::vector<BattleTerrainCell>& terrainCells,
+    const BattleTerrainGrid& terrain,
     double tileWidth);
 
 class BattleMovementPlanner

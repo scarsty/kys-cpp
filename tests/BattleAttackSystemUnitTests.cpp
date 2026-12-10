@@ -217,11 +217,11 @@ TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attac
     for (const auto& event : first)
     {
         if (event.type != BattleAttackEventType::Hit) continue;
-        CHECK((event.position - units.requireCore(event.unitId).motion.position).norm() == Catch::Approx(0));
+        CHECK((event.payload.position - units.requireCore(event.unitId).motion.position).norm() == Catch::Approx(0));
         std::vector<BattleVisualEvent> visual;
         appendVisualEvents(event, world, 1, visual);
         REQUIRE(visual.size() == 1);
-        CHECK((visual.front().position - event.position).norm() == Catch::Approx(0));
+        CHECK((visual.front().position - event.payload.position).norm() == Catch::Approx(0));
     }
     CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 4));
     CHECK_FALSE(hasEvent(first, BattleAttackEventType::Hit, 10, 5));
@@ -237,31 +237,31 @@ TEST_CASE("Qi fronts contact every enemy swept in the fan once", "[battle][attac
 TEST_CASE("Hit potency combines follow-up strength, travel and chain falloff before capping proc odds", "[battle][attack][potency]")
 {
     BattleAttackEvent hit;
-    hit.totalFrame = 20;
-    hit.attackForm = BattleAttackForm::Ring;
+    hit.payload.totalFrame = 20;
+    hit.payload.attackForm = BattleAttackForm::Ring;
     hit.travelDecayPct = 80;
     for (const auto [strength, frame, expectedChance] : {
              std::tuple{100, 0, 15.0}, {130, 0, 15.0}, {130, 20, 3.9},
              {100, 20, 3.0}, {20, 20, 0.6}, {0, 10, 0.0}})
     {
-        hit.strengthPct = strength;
+        hit.payload.strengthPct = strength;
         hit.frame = frame;
         hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
         CHECK(hit.provenance.hitProcChancePct(15) == Catch::Approx(expectedChance));
     }
-    hit.attackForm = BattleAttackForm::Chain;
+    hit.payload.attackForm = BattleAttackForm::Chain;
     hit.travelDecayPct = 30;
     hit.frame = 10;
-    hit.strengthPct = 20;
-    hit.bounceDamageReductionPct = 25;
+    hit.payload.strengthPct = 20;
+    hit.payload.bounceDamageReductionPct = 25;
     CHECK(hit.hitPotencyBasisPoints() == 1275);
     hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
     CHECK(hit.provenance.hitProcChancePct(150) == Catch::Approx(12.75));
     CHECK(hit.provenance.hitProcChancePct(-10) == 0.0);
-    hit.strengthPct = 30'000'000;
-    hit.bounceDamageReductionPct = 0;
+    hit.payload.strengthPct = 30'000'000;
+    hit.payload.bounceDamageReductionPct = 0;
     hit.frame = 1;
-    hit.totalFrame = 10;
+    hit.payload.totalFrame = 10;
     hit.provenance.hitPotencyBasisPoints = hit.hitPotencyBasisPoints();
     CHECK(hit.provenance.hitPotencyBasisPoints == 2'910'000'000LL);
     CHECK(hit.provenance.hitProcChancePct(15) == 15.0);
@@ -300,8 +300,8 @@ TEST_CASE("Radial qi reaches all directions at its advancing front", "[battle][a
     for (const auto& event : first)
         if (event.type == BattleAttackEventType::Hit)
         {
-            CHECK(event.attackForm == BattleAttackForm::Ring);
-            CHECK(event.velocity.norm() == Catch::Approx(step));
+            CHECK(event.payload.attackForm == BattleAttackForm::Ring);
+            CHECK(event.payload.velocity.norm() == Catch::Approx(step));
             CHECK(event.trackingProjectileSpeed == Catch::Approx(100));
         }
     const auto second = world.tick(units);
@@ -573,17 +573,17 @@ TEST_CASE("BattleAttackSystem_SpawnEmitsVisualPayloadWithoutScenePointers", "[ba
 
     CHECK(event.type == BattleAttackEventType::AttackSpawned);
     CHECK(event.attackId == 0);
-    CHECK(event.sourceUnitId == 1);
+    CHECK(event.payload.attackSourceUnitId == 1);
     CHECK(event.unitId == 2);
-    CHECK(event.preferredTargetUnitId == 2);
-    CHECK(event.skillId == 101);
-    CHECK(event.operationType == BattleOperationType::RangedProjectile);
-    CHECK(event.visualEffectId == 33);
-    CHECK(event.position.x == 10.0f);
-    CHECK(event.position.y == 20.0f);
-    CHECK(event.velocity.x == 3.0f);
-    CHECK(event.velocity.y == 4.0f);
-    CHECK(event.totalFrame == 30);
+    CHECK(event.payload.preferredTargetUnitId == 2);
+    CHECK(event.payload.skillId == 101);
+    CHECK(event.payload.operationType == BattleOperationType::RangedProjectile);
+    CHECK(event.payload.visualEffectId == 33);
+    CHECK(event.payload.position.x == 10.0f);
+    CHECK(event.payload.position.y == 20.0f);
+    CHECK(event.payload.velocity.x == 3.0f);
+    CHECK(event.payload.velocity.y == 4.0f);
+    CHECK(event.payload.totalFrame == 30);
 }
 
 TEST_CASE("BattleAttackSystem_SpawnAllowsDerivedProjectileAttackerToDifferFromCastOwner",
@@ -608,9 +608,9 @@ TEST_CASE("BattleAttackSystem_SpawnAllowsDerivedProjectileAttackerToDifferFromCa
 
     const auto event = world.spawn(std::move(request), lifecycle);
 
-    CHECK(event.sourceUnitId == 7);
+    CHECK(event.payload.attackSourceUnitId == 7);
     CHECK(event.provenance.cast.sourceUnitId == 1);
-    CHECK(event.preferredTargetUnitId == 2);
+    CHECK(event.payload.preferredTargetUnitId == 2);
 }
 
 TEST_CASE("BattleAttackSystem_HitEventCarriesDamageRequestPayload", "[battle][attack][unit]")
@@ -652,27 +652,27 @@ TEST_CASE("BattleAttackSystem_HitEventCarriesDamageRequestPayload", "[battle][at
     });
     REQUIRE(hit != events.end());
     CHECK(hit->attackId == 10);
-    CHECK(hit->sourceUnitId == 1);
+    CHECK(hit->payload.attackSourceUnitId == 1);
     CHECK(hit->unitId == 2);
-    CHECK(hit->skillId == 101);
-    CHECK(hit->operationType == BattleOperationType::RangedProjectile);
-    CHECK(hit->scriptedDamage == 33);
-    CHECK(hit->scriptedDamageAppliesModifiers);
-    CHECK(hit->scriptedDamageTriggersDefenseEffects);
-    CHECK(hit->scriptedStunFrames == 12);
-    CHECK(hit->scriptedBleedStacks == 4);
+    CHECK(hit->payload.skillId == 101);
+    CHECK(hit->payload.operationType == BattleOperationType::RangedProjectile);
+    CHECK(hit->payload.scriptedDamage == 33);
+    CHECK(hit->payload.scriptedDamageAppliesModifiers);
+    CHECK(hit->payload.scriptedDamageTriggersDefenseEffects);
+    CHECK(hit->payload.scriptedStunFrames == 12);
+    CHECK(hit->payload.scriptedBleedStacks == 4);
     CHECK(hit->executeCanHitInvincible);
-    CHECK(hit->strengthPct == 175);
-    CHECK(hit->suppressNearbyTrackingProjectileProc);
+    CHECK(hit->payload.strengthPct == 175);
+    CHECK(hit->payload.suppressNearbyTrackingProjectileProc);
     CHECK_FALSE(hit->provenance.mainProjectile);
-    CHECK(hit->track);
+    CHECK(hit->payload.track);
     CHECK(hit->provenance.sharedHitGroupId == 17);
-    CHECK(hit->through);
+    CHECK(hit->payload.through);
     CHECK(hit->provenance.cast.ultimate);
     CHECK(hit->frame == 8);
-    CHECK(hit->totalFrame == 30);
-    CHECK(hit->position.x == Catch::Approx(21.0f));
-    CHECK(hit->velocity.x == Catch::Approx(9.0f).margin(0.01));
+    CHECK(hit->payload.totalFrame == 30);
+    CHECK(hit->payload.position.x == Catch::Approx(21.0f));
+    CHECK(hit->payload.velocity.x == Catch::Approx(9.0f).margin(0.01));
 }
 
 TEST_CASE("BattleAttackSystem_HitEventKeepsPreferredTargetSeparateFromContact", "[battle][attack][unit][preferred_target]")
@@ -692,7 +692,7 @@ TEST_CASE("BattleAttackSystem_HitEventKeepsPreferredTargetSeparateFromContact", 
 
     REQUIRE(hit != events.end());
     CHECK(hit->unitId == 2);
-    CHECK(hit->preferredTargetUnitId == 9);
+    CHECK(hit->payload.preferredTargetUnitId == 9);
 }
 
 TEST_CASE("BattleAttackSystem_InvincibleContactEmitsNonDamagingBlockOnce", "[battle][attack][unit]")
@@ -1184,8 +1184,8 @@ TEST_CASE("Conduction bounce deductions use the original basis", "[battle][attac
         for (const auto& event : world.tick(units))
             if (event.type == BattleAttackEventType::Hit)
             {
-                reductions.push_back(event.bounceDamageReductionPct);
-                strengths.push_back(event.strengthPct);
+                reductions.push_back(event.payload.bounceDamageReductionPct);
+                strengths.push_back(event.payload.strengthPct);
             }
     CHECK(reductions == (ultimate ? std::vector<int>{0, 15, 30, 45} : std::vector<int>{0, 25, 50, 75}));
     CHECK(strengths == std::vector<int>{ultimate ? 130 : 100, 100, 100, 100});
@@ -1710,7 +1710,7 @@ TEST_CASE("BattleAttackSystem_PiercingChainUltimateKeepsOpeningHitMultiplier", "
         return event.type == BattleAttackEventType::Hit && event.unitId == 2;
     });
     REQUIRE(firstHit != tickEvents.end());
-    CHECK(firstHit->strengthPct == 130);
+    CHECK(firstHit->payload.strengthPct == 130);
 
     const auto settleFirst = world.settleHit(
         { .attackId = 10, .targetUnitId = 2, .accepted = true, .continuation = BattleHitContinuation::Normal },
@@ -1720,7 +1720,7 @@ TEST_CASE("BattleAttackSystem_PiercingChainUltimateKeepsOpeningHitMultiplier", "
         return event.type == BattleAttackEventType::Hit && event.unitId == 3;
     });
     REQUIRE(secondHit != settleFirst.events.end());
-    CHECK(secondHit->strengthPct == 100);
+    CHECK(secondHit->payload.strengthPct == 100);
 }
 
 TEST_CASE("BattleAttackSystem_WaveOrdersSimultaneousContactsByDistanceBeforeUnitId", "[battle][attack][unit][wave][bounce]")

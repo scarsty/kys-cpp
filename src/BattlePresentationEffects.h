@@ -32,6 +32,7 @@ struct BattleProjectileTrailSample
     float reveal = 1.0f;
 };
 
+inline constexpr float ROLE_STATUS_EFT_Z_OFFSET = 42.0f;
 inline constexpr int BattleProjectileTrailFrames = 6;
 inline constexpr int BattleImpactLightFrames = 8;
 inline constexpr int BattleTextLifetimeFrames = 30;
@@ -47,7 +48,6 @@ struct BattleAttackEffect
     Pointf Pos;
     Pointf Velocity;
     Pointf RenderDirection;
-    Pointf Acceleration;
     Color Tint{ 255, 255, 255, 255 };
     KysChess::Battle::BattleRoleEffectType RoleEffectType = KysChess::Battle::BattleRoleEffectType::Standard;
     int Frame = 0;
@@ -57,7 +57,6 @@ struct BattleAttackEffect
     int FollowUnitId = -1;
     int VisualAttackId = -1;
     int VisualEffectId = -1;
-    int VisualOnly = 0;
     int VisualTeam = -1;
     int Through = 0;
     int SourceUnitId = -1;
@@ -76,12 +75,6 @@ struct BattleAttackEffect
     std::optional<Pointf> CrossCutDirection;
     bool TautCord{};
     int ImpactFrames{ };
-    int SpiralMotion = 0;
-    Pointf SpiralCenter;
-    float SpiralRadius = 0.0f;
-    float SpiralRadiusGrowth = 0.0f;
-    float SpiralAngle = 0.0f;
-    float SpiralAngularVelocity = 0.0f;
 
     int renderTeam() const
     {
@@ -310,20 +303,6 @@ inline int battleRoleEchoRenderAlpha(const BattleRoleEchoEffect& effect)
     return effect.Alpha * (effect.TotalFrame - 1 - frame) / (effect.TotalFrame - 1);
 }
 
-inline void advanceBattleVisualOnlyEffects(std::deque<BattleAttackEffect>& effects)
-{
-    for (auto& effect : effects)
-    {
-        if (effect.VisualOnly)
-        {
-            ++effect.Frame;
-            if (effect.ImpactFrames > 0) --effect.ImpactFrames;
-            for (auto& sample : effect.Trail) ++sample.age;
-            std::erase_if(effect.Trail, [](const auto& sample) { return sample.age >= BattleProjectileTrailFrames; });
-        }
-    }
-}
-
 inline void advanceBattlePresentationEffects(std::deque<BattleAttackEffect>& effects, bool battleFrameAdvanced)
 {
     if (!battleFrameAdvanced)
@@ -331,10 +310,16 @@ inline void advanceBattlePresentationEffects(std::deque<BattleAttackEffect>& eff
         return;
     }
 
-    advanceBattleVisualOnlyEffects(effects);
+    for (auto& effect : effects)
+    {
+        ++effect.Frame;
+        if (effect.ImpactFrames > 0) --effect.ImpactFrames;
+        for (auto& sample : effect.Trail) ++sample.age;
+        std::erase_if(effect.Trail, [](const auto& sample) { return sample.age >= BattleProjectileTrailFrames; });
+    }
     std::erase_if(effects, [](const BattleAttackEffect& effect)
         {
-            return effect.VisualOnly && effect.Frame >= effect.TotalFrame;
+            return effect.Frame >= effect.TotalFrame;
         });
 }
 

@@ -1,3 +1,4 @@
+#include "BattleVariantUtil.h"
 #include "BattleEffectEventBridge.h"
 
 #include "BattleRuntimeUnits.h"
@@ -14,15 +15,6 @@ namespace KysChess::Battle
 
 namespace
 {
-
-template<class... Ts>
-struct Overloaded : Ts...
-{
-    using Ts::operator()...;
-};
-
-template<class... Ts>
-Overloaded(Ts...) -> Overloaded<Ts...>;
 
 EffectSourceBinding pendingRuleBinding(const EffectUnitSnapshot& owner)
 {

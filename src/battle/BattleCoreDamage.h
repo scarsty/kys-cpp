@@ -1,5 +1,7 @@
 #pragma once
 
+#include "BattleCoreLogFormatting.h"
+#include "BattleCoreRescue.h"
 #include "BattleFrameContext.h"
 #include "BattleProjectileEvents.h"
 #include "BattleStatusSystem.h"
@@ -33,19 +35,9 @@ void applyDamageAndLifecycle(
     BattleRuntimeState& state,
     BattleFrameContext& frame);
 
-std::optional<BattleRescueTeleportDelta> applyOpeningRangedReposition(
-    BattleRuntimeState& state, BattleFrameContext& frame, const EffectSourceBinding& binding);
+BattleHealModifierState statusHealModifiers(const BattleRuntimeUnitRecord& record, BattleHealKind kind);
 
 BattleVisualEvent roleEffectEvent(int targetUnitId, int effectId, int durationFrames);
-
-void appendStatusEventLog(
-    std::vector<BattleLogEvent>& logEvents,
-    int sourceUnitId,
-    int targetUnitId,
-    std::string text,
-    BattleStatusSemanticId statusId = BattleStatusSemanticId::None,
-    BattleResourceSemanticId resourceId = BattleResourceSemanticId::None,
-    int amount = 0);
 
 void reserveTrackedProjectileFollowUps(
     BattleRuntimeState& state,
@@ -67,20 +59,6 @@ bool tryAppendFrameDamageTransaction(
     BattleRuntimeState& state,
     std::vector<BattlePendingDamageIntent>& pendingDamage,
     const BattleAcceptedHitSideEffectCommand& command);
-
-void appendHealEventLog(
-    std::vector<BattleLogEvent>& logEvents,
-    int sourceUnitId,
-    int targetUnitId,
-    int amount,
-    std::string text,
-    BattleResourceSemanticId resourceId = BattleResourceSemanticId::HitPoints);
-
-void appendPoisonEffectLogEvents(
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const ApplyStatusEffectCommand& command,
-    const BattleStatusApplyEffectResult& result);
 
 CastWorkToken reserveEffectDamageDescendantWork(
     BattleRuntimeState& state,

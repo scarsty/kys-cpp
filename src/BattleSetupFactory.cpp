@@ -291,9 +291,7 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
         BattlefieldData::CoordinateCount,
         content.attackTags());
     input.rules.maximumFrames = maximumFrames;
-    input.rules.movementCollisionWorld.walkableByCell.assign(
-        BattlefieldData::CoordinateCount * BattlefieldData::CoordinateCount,
-        0);
+    input.terrain.resize(BattlefieldData::CoordinateCount, false);
     const auto& balance = content.balance();
     input.setup.talentBattleSeed = prepared.talentBattleSeed;
     input.setup.comboModifiersByTeam = prepared.comboModifiersByTeam;
@@ -473,10 +471,8 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
         {
             const auto position = terrain.worldPosition(x, y);
             const bool walkable = terrain.canWalk(x, y);
-            input.terrainCells.push_back({position, walkable});
+            input.terrain.setCell(x, y, position, walkable);
             input.rescueCells.push_back({x, y, walkable, false, -1, position});
-            input.rules.movementCollisionWorld.walkableByCell[
-                static_cast<std::size_t>(y * BattlefieldData::CoordinateCount + x)] = walkable ? 1 : 0;
         }
     }
     return input;

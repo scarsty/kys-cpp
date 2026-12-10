@@ -49,7 +49,7 @@ struct BattleScenarioFrameDigest
 inline BattleRuntimeRulesConfig scenarioRules()
 {
     auto rules = makeHadesBattleRuntimeRules(ScenarioTileWidth, ScenarioCoordCount);
-    rules.movementCollisionWorld.walkableByCell.assign(ScenarioCoordCount * ScenarioCoordCount, 1);
+    rules.movementCollisionWorld.terrain.resize(ScenarioCoordCount);
     rules.castConfig.minimumFacingNorm = ScenarioMinimumVectorNorm;
     return rules;
 }

@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <type_traits>
 #include <variant>
@@ -12,458 +13,176 @@
 namespace KysChess
 {
 
-struct HeadlessBattleStatusContributionDigest
-{
-    BattleStatusKind kind{};
-    std::optional<Battle::StatusProducerKey> producer;
-    std::optional<Battle::StatusProducerFamilyKey> producerFamily;
-    std::optional<int> familyLocalLimit;
-    std::optional<ChessSha256> behaviorFingerprint;
-    std::vector<EffectRuleRuntimeState> behaviorRuntime;
-    int sourceUnitId = -1;
-    int remainingFrames{};
-    int maximumFrames{};
-    int stacks = 1;
-    std::optional<Battle::BattleStatusEffectOrigin> origin;
-    std::uint64_t appliedSequence{};
-};
-
-struct HeadlessBattleStatusDigest
-{
-    int unitId = -1;
-    int freezeReductionPct{};
-    int shieldFreezeResPct{};
-    int controlImmunityFrames{};
-    int statusShield{};
-    int staggerShield{};
-    std::uint64_t nextStatusSequence = 1;
-    std::vector<HeadlessBattleStatusContributionDigest> statuses;
-};
-
-struct HeadlessBattleDigestUnit
-{
-    int id{};
-    int realRoleId{};
-    int team{};
-    bool alive{};
-    int feignedDeathFrames{};
-    Battle::BattleUnitVitals vitals;
-    int shield{};
-    int invincible{};
-    Battle::BattleUnitStats stats;
-    int star{};
-    int chessInstanceId{};
-    std::optional<Battle::BattleMeleeGuard> meleeGuard;
-};
-
-struct HeadlessBattleAreaDigest
-{
-    int id = -1;
-    EffectSourceBinding source;
-    int sourceTeam{};
-    Battle::BattleAreaGeometry geometry;
-    Battle::BattleAreaAnchorKind anchorKind{};
-    float anchorX{};
-    float anchorY{};
-    float anchorZ{};
-    int anchorSourceUnitId = -1;
-    int createdFrame{};
-    int expiresFrameExclusive{};
-    AreaSourceDeathPolicy sourceDeath{};
-    Battle::BattleAreaMergeKey mergeKey;
-    AreaMergePolicy merge{};
-    std::vector<AreaModifier> modifiers;
-};
-
-struct HeadlessBattleAreaStateDigest
-{
-    int nextAreaId{};
-    std::vector<HeadlessBattleAreaDigest> areas;
-};
-
-struct HeadlessBattleCastProvenanceDigest
-{
-    std::uint64_t rootCastId{};
-    std::uint64_t castId{};
-    std::optional<std::uint64_t> parentCastId;
-    int sourceUnitId = -1;
-    int magicId = -1;
-    bool ultimate = false;
-    Battle::CastOriginKind origin = Battle::CastOriginKind::Normal;
-    CastPropagationPolicy defaultPropagation = CastPropagationPolicy::SourceRules;
-};
-
-struct HeadlessBattleWorkTokenDigest
-{
-    std::uint64_t workId{};
-    std::uint64_t castId{};
-};
-
-struct HeadlessBattleAttackProvenanceDigest
-{
-    HeadlessBattleCastProvenanceDigest cast;
-    CastPropagationPolicy effectivePropagation = CastPropagationPolicy::SourceRules;
-    Battle::BattleAttackOriginKind origin = Battle::BattleAttackOriginKind::CastDerived;
-    std::optional<std::uint64_t> attackId;
-    std::optional<std::uint64_t> parentAttackId;
-    int attackOrdinal{};
-    bool rootAttack = false;
-    bool mainProjectile = true;
-    Battle::SharedHitGroupId sharedHitGroupId{};
-    std::int64_t hitPotencyBasisPoints = 10'000;
-};
-
-struct HeadlessBattleCastAttackAggregateDigest
-{
-    std::uint64_t attackId{};
-    int attackOrdinal{};
-    std::vector<int> hitUnitIds;
-    int highestActualHpDamage{};
-    std::int64_t totalActualHpDamage{};
-    std::optional<Battle::AttackFinishReason> finishReason;
-};
-
-struct HeadlessBattleCastAggregateDigest
-{
-    std::vector<int> distinctHitUnitIds;
-    int highestActualHpDamage{};
-    std::int64_t totalActualHpDamage{};
-    std::vector<HeadlessBattleCastAttackAggregateDigest> attacks;
-};
-
-struct HeadlessBattleCastRuntimeDigest
-{
-    HeadlessBattleCastProvenanceDigest provenance;
-    int outstandingWork{};
-    HeadlessBattleCastAggregateDigest aggregate;
-    bool cancelledBeforeCommit = false;
-    bool grantedMeleeGuard{};
-    bool continuationDispatched = false;
-    bool settlementQueued = false;
-    bool settledDispatched = false;
-    std::optional<int> continuationFrame;
-    std::optional<int> settledFrame;
-    std::optional<int> cancelledFrame;
-    std::optional<Battle::BattleCastTerminalReason> terminalReason;
-};
-
-struct HeadlessBattleActiveCastDigest
-{
-    HeadlessBattleCastRuntimeDigest runtime;
-    int nextAttackOrdinal{};
-    bool rootAttackReserved = false;
-    std::optional<HeadlessBattleWorkTokenDigest> parentChildWork;
-    bool continuationWindowOpen = false;
-};
-
-struct HeadlessBattleCastWorkDigest
-{
-    HeadlessBattleWorkTokenDigest token;
-    Battle::CastWorkKind kind = Battle::CastWorkKind::CommitBarrier;
-    std::optional<std::uint64_t> attackId;
-    std::optional<int> attackOrdinal;
-};
-
-struct HeadlessBattleCastLifecycleDigest
-{
-    Battle::BattleCastLifecycleTerminalState terminalState
-        = Battle::BattleCastLifecycleTerminalState::Running;
-    std::optional<int> battleEndedFrame;
-    std::uint64_t nextCastId = 1;
-    std::uint64_t nextWorkId = 1;
-    std::vector<HeadlessBattleActiveCastDigest> activeCasts;
-    std::vector<HeadlessBattleCastRuntimeDigest> retiredCasts;
-    std::vector<HeadlessBattleCastWorkDigest> work;
-};
-
-struct HeadlessBattleRandomDigest
-{
-    unsigned int seed = 1;
-    std::uint64_t rawDrawCount{};
-};
-
-struct HeadlessBattleAttackPayloadDigest
-{
-    int attackSourceUnitId = -1;
-    int skillId = -1;
-    std::string skillName;
-    int skillHurtType{};
-    int skillMagicType{};
-    int skillEffectId = -1;
-    std::optional<int> skillAttackerActProperty;
-    int skillMagicPower{};
-    int preferredTargetUnitId = Battle::OptionalPreferredTargetUnitId;
-    bool requirePreferredTarget = false;
-    int totalFrame = 1;
-    bool track = false;
-    bool through = false;
-    bool mainExecuteContact{};
-    bool secondaryExecuteContact{};
-    int nativeBouncesRemaining{};
-    int bonusBouncesRemaining{};
-    int bounceRange{};
-    int bounceChancePct{};
-    int bounceRollPct{};
-    int bounceDamageReductionPerBouncePct = 25;
-    int bounceDamageReductionPct{};
-    int visualEffectId = -1;
-    Battle::BattleOperationType operationType = Battle::BattleOperationType::None;
-    int scriptedDamage{};
-    std::optional<EffectSourceBinding> scriptedDamageSource;
-    bool scriptedDamageAppliesModifiers{};
-    bool scriptedDamageTriggersDefenseEffects{};
-    int scriptedStunFrames{};
-    int scriptedBleedStacks{};
-    int projectileClearRadiusPct{};
-    Battle::BattleAttackCastSubrequestKind castSubrequestKind
-        = Battle::BattleAttackCastSubrequestKind::None;
-    int roleAttackEchoActType = -1;
-    int strengthPct = 100;
-    bool suppressNearbyTrackingProjectileProc = false;
-    BattleDamageKind damageKind = BattleDamageKind::Physical;
-    float positionX{};
-    float positionY{};
-    float positionZ{};
-    float velocityX{};
-    float velocityY{};
-    float velocityZ{};
-    Battle::BattleAttackDeliveryKind delivery{};
-    Battle::BattleProjectilePayloadKind payloadKind{};
-    Battle::BattleAttackReflectionLineageKind reflectionLineage{};
-    std::optional<int> potencyEffectiveAttack;
-    std::optional<int> potencyMagicPower;
-    Battle::BattleAttackForm attackForm{};
-    float travelOriginX{};
-    float travelOriginY{};
-    float travelOriginZ{};
-    std::vector<int> additionalHitStrengthPcts;
-    int sharedMeleeSplashCount{};
-    std::optional<double> skillProjectileSpeed;
-};
-
-struct HeadlessBattleLiveAttackDigest
-{
-    int runtimeAttackId = -1;
-    HeadlessBattleAttackProvenanceDigest provenance;
-    HeadlessBattleWorkTokenDigest work;
-    HeadlessBattleAttackPayloadDigest payload;
-    int frame{};
-    bool noHurt = false;
-    bool contactsSuppressed = false;
-    std::vector<int> hitUnitIds;
-    std::vector<int> invincibleBlockedUnitIds;
-    float previousPositionX{};
-    float previousPositionY{};
-    float previousPositionZ{};
-    float accelerationX{};
-    float accelerationY{};
-    float accelerationZ{};
-    bool spiralMotion = false;
-    float spiralCenterX{};
-    float spiralCenterY{};
-    float spiralCenterZ{};
-    float spiralRadius{};
-    float spiralRadiusGrowth{};
-    float spiralAngle{};
-    float spiralAngularVelocity{};
-    std::optional<Battle::AttackFinishReason> scheduledFinishReason;
-    std::optional<Battle::AttackFinishReason> finishReason;
-    std::optional<int> pendingContactTargetUnitId;
-    std::vector<int> waveContactQueue;
-};
-
-struct HeadlessBattleSharedHitGroupDigest
-{
-    int sharedHitGroupId{};
-    std::vector<int> targetUnitIds;
-};
-
-struct HeadlessBattleAttackStateDigest
-{
-    int frame{};
-    double hitRadius{};
-    double minimumVectorNorm{};
-    int nextAttackId{};
-    double bounceSpawnDistance{};
-    double defaultProjectileSpeed{};
-    int minimumBounceTotalFrame = 20;
-    bool spendNonThroughOnHit = true;
-    std::vector<HeadlessBattleLiveAttackDigest> liveAttacks;
-    std::vector<HeadlessBattleSharedHitGroupDigest> sharedHitGroups;
-};
-
-struct HeadlessBattleQueuedAttackDigest
-{
-    HeadlessBattleAttackProvenanceDigest provenance;
-    HeadlessBattleWorkTokenDigest work;
-    HeadlessBattleAttackPayloadDigest payload;
-    int initialFrame{};
-    int spawnDelayFrames{};
-    int attackerDualWieldBlockGainChancePct{};
-    float accelerationX{};
-    float accelerationY{};
-    float accelerationZ{};
-    bool spiralMotion = false;
-    float spiralCenterX{};
-    float spiralCenterY{};
-    float spiralCenterZ{};
-    float spiralRadius{};
-    float spiralRadiusGrowth{};
-    float spiralAngle{};
-    float spiralAngularVelocity{};
-};
-
-struct HeadlessBattleEffectDamageOriginDigest
-{
-    std::uint64_t variantIndex{};
-    std::optional<HeadlessBattleCastProvenanceDigest> cast;
-    std::optional<HeadlessBattleAttackProvenanceDigest> attack;
-    std::optional<BattleStatusKind> status;
-    int statusSourceUnitId = -1;
-    int statusHolderUnitId = -1;
-    int statusQuantity{};
-    std::uint64_t statusContributionSequence{};
-    std::uint32_t producerRuleOrder{};
-    std::uint32_t producerActionOrder{};
-    std::uint32_t behaviorRuleOrder{};
-    std::uint32_t behaviorActionOrder{};
-    std::uint64_t ruleId{};
-    std::uint32_t ruleActionOrder{};
-    std::optional<EffectSourceBinding> binding;
-};
-
-struct HeadlessBattleQueuedDamageDigest
-{
-    Battle::BattleDamageRequest request;
-    int executeThresholdPct{};
-    bool canTriggerDefenderBlock = false;
-    HeadlessBattleAttackProvenanceDigest provenance;
-    HeadlessBattleWorkTokenDigest delayedCastWork;
-    HeadlessBattleEffectDamageOriginDigest effectOrigin;
-    std::uint64_t effectCommandContinuationId{};
-};
-
-struct HeadlessBattleEffectDamageContinuationDigest
-{
-    std::uint64_t continuationId{};
-    int remainingDamageTransactions{};
-    std::uint64_t remainingCommandCount{};
-};
-
-struct HeadlessBattleEffectQueueDigest
-{
-    std::uint64_t nextEventOrdinal = 1;
-    std::uint64_t nextDamageTransactionId = 1;
-    std::uint64_t nextDamageContinuationId = 1;
-    int nextSharedHitGroupId = 1;
-    std::vector<std::uint64_t> activeCastIds;
-    std::vector<std::uint64_t> queuedCommandBatchSizes;
-    std::vector<HeadlessBattleEffectDamageContinuationDigest> damageContinuations;
-};
-
-struct HeadlessBattleQueueStateDigest
-{
-    std::vector<HeadlessBattleQueuedAttackDigest> queuedAttacks;
-    std::vector<HeadlessBattleQueuedDamageDigest> queuedDamage;
-    HeadlessBattleEffectQueueDigest effects;
-};
-
 namespace
 {
 
-HeadlessBattleStatusDigest statusDigest(
-    int unitId,
-    const Battle::BattleStatusEffectState& status)
+template <class Range, class Fn>
+auto projectRange(const Range& range, Fn&& fn)
 {
-    HeadlessBattleStatusDigest result;
-    result.unitId = unitId;
-    result.freezeReductionPct = status.freezeReductionPct;
-    result.shieldFreezeResPct = status.shieldFreezeResPct;
-    result.controlImmunityFrames = status.controlImmunityFrames;
-    result.statusShield = status.statusShield;
-    result.staggerShield = status.staggerShield;
-    result.nextStatusSequence = status.nextStatusSequence;
-    result.statuses.reserve(status.statuses.size());
-    for (const auto& contribution : status.statuses)
+    using Elem = std::invoke_result_t<Fn, decltype(*std::begin(range))>;
+    std::vector<Elem> result;
+    if constexpr (std::ranges::sized_range<Range>)
     {
-        result.statuses.push_back({
-            .kind = contribution.kind,
-            .producer = contribution.producer,
-            .producerFamily = contribution.producerFamily,
-            .familyLocalLimit = contribution.familyLocalLimit,
-            .behaviorFingerprint = contribution.behavior
-                ? std::optional{ statusBehaviorContentFingerprint(
-                    *contribution.behavior) }
-                : std::nullopt,
-            .behaviorRuntime = contribution.behaviorRuntime,
-            .sourceUnitId = contribution.sourceUnitId,
-            .remainingFrames = contribution.remainingFrames,
-            .maximumFrames = contribution.maximumFrames,
-            .stacks = contribution.stacks,
-            .origin = contribution.origin,
-            .appliedSequence = contribution.appliedSequence,
-        });
+        result.reserve(std::ranges::size(range));
+    }
+    for (const auto& item : range)
+    {
+        result.push_back(fn(item));
     }
     return result;
 }
 
-HeadlessBattleAreaStateDigest areaDigestState(
-    const Battle::BattleAreaEffectState& state)
+template <class Range, class KeyProj, class Fn>
+auto projectSortedRange(const Range& range, KeyProj&& keyProj, Fn&& fn)
 {
-    HeadlessBattleAreaStateDigest result;
-    result.nextAreaId = state.nextAreaId;
-    result.areas.reserve(state.areas.size());
-    for (const auto& area : state.areas)
+    using Item = std::remove_reference_t<decltype(*std::begin(range))>;
+    std::vector<const Item*> ptrs;
+    if constexpr (std::ranges::sized_range<Range>)
     {
-        result.areas.push_back({
-            .id = area.id.value,
-            .source = area.source,
-            .sourceTeam = area.sourceTeam,
-            .geometry = area.geometry,
-            .anchorKind = area.anchor.kind,
-            .anchorX = area.anchor.fixedPosition.x,
-            .anchorY = area.anchor.fixedPosition.y,
-            .anchorZ = area.anchor.fixedPosition.z,
-            .anchorSourceUnitId = area.anchor.sourceUnitId,
-            .createdFrame = area.createdFrame,
-            .expiresFrameExclusive = area.expiresFrameExclusive,
-            .sourceDeath = area.sourceDeath,
-            .mergeKey = area.mergeKey,
-            .merge = area.merge,
-            .modifiers = area.modifiers,
-        });
+        ptrs.reserve(std::ranges::size(range));
     }
-    std::ranges::sort(result.areas, {}, &HeadlessBattleAreaDigest::id);
-    return result;
+    for (const auto& item : range)
+    {
+        ptrs.push_back(&item);
+    }
+    std::ranges::sort(ptrs, {}, [&](const Item* ptr) { return keyProj(*ptr); });
+    return projectRange(ptrs, [&](const Item* ptr) { return fn(*ptr); });
 }
 
-HeadlessBattleCastProvenanceDigest castProvenanceDigest(
-    const Battle::BattleCastProvenance& provenance)
+auto randomDigest(const auto& random)
 {
-    return {
-        provenance.rootCastId.value(),
-        provenance.castId.value(),
-        provenance.parentCastId
+    return glz::object(
+        "seed", random.seed(),
+        "rawDrawCount", random.rawDrawCount());
+}
+
+auto unitDigest(const Battle::BattleRuntimeUnitRecord& record)
+{
+    const auto& unit = record.core;
+    return glz::object(
+        "id", unit.id,
+        "realRoleId", unit.realRoleId,
+        "team", unit.team,
+        "alive", unit.alive,
+        "feignedDeathFrames", unit.feignedDeathFrames,
+        "vitals", unit.vitals,
+        "shield", unit.shield,
+        "invincible", unit.invincible,
+        "stats", unit.stats,
+        "star", unit.star,
+        "chessInstanceId", unit.chessInstanceId,
+        "meleeGuard", record.meleeGuard);
+}
+
+auto statusDigest(int unitId, const Battle::BattleStatusEffectState& status)
+{
+    return glz::object(
+        "unitId", unitId,
+        "freezeReductionPct", status.freezeReductionPct,
+        "shieldFreezeResPct", status.shieldFreezeResPct,
+        "controlImmunityFrames", status.controlImmunityFrames,
+        "statusShield", status.statusShield,
+        "staggerShield", status.staggerShield,
+        "nextStatusSequence", status.nextStatusSequence,
+        "statuses", projectRange(status.statuses, [](const auto& contribution)
+        {
+            return glz::object(
+                "kind", contribution.kind,
+                "producer", contribution.producer,
+                "producerFamily", contribution.producerFamily,
+                "familyLocalLimit", contribution.familyLocalLimit,
+                "behaviorFingerprint", contribution.behavior
+                    ? std::optional{ statusBehaviorContentFingerprint(*contribution.behavior) }
+                    : std::nullopt,
+                "behaviorRuntime", contribution.behaviorRuntime,
+                "sourceUnitId", contribution.sourceUnitId,
+                "remainingFrames", contribution.remainingFrames,
+                "maximumFrames", contribution.maximumFrames,
+                "stacks", contribution.stacks,
+                "origin", contribution.origin,
+                "appliedSequence", contribution.appliedSequence);
+        }));
+}
+
+auto areaDigestState(const Battle::BattleAreaEffectState& state)
+{
+    return glz::object(
+        "nextAreaId", state.nextAreaId,
+        "areas", projectSortedRange(
+            state.areas,
+            [](const auto& area) { return area.id.value; },
+            [](const auto& area)
+            {
+                return glz::object(
+                    "id", area.id.value,
+                    "source", area.source,
+                    "sourceTeam", area.sourceTeam,
+                    "geometry", area.geometry,
+                    "anchorKind", area.anchor.kind,
+                    "anchorX", area.anchor.fixedPosition.x,
+                    "anchorY", area.anchor.fixedPosition.y,
+                    "anchorZ", area.anchor.fixedPosition.z,
+                    "anchorSourceUnitId", area.anchor.sourceUnitId,
+                    "createdFrame", area.createdFrame,
+                    "expiresFrameExclusive", area.expiresFrameExclusive,
+                    "sourceDeath", area.sourceDeath,
+                    "mergeKey", area.mergeKey,
+                    "merge", area.merge,
+                    "modifiers", area.modifiers);
+            }));
+}
+
+auto castProvenanceDigest(const Battle::BattleCastProvenance& provenance)
+{
+    return glz::object(
+        "rootCastId", provenance.rootCastId.value(),
+        "castId", provenance.castId.value(),
+        "parentCastId", provenance.parentCastId
             ? std::optional{ provenance.parentCastId->value() }
             : std::nullopt,
-        provenance.sourceUnitId,
-        provenance.magicId,
-        provenance.ultimate,
-        provenance.origin,
-        provenance.propagation,
-    };
+        "sourceUnitId", provenance.sourceUnitId,
+        "magicId", provenance.magicId,
+        "ultimate", provenance.ultimate,
+        "origin", provenance.origin,
+        "defaultPropagation", provenance.propagation);
 }
 
-HeadlessBattleWorkTokenDigest workTokenDigest(const Battle::CastWorkToken& token)
+auto workTokenDigest(const Battle::CastWorkToken& token)
 {
-    return { token.id.value(), token.castId.value() };
+    return glz::object(
+        "workId", token.id.value(),
+        "castId", token.castId.value());
 }
 
-HeadlessBattleAttackProvenanceDigest attackProvenanceDigest(
-    const Battle::BattlePendingAttackProvenance& provenance)
+auto attackProvenanceFields(
+    const Battle::BattleCastProvenance& cast,
+    CastPropagationPolicy effectivePropagation,
+    Battle::BattleAttackOriginKind origin,
+    std::optional<std::uint64_t> attackId,
+    std::optional<std::uint64_t> parentAttackId,
+    int attackOrdinal,
+    bool rootAttack,
+    bool mainProjectile,
+    Battle::SharedHitGroupId sharedHitGroupId,
+    std::int64_t hitPotencyBasisPoints)
 {
-    return {
-        castProvenanceDigest(provenance.cast),
+    return glz::object(
+        "cast", castProvenanceDigest(cast),
+        "effectivePropagation", effectivePropagation,
+        "origin", origin,
+        "attackId", attackId,
+        "parentAttackId", parentAttackId,
+        "attackOrdinal", attackOrdinal,
+        "rootAttack", rootAttack,
+        "mainProjectile", mainProjectile,
+        "sharedHitGroupId", sharedHitGroupId,
+        "hitPotencyBasisPoints", hitPotencyBasisPoints);
+}
+
+auto attackProvenanceDigest(const Battle::BattlePendingAttackProvenance& provenance)
+{
+    return attackProvenanceFields(
+        provenance.cast,
         provenance.propagation,
         provenance.origin,
         std::nullopt,
@@ -474,412 +193,338 @@ HeadlessBattleAttackProvenanceDigest attackProvenanceDigest(
         provenance.rootAttack,
         provenance.mainProjectile,
         provenance.sharedHitGroupId,
-    };
+        10'000);
 }
 
-HeadlessBattleAttackProvenanceDigest attackProvenanceDigest(
-    const Battle::BattleAttackProvenance& provenance)
+auto attackProvenanceDigest(const Battle::BattleAttackProvenance& provenance)
 {
-    auto result = attackProvenanceDigest(Battle::BattlePendingAttackProvenance{
+    return attackProvenanceFields(
         provenance.cast,
         provenance.propagation,
         provenance.origin,
-        provenance.parentAttackId,
+        provenance.attackId.value(),
+        provenance.parentAttackId
+            ? std::optional{ provenance.parentAttackId->value() }
+            : std::nullopt,
         provenance.attackOrdinal,
         provenance.rootAttack,
         provenance.mainProjectile,
         provenance.sharedHitGroupId,
-    });
-    result.attackId = provenance.attackId.value();
-    result.hitPotencyBasisPoints = provenance.hitPotencyBasisPoints;
-    return result;
+        provenance.hitPotencyBasisPoints);
 }
 
-HeadlessBattleCastAggregateDigest castAggregateDigest(
-    const Battle::CastAggregate& aggregate)
+auto castAggregateDigest(const Battle::CastAggregate& aggregate)
 {
-    HeadlessBattleCastAggregateDigest result;
-    result.distinctHitUnitIds.assign(
-        aggregate.distinctHitUnitIds.begin(),
-        aggregate.distinctHitUnitIds.end());
-    result.highestActualHpDamage = aggregate.highestActualHpDamage;
-    result.totalActualHpDamage = aggregate.totalActualHpDamage;
-    result.attacks.reserve(aggregate.attacksByOrdinal.size());
-    for (const auto& [ordinal, attack] : aggregate.attacksByOrdinal)
-    {
-        assert(ordinal == attack.attackOrdinal);
-        result.attacks.push_back({
-            attack.attackId.value(),
-            attack.attackOrdinal,
-            std::vector<int>(
-                attack.hitUnitIds.begin(),
-                attack.hitUnitIds.end()),
-            attack.highestActualHpDamage,
-            attack.totalActualHpDamage,
-            attack.finishReason,
-        });
-    }
-    return result;
+    return glz::object(
+        "distinctHitUnitIds", std::vector<int>(
+            aggregate.distinctHitUnitIds.begin(),
+            aggregate.distinctHitUnitIds.end()),
+        "highestActualHpDamage", aggregate.highestActualHpDamage,
+        "totalActualHpDamage", aggregate.totalActualHpDamage,
+        "attacks", projectRange(aggregate.attacksByOrdinal, [](const auto& entry)
+        {
+            const auto& [ordinal, attack] = entry;
+            assert(ordinal == attack.attackOrdinal);
+            return glz::object(
+                "attackId", attack.attackId.value(),
+                "attackOrdinal", attack.attackOrdinal,
+                "hitUnitIds", std::vector<int>(
+                    attack.hitUnitIds.begin(),
+                    attack.hitUnitIds.end()),
+                "highestActualHpDamage", attack.highestActualHpDamage,
+                "totalActualHpDamage", attack.totalActualHpDamage,
+                "finishReason", attack.finishReason);
+        }));
 }
 
-HeadlessBattleCastRuntimeDigest castRuntimeDigest(
-    const Battle::BattleCastRuntime& runtime)
+auto castRuntimeDigest(const Battle::BattleCastRuntime& runtime)
 {
-    return {
-        castProvenanceDigest(runtime.provenance),
-        runtime.outstandingWork,
-        castAggregateDigest(runtime.aggregate),
-        runtime.cancelledBeforeCommit,
-        runtime.grantedMeleeGuard,
-        runtime.continuationDispatched,
-        runtime.settlementQueued,
-        runtime.settledDispatched,
-        runtime.continuationFrame,
-        runtime.settledFrame,
-        runtime.cancelledFrame,
-        runtime.terminalReason,
-    };
+    return glz::object(
+        "provenance", castProvenanceDigest(runtime.provenance),
+        "outstandingWork", runtime.outstandingWork,
+        "aggregate", castAggregateDigest(runtime.aggregate),
+        "cancelledBeforeCommit", runtime.cancelledBeforeCommit,
+        "grantedMeleeGuard", runtime.grantedMeleeGuard,
+        "continuationDispatched", runtime.continuationDispatched,
+        "settlementQueued", runtime.settlementQueued,
+        "settledDispatched", runtime.settledDispatched,
+        "continuationFrame", runtime.continuationFrame,
+        "settledFrame", runtime.settledFrame,
+        "cancelledFrame", runtime.cancelledFrame,
+        "terminalReason", runtime.terminalReason);
 }
 
-HeadlessBattleCastLifecycleDigest castLifecycleDigest(
-    const Battle::BattleCastLifecycle& lifecycle)
+auto castLifecycleDigest(const Battle::BattleCastLifecycle& lifecycle)
 {
     const auto snapshot = lifecycle.snapshot();
-    HeadlessBattleCastLifecycleDigest result;
-    result.terminalState = snapshot.terminalState;
-    result.battleEndedFrame = snapshot.battleEndedFrame;
-    result.nextCastId = snapshot.nextCastId;
-    result.nextWorkId = snapshot.nextWorkId;
-    result.activeCasts.reserve(snapshot.activeCasts.size());
-    for (const auto& cast : snapshot.activeCasts)
-    {
-        result.activeCasts.push_back({
-            castRuntimeDigest(cast.runtime),
-            cast.nextAttackOrdinal,
-            cast.rootAttackReserved,
-            cast.parentChildWork
-                ? std::optional{ workTokenDigest(*cast.parentChildWork) }
-                : std::nullopt,
-            cast.continuationWindowOpen,
-        });
-    }
-    result.retiredCasts.reserve(snapshot.retiredCasts.size());
-    for (const auto& cast : snapshot.retiredCasts)
-    {
-        result.retiredCasts.push_back(castRuntimeDigest(cast));
-    }
-    result.work.reserve(snapshot.work.size());
-    for (const auto& work : snapshot.work)
-    {
-        result.work.push_back({
-            workTokenDigest(work.token),
-            work.kind,
-            work.attackId
-                ? std::optional{ work.attackId->value() }
-                : std::nullopt,
-            work.attackOrdinal,
-        });
-    }
-    return result;
+    return glz::object(
+        "terminalState", snapshot.terminalState,
+        "battleEndedFrame", snapshot.battleEndedFrame,
+        "nextCastId", snapshot.nextCastId,
+        "nextWorkId", snapshot.nextWorkId,
+        "activeCasts", projectRange(snapshot.activeCasts, [](const auto& cast)
+        {
+            return glz::object(
+                "runtime", castRuntimeDigest(cast.runtime),
+                "nextAttackOrdinal", cast.nextAttackOrdinal,
+                "rootAttackReserved", cast.rootAttackReserved,
+                "parentChildWork", cast.parentChildWork
+                    ? std::optional{ workTokenDigest(*cast.parentChildWork) }
+                    : std::nullopt,
+                "continuationWindowOpen", cast.continuationWindowOpen);
+        }),
+        "retiredCasts", projectRange(snapshot.retiredCasts, castRuntimeDigest),
+        "work", projectRange(snapshot.work, [](const auto& work)
+        {
+            return glz::object(
+                "token", workTokenDigest(work.token),
+                "kind", work.kind,
+                "attackId", work.attackId
+                    ? std::optional{ work.attackId->value() }
+                    : std::nullopt,
+                "attackOrdinal", work.attackOrdinal);
+        }));
 }
 
-HeadlessBattleAttackPayloadDigest attackPayloadDigest(
-    const Battle::BattleAttackPayload& payload)
+auto attackPayloadDigest(const Battle::BattleAttackPayload& payload)
 {
-    return {
-        payload.attackSourceUnitId,
-        payload.skillId,
-        payload.skillName,
-        payload.skillHurtType,
-        payload.skillMagicType,
-        payload.skillEffectId,
-        payload.skillAttackerActProperty,
-        payload.skillMagicPower,
-        payload.preferredTargetUnitId,
-        payload.requirePreferredTarget,
-        payload.totalFrame,
-        payload.track,
-        payload.through,
-        payload.executeContact.mainHit,
-        payload.executeContact.secondaryHit,
-        payload.bounces.native,
-        payload.bounces.bonus,
-        payload.bounceRange,
-        payload.bounceChancePct,
-        payload.bounceRollPct,
-        payload.bounceDamageReductionPerBouncePct,
-        payload.bounceDamageReductionPct,
-        payload.visualEffectId,
-        payload.operationType,
-        payload.scriptedDamage,
-        payload.scriptedDamageSource,
-        payload.scriptedDamageAppliesModifiers,
-        payload.scriptedDamageTriggersDefenseEffects,
-        payload.scriptedStunFrames,
-        payload.scriptedBleedStacks,
-        payload.projectileClearRadiusPct,
-        payload.castSubrequestKind,
-        payload.roleAttackEchoActType,
-        payload.strengthPct,
-        payload.suppressNearbyTrackingProjectileProc,
-        payload.damageKind,
-        payload.position.x,
-        payload.position.y,
-        payload.position.z,
-        payload.velocity.x,
-        payload.velocity.y,
-        payload.velocity.z,
-        payload.delivery.kind(),
-        payload.payloadClass.kind(),
-        payload.reflectionLineage,
-        payload.potencySnapshot
+    return glz::object(
+        "attackSourceUnitId", payload.attackSourceUnitId,
+        "skillId", payload.skillId,
+        "skillName", payload.skillName,
+        "skillHurtType", payload.skillHurtType,
+        "skillMagicType", payload.skillMagicType,
+        "skillEffectId", payload.skillEffectId,
+        "skillAttackerActProperty", payload.skillAttackerActProperty,
+        "skillMagicPower", payload.skillMagicPower,
+        "preferredTargetUnitId", payload.preferredTargetUnitId,
+        "requirePreferredTarget", payload.requirePreferredTarget,
+        "totalFrame", payload.totalFrame,
+        "track", payload.track,
+        "through", payload.through,
+        "mainExecuteContact", payload.executeContact.mainHit,
+        "secondaryExecuteContact", payload.executeContact.secondaryHit,
+        "nativeBouncesRemaining", payload.bounces.native,
+        "bonusBouncesRemaining", payload.bounces.bonus,
+        "bounceRange", payload.bounceRange,
+        "bounceChancePct", payload.bounceChancePct,
+        "bounceRollPct", payload.bounceRollPct,
+        "bounceDamageReductionPerBouncePct", payload.bounceDamageReductionPerBouncePct,
+        "bounceDamageReductionPct", payload.bounceDamageReductionPct,
+        "visualEffectId", payload.visualEffectId,
+        "operationType", payload.operationType,
+        "scriptedDamage", payload.scriptedDamage,
+        "scriptedDamageSource", payload.scriptedDamageSource,
+        "scriptedDamageAppliesModifiers", payload.scriptedDamageAppliesModifiers,
+        "scriptedDamageTriggersDefenseEffects", payload.scriptedDamageTriggersDefenseEffects,
+        "scriptedStunFrames", payload.scriptedStunFrames,
+        "scriptedBleedStacks", payload.scriptedBleedStacks,
+        "projectileClearRadiusPct", payload.projectileClearRadiusPct,
+        "castSubrequestKind", payload.castSubrequestKind,
+        "roleAttackEchoActType", payload.roleAttackEchoActType,
+        "strengthPct", payload.strengthPct,
+        "suppressNearbyTrackingProjectileProc", payload.suppressNearbyTrackingProjectileProc,
+        "damageKind", payload.damageKind,
+        "positionX", payload.position.x,
+        "positionY", payload.position.y,
+        "positionZ", payload.position.z,
+        "velocityX", payload.velocity.x,
+        "velocityY", payload.velocity.y,
+        "velocityZ", payload.velocity.z,
+        "delivery", payload.delivery.kind(),
+        "payloadKind", payload.payloadClass.kind(),
+        "reflectionLineage", payload.reflectionLineage,
+        "potencyEffectiveAttack", payload.potencySnapshot
             ? std::optional{ payload.potencySnapshot->effectiveAttack }
             : std::nullopt,
-        payload.potencySnapshot
+        "potencyMagicPower", payload.potencySnapshot
             ? std::optional{ payload.potencySnapshot->magicPower }
             : std::nullopt,
-        payload.attackForm,
-        payload.travelOrigin.x,
-        payload.travelOrigin.y,
-        payload.travelOrigin.z,
-        payload.additionalHitStrengthPcts,
-        payload.sharedMeleeSplashCount,
-        payload.skillProjectileSpeed,
-    };
+        "attackForm", payload.attackForm,
+        "travelOriginX", payload.travelOrigin.x,
+        "travelOriginY", payload.travelOrigin.y,
+        "travelOriginZ", payload.travelOrigin.z,
+        "additionalHitStrengthPcts", payload.additionalHitStrengthPcts,
+        "sharedMeleeSplashCount", payload.sharedMeleeSplashCount,
+        "skillProjectileSpeed", payload.skillProjectileSpeed);
 }
 
-HeadlessBattleAttackStateDigest attackStateDigest(
-    const Battle::BattleAttackState& state)
+auto attackStateDigest(const Battle::BattleAttackState& state)
 {
-    HeadlessBattleAttackStateDigest result;
-    result.frame = state.frame;
-    result.hitRadius = state.hitRadius;
-    result.minimumVectorNorm = state.minimumVectorNorm;
-    result.nextAttackId = state.nextAttackId;
-    result.bounceSpawnDistance = state.bounceSpawnDistance;
-    result.defaultProjectileSpeed = state.defaultProjectileSpeed;
-    result.minimumBounceTotalFrame = state.minimumBounceTotalFrame;
-    result.spendNonThroughOnHit = state.spendNonThroughOnHit;
-    result.liveAttacks.reserve(state.attacks.size());
-    for (const auto& attack : state.attacks)
-    {
-        result.liveAttacks.push_back({
-            attack.id,
-            attackProvenanceDigest(attack.provenance),
-            workTokenDigest(attack.castWork),
-            attackPayloadDigest(attack.state),
-            attack.frame,
-            attack.noHurt,
-            attack.contactsSuppressed,
-            attack.hitUnitIds,
-            attack.invincibleBlockedUnitIds,
-            attack.previousPosition.x,
-            attack.previousPosition.y,
-            attack.previousPosition.z,
-            attack.acceleration.x,
-            attack.acceleration.y,
-            attack.acceleration.z,
-            attack.spiralMotion,
-            attack.spiralCenter.x,
-            attack.spiralCenter.y,
-            attack.spiralCenter.z,
-            attack.spiralRadius,
-            attack.spiralRadiusGrowth,
-            attack.spiralAngle,
-            attack.spiralAngularVelocity,
-            attack.scheduledFinishReason,
-            attack.finishReason,
-            attack.pendingContact
-                ? std::optional{ attack.pendingContact->targetUnitId }
-                : std::nullopt,
-            attack.contactQueue,
-        });
-    }
-    std::ranges::sort(
-        result.liveAttacks,
-        {},
-        &HeadlessBattleLiveAttackDigest::runtimeAttackId);
-    result.sharedHitGroups.reserve(state.sharedHitGroupTargets.size());
-    for (const auto& [groupId, targetIds] : state.sharedHitGroupTargets)
-    {
-        result.sharedHitGroups.push_back({ groupId, targetIds });
-        auto& group = result.sharedHitGroups.back();
-        std::ranges::sort(group.targetUnitIds);
-    }
-    std::ranges::sort(
-        result.sharedHitGroups,
-        {},
-        &HeadlessBattleSharedHitGroupDigest::sharedHitGroupId);
-    return result;
+    return glz::object(
+        "frame", state.frame,
+        "hitRadius", state.hitRadius,
+        "minimumVectorNorm", state.minimumVectorNorm,
+        "nextAttackId", state.nextAttackId,
+        "bounceSpawnDistance", state.bounceSpawnDistance,
+        "defaultProjectileSpeed", state.defaultProjectileSpeed,
+        "minimumBounceTotalFrame", state.minimumBounceTotalFrame,
+        "spendNonThroughOnHit", state.spendNonThroughOnHit,
+        "liveAttacks", projectSortedRange(
+            state.attacks,
+            [](const auto& attack) { return attack.id; },
+            [](const auto& attack)
+            {
+                return glz::object(
+                    "runtimeAttackId", attack.id,
+                    "provenance", attackProvenanceDigest(attack.provenance),
+                    "work", workTokenDigest(attack.castWork),
+                    "payload", attackPayloadDigest(attack.state),
+                    "frame", attack.frame,
+                    "noHurt", attack.noHurt,
+                    "contactsSuppressed", attack.contactsSuppressed,
+                    "hitUnitIds", attack.hitUnitIds,
+                    "invincibleBlockedUnitIds", attack.invincibleBlockedUnitIds,
+                    "previousPositionX", attack.previousPosition.x,
+                    "previousPositionY", attack.previousPosition.y,
+                    "previousPositionZ", attack.previousPosition.z,
+                    "accelerationX", attack.acceleration.x,
+                    "accelerationY", attack.acceleration.y,
+                    "accelerationZ", attack.acceleration.z,
+                    "spiralMotion", attack.spiralMotion,
+                    "spiralCenterX", attack.spiralCenter.x,
+                    "spiralCenterY", attack.spiralCenter.y,
+                    "spiralCenterZ", attack.spiralCenter.z,
+                    "spiralRadius", attack.spiralRadius,
+                    "spiralRadiusGrowth", attack.spiralRadiusGrowth,
+                    "spiralAngle", attack.spiralAngle,
+                    "spiralAngularVelocity", attack.spiralAngularVelocity,
+                    "scheduledFinishReason", attack.scheduledFinishReason,
+                    "finishReason", attack.finishReason,
+                    "pendingContactTargetUnitId", attack.pendingContact
+                        ? std::optional{ attack.pendingContact->targetUnitId }
+                        : std::nullopt,
+                    "waveContactQueue", attack.contactQueue);
+            }),
+        "sharedHitGroups", projectSortedRange(
+            state.sharedHitGroupTargets,
+            [](const auto& entry) { return entry.first; },
+            [](const auto& entry)
+            {
+                auto targetUnitIds = entry.second;
+                std::ranges::sort(targetUnitIds);
+                return glz::object(
+                    "sharedHitGroupId", entry.first,
+                    "targetUnitIds", std::move(targetUnitIds));
+            }));
 }
 
-HeadlessBattleQueuedAttackDigest queuedAttackDigest(
-    const Battle::BattleAttackSpawnRequest& request)
+auto queuedAttackDigest(const Battle::BattleAttackSpawnRequest& request)
 {
-    return {
-        attackProvenanceDigest(request.provenance),
-        workTokenDigest(request.castWork),
-        attackPayloadDigest(request.initial),
-        request.initialFrame,
-        request.spawnDelayFrames,
-        request.attackerDualWieldBlockGainChancePct,
-        request.acceleration.x,
-        request.acceleration.y,
-        request.acceleration.z,
-        request.spiralMotion,
-        request.spiralCenter.x,
-        request.spiralCenter.y,
-        request.spiralCenter.z,
-        request.spiralRadius,
-        request.spiralRadiusGrowth,
-        request.spiralAngle,
-        request.spiralAngularVelocity,
-    };
+    return glz::object(
+        "provenance", attackProvenanceDigest(request.provenance),
+        "work", workTokenDigest(request.castWork),
+        "payload", attackPayloadDigest(request.initial),
+        "initialFrame", request.initialFrame,
+        "spawnDelayFrames", request.spawnDelayFrames,
+        "attackerDualWieldBlockGainChancePct", request.attackerDualWieldBlockGainChancePct,
+        "accelerationX", request.acceleration.x,
+        "accelerationY", request.acceleration.y,
+        "accelerationZ", request.acceleration.z,
+        "spiralMotion", request.spiralMotion,
+        "spiralCenterX", request.spiralCenter.x,
+        "spiralCenterY", request.spiralCenter.y,
+        "spiralCenterZ", request.spiralCenter.z,
+        "spiralRadius", request.spiralRadius,
+        "spiralRadiusGrowth", request.spiralRadiusGrowth,
+        "spiralAngle", request.spiralAngle,
+        "spiralAngularVelocity", request.spiralAngularVelocity);
 }
 
-HeadlessBattleEffectDamageOriginDigest effectDamageOriginDigest(
-    const Battle::EffectDamageOrigin& origin)
+auto effectDamageOriginDigest(const Battle::EffectDamageOrigin& origin)
 {
-    HeadlessBattleEffectDamageOriginDigest result;
-    result.variantIndex = static_cast<std::uint64_t>(origin.index());
-    if (const auto* attack = effectDamageAttackProvenance(origin))
-    {
-        result.attack = attackProvenanceDigest(*attack);
-    }
-    else if (const auto* cast = effectDamageCastProvenance(origin))
-    {
-        result.cast = castProvenanceDigest(*cast);
-    }
-    std::visit(
-        [&](const auto& value)
+    const auto* statusOrigin = std::get_if<Battle::EffectStatusDamageOrigin>(&origin);
+    const auto* ruleOrigin = std::get_if<Battle::EffectRuleDamageOrigin>(&origin);
+    return glz::object(
+        "variantIndex", static_cast<std::uint64_t>(origin.index()),
+        "cast", [&]() -> std::optional<decltype(castProvenanceDigest(std::declval<Battle::BattleCastProvenance>()))>
         {
-            using Value = std::decay_t<decltype(value)>;
-            if constexpr (std::is_same_v<Value, Battle::EffectAttackDamageOrigin>)
-            {
-            }
-            else if constexpr (std::is_same_v<Value, Battle::EffectStatusDamageOrigin>)
-            {
-                result.status = value.contribution.kind;
-                result.statusSourceUnitId = value.contribution.sourceUnitId;
-                result.statusHolderUnitId = value.contribution.holderUnitId;
-                result.statusQuantity = value.contribution.quantity;
-                result.statusContributionSequence =
-                    value.contribution.appliedSequence;
-                result.producerRuleOrder =
-                    value.contribution.producerRuleOrder;
-                result.producerActionOrder =
-                    value.contribution.producerActionOrder;
-                result.behaviorRuleOrder =
-                    value.contribution.behaviorRuleOrder;
-                result.behaviorActionOrder = value.behaviorActionOrder;
-                result.ruleId = value.contribution.producerRuleId.value;
-                result.binding = value.binding;
-            }
-            else if constexpr (std::is_same_v<Value, Battle::EffectRuleDamageOrigin>)
-            {
-                result.ruleId = value.ruleId.value;
-                result.ruleActionOrder = value.actionOrder;
-                result.binding = value.binding;
-            }
-        },
-        origin);
-    return result;
+            if (effectDamageAttackProvenance(origin)) return std::nullopt;
+            if (const auto* cast = effectDamageCastProvenance(origin)) return castProvenanceDigest(*cast);
+            return std::nullopt;
+        }(),
+        "attack", [&]() -> std::optional<decltype(attackProvenanceDigest(std::declval<Battle::BattleAttackProvenance>()))>
+        {
+            if (const auto* attack = effectDamageAttackProvenance(origin)) return attackProvenanceDigest(*attack);
+            return std::nullopt;
+        }(),
+        "status", statusOrigin ? std::optional{ statusOrigin->contribution.kind } : std::nullopt,
+        "statusSourceUnitId", statusOrigin ? statusOrigin->contribution.sourceUnitId : -1,
+        "statusHolderUnitId", statusOrigin ? statusOrigin->contribution.holderUnitId : -1,
+        "statusQuantity", statusOrigin ? statusOrigin->contribution.quantity : 0,
+        "statusContributionSequence", statusOrigin ? statusOrigin->contribution.appliedSequence : std::uint64_t{},
+        "producerRuleOrder", statusOrigin ? statusOrigin->contribution.producerRuleOrder : std::uint32_t{},
+        "producerActionOrder", statusOrigin ? statusOrigin->contribution.producerActionOrder : std::uint32_t{},
+        "behaviorRuleOrder", statusOrigin ? statusOrigin->contribution.behaviorRuleOrder : std::uint32_t{},
+        "behaviorActionOrder", statusOrigin ? statusOrigin->behaviorActionOrder : std::uint32_t{},
+        "ruleId", statusOrigin ? statusOrigin->contribution.producerRuleId.value : (ruleOrigin ? ruleOrigin->ruleId.value : std::uint64_t{}),
+        "ruleActionOrder", ruleOrigin ? ruleOrigin->actionOrder : std::uint32_t{},
+        "binding", statusOrigin ? std::optional{ statusOrigin->binding } : (ruleOrigin ? std::optional{ ruleOrigin->binding } : std::nullopt));
 }
 
-HeadlessBattleQueueStateDigest queueStateDigest(
-    const Battle::BattleRuntimeState& state)
+auto queueStateDigest(const Battle::BattleRuntimeState& state)
 {
-    HeadlessBattleQueueStateDigest result;
-    const auto& attacks = state.nextFrame.queuedAttacks();
-    result.queuedAttacks.reserve(attacks.size());
-    for (const auto& attack : attacks)
-    {
-        result.queuedAttacks.push_back(queuedAttackDigest(attack));
-    }
-    const auto& damage = state.nextFrame.queuedDamage();
-    result.queuedDamage.reserve(damage.size());
-    for (const auto& pending : damage)
-    {
-        result.queuedDamage.push_back({
-            pending.request,
-            pending.executeThresholdPct,
-            pending.canTriggerDefenderBlock,
-            attackProvenanceDigest(pending.provenance),
-            workTokenDigest(pending.delayedCastWork),
-            effectDamageOriginDigest(pending.effectOrigin),
-            pending.effectCommandContinuationId,
-        });
-    }
-
     const auto& integration = state.effectIntegration;
-    result.effects.nextEventOrdinal = integration.nextEventOrdinal;
-    result.effects.nextDamageTransactionId = integration.nextDamageTransactionId;
-    result.effects.nextDamageContinuationId = integration.nextDamageContinuationId;
-    result.effects.nextSharedHitGroupId = integration.nextSharedHitGroupId;
-    result.effects.activeCastIds.reserve(integration.casts.size());
-    for (const auto& [castId, context] : integration.casts)
-    {
-        (void)context;
-        result.effects.activeCastIds.push_back(castId.value());
-    }
-    result.effects.queuedCommandBatchSizes.reserve(
-        integration.queuedCommandBatches.size());
-    for (const auto& batch : integration.queuedCommandBatches)
-    {
-        result.effects.queuedCommandBatchSizes.push_back(
-            static_cast<std::uint64_t>(batch.commands.size()));
-    }
-    result.effects.damageContinuations.reserve(
-        integration.damageContinuations.size());
-    for (const auto& [continuationId, continuation] : integration.damageContinuations)
-    {
-        result.effects.damageContinuations.push_back({
-            continuationId,
-            continuation.remainingDamageTransactions,
-            static_cast<std::uint64_t>(
-                continuation.commandBatch.commands.size()),
-        });
-    }
-    return result;
+    return glz::object(
+        "queuedAttacks", projectRange(state.nextFrame.queuedAttacks(), queuedAttackDigest),
+        "queuedDamage", projectRange(state.nextFrame.queuedDamage(), [](const auto& pending)
+        {
+            return glz::object(
+                "request", pending.request,
+                "executeThresholdPct", pending.executeThresholdPct,
+                "canTriggerDefenderBlock", pending.canTriggerDefenderBlock,
+                "provenance", attackProvenanceDigest(pending.provenance),
+                "delayedCastWork", workTokenDigest(pending.delayedCastWork),
+                "effectOrigin", effectDamageOriginDigest(pending.effectOrigin),
+                "effectCommandContinuationId", pending.effectCommandContinuationId);
+        }),
+        "effects", glz::object(
+            "nextEventOrdinal", integration.nextEventOrdinal,
+            "nextDamageTransactionId", integration.nextDamageTransactionId,
+            "nextDamageContinuationId", integration.nextDamageContinuationId,
+            "nextSharedHitGroupId", integration.nextSharedHitGroupId,
+            "activeCastIds", projectRange(integration.casts, [](const auto& entry)
+            {
+                return entry.first.value();
+            }),
+            "queuedCommandBatchSizes", projectRange(
+                integration.queuedCommandBatches,
+                [](const auto& batch)
+                {
+                    return static_cast<std::uint64_t>(batch.commands.size());
+                }),
+            "damageContinuations", projectRange(
+                integration.damageContinuations,
+                [](const auto& entry)
+                {
+                    const auto& [continuationId, continuation] = entry;
+                    return glz::object(
+                        "continuationId", continuationId,
+                        "remainingDamageTransactions", continuation.remainingDamageTransactions,
+                        "remainingCommandCount", static_cast<std::uint64_t>(
+                            continuation.commandBatch.commands.size()));
+                })));
 }
 
 }  // namespace
 
 ChessSha256 HeadlessBattleRunner::digest(const HeadlessBattleResult& result)
 {
-    std::vector<HeadlessBattleDigestUnit> units;
-    std::vector<HeadlessBattleStatusDigest> statuses;
-    units.reserve(result.finalRuntime.units.size());
-    statuses.reserve(result.finalRuntime.units.size());
-    for (const auto& record : result.finalRuntime.units.all())
-    {
-        const auto& unit = record.core;
-        units.push_back({
-            unit.id,
-            unit.realRoleId,
-            unit.team,
-            unit.alive,
-            unit.feignedDeathFrames,
-            unit.vitals,
-            unit.shield,
-            unit.invincible,
-            unit.stats,
-            unit.star,
-            unit.chessInstanceId,
-            record.meleeGuard,
+    auto units = projectSortedRange(
+        result.finalRuntime.units.all(),
+        [](const auto& record) { return record.core.id; },
+        unitDigest);
+    auto statuses = projectSortedRange(
+        result.finalRuntime.units.all(),
+        [](const auto& record) { return record.core.id; },
+        [](const auto& record)
+        {
+            return statusDigest(record.core.id, record.status.effects);
         });
-        statuses.push_back(statusDigest(unit.id, record.status.effects));
-    }
-    std::ranges::sort(units, {}, &HeadlessBattleDigestUnit::id);
-    std::ranges::sort(statuses, {}, &HeadlessBattleStatusDigest::unitId);
     const auto areas = areaDigestState(result.finalRuntime.areas);
     const auto lifecycle = castLifecycleDigest(result.finalRuntime.castLifecycle);
-    const HeadlessBattleRandomDigest random{
-        result.finalRuntime.random.seed(),
-        result.finalRuntime.random.rawDrawCount(),
-    };
-    const HeadlessBattleRandomDigest talentRandom{
-        result.finalRuntime.talentRandom.seed(), result.finalRuntime.talentRandom.rawDrawCount()};
+    const auto random = randomDigest(result.finalRuntime.random);
+    const auto talentRandom = randomDigest(result.finalRuntime.talentRandom);
     std::map<int, std::optional<Battle::BattleLethalRecovery>> lethalRecoveries;
     std::map<int, Battle::BattleStrengthening> strengthening;
     std::map<int, std::optional<Battle::BattleFeignedDeath>> feignedDeaths;

@@ -1,6 +1,9 @@
 #include "BattleCoreDamage.h"
 #include "BattleCoreActions.h"
+#include "BattleCoreAntiCombo.h"
 #include "BattleCoreEffects.h"
+#include "BattleCoreLogFormatting.h"
+#include "BattleCoreRescue.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessEftIds.h"
 #include "BattleAreaEffectSystem.h"
@@ -46,68 +49,6 @@ struct AreaProjectilePresentation
     std::string_view reason;
 };
 
-BattleHealModifierState statusHealModifiers(
-    const BattleRuntimeUnitRecord& record,
-    BattleHealKind kind)
-{
-    const auto status = BattleStatusSystem({}).persistentModifiers(record.status.effects);
-    return battleStatusHealModifiers(status, kind);
-}
-
-BattleLogEvent makeAntiComboTransferLog(int sourceUnitId, int targetUnitId)
-{
-    BattleLogEvent log;
-    log.type = BattleLogEventType::Status;
-    log.sourceUnitId = sourceUnitId;
-    log.targetUnitId = targetUnitId;
-    log.segments = battleLogText("獨行轉移", BattleLogTextTone::SkillName);
-    return log;
-}
-
-std::string formatStatusValue(const std::string& label, int value, const char* unit)
-{
-    if (value <= 0)
-    {
-        return label;
-    }
-    return std::format("{}（{}{}）", label, value, unit);
-}
-
-std::string toStatusText(const BattleDamageEvent& event)
-{
-    switch (event.type)
-    {
-    case BattleDamageEventType::BlockedByDualWield:
-        return "互搏抵擋了本次傷害";
-    default:
-        break;
-    }
-
-    auto withValue = [&](const char* label)
-    {
-        return event.value > 0
-            ? std::format("{}（{}）", label, event.value)
-            : std::string(label);
-    };
-    switch (event.statusType)
-    {
-    case BattleDamageStatusType::Hitstun:
-        return withValue("受擊硬直");
-    case BattleDamageStatusType::Stun:
-        return withValue("眩暈");
-    case BattleDamageStatusType::Poison:
-        return withValue("中毒");
-    case BattleDamageStatusType::Bleed:
-        return withValue("流血");
-    case BattleDamageStatusType::MpBlocked:
-        return withValue("封內");
-    case BattleDamageStatusType::None:
-        return "狀態";
-    }
-    assert(false);
-    return "狀態";
-}
-
 BattleGameplayEvent toGameplayEvent(const BattleDamageEvent& event)
 {
     BattleGameplayEvent gameplay;
@@ -134,7 +75,7 @@ BattleGameplayEvent toGameplayEvent(const BattleDamageEvent& event)
     case BattleDamageEventType::StatusApplied:
         gameplay.type = BattleGameplayEventType::StatusApplied;
         gameplay.statusId = static_cast<BattleStatusSemanticId>(static_cast<int>(event.statusType));
-        gameplay.text = toStatusText(event);
+        gameplay.text = CoreDetail::toStatusText(event);
         break;
     case BattleDamageEventType::HpRestored:
         gameplay.resourceId = BattleResourceSemanticId::HitPoints;
@@ -148,27 +89,27 @@ BattleGameplayEvent toGameplayEvent(const BattleDamageEvent& event)
     case BattleDamageEventType::BlockedByInvincible:
         gameplay.statusId = BattleStatusSemanticId::BlockedByInvincible;
         gameplay.type = BattleGameplayEventType::StatusApplied;
-        gameplay.text = toStatusText(event);
+        gameplay.text = CoreDetail::toStatusText(event);
         break;
     case BattleDamageEventType::BlockedByDualWield:
         gameplay.statusId = BattleStatusSemanticId::BlockedByDualWield;
         gameplay.type = BattleGameplayEventType::StatusApplied;
-        gameplay.text = toStatusText(event);
+        gameplay.text = CoreDetail::toStatusText(event);
         break;
     case BattleDamageEventType::DeathPrevented:
         gameplay.statusId = BattleStatusSemanticId::DeathPrevented;
         gameplay.type = BattleGameplayEventType::StatusApplied;
-        gameplay.text = toStatusText(event);
+        gameplay.text = CoreDetail::toStatusText(event);
         break;
     case BattleDamageEventType::FeignedDeathStarted:
         gameplay.statusId = BattleStatusSemanticId::FeignedDeathStarted;
         gameplay.type = BattleGameplayEventType::StatusApplied;
-        gameplay.text = toStatusText(event);
+        gameplay.text = CoreDetail::toStatusText(event);
         break;
     case BattleDamageEventType::ExecuteTriggered:
         gameplay.statusId = BattleStatusSemanticId::ExecuteTriggered;
         gameplay.type = BattleGameplayEventType::StatusApplied;
-        gameplay.text = toStatusText(event);
+        gameplay.text = CoreDetail::toStatusText(event);
         break;
     }
     return gameplay;
@@ -245,299 +186,6 @@ void applyDamageResultToFrameState(
         auto& defeated = state.units.require(unit.id);
         defeated.clearFrozen();
         defeated.meleeGuard.reset();
-    }
-}
-
-void applyRescueDamageToRuntimeUnit(BattleRuntimeState& state, int unitId, int hp, int invincible)
-{
-    auto& unit = state.units.requireCore(unitId);
-    unit.vitals.hp = hp;
-    unit.invincible = invincible;
-}
-
-void applyRescuePositionToRuntimeUnit(BattleRuntimeState& state, int unitId, Pointf position)
-{
-    state.units.setPosition(unitId, position, state.gridTransform);
-}
-
-BattleRescueRepositionInput makeRescueInput(
-    const BattleRuntimeState& state,
-    BattleRescuePullMode mode,
-    int pulledUnitId,
-    int pullerTeam)
-{
-    BattleRescueRepositionInput input;
-    input.mode = mode;
-    input.pulledUnitId = pulledUnitId;
-    input.pullerTeam = pullerTeam;
-    input.units.reserve(state.units.size());
-    for (const auto& unit : state.units.live())
-    {
-        BattleRescueUnitSnapshot snapshot;
-        snapshot.id = unit.id();
-        snapshot.team = unit.core.team;
-        snapshot.hp = unit.core.vitals.hp;
-        snapshot.maxHp = unit.core.vitals.maxHp;
-        snapshot.cell = unit.core.grid;
-        snapshot.isSummonedClone = unit.core.cloneSourceUnitId >= 0;
-        snapshot.forcePullProtectRemaining = unit.forcePullProtectRemaining();
-        snapshot.forcePullExecuteRemaining = unit.forcePullExecuteRemaining();
-        if (mode == BattleRescuePullMode::Protect && unit.id() == pulledUnitId)
-        {
-            snapshot.healModifiers = statusHealModifiers(unit, BattleHealKind::Rescue);
-        }
-        input.units.push_back(std::move(snapshot));
-    }
-    return input;
-}
-
-bool rescueUnitUnattendedByTeam(
-    const BattleRuntimeState& state,
-    Pointf targetPosition,
-    int team)
-{
-    assert(state.rescue.executeUnattendedRadius > 0.0);
-    for (const auto& unit : state.units.live())
-    {
-        if (unit.core.team == team
-            && battleDistance2d(unit.core.motion.position, targetPosition) <= state.rescue.executeUnattendedRadius)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
-BattleAttackSpawnRequest makeRescueCounterAttackSpawn(
-    BattleRuntimeState& state,
-    const BattleRescueBasicCounterAttackCommand& command)
-{
-    const auto& config = state.rescue.counterAttack;
-    assert(config.skillId >= 0);
-    assert(config.visualEffectId >= 0);
-    assert(config.projectileSpeed > 0.0);
-    assert(config.meleeAttackEffectOffset > 0.0);
-
-    const auto& attackerUnit = state.units.requireCore(command.attackerUnitId);
-    const auto& targetUnit = state.units.requireCore(command.targetUnitId);
-
-    auto direction = targetUnit.motion.position - attackerUnit.motion.position;
-    if (direction.norm() <= 0.01)
-    {
-        direction = { 1, 0, 0 };
-    }
-    direction.normTo(1);
-
-    BattleAttackSpawnRequest request{ BattleAttackPayload(
-        BattleAttackDelivery::contact(),
-        BattleProjectilePayloadClass::combat(),
-        BattleAttackReflectionLineageKind::Ordinary) };
-    request.initial.attackSourceUnitId = command.attackerUnitId;
-    request.initial.skillId = config.skillId;
-    request.initial.preferredTargetUnitId = command.targetUnitId;
-    request.initial.requirePreferredTarget = true;
-    request.initial.track = true;
-    request.initial.operationType = BattleOperationType::Melee;
-    request.initial.visualEffectId = config.visualEffectId;
-    request.initial.position = attackerUnit.motion.position;
-    request.initial.position.x += static_cast<float>(config.meleeAttackEffectOffset) * direction.x;
-    request.initial.position.y += static_cast<float>(config.meleeAttackEffectOffset) * direction.y;
-    request.initial.position.z += static_cast<float>(config.meleeAttackEffectOffset) * direction.z;
-    request.initial.velocity = targetUnit.motion.position - request.initial.position;
-    if (request.initial.velocity.norm() <= 0.01)
-    {
-        request.initial.velocity = direction;
-    }
-    request.initial.velocity.normTo(static_cast<float>(config.projectileSpeed));
-    request.initial.totalFrame = std::max(
-        config.minimumTotalFrames,
-        battleTravelFrames2d(request.initial.position, targetUnit.motion.position, config.projectileSpeed)
-            + config.totalFramePadding);
-
-    const auto cast = state.castLifecycle.beginRootCast({
-        .sourceUnitId = command.attackerUnitId,
-        .magicId = config.skillId,
-        .ultimate = false,
-        .origin = CastOriginKind::RescueCounter,
-        .propagation = CastPropagationPolicy::NoEffectRules,
-    });
-    const auto attack = state.castLifecycle.reserveAttack(
-        cast.provenance.castId,
-        {
-            .origin = BattleAttackOriginKind::Scripted,
-            .rootAttack = true,
-            .mainProjectile = false,
-            .propagation = CastPropagationPolicy::NoEffectRules,
-        });
-    request.provenance = attack.provenance;
-    request.castWork = attack.work;
-    state.castLifecycle.completeWork(cast.commitBarrier);
-    return request;
-}
-
-void commitRescueResultToRuntime(
-    BattleRuntimeState& state,
-    const BattleRescueRepositionResult& result,
-    std::vector<BattleLogEvent>& logEvents,
-    std::vector<BattleVisualEvent>& visualEvents)
-{
-    assert(result.teleport.has_value());
-
-    auto& pulled = state.units.requireCore(result.teleport->unitId);
-    pulled.grid = result.teleport->destinationCell;
-    applyRescuePositionToRuntimeUnit(state, pulled.id, result.teleport->destinationPosition);
-
-    if (result.counterDelta.unitId >= 0)
-    {
-        state.units.require(result.counterDelta.unitId).applyRescueCounterDelta(result.counterDelta);
-    }
-
-    int appliedHeal{};
-    if (result.heal.request)
-    {
-        assert(result.heal.targetUnitId == pulled.id);
-        auto heal = BattleHealSystem().commit(state, *result.heal.request);
-        appliedHeal = heal.appliedAmount;
-        if (appliedHeal > 0)
-        {
-            visualEvents.push_back(CoreDetail::roleEffectEvent(
-                pulled.id,
-                KysChess::EFT_HEAL,
-                CoreDetail::CoreRoleStatusEffectFrames));
-        }
-    }
-    if (result.invincibility.frames > 0)
-    {
-        assert(result.invincibility.targetUnitId == pulled.id);
-        pulled.invincible += result.invincibility.frames;
-    }
-    applyRescueDamageToRuntimeUnit(state, pulled.id, pulled.vitals.hp, pulled.invincible);
-
-    if (result.basicCounterAttack)
-    {
-        state.nextFrame.queueAttack(makeRescueCounterAttackSpawn(state, *result.basicCounterAttack));
-    }
-    visualEvents.insert(
-        visualEvents.end(),
-        result.visualEvents.begin(),
-        result.visualEvents.end());
-    for (auto log : result.logEvents)
-    {
-        if (log.type == BattleLogEventType::Heal)
-        {
-            if (appliedHeal <= 0)
-            {
-                continue;
-            }
-            log.amount = appliedHeal;
-        }
-        logEvents.push_back(std::move(log));
-    }
-}
-
-void tryApplyRescue(
-    BattleRuntimeState& state,
-    BattleRescuePullMode mode,
-    int pulledUnitId,
-    int pullerTeam,
-    std::vector<BattleLogEvent>& logEvents,
-    std::vector<BattleVisualEvent>& visualEvents)
-{
-    const auto rescue = state.rescue.reposition.resolve(makeRescueInput(state, mode, pulledUnitId, pullerTeam));
-    if (rescue.teleport)
-    {
-        commitRescueResultToRuntime(state, rescue, logEvents, visualEvents);
-    }
-}
-
-int hpBeforeDamage(const BattleDamageTransactionResult& transaction)
-{
-    return transaction.defender.vitals.hp - transaction.defenderDelta.hpDelta;
-}
-
-bool damageCrossedHpPctThreshold(
-    const BattleDamageTransactionResult& transaction,
-    int thresholdPct)
-{
-    assert(thresholdPct > 0);
-    return hpBeforeDamage(transaction) * 100 > transaction.defender.vitals.maxHp * thresholdPct
-        && transaction.defender.vitals.hp * 100 <= transaction.defender.vitals.maxHp * thresholdPct;
-}
-
-bool rescuePullerAvailable(
-    const BattleRuntimeState& state,
-    BattleRescuePullMode mode,
-    int pullerTeam)
-{
-    for (const auto& record : state.units.all())
-    {
-        if (!record.core.alive || record.core.team != pullerTeam || record.core.cloneSourceUnitId >= 0)
-        {
-            continue;
-        }
-
-        if (mode == BattleRescuePullMode::Execute)
-        {
-            if (record.forcePullExecuteRemaining() > 0)
-            {
-                return true;
-            }
-        }
-        else if (record.forcePullProtectRemaining() > 0)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-void applyRescueRepositionForDamage(
-    BattleRuntimeState& state,
-    const BattleDamageTransactionResult& transaction,
-    std::vector<BattleLogEvent>& logEvents,
-    std::vector<BattleVisualEvent>& visualEvents)
-{
-    if (state.units.empty() || transaction.defender.vitals.maxHp <= 0 || !transaction.defender.alive)
-    {
-        return;
-    }
-
-    const bool crossedProtectThreshold = damageCrossedHpPctThreshold(transaction, 25);
-    const bool crossedExecuteThreshold = state.rescue.executeUnattendedRadius > 0.0
-        && damageCrossedHpPctThreshold(transaction, 15);
-    if (!crossedProtectThreshold && !crossedExecuteThreshold)
-    {
-        return;
-    }
-
-    const auto& currentPulledBeforeRescue = state.units.requireCore(transaction.defender.id);
-    const auto* attacker = transaction.attacker.id == OptionalDamageAttackerUnitId
-        ? nullptr
-        : &state.units.requireCore(transaction.attacker.id);
-    const bool canProtect = crossedProtectThreshold
-        && attacker
-        && attacker->alive
-        && attacker->team != currentPulledBeforeRescue.team;
-    const bool protectPullerAvailable = canProtect
-        && rescuePullerAvailable(state, BattleRescuePullMode::Protect, currentPulledBeforeRescue.team);
-    const int executePullerTeam = 1 - currentPulledBeforeRescue.team;
-    const bool executePullerAvailable = crossedExecuteThreshold
-        && rescuePullerAvailable(state, BattleRescuePullMode::Execute, executePullerTeam);
-    if (protectPullerAvailable)
-    {
-        tryApplyRescue(state, BattleRescuePullMode::Protect, transaction.defender.id,
-            currentPulledBeforeRescue.team, logEvents, visualEvents);
-    }
-
-    if (executePullerAvailable)
-    {
-        const auto& currentPulled = state.units.requireCore(transaction.defender.id);
-        if (currentPulled.vitals.hp * 100 <= transaction.defender.vitals.maxHp * 15
-            && rescueUnitUnattendedByTeam(state, currentPulled.motion.position, executePullerTeam))
-        {
-            tryApplyRescue(state, BattleRescuePullMode::Execute, transaction.defender.id,
-                executePullerTeam, logEvents, visualEvents);
-        }
     }
 }
 
@@ -761,124 +409,6 @@ int damageAbsorptionSettlementAmount(const BattleDamageAbsorptionInstance& absor
         absorption.accumulatedDamage * absorption.returnedPct / 100);
 }
 
-std::vector<BattleLogTextSegment> formatAppliedStatusLog(const BattleDamageEvent& event)
-{
-    auto withValue = [&](const char* label)
-    {
-        return event.value > 0
-            ? logSegments<BattleLogTextTone::Negative>(
-                label,
-                "（",
-                std::pair{ BattleLogTextTone::ResourceValue, event.value },
-                "）")
-            : logSegments<BattleLogTextTone::Negative>(label);
-    };
-    switch (event.statusType)
-    {
-    case BattleDamageStatusType::Hitstun:
-        return logStatusFrames<BattleLogTextTone::Negative>("受擊硬直", event.value);
-    case BattleDamageStatusType::Stun:
-        return logStatusFrames<BattleLogTextTone::Negative>("眩暈", event.value);
-    case BattleDamageStatusType::Poison:
-        return withValue("中毒");
-    case BattleDamageStatusType::Bleed:
-        return withValue("流血");
-    case BattleDamageStatusType::MpBlocked:
-        return logStatusFrames<BattleLogTextTone::Negative>("封內", event.value);
-    case BattleDamageStatusType::None:
-        return logSegments<BattleLogTextTone::Negative>("狀態");
-    }
-    assert(false);
-    return logSegments<BattleLogTextTone::Negative>("狀態");
-}
-
-std::vector<BattleLogTextSegment> formatAppliedStatusLog(
-    const BattleDamageTransactionResult& transaction,
-    const BattleDamageEvent& event)
-{
-    if (event.statusType != BattleDamageStatusType::Bleed)
-    {
-        return formatAppliedStatusLog(event);
-    }
-
-    const auto bleed = BattleStatusSystem({}).snapshot(transaction.defenderStatus);
-    const int currentStacks = std::max(
-        event.value,
-        bleed.stacks(BattleStatusKind::Bleed));
-    const int maxStacks = std::max(
-        currentStacks,
-        bleed.targetTotalCapacity(BattleStatusKind::Bleed).value_or(event.maxValue));
-    return logStatusRange<BattleLogTextTone::Negative>("流血", currentStacks, maxStacks, "層");
-}
-
-void appendFrameDamageResourceLogEvents(
-    BattleFrameContext& frame,
-    const BattleDamageTransactionResult& transaction)
-{
-    for (const auto& event : transaction.events)
-    {
-        switch (event.type)
-        {
-        case BattleDamageEventType::HpRestored:
-            frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
-                event.targetUnitId,
-                KysChess::EFT_HEAL,
-                CoreDetail::CoreRoleStatusEffectFrames));
-            CoreDetail::appendHealEventLog(
-                frame.logEvents,
-                event.sourceUnitId,
-                event.targetUnitId,
-                event.value,
-                "命中回血");
-            break;
-        case BattleDamageEventType::MpRestored:
-            CoreDetail::appendHealEventLog(
-                frame.logEvents,
-                event.sourceUnitId,
-                event.targetUnitId,
-                event.value,
-                "回復內力",
-                BattleResourceSemanticId::MagicPoints);
-            break;
-        case BattleDamageEventType::MpDrained:
-            CoreDetail::appendStatusEventLog(
-                frame.logEvents,
-                event.sourceUnitId,
-                event.targetUnitId,
-                "吸取內力",
-                BattleStatusSemanticId::MagicPointsDrained,
-                BattleResourceSemanticId::MagicPoints,
-                event.value);
-            break;
-        default:
-            break;
-        }
-    }
-}
-
-BattleLogEvent makeDeathPreventionLog(const BattleDamageEvent& event)
-{
-    BattleLogEvent log;
-    log.type = BattleLogEventType::Status;
-    log.sourceUnitId = event.targetUnitId;
-    log.targetUnitId = event.targetUnitId;
-    log.amount = event.value;
-    log.segments = logStatusFrames<BattleLogTextTone::Positive>("死亡庇護", event.value);
-    return log;
-}
-
-BattleLogEvent makeFeignedDeathLog(const BattleDamageEvent& event)
-{
-    BattleLogEvent log;
-    log.type = BattleLogEventType::Status;
-    log.sourceUnitId = event.targetUnitId;
-    log.targetUnitId = event.targetUnitId;
-    log.amount = event.value;
-    log.statusId = BattleStatusSemanticId::FeignedDeathStarted;
-    log.segments = logStatusFrames<BattleLogTextTone::Positive>("假死復甦：假死", event.value);
-    return log;
-}
-
 void appendProjectileFollowUpsToFrame(
     BattleFrameContext& frame,
     BattleProjectileFollowUpExpansion followUps)
@@ -1031,6 +561,55 @@ BattleFrameVector<std::size_t> orderedFramePendingDamageIndexes(
     return indexes;
 }
 
+std::size_t appendIncrementalPendingDamageIndexes(
+    BattleFrameVector<std::size_t>& indexes,
+    std::size_t sortedCount,
+    const std::vector<BattlePendingDamageIntent>& pendingDamage,
+    bool sortByDefenderMagnitude)
+{
+    const std::size_t totalCount = pendingDamage.size();
+    if (sortedCount >= totalCount)
+    {
+        return indexes.size();
+    }
+
+    const auto less = [&](std::size_t lhs, std::size_t rhs)
+    {
+        const auto& left = pendingDamage[lhs].request;
+        const auto& right = pendingDamage[rhs].request;
+        return std::tuple{ left.defenderUnitId, -left.baseDamage }
+            < std::tuple{ right.defenderUnitId, -right.baseDamage };
+    };
+
+    if (!sortByDefenderMagnitude)
+    {
+        const std::size_t firstNewPos = indexes.size();
+        for (std::size_t i = sortedCount; i < totalCount; ++i)
+        {
+            indexes.push_back(i);
+        }
+        return firstNewPos;
+    }
+
+    if (totalCount - sortedCount == 1)
+    {
+        const auto pos = std::upper_bound(indexes.begin(), indexes.end(), sortedCount, less);
+        const auto insertedIndex = static_cast<std::size_t>(pos - indexes.begin());
+        indexes.insert(pos, sortedCount);
+        return insertedIndex;
+    }
+
+    const std::size_t midOffset = indexes.size();
+    for (std::size_t i = sortedCount; i < totalCount; ++i)
+    {
+        indexes.push_back(i);
+    }
+    const auto mid = indexes.begin() + static_cast<std::ptrdiff_t>(midOffset);
+    std::stable_sort(mid, indexes.end(), less);
+    std::inplace_merge(indexes.begin(), mid, indexes.end(), less);
+    return 0;
+}
+
 BattleDamageTransactionInput makeFrameDamageTransactionInput(
     BattleRuntimeState& state,
     const BattleDamageRequest& request)
@@ -1083,7 +662,7 @@ BattleDamageTransactionInput makeFrameDamageTransactionInput(
             0,
             request.defenderUnitId);
         applyLiveStatusToDamageModifier(attacker.statusEffects(), transaction.attackerModifiers);
-        transaction.attackerHealModifiers = statusHealModifiers(
+        transaction.attackerHealModifiers = CoreDetail::statusHealModifiers(
             attacker,
             BattleHealKind::OnHit);
     }
@@ -1234,7 +813,7 @@ void appendFrameDamagePreDeathLogEvents(
         log.targetUnitId = event.targetUnitId;
         log.amount = event.value;
         log.statusId = static_cast<BattleStatusSemanticId>(static_cast<int>(event.statusType));
-        log.segments = formatAppliedStatusLog(transaction, event);
+        log.segments = CoreDetail::formatAppliedStatusLog(transaction, event);
         frame.logEvents.push_back(std::move(log));
     }
 
@@ -1297,11 +876,11 @@ std::vector<int> appendFrameDamageLifecycle(
     {
         if (event.type == BattleDamageEventType::DeathPrevented)
         {
-            frame.logEvents.push_back(makeDeathPreventionLog(event));
+            frame.logEvents.push_back(CoreDetail::makeDeathPreventionLog(event));
         }
         if (event.type == BattleDamageEventType::FeignedDeathStarted)
         {
-            frame.logEvents.push_back(makeFeignedDeathLog(event));
+            frame.logEvents.push_back(CoreDetail::makeFeignedDeathLog(event));
         }
         if (event.type != BattleDamageEventType::UnitDied)
         {
@@ -1439,161 +1018,6 @@ void expandFrameDamageFollowUpCommands(BattleRuntimeState& state, BattleFrameCon
     }
 }
 
-BattleRuntimeUnit* findAntiComboTransferTarget(
-    BattleRuntimeState& state,
-    int deadUnitId,
-    int comboId)
-{
-    const auto& dead = state.units.requireCore(deadUnitId);
-    BattleRuntimeUnit* best = nullptr;
-    for (auto& candidateRecord : state.units.live())
-    {
-        auto& candidate = candidateRecord.core;
-        if (candidate.id == dead.id || candidate.team != dead.team)
-        {
-            continue;
-        }
-        if (!candidateRecord.comboFacts.isMember(comboId))
-        {
-            continue;
-        }
-        if (candidateRecord.comboFacts.hasApplied(comboId))
-        {
-            continue;
-        }
-        if (!best || candidate.cost > best->cost)
-        {
-            best = &candidate;
-        }
-    }
-    return best;
-}
-
-void applyRuntimeAntiComboTransfer(
-    BattleRuntimeState& state,
-    BattleFrameContext& frame,
-    int deadUnitId,
-    std::vector<BattleLogEvent>& logEvents)
-{
-    const auto& deadRecord = state.units.require(deadUnitId);
-    // Clones retain active bonds for selectors and their own runtime rules, but are not
-    // roster members and must not transfer the same reverse-bond effect again on death.
-    if (deadRecord.core.cloneSourceUnitId >= 0)
-    {
-        return;
-    }
-    for (int comboId : deadRecord.comboFacts.appliedComboIds())
-    {
-        if (!state.antiComboIds.contains(comboId))
-        {
-            continue;
-        }
-
-        auto* target = findAntiComboTransferTarget(state, deadUnitId, comboId);
-        if (!target)
-        {
-            continue;
-        }
-
-        auto& targetRecord = state.units.require(target->id);
-        auto antiComboTransfer =
-            BattleEffectCommandSystem::transferAntiComboInitialization(
-                state.effectCommands,
-                deadUnitId,
-                target->id,
-                target->team,
-                comboId,
-                state.movement.frame,
-                &targetRecord.status.effects.nextNegativeEffectSequence);
-        for (const auto& attributeDelta : antiComboTransfer.coreAttributeDeltas)
-        {
-            int* value = nullptr;
-            switch (attributeDelta.attribute)
-            {
-            case BattleAttribute::MaxHp:
-                value = &targetRecord.core.vitals.maxHp;
-                break;
-            case BattleAttribute::Attack:
-                value = &targetRecord.core.stats.attack;
-                break;
-            case BattleAttribute::Defence:
-                value = &targetRecord.core.stats.defence;
-                break;
-            case BattleAttribute::Speed:
-                value = &targetRecord.core.stats.speed;
-                break;
-            case BattleAttribute::GuaranteedHit:
-            case BattleAttribute::CriticalChance:
-            case BattleAttribute::CriticalDamage:
-            case BattleAttribute::DodgeChance:
-            case BattleAttribute::BlockChance:
-            case BattleAttribute::DamageReduction:
-            case BattleAttribute::SkillDamage:
-            case BattleAttribute::AttackSpeed:
-            case BattleAttribute::MpRecoveryBonus:
-            case BattleAttribute::StaggerResistance:
-            case BattleAttribute::ProjectileReflectChance:
-            case BattleAttribute::SkillReflectPercent:
-            case BattleAttribute::CounterUltimateBlockChance:
-            case BattleAttribute::CriticalAfterDodge:
-            case BattleAttribute::DashChance:
-                break;
-            }
-            assert(value);
-            *value += attributeDelta.delta;
-            if (attributeDelta.attribute == BattleAttribute::MaxHp)
-            {
-                targetRecord.core.vitals.hp = std::min(
-                    targetRecord.core.vitals.hp,
-                    targetRecord.core.vitals.maxHp);
-            }
-        }
-        frame.queueEffectCommands(std::move(antiComboTransfer.commands));
-        state.effectRules.appendAntiComboTransferredRules(
-            deadUnitId,
-            target->id,
-            target->team,
-            comboId);
-        targetRecord.comboFacts.addApplied(comboId);
-        logEvents.push_back(makeAntiComboTransferLog(deadUnitId, target->id));
-    }
-}
-
-void applyRuntimeDeathComboConsequences(
-    BattleRuntimeState& state,
-    BattleFrameContext& frame,
-    const std::vector<int>& deadUnitIds,
-    std::vector<BattleLogEvent>& logEvents)
-{
-    for (int deadUnitId : deadUnitIds)
-    {
-        applyRuntimeAntiComboTransfer(state, frame, deadUnitId, logEvents);
-    }
-}
-
-std::string formatExecuteStatus(int thresholdPct)
-{
-    if (thresholdPct <= 0)
-    {
-        return "觸發處決";
-    }
-    return std::format("觸發處決（斬殺線{}%）", thresholdPct);
-}
-
-void appendExecuteStatusLog(
-    BattleFrameContext& frame,
-    int attackerUnitId,
-    int defenderUnitId,
-    int thresholdPct)
-{
-    CoreDetail::appendStatusEventLog(
-        frame.logEvents,
-        attackerUnitId,
-        defenderUnitId,
-        formatExecuteStatus(thresholdPct));
-    frame.logEvents.back().statusId = BattleStatusSemanticId::ExecuteTriggered;
-}
-
 void appendDamagePresentationDetail(BattleDamagePresentationInput& presentation, std::string text)
 {
     if (presentation.segments.empty())
@@ -1633,7 +1057,7 @@ bool applyFrameExecuteReaction(
     request.executeThresholdPct = intent.executeThresholdPct;
     presentation.executed = true;
     appendDamagePresentationDetail(presentation, "處決");
-    appendExecuteStatusLog(
+    CoreDetail::appendExecuteStatusLog(
         frame,
         request.attackerUnitId,
         request.defenderUnitId,
@@ -1878,6 +1302,14 @@ void queueShieldAndDeathEffectCommands(
 namespace CoreDetail
 {
 
+BattleHealModifierState statusHealModifiers(
+    const BattleRuntimeUnitRecord& record,
+    BattleHealKind kind)
+{
+    const auto status = BattleStatusSystem({}).persistentModifiers(record.status.effects);
+    return battleStatusHealModifiers(status, kind);
+}
+
 static bool hasCommittedReflectedReturn(const BattleRuntimeState& state)
 {
     const bool liveReturn = std::ranges::any_of(
@@ -1951,43 +1383,6 @@ static void updateFrameBattleResultAfterDamage(BattleRuntimeState& state, Battle
         -1,
         state.result.winningTeam,
     });
-}
-
-std::optional<BattleRescueTeleportDelta> applyOpeningRangedReposition(
-    BattleRuntimeState& state, BattleFrameContext& frame, const EffectSourceBinding& binding)
-{
-    assert(binding.kind == EffectSourceKind::Combo);
-    refreshRuntimeMovementProfiles(state);
-    std::vector<int> enemies;
-    std::vector<int> members;
-    for (const auto& record : state.units.live())
-    {
-        if (record.core.team != binding.sourceTeam)
-        {
-            if (record.core.style == CombatStyle::Ranged) enemies.push_back(record.id());
-        }
-        else if (record.core.cloneSourceUnitId < 0 && record.comboFacts.hasApplied(binding.sourceId))
-        {
-            members.push_back(record.id());
-        }
-    }
-    if (enemies.empty() || members.empty()) return std::nullopt;
-    std::ranges::sort(enemies);
-    std::ranges::sort(members);
-    const int enemyId = enemies[state.random.nextInt(static_cast<int>(enemies.size()))];
-    const auto input = makeRescueInput(state, BattleRescuePullMode::Execute, enemyId, binding.sourceTeam);
-    while (!members.empty())
-    {
-        const int index = state.random.nextInt(static_cast<int>(members.size()));
-        const auto result = state.rescue.reposition.resolveAdjacent(input, members[index]);
-        if (result.teleport)
-        {
-            commitRescueResultToRuntime(state, result, frame.logEvents, frame.visualEvents);
-            return result.teleport;
-        }
-        members.erase(members.begin() + index);
-    }
-    return std::nullopt;
 }
 
 void appendFramePendingDamage(
@@ -2121,25 +1516,35 @@ void applyDamageAndLifecycle(
     BattleFrameVector<std::pair<int, int>> newMeleeGuards(frame.frameMemoryResource());
     std::vector<int> deadUnitIds;
     std::vector<bool> processedDamage(pendingDamage.size(), false);
+    BattleFrameVector<std::size_t> pendingDamageIndexes = orderedFramePendingDamageIndexes(
+        pendingDamage,
+        state.damage.sortPendingDamageByDefenderMagnitude,
+        frame.frameMemoryResource());
+    std::size_t sortedDamageCount = pendingDamage.size();
+    std::size_t scanCursor = 0;
     for (;;)
     {
-        if (processedDamage.size() < pendingDamage.size())
+        if (sortedDamageCount < pendingDamage.size())
         {
             processedDamage.resize(pendingDamage.size(), false);
+            const std::size_t earliestChangedPos = appendIncrementalPendingDamageIndexes(
+                pendingDamageIndexes,
+                sortedDamageCount,
+                pendingDamage,
+                state.damage.sortPendingDamageByDefenderMagnitude);
+            sortedDamageCount = pendingDamage.size();
+            scanCursor = std::min(scanCursor, earliestChangedPos);
         }
-        auto pendingDamageIndexes = orderedFramePendingDamageIndexes(
-            pendingDamage,
-            state.damage.sortPendingDamageByDefenderMagnitude,
-            frame.frameMemoryResource());
-        const auto next = std::ranges::find_if(pendingDamageIndexes, [&](std::size_t index)
+        while (scanCursor < pendingDamageIndexes.size()
+               && processedDamage[pendingDamageIndexes[scanCursor]])
         {
-            return !processedDamage[index];
-        });
-        if (next == pendingDamageIndexes.end())
+            ++scanCursor;
+        }
+        if (scanCursor >= pendingDamageIndexes.size())
         {
             break;
         }
-        auto pendingIndex = *next;
+        auto pendingIndex = pendingDamageIndexes[scanCursor];
         const auto& hit = pendingDamage[pendingIndex];
         // Splash and follow-up hits from the same melee strike must resolve after the primary hit, even if their damage is higher.
         if (!hit.provenance.mainProjectile && hit.provenance.valid())
@@ -2282,7 +1687,7 @@ void applyDamageAndLifecycle(
             presentation.executed = true;
             appendDamagePresentationDetail(presentation, "處決");
             applyFrameDamagePresentationStyle(state, transaction.defender.id, presentation);
-            appendExecuteStatusLog(
+            CoreDetail::appendExecuteStatusLog(
                 frame,
                 transaction.attacker.id,
                 transaction.defender.id,
@@ -2367,14 +1772,14 @@ void applyDamageAndLifecycle(
             defenderBefore);
         appendFrameDamageOutputEvents(state, frame, presentation, transaction, intent.effectOrigin);
         appendFrameDamagePreDeathLogEvents(frame, transaction);
-        appendFrameDamageResourceLogEvents(frame, transaction);
+        CoreDetail::appendFrameDamageResourceLogEvents(frame, transaction);
         appendFrameDamageGameplayEvents(frame, transaction, presentation.skillId);
         auto transactionDeadUnitIds = appendFrameDamageLifecycle(state, frame, transaction);
         if (transaction.feignedDeathStarted)
         {
             cancelDeadRuntimeActions(state);
         }
-        applyRescueRepositionForDamage(state, transaction, logEvents, visualEvents);
+        CoreDetail::applyRescueRepositionForDamage(state, transaction, logEvents, visualEvents);
 
         if (!transactionDeadUnitIds.empty())
         {
@@ -2389,7 +1794,7 @@ void applyDamageAndLifecycle(
 
     if (unitDied)
     {
-        applyRuntimeDeathComboConsequences(state, frame, deadUnitIds, logEvents);
+        CoreDetail::applyRuntimeDeathComboConsequences(state, frame, deadUnitIds, logEvents);
         cancelDeadRuntimeActions(state);
     }
 
@@ -2419,26 +1824,6 @@ BattleVisualEvent roleEffectEvent(int targetUnitId, int effectId, int durationFr
     event.visualEffectId = effectId;
     event.durationFrames = durationFrames;
     return event;
-}
-
-void appendStatusEventLog(
-    std::vector<BattleLogEvent>& logEvents,
-    int sourceUnitId,
-    int targetUnitId,
-    std::string text,
-    BattleStatusSemanticId statusId,
-    BattleResourceSemanticId resourceId,
-    int amount)
-{
-    BattleLogEvent event;
-    event.type = BattleLogEventType::Status;
-    event.sourceUnitId = sourceUnitId;
-    event.targetUnitId = targetUnitId;
-    event.amount = amount;
-    event.statusId = statusId;
-    event.resourceId = resourceId;
-    event.segments = battleLogText(std::move(text), BattleLogTextTone::SkillName);
-    logEvents.push_back(std::move(event));
 }
 
 void reserveTrackedProjectileFollowUps(
@@ -2554,24 +1939,6 @@ bool tryAppendFrameDamageTransaction(
     return true;
 }
 
-void appendHealEventLog(
-    std::vector<BattleLogEvent>& logEvents,
-    int sourceUnitId,
-    int targetUnitId,
-    int amount,
-    std::string text,
-    BattleResourceSemanticId resourceId)
-{
-    BattleLogEvent event;
-    event.type = BattleLogEventType::Heal;
-    event.sourceUnitId = sourceUnitId;
-    event.targetUnitId = targetUnitId;
-    event.amount = amount;
-    event.resourceId = resourceId;
-    event.segments = battleLogText(std::move(text), BattleLogTextTone::SkillName);
-    logEvents.push_back(std::move(event));
-}
-
 void appendEffectDamageOutput(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
@@ -2644,52 +2011,6 @@ void appendEffectDamageOutput(
                 reserveEffectDamageDescendantWork(state, context, provenance));
         }
     }
-}
-
-void appendPoisonEffectLogEvents(
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const ApplyStatusEffectCommand& command,
-    const BattleStatusApplyEffectResult& result)
-{
-    if (command.status != BattleStatusKind::Poison)
-    {
-        return;
-    }
-
-    BattleLogEvent payload;
-    payload.type = BattleLogEventType::Status;
-    payload.sourceUnitId = metadata.binding.ownerUnitId;
-    payload.targetUnitId = metadata.targetUnitId;
-    const int damagePercent = poisonDamagePercent(command.behavior);
-    payload.amount = damagePercent;
-    const int triggerCount = command.stacks;
-    payload.secondaryAmount = triggerCount;
-    payload.statusId = BattleStatusSemanticId::PoisonPayload;
-    payload.segments = battleLogText(
-        std::format("中毒負載{}%（預定{}次）", damagePercent, triggerCount),
-        BattleLogTextTone::Negative);
-    logEvents.push_back(std::move(payload));
-
-    if (!result.status.applied)
-    {
-        return;
-    }
-
-    BattleLogEvent applied;
-    applied.type = BattleLogEventType::Status;
-    applied.sourceUnitId = metadata.binding.ownerUnitId;
-    applied.targetUnitId = metadata.targetUnitId;
-    applied.amount = damagePercent;
-    applied.statusId = BattleStatusSemanticId::Poison;
-    applied.segments = battleLogText(
-        std::format("中毒{}%", damagePercent),
-        BattleLogTextTone::Negative);
-    appendDurationFramesSuffix(
-        applied.segments,
-        result.status.appliedDurationFrames,
-        BattleLogTextTone::Negative);
-    logEvents.push_back(std::move(applied));
 }
 
 void applyStatusTickDamagePresentation(

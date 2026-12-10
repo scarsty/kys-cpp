@@ -1,6 +1,7 @@
 #include "BattleCoreEffects.h"
 #include "BattleCoreActions.h"
 #include "BattleCoreDamage.h"
+#include "BattleCoreLogFormatting.h"
 #include "../ChessBattleEffectSemantics.h"
 #include "../ChessBattleTerms.h"
 #include "../ChessEftIds.h"
@@ -15,6 +16,7 @@
 #include "BattleResourceRules.h"
 #include "BattleRuntimeEffects.h"
 #include "BattleStatusSystem.h"
+#include "BattleVariantUtil.h"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -47,12 +49,6 @@ bool isMpBlocked(BattleRuntimeState& state, int unitId)
     return state.units.require(unitId).mpBlocked();
 }
 
-template<class... Visitors>
-struct Overloaded : Visitors...
-{
-    using Visitors::operator()...;
-};
-
 struct BattleCommandSinks
 {
     std::vector<BattleAttackSpawnRequest>& attackSpawns;
@@ -68,237 +64,6 @@ int adjustedRuntimeMpRestore(BattleRuntimeState& state, int unitId, int amount)
         isMpBlocked(state, unitId),
         CoreDetail::mpRecoveryBonusPct(state, unitId),
         amount);
-}
-
-std::string_view effectSourceKindName(EffectSourceKind kind)
-{
-    switch (kind)
-    {
-    case EffectSourceKind::Combo: return "combo";
-    case EffectSourceKind::Equipment: return "equipment";
-    case EffectSourceKind::EquipmentSynergy: return "equipment_synergy";
-    case EffectSourceKind::Neigong: return "neigong";
-    case EffectSourceKind::Magic: return "magic";
-    }
-    assert(false);
-    return {};
-}
-
-BattleLogEvent makeEffectLogEvent(
-    const BattleRuntimeState& state,
-    const EffectCommandMetadata& metadata,
-    int targetUnitId,
-    int frame)
-{
-    return CoreDetail::makeEffectLogEvent(state, metadata.binding, targetUnitId, frame);
-}
-
-BattleStatusSemanticId statusSemanticId(BattleStatusKind status)
-{
-    switch (status)
-    {
-    case BattleStatusKind::Stun: return BattleStatusSemanticId::Stun;
-    case BattleStatusKind::Poison: return BattleStatusSemanticId::Poison;
-    case BattleStatusKind::Bleed: return BattleStatusSemanticId::Bleed;
-    case BattleStatusKind::MpBlocked: return BattleStatusSemanticId::MpBlocked;
-    case BattleStatusKind::TrueQi: return BattleStatusSemanticId::TrueQi;
-    case BattleStatusKind::BattleSpirit: return BattleStatusSemanticId::BattleSpirit;
-    case BattleStatusKind::ColdPoison:
-    case BattleStatusKind::WitheredBone:
-    case BattleStatusKind::SevenStarMark:
-    case BattleStatusKind::NeutralizeForce:
-    case BattleStatusKind::Blinded:
-    case BattleStatusKind::NextAttackMiss:
-    case BattleStatusKind::DamageBlockLayer:
-    case BattleStatusKind::SingleHitCapLayer:
-    case BattleStatusKind::PoisonExplosion:
-    case BattleStatusKind::Shadowless:
-    case BattleStatusKind::SwordGuard:
-    case BattleStatusKind::NextAttackCritical:
-    case BattleStatusKind::Huagong:
-    case BattleStatusKind::Berserk:
-        return BattleStatusSemanticId::None;
-    case BattleStatusKind::Count:
-        break;
-    }
-    assert(false);
-    return BattleStatusSemanticId::None;
-}
-
-BattleResourceSemanticId resourceSemanticId(BattleResource resource)
-{
-    switch (resource)
-    {
-    case BattleResource::Shield: return BattleResourceSemanticId::Shield;
-    case BattleResource::StatusShield: return BattleResourceSemanticId::StatusShield;
-    case BattleResource::StaggerShield: return BattleResourceSemanticId::StaggerShield;
-    case BattleResource::ActiveCooldown: return BattleResourceSemanticId::Cooldown;
-    case BattleResource::ControlImmunityFrames:
-        return BattleResourceSemanticId::ControlImmunity;
-    case BattleResource::InvincibilityFrames:
-        return BattleResourceSemanticId::Invincibility;
-    case BattleResource::Hp:
-    case BattleResource::Mp:
-        return BattleResourceSemanticId::None;
-    }
-    assert(false);
-    return BattleResourceSemanticId::None;
-}
-
-std::string_view resourceLabel(BattleResource resource)
-{
-    switch (resource)
-    {
-    case BattleResource::Shield: return "護盾";
-    case BattleResource::StatusShield: return "狀態護盾";
-    case BattleResource::StaggerShield: return "硬直護盾";
-    case BattleResource::ActiveCooldown: return "冷卻";
-    case BattleResource::ControlImmunityFrames: return "控場免疫";
-    case BattleResource::InvincibilityFrames: return "無敵";
-    case BattleResource::Hp:
-    case BattleResource::Mp:
-        return {};
-    }
-    assert(false);
-    return {};
-}
-
-std::string_view attributeLabel(BattleAttribute attribute)
-{
-    switch (attribute)
-    {
-    case BattleAttribute::MaxHp: return "最大生命";
-    case BattleAttribute::Attack: return "攻擊";
-    case BattleAttribute::Defence: return "防禦";
-    case BattleAttribute::Speed: return "速度";
-    case BattleAttribute::CriticalChance: return "暴擊率";
-    case BattleAttribute::CriticalDamage: return "暴擊傷害";
-    case BattleAttribute::DodgeChance: return "閃避率";
-    case BattleAttribute::MissChance: return "落空率";
-    case BattleAttribute::BlockChance: return "格擋率";
-    case BattleAttribute::DamageReduction: return "減傷";
-    case BattleAttribute::SkillDamage: return "武功傷害";
-    case BattleAttribute::AttackSpeed: return "攻速";
-    case BattleAttribute::MpRecoveryBonus: return "回內加成";
-    case BattleAttribute::StaggerResistance: return "硬直抗性";
-    case BattleAttribute::ProjectileReflectChance: return BattleTerms::projectileCounterChance;
-    case BattleAttribute::SkillReflectPercent: return BattleTerms::skillDamageReturnRatio;
-    case BattleAttribute::CounterUltimateBlockChance: return "格擋反擊機率";
-    case BattleAttribute::CriticalAfterDodge: return "閃避後暴擊率";
-    case BattleAttribute::DashChance: return "突進率";
-    case BattleAttribute::GuaranteedHit: return "必中";
-    }
-    assert(false);
-    return {};
-}
-
-int stackedModifierAmount(int amount, int stackCount)
-{
-    return static_cast<int>(std::clamp<std::int64_t>(
-        static_cast<std::int64_t>(amount) * stackCount,
-        std::numeric_limits<int>::min(),
-        std::numeric_limits<int>::max()));
-}
-
-std::string attributeModifierText(
-    BattleAttribute attribute,
-    AttributeOperation operation,
-    int amount)
-{
-    switch (operation)
-    {
-    case AttributeOperation::FlatAdd:
-        return std::format("{}數值{:+}", attributeLabel(attribute), amount);
-    case AttributeOperation::PercentAdd:
-        return std::format("{}百分比{:+}%", attributeLabel(attribute), amount);
-    case AttributeOperation::PercentagePointAdd:
-        return std::format("{}百分點{:+}", attributeLabel(attribute), amount);
-    case AttributeOperation::Override:
-        return std::format("{}設為{}", attributeLabel(attribute), amount);
-    case AttributeOperation::Multiply:
-        return std::format("{}倍率{}%", attributeLabel(attribute), amount);
-    case AttributeOperation::AtLeast:
-        return std::format("{}至少{}", attributeLabel(attribute), amount);
-    }
-    assert(false);
-    return {};
-}
-
-std::string damageModifierText(
-    DamageModifierPerspective perspective,
-    DamageModifierOperation operation,
-    int amount)
-{
-    const std::string_view subject = perspective == DamageModifierPerspective::Outgoing
-        ? "輸出傷害"
-        : "承受傷害";
-    switch (operation)
-    {
-    case DamageModifierOperation::FlatAdd:
-        return std::format("{}{:+}", subject, amount);
-    case DamageModifierOperation::PercentAdd:
-        return std::format("{}百分比{:+}%", subject, amount);
-    case DamageModifierOperation::Multiply:
-        return std::format("{}倍率{}%", subject, amount);
-    case DamageModifierOperation::IgnoreDefensePercent:
-        return std::format("{}忽略防禦{:+}%", subject, amount);
-    case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
-        return std::format("{}上限{}%最大生命", subject, amount);
-    case DamageModifierOperation::CapSingleHitAtValue:
-        return std::format("{}上限{}", subject, amount);
-    case DamageModifierOperation::ExecuteBelowMaxHpPercent:
-        return std::format("{}低於{}%最大生命時處決", subject, amount);
-    }
-    assert(false);
-    return {};
-}
-
-bool damageModifierIsNegative(
-    DamageModifierPerspective perspective,
-    DamageModifierOperation operation,
-    int amount)
-{
-    const bool outgoing = perspective == DamageModifierPerspective::Outgoing;
-    switch (operation)
-    {
-    case DamageModifierOperation::FlatAdd:
-    case DamageModifierOperation::PercentAdd:
-    case DamageModifierOperation::IgnoreDefensePercent:
-        return outgoing ? amount < 0 : amount > 0;
-    case DamageModifierOperation::Multiply:
-        return outgoing ? amount < 100 : amount > 100;
-    case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
-        return outgoing;
-    case DamageModifierOperation::ExecuteBelowMaxHpPercent:
-        return !outgoing;
-    case DamageModifierOperation::CapSingleHitAtValue:
-        return outgoing;
-    }
-    assert(false);
-    return false;
-}
-
-std::vector<BattleLogTextSegment> statusLogSegments(
-    BattleStatusKind status,
-    int durationFrames,
-    int stackCount)
-{
-    if (durationFrames > 0)
-    {
-        return logStatusFrames(battleStatusLabel(status), durationFrames);
-    }
-
-    const auto counter = statusQuantityCounter(statusCatalogEntry(status).quantity);
-    if (stackCount > 0 && !counter.empty())
-    {
-        return logSegments<BattleLogTextTone::SkillName>(
-            battleStatusLabel(status),
-            "（",
-            std::pair{ BattleLogTextTone::ResourceValue, stackCount },
-            std::pair{ BattleLogTextTone::ResourceValue, counter },
-            "）");
-    }
-    return battleLogText(std::string(battleStatusLabel(status)), BattleLogTextTone::SkillName);
 }
 
 BattleVisualEvent semanticCueEvent(const BattleSemanticCueRequest& cue)
@@ -335,355 +100,6 @@ BattleVisualEvent semanticCueEvent(const BattleSemanticCueRequest& cue)
         break;
     }
     return event;
-}
-
-void appendMpResourceEffectLogEvents(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const ChangeResourceEffectCommand& command,
-    const BattleResourceEffectResult& result,
-    int frame)
-{
-    if (command.resource != BattleResource::Mp)
-    {
-        return;
-    }
-
-    const auto reason = [&]
-    {
-        switch (command.kind)
-        {
-        case ResourceChangeKind::Restore: return std::string_view{ "回復內力" };
-        case ResourceChangeKind::Grant: return std::string_view{ "獲得內力" };
-        case ResourceChangeKind::Drain: return std::string_view{ "吸取內力" };
-        case ResourceChangeKind::Transfer: return std::string_view{ "轉移內力" };
-        case ResourceChangeKind::Remove:
-        case ResourceChangeKind::RefreshToAtLeast:
-            return std::string_view{};
-        }
-        assert(false);
-        return std::string_view{};
-    }();
-
-    int removed{};
-    for (const auto& delta : result.deltas)
-    {
-        if (delta.unitId == metadata.targetUnitId && delta.after < delta.before)
-        {
-            removed += delta.before - delta.after;
-        }
-    }
-    if (removed > 0
-        && (command.kind == ResourceChangeKind::Drain
-            || command.kind == ResourceChangeKind::Transfer))
-    {
-        auto event = makeEffectLogEvent(state, metadata, metadata.targetUnitId, frame);
-        event.amount = removed;
-        event.statusId = BattleStatusSemanticId::MagicPointsDrained;
-        event.resourceId = BattleResourceSemanticId::MagicPoints;
-        event.segments = battleLogText(std::string(reason), BattleLogTextTone::SkillName);
-        logEvents.push_back(std::move(event));
-    }
-
-    for (const auto& delta : result.deltas)
-    {
-        const int restored = delta.after - delta.before;
-        if (restored <= 0)
-        {
-            continue;
-        }
-        auto event = makeEffectLogEvent(state, metadata, delta.unitId, frame);
-        event.type = BattleLogEventType::Heal;
-        event.amount = restored;
-        event.resourceId = BattleResourceSemanticId::MagicPoints;
-        event.segments = battleLogText(std::string(reason), BattleLogTextTone::SkillName);
-        logEvents.push_back(std::move(event));
-    }
-}
-
-void appendEffectResourceLogEvents(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const ChangeResourceEffectCommand& command,
-    const BattleResourceEffectResult& result,
-    int frame)
-{
-    if (command.resource == BattleResource::Mp)
-    {
-        appendMpResourceEffectLogEvents(state, logEvents, metadata, command, result, frame);
-        return;
-    }
-
-    const auto semanticResource = resourceSemanticId(command.resource);
-    if (semanticResource == BattleResourceSemanticId::None)
-    {
-        return;
-    }
-
-    for (const auto& delta : result.deltas)
-    {
-        if (delta.before == delta.after)
-        {
-            continue;
-        }
-        auto event = makeEffectLogEvent(state, metadata, delta.unitId, frame);
-        event.amount = delta.after - delta.before;
-        event.previousAmount = delta.before;
-        event.newAmount = delta.after;
-        event.statusId = BattleStatusSemanticId::ResourceChanged;
-        event.resourceId = semanticResource;
-        event.skillName = command.activationLog;
-        const bool timeResource = command.resource == BattleResource::StatusShield
-            || command.resource == BattleResource::StaggerShield
-            || command.resource == BattleResource::ControlImmunityFrames
-            || command.resource == BattleResource::InvincibilityFrames
-            || command.resource == BattleResource::ActiveCooldown;
-        event.segments = battleLogText(
-            timeResource
-                ? std::format(
-                    "{}{}（{}→{}）",
-                    resourceLabel(command.resource),
-                    BattleTerms::formatSignedBattleSeconds(event.amount),
-                    BattleTerms::formatBattleSeconds(delta.before),
-                    BattleTerms::formatBattleSeconds(delta.after))
-                : std::format(
-                    "{}{:+}（{}→{}）",
-                    resourceLabel(command.resource),
-                    event.amount,
-                    delta.before,
-                    delta.after),
-            event.amount > 0
-                ? BattleLogTextTone::Positive
-                : BattleLogTextTone::Negative);
-        if (!command.activationLog.empty())
-            event.segments.insert(event.segments.begin(),
-                {command.activationLog + "：", BattleLogTextTone::SkillName});
-        logEvents.push_back(std::move(event));
-    }
-}
-
-int modifierRemainingFrames(const std::optional<std::int64_t>& expiresFrameExclusive, int frame)
-{
-    return expiresFrameExclusive ? static_cast<int>(*expiresFrameExclusive - frame) : 0;
-}
-
-void appendAttributeModifierLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const BattleAttributeModifierInstance& modifier,
-    int frame)
-{
-    auto event = makeEffectLogEvent(state, metadata, modifier.targetUnitId, frame);
-    event.amount = stackedModifierAmount(modifier.amount, modifier.stackCount);
-    event.stackCount = modifier.stackCount;
-    event.statusId = BattleStatusSemanticId::AttributeModifier;
-    const auto tone = modifier.negative ? BattleLogTextTone::Negative : BattleLogTextTone::Positive;
-    event.segments = battleLogText(
-        attributeModifierText(
-            modifier.attribute,
-            modifier.operation,
-            event.amount),
-        tone);
-    appendDurationFramesSuffix(
-        event.segments,
-        modifierRemainingFrames(modifier.expiresFrameExclusive, frame),
-        tone);
-    logEvents.push_back(std::move(event));
-}
-
-void appendDamageModifierLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const BattleDamageModifierInstance& modifier,
-    int frame)
-{
-    auto event = makeEffectLogEvent(state, metadata, modifier.targetUnitId, frame);
-    event.amount = stackedModifierAmount(modifier.amount, modifier.stackCount);
-    event.stackCount = modifier.stackCount;
-    event.statusId = BattleStatusSemanticId::DamageModifier;
-    const auto tone = modifier.negative ? BattleLogTextTone::Negative : BattleLogTextTone::Positive;
-    event.segments = battleLogText(
-        damageModifierText(
-            modifier.perspective,
-            modifier.operation,
-            event.amount),
-        tone);
-    appendDurationFramesSuffix(
-        event.segments,
-        modifierRemainingFrames(modifier.expiresFrameExclusive, frame),
-        tone);
-    logEvents.push_back(std::move(event));
-}
-
-const BattleStatusContribution& appliedStatusContribution(const BattleStatusApplyResult& result)
-{
-    assert(result.appliedContributionSequence);
-    const auto found = std::ranges::find(
-        result.target.effects.statuses,
-        *result.appliedContributionSequence,
-        &BattleStatusContribution::appliedSequence);
-    assert(found != result.target.effects.statuses.end());
-    return *found;
-}
-
-void appendPersistentBehaviorModifierLogs(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    BattleStatusKind status,
-    const BattleStatusContribution& contribution,
-    const ApplyStatusEffectCommand& command,
-    int frame)
-{
-    if (!command.behavior)
-    {
-        return;
-    }
-
-    for (const auto& rule : command.behavior->rules)
-    {
-        if (rule.event != EffectEvent::StatusPersistent)
-        {
-            continue;
-        }
-        for (const auto& action : rule.actions)
-        {
-            std::visit(Overloaded{
-                [&](const ModifyAttributeAction& modifier)
-                {
-                    const auto amount = effectiveConstantEffectNumberValue(
-                        modifier.amount,
-                        contribution.stacks);
-                    if (!amount)
-                    {
-                        return;
-                    }
-                    auto event = makeEffectLogEvent(
-                        state,
-                        metadata,
-                        metadata.targetUnitId,
-                        frame);
-                    event.amount = *amount;
-                    event.stackCount = contribution.stacks;
-                    event.statusId = BattleStatusSemanticId::AttributeModifier;
-                    event.segments = battleLogText(
-                        std::format(
-                            "{}：{}",
-                            battleStatusLabel(status),
-                            attributeModifierText(
-                                modifier.attribute,
-                                modifier.operation,
-                                *amount)),
-                        attributeModifierIsNegative(modifier.operation, *amount)
-                            ? BattleLogTextTone::Negative
-                            : BattleLogTextTone::Positive);
-                    logEvents.push_back(std::move(event));
-                },
-                [&](const ModifyDamageAction& modifier)
-                {
-                    const auto amount = effectiveConstantEffectNumberValue(
-                        modifier.amount,
-                        contribution.stacks);
-                    if (!amount)
-                    {
-                        return;
-                    }
-                    auto event = makeEffectLogEvent(
-                        state,
-                        metadata,
-                        metadata.targetUnitId,
-                        frame);
-                    event.amount = *amount;
-                    event.stackCount = contribution.stacks;
-                    event.statusId = BattleStatusSemanticId::DamageModifier;
-                    event.segments = battleLogText(
-                        std::format(
-                            "{}：{}",
-                            battleStatusLabel(status),
-                            damageModifierText(
-                                modifier.perspective,
-                                modifier.operation,
-                                *amount)),
-                        damageModifierIsNegative(
-                            modifier.perspective,
-                            modifier.operation,
-                            *amount)
-                            ? BattleLogTextTone::Negative
-                            : BattleLogTextTone::Positive);
-                    logEvents.push_back(std::move(event));
-                },
-                [&](const ModifyHealTransactionAction& modifier)
-                {
-                    const std::string description = modifier.operation == HealModifierOperation::Block
-                        ? "禁止受療"
-                        : std::format("受療{}%", modifier.percent);
-                    auto event = makeEffectLogEvent(
-                        state,
-                        metadata,
-                        metadata.targetUnitId,
-                        frame);
-                    event.statusId = BattleStatusSemanticId::HealModifier;
-                    event.stackCount = contribution.stacks;
-                    event.amount = modifier.operation == HealModifierOperation::Block
-                        ? 0
-                        : modifier.percent;
-                    event.segments = battleLogText(
-                        std::format(
-                            "{}：{}",
-                            battleStatusLabel(status),
-                            description),
-                        BattleLogTextTone::Negative);
-                    logEvents.push_back(std::move(event));
-                },
-                [&](const auto&)
-                {
-                },
-            }, action.value);
-        }
-    }
-}
-
-void appendEffectStatusLogEvents(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logEvents,
-    const EffectCommandMetadata& metadata,
-    const ApplyStatusEffectCommand& command,
-    const BattleStatusApplyResult& result,
-    int frame)
-{
-    if (command.status == BattleStatusKind::Poison || !result.applied)
-    {
-        return;
-    }
-
-    const auto& contribution = appliedStatusContribution(result);
-    const int stackCount = statusCatalogEntry(command.status).quantity != StatusQuantityModel::None
-        && statusCatalogEntry(command.status).quantity != StatusQuantityModel::Internal
-        ? contribution.stacks
-        : 0;
-    const int durationFrames = result.appliedDurationFrames;
-
-    auto event = makeEffectLogEvent(state, metadata, metadata.targetUnitId, frame);
-    event.statusId = statusSemanticId(command.status);
-    event.amount = durationFrames > 0
-        ? durationFrames
-        : stackCount > 0 ? stackCount : result.value;
-    event.stackCount = stackCount;
-    event.segments = statusLogSegments(command.status, durationFrames, stackCount);
-    logEvents.push_back(std::move(event));
-
-    appendPersistentBehaviorModifierLogs(
-        state,
-        logEvents,
-        metadata,
-        command.status,
-        contribution,
-        command,
-        frame);
 }
 
 bool applyFrameMpRestore(
@@ -1025,6 +441,102 @@ void queueStatusApplyCue(
     queueSemanticCue(frame, metadata, metadata.targetUnitId, statusCueFamily(kind));
 }
 
+void handlePassthroughEffectCommand(
+    BattleRuntimeState& state,
+    BattleFrameContext& frame,
+    std::vector<BattlePendingDamageIntent>& pendingDamage,
+    const EffectCommandMetadata& metadata,
+    const EffectCommandValue& value,
+    const EffectExecutionInputs& context,
+    void (*reduceFn)(BattleRuntimeState&, BattleFrameContext&, std::vector<BattlePendingDamageIntent>&, const EffectCommand&, BattleEffectCommandReduction*))
+{
+    if (const auto* attack = std::get_if<ModifyAttackEffectCommand>(&value))
+    {
+        if (!attack->activationLog.empty()
+            && std::ranges::none_of(frame.logEvents, [&](const BattleLogEvent& log)
+            {
+                return log.frame == context.frame
+                    && log.category == BattleLogCategory::Cast
+                    && log.targetUnitId == metadata.targetUnitId
+                    && log.semanticSourceTeam == metadata.binding.sourceTeam
+                    && log.semanticSourceKind == CoreDetail::effectSourceKindName(metadata.binding.kind)
+                    && log.skillName == attack->activationLog;
+            }))
+        {
+            auto log = CoreDetail::makeEffectLogEvent(
+                state,
+                metadata.binding,
+                metadata.targetUnitId,
+                context.frame);
+            log.category = BattleLogCategory::Cast;
+            log.skillName = attack->activationLog;
+            log.segments = logSegments(
+                "觸發",
+                std::pair{BattleLogTextTone::SkillName, attack->activationLog});
+            frame.logEvents.push_back(std::move(log));
+        }
+    }
+    else if (const auto* move = std::get_if<ForceMoveEffectCommand>(&value))
+    {
+        const auto& source = state.units.requireCore(metadata.binding.ownerUnitId);
+        const auto& target = state.units.requireCore(metadata.targetUnitId);
+        auto direction = target.motion.position - source.motion.position;
+        if (move->action.direction == ForceMoveDirection::TowardSource)
+        {
+            direction *= -1.0f;
+        }
+        if (direction.norm() <= 0.01)
+        {
+            direction = { 1, 0, 0 };
+        }
+        frame.queueCommand(BattleKnockbackCommand{
+            .targetUnitId = target.id,
+            .direction = direction,
+            .distance = move->action.distancePixels > 0
+                ? static_cast<double>(move->action.distancePixels)
+                : move->action.distanceTiles * state.gridTransform.tileWidth,
+            .lockFrames = move->action.lockFrames,
+            .semanticDirection = move->action.direction,
+            .collision = move->action.collision,
+            .blocked = move->action.blocked,
+            .effectSource = metadata.binding,
+        });
+    }
+    else if (const auto* cast = std::get_if<ModifyCastEffectCommand>(&value))
+    {
+        if (cast->autoUltimate)
+        {
+            frame.queueCommand(BattleAutoUltimateCommand{
+                metadata.targetUnitId,
+                cast->autoUltimate->consumeMp,
+                cast->autoUltimate->announce,
+            });
+        }
+    }
+    else if (const auto* machine = std::get_if<StateMachineEffectCommand>(&value))
+    {
+        const auto* opening = std::get_if<OpeningRangedRepositionAction>(&machine->value);
+        assert(opening);
+        if (const auto moved = CoreDetail::applyOpeningRangedReposition(state, frame, metadata.binding))
+        {
+            auto stunMetadata = metadata;
+            stunMetadata.binding.ownerUnitId = moved->pullerUnitId;
+            stunMetadata.targetUnitId = moved->unitId;
+            const ApplyStatusAction stun{
+                .status = BattleStatusKind::Stun,
+                .durationFrames = opening->stunFrames,
+                .reapplication = StatusReapplicationPolicy::KeepLongerDuration,
+            };
+            const EffectCommand status{
+                .metadata = stunMetadata,
+                .value = prepareStatusApplication(stun, stun.durationFrames, {}),
+                .execution = context,
+            };
+            reduceFn(state, frame, pendingDamage, status, nullptr);
+        }
+    }
+}
+
 void reduceEffectCommandImpl(
     BattleRuntimeState& state,
     BattleFrameContext& frame,
@@ -1038,333 +550,264 @@ void reduceEffectCommandImpl(
         command);
     assert(reduction.entries.size() == 1);
     const auto& entry = reduction.entries.front();
-    if (const auto* attribute = std::get_if<BattleAttributeEffectResult>(&entry.value))
-    {
-        const bool maintainedEveryFrame = entry.metadata.event == EffectEvent::FrameAdvanced
-            && attribute->modifier.expiresFrameExclusive
-            && *attribute->modifier.expiresFrameExclusive == context.frame + 1;
-        if (attribute->applied && !maintainedEveryFrame)
+    std::visit(Overloaded{
+        [&](const BattleSkippedEffectResult&) {},
+        [&](const BattleRoutedEffectCommand<ModifyDamageEffectCommand>&) {},
+        [&](const BattleRoutedEffectCommand<ModifyHealTransactionEffectCommand>&) {},
+        [&](const BattlePassthroughEffectResult&)
         {
-            appendAttributeModifierLog(
+            handlePassthroughEffectCommand(
                 state,
-                frame.logEvents,
-                entry.metadata,
-                attribute->modifier,
-                context.frame);
-        }
-        if (attribute->outcome == BattleModifierApplyOutcome::BlockedByStatusShield)
-        {
-            queueSemanticCue(
                 frame,
+                pendingDamage,
                 entry.metadata,
-                entry.metadata.targetUnitId,
-                BattleSemanticCueFamily::Protection);
-        }
-        // Suppress cues for 1-frame attributes refreshed every frame; expiring and reapplying is not a new buff.
-        else if (modifierApplicationShouldCue(
-                     attribute->outcome,
-                     attribute->modifier.stackCount)
-            && !maintainedEveryFrame)
+                command.value,
+                context,
+                reduceEffectCommandImpl);
+        },
+        [&](const BattleAttributeEffectResult& attribute)
         {
-            const auto family = attribute->modifier.negative
-                ? BattleSemanticCueFamily::Curse
-                : attribute->modifier.attribute == BattleAttribute::GuaranteedHit
-                    ? BattleSemanticCueFamily::SwordIntent
-                : (isProtectionAttribute(attribute->modifier.attribute)
-                    ? BattleSemanticCueFamily::Protection
-                    : BattleSemanticCueFamily::Positive);
-            queueSemanticCue(frame, entry.metadata, entry.metadata.targetUnitId, family);
-        }
-    }
-    else if (const auto* modifier = std::get_if<BattleDamageModifierEffectResult>(&entry.value))
-    {
-        if (modifier->applied)
-        {
-            appendDamageModifierLog(
-                state,
-                frame.logEvents,
-                entry.metadata,
-                modifier->modifier,
-                context.frame);
-        }
-        if (modifier->outcome == BattleModifierApplyOutcome::BlockedByStatusShield)
-        {
-            queueSemanticCue(
-                frame,
-                entry.metadata,
-                entry.metadata.targetUnitId,
-                BattleSemanticCueFamily::Protection);
-        }
-        else if (modifierApplicationShouldCue(
-                     modifier->outcome,
-                     modifier->modifier.stackCount))
-        {
-            const auto family = modifier->modifier.negative
-                ? BattleSemanticCueFamily::Curse
-                : (modifier->modifier.perspective == DamageModifierPerspective::Incoming
-                    ? BattleSemanticCueFamily::Protection
-                    : BattleSemanticCueFamily::Positive);
-            queueSemanticCue(frame, entry.metadata, entry.metadata.targetUnitId, family);
-        }
-    }
-    else if (const auto* absorption = std::get_if<BattleDamageAbsorptionEffectResult>(&entry.value))
-    {
-        auto log = makeEffectLogEvent(state, entry.metadata,
-            absorption->absorption.targetUnitId, context.frame);
-        log.statusId = BattleStatusSemanticId::DamageAbsorption;
-        log.amount = absorption->absorption.absorbedPct;
-        const int duration = static_cast<int>(
-            absorption->absorption.expiresFrameExclusive - context.frame);
-        log.segments = logSegments<BattleLogTextTone::Positive>(
-            absorption->outcome == BattleModifierApplyOutcome::Refreshed ? "刷新傷害吸收" : "傷害吸收",
-            std::format("{}%（", log.amount),
-            durationLogSegment(duration), "）");
-        frame.logEvents.push_back(std::move(log));
-        if (absorption->outcome == BattleModifierApplyOutcome::BlockedByStatusShield
-            || modifierApplicationShouldCue(absorption->outcome, 1))
-        {
-            queueSemanticCue(
-                frame,
-                entry.metadata,
-                entry.metadata.targetUnitId,
-                BattleSemanticCueFamily::Protection);
-        }
-    }
-    else if (const auto* damage = std::get_if<BattleEffectDamageRequestOutput>(&entry.value))
-    {
-        CoreDetail::appendEffectDamageOutput(state, frame, pendingDamage, *damage, context);
-    }
-    else if (const auto* area = std::get_if<BattleAreaEffectResult>(&entry.value))
-    {
-        CoreDetail::appendAreaLifecycleLogs(state, frame.logEvents, area->area.events, context.frame);
-    }
-    else if (const auto* attack = std::get_if<
-                 BattleRoutedEffectCommand<ModifyAttackEffectCommand>>(&entry.value))
-    {
-        if (!attack->command.activationLog.empty()
-            && std::ranges::none_of(frame.logEvents, [&](const BattleLogEvent& log)
+            const bool maintainedEveryFrame = entry.metadata.event == EffectEvent::FrameAdvanced
+                && attribute.modifier.expiresFrameExclusive
+                && *attribute.modifier.expiresFrameExclusive == context.frame + 1;
+            if (attribute.applied && !maintainedEveryFrame)
             {
-                return log.frame == context.frame
-                    && log.category == BattleLogCategory::Cast
-                    && log.targetUnitId == entry.metadata.targetUnitId
-                    && log.semanticSourceTeam == entry.metadata.binding.sourceTeam
-                    && log.semanticSourceKind == effectSourceKindName(entry.metadata.binding.kind)
-                    && log.skillName == attack->command.activationLog;
-            }))
+                CoreDetail::appendAttributeModifierLog(
+                    state,
+                    frame.logEvents,
+                    entry.metadata,
+                    attribute.modifier,
+                    context.frame);
+            }
+            if (attribute.outcome == BattleModifierApplyOutcome::BlockedByStatusShield)
+            {
+                queueSemanticCue(
+                    frame,
+                    entry.metadata,
+                    entry.metadata.targetUnitId,
+                    BattleSemanticCueFamily::Protection);
+            }
+            // Suppress cues for 1-frame attributes refreshed every frame; expiring and reapplying is not a new buff.
+            else if (modifierApplicationShouldCue(
+                         attribute.outcome,
+                         attribute.modifier.stackCount)
+                && !maintainedEveryFrame)
+            {
+                const auto family = attribute.modifier.negative
+                    ? BattleSemanticCueFamily::Curse
+                    : attribute.modifier.attribute == BattleAttribute::GuaranteedHit
+                        ? BattleSemanticCueFamily::SwordIntent
+                    : (isProtectionAttribute(attribute.modifier.attribute)
+                        ? BattleSemanticCueFamily::Protection
+                        : BattleSemanticCueFamily::Positive);
+                queueSemanticCue(frame, entry.metadata, entry.metadata.targetUnitId, family);
+            }
+        },
+        [&](const BattleDamageModifierEffectResult& modifier)
         {
-            auto log = makeEffectLogEvent(
-                state,
-                entry.metadata,
-                entry.metadata.targetUnitId,
-                context.frame);
-            log.category = BattleLogCategory::Cast;
-            log.skillName = attack->command.activationLog;
-            log.segments = logSegments(
-                "觸發",
-                std::pair{BattleLogTextTone::SkillName, attack->command.activationLog});
+            if (modifier.applied)
+            {
+                CoreDetail::appendDamageModifierLog(
+                    state,
+                    frame.logEvents,
+                    entry.metadata,
+                    modifier.modifier,
+                    context.frame);
+            }
+            if (modifier.outcome == BattleModifierApplyOutcome::BlockedByStatusShield)
+            {
+                queueSemanticCue(
+                    frame,
+                    entry.metadata,
+                    entry.metadata.targetUnitId,
+                    BattleSemanticCueFamily::Protection);
+            }
+            else if (modifierApplicationShouldCue(
+                         modifier.outcome,
+                         modifier.modifier.stackCount))
+            {
+                const auto family = modifier.modifier.negative
+                    ? BattleSemanticCueFamily::Curse
+                    : (modifier.modifier.perspective == DamageModifierPerspective::Incoming
+                        ? BattleSemanticCueFamily::Protection
+                        : BattleSemanticCueFamily::Positive);
+                queueSemanticCue(frame, entry.metadata, entry.metadata.targetUnitId, family);
+            }
+        },
+        [&](const BattleDamageAbsorptionEffectResult& absorption)
+        {
+            auto log = CoreDetail::makeEffectLogEvent(state, entry.metadata.binding,
+                absorption.absorption.targetUnitId, context.frame);
+            log.statusId = BattleStatusSemanticId::DamageAbsorption;
+            log.amount = absorption.absorption.absorbedPct;
+            const int duration = static_cast<int>(
+                absorption.absorption.expiresFrameExclusive - context.frame);
+            log.segments = logSegments<BattleLogTextTone::Positive>(
+                absorption.outcome == BattleModifierApplyOutcome::Refreshed ? "刷新傷害吸收" : "傷害吸收",
+                std::format("{}%（", log.amount),
+                durationLogSegment(duration), "）");
             frame.logEvents.push_back(std::move(log));
-        }
-    }
-    else if (const auto* opening = std::get_if<
-                 BattleRoutedEffectCommand<OpeningRangedRepositionAction>>(&entry.value))
-    {
-        if (const auto moved = CoreDetail::applyOpeningRangedReposition(state, frame, entry.metadata.binding))
-        {
-            auto metadata = entry.metadata;
-            metadata.binding.ownerUnitId = moved->pullerUnitId;
-            metadata.targetUnitId = moved->unitId;
-            const ApplyStatusAction stun{
-                .status = BattleStatusKind::Stun,
-                .durationFrames = opening->command.stunFrames,
-                .reapplication = StatusReapplicationPolicy::KeepLongerDuration,
-            };
-            const EffectCommand status{
-                .metadata = metadata,
-                .value = prepareStatusApplication(stun, stun.durationFrames, {}),
-                .execution = context,
-            };
-            reduceEffectCommandImpl(state, frame, pendingDamage, status, nullptr);
-        }
-    }
-    else if (const auto* move = std::get_if<
-                 BattleRoutedEffectCommand<ForceMoveEffectCommand>>(&entry.value))
-    {
-        const auto& source = state.units.requireCore(entry.metadata.binding.ownerUnitId);
-        const auto& target = state.units.requireCore(entry.metadata.targetUnitId);
-        auto direction = target.motion.position - source.motion.position;
-        if (move->command.action.direction == ForceMoveDirection::TowardSource)
-        {
-            direction *= -1.0f;
-        }
-        if (direction.norm() <= 0.01)
-        {
-            direction = { 1, 0, 0 };
-        }
-        frame.queueCommand(BattleKnockbackCommand{
-            .targetUnitId = target.id,
-            .direction = direction,
-            .distance = move->command.action.distancePixels > 0
-                ? static_cast<double>(move->command.action.distancePixels)
-                : move->command.action.distanceTiles * state.gridTransform.tileWidth,
-            .lockFrames = move->command.action.lockFrames,
-            .semanticDirection = move->command.action.direction,
-            .collision = move->command.action.collision,
-            .blocked = move->command.action.blocked,
-            .effectSource = entry.metadata.binding,
-        });
-    }
-    else if (const auto* cast = std::get_if<
-                 BattleRoutedEffectCommand<ModifyCastEffectCommand>>(&entry.value))
-    {
-        const auto& request = cast->command.autoUltimate;
-        if (request)
-        {
-            frame.queueCommand(BattleAutoUltimateCommand{
-                entry.metadata.targetUnitId,
-                request->consumeMp,
-                request->announce,
-            });
-        }
-    }
-    else if (const auto* heal = std::get_if<BattleResourceEffectResult>(&entry.value))
-    {
-        const auto* resource = std::get_if<ChangeResourceEffectCommand>(&command.value);
-        assert(resource);
-        appendEffectResourceLogEvents(
-            state,
-            frame.logEvents,
-            entry.metadata,
-            *resource,
-            *heal,
-            context.frame);
-        if (heal->heal && heal->heal->appliedAmount > 0)
-        {
-            auto event = makeEffectLogEvent(
-                state,
-                entry.metadata,
-                heal->heal->request.targetUnitId,
-                context.frame);
-            event.type = BattleLogEventType::Heal;
-            event.amount = heal->heal->appliedAmount;
-            event.resourceId = BattleResourceSemanticId::HitPoints;
-            event.segments = battleLogText("效果治療", BattleLogTextTone::SkillName);
-            frame.logEvents.push_back(std::move(event));
-            frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
-                heal->heal->request.targetUnitId,
-                KysChess::EFT_HEAL,
-                CoreDetail::CoreRoleStatusEffectFrames));
-        }
-        if (resource->resource == BattleResource::Shield
-            || resource->resource == BattleResource::StatusShield
-            || resource->resource == BattleResource::StaggerShield
-            || resource->resource == BattleResource::ControlImmunityFrames
-            || resource->resource == BattleResource::InvincibilityFrames)
-        {
-            for (const auto& delta : heal->deltas)
+            if (absorption.outcome == BattleModifierApplyOutcome::BlockedByStatusShield
+                || modifierApplicationShouldCue(absorption.outcome, 1))
             {
-                if (delta.after > delta.before)
+                queueSemanticCue(
+                    frame,
+                    entry.metadata,
+                    entry.metadata.targetUnitId,
+                    BattleSemanticCueFamily::Protection);
+            }
+        },
+        [&](const BattleEffectDamageRequestOutput& damage)
+        {
+            CoreDetail::appendEffectDamageOutput(state, frame, pendingDamage, damage, context);
+        },
+        [&](const BattleAreaEffectResult& area)
+        {
+            CoreDetail::appendAreaLifecycleLogs(state, frame.logEvents, area.area.events, context.frame);
+        },
+        [&](const BattleResourceEffectResult& heal)
+        {
+            const auto* resource = std::get_if<ChangeResourceEffectCommand>(&command.value);
+            assert(resource);
+            CoreDetail::appendEffectResourceLogEvents(
+                state,
+                frame.logEvents,
+                entry.metadata,
+                *resource,
+                heal,
+                context.frame);
+            if (heal.heal && heal.heal->appliedAmount > 0)
+            {
+                auto event = CoreDetail::makeEffectLogEvent(
+                    state,
+                    entry.metadata.binding,
+                    heal.heal->request.targetUnitId,
+                    context.frame);
+                event.type = BattleLogEventType::Heal;
+                event.amount = heal.heal->appliedAmount;
+                event.resourceId = BattleResourceSemanticId::HitPoints;
+                event.segments = battleLogText("效果治療", BattleLogTextTone::SkillName);
+                frame.logEvents.push_back(std::move(event));
+                frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
+                    heal.heal->request.targetUnitId,
+                    KysChess::EFT_HEAL,
+                    CoreDetail::CoreRoleStatusEffectFrames));
+            }
+            if (resource->resource == BattleResource::Shield
+                || resource->resource == BattleResource::StatusShield
+                || resource->resource == BattleResource::StaggerShield
+                || resource->resource == BattleResource::ControlImmunityFrames
+                || resource->resource == BattleResource::InvincibilityFrames)
+            {
+                for (const auto& delta : heal.deltas)
                 {
-                    queueSemanticCue(
-                        frame,
-                        entry.metadata,
-                        delta.unitId,
-                        BattleSemanticCueFamily::Protection);
+                    if (delta.after > delta.before)
+                    {
+                        queueSemanticCue(
+                            frame,
+                            entry.metadata,
+                            delta.unitId,
+                            BattleSemanticCueFamily::Protection);
+                    }
                 }
             }
-        }
-    }
-    else if (const auto* status = std::get_if<BattleStatusApplyEffectResult>(&entry.value))
-    {
-        const auto* apply = std::get_if<ApplyStatusEffectCommand>(&command.value);
-        assert(apply);
-        CoreDetail::appendPoisonEffectLogEvents(
-            frame.logEvents,
-            entry.metadata,
-            *apply,
-            *status);
-        appendEffectStatusLogEvents(
-            state,
-            frame.logEvents,
-            entry.metadata,
-            *apply,
-            status->status,
-            context.frame);
-        queueStatusApplyCue(
-            frame,
-            entry.metadata,
-            apply->status,
-            apply->stacks,
-            status->status);
-    }
-    else if (const auto* spread = std::get_if<BattlePoisonSpreadResult>(&entry.value))
-    {
-        for (const auto& application : spread->applications)
+        },
+        [&](const BattleStatusApplyEffectResult& status)
         {
-            CoreDetail::appendPoisonEffectLogEvents(frame.logEvents,
-                application.metadata, application.command, application.result);
-            queueStatusApplyCue(frame, application.metadata, BattleStatusKind::Poison,
-                application.command.stacks, application.result.status);
-            if (application.result.status.applied)
-                frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
-                    application.metadata.targetUnitId, spread->effectId,
-                    CoreDetail::CoreRoleStatusEffectFrames));
-        }
-    }
-    else if (const auto* consume = std::get_if<BattleStatusConsumeEffectResult>(&entry.value))
-    {
-        CoreDetail::appendStatusConsumptionLog(state, frame.logEvents, consume->status, context.frame);
-        const auto* commandConsume = std::get_if<ConsumeStatusEffectCommand>(&command.value);
-        const auto* commandConsumeThis = std::get_if<ConsumeThisStatusEffectCommand>(
-            &command.value);
-        assert(commandConsume || commandConsumeThis);
-        const auto* depletedCommand = commandConsume
-            ? &commandConsume->whenDepleted
-            : &commandConsumeThis->whenDepleted;
-        if (consume->depletedStatus && *depletedCommand)
-        {
-            appendEffectStatusLogEvents(state, frame.logEvents, entry.metadata,
-                **depletedCommand, *consume->depletedStatus, context.frame);
+            const auto* apply = std::get_if<ApplyStatusEffectCommand>(&command.value);
+            assert(apply);
+            CoreDetail::appendPoisonEffectLogEvents(
+                frame.logEvents,
+                entry.metadata,
+                *apply,
+                status);
+            CoreDetail::appendEffectStatusLogEvents(
+                state,
+                frame.logEvents,
+                entry.metadata,
+                *apply,
+                status.status,
+                context.frame);
             queueStatusApplyCue(
                 frame,
                 entry.metadata,
-                (*depletedCommand)->status,
-                (*depletedCommand)->stacks,
-                *consume->depletedStatus);
-        }
-    }
-    else if (const auto* remove = std::get_if<BattleStatusRemoveEffectResult>(&entry.value))
-    {
-        const auto appendRemoval = [&](std::string description)
+                apply->status,
+                apply->stacks,
+                status.status);
+        },
+        [&](const BattlePoisonSpreadResult& spread)
         {
-            auto log = makeEffectLogEvent(state, entry.metadata, entry.metadata.targetUnitId, context.frame);
-            log.statusId = BattleStatusSemanticId::StatusRemoved;
-            log.amount = 1;
-            log.segments = battleLogText("移除：" + description, BattleLogTextTone::Positive);
-            frame.logEvents.push_back(std::move(log));
-        };
-        for (const auto kind : remove->status.removedStatuses)
-            appendRemoval(std::string(battleStatusLabel(kind)));
-        for (const auto& modifier : remove->removedAttributeModifiers)
-            appendRemoval(attributeModifierText(modifier.attribute, modifier.operation,
-                stackedModifierAmount(modifier.amount, modifier.stackCount)));
-        for (const auto& modifier : remove->removedDamageModifiers)
-            appendRemoval(damageModifierText(modifier.perspective, modifier.operation,
-                stackedModifierAmount(modifier.amount, modifier.stackCount)));
-        if (remove->status.currentActionStaggerCleared
-            && !std::ranges::contains(remove->status.removedStatuses, BattleStatusKind::Stun))
-            appendRemoval("當前硬直");
-        if (remove->status.removedCount > 0
-            || remove->status.currentActionStaggerCleared
-            || !remove->removedAttributeModifiers.empty()
-            || !remove->removedDamageModifiers.empty())
+            for (const auto& application : spread.applications)
+            {
+                CoreDetail::appendPoisonEffectLogEvents(frame.logEvents,
+                    application.metadata, application.command, application.result);
+                queueStatusApplyCue(frame, application.metadata, BattleStatusKind::Poison,
+                    application.command.stacks, application.result.status);
+                if (application.result.status.applied)
+                    frame.visualEvents.push_back(CoreDetail::roleEffectEvent(
+                        application.metadata.targetUnitId, spread.effectId,
+                        CoreDetail::CoreRoleStatusEffectFrames));
+            }
+        },
+        [&](const BattleStatusConsumeEffectResult& consume)
         {
-            queueSemanticCue(
-                frame,
-                entry.metadata,
-                entry.metadata.targetUnitId,
-                BattleSemanticCueFamily::Cleanse);
-        }
-    }
+            const int holderUnitId = command.metadata.statusContribution
+                ? command.metadata.statusContribution->holderUnitId
+                : command.metadata.targetUnitId;
+            CoreDetail::appendStatusConsumptionLog(state, frame.logEvents, holderUnitId, consume.status, context.frame);
+            const auto* commandConsume = std::get_if<ConsumeStatusEffectCommand>(&command.value);
+            const auto* commandConsumeThis = std::get_if<ConsumeThisStatusEffectCommand>(
+                &command.value);
+            assert(commandConsume || commandConsumeThis);
+            const auto* depletedCommand = commandConsume
+                ? &commandConsume->whenDepleted
+                : &commandConsumeThis->whenDepleted;
+            if (consume.depletedStatus && *depletedCommand)
+            {
+                CoreDetail::appendEffectStatusLogEvents(state, frame.logEvents, entry.metadata,
+                    **depletedCommand, *consume.depletedStatus, context.frame);
+                queueStatusApplyCue(
+                    frame,
+                    entry.metadata,
+                    (*depletedCommand)->status,
+                    (*depletedCommand)->stacks,
+                    *consume.depletedStatus);
+            }
+        },
+        [&](const BattleStatusRemoveEffectResult& remove)
+        {
+            const auto appendRemoval = [&](std::string description)
+            {
+                auto log = CoreDetail::makeEffectLogEvent(state, entry.metadata.binding, entry.metadata.targetUnitId, context.frame);
+                log.statusId = BattleStatusSemanticId::StatusRemoved;
+                log.amount = 1;
+                log.segments = battleLogText("移除：" + description, BattleLogTextTone::Positive);
+                frame.logEvents.push_back(std::move(log));
+            };
+            for (const auto kind : remove.status.removedStatuses)
+                appendRemoval(std::string(battleStatusLabel(kind)));
+            for (const auto& modifier : remove.removedAttributeModifiers)
+                appendRemoval(CoreDetail::attributeModifierText(modifier.attribute, modifier.operation,
+                    CoreDetail::stackedModifierAmount(modifier.amount, modifier.stackCount)));
+            for (const auto& modifier : remove.removedDamageModifiers)
+                appendRemoval(CoreDetail::damageModifierText(modifier.perspective, modifier.operation,
+                    CoreDetail::stackedModifierAmount(modifier.amount, modifier.stackCount)));
+            if (remove.status.currentActionStaggerCleared
+                && !std::ranges::contains(remove.status.removedStatuses, BattleStatusKind::Stun))
+                appendRemoval("當前硬直");
+            if (remove.status.removedCount > 0
+                || remove.status.currentActionStaggerCleared
+                || !remove.removedAttributeModifiers.empty()
+                || !remove.removedDamageModifiers.empty())
+            {
+                queueSemanticCue(
+                    frame,
+                    entry.metadata,
+                    entry.metadata.targetUnitId,
+                    BattleSemanticCueFamily::Cleanse);
+            }
+        },
+    }, entry.value);
     if (reductionReceipt)
     {
         reductionReceipt->entries.push_back(std::move(reduction.entries.front()));
@@ -1582,38 +1025,25 @@ void queueFreeChildCast(
     BattleEffectAttackApplyState effectAttackState{
         .nextSharedHitGroupId = state.effectIntegration.nextSharedHitGroupId,
     };
-    const auto preparedAttackEffects = BattleEffectAttackCastSystem().applyPreparedCast(
+    CoreDetail::applyPreparedAndPlannedAttackCommands(
+        state,
         *input,
         cast,
         preparation,
-        effectAttackState);
-    CoreDetail::applyEffectAttackDirectives(cast.attackSpawnRequests, preparedAttackEffects);
-    const auto childAttackEffects = BattleEffectAttackCastSystem().applyAttackCommands(
-        *input,
-        cast,
         childCommands,
         effectAttackState);
-    CoreDetail::applyEffectAttackDirectives(cast.attackSpawnRequests, childAttackEffects);
-    state.effectIntegration.nextSharedHitGroupId = effectAttackState.nextSharedHitGroupId;
-    for (auto& request : cast.attackSpawnRequests)
-    {
-        request.provenance.propagation = freeCast.propagation;
-        request.provenance.origin = BattleAttackOriginKind::CastDerived;
-    }
-    CoreDetail::reserveEffectRootCastAttacks(
-        state.castLifecycle,
+    CoreDetail::registerCommittedCastContext(
+        state,
         child,
+        cast.decision.targetUnitId,
+        CoreDetail::snapshotEffectResourcesBeforeCast(state),
+        childSkill,
+        pending.operationType,
         cast.attackSpawnRequests);
-    state.effectIntegration.casts[child.provenance.castId] = {
-        .originalTargetUnitId = cast.decision.targetUnitId,
-        .resourcesBeforeCast = CoreDetail::snapshotEffectResourcesBeforeCast(state),
-        .skill = childSkill,
-        .operationType = pending.operationType,
-    };
-    for (auto& request : cast.attackSpawnRequests)
-    {
-        state.nextFrame.queueAttack(std::move(request));
-    }
+    CoreDetail::stampAndQueueDerivedChildCastAttacks(
+        state,
+        freeCast.propagation,
+        cast.attackSpawnRequests);
     auto log = CoreDetail::makeEffectLogEvent(state, freeCast.metadata.binding,
         cast.decision.targetUnitId, state.movement.frame);
     log.statusId = BattleStatusSemanticId::FreeCast;
@@ -1639,121 +1069,6 @@ std::optional<BattleAreaVisualStyle> areaVisualStyle(const BattleAreaEffect& are
 
 namespace CoreDetail
 {
-BattleLogEvent makeEffectLogEvent(
-    const BattleRuntimeState& state,
-    const EffectSourceBinding& binding,
-    int targetUnitId,
-    int frame)
-{
-    BattleLogEvent event;
-    event.frame = frame;
-    event.sourceUnitId = binding.ownerUnitId;
-    event.targetUnitId = targetUnitId;
-    event.semanticSourceTeam = binding.sourceTeam;
-    event.semanticSourceKind = std::string(effectSourceKindName(binding.kind));
-    if (const auto source = state.effectSourceNames.find({ binding.kind, binding.sourceId });
-        source != state.effectSourceNames.end())
-        event.semanticSourceName = source->second;
-    return event;
-}
-
-void appendAreaLifecycleLogs(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    std::span<const BattleAreaLifecycleEvent> events,
-    int frame)
-{
-    for (const auto& area : events)
-    {
-        auto log = makeEffectLogEvent(state, area.source, area.source.ownerUnitId, frame);
-        log.effectId = area.areaId.value;
-        log.perspective = BattleLogPerspective::SourceOnly;
-        if (area.type == BattleAreaLifecycleEventType::Removed)
-        {
-            log.statusId = BattleStatusSemanticId::AreaRemoved;
-            std::string_view reason;
-            switch (area.removalReason)
-            {
-            case BattleAreaRemovalReason::Explicit: reason = "移除"; break;
-            case BattleAreaRemovalReason::Expired: reason = "到期"; break;
-            case BattleAreaRemovalReason::SourceDied: reason = "來源陣亡"; break;
-            case BattleAreaRemovalReason::Replaced: reason = "被取代"; break;
-            }
-            log.segments = battleLogText(std::format("區域結束（{}）", reason));
-        }
-        else
-        {
-            log.statusId = area.type == BattleAreaLifecycleEventType::Created
-                ? BattleStatusSemanticId::AreaCreated : BattleStatusSemanticId::AreaRefreshed;
-            log.amount = area.expiresFrameExclusive - frame;
-            log.segments = logStatusFrames<BattleLogTextTone::Positive>(
-                area.type == BattleAreaLifecycleEventType::Created ? "建立區域" : "刷新區域", log.amount);
-        }
-        logs.push_back(std::move(log));
-    }
-}
-
-void appendStatusConsumptionLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    const BattleStatusConsumeResult& result,
-    int frame,
-    const StatusConsumptionLogOverride& logOverride)
-{
-    if (result.consumed)
-        appendStatusConsumptionLog(state, logs, BattleStatusConsumptionReceipt{
-            result.target.id, result.consumedStatus, result.remainingStacks }, frame, logOverride);
-}
-
-void appendStatusConsumptionLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    const BattleStatusConsumptionReceipt& receipt,
-    int frame,
-    const StatusConsumptionLogOverride& logOverride)
-{
-    // Each poison charge decrement already logs a poison damage event; skip a duplicate consumption entry.
-    if (receipt.contribution.kind == BattleStatusKind::Poison)
-        return;
-    const auto& status = receipt.contribution;
-    BattleLogEvent log;
-    if (status.origin)
-        log = makeEffectLogEvent(state, status.origin->binding, receipt.targetUnitId, frame);
-    else
-    {
-        log.frame = frame;
-        log.sourceUnitId = status.sourceUnitId;
-        log.targetUnitId = receipt.targetUnitId;
-    }
-    if (logOverride.sourceUnitId)
-        log.sourceUnitId = *logOverride.sourceUnitId;
-    if (logOverride.targetUnitId)
-        log.targetUnitId = *logOverride.targetUnitId;
-    log.statusId = BattleStatusSemanticId::StatusConsumed;
-    log.amount = status.stacks;
-    log.previousAmount = receipt.remainingStacks + status.stacks;
-    log.newAmount = receipt.remainingStacks;
-    log.segments = battleLogText(std::format("{}消耗{} {}（剩餘{}）",
-        logOverride.actionPrefix, battleStatusLabel(status.kind), status.stacks,
-        receipt.remainingStacks));
-    logs.push_back(std::move(log));
-}
-
-void appendHitDamageModifierLog(
-    const BattleRuntimeState& state,
-    std::vector<BattleLogEvent>& logs,
-    const EffectCommandMetadata& metadata,
-    const ModifyDamageEffectCommand& modifier,
-    int frame)
-{
-    auto log = makeEffectLogEvent(state, metadata.binding, metadata.targetUnitId, frame);
-    log.statusId = BattleStatusSemanticId::DamageModifier;
-    log.amount = modifier.amount;
-    log.segments = battleLogText("本次命中：" + damageModifierText(
-        modifier.perspective, modifier.operation, modifier.amount));
-    logs.push_back(std::move(log));
-}
-
 void appendAreaDamagePulses(BattleRuntimeState& state, BattleFrameContext& frame)
 {
     const int currentFrame = state.movement.frame;
@@ -2070,14 +1385,15 @@ void reduceEffectCommandBatches(
         }
         for (auto& batch : batches)
         {
+            const auto batchCommands = batch.mutableCommands();
             std::size_t ruleBegin{};
-            while (ruleBegin < batch.commands.size())
+            while (ruleBegin < batchCommands.size())
             {
                 std::size_t ruleEnd = ruleBegin + 1;
-                while (ruleEnd < batch.commands.size()
+                while (ruleEnd < batchCommands.size()
                        && sameEffectRuleCommandSequence(
-                           batch.commands[ruleBegin].metadata,
-                           batch.commands[ruleEnd].metadata))
+                           batchCommands[ruleBegin].metadata,
+                           batchCommands[ruleEnd].metadata))
                 {
                     ++ruleEnd;
                 }
@@ -2086,10 +1402,10 @@ void reduceEffectCommandBatches(
                 while (actionBegin < ruleEnd)
                 {
                     const std::uint32_t actionOrder =
-                        batch.commands[actionBegin].metadata.actionOrder;
+                        batchCommands[actionBegin].metadata.actionOrder;
                     std::size_t actionEnd = actionBegin + 1;
                     while (actionEnd < ruleEnd
-                           && batch.commands[actionEnd].metadata.actionOrder == actionOrder)
+                           && batchCommands[actionEnd].metadata.actionOrder == actionOrder)
                     {
                         ++actionEnd;
                     }
@@ -2101,7 +1417,7 @@ void reduceEffectCommandBatches(
                             state,
                             frame,
                             pendingDamage,
-                            batch.commands[index],
+                            batchCommands[index],
                             batch.reductionReceiptId == reductionReceiptId
                                 ? reductionReceipt
                                 : nullptr);
@@ -2114,7 +1430,7 @@ void reduceEffectCommandBatches(
                         for (std::size_t index = actionEnd; index < ruleEnd; ++index)
                         {
                             continuationCommands.push_back(
-                                std::move(batch.commands[index]));
+                                std::move(batchCommands[index]));
                         }
                         registerEffectDamageContinuation(
                             state,
@@ -2157,17 +1473,13 @@ std::vector<BattleFrameEffectCommandBatch> dispatchFrameAdvancedEffects(
             &command.value);
         if (modifyCast && modifyCast->autoUltimate)
         {
-            std::vector<EffectCommand> commands;
-            commands.push_back(std::move(command));
             deferredAutoUltimateBatches.push_back({
-                std::move(commands),
+                std::move(command),
             });
         }
         else
         {
-            std::vector<EffectCommand> commands;
-            commands.push_back(std::move(command));
-            frame.queueEffectCommands(std::move(commands));
+            frame.queueEffectCommand(std::move(command));
         }
     }
     reduceEffectCommandBatches(state, frame, frame.currentFrameDamage());
