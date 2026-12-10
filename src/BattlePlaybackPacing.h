@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_PLAYBACK_PACING_H
+#define KYS_SRC_BATTLE_PLAYBACK_PACING_H
 
 #include <cassert>
 
@@ -79,3 +80,5 @@ private:
     int endingHoldUpdatesRemaining_{};
     bool ending_{};
 };
+
+#endif // KYS_SRC_BATTLE_PLAYBACK_PACING_H

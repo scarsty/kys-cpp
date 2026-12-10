@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_SYSTEM_SETTINGS_H
+#define KYS_SRC_SYSTEM_SETTINGS_H
 
 #include <string>
 
@@ -53,3 +54,5 @@ private:
 
     SystemSettingsData data_;
 };
+
+#endif // KYS_SRC_SYSTEM_SETTINGS_H

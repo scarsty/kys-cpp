@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_MOVEMENT_PHYSICS_H
+#define KYS_SRC_BATTLE_BATTLE_MOVEMENT_PHYSICS_H
 
 #include "BattleGeometry.h"
 
@@ -96,3 +97,5 @@ double deathKickSpeed(int committedHpDamage);
 Pointf deathKickVelocity(Pointf direction, int committedHpDamage);
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_MOVEMENT_PHYSICS_H

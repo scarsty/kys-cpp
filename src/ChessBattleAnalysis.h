@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_ANALYSIS_H
+#define KYS_SRC_CHESS_BATTLE_ANALYSIS_H
 
 #include "ChessCatalogQueries.h"
 #include "HeadlessBattleRunner.h"
@@ -153,3 +154,5 @@ ChessBattleResultAnalysis analyzeChessBattleResult(
     const HeadlessBattleResult& battle);
 
 }  // namespace KysChess
+
+#endif // KYS_SRC_CHESS_BATTLE_ANALYSIS_H

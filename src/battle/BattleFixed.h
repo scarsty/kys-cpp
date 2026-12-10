@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_FIXED_H
+#define KYS_SRC_BATTLE_BATTLE_FIXED_H
 
 #include <algorithm>
 #include <cassert>
@@ -174,3 +175,5 @@ private:
 };
 
 }    //namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_FIXED_H

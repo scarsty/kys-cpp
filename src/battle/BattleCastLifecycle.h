@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_CAST_LIFECYCLE_H
+#define KYS_SRC_BATTLE_BATTLE_CAST_LIFECYCLE_H
 
 #include "../ChessBattleEffectTypes.h"
 
@@ -403,3 +404,5 @@ private:
 };
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_CAST_LIFECYCLE_H

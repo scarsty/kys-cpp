@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_REPLAY_TYPES_H
+#define KYS_SRC_CHESS_REPLAY_TYPES_H
 
 #include "ChessSessionTypes.h"
 
@@ -45,3 +46,5 @@ struct ChessReplay
 };
 
 }
+
+#endif // KYS_SRC_CHESS_REPLAY_TYPES_H

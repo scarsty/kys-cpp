@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_TEXT_INPUT_STATE_H
+#define KYS_SRC_TEXT_INPUT_STATE_H
 
 #include "DisplayText.h"
 #include <SDL3/SDL_events.h>
@@ -101,3 +102,5 @@ private:
     // Windows IME may swallow key-down, leaving only a key-up after a commit/clear event.
     bool ended_{ };
 };
+
+#endif // KYS_SRC_TEXT_INPUT_STATE_H

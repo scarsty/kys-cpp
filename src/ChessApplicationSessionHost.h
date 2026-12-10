@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_APPLICATION_SESSION_HOST_H
+#define KYS_SRC_CHESS_APPLICATION_SESSION_HOST_H
 
 #include <array>
 #include <cstdint>
@@ -41,3 +42,5 @@ ChessGameSession& applicationChessSession();
 void resetApplicationChessSession(Difficulty difficulty, std::optional<ChessTalentId> talent = std::nullopt);
 
 }
+
+#endif // KYS_SRC_CHESS_APPLICATION_SESSION_HOST_H

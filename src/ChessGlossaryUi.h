@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GLOSSARY_UI_H
+#define KYS_SRC_CHESS_GLOSSARY_UI_H
 
 #include "ChessUiCommon.h"
 #include "UiRegion.h"
@@ -59,3 +60,5 @@ private:
     std::vector<Target> targets_;
 };
 }
+
+#endif // KYS_SRC_CHESS_GLOSSARY_UI_H

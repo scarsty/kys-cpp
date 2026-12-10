@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_SCENE_PRELOADER_H
+#define KYS_SRC_SCENE_PRELOADER_H
+
 #include "UiFlow.h"
 #include "Widget.h"
 
@@ -224,3 +226,5 @@ private:
 };
 
 }    //namespace ScenePreloader
+
+#endif // KYS_SRC_SCENE_PRELOADER_H

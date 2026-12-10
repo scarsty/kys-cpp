@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_SAVE_STORE_H
+#define KYS_SRC_CHESS_SAVE_STORE_H
 
 #include "ChessSessionCheckpoint.h"
 
@@ -65,3 +66,5 @@ private:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_SAVE_STORE_H

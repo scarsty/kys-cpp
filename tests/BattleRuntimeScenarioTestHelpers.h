@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_RUNTIME_SCENARIO_TEST_HELPERS_H
+#define KYS_TESTS_BATTLE_RUNTIME_SCENARIO_TEST_HELPERS_H
 
 #include "battle/BattleCore.h"
 #include "battle/BattleRuntimeRules.h"
@@ -240,3 +241,5 @@ inline bool digestHasLogText(const BattleScenarioFrameDigest& digest, const std:
 }
 
 }  // namespace KysChess::Battle::Test
+
+#endif // KYS_TESTS_BATTLE_RUNTIME_SCENARIO_TEST_HELPERS_H

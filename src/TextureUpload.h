@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_TEXTURE_UPLOAD_H
+#define KYS_SRC_TEXTURE_UPLOAD_H
 
 #include <SDL3/SDL.h>
 
@@ -46,3 +47,5 @@ SDL_Texture* createWhiteMaskTextureFromAlpha(SDL_Renderer* renderer, int w, int 
     const Uint8* alphaData, int alphaPitch);
 SDL_Texture* createWhiteMaskTextureFromSurface(SDL_Renderer* renderer, SDL_Surface* surface);
 void whitenTextureSurface(SDL_Surface* surface);
+
+#endif // KYS_SRC_TEXTURE_UPLOAD_H

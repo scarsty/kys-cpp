@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_CONTENT_LOADER_H
+#define KYS_SRC_CHESS_CONTENT_LOADER_H
 
 #include "ChessDiagnostics.h"
 #include "ChessGameContent.h"
@@ -53,3 +54,5 @@ std::filesystem::path currentExecutablePath();
 #endif
 
 }
+
+#endif // KYS_SRC_CHESS_CONTENT_LOADER_H

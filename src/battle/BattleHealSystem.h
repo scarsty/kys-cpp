@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_HEAL_SYSTEM_H
+#define KYS_SRC_BATTLE_BATTLE_HEAL_SYSTEM_H
 
 #include "../ChessBattleEffectTypes.h"
 #include "BattleCastLifecycle.h"
@@ -167,3 +168,5 @@ public:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_HEAL_SYSTEM_H

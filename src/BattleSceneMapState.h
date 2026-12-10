@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_MAP_STATE_H
+#define KYS_SRC_BATTLE_SCENE_MAP_STATE_H
 
 #include "BiomeKit.h"
 #include "ChessGameContent.h"
@@ -50,3 +51,5 @@ private:
     MapSquareInt earthLayer_;
     MapSquareInt buildingLayer_;
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_MAP_STATE_H

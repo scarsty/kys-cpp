@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_MATH_H
+#define KYS_SRC_BATTLE_BATTLE_MATH_H
 
 #include "../Point.h"
 
@@ -121,3 +122,5 @@ inline Pointf scaled(Pointf point, double length)
 }
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_MATH_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_SDL_DRIVER_H
+#define KYS_SRC_UI_SDL_DRIVER_H
 
 #include "UiActivationGate.h"
 #include "UiSession.h"
@@ -23,3 +24,5 @@ private:
     void pollInput(UiSession& session, Widget* view, bool interactive, std::uint64_t cutoff);
     bool handleGlobalEvent(UiSession& session, SDL_Event event);
 };
+
+#endif // KYS_SRC_UI_SDL_DRIVER_H

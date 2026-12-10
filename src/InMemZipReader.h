@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_IN_MEM_ZIP_READER_H
+#define KYS_SRC_IN_MEM_ZIP_READER_H
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -43,3 +45,5 @@ private:
     std::unique_ptr<zip_t, ZipDeleter> zip_;
     std::vector<char> data_;
 };
+
+#endif // KYS_SRC_IN_MEM_ZIP_READER_H

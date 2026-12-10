@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_CHARACTER_PRESENTATION_H
+#define KYS_SRC_CHESS_CHARACTER_PRESENTATION_H
 
 #include "ChessBattleTerms.h"
 #include "ChessGameSession.h"
@@ -317,3 +318,5 @@ inline ChessCharacterPresentation buildChessBattleCharacterPresentation(const Ch
     return result;
 }
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_CHARACTER_PRESENTATION_H

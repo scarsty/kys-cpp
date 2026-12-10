@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_EFFECT_DISPATCH_TEST_HELPERS_H
+#define KYS_TESTS_EFFECT_DISPATCH_TEST_HELPERS_H
 
 #include "BattleRuntimeRecordTestHelpers.h"
 #include "battle/BattleEffectEventBridge.h"
@@ -118,3 +119,5 @@ inline BattleEffectDispatchResult dispatchStatusFixture(
 }
 
 }    // namespace KysChess::Battle::Test
+
+#endif // KYS_TESTS_EFFECT_DISPATCH_TEST_HELPERS_H

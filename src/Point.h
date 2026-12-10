@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_POINT_H
+#define KYS_SRC_POINT_H
+
 #include <cmath>
 
 enum Towards
@@ -50,9 +52,9 @@ public:
 
     Point_<T>& operator*=(double f)
     {
-        x *= f;
-        y *= f;
-        z *= f;
+        x = static_cast<T>(x * f);
+        y = static_cast<T>(y * f);
+        z = static_cast<T>(z * f);
         return *this;
     }
 
@@ -99,15 +101,15 @@ inline Point_<T> operator-(const Point_<T> l)
 }
 
 template <typename T>
-inline Point_<T> operator*(double f, const Point_<T> p)
+inline Point_<T> operator*(double f, Point_<T> p)
 {
-    return Point_<T>(p.x * f, p.y * f, p.z * f);
+    return p *= f;
 }
 
 template <typename T>
-inline Point_<T> operator*(const Point_<T> p, double f)
+inline Point_<T> operator*(Point_<T> p, double f)
 {
-    return Point_<T>(p.x * f, p.y * f, p.z * f);
+    return p *= f;
 }
 
 using Point = Point_<int>;
@@ -141,3 +143,5 @@ inline void norm(double& x, double& y, double n0 = 1)
         y *= n0 / n;
     }
 }
+
+#endif // KYS_SRC_POINT_H

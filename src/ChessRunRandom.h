@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_RUN_RANDOM_H
+#define KYS_SRC_CHESS_RUN_RANDOM_H
 
 #include <array>
 #include <compare>
@@ -78,3 +79,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_RUN_RANDOM_H

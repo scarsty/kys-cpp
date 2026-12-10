@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_OVERVIEW_LAYOUT_H
+#define KYS_SRC_CHESS_BATTLE_OVERVIEW_LAYOUT_H
 
 #include "UiGeometry.h"
 #include <cassert>
@@ -49,3 +50,5 @@ inline UiRect synergy(int side, int index, int rowCount = maximumUnits)
     return { 28 + side * 632 + index % 8 * 70, synergyTopFor(rowCount) + index / 8 * 26, 68, 24 };
 }
 }    //namespace KysChess::ChessBattleOverviewLayout
+
+#endif // KYS_SRC_CHESS_BATTLE_OVERVIEW_LAYOUT_H

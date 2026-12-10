@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_DISPLAY_TEXT_H
+#define KYS_SRC_DISPLAY_TEXT_H
 
 #include <algorithm>
 #include <span>
@@ -234,3 +235,5 @@ inline std::vector<std::string> wrapDisplayText(
 }
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_DISPLAY_TEXT_H

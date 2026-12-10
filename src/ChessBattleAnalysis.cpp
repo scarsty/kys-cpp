@@ -192,7 +192,12 @@ std::string battleEffectType(const BattleReportEvent& event)
             break;
         }
         return "resource_changed";
-    case Battle::BattleStatusSemanticId::None: break;
+    case Battle::BattleStatusSemanticId::LethalRecoverySucceeded:
+    case Battle::BattleStatusSemanticId::LethalRecoveryFailed:
+    case Battle::BattleStatusSemanticId::RecoveryUltimateCommitted:
+    case Battle::BattleStatusSemanticId::RecoveryUltimateSkipped:
+    case Battle::BattleStatusSemanticId::None:
+        break;
     }
     if (event.resourceId == Battle::BattleResourceSemanticId::Cooldown) return "cooldown_changed";
     if (containsText(label, "閃避")) return "dodge";

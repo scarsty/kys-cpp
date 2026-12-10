@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_HUD_H
+#define KYS_SRC_BATTLE_SCENE_HUD_H
 
 #include "Engine.h"
 #include "battle/BattleRuntimeSession.h"
@@ -29,3 +30,5 @@ void collectRoleStatusBars(
 void drawBattleClockPanel(int battleFrame, double presentedFps);
 void drawBattleControls(const BattleSceneHudControlState& state);
 }
+
+#endif // KYS_SRC_BATTLE_SCENE_HUD_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_JSON_CODEC_H
+#define KYS_SRC_CHESS_JSON_CODEC_H
 
 #include "ChessBattleAnalysis.h"
 #include "ChessGameQueries.h"
@@ -177,3 +178,5 @@ SessionObservationDto sessionObservationDto(
     ObservationDetail detail = ObservationDetail::Full);
 
 }  // namespace KysChess::ProtocolDetail
+
+#endif // KYS_SRC_CHESS_JSON_CODEC_H

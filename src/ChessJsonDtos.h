@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_JSON_DTOS_H
+#define KYS_SRC_CHESS_JSON_DTOS_H
 
 #include "ChessSessionCheckpoint.h"
 
@@ -1185,3 +1186,5 @@ struct TimelineReplacementDto
 };
 
 }    // namespace KysChess::ProtocolDetail
+
+#endif // KYS_SRC_CHESS_JSON_DTOS_H

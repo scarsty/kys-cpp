@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_EQUIPMENT_H
+#define KYS_SRC_CHESS_EQUIPMENT_H
+
 #include "ChessBattleEffectTypes.h"
 #include "ChessDiagnostics.h"
 #include "ChessNonBattleRules.h"
@@ -55,3 +57,5 @@ bool loadChessEquipment(
     std::vector<EquipmentSynergyDef>& synergies);
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_EQUIPMENT_H

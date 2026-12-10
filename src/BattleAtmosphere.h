@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_ATMOSPHERE_H
+#define KYS_SRC_BATTLE_ATMOSPHERE_H
 
 #include "BiomeKit.h"
 #include "Point.h"
@@ -676,3 +677,5 @@ public:
 };
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_BATTLE_ATMOSPHERE_H

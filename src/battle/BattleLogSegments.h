@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_LOG_SEGMENTS_H
+#define KYS_SRC_BATTLE_BATTLE_LOG_SEGMENTS_H
 
 #include "BattlePresentation.h"
 #include "../ChessBattleTerms.h"
@@ -128,3 +129,5 @@ std::vector<BattleLogTextSegment> logStatusRange(const char* label, int current,
 }
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_LOG_SEGMENTS_H

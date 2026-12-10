@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_SELECTION_LAYOUT_H
+#define KYS_SRC_CHESS_SELECTION_LAYOUT_H
+
 #include "UiTypes.h"
 
 #include <algorithm>
@@ -55,3 +57,5 @@ inline int chessSelectionPageSize(ChessSelectionLayout layout)
 }
 
 } // namespace KysChess
+
+#endif // KYS_SRC_CHESS_SELECTION_LAYOUT_H

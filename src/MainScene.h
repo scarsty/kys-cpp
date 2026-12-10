@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_MAIN_SCENE_H
+#define KYS_SRC_MAIN_SCENE_H
+
 #include "Cloud.h"
 #include "Object.h"
 #include "Scene.h"
@@ -53,3 +55,5 @@ private:
     UiTask<void> openContextMenu(UiFlow ui);
     UiTask<void> openSystemMenu(UiFlow ui);
 };
+
+#endif // KYS_SRC_MAIN_SCENE_H

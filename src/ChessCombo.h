@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_COMBO_H
+#define KYS_SRC_CHESS_COMBO_H
 
 #include "ChessBattleEffectTypes.h"
 #include "ChessDiagnostics.h"
@@ -105,3 +106,5 @@ int calculateChessComboGoldBonus(
     const std::set<int>& survivingChessInstanceIds);
 
 }  // namespace KysChess
+
+#endif // KYS_SRC_CHESS_COMBO_H

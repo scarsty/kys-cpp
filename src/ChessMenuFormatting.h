@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_MENU_FORMATTING_H
+#define KYS_SRC_CHESS_MENU_FORMATTING_H
 
 #include "ChessCatalogQueries.h"
 #include "ChessGameContent.h"
@@ -221,3 +222,5 @@ inline std::vector<std::string> chessChallengeBrowseNames(const ChessGameContent
 }
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_MENU_FORMATTING_H

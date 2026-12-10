@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_FRAME_APPLIER_H
+#define KYS_SRC_BATTLE_SCENE_FRAME_APPLIER_H
 
 #include "BattlePlaybackPacing.h"
 #include "BattlePresentationEffects.h"
@@ -186,3 +187,5 @@ inline void finishProjectile(BattleAttackEffect& effect, int fadeFrames)
 }
 
 }    // namespace BattleSceneFrameApplierDetail
+
+#endif // KYS_SRC_BATTLE_SCENE_FRAME_APPLIER_H

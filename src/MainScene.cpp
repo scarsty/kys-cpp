@@ -269,12 +269,10 @@ Widget::PointerResult MainScene::onPointerEvent(const PointerEvent& event)
         return PointerResult::Handled;
     }
 
-    const auto point = event.uiPosition;
-
     const int x = man_x_;
     const int y = man_y_;
     setMouseEventPoint(-1, -1);
-    Point p = getMousePosition(point.x, point.y, x, y);
+    Point p = getMousePosition(event.uiPosition, x, y);
     way_que_.clear();
     if (canWalk(p.x, p.y))
     {
@@ -321,7 +319,7 @@ Widget::PointerResult MainScene::onPointerEvent(const PointerEvent& event)
             if (!candidates.empty())
             {
                 RandomDouble random;
-                const auto& destination = candidates[random.rand_int(candidates.size())];
+                const auto& destination = candidates[random.rand_int(static_cast<int>(candidates.size()))];
                 FindWay(x, y, destination.x, destination.y);
                 setMouseEventPoint(p.x, p.y);
             }

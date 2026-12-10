@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_POSITION_SWAP_H
+#define KYS_SRC_BATTLE_POSITION_SWAP_H
 
 #include "BattleSceneInspector.h"
 #include "BattleSceneUnitStore.h"
@@ -25,3 +26,5 @@ UiTask<void> runIfEnabled(
     const HitTargetsProvider& hitTargets,
     const SwapHandler& onSwap);
 }
+
+#endif // KYS_SRC_BATTLE_POSITION_SWAP_H

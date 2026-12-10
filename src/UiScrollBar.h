@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_SCROLL_BAR_H
+#define KYS_SRC_UI_SCROLL_BAR_H
 
 #include "ChessUiStyle.h"
 #include "UiScrollState.h"
@@ -23,3 +24,5 @@ inline void drawUiScrollbars(const UiScrollState& scroll)
                                                               muted);
     }
 }
+
+#endif // KYS_SRC_UI_SCROLL_BAR_H

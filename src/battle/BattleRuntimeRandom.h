@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_RANDOM_H
+#define KYS_SRC_BATTLE_BATTLE_RUNTIME_RANDOM_H
 
 #include <random>
 #include <cstdint>
@@ -40,3 +41,5 @@ private:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RUNTIME_RANDOM_H

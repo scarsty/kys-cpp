@@ -322,6 +322,7 @@ std::shared_ptr<const StatusBehaviorDefinition> makeCatalogOwnedStatusBehavior(
     case BattleStatusKind::NextAttackCritical:
     case BattleStatusKind::Berserk:
     case BattleStatusKind::Huagong:
+    case BattleStatusKind::Count:
         assert(false && "此狀態沒有目錄擁有的行為");
         break;
     }

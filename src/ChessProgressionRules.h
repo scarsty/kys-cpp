@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_PROGRESSION_RULES_H
+#define KYS_SRC_CHESS_PROGRESSION_RULES_H
 
 #include "HeadlessBattleRunner.h"
 #include "ChessGameContent.h"
@@ -26,3 +27,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_PROGRESSION_RULES_H

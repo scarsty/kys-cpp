@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_ATTACK_SYSTEM_H
+#define KYS_SRC_BATTLE_BATTLE_ATTACK_SYSTEM_H
 
 #include "../Point.h"
 #include "BattleAttackDelivery.h"
@@ -336,3 +337,5 @@ private:
 
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_ATTACK_SYSTEM_H

@@ -122,9 +122,9 @@ bool Hanz2Piny::isUtf8(const string& s) const
     return IsUTF8;
 }
 
-int Hanz2Piny::guess_utf8_char_length(const std::string& s, const int pos) const
+int Hanz2Piny::guess_utf8_char_length(const std::string& s, std::string::size_type pos) const
 {
-    if (pos < 0 || pos >= static_cast<int>(s.size()))
+    if (pos >= s.size())
     {
         return 0;    // 无效位置
     }
@@ -148,9 +148,9 @@ int Hanz2Piny::guess_utf8_char_length(const std::string& s, const int pos) const
     return 1;    // 默认返回 1，表示可能是 ASCII 字符或非法字符，避免死循环
 }
 
-Hanz2Piny::Unicode Hanz2Piny::utf8_to_unicode(const std::string& s, const int pos) const
+Hanz2Piny::Unicode Hanz2Piny::utf8_to_unicode(const std::string& s, std::string::size_type pos) const
 {
-    if (pos < 0 || pos >= static_cast<int>(s.size()))
+    if (pos >= s.size())
     {
         return 0;    // 无效位置
     }
@@ -162,7 +162,7 @@ Hanz2Piny::Unicode Hanz2Piny::utf8_to_unicode(const std::string& s, const int po
     else if ((c & 0xE0) == 0xC0)
     {
         // 2 字节 UTF-8 字符
-        if (pos + 1 >= static_cast<int>(s.size()))
+        if (s.size() - pos < 2)
         {
             return 0;    // 不足两个字节
         }
@@ -171,7 +171,7 @@ Hanz2Piny::Unicode Hanz2Piny::utf8_to_unicode(const std::string& s, const int po
     else if ((c & 0xF0) == 0xE0)
     {
         // 3 字节 UTF-8 字符
-        if (pos + 2 >= static_cast<int>(s.size()))
+        if (s.size() - pos < 3)
         {
             return 0;    // 不足三个字节
         }
@@ -181,7 +181,7 @@ Hanz2Piny::Unicode Hanz2Piny::utf8_to_unicode(const std::string& s, const int po
     else if ((c & 0xF8) == 0xF0)
     {
         // 4 字节 UTF-8 字符
-        if (pos + 3 >= static_cast<int>(s.size()))
+        if (s.size() - pos < 4)
         {
             return 0;    // 不足四个字节
         }
@@ -209,12 +209,13 @@ Hanz2Piny::toPinyinFromUtf8(const std::string& s, const bool with_tone, const bo
         return (pinyin_list_list);
     }
 
-    for (auto iter = s.cbegin(); iter != s.cend(); NULL)
+    for (auto iter = s.cbegin(); iter != s.cend();)
     {
         // 将单个字符（可能是汉字，也可能非汉字）的 UTF-8 转换为 unicode
         auto iter_old = iter;
-        auto length = guess_utf8_char_length(s, iter - s.cbegin());
-        Unicode unicode = utf8_to_unicode(s, iter - s.cbegin());
+        const auto pos = static_cast<std::string::size_type>(iter - s.cbegin());
+        const int length = guess_utf8_char_length(s, pos);
+        const Unicode unicode = utf8_to_unicode(s, pos);
         iter += length;    // 移动到下一个字符
 
         // 获取字符对应拼音（如果有的话），存在多音字所以可能返回多个拼音

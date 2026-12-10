@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_TEXT_H
+#define KYS_SRC_CHESS_BATTLE_TEXT_H
 
 #include "BattleSummaryBuilder.h"
 #include "ChessGameContent.h"
@@ -22,3 +23,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_BATTLE_TEXT_H

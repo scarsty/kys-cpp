@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_MOVEMENT_TEST_HELPERS_H
+#define KYS_TESTS_BATTLE_MOVEMENT_TEST_HELPERS_H
 
 #include "battle/BattleGeometry.h"
 #include "battle/BattleMath.h"
@@ -229,3 +230,5 @@ inline MovementRunResult runMovementPlanForFrames(BattleMovementPlanInput world,
 }
 
 }  // namespace KysChess::Battle::Test
+
+#endif // KYS_TESTS_BATTLE_MOVEMENT_TEST_HELPERS_H

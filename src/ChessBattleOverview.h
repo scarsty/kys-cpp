@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_OVERVIEW_H
+#define KYS_SRC_CHESS_BATTLE_OVERVIEW_H
+
 #include "UiFlow.h"
 #include <set>
 #include <string>
@@ -28,3 +30,5 @@ private:
     UiFlow& ui, const ChessGameSession& session, bool startWhenReady = false,
     const BattleAssetPrefetch* prefetch = nullptr);
 }
+
+#endif // KYS_SRC_CHESS_BATTLE_OVERVIEW_H

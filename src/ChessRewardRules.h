@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_REWARD_RULES_H
+#define KYS_SRC_CHESS_REWARD_RULES_H
 
 #include "ChessGameContent.h"
 #include "ChessRunRandom.h"
@@ -60,3 +61,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_REWARD_RULES_H

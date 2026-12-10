@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_INITIALIZATION_H
+#define KYS_SRC_BATTLE_BATTLE_INITIALIZATION_H
 
 #include "../BattleStarStats.h"
 #include "../ChessBattleEffectTypes.h"
@@ -187,3 +188,5 @@ private:
 };
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_INITIALIZATION_H

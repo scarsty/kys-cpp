@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_PREPARED_CHESS_BATTLE_H
+#define KYS_SRC_PREPARED_CHESS_BATTLE_H
 
 #include "ChessRunRandom.h"
 #include "battle/ChessComboResolver.h"
@@ -71,3 +72,5 @@ struct PreparedChessBattle
 };
 
 }
+
+#endif // KYS_SRC_PREPARED_CHESS_BATTLE_H

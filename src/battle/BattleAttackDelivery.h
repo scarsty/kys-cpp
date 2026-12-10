@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_ATTACK_DELIVERY_H
+#define KYS_SRC_BATTLE_BATTLE_ATTACK_DELIVERY_H
 
 #include "BattleAttackForm.h"
 
@@ -139,3 +140,5 @@ struct BattleProjectileReflectionDescriptor
 };
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_ATTACK_DELIVERY_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_REPLAY_JOURNAL_H
+#define KYS_SRC_CHESS_REPLAY_JOURNAL_H
 
 #include "ChessReplayTypes.h"
 #include "ChessRunRandom.h"
@@ -40,3 +41,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_REPLAY_JOURNAL_H

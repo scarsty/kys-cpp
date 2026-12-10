@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_HIT_RESOLVER_H
+#define KYS_SRC_BATTLE_BATTLE_HIT_RESOLVER_H
 
 #include "../ChessBattleEffectTypes.h"
 #include "../Point.h"
@@ -301,3 +302,5 @@ public:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_HIT_RESOLVER_H

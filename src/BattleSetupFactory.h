@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SETUP_FACTORY_H
+#define KYS_SRC_BATTLE_SETUP_FACTORY_H
 
 #include "BattlefieldData.h"
 #include "PreparedChessBattle.h"
@@ -33,3 +34,5 @@ public:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_BATTLE_SETUP_FACTORY_H

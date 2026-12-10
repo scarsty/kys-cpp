@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_ATLAS_MANAGER_H
+#define KYS_SRC_ATLAS_MANAGER_H
 
 #include <cstdint>
 #include <memory>
@@ -38,3 +39,5 @@ private:
     std::unique_ptr<Storage> storage_;
     std::unordered_map<std::string, Entry> entries_;
 };
+
+#endif // KYS_SRC_ATLAS_MANAGER_H

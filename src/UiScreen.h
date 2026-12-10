@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_SCREEN_H
+#define KYS_SRC_UI_SCREEN_H
 
 #include "Widget.h"
 #include <boost/cobalt/channel.hpp>
@@ -40,3 +41,5 @@ private:
     friend class UiFlow;
     boost::cobalt::channel<Result>* completion_{ };
 };
+
+#endif // KYS_SRC_UI_SCREEN_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_REGION_H
+#define KYS_SRC_UI_REGION_H
 
 #include "ChessUiStyle.h"
 #include "Widget.h"
@@ -43,3 +44,5 @@ public:
         setFrame({ 0, 0, engine->getUIWidth(), engine->getUIHeight() });
     }
 };
+
+#endif // KYS_SRC_UI_REGION_H

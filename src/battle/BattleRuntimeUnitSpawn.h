@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_UNIT_SPAWN_H
+#define KYS_SRC_BATTLE_BATTLE_RUNTIME_UNIT_SPAWN_H
 
 #include "BattleCore.h"
 
@@ -41,3 +42,5 @@ BattleRuntimeUnitSpawn makeRuntimeUnitSpawn(
 void appendRuntimeUnit(BattleRuntimeState& runtime, BattleRuntimeUnitSpawn spawn);
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RUNTIME_UNIT_SPAWN_H

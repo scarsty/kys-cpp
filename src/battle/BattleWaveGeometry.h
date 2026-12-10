@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_WAVE_GEOMETRY_H
+#define KYS_SRC_BATTLE_BATTLE_WAVE_GEOMETRY_H
 
 #include "BattleAttackDelivery.h"
 #include "../Point.h"
@@ -37,3 +38,5 @@ inline bool battleWaveContacts(BattleAttackForm style, Pointf origin, Pointf for
     return along >= 0 && across <= along * fanSlope + bodyRadius;
 }
 }
+
+#endif // KYS_SRC_BATTLE_BATTLE_WAVE_GEOMETRY_H

@@ -498,7 +498,7 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
     const int x = man_x_;
     const int y = man_y_;
     setMouseEventPoint(-1, -1);
-    const Point p = getMousePosition(event.uiPosition.x, event.uiPosition.y, x, y);
+    const Point p = getMousePosition(event.uiPosition, x, y);
     way_que_.clear();
     if (isCannotPassEvent(p.x, p.y))
     {

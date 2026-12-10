@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_FOG_OF_WAR_H
+#define KYS_SRC_BATTLE_FOG_OF_WAR_H
 
 #include "Color.h"
 #include "Point.h"
@@ -89,3 +90,5 @@ private:
     int light_bucket_width_{};
     std::vector<std::vector<std::size_t>> light_buckets_;
 };
+
+#endif // KYS_SRC_BATTLE_FOG_OF_WAR_H

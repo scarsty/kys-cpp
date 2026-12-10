@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_PAPER_CAMERA_TOUCH_H
+#define KYS_SRC_BATTLE_SCENE_PAPER_CAMERA_TOUCH_H
 
 #include "BattleSceneControls.h"
 
@@ -74,3 +75,5 @@ private:
     PairGeometry pairPrevious_{ };
     bool pairBaselineValid_{ };
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_PAPER_CAMERA_TOUCH_H

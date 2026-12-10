@@ -388,6 +388,8 @@ BattleSemanticCueFamily statusCueFamily(BattleStatusKind status)
     case BattleStatusKind::NextAttackCritical:
     case BattleStatusKind::Berserk:
         return BattleSemanticCueFamily::Positive;
+    case BattleStatusKind::Count:
+        break;
     }
     assert(false);
     return BattleSemanticCueFamily::Curse;

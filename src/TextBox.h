@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_TEXT_BOX_H
+#define KYS_SRC_TEXT_BOX_H
+
 #include "Font.h"
 #include "UiRegion.h"
 #include "UiScreen.h"
@@ -50,3 +52,5 @@ public:
         onBack(resultAction(-1));
     }
 };
+
+#endif // KYS_SRC_TEXT_BOX_H

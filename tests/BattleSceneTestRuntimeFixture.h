@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_SCENE_TEST_RUNTIME_FIXTURE_H
+#define KYS_TESTS_BATTLE_SCENE_TEST_RUNTIME_FIXTURE_H
 
 #include "BattleSceneUnitStore.h"
 
@@ -86,3 +87,6 @@ struct StoreFixture
 };
 
 }  // namespace BattleSceneTest
+
+
+#endif // KYS_TESTS_BATTLE_SCENE_TEST_RUNTIME_FIXTURE_H

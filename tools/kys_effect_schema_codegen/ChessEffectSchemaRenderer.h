@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TOOLS_KYS_EFFECT_SCHEMA_CODEGEN_CHESS_EFFECT_SCHEMA_RENDERER_H
+#define KYS_TOOLS_KYS_EFFECT_SCHEMA_CODEGEN_CHESS_EFFECT_SCHEMA_RENDERER_H
 
 #include <array>
 #include <expected>
@@ -18,3 +19,5 @@ using RenderedSchemaFiles = std::array<RenderedSchemaFile, 4>;
 std::expected<RenderedSchemaFiles, std::string> renderChessEffectSchemas();
 
 }
+
+#endif // KYS_TOOLS_KYS_EFFECT_SCHEMA_CODEGEN_CHESS_EFFECT_SCHEMA_RENDERER_H

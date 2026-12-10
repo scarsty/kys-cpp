@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_WUGONG_VFX_H
+#define KYS_SRC_BATTLE_WUGONG_VFX_H
 
 #include "Point.h"
 #include "battle/BattlePresentation.h"
@@ -154,3 +155,5 @@ void arc(BattleVfxGeometry& out, Pointf center, float radiusX, float radiusY,
     float start, float sweep, KysChess::Battle::BattlePresentationColor color,
     float width = 1.0f, float alpha = 1.0f);
 }
+
+#endif // KYS_SRC_BATTLE_WUGONG_VFX_H

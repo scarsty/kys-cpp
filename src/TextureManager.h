@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_TEXTURE_MANAGER_H
+#define KYS_SRC_TEXTURE_MANAGER_H
+
 #include "AtlasManager.h"
 #include "Engine.h"
 #include "TextureUpload.h"
@@ -106,7 +108,7 @@ public:
     //const std::string& getPath() { return path_; }
     std::string getFileContent(const std::string& filename);
 
-    int getTextureCount() const { return group_.size(); }
+    int getTextureCount() const { return static_cast<int>(group_.size()); }
 
 protected:
     void init(const std::string& path, int load_from_path);
@@ -167,3 +169,5 @@ private:
     int load_from_path_ = 0;    // 0: try zip/atlas first, fall back to directory; 1: load directly from directory
     std::map<const std::string, TextureGroup> map_;
 };
+
+#endif // KYS_SRC_TEXTURE_MANAGER_H

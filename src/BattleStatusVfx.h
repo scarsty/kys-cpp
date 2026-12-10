@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_STATUS_VFX_H
+#define KYS_SRC_BATTLE_STATUS_VFX_H
 
 #include "BattleWugongVfx.h"
 #include "ChessBattleEffectTypes.h"
@@ -63,3 +64,5 @@ private:
     int frame_ = -1;
     std::map<int, Unit> units_;
 };
+
+#endif // KYS_SRC_BATTLE_STATUS_VFX_H

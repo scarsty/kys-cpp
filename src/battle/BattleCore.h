@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_CORE_H
+#define KYS_SRC_BATTLE_BATTLE_CORE_H
 
 #include "BattleAttackSystem.h"
 #include "BattleCastSystem.h"
@@ -41,3 +42,5 @@ private:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_CORE_H

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_AUDIO_H
+#define KYS_SRC_AUDIO_H
+
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -61,3 +63,5 @@ private:
     void playMusic(MUSIC m);
     void playWav(WAV w, int volume, int track_num = -1);
 };
+
+#endif // KYS_SRC_AUDIO_H

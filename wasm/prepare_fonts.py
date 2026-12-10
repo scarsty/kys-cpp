@@ -182,6 +182,8 @@ def subset_font(source, output, characters):
     options = subset.Options()
     options.recalc_timestamp = False
     options.notdef_outline = True
+    # These Apple Advanced Typography tables cannot be subset safely by fontTools.
+    options.drop_tables += ['feat', 'morx']
     # Keep copyright and license records as well as the default font names.
     options.name_IDs += [13, 14]
     with TTFont(source, recalcTimestamp=False) as font:

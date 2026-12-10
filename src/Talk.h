@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_TALK_H
+#define KYS_SRC_TALK_H
+
 #include "UiRegion.h"
 #include "UiScreen.h"
 #include "Widget.h"
@@ -43,3 +45,5 @@ private:
     const int height_ = 4;    // Lines per page
     std::vector<std::string> content_lines_;
 };
+
+#endif // KYS_SRC_TALK_H

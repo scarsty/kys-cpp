@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BIOME_KIT_H
+#define KYS_SRC_BIOME_KIT_H
 
 #include "ChessGameContent.h"
 #include "Point.h"
@@ -302,3 +303,5 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
 BiomeKitSpriteRef resolveSubMapEventBiomeKitSprite(int submapId, int eventPicTile);
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_BIOME_KIT_H

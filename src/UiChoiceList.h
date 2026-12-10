@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_CHOICE_LIST_H
+#define KYS_SRC_UI_CHOICE_LIST_H
 
 #include "UiFocus.h"
 #include "UiScrollArea.h"
@@ -75,3 +76,5 @@ protected:
     int rowHeight_ = 1;
     int selected_{};
 };
+
+#endif // KYS_SRC_UI_CHOICE_LIST_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_DIGEST_EVENT_H
+#define KYS_SRC_BATTLE_BATTLE_DIGEST_EVENT_H
 
 #include "BattleOutcome.h"
 #include "BattlePresentation.h"
@@ -49,3 +50,5 @@ inline std::vector<BattleDigestEvent> battleDigestEvents(const BattlePresentatio
 }
 
 }
+
+#endif // KYS_SRC_BATTLE_BATTLE_DIGEST_EVENT_H

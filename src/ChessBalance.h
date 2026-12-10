@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BALANCE_H
+#define KYS_SRC_CHESS_BALANCE_H
 
 #include "ChessDiagnostics.h"
 #include "ChessBattleTerms.h"
@@ -503,3 +504,5 @@ bool loadBalanceConfig(
     BalanceConfig& out);
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_BALANCE_H

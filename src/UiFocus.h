@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_FOCUS_H
+#define KYS_SRC_UI_FOCUS_H
 
 #include "UiNavigation.h"
 #include <algorithm>
@@ -55,3 +56,5 @@ int spatialUiFocus(int current, int count, UiNavigation direction, Frame frame, 
     }
     return chosen;
 }
+
+#endif // KYS_SRC_UI_FOCUS_H

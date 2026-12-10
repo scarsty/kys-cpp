@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_GEOMETRY_H
+#define KYS_SRC_UI_GEOMETRY_H
 
 #include "UiTypes.h"
 #include <algorithm>
@@ -126,3 +127,5 @@ inline UiRect placeNear(UiRect anchor, UiSize size, UiRect area, Side side = Sid
     return frame;
 }
 }    //namespace UiGeometry
+
+#endif // KYS_SRC_UI_GEOMETRY_H

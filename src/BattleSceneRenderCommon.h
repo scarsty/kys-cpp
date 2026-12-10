@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_RENDER_COMMON_H
+#define KYS_SRC_BATTLE_SCENE_RENDER_COMMON_H
 
 #include "BattleAirTearing.h"
 #include "BattleFogOfWar.h"
@@ -132,3 +133,5 @@ private:
     std::vector<BattleFogLight> battle_lights_;
     std::vector<Color> fog_shades_;
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_RENDER_COMMON_H

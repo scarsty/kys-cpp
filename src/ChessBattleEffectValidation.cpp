@@ -48,6 +48,36 @@ bool validateSelectorAtEvent(const EffectSelector& selector, EffectEvent event, 
     return true;
 }
 
+bool isSingleTargetSelector(EffectSelectorKind kind)
+{
+    switch (kind)
+    {
+    case EffectSelectorKind::Self:
+    case EffectSelectorKind::SourceUnit:
+    case EffectSelectorKind::TransactionTarget:
+    case EffectSelectorKind::HitTarget:
+    case EffectSelectorKind::OriginalAttackTarget:
+    case EffectSelectorKind::HighestMpEnemy:
+    case EffectSelectorKind::FarthestEnemy:
+    case EffectSelectorKind::StatusHolder:
+        return true;
+    case EffectSelectorKind::ComboMembers:
+    case EffectSelectorKind::AllLivingUnits:
+    case EffectSelectorKind::Allies:
+    case EffectSelectorKind::Enemies:
+    case EffectSelectorKind::LowestHpAllies:
+    case EffectSelectorKind::LowestMpAllies:
+    case EffectSelectorKind::StrongestEnemies:
+    case EffectSelectorKind::NearestEnemies:
+    case EffectSelectorKind::UnitsInRadius:
+    case EffectSelectorKind::UnitsInSquare:
+    case EffectSelectorKind::AlliesUsingMartialCategory:
+        return false;
+    }
+    assert(false);
+    return false;
+}
+
 bool validateSelectorSchema(const EffectSelector& selector, std::string& error)
 {
     if (selector.count < 0)
@@ -72,63 +102,17 @@ bool validateSelectorSchema(const EffectSelector& selector, std::string& error)
         error = "指定武學類別友軍需要武學類別";
         return false;
     }
-    if (selector.requiredTarget)
+    if (selector.requiredTarget && isSingleTargetSelector(selector.kind))
     {
-        switch (selector.kind)
-        {
-        case EffectSelectorKind::Self:
-        case EffectSelectorKind::SourceUnit:
-        case EffectSelectorKind::TransactionTarget:
-        case EffectSelectorKind::HitTarget:
-        case EffectSelectorKind::OriginalAttackTarget:
-        case EffectSelectorKind::HighestMpEnemy:
-        case EffectSelectorKind::FarthestEnemy:
-            error = "單一目標選擇器不能再指定必含目標";
-            return false;
-        case EffectSelectorKind::ComboMembers:
-        case EffectSelectorKind::AllLivingUnits:
-        case EffectSelectorKind::Allies:
-        case EffectSelectorKind::Enemies:
-        case EffectSelectorKind::LowestHpAllies:
-        case EffectSelectorKind::LowestMpAllies:
-        case EffectSelectorKind::StrongestEnemies:
-        case EffectSelectorKind::NearestEnemies:
-        case EffectSelectorKind::UnitsInRadius:
-        case EffectSelectorKind::UnitsInSquare:
-        case EffectSelectorKind::AlliesUsingMartialCategory:
-            break;
-        }
+        error = "單一目標選擇器不能再指定必含目標";
+        return false;
     }
     return true;
 }
 
 bool selectorHasSingleResult(const EffectSelector& selector)
 {
-    switch (selector.kind)
-    {
-    case EffectSelectorKind::Self:
-    case EffectSelectorKind::SourceUnit:
-    case EffectSelectorKind::TransactionTarget:
-    case EffectSelectorKind::HitTarget:
-    case EffectSelectorKind::OriginalAttackTarget:
-    case EffectSelectorKind::HighestMpEnemy:
-    case EffectSelectorKind::FarthestEnemy:
-        return true;
-    case EffectSelectorKind::ComboMembers:
-    case EffectSelectorKind::AllLivingUnits:
-    case EffectSelectorKind::Allies:
-    case EffectSelectorKind::Enemies:
-    case EffectSelectorKind::LowestHpAllies:
-    case EffectSelectorKind::LowestMpAllies:
-    case EffectSelectorKind::StrongestEnemies:
-    case EffectSelectorKind::NearestEnemies:
-    case EffectSelectorKind::UnitsInRadius:
-    case EffectSelectorKind::UnitsInSquare:
-    case EffectSelectorKind::AlliesUsingMartialCategory:
-        return selector.count == 1;
-    }
-    assert(false);
-    return false;
+    return isSingleTargetSelector(selector.kind) || selector.count == 1;
 }
 
 bool validateConditionAtEvent(const EffectCondition& condition, EffectEvent event, std::string& error)
@@ -1943,6 +1927,7 @@ bool validateBattleInitializedSelector(const EffectSelector& selector, std::stri
     case EffectSelectorKind::HitTarget:
     case EffectSelectorKind::OriginalAttackTarget:
     case EffectSelectorKind::AlliesUsingMartialCategory:
+    case EffectSelectorKind::StatusHolder:
         error = "戰鬥初始化不支援此目標選擇器";
         return false;
     }

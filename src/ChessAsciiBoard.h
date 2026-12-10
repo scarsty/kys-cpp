@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_ASCII_BOARD_H
+#define KYS_SRC_CHESS_ASCII_BOARD_H
 
 #include "ChessGameContent.h"
 #include "PreparedChessBattle.h"
@@ -15,3 +16,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_ASCII_BOARD_H

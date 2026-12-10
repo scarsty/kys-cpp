@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_LOG_TEST_HELPERS_H
+#define KYS_TESTS_BATTLE_LOG_TEST_HELPERS_H
 
 #include "battle/BattlePresentation.h"
 #include "battle/BattleUnitStore.h"
@@ -56,3 +57,5 @@ inline bool hasSegment(
 }
 
 }
+
+#endif // KYS_TESTS_BATTLE_LOG_TEST_HELPERS_H

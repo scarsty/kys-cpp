@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CLOUD_H
+#define KYS_SRC_CLOUD_H
+
 #include "Point.h"
 #include "Widget.h"
 
@@ -80,3 +82,5 @@ public:
         }
     }
 };
+
+#endif // KYS_SRC_CLOUD_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_PRESENTATION_H
+#define KYS_SRC_BATTLE_BATTLE_PRESENTATION_H
 
 #include "../Point.h"
 #include "../ChessBattleEffectTypes.h"
@@ -301,3 +302,5 @@ struct BattlePresentationFrame
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_PRESENTATION_H

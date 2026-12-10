@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_OUTCOME_H
+#define KYS_SRC_BATTLE_BATTLE_OUTCOME_H
 
 #include <cstdint>
 
@@ -19,3 +20,5 @@ inline constexpr bool hasDefeatProgressionSemantics(BattleOutcome outcome)
 }
 
 }
+
+#endif // KYS_SRC_BATTLE_BATTLE_OUTCOME_H

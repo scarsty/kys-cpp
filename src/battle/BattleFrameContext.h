@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_FRAME_CONTEXT_H
+#define KYS_SRC_BATTLE_BATTLE_FRAME_CONTEXT_H
 
 // Core-pipeline-internal frame state for BattleFrameRunner. Persistent gameplay
 // lives in BattleRuntimeState; anything consumed within one frame belongs here.
@@ -329,3 +330,5 @@ public:
 BattlePresentationFrame consumeBattleFrameContext(BattleFrameContext&& frame);
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_FRAME_CONTEXT_H

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_UI_COMMON_H
+#define KYS_SRC_CHESS_UI_COMMON_H
+
 #include "UiFlow.h"
 
 #include "ChessCatalogQueries.h"
@@ -405,3 +407,5 @@ inline std::vector<std::vector<PanelTextPhysicalLine>> paginatePanelText(
 }
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_UI_COMMON_H

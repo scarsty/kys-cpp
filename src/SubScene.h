@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_SUB_SCENE_H
+#define KYS_SRC_SUB_SCENE_H
+
 #include "BattleAtmosphereRenderer.h"
 #include "BiomeKit.h"
 #include "Cloud.h"
@@ -74,3 +76,5 @@ private:
     UiTask<void> interact(UiFlow ui);
     UiTask<void> openSystemMenu(UiFlow ui);
 };
+
+#endif // KYS_SRC_SUB_SCENE_H

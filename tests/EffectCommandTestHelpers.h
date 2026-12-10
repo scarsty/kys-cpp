@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_EFFECT_COMMAND_TEST_HELPERS_H
+#define KYS_TESTS_EFFECT_COMMAND_TEST_HELPERS_H
 
 #include "battle/BattleEffectSystem.h"
 
@@ -33,3 +34,5 @@ inline std::vector<EffectCommand> commandFixture(
 }
 
 }  // namespace KysChess::Battle::Test
+
+#endif // KYS_TESTS_EFFECT_COMMAND_TEST_HELPERS_H

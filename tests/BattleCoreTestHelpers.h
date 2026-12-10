@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_CORE_TEST_HELPERS_H
+#define KYS_TESTS_BATTLE_CORE_TEST_HELPERS_H
 
 #include "BattleLogTestHelpers.h"
 #include "BattleMovementTestHelpers.h"
@@ -1257,3 +1258,5 @@ inline BattleRuntimeState rescueDamageFrameState(int defenderHp, int damage)
 }
 
 }    // namespace KysChess::Battle::Test
+
+#endif // KYS_TESTS_BATTLE_CORE_TEST_HELPERS_H

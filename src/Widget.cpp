@@ -9,7 +9,7 @@ void Widget::dispatchInput(EngineEvent& event)
     if (event.type == EVENT_KEY_DOWN || event.type == EVENT_KEY_UP
         || event.type == EVENT_GAMEPAD_BUTTON_DOWN || event.type == EVENT_GAMEPAD_BUTTON_UP)
         action_hover_keyboard_ = true;
-    navigation_repeat_.observe(event, Engine::getTicks());
+    navigation_repeat_.observe(event, static_cast<std::uint64_t>(Engine::getTicks()));
     dispatchFocusedInput(event);
 }
 
@@ -569,7 +569,7 @@ bool Widget::dispatchFocusedInput(EngineEvent &event, bool repeated)
 void Widget::repeatNavigation()
 {
     InputDispatch dispatch;
-    if (auto event = navigation_repeat_.poll(Engine::getTicks()))
+    if (auto event = navigation_repeat_.poll(static_cast<std::uint64_t>(Engine::getTicks())))
     {
         dispatchFocusedInput(*event, true);
     }

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_PAPER_CAMERA_CONTROL_MATH_H
+#define KYS_SRC_PAPER_CAMERA_CONTROL_MATH_H
 
 #include "Point.h"
 
@@ -19,3 +20,5 @@ Pointf paperTouchPanDelta(float angle, float cameraDistance, float cameraHeight,
 float paperTouchPinchDistance(float oldDistance, float previousSpan, float currentSpan);
 float paperTouchRotationDelta(float centroidDx, float uiWidth);
 float paperTouchHeightDelta(float centroidDy, float uiHeight, float minHeight, float maxHeight);
+
+#endif // KYS_SRC_PAPER_CAMERA_CONTROL_MATH_H

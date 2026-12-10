@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_PVP_H
+#define KYS_SRC_CHESS_PVP_H
 
 #include "ChessReplayVerifier.h"
 #include "ChessSessionCheckpoint.h"
@@ -121,3 +122,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_PVP_H

@@ -6,6 +6,7 @@
 #include "ChessRewardRules.h"
 #include "ChessSessionCheckpoint.h"
 #include "ChessSaveFile.h"
+#include "Utf8Path.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -1609,7 +1610,7 @@ TEST_CASE("JSON protocol exports and imports a portable save without activation"
 
 TEST_CASE("JSON protocol exports and imports portable save files natively", "[chess][protocol][save][file]")
 {
-    const auto path = std::filesystem::temp_directory_path() / "kys-chess-protocol-save-test.json";
+    const auto path = std::filesystem::temp_directory_path() / u8"kys-chess-protocol-存檔-test.json";
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
     ChessJsonProtocol protocol(managementContent());
@@ -1617,7 +1618,7 @@ TEST_CASE("JSON protocol exports and imports portable save files natively", "[ch
         R"({"id":1,"method":"new","params":{"difficulty":"normal","seed":"0x0000000000000013"}})")).ok);
     REQUIRE(parseResponse(protocol.handleLine(
         R"({"id":2,"method":"save_game","params":{"slot":"source","label":"原始"}})")).ok);
-    const auto pathJson = glz::write_json(path.generic_string());
+    const auto pathJson = glz::write_json(pathToUtf8(path));
     REQUIRE(pathJson);
 
     const auto exported = parseResponse(protocol.handleLine(std::format(

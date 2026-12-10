@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_CLI_CONTROLLER_H
+#define KYS_SRC_CHESS_CLI_CONTROLLER_H
 
 #include "ChessJsonProtocol.h"
 
@@ -50,3 +51,5 @@ private:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_CLI_CONTROLLER_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GAME_CONTENT_H
+#define KYS_SRC_CHESS_GAME_CONTENT_H
 
 #include "ChessBalance.h"
 #include "ChessBattleEffectTypes.h"
@@ -188,3 +189,5 @@ std::vector<std::pair<const ChessMagicDefinition*, int>> chessRoleMagicsForStar(
     int star);
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_GAME_CONTENT_H

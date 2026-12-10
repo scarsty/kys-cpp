@@ -550,7 +550,7 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
         {
             return response(request->id, false, {}, "save_not_found", "存檔不存在");
         }
-        const auto path = std::filesystem::u8path(params->path);
+        const auto path = pathFromUtf8(params->path);
         const auto written = writeChessCheckpointFile(path, *checkpoint);
         if (!written)
         {
@@ -1078,7 +1078,7 @@ std::string ChessJsonProtocol::handleLine(std::string_view requestJson)
         {
             return response(request->id, false, {}, "invalid_params", "缺少存檔欄位或輸入路徑");
         }
-        const auto path = std::filesystem::u8path(params->path);
+        const auto path = pathFromUtf8(params->path);
         const auto importedCheckpoint = readChessCheckpointFile(path);
         if (!importedCheckpoint)
         {

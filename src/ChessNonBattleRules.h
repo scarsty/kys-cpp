@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_NON_BATTLE_RULES_H
+#define KYS_SRC_CHESS_NON_BATTLE_RULES_H
 
 #include "ChessDiagnostics.h"
 
@@ -94,3 +95,5 @@ FightWinGrowthRule sumFightWinGrowth(std::span<const ChessNonBattleRule> rules);
 bool doublesHighTierNeigong(std::span<const ChessNonBattleRule> rules);
 
 }  // namespace KysChess
+
+#endif // KYS_SRC_CHESS_NON_BATTLE_RULES_H

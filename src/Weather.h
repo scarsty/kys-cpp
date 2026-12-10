@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_WEATHER_H
+#define KYS_SRC_WEATHER_H
+
 #include "ParticleExample.h"
 #include "Widget.h"
 
@@ -22,3 +24,5 @@ private:
 
     int slash_ = 0;
 };
+
+#endif // KYS_SRC_WEATHER_H

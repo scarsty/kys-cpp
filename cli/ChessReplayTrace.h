@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_CLI_CHESS_REPLAY_TRACE_H
+#define KYS_CLI_CHESS_REPLAY_TRACE_H
 
 #include "ChessCombo.h"
 #include "ChessGameSession.h"
@@ -118,3 +119,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_CLI_CHESS_REPLAY_TRACE_H

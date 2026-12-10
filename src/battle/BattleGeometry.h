@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_GEOMETRY_H
+#define KYS_SRC_BATTLE_BATTLE_GEOMETRY_H
 
 #include "BattleTypes.h"
 
@@ -33,3 +34,5 @@ private:
 };
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_GEOMETRY_H

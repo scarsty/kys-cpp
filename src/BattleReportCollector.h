@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_REPORT_COLLECTOR_H
+#define KYS_SRC_BATTLE_REPORT_COLLECTOR_H
 
 #include "BattleReport.h"
 #include "battle/BattleRuntimeSession.h"
@@ -27,3 +28,5 @@ private:
 
     BattleReportBuilder builder_;
 };
+
+#endif // KYS_SRC_BATTLE_REPORT_COLLECTOR_H

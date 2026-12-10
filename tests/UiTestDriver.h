@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_UI_TEST_DRIVER_H
+#define KYS_TESTS_UI_TEST_DRIVER_H
 
 #include <chrono>
 #include <thread>
@@ -14,3 +15,5 @@ void runUi(Ui& ui, Tasks... tasks)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 }
+
+#endif // KYS_TESTS_UI_TEST_DRIVER_H

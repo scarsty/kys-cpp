@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_CHARACTER_UI_H
+#define KYS_SRC_CHESS_CHARACTER_UI_H
 
 #include "ChessGlossaryUi.h"
 
@@ -502,3 +503,5 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
     return content;
 }
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_CHARACTER_UI_H

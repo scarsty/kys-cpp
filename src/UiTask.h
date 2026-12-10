@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_TASK_H
+#define KYS_SRC_UI_TASK_H
 
 #include <coroutine>
 
@@ -38,3 +39,5 @@ private:
 };
 
 class UiFlow;
+
+#endif // KYS_SRC_UI_TASK_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_CONTROLS_H
+#define KYS_SRC_UI_CONTROLS_H
 
 #include "UiFocus.h"
 #include "UiRegion.h"
@@ -224,3 +225,5 @@ private:
     int trackWidth_{ };
     bool dragging_{ };
 };
+
+#endif // KYS_SRC_UI_CONTROLS_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_JSON_PROTOCOL_H
+#define KYS_SRC_CHESS_JSON_PROTOCOL_H
 
 #include "ChessDiagnostics.h"
 #include "ChessGameSession.h"
@@ -52,3 +53,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_JSON_PROTOCOL_H

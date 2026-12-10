@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_INSPECTOR_H
+#define KYS_SRC_BATTLE_SCENE_INSPECTOR_H
 
 #include "BattleSceneControls.h"
 #include "ChessGlossaryUi.h"
@@ -35,3 +36,5 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     BattleInspectorLayout& layout,
     int uiWidth,
     bool showIdleHint = true);
+
+#endif // KYS_SRC_BATTLE_SCENE_INSPECTOR_H

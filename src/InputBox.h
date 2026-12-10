@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_INPUT_BOX_H
+#define KYS_SRC_INPUT_BOX_H
+
 #include "TextBox.h"
 #include "TextInputState.h"
 
@@ -33,3 +35,5 @@ private:
     std::optional<UiRect> textInputArea() const override;
     std::string title_;
 };
+
+#endif // KYS_SRC_INPUT_BOX_H

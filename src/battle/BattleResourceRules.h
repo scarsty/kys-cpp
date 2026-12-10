@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RESOURCE_RULES_H
+#define KYS_SRC_BATTLE_BATTLE_RESOURCE_RULES_H
 
 #include <cassert>
 
@@ -24,3 +25,5 @@ inline int adjustedMpRestore(bool mpBlocked, int mpRecoveryBonusPct, int amount)
 }
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RESOURCE_RULES_H

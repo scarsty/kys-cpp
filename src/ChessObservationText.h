@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_OBSERVATION_TEXT_H
+#define KYS_SRC_CHESS_OBSERVATION_TEXT_H
 
 #include "ChessGameContent.h"
 #include "ChessSessionTypes.h"
@@ -18,3 +19,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_OBSERVATION_TEXT_H

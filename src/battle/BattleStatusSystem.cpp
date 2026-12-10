@@ -1057,6 +1057,9 @@ BattleStatusApplyResult BattleStatusSystem::apply(
     case BattleStatusKind::NextAttackCritical:
     case BattleStatusKind::Berserk:
         break;
+    case BattleStatusKind::Count:
+        assert(false);
+        return result;
     }
 
     auto compatible = std::find_if(

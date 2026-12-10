@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GAME_QUERIES_H
+#define KYS_SRC_CHESS_GAME_QUERIES_H
 
 #include "ChessCatalogQueries.h"
 #include "ChessGameContent.h"
@@ -134,3 +135,5 @@ ChessBanAnalysis queryChessBans(
     const std::vector<ChessLegalActionDescriptor>& legalActions);
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_GAME_QUERIES_H

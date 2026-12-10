@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_UI_STYLE_H
+#define KYS_SRC_CHESS_UI_STYLE_H
 
 #include "DisplayText.h"
 #include "Engine.h"
@@ -385,3 +386,5 @@ inline void modalShell(UiRect frame, const std::string& title, bool closable = f
     label(title, Type::pageTitle, frame.x + 32, frame.y + 28, gold, frame.w - (closable ? 100 : 64));
 }
 }    // namespace KysChess::ChessUiStyle
+
+#endif // KYS_SRC_CHESS_UI_STYLE_H

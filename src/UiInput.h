@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_INPUT_H
+#define KYS_SRC_UI_INPUT_H
 
 #include "UiTask.h"
 #include <algorithm>
@@ -112,3 +113,5 @@ public:
 private:
     std::vector<UiInput<bool>*> waiters_;
 };
+
+#endif // KYS_SRC_UI_INPUT_H

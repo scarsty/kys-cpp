@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_TYPES_H
+#define KYS_SRC_BATTLE_BATTLE_TYPES_H
 
 #include "../Point.h"
 
@@ -343,3 +344,5 @@ struct BattleMovementState
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_TYPES_H

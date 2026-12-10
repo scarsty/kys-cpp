@@ -29,7 +29,7 @@ void Weather::setWeather(bool north, int rain_count)
         if (rain_count)
         {
             particle_.setStyle(ParticleExample::RAIN);
-            particle_.setEmissionRate(50 * rain_count);
+            particle_.setEmissionRate(static_cast<float>(50 * rain_count));
             particle_.setGravity({ 10, 20 });
             if (!particle_.isActive())
             {

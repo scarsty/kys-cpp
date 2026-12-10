@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_RUNTIME_STATE_TEST_HELPERS_H
+#define KYS_TESTS_BATTLE_RUNTIME_STATE_TEST_HELPERS_H
 
 #include "BattleMovementTestHelpers.h"
 #include "battle/BattleAreaEffectSystem.h"
@@ -182,3 +183,5 @@ inline BattleAreaCreateRequest fixedCircleAreaRequest(
 }
 
 }  // namespace KysChess::Battle::Test
+
+#endif // KYS_TESTS_BATTLE_RUNTIME_STATE_TEST_HELPERS_H

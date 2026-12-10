@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_REPLAY_JSON_H
+#define KYS_SRC_CHESS_REPLAY_JSON_H
 
 #include "ChessRuntimeConstants.h"
 #include "ChessReplayTypes.h"
@@ -96,3 +97,5 @@ std::string chessActionPayloadSchema(ChessActionType type);
 std::string chessActionExampleJson(ChessActionType type);
 
 }
+
+#endif // KYS_SRC_CHESS_REPLAY_JSON_H

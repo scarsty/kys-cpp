@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_PARTICLE_SYSTEM_H
+#define KYS_SRC_PARTICLE_SYSTEM_H
 
 // Ported from Cocos2d-x; see the licenses directory for copyright notices.
 
@@ -791,3 +792,5 @@ protected:
     std::string path_;
     int num_ = 0;
 };
+
+#endif // KYS_SRC_PARTICLE_SYSTEM_H

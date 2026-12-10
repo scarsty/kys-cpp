@@ -1,8 +1,11 @@
-#pragma once
+#ifndef KYS_SRC_SCENE_H
+#define KYS_SRC_SCENE_H
+
 #include <vector>
 #include "Point.h"
 #include "UiFlow.h"
 #include "UiScreen.h"
+#include "UiTypes.h"
 
 struct SceneEntry
 {
@@ -69,7 +72,7 @@ protected:
 
     Point getPositionOnRender(int x, int y, int view_x, int view_y);
     Point getPositionOnWholeEarth(int x, int y);
-    Point getMousePosition(int mouse_x, int mouse_y, int view_x, int view_y);
+    Point getMousePosition(UiPoint mouse, int view_x, int view_y);
     Point getMousePosition(int view_x, int view_y);
     void calCursorPosition(int x, int y);
     static void renderMouseCursorFloor(int x, int y);
@@ -98,3 +101,5 @@ private:
     Keycode pre_pressed_ = K_UNKNOWN;
     UiTask<void> advanceScene(UiFlow ui);
 };
+
+#endif // KYS_SRC_SCENE_H

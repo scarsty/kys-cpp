@@ -111,6 +111,10 @@ BattleGameplayEvent toGameplayEvent(const BattleDamageEvent& event)
         gameplay.type = BattleGameplayEventType::StatusApplied;
         gameplay.text = CoreDetail::toStatusText(event);
         break;
+    case BattleDamageEventType::BlockedByDamageLayer:
+    case BattleDamageEventType::SingleHitCapped:
+        gameplay.type = BattleGameplayEventType::StatusApplied;
+        break;
     }
     return gameplay;
 }
@@ -529,6 +533,9 @@ BattleDamageModifierState runtimeDamageModifierState(
                 result.maxHitPctMaxHp = result.maxHitPctMaxHp == 0
                     ? amount
                     : std::min(result.maxHitPctMaxHp, amount);
+                break;
+            case DamageModifierOperation::CapSingleHitAtValue:
+                // The damage transaction applies the cap from persistent status protections.
                 break;
             case DamageModifierOperation::IgnoreDefensePercent:
             case DamageModifierOperation::ExecuteBelowMaxHpPercent:

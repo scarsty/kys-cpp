@@ -182,26 +182,30 @@ void Scene::getTowardsPosition(int x0, int y0, int tw, int* x1, int* y1)
 }
 
 // Convert screen mouse coordinates back to map coordinates.
-Point Scene::getMousePosition(int mouse_x, int mouse_y, int view_x, int view_y)
+Point Scene::getMousePosition(UiPoint mouse, int view_x, int view_y)
 {
     int w, h;
     Engine::getInstance()->getUISize(w, h);
+    const int mouse_x = static_cast<int>(mouse.x);
+    const int mouse_y = static_cast<int>(mouse.y);
     double mouse_x1 = mouse_x * render_center_x_ * 2.0 / w;
     double mouse_y1 = mouse_y * render_center_y_ * 2.0 / h;
 
     //mouse_x1 += TILE_W;
     mouse_y1 += TILE_H * 2;
 
-    Point p;
-    p.x = ((mouse_x1 - render_center_x_) / TILE_W + (mouse_y1 - render_center_y_) / TILE_H) / 2 + view_x;
-    p.y = ((-mouse_x1 + render_center_x_) / TILE_W + (mouse_y1 - render_center_y_) / TILE_H) / 2 + view_y;
-    return p;
+    const double tileX = (mouse_x1 - render_center_x_) / TILE_W;
+    const double tileY = (mouse_y1 - render_center_y_) / TILE_H;
+    return {
+        static_cast<int>((tileX + tileY) / 2 + view_x),
+        static_cast<int>((-tileX + tileY) / 2 + view_y),
+    };
 }
 
 Point Scene::getMousePosition(int view_x, int view_y)
 {
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
-    return getMousePosition(pointer.x, pointer.y, view_x, view_y);
+    return getMousePosition(pointer, view_x, view_y);
 }
 
 void Scene::renderMouseCursorFloor(int x, int y)

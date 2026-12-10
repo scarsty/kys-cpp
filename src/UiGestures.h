@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_GESTURES_H
+#define KYS_SRC_UI_GESTURES_H
 
 #include "PointerInput.h"
 #include <cstdint>
@@ -183,3 +184,5 @@ class UiPressGesture
     UiClickSequence clicks_;
     UiLongPress preview_;
 };
+
+#endif // KYS_SRC_UI_GESTURES_H

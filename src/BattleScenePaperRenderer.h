@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_PAPER_RENDERER_H
+#define KYS_SRC_BATTLE_SCENE_PAPER_RENDERER_H
 
 #include "BattleAirTearing.h"
 #include "BattleAtmosphereRenderer.h"
@@ -181,3 +182,5 @@ private:
     float paper_camera_height_ = battleScenePaperCameraDefaults().height;
     BattleScenePaperCameraTouch paper_camera_touch_;
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_PAPER_RENDERER_H

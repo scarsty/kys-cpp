@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_BUTTON_H
+#define KYS_SRC_BUTTON_H
+
 #include "ChessUiStyle.h"
 #include "TextBox.h"
 #include <optional>
@@ -38,3 +40,5 @@ class Button : public TextBox
         return self;
     }
 };
+
+#endif // KYS_SRC_BUTTON_H

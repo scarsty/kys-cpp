@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_TYPES_H
+#define KYS_SRC_TYPES_H
+
 #include "Point.h"
 #include <cstdint>
 #include <string>
@@ -226,3 +228,5 @@ private:
     MAP_INT layer_data_[SUBMAP_LAYER_COUNT][SUBMAP_COORD_COUNT * SUBMAP_COORD_COUNT];
     SubMapEvent events_[SUBMAP_EVENT_COUNT];
 };
+
+#endif // KYS_SRC_TYPES_H

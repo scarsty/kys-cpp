@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_CLI_COMMANDS_H
+#define KYS_SRC_CHESS_CLI_COMMANDS_H
 
 #include "ChessSessionTypes.h"
 
@@ -112,3 +113,5 @@ inline std::optional<std::uint64_t> parseChessCliSeed(std::string_view text)
 }
 
 }
+
+#endif // KYS_SRC_CHESS_CLI_COMMANDS_H

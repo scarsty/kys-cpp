@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_TERMS_H
+#define KYS_SRC_CHESS_BATTLE_TERMS_H
 
 #include <cstdint>
 #include <cstdlib>
@@ -60,3 +61,5 @@ inline std::string formatBattleFrames(int frames)
     return std::format("{}幀", frames);
 }
 }
+
+#endif // KYS_SRC_CHESS_BATTLE_TERMS_H

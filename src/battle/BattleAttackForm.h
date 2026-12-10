@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_ATTACK_FORM_H
+#define KYS_SRC_BATTLE_BATTLE_ATTACK_FORM_H
 
 #include "BattleOperation.h"
 
@@ -137,3 +138,5 @@ inline constexpr BattleConductionConfig battleChainDelivery(const BattleAttackTa
     };
 }
 }
+
+#endif // KYS_SRC_BATTLE_BATTLE_ATTACK_FORM_H

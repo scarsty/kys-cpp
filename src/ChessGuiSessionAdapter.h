@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GUI_SESSION_ADAPTER_H
+#define KYS_SRC_CHESS_GUI_SESSION_ADAPTER_H
+
 #include "UiFlow.h"
 
 #include "ChessContextMenu.h"
@@ -74,3 +76,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_GUI_SESSION_ADAPTER_H

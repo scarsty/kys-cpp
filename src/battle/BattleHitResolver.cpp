@@ -399,6 +399,7 @@ BattleFixed applyIncomingAfterBaseModifiers(
             break;
         case DamageModifierOperation::IgnoreDefensePercent:
         case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
+        case DamageModifierOperation::CapSingleHitAtValue:
         case DamageModifierOperation::ExecuteBelowMaxHpPercent:
             break;
         }

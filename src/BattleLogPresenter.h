@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_LOG_PRESENTER_H
+#define KYS_SRC_BATTLE_LOG_PRESENTER_H
 
 #include "BattleLogViewModel.h"
 #include "BattlePostBattleSummary.h"
@@ -12,3 +13,5 @@ public:
 
 bool battleLogEntryMatchesFilter(const BattleLogEntryView& entry, const BattleLogFilter& filter);
 int countVisibleBattleLogEntries(const BattleLogViewModel& model, const BattleLogFilter& filter);
+
+#endif // KYS_SRC_BATTLE_LOG_PRESENTER_H

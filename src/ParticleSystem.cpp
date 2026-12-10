@@ -192,9 +192,7 @@ void ParticleSystem::addParticles(int count)
     }
 
     // position
-    Vec2 pos;
-    pos.x = x_;
-    pos.y = y_;
+    const Vec2 pos{ static_cast<float>(x_), static_cast<float>(y_) };
 
     for (int i = start; i < _particleCount; ++i)
     {
@@ -310,7 +308,7 @@ bool ParticleSystem::isFull()
 // ParticleSystem - MainLoop
 void ParticleSystem::update()
 {
-    float dt = 1.0 / 25;
+    constexpr float dt = 1.0f / 25;
     if (_isActive && _emissionRate)
     {
         float rate = 1.0f / _emissionRate;
@@ -326,7 +324,8 @@ void ParticleSystem::update()
             }
         }
 
-        int emitCount = (std::min)(1.0f * (totalParticles - _particleCount), _emitCounter / rate);
+        const int emitCount = static_cast<int>(std::min(
+            static_cast<float>(totalParticles - _particleCount), _emitCounter / rate));
         addParticles(emitCount);
         _emitCounter -= rate * emitCount;
 

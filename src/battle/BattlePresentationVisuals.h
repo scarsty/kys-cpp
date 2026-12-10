@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_PRESENTATION_VISUALS_H
+#define KYS_SRC_BATTLE_BATTLE_PRESENTATION_VISUALS_H
 
 #include "BattlePresentation.h"
 #include "../ChessEftIds.h"
@@ -57,3 +58,5 @@ inline constexpr std::uint8_t battleAreaVisualAlpha(
 }
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_PRESENTATION_VISUALS_H

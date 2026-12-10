@@ -24,8 +24,8 @@ public:
     std::vector<std::string> toPinyinFromUnicode(const Unicode hanzi_unicode, const bool with_tone = true) const;
 
     bool isUtf8(const std::string& s) const;
-    int guess_utf8_char_length(const std::string& s, const int pos) const;
-    Unicode utf8_to_unicode(const std::string& s, const int pos) const;
+    int guess_utf8_char_length(const std::string& s, std::string::size_type pos) const;
+    Unicode utf8_to_unicode(const std::string& s, std::string::size_type pos) const;
 
     std::vector<std::pair<bool, std::vector<std::string>>> toPinyinFromUtf8(const std::string& s, const bool with_tone = true, const bool replace_unknown = false, const std::string& replace_unknown_with = "") const;
 

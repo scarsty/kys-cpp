@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_UNIT_STORE_H
+#define KYS_SRC_BATTLE_SCENE_UNIT_STORE_H
 
 #include "BattlePostBattleSummary.h"
 #include "Point.h"
@@ -53,3 +54,5 @@ private:
     const KysChess::Battle::BattleRuntimeSession* runtime_session_ = nullptr;
     std::vector<BattleSceneUnitPresentationState> presentation_;
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_UNIT_STORE_H

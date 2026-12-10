@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_SYSTEM_SETTINGS_MENU_H
+#define KYS_SRC_CHESS_SYSTEM_SETTINGS_MENU_H
 
 #include "SystemSettings.h"
 #include "UiControls.h"
@@ -55,3 +56,5 @@ private:
 };
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_SYSTEM_SETTINGS_MENU_H

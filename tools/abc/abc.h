@@ -1,4 +1,5 @@
-﻿#pragma once
+﻿#ifndef KYS_TOOLS_ABC_ABC_H
+#define KYS_TOOLS_ABC_ABC_H
 
 #include <string>
 
@@ -13,3 +14,5 @@ void check_fight_frame(std::string path, int repair = 0);
 void check_script(std::string path);
 void make_heads(std::string path);
 void split_eft_file(std::string path, std::string eftlist_bin);
+
+#endif // KYS_TOOLS_ABC_ABC_H

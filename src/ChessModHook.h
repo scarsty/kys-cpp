@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_MOD_HOOK_H
+#define KYS_SRC_CHESS_MOD_HOOK_H
+
 #include "UiFlow.h"
 #include "Scene.h"
 
@@ -49,3 +51,5 @@ public:
 };
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_MOD_HOOK_H

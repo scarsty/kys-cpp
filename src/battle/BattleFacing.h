@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_FACING_H
+#define KYS_SRC_BATTLE_BATTLE_FACING_H
 
 #include "../Point.h"
 
@@ -36,3 +37,5 @@ inline Pointf realTowardsFromFaceTowards(int faceTowards)
 }
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_FACING_H

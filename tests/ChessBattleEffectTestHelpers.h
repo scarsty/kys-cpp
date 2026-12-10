@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_CHESS_BATTLE_EFFECT_TEST_HELPERS_H
+#define KYS_TESTS_CHESS_BATTLE_EFFECT_TEST_HELPERS_H
 
 #include "ChessBattleEffectParser.h"
 #include "ChessBattleEffectSemantics.h"
@@ -91,3 +92,5 @@ inline std::set<int> poolUltimateMagicIds(const ChessGameContent& content)
 }
 
 }  // namespace KysChess::Test
+
+#endif // KYS_TESTS_CHESS_BATTLE_EFFECT_TEST_HELPERS_H

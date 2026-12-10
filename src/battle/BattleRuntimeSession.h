@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_SESSION_H
+#define KYS_SRC_BATTLE_BATTLE_RUNTIME_SESSION_H
 
 #include "BattleInitialization.h"
 #include "BattleRuntimeRules.h"
@@ -101,3 +102,5 @@ struct BattleRuntimeSessionCreationResult
 };
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RUNTIME_SESSION_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_RUNTIME_RECORD_TEST_HELPERS_H
+#define KYS_TESTS_BATTLE_RUNTIME_RECORD_TEST_HELPERS_H
 
 #include "battle/BattleEffectSystem.h"
 #include "battle/BattleRuntimeUnitSpawn.h"
@@ -65,3 +66,5 @@ inline void appendDeathBlastRule(
 }
 
 }    // namespace KysChess::Battle::Test
+
+#endif // KYS_TESTS_BATTLE_RUNTIME_RECORD_TEST_HELPERS_H

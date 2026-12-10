@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_SCROLL_AREA_H
+#define KYS_SRC_UI_SCROLL_AREA_H
 
 #include "UiScrollBar.h"
 #include "UiScrollState.h"
@@ -193,3 +194,5 @@ private:
         scroll_.scrollBy(delta);
     }
 };
+
+#endif // KYS_SRC_UI_SCROLL_AREA_H

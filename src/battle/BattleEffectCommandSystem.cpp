@@ -207,6 +207,7 @@ std::int64_t damageStrength(DamageModifierOperation operation, int amount)
     case DamageModifierOperation::Multiply:
         return std::abs(static_cast<std::int64_t>(amount) - 100);
     case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
+    case DamageModifierOperation::CapSingleHitAtValue:
         // Lower single-hit damage caps are stronger; other numeric operations compare magnitude of deviation from their neutral value.
         return -static_cast<std::int64_t>(amount);
     case DamageModifierOperation::ExecuteBelowMaxHpPercent:
@@ -235,6 +236,7 @@ bool damageModifierIsNegative(
     case DamageModifierOperation::Multiply:
         return outgoing ? amount < 100 : amount > 100;
     case DamageModifierOperation::CapSingleHitAtMaxHpPercent:
+    case DamageModifierOperation::CapSingleHitAtValue:
         return outgoing;
     case DamageModifierOperation::ExecuteBelowMaxHpPercent:
         return !outgoing;
@@ -2135,6 +2137,7 @@ BattleAntiComboTransfer BattleEffectCommandSystem::transferAntiComboInitializati
             case AttributeOperation::PercentAdd:
                 total.percent += attribute->amount;
                 break;
+            case AttributeOperation::PercentagePointAdd:
             case AttributeOperation::Override:
             case AttributeOperation::Multiply:
             case AttributeOperation::AtLeast:

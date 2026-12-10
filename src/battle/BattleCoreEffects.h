@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_CORE_EFFECTS_H
+#define KYS_SRC_BATTLE_BATTLE_CORE_EFFECTS_H
 
 #include "BattleCoreLogFormatting.h"
 #include "BattleFrameContext.h"
@@ -121,3 +122,5 @@ CastPropagationPolicy derivedAttackPropagation(
     const BattleAttackProvenance& sourceAttack);
 
 }    // namespace KysChess::Battle::CoreDetail
+
+#endif // KYS_SRC_BATTLE_BATTLE_CORE_EFFECTS_H

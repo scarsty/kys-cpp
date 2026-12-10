@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_SAVE_H
+#define KYS_SRC_SAVE_H
+
 #include "Types.h"
 #include <array>
 #include <set>
@@ -48,3 +50,5 @@ private:
     std::vector<SubMapInfo> submaps_;
     bool loadSharedGameData();
 };
+
+#endif // KYS_SRC_SAVE_H

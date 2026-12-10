@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_ATMOSPHERE_RENDERER_H
+#define KYS_SRC_BATTLE_ATMOSPHERE_RENDERER_H
 
 #include "BattleAtmosphere.h"
 #include "Camera.h"
@@ -104,3 +105,5 @@ private:
     TexturePtr sun_shaft_tex_{ nullptr, SDL_DestroyTexture };
     TexturePtr weather_atlas_tex_{ nullptr, SDL_DestroyTexture };
 };
+
+#endif // KYS_SRC_BATTLE_ATMOSPHERE_RENDERER_H

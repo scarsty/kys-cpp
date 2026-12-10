@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_REWARD_LINEUP_MODEL_H
+#define KYS_SRC_CHESS_REWARD_LINEUP_MODEL_H
 
 #include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
@@ -135,3 +136,5 @@ inline ChessRewardLineupContext buildChessRewardLineupContext(
 }
 
 } // namespace KysChess
+
+#endif // KYS_SRC_CHESS_REWARD_LINEUP_MODEL_H

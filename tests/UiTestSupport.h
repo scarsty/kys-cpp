@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_UI_TEST_SUPPORT_H
+#define KYS_TESTS_UI_TEST_SUPPORT_H
 
 #include "UiFlow.h"
 #include "UiTestDriver.h"
@@ -105,3 +106,5 @@ private:
     std::string name_;
 };
 }    // namespace UiTests
+
+#endif // KYS_TESTS_UI_TEST_SUPPORT_H

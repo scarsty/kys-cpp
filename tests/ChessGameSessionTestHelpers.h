@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_CHESS_GAME_SESSION_TEST_HELPERS_H
+#define KYS_TESTS_CHESS_GAME_SESSION_TEST_HELPERS_H
 
 #include "ChessContentLoader.h"
 #include "ChessDiagnostics.h"
@@ -373,3 +374,5 @@ inline std::shared_ptr<const ChessGameContent> syntheticContent(
 }
 
 }
+
+#endif // KYS_TESTS_CHESS_GAME_SESSION_TEST_HELPERS_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_UNIT_VALUES_H
+#define KYS_SRC_BATTLE_BATTLE_UNIT_VALUES_H
 
 #include "../Point.h"
 
@@ -55,3 +56,6 @@ struct BattleUnitAnimationState
 };
 
 }  // namespace KysChess::Battle
+
+
+#endif // KYS_SRC_BATTLE_BATTLE_UNIT_VALUES_H

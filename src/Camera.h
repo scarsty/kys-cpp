@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_CAMERA_H
+#define KYS_SRC_CAMERA_H
+
 #include "Point.h"
 #include <array>
 #include <vector>
@@ -24,3 +26,5 @@ private:
     std::array<Pointf, 4> sides_;
     float halfWidth_{}, halfHeight_{}, focal_{}, near_plane_{};
 };
+
+#endif // KYS_SRC_CAMERA_H

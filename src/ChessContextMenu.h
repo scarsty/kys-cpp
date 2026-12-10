@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_CONTEXT_MENU_H
+#define KYS_SRC_CHESS_CONTEXT_MENU_H
 
 #include <string>
 #include <vector>
@@ -39,3 +40,5 @@ std::vector<ChessContextMenuItem> buildChessOverviewMenu();
 std::vector<ChessContextMenuItem> buildChessEquipmentMenu(bool legendaryShopUnlocked);
 std::vector<ChessContextMenuItem> buildChessSystemMenu();
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_CONTEXT_MENU_H

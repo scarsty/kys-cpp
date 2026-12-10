@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_TESTS_BATTLE_PRESENTATION_TEST_HELPERS_H
+#define KYS_TESTS_BATTLE_PRESENTATION_TEST_HELPERS_H
 
 #include "battle/BattlePresentation.h"
 
@@ -81,3 +82,5 @@ inline std::vector<KysChess::Battle::BattleVisualEvent> visualEventsFor(
     return result;
 }
 }
+
+#endif // KYS_TESTS_BATTLE_PRESENTATION_TEST_HELPERS_H

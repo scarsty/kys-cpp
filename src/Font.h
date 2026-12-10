@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_FONT_H
+#define KYS_SRC_FONT_H
+
 #include "Engine.h"
 #include "SimpleCC.h"
 #include "UiTypes.h"
@@ -82,3 +84,5 @@ private:
     SimpleCC cct2s_;
     SimpleCC ccs2t_;
 };
+
+#endif // KYS_SRC_FONT_H

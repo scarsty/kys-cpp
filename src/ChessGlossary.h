@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GLOSSARY_H
+#define KYS_SRC_CHESS_GLOSSARY_H
 
 #include "ChessBattleEffectTypes.h"
 #include "ChessBattleTerms.h"
@@ -154,3 +155,5 @@ inline void annotateChessGlossaryTerms(ChessAnnotatedText& annotated)
     std::ranges::sort(annotated.terms, {}, &ChessTermSpan::start);
 }
 }
+
+#endif // KYS_SRC_CHESS_GLOSSARY_H

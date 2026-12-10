@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_SESSION_CHECKPOINT_H
+#define KYS_SRC_CHESS_SESSION_CHECKPOINT_H
+
 #include "GameVersion.h"
 
 #include "ChessReplayJson.h"
@@ -98,3 +100,5 @@ std::optional<ParsedChessSavePayload> parseChessSavePayload(
     ChessCheckpointError& error);
 
 }
+
+#endif // KYS_SRC_CHESS_SESSION_CHECKPOINT_H

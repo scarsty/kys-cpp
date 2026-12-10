@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_POST_BATTLE_SUMMARY_H
+#define KYS_SRC_BATTLE_POST_BATTLE_SUMMARY_H
 
 #include "BattleUnitIdentity.h"
 #include "battle/BattleOutcome.h"
@@ -32,3 +33,5 @@ struct BattlePostBattleSummary
     KysChess::Battle::BattleOutcome outcome = KysChess::Battle::BattleOutcome::InProgress;
     int battleResult = -1;
 };
+
+#endif // KYS_SRC_BATTLE_POST_BATTLE_SUMMARY_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_RULES_H
+#define KYS_SRC_BATTLE_BATTLE_RUNTIME_RULES_H
 
 #include "BattleLimits.h"
 #include "BattleCastSystem.h"
@@ -31,3 +32,5 @@ BattleRuntimeRulesConfig makeHadesBattleRuntimeRules(double tileWidth, int coord
     const BattleAttackTagConfig& attackTags = {});
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RUNTIME_RULES_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_VFX_RENDERER_H
+#define KYS_SRC_BATTLE_VFX_RENDERER_H
 
 #include "BattleFogOfWar.h"
 #include "BattleSceneRenderMath.h"
@@ -82,3 +83,5 @@ void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf ancho
 void drawBattleWugongSprite(const BattleVfxProfile& profile, BattleVfxPhase phase,
     int frame, int duration, Pointf anchor, float scale = 1.0f, float angle = 0.0f,
     float reveal = 1.0f, float alpha = 1.0f, bool piercing = false);
+
+#endif // KYS_SRC_BATTLE_VFX_RENDERER_H

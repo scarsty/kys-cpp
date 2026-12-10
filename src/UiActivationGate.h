@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_UI_ACTIVATION_GATE_H
+#define KYS_SRC_UI_ACTIVATION_GATE_H
+
 #include <SDL3/SDL_events.h>
 #include <cstdint>
 #include <set>
@@ -70,3 +72,5 @@ private:
     std::set<std::uint64_t> held_;
     std::set<std::uint64_t> rejected_;
 };
+
+#endif // KYS_SRC_UI_ACTIVATION_GATE_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_EFFECT_EVENT_BRIDGE_H
+#define KYS_SRC_BATTLE_BATTLE_EFFECT_EVENT_BRIDGE_H
 
 #include "BattleDamageSystem.h"
 #include "BattleRuntimeEffects.h"
@@ -155,3 +156,5 @@ public:
 };
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_EFFECT_EVENT_BRIDGE_H

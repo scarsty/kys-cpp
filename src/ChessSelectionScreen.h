@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_SELECTION_SCREEN_H
+#define KYS_SRC_CHESS_SELECTION_SCREEN_H
+
 #include "UIRenderer.h"
 #include "UiControls.h"
 #include "UiScreen.h"
@@ -315,3 +317,5 @@ private:
     std::string confirmationLabel() const;
 };
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_SELECTION_SCREEN_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_PROJECTILE_EVENTS_H
+#define KYS_SRC_BATTLE_BATTLE_PROJECTILE_EVENTS_H
 
 // Attack-event to presentation/log conversion and projectile stop-log coalescing.
 // Cancel-damage resolution intentionally lives with the attack pipeline; this
@@ -33,3 +34,5 @@ void appendProjectileStatusLogEvents(
     bool chainedProjectileLogs);
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_PROJECTILE_EVENTS_H

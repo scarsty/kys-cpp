@@ -110,6 +110,7 @@ void applyRuntimeAntiComboTransfer(
             case BattleAttribute::CriticalChance:
             case BattleAttribute::CriticalDamage:
             case BattleAttribute::DodgeChance:
+            case BattleAttribute::MissChance:
             case BattleAttribute::BlockChance:
             case BattleAttribute::DamageReduction:
             case BattleAttribute::SkillDamage:

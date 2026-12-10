@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_REPLAY_ARCHIVE_H
+#define KYS_SRC_CHESS_REPLAY_ARCHIVE_H
 
 #include <filesystem>
 #include <optional>
@@ -32,3 +33,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_REPLAY_ARCHIVE_H

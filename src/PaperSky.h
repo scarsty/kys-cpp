@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_PAPER_SKY_H
+#define KYS_SRC_PAPER_SKY_H
+
 #include "Engine.h"
 #include "Point.h"
 #include "Types.h"
@@ -65,3 +67,5 @@ private:
     void renderStars(Engine* engine, int viewportWidth, int viewportHeight, int horizonY,
         float yaw, float horizontalFov) const;
 };
+
+#endif // KYS_SRC_PAPER_SKY_H

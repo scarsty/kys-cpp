@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_TOOLS_ABC_TYPES_ABC_H
+#define KYS_TOOLS_ABC_TYPES_ABC_H
+
 #include <cstdint>
 #include <string>
 
@@ -217,3 +219,5 @@ struct ShopSave
 {
     int ItemID[SHOP_ITEM_COUNT], Total[SHOP_ITEM_COUNT], Price[SHOP_ITEM_COUNT];
 };
+
+#endif // KYS_TOOLS_ABC_TYPES_ABC_H

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_UI_SAVE_H
+#define KYS_SRC_UI_SAVE_H
+
 #include "UiRegion.h"
 #include "UiScreen.h"
 #include <array>
@@ -39,3 +41,5 @@ private:
     std::array<SlotDisplay, 5> slotDisplay_{ };
     std::array<SlotRow, 5> slotRows_{ };
 };
+
+#endif // KYS_SRC_UI_SAVE_H

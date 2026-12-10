@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_FLOW_H
+#define KYS_SRC_UI_FLOW_H
 
 #include "UiActions.h"
 #include "UiScreen.h"
@@ -171,3 +172,5 @@ UiTask<typename View::Decision> UiFlow::run(View& view, UiTask<void> work)
         result.read(), boost::cobalt::join(scope.runActions(), scope.runHover(), std::move(work)));
     co_return boost::variant2::get<0>(std::move(completed));
 }
+
+#endif // KYS_SRC_UI_FLOW_H

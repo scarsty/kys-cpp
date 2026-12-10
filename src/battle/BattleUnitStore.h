@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_UNIT_STORE_H
+#define KYS_SRC_BATTLE_BATTLE_UNIT_STORE_H
 
 #include "../BattleUnitIdentity.h"
 #include "BattleOperation.h"
@@ -69,3 +70,5 @@ int findFarthestEnemyUnitId(const BattleRuntimeUnits& units, int sourceUnitId);
 BattleUnitState makeBattleMovementPlanUnit(const BattleRuntimeUnit& unit, double moveSpeedDivisor);
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_UNIT_STORE_H

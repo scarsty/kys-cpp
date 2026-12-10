@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_CORE_LOG_FORMATTING_H
+#define KYS_SRC_BATTLE_BATTLE_CORE_LOG_FORMATTING_H
 
 #include "BattleAreaEffectSystem.h"
 #include "BattleDamageSystem.h"
@@ -155,3 +156,5 @@ void appendHitDamageModifierLog(
     int frame);
 
 }    // namespace KysChess::Battle::CoreDetail
+
+#endif // KYS_SRC_BATTLE_BATTLE_CORE_LOG_FORMATTING_H

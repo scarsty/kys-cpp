@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_COLOR_H
+#define KYS_SRC_COLOR_H
 
 struct Color
 {
@@ -7,3 +8,5 @@ struct Color
 	unsigned char b = 0;
 	unsigned char a = 0;
 };
+
+#endif // KYS_SRC_COLOR_H

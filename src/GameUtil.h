@@ -1,4 +1,6 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_GAME_UTIL_H
+#define KYS_SRC_GAME_UTIL_H
+
 #include "INIReader.h"
 #include "filefunc.h"
 #include "runtime_format.h"    // Runtime std::format helper until C++26.
@@ -160,7 +162,7 @@ public:
     // Count the number of decimal digits in an integer
     static int digit(int x)
     {
-        int n = floor(log10(0.5 + abs(x)));
+        const int n = static_cast<int>(floor(log10(0.5 + abs(x))));
         if (x >= 0)
         {
             return n;
@@ -199,3 +201,5 @@ void LOG(std::format_string<Args...> fmt, Args... args)
     __android_log_print(ANDROID_LOG_INFO, "KYS", "%s", str.c_str());
 #endif
 }
+
+#endif // KYS_SRC_GAME_UTIL_H

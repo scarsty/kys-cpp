@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_MAP_H
+#define KYS_SRC_BATTLE_MAP_H
+
 #include "Types.h"
 
 enum
@@ -18,3 +20,5 @@ struct BattleInfo
     MAP_INT TeamMate[TEAMMATE_COUNT], AutoTeamMate[TEAMMATE_COUNT], TeamMateX[TEAMMATE_COUNT], TeamMateY[TEAMMATE_COUNT];
     MAP_INT Enemy[BATTLE_ENEMY_COUNT], EnemyX[BATTLE_ENEMY_COUNT], EnemyY[BATTLE_ENEMY_COUNT];
 };
+
+#endif // KYS_SRC_BATTLE_MAP_H

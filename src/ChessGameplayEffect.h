@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GAMEPLAY_EFFECT_H
+#define KYS_SRC_CHESS_GAMEPLAY_EFFECT_H
 
 #include "ChessBattleEffectTypes.h"
 #include "ChessBattleTerms.h"
@@ -79,3 +80,5 @@ bool parseGameplayEffects(const YAML::Node& node, std::vector<GameplayEffect>& e
     const ChessDiagnosticSink& diagnostics = { });
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_GAMEPLAY_EFFECT_H

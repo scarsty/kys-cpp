@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_EFFECT_DESCRIPTION_H
+#define KYS_SRC_CHESS_EFFECT_DESCRIPTION_H
 
 #include "ChessGameplayEffect.h"
 #include "ChessGlossary.h"
@@ -70,3 +71,5 @@ std::vector<std::string> effectDescriptionTextRows(const RenderedEffectDescripti
 std::string joinEffectDescriptionRows(const RenderedEffectDescription& rendered, std::string_view separator = "\n");
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_EFFECT_DESCRIPTION_H

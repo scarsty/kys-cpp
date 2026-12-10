@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_CAMERA_H
+#define KYS_SRC_BATTLE_SCENE_CAMERA_H
 
 #include "BattleSceneUnitStore.h"
 #include "PointerInput.h"
@@ -46,3 +47,5 @@ private:
     int closeUp_ = 0;
     int closeUpTotal_ = 0;
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_CAMERA_H

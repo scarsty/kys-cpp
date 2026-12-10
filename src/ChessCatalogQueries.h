@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_CATALOG_QUERIES_H
+#define KYS_SRC_CHESS_CATALOG_QUERIES_H
 
 #include "ChessEffectDescription.h"
 #include "ChessGameContent.h"
@@ -276,3 +277,5 @@ std::vector<ChessEffectCatalogEntry> chessEffectCatalog(
     EffectDescriptionStyle descriptionStyle = EffectDescriptionStyle::Full);
 
 }  // namespace KysChess
+
+#endif // KYS_SRC_CHESS_CATALOG_QUERIES_H

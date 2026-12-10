@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_QUEUES_H
+#define KYS_SRC_BATTLE_BATTLE_RUNTIME_QUEUES_H
 
 #include "BattleAttackSystem.h"
 #include "BattleDamageQueue.h"
@@ -109,3 +110,5 @@ private:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RUNTIME_QUEUES_H

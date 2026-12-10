@@ -45,6 +45,7 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
+    <LinkIncremental Condition="'$(KysProfile)'=='true'">false</LinkIncremental>
     <OutDir>$(SolutionDir)$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(Platform)\$(Configuration)\</IntDir>
   </PropertyGroup>
@@ -69,6 +70,7 @@
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
+      <DebugInformationFormat Condition="'$(KysProfile)'=='true'">ProgramDatabase</DebugInformationFormat>
       <PreprocessorDefinitions>WIN32;WITH_NETWORK;_DEBUG;_CONSOLE;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>../mod;.;\project\microsoft\vcpkg\installed\x64-windows\include\opencv4;../mlcc;../local/include</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
@@ -82,7 +84,6 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>sdl3.lib;sdl3_image.lib;sdl3_ttf.lib;SDL3_mixer.lib;sqlite3.lib;yaml-cppd.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(VCPKG_LIB_PATH)\x64-windows\lib;$(VCPKG_LIB_PATH)\x64-windows\lib\manual-link;../local/lib/x64</AdditionalLibraryDirectories>
-      <Profile>true</Profile>
     </Link>
     <PostBuildEvent>
       <Command>xcopy /Y /I "$(ProjectDir)..\config\*.yaml" "$(ProjectDir)..\work\game-dev\config\" &amp; powershell -NoProfile -ExecutionPolicy Bypass -Command "Copy-Item -LiteralPath '$(ProjectDir)..\docs\更新日志.md' -Destination '$(ProjectDir)..\work\game-dev\config\changelog.md' -Force"</Command>
@@ -120,6 +121,12 @@
     <PostBuildEvent>
       <Command>xcopy /Y /I "$(ProjectDir)..\config\*.yaml" "$(ProjectDir)..\work\game-dev\config\" &amp; powershell -NoProfile -ExecutionPolicy Bypass -Command "Copy-Item -LiteralPath '$(ProjectDir)..\docs\更新日志.md' -Destination '$(ProjectDir)..\work\game-dev\config\changelog.md' -Force"</Command>
     </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(KysProfile)'=='true'">
+    <Link>
+      <Profile>true</Profile>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+    </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="UiLoop.cpp" />

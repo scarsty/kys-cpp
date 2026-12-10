@@ -256,8 +256,8 @@ void Engine::setWindowSize(int w, int h)
     win_h_ = std::min(max_y_ - min_y_, h);
     double ratio;
     ratio = std::min(1.0 * win_w_ / w, 1.0 * win_h_ / h);
-    win_w_ = w * ratio;
-    win_h_ = h * ratio;
+    win_w_ = static_cast<int>(w * ratio);
+    win_h_ = static_cast<int>(h * ratio);
     //std::print("{}, {}, {}, {}, {}\n", win_w_, win_h_, w, h, ratio);
     if (!window_)
     {
@@ -300,19 +300,6 @@ void Engine::createMainTexture(int w, int h)
     tex_ = createRenderedTexture(w, h);
     setPresentPosition(tex_);
     commitCurrentPresentPosition(tex_);
-}
-
-void Engine::resizeMainTexture(int w, int h) const
-{
-    float w0, h0;
-    uint32_t pix_fmt;
-    if (!SDL_GetTextureSize(tex_, &w0, &h0))
-    {
-        if (int(w0) != w || int(h0) != h)
-        {
-            //createMainTexture(pix_fmt, w, h);
-        }
-    }
 }
 
 // Create a dedicated render target for drawing scenes before upscaling.
@@ -1608,7 +1595,7 @@ Texture* Engine::createRectTexture(int w, int h, int style) const
             int c;
             if (style == 0)
             {
-                a = 100 + 150 * cos(M_PI * (1.0 * y / w - 0.5));
+                a = static_cast<uint8_t>(100 + 150 * cos(M_PI * (1.0 * y / w - 0.5)));
                 c = 0xffffff00 | a;
             }
             else if (style == 1)
@@ -1635,7 +1622,7 @@ Surface* Engine::createTextSurface(const std::string& fontname, const std::strin
     auto& font = font_cache_[key];
     if (!font)
     {
-        font = TTF_OpenFont(fontname.c_str(), size);
+        font = TTF_OpenFont(fontname.c_str(), static_cast<float>(size));
         if (!font)
         {
             font_cache_.erase(key);

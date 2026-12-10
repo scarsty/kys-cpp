@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_NEIGONG_H
+#define KYS_SRC_CHESS_NEIGONG_H
 
 #include "ChessBattleEffectTypes.h"
 #include "ChessDiagnostics.h"
@@ -39,3 +40,5 @@ bool loadChessNeigong(
     std::vector<NeigongDef>& pool);
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_NEIGONG_H

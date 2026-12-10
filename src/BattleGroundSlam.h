@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_GROUND_SLAM_H
+#define KYS_SRC_BATTLE_GROUND_SLAM_H
 
 #include "BattleWugongVfx.h"
 
@@ -34,3 +35,5 @@ public:
 private:
     std::vector<BattleGroundSlamWave> waves_;
 };
+
+#endif // KYS_SRC_BATTLE_GROUND_SLAM_H

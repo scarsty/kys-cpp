@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_EFFECT_PARSER_H
+#define KYS_SRC_CHESS_BATTLE_EFFECT_PARSER_H
 
 #include "ChessGameplayEffect.h"
 
@@ -11,3 +12,5 @@ bool loadMagicEffectsFile(const std::string& path, std::vector<ChessMagicEffectD
     const ChessDiagnosticSink& diagnostics = { });
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_BATTLE_EFFECT_PARSER_H

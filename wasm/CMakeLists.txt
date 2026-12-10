@@ -15,7 +15,7 @@ if(WASM_DEPS_DIR)
     set(unordered_dense_DIR "${WASM_DEPS_DIR}/share/unordered_dense")
 endif()
 
-find_package(Boost REQUIRED COMPONENTS cobalt)
+find_package(Boost CONFIG REQUIRED COMPONENTS cobalt)
 find_package(unordered_dense CONFIG REQUIRED)
 find_package(SndFile CONFIG REQUIRED)
 

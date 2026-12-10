@@ -504,7 +504,7 @@ TEST_CASE("magic base damage preserves fixed-point rounding for existing inputs"
 TEST_CASE("BattleDamageSystem_HitShapeOwnsProjectileFalloffFacingAndOperationDamage", "[battle][damage][unit]")
 {
     BattleHitShapeInput input;
-    input.baseDamage = 100.0;
+    input.baseDamage = 100;
     input.strengthPct = 200;
     input.frame = 5;
     input.totalFrame = 10;
@@ -527,7 +527,7 @@ TEST_CASE("BattleDamageSystem_HitShapeOwnsProjectileFalloffFacingAndOperationDam
 TEST_CASE("BattleDamageSystem_DashHitShapeEmitsFreezeAndReducedDashDamage", "[battle][damage][unit]")
 {
     BattleHitShapeInput input;
-    input.baseDamage = 90.0;
+    input.baseDamage = 90;
     input.strengthPct = 100;
     input.frame = 0;
     input.totalFrame = 20;

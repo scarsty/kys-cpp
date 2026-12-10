@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_RENDERER_H
+#define KYS_SRC_UI_RENDERER_H
 
 #include "UiTypes.h"
 
@@ -154,3 +155,5 @@ private:
     UIRenderer& renderer_;
     std::vector<Command>* previous_{ };
 };
+
+#endif // KYS_SRC_UI_RENDERER_H

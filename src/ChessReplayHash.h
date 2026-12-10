@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_REPLAY_HASH_H
+#define KYS_SRC_CHESS_REPLAY_HASH_H
 
 #include <glaze/beve.hpp>
 
@@ -44,3 +45,5 @@ ChessEvidenceHash chessBeveEvidenceHash(std::string_view domain, const Values&..
 }
 
 }
+
+#endif // KYS_SRC_CHESS_REPLAY_HASH_H

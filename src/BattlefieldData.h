@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLEFIELD_DATA_H
+#define KYS_SRC_BATTLEFIELD_DATA_H
 
 #include "ChessGameContent.h"
 #include "Point.h"
@@ -32,3 +33,5 @@ private:
 };
 
 }
+
+#endif // KYS_SRC_BATTLEFIELD_DATA_H

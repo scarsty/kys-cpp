@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_LOOP_H
+#define KYS_SRC_UI_LOOP_H
 
 #include "UiInput.h"
 #include "UiTask.h"
@@ -50,3 +51,5 @@ private:
 
     UiTask<void> pump();
 };
+
+#endif // KYS_SRC_UI_LOOP_H

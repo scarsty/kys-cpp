@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_PROJECTILE_REFLECTION_POLICY_H
+#define KYS_SRC_BATTLE_BATTLE_PROJECTILE_REFLECTION_POLICY_H
 
 #include "BattleAttackDelivery.h"
 
@@ -12,3 +13,5 @@ public:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_PROJECTILE_REFLECTION_POLICY_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_COMBAT_INTENT_H
+#define KYS_SRC_BATTLE_BATTLE_COMBAT_INTENT_H
 
 #include "BattleAttackForm.h"
 
@@ -24,3 +25,5 @@ BattleSkillDeliverySettings battleSkillDeliverySettings(
     BattleAttackForm form, int selectDistance, int projectileSpeedPct, const ModifyCastAction* rangeOverride);
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_COMBAT_INTENT_H

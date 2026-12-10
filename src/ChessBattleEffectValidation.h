@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_EFFECT_VALIDATION_H
+#define KYS_SRC_CHESS_BATTLE_EFFECT_VALIDATION_H
 
 #include "ChessBattleEffectTypes.h"
 
@@ -21,3 +22,5 @@ bool validateEffectRule(
 bool validateEffectRules(std::span<const EffectRule> rules, std::string& error);
 
 }  // namespace KysChess
+
+#endif // KYS_SRC_CHESS_BATTLE_EFFECT_VALIDATION_H

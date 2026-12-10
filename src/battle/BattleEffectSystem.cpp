@@ -664,6 +664,8 @@ bool matchesSelectorMembership(const EffectUnitSnapshot& unit,
     case EffectSelectorKind::UnitsInRadius:
     case EffectSelectorKind::UnitsInSquare:
         return true;
+    case EffectSelectorKind::StatusHolder:
+        break;
     }
     assert(false);
     return false;
@@ -2699,6 +2701,9 @@ bool BattleEffectSystem::eventPayloadMatches(const EffectEventContext& context)
     case EffectEvent::UnitDied:
     case EffectEvent::AllyDied:
         return std::holds_alternative<DeathEventData>(context.payload);
+    case EffectEvent::StatusPersistent:
+        // Persistent rules are evaluated from status state without an event payload.
+        return false;
     }
     return false;
 }

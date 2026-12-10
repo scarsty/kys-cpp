@@ -5,6 +5,7 @@ Usage:
   powershell -ExecutionPolicy Bypass -File .\.github\build-command.ps1
   or from PowerShell: .\.github\build-command.ps1 -Configuration Release -Platform x64
   defaults to building kys, kys_tests, and kys_chess_cli; pass -Target kys to build only one target
+  pass -Target kys -Profile to enable the MSVC profiler linker option for the game
 #>
 
 param(
@@ -13,7 +14,8 @@ param(
     [string]$Platform = 'x64',
     [string[]]$Target = @('kys', 'kys_tests', 'kys_chess_cli'),
     [string]$Verbosity = 'minimal',
-    [switch]$NoLogo
+    [switch]$NoLogo,
+    [switch]$Profile
 )
 
 $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
@@ -69,6 +71,7 @@ foreach ($targetName in $Target) {
         "/verbosity:$Verbosity"
     )
     if (-not $NoLogo) { $msbuildArgs += "/nologo" }
+    if ($Profile) { $msbuildArgs += "/p:KysProfile=true" }
 
     Write-Host "Invoking MSBuild: $msbuildPath"
     Write-Host "Arguments: $($msbuildArgs -join ' ')"

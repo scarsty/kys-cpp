@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_ACTIONS_H
+#define KYS_SRC_UI_ACTIONS_H
 
 #include "UiTask.h"
 #include <chrono>
@@ -73,3 +74,5 @@ struct UiHoverAction
     UiAction invoke;
     std::chrono::steady_clock::duration delay{ };
 };
+
+#endif // KYS_SRC_UI_ACTIONS_H

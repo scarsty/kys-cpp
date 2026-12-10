@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_PRESENTATION_HELPERS_H
+#define KYS_SRC_CHESS_PRESENTATION_HELPERS_H
 
 #include "Color.h"
 
@@ -15,3 +16,5 @@ Color chessEquipmentTypeColor(int equipType);
 const char* chessDifficultyDisplayName(Difficulty difficulty);
 
 }
+
+#endif // KYS_SRC_CHESS_PRESENTATION_HELPERS_H

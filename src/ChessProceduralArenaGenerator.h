@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_PROCEDURAL_ARENA_GENERATOR_H
+#define KYS_SRC_CHESS_PROCEDURAL_ARENA_GENERATOR_H
 
 #include "ChessGameContent.h"
 #include "Point.h"
@@ -68,3 +69,5 @@ public:
 };
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_PROCEDURAL_ARENA_GENERATOR_H

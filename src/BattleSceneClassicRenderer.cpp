@@ -583,12 +583,12 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             if (d.tex->getTexture())
             {
                 double scalex = 1, scaley = 0.3;
-                int yd = d.tex->dy * 0.7;
+                int yd = static_cast<int>(d.tex->dy * 0.7);
                 if (d.rot)
                 {
                     scalex = 0.3;
                     scaley = 1;
-                    yd = d.tex->dy * 0.1;
+                    yd = static_cast<int>(d.tex->dy * 0.1);
                 }
                 double shadowY = d.p.y / 2.0 + yd;
                 if (d.corpse)

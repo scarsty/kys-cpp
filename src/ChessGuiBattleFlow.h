@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GUI_BATTLE_FLOW_H
+#define KYS_SRC_CHESS_GUI_BATTLE_FLOW_H
 
 #include "ChessSessionTypes.h"
 #include "Point.h"
@@ -75,3 +76,5 @@ inline bool chessGuiBattleReadyForPostBattle(
 }
 
 }
+
+#endif // KYS_SRC_CHESS_GUI_BATTLE_FLOW_H

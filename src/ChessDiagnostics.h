@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_DIAGNOSTICS_H
+#define KYS_SRC_CHESS_DIAGNOSTICS_H
 
 #include <functional>
 #include <string>
@@ -57,3 +58,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_DIAGNOSTICS_H

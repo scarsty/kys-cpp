@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_TALENT_UI_H
+#define KYS_SRC_CHESS_TALENT_UI_H
+
 #include "UIRenderer.h"
 #include "UiGeometry.h"
 
@@ -202,3 +204,5 @@ inline void drawChessTalentFactTable(
 }
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_TALENT_UI_H

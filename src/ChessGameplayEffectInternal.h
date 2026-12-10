@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GAMEPLAY_EFFECT_INTERNAL_H
+#define KYS_SRC_CHESS_GAMEPLAY_EFFECT_INTERNAL_H
 
 #include "ChessBattleEffectSemantics.h"
 #include "ChessBattleTerms.h"
@@ -180,3 +181,5 @@ inline ApplyStatusAction catalogStatus(ApplyStatusAction action)
 
 
 }    // namespace KysChess::GameplayEffects
+
+#endif // KYS_SRC_CHESS_GAMEPLAY_EFFECT_INTERNAL_H

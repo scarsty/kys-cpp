@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_REPORT_H
+#define KYS_SRC_BATTLE_REPORT_H
 
 #include "battle/BattlePresentation.h"
 
@@ -139,3 +140,5 @@ private:
     BattleReport report_;
     bool retainEvents_{ };
 };
+
+#endif // KYS_SRC_BATTLE_REPORT_H

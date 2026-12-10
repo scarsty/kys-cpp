@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_FIND_H
+#define KYS_SRC_FIND_H
 
 #include <algorithm>
 #include <cassert>
@@ -107,3 +108,5 @@ decltype(auto) requireMappedById(Map& map, int id)
 }
 
 }  // namespace KysChess
+
+#endif // KYS_SRC_FIND_H

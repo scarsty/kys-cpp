@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_TALENT_H
+#define KYS_SRC_CHESS_TALENT_H
 
 #include <algorithm>
 #include <array>
@@ -113,3 +114,5 @@ struct ChessTalentDefinition
     }
 };
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_TALENT_H

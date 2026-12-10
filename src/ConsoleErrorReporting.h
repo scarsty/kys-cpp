@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CONSOLE_ERROR_REPORTING_H
+#define KYS_SRC_CONSOLE_ERROR_REPORTING_H
 
 #ifdef _WIN32
 #include <cstdlib>
@@ -21,3 +22,5 @@ inline void configureConsoleErrorReporting()
     }
 #endif
 }
+
+#endif // KYS_SRC_CONSOLE_ERROR_REPORTING_H

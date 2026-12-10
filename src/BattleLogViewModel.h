@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_LOG_VIEW_MODEL_H
+#define KYS_SRC_BATTLE_LOG_VIEW_MODEL_H
 
 #include "battle/BattlePresentation.h"
 
@@ -80,3 +81,5 @@ struct BattleLogFilter
     int enemyUnitId = -1;
     BattleLogEntryCategory category = BattleLogEntryCategory::Any;
 };
+
+#endif // KYS_SRC_BATTLE_LOG_VIEW_MODEL_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_PRESENTATION_EFFECTS_H
+#define KYS_SRC_BATTLE_PRESENTATION_EFFECTS_H
 
 #include "Engine.h"
 #include "BattleWugongVfx.h"
@@ -340,3 +341,5 @@ inline void advanceBattleRoleEchoEffects(
             return effect.Frame >= effect.TotalFrame;
         });
 }
+
+#endif // KYS_SRC_BATTLE_PRESENTATION_EFFECTS_H

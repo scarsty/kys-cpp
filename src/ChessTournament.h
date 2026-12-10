@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_TOURNAMENT_H
+#define KYS_SRC_CHESS_TOURNAMENT_H
 
 #include "BattleSummaryBuilder.h"
 #include "ChessPvp.h"
@@ -137,3 +138,5 @@ public:
 };
 
 } // namespace KysChess
+
+#endif // KYS_SRC_CHESS_TOURNAMENT_H

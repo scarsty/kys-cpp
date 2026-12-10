@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_WIDGET_H
+#define KYS_SRC_WIDGET_H
 
 #include "Engine.h"
 #include "UiActions.h"
@@ -368,3 +369,5 @@ private:
     static void cancelPointerCaptureForSubtree(const Widget* subtree);
     void checkSelfState(EngineEvent& e);
 };
+
+#endif // KYS_SRC_WIDGET_H

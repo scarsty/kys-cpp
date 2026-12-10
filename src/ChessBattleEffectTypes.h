@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_EFFECT_TYPES_H
+#define KYS_SRC_CHESS_BATTLE_EFFECT_TYPES_H
 
 #include <cassert>
 #include <compare>
@@ -1421,3 +1422,5 @@ struct ChessMagicEffectDefinition
 };
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_BATTLE_EFFECT_TYPES_H

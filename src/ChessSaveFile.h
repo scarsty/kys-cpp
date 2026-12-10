@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_SAVE_FILE_H
+#define KYS_SRC_CHESS_SAVE_FILE_H
 
 #include "ChessSessionCheckpoint.h"
 
@@ -22,3 +23,5 @@ std::expected<void, std::string> writeChessCheckpointFile(
     const ChessSessionCheckpoint& checkpoint);
 
 }
+
+#endif // KYS_SRC_CHESS_SAVE_FILE_H

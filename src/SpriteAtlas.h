@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_SPRITE_ATLAS_H
+#define KYS_SRC_SPRITE_ATLAS_H
 
 #include <SDL3/SDL.h>
 
@@ -154,3 +155,5 @@ private:
     std::vector<Uint8> scratch_rgba_;
     std::vector<Uint8> scratch_upload_;
 };
+
+#endif // KYS_SRC_SPRITE_ATLAS_H

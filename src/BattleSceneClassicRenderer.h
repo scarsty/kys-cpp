@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_CLASSIC_RENDERER_H
+#define KYS_SRC_BATTLE_SCENE_CLASSIC_RENDERER_H
 
 #include "BattleAirTearing.h"
 #include "BattleAtmosphereRenderer.h"
@@ -90,3 +91,5 @@ private:
     std::vector<int> classic_ground_light_indices_;
     std::array<int, 2> classic_ground_light_grid_size_{};
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_CLASSIC_RENDERER_H

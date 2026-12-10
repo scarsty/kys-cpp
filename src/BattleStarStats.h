@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_STAR_STATS_H
+#define KYS_SRC_BATTLE_STAR_STATS_H
 
 #include <algorithm>
 #include <cmath>
@@ -98,3 +99,5 @@ inline StarBoostedStats computeStarBoostedStats(
 }
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_BATTLE_STAR_STATS_H

@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_EXTERNAL_JSON_FILE_TRANSFER_H
+#define KYS_SRC_EXTERNAL_JSON_FILE_TRANSFER_H
+
 #include "UiFlow.h"
 
 #include <string>
@@ -29,3 +31,5 @@ public:
         std::string_view suggestedFilename,
         std::string_view text);
 };
+
+#endif // KYS_SRC_EXTERNAL_JSON_FILE_TRANSFER_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_AIR_TEARING_H
+#define KYS_SRC_BATTLE_AIR_TEARING_H
 
 #include "Point.h"
 #include "battle/BattlePresentation.h"
@@ -52,3 +53,5 @@ public:
 private:
     std::vector<BattleAirTearingWave> waves_;
 };
+
+#endif // KYS_SRC_BATTLE_AIR_TEARING_H

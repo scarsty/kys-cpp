@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_PAUSE_CONTROL_H
+#define KYS_SRC_BATTLE_SCENE_PAUSE_CONTROL_H
 
 #include <string_view>
 
@@ -16,3 +17,5 @@ std::string_view battlePaperViewDisplayText(bool paperView);
 std::string_view battleCameraModeDisplayText(bool autoCenter);
 bool battlePaperCameraAutoCenterAfterEntry();
 BattleScenePaperCameraDefaults battleScenePaperCameraDefaults();
+
+#endif // KYS_SRC_BATTLE_SCENE_PAUSE_CONTROL_H

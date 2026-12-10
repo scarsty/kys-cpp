@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_LOG_VIEW_H
+#define KYS_SRC_BATTLE_LOG_VIEW_H
 
 #include "BattleLogViewModel.h"
 #include "UiChoiceList.h"
@@ -61,3 +62,5 @@ private:
     void selectFilter(int option);
     UiRect popupFrame() const;
 };
+
+#endif // KYS_SRC_BATTLE_LOG_VIEW_H

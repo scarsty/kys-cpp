@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_EFFECT_COMMAND_SYSTEM_H
+#define KYS_SRC_BATTLE_BATTLE_EFFECT_COMMAND_SYSTEM_H
 
 #include "BattleAreaEffectSystem.h"
 #include "BattleDamageSystem.h"
@@ -450,3 +451,5 @@ public:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_EFFECT_COMMAND_SYSTEM_H

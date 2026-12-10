@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_ACTION_TEXT_H
+#define KYS_SRC_CHESS_ACTION_TEXT_H
 
 #include "ChessSessionTypes.h"
 
@@ -38,3 +39,5 @@ inline std::string_view chessActionDescription(ChessActionType type)
 }
 
 }
+
+#endif // KYS_SRC_CHESS_ACTION_TEXT_H

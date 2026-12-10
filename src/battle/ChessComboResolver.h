@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_CHESS_COMBO_RESOLVER_H
+#define KYS_SRC_BATTLE_CHESS_COMBO_RESOLVER_H
 
 #include <optional>
 #include <span>
@@ -79,3 +80,5 @@ std::vector<ResolvedChessCombo> resolveChessCombos(
     const ChessComboModifiers& modifiers = {});
 
 }
+
+#endif // KYS_SRC_BATTLE_CHESS_COMBO_RESOLVER_H

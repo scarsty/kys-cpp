@@ -680,6 +680,7 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
                 case AttributeOperation::PercentAdd:
                     total.percent += attribute->amount;
                     break;
+                case AttributeOperation::PercentagePointAdd:
                 case AttributeOperation::Override:
                 case AttributeOperation::Multiply:
                 case AttributeOperation::AtLeast:
@@ -785,6 +786,7 @@ void BattleStartInitializationRun::dispatchBattleInitializedRules()
         case BattleAttribute::CriticalChance:
         case BattleAttribute::CriticalDamage:
         case BattleAttribute::DodgeChance:
+        case BattleAttribute::MissChance:
         case BattleAttribute::BlockChance:
         case BattleAttribute::DamageReduction:
         case BattleAttribute::SkillDamage:

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UTF8_PATH_H
+#define KYS_SRC_UTF8_PATH_H
 
 #include <filesystem>
 #include <string>
@@ -15,4 +16,11 @@ inline std::string pathToUtf8(const std::filesystem::path& path)
     };
 }
 
+inline std::filesystem::path pathFromUtf8(const std::string& text)
+{
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
+
+}
+
+#endif // KYS_SRC_UTF8_PATH_H

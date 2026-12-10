@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHANGELOG_DATA_H
+#define KYS_SRC_CHANGELOG_DATA_H
 
 #include <regex>
 #include <sstream>
@@ -107,3 +108,5 @@ inline ChangelogData parseChangelog(std::string_view markdown)
     }
     return data;
 }
+
+#endif // KYS_SRC_CHANGELOG_DATA_H

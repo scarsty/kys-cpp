@@ -19,7 +19,7 @@ void Talk::draw()
         }
         UIRenderer::getInstance()->fillColor({ 0, 0, 0, 160 }, x_, y_ + 65, 530, 150);
         int end_line = current_line_ + height_;
-        if (end_line > content_lines_.size()) { end_line = content_lines_.size(); }
+        if (end_line > content_lines_.size()) { end_line = static_cast<int>(content_lines_.size()); }
         for (int i = current_line_; i < end_line; i++)
         {
             Font::getInstance()->draw(content_lines_[i], 24, x_text, y_ + 75 + 34 * (i - current_line_), { 255, 255, 255, 255 });

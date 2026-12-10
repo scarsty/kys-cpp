@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GAME_SESSION_H
+#define KYS_SRC_CHESS_GAME_SESSION_H
 
 #include "ChessManagementRules.h"
 #include "ChessReplayJournal.h"
@@ -105,3 +106,5 @@ private:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_GAME_SESSION_H

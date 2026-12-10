@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_PREPARATION_SCREEN_H
+#define KYS_SRC_CHESS_PREPARATION_SCREEN_H
+
 #include "UiScreen.h"
 #include <variant>
 
@@ -282,3 +284,5 @@ private:
     void dismissEquipmentPopover();
 };
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_PREPARATION_SCREEN_H

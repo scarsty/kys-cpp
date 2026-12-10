@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_GUI_SAVE_POLICY_H
+#define KYS_SRC_CHESS_GUI_SAVE_POLICY_H
 
 #include "ChessGameSession.h"
 
@@ -31,3 +32,5 @@ inline bool canPersistChessGuiState(const ChessGameSession& session)
 }
 
 }
+
+#endif // KYS_SRC_CHESS_GUI_SAVE_POLICY_H

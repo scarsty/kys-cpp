@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHANGELOG_VIEW_H
+#define KYS_SRC_CHANGELOG_VIEW_H
 
 #include "ChangelogData.h"
 #include "UiChoiceList.h"
@@ -32,3 +33,5 @@ private:
     UiScrollArea* body_{};
     UiRegion* back_{};
 };
+
+#endif // KYS_SRC_CHANGELOG_VIEW_H

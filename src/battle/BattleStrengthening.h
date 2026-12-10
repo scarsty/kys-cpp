@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_STRENGTHENING_H
+#define KYS_SRC_BATTLE_BATTLE_STRENGTHENING_H
 
 #include <compare>
 
@@ -15,3 +16,5 @@ struct BattleStrengthening
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_STRENGTHENING_H

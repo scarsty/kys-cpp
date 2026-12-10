@@ -1,4 +1,5 @@
-﻿#pragma once
+﻿#ifndef KYS_SRC_ENGINE_H
+#define KYS_SRC_ENGINE_H
 
 #include "Color.h"
 #include "PointerInput.h"
@@ -317,7 +318,6 @@ public:
     SpriteAtlas& spriteAtlas() { return sprite_atlas_; }
 
     void createMainTexture(int w, int h);
-    void resizeMainTexture(int w, int h) const;
     void createAssistTexture(const std::string& name, int w, int h);
     Texture* cloneTexture(Texture* source) const;
     void setPresentPosition(Texture* tex);    // Set presentation position for texture
@@ -515,7 +515,7 @@ public:
         return 1e-6 * (std::chrono::time_point_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()).time_since_epoch().count() - start);
     }
 
-    uint64_t tic() { return time_ = getTicks(); }
+    uint64_t tic() { return time_ = static_cast<uint64_t>(getTicks()); }
 
     void toc()
     {
@@ -697,3 +697,5 @@ private:
     char buf_[BUFSIZ] = { 0 };
     FILE* f_;
 };
+
+#endif // KYS_SRC_ENGINE_H

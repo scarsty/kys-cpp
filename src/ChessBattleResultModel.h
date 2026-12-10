@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_RESULT_MODEL_H
+#define KYS_SRC_CHESS_BATTLE_RESULT_MODEL_H
 
 #include "BattlePostBattleSummary.h"
 #include "BattleReport.h"
@@ -39,3 +40,5 @@ std::array<ChessBattleResultTeam, 2> buildChessBattleResultTeams(
     const ChessGameContent& content,
     const std::array<std::optional<ChessTalentId>, 2>& talents);
 }
+
+#endif // KYS_SRC_CHESS_BATTLE_RESULT_MODEL_H

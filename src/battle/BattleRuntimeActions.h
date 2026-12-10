@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_ACTIONS_H
+#define KYS_SRC_BATTLE_BATTLE_RUNTIME_ACTIONS_H
 
 #include "BattleEffectAttackCastSystem.h"
 #include "BattleCastSystem.h"
@@ -60,3 +61,5 @@ public:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RUNTIME_ACTIONS_H

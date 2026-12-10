@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_MAP_CATALOG_H
+#define KYS_SRC_CHESS_BATTLE_MAP_CATALOG_H
 
 #include "ChessGameContent.h"
 #include "Point.h"
@@ -43,3 +44,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_BATTLE_MAP_CATALOG_H

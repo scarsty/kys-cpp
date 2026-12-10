@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_STANDALONE_BATTLE_H
+#define KYS_SRC_CHESS_STANDALONE_BATTLE_H
 
 #include "ChessGameSession.h"
 #include "Types.h"
@@ -75,3 +76,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_CHESS_STANDALONE_BATTLE_H

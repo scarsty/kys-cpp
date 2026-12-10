@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_EFFECT_CONSTRAINTS_H
+#define KYS_SRC_CHESS_BATTLE_EFFECT_CONSTRAINTS_H
 
 #include "ChessBattleEffectTypes.h"
 
@@ -614,3 +615,5 @@ constexpr bool effectConditionAllowedAtEvent(
 }
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_BATTLE_EFFECT_CONSTRAINTS_H

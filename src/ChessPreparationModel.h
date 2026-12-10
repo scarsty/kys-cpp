@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_PREPARATION_MODEL_H
+#define KYS_SRC_CHESS_PREPARATION_MODEL_H
 
 #include "ChessBattleTerms.h"
 #include "ChessCombo.h"
@@ -304,3 +305,5 @@ inline ChessAction chessPreparationReplacement(const ChessSessionState& state, i
 }
 
 }    // namespace KysChess
+
+#endif // KYS_SRC_CHESS_PREPARATION_MODEL_H

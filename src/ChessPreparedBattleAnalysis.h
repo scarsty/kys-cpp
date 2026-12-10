@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_PREPARED_BATTLE_ANALYSIS_H
+#define KYS_SRC_CHESS_PREPARED_BATTLE_ANALYSIS_H
 
 #include "ChessCatalogQueries.h"
 #include "PreparedChessBattle.h"
@@ -89,3 +90,5 @@ ChessPreparedBattleAnalysis analyzeChessChallengeEnemies(
     const ChessGameContent& content, const BalanceConfig::ChallengeDef& challenge);
 
 }  // namespace KysChess
+
+#endif // KYS_SRC_CHESS_PREPARED_BATTLE_ANALYSIS_H

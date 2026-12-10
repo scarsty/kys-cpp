@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RESCUE_REPOSITION_SYSTEM_H
+#define KYS_SRC_BATTLE_BATTLE_RESCUE_REPOSITION_SYSTEM_H
 
 #include "BattleHealSystem.h"
 #include "BattlePresentation.h"
@@ -125,3 +126,5 @@ private:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RESCUE_REPOSITION_SYSTEM_H

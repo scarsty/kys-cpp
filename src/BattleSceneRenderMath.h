@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_RENDER_MATH_H
+#define KYS_SRC_BATTLE_SCENE_RENDER_MATH_H
 
 #include "BiomeKit.h"
 #include "Engine.h"
@@ -452,3 +453,5 @@ inline UiRect placeFloatingText(UiRect desired, UiSize canvas)
 }
 
 }    // namespace BattleSceneRenderMath
+
+#endif // KYS_SRC_BATTLE_SCENE_RENDER_MATH_H

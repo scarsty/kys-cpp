@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_EFFECT_ATTACK_CAST_SYSTEM_H
+#define KYS_SRC_BATTLE_BATTLE_EFFECT_ATTACK_CAST_SYSTEM_H
 
 #include "BattleCastSystem.h"
 #include "BattleEffectSystem.h"
@@ -131,3 +132,5 @@ public:
 };
 
 }  // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_EFFECT_ATTACK_CAST_SYSTEM_H

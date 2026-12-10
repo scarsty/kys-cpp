@@ -1,4 +1,6 @@
-#pragma once
+#ifndef KYS_SRC_OBJECT_H
+#define KYS_SRC_OBJECT_H
+
 #include "TextureManager.h"
 
 enum class ObjectMaterial
@@ -20,3 +22,5 @@ public:
 
     void calPropertyByTexture();
 };
+
+#endif // KYS_SRC_OBJECT_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_CONTROLS_H
+#define KYS_SRC_BATTLE_SCENE_CONTROLS_H
 
 #include "PointerInput.h"
 
@@ -82,3 +83,5 @@ private:
     std::optional<PointerIdentity> pointer_;
     BattleControlId armed_ = BattleControlId::None;
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_CONTROLS_H

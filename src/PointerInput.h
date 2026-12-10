@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_POINTER_INPUT_H
+#define KYS_SRC_POINTER_INPUT_H
 
 #include "SDL3/SDL.h"
 #include "UiTypes.h"
@@ -245,3 +246,5 @@ private:
     bool mouseHover_{};
     std::uint32_t applicationContextMenuEventType_{ };
 };
+
+#endif // KYS_SRC_POINTER_INPUT_H

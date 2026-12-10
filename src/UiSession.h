@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_SESSION_H
+#define KYS_SRC_UI_SESSION_H
 
 #include "UiInput.h"
 #include "UiLoop.h"
@@ -135,3 +136,5 @@ private:
 
     UiTask<void> supervise(UiTask<void> application, UiTask<void> system);
 };
+
+#endif // KYS_SRC_UI_SESSION_H

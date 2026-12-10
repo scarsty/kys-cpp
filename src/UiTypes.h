@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_TYPES_H
+#define KYS_SRC_UI_TYPES_H
 
 // Geometry types in fixed logical canvas coordinates; SDL/window coordinates are converted only at input and render boundaries.
 struct UiPoint
@@ -33,3 +34,5 @@ struct UiRectangle
 
 using UiRect = UiRectangle<int>;
 using UiFloatRect = UiRectangle<float>;
+
+#endif // KYS_SRC_UI_TYPES_H

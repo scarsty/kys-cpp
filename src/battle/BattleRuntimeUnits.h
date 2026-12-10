@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_BATTLE_RUNTIME_UNITS_H
+#define KYS_SRC_BATTLE_BATTLE_RUNTIME_UNITS_H
 
 #include "BattleLimits.h"
 #include "BattleOutcome.h"
@@ -584,3 +585,5 @@ struct BattleRuntimeState
 };
 
 }    // namespace KysChess::Battle
+
+#endif // KYS_SRC_BATTLE_BATTLE_RUNTIME_UNITS_H

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_HEADLESS_BATTLE_RUNNER_H
+#define KYS_SRC_HEADLESS_BATTLE_RUNNER_H
 
 #include "BattleReportCollector.h"
 #include "BattleSummaryBuilder.h"
@@ -26,3 +27,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_HEADLESS_BATTLE_RUNNER_H

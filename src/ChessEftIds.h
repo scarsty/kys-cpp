@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_EFT_IDS_H
+#define KYS_SRC_CHESS_EFT_IDS_H
 
 namespace KysChess
 {
@@ -29,3 +30,5 @@ enum Id : int
     EFT_TIGER_BLADE = 465,
 };
 } // namespace KysChess
+
+#endif // KYS_SRC_CHESS_EFT_IDS_H

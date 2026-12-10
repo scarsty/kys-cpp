@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SUMMARY_BUILDER_H
+#define KYS_SRC_BATTLE_SUMMARY_BUILDER_H
 
 #include "BattleReport.h"
 #include "battle/BattleOutcome.h"
@@ -38,3 +39,5 @@ public:
 };
 
 }
+
+#endif // KYS_SRC_BATTLE_SUMMARY_BUILDER_H

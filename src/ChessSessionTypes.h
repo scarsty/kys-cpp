@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_SESSION_TYPES_H
+#define KYS_SRC_CHESS_SESSION_TYPES_H
 
 #include "ChessBalance.h"
 #include "ChessReplayHash.h"
@@ -414,3 +415,5 @@ struct ChessAutomaticAdvanceResult
 };
 
 }
+
+#endif // KYS_SRC_CHESS_SESSION_TYPES_H

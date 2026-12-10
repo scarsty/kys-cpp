@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_PIECE_INSPECTOR_H
+#define KYS_SRC_BATTLE_PIECE_INSPECTOR_H
 
 #include "ChessBattleEffectSemantics.h"
 #include "ChessBattleTerms.h"
@@ -290,3 +291,5 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
     return rows;
 }
 }    //namespace KysChess
+
+#endif // KYS_SRC_BATTLE_PIECE_INSPECTOR_H

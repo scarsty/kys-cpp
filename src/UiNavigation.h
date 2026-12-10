@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_UI_NAVIGATION_H
+#define KYS_SRC_UI_NAVIGATION_H
 
 #include <SDL3/SDL.h>
 #include <cstdint>
@@ -145,3 +146,5 @@ class UiNavigationRepeat
     std::optional<SDL_Event> held_;
     std::uint64_t next_{};
 };
+
+#endif // KYS_SRC_UI_NAVIGATION_H

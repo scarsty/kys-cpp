@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_BATTLE_SCENE_HADES_H
+#define KYS_SRC_BATTLE_SCENE_HADES_H
 
 #include "BattleAirTearing.h"
 #include "BattleAtmosphereRenderer.h"
@@ -162,3 +163,5 @@ private:
     UiPoint piece_press_position_{ };
     int pressed_unit_id_ = -1;
 };
+
+#endif // KYS_SRC_BATTLE_SCENE_HADES_H

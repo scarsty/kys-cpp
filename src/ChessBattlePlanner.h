@@ -1,4 +1,5 @@
-#pragma once
+#ifndef KYS_SRC_CHESS_BATTLE_PLANNER_H
+#define KYS_SRC_CHESS_BATTLE_PLANNER_H
 
 #include "ChessGameContent.h"
 #include "ChessSessionTypes.h"
@@ -30,3 +31,5 @@ public:
 };
 
 }    //namespace KysChess
+
+#endif // KYS_SRC_CHESS_BATTLE_PLANNER_H
