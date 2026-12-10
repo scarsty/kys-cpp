@@ -784,16 +784,19 @@ void BattleAtmosphere::buildCastShadows(
                 continue;
             }
 
-            // Integer grid coordinates (x, y) project directly to the center of isometric tile (x, y).
+            // Classic KYS smap / BiomeKit ground diamonds and wall bases sit 16 logical pixels above (x, y)'s
+            // world anchor (classic_center_offset_y = LOGICAL_TILE_H - 2 = 16 in build_biome_kit.py), whereas
+            // Paper 2.5D meshes sit directly on pos45To90 at z = 0.
+            constexpr float kClassicTileCenterOffsetPx = 16.0f;
             const float gx = static_cast<float>(x);
             const float gy = static_cast<float>(y);
-            float elevPx = 0.0f;
+            float elevPx = (layout == BattleShadowLayout::ClassicIsometric) ? kClassicTileCenterOffsetPx : 0.0f;
             if (hasHeights)
             {
                 const int bh = static_cast<int>(buildingHeights[static_cast<std::size_t>(y * kGrid + x)]) * heightPixelScale;
                 if (bh > 2)
                 {
-                    elevPx = static_cast<float>(bh);
+                    elevPx += static_cast<float>(bh);
                 }
             }
 
@@ -882,11 +885,11 @@ void BattleAtmosphere::buildCastShadows(
                     continue;
                 }
                 const float hw = isTall ? 0.22f : 0.14f;
-                // Separate perpendicular under-wall tuck quads (strictly inside [gx-0.5, gx+0.5] x [gy-0.5, gy+0.5],
-                // flush with opaque wall sprites and disjoint from every neighboring blocker) from the oblique
-                // sun-cast strips starting at the exact outer wall face (gx + hw / gy - hw).
-                const float tuckE = isTall ? -0.20f : -0.10f;
-                const float tuckN = isTall ? 0.06f : 0.04f;
+                // Separate perpendicular under-wall tuck quads (from the wall centerline gx/gy out to the visual
+                // outer face gx+hw / gy-hw, strictly inside [gx-0.5, gx+0.5] x [gy-0.5, gy+0.5] and hidden beneath
+                // the opaque wall/post sprite) from the oblique sun-cast strips starting cleanly at gx+hw / gy-hw.
+                constexpr float tuckE = 0.0f;
+                constexpr float tuckN = 0.0f;
                 const float extraE = hw - tuckE;
                 const float extraN = hw + tuckN;
 

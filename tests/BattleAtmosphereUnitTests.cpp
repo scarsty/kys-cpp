@@ -1092,11 +1092,11 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             for (const auto& s : cornerShadows)
             {
                 if (s.shape != BattleShadowShape::WallStrip) continue;
-                if (s.uniformBaseAlpha && std::abs(s.edgeX0 - 19.80f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && s.edgeY1 > 24.0f)
+                if (s.uniformBaseAlpha && std::abs(s.edgeX0 - 20.0f) < 0.05f && std::abs(s.edgeY0 - 23.5f) < 0.05f && std::abs(s.edgeY1 - 24.0f) < 0.05f)
                 {
                     foundArmpitEastTuck = true;
                 }
-                if (s.uniformBaseAlpha && std::abs(s.edgeY0 - 24.06f) < 0.05f && std::abs(s.edgeX0 - 20.22f) < 0.05f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
+                if (s.uniformBaseAlpha && std::abs(s.edgeY0 - 24.0f) < 0.05f && std::abs(s.edgeX0 - 20.22f) < 0.05f && std::abs(s.edgeX1 - 20.5f) < 0.05f)
                 {
                     foundArmpitNorthTuck = true;
                 }
@@ -1291,18 +1291,18 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             constexpr float kGridF = static_cast<float>(BiomeKitScenePlan::kGridSize);
             constexpr float kStripUBase = 67.0f / 128.0f;
             constexpr float kStripUTip = 126.5f / 128.0f;
-            auto groundQuadToGrid = [](const BattleGroundQuad& q) {
+            auto groundQuadToGrid = [](const BattleGroundQuad& q, float elevPx) {
                 std::array<SDL_FPoint, 4> pts{};
                 for (std::size_t k = 0; k < 4; ++k)
                 {
-                    const float sum = q.wy90[k] / kTileWF;
+                    const float sum = (q.wy90[k] + elevPx * 2.0f) / kTileWF;
                     const float diff = q.wx[k] / kTileWF - kGridF;
                     pts[k] = { 0.5f * (sum + diff), 0.5f * (sum - diff) };
                 }
                 return pts;
             };
-            auto groundQuadIntersectsRect = [&](const BattleGroundQuad& q, float rx0, float ry0, float rx1, float ry1) -> bool {
-                const auto poly = groundQuadToGrid(q);
+            auto groundQuadIntersectsRect = [&](const BattleGroundQuad& q, float elevPx, float rx0, float ry0, float rx1, float ry1) -> bool {
+                const auto poly = groundQuadToGrid(q, elevPx);
                 const std::array<SDL_FPoint, 4> r{
                     SDL_FPoint{ rx0, ry0 },
                     SDL_FPoint{ rx1, ry0 },
@@ -1360,12 +1360,16 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                     }
                 }
                 REQUIRE_FALSE(casterShadows.empty());
+                for (const auto& s : casterShadows)
+                {
+                    CHECK(std::abs(s.elevationPx - 16.0f) < 1e-4f);
+                }
                 std::vector<BattleGroundQuad> quads;
                 BattleAtmosphere::buildCastShadowQuads(casterShadows, edgeProfile, quads, 1.0f, true, true);
                 REQUIRE_FALSE(quads.empty());
                 for (const auto& q : quads)
                 {
-                    const auto poly = groundQuadToGrid(q);
+                    const auto poly = groundQuadToGrid(q, 16.0f);
                     for (std::size_t k = 0; k < 4; ++k)
                     {
                         CHECK(poly[k].x >= -1e-4f);
@@ -1373,8 +1377,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                         CHECK(poly[k].y >= -1e-4f);
                         CHECK(poly[k].y <= kGridF + 1e-4f);
                     }
-                    CHECK_FALSE(groundQuadIntersectsRect(q, 20.78f, -0.22f, 21.22f, 0.22f));
-                    CHECK_FALSE(groundQuadIntersectsRect(q, 20.789f, 0.049f, 20.791f, 0.051f));
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 16.0f, 20.78f, -0.22f, 21.22f, 0.22f));
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 16.0f, 20.789f, 0.049f, 20.791f, 0.051f));
                 }
 
                 // Specifically verify linear UV interpolation along y=0 on the north cast strip (y0=0.78, dy=-1.24).
@@ -1393,7 +1397,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 bool foundClippedY0Vertex = false;
                 for (const auto& q : northQuads)
                 {
-                    const auto poly = groundQuadToGrid(q);
+                    const auto poly = groundQuadToGrid(q, 16.0f);
                     for (std::size_t k = 0; k < 4; ++k)
                     {
                         if (std::abs(poly[k].y) < 1e-4f)
@@ -1422,6 +1426,10 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                     }
                 }
                 REQUIRE_FALSE(casterShadows.empty());
+                for (const auto& s : casterShadows)
+                {
+                    CHECK(s.elevationPx == 0.0f);
+                }
                 std::vector<BattleGroundQuad> quads;
                 BattleAtmosphere::buildCastShadowQuads(casterShadows, edgeProfile, quads, 1.0f, true, true);
                 REQUIRE_FALSE(quads.empty());
@@ -1429,7 +1437,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 bool foundClippedY0Vertex = false;
                 for (const auto& q : quads)
                 {
-                    const auto poly = groundQuadToGrid(q);
+                    const auto poly = groundQuadToGrid(q, 0.0f);
                     for (std::size_t k = 0; k < 4; ++k)
                     {
                         CHECK(poly[k].x >= -1e-4f);
@@ -1442,8 +1450,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                             foundClippedY0Vertex = true;
                         }
                     }
-                    CHECK_FALSE(groundQuadIntersectsRect(q, 21.0f, 0.0f, 22.0f, 1.0f));
-                    CHECK_FALSE(groundQuadIntersectsRect(q, 21.049f, 0.099f, 21.051f, 0.101f));
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 0.0f, 21.0f, 0.0f, 22.0f, 1.0f));
+                    CHECK_FALSE(groundQuadIntersectsRect(q, 0.0f, 21.049f, 0.099f, 21.051f, 0.101f));
                 }
                 CHECK(foundClippedY0Vertex);
             }
