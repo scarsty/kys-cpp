@@ -489,34 +489,37 @@ void ChessPreparationScreen::header()
             return openMenu(ui, ChessContextMenuAction::ManageBans);
         },
         { .tooltip = "管理已見角色的永久封禁；括號內為剩餘名額", .icon = Icon::Ban });
-    // Compact right-aligned utility cluster keeps 1-click access without crowding the footer.
-    constexpr int iconW = 44;
-    constexpr int iconGap = 6;
-    const int utilRight = w_ - 24;
-    button("system", { utilRight - iconW, 20, iconW, 44 }, "", [this](UiFlow ui)
+    UiRect utilities{ 24, 20, w_ - 48, 44 };
+    const auto systemFrame = UiGeometry::takeRight(utilities, 44, 6);
+    const auto collapseFrame = UiGeometry::takeRight(utilities, 44, 6);
+    const auto guideFrame = UiGeometry::takeRight(utilities, 44, 12);
+    const auto loadFrame = UiGeometry::takeRight(utilities, 44, 6);
+    const auto saveFrame = UiGeometry::takeRight(utilities, 44);
+    fill({ guideFrame.x - 6, guideFrame.y + 10, 1, guideFrame.h - 20 }, line);
+    button("save", saveFrame, {}, [this](UiFlow ui)
         {
-            return openMenu(ui, ChessContextMenuAction::OpenSystemMenu);
+            return openMenu(ui, ChessContextMenuAction::SaveProgress);
         },
-        { .tooltip = "系統選單", .icon = Icon::Sliders, .iconSize = 24 });
-    button("collapse", { utilRight - 2 * iconW - iconGap, 20, iconW, 44 }, "", resultAction(0),
-        { .tooltip = "收起整備，欣賞擂鼓山；Q 再次開啟", .icon = Icon::Collapse, .iconSize = 24 });
-    button("guide", { utilRight - 3 * iconW - 2 * iconGap, 20, iconW, 44 }, "", [this]
+        { .tooltip = "存檔", .icon = Icon::Save, .iconSize = 24 });
+    button("load", loadFrame, {}, [this](UiFlow ui)
+        {
+            return openMenu(ui, ChessContextMenuAction::LoadProgress);
+        },
+        { .tooltip = "讀檔", .icon = Icon::Load, .iconSize = 24 });
+    button("guide", guideFrame, "", [this]
         {
             clearPointerInteraction();
             guideStep_ = 0;
             rebuild();
         },
         { .tooltip = "重看操作導覽", .icon = Icon::Help, .iconSize = 24 });
-    button("load", { utilRight - 4 * iconW - 3 * iconGap, 20, iconW, 44 }, "", [this](UiFlow ui)
+    button("collapse", collapseFrame, "", resultAction(0),
+        { .tooltip = "收起整備，欣賞擂鼓山；Q 再次開啟", .icon = Icon::Collapse, .iconSize = 24 });
+    button("system", systemFrame, "", [this](UiFlow ui)
         {
-            return openMenu(ui, ChessContextMenuAction::LoadProgress);
+            return openMenu(ui, ChessContextMenuAction::OpenSystemMenu);
         },
-        { .tooltip = "讀檔", .icon = Icon::Load, .iconSize = 24 });
-    button("save", { utilRight - 5 * iconW - 4 * iconGap, 20, iconW, 44 }, "", [this](UiFlow ui)
-        {
-            return openMenu(ui, ChessContextMenuAction::SaveProgress);
-        },
-        { .tooltip = "存檔", .icon = Icon::Save, .iconSize = 24 });
+        { .tooltip = "系統選單", .icon = Icon::Sliders, .iconSize = 24 });
 }
 
 void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect frame, bool compact)
@@ -1483,32 +1486,34 @@ void ChessPreparationScreen::footer()
     panel(footer_);
     if (warningHeight > 0)
         text("出戰加成已失效；恢復羈絆或減少出戰人數後即可開戰", footer_.x + 16, footer_.y + 4, 16, negative);
-    constexpr int navigationWidth = 120;
-    const auto slot = [y](int index)
+    constexpr int navigationWidth = 88;
+    const auto slot = [x = footer_.x + 96, y](int index)
     {
-        return UiRect{ 112 + index * (navigationWidth + 10), y + 4, navigationWidth, 44 };
+        return UiRect{ x + index * (navigationWidth + 10), y + 4, navigationWidth, 44 };
     };
+    const auto& readinessReason = observation_.deploymentReadinessReason;
+    const bool ready = readinessReason.empty();
     button("expedition", slot(0), "遠征", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::ShowExpeditionChallenge);
         },
-        { .tooltip = observation_.deploymentReadinessReason.empty() ? "遠征挑戰" : observation_.deploymentReadinessReason, .enabled = observation_.deploymentReadinessReason.empty(), .icon = Icon::Expedition, .iconSize = 24 });
-    button("equipment", slot(1), "裝備", [this]
+        { .tooltip = ready ? "遠征挑戰" : "遠征挑戰 · " + readinessReason, .enabled = ready, .icon = Icon::Expedition, .iconSize = 24 });
+    button("equipment", slot(1), "包", [this]
         {
             navigate(View::Equipment);
         },
         { .tooltip = "裝備行囊", .icon = Icon::Bag, .iconSize = 24 });
-    button("overview", slot(2), "圖鑑", [this](UiFlow ui)
+    button("overview", slot(2), "鑑", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::OpenOverviewMenu);
         },
-        { .tooltip = "羈絆、棋子、內功與效果圖鑑", .icon = Icon::Catalog, .iconSize = 24 });
-    button("offline", slot(3), "離線", [this](UiFlow ui)
+        { .tooltip = "圖鑑 · 羈絆、棋子、內功與效果", .icon = Icon::Catalog, .iconSize = 24 });
+    button("offline", slot(3), "演", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::OpenOfflineBattle);
         },
-        { .tooltip = observation_.deploymentReadinessReason.empty() ? "離線對戰" : observation_.deploymentReadinessReason, .enabled = observation_.deploymentReadinessReason.empty(), .icon = Icon::Duel, .iconSize = 24 });
-    button("reroll-enemy", slot(4), "改命", [this](UiFlow ui)
+        { .tooltip = ready ? "離線對戰" : "離線對戰 · " + readinessReason, .enabled = ready, .icon = Icon::Duel, .iconSize = 24 });
+    button("reroll-enemy", slot(4), "改", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::RerollBattleSeed);
         },
@@ -1517,7 +1522,7 @@ void ChessPreparationScreen::footer()
         {
             return openMenu(ui, observation_.campaignComplete ? ChessContextMenuAction::ShowExpeditionChallenge : ChessContextMenuAction::EnterBattle);
         },
-        { .tooltip = observation_.deploymentReadinessReason.empty() ? "使用目前陣容出戰" : observation_.deploymentReadinessReason, .enabled = observation_.deploymentReadinessReason.empty(), .treatment = Treatment::Primary });
+        { .tooltip = ready ? "使用目前陣容出戰" : readinessReason, .enabled = ready, .treatment = Treatment::Primary });
 }
 
 bool ChessPreparationScreen::guideAllows(const std::string& key) const
@@ -1558,7 +1563,7 @@ void ChessPreparationScreen::guide()
         "下方就是真正的商店；點肖像查看資料，點金幣價格直接購買\n有出戰空位時自動上陣，否則留在候補；這裡的操作會使用本局金幣",
         "單擊查看、雙擊移動；點候補列箭頭開啟單擊模式後，點棋子即可移動\n出戰或候補已滿時無法移入；先騰出目的地空位，再移動棋子",
         "刷新圖示旁的 $ 是花費；手機點兩下確認刷新；鎖頭亮起時，下一關保留這批棋子\n可以直接操作下方的真實按鈕，也可以按下一步繼續",
-        "下方「裝備」是裝備行囊，「圖鑑」查看羈絆與棋子；手機長按圖示查看說明，放開不執行\n右側「進入戰鬥」開始出戰；上方右側提供存讀檔與重看導覽" };
+        "下方「包」開啟裝備行囊，「鑑」開啟圖鑑；手機長按圖示查看說明，放開不執行\n右側「進入戰鬥」開始出戰；上方右側提供存讀檔與重看導覽" };
     text(titles[guideStep_], popup.x + 24, popup.y + 18, 24, gold);
     text(std::format("{} / 4", guideStep_ + 1), popup.x + popup.w - 118, popup.y + 22, 18, muted);
     button(*guide_, "guide-dismiss", { popup.x + popup.w - 52, popup.y + 10, 40, 40 }, "", [this]

@@ -94,7 +94,8 @@ void UISave::draw()
     for (int i = 1; i <= lastSlot; ++i)
     {
         const int y = 148 + (i - 1) * 64;
-        const auto& row = *slotRows_[i].main;
+        const auto& controls = slotRows_[i];
+        const auto& row = *controls.main;
         auto state = row.interaction();
         state.hovered = state.hovered || state.focused;
         controlSurface(row.bounds(), state);
@@ -108,12 +109,14 @@ void UISave::draw()
         label(slotDisplay_[i].timestamp, 16,
             630, y + 3, muted, 270);
 
-        auto expState = slotRows_[i].exportButton->interaction();
-        expState.disabled = !slotRows_[i].exportButton->enabled();
-        controlButton(slotRows_[i].exportButton->bounds(), "匯出", 16, expState);
+        auto expState = controls.exportButton->interaction();
+        expState.action = !expState.disabled;
+        expState.quiet = expState.disabled;
+        controlButton(controls.exportButton->bounds(), "匯出", Type::metadata, expState);
 
-        auto impState = slotRows_[i].importButton->interaction();
-        controlButton(slotRows_[i].importButton->bounds(), "匯入", 16, impState);
+        auto impState = controls.importButton->interaction();
+        impState.action = true;
+        controlButton(controls.importButton->bounds(), "匯入", Type::metadata, impState);
     }
 }
 

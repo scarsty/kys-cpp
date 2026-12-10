@@ -252,13 +252,14 @@ void BattleStatsView::draw()
     font->draw(durationText, 16, width - 28 - textWidth(durationText, 16), 16, gold);
     const int tableWidth = width - 44 - summaryWidth;
     const int summaryX = width - 16 - summaryWidth;
-    font->draw("隊伍概覽", 14, summaryX + 12, 44, muted);
+    panel(16, 42, width - 32, 18);
+    font->draw("隊伍概覽", 14, summaryX + 12, 44, ink);
     const std::array<std::string, 11> headings{
-        "棋子", "星", "輸出", "DPS", "承傷", "擊殺", "治療", "剩餘生命", "裝備", "武學一 · 傷害", "武學二 · 傷害"};
+        "棋子", "星", "輸出", "DPS", "承傷", "擊殺", "治療", "剩餘生命", "裝備", "武學傷害第 1", "武學傷害第 2"};
     for (std::size_t col = 0; col < headings.size(); ++col)
     {
         const auto cell = columns.cell({ 26, 44, tableWidth, 18 }, col);
-        fittedText(headings[col], 14, cell.x, cell.y, cell.w - 10, muted, col >= 2 && col <= 7);
+        fittedText(headings[col], 14, cell.x, cell.y, cell.w - 10, ink, col >= 2 && col <= 7);
     }
     const auto footer = resultsFooter(width, height);
     constexpr int teamsTop = 62, teamGap = 6;

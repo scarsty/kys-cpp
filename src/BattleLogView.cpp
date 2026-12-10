@@ -4,6 +4,7 @@
 #include "ChessUiStyle.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
+#include "UiGeometry.h"
 #include <array>
 #include <cmath>
 #include <format>
@@ -266,8 +267,8 @@ void BattleLogView::draw()
         return found == rows.end() ? fallback : found->name;
     };
     const std::array<std::string, 13> labels{
-        "我方：" + roleLabel(model_.allies, filter_.allyUnitId, "全部") + " ▾",
-        "敵方：" + roleLabel(model_.enemies, filter_.enemyUnitId, "全部") + " ▾",
+        "我方：" + roleLabel(model_.allies, filter_.allyUnitId, "全部"),
+        "敵方：" + roleLabel(model_.enemies, filter_.enemyUnitId, "全部"),
         categoryLabels[0], categoryLabels[1], categoryLabels[2], categoryLabels[3],
         categoryLabels[4], categoryLabels[5], categoryLabels[6],
         "重設",
@@ -288,8 +289,14 @@ void BattleLogView::draw()
         if (popup_ >= 0)
             state.focused = false;
         controlSurface(controls[index], state);
+        auto labelFrame = controls[index];
+        if (index < 2)
+        {
+            const auto arrowFrame = UiGeometry::takeRight(labelFrame, 32);
+            controlLabel(arrowFrame, {}, Type::metadata, ink, Icon::Down, muted, 16);
+        }
         const int fontSize = index >= 2 && index <= 9 ? 16 : 18;
-        controlLabel(controls[index], labels[index], fontSize, state.disabled ? muted : ink);
+        controlLabel(labelFrame, labels[index], fontSize, controlText(state));
     }
     panel(body.x, body.y, body.w, body.h, quietFill);
     auto* renderer = UIRenderer::getInstance();
