@@ -174,7 +174,8 @@ void BattleSceneRenderCommon::prepareActorSprites(
             if (!tex->getTexture()) continue;
         }
 
-        Pointf pos = units.presentationPosition(unit.id);
+        const Pointf sortPos = units.presentationPosition(unit.id);
+        Pointf pos = sortPos;
         if (!battleEnded && presentation.shake)
         {
             pos.x += BattleSceneRenderMath::unitShakeOffset(presentation.shake, unit.id);
@@ -183,13 +184,14 @@ void BattleSceneRenderCommon::prepareActorSprites(
         Color color = calculateHurtFlashColor(hurtFlashTimers, unit.id, {255, 255, 255, 255});
         if (fogActive)
         {
-            color = fog_.spriteLight(pos, color, units.combatVisible(unit.id));
+            color = fog_.spriteLight(isPaper ? sortPos : pos, color, units.combatVisible(unit.id));
         }
 
         out.push_back({
             .unit = &unit,
             .tex = tex,
             .position = pos,
+            .sortPosition = sortPos,
             .color = color,
             .white = static_cast<std::uint8_t>(unit.feignedDeathFrames > 0 ? 255 : 0),
             .faceTowards = faceTowards,

@@ -296,7 +296,6 @@ TEST_CASE("Melee normal conversion changes approach and attack delivery while pr
 
     configureRuntimeActionPlan(state, cast);
     state.movementPhysics.terrain.tileWidth = SceneTileWidth;
-    state.movementPhysics.terrain.coordCount = BattleCoordCount;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
     if (state.movement.terrain.empty()) state.movement.terrain.resize(BattleCoordCount);
     state.units.requireCore(0).vitals.mp = ultimate ? 100 : 20;
@@ -654,7 +653,6 @@ TEST_CASE("BattleFrameRunner_FastRangedAdvancesWhenOutsideExplicitRange", "[batt
     cast.normalSkill.selectDistance = 8;
     configureRuntimeActionPlan(state, cast);
     state.movementPhysics.terrain.tileWidth = SceneTileWidth;
-    state.movementPhysics.terrain.coordCount = BattleCoordCount;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
     if (state.movement.terrain.empty()) state.movement.terrain.resize(BattleCoordCount);
     state.units.requireCore(0).animation.cooldown = 0;
@@ -1313,7 +1311,6 @@ TEST_CASE("BattleFrameRunner_PostDashRetreatYieldsMovementPlannerToPhysics", "[b
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
     state.units.require(0).movement.physics.position = { 100, 100, 0 };

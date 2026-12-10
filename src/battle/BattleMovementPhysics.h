@@ -20,7 +20,6 @@ struct BattleMovementPhysicsConfig
 struct BattleMovementPhysicsTerrain
 {
     double tileWidth = 0.0;
-    int coordCount = 0;
     double defaultSeparationDistance = 0.0;
 };
 
@@ -53,8 +52,6 @@ struct BattleMovementPhysicsCollisionWorld
 };
 
 Point movementPhysicsCell(const BattleMovementPhysicsCollisionWorld& world, Pointf position);
-
-std::size_t movementPhysicsCellIndex(const BattleMovementPhysicsCollisionWorld& world, int x, int y);
 bool movementPhysicsCellWalkable(const BattleMovementPhysicsCollisionWorld& world, Point cell);
 
 struct BattleMovementPhysicsInput

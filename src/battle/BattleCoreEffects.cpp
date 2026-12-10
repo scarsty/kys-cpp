@@ -751,14 +751,14 @@ void reduceEffectCommandImpl(
         },
         [&](const BattleStatusConsumeEffectResult& consume)
         {
-            const int holderUnitId = command.metadata.statusContribution
-                ? command.metadata.statusContribution->holderUnitId
-                : command.metadata.targetUnitId;
-            CoreDetail::appendStatusConsumptionLog(state, frame.logEvents, holderUnitId, consume.status, context.frame);
             const auto* commandConsume = std::get_if<ConsumeStatusEffectCommand>(&command.value);
             const auto* commandConsumeThis = std::get_if<ConsumeThisStatusEffectCommand>(
                 &command.value);
             assert(commandConsume || commandConsumeThis);
+            const int holderUnitId = commandConsumeThis
+                ? command.metadata.statusContribution->holderUnitId
+                : command.metadata.targetUnitId;
+            CoreDetail::appendStatusConsumptionLog(state, frame.logEvents, holderUnitId, consume.status, context.frame);
             const auto* depletedCommand = commandConsume
                 ? &commandConsume->whenDepleted
                 : &commandConsumeThis->whenDepleted;
@@ -1032,6 +1032,7 @@ void queueFreeChildCast(
         preparation,
         childCommands,
         effectAttackState);
+    CoreDetail::stampDerivedChildCastAttacks(freeCast.propagation, cast.attackSpawnRequests);
     CoreDetail::registerCommittedCastContext(
         state,
         child,
@@ -1040,10 +1041,7 @@ void queueFreeChildCast(
         childSkill,
         pending.operationType,
         cast.attackSpawnRequests);
-    CoreDetail::stampAndQueueDerivedChildCastAttacks(
-        state,
-        freeCast.propagation,
-        cast.attackSpawnRequests);
+    CoreDetail::queueNextFrameAttacks(state, cast.attackSpawnRequests);
     auto log = CoreDetail::makeEffectLogEvent(state, freeCast.metadata.binding,
         cast.decision.targetUnitId, state.movement.frame);
     log.statusId = BattleStatusSemanticId::FreeCast;

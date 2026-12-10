@@ -141,7 +141,6 @@ void deriveRuntimeState(
 
     runtime.movementPhysics.config = input.rules.movementPhysicsConfig;
     runtime.movementPhysics.terrain.tileWidth = input.rules.movementCollisionWorld.tileWidth;
-    runtime.movementPhysics.terrain.coordCount = input.rules.movementCollisionWorld.coordCount;
     runtime.movementPhysics.terrain.defaultSeparationDistance =
         input.rules.movementCollisionWorld.defaultSeparationDistance;
 

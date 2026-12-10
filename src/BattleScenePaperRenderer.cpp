@@ -186,11 +186,6 @@ void BattleScenePaperRenderer::invalidateGroundCache()
     paper_ground_layer_ready_ = false;
 }
 
-void BattleScenePaperRenderer::invalidateBuildings()
-{
-    paper_building_center_.reset();
-}
-
 void BattleScenePaperRenderer::resetTouch()
 {
     paper_camera_touch_.reset();
@@ -1315,7 +1310,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         PaperSprite sprite;
         sprite.tex = actor.tex;
         sprite.anchor = actor.position;
-        sprite.sortAnchor = actor.position;
+        sprite.sortAnchor = actor.sortPosition;
         sprite.isRoleSprite = true;
         sprite.unitId = actor.castsShadow ? unit.id : -1;
         sprite.alpha = 255;

@@ -76,7 +76,6 @@ public:
 
     void resetSky();
     void invalidateGroundCache();
-    void invalidateBuildings();
     void resetTouch();
     void onViewActivated();
 

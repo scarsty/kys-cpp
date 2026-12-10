@@ -141,6 +141,20 @@ struct BattlePoisonConversion
     int remainingAllowance(int frame, int maxHp);
 };
 
+struct BattleModifierActiveBoundsCache
+{
+    std::optional<std::size_t> trackedCount = 0;
+    std::optional<int> latestAppliedFrame;
+    std::optional<std::int64_t> earliestExpiryFrame;
+
+    void invalidate()
+    {
+        trackedCount.reset();
+        latestAppliedFrame.reset();
+        earliestExpiryFrame.reset();
+    }
+};
+
 struct BattleEffectCommandRuntimeState
 {
     std::uint64_t nextAttributeSequence = 1;
@@ -148,10 +162,8 @@ struct BattleEffectCommandRuntimeState
     std::uint64_t nextDamageAbsorptionSequence = 1;
     std::vector<BattleAttributeModifierInstance> attributeModifiers;
     std::vector<BattleDamageModifierInstance> damageModifiers;
-    std::optional<std::int64_t> earliestAttributeExpiryFrame;
-    std::optional<std::int64_t> earliestDamageExpiryFrame;
-    std::optional<std::size_t> trackedAttributeModifierCount = 0;
-    std::optional<std::size_t> trackedDamageModifierCount = 0;
+    BattleModifierActiveBoundsCache attributeModifierBounds;
+    BattleModifierActiveBoundsCache damageModifierBounds;
     std::vector<BattleDamageAbsorptionInstance> damageAbsorptions;
     std::map<int, BattleGuardCharges> guardCharges;
     std::map<int, BattlePoisonConversion> poisonConversions;

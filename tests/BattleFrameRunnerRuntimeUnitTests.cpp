@@ -167,7 +167,6 @@ void configureRuntimeGrid(BattleRuntimeState& state)
     constexpr int CoordCount = 18;
     state.gridTransform = { SceneTileWidth, CoordCount };
     state.movementPhysics.terrain.tileWidth = SceneTileWidth;
-    state.movementPhysics.terrain.coordCount = CoordCount;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
     state.movement.terrain.resize(CoordCount);
 }

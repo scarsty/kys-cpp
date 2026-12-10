@@ -527,54 +527,59 @@ BattleDamageModifierInstance makeModifier(
     };
 }
 
-void noteModifierExpiry(
-    std::optional<std::int64_t>& earliest,
+void noteModifierActiveBounds(
+    BattleModifierActiveBoundsCache& cache,
+    int appliedFrame,
     const std::optional<std::int64_t>& expiresFrameExclusive)
 {
-    if (expiresFrameExclusive && (!earliest || *expiresFrameExclusive < *earliest))
+    if (!cache.latestAppliedFrame || appliedFrame > *cache.latestAppliedFrame)
     {
-        earliest = *expiresFrameExclusive;
+        cache.latestAppliedFrame = appliedFrame;
+    }
+    if (expiresFrameExclusive
+        && (!cache.earliestExpiryFrame || *expiresFrameExclusive < *cache.earliestExpiryFrame))
+    {
+        cache.earliestExpiryFrame = *expiresFrameExclusive;
     }
 }
 
 template <typename Modifier>
 std::vector<Modifier> removeExpiredModifiers(
     std::vector<Modifier>& modifiers,
-    std::optional<std::int64_t>& earliestExpiryFrame,
-    std::optional<std::size_t>& trackedCount,
+    BattleModifierActiveBoundsCache& cache,
     int frame)
 {
     assert(frame >= 0);
-    if (trackedCount
-        && modifiers.size() == *trackedCount
-        && (!earliestExpiryFrame || frame < *earliestExpiryFrame))
+    if (cache.trackedCount
+        && modifiers.size() == *cache.trackedCount
+        && (!cache.latestAppliedFrame || *cache.latestAppliedFrame <= frame)
+        && (!cache.earliestExpiryFrame || frame < *cache.earliestExpiryFrame))
     {
         return { };
     }
 
     std::vector<Modifier> removed;
-    std::optional<std::int64_t> nextEarliest;
+    BattleModifierActiveBoundsCache rebuilt;
     for (auto it = modifiers.begin(); it != modifiers.end();)
     {
         if (modifierActive(*it, frame))
         {
-            noteModifierExpiry(nextEarliest, it->expiresFrameExclusive);
+            noteModifierActiveBounds(rebuilt, it->appliedFrame, it->expiresFrameExclusive);
             ++it;
             continue;
         }
         removed.push_back(std::move(*it));
         it = modifiers.erase(it);
     }
-    earliestExpiryFrame = nextEarliest;
-    trackedCount = modifiers.size();
+    rebuilt.trackedCount = modifiers.size();
+    cache = rebuilt;
     return removed;
 }
 
 template<class Instance, class Command>
 BattleModifierEffectResult<Instance> applyPersistentModifier(
     std::vector<Instance>& modifiers,
-    std::optional<std::int64_t>& earliestExpiryFrame,
-    std::optional<std::size_t>& trackedCount,
+    BattleModifierActiveBoundsCache& boundsCache,
     BattleEffectCommandRuntimeState& runtime,
     const EffectCommandMetadata& metadata,
     const Command& command,
@@ -638,14 +643,14 @@ BattleModifierEffectResult<Instance> applyPersistentModifier(
                 current,
                 std::min(current.stackCount + 1, *command.stackLimit));
         });
-    if (trackedCount && *trackedCount == trackedCountBefore)
+    if (boundsCache.trackedCount && *boundsCache.trackedCount == trackedCountBefore)
     {
-        trackedCount = modifiers.size();
-        noteModifierExpiry(earliestExpiryFrame, modifier.expiresFrameExclusive);
+        boundsCache.trackedCount = modifiers.size();
+        noteModifierActiveBounds(boundsCache, modifier.appliedFrame, modifier.expiresFrameExclusive);
     }
     else
     {
-        trackedCount.reset();
+        boundsCache.invalidate();
     }
     BattleModifierEffectResult<Instance> result;
     result.outcome = outcome;
@@ -718,8 +723,7 @@ BattleModifierEffectResult<Instance> applyProtectedModifierCommand(
     const Command& command,
     int frame,
     std::vector<Instance>& modifiers,
-    std::optional<std::int64_t>& earliestExpiryFrame,
-    std::optional<std::size_t>& trackedCount)
+    BattleModifierActiveBoundsCache& boundsCache)
 {
     return applyProtectedPersistentModifier(
         statusProtectionState(state),
@@ -734,8 +738,7 @@ BattleModifierEffectResult<Instance> applyProtectedModifierCommand(
                 .status.effects.nextNegativeEffectSequence;
             return applyPersistentModifier(
                 modifiers,
-                earliestExpiryFrame,
-                trackedCount,
+                boundsCache,
                 state.effectCommands,
                 metadata,
                 effective,
@@ -1223,7 +1226,7 @@ BattleStatusRemoveEffectResult removeStatus(
         return !request.filter.appliedSequence;
     };
 
-    const auto eraseMatchingModifiers = [&](auto& modifiers, auto& removed, std::optional<std::size_t>& trackedCount)
+    const auto eraseMatchingModifiers = [&](auto& modifiers, auto& removed, BattleModifierActiveBoundsCache& boundsCache)
     {
         for (auto it = modifiers.begin(); it != modifiers.end();)
         {
@@ -1236,7 +1239,7 @@ BattleStatusRemoveEffectResult removeStatus(
             }
             removed.push_back(std::move(*it));
             it = modifiers.erase(it);
-            trackedCount.reset();
+            boundsCache.invalidate();
             ++result.status.removedCount;
         }
     };
@@ -1248,11 +1251,11 @@ BattleStatusRemoveEffectResult removeStatus(
         eraseMatchingModifiers(
             state.effectCommands.attributeModifiers,
             result.removedAttributeModifiers,
-            state.effectCommands.trackedAttributeModifierCount);
+            state.effectCommands.attributeModifierBounds);
         eraseMatchingModifiers(
             state.effectCommands.damageModifiers,
             result.removedDamageModifiers,
-            state.effectCommands.trackedDamageModifierCount);
+            state.effectCommands.damageModifierBounds);
         record.writeStatusDamageResult(statusState);
         return result;
     }
@@ -1365,14 +1368,14 @@ BattleStatusRemoveEffectResult removeStatus(
 
     std::vector<BattleStatusKind> selectedStatusKinds;
     const auto eraseSelectedModifier = [&](auto& modifiers, auto& removed,
-        std::optional<std::size_t>& trackedCount, std::uint64_t sequence)
+        BattleModifierActiveBoundsCache& boundsCache, std::uint64_t sequence)
     {
         using Modifier = typename std::remove_reference_t<decltype(modifiers)>::value_type;
         const auto found = std::ranges::find(modifiers, sequence, &Modifier::sequence);
         assert(found != modifiers.end());
         removed.push_back(std::move(*found));
         modifiers.erase(found);
-        trackedCount.reset();
+        boundsCache.invalidate();
         ++result.status.removedCount;
     };
     for (const auto& candidate : candidates)
@@ -1386,14 +1389,14 @@ BattleStatusRemoveEffectResult removeStatus(
             eraseSelectedModifier(
                 state.effectCommands.attributeModifiers,
                 result.removedAttributeModifiers,
-                state.effectCommands.trackedAttributeModifierCount,
+                state.effectCommands.attributeModifierBounds,
                 candidate.storageSequence);
             break;
         case CandidateStorage::DamageModifier:
             eraseSelectedModifier(
                 state.effectCommands.damageModifiers,
                 result.removedDamageModifiers,
-                state.effectCommands.trackedDamageModifierCount,
+                state.effectCommands.damageModifierBounds,
                 candidate.storageSequence);
             break;
         }
@@ -1540,8 +1543,7 @@ BattleEffectReductionValue reduceCommand(
                 command,
                 context.frame,
                 state.effectCommands.attributeModifiers,
-                state.effectCommands.earliestAttributeExpiryFrame,
-                state.effectCommands.trackedAttributeModifierCount);
+                state.effectCommands.attributeModifierBounds);
         },
         [&](const ModifyDamageEffectCommand& command) -> BattleEffectReductionValue
         {
@@ -1555,8 +1557,7 @@ BattleEffectReductionValue reduceCommand(
                     command,
                     context.frame,
                     state.effectCommands.damageModifiers,
-                    state.effectCommands.earliestDamageExpiryFrame,
-                    state.effectCommands.trackedDamageModifierCount);
+                    state.effectCommands.damageModifierBounds);
             }
             return BattleRoutedEffectCommand<ModifyDamageEffectCommand>{ command };
         },
@@ -1874,8 +1875,7 @@ BattleAttributeEffectResult BattleEffectCommandSystem::applyPersistentAttributeM
     assert(frame >= 0);
     return applyPersistentModifier(
         runtime.attributeModifiers,
-        runtime.earliestAttributeExpiryFrame,
-        runtime.trackedAttributeModifierCount,
+        runtime.attributeModifierBounds,
         runtime,
         metadata,
         command,
@@ -1893,8 +1893,7 @@ BattleDamageModifierEffectResult BattleEffectCommandSystem::applyPersistentDamag
     assert(frame >= 0);
     return applyPersistentModifier(
         runtime.damageModifiers,
-        runtime.earliestDamageExpiryFrame,
-        runtime.trackedDamageModifierCount,
+        runtime.damageModifierBounds,
         runtime,
         metadata,
         command,
@@ -2221,7 +2220,7 @@ BattleAntiComboTransfer BattleEffectCommandSystem::transferAntiComboInitializati
             runtime.attributeModifiers.end(),
             std::make_move_iterator(transferredModifiers.begin()),
             std::make_move_iterator(transferredModifiers.end()));
-        runtime.trackedAttributeModifierCount.reset();
+        runtime.attributeModifierBounds.invalidate();
     }
 
     std::vector<BattleDamageModifierInstance> transferredDamageModifiers;
@@ -2268,7 +2267,7 @@ BattleAntiComboTransfer BattleEffectCommandSystem::transferAntiComboInitializati
             runtime.damageModifiers.end(),
             std::make_move_iterator(transferredDamageModifiers.begin()),
             std::make_move_iterator(transferredDamageModifiers.end()));
-        runtime.trackedDamageModifierCount.reset();
+        runtime.damageModifierBounds.invalidate();
     }
     runtime.antiComboInitializationRecords.insert(
         runtime.antiComboInitializationRecords.end(),
@@ -2311,8 +2310,7 @@ BattleEffectCommandSystem::removeExpiredAttributeModifiers(
 {
     return removeExpiredModifiers(
         state.effectCommands.attributeModifiers,
-        state.effectCommands.earliestAttributeExpiryFrame,
-        state.effectCommands.trackedAttributeModifierCount,
+        state.effectCommands.attributeModifierBounds,
         frame);
 }
 
@@ -2323,8 +2321,7 @@ BattleEffectCommandSystem::removeExpiredDamageModifiers(
 {
     return removeExpiredModifiers(
         state.effectCommands.damageModifiers,
-        state.effectCommands.earliestDamageExpiryFrame,
-        state.effectCommands.trackedDamageModifierCount,
+        state.effectCommands.damageModifierBounds,
         frame);
 }
 

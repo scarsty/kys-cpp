@@ -89,9 +89,12 @@ void registerCommittedCastContext(
     BattleOperationType operationType,
     std::span<BattleAttackSpawnRequest> attackSpawnRequests);
 
-void stampAndQueueDerivedChildCastAttacks(
-    BattleRuntimeState& state,
+void stampDerivedChildCastAttacks(
     CastPropagationPolicy propagation,
+    std::span<BattleAttackSpawnRequest> requests);
+
+void queueNextFrameAttacks(
+    BattleRuntimeState& state,
     std::vector<BattleAttackSpawnRequest>& requests);
 
 }    // namespace KysChess::Battle::CoreDetail

@@ -1848,7 +1848,6 @@ TEST_CASE("BattleFrameRunner_CappedDashAndNearReleaseResetPreserveFiveStepForwar
         state.gridTransform.tileWidth = 50;
         state.gridTransform.coordCount = 64;
         state.movementPhysics.terrain.tileWidth = 50.0;
-        state.movementPhysics.terrain.coordCount = 64;
         state.movementPhysics.terrain.defaultSeparationDistance = 20.0;
         state.movement.terrain.resize(64);
         state.random = BattleRuntimeRandom(1);
@@ -1978,7 +1977,6 @@ TEST_CASE("BattleFrameRunner_UnitKilledMidDashClearsDashMomentumAndFollowsDeathK
     state.gridTransform.tileWidth = 50;
     state.gridTransform.coordCount = 64;
     state.movementPhysics.terrain.tileWidth = 50.0;
-    state.movementPhysics.terrain.coordCount = 64;
     state.movementPhysics.terrain.defaultSeparationDistance = 20.0;
     state.movement.terrain.resize(64);
     state.random = BattleRuntimeRandom(1);

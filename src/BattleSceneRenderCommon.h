@@ -43,6 +43,7 @@ struct BattlePreparedActorSprite
     const KysChess::Battle::BattleRuntimeUnit* unit{};
     TextureWarpper* tex{};
     Pointf position;
+    Pointf sortPosition;
     Color color{255, 255, 255, 255};
     std::uint8_t white{};
     int faceTowards{};

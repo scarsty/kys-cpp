@@ -64,7 +64,6 @@ TEST_CASE("BattleFrameRunner_Skirmish_OnlyRepositionsIdleCooldownUnits", "[battl
     mover.animation.cooldown = 30;
     state.units.requireCore(1).reach = 137.5;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
     bool shouldStep = false;
@@ -110,7 +109,6 @@ TEST_CASE("BattleFrameRunner_RoutesMovementPhysicsThroughRuntimeUnits", "[battle
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
 
@@ -509,7 +507,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_RunsMovementPhysicsInsideCore", "[batt
     state.movementPhysics.config.friction = 0.1f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth * 1.5;
     state.movement.terrain.resize(2);
     state.units.require(0).movement.physics.position = { 100, 100, 0 };
@@ -553,7 +550,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_KeepsMovingCorpsesInMovementPhysics", 
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
 
@@ -583,7 +579,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_InactivatesInertDeadMovementAgents", "
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
 
@@ -607,7 +602,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesDeathKickVelocity", "[battle][c
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
     state.units.requireCore(1).motion.velocity = { -50.0f, 20.0f, 40.0f };
@@ -664,7 +658,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_AppliesFallbackDeathKickForAttackerles
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
 
@@ -703,7 +696,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_ClampsDeathKickVelocity", "[battle][co
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 16;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(16);
 
@@ -747,7 +739,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_SeedsDeathKickForNextFramePhysics", "[
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 16;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(16);
 
@@ -803,7 +794,6 @@ TEST_CASE("BattleFrameRunner_AdvanceFrame_MovingCorpsePhysicsPersistsIntoRuntime
     state.movementPhysics.config.friction = 0.0f;
     state.movementPhysics.config.postDashSpreadFrames = 6;
     state.movementPhysics.terrain.tileWidth = 100.0;
-    state.movementPhysics.terrain.coordCount = 2;
     state.movementPhysics.terrain.defaultSeparationDistance = SceneTileWidth;
     state.movement.terrain.resize(2);
 

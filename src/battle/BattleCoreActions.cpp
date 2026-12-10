@@ -1437,6 +1437,7 @@ void queueCopiedAttackDefinitionChildCast(
         cast.attackSpawnRequests,
         effectAttackState);
 
+    CoreDetail::stampDerivedChildCastAttacks(request.propagation, cast.attackSpawnRequests);
     CoreDetail::registerCommittedCastContext(
         state,
         child,
@@ -1450,10 +1451,7 @@ void queueCopiedAttackDefinitionChildCast(
         frame.queueEffectCommands(std::move(committedEffect.commands));
     }
     frame.queueCastCommitBarrier(child.commitBarrier);
-    CoreDetail::stampAndQueueDerivedChildCastAttacks(
-        state,
-        request.propagation,
-        cast.attackSpawnRequests);
+    CoreDetail::queueNextFrameAttacks(state, cast.attackSpawnRequests);
 
     frame.gameplayEvents.insert(
         frame.gameplayEvents.end(),
@@ -2460,15 +2458,23 @@ void registerCommittedCastContext(
     };
 }
 
-void stampAndQueueDerivedChildCastAttacks(
-    BattleRuntimeState& state,
+void stampDerivedChildCastAttacks(
     CastPropagationPolicy propagation,
-    std::vector<BattleAttackSpawnRequest>& requests)
+    std::span<BattleAttackSpawnRequest> requests)
 {
     for (auto& request : requests)
     {
         request.provenance.propagation = propagation;
         request.provenance.origin = BattleAttackOriginKind::CastDerived;
+    }
+}
+
+void queueNextFrameAttacks(
+    BattleRuntimeState& state,
+    std::vector<BattleAttackSpawnRequest>& requests)
+{
+    for (auto& request : requests)
+    {
         state.nextFrame.queueAttack(std::move(request));
     }
 }

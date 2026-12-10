@@ -45,11 +45,6 @@ Point movementPhysicsCell(const BattleMovementPhysicsCollisionWorld& world, Poin
     return battleIsometricGridPosition(position, world.coordCount, world.tileWidth);
 }
 
-std::size_t movementPhysicsCellIndex(const BattleMovementPhysicsCollisionWorld& world, int x, int y)
-{
-    return world.resolvedTerrain().index(x, y);
-}
-
 bool movementPhysicsCellWalkable(const BattleMovementPhysicsCollisionWorld& world, Point cell)
 {
     return world.resolvedTerrain().isWalkable(cell.x, cell.y);
