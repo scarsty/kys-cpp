@@ -1,4 +1,8 @@
 <Project>
+  <PropertyGroup>
+    <ExternalIncludePath>$(ExternalIncludePath);$(MSBuildThisFileDirectory)mlcc</ExternalIncludePath>
+  </PropertyGroup>
+
   <Target Name="CopyKysRuntimeLibraries" AfterTargets="Build" Condition="'$(VcpkgEnabled)' == 'true' And ('$(TargetName)' == 'kys' Or '$(TargetName)' == 'kys_tests')">
     <PropertyGroup>
       <KysRuntimeBinDir>$(_ZVcpkgCurrentInstalledDir)$(_ZVcpkgConfigSubdir)bin\</KysRuntimeBinDir>

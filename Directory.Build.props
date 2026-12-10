@@ -1,7 +1,6 @@
 <Project>
   <PropertyGroup>
     <PreferredToolArchitecture>x64</PreferredToolArchitecture>
-    <ExternalIncludePath>$(ExternalIncludePath);$(MSBuildThisFileDirectory)mlcc</ExternalIncludePath>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
