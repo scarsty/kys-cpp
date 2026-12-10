@@ -11,7 +11,6 @@
 #include "ChessTalentUi.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
-#include "ExternalJsonFileTransfer.h"
 #include "Font.h"
 #include "GameSave.h"
 #include "GameUtil.h"
@@ -190,47 +189,11 @@ struct ScopedTitleArtHide
     co_await KysChess::showChessMessage(ui, title + "\n\n" + message);
 }
 
-std::string getSlotTitle(int slot)
-{
-    if (slot == Save::AutoSlot)
-    {
-        return "自動檔";
-    }
-    return std::format("進度{:02}", slot);
-}
-
-std::string getSlotSummary(int slot)
-{
-    auto filename = Save::getInstance()->getFilename(slot);
-    auto timestamp = filefunc::getFileTime(filename);
-    if (timestamp.empty())
-    {
-        timestamp = "-------------------";
-    }
-    return std::format("{}  {}", getSlotTitle(slot), timestamp);
-}
-
 }    // namespace
 
-TitleScene::TitleScene() : menu_({ "重新開始", "載入進度", "外部存檔", "更新日誌", "離開遊戲" })
+TitleScene::TitleScene()
 {
     setBackgroundPolicy(UiBackground::None);
-    menu_.setPosition(120, 520);
-    menu_.arrange(0, 0, 212, 0);
-    const std::array actionIcons{
-        KysChess::ChessUiStyle::Icon::Formation,
-        KysChess::ChessUiStyle::Icon::Load,
-        KysChess::ChessUiStyle::Icon::Transfer,
-        KysChess::ChessUiStyle::Icon::Book,
-        KysChess::ChessUiStyle::Icon::Close,
-    };
-    int actionIndex{};
-    for (auto& c : menu_.getChilds())
-    {
-        auto* btn = static_cast<Button*>(c.get());
-        btn->setFlatStyle(192, 56).setFlatIcon(actionIcons[actionIndex]).setFlatPrimary(actionIndex == 0);
-        ++actionIndex;
-    }
 }
 
 void TitleScene::drawBackground()
@@ -260,110 +223,6 @@ void TitleScene::drawBackground()
 
     // Version string below title
     Font::getInstance()->draw(GameUtil::VERSION(), 20, 10, h - 30, { 150, 150, 150, 255 }, 255);
-
-#ifdef __EMSCRIPTEN__
-    Font::getInstance()->draw("建議使用 Edge / Firefox / Chrome / Opera 瀏覽器", 16, 10, 10, { 180, 180, 180, 180 }, 255);
-#endif
-}
-
-UiTask<void> TitleScene::runExternalSaveFlow(UiFlow& ui)
-{
-    ScopedTitleArtHide hideTitleArt(hide_title_art_for_external_save_);
-    const int slot = co_await promptExternalSaveSlot(ui);
-    if (slot < 0)
-    {
-        co_return;
-    }
-
-    const int action = co_await promptExternalSaveAction(ui, slot);
-    if (action == 0)
-    {
-        co_await exportExternalSaveSlot(ui, slot);
-    }
-    else if (action == 1)
-    {
-        co_await importExternalSaveSlot(ui, slot);
-    }
-}
-
-UiTask<int> TitleScene::promptExternalSaveSlot(UiFlow& ui)
-{
-    const int result = co_await KysChess::runChessChoiceMenu(ui, "選擇要處理的存檔", { getSlotSummary(1), getSlotSummary(2), getSlotSummary(3), getSlotSummary(Save::AutoSlot) });
-    switch (result)
-    {
-    case 0:
-        co_return 1;
-    case 1:
-        co_return 2;
-    case 2:
-        co_return 3;
-    case 3:
-        co_return Save::AutoSlot;
-    default:
-        co_return -1;
-    }
-}
-
-UiTask<int> TitleScene::promptExternalSaveAction(UiFlow& ui, int slot)
-{
-    const int result = co_await KysChess::runChessChoiceMenu(ui, std::format("{} 外部存檔", getSlotTitle(slot)),
-                                                             { "匯出完整存檔 JSON", "匯入存檔／對戰 JSON", "取消" });
-    if (result == 2)
-    {
-        co_return -1;
-    }
-    co_return result;
-}
-
-UiTask<void> TitleScene::exportExternalSaveSlot(UiFlow& ui, int slot)
-{
-    std::string payload;
-    if (!Save::getInstance()->exportSlotJson(slot, payload))
-    {
-        co_await showMessageBox(ui, "外部存檔", std::format("{} 目前沒有可匯出的 JSON 存檔。", getSlotTitle(slot)), SDL_MESSAGEBOX_WARNING);
-        co_return;
-    }
-
-    const auto result = co_await ExternalJsonFileTransfer::exportJson(ui,
-                                                                      std::format("{} 匯出 JSON", getSlotTitle(slot)),
-                                                                      std::format("kys-save-{}.json", slot),
-                                                                      payload);
-    if (result.status == ExternalJsonTransferStatus::Error)
-    {
-        co_await showMessageBox(ui,
-                                "外部存檔",
-                                std::format("{} 匯出失敗。\n{}", getSlotTitle(slot), result.error),
-                                SDL_MESSAGEBOX_ERROR);
-    }
-}
-
-UiTask<void> TitleScene::importExternalSaveSlot(UiFlow& ui, int slot)
-{
-    auto transfer = co_await ExternalJsonFileTransfer::importJson(ui,
-                                                                  std::format("{} 匯入 JSON", getSlotTitle(slot)));
-    if (transfer.status == ExternalJsonTransferStatus::Cancelled)
-    {
-        co_return;
-    }
-    if (transfer.status == ExternalJsonTransferStatus::Error)
-    {
-        co_await showMessageBox(ui,
-                                "外部存檔",
-                                std::format("{} 匯入失敗。\n{}", getSlotTitle(slot), transfer.error),
-                                SDL_MESSAGEBOX_ERROR);
-        co_return;
-    }
-
-    if (!Save::getInstance()->importSlotJson(slot, transfer.text))
-    {
-        co_await showMessageBox(ui,
-                                "外部存檔",
-                                std::format(
-                                    "{} 匯入失敗，請確認內容是完整存檔或離線對戰 JSON。",
-                                    getSlotTitle(slot)),
-                                SDL_MESSAGEBOX_ERROR);
-        co_return;
-    }
 }
 
 namespace
@@ -377,10 +236,18 @@ UiTask<void> playGame(UiFlow& ui)
 }
 }    //namespace
 
-UiTask<void> TitleScene::act(UiFlow& ui, int r)
+UiTask<void> TitleScene::act(UiFlow& ui, Action action)
 {
     auto& view = *this;
-    if (r == 0)
+    if (action == Action::ContinueAutoSave)
+    {
+        if (co_await loadGame(ui, Save::AutoSlot))
+        {
+            co_await playGame(ui);
+        }
+        co_return;
+    }
+    if (action == Action::NewGame)
     {
         // Difficulty selection before entering the game
         ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
@@ -476,7 +343,7 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
         }
         co_await playGame(ui);
     }
-    if (r == 1)
+    if (action == Action::LoadSave)
     {
         ScopedTitleArtHide hideTitleArt(view.hide_title_art_for_external_save_);
         UISave loadMenu(UISave::Mode::Load);
@@ -485,16 +352,12 @@ UiTask<void> TitleScene::act(UiFlow& ui, int r)
             co_await playGame(ui);
         }
     }
-    if (r == 2)
-    {
-        co_await view.runExternalSaveFlow(ui);
-    }
-    if (r == 3)
+    if (action == Action::Changelog)
     {
         ChangelogView changelog(loadChangelogData());
         co_await ui.run(changelog);
     }
-    if (r == 4)
+    if (action == Action::Quit)
     {
         ui.requestShutdown();
         co_return;    // Let the application boundary shut down the session.
@@ -542,24 +405,71 @@ UiTask<void> TitleScene::run(UiFlow& ui)
 
     Audio::getInstance()->playMusic(16);
 
-#ifdef __EMSCRIPTEN__
-    bool hasAutoSave = Save::getInstance()->checkSaveFileExist(Save::AutoSlot);
-    if (hasAutoSave)
-    {
-        const int r = co_await KysChess::runChessChoiceMenu(ui, "檢測到自動存檔，是否繼續？",
-                                                            { "繼續棋局", "返回開頭" }, KysChess::ChessChoiceStyle::Confirmation);
-        if (r == 0)
-        {
-            if (co_await loadGame(ui, Save::AutoSlot))
-            {
-                co_await playGame(ui);
-            }
-        }
-    }
-#endif
+    std::optional<Action> focusedAction;
     for (;;)
     {
-        const int choice = co_await ui.run(view.menu_);
-        co_await view.act(ui, choice);
+        const bool hasAutoSave = Save::getInstance()->checkSaveFileExist(Save::AutoSlot);
+        struct MenuEntry
+        {
+            std::string label;
+            Action action;
+            KysChess::ChessUiStyle::Icon icon;
+        };
+        std::vector<MenuEntry> hero;
+        if (hasAutoSave)
+        {
+            hero.push_back({ "繼續棋局", Action::ContinueAutoSave, KysChess::ChessUiStyle::Icon::Play });
+        }
+        hero.push_back({ "開始新局", Action::NewGame, KysChess::ChessUiStyle::Icon::Formation });
+        hero.push_back({ "載入進度", Action::LoadSave, KysChess::ChessUiStyle::Icon::Load });
+#ifndef __EMSCRIPTEN__
+        hero.push_back({ "離開遊戲", Action::Quit, KysChess::ChessUiStyle::Icon::Close });
+#endif
+        std::vector<std::string> labels;
+        std::vector<Action> actions;
+        for (const auto& entry : hero)
+        {
+            labels.push_back(entry.label);
+            actions.push_back(entry.action);
+        }
+        labels.push_back("更新日誌");
+        actions.push_back(Action::Changelog);
+
+        MenuText menu(std::move(labels));
+        menu.setPosition(0, 0);
+        constexpr int buttonWidth = 200;
+        constexpr int buttonGap = 20;
+        const int heroCount = static_cast<int>(hero.size());
+        const int totalWidth = heroCount * buttonWidth + (heroCount - 1) * buttonGap;
+        const int startX = (Engine::getInstance()->getUIWidth() - totalWidth) / 2;
+        for (int i = 0; i < heroCount; ++i)
+        {
+            auto* btn = static_cast<Button*>(menu.getChild(i));
+            btn->setFlatStyle(buttonWidth, 56)
+                .setFlatIcon(hero[i].icon)
+                .setFlatPrimary(i == 0)
+                .setPosition(startX + i * (buttonWidth + buttonGap), 520);
+        }
+        const int versionWidth = Font::getTextDrawSize(GameUtil::VERSION()) * 20 / 2;
+        auto* changelogBtn = static_cast<Button*>(menu.getChild(heroCount));
+        changelogBtn->setFontSize(16)
+            .setFlatStyle(96, 30)
+            .setPosition(10 + versionWidth + 16, Engine::getInstance()->getUIHeight() - 35);
+
+        if (focusedAction)
+        {
+            const auto found = std::ranges::find(actions, *focusedAction);
+            if (found != actions.end())
+            {
+                menu.focusChild(static_cast<int>(found - actions.begin()));
+            }
+        }
+
+        const int choice = co_await ui.run(menu);
+        if (choice >= 0 && choice < static_cast<int>(actions.size()))
+        {
+            focusedAction = actions[choice];
+            co_await view.act(ui, actions[choice]);
+        }
     }
 }

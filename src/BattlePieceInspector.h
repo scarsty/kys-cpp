@@ -226,7 +226,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
         }
         rows.push_back({ .name = std::string(battleInspectorAttributeLabel(modifier.attribute)),
             .value = battleInspectorAttributeAmount(modifier.attribute, modifier.operation, modifier.amount),
-            .quantity = std::format("{}層", modifier.stackCount),
+            .quantity = modifier.stackCount > 1 ? std::format("{}層", modifier.stackCount) : std::string{},
             .remainingFrames = remaining(modifier),
             .source = source(modifier.binding.ownerUnitId),
             .detail = modifier.eventSourceUnitId >= 0 ? "限定對象：" + runtime.units.requireCore(modifier.eventSourceUnitId).name : "",
@@ -260,7 +260,7 @@ inline std::vector<BattlePieceEffectRow> battlePieceEffectRows(
                              modifier.perspective == DamageModifierPerspective::Outgoing ? "造成" : "承受",
                              channel),
             .value = amount,
-            .quantity = std::format("{}層", modifier.stackCount),
+            .quantity = modifier.stackCount > 1 ? std::format("{}層", modifier.stackCount) : std::string{},
             .remainingFrames = remaining(modifier),
             .source = source(modifier.binding.ownerUnitId),
             .detail = stage,

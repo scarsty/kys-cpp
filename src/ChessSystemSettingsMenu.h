@@ -45,8 +45,10 @@ private:
         { "音樂", &SystemSettingsData::musicVolume },
         { "音效", &SystemSettingsData::soundVolume },
     } };
-    UiChoice* speed_{ };
-    UiChoice* language_{ };
+    std::array<UiRegion*, 3> speedButtons_{ };
+    int speedIndex_{ };
+    std::array<UiRegion*, 2> languageButtons_{ };
+    int languageIndex_{ };
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     UiRegion* fullscreen_{ };
 #endif

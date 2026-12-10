@@ -1,4 +1,5 @@
 #pragma once
+#include "UiRegion.h"
 #include "UiScreen.h"
 #include <array>
 
@@ -14,7 +15,10 @@ public:
     explicit UISave(Mode mode);
 
 private:
+    void refreshDisplay();
     UiTask<void> selectSlot(UiFlow ui, int selection);
+    UiTask<void> exportSlot(UiFlow ui, int slot);
+    UiTask<void> importSlot(UiFlow ui, int slot);
     void draw() override;
 
     const Mode mode_;
@@ -25,5 +29,13 @@ private:
         std::string status;
     };
 
+    struct SlotRow
+    {
+        UiRegion* main{ };
+        UiRegion* exportButton{ };
+        UiRegion* importButton{ };
+    };
+
     std::array<SlotDisplay, 5> slotDisplay_{ };
+    std::array<SlotRow, 5> slotRows_{ };
 };

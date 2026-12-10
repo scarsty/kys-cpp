@@ -26,7 +26,7 @@ constexpr int summaryWidth = 240;
 
 UiRect resultsFooter(int width, int height)
 {
-    return {Spacing::gutter, height - 68, width - Spacing::gutter * 2, 60};
+    return {Spacing::gutter, height - 56, width - Spacing::gutter * 2, 48};
 }
 
 int textWidth(const std::string &text, int size)
@@ -140,6 +140,8 @@ void BattleStatsView::drawTeam(int side, UiRect frame)
         const std::array colors{gold, ink, context, sideColor, positive};
         for (std::size_t col = 0; col < values.size(); ++col)
         {
+            if (col >= 3 && values[col] == 0)
+                continue;
             const auto cell = columns.cell(rowFrame, col + 2);
             fittedText(std::to_string(values[col]), 16, cell.x, cell.y, cell.w - 10, colors[col], true);
         }
@@ -164,7 +166,6 @@ void BattleStatsView::drawTeam(int side, UiRect frame)
             const int itemX = equipment.x + slot * equipmentWidth;
             if (itemId < 0)
             {
-                font->draw("—", 14, itemX, smallTextY, muted);
                 continue;
             }
             asset("item", itemId, {itemX, smallTextY, 14, 14});
@@ -251,11 +252,9 @@ void BattleStatsView::draw()
     font->draw(durationText, 16, width - 28 - textWidth(durationText, 16), 16, gold);
     const int tableWidth = width - 44 - summaryWidth;
     const int summaryX = width - 16 - summaryWidth;
-    panel(16, 42, tableWidth, 18);
-    panel(summaryX, 42, summaryWidth, 18);
     font->draw("隊伍概覽", 14, summaryX + 12, 44, muted);
     const std::array<std::string, 11> headings{
-        "棋子", "星", "輸出", "DPS", "承傷", "擊殺", "治療", "剩餘生命", "裝備", "武學 · 傷害", "武學 · 傷害"};
+        "棋子", "星", "輸出", "DPS", "承傷", "擊殺", "治療", "剩餘生命", "裝備", "武學一 · 傷害", "武學二 · 傷害"};
     for (std::size_t col = 0; col < headings.size(); ++col)
     {
         const auto cell = columns.cell({ 26, 44, tableWidth, 18 }, col);
@@ -271,8 +270,7 @@ void BattleStatsView::draw()
         drawTeamSummary(side, {summaryX, y, summaryWidth, teamHeight});
     }
     panel(footer.x, footer.y, footer.w, footer.h);
-    font->draw("戰後總覽", 18, 96, footer.y + (footer.h - 18) / 2, gold);
-    font->draw("依輸出排序 · 羈絆為開戰陣容", 14, 200, footer.y + (footer.h - 14) / 2, muted);
+    font->draw("依輸出排序 · 羈絆為開戰陣容", 14, 96, footer.y + (footer.h - 14) / 2, muted);
     for (int action = 0; action < 2; ++action)
     {
         const auto rect = actionRect(action);

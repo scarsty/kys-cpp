@@ -168,17 +168,11 @@ inline void drawChessTalentFactTable(
 
     constexpr int padding = 8;
     const std::array<const char*, 3> headings = equipmentTable ? std::array{ "來源", "關卡", "獎勵內容" } : std::array{ "機制", "條件", "效果" };
-    std::array<Color, 3> headerColors{ Color{ 175, 235, 215, 255 }, Color{ 225, 215, 175, 255 }, Color{ 175, 215, 245, 255 } };
-    if (equipmentTable)
-    {
-        headerColors[0] = { 175, 215, 235, 255 };
-        headerColors[2] = { 215, 190, 245, 255 };
-    }
     const auto& columns = metrics.columns;
     for (int column = 0; column < 3; ++column)
     {
         const auto cell = columns.cell({ x, y + 5, pixelWidth, metrics.headerHeight }, column);
-        font->draw(headings[column], metrics.fontSize, cell.x + padding, cell.y, headerColors[column]);
+        font->draw(headings[column], metrics.fontSize, cell.x + padding, cell.y, ChessUiStyle::muted);
     }
 
     int rowY = y + metrics.headerHeight + 2;
@@ -187,12 +181,10 @@ inline void drawChessTalentFactTable(
         const auto& fact = presentation.facts[index];
         const int rowHeight = chessTalentFactRowHeight(fact, metrics.fontSize, columns);
         const auto accent = chessTalentFactAccent(fact.kind);
-        const Color rowFill = index % 2 == 0 ? Color{ 115, 98, 67, 24 } : Color{ 115, 98, 67, 8 };
-        UIRenderer::getInstance()->fillColor(rowFill, x + 1, rowY, pixelWidth - 2, rowHeight);
         UIRenderer::getInstance()->fillColor(accent, x + 1, rowY, 5, rowHeight);
 
         const std::array cells{ fact.category, fact.label, fact.value };
-        const std::array colors{ accent, Color{ 225, 225, 215, 255 }, accent };
+        const std::array colors{ accent, ChessUiStyle::muted, ChessUiStyle::ink };
         for (int column = 0; column < 3; ++column)
         {
             const auto cell = columns.cell({ x, rowY, pixelWidth, rowHeight }, column);

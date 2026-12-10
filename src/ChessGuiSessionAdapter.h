@@ -51,9 +51,15 @@ private:
     [[nodiscard]] UiTask<bool> runSystemMenu(UiFlow& ui);
     [[nodiscard]] UiTask<void> showEnemyReroll(UiFlow& ui);
     [[nodiscard]] UiTask<void> viewCombos(UiFlow& ui);
-    [[nodiscard]] UiTask<void> viewChessPool(UiFlow& ui);
-    [[nodiscard]] UiTask<void> viewNeigong(UiFlow& ui);
-    [[nodiscard]] UiTask<void> viewEffects(UiFlow& ui);
+    [[nodiscard]] UiTask<void> viewChessPool(UiFlow& ui,
+        std::vector<ChessSelectionHeaderTab> headerTabs = {}, std::optional<int>* selectedHeaderTab = nullptr,
+        ChessSelectionPosition* position = nullptr);
+    [[nodiscard]] UiTask<void> viewNeigong(UiFlow& ui,
+        std::vector<ChessSelectionHeaderTab> headerTabs = {}, std::optional<int>* selectedHeaderTab = nullptr,
+        ChessSelectionPosition* position = nullptr);
+    [[nodiscard]] UiTask<void> viewEffects(UiFlow& ui,
+        std::vector<ChessSelectionHeaderTab> headerTabs = {}, std::optional<int>* selectedHeaderTab = nullptr,
+        ChessSelectionPosition* position = nullptr);
     [[nodiscard]] UiTask<void> showGameGuide(UiFlow& ui);
     [[nodiscard]] UiTask<void> showSystemSettings(UiFlow& ui);
     [[nodiscard]] UiTask<void> chooseChallenge(UiFlow& ui, const ChessLegalActionDescriptor& descriptor);

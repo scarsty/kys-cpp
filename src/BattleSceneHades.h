@@ -116,6 +116,7 @@ private:
     void updateCameraControls();
     BattleLogViewModel makeInBattleLogModel() const;
     [[nodiscard]] UiTask<void> confirmBattleSurrender(UiFlow& ui);
+    [[nodiscard]] UiTask<void> openBattleLog(UiFlow ui);
     void applyBattleAdvance(KysChess::ChessAutomaticAdvanceResult advance);
     void cycleBattleSpeed();
     void togglePaperBattleView();
@@ -304,6 +305,7 @@ private:
     std::vector<Engine::SquareTextureDraw> status_bar_draws_;
     int inspected_unit_id_ = -1;
     bool inspector_pinned_{ };
+    bool inspector_hint_seen_ = false;
     BattleInspectorLayout inspector_layout_{ };
     std::vector<KysChess::ChessTermMark> inspector_durations_;
     std::optional<PointerIdentity> piece_pointer_;

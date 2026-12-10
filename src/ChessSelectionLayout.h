@@ -8,7 +8,7 @@ namespace KysChess
 
 enum class ChessSelectionLayout { Catalogue, ShortChoice, Talent, Overview, Tabbed, Command, Dialog };
 
-inline constexpr UiRect chessTalentSelectionTableFrame{ 336, 256, 908, 368 };
+inline constexpr UiRect chessTalentSelectionTableFrame{ 336, 256, 908, 382 };
 inline constexpr int chessTalentSelectionTableFontSize = 20;
 
 struct ChessSelectionHeaderNoteBounds

@@ -33,4 +33,5 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     std::span<const BattleScenePieceHitTarget> targets,
     int inspectedUnitId,
     BattleInspectorLayout& layout,
-    int uiWidth);
+    int uiWidth,
+    bool showIdleHint = true);

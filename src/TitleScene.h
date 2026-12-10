@@ -11,17 +11,18 @@ public:
     TitleScene();
 
 private:
-    [[nodiscard]] UiTask<void> act(UiFlow& ui, int r);
+    enum class Action
+    {
+        ContinueAutoSave,
+        NewGame,
+        LoadSave,
+        Changelog,
+        Quit,
+    };
+
+    [[nodiscard]] UiTask<void> act(UiFlow& ui, Action action);
 
     virtual void drawBackground() override;
 
-    MenuText menu_;
-
     bool hide_title_art_for_external_save_ = false;
-
-    [[nodiscard]] UiTask<void> runExternalSaveFlow(UiFlow& ui);
-    [[nodiscard]] UiTask<int> promptExternalSaveSlot(UiFlow& ui);
-    [[nodiscard]] UiTask<int> promptExternalSaveAction(UiFlow& ui, int slot);
-    [[nodiscard]] UiTask<void> exportExternalSaveSlot(UiFlow& ui, int slot);
-    [[nodiscard]] UiTask<void> importExternalSaveSlot(UiFlow& ui, int slot);
 };

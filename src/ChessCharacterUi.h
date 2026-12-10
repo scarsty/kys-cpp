@@ -127,7 +127,7 @@ inline UiRect drawChessCharacterEntry(const ChessCharacterEntry& entry, UiRect f
     }
     const auto color = entry.ultimate ? gold : entry.active ? positive :
                                                               ink;
-    const auto title = entry.title + (entry.ultimate && stacked ? " · 絕招" : "");
+    const auto title = entry.title;
     const auto& value = entry.value;
     const int valueSize = entry.imageGroup == "chess-synergies" ? size + 2 : size - 2;
     const int formIconSize = size;
@@ -246,7 +246,21 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
         }
         if (!state.expanded)
         {
-            drawChessCharacterStats(character, UiGeometry::takeTop(body, 56, 4), 4, 4, size);
+            const auto statsFrame = UiGeometry::takeTop(body, 56, 4);
+            const auto statList = chessCharacterStats(character.stats);
+            const int statCellW = statsFrame.w / 4;
+            for (int i = 0; i < 4; ++i)
+            {
+                const UiRect cell{ statsFrame.x + i * statCellW, statsFrame.y, statCellW - 4, statsFrame.h };
+                auto info = chessCharacterStatInfo(character, i, statList[i].first, statList[i].second);
+                const std::string tip = info.title + "\n" + info.description;
+                content.controls.push_back({ .frame = cell,
+                    .tooltip = tip,
+                    .infoIndex = i,
+                    .infoCard = std::move(info) });
+                auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
+                drawChessCharacterStatCell(character, statList[i], i, cell, size);
+            }
             const auto abilities = UiGeometry::takeTop(body, 86, 8);
             for (int i = 0; i < std::min(2, static_cast<int>(character.abilities.size())); ++i)
             {
@@ -261,9 +275,11 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
             {
                 const auto area = UiGeometry::gridCell(equipmentRow, slot, 2, 1, { 8, 0 });
                 auto equipment = character.equipment[slot];
-                const bool pick = character.equipmentEditable && equipment.id < 0;
-                content.controls.push_back({ .frame = area, .section = 2, .entry = slot, .tooltip = pick ? (slot == 0 ? "選擇武器" : "選擇防具") : equipment.id < 0 ? (slot == 0 ? "未裝備武器" : "未裝備防具") :
-                                                                                                                                                                      "查看裝備效果",
+                const bool pick = character.equipmentEditable;
+                content.controls.push_back({ .frame = area, .section = 2, .entry = slot,
+                    .tooltip = pick ? (equipment.id < 0 ? (slot == 0 ? "選擇武器" : "選擇防具") : (slot == 0 ? "更換武器" : "更換防具"))
+                                    : equipment.id < 0 ? (slot == 0 ? "未裝備武器" : "未裝備防具")
+                                                       : "查看裝備效果",
                     .equipmentSlot = pick ? std::optional(slot) : std::nullopt });
                 auto controlRecording = UIRenderer::getInstance()->record(content.controls.back().drawing);
                 if (equipment.id < 0)
@@ -447,8 +463,8 @@ inline ChessInspectorContent composeChessCharacterInspector(const ChessCharacter
                     if (selected.attackSpeed)
                     {
                         const auto speed = std::format("攻速 {:.2f}/秒", *selected.attackSpeed);
-                        auto speedFrame = UiGeometry::takeTop(body, 26, 8);
-                        speedFrame.w = displayTextAdvance(speed, Type::metadata) + 14;
+                        const int speedWidth = displayTextAdvance(speed, Type::metadata) + 12;
+                        const UiRect speedFrame{ x + width - navWidth - speedWidth - 4, heading.y + 30, speedWidth, 26 };
                         content.controls.push_back({.frame = speedFrame, .label = speed, .infoIndex = 100,
                             .infoCard = ChessInfoCardContent{.title = speed, .rows = selected.attackSpeedDetails}});
                     }

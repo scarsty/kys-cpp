@@ -12,17 +12,31 @@ namespace
 {
 using namespace KysChess::ChessUiStyle;
 constexpr UiRect frame{ 24, 24, 1232, 672 };
-constexpr UiRect body{ 48, 180, 1184, 428 };
+constexpr UiRect body{ 48, 132, 1184, 480 };
 constexpr UiRect viewport{ body.x, body.y, body.w - 20, body.h - 20 };
 constexpr int rowHeight = 28;
 constexpr int popupRowHeight = 40;
-constexpr std::array<UiRect, 7> controls{ { { 48, 124, 312, 44 }, { 372, 124, 312, 44 }, { 696, 124, 312, 44 }, { 1020, 124, 212, 44 }, { 48, 632, 200, 44 }, { 264, 632, 200, 44 }, { 1008, 632, 224, 44 } } };
+constexpr std::array<UiRect, 13> controls{ {
+    { 48, 80, 210, 40 },    // 0: Ally dropdown
+    { 266, 80, 210, 40 },   // 1: Enemy dropdown
+    { 488, 80, 74, 40 },    // 2: Category Any
+    { 568, 80, 74, 40 },    // 3: Damage
+    { 648, 80, 74, 40 },    // 4: Heal
+    { 728, 80, 74, 40 },    // 5: Status
+    { 808, 80, 74, 40 },    // 6: Cast
+    { 888, 80, 74, 40 },    // 7: Lifecycle
+    { 968, 80, 88, 40 },    // 8: BattleEnd
+    { 1136, 80, 96, 40 },   // 9: Reset
+    { 48, 632, 200, 44 },   // 10: Follow latest (live)
+    { 264, 632, 200, 44 },  // 11: Pause (live)
+    { 1008, 632, 224, 44 }, // 12: Close
+} };
 constexpr std::array categories{
     BattleLogEntryCategory::Any, BattleLogEntryCategory::Damage, BattleLogEntryCategory::Heal,
     BattleLogEntryCategory::Status, BattleLogEntryCategory::Cast,
     BattleLogEntryCategory::Lifecycle, BattleLogEntryCategory::BattleEnd
 };
-constexpr std::array categoryLabels{ "全部類型", "傷害", "治療", "狀態", "施放", "擊倒", "戰鬥結束" };
+constexpr std::array categoryLabels{ "全部", "傷害", "治療", "狀態", "施放", "擊倒", "結束" };
 
 Color segmentColor(KysChess::Battle::BattleLogTextTone tone)
 {
@@ -69,7 +83,7 @@ BattleLogView::BattleLogView(BattleLogViewModel model) : model_(std::move(model)
                 return activateControl(index);
             });
     }
-    actions_->focusChild(6);
+    actions_->focusChild(12);
     popupShield_ = addChild<UiRegion>(UiRect{ 0, 0, 1280, 720 });
     popupList_ = popupShield_->addChild<UiChoiceList>();
     popupShield_->onClick([this]
@@ -142,43 +156,35 @@ void BattleLogView::rebuildEntries()
         width = std::max(width, Font::getTextDrawSize(entry.plainText()) * 9 + 32);
     }
     body_->layout(viewport, { width, int(visible_.size()) * rowHeight + 16 });
+    const bool hasActiveFilter = filter_.allyUnitId >= 0 || filter_.enemyUnitId >= 0
+        || filter_.category != BattleLogEntryCategory::Any;
     for (int index = 0; index < actions_->getChildCount(); ++index)
     {
         auto& button = *actions_->getChild(index);
-        button.setVisible(model_.live || (index != 4 && index != 5)).setEnabled(!(index == 5 && model_.finished));
+        const bool visible = index == 9 ? hasActiveFilter : (model_.live || (index != 10 && index != 11));
+        button.setVisible(visible).setEnabled(visible && !(index == 11 && model_.finished));
     }
 }
 
 UiRect BattleLogView::popupFrame() const
 {
-    assert(popup_ >= 0 && popup_ < 3);
+    assert(popup_ >= 0 && popup_ < 2);
     return { controls[popup_].x, controls[popup_].y + controls[popup_].h + 4,
              controls[popup_].w, std::min(8, int(options_.size())) * popupRowHeight };
 }
 
 void BattleLogView::openFilter(int filter)
 {
+    assert(filter == 0 || filter == 1);
     popup_ = filter;
     options_.clear();
-    int selected{ };
-    if (filter < 2)
+    options_.emplace_back(-1, filter == 0 ? "全部我方" : "全部敵方");
+    const auto& rows = filter == 0 ? model_.allies : model_.enemies;
+    for (const auto& row : rows)
     {
-        options_.emplace_back(-1, filter == 0 ? "全部我方" : "全部敵方");
-        const auto& rows = filter == 0 ? model_.allies : model_.enemies;
-        for (const auto& row : rows)
-        {
-            options_.emplace_back(row.id, row.name);
-        }
-        selected = filter == 0 ? filter_.allyUnitId : filter_.enemyUnitId;
+        options_.emplace_back(row.id, row.name);
     }
-    else
-    {
-        for (std::size_t i = 0; i < categories.size(); ++i)
-        {
-            options_.emplace_back(static_cast<int>(categories[i]), categoryLabels[i]);
-        }
-        selected = static_cast<int>(filter_.category);
-    }
+    const int selected = filter == 0 ? filter_.allyUnitId : filter_.enemyUnitId;
     int popupSelection =
         int(std::ranges::find(options_, selected, [](const auto &option) { return option.first; }) - options_.begin());
     if (popupSelection == options_.size())
@@ -206,13 +212,9 @@ void BattleLogView::selectFilter(int option)
     {
         filter_.allyUnitId = id;
     }
-    else if (popup_ == 1)
-    {
-        filter_.enemyUnitId = id;
-    }
     else
     {
-        filter_.category = static_cast<BattleLogEntryCategory>(id);
+        filter_.enemyUnitId = id;
     }
     closeFilter();
     rebuildEntries();
@@ -220,22 +222,28 @@ void BattleLogView::selectFilter(int option)
 
 UiTask<void> BattleLogView::activateControl(int control)
 {
-    if (control < 3)
+    if (control < 2)
     {
         openFilter(control);
         co_return;
     }
+    if (control >= 2 && control <= 8)
+    {
+        filter_.category = categories[control - 2];
+        rebuildEntries();
+        co_return;
+    }
     switch (control)
     {
-    case 3:
+    case 9:
         setFilter({ });
         break;
-    case 4:
+    case 10:
         setFollowLatest(!followingLatest());
         break;
-    case 5:
+    case 11:
         break;
-    case 6:
+    case 12:
         co_await complete(0);
         break;
     }
@@ -246,35 +254,42 @@ void BattleLogView::draw()
     using namespace KysChess::ChessUiStyle;
     UIRenderer::getInstance()->fillColor(canvasScrim, 0, 0, 1280, 720);
     panel(frame.x, frame.y, frame.w, frame.h, model_.live ? panelFill : modalFill);
-    label(model_.title.empty() ? "本場戰鬥日誌" : model_.title, 24, 48, 44, gold, 1184);
-    label(std::format("{} · {}（{}） · {} 筆記錄", model_.resultText,
-        KysChess::BattleTerms::formatBattleSeconds(model_.totalFrames),
-        KysChess::BattleTerms::formatBattleFrames(model_.totalFrames), visible_.size()),
-          16, 48, 84, muted, 1184);
+    const std::string title = model_.title.empty() ? "本場戰鬥日誌" : model_.title;
+    label(title, 24, 48, 38, gold, 600);
+    const std::string summary = std::format("{} · {} · {} 筆", model_.resultText,
+        KysChess::BattleTerms::formatBattleSeconds(model_.totalFrames), visible_.size());
+    const int summaryWidth = Font::getTextDrawSize(summary) * 16 / 2;
+    label(summary, 16, frame.x + frame.w - 24 - summaryWidth, 44, muted, summaryWidth + 8);
     auto roleLabel = [&](const auto& rows, int id, const std::string& fallback)
     {
         const auto found = std::ranges::find(rows, id, &BattleLogRoleFilterRow::id);
         return found == rows.end() ? fallback : found->name;
     };
-    const std::array<std::string, 7> labels{"我方：" + roleLabel(model_.allies, filter_.allyUnitId, "全部"),
-                                            "敵方：" + roleLabel(model_.enemies, filter_.enemyUnitId, "全部"),
-                                            categoryLabels[static_cast<std::size_t>(filter_.category)],
-                                            "重設篩選",
-                                            followingLatest() ? "✓ 追蹤最新" : "追蹤最新",
-                                            model_.paused ? "繼續戰鬥" : "暫停戰鬥",
-                                            model_.live ? "關閉日誌" : "返回總覽"};
+    const std::array<std::string, 13> labels{
+        "我方：" + roleLabel(model_.allies, filter_.allyUnitId, "全部") + " ▾",
+        "敵方：" + roleLabel(model_.enemies, filter_.enemyUnitId, "全部") + " ▾",
+        categoryLabels[0], categoryLabels[1], categoryLabels[2], categoryLabels[3],
+        categoryLabels[4], categoryLabels[5], categoryLabels[6],
+        "重設",
+        followingLatest() ? "✓ 追蹤最新" : "追蹤最新",
+        model_.paused ? "繼續戰鬥" : "暫停戰鬥",
+        model_.live ? "關閉日誌" : "返回總覽",
+    };
     for (int index = 0; index < controls.size(); ++index)
     {
-        if ((index == 4 || index == 5) && !model_.live)
+        auto& region = static_cast<UiRegion&>(*actions_->getChild(index));
+        if (!region.getVisible())
         {
             continue;
         }
-        auto state = static_cast<UiRegion&>(*actions_->getChild(index)).interaction();
-        state.selected = index == 4 && followingLatest();
+        auto state = region.interaction();
+        state.selected = (index >= 2 && index <= 8 && filter_.category == categories[index - 2])
+            || (index == 10 && followingLatest());
         if (popup_ >= 0)
             state.focused = false;
         controlSurface(controls[index], state);
-        controlLabel(controls[index], labels[index], 18, state.disabled ? muted : ink);
+        const int fontSize = index >= 2 && index <= 9 ? 16 : 18;
+        controlLabel(controls[index], labels[index], fontSize, state.disabled ? muted : ink);
     }
     panel(body.x, body.y, body.w, body.h, quietFill);
     auto* renderer = UIRenderer::getInstance();

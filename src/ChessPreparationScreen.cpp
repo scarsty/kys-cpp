@@ -442,58 +442,81 @@ void ChessPreparationScreen::rebuild(std::string focus)
 void ChessPreparationScreen::header()
 {
     panel({16, 12, w_ - 32, 60});
-    text("整備", 32, 28, 26, gold);
-    text(observation_.campaignComplete ? "通關"
-        : std::format("{} / {} 關", observation_.fight + 1, session_.content().balance().totalFights),
-        102, 33, 18, observation_.campaignComplete ? positive : ink);
-    button("economy", { 220, 20, 100, 44 }, std::to_string(observation_.money), [this]
+    const std::string stageText = observation_.campaignComplete
+        ? std::format("通關 · {}", chessDifficultyDisplayName(observation_.difficulty))
+        : std::format("{}/{} 關 · {}", observation_.fight + 1, session_.content().balance().totalFights,
+              chessDifficultyDisplayName(observation_.difficulty));
+    const Color stageColor = observation_.campaignComplete ? positive
+        : observation_.difficulty == Difficulty::Hard ? negative
+        : observation_.difficulty == Difficulty::Easy ? positive : gold;
+    button("difficulty", { 24, 20, 168, 44 }, stageText, [this]
+        {
+            navigate(View::Information, -1, "difficulty");
+        },
+        { .tooltip = "查看本局進度與難度", .color = stageColor, .icon = Icon::Mountain, .iconSize = 24 });
+    button("economy", { 200, 20, 100, 44 }, std::to_string(observation_.money), [this]
         {
             navigate(View::Information, -1, "economy");
         },
         { .tooltip = "查看金幣、利息與勝利收入", .color = gold, .icon = Icon::Coin });
-    icon(Icon::Right, {308, 36, 12, 12}, muted);
-    auto& level = button("level", { 328, 20, 246, 44 }, { }, [this]
+    icon(Icon::Right, {288, 36, 12, 12}, muted);
+    auto& level = button("level", { 308, 20, 246, 44 }, { }, [this]
         {
             navigate(View::Information, -1, "level");
         },
         { .tooltip = "查看經驗、修練與商店機率" });
     {
         auto recording = UIRenderer::getInstance()->record(level.content);
-        icon(Icon::Cultivation, { 336, 29, 26, 26 });
-        text(std::format("等級 {}", observation_.level + 1), 372, 31, 20, context);
-        text(observation_.level < session_.content().balance().maxLevel ? std::format("經驗 {} / {}", observation_.experience, observation_.experienceForNextLevel) : "已滿級", 458, 34, 16, positive);
-        icon(Icon::Right, { 560, 36, 12, 12 }, muted);
+        icon(Icon::Cultivation, { 316, 29, 26, 26 });
+        text(std::format("等級 {}", observation_.level + 1), 352, 31, 20, context);
+        text(observation_.level < session_.content().balance().maxLevel ? std::format("經驗 {} / {}", observation_.experience, observation_.experienceForNextLevel) : "已滿級", 438, 34, 16, positive);
+        icon(Icon::Right, { 540, 36, 12, 12 }, muted);
     }
-    const int x = w_ - 698;
-    button("difficulty", { x, 20, 104, 44 }, chessDifficultyDisplayName(observation_.difficulty), [this]
-        {
-            navigate(View::Information, -1, "difficulty");
-        },
-        { .tooltip = "查看本局難度", .color = observation_.difficulty == Difficulty::Hard ? negative : observation_.difficulty == Difficulty::Easy ? positive :
-                                                                                                                                                     gold,
-            .icon = Icon::Mountain });
-    button("talent", { x + 112, 20, 116, 44 }, observation_.talentName, [this]
+    const int x = 570;
+    button("talent", { x, 20, 124, 44 }, observation_.talentName, [this]
         {
             navigate(View::Information, -1, "talent");
         },
         { .tooltip = "查看天賦說明與效果", .icon = Icon::Spark });
-    button("neigongs", { x + 236, 20, 72, 44 }, std::to_string(observation_.obtainedNeigongIds.size()), [this]
+    button("neigongs", { x + 132, 20, 72, 44 }, std::to_string(observation_.obtainedNeigongIds.size()), [this]
         {
             navigate(View::Neigongs);
         },
         { .tooltip = "已獲得內功與效果", .icon = Icon::Book });
     const int remainingBans = std::max(0, observation_.maximumBanCount - static_cast<int>(observation_.bans.size()));
-    button("bans", { x + 316, 20, 142, 44 }, std::format("禁({})", remainingBans), [this](UiFlow ui)
+    button("bans", { x + 212, 20, 136, 44 }, std::format("禁({})", remainingBans), [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::ManageBans);
         },
         { .tooltip = "管理已見角色的永久封禁；括號內為剩餘名額", .icon = Icon::Ban });
-    button("collapse", { x + 466, 20, 100, 44 }, "", resultAction(0), { .tooltip = "收起整備，欣賞擂鼓山；Q 再次開啟", .icon = Icon::Collapse });
-    button("system", { x + 574, 20, 92, 44 }, "", [this](UiFlow ui)
+    // Compact right-aligned utility cluster keeps 1-click access without crowding the footer.
+    constexpr int iconW = 44;
+    constexpr int iconGap = 6;
+    const int utilRight = w_ - 24;
+    button("system", { utilRight - iconW, 20, iconW, 44 }, "", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::OpenSystemMenu);
         },
-        { .tooltip = "系統選單", .icon = Icon::Sliders });
+        { .tooltip = "系統選單", .icon = Icon::Sliders, .iconSize = 24 });
+    button("collapse", { utilRight - 2 * iconW - iconGap, 20, iconW, 44 }, "", resultAction(0),
+        { .tooltip = "收起整備，欣賞擂鼓山；Q 再次開啟", .icon = Icon::Collapse, .iconSize = 24 });
+    button("guide", { utilRight - 3 * iconW - 2 * iconGap, 20, iconW, 44 }, "", [this]
+        {
+            clearPointerInteraction();
+            guideStep_ = 0;
+            rebuild();
+        },
+        { .tooltip = "重看操作導覽", .icon = Icon::Help, .iconSize = 24 });
+    button("load", { utilRight - 4 * iconW - 3 * iconGap, 20, iconW, 44 }, "", [this](UiFlow ui)
+        {
+            return openMenu(ui, ChessContextMenuAction::LoadProgress);
+        },
+        { .tooltip = "讀檔", .icon = Icon::Load, .iconSize = 24 });
+    button("save", { utilRight - 5 * iconW - 4 * iconGap, 20, iconW, 44 }, "", [this](UiFlow ui)
+        {
+            return openMenu(ui, ChessContextMenuAction::SaveProgress);
+        },
+        { .tooltip = "存檔", .icon = Icon::Save, .iconSize = 24 });
 }
 
 void ChessPreparationScreen::pieceCard(const ChessSessionPiece& piece, UiRect frame, bool compact)
@@ -781,13 +804,6 @@ void ChessPreparationScreen::roster()
             rebuild();
         },
         { .tooltip = "開啟後單擊上陣或下陣；目的地滿員時無法移動；關閉則單擊查看、雙擊移動", .selected = singleClickMovement_, .icon = Icon::Transfer });
-    button("guide", { bench_.x + 244, bench_.y + 4, 46, 40 }, "", [this]
-        {
-            clearPointerInteraction();
-            guideStep_ = 0;
-            rebuild();
-        },
-        { .tooltip = "重看購買、調度與常用按鈕的操作導覽", .icon = Icon::Help });
     button("bench-names", { bench_.x + bench_.w - 58, bench_.y + 4, 46, 40 }, "", [this]
         {
             benchNames_ = !benchNames_;
@@ -1010,6 +1026,10 @@ void ChessPreparationScreen::pieceInspector()
         auto& target = button(std::format("character-control:{}", i), area, control.label, activate,
             { .tooltip = control.tooltip, .selected = control.selected, .treatment = treatment,
                 .color = control.infoCard ? context : ink, .icon = control.icon });
+        if (piece && control.equipmentSlot)
+        {
+            target.equipmentId = *control.equipmentSlot == 0 ? piece->weaponInstanceId : piece->armorInstanceId;
+        }
         target.infoCard = std::move(control.infoCard);
         target.content = std::move(drawing);
     }
@@ -1203,6 +1223,16 @@ void ChessPreparationScreen::equipmentInspector()
             },
             { .tooltip = item->name, .selected = equipmentId_ == equipment.instanceId, .treatment = Treatment::Surface });
         equipmentControl.equipmentId = equipment.instanceId;
+        if (target && equipment.assignedChessInstanceId != target->instanceId)
+        {
+            equipmentControl.shortcut = [this, id = equipment.instanceId](UiFlow ui)
+            {
+                auto action = simpleAction(ChessActionType::Equip);
+                action.equipmentInstanceId = id;
+                action.targetChessInstanceId = selection_.instanceId;
+                requestAction(ui, action, "已裝備");
+            };
+        }
         auto recording = UIRenderer::getInstance()->record(equipmentControl.content);
         image("item", item->id, {frame.x + 8, frame.y + 4, frame.w - 16, 28});
         text(item->name, frame.x + 4, frame.y + 34, 16, chessRewardTierColor(definition->tier), frame.w - 8);
@@ -1453,46 +1483,36 @@ void ChessPreparationScreen::footer()
     panel(footer_);
     if (warningHeight > 0)
         text("出戰加成已失效；恢復羈絆或減少出戰人數後即可開戰", footer_.x + 16, footer_.y + 4, 16, negative);
-    constexpr int navigationWidth = 108;
+    constexpr int navigationWidth = 120;
     const auto slot = [y](int index)
     {
-        return UiRect{ 112 + index * (navigationWidth + 8), y + 4, navigationWidth, 44 };
+        return UiRect{ 112 + index * (navigationWidth + 10), y + 4, navigationWidth, 44 };
     };
     button("expedition", slot(0), "遠征", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::ShowExpeditionChallenge);
         },
-        { .tooltip = observation_.deploymentReadinessReason.empty() ? "遠征挑戰" : observation_.deploymentReadinessReason, .enabled = observation_.deploymentReadinessReason.empty(), .icon = Icon::Expedition });
-    button("equipment", slot(1), "包", [this]
+        { .tooltip = observation_.deploymentReadinessReason.empty() ? "遠征挑戰" : observation_.deploymentReadinessReason, .enabled = observation_.deploymentReadinessReason.empty(), .icon = Icon::Expedition, .iconSize = 24 });
+    button("equipment", slot(1), "裝備", [this]
         {
             navigate(View::Equipment);
         },
-        { .tooltip = "裝備行囊", .icon = Icon::Bag });
-    button("overview", slot(2), "鑑", [this](UiFlow ui)
+        { .tooltip = "裝備行囊", .icon = Icon::Bag, .iconSize = 24 });
+    button("overview", slot(2), "圖鑑", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::OpenOverviewMenu);
         },
-        { .tooltip = "圖鑑", .icon = Icon::Catalog });
-    button("offline", slot(3), "演", [this](UiFlow ui)
+        { .tooltip = "羈絆、棋子、內功與效果圖鑑", .icon = Icon::Catalog, .iconSize = 24 });
+    button("offline", slot(3), "離線", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::OpenOfflineBattle);
         },
-        { .tooltip = observation_.deploymentReadinessReason.empty() ? "離線對戰" : observation_.deploymentReadinessReason, .enabled = observation_.deploymentReadinessReason.empty(), .icon = Icon::Duel });
-    button("reroll-enemy", slot(4), "改", [this](UiFlow ui)
+        { .tooltip = observation_.deploymentReadinessReason.empty() ? "離線對戰" : observation_.deploymentReadinessReason, .enabled = observation_.deploymentReadinessReason.empty(), .icon = Icon::Duel, .iconSize = 24 });
+    button("reroll-enemy", slot(4), "改命", [this](UiFlow ui)
         {
             return openMenu(ui, ChessContextMenuAction::RerollBattleSeed);
         },
-        { .tooltip = "逆天改命：重抽下場敵軍，地圖可能不變", .icon = Icon::Dice });
-    button("save", slot(5), "存", [this](UiFlow ui)
-        {
-            return openMenu(ui, ChessContextMenuAction::SaveProgress);
-        },
-        { .tooltip = "存檔", .icon = Icon::Save });
-    button("load", slot(6), "讀", [this](UiFlow ui)
-        {
-            return openMenu(ui, ChessContextMenuAction::LoadProgress);
-        },
-        { .tooltip = "讀檔", .icon = Icon::Load });
+        { .tooltip = "逆天改命：重抽下場敵軍，地圖可能不變", .icon = Icon::Dice, .iconSize = 24 });
     button("battle", { w_ - 304, y + 4, 176, 44 }, observation_.campaignComplete ? "已通關 · 遠征" : "進入戰鬥", [this](UiFlow ui)
         {
             return openMenu(ui, observation_.campaignComplete ? ChessContextMenuAction::ShowExpeditionChallenge : ChessContextMenuAction::EnterBattle);
@@ -1538,7 +1558,7 @@ void ChessPreparationScreen::guide()
         "下方就是真正的商店；點肖像查看資料，點金幣價格直接購買\n有出戰空位時自動上陣，否則留在候補；這裡的操作會使用本局金幣",
         "單擊查看、雙擊移動；點候補列箭頭開啟單擊模式後，點棋子即可移動\n出戰或候補已滿時無法移入；先騰出目的地空位，再移動棋子",
         "刷新圖示旁的 $ 是花費；手機點兩下確認刷新；鎖頭亮起時，下一關保留這批棋子\n可以直接操作下方的真實按鈕，也可以按下一步繼續",
-        "下方「包」是裝備行囊，「存／讀」是存讀檔；手機長按圖示查看說明，放開不執行\n右側「進入戰鬥」開始出戰；候補列的問號可重新開啟導覽"};
+        "下方「裝備」是裝備行囊，「圖鑑」查看羈絆與棋子；手機長按圖示查看說明，放開不執行\n右側「進入戰鬥」開始出戰；上方右側提供存讀檔與重看導覽" };
     text(titles[guideStep_], popup.x + 24, popup.y + 18, 24, gold);
     text(std::format("{} / 4", guideStep_ + 1), popup.x + popup.w - 118, popup.y + 22, 18, muted);
     button(*guide_, "guide-dismiss", { popup.x + popup.w - 52, popup.y + 10, 40, 40 }, "", [this]

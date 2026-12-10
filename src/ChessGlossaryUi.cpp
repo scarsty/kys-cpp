@@ -60,7 +60,8 @@ struct DefinitionCard
     std::vector<ChessTermMark> marks;
     UIRenderer::Drawing drawing;
 
-    DefinitionCard(const ChessInfoCardContent& content, UiRect anchor, std::span<const ChessGlossaryTopic> visited = {})
+    DefinitionCard(const ChessInfoCardContent& content, UiRect anchor,
+        std::span<const ChessGlossaryTopic> visited = {}, bool closable = false, bool hasBack = false)
     {
         constexpr int width = 360;
         auto rows = content.rows;
@@ -82,7 +83,10 @@ struct DefinitionCard
         tooltipSurface(frame);
         const int x = frame.x + Spacing::gutter;
         const int y = frame.y + Spacing::gutter;
-        label(content.title, Type::sectionTitle, x, y, content.titleColor, width - Spacing::gutter - 48);
+        const int leftInset = hasBack ? 36 : 0;
+        const int rightReserve = closable ? 48 : Spacing::gutter;
+        label(content.title, Type::sectionTitle, x + leftInset, y, content.titleColor,
+            width - Spacing::gutter - leftInset - rightReserve);
         for (const auto& row : body.lines)
         {
             auto links = drawChessTermLine(row, x + row.indentPixels, y + Type::sectionTitle + Spacing::gap + row.y,
@@ -98,35 +102,86 @@ class GlossaryView : public UiScreen<int>
 {
 public:
     GlossaryView(const ChessInfoCardContent& content, UiRect anchor, bool keyboard,
-        const std::vector<ChessGlossaryTopic>& visited) : card_(content, anchor, visited)
+        const std::vector<ChessGlossaryTopic>& visited) : anchor_(anchor)
     {
         setBackgroundPolicy(UiBackground::PreviousScreen);
         setKeyboardFocusMode(keyboard);
         addChild<UiCanvasRegion>()->onClick(resultAction(0));
-        auto* controls = addChild<UiFocusGroup>();
-        const auto frame = card_.frame;
-        close_ = controls->addChild<UiRegion>(UiRect{frame.x + frame.w - 48, frame.y + 4, 44, 44});
-        close_->onClick(resultAction(0));
-        for (const auto& mark : card_.marks)
-        {
-            auto* link = controls->addChild<UiRegion>(mark.frame);
-            links_.push_back({mark.topic, link});
-            link->onClick([link, mark, visited](UiFlow ui) -> UiTask<void>
+        controls_ = addChild<UiFocusGroup>();
+        history_.push_back({content, visited});
+        rebuildCard();
+        onBack([this] -> UiTask<void>
+            {
+                if (history_.size() > 1)
                 {
-                    auto path = visited;
-                    path.push_back(mark.topic);
-                    GlossaryView nested(topicInfo(mark.topic), mark.frame, link->hasKeyboardFocus(), path);
-                    co_await ui.run(nested);
-                });
-        }
-        onBack(resultAction(0));
-        close_->focus();
+                    history_.pop_back();
+                    rebuildCard(history_.back().focusedTopic);
+                }
+                else
+                {
+                    co_await complete(0);
+                }
+            });
     }
 
 private:
+    struct Entry
+    {
+        ChessInfoCardContent content;
+        std::vector<ChessGlossaryTopic> visited;
+        std::optional<ChessGlossaryTopic> focusedTopic;
+    };
+
+    void rebuildCard(std::optional<ChessGlossaryTopic> focusTopic = std::nullopt)
+    {
+        controls_->clearChilds();
+        links_.clear();
+        back_ = nullptr;
+        const auto& current = history_.back();
+        const bool hasBack = history_.size() > 1;
+        card_.emplace(current.content, anchor_, current.visited, true, hasBack);
+        const auto frame = card_->frame;
+        if (hasBack)
+        {
+            back_ = controls_->addChild<UiRegion>(UiRect{frame.x + 8, frame.y + 6, 36, 36});
+            back_->onClick([this]
+                {
+                    history_.pop_back();
+                    rebuildCard(history_.back().focusedTopic);
+                });
+        }
+        close_ = controls_->addChild<UiRegion>(UiRect{frame.x + frame.w - 48, frame.y + 4, 44, 44});
+        close_->onClick(resultAction(0));
+        UiRegion* restoredFocus{};
+        for (const auto& mark : card_->marks)
+        {
+            auto* link = controls_->addChild<UiRegion>(mark.frame);
+            links_.push_back({mark.topic, link});
+            if (focusTopic && !restoredFocus && mark.topic == *focusTopic)
+            {
+                restoredFocus = link;
+            }
+            link->onClick([this, topic = mark.topic]
+                {
+                    history_.back().focusedTopic = topic;
+                    auto path = history_.back().visited;
+                    path.push_back(topic);
+                    history_.push_back({topicInfo(topic), std::move(path)});
+                    rebuildCard();
+                });
+        }
+        (restoredFocus ? restoredFocus : close_)->focus();
+    }
+
     void draw() override
     {
-        card_.draw();
+        card_->draw();
+        if (back_)
+        {
+            auto style = back_->interaction();
+            style.quiet = true;
+            controlButton(back_->bounds(), {}, Type::body, style, Icon::Left, ink, 18, muted);
+        }
         auto style = close_->interaction();
         style.quiet = true;
         controlButton(close_->bounds(), {}, Type::body, style, Icon::Close, ink, 18, muted);
@@ -142,7 +197,11 @@ private:
             drawChessTermPreview(links_, hoverTarget(pointer.logicalPointerUiPosition()));
     }
 
-    DefinitionCard card_;
+    UiRect anchor_{};
+    UiFocusGroup* controls_{};
+    std::vector<Entry> history_;
+    std::optional<DefinitionCard> card_;
+    UiRegion* back_{};
     UiRegion* close_{};
     std::vector<ChessTermTarget> links_;
 };
@@ -176,8 +235,9 @@ std::vector<ChessTermMark> drawChessTermLine(const PanelTextPhysicalLine& line, 
         const auto accent = topicColor(term.topic);
         drawRun(text.substr(term.start, term.end - term.start), accent);
         const int bottom = y + line.fontSize;
+        const Color underline{accent.r, accent.g, accent.b, 115};
         for (int dot = start + 1; dot < left - 2; dot += 5)
-            renderer->drawLine(accent, {float(dot), float(bottom)}, {float(dot + 2), float(bottom)});
+            renderer->drawLine(underline, {float(dot), float(bottom)}, {float(dot + 2), float(bottom)});
         marks.push_back({term.topic, {start, y, left - start, line.fontSize + 1},
             static_cast<int>(line.sourceRow), static_cast<int>(line.sourceOffset + term.start)});
         cursor = term.end;

@@ -221,17 +221,27 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
     return item;
 }
 
-[[nodiscard]] UiTask<void> runComboOverview(UiFlow& ui, std::vector<ChessSelectionItem> items, int selected, const std::string& title)
+[[nodiscard]] UiTask<void> runComboOverview(UiFlow& ui, std::vector<ChessSelectionItem> items, int selected, const std::string& title,
+    std::vector<ChessSelectionHeaderTab> headerTabs = {}, std::optional<int>* selectedHeaderTab = nullptr)
 {
     ChessSelectionScreen screen(title, std::move(items));
     screen.setOverviewMode();
     screen.setBrowseOnly(true);
     screen.setSelectedItem(selected);
+    if (!headerTabs.empty())
+    {
+        screen.setHeaderTabs(std::move(headerTabs));
+    }
     co_await ui.run(screen);
+    if (selectedHeaderTab)
+    {
+        *selectedHeaderTab = screen.selectedHeaderTab();
+    }
 }
 }
 
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId)
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId,
+    std::vector<ChessSelectionHeaderTab> headerTabs, std::optional<int>* selectedHeaderTab)
 {
     const ChessComboBrowseData source{ .content = &content, .state = &state };
     std::vector<ChessSelectionItem> items;
@@ -251,7 +261,8 @@ ChessSelectionItem comboOverviewItem(const ChessComboBrowseData& source, const C
         auto item = comboOverviewItem(source, metadata, deployedRoles, bonusNote);
         items.push_back(std::move(item));
     }
-    co_await runComboOverview(ui, std::move(items), selected, "羈絆一覽");
+    co_await runComboOverview(ui, std::move(items), selected, headerTabs.empty() ? "羈絆一覽" : "圖鑑",
+        std::move(headerTabs), selectedHeaderTab);
 }
 
 [[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessComboBrowseData& source, int comboId)

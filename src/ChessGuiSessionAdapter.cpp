@@ -89,6 +89,8 @@ struct SessionMenuData
     std::string headerNote;
     ChessSelectionPosition* position{};
     std::optional<ChessSelectionLineupPanel> lineup;
+    std::vector<ChessSelectionHeaderTab> headerTabs;
+    std::optional<int>* selectedHeaderTab{};
 };
 
 const char* tierLabel(int tier)
@@ -678,9 +680,17 @@ ChessSelectionLineupPanel buildRewardLineupContext(const ChessGameSession& sessi
     }
     ChessSelectionScreen menu(title, data.cards);
     configureSelection(menu, data);
+    if (!data.headerTabs.empty())
+    {
+        menu.setHeaderTabs(data.headerTabs);
+    }
     menu.setExitable(exitable);
     menu.setDetailRenderer(std::move(detailRenderer));
     const int result = co_await ui.run(menu);
+    if (data.selectedHeaderTab)
+    {
+        *data.selectedHeaderTab = menu.selectedHeaderTab();
+    }
     if (data.position)
     {
         *data.position = menu.position();
@@ -1738,52 +1748,7 @@ UiTask<bool> ChessGuiSessionAdapter::chooseForcedBans(UiFlow& ui)
 
 UiTask<void> ChessGuiSessionAdapter::showEquipmentMenu(UiFlow& ui)
 {
-    const bool legendaryUnlocked = ChessManagementRules::legendaryShopUnlocked(session_.state(), session_.content());
-    if (!legendaryUnlocked)
-    {
-        co_await showEquipmentInventory(ui);
-        co_return;
-    }
-    ChessSelectionPosition position;
-    for (;;)
-    {
-        const auto items = buildChessEquipmentMenu(legendaryUnlocked);
-        SessionMenuData data;
-        data.position = &position;
-        data.commandMode = true;
-        for (const auto& item : items)
-        {
-            const bool legendary = item.action == ChessContextMenuAction::BuyLegendaryEquipment;
-            data.cards.push_back({
-                .title = item.label + (legendary ? std::format(" ${}", session_.content().balance().legendaryShop.price) : ""),
-                .image = chessSelectionIcon(ChessUiStyle::Icon::Book),
-                .accent = legendary ? Color{255, 140, 255, 255} : ChessUiStyle::ink,
-                .key = std::format("command:{}", static_cast<int>(item.action)),
-            });
-        }
-        const int selected = co_await runSelection(ui, std::format("裝備管理　${}", session_.state().money), data);
-        if (selected < 0)
-        {
-            co_return;
-        }
-        switch (items[selected].action)
-        {
-        case ChessContextMenuAction::ShowEquipmentInventory:
-            co_await showEquipmentInventory(ui);
-            break;
-        case ChessContextMenuAction::BuyLegendaryEquipment:
-        {
-            if (co_await openPreparationCommand(ui, items[selected].action))
-            {
-                co_return;
-            }
-            break;
-        }
-        default:
-            assert(false);
-            co_return;
-        }
-    }
+    co_await showEquipmentInventory(ui);
 }
 
 UiTask<void> ChessGuiSessionAdapter::showEquipmentInventory(UiFlow& ui)
@@ -1834,7 +1799,22 @@ UiTask<void> ChessGuiSessionAdapter::showEquipmentInventory(UiFlow& ui)
             card.subtitle = !row.owned ? "未持有" : instance && instance->assignedChessInstanceId >= 0 ? "已裝備" : "行囊";
             data.cards.push_back(std::move(card));
         }
+        std::optional<int> headerTab;
+        if (ChessManagementRules::legendaryShopUnlocked(session_.state(), session_.content()))
+        {
+            data.headerTabs.push_back({
+                .label = std::format("神兵商店 ${}", session_.content().balance().legendaryShop.price),
+                .value = 1,
+                .icon = ChessUiStyle::Icon::Sword,
+            });
+            data.selectedHeaderTab = &headerTab;
+        }
         const int selected = co_await runSelection(ui, "裝備一覽", data);
+        if (headerTab && *headerTab == 1)
+        {
+            co_await openPreparationCommand(ui, ChessContextMenuAction::BuyLegendaryEquipment);
+            continue;
+        }
         if (selected < 0)
         {
             co_return;
@@ -1936,31 +1916,41 @@ UiTask<void> ChessGuiSessionAdapter::chooseLegendary(UiFlow& ui, const ChessLega
 
 UiTask<void> ChessGuiSessionAdapter::showOverviewMenu(UiFlow& ui)
 {
-    const auto items = buildChessOverviewMenu();
-    ChessSelectionPosition position;
+    int activeTab = 0;
+    std::array<ChessSelectionPosition, 4> tabPositions;
+    const auto makeTabs = [&](int current)
+    {
+        return std::vector<ChessSelectionHeaderTab>{
+            { .label = "羈絆", .value = 0, .selected = current == 0 },
+            { .label = "棋子", .value = 1, .selected = current == 1 },
+            { .label = "內功", .value = 2, .selected = current == 2 },
+            { .label = "效果", .value = 3, .selected = current == 3 },
+        };
+    };
     for (;;)
     {
-        const auto action = co_await runContextActionMenu(ui, "圖簽", items, position);
-        if (!action)
+        std::optional<int> nextTab;
+        if (activeTab == 0)
+        {
+            co_await showChessComboOverview(ui, session_.content(), session_.state(), -1, makeTabs(0), &nextTab);
+        }
+        else if (activeTab == 1)
+        {
+            co_await viewChessPool(ui, makeTabs(1), &nextTab, &tabPositions[1]);
+        }
+        else if (activeTab == 2)
+        {
+            co_await viewNeigong(ui, makeTabs(2), &nextTab, &tabPositions[2]);
+        }
+        else
+        {
+            co_await viewEffects(ui, makeTabs(3), &nextTab, &tabPositions[3]);
+        }
+        if (!nextTab)
         {
             co_return;
         }
-        switch (*action)
-        {
-        case ChessContextMenuAction::ViewCombos:
-            co_await viewCombos(ui);
-            break;
-        case ChessContextMenuAction::ViewChessPool:
-            co_await viewChessPool(ui);
-            break;
-        case ChessContextMenuAction::ViewNeigong:
-            co_await viewNeigong(ui);
-            break;
-        case ChessContextMenuAction::ViewEffects:
-            co_await viewEffects(ui);
-            break;
-        default: assert(false); break;
-        }
+        activeTab = *nextTab;
     }
 }
 
@@ -2144,10 +2134,15 @@ UiTask<void> ChessGuiSessionAdapter::viewCombos(UiFlow& ui)
     co_await showChessComboOverview(ui, session_.content(), session_.state());
 }
 
-UiTask<void> ChessGuiSessionAdapter::viewChessPool(UiFlow& ui)
+UiTask<void> ChessGuiSessionAdapter::viewChessPool(UiFlow& ui,
+    std::vector<ChessSelectionHeaderTab> headerTabs, std::optional<int>* selectedHeaderTab,
+    ChessSelectionPosition* position)
 {
     SessionMenuData data;
     data.browseOnly = true;
+    data.position = position;
+    data.headerTabs = std::move(headerTabs);
+    data.selectedHeaderTab = selectedHeaderTab;
     std::set<int> owned;
     for (const auto& [instanceId, piece] : session_.state().roster)
     {
@@ -2161,25 +2156,35 @@ UiTask<void> ChessGuiSessionAdapter::viewChessPool(UiFlow& ui)
         card.toggleFavorite = [roleId] { return Save::getInstance()->toggleChessFavorite(roleId); };
         data.cards.push_back(std::move(card));
     }
-    co_await runSelection(ui, "棋子一覽", data);
+    co_await runSelection(ui, data.headerTabs.empty() ? "棋子一覽" : "圖鑑", data);
 }
 
-UiTask<void> ChessGuiSessionAdapter::viewNeigong(UiFlow& ui)
+UiTask<void> ChessGuiSessionAdapter::viewNeigong(UiFlow& ui,
+    std::vector<ChessSelectionHeaderTab> headerTabs, std::optional<int>* selectedHeaderTab,
+    ChessSelectionPosition* position)
 {
     SessionMenuData data;
     data.browseOnly = true;
+    data.position = position;
+    data.headerTabs = std::move(headerTabs);
+    data.selectedHeaderTab = selectedHeaderTab;
     for (const auto& neigong : session_.content().neigong())
     {
         data.cards.push_back(neigongCard(session_, neigong));
     }
-    co_await runSelection(ui, "內功一覽", data);
+    co_await runSelection(ui, data.headerTabs.empty() ? "內功一覽" : "圖鑑", data);
 }
 
-UiTask<void> ChessGuiSessionAdapter::viewEffects(UiFlow& ui)
+UiTask<void> ChessGuiSessionAdapter::viewEffects(UiFlow& ui,
+    std::vector<ChessSelectionHeaderTab> headerTabs, std::optional<int>* selectedHeaderTab,
+    ChessSelectionPosition* position)
 {
     auto entries = chessEffectCatalog(session_.content());
     SessionMenuData data;
     data.browseOnly = true;
+    data.position = position;
+    data.headerTabs = std::move(headerTabs);
+    data.selectedHeaderTab = selectedHeaderTab;
     for (const auto& entry : entries)
     {
         data.cards.push_back({
@@ -2197,7 +2202,7 @@ UiTask<void> ChessGuiSessionAdapter::viewEffects(UiFlow& ui)
             data.cards.back().effectRows.insert(data.cards.back().effectRows.begin(),
                 {.text = entry.sourceContext, .spacingAfter = 8});
     }
-    co_await runSelection(ui, "效果全覽", data);
+    co_await runSelection(ui, data.headerTabs.empty() ? "效果全覽" : "圖鑑", data);
 }
 
 UiTask<void> ChessGuiSessionAdapter::showGameGuide(UiFlow& ui)

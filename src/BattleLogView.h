@@ -14,7 +14,7 @@ public:
 
     void update(BattleLogViewModel model);
 
-    Widget& pauseButton() { return *actions_->getChild(5); }
+    Widget& pauseButton() { return *actions_->getChild(11); }
 
     const BattleLogFilter& filter() const
     {

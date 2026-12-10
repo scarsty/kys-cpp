@@ -511,6 +511,27 @@ BattleSceneHades::BattleSceneHades(
         {
             toggleCameraMode();
         });
+    onShortcut(K_SPACE, [this]
+        {
+            if (!formation_preview_runtime_)
+            {
+                toggleBattlePause();
+            }
+        });
+    onShortcut(K_F, [this]
+        {
+            if (!formation_preview_runtime_)
+            {
+                cycleBattleSpeed();
+            }
+        });
+    onShortcut(K_L, [this](UiFlow ui) -> UiTask<void>
+        {
+            if (!formation_preview_runtime_)
+            {
+                co_await openBattleLog(std::move(ui));
+            }
+        });
     rand_.set_seed();
     onBack([this]
         {
@@ -3569,6 +3590,17 @@ void BattleSceneHades::togglePaperBattleView()
     }
 }
 
+UiTask<void> BattleSceneHades::openBattleLog(UiFlow ui)
+{
+    BattleLogView log(makeInBattleLogModel());
+    log.pauseButton().onClick([this, &log]
+        {
+            toggleBattlePause();
+            log.update(makeInBattleLogModel());
+        });
+    co_await ui.run(log, refreshLog(ui, log));
+}
+
 void BattleSceneHades::toggleCameraMode()
 {
     camera_auto_center_ = !camera_auto_center_;
@@ -3613,16 +3645,8 @@ UiTask<void> BattleSceneHades::activateBattleControl(UiFlow ui, BattleControlId 
         toggleCameraMode();
         break;
     case BattleControlId::Log:
-    {
-        BattleLogView log(makeInBattleLogModel());
-        log.pauseButton().onClick([this, &log]
-            {
-                toggleBattlePause();
-                log.update(makeInBattleLogModel());
-            });
-        co_await ui.run(log, refreshLog(ui, log));
+        co_await openBattleLog(std::move(ui));
         break;
-    }
     case BattleControlId::Surrender:
         co_await confirmBattleSurrender(ui);
         break;
@@ -3647,21 +3671,27 @@ void BattleSceneHades::drawBattleControls()
 
     const auto pointer = PointerInput::instance().logicalPointerUiPosition();
     using namespace KysChess::ChessUiStyle;
-    const auto drawControl = [&](BattleControlId id, const std::string& caption, Icon symbol, bool enabled = true) {
+    enum class ControlTier { Primary, Secondary, Destructive };
+    const auto drawControl = [&](BattleControlId id, const std::string& caption, Icon symbol,
+        bool enabled = true, ControlTier tier = ControlTier::Primary) {
         const auto rect = *layout.rect(id);
         const bool hovered = enabled && layout.hitTest(pointer) == id;
-        UIRenderer::getInstance()->fillRoundedRect(hovered ? activeFill : panelFill, rect.x, rect.y, rect.w, rect.h, 6);
-        const auto color = enabled ? gold : muted;
+        const Color bg = !hovered ? panelFill : tier == ControlTier::Destructive ? destructiveFill : activeFill;
+        UIRenderer::getInstance()->fillRoundedRect(bg, rect.x, rect.y, rect.w, rect.h, 6);
+        const auto color = !enabled ? muted
+            : tier == ControlTier::Destructive ? negative
+            : tier == ControlTier::Secondary ? (hovered ? ink : muted)
+            : gold;
         asset("chess-preparation", iconId(symbol), {rect.x + 18, rect.y + 7, 28, 28}, false, color);
         const int textWidth = Font::getTextDrawSize(caption) * 16 / 2;
         label(caption, 16, rect.x + (rect.w - textWidth) / 2, rect.y + 42, color, rect.w - 8);
     };
     drawControl(BattleControlId::Speed, speedText, Icon::Speed);
-    drawControl(BattleControlId::PaperView, paperViewText, active_paper_battle_view_ ? Icon::View3D : Icon::View2D);
-    drawControl(BattleControlId::CameraMode, cameraModeText, camera_auto_center_ ? Icon::CameraFollow : Icon::CameraFree);
+    drawControl(BattleControlId::PaperView, paperViewText, active_paper_battle_view_ ? Icon::View3D : Icon::View2D, true, ControlTier::Secondary);
+    drawControl(BattleControlId::CameraMode, cameraModeText, camera_auto_center_ ? Icon::CameraFollow : Icon::CameraFree, true, ControlTier::Secondary);
     drawControl(BattleControlId::Log, "日誌", Icon::List);
     drawControl(BattleControlId::Pause, battle_paused_ ? "繼續" : "暫停", battle_paused_ ? Icon::Play : Icon::Pause, pauseEnabled || battle_paused_);
-    drawControl(BattleControlId::Surrender, "投降", Icon::Flag, result_ < 0);
+    drawControl(BattleControlId::Surrender, "投降", Icon::Flag, result_ < 0, ControlTier::Destructive);
 }
 
 int BattleSceneHades::getPlaybackUpdatesThisRender()
@@ -4410,6 +4440,7 @@ void BattleSceneHades::drawPieceInspector()
 {
     if (inspected_unit_id_ >= 0)
     {
+        inspector_hint_seen_ = true;
         const auto& unit = scene_units_.requireRuntimeUnit(inspected_unit_id_);
         if (!unitVisibleInFog(unit.id)) dismissPieceInspector();
     }
@@ -4421,7 +4452,7 @@ void BattleSceneHades::drawPieceInspector()
     }
     inspector_durations_ = drawBattleSceneInspector(session->runtime(), session_transition_source_->content(),
         getBattleReport(), piece_hit_targets_, inspected_unit_id_, inspector_layout_,
-        Engine::getInstance()->getUIWidth());
+        Engine::getInstance()->getUIWidth(), !inspector_hint_seen_);
 }
 
 const KysChess::ChessTermMark* BattleSceneHades::inspectorDurationAt(UiPoint position) const

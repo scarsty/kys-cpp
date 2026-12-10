@@ -71,7 +71,18 @@ public:
         setSize(1280, 720);
         for (const auto& unit : analysis_.units) teams_[unit.team].push_back(&unit);
         for (const auto& team : teams_) assert(team.size() <= Layout::maximumUnits);
+        rowCount_ = std::max(1, static_cast<int>(std::max(teams_[0].size(), teams_[1].size())));
+        detailsFrame_ = Layout::detailsFor(rowCount_);
+        detailLinesPerPage_ = std::max(3, (detailsFrame_.h - 18) / 26);
         prepareLoads(prefetch);
+        if (!teams_[0].empty())
+        {
+            select(Target{ Kind::Unit, 0, 0 });
+        }
+        else if (!teams_[1].empty())
+        {
+            select(Target{ Kind::Unit, 1, 0 });
+        }
         onClick([this]
             {
                 if (tapAnywhereEnabled() && loads_.failedAsset().empty()) startRequested_ = true;
@@ -114,8 +125,8 @@ private:
             UIRenderer::getInstance()->fillColor(context, statusX, 705,
                 static_cast<int>(statusWidth * loads_.fraction()), 3);
         }
-        else
-            label(tapAnywhereEnabled() ? "點擊空白處繼續 · 方向鍵／Tab 選擇 · Enter 操作焦點項目" : "懸停預覽 · 點擊固定／展開 · 方向鍵／Tab 選擇 · Enter 操作", 17, statusX, 675, muted, statusWidth);
+        else if (tapAnywhereEnabled())
+            label("點擊空白處繼續", 17, statusX, 675, muted, statusWidth);
         auto proceedState = proceed_ ? proceed_->interaction() : ControlState{ };
         proceedState.primary = true;
         controlSurface(Layout::proceed, proceedState);
@@ -156,10 +167,10 @@ private:
             const auto& combos = synergies(side);
             const int start = synergyPage_[side] * Layout::synergiesPerPage;
             for (int i = 0; i < Layout::synergiesPerPage && start + i < combos.size(); ++i)
-                addTarget(Layout::synergy(side, i), { Kind::Combo, side, start + i });
+                addTarget(Layout::synergy(side, i, rowCount_), { Kind::Combo, side, start + i });
             if (combos.size() > Layout::synergiesPerPage)
             {
-                addControl({ Layout::team(side).x + 574, Layout::synergyTop, 30, 48 },
+                addControl({ Layout::team(side, rowCount_).x + 574, Layout::synergyTopFor(rowCount_), 30, 48 },
                     [this, side, count = combos.size()]
                     {
                         synergyPage_[side] = (synergyPage_[side] + 1)
@@ -170,17 +181,19 @@ private:
         }
         if (pinned_)
         {
-            addControl({ 28, 611, 150, 30 }, [this]
+            addControl({ 28, detailsFrame_.y + 62, 112, 28 }, [this]
                 {
                     pinned_.reset();
                     layoutDirty_ = true;
                 });
         }
-        if (detailLines_.size() > 3)
+        if (static_cast<int>(detailLines_.size()) > detailLinesPerPage_)
         {
+            const int upY = detailsFrame_.y + 4;
+            const int downY = detailsFrame_.y + detailsFrame_.h - 40;
             for (const int direction : { -1, 1 })
             {
-                addControl({ 1196, direction < 0 ? 547 : 607, 40, 36 }, [this, direction]
+                addControl({ 1196, direction < 0 ? upY : downY, 40, 36 }, [this, direction]
                     {
                         changeDetailPage(direction);
                     });
@@ -189,9 +202,9 @@ private:
         {
             detailDrawing_ = {};
             auto text = UIRenderer::getInstance()->record(detailDrawing_);
-            for (int i = 0; i < 3 && detailPage_ * 3 + i < static_cast<int>(detailLines_.size()); ++i)
+            for (int i = 0; i < detailLinesPerPage_ && detailPage_ * detailLinesPerPage_ + i < static_cast<int>(detailLines_.size()); ++i)
             {
-                for (const auto& mark : drawChessTermLine(detailLines_[detailPage_ * 3 + i], 292, 560 + i * 26, ink))
+                for (const auto& mark : drawChessTermLine(detailLines_[detailPage_ * detailLinesPerPage_ + i], 292, detailsFrame_.y + 10 + i * 26, ink))
                 {
                     auto& control = addControl(mark.frame, chessGlossaryAction(*this, mark.frame, mark.topic));
                     detailTargets_.push_back({mark.topic, &control});
@@ -235,6 +248,17 @@ private:
         return navigateFocus(navigation);
     }
 
+    PointerResult onPointerEvent(const PointerEvent& event) override
+    {
+        if (event.phase == PointerPhase::Wheel && detailsFrame_.contains(event.uiPosition)
+            && static_cast<int>(detailLines_.size()) > detailLinesPerPage_)
+        {
+            changeDetailPage(event.wheel.y > 0 ? -1 : 1);
+            return PointerResult::Handled;
+        }
+        return PointerResult::Ignored;
+    }
+
     enum class Kind { Unit, Equipment, Combo };
     struct Target
     {
@@ -250,6 +274,9 @@ private:
     bool startRequested_{};
     bool retryRequested_{};
     std::array<std::vector<const ChessPreparedBattleUnitAnalysis*>, 2> teams_;
+    int rowCount_{};
+    UiRect detailsFrame_{};
+    int detailLinesPerPage_{};
     std::array<int, 2> synergyPage_{};
     ScenePreloader::LoadQueue loads_;
     bool layoutDirty_ = true;
@@ -398,7 +425,7 @@ private:
 
     void drawTeam(int side)
     {
-        const auto frame = Layout::team(side);
+        const auto frame = Layout::team(side, rowCount_);
         const int x = frame.x + 12;
         panel(frame.x, frame.y, frame.w, frame.h);
         label(std::format("{} · {} 名", side == 0 ? "我方" : "敵方", teams_[side].size()), 20, x, 88, side == 0 ? positive : negative, 220);
@@ -440,30 +467,38 @@ private:
                 {
                     if (!loadedAsset("item", item, rect)) label("◇", 16, rect.x + 4, rect.y + 2, gold, 24);
                 }
-                else label("—", 14, rect.x + 4, rect.y + 4, muted, 24);
             }
         }
         const auto& combos = synergies(side);
         const int start = synergyPage_[side] * Layout::synergiesPerPage;
+        const int synergyTop = Layout::synergyTopFor(rowCount_);
         for (int i = 0; i < Layout::synergiesPerPage && start + i < static_cast<int>(combos.size()); ++i)
         {
             const auto& combo = combos[start + i];
-            const auto rect = Layout::synergy(side, i);
+            const auto rect = Layout::synergy(side, i, rowCount_);
             const auto definition = std::ranges::find(session_.content().combos(), combo.comboId, &ComboDef::id);
             loadedAsset("chess-synergies", definition->iconId, {rect.x, rect.y, 24, 24});
             const int threshold = combo.nextThresholdIndex >= 0 ? combo.nextThresholdIndex : static_cast<int>(combo.thresholds.size()) - 1;
             label(std::format("{}/{}", combo.effectiveCount, combo.thresholds[threshold].requiredCount), 15,
                 rect.x + 26, rect.y + 4, positive, 42);
         }
-        if (combos.empty()) label("尚無羈絆啟動", 16, x, Layout::synergyTop + 7, muted, 300);
+        if (combos.empty()) label("尚無羈絆啟動", 16, x, synergyTop + 7, muted, 300);
         if (combos.size() > Layout::synergiesPerPage)
         {
-            const UiRect next{ x + 562, Layout::synergyTop, 30, 48 };
+            const UiRect next{ x + 562, synergyTop, 30, 48 };
             label("›", 22, next.x + 5, next.y + 12, gold, 24);
         }
     }
 
-    void pin(Target target) { pinned_ = target; select(target); }
+    void pin(Target target)
+    {
+        if (pinned_ != target)
+        {
+            pinned_ = target;
+            layoutDirty_ = true;
+        }
+        select(target);
+    }
     void select(std::optional<Target> target)
     {
         if (selected_ == target) return;
@@ -513,8 +548,6 @@ private:
                     rows.push_back({.text = ability.geometry.text, .terms = ability.geometry.terms});
                     appendRows(panelTextRowsForEffectDescription(ability.effects));
                 }
-                rows.push_back({.text = std::format("武器：{}　防具：{}\n{}", unit.weaponName.empty() ? "無" : unit.weaponName,
-                    unit.armorName.empty() ? "無" : unit.armorName, analysis_.initializedStatsNote)});
             }
         }
         for (auto& row : rows)
@@ -530,33 +563,33 @@ private:
     {
         if (!selected_) return;
         pinned_ = selected_;
-        detailPage_ = std::clamp(detailPage_ + delta, 0, std::max(0, (static_cast<int>(detailLines_.size()) - 1) / 3));
+        detailPage_ = std::clamp(detailPage_ + delta, 0,
+            std::max(0, (static_cast<int>(detailLines_.size()) - 1) / detailLinesPerPage_));
         layoutDirty_ = true;
     }
 
     void drawDetails()
     {
-        const auto frame = Layout::details;
+        const auto frame = detailsFrame_;
         panel(frame.x, frame.y, frame.w, frame.h);
         if (!selected_)
         {
-            label("檢視器", 22, 32, 563, gold, 280);
-            label("選取棋子查看武學，或選取裝備與羈絆查看效果。", 18, 32, 604, muted, 1190);
             return;
         }
-        label(detailTitle_, 20, 32, 560, gold, 250);
-        label(detailContext_ + (selected_->kind == Kind::Combo ? "" : pinned_ ? " · 已固定" : " · 點擊固定"), 15, 32, 588, muted, 250);
+        label(detailTitle_, 20, 32, frame.y + 10, gold, 250);
+        label(detailContext_ + (selected_->kind == Kind::Combo ? "" : pinned_ ? " · 已固定" : " · 點擊固定"), 15, 32, frame.y + 38, muted, 250);
         if (pinned_)
         {
-            label("取消固定", 15, 32, 617, context, 120);
+            const UiRect unpinFrame{ 28, frame.y + 62, 112, 28 };
+            controlButton(unpinFrame, "取消固定", 15, { .quiet = true }, std::nullopt, context);
         }
         UIRenderer::getInstance()->draw(detailDrawing_);
-        if (detailLines_.size() > 3)
+        if (static_cast<int>(detailLines_.size()) > detailLinesPerPage_)
         {
-            const int pages = (static_cast<int>(detailLines_.size()) + 2) / 3;
-            label(std::format("{}/{}", detailPage_ + 1, pages), 14, 1196, 588, muted, 54);
-            asset("chess-preparation", iconId(Icon::Up), {1202, 553, 28, 24});
-            asset("chess-preparation", iconId(Icon::Down), {1202, 613, 28, 24});
+            const int pages = (static_cast<int>(detailLines_.size()) + detailLinesPerPage_ - 1) / detailLinesPerPage_;
+            label(std::format("{}/{}", detailPage_ + 1, pages), 14, 1196, frame.y + (frame.h - 14) / 2, muted, 54);
+            asset("chess-preparation", iconId(Icon::Up), {1202, frame.y + 10, 28, 24});
+            asset("chess-preparation", iconId(Icon::Down), {1202, frame.y + frame.h - 34, 28, 24});
         }
     }
 
@@ -564,6 +597,11 @@ private:
     {
         if (target.kind == Kind::Combo)
             co_await showCombo(ui, target.side, synergies(target.side).at(target.index).comboId);
+        else if (pinned_ == target)
+        {
+            pinned_.reset();
+            layoutDirty_ = true;
+        }
         else
             pin(target);
     }

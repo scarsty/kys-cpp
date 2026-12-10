@@ -82,7 +82,7 @@ struct ChessSelectionControlKey
     {
         Item, Tab, Category, Back, PreviousPage, NextPage, ExpandDetails, CollapseDetails,
         Confirm, CloseInspector, Inspector, InspectRow, Synergy, GlossaryTerm, Favorite,
-        LineupUnit, LineupSynergy, LineupDrawer
+        LineupUnit, LineupSynergy, LineupDrawer, HeaderTab
     };
 
     Kind kind{ };
@@ -178,6 +178,10 @@ public:
 
     void setHeaderNote(std::string note) { headerNote_ = std::move(note); }
 
+    void setHeaderTabs(std::vector<ChessSelectionHeaderTab> tabs) { headerTabs_ = std::move(tabs); }
+
+    std::optional<int> selectedHeaderTab() const { return selectedHeaderTab_; }
+
     void setExitable(bool value) { exitable_ = value; }
 
     void setSelectedItem(int index);
@@ -237,6 +241,8 @@ private:
     using ControlKey = ChessSelectionControlKey;
     std::string title_;
     std::string headerNote_;
+    std::vector<ChessSelectionHeaderTab> headerTabs_;
+    std::optional<int> selectedHeaderTab_;
     std::vector<ChessSelectionItem> items_;
     std::vector<int> visible_;
     std::vector<std::string> categories_;

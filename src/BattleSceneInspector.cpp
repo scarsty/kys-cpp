@@ -85,14 +85,18 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
     std::span<const BattleScenePieceHitTarget> targets,
     int inspectedUnitId,
     BattleInspectorLayout& layout,
-    int uiWidth)
+    int uiWidth,
+    bool showIdleHint)
 {
     using namespace KysChess;
     using namespace KysChess::Battle;
     if (inspectedUnitId < 0)
     {
-        Ui::panel(440, 660, 400, 44);
-        Ui::controlLabel({440, 660, 400, 44}, "點選棋子查看屬性與狀態", 18, Ui::muted, Ui::Icon::Eye);
+        if (showIdleHint)
+        {
+            Ui::panel(440, 660, 400, 44);
+            Ui::controlLabel({440, 660, 400, 44}, "點選棋子查看屬性與狀態", 18, Ui::muted, Ui::Icon::Eye);
+        }
         return {};
     }
     const auto& unit = runtime.units.requireCore(inspectedUnitId);
@@ -166,21 +170,16 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         Ui::Type::metadata, 396, 608, unit.alive ? Ui::muted : Ui::negative, 216);
     Ui::label(unit.skillNames, Ui::Type::metadata, 320, 646, Ui::ink, 296);
 
-    const auto equipment = [&](int id, Ui::Icon symbol, int x, const char* empty)
+    const auto equipment = [&](int id, int x)
     {
         if (id >= 0)
         {
             Ui::asset("item", id, {x, 676, 20, 20});
             Ui::label(content.items().at(id).name, Ui::Type::metadata, x + 28, 678, Ui::ink, 116);
         }
-        else
-        {
-            Ui::asset("chess-preparation", Ui::iconId(symbol), {x, 676, 20, 20}, false, Ui::muted);
-            Ui::label(empty, Ui::Type::metadata, x + 28, 678, Ui::muted, 116);
-        }
     };
-    equipment(unit.weaponId, Ui::Icon::Sword, 320, "未裝備武器");
-    equipment(unit.armorId, Ui::Icon::Armor, 472, "未裝備防具");
+    equipment(unit.weaponId, 320);
+    equipment(unit.armorId, 472);
 
     drawResourceBar({644, 576, 272, 36}, unit.vitals.hp, unit.vitals.maxHp, {38, 170, 76, 255}, "生命");
     drawResourceBar({644, 624, 272, 36}, unit.vitals.mp, unit.vitals.maxMp, {38, 112, 224, 255}, "內力");
@@ -191,10 +190,13 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         drawText({.text = std::move(cooldown.text), .fontSize = Ui::Type::metadata,
             .terms = std::move(cooldown.terms)}, 644, 678, Ui::muted);
     }
-    else
-        Ui::label(unit.alive ? "出招就緒" : "已退場", Ui::Type::metadata, 644, 678, Ui::muted, 156);
-    Ui::asset("chess-status", int(BattleEffectIcon::Shield), {808, 676, 20, 20}, false, Ui::context);
-    Ui::label(std::to_string(unit.shield), Ui::Type::metadata, 836, 678, Ui::context, 80);
+    else if (unit.alive)
+        Ui::label("出招就緒", Ui::Type::metadata, 644, 678, Ui::muted, 156);
+    if (unit.shield > 0)
+    {
+        Ui::asset("chess-status", int(BattleEffectIcon::Shield), {808, 676, 20, 20}, false, Ui::context);
+        Ui::label(std::to_string(unit.shield), Ui::Type::metadata, 836, 678, Ui::context, 80);
+    }
 
     const auto stat = [&](const char* name, std::string value, int x, int y, int width, Color color)
     {
@@ -235,8 +237,11 @@ std::vector<KysChess::ChessTermMark> drawBattleSceneInspector(
         UIRenderer::getInstance()->fillColor(color, 28, y + 8, 2, card.height - 16);
         Ui::asset("chess-status", int(effect.icon), {36, y + 6, 24, 24}, false, color);
         Ui::label(effect.name, 18, 68, y + 6, Ui::ink, 144);
-        const Color lifetimeColor = effect.lifetime == BattleEffectLifetime::Timed ? Ui::context : Ui::muted;
-        Ui::label(effectLifetimeLabel(effect.lifetime), 14, 224, y + 8, lifetimeColor, 48);
+        if (!(effect.lifetime == BattleEffectLifetime::Timed && effect.remainingFrames))
+        {
+            const Color lifetimeColor = effect.lifetime == BattleEffectLifetime::Timed ? Ui::context : Ui::muted;
+            Ui::label(effectLifetimeLabel(effect.lifetime), 14, 224, y + 8, lifetimeColor, 48);
+        }
         int lineY = y + 30;
         for (const auto& line : card.lines)
         {

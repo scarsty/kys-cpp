@@ -30,7 +30,18 @@ struct ChessComboBrowseData
     std::string title;
 };
 
-[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content, const ChessSessionState& state, int comboId = -1);
+struct ChessSelectionHeaderTab
+{
+    std::string label;
+    int value{ };
+    bool selected{ };
+    std::optional<ChessUiStyle::Icon> icon;
+};
+
+[[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessGameContent& content,
+    const ChessSessionState& state, int comboId = -1,
+    std::vector<ChessSelectionHeaderTab> headerTabs = {},
+    std::optional<int>* selectedHeaderTab = nullptr);
 [[nodiscard]] UiTask<void> showChessComboOverview(UiFlow& ui, const ChessComboBrowseData& source, int comboId);
 
 inline const EquipmentDef* equipmentDefinition(const ChessGameContent& content, int itemId)
