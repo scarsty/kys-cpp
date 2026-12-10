@@ -2,7 +2,13 @@
 #include "BattlefieldData.h"
 #include "battle/BattleMath.h"
 #include "BiomeKit.h"
+#include "ChessBattleMapCatalog.h"
 #include "ChessReplayHash.h"
+
+#include <algorithm>
+#include <array>
+#include <queue>
+#include <set>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -94,6 +100,128 @@ TEST_CASE("BiomeKit registry and full-map earth capability checks", "[chess][bio
 
     const auto nonKit = makeEmptyBattlefield(99);
     CHECK_FALSE(resolveBattlefieldBiomeKit(nonKit).has_value());
+}
+
+TEST_CASE("Reedbend has two independent crossings and clear formation slots", "[chess][biome_kit]")
+{
+    ChessGameContentData data;
+    ChessRiversideMap::addTo(data);
+    const auto& field = data.battlefields.at(ChessRiversideMap::BattlefieldId);
+    const auto& map = data.battleMaps.at(ChessRiversideMap::BattleId);
+    const auto* catalog = ChessBattleMapCatalog::find(map.id);
+    REQUIRE(catalog);
+    const BattlefieldData terrain(&field);
+    const auto plan = resolveBattlefieldBiomeKit(field);
+    REQUIRE(plan);
+    const BiomeKitSpriteRef river{BiomeKitPack::Riverside, RiversideKitSprite::kGroundRiverBase};
+    CHECK(isBiomeKitTextureGroup(biomeKitTextureGroup(river.pack)));
+    CHECK(remapPeriodicBiomeKitGround(river, 29, -1)
+        == BiomeKitSpriteRef{river.pack, RiversideKitSprite::kGroundRiverBase + 13});
+    const auto blendedGround = [](int x, int y) {
+        return BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + x + y * kGrid};
+    };
+    CHECK(plan->at(28, 33).ground == blendedGround(28, 33));
+    CHECK(plan->at(29, 33).ground == blendedGround(29, 33));
+    CHECK(plan->at(31, 35).ground == blendedGround(31, 35));
+    CHECK(plan->at(31, 36).ground == blendedGround(31, 36));
+    CHECK(remapPeriodicBiomeKitGround(plan->at(26, 0).ground, 26, -1) == blendedGround(26, 3));
+    CHECK(remapPeriodicBiomeKitGround(plan->at(26, 63).ground, 26, 64) == blendedGround(26, 60));
+    CHECK(plan->at(31, 33).ground.pack == BiomeKitPack::Riverside);
+    CHECK(terrain.isWater(31, 33));
+    CHECK_FALSE(terrain.canWalk(31, 33));
+    const auto animatedTile = [&](int x, int y) {
+        return std::ranges::find_if(plan->groundAnimations, [&](const auto& tile) {
+            return tile.cell.x == x && tile.cell.y == y;
+        });
+    };
+    const auto midstream = animatedTile(31, 33);
+    const auto shoreline = animatedTile(29, 33);
+    REQUIRE(midstream != plan->groundAnimations.end());
+    REQUIRE(shoreline != plan->groundAnimations.end());
+    CHECK(midstream->sprite == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kWaterMotionBase + 15 * 16 + 7});
+    CHECK(shoreline->sprite == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kWaterMotionBase + 6 * 16 + 5});
+    CHECK(animatedTile(31, 30) == plan->groundAnimations.end());
+    CHECK(animatedTile(31, 37) == plan->groundAnimations.end());
+    CHECK(std::ranges::all_of(plan->groundAnimations, [&](const auto& tile) {
+        return terrain.isWater(tile.cell.x, tile.cell.y) && !terrain.canWalk(tile.cell.x, tile.cell.y);
+    }));
+    CHECK(plan->at(27, 24).foregroundPrimary
+        == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + 2});
+    CHECK(plan->at(31, 25).occupied);
+    CHECK_FALSE(terrain.canWalk(31, 25));
+    CHECK(plan->at(31, 25).paperRail
+        == BiomeKitSpriteRef{BiomeKitPack::Riverside, RiversideKitSprite::kPaperRailBase + 10});
+    CHECK(BattleSceneRenderMath::paperCellWallHeight(1430, &plan->at(31, 25)) == 0.0f);
+    CHECK(plan->at(26, 27).ground == blendedGround(26, 27));
+    CHECK(plan->at(27, 27).ground == blendedGround(27, 27));
+    CHECK(plan->at(36, 27).ground == blendedGround(36, 27));
+    CHECK(plan->at(37, 27).ground == blendedGround(37, 27));
+    for (int railY : {25, 30})
+    {
+        CHECK(plan->at(28, railY).ground == blendedGround(28, railY));
+        CHECK(plan->at(35, railY).ground == blendedGround(35, railY));
+        for (int waterX : {29, 31, 34})
+        {
+            CHECK(plan->at(waterX, railY).ground.pack == BiomeKitPack::MountainSect);
+        }
+    }
+    for (int y = 26; y <= 29; ++y)
+    {
+        CHECK(terrain.canWalk(31, y));
+        CHECK(plan->at(31, y).ground.pack == BiomeKitPack::MountainSect);
+    }
+    for (int y = 36; y <= 38; ++y)
+    {
+        CHECK(terrain.canWalk(31, y));
+        CHECK(plan->at(31, y).ground.spriteId >= RiversideKitSprite::kGroundFordBase);
+        CHECK(plan->at(31, y).ground.pack == BiomeKitPack::Riverside);
+    }
+
+    std::set<std::pair<int, int>> spawns;
+    const auto checkSpawn = [&](Point p) {
+        CAPTURE(p.x, p.y);
+        CHECK(terrain.canWalk(p.x, p.y));
+        CHECK(spawns.emplace(p.x, p.y).second);
+    };
+    REQUIRE(catalog->teammatePositions.size() == 11);
+    for (const auto* group : {&catalog->teammatePositions, &catalog->allyClonePositions, &catalog->enemyClonePositions})
+    {
+        for (Point p : *group) checkSpawn(p);
+    }
+    REQUIRE(map.enemyX.size() == catalog->enemyCapacity);
+    REQUIRE(map.enemyX.size() == map.enemyY.size());
+    for (std::size_t i = 0; i < map.enemyX.size(); ++i) checkSpawn({map.enemyX[i], map.enemyY[i]});
+
+    const auto countReachableSpawns = [&](bool openBridge, bool openFord) {
+        std::array<bool, kCells> visited{};
+        std::queue<Point> pending;
+        const Point start = catalog->teammatePositions.back();
+        pending.push(start);
+        visited[start.x + start.y * kGrid] = true;
+        const std::array<Point, 4> neighbors{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
+        while (!pending.empty())
+        {
+            const Point position = pending.front();
+            pending.pop();
+            for (const auto& step : neighbors)
+            {
+                const Point next{position.x + step.x, position.y + step.y};
+                if (!terrain.canWalk(next.x, next.y)) continue;
+                const int index = next.x + next.y * kGrid;
+                const int tile = field.layers[index] / 2;
+                if (visited[index] || (!openBridge && tile == ChessRiversideMap::BridgeTile)
+                    || (!openFord && tile == ChessRiversideMap::FordTile)) continue;
+                visited[index] = true;
+                pending.push(next);
+            }
+        }
+        return static_cast<std::size_t>(std::ranges::count_if(spawns, [&](const auto& p) {
+            return visited[p.first + p.second * kGrid];
+        }));
+    };
+    CHECK(countReachableSpawns(true, false) == spawns.size());
+    CHECK(countReachableSpawns(false, true) == spawns.size());
+    CHECK(countReachableSpawns(false, false) == catalog->teammatePositions.size() + catalog->allyClonePositions.size());
 }
 
 TEST_CASE("BiomeKit resolves ground transitions, carpet gold borders, and autotiled walls",

@@ -60,6 +60,19 @@
         "ground_cave_floor": "../asset-sources/biome-kits/mountain_cave/cave_floor.jpg",
         "cave_cliff_atlas": "../asset-sources/biome-kits/mountain_cave/cave_cliff_atlas.jpg"
       }
+    },
+    "kit-riverside": {
+      "output_zip": "work/game-dev/resource/kit-riverside.zip",
+      "layout": "src/ChessRiversideTerrain.inc",
+      "sources": {
+        "water": "../asset-sources/biome-kits/riverside/river_water.png",
+        "ford_stone": "../asset-sources/biome-kits/mountain_sect/ground_granite_ridge.jpg",
+        "bridge_wood": "../asset-sources/biome-kits/mountain_sect/ground_wood_plank.jpg",
+        "bridge_rail": "../asset-sources/biome-kits/mountain_sect/sect_props_fence_2x2.jpg",
+        "shore_props": "../asset-sources/biome-kits/riverside/shore_props.png",
+        "bank_earth": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
+        "bank_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg"
+      }
     }
   }
 }

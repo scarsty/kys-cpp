@@ -1,4 +1,5 @@
 #include "BattleAtmosphere.h"
+#include "ChessBattleMapCatalog.h"
 
 #include <algorithm>
 #include <cmath>
@@ -107,6 +108,7 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
             return ShadowCasterKind::TallWall;
         }
         return ShadowCasterKind::None;
+    case BiomeKitPack::Riverside:
     case BiomeKitPack::None:
         return ShadowCasterKind::None;
     }
@@ -412,6 +414,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
         break;
     case 4:    // Wood Fence Yard — warm autumn courtyard breeze
     case 24:   // Forest Clearing — deep sunlit dappled woods
+    case ChessRiversideMap::BattlefieldId:
         p.preset = BattleAtmospherePreset::ForestBreeze;
         p.weather = BattleWeatherKind::ForestLeaves;
         p.castShadowColor = { 12, 20, 34, 255 };

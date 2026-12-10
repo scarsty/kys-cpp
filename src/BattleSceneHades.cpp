@@ -1302,6 +1302,15 @@ void BattleSceneHades::drawClassicView(std::pmr::memory_resource* frameMemory)
                 drawKitGround(cell.groundOverlay, sx, sy);
                 drawKitGround(cell.groundSecondaryOverlay, sx, sy);
             }
+        info.animationPhase = 0;
+        for (const auto& tile : kitPlan->groundAnimations)
+        {
+            const auto p = battle_map_.pos45To90(tile.cell.x, tile.cell.y);
+            if (is_visible_world(p.x, p.y / 2.0))
+            {
+                drawKitGround(tile.sprite, renderWorldX(p.x), renderWorldY(p.y / 2.0));
+            }
+        }
     }
     else if (auto earth_tex = engine->getTexture("earth_base"))
     {
@@ -1859,6 +1868,45 @@ void BattleSceneHades::drawPaperGround(const Camera& camera, Texture* texture)
         paper_ground_layer_ready_ = true;
     }
     SDL_RenderTexture(renderer, paper_ground_layer_.get(), nullptr, nullptr);
+}
+
+void BattleSceneHades::drawPaperGroundAnimations(const Camera& camera, double timeSeconds)
+{
+    const auto* plan = battle_map_.biomeKitPlan();
+    if (!plan || plan->groundAnimations.empty()) return;
+
+    constexpr float extent = static_cast<float>(TILE_W);
+    KysChess::BiomeKitSpriteRef previous;
+    Texture* rawTexture = nullptr;
+    std::array<FPoint, 4> source{};
+    for (const auto& tile : plan->groundAnimations)
+    {
+        if (tile.sprite != previous)
+        {
+            previous = tile.sprite;
+            rawTexture = nullptr;
+            if (auto* tex = BattleSceneMapState::resolveBiomeKitTexture(tile.sprite))
+            {
+                const int frame = TextureManager::cyclicFrameIndex(*tex, timeSeconds);
+                rawTexture = tex->getTexture(frame);
+                const auto rect = tex->sourceRect(frame);
+                const float left = static_cast<float>(rect.x);
+                const float top = static_cast<float>(rect.y);
+                const float right = left + rect.w;
+                const float bottom = top + rect.h;
+                source = {FPoint{left, top}, FPoint{right, top}, FPoint{right, bottom}, FPoint{left, bottom}};
+            }
+        }
+        if (!rawTexture) continue;
+
+        const auto p = battle_map_.pos45To90(tile.cell.x, tile.cell.y);
+        const std::array world{
+            Pointf{p.x - extent, p.y - extent, 0.0f}, Pointf{p.x + extent, p.y - extent, 0.0f},
+            Pointf{p.x + extent, p.y + extent, 0.0f}, Pointf{p.x - extent, p.y + extent, 0.0f},
+        };
+        renderPaperProjectedPlane(camera, rawTexture, world, source, 2, 2, {255, 255, 255, 255});
+    }
+    flushPaperMeshBatch();
 }
 
 void BattleSceneHades::renderPaperGroundMesh(const Camera& camera, Texture* texture)
@@ -2550,6 +2598,30 @@ void BattleSceneHades::updatePaperBuildings(Point cameraCell)
             if (battle_map_.isOutLine(ix, iy)) continue;
             const int tile = paperBuildingTileAt(ix, iy);
             const auto* kitCell = kitCellAt(ix, iy);
+            if (kitCell && kitCell->paperRail.valid())
+            {
+                const auto& ref = kitCell->paperRail;
+                if (auto* tex = tryLoadReadyTexture(
+                        textures, KysChess::biomeKitTextureGroup(ref.pack).data(), ref.spriteId, anyWallLoading))
+                {
+                    const auto center = battle_map_.pos45To90(ix, iy);
+                    const Pointf halfSpan{ TILE_W * 0.5f, TILE_W * 0.5f, 0.0f };
+                    const Pointf height{ 0.0f, 0.0f, tex->h * KysChess::kBiomeKitSpriteScale };
+                    const auto origin = tex->sourceOrigin();
+                    const float right = origin.x + tex->w;
+                    const float bottom = origin.y + tex->h;
+                    PaperSprite sprite;
+                    sprite.texture = tex->getTexture();
+                    sprite.world = { center - halfSpan + height, center + halfSpan + height,
+                        center + halfSpan, center - halfSpan };
+                    sprite.source = { origin, FPoint{right, origin.y}, FPoint{right, bottom}, FPoint{origin.x, bottom} };
+                    sprite.sortAnchor = center + height * 0.5f;
+                    sprite.hasQuad = true;
+                    sprite.usePerspectiveMesh = true;
+                    paper_static_sprites_.push_back(sprite);
+                }
+                continue;
+            }
             const bool isCaveRock = kitCell && BattleSceneRenderMath::isBiomeKitCaveRock(*kitCell);
             const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(tile, kitCell);
             if (wallHeight > 0.0f)
@@ -2692,6 +2764,7 @@ void BattleSceneHades::drawPaperView(std::pmr::memory_resource* frameMemory)
 
     const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
     const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
+    drawPaperGroundAnimations(camera, animTimeSec);
     const auto cameraCell = battle_map_.pos90To45(pos_.x, pos_.y);
     updatePaperBuildings(cameraCell);
     paper_shadow_casters_.clear();

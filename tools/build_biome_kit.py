@@ -8,6 +8,7 @@ matching the sprite ID contract in `src/BiomeKit.h`:
   - work/game-dev/resource/kit-mountain-sect.zip
   - work/game-dev/resource/kit-snow-mountain.zip
   - work/game-dev/resource/kit-mountain-cave.zip
+  - work/game-dev/resource/kit-riverside.zip
 
 Usage:
   python tools/build_biome_kit.py
@@ -2427,6 +2428,196 @@ def build_mountain_cave_pack(spec: dict, scale: int, quality: int) -> None:
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 
 
+def make_riverside_water_frames(tile_w: int, tile_h: int, tx: int, ty: int, mask: int) -> list[Image.Image]:
+    """Make six synchronized glint overlays whose alpha tapers to zero at dry edges."""
+    yy, xx = np.mgrid[0:tile_h * 2, 0:tile_w * 2].astype(np.float32)
+    dx = (xx + 0.5 - tile_w) / tile_w
+    dy = (yy + 0.5 - tile_h) / tile_h
+    fx = 0.5 * (dx + dy) + 0.5
+    fy = 0.5 * (dy - dx) + 0.5
+    x, y = np.clip(fx, 0.0, 1.0), np.clip(fy, 0.0, 1.0)
+    nw, ne, se, sw = (float(bool(mask & (1 << i))) for i in range(4))
+    corner_depth = (nw * (1 - x) + ne * x) * (1 - y) + (sw * (1 - x) + se * x) * y
+    interior = 16.0 * x * (1 - x) * y * (1 - y)
+    depth = np.clip(1.45 * corner_depth + 0.42 * interior, 0.0, 1.0)
+    depth *= depth * (3.0 - 2.0 * depth)
+    inside = np.abs(dx) + np.abs(dy) <= 1.0
+
+    tau = 2.0 * np.pi
+    u, v = tau * (tx + fx) / 4, tau * (ty + fy) / 4
+    drift = 8.0 * u + 5.0 * v + 1.25 * np.cos(2.0 * u - 2.0 * v) + 0.55 * np.sin(3.0 * u + 7.0 * v)
+    broken = np.clip(0.52 + 0.32 * np.cos(2.0 * u + 3.0 * v) + 0.24 * np.sin(5.0 * u - 3.0 * v), 0.0, 1.0)
+    surface_detail = 13.0 * u + 7.0 * v + 0.7 * np.sin(4.0 * u + 2.0 * v)
+    rgba = np.zeros((tile_h * 2, tile_w * 2, 4), dtype=np.uint8)
+    rgba[..., :3] = (161, 224, 218)
+    frames = []
+    for frame in range(6):
+        phase = tau * frame / 6
+        crest = (0.5 + 0.5 * np.cos(drift - phase)) ** 8
+        fine = (0.5 + 0.5 * np.cos(surface_detail - phase)) ** 10
+        alpha = depth * (0.16 * crest * broken + 0.038 * fine)
+        rgba[..., 3] = np.where(inside, np.round(255.0 * alpha), 0).astype(np.uint8)
+        frames.append(Image.fromarray(rgba.copy(), "RGBA"))
+    return frames
+
+
+def build_riverside_pack(spec: dict, scale: int, quality: int) -> None:
+    src = {key: (ROOT / path).resolve() for key, path in spec["sources"].items()}
+    for key, path in src.items():
+        if not path.is_file():
+            raise SystemExit(f"[kit-riverside] Missing source '{key}': {path}")
+
+    tile_w = LOGICAL_TILE_W * scale
+    tile_h = LOGICAL_TILE_H * scale
+    sprites = {}
+    river = make_seamless_ground_tiles(src["water"], tile_w, tile_h)
+    stones = make_seamless_ground_tiles(src["ford_stone"], tile_w, tile_h, brightness=1.16)
+    ford = {}
+    for (tx, ty), (surface, anchor) in river.items():
+        periodic = tx + ty * 4
+        sprites[periodic] = surface, anchor
+        ford[tx, ty] = Image.blend(stones[(tx, ty)][0], surface, 0.44), anchor
+        sprites[16 + periodic] = ford[tx, ty]
+
+    # Match the existing ground materials across tile boundaries.
+    grass = make_seamless_ground_tiles(src["bank_grass"], tile_w, tile_h, match_blob_wrap=True)
+    dirt = make_seamless_ground_tiles(
+        src["bank_earth"], tile_w, tile_h, brightness=0.96, contrast=1.06, match_blob_wrap=True,
+    )
+    wood = make_seamless_ground_tiles(src["bridge_wood"], tile_w, tile_h)
+    materials = {"G": grass, "D": dirt, "W": river, "F": ford, "B": wood}
+    rgb_tiles = {
+        kind: {phase: np.asarray(image, dtype=np.float32)[..., :3] for phase, (image, _) in tiles.items()}
+        for kind, tiles in materials.items()
+    }
+    layout_path = ROOT / spec["layout"]
+    rows = layout_path.read_text(encoding="utf-8").strip().removeprefix('R"(').removesuffix(')"').splitlines()
+    grid = 64
+    if len(rows) != grid or any(len(row) != grid or set(row) - set("GDWFBR") for row in rows):
+        raise SystemExit(f"[kit-riverside] Invalid {grid}x{grid} material grid in {layout_path}")
+    if len(set(rows[:5])) != 1 or len(set(rows[-5:])) != 1:
+        raise SystemExit(f"[kit-riverside] The outer five rows at each river end must match in {layout_path}")
+    layout = np.pad(np.array([list(row.replace("R", "B")) for row in rows]), 1, mode="edge")
+
+    py, px = np.mgrid[0:tile_h * 2, 0:tile_w * 2].astype(np.float32)
+    dx = (px + 0.5 - tile_w) / tile_w
+    dy = (py + 0.5 - tile_h) / tile_h
+    fx = 0.5 * (dx + dy)
+    fy = 0.5 * (dy - dx)
+    tau = 2.0 * np.pi
+
+    def smoothstep(t):
+        t = np.clip(t, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    def make_ground_sprite(rgb, phase):
+        tile = Image.fromarray(np.clip(np.round(rgb), 0, 255).astype(np.uint8), "RGB")
+        tile.putalpha(river[phase][0].getchannel("A"))
+        return tile, (tile_w, tile_h)
+
+    water_tiles = set()
+    for y in range(grid):
+        for x in range(grid):
+            neighbors = layout[y:y + 3, x:x + 3]
+            phase = (x % 4, y % 4)
+            if neighbors[1, 1] == "W":
+                wet = neighbors == "W"
+                corners = (wet[:2, :2], wet[:2, 1:], wet[1:, 1:], wet[1:, :2])
+                mask = sum(1 << i for i, corner in enumerate(corners) if corner.all())
+                water_tiles.add((mask, *phase))
+            u = tau * (x % 4 + fx) / 4
+            v = tau * (y % 4 + fy) / 4
+            if neighbors[1, 1] == "B":
+                dry = ("D", "G")
+                if not any(bank in dry for bank in (neighbors[1, 0], neighbors[1, 2], neighbors[0, 1], neighbors[2, 1])):
+                    continue
+                rgb = rgb_tiles["B"][phase].copy()
+                end_wear = 0.55 + 0.09 * np.sin(3.0 * v + 0.6) + 0.04 * np.sin(7.0 * v + 2.0 * u)
+                side_wear = 0.46 + 0.07 * np.sin(3.0 * u - 0.4) + 0.04 * np.sin(7.0 * u + 2.0 * v)
+                edges = (
+                    (neighbors[:, 0], fx + 0.5, fy, end_wear),
+                    (neighbors[:, 2], 0.5 - fx, fy, end_wear),
+                    (neighbors[0, :], fy + 0.5, fx, side_wear),
+                    (neighbors[2, :], 0.5 - fy, fx, side_wear),
+                )
+                for (before, bank, after), distance, along, wear_depth in edges:
+                    if bank not in dry:
+                        continue
+                    # Keep the dirt under the rail on dry ground, and taper it where the bank ends under the deck.
+                    dust = smoothstep(1.0 - distance / wear_depth)
+                    if before not in dry:
+                        dust *= smoothstep((along + 0.5) / 0.50)
+                    if after not in dry:
+                        dust *= smoothstep((0.5 - along) / 0.50)
+                    rgb = rgb * (1.0 - dust[..., None]) + rgb_tiles[bank][phase] * dust[..., None]
+                sprites[32 + x + y * grid] = make_ground_sprite(rgb, phase)
+                continue
+
+            nearby_materials = np.unique(neighbors)
+            if len(nearby_materials) == 1:
+                continue
+
+            # World-space warping and interpolation give both sides of every shore seam the same weights.
+            sx = fx + 0.16 * np.sin(v + 0.3) + 0.06 * np.sin(2.0 * u + 3.0 * v)
+            sy = fy + 0.14 * np.sin(u - 0.5) + 0.05 * np.cos(3.0 * u - 2.0 * v)
+            ix = np.clip(np.floor(sx).astype(np.int32), -1, 0)
+            iy = np.clip(np.floor(sy).astype(np.int32), -1, 0)
+            wx = smoothstep(sx - ix)
+            wy = smoothstep(sy - iy)
+            weights = {kind: np.zeros_like(fx) for kind in nearby_materials}
+            for ox, oy, sample_weight in (
+                (0, 0, (1 - wx) * (1 - wy)), (1, 0, wx * (1 - wy)),
+                (0, 1, (1 - wx) * wy), (1, 1, wx * wy),
+            ):
+                sampled = neighbors[iy + oy + 1, ix + ox + 1]
+                for kind in nearby_materials:
+                    weights[kind] += sample_weight * (sampled == kind)
+
+            # The deck casts a contact shadow in the water.
+            board = np.minimum(weights.pop("B", 0.0), 0.98)
+            for kind in weights:
+                weights[kind] /= 1.0 - board
+
+            rgb = sum(rgb_tiles[kind][phase] * weight[..., None] for kind, weight in weights.items())
+            water_weight = weights.get("W", 0.0)
+            shallow = 4.0 * water_weight * (weights.get("D", 0) + 0.65 * weights.get("F", 0))
+            rgb += np.expand_dims(shallow, axis=-1) * np.array([5, 15, 15], dtype=np.float32)
+            rgb *= np.expand_dims(1.0 - 0.36 * smoothstep(board) * water_weight, axis=-1)
+            sprites[32 + x + y * grid] = make_ground_sprite(rgb, phase)
+
+    for mask, tx, ty in sorted(water_tiles):
+        sprites[4160 + mask * 16 + tx + ty * 4] = (
+            make_riverside_water_frames(tile_w, tile_h, tx, ty, mask), (tile_w, tile_h)
+        )
+
+    # Paper projects the open timber face down the bridge axis. Each section has a centered post.
+    rail_raw = np.asarray(Image.open(src["bridge_rail"]).convert("RGB"))
+    rail = Image.fromarray(chroma_key_magenta(rail_raw, lo=18.0, hi=85.0, foliage_mode="none"), "RGBA")
+    rail_height = 52 * scale
+    bay = rail.crop((78, 178, 434, 366)).resize((2 * tile_w, 44 * scale), Image.Resampling.LANCZOS)
+    post = rail.crop((41, 164, 76, 373)).resize((15 * scale, rail_height), Image.Resampling.LANCZOS)
+    for mask in (2, 8, 10):
+        face = Image.new("RGBA", (2 * tile_w, rail_height))
+        if mask & 8:
+            face.alpha_composite(bay.crop((0, 0, tile_w, bay.height)), (0, 6 * scale))
+        if mask & 2:
+            face.alpha_composite(bay.crop((tile_w, 0, bay.width, bay.height)), (tile_w, 6 * scale))
+        face.alpha_composite(post, (tile_w - post.width // 2, 0))
+        sprites[32 + grid * grid + mask] = face, (tile_w, rail_height)
+
+    raw_props = np.asarray(Image.open(src["shore_props"]).convert("RGB"))
+    ph, pw = (dimension // 2 for dimension in raw_props.shape[:2])
+    for idx, (height, anchor_y, shadow_x, shadow_y) in enumerate((
+        (49, 0.91, 14, 8), (31, 0.77, 19, 9), (43, 0.89, 15, 8), (37, 0.85, 19, 9),
+    )):
+        x, y = idx % 2 * pw, idx // 2 * ph
+        cell = chroma_key_magenta(raw_props[y:y + ph, x:x + pw], lo=12.0, hi=70.0,
+                                  foliage_mode="green" if idx in (0, 3) else "none")
+        sprites[4144 + idx] = crop_scale_shadow(cell, height * scale, anchor_y, shadow_x * scale, shadow_y * scale, scale)
+
+    write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compile 2x HiDPI modular biome kit WebP Q80 archives.")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
@@ -2445,6 +2636,7 @@ def main() -> int:
         "kit-mountain-sect": build_mountain_sect_pack,
         "kit-snow-mountain": build_snow_mountain_pack,
         "kit-mountain-cave": build_mountain_cave_pack,
+        "kit-riverside": build_riverside_pack,
     }
     for key in targets:
         if key not in packs or key not in builders:

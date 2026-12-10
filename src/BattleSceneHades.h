@@ -155,6 +155,7 @@ private:
     void updatePaperBuildings(Point cameraCell);
     TextureWarpper* getPaperWallTexture(int tile);
     void drawPaperGround(const Camera& camera, Texture* texture);
+    void drawPaperGroundAnimations(const Camera& camera, double timeSeconds);
     void renderPaperGroundMesh(const Camera& camera, Texture* texture);
     void drawPaperFog(const Camera& camera);
     void bindPaperMeshTexture(Texture* texture);

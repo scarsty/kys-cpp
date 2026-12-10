@@ -20,6 +20,26 @@ def load_build_module():
 
 
 class BiomeKitPackTests(unittest.TestCase):
+    def test_riverside_water_frames_animate_and_fade_at_dry_edges(self):
+        mod = load_build_module()
+        tile_w, tile_h = 72, 36
+        inland = mod.make_riverside_water_frames(tile_w, tile_h, 0, 0, 15)
+        shore = mod.make_riverside_water_frames(tile_w, tile_h, 0, 0, 6)
+        self.assertEqual(len(inland), 6)
+        self.assertEqual(len(shore), 6)
+        self.assertEqual(len({frame.tobytes() for frame in inland}), 6)
+        yy, xx = np.mgrid[0:tile_h * 2, 0:tile_w * 2]
+        dx = (xx + 0.5 - tile_w) / tile_w
+        dy = (yy + 0.5 - tile_h) / tile_h
+        inside = np.abs(dx) + np.abs(dy) <= 1.0
+        dry_edge = inside & (0.5 * (dx + dy) + 0.5 < 0.025)
+        for deep_frame, shore_frame in zip(inland, shore):
+            alpha = np.asarray(shore_frame.getchannel("A"))
+            self.assertTrue(np.all(alpha[~inside] == 0))
+            self.assertLessEqual(np.max(alpha[dry_edge]), 2)
+            self.assertGreater(np.max(alpha), 10)
+            self.assertLess(np.sum(alpha), np.sum(np.asarray(deep_frame.getchannel("A"))))
+
     def test_waving_banner_generator_emits_six_distinct_frames_with_locked_pole(self):
         mod = load_build_module()
         # Synthetic banner: brown wooden spear pole in lower half + crimson cloth in upper-left.

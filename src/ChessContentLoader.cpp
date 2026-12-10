@@ -2,6 +2,7 @@
 
 #include "BattleMap.h"
 #include "ChessBattleEffectParser.h"
+#include "ChessBattleMapCatalog.h"
 #include "ChessCatalogQueries.h"
 #include "ChessCombo.h"
 #include "ChessEquipment.h"
@@ -214,6 +215,7 @@ void loadBattleMaps(const std::filesystem::path& root, ChessGameContentData& dat
             data.battlefields.emplace(definition.id, std::move(definition));
         }
     }
+    ChessRiversideMap::addTo(data);
 }
 
 bool loadPoolRoleIds(

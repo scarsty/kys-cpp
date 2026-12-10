@@ -415,6 +415,10 @@ inline bool isBiomeKitCaveRock(const KysChess::BiomeKitCellLayers& cell)
 
 inline float paperCellWallHeight(int tile, const KysChess::BiomeKitCellLayers* kitCell)
 {
+    if (kitCell && kitCell->paperRail.valid())
+    {
+        return 0.0f;
+    }
     if (kitCell && isBiomeKitCaveRock(*kitCell))
     {
         return 84.0f;

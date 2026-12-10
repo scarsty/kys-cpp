@@ -205,6 +205,11 @@ static int requiredMultiFrameCount(const GroupInfo& group, int num)
     {
         return 6;
     }
+    if ((group.path.ends_with("/kit-riverside") || group.path.ends_with("\\kit-riverside"))
+        && num >= KysChess::RiversideKitSprite::kWaterMotionBase && num < KysChess::RiversideKitSprite::kWaterMotionEnd)
+    {
+        return 6;
+    }
     return 1;
 }
 

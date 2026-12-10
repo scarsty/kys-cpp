@@ -8,6 +8,18 @@
 namespace KysChess
 {
 
+struct ChessRiversideMap
+{
+    static constexpr int BattleId = 140;
+    static constexpr int BattlefieldId = 140;
+    static constexpr int WaterTile = 179;
+    static constexpr int BridgeTile = 515;
+    static constexpr int FordTile = 516;
+    static constexpr int ShorePropTileBase = 1167;
+
+    static void addTo(ChessGameContentData& data);
+};
+
 struct ChessBattleMapCatalogEntry
 {
     int battleId{};

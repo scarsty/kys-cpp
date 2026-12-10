@@ -1,10 +1,101 @@
 #include "ChessBattleMapCatalog.h"
+#include "BattlefieldData.h"
 #include "ChessPvp.h"
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 
 namespace KysChess
 {
+
+namespace
+{
+
+const std::array<Point, 15> kRiversideEnemyPositions{{
+    {26, 27}, {24, 37}, {26, 29}, {24, 39},
+    {24, 26}, {22, 36}, {24, 29}, {22, 39},
+    {23, 31}, {23, 33}, {23, 35}, {22, 26}, {22, 29}, {20, 35}, {20, 38},
+}};
+
+}
+
+void ChessRiversideMap::addTo(ChessGameContentData& data)
+{
+    constexpr int grid = BattlefieldData::CoordinateCount;
+    constexpr int cells = grid * grid;
+    constexpr int grass = 35;
+    constexpr int packedEarth = 2;
+    constexpr int timberRail = 1430;
+    // The packer uses the same material grid: grass, dirt, water, ford, boards, and rail on boards.
+    constexpr std::string_view groundLayout =
+#include "ChessRiversideTerrain.inc"
+        ;
+    static_assert(groundLayout.size() == grid * (grid + 1));
+    ChessBattlefieldDefinition field{ .id = BattlefieldId, .layers = std::vector<std::int16_t>(2 * cells) };
+
+    for (int y = 0; y < grid; ++y)
+    {
+        for (int x = 0; x < grid; ++x)
+        {
+            const int cell = x + y * grid;
+            switch (groundLayout[x + y * (grid + 1)])
+            {
+            case 'R':
+                field.layers[cells + cell] = timberRail * 2;
+                [[fallthrough]];
+            case 'B': field.layers[cell] = BridgeTile * 2; break;
+            case 'F': field.layers[cell] = FordTile * 2; break;
+            case 'W': field.layers[cell] = WaterTile * 2; break;
+            case 'D': field.layers[cell] = packedEarth * 2; break;
+            case 'G': field.layers[cell] = grass * 2; break;
+            default: assert(false && "Invalid riverside terrain character"); break;
+            }
+        }
+    }
+
+    // Keep the crossings, their approaches, and the reserve routes free of scenery.
+    struct Prop { Point cell; int tile; };
+    constexpr int tree = 1400;
+    constexpr int ginkgo = 1404;
+    constexpr int reeds = 1143;
+    constexpr int cattails = ShorePropTileBase;
+    constexpr int driftwood = ShorePropTileBase + 1;
+    constexpr int mooringStake = ShorePropTileBase + 2;
+    constexpr int seedGrass = ShorePropTileBase + 3;
+    static const std::array props{
+        Prop{{24, 21}, tree}, Prop{{22, 23}, ginkgo}, Prop{{26, 22}, reeds}, Prop{{27, 24}, mooringStake},
+        Prop{{39, 22}, ginkgo}, Prop{{42, 24}, tree}, Prop{{36, 23}, reeds}, Prop{{37, 24}, seedGrass},
+        Prop{{27, 32}, reeds}, Prop{{26, 34}, driftwood}, Prop{{35, 32}, reeds}, Prop{{36, 34}, cattails},
+        Prop{{25, 41}, seedGrass}, Prop{{26, 40}, reeds}, Prop{{21, 42}, tree}, Prop{{23, 44}, ginkgo},
+        Prop{{35, 41}, reeds}, Prop{{37, 41}, driftwood}, Prop{{44, 42}, ginkgo}, Prop{{46, 45}, tree},
+        Prop{{25, 15}, tree}, Prop{{22, 17}, tree}, Prop{{39, 17}, tree}, Prop{{37, 19}, reeds},
+        Prop{{22, 48}, tree}, Prop{{21, 50}, ginkgo}, Prop{{34, 45}, reeds}, Prop{{36, 47}, tree},
+    };
+    for (const auto& prop : props)
+    {
+        const int cell = prop.cell.x + prop.cell.y * grid;
+        assert(field.layers[cell] != WaterTile * 2 && field.layers[cells + cell] == 0);
+        field.layers[cells + cell] = static_cast<std::int16_t>(prop.tile * 2);
+    }
+
+    const auto& formation = *ChessBattleMapCatalog::find(BattleId);
+    ChessBattleMapDefinition map{ .id = BattleId, .battlefieldId = BattlefieldId, .musicId = 7,
+        .name = std::string(formation.name) };
+    for (const auto& point : formation.teammatePositions)
+    {
+        map.teammateX.push_back(point.x);
+        map.teammateY.push_back(point.y);
+    }
+    for (const auto& point : kRiversideEnemyPositions)
+    {
+        map.enemyX.push_back(point.x);
+        map.enemyY.push_back(point.y);
+    }
+    assert(!data.battleMaps.contains(BattleId) && !data.battlefields.contains(BattlefieldId));
+    data.battleMaps.emplace(map.id, std::move(map));
+    data.battlefields.emplace(field.id, std::move(field));
+}
 
 const std::vector<ChessBattleMapCatalogEntry>& ChessBattleMapCatalog::entries()
 {
@@ -98,6 +189,16 @@ const std::vector<ChessBattleMapCatalogEntry>& ChessBattleMapCatalog::entries()
             {{31, 32}, {31, 31}, {31, 30}},
             "狹道拒守",
             {{20, 32}, {21, 35}, {22, 32}},
+        },
+        {
+            ChessRiversideMap::BattleId,
+            static_cast<int>(kRiversideEnemyPositions.size()),
+            // Alternate the bridge and ford approach slots before filling the central reserve.
+            {{37, 27}, {36, 37}, {37, 29}, {37, 39}, {39, 26}, {39, 36},
+             {39, 29}, {39, 39}, {40, 30}, {40, 33}, {41, 35}},
+            {{40, 27}, {42, 32}, {41, 38}},
+            "蘆灣雙渡",
+            {{21, 27}, {21, 33}, {20, 40}},
         },
     };
     return maps;

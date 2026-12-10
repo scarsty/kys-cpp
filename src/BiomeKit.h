@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChessGameContent.h"
+#include "Point.h"
 
 #include <cstdint>
 #include <optional>
@@ -29,6 +30,7 @@ enum class BiomeKitPack : std::uint8_t
     MountainSect,
     SnowMountain,
     MountainCave,
+    Riverside,
 };
 
 std::string_view biomeKitTextureGroup(BiomeKitPack pack);
@@ -204,6 +206,17 @@ inline constexpr int kCaveCapBase = 16;           // 16..31 (4x4 periodic elevat
 inline constexpr int kCaveCliffBase = 32;         // 32..47 (NESW bitmask 0..15 cliff walls)
 }    // namespace CaveKitSprite
 
+namespace RiversideKitSprite
+{
+inline constexpr int kGroundRiverBase = 0;    // 0..15 (4x4 periodic deep water)
+inline constexpr int kGroundFordBase = 16;    // 16..31 (4x4 periodic submerged gravel)
+inline constexpr int kGroundBlendBase = 32;   // Add the row-major battlefield cell index.
+inline constexpr int kPaperRailBase = 4128;   // Add the NESW connection mask (2, 8, or 10).
+inline constexpr int kShorePropBase = 4144;   // Cattails, driftwood, mooring stake, and seed grass.
+inline constexpr int kWaterMotionBase = 4160; // Add 16 * wet-corner mask (NW/NE/SE/SW) + periodic phase.
+inline constexpr int kWaterMotionEnd = kWaterMotionBase + 16 * 16;
+}    // namespace RiversideKitSprite
+
 struct BiomeKitSpriteRef
 {
     BiomeKitPack pack = BiomeKitPack::None;
@@ -222,6 +235,7 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef groundSecondaryOverlay;
     BiomeKitSpriteRef foregroundPrimary;
     BiomeKitSpriteRef foregroundSecondary;
+    BiomeKitSpriteRef paperRail;
     BiomeKitSpriteRef decoration;
     BiomeKitSpriteRef classicReplacement;
     bool occupied = false;
@@ -234,6 +248,12 @@ struct BiomeKitScenePlan
 
     std::vector<BiomeKitPack> requiredPacks;
     std::vector<BiomeKitCellLayers> cells;
+    struct GroundAnimation
+    {
+        Point cell;
+        BiomeKitSpriteRef sprite;
+    };
+    std::vector<GroundAnimation> groundAnimations;
 
     const BiomeKitCellLayers& at(int x, int y) const;
     BiomeKitCellLayers& at(int x, int y);

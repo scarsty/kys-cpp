@@ -1,5 +1,7 @@
 #include "BiomeKit.h"
+#include "ChessBattleMapCatalog.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 
@@ -27,6 +29,8 @@ enum class GroundKind : std::uint8_t
     Bluestone,
     TempleStone,
     GraniteRidge,
+    RiverWater,
+    RiverFord,
 };
 
 enum class StructureKind : std::uint8_t
@@ -291,6 +295,8 @@ std::string_view biomeKitTextureGroup(BiomeKitPack pack)
         return "kit-snow-mountain";
     case BiomeKitPack::MountainCave:
         return "kit-mountain-cave";
+    case BiomeKitPack::Riverside:
+        return "kit-riverside";
     case BiomeKitPack::None:
         return {};
     }
@@ -303,7 +309,8 @@ bool isBiomeKitTextureGroup(std::string_view group)
         || group == "kit-shared-nature"
         || group == "kit-mountain-sect"
         || group == "kit-snow-mountain"
-        || group == "kit-mountain-cave";
+        || group == "kit-mountain-cave"
+        || group == "kit-riverside";
 }
 
 bool validateBiomeKitSchemaContent(std::string_view content)
@@ -355,6 +362,18 @@ BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int
     case BiomeKitPack::MountainCave:
         if (auto r = remapRange(CaveKitSprite::kGroundCaveFloorBase)) return *r;
         break;
+    case BiomeKitPack::Riverside:
+        if (auto r = remapRange(RiversideKitSprite::kGroundRiverBase)) return *r;
+        if (auto r = remapRange(RiversideKitSprite::kGroundFordBase)) return *r;
+        if (ref.spriteId >= RiversideKitSprite::kGroundBlendBase
+            && ref.spriteId < RiversideKitSprite::kPaperRailBase && (ty < 0 || ty >= kGrid))
+        {
+            // The outer four rows repeat the same bank profile for Paper ground extension.
+            const int x = (ref.spriteId - RiversideKitSprite::kGroundBlendBase) % kGrid;
+            const int edgeY = (ty < 0 ? 0 : kGrid - 4) + periodic / 4;
+            return { ref.pack, RiversideKitSprite::kGroundBlendBase + idx(x, edgeY) };
+        }
+        break;
     case BiomeKitPack::None:
         break;
     }
@@ -385,6 +404,7 @@ bool hasBiomeKitBattlefield(int battlefieldId)
     case 21:
     case 23:
     case 24:
+    case ChessRiversideMap::BattlefieldId:
         return true;
     default:
         return false;
@@ -411,6 +431,8 @@ std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(int battlefieldId)
         return { BiomeKitPack::PalaceEstate, BiomeKitPack::MountainSect };
     case 23:
         return { BiomeKitPack::PalaceEstate, BiomeKitPack::SharedNature };
+    case ChessRiversideMap::BattlefieldId:
+        return { BiomeKitPack::Riverside, BiomeKitPack::SharedNature, BiomeKitPack::MountainSect };
     default:
         return {};
     }
@@ -464,6 +486,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
     std::array<GroundKind, kCells> groundKind{};
     std::array<StructureKind, kCells> structKind{};
     std::array<bool, kCells> claimed{};
+    const bool riverside = battlefield.id == ChessRiversideMap::BattlefieldId;
 
     auto earthTile = [&](int x, int y) -> int { return battlefield.layers[idx(x, y)] / 2; };
     auto bldgTile = [&](int x, int y) -> int { return battlefield.layers[kCells + idx(x, y)] / 2; };
@@ -475,7 +498,19 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
         {
             const int cell = idx(x, y);
             const int e = earthTile(x, y);
-            if (battlefield.id == 0)
+            if (riverside && e == ChessRiversideMap::WaterTile)
+            {
+                groundKind[cell] = GroundKind::RiverWater;
+            }
+            else if (riverside && e == ChessRiversideMap::BridgeTile)
+            {
+                groundKind[cell] = GroundKind::WoodPlank;
+            }
+            else if (riverside && e == ChessRiversideMap::FordTile)
+            {
+                groundKind[cell] = GroundKind::RiverFord;
+            }
+            else if (battlefield.id == 0)
             {
                 if (e > 0)
                 {
@@ -658,6 +693,33 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
     // 2. Resolve seamless 4x4 periodic ground tiles, carpet gold borders, terrace curbs, 8-neighbor soil blends, and stairs.
     auto isDirtGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] == GroundKind::Dirt; };
     auto isLoamGround = [&](int tx, int ty) { return groundKind[idx(tx, ty)] == GroundKind::Loam; };
+    const auto isDeepWater = [&](int x, int y) {
+        return groundKind[idx(std::clamp(x, 0, kGrid - 1), std::clamp(y, 0, kGrid - 1))] == GroundKind::RiverWater;
+    };
+    const std::array<Point, 4> waterCorners{{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+    auto hasMixedRiversideGround = [&](int x, int y)
+    {
+        const auto kind = groundKind[idx(x, y)];
+        if (kind == GroundKind::WoodPlank)
+        {
+            const auto isDryBank = [&](int tx, int ty) {
+                const auto neighbor = groundKind[idx(tx, ty)];
+                return neighbor == GroundKind::Dirt || neighbor == GroundKind::Grass;
+            };
+            return (x > 0 && isDryBank(x - 1, y))
+                || (x + 1 < kGrid && isDryBank(x + 1, y))
+                || (y > 0 && isDryBank(x, y - 1))
+                || (y + 1 < kGrid && isDryBank(x, y + 1));
+        }
+        for (int ny = std::max(0, y - 1); ny <= std::min(kGrid - 1, y + 1); ++ny)
+        {
+            for (int nx = std::max(0, x - 1); nx <= std::min(kGrid - 1, x + 1); ++nx)
+            {
+                if (groundKind[idx(nx, ny)] != kind) return true;
+            }
+        }
+        return false;
+    };
 
     for (int y = 0; y < kGrid; ++y)
     {
@@ -665,6 +727,27 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
         {
             const int cell = idx(x, y);
             const int periodic = (x % 4) + (y % 4) * 4;
+            if (groundKind[cell] == GroundKind::RiverWater)
+            {
+                // Each edge shares corner weights with its neighbors. The shimmer vanishes at the shore.
+                int mask = 0;
+                for (std::size_t i = 0; i < waterCorners.size(); ++i)
+                {
+                    const Point offset = waterCorners[i];
+                    if (isDeepWater(x + offset.x, y) && isDeepWater(x, y + offset.y)
+                        && isDeepWater(x + offset.x, y + offset.y))
+                    {
+                        mask |= 1 << i;
+                    }
+                }
+                plan.groundAnimations.push_back({{x, y}, {BiomeKitPack::Riverside,
+                    RiversideKitSprite::kWaterMotionBase + 16 * mask + periodic}});
+            }
+            if (riverside && hasMixedRiversideGround(x, y))
+            {
+                plan.cells[cell].ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundBlendBase + cell };
+                continue;
+            }
             switch (groundKind[cell])
             {
             case GroundKind::None:
@@ -674,6 +757,12 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 break;
             case GroundKind::CaveFloor:
                 plan.cells[cell].ground = { BiomeKitPack::MountainCave, CaveKitSprite::kGroundCaveFloorBase + periodic };
+                break;
+            case GroundKind::RiverWater:
+                plan.cells[cell].ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundRiverBase + periodic };
+                break;
+            case GroundKind::RiverFord:
+                plan.cells[cell].ground = { BiomeKitPack::Riverside, RiversideKitSprite::kGroundFordBase + periodic };
                 break;
             case GroundKind::Grass:
             {
@@ -913,6 +1002,11 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 const int bm = structureMask(structKind, x, y, [](StructureKind k) { return k == StructureKind::WoodFence; });
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kWoodFenceBase + bm };
+                if (riverside)
+                {
+                    assert(bm == 2 || bm == 8 || bm == 10);
+                    plan.cells[cell].paperRail = { BiomeKitPack::Riverside, RiversideKitSprite::kPaperRailBase + bm };
+                }
                 break;
             }
             case StructureKind::StoneBalustrade:
@@ -1161,7 +1255,11 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
 
             BiomeKitSpriteRef ref;
-            if (battlefield.id == 0)
+            if (riverside && b >= ChessRiversideMap::ShorePropTileBase && b < ChessRiversideMap::ShorePropTileBase + 4)
+            {
+                ref = { BiomeKitPack::Riverside, RiversideKitSprite::kShorePropBase + b - ChessRiversideMap::ShorePropTileBase };
+            }
+            else if (battlefield.id == 0)
             {
                 switch (b)
                 {
@@ -1223,7 +1321,8 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             }
             else if ((b >= 1400 && b <= 1405) || b == 1622)
             {
-                if ((battlefield.id == 4 || battlefield.id == 8) && ((x * 5 + y * 7) % 3 != 0))
+                if ((riverside && b == 1404)
+                    || ((battlefield.id == 4 || battlefield.id == 8) && ((x * 5 + y * 7) % 3 != 0)))
                 {
                     ref = {
                         BiomeKitPack::MountainSect,
@@ -1414,6 +1513,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
         }
     }
 
+    std::ranges::sort(plan.groundAnimations, {}, [](const auto& tile) { return tile.sprite.spriteId; });
     return plan;
 }
 
