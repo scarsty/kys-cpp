@@ -199,13 +199,11 @@ void BattleSceneSekiro::updateFrame()
                 //这样来看同时用手柄和键盘会走得很快，就这样吧
             }
         }
-        if (!usePaperPresentation() && (engine->checkKeyPress(keys_.Up) && engine->checkKeyPress(keys_.Right)
-            || engine->checkKeyPress(K_UP) && engine->checkKeyPress(K_RIGHT)))
+        if (!usePaperPresentation() && (engine->checkKeyPress(keys_.Up) && engine->checkKeyPress(keys_.Right) || engine->checkKeyPress(K_UP) && engine->checkKeyPress(K_RIGHT)))
         {
             r->FaceTowards = Towards_RightUp;
         }
-        if (!usePaperPresentation() && (engine->checkKeyPress(keys_.Down) && engine->checkKeyPress(keys_.Left)
-            || engine->checkKeyPress(K_DOWN) && engine->checkKeyPress(K_LEFT)))
+        if (!usePaperPresentation() && (engine->checkKeyPress(keys_.Down) && engine->checkKeyPress(keys_.Left) || engine->checkKeyPress(K_DOWN) && engine->checkKeyPress(K_LEFT)))
         {
             r->FaceTowards = Towards_LeftDown;
         }
@@ -1537,14 +1535,15 @@ void BattleSceneSekiro::defaultMagicEffect(AttackEffect& ae, Role* r)
     if (ae.OperationType == 0)
     {
     }
-    //击退
-    auto v = r->Pos - ae.Attacker->Pos;
-    v.normTo(2);
-    r->Velocity += v;
-    if (r->Velocity.norm() > 2)
+    //击退覆盖水平速度，避免原有的突进速度抵消击退。
+    auto knockback = r->Pos - ae.Attacker->Pos;
+    if (knockback.x == 0 && knockback.y == 0)
     {
-        r->Velocity.normTo(2);
+        knockback = ae.Velocity;
     }
+    knockback.normXYTo(2);
+    r->Velocity.x = knockback.x;
+    r->Velocity.y = knockback.y;
     r->HurtFrame = 1;    //相当于无敌时间
 
     //用内力抵消硬直
