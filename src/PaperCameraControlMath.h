@@ -18,7 +18,7 @@ PaperCameraGroundBasis paperCameraGroundBasis(float angle);
 Pointf paperKeyboardPanVector(float angle, bool forward, bool backward, bool left, bool right);
 Pointf paperTouchPanDelta(float angle, float cameraDistance, float cameraHeight, float fovDegrees, float uiHeight, float dx, float dy);
 float paperTouchPinchDistance(float oldDistance, float previousSpan, float currentSpan);
-float paperTouchRotationDelta(float centroidDx, float uiWidth);
-float paperTouchHeightDelta(float centroidDy, float uiHeight, float minHeight, float maxHeight);
+float paperDragRotationDelta(float centroidDx, float uiWidth);
+float paperDragHeightDelta(float centroidDy, float uiHeight, float minHeight, float maxHeight);
 
 #endif // KYS_SRC_PAPER_CAMERA_CONTROL_MATH_H

@@ -16,7 +16,8 @@ TEST_CASE("PaperCameraControlMath shares the keyboard and touch ground basis", "
     CHECK(basis.screenRight.y == Approx(1.0f));
 
     CHECK(paperKeyboardPanVector(0.0f, true, false, false, false).x == Approx(-1.0f));
-    CHECK(paperKeyboardPanVector(0.0f, false, false, true, false).y == Approx(1.0f));
+    CHECK(paperKeyboardPanVector(0.0f, false, false, true, false).y == Approx(-1.0f));
+    CHECK(paperKeyboardPanVector(0.0f, false, false, false, true).y == Approx(1.0f));
 }
 
 TEST_CASE("PaperCameraControlMath maps one-finger drag in camera space", "[paper_camera_math]")
@@ -31,6 +32,6 @@ TEST_CASE("PaperCameraControlMath maps one-finger drag in camera space", "[paper
 TEST_CASE("PaperCameraControlMath applies multiplicative pinch and two-finger orientation", "[paper_camera_math]")
 {
     CHECK(paperTouchPinchDistance(600.0f, 100.0f, 200.0f) == Approx(300.0f));
-    CHECK(paperTouchRotationDelta(100.0f, 1000.0f) == Approx(std::numbers::pi_v<float> * 0.1f));
-    CHECK(paperTouchHeightDelta(-100.0f, 1000.0f, 80.0f, 520.0f) == Approx(44.0f));
+    CHECK(paperDragRotationDelta(100.0f, 1000.0f) == Approx(std::numbers::pi_v<float> * 0.1f));
+    CHECK(paperDragHeightDelta(-100.0f, 1000.0f, 80.0f, 520.0f) == Approx(44.0f));
 }

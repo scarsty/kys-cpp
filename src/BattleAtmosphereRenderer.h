@@ -102,6 +102,7 @@ private:
         int viewH,
         double timeSeconds,
         bool hasSilhouettes,
+        std::span<const KysChess::BattlePaperSilhouetteCaster> paperCasters,
         const auto& appendQuads, const auto& drawSilhouettes);
     static TexturePtr createRgbaTexture(
         Engine* engine, int width, int height, const std::vector<std::uint8_t>& rgba, BlendMode blend);

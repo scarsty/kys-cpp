@@ -416,7 +416,7 @@ std::optional<std::vector<TextureWarpper::RawSource>> TextureWarpper::readAnimat
     const auto prefix = std::to_string(num_) + "_";
     for (int i = 0; i < SUB_TEXTURE_COUNT; ++i)
     {
-        auto entry = readFrameSourceWithStatus(*group_info_, prefix + std::to_string(i), i == 0 && fightSprite);
+        auto entry = readFrameSourceWithStatus(*group_info_, prefix + std::to_string(i), fightSprite);
         if (entry.source)
         {
             if (i != static_cast<int>(frames.size())) return std::nullopt;

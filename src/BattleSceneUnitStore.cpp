@@ -18,12 +18,38 @@ BattleSceneUnitPresentationState makeInitializedScenePresentationState(
 
 }  // namespace
 
+int PaperFacingState::update(Pointf direction, Pointf forward, Pointf right, int nextActType, int nextFrame)
+{
+    const bool locked = actType >= 0 && nextActType == actType && nextFrame >= frame;
+    actType = nextActType;
+    frame = nextFrame;
+    if (locked) return bank;
+
+    direction.z = 0;
+    if (direction.norm() > 0) direction.normTo(1);
+    const float horizontal = direction.x * right.x + direction.y * right.y;
+    const float depth = direction.x * forward.x + direction.y * forward.y;
+    const auto positive = [&](float component, bool previous) {
+        return bank >= 0 && std::abs(component) < 0.18f ? previous : component >= 0;
+    };
+    const bool facesRight = positive(horizontal, bank == Towards_RightUp || bank == Towards_RightDown);
+    const bool facesAway = positive(depth, bank == Towards_RightUp || bank == Towards_LeftUp);
+    bank = facesRight ? (facesAway ? Towards_RightUp : Towards_RightDown)
+                      : (facesAway ? Towards_LeftUp : Towards_LeftDown);
+    return bank;
+}
+
 std::vector<int> BattleSceneUnitStore::initialize(
     const KysChess::Battle::BattleRuntimeSession& runtimeSession)
 {
     runtime_session_ = &runtimeSession;
     presentation_.clear();
     return synchronizeRuntimeUnits();
+}
+
+void BattleSceneUnitStore::resetPaperFacing()
+{
+    for (auto& unit : presentation_) unit.paperFacing = {};
 }
 
 std::vector<int> BattleSceneUnitStore::synchronizeRuntimeUnits()

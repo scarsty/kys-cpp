@@ -83,7 +83,7 @@ public:
     static Pointf clampCameraCenter(Pointf center);
     void updateAutoCenter(Pointf& cameraPos, const BattleSceneUnitStore& units, bool snap) const;
     void handleKeyboardControls(Pointf& cameraPos, bool& cameraAutoCenter);
-    void handleMouseDrag(float deltaX, float deltaY, int uiW, int uiH);
+    void handleOrbitDrag(float deltaX, float deltaY, int uiW, int uiH);
     void handleMouseWheel(float wheelY);
     void handleTouchSample(
         const TouchSample& sample,
@@ -109,6 +109,7 @@ private:
         std::array<Pointf, 4> world{};
         std::array<FPoint, 4> source{};
         bool hasQuad{};
+        bool caveRock{};
         Color color{255, 255, 255, 255};
         std::uint8_t alpha = 255;
         int rot{};
@@ -166,6 +167,7 @@ private:
         bool capturePlaneForOverlay = false);
     void updatePaperBuildings(const Context& ctx, Point cameraCell);
 
+    Uint64 last_control_ticks_{};
     PaperSky paper_sky_;
     PaperGroundGrid paper_ground_grid_;
     std::optional<Camera> paper_ground_projection_;

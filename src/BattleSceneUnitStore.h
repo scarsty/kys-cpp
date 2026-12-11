@@ -13,6 +13,14 @@
 
 struct TextureGroup;
 
+struct PaperFacingState
+{
+    int bank = -1;
+    int actType = -1;
+    int frame{};
+    int update(Pointf direction, Pointf forward, Pointf right, int nextActType, int nextFrame);
+};
+
 struct BattleSceneUnitPresentationState
 {
     int unitId = -1;
@@ -20,6 +28,7 @@ struct BattleSceneUnitPresentationState
     std::array<int, 5> fightFrames{ };
     TextureGroup* fightGroup{};
     float roleInfoAnchorZ{};
+    mutable PaperFacingState paperFacing;
     int combatRevealFrames{ };
     std::optional<KysChess::Battle::BattleMovementPhysicsState> postBattleMotion;
 };
@@ -29,6 +38,7 @@ class BattleSceneUnitStore
 public:
     std::vector<int> initialize(const KysChess::Battle::BattleRuntimeSession& runtimeSession);
     std::vector<int> synchronizeRuntimeUnits();
+    void resetPaperFacing();
 
     const BattleSceneUnitPresentationState& requirePresentation(int unitId) const;
     BattleSceneUnitPresentationState& requirePresentation(int unitId);

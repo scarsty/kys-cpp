@@ -11,6 +11,28 @@
 using BattleSceneTest::StoreFixture;
 using BattleSceneTest::makeSetupUnit;
 
+TEST_CASE("Paper facing remembers both quadrant boundaries and holds a committed swing", "[battle][paper]")
+{
+    PaperFacingState pose;
+    const Pointf forward{0,1,0}, right{1,0,0};
+    CHECK(pose.update({1,1,0}, forward, right, -1, 0) == Towards_RightUp);
+    CHECK(pose.update({-.05f,1,0}, forward, right, -1, 0) == Towards_RightUp);
+    CHECK(pose.update({-1,1,0}, forward, right, -1, 0) == Towards_LeftUp);
+    CHECK(pose.update({-1,-.05f,0}, forward, right, 1, 0) == Towards_LeftUp);
+    CHECK(pose.update({-1,1,0}, -forward, -right, 1, 2) == Towards_LeftUp);
+    CHECK(pose.update({-1,1,0}, -forward, -right, -1, 0) == Towards_RightDown);
+}
+
+TEST_CASE("Returning to Paper starts a fresh facing lock for the same swing type", "[battle][paper]")
+{
+    StoreFixture fixture({makeSetupUnit(0, 0, 0, 0, {})});
+    auto& facing = fixture.store.requirePresentation(0).paperFacing;
+    const Pointf forward{0, 1, 0}, right{1, 0, 0};
+    CHECK(facing.update({1, 1, 0}, forward, right, 1, 1) == Towards_RightUp);
+    fixture.store.resetPaperFacing();
+    CHECK(facing.update({1, 1, 0}, -forward, -right, 1, 2) == Towards_LeftDown);
+}
+
 TEST_CASE("Battle ending moves corpses without advancing feigned death or canonical state", "[battle][scene_unit_store]")
 {
     using namespace KysChess::Battle;

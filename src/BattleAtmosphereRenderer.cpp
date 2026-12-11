@@ -253,6 +253,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     int viewH,
     double timeSeconds,
     bool hasSilhouettes,
+    std::span<const KysChess::BattlePaperSilhouetteCaster> paperCasters,
     const auto& appendQuads, const auto& drawSilhouettes)
 {
     if (!engine || viewW <= 0 || viewH <= 0)
@@ -268,6 +269,19 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     auto* renderer = engine->getRenderer();
     if ((hasWallsOrFallback || hasSilhouettes) && renderer)
     {
+        auto drawGroundShadows = [&](bool maskMode) {
+            if (!soft_shadow_tex_ || (!hasWallsOrFallback && paperCasters.empty())) return;
+            KysChess::BattleAtmosphere::buildCastShadowQuads(
+                cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor, maskMode, maskMode);
+            for (const auto& caster : paperCasters)
+                if (caster.contactRadius > 0)
+                    ground_quads_.push_back(KysChess::BattleAtmosphere::paperContactShadow(caster));
+            appendQuads(0.75f, 2);
+            if (indices_.empty()) return;
+            if (maskMode) SDL_SetTextureBlendMode(soft_shadow_tex_.get(), KysChess::BattleAtmosphere::shadowMaskAccumBlend());
+            engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
+            if (maskMode) SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
+        };
         if (ensureShadowBuffer(renderer, viewW, viewH))
         {
             SDL_Texture* prevTarget = SDL_GetRenderTarget(renderer);
@@ -287,18 +301,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
                 SDL_RenderClear(renderer);
 
                 const SDL_BlendMode accumBlend = KysChess::BattleAtmosphere::shadowMaskAccumBlend();
-                if (hasWallsOrFallback)
-                {
-                    KysChess::BattleAtmosphere::buildCastShadowQuads(
-                        cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor, true, true);
-                    appendQuads(0.75f, 2);
-                    if (!indices_.empty())
-                    {
-                        SDL_SetTextureBlendMode(soft_shadow_tex_.get(), accumBlend);
-                        engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
-                        SDL_SetTextureBlendMode(soft_shadow_tex_.get(), SDL_BLENDMODE_BLEND);
-                    }
-                }
+                drawGroundShadows(true);
 
                 if (hasSilhouettes)
                 {
@@ -309,15 +312,7 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
                 resolveAndCompositeShadowBuffer(renderer, prevTarget, prevClipEnabled, prevClip, shadowTint);
             }
         }
-        if (!shadow_buffer_active_ && hasWallsOrFallback)
-        {
-            KysChess::BattleAtmosphere::buildCastShadowQuads(cast_shadows_, profile_, ground_quads_, dyn.sunlightFactor);
-            appendQuads(0.75f, 2);
-            if (!indices_.empty())
-            {
-                engine->renderTexturedGeometry(soft_shadow_tex_.get(), vertices_, indices_);
-            }
-        }
+        if (!shadow_buffer_active_) drawGroundShadows(false);
     }
 
     // 2. Cavern warm flickering torchlight pools on floor (SDL_BLENDMODE_ADD) — shaded by fog pass right after.
@@ -369,6 +364,7 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
         viewH,
         timeSeconds,
         !silhouetteCasters.empty(),
+        {},
         [&](float, int) {
             vertices_.clear();
             indices_.clear();
@@ -441,6 +437,7 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
         viewH,
         timeSeconds,
         !silhouetteCasters.empty(),
+        silhouetteCasters,
         [&](float zOffset, int subdivisions) {
             vertices_.clear();
             indices_.clear();

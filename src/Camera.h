@@ -10,6 +10,7 @@ class Camera
 public:
     Camera(Pointf position, Pointf center, float width, float height, float fov, float nearPlane);
 
+    float horizonY() const;
     float getDepth(const Pointf& p) const;
 
     float getNearPlane() const { return near_plane_; }

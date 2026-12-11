@@ -708,3 +708,79 @@ TEST_CASE("Direct PNG decoder falls back past corrupt WebP in decodeRawSource an
         CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 0, 0, 255}));
     }
 }
+
+TEST_CASE("Fight decode removes the patterned foot plate before deriving bounds and mask", "[render][texture]")
+{
+    constexpr int w = 28, h = 24, sole = 17;
+    SurfacePtr surface{SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(surface);
+    std::array<SDL_Color, w * h> artwork{};
+    for (int y = 2; y <= sole; ++y)
+        for (int x = 9; x <= 16; ++x)
+            artwork[y * w + x] = x == 9 || y >= 14 ? SDL_Color{0, 0, 0, 255} : SDL_Color{30, 44, 90, 255};
+    artwork[14 * w + 4] = {0, 0, 0, 255};
+    artwork[15 * w + 5] = {2, 2, 2, 190};
+    std::array<SDL_Color, w * h> painted = artwork;
+    SECTION("Original isolated black dots")
+    {
+        for (int y = 19; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if ((x + y) % 2 == 0 && (x - 14) * (x - 14) + 16 * (y - 21) * (y - 21) <= 120)
+                    painted[y * w + x] = {0, 0, 0, 255};
+    }
+    SECTION("Resampled near-black peaks and troughs")
+    {
+        constexpr Uint8 alpha[]{212, 136, 45, 106};
+        for (int y = 19; y < h; ++y)
+            for (int x = 4; x <= 22; ++x)
+                painted[y * w + x] = {3, 3, 3, alpha[(x + y) % 4]};
+    }
+    SECTION("Narrow five-pixel foot plate")
+    {
+        for (int y = 19; y <= 21; ++y)
+            for (int x = 10; x <= 15; ++x)
+                if ((x + y) % 2 == 0)
+                    painted[y * w + x] = {0, 0, 0, 212};
+    }
+    SECTION("Dark high-alpha boot edge touching a hatch and an opaque boot")
+    {
+        for (int y = 14; y <= sole; ++y)
+            for (int x = 18; x < w; ++x)
+                painted[y * w + x] = {0, 0, 0, static_cast<Uint8>((x + y) % 2 ? 0 : 212)};
+        artwork[sole * w + 17] = painted[sole * w + 17] = {2, 2, 2, 248};
+        artwork[sole * w + 16] = painted[sole * w + 16] = {2, 2, 2, 247};
+    }
+    artwork[sole * w + 14] = painted[sole * w + 14] = {2, 3, 12, 100};
+    for (int i = 0; i < w * h; ++i)
+    {
+        const auto c = painted[i];
+        REQUIRE(SDL_WriteSurfacePixel(surface.get(), i % w, i / w, c.r, c.g, c.b, c.a));
+    }
+    std::array<char, 8192> bytes{};
+    auto* stream = SDL_IOFromMem(bytes.data(), bytes.size());
+    REQUIRE(stream);
+    REQUIRE(SDL_SavePNG_IO(surface.get(), stream, false));
+    const auto size = SDL_TellIO(stream);
+    REQUIRE(SDL_CloseIO(stream));
+
+    for (bool fight : {false, true})
+    {
+        SpriteRawSource source;
+        source.fightSprite = fight;
+        source.extractWhiteAlpha = true;
+        source.candidates.push_back({std::string(bytes.data(), size), {}});
+        const auto decoded = decodeSpriteCandidates(source);
+        REQUIRE(decoded.rgba);
+        if (fight) CHECK(decoded.alphaBounds.y + decoded.alphaBounds.h == sole + 1);
+        REQUIRE(decoded.whiteAlpha.size() == painted.size());
+        for (int i = 0; i < w * h; ++i)
+        {
+            const auto expected = fight ? artwork[i] : painted[i];
+            Uint8 r{}, g{}, b{}, a{};
+            REQUIRE(SDL_ReadSurfacePixel(decoded.rgba.get(), i % w, i / w, &r, &g, &b, &a));
+            CHECK(decoded.whiteAlpha[i] == expected.a);
+            CHECK(a == expected.a);
+            if (expected.a) CHECK((std::array{r, g, b} == std::array{expected.r, expected.g, expected.b}));
+        }
+    }
+}

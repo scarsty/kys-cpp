@@ -143,7 +143,8 @@ void BattleSceneRenderCommon::prepareActorSprites(
         const auto& presentation = units.requirePresentation(unit.id);
         const int baseFaceTowards = realTowardsToFaceTowards(unit.motion.facing);
         const int faceTowards = isPaper
-            ? realTowardsToPaperFaceTowards(unit.motion.facing, *paperViewDir, *paperRight, baseFaceTowards)
+            ? presentation.paperFacing.update(unit.motion.facing, *paperViewDir, *paperRight,
+                unit.alive ? unit.animation.actType : -1, unit.animation.actFrame)
             : baseFaceTowards;
         const int renderActType = unit.alive ? unit.animation.actType : -1;
         const int renderActFrame = unit.alive ? unit.animation.actFrame : 0;
@@ -437,33 +438,4 @@ Color BattleSceneRenderCommon::calculateHurtFlashColor(
     auto it = hurtFlashTimers.find(unitId);
     const int timer = it != hurtFlashTimers.end() ? it->second : 0;
     return BattleSceneRenderMath::hurtFlashColor(timer, baseColor);
-}
-
-int BattleSceneRenderCommon::realTowardsToPaperFaceTowards(
-    const Pointf& dir,
-    const Pointf& viewDir,
-    const Pointf& paperRight,
-    int currentFaceTowards)
-{
-    Pointf n = dir;
-    n.z = 0;
-    if (n.norm() == 0)
-    {
-        return currentFaceTowards;
-    }
-    n.normTo(1);
-    const float right = n.x * paperRight.x + n.y * paperRight.y;
-    const float forward = n.x * viewDir.x + n.y * viewDir.y;
-    constexpr float rightEpsilon = 0.2f;
-    if (std::abs(right) < rightEpsilon)
-    {
-        const bool keepRight = currentFaceTowards == Towards_RightUp || currentFaceTowards == Towards_RightDown;
-        return keepRight ? (forward > 0 ? Towards_RightUp : Towards_RightDown)
-                         : (forward > 0 ? Towards_LeftUp : Towards_LeftDown);
-    }
-    if (right > 0 && forward > 0) { return Towards_RightUp; }
-    if (right > 0 && forward <= 0) { return Towards_RightDown; }
-    if (right < 0 && forward >= 0) { return Towards_LeftUp; }
-    if (right < 0 && forward < 0) { return Towards_LeftDown; }
-    return currentFaceTowards;
 }

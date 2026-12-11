@@ -168,6 +168,7 @@ struct BattlePaperSilhouetteCaster
     float top{};
     float bottom{};
     float opacity = 1.0f;
+    float contactRadius{};
 };
 
 struct PaperClipVertex
@@ -516,6 +517,7 @@ public:
         std::vector<int>& indices);
 
     // Projects a Paper 2.5D billboard silhouette onto the terrain plane along the 3D sun direction.
+    static BattleGroundQuad paperContactShadow(const BattlePaperSilhouetteCaster& caster);
     static bool buildPaperSilhouetteQuad(
         const BattleSunLight& sun,
         const BattlePaperSilhouetteCaster& caster,

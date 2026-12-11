@@ -212,10 +212,17 @@ void BattleSceneHades::initializeScenePresentationUnits(const std::vector<int>& 
         auto& presentation = scene_units_.requirePresentation(unitId);
         presentation.fightGroup = group;
         scene_units_.setFightFrames(unitId, BattleSceneRenderCommon::readBattleFightFramesForGroup(group));
-        auto* idle = BattleSceneRenderCommon::fightGroupTexture(group, 0);
-        assert(idle);
-        idle->load();
-        presentation.roleInfoAnchorZ = BattleSceneRenderMath::paperRoleInfoAnchorZ(idle->dy);
+        for (int facing = 0; facing < 4; ++facing)
+        {
+            const int pic = BattleSceneRenderMath::calRenderUnitPic(presentation.fightFrames,
+                BattleSceneRenderMath::realTowardsFromFaceTowards(facing), -1, 0);
+            if (auto* idle = BattleSceneRenderCommon::fightGroupTexture(group, pic))
+            {
+                idle->load();
+                presentation.roleInfoAnchorZ = std::max(presentation.roleInfoAnchorZ,
+                    BattleSceneRenderMath::paperRoleInfoAnchorZ(idle->dy, idle->alphaBounds()));
+            }
+        }
     }
 }
 
@@ -365,6 +372,7 @@ void BattleSceneHades::draw()
 
 void BattleSceneHades::switchBattleViewMode(bool paperView)
 {
+    scene_units_.resetPaperFacing();
     paper_renderer_.resetTouch();
     battle_control_capture_.reset();
     invalidatePointerOwnership();
@@ -495,7 +503,7 @@ Widget::PointerResult BattleSceneHades::onPointerEvent(const PointerEvent& event
         && event.phase == PointerPhase::Motion
         && Engine::checkMouseButtonPress(SDL_BUTTON_RIGHT))
     {
-        paper_renderer_.handleMouseDrag(event.uiDelta.x, event.uiDelta.y, uiW, uiH);
+        paper_renderer_.handleOrbitDrag(event.uiDelta.x, event.uiDelta.y, uiW, uiH);
         return PointerResult::Handled;
     }
 

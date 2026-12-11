@@ -32,9 +32,9 @@ struct SpriteRawSource
 
 // Thread-safe CPU decode: PNG/WebP use stateless direct decoders; other formats fall back to mutex-serialized SDL_image.
 DecodedSpriteSurface decodeSpriteFromMemory(std::span<const char> bytes, bool trimTransparent,
-    bool computeAlphaBounds, bool extractWhiteAlpha);
+    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite = false);
 DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trimTransparent,
-    bool computeAlphaBounds, bool extractWhiteAlpha);
+    bool computeAlphaBounds, bool extractWhiteAlpha, bool fightSprite = false);
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source);
 
 SDL_Palette* whiteAlphaPalette();

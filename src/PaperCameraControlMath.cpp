@@ -28,8 +28,8 @@ Pointf paperKeyboardPanVector(float angle, bool forward, bool backward, bool lef
     Pointf value;
     if (forward) value += basis.forward;
     if (backward) value += -basis.forward;
-    if (left) value += basis.screenRight;
-    if (right) value += -basis.screenRight;
+    if (left) value += -basis.screenRight;
+    if (right) value += basis.screenRight;
     return value;
 }
 
@@ -55,13 +55,13 @@ float paperTouchPinchDistance(float oldDistance, float previousSpan, float curre
     return oldDistance * std::pow(previousSpan / currentSpan, PaperTouchPinchScale);
 }
 
-float paperTouchRotationDelta(float centroidDx, float uiWidth)
+float paperDragRotationDelta(float centroidDx, float uiWidth)
 {
     assert(uiWidth > 0.0f);
     return centroidDx / uiWidth * std::numbers::pi_v<float> * PaperTouchRotateScale;
 }
 
-float paperTouchHeightDelta(float centroidDy, float uiHeight, float minHeight, float maxHeight)
+float paperDragHeightDelta(float centroidDy, float uiHeight, float minHeight, float maxHeight)
 {
     assert(uiHeight > 0.0f && maxHeight > minHeight);
     return -centroidDy / uiHeight * (maxHeight - minHeight) * PaperTouchHeightScale;

@@ -196,9 +196,9 @@ TEST_CASE("BattleSceneRenderMath_ClampsPaperCameraWithoutClassicHalfY", "[battle
 
 TEST_CASE("BattleSceneRenderMath_AnchorsPaperRoleInfoAboveSpriteTop", "[battle][scene_render_math]")
 {
-    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(120) == 120.0f);
-    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(-12) == 0.0f);
-    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(300) == 300.0f);
+    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(120, std::nullopt) == 120.0f);
+    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(-12, std::nullopt) == 0.0f);
+    CHECK(BattleSceneRenderMath::paperRoleInfoAnchorZ(300, Rect{0, 15, 50, 68}) == 68.0f);
 }
 
 TEST_CASE("BattleSceneRenderMath_UsesStablePaperFloatingTextHeight", "[battle][scene_render_math]")

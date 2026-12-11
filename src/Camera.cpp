@@ -42,6 +42,12 @@ Camera::Camera(Pointf position, Pointf center, float width, float height, float 
     sides_ = {horizontal + right_, horizontal - right_, vertical + up_, vertical - up_};
 }
 
+float Camera::horizonY() const
+{
+    // The vanishing line of the ground plane can lie outside the viewport.
+    return halfHeight_ + focal_ * forward_.z / std::hypot(forward_.x, forward_.y);
+}
+
 float Camera::getDepth(const Pointf& p) const
 {
     return dot(p - position_, forward_);

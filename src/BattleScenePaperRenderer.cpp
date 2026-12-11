@@ -16,14 +16,13 @@ namespace
 {
 constexpr int TILE_W = 36;
 constexpr int COORD_COUNT = BATTLEMAP_COORD_COUNT;
-constexpr float PAPER_CAMERA_FOV = 60.0f;
 constexpr float PAPER_CAMERA_CLASSIC_VIEW_ANGLE = -0.17453292520f;
-constexpr float PAPER_FREE_CAMERA_ROTATE_SPEED = 0.035f;
-constexpr float PAPER_FREE_CAMERA_HEIGHT_SPEED = 6.0f;
-constexpr float PAPER_FREE_CAMERA_PAN_SPEED = 10.0f;
+constexpr float PAPER_FREE_CAMERA_ROTATE_SPEED = 2.1f;
+constexpr float PAPER_FREE_CAMERA_HEIGHT_SPEED = 360.0f;
+constexpr float PAPER_FREE_CAMERA_PAN_SPEED = 600.0f;
 constexpr float PAPER_CAMERA_MIN_DISTANCE = 220.0f;
 constexpr float PAPER_CAMERA_MAX_DISTANCE = 1200.0f;
-constexpr float PAPER_CAMERA_ZOOM_STEP = 24.0f;
+constexpr float PAPER_CAMERA_ZOOM_SPEED = 1440.0f;
 constexpr float PAPER_CAMERA_MOUSE_WHEEL_ZOOM_STEP = 80.0f;
 constexpr float PAPER_CAMERA_MIN_HEIGHT = 80.0f;
 constexpr float PAPER_CAMERA_MAX_HEIGHT = 520.0f;
@@ -61,6 +60,27 @@ Pointf normalizeOr(Pointf value, Pointf fallback)
         value.normTo(1);
     }
     return value;
+}
+
+// Intersect a fighter sightline with the actual cap or side, feathering near its edges.
+float caveWallCoverage(const std::array<Pointf, 4>& face, Pointf eye, Pointf target)
+{
+    const auto u = face[1] - face[0];
+    const auto v = face[3] - face[0];
+    const Pointf normal{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+    const auto dot = [](Pointf a, Pointf b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const auto ray = target - eye;
+    const float denom = dot(normal, ray);
+    if (std::abs(denom) < 0.001f) return 0;
+    const float t = dot(normal, face[0] - eye) / denom;
+    if (t <= 0 || t >= 1) return 0;
+    const auto hit = eye + ray * t - face[0];
+    const auto edgeDistance = [&](Pointf axis) {
+        const float length = static_cast<float>(axis.norm());
+        const float along = dot(hit, axis) / length;
+        return std::min(along, length - along);
+    };
+    return smoothStep(-12, 4, std::min(edgeDistance(u), edgeDistance(v)));
 }
 
 void zoomPaperCameraKeepingPitch(float& distance, float& height, float targetDistance)
@@ -197,6 +217,7 @@ void BattleScenePaperRenderer::resetTouch()
 void BattleScenePaperRenderer::onViewActivated()
 {
     // Keep a stable near-top-down direction so switching from 2D does not rotate to the enemy formation.
+    last_control_ticks_ = SDL_GetTicks();
     paper_camera_angle_ = PAPER_CAMERA_CLASSIC_VIEW_ANGLE;
     paper_camera_distance_ = std::clamp(paper_camera_distance_, PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
     paper_camera_height_ = std::clamp(paper_camera_height_, PAPER_CAMERA_MIN_HEIGHT, PAPER_CAMERA_MAX_HEIGHT);
@@ -236,14 +257,17 @@ void BattleScenePaperRenderer::updateAutoCenter(Pointf& cameraPos, const BattleS
 void BattleScenePaperRenderer::handleKeyboardControls(Pointf& cameraPos, bool& cameraAutoCenter)
 {
     auto* engine = Engine::getInstance();
+    const auto now = SDL_GetTicks();
+    const float dt = static_cast<float>(std::min<Uint64>(now - last_control_ticks_, 50)) / 1000.0f;
+    last_control_ticks_ = now;
     float targetDistance = paper_camera_distance_;
     if (engine->checkKeyPress(K_Z))
     {
-        targetDistance += PAPER_CAMERA_ZOOM_STEP;
+        targetDistance += PAPER_CAMERA_ZOOM_SPEED * dt;
     }
     if (engine->checkKeyPress(K_X))
     {
-        targetDistance -= PAPER_CAMERA_ZOOM_STEP;
+        targetDistance -= PAPER_CAMERA_ZOOM_SPEED * dt;
     }
     zoomPaperCameraKeepingPitch(paper_camera_distance_, paper_camera_height_, targetDistance);
 
@@ -263,21 +287,21 @@ void BattleScenePaperRenderer::handleKeyboardControls(Pointf& cameraPos, bool& c
     if (cameraPan.norm() != 0)
     {
         cameraAutoCenter = false;
-        cameraPan.normTo(PAPER_FREE_CAMERA_PAN_SPEED);
+        cameraPan.normTo(PAPER_FREE_CAMERA_PAN_SPEED * dt);
         cameraPos = clampCameraCenter(cameraPos + cameraPan);
     }
-    paper_camera_angle_ += cameraRotate * PAPER_FREE_CAMERA_ROTATE_SPEED;
+    paper_camera_angle_ += cameraRotate * PAPER_FREE_CAMERA_ROTATE_SPEED * dt;
     paper_camera_height_ = std::clamp(
-        paper_camera_height_ + cameraHeightDelta * PAPER_FREE_CAMERA_HEIGHT_SPEED,
+        paper_camera_height_ + cameraHeightDelta * PAPER_FREE_CAMERA_HEIGHT_SPEED * dt,
         PAPER_CAMERA_MIN_HEIGHT,
         PAPER_CAMERA_MAX_HEIGHT);
 }
 
-void BattleScenePaperRenderer::handleMouseDrag(float deltaX, float deltaY, int uiW, int uiH)
+void BattleScenePaperRenderer::handleOrbitDrag(float deltaX, float deltaY, int uiW, int uiH)
 {
-    paper_camera_angle_ -= paperTouchRotationDelta(deltaX, static_cast<float>(uiW));
+    paper_camera_angle_ += paperDragRotationDelta(deltaX, static_cast<float>(uiW));
     paper_camera_height_ = std::clamp(
-        paper_camera_height_ - paperTouchHeightDelta(
+        paper_camera_height_ + paperDragHeightDelta(
             deltaY,
             static_cast<float>(uiH),
             PAPER_CAMERA_MIN_HEIGHT,
@@ -321,7 +345,7 @@ void BattleScenePaperRenderer::handleTouchSample(
                 paper_camera_angle_,
                 paper_camera_distance_,
                 paper_camera_height_,
-                PAPER_CAMERA_FOV,
+                PaperSky::CameraFov,
                 static_cast<float>(uiH),
                 action.delta.x,
                 action.delta.y));
@@ -334,15 +358,7 @@ void BattleScenePaperRenderer::handleTouchSample(
                     paper_camera_height_,
                     paperTouchPinchDistance(paper_camera_distance_, action.previousSpan, action.currentSpan));
             }
-            paper_camera_angle_ += paperTouchRotationDelta(action.delta.x, static_cast<float>(uiW));
-            paper_camera_height_ = std::clamp(
-                paper_camera_height_ + paperTouchHeightDelta(
-                    action.delta.y,
-                    static_cast<float>(uiH),
-                    PAPER_CAMERA_MIN_HEIGHT,
-                    PAPER_CAMERA_MAX_HEIGHT),
-                PAPER_CAMERA_MIN_HEIGHT,
-                PAPER_CAMERA_MAX_HEIGHT);
+            handleOrbitDrag(action.delta.x, action.delta.y, uiW, uiH);
             break;
         }
     }
@@ -368,16 +384,28 @@ void BattleScenePaperRenderer::drawPaperFog(const Context& ctx, const Camera& ca
     auto& world = paper_fog_visible_vertices_;
     uv.clear();
     world.clear();
+    auto& vertices = paper_mesh_batch_.vertices;
+    vertices.clear();
     const float fogTexelsPerCell = float(fog.textureSize() - 1) / divisions;
     projectVisibleGroundTiles(camera, paper_fog_grid_, stride, paper_mesh_destination_, paper_mesh_indices_,
-        [&](int index, float) {
-            if (showFog) uv.push_back({.5f + index % stride * fogTexelsPerCell, .5f + index / stride * fogTexelsPerCell});
+        [&](int index, float depth) {
+            if (showFog)
+            {
+                const int x = index % stride, y = index / stride;
+                const float border = static_cast<float>(std::min({x, y, divisions - x, divisions - y}));
+                const float opacity = smoothStep(0, 4, border) * (1 - smoothStep(
+                    fog.extent() * PAPER_GROUND_HORIZON_FADE_START_RATIO,
+                    fog.extent() * PAPER_GROUND_HORIZON_FADE_END_RATIO, depth));
+                const float size = static_cast<float>(fog.textureSize());
+                vertices.push_back({paper_mesh_destination_.back(), {1, 1, 1, opacity},
+                    {(.5f + x * fogTexelsPerCell) / size, (.5f + y * fogTexelsPerCell) / size}});
+            }
             if (hasGroundLight) world.push_back(paper_fog_grid_[index]);
         });
     if (showFog)
     {
-        Engine::getInstance()->renderTextureMesh(
-            ctx.common.fogTexture(), paper_mesh_destination_, uv, Color{255, 255, 255, 255}, paper_mesh_indices_);
+        Engine::getInstance()->renderTexturedGeometry(ctx.common.fogTexture(), vertices, paper_mesh_indices_);
+        vertices.clear();
     }
     if (!hasGroundLight) return;
     auto* earth = Engine::getInstance()->getTexture("earth_base");
@@ -1054,6 +1082,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(&kitCell);
             if (wallHeight > 0.0f)
             {
+                const auto firstFace = paper_static_sprites_.size();
                 Pointf p00{}, p10{}, p11{}, p01{};
                 if (BattleSceneRenderMath::isBiomeKitCaveRock(kitCell))
                 {
@@ -1082,6 +1111,14 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
                 if (const float nh = wallHeightAt(ix - 1, iy); nh < wallHeight)
                     addWallEdge(p01, p00, sideTex, nh, wallHeight);
                 addWallTopCap(p00, p10, p11, p01, capTex, wallHeight);
+                if (BattleSceneRenderMath::isBiomeKitCaveRock(kitCell))
+                    for (auto i = firstFace; i < paper_static_sprites_.size(); ++i)
+                    {
+                        auto& face = paper_static_sprites_[i];
+                        face.caveRock = true;
+                        // Order cave faces and standing billboards by their ground footprints.
+                        face.sortAnchor.z = 0;
+                    }
                 if (auto* overlayTex = loadKitSprite(kitCell.paperWallEastOverlay))
                 {
                     const Pointf edgeDir = p11 - p10;
@@ -1165,8 +1202,6 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         && red == 255 && green == 255 && blue == 255 && alpha == 255
         && std::ranges::none_of(ctx.airTearing.waves(), [](const auto& wave) { return wave.ageFrames > 0; });
     engine->setRenderTarget(direct ? main : scene);
-    engine->fillColor({ 72, 94, 118, 255 }, 0, 0, sceneW, sceneH);
-    engine->fillColor({ 42, 48, 46, 255 }, 0, sceneH * 2 / 3, sceneW, sceneH / 3);
 
     Pointf cameraCenter = { ctx.cameraPos.x, ctx.cameraPos.y, 0.0f };
     paper_camera_distance_ = std::clamp(paper_camera_distance_, PAPER_CAMERA_MIN_DISTANCE, PAPER_CAMERA_MAX_DISTANCE);
@@ -1189,8 +1224,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         cameraPosition += shakeOffset;
     }
 
-    const Camera camera(cameraPosition, cameraCenter, float(sceneW), float(sceneH), PAPER_CAMERA_FOV, 8.0f);
-    paper_sky_.render(engine, sceneW, sceneH, cameraPosition, cameraCenter, ctx.atmosphere.preset());
+    const Camera camera(cameraPosition, cameraCenter, float(sceneW), float(sceneH), PaperSky::CameraFov, 8.0f);
+    paper_sky_.render(engine, camera, cameraCenter - cameraPosition, ctx.atmosphere.preset());
 
     Pointf viewDir = cameraCenter - cameraPosition;
     viewDir.z = 0;
@@ -1225,7 +1260,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
 
     paper_shadow_casters_.clear();
     auto appendPaperCaster = [&](TextureWarpper* tex, Pointf anchor, float scale, float opacity,
-        std::optional<int> phase) {
+        std::optional<int> phase, float contactRadius) {
         if (!tex || opacity <= 0.0f) return;
         tex->load();
         const int frameIdx = phase
@@ -1247,6 +1282,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             .top = top,
             .bottom = top - scaledH,
             .opacity = opacity,
+            .contactRadius = contactRadius,
         });
     };
     for (const auto& sprite : paper_static_sprites_)
@@ -1257,12 +1293,13 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
             sprite.anchor,
             sprite.spriteScale,
             static_cast<float>(sprite.alpha) / 255.0f,
-            sprite.animationPhase);
+            sprite.animationPhase, 0.0f);
     }
     for (const auto& actor : preparedActors)
     {
         if (!actor.castsShadow) continue;
-        appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt);
+        appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt,
+            actor.position.z == 0.0f ? 13.0f : 0.0f);
     }
     ctx.atmosphere.updateCastShadows(
         &ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
@@ -1317,7 +1354,9 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     struct PaperRoleBarAnchor
     {
         const RuntimeUnit* unit{};
-        float anchorZ{};
+        Pointf head;
+        Pointf torso;
+        Pointf spriteHead;
     };
     std::pmr::vector<PaperRoleBarAnchor> roleBarAnchors(frameMemory);
     roleBarAnchors.reserve(preparedActors.size());
@@ -1336,7 +1375,9 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         sprite.white = actor.white;
         if (actor.castsShadow)
         {
-            roleBarAnchors.push_back({&unit, actor.roleInfoAnchorZ});
+            const float height = BattleSceneRenderMath::paperRoleInfoAnchorZ(actor.tex->dy, actor.tex->alphaBounds());
+            roleBarAnchors.push_back({&unit, actor.position + Pointf{0, 0, actor.roleInfoAnchorZ},
+                actor.position + Pointf{0, 0, height * 0.55f}, actor.position + Pointf{0, 0, height * 0.94f}});
         }
         else
         {
@@ -1351,11 +1392,8 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         const auto render = BattleSceneRenderCommon::roleEchoRenderState(ctx.sceneUnits, echo);
         if (!render || !ctx.common.unitVisibleInFog(ctx.sceneUnits, echo.SourceUnitId, ctx.isFormationPreview)) continue;
         const auto& presentation = ctx.sceneUnits.requirePresentation(echo.SourceUnitId);
-        const int faceTowards = BattleSceneRenderCommon::realTowardsToPaperFaceTowards(
-            render->facing,
-            viewDir,
-            paperRight,
-            realTowardsToFaceTowards(render->facing));
+        auto echoFacing = presentation.paperFacing;
+        const int faceTowards = echoFacing.update(render->facing, viewDir, paperRight, echo.ActType, echo.Frame);
         auto* tex = BattleSceneRenderCommon::fightGroupTexture(
             presentation.fightGroup,
             BattleSceneRenderMath::calRenderUnitPic(
@@ -1404,6 +1442,16 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     for (auto& sprite : sprites)
     {
         sprite.sortDepth = camera.getDepth(sprite.sortAnchor);
+        if (sprite.caveRock)
+        {
+            for (const auto& actor : roleBarAnchors)
+            {
+                if (!actor.unit->alive) continue;
+                const float cover = std::max(caveWallCoverage(sprite.world, cameraPosition, actor.torso),
+                    caveWallCoverage(sprite.world, cameraPosition, actor.spriteHead));
+                sprite.color.a = std::min(sprite.color.a, static_cast<uint8_t>(255 - 168 * cover));
+            }
+        }
     }
     paper_sprite_order_.resize(sprites.size());
     std::iota(paper_sprite_order_.begin(), paper_sprite_order_.end(), std::size_t{0});
@@ -1619,13 +1667,20 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
 
     for (const auto& entry : roleBarAnchors)
     {
-        Pointf barWorld = entry.unit->motion.position;
-        barWorld.z += entry.anchorZ;
-        const auto projected = camera.project(barWorld);
+        const auto projected = camera.project(entry.head);
         if (projected.z <= camera.getNearPlane()) continue;
-        // Status bars are drawn in screen pixels, so use screen-space padding to avoid overlapping the head when zoomed out.
+        const auto first = ctx.statusBarDraws.size();
         BattleSceneHud::collectRoleStatusBars(
-            *entry.unit, projected.x, projected.y - 26, ctx.activeRuntimeSession, ctx.statusBarDraws);
+            *entry.unit, projected.x, 0, ctx.activeRuntimeSession, ctx.statusBarDraws);
+        int bottom{};
+        for (auto i = first; i < ctx.statusBarDraws.size(); ++i)
+        {
+            const auto& rect = ctx.statusBarDraws[i].rectangle;
+            bottom = std::max(bottom, rect.y + rect.h);
+        }
+        const int offset = static_cast<int>(std::round(projected.y)) - bottom - 3;
+        for (auto i = first; i < ctx.statusBarDraws.size(); ++i)
+            ctx.statusBarDraws[i].rectangle.y += offset;
     }
     engine->renderSquareTextures(ctx.statusBarDraws);
 

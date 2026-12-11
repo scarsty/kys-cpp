@@ -379,10 +379,10 @@ inline Pointf clampPaperCameraCenter(Pointf center, float groundWidth, float gro
     return center;
 }
 
-inline float paperRoleInfoAnchorZ(int textureDy)
+inline float paperRoleInfoAnchorZ(int textureDy, const std::optional<Rect>& bounds)
 {
-    // Character meshes stand upright at full scale; overhead anchors also use the full idle-sprite top height.
-    return std::max(0.0f, static_cast<float>(textureDy));
+    const float top = groundedSilhouetteTop(static_cast<float>(textureDy), 1.0f, bounds);
+    return std::max(0.0f, top - (bounds ? bounds->y : 0));
 }
 
 inline float paperFloatingTextAnchorZ()

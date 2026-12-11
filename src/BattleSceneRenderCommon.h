@@ -123,11 +123,6 @@ public:
         const std::unordered_map<int, int>& hurtFlashTimers,
         int unitId,
         const Color& baseColor);
-    static int realTowardsToPaperFaceTowards(
-        const Pointf& dir,
-        const Pointf& viewDir,
-        const Pointf& paperRight,
-        int currentFaceTowards);
 
 private:
     BattleFogOfWar fog_;

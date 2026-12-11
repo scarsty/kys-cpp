@@ -8,19 +8,48 @@
 #include <array>
 #include <cmath>
 
-Color PaperSky::mixColor(Color from, Color to, float factor)
+namespace
 {
-    factor = std::clamp(factor, 0.0f, 1.0f);
-    auto mixChannel = [factor](uint8_t a, uint8_t b)
+SDL_FColor floatColor(Color c)
+{
+    return {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
+}
+
+void drawBand(Engine* engine, int width, float top, float bottom, Color upper, Color lower)
+{
+    const auto a = floatColor(upper), b = floatColor(lower);
+    const float right = static_cast<float>(width);
+    const SDL_Vertex vertices[] = {
+        {{0, top}, a, {}}, {{right, top}, a, {}}, {{right, bottom}, b, {}}, {{0, bottom}, b, {}}
+    };
+    constexpr int indices[] = {0, 1, 2, 2, 3, 0};
+    SDL_RenderGeometry(engine->getRenderer(), nullptr, vertices, 4, indices, 6);
+}
+
+// A broken stone ceiling recedes into fog at the cavern horizon.
+void drawCavern(Engine* engine, int width, int height, float horizon, float yaw, float fov)
+{
+    constexpr int segments = 64;
+    std::array<SDL_Vertex, (segments + 1) * 2> vertices;
+    std::array<int, segments * 6> indices;
+    for (int i = 0; i <= segments; ++i)
     {
-        return static_cast<uint8_t>(a + (b - a) * factor);
-    };
-    return {
-        mixChannel(from.r, to.r),
-        mixChannel(from.g, to.g),
-        mixChannel(from.b, to.b),
-        mixChannel(from.a, to.a)
-    };
+        const float t = float(i) / segments;
+        const float angle = yaw + (t - 0.5f) * fov;
+        const float ridge = 0.12f + 0.07f * std::sin(7 * angle) + 0.045f * std::cos(17 * angle)
+            + 0.032f * std::abs(std::sin(37 * angle));
+        vertices[2 * i] = {{width * t, horizon - height * (ridge + 0.45f)}, floatColor({8, 9, 15, 255}), {}};
+        vertices[2 * i + 1] = {{width * t, horizon - height * ridge}, floatColor({20, 22, 30, 255}), {}};
+        if (i < segments)
+        {
+            const int v = 2 * i;
+            const std::array triangles{v, v + 1, v + 2, v + 1, v + 3, v + 2};
+            std::ranges::copy(triangles, indices.begin() + 6 * i);
+        }
+    }
+    SDL_RenderGeometry(engine->getRenderer(), nullptr, vertices.data(), static_cast<int>(vertices.size()),
+        indices.data(), static_cast<int>(indices.size()));
+}
 }
 
 float PaperSky::smoothStep(float edge0, float edge1, float value)
@@ -50,13 +79,6 @@ float PaperSky::horizontalFovRadians(int viewportWidth, int viewportHeight) cons
     return 2.0f * std::atan(std::tan(verticalFov * 0.5f) * aspect);
 }
 
-int PaperSky::destinationHeight(int horizonY, int viewportHeight) const
-{
-    return std::clamp(static_cast<int>(horizonY / HorizonRatio),
-        static_cast<int>(viewportHeight * 0.45f),
-        static_cast<int>(viewportHeight * 1.18f));
-}
-
 Texture* PaperSky::texture()
 {
     auto* textures = TextureManager::getInstance();
@@ -72,55 +94,6 @@ Texture* PaperSky::texture()
     }
     panorama->load();
     return panorama->getTexture();
-}
-
-void PaperSky::renderGradient(Engine* engine, int width, int height, int sourceHeight)
-{
-    auto* renderer = engine->getRenderer();
-    if (!gradient_ || gradient_height_ != height || gradient_source_height_ != sourceHeight)
-    {
-        // Each row preserves the integer pixels of the original gradient bands so the sky backdrop blits in one draw.
-        std::vector<Color> rows(height);
-        const auto fill = [&](int start, int end, int gradientEnd, Color top, Color bottom, int bandHeight) {
-            for (int row = start; row < end; row += bandHeight)
-            {
-                const int denominator = gradientEnd - start - 1;
-                const float factor = denominator > 0 ? float(row - start) / denominator : 0.0f;
-                std::fill_n(rows.begin() + row, std::min(bandHeight, end - row), mixColor(top, bottom, factor));
-            }
-        };
-        if (sourceHeight == 0)
-        {
-            fill(0, height, height, {73, 133, 188, 255}, {91, 110, 83, 255}, 2);
-        }
-        else
-        {
-            struct Palette { Color zenith, mid, horizon; };
-            constexpr std::array palettes{
-                Palette{{54, 107, 169, 255}, {104, 157, 204, 255}, {176, 208, 228, 255}},
-                Palette{{90, 54, 92, 255}, {148, 79, 91, 255}, {214, 132, 96, 255}},
-                Palette{{6, 13, 34, 255}, {16, 26, 52, 255}, {31, 41, 68, 255}},
-                Palette{{82, 100, 143, 255}, {151, 128, 152, 255}, {219, 166, 139, 255}}
-            };
-            const auto& palette = palettes[static_cast<std::size_t>(sky_mode_)];
-            const int midY = std::clamp(static_cast<int>(sourceHeight * .58f), 1, height);
-            fill(0, midY, midY, palette.zenith, palette.mid, 3);
-            fill(midY, height, sourceHeight, palette.mid, palette.horizon, 3);
-        }
-        gradient_.reset(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 1, height));
-        if (!gradient_ || !SDL_SetTextureScaleMode(gradient_.get(), SDL_SCALEMODE_NEAREST)
-            || !SDL_SetTextureBlendMode(gradient_.get(), SDL_BLENDMODE_NONE)
-            || !SDL_UpdateTexture(gradient_.get(), nullptr, rows.data(), sizeof(Color)))
-        {
-            gradient_.reset();
-            for (int y = 0; y < height; ++y) engine->fillColor(rows[y], 0, y, width, 1, BLENDMODE_NONE);
-            return;
-        }
-        gradient_height_ = height;
-        gradient_source_height_ = sourceHeight;
-    }
-    const FRect dst{0, 0, float(width), float(height)};
-    SDL_RenderTexture(renderer, gradient_.get(), nullptr, &dst);
 }
 
 void PaperSky::renderTextureQuad(Engine* engine, Texture* texture, float x, float y, float w, float h,
@@ -163,7 +136,7 @@ void PaperSky::renderWrappedTexture(Engine* engine, Texture* skyTexture, int vie
         return;
     }
 
-    const int destHeight = destinationHeight(horizonY, viewportHeight);
+    const float skyHeight = viewportHeight * HorizonRatio;
     const int sourceWidth = std::clamp(static_cast<int>(textureWidth * horizontalFov / (2.0f * Pi)), 1, textureWidth);
     float sourceXFloat = std::fmod(yaw / (2.0f * Pi) * textureWidth - sourceWidth * 0.5f, static_cast<float>(textureWidth));
     if (sourceXFloat < 0)
@@ -182,8 +155,8 @@ void PaperSky::renderWrappedTexture(Engine* engine, Texture* skyTexture, int vie
             : static_cast<int>(static_cast<float>(sliceWidth) / sourceWidth * viewportWidth);
         if (sliceWidth > 0 && destinationWidth > 0)
         {
-            renderTextureQuad(engine, skyTexture, float(destinationX), 0, float(destinationWidth), float(destHeight),
-                float(sourceX), 0, float(sliceWidth), float(textureHeight), panoramaTint());
+            renderTextureQuad(engine, skyTexture, float(destinationX), horizonY - skyHeight, float(destinationWidth), skyHeight,
+                float(sourceX), 0, float(sliceWidth), textureHeight * HorizonRatio, panoramaTint());
         }
         remainingSourceWidth -= sliceWidth;
         destinationX += destinationWidth;
@@ -195,7 +168,6 @@ void PaperSky::reset()
 {
     yaw_ = 0.0f;
     yaw_initialized_ = false;
-    gradient_.reset();
 }
 
 Color PaperSky::panoramaTint() const
@@ -203,7 +175,6 @@ Color PaperSky::panoramaTint() const
     switch (sky_mode_)
     {
     case SkyMode::Dusk: return { 255, 180, 146, 172 };
-    case SkyMode::Night: return { 83, 97, 147, 136 };
     case SkyMode::Dawn: return { 244, 212, 224, 190 };
     default: return { 255, 255, 255, 255 };
     }
@@ -268,8 +239,8 @@ void PaperSky::generateClouds()
         });
 }
 
-void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportHeight, int horizonY,
-    float pitch, float yaw, float horizontalFov) const
+void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportHeight,
+    float horizon, float pitch, float yaw, float horizontalFov) const
 {
     if (!engine || viewportWidth <= 0 || viewportHeight <= 0 || horizontalFov <= 0 || clouds_.empty())
     {
@@ -314,79 +285,32 @@ void PaperSky::renderCloudLayer(Engine* engine, int viewportWidth, int viewportH
         const float drawX = viewportWidth * 0.5f + delta / horizontalFov * viewportWidth - drawW * 0.5f;
         const float drawY = projectedY - drawH * 0.48f + std::sin(time * 0.55f + cloud.phase) * drawH * 0.025f;
         const float clippedTop = std::max(0.0f, drawY);
-        const float clippedBottom = std::min(static_cast<float>(viewportHeight), drawY + drawH);
-        if (clippedBottom <= clippedTop)
+        const float visibleHeight = cloudVisibleHeight(drawY, drawH, horizon, viewportHeight);
+        if (visibleHeight <= 0)
         {
             continue;
         }
 
         const int alpha = std::clamp(static_cast<int>(cloud.alpha + std::sin(time * 0.35f + cloud.phase) * 5.0f), 0, 255);
         const float sourceY = (clippedTop - drawY) / std::max(1.0f, drawH) * tex->h;
-        const float sourceH = (clippedBottom - clippedTop) / std::max(1.0f, drawH) * tex->h;
+        const float sourceH = visibleHeight / std::max(1.0f, drawH) * tex->h;
         auto tint = panoramaTint();
         tint.a = static_cast<uint8_t>(alpha);
-        renderTextureQuad(engine, texture, drawX, clippedTop, drawW, clippedBottom - clippedTop,
+        renderTextureQuad(engine, texture, drawX, clippedTop, drawW, visibleHeight,
             0.0f, sourceY, static_cast<float>(tex->w), sourceH, tint);
     }
 }
 
-void PaperSky::renderStars(Engine* engine, int viewportWidth, int viewportHeight, int horizonY,
-    float yaw, float horizontalFov) const
+void PaperSky::render(Engine* engine, const Camera& camera, Pointf forward, KysChess::BattleAtmospherePreset preset)
 {
-    if (!engine || viewportWidth <= 0 || viewportHeight <= 0 || horizontalFov <= 0.0f)
-    {
-        return;
-    }
-
-    constexpr int StarCount = 96;
-    const int starBottom = std::clamp(horizonY, static_cast<int>(viewportHeight * 0.12f), static_cast<int>(viewportHeight * 0.74f));
-    for (int index = 0; index < StarCount; ++index)
-    {
-        const float angle = -Pi + (index + 0.37f * std::sin(index * 12.9898f)) * (2.0f * Pi / StarCount);
-        const float delta = normalizeAngle(angle - yaw);
-        if (delta < -horizontalFov * 0.55f || delta > horizontalFov * 0.55f)
-        {
-            continue;
-        }
-        float heightFactor = std::fmod(std::sin(index * 78.233f) * 43758.5453f, 1.0f);
-        if (heightFactor < 0.0f)
-        {
-            heightFactor += 1.0f;
-        }
-        const int x = static_cast<int>(viewportWidth * 0.5f + delta / horizontalFov * viewportWidth);
-        const int y = static_cast<int>(12 + heightFactor * std::max(1, starBottom - 24));
-        const int size = index % 7 == 0 ? 2 : 1;
-        const uint8_t alpha = static_cast<uint8_t>(110 + (index * 37) % 110);
-        engine->fillColor({ 235, 240, 255, alpha }, x, y, size, size, BLENDMODE_BLEND);
-    }
-}
-
-void PaperSky::render(Engine* engine, int viewportWidth, int viewportHeight,
-    const Pointf& cameraPos, const Pointf& cameraCenter, KysChess::BattleAtmospherePreset preset)
-{
-    if (!engine || viewportWidth <= 0 || viewportHeight <= 0)
-    {
-        return;
-    }
-
-    const auto mode = modeForPreset(preset);
-    if (sky_mode_ != mode)
-    {
-        sky_mode_ = mode;
-        gradient_.reset();
-    }
-
-    Pointf forward = cameraCenter - cameraPos;
-    float horizontalLength = std::sqrt(forward.x * forward.x + forward.y * forward.y);
-    if (horizontalLength < 0.001f)
-    {
-        horizontalLength = 0.001f;
-    }
-    const float pitch = std::atan2(forward.z, horizontalLength);
-    const float focal = viewportHeight * 0.5f / std::tan(CameraFov * Pi / 180.0f * 0.5f);
-    int horizonY = static_cast<int>(viewportHeight * 0.5f + focal * std::tan(pitch));
-    horizonY = std::clamp(horizonY, static_cast<int>(viewportHeight * 0.08f), static_cast<int>(viewportHeight * 0.74f));
-
+    const int viewportWidth = static_cast<int>(camera.viewportWidth());
+    const int viewportHeight = static_cast<int>(camera.viewportHeight());
+    const float horizon = camera.horizonY();
+    sky_mode_ = modeForPreset(preset);
+    const Color mist = horizonColor(sky_mode_);
+    engine->fillColor(mist, 0, 0, viewportWidth, viewportHeight, BLENDMODE_NONE);
+    if (horizon <= 0) return;
+    const float pitch = std::atan2(forward.z, std::hypot(forward.x, forward.y));
     const float skyYaw = -std::atan2(forward.y, forward.x);
     if (!yaw_initialized_)
     {
@@ -399,14 +323,17 @@ void PaperSky::render(Engine* engine, int viewportWidth, int viewportHeight,
     }
 
     const float horizontalFov = horizontalFovRadians(viewportWidth, viewportHeight);
-    auto* skyTexture = texture();
-    const int gradientHeight = skyTexture && mode == SkyMode::Day ? 0
-        : std::max(viewportHeight, destinationHeight(horizonY, viewportHeight));
-    renderGradient(engine, viewportWidth, viewportHeight, gradientHeight);
-    if (skyTexture)
+    const Color zenith = sky_mode_ == SkyMode::Cavern ? Color{8, 9, 15, 255}
+        : sky_mode_ == SkyMode::Day ? Color{54, 107, 169, 255}
+        : sky_mode_ == SkyMode::Dusk ? Color{90, 54, 92, 255} : Color{82, 100, 143, 255};
+    drawBand(engine, viewportWidth, horizon - viewportHeight, horizon, zenith, mist);
+    if (sky_mode_ == SkyMode::Cavern)
     {
-        renderWrappedTexture(engine, skyTexture, viewportWidth, viewportHeight, horizonY, yaw_, horizontalFov);
+        drawCavern(engine, viewportWidth, viewportHeight, horizon, yaw_, horizontalFov);
+        return;
     }
-    if (mode == SkyMode::Night) renderStars(engine, viewportWidth, viewportHeight, horizonY, yaw_, horizontalFov);
-    renderCloudLayer(engine, viewportWidth, viewportHeight, horizonY, pitch, yaw_, horizontalFov);
+    if (auto* panorama = texture())
+        renderWrappedTexture(engine, panorama, viewportWidth, viewportHeight, static_cast<int>(horizon), yaw_, horizontalFov);
+    renderCloudLayer(engine, viewportWidth, viewportHeight, horizon, pitch, yaw_, horizontalFov);
+    drawBand(engine, viewportWidth, horizon - viewportHeight * 0.18f, horizon, {mist.r, mist.g, mist.b, 0}, mist);
 }

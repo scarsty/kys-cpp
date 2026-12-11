@@ -1,5 +1,6 @@
 #include "BattleAtmosphere.h"
 #include "Camera.h"
+#include "BattleSceneRenderMath.h"
 #include "ChessBattleMapCatalog.h"
 
 #include <algorithm>
@@ -1042,7 +1043,10 @@ void BattleAtmosphere::buildCastShadows(
             else if (kind == ShadowCasterKind::TallWall || kind == ShadowCasterKind::LowWall)
             {
                 const bool tall = kind == ShadowCasterKind::TallWall;
-                const auto ray = tall ? tallRay : lowRay;
+                const float wallHeight = BattleSceneRenderMath::paperCellWallHeight(&cell);
+                const auto ray = layout == BattleShadowLayout::Paper25D && wallHeight > 0
+                    ? profile.sun.gridShadow(wallHeight)
+                    : (tall ? tallRay : lowRay);
                 const int sx = ray.x < 0 ? -1 : 1;
                 const int sy = ray.y < 0 ? -1 : 1;
                 const auto [h, v] = wallFootprint(x, y, tall);
@@ -1279,6 +1283,19 @@ void BattleAtmosphere::appendClassicSilhouetteQuad(
         maskCol);
 }
 
+BattleGroundQuad BattleAtmosphere::paperContactShadow(const BattlePaperSilhouetteCaster& caster)
+{
+    const auto [x, y, z] = caster.anchor;
+    const float r = caster.contactRadius;
+    return {
+        .wx = {x - r, x + r, x + r, x - r},
+        .wy90 = {y - r, y - r, y + r, y + r},
+        .u = {kRadialU0, kRadialU1, kRadialU1, kRadialU0},
+        .v = {0, 0, 1, 1},
+        .color = {0, 0, 0, 0.48f * caster.opacity},
+    };
+}
+
 bool BattleAtmosphere::buildPaperSilhouetteQuad(
     const BattleSunLight& sun,
     const BattlePaperSilhouetteCaster& caster,
@@ -1298,8 +1315,8 @@ bool BattleAtmosphere::buildPaperSilhouetteQuad(
     const auto rightAxis = radial ? radialShadowRight(offset) : paperRight;
     auto projectWorld = [&](float localX, float localZ) -> Pointf {
         return {
-            caster.anchor.x + rightAxis.x * localX + offset.x * localZ,
-            caster.anchor.y + rightAxis.y * localX + offset.y * localZ,
+            caster.anchor.x + rightAxis.x * localX + offset.x * (caster.anchor.z + localZ),
+            caster.anchor.y + rightAxis.y * localX + offset.y * (caster.anchor.z + localZ),
             0.0f,
         };
     };

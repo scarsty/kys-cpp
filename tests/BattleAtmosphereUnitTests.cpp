@@ -19,8 +19,48 @@ TEST_CASE("Paper sky follows the atmosphere preset", "[chess][atmosphere]")
     for (auto preset : { SunlitCourtyard, ForestBreeze, SnowMountain, TempleHall, BambooHermitage })
         CHECK(PaperSky::modeForPreset(preset) == PaperSky::SkyMode::Day);
     CHECK(PaperSky::modeForPreset(SunsetRidge) == PaperSky::SkyMode::Dusk);
-    CHECK(PaperSky::modeForPreset(TreasureCavern) == PaperSky::SkyMode::Night);
+    CHECK(PaperSky::modeForPreset(TreasureCavern) == PaperSky::SkyMode::Cavern);
+    const auto fog = PaperSky::horizonColor(PaperSky::SkyMode::Cavern);
+    CHECK(std::max({fog.r, fog.g, fog.b}) < 48);
     CHECK(PaperSky::modeForPreset(MistyMountainRain) == PaperSky::SkyMode::Dawn);
+}
+
+TEST_CASE("Paper clouds clip to both the horizon and the viewport", "[chess][atmosphere]")
+{
+    CHECK(PaperSky::cloudVisibleHeight(80, 70, 104.5f, 720) == 24.5f);
+    CHECK(PaperSky::cloudVisibleHeight(110, 70, 104.5f, 720) == 0);
+    CHECK(PaperSky::cloudVisibleHeight(-30, 80, 104.5f, 720) == 50);
+    CHECK(PaperSky::cloudVisibleHeight(700, 80, 810, 720) == 20);
+}
+
+TEST_CASE("Paifang with no Paper extrusion casts a full tall-wall shadow", "[chess][atmosphere]")
+{
+    BiomeKitScenePlan plan;
+    plan.cells.resize(plan.kCellCount);
+    const BattleAtmosphereProfile profile;
+    const auto ray = profile.sun.gridShadow(96);
+    for (int id : {PalaceKitSprite::kPaifangFront, PalaceKitSprite::kPaifangBack})
+    {
+        plan.at(30, 30).foregroundPrimary = {BiomeKitPack::PalaceEstate, id};
+        std::vector<BattleCastShadow> shadows;
+        BattleAtmosphere::buildCastShadows(plan, profile, {30, 30}, 8, 8, shadows, {}, 0, BattleShadowLayout::Paper25D);
+        REQUIRE(std::ranges::any_of(shadows, [&](const auto& shadow) {
+            return !shadow.uniformBaseAlpha && shadow.castDx == ray.x && shadow.castDy == ray.y;
+        }));
+    }
+}
+
+TEST_CASE("Paper horizon matches camera projection at shallow and steep pitches", "[chess][atmosphere]")
+{
+    for (float fov : {40.f, 75.f})
+        for (float elevation : {0.f, 20.f, 120.f})
+        {
+            const Pointf eye{100, 0, elevation};
+            const Camera camera(eye, {}, 1280, 720, fov, 1);
+            const auto vanishing = camera.project(eye + Pointf{-100000, 0, 0});
+            CHECK(std::abs(camera.horizonY() - vanishing.y) < .001f);
+            if (elevation == 120) CHECK(camera.horizonY() < 0);
+        }
 }
 
 TEST_CASE("Paper wall faces follow sun azimuth and low sun warms lit faces", "[chess][atmosphere]")
@@ -1033,6 +1073,14 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
         CHECK(std::abs(quad.wy90[0] - (800.0f + 100.0f * sunnyProfile.sun.worldShadowPerZ().y)) < 1e-3f);
         CHECK(std::abs(quad.wx[3] - 975.0f) < 1e-3f);
         CHECK(std::abs(quad.wy90[3] - 800.0f) < 1e-3f);
+        const auto grounded = quad;
+        caster.anchor.z = 32;
+        REQUIRE(BattleAtmosphere::buildPaperSilhouetteQuad(sunnyProfile.sun, caster, false, 200, 400, quad));
+        for (int i = 0; i < 4; ++i)
+        {
+            CHECK(std::abs(quad.wx[i] - grounded.wx[i] - 32 * sunnyProfile.sun.worldShadowPerZ().x) < .001f);
+            CHECK(std::abs(quad.wy90[i] - grounded.wy90[i] - 32 * sunnyProfile.sun.worldShadowPerZ().y) < .001f);
+        }
         CHECK(std::abs(quad.u[1] - 0.5f) < 1e-4f);
         CHECK(std::abs(quad.v[2] - 0.5f) < 1e-4f);
     }
@@ -1249,8 +1297,9 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 }
             }
             REQUIRE(north20 != nullptr);
-            CHECK(std::abs(north20->castDx - 0.62f) < 1e-4f);
-            CHECK(std::abs(north20->castDy - (-1.24f)) < 1e-4f);
+            const auto ray = BattleAtmosphere::profileForBattlefield(8).sun.gridShadow(planOpen->at(20, 20).paperWallHeight);
+            CHECK(std::abs(north20->castDx - ray.x) < 1e-4f);
+            CHECK(std::abs(north20->castDy - ray.y) < 1e-4f);
         }
 
         // True 2D SAT intersection test verifying the ENTIRE emitted quad stays disjoint from blocker [bx, bx+1] x [by, by+1].
@@ -1307,6 +1356,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             BattleAtmosphere::buildCastShadows(
                 *planCorner, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
                 shadowsCorner, {}, 0, BattleShadowLayout::Paper25D);
+            const auto fullRay = BattleAtmosphere::profileForBattlefield(8).sun.gridShadow(planCorner->at(20, 20).paperWallHeight);
             bool leftFullLength = false;
             bool rightClippedBeforeBlocker = false;
             for (const auto& s : shadowsCorner)
@@ -1316,7 +1366,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 {
                     assertQuadOutsidePaperBlocker(s, 21.0f, 19.0f);
                 }
-                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.51f && std::abs(s.castDy - (-1.24f)) < 1e-4f)
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.51f && std::abs(s.castDy - fullRay.y) < 1e-4f)
                 {
                     leftFullLength = true;
                 }
@@ -1341,6 +1391,7 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
             BattleAtmosphere::buildCastShadows(
                 *planFar, BattleAtmosphere::profileForBattlefield(8), Point{ 20, 20 }, 6, 6,
                 shadowsFar, {}, 0, BattleShadowLayout::Paper25D);
+            const auto fullRay = BattleAtmosphere::profileForBattlefield(8).sun.gridShadow(planFar->at(20, 20).paperWallHeight);
             bool leftFullLength = false;
             bool rightClipped = false;
             for (const auto& s : shadowsFar)
@@ -1350,11 +1401,11 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 {
                     assertQuadOutsidePaperBlocker(s, 21.0f, 18.0f);
                 }
-                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.26f && std::abs(s.castDy - (-1.24f)) < 1e-4f)
+                if (s.edgeX0 >= 19.99f && s.edgeX1 <= 20.26f && std::abs(s.castDy - fullRay.y) < 1e-4f)
                 {
                     leftFullLength = true;
                 }
-                if (s.edgeX0 >= 20.24f && s.edgeX1 <= 21.01f && std::abs(s.castDy) < 1.10f)
+                if (s.edgeX0 >= 20.24f && s.edgeX1 <= 21.01f && std::abs(s.castDy) < std::abs(fullRay.y) - 1e-4f)
                 {
                     rightClipped = true;
                 }
@@ -1513,7 +1564,8 @@ TEST_CASE("BattleAtmosphere non-stacking silhouette shadows, dynamic shadow tint
                 std::vector<BattleGroundQuad> quads;
                 BattleAtmosphere::buildCastShadowQuads(casterShadows, edgeProfile, quads, 1.0f, true, true);
                 REQUIRE_FALSE(quads.empty());
-                const float expectedCutU = kStripUBase + (kStripUTip - kStripUBase) * (1.0f / 1.24f);
+                const auto ray = edgeProfile.sun.gridShadow(planEdge->at(20, 1).paperWallHeight);
+                const float expectedCutU = kStripUBase + (kStripUTip - kStripUBase) / std::abs(ray.y);
                 bool foundClippedY0Vertex = false;
                 for (const auto& q : quads)
                 {
@@ -1730,6 +1782,7 @@ TEST_CASE("Battle sun projects walls, sprite shadows and rays from one world dir
             BiomeKitScenePlan plan;
             plan.cells.resize(plan.kCellCount);
             plan.at(30, 30).foregroundPrimary = wall;
+            plan.at(30, 30).paperWallHeight = 96;
             std::vector<BattleCastShadow> shadows;
             auto build = [&] {
                 BattleAtmosphere::buildCastShadows(plan, profile, {30, 30}, 8, 8, shadows, {}, 0, layout);
