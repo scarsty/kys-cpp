@@ -264,7 +264,6 @@ struct BiomeKitCellLayers
     BiomeKitSpriteRef paperWallEastOverlay;
     float paperWallHeight = 0.0f;
     BiomeKitSpriteRef decoration;
-    BiomeKitSpriteRef classicReplacement;
     bool occupied = false;
 };
 

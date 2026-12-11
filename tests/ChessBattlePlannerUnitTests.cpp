@@ -40,7 +40,7 @@ std::shared_ptr<const ChessGameContent> battleContent()
 
     ChessBattleMapDefinition map;
     map.id = 6;
-    map.battlefieldId = 3;
+    map.battlefieldId = 4;
     map.teammateRoleIds = std::vector<int>(10, 0);
     map.enemyRoleIds = std::vector<int>(20, 0);
     for (int index = 0; index < 10; ++index)
@@ -55,7 +55,7 @@ std::shared_ptr<const ChessGameContent> battleContent()
     }
     data.battleMaps.emplace(map.id, map);
     ChessBattlefieldDefinition field;
-    field.id = 3;
+    field.id = 4;
     field.layers.assign(2 * 64 * 64, 0);
     data.battlefields.emplace(field.id, std::move(field));
     return std::make_shared<const ChessGameContent>(std::move(data));
@@ -90,7 +90,7 @@ void addPlannerMap(ChessGameContentData& data)
 {
     ChessBattleMapDefinition map;
     map.id = 6;
-    map.battlefieldId = 3;
+    map.battlefieldId = 4;
     map.teammateRoleIds = std::vector<int>(10, -1);
     map.enemyRoleIds = std::vector<int>(20, -1);
     for (int index = 0; index < 10; ++index)
@@ -105,7 +105,7 @@ void addPlannerMap(ChessGameContentData& data)
     }
     data.battleMaps.emplace(map.id, std::move(map));
     ChessBattlefieldDefinition field;
-    field.id = 3;
+    field.id = 4;
     field.layers.assign(2 * 64 * 64, 0);
     data.battlefields.emplace(field.id, std::move(field));
 }

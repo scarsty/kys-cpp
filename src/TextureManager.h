@@ -80,6 +80,12 @@ struct TextureWarpper
     using RawCandidate = SpriteRawCandidate;
     using RawSource = SpriteRawSource;
 
+    int minimumFrames() const;
+    std::optional<std::vector<RawSource>> readAnimationSources(bool whiteMask) const;
+    std::shared_ptr<TextureWarpper> stageAnimation() const;
+    static bool stageFrame(const std::shared_ptr<TextureWarpper>& staged, int slot, const DecodedSpriteSurface& decoded, bool optional);
+    bool publishAnimation(TextureWarpper& staged, int frames, bool whiteMask);
+
     // Read all ordered frame candidates on the main thread (webp->png, archive/atlas->loose file) for thread-safe decoding.
     std::optional<RawSource> readPrimarySource(bool whiteMask = false) const;
     static DecodedSpriteSurface decodeRawSource(const RawSource& source) { return decodeSpriteCandidates(source); }

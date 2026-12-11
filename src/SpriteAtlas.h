@@ -127,6 +127,7 @@ private:
         bool tightPackBandUpload{};
         bool dirty{};
         SDL_ScaleMode scaleMode{};
+        int uploadedRows{};
     };
 
     struct Slot

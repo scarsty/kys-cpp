@@ -10,6 +10,14 @@
 
 using namespace KysChess;
 
+TEST_CASE("glyph warmup consumes only the remaining bytes of a truncated UTF-8 sequence", "[font]")
+{
+    const std::string_view text = "A\xf0\x9f";
+    std::size_t offset = 1;
+    CHECK(nextDisplayGlyph(text, offset) == text.substr(1));
+    CHECK(offset == text.size());
+}
+
 namespace
 {
 

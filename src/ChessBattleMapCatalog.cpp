@@ -1,5 +1,5 @@
 #include "ChessBattleMapCatalog.h"
-#include "BattlefieldData.h"
+#include "BattleSetupFactory.h"
 #include "ChessPvp.h"
 
 #include <algorithm>
@@ -219,11 +219,7 @@ std::vector<int> ChessBattleMapCatalog::fittingMapIds(
     std::vector<int> result;
     for (const auto& map : entries())
     {
-        const auto found = content.battleMaps().find(map.battleId);
-        if (found != content.battleMaps().end()
-            && static_cast<int>(map.teammatePositions.size()) >= allyCount
-            && map.enemyCapacity >= enemyCount
-            && static_cast<int>(std::min(found->second.enemyX.size(), found->second.enemyY.size())) >= enemyCount)
+        if (BattleSetupFactory::mapCanFit(content, map.battleId, allyCount, enemyCount))
             result.push_back(map.battleId);
     }
     return result;

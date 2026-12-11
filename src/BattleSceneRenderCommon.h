@@ -25,6 +25,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace ScenePreloader { class LoadQueue; }
+
 struct BattleFloatingTextDraw
 {
     const BattleTextEffect* effect{};
@@ -107,6 +109,7 @@ public:
         std::pmr::memory_resource* frameMemory,
         std::optional<Rect> sceneSource = std::nullopt);
 
+    static void queueFloatingTextGlyphs(ScenePreloader::LoadQueue& loads, const std::string& skillNames);
     static void drawBattleFloatingTexts(std::span<BattleFloatingTextDraw> labels);
 
     static std::optional<BattleRoleEchoRenderState> roleEchoRenderState(

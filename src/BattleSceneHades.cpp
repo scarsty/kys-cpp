@@ -1,4 +1,5 @@
 #include "BattleSceneHades.h"
+#include "GameUtil.h"
 #include "Audio.h"
 #include "BattleLogPresenter.h"
 #include "BattleLogView.h"
@@ -29,6 +30,11 @@
 namespace
 {
 constexpr int BATTLE_COORD_COUNT = BATTLEMAP_COORD_COUNT;
+
+bool supportsPaperBattleView()
+{
+    return KysChess::supportsFullMapEarthCanvas(Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
+}
 
 struct BattleSceneRuntimeFrameEffects final : BattleSceneFrameEffects
 {
@@ -174,6 +180,7 @@ void BattleSceneHades::initializeSceneRuntime(
     piece_hit_targets_.clear();
     initializeScenePresentationUnits(scene_units_.initialize(runtime));
     render_common_.resetFogOfWar(battle_map_, COORD_COUNT, TILE_W);
+    air_tearing_mesh_.reserve();
     air_tearing_.clear();
     ground_slams_.clear();
     status_vfx_.clear();
@@ -347,7 +354,7 @@ void BattleSceneHades::draw()
         .isFormationPreview = formation_preview_runtime_.has_value(),
         .playbackSpeed = playback_speed_override_.value_or(SystemSettings::getInstance()->data().battleSpeed),
         .paperView = active_paper_battle_view_,
-        .canPaperView = battle_map_.biomeKitPlan() != nullptr,
+        .canPaperView = supportsPaperBattleView(),
         .cameraAutoCenter = camera_auto_center_,
         .paused = battle_paused_,
         .canPause = canToggleBattlePause(),
@@ -367,21 +374,13 @@ void BattleSceneHades::switchBattleViewMode(bool paperView)
     y_ = 0;
     if (paperView)
     {
-        // Paper view requires a BiomeKit battlefield and the baked earth_base terrain texture.
-        if (!battle_map_.biomeKitPlan())
+        if (battle_map_.ensurePaperEarthTexture(render_center_x_, render_center_y_))
+        {
+            paper_renderer_.invalidateGroundCache();
+        }
+        if (!Engine::getInstance()->getTexture("earth_base"))
         {
             active_paper_battle_view_ = false;
-        }
-        else
-        {
-            if (battle_map_.ensurePaperEarthTexture(render_center_x_, render_center_y_))
-            {
-                paper_renderer_.invalidateGroundCache();
-            }
-            if (!Engine::getInstance()->getTexture("earth_base"))
-            {
-                active_paper_battle_view_ = false;
-            }
         }
     }
     if (active_paper_battle_view_)
@@ -638,10 +637,7 @@ void BattleSceneHades::cycleBattleSpeed()
 
 void BattleSceneHades::togglePaperBattleView()
 {
-    if (!battle_map_.biomeKitPlan())
-    {
-        return;
-    }
+    if (!supportsPaperBattleView()) return;
     const bool nextPaperView = !active_paper_battle_view_;
     switchBattleViewMode(nextPaperView);
     auto* settings = SystemSettings::getInstance();
@@ -929,10 +925,9 @@ UiTask<int> BattleSceneHades::run(UiFlow& ui, std::optional<int> battleMusicId)
 
     assert(view.session_transition_source_);
     view.battle_paused_ = false;
-    view.active_paper_battle_view_ = view.battle_map_.biomeKitPlan() != nullptr
-        && battleSceneInitialPaperView(
-            SystemSettings::getInstance()->data().paperBattleView,
-            view.session_transition_source_->state().options.positionSwapEnabled);
+    view.active_paper_battle_view_ = battleSceneInitialPaperView(
+        SystemSettings::getInstance()->data().paperBattleView,
+        view.session_transition_source_->state().options.positionSwapEnabled);
     view.camera_auto_center_ = !SystemSettings::getInstance()->data().manualCamera;
     view.paper_renderer_.resetSky();
 

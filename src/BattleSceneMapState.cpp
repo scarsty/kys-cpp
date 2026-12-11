@@ -20,7 +20,6 @@ void BattleSceneMapState::initialize(int coordCount)
 {
     assert(coordCount > 0);
     coordCount_ = coordCount;
-    earthLayer_.resize(coordCount_);
     buildingLayer_.resize(coordCount_);
 }
 
@@ -28,15 +27,13 @@ void BattleSceneMapState::loadBattlefield(const KysChess::ChessBattlefieldDefini
 {
     assert(coordCount_ > 0);
     assert(battlefield.layers.size() == static_cast<std::size_t>(2 * coordCount_ * coordCount_));
-    battlefieldId_ = battlefield.id;
     earth_extended_for_paper_ = false;
-    biome_kit_plan_ = KysChess::resolveBattlefieldBiomeKit(battlefield);
+    biome_kit_plan_ = KysChess::resolveBattlefieldBiomeKit(battlefield).value();
     for (int x = 0; x < coordCount_; ++x)
     {
         for (int y = 0; y < coordCount_; ++y)
         {
             const auto index = static_cast<std::size_t>(x + coordCount_ * y);
-            earthLayer_.data(x, y) = battlefield.layers[index];
             buildingLayer_.data(x, y) = battlefield.layers[index + coordCount_ * coordCount_];
         }
     }
@@ -49,7 +46,7 @@ bool BattleSceneMapState::isOutLine(int x, int y)
 
 bool BattleSceneMapState::isBuilding(int x, int y)
 {
-    if (biome_kit_plan_ && biome_kit_plan_->at(x, y).occupied)
+    if (biome_kit_plan_.at(x, y).occupied)
     {
         return true;
     }
@@ -107,7 +104,7 @@ TextureWarpper* BattleSceneMapState::resolveBiomeKitTexture(KysChess::BiomeKitSp
 void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY, bool extendedForPaper)
 {
     assert(coordCount_ > 0);
-    assert(battlefieldId_ >= 0);
+    assert(!biome_kit_plan_.cells.empty());
 
     auto* engine = Engine::getInstance();
     if (GameUtil::isLegacyBrowser())
@@ -202,35 +199,19 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
             GroundTile tile{};
             tile.ix = ix;
             tile.iy = iy;
-            if (biome_kit_plan_)
+            const auto& cell = biome_kit_plan_.at(ix, iy);
+            if (!cell.ground.valid())
             {
-                const auto& cell = biome_kit_plan_->at(ix, iy);
-                if (!cell.ground.valid())
-                {
-                    continue;
-                }
-                tile.texture = resolveBiomeKitTexture(cell.ground);
-                if (!tile.texture)
-                {
-                    continue;
-                }
-                tile.kitGround = cell.ground;
-                tile.kitOverlay = cell.groundOverlay;
-                tile.kitSecondaryOverlay = cell.groundSecondaryOverlay;
+                continue;
             }
-            else
+            tile.texture = resolveBiomeKitTexture(cell.ground);
+            if (!tile.texture)
             {
-                const int num = earthLayer_.data(ix, iy) / 2;
-                if (num <= 0)
-                {
-                    continue;
-                }
-                tile.texture = textureManager->getTexture("smap", num);
-                if (!tile.texture)
-                {
-                    continue;
-                }
+                continue;
             }
+            tile.kitGround = cell.ground;
+            tile.kitOverlay = cell.groundOverlay;
+            tile.kitSecondaryOverlay = cell.groundSecondaryOverlay;
             const int sourceIndex = static_cast<int>(groundTiles.size());
             groundTiles.push_back(tile);
             groundTileIndices[tileIndex(ix, iy)] = sourceIndex;
@@ -399,75 +380,39 @@ void BattleSceneMapState::makeEarthTexture(int renderCenterX, int renderCenterY,
         }
     }
 
-    if (biome_kit_plan_)
-    {
-        auto remapPeriodicGround = [](KysChess::BiomeKitSpriteRef ref, int ix, int iy) -> KysChess::BiomeKitSpriteRef
-        {
-            return KysChess::remapPeriodicBiomeKitGround(ref, ix, iy);
-        };
-        TextureManager::RenderInfo info{};
-        info.zoom_x = KysChess::kBiomeKitSpriteScale;
-        info.zoom_y = KysChess::kBiomeKitSpriteScale;
-        for (const auto& drawTile : groundDrawTiles)
-        {
-            const auto& sourceTile = groundTiles[drawTile.sourceIndex];
-            const bool isOriginalCell = (drawTile.ix == sourceTile.ix && drawTile.iy == sourceTile.iy);
-            auto* groundTex = isOriginalCell
-                ? sourceTile.texture
-                : resolveBiomeKitTexture(remapPeriodicGround(sourceTile.kitGround, drawTile.ix, drawTile.iy));
-            if (!groundTex)
-            {
-                groundTex = sourceTile.texture;
-            }
-            const auto basePosition = positionOnWholeEarth(drawTile.ix, drawTile.iy, renderCenterX, renderCenterY);
-            const int drawX = basePosition.x + baseEarthOffsetX;
-            const int drawY = basePosition.y + baseEarthOffsetY;
-            textureManager->renderTexture(groundTex, drawX, drawY, info);
-            if (isOriginalCell && sourceTile.kitOverlay.valid())
-            {
-                if (auto* overlayTex = resolveBiomeKitTexture(sourceTile.kitOverlay))
-                {
-                    textureManager->renderTexture(overlayTex, drawX, drawY, info);
-                }
-            }
-            if (isOriginalCell && sourceTile.kitSecondaryOverlay.valid())
-            {
-                if (auto* secondaryTex = resolveBiomeKitTexture(sourceTile.kitSecondaryOverlay))
-                {
-                    textureManager->renderTexture(secondaryTex, drawX, drawY, info);
-                }
-            }
-        }
-        earth_extended_for_paper_ = extendedForPaper;
-        engine->resetRenderTarget();
-        return;
-    }
-
-    auto renderGroundTile = [&](const GroundDrawTile& drawTile)
+    TextureManager::RenderInfo info{};
+    info.zoom_x = KysChess::kBiomeKitSpriteScale;
+    info.zoom_y = KysChess::kBiomeKitSpriteScale;
+    for (const auto& drawTile : groundDrawTiles)
     {
         const auto& sourceTile = groundTiles[drawTile.sourceIndex];
-        auto tex = sourceTile.texture;
-        if (!tex)
+        const bool isOriginalCell = (drawTile.ix == sourceTile.ix && drawTile.iy == sourceTile.iy);
+        auto* groundTex = isOriginalCell
+            ? sourceTile.texture
+            : resolveBiomeKitTexture(KysChess::remapPeriodicBiomeKitGround(sourceTile.kitGround, drawTile.ix, drawTile.iy));
+        if (!groundTex)
         {
-            return;
+            groundTex = sourceTile.texture;
         }
-        tex->load();
-        auto texture = tex->getTexture();
-        if (!texture)
-        {
-            return;
-        }
-        Engine::setColor(texture, { 255, 255, 255, 255 });
         const auto basePosition = positionOnWholeEarth(drawTile.ix, drawTile.iy, renderCenterX, renderCenterY);
-        Rect src = tex->sourceRect();
-        Rect dst = { basePosition.x + baseEarthOffsetX, basePosition.y + baseEarthOffsetY, tex->w, tex->h };
-        engine->renderTexture(texture, &src, &dst);
-    };
-    for (const auto& tile : groundDrawTiles)
-    {
-        renderGroundTile(tile);
+        const int drawX = basePosition.x + baseEarthOffsetX;
+        const int drawY = basePosition.y + baseEarthOffsetY;
+        textureManager->renderTexture(groundTex, drawX, drawY, info);
+        if (isOriginalCell && sourceTile.kitOverlay.valid())
+        {
+            if (auto* overlayTex = resolveBiomeKitTexture(sourceTile.kitOverlay))
+            {
+                textureManager->renderTexture(overlayTex, drawX, drawY, info);
+            }
+        }
+        if (isOriginalCell && sourceTile.kitSecondaryOverlay.valid())
+        {
+            if (auto* secondaryTex = resolveBiomeKitTexture(sourceTile.kitSecondaryOverlay))
+            {
+                textureManager->renderTexture(secondaryTex, drawX, drawY, info);
+            }
+        }
     }
-
     earth_extended_for_paper_ = extendedForPaper;
     engine->resetRenderTarget();
 }

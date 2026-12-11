@@ -266,7 +266,7 @@ std::optional<ChessStandaloneBattleBuild> ChessStandaloneBattle::prepare(
                 allyRequiredSlots,
                 enemyRequiredSlots))
         {
-            error = std::format("戰場 ID {} 不存在或無法容納雙方陣容", *request.mapId);
+            error = std::format("戰場 ID {} 缺少場景模組或無法容納雙方陣容", *request.mapId);
             return std::nullopt;
         }
         prepared.mapCandidates = {*request.mapId};
@@ -274,20 +274,8 @@ std::optional<ChessStandaloneBattleBuild> ChessStandaloneBattle::prepare(
     }
     else
     {
-        for (const int mapId : ChessBattleMapCatalog::fittingMapIds(
-                 *content,
-                 allyRequiredSlots,
-                 enemyRequiredSlots))
-        {
-            if (BattleSetupFactory::mapCanFit(
-                    *content,
-                    mapId,
-                    allyRequiredSlots,
-                    enemyRequiredSlots))
-            {
-                prepared.mapCandidates.push_back(mapId);
-            }
-        }
+        prepared.mapCandidates = ChessBattleMapCatalog::fittingMapIds(
+            *content, allyRequiredSlots, enemyRequiredSlots);
         if (prepared.mapCandidates.empty())
         {
             error = "沒有可容納目前陣容的戰場";

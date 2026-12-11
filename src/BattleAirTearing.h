@@ -33,6 +33,7 @@ struct BattleAirTearingMesh
     std::vector<SDL_FPoint> uv;
     std::vector<int> indices;
 
+    void reserve();
     bool build(SDL_FPoint canvas, std::span<const BattleAirTearingRing> rings,
         std::pmr::memory_resource* frameMemory);
 };

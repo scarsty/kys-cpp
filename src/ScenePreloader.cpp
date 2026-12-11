@@ -3,7 +3,6 @@
 #include "UiFlow.h"
 
 #include "BiomeKit.h"
-#include "ChessGameContent.h"
 #include "BattleMap.h"
 #include "BattleSceneRenderMath.h"
 #include "ChessUiStyle.h"
@@ -319,6 +318,16 @@ void PreloadPrompt::draw()
 
 struct TextureLoadBatch::ParallelDecodeState
 {
+    struct Animation
+    {
+        std::shared_ptr<TextureWarpper> staged;
+        std::vector<TextureWarpper::RawSource> sources;
+        std::size_t slot{};
+#ifndef __EMSCRIPTEN__
+        std::vector<std::future<DecodedSpriteSurface>> decoded;
+#endif
+    };
+    std::optional<Animation> animation;
 #ifndef __EMSCRIPTEN__
     static constexpr std::size_t Lookahead = 32;
     static constexpr std::size_t MaxReadsPerAdvance = 4;
@@ -338,28 +347,102 @@ TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures, const 
     std::erase_if(pending_, [this](const auto* texture) {
         return !texture || !texture->hasImage || textureReady(*texture, whiteMasks_.contains(texture->num_));
     });
-#ifndef __EMSCRIPTEN__
-    if (pending_.size() > 1)
+    if (!pending_.empty())
     {
         parallel_ = std::make_shared<ParallelDecodeState>();
     }
-#endif
 }
 
 LoadProgress TextureLoadBatch::progress() const { return {total_ - pending_.size() + index_, total_}; }
+
+LoadProgress TextureLoadBatch::failCurrent(LoadPolicy policy)
+{
+    parallel_->animation.reset();
+    const auto* texture = pending_[index_];
+    if (policy != LoadPolicy::Optional)
+        return {.state = LoadState::Failed, .failedAsset = std::format("{}/{}", texture->group_info_->path, texture->num_)};
+    ++index_;
+    return progress();
+}
+
+LoadProgress TextureLoadBatch::advanceAnimation(bool retry, LoadPolicy policy)
+{
+    auto* current = pending_[index_];
+    const bool optionalUpload = policy == LoadPolicy::Optional;
+    auto& animation = parallel_->animation;
+    if (!animation || retry)
+    {
+        auto sources = current->readAnimationSources(whiteMasks_.contains(current->num_));
+        if (!sources) return failCurrent(policy);
+        animation.emplace();
+        animation->staged = current->stageAnimation();
+        animation->sources = std::move(*sources);
+#ifndef __EMSCRIPTEN__
+        for (auto& source : animation->sources)
+            animation->decoded.push_back(SpriteDecodePool::instance().enqueue(std::move(source)));
+#endif
+        return progress();
+    }
+    if (animation->slot < animation->sources.size())
+    {
+        const auto slot = animation->slot;
+#ifndef __EMSCRIPTEN__
+        auto& future = animation->decoded[slot];
+        if (future.wait_for(std::chrono::microseconds(200)) != std::future_status::ready)
+            return {.state = LoadState::Waiting};
+        auto decoded = future.get();
+#else
+        auto decoded = TextureWarpper::decodeRawSource(animation->sources[slot]);
+#endif
+        if (TextureWarpper::stageFrame(animation->staged, static_cast<int>(slot), decoded, optionalUpload))
+            ++animation->slot;
+        else if (current->minimumFrames() > 1 || slot == 0)
+            return failCurrent(policy);
+        else
+            animation->sources.resize(slot);
+        return progress();
+    }
+    if (animation->staged->isUploadPending())
+    {
+        if (Engine::getInstance()->spriteAtlas().flushOneStep() == SpriteAtlas::FlushStatus::Failed)
+            return {.state = LoadState::Failed, .failedAsset = "sprite-atlas"};
+        return progress();
+    }
+    if (!current->publishAnimation(*animation->staged, static_cast<int>(animation->slot),
+            whiteMasks_.contains(current->num_))) return failCurrent(policy);
+    animation.reset();
+    ++index_;
+    return progress();
+}
 
 LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
 {
     assert(index_ < pending_.size());
     const bool optionalUpload = policy == LoadPolicy::Optional;
+    auto* current = pending_[index_];
+    if (textureReady(*current, whiteMasks_.contains(current->num_)))
+    {
+        parallel_->animation.reset();
+        ++index_;
+        return progress();
+    }
+#ifdef __EMSCRIPTEN__
+    if (!parallel_->animation || retry)
+    {
+        const auto readiness = TextureManager::getInstance()->prepareTexture(*current, retry, whiteMasks_.contains(current->num_));
+        if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
+        if (readiness == Readiness::Failed) return failCurrent(policy);
+    }
+#endif
+    if (parallel_->animation || current->minimumFrames() > 1)
+        return advanceAnimation(retry, policy);
 #ifndef __EMSCRIPTEN__
-    if (parallel_ && retry)
+    if (retry)
     {
         // Discard any prefetched buffers decoded from a stale archive before retrying from the refreshed source.
         parallel_->inflight.clear();
         parallel_->queuedUntil = index_;
     }
-    if (parallel_ && !retry)
     {
         auto& state = *parallel_;
         if (state.queuedUntil < index_) state.queuedUntil = index_;
@@ -417,11 +500,25 @@ LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
         }
     }
 #endif
-    auto* current = pending_[index_];
-    const std::string assetName = current && current->group_info_
-        ? std::format("{}/{}", current->group_info_->path, current->num_)
-        : std::string("texture");
-    auto result = loadPreparedTexture(current, assetName, retry, policy, whiteMasks_.contains(current->num_));
+    if (!current->tex[0] && !current->pendingColorPages[0])
+    {
+#ifdef __EMSCRIPTEN__
+        const bool mask = whiteMasks_.contains(current->num_);
+        if (auto raw = current->readPrimarySource(mask))
+        {
+            const auto decoded = TextureWarpper::decodeRawSource(*raw);
+            current->applyPrimaryDecoded(decoded, optionalUpload);
+            if (textureReady(*current, mask))
+            {
+                ++index_;
+                return progress();
+            }
+        }
+#endif
+        return advanceAnimation(retry, policy);
+    }
+    const auto name = std::format("{}/{}", current->group_info_->path, current->num_);
+    auto result = loadPreparedTexture(current, name, retry, policy, whiteMasks_.contains(current->num_));
     if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !optionalUpload)) return result;
     ++index_;
     return progress();
@@ -469,31 +566,20 @@ void advanceForFrame(LoadQueue& loads, bool& retryRequested)
     bool retry = std::exchange(retryRequested, false);
     do
     {
-        if (atlas.pendingUploadBytes() >= FlushThresholdBytes
-            || loads.failedAsset() == "sprite-atlas"
-            || (loads.tasksComplete() && loads.hasPendingAtlasUploads()))
-        {
-            if (loads.flushAtlasStep() == LoadState::Failed) break;
-        }
-        else
-        {
-            const auto state = loads.advance(std::exchange(retry, false));
-            if (state == LoadState::Failed) break;
+        const auto state = loads.advanceFrameStep(retry, atlas.pendingUploadBytes() >= FlushThresholdBytes);
+        if (state == LoadState::Failed) break;
 #ifdef __EMSCRIPTEN__
-            if (state == LoadState::Waiting)
-            {
-                if (loads.hasPendingAtlasUploads())
-                {
-                    loads.flushAtlasStep();
-                }
-                break;
-            }
-#endif
+        if (state == LoadState::Waiting)
+        {
+            if (loads.hasPendingAtlasUploads()) loads.flushAtlasStep();
+            break;
         }
+#endif
         const auto input = pendingUserInput();
         if (input == PendingInput::Action) break;
         const auto budget = input == PendingInput::Motion ? MotionBudget : IdleBudget;
-        if (std::chrono::steady_clock::now() - start >= budget) break;
+        constexpr auto StepReserve = std::chrono::milliseconds(2);
+        if (std::chrono::steady_clock::now() - start + StepReserve >= budget) break;
     } while (!loads.complete());
 
     if (loads.complete())
@@ -507,13 +593,14 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
     if (id < 0) return;
     attachAtlasUploadHooks(*this);
     const auto* cached = TextureManager::getInstance()->findTexture(group, id);
-    add(label, [group, id, policy, needsRefresh = false](bool retry) mutable {
+    add(label, [group, id, policy, needsRefresh = false, batch = std::optional<TextureLoadBatch>{}](bool retry) mutable {
         auto* textures = TextureManager::getInstance();
         const std::string assetName = std::format("{}/{}", group, id);
         if (retry && policy != LoadPolicy::Optional)
         {
             needsRefresh = true;
         }
+        if (batch && !needsRefresh) return batch->advance(false, policy);
         const auto readiness = textures->prepareTexture(group, id, retry);
         if (readiness == Readiness::Loading) return LoadProgress{.state = LoadState::Waiting};
         if (readiness == Readiness::Failed)
@@ -526,7 +613,10 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
         {
             textures->refreshGroupForRetry(group);
         }
-        return loadPreparedTexture(textures->getTexture(group, id), assetName, false, policy);
+        auto* texture = textures->getTexture(group, id);
+        if (!texture || !texture->hasImage) return loadPreparedTexture(texture, assetName, false, policy);
+        batch.emplace(std::vector<TextureWarpper*>{texture});
+        return batch->progress();
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
 }
 
@@ -610,14 +700,10 @@ void preloadSubSceneAssets(int submapId)
     }
 
     auto* textureManager = TextureManager::getInstance();
-    if (textureManager->getTextureGroupCount("smap") <= 0)
-    {
-        return;
-    }
+    const bool kitMap = KysChess::hasBiomeKitSubMap(submapId);
 
     std::unordered_set<int> smapIds;
     smapIds.reserve(SUBMAP_COORD_COUNT * 3);
-    smapIds.insert(1);
     for (int pic = 2501; pic < 2501 + 28; ++pic)
     {
         smapIds.insert(pic);
@@ -627,29 +713,17 @@ void preloadSubSceneAssets(int submapId)
     {
         for (int x = 0; x < SUBMAP_COORD_COUNT; ++x)
         {
-            int earth = submap->Earth(x, y) / 2;
-            if (earth > 0)
+            if (!kitMap)
             {
-                smapIds.insert(earth);
-            }
-
-            int building = submap->Building(x, y) / 2;
-            if (building > 0)
-            {
-                smapIds.insert(building);
-            }
-
-            int decoration = submap->Decoration(x, y) / 2;
-            if (decoration > 0)
-            {
-                smapIds.insert(decoration);
+                for (const int tile : {submap->Earth(x, y), submap->Building(x, y), submap->Decoration(x, y)})
+                    if (tile / 2 > 0) smapIds.insert(tile / 2);
             }
 
             auto* event = submap->Event(x, y);
             if (event)
             {
                 int eventPic = event->CurrentPic / 2;
-                if (eventPic > 0)
+                if (eventPic > 0 && !KysChess::resolveSubMapEventBiomeKitSprite(submapId, eventPic).valid())
                 {
                     smapIds.insert(eventPic);
                 }
@@ -678,26 +752,6 @@ void preloadSubSceneAssets(int submapId)
             }
         }
     }
-}
-
-std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield)
-{
-    std::vector<std::pair<std::string, int>> assets;
-    std::unordered_set<int> smapIds;
-    smapIds.reserve(BATTLEMAP_COORD_COUNT * 2);
-    smapIds.insert(1);
-    for (const auto tile : battlefield.layers)
-    {
-        const int id = tile / 2;
-        if (id > 0) smapIds.insert(id);
-    }
-
-    for (int id : smapIds)
-    {
-        assets.emplace_back("smap", id);
-    }
-
-    return assets;
 }
 
 Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))

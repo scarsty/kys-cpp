@@ -196,6 +196,30 @@ TEST_CASE("a waiting or failed battle download preserves completed work for retr
     CHECK(queue.failedAsset().empty());
 }
 
+TEST_CASE("retrying a failed atlas strip does not retry the following preload task", "[chess][loading]")
+{
+    using namespace ScenePreloader;
+    LoadQueue queue;
+    bool uploadFails = true;
+    queue.setPendingUploadHooks([&] { return uploadFails; }, [&](std::string& failed) {
+        if (!uploadFails) return LoadState::Advanced;
+        failed = "sprite-atlas";
+        return LoadState::Failed;
+    });
+    queue.add("next group", [](bool retry) {
+        CHECK_FALSE(retry);
+        return LoadProgress{1, 1};
+    });
+    bool retry = false;
+    REQUIRE(queue.advanceFrameStep(retry, true) == LoadState::Failed);
+    uploadFails = false;
+    retry = true;
+    REQUIRE(queue.advanceFrameStep(retry, false) == LoadState::Advanced);
+    REQUIRE_FALSE(queue.tasksComplete());
+    CHECK(queue.advanceFrameStep(retry, false) == LoadState::Advanced);
+    CHECK(queue.complete());
+}
+
 TEST_CASE("GUI battle captures completion after terminal presentation sets its result",
           "[chess][battle][gui][completion][lifecycle]")
 {

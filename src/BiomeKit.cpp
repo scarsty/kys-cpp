@@ -251,8 +251,7 @@ void markFootprintOccupied(
     int x0,
     int y0,
     int width,
-    int height,
-    BiomeKitSpriteRef replacement = {})
+    int height)
 {
     for (int dy = 0; dy < height; ++dy)
     {
@@ -265,10 +264,6 @@ void markFootprintOccupied(
                 const int cell = idx(x, y);
                 claimed[cell] = true;
                 plan.cells[cell].occupied = true;
-                if (replacement.valid())
-                {
-                    plan.cells[cell].classicReplacement = replacement;
-                }
             }
         }
     }
@@ -951,7 +946,6 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 constexpr BiomeKitSpriteRef kStairsRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kStairsE };
                 plan.cells[cell].groundOverlay = kStairsRef;
-                plan.cells[cell].classicReplacement = kStairsRef;
                 claimed[cell] = true;
             }
         }
@@ -1111,60 +1105,58 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneBack };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1377:    // Imperial throne front (1x2 along Y)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneFront };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1327:    // Emei temple hall throne back (2x1 along X, facing SW)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneXBack };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1328:    // Emei temple hall throne front (2x1 along X, facing SW)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kThroneXFront };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1380:    // Royal red banquet table frontmost cell (2x2 uncut)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kBanquet2x2 };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2);
                     break;
                 }
                 case 1379:
                 case 1381:
                 case 1382:
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kBanquet2x2 });
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 case 1343:    // Marble-top dining table frontmost cell (2x2 uncut)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kMarbleTable2x2 };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2);
                     break;
                 }
                 case 1342:
                 case 1344:
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kMarbleTable2x2 });
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 case 1287:    // Canopy bed aligned to y-wall (2x2 uncut, flipped)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2Flip };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2);
                     break;
                 }
                 case 1286:
@@ -1172,34 +1164,32 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 case 1289:
                 case 1290:
                 case 1291:
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2Flip });
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 case 1238:    // Canopy bed aligned to x-wall (2x2 uncut)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2 };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2, ref);
+                    markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2);
                     break;
                 }
                 case 1235:
                 case 1236:
                 case 1237:
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kCanopyBed2x2 });
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 case 1447:    // Low study tea/Go table back (1x2 along Y)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableBack };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1449:    // Low study tea/Go table front (1x2 along Y)
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableFront };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1375:    // Emei hall low bench/table back (2x1 along X, facing SW)
@@ -1207,7 +1197,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXBack };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1376:    // Emei hall low bench/table front (2x1 along X, facing SW)
@@ -1215,20 +1205,19 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableXFront };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1446:
                 case 1448:
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                        { BiomeKitPack::PalaceEstate, PalaceKitSprite::kTeaTableFront });
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 case 1374:    // Compact hall side stand flanking benches/throne along y=22
                 case 1326:
                 {
                     constexpr BiomeKitSpriteRef ref{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kStool };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1329:
@@ -1243,7 +1232,7 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                         (b % 2 == 0) ? PalaceKitSprite::kArmchairSe : PalaceKitSprite::kArmchairSw,
                     };
                     plan.cells[cell].foregroundPrimary = ref;
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1, ref);
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 }
                 case 1805:    // Stone Paifang gate archway pair along y (1805 above 1804), or standalone gate column
@@ -1253,14 +1242,14 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                         constexpr BiomeKitSpriteRef frontRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPaifangFront };
                         plan.cells[cell].foregroundPrimary = backRef;
                         plan.cells[idx(x, y + 1)].foregroundPrimary = frontRef;
-                        markFootprintOccupied(plan, claimed, x, y, 1, 1, backRef);
-                        markFootprintOccupied(plan, claimed, x, y + 1, 1, 1, frontRef);
+                        markFootprintOccupied(plan, claimed, x, y, 1, 1);
+                        markFootprintOccupied(plan, claimed, x, y + 1, 1, 1);
                     }
                     else if (!claimed[cell])
                     {
                         constexpr BiomeKitSpriteRef pillarRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
                         plan.cells[cell].foregroundPrimary = pillarRef;
-                        markFootprintOccupied(plan, claimed, x, y, 1, 1, pillarRef);
+                        markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     }
                     break;
                 case 1804:
@@ -1268,14 +1257,13 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
                     {
                         constexpr BiomeKitSpriteRef pillarRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kPillar };
                         plan.cells[cell].foregroundPrimary = pillarRef;
-                        markFootprintOccupied(plan, claimed, x, y, 1, 1, pillarRef);
+                        markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     }
                     break;
                 case 1390:
                 case 1391:
                     // Classic 3-cell stone mill -> single carved stone courtyard water basin at 1389.
-                    markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                        { BiomeKitPack::SharedNature, NatureKitSprite::kBoulderBasin });
+                    markFootprintOccupied(plan, claimed, x, y, 1, 1);
                     break;
                 default:
                     break;
@@ -1791,38 +1779,31 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
             case 772:
                 // Empty interior doorway opening tile in classic smap.
                 claimed[cell] = true;
-                plan.cells[cell].classicReplacement = { BiomeKitPack::MountainSect, SectKitSprite::kBambooDoorNs };
                 break;
             case 1242:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kCottageBed };
-                markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2,
-                    { BiomeKitPack::MountainSect, SectKitSprite::kCottageBed });
+                markFootprintOccupied(plan, claimed, x - 1, y - 1, 2, 2);
                 break;
             case 1239:
             case 1240:
             case 1241:
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::MountainSect, SectKitSprite::kCottageBed });
+                markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             case 1359:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kCottageStoveBack };
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::MountainSect, SectKitSprite::kCottageStoveBack });
+                markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             case 1360:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kCottageStoveFront };
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::MountainSect, SectKitSprite::kCottageStoveFront });
+                markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             case 1773:
                 plan.cells[cell].foregroundPrimary = { BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable };
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable });
+                markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             case 1774:
                 // Covered by the right half of uncut kStoneGoTable anchored on (15,29) so Su Xinghe on (16,28) draws cleanly over it.
-                markFootprintOccupied(plan, claimed, x, y, 1, 1,
-                    { BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable });
+                markFootprintOccupied(plan, claimed, x, y, 1, 1);
                 break;
             default:
                 break;
@@ -1925,7 +1906,6 @@ std::optional<BiomeKitScenePlan> resolveSubMapBiomeKit(
                     {
                         // Su Xinghe's sprite on (16,28) already sits on his own carved stone stool right in front of (16,27);
                         // keep occupancy intact while suppressing the duplicate stool peeking behind his back.
-                        plan.cells[cell].classicReplacement = { BiomeKitPack::MountainSect, SectKitSprite::kSuXinghe };
                         plan.cells[cell].occupied = true;
                     }
                     else

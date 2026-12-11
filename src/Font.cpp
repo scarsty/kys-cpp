@@ -199,12 +199,9 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
 
     while (p < localized.size())
     {
-        const auto first = static_cast<unsigned char>(localized[p]);
-        const int length = utf8CharLength(first);
-        uint32_t c{ };
-        std::memcpy(&c, localized.data() + p, length);
-        const std::string_view glyph(localized.data() + p, static_cast<std::size_t>(length));
-        p += static_cast<std::size_t>(length);
+        const auto glyph = KysChess::nextDisplayGlyph(localized, p);
+        uint32_t c{};
+        std::memcpy(&c, glyph.data(), glyph.size());
         if (c == '\n')
         {
             y += size;
@@ -248,6 +245,19 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
     }
     flushBatch();
     return line;
+}
+
+std::size_t Font::warmNextGlyph(std::string_view text, std::size_t offset, int logicalSize)
+{
+    const auto glyph = KysChess::nextDisplayGlyph(text, offset);
+    uint32_t code{};
+    std::memcpy(&code, glyph.data(), glyph.size());
+    auto* engine = Engine::getInstance();
+    int x, y, width, height;
+    engine->getPresentRect(x, y, width, height);
+    const int size = std::max(1, int(logicalSize * (float(width) / engine->getUIWidth())));
+    if (code > ' ') getOrInsertGlyph(code, size, glyph);
+    return offset;
 }
 
 void Font::drawWithBox(const std::string& text, int size, int x, int y, Color color, uint8_t alpha, uint8_t alpha_box)

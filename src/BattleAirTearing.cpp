@@ -10,6 +10,9 @@
 namespace
 {
 constexpr float AirTearingIntensity = 0.50f;
+constexpr int Columns = 160;
+constexpr int Rows = 90;
+constexpr int TileCells = 8;
 constexpr int BandCutoff = 3;
 constexpr int BandSamplesPerUnit = 64;
 constexpr int BandLastSample = 2 * BandCutoff * BandSamplesPerUnit;
@@ -159,6 +162,16 @@ Pointf BattleAirTearing::sourceSample(
     return sampleRefraction(destination, canvas, prepared);
 }
 
+void BattleAirTearingMesh::reserve()
+{
+    constexpr int tileColumns = (Columns + TileCells - 1) / TileCells;
+    constexpr int tileRows = (Rows + TileCells - 1) / TileCells;
+    constexpr int vertices = (Columns + tileColumns) * (Rows + tileRows);
+    destination.reserve(vertices);
+    uv.reserve(vertices);
+    indices.reserve(6 * Columns * Rows);
+}
+
 bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTearingRing> rings,
     std::pmr::memory_resource* frameMemory)
 {
@@ -180,13 +193,12 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTea
     }
 
     // Subdivide only cells intersecting the refraction band; draw remaining cells with original sample coordinates.
-    constexpr int Columns = 160;
-    constexpr int Rows = 90;
-    constexpr int TileCells = 8;
     const float stepX = canvas.x / Columns, stepY = canvas.y / Rows;
     const float inverseWidth = 1.0f / canvas.x, inverseHeight = 1.0f / canvas.y;
     std::pmr::vector<RefractionRing> localRings(frameMemory);
     localRings.reserve(visibleRings.size());
+    std::pmr::vector<RefractionRing> rowRings(frameMemory);
+    rowRings.reserve(visibleRings.size());
     int vertexCount{}, indexCount{};
     const auto appendTile = [&](int x, int y, int cellsX, int cellsY, std::span<const RefractionRing> tileRings) {
         const bool distort = !tileRings.empty();
@@ -228,6 +240,14 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTea
     for (int y = 0; y < Rows; y += TileCells)
     {
         const int cellsY = std::min(TileCells, Rows - y);
+        rowRings.clear();
+        for (const auto& ring : visibleRings)
+            if (intersects(ring, {0, y * stepY}, {canvas.x, (y + cellsY) * stepY})) rowRings.push_back(ring);
+        if (rowRings.empty())
+        {
+            appendTile(0, y, Columns, cellsY, {});
+            continue;
+        }
         int plainStart = 0;
         for (int x = 0; x < Columns; x += TileCells)
         {
@@ -235,7 +255,7 @@ bool BattleAirTearingMesh::build(SDL_FPoint canvas, std::span<const BattleAirTea
             const Pointf minimum{x * stepX, y * stepY};
             const Pointf maximum{(x + cellsX) * stepX, (y + cellsY) * stepY};
             localRings.clear();
-            for (const auto& ring : visibleRings)
+            for (const auto& ring : rowRings)
                 if (intersects(ring, minimum, maximum)) localRings.push_back(ring);
             if (localRings.empty()) continue;
             // Merge contiguous unrefracted cells into one quad while keeping full sample density for affected cells.

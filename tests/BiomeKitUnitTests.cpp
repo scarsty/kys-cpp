@@ -374,8 +374,6 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
         for (int x = 20; x <= 21; ++x)
         {
             CHECK(plan->at(x, y).occupied);
-            CHECK(plan->at(x, y).classicReplacement.pack == BiomeKitPack::PalaceEstate);
-            CHECK(plan->at(x, y).classicReplacement.spriteId == PalaceKitSprite::kBanquet2x2);
             CHECK_FALSE(terrain.canWalk(x, y));
         }
     }
@@ -412,9 +410,8 @@ TEST_CASE("BiomeKit reserves complete multi-tile occupancy for uncut 2x2 and 1x2
         CHECK(plan->at(53, y).occupied);
         CHECK_FALSE(terrain.canWalk(53, y));
     }
-    // Stairs at (54,27) render as ground overlay, tie classic suppression to kStairsE availability, and preserve occupancy.
+    // Stairs at (54,27) render as a ground overlay and preserve occupancy.
     CHECK(plan->at(54, 27).groundOverlay.spriteId == PalaceKitSprite::kStairsE);
-    CHECK(plan->at(54, 27).classicReplacement == plan->at(54, 27).groundOverlay);
     CHECK(plan->at(54, 27).occupied);
     CHECK_FALSE(terrain.canWalk(54, 27));
 
@@ -672,7 +669,6 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(plan53->at(25, 16).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::PalaceEstate, PalaceKitSprite::kArmchairSw });
         CHECK(plan53->at(15, 29).foregroundPrimary == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable });
         CHECK_FALSE(plan53->at(16, 28).foregroundPrimary.valid());
-        CHECK(plan53->at(16, 28).classicReplacement == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kStoneGoTable });
         CHECK(plan53->at(22, 16).decoration == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kCeladonBambooVase });
 
         CHECK(resolveSubMapEventBiomeKitSprite(53, 3170) == BiomeKitSpriteRef{ BiomeKitPack::MountainSect, SectKitSprite::kSuXinghe });

@@ -659,7 +659,6 @@ bool ChessBattlePlanner::chosenMapFits(const PreparedChessBattle& battle, const 
 {
     if (battle.kind == PreparedChessBattleKind::Standalone)
     {
-        if (battle.chosenMapId < 0 && battle.mapCandidates.empty()) return true;
         if (battle.layout == PreparedChessBattleLayout::PvpArena)
         {
             std::string error;

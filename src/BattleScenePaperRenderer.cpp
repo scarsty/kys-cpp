@@ -445,14 +445,14 @@ void BattleScenePaperRenderer::drawPaperGround(const Context& ctx, const Camera&
 
 void BattleScenePaperRenderer::drawPaperGroundAnimations(const Context& ctx, const Camera& camera, double timeSeconds)
 {
-    const auto* plan = ctx.battleMap.biomeKitPlan();
-    if (!plan || plan->groundAnimations.empty()) return;
+    const auto& plan = ctx.battleMap.biomeKitPlan();
+    if (plan.groundAnimations.empty()) return;
 
     constexpr float extent = static_cast<float>(TILE_W);
     KysChess::BiomeKitSpriteRef previous;
     Texture* rawTexture = nullptr;
     std::array<FPoint, 4> source{};
-    for (const auto& tile : plan->groundAnimations)
+    for (const auto& tile : plan.groundAnimations)
     {
         if (tile.sprite != previous)
         {
@@ -944,14 +944,13 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
     wall_projection_.reset();
     paper_static_sprites_.clear();
 
-    const auto* kitPlan = ctx.battleMap.biomeKitPlan();
-    assert(kitPlan);
+    const auto& kitPlan = ctx.battleMap.biomeKitPlan();
 
     const int buildingMargin = 8;
     auto kitCellAt = [&](int x, int y) -> const KysChess::BiomeKitCellLayers*
     {
         if (ctx.battleMap.isOutLine(x, y)) return nullptr;
-        return &kitPlan->at(x, y);
+        return &kitPlan.at(x, y);
     };
     auto wallHeightAt = [&](int x, int y) -> float
     {
@@ -1029,7 +1028,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
             const int ix = cameraCell.x + i + (sum / 2);
             const int iy = cameraCell.y - i + (sum - sum / 2);
             if (ctx.battleMap.isOutLine(ix, iy)) continue;
-            const auto& kitCell = kitPlan->at(ix, iy);
+            const auto& kitCell = kitPlan.at(ix, iy);
             if (kitCell.paperRail.valid())
             {
                 if (auto* tex = loadKitSprite(kitCell.paperRail))
@@ -1155,7 +1154,17 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         updateAutoCenter(ctx.cameraPos, ctx.sceneUnits, false);
     }
 
-    engine->setRenderTarget("scene");
+    // The opaque Paper background can go straight to the main canvas when the final blit is an identity.
+    // Keep the scene texture for different canvas sizes, weather tinting, and visible refraction.
+    auto* scene = engine->getTexture("scene");
+    auto* main = engine->getMainTexture();
+    Uint8 red, green, blue, alpha;
+    SDL_GetTextureColorMod(scene, &red, &green, &blue);
+    SDL_GetTextureAlphaMod(scene, &alpha);
+    const bool direct = main->w == sceneW && main->h == sceneH
+        && red == 255 && green == 255 && blue == 255 && alpha == 255
+        && std::ranges::none_of(ctx.airTearing.waves(), [](const auto& wave) { return wave.ageFrames > 0; });
+    engine->setRenderTarget(direct ? main : scene);
     engine->fillColor({ 72, 94, 118, 255 }, 0, 0, sceneW, sceneH);
     engine->fillColor({ 42, 48, 46, 255 }, 0, sceneH * 2 / 3, sceneW, sceneH / 3);
 
@@ -1256,10 +1265,10 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         appendPaperCaster(actor.tex, actor.position, 1.0f, 1.0f, std::nullopt);
     }
     ctx.atmosphere.updateCastShadows(
-        ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
+        &ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion + 8, ctx.viewSumRegion + 8,
         {}, 0, KysChess::BattleShadowLayout::Paper25D);
     ctx.atmosphere.drawPaperGroundLighting(
-        engine, ctx.battleMap.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec, paper_shadow_casters_);
+        engine, &ctx.battleMap.biomeKitPlan(), camera, sceneW, sceneH, atmosphereTimeSec, paper_shadow_casters_);
 
     for (const auto& area : ctx.areaEffects.areas)
     {
@@ -1620,24 +1629,27 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     }
     engine->renderSquareTextures(ctx.statusBarDraws);
 
-    std::pmr::vector<BattleAirTearingRing> rings(frameMemory);
-    rings.reserve(ctx.airTearing.waves().size());
-    const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
-    for (const auto& wave : ctx.airTearing.waves())
+    if (!direct)
     {
-        if ((!ctx.common.visibleInFog(wave.position, ctx.isFormationPreview)
-                && (wave.targetUnitId < 0
-                    || !ctx.common.unitVisibleInFog(ctx.sceneUnits, wave.targetUnitId, ctx.isFormationPreview)))
-            || camera.getDepth(wave.position) <= camera.getNearPlane())
+        std::pmr::vector<BattleAirTearingRing> rings(frameMemory);
+        rings.reserve(ctx.airTearing.waves().size());
+        const Pointf scale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
+        for (const auto& wave : ctx.airTearing.waves())
         {
-            continue;
+            if ((!ctx.common.visibleInFog(wave.position, ctx.isFormationPreview)
+                    && (wave.targetUnitId < 0
+                        || !ctx.common.unitVisibleInFog(ctx.sceneUnits, wave.targetUnitId, ctx.isFormationPreview)))
+                || camera.getDepth(wave.position) <= camera.getNearPlane())
+            {
+                continue;
+            }
+            const auto p0 = camera.project(wave.position);
+            const auto p1 = camera.project(wave.position + paperRight * 24.0f);
+            const float worldToScreen = std::hypot((p1.x - p0.x) * scale.x, (p1.y - p0.y) * scale.y) / 24.0f;
+            rings.push_back(BattleAirTearing::project(wave, {p0.x * scale.x, p0.y * scale.y}, worldToScreen));
         }
-        const auto p0 = camera.project(wave.position);
-        const auto p1 = camera.project(wave.position + paperRight * 24.0f);
-        const float worldToScreen = std::hypot((p1.x - p0.x) * scale.x, (p1.y - p0.y) * scale.y) / 24.0f;
-        rings.push_back(BattleAirTearing::project(wave, {p0.x * scale.x, p0.y * scale.y}, worldToScreen));
+        BattleSceneRenderCommon::renderRefractedBattleScene(rings, ctx.airTearingMesh, frameMemory);
     }
-    BattleSceneRenderCommon::renderRefractedBattleScene(rings, ctx.airTearingMesh, frameMemory);
 
     const Pointf uiScale{float(engine->getUIWidth()) / sceneW, float(engine->getUIHeight()) / sceneH};
     ctx.common.drawWugongEffects(

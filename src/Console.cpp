@@ -88,7 +88,12 @@ bool loadStandaloneTeam(
     }
 
     const auto mapNode = config["戰場ID"];
-    const int mapId = mapNode ? mapNode.as<int>(-1) : -1;
+    const int mapId = mapNode ? mapNode.as<int>(-2) : -1;
+    if (mapId < -1)
+    {
+        std::print("【測試】戰場 ID 必須是非負整數，或以 -1 隨機選擇\n");
+        co_return;
+    }
     if (mapId >= 0)
     {
         request.mapId = mapId;

@@ -154,12 +154,35 @@ TEST_CASE("Runtime metadata reader loads and caches wugong and common packages o
     CHECK_FALSE(battleWugongVfxProfile(EFT_POISON_SPREAD));
     CHECK(reads == 1);
 
-    // Unknown martial-art IDs return nullopt cleanly.
+    // Missing packages are read once per catalog lifetime.
+    CHECK_FALSE(battleWugongVfxProfile(999));
+    CHECK(reads == 2);
     CHECK_FALSE(battleWugongVfxProfile(999));
 
     const auto wave = battleCommonVfxClip(BattleCommonVfx::DefaultWave);
     CHECK(wave.start == 399);
     CHECK(wave.count == 16);
+    CHECK(reads == 3);
+}
+
+TEST_CASE("Repaired VFX metadata replaces cached misses when its group is refreshed", "[battle][vfx]")
+{
+    ScopedVfxCatalogReset guard;
+    bool repaired = false;
+    setBattleVfxMetadataReader([&](std::string_view group) -> BattleVfxMetadata {
+        if (!repaired) return {};
+        if (group == BattleCommonVfxGroup) return {std::string(kSampleCommonJson), 415};
+        return {std::string(kSampleWugongJson), 68};
+    });
+    CHECK_FALSE(battleWugongVfxProfile(241));
+    CHECK(battleCommonVfxClip(BattleCommonVfx::DefaultWave).count == 0);
+    repaired = true;
+    CHECK_FALSE(battleWugongVfxProfile(241));
+    invalidateBattleVfxGroup(battleVfxGroupPath(241));
+    CHECK(battleWugongVfxProfile(241).has_value());
+    CHECK(battleCommonVfxClip(BattleCommonVfx::DefaultWave).count == 0);
+    invalidateBattleVfxGroup(BattleCommonVfxGroup);
+    CHECK(battleCommonVfxClip(BattleCommonVfx::DefaultWave).count == 16);
 }
 
 TEST_CASE("Preloading maps martial arts to single packages and non-wugong cues to the shared common pack", "[battle][vfx]")

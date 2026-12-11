@@ -445,6 +445,32 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     CHECK(atlas.maskPageCount() == 0);
 }
 
+TEST_CASE("SpriteAtlas publishes each sprite after its final row strip and retries the failed strip", "[render][texture]")
+{
+    UploadFixture fixture;
+    SpriteAtlas atlas(512, 510);
+    SurfacePtr shortSprite{SDL_CreateSurface(510, 8, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    SurfacePtr tallSprite{SDL_CreateSurface(510, 300, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+    REQUIRE(shortSprite);
+    REQUIRE(tallSprite);
+    std::vector<int> committed;
+    atlas.beginBatch();
+    REQUIRE(atlas.packRgba(fixture.renderer.get(), *shortSprite,
+        [&](const auto&) { committed.push_back(1); }).packed);
+    REQUIRE(atlas.packRgba(fixture.renderer.get(), *tallSprite,
+        [&](const auto&) { committed.push_back(2); }).packed);
+    atlas.endBatchWithoutFlush();
+    REQUIRE(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Uploaded);
+    CHECK(committed == std::vector<int>{1});
+    REQUIRE(atlas.hasPendingUploads());
+    atlas.setUploadFnForTesting([](SDL_Texture*, const SDL_Rect*, const void*, int) { return false; });
+    CHECK(atlas.flushOneStep() == SpriteAtlas::FlushStatus::Failed);
+    CHECK(committed == std::vector<int>{1});
+    atlas.setUploadFnForTesting(nullptr);
+    REQUIRE(atlas.flushAll());
+    CHECK(committed == std::vector<int>{1, 2});
+}
+
 TEST_CASE("SpriteAtlas retains failed band and backfill uploads until retry succeeds", "[render][texture]")
 {
     UploadFixture fixture;

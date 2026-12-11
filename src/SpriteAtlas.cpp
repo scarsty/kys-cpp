@@ -148,7 +148,7 @@ SpriteAtlas::Slot SpriteAtlas::allocateSlot(SDL_Renderer* renderer, std::vector<
     }
     for (auto it = pages.rbegin(); it != pages.rend(); ++it)
     {
-        if (it->scaleMode != scaleMode) continue;
+        if (it->uploadedRows || it->scaleMode != scaleMode) continue;
         // Never interleave an unbatched upload into a page with an unflushed band from a paused batch.
         if (batch_depth_ == 0 && it->dirty) continue;
         int shelfIndex = -1;
@@ -263,10 +263,30 @@ SpriteAtlas::FlushStatus SpriteAtlas::flushOneStepInPage(Page& page)
     if (!page.dirty) return FlushStatus::Idle;
     const int bpp = page.bytesPerPixel;
 
+    constexpr int StripBytes = 256 * 1024;
+    const auto finishStrip = [](auto& commits, bool uploaded, int bottom) {
+        if (!uploaded)
+        {
+            if (std::ranges::any_of(commits, [](const PendingCommit& c) { return !c.optional; }))
+                return FlushStatus::Failed;
+            for (auto& commit : commits)
+                if (commit.onDiscarded) commit.onDiscarded();
+            commits.clear();
+            return FlushStatus::DiscardedOptional;
+        }
+        std::erase_if(commits, [bottom](auto& commit) {
+            const auto& rect = commit.region.rect;
+            if (rect.y + rect.h + Padding > bottom) return false;
+            if (commit.onUploaded) commit.onUploaded(commit.region);
+            return true;
+        });
+        return FlushStatus::Uploaded;
+    };
     if (page.bandTopY >= 0 && page.bandBottomY > page.bandTopY && page.bandMaxX > 0)
     {
-        const int bandH = page.bandBottomY - page.bandTopY;
-        const SDL_Rect rect{0, page.bandTopY, page.bandMaxX, bandH};
+        const int top = page.bandTopY + page.uploadedRows;
+        const int bandH = std::min(page.bandBottomY - top, std::max(1, StripBytes / (page.bandMaxX * bpp)));
+        const SDL_Rect rect{0, top, page.bandMaxX, bandH};
         const int pagePitch = page.width * bpp;
         bool ok = false;
         if (page.tightPackBandUpload && rect.w < page.width)
@@ -278,20 +298,24 @@ SpriteAtlas::FlushStatus SpriteAtlas::flushOneStepInPage(Page& page)
             {
                 std::memcpy(
                     scratch_upload_.data() + static_cast<std::size_t>(row) * tightPitch,
-                    page.bandPixels.data() + static_cast<std::size_t>(row) * pagePitch,
+                    page.bandPixels.data() + static_cast<std::size_t>(page.uploadedRows + row) * pagePitch,
                     tightPitch);
             }
             ok = upload_fn_(page.texture, &rect, scratch_upload_.data(), tightPitch);
         }
         else
         {
-            ok = upload_fn_(page.texture, &rect, page.bandPixels.data(), pagePitch);
+            ok = upload_fn_(page.texture, &rect, page.bandPixels.data() + static_cast<std::size_t>(page.uploadedRows) * pagePitch, pagePitch);
         }
 
-        const bool allOptional = !page.bandCommits.empty()
-            && std::ranges::all_of(page.bandCommits, [](const PendingCommit& c) { return c.optional; });
-        if (!ok && !allOptional) return FlushStatus::Failed;
-
+        const auto status = finishStrip(page.bandCommits, ok, top + bandH);
+        if (status == FlushStatus::Failed) return status;
+        if (ok && top + bandH < page.bandBottomY)
+        {
+            page.uploadedRows += bandH;
+            return status;
+        }
+        page.uploadedRows = 0;
         for (auto& shelf : page.shelves)
         {
             if (shelf.dirtyStartX == 0 && shelf.y >= page.bandTopY)
@@ -299,26 +323,12 @@ SpriteAtlas::FlushStatus SpriteAtlas::flushOneStepInPage(Page& page)
                 shelf.dirtyStartX = shelf.cursorX;
             }
         }
-        auto commits = std::move(page.bandCommits);
-        page.bandCommits.clear();
         page.bandTopY = -1;
         page.bandBottomY = 0;
         page.bandMaxX = 0;
         recycleBandBuffer(page.bandPixels);
         page.dirty = std::ranges::any_of(page.shelves, [](const Shelf& s) { return !s.pending.empty(); });
-        if (ok)
-        {
-            for (auto& commit : commits)
-            {
-                if (commit.onUploaded) commit.onUploaded(commit.region);
-            }
-            return FlushStatus::Uploaded;
-        }
-        for (auto& commit : commits)
-        {
-            if (commit.onDiscarded) commit.onDiscarded();
-        }
-        return FlushStatus::DiscardedOptional;
+        return status;
     }
 
     for (auto& shelf : page.shelves)
@@ -326,30 +336,32 @@ SpriteAtlas::FlushStatus SpriteAtlas::flushOneStepInPage(Page& page)
         if (shelf.pending.empty()) continue;
         const int spanX = shelf.dirtyStartX;
         const int spanW = shelf.cursorX - spanX;
-        const int spanH = shelf.height;
         const int pitch = spanW * bpp;
+        const int spanH = std::min(shelf.height - page.uploadedRows, std::max(1, StripBytes / pitch));
         scratch_upload_.assign(static_cast<std::size_t>(pitch) * spanH, 0);
         for (const auto& w : shelf.pending)
         {
             const int srcPitch = w.w * bpp;
             const Uint8* src = page.backfillBytes.data() + w.byteOffset;
-            for (int row = 0; row < w.h; ++row)
+            for (int row = page.uploadedRows; row < std::min(w.h, page.uploadedRows + spanH); ++row)
             {
                 std::memcpy(
-                    scratch_upload_.data() + static_cast<std::size_t>(w.y - shelf.y + row) * pitch
+                    scratch_upload_.data() + static_cast<std::size_t>(row - page.uploadedRows) * pitch
                         + static_cast<std::size_t>(w.x - spanX) * bpp,
                     src + static_cast<std::size_t>(row) * srcPitch,
                     srcPitch);
             }
         }
-        const SDL_Rect rect{spanX, shelf.y, spanW, spanH};
+        const SDL_Rect rect{spanX, shelf.y + page.uploadedRows, spanW, spanH};
         const bool ok = upload_fn_(page.texture, &rect, scratch_upload_.data(), pitch);
-        const bool allOptional = !shelf.pendingCommits.empty()
-            && std::ranges::all_of(shelf.pendingCommits, [](const PendingCommit& c) { return c.optional; });
-        if (!ok && !allOptional) return FlushStatus::Failed;
-
-        auto commits = std::move(shelf.pendingCommits);
-        shelf.pendingCommits.clear();
+        const auto status = finishStrip(shelf.pendingCommits, ok, rect.y + spanH);
+        if (status == FlushStatus::Failed) return status;
+        if (ok && rect.y + spanH < shelf.y + shelf.height)
+        {
+            page.uploadedRows += spanH;
+            return status;
+        }
+        page.uploadedRows = 0;
         shelf.pending.clear();
         shelf.dirtyStartX = shelf.cursorX;
         const bool stillDirty = std::ranges::any_of(page.shelves, [](const Shelf& s) { return !s.pending.empty(); });
@@ -359,19 +371,7 @@ SpriteAtlas::FlushStatus SpriteAtlas::flushOneStepInPage(Page& page)
             page.backfillBytes.shrink_to_fit();
             page.dirty = false;
         }
-        if (ok)
-        {
-            for (auto& commit : commits)
-            {
-                if (commit.onUploaded) commit.onUploaded(commit.region);
-            }
-            return FlushStatus::Uploaded;
-        }
-        for (auto& commit : commits)
-        {
-            if (commit.onDiscarded) commit.onDiscarded();
-        }
-        return FlushStatus::DiscardedOptional;
+        return status;
     }
 
     page.dirty = false;

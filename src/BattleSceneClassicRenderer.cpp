@@ -152,8 +152,7 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
     }
     classic_building_center_ = cameraCell;
     classic_buildings_.clear();
-    auto* textures = TextureManager::getInstance();
-    const auto* kitPlan = ctx.battleMap.biomeKitPlan();
+    const auto& kitPlan = ctx.battleMap.biomeKitPlan();
     for (int sum = -ctx.viewSumRegion - 4; sum <= ctx.viewSumRegion + 15; ++sum)
         for (int i = -ctx.viewWidthRegion - 2; i <= ctx.viewWidthRegion + 2; ++i)
         {
@@ -162,52 +161,19 @@ void BattleSceneClassicRenderer::updateClassicBuildings(const Context& ctx, Poin
             if (ctx.battleMap.isOutLine(x, y)) continue;
             const auto position = ctx.battleMap.pos45To90(x, y);
             const int animPhase = x * 3 + y * 5;
-            if (kitPlan)
+            const auto& cell = kitPlan.at(x, y);
+            for (const auto ref : {cell.foregroundPrimary, cell.foregroundSecondary})
             {
-                const auto& cell = kitPlan->at(x, y);
-                bool pushedKit = false;
-                if (auto* primary = BattleSceneMapState::resolveBiomeKitTexture(cell.foregroundPrimary))
+                if (auto* texture = BattleSceneMapState::resolveBiomeKitTexture(ref))
                 {
                     classic_buildings_.push_back({
-                        .tex = primary,
+                        .tex = texture,
                         .p = {float(position.x), float(position.y)},
                         .scale = KysChess::kBiomeKitSpriteScale,
                         .animationPhase = animPhase,
-                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundPrimary),
+                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(ref),
                     });
-                    pushedKit = true;
                 }
-                if (auto* secondary = BattleSceneMapState::resolveBiomeKitTexture(cell.foregroundSecondary))
-                {
-                    classic_buildings_.push_back({
-                        .tex = secondary,
-                        .p = {float(position.x), float(position.y)},
-                        .scale = KysChess::kBiomeKitSpriteScale,
-                        .animationPhase = animPhase,
-                        .castsSilhouette = KysChess::BattleAtmosphere::castsSilhouetteShadow(cell.foregroundSecondary),
-                    });
-                    pushedKit = true;
-                }
-                const bool replacementReady = cell.classicReplacement.valid()
-                    && BattleSceneMapState::resolveBiomeKitTexture(cell.classicReplacement) != nullptr;
-                if (!pushedKit && !replacementReady)
-                {
-                    const int tile = ctx.battleMap.buildingLayer().data(x, y) / 2;
-                    if (tile > 0)
-                    {
-                        if (auto* fallback = textures->getTexture("smap", tile))
-                        {
-                            classic_buildings_.push_back({.tex = fallback, .p = {float(position.x), float(position.y)}});
-                        }
-                    }
-                }
-                continue;
-            }
-            const int tile = ctx.battleMap.buildingLayer().data(x, y) / 2;
-            if (tile <= 0) continue;
-            if (auto* texture = textures->getTexture("smap", tile))
-            {
-                classic_buildings_.push_back({.tex = texture, .p = {float(position.x), float(position.y)}});
             }
         }
 }
@@ -281,7 +247,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
     {
         return rect1.y + int(world_y - baseRect0.y);
     };
-    if (const auto* kitPlan = ctx.battleMap.biomeKitPlan())
+    const auto& kitPlan = ctx.battleMap.biomeKitPlan();
     {
         // Render 2x HiDPI modular biome ground tiles directly for crisp supersampling without a 4608x2304 target.
         auto* textures = TextureManager::getInstance();
@@ -334,7 +300,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 const int ix = cameraCell.x + i + (sum / 2);
                 const int iy = cameraCell.y - i + (sum - sum / 2);
                 if (ctx.battleMap.isOutLine(ix, iy)) continue;
-                const auto& cell = kitPlan->at(ix, iy);
+                const auto& cell = kitPlan.at(ix, iy);
                 if (!cell.ground.valid()) continue;
                 const auto p = ctx.battleMap.pos45To90(ix, iy);
                 const int sx = renderWorldX(p.x);
@@ -345,7 +311,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             }
         flushGround();
         info.animationPhase = 0;
-        for (const auto& tile : kitPlan->groundAnimations)
+        for (const auto& tile : kitPlan.groundAnimations)
         {
             const auto p = ctx.battleMap.pos45To90(tile.cell.x, tile.cell.y);
             if (is_visible_world(p.x, p.y / 2.0))
@@ -354,70 +320,6 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             }
         }
     }
-    else if (auto earth_tex = engine->getTexture("earth_base"))
-    {
-        SDL_SetTextureScaleMode(earth_tex, SDL_SCALEMODE_PIXELART);
-        Color c = { 255, 255, 255, 255 };
-        engine->setColor(earth_tex, c);
-        int earthTextureW = COORD_COUNT * TILE_W * 2;
-        int earthTextureH = COORD_COUNT * TILE_H * 2;
-        Engine::getTextureSize(earth_tex, earthTextureW, earthTextureH);
-        const int earthOffsetX = std::max(0, (earthTextureW - COORD_COUNT * TILE_W * 2) / 2);
-        const int earthOffsetY = std::max(0, (earthTextureH - COORD_COUNT * TILE_H * 2) / 2);
-        Rect earth_src = baseRect0;
-        Rect earth_dst = { rect1.x, rect1.y, baseRect0.w, baseRect0.h };
-        earth_src.y += TILE_H * 2;
-        if (earth_src.x < 0)
-        {
-            earth_dst.x -= earth_src.x;
-            earth_src.x = 0;
-        }
-        if (earth_src.y < 0)
-        {
-            earth_dst.y -= earth_src.y;
-            earth_src.y = 0;
-        }
-        if (earth_src.x + earth_src.w > COORD_COUNT * TILE_W * 2)
-        {
-            earth_dst.w -= (earth_src.x + earth_src.w - COORD_COUNT * TILE_W * 2);
-            earth_src.w = COORD_COUNT * TILE_W * 2 - earth_src.x;
-        }
-        if (earth_src.y + earth_src.h > COORD_COUNT * TILE_H * 2)
-        {
-            earth_dst.h -= (earth_src.y + earth_src.h - COORD_COUNT * TILE_H * 2);
-            earth_src.h = COORD_COUNT * TILE_H * 2 - earth_src.y;
-        }
-        earth_src.x += earthOffsetX;
-        earth_src.y += earthOffsetY;
-        if (earth_src.w > 0 && earth_src.h > 0 && earth_dst.w > 0 && earth_dst.h > 0)
-        {
-            constexpr std::array<Color, 4> whiteCorners{
-                Color{255, 255, 255, 255}, Color{255, 255, 255, 255},
-                Color{255, 255, 255, 255}, Color{255, 255, 255, 255}
-            };
-            constexpr std::array<float, 4> cornerLight{0.25f, 0.0f, 0.0f, 0.0f};
-            engine->renderTextureLight(earth_tex, &earth_src, &earth_dst, whiteCorners, cornerLight);
-        }
-    }
-    else
-    {
-        for (int sum = -ctx.viewSumRegion; sum <= ctx.viewSumRegion + 15; ++sum)
-            for (int i = -ctx.viewWidthRegion; i <= ctx.viewWidthRegion; ++i)
-            {
-                const int ix = cameraCell.x + i + (sum / 2);
-                const int iy = cameraCell.y - i + (sum - sum / 2);
-                const auto p = ctx.battleMap.pos45To90(ix, iy);
-                if (!ctx.battleMap.isOutLine(ix, iy))
-                {
-                    const int num = ctx.battleMap.earthLayer().data(ix, iy) / 2;
-                    if (num > 0)
-                    {
-                        TextureManager::getInstance()->renderTexture("smap", num, renderWorldX(p.x), renderWorldY(p.y / 2.0));
-                    }
-                }
-            }
-    }
-
     const double atmosphereTimeSec = static_cast<double>(SDL_GetTicks()) * 0.001;
     const double animTimeSec = static_cast<double>(engine->presentedTicks()) * 0.001;
     updateClassicBuildings(ctx, cameraCell);
@@ -472,9 +374,9 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
             std::nullopt);
     }
     ctx.atmosphere.updateCastShadows(
-        ctx.battleMap.biomeKitPlan(), cameraCell, ctx.viewWidthRegion, ctx.viewSumRegion);
+        &kitPlan, cameraCell, ctx.viewWidthRegion, ctx.viewSumRegion);
     ctx.atmosphere.drawClassicGroundLighting(
-        engine, ctx.battleMap.biomeKitPlan(), baseRect0, rect1, w, h, atmosphereTimeSec, classic_shadow_casters_);
+        engine, &kitPlan, baseRect0, rect1, w, h, atmosphereTimeSec, classic_shadow_casters_);
 
     for (const auto& area : ctx.areaEffects.areas)
     {

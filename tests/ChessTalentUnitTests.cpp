@@ -125,7 +125,7 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
     }
     ChessBattleMapDefinition map;
     map.id = 6;
-    map.battlefieldId = 7;
+    map.battlefieldId = 4;
     map.teammateRoleIds = std::vector<int>(10, -1);
     map.enemyRoleIds = std::vector<int>(20, -1);
     for (int index = 0; index < 10; ++index)
@@ -138,6 +138,8 @@ std::shared_ptr<const ChessGameContent> talentContent(int luckPerRefresh = 1, bo
         map.enemyX.push_back(40 - index);
         map.enemyY.push_back(40);
     }
+    ChessBattlefieldDefinition field{.id = map.battlefieldId, .layers = std::vector<std::int16_t>(2 * 64 * 64)};
+    data.battlefields.emplace(field.id, std::move(field));
     data.battleMaps.emplace(map.id, std::move(map));
     if (conversionFixture)
     {

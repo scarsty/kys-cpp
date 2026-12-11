@@ -26,7 +26,7 @@ inline void addCampaignTestMaps(ChessGameContentData& data)
     {
         ChessBattleMapDefinition map;
         map.id = id;
-        map.battlefieldId = id;
+        map.battlefieldId = id == 6 ? 4 : 8;
         for (int i = 0; i < 20; ++i)
         {
             map.enemyX.push_back(40 - i);
@@ -34,9 +34,9 @@ inline void addCampaignTestMaps(ChessGameContentData& data)
         }
         data.battleMaps.emplace(id, std::move(map));
         ChessBattlefieldDefinition field;
-        field.id = id;
+        field.id = id == 6 ? 4 : 8;
         field.layers.assign(2 * 64 * 64, 0);
-        data.battlefields.emplace(id, std::move(field));
+        data.battlefields.emplace(field.id, std::move(field));
     }
 }
 
@@ -156,7 +156,7 @@ inline std::shared_ptr<const ChessGameContent> configuredMapChoiceContent(
     {
         ChessBattleMapDefinition map;
         map.id = mapId;
-        map.battlefieldId = mapId;
+        map.battlefieldId = mapId == 6 ? 4 : 8;
         map.teammateRoleIds = std::vector<int>(10, -1);
         map.enemyRoleIds = std::vector<int>(20, -1);
         for (int index = 0; index < 10; ++index)
@@ -171,7 +171,7 @@ inline std::shared_ptr<const ChessGameContent> configuredMapChoiceContent(
         }
         data.battleMaps.emplace(map.id, std::move(map));
         ChessBattlefieldDefinition field;
-        field.id = mapId;
+        field.id = mapId == 6 ? 4 : 8;
         field.layers.assign(2 * 64 * 64, 0);
         data.battlefields.emplace(field.id, std::move(field));
     }

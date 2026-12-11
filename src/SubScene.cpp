@@ -184,14 +184,6 @@ void SubScene::drawBackground()
                         renderKitSprite(ov2Tex, p.x, groundY, groundInfo);
                     }
                 }
-                else
-                {
-                    const int num = submap_info_->Earth(ix, iy) / 2;
-                    if (num > 0)
-                    {
-                        textures->renderTexture("smap", num, p.x, p.y);
-                    }
-                }
             }
         }
         shadow_casters_.clear();
@@ -239,7 +231,7 @@ void SubScene::drawBackground()
                     : KysChess::BiomeKitSpriteRef{};
                 TextureWarpper* kitEventTex = resolveKitTexture(eventKitRef);
                 const int bldgNum = submap_info_->Building(ix, iy) / 2;
-                const bool eventReplacesBuilding = kitEventTex && (bldgNum == 1233 || bldgNum == 1234);
+                const bool eventReplacesBuilding = eventKitRef.valid() && (bldgNum == 1233 || bldgNum == 1234);
 
                 const auto& cell = biome_kit_plan_->at(ix, iy);
                 if (!eventReplacesBuilding)
@@ -265,7 +257,7 @@ void SubScene::drawBackground()
                     {
                         appendSubCaster(kitEventTex, p.x, footY, KysChess::kBiomeKitSpriteScale, animPhase);
                     }
-                    else
+                    else if (!eventKitRef.valid())
                     {
                         appendSubCaster(textures->getTexture("smap", eventNum), p.x, footY, 1.0f, std::nullopt);
                     }
@@ -376,27 +368,17 @@ void SubScene::drawBackground()
                 TextureWarpper* kitEventTex = resolveKitTexture(eventKitRef);
 
                 num = submap_info_->Building(ix, iy) / 2;
-                const bool eventReplacesBuilding = kitEventTex && (num == 1233 || num == 1234);
-                bool drewKitBuilding = false;
-                bool suppressedClassic = false;
+                const bool eventReplacesBuilding = eventKitRef.valid() && (num == 1233 || num == 1234);
                 if (biome_kit_plan_ && !eventReplacesBuilding)
                 {
                     const auto& cell = biome_kit_plan_->at(ix, iy);
-                    if (auto* fg1 = resolveKitTexture(cell.foregroundPrimary))
+                    for (const auto ref : {cell.foregroundPrimary, cell.foregroundSecondary})
                     {
-                        renderKitSprite(fg1, p.x, p.y - bh, kitLitInfo);
-                        drewKitBuilding = true;
-                        if (auto* fg2 = resolveKitTexture(cell.foregroundSecondary))
-                        {
-                            renderKitSprite(fg2, p.x, p.y - bh, kitLitInfo);
-                        }
-                    }
-                    else if (cell.classicReplacement.valid() && resolveKitTexture(cell.classicReplacement))
-                    {
-                        suppressedClassic = true;
+                        if (auto* texture = resolveKitTexture(ref))
+                            renderKitSprite(texture, p.x, p.y - bh, kitLitInfo);
                     }
                 }
-                if (num > 0 && !eventReplacesBuilding && !drewKitBuilding && !suppressedClassic)
+                else if (!biome_kit_plan_ && num > 0)
                 {
                     textures->renderTexture("smap", num, p.x, p.y - bh, litInfo);
                 }
@@ -411,7 +393,7 @@ void SubScene::drawBackground()
                     {
                         renderKitSprite(kitEventTex, p.x, p.y - bh, kitLitInfo);
                     }
-                    else
+                    else if (!eventKitRef.valid())
                     {
                         textures->renderTexture("smap", event_num, p.x, p.y - bh, litInfo);
                     }
@@ -428,7 +410,7 @@ void SubScene::drawBackground()
                     {
                         renderKitSprite(decoKitTex, p.x, decoY, kitLitInfo);
                     }
-                    else
+                    else if (!biome_kit_plan_)
                     {
                         textures->renderTexture("smap", num, p.x, decoY, litInfo);
                     }

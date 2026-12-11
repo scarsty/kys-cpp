@@ -1,4 +1,5 @@
 #include "BattleSceneRenderCommon.h"
+#include "ScenePreloader.h"
 
 #include "BattleSceneRenderMath.h"
 #include "BattleVfxRenderer.h"
@@ -321,6 +322,30 @@ void BattleSceneRenderCommon::renderRefractedBattleScene(
     }
 }
 
+namespace
+{
+constexpr int MinFloatingSize = 14;
+constexpr int MaxFloatingSize = 26;
+
+int floatingTextSize(int size)
+{
+    return std::clamp((size * 2 + 1) / 3, MinFloatingSize, MaxFloatingSize);
+}
+}
+
+void BattleSceneRenderCommon::queueFloatingTextGlyphs(ScenePreloader::LoadQueue& loads, const std::string& skillNames)
+{
+    for (int size = MinFloatingSize; size <= MaxFloatingSize; ++size)
+    {
+        std::string text = "0123456789+-%!./×x()暴擊閃避格擋治療回復中毒流血灼燒眩暈護盾挪移處決！";
+        if (size == floatingTextSize(36)) text += skillNames;
+        loads.add("戰鬥文字", [size, text = Font::getInstance()->localize(text), offset = std::size_t{}](bool) mutable {
+            offset = Font::getInstance()->warmNextGlyph(text, offset, size);
+            return ScenePreloader::LoadProgress{offset, text.size()};
+        });
+    }
+}
+
 void BattleSceneRenderCommon::drawBattleFloatingTexts(std::span<BattleFloatingTextDraw> labels)
 {
     const auto* engine = Engine::getInstance();
@@ -334,7 +359,7 @@ void BattleSceneRenderCommon::drawBattleFloatingTexts(std::span<BattleFloatingTe
         if (label.anchor.x < -80 || label.anchor.x > canvas.w + 80
             || label.anchor.y < -80 || label.anchor.y > canvas.h + 80) continue;
         const auto& text = *label.effect;
-        const int size = std::clamp((label.size * 2 + 1) / 3, 14, 26);
+        const int size = floatingTextSize(label.size);
         const int width = (size / 2) * Font::getTextDrawSize(text.Text);
         const auto rect = BattleSceneRenderMath::placeFloatingText(
             {static_cast<int>(label.anchor.x) - width / 2, static_cast<int>(label.anchor.y), width, size + 2}, canvas);

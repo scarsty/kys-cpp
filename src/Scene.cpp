@@ -1,9 +1,10 @@
 #include "Scene.h"
 #include "Console.h"
 #include "GameUtil.h"
-#include "TextureManager.h"
+#include "Engine.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
+#include <array>
 #include <map>
 #include <queue>
 
@@ -210,12 +211,14 @@ Point Scene::getMousePosition(int view_x, int view_y)
 
 void Scene::renderMouseCursorFloor(int x, int y)
 {
-    TextureManager::getInstance()->renderTexture(
-        "smap",
-        1,
-        x,
-        y,
-        TextureManager::RenderInfo{{255, 255, 255, 255}, 128});
+    const float cx = static_cast<float>(x);
+    const float cy = static_cast<float>(y - TILE_H + 2);
+    constexpr SDL_FColor white{1, 1, 1, 0.5f};
+    const std::array<SDL_Vertex, 4> vertices{{
+        {{cx, cy - TILE_H}, white, {}}, {{cx + TILE_W, cy}, white, {}},
+        {{cx, cy + TILE_H}, white, {}}, {{cx - TILE_W, cy}, white, {}},
+    }};
+    Engine::getInstance()->renderColoredMesh(vertices, std::array{0, 1, 2, 0, 2, 3});
 }
 
 void Scene::calCursorPosition(int x, int y)

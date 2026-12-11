@@ -1,5 +1,6 @@
 #include "BattleSetupFactory.h"
 #include "ChessBattleMapCatalog.h"
+#include "BiomeKit.h"
 #include "ChessGameplayEffect.h"
 #include "ChessPvp.h"
 #include "battle/BattleFacing.h"
@@ -129,8 +130,7 @@ const ChessBattleMapDefinition* battleMapDefinition(
 {
     assert(prepared.chosenMapId >= 0
         || (prepared.kind == PreparedChessBattleKind::Standalone && prepared.mapCandidates.empty()));
-    const auto found = content.battleMaps().find(prepared.chosenMapId);
-    return found == content.battleMaps().end() ? nullptr : &found->second;
+    return prepared.chosenMapId < 0 ? nullptr : &content.battleMaps().at(prepared.chosenMapId);
 }
 
 void appendDefinitions(
@@ -195,6 +195,8 @@ bool BattleSetupFactory::mapCanFit(const ChessGameContent& content, int mapId,
     const auto found = content.battleMaps().find(mapId);
     if (found == content.battleMaps().end()) return false;
     const auto& map = found->second;
+    const auto field = content.battlefields().find(map.battlefieldId);
+    if (field == content.battlefields().end() || !hasBiomeKitBattlefield(field->second)) return false;
     int allyCapacity = static_cast<int>(std::min(map.teammateX.size(), map.teammateY.size()));
     int enemyCapacity = static_cast<int>(std::min(map.enemyX.size(), map.enemyY.size()));
     if (const auto* catalog = ChessBattleMapCatalog::find(mapId))
@@ -263,23 +265,10 @@ Battle::BattleRuntimeSessionCreationInput BattleSetupFactory::build(
     int maximumFrames)
 {
     const auto* map = battleMapDefinition(prepared, content);
-    const ChessBattlefieldDefinition* battlefield = nullptr;
-    if (prepared.layout == PreparedChessBattleLayout::PvpArena)
-    {
-        if (const auto found = content.battlefields().find(ChessPvpMapLayout::BattlefieldId);
-            found != content.battlefields().end())
-        {
-            battlefield = &found->second;
-        }
-    }
-    else if (map)
-    {
-        if (const auto found = content.battlefields().find(map->battlefieldId);
-            found != content.battlefields().end())
-        {
-            battlefield = &found->second;
-        }
-    }
+    // Mapless roster inspections use open terrain before the player chooses a battlefield.
+    const auto* battlefield = map ? &content.battlefields().at(
+        prepared.layout == PreparedChessBattleLayout::PvpArena ? ChessPvpMapLayout::BattlefieldId : map->battlefieldId) : nullptr;
+    assert(!battlefield || hasBiomeKitBattlefield(*battlefield));
     BattlefieldData terrain(battlefield);
 
     const auto formation = resolvePreparedFormation(prepared, content);

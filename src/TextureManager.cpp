@@ -1,9 +1,11 @@
 ﻿#include "TextureManager.h"
 #include "BattleSceneRenderMath.h"
+#include "BattleWugongVfx.h"
 #include "BiomeKit.h"
 #include "GameUtil.h"
 #include "filefunc.h"
 #include "strfunc.h"
+#include <filesystem>
 
 #ifdef __EMSCRIPTEN__
 EM_JS(int, prepare_texture_fallback, (const char* path, int id, int retry, int looseOnly), {
@@ -268,7 +270,8 @@ static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group
     return readFrameSourceWithStatus(group, base, fightSprite).source;
 }
 
-static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface& decoded, bool allowAtlas, bool optional)
+static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface& decoded, bool allowAtlas, bool optional,
+    std::shared_ptr<TextureWarpper> keepAlive = {})
 {
     auto* engine = Engine::getInstance();
     auto* renderer = engine->getRenderer();
@@ -281,7 +284,7 @@ static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface&
         {
             const auto maskRegion = atlas.packWhiteMask(
                 renderer, rgba.w, rgba.h, decoded.whiteAlpha.data(), rgba.w,
-                [&wrapper](const SpriteAtlasRegion& committed) {
+                [&wrapper, keepAlive](const SpriteAtlasRegion& committed) {
                     wrapper.tex_white = committed.texture;
                     wrapper.tex_white_rect = committed.rect;
                     wrapper.owns_tex_white = false;
@@ -289,7 +292,7 @@ static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface&
                     if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
                     if (wrapper.pendingUploads == 0 && wrapper.tex[0]) wrapper.loaded = true;
                 },
-                [&wrapper]() {
+                [&wrapper, keepAlive]() {
                     wrapper.pendingWhitePage = nullptr;
                     if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
                     if (wrapper.pendingUploads == 0) wrapper.loaded = true;
@@ -329,7 +332,7 @@ static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface&
 }
 
 static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedSpriteSurface& decoded,
-    bool allowAtlas, bool uploadWhite, bool optional)
+    bool allowAtlas, bool uploadWhite, bool optional, std::shared_ptr<TextureWarpper> keepAlive = {})
 {
     if (!decoded.rgba) return false;
     auto* engine = Engine::getInstance();
@@ -348,7 +351,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
         {
             const auto region = atlas.packRgba(
                 renderer, rgba,
-                [&wrapper, slot](const SpriteAtlasRegion& committed) {
+                [&wrapper, slot, keepAlive](const SpriteAtlasRegion& committed) {
                     wrapper.tex[slot] = committed.texture;
                     wrapper.tex_rect[slot] = committed.rect;
                     wrapper.owns_tex[slot] = false;
@@ -356,7 +359,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
                     if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
                     if (wrapper.pendingUploads == 0 && wrapper.tex[0]) wrapper.loaded = true;
                 },
-                [&wrapper, slot]() {
+                [&wrapper, slot, keepAlive]() {
                     wrapper.pendingColorPages[slot] = nullptr;
                     if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
                     if (wrapper.pendingUploads == 0) wrapper.loaded = true;
@@ -395,8 +398,77 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
     }
     if (uploadWhite && !wrapper.tex_white)
     {
-        uploadWhiteMask(wrapper, decoded, allowAtlas, optional);
+        uploadWhiteMask(wrapper, decoded, allowAtlas, optional, keepAlive);
     }
+    return true;
+}
+
+int TextureWarpper::minimumFrames() const
+{
+    return requiredMultiFrameCount(*group_info_, num_);
+}
+
+std::optional<std::vector<TextureWarpper::RawSource>> TextureWarpper::readAnimationSources(bool whiteMask) const
+{
+    std::vector<RawSource> frames;
+    const bool strict = minimumFrames() > 1;
+    const bool fightSprite = group_info_->path.contains("/fight/");
+    const auto prefix = std::to_string(num_) + "_";
+    for (int i = 0; i < SUB_TEXTURE_COUNT; ++i)
+    {
+        auto entry = readFrameSourceWithStatus(*group_info_, prefix + std::to_string(i), i == 0 && fightSprite);
+        if (entry.source)
+        {
+            if (i != static_cast<int>(frames.size())) return std::nullopt;
+            frames.push_back(std::move(*entry.source));
+        }
+        else if (!strict) break;
+        else if (entry.foundEmptyEntry) return std::nullopt;
+    }
+    if (static_cast<int>(frames.size()) < minimumFrames()) return std::nullopt;
+    frames.front().extractWhiteAlpha = whiteMask && !strict;
+    return frames;
+}
+
+std::shared_ptr<TextureWarpper> TextureWarpper::stageAnimation() const
+{
+    auto staged = std::shared_ptr<TextureWarpper>(new TextureWarpper, [](TextureWarpper* sprite) {
+        sprite->destory();
+        delete sprite;
+    });
+    staged->group_info_ = group_info_;
+    return staged;
+}
+
+bool TextureWarpper::stageFrame(const std::shared_ptr<TextureWarpper>& staged, int slot, const DecodedSpriteSurface& decoded, bool optional)
+{
+    if (slot == 0 && staged->group_info_->path.contains("/fight/")) staged->alpha_bounds_ = decoded.alphaBounds;
+    return uploadDecodedFrame(*staged, slot, decoded, allowSpriteAtlasGroup(staged->group_info_->path),
+        slot == 0 && !decoded.whiteAlpha.empty(), optional, staged);
+}
+
+bool TextureWarpper::publishAnimation(TextureWarpper& staged, int frames, bool whiteMask)
+{
+    assert(!staged.isUploadPending());
+    const auto end = std::find(staged.tex, staged.tex + frames, nullptr);
+    const int readyFrames = static_cast<int>(end - staged.tex);
+    if (readyFrames < minimumFrames() || (minimumFrames() > 1 && readyFrames != frames)) return false;
+    if (readyFrames == 1 && whiteMask && !staged.tex_white) return false;
+    frames = readyFrames;
+    for (int i = 0; i < frames; ++i)
+    {
+        tex[i] = staged.tex[i];
+        tex_rect[i] = staged.tex_rect[i];
+        owns_tex[i] = std::exchange(staged.owns_tex[i], false);
+    }
+    alpha_bounds_ = staged.alpha_bounds_;
+    tex_white = staged.tex_white;
+    tex_white_rect = staged.tex_white_rect;
+    owns_tex_white = std::exchange(staged.owns_tex_white, false);
+    w = tex_rect[0].w;
+    h = tex_rect[0].h;
+    count = frames;
+    loaded = true;
     return true;
 }
 
@@ -404,7 +476,7 @@ std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool 
 {
     if (!group_info_) return std::nullopt;
     // Required multi-frame animated props must load through the multi-frame validator, never a single-frame shortcut.
-    if (requiredMultiFrameCount(*group_info_, num_) > 1) return std::nullopt;
+    if (minimumFrames() > 1) return std::nullopt;
     const bool fightSprite = group_info_->path.contains("/fight/");
     auto source = readFrameSource(*group_info_, std::to_string(num_), fightSprite);
     if (source) source->extractWhiteAlpha = whiteMask;
@@ -482,44 +554,20 @@ void TextureWarpper::load(bool optional, bool whiteMask)
             const bool strictMultiFrame = (minFrames > 1);
             std::vector<DecodedSpriteSurface> decodedFrames;
             decodedFrames.reserve(TextureWarpper::SUB_TEXTURE_COUNT);
-            bool seenMissing = false;
-            bool multiFrameCorrupt = false;
-            for (int i = 0; i < TextureWarpper::SUB_TEXTURE_COUNT; ++i)
+            if (auto sources = readAnimationSources(whiteMask))
             {
-                const auto lookup = readFrameSourceWithStatus(
-                    *group_info_, base + "_" + std::to_string(i), i == 0 && fightSprite);
-                if (!lookup.source)
+                for (const auto& source : *sources)
                 {
-                    if (!strictMultiFrame)
+                    auto decoded = decodeRawSource(source);
+                    if (!decoded.rgba)
                     {
+                        if (strictMultiFrame) decodedFrames.clear();
                         break;
                     }
-                    if (lookup.foundEmptyEntry)
-                    {
-                        multiFrameCorrupt = true;
-                        break;
-                    }
-                    seenMissing = true;
-                    continue;
+                    decodedFrames.push_back(std::move(decoded));
                 }
-                if (seenMissing)
-                {
-                    multiFrameCorrupt = true;
-                    break;
-                }
-                auto decoded = decodeRawSource(*lookup.source);
-                if (!decoded.rgba)
-                {
-                    if (!strictMultiFrame)
-                    {
-                        break;
-                    }
-                    multiFrameCorrupt = true;
-                    break;
-                }
-                decodedFrames.push_back(std::move(decoded));
             }
-            if (!multiFrameCorrupt && static_cast<int>(decodedFrames.size()) >= minFrames)
+            if (static_cast<int>(decodedFrames.size()) >= minFrames)
             {
                 int uploadedCount = 0;
                 for (int i = 0; i < static_cast<int>(decodedFrames.size()); ++i)
@@ -698,8 +746,10 @@ void TextureGroup::populateMetadata(const std::string& path, int load_from_path)
                 info_.archiveEntries.insert(normalizeGroupFilename(entry));
             }
         }
-        auto disk_files = filefunc::getFilesInPath(info_.path);
-        files.insert(files.end(), disk_files.begin(), disk_files.end());
+        // Root entries already carry their filename and cached type from directory enumeration.
+        if (std::filesystem::is_directory(info_.path))
+            for (const auto& entry : std::filesystem::directory_iterator(info_.path))
+                if (!entry.is_directory()) files.push_back(entry.path().filename().string());
     }
     const bool has_index_txt = hasRootFile(files, "index.txt");
     const bool has_index_ka = hasRootFile(files, "index.ka");
@@ -1030,4 +1080,5 @@ void TextureManager::refreshGroupForRetry(const std::string& path)
         return;
     }
     found->second.refresh(load_from_path_);
+    invalidateBattleVfxGroup(path);
 }

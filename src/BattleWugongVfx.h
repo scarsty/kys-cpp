@@ -92,6 +92,7 @@ std::optional<BattleCommonVfxPackage> parseBattleCommonVfxPackage(std::string_vi
 using BattleVfxMetadataReader = std::function<BattleVfxMetadata(std::string_view groupPath)>;
 void setBattleVfxMetadataReader(BattleVfxMetadataReader reader);
 void clearBattleVfxCache();
+void invalidateBattleVfxGroup(std::string_view group);
 void registerBattleVfxProfile(BattleVfxProfile profile);
 void registerBattleCommonVfxPackage(BattleCommonVfxPackage package);
 

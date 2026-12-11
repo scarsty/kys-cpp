@@ -15,11 +15,6 @@
 
 struct TextureWarpper;
 
-namespace KysChess
-{
-struct ChessBattlefieldDefinition;
-}
-
 namespace ScenePreloader
 {
 
@@ -84,6 +79,17 @@ public:
         failedAsset_.clear();
         skipCompleted();
         return state;
+    }
+
+    LoadState advanceFrameStep(bool& retry, bool flushFirst)
+    {
+        if (failedAsset_ == "sprite-atlas")
+        {
+            retry = false;
+            return flushAtlasStep();
+        }
+        if (flushFirst) return flushAtlasStep();
+        return advance(std::exchange(retry, false));
     }
 
     void setPendingUploadHooks(
@@ -181,6 +187,8 @@ struct TextureLoadBatch
     LoadProgress advance(bool retry, LoadPolicy policy);
 
 private:
+    LoadProgress failCurrent(LoadPolicy policy);
+    LoadProgress advanceAnimation(bool retry, LoadPolicy policy);
     struct ParallelDecodeState;
     std::vector<TextureWarpper*> pending_;
     std::set<int> whiteMasks_;
@@ -193,7 +201,6 @@ private:
 void advanceForFrame(LoadQueue& loads, bool& retryRequested);
 
 void preloadSubSceneAssets(int submapId);
-std::vector<std::pair<std::string, int>> battlefieldAssets(const KysChess::ChessBattlefieldDefinition& battlefield);
 
 class PreloadPrompt : public Widget
 {

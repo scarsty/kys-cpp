@@ -6,6 +6,7 @@
 #include "ChessBattleOverviewLayout.h"
 #include "ChessEftIds.h"
 #include "BattleWugongVfx.h"
+#include "BattleSceneRenderCommon.h"
 #include "ChessGameSession.h"
 #include "ChessGlossaryUi.h"
 #include "ChessGuiBattleFlow.h"
@@ -344,13 +345,27 @@ private:
         textureGroupLoad("戰場雲層", "cloud", ScenePreloader::LoadPolicy::Optional);
         std::set<std::string> vfxGroups;
         vfxGroups.emplace(BattleCommonVfxGroup);
-        collectBattleVfxGroups(vfxGroups, EFT_DEFAULT_WUGONG);
-        collectBattleVfxGroups(vfxGroups, EFT_SHIELD_BLAST_VFX);
-        collectBattleVfxGroups(vfxGroups, EFT_BLADE_PROJECTILE);
-        for (const int id : analysis_.presentationAssets.visualEffectIds) collectBattleVfxGroups(vfxGroups, id);
+        std::set<int> effects{EFT_DEFAULT_WUGONG, EFT_SHIELD_BLAST_VFX, EFT_BLADE_PROJECTILE};
+        effects.insert(analysis_.presentationAssets.visualEffectIds.begin(), analysis_.presentationAssets.visualEffectIds.end());
+        for (const int id : effects) collectBattleVfxGroups(vfxGroups, id);
         prefetch.groups(vfxGroups);
         groups.insert(vfxGroups.begin(), vfxGroups.end());
         for (const auto& path : groups) textureGroupLoad(path.starts_with("fight/") ? "棋子動作" : "武學特效", path);
+        loads_.add("通用特效資料", [](bool) {
+            battleCommonVfxClip(BattleCommonVfx::Block);
+            return LoadProgress{1, 1};
+        });
+        for (int id : effects)
+        {
+            if (battleVfxPackageId(id) < 0) continue;
+            loads_.add("武學特效資料", [id](bool) {
+                battleWugongVfxProfile(id);
+                return LoadProgress{1, 1};
+            });
+        }
+        std::string skillNames;
+        for (const auto& unit : analysis_.units) skillNames += unit.skillNames;
+        BattleSceneRenderCommon::queueFloatingTextGlyphs(loads_, skillNames);
         const auto map = session_.content().battleMaps().find(analysis_.identity.chosenMapId);
         assert(map != session_.content().battleMaps().end());
         const int battlefield = session_.state().preparedBattle->layout == PreparedChessBattleLayout::PvpArena
@@ -359,30 +374,19 @@ private:
         assert(terrain != session_.content().battlefields().end());
         const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
             Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
-        const auto kit = KysChess::resolveBattlefieldBiomeKit(terrain->second);
-        if (!kit)
+        const auto kit = KysChess::resolveBattlefieldBiomeKit(terrain->second).value();
+        // Classic lighting scatters through these props, including after a mid-battle view switch.
+        std::map<BiomeKitPack, std::set<int>> whiteMasks;
+        for (const auto& cell : kit.cells)
+            for (const auto ref : {cell.foregroundPrimary, cell.foregroundSecondary})
+                if (ref.valid()) whiteMasks[ref.pack].insert(ref.spriteId);
+        for (const auto pack : kit.requiredPacks)
         {
-            for (const auto& [group, id] : ScenePreloader::battlefieldAssets(terrain->second))
-            {
-                prefetch.texture(group, id);
-                textureLoad("戰場地形", group, id);
-            }
+            const std::string group(biomeKitTextureGroup(pack));
+            prefetch.texture(group);
+            loads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required, std::move(whiteMasks[pack]));
         }
-        else
-        {
-            // Classic lighting scatters through these props, including after a mid-battle view switch.
-            std::map<BiomeKitPack, std::set<int>> whiteMasks;
-            for (const auto& cell : kit->cells)
-                for (const auto ref : {cell.foregroundPrimary, cell.foregroundSecondary})
-                    if (ref.valid()) whiteMasks[ref.pack].insert(ref.spriteId);
-            for (const auto pack : kit->requiredPacks)
-            {
-                const std::string group(biomeKitTextureGroup(pack));
-                prefetch.texture(group);
-                loads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required, std::move(whiteMasks[pack]));
-            }
-        }
-        if (fullMapEarthSupported && kit && SystemSettings::getInstance()->data().paperBattleView)
+        if (fullMapEarthSupported && SystemSettings::getInstance()->data().paperBattleView)
         {
             // Paper sky has a built-in gradient fallback if unavailable.
             prefetch.texture(PaperSky::PanoramaGroup, 0);

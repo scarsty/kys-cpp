@@ -44,6 +44,13 @@ inline int utf8DisplayTextCharacterLength(unsigned char value)
     return 1;
 }
 
+inline std::string_view nextDisplayGlyph(std::string_view text, std::size_t& offset)
+{
+    const auto glyph = text.substr(offset, utf8DisplayTextCharacterLength(static_cast<unsigned char>(text[offset])));
+    offset += glyph.size();
+    return glyph;
+}
+
 inline int utf8DisplayTextCharacterWidth(unsigned char value)
 {
     // Font::renderText advances half a cell for ASCII and a full cell for all other characters (including '·').

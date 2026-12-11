@@ -31,6 +31,8 @@ public:
     // Draw directly to the current SDL render target for scenes and UI backends.
     int renderText(const std::string& text, int size, int x, int y, Color color, uint8_t alpha,
         int logicalAdvanceSize = 0, float advanceScale = 1);
+    const std::string& localize(const std::string& str);
+    std::size_t warmNextGlyph(std::string_view text, std::size_t offset, int logicalSize);
     void clearBuffer();
     int getBufferSize();
     static int getTextDrawSize(const std::string& text);
@@ -44,7 +46,6 @@ public:
     std::string S2T(const std::string& str) { return ccs2t_.conv(str); }
 
 private:
-    const std::string& localize(const std::string& str);
     struct AtlasPage
     {
         Texture* texture{};

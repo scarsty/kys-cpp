@@ -25,7 +25,7 @@ EffectRule attributeRule(BattleAttribute attribute, int amount)
     return rule;
 }
 
-std::shared_ptr<const ChessGameContent> standaloneContent()
+std::shared_ptr<const ChessGameContent> standaloneContent(int battlefieldId = 4)
 {
     ChessGameContentData data;
     data.difficulty = Difficulty::Normal;
@@ -99,7 +99,7 @@ std::shared_ptr<const ChessGameContent> standaloneContent()
 
     ChessBattleMapDefinition map;
     map.id = 7;
-    map.battlefieldId = 7;
+    map.battlefieldId = battlefieldId;
     map.musicId = 12;
     for (int index = 0; index < 10; ++index)
     {
@@ -115,7 +115,7 @@ std::shared_ptr<const ChessGameContent> standaloneContent()
     }
     data.battleMaps.emplace(map.id, std::move(map));
     ChessBattlefieldDefinition battlefield;
-    battlefield.id = 7;
+    battlefield.id = battlefieldId;
     battlefield.layers.assign(2 * 64 * 64, 0);
     data.battlefields.emplace(battlefield.id, std::move(battlefield));
     return std::make_shared<const ChessGameContent>(std::move(data));
@@ -132,6 +132,13 @@ ChessStandaloneBattleRequest basicRequest()
     return request;
 }
 
+}
+
+TEST_CASE("standalone battle rejects a map backed by non-kit terrain", "[chess][standalone]")
+{
+    std::string error;
+    CHECK_FALSE(ChessStandaloneBattle::prepare(standaloneContent(7), basicRequest(), error));
+    CHECK(error == "戰場 ID 7 缺少場景模組或無法容納雙方陣容");
 }
 
 TEST_CASE("standalone setup preserves the opening strengthening of both teams", "[chess][standalone][talent][backbone]")

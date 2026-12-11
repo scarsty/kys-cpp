@@ -99,7 +99,8 @@ constexpr std::array<std::pair<BattleCommonVfx, std::string_view>, static_cast<s
 struct BattleVfxCatalogState
 {
     BattleVfxMetadataReader reader;
-    std::unordered_map<int, BattleVfxProfile> profiles;
+    std::unordered_map<int, std::optional<BattleVfxProfile>> profiles;
+    bool commonRead{};
     std::optional<BattleCommonVfxPackage> common;
 };
 
@@ -222,8 +223,7 @@ void setBattleVfxMetadataReader(BattleVfxMetadataReader reader)
 {
     auto& state = catalogState();
     state.reader = std::move(reader);
-    state.profiles.clear();
-    state.common.reset();
+    clearBattleVfxCache();
 }
 
 void clearBattleVfxCache()
@@ -231,6 +231,20 @@ void clearBattleVfxCache()
     auto& state = catalogState();
     state.profiles.clear();
     state.common.reset();
+    state.commonRead = false;
+}
+
+void invalidateBattleVfxGroup(std::string_view group)
+{
+    if (!group.starts_with("battle_vfx/")) return;
+    auto& state = catalogState();
+    if (group == BattleCommonVfxGroup)
+    {
+        state.common.reset();
+        state.commonRead = false;
+        return;
+    }
+    std::erase_if(state.profiles, [group](const auto& entry) { return battleVfxGroupPath(entry.first) == group; });
 }
 
 void registerBattleVfxProfile(BattleVfxProfile profile)
@@ -253,8 +267,7 @@ std::optional<BattleVfxProfile> battleWugongVfxProfile(int effectId)
     if (!state.reader) return std::nullopt;
     const auto meta = state.reader(battleVfxGroupPath(packageId));
     auto parsed = parseBattleVfxProfile(packageId, meta.json, meta.frameCount);
-    if (!parsed) return std::nullopt;
-    return state.profiles.emplace(packageId, std::move(*parsed)).first->second;
+    return state.profiles.emplace(packageId, std::move(parsed)).first->second;
 }
 
 const BattleVfxClip& battleWugongClip(const BattleVfxProfile& profile, BattleVfxPhase phase)
@@ -278,8 +291,9 @@ float battleWugongBodyLength(const BattleVfxProfile& profile)
 BattleVfxClip battleCommonVfxClip(BattleCommonVfx clip)
 {
     auto& state = catalogState();
-    if (!state.common && state.reader)
+    if (!state.common && !state.commonRead && state.reader)
     {
+        state.commonRead = true;
         const auto meta = state.reader(BattleCommonVfxGroup);
         state.common = parseBattleCommonVfxPackage(meta.json, meta.frameCount);
     }
