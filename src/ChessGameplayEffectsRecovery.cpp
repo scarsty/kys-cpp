@@ -722,21 +722,24 @@ struct DeathHealMembers final : GameplayEffectDefinition
 struct UltimateReleaseTeamHeal final : GameplayEffectDefinition
 {
     int 生命{};
+    int 每星治療{};
     static constexpr std::string_view Name = "施放絕招後治療";
-    static constexpr auto Parameters = std::array<Parameter<UltimateReleaseTeamHeal>, 1>{
-        {Parameter<UltimateReleaseTeamHeal>{{"生命", 0, 1000000}, &UltimateReleaseTeamHeal::生命}}};
+    static constexpr auto Parameters = std::array<Parameter<UltimateReleaseTeamHeal>, 2>{
+        {Parameter<UltimateReleaseTeamHeal>{{"生命", 0, 1000000, {}, 0}, &UltimateReleaseTeamHeal::生命},
+         Parameter<UltimateReleaseTeamHeal>{{"每星治療", 0, 1000000, {}, 0}, &UltimateReleaseTeamHeal::每星治療}}};
     std::string_view name() const override { return Name; }
     std::vector<EffectRule> buildRules() const override
     {
+        auto heal = recoveryAmount(BattleResource::Hp, 生命, 每星治療, 0);
+        heal.healKind = EffectHealKind::Team;
         return {EffectRule{.event = EffectEvent::UltimateCommitted,
                            .selector = EffectSelector{.kind = EffectSelectorKind::Allies},
                            .scheduledMpBarReleaseOnly = true,
-                           .actions = {EffectAction{.value = ChangeResourceAction{.amount = EffectNumber{.flat = 生命},
-                                                                                  .healKind = EffectHealKind::Team}}}}};
+                           .actions = {EffectAction{.value = heal}}}};
     }
     std::string describe(EffectDescriptionContext) const override
     {
-        return std::format("施放絕招後，全隊各回復{}生命", 生命);
+        return std::format("施放絕招後，全隊各回復{}生命", recoveryDescription(生命, 每星治療, 0));
     }
 };
 

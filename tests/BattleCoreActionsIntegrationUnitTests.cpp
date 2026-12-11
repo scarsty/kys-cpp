@@ -2459,7 +2459,7 @@ TEST_CASE("Scheduled MP-bar ultimate heal fires once on scheduled release and ig
     std::vector<GameplayEffect> effects;
     std::vector<EffectRule> rules;
     std::uint64_t nextRuleId{};
-    REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 施放絕招後治療, 生命: 20}]"),
+    REQUIRE(parseGameplayEffects(YAML::Load("[{類型: 施放絕招後治療, 每星治療: 10}]"),
         effects, rules, nextRuleId, "懸壺濟世測試"));
     REQUIRE(rules.size() == 1);
     CHECK(rules.front().event == EffectEvent::UltimateCommitted);
@@ -2484,8 +2484,10 @@ TEST_CASE("Scheduled MP-bar ultimate heal fires once on scheduled release and ig
         cast.ultimateSkill.selectDistance = 4;
         configureRuntimeActionPlan(state, cast);
         state.units.requireCore(0).vitals = { 50, 100, 100, 100 };
+        state.units.requireCore(0).star = 3;
         state.units.requireCore(1).vitals = { 1000, 1000, 0, 100 };
         state.units.requireCore(2).vitals = { 50, 100, 0, 100 };
+        state.units.requireCore(2).star = 1;
         state.units.requireCore(0).animation.cooldown = 0;
     state.units.requireCore(1).canAttack = false;
         state.units.requireCore(2).canAttack = false;
@@ -2506,8 +2508,8 @@ TEST_CASE("Scheduled MP-bar ultimate heal fires once on scheduled release and ig
 
         preparePendingCastCommitFrame(state, 0, pending->operationType, pending->castFrame);
         runBattleFrame(state);
-        CHECK(state.units.requireCore(0).vitals.hp == 70);
-        CHECK(state.units.requireCore(2).vitals.hp == 70);
+        CHECK(state.units.requireCore(0).vitals.hp == 80);
+        CHECK(state.units.requireCore(2).vitals.hp == 80);
     }
 
     SECTION("cancelled windup does not heal")
