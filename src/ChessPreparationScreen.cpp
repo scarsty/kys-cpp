@@ -492,20 +492,7 @@ void ChessPreparationScreen::header()
     UiRect utilities{ 24, 20, w_ - 48, 44 };
     const auto systemFrame = UiGeometry::takeRight(utilities, 44, 6);
     const auto collapseFrame = UiGeometry::takeRight(utilities, 44, 6);
-    const auto guideFrame = UiGeometry::takeRight(utilities, 44, 12);
-    const auto loadFrame = UiGeometry::takeRight(utilities, 44, 6);
-    const auto saveFrame = UiGeometry::takeRight(utilities, 44);
-    fill({ guideFrame.x - 6, guideFrame.y + 10, 1, guideFrame.h - 20 }, line);
-    button("save", saveFrame, {}, [this](UiFlow ui)
-        {
-            return openMenu(ui, ChessContextMenuAction::SaveProgress);
-        },
-        { .tooltip = "存檔", .icon = Icon::Save, .iconSize = 24 });
-    button("load", loadFrame, {}, [this](UiFlow ui)
-        {
-            return openMenu(ui, ChessContextMenuAction::LoadProgress);
-        },
-        { .tooltip = "讀檔", .icon = Icon::Load, .iconSize = 24 });
+    const auto guideFrame = UiGeometry::takeRight(utilities, 44);
     button("guide", guideFrame, "", [this]
         {
             clearPointerInteraction();
@@ -1518,6 +1505,16 @@ void ChessPreparationScreen::footer()
             return openMenu(ui, ChessContextMenuAction::RerollBattleSeed);
         },
         { .tooltip = "逆天改命：重抽下場敵軍，地圖可能不變", .icon = Icon::Dice, .iconSize = 24 });
+    button("save", slot(5), "存", [this](UiFlow ui)
+        {
+            return openMenu(ui, ChessContextMenuAction::SaveProgress);
+        },
+        { .tooltip = "存檔", .icon = Icon::Save, .iconSize = 24 });
+    button("load", slot(6), "讀", [this](UiFlow ui)
+        {
+            return openMenu(ui, ChessContextMenuAction::LoadProgress);
+        },
+        { .tooltip = "讀檔", .icon = Icon::Load, .iconSize = 24 });
     button("battle", { w_ - 304, y + 4, 176, 44 }, observation_.campaignComplete ? "已通關 · 遠征" : "進入戰鬥", [this](UiFlow ui)
         {
             return openMenu(ui, observation_.campaignComplete ? ChessContextMenuAction::ShowExpeditionChallenge : ChessContextMenuAction::EnterBattle);
@@ -1563,7 +1560,7 @@ void ChessPreparationScreen::guide()
         "下方就是真正的商店；點肖像查看資料，點金幣價格直接購買\n有出戰空位時自動上陣，否則留在候補；這裡的操作會使用本局金幣",
         "單擊查看、雙擊移動；點候補列箭頭開啟單擊模式後，點棋子即可移動\n出戰或候補已滿時無法移入；先騰出目的地空位，再移動棋子",
         "刷新圖示旁的 $ 是花費；手機點兩下確認刷新；鎖頭亮起時，下一關保留這批棋子\n可以直接操作下方的真實按鈕，也可以按下一步繼續",
-        "下方「包」開啟裝備行囊，「鑑」開啟圖鑑；手機長按圖示查看說明，放開不執行\n右側「進入戰鬥」開始出戰；上方右側提供存讀檔與重看導覽" };
+        "下方「包」開啟裝備行囊，「鑑」開啟圖鑑，「存」「讀」可存檔與讀檔\n手機長按圖示查看說明，放開不執行；右側「進入戰鬥」開始出戰，右上角可重看導覽" };
     text(titles[guideStep_], popup.x + 24, popup.y + 18, 24, gold);
     text(std::format("{} / 4", guideStep_ + 1), popup.x + popup.w - 118, popup.y + 22, 18, muted);
     button(*guide_, "guide-dismiss", { popup.x + popup.w - 52, popup.y + 10, 40, 40 }, "", [this]
