@@ -305,16 +305,19 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 textures->renderTexture(tex, screenX, screenY, info);
                 return;
             }
+            const int left = screenX - tex->dx, top = screenY - tex->dy;
+            const int tileWidth = int(tex->w * info.zoom_x), tileHeight = int(tex->h * info.zoom_y);
+            if (left >= w || top >= h || left + tileWidth <= 0 || top + tileHeight <= 0) return;
             if (tex->getTexture() != page)
             {
                 flushGround();
                 page = tex->getTexture();
             }
             const auto src = tex->sourceRect();
-            const float x = static_cast<float>(screenX - tex->dx);
-            const float y = static_cast<float>(screenY - tex->dy);
-            const float right = x + int(tex->w * info.zoom_x);
-            const float bottom = y + int(tex->h * info.zoom_y);
+            const float x = static_cast<float>(left);
+            const float y = static_cast<float>(top);
+            const float right = x + tileWidth;
+            const float bottom = y + tileHeight;
             const float u = float(src.x) / page->w, v = float(src.y) / page->h;
             const float u1 = float(src.x + src.w) / page->w, v1 = float(src.y + src.h) / page->h;
             constexpr SDL_FColor white{1, 1, 1, 1};
@@ -511,7 +514,19 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         frameMemory);
 
     auto& draw_infos = classic_draw_infos_;
-    draw_infos = classic_buildings_;
+    draw_infos.clear();
+    for (const auto& building : classic_buildings_)
+    {
+        auto* tex = building.tex;
+        tex->load();
+        const int left = renderWorldX(building.p.x) - tex->dx;
+        const int top = renderWorldY(BattleSceneRenderCommon::renderGroundY(building.p)) - tex->dy;
+        // Unphased multi-frame draws also advance the shared sprite animation state.
+        if ((building.animationPhase || tex->count == 1) &&
+            (left >= w || top >= h || left + tex->w * building.scale <= 0 || top + tex->h * building.scale <= 0))
+            continue;
+        draw_infos.push_back(building);
+    }
     for (const auto& actor : preparedActors)
     {
         const auto& unit = *actor.unit;
@@ -580,7 +595,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             continue;
         }
-        for (const auto& sample : battleAttackSpriteSamples(ae, effect_pos))
+        for (const auto& sample : battleAttackSpriteSamples(ae, effect_pos, frameMemory))
         {
             if (!ctx.common.effectVisibleInFog(ctx.sceneUnits, ae, sample.position, ctx.isFormationPreview)) continue;
             ClassicDrawInfo info;
@@ -594,6 +609,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         }
     }
 
+    for (size_t i = 0; i < draw_infos.size(); ++i) draw_infos[i].insertionOrder = i;
     auto sort_building = [](const ClassicDrawInfo& d1, const ClassicDrawInfo& d2)
     {
         const auto& p1 = d1.p;
@@ -602,9 +618,10 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         {
             return p1.y < p2.y;
         }
-        return p1.x < p2.x;
+        if (p1.x != p2.x) return p1.x < p2.x;
+        return d1.insertionOrder < d2.insertionOrder;
     };
-    std::stable_sort(draw_infos.begin(), draw_infos.end(), sort_building);
+    std::sort(draw_infos.begin(), draw_infos.end(), sort_building);
 
     // Shadows (corpses and software-renderer fallback when the silhouette shadow buffer is unavailable)
     for (auto& d : draw_infos)

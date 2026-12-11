@@ -8,7 +8,6 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <format>
 #include <map>
 #include <numbers>
 #include <unordered_map>
@@ -119,7 +118,9 @@ uint8_t clampByte(int value)
 
 std::string battleVfxGroupPath(int packageId)
 {
-    return std::format("battle_vfx/{}", packageId);
+    std::string path = "battle_vfx/";
+    path += std::to_string(packageId);
+    return path;
 }
 
 std::optional<BattleCommonVfx> battleCommonVfxForEft(int effectId)

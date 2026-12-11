@@ -1378,7 +1378,7 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
         {
             effectPosition = ctx.sceneUnits.requireRuntimeUnit(effect.FollowUnitId).motion.position + effect.Pos;
         }
-        for (const auto& sample : battleAttackSpriteSamples(effect, effectPosition))
+        for (const auto& sample : battleAttackSpriteSamples(effect, effectPosition, frameMemory))
         {
             if (!ctx.common.effectVisibleInFog(ctx.sceneUnits, effect, sample.position, ctx.isFormationPreview)) continue;
             PaperSprite sprite;

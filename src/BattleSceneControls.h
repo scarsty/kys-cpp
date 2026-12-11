@@ -3,7 +3,7 @@
 
 #include "PointerInput.h"
 
-#include <map>
+#include <array>
 #include <optional>
 #include <span>
 #include <vector>
@@ -20,19 +20,20 @@ enum class BattleControlId
     InspectorPrevious,
     InspectorNext,
     InspectorBody,
-    InspectorEffects
+    InspectorEffects,
+    Count
 };
 
 class BattleControlLayout
 {
 public:
-    void set(BattleControlId id, UiRect rect) { rects_[id] = rect; }
+    void set(BattleControlId id, UiRect rect) { rects_[static_cast<size_t>(id)] = rect; }
 
     std::optional<UiRect> rect(BattleControlId id) const;
     BattleControlId hitTest(UiPoint point) const;
 
 private:
-    std::map<BattleControlId, UiRect> rects_;
+    std::array<std::optional<UiRect>, static_cast<size_t>(BattleControlId::Count)> rects_{};
 };
 
 BattleControlLayout makeBattleControlLayout(int uiWidth);

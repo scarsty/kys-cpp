@@ -230,10 +230,13 @@ void UIRenderer::drawTexture(const std::string& group, int id, int x, int y,
     drawTexture(TextureManager::getInstance()->getTexture(group, id), x, y, info, w, h);
 }
 
-void UIRenderer::drawAsset(const std::string& group, int id, UiRect frame, bool bottomAligned,
+void UIRenderer::drawAsset(std::string_view group, int id, UiRect frame, bool bottomAligned,
     std::optional<Color> tint)
 {
-    destination_->emplace_back(AssetCommand{ group, id, frame, bottomAligned, tint });
+    auto it = asset_groups_.lower_bound(group);
+    if (it == asset_groups_.end() || *it != group)
+        it = asset_groups_.emplace_hint(it, group);
+    destination_->emplace_back(AssetCommand{ &*it, id, frame, bottomAligned, tint });
 }
 
 void UIRenderer::pushClip(UiRect frame)
@@ -288,7 +291,7 @@ void UIRenderer::execute()
             }
             else if constexpr (std::is_same_v<T, AssetCommand>)
             {
-                renderAsset(draw.group, draw.id,
+                renderAsset(*draw.group, draw.id,
                     { scalePosition(presentX, draw.frame.x, sx), scalePosition(presentY, draw.frame.y, sy),
                         scaleSize(draw.frame.w, sx), scaleSize(draw.frame.h, sy) },
                     draw.bottomAligned, draw.tint, sx);

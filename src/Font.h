@@ -39,13 +39,12 @@ public:
 
     void setSimplified(int s) { simplified_ = s; }
 
-    std::string localize(const std::string& str);
-
     std::string T2S(const std::string& str) { return cct2s_.conv(str); }
 
     std::string S2T(const std::string& str) { return ccs2t_.conv(str); }
 
 private:
+    const std::string& localize(const std::string& str);
     struct AtlasPage
     {
         Texture* texture{};

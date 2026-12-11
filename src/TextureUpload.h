@@ -27,6 +27,7 @@ struct SpriteRawSource
     std::vector<SpriteRawCandidate> candidates;
     bool trimTransparent{};
     bool fightSprite{};
+    bool extractWhiteAlpha{};
 };
 
 // Thread-safe CPU decode: PNG/WebP use stateless direct decoders; other formats fall back to mutex-serialized SDL_image.

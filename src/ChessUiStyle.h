@@ -266,7 +266,14 @@ inline std::vector<std::string> wrapLines(
 
 inline void label(const std::string& value, int size, int x, int y, Color color, int width, int lines = 1, int spacing = 2)
 {
-    const auto rows = wrapLines(value, std::max(2, width * 2 / size));
+    const int maxWidth = std::max(2, width * 2 / size);
+    if (lines <= 0 || value.empty()) return;
+    if (value.back() != ' ' && value.find('\n') == std::string::npos && displayTextAdvance(value, 2) <= maxWidth)
+    {
+        Font::getInstance()->draw(value, size, x, y, color);
+        return;
+    }
+    const auto rows = wrapLines(value, maxWidth);
     for (int i = 0; i < std::min(lines, static_cast<int>(rows.size())); ++i)
     {
         auto row = rows[i];
@@ -282,7 +289,7 @@ inline void label(const std::string& value, int size, int x, int y, Color color,
     }
 }
 
-inline void asset(const std::string& group, int id, UiRect frame, bool bottomAligned = false,
+inline void asset(std::string_view group, int id, UiRect frame, bool bottomAligned = false,
     std::optional<Color> tintOverride = std::nullopt)
 {
     UIRenderer::getInstance()->drawAsset(group, id, frame, bottomAligned, tintOverride);

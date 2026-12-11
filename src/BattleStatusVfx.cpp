@@ -152,9 +152,9 @@ void BattleStatusVfx::synchronize(int frame, std::span<const BattleStatusVfxUnit
     }
 }
 
-std::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId) const
+std::pmr::vector<BattleVfxSprite> BattleStatusVfx::sprites(int unitId, std::pmr::memory_resource* memory) const
 {
-    std::vector<BattleVfxSprite> out;
+    std::pmr::vector<BattleVfxSprite> out(memory);
     const auto it = units_.find(unitId);
     if (it == units_.end() || !it->second.current.alive) return out;
     const auto& unit = it->second;

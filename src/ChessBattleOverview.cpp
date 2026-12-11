@@ -25,6 +25,7 @@
 #include <array>
 #include <chrono>
 #include <format>
+#include <map>
 #include <set>
 
 #ifdef __EMSCRIPTEN__
@@ -358,8 +359,8 @@ private:
         assert(terrain != session_.content().battlefields().end());
         const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
             Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
-        const bool kitBacked = KysChess::hasBiomeKitBattlefield(terrain->second);
-        if (!kitBacked)
+        const auto kit = KysChess::resolveBattlefieldBiomeKit(terrain->second);
+        if (!kit)
         {
             for (const auto& [group, id] : ScenePreloader::battlefieldAssets(terrain->second))
             {
@@ -367,13 +368,21 @@ private:
                 textureLoad("戰場地形", group, id);
             }
         }
-        for (const auto pack : KysChess::requiredBiomeKitPacksForBattlefield(terrain->second))
+        else
         {
-            const std::string group(KysChess::biomeKitTextureGroup(pack));
-            prefetch.texture(group);
-            textureGroupLoad("場景模組", group, ScenePreloader::LoadPolicy::Required);
+            // Classic lighting scatters through these props, including after a mid-battle view switch.
+            std::map<BiomeKitPack, std::set<int>> whiteMasks;
+            for (const auto& cell : kit->cells)
+                for (const auto ref : {cell.foregroundPrimary, cell.foregroundSecondary})
+                    if (ref.valid()) whiteMasks[ref.pack].insert(ref.spriteId);
+            for (const auto pack : kit->requiredPacks)
+            {
+                const std::string group(biomeKitTextureGroup(pack));
+                prefetch.texture(group);
+                loads_.addTextureGroup("場景模組", group, ScenePreloader::LoadPolicy::Required, std::move(whiteMasks[pack]));
+            }
         }
-        if (fullMapEarthSupported && kitBacked && SystemSettings::getInstance()->data().paperBattleView)
+        if (fullMapEarthSupported && kit && SystemSettings::getInstance()->data().paperBattleView)
         {
             // Paper sky has a built-in gradient fallback if unavailable.
             prefetch.texture(PaperSky::PanoramaGroup, 0);

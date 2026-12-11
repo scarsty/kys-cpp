@@ -53,7 +53,7 @@ int Font::draw(const std::string& text, int size, int x, int y, Color color, uin
     return lines;
 }
 
-std::string Font::localize(const std::string& str)
+const std::string& Font::localize(const std::string& str)
 {
     if (!simplified_ || std::ranges::all_of(str, [](unsigned char c) { return c < 128; }))
     {
@@ -173,15 +173,9 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
     }
     int line = 1;
     std::size_t p = 0;
-    std::string text1;
     const int advanceSize = logicalAdvanceSize ? logicalAdvanceSize : size;
     int advance{};
-    const std::string* textp = &text;
-    if (simplified_)
-    {
-        text1 = localize(text);
-        textp = &text1;
-    }
+    const auto& localized = localize(text);
 
     auto* engine = Engine::getInstance();
     const SDL_FColor fcolor{
@@ -203,13 +197,13 @@ int Font::renderText(const std::string& text, int size, int x, int y, Color colo
         }
     };
 
-    while (p < textp->size())
+    while (p < localized.size())
     {
-        const auto first = static_cast<unsigned char>((*textp)[p]);
+        const auto first = static_cast<unsigned char>(localized[p]);
         const int length = utf8CharLength(first);
         uint32_t c{ };
-        std::memcpy(&c, textp->data() + p, length);
-        const std::string_view glyph(textp->data() + p, static_cast<std::size_t>(length));
+        std::memcpy(&c, localized.data() + p, length);
+        const std::string_view glyph(localized.data() + p, static_cast<std::size_t>(length));
         p += static_cast<std::size_t>(length);
         if (c == '\n')
         {

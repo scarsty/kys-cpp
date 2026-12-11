@@ -321,6 +321,16 @@ TEST_CASE("SpriteAtlas packs RGBA sprites and white masks with transparent gutte
     CHECK(regionB.rect.x >= regionA.rect.x + regionA.rect.w + SpriteAtlas::Padding * 2);
     CHECK(atlas.colorPageCount() == 1);
 
+    const auto linearA = atlas.packRgba(fixture.renderer.get(), *red, {}, {}, false, SDL_SCALEMODE_LINEAR);
+    const auto linearB = atlas.packRgba(fixture.renderer.get(), *blue, {}, {}, false, SDL_SCALEMODE_LINEAR);
+    REQUIRE(linearA.packed);
+    REQUIRE(linearB.packed);
+    CHECK(linearA.texture == linearB.texture);
+    CHECK(linearA.texture != regionA.texture);
+    SDL_ScaleMode filter{};
+    REQUIRE(SDL_GetTextureScaleMode(linearA.texture, &filter));
+    CHECK(filter == SDL_SCALEMODE_LINEAR);
+
     // Adjacent packed subregions must preserve exact source colors, and 1 px extruded borders (including corners) must not bleed transparency.
     REQUIRE(SDL_SetRenderTarget(fixture.renderer.get(), nullptr));
     REQUIRE(SDL_SetRenderDrawColor(fixture.renderer.get(), 0, 0, 0, 0));
@@ -642,6 +652,13 @@ TEST_CASE("Direct PNG decoder falls back past corrupt WebP in decodeRawSource an
         REQUIRE(SDL_ReadSurfacePixel(fallbackDecoded.rgba.get(), 0, 0, &r, &g, &b, &a));
         CHECK((std::array{r, g, b, a} == std::array<Uint8, 4>{255, 0, 0, 255}));
     }
+
+    fallbackSource.fightSprite = false;
+    fallbackSource.extractWhiteAlpha = true;
+    const auto foreground = TextureWarpper::decodeRawSource(fallbackSource);
+    REQUIRE(foreground.rgba);
+    CHECK(foreground.whiteAlpha == std::vector<Uint8>{255});
+    CHECK(foreground.alphaBounds.w == 0);
 
     std::vector<std::future<DecodedSpriteSurface>> futures;
     for (int i = 0; i < 16; ++i)

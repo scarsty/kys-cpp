@@ -183,7 +183,8 @@ void UiSession::renderFrame()
     {
         input->repeatNavigation();
     }
-    std::vector<UiPresentation*> drawing;
+    auto& drawing = drawing_;
+    drawing.clear();
     for (const auto priority : { UiPriority::Content, UiPriority::System })
     {
         for (auto* screen : presentations_)

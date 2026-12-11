@@ -86,8 +86,14 @@ bool groupPassesSchemaValidation(const std::string& groupName, const TextureGrou
     return true;
 }
 
-LoadProgress loadPreparedTexture(
-    TextureWarpper* texture, const std::string& assetName, bool retry, LoadPolicy policy = LoadPolicy::AllowMissing)
+bool textureReady(const TextureWarpper& texture, bool whiteMask)
+{
+    return (texture.tex[0] || texture.pendingColorPages[0])
+        && (!whiteMask || texture.count > 1 || texture.tex_white || texture.pendingWhitePage);
+}
+
+LoadProgress loadPreparedTexture(TextureWarpper* texture, const std::string& assetName, bool retry,
+    LoadPolicy policy = LoadPolicy::AllowMissing, bool whiteMask = false)
 {
     if (!texture || !texture->hasImage)
     {
@@ -97,15 +103,18 @@ LoadProgress loadPreparedTexture(
         }
         return {1, 1};
     }
-    if (texture->getTexture() || texture->isUploadPending()) return {1, 1};
-    if (retry) texture->loaded = false;
+    if (textureReady(*texture, whiteMask)) return {1, 1};
+    if (retry && !texture->getTexture() && !texture->isUploadPending()) texture->loaded = false;
     const bool optionalUpload = policy == LoadPolicy::Optional;
-    const auto readiness = TextureManager::getInstance()->prepareTexture(*texture, retry);
+    const auto readiness = TextureManager::getInstance()->prepareTexture(*texture, retry, whiteMask);
     if (readiness == Readiness::Loading) return {.state = LoadState::Waiting};
     if (readiness == Readiness::Ready)
     {
-        texture->load(optionalUpload);
-        if (texture->getTexture() || texture->isUploadPending()) return {1, 1};
+        if (whiteMask && (texture->getTexture() || texture->pendingColorPages[0]))
+            texture->createWhiteTexture();
+        else
+            texture->load(optionalUpload, whiteMask);
+        if (textureReady(*texture, whiteMask)) return {1, 1};
     }
     if (optionalUpload) return {1, 1};
     return {.state = LoadState::Failed, .failedAsset = assetName};
@@ -323,11 +332,11 @@ struct TextureLoadBatch::ParallelDecodeState
 #endif
 };
 
-TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures)
-    : pending_(std::move(textures)), total_(pending_.size())
+TextureLoadBatch::TextureLoadBatch(std::vector<TextureWarpper*> textures, const std::set<int>& whiteMasks)
+    : pending_(std::move(textures)), whiteMasks_(whiteMasks), total_(pending_.size())
 {
-    std::erase_if(pending_, [](const auto* texture) {
-        return !texture || !texture->hasImage || texture->tex[0] || texture->isUploadPending();
+    std::erase_if(pending_, [this](const auto* texture) {
+        return !texture || !texture->hasImage || textureReady(*texture, whiteMasks_.contains(texture->num_));
     });
 #ifndef __EMSCRIPTEN__
     if (pending_.size() > 1)
@@ -364,9 +373,10 @@ LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
         {
             auto* nextTex = pending_[state.queuedUntil];
             ParallelDecodeState::PendingDecode entry{state.queuedUntil, std::nullopt};
-            if (nextTex && !nextTex->loaded && !nextTex->getTexture() && !nextTex->isUploadPending())
+            const bool whiteMask = whiteMasks_.contains(nextTex->num_);
+            if (!textureReady(*nextTex, whiteMask))
             {
-                if (auto raw = nextTex->readPrimarySource())
+                if (auto raw = nextTex->readPrimarySource(whiteMask))
                 {
                     entry.future = SpriteDecodePool::instance().enqueue(std::move(*raw));
                 }
@@ -393,7 +403,7 @@ LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
                 if (decoded.rgba)
                 {
                     texture->applyPrimaryDecoded(decoded, optionalUpload);
-                    if (texture->getTexture() || texture->isUploadPending())
+                    if (textureReady(*texture, whiteMasks_.contains(texture->num_)))
                     {
                         ++index_;
                         return progress();
@@ -411,7 +421,7 @@ LoadProgress TextureLoadBatch::advance(bool retry, LoadPolicy policy)
     const std::string assetName = current && current->group_info_
         ? std::format("{}/{}", current->group_info_->path, current->num_)
         : std::string("texture");
-    auto result = loadPreparedTexture(current, assetName, retry, policy);
+    auto result = loadPreparedTexture(current, assetName, retry, policy, whiteMasks_.contains(current->num_));
     if (result.state == LoadState::Waiting || (result.state == LoadState::Failed && !optionalUpload)) return result;
     ++index_;
     return progress();
@@ -520,7 +530,8 @@ void LoadQueue::addTexture(const std::string& label, const std::string& group, i
     }, {cached && cached->tex[0] ? 1u : 0u, 1});
 }
 
-void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy)
+void LoadQueue::addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy,
+    std::set<int> whiteMasks)
 {
     attachAtlasUploadHooks(*this);
     std::optional<TextureLoadBatch> batch;
@@ -530,7 +541,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
     {
         if (policy != LoadPolicy::Required || groupPassesSchemaValidation(group, *cached))
         {
-            batch.emplace(cached->group_);
+            batch.emplace(cached->group_, whiteMasks);
         }
         else
         {
@@ -541,7 +552,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
         }
     }
     const auto progress = batch ? batch->progress() : LoadProgress{};
-    add(label, [group, policy, batch = std::move(batch), needsReconcile = needsReconcileInit,
+    add(label, [group, policy, whiteMasks = std::move(whiteMasks), batch = std::move(batch), needsReconcile = needsReconcileInit,
         forcePrepareInvalidate = forcePrepareInvalidateInit](bool retry) mutable {
         auto* textures = TextureManager::getInstance();
         if (retry && policy != LoadPolicy::Optional)
@@ -570,7 +581,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                 }
                 // Rebuild pending work from the refreshed group while retaining already-uploaded GPU textures,
                 // and commit the reconciled baseline progress before starting the next decode.
-                batch.emplace(texGroup->group_);
+                batch.emplace(texGroup->group_, whiteMasks);
                 needsReconcile = false;
                 auto reconciled = batch->progress();
                 reconciled.resetProgress = true;
@@ -583,7 +594,7 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
                     ? LoadProgress{.state = LoadState::Failed, .failedAsset = group}
                     : LoadProgress{1, 1};
             }
-            batch.emplace(texGroup->group_);
+            batch.emplace(texGroup->group_, whiteMasks);
             return batch->progress();
         }
         return batch->advance(retry, policy);

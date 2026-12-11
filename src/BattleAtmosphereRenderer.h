@@ -102,8 +102,7 @@ private:
         int viewH,
         double timeSeconds,
         bool hasSilhouettes,
-        const std::function<void(float zOffset, int subdivisions)>& appendQuads,
-        const std::function<void(SDL_BlendMode accumBlend)>& drawSilhouettes);
+        const auto& appendQuads, const auto& drawSilhouettes);
     static TexturePtr createRgbaTexture(
         Engine* engine, int width, int height, const std::vector<std::uint8_t>& rgba, BlendMode blend);
 

@@ -258,11 +258,12 @@ DecodedSpriteSurface decodeSpriteFromFile(const std::string& filename, bool trim
 
 DecodedSpriteSurface decodeSpriteCandidates(const SpriteRawSource& source)
 {
+    const bool white = source.fightSprite || source.extractWhiteAlpha;
     for (const auto& candidate : source.candidates)
     {
         DecodedSpriteSurface decoded = !candidate.bytes.empty()
-            ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, source.fightSprite)
-            : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, source.fightSprite);
+            ? decodeSpriteFromMemory(candidate.bytes, source.trimTransparent, source.fightSprite, white)
+            : decodeSpriteFromFile(candidate.filename, source.trimTransparent, source.fightSprite, white);
         if (decoded.rgba) return decoded;
     }
     return {};

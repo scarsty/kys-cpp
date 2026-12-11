@@ -45,7 +45,7 @@ enum class BattleCommonVfx
     Count
 };
 
-inline constexpr std::string_view BattleCommonVfxGroup = "battle_vfx/common";
+inline const std::string BattleCommonVfxGroup = "battle_vfx/common";
 
 struct BattleVfxClip
 {

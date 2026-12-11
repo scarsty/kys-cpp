@@ -24,7 +24,9 @@ inline std::string formatBattleSecondsValue(int ticks, bool fixed2 = false)
     const char* sign = negative && centiseconds > 0 ? "-" : "";
     if (fixed2)
     {
-        return std::format("{}{}.{:02}", sign, whole, frac);
+        std::string text;
+        std::format_to(std::back_inserter(text), "{}{}.{:02}", sign, whole, frac);
+        return text;
     }
     if (frac == 0)
     {
@@ -58,7 +60,7 @@ inline std::string formatBattleSecondsFixed2(int ticks)
 
 inline std::string formatBattleFrames(int frames)
 {
-    return std::format("{}幀", frames);
+    return std::to_string(frames) + "幀";
 }
 }
 

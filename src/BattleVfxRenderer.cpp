@@ -36,7 +36,6 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     if (!effect.WugongVfx || !isBattleWave(effect.AttackForm) || effect.WugongPhase != BattleVfxPhase::Flight) return;
     const float radius = (effect.Pos - effect.TravelOrigin).norm();
     const bool ownWave = effect.WugongVfx->wave.has_value();
-    const std::string path = ownWave ? battleVfxGroupPath(effect.WugongVfx->id) : std::string(BattleCommonVfxGroup);
     const BattleVfxClip clip = ownWave ? *effect.WugongVfx->wave : battleCommonVfxClip(BattleCommonVfx::DefaultWave);
     if (clip.count <= 0 || clip.alpha <= 0.0f) return;
     const auto waveAlpha = static_cast<uint8_t>(
@@ -44,7 +43,8 @@ void BattleWaveRenderer::draw(const BattleAttackEffect& effect,
     if (waveAlpha == 0) return;
     auto* textures = TextureManager::getInstance();
     const int frameIndex = clip.start + (effect.Frame < 0 ? 0 : effect.Frame % clip.count);
-    auto* texture = textures->getTexture(path, frameIndex);
+    auto* texture = ownWave ? textures->getTexture(battleVfxGroupPath(effect.WugongVfx->id), frameIndex)
+                            : textures->getTexture(BattleCommonVfxGroup, frameIndex);
     if (!texture) return;
     texture->load();
     if (!texture->getTexture()) return;
@@ -125,7 +125,7 @@ void drawBattleAttackEffect(const BattleAttackEffect& effect, Pointf position,
         if (usesOrdinaryRangedArt(effect)) spriteScale *= effect.UltimateCast ? .86f : .76f;
         else if (effect.UltimateCast) spriteScale *= 1.20f;
     }
-    for (auto sample : battleAttackSpriteSamples(effect, position))
+    for (auto sample : battleAttackSpriteSamples(effect, position, frameMemory))
     {
         auto direction = sample.direction;
         direction.normXYTo(1);
@@ -416,7 +416,7 @@ TextureWarpper* battleCommonVfxTexture(BattleCommonVfx clip, int frame)
     const auto info = battleCommonVfxClip(clip);
     if (info.count <= 0) return nullptr;
     const int localFrame = frame < 0 ? 0 : frame % info.count;
-    return TextureManager::getInstance()->getTexture(std::string(BattleCommonVfxGroup), info.start + localFrame);
+    return TextureManager::getInstance()->getTexture(BattleCommonVfxGroup, info.start + localFrame);
 }
 
 void drawBattleVfxSprite(BattleCommonVfx clip, int frame, Pointf anchor, float scale,
@@ -427,13 +427,13 @@ void drawBattleVfxSprite(BattleCommonVfx clip, int frame, Pointf anchor, float s
     if (info.count <= 0) return;
     const int localFrame = std::clamp(frame, 0, info.count - 1);
     drawBattleVfxSpriteTexture(
-        TextureManager::getInstance()->getTexture(std::string(BattleCommonVfxGroup), info.start + localFrame),
+        TextureManager::getInstance()->getTexture(BattleCommonVfxGroup, info.start + localFrame),
         info.scale, info.alpha, anchor, scale, angle, reveal, alpha);
 }
 
 void drawBattleVfxSprites(std::span<const BattleVfxSprite> sprites, Pointf anchor, float scale)
 {
-    auto* group = TextureManager::getInstance()->getTextureGroup(std::string(BattleCommonVfxGroup));
+    auto* group = TextureManager::getInstance()->getTextureGroup(BattleCommonVfxGroup);
     for (const auto& sprite : sprites)
     {
         const auto info = battleCommonVfxClip(sprite.clip);

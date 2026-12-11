@@ -200,7 +200,8 @@ void drawBattleClockPanel(int battleFrame, double presentedFps)
     using namespace KysChess::ChessUiStyle;
     const std::string timeText = KysChess::BattleTerms::formatBattleSecondsFixed2(battleFrame);
     const std::string frameText = KysChess::BattleTerms::formatBattleFrames(battleFrame);
-    const std::string fpsText = std::format("{:.0f} FPS", presentedFps);
+    std::string fpsText;
+    std::format_to(std::back_inserter(fpsText), "{:.0f} FPS", presentedFps);
     const int timeX = 98;
     const int frameX = std::max(162, timeX + KysChess::displayTextAdvance(timeText, Type::metadata) + 12);
     const int fpsX = std::max(frameX + 64, frameX + KysChess::displayTextAdvance(frameText, Type::metadata) + 12);

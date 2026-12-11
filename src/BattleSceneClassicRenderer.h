@@ -64,6 +64,7 @@ public:
 private:
     struct ClassicDrawInfo
     {
+        size_t insertionOrder{};
         int unitId = -1;
         TextureWarpper* tex{};
         Pointf p;

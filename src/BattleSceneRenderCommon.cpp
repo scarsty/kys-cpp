@@ -227,7 +227,7 @@ void BattleSceneRenderCommon::drawWugongEffects(
     for (const auto& unit : units.runtimeUnits())
     {
         if (!unit.alive || !unitVisibleInFog(units, unit.id, isFormationPreview)) continue;
-        const auto sprites = statusVfx.sprites(unit.id);
+        const auto sprites = statusVfx.sprites(unit.id, frameMemory);
         if (sprites.empty()) continue;
         if (const auto projected = project(unit.motion.position, {1, 0}))
             drawBattleVfxSprites(sprites, projected->anchor, projected->scale);

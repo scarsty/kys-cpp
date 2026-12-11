@@ -13,17 +13,16 @@ constexpr int ButtonMargin = 12;
 
 std::optional<UiRect> BattleControlLayout::rect(BattleControlId id) const
 {
-    const auto it = rects_.find(id);
-    return it == rects_.end() ? std::nullopt : std::optional<UiRect>(it->second);
+    return rects_[static_cast<size_t>(id)];
 }
 
 BattleControlId BattleControlLayout::hitTest(UiPoint point) const
 {
-    for (const auto& [id, rect] : rects_)
+    for (size_t i = 0; i < rects_.size(); ++i)
     {
-        if (rect.contains(point))
+        if (rects_[i] && rects_[i]->contains(point))
         {
-            return id;
+            return static_cast<BattleControlId>(i);
         }
     }
     return BattleControlId::None;

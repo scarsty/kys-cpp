@@ -112,6 +112,7 @@ private:
     Driver driver_;
     UiLoop loop_;
     std::vector<UiPresentation*> presentations_;
+    std::vector<UiPresentation*> drawing_;
 
     std::weak_ptr<NavigationScope> gameNavigation_;
 

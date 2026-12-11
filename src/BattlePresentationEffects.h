@@ -14,6 +14,7 @@
 #include <cassert>
 #include <deque>
 #include <format>
+#include <memory_resource>
 #include <optional>
 #include <string>
 #include <vector>
@@ -245,14 +246,15 @@ inline void appendBattleAttackLights(std::vector<BattleFogLight>& lights, const 
 }
 
 // Both views share actual-position trails rather than extrapolating by velocity, preventing tails from clipping through walls after a bounce.
-inline std::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
-    const BattleAttackEffect& effect, Pointf position)
+inline std::pmr::vector<BattleAttackSpriteSample> battleAttackSpriteSamples(
+    const BattleAttackEffect& effect, Pointf position,
+    std::pmr::memory_resource* memory = std::pmr::get_default_resource())
 {
     const bool fadeIn = effect.HasLaunchPose && !usesOrdinaryRangedArt(effect);
     const auto alpha = static_cast<std::uint8_t>(battleAttackRenderAlpha(effect)
         * (fadeIn ? std::min(1.0f, (effect.Frame + 1) / 4.0f) : 1.0f));
-    std::vector<BattleAttackSpriteSample> samples;
-    samples.reserve(effect.Trail.size() + 1);
+    std::pmr::vector<BattleAttackSpriteSample> samples(memory);
+    samples.reserve(effect.WugongVfx ? 1 : effect.Trail.size() + 1);
     for (const auto& trail : effect.Trail)
     {
         if (effect.WugongVfx) continue;

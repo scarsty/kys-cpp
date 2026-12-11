@@ -81,11 +81,11 @@ struct TextureWarpper
     using RawSource = SpriteRawSource;
 
     // Read all ordered frame candidates on the main thread (webp->png, archive/atlas->loose file) for thread-safe decoding.
-    std::optional<RawSource> readPrimarySource() const;
+    std::optional<RawSource> readPrimarySource(bool whiteMask = false) const;
     static DecodedSpriteSurface decodeRawSource(const RawSource& source) { return decodeSpriteCandidates(source); }
     void applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bool optional = false);
 
-    void load(bool optional = false);
+    void load(bool optional = false, bool whiteMask = false);
     void createWhiteTexture();
     const std::optional<Rect>& alphaBounds() const { return alpha_bounds_; }
 
@@ -137,7 +137,7 @@ public:
 
     // On WebAssembly, ensure lazy archives or loose files are downloaded before initializing a group or decoding.
     Availability prepareTexture(const std::string& group, int id, bool retry = false);
-    Availability prepareTexture(const TextureWarpper& texture, bool retry) const;
+    Availability prepareTexture(const TextureWarpper& texture, bool retry, bool needsSource = false) const;
     void prefetchTexture(int encounter, const std::string& group, int id) const;
 
     static int cyclicFrameIndex(const TextureWarpper& tex, double timeSeconds, int phaseOffset = 0);

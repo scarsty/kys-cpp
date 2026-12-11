@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,7 +52,8 @@ class LoadQueue
 {
 public:
     void addTexture(const std::string& label, const std::string& group, int id, LoadPolicy policy = LoadPolicy::AllowMissing);
-    void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing);
+    void addTextureGroup(const std::string& label, const std::string& group, LoadPolicy policy = LoadPolicy::AllowMissing,
+        std::set<int> whiteMasks = {});
 
     void add(std::string label, std::function<LoadProgress(bool)> advance, LoadProgress progress = { })
     {
@@ -174,13 +176,14 @@ private:
 
 struct TextureLoadBatch
 {
-    explicit TextureLoadBatch(std::vector<TextureWarpper*> textures);
+    explicit TextureLoadBatch(std::vector<TextureWarpper*> textures, const std::set<int>& whiteMasks = {});
     LoadProgress progress() const;
     LoadProgress advance(bool retry, LoadPolicy policy);
 
 private:
     struct ParallelDecodeState;
     std::vector<TextureWarpper*> pending_;
+    std::set<int> whiteMasks_;
     std::size_t total_{ };
     std::size_t index_{ };
     std::shared_ptr<ParallelDecodeState> parallel_;

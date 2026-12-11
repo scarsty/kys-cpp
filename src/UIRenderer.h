@@ -6,6 +6,7 @@
 #include "Engine.h"
 #include "TextureManager.h"
 #include <optional>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -33,7 +34,7 @@ public:
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
     void drawTexture(const std::string& group, int id, int x, int y,
         const TextureManager::RenderInfo& info = { }, int w = -1, int h = -1);
-    void drawAsset(const std::string& group, int id, UiRect frame, bool bottomAligned,
+    void drawAsset(std::string_view group, int id, UiRect frame, bool bottomAligned,
         std::optional<Color> tint);
     void execute();
     void pushClip(UiRect frame);
@@ -121,7 +122,7 @@ private:
 
     struct AssetCommand
     {
-        std::string group;
+        const std::string* group;
         int id;
         UiRect frame;
         bool bottomAligned;
@@ -132,6 +133,8 @@ private:
         AnimatedRoundedRectCommand, TextureCommand, ClipCommand, AssetCommand>;
 
     std::vector<Command> commands_;
+    // Recorded drawings can outlive a frame. Set entries keep stable addresses.
+    std::set<std::string, std::less<>> asset_groups_;
     std::vector<Command>* destination_ = &commands_;
 };
 

@@ -186,7 +186,7 @@ static bool trimIconGroup(const std::string& path)
 
 static bool allowSpriteAtlasGroup(const std::string& path)
 {
-    // Keep sky panoramas, clouds, and 2x HiDPI biome kits standalone for linear filtering and large sizes.
+    // Biome ground frames use a separate linear-filtered atlas page at upload.
     return !path.ends_with("/cloud")
         && !path.contains("/sky/")
         && !path.contains("/kit-");
@@ -268,6 +268,66 @@ static std::optional<TextureWarpper::RawSource> readFrameSource(GroupInfo& group
     return readFrameSourceWithStatus(group, base, fightSprite).source;
 }
 
+static void uploadWhiteMask(TextureWarpper& wrapper, const DecodedSpriteSurface& decoded, bool allowAtlas, bool optional)
+{
+    auto* engine = Engine::getInstance();
+    auto* renderer = engine->getRenderer();
+    auto& atlas = engine->spriteAtlas();
+    const auto& rgba = *decoded.rgba;
+    bool whitePlaced = false;
+    if (allowAtlas && !decoded.whiteAlpha.empty())
+    {
+        if (atlas.isBatching())
+        {
+            const auto maskRegion = atlas.packWhiteMask(
+                renderer, rgba.w, rgba.h, decoded.whiteAlpha.data(), rgba.w,
+                [&wrapper](const SpriteAtlasRegion& committed) {
+                    wrapper.tex_white = committed.texture;
+                    wrapper.tex_white_rect = committed.rect;
+                    wrapper.owns_tex_white = false;
+                    wrapper.pendingWhitePage = nullptr;
+                    if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
+                    if (wrapper.pendingUploads == 0 && wrapper.tex[0]) wrapper.loaded = true;
+                },
+                [&wrapper]() {
+                    wrapper.pendingWhitePage = nullptr;
+                    if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
+                    if (wrapper.pendingUploads == 0) wrapper.loaded = true;
+                },
+                optional);
+            if (maskRegion.packed)
+            {
+                ++wrapper.pendingUploads;
+                wrapper.pendingWhitePage = maskRegion.texture;
+                whitePlaced = true;
+            }
+        }
+        else
+        {
+            const auto maskRegion = atlas.packWhiteMask(renderer, rgba.w, rgba.h,
+                decoded.whiteAlpha.data(), rgba.w);
+            if (maskRegion.packed)
+            {
+                wrapper.tex_white = maskRegion.texture;
+                wrapper.tex_white_rect = maskRegion.rect;
+                wrapper.owns_tex_white = false;
+                whitePlaced = true;
+            }
+        }
+    }
+    if (!whitePlaced)
+    {
+        wrapper.tex_white = !decoded.whiteAlpha.empty()
+            ? createWhiteMaskTextureFromAlpha(renderer, rgba.w, rgba.h, decoded.whiteAlpha.data(), rgba.w)
+            : createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
+        if (wrapper.tex_white)
+        {
+            wrapper.tex_white_rect = {0, 0, rgba.w, rgba.h};
+            wrapper.owns_tex_white = true;
+        }
+    }
+}
+
 static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedSpriteSurface& decoded,
     bool allowAtlas, bool uploadWhite, bool optional)
 {
@@ -277,8 +337,12 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
     auto& atlas = engine->spriteAtlas();
     const bool batching = atlas.isBatching();
     const auto& rgba = *decoded.rgba;
+    const bool biomeKit = wrapper.group_info_->path.contains("/kit-");
+    const auto scaleMode = biomeKit ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
+    // Only the 2x isometric ground footprint is submitted to the ground batcher.
+    const bool biomeTile = biomeKit && rgba.w == 144 && rgba.h == 72;
     bool colorPlaced = false;
-    if (allowAtlas)
+    if (allowAtlas || biomeTile)
     {
         if (batching)
         {
@@ -297,7 +361,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
                     if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
                     if (wrapper.pendingUploads == 0) wrapper.loaded = true;
                 },
-                optional);
+                optional, scaleMode);
             if (region.packed)
             {
                 ++wrapper.pendingUploads;
@@ -307,7 +371,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
         }
         else
         {
-            const auto region = atlas.packRgba(renderer, rgba);
+            const auto region = atlas.packRgba(renderer, rgba, {}, {}, false, scaleMode);
             if (region.packed)
             {
                 wrapper.tex[slot] = region.texture;
@@ -322,7 +386,7 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
         wrapper.tex[slot] = createNormalizedTextureFromSurface(renderer, decoded.rgba.get());
         if (!wrapper.tex[slot]) return false;
         Engine::setTextureBlendMode(wrapper.tex[slot]);
-        if (wrapper.group_info_ && wrapper.group_info_->path.contains("/kit-"))
+        if (biomeKit)
         {
             SDL_SetTextureScaleMode(wrapper.tex[slot], SDL_SCALEMODE_LINEAR);
         }
@@ -331,78 +395,35 @@ static bool uploadDecodedFrame(TextureWarpper& wrapper, int slot, const DecodedS
     }
     if (uploadWhite && !wrapper.tex_white)
     {
-        bool whitePlaced = false;
-        if (allowAtlas && !decoded.whiteAlpha.empty())
-        {
-            if (batching)
-            {
-                const auto maskRegion = atlas.packWhiteMask(
-                    renderer, rgba.w, rgba.h, decoded.whiteAlpha.data(), rgba.w,
-                    [&wrapper](const SpriteAtlasRegion& committed) {
-                        wrapper.tex_white = committed.texture;
-                        wrapper.tex_white_rect = committed.rect;
-                        wrapper.owns_tex_white = false;
-                        wrapper.pendingWhitePage = nullptr;
-                        if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
-                        if (wrapper.pendingUploads == 0 && wrapper.tex[0]) wrapper.loaded = true;
-                    },
-                    [&wrapper]() {
-                        wrapper.pendingWhitePage = nullptr;
-                        if (wrapper.pendingUploads > 0) --wrapper.pendingUploads;
-                        if (wrapper.pendingUploads == 0) wrapper.loaded = true;
-                    },
-                    optional);
-                if (maskRegion.packed)
-                {
-                    ++wrapper.pendingUploads;
-                    wrapper.pendingWhitePage = maskRegion.texture;
-                    whitePlaced = true;
-                }
-            }
-            else
-            {
-                const auto maskRegion = atlas.packWhiteMask(renderer, rgba.w, rgba.h,
-                    decoded.whiteAlpha.data(), rgba.w);
-                if (maskRegion.packed)
-                {
-                    wrapper.tex_white = maskRegion.texture;
-                    wrapper.tex_white_rect = maskRegion.rect;
-                    wrapper.owns_tex_white = false;
-                    whitePlaced = true;
-                }
-            }
-        }
-        if (!whitePlaced)
-        {
-            wrapper.tex_white = !decoded.whiteAlpha.empty()
-                ? createWhiteMaskTextureFromAlpha(renderer, rgba.w, rgba.h, decoded.whiteAlpha.data(), rgba.w)
-                : createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
-            if (wrapper.tex_white)
-            {
-                wrapper.tex_white_rect = {0, 0, rgba.w, rgba.h};
-                wrapper.owns_tex_white = true;
-            }
-        }
+        uploadWhiteMask(wrapper, decoded, allowAtlas, optional);
     }
     return true;
 }
 
-std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource() const
+std::optional<TextureWarpper::RawSource> TextureWarpper::readPrimarySource(bool whiteMask) const
 {
     if (!group_info_) return std::nullopt;
     // Required multi-frame animated props must load through the multi-frame validator, never a single-frame shortcut.
     if (requiredMultiFrameCount(*group_info_, num_) > 1) return std::nullopt;
     const bool fightSprite = group_info_->path.contains("/fight/");
-    return readFrameSource(*group_info_, std::to_string(num_), fightSprite);
+    auto source = readFrameSource(*group_info_, std::to_string(num_), fightSprite);
+    if (source) source->extractWhiteAlpha = whiteMask;
+    return source;
 }
 
 void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bool optional)
 {
-    if (loaded || isUploadPending() || !decoded.rgba) return;
+    if (!decoded.rgba) return;
+    if (loaded || isUploadPending())
+    {
+        if ((tex[0] || pendingColorPages[0]) && !tex_white && !pendingWhitePage && !decoded.whiteAlpha.empty())
+            uploadWhiteMask(*this, decoded, allowSpriteAtlasGroup(group_info_->path), optional);
+        return;
+    }
     const bool fightSprite = group_info_->path.contains("/fight/");
     const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
     if (fightSprite) alpha_bounds_ = decoded.alphaBounds;
-    if (!uploadDecodedFrame(*this, 0, decoded, allowAtlas, fightSprite, optional))
+    if (!uploadDecodedFrame(*this, 0, decoded, allowAtlas, !decoded.whiteAlpha.empty(), optional))
     {
         loaded = true;
         w = 0;
@@ -415,7 +436,7 @@ void TextureWarpper::applyPrimaryDecoded(const DecodedSpriteSurface& decoded, bo
     if (!isUploadPending()) loaded = true;
 }
 
-void TextureWarpper::load(bool optional)
+void TextureWarpper::load(bool optional, bool whiteMask)
 {
     if (isUploadPending())
     {
@@ -429,9 +450,9 @@ void TextureWarpper::load(bool optional)
         const bool fightSprite = group_info_->path.contains("/fight/");
         const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
 
-        auto uploadSlot = [&](const DecodedSpriteSurface& decoded, int slot, bool captureMeta) -> bool {
+        auto uploadSlot = [&](const DecodedSpriteSurface& decoded, int slot, bool captureMeta, bool needsWhite) -> bool {
             if (captureMeta && fightSprite) alpha_bounds_ = decoded.alphaBounds;
-            if (!uploadDecodedFrame(*this, slot, decoded, allowAtlas, captureMeta && fightSprite, optional))
+            if (!uploadDecodedFrame(*this, slot, decoded, allowAtlas, needsWhite, optional))
                 return false;
             if (slot == 0)
             {
@@ -444,10 +465,11 @@ void TextureWarpper::load(bool optional)
         const int minFrames = requiredMultiFrameCount(*group_info_, num_);
         if (minFrames <= 1)
         {
-            if (const auto singleSource = readFrameSource(*group_info_, base, fightSprite))
+            if (auto singleSource = readFrameSource(*group_info_, base, fightSprite))
             {
+                singleSource->extractWhiteAlpha = whiteMask;
                 const auto decoded = decodeRawSource(*singleSource);
-                if (decoded.rgba && uploadSlot(decoded, 0, true))
+                if (decoded.rgba && uploadSlot(decoded, 0, true, whiteMask || fightSprite))
                 {
                     count = 1;
                 }
@@ -502,7 +524,8 @@ void TextureWarpper::load(bool optional)
                 int uploadedCount = 0;
                 for (int i = 0; i < static_cast<int>(decodedFrames.size()); ++i)
                 {
-                    if (!uploadSlot(decodedFrames[static_cast<std::size_t>(i)], i, i == 0))
+                    const bool needsWhite = i == 0 && (fightSprite || (whiteMask && decodedFrames.size() == 1));
+                    if (!uploadSlot(decodedFrames[static_cast<std::size_t>(i)], i, i == 0, needsWhite))
                     {
                         break;
                     }
@@ -540,34 +563,15 @@ void TextureWarpper::createWhiteTexture()
     }
     if (tex_white == nullptr && group_info_)
     {
-        const auto source = readFrameSource(*group_info_, std::to_string(num_), true);
+        auto source = readFrameSource(*group_info_, std::to_string(num_), false);
+        if (!source && count == 1)
+            source = readFrameSource(*group_info_, std::to_string(num_) + "_0", false);
         if (!source) return;
+        source->extractWhiteAlpha = true;
         const auto decoded = decodeRawSource(*source);
         if (!decoded.rgba) return;
-        auto* engine = Engine::getInstance();
-        auto* renderer = engine->getRenderer();
-        const bool allowAtlas = allowSpriteAtlasGroup(group_info_->path);
-        if (allowAtlas && !decoded.whiteAlpha.empty())
-        {
-            const auto maskRegion = engine->spriteAtlas().packWhiteMask(
-                renderer, decoded.rgba->w, decoded.rgba->h, decoded.whiteAlpha.data(), decoded.rgba->w);
-            if (maskRegion.packed)
-            {
-                tex_white = maskRegion.texture;
-                tex_white_rect = maskRegion.rect;
-                owns_tex_white = false;
-                return;
-            }
-        }
-        tex_white = !decoded.whiteAlpha.empty()
-            ? createWhiteMaskTextureFromAlpha(renderer, decoded.rgba->w, decoded.rgba->h,
-                decoded.whiteAlpha.data(), decoded.rgba->w)
-            : createWhiteMaskTextureFromSurface(renderer, decoded.rgba.get());
-        if (tex_white)
-        {
-            tex_white_rect = {0, 0, decoded.rgba->w, decoded.rgba->h};
-            owns_tex_white = true;
-        }
+        uploadWhiteMask(*this, decoded, allowSpriteAtlasGroup(group_info_->path), false);
+        if (pendingWhitePage) Engine::getInstance()->spriteAtlas().flushPageFor(pendingWhitePage);
     }
 }
 
@@ -876,10 +880,10 @@ TextureManager::Availability TextureManager::prepareTexture(const std::string& g
     return Availability::Ready;
 }
 
-TextureManager::Availability TextureManager::prepareTexture(const TextureWarpper& texture, bool retry) const
+TextureManager::Availability TextureManager::prepareTexture(const TextureWarpper& texture, bool retry, bool needsSource) const
 {
 #ifdef __EMSCRIPTEN__
-    if (!texture.tex[0] && !texture.group_info_->zip.opened())
+    if ((!texture.tex[0] || needsSource) && !texture.group_info_->zip.opened())
     {
         if (retry)
         {

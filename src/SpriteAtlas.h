@@ -55,7 +55,8 @@ public:
     bool canPack(int w, int h) const;
     SpriteAtlasRegion packRgba(SDL_Renderer* renderer, const SDL_Surface& rgbaSurface,
         std::function<void(const SpriteAtlasRegion&)> onUploaded = {},
-        std::function<void()> onDiscarded = {}, bool optional = false);
+        std::function<void()> onDiscarded = {}, bool optional = false,
+        SDL_ScaleMode scaleMode = SDL_SCALEMODE_PIXELART);
     SpriteAtlasRegion packWhiteMask(SDL_Renderer* renderer, int w, int h, const Uint8* alphaData, int alphaPitch,
         std::function<void(const SpriteAtlasRegion&)> onUploaded = {},
         std::function<void()> onDiscarded = {}, bool optional = false);
@@ -125,6 +126,7 @@ private:
         std::vector<Uint8> backfillBytes;
         bool tightPackBandUpload{};
         bool dirty{};
+        SDL_ScaleMode scaleMode{};
     };
 
     struct Slot
@@ -136,8 +138,9 @@ private:
     };
 
     int effectivePageSize(SDL_Renderer* renderer) const;
-    Slot allocateSlot(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask, int w, int h);
-    Page* createPage(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask);
+    Slot allocateSlot(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask, int w, int h,
+        SDL_ScaleMode scaleMode = SDL_SCALEMODE_PIXELART);
+    Page* createPage(SDL_Renderer* renderer, std::vector<Page>& pages, bool indexedMask, SDL_ScaleMode scaleMode);
     bool uploadOrQueue(Page& page, int shelfIndex, const SDL_Rect& cell, const SpriteAtlasRegion& region,
         const Uint8* srcPixels, int srcPitch, int srcW, int srcH, int bpp,
         std::function<void(const SpriteAtlasRegion&)> onUploaded,
