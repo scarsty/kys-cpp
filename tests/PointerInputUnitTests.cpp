@@ -425,6 +425,29 @@ TEST_CASE("Pointer route offers an ignored wheel to its ancestor exactly once", 
     CHECK(outside.calls == 0);
 }
 
+TEST_CASE("Disabled controls let ancestors scroll while blocking pointer activation", "[pointer_routing]")
+{
+    PointerRouteProbe root;
+    root.setSize(100, 100);
+    auto* child = root.addChild<PointerRouteProbe>();
+    child->setSize(32, 30).setEnabled(false);
+    root.handle = [](const auto&) { return Widget::PointerResult::Handled; };
+
+    PointerEvent event{ .phase = PointerPhase::Wheel, .uiPosition = {10, 10} };
+    root.dispatchPointerEvent(event);
+    CHECK(root.calls == 1);
+    CHECK(child->calls == 0);
+
+    event.phase = PointerPhase::ButtonDown;
+    event.button = SDL_BUTTON_LEFT;
+    root.dispatchPointerEvent(event);
+    event.phase = PointerPhase::ButtonUp;
+    root.dispatchPointerEvent(event);
+    CHECK(root.calls == 1);
+    CHECK(child->calls == 0);
+    CHECK(root.focusedChild() == nullptr);
+}
+
 TEST_CASE("A captured pointer stays with one child until release or cancellation", "[pointer_routing]")
 {
     PointerRouteProbe root;

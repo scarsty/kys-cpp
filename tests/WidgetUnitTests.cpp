@@ -328,3 +328,42 @@ TEST_CASE("Context actions require an explicit binding independently of dismissa
     runUi(session, application(), waitForShutdown(ui));
     CHECK(inputs == (expected == 1 ? 2 : 1));
 }
+
+TEST_CASE("A queued confirm skips a focused control disabled by Back before layout", "[ui][coroutine][actions][focus]")
+{
+    MemoryUi memory;
+    auto driver = memory.driver();
+    int inputs{};
+    driver.inputPending = [&] { return inputs == 1; };
+    UiSession session(std::move(driver), 1ms);
+    UiFlow ui(session);
+    TestView view(memory, "detail");
+    auto* outgoing = view.addChild<UiRegion>();
+    outgoing->focus();
+    int backFrame{};
+    view.onBack([&]
+    {
+        backFrame = memory.frames;
+        outgoing->setEnabled(false);
+    });
+    outgoing->onClick(view.resultAction(99));
+    memory.onInput = [&](Widget& target)
+    {
+        EngineEvent event{};
+        event.type = EVENT_KEY_UP;
+        event.key.key = ++inputs == 1 ? K_ESCAPE : K_RETURN;
+        if (inputs == 2)
+        {
+            CHECK(memory.frames == backFrame);
+            CHECK(target.focusedChild() == outgoing);
+            CHECK_FALSE(outgoing->enabled());
+        }
+        target.dispatchInput(event);
+    };
+    auto application = [&]() -> UiTask<void>
+    {
+        CHECK(co_await ui.run(view) == 42);
+    };
+    runUi(session, application(), waitForShutdown(ui));
+    CHECK(inputs == 2);
+}

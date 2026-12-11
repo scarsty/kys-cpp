@@ -166,6 +166,7 @@ public:
     ChessRoleCombatBase roleCombatBase(const ChessRoleDefinition& role, int tier) const;
     std::optional<ChessRoleCastSlots> roleCastSlots(const ChessRoleDefinition& role, int star, int tier) const;
     const ChessMagicDefinition* magic(int magicId) const;
+    const ChessMagicEffectDefinition* magicEffect(int magicId) const;
     const ChessItemDefinition* item(int itemId) const;
 
 private:

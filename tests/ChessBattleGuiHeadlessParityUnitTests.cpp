@@ -6,11 +6,14 @@
 #include "ChessGuiBattleFlow.h"
 #include "ChessBattleOverviewLayout.h"
 #include "ChessCatalogQueries.h"
+#include "ChessGameplayEffect.h"
+#include "ChessPreparedBattleAnalysis.h"
 #include "HeadlessBattleRunner.h"
 #include "ScenePreloader.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <yaml-cpp/yaml.h>
 
 using namespace KysChess;
 
@@ -78,15 +81,16 @@ TEST_CASE("prebattle overview fits 13 pieces per side without overlapping synerg
           "[chess][battle][gui][preview][layout]")
 {
     namespace Layout = ChessBattleOverviewLayout;
+    const auto details = Layout::detailsFor(Layout::maximumUnits, 2);
     for (int side = 0; side < 2; ++side)
     {
-        const auto team = Layout::team(side);
+        const auto team = Layout::team(side, Layout::maximumUnits, 2);
         for (int row = 0; row < 13; ++row)
         {
             const auto frame = Layout::row(side, row);
             CHECK(frame.x >= team.x);
             CHECK(frame.x + frame.w <= team.x + team.w);
-            CHECK(frame.y + frame.h <= Layout::synergyTop);
+            CHECK(frame.y + frame.h <= Layout::synergyTopFor(Layout::maximumUnits));
             if (row < 12) CHECK(frame.y + frame.h <= Layout::row(side, row + 1).y);
             for (int slot = 0; slot < 2; ++slot)
             {
@@ -96,12 +100,27 @@ TEST_CASE("prebattle overview fits 13 pieces per side without overlapping synerg
                 CHECK(equipment.y + equipment.h <= frame.y + frame.h);
             }
         }
-        const auto last = Layout::synergy(side, Layout::synergiesPerPage - 1);
-        CHECK(last.y + last.h <= Layout::details.y);
-        CHECK(last.x + last.w <= team.x + team.w);
+        const auto last = Layout::synergy(side, Layout::synergiesPerPage - 1, Layout::maximumUnits);
+        const auto pager = Layout::synergyPager(side, Layout::maximumUnits);
+        CHECK(last.y + last.h <= team.y + team.h);
+        CHECK(last.x + last.w <= pager.x);
+        CHECK(pager.x + pager.w <= team.x + team.w);
+        CHECK(pager.y == Layout::synergyTopFor(Layout::maximumUnits));
+        CHECK(pager.y + pager.h > last.y);
+        CHECK(pager.y + pager.h <= team.y + team.h);
+        CHECK(team.y + team.h < details.y);
     }
-    CHECK(Layout::details.y + Layout::details.h <= Layout::proceed.y);
+    CHECK(details.y + details.h <= Layout::proceed.y);
     CHECK(Layout::proceed.y + Layout::proceed.h <= 720);
+    CHECK(Layout::detailsFor(13, 1).h == details.h + Layout::synergyRowHeight);
+    CHECK(Layout::detailsFor(12, 1).h == 148);
+    CHECK(Layout::detailsFor(12, 2).h == 122);
+    const auto compact = Layout::detailsFor(6, 1);
+    const auto body = Layout::detailBody(compact);
+    CHECK(compact.h == 164);
+    CHECK(compact.y + compact.h == details.y + details.h);
+    CHECK(Layout::abilityCard(body, 0).h == body.h);
+    CHECK(Layout::abilityCard(body, 1).h == body.h);
 }
 
 TEST_CASE("prebattle loading credits cached assets ahead of pending work and skips their loaders",
@@ -329,6 +348,14 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     ultimate.ID = 102;
     ultimate.Name = "絕招";
     data.magics.emplace(ultimate.ID, ultimate);
+    data.items.emplace(501, ChessItemDefinition{.id = 501, .name = "測試劍"});
+    data.items.emplace(502, ChessItemDefinition{.id = 502, .name = "測試護甲"});
+
+    const auto temporaryBonus = YAML::Load("[{類型: 出招臨時屬性加成, 屬性: 攻擊, 百分比: 20, 持續幀數: 60}]");
+    std::uint64_t nextRuleId{};
+    ChessMagicEffectDefinition magicEffects{.magicId = ultimate.ID};
+    REQUIRE(parseGameplayEffects(temporaryBonus, magicEffects.effects, magicEffects.rules, nextRuleId, "測試武學"));
+    data.magicEffects.push_back(std::move(magicEffects));
 
     ComboDef combo;
     combo.id = 7;
@@ -337,6 +364,8 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     combo.starSynergyBonus = true;
     combo.thresholds.push_back({2, "初階", {}});
     combo.thresholds.push_back({3, "高階", {}});
+    auto& firstThreshold = combo.thresholds.front();
+    REQUIRE(parseGameplayEffects(temporaryBonus, firstThreshold.effects, firstThreshold.rules, nextRuleId, "測試羈絆"));
     data.combos.push_back(combo);
 
     const ChessGameContent content(std::move(data));
@@ -381,6 +410,25 @@ TEST_CASE("prebattle presentation facts come from the shared initialized battle 
     CHECK(runtime.stats.attack == 35);
     CHECK(runtime.stats.defence == 17);
     CHECK(runtime.stats.speed == 10);
+
+    const auto overview = analyzePreparedChessBattle(prepared, content, kChessBattleFrameLimit, EffectDescriptionStyle::Full);
+    REQUIRE(overview.combatInitialized);
+    REQUIRE(overview.units.front().abilities.size() == 2);
+    const auto& ability = overview.units.front().abilities.back();
+    const auto* effectDefinition = content.magicEffect(ability.magicId);
+    REQUIRE(effectDefinition);
+    REQUIRE(overview.allySynergies.size() == 1);
+    const auto& synergy = overview.allySynergies.front();
+    REQUIRE(synergy.activeThresholdIndex == 0);
+    const auto& thresholdDefinition = content.combos().front().thresholds.front();
+    constexpr auto refreshRule = "重複施加刷新時間";
+    CHECK(joinEffectDescriptionRows(ability.effects).contains(refreshRule));
+    CHECK(joinEffectDescriptionRows(synergy.thresholds[synergy.activeThresholdIndex].effects).contains(refreshRule));
+    CHECK_FALSE(joinEffectDescriptionRows(describeGameplayEffects(
+        effectDefinition->effects, EffectDescriptionStyle::Compact)).contains(refreshRule));
+    CHECK_FALSE(joinEffectDescriptionRows(describeGameplayEffectsAndManagementRules(
+        thresholdDefinition.effects, thresholdDefinition.managementRules,
+        EffectDescriptionStyle::Compact)).contains(refreshRule));
 }
 
 TEST_CASE("equal-power magic tie uses the same highest-ID ultimate in runtime and UI",

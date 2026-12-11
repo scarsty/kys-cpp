@@ -109,12 +109,6 @@ int castTravelPct(std::span<const EffectRule> rules, bool ultimate)
     return pct;
 }
 
-const ChessMagicEffectDefinition* ultimateEffects(const ChessGameContent& content, int magicId)
-{
-    const auto found = std::ranges::find(content.magicEffects(), magicId, &ChessMagicEffectDefinition::magicId);
-    return found == content.magicEffects().end() ? nullptr : &*found;
-}
-
 Battle::BattleSkillDeliverySettings abilityDeliverySettings(const ChessMagicDefinition& magic,
     const ChessMagicEffectDefinition* effects, const ModifyCastAction* rangeOverride = nullptr)
 {
@@ -567,7 +561,7 @@ ChessAbilityMetadata abilityMetadata(
 {
     RenderedEffectDescription effects;
     const ModifyAttackAction* projectileFan{};
-    const auto* definition = ultimate ? ultimateEffects(content, magic.ID) : nullptr;
+    const auto* definition = ultimate ? content.magicEffect(magic.ID) : nullptr;
     if (definition)
     {
         effects = describeGameplayEffects(definition->effects, descriptionStyle);
@@ -652,7 +646,7 @@ bool validateChessPoolAttackForms(const ChessGameContent& content, const ChessDi
             const auto& ultimate = *skills.back().first;
             const auto normalForm = normal.AttackForm;
             if (isCloseRangePoolForm(normalForm)) continue;
-            const auto delivery = abilityDeliverySettings(ultimate, ultimateEffects(content, ultimate.ID));
+            const auto delivery = abilityDeliverySettings(ultimate, content.magicEffect(ultimate.ID));
             const auto ultimateForm = delivery.form;
             if (!isCloseRangePoolForm(ultimateForm)) continue;
             emitChessDiagnostic(diagnostics, ChessDiagnosticSeverity::Error, "棋池武學",

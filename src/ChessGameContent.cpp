@@ -845,6 +845,13 @@ const ChessMagicDefinition* ChessGameContent::magic(int magicId) const
     return found == data_->magics.end() ? nullptr : &found->second;
 }
 
+const ChessMagicEffectDefinition* ChessGameContent::magicEffect(int magicId) const
+{
+    const auto& definitions = magicEffects();
+    const auto found = std::ranges::find(definitions, magicId, &ChessMagicEffectDefinition::magicId);
+    return found == definitions.end() ? nullptr : &*found;
+}
+
 int ChessGameContent::effectiveTier(int roleId, int backboneConvertedRoleId) const
 {
     const auto* definition = role(roleId);

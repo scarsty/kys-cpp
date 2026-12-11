@@ -283,7 +283,7 @@ Widget::PointerResult Widget::handlePointerEvent(const PointerEvent& event)
 {
     if (!enabled_)
     {
-        return PointerResult::Handled;
+        return event.phase == PointerPhase::Wheel ? PointerResult::Ignored : PointerResult::Handled;
     }
     const bool inside = inSideUi(event.uiPosition);
     if (event.phase == PointerPhase::ButtonUp || event.phase == PointerPhase::Cancel)
