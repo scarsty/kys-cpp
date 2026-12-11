@@ -14,101 +14,6 @@
 
 namespace
 {
-// Legacy plates are either single opaque dots or resampled, translucent dark bands.
-// Discover repeated alpha peaks before clearing anything, so a boot edge cannot
-// progressively become an isolated dot as its neighbours disappear.
-void removeFightFootHatch(SDL_Surface& surface)
-{
-    const int w = surface.w, h = surface.h;
-    const int firstRow = h / 2;
-    const auto pixel = [&](int x, int y) {
-        return static_cast<Uint8*>(surface.pixels) + y * surface.pitch + x * 4;
-    };
-    const auto alpha = [&](int x, int y) {
-        return x < 0 || x >= w || y < 0 || y >= h ? 0 : int(pixel(x, y)[3]);
-    };
-    const auto dark = [&](int x, int y) {
-        const auto* p = pixel(x, y);
-        const auto [low, high] = std::minmax({p[0], p[1], p[2]});
-        return high <= 12 && high - low <= 6;
-    };
-    std::vector<Uint8> candidates(w * (h - firstRow));
-    const auto index = [&](int x, int y) { return (y - firstRow) * w + x; };
-    // Solid paint has color or a filled 2x2 core. Protect its antialiased border
-    // without mistaking a pair of strong samples along a rescaled hatch for a boot.
-    std::vector<Uint8> protectedPaint(candidates.size());
-    for (int y = std::max(0, firstRow - 2); y < h; ++y)
-        for (int x = 0; x < w; ++x)
-        {
-            if (alpha(x, y) < 190) continue;
-            constexpr int solid = 230;
-            const bool solidBlock = alpha(x, y) >= solid && alpha(x + 1, y) >= solid
-                && alpha(x, y + 1) >= solid && alpha(x + 1, y + 1) >= solid;
-            if (!solidBlock && dark(x, y)) continue;
-            const int reach = solidBlock ? 2 : 1;
-            for (int ny = std::max(firstRow, y - 1); ny <= std::min(h - 1, y + reach); ++ny)
-                for (int nx = std::max(0, x - 1); nx <= std::min(w - 1, x + reach); ++nx)
-                    protectedPaint[index(nx, ny)] = 1;
-        }
-    for (int y = firstRow; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-        {
-            const int a = alpha(x, y);
-            if (protectedPaint[index(x, y)] || !dark(x, y)) continue;
-            const std::array neighbours{alpha(x - 1, y), alpha(x + 1, y), alpha(x, y - 1), alpha(x, y + 1)};
-            const int adjacent = *std::max_element(neighbours.begin(), neighbours.end());
-            if ((a || (adjacent > 0 && adjacent < 32)) && adjacent < 250)
-                candidates[index(x, y)] = 1;
-        }
-
-    std::vector<SDL_Point> region;
-    for (int y = firstRow; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-        {
-            if (candidates[index(x, y)] != 1) continue;
-            region.clear();
-            region.push_back({x, y});
-            candidates[index(x, y)] = 2;
-            int firstX = w, lastX = -1, firstY = h, lastY = -1;
-            for (size_t i = 0; i < region.size(); ++i)
-            {
-                const auto [cx, cy] = region[i];
-                // Two dark peaks separated by a transparent trough at the
-                // original or resampled spacing. Require evidence on two rows.
-                const int peak = alpha(cx, cy);
-                if (peak >= 150)
-                    for (int step = 1; step <= 3 && cx + 2 * step < w; ++step)
-                    {
-                        const int other = cx + 2 * step;
-                        if (candidates[index(other, cy)] && alpha(other, cy) >= 150
-                            && alpha(cx + step, cy) + 90 <= std::min(peak, alpha(other, cy)))
-                        {
-                            firstX = std::min(firstX, cx);
-                            lastX = std::max(lastX, other);
-                            firstY = std::min(firstY, cy);
-                            lastY = std::max(lastY, cy);
-                            break;
-                        }
-                    }
-                for (int ny = std::max(firstRow, cy - 1); ny <= std::min(h - 1, cy + 1); ++ny)
-                    for (int nx = std::max(0, cx - 1); nx <= std::min(w - 1, cx + 1); ++nx)
-                        if (candidates[index(nx, ny)] == 1)
-                        {
-                            candidates[index(nx, ny)] = 2;
-                            region.push_back({nx, ny});
-                        }
-            }
-            // A tiny patch of alternating alpha inside a boot is not a plate, while narrow foot plates span ~4-5 px.
-            constexpr int minimumPatternSpan = 4;
-            if (firstY >= lastY || lastX - firstX < minimumPatternSpan) continue;
-            // Keep attached outlines beyond the resampling fringe of the plate.
-            constexpr int fringe = 5;
-            for (const auto [cx, cy] : region)
-                if (cx >= firstX - fringe && cx <= lastX + fringe && cy >= firstY - fringe && cy <= lastY + fringe)
-                    pixel(cx, cy)[3] = 0;
-        }
-}
-
 // Compute opaque alpha bounds and extract the white-mask alpha plane in a single pass.
 void analyzeRgbaAlpha(const SDL_Surface& surface, SDL_Rect* outBounds, std::vector<Uint8>* outAlpha)
 {
@@ -278,8 +183,7 @@ DecodedSpriteSurface finalizeDecodedSurface(SDL_Surface* raw, bool trimTranspare
         result.rgba.reset(raw);
     }
 
-    auto& rgba = *result.rgba;
-    if (fightSprite) removeFightFootHatch(rgba);
+    const auto& rgba = *result.rgba;
     if (hasColorKey && !fightSprite)
     {
         if (computeAlphaBounds) result.alphaBounds = {0, 0, rgba.w, rgba.h};
