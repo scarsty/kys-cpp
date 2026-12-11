@@ -12,7 +12,9 @@ class BattleSceneMapState
 {
 public:
     void initialize(int coordCount);
-    void loadBattlefield(const KysChess::ChessBattlefieldDefinition& battlefield);
+    void loadBattlefield(
+        const KysChess::ChessBattlefieldDefinition& battlefield,
+        KysChess::BiomeThemeOverride theme = KysChess::BiomeThemeOverride::None);
     void makeEarthTexture(int renderCenterX, int renderCenterY, bool extendedForPaper = false);
     bool ensurePaperEarthTexture(int renderCenterX, int renderCenterY);
     bool ensureClassicEarthTexture(int renderCenterX, int renderCenterY);

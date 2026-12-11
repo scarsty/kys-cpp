@@ -5,6 +5,10 @@
 #include "BiomeKit.h"
 #include "BattleMap.h"
 #include "BattleSceneRenderMath.h"
+#include "ChessApplicationSessionHost.h"
+#include "ChessGameSession.h"
+#include "ChessProgressionPlan.h"
+#include "ChessSubSceneCatalog.h"
 #include "ChessUiStyle.h"
 #include "Engine.h"
 #include "Font.h"
@@ -693,14 +697,61 @@ void LoadQueue::addTextureGroup(const std::string& label, const std::string& gro
 
 void preloadSubSceneAssets(int submapId)
 {
-    auto* submap = Save::getInstance()->getSubMapInfo(submapId);
+    auto* textureManager = TextureManager::getInstance();
+
+    int resolvedSubmapId = submapId;
+    if (KysChess::isChessHubSubMap(submapId))
+    {
+        const auto& session = KysChess::applicationChessSession();
+        const auto roadmap = KysChess::buildChessProgressionRoadmap(session.state(), session.content());
+        if (const auto* node = roadmap.currentNode())
+        {
+            resolvedSubmapId = KysChess::chessStageThemeInfo(node->theme).hubSubMapId;
+        }
+    }
+
+    auto preloadKitPacks = [&](const std::vector<KysChess::BiomeKitPack>& packs)
+    {
+        for (const auto pack : packs)
+        {
+            const std::string groupName(KysChess::biomeKitTextureGroup(pack));
+            if (textureManager->prepareTexture(groupName, -1, false) == Readiness::Ready)
+            {
+                auto* group = textureManager->getTextureGroup(groupName);
+                for (int id = 0; id < group->getTextureCount(); ++id)
+                {
+                    if (auto* tex = group->group_[id]; tex && tex->hasImage
+                        && textureManager->prepareTexture(*tex, false) == Readiness::Ready)
+                    {
+                        tex->load();
+                    }
+                }
+            }
+        }
+    };
+
+    if (KysChess::isCustomChessHubSubMap(resolvedSubmapId))
+    {
+        for (int pic = 2501; pic < 2501 + 28; ++pic)
+        {
+            preloadTexture("smap", pic);
+        }
+        auto plan = KysChess::buildCustomChessHubPlan(resolvedSubmapId);
+        if (!std::ranges::contains(plan.requiredPacks, KysChess::BiomeKitPack::ChessHubs))
+        {
+            plan.requiredPacks.push_back(KysChess::BiomeKitPack::ChessHubs);
+        }
+        preloadKitPacks(plan.requiredPacks);
+        return;
+    }
+
+    auto* submap = Save::getInstance()->getSubMapInfo(resolvedSubmapId);
     if (!submap)
     {
         return;
     }
 
-    auto* textureManager = TextureManager::getInstance();
-    const bool kitMap = KysChess::hasBiomeKitSubMap(submapId);
+    const bool kitMap = KysChess::hasBiomeKitSubMap(resolvedSubmapId);
 
     std::unordered_set<int> smapIds;
     smapIds.reserve(SUBMAP_COORD_COUNT * 3);
@@ -723,7 +774,7 @@ void preloadSubSceneAssets(int submapId)
             if (event)
             {
                 int eventPic = event->CurrentPic / 2;
-                if (eventPic > 0 && !KysChess::resolveSubMapEventBiomeKitSprite(submapId, eventPic).valid())
+                if (eventPic > 0 && !KysChess::resolveSubMapEventBiomeKitSprite(resolvedSubmapId, eventPic).valid())
                 {
                     smapIds.insert(eventPic);
                 }
@@ -736,22 +787,7 @@ void preloadSubSceneAssets(int submapId)
         preloadTexture("smap", id);
     }
 
-    for (const auto pack : KysChess::requiredBiomeKitPacksForSubMap(submapId))
-    {
-        const std::string groupName(KysChess::biomeKitTextureGroup(pack));
-        if (textureManager->prepareTexture(groupName, -1, false) == Readiness::Ready)
-        {
-            auto* group = textureManager->getTextureGroup(groupName);
-            for (int id = 0; id < group->getTextureCount(); ++id)
-            {
-                if (auto* tex = group->group_[id]; tex && tex->hasImage
-                    && textureManager->prepareTexture(*tex, false) == Readiness::Ready)
-                {
-                    tex->load();
-                }
-            }
-        }
-    }
+    preloadKitPacks(KysChess::requiredBiomeKitPacksForSubMap(resolvedSubmapId));
 }
 
 Loading::Loading(UiFlow& ui, std::string message) : prompt_(std::move(message)), presentation_(ui.open(prompt_))

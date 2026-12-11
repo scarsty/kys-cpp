@@ -179,6 +179,7 @@ private:
     EquipmentPopover* equipmentPopover_{ };
     UiRegion* popoverShield_{ };
     int dismissedPopoverId_ = -1;
+    UiRect roadmap_{ };
     UiRect team_{ };
     UiRect bench_{ };
     UiRect shop_{ };
@@ -222,6 +223,7 @@ private:
 
     void rebuild(std::string focus = { });
     void header();
+    void progressionStrip();
     void roster();
     void shop();
     void inspector();

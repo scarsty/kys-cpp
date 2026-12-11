@@ -279,6 +279,7 @@ if(BUILD_TESTING)
     "${KYS_ROOT}/tests/ChessGuiSessionParityUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessBattlePlannerUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessBattleGuiHeadlessParityUnitTests.cpp"
+    "${KYS_ROOT}/tests/ChessProgressionPlanUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessProgressionRulesUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessPreparedBattleAnalysisUnitTests.cpp"
     "${KYS_ROOT}/tests/ChessPvpUnitTests.cpp"

@@ -13,8 +13,14 @@
 class BattleAtmosphereRenderer
 {
 public:
-    void configure(const KysChess::ChessBattlefieldDefinition& battlefield);
-    void configureSubMap(int submapId);
+    void configure(
+        const KysChess::ChessBattlefieldDefinition& battlefield,
+        KysChess::BiomeThemeOverride theme = KysChess::BiomeThemeOverride::None,
+        bool milestone = false);
+    void configureSubMap(
+        int submapId,
+        KysChess::BiomeThemeOverride theme = KysChess::BiomeThemeOverride::None,
+        bool milestone = false);
     KysChess::BattleAtmospherePreset preset() const { return profile_.preset; }
     const KysChess::BattleSunLight& sunLight() const { return profile_.sun; }
     void setSunLight(KysChess::BattleSunLight sun) { profile_.sun = sun; }

@@ -4,6 +4,7 @@
 #include "ChessGuiSavePolicy.h"
 #include "ChessGuiSessionAdapter.h"
 #include "ChessPresentationHelpers.h"
+#include "ChessSubSceneCatalog.h"
 #include "GameUtil.h"
 #include "Talk.h"
 #include "Save.h"
@@ -106,7 +107,7 @@ SceneEntry ChessModHook::startNewGame(Difficulty difficulty, ChessTalentId talen
 
 UiTask<bool> ChessMod::interact(UiFlow& ui, int submap_id)
 {
-    if (submap_id == MOD_SCENE_ID)
+    if (isChessHubSubMap(submap_id))
     {
         co_await showContextMenu(ui);
         co_return true;
@@ -151,7 +152,7 @@ UiTask<bool> ChessMod::onSubSceneEntrance(UiFlow& ui, int submap_id)
 
 bool ChessMod::blockExit(int submap_id) const
 {
-    return submap_id == MOD_SCENE_ID;
+    return isChessHubSubMap(submap_id);
 }
 
 UiTask<void> ChessMod::showContextMenu(UiFlow& ui)

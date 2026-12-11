@@ -142,6 +142,7 @@
     <ClCompile Include="ChessContextMenu.cpp" />
     <ClCompile Include="ChessGuiSessionAdapter.cpp" />
     <ClCompile Include="ChessPreparationScreen.cpp" />
+    <ClCompile Include="ChessProgressionScreen.cpp" />
     <ClCompile Include="ChessSelectionScreen.cpp" />
     <ClCompile Include="ChessBattleOverview.cpp" />
     <ClCompile Include="ChessPresentationHelpers.cpp" />
@@ -241,6 +242,7 @@
     <ClInclude Include="ChessStandaloneBattle.h" />
     <ClInclude Include="ChessPreparationModel.h" />
     <ClInclude Include="ChessPreparationScreen.h" />
+    <ClInclude Include="ChessProgressionScreen.h" />
     <ClInclude Include="ChessUiCommon.h" />
     <ClInclude Include="ChessUiStyle.h" />
     <ClInclude Include="ChessRewardLineupModel.h" />

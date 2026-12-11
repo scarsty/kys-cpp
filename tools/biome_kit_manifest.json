@@ -73,6 +73,16 @@
         "bank_earth": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
         "bank_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg"
       }
+    },
+    "kit-chess-hubs": {
+      "output_zip": "work/game-dev/resource/kit-chess-hubs.zip",
+      "sources": {
+        "hub_stations_2x2": "../asset-sources/biome-kits/chess_hubs/hub_stations_2x2.jpg",
+        "hub_landmarks_2x2": "../asset-sources/biome-kits/chess_hubs/hub_landmarks_2x2.jpg",
+        "water": "../asset-sources/biome-kits/riverside/river_water.png",
+        "bank_earth": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_earth.jpg",
+        "bank_grass": "../asset-sources/biome-kits/shared_nature/ground_semi_realistic_grass.jpg"
+      }
     }
   }
 }

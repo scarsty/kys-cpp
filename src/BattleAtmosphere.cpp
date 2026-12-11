@@ -50,7 +50,8 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         {
             return ShadowCasterKind::LowWall;
         }
-        if (ref.spriteId >= PalaceKitSprite::kBrazier && ref.spriteId <= PalaceKitSprite::kThroneXFront)
+        if ((ref.spriteId >= PalaceKitSprite::kBrazier && ref.spriteId <= PalaceKitSprite::kThroneXFront)
+            || ref.spriteId == PalaceKitSprite::kStoneLionSw)
         {
             return ShadowCasterKind::Prop;
         }
@@ -85,7 +86,7 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
         {
             return ShadowCasterKind::Tree;
         }
-        if ((ref.spriteId >= SectKitSprite::kCottageBed && ref.spriteId <= SectKitSprite::kStoneStool)
+        if ((ref.spriteId >= SectKitSprite::kCottageBed && ref.spriteId <= SectKitSprite::kSuXinghe)
             || ref.spriteId == SectKitSprite::kBronzeCauldron
             || ref.spriteId == SectKitSprite::kWarBanner
             || ref.spriteId == SectKitSprite::kWarBannerFlip
@@ -110,6 +111,10 @@ ShadowCasterKind classifyShadowCaster(BiomeKitSpriteRef ref)
             return ShadowCasterKind::TallWall;
         }
         return ShadowCasterKind::None;
+    case BiomeKitPack::ChessHubs:
+        return (ref.spriteId >= 0 && ref.spriteId <= ChessHubKitSprite::kSanctumAltar)
+            ? ShadowCasterKind::Prop
+            : ShadowCasterKind::None;
     case BiomeKitPack::Riverside:
     case BiomeKitPack::None:
         return ShadowCasterKind::None;
@@ -461,18 +466,108 @@ std::array<int, 3> BattleSunLight::directionKey() const
     return { quantize(direction_.x), quantize(direction_.y), quantize(direction_.z) };
 }
 
-BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(const ChessBattlefieldDefinition& battlefield)
+BattleAtmosphereProfile applyThemeAtmosphere(
+    BattleAtmosphereProfile p,
+    BiomeThemeOverride theme,
+    bool milestone)
 {
+    switch (theme)
+    {
+    case BiomeThemeOverride::SpringBamboo:
+        p.sun = { 188.0f, 57.0f };
+        p.preset = BattleAtmospherePreset::BambooHermitage;
+        p.weather = BattleWeatherKind::ForestLeaves;
+        p.cloudSunColor = { 255, 253, 244, 255 };
+        p.cloudShadeColor = { 186, 204, 214, 255 };
+        p.sunShaftColor = { 252, 246, 206, 255 };
+        p.particleCount = 24;
+        break;
+    case BiomeThemeOverride::JiangnanRiverside:
+        p.sun = { 188.0f, 48.0f };
+        p.preset = BattleAtmospherePreset::MistyMountainRain;
+        p.weather = BattleWeatherKind::MountainMistRain;
+        p.cloudSunColor = { 244, 252, 250, 255 };
+        p.cloudShadeColor = { 174, 196, 208, 255 };
+        p.sunShaftColor = { 222, 244, 246, 255 };
+        p.particleCount = 34;
+        break;
+    case BiomeThemeOverride::SongshanAutumn:
+        p.sun = { 193.0f, 30.0f };
+        p.preset = BattleAtmospherePreset::SunsetRidge;
+        p.weather = BattleWeatherKind::ForestLeaves;
+        p.castShadowColor = { 30, 18, 36, 255 };
+        p.cloudSunColor = { 255, 242, 216, 255 };
+        p.cloudShadeColor = { 202, 180, 186, 255 };
+        p.sunShaftColor = { 255, 210, 146, 255 };
+        p.sunShaftAlpha = 28;
+        p.particleCount = 38;
+        break;
+    case BiomeThemeOverride::SnowPeak:
+        p.sun = { 198.0f, 58.0f };
+        p.preset = BattleAtmospherePreset::SnowMountain;
+        p.weather = BattleWeatherKind::SnowFlurries;
+        p.castShadowColor = { 24, 46, 92, 255 };
+        p.cloudSunColor = { 255, 255, 255, 255 };
+        p.cloudShadeColor = { 188, 208, 238, 255 };
+        p.sunShaftColor = { 222, 240, 255, 255 };
+        p.particleCount = 52;
+        break;
+    case BiomeThemeOverride::PalaceFinale:
+        p.sun = { 190.0f, 22.0f };
+        p.preset = BattleAtmospherePreset::SunsetRidge;
+        p.weather = BattleWeatherKind::TempleIncense;
+        p.castShadowColor = { 34, 14, 28, 255 };
+        p.cloudSunColor = { 255, 234, 204, 255 };
+        p.cloudShadeColor = { 196, 162, 178, 255 };
+        p.sunShaftColor = { 255, 192, 128, 255 };
+        p.sunShaftAlpha = 34;
+        p.aerialRayAlpha = 28;
+        p.particleCount = 36;
+        break;
+    case BiomeThemeOverride::SanctumGauntlet:
+        p.sun = { 182.0f, 24.0f };
+        p.preset = BattleAtmospherePreset::TreasureCavern;
+        p.weather = BattleWeatherKind::CavernDust;
+        p.castShadowColor = { 20, 12, 32, 255 };
+        p.cloudSunColor = { 226, 204, 230, 255 };
+        p.cloudShadeColor = { 142, 126, 162, 255 };
+        p.sunShaftColor = { 255, 178, 118, 255 };
+        p.sunShaftAlpha = 24;
+        p.particleCount = 42;
+        break;
+    case BiomeThemeOverride::None:
+        break;
+    }
+
+    if (milestone)
+    {
+        p.sun = { 192.0f, std::min(p.sun.elevationDegrees(), 26.0f) };
+        p.sunShaftColor = { 255, 196, 132, 255 };
+        p.sunShaftAlpha = static_cast<std::uint8_t>(std::min(255, static_cast<int>(p.sunShaftAlpha) + 10));
+        p.cloudSunColor = { 255, 232, 202, 255 };
+    }
+    return p;
+}
+
+BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(
+    const ChessBattlefieldDefinition& battlefield,
+    BiomeThemeOverride theme,
+    bool milestone)
+{
+    BattleAtmosphereProfile p;
     switch (battlefield.biomeArchetype)
     {
     case ChessBattlefieldBiomeArchetype::MountainCave:
-        return profileForBattlefield(16);
+        p = profileForBattlefield(16);
+        break;
     case ChessBattlefieldBiomeArchetype::PalaceCourtyard:
-        return profileForBattlefield(23);
+        p = profileForBattlefield(23);
+        break;
     case ChessBattlefieldBiomeArchetype::Auto:
-        return profileForBattlefield(battlefield.id);
+        p = profileForBattlefield(battlefield.id);
+        break;
     }
-    return profileForBattlefield(battlefield.id);
+    return applyThemeAtmosphere(p, theme, milestone);
 }
 
 BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldId)
@@ -629,7 +724,10 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(int battlefieldI
     return p;
 }
 
-BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(int submapId)
+BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(
+    int submapId,
+    BiomeThemeOverride theme,
+    bool milestone)
 {
     BattleAtmosphereProfile p = profileForBattlefield(24);
     if (submapId == 53)
@@ -648,7 +746,7 @@ BattleAtmosphereProfile BattleAtmosphere::profileForSubMap(int submapId)
         p.aerialRayCount = 4;
         p.particleCount = 22;
     }
-    return p;
+    return applyThemeAtmosphere(p, theme, milestone);
 }
 
 BattleAtmosphereDynamicState BattleAtmosphere::evaluateDynamicState(

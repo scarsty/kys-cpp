@@ -472,8 +472,14 @@ public:
     }
 
     static BattleAtmosphereProfile profileForBattlefield(int battlefieldId);
-    static BattleAtmosphereProfile profileForBattlefield(const ChessBattlefieldDefinition& battlefield);
-    static BattleAtmosphereProfile profileForSubMap(int submapId);
+    static BattleAtmosphereProfile profileForBattlefield(
+        const ChessBattlefieldDefinition& battlefield,
+        BiomeThemeOverride theme = BiomeThemeOverride::None,
+        bool milestone = false);
+    static BattleAtmosphereProfile profileForSubMap(
+        int submapId,
+        BiomeThemeOverride theme = BiomeThemeOverride::None,
+        bool milestone = false);
     static BattleAtmosphereDynamicState evaluateDynamicState(
         const BattleAtmosphereProfile& profile,
         double timeSeconds);

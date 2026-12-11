@@ -23,12 +23,14 @@ void BattleSceneMapState::initialize(int coordCount)
     buildingLayer_.resize(coordCount_);
 }
 
-void BattleSceneMapState::loadBattlefield(const KysChess::ChessBattlefieldDefinition& battlefield)
+void BattleSceneMapState::loadBattlefield(
+    const KysChess::ChessBattlefieldDefinition& battlefield,
+    KysChess::BiomeThemeOverride theme)
 {
     assert(coordCount_ > 0);
     assert(battlefield.layers.size() == static_cast<std::size_t>(2 * coordCount_ * coordCount_));
     earth_extended_for_paper_ = false;
-    biome_kit_plan_ = KysChess::resolveBattlefieldBiomeKit(battlefield).value();
+    biome_kit_plan_ = KysChess::resolveBattlefieldBiomeKit(battlefield, theme).value();
     for (int x = 0; x < coordCount_; ++x)
     {
         for (int y = 0; y < coordCount_; ++y)

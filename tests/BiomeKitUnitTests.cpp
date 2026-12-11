@@ -634,10 +634,11 @@ TEST_CASE("BiomeKit resolves snow, cave, sect walls, Shaolin plaque, and Emei ha
         CHECK(hasBiomeKitSubMap(53));
         CHECK_FALSE(hasBiomeKitSubMap(0));
         const auto packs53 = requiredBiomeKitPacksForSubMap(53);
-        REQUIRE(packs53.size() == 3);
+        REQUIRE(packs53.size() == 4);
         CHECK(packs53[0] == BiomeKitPack::PalaceEstate);
         CHECK(packs53[1] == BiomeKitPack::SharedNature);
         CHECK(packs53[2] == BiomeKitPack::MountainSect);
+        CHECK(packs53[3] == BiomeKitPack::ChessHubs);
 
         std::vector<std::int16_t> earth(kCells, 0);
         std::vector<std::int16_t> bldg(kCells, 0);

@@ -11,9 +11,9 @@ namespace KysChess
 namespace
 {
 
-const std::array<std::string, 7> kTextureGroups{
+const std::array<std::string, 8> kTextureGroups{
     "", "kit-palace-estate", "kit-shared-nature", "kit-mountain-sect",
-    "kit-snow-mountain", "kit-mountain-cave", "kit-riverside"
+    "kit-snow-mountain", "kit-mountain-cave", "kit-riverside", "kit-chess-hubs"
 };
 
 constexpr int kGrid = BiomeKitScenePlan::kGridSize;
@@ -293,7 +293,8 @@ bool isBiomeKitTextureGroup(std::string_view group)
         || group == "kit-mountain-sect"
         || group == "kit-snow-mountain"
         || group == "kit-mountain-cave"
-        || group == "kit-riverside";
+        || group == "kit-riverside"
+        || group == "kit-chess-hubs";
 }
 
 bool validateBiomeKitSchemaContent(std::string_view content)
@@ -355,6 +356,19 @@ BiomeKitSpriteRef remapPeriodicBiomeKitGround(BiomeKitSpriteRef ref, int tx, int
             const int x = (ref.spriteId - RiversideKitSprite::kGroundBlendBase) % kGrid;
             const int edgeY = (ty < 0 ? 0 : kGrid - 4) + periodic / 4;
             return { ref.pack, RiversideKitSprite::kGroundBlendBase + idx(x, edgeY) };
+        }
+        break;
+    case BiomeKitPack::ChessHubs:
+        if (ref.spriteId >= ChessHubKitSprite::kRiverbankBlendBase
+            && ref.spriteId < ChessHubKitSprite::kRiverbankBlendBase
+                + ChessHubKitSprite::kRiverbankBlendRows * ChessHubKitSprite::kRiverbankBlendCols)
+        {
+            const int row = (ref.spriteId - ChessHubKitSprite::kRiverbankBlendBase)
+                / ChessHubKitSprite::kRiverbankBlendCols;
+            const int col = ((tx % ChessHubKitSprite::kRiverbankBlendCols)
+                + ChessHubKitSprite::kRiverbankBlendCols)
+                % ChessHubKitSprite::kRiverbankBlendCols;
+            return { ref.pack, ChessHubKitSprite::kRiverbankBlendBase + row * ChessHubKitSprite::kRiverbankBlendCols + col };
         }
         break;
     case BiomeKitPack::None:
@@ -453,7 +467,7 @@ std::vector<BiomeKitPack> requiredBiomeKitPacksForSubMap(int submapId)
 {
     if (submapId == 53)
     {
-        return { BiomeKitPack::PalaceEstate, BiomeKitPack::SharedNature, BiomeKitPack::MountainSect };
+        return { BiomeKitPack::PalaceEstate, BiomeKitPack::SharedNature, BiomeKitPack::MountainSect, BiomeKitPack::ChessHubs };
     }
     return {};
 }
@@ -477,7 +491,9 @@ BiomeKitSpriteRef resolveSubMapEventBiomeKitSprite(int submapId, int eventPicTil
     }
 }
 
-std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefieldDefinition& battlefield)
+std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
+    const ChessBattlefieldDefinition& battlefield,
+    BiomeThemeOverride theme)
 {
     if (!hasBiomeKitBattlefield(battlefield))
     {
@@ -1556,6 +1572,208 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefie
             {
                 plan.cells[cell].foregroundPrimary = ref;
                 plan.cells[cell].occupied = true;
+            }
+        }
+    }
+
+    if (theme != BiomeThemeOverride::None)
+    {
+        auto addPack = [&](BiomeKitPack pack)
+        {
+            if (pack != BiomeKitPack::None && !std::ranges::contains(plan.requiredPacks, pack))
+            {
+                plan.requiredPacks.push_back(pack);
+            }
+        };
+        auto isTreeRef = [](BiomeKitSpriteRef ref) -> bool
+        {
+            if (ref.pack == BiomeKitPack::SharedNature)
+            {
+                return (ref.spriteId >= NatureKitSprite::kTreePine && ref.spriteId <= NatureKitSprite::kTreeBamboo)
+                    || (ref.spriteId >= NatureKitSprite::kTreeBambooArch && ref.spriteId <= NatureKitSprite::kTreeBambooBushFlip);
+            }
+            if (ref.pack == BiomeKitPack::MountainSect)
+            {
+                return ref.spriteId == SectKitSprite::kTreeBroadleaf
+                    || ref.spriteId == SectKitSprite::kTreeBroadleafFlip
+                    || ref.spriteId == SectKitSprite::kTreeGinkgo
+                    || ref.spriteId == SectKitSprite::kTreeGinkgoFlip;
+            }
+            if (ref.pack == BiomeKitPack::SnowMountain)
+            {
+                return ref.spriteId >= SnowKitSprite::kTreeSpruce && ref.spriteId <= SnowKitSprite::kTreeHemlockFlip;
+            }
+            return ref.pack == BiomeKitPack::PalaceEstate && ref.spriteId == PalaceKitSprite::kPineDwarf;
+        };
+        auto isBoulderRef = [](BiomeKitSpriteRef ref) -> bool
+        {
+            return ref.pack == BiomeKitPack::SharedNature
+                && ref.spriteId >= NatureKitSprite::kBoulderGrey
+                && ref.spriteId <= NatureKitSprite::kTaihuRock;
+        };
+        auto isSoilTransitionOverlay = [](BiomeKitSpriteRef ref) -> bool
+        {
+            if (ref.pack == BiomeKitPack::SharedNature)
+            {
+                return ref.spriteId >= NatureKitSprite::kDirtOnGrassBlobBase
+                    && ref.spriteId <= NatureKitSprite::kDecalSteppingStonesFlip;
+            }
+            if (ref.pack == BiomeKitPack::MountainSect)
+            {
+                return ref.spriteId >= SectKitSprite::kLoamOnGrassBlobBase
+                    && ref.spriteId <= SectKitSprite::kGrassOnLoamStraightAltBase + 3;
+            }
+            return false;
+        };
+        auto remapTree = [&](BiomeKitSpriteRef ref, int x, int y) -> BiomeKitSpriteRef
+        {
+            if (!isTreeRef(ref))
+            {
+                return ref;
+            }
+            const int h = (x * 7 + y * 13) & 7;
+            switch (theme)
+            {
+            case BiomeThemeOverride::SpringBamboo:
+                addPack(BiomeKitPack::SharedNature);
+                return { BiomeKitPack::SharedNature,
+                    h < 3 ? NatureKitSprite::kTreeBamboo : h < 6 ? NatureKitSprite::kTreePine : NatureKitSprite::kTreeCypress };
+            case BiomeThemeOverride::JiangnanRiverside:
+                if (h < 4)
+                {
+                    addPack(BiomeKitPack::MountainSect);
+                    return { BiomeKitPack::MountainSect,
+                        (h % 2 == 0) ? SectKitSprite::kTreeBroadleaf : SectKitSprite::kTreeBroadleafFlip };
+                }
+                addPack(BiomeKitPack::SharedNature);
+                return { BiomeKitPack::SharedNature,
+                    (h % 2 == 0) ? NatureKitSprite::kTreeBamboo : NatureKitSprite::kTreeCypress };
+            case BiomeThemeOverride::SongshanAutumn:
+                if (h < 5)
+                {
+                    addPack(BiomeKitPack::MountainSect);
+                    return { BiomeKitPack::MountainSect,
+                        (h % 2 == 0) ? SectKitSprite::kTreeGinkgo : SectKitSprite::kTreeGinkgoFlip };
+                }
+                addPack(BiomeKitPack::SharedNature);
+                return { BiomeKitPack::SharedNature, NatureKitSprite::kTreeMaple };
+            case BiomeThemeOverride::SnowPeak:
+                addPack(BiomeKitPack::SnowMountain);
+                switch (h % 6)
+                {
+                case 0: return { BiomeKitPack::SnowMountain, SnowKitSprite::kTreeSpruce };
+                case 1: return { BiomeKitPack::SnowMountain, SnowKitSprite::kTreeSpruceFlip };
+                case 2: return { BiomeKitPack::SnowMountain, SnowKitSprite::kTreeSnowPine };
+                case 3: return { BiomeKitPack::SnowMountain, SnowKitSprite::kTreeSnowPineFlip };
+                case 4: return { BiomeKitPack::SnowMountain, SnowKitSprite::kTreeHemlock };
+                default: return { BiomeKitPack::SnowMountain, SnowKitSprite::kTreeHemlockFlip };
+                }
+            case BiomeThemeOverride::PalaceFinale:
+                if (h < 3)
+                {
+                    addPack(BiomeKitPack::SharedNature);
+                    return { BiomeKitPack::SharedNature, NatureKitSprite::kTreeMaple };
+                }
+                if (h < 6)
+                {
+                    addPack(BiomeKitPack::MountainSect);
+                    return { BiomeKitPack::MountainSect,
+                        (h % 2 == 0) ? SectKitSprite::kTreeGinkgo : SectKitSprite::kTreeGinkgoFlip };
+                }
+                addPack(BiomeKitPack::SharedNature);
+                return { BiomeKitPack::SharedNature, NatureKitSprite::kTreePine };
+            case BiomeThemeOverride::SanctumGauntlet:
+                addPack(BiomeKitPack::SharedNature);
+                return { BiomeKitPack::SharedNature,
+                    h < 4 ? NatureKitSprite::kTreeCypress : h < 6 ? NatureKitSprite::kTreePine : NatureKitSprite::kTreeMaple };
+            case BiomeThemeOverride::None:
+                return ref;
+            }
+            return ref;
+        };
+
+        for (int y = 0; y < kGrid; ++y)
+        {
+            for (int x = 0; x < kGrid; ++x)
+            {
+                const int cellIndex = idx(x, y);
+                auto& cell = plan.cells[cellIndex];
+                const auto gk = groundKind[cellIndex];
+                const int periodic = (x & 3) + (y & 3) * 4;
+
+                // Pure-visual floor reskinning: never alter water, bridges, carpets, cave rock, or cell.occupied.
+                const bool isOutdoorNatural = (gk == GroundKind::Grass || gk == GroundKind::Dirt || gk == GroundKind::Loam || gk == GroundKind::Snow);
+                const bool isStoneFloor = (gk == GroundKind::Courtyard || gk == GroundKind::Bluestone || gk == GroundKind::TempleStone || gk == GroundKind::GraniteRidge);
+                if (!mountainCave && !riverside)
+                {
+                    switch (theme)
+                    {
+                    case BiomeThemeOverride::SpringBamboo:
+                        if (gk == GroundKind::Snow || gk == GroundKind::Loam)
+                        {
+                            addPack(BiomeKitPack::SharedNature);
+                            cell.ground = { BiomeKitPack::SharedNature, NatureKitSprite::kGroundGrassBase + periodic };
+                            if (isSoilTransitionOverlay(cell.groundOverlay)) cell.groundOverlay = {};
+                        }
+                        break;
+                    case BiomeThemeOverride::SongshanAutumn:
+                        if (gk == GroundKind::Grass || gk == GroundKind::Snow)
+                        {
+                            if (((x * 19 + y * 37) % 13) == 0 && !cell.occupied && !cell.groundSecondaryOverlay.valid())
+                            {
+                                addPack(BiomeKitPack::SharedNature);
+                                cell.groundSecondaryOverlay = { BiomeKitPack::SharedNature, NatureKitSprite::kDecalFallenLeaves };
+                            }
+                        }
+                        if (gk == GroundKind::Bluestone || gk == GroundKind::Courtyard)
+                        {
+                            addPack(BiomeKitPack::MountainSect);
+                            cell.ground = { BiomeKitPack::MountainSect, SectKitSprite::kGroundTempleStoneBase + periodic };
+                        }
+                        break;
+                    case BiomeThemeOverride::SnowPeak:
+                        if (isOutdoorNatural)
+                        {
+                            addPack(BiomeKitPack::SnowMountain);
+                            cell.ground = { BiomeKitPack::SnowMountain, SnowKitSprite::kGroundSnowBase + periodic };
+                            if (isSoilTransitionOverlay(cell.groundOverlay)) cell.groundOverlay = {};
+                            if (isSoilTransitionOverlay(cell.groundSecondaryOverlay)) cell.groundSecondaryOverlay = {};
+                        }
+                        break;
+                    case BiomeThemeOverride::PalaceFinale:
+                        if (isStoneFloor || gk == GroundKind::Dirt)
+                        {
+                            addPack(BiomeKitPack::PalaceEstate);
+                            cell.ground = { BiomeKitPack::PalaceEstate, PalaceKitSprite::kGroundCourtyardBase + periodic };
+                            if (isSoilTransitionOverlay(cell.groundOverlay)) cell.groundOverlay = {};
+                        }
+                        break;
+                    case BiomeThemeOverride::SanctumGauntlet:
+                        if (isOutdoorNatural || isStoneFloor)
+                        {
+                            addPack(BiomeKitPack::MountainCave);
+                            cell.ground = { BiomeKitPack::MountainCave, CaveKitSprite::kGroundCaveFloorBase + periodic };
+                            if (isSoilTransitionOverlay(cell.groundOverlay)) cell.groundOverlay = {};
+                            if (isSoilTransitionOverlay(cell.groundSecondaryOverlay)) cell.groundSecondaryOverlay = {};
+                        }
+                        break;
+                    case BiomeThemeOverride::JiangnanRiverside:
+                    case BiomeThemeOverride::None:
+                        break;
+                    }
+                }
+
+                // Pure-visual tree & boulder reskinning (including Riverside banks!).
+                cell.foregroundPrimary = remapTree(cell.foregroundPrimary, x, y);
+                cell.foregroundSecondary = remapTree(cell.foregroundSecondary, x, y);
+                if (theme == BiomeThemeOverride::SnowPeak && isBoulderRef(cell.foregroundPrimary))
+                {
+                    addPack(BiomeKitPack::SnowMountain);
+                    cell.foregroundPrimary = {
+                        BiomeKitPack::SnowMountain,
+                        ((x + y) % 2 == 0) ? SnowKitSprite::kBoulderLarge : SnowKitSprite::kBoulderMedium,
+                    };
+                }
             }
         }
     }

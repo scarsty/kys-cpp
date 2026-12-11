@@ -34,7 +34,10 @@ UiTask<bool> loadGame(UiFlow& ui, int slot)
             if (sub_scene)
             {
                 sub_scene->forceJumpSubScene(save->InSubMap, save->SubMapX, save->SubMapY);
-                sub_scene->setTowards(save->FaceTowards);
+                if (sub_scene->getMapId() == save->InSubMap)
+                {
+                    sub_scene->setTowards(save->FaceTowards);
+                }
             }
             else
             {
@@ -68,7 +71,7 @@ void saveGame(UiFlow& ui, int slot)
     if (sub_scene)
     {
         sub_scene->getManPosition(save->SubMapX, save->SubMapY);
-        save->InSubMap = sub_scene->getMapInfo()->ID;
+        save->InSubMap = sub_scene->getMapId();
         save->FaceTowards = sub_scene->getTowards();
     }
     else

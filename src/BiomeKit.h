@@ -33,6 +33,18 @@ enum class BiomeKitPack : std::uint8_t
     SnowMountain,
     MountainCave,
     Riverside,
+    ChessHubs,
+};
+
+enum class BiomeThemeOverride : std::uint8_t
+{
+    None,
+    SpringBamboo,
+    JiangnanRiverside,
+    SongshanAutumn,
+    SnowPeak,
+    PalaceFinale,
+    SanctumGauntlet,
 };
 
 const std::string& biomeKitTextureGroup(BiomeKitPack pack);
@@ -96,6 +108,7 @@ inline constexpr int kTeaTableXFront = 224;
 inline constexpr int kThroneXBack = 225;
 inline constexpr int kThroneXFront = 226;
 inline constexpr int kWallFinial = 227;
+inline constexpr int kStoneLionSw = 228;
 inline constexpr int kPaperIntWallSide = 240;
 inline constexpr int kPaperIntDoorSide = 241;
 inline constexpr int kPaperPillarSide = 242;
@@ -239,6 +252,21 @@ inline constexpr int kWaterMotionBase = 4160; // Add 16 * wet-corner mask (NW/NE
 inline constexpr int kWaterMotionEnd = kWaterMotionBase + 16 * 16;
 }    // namespace RiversideKitSprite
 
+namespace ChessHubKitSprite
+{
+inline constexpr int kNeigongStele = 0;       // Carved martial-arts inscription stele & incense censer
+inline constexpr int kForgeAnvil = 1;         // Outdoor blacksmith forge hearth, anvil & sword rack
+inline constexpr int kDivineStall = 2;        // Ornate rosewood treasure display table & lantern
+inline constexpr int kMilestoneDrumStand = 3; // Grand war drum with twin crimson-gold silk banners
+inline constexpr int kRiversideBoat = 4;      // Jiangnan arched-canopy ferry boat
+inline constexpr int kSectGongStand = 5;      // Vermilion martial tournament bronze gong stand
+inline constexpr int kSnowCampfire = 6;       // Alpine stone-ringed outpost campfire & kettle
+inline constexpr int kSanctumAltar = 7;       // Ancient obsidian sanctum ritual fire brazier-altar
+inline constexpr int kRiverbankBlendBase = 16; // 16..39 (3 rows y=23..25 x 8 cols seamless meandering bank)
+inline constexpr int kRiverbankBlendRows = 3;
+inline constexpr int kRiverbankBlendCols = 8;
+}    // namespace ChessHubKitSprite
+
 struct BiomeKitSpriteRef
 {
     BiomeKitPack pack = BiomeKitPack::None;
@@ -290,7 +318,9 @@ bool hasBiomeKitBattlefield(int battlefieldId);
 bool hasBiomeKitBattlefield(const ChessBattlefieldDefinition& battlefield);
 std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(int battlefieldId);
 std::vector<BiomeKitPack> requiredBiomeKitPacksForBattlefield(const ChessBattlefieldDefinition& battlefield);
-std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(const ChessBattlefieldDefinition& battlefield);
+std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
+    const ChessBattlefieldDefinition& battlefield,
+    BiomeThemeOverride theme = BiomeThemeOverride::None);
 
 // Main-mod subscenes (e.g. SubMap 53 Leigu Bamboo Hermitage) rendered via 2x HiDPI modular biome kits.
 bool hasBiomeKitSubMap(int submapId);

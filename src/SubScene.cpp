@@ -1,12 +1,16 @@
 #include "SubScene.h"
 #include "Audio.h"
 #include "ChessApplicationSessionHost.h"
+#include "ChessGameSession.h"
 #include "ChessModHook.h"
+#include "ChessProgressionPlan.h"
+#include "ChessSubSceneCatalog.h"
 #include "ChessUiCommon.h"
 #include "ChessUiStyle.h"
 #include "GameUtil.h"
 #include "MainScene.h"
 #include "Random.h"
+#include "ScenePreloader.h"
 #include "TextureManager.h"
 #include "UiFlow.h"
 #include "Weather.h"
@@ -46,7 +50,7 @@ SubScene::SubScene(SceneEntry entry)
     onShortcut(K_Q,
         [this](UiFlow ui) -> UiTask<void>
         {
-            if (submap_id_ == 53)
+            if (KysChess::isChessHubSubMap(submap_id_))
             {
                 co_await openQuickChessMenu(ui);
             }
@@ -55,8 +59,24 @@ SubScene::SubScene(SceneEntry entry)
     cloud_group_ = addChild<CloudGroup>();
     cloud_group_->init(2, COORD_COUNT * TILE_W * 2, COORD_COUNT * TILE_H * 2);
     setID(entry.mapId);
-    setManViewPosition(entry.position.x, entry.position.y);
-    setTowards(entry.facing);
+    if (submap_id_ != entry.mapId)
+    {
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+        {
+            setManViewPosition(hub->spawnPos.x, hub->spawnPos.y);
+            setTowards(Towards_RightUp);
+        }
+        else
+        {
+            setManViewPosition(entry.position.x, entry.position.y);
+            setTowards(entry.facing);
+        }
+    }
+    else
+    {
+        setManViewPosition(entry.position.x, entry.position.y);
+        setTowards(entry.facing);
+    }
 }
 
 SubScene::~SubScene()
@@ -66,22 +86,123 @@ SubScene::~SubScene()
 void SubScene::setID(int id)
 {
     submap_id_ = id;
+    applied_hub_fight_ = -1;
+    Audio::getInstance()->playMusic(KysChess::getRandomChessMusic());
+    if (KysChess::isCustomChessHubSubMap(submap_id_))
+    {
+        submap_info_ = nullptr;
+        exit_music_ = -1;
+        biome_kit_plan_ = KysChess::buildCustomChessHubPlan(submap_id_);
+        syncChessHubScene(false);
+        const auto* hub = KysChess::findChessHubScene(submap_id_);
+        LOG("Sub Scene {}, {}\n", submap_id_, hub ? hub->name : "ChessHub");
+        return;
+    }
+
     submap_info_ = Save::getInstance()->getSubMapInfo(submap_id_);
     assert(submap_info_);
     //submap_info_->ID = submap_id_;    // Workaround for potential ID mismatch in save data
     exit_music_ = submap_info_->ExitMusic;
-    Audio::getInstance()->playMusic(KysChess::getRandomChessMusic());
     constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
     biome_kit_plan_ = KysChess::resolveSubMapBiomeKit(
         submap_id_,
         { &submap_info_->LayerData(0, 0, 0), kLayerCells },
         { &submap_info_->LayerData(1, 0, 0), kLayerCells },
         { &submap_info_->LayerData(2, 0, 0), kLayerCells });
-    if (biome_kit_plan_)
+    if (KysChess::isChessHubSubMap(submap_id_))
+    {
+        syncChessHubScene(false);
+    }
+    else if (biome_kit_plan_)
     {
         atmosphere_.configureSubMap(submap_id_);
     }
-    LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
+    if (cloud_group_)
+    {
+        cloud_group_->setVisible(!biome_kit_plan_.has_value());
+    }
+    if (submap_info_)
+    {
+        LOG("Sub Scene {}, {}\n", submap_id_, submap_info_->Name);
+    }
+    else
+    {
+        const auto* hub = KysChess::findChessHubScene(submap_id_);
+        LOG("Sub Scene {}, {}\n", submap_id_, hub ? hub->name : "ChessHub");
+    }
+}
+
+void SubScene::syncChessHubScene(bool allowReposition)
+{
+    if (!KysChess::isChessHubSubMap(submap_id_))
+    {
+        return;
+    }
+    const auto& session = KysChess::applicationChessSession();
+    const auto roadmap = KysChess::buildChessProgressionRoadmap(session.state(), session.content());
+    const auto* nextNode = roadmap.currentNode();
+    const auto desiredTheme = nextNode ? nextNode->theme : KysChess::ChessStageThemeId::LeiguSpring;
+    const auto& themeInfo = KysChess::chessStageThemeInfo(desiredTheme);
+    const int desiredSubMapId = themeInfo.hubSubMapId;
+    if (desiredSubMapId == submap_id_
+        && applied_hub_fight_ == session.state().fight
+        && applied_hub_complete_ == roadmap.campaignComplete
+        && applied_hub_theme_ == desiredTheme
+        && biome_kit_plan_.has_value())
+    {
+        return;
+    }
+
+    const bool switchedHub = (desiredSubMapId != submap_id_);
+    submap_id_ = desiredSubMapId;
+    applied_hub_fight_ = session.state().fight;
+    applied_hub_complete_ = roadmap.campaignComplete;
+    applied_hub_theme_ = desiredTheme;
+
+    if (KysChess::isCustomChessHubSubMap(submap_id_))
+    {
+        submap_info_ = nullptr;
+        exit_music_ = -1;
+        biome_kit_plan_ = KysChess::buildCustomChessHubPlan(submap_id_);
+    }
+    else
+    {
+        submap_info_ = Save::getInstance()->getSubMapInfo(submap_id_);
+        assert(submap_info_);
+        exit_music_ = submap_info_->ExitMusic;
+        constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
+        biome_kit_plan_ = KysChess::resolveSubMapBiomeKit(
+            submap_id_,
+            { &submap_info_->LayerData(0, 0, 0), kLayerCells },
+            { &submap_info_->LayerData(1, 0, 0), kLayerCells },
+            { &submap_info_->LayerData(2, 0, 0), kLayerCells });
+    }
+
+    if (biome_kit_plan_)
+    {
+        KysChess::applyChessHubOverlays(*biome_kit_plan_, submap_id_, nextNode, roadmap.campaignComplete);
+        if (switchedHub)
+        {
+            ScenePreloader::preloadSubSceneAssets(submap_id_);
+        }
+        const bool milestone = nextNode && (nextNode->isMilestone || nextNode->isFinal) && !roadmap.campaignComplete;
+        atmosphere_.configureSubMap(submap_id_, themeInfo.battleBiomeTheme, milestone);
+    }
+    if (cloud_group_)
+    {
+        cloud_group_->setVisible(!biome_kit_plan_.has_value());
+    }
+
+    if (switchedHub && allowReposition)
+    {
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+        {
+            setManViewPosition(hub->spawnPos.x, hub->spawnPos.y);
+            setTowards(Towards_RightUp);
+            way_que_.clear();
+            setMouseEventPoint(-1, -1);
+        }
+    }
 }
 
 void SubScene::drawBackground()
@@ -155,7 +276,7 @@ void SubScene::drawBackground()
                 auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
                 p.x += x_;
                 p.y += y_;
-                const int bh = submap_info_->BuildingHeight(ix, iy) * rate;
+                const int bh = submap_info_ ? submap_info_->BuildingHeight(ix, iy) * rate : 0;
                 const int groundY = (bh > 2) ? (p.y - bh) : p.y;
                 const auto& cell = biome_kit_plan_->at(ix, iy);
                 if (auto* gTex = resolveKitTexture(cell.ground))
@@ -221,16 +342,16 @@ void SubScene::drawBackground()
                 auto p = getPositionOnRender(ix, iy, view_x_, view_y_);
                 p.x += x_;
                 p.y += y_;
-                const int bh = submap_info_->BuildingHeight(ix, iy) * rate;
+                const int bh = submap_info_ ? submap_info_->BuildingHeight(ix, iy) * rate : 0;
                 const int footY = p.y - bh;
                 const int animPhase = ix * 3 + iy * 5;
-                const auto* event = submap_info_->Event(ix, iy);
+                const auto* event = submap_info_ ? submap_info_->Event(ix, iy) : nullptr;
                 const int eventNum = event ? (event->CurrentPic / 2) : 0;
                 const auto eventKitRef = (eventNum > 0)
                     ? KysChess::resolveSubMapEventBiomeKitSprite(submap_id_, eventNum)
                     : KysChess::BiomeKitSpriteRef{};
                 TextureWarpper* kitEventTex = resolveKitTexture(eventKitRef);
-                const int bldgNum = submap_info_->Building(ix, iy) / 2;
+                const int bldgNum = submap_info_ ? (submap_info_->Building(ix, iy) / 2) : 0;
                 const bool eventReplacesBuilding = eventKitRef.valid() && (bldgNum == 1233 || bldgNum == 1234);
 
                 const auto& cell = biome_kit_plan_->at(ix, iy);
@@ -265,12 +386,15 @@ void SubScene::drawBackground()
             }
         }
         constexpr std::size_t kLayerCells = static_cast<std::size_t>(SUBMAP_COORD_COUNT) * SUBMAP_COORD_COUNT;
+        const std::span<const std::int16_t> buildingHeights = submap_info_
+            ? std::span<const std::int16_t>{ &submap_info_->LayerData(4, 0, 0), kLayerCells }
+            : std::span<const std::int16_t>{};
         atmosphere_.updateCastShadows(
             &*biome_kit_plan_,
             { view_x_, view_y_ },
             view_width_region_ + 2,
             view_sum_region_ + 4,
-            { &submap_info_->LayerData(4, 0, 0), kLayerCells },
+            buildingHeights,
             rate);
         atmosphere_.drawClassicGroundLighting(
             Engine::getInstance(), &*biome_kit_plan_, atmosBaseRect, atmosDstRect, sceneW, sceneH, atmosphereTimeSec, shadow_casters_);
@@ -335,8 +459,8 @@ void SubScene::drawBackground()
             if (!isOutLine(ix, iy))
             {
                 int rate = TILE_W / 18;
-                int bh = submap_info_->BuildingHeight(ix, iy) * rate;
-                int num = submap_info_->Earth(ix, iy) / 2;
+                int bh = submap_info_ ? submap_info_->BuildingHeight(ix, iy) * rate : 0;
+                int num = submap_info_ ? (submap_info_->Earth(ix, iy) / 2) : 0;
                 if (!biome_kit_plan_ && (GameUtil::isLegacyBrowser() || (num > 0 && bh > 2 && !earth_texture)))
                 {
                     textures->renderTexture("smap", num, p.x, p.y);
@@ -360,14 +484,14 @@ void SubScene::drawBackground()
                 TextureManager::RenderInfo kitLitInfo = litInfo;
                 kitLitInfo.animationPhase = ix * 3 + iy * 5;
 
-                auto event = submap_info_->Event(ix, iy);
+                auto event = submap_info_ ? submap_info_->Event(ix, iy) : nullptr;
                 const int event_num = event ? (event->CurrentPic / 2) : 0;
                 const auto eventKitRef = (event_num > 0)
                     ? KysChess::resolveSubMapEventBiomeKitSprite(submap_id_, event_num)
                     : KysChess::BiomeKitSpriteRef{};
                 TextureWarpper* kitEventTex = resolveKitTexture(eventKitRef);
 
-                num = submap_info_->Building(ix, iy) / 2;
+                num = submap_info_ ? (submap_info_->Building(ix, iy) / 2) : 0;
                 const bool eventReplacesBuilding = eventKitRef.valid() && (num == 1233 || num == 1234);
                 if (biome_kit_plan_ && !eventReplacesBuilding)
                 {
@@ -399,8 +523,8 @@ void SubScene::drawBackground()
                     }
                 }
                 // Decorations always render after actors and events to preserve original depth ordering.
-                num = submap_info_->Decoration(ix, iy) / 2;
-                if (num > 0)
+                num = submap_info_ ? (submap_info_->Decoration(ix, iy) / 2) : 0;
+                if (num > 0 && submap_info_)
                 {
                     const int decoY = p.y - submap_info_->DecorationHeight(ix, iy) * rate;
                     TextureWarpper* decoKitTex = biome_kit_plan_
@@ -431,7 +555,7 @@ void SubScene::drawBackground()
     Engine::getInstance()->renderTextureToMain("scene");
     Weather::getInstance()->draw();
 
-    if (submap_id_ == 53 && isInputOwner())
+    if (KysChess::isChessHubSubMap(submap_id_) && isInputOwner())
     {
         using namespace KysChess::ChessUiStyle;
         const auto pointer = PointerInput::instance().logicalPointerUiPosition();
@@ -465,7 +589,7 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
         return PointerResult::Handled;
     }
 
-    if (submap_id_ == 53 && isInputOwner()
+    if (KysChess::isChessHubSubMap(submap_id_) && isInputOwner()
         && event.uiPosition.x >= preparation_button_.x && event.uiPosition.x < preparation_button_.x + preparation_button_.w
         && event.uiPosition.y >= preparation_button_.y && event.uiPosition.y < preparation_button_.y + preparation_button_.h)
     {
@@ -480,7 +604,35 @@ Widget::PointerResult SubScene::onPointerEvent(const PointerEvent& event)
     const int x = man_x_;
     const int y = man_y_;
     setMouseEventPoint(-1, -1);
-    const Point p = getMousePosition(event.uiPosition, x, y);
+    Point p = getMousePosition(event.uiPosition, x, y);
+    if (!submap_info_)
+    {
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+        {
+            int uiW{}, uiH{};
+            Engine::getInstance()->getUISize(uiW, uiH);
+            if (uiW > 0 && uiH > 0)
+            {
+                const double sx = static_cast<double>(event.uiPosition.x) * (render_center_x_ * 2.0) / uiW;
+                const double sy = static_cast<double>(event.uiPosition.y) * (render_center_y_ * 2.0) / uiH;
+                const Point hostScreen = getPositionOnRender(hub->hostPos.x, hub->hostPos.y, view_x_, view_y_);
+                const Point tableCell{ hub->hostPos.x - 1, hub->hostPos.y + 1 };
+                const Point tableScreen = getPositionOnRender(tableCell.x, tableCell.y, view_x_, view_y_);
+                const bool hitHostVisual = sx >= hostScreen.x - 12 && sx <= hostScreen.x + 44
+                    && sy >= hostScreen.y - 76 && sy <= hostScreen.y + 12;
+                const bool hitTableVisual = sx >= tableScreen.x - 8 && sx <= tableScreen.x + 68
+                    && sy >= tableScreen.y - 58 && sy <= tableScreen.y + 14;
+                if (hitHostVisual)
+                {
+                    p = hub->hostPos;
+                }
+                else if (hitTableVisual)
+                {
+                    p = tableCell;
+                }
+            }
+        }
+    }
     way_que_.clear();
     if (isCannotPassEvent(p.x, p.y))
     {
@@ -509,6 +661,7 @@ UiTask<void> SubScene::openQuickChessMenu(UiFlow& ui)
     way_que_.clear();
     setMouseEventPoint(-1, -1);
     co_await chess_mod_->showContextMenu(ui);
+    syncChessHubScene(true);
 }
 
 UiTask<void> SubScene::animate(UiFlow ui)
@@ -526,15 +679,18 @@ UiTask<void> SubScene::animate(UiFlow ui)
         if (now >= nextSprite)
         {
             nextSprite = now + 200;
-            for (int index = 0; index < SUBMAP_EVENT_COUNT; ++index)
+            if (submap_info_)
             {
-                auto* event = submap_info_->Event(index);
-                if (event->BeginPic < event->EndPic)
+                for (int index = 0; index < SUBMAP_EVENT_COUNT; ++index)
                 {
-                    ++event->CurrentPic;
-                    if (event->CurrentPic > event->EndPic)
+                    auto* event = submap_info_->Event(index);
+                    if (event->BeginPic < event->EndPic)
                     {
-                        event->CurrentPic = event->BeginPic;
+                        ++event->CurrentPic;
+                        if (event->CurrentPic > event->EndPic)
+                        {
+                            event->CurrentPic = event->BeginPic;
+                        }
                     }
                 }
             }
@@ -563,6 +719,25 @@ void SubScene::tryWalk(int x, int y)
 UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw)
 {
     getTowardsPosition(man_x_, man_y_, tw, &x, &y);
+    if (!submap_info_)
+    {
+        if (tw != Towards_None)
+        {
+            if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+            {
+                const bool hitHost = (x == hub->hostPos.x && y == hub->hostPos.y);
+                const bool hitTable = (x == hub->hostPos.x - 1 && y == hub->hostPos.y + 1);
+                if (hitHost || hitTable)
+                {
+                    step_ = 0;
+                    const bool handled = co_await chess_mod_->interact(ui, submap_id_);
+                    syncChessHubScene(true);
+                    co_return handled;
+                }
+            }
+        }
+        co_return false;
+    }
     int event_index_submap = submap_info_->EventIndex(x, y);
     if (event_index_submap >= 0)
     {
@@ -581,7 +756,9 @@ UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw)
         }
         if (id > 0)
         {
-            co_return co_await chess_mod_->interact(ui, submap_info_->ID);
+            const bool handled = co_await chess_mod_->interact(ui, submap_info_->ID);
+            syncChessHubScene(true);
+            co_return handled;
         }
     }
     co_return false;
@@ -589,19 +766,31 @@ UiTask<bool> SubScene::checkEvent(UiFlow& ui, int x, int y, int tw)
 
 bool SubScene::isBuilding(int x, int y)
 {
-    return submap_info_->Building(x, y) > 0 && submap_info_->Building(x, y) < 9999;
-    //if (current_submap_->Building(x, y) >= -2 && current_submap_->Building(x, y) <= 0)
-    //{
-    //    return false;
-    //}
-    //else
-    //{
-    //    return true;
-    //}
+    if (!submap_info_)
+    {
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+        {
+            if (x < hub->walkableMin.x || x > hub->walkableMax.x || y < hub->walkableMin.y || y > hub->walkableMax.y)
+            {
+                return true;
+            }
+        }
+        return biome_kit_plan_ && biome_kit_plan_->at(x, y).occupied;
+    }
+    if (submap_info_->Building(x, y) > 0 && submap_info_->Building(x, y) < 9999)
+    {
+        return true;
+    }
+    // Include dynamic camp overlay props placed on map 53 without blocking passable events.
+    return biome_kit_plan_ && biome_kit_plan_->at(x, y).occupied && !isCanPassEvent1(x, y);
 }
 
 bool SubScene::isWater(int x, int y)
 {
+    if (!submap_info_)
+    {
+        return false;
+    }
     int num = submap_info_->Earth(x, y) / 2;
     if (num >= 179 && num <= 181 || num == 261 || num == 511 || num >= 662 && num <= 665 || num == 674)
     {
@@ -612,12 +801,25 @@ bool SubScene::isWater(int x, int y)
 
 bool SubScene::isCanPassEvent1(int x, int y)
 {
+    if (!submap_info_)
+    {
+        return false;
+    }
     const auto* event = submap_info_->Event(x, y);
     return event && !event->CannotWalk && event->Event1 > 0;
 }
 
 bool SubScene::isCannotPassEvent(int x, int y)
 {
+    if (!submap_info_)
+    {
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+        {
+            return (x == hub->hostPos.x && y == hub->hostPos.y)
+                || (x == hub->hostPos.x - 1 && y == hub->hostPos.y + 1);
+        }
+        return false;
+    }
     auto e = submap_info_->Event(x, y);
     if (e && (e->CannotWalk || isBuilding(x, y)))    // Checking isBuilding here might not be right.
     {
@@ -628,7 +830,8 @@ bool SubScene::isCannotPassEvent(int x, int y)
 
 bool SubScene::isExit(int x, int y)
 {
-    if (chess_mod_->blockExit(submap_info_->ID)) { return false; }
+    if (chess_mod_->blockExit(submap_id_)) { return false; }
+    if (!submap_info_) { return false; }
     if (submap_info_->ExitX[0] == x && submap_info_->ExitY[0] == y || submap_info_->ExitX[1] == x && submap_info_->ExitY[1] == y || submap_info_->ExitX[2] == x && submap_info_->ExitY[2] == y)
     {
         completed_ = true;
@@ -640,6 +843,10 @@ bool SubScene::isExit(int x, int y)
 
 bool SubScene::isJumpSubScene(int x, int y)
 {
+    if (!submap_info_)
+    {
+        return false;
+    }
     if (submap_info_->JumpSubMap >= 0 && man_x_ == submap_info_->JumpX && man_y_ == submap_info_->JumpY)
     {
         int x, y;
@@ -676,7 +883,22 @@ void SubScene::forceExit()
 void SubScene::forceJumpSubScene(int submap_id, int x, int y)
 {
     setID(submap_id);
-    setManViewPosition(x, y);
+    if (submap_id_ != submap_id)
+    {
+        if (const auto* hub = KysChess::findChessHubScene(submap_id_))
+        {
+            setManViewPosition(hub->spawnPos.x, hub->spawnPos.y);
+            setTowards(Towards_RightUp);
+        }
+        else
+        {
+            setManViewPosition(x, y);
+        }
+    }
+    else
+    {
+        setManViewPosition(x, y);
+    }
     reDrawEarthTexture();
 }
 
@@ -720,7 +942,7 @@ UiTask<void> SubScene::interact(UiFlow ui)
 
 UiTask<void> SubScene::openSystemMenu(UiFlow ui)
 {
-    if (submap_id_ == 53)
+    if (KysChess::isChessHubSubMap(submap_id_))
         co_await openQuickChessMenu(ui);
     else
         co_await chess_mod_->showSystemMenu(ui);
@@ -814,12 +1036,15 @@ UiTask<void> SubScene::initialize(UiFlow ui)
     auto& view = *this;
     view.calViewRegion();
 
-    for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
+    if (view.submap_info_)
     {
-        auto e = view.submap_info_->Event(i);
-        if (e->BeginPic < e->EndPic)
+        for (int i = 0; i < SUBMAP_EVENT_COUNT; i++)
         {
-            e->CurrentPic = e->BeginPic + e->PicDelay * 2 % (e->EndPic - e->BeginPic);
+            auto e = view.submap_info_->Event(i);
+            if (e->BeginPic < e->EndPic)
+            {
+                e->CurrentPic = e->BeginPic + e->PicDelay * 2 % (e->EndPic - e->BeginPic);
+            }
         }
     }
 
@@ -844,9 +1069,10 @@ UiTask<void> SubScene::initialize(UiFlow ui)
     // Font::getTextDrawSize(submap_info_->Name) / 2 * 12, 100);
 
     const bool newChessGame = co_await view.chess_mod_->onSubSceneEntrance(ui, view.submap_id_);
-    if (view.submap_id_ == 53)
+    if (KysChess::isChessHubSubMap(view.submap_id_))
     {
-        if (newChessGame)
+        view.syncChessHubScene(!newChessGame);
+        if (newChessGame && view.submap_info_)
         {
             // Event 0 on Leigu Mountain is Su Xinghe; walk next to him via existing pathfinding, then open preparation.
             const auto* host = view.submap_info_->Event(0);

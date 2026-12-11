@@ -1566,6 +1566,7 @@ def build_palace_estate_pack(spec: dict, scale: int, quality: int) -> None:
     sprites[204] = flip_prop(sprites[203])  # bookshelf_sw
     sprites[206] = flip_prop(sprites[205])  # wardrobe_sw
     sprites[208] = flip_prop(sprites[207])  # desk_sw
+    sprites[228] = flip_prop(sprites[212])  # stone_lion_sw
 
     raw_hero = np.asarray(Image.open(src["props_hero_2x2"]).convert("RGB"))
     rh = chroma_key_magenta(raw_hero, lo=18.0, hi=85.0, foliage_mode="none")
@@ -2726,6 +2727,121 @@ def build_riverside_pack(spec: dict, scale: int, quality: int) -> None:
     write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
 
 
+def build_chess_hubs_pack(spec: dict, scale: int, quality: int) -> None:
+    """Pack bespoke thematic camp stations & regional landmarks into kit-chess-hubs.zip."""
+    src = {k: (ROOT / v).resolve() for k, v in spec["sources"].items()}
+    for k, p in src.items():
+        if not p.is_file():
+            raise SystemExit(f"[kit-chess-hubs] Missing source '{k}': {p}")
+
+    sprites: dict[int, tuple[Image.Image, tuple[int, int]]] = {}
+
+    def despill_warm_edges(rgba: np.ndarray) -> np.ndarray:
+        out = rgba.astype(np.float32)
+        alpha = out[:, :, 3]
+        edge = (alpha > 0) & (alpha < 252)
+        if np.any(edge):
+            r, g, b = out[edge, 0], out[edge, 1], out[edge, 2]
+            # Suppress residual magenta spill (excess B on warm stone/wood/flame edges).
+            out[edge, 2] = np.minimum(b, np.maximum(g, r * 0.55))
+        return np.clip(np.round(out), 0, 255).astype(np.uint8)
+
+    raw_st = np.asarray(Image.open(src["hub_stations_2x2"]).convert("RGB"))
+    sh, sw = raw_st.shape[:2]
+    sh2, sw2 = sh // 2, sw // 2
+    station_specs = (
+        # (sprite_id, row, col, target_height_logical, anchor_y_frac, shadow_rx, shadow_ry)
+        (0, 0, 0, 82, 0.84, 24, 12),  # kNeigongStele: carved martial inscription stele + censer
+        (1, 0, 1, 74, 0.80, 34, 17),  # kForgeAnvil: stone hearth forge + anvil + sword rack
+        (2, 1, 0, 82, 0.82, 32, 16),  # kDivineStall: rosewood treasure table + lantern post
+        (3, 1, 1, 92, 0.84, 32, 16),  # kMilestoneDrumStand: grand war drum + twin banners
+    )
+    for sid, r, c, h_log, anchor_y, srx, sry in station_specs:
+        quad = raw_st[r * sh2:(r + 1) * sh2, c * sw2:(c + 1) * sw2]
+        rgba = despill_warm_edges(chroma_key_magenta(quad, lo=10.0, hi=68.0, foliage_mode="none"))
+        sprites[sid] = crop_scale_shadow(rgba, int(round(h_log * scale)), anchor_y, int(srx * scale), int(sry * scale), scale)
+
+    raw_lm = np.asarray(Image.open(src["hub_landmarks_2x2"]).convert("RGB"))
+    lh, lw = raw_lm.shape[:2]
+    lh2, lw2 = lh // 2, lw // 2
+    landmark_specs = (
+        (4, 0, 0, 76, 0.72, 38, 17),  # kRiversideBoat: Jiangnan canopy ferry boat
+        (5, 0, 1, 102, 0.84, 32, 16), # kSectGongStand: vermilion bronze tournament gong archway
+        (6, 1, 0, 64, 0.78, 26, 13),  # kSnowCampfire: alpine snow campfire & kettle
+        (7, 1, 1, 86, 0.82, 28, 14),  # kSanctumAltar: obsidian dragon-ring fire altar
+    )
+    for sid, r, c, h_log, anchor_y, srx, sry in landmark_specs:
+        quad = raw_lm[r * lh2:(r + 1) * lh2, c * lw2:(c + 1) * lw2]
+        rgba = despill_warm_edges(chroma_key_magenta(quad, lo=10.0, hi=68.0, foliage_mode="none"))
+        sprites[sid] = crop_scale_shadow(rgba, int(round(h_log * scale)), anchor_y, int(srx * scale), int(sry * scale), scale)
+
+    # Organic meandering riverbank transition strip (3 rows y=23..25 x 8 columns) seamlessly
+    # joining kit-riverside water (y<=22) with kit-shared-nature grass (y>=26) via damp bank earth.
+    tile_w = LOGICAL_TILE_W * scale
+    tile_h = LOGICAL_TILE_H * scale
+    river = make_seamless_ground_tiles(src["water"], tile_w, tile_h)
+    grass = make_seamless_ground_tiles(src["bank_grass"], tile_w, tile_h, match_blob_wrap=True)
+    dirt = make_seamless_ground_tiles(
+        src["bank_earth"], tile_w, tile_h, brightness=0.96, contrast=1.06, match_blob_wrap=True,
+    )
+    py, px = np.mgrid[0:tile_h * 2, 0:tile_w * 2].astype(np.float32)
+    dx = (px + 0.5 - tile_w) / tile_w
+    dy = (py + 0.5 - tile_h) / tile_h
+    fx = 0.5 * (dx + dy)
+    fy = 0.5 * (dy - dx)
+
+    def smoothstep(t: np.ndarray) -> np.ndarray:
+        t = np.clip(t, 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+
+    tau8 = 2.0 * np.pi / 8.0
+    for row in range(3):
+        tile_y = 23 + row
+        ty = tile_y % 4
+        wy = tile_y + fy
+        for col in range(8):
+            tx = col % 4
+            wx = col + fx
+            phase = (tx, ty)
+            rgb_w = np.asarray(river[phase][0], dtype=np.float32)[..., :3]
+            rgb_d = np.asarray(dirt[phase][0], dtype=np.float32)[..., :3]
+            rgb_g = np.asarray(grass[phase][0], dtype=np.float32)[..., :3]
+
+            # Continuous C-infinity meandering waterline across the 8-tile repeating span.
+            shore = (
+                23.88
+                + 0.24 * np.sin(tau8 * wx + 0.4)
+                + 0.10 * np.cos(2.0 * tau8 * wx - 0.7)
+                + 0.05 * np.sin(3.0 * tau8 * wx + 1.3)
+            )
+            micro = (
+                0.05 * np.sin(4.0 * tau8 * wx + 2.4 * wy)
+                + 0.03 * np.cos(5.0 * tau8 * wx - 3.1 * wy)
+            )
+            s = wy - shore + micro
+
+            # Water -> wet shoreline earth with shallow turquoise translucency and damp mud rim.
+            t_bank = smoothstep((s + 0.62) / 0.78)
+            shallow = 4.0 * (1.0 - t_bank) * t_bank
+            rgb_water_edge = rgb_w + shallow[..., None] * np.array([8.0, 22.0, 20.0], dtype=np.float32)
+            wetness = smoothstep(1.0 - np.clip((s + 0.15) / 0.65, 0.0, 1.0))
+            rgb_d_wet = rgb_d * (1.0 - 0.24 * wetness[..., None])
+            rgb_wd = rgb_water_edge * (1.0 - t_bank[..., None]) + rgb_d_wet * t_bank[..., None]
+            ripple = np.exp(-((s + 0.08) / 0.11) ** 2) * (0.55 + 0.45 * np.sin(5.0 * tau8 * wx + 1.2))
+            rgb_wd = rgb_wd + ripple[..., None] * np.array([12.0, 18.0, 16.0], dtype=np.float32)
+
+            # Damp/dry bank earth -> lush grass modulated by blade greenness for organic tufts.
+            g_blade = np.clip((rgb_g[..., 1] - rgb_g[..., 0] * 0.75) / 80.0, 0.0, 1.0)
+            t_grass = smoothstep((s + 0.18 * (g_blade - 0.5) - 0.18) / 0.74)
+            rgb = rgb_wd * (1.0 - t_grass[..., None]) + rgb_g * t_grass[..., None]
+
+            tile = Image.fromarray(np.clip(np.round(rgb), 0, 255).astype(np.uint8), "RGB")
+            tile.putalpha(river[phase][0].getchannel("A"))
+            sprites[16 + row * 8 + col] = (tile, (tile_w, tile_h))
+
+    write_kit_zip((ROOT / spec["output_zip"]).resolve(), sprites, scale, quality)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Compile 2x HiDPI modular biome kit WebP Q80 archives.")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
@@ -2745,6 +2861,7 @@ def main() -> int:
         "kit-snow-mountain": build_snow_mountain_pack,
         "kit-mountain-cave": build_mountain_cave_pack,
         "kit-riverside": build_riverside_pack,
+        "kit-chess-hubs": build_chess_hubs_pack,
     }
     for key in targets:
         if key not in packs or key not in builders:

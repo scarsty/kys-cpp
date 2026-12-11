@@ -1,29 +1,36 @@
 #include "BattleAtmosphereRenderer.h"
 
-void BattleAtmosphereRenderer::configure(const KysChess::ChessBattlefieldDefinition& battlefield)
+void BattleAtmosphereRenderer::configure(
+    const KysChess::ChessBattlefieldDefinition& battlefield,
+    KysChess::BiomeThemeOverride theme,
+    bool milestone)
 {
     const int effectiveId = (battlefield.biomeArchetype == KysChess::ChessBattlefieldBiomeArchetype::MountainCave) ? 16
         : (battlefield.biomeArchetype == KysChess::ChessBattlefieldBiomeArchetype::PalaceCourtyard) ? 23
         : battlefield.id;
-    if (battlefield_id_ == effectiveId && !textures_dirty_)
-    {
-        return;
-    }
-    battlefield_id_ = effectiveId;
-    profile_ = KysChess::BattleAtmosphere::profileForBattlefield(battlefield);
-    textures_dirty_ = true;
-    invalidateShadows();
-}
-
-void BattleAtmosphereRenderer::configureSubMap(int submapId)
-{
-    const int key = -1000 - submapId;
+    const int key = effectiveId * 64 + static_cast<int>(theme) * 2 + (milestone ? 1 : 0);
     if (battlefield_id_ == key && !textures_dirty_)
     {
         return;
     }
     battlefield_id_ = key;
-    profile_ = KysChess::BattleAtmosphere::profileForSubMap(submapId);
+    profile_ = KysChess::BattleAtmosphere::profileForBattlefield(battlefield, theme, milestone);
+    textures_dirty_ = true;
+    invalidateShadows();
+}
+
+void BattleAtmosphereRenderer::configureSubMap(
+    int submapId,
+    KysChess::BiomeThemeOverride theme,
+    bool milestone)
+{
+    const int key = -100000 - (submapId * 64 + static_cast<int>(theme) * 2 + (milestone ? 1 : 0));
+    if (battlefield_id_ == key && !textures_dirty_)
+    {
+        return;
+    }
+    battlefield_id_ = key;
+    profile_ = KysChess::BattleAtmosphere::profileForSubMap(submapId, theme, milestone);
     textures_dirty_ = true;
     invalidateShadows();
 }

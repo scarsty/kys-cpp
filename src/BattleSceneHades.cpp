@@ -1,4 +1,5 @@
 #include "BattleSceneHades.h"
+#include "ChessProgressionPlan.h"
 #include "GameUtil.h"
 #include "Audio.h"
 #include "BattleLogPresenter.h"
@@ -143,8 +144,10 @@ void BattleSceneHades::setID(int id)
         : map->second.battlefieldId;
     const auto battlefield = content.battlefields().find(battlefieldId);
     assert(battlefield != content.battlefields().end());
-    battle_map_.loadBattlefield(battlefield->second);
-    battle_atmosphere_.configure(battlefield->second);
+    const auto visualTheme = KysChess::chessBattleThemeForSession(
+        session_transition_source_->state(), content);
+    battle_map_.loadBattlefield(battlefield->second, visualTheme.biomeTheme);
+    battle_atmosphere_.configure(battlefield->second, visualTheme.biomeTheme, visualTheme.milestone);
 }
 
 bool BattleSceneHades::isManualCameraEnabled() const

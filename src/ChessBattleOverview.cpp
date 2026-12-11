@@ -1,4 +1,5 @@
 #include "ChessBattleOverview.h"
+#include "ChessProgressionPlan.h"
 #include "UIRenderer.h"
 #include "UiFlow.h"
 
@@ -395,7 +396,8 @@ private:
         assert(terrain != session_.content().battlefields().end());
         const bool fullMapEarthSupported = KysChess::supportsFullMapEarthCanvas(
             Engine::getInstance()->getMaxTextureSize(), GameUtil::isLegacyBrowser());
-        const auto kit = KysChess::resolveBattlefieldBiomeKit(terrain->second).value();
+        const auto visualTheme = KysChess::chessBattleThemeForSession(session_.state(), session_.content());
+        const auto kit = KysChess::resolveBattlefieldBiomeKit(terrain->second, visualTheme.biomeTheme).value();
         // Classic lighting scatters through these props, including after a mid-battle view switch.
         std::map<BiomeKitPack, std::set<int>> whiteMasks;
         for (const auto& cell : kit.cells)
