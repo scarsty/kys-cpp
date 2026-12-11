@@ -11,6 +11,11 @@ namespace KysChess
 namespace
 {
 
+const std::array<std::string, 7> kTextureGroups{
+    "", "kit-palace-estate", "kit-shared-nature", "kit-mountain-sect",
+    "kit-snow-mountain", "kit-mountain-cave", "kit-riverside"
+};
+
 constexpr int kGrid = BiomeKitScenePlan::kGridSize;
 constexpr int kCells = BiomeKitScenePlan::kCellCount;
 
@@ -281,26 +286,9 @@ bool supportsFullMapEarthCanvas(int maxTextureSize, bool legacyBrowser)
         || (maxTextureSize >= kFullMapEarthCanvasWidth && maxTextureSize >= kFullMapEarthCanvasHeight);
 }
 
-std::string_view biomeKitTextureGroup(BiomeKitPack pack)
+const std::string& biomeKitTextureGroup(BiomeKitPack pack)
 {
-    switch (pack)
-    {
-    case BiomeKitPack::PalaceEstate:
-        return "kit-palace-estate";
-    case BiomeKitPack::SharedNature:
-        return "kit-shared-nature";
-    case BiomeKitPack::MountainSect:
-        return "kit-mountain-sect";
-    case BiomeKitPack::SnowMountain:
-        return "kit-snow-mountain";
-    case BiomeKitPack::MountainCave:
-        return "kit-mountain-cave";
-    case BiomeKitPack::Riverside:
-        return "kit-riverside";
-    case BiomeKitPack::None:
-        return {};
-    }
-    return {};
+    return kTextureGroups.at(static_cast<std::size_t>(pack));
 }
 
 bool isBiomeKitTextureGroup(std::string_view group)

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -34,7 +35,7 @@ enum class BiomeKitPack : std::uint8_t
     Riverside,
 };
 
-std::string_view biomeKitTextureGroup(BiomeKitPack pack);
+const std::string& biomeKitTextureGroup(BiomeKitPack pack);
 
 // Deterministic sprite ID contract matching tools/build_biome_kit.py.
 namespace PalaceKitSprite

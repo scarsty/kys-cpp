@@ -130,6 +130,13 @@ private:
         std::vector<int> indices;
     };
 
+    struct CachedPlane
+    {
+        int vertexBegin{}, vertexEnd{};
+        int indexBegin{}, indexEnd{};
+        bool ready{};
+    };
+
     struct PaperGroundGrid
     {
         int stride{};
@@ -172,6 +179,11 @@ private:
     std::array<int, 3> paper_building_sun_key_{};
     std::vector<PaperSprite> paper_static_sprites_;
     std::vector<PaperSprite> paper_sprites_;
+    std::vector<std::size_t> paper_sprite_order_;
+    std::optional<Camera> wall_projection_;
+    std::vector<CachedPlane> wall_planes_;
+    std::vector<SDL_Vertex> wall_vertices_;
+    std::vector<int> wall_indices_;
     std::vector<FPoint> paper_plane_destination_, paper_plane_source_;
     std::vector<Pointf> paper_plane_world_;
     std::vector<int> paper_plane_indices_;

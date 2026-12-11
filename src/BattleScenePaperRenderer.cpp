@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 namespace
@@ -111,7 +112,7 @@ void projectVisibleGroundTiles(const Camera& camera, std::span<const Pointf> gri
         }
 }
 
-TextureWarpper* tryLoadReadyTexture(TextureManager* textures, const char* groupName, int id, bool& stillLoading)
+TextureWarpper* tryLoadReadyTexture(TextureManager* textures, const std::string& groupName, int id, bool& stillLoading)
 {
     const auto readiness = textures->prepareTexture(groupName, id, false);
     if (readiness == TextureManager::Availability::Loading)
@@ -183,6 +184,7 @@ void BattleScenePaperRenderer::resetSky()
 void BattleScenePaperRenderer::invalidateGroundCache()
 {
     paper_ground_grid_.positions.clear();
+    wall_projection_.reset();
     paper_ground_projection_.reset();
     paper_ground_layer_ready_ = false;
 }
@@ -939,6 +941,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
     }
     paper_building_center_ = cameraCell;
     paper_building_sun_key_ = sunKey;
+    wall_projection_.reset();
     paper_static_sprites_.clear();
 
     const auto* kitPlan = ctx.battleMap.biomeKitPlan();
@@ -961,7 +964,7 @@ void BattleScenePaperRenderer::updatePaperBuildings(const Context& ctx, Point ca
     {
         if (!ref.valid()) return nullptr;
         return tryLoadReadyTexture(
-            textures, KysChess::biomeKitTextureGroup(ref.pack).data(), ref.spriteId, anyWallLoading);
+            textures, KysChess::biomeKitTextureGroup(ref.pack), ref.spriteId, anyWallLoading);
     };
     auto addWallEdge = [&](const Pointf& a, const Pointf& b, TextureWarpper* tex, float neighborHeight,
         float wallHeight)
@@ -1393,31 +1396,70 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     {
         sprite.sortDepth = camera.getDepth(sprite.sortAnchor);
     }
-    std::stable_sort(sprites.begin(), sprites.end(), [](const PaperSprite& lhs, const PaperSprite& rhs)
-        {
-            if (lhs.sortDepth != rhs.sortDepth)
-            {
-                return lhs.sortDepth > rhs.sortDepth;
-            }
-            return lhs.turn < rhs.turn;
-        });
+    paper_sprite_order_.resize(sprites.size());
+    std::iota(paper_sprite_order_.begin(), paper_sprite_order_.end(), std::size_t{0});
+    std::ranges::sort(paper_sprite_order_, [&](std::size_t a, std::size_t b) {
+        const auto& lhs = sprites[a];
+        const auto& rhs = sprites[b];
+        if (lhs.sortDepth != rhs.sortDepth) return lhs.sortDepth > rhs.sortDepth;
+        if (lhs.turn != rhs.turn) return lhs.turn < rhs.turn;
+        return a < b;
+    });
 
     const auto& fog = ctx.common.fog();
-    auto renderPaperTexture = [&](const PaperSprite& sprite)
+    const bool cacheWalls = !fog.hasLights() && wall_projection_ && camera.sameProjection(*wall_projection_);
+    if (!cacheWalls)
+    {
+        wall_planes_.clear();
+        wall_vertices_.clear();
+        wall_indices_.clear();
+        if (fog.hasLights()) wall_projection_.reset();
+        else wall_projection_ = camera;
+    }
+    else
+        wall_planes_.resize(paper_static_sprites_.size());
+
+    auto renderPaperTexture = [&](const PaperSprite& sprite, std::size_t index)
     {
         if (sprite.texture && sprite.hasQuad)
         {
-            if (sprite.usePerspectiveMesh)
-            {
-                // A single tile wall face is 48 px wide; 2x2 subdivision is finer than the 64 px building threshold.
+            const int divisions = sprite.usePerspectiveMesh ? 2 : 1;
+            auto drawPlane = [&] {
                 renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
-                    2, 2, sprite.color, &fog);
-            }
-            else
+                    divisions, divisions, sprite.color, sprite.usePerspectiveMesh ? &fog : nullptr);
+            };
+            if (!cacheWalls || index >= wall_planes_.size())
             {
-                renderPaperProjectedPlane(ctx.lightingRenderer, camera, sprite.texture, sprite.world, sprite.source,
-                    1, 1, sprite.color);
+                drawPlane();
+                return;
             }
+            auto& plane = wall_planes_[index];
+            auto& batch = paper_mesh_batch_;
+            if (plane.ready && plane.indexBegin == plane.indexEnd) return;
+            bindPaperMeshTexture(sprite.texture);
+            const int base = static_cast<int>(batch.vertices.size());
+            if (!plane.ready)
+            {
+                const auto firstIndex = batch.indices.size();
+                drawPlane();
+                plane.vertexBegin = static_cast<int>(wall_vertices_.size());
+                wall_vertices_.insert(wall_vertices_.end(), batch.vertices.begin() + base, batch.vertices.end());
+                plane.vertexEnd = static_cast<int>(wall_vertices_.size());
+                plane.indexBegin = static_cast<int>(wall_indices_.size());
+                for (auto i = firstIndex; i < batch.indices.size(); ++i)
+                    wall_indices_.push_back(batch.indices[i] - base);
+                plane.indexEnd = static_cast<int>(wall_indices_.size());
+                plane.ready = true;
+                return;
+            }
+            batch.vertices.insert(batch.vertices.end(), wall_vertices_.begin() + plane.vertexBegin,
+                wall_vertices_.begin() + plane.vertexEnd);
+            // Sight can change while the camera is stationary.
+            const auto c = sprite.color;
+            for (auto i = base; i < static_cast<int>(batch.vertices.size()); ++i)
+                batch.vertices[i].color = {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
+            for (int i = plane.indexBegin; i < plane.indexEnd; ++i)
+                batch.indices.push_back(base + wall_indices_[i]);
             return;
         }
         if (!sprite.tex) return;
@@ -1554,11 +1596,12 @@ void BattleScenePaperRenderer::draw(const Context& ctx, std::pmr::memory_resourc
     };
 
     const bool fogActive = ctx.common.fogOfWarActive();
-    for (auto& sprite : sprites)
+    for (const auto index : paper_sprite_order_)
     {
+        auto& sprite = sprites[index];
         if (fogActive && sprite.unitId < 0 && !sprite.faceCamera)
             sprite.color = fog.spriteLight(sprite.sortAnchor, sprite.color);
-        renderPaperTexture(sprite);
+        renderPaperTexture(sprite, index);
     }
     flushPaperMeshBatch();
 

@@ -288,11 +288,42 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
         TextureManager::RenderInfo info{};
         info.zoom_x = KysChess::kBiomeKitSpriteScale;
         info.zoom_y = KysChess::kBiomeKitSpriteScale;
+        Texture* page{};
+        auto flushGround = [&] {
+            if (ground_indices_.empty()) return;
+            engine->setColor(page, {255, 255, 255, 255});
+            engine->renderTexturedGeometry(page, ground_vertices_, ground_indices_);
+            ground_vertices_.clear();
+            ground_indices_.clear();
+        };
         auto drawKitGround = [&](KysChess::BiomeKitSpriteRef ref, int screenX, int screenY) {
-            if (auto* tex = BattleSceneMapState::resolveBiomeKitTexture(ref))
+            auto* tex = BattleSceneMapState::resolveBiomeKitTexture(ref);
+            if (!tex) return;
+            if (tex->count > 1 || info.animationPhase)
             {
+                flushGround();
                 textures->renderTexture(tex, screenX, screenY, info);
+                return;
             }
+            if (tex->getTexture() != page)
+            {
+                flushGround();
+                page = tex->getTexture();
+            }
+            const auto src = tex->sourceRect();
+            const float x = static_cast<float>(screenX - tex->dx);
+            const float y = static_cast<float>(screenY - tex->dy);
+            const float right = x + int(tex->w * info.zoom_x);
+            const float bottom = y + int(tex->h * info.zoom_y);
+            const float u = float(src.x) / page->w, v = float(src.y) / page->h;
+            const float u1 = float(src.x + src.w) / page->w, v1 = float(src.y + src.h) / page->h;
+            constexpr SDL_FColor white{1, 1, 1, 1};
+            const int base = static_cast<int>(ground_vertices_.size());
+            ground_vertices_.insert(ground_vertices_.end(), {
+                {{x, y}, white, {u, v}}, {{right, y}, white, {u1, v}},
+                {{right, bottom}, white, {u1, v1}}, {{x, bottom}, white, {u, v1}}
+            });
+            ground_indices_.insert(ground_indices_.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
         };
         for (int sum = -ctx.viewSumRegion - 4; sum <= ctx.viewSumRegion + 15; ++sum)
             for (int i = -ctx.viewWidthRegion - 2; i <= ctx.viewWidthRegion + 2; ++i)
@@ -309,6 +340,7 @@ void BattleSceneClassicRenderer::draw(const Context& ctx, std::pmr::memory_resou
                 drawKitGround(cell.groundOverlay, sx, sy);
                 drawKitGround(cell.groundSecondaryOverlay, sx, sy);
             }
+        flushGround();
         info.animationPhase = 0;
         for (const auto& tile : kitPlan->groundAnimations)
         {

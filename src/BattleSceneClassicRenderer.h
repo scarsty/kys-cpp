@@ -82,6 +82,8 @@ private:
     void updateClassicBuildings(const Context& ctx, Point cameraCell);
     void drawClassicFog(const Context& ctx, const Rect& source, const Rect& destination);
 
+    std::vector<SDL_Vertex> ground_vertices_;
+    std::vector<int> ground_indices_;
     std::vector<ClassicDrawInfo> classic_buildings_;
     std::vector<ClassicDrawInfo> classic_draw_infos_;
     std::optional<Point> classic_building_center_;

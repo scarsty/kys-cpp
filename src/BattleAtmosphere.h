@@ -567,12 +567,14 @@ public:
         for (const auto& q : quads)
         {
             std::array<Pointf, 4> corners{};
+            std::array<PaperClipVertex, 4> boundary{};
             float minDepth = 1e30f;
             float maxDepth = -1e30f;
             for (std::size_t k = 0; k < 4; ++k)
             {
                 corners[k] = { q.wx[k], q.wy90[k], groundZ };
                 const float d = depthOfPoint(corners[k]);
+                boundary[k] = {corners[k], q.u[k], q.v[k], d};
                 minDepth = std::min(minDepth, d);
                 maxDepth = std::max(maxDepth, d);
             }
@@ -580,6 +582,17 @@ public:
             {
                 continue;
             }
+
+            std::array<PaperClipVertex, 6> clipped{};
+            const auto boundaryCount = clipQuadToNearPlane(boundary, clipDepth, clipped);
+            int commonOutside = 15;
+            for (std::size_t k = 0; k < boundaryCount && commonOutside; ++k)
+            {
+                const auto p = projectPoint(clipped[k].world);
+                commonOutside &= (p.x < 0 ? 1 : 0) | (p.x > viewW ? 2 : 0)
+                    | (p.y < 0 ? 4 : 0) | (p.y > viewH ? 8 : 0);
+            }
+            if (commonOutside) continue;
 
             // Subdivide in 3D world space before near-plane clipping and affine SDL screen-space triangle submission
             // so radial peaks stay anchored to their world positions under steep Paper perspective.
@@ -609,19 +622,34 @@ public:
                 };
             };
 
-            std::array<PaperClipVertex, 6> clipped{};
+            // The maximum subdivision is eight cells along either axis.
+            std::array<PaperClipVertex, 81> grid;
+            std::array<SDL_FPoint, 81> projected;
+            const int stride = gridN + 1;
+            for (int row = 0; row <= gridN; ++row)
+                for (int col = 0; col <= gridN; ++col)
+                {
+                    const int i = row * stride + col;
+                    grid[i] = evalGridPoint(col, row);
+                    if (grid[i].depth >= clipDepth)
+                    {
+                        const auto p = projectPoint(grid[i].world);
+                        projected[i] = {p.x, p.y};
+                    }
+                }
             std::array<SDL_FPoint, 6> screen{};
             for (int row = 0; row < gridN; ++row)
             {
                 for (int col = 0; col < gridN; ++col)
                 {
+                    const int i = row * stride + col;
+                    const std::array<int, 4> cell{i, i + 1, i + stride + 1, i + stride};
                     const std::array<PaperClipVertex, 4> subQuad{
-                        evalGridPoint(col, row),
-                        evalGridPoint(col + 1, row),
-                        evalGridPoint(col + 1, row + 1),
-                        evalGridPoint(col, row + 1),
+                        grid[cell[0]], grid[cell[1]], grid[cell[2]], grid[cell[3]]
                     };
-                    const std::size_t outCount = clipQuadToNearPlane(subQuad, clipDepth, clipped);
+                    const bool inside = std::ranges::all_of(subQuad, [&](const auto& p) { return p.depth >= clipDepth; });
+                    const auto* polygon = inside ? subQuad.data() : clipped.data();
+                    const std::size_t outCount = inside ? 4 : clipQuadToNearPlane(subQuad, clipDepth, clipped);
                     if (outCount == 0)
                     {
                         continue;
@@ -632,8 +660,14 @@ public:
                     float maxY = -1e30f;
                     for (std::size_t k = 0; k < outCount; ++k)
                     {
-                        const Pointf proj = projectPoint(clipped[k].world);
-                        screen[k] = { proj.x, proj.y };
+                        if (inside)
+                            screen[k] = projected[cell[k]];
+                        else
+                        {
+                            const auto p = projectPoint(polygon[k].world);
+                            screen[k] = {p.x, p.y};
+                        }
+                        const auto proj = screen[k];
                         minX = std::min(minX, proj.x);
                         maxX = std::max(maxX, proj.x);
                         minY = std::min(minY, proj.y);
@@ -646,7 +680,7 @@ public:
                     const int base = static_cast<int>(vertices.size());
                     for (std::size_t k = 0; k < outCount; ++k)
                     {
-                        vertices.push_back({ screen[k], q.color, { clipped[k].u, clipped[k].v } });
+                        vertices.push_back({ screen[k], q.color, { polygon[k].u, polygon[k].v } });
                     }
                     for (std::size_t k = 1; k + 1 < outCount; ++k)
                     {

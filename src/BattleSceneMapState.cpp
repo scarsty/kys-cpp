@@ -90,7 +90,7 @@ TextureWarpper* BattleSceneMapState::resolveBiomeKitTexture(KysChess::BiomeKitSp
         return nullptr;
     }
     auto* textures = TextureManager::getInstance();
-    const std::string group(KysChess::biomeKitTextureGroup(ref.pack));
+    const auto& group = KysChess::biomeKitTextureGroup(ref.pack);
     if (textures->prepareTexture(group, ref.spriteId, false) != TextureManager::Availability::Ready)
     {
         return nullptr;

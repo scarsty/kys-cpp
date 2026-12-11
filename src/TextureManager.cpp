@@ -823,26 +823,22 @@ TextureManager::~TextureManager()
 TextureManager::Availability TextureManager::prepareTexture(const std::string& group, int id, bool retry)
 {
 #ifdef __EMSCRIPTEN__
-    const auto path = path_ + group;
-    auto* initialized = map_.contains(group) && map_.at(group).inited_ ? &map_.at(group) : nullptr;
-    if (retry)
+    const auto found = map_.find(group);
+    auto* initialized = found != map_.end() && found->second.inited_ ? &found->second : nullptr;
+    if (initialized && (retry || !initialized->needsZipReopen_))
     {
-        const auto* cached = findTexture(group, id);
-        if (id >= 0 && cached && cached->tex[0]) return Availability::Ready;
-        // Invalidate previously downloaded bytes so Retry refetches a replaced archive after decode failure.
-        invalidate_texture_assets(path.c_str(), id, load_from_path_);
-        if (initialized)
-        {
-            initialized->needsZipReopen_ = true;
-        }
-    }
-    else if (initialized && !initialized->needsZipReopen_)
-    {
-        if (initialized->info_.zip.opened()) return Availability::Ready;
+        if (!retry && initialized->info_.zip.opened()) return Availability::Ready;
         const auto* cached = findTexture(group, id);
         if (cached && cached->tex[0]) return Availability::Ready;
     }
 
+    const auto path = path_ + group;
+    if (retry)
+    {
+        // Invalidate previously downloaded bytes so Retry refetches a replaced archive after decode failure.
+        invalidate_texture_assets(path.c_str(), id, load_from_path_);
+        if (initialized) initialized->needsZipReopen_ = true;
+    }
     if ((!initialized || initialized->needsZipReopen_) && !load_from_path_)
     {
         const auto archive = path + ".zip";

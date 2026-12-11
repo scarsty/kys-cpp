@@ -361,6 +361,46 @@ TEST_CASE("BattleAtmosphere builds bounded directional cast shadows and suppress
     REQUIRE(indices.size() == 9);
 }
 
+TEST_CASE("Paper ground subdivision shares grid samples and culls before tessellation", "[chess][atmosphere]")
+{
+    const BattleGroundQuad quad{
+        .wx = {0, 64, 64, 0}, .wy90 = {0, 0, 64, 64},
+        .u = {0, 1, 1, 0}, .v = {0, 0, 1, 1}, .color = {1, 1, 1, 1}
+    };
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    int depthCalls{};
+    auto draw = [&](float offset) {
+        BattleAtmosphere::appendPaperGroundQuads(
+            std::span(&quad, 1), 0, 8, 128, 128,
+            [&](Pointf) { ++depthCalls; return 200.f; },
+            [&](Pointf p) { return Pointf{p.x + offset, p.y, 200}; },
+            vertices, indices, 4);
+    };
+    draw(-100);
+    CHECK(vertices.empty());
+    CHECK(indices.empty());
+    CHECK(depthCalls == 4);
+    depthCalls = 0;
+    draw(0);
+    REQUIRE(vertices.size() == 64);
+    REQUIRE(indices.size() == 96);
+    CHECK(depthCalls <= 4 + 25);
+    for (int cell = 0; cell < 16; ++cell)
+    {
+        const int x = cell % 4, y = cell / 4;
+        constexpr int dx[]{0, 1, 1, 0}, dy[]{0, 0, 1, 1};
+        for (int k = 0; k < 4; ++k)
+        {
+            const auto& v = vertices[cell * 4 + k];
+            CHECK(v.position.x == (x + dx[k]) * 16);
+            CHECK(v.position.y == (y + dy[k]) * 16);
+            CHECK(v.tex_coord.x == v.position.x / 64);
+            CHECK(v.tex_coord.y == v.position.y / 64);
+        }
+    }
+}
+
 TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terrain diamond", "[chess][atmosphere]")
 {
     auto assertInsideDiamond = [](const BattleGroundQuad& q) {

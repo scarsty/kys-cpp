@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <cstring>
 #include <stdexcept>
 #include <utility>
 
@@ -110,24 +109,14 @@ void BattleSceneRenderCommon::updateFogOfWar(
     if (!fog_texture_)
     {
         fog_texture_.reset(SDL_CreateTexture(engine->getRenderer(), SDL_PIXELFORMAT_RGBA32,
-            SDL_TEXTUREACCESS_STREAMING, size, size));
+            SDL_TEXTUREACCESS_STATIC, size, size));
         if (!fog_texture_) throw std::runtime_error(SDL_GetError());
         SDL_SetTextureBlendMode(fog_texture_.get(), SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(fog_texture_.get(), SDL_SCALEMODE_LINEAR);
     }
     fog_.writeTerrainShades(fog_shades_);
-    void* lockedPixels{};
-    int lockedPitch{};
-    if (SDL_LockTexture(fog_texture_.get(), nullptr, &lockedPixels, &lockedPitch))
-    {
-        const auto rowBytes = static_cast<std::size_t>(size) * sizeof(Color);
-        auto* dst = static_cast<std::uint8_t*>(lockedPixels);
-        const auto* src = reinterpret_cast<const std::uint8_t*>(fog_shades_.data());
-        for (int row = 0; row < size; ++row)
-            std::memcpy(dst + row * lockedPitch, src + row * rowBytes, rowBytes);
-        SDL_UnlockTexture(fog_texture_.get());
-    }
-    else if (!SDL_UpdateTexture(fog_texture_.get(), nullptr, fog_shades_.data(), size * sizeof(Color)))
+    static_assert(sizeof(Color) == 4);
+    if (!SDL_UpdateTexture(fog_texture_.get(), nullptr, fog_shades_.data(), size * sizeof(Color)))
     {
         throw std::runtime_error(SDL_GetError());
     }

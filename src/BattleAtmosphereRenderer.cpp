@@ -409,9 +409,8 @@ void BattleAtmosphereRenderer::drawClassicGroundLighting(
                     {
                         flushSilhouetteBatch();
                         batchTex = texture;
-                        batchTexW = 0.0f;
-                        batchTexH = 0.0f;
-                        SDL_GetTextureSize(batchTex, &batchTexW, &batchTexH);
+                        batchTexW = static_cast<float>(texture->w);
+                        batchTexH = static_cast<float>(texture->h);
                     }
                     KysChess::BattleAtmosphere::appendClassicSilhouetteQuad(
                         sunLight(), caster, radial, batchTexW, batchTexH, fw, fh, vertices_, indices_);
@@ -485,9 +484,8 @@ void BattleAtmosphereRenderer::drawPaperGroundLighting(
                     {
                         flushPaperSilhouetteBatch();
                         batchTex = texture;
-                        batchTexW = 0.0f;
-                        batchTexH = 0.0f;
-                        SDL_GetTextureSize(batchTex, &batchTexW, &batchTexH);
+                        batchTexW = static_cast<float>(texture->w);
+                        batchTexH = static_cast<float>(texture->h);
                     }
                     KysChess::BattleGroundQuad quad{};
                     if (KysChess::BattleAtmosphere::buildPaperSilhouetteQuad(sunLight(), caster, radial, batchTexW, batchTexH, quad))
