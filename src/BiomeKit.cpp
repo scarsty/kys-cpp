@@ -65,6 +65,33 @@ int idx(int x, int y)
     return y * kGrid + x;
 }
 
+void placeCaveSkylights(BiomeKitScenePlan& plan)
+{
+    // Prefer broad chambers. A narrow passage should stay in shade even if it
+    // connects two openings. Resolve once so camera movement never moves a beam.
+    auto clearFloor = [&](int x, int y, int radius) {
+        for (int j = y - radius; j <= y + radius; ++j)
+            for (int i = x - radius; i <= x + radius; ++i)
+            {
+                const auto& cell = plan.at(i, j);
+                if (cell.occupied || !cell.ground.valid()) return false;
+            }
+        return true;
+    };
+    for (int radius = 4; radius >= 2; --radius)
+        for (int y = radius; y < kGrid - radius; ++y)
+            for (int x = radius; x < kGrid - radius; ++x)
+            {
+                if (!clearFloor(x, y, radius)) continue;
+                if (std::ranges::any_of(plan.caveSkylights, [&](Point p) {
+                        const int dx = x - p.x, dy = y - p.y;
+                        return dx * dx + dy * dy < 9 * 9;
+                    })) continue;
+                plan.caveSkylights.push_back({x, y});
+                if (plan.caveSkylights.size() == 3) return;
+            }
+}
+
 void placeWallBeacons(BiomeKitScenePlan& plan, const std::array<StructureKind, kCells>& structKind,
     const std::array<GroundKind, kCells>& groundKind, bool cave)
 {
@@ -1173,7 +1200,10 @@ std::optional<BiomeKitScenePlan> resolveBattlefieldBiomeKit(
 
     if (mountainCave)
     {
-        placeWallBeacons(plan, structKind, groundKind, true);
+        if (usesCaveSkylights(theme))
+            placeCaveSkylights(plan);
+        else
+            placeWallBeacons(plan, structKind, groundKind, true);
         if (!plan.mountedLights.empty()) plan.requiredPacks.push_back(BiomeKitPack::ChessHubs);
     }
     if (authoredId == 16)

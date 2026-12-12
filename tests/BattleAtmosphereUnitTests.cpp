@@ -111,6 +111,65 @@ TEST_CASE("The Sanctum uses open sky on the river and room lighting only under c
     }
 }
 
+TEST_CASE("Seasonal cave skylights replace torches and land in open chambers", "[chess][atmosphere]")
+{
+    using enum BiomeThemeOverride;
+    ChessBattlefieldDefinition cave{.id = 16};
+    cave.layers.resize(2 * BiomeKitScenePlan::kCellCount);
+    // Two chambers joined by a narrow passage.
+    for (int y = 20; y <= 28; ++y)
+        for (int x = 16; x <= 44; ++x)
+            if (x <= 24 || x >= 36 || y == 24)
+                cave.layers[y * BiomeKitScenePlan::kGridSize + x] = 1859 * 2;
+
+    for (auto archetype : {ChessBattlefieldBiomeArchetype::Auto, ChessBattlefieldBiomeArchetype::MountainCave})
+    {
+        cave.biomeArchetype = archetype;
+        for (auto theme : {SpringBamboo, PeachValley, SnowPeak})
+        {
+            const auto plan = resolveBattlefieldBiomeKit(cave, theme);
+            REQUIRE(plan);
+            CHECK(plan->mountedLights.empty());
+            CHECK(std::ranges::none_of(plan->cells, [](const auto& c) { return c.beaconWarmth > 0; }));
+            REQUIRE(plan->caveSkylights.size() == 2);
+            const auto profile = BattleAtmosphere::profileForBattlefield(cave, theme, true);
+            CHECK(profile.indoorFill.has_value());
+            CHECK(profile.weather == BattleWeatherKind::CavernDust);
+            CHECK_FALSE(profile.enableDynamicWeatherCycle);
+            for (auto layout : {BattleShadowLayout::ClassicIsometric, BattleShadowLayout::Paper25D})
+            {
+                std::vector<BattleGroundQuad> pools, shafts;
+                BattleAtmosphere::appendSceneLights(*plan, layout, profile, 1.5, pools, shafts);
+                REQUIRE(pools.size() == 2);
+                REQUIRE(shafts.size() == 2);
+                const float lift = layout == BattleShadowLayout::ClassicIsometric ? kClassicTileCenterOffsetPx : 0.f;
+                for (size_t i = 0; i < shafts.size(); ++i)
+                {
+                    const auto& beam = shafts[i];
+                    const auto cell = plan->caveSkylights[i];
+                    CHECK((cell.x <= 24 || cell.x >= 36));
+                    CHECK_FALSE(plan->at(cell.x, cell.y).occupied);
+                    CHECK(beam.topZ > 0);
+                    CHECK(beam.color.a > 0);
+                    CHECK((beam.color.b > beam.color.r) == (theme == SnowPeak));
+                    CHECK(std::abs((beam.wx[2] + beam.wx[3]) * .5f - (cell.x - cell.y + 64) * 36.f) < .002f);
+                    CHECK(std::abs((beam.wy90[2] + beam.wy90[3]) * .5f - (cell.x + cell.y) * 36.f + 2 * lift) < .002f);
+                    CHECK(std::abs(beam.wx[2] + beam.wx[3] - pools[i].wx[0] - pools[i].wx[2]) < .002f);
+                    CHECK(std::abs(beam.wy90[2] + beam.wy90[3] - pools[i].wy90[0] - pools[i].wy90[2]) < .002f);
+                }
+            }
+        }
+        for (auto theme : {None, JiangnanRiverside, SongshanAutumn, PalaceFinale, StarTerrace, SanctumGauntlet})
+        {
+            const auto plan = resolveBattlefieldBiomeKit(cave, theme);
+            REQUIRE(plan);
+            CHECK(plan->caveSkylights.empty());
+            CHECK_FALSE(plan->mountedLights.empty());
+            CHECK(BattleAtmosphere::profileForBattlefield(cave, theme, false).sunShaftAlpha == 0);
+        }
+    }
+}
+
 TEST_CASE("Room light clamps on both sides of the map in Classic and Paper", "[chess][atmosphere]")
 {
     const BattleAmbientLayer layer{.repeat = false};
@@ -695,8 +754,10 @@ TEST_CASE("BattleAtmosphere ground lighting stays clamped inside the 64x64 terra
     const auto cavePlan = resolveBattlefieldBiomeKit(cave);
     REQUIRE(cavePlan.has_value());
     quads.clear();
-    BattleAtmosphere::appendBeaconPools(*cavePlan, BattleShadowLayout::Paper25D,
-        BattleAtmosphere::profileForBattlefield(cave), 1.5, quads);
+    shafts.clear();
+    BattleAtmosphere::appendSceneLights(*cavePlan, BattleShadowLayout::Paper25D,
+        BattleAtmosphere::profileForBattlefield(cave), 1.5, quads, shafts);
+    CHECK(shafts.empty());
     REQUIRE(cavePlan->mountedLights.size() == 2);
     REQUIRE(quads.size() == cavePlan->mountedLights.size());
     for (size_t i = 0; i < quads.size(); ++i)

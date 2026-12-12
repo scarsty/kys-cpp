@@ -50,6 +50,12 @@ enum class BiomeThemeOverride : std::uint8_t
     StarTerrace,
 };
 
+constexpr bool usesCaveSkylights(BiomeThemeOverride theme)
+{
+    return theme == BiomeThemeOverride::SpringBamboo || theme == BiomeThemeOverride::PeachValley
+        || theme == BiomeThemeOverride::SnowPeak;
+}
+
 const std::string& biomeKitTextureGroup(BiomeKitPack pack);
 
 // Deterministic sprite ID contract matching tools/build_biome_kit.py.
@@ -349,6 +355,7 @@ struct BiomeKitScenePlan
         Point spill;
     };
     std::vector<MountedLight> mountedLights;
+    std::vector<Point> caveSkylights; // Floor centers below openings in the roof.
 
     const BiomeKitCellLayers& at(int x, int y) const;
     BiomeKitCellLayers& at(int x, int y);

@@ -392,6 +392,28 @@ bool appendLightPool(std::vector<BattleGroundQuad>& pools, float x, float y, flo
     return true;
 }
 
+void appendSunShaft(const BattleAtmosphereProfile& profile, float x, float y, float elevation,
+    float height, float halfWidth, float radius, float intensity,
+    std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts)
+{
+    const float alpha = profile.sunShaftAlpha * intensity;
+    const auto tint = toFColor(profile.sunShaftColor, static_cast<std::uint8_t>(.65f * alpha));
+    if (!appendLightPool(pools, x, y, radius, elevation, tint)) return;
+
+    // Trace back from the landing in world space so the beam stays attached through Paper rotation.
+    const auto sun = profile.sun.worldShadowPerZ();
+    const float wx = (x - y + kGridF) * kTileWF, wy = (x + y) * kTileWF - 2 * elevation;
+    const float width = halfWidth / std::hypot(sun.x, sun.y);
+    const float dx = -sun.y * width, dy = sun.x * width;
+    const float tx = wx - sun.x * height, ty = wy - sun.y * height;
+    shafts.push_back({
+        .wx = {tx - dx * .45f, tx + dx * .45f, wx + dx, wx - dx},
+        .wy90 = {ty - dy * .45f, ty + dy * .45f, wy + dy, wy - dy},
+        .u = {0, 1, 1, 0}, .v = {0, 0, 1, 1},
+        .color = toFColor(profile.sunShaftColor, static_cast<std::uint8_t>(alpha)), .topZ = height,
+    });
+}
+
 struct GridClipVertex
 {
     float gx{};
@@ -745,6 +767,13 @@ BattleAtmosphereProfile BattleAtmosphere::profileForBattlefield(
     }
     if (battlefield.biomeArchetype == ChessBattlefieldBiomeArchetype::MountainCave) base = TreasureCavern;
     auto p = stageProfile(stagePreset(theme, base), milestone, base == TempleHall);
+    if (base == TreasureCavern && usesCaveSkylights(theme))
+    {
+        // Only the light through the roof inherits the season. Keep the cool fill and cavern dust.
+        p.sun = {235, 60};
+        p.sunShaftColor = stageProfile(stagePreset(theme, SunlitCourtyard), false, false).sunShaftColor;
+        p.sunShaftAlpha = 80;
+    }
     if (id == 8 && theme == BiomeThemeOverride::None) p.weather = BattleWeatherKind::TempleIncense;
     return p;
 }
@@ -1819,9 +1848,17 @@ Pointf BattleAtmosphere::beaconAnchor(const BiomeKitCellLayers& support, Point s
     return {(spill.x - spill.y) * reach, center + (spill.x + spill.y) * reach, 0};
 }
 
-void BattleAtmosphere::appendBeaconPools(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
-    const BattleAtmosphereProfile& profile, double timeSeconds, std::vector<BattleGroundQuad>& pools)
+void BattleAtmosphere::appendSceneLights(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
+    const BattleAtmosphereProfile& profile, double timeSeconds,
+    std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts)
 {
+    const float elevation = layout == BattleShadowLayout::ClassicIsometric ? kClassicTileCenterOffsetPx : 0.f;
+    for (const auto& cell : plan.caveSkylights)
+    {
+        const float glow = .93f + .07f * sinWrapped(timeSeconds, .32, cell.x * 7.0 + cell.y * 11.0);
+        appendSunShaft(profile, static_cast<float>(cell.x), static_cast<float>(cell.y), elevation,
+            288.f, 72.f, 2.5f, glow, pools, shafts);
+    }
     for (const auto& [cell, spill] : plan.mountedLights)
     {
         const auto& support = plan.at(cell.x, cell.y);
@@ -1834,7 +1871,6 @@ void BattleAtmosphere::appendBeaconPools(const BiomeKitScenePlan& plan, BattleSh
         const float y = cell.y + (anchor.y - anchor.x) / (2 * kTileWF) + reach * spill.y;
         const float flicker = .9f + .1f * sinWrapped(timeSeconds, 3.8, cell.x * 7.0 + cell.y * 11.0);
         const auto alpha = static_cast<std::uint8_t>((profile.lampAlpha + (rail ? 16 : cave ? 8 : 6)) * flicker);
-        const float elevation = layout == BattleShadowLayout::ClassicIsometric ? kClassicTileCenterOffsetPx : 0.f;
         appendLightPool(pools, x, y, r, elevation, toFColor({255, 147, 52, 255}, alpha), rail ? Point{} : spill);
     }
 }
@@ -1845,7 +1881,6 @@ void BattleAtmosphere::buildStageLights(std::span<const BattleCastShadow> caster
 {
     pools.clear();
     shafts.clear();
-    const auto sun = profile.sun.worldShadowPerZ();
     const auto propOffset = profile.sun.gridShadow(kPropShadowHeight);
     const auto daylight = evaluateDynamicState(profile, timeSeconds).sunlightFactor;
     for (const auto& s : casters)
@@ -1880,26 +1915,16 @@ void BattleAtmosphere::buildStageLights(std::span<const BattleCastShadow> caster
         const float y = canopy ? s.gridY : s.gridY - propOffset.y;
         const double phase = x * 7.0 + y * 11.0;
         const float pulse = .89f + .11f * sinWrapped(timeSeconds, canopy ? .46 : blue ? 1.1 : 3.2, phase);
-        const float intensity = pulse * (canopy ? daylight : 1.f);
-        const SDL_Color color = canopy ? profile.sunShaftColor : blue ? SDL_Color{41, 201, 255, 255}
+        if (canopy)
+        {
+            appendSunShaft(profile, x, y, s.elevationPx, kCanopyHeight, 46.f, 2.25f, pulse * daylight, pools, shafts);
+            continue;
+        }
+        const SDL_Color color = blue ? SDL_Color{41, 201, 255, 255}
             : hearth ? SDL_Color{255, 113, 28, 255} : SDL_Color{255, 139, 41, 255};
-        const float radius = canopy ? 2.25f : blue ? 3.4f : hearth ? 3.8f : s.light == StageLight::PalaceLamp ? 3.1f : 2.45f;
-        const float power = canopy ? .65f * profile.sunShaftAlpha : blue ? 46.f : hearth ? 90.f : profile.lampAlpha;
-        const auto tint = toFColor(color, static_cast<std::uint8_t>(power * intensity));
-        if (!appendLightPool(pools, x, y, radius, s.elevationPx, tint) || !canopy) continue;
-        // Project the same point back to the canopy along the sun vector. Keeping this in
-        // world space makes the shaft and its landing stay together through Paper rotation.
-        constexpr float height = kCanopyHeight;
-        const float wx = (x - y + kGridF) * kTileWF, wy = (x + y) * kTileWF - 2 * s.elevationPx;
-        const float width = 46.f / std::hypot(sun.x, sun.y);
-        const float dx = -sun.y * width, dy = sun.x * width;
-        const float tx = wx - sun.x * height, ty = wy - sun.y * height;
-        shafts.push_back({
-            .wx = {tx - dx * .45f, tx + dx * .45f, wx + dx, wx - dx},
-            .wy90 = {ty - dy * .45f, ty + dy * .45f, wy + dy, wy - dy},
-            .u = {0, 1, 1, 0}, .v = {0, 0, 1, 1},
-            .color = toFColor(color, static_cast<std::uint8_t>(profile.sunShaftAlpha * intensity)), .topZ = height,
-        });
+        const float radius = blue ? 3.4f : hearth ? 3.8f : s.light == StageLight::PalaceLamp ? 3.1f : 2.45f;
+        const float power = blue ? 46.f : hearth ? 90.f : profile.lampAlpha;
+        appendLightPool(pools, x, y, radius, s.elevationPx, toFColor(color, static_cast<std::uint8_t>(power * pulse)));
     }
 }
 

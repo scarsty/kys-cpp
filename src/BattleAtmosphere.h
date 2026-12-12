@@ -172,7 +172,7 @@ struct BattleGroundQuad
     std::array<float, 4> v{};
     SDL_FColor color{};
     float topAlphaScale = 1.0f;
-    float topZ{}; // A canopy shaft rises from its footprint. Ordinary ground quads stay flat.
+    float topZ{}; // A light shaft rises from its footprint. Ordinary ground quads stay flat.
 };
 
 // Classic 2D sprite caster projected as a real sheared ground silhouette into the non-stacking shadow buffer.
@@ -610,8 +610,9 @@ public:
 
     static StageLight fixtureLight(BiomeKitSpriteRef ref);
     static Pointf beaconAnchor(const BiomeKitCellLayers& support, Point spill, BattleShadowLayout layout);
-    static void appendBeaconPools(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
-        const BattleAtmosphereProfile& profile, double timeSeconds, std::vector<BattleGroundQuad>& pools);
+    static void appendSceneLights(const BiomeKitScenePlan& plan, BattleShadowLayout layout,
+        const BattleAtmosphereProfile& profile, double timeSeconds,
+        std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts);
 
     static void buildStageLights(std::span<const BattleCastShadow> casters, const BattleAtmosphereProfile& profile,
         double timeSeconds, std::vector<BattleGroundQuad>& pools, std::vector<BattleGroundQuad>& shafts);

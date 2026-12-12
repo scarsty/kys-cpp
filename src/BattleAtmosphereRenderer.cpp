@@ -316,7 +316,8 @@ void BattleAtmosphereRenderer::drawGroundLightingShared(
     if (soft_shadow_tex_)
     {
         KysChess::BattleAtmosphere::buildStageLights(cast_shadows_, profile_, timeSeconds, ground_quads_, stage_shafts_);
-        KysChess::BattleAtmosphere::appendBeaconPools(plan, shadow_key_->layout, profile_, timeSeconds, ground_quads_);
+        KysChess::BattleAtmosphere::appendSceneLights(plan, shadow_key_->layout, profile_, timeSeconds,
+            ground_quads_, stage_shafts_);
         if (!ground_quads_.empty())
         {
             appendQuads(.9f, 4);
